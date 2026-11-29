@@ -61,7 +61,7 @@ HBM_IMAGE=ghcr.io/grapitygrape/5e-homebrew-manager:latest
 HBM_DATA_DIR=./data
 PUID=1000
 PGID=1000
-TZ=America/Chicago
+TZ=America/New_York
 
 # Public or LAN URL players use to reach the live site (:8080)
 HBM_SITE_URL=http://your-host:8080
@@ -162,7 +162,7 @@ All configuration, cloned repositories, custom assets, and the published site li
 | `HBM_IMAGE`                       | `ghcr.io/grapitygrape/5e-homebrew-manager:latest` | Docker image and tag to run (pin a release like `:0.7.0` if desired).                       |
 | `HBM_DATA_DIR`                    | `./data`                                       | Host path mounted to `/data` inside the container.                                          |
 | `PUID` / `PGID`                   | `1000` / `1000`                                | UID/GID that owns files inside `/data` (e.g. `1026` / `100` on Synology DSM).               |
-| `TZ`                              | `UTC`                                          | Container timezone (e.g. `America/Chicago`).                                                |
+| `TZ`                              | `UTC`                                          | Container timezone (e.g. `America/New_York`).                                                |
 | `HBM_MANAGER_PORT`                | `5052`                                         | Host port mapped to the Manager UI (`:5052`).                                               |
 | `HBM_BRIDGE_PORT`                 | `5051`                                         | Host port mapped to the direct Foundry bridge (`:5051`).                                    |
 | `HBM_PREVIEW_PORT`                | `5050`                                         | Host port mapped to the candidate preview server (`:5050`).                                 |

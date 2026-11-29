@@ -29,7 +29,6 @@
     loadAppFonts,
     useSiteIcons,
   } from '$lib/api';
-  import Logo from '$lib/Logo.svelte';
   import RunCard from '$lib/components/RunCard.svelte';
   import Badge from '$lib/ui/Badge.svelte';
   import { deployRun } from '$lib/state/deploy-run.svelte.ts';
