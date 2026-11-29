@@ -30,9 +30,12 @@
 </script>
 
 <View class="setup">
-  <ViewHeader>
-    <h1>Set up Homebrew tools</h1>
-    <p>Your repos, where they live, and where your homebrew goes.</p>
+  <ViewHeader class={['setup-head', page.showStart && 'setup-head-start']}>
+    <img src="/icons/192x192.png" alt="" />
+    <div class="setup-head-text">
+      <h1>Set up Homebrew tools</h1>
+      <p>Your repos, where they live, and where your homebrew goes.</p>
+    </div>
   </ViewHeader>
 
   {#if !page.desktop}
@@ -57,7 +60,12 @@
             class:setup-step-done={i < page.step}
             aria-current={i === page.step ? 'step' : undefined}
           >
-            <span class="setup-step-number">{i + 1}</span>
+            <span class="setup-step-number"
+              >{#if i < page.step}<i
+                  class="fa-sharp-duotone fa-regular fa-check"
+                  aria-label="Done"
+                ></i>{:else}{i + 1}{/if}</span
+            >
             {label}
           </li>
         {/each}
@@ -110,11 +118,42 @@
 </View>
 
 <style>
+  /* ── Setup - Header ───────────────────────────────────────────────────── */
+  :global(.setup-head) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-block-end: var(--space-5);
+
+    img {
+      inline-size: 3rem;
+      block-size: 3rem;
+      filter: drop-shadow(
+        0 0 0.625rem color-mix(in oklab, var(--gold) 22%, transparent)
+      );
+    }
+  }
+
+  :global(.setup-head) .setup-head-text :global(p) {
+    margin-block-end: 0;
+  }
+
+  /* The start screen centres everything under a larger logo. */
+  :global(.setup-head-start) {
+    flex-direction: column;
+    text-align: center;
+
+    img {
+      inline-size: 4rem;
+      block-size: 4rem;
+    }
+  }
+
   /* ── Setup - Step indicator ───────────────────────────────────────────── */
+  /* Numbered steps joined by a line; done steps are ticked. */
   .setup-steps {
     display: flex;
-    gap: var(--space-4);
-    margin-block: 0 var(--space-5);
+    margin-block: 0 var(--space-4);
     padding: 0;
     list-style: none;
     color: var(--text-faint);
@@ -123,8 +162,22 @@
 
   .setup-step {
     display: flex;
+    flex: 1;
     align-items: center;
     gap: var(--space-2);
+    white-space: nowrap;
+
+    &:last-child {
+      flex: 0;
+    }
+
+    &:not(:last-child)::after {
+      content: '';
+      flex: 1;
+      block-size: 1px;
+      margin-inline: var(--space-2);
+      background: var(--border-strong);
+    }
   }
 
   .setup-step-number {
@@ -132,26 +185,35 @@
     place-items: center;
     inline-size: 1.5rem;
     block-size: 1.5rem;
-    border: 1px solid var(--border-strong);
     border-radius: 50%;
+    background: var(--bg-field);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
     font-size: var(--text-xs);
+    font-weight: var(--font-weight-semibold);
   }
 
   .setup-step-done {
     color: var(--text-muted);
 
     & .setup-step-number {
-      border-color: var(--ok);
+      background: color-mix(in oklab, var(--ok) 16%, transparent);
+      box-shadow: none;
       color: var(--ok);
+    }
+
+    &::after {
+      background: color-mix(in oklab, var(--ok) 35%, transparent);
     }
   }
 
   .setup-step-current {
     color: var(--text-main);
+    font-weight: var(--font-weight-medium);
 
     & .setup-step-number {
-      border-color: var(--gold);
-      color: var(--gold-bright);
+      background: var(--gold);
+      box-shadow: none;
+      color: var(--button-primary-text);
     }
   }
 

@@ -38,20 +38,18 @@ function row(opts: { open?: boolean; canDeploy?: boolean; f?: FileRow } = {}) {
 const button = (label: string) => new RegExp(`>\\s*${label}\\s*</button>`);
 
 describe('HomebrewFileRow', () => {
-  it('draws the name and byline collapsed, without the actions', () => {
+  it('draws the name and byline collapsed, with the actions in its menu', () => {
     const body = row();
     expect(body).toContain('My Brew');
     expect(body).toContain('Me; Brew.json');
-    expect(body).not.toContain('Scan for errors');
+    expect(body).toMatch(/role="menu"[\s\S]*Scan for errors/);
+    expect(body).not.toMatch(/spell/);
+    expect(body).not.toMatch(button('Deploy'));
+    expect(row({ canDeploy: true })).toMatch(button('Deploy'));
   });
 
-  it('draws the actions and counts once expanded, Deploy only when allowed', () => {
-    const open = row({ open: true });
-    expect(open).toContain('Scan for errors');
-    expect(open).toContain('Open in Parser');
-    expect(open).toMatch(/spell/);
-    expect(open).not.toMatch(button('Deploy'));
-    expect(row({ open: true, canDeploy: true })).toMatch(button('Deploy'));
+  it('draws the counts once expanded', () => {
+    expect(row({ open: true })).toMatch(/spell/);
   });
 
   it('reports invalid JSON instead of counts', () => {

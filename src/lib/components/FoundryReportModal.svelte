@@ -233,7 +233,6 @@
     margin: 0;
     font-family: var(--font-display);
     font-size: var(--text-xl);
-    letter-spacing: var(--tracking-tight);
   }
   .sub {
     margin: 0.25rem 0 0;

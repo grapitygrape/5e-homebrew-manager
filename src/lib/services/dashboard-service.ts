@@ -1,8 +1,8 @@
 /**
  * lib/services/dashboard-service.ts — the Dashboard's whole view: configured
- * guides, the homebrew listing, the guide-coverage audit (memoized), links and
- * every configured location (sources, repos, deploy folders). Everything is `.catch`-guarded so an unconfigured
- * install renders empty states, not an error.
+ * guides, the homebrew listing, the guide-coverage audit (memoized) and links.
+ * Everything is `.catch`-guarded so an unconfigured install renders empty
+ * states, not an error.
  *
  * The source counts need the content index (a couple of seconds cold), so
  * they come from dashboardContent() on their own and fill in after the page.
@@ -10,7 +10,7 @@
 import { SOURCE_REPOS } from '$lib/data';
 import { fs } from '$lib/fs';
 import { errorText } from '$lib/util';
-import type { HomebrewListing, SourceRef } from '$lib/data';
+import type { HomebrewListing } from '$lib/data';
 import { configProvider } from './config';
 import { getDataSource } from './datasource';
 import { isAuditReady, runAudit, type AuditReport } from './audit-service';
@@ -29,8 +29,6 @@ export interface DashboardView {
   /** Why the audit failed, so the Dashboard can show it instead of nothing. */
   auditError: string | null;
   links: { toolsUrl: string; foundryUrls: string[] };
-  /** Configured locations, unset ones left out. Targets are paths or URLs. */
-  sources: DashboardSource[];
   setupCompleted: boolean;
   /** Required repos with no folder on disk yet. */
   missingRepos: string[];
@@ -45,41 +43,6 @@ export interface DashboardContent {
   homebrewSources: number;
   /** Brews loaded only because another brew depends on them. */
   dependencySources: number;
-}
-
-export interface DashboardSource {
-  label: string;
-  targets: string[];
-}
-
-const refTarget = (ref: SourceRef | undefined): string[] => [
-  ref?.url ?? ref?.path ?? '',
-];
-
-/** Every place the app reads from or writes to, in Settings order. */
-function sourceList(): DashboardSource[] {
-  const cfg = configProvider().effectiveConfig();
-  const app = configProvider().effectiveAppSettings();
-  const { repos } = setupDraft();
-  const list: DashboardSource[] = [
-    { label: 'Source data', targets: refTarget(cfg.data) },
-    { label: 'Brew schema', targets: refTarget(cfg.schema) },
-    { label: 'Guides', targets: refTarget(cfg.guides) },
-    { label: 'Homebrew', targets: refTarget(cfg.homebrew) },
-    { label: 'Partnered brews', targets: refTarget(cfg.partnered) },
-    ...SOURCE_REPOS.map((r) => ({
-      label: `${r.label} repo`,
-      targets: [repos[r.id].path, repos[r.id].url],
-    })),
-    { label: 'Site deploy folders', targets: app.siteDeployFolders },
-    { label: 'Homebrew deploy folders', targets: app.homebrewDeployFolders },
-  ];
-  return list
-    .map((s) => ({
-      ...s,
-      targets: s.targets.map((t) => t.trim()).filter(Boolean),
-    }))
-    .filter((s) => s.targets.length);
 }
 
 async function missingRepos(): Promise<string[]> {
@@ -169,7 +132,6 @@ export async function dashboardView(
     audit,
     auditError,
     links: { toolsUrl: app.toolsUrl, foundryUrls: app.foundryUrls },
-    sources: sourceList(),
     setupCompleted: setupCompleted(),
     missingRepos: missing,
     replacementCount: replacements

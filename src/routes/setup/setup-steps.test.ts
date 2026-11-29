@@ -152,6 +152,7 @@ describe('Setup components', () => {
     page.node = '22.12.0';
     const ready = render(SetupStart, { props: { page, draft } }).body;
     expect(ready).toContain('deploys the site to');
+    expect(ready).toContain('Node.js 22.12.0 installed');
     expect(deployButton(ready)).not.toContain('disabled');
     expect(ready).toContain('Customize install');
   });

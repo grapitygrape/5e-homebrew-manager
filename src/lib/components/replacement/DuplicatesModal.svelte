@@ -150,7 +150,6 @@
     margin: 0;
     font-family: var(--font-display);
     font-size: var(--text-xl);
-    letter-spacing: var(--tracking-tight);
   }
   .icon {
     margin-inline-start: auto;

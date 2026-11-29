@@ -19,6 +19,7 @@
   // mimic-ui first: its layers sit under app.css and every component style.
   import '$lib/ui/mimic/mimic-tokens.css';
   import '$lib/ui/mimic/mimic-components.css';
+  import '$lib/ui/colors.css';
   import '../app.css';
   import { onMount } from 'svelte';
   import { navigating, page } from '$app/state';
@@ -115,7 +116,7 @@
   onMount(() => {
     collapsed =
       document.documentElement.classList.contains('sidebar-collapsed');
-    // Modesto lives in the data folder; until it loads, headings use Nodesto.
+    // Majesty and Modesto live in the data folder; until they load, headings use Nodesto.
     void loadAppFonts();
     // Free icons until the Tools source checkout supplies its Pro ones.
     void useSiteIcons();
@@ -281,39 +282,12 @@
 <style>
   .sidebar {
     background: var(--bg-sidebar);
-    border-right: 1px solid var(--border);
+    border-inline-end: 1px solid var(--border);
     display: flex;
     flex-direction: column;
     padding-block: var(--space-4);
     padding-inline: var(--space-3);
     gap: 1.25rem;
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.25rem 0.375rem;
-  }
-  .brand-mark {
-    color: #fff;
-    width: 2.5rem;
-    height: 2.5rem;
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
-  }
-  .brand-mark :global(svg) {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-  .brand-text {
-    display: flex;
-    flex-direction: column;
-    font-size: var(--text-2xl);
-    font-family: var(--font-display);
-    line-height: var(--line-height-display);
-    white-space: nowrap;
   }
 
   nav {
@@ -326,20 +300,14 @@
     align-items: center;
     gap: 0.75rem;
     padding: 0.5rem 0.625rem;
+    border-radius: var(--radius-sm);
     color: var(--text-muted);
     font-size: var(--text-sm);
   }
+  /* Groups are split by space, not a rule. */
   .nav-divider {
-    block-size: 1px;
+    block-size: var(--space-3);
     flex-shrink: 0;
-    margin-block: var(--hm-space-0-5);
-    background: linear-gradient(
-      to right,
-      transparent 0%,
-      var(--border-strong) 45%,
-      var(--border-strong) 55%,
-      transparent 100%
-    );
   }
   .nav-item span {
     white-space: nowrap;
@@ -348,20 +316,23 @@
     background: var(--bg-hover);
     color: var(--text-main);
   }
+  /* The current page sits on the panel surface; only its icon is gold. */
   .nav-item.active {
-    background: var(--bg-elevated);
+    background: var(--panel-bg);
     color: var(--text-main);
-    box-shadow: inset 0.125rem 0 0 var(--gold);
+    box-shadow: var(--panel-lip);
   }
   .nav-glyph {
     width: 1.25rem;
     text-align: center;
-    color: var(--gold);
+    color: var(--text-faint);
     font-size: var(--text-sm);
     flex-shrink: 0;
   }
   .nav-item.active .nav-glyph {
     --fa-secondary-opacity: 0.6;
+
+    color: var(--gold);
   }
 
   /* ── Shell - Nav Badge ──────────────────────────────────────────────────── */
@@ -432,8 +403,8 @@
     width: 0.5rem;
     height: 0.5rem;
     border-radius: 50%;
-    background: var(--ok);
-    box-shadow: 0 0 0.375rem var(--ok);
+    background: var(--gold);
+    box-shadow: var(--live-glow);
     flex-shrink: 0;
   }
   .collapse-btn {

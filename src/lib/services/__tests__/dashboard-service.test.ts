@@ -84,33 +84,6 @@ describe('dashboardView audit', () => {
   });
 });
 
-describe('dashboardView sources', () => {
-  it('lists configured locations and leaves unset ones out', async () => {
-    await useConfig({
-      guides: { path: 'G:/guides' },
-      homebrew: { url: 'https://example.com/brew/' },
-      sourceRepos: {
-        tools: { url: 'https://github.com/a/tools', path: 'C:/h/tools' },
-        homebrew: { url: '', path: 'C:/h/homebrew' },
-      },
-      app: { siteDeployFolders: ['W:/5e', 'X:/copy'] },
-    });
-    const byLabel = Object.fromEntries(
-      (await dashboardView()).sources.map((s) => [s.label, s.targets]),
-    );
-    expect(byLabel['Guides']).toEqual(['G:/guides']);
-    expect(byLabel['Homebrew']).toEqual(['https://example.com/brew/']);
-    expect(byLabel['Tools source repo']).toEqual([
-      'C:/h/tools',
-      'https://github.com/a/tools',
-    ]);
-    expect(byLabel['Homebrew files repo']).toEqual(['C:/h/homebrew']);
-    expect(byLabel['Site deploy folders']).toEqual(['W:/5e', 'X:/copy']);
-    expect(byLabel).not.toHaveProperty('Partnered brews');
-    expect(byLabel).not.toHaveProperty('Homebrew images repo');
-  });
-});
-
 describe('countSourcesInUse', () => {
   const src = (
     source: string,

@@ -72,7 +72,7 @@
       </div>
       {#if run}
         {#if run.state === 'running'}
-          <Bar value={run.percent ?? 0} />
+          <Bar value={run.percent ?? 0} variant="live" />
         {/if}
         <StatusText
           as="p"
@@ -124,21 +124,43 @@
     list-style: none;
   }
 
+  /* One condensed row per repo: name and folder, then its status. */
   .setup-repo-rows {
-    display: grid;
-    gap: var(--hm-space-3-5);
     margin-block-end: var(--space-4);
+    border-block: 1px solid var(--border);
+  }
+
+  .setup-repo-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 16rem;
+    column-gap: var(--space-4);
+    align-items: center;
+    padding-block: 0.3125rem 0.4375rem;
+    font-size: var(--text-sm);
+
+    & :global(.bar),
+    & :global(.setup-note) {
+      margin-block: 0;
+    }
+  }
+
+  .setup-repo-row + .setup-repo-row {
+    border-block-start: 1px solid var(--border);
   }
 
   .setup-repo-head {
     display: flex;
-    flex-wrap: wrap;
+    grid-row: span 2;
     align-items: baseline;
     gap: var(--hm-space-2-5);
+    min-inline-size: 0;
 
     & code {
+      overflow: hidden;
       color: var(--text-faint);
       font-size: var(--text-xs);
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
   }
 </style>

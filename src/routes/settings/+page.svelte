@@ -5,7 +5,9 @@
   in a plain browser tab paths are typed/pasted.
 
   The repos and deploy lists match setup's steps, so anything chosen there can
-  be changed here. Changing a repo folder moves the sources it feeds.
+  be changed here. Changing a repo folder moves the sources it feeds. The page
+  opens on every configured location (ConfiguredLocations), each a jump to its
+  field.
 
   With the Foundry Data folder saved, a save also deploys the bridge module
   bundled with the app when it's missing or stale; the Deploy bridge button
@@ -25,6 +27,8 @@
   import ViewHeader from '$lib/ui/ViewHeader.svelte';
   import TextInput from '$lib/ui/TextInput.svelte';
   import FolderList from '$lib/components/FolderList.svelte';
+  import ConfiguredLocations from '$lib/components/settings/ConfiguredLocations.svelte';
+  import { configuredLocations } from '$lib/components/settings/configured-locations';
   import { SOURCE_REPOS, derivedSources } from '$lib/data';
   import type { SourceRepoId } from '$lib/data';
   import {
@@ -102,6 +106,9 @@
   let repos = $state(initialRepos());
   let siteFolders = $state(initialSite());
   let homebrewFolders = $state(initialHomebrew());
+  const locations = $derived(
+    configuredLocations({ paths, repos, siteFolders, homebrewFolders }),
+  );
 
   const LIST_FIELDS = ['siteDeployFolders', 'homebrewDeployFolders'];
 
@@ -275,6 +282,8 @@
     </div>
   </div>
 
+  <ConfiguredLocations {locations} />
+
   <form id="settings-form" method="POST" onsubmit={save}>
     <Panel>
       <div class="settings-card-head"><h2>Links</h2></div>
@@ -418,7 +427,7 @@
         deploys.
       </p>
 
-      <div class="src-row">
+      <div class="src-row" id="site-deploy-folders">
         <h3 class="list-head">Deploy site to</h3>
         <FolderList
           bind:values={siteFolders}
@@ -428,7 +437,7 @@
         />
       </div>
 
-      <div class="src-row">
+      <div class="src-row" id="homebrew-deploy-folders">
         <h3 class="list-head">Deploy homebrew files to</h3>
         <FolderList
           bind:values={homebrewFolders}
@@ -479,9 +488,9 @@
           {@render browseButton('foundryDataPath')}
         </div>
         <p class="hint">
-          Saving installs the bundled <code>foundry-homebrew-bridge</code> module
-          into <code>Data/modules</code>, and updates it whenever the bundled
-          copy changes. Or install remotely in Foundry via Manifest URL:
+          Saving installs the bundled <code>foundry-homebrew-bridge</code>
+          module into <code>Data/modules</code>, and updates it whenever the
+          bundled copy changes. Or install remotely in Foundry via Manifest URL:
           <code>{bridgeManifestUrl}</code>
           <Button
             size="small"
@@ -537,9 +546,7 @@
         >Open in editor</Button
       >
     {:else}
-      <Button
-        size="small"
-        onclick={() => copyPath('storePath', data.storePath)}
+      <Button size="small" onclick={() => copyPath('storePath', data.storePath)}
         >{copiedKey === 'storePath' ? 'Copied' : 'Copy path'}</Button
       >
     {/if}
