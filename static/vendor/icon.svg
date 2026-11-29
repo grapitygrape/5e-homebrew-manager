@@ -1,0 +1,76 @@
+<svg fill="none" class="icon" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="b" x1="293.382" x2="222.88" y1="511.524" y2=".137" class="b" gradientUnits="userSpaceOnUse">
+      <stop offset=".269" stop-color="#110F0D"/>
+      <stop offset=".813" stop-color="#2C2925"/>
+    </linearGradient>
+    <linearGradient id="c" x1="255.955" x2="255.955" y1="0" y2="512" class="c" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#999"/>
+    </linearGradient>
+    <linearGradient id="f" x1="269.138" x2="219.497" y1="127.911" y2="470.515" class="f" gradientUnits="userSpaceOnUse">
+      <stop offset=".221" stop-color="#ECC100"/>
+      <stop offset="1" stop-color="#F70"/>
+    </linearGradient>
+    <linearGradient id="h" x1="263.758" x2="225.462" y1="177.08" y2="441.386" class="h" gradientUnits="userSpaceOnUse">
+      <stop offset=".221" stop-color="#FC0"/>
+      <stop offset="1" stop-color="#FC8D05"/>
+    </linearGradient>
+    <linearGradient id="i" x1="444.445" x2="382.922" y1="39.342" y2="124.527" class="i" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B99F66"/>
+      <stop offset="1" stop-color="#6C5116"/>
+    </linearGradient>
+    <linearGradient id="j" x1="384.165" x2="321.227" y1="65.148" y2="199.498" class="j" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".85"/>
+    </linearGradient>
+    <linearGradient id="k" x1="170.531" x2="288.627" y1="113.801" y2="451.285" class="k" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/>
+      <stop offset=".688" stop-color="#fff" stop-opacity=".65"/>
+    </linearGradient>
+    <radialGradient id="l" cx="0" cy="0" r="1" class="l" gradientTransform="matrix(-30.40974 -613.43371 688.6004 -34.13598 182.015 465.661)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E4BD6D" stop-opacity=".5"/>
+      <stop offset=".688" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="m" cx="0" cy="0" r="1" class="m" gradientTransform="rotate(103.525 84.497 237.297)scale(310.259 348.276)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/>
+      <stop offset=".688" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="e" width="525.708" height="426.872" x="-8.081" y="96.416" class="e" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+      <feGaussianBlur result="effect1_foregroundBlur_4750_222" stdDeviation="21"/>
+    </filter>
+    <filter id="g" width="366.653" height="277.221" x="69.02" y="171.599" class="g" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+      <feGaussianBlur result="effect1_foregroundBlur_4750_222" stdDeviation="3"/>
+    </filter>
+    <clipPath id="a" class="a">
+      <path fill="#fff" d="M0 0h512v512H0z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#a)">
+    <g class="icon">
+      <path fill="url(#b)" d="M-.045 242c0-114.08 0-171.12 35.44-206.56S127.875 0 241.955 0h28c114.08 0 171.12 0 206.56 35.44s35.44 92.48 35.44 206.56v28c0 114.08 0 171.12-35.44 206.56S384.035 512 269.955 512h-28c-114.08 0-171.12 0-206.56-35.44S-.045 384.08-.045 270z" class="Rectangle 25"/>
+      <mask id="d" fill="#fff" class="d">
+        <path d="M-.045 242c0-114.08 0-171.12 35.44-206.56S127.875 0 241.955 0h28c114.08 0 171.12 0 206.56 35.44s35.44 92.48 35.44 206.56v28c0 114.08 0 171.12-35.44 206.56S384.035 512 269.955 512h-28c-114.08 0-171.12 0-206.56-35.44S-.045 384.08-.045 270z"/>
+      </mask>
+      <path stroke="url(#c)" stroke-opacity=".27" stroke-width="14" d="M241.955 512h28c114.08 0 171.12 0 206.56-35.44s35.44-92.48 35.44-206.56v-28c0-114.08 0-171.12-35.44-206.56S384.035 0 269.955 0h-28c-114.08 0-171.12 0-206.56 35.44S-.045 127.92-.045 242v28c0 114.08 0 171.12 35.44 206.56S127.875 512 241.955 512Z" class="Rectangle 26" mask="url(#d)"/>
+    </g>
+    <g class="Group 121">
+      <g class="Vector 21" filter="url(#e)" opacity=".8">
+        <path fill="url(#f)" fill-opacity=".74" d="m34.5 252.858 75.119-75.711c.697-.703 1.867-.744 2.667-.161 153.275 111.659 133.042-38.635 202.829-38.57 56.005.052 76.014 33.455 87.464 49.612l72.819 138.831a2 2 0 0 1-.338 2.324l-147.423 151.5a2 2 0 0 1-1.485.604l-213.936-5.437a2 2 0 0 1-1.838-1.343L34.031 254.923a2 2 0 0 1 .469-2.065" style="mix-blend-mode:multiply"/>
+      </g>
+      <g class="Vector 24" filter="url(#g)">
+        <path fill="url(#h)" fill-opacity=".74" d="m77.435 266.086 33.732-43.852c.668-.868 1.968-.994 2.849-.343 114.781 84.775 145.166-42.146 197.563-42.292 41.959-.117 59.719 21.359 68.321 33.807q.098.143.169.299l47.422 103.626a2 2 0 0 1-.387 2.229L309.377 440.216a2 2 0 0 1-1.432.604H140.483a2 2 0 0 1-1.883-1.326L77.137 267.981a2 2 0 0 1 .298-1.895" style="mix-blend-mode:multiply"/>
+      </g>
+      <path fill="url(#i)" d="m410.163 142.751 54.895-55.624c3.538-4.49 1.013-20.639-21.527-38.404-26.59-17.84-39.786-17.161-43.325-12.672l-44.551 63.632c-1.84 2.338-.289 11.136 20.635 27.628s31.301 17.165 33.873 15.44" class="Vector"/>
+      <path fill="#fff" fill-opacity=".12" d="M400.206 36.051c3.538-4.489 16.735-5.169 43.325 12.672 22.539 17.765 25.064 33.914 21.526 38.403l-54.894 55.626-.126.078c-2.729 1.596-12.822.744-32.774-14.757l-.974-.762c-20.923-16.492-22.475-25.29-20.635-27.628zm10.942 7.745c-1.961-.416-3.174-.47-3.853-.436l-41.515 59.295q.09.158.195.333c1.9 3.118 6.495 8.58 16.505 16.469 9.958 7.85 16.849 11.48 21.049 13.01a22 22 0 0 0 2.089.651l50.718-51.392c-.095-.977-.444-2.59-1.413-4.788-2.179-4.942-7.18-12.099-17.288-20.126-12.57-8.396-21.203-11.895-26.487-13.016" class="Vector (Stroke)"/>
+      <path fill="url(#j)" d="M370.779 48.518c4.316.314 9.285 1.751 14.465 3.873 10.44 4.276 23.073 11.891 35.575 21.745s22.857 20.358 29.454 29.51c3.274 4.541 5.832 9.037 7.146 13.16 1.238 3.884 1.846 9.056-1.411 13.189-4.466 5.665-11.523 6.585-19.364 4.627l-49.089 48.179-5.157-11.752 51.022-50.075 3.517 1.222c3.751 1.304 6.178 1.498 7.619 1.318 1.04-.13 1.545-.442 1.854-.755.021-.268.006-.959-.424-2.31-.772-2.422-2.534-5.745-5.447-9.786-5.778-8.015-15.268-17.738-27.148-27.102-11.881-9.365-23.553-16.32-32.695-20.065-4.611-1.888-8.253-2.825-10.788-3.01-1.019-.074-1.654-.02-2.026.048.015.228.055.546.15.974.366 1.654 1.372 4.052 3.269 7.135l2.108 3.426-42.958 58.894-13.406-1.926 42.024-57.667c-1.266-2.47-2.232-4.916-2.752-7.268-.755-3.41-.772-7.653 1.969-11.13l.31-.378c3.268-3.793 8.244-4.363 12.183-4.076" class="Vector (Stroke)"/>
+      <path fill="url(#k)" d="M449.112 323.542 317.58 462.628l-192.862-4.294L56.765 264.09l110.491-156.579 200.004 28.728zM134.233 446.283l150.528-4.127-167.92-124.707zm177.68.797 2.325 1.617 23.08-24.406zM121.111 305.673l176.7 131.227 32.514-216.744zm189.558 126.403 122.794-110.152-91.548-98.134zm-195.514-37.42L103.35 307.21l-26.858-23.071zm-43.66-130.629 34.547 29.676 46.309-144.259zm47.144 29.693 205.572-84.028-150.729-86.814zm226.089-84.507 77.746 83.34-58.888-134.754zm-144.651-84.865 134.569 77.505 20.271-55.265z" class="Vector 13 (Stroke)"/>
+      <path fill="url(#l)" d="M449.112 323.542 317.58 462.628l-192.862-4.294L56.765 264.09l110.491-156.579 200.004 28.728zM134.233 446.283l150.528-4.127-167.92-124.707zm177.68.797 2.325 1.617 23.08-24.406zM121.111 305.673l176.7 131.227 32.514-216.744zm189.558 126.403 122.794-110.152-91.548-98.134zm-195.514-37.42L103.35 307.21l-26.858-23.071zm-43.66-130.629 34.547 29.676 46.309-144.259zm47.144 29.693 205.572-84.028-150.729-86.814zm226.089-84.507 77.746 83.34-58.888-134.754zm-144.651-84.865 134.569 77.505 20.271-55.265z" class="Vector 25 (Stroke)"/>
+      <path fill="url(#m)" d="M449.112 323.542 317.58 462.628l-192.862-4.294L56.765 264.09l110.491-156.579 200.004 28.728zM134.233 446.283l150.528-4.127-167.92-124.706zm177.68.797 2.325 1.617 23.08-24.406zM121.111 305.674l176.7 131.226 32.514-216.743zm189.558 126.402 122.794-110.152-91.548-98.134zm-195.514-37.42L103.35 307.21l-26.858-23.071zm-43.66-130.629 34.547 29.676 46.309-144.259zm47.144 29.693 205.572-84.028-150.729-86.814zm226.089-84.507 77.746 83.34-58.888-134.754zm-144.651-84.865 134.569 77.506 20.271-55.265z" class="Vector 23 (Stroke)"/>
+    </g>
+  </g>
+</svg>

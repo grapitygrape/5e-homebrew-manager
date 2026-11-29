@@ -1,0 +1,13 @@
+{
+  "name": "5e Homebrew Manager",
+  "short_name": "Homebrew",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#141210",
+  "theme_color": "#141210",
+  "icons": [
+    { "src": "/icons/192x192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/512x512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
