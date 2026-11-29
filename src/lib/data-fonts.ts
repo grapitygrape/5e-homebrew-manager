@@ -2,10 +2,11 @@
  * lib/data-fonts.ts — the licensed fonts the app's own pages use.
  *
  * INTENT
- *   Modesto Condensed can't ship with the app, so it lives in the data
- *   folder's fonts/ and is loaded at startup: through a Tauri command on the
+ *   Majesty and Modesto Condensed can't ship with the app, so they live in
+ *   the data folder's fonts/ and load at startup: through a Tauri command on the
  *   desktop, through /api/data-font on the Node server. A missing file is
- *   skipped, and app.css's stack falls back to the bundled Nodesto.
+ *   skipped, and app.css's stack falls through to the next face, ending at
+ *   the bundled Nodesto.
  */
 
 export interface DataFont {
@@ -15,6 +16,8 @@ export interface DataFont {
 }
 
 export const DATA_FONTS: DataFont[] = [
+  // One weight only; the range stops the browser faking a bolder one.
+  { family: 'Majesty Bold', file: 'majesty-bold.woff2', weight: '100 900' },
   { family: 'Modesto Condensed', file: 'modesto-condensed.woff2', weight: '400' },
   { family: 'Modesto Condensed', file: 'modesto-condensed-bold.woff2', weight: '700' },
 ];

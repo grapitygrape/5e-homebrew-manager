@@ -23,14 +23,31 @@
     grid-template-columns: minmax(0, 1fr) auto;
     gap: var(--space-2) var(--space-5);
     align-items: center;
-    background: var(--bg-panel);
-    border: 1px solid var(--border);
+    background: var(--panel-bg);
     border-radius: var(--radius);
-    padding: var(--space-3) var(--space-4);
+    box-shadow: var(--panel-shadow);
+    padding: var(--space-3) var(--space-5);
   }
 
   .row-card-error {
-    border-color: hsl(2 70% 56% / 0.5);
+    box-shadow:
+      var(--panel-shadow),
+      inset 0.1875rem 0 0 var(--danger-mark);
+  }
+
+  /* Inside a flush Panel, rows share its surface and are split by a rule. */
+  :global(.panel-flush) > .row-card {
+    background: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  :global(.panel-flush) > .row-card:not(:first-child) {
+    border-block-start: 1px solid var(--border);
+  }
+
+  :global(.panel-flush) > .row-card-error {
+    box-shadow: inset 0.1875rem 0 0 var(--danger-mark);
   }
 
   @media (max-width: 720px) {

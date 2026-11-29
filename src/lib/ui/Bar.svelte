@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements';
 
-  type Variant = 'positive' | 'warning' | 'danger';
+  // live: a job running now, lit like the app's other live things.
+  type Variant = 'positive' | 'warning' | 'danger' | 'live';
 
   let {
     value,
@@ -43,5 +44,10 @@
 
   .bar-fill-danger {
     background: var(--danger);
+  }
+
+  .bar-fill-live {
+    background: var(--gold);
+    box-shadow: var(--live-glow);
   }
 </style>

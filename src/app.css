@@ -1,4 +1,4 @@
-/* Modesto Condensed comes from the data folder at startup (lib/data-fonts).
+/* Majesty Bold and Modesto Condensed come from the data folder at startup (lib/data-fonts).
    Nodesto lives in deploy-modules/_shared/nodesto and stands in while it's missing.
    CC BY-SA 4.0, by Solbera; credits in its nodesto/README.md. */
 @font-face {
@@ -46,34 +46,57 @@
  *   one-file change.
  */
 :root {
+  /* Roles over the palette in lib/ui/colors.css. Mixes run in oklab: these
+     blue-greys drift brown when mixed in oklch. */
   /* surfaces, darkest → lightest */
-  --bg-app: hsl(30 12% 7%);
-  --bg-sidebar: hsl(30 14% 10%);
-  --bg-panel: hsl(30 12% 12%);
-  --bg-elevated: hsl(30 12% 15%);
-  --bg-hover: hsl(30 14% 18%);
+  --bg-app: var(--colors-grey-900);
+  --bg-sidebar: color-mix(in oklab, var(--colors-grey-900), black 30%);
+  --bg-panel: var(--colors-grey-800);
+  --bg-elevated: color-mix(in oklab, var(--colors-grey-800), var(--colors-grey-700) 30%);
+  --bg-hover: color-mix(in oklab, var(--colors-grey-300) 6%, transparent);
+  /* Inputs and wells sit below the panel they're in. */
+  --bg-field: color-mix(in oklab, var(--colors-grey-900), black 25%);
+  /* Panels: lit a little at the top, barely darker below, with a light top edge. */
+  --panel-bg: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--colors-grey-800), var(--colors-grey-700) 14%),
+    color-mix(in oklab, var(--colors-grey-800), var(--colors-grey-900) 15%)
+  );
+  --panel-lip: inset 0 1px 0 color-mix(in oklab, var(--colors-parchment-50) 6%, transparent);
+  --panel-shadow:
+    var(--panel-lip), 0 1px 2px hsl(0 0% 0% / 0.35),
+    0 10px 28px -14px hsl(0 0% 0% / 0.6);
   /* text */
-  --text-main: hsl(38 30% 92%);
-  --text-muted: hsl(38 12% 64%);
-  --text-faint: hsl(38 10% 46%);
+  --text-main: var(--colors-parchment-50);
+  --text-muted: var(--colors-grey-400);
+  --text-faint: var(--colors-grey-500);
+  /* Figures (counts, stats) in parchment, so gold only marks "here" or "do this". */
+  --text-figure: var(--colors-parchment-200);
   /* brand accents */
-  --crimson: hsl(348 64% 46%);
-  --crimson-bright: hsl(348 72% 56%);
-  --gold: hsl(38 56% 56%);
-  --gold-bright: hsl(42 70% 64%);
+  --crimson: var(--colors-red-500);
+  --crimson-bright: var(--colors-red-400);
+  --gold: var(--colors-yellow-700);
+  --gold-bright: var(--colors-yellow-600);
+  /* Live things (a running server, an online world, a running step) glow. */
+  --live-glow: 0 0 0.375rem color-mix(in oklab, var(--gold) 70%, transparent);
   /* status */
-  --ok: hsl(140 45% 50%);
-  --warn: hsl(38 80% 56%);
-  --warn-darker: hsl(38, 72%, 35%);
-  --dependency: hsl(24 85% 56%);
-  --danger: hsl(2 70% 56%);
+  --ok: var(--colors-green-400);
+  --warn: var(--colors-alert-orange);
+  --warn-darker: var(--colors-orange-700);
+  --dependency: var(--colors-orange-300);
+  --danger: var(--colors-red-300);
+  --danger-mark: var(--colors-urgent-red);
   /* button paints */
-  --button-primary: var(--crimson);
-  --button-primary-hover: var(--crimson-bright);
-  --button-primary-border: var(--crimson-bright);
-  --button-outlined-border: hsl(38 56% 56% / 0.55);
-  --button-outlined-color: var(--gold-bright);
-  --button-outlined-hover-bg: hsl(38 56% 56% / 0.08);
+  --button-primary: var(--gold);
+  --button-primary-hover: var(--gold-bright);
+  --button-primary-border: var(--gold);
+  --button-primary-text: var(--colors-grey-900);
+  --button-outlined-border: color-mix(in oklab, var(--gold) 55%, transparent);
+  --button-outlined-color: var(--gold);
+  --button-outlined-hover-bg: color-mix(in oklab, var(--gold) 8%, transparent);
+  /* One height for every control in a toolbar or header. */
+  --control-block-size: 2rem;
+  --control-block-size-small: 1.625rem;
   /* Font Awesome duotone layers. FA reads these with currentColor fallbacks;
      pinning them here means an icon inherits its parent's colour by default and
      any component can repaint one layer without touching the other. */
@@ -83,10 +106,10 @@
   /* lines & radii */
   /* Content hidden by content-blocklist.json. Danger at half alpha: present
      enough to read as "dead", quiet enough not to shout down a dense list. */
-  --blocklisted: hsl(2 70% 56% / 0.5);
+  --blocklisted: color-mix(in oklab, var(--danger) 50%, transparent);
 
-  --border: hsl(38 18% 22% / 0.55);
-  --border-strong: hsl(38 18% 30% / 0.8);
+  --border: color-mix(in oklab, var(--colors-grey-300) 10%, transparent);
+  --border-strong: color-mix(in oklab, var(--colors-grey-300) 16%, transparent);
   --radius: 0.625rem;
   --radius-sm: 0.375rem;
   /* modals */
@@ -103,8 +126,8 @@
   /* typography — families */
   --font-family-sans: 'Signika Negative', system-ui, sans-serif;
   --font-family-display:
-    'Modesto Condensed', 'Nodesto Caps Condensed', 'Signika Negative', ui-serif,
-    serif;
+    'Majesty Bold', 'Modesto Condensed', 'Nodesto Caps Condensed',
+    'Signika Negative', ui-serif, serif;
   --font-family-mono:
     ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace;
   --font-sans: var(--font-family-sans);
@@ -218,6 +241,10 @@ h1,
 h2,
 h3 {
   font-weight: var(--font-weight-semibold);
+}
+
+/* The display faces are set at their own spacing. */
+h3 {
   letter-spacing: var(--tracking-tight);
 }
 
@@ -247,12 +274,6 @@ code {
 html.sidebar-collapsed .sidebar {
   padding-inline: var(--space-2);
 }
-html.sidebar-collapsed .brand {
-  justify-content: center;
-  gap: 0;
-  padding-inline: 0;
-}
-html.sidebar-collapsed .brand-text,
 html.sidebar-collapsed .nav-item span,
 html.sidebar-collapsed .foot-status {
   flex: 0 0 0;
@@ -281,14 +302,12 @@ html.sidebar-collapsed .sidebar-foot {
     --sidebar-w: 15.5rem;
   }
   html.sidebar-collapsed .sidebar,
-  html.sidebar-collapsed .brand,
   html.sidebar-collapsed .nav-item,
   html.sidebar-collapsed .sidebar-foot {
     padding-inline: revert;
     justify-content: revert;
     gap: revert;
   }
-  html.sidebar-collapsed .brand-text,
   html.sidebar-collapsed .nav-item span,
   html.sidebar-collapsed .foot-status {
     flex: revert;

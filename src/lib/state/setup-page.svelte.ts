@@ -148,18 +148,44 @@ export class SetupPage {
     ),
   );
 
+  /** The first repo whose default folder is unset or can't be used. */
+  readonly #stuckRepo = $derived(
+    this.activeRepos.find(
+      (r) =>
+        !this.draft?.repos[r.id].path.trim() ||
+        !canSyncFolder(this.checks[r.id]),
+    ),
+  );
+
+  readonly #hasSiteFolder = $derived(
+    !!this.draft?.siteDeployFolders.some((f) => f.trim()),
+  );
+
   /** Everything the one-button setup needs is filled in and usable. */
   readonly quickReady = $derived(
     !!this.git &&
       !!this.node &&
       this.requiredUrlsSet &&
-      !!this.draft?.siteDeployFolders.some((f) => f.trim()) &&
-      this.activeRepos.every(
-        (r) =>
-          this.draft!.repos[r.id].path.trim() &&
-          canSyncFolder(this.checks[r.id]),
-      ),
+      this.#hasSiteFolder &&
+      !this.#stuckRepo,
   );
+
+  /** The same needs as a checklist; ok is undefined while still checking. */
+  readonly quickChecks = $derived<{ label: string; ok?: boolean }[]>([
+    {
+      label: this.git ? `Git ${this.git} installed` : 'Git installed',
+      ok: this.git === undefined ? undefined : !!this.git,
+    },
+    {
+      label: this.node ? `Node.js ${this.node} installed` : 'Node.js installed',
+      ok: this.node === undefined ? undefined : !!this.node,
+    },
+    { label: 'Default repo links found', ok: this.requiredUrlsSet },
+    {
+      label: 'Default folders are free',
+      ok: this.#hasSiteFolder && !this.#stuckRepo,
+    },
+  ]);
 
   /** Why the default-settings deploy can't run, while quickReady is false. */
   readonly quickBlocker = $derived.by((): string => {
@@ -173,14 +199,10 @@ export class SetupPage {
       return this.defaultsError
         ? `Couldn't fetch the default repo links (${this.defaultsError}).`
         : "The default repo links aren't set.";
-    if (!this.draft?.siteDeployFolders.some((f) => f.trim()))
+    if (!this.#hasSiteFolder)
       return 'This copy has no default folders. Use Customize install.';
-    const stuck = this.activeRepos.find(
-      (r) =>
-        !this.draft!.repos[r.id].path.trim() ||
-        !canSyncFolder(this.checks[r.id]),
-    );
-    if (!stuck) return '';
+    const stuck = this.#stuckRepo;
+    if (!stuck || !this.draft) return '';
     const path = this.draft.repos[stuck.id].path.trim();
     return path
       ? `${stuck.label}: ${path} ${folderNote(this.checks[stuck.id]).text.toLowerCase()}. Use Customize install.`

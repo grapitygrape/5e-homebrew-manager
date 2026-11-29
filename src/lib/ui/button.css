@@ -1,8 +1,14 @@
+/* ── Button - Base ────────────────────────────────────────────────────────── */
+/* Every button shares the control height, so a row of buttons, searches and
+   selects lines up. */
 .button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--hm-space-1-5);
-  padding: var(--space-2) var(--hm-space-3-5);
+  min-block-size: var(--control-block-size);
+  padding-block: 0;
+  padding-inline: var(--space-3);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -10,6 +16,7 @@
   font: inherit;
   font-size: var(--text-sm);
   line-height: var(--line-height-tight);
+  white-space: nowrap;
   cursor: pointer;
   text-decoration: none;
   transition:
@@ -23,20 +30,22 @@
   outline-offset: var(--hm-space-0-5);
 }
 
-.button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 .button-small {
-  padding: var(--hm-space-0-5) var(--space-2);
+  min-block-size: var(--control-block-size-small);
+  padding-inline: var(--space-2);
   font-size: var(--text-xs);
 }
 
+/* ── Button - Variants ────────────────────────────────────────────────────── */
+/* Primary: flat gold with a lit top edge, no glow. */
 .button-primary {
   background: var(--button-primary);
   border-color: var(--button-primary-border);
-  color: #fff;
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklab, white 35%, transparent),
+    0 1px 2px hsl(0 0% 0% / 0.35);
+  color: var(--button-primary-text);
+  font-weight: var(--font-weight-medium);
 }
 
 .button-primary:hover:not(:disabled) {
@@ -45,13 +54,13 @@
 }
 
 .button-secondary {
-  background: var(--bg-elevated);
+  background: var(--bg-hover);
   border-color: var(--border-strong);
   color: var(--text-main);
 }
 
 .button-secondary:hover:not(:disabled) {
-  background: var(--bg-hover);
+  background: var(--bg-elevated);
 }
 
 .button-outlined {
@@ -74,4 +83,20 @@
 .button-text:hover:not(:disabled) {
   color: var(--text-main);
   background: var(--bg-hover);
+}
+
+/* ── Button - States ──────────────────────────────────────────────────────── */
+/* Disabled reads as switched off whatever the variant: no gold, no ring. */
+.button:disabled,
+.button[aria-disabled='true'] {
+  background: var(--bg-hover);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  font-weight: var(--font-weight-normal);
+  cursor: not-allowed;
+}
+
+.button-text:disabled {
+  background: transparent;
 }

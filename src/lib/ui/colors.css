@@ -1,0 +1,122 @@
+/**
+ * colors.css - the raw palette. Nothing outside app.css should name these:
+ * app.css maps them onto roles (--bg-panel, --text-muted, --gold, ...) and
+ * components read the roles.
+ */
+:root {
+  /* ── Colors - Red ─────────────────────────────────────────────────────── */
+  --colors-red-50: #fbedeb;
+  --colors-red-100: #ffcfc7;
+  --colors-red-200: #ffab9c;
+  --colors-red-300: #ff836f;
+  --colors-red-400: #fe4736;
+  --colors-red-500: #e40712;
+  --colors-red-600: #c50009;
+  --colors-red-700: #a7080b;
+  --colors-red-800: #7d160f;
+  --colors-red-900: #551710;
+
+  /* ── Colors - Grey ────────────────────────────────────────────────────── */
+  --colors-grey-50: #f9fafa;
+  --colors-grey-100: #ecedee;
+  --colors-grey-200: #dcdfe1;
+  --colors-grey-300: #c4cbce;
+  --colors-grey-400: #a2acb2;
+  --colors-grey-500: #75838b;
+  --colors-grey-600: #525c63;
+  --colors-grey-700: #374045;
+  --colors-grey-800: #232b2f;
+  --colors-grey-900: #12181c;
+  --colors-dark-grey-900: #242527;
+
+  /* ── Colors - Yellow ──────────────────────────────────────────────────── */
+  --colors-yellow-50: #fefde7;
+  --colors-yellow-100: #fdf8c4;
+  --colors-yellow-200: #fbf49d;
+  --colors-yellow-300: #faef76;
+  --colors-yellow-400: #f8eb56;
+  --colors-yellow-500: #f5e637;
+  --colors-yellow-600: #f7d635;
+  --colors-yellow-700: #f5be2c;
+  --colors-yellow-800: #f3a623;
+  --colors-yellow-900: #ef7e13;
+
+  /* ── Colors - Green ───────────────────────────────────────────────────── */
+  --colors-green-50: #e0f9f0;
+  --colors-green-100: #b3efd9;
+  --colors-green-200: #7be4c1;
+  --colors-green-300: #00daa6;
+  --colors-green-400: #00d093;
+  --colors-green-500: #00c680;
+  --colors-green-600: #00b674;
+  --colors-green-700: #00a365;
+  --colors-green-800: #009158;
+  --colors-green-900: #00703f;
+
+  /* ── Colors - Blue ────────────────────────────────────────────────────── */
+  --colors-blue-50: #ebf1fa;
+  --colors-blue-100: #c9dbf4;
+  --colors-blue-200: #a1c3ec;
+  --colors-blue-300: #7aaae4;
+  --colors-blue-400: #4b8ed7;
+  --colors-blue-500: #1c74c6;
+  --colors-blue-600: #0061b3;
+  --colors-blue-700: #00529d;
+  --colors-blue-800: #004073;
+  --colors-blue-900: #002e53;
+
+  /* ── Colors - Purple ──────────────────────────────────────────────────── */
+  --colors-purple-50: #f5e5fa;
+  --colors-purple-100: #e5bef4;
+  --colors-purple-200: #d592ee;
+  --colors-purple-300: #c364e7;
+  --colors-purple-400: #b53de1;
+  --colors-purple-500: #a700da;
+  --colors-purple-600: #9605d4;
+  --colors-purple-700: #7e06cd;
+  --colors-purple-800: #6805c7;
+  --colors-purple-900: #4d01ad;
+
+  /* ── Colors - Orange ──────────────────────────────────────────────────── */
+  --colors-orange-50: #fbf4d1;
+  --colors-orange-100: #ffdf83;
+  --colors-orange-200: #ffb62a;
+  --colors-orange-300: #ff9801;
+  --colors-orange-400: #f67807;
+  --colors-orange-500: #d56c19;
+  --colors-orange-600: #ae5e21;
+  --colors-orange-700: #985423;
+  --colors-orange-800: #7c4822;
+  --colors-orange-900: #5e3a1f;
+
+  /* ── Colors - Parchment ───────────────────────────────────────────────── */
+  --colors-parchment-50: #f5f3ee;
+  --colors-parchment-100: #e8e5d9;
+  --colors-parchment-200: #d7d2be;
+  --colors-parchment-300: #c3bc9e;
+  --colors-parchment-400: #afa47a;
+  --colors-parchment-500: #9c8e59;
+  --colors-parchment-600: #8a793d;
+  --colors-parchment-700: #75673b;
+  --colors-parchment-800: #655724;
+  --colors-parchment-900: #4b4130;
+
+  /* ── Colors - Pink ────────────────────────────────────────────────────── */
+  --colors-pink-50: #f5e0ef;
+  --colors-pink-100: #f4bee5;
+  --colors-pink-200: #f596da;
+  --colors-pink-300: #f56acd;
+  --colors-pink-400: #f541c2;
+  --colors-pink-500: #f607b3;
+  --colors-pink-600: #e306a5;
+  --colors-pink-700: #c90592;
+  --colors-pink-800: #b00480;
+  --colors-pink-900: #96036d;
+  --colors-amplience-pink-500: #e80d8c;
+
+  /* ── Colors - Semantic ────────────────────────────────────────────────── */
+  --colors-urgent-red: #e32b34;
+  --colors-alert-orange: #ef7e13;
+  --colors-caution-yellow: #f3a623;
+  --colors-success-green: #00a365;
+}

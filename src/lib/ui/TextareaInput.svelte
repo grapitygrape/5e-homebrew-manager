@@ -19,6 +19,7 @@
 
   textarea.text-input {
     min-height: 10rem;
+    padding-block: var(--hm-space-1-5);
     resize: vertical;
     line-height: var(--line-height-normal);
   }
