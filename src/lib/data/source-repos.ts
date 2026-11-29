@@ -9,7 +9,7 @@
  */
 import { basename, dirname, join, normalize } from '../fs/path.ts';
 import type { DataSourceConfig } from './source.ts';
-import type { SourceRepoId, SourceRepos } from './config.ts';
+import type { SourceRepo, SourceRepoId, SourceRepos } from './config.ts';
 
 export interface SourceRepoInfo {
   id: SourceRepoId;
@@ -21,7 +21,15 @@ export interface SourceRepoInfo {
   folder: string;
   /** Shown under the folder while it's still empty or missing. */
   description?: string;
+  /** An image repo the site can load from GitHub instead of a download. */
+  downloadable?: boolean;
 }
+
+/** Whether a repo gets downloaded. Only image repos can opt out. */
+export const isDownloaded = (
+  info: Pick<SourceRepoInfo, 'downloadable'>,
+  repo: SourceRepo | undefined,
+): boolean => !info.downloadable || repo?.download !== false;
 
 /** The folder the defaults gather the repos in, under the chosen parent. */
 const DATA_FOLDER = '5e-data';
@@ -41,6 +49,7 @@ export const SOURCE_REPOS: readonly SourceRepoInfo[] = [
     hint: 'https://github.com/…/images',
     folder: '5e/img',
     description: 'If added, where the images will be stored.',
+    downloadable: true,
   },
   {
     id: 'homebrew',
@@ -57,6 +66,7 @@ export const SOURCE_REPOS: readonly SourceRepoInfo[] = [
     hint: 'https://github.com/…/homebrew-img',
     folder: '5e/homebrew-img',
     description: 'If added, where the homebrew images will be stored.',
+    downloadable: true,
   },
   {
     id: 'utils',
@@ -88,6 +98,21 @@ export function defaultRepoFolders(
       : join(parent, DATA_FOLDER);
   const out = {} as Record<SourceRepoId, string>;
   for (const r of SOURCE_REPOS) out[r.id] = join(base, r.folder);
+  return out;
+}
+
+/** Docker's layout, one folder per repo, which portable copies use too. */
+const FLAT_FOLDERS: Record<SourceRepoId, string> = {
+  tools: '5e',
+  siteImages: '5e-img',
+  homebrew: '5e-homebrew',
+  images: 'homebrew-img',
+  utils: '5e-utils',
+};
+
+export function flatRepoFolders(base: string): Record<SourceRepoId, string> {
+  const out = {} as Record<SourceRepoId, string>;
+  for (const r of SOURCE_REPOS) out[r.id] = join(base, FLAT_FOLDERS[r.id]);
   return out;
 }
 

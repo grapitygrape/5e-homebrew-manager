@@ -117,7 +117,8 @@
           <div class="option-text">
             <h3>
               {image.title}
-              {#if !image.downloaded}<Badge>Not downloaded</Badge>{/if}
+              {#if image.fromGithub}<Badge>Loads from GitHub</Badge>
+              {:else if !image.downloaded}<Badge>Not downloaded</Badge>{/if}
             </h3>
             <p>{image.path || 'No folder set'} → {image.folder}/</p>
           </div>
@@ -126,6 +127,7 @@
               ? 'primary'
               : 'outlined'}
             disabled={!!page.busy ||
+              image.fromGithub ||
               !image.downloaded ||
               !page.overview.siteDeployFolders.length}
             onclick={() =>

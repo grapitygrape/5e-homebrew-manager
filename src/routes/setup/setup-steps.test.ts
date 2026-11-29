@@ -12,6 +12,7 @@ import {
   zipUrl,
 } from '$lib/state/setup-page.svelte.ts';
 import SetupImportBanner from './SetupImportBanner.svelte';
+import SetupStart from './SetupStart.svelte';
 import SetupReposStep from './SetupReposStep.svelte';
 import SetupFoldersStep from './SetupFoldersStep.svelte';
 import SetupDownloadStep from './SetupDownloadStep.svelte';
@@ -83,7 +84,9 @@ describe('Setup components', () => {
       render(SetupImportBanner, { props: { page } }).body,
     );
     expect(body).toContain("Import the installed app's setup?");
-    expect(body).toContain('C:\\Users\\Me\\AppData\\Roaming\\5e Homebrew Manager');
+    expect(body).toContain(
+      'C:\\Users\\Me\\AppData\\Roaming\\5e Homebrew Manager',
+    );
     expect(body).toContain('Skipped missing font');
   });
 
@@ -129,6 +132,28 @@ describe('Setup components', () => {
     expect(noGit).toContain('Git needs to be installed on your machine.');
     expect(noGit).toContain('ZIP');
     expect(noGit).not.toContain('Download / update all');
+  });
+
+  it('enables the default-settings deploy only once git and node are found', () => {
+    const page = new SetupPage();
+    const draft = makeDraft();
+    page.draft = draft;
+    page.git = '2.47.0';
+    page.node = null;
+
+    // The big button is the first one rendered.
+    const deployButton = (html: string) =>
+      stripComments(html).match(/<button[^>]*>/)?.[0] ?? '';
+
+    const blocked = render(SetupStart, { props: { page, draft } }).body;
+    expect(blocked).toContain('Needs Node.js installed.');
+    expect(deployButton(blocked)).toContain('disabled');
+
+    page.node = '22.12.0';
+    const ready = render(SetupStart, { props: { page, draft } }).body;
+    expect(ready).toContain('deploys the site to');
+    expect(deployButton(ready)).not.toContain('disabled');
+    expect(ready).toContain('Customize install');
   });
 
   it('renders deploy folder lists and finish error in SetupDeployStep', () => {

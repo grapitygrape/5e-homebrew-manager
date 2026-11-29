@@ -433,6 +433,8 @@ mod tests {
       repo_homebrew: root.join("missing-hb"),
       repo_img: root.join("missing-img"),
       repo_images: root.join("missing-hb-img"),
+      site_images_source: Default::default(),
+      homebrew_images_source: Default::default(),
       data_dir: root.to_path_buf(),
       site_deploy_folders: Vec::new(),
       bind_host: IpAddr::V4(Ipv4Addr::LOCALHOST),

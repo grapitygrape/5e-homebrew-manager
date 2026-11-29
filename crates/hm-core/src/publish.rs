@@ -708,6 +708,7 @@ mod tests {
         folder: "img".into(),
         path: "/data/repos/5e-img".into(),
         downloaded: true,
+        from_github: false,
       },
       DeployImageRepo {
         id: "homebrew".into(),
@@ -715,6 +716,7 @@ mod tests {
         folder: "homebrew-img".into(),
         path: "/data/repos/5e/custom-hb-img".into(),
         downloaded: true,
+        from_github: false,
       },
     ];
     let args = rsync_mirror_args(site, target, &images, false);
@@ -764,6 +766,7 @@ mod tests {
       folder: folder.into(),
       path: slash_path(&site.join(folder)),
       downloaded: true,
+      from_github: false,
     };
     let images = [repo("site", "img"), repo("homebrew", "homebrew-img")];
     let target_dir = slash_path(&target);

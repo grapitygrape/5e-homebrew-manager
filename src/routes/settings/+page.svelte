@@ -343,7 +343,25 @@
               spellcheck="false"
               autocomplete="off"
             />
+            {#if r.downloadable}
+              <label class="download-toggle">
+                <input
+                  type="checkbox"
+                  name="repo.{r.id}.download"
+                  bind:checked={repos[r.id].download}
+                />
+                Download
+              </label>
+            {/if}
           </div>
+          {#if r.downloadable && data.repos[r.id].download !== repos[r.id].download}
+            <p class="hint">
+              {repos[r.id].download
+                ? 'The site will load these images from the folder below.'
+                : 'The site will load these images from GitHub.'} Save, then run
+              Prepare to apply it.
+            </p>
+          {/if}
           <div class="field field-second">
             <TextInput
               name="repo.{r.id}.path"
@@ -577,6 +595,16 @@
   }
   .field-second {
     margin-block-start: var(--hm-space-1-5);
+  }
+  /* Overrides the block label above, so it sits beside the URL. */
+  .download-toggle {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--hm-space-1-5);
+    margin-block-end: 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
   }
   .src-row {
     margin-bottom: 1.125rem;

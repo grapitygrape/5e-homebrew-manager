@@ -344,6 +344,8 @@ async fn dispatch_command(cmd: &str, body: Bytes) -> Response {
     }
     "take_site_blocklist_rules" => ok_json(site_browser::take_site_blocklist_rules()),
     "git_version" => ok_json(setup::git_version()),
+    "node_version" => ok_json(setup::node_version()),
+    "get_portable_parent" => ok_json(config::get_portable_parent()),
     "inspect_setup_folder" => {
       let args: InspectSetupFolderArgs = match parse_body(&body) {
         Ok(v) => v,

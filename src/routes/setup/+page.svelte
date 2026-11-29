@@ -1,5 +1,6 @@
 <!--
   Setup — four-step first-run walkthrough (Repos, Folders, Download, Deployment).
+  A first run opens on SetupStart, which can deploy with the defaults instead.
   State and actions live in `state/setup-page.svelte.ts`. Nothing is saved until
   Finish; downloads in step 3 run as you go, and portable copies can import an
   existing installed setup via SetupImportBanner.
@@ -17,6 +18,7 @@
     SetupPage,
   } from '$lib/state/setup-page.svelte.ts';
   import SetupImportBanner from './SetupImportBanner.svelte';
+  import SetupStart from './SetupStart.svelte';
   import SetupReposStep from './SetupReposStep.svelte';
   import SetupFoldersStep from './SetupFoldersStep.svelte';
   import SetupDownloadStep from './SetupDownloadStep.svelte';
@@ -39,67 +41,71 @@
     <EmptyState variant="error"
       >Couldn't read the config: {page.loadError}</EmptyState
     >
-  {:else if !page.draft}
+  {:else if !page.draft || page.completed === undefined}
     <EmptyState>Reading the current config…</EmptyState>
   {:else}
     <SetupImportBanner {page} />
 
-    <ol class="setup-steps">
-      {#each SETUP_STEPS as label, i (label)}
-        <li
-          class="setup-step"
-          class:setup-step-current={i === page.step}
-          class:setup-step-done={i < page.step}
-          aria-current={i === page.step ? 'step' : undefined}
-        >
-          <span class="setup-step-number">{i + 1}</span>
-          {label}
-        </li>
-      {/each}
-    </ol>
-
-    <Panel class="setup-panel">
-      <div class="setup-card-head">
-        <h2>{SETUP_CARD_TITLES[page.step]}</h2>
-        <div class="setup-nav">
-          <Button
-            variant="text"
-            disabled={page.step === 0 || page.syncing}
-            onclick={() => page.step--}
+    {#if page.showStart}
+      <SetupStart {page} draft={page.draft} />
+    {:else}
+      <ol class="setup-steps">
+        {#each SETUP_STEPS as label, i (label)}
+          <li
+            class="setup-step"
+            class:setup-step-current={i === page.step}
+            class:setup-step-done={i < page.step}
+            aria-current={i === page.step ? 'step' : undefined}
           >
-            Back
-          </Button>
-          {#if page.step < SETUP_STEPS.length - 1}
-            <Button
-              variant="primary"
-              disabled={(page.step === 0 && !page.requiredUrlsSet) ||
-                page.syncing}
-              onclick={() => page.step++}
-            >
-              Next
-            </Button>
-          {:else}
-            <Button
-              variant="primary"
-              disabled={page.finishing}
-              onclick={page.finish}
-            >
-              {page.finishing ? 'Saving…' : 'Finish'}
-            </Button>
-          {/if}
-        </div>
-      </div>
+            <span class="setup-step-number">{i + 1}</span>
+            {label}
+          </li>
+        {/each}
+      </ol>
 
-      {#if page.step === 0}
-        <SetupReposStep {page} draft={page.draft} />
-      {:else if page.step === 1}
-        <SetupFoldersStep {page} draft={page.draft} />
-      {:else if page.step === 2}
-        <SetupDownloadStep {page} draft={page.draft} />
-      {:else}
-        <SetupDeployStep {page} draft={page.draft} />
-      {/if}
-    </Panel>
+      <Panel class="setup-panel">
+        <div class="setup-card-head">
+          <h2>{SETUP_CARD_TITLES[page.step]}</h2>
+          <div class="setup-nav">
+            <Button
+              variant="text"
+              disabled={page.step === 0 || page.syncing}
+              onclick={() => page.step--}
+            >
+              Back
+            </Button>
+            {#if page.step < SETUP_STEPS.length - 1}
+              <Button
+                variant="primary"
+                disabled={(page.step === 0 && !page.requiredUrlsSet) ||
+                  page.syncing}
+                onclick={() => page.step++}
+              >
+                Next
+              </Button>
+            {:else}
+              <Button
+                variant="primary"
+                disabled={page.finishing}
+                onclick={page.finish}
+              >
+                {page.finishing ? 'Saving…' : 'Finish'}
+              </Button>
+            {/if}
+          </div>
+        </div>
+
+        {#if page.step === 0}
+          <SetupReposStep {page} draft={page.draft} />
+        {:else if page.step === 1}
+          <SetupFoldersStep {page} draft={page.draft} />
+        {:else if page.step === 2}
+          <SetupDownloadStep {page} draft={page.draft} />
+        {:else}
+          <SetupDeployStep {page} draft={page.draft} />
+        {/if}
+      </Panel>
+    {/if}
   {/if}
 </View>
 

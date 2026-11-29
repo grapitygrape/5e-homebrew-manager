@@ -60,7 +60,8 @@ export interface SettingsView {
 
 /**
  * The form's fields, by input name. Missing ones read as empty. The deploy
- * lists come as arrays; repos as `repo.<id>.url` / `repo.<id>.path`.
+ * lists come as arrays; repos as `repo.<id>.url` / `repo.<id>.path`, and the
+ * image repos' `repo.<id>.download` checkbox (present only when ticked).
  */
 export type SettingsFields = Partial<Record<string, string | string[]>>;
 
@@ -119,10 +120,13 @@ const asList = (value: string | string[] | undefined): string[] =>
 function reposFromFields(fields: SettingsFields): SourceRepos | undefined {
   if (!Object.keys(fields).some((k) => k.startsWith('repo.'))) return undefined;
   const out: SourceRepos = {};
-  for (const { id } of SOURCE_REPOS) {
+  for (const { id, downloadable } of SOURCE_REPOS) {
     const url = String(fields[`repo.${id}.url`] ?? '').trim();
     const path = String(fields[`repo.${id}.path`] ?? '').trim();
-    if (url || path) out[id] = { url, path };
+    if (!url && !path) continue;
+    out[id] = { url, path };
+    // An unticked checkbox sends nothing, so a missing field means false.
+    if (downloadable) out[id].download = !!fields[`repo.${id}.download`];
   }
   return out;
 }

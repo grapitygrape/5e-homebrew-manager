@@ -62,11 +62,13 @@ export function createDataSource(
 export {
   SOURCE_REPOS,
   defaultRepoFolders,
+  flatRepoFolders,
   derivedSources,
   legacyRepoPaths,
   toolsRepoPath,
   commonParent,
   siteHomebrewFolders,
   withoutPaths,
+  isDownloaded,
 } from './source-repos.ts';
 export type { SourceRepoInfo } from './source-repos.ts';

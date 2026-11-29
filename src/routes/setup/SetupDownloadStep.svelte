@@ -99,6 +99,9 @@
     </Button>
   </div>
 {/if}
+{#if page.quickError}
+  <StatusText as="p" variant="error">{page.quickError}</StatusText>
+{/if}
 
 <style>
   .setup-no-git {

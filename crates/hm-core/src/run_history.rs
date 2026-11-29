@@ -1,7 +1,7 @@
 //! Persisted Prepare / Publish run history (`deploy.lastPrepare`, `deploy.lastRun`)
 //! and deploy image repo discovery.
 
-use crate::config::{read_raw_config, resolve_paths, slash_path};
+use crate::config::{read_raw_config, resolve_paths, slash_path, ResolvedPaths};
 use crate::modules::{deploy_object, deploy_section, ModuleCheck};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -20,6 +20,8 @@ pub struct DeployImageRepo {
   pub folder: String,
   pub path: String,
   pub downloaded: bool,
+  /// Unticked Download in Settings: the site loads these from GitHub, so they aren't copied.
+  pub from_github: bool,
 }
 
 /// True when the folder has anything in it. Not a `.git` check: a repo extracted
@@ -28,25 +30,25 @@ fn has_content(path: &Path) -> bool {
   fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some())
 }
 
-pub(crate) fn deploy_image_repos(site_images: &Path, homebrew_images: &Path) -> Vec<DeployImageRepo> {
+pub(crate) fn deploy_image_repos(paths: &ResolvedPaths) -> Vec<DeployImageRepo> {
   [
-    ("site", "Site images", "img", site_images),
-    ("homebrew", "Homebrew images", "homebrew-img", homebrew_images),
+    ("site", "Site images", "img", &paths.repo_img, &paths.site_images_source),
+    ("homebrew", "Homebrew images", "homebrew-img", &paths.repo_images, &paths.homebrew_images_source),
   ]
   .into_iter()
-  .map(|(id, title, folder, path)| DeployImageRepo {
+  .map(|(id, title, folder, path, source)| DeployImageRepo {
     id: id.into(),
     title: title.into(),
     folder: folder.into(),
     path: slash_path(path),
     downloaded: has_content(path),
+    from_github: !source.download,
   })
   .collect()
 }
 
 pub fn list_deploy_images() -> Vec<DeployImageRepo> {
-  let paths = resolve_paths();
-  deploy_image_repos(&paths.repo_img, &paths.repo_images)
+  deploy_image_repos(&resolve_paths())
 }
 
 // ── Last successful run ─────────────────────────────────────────────────────
@@ -127,6 +129,7 @@ mod tests {
   use super::*;
   use crate::test_util::temp_dir;
   use serde_json::json;
+  use std::path::PathBuf;
 
   #[test]
   fn an_image_repo_only_counts_as_downloaded_with_content() {
@@ -134,10 +137,23 @@ mod tests {
     fs::write(full.join("a.png"), "x").unwrap();
     let empty = temp_dir("images-empty");
 
-    let repos = deploy_image_repos(&full, &empty);
+    let mut paths = crate::config::paths_from(&Map::new(), Path::new("hbm-config.json"));
+    paths.repo_img = full.to_path_buf();
+    paths.repo_images = empty.to_path_buf();
+    let repos = deploy_image_repos(&paths);
     assert_eq!((repos[0].folder.as_str(), repos[0].downloaded), ("img", true));
     assert_eq!((repos[1].folder.as_str(), repos[1].downloaded), ("homebrew-img", false));
-    assert!(!deploy_image_repos(Path::new(""), &empty)[0].downloaded);
+    paths.repo_img = PathBuf::new();
+    assert!(!deploy_image_repos(&paths)[0].downloaded);
+  }
+
+  #[test]
+  fn an_image_repo_set_to_github_says_so() {
+    let mut paths = crate::config::paths_from(&Map::new(), Path::new("hbm-config.json"));
+    assert!(deploy_image_repos(&paths).iter().all(|r| !r.from_github));
+    paths.site_images_source.download = false;
+    let repos = deploy_image_repos(&paths);
+    assert!(repos[0].from_github && !repos[1].from_github);
   }
 
   #[test]

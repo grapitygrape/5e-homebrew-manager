@@ -43,6 +43,21 @@ pub struct RepoLockEntry {
   pub note: String,
 }
 
+/// Where an image repo's images load from: its URL, and whether it's downloaded
+/// (`sourceRepos.<id>.download`, missing means true). Not downloaded means the
+/// site loads them from GitHub.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageRepoSource {
+  pub url: String,
+  pub download: bool,
+}
+
+impl Default for ImageRepoSource {
+  fn default() -> Self {
+    Self { url: String::new(), download: true }
+  }
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedPaths {
   pub config_path: PathBuf,
@@ -53,6 +68,8 @@ pub struct ResolvedPaths {
   pub repo_img: PathBuf,
   /// The homebrew images checkout (`sourceRepos.images`), which may sit inside repo_5e.
   pub repo_images: PathBuf,
+  pub site_images_source: ImageRepoSource,
+  pub homebrew_images_source: ImageRepoSource,
   /// The folder holding the config: fonts, scripts and content (data_folder.rs).
   pub data_dir: PathBuf,
   /// Folders that get the whole site on deploy.
@@ -243,6 +260,19 @@ fn portable_data_dir() -> Option<PathBuf> {
   portable_dir_in(exe.parent())
 }
 
+/// The folder holding a portable copy's own folder. Setup puts the repos and
+/// the site there, so they outlast unzipping a new version beside the old.
+fn portable_parent_in(exe_dir: Option<&Path>) -> Option<PathBuf> {
+  portable_dir_in(exe_dir)?;
+  exe_dir?.parent().map(Path::to_path_buf)
+}
+
+/// For the setup page: where a portable copy's defaults go, or None.
+pub fn get_portable_parent() -> Option<String> {
+  let exe = env::current_exe().ok()?;
+  portable_parent_in(exe.parent()).map(|p| slash_path(&p))
+}
+
 /// Where a portable copy's windows keep their browser data (localStorage,
 /// cache, the site's IndexedDB). Every window must use the same folder:
 /// WebView2 won't mix data folders in one process.
@@ -408,6 +438,18 @@ fn source_repo_path(map: &Map<String, Value>, id: &str) -> Option<PathBuf> {
     .map(PathBuf::from)
 }
 
+fn image_repo_source(map: &Map<String, Value>, id: &str) -> ImageRepoSource {
+  let repo = map.get("sourceRepos").and_then(|v| v.get(id));
+  ImageRepoSource {
+    url: repo
+      .and_then(|v| v.get("url"))
+      .and_then(Value::as_str)
+      .map(|s| s.trim().to_string())
+      .unwrap_or_default(),
+    download: repo.and_then(|v| v.get("download")).and_then(Value::as_bool).unwrap_or(true),
+  }
+}
+
 /// `base/name`, or nothing when `base` is unset.
 fn child_of(base: &Path, name: &str) -> PathBuf {
   if base.as_os_str().is_empty() {
@@ -540,6 +582,8 @@ pub(crate) fn paths_from(map: &Map<String, Value>, config_path: &Path) -> Resolv
     repo_homebrew,
     repo_img,
     repo_images,
+    site_images_source: image_repo_source(map, "siteImages"),
+    homebrew_images_source: image_repo_source(map, "images"),
     data_dir,
     site_deploy_folders,
     bind_host,
@@ -597,6 +641,8 @@ mod tests {
 
     let portable = portable_dir_in(Some(&exe_dir));
     assert_eq!(portable, Some(exe_dir.join("data")));
+    assert_eq!(portable_parent_in(Some(&exe_dir)), Some(dir.to_path_buf()));
+    assert_eq!(portable_parent_in(Some(&dir)), None);
     let target = exe_dir.join("data").join(CONFIG_FILE);
     let legacy = vec![exe_dir.join(CONFIG_FILE)];
     assert_eq!(resolve_config(None, portable.as_deref(), app_file.clone(), legacy), target);
@@ -720,6 +766,25 @@ mod tests {
     assert_eq!(paths.repo_utils, PathBuf::from("C:/repos/5etools-utils"));
     assert_eq!(paths.repo_homebrew, PathBuf::from("C:/repos/5e-homebrew"));
     assert_eq!(paths.site_deploy_folders, vec!["W:/5e", "X:/copy"]);
+  }
+
+  #[test]
+  fn image_repos_download_unless_set_to_github() {
+    let map: Map<String, Value> = serde_json::from_str(
+      r#"{ "sourceRepos": {
+        "siteImages": { "url": " https://github.com/o/img.git ", "path": "D:/imgs", "download": false },
+        "images": { "url": "", "path": "" }
+      } }"#,
+    )
+    .unwrap();
+    let paths = paths_from(&map, Path::new("C:/cfg/hbm-config.json"));
+    assert_eq!(
+      paths.site_images_source,
+      ImageRepoSource { url: "https://github.com/o/img.git".into(), download: false }
+    );
+    assert!(paths.homebrew_images_source.download);
+    let empty = paths_from(&Map::new(), Path::new("C:/cfg/hbm-config.json"));
+    assert!(empty.site_images_source.download && empty.homebrew_images_source.download);
   }
 
   #[test]

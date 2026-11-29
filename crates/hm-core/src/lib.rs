@@ -6,6 +6,7 @@ pub mod config;
 pub mod data_folder;
 pub mod deploy_scripts;
 pub mod foundry;
+pub mod image_sources;
 pub mod item_prices;
 pub mod migrations;
 pub mod modules;
