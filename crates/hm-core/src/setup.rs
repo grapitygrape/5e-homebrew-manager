@@ -116,6 +116,16 @@ pub fn git_version() -> Option<String> {
   Some(text.strip_prefix("git version ").unwrap_or(&text).to_string())
 }
 
+/// "v22.12.0" → "22.12.0"; None when node isn't on PATH. Prepare runs it.
+pub fn node_version() -> Option<String> {
+  let out = crate::process::cmd("node").arg("--version").output().ok()?;
+  if !out.status.success() {
+    return None;
+  }
+  let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+  Some(text.strip_prefix('v').unwrap_or(&text).to_string())
+}
+
 pub async fn inspect_setup_folder(path: String, url: String) -> Result<FolderCheck, String> {
   tokio::task::spawn_blocking(move || classify_folder(Path::new(&path), &url))
     .await

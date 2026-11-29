@@ -55,7 +55,7 @@ export const dateOf = (seconds: number): string =>
   });
 
 // The order the pipeline runs them in, matching the lists on the page.
-const PREPARE_STEPS = [
+export const PREPARE_STEPS = [
   'repos',
   'homebrew',
   'reset',

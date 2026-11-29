@@ -10,14 +10,22 @@
  *   other app settings are left as they are.
  */
 import {
+  DEFAULT_CONFIG,
   SOURCE_REPOS,
   commonParent,
   derivedSources,
+  flatRepoFolders,
+  isDownloaded,
   legacyRepoPaths,
   siteHomebrewFolders,
   withoutPaths,
 } from '$lib/data';
-import type { SourceRepo, SourceRepoId, SourceRepos } from '$lib/data';
+import type {
+  DataSourceConfig,
+  SourceRepo,
+  SourceRepoId,
+  SourceRepos,
+} from '$lib/data';
 import { configProvider } from './config';
 import { resetDataSource } from './datasource';
 
@@ -38,27 +46,37 @@ function isContainerRuntime(): boolean {
   );
 }
 
-const CONTAINER_REPO_PATHS: Record<SourceRepoId, string> = {
-  tools: '/data/repos/5e',
-  siteImages: '/data/repos/5e-img',
-  homebrew: '/data/repos/5e-homebrew',
-  images: '/data/repos/homebrew-img',
-  utils: '/data/repos/5e-utils',
-};
+const CONTAINER_REPO_PATHS = flatRepoFolders('/data/repos');
+
+/**
+ * The sources an older config set itself. The built-in defaults point at
+ * ./data-sources, which nobody chose, so they don't count as repo folders.
+ */
+function chosenSources(cfg: DataSourceConfig): DataSourceConfig {
+  const chosen = <T extends { path?: string }>(ref: T, fallback: T): T =>
+    ref.path === fallback.path ? { ...ref, path: '' } : ref;
+  return {
+    ...cfg,
+    data: chosen(cfg.data, DEFAULT_CONFIG.data),
+    schema: chosen(cfg.schema, DEFAULT_CONFIG.schema),
+  };
+}
 
 export function setupDraft(): SetupDraft {
   const provider = configProvider();
   const stored = provider.stored().sourceRepos;
   const isContainer = isContainerRuntime();
-  const legacy = legacyRepoPaths(provider.effectiveConfig());
+  const legacy = legacyRepoPaths(chosenSources(provider.effectiveConfig()));
   const repos = {} as Record<SourceRepoId, SourceRepo>;
-  for (const { id } of SOURCE_REPOS) {
+  for (const info of SOURCE_REPOS) {
+    const { id } = info;
     repos[id] = stored
       ? { url: stored[id]?.url ?? '', path: stored[id]?.path ?? '' }
       : {
           url: '',
           path: isContainer ? CONTAINER_REPO_PATHS[id] : legacy[id],
         };
+    if (info.downloadable) repos[id].download = isDownloaded(info, stored?.[id]);
   }
   const app = provider.effectiveAppSettings();
   const siteDeployFolders =
@@ -94,10 +112,14 @@ export async function completeSetup(
 ): Promise<void> {
   const provider = configProvider();
   const sourceRepos: SourceRepos = {};
-  for (const { id } of SOURCE_REPOS) {
+  for (const info of SOURCE_REPOS) {
+    const { id } = info;
     const url = draft.repos[id].url.trim();
     const path = draft.repos[id].path.trim();
-    if (url || path) sourceRepos[id] = { url, path };
+    if (!url && !path) continue;
+    sourceRepos[id] = { url, path };
+    if (info.downloadable)
+      sourceRepos[id].download = isDownloaded(info, draft.repos[id]);
   }
   const siteDeployFolders = cleanList(draft.siteDeployFolders);
   const siteHomebrew = siteHomebrewFolders(siteDeployFolders);

@@ -9,6 +9,7 @@ use crate::config::{
 use crate::deploy_scripts::{load_scripts, scripts_dir};
 use crate::modules::{load_modules, modules_dir, DeployModule, ModuleCheck};
 use crate::new_sources::{self, block_new_sources, KNOWN_SOURCES_FILE};
+use crate::image_sources;
 use crate::patch_runner;
 use crate::process;
 use crate::publish;
@@ -447,7 +448,9 @@ fn sync_external_repos(
 
     let h_img = scope.spawn(|| -> Vec<SyncLog> {
       let mut out = Vec::new();
-      if lock_img.locked {
+      if !paths.site_images_source.download {
+        out.push(SyncLog::Info("5e/img loads from GitHub — skipping git pull.".to_string()));
+      } else if lock_img.locked {
         out.push(SyncLog::Info(format!(
           "🔒 5e/img is LOCKED at {} — skipping git pull.",
           lock_img.pinned_commit.as_deref().unwrap_or("HEAD")
@@ -730,6 +733,7 @@ fn prepare_inner(
   out.applied = applied.applied;
   out.skipped = applied.skipped;
   out.modules = applied.checks;
+  image_sources::apply_image_sources(paths, dry_run, logger);
 
   // Step 8: Rebuild Service Worker
   logger.phase("worker");
@@ -782,7 +786,7 @@ pub async fn run_pipeline(
       let config = read_raw_config();
       let modules_res = load_modules(&mods_root, &config);
       let scripts = load_scripts(&config);
-      let images = deploy_image_repos(&paths.repo_img, &paths.repo_images);
+      let images = deploy_image_repos(&paths);
       let mut logger = Logger::new(sink);
       let mut prepared = PrepareOutcome::default();
       let mut published = false;
@@ -801,6 +805,7 @@ pub async fn run_pipeline(
             let applied = patch_runner::apply_modules(&paths.repo_5e, &paths.data_dir, &modules, dry_run, &mut logger)?;
             prepared.applied = applied.applied;
             prepared.skipped = applied.skipped;
+            image_sources::apply_image_sources(&paths, dry_run, &mut logger);
             logger.step("Building Service Worker (sw.js)");
             rebuild_sw_inner(&paths.repo_5e, dry_run, &mut logger)?;
             if !dry_run {
@@ -827,6 +832,9 @@ pub async fn run_pipeline(
               .iter()
               .find(|i| i.id == id)
               .ok_or_else(|| format!("No image repo with id {id}"))?;
+            if image.from_github {
+              return Err(format!("{} load from GitHub, so there's nothing to copy.", image.title));
+            }
             if !image.downloaded {
               return Err(format!("{} isn't downloaded, so there's nothing to copy.", image.title));
             }

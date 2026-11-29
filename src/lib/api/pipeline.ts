@@ -62,6 +62,8 @@ export interface DeployImageRepo {
   folder: string;
   path: string;
   downloaded: boolean;
+  /** Download is unticked in Settings: the site loads these from GitHub. */
+  fromGithub: boolean;
 }
 
 export interface LastDeployRun {

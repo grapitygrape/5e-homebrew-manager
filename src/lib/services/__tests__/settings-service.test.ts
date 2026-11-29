@@ -94,6 +94,25 @@ describe('settings repos and deploy lists', () => {
     });
   });
 
+  it('reads the image repos Download checkbox, absent meaning unticked', () => {
+    const { sourceRepos } = settingsFromFields(
+      {
+        'repo.siteImages.url': 'https://github.com/a/img',
+        'repo.siteImages.path': 'C:/h/img',
+        'repo.images.url': 'https://github.com/a/homebrew-img',
+        'repo.images.path': 'C:/h/hb-img',
+        'repo.images.download': 'on',
+        'repo.tools.url': 'https://github.com/a/tools',
+        'repo.tools.path': 'C:/h/tools',
+      },
+      DEFAULT_APP_SETTINGS,
+    );
+    expect(sourceRepos?.siteImages?.download).toBe(false);
+    expect(sourceRepos?.images?.download).toBe(true);
+    // Only image repos carry the setting.
+    expect(sourceRepos?.tools).not.toHaveProperty('download');
+  });
+
   it('leaves stored repos alone when the form has no repo fields', () => {
     expect(settingsFromFields({}, DEFAULT_APP_SETTINGS).sourceRepos).toBe(
       undefined,

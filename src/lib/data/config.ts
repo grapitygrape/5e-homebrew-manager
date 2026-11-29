@@ -61,6 +61,8 @@ export type SourceRepoId =
 export interface SourceRepo {
   url: string;
   path: string;
+  /** Image repos only. False skips the download and the site loads them from GitHub. Missing means true. */
+  download?: boolean;
 }
 
 export type SourceRepos = Partial<Record<SourceRepoId, SourceRepo>>;

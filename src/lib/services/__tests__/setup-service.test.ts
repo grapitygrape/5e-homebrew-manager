@@ -54,9 +54,9 @@ describe('setupDraft', () => {
       parent: 'C:/repos',
       repos: {
         tools: { url: '', path: 'C:/repos/5e' },
-        siteImages: { url: '', path: 'C:/repos/5e/img' },
+        siteImages: { url: '', path: 'C:/repos/5e/img', download: true },
         homebrew: { url: '', path: 'C:/repos/5e-homebrew' },
-        images: { url: '', path: 'C:/repos/5e/homebrew-img' },
+        images: { url: '', path: 'C:/repos/5e/homebrew-img', download: true },
         utils: { url: '', path: 'C:/repos/5etools-utils' },
       },
       siteDeployFolders: ['W:/5e'],
@@ -80,6 +80,19 @@ describe('setupDraft', () => {
     expect(setupDraft().repos.utils.path).toBe('');
   });
 
+  it('reads Download from stored image repos, missing meaning ticked', async () => {
+    await useConfig({
+      sourceRepos: {
+        siteImages: { url: 'https://github.com/a/img', path: 'C:/i', download: false },
+        images: { url: 'https://github.com/a/hb-img', path: 'C:/h' },
+      },
+    });
+    const { repos } = setupDraft();
+    expect(repos.siteImages.download).toBe(false);
+    expect(repos.images.download).toBe(true);
+    expect(repos.tools).not.toHaveProperty('download');
+  });
+
   it('pre-fills /data/repos/* and /data/site on fresh container startup', async () => {
     process.env.HBM_CONTAINER = '1';
     await useConfig({});
@@ -87,14 +100,28 @@ describe('setupDraft', () => {
       parent: '/data/repos',
       repos: {
         tools: { url: '', path: '/data/repos/5e' },
-        siteImages: { url: '', path: '/data/repos/5e-img' },
+        siteImages: { url: '', path: '/data/repos/5e-img', download: true },
         homebrew: { url: '', path: '/data/repos/5e-homebrew' },
-        images: { url: '', path: '/data/repos/homebrew-img' },
+        images: { url: '', path: '/data/repos/homebrew-img', download: true },
         utils: { url: '', path: '/data/repos/5e-utils' },
       },
       siteDeployFolders: ['/data/site'],
       homebrewDeployFolders: [],
     });
+  });
+
+  // The built-in ./data-sources paths aren't folders anyone chose.
+  it('leaves repo folders blank on a fresh desktop config', async () => {
+    await useConfig({});
+    const draft = setupDraft();
+    expect(Object.values(draft.repos).map((r) => r.path)).toEqual([
+      '',
+      '',
+      '',
+      '',
+      '',
+    ]);
+    expect(draft.parent).toBe('');
   });
 });
 
@@ -140,6 +167,28 @@ describe('completeSetup', () => {
     expect(written.setup).toEqual({ completedAt: '2026-10-18T12:00:00.000Z' });
     expect(written.repos).toEqual({ '5e': { locked: true } });
     expect(setupCompleted()).toBe(true);
+  });
+
+  it('writes the image repos Download setting', async () => {
+    await useConfig({});
+    const repos = Object.fromEntries(
+      ['tools', 'siteImages', 'homebrew', 'images', 'utils'].map((id) => [
+        id,
+        { url: `https://github.com/a/${id}`, path: `C:/h/${id}` },
+      ]),
+    ) as SetupDraft['repos'];
+    repos.siteImages.download = false;
+    await completeSetup({
+      parent: 'C:/h',
+      repos,
+      siteDeployFolders: [],
+      homebrewDeployFolders: [],
+    });
+
+    const written = JSON.parse(await readFile(configPath, 'utf8'));
+    expect(written.sourceRepos.siteImages.download).toBe(false);
+    expect(written.sourceRepos.images.download).toBe(true);
+    expect(written.sourceRepos.tools).not.toHaveProperty('download');
   });
 
   it('adds one homebrew folder per site folder without repeating a typed one', async () => {

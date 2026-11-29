@@ -6,18 +6,22 @@ import { goto } from '$app/navigation';
 import {
   SOURCE_REPOS,
   defaultRepoFolders,
+  isDownloaded,
   type SourceRepoId,
 } from '$lib/data';
 import {
   finishSetup,
   getCapabilities,
   getInstalledSetup,
+  getPortableParent,
+  isSetupCompleted,
   getSetupDraft,
   gitVersion,
   importInstalledSetup,
   inspectSetupFolder,
   isTauri,
   loadAppFonts,
+  nodeVersion,
   useSiteIcons,
   onSetupProgress,
   pickFolderDialog,
@@ -29,6 +33,13 @@ import {
 import { errorText } from '$lib/util';
 import { forget } from '$lib/state/page-cache.svelte.ts';
 import { resetSourceDisplay } from '$lib/state/source-display.svelte.ts';
+import { PREPARE_STEPS } from '$lib/state/deploy-page.svelte.ts';
+import { startPipelineRun } from '$lib/state/deploy-run.svelte.ts';
+import {
+  applySetupDefaults,
+  fetchRepoDefaults,
+  type RepoDefaults,
+} from '$lib/services/setup-defaults';
 
 export const SETUP_STEPS = ['Repos', 'Folders', 'Download', 'Deployment'];
 export const SETUP_CARD_TITLES = [
@@ -100,6 +111,14 @@ export class SetupPage {
   loadError = $state<string | null>(null);
   checks = $state<Partial<Record<SourceRepoId, FolderCheck>>>({});
   git = $state<string | null | undefined>(undefined);
+  node = $state<string | null | undefined>(undefined);
+  /** Set when the gist with the default repo links couldn't be read. */
+  defaultsError = $state<string | null>(null);
+  quickError = $state<string | null>(null);
+  /** Unknown until read. A first run opens on the start screen. */
+  completed = $state<boolean | undefined>(undefined);
+  customizing = $state(false);
+  readonly showStart = $derived(this.completed === false && !this.customizing);
   runs = $state<Partial<Record<SourceRepoId, SetupRowRun>>>({});
   syncing = $state(false);
   finishing = $state(false);
@@ -119,12 +138,54 @@ export class SetupPage {
       ),
   );
 
-  // Image repos are optional: with no URL they aren't downloaded.
+  // Image repos are optional: with no URL, or set to load from GitHub, they aren't downloaded.
   readonly activeRepos = $derived(
     SOURCE_REPOS.filter(
-      (r) => r.required || this.draft?.repos[r.id].url.trim(),
+      (r) =>
+        r.required ||
+        (this.draft?.repos[r.id].url.trim() &&
+          isDownloaded(r, this.draft.repos[r.id])),
     ),
   );
+
+  /** Everything the one-button setup needs is filled in and usable. */
+  readonly quickReady = $derived(
+    !!this.git &&
+      !!this.node &&
+      this.requiredUrlsSet &&
+      !!this.draft?.siteDeployFolders.some((f) => f.trim()) &&
+      this.activeRepos.every(
+        (r) =>
+          this.draft!.repos[r.id].path.trim() &&
+          canSyncFolder(this.checks[r.id]),
+      ),
+  );
+
+  /** Why the default-settings deploy can't run, while quickReady is false. */
+  readonly quickBlocker = $derived.by((): string => {
+    if (this.git === undefined || this.node === undefined)
+      return 'Checking for Git and Node.js…';
+    const missing = [!this.git && 'Git', !this.node && 'Node.js'].filter(
+      Boolean,
+    );
+    if (missing.length) return `Needs ${missing.join(' and ')} installed.`;
+    if (!this.requiredUrlsSet)
+      return this.defaultsError
+        ? `Couldn't fetch the default repo links (${this.defaultsError}).`
+        : "The default repo links aren't set.";
+    if (!this.draft?.siteDeployFolders.some((f) => f.trim()))
+      return 'This copy has no default folders. Use Customize install.';
+    const stuck = this.activeRepos.find(
+      (r) =>
+        !this.draft!.repos[r.id].path.trim() ||
+        !canSyncFolder(this.checks[r.id]),
+    );
+    if (!stuck) return '';
+    const path = this.draft.repos[stuck.id].path.trim();
+    return path
+      ? `${stuck.label}: ${path} ${folderNote(this.checks[stuck.id]).text.toLowerCase()}. Use Customize install.`
+      : `${stuck.label} has no default folder. Use Customize install.`;
+  });
 
   inspect = async (id: SourceRepoId): Promise<void> => {
     if (!this.draft) return;
@@ -145,6 +206,10 @@ export class SetupPage {
 
   checkGit = async (): Promise<void> => {
     this.git = await gitVersion().catch(() => null);
+  };
+
+  checkNode = async (): Promise<void> => {
+    this.node = await nodeVersion().catch(() => null);
   };
 
   setParent = (parent: string): void => {
@@ -223,8 +288,8 @@ export class SetupPage {
     return 'Not downloaded yet';
   };
 
-  finish = async (): Promise<void> => {
-    if (!this.draft) return;
+  async #save(): Promise<boolean> {
+    if (!this.draft) return false;
     this.finishing = true;
     this.finishError = null;
     try {
@@ -235,22 +300,72 @@ export class SetupPage {
       resetSourceDisplay();
       // The local site server serves the tools folder, which may have moved.
       await restartLocalServer().catch(() => null);
-      await goto('/');
+      return true;
     } catch (err) {
       this.finishError = errorText(err);
+      return false;
     } finally {
       this.finishing = false;
     }
+  }
+
+  finish = async (): Promise<void> => {
+    if (await this.#save()) await goto('/');
   };
 
-  loadDraft = (): Promise<void | void[] | string> =>
-    getSetupDraft()
-      .then((d) => {
-        this.draft = d;
-        this.checks = {};
-        return this.inspectAll();
-      })
-      .catch((err) => (this.loadError = errorText(err)));
+  /**
+   * Download, save, then Prepare and Publish on the Deploy page, which shows
+   * the run. A failed download keeps the others and saves nothing.
+   */
+  quickStart = async (): Promise<void> => {
+    if (!this.quickReady) return;
+    this.quickError = null;
+    // The download rows show the progress.
+    this.customizing = true;
+    this.step = 2;
+    await this.syncAll();
+    const failed = this.activeRepos.filter(
+      (r) => this.runs[r.id]?.state === 'error',
+    );
+    if (failed.length) {
+      this.quickError = `Couldn't download ${failed.map((r) => r.label).join(', ')}. The rest are kept; press Download / update all to retry.`;
+      return;
+    }
+    if (!(await this.#save())) {
+      this.quickError = `Downloaded, but couldn't save the setup: ${this.finishError}`;
+      return;
+    }
+    await goto('/deploy');
+    void startPipelineRun({
+      action: 'full',
+      label: 'Set up and deploy',
+      prepareSteps: PREPARE_STEPS,
+      publishSteps: ['copy'],
+    });
+  };
+
+  loadDraft = async (): Promise<void> => {
+    let draft: SetupDraft;
+    try {
+      draft = await getSetupDraft();
+    } catch (err) {
+      this.loadError = errorText(err);
+      return;
+    }
+    const [defaults, portableParent] = await Promise.all([
+      fetchRepoDefaults().catch((err): RepoDefaults => {
+        this.defaultsError = errorText(err);
+        return {};
+      }),
+      getPortableParent().catch(() => null),
+    ]);
+    this.draft = draft;
+    this.checks = {};
+    // Checkouts fill in their own remotes first, so the defaults don't override them.
+    await this.inspectAll();
+    applySetupDefaults(this.draft, defaults, portableParent);
+    await this.inspectAll();
+  };
 
   importInstalled = async (): Promise<void> => {
     this.importing = true;
@@ -278,6 +393,10 @@ export class SetupPage {
         .catch(() => null);
     }
     void this.checkGit();
+    void this.checkNode();
+    isSetupCompleted()
+      .then((done) => (this.completed = done))
+      .catch(() => (this.completed = true));
     return onSetupProgress((ev) => {
       const id = ev.id as SourceRepoId;
       const run = this.runs[id];

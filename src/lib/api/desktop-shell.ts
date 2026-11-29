@@ -140,6 +140,14 @@ export const gitVersion = (): Promise<string | null> =>
     getJson<string | null>('/api/setup/git-version'),
   );
 
+/** Prepare runs node, so setup checks for it like git. */
+export const nodeVersion = (): Promise<string | null> =>
+  backendCall<string | null>('node_version');
+
+/** The folder holding a portable copy's own folder; null otherwise. */
+export const getPortableParent = (): Promise<string | null> =>
+  backendCall<string | null>('get_portable_parent');
+
 export const inspectSetupFolder = (
   path: string,
   url: string,

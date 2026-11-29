@@ -229,6 +229,16 @@ fn git_version() -> Option<String> {
 }
 
 #[tauri::command]
+fn node_version() -> Option<String> {
+  setup::node_version()
+}
+
+#[tauri::command]
+fn get_portable_parent() -> Option<String> {
+  config::get_portable_parent()
+}
+
+#[tauri::command]
 async fn inspect_setup_folder(path: String, url: String) -> Result<setup::FolderCheck, String> {
   setup::inspect_setup_folder(path, url).await
 }
@@ -327,6 +337,8 @@ fn main() {
       site_browser::open_site_browser,
       site_browser::take_site_blocklist_rules,
       git_version,
+      node_version,
+      get_portable_parent,
       inspect_setup_folder,
       sync_setup_repo,
       get_bundled_guides_dir,
