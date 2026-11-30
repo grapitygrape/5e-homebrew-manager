@@ -31,6 +31,7 @@
     useSiteIcons,
   } from '$lib/api';
   import RunCard from '$lib/components/RunCard.svelte';
+  import UpdateCard from '$lib/components/UpdateCard.svelte';
   import Badge from '$lib/ui/Badge.svelte';
   import { deployRun } from '$lib/state/deploy-run.svelte.ts';
   import {
@@ -39,6 +40,7 @@
   } from '$lib/state/index-mismatch.svelte.ts';
   import { cacheActivity } from '$lib/state/page-cache.svelte.ts';
   import { startFoundryBridge } from '$lib/state/foundry.svelte.ts';
+  import { startAppUpdates } from '$lib/state/app-update.svelte.ts';
   import {
     isTauri,
     getLocalServerStatus,
@@ -59,7 +61,8 @@
     divider?: boolean;
   }[] = [
     { href: '/', label: 'Dashboard', icon: 'fa-gauge-high' },
-    { href: '/blocklist', label: 'Manage Sources & Content', icon: 'fa-books' },
+    { href: '/deploy', label: 'Deploy Site', icon: 'fa-rocket-launch', divider: true },
+    { href: '/blocklist', label: 'Manage Sources & Content', icon: 'fa-books', divider: true  },
     { href: '/files', label: 'Homebrew Files', icon: 'fa-files' },
     {
       href: '/replacement',
@@ -74,8 +77,7 @@
       divider: true
     },
     { href: '/reference', label: 'Schema Reference', icon: 'fa-list-tree' },
-    { href: '/parser', label: 'Homebrew Parser', icon: 'fa-brackets-curly' },
-    { href: '/deploy', label: 'Deploy Site', icon: 'fa-rocket-launch', divider: true },
+    { href: '/parser', label: 'Homebrew Builder', icon: 'fa-brackets-curly' },
     {
       href: '/customize',
       label: 'Customize Site',
@@ -84,7 +86,7 @@
     },
     {
       href: '/sources',
-      label: 'Source Data',
+      label: 'Source Data Repos',
       icon: 'fa-code-branch',
     },
     { href: '/settings', label: 'Settings', icon: 'fa-gear' },
@@ -114,6 +116,8 @@
   afterNavigate(() => void refreshIndexMismatch());
 
   onMount(() => {
+    // Releases are checked in the desktop app and a container, not in dev.
+    let stopUpdates: (() => void) | undefined;
     collapsed =
       document.documentElement.classList.contains('sidebar-collapsed');
     // Majesty and Modesto live in the data folder; until they load, headings use Nodesto.
@@ -131,6 +135,7 @@
       getLocalServerStatus()
         .then((status) => (serverStatus = status))
         .catch(() => (serverStatus = null));
+      stopUpdates = startAppUpdates();
     } else {
       void getCapabilities()
         .then((caps) => {
@@ -140,6 +145,7 @@
               .catch(() => (serverStatus = null));
           }
           if (caps.containerMode) {
+            stopUpdates = startAppUpdates();
             isSetupCompleted()
               .then((done) =>
                 done || page.url.pathname === '/setup' ? null : goto('/setup'),
@@ -151,7 +157,11 @@
     }
     // Single Foundry bridge polling loop: keeps every view's status fresh and
     // auto-syncs mappings and Neptunium settings to newly connected worlds.
-    return startFoundryBridge();
+    const stopBridge = startFoundryBridge();
+    return () => {
+      stopBridge();
+      stopUpdates?.();
+    };
   });
 
   const matches = (href: string, pathname: string): boolean =>
@@ -231,6 +241,7 @@
       </nav>
 
       <div class="sidebar-bottom">
+        <UpdateCard />
         <RunCard />
         <div class="sidebar-foot">
           <button

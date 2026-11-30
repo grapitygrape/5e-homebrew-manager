@@ -248,7 +248,7 @@ See [`foundry-homebrew-bridge/README.md`](foundry-homebrew-bridge/README.md) for
 | **Shops & Item Prices** | Manage custom item pricing and build shop lists to send to Foundry or embed in the site.       |
 | **Conversion Guides**   | How to write each kind of homebrew entry, with a paste-to-check validator.                     |
 | **Schema Reference**    | Every homebrew type's properties, generated from the schema, with a validator.                 |
-| **Homebrew Parser**     | A JSON editor with a live outline, schema errors, and link checks for one file.                |
+| **Homebrew Builder**    | A JSON editor with a live outline, schema errors, and link checks for one file.                |
 | **Customize Site**      | Turn the bundled site customizations and Reskin on and off.                                    |
 | **Deploy Site**         | Build the next version of the site, review checks, preview on `:5050`, and publish to `:8080`. |
 | **Source Data**         | The repo checkouts: current versions, updates, and version locking.                            |
@@ -267,7 +267,7 @@ The upstream homebrew site updates frequently. **Deploy Site** pulls updated rep
    - **Roll back to the live version** returns every repo to the version you last published.
 3. **Publish.** Mirrors the prepared site to your deploy folders (`/data/site` in Docker) and runs any configured post-deploy scripts.
 
-**Prepare and publish if the checks pass** runs all three steps and pauses at Review if anything is blocking.
+**Update and deploy**, at the top of the page, runs all three steps and pauses at Review if anything is blocking.
 
 ### New Sources Are Blocked Automatically
 

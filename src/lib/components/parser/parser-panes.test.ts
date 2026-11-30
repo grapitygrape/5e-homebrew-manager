@@ -10,6 +10,7 @@ import { BARE_SCHEMA, parseHomebrewFile } from '$lib/engine/audit';
 import { ParserController } from '$lib/state/parser-controller.svelte';
 import ParserToolbar from './ParserToolbar.svelte';
 import OutlinePane from './OutlinePane.svelte';
+import RepoEditWarning from './RepoEditWarning.svelte';
 
 function parsedController(): ParserController {
   const ctl = new ParserController({ file: 'Me; Brew.json', repo: '' });
@@ -43,8 +44,40 @@ describe('ParserToolbar', () => {
     expect(body).toContain('homebrew folder');
     expect(body).toMatch(/Objects <b[^>]*>3<\/b>/);
     expect(body).toMatch(/Errors <b[^>]*>1<\/b>/);
-    expect(body).toContain('Save');
+    expect(body).toContain('Save changes');
+    expect(body).toContain('Discard changes');
     expect(body).toContain('Deploy');
+    // An open file isn't replaced by a new source.
+    expect(body).not.toContain('New source');
+  });
+
+  it('offers New source on the bare Builder only', () => {
+    const bare = new ParserController({ file: '', repo: '' });
+    const body = render(ParserToolbar, { props: { ctl: bare } }).body;
+    expect(body).toContain('New source');
+    expect(body).not.toContain('Discard changes');
+
+    const fromRepo = new ParserController({ file: '', repo: 'creature/A; B.json' });
+    expect(
+      render(ParserToolbar, { props: { ctl: fromRepo } }).body,
+    ).not.toContain('New source');
+  });
+
+  it('offers to create the file for a new source, without New source again', () => {
+    const ctl = new ParserController({ file: '', repo: '' });
+    ctl.isNew = true;
+    ctl.canSave = true;
+    const body = render(ParserToolbar, { props: { ctl } }).body;
+    expect(body).toContain('Save changes');
+    expect(body).toContain('Create the file in the homebrew folder');
+    expect(body).not.toContain('New source');
+  });
+
+  it('notes a working-folder file that came from the homebrew repo', () => {
+    const ctl = parsedController();
+    ctl.repoFolder = 'creature';
+    const body = render(ParserToolbar, { props: { ctl } }).body;
+    expect(body).toContain('from the homebrew repo (creature)');
   });
 
   it('hides Save and Deploy for a file that cannot be saved', () => {
@@ -52,6 +85,19 @@ describe('ParserToolbar', () => {
     ctl.canSave = false;
     const body = render(ParserToolbar, { props: { ctl } }).body;
     expect(body).not.toContain('Deploy');
+    expect(body).not.toContain('Discard changes');
+  });
+});
+
+describe('RepoEditWarning', () => {
+  it('says the next deploy overwrites edits and where to send them', () => {
+    const body = render(RepoEditWarning, {
+      props: { folder: 'creature', onclose: () => {} },
+    }).body.replace(/\s+/g, ' ');
+    expect(body).toContain(
+      'Your changes will be overwritten on the next deploy. Add your changes to the 5e Homebrew repo in a new pull request to update them at the source.',
+    );
+    expect(body).toContain('creature');
   });
 });
 

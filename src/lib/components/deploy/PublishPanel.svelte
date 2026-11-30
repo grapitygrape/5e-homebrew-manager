@@ -1,7 +1,7 @@
 <!--
   PublishPanel - Deploy step 3: where the site goes (the deploy folders, then
-  the user's deploy scripts), the two-click Publish button, and when it last
-  went out. Shared deploy styles (.deploy-lede, .deploy-steps, .not-set,
+  the user's deploy scripts), the two-click Publish button in the card head,
+  and when it last went out. Shared deploy styles (.deploy-lede, .deploy-steps, .not-set,
   .action-row, .last-run) come from routes/deploy/+page.svelte.
 -->
 <script lang="ts">
@@ -27,7 +27,20 @@
 
 <Panel>
   <PanelHead>
-    <h2>3. Publish</h2>
+    <h2>3. Publish the site</h2>
+    <div class="card-actions">
+      <Button
+        variant={page.armed === 'publish' ? 'primary' : 'outlined'}
+        disabled={!!page.busy || !page.canPublish}
+        onclick={page.publish}
+      >
+        {page.armed === 'publish'
+          ? 'Click again to publish'
+          : page.holdingBack.length
+            ? 'Publish anyway'
+            : 'Publish site'}
+      </Button>
+    </div>
   </PanelHead>
   {#if page.canPublish}
     <p class="deploy-lede">Publishes the site as it is in the 5e checkout:</p>
@@ -58,17 +71,6 @@
     </p>
   {/if}
   <div class="action-row">
-    <Button
-      variant={page.armed === 'publish' ? 'primary' : 'outlined'}
-      disabled={!!page.busy || !page.canPublish}
-      onclick={page.publish}
-    >
-      {page.armed === 'publish'
-        ? 'Click again to publish'
-        : page.holdingBack.length
-          ? 'Publish anyway'
-          : 'Publish'}
-    </Button>
     <span class="last-run">
       {#if page.lastRun}
         Last published: {dateOf(page.lastRun.at)}{page.lastRun.siteVersion

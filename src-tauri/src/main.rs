@@ -4,7 +4,7 @@ mod fs_cmds;
 mod site_browser;
 
 use hm_core::{
-  config, data_folder, deploy_scripts, foundry, modules, patch_runner, pipeline, repos,
+  app_update, config, data_folder, deploy_scripts, foundry, modules, patch_runner, pipeline, repos,
   run_history, runtime, script_names, server, setup, site_icons, upstream,
 };
 use serde_json::{Map, Value};
@@ -263,7 +263,29 @@ fn get_bundled_bridge_dir() -> Option<String> {
   setup::get_bundled_bridge_dir()
 }
 
+#[tauri::command]
+async fn check_app_update() -> app_update::AppUpdateStatus {
+  app_update::check_app_update(app_update::desktop_can_install()).await
+}
+
+/// Swap in the downloaded version, start it and quit. The new copy waits for
+/// this one to exit before it binds the ports (`finish_pending_update`).
+#[tauri::command]
+fn restart_to_update(app: tauri::AppHandle) -> Result<(), String> {
+  let exe = app_update::apply_staged_update()?;
+  let mut command = std::process::Command::new(&exe);
+  if let Some(dir) = exe.parent() {
+    command.current_dir(dir);
+  }
+  command
+    .spawn()
+    .map_err(|e| format!("Updated, but couldn't start {}: {e}", exe.display()))?;
+  app.exit(0);
+  Ok(())
+}
+
 fn main() {
+  app_update::finish_pending_update();
   tauri::Builder::default()
     .plugin(site_browser::plugin())
     .setup(|app| {
@@ -343,6 +365,8 @@ fn main() {
       sync_setup_repo,
       get_bundled_guides_dir,
       get_bundled_bridge_dir,
+      check_app_update,
+      restart_to_update,
       fs_cmds::fs_read_text,
       fs_cmds::fs_read_many_text,
       fs_cmds::fs_write_text,

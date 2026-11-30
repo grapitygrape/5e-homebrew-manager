@@ -1,5 +1,5 @@
 /**
- * lib/state/parser-controller.svelte.ts — the Homebrew Parser's state and
+ * lib/state/parser-controller.svelte.ts — the Homebrew Builder's state and
  * actions: the CodeMirror view, the parse pipeline (collect arrays → validate
  * → nest), full schema validation, the content-link audit, editor ↔ outline
  * navigation, and load/save/deploy plus the prompt and merge actions.
@@ -16,7 +16,7 @@
  *   them. Until they load, or if they can't, per-type property checks stand in.
  */
 import { EditorView, keymap } from '@codemirror/view';
-import { EditorState, type Text } from '@codemirror/state';
+import { EditorState, Text } from '@codemirror/state';
 import { basicSetup } from 'codemirror';
 import { json } from '@codemirror/lang-json';
 import { oneDark } from '@codemirror/theme-one-dark';
@@ -37,6 +37,7 @@ import {
   BARE_SCHEMA,
   describeFixPrompt,
   describeMerge,
+  brewFileName,
   buildNewSource,
   NEW_SOURCE_ID,
   mergeIntoBrew,
@@ -69,8 +70,10 @@ import {
   type MarkRange,
 } from '$lib/editor/parser-cm';
 import {
+  createHomebrewFile,
   deployHomebrew,
   getTypeSchema,
+  homebrewRepoFolder,
   readHomebrewFile,
   readHomebrewLibraryFile,
   readHomebrewText,
@@ -122,12 +125,23 @@ const issueHtml = (path: string, message: string): string => {
 
 export class ParserController {
   // --- what's open ----------------------------------------------------------
-  readonly fileParam: string;
+  // The working-folder file; set once a new source is first saved.
+  fileParam = $state('');
   readonly repoParam: string;
   readonly repoFile: string;
-  readonly fileName: string;
+  /** ?new=1: open with the New source scaffold, when no file is asked for. */
+  readonly startNew: boolean;
+  fileName = $state('');
   /** Where the open file came from, for the header. */
-  readonly fileOrigin: string;
+  fileOrigin = $state('');
+  /** A new source not saved yet: Save changes creates its file. */
+  isNew = $state(false);
+  /** The homebrew-repo folder the open working-folder file came from. */
+  repoFolder = $state<string | null>(null);
+  /** Show the warning that edits to a repo copy don't last. */
+  repoWarning = $state(false);
+  readonly #onCreated: (file: string) => void;
+  #repoWarned = false;
 
   // --- parse results --------------------------------------------------------
   parsed = $state<ParsedHomebrew | null>(null);
@@ -207,7 +221,15 @@ export class ParserController {
    * `file`: a homebrew-folder file name (?file=). `repo`: `<folder>/<file>` of
    * a homebrew-repo brew that isn't added yet (?repo=).
    */
-  constructor(opts: { file: string; repo: string }) {
+  constructor(opts: {
+    file: string;
+    repo: string;
+    startNew?: boolean;
+    /** Called with the file name when a new source is first saved. */
+    onCreated?: (file: string) => void;
+  }) {
+    this.startNew = !!opts.startNew;
+    this.#onCreated = opts.onCreated ?? (() => {});
     this.fileParam = opts.file;
     this.repoParam = opts.repo;
     this.repoFile = opts.repo.slice(opts.repo.indexOf('/') + 1);
@@ -260,6 +282,10 @@ export class ParserController {
           EditorView.updateListener.of((u) => {
             if (u.docChanged) {
               this.dirty = !!this.#savedDoc && !u.state.doc.eq(this.#savedDoc);
+              if (this.dirty && this.repoFolder && !this.#repoWarned) {
+                this.#repoWarned = true;
+                this.repoWarning = true;
+              }
               if (this.#debounce) clearTimeout(this.#debounce);
               this.#debounce = setTimeout(this.runParse, 300);
             } else if (u.selectionSet) this.#syncFromCursor();
@@ -289,7 +315,8 @@ export class ParserController {
   // Deep link: ?file=<name> loads that homebrew file into the editor,
   // ?repo=<folder>/<name> a brew from the homebrew repo. A working-folder file
   // loads as its raw text so Save keeps its formatting; if that can't be read
-  // (a URL homebrew source), it loads read-only.
+  // (a URL homebrew source), it loads read-only. ?new=1 alone starts a new
+  // source, as the toolbar's New source button does.
   #openRequested(): void {
     const { fileParam, repoParam, repoFile } = this;
     const slash = repoParam.indexOf('/');
@@ -307,7 +334,11 @@ export class ParserController {
             (obj) => ({ text: pretty(obj), saveable: false }),
           )
         : null;
-    if (!load) return;
+    if (!load) {
+      // The editor is still empty, so newSource won't ask to replace it.
+      if (this.startNew) void this.newSource();
+      return;
+    }
     load
       .then(({ text, saveable }) => {
         const view = this.#view;
@@ -319,6 +350,11 @@ export class ParserController {
           this.#savedDoc = view.state.doc;
           this.dirty = false;
           this.canSave = true;
+          // Only a hint; a repo that can't be read just means no warning.
+          homebrewRepoFolder(fileParam).then(
+            (folder) => (this.repoFolder = folder),
+            () => {},
+          );
         }
         this.runParse();
       })
@@ -737,6 +773,14 @@ export class ParserController {
       )
     )
       return;
+    // Not tied to an open file: Save changes creates one. Saved state is an
+    // empty editor, so the scaffold counts as a change and Discard clears it.
+    if (!this.fileParam) {
+      this.isNew = true;
+      this.canSave = true;
+      this.fileOrigin = 'new file, not saved yet';
+      this.#savedDoc = Text.empty;
+    }
     view.dispatch({
       changes: {
         from: 0,
@@ -747,7 +791,7 @@ export class ParserController {
     view.focus();
     this.note = {
       ok: true,
-      text: `Started a new source, ${NEW_SOURCE_ID}. Rename it in _meta, then use Add content and Merge reply.`,
+      text: `Started a new source with _meta prefilled: ${NEW_SOURCE_ID}.`,
     };
     if (this.#debounce) clearTimeout(this.#debounce);
     await this.runParse();
@@ -780,14 +824,18 @@ export class ParserController {
     if (node) this.navigateTo(node);
   };
 
-  /** Write the editor text back to the open working-folder file. */
+  /**
+   * Write the editor text back to the open working-folder file, or for a new
+   * source, create its file, named from its first source's authors and title.
+   */
   save = async (): Promise<boolean> => {
     const view = this.#view;
     if (!view || !this.canSave || this.saving) return false;
     const doc = view.state.doc;
     this.saving = true;
     try {
-      await saveHomebrewFile(this.fileParam, doc.toString());
+      if (this.isNew) await this.#create(doc.toString());
+      else await saveHomebrewFile(this.fileParam, doc.toString());
       this.#savedDoc = doc;
       // Typing during the save leaves those edits unsaved.
       this.dirty = !!this.#view && !this.#view.state.doc.eq(doc);
@@ -799,6 +847,52 @@ export class ParserController {
     } finally {
       this.saving = false;
     }
+  };
+
+  async #create(text: string): Promise<void> {
+    let doc: unknown;
+    try {
+      doc = JSON.parse(text);
+    } catch (e) {
+      throw new Error(
+        `Not saved: the text is not valid JSON (${(e as Error).message})`,
+      );
+    }
+    const name = brewFileName(doc);
+    if (!name)
+      throw new Error(
+        'Not saved: give the first source in _meta a "full" name; the file is named after it',
+      );
+    await createHomebrewFile(name, text);
+    this.fileParam = name;
+    this.fileName = name;
+    this.fileOrigin = 'homebrew folder';
+    this.isNew = false;
+    this.#onCreated(name);
+  }
+
+  /** Put the editor back to the last save (empty, for an unsaved new source). */
+  discard = (): void => {
+    const view = this.#view;
+    if (!view || !this.dirty || !this.#savedDoc) return;
+    view.dispatch({
+      changes: {
+        from: 0,
+        to: view.state.doc.length,
+        insert: this.#savedDoc,
+      },
+    });
+    if (this.isNew) {
+      // Nothing left to save; Create new on Homebrew Files starts another.
+      this.isNew = false;
+      this.canSave = false;
+      this.fileOrigin = '';
+      this.#savedDoc = null;
+      this.dirty = false;
+      this.note = { ok: true, text: 'Discarded the new source.' };
+      return;
+    }
+    this.note = { ok: true, text: 'Discarded your changes. Ctrl+Z undoes it.' };
   };
 
   /** Save if there are changes, then copy the file to Settings' deploy folders. */

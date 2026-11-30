@@ -50,8 +50,9 @@ describe('BlocklistHeader', () => {
     expect(body).toContain('2 rules');
     expect(body).toContain('no content-blocklist.json yet - Save creates it');
     expect(body).toContain('unsaved changes');
-    expect(body).toContain('Import blocklist');
-    expect(body).toContain('Export');
+    expect(body).toContain('Import an existing blocklist JSON file');
+    expect(body).toContain('Import JSON and merge into this blocklist');
+    expect(body).toContain('Export blocklist JSON');
     expect(body).toContain('Deploy');
   });
 });

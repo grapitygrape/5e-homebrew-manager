@@ -1,6 +1,10 @@
 /** Tests for engine/audit/new-source.ts — the scaffold behind "New source". */
 import { describe, it, expect } from 'vitest';
-import { buildNewSource, NEW_SOURCE_ID } from '../audit/new-source.ts';
+import {
+  brewFileName,
+  buildNewSource,
+  NEW_SOURCE_ID,
+} from '../audit/new-source.ts';
 import { mergeIntoBrew, parseModelReply } from '../audit/brew-merge.ts';
 import { buildConvertPrompt } from '../audit/convert-prompt.ts';
 
@@ -38,5 +42,33 @@ describe('buildNewSource', () => {
       paths: {},
     });
     expect(prompt).toContain(`Source: \`${NEW_SOURCE_ID}\``);
+  });
+});
+
+describe('brewFileName', () => {
+  const doc = (source: Record<string, unknown>) => ({
+    _meta: { sources: [source] },
+  });
+
+  it('names the scaffold "Your Name; My Brew.json"', () => {
+    expect(brewFileName(JSON.parse(buildNewSource(1)))).toBe(
+      'Your Name; My Brew.json',
+    );
+  });
+
+  it('joins several authors and drops characters a file name cannot hold', () => {
+    expect(
+      brewFileName(doc({ full: 'Tome: Part 1/2?', authors: ['A', 'B'] })),
+    ).toBe('A, B; Tome Part 12.json');
+  });
+
+  it('leaves the authors off when there are none', () => {
+    expect(brewFileName(doc({ full: 'Solo' }))).toBe('Solo.json');
+  });
+
+  it('is null without a full name to go on', () => {
+    expect(brewFileName(doc({ json: 'X', authors: ['A'] }))).toBeNull();
+    expect(brewFileName({})).toBeNull();
+    expect(brewFileName(null)).toBeNull();
   });
 });

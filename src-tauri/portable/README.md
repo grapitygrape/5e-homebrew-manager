@@ -9,8 +9,13 @@ Run `homebrew-manager.exe`. Nothing to install.
 | `data\.env.example` | Copy it to `data\.env` and fill in the tokens your deploy scripts need. |
 | `guides\`, `deploy-modules\`, `foundry-homebrew-bridge\` | Part of the app. A new version's zip replaces them, so don't edit them. |
 
-The first run opens Setup with empty settings. To update, unzip the new
-version and copy your `data\` folder into it.
+The first run opens Setup with empty settings.
+
+The app checks for a new version at launch and each midnight. When one is
+out it downloads it, and a card at the bottom of the sidebar offers
+**Restart to update**. That replaces the app's files and leaves `data\` and
+`portable` alone. To update by hand instead, unzip the new version and copy
+your `data\` folder into it.
 
 The licensed fonts can't ship with the app. Put your own copies in
 `data\fonts\`; its README lists the file names. Until then the app uses

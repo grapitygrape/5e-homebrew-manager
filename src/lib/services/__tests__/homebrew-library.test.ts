@@ -1,4 +1,7 @@
-/** Tests for repo catalog listing, index.json upkeep, add, and retire-to-unused. */
+/**
+ * Tests for repo catalog listing, index.json upkeep, add, retire-to-unused,
+ * and creating a new brew in the working folder.
+ */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   mkdtemp,
@@ -21,7 +24,9 @@ import {
   retireFromLiveFolders,
   findUpstreamUpdates,
   upstreamUpdates,
+  repoFolderOf,
 } from '../homebrew-library.ts';
+import { createHomebrewText } from '../homebrew-index.ts';
 import { setConfigProvider } from '../config.ts';
 import { createFileConfigProvider } from '../file-config.ts';
 import { nodeConfigProvider } from '$lib/server/config-store';
@@ -314,6 +319,39 @@ describe('configured folders', () => {
     await expect(readLibraryFile('creature', 'Nope.json')).rejects.toThrow(
       'Not in the homebrew repo',
     );
+  });
+
+  it('names the repo folder a brew came from, and null otherwise', async () => {
+    await useConfig(relative);
+    expect(await repoFolderOf(BREW)).toBe('creature');
+    expect(await repoFolderOf('Me; Mine.json')).toBeNull();
+    await useConfig({ homebrew: { path: './live' } });
+    expect(await repoFolderOf(BREW)).toBeNull();
+  });
+
+  it('creates a new brew in the working folder and lists it', async () => {
+    await useConfig(relative);
+    const text = '{\n\t"_meta": {}\n}\n';
+    await createHomebrewText('Me; New.json', text);
+    expect(await readFile(path.join(live, 'Me; New.json'), 'utf8')).toBe(text);
+    expect(await toImport(live)).toContain('Me; New.json');
+    // Deploy copies it on; creating doesn't touch the deploy folders.
+    expect(await toImport(deployed)).not.toContain('Me; New.json');
+  });
+
+  it('never overwrites, and refuses text that is not a JSON object', async () => {
+    await useConfig(relative);
+    await writeFile(path.join(live, 'Me; Taken.json'), '{"old":1}');
+    await expect(createHomebrewText('Me; Taken.json', '{}')).rejects.toThrow(
+      'already exists',
+    );
+    expect(await readFile(path.join(live, 'Me; Taken.json'), 'utf8')).toBe(
+      '{"old":1}',
+    );
+    await expect(createHomebrewText('Me; Bad.json', '[1]')).rejects.toThrow(
+      'JSON object',
+    );
+    expect(await exists(path.join(live, 'Me; Bad.json'))).toBe(false);
   });
 
   it('refuses when Settings names no repo or no live folder', async () => {

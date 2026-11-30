@@ -19,7 +19,7 @@
 
 <Panel>
   <PanelHead>
-    <h2>Output</h2>
+    <h2>Prepare the build - Progress output</h2>
   </PanelHead>
   <div class="log-console" bind:this={page.logEl} role="log" aria-live="polite">
     {#if !page.logs.length}

@@ -1,9 +1,10 @@
 <!--
-  BlocklistHeader — title, rule count + dirty/missing status, and Import /
-  Export / Cancel / Save / Deploy actions for `/blocklist`.
+  BlocklistHeader — title, rule count + dirty/missing status, Cancel / Save /
+  Deploy actions, and a ⋮ menu for Import / Export, for `/blocklist`.
 -->
 <script lang="ts">
   import Button from '$lib/ui/Button.svelte';
+  import Menu, { type MenuItem } from '$lib/ui/Menu.svelte';
   import StatusText from '$lib/ui/StatusText.svelte';
   import type { BlocklistPage } from '$lib/state/blocklist-page.svelte.ts';
   import { formatNumber, plural } from '$lib/util';
@@ -30,6 +31,28 @@
     input.value = '';
     if (file) void page.importFile(file, importMode);
   }
+
+  const fileActions = $derived<MenuItem[]>([
+    {
+      label: 'Import an existing blocklist JSON file',
+      icon: 'fa-file-import',
+      disabled: page.busy,
+      onselect: () => startImport('replace'),
+    },
+    {
+      label: 'Import JSON and merge into this blocklist',
+      icon: 'fa-file-circle-plus',
+      disabled: page.busy,
+      title: 'Add rules from a file without dropping the current ones',
+      onselect: () => startImport('merge'),
+    },
+    {
+      label: 'Export blocklist JSON',
+      icon: 'fa-file-export',
+      disabled: page.busy || page.entries.length === 0,
+      onselect: page.exportList,
+    },
+  ]);
 </script>
 
 <header class="head">
@@ -54,19 +77,6 @@
       bind:this={fileInput}
       onchange={onImportFile}
     />
-    <Button disabled={page.busy} onclick={() => startImport('replace')}
-      >Import blocklist</Button
-    >
-    <Button
-      disabled={page.busy}
-      onclick={() => startImport('merge')}
-      title="Add rules from a file without dropping the current ones"
-      >Import &amp; merge</Button
-    >
-    <Button
-      disabled={page.busy || page.entries.length === 0}
-      onclick={page.exportList}>Export</Button
-    >
     <Button disabled={page.busy || !page.dirty} onclick={page.cancel}
       >Cancel</Button
     >
@@ -88,6 +98,7 @@
           : "Copy the saved content-blocklist.json into the configured Foundry and/or Deployed homebrew folders, overwriting, and set Neptunium's World Content Blocklist in every connected Foundry world"}
       onclick={page.deploy}>{page.deploying ? 'Deploying.' : 'Deploy'}</Button
     >
+    <Menu items={fileActions} label="Import and export blocklist" />
   </div>
 </header>
 

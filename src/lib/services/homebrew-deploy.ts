@@ -79,7 +79,7 @@ export function safeHomebrewFilename(file: string): string {
 
 // --- raw text read/save (Parser) --------------------------------------------
 
-function workingBrewPath(file: string): string {
+export function workingBrewPath(file: string): string {
   const name = safeHomebrewFilename(file);
   if (IGNORED_HOMEBREW.has(name.toLowerCase()))
     throw new Error('Invalid filename');
@@ -98,15 +98,8 @@ export async function readHomebrewText(file: string): Promise<string> {
   }
 }
 
-/**
- * Overwrite an existing working-folder brew with `text`. Refuses text that
- * isn't a JSON object, so a half-typed edit can't replace a good file.
- */
-export async function saveHomebrewText(
-  file: string,
-  text: string,
-): Promise<{ path: string }> {
-  const target = workingBrewPath(file);
+/** Throws unless `text` is a JSON object, the least a brew must be. */
+export function assertBrewText(text: string): void {
   let doc: unknown;
   try {
     doc = JSON.parse(text);
@@ -117,6 +110,18 @@ export async function saveHomebrewText(
   }
   if (!doc || typeof doc !== 'object' || Array.isArray(doc))
     throw new Error('Not saved: a homebrew file must be a JSON object');
+}
+
+/**
+ * Overwrite an existing working-folder brew with `text`. Refuses text that
+ * isn't a JSON object, so a half-typed edit can't replace a good file.
+ */
+export async function saveHomebrewText(
+  file: string,
+  text: string,
+): Promise<{ path: string }> {
+  const target = workingBrewPath(file);
+  assertBrewText(text);
   try {
     await fs().stat(target);
   } catch {

@@ -64,7 +64,11 @@ export type {
   MergedEntity,
   MergeResult,
 } from './brew-merge.ts';
-export { buildNewSource, NEW_SOURCE_ID } from './new-source.ts';
+export {
+  brewFileName,
+  buildNewSource,
+  NEW_SOURCE_ID,
+} from './new-source.ts';
 export { buildGuideSchema, buildAllGuideSchemas } from './guide-schema.ts';
 export type { GuideSchema } from './guide-schema.ts';
 export {

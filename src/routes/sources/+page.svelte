@@ -23,8 +23,7 @@
   <ViewHeader>
     <h1>Source Data</h1>
     <p>
-      The git checkouts the site, brew schemas and homebrew come from. Lock them
-      to a known-good version so an update can't move them.
+      Source repos for site data.
     </p>
   </ViewHeader>
 

@@ -26,7 +26,7 @@
 <header class="parser-head">
   <div class="head-title">
     <div class="head-name">
-      <h1>Homebrew Parser</h1>
+      <h1>Homebrew Builder</h1>
       {#if ctl.parsed || ctl.isEntry}
         <div
           class="stats"
@@ -73,12 +73,15 @@
       {/if}
     </div>
     <div class="head-actions">
-      <Button
-        onclick={ctl.newSource}
-        title="Start an empty brew in the editor: a _meta with one source to rename, ready for Add content and Merge reply"
-      >
-        New source
-      </Button>
+      <!-- Only on the bare Builder: an open file or a new source has Save. -->
+      {#if !ctl.fileParam && !ctl.repoFile && !ctl.isNew}
+        <Button
+          onclick={ctl.newSource}
+          title="Start an empty brew in the editor with _meta prefilled."
+        >
+          New source
+        </Button>
+      {/if}
       <Button
         onclick={() => (ctl.dialog = 'convert')}
         title="Paste text to convert and copy a prompt that tells a model how to turn it into homebrew for this file"
@@ -102,14 +105,26 @@
       </Button>
       {#if ctl.canSave}
         <Button
+          onclick={ctl.discard}
+          disabled={!ctl.dirty || ctl.saving}
+          title={ctl.isNew
+            ? 'Clear the new source from the editor without saving it'
+            : `Put the editor back to the saved ${ctl.fileName} (Ctrl+Z undoes it)`}
+        >
+          Discard changes
+        </Button>
+        <Button
           variant="primary"
           onclick={ctl.save}
           disabled={!ctl.dirty || ctl.saving}
-          title="Save the editor back to {ctl.fileName} in the homebrew folder (Ctrl+S)"
+          title={ctl.isNew
+            ? "Create the file in the homebrew folder, named after the first source's authors and full name (Ctrl+S)"
+            : `Save the editor back to ${ctl.fileName} in the homebrew folder (Ctrl+S)`}
         >
-          {ctl.saving ? 'Saving…' : 'Save'}
+          {ctl.saving ? 'Saving…' : 'Save changes'}
         </Button>
         <Button
+          variant="outlined"
           onclick={ctl.deploy}
           disabled={ctl.deploying}
           title="Save any changes, then copy {ctl.fileName} to the deploy folders in Settings"
@@ -127,6 +142,9 @@
         <span class="open-file-name">{ctl.fileName}</span>
         <span class="open-file-origin">{ctl.fileOrigin}</span>
         {#if ctl.dirty}<Badge variant="warning">Unsaved</Badge>{/if}
+        {#if ctl.repoFolder}<span class="open-file-origin"
+            >· from the homebrew repo ({ctl.repoFolder})</span
+          >{/if}
         {#if ctl.repoFile}<span class="open-file-origin"
             >· add it from Files to save or deploy it</span
           >{/if}
