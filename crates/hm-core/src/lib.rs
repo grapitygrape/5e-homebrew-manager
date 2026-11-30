@@ -2,6 +2,7 @@
 //! the desktop/portable Tauri binary (`src-tauri`) and the headless backend
 //! daemon (`crates/hm-backend`) share the exact same implementation.
 
+pub mod app_update;
 pub mod config;
 pub mod data_folder;
 pub mod deploy_scripts;

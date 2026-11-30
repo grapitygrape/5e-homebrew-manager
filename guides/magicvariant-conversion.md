@@ -23,7 +23,7 @@ A **magic variant** (a _generic variant_) is a **template** that turns a whole f
 - **selects** which base items it applies to, with `requires` (and narrows with `excludes`);
 - **transforms** each matching base item, with `inherits` (the properties layered on — bonuses, rarity, attunement, renaming, and so on).
 
-The renderer then generates one concrete item per matching base item at load time. In the Homebrew Parser outline, a variant that names a specific base in `inherits` is nested under that `baseitem`/`item` (see the base-item nesting behaviour); broad `requires`-only variants stay top-level.
+The renderer then generates one concrete item per matching base item at load time. In the Homebrew Builder outline, a variant that names a specific base in `inherits` is nested under that `baseitem`/`item` (see the base-item nesting behaviour); broad `requires`-only variants stay top-level.
 
 ### The three moving parts
 

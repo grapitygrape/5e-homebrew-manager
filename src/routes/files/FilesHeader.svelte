@@ -1,8 +1,9 @@
 <!--
   Header shared by the two Homebrew Files screens: title on the left, and on
-  the right the switch between Add a homebrew file and Manage files plus
-  Deploy, which copies every brew in the working folder to Settings' homebrew
-  deploy folders (the per-row Deploy, for all of them at once).
+  the right Create new (the Parser with an empty brew) and Add a homebrew
+  source file, or Manage files to get back from the add screen, plus Deploy,
+  which copies every brew in the working folder to Settings' homebrew deploy
+  folders (the per-row Deploy, for all of them at once).
 -->
 <script lang="ts">
   import Button from '$lib/ui/Button.svelte';
@@ -57,17 +58,26 @@
     <p>{description}</p>
   </div>
   <div class="files-header-actions">
-    {#if current !== 'add'}
-      <Link href="/files/add" variant="primary"
-        >Add a new Homebrew Source</Link
+    {#if current === 'add'}
+      <!-- Only a way back: on the manage screen it would link to itself. -->
+      <Link href="/files" variant="text">Manage files</Link>
+    {:else}
+      <Link
+        href="/parser?new=1"
+        title="Open the Homebrew Builder with an empty brew to fill in"
       >
+        <i class="fa-sharp-duotone fa-regular fa-file-plus" aria-hidden="true"
+        ></i>
+        Create new
+      </Link>
+      <Link href="/files/add" variant="primary">
+        <i
+          class="fa-sharp-duotone fa-regular fa-magnifying-glass"
+          aria-hidden="true"
+        ></i>
+        Add a homebrew source file
+      </Link>
     {/if}
-    <Link
-      href="/files"
-      variant={current === 'manage' ? 'secondary' : 'text'}
-      aria-current={current === 'manage' ? 'page' : undefined}
-      >Manage files</Link
-    >
     <Button
       variant="outlined"
       onclick={deployAll}

@@ -1,5 +1,5 @@
 <!--
-  Homebrew Parser (Phase 2).
+  Homebrew Builder (Phase 2).
 
   A CodeMirror 6 JSON editor on the left, a validated/nested outline on the right,
   kept in sync both ways. The *logic* (collect arrays → validate → nest → link
@@ -8,7 +8,11 @@
   and the position cache that maps outline rows ↔ editor offsets, and
   lib/editor/parser-cm.ts holds the CodeMirror decorations.
 
-  - ParserToolbar: title, stats, file and prompt actions, status line.
+  - ParserToolbar: title, stats, file and prompt actions (Save changes /
+    Discard changes for a working-folder file or a new source from
+    ?new=1), status line.
+  - RepoEditWarning: on the first edit to a file that came from the homebrew
+    repo, says the next deploy will overwrite it.
   - OutlinePane: Objects tree, Errors tab, and the Resolved / Checks tabs.
     Resolved is the selected object after `_copy`/`_mod`/`_templates`/
     `_versions` (POST /api/resolve, the unsaved document overlaying the
@@ -18,14 +22,20 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { page } from '$app/state';
+  import { replaceState } from '$app/navigation';
   import { ParserController } from '$lib/state/parser-controller.svelte';
   import PasteDialog from '$lib/components/PasteDialog.svelte';
   import ParserToolbar from '$lib/components/parser/ParserToolbar.svelte';
   import OutlinePane from '$lib/components/parser/OutlinePane.svelte';
+  import RepoEditWarning from '$lib/components/parser/RepoEditWarning.svelte';
 
   const ctl = new ParserController({
     file: page.url.searchParams.get('file') ?? '',
     repo: page.url.searchParams.get('repo') ?? '',
+    startNew: page.url.searchParams.has('new'),
+    // Point the URL at the saved file, so a reload opens it, not a new source.
+    onCreated: (file) =>
+      replaceState(`/parser?file=${encodeURIComponent(file)}`, {}),
   });
 
   let editorEl: HTMLDivElement;
@@ -34,6 +44,13 @@
 
 <section class="parser">
   <ParserToolbar {ctl} />
+
+  {#if ctl.repoWarning && ctl.repoFolder}
+    <RepoEditWarning
+      folder={ctl.repoFolder}
+      onclose={() => (ctl.repoWarning = false)}
+    />
+  {/if}
 
   {#if ctl.dialog === 'convert'}
     <PasteDialog

@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use hm_core::{
-  config, deploy_scripts, foundry, modules, patch_runner, pipeline, repos, run_history,
+  app_update, config, deploy_scripts, foundry, modules, patch_runner, pipeline, repos, run_history,
   script_names, server, setup, site_browser, upstream,
 };
 use futures_core::Stream;
@@ -362,6 +362,8 @@ async fn dispatch_command(cmd: &str, body: Bytes) -> Response {
     }
     "get_bundled_guides_dir" => ok_json(setup::get_bundled_guides_dir()),
     "get_bundled_bridge_dir" => ok_json(setup::get_bundled_bridge_dir()),
+    // A container only reports a new version; its image is updated outside.
+    "check_app_update" => ok_json(app_update::check_app_update(false).await),
     other => err_json(StatusCode::NOT_FOUND, &format!("Unknown RPC command: {other}")),
   }
 }

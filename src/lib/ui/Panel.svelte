@@ -23,7 +23,7 @@
     background: var(--panel-bg);
     border-radius: var(--radius);
     box-shadow: var(--panel-shadow);
-    padding: var(--space-5) var(--space-5);
+    padding: var(--space-5);
     margin-bottom: var(--space-6);
   }
 

@@ -83,12 +83,12 @@
         Deploy site
       </Link>
       {#if siteUrl}
-        <Button onclick={() => openExternalTarget(siteUrl)}>
+        <Button onclick={() => openExternalTarget(siteUrl)} variant="primary">
           <i
             class="fa-sharp-duotone fa-regular fa-arrow-up-right-from-square"
             aria-hidden="true"
           ></i>
-          Visit site
+          Browse your content
         </Button>
       {/if}
     </div>
@@ -101,15 +101,17 @@
         {@const url = previewUrl}
         <div class="live-site-line">
           <span class="live-dot"></span>
-          <span>Running at <code>{hostOf(url)}</code></span>
+          <a class="live-site-address" href={url} onclick={(e) => open(e, url)}
+            >{hostOf(url)}</a
+          >
+          <span class="live-site-status">Online</span>
           <Button
-            variant="primary"
             size="small"
             onclick={() => openExternalTarget(url)}
           >
             <i class="fa-sharp-duotone fa-regular fa-browser" aria-hidden="true"
             ></i>
-            Open preview
+            Open preview site
           </Button>
         </div>
       {:else}
@@ -130,24 +132,33 @@
         {#each foundry.status.clients as client (client.clientId)}
           <div class="live-site-line">
             <span class="live-dot"></span>
-            <span>{client.world}</span>
-            <span class="live-site-host"
-              >{hostOf(client.origin)}, {client.system}
-              {client.systemVersion}</span
+            <a
+              class="live-site-address"
+              href={client.origin}
+              onclick={(e) => open(e, client.origin)}
+              >{hostOf(client.origin)}</a
             >
-            <Button
-              size="small"
-              onclick={() => openExternalTarget(client.origin)}>Open</Button
+            <span class="live-site-status">
+              <span class="live-site-host"
+                >{client.world}, {client.system}
+                {client.systemVersion}</span
+              ></span>
+          </div>z
+        {/each}
+      {:else}
+        {#each foundryUrls as url (url)}
+          <div class="live-site-line">
+            <span class="live-dot live-dot-offline"></span>
+            <a
+              class="live-site-address"
+              href={url}
+              onclick={(e) => open(e, url)}>{hostOf(url)}</a
+            >
+            <span class="live-site-status live-site-status-offline"
+              >Offline</span
             >
           </div>
         {/each}
-      {:else}
-        <p class="live-site-none">
-          None online.
-          {#each foundryUrls as url (url)}
-            <a href={url} onclick={(e) => open(e, url)}>{hostOf(url)}</a>
-          {/each}
-        </p>
       {/if}
     </div>
   </div>
@@ -176,13 +187,14 @@
     grid-template-columns: minmax(0, 1fr) auto;
     gap: var(--space-2) var(--space-6);
     align-items: center;
-    padding: var(--space-4) var(--space-5);
+    padding: var(--space-3) var(--space-4) var(--space-4);
   }
 
   .live-site-label {
     display: flex;
     align-items: center;
-    gap: var(--hm-space-1-5);
+    margin-bottom: var(--space-2);
+    gap: var(--space-1);
     color: var(--text-muted);
     font-size: var(--text-xs);
 
@@ -193,7 +205,7 @@
 
   .live-site-link {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-2);
     font-family: var(--font-display);
     font-size: var(--text-2xl);
@@ -233,7 +245,7 @@
   }
 
   .live-site-sub {
-    padding: var(--hm-space-2-5) var(--space-5) var(--space-3);
+    padding: var(--hm-space-2-5) var(--space-4) var(--space-3);
 
     h3 {
       display: flex;
@@ -256,10 +268,27 @@
     gap: var(--space-2);
     min-block-size: var(--control-block-size-small);
     font-size: var(--text-sm);
+  }
 
-    :global(.button) {
-      margin-inline-start: auto;
-    }
+  /* The address is the link, so no separate Open button is needed. */
+  .live-site-address {
+    font-family: var(--font-mono);
+    color: var(--text-main);
+  }
+
+  .live-site-address:hover {
+    color: var(--gold);
+  }
+
+  /* Pushed to the row's end; the preview's button sits after it. */
+  .live-site-status {
+    margin-inline-start: auto;
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+  }
+
+  .live-site-status-offline {
+    color: var(--text-faint);
   }
 
   .live-site-host {
@@ -279,14 +308,24 @@
     font-size: var(--text-sm);
   }
 
-  /* Glow means running right now. */
+  /* Bright green glow means running right now. */
   .live-dot {
+    --live-dot-color: var(--colors-green-500);
+    --live-dot-glow: 70%;
+
     flex-shrink: 0;
     inline-size: 0.5rem;
     block-size: 0.5rem;
     border-radius: 50%;
-    background: var(--gold);
-    box-shadow: var(--live-glow);
+    background: var(--live-dot-color);
+    box-shadow: 0 0 0.375rem
+      color-mix(in oklab, var(--live-dot-color) var(--live-dot-glow), transparent);
+  }
+
+  /* Configured but not connected: a dim orange glow. */
+  .live-dot-offline {
+    --live-dot-color: color-mix(in oklab, var(--colors-orange-500) 80%, transparent);
+    --live-dot-glow: 45%;
   }
 
   @media (max-width: 720px) {

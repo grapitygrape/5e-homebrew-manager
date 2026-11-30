@@ -1,0 +1,1 @@
+- The app checks for a new release at launch and each midnight. The desktop app downloads it and offers **Restart to update** in the sidebar; a container shows a notice to pull the new image.

@@ -370,6 +370,7 @@
     gap: var(--hm-space-1-5);
     color: var(--text-muted);
     font-size: var(--text-sm);
+    margin-inline-start: -0.1875rem;
   }
 
   /* ── Customize - Sections ───────────────────────────────────────────────── */
@@ -438,7 +439,7 @@
 
   .module-description {
     margin-block: var(--space-1) 0;
-    padding-inline-start: var(--space-5);
+    padding-inline-start: var(--space-6);
     color: var(--text-muted);
     font-size: var(--text-sm);
   }
@@ -492,5 +493,6 @@
   .menu-links {
     display: grid;
     gap: var(--hm-space-1-5);
+    margin-block-end: var(--space-1);
   }
 </style>

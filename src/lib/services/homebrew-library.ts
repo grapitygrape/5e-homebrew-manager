@@ -354,6 +354,20 @@ export async function upstreamUpdates(
   }
 }
 
+/**
+ * The repo type folder a working-folder brew of this name came from, or null
+ * when it isn't in the repo (or there's no readable repo). A hint for the
+ * editor's warning, so it never throws.
+ */
+export async function repoFolderOf(file: string): Promise<string | null> {
+  try {
+    const catalog = await listCatalog(repoDir());
+    return catalog.find((e) => e.file === file)?.folder ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** One repo brew's parsed JSON. */
 export async function readLibraryFile(
   folder: string,

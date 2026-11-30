@@ -1,6 +1,7 @@
 /**
  * lib/api — unified client API facade across Tauri desktop and Node/container HTTP.
  */
+export * from './app-update';
 export * from './capabilities';
 export * from './tauri-core';
 export * from './repos';

@@ -19,8 +19,10 @@ import { IGNORED_HOMEBREW, type HomebrewListing } from '$lib/data';
 import { stringList } from '$lib/util';
 import { getDataSource } from './datasource';
 import {
+  assertBrewText,
   configuredDeployTargets,
   safeHomebrewFilename,
+  workingBrewPath,
 } from './homebrew-deploy';
 import {
   liveFolders,
@@ -104,6 +106,27 @@ export async function checkIndex(
     })),
   );
   return { path: dir, unlisted, missing };
+}
+
+/**
+ * Write a new brew into the working folder and list it in its index.json, so
+ * the Files view doesn't flag it as unlisted. Never overwrites: a name that's
+ * taken is an error, since the editor only meant to create.
+ */
+export async function createHomebrewText(
+  file: string,
+  text: string,
+): Promise<{ path: string }> {
+  const target = workingBrewPath(file);
+  assertBrewText(text);
+  if (await fs().exists(target))
+    throw new Error(`Not saved: ${file} already exists in the homebrew folder`);
+  await fs().writeText(target, text);
+  const dir = path.dirname(target);
+  // No index means the folder isn't indexed at all; nothing to keep in step.
+  if (await fs().exists(path.join(dir, 'index.json')))
+    await updateIndex(dir, path.basename(target), 'add');
+  return { path: target };
 }
 
 /** Settle one mismatch the way the user chose. */

@@ -1,7 +1,8 @@
 <!--
   DeployScriptsPanel - "Other deployment options": a dry run, applying the
   customizations on their own, then the user's deploy scripts (run one by
-  hand, edit, delete) and the form that adds or edits one. Scripts are the
+  hand, edit, delete) and the form that adds or edits one, opened from the
+  button beside the heading. Scripts are the
   user's layer on top of the copy; they run after it, in order.
   Shared deploy styles (.deploy-options, .option-text, .action-row,
   .faint-note) come from routes/deploy/+page.svelte.
@@ -28,7 +29,18 @@
 </script>
 
 <section class="deploy-options" aria-labelledby="deploy-options-title">
-  <h2 id="deploy-options-title">Other deployment options</h2>
+  <div class="deploy-options-head">
+    <h2 id="deploy-options-title">Other deployment options</h2>
+    <!-- Off while the form is open: it would replace the script being edited. -->
+    <Button
+      variant="outlined"
+      disabled={!!page.busy || !!page.draft}
+      onclick={() => page.editScript(null)}
+    >
+      <span class="add-script-icon" aria-hidden="true">+</span>
+      Add a deploy script
+    </Button>
+  </div>
 
   <RowCard>
     <div class="option-text">
@@ -69,7 +81,7 @@
       <div class="option-text">
         <h3>
           {script.title}
-          <Badge>Your script</Badge>
+          <Badge variant="positive">Your custom script</Badge>
           {#if !script.enabled}<Badge variant="warning">Off</Badge>{/if}
         </h3>
         <p>
@@ -108,8 +120,8 @@
   {#if page.draft}
     <Panel class="script-form">
       <PanelHead>
-        <h3>
-          {page.draft.id ? `Edit ${page.draft.title}` : 'Add a deploy script'}
+        <h3 class="script-header">
+          {page.draft.id ? `Edit ${page.draft.title} script` : 'Add a deploy script'}
         </h3>
       </PanelHead>
       <div class="script-fields">
@@ -140,12 +152,12 @@
         />
       </div>
       <p class="faint-note script-help">
-        It runs in the 5e checkout after the site is copied, with
+        Scripts run against the 5e checkout after the site is copied, with
         <code>HBM_SITE_DIR</code>, <code>HBM_DEPLOY_FOLDERS</code> and
         <code>HBM_CHANGED_FILES</code> (the site paths a cache purge should
-        cover, one per line). Keep tokens out of the script: set them as
-        environment variables or in a <code>.env</code> beside hbm-config.json, and
-        the script gets them.
+        cover, one per line). Don't add tokens to a script, set them as
+        environment variables or in a <code>.env</code> beside <code>hbm-config.json</code>, and
+        the script will be able to reference them.
       </p>
       <label class="check-label script-toggle">
         <input type="checkbox" bind:checked={page.draft.enabled} />
@@ -174,22 +186,24 @@
         {/if}
       </div>
     </Panel>
-  {:else}
-    <div>
-      <Button
-        variant="outlined"
-        class="add-script"
-        disabled={!!page.busy}
-        onclick={() => page.editScript(null)}
-      >
-        <span class="add-script-icon" aria-hidden="true">+</span>
-        Add a deploy script
-      </Button>
-    </div>
   {/if}
 </section>
 
 <style>
+  /* ── Deploy - Options Head ──────────────────────────────────────────────── */
+  .deploy-options-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-block-end: var(--space-1);
+
+    h2 {
+      margin: 0;
+    }
+  }
+
   .form-error {
     margin-block: 0 var(--space-2);
     color: var(--danger);
@@ -202,11 +216,16 @@
     gap: var(--hm-space-1-5);
     color: var(--text-muted);
     font-size: var(--text-sm);
+    margin-inline-start: -0.1875rem;
   }
 
   /* ── Deploy - Script Form ───────────────────────────────────────────────── */
   .deploy-options :global(.script-form) {
     margin-block-end: 0;
+
+    .script-header {
+      margin: 0;
+    }
   }
 
   .script-fields {
@@ -235,6 +254,10 @@
   .script-help {
     margin-block: 0 var(--space-3);
     line-height: var(--line-height-normal);
+
+    code {
+      font-size: var(--text-xs);
+    }
   }
 
   .script-toggle {

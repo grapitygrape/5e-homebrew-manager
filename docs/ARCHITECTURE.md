@@ -53,7 +53,7 @@ routes/ (Svelte 5 UI) -> lib/api/ (Tauri or HTTP) -> lib/services/ -> lib/data/ 
 - **`src/routes/`** — Svelte 5 views: Dashboard (`/`), Choose Content
   (`/blocklist`), Homebrew Files (`/files`), Replace Content (`/replacement`),
   Item Prices (`/shops/prices`; `/shops` redirects here), Conversion Guides
-  (`/guides`), Schema Reference (`/reference`), Homebrew Parser (`/parser`),
+  (`/guides`), Schema Reference (`/reference`), Homebrew Builder (`/parser`),
   Customize Site (`/customize`), Deploy Site (`/deploy`), Source Data
   (`/sources`), Settings (`/settings`), and First-Run Setup (`/setup`).
 

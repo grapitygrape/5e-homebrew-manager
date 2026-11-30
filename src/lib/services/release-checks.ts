@@ -8,7 +8,7 @@
  *   turns them into lines for the page.
  *
  *   A *blocking* line covers something that would break the published site.
- *   One that isn't ok stops "Prepare and publish if the checks pass", and a
+ *   One that isn't ok stops "Update and deploy", and a
  *   manual Publish then takes a second click. The rest (guides, collisions,
  *   schema match) only affect this app, so they're a to-do list.
  */

@@ -11,6 +11,7 @@ import {
   saveHomebrewText,
 } from '$lib/services/homebrew-deploy';
 import { retireFromLiveFolders } from '$lib/services/homebrew-library';
+import { createHomebrewText } from '$lib/services/homebrew-index';
 import { errorText } from '$lib/util';
 
 export const GET = apiHandler(async ({ params, url, request }) => {
@@ -38,7 +39,19 @@ export const PUT = apiHandler(async ({ params, request }) => {
   }
 });
 
-export const DELETE = apiHandler(async ({ params }) => {
+/** Create a new brew; refuses a name that's already taken. */
+export const POST = apiHandler(async ({ params, request }) => {
+  const file = params.file ?? '';
+  const body = await parseJsonObject(request);
+  if (typeof body.text !== 'string') throw badRequest('Missing "text" string.');
+  try {
+    return json(await createHomebrewText(file, body.text));
+  } catch (e) {
+    throw badRequest(errorText(e));
+  }
+});
+
+export const DELETE =apiHandler(async ({ params }) => {
   const file = params.file ?? '';
   try {
     const result = await retireFromLiveFolders(file);

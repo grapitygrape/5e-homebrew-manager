@@ -27,6 +27,7 @@ import {
   addToLiveFolders,
   listLibrary,
   readLibraryFile,
+  repoFolderOf,
   retireFromLiveFolders,
   type LibraryEntry,
   type LibraryListing,
@@ -34,6 +35,7 @@ import {
 } from '$lib/services/homebrew-library';
 import {
   checkIndex,
+  createHomebrewText,
   listHomebrewFiles as listInWebview,
   resolveMismatch,
   type HomebrewFiles,
@@ -126,7 +128,26 @@ export const saveHomebrewFile = (
     () => putJson(fileUrl(file), { text }),
   );
 
-export const scanHomebrewFile = (file: string): Promise<HomebrewScan> =>
+/** Create a new working-folder brew and list it in index.json. */
+export const createHomebrewFile = (
+  file: string,
+  text: string,
+): Promise<{ path: string }> =>
+  rpc(
+    () => createHomebrewText(file, text),
+    () => postJson(fileUrl(file), { text }),
+  );
+
+/** The homebrew-repo folder a working-folder brew came from, or null. */
+export const homebrewRepoFolder = (file: string): Promise<string | null> =>
+  rpc(
+    () => repoFolderOf(file),
+    async () =>
+      (await getJson<{ folder: string | null }>(`${fileUrl(file)}/repo`))
+        .folder,
+  );
+
+export const scanHomebrewFile =(file: string): Promise<HomebrewScan> =>
   rpc(
     async () => {
       const { totals, types } = await validateDocument(

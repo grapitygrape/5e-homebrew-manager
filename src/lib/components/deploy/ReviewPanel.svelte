@@ -1,7 +1,8 @@
 <!--
   ReviewPanel - Deploy step 2: one checklist over the prepared candidate
-  (release-checks.ts), each line linking to where it gets fixed, plus the
-  preview button, Check again, and the rollback to the live version.
+  (release-checks.ts), each line linking to where it gets fixed. The preview
+  button and Check again sit in the card head; the rollback to the live
+  version stays under the list.
   Shared deploy styles (.deploy-lede, .not-set, .action-row) come from
   routes/deploy/+page.svelte.
 -->
@@ -35,13 +36,35 @@
 
 <Panel>
   <PanelHead>
-    <h2>2. Review</h2>
-    {#if page.review?.prepare}
-      {#if page.review.unpublished}
-        <Badge variant="warning">Not published yet</Badge>
-      {:else}
-        <Badge variant="positive">Live</Badge>
+    <div class="card-title">
+      <h2>2. Preview changes</h2>
+      {#if page.review?.prepare}
+        {#if page.review.unpublished}
+          <Badge variant="warning">Not published yet</Badge>
+        {:else}
+          <Badge variant="positive">Live</Badge>
+        {/if}
       {/if}
+    </div>
+    {#if page.review?.prepare}
+      <div class="card-actions">
+        {#if page.previewUrl}
+          <Button
+            variant="outlined"
+            onclick={() =>
+              page.previewUrl && openExternalTarget(page.previewUrl)}
+          >
+            Open site preview
+          </Button>
+        {/if}
+        <Button
+          variant="outlined"
+          disabled={!!page.busy || page.reviewing}
+          onclick={page.loadReview}
+        >
+          {page.reviewing ? 'Checking…' : 'Check again'}
+        </Button>
+      </div>
     {/if}
   </PanelHead>
   {#if page.reviewError}
@@ -105,23 +128,8 @@
         </li>
       {/each}
     </ul>
-    <div class="action-row">
-      {#if page.previewUrl}
-        <Button
-          variant="outlined"
-          onclick={() => page.previewUrl && openExternalTarget(page.previewUrl)}
-        >
-          Open the preview
-        </Button>
-      {/if}
-      <Button
-        variant="text"
-        disabled={!!page.busy || page.reviewing}
-        onclick={page.loadReview}
-      >
-        {page.reviewing ? 'Checking…' : 'Check again'}
-      </Button>
-      {#if page.canRollBack}
+    {#if page.canRollBack}
+      <div class="action-row">
         <Button
           variant={page.armed === 'rollback' ? 'primary' : 'text'}
           disabled={!!page.busy}
@@ -131,8 +139,8 @@
             ? 'Click again to roll back'
             : 'Roll back to the live version'}
         </Button>
-      {/if}
-    </div>
+      </div>
+    {/if}
   {/if}
 </Panel>
 
@@ -144,6 +152,11 @@
     margin-block: 0 var(--space-5);
     padding: 0;
     list-style: none;
+
+    /* No rollback row under it, so no gap to leave. */
+    &:last-child {
+      margin-block-end: 0;
+    }
   }
 
   .review-item {

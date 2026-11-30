@@ -41,9 +41,9 @@
 
 <style>
   /* ── Locations - Head ──────────────────────────────────────────────────── */
-  .locations-head {
+  h2.locations-head {
     margin: 0;
-    padding: var(--hm-space-2-5) var(--space-5);
+    padding: var(--hm-space-2-5) var(--space-4);
     border-block-end: 1px solid var(--border);
     font-family: var(--font-sans);
     font-size: var(--text-sm);
@@ -57,7 +57,7 @@
     gap: var(--space-3);
     align-items: center;
     padding-block: 0.1875rem 0.3125rem;
-    padding-inline: var(--space-5) var(--space-3);
+    padding-inline: var(--space-4) var(--space-3);
     color: var(--text-main);
     font-size: var(--text-sm);
   }

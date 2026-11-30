@@ -14,8 +14,9 @@
           preview button, and a rollback to the live version.
        3. Publish (PublishPanel): the copy to the deploy folders, then the
           deploy scripts.
-       "Prepare and publish if the checks pass" runs 1-3 and stops after 2
-       when a check that could break the site isn't ok.
+       "Update and deploy" in the page header runs 1-3 and stops after 2
+       when a check that could break the site isn't ok. Each panel's own
+       actions sit at the top right of its card.
     B. Output (RunLog): the live log fed by the "pipeline-event" stream, shown
        once a run starts.
     C. Other deployment options (DeployScriptsPanel): dry run, customizations
@@ -64,12 +65,21 @@
 
 <View width="wide" class="deploy-view">
   <ViewHeader>
-    <h1>Deploy Site</h1>
-    <p>
-      Build the next version of the site here, check it, then publish it. Set
-      the versions it builds from in <a href="/sources">Source Data</a> and the
-      changes it makes in <a href="/customize">Customize Site</a>.
-    </p>
+    <div class="deploy-head">
+      <div class="deploy-head-text">
+        <h1>Deploy Site</h1>
+      </div>
+      {#if page.desktop && page.overview}
+        <Button
+          variant="primary"
+          disabled={!!page.busy}
+          title="Prepare, run the checks, then publish if none of them could break the site"
+          onclick={page.prepareAndPublish}
+        >
+          Update and deploy
+        </Button>
+      {/if}
+    </div>
   </ViewHeader>
 
   {#if !page.desktop}
@@ -106,11 +116,10 @@
 
     <!-- D. Images -->
     <section class="deploy-options" aria-labelledby="deploy-images-title">
-      <h2 id="deploy-images-title">Images</h2>
+      <h2 id="deploy-images-title">Deploy Images</h2>
       <p class="deploy-lede">
-        A deploy never touches these folders. Copying adds new and changed
-        images to {page.deployFolders || 'the deploy folders'} and deletes nothing.
-        It can take a long time.
+        Images are not updated during a regular deployment. If you're hosting your own copy
+        of the image repos, use this to update them manually. It will copy all new and updated images to {page.deployFolders || 'the deploy folders'}, and does not delete any old images. This can take a while.
       </p>
       {#each page.images as image (image.id)}
         <RowCard>
@@ -145,8 +154,40 @@
 </View>
 
 <style>
+  /* ── Deploy - Header ────────────────────────────────────────────────────── */
+  .deploy-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .deploy-head-text {
+    flex: 1 1 20rem;
+    min-inline-size: 0;
+    margin-block-end: var(--space-5);
+  }
+
   /* Shared by this page and its panels (lib/components/deploy/), so they are
      global under the page root; :where keeps the root out of the specificity. */
+
+  /* ── Shared - Card Heads ────────────────────────────────────────────────── */
+  /* The title (and its badge) on the start side, the card's actions at the
+     top right. */
+  :global(:where(.deploy-view) .card-title) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  :global(:where(.deploy-view) .card-actions) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
 
   /* ── Shared - Action Rows ───────────────────────────────────────────────── */
   :global(:where(.deploy-view) .action-row) {

@@ -35,3 +35,26 @@ export function buildNewSource(now = Math.floor(Date.now() / 1000)): string {
   };
   return JSON.stringify(file, null, '\t') + '\n';
 }
+
+/**
+ * The file name a brew should be saved under, from its first source, per the
+ * homebrew repo's naming rule: `Authors; Full Name.json`. Characters Windows
+ * won't take in a name are dropped. Null when the source has no full name.
+ */
+export function brewFileName(doc: unknown): string | null {
+  const meta = (doc as { _meta?: { sources?: unknown } } | null)?._meta;
+  const first = Array.isArray(meta?.sources) ? meta.sources[0] : null;
+  if (!first || typeof first !== 'object') return null;
+  const { full, authors } = first as { full?: unknown; authors?: unknown };
+  const clean = (s: string) =>
+    s
+      .replace(/[<>:"/\\|?*;\x00-\x1f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const title = typeof full === 'string' ? clean(full) : '';
+  if (!title) return null;
+  const who = Array.isArray(authors)
+    ? clean(authors.filter((a) => typeof a === 'string').join(', '))
+    : '';
+  return `${who ? `${who}; ` : ''}${title}.json`;
+}

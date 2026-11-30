@@ -26,7 +26,7 @@
     background: var(--panel-bg);
     border-radius: var(--radius);
     box-shadow: var(--panel-shadow);
-    padding: var(--space-3) var(--space-5);
+    padding: var(--space-4) var(--space-5);
   }
 
   .row-card-error {
