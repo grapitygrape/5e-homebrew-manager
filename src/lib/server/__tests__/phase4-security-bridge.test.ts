@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setFs } from '$lib/fs';
@@ -73,5 +74,14 @@ describe('Phase 4 security & bridge packaging', () => {
     const ascii = buf.toString('utf8');
     expect(ascii).toContain('foundry-homebrew-bridge/module.json');
     expect(ascii).toContain('foundry-homebrew-bridge/scripts/bridge.js');
+    expect(ascii).toContain('foundry-homebrew-bridge/LICENSE');
+  });
+
+  // The module ships on its own (release zip, served zip, Foundry deploy), so it
+  // carries its own copy of the repo license. Keep the two in step.
+  it('ships the same license as the repo', () => {
+    const read = (p: string) =>
+      readFileSync(path.join(process.cwd(), p), 'utf8').replace(/\r\n/g, '\n');
+    expect(read('foundry-homebrew-bridge/LICENSE')).toBe(read('LICENSE'));
   });
 });

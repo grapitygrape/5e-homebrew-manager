@@ -300,3 +300,9 @@ The folder holding `hbm-config.json` is the app's **data folder** (`/data/config
 ## Development & Contributing
 
 Building from source, running locally, maintaining upstream site updates, CI/CD, and releasing are documented in **[`CONTRIBUTING.md`](CONTRIBUTING.md)**.
+
+---
+
+## License
+
+[MIT](LICENSE). Bundled third-party files keep their own licenses: the upstream site code patched by the customizer ([`customizer/UPSTREAM-LICENSE.md`](customizer/UPSTREAM-LICENSE.md)), Nodesto Caps Condensed ([CC BY-SA 4.0](deploy-modules/_shared/nodesto/README.md)), and Font Awesome ([`static/vendor/fontawesome/LICENSE.txt`](static/vendor/fontawesome/LICENSE.txt)).

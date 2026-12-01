@@ -3,6 +3,7 @@ name = "homebrew-manager"
 version = "0.8.0"
 description = "Desktop manager for 5e homebrew, repo locking, overrides pipeline, and local site server"
 authors = ["grapitygrape"]
+license = "MIT"
 edition = "2021"
 
 [build-dependencies]

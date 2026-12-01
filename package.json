@@ -2,6 +2,7 @@
   "name": "5e-homebrew-manager",
   "version": "0.8.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Tauri v2 (Rust) + Svelte 5 desktop manager for 5e homebrew, repo locking, overrides pipeline, and local site server.",
   "engines": {
