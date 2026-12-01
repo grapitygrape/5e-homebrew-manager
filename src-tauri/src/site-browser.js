@@ -420,6 +420,12 @@
     stroke-linejoin: round;
   }
 
+  /* ── Site Browser - Player View ─────────────────────────────────────────── */
+  /* The reskin sets data-view; shops are a DM tool, like its other hidden parts. */
+  :root[data-view="player"] .hm-add-shop {
+    display: none;
+  }
+
   /* ── Target Picker - Layout ─────────────────────────────────────────────── */
   /* The site sets its root font to 10px, so 1rem here is 10px. */
   .hm-target-picker {
@@ -443,14 +449,17 @@
   }
 
   /* ── Target Picker - Rows ───────────────────────────────────────────────── */
-  /* In :where() so the site's menu classes win on color and hover. */
-  :where(.hm-target-row, .hm-target-group-head) {
+  /* Layout must beat the reskin's display: block on .ve-ui-ctx__btn. */
+  .hm-target-list :is(.hm-target-row, .hm-target-group-head) {
     display: flex;
     flex-shrink: 0;
     align-items: baseline;
     justify-content: space-between;
     gap: 1.2rem;
     inline-size: 100%;
+  }
+  /* In :where() so the site's menu classes win on color and hover. */
+  :where(.hm-target-row, .hm-target-group-head) {
     padding-block: 0.4rem;
     padding-inline: 0.8rem;
     border: 0;
@@ -639,6 +648,9 @@
 			canSend: false,
 			connected: false
 		},
+		/** The real Rivet extension announced itself, so it can take sends we can't. */
+		rivet: false,
+		announcing: false,
 		lastClick: null,
 		pending: [],
 		batchTimer: null,
@@ -699,7 +711,9 @@
 		});
 	};
 	const onReady = () => {
+		state.announcing = true;
 		window.dispatchEvent(new CustomEvent("rivet.active"));
+		state.announcing = false;
 		markPage(state.status);
 		blocklist.hookBlocklist();
 		domHooks.hookListPage();
@@ -712,17 +726,32 @@
 			subtree: true
 		});
 	};
+	window.addEventListener("rivet.active", () => {
+		if (!state.announcing) state.rivet = true;
+	});
 	window.addEventListener("click", (evt) => {
 		state.lastClick = evt;
-		if (state.status.canSend || !evt.target?.closest?.("button[title^=\"Send to Foundry\"]")) return;
+		if (state.status.canSend || state.rivet || !evt.target?.closest?.("button[title^=\"Send to Foundry\"]")) return;
 		evt.preventDefault();
 		evt.stopPropagation();
 		toast(notReadyMessage(state.status), "warning");
 	}, true);
+	const toastFailures = (content, type) => {
+		if (type !== "success") toast(content, type);
+	};
+	const forwardRoll = (packet) => {
+		if (packet?.type === "roll" && packet.data?.rollMode && state.status.canSend) sendPackets(null, "Foundry", [packet], void 0, toastFailures);
+	};
+	window.addEventListener("hbm.roll", (evt) => forwardRoll(evt.detail));
 	window.addEventListener("rivet.send", (evt) => {
 		const packet = evt.detail;
-		if (!packet || packet.type === "roll") return;
+		if (!packet) return;
+		if (packet.type === "roll") {
+			forwardRoll(packet);
+			return;
+		}
 		if (!state.status.canSend) {
+			if (state.rivet) return;
 			toast(notReadyMessage(state.status), "warning");
 			return;
 		}

@@ -1,6 +1,6 @@
-HBM edits to homebrew-tools-src, built on upstream v2.41.1 (c3a5185c8f3fc8937725fdc4be249eb7120057c7)
+HBM edits to homebrew-tools-src, built on upstream v2.41.3 (2512db75eb48ef06f6190b086a82430887906dca)
 diff --git a/.gitignore b/.gitignore
-index 7968227..0e39cae 100644
+index 7968227..f4a45d5 100644
 --- a/.gitignore
 +++ b/.gitignore
 @@ -30,3 +30,10 @@ sw-injector.js
@@ -15,7 +15,7 @@ index 7968227..0e39cae 100644
 +hbm/modesto-condensed/
 +dist/
 diff --git a/js/adventures.js b/js/adventures.js
-index 52f36a0..b5d4e84 100644
+index 24b0a88..851a4b1 100644
 --- a/js/adventures.js
 +++ b/js/adventures.js
 @@ -20,11 +20,11 @@ class AdventuresList extends AdventuresBooksList {
@@ -384,7 +384,7 @@ index cd89c1f..4c462a8 100644
  			${btnLock}
  		</span>`
 diff --git a/js/blocklist-ui.js b/js/blocklist-ui.js
-index fb534b2..9447e40 100644
+index 4c1a192..b5275fc 100644
 --- a/js/blocklist-ui.js
 +++ b/js/blocklist-ui.js
 @@ -405,7 +405,7 @@ class BlocklistUi {
@@ -406,7 +406,7 @@ index fb534b2..9447e40 100644
  			<div class="ve-flex-v-center ve-btn-group ve-mr-2">
  				${btnExport}
 diff --git a/js/books.js b/js/books.js
-index 0a1c170..3b16a32 100644
+index 57bf5a7..ff72f82 100644
 --- a/js/books.js
 +++ b/js/books.js
 @@ -14,9 +14,9 @@ class BooksList extends AdventuresBooksList {
@@ -423,7 +423,7 @@ index 0a1c170..3b16a32 100644
  			},
  		});
 diff --git a/js/bookslist.js b/js/bookslist.js
-index 64d0732..e459403 100644
+index 7a8a9dd..381f0ad 100644
 --- a/js/bookslist.js
 +++ b/js/bookslist.js
 @@ -75,7 +75,32 @@ export class AdventuresBooksList {
@@ -485,10 +485,10 @@ index 64d0732..e459403 100644
  			</a>`;
  			const listItemAlt = new ListItem({
 diff --git a/js/bookutils.js b/js/bookutils.js
-index 51812ac..b295b9b 100644
+index 48ed51e..7f9167b 100644
 --- a/js/bookutils.js
 +++ b/js/bookutils.js
-@@ -8,6 +8,8 @@ export class BookUtil {
+@@ -10,6 +10,8 @@ export class BookUtil {
  	}
  
  	static async _scrollClick_pScrollElementIntoView (ele) {
@@ -497,7 +497,7 @@ index 51812ac..b295b9b 100644
  		if (!BrowserUtil.isFirefox()) {
  			await AnimationUtil.pRecomputeStyles();
  			ele.scrollIntoView();
-@@ -92,10 +94,19 @@ export class BookUtil {
+@@ -94,10 +96,19 @@ export class BookUtil {
  			evt.preventDefault();
  		}
  
@@ -518,7 +518,7 @@ index 51812ac..b295b9b 100644
  	static _showBookContent (data, fromIndex, bookId, hashParts) {
  		const ixChapterPrev = BookUtil.curRender.chapter;
  		const bookIdPrev = BookUtil.curRender.curBookId;
-@@ -305,7 +316,8 @@ export class BookUtil {
+@@ -308,7 +319,8 @@ export class BookUtil {
  
  	static _showBookContent_renderNavButtons ({isTop, ixChapter, bookId, data}) {
  		const tdStyle = `padding-${isTop ? "top" : "bottom"}: 6px; padding-left: 9px; padding-right: 9px;`;
@@ -528,7 +528,7 @@ index 51812ac..b295b9b 100644
  
  		veT`<tr><td colspan="6" style="${tdStyle}">${wrpControls}</td></tr>`.vee.appendTo(BookUtil.dispBook);
  
-@@ -313,10 +325,10 @@ export class BookUtil {
+@@ -316,10 +328,10 @@ export class BookUtil {
  		BookUtil.curRender.controls.btnsPrv = BookUtil.curRender.controls.btnsPrv || [];
  		let btnPrev;
  		if (BookUtil.referenceId) {
@@ -541,7 +541,7 @@ index 51812ac..b295b9b 100644
  				.vee.onn("click", () => MiscUtil.scrollPageTop());
  		}
  		btnPrev
-@@ -336,10 +348,10 @@ export class BookUtil {
+@@ -339,10 +351,10 @@ export class BookUtil {
  		BookUtil.curRender.controls.btnsNxt = BookUtil.curRender.controls.btnsNxt || [];
  		let btnNext;
  		if (BookUtil.referenceId) {
@@ -554,7 +554,7 @@ index 51812ac..b295b9b 100644
  				.vee.onn("click", () => MiscUtil.scrollPageTop());
  		}
  		btnNext
-@@ -357,10 +369,10 @@ export class BookUtil {
+@@ -360,10 +372,10 @@ export class BookUtil {
  
  			let btnPrev;
  			if (BookUtil.referenceId) {
@@ -567,7 +567,7 @@ index 51812ac..b295b9b 100644
  					.vee.onn("click", () => MiscUtil.scrollPageTop());
  			}
  			btnPrev
-@@ -371,10 +383,10 @@ export class BookUtil {
+@@ -374,10 +386,10 @@ export class BookUtil {
  
  			let btnNext;
  			if (BookUtil.referenceId) {
@@ -580,7 +580,7 @@ index 51812ac..b295b9b 100644
  					.vee.onn("click", () => MiscUtil.scrollPageTop());
  			}
  			btnNext
-@@ -489,12 +501,12 @@ export class BookUtil {
+@@ -492,12 +504,12 @@ export class BookUtil {
  		// In full-book mode, expand all the sections
  		if (!~ixChapter) {
  			// If we're in "show all mode," collapse all first, then show all. Otherwise, show all.
@@ -595,7 +595,7 @@ index 51812ac..b295b9b 100644
  		// endregion
  	}
  
-@@ -566,6 +578,9 @@ export class BookUtil {
+@@ -569,6 +581,9 @@ export class BookUtil {
  
  	static _initScrollTopFloat () {
  		const wrpScrollTop = OmnisearchUtilsUi.addScrollTopFloat();
@@ -605,7 +605,7 @@ index 51812ac..b295b9b 100644
  		BookUtil.wrpFloatControls = veT`<div class="ve-flex-vh-center ve-w-100 ve-mb-2 ve-btn-group"></div>`.vee.prependTo(wrpScrollTop);
  	}
  
-@@ -839,7 +854,7 @@ export class BookUtil {
+@@ -843,7 +858,7 @@ export class BookUtil {
  
  		veEm(`.bk__wrp-btns-open-find`)
  			.forEach(ele => ele.remove());
@@ -614,7 +614,7 @@ index 51812ac..b295b9b 100644
  			${btnToTop}${btnOpenFind}${btnOpenGoto}
  		</div>`.vee.appendTo(document.body);
  	}
-@@ -980,20 +995,20 @@ export class BookUtil {
+@@ -984,20 +999,20 @@ export class BookUtil {
  		BookUtil.curRender.lnksHeader = {};
  		BookUtil.curRender.wrpLnksHeader = {};
  
@@ -1436,10 +1436,10 @@ index c86de19..c1f041d 100644
  			${Renderer.get().setFirstSection(true).render({...card.face, title: card.name, altText: card.name})}
  		</div>`;
 diff --git a/js/dmscreen.js b/js/dmscreen.js
-index 51ec721..9ab6ad4 100644
+index 076d111..80fd2be 100644
 --- a/js/dmscreen.js
 +++ b/js/dmscreen.js
-@@ -1105,7 +1105,7 @@ class AddMenu {
+@@ -1102,7 +1102,7 @@ class AddMenu {
  	async pRender () {
  		if (this._eleMenuInner) return;
  
@@ -1990,7 +1990,7 @@ index a6e7958..10295e3 100644
  
  	static async _pOnLoad_pAddHashChangeListener () {
 diff --git a/js/listpage.js b/js/listpage.js
-index ade77a0..1ae2d2f 100644
+index c1f61d0..5fe3ebe 100644
 --- a/js/listpage.js
 +++ b/js/listpage.js
 @@ -177,6 +177,7 @@ class SublistManager {
@@ -2011,7 +2011,43 @@ index ade77a0..1ae2d2f 100644
  
  		this._initContextMenu();
  
-@@ -755,6 +757,7 @@ class SublistManager {
+@@ -259,19 +261,22 @@ class SublistManager {
+ 				(evt) => this._rollSubListed({evt}),
+ 				{title: "SHIFT to Skip Animation"},
+ 			),
+-			null,
+-			new ContextUtil.Action(
+-				"Send to DM Screen",
+-				(evt) => this._pDoSendSublistToDmScreen({evt}),
+-				{title: "A DM Screen panel will be created for each entry. SHIFT to use tabs."},
+-			),
+-			ExtensionUtil.ACTIVE
+-				? new ContextUtil.Action(
+-					"Send to Foundry",
+-					() => this._pDoSendSublistToFoundry(),
+-					{title: "A Rivet import will be run for each entry."},
+-				)
+-				: undefined,
++			// Both are DM tools. Changing view reloads list pages, so this is read fresh.
++			...(globalThis.ViewMode?.isPlayer() ? [] : [
++				null,
++				new ContextUtil.Action(
++					"Send to DM Screen",
++					(evt) => this._pDoSendSublistToDmScreen({evt}),
++					{title: "A DM Screen panel will be created for each entry. SHIFT to use tabs."},
++				),
++				ExtensionUtil.ACTIVE
++					? new ContextUtil.Action(
++						"Send to Foundry",
++						() => this._pDoSendSublistToFoundry(),
++						{title: "A Rivet import will be run for each entry."},
++					)
++					: undefined,
++			]),
+ 			null,
+ 			new ContextUtil.Action(
+ 				"Download JSON Data",
+@@ -755,6 +760,7 @@ class SublistManager {
  
  		this.doUpdateSublistVisibility();
  		this._onSublistChange();
@@ -2019,7 +2055,7 @@ index ade77a0..1ae2d2f 100644
  		if (!isNoSave) await this._pSaveSublist();
  	}
  
-@@ -1191,6 +1194,7 @@ class ListPage {
+@@ -1191,6 +1197,7 @@ class ListPage {
  		await this._pOnLoad_pLoadListState();
  
  		if (this._sublistManager) {
@@ -2027,7 +2063,7 @@ index ade77a0..1ae2d2f 100644
  			if (this._sublistManager.isSublistItemsCountable) {
  				this._bindAddButton();
  				this._bindSubtractButton();
-@@ -1201,13 +1205,13 @@ class ListPage {
+@@ -1201,13 +1208,13 @@ class ListPage {
  		this._pOnLoad_bindMiscButtons();
  
  		this._pOnLoad_pBookView().then(null);
@@ -2043,7 +2079,7 @@ index ade77a0..1ae2d2f 100644
  
  		this.primaryLists.forEach(list => list.init({
  			// Throttle input changes if the user has an arbitrarily large number of items loaded
-@@ -1313,34 +1317,62 @@ class ListPage {
+@@ -1313,34 +1320,62 @@ class ListPage {
  	async _pOnLoad_pBookView () {
  		if (!this._bookViewOptions) return;
  
@@ -2125,7 +2161,7 @@ index ade77a0..1ae2d2f 100644
  	}
  
  	async _pOnLoad_pPreDataAdd () { /* Implement as required */ }
-@@ -1432,6 +1464,8 @@ class ListPage {
+@@ -1432,6 +1467,8 @@ class ListPage {
  			.vee.onn("click", () => {
  				const isExpand = btn.vee.html() === `[+]`;
  				btn.vee.html(isExpand ? `[\u2212]` : "[+]");
@@ -2134,7 +2170,7 @@ index ade77a0..1ae2d2f 100644
  
  				this.primaryLists.forEach(list => {
  					list.visibleItems.forEach(listItem => {
-@@ -1509,7 +1543,7 @@ class ListPage {
+@@ -1509,7 +1546,7 @@ class ListPage {
  		btnReset.vee.before(btnHideSearch);
  
  		const btnShowSearch = veT`<button class="ve-btn ve-btn-block ve-btn-default ve-btn-xs" type="button">Show List</button>`;
@@ -2143,7 +2179,7 @@ index ade77a0..1ae2d2f 100644
  
  		btnHideSearch.vee.onn("click", () => {
  			wrpList.vee.hide();
-@@ -1913,7 +1947,7 @@ class ListPage {
+@@ -1913,7 +1950,7 @@ class ListPage {
  		);
  	}
  
@@ -2152,7 +2188,7 @@ index ade77a0..1ae2d2f 100644
  		if (this._btnsTabs[ident]) return this._btnsTabs[ident];
  
  		this._btnsTabs[ident] = veE({
-@@ -1929,7 +1963,8 @@ class ListPage {
+@@ -1929,7 +1966,8 @@ class ListPage {
  		});
  
  		const wrpBtns = document.getElementById("tabs-right");
@@ -2162,7 +2198,7 @@ index ade77a0..1ae2d2f 100644
  
  		return this._btnsTabs[ident];
  	}
-@@ -1941,17 +1976,63 @@ class ListPage {
+@@ -1941,17 +1979,63 @@ class ListPage {
  	}
  
  	_bindAddButton () {
@@ -2228,7 +2264,7 @@ index ade77a0..1ae2d2f 100644
  	/**
  	 * @param opts
  	 * @param [opts.download]
-@@ -1979,6 +2060,7 @@ class ListPage {
+@@ -1979,6 +2063,7 @@ class ListPage {
  				evt => this._sublistManager.pHandleClick_save(evt),
  			),
  			null,
@@ -2236,7 +2272,7 @@ index ade77a0..1ae2d2f 100644
  			new ContextUtil.Action(
  				"Copy as Image (SHIFT to Copy in Day Theme)",
  				evt => this._pHandleClick_exportAsImage({evt, isFast: true, isForceDayTheme: evt.shiftKey, eleCopyEffect: btnOptions}),
-@@ -2126,6 +2208,7 @@ class ListPage {
+@@ -2126,6 +2211,7 @@ class ListPage {
  		try {
  			lockToken = await this._lockHashchange.pLock({token: lockToken});
  			this._lastRender.entity = this._dataList[id];
@@ -2244,7 +2280,7 @@ index ade77a0..1ae2d2f 100644
  			return (await this._pDoLoadHash({id, lockToken}));
  		} finally {
  			this._lockHashchange.unlock();
-@@ -2188,16 +2271,18 @@ class ListPage {
+@@ -2188,16 +2274,18 @@ class ListPage {
  	/* -------------------------------------------- */
  
  	handleFilterChange ({isLazyLoad = false} = {}) {
@@ -2270,7 +2306,7 @@ index ade77a0..1ae2d2f 100644
  	}
  
  	/* -------------------------------------------- */
-@@ -2370,7 +2455,7 @@ class ListPage {
+@@ -2370,7 +2458,7 @@ class ListPage {
  		const btnOptions = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-stats__btn-stats-name" title="Other Options"><span class="glyphicon glyphicon-option-vertical"></span></button>`
  			.vee.onn("click", evt => ContextUtil.pOpenMenu(evt, menu));
  
@@ -2279,7 +2315,7 @@ index ade77a0..1ae2d2f 100644
  	}
  
  	/** @abstract */
-@@ -2501,7 +2586,7 @@ class ListPage {
+@@ -2501,7 +2589,7 @@ class ListPage {
  			veT`<div class="ve-flex-col">
  				<div class="ve-split-v-center ve-mb-2 ve-px-2 ve-mt-2">
  					<i class="ve-mr-2">Optionally resize <kbd title="(The width of)">&harr;</kbd> the window, then Copy or Save.</i>
@@ -2288,7 +2324,7 @@ index ade77a0..1ae2d2f 100644
  						${btnToggleDayTheme}
  						<div class="ve-btn-group ve-ml-2">
  							${btnCpy}
-@@ -2684,7 +2769,7 @@ class ListPageTokenDisplay {
+@@ -2684,7 +2772,7 @@ class ListPageTokenDisplay {
  		const btnRight = veT`<button class="ve-stats__btn-token-cycle ve-btn ve-btn-default ve-btn-xs"><span class="glyphicon glyphicon-chevron-right"></span></button>`
  			.vee.onn("click", evt => handleClick(evt, 1));
  
@@ -2342,10 +2378,10 @@ index c440843..d7dd09e 100644
  				},
  			),
 diff --git a/js/makebrew/makebrew-creature.js b/js/makebrew/makebrew-creature.js
-index 259b3ca..9f584f9 100644
+index a60876b..70fafcf 100644
 --- a/js/makebrew/makebrew-creature.js
 +++ b/js/makebrew/makebrew-creature.js
-@@ -1013,7 +1013,7 @@ export class CreatureBuilder extends BuilderBase {
+@@ -1022,7 +1022,7 @@ export class CreatureBuilder extends BuilderBase {
  		const wrpTagRows = veT`<div>${initialTagRows ? initialTagRows.map(it => it.wrp) : ""}</div>`;
  		const stageTags = veT`<div class="ve-mt-2">
  		${wrpTagRows}
@@ -2354,7 +2390,7 @@ index 259b3ca..9f584f9 100644
  		</div>`.vee.appendTo(rowInner);
  		// endregion
  
-@@ -1130,7 +1130,7 @@ export class CreatureBuilder extends BuilderBase {
+@@ -1139,7 +1139,7 @@ export class CreatureBuilder extends BuilderBase {
  				wrp.vee.empty().remove();
  				setState();
  			});
@@ -2363,7 +2399,7 @@ index 259b3ca..9f584f9 100644
  		const out = {wrp, iptPrefix, iptTag};
  		tagRows.push(out);
  		return out;
-@@ -2394,7 +2394,7 @@ export class CreatureBuilder extends BuilderBase {
+@@ -2403,7 +2403,7 @@ export class CreatureBuilder extends BuilderBase {
  
  		const btnSort = BuilderUi.getSplitCommasSortButton(iptSenses, doUpdateState);
  
@@ -2372,7 +2408,7 @@ index 259b3ca..9f584f9 100644
  
  		return row;
  	}
-@@ -2434,7 +2434,7 @@ export class CreatureBuilder extends BuilderBase {
+@@ -2443,7 +2443,7 @@ export class CreatureBuilder extends BuilderBase {
  
  		const btnSort = BuilderUi.getSplitCommasSortButton(iptLanguages, doUpdateState, {bottom: [/telepathy/i]});
  
@@ -2395,7 +2431,7 @@ index e660fb3..904ebc9 100644
  	}
  
 diff --git a/js/navigation.js b/js/navigation.js
-index df7bc35..f86b9f1 100644
+index df7bc35..418fcd8 100644
 --- a/js/navigation.js
 +++ b/js/navigation.js
 @@ -41,6 +41,7 @@ class NavBar {
@@ -2489,13 +2525,13 @@ index df7bc35..f86b9f1 100644
  
 +	/** On/off item: the label stays fixed and a switch icon at the row's end shows the state. */
 +	static _addElement_toggle ({keyPath, label, title, fnIsOn, click, fnBindChange}) {
-+		const icon = document.createElement("i");
-+		icon.className = "fas fa-fw";
++		const icon = document.createElement("span");
++		icon.className = "glyphicon";
 +
 +		const syncIcon = () => {
 +			const isOn = fnIsOn();
-+			icon.classList.toggle("fa-toggle-on", isOn);
-+			icon.classList.toggle("fa-toggle-off", !isOn);
++			icon.classList.toggle("glyphicon-toggle-on", isOn);
++			icon.classList.toggle("glyphicon-toggle-off", !isOn);
 +		};
 +
 +		this._addElement_button(
@@ -2589,7 +2625,7 @@ index df7bc35..f86b9f1 100644
 +ViewMode.init();
  NavBar.init();
 diff --git a/js/omnidexer.js b/js/omnidexer.js
-index 821485d..63ff6cb 100644
+index c782537..2788ebc 100644
 --- a/js/omnidexer.js
 +++ b/js/omnidexer.js
 @@ -51,6 +51,7 @@ class Omnidexer {
@@ -2725,7 +2761,7 @@ index 3865904..4e6c480 100644
  	static BTN_METAS = [
  		this.BTN_META_BREW,
 diff --git a/js/optionalfeatures.js b/js/optionalfeatures.js
-index 9b8b5db..3c37c69 100644
+index b7611ed..6514a53 100644
 --- a/js/optionalfeatures.js
 +++ b/js/optionalfeatures.js
 @@ -148,35 +148,50 @@ class OptionalFeaturesPage extends ListPage {
@@ -2829,7 +2865,7 @@ index 2bf26bf..ee02451 100644
  							${btnReplace}
  							${btnViewer}
 diff --git a/js/render-dice.js b/js/render-dice.js
-index 32cf860..8b28439 100644
+index 32cf860..0a9fc5e 100644
 --- a/js/render-dice.js
 +++ b/js/render-dice.js
 @@ -133,7 +133,7 @@ Renderer.dice = class {
@@ -2841,8 +2877,98 @@ index 32cf860..8b28439 100644
  			.vee.onn("click", () => {
  				Renderer.dice._showBox();
  				Renderer.dice._iptRoll.vee.focus();
+@@ -142,6 +142,7 @@ Renderer.dice = class {
+ 			.vee.onn("click", () => {
+ 				if (!Renderer.dice._panel) Renderer.dice._hideBox();
+ 			});
++		const wrpRollModes = Renderer.dice._getRollModesBar();
+ 		const outRoll = veT`<div class="out-roll"></div>`;
+ 		const iptRoll = veT`<input class="ipt-roll ve-form-control">`
+ 			.vee.disableSpellcheck()
+@@ -181,6 +182,7 @@ Renderer.dice = class {
+ 			});
+ 		const wrpRoll = veT`<div class="rollbox ve-flex-col ve-min-h-0">
+ 			${eleHead}
++			${wrpRollModes}
+ 			${outRoll}
+ 			${iptRoll}
+ 		</div>`.vee.hide();
+@@ -202,6 +204,44 @@ Renderer.dice = class {
+ 		Renderer.dice.storage = await StorageUtil.pGet(VeCt.STORAGE_ROLLER_MACRO) || {};
+ 	}
+ 
++	// Shell: how rolls reach Foundry. The modes are Foundry v14's message mode names; the
++	//   bridge maps them for v13. "none" keeps rolls out of Foundry altogether.
++	static _ROLL_MODES = [
++		{mode: "public", title: "Public as User", icon: "globe"},
++		{mode: "gm", title: "Private to Gamemasters", icon: "user-secret"},
++		{mode: "self", title: "Self Only", icon: "user"},
++		{mode: "none", title: "Don't Send", icon: "eye-close"},
++	];
++	static _STORAGE_ROLL_MODE = "rollboxFoundryMode";
++	static _rollMode = "public";
++
++	static _getRollModesBar () {
++		const saved = StorageUtil.syncGet(Renderer.dice._STORAGE_ROLL_MODE);
++		if (Renderer.dice._ROLL_MODES.some(it => it.mode === saved)) Renderer.dice._rollMode = saved;
++
++		const btns = Renderer.dice._ROLL_MODES.map(({mode, title, icon}) => {
++			const btn = veT`<button type="button" class="ve-btn ve-btn-default ve-btn-xs" title="${title}" aria-label="${title}"><span class="glyphicon glyphicon-${icon}"></span></button>`;
++			btn.dataset.rollMode = mode;
++			return btn.vee.onn("click", () => {
++				Renderer.dice._rollMode = mode;
++				StorageUtil.syncSet(Renderer.dice._STORAGE_ROLL_MODE, mode);
++				doSync();
++			});
++		});
++		const doSync = () => btns.forEach(btn => {
++			const isActive = btn.dataset.rollMode === Renderer.dice._rollMode;
++			btn.classList.toggle("ve-active", isActive);
++			btn.setAttribute("aria-pressed", String(isActive));
++		});
++		doSync();
++
++		const wrp = veT`<div class="rollbox-modes control-bar" role="group" aria-label="Send rolls to Foundry"><div class="ve-btn-group">${btns}</div></div>`;
++		// Only useful while something can carry rolls to Foundry. Rivet can announce itself late.
++		wrp.vee.toggle(!!ExtensionUtil.ACTIVE);
++		window.addEventListener("rivet.active", () => wrp.vee.show());
++		return wrp;
++	}
++
+ 	static _prevHistory () { Renderer.dice._histIndex--; Renderer.dice._prevNextHistory_load(); }
+ 	static _nextHistory () { Renderer.dice._histIndex++; Renderer.dice._prevNextHistory_load(); }
+ 
+@@ -750,12 +790,22 @@ Renderer.dice = class {
+ 				.join(" \u2014 ");
+ 
+ 			const message = opts.fnGetMessage ? opts.fnGetMessage(result) : null;
+-			ExtensionUtil.doSendRoll({
+-				dice: formula,
+-				result,
+-				rolledBy: rolledBy.name,
+-				label: [lbl, message].filter(Boolean).join(" \u2013 "),
+-			});
++			if (Renderer.dice._rollMode !== "none") {
++				const rollData = {
++					dice: formula,
++					result,
++					rolledBy: rolledBy.name,
++					label: [lbl, message].filter(Boolean).join(" \u2013 "),
++					rollMode: Renderer.dice._rollMode,
++				};
++				// When the manager's bridge is connected, use its own event so the Rivet
++				// extension doesn't also hear rivet.send and post a second roll in Foundry.
++				if (document.documentElement?.dataset?.hbmFoundry === "on") {
++					window.dispatchEvent(new CustomEvent("hbm.roll", {detail: {type: "roll", data: rollData}}));
++				} else {
++					ExtensionUtil.doSendRoll(rollData);
++				}
++			}
+ 
+ 			if (!opts.isHidden) {
+ 				const btnCopyToInput = veT`<button title="Copy to Input" class="ve-btn ve-btn-default ve-btn-xs ve-btn-copy-roll"><span class="glyphicon glyphicon-pencil"></span></button>`
 diff --git a/js/render.js b/js/render.js
-index ea06a1c..82e7c2c 100644
+index 3fbafc1..c977b73 100644
 --- a/js/render.js
 +++ b/js/render.js
 @@ -627,7 +627,7 @@ globalThis.Renderer = class {
@@ -3203,7 +3329,7 @@ index ea06a1c..82e7c2c 100644
  					htmlNameCollapsed,
  					htmlNameExpanded,
  					isFixedHeightInitial,
-@@ -18486,3 +18565,11 @@ Renderer.HEAD_1 = "ve-rd__b--2";
+@@ -18488,3 +18567,11 @@ Renderer.HEAD_1 = "ve-rd__b--2";
  Renderer.HEAD_2 = "ve-rd__b--3";
  Renderer.HEAD_2_SUB_VARIANT = "ve-rd__b--4";
  Renderer.DATA_NONE = "data-none";
@@ -3370,7 +3496,7 @@ index 008a9cc..3c823dc 100644
  				case StyleSwitcher._STORAGE_KEY_WIDE: return false;
  			}
 diff --git a/js/utils-brew/utils-brew-base.js b/js/utils-brew/utils-brew-base.js
-index 5596f9a..29f5638 100644
+index 5596f9a..23c5281 100644
 --- a/js/utils-brew/utils-brew-base.js
 +++ b/js/utils-brew/utils-brew-base.js
 @@ -361,6 +361,14 @@ export class BrewUtil2Base {
@@ -3826,10 +3952,10 @@ index 51cba53..187a0a5 100644
  				${btnCopy}
  			</div>
 diff --git a/js/utils-ui.js b/js/utils-ui.js
-index 62f7475..1ea9994 100644
+index 8a44c61..4ddb04a 100644
 --- a/js/utils-ui.js
 +++ b/js/utils-ui.js
-@@ -6104,7 +6104,7 @@ class ComponentUiUtil {
+@@ -6102,7 +6102,7 @@ class ComponentUiUtil {
  
  		let menu = getMenu();
  
@@ -3838,7 +3964,7 @@ index 62f7475..1ea9994 100644
  			.vee.onn("click", evt => ContextUtil.pOpenMenu(evt, menu));
  
  		const {
-@@ -6159,7 +6159,7 @@ class ComponentUiUtil {
+@@ -6157,7 +6157,7 @@ class ComponentUiUtil {
  	static getPickString (comp, prop, opts) {
  		opts = opts || {};
  
@@ -3848,7 +3974,7 @@ index 62f7475..1ea9994 100644
  				const input = await InputUiUtil.pGetUserString();
  				if (input == null || input === VeCt.SYM_UI_SKIP) return;
 diff --git a/js/utils.js b/js/utils.js
-index 16d90fe..fef2489 100644
+index 22cb668..7400fdd 100644
 --- a/js/utils.js
 +++ b/js/utils.js
 @@ -54,8 +54,6 @@ globalThis.VeCt = class {
@@ -3860,7 +3986,7 @@ index 16d90fe..fef2489 100644
  	static URL_BREW = `https://github.com/TheGiddyLimit/homebrew`;
  	static URL_ROOT_BREW = `https://raw.githubusercontent.com/TheGiddyLimit/homebrew/master/`; // N.b. must end with a slash
  	static URL_ROOT_BREW_IMG = `https://raw.githubusercontent.com/TheGiddyLimit/homebrew-img/main/`; // N.b. must end with a slash
-@@ -9092,12 +9090,13 @@ class BookModeViewBase {
+@@ -9143,12 +9141,13 @@ class BookModeViewBase {
  		if (this._hashKey && this._stateKey) throw new Error(`Only one of "hashKey" and "stateKey" may be specified!`);
  
  		this._state = state;
@@ -3876,7 +4002,7 @@ index 16d90fe..fef2489 100644
  	}
  
  	/* -------------------------------------------- */
-@@ -9726,65 +9725,4 @@ if (!globalThis.IS_VTT && typeof window !== "undefined") {
+@@ -9777,65 +9776,4 @@ if (!globalThis.IS_VTT && typeof window !== "undefined") {
  		Renderer.dice.bindOnclickListener(document.body);
  		Renderer.events.bindGeneric();
  	});
@@ -3943,7 +4069,7 @@ index 16d90fe..fef2489 100644
 -	// endregion
  }
 diff --git a/node/build-sw.mjs b/node/build-sw.mjs
-index 862f54f..3812c8e 100644
+index 862f54f..f63e2fa 100644
 --- a/node/build-sw.mjs
 +++ b/node/build-sw.mjs
 @@ -62,6 +62,11 @@ const workboxPrecacheBuildResult = await injectManifest({

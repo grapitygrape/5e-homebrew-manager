@@ -3,11 +3,15 @@
  * from the Settings form as it stands (unsaved edits included), in the order
  * the form lists them. Each points at the field that sets it.
  */
-import { SOURCE_REPOS, type SourceRepoId } from '$lib/data';
+import {
+  SOURCE_REPOS,
+  type FoundryInstall,
+  type SourceRepoId,
+} from '$lib/data';
 
 export interface ConfiguredLocation {
   label: string;
-  /** Paths or URLs; empty when unset. */
+  /** Unique paths or URLs in order; empty when unset. */
   targets: string[];
   /** The id of the element that sets it on the Settings page. */
   field: string;
@@ -21,6 +25,7 @@ export interface LocationFields {
   repos: Record<SourceRepoId, { path: string; url: string }>;
   siteFolders: string[];
   homebrewFolders: string[];
+  foundryInstalls: FoundryInstall[];
 }
 
 export function configuredLocations(f: LocationFields): ConfiguredLocation[] {
@@ -49,9 +54,14 @@ export function configuredLocations(f: LocationFields): ConfiguredLocation[] {
       targets: f.homebrewFolders,
       field: 'homebrew-deploy-folders',
     },
+    {
+      label: 'Foundry data folders',
+      targets: f.foundryInstalls.map((i) => i.dataPath),
+      field: 'foundry-installs',
+    },
   ];
   return list.map((l) => ({
     ...l,
-    targets: l.targets.map((t) => t.trim()).filter(Boolean),
+    targets: [...new Set(l.targets.map((t) => t.trim()).filter(Boolean))],
   }));
 }

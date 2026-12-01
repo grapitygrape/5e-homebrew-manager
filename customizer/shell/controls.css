@@ -218,3 +218,13 @@
 .rollbox {
   inset-inline-end: var(--shell-space-4);
 }
+
+/* ── Controls - Dice Roller Send Modes ───────────────────────────────────── */
+/* The row under the roller's header that picks how rolls go to Foundry. Its buttons take the
+   control-bar look, and the chosen one is .ve-active. */
+.rollbox-modes {
+  flex-shrink: 0;
+  padding: var(--shell-space-1);
+  border-block-end: var(--shell-control-border);
+  background: var(--shell-color-surface-raised);
+}

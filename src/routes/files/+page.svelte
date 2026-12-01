@@ -81,8 +81,8 @@
 
 <View width="wide" class="files-page">
   <FilesHeader
-    title="Homebrew Files"
-    description="Homebrew files in your configured folder, with on-demand error scans."
+    title="Manage Homebrew Files"
+    description="Add, edit, and manage your loaded homebrew files from here. Right click or open the menu to check for errors."
     current="manage"
     canDeploy={data.canDeploy}
   />

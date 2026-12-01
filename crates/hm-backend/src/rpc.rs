@@ -15,8 +15,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use hm_core::{
-  app_update, config, deploy_scripts, foundry, modules, patch_runner, pipeline, repos, run_history,
-  script_names, server, setup, site_browser, upstream,
+  app_update, config, deploy_scripts, foundry, modules, patch_runner, pipeline, published_guides,
+  repos, run_history, script_names, server, setup, site_browser, upstream,
 };
 use futures_core::Stream;
 use serde::Deserialize;
@@ -361,6 +361,9 @@ async fn dispatch_command(cmd: &str, body: Bytes) -> Response {
       result_json(setup::sync_setup_repo(args.id, args.url, args.path, args.lock_id).await)
     }
     "get_bundled_guides_dir" => ok_json(setup::get_bundled_guides_dir()),
+    "fetch_published_guides_manifest" => {
+      result_json(published_guides::fetch_published_guides_manifest().await)
+    }
     "get_bundled_bridge_dir" => ok_json(setup::get_bundled_bridge_dir()),
     // A container only reports a new version; its image is updated outside.
     "check_app_update" => ok_json(app_update::check_app_update(false).await),

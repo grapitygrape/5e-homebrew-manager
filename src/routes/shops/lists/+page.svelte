@@ -290,19 +290,7 @@
 <View width="wide">
   <ViewHeader>
     <div class="lists-head">
-      <div class="lists-head-text">
-        <h1>Lists</h1>
-        <p>
-          A shop is a list of items and spells, and how many of each. Add to one
-          from the Site Browser: on the Items or Spells page, the shop button on
-          the entry, or beside the pinned list for everything pinned. Adding
-          something a shop already has adds to its count. A spell sells as a
-          scroll or as spellcasting. Cost is what this shop charges, in gp; leave
-          it blank for the item's own. Export gives a file the site's Load list
-          opens, items only.
-        </p>
-        {#if folder}<p class="lists-meta">Saved in <code>{folder}</code></p>{/if}
-      </div>
+      <h1 class="lists-title">Lists</h1>
       <div class="lists-actions">
         {#if isTauri()}
           <Button onclick={() => void openSiteBrowser()}>Open Site Browser</Button>
@@ -319,6 +307,18 @@
           title="Make a shop from a list exported from the site (Export list on a pinned items list)"
           onclick={() => fileInput?.click()}>Import list</Button
         >
+      </div>
+      <div class="lists-head-text">
+        <p>
+          A shop is a list of items and spells, and how many of each. Add to one
+          from the Site Browser: on the Items or Spells page, the shop button on
+          the entry, or beside the pinned list for everything pinned. Adding
+          something a shop already has adds to its count. A spell sells as a
+          scroll or as spellcasting. Cost is what this shop charges, in gp; leave
+          it blank for the item's own. Export gives a file the site's Load list
+          opens, items only.
+        </p>
+        {#if folder}<p class="lists-meta">Saved in <code>{folder}</code></p>{/if}
       </div>
     </div>
   </ViewHeader>
@@ -490,18 +490,37 @@
 
 <style>
   /* ── Lists - Header ───────────────────────────────────────────────────── */
-  .lists-head,
+  .lists-head {
+    display: grid;
+    grid-template-areas:
+      'title actions'
+      'text text';
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: 1rem;
+  }
+
+  .lists-title {
+    grid-area: title;
+  }
+
+  .lists-head .lists-actions {
+    grid-area: actions;
+    justify-content: flex-end;
+  }
+
+  .lists-head-text {
+    grid-area: text;
+    min-inline-size: 0;
+    max-inline-size: 50rem;
+  }
+
   .lists-shop-head {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: 1rem;
-  }
-
-  .lists-head-text {
-    flex: 1 1 20rem;
-    min-inline-size: 0;
   }
 
   .lists-meta {
@@ -519,6 +538,21 @@
 
   .lists-file-input {
     display: none;
+  }
+
+  @media (max-width: 720px) {
+    .lists-head {
+      grid-template-areas:
+        'title'
+        'actions'
+        'text';
+      grid-template-columns: 1fr;
+      row-gap: 0.5rem;
+    }
+
+    .lists-head .lists-actions {
+      justify-content: flex-start;
+    }
   }
 
   /* ── Lists - Layout ───────────────────────────────────────────────────── */

@@ -51,6 +51,7 @@
 .glyphicon-folder-open::before { content: "\f07c"; }
 .glyphicon-forward::before { content: "\f04e"; }
 .glyphicon-fullscreen::before { content: "\f065"; } /* expand */
+.glyphicon-globe::before { content: "\f0ac"; } /* the dice roller's public send mode */
 .glyphicon-glass::before { content: "\f0fc"; } /* beer-mug-empty; upstream's homebrew mark, and FA's glass looks like the filter funnel */
 .glyphicon-heart::before { content: "\f004"; }
 .glyphicon-info-sign::before { content: "\f05a"; } /* circle-info */
@@ -102,6 +103,7 @@
 .glyphicon-triangle-right::before { content: "\f0da"; } /* caret-right */
 .glyphicon-upload::before { content: "\f093"; }
 .glyphicon-user::before { content: "\f007"; }
+.glyphicon-user-secret::before { content: "\f21b"; } /* shell-only class: the dice roller's GM-only send mode */
 .glyphicon-volume-up::before { content: "\f028"; } /* volume-high */
 .glyphicon-wrench::before { content: "\f0ad"; }
 .glyphicon-zoom-in::before { content: "\f00e"; } /* magnifying-glass-plus */

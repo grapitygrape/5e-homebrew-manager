@@ -1,7 +1,9 @@
 // Injected into the site browser window before each page's own scripts. It plays
 // the part of the Rivet extension, so the site's own send buttons work with no
 // site patch: it turns on `ExtensionUtil.ACTIVE`, catches `rivet.send`, and passes
-// sends to the app. The picker borrows the site's menu classes for its theme.
+// sends to the app. If the real extension is also there (a plain browser on the
+// preview site), it takes the sends while no world's bridge can.
+// The picker borrows the site's menu classes for its theme.
 // Blocklist rules the user adds on the site are copied to the app too, and on
 // the items and spells pages entries can be added to the manager's shop lists.
 
@@ -28,6 +30,9 @@ const TARGETED_TYPES = new Set(['entity', 'currency', '5etools.lootgen.loot']);
 
 const state = {
   status: { canSend: false, connected: false },
+  /** The real Rivet extension announced itself, so it can take sends we can't. */
+  rivet: false,
+  announcing: false,
   lastClick: null,
   pending: [],
   batchTimer: null,
@@ -98,7 +103,9 @@ const gatherDone = async () => {
 };
 
 const onReady = () => {
+  state.announcing = true;
   window.dispatchEvent(new CustomEvent('rivet.active'));
+  state.announcing = false;
   markPage(state.status);
   blocklist.hookBlocklist();
   domHooks.hookListPage();
@@ -114,11 +121,16 @@ const onReady = () => {
   });
 };
 
+// Registered before the site's own listener, so we hear whatever it hears.
+window.addEventListener('rivet.active', () => {
+  if (!state.announcing) state.rivet = true;
+});
+
 window.addEventListener(
   'click',
   (evt) => {
     state.lastClick = evt;
-    if (state.status.canSend || !evt.target?.closest?.(SEND_BUTTON)) return;
+    if (state.status.canSend || state.rivet || !evt.target?.closest?.(SEND_BUTTON)) return;
     evt.preventDefault();
     evt.stopPropagation();
     toast(notReadyMessage(state.status), 'warning');
@@ -126,12 +138,33 @@ window.addEventListener(
   true,
 );
 
+// Every roll would toast on success, so only failures are shown.
+const toastFailures = (content, type) => {
+  if (type !== 'success') toast(content, type);
+};
+
+// The site reports every dice roll here. Only a site with the roller's send-mode row
+// tags a roll with its mode; untagged rolls, and rolls with no world to take them, drop.
+const forwardRoll = (packet) => {
+  if (packet?.type === 'roll' && packet.data?.rollMode && state.status.canSend) {
+    void sendPackets(null, 'Foundry', [packet], undefined, toastFailures);
+  }
+};
+
+// Bridge-only roll event fired when `data-hbm-foundry="on"` so Rivet doesn't double-send.
+window.addEventListener('hbm.roll', (evt) => forwardRoll(evt.detail));
+
 window.addEventListener('rivet.send', (evt) => {
   const packet = evt.detail;
-  // The site reports every dice roll here, whether or not anyone is listening.
-  if (!packet || packet.type === 'roll') return;
+  if (!packet) return;
+  if (packet.type === 'roll') {
+    forwardRoll(packet);
+    return;
+  }
 
   if (!state.status.canSend) {
+    // Rivet handles it from here.
+    if (state.rivet) return;
     toast(notReadyMessage(state.status), 'warning');
     return;
   }

@@ -1,16 +1,26 @@
 /**
- * send.js — import what the manager's site browser sends into this world.
+ * send.js — import what the manager's site browser sends into this world, and
+ * post dice rolls directly to chat.
  *
  * WHY NOT JUST RIVET'S EVENT
  *   Neptunium's `rivet.receive` reads one saved target and gives no signal when
  *   it's done, so it can't send to a chosen actor or report the outcome. Sends
  *   to an actor use Neptunium's public importer API instead. Sends with no actor
  *   do go through the event, so they behave exactly as Rivet's do.
+ *   Dice rolls are posted straight to `ChatMessage.create` in the mode chosen
+ *   on the roller, so rolls don't need Neptunium at all.
  *
- * Who can receive what is lib/send.js, pure and tested.
+ * Who can receive what and roll formatting live in lib/send.js, pure and tested.
  */
 
-import { addCurrency, buildTargets, canReceive, targetKind } from './lib/send.js';
+import {
+  addCurrency,
+  buildRollChatData,
+  buildTargets,
+  canReceive,
+  legacyRollMode,
+  targetKind,
+} from './lib/send.js';
 
 /** One send at a time: currency is read, added to and written back. */
 let queue = Promise.resolve();
@@ -40,14 +50,29 @@ export function runSend(command) {
 }
 
 async function send({ targetUuid, packets }) {
+  const rolls = [];
+  const rest = [];
+  for (const packet of packets ?? []) {
+    if (packet?.type === 'roll') rolls.push(packet);
+    else rest.push(packet);
+  }
+
+  const out = { sent: 0, failed: [] };
+  for (const packet of rolls) {
+    await sendRoll(packet.data, out);
+  }
+  // Rolls don't need Neptunium; finish before checking for it.
+  if (rolls.length && !rest.length) return out;
+
   // Without Neptunium nothing hears the event, and we'd report a send that vanished.
   const api = neptunium();
 
   if (!targetUuid) {
-    for (const packet of packets) {
+    for (const packet of rest) {
       window.dispatchEvent(new CustomEvent('rivet.receive', { detail: packet }));
     }
-    return { sent: packets.length, failed: [] };
+    out.sent += rest.length;
+    return out;
   }
 
   const actor = await fromUuid(targetUuid);
@@ -56,10 +81,9 @@ async function send({ targetUuid, packets }) {
   }
 
   const kind = targetKind(actor, game.actors.party?.id ?? null);
-  const out = { sent: 0, failed: [] };
 
   // Keep what landed and report what didn't, rather than stopping at a failure.
-  for (const packet of packets) {
+  for (const packet of rest) {
     if (!kind || !canReceive(kind, summarize(packet))) {
       out.failed.push({
         name: packet.data?.entity?.name ?? packet.type,
@@ -76,6 +100,68 @@ async function send({ targetUuid, packets }) {
     );
   }
   return out;
+}
+
+/** Apply v14 `ChatMessage.applyMode` or v13 `ChatMessage.applyRollMode`. */
+function applyRollVisibility(chatData, mode) {
+  if (typeof ChatMessage.applyMode === 'function') {
+    return ChatMessage.applyMode(chatData, mode) ?? chatData;
+  }
+  if (typeof ChatMessage.applyRollMode === 'function') {
+    return ChatMessage.applyRollMode(chatData, legacyRollMode(mode)) ?? chatData;
+  }
+  return chatData;
+}
+
+/**
+ * Attach a real pre-evaluated `Roll` so `message.isRoll` is true, letting Foundry
+ * and the active system render roll markup, visibility borders, and private-roll
+ * masking natively without re-rolling.
+ */
+function attachRoll(chatData, rollData) {
+  const RollCls = globalThis.Roll;
+  if (!rollData || typeof RollCls?.fromData !== 'function') return;
+
+  const canParseFormula =
+    typeof RollCls.validate !== 'function' || RollCls.validate(rollData.formula);
+  if (canParseFormula) {
+    try {
+      chatData.rolls = [RollCls.fromData(rollData)];
+      // Plain text content lets ChatMessage#renderHTML render through Roll#render.
+      chatData.content = String(rollData.total);
+      return;
+    } catch {
+      // Fall through to the numeric-formula roll + HTML card fallback.
+    }
+  }
+
+  // 5etools-only syntax (e.g. avg(...), dmax(...)): still attach a valid evaluated
+  // Roll so message.isRoll is true (suppressing "To: ..." and masking for players),
+  // while keeping our .dice-roll HTML in chatData.content to display the expression.
+  try {
+    chatData.rolls = [RollCls.fromData({ ...rollData, formula: String(rollData.total) })];
+  } catch {
+    // Keep the plain HTML card if Roll reconstruction isn't possible.
+  }
+}
+
+async function sendRoll(data, out) {
+  if (data?.rollMode === 'none') return;
+  try {
+    const { mode, chatData, rollData } = buildRollChatData(data);
+    // Speak as the logged-in user without setting OOC style, which adds an inline
+    // border-color that overrides system whisper/blind/card border styles.
+    if (game.user?.name) chatData.speaker = { alias: game.user.name };
+    if (globalThis.CONFIG?.sounds?.dice) {
+      chatData.sound = globalThis.CONFIG.sounds.dice;
+    }
+    attachRoll(chatData, rollData);
+    const prepared = applyRollVisibility(chatData, mode);
+    await ChatMessage.create(prepared);
+    out.sent += 1;
+  } catch (err) {
+    fail(out, data?.label || data?.dice || 'Roll', err);
+  }
 }
 
 async function sendPacket(api, { type, data }, actor, out) {

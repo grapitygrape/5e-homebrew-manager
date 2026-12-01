@@ -136,6 +136,31 @@ export const parserTheme = EditorView.theme({
     backgroundColor: 'var(--bg-sidebar)',
     borderRight: '1px solid var(--border)',
   },
+  // basicSetup's fold markers are the glyphs ⌄ and ›, which sit low in the
+  // mono font. Hide the glyph and draw a bordered chevron centred on the line.
+  // CodeMirror titles the open marker "Fold line" and the closed one "Unfold line".
+  '.cm-foldGutter .cm-gutterElement': {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingInline: '0.375rem',
+    color: 'var(--text-faint)',
+    cursor: 'pointer',
+  },
+  '.cm-foldGutter .cm-gutterElement:hover': { color: 'var(--text-main)' },
+  '.cm-foldGutter .cm-gutterElement > span': {
+    display: 'block',
+    inlineSize: '0.375rem',
+    blockSize: '0.375rem',
+    fontSize: '0',
+    borderInlineEnd: '0.09375rem solid currentColor',
+    borderBlockEnd: '0.09375rem solid currentColor',
+    // Nudged back so the point, not the box, sits on the line's centre.
+    transform: 'translateY(-25%) rotate(45deg)',
+  },
+  '.cm-foldGutter .cm-gutterElement > span[title="Unfold line"]': {
+    transform: 'translateX(-25%) rotate(-45deg)',
+  },
 });
 
 // --- decoration ranges from parse results -------------------------------------

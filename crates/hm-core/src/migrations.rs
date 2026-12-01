@@ -98,6 +98,13 @@ pub(crate) fn migrate_config(from: &Path, to: &Path) -> Result<(), String> {
         list.iter_mut().for_each(fix);
       }
     }
+    if let Some(list) = app.get_mut("foundryInstalls").and_then(Value::as_array_mut) {
+      for install in list.iter_mut() {
+        if let Some(p) = install.get_mut("dataPath") {
+          fix(p);
+        }
+      }
+    }
   }
 
   let formatted = serde_json::to_string_pretty(&map).map_err(|e| e.to_string())?;
@@ -192,7 +199,10 @@ mod tests {
         "guides": { "path": "./guides" },
         "data": { "path": "C:/repos/5e/data" },
         "schema": { "url": "https://example.com/schema" },
-        "app": { "homebrewDeployFolders": ["./out", "W:/5e/homebrew"] },
+        "app": {
+          "homebrewDeployFolders": ["./out", "W:/5e/homebrew"],
+          "foundryInstalls": [{ "url": "http://localhost:30000", "dataPath": "./foundry" }]
+        },
         "repos": { "5e": { "locked": true } }
       }"#,
     )
@@ -205,6 +215,7 @@ mod tests {
     assert_eq!(moved["data"]["path"], "C:/repos/5e/data");
     assert_eq!(moved["schema"]["url"], "https://example.com/schema");
     assert_eq!(moved["app"]["homebrewDeployFolders"][0], format!("{base}/out"));
+    assert_eq!(moved["app"]["foundryInstalls"][0]["dataPath"], format!("{base}/foundry"));
     assert_eq!(moved["app"]["homebrewDeployFolders"][1], "W:/5e/homebrew");
     assert_eq!(moved["repos"]["5e"]["locked"], true);
     // The old file is left in place.

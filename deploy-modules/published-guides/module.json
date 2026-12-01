@@ -1,0 +1,13 @@
+{
+  "title": "Published conversion guides",
+  "description": "Publishes your conversion guides, reference docs, and generated Schema Reference markdown pages into /hbm-guides/ on the site so Add content prompts can link to them directly.",
+  "order": 95,
+  "defaultEnabled": true,
+  "entries": [
+    {
+      "type": "publishedGuides",
+      "description": "Conversion guides, reference docs, and schema reference pages",
+      "target": "hbm-guides"
+    }
+  ]
+}

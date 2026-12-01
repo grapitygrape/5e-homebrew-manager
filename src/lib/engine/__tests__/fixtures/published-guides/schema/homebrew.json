@@ -1,0 +1,36 @@
+{
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "_meta": { "type": "object" },
+    "_test": { "type": "object" },
+    "blocklist": { "type": "array" },
+    "spell": { "$ref": "spells/spells.json#/properties/spell" },
+    "spellFluff": { "type": "array", "items": { "type": "object" } },
+    "foundrySpell": { "type": "array", "items": { "type": "object" } },
+    "magicvariant": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/magicVariantItem" }
+    }
+  },
+  "$defs": {
+    "magicVariantItem": {
+      "type": "object",
+      "allOf": [
+        {
+          "properties": {
+            "name": { "type": "string", "description": "Variant\n  name | display." },
+            "inherits": { "type": "object", "description": "Properties inherited by generated items." },
+            "type": { "anyOf": [{ "type": "string" }, { "type": "integer" }] }
+          }
+        },
+        {
+          "anyOf": [
+            { "required": ["name", "inherits"] },
+            { "required": ["_copy"] }
+          ]
+        }
+      ]
+    }
+  }
+}

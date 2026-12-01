@@ -1,14 +1,18 @@
 /**
- * Tests for who can receive what from the site browser. Imports the module's
- * own lib/send.js, like foundry-match.test.ts does, so the shipped code is
- * what's tested.
+ * Tests for who can receive what from the site browser, and how dice rolls are
+ * formatted for Foundry chat. Imports the module's own lib/send.js, like
+ * foundry-match.test.ts does, so the shipped code is what's tested.
  */
 import { describe, it, expect } from 'vitest';
 import {
   addCurrency,
+  buildRollChatData,
+  buildRollData,
   buildTargets,
   canReceive,
   classifyPacket,
+  legacyRollMode,
+  normalizeRollMode,
 } from '../../../../foundry-homebrew-bridge/scripts/lib/send.js';
 
 const entity = (page: string) => ({ type: 'entity', page });
@@ -151,5 +155,90 @@ describe('addCurrency', () => {
 
   it('copes with an actor holding nothing yet', () => {
     expect(addCurrency(undefined, { pp: 2 })).toEqual({ pp: 2 });
+  });
+});
+
+describe('roll mode helpers', () => {
+  it('accepts v14 roll modes and defaults unknown values to public', () => {
+    expect(normalizeRollMode('public')).toBe('public');
+    expect(normalizeRollMode('gm')).toBe('gm');
+    expect(normalizeRollMode('blind')).toBe('blind');
+    expect(normalizeRollMode('self')).toBe('self');
+    expect(normalizeRollMode('bogus')).toBe('public');
+    expect(normalizeRollMode(undefined)).toBe('public');
+  });
+
+  it('maps v14 message modes to v13 rollMode strings', () => {
+    expect(legacyRollMode('public')).toBe('publicroll');
+    expect(legacyRollMode('gm')).toBe('gmroll');
+    expect(legacyRollMode('blind')).toBe('blindroll');
+    expect(legacyRollMode('self')).toBe('selfroll');
+    expect(legacyRollMode(undefined)).toBe('publicroll');
+  });
+});
+
+describe('buildRollData', () => {
+  it('builds a pre-evaluated Foundry Roll payload for numeric results', () => {
+    expect(buildRollData('1d20 + 4', 18)).toEqual({
+      class: 'Roll',
+      options: {},
+      dice: [],
+      formula: '1d20 + 4',
+      terms: [{ class: 'NumericTerm', options: {}, evaluated: true, number: 18 }],
+      total: 18,
+      evaluated: true,
+    });
+    expect(buildRollData('', '0')?.formula).toBe('0');
+  });
+
+  it('returns null when the result is empty, boolean, or non-numeric', () => {
+    expect(buildRollData('1d100', 'Success!')).toBeNull();
+    expect(buildRollData('1d20', '')).toBeNull();
+    expect(buildRollData('1d20', null)).toBeNull();
+    expect(buildRollData('1d20', true)).toBeNull();
+  });
+});
+
+describe('buildRollChatData', () => {
+  it('builds a Foundry dice-roll card with flavor from rolledBy and label', () => {
+    const { mode, chatData, rollData } = buildRollChatData({
+      dice: '1d20 + 4',
+      result: 18,
+      rolledBy: 'Goblin',
+      label: 'Scimitar',
+      rollMode: 'gm',
+    });
+    expect(mode).toBe('gm');
+    expect(chatData.flavor).toBe('Goblin \u2014 Scimitar');
+    expect(chatData.content).toContain('<div class="dice-formula">1d20 + 4</div>');
+    expect(chatData.content).toContain('<h4 class="dice-total">18</h4>');
+    expect(rollData?.formula).toBe('1d20 + 4');
+    expect(rollData?.total).toBe(18);
+  });
+
+  it('omits Anon and deduplicates matching rolledBy and label', () => {
+    expect(
+      buildRollChatData({ dice: '1d20', result: 0, rolledBy: 'Anon', label: '' }).chatData,
+    ).toEqual({
+      content:
+        '<div class="dice-roll"><div class="dice-result"><div class="dice-formula">1d20</div><h4 class="dice-total">0</h4></div></div>',
+    });
+
+    expect(
+      buildRollChatData({ dice: '8d6', result: 28, rolledBy: 'Fireball', label: 'fireball' })
+        .chatData.flavor,
+    ).toBe('Fireball');
+  });
+
+  it('strips table-roll HTML markup and escapes special characters', () => {
+    const { chatData } = buildRollChatData({
+      dice: '1d100 < 50',
+      result: 7,
+      rolledBy: 'Wild & Magic',
+      label: 'Effect \u2013 <a href="spells.html#fireball_phb" onclick="evil()">Fireball</a> &amp; <b>boom</b>',
+      rollMode: 'self',
+    });
+    expect(chatData.flavor).toBe('Wild &amp; Magic \u2014 Effect \u2013 Fireball &amp; boom');
+    expect(chatData.content).toContain('<div class="dice-formula">1d100 &lt; 50</div>');
   });
 });

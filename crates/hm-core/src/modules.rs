@@ -157,6 +157,15 @@ pub(crate) enum ModuleEntry {
     #[serde(default)]
     patches: Vec<PatchSpec>,
   },
+  PublishedGuides {
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    disabled: bool,
+    #[serde(default)]
+    option: Option<String>,
+    target: String,
+  },
 }
 
 impl ModuleEntry {
@@ -166,7 +175,8 @@ impl ModuleEntry {
       | Self::Prices { disabled, .. }
       | Self::Diff { disabled, .. }
       | Self::Npm { disabled, .. }
-      | Self::Patch { disabled, .. } => *disabled,
+      | Self::Patch { disabled, .. }
+      | Self::PublishedGuides { disabled, .. } => *disabled,
     }
   }
 
@@ -176,7 +186,8 @@ impl ModuleEntry {
       | Self::Prices { option, .. }
       | Self::Diff { option, .. }
       | Self::Npm { option, .. }
-      | Self::Patch { option, .. } => option.as_deref(),
+      | Self::Patch { option, .. }
+      | Self::PublishedGuides { option, .. } => option.as_deref(),
     }
   }
 }
@@ -486,6 +497,13 @@ pub(crate) fn changed_files(modules: &[DeployModule], data_dir: &Path) -> Vec<St
             set.insert(target.clone());
           }
         }
+        ModuleEntry::PublishedGuides { target, .. } => {
+          let trimmed = target.trim_matches('/');
+          if !trimmed.is_empty() {
+            set.insert(format!("{trimmed}/manifest.json"));
+            set.insert(format!("{trimmed}/schema/index.md"));
+          }
+        }
         ModuleEntry::Npm { .. } => {}
       }
     }
@@ -602,7 +620,7 @@ mod tests {
               }
             }
           }
-          ModuleEntry::Npm { .. } => {}
+          ModuleEntry::PublishedGuides { .. } | ModuleEntry::Npm { .. } => {}
         }
       }
       if let Some(css) = &module.def.css {
@@ -765,6 +783,8 @@ mod tests {
     let base = changed_files(&modules, Path::new(""));
     assert!(base.contains(&"css/main.css".to_string()));
     assert!(base.contains(&"js/navigation.js".to_string()));
+    assert!(base.contains(&"hbm-guides/manifest.json".to_string()));
+    assert!(base.contains(&"hbm-guides/schema/index.md".to_string()));
     assert!(!base.contains(&"shops.html".to_string()));
     assert!(!base.iter().any(|f| f.starts_with("node/")));
 
@@ -773,6 +793,7 @@ mod tests {
     assert!(shops.contains(&"shops.html".to_string()));
     assert!(shops.contains(&"data/shops.json".to_string()));
     assert!(!shops.contains(&"js/items.js".to_string()));
+    assert!(!shops.contains(&"hbm-guides/manifest.json".to_string()));
   }
 
   fn write_module(dir: &Path, id: &str, def: Value) {

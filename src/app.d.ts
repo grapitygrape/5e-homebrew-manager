@@ -10,6 +10,11 @@ declare global {
     // interface Platform {}
   }
 
+  /** Running Manager version from package.json, injected by Vite `define`. */
+  const __APP_VERSION__: string;
+  /** FNV-1a 64-bit hex hash of the bundled `guides/` folder, injected by Vite `define`. */
+  const __BUNDLED_GUIDES_HASH__: string;
+
   // Vendored PrismJS (loaded as a global script in app.html). Only the bits the
   // guides view calls are typed here.
   interface Window {

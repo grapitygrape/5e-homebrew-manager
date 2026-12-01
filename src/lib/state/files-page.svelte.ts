@@ -110,6 +110,12 @@ export class FilesPage {
     this.expanded = next;
   };
 
+  /** Open a row so an action's result, drawn in its detail, can be seen. */
+  expand = (file: string): void => {
+    if (this.expanded.has(file)) return;
+    this.expanded = new Set(this.expanded).add(file);
+  };
+
   /** Allowlist a refused world. It reconnects on its own within a few seconds. */
   allow = async (origin: string): Promise<void> => {
     this.allowing = origin;
@@ -137,11 +143,14 @@ export class FilesPage {
         this.report = await checkFoundryFile(file, this.activeClient);
       } catch (e) {
         this.checkErrors = { ...this.checkErrors, [file]: errorText(e) };
+        // A report opens in its own dialog; only a failure shows in the row.
+        this.expand(file);
       }
     });
   };
 
   scan = async (file: string): Promise<void> => {
+    this.expand(file);
     await this.scanning.run(file, async () => {
       try {
         this.scans = {
@@ -163,6 +172,7 @@ export class FilesPage {
       this.lints = next;
       return;
     }
+    this.expand(file);
     await this.linting.run(file, async () => {
       try {
         this.lints = { ...this.lints, [file]: await lintFile(file) };
@@ -174,6 +184,7 @@ export class FilesPage {
 
   /** Scan + lint the file and copy a prompt a model can fix it from. */
   copyPrompt = async (file: string): Promise<void> => {
+    this.expand(file);
     await this.prompting.run(file, async () => {
       try {
         const p = await copyFixPrompt({ file });
@@ -233,6 +244,7 @@ export class FilesPage {
   };
 
   deploy = async (file: string): Promise<void> => {
+    this.expand(file);
     await this.deploying.run(file, async () => {
       this.deployNote = { ...this.deployNote, [file]: { ok: true, text: '' } };
       try {

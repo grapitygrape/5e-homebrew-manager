@@ -222,8 +222,8 @@ Because Foundry connects from the **GM's browser**, Foundry VTT can run anywhere
   1. Open **Settings** in Homebrew Manager (`http://<host>:5052/settings`) and copy the manifest URL (`http://<host>:5052/api/bridge/module.json`).
   2. In Foundry VTT **Add-on Modules → Install Module**, paste the Manifest URL and click **Install**.
 - **Option B — Direct Folder Install (Desktop or same-host Docker):**
-  - On Desktop: set **Settings → Foundry Data folder** to your Foundry `Data` folder and the app installs/updates the module automatically.
-  - On Docker (same host as Foundry): uncomment the `/foundry-data` volume mount in `compose.yaml` and set **Settings → Foundry Data folder** to `/foundry-data`.
+  - On Desktop: add an install under **Settings → Foundry installs** with your Foundry `Data` folder and the app installs/updates the module automatically. Add one install per server (a dev server, say) to deploy and check each separately.
+  - On Docker (same host as Foundry): uncomment the `/foundry-data` volume mount in `compose.yaml` and set the install's data folder under **Settings → Foundry installs** to `/foundry-data`.
 
 ### 2. Configure the Bridge
 
@@ -231,7 +231,7 @@ Because Foundry connects from the **GM's browser**, Foundry VTT can run anywhere
 2. Under **Game Settings → Configure Settings → Homebrew Manager Bridge**, set:
    - **Manager URL:** `http://<manager-host>:5052` (or `http://<manager-host>:5051`)
    - **Bridge Token:** matching `HBM_BRIDGE_TOKEN`, if you set one in `.env`
-3. In Homebrew Manager **Settings → Foundry URL** (or by clicking **Allow** next to the Foundry badge on **Homebrew Files**), make sure your Foundry origin (e.g. `http://nas.local:30000`) is allowed.
+3. In Homebrew Manager **Settings → Foundry installs** (or by clicking **Allow** next to the Foundry badge on **Homebrew Files**), make sure your Foundry origin (e.g. `http://nas.local:30000`) is allowed.
 
 See [`foundry-homebrew-bridge/README.md`](foundry-homebrew-bridge/README.md) for troubleshooting and [`docs/FOUNDRY-BRIDGE.md`](docs/FOUNDRY-BRIDGE.md) for protocol details.
 

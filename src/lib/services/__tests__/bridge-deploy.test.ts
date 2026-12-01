@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   bridgeDeployStatus,
+  bridgeDeployStatuses,
   deployBridge,
   findModulesDir,
   setBundledBridgeDir,
@@ -55,11 +56,17 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function useConfig(bridgeRepo: string, foundryData: string) {
+/** Saves one install per data folder. */
+async function useConfig(bridgeRepo: string, ...foundryData: string[]) {
   await writeFile(
     configPath,
     JSON.stringify({
-      app: { foundryDataPath: foundryData },
+      app: {
+        foundryInstalls: foundryData.map((dataPath, i) => ({
+          urls: [`http://localhost:${30000 + i}`],
+          dataPath,
+        })),
+      },
     }),
   );
   setBundledBridgeDir(bridgeRepo);
@@ -89,29 +96,29 @@ describe('findModulesDir', () => {
 describe('bridgeDeployStatus', () => {
   it('names whichever path is missing', async () => {
     await useConfig('', foundry);
-    const noModule = await bridgeDeployStatus();
+    const noModule = await bridgeDeployStatus(foundry);
     expect(noModule.state).toBe('unset');
     expect(noModule.message).toContain('bundled bridge module');
 
     await useConfig(repo, '');
-    const noData = await bridgeDeployStatus();
+    const noData = await bridgeDeployStatus('');
     expect(noData.state).toBe('unset');
-    expect(noData.message).toContain('Foundry Data folder');
+    expect(noData.message).toContain('data folder');
   });
 
   it('refuses a repo without the module', async () => {
     await useConfig(root, foundry);
-    expect((await bridgeDeployStatus()).state).toBe('no-source');
+    expect((await bridgeDeployStatus(foundry)).state).toBe('no-source');
   });
 
   it('refuses a Foundry path without a modules folder', async () => {
     await useConfig(repo, repo);
-    expect((await bridgeDeployStatus()).state).toBe('no-foundry');
+    expect((await bridgeDeployStatus(repo)).state).toBe('no-foundry');
   });
 
   it('finds the module in a subfolder and reports it missing', async () => {
     await useConfig(repo, foundry);
-    const s = await bridgeDeployStatus();
+    const s = await bridgeDeployStatus(foundry);
     expect(s.state).toBe('missing');
     expect(s.sourceVersion).toBe('1.1.0');
   });
@@ -120,40 +127,42 @@ describe('bridgeDeployStatus', () => {
 describe('deployBridge', () => {
   it('copies every module file, skipping dot folders, then reads as current', async () => {
     await useConfig(repo, foundry);
-    const result = await deployBridge();
+    const result = await deployBridge(foundry);
     expect(result.copied).toBe(3);
     expect(
       await readFile(installed('scripts', 'lib', 'match.js'), 'utf8'),
     ).toBe('two');
     await expect(readFile(installed('.git', 'HEAD'))).rejects.toThrow();
-    const s = await bridgeDeployStatus();
+    const s = await bridgeDeployStatus(foundry);
     expect(s.state).toBe('current');
     expect(s.installedVersion).toBe('1.1.0');
   });
 
   it('reports a changed repo file as outdated, and sync brings it current', async () => {
     await useConfig(repo, foundry);
-    await deployBridge();
+    await deployBridge(foundry);
     await writeFile(path.join(moduleDir, 'scripts', 'bridge.js'), 'changed');
-    const s = await bridgeDeployStatus();
+    const s = await bridgeDeployStatus(foundry);
     expect(s.state).toBe('outdated');
     expect(s.changed).toEqual(['scripts/bridge.js']);
 
-    expect((await syncBridge())?.copied).toBe(3);
+    const synced = await syncBridge();
+    expect(synced).toHaveLength(1);
+    expect(synced[0].ok && synced[0].result.copied).toBe(3);
     expect(await readFile(installed('scripts', 'bridge.js'), 'utf8')).toBe(
       'changed',
     );
     // Nothing left to do.
-    expect(await syncBridge()).toBeNull();
+    expect(await syncBridge()).toEqual([]);
   });
 
   it('never copies into a linked install', async () => {
     // A junction needs no admin rights on Windows; elsewhere it's a symlink.
     await symlink(moduleDir, installed(), 'junction');
     await useConfig(repo, foundry);
-    expect((await bridgeDeployStatus()).state).toBe('linked');
-    await expect(deployBridge()).rejects.toThrow(/nothing to copy/);
-    expect(await syncBridge()).toBeNull();
+    expect((await bridgeDeployStatus(foundry)).state).toBe('linked');
+    await expect(deployBridge(foundry)).rejects.toThrow(/nothing to copy/);
+    expect(await syncBridge()).toEqual([]);
     expect(
       await readFile(path.join(moduleDir, 'scripts', 'bridge.js'), 'utf8'),
     ).toBe('one');
@@ -172,13 +181,61 @@ describe('deployBridge', () => {
     await symlink(live, installed(), 'junction');
     await useConfig(repo, foundry);
 
-    const s = await bridgeDeployStatus();
+    const s = await bridgeDeployStatus(foundry);
     expect(s.state).toBe('linked');
     expect(s.message).toContain('link');
-    await expect(deployBridge()).rejects.toThrow(/link/);
-    expect(await syncBridge()).toBeNull();
+    await expect(deployBridge(foundry)).rejects.toThrow(/link/);
+    expect(await syncBridge()).toEqual([]);
     expect(
       await readFile(path.join(live, 'scripts', 'bridge.js'), 'utf8'),
     ).toBe('newer edit');
+  });
+});
+
+describe('several installs', () => {
+  /** A second Foundry, like a dev server, with its own Data/modules. */
+  let dev = '';
+  beforeEach(async () => {
+    dev = path.join(root, 'FoundryDev');
+    await mkdir(path.join(dev, 'Data', 'modules'), { recursive: true });
+  });
+
+  it('reports each install on its own', async () => {
+    await useConfig(repo, foundry, dev, '');
+    await deployBridge(foundry);
+    const statuses = await bridgeDeployStatuses();
+    expect(statuses.map((s) => [s.urls, s.state])).toEqual([
+      [['http://localhost:30000'], 'current'],
+      [['http://localhost:30001'], 'missing'],
+      [['http://localhost:30002'], 'unset'],
+    ]);
+    expect(statuses[1].dataPath).toBe(dev);
+  });
+
+  it('syncs every saved folder that needs it', async () => {
+    await useConfig(repo, foundry, dev);
+    await deployBridge(foundry);
+    const synced = await syncBridge();
+    expect(synced.map((r) => [r.dataPath, r.ok])).toEqual([[dev, true]]);
+    expect(
+      await readFile(
+        path.join(
+          dev,
+          'Data',
+          'modules',
+          'foundry-homebrew-bridge',
+          'module.json',
+        ),
+        'utf8',
+      ),
+    ).toContain('1.1.0');
+  });
+
+  it('refuses to deploy to a folder that is not saved', async () => {
+    await useConfig(repo, foundry);
+    await expect(deployBridge(dev)).rejects.toThrow(
+      /saved Foundry data folder/,
+    );
+    await expect(deployBridge('')).rejects.toThrow(/saved Foundry data folder/);
   });
 });

@@ -209,12 +209,39 @@ fn deliver(request_id: &str, result: Value) -> bool {
 
 // --- allowed origins ------------------------------------------------------------
 
-/// Settings → Foundry URL: the stored list, else HBM_FOUNDRY_URLS, as the TS
-/// config resolves it.
+/// The stored install URLs, else an older config's `foundryUrls`; None when
+/// neither is stored. Matches resolveStoredAppSettings on the TS side.
+fn stored_foundry_urls(raw: &serde_json::Map<String, Value>) -> Option<Vec<String>> {
+  let app = raw.get("app")?;
+  if let Some(installs) = app.get("foundryInstalls").and_then(Value::as_array) {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for install in installs {
+      let mut push = |raw: &str| {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() && seen.insert(trimmed.to_string()) {
+          out.push(trimmed.to_string());
+        }
+      };
+      if let Some(urls) = install.get("urls").and_then(Value::as_array) {
+        for u in urls.iter().filter_map(Value::as_str) {
+          push(u);
+        }
+      } else if let Some(url) = install.get("url").and_then(Value::as_str) {
+        push(url);
+      }
+    }
+    return Some(out);
+  }
+  let list = app.get("foundryUrls").and_then(Value::as_array)?;
+  Some(list.iter().filter_map(Value::as_str).map(str::to_string).collect())
+}
+
+/// Settings → Foundry installs: the stored URLs, else HBM_FOUNDRY_URLS, as the
+/// TS config resolves them.
 fn foundry_urls() -> Vec<String> {
-  let raw = read_raw_config();
-  if let Some(list) = raw.get("app").and_then(|a| a.get("foundryUrls")).and_then(Value::as_array) {
-    return list.iter().filter_map(Value::as_str).map(str::to_string).collect();
+  if let Some(list) = stored_foundry_urls(&read_raw_config()) {
+    return list;
   }
   std::env::var("HBM_FOUNDRY_URLS")
     .map(|v| {
@@ -632,6 +659,30 @@ mod tests {
 
     headers.insert("x-forwarded-proto", HeaderValue::from_static("http"));
     assert!(!is_same_origin(&headers));
+  }
+
+  #[test]
+  fn stored_urls_come_from_installs_then_the_old_list() {
+    let installs = json!({ "app": {
+      "foundryInstalls": [
+        { "urls": ["http://localhost:30000", " http://localhost:30001 ", ""], "dataPath": "D:/Foundry" },
+        { "urls": [], "dataPath": "D:/FoundryDev" },
+        { "url": " https://roll.thedice.monster ", "dataPath": "" },
+        { "urls": ["http://localhost:30000"], "dataPath": "" }
+      ],
+      "foundryUrls": ["http://ignored.example"]
+    }});
+    assert_eq!(
+      stored_foundry_urls(installs.as_object().unwrap()),
+      Some(vec![
+        "http://localhost:30000".to_string(),
+        "http://localhost:30001".to_string(),
+        "https://roll.thedice.monster".to_string()
+      ])
+    );
+    let old = json!({ "app": { "foundryUrls": ["http://localhost:30000/game"] } });
+    assert_eq!(stored_foundry_urls(old.as_object().unwrap()), Some(vec!["http://localhost:30000/game".to_string()]));
+    assert_eq!(stored_foundry_urls(json!({ "app": {} }).as_object().unwrap()), None);
   }
 
   /// One test for the whole round trip, since HBM_CONFIG_PATH is process-wide.

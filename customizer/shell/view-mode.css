@@ -5,6 +5,13 @@
   display: none;
 }
 
+/* ── View Mode - Send to Foundry ─────────────────────────────────────────── */
+/* Upstream, the site browser and the encounter builder all draw these, and only the title is
+   common to them all. Sending is the DM's job. */
+:root[data-view="player"] button[title^="Send to Foundry"] {
+  display: none;
+}
+
 /* ── View Mode - Home Prompt ─────────────────────────────────────────────── */
 /* Asked once; hidden as soon as either view is chosen. */
 .view-prompt {

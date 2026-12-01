@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "properties": {
+    "spell": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/spell" }
+    }
+  },
+  "$defs": {
+    "spell": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Name of the spell." },
+        "source": { "$ref": "../util.json#/$defs/source" },
+        "level": { "type": "integer", "description": "Spell level (0-9)." },
+        "entries": {
+          "type": "array",
+          "items": { "$ref": "../util.json#/$defs/entry" }
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Optional tags."
+        },
+        "$schema": { "type": "string" }
+      },
+      "required": ["name", "source", "level"]
+    }
+  }
+}

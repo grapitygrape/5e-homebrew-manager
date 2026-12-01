@@ -16,7 +16,9 @@
     el.scrollIntoView({ block: 'center', behavior: 'smooth' });
     const input = el.matches('input, select, textarea')
       ? el
-      : el.querySelector<HTMLElement>('input:not(:disabled)');
+      : el.querySelector<HTMLElement>(
+          'input:not([type="hidden"]):not(:disabled)',
+        );
     input?.focus({ preventScroll: true });
   }
 </script>
@@ -27,7 +29,7 @@
     <a class="location" href="#{l.field}" onclick={(e) => jump(e, l.field)}>
       <span class="location-label">{l.label}</span>
       <span class="location-targets">
-        {#each l.targets as t (t)}<code>{t}</code>{:else}<span
+        {#each l.targets as t, i (i)}<code>{t}</code>{:else}<span
             class="location-unset">Not set</span
           >{/each}
       </span>

@@ -749,7 +749,7 @@ export class ParserController {
   };
 
   copyConvert = async (text: string): Promise<void> => {
-    await copyConvertPrompt({
+    const result = await copyConvertPrompt({
       source: text,
       file: this.fileName,
       inHomebrew: !!this.fileParam,
@@ -757,7 +757,8 @@ export class ParserController {
     });
     this.note = {
       ok: true,
-      text: 'Copied a convert prompt. Paste the reply into "Merge new content".',
+      text: `Copied a convert prompt (${result.statusLabel}). Paste the reply into "Merge new content".`,
+      warnings: result.warnings.length ? result.warnings : undefined,
     };
   };
 

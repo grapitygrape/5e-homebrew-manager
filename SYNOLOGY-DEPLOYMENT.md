@@ -133,7 +133,7 @@ Because Foundry VTT connects **from the GM's browser** to the Manager, Foundry V
 ### Installing `foundry-homebrew-bridge` in Foundry VTT
 
 - **Option A — Install via Manifest URL (Works Anywhere, Recommended for Docker):**
-  1. Open **Settings** in Homebrew Manager (`http://<host>:5052/settings`) and click **Copy manifest URL** under _Foundry Data folder_ (or copy `http://<host>:5052/api/bridge/module.json`).
+  1. Open **Settings** in Homebrew Manager (`http://<host>:5052/settings`) and click **Copy manifest URL** under _Foundry installs_ (or copy `http://<host>:5052/api/bridge/module.json`).
   2. In Foundry VTT Setup → **Add-on Modules** → **Install Module**, paste the Manifest URL into **Manifest URL** and click **Install**.
 - **Option B — Bind-Mount Foundry's `Data` Folder (When Foundry Runs on the Same Host):**
   1. Uncomment the `/foundry-data` volume mount in `compose.yaml`:
@@ -142,7 +142,7 @@ Because Foundry VTT connects **from the GM's browser** to the Manager, Foundry V
        - ${HBM_DATA_DIR:-./data}:/data
        - /volume1/docker/foundryvtt/Data:/foundry-data
      ```
-  2. In Manager **Settings → Foundry Data folder**, set `/foundry-data` and click **Save** (or **Deploy bridge**).
+  2. In Manager **Settings → Foundry installs**, set the install's data folder to `/foundry-data` and click **Save** (or that install's **Deploy bridge**).
 
 ### Configuring the Bridge in Your Foundry World
 
@@ -150,4 +150,4 @@ Because Foundry VTT connects **from the GM's browser** to the Manager, Foundry V
 2. Open **Game Settings → Configure Settings → Homebrew Manager Bridge**:
    - **Manager URL:** Set to `http://<manager-host>:5052` (or `http://<manager-host>:5051`).
    - **Bridge Token:** If you set `HBM_BRIDGE_TOKEN` in the container's `.env`, paste the same token here.
-3. In Homebrew Manager **Settings → Foundry URL** (or by clicking **Allow** next to the Foundry badge on the **Homebrew Files** page), ensure your Foundry VTT origin (e.g., `http://synology.local:30000`) is listed in the allowlist.
+3. In Homebrew Manager **Settings → Foundry installs** (or by clicking **Allow** next to the Foundry badge on the **Homebrew Files** page), ensure your Foundry VTT origin (e.g., `http://synology.local:30000`) is listed in the allowlist.

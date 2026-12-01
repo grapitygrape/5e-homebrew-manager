@@ -63,7 +63,7 @@
     { href: '/', label: 'Dashboard', icon: 'fa-gauge-high' },
     { href: '/deploy', label: 'Deploy Site', icon: 'fa-rocket-launch', divider: true },
     { href: '/blocklist', label: 'Manage Sources & Content', icon: 'fa-books', divider: true  },
-    { href: '/files', label: 'Homebrew Files', icon: 'fa-files' },
+    { href: '/files', label: 'Manage Homebrew Files', icon: 'fa-files' },
     {
       href: '/replacement',
       label: 'Replace Content',
@@ -71,13 +71,13 @@
     },
     { href: '/shops', label: 'Shops', icon: 'fa-store' },
     {
-      href: '/guides',
-      label: 'Conversion Guides',
-      icon: 'fa-book-open-cover',
-      divider: true
+      href: '/parser',
+      label: 'Homebrew Builder',
+      icon: 'fa-brackets-curly',
+      divider: true,
     },
+    { href: '/guides', label: 'Conversion Guides', icon: 'fa-book-open-cover' },
     { href: '/reference', label: 'Schema Reference', icon: 'fa-list-tree' },
-    { href: '/parser', label: 'Homebrew Builder', icon: 'fa-brackets-curly' },
     {
       href: '/customize',
       label: 'Customize Site',
@@ -220,24 +220,26 @@
               >
             {/if}
           </a>
-        {/each}
-        {#if isTauri()}
-          <button
-            type="button"
-            class="nav-item nav-item-button"
-            title={siteBrowserError ?? (collapsed ? 'Site Browser' : undefined)}
-            onclick={launchSiteBrowser}
-          >
-            <i
-              class="nav-glyph fa-sharp-duotone fa-regular fa-browser"
-              aria-hidden="true"
-            ></i>
-            <span>Site Browser</span>
-          </button>
-          {#if siteBrowserError}
-            <p class="nav-error" role="alert">{siteBrowserError}</p>
+          <!-- Desktop only: opens the deployed site, so it sits with Deploy Site. -->
+          {#if item.href === '/deploy' && isTauri()}
+            <button
+              type="button"
+              class="nav-item nav-item-button"
+              title={siteBrowserError ??
+                (collapsed ? 'Open Preview Site' : undefined)}
+              onclick={launchSiteBrowser}
+            >
+              <i
+                class="nav-glyph fa-sharp-duotone fa-regular fa-browser"
+                aria-hidden="true"
+              ></i>
+              <span>Open Preview Site</span>
+            </button>
+            {#if siteBrowserError}
+              <p class="nav-error" role="alert">{siteBrowserError}</p>
+            {/if}
           {/if}
-        {/if}
+        {/each}
       </nav>
 
       <div class="sidebar-bottom">

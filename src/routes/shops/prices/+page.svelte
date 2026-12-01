@@ -253,34 +253,7 @@
 <View width="wide">
   <ViewHeader>
     <div class="prices-head">
-      <div class="prices-head-text">
-        <h1>Prices</h1>
-        <p>
-          Prices replace an item's cost everywhere on the site when it's
-          deployed. Source lists the printings a row prices, separated by
-          commas; <code>*</code> (or a blank Source) prices every other printing
-          of that name too, so <code>DMG, XDMG, *</code> names the two you
-          checked and still covers the rest. Seeding fills in the sources the
-          site has for each name.
-          A magic variant's price is added to its base item's, so +1 Armor at
-          1,500 gp makes +1 Plate 3,000 gp. Min and max are for you: they show
-          when you hover a cost in the item view.
-        </p>
-        {#if loaded}
-          <p class="prices-meta">
-            {formatNumber(valid.length)}
-            {plural(valid.length, 'price', 'prices')}
-            {#if matches}&middot; {formatNumber(matchedCount)} matched{:else}&middot;
-              matching items…{/if}
-            {#if problems.size}&middot;
-              <StatusText variant="warning"
-                >{problems.size} {plural(problems.size, 'row needs', 'rows need')} fixing</StatusText
-              >{/if}
-            {#if dirty && !problems.size}&middot;
-              <StatusText variant="warning">unsaved changes</StatusText>{/if}
-          </p>
-        {/if}
-      </div>
+      <h1 class="prices-title">Prices</h1>
       <div class="prices-actions">
         <input
           bind:this={fileInput}
@@ -307,6 +280,33 @@
           title={problems.size ? 'Fix the marked rows first' : `Writes ${filePath}`}
           onclick={save}>{busy ? 'Saving…' : 'Save'}</Button
         >
+      </div>
+      <div class="prices-head-text">
+        <p>
+          Prices replace an item's cost everywhere on the site when it's
+          deployed. Source lists the printings a row prices, separated by
+          commas; <code>*</code> (or a blank Source) prices every other printing
+          of that name too, so <code>DMG, XDMG, *</code> names the two you
+          checked and still covers the rest. Seeding fills in the sources the
+          site has for each name.
+          A magic variant's price is added to its base item's, so +1 Armor at
+          1,500 gp makes +1 Plate 3,000 gp. Min and max are for you: they show
+          when you hover a cost in the item view.
+        </p>
+        {#if loaded}
+          <p class="prices-meta">
+            {formatNumber(valid.length)}
+            {plural(valid.length, 'price', 'prices')}
+            {#if matches}&middot; {formatNumber(matchedCount)} matched{:else}&middot;
+              matching items…{/if}
+            {#if problems.size}&middot;
+              <StatusText variant="warning"
+                >{problems.size} {plural(problems.size, 'row needs', 'rows need')} fixing</StatusText
+              >{/if}
+            {#if dirty && !problems.size}&middot;
+              <StatusText variant="warning">unsaved changes</StatusText>{/if}
+          </p>
+        {/if}
       </div>
     </div>
   </ViewHeader>
@@ -413,16 +413,28 @@
 <style>
   /* ── Prices - Header ──────────────────────────────────────────────────── */
   .prices-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 1rem;
+    display: grid;
+    grid-template-areas:
+      'title actions'
+      'text text';
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: 1rem;
+  }
+
+  .prices-title {
+    grid-area: title;
+  }
+
+  .prices-head .prices-actions {
+    grid-area: actions;
+    justify-content: flex-end;
   }
 
   .prices-head-text {
-    flex: 1 1 20rem;
+    grid-area: text;
     min-inline-size: 0;
+    max-inline-size: 50rem;
   }
 
   .prices-meta {
@@ -441,6 +453,21 @@
 
   .prices-file-input {
     display: none;
+  }
+
+  @media (max-width: 720px) {
+    .prices-head {
+      grid-template-areas:
+        'title'
+        'actions'
+        'text';
+      grid-template-columns: 1fr;
+      row-gap: 0.5rem;
+    }
+
+    .prices-head .prices-actions {
+      justify-content: flex-start;
+    }
   }
 
   /* ── Prices - Seed and Filters ────────────────────────────────────────── */

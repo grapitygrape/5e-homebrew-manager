@@ -3,7 +3,7 @@
  * enforces optional HTTP Basic Auth (`HBM_AUTH_USER` / `HBM_AUTH_PASS`),
  * proxies `/api/{rpc,repos,modules,pipeline,setup,server,events}` and
  * `/api/foundry/{stream,result,state,status}` to `hm-backend` (`127.0.0.1:5059`),
- * and enforces CORS on `/api/foundry/*` routes against Settings → Foundry URL.
+ * and enforces CORS on `/api/foundry/*` routes against Settings → Foundry installs.
  */
 import type { Handle } from '@sveltejs/kit';
 import { setFs } from '$lib/fs';
@@ -17,6 +17,7 @@ import { isProxiedBackendPath, proxyToBackend } from '$lib/server/backend';
 import { requestOrigin } from '$lib/server/http';
 import { setBundledBridgeDir } from '$lib/services/bridge-deploy';
 import { join } from '$lib/fs/path';
+import { foundryUrls } from '$lib/data';
 
 setFs(nodeFsAdapter);
 setConfigProvider(nodeConfigProvider);
@@ -67,7 +68,7 @@ export function checkBasicAuth(
 
 function allowedOrigins(): Set<string> {
   const out = new Set<string>();
-  for (const raw of effectiveAppSettings().foundryUrls) {
+  for (const raw of foundryUrls(effectiveAppSettings())) {
     try {
       const u = new URL(raw);
       if (u.protocol === 'http:' || u.protocol === 'https:') out.add(u.origin);
