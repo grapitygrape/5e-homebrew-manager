@@ -11,6 +11,7 @@ use crate::modules::{
 use crate::patch_ops::{apply_patch_specs, PatchLog};
 use crate::pipeline::Logger;
 use crate::process;
+use crate::published_guides;
 use crate::repos::{git_capture, git_cmd, git_run};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -432,6 +433,28 @@ fn apply_entries(
           details: outcome.details,
         });
       }
+
+      ModuleEntry::PublishedGuides {
+        description,
+        target,
+        ..
+      } => {
+        let outcome = published_guides::publish_guides_from_config(
+          root_dir,
+          target,
+          ctx.data_dir,
+          dry_run,
+          logger,
+        )?;
+        if outcome.status == "applied" {
+          applied_count += 1;
+        }
+        checks.push(ManifestEntryCheck {
+          description: description.clone(),
+          status: outcome.status,
+          details: outcome.details,
+        });
+      }
     }
   }
 
@@ -523,6 +546,7 @@ pub(crate) fn restore_module_targets(
   logger: &mut Logger,
 ) -> Result<(), String> {
   let mut targets: BTreeSet<String> = BTreeSet::new();
+  let mut untracked_dirs: BTreeSet<String> = BTreeSet::new();
   // What an npm script rebuilds: the generated pages and the compiled CSS.
   let mut rebuilt = false;
   for module in modules {
@@ -534,12 +558,24 @@ pub(crate) fn restore_module_targets(
           targets.extend(patch.map(|p| diff_files(&p)).unwrap_or_default());
         }
         ModuleEntry::Npm { .. } => rebuilt = true,
+        ModuleEntry::PublishedGuides { target, .. } => {
+          let clean = target.trim_matches('/');
+          if !clean.is_empty() && !clean.contains("..") {
+            untracked_dirs.insert(clean.to_string());
+          }
+        }
         ModuleEntry::Copy { target, .. }
         | ModuleEntry::Prices { target, .. }
         | ModuleEntry::Patch { target, .. } => {
           targets.insert(target.clone());
         }
       }
+    }
+  }
+  for dir in &untracked_dirs {
+    let abs = root_dir.join(dir);
+    if abs.is_dir() && git_capture(root_dir, &["ls-files", "--", dir]).is_none_or(|out| out.is_empty()) {
+      let _ = fs::remove_dir_all(&abs);
     }
   }
   let mut restored = 0;

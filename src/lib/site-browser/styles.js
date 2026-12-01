@@ -47,6 +47,12 @@ export const STYLES = `
     stroke-linejoin: round;
   }
 
+  /* ── Site Browser - Player View ─────────────────────────────────────────── */
+  /* The reskin sets data-view; shops are a DM tool, like its other hidden parts. */
+  :root[data-view="player"] .hm-add-shop {
+    display: none;
+  }
+
   /* ── Target Picker - Layout ─────────────────────────────────────────────── */
   /* The site sets its root font to 10px, so 1rem here is 10px. */
   .hm-target-picker {
@@ -70,14 +76,17 @@ export const STYLES = `
   }
 
   /* ── Target Picker - Rows ───────────────────────────────────────────────── */
-  /* In :where() so the site's menu classes win on color and hover. */
-  :where(.hm-target-row, .hm-target-group-head) {
+  /* Layout must beat the reskin's display: block on .ve-ui-ctx__btn. */
+  .hm-target-list :is(.hm-target-row, .hm-target-group-head) {
     display: flex;
     flex-shrink: 0;
     align-items: baseline;
     justify-content: space-between;
     gap: 1.2rem;
     inline-size: 100%;
+  }
+  /* In :where() so the site's menu classes win on color and hover. */
+  :where(.hm-target-row, .hm-target-group-head) {
     padding-block: 0.4rem;
     padding-inline: 0.8rem;
     border: 0;

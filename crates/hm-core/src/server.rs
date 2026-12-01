@@ -443,6 +443,8 @@ pub(crate) fn live_site_cache_control(uri_path: &str) -> &'static str {
     || lower == "/sw.js"
     || lower.ends_with("/sw.js")
     || ((lower.starts_with("/homebrew/") || lower.contains("/homebrew/")) && lower.ends_with(".json"))
+    || lower.starts_with("/hbm-guides/")
+    || lower.contains("/hbm-guides/")
   {
     return "no-cache";
   }
@@ -756,6 +758,9 @@ mod tests {
     assert_eq!(live_site_cache_control("/items.html"), "no-cache");
     assert_eq!(live_site_cache_control("/sw.js"), "no-cache");
     assert_eq!(live_site_cache_control("/homebrew/index.json"), "no-cache");
+    assert_eq!(live_site_cache_control("/hbm-guides/manifest.json"), "no-cache");
+    assert_eq!(live_site_cache_control("/hbm-guides/spell-conversion.md"), "no-cache");
+    assert_eq!(live_site_cache_control("/5e/hbm-guides/manifest.json"), "no-cache");
     assert_eq!(live_site_cache_control("/js/parser.js"), "public, max-age=3600");
     assert_eq!(live_site_cache_control("/css/main.css"), "public, max-age=3600");
     assert_eq!(live_site_cache_control("/data/items.json"), "public, max-age=3600");

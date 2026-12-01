@@ -4,8 +4,8 @@ mod fs_cmds;
 mod site_browser;
 
 use hm_core::{
-  app_update, config, data_folder, deploy_scripts, foundry, modules, patch_runner, pipeline, repos,
-  run_history, runtime, script_names, server, setup, site_icons, upstream,
+  app_update, config, data_folder, deploy_scripts, foundry, modules, patch_runner, pipeline,
+  published_guides, repos, run_history, runtime, script_names, server, setup, site_icons, upstream,
 };
 use serde_json::{Map, Value};
 use std::path::PathBuf;
@@ -259,6 +259,11 @@ fn get_bundled_guides_dir() -> Option<String> {
 }
 
 #[tauri::command]
+async fn fetch_published_guides_manifest() -> Result<published_guides::ManifestFetchResult, String> {
+  published_guides::fetch_published_guides_manifest().await
+}
+
+#[tauri::command]
 fn get_bundled_bridge_dir() -> Option<String> {
   setup::get_bundled_bridge_dir()
 }
@@ -364,6 +369,7 @@ fn main() {
       inspect_setup_folder,
       sync_setup_repo,
       get_bundled_guides_dir,
+      fetch_published_guides_manifest,
       get_bundled_bridge_dir,
       check_app_update,
       restart_to_update,

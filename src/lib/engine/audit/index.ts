@@ -57,6 +57,29 @@ export type {
   ConvertPromptInput,
   ConvertPromptPaths,
 } from './convert-prompt.ts';
+export {
+  DEFAULT_MANAGER_REPO,
+  DEFAULT_UTILS_REPO,
+  PUBLISHED_GUIDES_DIR,
+  hashGuidesFiles,
+  isHiddenRelativePath,
+  isPublicSiteUrl,
+  githubOwnerRepo,
+  resolveGuideSources,
+} from './published-guides.ts';
+export type {
+  GuideFileContent,
+  PublishedGuidesManifest,
+  ManifestFetchResult,
+  GuideSource,
+  SchemaSource,
+  ResolveSourcesInput,
+  ResolvedGuideSources,
+} from './published-guides.ts';
+export {
+  renderTypeSchemaMarkdown,
+  renderSchemaIndexMarkdown,
+} from './schema-markdown.ts';
 export { parseModelReply, mergeIntoBrew, describeMerge } from './brew-merge.ts';
 export type {
   ModelReply,

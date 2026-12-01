@@ -1,15 +1,24 @@
 /**
  * GET /api/guides            → { guides: [{ file, label, group, entityType, arrayProp }] }
  * GET /api/guides?file=<f>   → raw guide markdown (text/markdown)
+ * GET /api/guides?hash=1     → { hash: string | null }
  *
  * `group` is 'guide' (schema-backed conversion guide) or 'doc' (reference
  * documentation). Files marked hidden in DOC_MAP are omitted from the list.
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { listGuideEntries, readGuide } from '$lib/services/guide-service';
+import {
+  listGuideEntries,
+  localGuidesHash,
+  readGuide,
+} from '$lib/services/guide-service';
 
 export const GET: RequestHandler = async ({ url }) => {
+  if (url.searchParams.get('hash') === '1') {
+    return json({ hash: await localGuidesHash() });
+  }
+
   const file = url.searchParams.get('file');
 
   if (file) {

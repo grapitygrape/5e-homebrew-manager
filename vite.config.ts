@@ -4,11 +4,45 @@
 // engine's *.test.ts files import from 'vitest' and use explicit `.ts` relative
 // imports — Vite resolves both. `npm test` runs them; CI can gate on coverage.
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vitest/config';
+import { hashGuidesFiles } from './src/lib/engine/audit/published-guides.ts';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
+
+/** Compute the bundled guides hash at build/dev time (matches Rust `hash_guides_dir`). */
+function computeBundledGuidesHash(guidesDir: string): string {
+  if (!existsSync(guidesDir)) return '';
+  const files: { path: string; content: string }[] = [];
+  const walk = (dir: string, prefix: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue;
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const abs = join(dir, entry.name);
+      if (entry.isDirectory()) walk(abs, rel);
+      else if (entry.isFile()) {
+        files.push({ path: rel, content: readFileSync(abs, 'utf8') });
+      }
+    }
+  };
+  walk(guidesDir, '');
+  return files.length ? hashGuidesFiles(files) : '';
+}
+
+const appVersion: string = (() => {
+  try {
+    const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as {
+      version?: string;
+    };
+    return pkg.version ?? '';
+  } catch {
+    return '';
+  }
+})();
+
+const bundledGuidesHash = computeBundledGuidesHash(resolve(root, 'guides'));
 
 // Bring-your-own-data folders that must NOT be watched. If they live inside the
 // project (e.g. ./guides) Vite's HMR watcher tries to watch every file; a large,
@@ -47,6 +81,10 @@ const isUnwatched = (file: string): boolean => {
 const poll = process.env.HBM_POLL === '1';
 
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+    __BUNDLED_GUIDES_HASH__: JSON.stringify(bundledGuidesHash),
+  },
   plugins: [sveltekit(), watchDiagnostics()],
   server: {
     watch: {

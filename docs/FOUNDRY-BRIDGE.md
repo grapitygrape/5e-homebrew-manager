@@ -82,7 +82,7 @@ on two unrelated HTTP connections.
 | `src/routes/api/foundry/{stream,result,state,status}`                         | Bridge protocol endpoints called by the Foundry module (SSE stream, answers, enforcement state, probe).  |
 | `src/routes/api/foundry/{check,open,ping,scan,replace,rules,blocklist,neptunium}` | Node-mode UI action & sync endpoints (check, open sheet, ping, scan/replace, rules/blocklist/Neptunium sync). |
 | `src-tauri/src/foundry.rs`                                                    | Desktop bridge server on `:5051` (`stream`, `result`, `state`, `status`) + `foundry_*` Tauri commands.   |
-| `src/hooks.server.ts`                                                         | CORS for `/api/foundry/*`, allowlisted to _Settings → Foundry URL_.                                      |
+| `src/hooks.server.ts`                                                         | CORS for `/api/foundry/*`, allowlisted to _Settings → Foundry installs_.                                 |
 | `src/lib/foundry-client.ts`                                                   | Browser-side polling + fetch helpers.                                                                    |
 | `src/lib/components/FoundryReportModal.svelte`                                | The report UI.                                                                                           |
 | `foundry-homebrew-bridge/`                                                        | The Foundry module.                                                                                      |
@@ -123,7 +123,7 @@ one machine.
 ## Security
 
 `/api/foundry/*` is the only cross-origin surface in the app. `hooks.server.ts`
-allows exactly the origins listed under _Settings → Foundry URL_ — not `*`.
+allows exactly the origins listed under _Settings → Foundry installs_ — not `*`.
 
 With `*`, any page in any tab could open a stream (leaking your homebrew entity
 names) and POST fabricated results into a pending check. The allowlist gives

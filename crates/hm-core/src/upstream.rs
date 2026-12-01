@@ -345,7 +345,9 @@ pub(crate) fn check_upstream_updates_in(
             });
           }
         }
-        ModuleEntry::Prices { .. } | ModuleEntry::Npm { .. } => {}
+        ModuleEntry::Prices { .. }
+        | ModuleEntry::Npm { .. }
+        | ModuleEntry::PublishedGuides { .. } => {}
       }
     }
   }

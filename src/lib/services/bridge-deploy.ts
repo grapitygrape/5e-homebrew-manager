@@ -4,11 +4,12 @@
  *
  * INTENT
  *   The module ships inside this repo (`foundry-homebrew-bridge/`) and is bundled
- *   with the desktop app, so the only path Settings needs is Foundry's data
- *   folder (Deployment). With that set, the module can be copied in without
- *   anyone finding Foundry's modules folder by hand. Status compares file
- *   contents, not versions, because the module is usually edited without a
- *   version bump.
+ *   with the desktop app, so the only path Settings needs is each Foundry
+ *   install's data folder (Foundry installs). With that set, the module can be
+ *   copied in without anyone finding Foundry's modules folder by hand. Each
+ *   install is checked and deployed on its own, so a dev server can run a
+ *   different copy from the live one. Status compares file contents, not
+ *   versions, because the module is usually edited without a version bump.
  *
  * FORGIVING PATHS
  *   The source folder may be the module itself or a checkout that holds it in
@@ -23,6 +24,7 @@
  *   through it would roll that checkout back.
  */
 import { fs, path } from '$lib/fs';
+import type { FoundryInstall } from '$lib/data';
 import { configProvider } from './config';
 import { resolveLocalDir } from './homebrew-deploy';
 
@@ -61,11 +63,20 @@ export interface BridgeDeployStatus {
   message: string;
 }
 
+/** One Foundry install's status: which install, and where its copy stands. */
+export interface InstallBridgeStatus
+  extends BridgeDeployStatus, FoundryInstall {}
+
 export interface BridgeDeployResult {
   target: string;
   copied: number;
   version: string | null;
 }
+
+/** What a sync did for one data folder: deployed, or why it couldn't. */
+export type BridgeSyncResult = { dataPath: string } & (
+  { ok: true; result: BridgeDeployResult } | { ok: false; error: string }
+);
 
 // Where the bundled module sits. The desktop shell and the Node server each
 // set it at startup, since only they know where the app lives.
@@ -75,13 +86,25 @@ export function setBundledBridgeDir(dir: string | null | undefined): void {
   bundledDir = dir?.trim() ?? '';
 }
 
-/** The bundled module folder and the saved Foundry data folder. */
-export function bridgePaths(): { repo: string; data: string } {
-  return {
-    repo: bundledDir,
-    data: configProvider().effectiveAppSettings().foundryDataPath.trim(),
-  };
-}
+/** The bundled module folder. */
+export const bridgeRepoDir = (): string => bundledDir;
+
+const configuredInstalls = (): FoundryInstall[] =>
+  configProvider()
+    .effectiveAppSettings()
+    .foundryInstalls.map((i) => ({
+      urls: i.urls.map((u) => u.trim()).filter(Boolean),
+      dataPath: i.dataPath.trim(),
+    }));
+
+/** Each saved data folder once, in Settings order. */
+const configuredDataPaths = (): string[] => [
+  ...new Set(
+    configuredInstalls()
+      .map((i) => i.dataPath)
+      .filter(Boolean),
+  ),
+];
 
 async function readModuleJson(
   dir: string,
@@ -165,14 +188,17 @@ async function linkTarget(
   }
 }
 
-const readOrNull =(file: string): Promise<string | null> =>
+const readOrNull = (file: string): Promise<string | null> =>
   fs()
     .readText(file)
     .catch(() => null);
 
-/** Where the bridge would deploy from and to, and whether it needs to. */
-export async function bridgeDeployStatus(): Promise<BridgeDeployStatus> {
-  const { repo, data } = bridgePaths();
+/** Where the bridge would deploy from and to `data`, and whether it needs to. */
+export async function bridgeDeployStatus(
+  data: string,
+): Promise<BridgeDeployStatus> {
+  const repo = bundledDir;
+  data = data.trim();
   const status: BridgeDeployStatus = {
     state: 'unset',
     sourceDir: null,
@@ -186,7 +212,7 @@ export async function bridgeDeployStatus(): Promise<BridgeDeployStatus> {
   if (!repo || !data) {
     status.message = !repo
       ? 'The bundled bridge module was not found, so it cannot be deployed.'
-      : 'Set the Foundry Data folder (Deployment) to deploy the bridge module.';
+      : 'Set a data folder for this install to deploy the bridge module, or install it in Foundry from the manifest URL.';
     return status;
   }
 
@@ -242,9 +268,32 @@ export async function bridgeDeployStatus(): Promise<BridgeDeployStatus> {
   return status;
 }
 
-/** Copy every module file into Foundry, overwriting. Refuses a linked install. */
-export async function deployBridge(): Promise<BridgeDeployResult> {
-  const status = await bridgeDeployStatus();
+/** Every saved install with its status. Installs sharing a folder share a check. */
+export async function bridgeDeployStatuses(): Promise<InstallBridgeStatus[]> {
+  const installs = configuredInstalls();
+  const checks = new Map<string, Promise<BridgeDeployStatus>>();
+  for (const { dataPath } of installs)
+    if (!checks.has(dataPath))
+      checks.set(dataPath, bridgeDeployStatus(dataPath));
+  return Promise.all(
+    installs.map(async (i) => ({ ...(await checks.get(i.dataPath)!), ...i })),
+  );
+}
+
+/**
+ * Copy every module file into one install's Foundry, overwriting. Only a saved
+ * data folder is accepted, so a request can't write anywhere else. Refuses a
+ * linked install.
+ */
+export async function deployBridge(
+  dataPath: string,
+): Promise<BridgeDeployResult> {
+  const data = dataPath.trim();
+  if (!data || !configuredDataPaths().includes(data))
+    throw new Error(
+      `${data || 'That folder'} isn't a saved Foundry data folder. Save it in Settings first.`,
+    );
+  const status = await bridgeDeployStatus(data);
   if (!status.sourceDir || !status.target || status.state === 'linked')
     throw new Error(status.message);
 
@@ -262,10 +311,20 @@ export async function deployBridge(): Promise<BridgeDeployResult> {
 }
 
 /**
- * Deploy when both paths are set and the install is missing or stale; what a
- * Settings save runs. Returns the result, or null when nothing needed copying.
+ * Deploy to every saved data folder whose copy is missing or stale; what a
+ * Settings save runs. One failure doesn't stop the rest. Lists only the
+ * folders it tried, so an empty list means nothing needed copying.
  */
-export async function syncBridge(): Promise<BridgeDeployResult | null> {
-  const { state } = await bridgeDeployStatus();
-  return state === 'missing' || state === 'outdated' ? deployBridge() : null;
+export async function syncBridge(): Promise<BridgeSyncResult[]> {
+  const out: BridgeSyncResult[] = [];
+  for (const dataPath of configuredDataPaths()) {
+    try {
+      const { state } = await bridgeDeployStatus(dataPath);
+      if (state !== 'missing' && state !== 'outdated') continue;
+      out.push({ dataPath, ok: true, result: await deployBridge(dataPath) });
+    } catch (e) {
+      out.push({ dataPath, ok: false, error: (e as Error).message });
+    }
+  }
+  return out;
 }

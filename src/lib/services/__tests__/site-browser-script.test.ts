@@ -346,6 +346,32 @@ describe('turning the site on', () => {
     page.clickPage(true);
     expect(page.toasts[0].content).toMatch(/update/i);
   });
+
+  it('leaves sends to the Rivet extension when no world can receive them', async () => {
+    const page = load({ status: { connected: false, canSend: false } });
+    await settle();
+    page.win.dispatchEvent(new CustomEvent('rivet.active'));
+    expect(page.clickPage(true).defaultPrevented).toBe(false);
+    page.rivetSend(item);
+    await settle();
+    expect(page.toasts).toEqual([]);
+    expect(page.called('send')).toEqual([]);
+  });
+
+  it("doesn't mistake its own announcement for the Rivet extension", async () => {
+    const page = load({ status: { connected: false, canSend: false } });
+    await settle();
+    page.documentStub.dispatchEvent(new Event('DOMContentLoaded'));
+    expect(page.clickPage(true).defaultPrevented).toBe(true);
+  });
+
+  it('still sends through the bridge when Rivet is there too', async () => {
+    const page = await ready();
+    page.win.dispatchEvent(new CustomEvent('rivet.active'));
+    page.rivetSend(item);
+    await settle();
+    expect(page.picker()).not.toBeNull();
+  });
 });
 
 describe('the target picker', () => {
@@ -837,12 +863,50 @@ describe('the item card send button', () => {
 });
 
 describe('sends with no choice to make', () => {
-  it('ignores dice rolls', async () => {
+  it('ignores untagged dice rolls', async () => {
     const page = await ready();
     page.rivetSend({ type: 'roll', data: { dice: '1d20' } });
     await settle();
     expect(page.picker()).toBeNull();
     expect(page.called('send')).toHaveLength(0);
+  });
+
+  it('forwards tagged dice rolls straight through without toasting on success', async () => {
+    const page = await ready();
+    const roll = { type: 'roll', data: { dice: '1d20+5', result: 18, rollMode: 'gm' } };
+    page.rivetSend(roll);
+    await settle();
+    expect(page.picker()).toBeNull();
+    expect(page.called('send')).toHaveLength(1);
+    expect(page.called('send')[0].args).toEqual({ targetUuid: null, packets: [roll] });
+    expect(page.toasts).toEqual([]);
+  });
+
+  it('forwards bridge-only hbm.roll events without touching rivet.send', async () => {
+    const page = await ready();
+    const roll = { type: 'roll', data: { dice: '1d10', result: 9, rollMode: 'self' } };
+    page.win.dispatchEvent(new CustomEvent('hbm.roll', { detail: roll }));
+    await settle();
+    expect(page.picker()).toBeNull();
+    expect(page.called('send')).toHaveLength(1);
+    expect(page.called('send')[0].args).toEqual({ targetUuid: null, packets: [roll] });
+    expect(page.toasts).toEqual([]);
+  });
+
+  it('toasts when a tagged dice roll fails, and drops rolls while disconnected', async () => {
+    const failing = load({ status: CONNECTED, send: new Error('world closed') });
+    await settle();
+    failing.rivetSend({ type: 'roll', data: { dice: '1d20', result: 10, rollMode: 'public' } });
+    await settle();
+    expect(failing.toasts.at(-1)).toMatchObject({ type: 'danger' });
+    expect(failing.toasts.at(-1)?.content).toContain('world closed');
+
+    const offline = load({ status: { connected: false, canSend: false } });
+    await settle();
+    offline.rivetSend({ type: 'roll', data: { dice: '1d20', result: 10, rollMode: 'public' } });
+    await settle();
+    expect(offline.called('send')).toHaveLength(0);
+    expect(offline.toasts).toEqual([]);
   });
 
   it('sends a temporary import straight through', async () => {

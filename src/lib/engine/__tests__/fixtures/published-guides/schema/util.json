@@ -1,0 +1,11 @@
+{
+  "$defs": {
+    "source": {
+      "type": "string",
+      "description": "Source abbreviation."
+    },
+    "entry": {
+      "description": "A 5etools entry block."
+    }
+  }
+}

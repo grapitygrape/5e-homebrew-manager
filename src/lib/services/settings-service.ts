@@ -11,6 +11,8 @@
 import { fs, path } from '$lib/fs';
 import {
   SOURCE_REPOS,
+  cleanFoundryInstalls,
+  foundryUrls,
   isAllUrls,
   parseSourceInput,
   parseUrlList,
@@ -19,6 +21,7 @@ import {
 import type {
   AppSettings,
   DataSourceConfig,
+  FoundryInstall,
   SourceRef,
   SourceRepo,
   SourceRepoId,
@@ -62,6 +65,9 @@ export interface SettingsView {
  * The form's fields, by input name. Missing ones read as empty. The deploy
  * lists come as arrays; repos as `repo.<id>.url` / `repo.<id>.path`, and the
  * image repos' `repo.<id>.download` checkbox (present only when ticked).
+ * Foundry installs come as two parallel arrays, `foundryInstallUrl` (one
+ * newline- or comma-separated URL list per install) and
+ * `foundryInstallDataPath`, one entry per row.
  */
 export type SettingsFields = Partial<Record<string, string | string[]>>;
 
@@ -131,6 +137,21 @@ function reposFromFields(fields: SettingsFields): SourceRepos | undefined {
   return out;
 }
 
+/** Install rows from the parallel URL list and data folder arrays. */
+function installsFromFields(fields: SettingsFields): FoundryInstall[] {
+  const all = (v: string | string[] | undefined) =>
+    Array.isArray(v) ? v : v === undefined ? [] : [v];
+  const urls = all(fields.foundryInstallUrl);
+  const dataPaths = all(fields.foundryInstallDataPath);
+  const rows = Math.max(urls.length, dataPaths.length);
+  return cleanFoundryInstalls(
+    Array.from({ length: rows }, (_, i) => ({
+      urls: parseUrlList(urls[i] ?? ''),
+      dataPath: dataPaths[i] ?? '',
+    })),
+  );
+}
+
 /** Parse the form. `current` supplies the fields the form no longer shows. */
 export function settingsFromFields(
   fields: SettingsFields,
@@ -146,10 +167,9 @@ export function settingsFromFields(
   };
   const app: AppSettings = {
     toolsUrl: trimBaseUrl(field('toolsUrl')),
-    foundryUrls: parseUrlList(field('foundryUrls')).map(trimBaseUrl),
+    foundryInstalls: installsFromFields(fields),
     siteDeployFolders: asList(fields.siteDeployFolders),
     homebrewDeployFolders: asList(fields.homebrewDeployFolders),
-    foundryDataPath: field('foundryDataPath').trim(),
     // The Shop view is retired, so its fields are no longer on the form; keep
     // whatever is stored rather than resetting to defaults on every save.
     shopBookSource: current.shopBookSource,
@@ -173,9 +193,10 @@ export async function saveSettings(
 }
 
 /**
- * Add a refused Foundry origin to Settings → Foundry URL: the Files view's
- * Allow button. Only a bare http(s) origin is accepted, so a junk or path-y
- * value can't widen the allowlist. Returns the saved list.
+ * Add a refused Foundry origin to Settings → Foundry installs, as an install
+ * with no data folder: the Files view's Allow button. Only a bare http(s)
+ * origin is accepted, so a junk or path-y value can't widen the allowlist.
+ * Returns the saved URL list.
  */
 export async function allowFoundryOrigin(value: string): Promise<string[]> {
   let origin: string;
@@ -188,15 +209,19 @@ export async function allowFoundryOrigin(value: string): Promise<string[]> {
   }
   const provider = configProvider();
   const app = provider.effectiveAppSettings();
-  const has = app.foundryUrls.some((u) => {
+  const urls = foundryUrls(app);
+  const has = urls.some((u) => {
     try {
       return new URL(u).origin === origin;
     } catch {
       return false;
     }
   });
-  if (has) return app.foundryUrls;
-  const foundryUrls = [...app.foundryUrls, origin];
-  await provider.save({}, { ...app, foundryUrls });
-  return foundryUrls;
+  if (has) return urls;
+  const foundryInstalls = [
+    ...app.foundryInstalls,
+    { urls: [origin], dataPath: '' },
+  ];
+  await provider.save({}, { ...app, foundryInstalls });
+  return foundryUrls({ foundryInstalls });
 }

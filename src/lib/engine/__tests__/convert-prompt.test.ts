@@ -142,4 +142,114 @@ describe('buildConvertPrompt', () => {
     expect(p).not.toContain('Conversion guides:');
     expect(p).toContain("If you can't open these folders");
   });
+
+  it('links published guides and schema markdown with repo fallback instructions', () => {
+    const p = buildConvertPrompt({
+      ...base,
+      paths: {
+        ...base.paths,
+        guideSource: {
+          kind: 'published',
+          baseUrl: 'https://tools.example.com/hbm-guides',
+          fallbackBaseUrl:
+            'https://raw.githubusercontent.com/grapitygrape/5e-homebrew-manager/v0.8.0/guides',
+          fallbackLabel: 'GitHub v0.8.0',
+        },
+        schemaSource: {
+          kind: 'published-markdown',
+          baseUrl: 'https://tools.example.com/hbm-guides/schema',
+          types: ['spell', 'item'],
+          fallbackBaseUrl:
+            'https://raw.githubusercontent.com/TheGiddyLimit/5etools-utils/v0.17.23/schema/brew',
+          fallbackLabel: '5etools-utils v0.17.23',
+        },
+      },
+    });
+    expect(p).toContain(
+      'https://tools.example.com/hbm-guides/spell-conversion.md',
+    );
+    expect(p).toContain('https://tools.example.com/hbm-guides/Spec_Copy.md');
+    expect(p).toContain(
+      'https://tools.example.com/hbm-guides/schema/index.md',
+    );
+    expect(p).toContain('Try the published site URLs above first.');
+    expect(p).toContain(
+      'https://raw.githubusercontent.com/grapitygrape/5e-homebrew-manager/v0.8.0/guides/<file>',
+    );
+    expect(p).toContain(
+      'https://raw.githubusercontent.com/TheGiddyLimit/5etools-utils/v0.17.23/schema/brew/',
+    );
+    expect(p).not.toContain("If you can't open these folders");
+    expect(p).toContain('Do the whole conversion in this reply');
+  });
+
+  it('asks for files if custom published guides are unreachable', () => {
+    const p = buildConvertPrompt({
+      ...base,
+      paths: {
+        ...base.paths,
+        guideSource: {
+          kind: 'published',
+          baseUrl: 'https://tools.example.com/hbm-guides',
+        },
+        schemaSource: {
+          kind: 'published-markdown',
+          baseUrl: 'https://tools.example.com/hbm-guides/schema',
+          types: ['spell'],
+        },
+      },
+    });
+    expect(p).toContain('Try the published site URLs above first.');
+    expect(p).toContain('ask me to attach the guide files you need');
+    expect(p).not.toContain('raw.githubusercontent.com');
+  });
+
+  it('links GitHub raw copies directly without a folder fallback line', () => {
+    const p = buildConvertPrompt({
+      ...base,
+      paths: {
+        ...base.paths,
+        guideSource: {
+          kind: 'github',
+          baseUrl:
+            'https://raw.githubusercontent.com/grapitygrape/5e-homebrew-manager/v0.8.0/guides',
+          version: '0.8.0',
+        },
+        schemaSource: {
+          kind: 'github-raw',
+          baseUrl:
+            'https://raw.githubusercontent.com/TheGiddyLimit/5etools-utils/v0.17.23/schema/brew',
+          version: '0.17.23',
+        },
+      },
+    });
+    expect(p).toContain(
+      'https://raw.githubusercontent.com/grapitygrape/5e-homebrew-manager/v0.8.0/guides/spell-conversion.md',
+    );
+    expect(p).toContain(
+      'https://raw.githubusercontent.com/grapitygrape/5e-homebrew-manager/v0.8.0/guides/meta.md',
+    );
+    expect(p).toContain(
+      'https://raw.githubusercontent.com/TheGiddyLimit/5etools-utils/v0.17.23/schema/brew/homebrew.json',
+    );
+    expect(p).not.toContain("If you can't open these folders");
+    expect(p).toContain('Do the whole conversion in this reply');
+  });
+
+  it('asks for guide files before converting when no public copy exists', () => {
+    const p = buildConvertPrompt({
+      ...base,
+      paths: {
+        ...base.paths,
+        guideSource: { kind: 'ask' },
+        schemaSource: { kind: 'ask' },
+      },
+    });
+    expect(p).toContain('ask me to attach the exact files you need first');
+    expect(p).toContain("don't convert from memory of the 5etools format");
+    expect(p).not.toContain('convert anyway from these instructions');
+    expect(p).not.toContain('A reply without the JSON is a failed reply');
+    expect(p).toContain('`spell-conversion.md`');
+    expect(p).toContain('`Spec_Copy.md`');
+  });
 });

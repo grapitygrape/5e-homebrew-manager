@@ -344,6 +344,7 @@ Every top-level property a `monster` may declare.
     <tr><td><code>legendaryGroup</code></td><td>object</td><td>Link to a shared <code>legendaryGroup</code> (lair actions, regional effects).</td></tr>
     <tr><td><code>legendaryActions</code></td><td>integer</td><td>Number of legendary actions per round (default 3).</td></tr>
     <tr><td><code>legendaryActionsLair</code></td><td>integer</td><td>Legendary actions available while in the lair.</td></tr>
+    <tr><td><code>legendaryActionsLairCondition</code></td><td>string</td><td>Overrides the default "in lair" condition text shown alongside <code>legendaryActionsLair</code> (e.g. <code>"in Domain"</code>).</td></tr>
     <tr><td><code>legendaryHeader</code></td><td>string</td><td>Custom header text for that section.</td></tr>
     <tr><td><code>legendary</code></td><td>array</td><td>Legendary action entries.</td></tr>
     <tr><td><code>mythicHeader</code></td><td>string</td><td>Custom header text for that section.</td></tr>

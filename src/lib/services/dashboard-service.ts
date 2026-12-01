@@ -7,7 +7,7 @@
  * The source counts need the content index (a couple of seconds cold), so
  * they come from dashboardContent() on their own and fill in after the page.
  */
-import { SOURCE_REPOS } from '$lib/data';
+import { SOURCE_REPOS, foundryUrls } from '$lib/data';
 import { fs } from '$lib/fs';
 import { errorText } from '$lib/util';
 import type { HomebrewListing } from '$lib/data';
@@ -131,7 +131,7 @@ export async function dashboardView(
     homebrew,
     audit,
     auditError,
-    links: { toolsUrl: app.toolsUrl, foundryUrls: app.foundryUrls },
+    links: { toolsUrl: app.toolsUrl, foundryUrls: foundryUrls(app) },
     setupCompleted: setupCompleted(),
     missingRepos: missing,
     replacementCount: replacements

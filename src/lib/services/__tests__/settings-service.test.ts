@@ -35,19 +35,43 @@ async function useConfig(stored: unknown): Promise<void> {
 }
 
 describe('settingsFromFields', () => {
-  it('parses paths, URLs and the Foundry URL list, keeping the shop fields', () => {
+  it('parses paths, multi-URL Foundry installs, and merges duplicate data folders', () => {
     const { cfg, app } = settingsFromFields(
       {
         data: ' ./5e/data ',
         schema: 'https://example.com/schema/',
-        foundryUrls: 'http://localhost:30000/game/, https://vtt.example/',
+        // Parallel rows: multi-URL live world, same-folder second port, remote pair, blank row, folder only.
+        foundryInstallUrl: [
+          'http://localhost:30000/game/',
+          ' http://localhost:30001 ',
+          'https://roll.thedice.monster\nhttps://10.0.0.150:8443/',
+          '',
+          '',
+        ],
+        foundryInstallDataPath: [
+          ' D:/Foundry ',
+          'D:/Foundry',
+          '',
+          ' ',
+          'E:/Data',
+        ],
       },
       { ...DEFAULT_APP_SETTINGS, shopBookName: 'Kept' },
     );
     expect(cfg.data).toEqual({ path: './5e/data' });
     expect(cfg.schema).toEqual({ url: 'https://example.com/schema/' });
     expect(cfg.guides).toEqual({});
-    expect(app.foundryUrls).toHaveLength(2);
+    expect(app.foundryInstalls).toEqual([
+      {
+        urls: ['http://localhost:30000/game', 'http://localhost:30001'],
+        dataPath: 'D:/Foundry',
+      },
+      {
+        urls: ['https://roll.thedice.monster', 'https://10.0.0.150:8443'],
+        dataPath: '',
+      },
+      { urls: [], dataPath: 'E:/Data' },
+    ]);
     expect(app.shopBookName).toBe('Kept');
   });
 });
@@ -135,9 +159,14 @@ describe('settings repos and deploy lists', () => {
 });
 
 describe('allowFoundryOrigin', () => {
-  it('adds the bare origin once, keeping the rest of the config', async () => {
+  it('adds the bare origin once as an install, keeping the rest of the config', async () => {
+    // An older config: the URL list and the single data folder.
     await useConfig({
-      app: { foundryUrls: ['http://localhost:30000/game'], toolsUrl: 'x' },
+      app: {
+        foundryUrls: ['http://localhost:30000/game'],
+        foundryDataPath: 'D:/Foundry',
+        toolsUrl: 'x',
+      },
     });
     expect(await allowFoundryOrigin('http://192.0.2.10:8443/game')).toEqual([
       'http://localhost:30000/game',
@@ -147,7 +176,13 @@ describe('allowFoundryOrigin', () => {
     expect(await allowFoundryOrigin('http://localhost:30000')).toHaveLength(2);
     const written = JSON.parse(await readFile(configPath, 'utf8'));
     expect(written.app.toolsUrl).toBe('x');
-    expect(written.app.foundryUrls).toHaveLength(2);
+    expect(written.app.foundryInstalls).toEqual([
+      { urls: ['http://localhost:30000/game'], dataPath: 'D:/Foundry' },
+      { urls: ['http://192.0.2.10:8443'], dataPath: '' },
+    ]);
+    // The older keys are replaced, not left beside the list.
+    expect(written.app).not.toHaveProperty('foundryUrls');
+    expect(written.app).not.toHaveProperty('foundryDataPath');
   });
 
   it('rejects anything that is not an http(s) address', async () => {

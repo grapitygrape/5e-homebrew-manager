@@ -8,16 +8,20 @@ import {
   type SettingsView,
 } from '$lib/services/settings-service';
 import {
-  bridgeDeployStatus,
+  bridgeDeployStatuses,
   deployBridge,
   syncBridge,
   type BridgeDeployResult,
   type BridgeDeployStatus,
+  type BridgeSyncResult,
+  type InstallBridgeStatus,
 } from '$lib/services/bridge-deploy';
 
 export type {
   BridgeDeployResult,
   BridgeDeployStatus,
+  BridgeSyncResult,
+  InstallBridgeStatus,
   SettingsFields,
   SettingsStatus,
   SettingsView,
@@ -46,13 +50,19 @@ export const allowFoundryOrigin = (origin: string): Promise<string[]> =>
       ).foundryUrls,
   );
 
-export const getBridgeDeployStatus = (): Promise<BridgeDeployStatus> =>
-  rpc(bridgeDeployStatus, () =>
-    getJson<BridgeDeployStatus>('/api/bridge-deploy'),
+/** The bridge module's status in each saved Foundry install. */
+export const getBridgeDeployStatuses = (): Promise<InstallBridgeStatus[]> =>
+  rpc(bridgeDeployStatuses, () =>
+    getJson<InstallBridgeStatus[]>('/api/bridge-deploy'),
   );
 
-export const deployBridgeModule = (): Promise<BridgeDeployResult> =>
-  rpc(deployBridge, () => postJson('/api/bridge-deploy', {}));
+export const deployBridgeModule = (
+  dataPath: string,
+): Promise<BridgeDeployResult> =>
+  rpc(
+    () => deployBridge(dataPath),
+    () => postJson('/api/bridge-deploy', { dataPath }),
+  );
 
-export const syncBridgeModule = (): Promise<BridgeDeployResult | null> =>
+export const syncBridgeModule = (): Promise<BridgeSyncResult[]> =>
   rpc(syncBridge, () => postJson('/api/bridge-deploy', { sync: true }));

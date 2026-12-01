@@ -19,7 +19,7 @@ For the Foundry VTT SSE bridge design, see [`docs/FOUNDRY-BRIDGE.md`](./FOUNDRY-
     site, with live item-price overrides and an injected site-browser toolbar
     (`site_browser.rs`).
   - **`:5051`** (`foundry.rs`) — Foundry VTT SSE bridge, allowlisted to
-    _Settings → Foundry URL_.
+    _Settings → Foundry installs_.
 - **Web mode (`npm run dev` / `npm run build`):** `@sveltejs/adapter-node` with
   SvelteKit server routes under `src/routes/api/*` and a Node Foundry bridge
   (`src/lib/server/foundry-bridge.ts`). Covers the homebrew, content, and

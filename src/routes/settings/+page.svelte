@@ -9,9 +9,9 @@
   opens on every configured location (ConfiguredLocations), each a jump to its
   field.
 
-  With the Foundry Data folder saved, a save also deploys the bridge module
-  bundled with the app when it's missing or stale; the Deploy bridge button
-  redeploys on demand.
+  Foundry installs each pair one or more URLs with a data folder. A save
+  deploys the bundled bridge module to every saved data folder where it's
+  missing or stale; each install's Deploy bridge button redeploys on demand.
 -->
 <script lang="ts">
   import type { PageProps } from './$types';
@@ -28,6 +28,7 @@
   import TextInput from '$lib/ui/TextInput.svelte';
   import FolderList from '$lib/components/FolderList.svelte';
   import ConfiguredLocations from '$lib/components/settings/ConfiguredLocations.svelte';
+  import FoundryInstalls from '$lib/components/settings/FoundryInstalls.svelte';
   import { configuredLocations } from '$lib/components/settings/configured-locations';
   import { SOURCE_REPOS, derivedSources } from '$lib/data';
   import type { SourceRepoId } from '$lib/data';
@@ -38,11 +39,11 @@
   } from '$lib/tauri-bridge';
   import {
     deployBridgeModule,
-    getBridgeDeployStatus,
+    getBridgeDeployStatuses,
     getCapabilities,
     saveSettings,
     syncBridgeModule,
-    type BridgeDeployStatus,
+    type InstallBridgeStatus,
   } from '$lib/api';
 
   let { data }: PageProps = $props();
@@ -95,7 +96,6 @@
     guides: refValue(data.config.guides),
     homebrew: refValue(data.config.homebrew),
     partnered: refValue(data.config.partnered),
-    foundryDataPath: data.app.foundryDataPath,
   });
   let paths = $state(initialPaths());
   type PathKey = keyof typeof paths;
@@ -106,11 +106,28 @@
   let repos = $state(initialRepos());
   let siteFolders = $state(initialSite());
   let homebrewFolders = $state(initialHomebrew());
+  // One blank row to start from when none are saved.
+  const initialInstalls = () =>
+    data.app.foundryInstalls.length
+      ? structuredClone(data.app.foundryInstalls)
+      : [{ urls: [], dataPath: '' }];
+  let foundryInstalls = $state(initialInstalls());
   const locations = $derived(
-    configuredLocations({ paths, repos, siteFolders, homebrewFolders }),
+    configuredLocations({
+      paths,
+      repos,
+      siteFolders,
+      homebrewFolders,
+      foundryInstalls,
+    }),
   );
 
-  const LIST_FIELDS = ['siteDeployFolders', 'homebrewDeployFolders'];
+  const LIST_FIELDS = [
+    'siteDeployFolders',
+    'homebrewDeployFolders',
+    'foundryInstallUrl',
+    'foundryInstallDataPath',
+  ];
 
   /** A repo folder moved: point the sources it feeds into the new one. */
   function repoMoved(id: SourceRepoId) {
@@ -127,52 +144,40 @@
     }
   }
 
-  let bridgeDeploy = $state<BridgeDeployStatus | null>(null);
-  let bridgeBusy = $state(false);
-  let bridgeNote = $state<{ ok: boolean; text: string } | null>(null);
+  let bridgeStatuses = $state<InstallBridgeStatus[] | null>(null);
+  let bridgeBusy = $state<string | null>(null);
+  // Deploy outcomes by data folder, shown on that install's row.
+  let bridgeNotes = $state<Record<string, { ok: boolean; text: string }>>({});
+  let bridgeLoadError = $state<string | null>(null);
 
-  // Deploy reads the saved path, so an unsaved edit would be ignored.
-  const bridgeDirty = $derived(
-    paths.foundryDataPath.trim() !== data.app.foundryDataPath.trim(),
-  );
+  const deployedText = (copied: number, target: string) =>
+    `Deployed the bridge module (${copied} files) to ${target}. Reload the Foundry world to pick it up.`;
 
   async function loadBridgeDeploy() {
     try {
-      bridgeDeploy = await getBridgeDeployStatus();
+      bridgeStatuses = await getBridgeDeployStatuses();
+      bridgeLoadError = null;
     } catch (e) {
-      bridgeNote = { ok: false, text: (e as Error).message };
+      bridgeLoadError = (e as Error).message;
     }
   }
 
-  async function deployBridge() {
-    bridgeBusy = true;
-    bridgeNote = null;
+  async function deployBridge(dataPath: string) {
+    bridgeBusy = dataPath;
+    delete bridgeNotes[dataPath];
     try {
-      const r = await deployBridgeModule();
-      bridgeNote = {
+      const r = await deployBridgeModule(dataPath);
+      bridgeNotes[dataPath] = {
         ok: true,
-        text: `Deployed ${r.copied} files to ${r.target}. Reload the Foundry world to pick it up.`,
+        text: deployedText(r.copied, r.target),
       };
     } catch (e) {
-      bridgeNote = { ok: false, text: (e as Error).message };
+      bridgeNotes[dataPath] = { ok: false, text: (e as Error).message };
     } finally {
-      bridgeBusy = false;
+      bridgeBusy = null;
       await loadBridgeDeploy();
     }
   }
-
-  const BRIDGE_BADGE: Record<
-    BridgeDeployStatus['state'],
-    { variant: 'default' | 'positive' | 'danger' | 'warning'; text: string }
-  > = {
-    unset: { variant: 'default', text: 'not set' },
-    'no-source': { variant: 'danger', text: 'module not found' },
-    'no-foundry': { variant: 'danger', text: 'no modules folder' },
-    missing: { variant: 'warning', text: 'not installed' },
-    outdated: { variant: 'warning', text: 'out of date' },
-    current: { variant: 'positive', text: 'up to date' },
-    linked: { variant: 'positive', text: 'linked' },
-  };
 
   onMount(() => {
     desktop = isTauri();
@@ -214,19 +219,19 @@
       resetSourceDisplay();
       // Re-read the view so the statuses and stored values show what was saved.
       await invalidateAll();
+      foundryInstalls = initialInstalls();
       result = { saved: true };
-      // Both bridge paths set: install or refresh the module. A failure here
-      // doesn't undo the save, so it's reported beside the bridge row instead.
-      bridgeNote = null;
+      // Install or refresh the module in each saved data folder. A failure
+      // doesn't undo the save, so it's reported on that install's row.
+      bridgeNotes = {};
+      bridgeLoadError = null;
       try {
-        const deployed = await syncBridgeModule();
-        if (deployed)
-          bridgeNote = {
-            ok: true,
-            text: `Deployed the bridge module (${deployed.copied} files) to ${deployed.target}. Reload the Foundry world to pick it up.`,
-          };
+        for (const r of await syncBridgeModule())
+          bridgeNotes[r.dataPath] = r.ok
+            ? { ok: true, text: deployedText(r.result.copied, r.result.target) }
+            : { ok: false, text: r.error };
       } catch (e) {
-        bridgeNote = { ok: false, text: (e as Error).message };
+        bridgeLoadError = (e as Error).message;
       }
       await loadBridgeDeploy();
     } catch (e) {
@@ -306,32 +311,52 @@
           >.
         </p>
       </div>
+    </Panel>
 
-      <div class="src-row">
-        <label for="foundryUrls">Foundry URL</label>
-        <div class="field">
-          <TextInput
-            id="foundryUrls"
-            name="foundryUrls"
-            value={data.app.foundryUrls.join(', ')}
-            placeholder="http://localhost:30000, http://foundry.local:30001"
-            spellcheck="false"
-            autocomplete="off"
-          />
-        </div>
+    <Panel>
+      <div class="settings-card-head" id="foundry-installs">
+        <h2>Foundry installs</h2>
+      </div>
+      <div class="section-hint">
         <p class="hint">
-          Local Foundry VTT instance(s), comma-separated. Linked from the
-          Dashboard — and this is also the <b
-            >allowlist for the Foundry bridge</b
-          >: only these origins may connect to
-          <code>/api/foundry/*</code>. A world whose URL isn't listed here is
-          refused, and the Files view offers an Allow button for it. The module
-          connects to both the desktop app (<code>http://localhost:5051</code>,
-          <code>app.bridgePort</code> in hbm-config.json) and the dev server (<code
-            >http://localhost:5173</code
-          >) by default.
+          Each Foundry VTT server you use: a live world, a dev server. List
+          every URL that reaches it (for example local and public addresses, or
+          a second test port) — they are linked from the Dashboard and form the
+          <b>allowlist for the Foundry bridge</b>: only these origins may
+          connect to <code>/api/foundry/*</code>. A world whose URL isn't listed
+          is refused, and the Files view offers an Allow button for it. The
+          module connects to both the desktop app (<code
+            >http://localhost:5051</code
+          >, <code>app.bridgePort</code> in hbm-config.json) and the dev server
+          (<code>http://localhost:5173</code>) by default.
+        </p>
+        <p class="hint">
+          With a data folder set, saving installs the bundled <code
+            >foundry-homebrew-bridge</code
+          >
+          module into its <code>Data/modules</code>, and updates it whenever the
+          bundled copy changes. For a server this app can't reach, install it in
+          Foundry via Manifest URL: <code>{bridgeManifestUrl}</code>
+          <Button
+            size="small"
+            onclick={() => copyPath('bridgeManifest', bridgeManifestUrl)}
+            >{copiedKey === 'bridgeManifest'
+              ? 'Copied'
+              : 'Copy manifest URL'}</Button
+          >
         </p>
       </div>
+      <FoundryInstalls
+        bind:installs={foundryInstalls}
+        statuses={bridgeStatuses}
+        notes={bridgeNotes}
+        busy={bridgeBusy}
+        {desktop}
+        ondeploy={deployBridge}
+      />
+      {#if bridgeLoadError}
+        <StatusText as="p" variant="error">{bridgeLoadError}</StatusText>
+      {/if}
     </Panel>
 
     <Panel>
@@ -367,8 +392,8 @@
             <p class="hint">
               {repos[r.id].download
                 ? 'The site will load these images from the folder below.'
-                : 'The site will load these images from GitHub.'} Save, then run
-              Prepare to apply it.
+                : 'The site will load these images from GitHub.'} Save, then run Prepare
+              to apply it.
             </p>
           {/if}
           <div class="field field-second">
@@ -469,71 +494,9 @@
           Beside these settings: <code>fonts/</code> for the site theme,
           <code>scripts/</code> for deploy scripts, <code>content/</code> for
           your home page and Replace Content's list, and a <code>.env</code>
-          with deploy-script tokens. Each folder has a README saying what goes
-          in it.
+          with deploy-script tokens. Each folder has a README saying what goes in
+          it.
         </p>
-      </div>
-
-      <div class="src-row">
-        <label for="foundryDataPath">Foundry Data folder</label>
-        <div class="field">
-          <TextInput
-            id="foundryDataPath"
-            name="foundryDataPath"
-            bind:value={paths.foundryDataPath}
-            placeholder="Foundry user data folder, or its Data folder"
-            spellcheck="false"
-            autocomplete="off"
-          />
-          {@render browseButton('foundryDataPath')}
-        </div>
-        <p class="hint">
-          Saving installs the bundled <code>foundry-homebrew-bridge</code>
-          module into <code>Data/modules</code>, and updates it whenever the
-          bundled copy changes. Or install remotely in Foundry via Manifest URL:
-          <code>{bridgeManifestUrl}</code>
-          <Button
-            size="small"
-            onclick={() => copyPath('bridgeManifest', bridgeManifestUrl)}
-            >{copiedKey === 'bridgeManifest'
-              ? 'Copied'
-              : 'Copy manifest URL'}</Button
-          >
-        </p>
-        <div class="bridge-deploy">
-          {#if bridgeDeploy}
-            {@const b = BRIDGE_BADGE[bridgeDeploy.state]}
-            <Badge variant={b.variant}>Bridge module: {b.text}</Badge>
-            {#if bridgeDeploy.installedVersion || bridgeDeploy.sourceVersion}
-              <span class="bridge-versions">
-                {#if bridgeDeploy.installedVersion}installed v{bridgeDeploy.installedVersion}{/if}
-                {#if bridgeDeploy.installedVersion && bridgeDeploy.sourceVersion}
-                  ·
-                {/if}
-                {#if bridgeDeploy.sourceVersion}repo v{bridgeDeploy.sourceVersion}{/if}
-              </span>
-            {/if}
-          {/if}
-          <Button
-            size="small"
-            onclick={deployBridge}
-            disabled={bridgeBusy ||
-              bridgeDirty ||
-              !bridgeDeploy?.sourceDir ||
-              !bridgeDeploy?.target ||
-              bridgeDeploy.state === 'linked'}
-            >{bridgeBusy ? 'Deploying…' : 'Deploy bridge'}</Button
-          >
-        </div>
-        {#if bridgeDirty}
-          <p class="hint">Save to use the new path.</p>
-        {:else if bridgeNote}
-          <StatusText as="p" variant={bridgeNote.ok ? 'ok' : 'error'}
-            >{bridgeNote.text}</StatusText
-          >
-        {:else if bridgeDeploy?.message}
-          <p class="hint">{bridgeDeploy.message}</p>
-        {/if}
       </div>
     </Panel>
   </form>
@@ -639,17 +602,6 @@
   }
   .hint code {
     font-size: var(--hm-text-2xs);
-  }
-  .bridge-deploy {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    margin-block-start: var(--hm-space-1-5);
-  }
-  .bridge-versions {
-    font-size: var(--text-xs);
-    color: var(--text-faint);
   }
   .store {
     margin: 1.25rem 0 0;

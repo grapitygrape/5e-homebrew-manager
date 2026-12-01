@@ -1,7 +1,8 @@
 /**
- * Tests for how the module drives Neptunium when the site browser sends. Runs
- * the module's own send.js against stand-ins for Foundry's globals and the parts
- * of Neptunium's API it calls. Fixtures are keyed by name, not call order.
+ * Tests for how the module drives Neptunium when the site browser sends, and
+ * posts dice rolls directly to chat. Runs the module's own send.js against
+ * stand-ins for Foundry's globals and the parts of Neptunium's API it calls.
+ * Fixtures are keyed by name, not call order.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -36,15 +37,28 @@ class FakeHelper {
   pDoFinalize = this.finalized;
 }
 
+class FakeRoll {
+  constructor(public data: Record<string, unknown>) {}
+  static validate = vi.fn((formula: string) => !/^(avg|dmax)\(/.test(formula));
+  static fromData = vi.fn((data: Record<string, unknown>) => new FakeRoll(data));
+}
+
 interface Imported {
   name: string;
   opts: Record<string, unknown>;
   dataOpts: unknown;
 }
 
-function setUp({ neptunium = true, failing = [] as string[] } = {}) {
+function setUp({
+  neptunium = true,
+  failing = [] as string[],
+  foundryVersion = 14 as 13 | 14,
+  chatError = null as Error | null,
+} = {}) {
   const imported: Imported[] = [];
   const importerFor: string[] = [];
+  const chatMessages: Record<string, unknown>[] = [];
+  const appliedModes: { method: 'applyMode' | 'applyRollMode'; mode: string }[] = [];
   const actors = {
     pc: new FakeActor('pc', 'character', { gp: 10 }),
     crew: new FakeActor('crew', 'group', { gp: 1 }),
@@ -76,7 +90,34 @@ function setUp({ neptunium = true, failing = [] as string[] } = {}) {
     },
   };
 
+  const ChatMessageStub: Record<string, unknown> = {
+    create: vi.fn(async (data: Record<string, unknown>) => {
+      if (chatError) throw chatError;
+      chatMessages.push({ ...data });
+    }),
+  };
+  if (foundryVersion === 14) {
+    ChatMessageStub.applyMode = vi.fn((data: Record<string, unknown>, mode: string) => {
+      appliedModes.push({ method: 'applyMode', mode });
+      data._appliedMode = mode;
+      return data;
+    });
+  } else {
+    ChatMessageStub.applyRollMode = vi.fn((data: Record<string, unknown>, mode: string) => {
+      appliedModes.push({ method: 'applyRollMode', mode });
+      data._appliedRollMode = mode;
+      return data;
+    });
+  }
+
+  FakeRoll.validate.mockClear();
+  FakeRoll.fromData.mockClear();
+
   vi.stubGlobal('Actor', FakeActor);
+  vi.stubGlobal('ChatMessage', ChatMessageStub);
+  vi.stubGlobal('Roll', FakeRoll);
+  vi.stubGlobal('CONFIG', { sounds: { dice: 'sounds/dice.wav' } });
+  vi.stubGlobal('CONST', { CHAT_MESSAGE_STYLES: { OTHER: 0, OOC: 1, IC: 2 } });
   vi.stubGlobal('window', win);
   vi.stubGlobal(
     'fromUuid',
@@ -92,15 +133,21 @@ function setUp({ neptunium = true, failing = [] as string[] } = {}) {
     modules: {
       get: () => (neptunium ? { active: true, api } : undefined),
     },
+    user: { name: 'Gamemaster' },
     actors: { party: null, contents: Object.values(actors) },
   });
 
-  return { actors, imported, importerFor, received };
+  return { actors, imported, importerFor, received, chatMessages, appliedModes };
 }
 
 const entityPacket = (page: string, name: string, options?: object) => ({
   type: 'entity',
   data: { page, entity: { name }, options },
+});
+
+const rollPacket = (data: Record<string, unknown>) => ({
+  type: 'roll',
+  data,
 });
 
 beforeEach(() => {
@@ -243,5 +290,89 @@ describe('runSend', () => {
       runSend({ targetUuid: null, packets: [entityPacket('items.html', 'Rope')] }),
     ).rejects.toThrow('err-no-neptunium');
     expect(received).toEqual([]);
+  });
+
+  it('posts roll packets as native Foundry rolls in the chosen v14 mode without Neptunium', async () => {
+    const { chatMessages, appliedModes, received } = setUp({ neptunium: false, foundryVersion: 14 });
+    const result = await runSend({
+      targetUuid: null,
+      packets: [
+        rollPacket({
+          dice: '1d20 + 5',
+          result: 19,
+          rolledBy: 'Goblin',
+          label: 'Scimitar',
+          rollMode: 'gm',
+        }),
+      ],
+    });
+    expect(result).toEqual({ sent: 1, failed: [] });
+    expect(received).toEqual([]);
+    expect(appliedModes).toEqual([{ method: 'applyMode', mode: 'gm' }]);
+    expect(chatMessages).toHaveLength(1);
+    expect(chatMessages[0].flavor).toBe('Goblin \u2014 Scimitar');
+    expect(chatMessages[0].speaker).toEqual({ alias: 'Gamemaster' });
+    // Leave style unset (OTHER) so Foundry doesn't emit an inline OOC border-color
+    // that overrides system whisper/blind/card border styles.
+    expect(chatMessages[0].style).toBeUndefined();
+    expect(chatMessages[0].sound).toBe('sounds/dice.wav');
+    expect(chatMessages[0].content).toBe('19');
+    const rolls = chatMessages[0].rolls as FakeRoll[];
+    expect(rolls).toHaveLength(1);
+    expect(rolls[0].data.formula).toBe('1d20 + 5');
+    expect(rolls[0].data.total).toBe(19);
+    expect(rolls[0].data.evaluated).toBe(true);
+  });
+
+  it('keeps the custom HTML card while still attaching a Roll for 5etools-only expressions', async () => {
+    const { chatMessages } = setUp({ neptunium: false, foundryVersion: 14 });
+    await runSend({
+      targetUuid: null,
+      packets: [rollPacket({ dice: 'avg(2d6)', result: 7, rollMode: 'self' })],
+    });
+    expect(chatMessages).toHaveLength(1);
+    expect(chatMessages[0].content).toContain('<div class="dice-formula">avg(2d6)</div>');
+    expect(chatMessages[0].content).toContain('<h4 class="dice-total">7</h4>');
+    const rolls = chatMessages[0].rolls as FakeRoll[];
+    expect(rolls).toHaveLength(1);
+    expect(rolls[0].data.formula).toBe('7');
+    expect(rolls[0].data.total).toBe(7);
+  });
+
+  it('maps v14 modes to v13 rollModes when ChatMessage.applyMode is absent', async () => {
+    const { appliedModes, chatMessages } = setUp({ neptunium: false, foundryVersion: 13 });
+    await runSend({
+      targetUuid: null,
+      packets: [
+        rollPacket({ dice: '1d20', result: 12, rollMode: 'public' }),
+        rollPacket({ dice: '1d20', result: 4, rollMode: 'gm' }),
+        rollPacket({ dice: '1d20', result: 11, rollMode: 'blind' }),
+        rollPacket({ dice: '1d20', result: 20, rollMode: 'self' }),
+      ],
+    });
+    expect(appliedModes).toEqual([
+      { method: 'applyRollMode', mode: 'publicroll' },
+      { method: 'applyRollMode', mode: 'gmroll' },
+      { method: 'applyRollMode', mode: 'blindroll' },
+      { method: 'applyRollMode', mode: 'selfroll' },
+    ]);
+    expect(chatMessages).toHaveLength(4);
+  });
+
+  it('skips rolls tagged none and reports ChatMessage errors cleanly', async () => {
+    const { chatMessages } = setUp({ neptunium: false });
+    const skipped = await runSend({
+      targetUuid: null,
+      packets: [rollPacket({ dice: '1d20', result: 5, rollMode: 'none' })],
+    });
+    expect(skipped).toEqual({ sent: 0, failed: [] });
+    expect(chatMessages).toEqual([]);
+
+    setUp({ neptunium: false, chatError: new Error('chat offline') });
+    const failed = await runSend({
+      targetUuid: null,
+      packets: [rollPacket({ dice: '1d20', result: 5, label: 'Stealth', rollMode: 'public' })],
+    });
+    expect(failed).toEqual({ sent: 0, failed: [{ name: 'Stealth', error: 'chat offline' }] });
   });
 });

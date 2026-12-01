@@ -9,7 +9,7 @@ import { crc32, deflateRawSync } from 'node:zlib';
 import { fs, path } from '$lib/fs';
 import {
   BRIDGE_MODULE_ID,
-  bridgePaths,
+  bridgeRepoDir,
   findModuleDir,
   moduleFiles,
 } from '$lib/services/bridge-deploy';
@@ -87,7 +87,7 @@ export function buildZip(entries: ZipEntry[], date = new Date()): Buffer {
 }
 
 async function resolveBundledSourceDir(): Promise<string> {
-  const { repo } = bridgePaths();
+  const repo = bridgeRepoDir();
   const candidate = repo || path.join(process.cwd(), BRIDGE_MODULE_ID);
   const sourceDir = await findModuleDir(resolveLocalDir(candidate));
   if (!sourceDir) {

@@ -100,7 +100,12 @@
       {#if previewUrl}
         {@const url = previewUrl}
         <div class="live-site-line">
-          <span class="live-dot"></span>
+          <i
+            class="live-icon fa-solid fa-free-solid fa-circle-check"
+            role="img"
+            aria-label="Running"
+            title="Running"
+          ></i>
           <a class="live-site-address" href={url} onclick={(e) => open(e, url)}
             >{hostOf(url)}</a
           >
@@ -131,7 +136,12 @@
       {:else if foundry.status.clients.length}
         {#each foundry.status.clients as client (client.clientId)}
           <div class="live-site-line">
-            <span class="live-dot"></span>
+            <i
+              class="live-icon live-icon-bridge fa-solid fa-free-solid fa-dice-d20"
+              role="img"
+              aria-label="Bridge active"
+              title="Bridge active"
+            ></i>
             <a
               class="live-site-address"
               href={client.origin}
@@ -143,7 +153,7 @@
                 >{client.world}, {client.system}
                 {client.systemVersion}</span
               ></span>
-          </div>z
+          </div>
         {/each}
       {:else}
         {#each foundryUrls as url (url)}
@@ -308,7 +318,7 @@
     font-size: var(--text-sm);
   }
 
-  /* Bright green glow means running right now. */
+  /* A plain glowing dot, now only used for offline worlds. */
   .live-dot {
     --live-dot-color: var(--colors-green-500);
     --live-dot-glow: 70%;
@@ -326,6 +336,23 @@
   .live-dot-offline {
     --live-dot-color: color-mix(in oklab, var(--colors-orange-500) 80%, transparent);
     --live-dot-glow: 45%;
+  }
+
+  /* Running now: a small glowing icon, green check for the preview. */
+  .live-icon {
+    --live-icon-color: var(--colors-green-500);
+
+    flex-shrink: 0;
+    color: var(--live-icon-color);
+    font-size: calc(var(--text-xs) - 0.125rem);
+    text-shadow: 0 0 0.375rem
+      color-mix(in oklab, var(--live-icon-color) 70%, transparent);
+    cursor: help;
+  }
+
+  /* A world with the bridge connected: Foundry's orange d20. */
+  .live-icon-bridge {
+    --live-icon-color: var(--colors-orange-400);
   }
 
   @media (max-width: 720px) {

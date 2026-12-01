@@ -36,6 +36,16 @@
   src: url('../deploy-modules/_shared/nodesto/nodesto-caps-condensed-bold-italic.otf')
     format('opentype');
 }
+
+/* Font Awesome Free Solid stays registered after the site's Pro icons remove
+   the Free links, for icons that want the filled style (`.fa-free-solid`). */
+@font-face {
+  font-family: 'Font Awesome 7 Free';
+  font-style: normal;
+  font-weight: 900;
+  font-display: block;
+  src: url('/vendor/fontawesome/webfonts/fa-solid-900.woff2') format('woff2');
+}
 /**
  * app.css - global theme tokens + base styles.
  *
@@ -412,6 +422,13 @@ html.sidebar-collapsed .sidebar-foot {
   .fa-chevrons-right {
     --fa: '\f101';
   }
+}
+
+/* ── Icons - Free Solid ──────────────────────────────────────────────────── */
+/* Pair with `.fa-solid`: Free Solid whether or not the Pro icons loaded. */
+.fa-free-solid {
+  --fa-family: 'Font Awesome 7 Free';
+  --fa-style: 900;
 }
 
 /* ── Icons - Site Pro ────────────────────────────────────────────────────── */

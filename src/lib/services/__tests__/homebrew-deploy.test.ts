@@ -22,10 +22,9 @@ import type { AppSettings } from '../../data/config.ts';
 
 const app = (over: Partial<AppSettings> = {}): AppSettings => ({
   toolsUrl: '',
-  foundryUrls: [],
+  foundryInstalls: [],
   siteDeployFolders: [],
   homebrewDeployFolders: [],
-  foundryDataPath: '',
   shopBookSource: 'HBMShops',
   shopBookName: 'Shops',
   ...over,

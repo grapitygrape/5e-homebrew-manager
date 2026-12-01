@@ -67,17 +67,30 @@ export interface SourceRepo {
 
 export type SourceRepos = Partial<Record<SourceRepoId, SourceRepo>>;
 
-/** Single-folder keys older configs used before the deploy lists. */
+/** Keys older configs used before the deploy lists and the Foundry install list. */
 const LEGACY_APP_KEYS = [
   'foundryHomebrew',
   'deployedHomebrew',
   'deployTarget',
+  'foundryUrls',
+  'foundryDataPath',
 ] as const;
-type LegacyAppKeys = Partial<Record<(typeof LEGACY_APP_KEYS)[number], string>>;
+type LegacyAppKeys = Partial<
+  Record<'foundryHomebrew' | 'deployedHomebrew' | 'deployTarget', string>
+> & { foundryUrls?: string[]; foundryDataPath?: string };
+
+/** Stored install shape: current (`urls`) or older single-URL (`url`). */
+type StoredFoundryInstall = {
+  urls?: string[];
+  url?: string;
+  dataPath?: string;
+};
 
 /** `hbm-config.json` as written: any subset of the config, plus keys the app doesn't own. */
 export type StoredConfig = Partial<DataSourceConfig> & {
-  app?: Partial<AppSettings> & LegacyAppKeys;
+  app?: Partial<Omit<AppSettings, 'foundryInstalls'>> & {
+    foundryInstalls?: StoredFoundryInstall[];
+  } & LegacyAppKeys;
   repos?: Record<string, unknown>;
   sourceRepos?: SourceRepos;
   setup?: { completedAt?: string };
@@ -125,21 +138,27 @@ export function parseSourceInput(value: string): SourceRef {
 
 // --- app settings (link targets, not data sources) ---------------------------
 
+/** One Foundry VTT install: a data folder (optional) and the URLs that reach it. */
+export interface FoundryInstall {
+  /** Base URLs (e.g. local + public, or main + test port). Linked from the Dashboard, and allowed to use the bridge. */
+  urls: string[];
+  /**
+   * Its user data folder or Data folder; the bundled bridge module deploys
+   * into its modules/ folder. Empty when the app can't reach it.
+   */
+  dataPath: string;
+}
+
 /** Non-data-source settings: outbound link targets and Foundry integration. */
 export interface AppSettings {
   /** Base URL of a 5etools instance — where content links (shop items, …) resolve. */
   toolsUrl: string;
-  /** Base URLs of local Foundry VTT instances (one or more). */
-  foundryUrls: string[];
+  /** Foundry VTT installs, each with its data folder and one or more URLs. */
+  foundryInstalls: FoundryInstall[];
   /** Folders that receive the whole site on deploy. */
   siteDeployFolders: string[];
   /** Folders that receive homebrew files on deploy (Foundry, a live site's homebrew/). */
   homebrewDeployFolders: string[];
-  /**
-   * Foundry's user data folder or its Data folder. The bundled bridge module
-   * deploys into its modules/ folder.
-   */
-  foundryDataPath: string;
   /** Brew source code for the exported shop book. Schema requires >= 6 chars. */
   shopBookSource: string;
   /** Title of the exported shop book, shown in the 5etools nav. */
@@ -148,18 +167,17 @@ export interface AppSettings {
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   toolsUrl: '',
-  foundryUrls: [],
+  foundryInstalls: [],
   siteDeployFolders: [],
   homebrewDeployFolders: [],
-  foundryDataPath: '',
   shopBookSource: 'HBMShops',
   shopBookName: 'Shops',
 };
 
-/** Split a comma-separated URL list into trimmed, non-empty entries. */
+/** Split a comma- or newline-separated URL list into trimmed, non-empty entries. */
 export const parseUrlList = (value: string): string[] =>
   value
-    .split(',')
+    .split(/[\n,]/)
     .map((s) => s.trim())
     .filter(Boolean);
 
@@ -167,13 +185,76 @@ export const parseUrlList = (value: string): string[] =>
 export const trimBaseUrl = (url: string): string =>
   url.trim().replace(/\/+$/, '');
 
+/** The URLs of every install that has any: the bridge allowlist and Dashboard links. */
+export const foundryUrls = (
+  app: Pick<AppSettings, 'foundryInstalls'>,
+): string[] => [
+  ...new Set(
+    app.foundryInstalls
+      .flatMap((i) => i.urls.map((u) => u.trim()))
+      .filter(Boolean),
+  ),
+];
+
+/**
+ * Installs from the older URL list and single data folder. The folder can't
+ * be matched to a URL, so it goes on the first one, or on an install of its
+ * own when there are no URLs.
+ */
+export function legacyFoundryInstalls(
+  urls: string[] = [],
+  dataPath = '',
+): FoundryInstall[] {
+  const installs: FoundryInstall[] = urls
+    .map((u) => u.trim())
+    .filter(Boolean)
+    .map((url) => ({ urls: [url], dataPath: '' }));
+  const data = dataPath.trim();
+  if (data) {
+    if (installs.length) installs[0].dataPath = data;
+    else installs.push({ urls: [], dataPath: data });
+  }
+  return installs;
+}
+
+/**
+ * Normalize installs: accept either `urls` or the older single `url`, trim and
+ * deduplicate URLs, drop blank rows, and merge rows sharing a data folder into
+ * a single install (combining their URLs in order).
+ */
+export function cleanFoundryInstalls(
+  installs: StoredFoundryInstall[],
+): FoundryInstall[] {
+  const out: FoundryInstall[] = [];
+  const byDataPath = new Map<string, FoundryInstall>();
+  for (const raw of installs) {
+    const rawUrls = Array.isArray(raw.urls)
+      ? raw.urls.flatMap(parseUrlList)
+      : parseUrlList(raw.url ?? '');
+    const urls = [...new Set(rawUrls.map(trimBaseUrl).filter(Boolean))];
+    const dataPath = (raw.dataPath ?? '').trim();
+    if (!urls.length && !dataPath) continue;
+    const existing = dataPath ? byDataPath.get(dataPath) : undefined;
+    if (existing) {
+      for (const u of urls) {
+        if (!existing.urls.includes(u)) existing.urls.push(u);
+      }
+    } else {
+      const entry: FoundryInstall = { urls, dataPath };
+      out.push(entry);
+      if (dataPath) byDataPath.set(dataPath, entry);
+    }
+  }
+  return out;
+}
+
 /**
  * Resolve app settings from environment overrides layered on the defaults.
  *   HBM_TOOLS_URL          → toolsUrl
- *   HBM_FOUNDRY_URLS       → foundryUrls (comma-separated)
+ *   HBM_FOUNDRY_URLS       → foundryInstalls (comma-separated URLs)
+ *   HBM_FOUNDRY_DATA       → foundryInstalls (the first one's data folder)
  *   HBM_FOUNDRY_HOMEBREW   → homebrewDeployFolders (with the next one)
  *   HBM_DEPLOYED_HOMEBREW  → homebrewDeployFolders
- *   HBM_FOUNDRY_DATA       → foundryDataPath
  *   HBM_SHOP_BOOK_SOURCE   → shopBookSource
  *   HBM_SHOP_BOOK_NAME     → shopBookName
  */
@@ -182,16 +263,15 @@ export function loadAppSettings(
 ): AppSettings {
   return {
     toolsUrl: env.HBM_TOOLS_URL ?? DEFAULT_APP_SETTINGS.toolsUrl,
-    foundryUrls: env.HBM_FOUNDRY_URLS
-      ? parseUrlList(env.HBM_FOUNDRY_URLS)
-      : DEFAULT_APP_SETTINGS.foundryUrls,
+    foundryInstalls: legacyFoundryInstalls(
+      parseUrlList(env.HBM_FOUNDRY_URLS ?? ''),
+      env.HBM_FOUNDRY_DATA ?? '',
+    ),
     siteDeployFolders: DEFAULT_APP_SETTINGS.siteDeployFolders,
     homebrewDeployFolders: nonEmpty([
       env.HBM_FOUNDRY_HOMEBREW,
       env.HBM_DEPLOYED_HOMEBREW,
     ]),
-    foundryDataPath:
-      env.HBM_FOUNDRY_DATA ?? DEFAULT_APP_SETTINGS.foundryDataPath,
     shopBookSource:
       env.HBM_SHOP_BOOK_SOURCE ?? DEFAULT_APP_SETTINGS.shopBookSource,
     shopBookName: env.HBM_SHOP_BOOK_NAME ?? DEFAULT_APP_SETTINGS.shopBookName,
@@ -214,14 +294,33 @@ function legacyHomebrewFolders(stored: LegacyAppKeys): string[] | undefined {
   return list.length ? list : undefined;
 }
 
-/** Stored `app` overrides on top of env/defaults. Older single-folder keys fill the lists. */
+/** The installs an older config's URL list and data folder imply; each falls back to `base`. */
+function storedLegacyInstalls(
+  stored: LegacyAppKeys,
+  base: AppSettings,
+): FoundryInstall[] | undefined {
+  if (stored.foundryUrls === undefined && stored.foundryDataPath === undefined)
+    return undefined;
+  return legacyFoundryInstalls(
+    stored.foundryUrls ?? foundryUrls(base),
+    stored.foundryDataPath ??
+      base.foundryInstalls.find((i) => i.dataPath)?.dataPath ??
+      '',
+  );
+}
+
+/** Stored `app` overrides on top of env/defaults. Older keys fill the lists. */
 export function resolveStoredAppSettings(
-  stored: Partial<AppSettings> & LegacyAppKeys = {},
+  stored: Partial<Omit<AppSettings, 'foundryInstalls'>> & {
+    foundryInstalls?: StoredFoundryInstall[];
+  } & LegacyAppKeys = {},
   base: AppSettings = loadAppSettings(),
 ): AppSettings {
   return {
     toolsUrl: stored.toolsUrl ?? base.toolsUrl,
-    foundryUrls: stored.foundryUrls ?? base.foundryUrls,
+    foundryInstalls: stored.foundryInstalls
+      ? cleanFoundryInstalls(stored.foundryInstalls)
+      : (storedLegacyInstalls(stored, base) ?? base.foundryInstalls),
     siteDeployFolders:
       stored.siteDeployFolders ??
       legacySiteFolders(stored) ??
@@ -230,7 +329,6 @@ export function resolveStoredAppSettings(
       stored.homebrewDeployFolders ??
       legacyHomebrewFolders(stored) ??
       base.homebrewDeployFolders,
-    foundryDataPath: stored.foundryDataPath ?? base.foundryDataPath,
     shopBookSource: stored.shopBookSource ?? base.shopBookSource,
     shopBookName: stored.shopBookName ?? base.shopBookName,
   };
@@ -239,7 +337,7 @@ export function resolveStoredAppSettings(
 /**
  * A Settings save over what's stored. Keys Settings doesn't own (`repos`, which
  * the Rust side writes) survive, and so do app fields the form leaves out.
- * Saving app settings drops the single-folder keys the lists replaced.
+ * Saving app settings drops the older keys the lists replaced.
  */
 export function mergeStoredConfig(
   current: StoredConfig,

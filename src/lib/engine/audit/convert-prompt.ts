@@ -6,16 +6,19 @@
  *   The app doesn't convert anything itself. It assembles what a model needs to
  *   convert: where the guides, data and homebrew live, which guide covers which
  *   type, the target file's sources and edition, the rules that are easy to get
- *   wrong, and a reply format that brew-merge.ts can merge back. The model
- *   always converts first: unclear points become its own calls, listed for
- *   review after the JSON, and source defects are fixed and listed rather than
- *   left for me to decide. A file with no source gets UNKNOWN. The reply also
+ *   wrong, and a reply format that brew-merge.ts can merge back. When guides
+ *   are reachable by URL (published site or GitHub release), the model always
+ *   converts first: unclear points become its own calls, listed for review
+ *   after the JSON, and source defects are fixed and listed rather than left
+ *   for me to decide. When guides aren't at a public URL (`ask` source), the
+ *   prompt asks the model to request the needed guide files first rather than
+ *   converting from memory. A file with no source gets UNKNOWN. The reply also
  *   asks for "Guide gaps", so each conversion shows where the guides fall
  *   short.
  *
  * REUSE NOTES
- *   - Pure. prompt-client.ts gathers the folder paths and schema
- *     version.
+ *   - Pure. prompt-client.ts gathers the folder paths, published guide sources,
+ *     and schema version.
  *   - The guide list comes from GUIDE_MAP, so a new guide shows up here
  *     without a code change.
  *   - STANDARD_HANDLING is the house answer to defects that keep coming up.
@@ -24,6 +27,7 @@
  */
 import { GUIDE_MAP } from './guide-map.ts';
 import { contentsLine, editionOf, type Edition } from './fix-prompt.ts';
+import type { GuideSource, SchemaSource } from './published-guides.ts';
 import { isObj, type Obj } from '../../util.ts';
 
 export interface ConvertPromptPaths {
@@ -31,6 +35,10 @@ export interface ConvertPromptPaths {
   data?: string;
   homebrew?: string;
   schema?: string;
+  /** Resolved public/fallback guide source; omits to keep local-folder wording. */
+  guideSource?: GuideSource;
+  /** Resolved public/fallback schema source; omits to keep local-folder wording. */
+  schemaSource?: SchemaSource;
 }
 
 export interface ConvertPromptInput {
@@ -82,7 +90,7 @@ const STANDARD_HANDLING: string[] = [
 ];
 
 /** One line per array property: its labels and every guide that covers it. */
-function guideLines(): string[] {
+function guideLines(guideBaseUrl?: string): string[] {
   const byProp = new Map<string, { labels: string[]; guides: string[] }>();
   for (const [guide, v] of Object.entries(GUIDE_MAP)) {
     const row = byProp.get(v.arrayProp) ?? { labels: [], guides: [] };
@@ -90,10 +98,12 @@ function guideLines(): string[] {
     row.guides.push(guide);
     byProp.set(v.arrayProp, row);
   }
-  return [...byProp].map(
-    ([prop, { labels, guides }]) =>
-      `- \`${prop}\` (${labels.join(', ')}): ${guides.map((g) => `\`${g}\``).join(', ')}`,
-  );
+  return [...byProp].map(([prop, { labels, guides }]) => {
+    const refs = guideBaseUrl
+      ? guides.map((g) => `${guideBaseUrl}/${g}`).join(', ')
+      : guides.map((g) => `\`${g}\``).join(', ');
+    return `- \`${prop}\` (${labels.join(', ')}): ${refs}`;
+  });
 }
 
 function sourceList(doc: Obj | null): { json: string; full?: string }[] {
@@ -150,16 +160,30 @@ function fenceFor(text: string): string {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
+function guideBaseUrlOf(source: GuideSource | undefined): string | undefined {
+  if (!source) return undefined;
+  if (source.kind === 'published' || source.kind === 'github') {
+    return source.baseUrl.replace(/\/+$/, '');
+  }
+  return undefined;
+}
+
 export function buildConvertPrompt(input: ConvertPromptInput): string {
   const { doc, paths, file } = input;
   const sources = sourceList(doc);
   const edition = editionOf(doc);
+  const guideSource = paths.guideSource;
+  const schemaSource = paths.schemaSource;
+  const guideBaseUrl = guideBaseUrlOf(guideSource);
+  const askForGuides = guideSource?.kind === 'ask';
   const out: string[] = [];
 
   out.push(
     `Convert the source text at the end into 5etools homebrew JSON for my file \`${file}\`. I'll paste your reply into my homebrew manager, which merges the JSON into the file, so follow the reply format exactly.`,
     '',
-    'Do the whole conversion in this reply. Don\'t stop to ask first: where something is unclear, make the best call, carry on, and list the call under "Review" at the end. A reply without the JSON is a failed reply. These instructions override any conversion skill or habit that says to ask before converting, or to leave defects for the author.',
+    askForGuides
+      ? 'Before converting, you need the conversion guide for each homebrew type in the source text and any reference docs it uses (listed under "Guides by type" and "Where things are" below). Because these aren\'t at a public URL you can fetch, ask me to attach the exact files you need first and wait for them before writing JSON. Once you have them, do the whole conversion in one reply: where something is unclear, make the best call, carry on, and list the call under "Review" at the end.'
+      : 'Do the whole conversion in this reply. Don\'t stop to ask first: where something is unclear, make the best call, carry on, and list the call under "Review" at the end. A reply without the JSON is a failed reply. These instructions override any conversion skill or habit that says to ask before converting, or to leave defects for the author.',
     '',
     '## How to convert',
     '',
@@ -179,27 +203,132 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
     '## Where things are',
     '',
   );
-  if (paths.guides) {
+
+  // Guides + reference docs location
+  if (guideSource?.kind === 'published') {
+    out.push(
+      `- Conversion guides (published site): ${guideBaseUrl}/ (one per type — see "Guides by type" for each file's URL).`,
+    );
+    out.push('- Reference docs:');
+    for (const [name, what] of REFERENCE_DOCS) {
+      out.push(`  - ${guideBaseUrl}/${name}: ${what}`);
+    }
+  } else if (guideSource?.kind === 'github') {
+    out.push(
+      `- Conversion guides (GitHub v${guideSource.version}): ${guideBaseUrl}/ (one per type — see "Guides by type" for each file's URL).`,
+    );
+    out.push('- Reference docs:');
+    for (const [name, what] of REFERENCE_DOCS) {
+      out.push(`  - ${guideBaseUrl}/${name}: ${what}`);
+    }
+  } else if (guideSource?.kind === 'ask') {
+    out.push(
+      `- Conversion guides: not at a public URL${paths.guides ? ` (local folder: \`${paths.guides}\`)` : ''}. Ask me to attach the ones you need (see "Guides by type").`,
+    );
+    out.push('- Reference docs to ask for when needed:');
+    for (const [name, what] of REFERENCE_DOCS) {
+      out.push(`  - \`${name}\`: ${what}`);
+    }
+  } else if (paths.guides) {
     out.push(
       `- Conversion guides: \`${paths.guides}\`, one per type (see "Guides by type").`,
     );
     out.push('- Reference docs in the same folder:');
-    for (const [name, what] of REFERENCE_DOCS)
+    for (const [name, what] of REFERENCE_DOCS) {
       out.push(`  - \`${name}\`: ${what}`);
+    }
   }
+
   if (paths.data) out.push(`- 5etools data: \`${paths.data}\``);
   if (paths.homebrew) out.push(`- Homebrew folder: \`${paths.homebrew}\``);
-  if (paths.schema)
+
+  // Schemas location
+  if (schemaSource?.kind === 'published-markdown') {
+    const base = schemaSource.baseUrl.replace(/\/+$/, '');
+    out.push(
+      `- Schema reference pages${input.schemaVersion ? ` (5etools-utils v${input.schemaVersion})` : ''}: ${base}/index.md (per-type pages at \`${base}/<type>.md\`).`,
+    );
+  } else if (schemaSource?.kind === 'github-raw') {
+    const base = schemaSource.baseUrl.replace(/\/+$/, '');
+    out.push(
+      `- Brew schemas (5etools-utils v${schemaSource.version}): ${base}/ (root index: ${base}/homebrew.json).`,
+    );
+  } else if (schemaSource?.kind === 'ask') {
+    out.push(
+      `- Brew schemas: not at a public URL${paths.schema ? ` (local folder: \`${paths.schema}\`)` : ''}${input.schemaVersion ? ` (5etools-utils v${input.schemaVersion})` : ''}. Ask me to attach a type's schema if it has no conversion guide.`,
+    );
+  } else if (paths.schema) {
     out.push(
       `- Brew schemas: \`${paths.schema}\`${input.schemaVersion ? ` (5etools-utils v${input.schemaVersion})` : ''}`,
     );
+  }
+
+  // Reachability / fallback guidance matched to the resolved source
+  const hasPublishedSite =
+    guideSource?.kind === 'published' ||
+    schemaSource?.kind === 'published-markdown';
+  if (hasPublishedSite) {
+    const guideFallback =
+      guideSource?.kind === 'published' && guideSource.fallbackBaseUrl
+        ? {
+            url: guideSource.fallbackBaseUrl.replace(/\/+$/, ''),
+            label: guideSource.fallbackLabel,
+          }
+        : null;
+    const schemaFallback =
+      schemaSource?.kind === 'published-markdown' &&
+      schemaSource.fallbackBaseUrl
+        ? {
+            url: schemaSource.fallbackBaseUrl.replace(/\/+$/, ''),
+            label: schemaSource.fallbackLabel,
+          }
+        : null;
+
+    if (guideFallback || schemaFallback) {
+      out.push(
+        '',
+        "Try the published site URLs above first. If you can't reach the published site, use the repo copies instead:",
+      );
+      if (guideFallback) {
+        out.push(
+          `- Conversion guides & reference docs${guideFallback.label ? ` (${guideFallback.label})` : ''}: \`${guideFallback.url}/<file>\``,
+        );
+      }
+      if (schemaFallback) {
+        out.push(
+          `- Raw brew schemas${schemaFallback.label ? ` (${schemaFallback.label})` : ''}: \`${schemaFallback.url}/\``,
+        );
+      }
+      if (guideSource?.kind === 'published' && !guideFallback) {
+        out.push(
+          "- These guides are customized locally and don't match the release repo copy — if you can't reach the published site, ask me to attach the guide files before converting.",
+        );
+      }
+    } else {
+      out.push(
+        '',
+        "Try the published site URLs above first. If you can't reach the published site, ask me to attach the guide files you need before converting instead of converting from memory.",
+      );
+    }
+  } else if (guideSource?.kind === 'github') {
+    // Direct GitHub URLs — no local-folder fallback line needed.
+  } else if (guideSource?.kind === 'ask') {
+    out.push(
+      '',
+      "Ask me to attach the guide and reference files you need before converting; don't convert from memory of the 5etools format.",
+    );
+  } else {
+    out.push(
+      '',
+      'If you can\'t open these folders, convert anyway from these instructions and the 5etools format, and list the guides you couldn\'t read under "Review".',
+    );
+  }
+
   out.push(
-    '',
-    'If you can\'t open these folders, convert anyway from these instructions and the 5etools format, and list the guides you couldn\'t read under "Review".',
     '',
     '## Guides by type',
     '',
-    ...guideLines(),
+    ...guideLines(guideBaseUrl),
     '',
     'A type with no guide: follow its schema and an existing entry of that type.',
     '',

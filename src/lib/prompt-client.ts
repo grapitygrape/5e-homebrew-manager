@@ -1,28 +1,36 @@
 /**
- * lib/prompt-client.ts — gather workspace paths, scan + lint, and copy AI fix
- * or convert prompts (engine/audit/fix-prompt.ts & convert-prompt.ts) to the
- * clipboard.
+ * lib/prompt-client.ts — gather workspace paths, resolve published guide
+ * locations, scan + lint, and copy AI fix or convert prompts
+ * (engine/audit/fix-prompt.ts & convert-prompt.ts) to the clipboard.
  *
  * Shared by the Files cards and the Parser. The calls go through lib/api, so
  * they run in the desktop webview or against the dev server alike. Folder
- * paths come from Settings, resolved to absolute, so a model with file access
- * can open the guides directly; Settings failing only drops the paths.
+ * paths come from Settings, resolved to absolute; Add content also checks
+ * whether the live site's `/hbm-guides/manifest.json` matches the local guides
+ * and falls back to GitHub release copies or ask-for-files.
  */
 import {
+  fetchPublishedGuidesManifest,
   getCapabilities,
+  getLocalGuidesHash,
   getSettings,
   lintFile,
   lintText,
   readHomebrewFile,
   validateFile,
   type SettingsStatus,
+  type SettingsView,
 } from '$lib/api';
 import {
   buildConvertPrompt,
   buildFixPrompt,
+  resolveGuideSources,
   type ConvertPromptPaths,
   type FixPrompt,
+  type ManifestFetchResult,
+  type ResolvedGuideSources,
 } from '$lib/engine/audit';
+import { deployRun } from '$lib/state/deploy-run.svelte';
 import { getReposOverview, isTauri } from '$lib/tauri-bridge';
 
 export interface FixPromptSource {
@@ -42,6 +50,51 @@ export interface ConvertPromptSource {
   /** True when `file` is in the homebrew folder, so its path is known. */
   inHomebrew: boolean;
   doc: Record<string, unknown> | null;
+}
+
+export interface ConvertPromptResult {
+  text: string;
+  statusLabel: string;
+  warnings: string[];
+}
+
+// Session cache for the live site's manifest.json, keyed by
+// `(toolsUrl, deployRun.finishedId)`. Network errors expire quickly so a
+// transient blip recovers on the next copy without restarting the app.
+const ERROR_RETRY_TTL_MS = 30_000;
+let manifestCache: {
+  key: string;
+  at: number;
+  result: ManifestFetchResult;
+} | null = null;
+
+export function clearPublishedGuidesCache(): void {
+  manifestCache = null;
+}
+
+async function cachedManifestFetch(
+  toolsUrl: string,
+): Promise<ManifestFetchResult> {
+  const key = `${toolsUrl.trim().replace(/\/+$/, '')}\0${deployRun.finishedId}`;
+  const now = Date.now();
+  if (manifestCache && manifestCache.key === key) {
+    const expired =
+      manifestCache.result.state === 'error' &&
+      now - manifestCache.at >= ERROR_RETRY_TTL_MS;
+    if (!expired) return manifestCache.result;
+  }
+  let result: ManifestFetchResult;
+  try {
+    result = await fetchPublishedGuidesManifest();
+  } catch (err) {
+    result = {
+      state: 'error',
+      url: toolsUrl.trim().replace(/\/+$/, ''),
+      message: err instanceof Error ? err.message : 'Request failed',
+    };
+  }
+  manifestCache = { key, at: now, result };
+  return result;
 }
 
 /** The schema version is a nice-to-have; the desktop shell or hm-backend knows it. */
@@ -65,19 +118,64 @@ const where = (s: Status): string | undefined =>
       ? s.value
       : undefined;
 
+function pathsFromSettings(settings: SettingsView | null): ConvertPromptPaths {
+  if (!settings) return {};
+  const { status } = settings;
+  return {
+    guides: where(status.guides),
+    data: where(status.data),
+    homebrew: where(status.homebrew),
+    schema: where(status.schema),
+  };
+}
+
 /** The configured folders, absolute; empty when Settings can't be read. */
 export async function folderPaths(): Promise<ConvertPromptPaths> {
   try {
-    const { status } = await getSettings();
-    return {
-      guides: where(status.guides),
-      data: where(status.data),
-      homebrew: where(status.homebrew),
-      schema: where(status.schema),
-    };
+    return pathsFromSettings(await getSettings());
   } catch {
     return {};
   }
+}
+
+/**
+ * Resolve folder paths plus the published/GitHub/ask guide and schema sources
+ * for the Add content prompt.
+ */
+export async function publishedLocations(
+  schemaVersion: string | null,
+): Promise<{ paths: ConvertPromptPaths; resolved: ResolvedGuideSources }> {
+  const settings = await getSettings().catch(() => null);
+  const paths = pathsFromSettings(settings);
+  const toolsUrl = settings?.app.toolsUrl ?? '';
+  const utilsRepoUrl = settings?.repos.utils?.url ?? null;
+
+  const [localGuidesHash, manifestResult] = await Promise.all([
+    getLocalGuidesHash().catch(() => null),
+    cachedManifestFetch(toolsUrl),
+  ]);
+
+  const resolved = resolveGuideSources({
+    toolsUrl,
+    manifestResult,
+    localGuidesHash,
+    bundledGuidesHash:
+      typeof __BUNDLED_GUIDES_HASH__ === 'string'
+        ? __BUNDLED_GUIDES_HASH__
+        : '',
+    appVersion: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '',
+    schemaVersion,
+    utilsRepoUrl,
+  });
+
+  return {
+    paths: {
+      ...paths,
+      guideSource: resolved.guideSource,
+      schemaSource: resolved.schemaSource,
+    },
+    resolved,
+  };
 }
 
 /** Where a homebrew-folder file lives on disk, when the folder is known. */
@@ -120,14 +218,12 @@ export async function copyFixPrompt(src: FixPromptSource): Promise<FixPrompt> {
   return prompt;
 }
 
-/** Build the convert prompt and copy it. Resolves with the prompt text. */
+/** Build the convert prompt and copy it. Resolves with prompt text + source status. */
 export async function copyConvertPrompt(
   src: ConvertPromptSource,
-): Promise<string> {
-  const [paths, schemaVersion] = await Promise.all([
-    folderPaths(),
-    utilsVersion(),
-  ]);
+): Promise<ConvertPromptResult> {
+  const schemaVersion = await utilsVersion();
+  const { paths, resolved } = await publishedLocations(schemaVersion);
   const text = buildConvertPrompt({
     source: src.source,
     file: src.file,
@@ -137,5 +233,9 @@ export async function copyConvertPrompt(
     schemaVersion,
   });
   await navigator.clipboard.writeText(text);
-  return text;
+  return {
+    text,
+    statusLabel: resolved.statusLabel,
+    warnings: resolved.warnings,
+  };
 }

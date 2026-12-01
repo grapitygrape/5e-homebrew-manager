@@ -15,7 +15,7 @@ explains how that works.
 
 ## Install
 
-1. In the manager, set **Settings → Deployment → Foundry Data folder** and save.
+1. In the manager, add an install under **Settings → Foundry installs** with its data folder and save. Each install is deployed and checked on its own.
    The manager copies the module into `Data/modules/foundry-homebrew-bridge`, and
    recopies it whenever it changes. **Deploy bridge** does it on demand.
 2. In Foundry, enable the module in your world and reload.
@@ -36,7 +36,7 @@ A GM must be logged in to the world. The module connects to the desktop app
 When it's connected, the manager's Files page shows a green
 **Foundry: &lt;world&gt;** badge.
 
-The manager only accepts worlds listed in its **Settings → Foundry URL**. If it
+The manager only accepts worlds listed in its **Settings → Foundry installs**. If it
 refuses one, click **Allow &lt;origin&gt;** next to the badge.
 
 ## Settings

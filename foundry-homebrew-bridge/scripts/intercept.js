@@ -113,9 +113,7 @@ export function registerInterceptor() {
 
 /** Run swapBeforeCreate ahead of every Item's own _preCreate, on the creating client. */
 function wrapPreCreate() {
-  const proto = CONFIG.Item.documentClass.prototype;
-  const base = proto._preCreate;
-  proto._preCreate = async function (data, options, user) {
+  async function swapThenCreate(wrapped, data, options, user) {
     if (user?.id === game.user.id) {
       // A bug here must not stop anyone adding an item.
       try {
@@ -124,7 +122,26 @@ function wrapPreCreate() {
         console.error(`${FLAG} | import swap failed`, err);
       }
     }
-    return base.call(this, data, options, user);
+    return wrapped(data, options, user);
+  }
+
+  // Through libWrapper when present, so modules like DAE that wrap the same
+  // method get a defined order and no conflict warning. MIXED, not WRAPPER:
+  // wrapped is only called after an await.
+  if (game.modules.get('lib-wrapper')?.active && typeof libWrapper === 'function') {
+    libWrapper.register(
+      FLAG,
+      'CONFIG.Item.documentClass.prototype._preCreate',
+      swapThenCreate,
+      'MIXED',
+    );
+    return;
+  }
+
+  const proto = CONFIG.Item.documentClass.prototype;
+  const base = proto._preCreate;
+  proto._preCreate = function (data, options, user) {
+    return swapThenCreate.call(this, (...args) => base.apply(this, args), data, options, user);
   };
 }
 

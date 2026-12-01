@@ -22,6 +22,9 @@ export {
   loadAppSettings,
   parseUrlList,
   trimBaseUrl,
+  foundryUrls,
+  legacyFoundryInstalls,
+  cleanFoundryInstalls,
   resolveStoredConfig,
   resolveStoredAppSettings,
   mergeStoredConfig,
@@ -29,6 +32,7 @@ export {
 } from './config.ts';
 export type {
   AppSettings,
+  FoundryInstall,
   StoredConfig,
   SourceRepo,
   SourceRepoId,
