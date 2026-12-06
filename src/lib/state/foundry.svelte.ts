@@ -24,15 +24,15 @@ import {
   sendNeptuniumSettings,
   sendRulesToFoundry,
   type FoundryStatus,
-} from '$lib/api';
+} from '#lib/api/index.ts';
 import {
   rulesToSync,
   worldsNeedingRules,
-} from '$lib/engine/foundry/replacements.ts';
+} from '#lib/engine/foundry/replacements.ts';
 import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
-} from '$lib/engine/foundry/types.ts';
+} from '#lib/engine/foundry/types.ts';
 
 export type BridgeStatus = FoundryStatus;
 

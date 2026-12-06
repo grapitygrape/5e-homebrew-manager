@@ -17,7 +17,7 @@ import {
   neptuniumSettingsFromConfig,
   type BridgeTransport,
   type CheckResponse,
-} from '$lib/services/foundry-check-service';
+} from '#lib/services/foundry-check-service.ts';
 import type {
   BridgeClientInfo,
   BridgeResult,
@@ -26,7 +26,7 @@ import type {
   ScanRule,
   ScanScope,
   WorldBlocklistRule,
-} from '$lib/engine/foundry/types.ts';
+} from '#lib/engine/foundry/types.ts';
 
 export type { CheckResponse };
 

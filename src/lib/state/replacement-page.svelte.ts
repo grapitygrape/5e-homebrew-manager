@@ -3,15 +3,15 @@
  * for the Replace Content view (`/replacement`).
  */
 import { goto } from '$app/navigation';
-import type { BannerState } from '$lib/ui/Banner.svelte';
+import type { BannerState } from '#lib/ui/Banner.svelte';
 import {
   buildBlockedIndex,
   isRowBlocked,
   EMPTY_BLOCKED_INDEX,
-} from '$lib/components/replacement/blocked.ts';
-import { loadBlockEntries } from '$lib/components/replacement/load-block-entries.ts';
-import type { BlocklistEntry } from '$lib/engine/blocklist';
-import { propLabel } from '$lib/engine/blocklist';
+} from '#lib/components/replacement/blocked.ts';
+import { loadBlockEntries } from '#lib/components/replacement/load-block-entries.ts';
+import type { BlocklistEntry } from '#lib/engine/blocklist/index.ts';
+import { propLabel } from '#lib/engine/blocklist/index.ts';
 import {
   buildManualRow,
   diffSuggestions,
@@ -27,7 +27,7 @@ import {
   suggestionPairKey,
   unmappedDuplicates,
   unpackUid,
-} from '$lib/engine/supersession';
+} from '#lib/engine/supersession/index.ts';
 import type {
   Duplicate,
   LoadedOverride,
@@ -36,8 +36,8 @@ import type {
   ReviewItem,
   Suggestion,
   SupersessionRow,
-} from '$lib/engine/supersession';
-import type { PickedEntity } from '$lib/state/supersessions.svelte.ts';
+} from '#lib/engine/supersession/index.ts';
+import type { PickedEntity } from '#lib/state/supersessions.svelte.ts';
 import {
   doc,
   loadDocument,
@@ -45,10 +45,10 @@ import {
   resetPicker,
   saveDocument,
   suggestions,
-} from '$lib/state/supersessions.svelte.ts';
-import { resyncRules } from '$lib/state/foundry.svelte.ts';
-import { formatNumber, plural } from '$lib/util';
-import { deploySupersessions, scanReplacementMarkers } from '$lib/api';
+} from '#lib/state/supersessions.svelte.ts';
+import { resyncRules } from '#lib/state/foundry.svelte.ts';
+import { formatNumber, plural } from '#lib/util.ts';
+import { deploySupersessions, scanReplacementMarkers } from '#lib/api/index.ts';
 
 /** Shares the type select; the `!` keeps it from colliding with a prop. */
 export const WARNINGS_FILTER = '!warnings';

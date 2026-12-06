@@ -8,8 +8,8 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { command } from '$lib/server/backend';
-import { neptuniumSettingsFromConfig } from '$lib/services/foundry-check-service';
+import { command } from '#lib/server/backend.ts';
+import { neptuniumSettingsFromConfig } from '#lib/services/foundry-check-service.ts';
 
 export const POST: RequestHandler = async ({ request }) => {
   const body = (await request.json().catch(() => null)) as {

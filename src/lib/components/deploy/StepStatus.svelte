@@ -4,7 +4,7 @@
   "for information" state, in the same box.
 -->
 <script lang="ts" module>
-  import type { StepState } from '$lib/services/deploy-progress';
+  import type { StepState } from '#lib/services/deploy-progress.ts';
 
   export const STEP_LABELS: Record<StepState, string> = {
     pending: 'Waiting',

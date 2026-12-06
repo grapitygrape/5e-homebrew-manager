@@ -5,10 +5,10 @@
   Shortcuts popover.
 -->
 <script lang="ts">
-  import type { ParserController } from '$lib/state/parser-controller.svelte';
-  import Badge from '$lib/ui/Badge.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
+  import type { ParserController } from '#lib/state/parser-controller.svelte.ts';
+  import Badge from '#lib/ui/Badge.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
 
   let { ctl }: { ctl: ParserController } = $props();
 

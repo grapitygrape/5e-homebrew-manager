@@ -50,15 +50,15 @@ import {
   type DocumentKind,
   type SchemaIssue,
   type SchemaValidator,
-} from '$lib/engine/audit';
-import { renderEntry } from '$lib/engine/render';
-import type { Entry } from '$lib/engine/types';
-import { errorText, escapeHtml, formatFolderOutcome } from '$lib/util';
-import { loadSchemaValidator } from '$lib/schema-validator-client';
+} from '#lib/engine/audit/index.ts';
+import { renderEntry } from '#lib/engine/render/index.ts';
+import type { Entry } from '#lib/engine/types.ts';
+import { errorText, escapeHtml, formatFolderOutcome } from '#lib/util.ts';
+import { loadSchemaValidator } from '#lib/schema-validator-client.ts';
 import {
   schemaCompletionSource,
   wrapInTag,
-} from '$lib/editor/schema-completion';
+} from '#lib/editor/schema-completion.ts';
 import {
   entityHighlight,
   issueLineDecorations,
@@ -68,7 +68,7 @@ import {
   parserTheme,
   tagHighlight,
   type MarkRange,
-} from '$lib/editor/parser-cm';
+} from '#lib/editor/parser-cm.ts';
 import {
   createHomebrewFile,
   deployHomebrew,
@@ -80,8 +80,8 @@ import {
   saveHomebrewFile,
   toEntitySchema,
   validateFile,
-} from '$lib/api';
-import { copyConvertPrompt, copyFixPrompt } from '$lib/prompt-client';
+} from '#lib/api/index.ts';
+import { copyConvertPrompt, copyFixPrompt } from '#lib/prompt-client.ts';
 
 /** A schema issue located in the editor text. */
 export interface LocatedIssue {

@@ -16,14 +16,14 @@ import {
   typeLabelFor,
   withNameSet,
   BARE_SCHEMA,
-} from '$lib/engine/audit';
+} from '#lib/engine/audit/index.ts';
 import type {
   GuideSchema,
   TypeSchema,
   SchemaMap,
   EntitySchema,
-} from '$lib/engine/audit';
-import type { ArrayProp } from '$lib/engine';
+} from '#lib/engine/audit/index.ts';
+import type { ArrayProp } from '#lib/engine/index.ts';
 
 const schemasCache = cachedResource<SchemaMap>(() =>
   getDataSource().getSchemas(),

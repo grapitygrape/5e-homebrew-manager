@@ -3,12 +3,12 @@
  */
 import { describe, it, expect } from 'vitest';
 import { render } from 'svelte/server';
-import type { CheckResponse } from '$lib/api';
+import type { CheckResponse } from '#lib/api/index.ts';
 import {
   BRIDGE_FEATURES,
   type FoundryMatch,
   type ReportRow,
-} from '$lib/engine/foundry/types.ts';
+} from '#lib/engine/foundry/types.ts';
 import FoundryReportModal from './FoundryReportModal.svelte';
 import FoundryReportRow from './FoundryReportRow.svelte';
 

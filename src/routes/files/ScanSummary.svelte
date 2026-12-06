@@ -3,13 +3,13 @@
   Shared by Manage files and Add a homebrew file so both read the same.
 -->
 <script lang="ts" module>
-  import type { DocumentValidation } from '$lib/api';
+  import type { DocumentValidation } from '#lib/api/index.ts';
 
   export type Scan = DocumentValidation['totals'] | { error: string };
 </script>
 
 <script lang="ts">
-  import StatusText from '$lib/ui/StatusText.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
 
   let { scan: s }: { scan: Scan } = $props();
 </script>

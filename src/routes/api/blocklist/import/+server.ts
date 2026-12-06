@@ -6,7 +6,7 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { diagnoseImport } from '$lib/services/blocklist-service';
+import { diagnoseImport } from '#lib/services/blocklist-service.ts';
 
 export const POST: RequestHandler = async ({ request }) => {
   let body: unknown;

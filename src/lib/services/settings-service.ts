@@ -8,7 +8,7 @@
  *   (config-store on Node, hbm-config.json via lib/fs in the desktop shell),
  *   and drops the DataSource and its caches so the change applies at once.
  */
-import { fs, path } from '$lib/fs';
+import { fs, path } from '#lib/fs/index.ts';
 import {
   SOURCE_REPOS,
   cleanFoundryInstalls,
@@ -17,7 +17,7 @@ import {
   parseSourceInput,
   parseUrlList,
   trimBaseUrl,
-} from '$lib/data';
+} from '#lib/data/index.ts';
 import type {
   AppSettings,
   DataSourceConfig,
@@ -26,7 +26,7 @@ import type {
   SourceRepo,
   SourceRepoId,
   SourceRepos,
-} from '$lib/data';
+} from '#lib/data/index.ts';
 import { configProvider } from './config';
 import { resetDataSource } from './datasource';
 import { setupCompleted, setupDraft } from './setup-service';

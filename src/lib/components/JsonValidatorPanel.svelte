@@ -4,19 +4,19 @@
   and engine.translateEntity.
 -->
 <script lang="ts">
-  import type { EntitySchema } from '$lib/engine/audit';
-  import { errorText, escapeHtml } from '$lib/util';
+  import type { EntitySchema } from '#lib/engine/audit/index.ts';
+  import { errorText, escapeHtml } from '#lib/util.ts';
   import {
     buildValidationResult,
     renderEntityPreview,
     sampleValidatorJson,
     validationSummaryText,
     type ValidatorResult,
-  } from '$lib/validate-json';
-  import Button from '$lib/ui/Button.svelte';
-  import TextareaInput from '$lib/ui/TextareaInput.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
+  } from '#lib/validate-json.ts';
+  import Button from '#lib/ui/Button.svelte';
+  import TextareaInput from '#lib/ui/TextareaInput.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
 
   let {
     schema,

@@ -3,12 +3,12 @@
   per-repo sync progress rows, and the Download / update all trigger.
 -->
 <script lang="ts">
-  import Badge from '$lib/ui/Badge.svelte';
-  import Bar from '$lib/ui/Bar.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import { openExternalTarget, type SetupDraft } from '$lib/api';
-  import { zipUrl, type SetupPage } from '$lib/state/setup-page.svelte.ts';
+  import Badge from '#lib/ui/Badge.svelte';
+  import Bar from '#lib/ui/Bar.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import { openExternalTarget, type SetupDraft } from '#lib/api/index.ts';
+  import { zipUrl, type SetupPage } from '#lib/state/setup-page.svelte.ts';
 
   interface Props {
     page: SetupPage;

@@ -7,8 +7,8 @@
  *   Prepare has moved 5etools-utils, the lists can be brought up to date
  *   without a terminal. Rendering lives in engine/audit/guide-enums.ts.
  */
-import { fs, path } from '$lib/fs';
-import { regenerateGuideLists } from '$lib/engine/audit';
+import { fs, path } from '#lib/fs/index.ts';
+import { regenerateGuideLists } from '#lib/engine/audit/index.ts';
 import { getDataSource } from './datasource';
 import { getSchemasCached } from './schema-service';
 import { configProvider } from './config';

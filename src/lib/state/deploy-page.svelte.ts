@@ -8,15 +8,15 @@
  * outlast the page; this class reads them. One instance per visit to the page.
  */
 import { tick } from 'svelte';
-import type { BannerState } from '$lib/ui/Banner.svelte';
-import { deployRun, startPipelineRun } from '$lib/state/deploy-run.svelte.ts';
-import { errorText } from '$lib/util';
-import { canAutoPublish } from '$lib/services/release-checks';
+import type { BannerState } from '#lib/ui/Banner.svelte';
+import { deployRun, startPipelineRun } from '#lib/state/deploy-run.svelte.ts';
+import { errorText } from '#lib/util.ts';
+import { canAutoPublish } from '#lib/services/release-checks.ts';
 import {
   regenerateGuideLists,
   reviewRelease,
   type ReleaseReview,
-} from '$lib/api/release';
+} from '#lib/api/release.ts';
 import {
   isTauri,
   getCapabilities,
@@ -37,7 +37,7 @@ import {
   type LastDeployRun,
   type DeployScript,
   type DeployScriptKind,
-} from '$lib/tauri-bridge';
+} from '#lib/tauri-bridge.ts';
 
 export type ScriptDraft = {
   id: string | null;

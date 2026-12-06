@@ -1,11 +1,11 @@
 import { json } from '@sveltejs/kit';
-import { apiHandler, badRequest, parseJsonObject } from '$lib/server/http';
+import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
 import {
   checkIndex,
   resolveMismatch,
   type MismatchAction,
-} from '$lib/services/homebrew-index';
-import { errorText } from '$lib/util';
+} from '#lib/services/homebrew-index.ts';
+import { errorText } from '#lib/util.ts';
 
 const ACTIONS: MismatchAction[] = ['keep', 'unused', 'restore', 'drop'];
 

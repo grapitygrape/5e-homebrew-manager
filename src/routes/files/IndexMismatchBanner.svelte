@@ -6,17 +6,17 @@
 -->
 <script lang="ts">
   import { invalidateAll } from '$app/navigation';
-  import { forget } from '$lib/state/page-cache.svelte.ts';
-  import { BusySet } from '$lib/state/busy-set.svelte.ts';
-  import { errorText } from '$lib/util';
+  import { forget } from '#lib/state/page-cache.svelte.ts';
+  import { BusySet } from '#lib/state/busy-set.svelte.ts';
+  import { errorText } from '#lib/util.ts';
   import {
     resolveIndexMismatch,
     type IndexMismatch,
     type MismatchAction,
-  } from '$lib/api';
-  import Banner from '$lib/ui/Banner.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
+  } from '#lib/api/index.ts';
+  import Banner from '#lib/ui/Banner.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
 
   let { index }: { index: IndexMismatch | null } = $props();
 

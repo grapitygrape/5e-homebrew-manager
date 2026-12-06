@@ -10,17 +10,17 @@
  *   the other services and dropped by resetDataSource().
  */
 import { cachedResource, getDataSource } from './datasource';
-import { OFFICIAL_SOURCES } from '$lib/data';
+import { OFFICIAL_SOURCES } from '#lib/data/index.ts';
 import {
   createLinkIndex,
   indexEntity,
   indexHomebrewMeta,
   indexSourceEditions,
   indexSpecificVariants,
-} from '$lib/engine/audit';
+} from '#lib/engine/audit/index.ts';
 import { getSchemasCached } from './schema-service';
-import type { LinkIndex } from '$lib/engine/audit';
-import type { Entity } from '$lib/engine/types';
+import type { LinkIndex } from '#lib/engine/audit/index.ts';
+import type { Entity } from '#lib/engine/types.ts';
 
 async function buildIndex(): Promise<LinkIndex> {
   const ds = getDataSource();

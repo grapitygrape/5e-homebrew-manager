@@ -14,7 +14,7 @@
  * The "Neptunium settings in Foundry" module (deploy-modules/foundry-neptunium)
  * turns this on and off; it changes nothing on the site.
  */
-import type { AppSettings, StoredConfig } from '$lib/data';
+import type { AppSettings, StoredConfig } from '#lib/data/index.ts';
 
 export const NEPTUNIUM_MODULE_ID = 'foundry-neptunium';
 

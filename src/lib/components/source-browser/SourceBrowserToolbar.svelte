@@ -5,9 +5,9 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import SearchInput from '$lib/ui/SearchInput.svelte';
-  import SelectInput from '$lib/ui/SelectInput.svelte';
-  import { formatNumber } from '$lib/util';
+  import SearchInput from '#lib/ui/SearchInput.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
+  import { formatNumber } from '#lib/util.ts';
   import {
     sortArrow,
     type CategoryOption,

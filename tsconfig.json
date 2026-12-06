@@ -1,8 +1,14 @@
 {
-  // Extends SvelteKit's generated config (paths, $lib alias, svelte types).
-  // Run `npm run sync` once to generate ./.svelte-kit/tsconfig.json.
-  "extends": "./.svelte-kit/tsconfig.json",
+  // Extends SvelteKit's generated config (svelte types, $app modules). #lib is
+  // package.json "imports", which TypeScript reads itself.
+  // `npm run sync` writes it to node_modules/$app/tsconfig.json.
+  "extends": "$app/tsconfig",
+  "include": ["src", "test", "*"],
+  "exclude": ["src/service-worker"],
   "compilerOptions": {
+    // SvelteKit 3's base turns this on; the plain-JS injected scripts were
+    // never type-checked, so keep it off.
+    "checkJs": false,
     "strict": true,
     "moduleResolution": "bundler",
     "module": "esnext",

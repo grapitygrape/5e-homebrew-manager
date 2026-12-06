@@ -18,21 +18,21 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import View from '$lib/ui/View.svelte';
-  import ViewHeader from '$lib/ui/ViewHeader.svelte';
-  import Badge from '$lib/ui/Badge.svelte';
-  import Banner from '$lib/ui/Banner.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import RowCard from '$lib/ui/RowCard.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
-  import TextareaInput from '$lib/ui/TextareaInput.svelte';
-  import { errorText } from '$lib/util';
+  import View from '#lib/ui/View.svelte';
+  import ViewHeader from '#lib/ui/ViewHeader.svelte';
+  import Badge from '#lib/ui/Badge.svelte';
+  import Banner from '#lib/ui/Banner.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import RowCard from '#lib/ui/RowCard.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import TextareaInput from '#lib/ui/TextareaInput.svelte';
+  import { errorText } from '#lib/util.ts';
   import {
     labelProblem,
     moduleCards,
     optionGroups,
-  } from '$lib/services/customize-cards';
+  } from '#lib/services/customize-cards.ts';
   import {
     isTauri,
     getCapabilities,
@@ -43,7 +43,7 @@
     type DeployModule,
     type DeployModuleOption,
     type ModuleOptionValue,
-  } from '$lib/tauri-bridge';
+  } from '#lib/tauri-bridge.ts';
 
   let desktop = $state(false);
   let modules = $state<DeployModule[]>([]);

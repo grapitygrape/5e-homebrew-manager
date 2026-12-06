@@ -6,7 +6,7 @@
  * replacements.js); this side only says what to look for and lays out what
  * came back.
  */
-import type { SupersessionRow } from '$lib/engine/supersession';
+import type { SupersessionRow } from '#lib/engine/supersession/index.ts';
 import { BRIDGE_FEATURES } from './types.ts';
 import type {
   BridgeClientInfo,

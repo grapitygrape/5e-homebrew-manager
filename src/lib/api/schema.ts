@@ -1,13 +1,13 @@
 import { getJson, rpc } from './transport';
-import * as schemaService from '$lib/services/schema-service';
+import * as schemaService from '#lib/services/schema-service.ts';
 import {
   withNameSet,
   type EntitySchema,
   type GuideSchema,
   type SchemaMap,
   type TypeSchema,
-} from '$lib/engine/audit';
-import type { ArrayProp } from '$lib/engine';
+} from '#lib/engine/audit/index.ts';
+import type { ArrayProp } from '#lib/engine/index.ts';
 
 export interface SchemaTypeListing {
   type: string;

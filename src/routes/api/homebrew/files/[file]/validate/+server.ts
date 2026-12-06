@@ -1,8 +1,8 @@
 import { json } from '@sveltejs/kit';
-import { apiHandler, boolQueryParam, notFound } from '$lib/server/http';
-import { getDataSource } from '$lib/services/datasource';
-import { validateDocument } from '$lib/services/validate-service';
-import { errorText } from '$lib/util';
+import { apiHandler, boolQueryParam, notFound } from '#lib/server/http.ts';
+import { getDataSource } from '#lib/services/datasource.ts';
+import { validateDocument } from '#lib/services/validate-service.ts';
+import { errorText } from '#lib/util.ts';
 
 export const POST = apiHandler(async ({ params, url }) => {
   const file = params.file ?? '';

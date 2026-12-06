@@ -12,12 +12,12 @@
  *     gains required fields, `buildShopBook` is the single place to fix.
  *   - Ordering follows the caller's file list so a re-export diffs cleanly.
  */
-import { buildShopBook } from '$lib/engine';
+import { buildShopBook } from '#lib/engine/index.ts';
 import type {
   ShopBookChapter,
   ShopBookDoc,
   ShopBookOptions,
-} from '$lib/engine';
+} from '#lib/engine/index.ts';
 import { configProvider } from './config';
 import { listShops, openShop } from './shop-service';
 

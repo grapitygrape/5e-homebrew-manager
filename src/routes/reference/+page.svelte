@@ -7,15 +7,15 @@
 -->
 <script lang="ts">
   import type { PageProps } from './$types';
-  import { sampleValidatorJson } from '$lib/validate-json';
-  import { errorText } from '$lib/util';
-  import JsonValidatorPanel from '$lib/components/JsonValidatorPanel.svelte';
-  import Badge from '$lib/ui/Badge.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
-  import type { EntitySchema } from '$lib/engine/audit';
-  import { getTypeSchema, toEntitySchema } from '$lib/api';
+  import { sampleValidatorJson } from '#lib/validate-json.ts';
+  import { errorText } from '#lib/util.ts';
+  import JsonValidatorPanel from '#lib/components/JsonValidatorPanel.svelte';
+  import Badge from '#lib/ui/Badge.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import type { EntitySchema } from '#lib/engine/audit/index.ts';
+  import { getTypeSchema, toEntitySchema } from '#lib/api/index.ts';
 
   let { data }: PageProps = $props();
 

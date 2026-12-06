@@ -53,6 +53,8 @@ export const ENTRY_ROOT = 'entry.json';
 const ENTRY_ARRAY_ID = 'hbm-entry-array.json';
 const MAX_ISSUES = 500;
 const DATE_RE = /^\d\d\d\d-\d\d-\d\d$/;
+// Same base as 5etools-utils' TestJson, which gives every schema an absolute $id.
+const SCHEMA_BASE = 'x-5etools-schema://local/';
 
 /**
  * Which schema a pasted document is for. A brew file has `_meta` or a known
@@ -109,8 +111,26 @@ export function createSchemaValidator(loaded: SchemaMap): SchemaValidator {
       items: { $ref: ENTRY_ROOT },
     },
   };
-  for (const [rel, schema] of Object.entries(all))
-    if (schema && typeof schema === 'object') ajv.addSchema(schema, rel);
+  // The schemas' own ids are bare file names ("spells.json" in spells/), so
+  // several files share one (fluff-index.json), and a "../" ref can't be
+  // resolved from them. Like 5etools-utils' TestJson, give ajv an absolute $id
+  // from each file's path, and add it under its file URL too, since a ref names
+  // the file (bestiary/foundry.json) while its id may not (foundry-bestiary.json).
+  // The walker asks for a schema by its path or its own id, so it's added under
+  // both; a shared id stays with the first file, as in createSchemaIndex.
+  const keys = new Set(Object.keys(all));
+  for (const [rel, schema] of Object.entries(all)) {
+    if (!schema || typeof schema !== 'object') continue;
+    const fileUrl = new URL(rel, SCHEMA_BASE).href;
+    const ownId = typeof schema.$id === 'string' ? schema.$id : null;
+    const copy = { ...schema, $id: new URL(ownId ?? rel, fileUrl).href };
+    ajv.addSchema(copy, rel);
+    if (copy.$id !== fileUrl) ajv.addSchema(copy, fileUrl);
+    if (ownId && !keys.has(ownId)) {
+      keys.add(ownId);
+      ajv.addSchema(copy, ownId);
+    }
+  }
   // Remote refs (Plutonium scene schemas) aren't on disk; accept anything there.
   for (const [url, defs] of remoteRefs(all))
     if (!ajv.getSchema(url))

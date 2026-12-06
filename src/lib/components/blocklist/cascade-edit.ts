@@ -3,19 +3,19 @@
  * (subclasses, race variants, derived items, cards, summons) when the user
  * agrees. Every place that adds or removes a rule goes through here.
  */
-import { getBlocklistChildren } from '$lib/api';
+import { getBlocklistChildren } from '#lib/api/index.ts';
 import {
   applyCascade,
   cascadeCandidates,
   describeChildSummary,
   describeTargetLabel,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 import type {
   BlocklistEntry,
   CascadeMode,
   IndexedEntity,
   TargetRuleSpec,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 import type { ConfirmCascade } from './blocklist-model.ts';
 
 export interface CascadeEditResult {

@@ -5,7 +5,7 @@
  * The layout checks at startup, after each Prepare and on navigation; the
  * Files view sets it from its own listing so the badge matches what it shows.
  */
-import { getIndexMismatch, type IndexMismatch } from '$lib/api';
+import { getIndexMismatch, type IndexMismatch } from '#lib/api/index.ts';
 
 export const indexMismatch = $state({ count: 0 });
 

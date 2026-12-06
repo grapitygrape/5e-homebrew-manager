@@ -4,7 +4,7 @@
  */
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { runAudit } from '$lib/services/audit-service';
+import { runAudit } from '#lib/services/audit-service.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   const refresh = url.searchParams.get('refresh');

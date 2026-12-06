@@ -7,8 +7,8 @@
   bindable so the caller can keep it between openings.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import TextareaInput from '$lib/ui/TextareaInput.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import TextareaInput from '#lib/ui/TextareaInput.svelte';
 
   interface Props {
     title: string;

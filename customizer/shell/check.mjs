@@ -90,8 +90,14 @@ for (const page of pages) for (const width of widths) {
 	// Wait for the page, then for its list if it has one, instead of a fixed delay per page.
 	await sleep(200);
 	await until(`document.readyState === "complete"`, 15000);
-	if (await evaluate(`!!document.querySelector(".list--stats")`).catch(() => false)
-		&& !await until(`document.querySelectorAll(".list--stats > *").length > 0`, 15000)) problems.push("list never loaded");
+	// A list whose sources are all blocklisted stays empty and says so (upstream's
+	// getAllContentBlocklistedHtml), which is a loaded page, not a fault.
+	const allBlocked = `[...document.querySelectorAll(".initial-message")].some(el => el.querySelector('a[href="blocklist.html"]'))`;
+	let note = "";
+	if (await evaluate(`!!document.querySelector(".list--stats")`).catch(() => false)) {
+		if (!await until(`document.querySelectorAll(".list--stats > *").length > 0 || ${allBlocked}`, 15000)) problems.push("list never loaded");
+		else if (await evaluate(`document.querySelectorAll(".list--stats > *").length === 0`).catch(() => false)) note = " (all content blocklisted)";
+	}
 	await sleep(settle);
 	const {result} = await s("Runtime.evaluate", {expression: measure, returnByValue: true});
 	const m = JSON.parse(result.result.value);
@@ -102,7 +108,7 @@ for (const page of pages) for (const width of widths) {
 	}
 	const uniq = [...new Set(problems)];
 	if (uniq.length) failures++;
-	console.log(`${uniq.length ? "FAIL" : "ok  "} ${page} @${width} rows=${m.rows}${uniq.length ? "\n     " + uniq.slice(0, 6).join("\n     ") : ""}`);
+	console.log(`${uniq.length ? "FAIL" : "ok  "} ${page} @${width} rows=${m.rows}${note}${uniq.length ? "\n     " + uniq.slice(0, 6).join("\n     ") : ""}`);
 }
 // Click-through checks. These cover behaviour the shell could break without any error.
 const shot = async name => {

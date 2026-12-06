@@ -16,12 +16,12 @@
  *   sets the world's blocklist directly. A site's homebrew/ index lists files
  *   the site should load and is managed elsewhere (homebrew-library.ts).
  */
-import { fs, path } from '$lib/fs';
-import { IGNORED_HOMEBREW, type AppSettings } from '$lib/data';
-import { foundryDataRelative } from '$lib/engine/foundry/neptunium-settings.ts';
+import { fs, path } from '#lib/fs/index.ts';
+import { IGNORED_HOMEBREW, type AppSettings } from '#lib/data/index.ts';
+import { foundryDataRelative } from '#lib/engine/foundry/neptunium-settings.ts';
 import { configProvider } from './config';
-import { priceDocument } from '$lib/engine/item-prices.ts';
-import type { ItemPrice } from '$lib/engine/item-prices.ts';
+import { priceDocument } from '#lib/engine/item-prices.ts';
+import type { ItemPrice } from '#lib/engine/item-prices.ts';
 import { loadItemPrices } from './item-prices-service';
 
 export interface DeployDestination {

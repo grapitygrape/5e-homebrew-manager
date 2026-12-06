@@ -73,7 +73,7 @@
 :root.ve-night-mode {
   --shell-color-page: oklch(19% 0.006 260deg);
   --shell-image-page: url("../watercolor-dark.webp");
-  --shell-color-surface: oklch(22.3% 0.0013 17); /* oklch(23% 0.004 60deg);*/
+  --shell-color-surface: oklch(22.3% 0.0013 17deg); /* oklch(23% 0.004 60deg); */
   --shell-color-surface-raised: oklch(28% 0.005 60deg);
   --shell-color-bar: oklch(24% 0.005 60deg);
   --shell-color-bar-text: oklch(90% 0.01 80deg);

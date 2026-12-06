@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+import nodeAdapter from '@sveltejs/adapter-node';
+import staticAdapter from '@sveltejs/adapter-static';
 import { defineConfig } from 'vitest/config';
 import { hashGuidesFiles } from './src/lib/engine/audit/published-guides.ts';
 
@@ -80,23 +83,47 @@ const isUnwatched = (file: string): boolean => {
 // just costs CPU. If HBM_POLL=1 fixes your HMR, the cause was event delivery.
 const poll = process.env.HBM_POLL === '1';
 
+// SvelteKit config (SvelteKit 3 takes it here; svelte.config.js is no longer read).
+//
+// Two builds, picked per run:
+//   - Web (`npm run build`): adapter-node. The server routes stay so the
+//     manager can be reached from other machines on the LAN, and the Foundry
+//     bridge runs in SvelteKit.
+//   - Desktop (`npm run tauri:build`): adapter-static as a single-page app.
+//     Pages load through lib/api, which calls Tauri commands, so no server is
+//     needed. Nothing is prerendered, and SvelteKit renders the fallback page
+//     with SSR off. Tauri serves index.html for any path it can't find, so
+//     deep links work.
+//
+// The Tauri CLI sets TAURI_ENV_PLATFORM for its beforeBuildCommand. To try the
+// desktop build without Tauri, set it yourself before `npm run build`.
+const desktop = Boolean(process.env.TAURI_ENV_PLATFORM);
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __BUNDLED_GUIDES_HASH__: JSON.stringify(bundledGuidesHash),
   },
-  plugins: [sveltekit(), watchDiagnostics()],
+  plugins: [
+    sveltekit({
+      preprocess: vitePreprocess(),
+      adapter: desktop
+        ? staticAdapter({ fallback: 'index.html' })
+        : nodeAdapter(),
+    }),
+    watchDiagnostics(),
+  ],
   server: {
     watch: {
       ignored: [isUnwatched],
       ...(poll ? { usePolling: true, interval: 300 } : {}),
     },
   },
-  css: {
+  dev: {
     // Source maps make the browser point at app.css / the real <style> block
     // instead of an injected blob, so you can confirm a hot update actually
     // landed rather than guessing from the rendered result.
-    devSourcemap: true,
+    sourcemap: { js: true, css: true },
   },
   test: {
     include: ['src/**/*.{test,spec}.{js,ts}', 'scripts/**/*.test.ts'],

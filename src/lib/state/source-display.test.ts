@@ -18,7 +18,7 @@ const DISPLAYS: Record<
 const resolveSources = vi.fn(async (ids: string[]) =>
   Object.fromEntries(ids.map((id) => [id, DISPLAYS[id] ?? null])),
 );
-vi.mock('$lib/api', () => ({ resolveSources }));
+vi.mock('#lib/api/index.ts', () => ({ resolveSources }));
 
 const { sourceDisplay, resetSourceDisplay } =
   await import('./source-display.svelte.ts');

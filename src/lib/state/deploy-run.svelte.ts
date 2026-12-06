@@ -17,16 +17,16 @@ import {
   failProgress,
   startProgress,
   type DeployProgress,
-} from '$lib/services/deploy-progress';
+} from '#lib/services/deploy-progress.ts';
 import {
   onPipelineEvent,
   runPipeline,
   type PipelineAction,
   type PipelineEvent,
   type PipelineSummary,
-} from '$lib/tauri-bridge';
-import type { BannerState } from '$lib/ui/Banner.svelte';
-import { errorText } from '$lib/util';
+} from '#lib/tauri-bridge.ts';
+import type { BannerState } from '#lib/ui/Banner.svelte';
+import { errorText } from '#lib/util.ts';
 
 /** How the last run ended, for the sidebar card until it's dismissed. */
 export interface RunOutcome extends BannerState {

@@ -14,7 +14,7 @@ import {
   readLibraryFile,
   repoDir,
   retireFromLiveFolders,
-} from '$lib/services/homebrew-library';
+} from '#lib/services/homebrew-library.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   let dir: string;

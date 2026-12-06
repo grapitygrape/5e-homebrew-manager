@@ -1,11 +1,11 @@
-import { entryKey, propLabel } from '$lib/engine/blocklist';
+import { entryKey, propLabel } from '#lib/engine/blocklist/index.ts';
 import type {
   BlocklistEntry,
   CascadeMode,
   IndexedEntity,
-} from '$lib/engine/blocklist';
-import type { RowTone, SourceSummary } from '$lib/components/source-browser.ts';
-import type { BannerState, BannerTone } from '$lib/ui/Banner.svelte';
+} from '#lib/engine/blocklist/index.ts';
+import type { RowTone, SourceSummary } from '#lib/components/source-browser.ts';
+import type { BannerState, BannerTone } from '#lib/ui/Banner.svelte';
 
 export type BlocklistBannerTone = BannerTone;
 

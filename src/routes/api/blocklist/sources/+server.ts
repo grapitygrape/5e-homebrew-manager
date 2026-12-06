@@ -9,7 +9,7 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { listSources } from '$lib/services/content-index-service';
+import { listSources } from '#lib/services/content-index-service.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   try {

@@ -1,7 +1,7 @@
 /** lib/api/fonts.ts — load the data folder's fonts into the app's pages. */
 import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from './tauri-core';
-import { loadDataFonts } from '$lib/data-fonts';
+import { loadDataFonts } from '#lib/data-fonts.ts';
 
 async function readOverHttp(file: string): Promise<ArrayBuffer | null> {
   const res = await fetch(`/api/data-font/${encodeURIComponent(file)}`);

@@ -4,9 +4,9 @@
  * from a 5etools "Export list" file, with `name` as the fallback name.
  */
 import { json } from '@sveltejs/kit';
-import { apiHandler, badRequest, parseJsonObject } from '$lib/server/http';
-import { createShop, importShop, listShops } from '$lib/services/shop-service';
-import { errorText } from '$lib/util';
+import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
+import { createShop, importShop, listShops } from '#lib/services/shop-service.ts';
+import { errorText } from '#lib/util.ts';
 
 export const GET = apiHandler(async () => json(await listShops()));
 

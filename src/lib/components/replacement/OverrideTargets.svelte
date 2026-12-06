@@ -14,9 +14,9 @@
     drop a handful of books at once.
 -->
 <script lang="ts">
-  import SearchInput from '$lib/ui/SearchInput.svelte';
-  import SourceTag from '$lib/components/SourceTag.svelte';
-  import type { OverrideTarget } from '$lib/engine/supersession';
+  import SearchInput from '#lib/ui/SearchInput.svelte';
+  import SourceTag from '#lib/components/SourceTag.svelte';
+  import type { OverrideTarget } from '#lib/engine/supersession/index.ts';
 
   export type NamedTarget = OverrideTarget & { full: string };
 

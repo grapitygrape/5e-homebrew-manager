@@ -12,15 +12,15 @@
   only supplies guide text + schema.
 -->
 <script lang="ts">
-  import { renderGuide } from '$lib/markdown';
-  import { browser } from '$app/environment';
-  import { getGuide, getGuideSchema, toEntitySchema } from '$lib/api';
-  import type { EntitySchema } from '$lib/engine/audit';
+  import { renderGuide } from '#lib/markdown.ts';
+  import { browser } from '$app/env';
+  import { getGuide, getGuideSchema, toEntitySchema } from '#lib/api/index.ts';
+  import type { EntitySchema } from '#lib/engine/audit/index.ts';
   import type { PageProps } from './$types';
-  import { errorText } from '$lib/util';
-  import JsonValidatorPanel from '$lib/components/JsonValidatorPanel.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
+  import { errorText } from '#lib/util.ts';
+  import JsonValidatorPanel from '#lib/components/JsonValidatorPanel.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
   import Overview from './Overview.svelte';
 
   let { data }: PageProps = $props();

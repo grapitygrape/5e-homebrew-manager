@@ -5,10 +5,10 @@
   or summoned creatures).
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import SourceTag from '$lib/components/SourceTag.svelte';
-  import { describeChildSummary, propLabel } from '$lib/engine/blocklist';
-  import { formatNumber } from '$lib/util';
+  import Button from '#lib/ui/Button.svelte';
+  import SourceTag from '#lib/components/SourceTag.svelte';
+  import { describeChildSummary, propLabel } from '#lib/engine/blocklist/index.ts';
+  import { formatNumber } from '#lib/util.ts';
   import type { CascadeChoice, CascadePrompt } from './blocklist-model.ts';
 
   interface Props extends CascadePrompt {

@@ -4,12 +4,12 @@
   now. Open preview is the Dashboard's one primary action.
 -->
 <script lang="ts">
-  import type { LastDeployRun } from '$lib/api';
-  import { foundry } from '$lib/state/foundry.svelte.ts';
-  import { dateOf } from '$lib/state/deploy-page.svelte';
-  import { openExternalTarget } from '$lib/tauri-bridge';
-  import Button from '$lib/ui/Button.svelte';
-  import Link from '$lib/ui/Link.svelte';
+  import type { LastDeployRun } from '#lib/api/index.ts';
+  import { foundry } from '#lib/state/foundry.svelte.ts';
+  import { dateOf } from '#lib/state/deploy-page.svelte.ts';
+  import { openExternalTarget } from '#lib/tauri-bridge.ts';
+  import Button from '#lib/ui/Button.svelte';
+  import Link from '#lib/ui/Link.svelte';
 
   let {
     siteUrl,

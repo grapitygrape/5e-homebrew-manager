@@ -9,7 +9,7 @@ import type { RequestHandler } from './$types';
 import {
   deployAllFromHomebrew,
   deployFromHomebrew,
-} from '$lib/services/homebrew-deploy';
+} from '#lib/services/homebrew-deploy.ts';
 
 export const POST: RequestHandler = async ({ request }) => {
   const body = (await request.json().catch(() => ({}))) as {

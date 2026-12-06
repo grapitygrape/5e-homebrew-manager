@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SOURCE_REPOS, type SourceRepoId } from '$lib/data';
+import { SOURCE_REPOS, type SourceRepoId } from '#lib/data/index.ts';
 import { configuredLocations } from './configured-locations';
 
 const repos = Object.fromEntries(

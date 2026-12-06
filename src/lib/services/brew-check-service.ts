@@ -14,21 +14,21 @@
  */
 import { cachedResource, getDataSource } from './datasource';
 import { getSchemasCached } from './schema-service';
-import { OFFICIAL_SOURCES } from '$lib/data';
+import { OFFICIAL_SOURCES } from '#lib/data/index.ts';
 import {
   readSiteSources,
   findCollisions,
   collisionsForFile,
   buildOfficialKeys,
   lintSubmission,
-} from '$lib/engine/audit';
+} from '#lib/engine/audit/index.ts';
 import type {
   SiteSources,
   CollisionReport,
   Collision,
   LintReport,
-} from '$lib/engine/audit';
-import type { Entity } from '$lib/engine/types';
+} from '#lib/engine/audit/index.ts';
+import type { Entity } from '#lib/engine/types.ts';
 
 type Doc = Record<string, unknown>;
 

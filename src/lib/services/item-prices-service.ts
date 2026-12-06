@@ -7,15 +7,15 @@
  *   prices deploy module (Prepare) and by homebrew deploy, so unlike Replace
  *   Content there is no runtime copy to keep in step.
  */
-import { fs, path, writeJsonWithBackup } from '$lib/fs';
-import { composeItemCatalog } from '$lib/data';
+import { fs, path, writeJsonWithBackup } from '#lib/fs/index.ts';
+import { composeItemCatalog } from '#lib/data/index.ts';
 import {
   parsePriceFile,
   seedPrices,
   stringifyPriceFile,
-} from '$lib/engine/item-prices.ts';
-import type { ItemPrice } from '$lib/engine/item-prices.ts';
-import type { Entity } from '$lib/engine';
+} from '#lib/engine/item-prices.ts';
+import type { ItemPrice } from '#lib/engine/item-prices.ts';
+import type { Entity } from '#lib/engine/index.ts';
 import { cachedResource, getDataSource } from './datasource';
 import { configProvider } from './config';
 

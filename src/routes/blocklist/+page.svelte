@@ -5,12 +5,12 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import BlocklistBanner from '$lib/components/blocklist/BlocklistBanner.svelte';
-  import BlocklistHeader from '$lib/components/blocklist/BlocklistHeader.svelte';
-  import ChildCascadeModal from '$lib/components/blocklist/ChildCascadeModal.svelte';
-  import SourcesPane from '$lib/components/blocklist/SourcesPane.svelte';
-  import RulesPane from '$lib/components/blocklist/RulesPane.svelte';
-  import { BlocklistPage } from '$lib/state/blocklist-page.svelte.ts';
+  import BlocklistBanner from '#lib/components/blocklist/BlocklistBanner.svelte';
+  import BlocklistHeader from '#lib/components/blocklist/BlocklistHeader.svelte';
+  import ChildCascadeModal from '#lib/components/blocklist/ChildCascadeModal.svelte';
+  import SourcesPane from '#lib/components/blocklist/SourcesPane.svelte';
+  import RulesPane from '#lib/components/blocklist/RulesPane.svelte';
+  import { BlocklistPage } from '#lib/state/blocklist-page.svelte.ts';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();

@@ -3,7 +3,7 @@
  * Choose Content page's unsaved edits.
  */
 import { describe, it, expect } from 'vitest';
-import type { BlocklistEntry } from '$lib/engine/blocklist';
+import type { BlocklistEntry } from '#lib/engine/blocklist/index.ts';
 import { mergeSiteRules } from '../blocklist-model.ts';
 
 const rule = (hash: string, category: string, source: string): BlocklistEntry => ({

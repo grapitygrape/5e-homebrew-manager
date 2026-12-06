@@ -6,7 +6,7 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { allowFoundryOrigin } from '$lib/services/settings-service';
+import { allowFoundryOrigin } from '#lib/services/settings-service.ts';
 
 export const POST: RequestHandler = async ({ request }) => {
   const body = (await request.json().catch(() => null)) as {

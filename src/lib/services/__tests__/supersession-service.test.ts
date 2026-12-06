@@ -11,7 +11,7 @@ import {
 } from '../supersession-service.ts';
 import { setConfigProvider } from '../config.ts';
 import { createFileConfigProvider } from '../file-config.ts';
-import { nodeConfigProvider } from '$lib/server/config-store';
+import { nodeConfigProvider } from '#lib/server/config-store.ts';
 
 let root = '';
 beforeEach(async () => {

@@ -16,15 +16,15 @@
     formatLocalDate,
     formatNumber,
     type FolderOutcome,
-  } from '$lib/util';
-  import { BusySet } from '$lib/state/busy-set.svelte.ts';
-  import Button from '$lib/ui/Button.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
-  import Link from '$lib/ui/Link.svelte';
-  import SearchInput from '$lib/ui/SearchInput.svelte';
-  import SelectInput from '$lib/ui/SelectInput.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import View from '$lib/ui/View.svelte';
+  } from '#lib/util.ts';
+  import { BusySet } from '#lib/state/busy-set.svelte.ts';
+  import Button from '#lib/ui/Button.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import Link from '#lib/ui/Link.svelte';
+  import SearchInput from '#lib/ui/SearchInput.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import View from '#lib/ui/View.svelte';
   import FilesHeader from '../FilesHeader.svelte';
   import ScanSummary, { type Scan } from '../ScanSummary.svelte';
   import {
@@ -32,7 +32,7 @@
     readHomebrewLibraryFile,
     validateFile,
     type LibraryEntry,
-  } from '$lib/api';
+  } from '#lib/api/index.ts';
 
   let { data }: PageProps = $props();
 

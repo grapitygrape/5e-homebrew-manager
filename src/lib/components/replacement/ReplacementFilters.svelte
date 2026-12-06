@@ -3,14 +3,14 @@
   replacement" CTA above the mapping table.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import SearchInput from '$lib/ui/SearchInput.svelte';
-  import SelectInput from '$lib/ui/SelectInput.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import SearchInput from '#lib/ui/SearchInput.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
   import {
     WARNINGS_FILTER,
     type ReplacementPage,
-  } from '$lib/state/replacement-page.svelte.ts';
-  import { formatNumber } from '$lib/util';
+  } from '#lib/state/replacement-page.svelte.ts';
+  import { formatNumber } from '#lib/util.ts';
 
   interface Props {
     page: ReplacementPage;

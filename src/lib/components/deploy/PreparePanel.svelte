@@ -6,11 +6,11 @@
   .faint-note) come from routes/deploy/+page.svelte.
 -->
 <script lang="ts">
-  import Panel from '$lib/ui/Panel.svelte';
-  import PanelHead from '$lib/ui/PanelHead.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import type { DeployProgress } from '$lib/services/deploy-progress';
-  import { dateOf, type DeployPage } from '$lib/state/deploy-page.svelte';
+  import Panel from '#lib/ui/Panel.svelte';
+  import PanelHead from '#lib/ui/PanelHead.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import type { DeployProgress } from '#lib/services/deploy-progress.ts';
+  import { dateOf, type DeployPage } from '#lib/state/deploy-page.svelte.ts';
   import StepStatus, { STEP_LABELS } from './StepStatus.svelte';
 
   let { page }: { page: DeployPage } = $props();

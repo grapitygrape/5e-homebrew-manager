@@ -320,14 +320,28 @@ export const customizerSite = (): string => siteRoot();
  * Trial-merges each file our commits in the customizer site and upstream both
  * changed, from committed text only, as a rebase onto the target would.
  */
-export function customizerState(t: Targets): CustomizerState | null {
-  const site = customizerSite();
-  const upstreamJson = path.join(CUSTOMIZER_DIR, 'upstream.json');
+export function customizerState(
+  t: Targets,
+  {
+    site = customizerSite(),
+    upstreamJson = path.join(CUSTOMIZER_DIR, 'upstream.json'),
+  }: { site?: string; upstreamJson?: string } = {},
+): CustomizerState | null {
   if (!fs.existsSync(path.join(site, '.git')) || !fs.existsSync(upstreamJson))
     return null;
-  const { commit: base, describe } = JSON.parse(
-    fs.readFileSync(upstreamJson, 'utf8'),
-  );
+  const recorded = JSON.parse(fs.readFileSync(upstreamJson, 'utf8'));
+  // The site can be rebased without a new save-patch, leaving upstream.json
+  // behind; measured from there, upstream's own changes look like ours and
+  // conflict. A rebase replays from the site's merge-base, as save-patch's
+  // findBase does, so use that when the site repo has it.
+  const siteBase = tryGit(site, ['merge-base', 'HEAD', 'upstream/main'])?.trim();
+  const base: string =
+    siteBase && hasRef(t.siteRepo, siteBase) ? siteBase : recorded.commit;
+  const describe: string =
+    base === recorded.commit
+      ? recorded.describe
+      : (tryGit(t.siteRepo, ['describe', '--tags', '--always', base])?.trim() ??
+        base.slice(0, 7));
   if (!hasRef(t.siteRepo, base))
     throw new SetupError(
       `the customizer's base ${base} isn't in ${t.siteRepo}; fetch it`,

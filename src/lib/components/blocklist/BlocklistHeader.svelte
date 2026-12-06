@@ -3,11 +3,11 @@
   Deploy actions, and a ⋮ menu for Import / Export, for `/blocklist`.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import Menu, { type MenuItem } from '$lib/ui/Menu.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import type { BlocklistPage } from '$lib/state/blocklist-page.svelte.ts';
-  import { formatNumber, plural } from '$lib/util';
+  import Button from '#lib/ui/Button.svelte';
+  import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import type { BlocklistPage } from '#lib/state/blocklist-page.svelte.ts';
+  import { formatNumber, plural } from '#lib/util.ts';
 
   interface Props {
     page: BlocklistPage;

@@ -35,7 +35,7 @@ function sourceFiles(dir: string): string[] {
 describe('mimic class boundary', () => {
   it('finds mimic classes and ignores knobs and file names', () => {
     const text = `<span class="mimic-pill badge"></span>
-      import '$lib/ui/mimic/mimic-tokens.css'; // from mimic-ui
+      import '#lib/ui/mimic/mimic-tokens.css'; // from mimic-ui
       .x { --mimic-pill-bg: red; color: var(--mimic-tone); }`;
     expect(mimicClassesIn(text)).toEqual(['mimic-pill']);
   });

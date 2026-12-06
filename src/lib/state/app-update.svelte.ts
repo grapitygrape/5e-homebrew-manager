@@ -6,7 +6,7 @@
  * midnight. In the desktop app a check also downloads the new version, so
  * when it finishes the card can offer "Restart to update".
  */
-import { checkAppUpdate, type AppUpdateStatus } from '$lib/api';
+import { checkAppUpdate, type AppUpdateStatus } from '#lib/api/index.ts';
 
 export const appUpdate = $state<{ status: AppUpdateStatus | null }>({
   status: null,

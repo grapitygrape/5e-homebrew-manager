@@ -14,7 +14,7 @@ import type { RequestHandler } from './$types';
 import {
   listSourceItems,
   listItemsByProp,
-} from '$lib/services/content-index-service';
+} from '#lib/services/content-index-service.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   const source = url.searchParams.get('source');

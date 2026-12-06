@@ -5,9 +5,9 @@
  * Kept apart from blocked.ts so that module stays free of I/O and its tests
  * don't pull in the API layer.
  */
-import type { BlocklistEntry } from '$lib/engine/blocklist';
-import { getBlocklist, type LoadedBlocklist } from '$lib/api';
-import { peek, remember } from '$lib/state/page-cache.svelte.ts';
+import type { BlocklistEntry } from '#lib/engine/blocklist/index.ts';
+import { getBlocklist, type LoadedBlocklist } from '#lib/api/index.ts';
+import { peek, remember } from '#lib/state/page-cache.svelte.ts';
 
 // Same key as Hide Content, which keeps it current when it saves.
 const CACHE_KEY = 'blocklist-doc';

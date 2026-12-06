@@ -6,8 +6,8 @@
  * Client-only, so the load always goes through lib/api.
  */
 import type { PageLoad } from './$types';
-import { listHomebrewFiles, type HomebrewFiles } from '$lib/api';
-import { cachedLoad } from '$lib/state/page-cache.svelte.ts';
+import { listHomebrewFiles, type HomebrewFiles } from '#lib/api/index.ts';
+import { cachedLoad } from '#lib/state/page-cache.svelte.ts';
 
 export const ssr = false;
 

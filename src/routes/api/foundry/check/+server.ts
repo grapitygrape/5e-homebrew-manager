@@ -14,13 +14,13 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { ask, listClients } from '$lib/server/backend';
+import { ask, listClients } from '#lib/server/backend.ts';
 import {
   checkFoundryFile,
   FoundryCheckError,
   type BridgeTransport,
   type CheckRequest,
-} from '$lib/services/foundry-check-service';
+} from '#lib/services/foundry-check-service.ts';
 
 const nodeTransport: BridgeTransport = {
   listClients: () => listClients(),

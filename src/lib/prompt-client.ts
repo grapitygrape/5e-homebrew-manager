@@ -20,7 +20,7 @@ import {
   validateFile,
   type SettingsStatus,
   type SettingsView,
-} from '$lib/api';
+} from '#lib/api/index.ts';
 import {
   buildConvertPrompt,
   buildFixPrompt,
@@ -29,9 +29,9 @@ import {
   type FixPrompt,
   type ManifestFetchResult,
   type ResolvedGuideSources,
-} from '$lib/engine/audit';
-import { deployRun } from '$lib/state/deploy-run.svelte';
-import { getReposOverview, isTauri } from '$lib/tauri-bridge';
+} from '#lib/engine/audit/index.ts';
+import { deployRun } from '#lib/state/deploy-run.svelte.ts';
+import { getReposOverview, isTauri } from '#lib/tauri-bridge.ts';
 
 export interface FixPromptSource {
   file: string;

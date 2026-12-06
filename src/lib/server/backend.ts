@@ -7,7 +7,7 @@ import type {
   BridgeResult,
   FoundryCommandInput,
   FoundryQuery,
-} from '$lib/engine/foundry/types.ts';
+} from '#lib/engine/foundry/types.ts';
 
 const DEFAULT_BACKEND_URL = 'http://127.0.0.1:5059';
 

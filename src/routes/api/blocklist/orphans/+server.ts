@@ -4,8 +4,8 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { listAllowedWithBlockedParents } from '$lib/services/content-index-service';
-import type { BlocklistEntry } from '$lib/engine/blocklist';
+import { listAllowedWithBlockedParents } from '#lib/services/content-index-service.ts';
+import type { BlocklistEntry } from '#lib/engine/blocklist/index.ts';
 
 export const POST: RequestHandler = async ({ request }) => {
   let body: { entries?: unknown };

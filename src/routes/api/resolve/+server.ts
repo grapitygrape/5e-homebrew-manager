@@ -17,7 +17,7 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { entityAt, resolvePreview } from '$lib/services/preview-service';
+import { entityAt, resolvePreview } from '#lib/services/preview-service.ts';
 
 export const POST: RequestHandler = async ({ request }) => {
   let body: Record<string, unknown>;

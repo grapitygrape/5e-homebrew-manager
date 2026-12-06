@@ -5,10 +5,10 @@
 import { readFile } from 'node:fs/promises';
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { toolsRepoPath } from '$lib/data';
-import { join } from '$lib/fs/path';
-import { configProvider } from '$lib/services/config';
-import { SITE_ICON_FILES, isSiteIconFile } from '$lib/site-icons';
+import { toolsRepoPath } from '#lib/data/index.ts';
+import { join } from '#lib/fs/path.ts';
+import { configProvider } from '#lib/services/config.ts';
+import { SITE_ICON_FILES, isSiteIconFile } from '#lib/site-icons.ts';
 
 const TYPES = { css: 'text/css; charset=utf-8', font: 'font/woff2' };
 

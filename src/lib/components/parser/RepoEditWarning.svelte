@@ -5,7 +5,7 @@
   closes it and focus stays inside while it's open.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
+  import Button from '#lib/ui/Button.svelte';
 
   let { folder, onclose }: { folder: string; onclose: () => void } = $props();
 

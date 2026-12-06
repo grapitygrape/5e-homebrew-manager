@@ -5,7 +5,7 @@ import {
   setupCompleted,
   setupDraft,
   type SetupDraft,
-} from '$lib/services/setup-service';
+} from '#lib/services/setup-service.ts';
 
 export const GET: RequestHandler = () => {
   return json({

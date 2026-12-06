@@ -3,12 +3,12 @@
  * when the parent may have children to carry along.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { encodeForHash, entryKey } from '$lib/engine/blocklist';
-import type { BlocklistEntry, IndexedEntity } from '$lib/engine/blocklist';
+import { encodeForHash, entryKey } from '#lib/engine/blocklist/index.ts';
+import type { BlocklistEntry, IndexedEntity } from '#lib/engine/blocklist/index.ts';
 import type { CascadeChoice, CascadePrompt } from '../blocklist-model.ts';
 
-vi.mock('$lib/api', () => ({ getBlocklistChildren: vi.fn() }));
-const { getBlocklistChildren } = await import('$lib/api');
+vi.mock('#lib/api/index.ts', () => ({ getBlocklistChildren: vi.fn() }));
+const { getBlocklistChildren } = await import('#lib/api/index.ts');
 const { cascadeEdit, cascadeBannerText } = await import('../cascade-edit.ts');
 
 const ent = (prop: string, name: string, source: string): IndexedEntity => ({

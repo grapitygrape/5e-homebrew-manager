@@ -3,11 +3,11 @@
   repos can skip the download and have the site load them from GitHub.
 -->
 <script lang="ts">
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
-  import { SOURCE_REPOS } from '$lib/data';
-  import type { SetupDraft } from '$lib/api';
-  import type { SetupPage } from '$lib/state/setup-page.svelte.ts';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import { SOURCE_REPOS } from '#lib/data/index.ts';
+  import type { SetupDraft } from '#lib/api/index.ts';
+  import type { SetupPage } from '#lib/state/setup-page.svelte.ts';
 
   interface Props {
     page: SetupPage;

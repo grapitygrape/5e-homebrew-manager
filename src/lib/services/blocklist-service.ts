@@ -9,19 +9,19 @@ import { getDataSource } from './datasource';
 import { configProvider } from './config';
 import { configuredDeployTargets } from './homebrew-deploy';
 import { getContentIndex, isIndexReady } from './content-index-service';
-import { describeRef } from '$lib/data';
+import { describeRef } from '#lib/data/index.ts';
 import {
   propLabel,
   parseBlocklistDocument,
   serializeBlocklistDocument,
   emptyEnvelope,
   diagnoseBlocklist,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 import type {
   BlocklistEntry,
   BlocklistDocument,
   EntryDiagnosis,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 
 export interface LoadedBlocklist {
   entries: BlocklistEntry[];

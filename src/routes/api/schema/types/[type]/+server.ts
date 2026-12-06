@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
-import { apiHandler, notFound } from '$lib/server/http';
-import { getTypeSchema } from '$lib/services/schema-service';
+import { apiHandler, notFound } from '#lib/server/http.ts';
+import { getTypeSchema } from '#lib/services/schema-service.ts';
 
 export const GET = apiHandler(async ({ params }) => {
   const type = params.type ?? '';

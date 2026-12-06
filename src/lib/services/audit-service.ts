@@ -9,7 +9,7 @@
  */
 import { cachedResource, getDataSource } from './datasource';
 import { getSchemasCached } from './schema-service';
-import { mapPool } from '$lib/util';
+import { mapPool } from '#lib/util.ts';
 import {
   GUIDE_MAP,
   getEntityProperties,
@@ -18,12 +18,12 @@ import {
   auditGuide,
   auditGuideBranched,
   toSummary,
-} from '$lib/engine/audit';
+} from '#lib/engine/audit/index.ts';
 import type {
   GuideAuditResult,
   AuditSummaryRow,
   BranchedGuideAudit,
-} from '$lib/engine/audit';
+} from '#lib/engine/audit/index.ts';
 
 export interface AuditReport {
   timestamp: number;

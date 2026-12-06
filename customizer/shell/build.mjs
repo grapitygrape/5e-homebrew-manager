@@ -14,7 +14,9 @@ execSync("npm run gen:pages", {cwd: site, stdio: "inherit"});
 execSync("npm run gen:search-index", {cwd: site, stdio: "inherit"});
 execSync("npm run build:css", {cwd: site, stdio: "inherit"});
 const home = await fs.readFile(path.join(repoRoot, "shell", "overrides", "index.html"), "utf8");
-await fs.writeFile(path.join(site, "index.html"), adoptShell(home, "index.html"));
+// The site stores LF (eol=lf); a Windows checkout of this repo has CRLF, and a
+// mixed file shows as modified in the site after every build.
+await fs.writeFile(path.join(site, "index.html"), adoptShell(home, "index.html").replace(/\r\n/g, "\n"));
 
 // Upstream's ad slots must not survive into any page; see scripts/ad-slots.mjs.
 const pages = (await fs.readdir(site)).filter(f => f.endsWith(".html"));

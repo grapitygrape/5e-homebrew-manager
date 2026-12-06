@@ -7,14 +7,14 @@
   routes/deploy/+page.svelte.
 -->
 <script lang="ts">
-  import Panel from '$lib/ui/Panel.svelte';
-  import PanelHead from '$lib/ui/PanelHead.svelte';
-  import Badge from '$lib/ui/Badge.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import type { StepState } from '$lib/services/deploy-progress';
-  import type { CheckState } from '$lib/services/release-checks';
-  import { openExternalTarget } from '$lib/tauri-bridge';
-  import type { DeployPage } from '$lib/state/deploy-page.svelte';
+  import Panel from '#lib/ui/Panel.svelte';
+  import PanelHead from '#lib/ui/PanelHead.svelte';
+  import Badge from '#lib/ui/Badge.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import type { StepState } from '#lib/services/deploy-progress.ts';
+  import type { CheckState } from '#lib/services/release-checks.ts';
+  import { openExternalTarget } from '#lib/tauri-bridge.ts';
+  import type { DeployPage } from '#lib/state/deploy-page.svelte.ts';
   import StepStatus from './StepStatus.svelte';
 
   let { page }: { page: DeployPage } = $props();

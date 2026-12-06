@@ -7,7 +7,7 @@ import {
   CompletionContext,
   type CompletionResult,
 } from '@codemirror/autocomplete';
-import { createSchemaValidator } from '$lib/engine/audit';
+import { createSchemaValidator } from '#lib/engine/audit/index.ts';
 import { schemaCompletionSource } from '../schema-completion.ts';
 
 const validator = createSchemaValidator({

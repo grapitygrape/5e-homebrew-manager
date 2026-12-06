@@ -4,12 +4,12 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import View from '$lib/ui/View.svelte';
-  import ViewHeader from '$lib/ui/ViewHeader.svelte';
-  import Banner from '$lib/ui/Banner.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
-  import { SourcesPage } from '$lib/state/sources-page.svelte.ts';
+  import View from '#lib/ui/View.svelte';
+  import ViewHeader from '#lib/ui/ViewHeader.svelte';
+  import Banner from '#lib/ui/Banner.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import { SourcesPage } from '#lib/state/sources-page.svelte.ts';
   import SchemaSyncBanner from './SchemaSyncBanner.svelte';
   import UpstreamCheckCard from './UpstreamCheckCard.svelte';
   import RepoCard from './RepoCard.svelte';

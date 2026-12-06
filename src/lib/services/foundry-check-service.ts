@@ -22,19 +22,19 @@ import { getDataSource } from './datasource';
 import {
   buildCandidates,
   candidateCounts,
-} from '$lib/engine/foundry/candidates.ts';
+} from '#lib/engine/foundry/candidates.ts';
 import {
   neptuniumSettings,
   readNeptuniumModule,
   type NeptuniumSettings,
-} from '$lib/engine/foundry/neptunium-settings.ts';
-import { buildReport } from '$lib/engine/foundry/report.ts';
+} from '#lib/engine/foundry/neptunium-settings.ts';
+import { buildReport } from '#lib/engine/foundry/report.ts';
 import type {
   BridgeClientInfo,
   BridgeResult,
   FoundryQuery,
   FoundryReport,
-} from '$lib/engine/foundry/types.ts';
+} from '#lib/engine/foundry/types.ts';
 
 /**
  * The Neptunium settings a connected world should have, from the active config.

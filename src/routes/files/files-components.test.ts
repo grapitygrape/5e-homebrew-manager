@@ -4,8 +4,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { render } from 'svelte/server';
-import type { HomebrewFiles } from '$lib/api';
-import { FilesPage } from '$lib/state/files-page.svelte';
+import type { HomebrewFiles } from '#lib/api/index.ts';
+import { FilesPage } from '#lib/state/files-page.svelte.ts';
 import HomebrewFileRow from './HomebrewFileRow.svelte';
 import IndexMismatchBanner from './IndexMismatchBanner.svelte';
 

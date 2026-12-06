@@ -3,8 +3,8 @@
   expandable multi-match list and per-match "open in Foundry" trigger.
 -->
 <script lang="ts">
-  import { sourceLabel } from '$lib/engine/foundry/report.ts';
-  import type { FoundryMatch, ReportRow } from '$lib/engine/foundry/types.ts';
+  import { sourceLabel } from '#lib/engine/foundry/report.ts';
+  import type { FoundryMatch, ReportRow } from '#lib/engine/foundry/types.ts';
 
   interface Props {
     row: ReportRow;

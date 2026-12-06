@@ -1,6 +1,6 @@
 /**
  * Compatibility re-export barrel for desktop Tauri wrappers.
- * Prefer importing from `$lib/api` directly.
+ * Prefer importing from `#lib/api/index.ts` directly.
  */
 export * from './api/capabilities';
 export * from './api/tauri-core';

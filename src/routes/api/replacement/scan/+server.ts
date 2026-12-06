@@ -8,7 +8,7 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { scanAllMarkers } from '$lib/services/supersession-service';
+import { scanAllMarkers } from '#lib/services/supersession-service.ts';
 
 export const GET: RequestHandler = async () => {
   try {

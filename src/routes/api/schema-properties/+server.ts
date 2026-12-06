@@ -9,7 +9,7 @@ import {
   getGuideSchema,
   getAllGuideSchemas,
   getTypeSchema,
-} from '$lib/services/schema-service';
+} from '#lib/services/schema-service.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   // ?type=<arrayProp> — schema for ANY homebrew array key (parser/validator).

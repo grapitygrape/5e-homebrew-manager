@@ -1,10 +1,10 @@
 import { json } from '@sveltejs/kit';
-import { apiHandler, badRequest, parseJsonObject } from '$lib/server/http';
+import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
 import {
   deployAllFromHomebrew,
   deployFromHomebrew,
-} from '$lib/services/homebrew-deploy';
-import { errorText } from '$lib/util';
+} from '#lib/services/homebrew-deploy.ts';
+import { errorText } from '#lib/util.ts';
 
 export const POST = apiHandler(async ({ request }) => {
   const body = await parseJsonObject(request);

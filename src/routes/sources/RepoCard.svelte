@@ -4,19 +4,19 @@
   controls.
 -->
 <script lang="ts">
-  import Badge from '$lib/ui/Badge.svelte';
-  import Banner from '$lib/ui/Banner.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import Card from '$lib/ui/Card.svelte';
-  import SelectInput from '$lib/ui/SelectInput.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
-  import type { RepoStatus } from '$lib/api';
+  import Badge from '#lib/ui/Badge.svelte';
+  import Banner from '#lib/ui/Banner.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import Card from '#lib/ui/Card.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import type { RepoStatus } from '#lib/api/index.ts';
   import {
     formatGitDateTime,
     formatGitDay,
     type SourcesPage,
-  } from '$lib/state/sources-page.svelte.ts';
-  import { plural } from '$lib/util';
+  } from '#lib/state/sources-page.svelte.ts';
+  import { plural } from '#lib/util.ts';
 
   interface Props {
     repo: RepoStatus;

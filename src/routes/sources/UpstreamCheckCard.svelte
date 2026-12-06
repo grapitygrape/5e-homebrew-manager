@@ -4,12 +4,12 @@
   script symbols still apply cleanly against it.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import Panel from '$lib/ui/Panel.svelte';
-  import PanelHead from '$lib/ui/PanelHead.svelte';
-  import type { UpstreamCheckReport, UpstreamRepoDelta } from '$lib/api';
-  import { formatGitDateTime } from '$lib/state/sources-page.svelte.ts';
-  import { plural } from '$lib/util';
+  import Button from '#lib/ui/Button.svelte';
+  import Panel from '#lib/ui/Panel.svelte';
+  import PanelHead from '#lib/ui/PanelHead.svelte';
+  import type { UpstreamCheckReport, UpstreamRepoDelta } from '#lib/api/index.ts';
+  import { formatGitDateTime } from '#lib/state/sources-page.svelte.ts';
+  import { plural } from '#lib/util.ts';
 
   interface Props {
     report: UpstreamCheckReport;

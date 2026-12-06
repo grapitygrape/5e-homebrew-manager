@@ -12,7 +12,7 @@ import {
   listGuideEntries,
   localGuidesHash,
   readGuide,
-} from '$lib/services/guide-service';
+} from '#lib/services/guide-service.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   if (url.searchParams.get('hash') === '1') {

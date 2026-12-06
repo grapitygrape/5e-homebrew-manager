@@ -4,13 +4,13 @@
  */
 import { describe, it, expect } from 'vitest';
 import { render } from 'svelte/server';
-import type { FolderCheck, SetupDraft } from '$lib/api';
+import type { FolderCheck, SetupDraft } from '#lib/api/index.ts';
 import {
   SetupPage,
   canSyncFolder,
   folderNote,
   zipUrl,
-} from '$lib/state/setup-page.svelte.ts';
+} from '#lib/state/setup-page.svelte.ts';
 import SetupImportBanner from './SetupImportBanner.svelte';
 import SetupStart from './SetupStart.svelte';
 import SetupReposStep from './SetupReposStep.svelte';

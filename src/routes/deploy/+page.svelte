@@ -38,20 +38,20 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import View from '$lib/ui/View.svelte';
-  import ViewHeader from '$lib/ui/ViewHeader.svelte';
-  import Badge from '$lib/ui/Badge.svelte';
-  import Banner from '$lib/ui/Banner.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import RowCard from '$lib/ui/RowCard.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
-  import { deployRun } from '$lib/state/deploy-run.svelte.ts';
-  import { DeployPage } from '$lib/state/deploy-page.svelte';
-  import PreparePanel from '$lib/components/deploy/PreparePanel.svelte';
-  import RunLog from '$lib/components/deploy/RunLog.svelte';
-  import ReviewPanel from '$lib/components/deploy/ReviewPanel.svelte';
-  import PublishPanel from '$lib/components/deploy/PublishPanel.svelte';
-  import DeployScriptsPanel from '$lib/components/deploy/DeployScriptsPanel.svelte';
+  import View from '#lib/ui/View.svelte';
+  import ViewHeader from '#lib/ui/ViewHeader.svelte';
+  import Badge from '#lib/ui/Badge.svelte';
+  import Banner from '#lib/ui/Banner.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import RowCard from '#lib/ui/RowCard.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import { deployRun } from '#lib/state/deploy-run.svelte.ts';
+  import { DeployPage } from '#lib/state/deploy-page.svelte.ts';
+  import PreparePanel from '#lib/components/deploy/PreparePanel.svelte';
+  import RunLog from '#lib/components/deploy/RunLog.svelte';
+  import ReviewPanel from '#lib/components/deploy/ReviewPanel.svelte';
+  import PublishPanel from '#lib/components/deploy/PublishPanel.svelte';
+  import DeployScriptsPanel from '#lib/components/deploy/DeployScriptsPanel.svelte';
 
   const page = new DeployPage();
 

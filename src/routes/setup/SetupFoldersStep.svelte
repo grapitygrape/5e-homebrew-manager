@@ -2,12 +2,12 @@
   SetupFoldersStep — Step 2: parent folder shortcut and per-repo checkout paths.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
-  import { SOURCE_REPOS } from '$lib/data';
-  import type { SetupDraft } from '$lib/api';
-  import { folderNote, type SetupPage } from '$lib/state/setup-page.svelte.ts';
+  import Button from '#lib/ui/Button.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import { SOURCE_REPOS } from '#lib/data/index.ts';
+  import type { SetupDraft } from '#lib/api/index.ts';
+  import { folderNote, type SetupPage } from '#lib/state/setup-page.svelte.ts';
 
   interface Props {
     page: SetupPage;

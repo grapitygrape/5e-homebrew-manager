@@ -8,7 +8,7 @@ import {
   defaultRepoFolders,
   isDownloaded,
   type SourceRepoId,
-} from '$lib/data';
+} from '#lib/data/index.ts';
 import {
   finishSetup,
   getCapabilities,
@@ -29,17 +29,17 @@ import {
   syncSetupRepo,
   type FolderCheck,
   type SetupDraft,
-} from '$lib/api';
-import { errorText } from '$lib/util';
-import { forget } from '$lib/state/page-cache.svelte.ts';
-import { resetSourceDisplay } from '$lib/state/source-display.svelte.ts';
-import { PREPARE_STEPS } from '$lib/state/deploy-page.svelte.ts';
-import { startPipelineRun } from '$lib/state/deploy-run.svelte.ts';
+} from '#lib/api/index.ts';
+import { errorText } from '#lib/util.ts';
+import { forget } from '#lib/state/page-cache.svelte.ts';
+import { resetSourceDisplay } from '#lib/state/source-display.svelte.ts';
+import { PREPARE_STEPS } from '#lib/state/deploy-page.svelte.ts';
+import { startPipelineRun } from '#lib/state/deploy-run.svelte.ts';
 import {
   applySetupDefaults,
   fetchRepoDefaults,
   type RepoDefaults,
-} from '$lib/services/setup-defaults';
+} from '#lib/services/setup-defaults.ts';
 
 export const SETUP_STEPS = ['Repos', 'Folders', 'Download', 'Deployment'];
 export const SETUP_CARD_TITLES = [

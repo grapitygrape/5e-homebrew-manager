@@ -17,9 +17,9 @@ import {
   resolveStoredConfig,
   resolveStoredAppSettings,
   serializeStoredConfig,
-} from '$lib/data';
-import type { DataSourceConfig, AppSettings, StoredConfig } from '$lib/data';
-import type { ConfigProvider } from '$lib/services/config';
+} from '#lib/data/index.ts';
+import type { DataSourceConfig, AppSettings, StoredConfig } from '#lib/data/index.ts';
+import type { ConfigProvider } from '#lib/services/config.ts';
 import { resolveConfigPath } from './config-path';
 
 let resolvedPath: string | null = null;

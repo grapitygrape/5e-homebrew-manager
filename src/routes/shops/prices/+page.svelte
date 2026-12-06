@@ -9,23 +9,23 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import View from '$lib/ui/View.svelte';
-  import ViewHeader from '$lib/ui/ViewHeader.svelte';
-  import Banner from '$lib/ui/Banner.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import SearchInput from '$lib/ui/SearchInput.svelte';
-  import SelectInput from '$lib/ui/SelectInput.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import { formatNumber, plural } from '$lib/util';
+  import View from '#lib/ui/View.svelte';
+  import ViewHeader from '#lib/ui/ViewHeader.svelte';
+  import Banner from '#lib/ui/Banner.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import SearchInput from '#lib/ui/SearchInput.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import { formatNumber, plural } from '#lib/util.ts';
   import {
     getItemNameSources,
     getItemPrices,
     getPriceSeedSources,
     saveItemPrices,
     seedItemPrices,
-  } from '$lib/api';
+  } from '#lib/api/index.ts';
   import {
     mergePrices,
     parsePriceFile,
@@ -33,7 +33,7 @@
     rowKeys,
     rowMatches,
     type ItemPrice,
-  } from '$lib/engine/item-prices.ts';
+  } from '#lib/engine/item-prices.ts';
 
   /** A row as typed. Numbers stay strings until they're checked. */
   interface EditRow {

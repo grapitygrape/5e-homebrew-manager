@@ -13,16 +13,16 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import Banner from '$lib/ui/Banner.svelte';
-  import Button from '$lib/ui/Button.svelte';
+  import Banner from '#lib/ui/Banner.svelte';
+  import Button from '#lib/ui/Button.svelte';
   import OverrideTargets, {
     type NamedTarget,
-  } from '$lib/components/replacement/OverrideTargets.svelte';
-  import { overrideId, rowKey } from '$lib/engine/supersession';
-  import { propLabel } from '$lib/engine/blocklist';
-  import { doc, loadDocument } from '$lib/state/supersessions.svelte.ts';
-  import { formatNumber, plural } from '$lib/util';
-  import { getOverrideTargets } from '$lib/api';
+  } from '#lib/components/replacement/OverrideTargets.svelte';
+  import { overrideId, rowKey } from '#lib/engine/supersession/index.ts';
+  import { propLabel } from '#lib/engine/blocklist/index.ts';
+  import { doc, loadDocument } from '#lib/state/supersessions.svelte.ts';
+  import { formatNumber, plural } from '#lib/util.ts';
+  import { getOverrideTargets } from '#lib/api/index.ts';
 
   const source = $derived(page.url.searchParams.get('source') ?? '');
   const prop = $derived(page.url.searchParams.get('prop') ?? '');

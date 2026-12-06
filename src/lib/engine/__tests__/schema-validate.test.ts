@@ -152,6 +152,32 @@ describe('createSchemaValidator', () => {
     expect(v.validate({ _meta: meta, spell: [spell()] }, 'brew')).toEqual([]);
   });
 
+  it('loads folders whose files share an $id or have one unlike their name', () => {
+    // As in 5etools-utils: every folder has a fluff-index.json with the same
+    // $id, and bestiary/foundry.json's $id is foundry-bestiary.json.
+    const index = { $id: 'fluff-index.json', type: 'object' };
+    const withShared: SchemaMap = {
+      ...schemas,
+      'homebrew.json': {
+        ...schemas['homebrew.json'],
+        properties: {
+          ...schemas['homebrew.json'].properties,
+          monster: { $ref: 'bestiary/foundry.json#/properties/monster' },
+        },
+      },
+      'spells/fluff-index.json': index,
+      'bestiary/fluff-index.json': index,
+      'bestiary/foundry.json': {
+        $id: 'foundry-bestiary.json',
+        properties: { monster: { type: 'array' } },
+      },
+    };
+    const shared = createSchemaValidator(withShared);
+    expect(
+      msgs(shared.validate({ _meta: meta, monster: 'x' }, 'brew')),
+    ).toEqual(['/monster Must be an array.']);
+  });
+
   it('names the entry type a typo was meant to be', () => {
     const doc = {
       _meta: meta,

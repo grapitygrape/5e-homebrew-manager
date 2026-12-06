@@ -29,7 +29,7 @@ import {
 import { createHomebrewText } from '../homebrew-index.ts';
 import { setConfigProvider } from '../config.ts';
 import { createFileConfigProvider } from '../file-config.ts';
-import { nodeConfigProvider } from '$lib/server/config-store';
+import { nodeConfigProvider } from '#lib/server/config-store.ts';
 
 const BREW = 'Kobold Press; Tome of Beasts 2.json';
 const exists = (p: string) =>

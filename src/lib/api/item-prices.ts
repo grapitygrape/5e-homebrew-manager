@@ -1,7 +1,7 @@
 import { getJson, putJson, rpc } from './transport';
-import * as prices from '$lib/services/item-prices-service';
-import type { LoadedItemPrices } from '$lib/services/item-prices-service';
-import type { ItemPrice } from '$lib/engine/item-prices.ts';
+import * as prices from '#lib/services/item-prices-service.ts';
+import type { LoadedItemPrices } from '#lib/services/item-prices-service.ts';
+import type { ItemPrice } from '#lib/engine/item-prices.ts';
 
 export type { ItemPrice, LoadedItemPrices };
 

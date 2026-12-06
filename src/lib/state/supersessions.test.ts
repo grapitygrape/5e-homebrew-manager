@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { doc, markSaved, picker, resetPicker } from './supersessions.svelte.ts';
-import type { SupersessionRow } from '$lib/engine/supersession';
+import type { SupersessionRow } from '#lib/engine/supersession/index.ts';
 
 const row = (name: string, uid: string): SupersessionRow => ({
   displayName: name,

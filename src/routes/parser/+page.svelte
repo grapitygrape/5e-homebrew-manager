@@ -23,11 +23,11 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { replaceState } from '$app/navigation';
-  import { ParserController } from '$lib/state/parser-controller.svelte';
-  import PasteDialog from '$lib/components/PasteDialog.svelte';
-  import ParserToolbar from '$lib/components/parser/ParserToolbar.svelte';
-  import OutlinePane from '$lib/components/parser/OutlinePane.svelte';
-  import RepoEditWarning from '$lib/components/parser/RepoEditWarning.svelte';
+  import { ParserController } from '#lib/state/parser-controller.svelte.ts';
+  import PasteDialog from '#lib/components/PasteDialog.svelte';
+  import ParserToolbar from '#lib/components/parser/ParserToolbar.svelte';
+  import OutlinePane from '#lib/components/parser/OutlinePane.svelte';
+  import RepoEditWarning from '#lib/components/parser/RepoEditWarning.svelte';
 
   const ctl = new ParserController({
     file: page.url.searchParams.get('file') ?? '',

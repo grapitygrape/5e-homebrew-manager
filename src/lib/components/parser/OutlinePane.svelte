@@ -6,22 +6,22 @@
   rows have their issues expanded are this pane's own.
 -->
 <script lang="ts">
-  import { extractPropName } from '$lib/engine/audit';
+  import { extractPropName } from '#lib/engine/audit/index.ts';
   import type {
     LinkIssue,
     NodeLinkIssues,
     ParsedNode,
-  } from '$lib/engine/audit';
+  } from '#lib/engine/audit/index.ts';
   import {
     entityLabel,
     keyOf,
     pageOf,
     type ParserController,
-  } from '$lib/state/parser-controller.svelte';
-  import Badge from '$lib/ui/Badge.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
-  import ChecksPanel from '$lib/components/checks/ChecksPanel.svelte';
+  } from '#lib/state/parser-controller.svelte.ts';
+  import Badge from '#lib/ui/Badge.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import ChecksPanel from '#lib/components/checks/ChecksPanel.svelte';
   import EntityLabel from './EntityLabel.svelte';
   import IssueItem from './IssueItem.svelte';
   import PreviewPane from './PreviewPane.svelte';

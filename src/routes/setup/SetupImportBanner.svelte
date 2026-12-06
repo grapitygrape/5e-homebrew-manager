@@ -3,9 +3,9 @@
   plus the confirmation/warning list after import completes.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import type { SetupPage } from '$lib/state/setup-page.svelte.ts';
+  import Button from '#lib/ui/Button.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import type { SetupPage } from '#lib/state/setup-page.svelte.ts';
 
   interface Props {
     page: SetupPage;

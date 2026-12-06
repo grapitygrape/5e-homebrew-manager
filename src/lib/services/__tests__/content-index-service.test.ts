@@ -16,8 +16,8 @@ import {
 import { setConfigProvider } from '../config.ts';
 import { getDataSource, resetDataSource } from '../datasource.ts';
 import { createFileConfigProvider } from '../file-config.ts';
-import { nodeConfigProvider } from '$lib/server/config-store';
-import { encodeForHash } from '$lib/engine/blocklist';
+import { nodeConfigProvider } from '#lib/server/config-store.ts';
+import { encodeForHash } from '#lib/engine/blocklist/index.ts';
 
 let root = '';
 beforeEach(async () => {

@@ -6,7 +6,7 @@
  * Client-only, so the load always goes through lib/api.
  */
 import type { PageLoad } from './$types';
-import { getSettings } from '$lib/api';
+import { getSettings } from '#lib/api/index.ts';
 
 export const ssr = false;
 

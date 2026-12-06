@@ -5,8 +5,8 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { deleteShop, openShop, saveShop } from '$lib/services/shop-service';
-import type { ShopFile } from '$lib/engine/shop-list.ts';
+import { deleteShop, openShop, saveShop } from '#lib/services/shop-service.ts';
+import type { ShopFile } from '#lib/engine/shop-list.ts';
 
 export const GET: RequestHandler = async ({ params }) => {
   try {

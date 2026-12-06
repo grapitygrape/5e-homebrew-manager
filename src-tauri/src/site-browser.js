@@ -1,8 +1,7 @@
 // GENERATED — do not edit directly; edit src/lib/site-browser/ and run: npm run scripts:bundle
 (function() {
 
-
-//#region src/lib/site-browser/transport.js
+// src/lib/site-browser/transport.js
 	const HTTP_PREFIX = "/_hm-site-browser/";
 	const invoke = async (cmd, args) => {
 		if (typeof window !== "undefined" && window.__TAURI_INTERNALS__?.invoke) return window.__TAURI_INTERNALS__.invoke(`plugin:site-browser|${cmd}`, args);
@@ -53,8 +52,7 @@
 		}
 	};
 
-//#endregion
-//#region src/lib/site-browser/blocklist.js
+// src/lib/site-browser/blocklist.js
 	const toRule = ({ displayName, hash, category, source }) => ({
 		displayName: String(displayName ?? hash ?? ""),
 		hash: String(hash ?? ""),
@@ -120,8 +118,7 @@
 		};
 	};
 
-//#endregion
-//#region src/lib/site-browser/picker.js
+// src/lib/site-browser/picker.js
 	const OPEN_GROUPS_KEY = "hm-foundry-open-groups";
 	const GROUPS = [
 		["character", "Player characters"],
@@ -322,9 +319,8 @@
 		}).close;
 	};
 
-//#endregion
-//#region src/lib/site-browser/shops.js
-	const SHOP_PAGES = new Set(["items.html", "spells.html"]);
+// src/lib/site-browser/shops.js
+	const SHOP_PAGES = /* @__PURE__ */ new Set(["items.html", "spells.html"]);
 	const currentPage = () => typeof UrlUtil !== "undefined" && typeof UrlUtil.getCurrentPage === "function" ? UrlUtil.getCurrentPage() : "";
 	const isShopPage = () => SHOP_PAGES.has(currentPage());
 	const isSpellsPage = () => currentPage() === "spells.html";
@@ -377,8 +373,7 @@
 		showShopPicker(shops, entries);
 	};
 
-//#endregion
-//#region src/lib/site-browser/styles.js
+// src/lib/site-browser/styles.js
 	const SEND_BUTTON = "button[title^=\"Send to Foundry\"]";
 	const LIST_RELOAD_BUTTON = "button[title=\"Reload Pinned List\"]";
 	const PINNED_ROW = "#sublist .ve-lst__row";
@@ -507,8 +502,7 @@
   }
 `;
 
-//#endregion
-//#region src/lib/site-browser/dom-hooks.js
+// src/lib/site-browser/dom-hooks.js
 	const createDomHooks = ({ state, onOpenShopPicker }) => {
 		const pressListMenuItem = (label) => {
 			const row = document.querySelector(`${"#sublist .ve-lst__row"}.list-multi-selected`) ?? document.querySelector("#sublist .ve-lst__row");
@@ -634,11 +628,10 @@
 		};
 	};
 
-//#endregion
-//#region src/lib/site-browser/index.js
+// src/lib/site-browser/index.js
 	const POLL_MS = 3e3;
 	const BATCH_MS = 250;
-	const TARGETED_TYPES = new Set([
+	const TARGETED_TYPES = /* @__PURE__ */ new Set([
 		"entity",
 		"currency",
 		"5etools.lootgen.loot"
@@ -667,13 +660,14 @@
 	const blocklist = createBlocklistBridge({ batchMs: BATCH_MS });
 	const launchShopPicker = (shops, entries) => {
 		state.shopPicker?.();
-		state.shopPicker = showShopPicker(shops, entries, {
+		const close = showShopPicker(shops, entries, {
 			anchor: clickAnchor(),
 			onChoose: (target) => void addToShop(target, entries),
 			onClose: (closer) => {
 				if (state.shopPicker === closer) state.shopPicker = null;
 			}
 		});
+		state.shopPicker = close;
 	};
 	const domHooks = createDomHooks({
 		state,
@@ -781,5 +775,4 @@
 	pollStatus(state);
 	setInterval(() => void pollStatus(state), POLL_MS);
 
-//#endregion
 })();

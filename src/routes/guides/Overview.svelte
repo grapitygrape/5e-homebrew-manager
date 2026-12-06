@@ -5,19 +5,19 @@
   Audit rows open their guide through `onselect`.
 -->
 <script lang="ts">
-  import { aggregateAudit } from '$lib/engine/audit';
-  import { formatNumber, guideTitle } from '$lib/util';
-  import Badge from '$lib/ui/Badge.svelte';
-  import CardGrid from '$lib/ui/CardGrid.svelte';
-  import Panel from '$lib/ui/Panel.svelte';
-  import PanelHead from '$lib/ui/PanelHead.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
-  import Bar from '$lib/ui/Bar.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import Card from '$lib/ui/Card.svelte';
-  import Banner from '$lib/ui/Banner.svelte';
-  import { runGuideAudit, type DashboardView } from '$lib/api';
-  import { isTauri } from '$lib/tauri-bridge';
+  import { aggregateAudit } from '#lib/engine/audit/index.ts';
+  import { formatNumber, guideTitle } from '#lib/util.ts';
+  import Badge from '#lib/ui/Badge.svelte';
+  import CardGrid from '#lib/ui/CardGrid.svelte';
+  import Panel from '#lib/ui/Panel.svelte';
+  import PanelHead from '#lib/ui/PanelHead.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import Bar from '#lib/ui/Bar.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import Card from '#lib/ui/Card.svelte';
+  import Banner from '#lib/ui/Banner.svelte';
+  import { runGuideAudit, type DashboardView } from '#lib/api/index.ts';
+  import { isTauri } from '#lib/tauri-bridge.ts';
 
   let {
     data,

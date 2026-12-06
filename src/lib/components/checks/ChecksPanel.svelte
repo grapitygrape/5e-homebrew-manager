@@ -6,11 +6,11 @@
   for pasted content.
 -->
 <script lang="ts">
-  import type { LintReport, Collision } from '$lib/engine/audit';
-  import { lintText } from '$lib/api';
+  import type { LintReport, Collision } from '#lib/engine/audit/index.ts';
+  import { lintText } from '#lib/api/index.ts';
   import CheckIssueList from './CheckIssueList.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
 
   let { raw, file = '' }: { raw: string; file?: string } = $props();
 

@@ -7,7 +7,7 @@
  *   (see foundry-homebrew-bridge/scripts/lib/blocklist.js), so Deploy pushes the
  *   rules to every connected world as well as copying the file.
  */
-import type { BlocklistEntry } from '$lib/engine/blocklist';
+import type { BlocklistEntry } from '#lib/engine/blocklist/index.ts';
 import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,

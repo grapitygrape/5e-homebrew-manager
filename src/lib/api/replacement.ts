@@ -1,17 +1,17 @@
 import { getJson, postJson, putJson, rpc } from './transport';
-import * as supersessions from '$lib/services/supersession-service';
+import * as supersessions from '#lib/services/supersession-service.ts';
 import type {
   LoadedSupersessions,
   ReplacementViewInfo,
-} from '$lib/services/supersession-service';
-import { parseOverrideRules } from '$lib/engine/supersession';
+} from '#lib/services/supersession-service.ts';
+import { parseOverrideRules } from '#lib/engine/supersession/index.ts';
 import type {
   Duplicate,
   OverrideTarget,
   ReviewItem,
   ScanResult,
   SupersessionRow,
-} from '$lib/engine/supersession';
+} from '#lib/engine/supersession/index.ts';
 
 export type { LoadedSupersessions, ReplacementViewInfo };
 

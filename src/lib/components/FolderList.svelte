@@ -5,9 +5,9 @@
   reads the list. Blank rows are dropped when the list is saved.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
-  import { pickFolderDialog } from '$lib/tauri-bridge';
+  import Button from '#lib/ui/Button.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import { pickFolderDialog } from '#lib/tauri-bridge.ts';
 
   let {
     values = $bindable([]),

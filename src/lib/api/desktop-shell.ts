@@ -4,7 +4,7 @@ import type {
   FoundryCommandInput,
   FoundryQuery,
   RefusedOrigin,
-} from '$lib/engine/foundry/types.ts';
+} from '#lib/engine/foundry/types.ts';
 import { isTauri, tauriCall, type UnlistenFn } from './tauri-core';
 import { reachableFromPage } from './browser-url';
 import { backendCall, getJson, listenEvent, postJson } from './transport';

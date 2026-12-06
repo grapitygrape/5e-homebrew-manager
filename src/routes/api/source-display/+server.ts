@@ -4,7 +4,7 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { resolveSources } from '$lib/services/source-display';
+import { resolveSources } from '#lib/services/source-display.ts';
 
 export const POST: RequestHandler = async ({ request }) => {
   const body = (await request.json().catch(() => null)) as {

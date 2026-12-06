@@ -13,7 +13,7 @@ import {
   bridgeDeployStatuses,
   deployBridge,
   syncBridge,
-} from '$lib/services/bridge-deploy';
+} from '#lib/services/bridge-deploy.ts';
 
 export const GET: RequestHandler = async () =>
   json(await bridgeDeployStatuses());

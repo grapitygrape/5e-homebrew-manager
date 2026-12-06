@@ -5,13 +5,13 @@
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import Button from '$lib/ui/Button.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import type { SetupDraft } from '$lib/api';
+  import Button from '#lib/ui/Button.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import type { SetupDraft } from '#lib/api/index.ts';
   import {
     SETUP_STEPS,
     type SetupPage,
-  } from '$lib/state/setup-page.svelte.ts';
+  } from '#lib/state/setup-page.svelte.ts';
 
   interface Props {
     page: SetupPage;
