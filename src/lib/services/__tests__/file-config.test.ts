@@ -18,8 +18,8 @@ import {
   resetDataSource,
 } from '../datasource.ts';
 import { getSchemasCached } from '../schema-service.ts';
-import { resolveStoredConfig } from '$lib/data';
-import { nodeConfigProvider } from '$lib/server/config-store';
+import { resolveStoredConfig } from '#lib/data/index.ts';
+import { nodeConfigProvider } from '#lib/server/config-store.ts';
 
 let root: string;
 let configPath: string;

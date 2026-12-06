@@ -18,7 +18,13 @@ import {
   staleLists,
   touchedPages,
 } from './upstream.ts';
-import { clearShowCache, loadSchemasAtRef, show } from './upstream-git.ts';
+import {
+  clearShowCache,
+  customizerState,
+  loadSchemasAtRef,
+  show,
+  type Targets,
+} from './upstream-git.ts';
 
 const TEMPLATE = [
   '<div class="ve-mb-2 ve-split-v-center ve-w-100">',
@@ -122,6 +128,49 @@ describe('cat-file batch & touched pages', () => {
       'items',
       'spells',
     ]);
+  });
+
+  it('customizerState measures our edits from the base the site is on, not a stale upstream.json', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hbm-base-'));
+    const up = path.join(dir, 'up');
+    const site = path.join(dir, 'site');
+    try {
+      const g = (repo: string, ...args: string[]) =>
+        execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+      const commit = (repo: string, file: string, text: string) => {
+        fs.writeFileSync(path.join(repo, file), text);
+        g(repo, 'add', '-A');
+        g(repo, 'commit', '-q', '-m', `${file}: ${text.trim()}`);
+        return g(repo, 'rev-parse', 'HEAD');
+      };
+      fs.mkdirSync(up);
+      g(up, 'init', '-q', '-b', 'main');
+      g(up, 'config', 'user.email', 't@t');
+      g(up, 'config', 'user.name', 't');
+      fs.writeFileSync(path.join(up, 'a.txt'), '1\n2\n3\n');
+      const recorded = commit(up, 'data.txt', 'x\n');
+      // Upstream's next release, which the site was rebased onto without a new save-patch.
+      const siteBase = commit(up, 'data.txt', 'y\n');
+      execFileSync('git', ['clone', '-q', '-o', 'upstream', up, site]);
+      g(site, 'config', 'user.email', 't@t');
+      g(site, 'config', 'user.name', 't');
+      commit(site, 'a.txt', '1\nours\n3\n');
+      const target = commit(up, 'data.txt', 'z\n');
+      const upstreamJson = path.join(dir, 'upstream.json');
+      fs.writeFileSync(upstreamJson, JSON.stringify({ commit: recorded, describe: 'v1' }));
+
+      clearShowCache();
+      const state = customizerState({ siteRepo: up, target } as Targets, {
+        site,
+        upstreamJson,
+      });
+      expect(state?.base).toBe(siteBase);
+      // data.txt is only upstream's, so it can't conflict with our edits.
+      expect(state?.files).toEqual([]);
+    } finally {
+      clearShowCache();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('loadSchemasAtRef reads nested schemas in one batch and populates show() cache', () => {

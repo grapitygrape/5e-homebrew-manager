@@ -4,9 +4,9 @@
   Keeps the newest line in view while a run streams in.
 -->
 <script lang="ts">
-  import Panel from '$lib/ui/Panel.svelte';
-  import PanelHead from '$lib/ui/PanelHead.svelte';
-  import type { DeployPage } from '$lib/state/deploy-page.svelte';
+  import Panel from '#lib/ui/Panel.svelte';
+  import PanelHead from '#lib/ui/PanelHead.svelte';
+  import type { DeployPage } from '#lib/state/deploy-page.svelte.ts';
 
   let { page }: { page: DeployPage } = $props();
 

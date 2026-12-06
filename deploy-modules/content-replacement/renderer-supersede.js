@@ -1,8 +1,7 @@
 // GENERATED — do not edit directly; edit src/lib/renderer-supersede/ and run: npm run scripts:bundle
 (function() {
 
-
-//#region src/lib/renderer-supersede/banner.js
+// src/lib/renderer-supersede/banner.js
 	const CLS_BANNER = "hm-supersede__banner";
 	const CLS_BAR_ROW = "hm-supersede__bar-row";
 	/** On every row we add below a render, so one that already carries them is not decorated twice. */
@@ -206,8 +205,7 @@
 		return false;
 	};
 
-//#endregion
-//#region src/lib/renderer-supersede/graph.js
+// src/lib/renderer-supersede/graph.js
 	const MAX_CHAIN = 16;
 	const FILTER_HEADER = "Replacements";
 	const FILTER_OVERRIDDEN = "Overridden";
@@ -277,7 +275,7 @@
 		};
 	};
 	const getTerminal = ({ fwd, from, to, maxChain = 16 }) => {
-		const seen = new Set([`${from.page}|${from.hash}`]);
+		const seen = /* @__PURE__ */ new Set([`${from.page}|${from.hash}`]);
 		let cur = to;
 		for (let i = 0; i < maxChain; ++i) {
 			const key = `${cur.page}|${cur.hash}`;
@@ -420,7 +418,7 @@
 		const originals = api._rev[pageHash.page]?.[pageHash.hash];
 		if (!originals?.length) return [];
 		const out = [];
-		const seen = new Set([`${pageHash.page}|${pageHash.hash}`]);
+		const seen = /* @__PURE__ */ new Set([`${pageHash.page}|${pageHash.hash}`]);
 		for (const original of originals) {
 			const all = api.getReplacements({
 				page: original.page,
@@ -471,8 +469,7 @@
 		for (const byHash of Object.values(fwd)) for (const tos of Object.values(byHash)) for (const to of tos.slice(1)) warmOneFn(to);
 	};
 
-//#endregion
-//#region src/lib/renderer-supersede/guard.js
+// src/lib/renderer-supersede/guard.js
 	const tryOr = (failedHooks, label, fn, fnFallback) => {
 		try {
 			return fn();
@@ -496,8 +493,7 @@
 		console.warn(`[supersede] could not install ${missing.length} hook(s) — upstream probably renamed them; supersession is degraded:`, missing);
 	};
 
-//#endregion
-//#region src/lib/renderer-supersede/hooks.js
+// src/lib/renderer-supersede/hooks.js
 	const RE_MARKER = /^\s*\{@b\s+Replaces:?\}(.*)$/i;
 	const RE_TAG = /\{@(\w+)\s+([^}]*)\}/g;
 	/** What may sit between a marker's tags: "A and B", "A, B.", and nothing else. */
@@ -754,8 +750,7 @@
 		warnMissingHooks(missing);
 	};
 
-//#endregion
-//#region src/lib/renderer-supersede/index.js
+// src/lib/renderer-supersede/index.js
 /**
 	* Homebrew content supersession.
 	*
@@ -936,5 +931,4 @@
 		else pInitReported();
 	}
 
-//#endregion
 })();

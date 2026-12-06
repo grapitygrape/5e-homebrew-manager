@@ -7,7 +7,7 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { searchEntities } from '$lib/services/content-index-service';
+import { searchEntities } from '#lib/services/content-index-service.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   const q = url.searchParams.get('q') ?? '';

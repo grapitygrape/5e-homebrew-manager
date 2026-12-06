@@ -4,10 +4,10 @@
  * Avoids re-parsing ~300 files (~28 MB) on cold app startups when the official
  * data repo, homebrew folder, and partnered indexes are unchanged.
  */
-import { fs, path } from '$lib/fs';
-import { IGNORED_HOMEBREW, type DataSourceConfig } from '$lib/data';
-import { entityGraphKey, type IndexedEntity } from '$lib/engine/blocklist';
-import { mapPool } from '$lib/util';
+import { fs, path } from '#lib/fs/index.ts';
+import { IGNORED_HOMEBREW, type DataSourceConfig } from '#lib/data/index.ts';
+import { entityGraphKey, type IndexedEntity } from '#lib/engine/blocklist/index.ts';
+import { mapPool } from '#lib/util.ts';
 import type { SourceSummary } from './content-index-service';
 
 const CACHE_VERSION = 1;

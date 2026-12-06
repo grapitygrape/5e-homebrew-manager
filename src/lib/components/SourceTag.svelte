@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements';
-  import { sourceDisplay } from '$lib/state/source-display.svelte.ts';
+  import { sourceDisplay } from '#lib/state/source-display.svelte.ts';
 
   let {
     source,

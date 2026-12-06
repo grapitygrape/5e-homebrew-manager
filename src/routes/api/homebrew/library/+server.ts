@@ -4,15 +4,15 @@ import {
   badRequest,
   notFound,
   parseJsonObject,
-} from '$lib/server/http';
+} from '#lib/server/http.ts';
 import {
   addToLiveFolders,
   listLibrary,
   readLibraryFile,
   repoDir,
   retireFromLiveFolders,
-} from '$lib/services/homebrew-library';
-import { errorText } from '$lib/util';
+} from '#lib/services/homebrew-library.ts';
+import { errorText } from '#lib/util.ts';
 
 export const GET = apiHandler(async ({ url }) => {
   let dir: string;

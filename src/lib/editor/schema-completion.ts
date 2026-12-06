@@ -23,8 +23,8 @@ import {
   valueOptions,
   type SchemaValidator,
   type DocumentKind,
-} from '$lib/engine/audit';
-import { LINK_TAGS, NON_LINK_TAGS } from '$lib/engine/tag-registry';
+} from '#lib/engine/audit/index.ts';
+import { LINK_TAGS, NON_LINK_TAGS } from '#lib/engine/tag-registry.ts';
 import { cursorContext } from './json-context.ts';
 
 export interface CompletionEnv {

@@ -7,15 +7,15 @@
   The results live in FilesPage so they survive a search.
 -->
 <script lang="ts">
-  import { formatFileSize, formatLocalDate, formatNumber } from '$lib/util';
-  import type { HomebrewFiles } from '$lib/api';
-  import type { FilesPage } from '$lib/state/files-page.svelte';
+  import { formatFileSize, formatLocalDate, formatNumber } from '#lib/util.ts';
+  import type { HomebrewFiles } from '#lib/api/index.ts';
+  import type { FilesPage } from '#lib/state/files-page.svelte.ts';
   import { goto } from '$app/navigation';
-  import Menu, { type MenuItem } from '$lib/ui/Menu.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import Badge from '$lib/ui/Badge.svelte';
-  import SourceTag from '$lib/components/SourceTag.svelte';
-  import CheckIssueList from '$lib/components/checks/CheckIssueList.svelte';
+  import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import Badge from '#lib/ui/Badge.svelte';
+  import SourceTag from '#lib/components/SourceTag.svelte';
+  import CheckIssueList from '#lib/components/checks/CheckIssueList.svelte';
   import ScanSummary from './ScanSummary.svelte';
 
   type FileRow = HomebrewFiles['homebrew']['files'][number];

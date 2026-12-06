@@ -4,15 +4,15 @@ import {
   badRequest,
   notFound,
   parseJsonObject,
-} from '$lib/server/http';
-import { getDataSource } from '$lib/services/datasource';
+} from '#lib/server/http.ts';
+import { getDataSource } from '#lib/services/datasource.ts';
 import {
   readHomebrewText,
   saveHomebrewText,
-} from '$lib/services/homebrew-deploy';
-import { retireFromLiveFolders } from '$lib/services/homebrew-library';
-import { createHomebrewText } from '$lib/services/homebrew-index';
-import { errorText } from '$lib/util';
+} from '#lib/services/homebrew-deploy.ts';
+import { retireFromLiveFolders } from '#lib/services/homebrew-library.ts';
+import { createHomebrewText } from '#lib/services/homebrew-index.ts';
+import { errorText } from '#lib/util.ts';
 
 export const GET = apiHandler(async ({ params, url, request }) => {
   const file = params.file ?? '';

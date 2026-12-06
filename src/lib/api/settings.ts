@@ -6,7 +6,7 @@ import {
   type SettingsFields,
   type SettingsStatus,
   type SettingsView,
-} from '$lib/services/settings-service';
+} from '#lib/services/settings-service.ts';
 import {
   bridgeDeployStatuses,
   deployBridge,
@@ -15,7 +15,7 @@ import {
   type BridgeDeployStatus,
   type BridgeSyncResult,
   type InstallBridgeStatus,
-} from '$lib/services/bridge-deploy';
+} from '#lib/services/bridge-deploy.ts';
 
 export type {
   BridgeDeployResult,

@@ -5,7 +5,7 @@ import {
   SITE_ICON_FAMILY,
   loadSiteIcons,
   type SiteIconFile,
-} from '$lib/site-icons';
+} from '#lib/site-icons.ts';
 
 async function readOverHttp(file: SiteIconFile): Promise<ArrayBuffer | null> {
   const res = await fetch(`/api/site-icons/${file}`);

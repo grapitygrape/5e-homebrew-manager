@@ -22,15 +22,15 @@
  *   assigning `doc.rows = next` from a route reaches the same proxy.
  */
 import { SvelteSet } from 'svelte/reactivity';
-import { rowKey } from '$lib/engine/supersession';
-import { getSupersessions, saveSupersessions } from '$lib/api';
+import { rowKey } from '#lib/engine/supersession/index.ts';
+import { getSupersessions, saveSupersessions } from '#lib/api/index.ts';
 import type {
   LoadedOverride,
   ReviewItem,
   Duplicate,
   Suggestion,
   SupersessionRow,
-} from '$lib/engine/supersession';
+} from '#lib/engine/supersession/index.ts';
 
 /** An entity as the picker holds it - the corpus row you clicked, verbatim. */
 export interface PickedEntity {

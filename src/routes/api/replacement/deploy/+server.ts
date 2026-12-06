@@ -8,7 +8,7 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { deploySupersessions } from '$lib/services/supersession-service';
+import { deploySupersessions } from '#lib/services/supersession-service.ts';
 
 export const POST: RequestHandler = async () => {
   try {

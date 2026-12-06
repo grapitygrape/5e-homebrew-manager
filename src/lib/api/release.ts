@@ -19,18 +19,18 @@ import {
   type DeployModule,
   type LastDeployRun,
   type LastPrepare,
-} from '$lib/tauri-bridge';
-import { resetDataSource } from '$lib/services/datasource';
+} from '#lib/tauri-bridge.ts';
+import { resetDataSource } from '#lib/services/datasource.ts';
 import {
   checkGuideLists,
   type GuideListsReport,
-} from '$lib/services/guide-list-service';
+} from '#lib/services/guide-list-service.ts';
 import {
   judgeRelease,
   type Outcome,
   type ReleaseCheck,
-} from '$lib/services/release-checks';
-import { errorText } from '$lib/util';
+} from '#lib/services/release-checks.ts';
+import { errorText } from '#lib/util.ts';
 
 export interface ReleaseReview {
   prepare: LastPrepare | null;

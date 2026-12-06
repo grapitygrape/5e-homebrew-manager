@@ -15,8 +15,8 @@
  * same shape for a file on disk.
  */
 import { json } from '@sveltejs/kit';
-import { apiHandler, parseJsonObject } from '$lib/server/http';
-import { validateDocument } from '$lib/services/validate-service';
+import { apiHandler, parseJsonObject } from '#lib/server/http.ts';
+import { validateDocument } from '#lib/services/validate-service.ts';
 
 export const POST = apiHandler(async ({ request }) => {
   const doc = await parseJsonObject(request, 'a homebrew file object');

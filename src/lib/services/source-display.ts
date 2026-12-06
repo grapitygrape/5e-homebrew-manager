@@ -6,7 +6,7 @@
 import {
   createSourceResolver,
   type SourceDisplays,
-} from '$lib/data/source-display.ts';
+} from '#lib/data/source-display.ts';
 import { cachedResource, getDataSource } from './datasource';
 
 export type { SourceDisplays };

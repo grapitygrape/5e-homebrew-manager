@@ -3,9 +3,9 @@
  * Server-only (node:fs); the desktop build uses lib/fs/tauri-fs.ts instead.
  */
 import { promises as nodeFs } from 'node:fs';
-import { join } from '$lib/fs/path';
-import { mapPool } from '$lib/util';
-import type { FsAdapter } from '$lib/fs';
+import { join } from '#lib/fs/path.ts';
+import { mapPool } from '#lib/util.ts';
+import type { FsAdapter } from '#lib/fs/index.ts';
 
 export const nodeFsAdapter: FsAdapter = {
   readText: (file) => nodeFs.readFile(file, 'utf8'),

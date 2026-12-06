@@ -5,11 +5,11 @@
   itself; the card says to pull the new image. The title opens the release.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import { openExternalTarget, restartToUpdate } from '$lib/api';
-  import { appUpdate } from '$lib/state/app-update.svelte.ts';
-  import { deployRun } from '$lib/state/deploy-run.svelte.ts';
-  import { errorText } from '$lib/util';
+  import Button from '#lib/ui/Button.svelte';
+  import { openExternalTarget, restartToUpdate } from '#lib/api/index.ts';
+  import { appUpdate } from '#lib/state/app-update.svelte.ts';
+  import { deployRun } from '#lib/state/deploy-run.svelte.ts';
+  import { errorText } from '#lib/util.ts';
 
   let restarting = $state(false);
   let restartError = $state<string | null>(null);

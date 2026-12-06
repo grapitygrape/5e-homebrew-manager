@@ -8,7 +8,7 @@
  *   register config-store's, the desktop shell registers a file-config one
  *   (file-config.ts) that it refreshes before each call.
  */
-import type { DataSourceConfig, AppSettings, StoredConfig } from '$lib/data';
+import type { DataSourceConfig, AppSettings, StoredConfig } from '#lib/data/index.ts';
 
 export interface ConfigProvider {
   effectiveConfig(): DataSourceConfig;

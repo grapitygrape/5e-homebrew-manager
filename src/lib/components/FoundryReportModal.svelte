@@ -4,15 +4,15 @@
   FoundryReportRow items.
 -->
 <script lang="ts">
-  import type { CheckResponse } from '$lib/api';
-  import { formatNumber } from '$lib/util';
+  import type { CheckResponse } from '#lib/api/index.ts';
+  import { formatNumber } from '#lib/util.ts';
   import {
     BRIDGE_FEATURES,
     type ReportRow,
     type RowStatus,
-  } from '$lib/engine/foundry/types.ts';
-  import { sortRows } from '$lib/engine/foundry/report.ts';
-  import Button from '$lib/ui/Button.svelte';
+  } from '#lib/engine/foundry/types.ts';
+  import { sortRows } from '#lib/engine/foundry/report.ts';
+  import Button from '#lib/ui/Button.svelte';
   import FoundryReportRow from './FoundryReportRow.svelte';
 
   interface Props {

@@ -12,8 +12,8 @@ import {
 import { setConfigProvider } from '../config.ts';
 import { createFileConfigProvider } from '../file-config.ts';
 import { resetDataSource } from '../datasource.ts';
-import { DEFAULT_APP_SETTINGS } from '$lib/data';
-import { nodeConfigProvider } from '$lib/server/config-store';
+import { DEFAULT_APP_SETTINGS } from '#lib/data/index.ts';
+import { nodeConfigProvider } from '#lib/server/config-store.ts';
 
 let root = '';
 let configPath = '';

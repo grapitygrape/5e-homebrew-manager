@@ -32,19 +32,19 @@
 
 <script lang="ts">
   import type { PageProps } from './$types';
-  import FoundryReportModal from '$lib/components/FoundryReportModal.svelte';
-  import { FilesPage } from '$lib/state/files-page.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import View from '$lib/ui/View.svelte';
+  import FoundryReportModal from '#lib/components/FoundryReportModal.svelte';
+  import { FilesPage } from '#lib/state/files-page.svelte.ts';
+  import Button from '#lib/ui/Button.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import View from '#lib/ui/View.svelte';
   import FilesHeader from './FilesHeader.svelte';
   import HomebrewFileRow from './HomebrewFileRow.svelte';
   import IndexMismatchBanner from './IndexMismatchBanner.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
-  import SearchInput from '$lib/ui/SearchInput.svelte';
-  import SelectInput from '$lib/ui/SelectInput.svelte';
-  import CheckIssueList from '$lib/components/checks/CheckIssueList.svelte';
-  import { setIndexMismatch } from '$lib/state/index-mismatch.svelte.ts';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import SearchInput from '#lib/ui/SearchInput.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
+  import CheckIssueList from '#lib/components/checks/CheckIssueList.svelte';
+  import { setIndexMismatch } from '#lib/state/index-mismatch.svelte.ts';
 
   let { data }: PageProps = $props();
 

@@ -5,10 +5,10 @@
   overlaying the corpus). ResolvedPanel draws the result, trace and versions.
 -->
 <script lang="ts">
-  import type { ParserController } from '$lib/state/parser-controller.svelte';
-  import { entityLabel } from '$lib/state/parser-controller.svelte';
-  import ResolvedPanel from '$lib/components/checks/ResolvedPanel.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
+  import type { ParserController } from '#lib/state/parser-controller.svelte.ts';
+  import { entityLabel } from '#lib/state/parser-controller.svelte.ts';
+  import ResolvedPanel from '#lib/components/checks/ResolvedPanel.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
   import EntityLabel from './EntityLabel.svelte';
 
   let { ctl }: { ctl: ParserController } = $props();

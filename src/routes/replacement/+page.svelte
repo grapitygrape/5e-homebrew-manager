@@ -5,15 +5,15 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Banner from '$lib/ui/Banner.svelte';
-  import FoundryScanModal from '$lib/components/replacement/FoundryScanModal.svelte';
-  import DuplicatesModal from '$lib/components/replacement/DuplicatesModal.svelte';
-  import MappingTable from '$lib/components/replacement/MappingTable.svelte';
-  import ReplacementHeader from '$lib/components/replacement/ReplacementHeader.svelte';
-  import ReplacementFilters from '$lib/components/replacement/ReplacementFilters.svelte';
-  import { doc } from '$lib/state/supersessions.svelte.ts';
-  import { ReplacementPage } from '$lib/state/replacement-page.svelte.ts';
-  import { buildScanRules } from '$lib/engine/foundry/replacements.ts';
+  import Banner from '#lib/ui/Banner.svelte';
+  import FoundryScanModal from '#lib/components/replacement/FoundryScanModal.svelte';
+  import DuplicatesModal from '#lib/components/replacement/DuplicatesModal.svelte';
+  import MappingTable from '#lib/components/replacement/MappingTable.svelte';
+  import ReplacementHeader from '#lib/components/replacement/ReplacementHeader.svelte';
+  import ReplacementFilters from '#lib/components/replacement/ReplacementFilters.svelte';
+  import { doc } from '#lib/state/supersessions.svelte.ts';
+  import { ReplacementPage } from '#lib/state/replacement-page.svelte.ts';
+  import { buildScanRules } from '#lib/engine/foundry/replacements.ts';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();

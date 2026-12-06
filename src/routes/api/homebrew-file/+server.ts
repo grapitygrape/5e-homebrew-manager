@@ -6,11 +6,11 @@
  */
 import { json, error, text } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getDataSource } from '$lib/services/datasource';
+import { getDataSource } from '#lib/services/datasource.ts';
 import {
   readHomebrewText,
   saveHomebrewText,
-} from '$lib/services/homebrew-deploy';
+} from '#lib/services/homebrew-deploy.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   const file = url.searchParams.get('file');

@@ -22,11 +22,11 @@
  *   cannot be rebuilt from a uid, so for those only the wildcard rules are
  *   consulted. That under-reports rather than striking through a live mapping.
  */
-import type { BlocklistEntry } from '$lib/engine/blocklist';
-import { encodeForHash, HASH_BUILDERS } from '$lib/engine/blocklist';
-import { coverage, keyFor } from '$lib/components/blocklist/blocklist-model.ts';
-import { unpackUid } from '$lib/engine/supersession';
-import type { ReplacedByRef, SupersessionRow } from '$lib/engine/supersession';
+import type { BlocklistEntry } from '#lib/engine/blocklist/index.ts';
+import { encodeForHash, HASH_BUILDERS } from '#lib/engine/blocklist/index.ts';
+import { coverage, keyFor } from '#lib/components/blocklist/blocklist-model.ts';
+import { unpackUid } from '#lib/engine/supersession/index.ts';
+import type { ReplacedByRef, SupersessionRow } from '#lib/engine/supersession/index.ts';
 
 export interface BlockedIndex {
   /** `hash__category__source`, as the Blocklist page keys its rules. */

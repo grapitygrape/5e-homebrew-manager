@@ -5,7 +5,7 @@
   engine's messages carry no HTML).
 -->
 <script lang="ts">
-  import type { LintIssue, Collision } from '$lib/engine/audit';
+  import type { LintIssue, Collision } from '#lib/engine/audit/index.ts';
 
   let {
     issues = [],

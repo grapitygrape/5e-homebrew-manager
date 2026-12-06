@@ -7,7 +7,7 @@ import {
   SOURCE_REPOS,
   type FoundryInstall,
   type SourceRepoId,
-} from '$lib/data';
+} from '#lib/data/index.ts';
 
 export interface ConfiguredLocation {
   label: string;

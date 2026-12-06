@@ -9,7 +9,7 @@
  */
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getCollisionReport } from '$lib/services/brew-check-service';
+import { getCollisionReport } from '#lib/services/brew-check-service.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   return json(

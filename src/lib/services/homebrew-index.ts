@@ -14,9 +14,9 @@
  * Prepare reports the same mismatch in its log (pipeline.rs `check_index`)
  * but never fixes it, since that's what once swept every brew into unused/.
  */
-import { fs, path } from '$lib/fs';
-import { IGNORED_HOMEBREW, type HomebrewListing } from '$lib/data';
-import { stringList } from '$lib/util';
+import { fs, path } from '#lib/fs/index.ts';
+import { IGNORED_HOMEBREW, type HomebrewListing } from '#lib/data/index.ts';
+import { stringList } from '#lib/util.ts';
 import { getDataSource } from './datasource';
 import {
   assertBrewText,

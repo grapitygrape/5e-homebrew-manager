@@ -8,7 +8,7 @@
  * alongside `forget()`, since a new data path can change every answer.
  */
 import { SvelteMap } from 'svelte/reactivity';
-import { resolveSources, type SourceDisplay } from '$lib/api';
+import { resolveSources, type SourceDisplay } from '#lib/api/index.ts';
 
 const known = new SvelteMap<string, SourceDisplay | null>();
 const asked = new Set<string>();

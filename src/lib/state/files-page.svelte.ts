@@ -8,13 +8,13 @@
  * a search hides and shows again still has them. One instance per visit.
  */
 import { invalidateAll } from '$app/navigation';
-import { forget } from '$lib/state/page-cache.svelte.ts';
-import { foundry, refreshFoundryStatus } from '$lib/state/foundry.svelte.ts';
-import { BusySet } from '$lib/state/busy-set.svelte.ts';
-import { errorText, formatFolderOutcome, type FolderOutcome } from '$lib/util';
-import { copyFixPrompt } from '$lib/prompt-client';
-import { describeFixPrompt } from '$lib/engine/audit';
-import type { LintReport, Collision, CollisionReport } from '$lib/engine/audit';
+import { forget } from '#lib/state/page-cache.svelte.ts';
+import { foundry, refreshFoundryStatus } from '#lib/state/foundry.svelte.ts';
+import { BusySet } from '#lib/state/busy-set.svelte.ts';
+import { errorText, formatFolderOutcome, type FolderOutcome } from '#lib/util.ts';
+import { copyFixPrompt } from '#lib/prompt-client.ts';
+import { describeFixPrompt } from '#lib/engine/audit/index.ts';
+import type { LintReport, Collision, CollisionReport } from '#lib/engine/audit/index.ts';
 import {
   allowFoundryOrigin,
   checkFoundry as checkFoundryFile,
@@ -26,7 +26,7 @@ import {
   scanHomebrewFile,
   type CheckResponse,
   type DocumentValidation,
-} from '$lib/api';
+} from '#lib/api/index.ts';
 
 /** One file's scan totals, or why the scan failed (ScanSummary draws it). */
 export type Scan = DocumentValidation['totals'] | { error: string };

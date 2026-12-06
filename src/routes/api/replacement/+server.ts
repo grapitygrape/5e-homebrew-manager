@@ -13,13 +13,13 @@
  * cancel each other out.
  */
 import { json } from '@sveltejs/kit';
-import { apiHandler, badRequest, parseJsonObject } from '$lib/server/http';
+import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
 import {
   loadSupersessions,
   saveSupersessions,
-} from '$lib/services/supersession-service';
-import { parseOverrideRules } from '$lib/engine/supersession';
-import type { ReviewItem, SupersessionRow } from '$lib/engine/supersession';
+} from '#lib/services/supersession-service.ts';
+import { parseOverrideRules } from '#lib/engine/supersession/index.ts';
+import type { ReviewItem, SupersessionRow } from '#lib/engine/supersession/index.ts';
 
 export const GET = apiHandler(async () => json(await loadSupersessions()));
 

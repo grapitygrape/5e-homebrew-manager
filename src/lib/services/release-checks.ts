@@ -18,8 +18,8 @@ import type {
   ModuleCheck,
   SchemaSyncReport,
   ScriptNameCheck,
-} from '$lib/tauri-bridge';
-import { plural } from '$lib/util';
+} from '#lib/tauri-bridge.ts';
+import { plural } from '#lib/util.ts';
 
 export type CheckState = 'ok' | 'warn' | 'fail' | 'info';
 

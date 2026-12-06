@@ -10,7 +10,7 @@
 import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
-import type { PathSeg } from '$lib/engine/audit';
+import type { PathSeg } from '#lib/engine/audit/index.ts';
 
 export interface CursorContext {
   kind: 'property' | 'value' | 'tag';

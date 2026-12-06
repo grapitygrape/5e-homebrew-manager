@@ -6,13 +6,13 @@
  */
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { configProvider } from '$lib/services/config';
+import { configProvider } from '#lib/services/config.ts';
 import {
   isPublicSiteUrl,
   PUBLISHED_GUIDES_DIR,
   type ManifestFetchResult,
   type PublishedGuidesManifest,
-} from '$lib/engine/audit';
+} from '#lib/engine/audit/index.ts';
 
 const FETCH_TIMEOUT_MS = 4000;
 

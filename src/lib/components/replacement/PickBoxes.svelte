@@ -13,11 +13,11 @@
     ignored. Two flat lists say exactly what the build does.
 -->
 <script lang="ts">
-  import FilterBadge from '$lib/ui/FilterBadge.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import { itemKey } from '$lib/components/source-browser.ts';
-  import type { PickedEntity } from '$lib/state/supersessions.svelte.ts';
-  import { plural } from '$lib/util';
+  import FilterBadge from '#lib/ui/FilterBadge.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import { itemKey } from '#lib/components/source-browser.ts';
+  import type { PickedEntity } from '#lib/state/supersessions.svelte.ts';
+  import { plural } from '#lib/util.ts';
 
   /** Which list a badge came out of - the route needs to know which to rebuild. */
   type PickBox = 'new' | 'replaced';

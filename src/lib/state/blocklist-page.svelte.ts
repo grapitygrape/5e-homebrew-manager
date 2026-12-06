@@ -7,23 +7,23 @@ import type {
   BlocklistBannerState,
   CascadeChoice,
   CascadePrompt,
-} from '$lib/components/blocklist/blocklist-model.ts';
+} from '#lib/components/blocklist/blocklist-model.ts';
 import {
   blocklistSnapshot,
   mergeSiteRules,
-} from '$lib/components/blocklist/blocklist-model.ts';
+} from '#lib/components/blocklist/blocklist-model.ts';
 import {
   cascadeBannerText,
   cascadeEdit,
-} from '$lib/components/blocklist/cascade-edit.ts';
-import { entryKey, serializeBlocklistDocument } from '$lib/engine/blocklist';
-import type { BlocklistEntry, EntryDiagnosis } from '$lib/engine/blocklist';
+} from '#lib/components/blocklist/cascade-edit.ts';
+import { entryKey, serializeBlocklistDocument } from '#lib/engine/blocklist/index.ts';
+import type { BlocklistEntry, EntryDiagnosis } from '#lib/engine/blocklist/index.ts';
 import {
   blocklistWorlds,
   describeWorldPush,
   toWorldRules,
   type WorldPushOutcome,
-} from '$lib/engine/foundry/blocklist-push.ts';
+} from '#lib/engine/foundry/blocklist-push.ts';
 import {
   deployHomebrew,
   getBlocklist,
@@ -33,10 +33,10 @@ import {
   sendBlocklistToFoundry,
   takeSiteBlocklistRules,
   type LoadedBlocklist,
-} from '$lib/api';
-import { refreshFoundryStatus } from '$lib/state/foundry.svelte.ts';
-import { peek, remember, tracked } from '$lib/state/page-cache.svelte.ts';
-import { formatNumber, plural } from '$lib/util';
+} from '#lib/api/index.ts';
+import { refreshFoundryStatus } from '#lib/state/foundry.svelte.ts';
+import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
+import { formatNumber, plural } from '#lib/util.ts';
 
 const LIST_KEY = 'blocklist-doc';
 

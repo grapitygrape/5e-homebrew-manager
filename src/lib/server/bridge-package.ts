@@ -6,14 +6,14 @@
  *   http://<manager-host>:5052/api/bridge/module.json
  */
 import { crc32, deflateRawSync } from 'node:zlib';
-import { fs, path } from '$lib/fs';
+import { fs, path } from '#lib/fs/index.ts';
 import {
   BRIDGE_MODULE_ID,
   bridgeRepoDir,
   findModuleDir,
   moduleFiles,
-} from '$lib/services/bridge-deploy';
-import { resolveLocalDir } from '$lib/services/homebrew-deploy';
+} from '#lib/services/bridge-deploy.ts';
+import { resolveLocalDir } from '#lib/services/homebrew-deploy.ts';
 
 export type ZipEntry = { name: string; data: Buffer };
 

@@ -27,17 +27,17 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import Banner, { type BannerState } from '$lib/ui/Banner.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import SourceBrowser from '$lib/components/SourceBrowser.svelte';
-  import PickActions from '$lib/components/replacement/PickActions.svelte';
-  import PickBoxes from '$lib/components/replacement/PickBoxes.svelte';
+  import Banner, { type BannerState } from '#lib/ui/Banner.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import SourceBrowser from '#lib/components/SourceBrowser.svelte';
+  import PickActions from '#lib/components/replacement/PickActions.svelte';
+  import PickBoxes from '#lib/components/replacement/PickBoxes.svelte';
   import {
     itemKey,
     type ColumnKey,
     type IndexedEntity,
     type SourceSummary,
-  } from '$lib/components/source-browser.ts';
+  } from '#lib/components/source-browser.ts';
   import {
     buildManualRows,
     isSupersedableProp,
@@ -46,23 +46,23 @@
     propToPage,
     replaceGroup,
     SupersessionBuildError,
-  } from '$lib/engine/supersession';
-  import type { EntityRef, MergeRowsResult } from '$lib/engine/supersession';
-  import type { PickedEntity } from '$lib/state/supersessions.svelte.ts';
-  import type { BlocklistEntry } from '$lib/engine/blocklist';
+  } from '#lib/engine/supersession/index.ts';
+  import type { EntityRef, MergeRowsResult } from '#lib/engine/supersession/index.ts';
+  import type { PickedEntity } from '#lib/state/supersessions.svelte.ts';
+  import type { BlocklistEntry } from '#lib/engine/blocklist/index.ts';
   import {
     buildBlockedIndex,
     isEntityBlocked,
     EMPTY_BLOCKED_INDEX,
-  } from '$lib/components/replacement/blocked.ts';
-  import { loadBlockEntries } from '$lib/components/replacement/load-block-entries.ts';
+  } from '#lib/components/replacement/blocked.ts';
+  import { loadBlockEntries } from '#lib/components/replacement/load-block-entries.ts';
   import {
     doc,
     loadDocument,
     picker,
     resetPicker,
-  } from '$lib/state/supersessions.svelte.ts';
-  import { formatNumber, plural } from '$lib/util';
+  } from '#lib/state/supersessions.svelte.ts';
+  import { formatNumber, plural } from '#lib/util.ts';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();

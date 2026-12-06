@@ -5,7 +5,7 @@ import {
   canAutoPublish,
   type ReleaseInput,
 } from '../release-checks';
-import type { LastPrepare, ModuleCheck } from '$lib/tauri-bridge';
+import type { LastPrepare, ModuleCheck } from '#lib/tauri-bridge.ts';
 
 const skip = (id: string, ...details: string[]): ModuleCheck => ({
   id,

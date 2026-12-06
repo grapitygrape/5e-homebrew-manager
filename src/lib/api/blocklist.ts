@@ -1,19 +1,19 @@
 import { getJson, postJson, putJson, rpc } from './transport';
-import * as blocklist from '$lib/services/blocklist-service';
-import * as contentIndex from '$lib/services/content-index-service';
+import * as blocklist from '#lib/services/blocklist-service.ts';
+import * as contentIndex from '#lib/services/content-index-service.ts';
 import type {
   BlocklistViewInfo,
   LoadedBlocklist,
-} from '$lib/services/blocklist-service';
+} from '#lib/services/blocklist-service.ts';
 import type {
   EntitySearchResult,
   SourceListing,
-} from '$lib/services/content-index-service';
+} from '#lib/services/content-index-service.ts';
 import type {
   AllowedChildWithBlockedParent,
   BlocklistEntry,
   IndexedEntity,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 
 export type {
   BlocklistViewInfo,

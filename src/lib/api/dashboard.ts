@@ -4,8 +4,8 @@ import {
   dashboardView,
   type DashboardContent,
   type DashboardView,
-} from '$lib/services/dashboard-service';
-import { runAudit, type AuditReport } from '$lib/services/audit-service';
+} from '#lib/services/dashboard-service.ts';
+import { runAudit, type AuditReport } from '#lib/services/audit-service.ts';
 
 export type { DashboardContent, DashboardView, AuditReport };
 

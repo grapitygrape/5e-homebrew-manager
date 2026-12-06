@@ -1,6 +1,6 @@
-HBM edits to homebrew-tools-src, built on upstream v2.41.3 (2512db75eb48ef06f6190b086a82430887906dca)
+HBM edits to homebrew-tools-src, built on upstream v2.42.0 (01b77a4f43acd1de2822250d1046f1a4d83334ec)
 diff --git a/.gitignore b/.gitignore
-index 7968227..f4a45d5 100644
+index 79682279..f4a45d54 100644
 --- a/.gitignore
 +++ b/.gitignore
 @@ -30,3 +30,10 @@ sw-injector.js
@@ -15,7 +15,7 @@ index 7968227..f4a45d5 100644
 +hbm/modesto-condensed/
 +dist/
 diff --git a/js/adventures.js b/js/adventures.js
-index 24b0a88..851a4b1 100644
+index 24b0a882..851a4b19 100644
 --- a/js/adventures.js
 +++ b/js/adventures.js
 @@ -20,11 +20,11 @@ class AdventuresList extends AdventuresBooksList {
@@ -36,7 +36,7 @@ index 24b0a88..851a4b1 100644
  			},
  		});
 diff --git a/js/bestiary.js b/js/bestiary.js
-index a39dbe9..c5b20f5 100644
+index 5962a8d8..20fca2c9 100644
 --- a/js/bestiary.js
 +++ b/js/bestiary.js
 @@ -8,6 +8,8 @@ import {EncounterBuilderRulesOne} from "./encounterbuilder/rules/encounterbuilde
@@ -176,7 +176,7 @@ index a39dbe9..c5b20f5 100644
  	_handleBestiaryLinkClickSub (evt, listItem) {
  		if (this._encounterBuilder.isActive()) evt.preventDefault();
  		else this._listSub.doSelect(listItem, evt);
-@@ -437,7 +452,6 @@ class BestiaryPage extends ListPageMultiSource {
+@@ -435,7 +450,6 @@ class BestiaryPage extends ListPageMultiSource {
  					clazz: "ve-lst__row-border ve-lst__row-inner",
  					click: evt => this._handleBestiaryLinkClick(evt),
  					children: [
@@ -184,7 +184,7 @@ index a39dbe9..c5b20f5 100644
  						veE({tag: "span", clazz: `best-ecgen__name ve-bold ve-col-4-2 ve-pl-0 ve-pr-1`, txt: mon.name}),
  						veE({tag: "span", clazz: `ve-col-4-1 ve-px-1`, txt: type}),
  						veE({tag: "span", clazz: `ve-col-1-7 ve-px-1 ve-text-center`, txt: cr}),
-@@ -447,6 +461,7 @@ class BestiaryPage extends ListPageMultiSource {
+@@ -445,6 +459,7 @@ class BestiaryPage extends ListPageMultiSource {
  							title: `${Parser.sourceJsonToFull(mon.source)}${Renderer.utils.getSourceSubText(mon)}`,
  							txt: source,
  						}),
@@ -192,7 +192,7 @@ index a39dbe9..c5b20f5 100644
  					],
  				}),
  			],
-@@ -571,43 +586,47 @@ class BestiaryPage extends ListPageMultiSource {
+@@ -564,43 +579,47 @@ class BestiaryPage extends ListPageMultiSource {
  
  		this._encounterBuilder.render();
  
@@ -269,7 +269,7 @@ index a39dbe9..c5b20f5 100644
  
  		const hk = () => {
 diff --git a/js/bestiary/bestiary-encounterbuilder-ui.js b/js/bestiary/bestiary-encounterbuilder-ui.js
-index cd89c1f..4c462a8 100644
+index cd89c1fc..4c462a8e 100644
 --- a/js/bestiary/bestiary-encounterbuilder-ui.js
 +++ b/js/bestiary/bestiary-encounterbuilder-ui.js
 @@ -25,6 +25,8 @@ export class EncounterBuilderUiBestiary extends EncounterBuilderUi {
@@ -384,7 +384,7 @@ index cd89c1f..4c462a8 100644
  			${btnLock}
  		</span>`
 diff --git a/js/blocklist-ui.js b/js/blocklist-ui.js
-index 4c1a192..b5275fc 100644
+index 4c1a192b..b5275fc8 100644
 --- a/js/blocklist-ui.js
 +++ b/js/blocklist-ui.js
 @@ -405,7 +405,7 @@ class BlocklistUi {
@@ -406,7 +406,7 @@ index 4c1a192..b5275fc 100644
  			<div class="ve-flex-v-center ve-btn-group ve-mr-2">
  				${btnExport}
 diff --git a/js/books.js b/js/books.js
-index 57bf5a7..ff72f82 100644
+index 57bf5a73..ff72f826 100644
 --- a/js/books.js
 +++ b/js/books.js
 @@ -14,9 +14,9 @@ class BooksList extends AdventuresBooksList {
@@ -423,7 +423,7 @@ index 57bf5a7..ff72f82 100644
  			},
  		});
 diff --git a/js/bookslist.js b/js/bookslist.js
-index 7a8a9dd..381f0ad 100644
+index 7a8a9dd3..381f0ad5 100644
 --- a/js/bookslist.js
 +++ b/js/bookslist.js
 @@ -75,7 +75,32 @@ export class AdventuresBooksList {
@@ -485,7 +485,7 @@ index 7a8a9dd..381f0ad 100644
  			</a>`;
  			const listItemAlt = new ListItem({
 diff --git a/js/bookutils.js b/js/bookutils.js
-index 48ed51e..7f9167b 100644
+index 99d35220..aa492f9c 100644
 --- a/js/bookutils.js
 +++ b/js/bookutils.js
 @@ -10,6 +10,8 @@ export class BookUtil {
@@ -641,7 +641,7 @@ index 48ed51e..7f9167b 100644
  					BookUtil._sectToggle(evt, btnToggleExpand, chapterBlock);
  				});
 diff --git a/js/classes.js b/js/classes.js
-index d5bea7c..aacea8b 100644
+index cd72b694..b6bc74af 100644
 --- a/js/classes.js
 +++ b/js/classes.js
 @@ -85,12 +85,24 @@ class UtilClassesPage {
@@ -713,7 +713,7 @@ index d5bea7c..aacea8b 100644
  		this._pageFilter = new PageFilterClasses();
  
  		// region subclass list/filter
-@@ -995,8 +1010,34 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1002,8 +1017,34 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  	async _pInitAndRunRender () {
  		this._wrpOutline = veEs(`#sticky-nav`);
  
@@ -748,7 +748,7 @@ index d5bea7c..aacea8b 100644
  			this._doGenerateFilteredActiveClassData();
  			await this._pDoSynchronisedRender();
  		});
-@@ -1042,6 +1083,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1049,6 +1090,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  
  		// region rendering
  		this._render_renderClassTable();
@@ -756,7 +756,7 @@ index d5bea7c..aacea8b 100644
  		this._render_renderSidebar();
  		await this._render_pRenderSubclassTabs();
  		await this._render_pRenderClassContent();
-@@ -1187,6 +1229,8 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1194,6 +1236,8 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  			cls,
  		});
  
@@ -765,7 +765,7 @@ index d5bea7c..aacea8b 100644
  		this._fnTableHandleFilterChange = (f) => {
  			const cpyCls = MiscUtil.copyFast(this.activeClassRaw);
  			const isUseSubclassSources = !this._pageFilter.isClassNaturallyDisplayed(f, cpyCls) && this._pageFilter.isAnySubclassDisplayed(f, cpyCls);
-@@ -1222,7 +1266,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1229,7 +1273,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  		veT`<table class="ve-cls-tbl ve-shadow-big ve-w-100 ve-mb-2">
  			<tbody>
  			<tr><th class="ve-tbl-border" colspan="999"></th></tr>
@@ -774,7 +774,7 @@ index d5bea7c..aacea8b 100644
  			<tr>
  				<th colspan="3"></th> <!-- spacer to match the 3 default cols (level, prof, features) -->
  				${elesTblGroupHeaders}
-@@ -1230,7 +1274,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1237,7 +1281,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  			<tr>
  				<th class="ve-cls-tbl__col-level">Level</th>
  				<th class="ve-cls-tbl__col-prof-bonus">Proficiency Bonus</th>
@@ -783,7 +783,7 @@ index d5bea7c..aacea8b 100644
  				${elesTblHeaders}
  			</tr>
  			${metasTblRows.map(meta => meta.eleRow)}
-@@ -1240,6 +1284,42 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1247,6 +1291,42 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  		wrpTblClass.vee.show();
  	}
  
@@ -826,7 +826,7 @@ index d5bea7c..aacea8b 100644
  	_render_renderClassTable_renderTableGroupHeader (
  		{
  			elesTblGroupHeaders,
-@@ -1388,7 +1468,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1395,7 +1475,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  				eleRow: veT`<tr class="ve-cls-tbl__stripe-odd">
  					<td class="ve-cls-tbl__col-level">${Parser.getOrdinalForm(ixLvl + 1)}</td>
  					<td class="ve-cls-tbl__col-prof-bonus">+${pb}</td>
@@ -835,7 +835,7 @@ index d5bea7c..aacea8b 100644
  					${ptsTableGroups}
  				</tr>`,
  				metasFeatureLinks,
-@@ -1510,6 +1590,48 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1517,6 +1597,48 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  		};
  	}
  
@@ -884,7 +884,7 @@ index d5bea7c..aacea8b 100644
  	_render_renderSidebar () {
  		const wrpSidebar = veEs(`#statsprof`)
  			.vee.empty()
-@@ -1519,6 +1641,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1526,6 +1648,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  
  	async _render_pRenderSubclassTabs () {
  		const wrp = veEs(`#subclasstabs`).vee.empty();
@@ -892,7 +892,7 @@ index d5bea7c..aacea8b 100644
  
  		this._render_renderSubclassPrimaryControls(wrp);
  		await this._render_pInitSubclassControls(wrp);
-@@ -1551,7 +1674,8 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1558,7 +1681,8 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  		// endregion
  
  		// region subclasses
@@ -902,7 +902,7 @@ index d5bea7c..aacea8b 100644
  		this._listSubclass = new List({wrpList: wrpScTabs, fnSort: ClassesPage._fnSortSubclassFilterItems});
  
  		cls.subclasses.forEach((sc, i) => {
-@@ -1560,15 +1684,33 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1567,15 +1691,33 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  			this._listSubclass.addItem(listItem);
  		});
  
@@ -938,7 +938,7 @@ index d5bea7c..aacea8b 100644
  			dispCount.vee.off("click");
  
  			if (this._listSubclass.visibleItems.some(it => !it.values.isAlwaysVisible)) {
-@@ -1669,32 +1811,48 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1676,32 +1818,48 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  		this._proxyAssign("state", "_state", "__state", allStateKeys.mergeMap(({stateKey, isSelected}) => ({[stateKey]: isSelected})));
  	}
  
@@ -1011,7 +1011,7 @@ index d5bea7c..aacea8b 100644
  
  		const filterSets = [
  			{name: "View Default", subHashes: [], isClearSources: false},
-@@ -1704,6 +1862,19 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1711,6 +1869,19 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  			{name: "View Most Recent", subHashes: [], isClearSources: true},
  			{name: "View All", subHashes: ["flstmiscellaneous:reprinted=0"], isClearSources: true},
  		];
@@ -1031,7 +1031,7 @@ index d5bea7c..aacea8b 100644
  		const setFilterSet = ix => {
  			const filterSet = filterSets[ix];
  			const boxSubhashes = this.filterBox.getBoxSubHashes() || [];
-@@ -1751,21 +1922,29 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1758,21 +1929,29 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  				...cpySubHashes,
  				`flopsource:extend`,
  			].filter(Boolean), {force: true});
@@ -1069,7 +1069,7 @@ index d5bea7c..aacea8b 100644
  
  		this.filterBox.on(FILTER_BOX_EVNT_VALCHANGE, this._handleSubclassFilterChange.bind(this));
  		this._handleSubclassFilterChange();
-@@ -1796,10 +1975,76 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1803,10 +1982,76 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  				}
  			});
  
@@ -1150,7 +1150,7 @@ index d5bea7c..aacea8b 100644
  	}
  
  	_handleSubclassFilterChange () {
-@@ -1820,7 +2065,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1827,7 +2072,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  		if (this._state[stateKey] == null) this._state[stateKey] = false;
  
  		const dispName = veT`<div title="${ClassesPage.getBtnTitleSubclass(sc).qq()}"></div>`;
@@ -1159,7 +1159,7 @@ index d5bea7c..aacea8b 100644
  		const hkSourcesVisible = () => {
  			dispName.vee.txt(this._state.isShowScSources ? ClassesPage.getBaseShortName(sc) : sc.shortName);
  			dispSource.vee.toggle(!!this._state.isShowScSources);
-@@ -1921,6 +2166,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -1928,6 +2173,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  		const _hkRender = async () => {
  			await this._pLock("render-outline");
  			wrpBody.vee.empty();
@@ -1167,7 +1167,7 @@ index d5bea7c..aacea8b 100644
  			const filterValues = this.filterBox.getValues();
  			const isUseSubclassSources = !this._pageFilter.isClassNaturallyDisplayed(filterValues, this.activeClassRaw)
  				&& this._pageFilter.isAnySubclassDisplayed(filterValues, this.activeClassRaw);
-@@ -2006,6 +2252,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -2013,6 +2259,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  
  			depthData,
  			additionalCssClasses = "",
@@ -1175,7 +1175,7 @@ index d5bea7c..aacea8b 100644
  		},
  	) {
  		// Skip inline entries
-@@ -2017,7 +2264,14 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -2024,7 +2271,14 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  		) return;
  
  		const displayDepth = Math.min(depthData.depth + 1, 2);
@@ -1191,7 +1191,7 @@ index d5bea7c..aacea8b 100644
  			.vee.onn("click", () => {
  				const ele = veEs(`[data-title-index="${depthData.ixHeader}"]`);
  				if (ele) ele.scrollIntoView();
-@@ -2060,6 +2314,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -2067,6 +2321,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  
  					this._render_renderOutline_doMakeItem({
  						depthData: it,
@@ -1199,7 +1199,7 @@ index d5bea7c..aacea8b 100644
  						additionalCssClasses: additionalCssClassesRaw.join(" "),
  						filterValues,
  						isUseSubclassSources,
-@@ -2091,6 +2346,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -2098,6 +2353,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  
  						this._render_renderOutline_doMakeItem({
  							depthData: it,
@@ -1207,7 +1207,7 @@ index d5bea7c..aacea8b 100644
  							filterValues,
  							isUseSubclassSources,
  							wrpBody,
-@@ -2122,6 +2378,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -2129,6 +2385,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  
  							this._render_renderOutline_doMakeItem({
  								depthData: it,
@@ -1215,7 +1215,7 @@ index d5bea7c..aacea8b 100644
  								additionalCssClasses: additionalCssClassesRaw.join(" "),
  								filterValues,
  								isUseSubclassSources,
-@@ -2147,6 +2404,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -2154,6 +2411,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  
  							this._render_renderOutline_doMakeItem({
  								depthData: it,
@@ -1223,7 +1223,7 @@ index d5bea7c..aacea8b 100644
  								additionalCssClasses: additionalCssClassesRaw.join(" "),
  								filterValues,
  								isUseSubclassSources,
-@@ -2177,28 +2435,8 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -2184,28 +2442,8 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  		const cls = this.activeClass;
  
  		// region subclass comparison
@@ -1254,7 +1254,7 @@ index d5bea7c..aacea8b 100644
  		// endregion
  
  		// region book view
-@@ -2225,8 +2463,137 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -2232,8 +2470,137 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  		// endregion
  	}
  
@@ -1392,7 +1392,7 @@ index d5bea7c..aacea8b 100644
  		const cls = this.activeClass;
  		this._outlineData = {};
  
-@@ -2238,7 +2605,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
+@@ -2245,7 +2612,7 @@ class ClassesPage extends MixinComponentGlobalState(MixinBaseComponent(MixinProx
  		if (clsFluff) {
  			const depthArr = [];
  
@@ -1401,7 +1401,7 @@ index d5bea7c..aacea8b 100644
  
  			if (rendered) {
  				const trFluff = veT`<tr class="cls-main__cls-fluff"></tr>`
-@@ -2466,6 +2833,7 @@ ClassesPage._DEFAULT_STATE = {
+@@ -2473,6 +2840,7 @@ ClassesPage._DEFAULT_STATE = {
  	isShowScSources: true,
  	isViewActiveScComp: false,
  	isViewActiveBook: false,
@@ -1410,10 +1410,10 @@ index d5bea7c..aacea8b 100644
  	isUseSpellPoints: false,
  	// N.b. ensure none of these start with the string "sub" as this prefix is used for subclass state keys e.g.
 diff --git a/js/decks.js b/js/decks.js
-index d21d83a..f6a025b 100644
+index 044d52fd..6eacf267 100644
 --- a/js/decks.js
 +++ b/js/decks.js
-@@ -310,7 +310,7 @@ class DecksPage extends ListPage {
+@@ -307,7 +307,7 @@ class DecksPage extends ListPage {
  			: null;
  		// endregion
  
@@ -1423,7 +1423,7 @@ index d21d83a..f6a025b 100644
  				${btnDraw}
  				${btnReset}
 diff --git a/js/decks/decks-spreads.js b/js/decks/decks-spreads.js
-index c86de19..c1f041d 100644
+index c86de194..c1f041d8 100644
 --- a/js/decks/decks-spreads.js
 +++ b/js/decks/decks-spreads.js
 @@ -97,7 +97,7 @@ export class DeckSpreads {
@@ -1436,7 +1436,7 @@ index c86de19..c1f041d 100644
  			${Renderer.get().setFirstSection(true).render({...card.face, title: card.name, altText: card.name})}
  		</div>`;
 diff --git a/js/dmscreen.js b/js/dmscreen.js
-index 076d111..80fd2be 100644
+index 076d111f..80fd2be1 100644
 --- a/js/dmscreen.js
 +++ b/js/dmscreen.js
 @@ -1102,7 +1102,7 @@ class AddMenu {
@@ -1449,7 +1449,7 @@ index 076d111..80fd2be 100644
  		this.tabView = veT`<div class="panel-addmenu-view"></div>`.vee.appendTo(this._eleMenuInner);
  
 diff --git a/js/dmscreen/panels/dmscreen-panelapp-timetracker.js b/js/dmscreen/panels/dmscreen-panelapp-timetracker.js
-index 8207118..7ee2e45 100644
+index 551cb4ca..4370162a 100644
 --- a/js/dmscreen/panels/dmscreen-panelapp-timetracker.js
 +++ b/js/dmscreen/panels/dmscreen-panelapp-timetracker.js
 @@ -1205,12 +1205,12 @@ class TimeTrackerRoot_Clock extends TimeTrackerComponent {
@@ -1511,7 +1511,7 @@ index 8207118..7ee2e45 100644
  			${wrpEncounters}
  		</div>`.vee.appendTo(eleModalInner);
 diff --git a/js/dmscreen/panels/initiativetracker/dmscreen-initiativetracker.js b/js/dmscreen/panels/initiativetracker/dmscreen-initiativetracker.js
-index 486fe1f..f83eab2 100644
+index 486fe1fd..f83eab22 100644
 --- a/js/dmscreen/panels/initiativetracker/dmscreen-initiativetracker.js
 +++ b/js/dmscreen/panels/initiativetracker/dmscreen-initiativetracker.js
 @@ -180,7 +180,7 @@ class InitiativeTrackerComponent extends BaseComponent {
@@ -1553,7 +1553,7 @@ index 486fe1f..f83eab2 100644
  					${btnSendToFoundry}
  					${btnReset}
 diff --git a/js/encounterbuilder/rules/encounterbuilder-rules-base.js b/js/encounterbuilder/rules/encounterbuilder-rules-base.js
-index 807146d..77e9e83 100644
+index 807146dc..77e9e833 100644
 --- a/js/encounterbuilder/rules/encounterbuilder-rules-base.js
 +++ b/js/encounterbuilder/rules/encounterbuilder-rules-base.js
 @@ -295,7 +295,7 @@ export class EncounterBuilderRulesBase extends BaseComponent {
@@ -1634,7 +1634,7 @@ index 807146d..77e9e83 100644
  	}
  
 diff --git a/js/filter-bestiary.js b/js/filter-bestiary.js
-index ab86ef8..91e12bd 100644
+index bba12bd9..addbe62a 100644
 --- a/js/filter-bestiary.js
 +++ b/js/filter-bestiary.js
 @@ -3,12 +3,22 @@
@@ -1679,7 +1679,7 @@ index ab86ef8..91e12bd 100644
  			deselFn: this._getMiscFilterDeselFn(),
  			itemSortFn: PageFilterBestiary.ascSortMiscFilter,
  			isMiscFilter: true,
-@@ -329,6 +345,7 @@ class PageFilterBestiary extends PageFilterBase {
+@@ -330,6 +346,7 @@ class PageFilterBestiary extends PageFilterBase {
  		if (Renderer.monster.hasReactions(mon)) mon._fMisc.push("Reactions");
  		if (Renderer.monster.hasBonusActions(mon)) mon._fMisc.push("Bonus Actions");
  		if (mon.familiar) mon._fMisc.push("Familiar");
@@ -1688,7 +1688,7 @@ index ab86ef8..91e12bd 100644
  		if (mon.spellcasting) {
  			mon._fMisc.push("Spellcaster");
 diff --git a/js/filter/filter-box.js b/js/filter/filter-box.js
-index 2564095..7941db2 100644
+index 25640950..7941db2b 100644
 --- a/js/filter/filter-box.js
 +++ b/js/filter/filter-box.js
 @@ -112,7 +112,9 @@ export class FilterBox extends ProxyBase {
@@ -1819,7 +1819,7 @@ index 2564095..7941db2 100644
  FilterBox._STORAGE_KEY_ALWAYS_SAVE_UNCHANGED = "filterAlwaysSaveUnchanged";
  
 diff --git a/js/filter/filter-modal-filter-base.js b/js/filter/filter-modal-filter-base.js
-index a735417..cc328a0 100644
+index a735417b..cc328a03 100644
 --- a/js/filter/filter-modal-filter-base.js
 +++ b/js/filter/filter-modal-filter-base.js
 @@ -148,7 +148,7 @@ export class ModalFilterBase {
@@ -1832,7 +1832,7 @@ index a735417..cc328a0 100644
  
  		return {
 diff --git a/js/filter/filter/filter-filter-ability-score.js b/js/filter/filter/filter-filter-ability-score.js
-index 53a8047..1f15ae3 100644
+index 53a80478..1f15ae3f 100644
 --- a/js/filter/filter/filter-filter-ability-score.js
 +++ b/js/filter/filter/filter-filter-ability-score.js
 @@ -131,7 +131,7 @@ export class AbilityScoreFilter extends FilterBase {
@@ -1845,7 +1845,7 @@ index 53a8047..1f15ae3 100644
  				wrpSummary,
  				wrpStateBtnsOuter,
 diff --git a/js/filter/filter/filter-filter-generic.js b/js/filter/filter/filter-filter-generic.js
-index f1880f8..c5cd670 100644
+index f1880f8e..c5cd6700 100644
 --- a/js/filter/filter/filter-filter-generic.js
 +++ b/js/filter/filter/filter-filter-generic.js
 @@ -799,7 +799,7 @@ export class Filter extends FilterBase {
@@ -1858,7 +1858,7 @@ index f1880f8..c5cd670 100644
  				wrpSummary,
  				wrpStateBtnsOuter,
 diff --git a/js/filter/filter/filter-filter-multi.js b/js/filter/filter/filter-filter-multi.js
-index c147694..447f95f 100644
+index c147694c..447f95f9 100644
 --- a/js/filter/filter/filter-filter-multi.js
 +++ b/js/filter/filter/filter-filter-multi.js
 @@ -230,13 +230,13 @@ export class MultiFilter extends FilterBase {
@@ -1887,7 +1887,7 @@ index c147694..447f95f 100644
  					${btnAndOr}
  				</div>
 diff --git a/js/filter/filter/filter-filter-options.js b/js/filter/filter/filter-filter-options.js
-index 9789a58..651270b 100644
+index 9789a583..651270bc 100644
 --- a/js/filter/filter/filter-filter-options.js
 +++ b/js/filter/filter/filter-filter-options.js
 @@ -296,7 +296,7 @@ export class OptionsFilter extends FilterBase {
@@ -1909,7 +1909,7 @@ index 9789a58..651270b 100644
  			${wrpSummary}
  			<div class="ve-btn-group ve-flex-v-center ve-ml-2">
 diff --git a/js/filter/filter/filter-filter-range.js b/js/filter/filter/filter-filter-range.js
-index b8d5f52..f79c15f 100644
+index 66403a04..988a9eba 100644
 --- a/js/filter/filter/filter-filter-range.js
 +++ b/js/filter/filter/filter-filter-range.js
 @@ -311,7 +311,7 @@ export class RangeFilter extends FilterBase {
@@ -1931,7 +1931,7 @@ index b8d5f52..f79c15f 100644
  			${wrpSummary}
  			<div class="ve-btn-group ve-flex-v-center ve-ml-2">
 diff --git a/js/filter/filter/filter-filter-source.js b/js/filter/filter/filter-filter-source.js
-index ddd1dcf..b15f6c0 100644
+index ddd1dcf6..b15f6c0a 100644
 --- a/js/filter/filter/filter-filter-source.js
 +++ b/js/filter/filter/filter-filter-source.js
 @@ -573,7 +573,7 @@ export class SourceFilter extends Filter {
@@ -1953,7 +1953,7 @@ index ddd1dcf..b15f6c0 100644
  							veE({
  								tag: "div",
 diff --git a/js/filter/snapshot/filter-snapshot-ui-tab-snapshots.js b/js/filter/snapshot/filter-snapshot-ui-tab-snapshots.js
-index 5a9dfa4..28ab405 100644
+index 5a9dfa4e..28ab405c 100644
 --- a/js/filter/snapshot/filter-snapshot-ui-tab-snapshots.js
 +++ b/js/filter/snapshot/filter-snapshot-ui-tab-snapshots.js
 @@ -59,7 +59,7 @@ export class FilterSnapshotUiTabSnapshots {
@@ -1975,7 +1975,7 @@ index 5a9dfa4..28ab405 100644
  				${cbMulti}
  			</label>
 diff --git a/js/index.js b/js/index.js
-index a6e7958..10295e3 100644
+index a6e79587..10295e33 100644
 --- a/js/index.js
 +++ b/js/index.js
 @@ -19,10 +19,6 @@ class IndexPage {
@@ -1990,7 +1990,7 @@ index a6e7958..10295e3 100644
  
  	static async _pOnLoad_pAddHashChangeListener () {
 diff --git a/js/listpage.js b/js/listpage.js
-index c1f61d0..5fe3ebe 100644
+index b54f0fa5..7edee2b3 100644
 --- a/js/listpage.js
 +++ b/js/listpage.js
 @@ -177,6 +177,7 @@ class SublistManager {
@@ -2055,7 +2055,7 @@ index c1f61d0..5fe3ebe 100644
  		if (!isNoSave) await this._pSaveSublist();
  	}
  
-@@ -1191,6 +1197,7 @@ class ListPage {
+@@ -1189,6 +1195,7 @@ class ListPage {
  		await this._pOnLoad_pLoadListState();
  
  		if (this._sublistManager) {
@@ -2063,7 +2063,7 @@ index c1f61d0..5fe3ebe 100644
  			if (this._sublistManager.isSublistItemsCountable) {
  				this._bindAddButton();
  				this._bindSubtractButton();
-@@ -1201,13 +1208,13 @@ class ListPage {
+@@ -1199,7 +1206,6 @@ class ListPage {
  		this._pOnLoad_bindMiscButtons();
  
  		this._pOnLoad_pBookView().then(null);
@@ -2071,15 +2071,7 @@ index c1f61d0..5fe3ebe 100644
  
  		Hist.setFnLoadHash(this.pDoLoadHash.bind(this));
  		Hist.setFnLoadSubhash(this.pDoLoadSubHash.bind(this));
- 		Hist.setFnHandleUnknownHash(this.pHandleUnknownHash.bind(this));
- 
--		if (this._isLazyLoadingItems) this.handleFilterChange({isLazyLoad: true});
-+		// Filter before init, so each list renders once rather than unfiltered and then again filtered.
-+		if (this._filterBox) this._doFilterPrimaryLists();
- 
- 		this.primaryLists.forEach(list => list.init({
- 			// Throttle input changes if the user has an arbitrarily large number of items loaded
-@@ -1313,34 +1320,62 @@ class ListPage {
+@@ -1311,34 +1317,62 @@ class ListPage {
  	async _pOnLoad_pBookView () {
  		if (!this._bookViewOptions) return;
  
@@ -2161,7 +2153,7 @@ index c1f61d0..5fe3ebe 100644
  	}
  
  	async _pOnLoad_pPreDataAdd () { /* Implement as required */ }
-@@ -1432,6 +1467,8 @@ class ListPage {
+@@ -1443,6 +1477,8 @@ class ListPage {
  			.vee.onn("click", () => {
  				const isExpand = btn.vee.html() === `[+]`;
  				btn.vee.html(isExpand ? `[\u2212]` : "[+]");
@@ -2170,7 +2162,7 @@ index c1f61d0..5fe3ebe 100644
  
  				this.primaryLists.forEach(list => {
  					list.visibleItems.forEach(listItem => {
-@@ -1509,7 +1546,7 @@ class ListPage {
+@@ -1520,7 +1556,7 @@ class ListPage {
  		btnReset.vee.before(btnHideSearch);
  
  		const btnShowSearch = veT`<button class="ve-btn ve-btn-block ve-btn-default ve-btn-xs" type="button">Show List</button>`;
@@ -2179,7 +2171,7 @@ index c1f61d0..5fe3ebe 100644
  
  		btnHideSearch.vee.onn("click", () => {
  			wrpList.vee.hide();
-@@ -1913,7 +1950,7 @@ class ListPage {
+@@ -1924,7 +1960,7 @@ class ListPage {
  		);
  	}
  
@@ -2188,7 +2180,7 @@ index c1f61d0..5fe3ebe 100644
  		if (this._btnsTabs[ident]) return this._btnsTabs[ident];
  
  		this._btnsTabs[ident] = veE({
-@@ -1929,7 +1966,8 @@ class ListPage {
+@@ -1940,7 +1976,8 @@ class ListPage {
  		});
  
  		const wrpBtns = document.getElementById("tabs-right");
@@ -2198,7 +2190,7 @@ index c1f61d0..5fe3ebe 100644
  
  		return this._btnsTabs[ident];
  	}
-@@ -1941,17 +1979,63 @@ class ListPage {
+@@ -1952,17 +1989,63 @@ class ListPage {
  	}
  
  	_bindAddButton () {
@@ -2264,7 +2256,7 @@ index c1f61d0..5fe3ebe 100644
  	/**
  	 * @param opts
  	 * @param [opts.download]
-@@ -1979,6 +2063,7 @@ class ListPage {
+@@ -1990,6 +2073,7 @@ class ListPage {
  				evt => this._sublistManager.pHandleClick_save(evt),
  			),
  			null,
@@ -2272,7 +2264,7 @@ index c1f61d0..5fe3ebe 100644
  			new ContextUtil.Action(
  				"Copy as Image (SHIFT to Copy in Day Theme)",
  				evt => this._pHandleClick_exportAsImage({evt, isFast: true, isForceDayTheme: evt.shiftKey, eleCopyEffect: btnOptions}),
-@@ -2126,6 +2211,7 @@ class ListPage {
+@@ -2137,6 +2221,7 @@ class ListPage {
  		try {
  			lockToken = await this._lockHashchange.pLock({token: lockToken});
  			this._lastRender.entity = this._dataList[id];
@@ -2280,33 +2272,7 @@ index c1f61d0..5fe3ebe 100644
  			return (await this._pDoLoadHash({id, lockToken}));
  		} finally {
  			this._lockHashchange.unlock();
-@@ -2188,16 +2274,18 @@ class ListPage {
- 	/* -------------------------------------------- */
- 
- 	handleFilterChange ({isLazyLoad = false} = {}) {
--		const f = this._filterBox.getValues();
-+		this._doFilterPrimaryLists();
-+		if (!isLazyLoad) FilterBox.selectFirstVisible(this._dataList);
-+	}
-+
-+	/** Each filter re-renders the whole list, so skip it when the values haven't changed. */
-+	_doFilterPrimaryLists (f = this._filterBox.getValues()) {
- 		const isFilterValuesUnchanged = this._lastListFilterValues != null && CollectionUtil.deepEquals(this._lastListFilterValues, f);
- 		this._lastListFilterValues = f;
-+		if (isFilterValuesUnchanged) return;
- 
--		if (!isFilterValuesUnchanged) {
--			const listFilter = listItem => this._pageFilter.toDisplay(f, this._dataList[listItem.getId()]);
--			for (const primaryList of this.primaryLists) primaryList.filter(listFilter);
--		}
--
--		if (!isLazyLoad) FilterBox.selectFirstVisible(this._dataList);
-+		const listFilter = listItem => this._pageFilter.toDisplay(f, this._dataList[listItem.getId()]);
-+		for (const primaryList of this.primaryLists) primaryList.filter(listFilter);
- 	}
- 
- 	/* -------------------------------------------- */
-@@ -2370,7 +2458,7 @@ class ListPage {
+@@ -2380,7 +2465,7 @@ class ListPage {
  		const btnOptions = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-stats__btn-stats-name" title="Other Options"><span class="glyphicon glyphicon-option-vertical"></span></button>`
  			.vee.onn("click", evt => ContextUtil.pOpenMenu(evt, menu));
  
@@ -2315,7 +2281,7 @@ index c1f61d0..5fe3ebe 100644
  	}
  
  	/** @abstract */
-@@ -2501,7 +2589,7 @@ class ListPage {
+@@ -2511,7 +2596,7 @@ class ListPage {
  			veT`<div class="ve-flex-col">
  				<div class="ve-split-v-center ve-mb-2 ve-px-2 ve-mt-2">
  					<i class="ve-mr-2">Optionally resize <kbd title="(The width of)">&harr;</kbd> the window, then Copy or Save.</i>
@@ -2324,7 +2290,7 @@ index c1f61d0..5fe3ebe 100644
  						${btnToggleDayTheme}
  						<div class="ve-btn-group ve-ml-2">
  							${btnCpy}
-@@ -2684,7 +2772,7 @@ class ListPageTokenDisplay {
+@@ -2694,7 +2779,7 @@ class ListPageTokenDisplay {
  		const btnRight = veT`<button class="ve-stats__btn-token-cycle ve-btn ve-btn-default ve-btn-xs"><span class="glyphicon glyphicon-chevron-right"></span></button>`
  			.vee.onn("click", evt => handleClick(evt, 1));
  
@@ -2334,7 +2300,7 @@ index c1f61d0..5fe3ebe 100644
  	}
  }
 diff --git a/js/lootgen/lootgen-output.js b/js/lootgen/lootgen-output.js
-index a8ba664..89b0bd4 100644
+index a8ba6643..89b0bd42 100644
 --- a/js/lootgen/lootgen-output.js
 +++ b/js/lootgen/lootgen-output.js
 @@ -39,7 +39,7 @@ export class LootGenOutput {
@@ -2347,7 +2313,7 @@ index a8ba664..89b0bd4 100644
  			${btnDownload}
  		</div>`;
 diff --git a/js/lootgen/lootgen-ui.js b/js/lootgen/lootgen-ui.js
-index c440843..d7dd09e 100644
+index c4408430..d7dd09e4 100644
 --- a/js/lootgen/lootgen-ui.js
 +++ b/js/lootgen/lootgen-ui.js
 @@ -423,7 +423,7 @@ export class LootGenUi extends BaseComponent {
@@ -2378,7 +2344,7 @@ index c440843..d7dd09e 100644
  				},
  			),
 diff --git a/js/makebrew/makebrew-creature.js b/js/makebrew/makebrew-creature.js
-index a60876b..70fafcf 100644
+index 64b10324..8981d7f9 100644
 --- a/js/makebrew/makebrew-creature.js
 +++ b/js/makebrew/makebrew-creature.js
 @@ -1022,7 +1022,7 @@ export class CreatureBuilder extends BuilderBase {
@@ -2417,21 +2383,8 @@ index a60876b..70fafcf 100644
  
  		return row;
  	}
-diff --git a/js/multisource.js b/js/multisource.js
-index e660fb3..904ebc9 100644
---- a/js/multisource.js
-+++ b/js/multisource.js
-@@ -29,7 +29,7 @@ class ListPageMultiSource extends ListPage {
- 
- 	handleFilterChange () {
- 		const f = this._pageFilter.filterBox.getValues();
--		this._list.filter(li => this._pageFilter.toDisplay(f, this._dataList[li.getId()]));
-+		this._doFilterPrimaryLists(f);
- 		this._onFilterChangeMulti(this._dataList, f);
- 	}
- 
 diff --git a/js/navigation.js b/js/navigation.js
-index df7bc35..418fcd8 100644
+index df7bc358..418fcd83 100644
 --- a/js/navigation.js
 +++ b/js/navigation.js
 @@ -41,6 +41,7 @@ class NavBar {
@@ -2625,7 +2578,7 @@ index df7bc35..418fcd8 100644
 +ViewMode.init();
  NavBar.init();
 diff --git a/js/omnidexer.js b/js/omnidexer.js
-index c782537..2788ebc 100644
+index c7825377..2788ebc0 100644
 --- a/js/omnidexer.js
 +++ b/js/omnidexer.js
 @@ -51,6 +51,7 @@ class Omnidexer {
@@ -2673,7 +2626,7 @@ index c782537..2788ebc 100644
  	}
  }
 diff --git a/js/omnisearch.js b/js/omnisearch.js
-index e0e1b02..2f8d863 100644
+index e0e1b024..2f8d8638 100644
 --- a/js/omnisearch.js
 +++ b/js/omnisearch.js
 @@ -62,7 +62,8 @@ class OmnisearchUi {
@@ -2733,7 +2686,7 @@ index e0e1b02..2f8d863 100644
  		if (this._P_GETTING_RESULTS !== pGettingResults) return; // A later search has occurred
  		this._pDoSearch_renderLinks({rdState, results});
 diff --git a/js/omnisearch/omnisearch-backing.js b/js/omnisearch/omnisearch-backing.js
-index 562eea8..6b7be2e 100644
+index 7c1ea8ef..96d16507 100644
 --- a/js/omnisearch/omnisearch-backing.js
 +++ b/js/omnisearch/omnisearch-backing.js
 @@ -175,6 +175,10 @@ export class OmnisearchBacking {
@@ -2745,10 +2698,10 @@ index 562eea8..6b7be2e 100644
 +		}
 +
  		if (!OmnisearchState.isShowBlocklisted && ExcludeUtil.getList().length) {
- 			const resultsNxt = [];
- 			for (const res of results) {
+ 			results = (
+ 				await results
 diff --git a/js/omnisearch/omnisearch-consts.js b/js/omnisearch/omnisearch-consts.js
-index 3865904..4e6c480 100644
+index 3865904d..4e6c480d 100644
 --- a/js/omnisearch/omnisearch-consts.js
 +++ b/js/omnisearch/omnisearch-consts.js
 @@ -32,7 +32,7 @@ export class OmnisearchConsts {
@@ -2761,10 +2714,10 @@ index 3865904..4e6c480 100644
  	static BTN_METAS = [
  		this.BTN_META_BREW,
 diff --git a/js/optionalfeatures.js b/js/optionalfeatures.js
-index b7611ed..6514a53 100644
+index 0a46832a..6efec692 100644
 --- a/js/optionalfeatures.js
 +++ b/js/optionalfeatures.js
-@@ -148,35 +148,50 @@ class OptionalFeaturesPage extends ListPage {
+@@ -145,35 +145,50 @@ class OptionalFeaturesPage extends ListPage {
  		return listItem;
  	}
  
@@ -2839,7 +2792,7 @@ index b7611ed..6514a53 100644
  
  const optionalFeaturesPage = new OptionalFeaturesPage();
 diff --git a/js/render-class.js b/js/render-class.js
-index 28690cd..0b5c9c0 100644
+index 28690cda..0b5c9c05 100644
 --- a/js/render-class.js
 +++ b/js/render-class.js
 @@ -61,6 +61,8 @@ class _RenderClassesSidebarImplBase {
@@ -2852,7 +2805,7 @@ index 28690cd..0b5c9c0 100644
  			<div class="ve-split-v-center ve-pr-1" ${dataPartSendToFoundry}>
  				<div class="cls-side__name">${cls.name}</div>
 diff --git a/js/render-decks.js b/js/render-decks.js
-index 2bf26bf..ee02451 100644
+index 1e5a6d0d..f7df1e2b 100644
 --- a/js/render-decks.js
 +++ b/js/render-decks.js
 @@ -70,7 +70,7 @@ class RenderDecks {
@@ -2865,7 +2818,7 @@ index 2bf26bf..ee02451 100644
  							${btnReplace}
  							${btnViewer}
 diff --git a/js/render-dice.js b/js/render-dice.js
-index 32cf860..0a9fc5e 100644
+index 1260cdb5..949766d7 100644
 --- a/js/render-dice.js
 +++ b/js/render-dice.js
 @@ -133,7 +133,7 @@ Renderer.dice = class {
@@ -2968,7 +2921,7 @@ index 32cf860..0a9fc5e 100644
  			if (!opts.isHidden) {
  				const btnCopyToInput = veT`<button title="Copy to Input" class="ve-btn ve-btn-default ve-btn-xs ve-btn-copy-roll"><span class="glyphicon glyphicon-pencil"></span></button>`
 diff --git a/js/render.js b/js/render.js
-index 3fbafc1..c977b73 100644
+index f102e6fb..ba062de4 100644
 --- a/js/render.js
 +++ b/js/render.js
 @@ -627,7 +627,7 @@ globalThis.Renderer = class {
@@ -3144,7 +3097,7 @@ index 3fbafc1..c977b73 100644
  	}
  
  	static isDisplayPage (page) { return page != null && ((!isNaN(page) && page > 0) || isNaN(page)); }
-@@ -3533,9 +3544,45 @@ Renderer.utils = class {
+@@ -3535,9 +3546,45 @@ Renderer.utils = class {
  		return isExcluded ? `<div class="ve-text-center text-danger"><b><i>Warning: This content has been <a href="blocklist.html">blocklisted</a>.</i></b></div>` : "";
  	}
  
@@ -3192,7 +3145,7 @@ index 3fbafc1..c977b73 100644
  	}
  
  	static _getAltSourceHtmlOrText ({ent, prop, introText, isStringList = false, isText = false}) {
-@@ -3583,6 +3630,11 @@ Renderer.utils = class {
+@@ -3585,6 +3632,11 @@ Renderer.utils = class {
  	static getSourceAndPageText (it) { return this._getSourceAndPageHtmlOrText(it, {isText: true}); }
  
  	static _getSourceAndPageHtmlOrText (ent, {isText} = {}) {
@@ -3204,7 +3157,7 @@ index 3fbafc1..c977b73 100644
  		const sourceSub = Renderer.utils.getSourceSubText(ent);
  		const baseText = `${isText ? `` : `<i title="${Parser.sourceJsonToFull(ent.source)}${sourceSub}">`}${Parser.sourceJsonToAbv(ent.source)}${sourceSub}${isText ? "" : `</i>`}${Renderer.utils.isDisplayPage(ent.page) ? `, page ${ent.page}` : ""}`;
  		const reprintedAsText = Renderer.utils._getReprintedAsHtmlOrText(ent, {isText});
-@@ -3603,7 +3655,12 @@ Renderer.utils = class {
+@@ -3605,7 +3657,12 @@ Renderer.utils = class {
  				: "";
  		const srdAndBasicRulesText = (srdText || basicRulesText) ? `Available in ${[srdText, basicRulesText].filter(it => it).join(" and ")}` : "";
  
@@ -3218,7 +3171,7 @@ index 3fbafc1..c977b73 100644
  	}
  
  	static async _pHandleNameClick (ele) {
-@@ -3739,6 +3796,7 @@ Renderer.utils = class {
+@@ -3741,6 +3798,7 @@ Renderer.utils = class {
  		 * @param {?boolean} [isCollapsed]
  		 * @param {?boolean} [isStatic]
  		 * @param {?boolean} [isStats]
@@ -3226,7 +3179,7 @@ index 3fbafc1..c977b73 100644
  		 * @param {?boolean} [isFixedHeightInitial]
  		 * @param {?boolean} [isFixedHeightInitialCenterContent]
  		 * @param {?string} [slotSize]
-@@ -3754,6 +3812,7 @@ Renderer.utils = class {
+@@ -3756,6 +3814,7 @@ Renderer.utils = class {
  				isCollapsed = false,
  				isStatic = false,
  				isStats = false,
@@ -3234,7 +3187,7 @@ index 3fbafc1..c977b73 100644
  				isFixedHeightInitial = false,
  				isFixedHeightInitialCenterContent = false,
  				slotSize = null,
-@@ -3769,7 +3828,7 @@ Renderer.utils = class {
+@@ -3771,7 +3830,7 @@ Renderer.utils = class {
  			const ptTitle = this.getHeaderExpandCollapseText({isCollapsed, isStatic, isFixedHeightInitial});
  
  			return `<div
@@ -3243,7 +3196,7 @@ index 3fbafc1..c977b73 100644
  				data-rd-rendered-data="true"
  				${scrollHash ? `data-statblock-hash="${scrollHash.qq()}"` : ""}
  			>
-@@ -3784,7 +3843,7 @@ Renderer.utils = class {
+@@ -3786,7 +3845,7 @@ Renderer.utils = class {
  							<span class="ve-rd__data-embed-name-expanded ve-text-right ve-pr-2 ve-w-100 ve-h-100 ${!isStatic && isCollapsed ? `ve-hidden` : ""}" data-rd-data-embed-name-expand="true">${htmlNameExpanded || ""}</span>
  						</div>
  
@@ -3252,7 +3205,7 @@ index 3fbafc1..c977b73 100644
  					</div>
  				</div>
  
-@@ -6850,7 +6909,7 @@ Renderer.events = class {
+@@ -6852,7 +6911,7 @@ Renderer.events = class {
  			.vee.toggle(!isCollapsed);
  		ele
  			.vee.find(`[data-rd-data-embed-name-toggle]`)
@@ -3261,7 +3214,7 @@ index 3fbafc1..c977b73 100644
  		ele
  			.vee.tooltip(Renderer.utils.embed.getHeaderExpandCollapseText({isCollapsed}))
  			.vee.toggleClass("ve-bb-1p-trans", !isCollapsed);
-@@ -6902,7 +6961,7 @@ Renderer.events = class {
+@@ -6904,7 +6963,7 @@ Renderer.events = class {
  			return;
  		}
  
@@ -3270,7 +3223,7 @@ index 3fbafc1..c977b73 100644
  
  		if (evt.shiftKey) {
  			Renderer.events._setDataEmbedHeaderState_all({isCollapsed: !isCollapsed});
-@@ -6937,7 +6996,7 @@ Renderer.events = class {
+@@ -6939,7 +6998,7 @@ Renderer.events = class {
  	}
  
  	static _handleClick_headerToggleButton_doToggleEle (ele, {selector = false, force = null} = {}) {
@@ -3279,7 +3232,7 @@ index 3fbafc1..c977b73 100644
  
  		let eleNxt = ele.closest(".ve-rd__h").nextElementSibling;
  
-@@ -6979,7 +7038,7 @@ Renderer.events = class {
+@@ -6981,7 +7040,7 @@ Renderer.events = class {
  			eleNxt = eleNxt.nextElementSibling;
  		}
  
@@ -3288,7 +3241,7 @@ index 3fbafc1..c977b73 100644
  
  		return isShow;
  	}
-@@ -6996,6 +7055,16 @@ Renderer.events = class {
+@@ -6998,6 +7057,16 @@ Renderer.events = class {
  	}
  
  	static handleLoad_inlineStatblock (ele) {
@@ -3305,7 +3258,7 @@ index 3fbafc1..c977b73 100644
  		const observer = Renderer.utils.lazy.getCreateObserver({
  			observerId: "inlineStatblock",
  			pFnOnObserve: Renderer.events._handleLoad_inlineStatblock_pFnOnObserve.bind(Renderer.events),
-@@ -7004,6 +7073,15 @@ Renderer.events = class {
+@@ -7006,6 +7075,15 @@ Renderer.events = class {
  		observer.track(ele.parentNode);
  	}
  
@@ -3321,7 +3274,7 @@ index 3fbafc1..c977b73 100644
  	static _handleLoad_inlineStatblock_getHtmlNames ({tag, uid, displayName}) {
  		if (!tag) return {};
  
-@@ -7084,6 +7162,7 @@ Renderer.events = class {
+@@ -7086,6 +7164,7 @@ Renderer.events = class {
  				style,
  				{
  					isStats: !isFluff,
@@ -3329,7 +3282,7 @@ index 3fbafc1..c977b73 100644
  					htmlNameCollapsed,
  					htmlNameExpanded,
  					isFixedHeightInitial,
-@@ -18488,3 +18567,11 @@ Renderer.HEAD_1 = "ve-rd__b--2";
+@@ -18537,3 +18616,11 @@ Renderer.HEAD_1 = "ve-rd__b--2";
  Renderer.HEAD_2 = "ve-rd__b--3";
  Renderer.HEAD_2_SUB_VARIANT = "ve-rd__b--4";
  Renderer.DATA_NONE = "data-none";
@@ -3342,7 +3295,7 @@ index 3fbafc1..c977b73 100644
 +	return !!eleToggle.querySelector(".glyphicon-plus");
 +};
 diff --git a/js/renderdemo.js b/js/renderdemo.js
-index fd901a8..ce79a70 100644
+index fd901a85..ce79a70a 100644
 --- a/js/renderdemo.js
 +++ b/js/renderdemo.js
 @@ -265,7 +265,7 @@ export class RenderDemoPage extends BaseComponent {
@@ -3355,7 +3308,7 @@ index fd901a8..ce79a70 100644
  		</div>`
  			.vee.appendTo(wrpSettings);
 diff --git a/js/search.js b/js/search.js
-index 25396e5..c34fd43 100644
+index 25396e53..c34fd43f 100644
 --- a/js/search.js
 +++ b/js/search.js
 @@ -110,7 +110,7 @@ class SearchPage {
@@ -3368,10 +3321,10 @@ index 25396e5..c34fd43 100644
  				<div class="ve-flex-v-center ve-input-group ve-btn-group ve-mr-2 ve-w-100 ve-mobile-lg__mb-2">${iptSearch}${btnSearch}</div>
  
 diff --git a/js/spells.js b/js/spells.js
-index bd7cd4c..4a9737c 100644
+index 9727e188..85f194fb 100644
 --- a/js/spells.js
 +++ b/js/spells.js
-@@ -218,6 +218,8 @@ class SpellsPage extends ListPageMultiSource {
+@@ -220,6 +220,8 @@ class SpellsPage extends ListPageMultiSource {
  
  			bookViewOptions: {
  				ClsBookView: SpellPageBookView,
@@ -3381,7 +3334,7 @@ index bd7cd4c..4a9737c 100644
  
  			tableViewOptions: {
 diff --git a/js/statgen/statgen-ui-comp-asi.js b/js/statgen/statgen-ui-comp-asi.js
-index d0439a5..8ea621f 100644
+index 8a4f5120..190e1b28 100644
 --- a/js/statgen/statgen-ui-comp-asi.js
 +++ b/js/statgen/statgen-ui-comp-asi.js
 @@ -142,7 +142,7 @@ export class StatGenUiCompAsi extends BaseComponent {
@@ -3394,7 +3347,7 @@ index d0439a5..8ea621f 100644
  						${stgAsi}
  						${stgFeat}
 diff --git a/js/styleswitch.js b/js/styleswitch.js
-index 008a9cc..3c823dc 100644
+index 008a9ccc..3c823dc2 100644
 --- a/js/styleswitch.js
 +++ b/js/styleswitch.js
 @@ -12,13 +12,11 @@ export class StyleSwitcher {
@@ -3496,7 +3449,7 @@ index 008a9cc..3c823dc 100644
  				case StyleSwitcher._STORAGE_KEY_WIDE: return false;
  			}
 diff --git a/js/utils-brew/utils-brew-base.js b/js/utils-brew/utils-brew-base.js
-index 5596f9a..23c5281 100644
+index 5596f9ab..23c5281f 100644
 --- a/js/utils-brew/utils-brew-base.js
 +++ b/js/utils-brew/utils-brew-base.js
 @@ -361,6 +361,14 @@ export class BrewUtil2Base {
@@ -3547,7 +3500,7 @@ index 5596f9a..23c5281 100644
  
  	_sourceJsonToColor ({source, isNight = false} = {}) {
 diff --git a/js/utils-brew/utils-brew-ui-manage-editable-contents.js b/js/utils-brew/utils-brew-ui-manage-editable-contents.js
-index e4d23f4..d7e96ab 100644
+index 4083da01..3f9f7b6a 100644
 --- a/js/utils-brew/utils-brew-ui-manage-editable-contents.js
 +++ b/js/utils-brew/utils-brew-ui-manage-editable-contents.js
 @@ -69,7 +69,7 @@ export class ManageEditableBrewContentsUi extends BaseComponent {
@@ -3569,7 +3522,7 @@ index e4d23f4..d7e96ab 100644
  				</div>`;
  
 diff --git a/js/utils-brew/utils-brew-ui-manage.js b/js/utils-brew/utils-brew-ui-manage.js
-index e8f109e..a16e061 100644
+index e8f109e4..a16e061b 100644
 --- a/js/utils-brew/utils-brew-ui-manage.js
 +++ b/js/utils-brew/utils-brew-ui-manage.js
 @@ -26,6 +26,9 @@ export class ManageBrewUi {
@@ -3656,10 +3609,10 @@ index e8f109e..a16e061 100644
  
  	_pRender_getBtnPull ({rdState, brew}) {
 diff --git a/js/utils-config/utils-config-registry.js b/js/utils-config/utils-config-registry.js
-index 193319c..9fce8dd 100644
+index cb009de1..da57a953 100644
 --- a/js/utils-config/utils-config-registry.js
 +++ b/js/utils-config/utils-config-registry.js
-@@ -30,6 +30,15 @@ const settingsGroupStyleSwitcher = new ConfigSettingsGroup({
+@@ -30,6 +30,15 @@ const _settingsGroupStyleSwitcher = new ConfigSettingsGroup({
  			],
  			fnDisplay: it => SITE_STYLE_DISPLAY[it] || it,
  		}),
@@ -3675,7 +3628,7 @@ index 193319c..9fce8dd 100644
  		new (
  			class extends ConfigSettingExternal {
  				_configId = "styleRollbox";
-@@ -64,6 +73,14 @@ const settingsGroupUi = new ConfigSettingsGroup({
+@@ -64,6 +73,14 @@ const _settingsGroupUi = new ConfigSettingsGroup({
  			isRowLabel: true,
  			default: true,
  		}),
@@ -3691,7 +3644,7 @@ index 193319c..9fce8dd 100644
  });
  
 diff --git a/js/utils-config/utils-config-setting-base.js b/js/utils-config/utils-config-setting-base.js
-index 5b3d089..6c7e2f5 100644
+index 5b3d0893..6c7e2f55 100644
 --- a/js/utils-config/utils-config-setting-base.js
 +++ b/js/utils-config/utils-config-setting-base.js
 @@ -11,6 +11,7 @@ class _ConfigSettingBase {
@@ -3745,7 +3698,7 @@ index 5b3d089..6c7e2f5 100644
  
  	_renderLabel (rdState) {
 diff --git a/js/utils-list.js b/js/utils-list.js
-index 1d3cd6a..da3a1a7 100644
+index 8330a60d..a01607b1 100644
 --- a/js/utils-list.js
 +++ b/js/utils-list.js
 @@ -538,7 +538,7 @@ class SaveManager extends BaseComponent {
@@ -3939,7 +3892,7 @@ index 1d3cd6a..da3a1a7 100644
  		renderedMeta.hkDisplay();
  		renderedMeta.comp._proxyAssignSimple("state", save.entity, true);
 diff --git a/js/utils-tableview.js b/js/utils-tableview.js
-index 51cba53..187a0a5 100644
+index 51cba537..187a0a5e 100644
 --- a/js/utils-tableview.js
 +++ b/js/utils-tableview.js
 @@ -75,7 +75,7 @@ class UtilsTableview {
@@ -3952,7 +3905,7 @@ index 51cba53..187a0a5 100644
  				${btnCopy}
  			</div>
 diff --git a/js/utils-ui.js b/js/utils-ui.js
-index 8a44c61..4ddb04a 100644
+index 7a46ccf1..da990a05 100644
 --- a/js/utils-ui.js
 +++ b/js/utils-ui.js
 @@ -6102,7 +6102,7 @@ class ComponentUiUtil {
@@ -3974,7 +3927,7 @@ index 8a44c61..4ddb04a 100644
  				const input = await InputUiUtil.pGetUserString();
  				if (input == null || input === VeCt.SYM_UI_SKIP) return;
 diff --git a/js/utils.js b/js/utils.js
-index 22cb668..7400fdd 100644
+index 09003a4f..0a09af2e 100644
 --- a/js/utils.js
 +++ b/js/utils.js
 @@ -54,8 +54,6 @@ globalThis.VeCt = class {
@@ -3986,7 +3939,7 @@ index 22cb668..7400fdd 100644
  	static URL_BREW = `https://github.com/TheGiddyLimit/homebrew`;
  	static URL_ROOT_BREW = `https://raw.githubusercontent.com/TheGiddyLimit/homebrew/master/`; // N.b. must end with a slash
  	static URL_ROOT_BREW_IMG = `https://raw.githubusercontent.com/TheGiddyLimit/homebrew-img/main/`; // N.b. must end with a slash
-@@ -9143,12 +9141,13 @@ class BookModeViewBase {
+@@ -9244,12 +9242,13 @@ class BookModeViewBase {
  		if (this._hashKey && this._stateKey) throw new Error(`Only one of "hashKey" and "stateKey" may be specified!`);
  
  		this._state = state;
@@ -4002,7 +3955,7 @@ index 22cb668..7400fdd 100644
  	}
  
  	/* -------------------------------------------- */
-@@ -9777,65 +9776,4 @@ if (!globalThis.IS_VTT && typeof window !== "undefined") {
+@@ -9880,65 +9879,4 @@ if (!globalThis.IS_VTT && typeof window !== "undefined") {
  		Renderer.dice.bindOnclickListener(document.body);
  		Renderer.events.bindGeneric();
  	});
@@ -4069,7 +4022,7 @@ index 22cb668..7400fdd 100644
 -	// endregion
  }
 diff --git a/node/build-sw.mjs b/node/build-sw.mjs
-index 862f54f..f63e2fa 100644
+index 862f54f9..f63e2fa5 100644
 --- a/node/build-sw.mjs
 +++ b/node/build-sw.mjs
 @@ -62,6 +62,11 @@ const workboxPrecacheBuildResult = await injectManifest({
@@ -4085,7 +4038,7 @@ index 862f54f..f63e2fa 100644
  		"sw-injector.js",
  	],
 diff --git a/node/generate-pages/generate-pages-page-generator-config-list.js b/node/generate-pages/generate-pages-page-generator-config-list.js
-index 5501ade..c29a47e 100644
+index 5501ade1..c29a47e0 100644
 --- a/node/generate-pages/generate-pages-page-generator-config-list.js
 +++ b/node/generate-pages/generate-pages-page-generator-config-list.js
 @@ -72,13 +72,13 @@ class _PageGeneratorListBestiary extends PageGeneratorListBase {
@@ -4118,50 +4071,50 @@ index 5501ade..c29a47e 100644
  	}
  
 diff --git a/node/generate-pages/template/ad/template-ad-footer.hbs b/node/generate-pages/template/ad/template-ad-footer.hbs
-index 36062f4..e69de29 100644
+index 36062f4f..e69de29b 100644
 --- a/node/generate-pages/template/ad/template-ad-footer.hbs
 +++ b/node/generate-pages/template/ad/template-ad-footer.hbs
 @@ -1,2 +0,0 @@
 -<!--5ETOOLS_SCRIPT_ANCHOR-->
 -<!--5ETOOLS_AD_ADHESION-->
 diff --git a/node/generate-pages/template/ad/template-ad-leaderboard.hbs b/node/generate-pages/template/ad/template-ad-leaderboard.hbs
-index ebe05a5..e69de29 100644
+index ebe05a5e..e69de29b 100644
 --- a/node/generate-pages/template/ad/template-ad-leaderboard.hbs
 +++ b/node/generate-pages/template/ad/template-ad-leaderboard.hbs
 @@ -1 +0,0 @@
 -<div class="cancer__wrp-leaderboard cancer__anchor"><div class="cancer__disp-cancer"></div><div class="cancer__wrp-leaderboard-inner cancer__wrp-interactive"><!--5ETOOLS_AD_LEADERBOARD--></div></div>
 diff --git a/node/generate-pages/template/ad/template-ad-lhs--scrolling-page.hbs b/node/generate-pages/template/ad/template-ad-lhs--scrolling-page.hbs
-index 2bd3b12..e69de29 100644
+index 2bd3b12e..e69de29b 100644
 --- a/node/generate-pages/template/ad/template-ad-lhs--scrolling-page.hbs
 +++ b/node/generate-pages/template/ad/template-ad-lhs--scrolling-page.hbs
 @@ -1 +0,0 @@
 -<div class="cancer__wrp-sidebar cancer__wrp-sidebar-lhs cancer__wrp-sidebar-lhs--scrolling-page cancer__anchor"><div class="cancer__disp-cancer"></div><div class="cancer__sidebar-inner cancer__sidebar-inner--top cancer__wrp-interactive"><!--5ETOOLS_AD_LEFT_1--></div><div class="cancer__sidebar-inner cancer__sidebar-inner--bottom cancer__wrp-interactive"><!--5ETOOLS_AD_LEFT_2--></div></div>
 diff --git a/node/generate-pages/template/ad/template-ad-lhs.hbs b/node/generate-pages/template/ad/template-ad-lhs.hbs
-index 1fe2af0..e69de29 100644
+index 1fe2af09..e69de29b 100644
 --- a/node/generate-pages/template/ad/template-ad-lhs.hbs
 +++ b/node/generate-pages/template/ad/template-ad-lhs.hbs
 @@ -1 +0,0 @@
 -<div class="cancer__wrp-sidebar cancer__wrp-sidebar-lhs cancer__anchor"><div class="cancer__disp-cancer"></div><div class="cancer__sidebar-inner cancer__sidebar-inner--top cancer__wrp-interactive"><!--5ETOOLS_AD_LEFT_1--></div><div class="cancer__sidebar-inner cancer__sidebar-inner--bottom cancer__wrp-interactive"><!--5ETOOLS_AD_LEFT_2--></div></div>
 diff --git a/node/generate-pages/template/ad/template-ad-mobile-1.hbs b/node/generate-pages/template/ad/template-ad-mobile-1.hbs
-index 998b1c4..e69de29 100644
+index 998b1c41..e69de29b 100644
 --- a/node/generate-pages/template/ad/template-ad-mobile-1.hbs
 +++ b/node/generate-pages/template/ad/template-ad-mobile-1.hbs
 @@ -1 +0,0 @@
 -<div class="cancer__wrp-mobile-1 cancer__anchor"><div class="cancer__disp-cancer"></div><!--5ETOOLS_AD_MOB_PLAYER_1--></div>
 diff --git a/node/generate-pages/template/ad/template-ad-rhs--scrolling-page.hbs b/node/generate-pages/template/ad/template-ad-rhs--scrolling-page.hbs
-index a8921db..e69de29 100644
+index a8921db9..e69de29b 100644
 --- a/node/generate-pages/template/ad/template-ad-rhs--scrolling-page.hbs
 +++ b/node/generate-pages/template/ad/template-ad-rhs--scrolling-page.hbs
 @@ -1 +0,0 @@
 -<div class="cancer__wrp-sidebar cancer__wrp-sidebar-rhs cancer__wrp-sidebar-rhs--scrolling-page cancer__anchor"><div class="cancer__disp-cancer"></div><div class="cancer__sidebar-inner cancer__sidebar-inner--top cancer__wrp-interactive"><!--5ETOOLS_AD_RIGHT_1--></div><div class="cancer__sidebar-inner cancer__sidebar-inner--bottom cancer__wrp-interactive"><!--5ETOOLS_AD_RIGHT_2--></div></div>
 diff --git a/node/generate-pages/template/ad/template-ad-rhs.hbs b/node/generate-pages/template/ad/template-ad-rhs.hbs
-index b593071..e69de29 100644
+index b5930717..e69de29b 100644
 --- a/node/generate-pages/template/ad/template-ad-rhs.hbs
 +++ b/node/generate-pages/template/ad/template-ad-rhs.hbs
 @@ -1 +0,0 @@
 -<div class="cancer__wrp-sidebar cancer__wrp-sidebar-rhs cancer__anchor"><div class="cancer__disp-cancer"></div><div class="cancer__sidebar-inner cancer__sidebar-inner--top cancer__wrp-interactive"><!--5ETOOLS_AD_RIGHT_1--></div><div class="cancer__sidebar-inner cancer__sidebar-inner--bottom cancer__wrp-interactive"><!--5ETOOLS_AD_RIGHT_2--></div></div>
 diff --git a/node/generate-pages/template/advbook/template-advbook.hbs b/node/generate-pages/template/advbook/template-advbook.hbs
-index 371a82d..4427fe9 100644
+index 371a82d6..4427fe98 100644
 --- a/node/generate-pages/template/advbook/template-advbook.hbs
 +++ b/node/generate-pages/template/advbook/template-advbook.hbs
 @@ -14,7 +14,7 @@
@@ -4182,7 +4135,7 @@ index 371a82d..4427fe9 100644
  </div>
  
 diff --git a/node/generate-pages/template/advbook/template-advsbooks.hbs b/node/generate-pages/template/advbook/template-advsbooks.hbs
-index 3d4b000..85e806d 100644
+index 3d4b0000..85e806d6 100644
 --- a/node/generate-pages/template/advbook/template-advsbooks.hbs
 +++ b/node/generate-pages/template/advbook/template-advsbooks.hbs
 @@ -14,26 +14,37 @@
@@ -4239,7 +4192,7 @@ index 3d4b000..85e806d 100644
  
  		<hr class="ve-hr-3 ve-mt-4">
 diff --git a/node/generate-pages/template/head/template-head.hbs b/node/generate-pages/template/head/template-head.hbs
-index 06d32de..645ffb0 100644
+index 06d32deb..645ffb0a 100644
 --- a/node/generate-pages/template/head/template-head.hbs
 +++ b/node/generate-pages/template/head/template-head.hbs
 @@ -16,6 +16,9 @@
@@ -4253,7 +4206,7 @@ index 06d32de..645ffb0 100644
  	<!-- Favicons -->
  	<link rel="icon" type="image/svg+xml" href="favicon.svg">
 diff --git a/node/generate-pages/template/list/template-list--classes.hbs b/node/generate-pages/template/list/template-list--classes.hbs
-index ab7a3f2..3b74c6a 100644
+index ab7a3f2d..3b74c6af 100644
 --- a/node/generate-pages/template/list/template-list--classes.hbs
 +++ b/node/generate-pages/template/list/template-list--classes.hbs
 @@ -14,9 +14,10 @@
@@ -4349,7 +4302,7 @@ index ab7a3f2..3b74c6a 100644
  </main>
  
 diff --git a/node/generate-pages/template/list/template-list-contentwrapper--bestiary.hbs b/node/generate-pages/template/list/template-list-contentwrapper--bestiary.hbs
-index 31afe12..b812d34 100644
+index 31afe128..b812d340 100644
 --- a/node/generate-pages/template/list/template-list-contentwrapper--bestiary.hbs
 +++ b/node/generate-pages/template/list/template-list-contentwrapper--bestiary.hbs
 @@ -1,36 +1,33 @@
@@ -4414,7 +4367,7 @@ index 31afe12..b812d34 100644
 -	<div class="best-ecgen__visible--flex-col ve-pb-1" id="wrp-encounterbuild-footer"></div>
  </div>
 diff --git a/node/generate-pages/template/list/template-list-contentwrapper--recipes.hbs b/node/generate-pages/template/list/template-list-contentwrapper--recipes.hbs
-index fe257a1..6261256 100644
+index fe257a1f..6261256f 100644
 --- a/node/generate-pages/template/list/template-list-contentwrapper--recipes.hbs
 +++ b/node/generate-pages/template/list/template-list-contentwrapper--recipes.hbs
 @@ -1,16 +1,11 @@
@@ -4440,7 +4393,7 @@ index fe257a1..6261256 100644
 +	<div class="ve-small ve-muted ve-italic ve-mt-2 ve-print__hidden" title="We gratefully accept any and all corrections in our Discord, a link to which can be found on the homepage.">Please note that allergen and other dietary information may be incomplete and/or inaccurate.</div>
  </div>
 diff --git a/node/generate-pages/template/list/template-list-contentwrapper--spells.hbs b/node/generate-pages/template/list/template-list-contentwrapper--spells.hbs
-index 4880ce2..1d1d7c4 100644
+index 4880ce29..1d1d7c43 100644
 --- a/node/generate-pages/template/list/template-list-contentwrapper--spells.hbs
 +++ b/node/generate-pages/template/list/template-list-contentwrapper--spells.hbs
 @@ -1,20 +1,12 @@
@@ -4472,7 +4425,7 @@ index 4880ce2..1d1d7c4 100644
 +	{{> "listWrpPagecontent" }}
  </div>
 diff --git a/node/generate-pages/template/list/template-list-contentwrapper.hbs b/node/generate-pages/template/list/template-list-contentwrapper.hbs
-index a9588e0..426a0ce 100644
+index a9588e0a..426a0ce2 100644
 --- a/node/generate-pages/template/list/template-list-contentwrapper.hbs
 +++ b/node/generate-pages/template/list/template-list-contentwrapper.hbs
 @@ -1,9 +1,9 @@
@@ -4490,7 +4443,7 @@ index a9588e0..426a0ce 100644
 -	{{> "listRhsWrpFooterControls" }}
  </div>
 diff --git a/node/generate-pages/template/list/template-list-filter-search-group.hbs b/node/generate-pages/template/list/template-list-filter-search-group.hbs
-index 1daec55..c78eec8 100644
+index 1daec557..c78eec8c 100644
 --- a/node/generate-pages/template/list/template-list-filter-search-group.hbs
 +++ b/node/generate-pages/template/list/template-list-filter-search-group.hbs
 @@ -1,4 +1,7 @@
@@ -4502,7 +4455,7 @@ index 1daec55..c78eec8 100644
  		<input type="search" id="lst__search" autocomplete="off" autocapitalize="off" spellcheck="false" class="search ve-form-control ve-lst__search ve-lst__search--no-border-h{{#unless isHasFilter}} ve-bbl-4p{{/unless}}">
  		<div id="lst__search-glass" class="ve-lst__wrp-search-glass ve-no-events ve-flex-vh-center"><span class="glyphicon glyphicon-search"></span></div>
 diff --git a/node/generate-pages/template/list/template-list-listcontainer--items.hbs b/node/generate-pages/template/list/template-list-listcontainer--items.hbs
-index fda09eb..d66af62 100644
+index fda09eb8..d66af62d 100644
 --- a/node/generate-pages/template/list/template-list-listcontainer--items.hbs
 +++ b/node/generate-pages/template/list/template-list-listcontainer--items.hbs
 @@ -1,4 +1,4 @@
@@ -4512,7 +4465,7 @@ index fda09eb..d66af62 100644
  		<div class="ve-lst__form-top" id="filter-search-group">
  			<div class="ve-w-100 ve-relative">
 diff --git a/node/generate-pages/template/list/template-list-listcontainer--tablepage.hbs b/node/generate-pages/template/list/template-list-listcontainer--tablepage.hbs
-index 07e76ee..3f56aec 100644
+index 07e76eee..3f56aec8 100644
 --- a/node/generate-pages/template/list/template-list-listcontainer--tablepage.hbs
 +++ b/node/generate-pages/template/list/template-list-listcontainer--tablepage.hbs
 @@ -1,4 +1,4 @@
@@ -4522,7 +4475,7 @@ index 07e76ee..3f56aec 100644
  
  	{{> "listList" }}
 diff --git a/node/generate-pages/template/list/template-list-listcontainer.hbs b/node/generate-pages/template/list/template-list-listcontainer.hbs
-index 5f6dec0..1256bbd 100644
+index 5f6dec09..1256bbdf 100644
 --- a/node/generate-pages/template/list/template-list-listcontainer.hbs
 +++ b/node/generate-pages/template/list/template-list-listcontainer.hbs
 @@ -1,4 +1,4 @@
@@ -4532,7 +4485,7 @@ index 5f6dec0..1256bbd 100644
  
  	{{#if isHasFilter}}
 diff --git a/node/generate-pages/template/list/template-list-rhs-wrp-footer-controls.hbs b/node/generate-pages/template/list/template-list-rhs-wrp-footer-controls.hbs
-index a0b801e..34caf23 100644
+index a0b801e3..34caf232 100644
 --- a/node/generate-pages/template/list/template-list-rhs-wrp-footer-controls.hbs
 +++ b/node/generate-pages/template/list/template-list-rhs-wrp-footer-controls.hbs
 @@ -1,15 +1,3 @@
@@ -4555,7 +4508,7 @@ index a0b801e..34caf23 100644
 +{{> "btngroupManager" }}
 +{{/unless}}
 diff --git a/node/generate-pages/template/list/template-list-stats-tabs.hbs b/node/generate-pages/template/list/template-list-stats-tabs.hbs
-index 8eac7ac..9b61001 100644
+index 8eac7ac0..9b61001e 100644
 --- a/node/generate-pages/template/list/template-list-stats-tabs.hbs
 +++ b/node/generate-pages/template/list/template-list-stats-tabs.hbs
 @@ -1,3 +1,8 @@
@@ -4570,7 +4523,7 @@ index 8eac7ac..9b61001 100644
 +	</div>
  </div>
 diff --git a/node/generate-pages/template/list/template-list-sublist-container--bestiary.hbs b/node/generate-pages/template/list/template-list-sublist-container--bestiary.hbs
-index 95a67bf..4c7f2a6 100644
+index 95a67bfd..4c7f2a65 100644
 --- a/node/generate-pages/template/list/template-list-sublist-container--bestiary.hbs
 +++ b/node/generate-pages/template/list/template-list-sublist-container--bestiary.hbs
 @@ -1,10 +1,10 @@
@@ -4589,7 +4542,7 @@ index 95a67bf..4c7f2a6 100644
  	</div>
  </div>
 diff --git a/node/generate-pages/template/list/template-list-sublist-container--items.hbs b/node/generate-pages/template/list/template-list-sublist-container--items.hbs
-index f2bde5f..0cc80ab 100644
+index f2bde5ff..0cc80abd 100644
 --- a/node/generate-pages/template/list/template-list-sublist-container--items.hbs
 +++ b/node/generate-pages/template/list/template-list-sublist-container--items.hbs
 @@ -5,8 +5,8 @@
@@ -4604,7 +4557,7 @@ index f2bde5f..0cc80ab 100644
  	</div>
  </div>
 diff --git a/node/generate-pages/template/list/template-list.hbs b/node/generate-pages/template/list/template-list.hbs
-index 1b4df7c..934f7ed 100644
+index 1b4df7c6..934f7edb 100644
 --- a/node/generate-pages/template/list/template-list.hbs
 +++ b/node/generate-pages/template/list/template-list.hbs
 @@ -15,8 +15,8 @@
@@ -4619,7 +4572,7 @@ index 1b4df7c..934f7ed 100644
  
  			{{> "adMobile1" }}
 diff --git a/node/generate-pages/template/manager/template-manager.hbs b/node/generate-pages/template/manager/template-manager.hbs
-index 8190413..29cd07b 100644
+index 81904136..29cd07bf 100644
 --- a/node/generate-pages/template/manager/template-manager.hbs
 +++ b/node/generate-pages/template/manager/template-manager.hbs
 @@ -14,7 +14,7 @@
@@ -4632,7 +4585,7 @@ index 8190413..29cd07b 100644
  </main>
  
 diff --git a/node/generate-pages/template/misc/template-btngroup-manager.hbs b/node/generate-pages/template/misc/template-btngroup-manager.hbs
-index 8533a02..26bc88c 100644
+index 8533a024..26bc88cf 100644
 --- a/node/generate-pages/template/misc/template-btngroup-manager.hbs
 +++ b/node/generate-pages/template/misc/template-btngroup-manager.hbs
 @@ -1,4 +1,4 @@
@@ -4642,7 +4595,7 @@ index 8533a02..26bc88c 100644
  	<button type="button" class="ve-btn ve-btn-xs ve-btn-primary ve-w-24p" name="manage-prerelease" title="Manage Prerelease Content"><span class="glyphicon glyphicon-wrench"></span></button>
  	<button type="button" class="ve-btn ve-btn-xs ve-btn-info ve-w-24p" name="manage-brew" title="Manage Homebrew"><span class="glyphicon glyphicon-glass"></span></button>
 diff --git a/node/generate-pages/template/navbar/template-navbar.hbs b/node/generate-pages/template/navbar/template-navbar.hbs
-index 1994209..67b4163 100644
+index 19942098..67b41632 100644
 --- a/node/generate-pages/template/navbar/template-navbar.hbs
 +++ b/node/generate-pages/template/navbar/template-navbar.hbs
 @@ -1,12 +1,10 @@
@@ -4664,7 +4617,7 @@ index 1994209..67b4163 100644
  	</nav>
  </div>
 diff --git a/node/generate-pages/template/page/template-page-blocklist.hbs b/node/generate-pages/template/page/template-page-blocklist.hbs
-index cdf3ace..6b49e3f 100644
+index cdf3ace2..6b49e3f4 100644
 --- a/node/generate-pages/template/page/template-page-blocklist.hbs
 +++ b/node/generate-pages/template/page/template-page-blocklist.hbs
 @@ -14,7 +14,7 @@
@@ -4677,7 +4630,7 @@ index cdf3ace..6b49e3f 100644
  		<p>
  			This page allows you to create configurations which &quot;blocklist&quot; site content, hiding it from list pages.
 diff --git a/node/generate-pages/template/page/template-page-changelog.hbs b/node/generate-pages/template/page/template-page-changelog.hbs
-index 419d8a2..4387bed 100644
+index 419d8a28..4387beda 100644
 --- a/node/generate-pages/template/page/template-page-changelog.hbs
 +++ b/node/generate-pages/template/page/template-page-changelog.hbs
 @@ -14,7 +14,7 @@
@@ -4690,7 +4643,7 @@ index 419d8a2..4387bed 100644
  {{> "adFooter" }}
  
 diff --git a/node/generate-pages/template/page/template-page-converter.hbs b/node/generate-pages/template/page/template-page-converter.hbs
-index 6e39580..66e17b3 100644
+index 6e395807..66e17b35 100644
 --- a/node/generate-pages/template/page/template-page-converter.hbs
 +++ b/node/generate-pages/template/page/template-page-converter.hbs
 @@ -12,7 +12,7 @@
@@ -4703,7 +4656,7 @@ index 6e39580..66e17b3 100644
  			<div class="ve-flex-v-stretch ve-mr-2 ve-mobile-md__mr-0 ve-mobile-md__mb-2">
  				<div class="ve-mr-2 ve-bold ve-flex-v-center">Mode</div>
 diff --git a/node/generate-pages/template/page/template-page-crcalculator.hbs b/node/generate-pages/template/page/template-page-crcalculator.hbs
-index ddf65c4..e03625e 100644
+index ddf65c46..e03625e3 100644
 --- a/node/generate-pages/template/page/template-page-crcalculator.hbs
 +++ b/node/generate-pages/template/page/template-page-crcalculator.hbs
 @@ -14,10 +14,10 @@
@@ -4720,7 +4673,7 @@ index ddf65c4..e03625e 100644
  				<button class="ve-btn ve-btn-sm ve-btn-danger crc__reset ve-mt-3" id="crcalc_reset" type="button">Reset</button>
  				<h4>Instructions</h4>
 diff --git a/node/generate-pages/template/page/template-page-dmscreen.hbs b/node/generate-pages/template/page/template-page-dmscreen.hbs
-index b703414..d966d70 100644
+index b7034147..d966d702 100644
 --- a/node/generate-pages/template/page/template-page-dmscreen.hbs
 +++ b/node/generate-pages/template/page/template-page-dmscreen.hbs
 @@ -14,7 +14,7 @@
@@ -4733,7 +4686,7 @@ index b703414..d966d70 100644
  		<div class="dm-screen ve-w-100 ve-min-h-0"></div>
  	</div>
 diff --git a/node/generate-pages/template/page/template-page-index.hbs b/node/generate-pages/template/page/template-page-index.hbs
-index 74daa23..9eb0d4a 100644
+index 74daa23e..9eb0d4a0 100644
 --- a/node/generate-pages/template/page/template-page-index.hbs
 +++ b/node/generate-pages/template/page/template-page-index.hbs
 @@ -177,8 +177,6 @@
@@ -4754,7 +4707,7 @@ index 74daa23..9eb0d4a 100644
  {{> "adFooter" }}
  
 diff --git a/node/generate-pages/template/page/template-page-inittrackerplayerview.hbs b/node/generate-pages/template/page/template-page-inittrackerplayerview.hbs
-index e7915b1..83fc1a9 100644
+index e7915b12..83fc1a9d 100644
 --- a/node/generate-pages/template/page/template-page-inittrackerplayerview.hbs
 +++ b/node/generate-pages/template/page/template-page-inittrackerplayerview.hbs
 @@ -15,7 +15,7 @@
@@ -4767,7 +4720,7 @@ index e7915b1..83fc1a9 100644
  	</main>
  </div>
 diff --git a/node/generate-pages/template/page/template-page-langdemo.hbs b/node/generate-pages/template/page/template-page-langdemo.hbs
-index 65f7159..a7bc2fb 100644
+index 65f71599..a7bc2fb8 100644
 --- a/node/generate-pages/template/page/template-page-langdemo.hbs
 +++ b/node/generate-pages/template/page/template-page-langdemo.hbs
 @@ -16,7 +16,7 @@
@@ -4780,7 +4733,7 @@ index 65f7159..a7bc2fb 100644
  			<button class="ve-btn ve-btn-xs ve-btn-default ve-mr-2" id="btn__validate">Validate</button>
  			<button class="ve-btn ve-btn-xs ve-btn-default ve-mr-2" id="btn__resolve_dynamics">Resolve Dynamics</button>
 diff --git a/node/generate-pages/template/page/template-page-lifegen.hbs b/node/generate-pages/template/page/template-page-lifegen.hbs
-index 71e9026..5522098 100644
+index 71e90264..55220986 100644
 --- a/node/generate-pages/template/page/template-page-lifegen.hbs
 +++ b/node/generate-pages/template/page/template-page-lifegen.hbs
 @@ -14,7 +14,7 @@
@@ -4793,7 +4746,7 @@ index 71e9026..5522098 100644
  		<div class="form-group ve-col-2-4 ve-mr-2">
  			<label for="race">Species</label>
 diff --git a/node/generate-pages/template/page/template-page-lootgen.hbs b/node/generate-pages/template/page/template-page-lootgen.hbs
-index aebf94d..3a8e351 100644
+index aebf94d6..3a8e3516 100644
 --- a/node/generate-pages/template/page/template-page-lootgen.hbs
 +++ b/node/generate-pages/template/page/template-page-lootgen.hbs
 @@ -15,13 +15,12 @@
@@ -4813,7 +4766,7 @@ index aebf94d..3a8e351 100644
  			<div class="view-col ve-flex-6" id="lootgen-rhs"></div>
  		</div>
 diff --git a/node/generate-pages/template/page/template-page-makebrew.hbs b/node/generate-pages/template/page/template-page-makebrew.hbs
-index c1f51a1..cd246dd 100644
+index c1f51a10..cd246ddc 100644
 --- a/node/generate-pages/template/page/template-page-makebrew.hbs
 +++ b/node/generate-pages/template/page/template-page-makebrew.hbs
 @@ -21,9 +21,9 @@
@@ -4829,7 +4782,7 @@ index c1f51a1..cd246dd 100644
  			<hr class="ve-hr-3 ve-w-initial ve-mx-7p">
  
 diff --git a/node/generate-pages/template/page/template-page-makecards.hbs b/node/generate-pages/template/page/template-page-makecards.hbs
-index a51f14e..6494bcb 100644
+index a51f14e0..6494bcb2 100644
 --- a/node/generate-pages/template/page/template-page-makecards.hbs
 +++ b/node/generate-pages/template/page/template-page-makecards.hbs
 @@ -15,7 +15,7 @@
@@ -4842,7 +4795,7 @@ index a51f14e..6494bcb 100644
  			<p>This tool can be used to create data compatible with the <a href="https://rpg-cards.vercel.app" rel="noopener noreferrer">RPG Cards</a> app.</p>
  			<p>Icons are taken from the open-source <i>RPG Cards</i> code, which is in turn sources icons from <a href="https://game-icons.net/" rel="noopener noreferrer">Game-icons.net</a>. Most of the icons available there should be available here.</p>
 diff --git a/node/generate-pages/template/page/template-page-plutonium.hbs b/node/generate-pages/template/page/template-page-plutonium.hbs
-index ddecc08..52e8f81 100644
+index ddecc08e..52e8f81c 100644
 --- a/node/generate-pages/template/page/template-page-plutonium.hbs
 +++ b/node/generate-pages/template/page/template-page-plutonium.hbs
 @@ -14,7 +14,7 @@
@@ -4855,7 +4808,7 @@ index ddecc08..52e8f81 100644
  		<div class="ve-col-12">
  			<p>An overview of the features available in Plutonium can be found below. To those familiar with our now-deprecated Roll20 script &quot;betteR20,&quot; we aim to expand on the feature set it provided, while improving user experience.</p>
 diff --git a/node/generate-pages/template/page/template-page-privacy-policy.hbs b/node/generate-pages/template/page/template-page-privacy-policy.hbs
-index c30eddb..285f8a7 100644
+index c30eddbe..285f8a72 100644
 --- a/node/generate-pages/template/page/template-page-privacy-policy.hbs
 +++ b/node/generate-pages/template/page/template-page-privacy-policy.hbs
 @@ -14,7 +14,7 @@
@@ -4877,7 +4830,7 @@ index c30eddb..285f8a7 100644
  	</div>
  </main>
 diff --git a/node/generate-pages/template/page/template-page-renderdemo.hbs b/node/generate-pages/template/page/template-page-renderdemo.hbs
-index 1d21042..ded9451 100644
+index 1d21042f..ded94513 100644
 --- a/node/generate-pages/template/page/template-page-renderdemo.hbs
 +++ b/node/generate-pages/template/page/template-page-renderdemo.hbs
 @@ -15,7 +15,7 @@
@@ -4899,7 +4852,7 @@ index 1d21042..ded9451 100644
  
  					<div class="ve-flex-v-center">
 diff --git a/node/generate-pages/template/page/template-page-search.hbs b/node/generate-pages/template/page/template-page-search.hbs
-index 45c6199..f162c74 100644
+index 45c6199a..f162c74d 100644
 --- a/node/generate-pages/template/page/template-page-search.hbs
 +++ b/node/generate-pages/template/page/template-page-search.hbs
 @@ -14,7 +14,7 @@
@@ -4912,7 +4865,7 @@ index 45c6199..f162c74 100644
  {{> "adFooter" }}
  
 diff --git a/node/generate-pages/template/page/template-page-statgen.hbs b/node/generate-pages/template/page/template-page-statgen.hbs
-index 3fec58c..78874a8 100644
+index 3fec58cb..78874a83 100644
 --- a/node/generate-pages/template/page/template-page-statgen.hbs
 +++ b/node/generate-pages/template/page/template-page-statgen.hbs
 @@ -15,7 +15,7 @@
@@ -4925,7 +4878,7 @@ index 3fec58c..78874a8 100644
  			<div class="ve-flex-vh-center initial-message initial-message--large ve-w-100 ve-h-100">Loading...</div>
  		</div>
 diff --git a/node/generate-pages/template/seo/template-seo-index-body.hbs b/node/generate-pages/template/seo/template-seo-index-body.hbs
-index 6d0f37e..52ecf7f 100644
+index 6d0f37ef..52ecf7f7 100644
 --- a/node/generate-pages/template/seo/template-seo-index-body.hbs
 +++ b/node/generate-pages/template/seo/template-seo-index-body.hbs
 @@ -1,11 +1,8 @@
@@ -4942,7 +4895,7 @@ index 6d0f37e..52ecf7f 100644
  <script type="text/javascript" defer src="/lib/localforage.js"></script>
  <script type="text/javascript" defer src="/lib/elasticlunr.js"></script>
 diff --git a/scss/bestiary.scss b/scss/bestiary.scss
-index f34abb1..a1db581 100644
+index f34abb13..a1db5812 100644
 --- a/scss/bestiary.scss
 +++ b/scss/bestiary.scss
 @@ -12,7 +12,7 @@
@@ -4955,7 +4908,7 @@ index f34abb1..a1db581 100644
  	}
  	// endregion
 diff --git a/scss/classes.scss b/scss/classes.scss
-index 291dacb..e0ae221 100644
+index 9ebcee67..7ebcf1c3 100644
 --- a/scss/classes.scss
 +++ b/scss/classes.scss
 @@ -55,7 +55,7 @@
@@ -5165,7 +5118,7 @@ index 291dacb..e0ae221 100644
  			}
  		}
 diff --git a/scss/dmscreen.scss b/scss/dmscreen.scss
-index d7884c5..873ce18 100644
+index 2e0234e6..b84efbe9 100644
 --- a/scss/dmscreen.scss
 +++ b/scss/dmscreen.scss
 @@ -747,7 +747,7 @@
@@ -5178,7 +5131,7 @@ index d7884c5..873ce18 100644
  
  		.panel-content-wrapper-inner td div.ve-border {
 diff --git a/scss/includes/filter.scss b/scss/includes/filter.scss
-index 6953dd1..fdcf6d6 100644
+index 6953dd13..fdcf6d67 100644
 --- a/scss/includes/filter.scss
 +++ b/scss/includes/filter.scss
 @@ -364,6 +364,19 @@
@@ -5202,7 +5155,7 @@ index 6953dd1..fdcf6d6 100644
  				margin: 1px 2px;
  				padding: 1px 2px;
 diff --git a/scss/includes/source--night.scss b/scss/includes/source--night.scss
-index ec1efe5..9b240b2 100644
+index ec1efe5e..9b240b21 100644
 --- a/scss/includes/source--night.scss
 +++ b/scss/includes/source--night.scss
 @@ -3,11 +3,11 @@
@@ -5222,7 +5175,7 @@ index ec1efe5..9b240b2 100644
  
  	.ve-night-mode .ve-source {
 diff --git a/scss/includes/source.scss b/scss/includes/source.scss
-index 15ba726..fc0ab91 100644
+index 86b6839d..e2fbed67 100644
 --- a/scss/includes/source.scss
 +++ b/scss/includes/source.scss
 @@ -2,11 +2,11 @@
@@ -5242,7 +5195,7 @@ index 15ba726..fc0ab91 100644
  
  	.ve-source {
 diff --git a/scss/includes/style-theme.scss b/scss/includes/style-theme.scss
-index e6261cf..566dacc 100644
+index e6261cfc..566daccb 100644
 --- a/scss/includes/style-theme.scss
 +++ b/scss/includes/style-theme.scss
 @@ -11,7 +11,7 @@
@@ -5270,7 +5223,7 @@ index e6261cf..566dacc 100644
  
  	.ve-rollbox-mode--default {
 diff --git a/scss/includes/style.scss b/scss/includes/style.scss
-index a6cabde..2c742b7 100644
+index 0ce4522a..fa23225b 100644
 --- a/scss/includes/style.scss
 +++ b/scss/includes/style.scss
 @@ -20,7 +20,7 @@
@@ -5288,7 +5241,7 @@ index a6cabde..2c742b7 100644
  
 -		&--cancer {
 -			@media screen and (width > #{vars.$width-screen-md}) {
--				// min-height: calc(100vh - #{$sz-y-header});
+-				// min-height: calc(100dvh - #{$sz-y-header});
 -			}
 -		}
 -
@@ -5296,7 +5249,7 @@ index a6cabde..2c742b7 100644
  			flex-direction: column;
  			max-height: none;
 diff --git a/scss/includes/util-spacing.scss b/scss/includes/util-spacing.scss
-index 0fea2bf..dbe75df 100644
+index 0fea2bfa..dbe75df5 100644
 --- a/scss/includes/util-spacing.scss
 +++ b/scss/includes/util-spacing.scss
 @@ -1,273 +1,273 @@
@@ -6453,7 +6406,7 @@ index 0fea2bf..dbe75df 100644
  	}
  }
 diff --git a/scss/index.scss b/scss/index.scss
-index df64aab..60e9cfa 100644
+index df64aab9..60e9cfa3 100644
 --- a/scss/index.scss
 +++ b/scss/index.scss
 @@ -126,7 +126,7 @@
@@ -6479,7 +6432,7 @@ index df64aab..60e9cfa 100644
 -	}
  }
 diff --git a/scss/main.scss b/scss/main.scss
-index dcb497b..7dfaabd 100644
+index dcb497b2..7dfaabd9 100644
 --- a/scss/main.scss
 +++ b/scss/main.scss
 @@ -30,7 +30,6 @@

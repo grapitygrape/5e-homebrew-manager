@@ -11,11 +11,11 @@ import {
 import { setConfigProvider } from '../config.ts';
 import { createFileConfigProvider } from '../file-config.ts';
 import { resetDataSource } from '../datasource.ts';
-import { nodeConfigProvider } from '$lib/server/config-store';
+import { nodeConfigProvider } from '#lib/server/config-store.ts';
 import type {
   BridgeClientInfo,
   FoundryQuery,
-} from '$lib/engine/foundry/types.ts';
+} from '#lib/engine/foundry/types.ts';
 
 const world = (clientId: string, name: string): BridgeClientInfo => ({
   clientId,

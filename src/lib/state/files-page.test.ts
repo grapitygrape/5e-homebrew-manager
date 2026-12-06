@@ -4,8 +4,8 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('$lib/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('$lib/api')>()),
+vi.mock('#lib/api/index.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/index.ts')>()),
   scanHomebrewFile: vi.fn(async (file: string) => ({
     file,
     totals: { errors: 0, warnings: 0 },

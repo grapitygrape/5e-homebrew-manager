@@ -17,9 +17,9 @@
 -->
 <script lang="ts">
   // mimic-ui first: its layers sit under app.css and every component style.
-  import '$lib/ui/mimic/mimic-tokens.css';
-  import '$lib/ui/mimic/mimic-components.css';
-  import '$lib/ui/colors.css';
+  import '#lib/ui/mimic/mimic-tokens.css';
+  import '#lib/ui/mimic/mimic-components.css';
+  import '#lib/ui/colors.css';
   import '../app.css';
   import { onMount } from 'svelte';
   import { navigating, page } from '$app/state';
@@ -29,25 +29,25 @@
     isSetupCompleted,
     loadAppFonts,
     useSiteIcons,
-  } from '$lib/api';
-  import RunCard from '$lib/components/RunCard.svelte';
-  import UpdateCard from '$lib/components/UpdateCard.svelte';
-  import Badge from '$lib/ui/Badge.svelte';
-  import { deployRun } from '$lib/state/deploy-run.svelte.ts';
+  } from '#lib/api/index.ts';
+  import RunCard from '#lib/components/RunCard.svelte';
+  import UpdateCard from '#lib/components/UpdateCard.svelte';
+  import Badge from '#lib/ui/Badge.svelte';
+  import { deployRun } from '#lib/state/deploy-run.svelte.ts';
   import {
     indexMismatch,
     refreshIndexMismatch,
-  } from '$lib/state/index-mismatch.svelte.ts';
-  import { cacheActivity } from '$lib/state/page-cache.svelte.ts';
-  import { startFoundryBridge } from '$lib/state/foundry.svelte.ts';
-  import { startAppUpdates } from '$lib/state/app-update.svelte.ts';
+  } from '#lib/state/index-mismatch.svelte.ts';
+  import { cacheActivity } from '#lib/state/page-cache.svelte.ts';
+  import { startFoundryBridge } from '#lib/state/foundry.svelte.ts';
+  import { startAppUpdates } from '#lib/state/app-update.svelte.ts';
   import {
     isTauri,
     getLocalServerStatus,
     openExternalTarget,
     openSiteBrowser,
     type LocalServerStatus,
-  } from '$lib/tauri-bridge';
+  } from '#lib/tauri-bridge.ts';
 
   let { children } = $props();
 

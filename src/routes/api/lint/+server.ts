@@ -12,7 +12,7 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { checkSubmission } from '$lib/services/brew-check-service';
+import { checkSubmission } from '#lib/services/brew-check-service.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   const file = url.searchParams.get('file');

@@ -6,7 +6,7 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { namedOverrideTargets } from '$lib/services/supersession-service';
+import { namedOverrideTargets } from '#lib/services/supersession-service.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   const source = url.searchParams.get('source') ?? '';

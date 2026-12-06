@@ -43,16 +43,16 @@
 -->
 <script lang="ts">
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { propLabel, allocateRowBudget } from '$lib/engine/blocklist';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import { formatNumber } from '$lib/util';
+  import { propLabel, allocateRowBudget } from '#lib/engine/blocklist/index.ts';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import { formatNumber } from '#lib/util.ts';
   import {
     getBlocklistSources,
     getItemsByType,
     getSourceItems,
     searchBlocklistEntities,
-  } from '$lib/api';
+  } from '#lib/api/index.ts';
   import {
     itemKey,
     typeKey,
@@ -79,7 +79,7 @@
     peek,
     remember,
     tracked,
-  } from '$lib/state/page-cache.svelte.ts';
+  } from '#lib/state/page-cache.svelte.ts';
   import SourceBrowserToolbar from './source-browser/SourceBrowserToolbar.svelte';
   import SourceRow from './source-browser/SourceRow.svelte';
 

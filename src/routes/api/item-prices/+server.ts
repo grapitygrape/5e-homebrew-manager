@@ -4,12 +4,12 @@
  * rotated to `.bak` first.
  */
 import { json } from '@sveltejs/kit';
-import { apiHandler, badRequest, parseJsonObject } from '$lib/server/http';
+import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
 import {
   loadItemPrices,
   saveItemPrices,
-} from '$lib/services/item-prices-service';
-import type { ItemPrice } from '$lib/engine/item-prices.ts';
+} from '#lib/services/item-prices-service.ts';
+import type { ItemPrice } from '#lib/engine/item-prices.ts';
 
 export const GET = apiHandler(async () => json(await loadItemPrices()));
 

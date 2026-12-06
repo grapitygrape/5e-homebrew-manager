@@ -3,16 +3,16 @@
   and connected Foundry enforcement status for `/replacement`.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import { enforcementStatus } from '$lib/engine/foundry/replacements.ts';
-  import { foundry } from '$lib/state/foundry.svelte.ts';
-  import { doc, suggestions } from '$lib/state/supersessions.svelte.ts';
+  import Button from '#lib/ui/Button.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import { enforcementStatus } from '#lib/engine/foundry/replacements.ts';
+  import { foundry } from '#lib/state/foundry.svelte.ts';
+  import { doc, suggestions } from '#lib/state/supersessions.svelte.ts';
   import {
     WARNINGS_FILTER,
     type ReplacementPage,
-  } from '$lib/state/replacement-page.svelte.ts';
-  import { formatNumber, plural } from '$lib/util';
+  } from '#lib/state/replacement-page.svelte.ts';
+  import { formatNumber, plural } from '#lib/util.ts';
 
   interface Props {
     page: ReplacementPage;

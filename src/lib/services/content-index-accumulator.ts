@@ -17,7 +17,7 @@ import {
   parsePublishedDate,
   parseBrewDateAdded,
   preferDate,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 import type {
   IndexedEntity,
   RawRace,
@@ -26,7 +26,7 @@ import type {
   ItemGroupMemberRef,
   SourceDate,
   SourceDateKind,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 import type { SourceSummary, SourceTypeCount } from './content-index-service';
 
 export interface PendingParentLink {

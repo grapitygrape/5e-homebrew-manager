@@ -4,6 +4,6 @@
  */
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { listHomebrewTypes } from '$lib/services/schema-service';
+import { listHomebrewTypes } from '#lib/services/schema-service.ts';
 
 export const GET: RequestHandler = async () => json(await listHomebrewTypes());

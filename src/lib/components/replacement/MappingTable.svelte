@@ -20,18 +20,18 @@
     replaces is.
 -->
 <script lang="ts">
-  import Badge from '$lib/ui/Badge.svelte';
-  import Button from '$lib/ui/Button.svelte';
+  import Badge from '#lib/ui/Badge.svelte';
+  import Button from '#lib/ui/Button.svelte';
   import {
     isEntityBlocked,
     isUidBlocked,
     describeBlock,
     type BlockedIndex,
-  } from '$lib/components/replacement/blocked.ts';
-  import { rowKey, suggestionId, unpackUid } from '$lib/engine/supersession';
-  import { propLabel } from '$lib/engine/blocklist';
-  import { formatNumber } from '$lib/util';
-  import SourceTag from '$lib/components/SourceTag.svelte';
+  } from '#lib/components/replacement/blocked.ts';
+  import { rowKey, suggestionId, unpackUid } from '#lib/engine/supersession/index.ts';
+  import { propLabel } from '#lib/engine/blocklist/index.ts';
+  import { formatNumber } from '#lib/util.ts';
+  import SourceTag from '#lib/components/SourceTag.svelte';
   import type {
     LoadedOverride,
     MappingGroup,
@@ -39,7 +39,7 @@
     ReviewItem,
     Suggestion,
     SupersessionRow,
-  } from '$lib/engine/supersession';
+  } from '#lib/engine/supersession/index.ts';
 
   interface Props {
     overrides: LoadedOverride[];

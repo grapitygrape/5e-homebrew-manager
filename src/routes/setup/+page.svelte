@@ -7,16 +7,16 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
-  import Panel from '$lib/ui/Panel.svelte';
-  import View from '$lib/ui/View.svelte';
-  import ViewHeader from '$lib/ui/ViewHeader.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import Panel from '#lib/ui/Panel.svelte';
+  import View from '#lib/ui/View.svelte';
+  import ViewHeader from '#lib/ui/ViewHeader.svelte';
   import {
     SETUP_CARD_TITLES,
     SETUP_STEPS,
     SetupPage,
-  } from '$lib/state/setup-page.svelte.ts';
+  } from '#lib/state/setup-page.svelte.ts';
   import SetupImportBanner from './SetupImportBanner.svelte';
   import SetupStart from './SetupStart.svelte';
   import SetupReposStep from './SetupReposStep.svelte';

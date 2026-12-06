@@ -4,9 +4,9 @@
  * depend on, and partnered books, in that order. Order matters: the first
  * copy of a source wins, so the user's own brew beats the repo's.
  */
-import { mapPool } from '$lib/util';
-import type { DataSource } from '$lib/data';
-import { collectDependencyCodes, selectDependencyFiles } from '$lib/data';
+import { mapPool } from '#lib/util.ts';
+import type { DataSource } from '#lib/data/index.ts';
+import { collectDependencyCodes, selectDependencyFiles } from '#lib/data/index.ts';
 import {
   ingestFile,
   ingestRaces,

@@ -7,7 +7,7 @@ import type { RequestHandler } from './$types';
 import {
   seedItemPrices,
   seedSources,
-} from '$lib/services/item-prices-service';
+} from '#lib/services/item-prices-service.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   const source = url.searchParams.get('source');

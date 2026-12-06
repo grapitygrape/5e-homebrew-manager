@@ -17,26 +17,26 @@
   import type { PageProps } from './$types';
   import { onMount } from 'svelte';
   import { goto, invalidateAll } from '$app/navigation';
-  import { forget } from '$lib/state/page-cache.svelte.ts';
-  import { resetSourceDisplay } from '$lib/state/source-display.svelte.ts';
-  import Badge from '$lib/ui/Badge.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import Panel from '$lib/ui/Panel.svelte';
-  import View from '$lib/ui/View.svelte';
-  import ViewHeader from '$lib/ui/ViewHeader.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
-  import FolderList from '$lib/components/FolderList.svelte';
-  import ConfiguredLocations from '$lib/components/settings/ConfiguredLocations.svelte';
-  import FoundryInstalls from '$lib/components/settings/FoundryInstalls.svelte';
-  import { configuredLocations } from '$lib/components/settings/configured-locations';
-  import { SOURCE_REPOS, derivedSources } from '$lib/data';
-  import type { SourceRepoId } from '$lib/data';
+  import { forget } from '#lib/state/page-cache.svelte.ts';
+  import { resetSourceDisplay } from '#lib/state/source-display.svelte.ts';
+  import Badge from '#lib/ui/Badge.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import Panel from '#lib/ui/Panel.svelte';
+  import View from '#lib/ui/View.svelte';
+  import ViewHeader from '#lib/ui/ViewHeader.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import FolderList from '#lib/components/FolderList.svelte';
+  import ConfiguredLocations from '#lib/components/settings/ConfiguredLocations.svelte';
+  import FoundryInstalls from '#lib/components/settings/FoundryInstalls.svelte';
+  import { configuredLocations } from '#lib/components/settings/configured-locations.ts';
+  import { SOURCE_REPOS, derivedSources } from '#lib/data/index.ts';
+  import type { SourceRepoId } from '#lib/data/index.ts';
   import {
     isTauri,
     pickFolderDialog,
     openExternalTarget,
-  } from '$lib/tauri-bridge';
+  } from '#lib/tauri-bridge.ts';
   import {
     deployBridgeModule,
     getBridgeDeployStatuses,
@@ -44,7 +44,7 @@
     saveSettings,
     syncBridgeModule,
     type InstallBridgeStatus,
-  } from '$lib/api';
+  } from '#lib/api/index.ts';
 
   let { data }: PageProps = $props();
 

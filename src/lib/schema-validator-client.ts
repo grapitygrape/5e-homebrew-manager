@@ -7,8 +7,8 @@
  * Settings takes effect without a restart. Callers fall back to the property
  * checks in engine/audit/validate.ts while `ok` is false.
  */
-import { getSchemaMap } from '$lib/api';
-import { createSchemaValidator, type SchemaValidator } from '$lib/engine/audit';
+import { getSchemaMap } from '#lib/api/index.ts';
+import { createSchemaValidator, type SchemaValidator } from '#lib/engine/audit/index.ts';
 
 export type SchemaValidatorState =
   { ok: true; validator: SchemaValidator } | { ok: false; reason: string };

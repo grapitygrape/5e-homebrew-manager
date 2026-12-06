@@ -38,19 +38,19 @@ import {
   type HydratedIndexData,
 } from './content-index-cache';
 import { scanCorpus } from './content-index-scan';
-import type { DataSource } from '$lib/data';
+import type { DataSource } from '#lib/data/index.ts';
 import {
   isIndexableDataFile,
   collectDescendants,
   findAllowedWithBlockedParents,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 import type {
   AllowedChildWithBlockedParent,
   ContentLookup,
   IndexedEntity,
   BlocklistEntry,
   SourceDateKind,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 
 export interface SourceTypeCount {
   prop: string;

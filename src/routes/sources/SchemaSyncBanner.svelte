@@ -4,12 +4,12 @@
   of 5e's commit date, with one-click fixes for each.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import Panel from '$lib/ui/Panel.svelte';
-  import PanelHead from '$lib/ui/PanelHead.svelte';
-  import type { RepoStatus, SchemaSyncReport } from '$lib/api';
-  import { formatGitDay } from '$lib/state/sources-page.svelte.ts';
-  import { plural } from '$lib/util';
+  import Button from '#lib/ui/Button.svelte';
+  import Panel from '#lib/ui/Panel.svelte';
+  import PanelHead from '#lib/ui/PanelHead.svelte';
+  import type { RepoStatus, SchemaSyncReport } from '#lib/api/index.ts';
+  import { formatGitDay } from '#lib/state/sources-page.svelte.ts';
+  import { plural } from '#lib/util.ts';
 
   interface Props {
     schema: SchemaSyncReport;

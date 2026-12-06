@@ -5,8 +5,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { render } from 'svelte/server';
-import { DeployPage } from '$lib/state/deploy-page.svelte';
-import type { ReleaseCheck } from '$lib/services/release-checks';
+import { DeployPage } from '#lib/state/deploy-page.svelte.ts';
+import type { ReleaseCheck } from '#lib/services/release-checks.ts';
 import ReviewPanel from './ReviewPanel.svelte';
 import PublishPanel from './PublishPanel.svelte';
 

@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
-import { apiHandler, requireQueryParam } from '$lib/server/http';
-import { listSourceItems } from '$lib/services/content-index-service';
+import { apiHandler, requireQueryParam } from '#lib/server/http.ts';
+import { listSourceItems } from '#lib/services/content-index-service.ts';
 
 export const GET = apiHandler(async ({ params, url }) => {
   const source = params.source ?? '';

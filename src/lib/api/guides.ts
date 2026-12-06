@@ -4,8 +4,8 @@ import {
   localGuidesHash,
   readGuide,
   type GuideEntry,
-} from '$lib/services/guide-service';
-import type { ManifestFetchResult } from '$lib/engine/audit';
+} from '#lib/services/guide-service.ts';
+import type { ManifestFetchResult } from '#lib/engine/audit/index.ts';
 
 export type { GuideEntry };
 

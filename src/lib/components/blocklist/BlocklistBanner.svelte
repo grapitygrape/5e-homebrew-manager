@@ -1,7 +1,7 @@
 <script lang="ts">
-  import Banner from '$lib/ui/Banner.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import { formatNumber, plural } from '$lib/util';
+  import Banner from '#lib/ui/Banner.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import { formatNumber, plural } from '#lib/util.ts';
   import type { BlocklistBannerState } from './blocklist-model.ts';
 
   let {

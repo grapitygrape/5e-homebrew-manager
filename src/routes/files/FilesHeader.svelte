@@ -6,17 +6,17 @@
   folders (the per-row Deploy, for all of them at once).
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import Link from '$lib/ui/Link.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import ViewHeader from '$lib/ui/ViewHeader.svelte';
-  import { deployAllHomebrew } from '$lib/api';
+  import Button from '#lib/ui/Button.svelte';
+  import Link from '#lib/ui/Link.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import ViewHeader from '#lib/ui/ViewHeader.svelte';
+  import { deployAllHomebrew } from '#lib/api/index.ts';
   import {
     errorText,
     formatFolderOutcome,
     plural,
     type FolderOutcome,
-  } from '$lib/util';
+  } from '#lib/util.ts';
 
   let {
     title,

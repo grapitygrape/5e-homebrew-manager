@@ -16,8 +16,8 @@
  *   services too. A service that hasn't loaded has nothing cached, so missing
  *   it is harmless.
  */
-import { createDataSource } from '$lib/data';
-import type { DataSource } from '$lib/data';
+import { createDataSource } from '#lib/data/index.ts';
+import type { DataSource } from '#lib/data/index.ts';
 import { configProvider } from './config';
 
 let instance: DataSource | null = null;

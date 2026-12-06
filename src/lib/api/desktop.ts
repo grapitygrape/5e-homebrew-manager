@@ -7,18 +7,18 @@
  * atomic `read_config` / `save_config` commands, then throttles mtime checks.
  */
 import { invoke } from '@tauri-apps/api/core';
-import type { StoredConfig } from '$lib/data';
-import { setFs } from '$lib/fs';
-import { tauriFsAdapter } from '$lib/fs/tauri-fs';
+import type { StoredConfig } from '#lib/data/index.ts';
+import { setFs } from '#lib/fs/index.ts';
+import { tauriFsAdapter } from '#lib/fs/tauri-fs.ts';
 import { isTauri } from './tauri-core';
 import { getBundledBridgeDir, getBundledGuidesDir } from './desktop-shell';
-import { setConfigProvider } from '$lib/services/config';
+import { setConfigProvider } from '#lib/services/config.ts';
 import {
   createFileConfigProvider,
   type FileConfigProvider,
-} from '$lib/services/file-config';
-import { onDataSourceReset, resetDataSource } from '$lib/services/datasource';
-import { setBundledBridgeDir } from '$lib/services/bridge-deploy';
+} from '#lib/services/file-config.ts';
+import { onDataSourceReset, resetDataSource } from '#lib/services/datasource.ts';
+import { setBundledBridgeDir } from '#lib/services/bridge-deploy.ts';
 
 const CONFIG_CHECK_TTL_MS = 1500;
 

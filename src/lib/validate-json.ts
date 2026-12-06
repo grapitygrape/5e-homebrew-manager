@@ -12,10 +12,10 @@ import {
   validateEntity,
   VALIDATOR_SAMPLES,
   type EntitySchema,
-} from '$lib/engine/audit';
-import { translateEntity } from '$lib/engine/render';
-import { normalizeVariantItem } from '$lib/engine';
-import { errorText, escapeHtml } from '$lib/util';
+} from '#lib/engine/audit/index.ts';
+import { translateEntity } from '#lib/engine/render/index.ts';
+import { normalizeVariantItem } from '#lib/engine/index.ts';
+import { errorText, escapeHtml } from '#lib/util.ts';
 
 export interface ValidatorLine {
   cls: 'err' | 'warn' | 'name';

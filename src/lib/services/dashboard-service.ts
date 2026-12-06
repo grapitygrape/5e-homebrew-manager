@@ -7,10 +7,10 @@
  * The source counts need the content index (a couple of seconds cold), so
  * they come from dashboardContent() on their own and fill in after the page.
  */
-import { SOURCE_REPOS, foundryUrls } from '$lib/data';
-import { fs } from '$lib/fs';
-import { errorText } from '$lib/util';
-import type { HomebrewListing } from '$lib/data';
+import { SOURCE_REPOS, foundryUrls } from '#lib/data/index.ts';
+import { fs } from '#lib/fs/index.ts';
+import { errorText } from '#lib/util.ts';
+import type { HomebrewListing } from '#lib/data/index.ts';
 import { configProvider } from './config';
 import { getDataSource } from './datasource';
 import { isAuditReady, runAudit, type AuditReport } from './audit-service';
@@ -20,7 +20,7 @@ import { loadSupersessions } from './supersession-service';
 import {
   parseBlocklistDocument,
   type BlocklistEntry,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 
 export interface DashboardView {
   guides: string[];

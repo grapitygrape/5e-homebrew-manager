@@ -5,19 +5,19 @@
  * `/api/foundry/{stream,result,state,status}` to `hm-backend` (`127.0.0.1:5059`),
  * and enforces CORS on `/api/foundry/*` routes against Settings → Foundry installs.
  */
-import type { Handle } from '@sveltejs/kit';
-import { setFs } from '$lib/fs';
-import { nodeFsAdapter } from '$lib/server/node-fs';
-import { setConfigProvider } from '$lib/services/config';
+import type { Handle } from '@sveltejs/kit/hooks';
+import { setFs } from '#lib/fs/index.ts';
+import { nodeFsAdapter } from '#lib/server/node-fs.ts';
+import { setConfigProvider } from '#lib/services/config.ts';
 import {
   effectiveAppSettings,
   nodeConfigProvider,
-} from '$lib/server/config-store';
-import { isProxiedBackendPath, proxyToBackend } from '$lib/server/backend';
-import { requestOrigin } from '$lib/server/http';
-import { setBundledBridgeDir } from '$lib/services/bridge-deploy';
-import { join } from '$lib/fs/path';
-import { foundryUrls } from '$lib/data';
+} from '#lib/server/config-store.ts';
+import { isProxiedBackendPath, proxyToBackend } from '#lib/server/backend.ts';
+import { requestOrigin } from '#lib/server/http.ts';
+import { setBundledBridgeDir } from '#lib/services/bridge-deploy.ts';
+import { join } from '#lib/fs/path.ts';
+import { foundryUrls } from '#lib/data/index.ts';
 
 setFs(nodeFsAdapter);
 setConfigProvider(nodeConfigProvider);

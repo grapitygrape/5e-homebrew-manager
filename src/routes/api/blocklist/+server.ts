@@ -10,9 +10,9 @@
  * later request is served from memory until the config changes.
  */
 import { json } from '@sveltejs/kit';
-import { apiHandler, badRequest, parseJsonObject } from '$lib/server/http';
-import { loadBlocklist, saveBlocklist } from '$lib/services/blocklist-service';
-import type { BlocklistEntry } from '$lib/engine/blocklist';
+import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
+import { loadBlocklist, saveBlocklist } from '#lib/services/blocklist-service.ts';
+import type { BlocklistEntry } from '#lib/engine/blocklist/index.ts';
 
 export const GET = apiHandler(async () => json(await loadBlocklist()));
 

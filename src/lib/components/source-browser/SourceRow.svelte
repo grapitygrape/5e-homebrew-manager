@@ -5,9 +5,9 @@
   What a row MEANS (checkboxes, picking, tones) comes from the caller's hooks.
 -->
 <script lang="ts">
-  import Badge from '$lib/ui/Badge.svelte';
-  import SourceTag from '$lib/components/SourceTag.svelte';
-  import { formatNumber, formatUtcDate } from '$lib/util';
+  import Badge from '#lib/ui/Badge.svelte';
+  import SourceTag from '#lib/components/SourceTag.svelte';
+  import { formatNumber, formatUtcDate } from '#lib/util.ts';
   import {
     cardId,
     dateTitle,

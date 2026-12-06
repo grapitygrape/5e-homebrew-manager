@@ -7,11 +7,11 @@ import {
   encodeForHash,
   entityGraphKey,
   entityHash,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 import type {
   FlattenedRacesResult,
   IndexedEntity,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 import type { Accumulator } from './content-index-accumulator';
 
 export interface ChildrenGraph {

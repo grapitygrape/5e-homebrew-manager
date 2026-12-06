@@ -1,11 +1,11 @@
 import { fetchOk, getJson, postJson, rpc } from './transport';
-import * as shops from '$lib/services/shop-service';
+import * as shops from '#lib/services/shop-service.ts';
 import type {
   OpenedShop,
   ShopListing,
   ShopSummary,
-} from '$lib/services/shop-service';
-import type { ShopFile } from '$lib/engine/shop-list.ts';
+} from '#lib/services/shop-service.ts';
+import type { ShopFile } from '#lib/engine/shop-list.ts';
 
 export type { OpenedShop, ShopListing, ShopSummary, ShopFile };
 

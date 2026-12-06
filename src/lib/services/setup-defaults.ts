@@ -8,9 +8,9 @@
  *   when they move without a release. Defaults only fill blanks: a saved
  *   setup, a typed value or a checkout's own remote always wins.
  */
-import { SOURCE_REPOS, flatRepoFolders } from '$lib/data';
-import { join } from '$lib/fs/path';
-import type { SourceRepoId } from '$lib/data';
+import { SOURCE_REPOS, flatRepoFolders } from '#lib/data/index.ts';
+import { join } from '#lib/fs/path.ts';
+import type { SourceRepoId } from '#lib/data/index.ts';
 import type { SetupDraft } from './setup-service';
 
 export const REPO_DEFAULTS_URL =

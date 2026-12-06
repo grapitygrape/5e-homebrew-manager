@@ -9,17 +9,17 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import View from '$lib/ui/View.svelte';
-  import ViewHeader from '$lib/ui/ViewHeader.svelte';
-  import Banner from '$lib/ui/Banner.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
-  import SelectInput from '$lib/ui/SelectInput.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import { formatNumber, plural } from '$lib/util';
-  import { formatValue, itemTypeLabel } from '$lib/engine';
-  import type { ShopRow, SpellOffer, UnresolvedReason } from '$lib/engine';
+  import View from '#lib/ui/View.svelte';
+  import ViewHeader from '#lib/ui/ViewHeader.svelte';
+  import Banner from '#lib/ui/Banner.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import { formatNumber, plural } from '#lib/util.ts';
+  import { formatValue, itemTypeLabel } from '#lib/engine/index.ts';
+  import type { ShopRow, SpellOffer, UnresolvedReason } from '#lib/engine/index.ts';
   import {
     createShop,
     deleteShop,
@@ -29,13 +29,13 @@
     saveShop,
     type ShopFile,
     type ShopSummary,
-  } from '$lib/api';
+  } from '#lib/api/index.ts';
   import {
     isSpellEntry,
     siteListExport,
     type ShopEntry,
-  } from '$lib/engine/shop-list.ts';
-  import { isTauri, onSiteShopsChanged, openSiteBrowser } from '$lib/tauri-bridge';
+  } from '#lib/engine/shop-list.ts';
+  import { isTauri, onSiteShopsChanged, openSiteBrowser } from '#lib/tauri-bridge.ts';
 
   /** An entry as edited, with what it resolved to. Count and cost stay text while typed. */
   interface EditRow {

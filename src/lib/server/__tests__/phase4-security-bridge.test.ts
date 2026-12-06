@@ -1,15 +1,15 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { setFs } from '$lib/fs';
-import { nodeFsAdapter } from '$lib/server/node-fs';
-import { setConfigProvider } from '$lib/services/config';
-import { nodeConfigProvider } from '$lib/server/config-store';
-import { setBundledBridgeDir } from '$lib/services/bridge-deploy';
+import { setFs } from '#lib/fs/index.ts';
+import { nodeFsAdapter } from '#lib/server/node-fs.ts';
+import { setConfigProvider } from '#lib/services/config.ts';
+import { nodeConfigProvider } from '#lib/server/config-store.ts';
+import { setBundledBridgeDir } from '#lib/services/bridge-deploy.ts';
 import {
   buildBridgeManifest,
   buildBridgeZipBuffer,
-} from '$lib/server/bridge-package';
+} from '#lib/server/bridge-package.ts';
 import { checkBasicAuth, isBasicAuthExempt } from '../../../hooks.server';
 
 describe('Phase 4 security & bridge packaging', () => {

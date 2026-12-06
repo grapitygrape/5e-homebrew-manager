@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { isBackendReachable } from '$lib/server/backend';
+import { isBackendReachable } from '#lib/server/backend.ts';
 
 export interface RuntimeCapabilities {
   runtime: 'tauri' | 'node' | 'container';

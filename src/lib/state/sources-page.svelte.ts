@@ -2,9 +2,9 @@
  * lib/state/sources-page.svelte.ts — state and git checkout/lock actions for
  * the Source Data view (`/sources`).
  */
-import type { BannerState } from '$lib/ui/Banner.svelte';
-import { errorText, formatLocalDate } from '$lib/util';
-import { peek, remember, tracked } from '$lib/state/page-cache.svelte.ts';
+import type { BannerState } from '#lib/ui/Banner.svelte';
+import { errorText, formatLocalDate } from '#lib/util.ts';
+import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
 import {
   checkoutRepoRef,
   checkUpstreamUpdates,
@@ -20,7 +20,7 @@ import {
   type ReposOverview,
   type RepoStatus,
   type UpstreamCheckReport,
-} from '$lib/api';
+} from '#lib/api/index.ts';
 
 const OVERVIEW_KEY = 'repos-overview';
 const UPSTREAM_KEY = 'upstream-check';

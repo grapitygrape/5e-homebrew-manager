@@ -9,8 +9,8 @@
     still loading.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import type { PickedEntity } from '$lib/state/supersessions.svelte.ts';
+  import Button from '#lib/ui/Button.svelte';
+  import type { PickedEntity } from '#lib/state/supersessions.svelte.ts';
 
   interface Props {
     newItems: PickedEntity[];

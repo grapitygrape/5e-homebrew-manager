@@ -7,8 +7,8 @@
  * that only wants the shape of a source summary doesn't import the scanner.
  */
 import type { Snippet } from 'svelte';
-import { compareSourceDates } from '$lib/engine/blocklist';
-import { formatNumber, plural } from '$lib/util';
+import { compareSourceDates } from '#lib/engine/blocklist/index.ts';
+import { formatNumber, plural } from '#lib/util.ts';
 
 export interface SourceTypeCount {
   prop: string;

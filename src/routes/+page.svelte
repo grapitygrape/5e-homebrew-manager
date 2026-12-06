@@ -9,8 +9,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { PageProps } from './$types';
-  import { aggregateAudit } from '$lib/engine/audit';
-  import { errorText, formatNumber, plural } from '$lib/util';
+  import { aggregateAudit } from '#lib/engine/audit/index.ts';
+  import { errorText, formatNumber, plural } from '#lib/util.ts';
   import {
     getCapabilities,
     getDashboardContent,
@@ -19,16 +19,16 @@
     type AuditReport,
     type DashboardContent,
     type LastDeployRun,
-  } from '$lib/api';
-  import { peek, remember, tracked } from '$lib/state/page-cache.svelte.ts';
-  import LiveSiteCard from '$lib/components/dashboard/LiveSiteCard.svelte';
-  import Panel from '$lib/ui/Panel.svelte';
-  import RowCard from '$lib/ui/RowCard.svelte';
-  import View from '$lib/ui/View.svelte';
-  import ViewHeader from '$lib/ui/ViewHeader.svelte';
-  import Link from '$lib/ui/Link.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import { getLocalServerStatus, isTauri } from '$lib/tauri-bridge';
+  } from '#lib/api/index.ts';
+  import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
+  import LiveSiteCard from '#lib/components/dashboard/LiveSiteCard.svelte';
+  import Panel from '#lib/ui/Panel.svelte';
+  import RowCard from '#lib/ui/RowCard.svelte';
+  import View from '#lib/ui/View.svelte';
+  import ViewHeader from '#lib/ui/ViewHeader.svelte';
+  import Link from '#lib/ui/Link.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import { getLocalServerStatus, isTauri } from '#lib/tauri-bridge.ts';
 
   let { data }: PageProps = $props();
 

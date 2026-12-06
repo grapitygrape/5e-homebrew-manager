@@ -7,12 +7,12 @@
   page passes only what is still unmapped, so an added row drops out here.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import SearchInput from '$lib/ui/SearchInput.svelte';
-  import { propLabel } from '$lib/engine/blocklist';
-  import { duplicateId, packUid } from '$lib/engine/supersession';
-  import type { Duplicate } from '$lib/engine/supersession';
-  import { formatNumber, plural } from '$lib/util';
+  import Button from '#lib/ui/Button.svelte';
+  import SearchInput from '#lib/ui/SearchInput.svelte';
+  import { propLabel } from '#lib/engine/blocklist/index.ts';
+  import { duplicateId, packUid } from '#lib/engine/supersession/index.ts';
+  import type { Duplicate } from '#lib/engine/supersession/index.ts';
+  import { formatNumber, plural } from '#lib/util.ts';
 
   interface Props {
     duplicates: Duplicate[];

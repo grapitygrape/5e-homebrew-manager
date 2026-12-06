@@ -6,8 +6,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { render } from 'svelte/server';
-import { BARE_SCHEMA, parseHomebrewFile } from '$lib/engine/audit';
-import { ParserController } from '$lib/state/parser-controller.svelte';
+import { BARE_SCHEMA, parseHomebrewFile } from '#lib/engine/audit/index.ts';
+import { ParserController } from '#lib/state/parser-controller.svelte.ts';
 import ParserToolbar from './ParserToolbar.svelte';
 import OutlinePane from './OutlinePane.svelte';
 import RepoEditWarning from './RepoEditWarning.svelte';

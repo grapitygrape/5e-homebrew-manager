@@ -9,7 +9,7 @@ import {
   type RequestEvent,
   type RequestHandler,
 } from '@sveltejs/kit';
-import { errorText, isObj, type Obj } from '$lib/util';
+import { errorText, isObj, type Obj } from '#lib/util.ts';
 
 export class ApiError extends Error {
   readonly status: number;

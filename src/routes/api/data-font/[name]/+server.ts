@@ -5,9 +5,9 @@
 import { readFile } from 'node:fs/promises';
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { join } from '$lib/fs/path';
-import { configProvider } from '$lib/services/config';
-import { isFontFileName } from '$lib/data-fonts';
+import { join } from '#lib/fs/path.ts';
+import { configProvider } from '#lib/services/config.ts';
+import { isFontFileName } from '#lib/data-fonts.ts';
 
 export const GET: RequestHandler = async ({ params }) => {
   if (!isFontFileName(params.name))

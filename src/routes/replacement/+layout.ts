@@ -9,8 +9,8 @@
  * Client-only, so the load always goes through lib/api.
  */
 import type { LayoutLoad } from './$types';
-import { getReplacementViewInfo } from '$lib/api';
-import { cachedLoad } from '$lib/state/page-cache.svelte.ts';
+import { getReplacementViewInfo } from '#lib/api/index.ts';
+import { cachedLoad } from '#lib/state/page-cache.svelte.ts';
 
 export const ssr = false;
 

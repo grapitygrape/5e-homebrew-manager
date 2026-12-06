@@ -15,20 +15,20 @@
  */
 import { cachedResource, getDataSource, onDataSourceReset } from './datasource';
 import { getBrewCorpus } from './brew-check-service';
-import { loadOfficial } from '$lib/data';
-import type { OfficialSpec } from '$lib/data';
+import { loadOfficial } from '#lib/data/index.ts';
+import type { OfficialSpec } from '#lib/data/index.ts';
 import {
   resolveCopyTraced,
   expandVersions,
   getEntityKey,
-} from '$lib/engine/merge';
+} from '#lib/engine/merge/index.ts';
 import type {
   CopyTrace,
   CopyChainLink,
   Template,
   ResolvedVersion,
-} from '$lib/engine/merge';
-import type { Entity } from '$lib/engine/types';
+} from '#lib/engine/merge/index.ts';
+import type { Entity } from '#lib/engine/types.ts';
 
 type Doc = Record<string, unknown>;
 

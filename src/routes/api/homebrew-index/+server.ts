@@ -10,7 +10,7 @@ import {
   checkIndex,
   resolveMismatch,
   type MismatchAction,
-} from '$lib/services/homebrew-index';
+} from '#lib/services/homebrew-index.ts';
 
 const ACTIONS: MismatchAction[] = ['keep', 'unused', 'restore', 'drop'];
 

@@ -20,7 +20,7 @@ import {
 } from '../bridge-deploy.ts';
 import { setConfigProvider } from '../config.ts';
 import { createFileConfigProvider } from '../file-config.ts';
-import { nodeConfigProvider } from '$lib/server/config-store';
+import { nodeConfigProvider } from '#lib/server/config-store.ts';
 
 let root = '';
 let configPath = '';

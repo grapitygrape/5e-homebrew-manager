@@ -19,13 +19,13 @@ import {
   legacyRepoPaths,
   siteHomebrewFolders,
   withoutPaths,
-} from '$lib/data';
+} from '#lib/data/index.ts';
 import type {
   DataSourceConfig,
   SourceRepo,
   SourceRepoId,
   SourceRepos,
-} from '$lib/data';
+} from '#lib/data/index.ts';
 import { configProvider } from './config';
 import { resetDataSource } from './datasource';
 

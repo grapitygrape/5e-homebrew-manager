@@ -5,10 +5,10 @@
  * The site browser adds to the same files from Rust (`src-tauri/src/shops.rs`),
  * so a shop is read fresh on every open rather than cached.
  */
-import { fs, path } from '$lib/fs';
-import { composeItemCatalog, composeMerged } from '$lib/data';
-import { buildItemIndex, resolveItemList } from '$lib/engine';
-import type { Entity, ResolvedShopList } from '$lib/engine';
+import { fs, path } from '#lib/fs/index.ts';
+import { composeItemCatalog, composeMerged } from '#lib/data/index.ts';
+import { buildItemIndex, resolveItemList } from '#lib/engine/index.ts';
+import type { Entity, ResolvedShopList } from '#lib/engine/index.ts';
 import {
   emptyShop,
   isShopFileName,
@@ -18,10 +18,10 @@ import {
   shopFileName,
   stringifyShopFile,
   type ShopFile,
-} from '$lib/engine/shop-list.ts';
+} from '#lib/engine/shop-list.ts';
 import { cachedResource, getDataSource } from './datasource';
 import { configProvider } from './config';
-import { mapPool } from '$lib/util';
+import { mapPool } from '#lib/util.ts';
 
 export const shopsDir = (): string =>
   path.join(configProvider().root(), 'content', 'shops');

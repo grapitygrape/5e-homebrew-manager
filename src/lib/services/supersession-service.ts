@@ -20,8 +20,8 @@
  *   PARSED result rather than the text, so what it retains is a verdict per
  *   entity and not another copy of the corpus.
  */
-import { fs, path, writeJsonWithBackup } from '$lib/fs';
-import { describeRef } from '$lib/data';
+import { fs, path, writeJsonWithBackup } from '#lib/fs/index.ts';
+import { describeRef } from '#lib/data/index.ts';
 import { cachedResource, getDataSource } from './datasource';
 import { getContentIndex, isIndexReady } from './content-index-service';
 import type { ContentIndex } from './content-index-service';
@@ -31,7 +31,7 @@ import {
   entityHash,
   entitySource,
   isBlockableProp,
-} from '$lib/engine/blocklist';
+} from '#lib/engine/blocklist/index.ts';
 import {
   parseReplacesMarker,
   parseSupersessionDocument,
@@ -43,7 +43,7 @@ import {
   isOverrideRow,
   serializeSupersessionDocument,
   stringifySupersessionFile,
-} from '$lib/engine/supersession';
+} from '#lib/engine/supersession/index.ts';
 import type {
   Duplicate,
   DuplicateEntity,
@@ -54,7 +54,7 @@ import type {
   ReviewItem,
   ScanResult,
   SupersessionRow,
-} from '$lib/engine/supersession';
+} from '#lib/engine/supersession/index.ts';
 
 /** Path of the authoring copy inside the data folder. */
 const AUTHORING_RELATIVE = path.join('content', 'content-replacement.json');

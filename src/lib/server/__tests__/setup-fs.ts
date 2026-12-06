@@ -1,5 +1,5 @@
-import { setFs } from '$lib/fs';
-import { setConfigProvider } from '$lib/services/config';
+import { setFs } from '#lib/fs/index.ts';
+import { setConfigProvider } from '#lib/services/config.ts';
 import { nodeFsAdapter } from '../node-fs';
 import { nodeConfigProvider } from '../config-store';
 

@@ -11,9 +11,9 @@
  * `toImport`. Remove moves the file into that folder's `unused/` and drops it
  * from `toImport`, so it can be brought back by hand.
  */
-import { fs, path } from '$lib/fs';
-import { FsDataSource, type RepoFileMeta } from '$lib/data';
-import { stringList } from '$lib/util';
+import { fs, path } from '#lib/fs/index.ts';
+import { FsDataSource, type RepoFileMeta } from '#lib/data/index.ts';
+import { stringList } from '#lib/util.ts';
 import { configProvider } from './config';
 import { getDataSource } from './datasource';
 import {

@@ -4,9 +4,9 @@
  */
 import { describe, it, expect } from 'vitest';
 import { render } from 'svelte/server';
-import type { LoadedBlocklist } from '$lib/api';
-import { entryKey, type BlocklistEntry } from '$lib/engine/blocklist';
-import { BlocklistPage } from '$lib/state/blocklist-page.svelte.ts';
+import type { LoadedBlocklist } from '#lib/api/index.ts';
+import { entryKey, type BlocklistEntry } from '#lib/engine/blocklist/index.ts';
+import { BlocklistPage } from '#lib/state/blocklist-page.svelte.ts';
 import BlocklistHeader from './BlocklistHeader.svelte';
 
 const entry = (over: Partial<BlocklistEntry> = {}): BlocklistEntry => ({

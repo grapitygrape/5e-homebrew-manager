@@ -10,8 +10,8 @@
  * reads the guides itself instead of asking the Node server.
  */
 import type { PageLoad } from './$types';
-import { getDashboard, listGuides } from '$lib/api';
-import { cachedLoad } from '$lib/state/page-cache.svelte.ts';
+import { getDashboard, listGuides } from '#lib/api/index.ts';
+import { cachedLoad } from '#lib/state/page-cache.svelte.ts';
 
 export const ssr = false;
 

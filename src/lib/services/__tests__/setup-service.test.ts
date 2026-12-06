@@ -11,7 +11,7 @@ import {
   setupDraft,
   type SetupDraft,
 } from '../setup-service.ts';
-import { nodeConfigProvider } from '$lib/server/config-store';
+import { nodeConfigProvider } from '#lib/server/config-store.ts';
 
 let root: string;
 let configPath: string;

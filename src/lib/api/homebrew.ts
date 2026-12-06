@@ -5,16 +5,16 @@
  * per-folder results still resolve so callers can display every folder's outcome.
  */
 import { fetchOk, getJson, postJson, putJson, rpc } from './transport';
-import { getDataSource } from '$lib/services/datasource';
+import { getDataSource } from '#lib/services/datasource.ts';
 import {
   validateDocument,
   type DocumentValidation,
-} from '$lib/services/validate-service';
-import type { SourceDisplay } from '$lib/data/source.ts';
+} from '#lib/services/validate-service.ts';
+import type { SourceDisplay } from '#lib/data/source.ts';
 import {
   resolveSources as resolveInWebview,
   type SourceDisplays,
-} from '$lib/services/source-display';
+} from '#lib/services/source-display.ts';
 import {
   deployAllFromHomebrew,
   deployFromHomebrew,
@@ -22,7 +22,7 @@ import {
   saveHomebrewText,
   type DeployAllResult,
   type DeployResult,
-} from '$lib/services/homebrew-deploy';
+} from '#lib/services/homebrew-deploy.ts';
 import {
   addToLiveFolders,
   listLibrary,
@@ -32,7 +32,7 @@ import {
   type LibraryEntry,
   type LibraryListing,
   type LibraryResult,
-} from '$lib/services/homebrew-library';
+} from '#lib/services/homebrew-library.ts';
 import {
   checkIndex,
   createHomebrewText,
@@ -41,7 +41,7 @@ import {
   type HomebrewFiles,
   type IndexMismatch,
   type MismatchAction,
-} from '$lib/services/homebrew-index';
+} from '#lib/services/homebrew-index.ts';
 
 export type {
   SourceDisplay,

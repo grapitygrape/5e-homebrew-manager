@@ -11,8 +11,8 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getDataSource } from '$lib/services/datasource';
-import { validateDocument } from '$lib/services/validate-service';
+import { getDataSource } from '#lib/services/datasource.ts';
+import { validateDocument } from '#lib/services/validate-service.ts';
 
 export const GET: RequestHandler = async ({ url }) => {
   const file = url.searchParams.get('file');

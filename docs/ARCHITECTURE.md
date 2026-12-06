@@ -9,7 +9,7 @@ For the Foundry VTT SSE bridge design, see [`docs/FOUNDRY-BRIDGE.md`](./FOUNDRY-
 
 ## 1. Dual runtime
 
-`svelte.config.js` builds the same SvelteKit 2 + Svelte 5 codebase in two modes:
+The SvelteKit config in `vite.config.ts` builds the same SvelteKit 3 + Svelte 5 codebase in two modes:
 
 - **Desktop app (`npm run tauri:build` / `npm run tauri:dev`, primary):**
   `@sveltejs/adapter-static` SPA hosted in Tauri v2 (`src-tauri/`). Views call

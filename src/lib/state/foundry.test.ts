@@ -4,15 +4,15 @@
  * while hidden, and cleans up cleanly on stop.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { BRIDGE_FEATURES, type BridgeClientInfo } from '$lib/engine/foundry/types.ts';
-import type { FoundryStatus } from '$lib/api';
+import { BRIDGE_FEATURES, type BridgeClientInfo } from '#lib/engine/foundry/types.ts';
+import type { FoundryStatus } from '#lib/api/index.ts';
 
 const getFoundryStatus = vi.fn<(signal?: AbortSignal) => Promise<FoundryStatus>>();
 const getSupersessions = vi.fn();
 const sendRulesToFoundry = vi.fn();
 const sendNeptuniumSettings = vi.fn();
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api/index.ts', () => ({
   getFoundryStatus,
   getSupersessions,
   sendRulesToFoundry,

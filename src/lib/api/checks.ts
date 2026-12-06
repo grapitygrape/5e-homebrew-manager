@@ -2,18 +2,18 @@ import { getJson, postJson, rpc } from './transport';
 import {
   validateDocument,
   type DocumentValidation,
-} from '$lib/services/validate-service';
+} from '#lib/services/validate-service.ts';
 import {
   checkSubmission,
   getCollisionReport,
   type FileCheck,
-} from '$lib/services/brew-check-service';
+} from '#lib/services/brew-check-service.ts';
 import {
   entityAt,
   resolvePreview,
   type ResolvedPreview,
-} from '$lib/services/preview-service';
-import type { CollisionReport } from '$lib/engine/audit';
+} from '#lib/services/preview-service.ts';
+import type { CollisionReport } from '#lib/engine/audit/index.ts';
 
 export type { DocumentValidation, FileCheck, ResolvedPreview };
 

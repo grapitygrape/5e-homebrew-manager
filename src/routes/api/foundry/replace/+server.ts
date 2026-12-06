@@ -9,8 +9,8 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { command } from '$lib/server/backend';
-import type { ScanRule } from '$lib/engine/foundry/types.ts';
+import { command } from '#lib/server/backend.ts';
+import type { ScanRule } from '#lib/engine/foundry/types.ts';
 
 export const POST: RequestHandler = async ({ request }) => {
   const body = (await request.json().catch(() => null)) as {

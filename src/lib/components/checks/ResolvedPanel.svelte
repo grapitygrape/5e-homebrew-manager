@@ -10,12 +10,12 @@
   props, inherited props). Versions list below, each expandable.
 -->
 <script lang="ts">
-  import type { CopyTrace, CopyChainLink, TraceStep } from '$lib/engine/merge';
-  import { resolveEntity } from '$lib/api';
-  import { renderEntityPreview } from '$lib/validate-json';
-  import { errorText } from '$lib/util';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import EmptyState from '$lib/ui/EmptyState.svelte';
+  import type { CopyTrace, CopyChainLink, TraceStep } from '#lib/engine/merge/index.ts';
+  import { resolveEntity } from '#lib/api/index.ts';
+  import { renderEntityPreview } from '#lib/validate-json.ts';
+  import { errorText } from '#lib/util.ts';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
 
   let {
     type,

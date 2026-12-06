@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
-import { apiHandler } from '$lib/server/http';
-import { listItemsByProp } from '$lib/services/content-index-service';
+import { apiHandler } from '#lib/server/http.ts';
+import { listItemsByProp } from '#lib/services/content-index-service.ts';
 
 export const GET = apiHandler(async ({ params }) => {
   const type = params.type ?? '';

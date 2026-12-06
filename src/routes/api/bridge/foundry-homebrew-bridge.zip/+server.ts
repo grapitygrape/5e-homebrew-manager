@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types';
-import { buildBridgeZipBuffer } from '$lib/server/bridge-package';
-import { apiHandler, requestOrigin } from '$lib/server/http';
+import { buildBridgeZipBuffer } from '#lib/server/bridge-package.ts';
+import { apiHandler, requestOrigin } from '#lib/server/http.ts';
 
 export const GET: RequestHandler = apiHandler(async ({ request, url }) => {
   const origin = requestOrigin(request, url);

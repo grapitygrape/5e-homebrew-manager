@@ -23,8 +23,8 @@
  *   copy is usually the working checkout, and copying the bundled snapshot
  *   through it would roll that checkout back.
  */
-import { fs, path } from '$lib/fs';
-import type { FoundryInstall } from '$lib/data';
+import { fs, path } from '#lib/fs/index.ts';
+import type { FoundryInstall } from '#lib/data/index.ts';
 import { configProvider } from './config';
 import { resolveLocalDir } from './homebrew-deploy';
 

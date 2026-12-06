@@ -1,22 +1,22 @@
 <script lang="ts">
-  import SourceBrowser from '$lib/components/SourceBrowser.svelte';
+  import SourceBrowser from '#lib/components/SourceBrowser.svelte';
   import type {
     IndexedEntity,
     SourceSummary,
     SourceTypeCount,
-  } from '$lib/components/source-browser.ts';
-  import { getAllowedWithBlockedParents } from '$lib/api';
+  } from '#lib/components/source-browser.ts';
+  import { getAllowedWithBlockedParents } from '#lib/api/index.ts';
   import {
     describeChildSummary,
     entryKey,
     propLabel,
     unblockNode,
-  } from '$lib/engine/blocklist';
+  } from '#lib/engine/blocklist/index.ts';
   import type {
     AllowedChildWithBlockedParent,
     BlocklistEntry,
-  } from '$lib/engine/blocklist';
-  import { formatNumber, plural } from '$lib/util';
+  } from '#lib/engine/blocklist/index.ts';
+  import { formatNumber, plural } from '#lib/util.ts';
   import BlockedFilterMenu from './BlockedFilterMenu.svelte';
   import {
     allowedCount,

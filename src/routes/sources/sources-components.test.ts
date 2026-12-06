@@ -7,8 +7,8 @@ import type {
   RepoStatus,
   SchemaSyncReport,
   UpstreamCheckReport,
-} from '$lib/api';
-import { SourcesPage } from '$lib/state/sources-page.svelte.ts';
+} from '#lib/api/index.ts';
+import { SourcesPage } from '#lib/state/sources-page.svelte.ts';
 import SchemaSyncBanner from './SchemaSyncBanner.svelte';
 import UpstreamCheckCard from './UpstreamCheckCard.svelte';
 import RepoCard from './RepoCard.svelte';

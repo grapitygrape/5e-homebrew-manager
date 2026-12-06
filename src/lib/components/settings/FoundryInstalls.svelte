@@ -8,13 +8,13 @@
   sharing a data folder are merged into one.
 -->
 <script lang="ts">
-  import Badge from '$lib/ui/Badge.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
-  import { pickFolderDialog } from '$lib/tauri-bridge';
-  import type { FoundryInstall } from '$lib/data';
-  import type { BridgeDeployStatus, InstallBridgeStatus } from '$lib/api';
+  import Badge from '#lib/ui/Badge.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import { pickFolderDialog } from '#lib/tauri-bridge.ts';
+  import type { FoundryInstall } from '#lib/data/index.ts';
+  import type { BridgeDeployStatus, InstallBridgeStatus } from '#lib/api/index.ts';
 
   let {
     installs = $bindable([]),

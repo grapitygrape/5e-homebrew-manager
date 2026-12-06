@@ -2,10 +2,10 @@
  * The update loop: a check at launch and another at each local midnight.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { AppUpdateStatus } from '$lib/api';
+import type { AppUpdateStatus } from '#lib/api/index.ts';
 
 const checkAppUpdate = vi.fn<() => Promise<AppUpdateStatus>>();
-vi.mock('$lib/api', () => ({ checkAppUpdate }));
+vi.mock('#lib/api/index.ts', () => ({ checkAppUpdate }));
 
 const { appUpdate, msUntilMidnight, startAppUpdates } = await import(
   './app-update.svelte.ts'

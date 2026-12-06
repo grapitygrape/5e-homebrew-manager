@@ -25,8 +25,8 @@ import {
   parseHomebrewFile,
   applyLinkChecks,
   BARE_SCHEMA,
-} from '$lib/engine/audit';
-import type { EntitySchema, LinkIssue, ParseTotals } from '$lib/engine/audit';
+} from '#lib/engine/audit/index.ts';
+import type { EntitySchema, LinkIssue, ParseTotals } from '#lib/engine/audit/index.ts';
 
 export interface IssueMessage {
   message: string;

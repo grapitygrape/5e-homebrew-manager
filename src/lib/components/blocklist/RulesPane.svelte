@@ -1,12 +1,12 @@
 <script lang="ts">
-  import Badge from '$lib/ui/Badge.svelte';
-  import SourceTag from '$lib/components/SourceTag.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import SearchInput from '$lib/ui/SearchInput.svelte';
-  import SelectInput from '$lib/ui/SelectInput.svelte';
-  import { entryKey, propLabel } from '$lib/engine/blocklist';
-  import type { BlocklistEntry, EntryDiagnosis } from '$lib/engine/blocklist';
-  import { formatNumber, plural } from '$lib/util';
+  import Badge from '#lib/ui/Badge.svelte';
+  import SourceTag from '#lib/components/SourceTag.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import SearchInput from '#lib/ui/SearchInput.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
+  import { entryKey, propLabel } from '#lib/engine/blocklist/index.ts';
+  import type { BlocklistEntry, EntryDiagnosis } from '#lib/engine/blocklist/index.ts';
+  import { formatNumber, plural } from '#lib/util.ts';
 
   let {
     entries = [],

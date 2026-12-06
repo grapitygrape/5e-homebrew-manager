@@ -6,7 +6,7 @@
  */
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getSchemasCached } from '$lib/services/schema-service';
+import { getSchemasCached } from '#lib/services/schema-service.ts';
 
 export const GET: RequestHandler = async () =>
   json(await getSchemasCached().catch(() => ({})));

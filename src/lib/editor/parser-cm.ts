@@ -25,7 +25,7 @@ import type {
   EntityPosition,
   NodeLinkIssues,
   ParsedNode,
-} from '$lib/engine/audit';
+} from '#lib/engine/audit/index.ts';
 
 // --- decoration layers ------------------------------------------------------
 

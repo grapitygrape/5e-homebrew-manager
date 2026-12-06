@@ -17,7 +17,7 @@ import {
 } from '../homebrew-deploy.ts';
 import { setConfigProvider } from '../config.ts';
 import { createFileConfigProvider } from '../file-config.ts';
-import { nodeConfigProvider } from '$lib/server/config-store';
+import { nodeConfigProvider } from '#lib/server/config-store.ts';
 import type { AppSettings } from '../../data/config.ts';
 
 const app = (over: Partial<AppSettings> = {}): AppSettings => ({

@@ -9,7 +9,7 @@
  */
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { command } from '$lib/server/backend';
+import { command } from '#lib/server/backend.ts';
 
 export const POST: RequestHandler = async ({ request }) => {
   const body = (await request.json().catch(() => null)) as {

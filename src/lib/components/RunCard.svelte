@@ -5,9 +5,9 @@
   dismissed. It links back to Deploy Site, where the full log is.
 -->
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import { runningStep } from '$lib/services/deploy-progress';
-  import { deployRun, dismissOutcome } from '$lib/state/deploy-run.svelte.ts';
+  import Button from '#lib/ui/Button.svelte';
+  import { runningStep } from '#lib/services/deploy-progress.ts';
+  import { deployRun, dismissOutcome } from '#lib/state/deploy-run.svelte.ts';
 
   const GLYPHS = {
     ok: 'fa-circle-check',

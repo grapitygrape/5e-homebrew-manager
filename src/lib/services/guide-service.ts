@@ -4,7 +4,7 @@
  * `group` is 'guide' (schema-backed conversion guide) or 'doc' (reference
  * documentation). Files docGroupFor() hides are left out.
  */
-import { fs, path, readManyTextChunked } from '$lib/fs';
+import { fs, path, readManyTextChunked } from '#lib/fs/index.ts';
 import { configProvider } from './config';
 import { getDataSource } from './datasource';
 import {
@@ -13,8 +13,8 @@ import {
   docGroupFor,
   hashGuidesFiles,
   type GuideFileContent,
-} from '$lib/engine/audit';
-import { guideTitle } from '$lib/util';
+} from '#lib/engine/audit/index.ts';
+import { guideTitle } from '#lib/util.ts';
 
 export interface GuideEntry {
   file: string;

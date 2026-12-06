@@ -6,15 +6,15 @@
  * (desktop mode), reads and writes delegate to Rust's Mutex-guarded atomic
  * `read_config` / `save_config` commands so JS and Rust never race.
  */
-import { fs, path } from '$lib/fs';
+import { fs, path } from '#lib/fs/index.ts';
 import {
   loadConfig,
   mergeStoredConfig,
   resolveStoredConfig,
   resolveStoredAppSettings,
   serializeStoredConfig,
-} from '$lib/data';
-import type { DataSourceConfig, StoredConfig } from '$lib/data';
+} from '#lib/data/index.ts';
+import type { DataSourceConfig, StoredConfig } from '#lib/data/index.ts';
 import type { ConfigProvider } from './config';
 
 export interface FileConfigIo {

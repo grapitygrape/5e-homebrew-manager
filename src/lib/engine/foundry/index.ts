@@ -4,7 +4,7 @@
  * Deliberately NOT re-exported from engine/index.ts: these names (Candidate,
  * ReportRow, MatchKind…) are generic enough to collide with the audit and
  * item-list vocabulary already in the root barrel. Import from
- * `$lib/engine/foundry` explicitly and the provenance stays obvious at the
+ * `#lib/engine/foundry/index.ts` explicitly and the provenance stays obvious at the
  * call site.
  */
 export * from './types.ts';

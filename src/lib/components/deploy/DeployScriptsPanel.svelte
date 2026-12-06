@@ -8,16 +8,16 @@
   .faint-note) come from routes/deploy/+page.svelte.
 -->
 <script lang="ts">
-  import Panel from '$lib/ui/Panel.svelte';
-  import PanelHead from '$lib/ui/PanelHead.svelte';
-  import Badge from '$lib/ui/Badge.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import RowCard from '$lib/ui/RowCard.svelte';
-  import TextInput from '$lib/ui/TextInput.svelte';
-  import SelectInput from '$lib/ui/SelectInput.svelte';
-  import TextareaInput from '$lib/ui/TextareaInput.svelte';
-  import type { DeployScriptKind } from '$lib/tauri-bridge';
-  import type { DeployPage } from '$lib/state/deploy-page.svelte';
+  import Panel from '#lib/ui/Panel.svelte';
+  import PanelHead from '#lib/ui/PanelHead.svelte';
+  import Badge from '#lib/ui/Badge.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import RowCard from '#lib/ui/RowCard.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
+  import TextareaInput from '#lib/ui/TextareaInput.svelte';
+  import type { DeployScriptKind } from '#lib/tauri-bridge.ts';
+  import type { DeployPage } from '#lib/state/deploy-page.svelte.ts';
 
   let { page }: { page: DeployPage } = $props();
 

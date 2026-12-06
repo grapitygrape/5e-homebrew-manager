@@ -22,30 +22,30 @@
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import StatusText from '$lib/ui/StatusText.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
   import {
     openInFoundry,
     pingFoundry,
     replaceInFoundry,
     scanFoundry,
-  } from '$lib/api';
+  } from '#lib/api/index.ts';
   import {
     foundry,
     refreshFoundryStatus,
-  } from '$lib/state/foundry.svelte.ts';
+  } from '#lib/state/foundry.svelte.ts';
   import {
     BRIDGE_FEATURES,
     type BridgeClientInfo,
     type ScanRule,
     type ScanScope,
-  } from '$lib/engine/foundry/types.ts';
+  } from '#lib/engine/foundry/types.ts';
   import {
     buildScanRows,
     enforcementStatus,
     type ScanRow,
-  } from '$lib/engine/foundry/replacements.ts';
-  import { formatNumber, plural } from '$lib/util';
+  } from '#lib/engine/foundry/replacements.ts';
+  import { formatNumber, plural } from '#lib/util.ts';
 
   interface Props {
     rules: ScanRule[];

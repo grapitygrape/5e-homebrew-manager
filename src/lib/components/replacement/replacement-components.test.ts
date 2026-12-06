@@ -4,13 +4,13 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render } from 'svelte/server';
-import type { SupersessionRow } from '$lib/engine/supersession';
-import { doc, markSaved, suggestions } from '$lib/state/supersessions.svelte.ts';
+import type { SupersessionRow } from '#lib/engine/supersession/index.ts';
+import { doc, markSaved, suggestions } from '#lib/state/supersessions.svelte.ts';
 import {
   ReplacementPage,
   WARNINGS_FILTER,
   guessProp,
-} from '$lib/state/replacement-page.svelte.ts';
+} from '#lib/state/replacement-page.svelte.ts';
 import ReplacementHeader from './ReplacementHeader.svelte';
 import ReplacementFilters from './ReplacementFilters.svelte';
 

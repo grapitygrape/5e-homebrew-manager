@@ -10,7 +10,7 @@ import { countSourcesInUse, dashboardView } from '../dashboard-service.ts';
 import { setConfigProvider } from '../config.ts';
 import { createFileConfigProvider } from '../file-config.ts';
 import { resetDataSource } from '../datasource.ts';
-import { nodeConfigProvider } from '$lib/server/config-store';
+import { nodeConfigProvider } from '#lib/server/config-store.ts';
 import { runAudit } from '../audit-service.ts';
 
 // The real audit, unless a test makes it fail.

@@ -3,7 +3,7 @@
   a glance. Each row jumps to the field that sets it and focuses it.
 -->
 <script lang="ts">
-  import Panel from '$lib/ui/Panel.svelte';
+  import Panel from '#lib/ui/Panel.svelte';
   import type { ConfiguredLocation } from './configured-locations';
 
   let { locations }: { locations: ConfiguredLocation[] } = $props();
