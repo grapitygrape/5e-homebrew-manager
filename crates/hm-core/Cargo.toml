@@ -1,6 +1,6 @@
 [package]
 name = "hm-core"
-version = "0.10.1"
+version = "0.8.0"
 description = "Tauri-free core library for Homebrew Manager (shared by desktop/portable Tauri shell and headless container backend)"
 authors = ["grapitygrape"]
 license = "MIT"
