@@ -23,70 +23,74 @@ So the manager cannot pull. It has to be pushed to.
 ## The inversion
 
 ```
-Foundry world (browser)                         Manager (SvelteKit, node)
+Foundry world (browser)                         Manager (hm-core bridge + UI)
         │                                                 │
    ready hook                                             │
-        ├── GET /api/foundry/stream?world=…&system=… ────►│ openStream()
+        ├── GET /api/foundry/stream?world=…&system=… ────►│ BridgeState (foundry.rs)
         │                                                 │  registers client
         │◄── event: hello  { clientId } ──────────────────┤
         │◄── event: ping   {} every 25s ──────────────────┤
         │                                                 │
         │                                    [ user clicks Check Foundry ]
-        │                                                 │ POST /api/foundry/check
+        │                                                 │ checkFoundry(file)
         │                                                 │  readHomebrew(file)
         │                                                 │  buildCandidates()   ← pure
-        │◄── event: query  { requestId, candidates } ─────┤  ask() → Promise
+        │◄── event: query  { requestId, candidates } ─────┤  foundry_ask → Future
         │                                                 │
    runQuery()                                             │
    ├ match names against pack indexes                     │
    ├ load only the matched documents                      │
    └ inspect img / description / activities               │
         │                                                 │
-        ├── POST /api/foundry/result { requestId, … } ───►│ deliver() → resolves ask()
+        ├── POST /api/foundry/result { requestId, … } ───►│ resolves foundry_ask
         │                                                 │  buildReport()       ← pure
         │                                                 │  → FoundryReport to the UI
 ```
 
-**Open in Foundry** rides the same stream: `POST /api/foundry/open` pushes
-`event: command { requestId, action: 'open', uuid }`, the module opens that
+**Open in Foundry** rides the same stream: `openInFoundry()` calls
+`foundry_command` (`src/lib/api/foundry.ts` → Tauri IPC on desktop, or
+`POST /api/rpc/foundry_command` proxied to `hm-backend` on web), which pushes
+`event: command { requestId, action: 'open', uuid }`. The module opens that
 document's sheet and pulls it to the front, then POSTs a `BridgeResult` to
 `/api/foundry/result` like any query. The module lists `open` in its handshake
 `features`, so the report can tell an outdated module apart from a broken one
 instead of waiting out a timeout.
 
-**Scan Foundry** and **Replace** (Replace Content) use the same command channel:
-`action: 'scan'` (90s timeout, walking every actor/item using rules from
-`engine/foundry/replacements.ts` and `scripts/lib/replacements.js` in
+**Scan Foundry** and **Replace** (Replace Content) use the same `foundry_command`
+channel: `action: 'scan'` (90s timeout, walking every actor/item using rules
+from `engine/foundry/replacements.ts` and `scripts/lib/replacements.js` in
 `scripts/scan.js`) and `action: 'replace'` (swaps an actor's item in place via
-`scripts/replace.js`). Other v0.5.0 commands ride the same path: `ping`
-(liveness check), `rules` (sync replacement rules to world settings),
-`blocklist` (sync Neptunium's World Content Blocklist), `neptunium` (sync
-Neptunium data-source settings), and `send` (desktop site-browser loot/item
-imports). Worlds also report their active enforcement toggles via
-`POST /api/foundry/state`. On desktop, UI actions go through Tauri's
-`foundry_ask` and `foundry_command` rather than local HTTP routes.
+`scripts/replace.js`). Other pass-through UI commands ride the exact same path
+in both desktop and web modes: `ping` (liveness check), `rules` (sync
+replacement rules to world settings), and `blocklist` (sync Neptunium's World
+Content Blocklist). `checkFoundry` (`/api/foundry/check`) and
+`sendNeptuniumSettings` (`/api/foundry/neptunium`) evaluate homebrew files or
+server config on Node in web mode (or in-webview on Tauri via
+`src/lib/services/foundry-check-service.ts`) before calling `foundry_ask` /
+`foundry_command`. Desktop's site-browser loot/item imports also push
+`action: 'send'` over the same bridge. Worlds report their active enforcement
+toggles via `POST /api/foundry/state`.
 
-The awaitable `ask()` in `lib/server/foundry-bridge.ts` is what makes the API
-route read like ordinary async code despite the request and its answer arriving
-on two unrelated HTTP connections.
+The oneshot channels in `crates/hm-core/src/foundry.rs` (`BridgeState::ask` and
+`BridgeState::command`) make `foundry_ask` and `foundry_command` read like
+ordinary async calls despite the request and its answer arriving on two
+unrelated HTTP connections.
 
 ## Where the code lives
 
-| Path                                                                          | Role                                                                                                     |
-| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `src/lib/engine/foundry/types.ts`                                             | The wire contract. Both sides' single reference.                                                         |
-| `src/lib/engine/foundry/candidates.ts`                                        | **Pure.** Homebrew doc → things to look for. Owns the source-type → Foundry-subtype map.                 |
-| `src/lib/engine/foundry/report.ts`                                            | **Pure.** Raw matches → judged report. Owns "best match", "gap", "ambiguous".                            |
-| `src/lib/engine/foundry/replacements.ts`                                      | **Pure.** Replacement mappings → Foundry scan/enforcement rules.                                         |
-| `src/lib/server/foundry-bridge.ts`                                            | In-memory client registry, SSE streams, pending-request map (Node web mode).                             |
-| `src/routes/api/foundry/{stream,result,state,status}`                         | Bridge protocol endpoints called by the Foundry module (SSE stream, answers, enforcement state, probe).  |
-| `src/routes/api/foundry/{check,open,ping,scan,replace,rules,blocklist,neptunium}` | Node-mode UI action & sync endpoints (check, open sheet, ping, scan/replace, rules/blocklist/Neptunium sync). |
-| `src-tauri/src/foundry.rs`                                                    | Desktop bridge server on `:5051` (`stream`, `result`, `state`, `status`) + `foundry_*` Tauri commands.   |
-| `src/hooks.server.ts`                                                         | CORS for `/api/foundry/*`, allowlisted to _Settings → Foundry installs_.                                 |
-| `src/lib/foundry-client.ts`                                                   | Browser-side polling + fetch helpers.                                                                    |
-| `src/lib/components/FoundryReportModal.svelte`                                | The report UI.                                                                                           |
-| `foundry-homebrew-bridge/`                                                        | The Foundry module.                                                                                      |
-| `src/lib/services/bridge-deploy.ts`                                           | Copies the module into Foundry's `Data/modules` from Settings.                                           |
+| Path                                                                            | Role                                                                                                                               |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/engine/foundry/types.ts`                                               | The wire contract. Both sides' single reference.                                                                                   |
+| `src/lib/engine/foundry/candidates.ts`                                          | **Pure.** Homebrew doc → things to look for. Owns the source-type → Foundry-subtype map.                                           |
+| `src/lib/engine/foundry/report.ts`                                              | **Pure.** Raw matches → judged report. Owns "best match", "gap", "ambiguous".                                                      |
+| `src/lib/engine/foundry/replacements.ts`                                        | **Pure.** Replacement mappings → Foundry scan/enforcement rules.                                                                   |
+| `crates/hm-core/src/foundry.rs`                                                 | Shared Rust bridge: in-memory client registry, SSE stream, pending-request map, and CORS origin allowlist (`:5051` or `hm-backend`). |
+| `src/hooks.server.ts` & `src/lib/server/backend.ts`                             | Proxies `/api/foundry/{stream,result,state,status}` and `/api/rpc/*` (`foundry_*`) to `hm-backend` in web/Docker mode.             |
+| `src/routes/api/foundry/{check,neptunium}` & `src/lib/services/foundry-check-service.ts` | Evaluates homebrew files and Neptunium settings (on Node in web mode, or in-webview on Tauri) before calling `foundry_ask`/`foundry_command`. |
+| `src/lib/api/foundry.ts` & `src/lib/state/foundry.svelte.ts`                    | Client-side `foundry_command` / `checkFoundry` wrappers and the shared reactive polling + auto-sync store.                         |
+| `src/lib/components/FoundryReportModal.svelte`                                  | The report UI.                                                                                                                     |
+| `foundry-homebrew-bridge/`                                                      | The Foundry module.                                                                                                                |
+| `src/lib/services/bridge-deploy.ts`                                             | Copies the module into Foundry's `Data/modules` from Settings.                                                                     |
 
 Every judgement lives in the pure engine modules; the bridge only searches and
 inspects. That's what makes the interesting behaviour testable without a running
@@ -94,11 +98,12 @@ Foundry.
 
 ## Two managers, one module
 
-The dev server (`:5173`) and the desktop app (`:5051`) are separate processes
-with separate client registries. The module's Homebrew Manager URL setting
-takes a list, and its default names both, so a world shows up in whichever is
-running without configuration. 1.0.0's single `http://localhost:5173` default
-is migrated to the list on the GM's next load.
+Web/dev mode (`:5173`, proxied to `hm-backend`) and the desktop app (`:5051`)
+are separate processes, each hosting its own `crates/hm-core/src/foundry.rs`
+client registry. The module's Homebrew Manager URL setting takes a list, and its
+default names both, so a world shows up in whichever is running without
+configuration. 1.0.0's single `http://localhost:5173` default is migrated to the
+list on the GM's next load.
 
 When a stream fails the module closes it and probes `/api/foundry/status` to
 learn why, rather than letting `EventSource` retry blindly:
@@ -112,18 +117,21 @@ are in `foundry-homebrew-bridge/scripts/lib/connection.js`, tested from Vitest.
 
 ## Why the state is in memory
 
-`foundry-bridge.ts` keeps everything in module-level `Map`s, per process. A
-connection is only meaningful while both sides are up — there is nothing worth
-persisting, and a restart is recovered by the module's own reconnect backoff.
-Consequences to know about: a `vite dev` restart drops every client (they come
-back within ~5s), and this will not work across multiple manager processes
-behind a load balancer without a shared broker. Neither matters for one GM on
-one machine.
+`crates/hm-core/src/foundry.rs` keeps everything in in-memory maps inside
+`BridgeState`, per process. A connection is only meaningful while both sides are
+up — there is nothing worth persisting, and a restart is recovered by the
+module's own reconnect backoff. Consequences to know about: restarting
+`hm-backend` or the desktop app drops every client (they come back within ~5s),
+and this will not work across multiple backend processes behind a load balancer
+without a shared broker. Neither matters for one GM on one machine.
 
 ## Security
 
-`/api/foundry/*` is the only cross-origin surface in the app. `hooks.server.ts`
-allows exactly the origins listed under _Settings → Foundry installs_ — not `*`.
+`/api/foundry/{stream,result,state,status}` is the cross-origin surface exposed
+to Foundry tabs. `crates/hm-core/src/foundry.rs` allows exactly the origins
+listed under _Settings → Foundry installs_ (both directly on `:5051` in desktop
+mode and via `hm-backend` behind `src/hooks.server.ts` in web/Docker mode) —
+not `*`.
 
 With `*`, any page in any tab could open a stream (leaking your homebrew entity
 names) and POST fabricated results into a pending check. The allowlist gives
@@ -133,11 +141,11 @@ An empty list means no cross-origin bridge at all. That's the safe default.
 
 Each refusal is remembered for ten minutes (origin, handshake world name,
 time), and the Files view shows an **Allow** button per refused origin, which
-adds it to the list (`POST /api/settings/foundry-origins`). That route sits
-outside `/api/foundry` on purpose, so an allowed Foundry page can't widen the
-list itself. The world name is spoofable, so the button names the origin.
-Anything that reaches the bridge's port can appear there; Allow only what you
-recognise.
+adds it to the list (`POST /api/settings/foundry-origins` on web, or in-webview
+settings save on desktop). That route sits outside `/api/foundry` on purpose, so
+an allowed Foundry page can't widen the list itself. The world name is
+spoofable, so the button names the origin. Anything that reaches the bridge's
+port can appear there; Allow only what you recognise.
 
 ## Testing
 
@@ -146,9 +154,13 @@ npm test    # includes src/lib/engine/__tests__/foundry-{match,report}.test.ts
 ```
 
 `foundry-match.test.ts` imports the _Foundry module's own_ `lib/match.js` and
-`lib/inspect.js` across the repo boundary. That's deliberate: the matching and
-inspection rules have one implementation, and it's the one that ships. Those two
-files must stay free of `game` / `ui` / `document` for this to keep working.
+`lib/inspect.js` across the repo boundary, and `src/lib/engine/foundry/report.ts`
+(covered by `foundry-report.test.ts`) shares
+`foundry-homebrew-bridge/scripts/lib/sources.js` directly with the module's
+replacement matcher. That's deliberate: matching, inspection, and source-alias
+normalization each have one implementation, and it's the one that ships. Those
+files (`lib/match.js`, `lib/inspect.js`, and `lib/sources.js`) must stay free of
+`game` / `ui` / `document` for this to keep working.
 
 `foundry-report.test.ts` covers the manager-side halves — candidate extraction
 and report judgement — with no bridge involved.

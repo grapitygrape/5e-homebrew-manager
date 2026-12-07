@@ -1,10 +1,13 @@
 /**
- * lib/api/foundry.ts — the Foundry bridge's status, the file check, and
- * opening a sheet in Foundry.
+ * lib/api/foundry.ts — Foundry bridge status, homebrew file checking, and
+ * UI commands sent to connected Foundry worlds.
  *
- * In the desktop shell the bridge is the Rust one (src-tauri/src/foundry.rs,
- * its own port); in a browser tab it's the Node server's /api/foundry. The
- * module connects to both by default, so either sees the world.
+ * `crates/hm-core/src/foundry.rs` hosts the bridge registry in both modes:
+ * directly on `:5051` in the Tauri desktop shell, and inside `hm-backend`
+ * (proxied via `/api/foundry/{stream,result,state,status}` and
+ * `/api/rpc/foundry_*`) in browser/Docker mode. Pass-through commands go
+ * directly through `foundryCommand()`, while `checkFoundry` and
+ * `sendNeptuniumSettings` evaluate homebrew files / config first.
  */
 import { fetchOk, postJson, rpc } from './transport';
 import {
@@ -63,15 +66,9 @@ export const getFoundryStatus = (
     },
   );
 
-export const pingFoundry = (clientId: string): Promise<void> =>
-  rpc(
-    async () => {
-      await foundryCommand(clientId, { action: 'ping' });
-    },
-    async () => {
-      await postJson('/api/foundry/ping', { clientId });
-    },
-  );
+export const pingFoundry = async (clientId: string): Promise<void> => {
+  await foundryCommand(clientId, { action: 'ping' });
+};
 
 export const checkFoundry = (
   file: string,
@@ -82,7 +79,7 @@ export const checkFoundry = (
     () => postJson('/api/foundry/check', { file, clientId }),
   );
 
-async function runDesktopCommand(
+async function runBridgeCommand(
   clientId: string,
   command: Parameters<typeof foundryCommand>[1],
   fallbackError: string,
@@ -96,74 +93,54 @@ export const openInFoundry = (
   clientId: string,
   uuid: string,
 ): Promise<BridgeResult> =>
-  rpc(
-    () =>
-      runDesktopCommand(
-        clientId,
-        { action: 'open', uuid },
-        'Foundry could not open that sheet.',
-      ),
-    () => postJson('/api/foundry/open', { clientId, uuid }),
+  runBridgeCommand(
+    clientId,
+    { action: 'open', uuid },
+    'Foundry could not open that sheet.',
   );
 
-export const scanFoundry = (
+export const scanFoundry = async (
   clientId: string,
   scope: ScanScope,
   rules: ScanRule[],
-): Promise<{ hits: ScanHit[]; scanned?: { actors: number; items: number } }> =>
-  rpc(
-    async () => {
-      const result = await runDesktopCommand(
-        clientId,
-        { action: 'scan', scope, rules },
-        'Foundry could not scan.',
-      );
-      return { hits: result.hits ?? [], scanned: result.scanned };
-    },
-    () => postJson('/api/foundry/scan', { clientId, scope, rules }),
+): Promise<{ hits: ScanHit[]; scanned?: { actors: number; items: number } }> => {
+  const result = await runBridgeCommand(
+    clientId,
+    { action: 'scan', scope, rules },
+    'Foundry could not scan.',
   );
+  return { hits: result.hits ?? [], scanned: result.scanned };
+};
 
 export const replaceInFoundry = (
   clientId: string,
   uuid: string,
   rule: ScanRule,
 ): Promise<BridgeResult> =>
-  rpc(
-    () =>
-      runDesktopCommand(
-        clientId,
-        { action: 'replace', uuid, rule },
-        'Foundry could not replace that item.',
-      ),
-    () => postJson('/api/foundry/replace', { clientId, uuid, rule }),
+  runBridgeCommand(
+    clientId,
+    { action: 'replace', uuid, rule },
+    'Foundry could not replace that item.',
   );
 
 export const sendRulesToFoundry = (
   clientId: string,
   rules: ScanRule[],
 ): Promise<BridgeResult> =>
-  rpc(
-    () =>
-      runDesktopCommand(
-        clientId,
-        { action: 'rules', rules },
-        'Foundry could not store the rules.',
-      ),
-    () => postJson('/api/foundry/rules', { clientId, rules }),
+  runBridgeCommand(
+    clientId,
+    { action: 'rules', rules },
+    'Foundry could not store the rules.',
   );
 
 export const sendBlocklistToFoundry = (
   clientId: string,
   rules: WorldBlocklistRule[],
 ): Promise<BridgeResult> =>
-  rpc(
-    () =>
-      runDesktopCommand(
-        clientId,
-        { action: 'blocklist', rules },
-        'Foundry could not store the blocklist.',
-      ),
-    () => postJson('/api/foundry/blocklist', { clientId, rules }),
+  runBridgeCommand(
+    clientId,
+    { action: 'blocklist', rules },
+    'Foundry could not store the blocklist.',
   );
 
 export const sendNeptuniumSettings = (
@@ -174,7 +151,7 @@ export const sendNeptuniumSettings = (
       const settings = neptuniumSettingsFromConfig();
       if (!settings)
         return { clientId, requestId: '', ok: true, skipped: true };
-      return runDesktopCommand(
+      return runBridgeCommand(
         clientId,
         { action: 'neptunium', settings },
         'Foundry could not change the Neptunium settings.',
