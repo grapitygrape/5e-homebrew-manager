@@ -18,6 +18,8 @@
 
   interface Props {
     title: string;
+    /** Buttons at the end of the title row. */
+    headerActions?: Snippet;
     /** The search box. */
     query: string;
     /** The type select. */
@@ -40,6 +42,7 @@
 
   let {
     title,
+    headerActions,
     query = $bindable(),
     categoryProp = $bindable(),
     categoryOptions,
@@ -78,6 +81,9 @@
 <div class="pane-head">
   <div class="pane-header-inner">
     <h3>{title}</h3>
+    {#if headerActions}
+      <div class="header-actions">{@render headerActions()}</div>
+    {/if}
   </div>
   <!-- One row, same order, on every page that draws this tree: what you are
        looking for, which type, and the page's own "hide blocked". -->
@@ -176,6 +182,10 @@
   .pane-head h3 {
     margin: 0 0 0.5rem;
     font-size: var(--text-base);
+  }
+  /* Same space below as the h3, so the two stay centred on each other. */
+  .header-actions {
+    margin-block-end: 0.5rem;
   }
 
   /* Search takes the room, the type select is fixed, and the caller's toggle

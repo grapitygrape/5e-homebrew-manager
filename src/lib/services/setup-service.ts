@@ -7,7 +7,8 @@
  *   the sources an older config already points at, so an existing install
  *   opens setup prefilled. Finishing writes the repos, the sources they feed,
  *   the deploy lists and the completed marker in one save. Guides and the
- *   other app settings are left as they are.
+ *   other app settings are left as they are. The first finish also starts the
+ *   blocklist, so only the core books are on until the user picks more.
  */
 import {
   DEFAULT_CONFIG,
@@ -26,6 +27,7 @@ import type {
   SourceRepoId,
   SourceRepos,
 } from '#lib/data/index.ts';
+import { seedBlocklist } from './blocklist-service';
 import { configProvider } from './config';
 import { resetDataSource } from './datasource';
 
@@ -111,6 +113,7 @@ export async function completeSetup(
   now: Date = new Date(),
 ): Promise<void> {
   const provider = configProvider();
+  const firstSetup = !setupCompleted();
   const sourceRepos: SourceRepos = {};
   for (const info of SOURCE_REPOS) {
     const { id } = info;
@@ -140,4 +143,5 @@ export async function completeSetup(
     { sourceRepos, setup: { completedAt: now.toISOString() } },
   );
   resetDataSource();
+  if (firstSetup) await seedBlocklist();
 }

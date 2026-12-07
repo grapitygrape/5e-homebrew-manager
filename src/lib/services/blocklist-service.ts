@@ -94,6 +94,35 @@ export async function saveBlocklist(
   return { count: entries.length };
 }
 
+/** All a new install allows until the user picks more: the 2024 core books. */
+const FIRST_SETUP_SOURCES = new Set(['xphb', 'xdmg', 'xmm']);
+
+/**
+ * Block every other published source, for a first setup. An existing file is
+ * the user's own choice, so it's left alone, as are their brews and whatever
+ * those depend on.
+ */
+export async function seedBlocklist(): Promise<void> {
+  if (await getDataSource().readBlocklistFile()) return;
+  const { sources } = await getContentIndex();
+  // No official data means nothing has been downloaded yet.
+  if (!sources.some((s) => !s.isHomebrew)) return;
+  const entries = sources
+    .filter(
+      (s) =>
+        (!s.isHomebrew || (s.isPartnered && !s.isDependency)) &&
+        !FIRST_SETUP_SOURCES.has(s.source.toLowerCase()),
+    )
+    .map((s) => ({
+      displayName: '*',
+      hash: '*',
+      category: '*',
+      source: s.source,
+      isAuto: false,
+    }));
+  if (entries.length) await saveBlocklist(entries, emptyEnvelope());
+}
+
 export interface BlocklistViewInfo {
   homebrewPath: string;
   dataPath: string;
