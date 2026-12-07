@@ -1,6 +1,6 @@
 [package]
 name = "homebrew-manager"
-version = "0.10.2"
+version = "0.10.3"
 description = "Desktop manager for 5e homebrew, repo locking, overrides pipeline, and local site server"
 authors = ["grapitygrape"]
 license = "MIT"

@@ -1,3 +1,7 @@
+# v0.10.3
+
+- Correctly use the guides shipped with the app
+
 # v0.10.2
 
 - Docker install fixes. Clean up the setup flow.
