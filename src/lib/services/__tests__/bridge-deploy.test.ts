@@ -11,10 +11,13 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  RELEASE_BRIDGE_MANIFEST_URL,
   bridgeDeployStatus,
   bridgeDeployStatuses,
   deployBridge,
   findModulesDir,
+  redeployBridge,
+  resolveBridgeManifestUrl,
   setBundledBridgeDir,
   syncBridge,
 } from '../bridge-deploy.ts';
@@ -77,6 +80,34 @@ async function useConfig(bridgeRepo: string, ...foundryData: string[]) {
 
 const installed = (...parts: string[]) =>
   path.join(modules, 'foundry-homebrew-bridge', ...parts);
+
+describe('resolveBridgeManifestUrl', () => {
+  it('uses the current origin for web/dev servers and strips trailing slashes', () => {
+    expect(resolveBridgeManifestUrl('http://nas.local:5052/')).toBe(
+      'http://nas.local:5052/api/bridge/module.json',
+    );
+    expect(resolveBridgeManifestUrl('https://hbm.example.com')).toBe(
+      'https://hbm.example.com/api/bridge/module.json',
+    );
+  });
+
+  it('falls back to the relative endpoint when origin is absent', () => {
+    expect(resolveBridgeManifestUrl()).toBe('/api/bridge/module.json');
+    expect(resolveBridgeManifestUrl('')).toBe('/api/bridge/module.json');
+  });
+
+  it('uses the public release manifest URL for packaged Tauri virtual origins', () => {
+    expect(resolveBridgeManifestUrl('http://tauri.localhost')).toBe(
+      RELEASE_BRIDGE_MANIFEST_URL,
+    );
+    expect(resolveBridgeManifestUrl('https://tauri.localhost')).toBe(
+      RELEASE_BRIDGE_MANIFEST_URL,
+    );
+    expect(resolveBridgeManifestUrl('tauri://localhost')).toBe(
+      RELEASE_BRIDGE_MANIFEST_URL,
+    );
+  });
+});
 
 describe('findModulesDir', () => {
   it('accepts the user data folder, the Data folder, or modules itself', async () => {
@@ -229,6 +260,37 @@ describe('several installs', () => {
         'utf8',
       ),
     ).toContain('1.1.0');
+  });
+
+  it('redeploys to every configured folder even when already current, skipping linked and empty ones', async () => {
+    const linkedFoundry = path.join(root, 'FoundryLinked');
+    await mkdir(path.join(linkedFoundry, 'Data', 'modules'), {
+      recursive: true,
+    });
+    await symlink(
+      moduleDir,
+      path.join(linkedFoundry, 'Data', 'modules', 'foundry-homebrew-bridge'),
+      'junction',
+    );
+    await useConfig(repo, foundry, dev, linkedFoundry, '');
+    await deployBridge(foundry);
+
+    const redeployed = await redeployBridge();
+    expect(redeployed.map((r) => [r.dataPath, r.ok])).toEqual([
+      [foundry, true],
+      [dev, true],
+    ]);
+    expect(redeployed[0].ok && redeployed[0].result.copied).toBe(3);
+    expect(redeployed[1].ok && redeployed[1].result.copied).toBe(3);
+  });
+
+  it('reports invalid data folders without stopping redeploy to valid ones', async () => {
+    await useConfig(repo, repo, dev);
+    const redeployed = await redeployBridge();
+    expect(redeployed.map((r) => [r.dataPath, r.ok])).toEqual([
+      [repo, false],
+      [dev, true],
+    ]);
   });
 
   it('refuses to deploy to a folder that is not saved', async () => {

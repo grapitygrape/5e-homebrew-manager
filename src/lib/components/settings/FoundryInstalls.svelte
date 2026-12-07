@@ -2,19 +2,48 @@
   FoundryInstalls - the Settings card's install rows. Each install is one or
   more URLs (Dashboard links and bridge allowlist) and a data folder (where the
   bundled bridge module deploys), with that folder's bridge status and a Deploy
-  button. Hidden `foundryInstallUrl` (newline-joined per install) and
+  button. When "Data path unavailable" is checked, the folder input is disabled,
+  bridge status is skipped, and the row shows the manifest URL with a Copy
+  button; saving stores an empty dataPath (which reloads as checked when URLs
+  are present). Hidden `foundryInstallUrl` (newline-joined per install) and
   `foundryInstallDataPath` inputs let the form's FormData.getAll() read the
-  rows as two parallel lists. Blank rows are dropped when saved, and installs
-  sharing a data folder are merged into one.
+  rows as two parallel lists even when a visible folder input is disabled.
+  Blank rows are dropped when saved, and installs sharing a data folder are
+  merged into one.
 -->
+<script lang="ts" module>
+  import type { FoundryInstall } from '#lib/data/index.ts';
+
+  /**
+   * An install loaded with URLs and no data folder shows as "Data path
+   * unavailable". A blank row (no URLs, no path) starts unchecked so the user
+   * can fill it in normally.
+   */
+  export function isInitiallyUnavailable(install: FoundryInstall): boolean {
+    return (
+      install.urls.some((u) => u.trim() !== '') && !install.dataPath.trim()
+    );
+  }
+
+  /** Value submitted in `foundryInstallDataPath` for a row. */
+  export function submittedDataPath(
+    install: FoundryInstall,
+    unavailable: boolean,
+  ): string {
+    return unavailable ? '' : install.dataPath;
+  }
+</script>
+
 <script lang="ts">
   import Badge from '#lib/ui/Badge.svelte';
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
   import { pickFolderDialog } from '#lib/tauri-bridge.ts';
-  import type { FoundryInstall } from '#lib/data/index.ts';
-  import type { BridgeDeployStatus, InstallBridgeStatus } from '#lib/api/index.ts';
+  import type {
+    BridgeDeployStatus,
+    InstallBridgeStatus,
+  } from '#lib/api/index.ts';
 
   let {
     installs = $bindable([]),
@@ -22,6 +51,7 @@
     notes,
     busy,
     desktop = false,
+    manifestUrl = '/api/bridge/module.json',
     ondeploy,
   }: {
     installs: FoundryInstall[];
@@ -32,6 +62,8 @@
     /** The data folder being deployed to, if any. */
     busy: string | null;
     desktop?: boolean;
+    /** Bridge module manifest URL shown when an install's data path is unavailable. */
+    manifestUrl?: string;
     ondeploy: (dataPath: string) => void;
   } = $props();
 
@@ -48,16 +80,76 @@
     linked: { variant: 'positive', text: 'linked' },
   };
 
-  // Statuses are for saved folders, so an edited folder has none until Save.
-  const statusFor = (install: FoundryInstall) =>
-    statuses?.find((s) => s.dataPath === install.dataPath.trim()) ?? null;
+  const initialInstalls = () => installs;
+  const initialUnavailable = () => installs.map(isInitiallyUnavailable);
+  const initialStashed = () => installs.map(() => '');
+  let unavailable = $state<boolean[]>(initialUnavailable());
+  let stashedPaths = $state<string[]>(initialStashed());
+  let copiedIndex = $state<number | null>(null);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Re-sync per-row state when the parent replaces `installs` (e.g. after Save
+  // reloads config), without resetting checkboxes on our own add/remove edits.
+  let trackedInstalls: FoundryInstall[] = initialInstalls();
+  let internalMutation = false;
+
+  $effect.pre(() => {
+    const current = installs;
+    if (current === trackedInstalls) return;
+    trackedInstalls = current;
+    if (internalMutation) {
+      internalMutation = false;
+      return;
+    }
+    unavailable = current.map(isInitiallyUnavailable);
+    stashedPaths = current.map(() => '');
+    copiedIndex = null;
+  });
+
+  // Statuses are for saved folders, so an edited or empty folder has none.
+  const statusFor = (install: FoundryInstall) => {
+    const dataPath = install.dataPath.trim();
+    return dataPath
+      ? (statuses?.find((s) => s.dataPath === dataPath) ?? null)
+      : null;
+  };
 
   function add() {
+    internalMutation = true;
     installs = [...installs, { urls: [], dataPath: '' }];
+    unavailable = [...unavailable, false];
+    stashedPaths = [...stashedPaths, ''];
   }
 
   function remove(index: number) {
+    internalMutation = true;
     installs = installs.filter((_, i) => i !== index);
+    unavailable = unavailable.filter((_, i) => i !== index);
+    stashedPaths = stashedPaths.filter((_, i) => i !== index);
+    copiedIndex = null;
+  }
+
+  function setUnavailable(index: number, checked: boolean) {
+    unavailable[index] = checked;
+    if (checked) {
+      if (installs[index].dataPath.trim()) {
+        stashedPaths[index] = installs[index].dataPath;
+      }
+      installs[index].dataPath = '';
+    } else if (!installs[index].dataPath && stashedPaths[index]) {
+      installs[index].dataPath = stashedPaths[index];
+      stashedPaths[index] = '';
+    }
+  }
+
+  function copyManifest(index: number) {
+    void navigator.clipboard?.writeText(manifestUrl).then(() => {
+      copiedIndex = index;
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        if (copiedIndex === index) copiedIndex = null;
+      }, 2000);
+    });
   }
 
   function setUrl(installIndex: number, urlIndex: number, value: string) {
@@ -75,6 +167,7 @@
   }
 
   async function browse(index: number) {
+    if (unavailable[index]) return;
     const picked = await pickFolderDialog(
       installs[index].dataPath.trim() || undefined,
     );
@@ -84,8 +177,9 @@
 
 <div class="foundry-installs">
   {#each installs as install, i (i)}
-    {@const status = statusFor(install)}
-    {@const dataPath = install.dataPath.trim()}
+    {@const isUnavailable = unavailable[i] ?? isInitiallyUnavailable(install)}
+    {@const dataPath = isUnavailable ? '' : install.dataPath.trim()}
+    {@const status = isUnavailable ? null : statusFor(install)}
     {@const note = dataPath ? notes[dataPath] : undefined}
     {@const urlRows = [...install.urls, '']}
     <div class="foundry-install">
@@ -93,6 +187,11 @@
         type="hidden"
         name="foundryInstallUrl"
         value={install.urls.join('\n')}
+      />
+      <input
+        type="hidden"
+        name="foundryInstallDataPath"
+        value={submittedDataPath(install, isUnavailable)}
       />
       <div class="foundry-install-head">
         <h3 class="foundry-install-title">Install {i + 1}</h3>
@@ -153,18 +252,40 @@
       <div class="foundry-install-field">
         <TextInput
           id="foundry-install-{i}-data"
-          name="foundryInstallDataPath"
           bind:value={install.dataPath}
           placeholder="Foundry user data folder, or its Data folder"
           spellcheck="false"
           autocomplete="off"
+          disabled={isUnavailable}
         />
         {#if desktop}
-          <Button size="small" onclick={() => browse(i)}>Browse…</Button>
+          <Button
+            size="small"
+            onclick={() => browse(i)}
+            disabled={isUnavailable}>Browse…</Button
+          >
         {/if}
+        <label class="foundry-install-toggle">
+          <input
+            type="checkbox"
+            checked={isUnavailable}
+            onchange={(e) => setUnavailable(i, e.currentTarget.checked)}
+          />
+          Data path unavailable
+        </label>
       </div>
 
-      {#if dataPath && !status}
+      {#if isUnavailable}
+        <div class="foundry-install-manifest">
+          <span class="foundry-install-hint">
+            Install the bridge module in Foundry with the manifest URL:
+            <code>{manifestUrl}</code>
+          </span>
+          <Button size="small" onclick={() => copyManifest(i)}
+            >{copiedIndex === i ? 'Copied' : 'Copy'}</Button
+          >
+        </div>
+      {:else if dataPath && !status}
         <p class="foundry-install-hint">
           {statuses ? 'Save to check the bridge module here.' : 'Checking…'}
         </p>
@@ -228,6 +349,16 @@
       font-size: var(--text-sm);
       color: var(--text-muted);
     }
+
+    & .foundry-install-toggle {
+      display: flex;
+      flex-shrink: 0;
+      align-items: center;
+      gap: var(--hm-space-1-5);
+      margin-block: 0;
+      white-space: nowrap;
+      cursor: pointer;
+    }
   }
 
   /* ── Foundry installs - Rows ──────────────────────────────────────────── */
@@ -265,11 +396,17 @@
   }
 
   /* ── Foundry installs - Bridge status ─────────────────────────────────── */
-  .foundry-install-bridge {
+  .foundry-install-bridge,
+  .foundry-install-manifest {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+
+  .foundry-install-manifest code {
+    font-size: var(--hm-text-2xs);
+    overflow-wrap: anywhere;
   }
 
   .foundry-install-versions,

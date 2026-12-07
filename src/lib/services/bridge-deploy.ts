@@ -30,6 +30,25 @@ import { resolveLocalDir } from './homebrew-deploy';
 
 export const BRIDGE_MODULE_ID = 'foundry-homebrew-bridge';
 
+/** Public release manifest URL used when running inside Tauri's virtual origin. */
+export const RELEASE_BRIDGE_MANIFEST_URL =
+  'https://github.com/grapitygrape/5e-homebrew-manager/releases/latest/download/foundry-homebrew-bridge.json';
+
+/**
+ * Manifest JSON URL Foundry VTT can install/update the bridge module from.
+ * Web/Docker/dev instances serve it directly at `/api/bridge/module.json`;
+ * packaged Tauri runs on a virtual `tauri.localhost` / `tauri://` origin that
+ * Foundry cannot reach, so it falls back to the published release manifest.
+ */
+export function resolveBridgeManifestUrl(origin?: string | null): string {
+  const clean = origin?.trim().replace(/\/+$/, '') ?? '';
+  if (!clean) return '/api/bridge/module.json';
+  if (/^tauri:|\/\/tauri\.localhost(?::\d+)?$/i.test(clean)) {
+    return RELEASE_BRIDGE_MANIFEST_URL;
+  }
+  return `${clean}/api/bridge/module.json`;
+}
+
 /** Folders that are never part of the module: VCS, editor and package clutter. */
 const SKIP_DIRS = new Set(['node_modules']);
 
@@ -321,6 +340,25 @@ export async function syncBridge(): Promise<BridgeSyncResult[]> {
     try {
       const { state } = await bridgeDeployStatus(dataPath);
       if (state !== 'missing' && state !== 'outdated') continue;
+      out.push({ dataPath, ok: true, result: await deployBridge(dataPath) });
+    } catch (e) {
+      out.push({ dataPath, ok: false, error: (e as Error).message });
+    }
+  }
+  return out;
+}
+
+/**
+ * Redeploy to every saved Foundry data folder, overwriting even up-to-date
+ * copies. Linked installs are skipped so deploy never writes through a link.
+ * One failure doesn't stop the rest.
+ */
+export async function redeployBridge(): Promise<BridgeSyncResult[]> {
+  const out: BridgeSyncResult[] = [];
+  for (const dataPath of configuredDataPaths()) {
+    try {
+      const { state } = await bridgeDeployStatus(dataPath);
+      if (state === 'linked') continue;
       out.push({ dataPath, ok: true, result: await deployBridge(dataPath) });
     } catch (e) {
       out.push({ dataPath, ok: false, error: (e as Error).message });
