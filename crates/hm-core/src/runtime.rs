@@ -117,6 +117,30 @@ pub fn resolve_resource_dir(env_var: &str, name: &str) -> PathBuf {
   chosen
 }
 
+/// Resolve a bundled relative file path (e.g. `customizer/upstream.json`) using
+/// the same priority order as [`resolve_resource_dir`].
+pub fn resolve_resource_file(rel_path: &str) -> Option<PathBuf> {
+  if let Some(app_dir) = non_empty_env_path("HBM_APP_DIR") {
+    let candidate = app_dir.join(rel_path);
+    if candidate.is_file() {
+      return Some(candidate);
+    }
+  }
+  let bundled = bundled_resource_dir().map(|d| d.join(rel_path));
+  let repo = source_repo_root().join(rel_path);
+  let chosen = pick_bundled_or_repo(bundled, repo, cfg!(debug_assertions));
+  if chosen.is_file() {
+    return Some(chosen);
+  }
+  if let Ok(cwd) = std::env::current_dir() {
+    let cwd_cand = cwd.join(rel_path);
+    if cwd_cand.is_file() {
+      return Some(cwd_cand);
+    }
+  }
+  None
+}
+
 /// The `deploy-modules/` directory.
 pub fn modules_dir() -> PathBuf {
   resolve_resource_dir("HBM_MODULES_DIR", "deploy-modules")

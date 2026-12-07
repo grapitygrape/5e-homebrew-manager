@@ -262,8 +262,8 @@
     <ViewHeader>
       <h1>Settings</h1>
       <p>
-        Where this install reads its source data. Bring your own data — nothing
-        is bundled.
+        Where this install reads its source data. Bring your own data! Nothing
+        is included by default.
       </p>
     </ViewHeader>
     <div class="settings-actions">
@@ -294,7 +294,7 @@
       <div class="settings-card-head"><h2>Links</h2></div>
 
       <div class="src-row">
-        <label for="toolsUrl">Tools URL</label>
+        <label for="toolsUrl">Your Hosted Site URL</label>
         <div class="field">
           <TextInput
             id="toolsUrl"
@@ -306,7 +306,7 @@
           />
         </div>
         <p class="hint">
-          Where content links resolve — shop items link to <code
+          Where is this site hosted? Items link to <code
             >&lt;url&gt;/items.html#…</code
           >.
         </p>
@@ -319,30 +319,18 @@
       </div>
       <div class="section-hint">
         <p class="hint">
-          Each Foundry VTT server you use: a live world, a dev server. List
-          every URL that reaches it (for example local and public addresses, or
-          a second test port) — they are linked from the Dashboard and form the
-          <b>allowlist for the Foundry bridge</b>: only these origins may
-          connect to <code>/api/foundry/*</code>. A world whose URL isn't listed
-          is refused, and the Files view offers an Allow button for it. The
-          module connects to both the desktop app (<code
-            >http://localhost:5051</code
-          >, <code>app.bridgePort</code> in hbm-config.json) and the dev server
-          (<code>http://localhost:5173</code>) by default.
+          Add each Foundry VTT server you use, including your main server and dev server links. For example: <code>https://myfoundryserver.com</code>, <code>http://192.168.1.123:30000</code>, and <code>http://localhost:30000</code> for your hosted server, local network, and dev server. These are the allowlist for the Foundry Bridge to sync homebrew blocklists and replacements in your world, if configured.
         </p>
         <p class="hint">
-          With a data folder set, saving installs the bundled <code
+          The Data folder is used for deploying/updating the optional <code
             >foundry-homebrew-bridge</code
           >
-          module into its <code>Data/modules</code>, and updates it whenever the
-          bundled copy changes. For a server this app can't reach, install it in
-          Foundry via Manifest URL: <code>{bridgeManifestUrl}</code>
-          <Button
-            size="small"
+          module into <code>Data/modules</code>. You can also install using the Manifest URL: <code>{bridgeManifestUrl}</code>
+          <a
             onclick={() => copyPath('bridgeManifest', bridgeManifestUrl)}
             >{copiedKey === 'bridgeManifest'
               ? 'Copied'
-              : 'Copy manifest URL'}</Button
+              : 'Copy manifest URL'}</a
           >
         </p>
       </div>

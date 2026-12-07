@@ -2,14 +2,14 @@
 
 A replacement for homebrew tools' page shell (templates, layout CSS, nav and filter styling)
 that keeps upstream's engine. `npm run export` packages it into `patch-deploy/` in this
-folder, for the homebrew manager's "Reskin the site" deploy module. The manager runs
-`npm run export -- --worktree` itself before every Apply customizations and Prepare (the
-module's `build` in `deploy-modules/reskin/module.json`), so the site checkout's current
-state, committed or not, is what gets applied.
+folder, for the homebrew manager's "Reskin the site" deploy module. From the repo root,
+run `npm run site:apply` to save `upstream.patch`, export `patch-deploy/`, and apply all
+enabled deploy modules to `5e/` in one step (pass `--worktree` for a fast WIP preview with
+uncommitted edits).
 
 This folder lives in `5e-homebrew-manager` and holds only our code. Upstream's data,
 images, audio and homebrew never go in it. Our edits to upstream's own files live in `upstream.patch`, built on the upstream
-commit in `upstream.json`.
+commit in `upstream.json` (which also defines the 5etools version supported by the app).
 
 ## The site
 
@@ -58,6 +58,12 @@ npm run save-patch   # after editing upstream files in the site
 npm run export       # write patch-deploy\ for the manager's Reskin module
 npm test             # unit tests for scripts/ and shell/
 npm run verify       # stylelint, tests, every page at three widths, click-through flows
+```
+
+From the manager root:
+```powershell
+npm run site:apply                 # save-patch, export, and apply modules to 5e/
+npm run site:apply -- --worktree   # fast WIP preview including uncommitted edits
 ```
 
 For a quick check, run only the pages a change touches:
@@ -117,7 +123,7 @@ Setup lists any that are missing, and export skips them.
 | `scripts/setup.mjs` | Adopts or creates the site and saves its path in `local.json` |
 | `scripts/save-patch.mjs`, `scripts/patch.mjs` | Write `upstream.patch` and `upstream.json` from the site |
 | `upstream.patch` | Our edits to upstream's `js/`, `node/` (templates included), `scss/` and `.gitignore` |
-| `upstream.json` | The upstream commit the patch is built on |
+| `upstream.json` | The upstream commit/tag the patch is built on (and the app's supported 5etools version) |
 | `UPSTREAM-LICENSE.md` | Upstream's MIT notice, which the patch must carry |
 | `scripts/ad-slots.mjs` | Finds upstream's ad slots (it calls them "cancer") and the ad network's consent box and scripts. `save-patch` refuses a patch that adds any, and `build` fails if a page still has them. |
 | `assets/` | The textures (committed) and fonts (local only) the shell uses (see Assets) |
@@ -147,9 +153,9 @@ all of `vetools`, but shell CSS can override it.
 ## Updating from upstream
 
 The site carries upstream's history with our commits on top, so updates come in by
-rebasing there. `npm run upstream:update` in the manager does the steps below when no
-conflict needs a person; the steps are for when it stops. Don't hard-reset the checkout: that would
-wipe the edits that aren't saved in the patch yet.
+rebasing there. `npm run upstream:update` in the manager does the steps below (plus guide
+enum refresh and Prepare) when no conflict needs a person; the steps are for when it stops.
+Don't hard-reset the checkout: that would wipe the edits that aren't saved in the patch yet.
 
 1. In the site, commit everything first. A rebase needs a clean tree.
 2. Fetch and rebase:
@@ -174,8 +180,8 @@ wipe the edits that aren't saved in the patch yet.
 5. Check the pages whose JS both sides changed, with the server running:
    `node shell/check.mjs --pages=classes,bestiary,spells,items --widths=1920,390`.
    A 404 for a new book's image just means the Tools source hasn't pulled that image yet.
-6. Run `npm run save-patch`, and commit `upstream.patch` and `upstream.json` here.
-7. Run `npm run export` so the manager has a package built for the new upstream commit.
+6. Run `npm run site:apply` (or `npm run save-patch` + `npm run export` here) and commit
+   `upstream.patch` and `upstream.json`.
 
 ## Not done
 

@@ -4,9 +4,10 @@
 //! Progress streams as `setup-progress` events, one per git progress line, so
 //! the setup screen can show a bar per repo.
 
-use crate::config::{resolve_paths, slash_path};
-use crate::repos::{git_capture, git_cmd};
+use crate::config::{resolve_paths, slash_path, SITE_MODE_PINNED, SITE_MODE_SUPPORTED};
+use crate::repos::{checkout_5e_supported, git_capture, git_cmd, git_run};
 use crate::runtime::emit_event;
+use crate::supported::{load_supported_site, SupportedSite};
 use serde::Serialize;
 use std::fs;
 use std::io::Read;
@@ -186,8 +187,49 @@ fn run_git_streaming(id: &str, cwd: &Path, args: &[&str]) -> Result<(), String> 
   }
 }
 
-/// Clone an empty folder latest-only, or fast-forward one that already holds
-/// the repo. A repo locked in Source Data is left alone.
+/// Clone `5e` shallowly at the app-supported tag (falling back to shallow commit
+/// fetch if the tag isn't a plain ref).
+fn clone_5e_supported(
+  id: &str,
+  parent: &Path,
+  dir: &Path,
+  url: &str,
+  supported: &SupportedSite,
+) -> Result<(), String> {
+  let target = slash_path(dir);
+  if !supported.tag.is_empty() && !supported.tag.contains('-') {
+    if run_git_streaming(
+      id,
+      parent,
+      &["clone", "--depth", "1", "--branch", &supported.tag, "--progress", url, &target],
+    )
+    .is_ok()
+    {
+      return Ok(());
+    }
+  }
+  if !supported.commit.is_empty() {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    git_run(dir, &["init", "-q"])?;
+    git_run(dir, &["remote", "add", "origin", url])?;
+    if run_git_streaming(
+      id,
+      dir,
+      &["fetch", "--depth", "1", "--progress", "origin", &supported.commit],
+    )
+    .is_ok()
+    {
+      git_run(dir, &["checkout", "FETCH_HEAD"])?;
+      return Ok(());
+    }
+    let _ = fs::remove_dir_all(dir);
+  }
+  run_git_streaming(id, parent, &["clone", "--depth", "1", "--progress", url, &target])
+}
+
+/// Clone an empty folder latest-only (or at the app-supported tag for `5e`),
+/// or fast-forward / align one that already holds the repo.
+/// A repo locked in Source Data is left alone.
 pub async fn sync_setup_repo(
   id: String,
   url: String,
@@ -197,20 +239,39 @@ pub async fn sync_setup_repo(
   tokio::task::spawn_blocking(move || -> Result<SyncOutcome, String> {
     let dir = PathBuf::from(&path);
     let check = classify_folder(&dir, &url);
+    let is_5e = id == "tools" || lock_id.as_deref() == Some("5e");
     let action = match check.state.as_str() {
       "missing" | "empty" => {
         let parent = dir.parent().ok_or("Pick a folder inside another folder")?;
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        let target = slash_path(&dir);
-        run_git_streaming(&id, parent, &["clone", "--depth", "1", "--progress", url.trim(), &target])?;
+        if is_5e {
+          if let Some(supported) = load_supported_site() {
+            clone_5e_supported(&id, parent, &dir, url.trim(), &supported)?;
+          } else {
+            let target = slash_path(&dir);
+            run_git_streaming(&id, parent, &["clone", "--depth", "1", "--progress", url.trim(), &target])?;
+          }
+        } else {
+          let target = slash_path(&dir);
+          run_git_streaming(&id, parent, &["clone", "--depth", "1", "--progress", url.trim(), &target])?;
+        }
         "cloned"
       }
       "match" => {
-        let locked = lock_id
-          .and_then(|lid| resolve_paths().repos.get(&lid).map(|l| l.locked))
-          .unwrap_or(false);
-        if locked {
+        let paths = resolve_paths();
+        let entry = lock_id
+          .as_deref()
+          .and_then(|lid| paths.repos.get(lid))
+          .cloned()
+          .unwrap_or_default();
+        let mode = entry.effective_mode(if is_5e { "5e" } else { lock_id.as_deref().unwrap_or("") });
+        if mode == SITE_MODE_PINNED {
           "skippedLocked"
+        } else if is_5e && mode == SITE_MODE_SUPPORTED {
+          if let Some(supported) = load_supported_site() {
+            checkout_5e_supported(&dir, &supported)?;
+          }
+          "pulled"
         } else {
           run_git_streaming(&id, &dir, &["pull", "--ff-only", "--progress"])?;
           "pulled"

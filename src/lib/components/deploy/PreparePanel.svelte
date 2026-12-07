@@ -14,6 +14,11 @@
   import StepStatus, { STEP_LABELS } from './StepStatus.svelte';
 
   let { page }: { page: DeployPage } = $props();
+
+  const supportedTag = $derived(
+    page.supportedSite?.tag ||
+      (page.supportedSite?.version ? `v${page.supportedSite.version}` : null),
+  );
 </script>
 
 {#snippet stepStatus(progress: DeployProgress | null, id: string)}
@@ -39,6 +44,11 @@
     <li>
       {@render stepStatus(page.prepareProgress, 'repos')}
       Update each repo to the version set in <a href="/sources">Source Data</a>.
+      {#if page.siteMode === 'supported' && supportedTag}
+        5e tracks the app-supported version ({supportedTag}).
+      {:else if page.siteMode === 'latest'}
+        5e is set to Latest upstream (advanced).
+      {/if}
       {#if page.lockedRepos.length}
         Locked repos will not be updated: {page.lockedRepos.join(', ')}.
       {/if}

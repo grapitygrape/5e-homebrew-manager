@@ -173,8 +173,7 @@
   {#if !configured}
     <div class="stub-note">
       No data found at the configured paths yet. Point the sources at your
-      source-data checkout (Settings) and the numbers above fill in. Nothing is
-      bundled — bring your own data.
+      source-data checkout (Settings) and the numbers above fill in. Bring your own data! Nothing is included by default.
     </div>
   {/if}
 </div>

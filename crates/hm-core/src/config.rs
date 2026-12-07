@@ -27,10 +27,19 @@ const LEGACY_APP_KEYS: &[&str] = &["deployTarget", "foundryHomebrew", "deployedH
 static CONFIG_LOCK: Mutex<()> = Mutex::new(());
 static ATOMIC_SEQ: AtomicU64 = AtomicU64::new(0);
 
+/// Update modes for the `5e` site repository.
+pub const SITE_MODE_SUPPORTED: &str = "supported";
+pub const SITE_MODE_PINNED: &str = "pinned";
+pub const SITE_MODE_LATEST: &str = "latest";
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoLockEntry {
   pub locked: bool,
+  /// Explicit update mode for `5e`: `"supported"` (default when unlocked), `"pinned"`, or `"latest"`.
+  /// Left unset for other repos (which track latest unless locked).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub mode: Option<String>,
   pub pinned_ref: Option<String>,
   pub pinned_commit: Option<String>,
   #[serde(default)]
@@ -41,6 +50,26 @@ pub struct RepoLockEntry {
   pub follow_5e_date: bool,
   #[serde(default)]
   pub note: String,
+}
+
+impl RepoLockEntry {
+  /// Effective update strategy for `repo_id`:
+  /// - Locked entries are always `"pinned"`.
+  /// - Unlocked `"5e"` defaults to `"supported"` (bundled app version) unless explicitly `"latest"`.
+  /// - All other unlocked repos track `"latest"`.
+  pub fn effective_mode(&self, repo_id: &str) -> &'static str {
+    if self.locked {
+      return SITE_MODE_PINNED;
+    }
+    if repo_id == "5e" {
+      return match self.mode.as_deref() {
+        Some(SITE_MODE_LATEST) => SITE_MODE_LATEST,
+        Some(SITE_MODE_PINNED) => SITE_MODE_PINNED,
+        _ => SITE_MODE_SUPPORTED,
+      };
+    }
+    SITE_MODE_LATEST
+  }
 }
 
 /// Where an image repo's images load from: its URL, and whether it's downloaded
@@ -569,6 +598,7 @@ pub(crate) fn paths_from(map: &Map<String, Value>, config_path: &Path) -> Resolv
 
   for id in crate::repos::REPO_IDS {
     repos.entry(id.to_string()).or_insert_with(|| RepoLockEntry {
+      mode: (id == "5e").then(|| SITE_MODE_SUPPORTED.to_string()),
       follow_5e_package_json: id == "5etools-utils",
       ..Default::default()
     });
@@ -743,8 +773,25 @@ mod tests {
     for id in crate::repos::REPO_IDS {
       assert!(paths.repos.contains_key(id), "missing default lock entry for {id}");
     }
+    assert_eq!(paths.repos["5e"].effective_mode("5e"), SITE_MODE_SUPPORTED);
+    assert_eq!(paths.repos["5etools-utils"].effective_mode("5etools-utils"), SITE_MODE_LATEST);
     assert!(paths.repos["5etools-utils"].follow_5e_package_json);
     assert!(!paths.repos["homebrew-img"].follow_5e_package_json);
+  }
+
+  #[test]
+  fn effective_mode_defaults_5e_to_supported_and_others_to_latest() {
+    let unlocked = RepoLockEntry::default();
+    assert_eq!(unlocked.effective_mode("5e"), SITE_MODE_SUPPORTED);
+    assert_eq!(unlocked.effective_mode("5etools-utils"), SITE_MODE_LATEST);
+    assert_eq!(unlocked.effective_mode("5e-homebrew"), SITE_MODE_LATEST);
+
+    let locked = RepoLockEntry { locked: true, mode: Some(SITE_MODE_LATEST.into()), ..Default::default() };
+    assert_eq!(locked.effective_mode("5e"), SITE_MODE_PINNED);
+    assert_eq!(locked.effective_mode("5etools-utils"), SITE_MODE_PINNED);
+
+    let latest_5e = RepoLockEntry { locked: false, mode: Some(SITE_MODE_LATEST.into()), ..Default::default() };
+    assert_eq!(latest_5e.effective_mode("5e"), SITE_MODE_LATEST);
   }
 
   #[test]

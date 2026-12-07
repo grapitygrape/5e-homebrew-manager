@@ -10,7 +10,7 @@
        so the tick is the opposite of the value.
 
   SAVED AS YOU GO. Switches and options write to hbm-config.json as they change,
-  so the next run from Deploy Site picks them up with no save step.
+  and "Apply customizations" applies them straight to the local site preview.
 
   TAURI ONLY. Everything here calls the Rust core, so a plain browser tab gets
   an empty state instead of a page full of failing switches.
@@ -21,13 +21,15 @@
   import View from '#lib/ui/View.svelte';
   import ViewHeader from '#lib/ui/ViewHeader.svelte';
   import Badge from '#lib/ui/Badge.svelte';
-  import Banner from '#lib/ui/Banner.svelte';
+  import Banner, { type BannerState } from '#lib/ui/Banner.svelte';
   import Button from '#lib/ui/Button.svelte';
   import RowCard from '#lib/ui/RowCard.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
+  import SiteCompatibilityBanner from '#lib/components/SiteCompatibilityBanner.svelte';
   import { errorText } from '#lib/util.ts';
+  import { deployRun, startPipelineRun } from '#lib/state/deploy-run.svelte.ts';
   import {
     labelProblem,
     moduleCards,
@@ -36,9 +38,12 @@
   import {
     isTauri,
     getCapabilities,
+    getReposOverview,
     checkDeployModules,
     listDeployModules,
     setDeployModule,
+    switch5eToSupported,
+    type ReposOverview,
     type ModuleCheck,
     type DeployModule,
     type DeployModuleOption,
@@ -47,16 +52,20 @@
 
   let desktop = $state(false);
   let modules = $state<DeployModule[]>([]);
+  let overview = $state<ReposOverview | null>(null);
   let loadError = $state<string | null>(null);
-  let banner = $state<string | null>(null);
+  let banner = $state<BannerState | null>(null);
   let checks = $state<Record<string, ModuleCheck>>({});
   let checkError = $state<string | null>(null);
   let checking = $state(false);
+  let switching = $state(false);
 
   const isMenus = (module: DeployModule) => module.options.some((o) => o.group);
 
   const cards = $derived(moduleCards(modules.filter((m) => !isMenus(m))));
   const menuModules = $derived(modules.filter(isMenus));
+  const siteRepo = $derived(overview?.repos.find((r) => r.id === '5e') ?? null);
+  const busy = $derived(!!deployRun.busy || switching);
 
   async function loadModules() {
     loadError = null;
@@ -64,6 +73,14 @@
       modules = await listDeployModules();
     } catch (err) {
       loadError = errorText(err);
+    }
+  }
+
+  async function loadOverview() {
+    try {
+      overview = await getReposOverview();
+    } catch {
+      // Non-fatal: compatibility banner only renders when overview is loaded.
     }
   }
 
@@ -77,6 +94,48 @@
       checkError = errorText(err);
     } finally {
       checking = false;
+    }
+  }
+
+  async function applyNow() {
+    banner = null;
+    const summary = await startPipelineRun({
+      action: 'local',
+      label: 'Apply customizations',
+      dryRun: false,
+      keepLog: false,
+      prepareSteps: [],
+      publishSteps: [],
+    });
+    if (summary?.ok) {
+      banner = {
+        tone: 'ok',
+        text: 'Customizations applied to the local site preview. Open Deploy Site when ready to publish.',
+      };
+    } else if (deployRun.banner) {
+      banner = deployRun.banner;
+    }
+    await loadChecks();
+  }
+
+  async function switchToSupported() {
+    switching = true;
+    banner = null;
+    try {
+      overview = await switch5eToSupported();
+      const label = overview.supportedSite?.tag ?? 'the supported version';
+      banner = {
+        tone: 'ok',
+        text: `5e is now at supported ${label} with your customizations applied to the local preview.`,
+      };
+      await loadChecks();
+    } catch (err) {
+      banner = {
+        tone: 'error',
+        text: `Couldn't switch 5e: ${errorText(err)}`,
+      };
+    } finally {
+      switching = false;
     }
   }
 
@@ -95,7 +154,10 @@
       }
       await loadChecks();
     } catch (err) {
-      banner = `Couldn't save ${module.title}: ${errorText(err)}`;
+      banner = {
+        tone: 'error',
+        text: `Couldn't save ${module.title}: ${errorText(err)}`,
+      };
     }
   }
 
@@ -112,7 +174,10 @@
   ) {
     const problem = labelProblem(input.value);
     if (problem) {
-      banner = `${opt.label} wasn't saved. ${problem}`;
+      banner = {
+        tone: 'error',
+        text: `${opt.label} wasn't saved. ${problem}`,
+      };
       input.value = typeof opt.value === 'string' ? opt.value : '';
       return;
     }
@@ -143,6 +208,7 @@
     if (desktop) {
       void loadModules();
       void loadChecks();
+      void loadOverview();
       return;
     }
     void getCapabilities()
@@ -151,6 +217,7 @@
           desktop = true;
           void loadModules();
           void loadChecks();
+          void loadOverview();
         }
       })
       .catch(() => null);
@@ -265,11 +332,24 @@
 
 <View width="wide">
   <ViewHeader>
-    <h1>Customize Site</h1>
-    <p>
-      Changes save straight away and apply on the next full update or Apply
-      customizations on <a href="/deploy">Deploy Site</a>.
-    </p>
+    <div class="customize-head">
+      <div>
+        <h1>Customize Site</h1>
+        <p>
+          Changes save straight away. Apply them locally below, or run a full
+          update on <a href="/deploy">Deploy Site</a>.
+        </p>
+      </div>
+      {#if desktop && modules.length}
+        <Button
+          variant="primary"
+          disabled={busy}
+          onclick={applyNow}
+        >
+          {deployRun.busy ? `${deployRun.busy}…` : 'Apply customizations'}
+        </Button>
+      {/if}
+    </div>
   </ViewHeader>
 
   {#if !desktop}
@@ -283,14 +363,29 @@
     <EmptyState>Reading customizations…</EmptyState>
   {:else}
     {#if banner}
-      <Banner tone="error" text={banner} ondismiss={() => (banner = null)} />
+      <Banner
+        tone={banner.tone}
+        text={banner.text}
+        ondismiss={() => (banner = null)}
+      />
+    {/if}
+
+    {#if overview}
+      <SiteCompatibilityBanner
+        supportedSite={overview.supportedSite}
+        compatibility={overview.siteCompatibility}
+        currentVersion={siteRepo?.packageVersion ?? null}
+        {busy}
+        showBehind={false}
+        onSwitch={switchToSupported}
+      />
     {/if}
 
     <!-- A. Modules -->
     <section class="customize-section" aria-labelledby="customize-site-title">
       <div class="section-head">
         <h2 id="customize-site-title">Site</h2>
-        <Button size="small" disabled={checking} onclick={loadChecks}>
+        <Button size="small" disabled={checking || busy} onclick={loadChecks}>
           Recheck
         </Button>
       </div>
@@ -352,6 +447,14 @@
 </View>
 
 <style>
+  .customize-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
   /* ── Shared - Text ──────────────────────────────────────────────────────── */
   .faint-note {
     color: var(--text-faint);

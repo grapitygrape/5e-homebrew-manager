@@ -15,6 +15,7 @@ pub mod new_sources;
 pub mod patch_ops;
 pub mod patch_runner;
 pub mod pipeline;
+pub mod preflight;
 pub mod process;
 pub mod publish;
 pub mod published_guides;
@@ -28,6 +29,7 @@ pub mod setup;
 pub mod shops;
 pub mod site_browser;
 pub mod site_icons;
+pub mod supported;
 #[doc(hidden)]
 pub mod test_util;
 pub mod upstream;

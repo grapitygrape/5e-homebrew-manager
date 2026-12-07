@@ -94,6 +94,7 @@ export async function reviewRelease(): Promise<ReleaseReview> {
     settle(readGuideLists()),
     settle(getCollisions(true).then((r) => ({ errors: r.totals.errors }))),
   ]);
+  const siteRepo = overview?.repos.find((r) => r.id === '5e') ?? null;
   const checks = judgeRelease({
     prepare,
     published,
@@ -104,6 +105,9 @@ export async function reviewRelease(): Promise<ReleaseReview> {
     guideLists,
     collisions,
     schemaSync: overview?.schemaSync ?? null,
+    siteCompatibility: overview?.siteCompatibility,
+    supportedSite: overview?.supportedSite ?? null,
+    siteVersion: siteRepo?.packageVersion ?? siteRepo?.exactTag ?? null,
   });
   return { prepare, published, unpublished, checks };
 }

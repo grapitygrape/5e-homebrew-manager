@@ -4,21 +4,25 @@
 
 use crate::config::{
   config_file_path, read_raw_config, resolve_paths, slash_path, RepoLockEntry, ResolvedPaths,
-  IGNORED_HOMEBREW,
+  IGNORED_HOMEBREW, SITE_MODE_PINNED, SITE_MODE_SUPPORTED,
 };
 use crate::deploy_scripts::{load_scripts, scripts_dir};
+use crate::image_sources;
 use crate::modules::{load_modules, modules_dir, DeployModule, ModuleCheck};
 use crate::new_sources::{self, block_new_sources, KNOWN_SOURCES_FILE};
-use crate::image_sources;
 use crate::patch_runner;
 use crate::process;
 use crate::publish;
 use crate::repos::{
-  anchor_homebrew_inner, commit_timestamp_and_date, ensure_full_history, ensure_on_branch,
-  git_capture, git_cmd, git_run, sync_utils_to_5e_inner,
+  anchor_homebrew_inner, checkout_5e_supported, commit_timestamp_and_date, ensure_full_history,
+  ensure_on_branch, fetch_5e_supported_ref, git_capture, git_cmd, git_has_commit, git_run,
+  package_version, sync_utils_to_5e_inner,
 };
 use crate::run_history::deploy_image_repos;
 use crate::runtime::{current_event_sink, emit_with, EventSink};
+use crate::supported::{
+  assess_site_compatibility, commits_match, load_supported_site, SupportedSite,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -326,18 +330,34 @@ struct HomebrewSnapshot {
   not_used_set: HashSet<String>,
 }
 
-/// The 5e commit Prepare is about to build: the pin when 5e is locked, else
-/// its upstream (just fetched), else HEAD.
-fn target_5e_rev(repo_5e: &Path, lock_5e: &RepoLockEntry) -> String {
-  if lock_5e.locked {
-    if let Some(pin) = &lock_5e.pinned_commit {
-      return pin.clone();
+/// The 5e commit Prepare is about to build: the pin when locked, the app-supported
+/// commit/tag when in supported mode, else upstream (`@{u}`), else `HEAD`.
+fn target_5e_rev(repo_5e: &Path, lock_5e: &RepoLockEntry, supported: Option<&SupportedSite>) -> String {
+  match lock_5e.effective_mode("5e") {
+    SITE_MODE_PINNED => {
+      if let Some(pin) = &lock_5e.pinned_commit {
+        return pin.clone();
+      }
+      "HEAD".to_string()
     }
-  }
-  if git_capture(repo_5e, &["rev-parse", "--verify", "--quiet", "@{u}"]).is_some() {
-    "@{u}".to_string()
-  } else {
-    "HEAD".to_string()
+    SITE_MODE_SUPPORTED => {
+      if let Some(sup) = supported {
+        if git_has_commit(repo_5e, &sup.commit) {
+          return sup.commit.clone();
+        }
+        if git_has_commit(repo_5e, &sup.tag) {
+          return sup.tag.clone();
+        }
+      }
+      "HEAD".to_string()
+    }
+    _ => {
+      if git_has_commit(repo_5e, "@{u}") {
+        "@{u}".to_string()
+      } else {
+        "HEAD".to_string()
+      }
+    }
   }
 }
 
@@ -345,21 +365,33 @@ fn preflight_check(
   paths: &ResolvedPaths,
   lock_5e: &RepoLockEntry,
   lock_utils: &RepoLockEntry,
+  supported: Option<&SupportedSite>,
   dry_run: bool,
   logger: &mut Logger,
 ) {
   logger.phase("repos");
   logger.step("Step 1: Pre-flight Check");
 
-  let fetch_5e = !lock_5e.locked;
+  let mode_5e = lock_5e.effective_mode("5e");
   let fetch_utils = lock_utils.follow_5e_package_json && !dry_run && paths.repo_utils.join(".git").exists();
-  let (behind_5e, dirty_count, utils_fetch_err) = std::thread::scope(|scope| {
-    let h_5e = scope.spawn(|| {
-      if fetch_5e {
-        let _ = git_run(&paths.repo_5e, &["fetch", "--quiet"]);
-        git_capture(&paths.repo_5e, &["rev-list", "--count", "HEAD..@{u}"])
-      } else {
-        None
+  let (behind_5e, supported_fetch_err, dirty_count, utils_fetch_err) = std::thread::scope(|scope| {
+    let h_5e = scope.spawn(|| -> (Option<String>, Option<String>) {
+      match mode_5e {
+        SITE_MODE_PINNED => (None, None),
+        SITE_MODE_SUPPORTED => {
+          if let Some(sup) = supported {
+            if !dry_run && !git_has_commit(&paths.repo_5e, &sup.commit) && !git_has_commit(&paths.repo_5e, &sup.tag) {
+              if let Err(e) = fetch_5e_supported_ref(&paths.repo_5e, sup) {
+                return (None, Some(e));
+              }
+            }
+          }
+          (None, None)
+        }
+        _ => {
+          let _ = git_run(&paths.repo_5e, &["fetch", "--quiet"]);
+          (git_capture(&paths.repo_5e, &["rev-list", "--count", "HEAD..@{u}"]), None)
+        }
       }
     });
     let h_utils = scope.spawn(|| {
@@ -372,21 +404,45 @@ fn preflight_check(
     let dirty = git_capture(&paths.repo_5e, &["status", "--porcelain", "--untracked-files=no"])
       .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
       .unwrap_or(0);
-    (
-      h_5e.join().ok().flatten(),
-      dirty,
-      h_utils.join().ok().flatten(),
-    )
+    let (behind, sup_err) = h_5e.join().unwrap_or((None, None));
+    (behind, sup_err, dirty, h_utils.join().ok().flatten())
   });
 
-  if lock_5e.locked {
-    logger.info(format!(
-      "🔒 5e is LOCKED at {} ({}) — upstream git pull will be skipped.",
-      lock_5e.pinned_ref.as_deref().unwrap_or("current"),
-      lock_5e.pinned_commit.as_deref().unwrap_or("HEAD")
-    ));
-  } else if let Some(behind) = behind_5e {
-    logger.info(format!("5e fast-forwards cleanly ({behind} commit(s) behind upstream)"));
+  match mode_5e {
+    SITE_MODE_PINNED => {
+      logger.info(format!(
+        "🔒 5e is LOCKED at {} ({}) — upstream git pull will be skipped.",
+        lock_5e.pinned_ref.as_deref().unwrap_or("current"),
+        lock_5e.pinned_commit.as_deref().unwrap_or("HEAD")
+      ));
+    }
+    SITE_MODE_SUPPORTED => {
+      if let Some(sup) = supported {
+        let head = git_capture(&paths.repo_5e, &["rev-parse", "HEAD"]).unwrap_or_default();
+        if !head.is_empty() && commits_match(&head, &sup.commit) {
+          logger.info(format!("5e is already at app-supported {}.", sup.tag));
+        } else {
+          let cur = package_version(&paths.repo_5e)
+            .map(|v| format!("v{v}"))
+            .unwrap_or_else(|| "current checkout".to_string());
+          logger.info(format!(
+            "5e tracks app-supported {} (currently {cur}).",
+            sup.tag
+          ));
+        }
+      } else {
+        logger.warn("Supported 5etools manifest (customizer/upstream.json) not found; keeping 5e at current commit.");
+      }
+      if let Some(e) = supported_fetch_err {
+        logger.warn(format!("Could not pre-fetch supported 5e ref: {e}"));
+      }
+    }
+    _ => {
+      logger.info("5e is in Latest (advanced) mode — pulling upstream HEAD.");
+      if let Some(behind) = behind_5e {
+        logger.info(format!("5e fast-forwards cleanly ({behind} commit(s) behind upstream)"));
+      }
+    }
   }
   if dirty_count > 0 {
     logger.info(format!("{dirty_count} modified tracked file(s) in 5e will be reset."));
@@ -406,6 +462,7 @@ fn sync_external_repos(
   lock_5e: &RepoLockEntry,
   lock_brew: &RepoLockEntry,
   lock_img: &RepoLockEntry,
+  supported: Option<&SupportedSite>,
   dry_run: bool,
   logger: &mut Logger,
 ) -> Result<(), String> {
@@ -415,7 +472,7 @@ fn sync_external_repos(
     let h_brew = scope.spawn(|| -> Result<Vec<SyncLog>, String> {
       let mut out = Vec::new();
       if lock_brew.follow_5e_date && paths.repo_homebrew.join(".git").exists() {
-        let rev = target_5e_rev(&paths.repo_5e, lock_5e);
+        let rev = target_5e_rev(&paths.repo_5e, lock_5e, supported);
         let (ts, date) = commit_timestamp_and_date(&paths.repo_5e, &rev)
           .ok_or_else(|| format!("Couldn't read the date of 5e's {rev}"))?;
         if dry_run {
@@ -561,48 +618,77 @@ fn reset_and_pull_5e(
   paths: &ResolvedPaths,
   lock_5e: &RepoLockEntry,
   lock_utils: &RepoLockEntry,
+  supported: Option<&SupportedSite>,
   dry_run: bool,
   logger: &mut Logger,
 ) -> Result<(), String> {
   logger.phase("reset");
   logger.step("Step 4 & 5: Resetting & Updating 5e Checkout");
+  let mode_5e = lock_5e.effective_mode("5e");
   if !dry_run {
     git_run(&paths.repo_5e, &["checkout", "--", "."])?;
     let excludes = clean_excludes(&paths.repo_5e, &[&paths.repo_images, &paths.repo_img]);
     let mut clean_args = vec!["clean", "-fd"];
     clean_args.extend(excludes.iter().map(String::as_str));
     let _ = git_run(&paths.repo_5e, &clean_args);
-    if lock_5e.locked {
-      if let Some(pin) = &lock_5e.pinned_commit {
-        let current = git_capture(&paths.repo_5e, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
-        if !current.starts_with(pin) && !pin.starts_with(&current) {
-          ensure_full_history(&paths.repo_5e)?;
-          git_run(&paths.repo_5e, &["checkout", pin])?;
-          logger.info(format!("Checked out locked 5e commit {pin}"));
-        } else {
-          logger.info(format!("🔒 Kept 5e at locked commit {current}"));
+
+    match mode_5e {
+      SITE_MODE_PINNED => {
+        if let Some(pin) = &lock_5e.pinned_commit {
+          let current = git_capture(&paths.repo_5e, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+          if !commits_match(&current, pin) {
+            ensure_full_history(&paths.repo_5e)?;
+            git_run(&paths.repo_5e, &["checkout", pin])?;
+            logger.info(format!("Checked out locked 5e commit {pin}"));
+          } else {
+            logger.info(format!("🔒 Kept 5e at locked commit {current}"));
+          }
         }
       }
-    } else {
-      // A rollback or a lock leaves 5e on a bare commit, which can't pull.
-      ensure_on_branch(&paths.repo_5e)?;
-      let mut pull_cmd = git_cmd(&paths.repo_5e, &["pull", "--ff-only"]);
-      pull_cmd.env("HBM_NO_PUBLISH", "1");
-      let pulled = pull_cmd.output().map_err(|e| e.to_string())?;
-      if !pulled.status.success() {
-        return Err(format!(
-          "git pull --ff-only failed in 5e: {}",
-          String::from_utf8_lossy(&pulled.stderr)
-        ));
+      SITE_MODE_SUPPORTED => {
+        if let Some(sup) = supported {
+          let msg = checkout_5e_supported(&paths.repo_5e, sup)?;
+          logger.info(msg);
+        } else {
+          logger.warn("No supported 5etools manifest found; kept 5e at its current commit.");
+        }
       }
-      logger.info("Pulled latest 5e.");
+      _ => {
+        // A rollback, supported checkout, or lock leaves 5e on a bare commit, which can't pull.
+        ensure_on_branch(&paths.repo_5e)?;
+        let mut pull_cmd = git_cmd(&paths.repo_5e, &["pull", "--ff-only"]);
+        pull_cmd.env("HBM_NO_PUBLISH", "1");
+        let pulled = pull_cmd.output().map_err(|e| e.to_string())?;
+        if !pulled.status.success() {
+          return Err(format!(
+            "git pull --ff-only failed in 5e: {}",
+            String::from_utf8_lossy(&pulled.stderr)
+          ));
+        }
+        logger.info("Pulled latest 5e.");
+        if let Some(sup) = supported {
+          let head = git_capture(&paths.repo_5e, &["rev-parse", "HEAD"]);
+          let ver = package_version(&paths.repo_5e);
+          if assess_site_compatibility(head.as_deref(), ver.as_deref(), Some(sup)) == "ahead" {
+            logger.warn(format!(
+              "5e (v{}) is newer than the app-supported version ({}). Customizations may fail or need an app update.",
+              ver.as_deref().unwrap_or("?"),
+              sup.tag
+            ));
+          }
+        }
+      }
     }
   } else {
-    logger.info(if lock_5e.locked {
-      "[dry-run] Would reset 5e working tree and stay at locked commit"
-    } else {
-      "[dry-run] Would reset 5e working tree and run git pull --ff-only"
-    });
+    let msg = match mode_5e {
+      SITE_MODE_PINNED => "[dry-run] Would reset 5e working tree and stay at locked commit".to_string(),
+      SITE_MODE_SUPPORTED => match supported {
+        Some(sup) => format!("[dry-run] Would reset 5e working tree and check out app-supported {}", sup.tag),
+        None => "[dry-run] Would reset 5e working tree and keep current commit".to_string(),
+      },
+      _ => "[dry-run] Would reset 5e working tree and run git pull --ff-only".to_string(),
+    };
+    logger.info(msg);
   }
 
   // Sync 5etools-utils if follow_5e_package_json is enabled. Brew schemas
@@ -701,15 +787,16 @@ fn prepare_inner(
   let lock_brew = paths.repos.get("5e-homebrew").cloned().unwrap_or_default();
   let lock_img = paths.repos.get("5e-img").cloned().unwrap_or_default();
   let lock_utils = paths.repos.get("5etools-utils").cloned().unwrap_or_default();
+  let supported = load_supported_site();
 
-  preflight_check(paths, &lock_5e, &lock_utils, dry_run, logger);
-  sync_external_repos(paths, &lock_5e, &lock_brew, &lock_img, dry_run, logger)?;
+  preflight_check(paths, &lock_5e, &lock_utils, supported.as_ref(), dry_run, logger);
+  sync_external_repos(paths, &lock_5e, &lock_brew, &lock_img, supported.as_ref(), dry_run, logger)?;
   let snap = refresh_homebrew_files(paths, dry_run, logger);
 
   // The checkout below resets homebrew/index.json to the site's empty one.
   // Until Step 6 writes the new index, this keeps ours safe from a failed run.
   let mut index_guard = KeepFile::new(&snap.index_path, !dry_run);
-  reset_and_pull_5e(paths, &lock_5e, &lock_utils, dry_run, logger)?;
+  reset_and_pull_5e(paths, &lock_5e, &lock_utils, supported.as_ref(), dry_run, logger)?;
 
   // Step 5c: Hide sources the pulls above added to the site
   logger.phase("block");
@@ -771,6 +858,33 @@ fn to_json_pretty_tabs(value: &Value) -> Result<String, String> {
   String::from_utf8(buf).map_err(|e| e.to_string())
 }
 
+/// Apply enabled customizations, image sources, and service worker rebuild to local 5e/.
+pub(crate) fn apply_local_customizations(
+  paths: &ResolvedPaths,
+  modules: &[DeployModule],
+  dry_run: bool,
+  logger: &mut Logger,
+) -> Result<patch_runner::ModulesOutcome, String> {
+  logger.step("Applying Customizations");
+  patch_runner::build_module_packages(&paths.data_dir, modules, dry_run, logger)?;
+  if !dry_run {
+    patch_runner::restore_module_targets(&paths.repo_5e, &paths.data_dir, modules, logger)?;
+  }
+  let applied = patch_runner::apply_modules(&paths.repo_5e, &paths.data_dir, modules, dry_run, logger)?;
+  image_sources::apply_image_sources(paths, dry_run, logger);
+  logger.step("Building Service Worker (sw.js)");
+  rebuild_sw_inner(&paths.repo_5e, dry_run, logger)?;
+  Ok(applied)
+}
+
+/// Silently re-apply enabled customizations and rebuild sw.js after switching 5e's commit.
+pub(crate) fn reapply_local_customizations(paths: &ResolvedPaths) -> Result<(), String> {
+  let config = read_raw_config();
+  let modules = load_modules(&modules_dir(), &config)?;
+  let mut logger = Logger::new(None);
+  apply_local_customizations(paths, &modules, false, &mut logger).map(|_| ())
+}
+
 pub async fn run_pipeline(
   action: String,
   dry_run: bool,
@@ -797,17 +911,9 @@ pub async fn run_pipeline(
         let modules = modules_res?;
         match action_bg.as_str() {
           "local" => {
-            logger.step("Applying Customizations");
-            patch_runner::build_module_packages(&paths.data_dir, &modules, dry_run, &mut logger)?;
-            if !dry_run {
-              patch_runner::restore_module_targets(&paths.repo_5e, &paths.data_dir, &modules, &mut logger)?;
-            }
-            let applied = patch_runner::apply_modules(&paths.repo_5e, &paths.data_dir, &modules, dry_run, &mut logger)?;
+            let applied = apply_local_customizations(&paths, &modules, dry_run, &mut logger)?;
             prepared.applied = applied.applied;
             prepared.skipped = applied.skipped;
-            image_sources::apply_image_sources(&paths, dry_run, &mut logger);
-            logger.step("Building Service Worker (sw.js)");
-            rebuild_sw_inner(&paths.repo_5e, dry_run, &mut logger)?;
             if !dry_run {
               logger.step("Not Published Yet");
               logger.info("Customizations are applied to the local site only. Press Publish to release them.");

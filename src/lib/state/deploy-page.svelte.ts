@@ -18,6 +18,7 @@ import {
   type ReleaseReview,
 } from '#lib/api/release.ts';
 import {
+  effectiveSiteMode,
   isTauri,
   getCapabilities,
   getReposOverview,
@@ -29,7 +30,9 @@ import {
   saveDeployScript,
   deleteDeployScript,
   rollBackToPublished,
+  switch5eToSupported,
   type ReposOverview,
+  type RepoUpdateMode,
   type PipelineAction,
   type PipelineSummary,
   type DeployModule,
@@ -101,6 +104,17 @@ export class DeployPage {
   deployFolders = $derived(this.overview?.siteDeployFolders.join(', ') ?? '');
   canPublish = $derived(
     !!this.overview?.siteDeployFolders.length || this.enabledScripts.length > 0,
+  );
+
+  siteRepo = $derived(
+    this.overview?.repos.find((r) => r.id === '5e') ?? null,
+  );
+  supportedSite = $derived(this.overview?.supportedSite ?? null);
+  siteCompatibility = $derived(
+    this.overview?.siteCompatibility ?? 'unknown',
+  );
+  siteMode = $derived<RepoUpdateMode>(
+    this.siteRepo ? effectiveSiteMode(this.siteRepo.lock) : 'supported',
   );
 
   // Named in the prepare steps so it's clear which repos won't move.
@@ -325,6 +339,27 @@ export class DeployPage {
   publish = async () => {
     if (!this.confirmed('publish')) return;
     await this.run('publish', 'Publish');
+  };
+
+  switchToSupported = async () => {
+    const label = this.supportedSite?.tag ?? 'the supported version';
+    deployRun.busy = `Switch 5e to ${label}`;
+    this.banner = null;
+    try {
+      this.overview = await switch5eToSupported();
+      this.banner = {
+        tone: 'ok',
+        text: `5e is now at supported ${label} with your customizations applied to the local preview.`,
+      };
+    } catch (err) {
+      this.banner = {
+        tone: 'error',
+        text: `Switch 5e to supported failed: ${errorText(err)}`,
+      };
+    } finally {
+      deployRun.busy = null;
+    }
+    await this.loadReview();
   };
 
   rollBack = async () => {

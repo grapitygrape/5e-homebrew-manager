@@ -1,7 +1,7 @@
 <!--
   RepoCard — one git repository status card in `/sources`, including drift
   warning + rollback, commit/remote/working-tree facts, ref switcher, and lock
-  controls.
+  or update-mode controls.
 -->
 <script lang="ts">
   import Badge from '#lib/ui/Badge.svelte';
@@ -10,7 +10,11 @@
   import Card from '#lib/ui/Card.svelte';
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
-  import type { RepoStatus } from '#lib/api/index.ts';
+  import {
+    effectiveSiteMode,
+    type RepoStatus,
+    type RepoUpdateMode,
+  } from '#lib/api/index.ts';
   import {
     formatGitDateTime,
     formatGitDay,
@@ -24,6 +28,13 @@
   }
 
   let { repo, page }: Props = $props();
+
+  const isSite = $derived(repo.id === '5e');
+  const siteMode = $derived<RepoUpdateMode>(effectiveSiteMode(repo.lock));
+  const supportedTag = $derived(
+    page.supportedSite?.tag ||
+      (page.supportedSite?.version ? `v${page.supportedSite.version}` : null),
+  );
 </script>
 
 <Card class="repo-card">
@@ -60,6 +71,24 @@
           : 'The checkout has moved off its locked commit.'}
       >
         Locked at {repo.lock.pinnedCommit ?? '?'}
+      </Badge>
+    {:else if isSite && siteMode === 'supported'}
+      <Badge
+        variant={page.siteCompatibility === 'ahead'
+          ? 'warning'
+          : page.siteCompatibility === 'supported'
+            ? 'positive'
+            : undefined}
+        title="Prepare keeps 5e at the version bundled with this app release."
+      >
+        Supported{supportedTag ? ` (${supportedTag})` : ''}
+      </Badge>
+    {:else if isSite && siteMode === 'latest'}
+      <Badge
+        variant={page.siteCompatibility === 'ahead' ? 'warning' : undefined}
+        title="Prepare pulls upstream HEAD even if newer than this app supports."
+      >
+        Latest (advanced)
       </Badge>
     {:else}
       <Badge>Unlocked</Badge>
@@ -174,13 +203,36 @@
           Match 5e's commit date on Prepare
         </label>
       {/if}
-      <Button
-        variant={repo.lock.locked ? 'text' : 'outlined'}
-        disabled={!!page.busy}
-        onclick={() => page.toggleLock(repo)}
-      >
-        {repo.lock.locked ? 'Unlock' : 'Lock at current'}
-      </Button>
+
+      {#if isSite}
+        <label class="mode-picker">
+          <span>Update mode</span>
+          <SelectInput
+            aria-label="Update mode for {repo.label}"
+            value={siteMode}
+            disabled={!!page.busy}
+            onchange={(e) =>
+              page.setSiteMode(
+                repo,
+                e.currentTarget.value as RepoUpdateMode,
+              )}
+          >
+            <option value="supported">
+              Supported{supportedTag ? ` (${supportedTag})` : ''}
+            </option>
+            <option value="pinned">Pinned at current</option>
+            <option value="latest">Latest upstream (advanced)</option>
+          </SelectInput>
+        </label>
+      {:else}
+        <Button
+          variant={repo.lock.locked ? 'text' : 'outlined'}
+          disabled={!!page.busy}
+          onclick={() => page.toggleLock(repo)}
+        >
+          {repo.lock.locked ? 'Unlock' : 'Lock at current'}
+        </Button>
+      {/if}
     </div>
   {/if}
 </Card>
@@ -248,8 +300,17 @@
     border-block-start: 1px solid var(--border);
   }
 
-  .repo-card-foot > :global(.button) {
+  .repo-card-foot > :global(.button),
+  .mode-picker {
     margin-inline-start: auto;
+  }
+
+  .mode-picker {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
   }
 
   .ref-switcher {

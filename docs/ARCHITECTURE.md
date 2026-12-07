@@ -1,7 +1,8 @@
 # Architecture
 
 Overview of how 5e Homebrew Manager is structured across the Svelte 5 frontend,
-pure TypeScript engine, Rust/Tauri desktop backend, and companion packages.
+pure TypeScript engine, shared Rust core (`hm-core`), headless/desktop shells,
+and companion packages.
 
 For the Foundry VTT SSE bridge design, see [`docs/FOUNDRY-BRIDGE.md`](./FOUNDRY-BRIDGE.md).
 
@@ -9,22 +10,21 @@ For the Foundry VTT SSE bridge design, see [`docs/FOUNDRY-BRIDGE.md`](./FOUNDRY-
 
 ## 1. Dual runtime
 
-The SvelteKit config in `vite.config.ts` builds the same SvelteKit 3 + Svelte 5 codebase in two modes:
+The SvelteKit config in `vite.config.ts` builds the same SvelteKit 3 + Svelte 5 codebase in two modes, both backed by the same Rust core (`crates/hm-core/`):
 
-- **Desktop app (`npm run tauri:build` / `npm run tauri:dev`, primary):**
+- **Docker / Web mode (`npm run dev:web` / `npm run build` + `server.mjs`):**
+  `@sveltejs/adapter-node` frontend talking to the headless `hm-backend` Rust
+  process (`crates/hm-backend/`) over local RPC/SSE (`127.0.0.1:5059`). Runs all
+  views plus three embedded servers:
+  - **`:5050`** — candidate preview server for the prepared site, with live
+    item-price overrides and an injected GM toolbar (`site_browser.rs`).
+  - **`:5051`** — Foundry VTT SSE bridge, allowlisted to _Settings → Foundry installs_.
+  - **`:8080`** — read-only live published site server (`/data/site` + direct
+    `/img` and `/homebrew-img` mounts).
+  `hm-backend` also supports one-shot CLI pipeline runs (`hm-backend run <prepare|local|publish|full> [--dry-run]`), used by maintainer scripts.
+- **Desktop app (`npm run tauri:build` / `npm run tauri:dev`):**
   `@sveltejs/adapter-static` SPA hosted in Tauri v2 (`src-tauri/`). Views call
-  `src/lib/api/*`, which dispatches to Tauri commands and local filesystem I/O
-  (`src-tauri/src/`). Two embedded Axum servers run inside the desktop process:
-  - **`:5050`** (`server.rs`) — local preview server for the prepared 5etools
-    site, with live item-price overrides and an injected site-browser toolbar
-    (`site_browser.rs`).
-  - **`:5051`** (`foundry.rs`) — Foundry VTT SSE bridge, allowlisted to
-    _Settings → Foundry installs_.
-- **Web mode (`npm run dev` / `npm run build`):** `@sveltejs/adapter-node` with
-  SvelteKit server routes under `src/routes/api/*` and a Node Foundry bridge
-  (`src/lib/server/foundry-bridge.ts`). Covers the homebrew, content, and
-  Foundry views over LAN; desktop-only views (`/deploy`, `/customize`,
-  `/sources`, `/setup`) require Tauri.
+  `src/lib/api/*`, which dispatches directly to Tauri commands wrapping `hm-core`.
 
 ## 2. TypeScript layers (`src/`)
 
@@ -57,43 +57,52 @@ routes/ (Svelte 5 UI) -> lib/api/ (Tauri or HTTP) -> lib/services/ -> lib/data/ 
   Customize Site (`/customize`), Deploy Site (`/deploy`), Source Data
   (`/sources`), Settings (`/settings`), and First-Run Setup (`/setup`).
 
-## 3. Rust desktop backend (`src-tauri/src/`)
+## 3. Shared Rust core (`crates/hm-core/`) & shells
+
+`crates/hm-core/` holds all Tauri-free backend logic; `crates/hm-backend/`
+(Axum HTTP/SSE daemon + CLI runner) and `src-tauri/` (Tauri v2 commands) are
+thin wrappers over it.
 
 - **`config.rs` & `data_folder.rs`** — resolves `hbm-config.json`
-  (`HBM_CONFIG_PATH` → app data dir → repo root) and manages the sibling data
-  folder (`fonts/`, `scripts/`, `content/`, `.env`).
-- **`repos.rs`** — git inspection, fetching, locking, and checkout management
-  for the configured 5etools/homebrew/utils/image repositories.
-- **`modules.rs`** — loads and validates `deploy-modules/*/module.json`
-  manifests and user module settings.
-- **`pipeline.rs` & `new_sources.rs`** — Prepare / Review / Publish pipeline:
-  repo sync, auto-blocking newly added upstream sources (`known-sources.json`),
-  applying enabled deploy modules, rebuilding the service worker, checking
-  upstream script symbols, and publishing via robocopy + user deploy scripts.
+  (`HBM_CONFIG_PATH` → app data dir → repo root), repo update modes (`supported`,
+  `pinned`, `latest`), and the sibling data folder (`fonts/`, `scripts/`,
+  `content/`, `.env`).
+- **`supported.rs` & `runtime.rs`** — resolves bundled resources across dev,
+  portable, and Docker layouts and reads `customizer/upstream.json` as the single
+  source of truth for the supported 5etools version and compatibility status.
+- **`repos.rs` & `upstream.rs`** — git inspection, shallow-friendly checkout of
+  the supported `5e` tag/commit, locking, and upstream update checks.
+- **`modules.rs` & `patch_runner.rs`** — loads and applies `deploy-modules/*/module.json`
+  manifests (patches, copies, diffs, npm builds, item prices, module CSS).
+- **`pipeline.rs`, `publish.rs` & `new_sources.rs`** — Prepare / Review / Publish
+  pipeline: repo sync (keeping `5e` on the supported version by default while
+  leaving `5etools-utils` and `5e-homebrew` on latest), auto-blocking newly added
+  upstream sources (`known-sources.json`), applying enabled deploy modules,
+  rebuilding `sw.js`, checking upstream script symbols, and mirroring/publishing.
 - **`item_prices.rs`** — applies item price overrides to served/deployed JSON
   (kept in sync with `src/lib/engine/item-prices.ts` via shared fixtures).
-- **`server.rs` & `site_browser.rs`** — local preview Axum server (`:5050`)
-  and embedded site-browser bridge (send to Foundry, quick blocklist).
-- **`foundry.rs`** — embedded Foundry bridge Axum server (`:5051`) and Tauri
-  commands (`foundry_status`, `foundry_ask`, `foundry_command`).
-- **`fs_cmds.rs` & `setup.rs`** — scoped filesystem commands for the frontend
-  and first-run repository cloning / portable setup import.
+- **`server.rs` & `site_browser.rs`** — embedded Axum servers for preview
+  (`:5050`), live site (`:8080`), and the in-page GM toolbar bridge.
+- **`foundry.rs`** — embedded Foundry bridge Axum server (`:5051`) and bridge
+  command registry.
+- **`fs_cmds.rs` & `setup.rs`** — scoped filesystem commands and first-run
+  repository cloning (cloning `5e` at the supported tag by default) / setup import.
 
 ## 4. Companion directories
 
 - **`deploy-modules/`** — declarative site customizations (`module.json` +
-  scripts/CSS/HTML patches) toggled in _Customize Site_ and bundled into desktop
-  installers.
+  scripts/CSS/HTML patches) toggled in _Customize Site_ and bundled into releases.
 - **`customizer/`** — tooling for maintaining the Reskin theme patch
-  (`upstream.patch` / `patch-deploy/`) against upstream 5etools releases.
+  (`upstream.patch`, `upstream.json`, `patch-deploy/`) against upstream 5etools
+  releases. `upstream.json` is also bundled as the app's supported-version manifest.
 - **`foundry-homebrew-bridge/`** — Foundry VTT companion module installed from
   _Settings_; its pure `scripts/lib/*.js` helpers are unit-tested directly by
   Vitest alongside the manager.
 - **`guides/`** — entity conversion guides and reference docs bundled into the
   app and audited against the 5etools brew schemas by `npm run audit` and
   `npm run guides:enums`.
-- **`scripts/`** — Node CLI utilities (`audit.ts`, `guide-enums.ts`,
-  `upstream-check.ts`, `upstream-update.ts`, `release.ts`).
+- **`scripts/`** — Node CLI utilities (`dev-web.ts`, `site-apply.ts`, `audit.ts`,
+  `guide-enums.ts`, `upstream-check.ts`, `upstream-update.ts`, `release.ts`).
 
 ## 5. Key invariants
 
@@ -103,6 +112,6 @@ routes/ (Svelte 5 UI) -> lib/api/ (Tauri or HTTP) -> lib/services/ -> lib/data/ 
 - **Plain files on disk:** All settings, blocklists, replacement maps, price
   overrides, and module manifests live as human-editable JSON/text files — never
   in an opaque database.
-- **Verification:** `npm run verify` runs `svelte-check`, Vitest, `mimic:check`,
-  guide coverage audit, and guide enum checks; Rust changes are verified with
-  `cargo check` and `cargo test` under `src-tauri/`.
+- **Verification:** `npm run verify` runs bundle checks, `svelte-check`, Vitest,
+  `mimic:check`, guide coverage audit, and guide enum checks; Rust changes are
+  verified with `cargo test -p hm-core -p hm-backend` and `cargo check --workspace`.

@@ -18,6 +18,8 @@ import type {
   ModuleCheck,
   SchemaSyncReport,
   ScriptNameCheck,
+  SiteCompatibility,
+  SupportedSite,
 } from '#lib/tauri-bridge.ts';
 import { plural } from '#lib/util.ts';
 
@@ -50,6 +52,10 @@ export interface ReleaseInput {
   guideLists: Outcome<{ problems: string[] }>;
   collisions: Outcome<{ errors: number }>;
   schemaSync: SchemaSyncReport | null;
+  /** Local 5e checkout compared to the app's bundled supported version. */
+  siteCompatibility?: SiteCompatibility;
+  supportedSite?: SupportedSite | null;
+  siteVersion?: string | null;
 }
 
 /** How pipeline.rs words a skipped allowMissing patch. */
@@ -121,6 +127,49 @@ function moduleLines(input: ReleaseInput): ReleaseCheck {
   };
 }
 
+function siteCompatibilityLine(input: ReleaseInput): ReleaseCheck | null {
+  const { supportedSite, siteCompatibility, siteVersion } = input;
+  if (!supportedSite || !siteCompatibility || siteCompatibility === 'unknown') {
+    return null;
+  }
+  const supportedLabel = supportedSite.tag || `v${supportedSite.version}`;
+  const currentLabel = siteVersion
+    ? `v${siteVersion.replace(/^v/, '')}`
+    : 'your checkout';
+
+  if (siteCompatibility === 'ahead') {
+    return {
+      id: 'site-compatibility',
+      title: '5etools version supported by this app',
+      blocking: true,
+      href: '/sources',
+      state: 'warn',
+      text: `5etools ${currentLabel} is newer than this app supports (${supportedLabel}). Switch 5e back or review the preview carefully before publishing.`,
+      details: [],
+    };
+  }
+  if (siteCompatibility === 'behind') {
+    return {
+      id: 'site-compatibility',
+      title: '5etools version supported by this app',
+      blocking: false,
+      href: '/sources',
+      state: 'info',
+      text: `This app supports 5etools ${supportedLabel} (${currentLabel} is checked out).`,
+      details: [],
+    };
+  }
+  return {
+    id: 'site-compatibility',
+    title: '5etools version supported by this app',
+    blocking: true,
+    href: '/sources',
+    state: 'ok',
+    text: `5etools ${supportedLabel} matches the version this app supports.`,
+    details: [],
+  };
+}
+
 export function judgeRelease(input: ReleaseInput): ReleaseCheck[] {
   const { prepare } = input;
   const out: ReleaseCheck[] = [];
@@ -145,6 +194,9 @@ export function judgeRelease(input: ReleaseInput): ReleaseCheck[] {
           details: prepare.warnings,
         }),
   });
+
+  const compatCheck = siteCompatibilityLine(input);
+  if (compatCheck) out.push(compatCheck);
 
   out.push(moduleLines(input));
 

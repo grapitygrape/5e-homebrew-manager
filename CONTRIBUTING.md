@@ -10,7 +10,7 @@ For user installation and Docker deployment instructions, see [`README.md`](READ
 
 - **Frontend (`src/`):** Svelte 5 (runes), SvelteKit 2 (`@sveltejs/adapter-node` for Docker/web, `@sveltejs/adapter-static` for Tauri desktop), TypeScript, Vite 8, CodeMirror 6.
 - **Shared Rust Core (`crates/hm-core/`):** Tauri-free Rust library powering config, git operations, customization patching, Prepare/Review/Publish pipeline, Foundry VTT bridge (`:5051`), candidate preview server (`:5050`), and live site server (`:8080`).
-- **Headless Backend (`crates/hm-backend/`):** Axum RPC/SSE server wrapping `hm-core`, supervised by [`server.mjs`](server.mjs) in Docker and `npm run dev:web`.
+- **Headless Backend (`crates/hm-backend/`):** Axum RPC/SSE server wrapping `hm-core`, supervised by [`server.mjs`](server.mjs) in Docker and `npm run dev:web`. Also supports one-shot CLI pipeline runs via `hm-backend run <prepare|local|publish>`.
 - **Desktop Shell (`src-tauri/`):** Tauri v2 desktop wrapper around `hm-core`.
 - **Config & State:** Plain human-editable JSON/text files on disk (`hbm-config.json`, `deploy-modules/*/module.json`, `fonts/`, `scripts/`, `content/`). Never store user rules solely in memory or an opaque database.
 
@@ -74,26 +74,29 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build
 
 ## Commands
 
-| Command                                   | What it does                                                                                                                       |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run verify`                          | Runs bundle check, `svelte-check`, Vitest, mimic check, guide audit, and enum check. Run before committing.                        |
-| `npm test`                                | Frontend & engine unit tests (Vitest).                                                                                             |
-| `npm run check`                           | Type-check (`svelte-check`).                                                                                                       |
-| `npm run dev:web`                         | Runs headless `hm-backend` + Vite dev server together.                                                                            |
-| `npm run dev`                             | Runs Vite dev server only.                                                                                                         |
-| `npm run build`                           | Builds the production Node web bundle (`build/`, run via `node server.mjs`).                                                       |
-| `npm run tauri:dev`                       | Runs the Tauri desktop app in dev mode.                                                                                            |
-| `npm run tauri:build`                     | Builds the release desktop exe (`src-tauri\target\release`). There are no installers.                                             |
-| `npm run release`                         | Bumps versions, builds the portable zip, pushes tag (triggering GHCR Docker build), and creates a GitHub Release.                  |
-| `npm run audit`                           | Guide coverage check (fails if any guide is below 100%; accepts `-- --json` or `-- --quiet`). Needs local schema/guides folders.   |
-| `npm run guides:enums`                    | Regenerates generated enum lists in `guides/`.                                                                                     |
-| `npm run scripts:bundle -- --check`       | Verifies bundled injected scripts are up to date.                                                                                  |
-| `npm run upstream:check`                  | Checks for a new upstream site release before updating.                                                                            |
-| `npm run upstream:update`                 | Moves the customizer site and Reskin package to the new release.                                                                   |
-| `npm run format` / `npm run format:check` | Formats or checks formatting with Prettier.                                                                                        |
-| `npm run lint:css`                        | Lints CSS/Svelte styles with Stylelint.                                                                                            |
-| `cargo test -p hm-core -p hm-backend`   | Runs the Rust backend unit tests.                                                                                                  |
-| `cargo check --workspace`                 | Type-checks all Rust crates (`hm-core`, `hm-backend`, `src-tauri`).                                                              |
+| Command                                   | What it does                                                                                                                           |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run verify`                          | Runs bundle check, `svelte-check`, Vitest, mimic check, guide audit, and enum check. Run before committing.                            |
+| `npm test`                                | Frontend & engine unit tests (Vitest).                                                                                                 |
+| `npm run check`                           | Type-check (`svelte-check`).                                                                                                           |
+| `npm run dev:web`                         | Runs headless `hm-backend` + Vite dev server together.                                                                                 |
+| `npm run dev`                             | Runs Vite dev server only.                                                                                                             |
+| `npm run build`                           | Builds the production Node web bundle (`build/`, run via `node server.mjs`).                                                           |
+| `npm run tauri:dev`                       | Runs the Tauri desktop app in dev mode.                                                                                                |
+| `npm run tauri:build`                     | Builds the release desktop exe (`src-tauri\target\release`). There are no installers.                                                  |
+| `npm run release`                         | Bumps versions, builds the portable zip, pushes tag (triggering GHCR Docker build), and creates a GitHub Release.                      |
+| `npm run audit`                           | Guide coverage check (fails if any guide is below 100%; accepts `-- --json` or `-- --quiet`). Needs local schema/guides folders.       |
+| `npm run guides:enums`                    | Regenerates generated enum lists in `guides/`.                                                                                         |
+| `npm run scripts:bundle -- --check`       | Verifies bundled injected scripts are up to date.                                                                                      |
+| `npm run site:apply`                      | Syncs `upstream.patch` if needed, exports Reskin, and applies enabled modules to `5e/` (`--worktree`, `--check`, `--check-pages`).     |
+| `npm run site:publish`                    | Runs preflight checks, then publishes prepared `5e/` to deploy folders and runs post-deploy scripts (`--dry-run`, `--skip-checks`).    |
+| `npm run verify:customizer`               | Runs customizer CSS lint and unit tests.                                                                                               |
+| `npm run upstream:check`                  | Checks for a new upstream site release before updating.                                                                                |
+| `npm run upstream:update`                 | Rebases local `5e-testing`, rebuilds, exports Reskin, refreshes guide enums, and runs Prepare on `5e/` in one step.                    |
+| `npm run format` / `npm run format:check` | Formats or checks formatting with Prettier.                                                                                            |
+| `npm run lint:css`                        | Lints CSS/Svelte styles with Stylelint.                                                                                                |
+| `cargo test -p hm-core -p hm-backend`     | Runs the Rust backend unit tests.                                                                                                      |
+| `cargo check --workspace`                 | Type-checks all Rust crates (`hm-core`, `hm-backend`, `src-tauri`).                                                                    |
 
 ---
 
@@ -126,9 +129,21 @@ docs/                  Architecture, deployment, and design notes.
 
 ---
 
-## Upstream Site Updates (Maintainers)
+## Upstream Site Updates & Site Customizations (Maintainers)
 
-Before preparing a new upstream site release:
+The app bundles `customizer/upstream.json` as the single source of truth for the supported 5etools site version. By default, consumers' `5e` checkouts track that supported version (while `5etools-utils` and `5e-homebrew` stay free to track latest for homebrew validation).
+
+### Day-to-day Reskin / Deploy Module Iteration
+
+```powershell
+npm run site:apply                 # sync patch if needed, export, apply to 5e/
+npm run site:apply -- --worktree   # fast WIP preview with uncommitted 5e-testing edits
+npm run site:apply -- --check      # also run customizer CSS lint + unit tests (`--check-pages` for Chrome)
+npm run site:apply -- --prepare    # full Prepare (sync 5e + homebrew + modules + sw.js)
+npm run site:publish               # preflight checks + publish prepared 5e/ (--dry-run, --skip-checks)
+```
+
+### Updating to a New 5etools Release
 
 1. **`npm run upstream:check`** runs Review's checks against the new upstream versions without touching your checkouts, plus checks Review can't run:
    - hand-typed guide lists missing values the schemas gained,
@@ -138,12 +153,12 @@ Before preparing a new upstream site release:
 
    Use `--site-ref=` / `--utils-ref=` to check a particular release, or `--no-fetch` to skip fetching. With `--if-new`, it prints nothing unless there is a new release (useful for scheduled checks).
 
-2. **`npm run upstream:update`** moves the customizer site and the Reskin package to the new release when no manual merge is needed:
-   - Stops before changing anything if the site has uncommitted changes or if a source file needs a manual merge.
-   - Rebases the site, builds it (taking upstream's side on generated-file conflicts and regenerating them), commits, saves `customizer/upstream.patch`, exports `customizer/patch-deploy`, and verifies it applies.
-   - Pushes the site to its `origin` (pass `--no-push` to keep changes local).
+2. **`npm run upstream:update`** moves the local customizer site (`5e-testing`), Reskin package, guide enums, and local `5e` candidate to the new release in one command:
+   - Stops before changing anything if `5e-testing` has uncommitted changes or if a source file needs a manual merge.
+   - Rebases `5e-testing` locally (pass `--push` only if you want to push it), builds it (taking upstream's side on generated-file conflicts and regenerating them), commits locally, saves `customizer/upstream.patch` & `customizer/upstream.json`, exports `customizer/patch-deploy/` from that patch, and verifies it applies.
+   - Refreshes generated guide enum lists (skip with `--no-enums`) and runs **Prepare** on `5e/` via `hm-backend` (skip with `--no-prepare`).
 
-3. Fix anything `upstream:check` still reports, then run **Prepare** in the app.
+3. Preview `:5050` / **Review** in the app, fix anything `upstream:check` still reports, commit `customizer/upstream.patch`, `customizer/upstream.json` (and any guide updates), then publish (`npm run site:publish` or **Publish** in the app) and cut an app release (`npm run release`) so consumers pick up the new supported tools version.
 
 A Claude Code skill in `.claude/skills/` walks Claude Code through the entire process, including steps that require judgment.
 
@@ -151,7 +166,7 @@ A Claude Code skill in `.claude/skills/` walks Claude Code through the entire pr
 
 - **A guide is below 100% coverage:** The schema gained a property. Document it in that guide (a `prop-card` or a row in its _Complete Property Index_). Check how upstream data and `js/` use it rather than guessing from the name.
 - **A list in a guide is out of date:** Review can't see hand-typed lists; `upstream:check` flags ones that quote an enum's values. Search `guides/` for newly added values (sources, campaigns, environments, creature types) and update them—or make the list generated by adding its schema path to `ENUMS` in `src/lib/engine/audit/guide-enums.ts`.
-- **A customization has no match:** Update its anchor text in `deploy-modules/<id>/module.json` to match the new upstream text, then run Prepare again.
+- **A customization has no match:** Update its anchor text in `deploy-modules/<id>/module.json` to match the new upstream text, then run `npm run site:apply`.
 
 Do this guide work during Review, while the checkouts are on the new versions, so `npm run verify` passes when you commit.
 
@@ -191,7 +206,7 @@ npm run release -- minor   # or exact version like 1.2.0
 npm run release -- --dry-run
 ```
 
-`scripts/release.ts` verifies `npm run verify`, updates `release-notes.md`, bumps versions across `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `crates/hm-core/Cargo.toml`, and `crates/hm-backend/Cargo.toml`, builds the Windows portable zip and the Foundry bridge zip, commits `"Release vX.Y.Z"`, pushes `main`, and creates the `vX.Y.Z` GitHub Release—which automatically triggers the tagged GHCR Docker build as well.
+`scripts/release.ts` checks that `5e-testing` (when present) matches committed `customizer/upstream.patch` & `upstream.json` (skippable with `--skip-customizer-check`), runs `npm run verify`, `npm run verify:customizer`, and `cargo test -p hm-core -p hm-backend`, exports `customizer/patch-deploy/` cleanly from `upstream.patch` without licensed fonts (and restores local fonts after packaging), updates `release-notes.md`, bumps versions across `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `crates/hm-core/Cargo.toml`, and `crates/hm-backend/Cargo.toml`, builds the Windows portable zip and the Foundry bridge zip, commits `"Release vX.Y.Z"`, pushes `main`, and creates the `vX.Y.Z` GitHub Release (including the **Supported tools version** from `customizer/upstream.json`)—which automatically triggers the tagged GHCR Docker build as well.
 
 ---
 
@@ -200,7 +215,7 @@ npm run release -- --dry-run
 - 2-space indentation in TypeScript, Svelte, and Rust.
 - Reuse UI primitives from `src/lib/ui/` (`View`, `Panel`, `PanelHead`, `CardGrid`, `Card`, `Badge`, `Button`, `Bar`, `EmptyState`, `Link`) and CSS custom properties from `src/app.css`.
 - Keep shell scripts (`*.sh`) and `Dockerfile` using LF line endings (enforced via `.gitattributes`).
-- Do not hand-edit `customizer/upstream.patch` (regenerate via `customizer`'s `npm run save-patch`).
+- Do not hand-edit `customizer/upstream.patch` (regenerate via `customizer`'s `npm run save-patch` or `npm run site:apply`).
 - Before committing or opening a PR, run:
   ```powershell
   npm run verify

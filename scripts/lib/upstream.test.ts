@@ -22,6 +22,8 @@ import {
   clearShowCache,
   customizerState,
   loadSchemasAtRef,
+  resolveSiteRef,
+  revParse,
   show,
   type Targets,
 } from './upstream-git.ts';
@@ -171,7 +173,45 @@ describe('cat-file batch & touched pages', () => {
       clearShowCache();
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
+
+  it('resolveSiteRef finds upstream HEAD on a detached shallow tag clone', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hbm-ref-'));
+    const up = path.join(dir, 'up');
+    const clone = path.join(dir, 'clone');
+    try {
+      const g = (repo: string, ...args: string[]) =>
+        execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+      fs.mkdirSync(up);
+      g(up, 'init', '-q', '-b', 'main');
+      g(up, 'config', 'user.email', 't@t');
+      g(up, 'config', 'user.name', 't');
+      fs.writeFileSync(path.join(up, 'a.txt'), 'v1\n');
+      g(up, 'add', '-A');
+      g(up, 'commit', '-q', '-m', 'v1');
+      g(up, 'tag', 'v1.0.0');
+      fs.writeFileSync(path.join(up, 'a.txt'), 'v2\n');
+      g(up, 'add', '-A');
+      g(up, 'commit', '-q', '-m', 'v2');
+      const latestSha = g(up, 'rev-parse', 'HEAD');
+
+      execFileSync('git', [
+        'clone',
+        '-q',
+        '--depth',
+        '1',
+        '--branch',
+        'v1.0.0',
+        `file://${up.replaceAll('\\', '/')}`,
+        clone,
+      ]);
+
+      const ref = resolveSiteRef(clone, undefined, true);
+      expect(revParse(clone, ref)).toBe(latestSha);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
 
   it('loadSchemasAtRef reads nested schemas in one batch and populates show() cache', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hbm-batch-'));
@@ -216,7 +256,7 @@ describe('cat-file batch & touched pages', () => {
       clearShowCache();
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 });
 
 describe('temp-folder git checks', () => {

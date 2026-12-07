@@ -15,6 +15,7 @@ const status = (latest: string): AppUpdateStatus => ({
   current: '0.8.0',
   latest,
   releaseUrl: `https://example.test/v${latest}`,
+  supportedTools: null,
   available: true,
   canInstall: true,
   ready: true,

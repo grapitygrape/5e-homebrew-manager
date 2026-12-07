@@ -32,7 +32,8 @@
       "../guides/": "guides/",
       "../deploy-modules/": "deploy-modules/",
       "../foundry-homebrew-bridge/": "foundry-homebrew-bridge/",
-      "../customizer/patch-deploy/": "customizer/patch-deploy/"
+      "../customizer/patch-deploy/": "customizer/patch-deploy/",
+      "../customizer/upstream.json": "customizer/upstream.json"
     }
   }
 }

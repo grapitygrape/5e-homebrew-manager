@@ -45,6 +45,7 @@
   import Button from '#lib/ui/Button.svelte';
   import RowCard from '#lib/ui/RowCard.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
+  import SiteCompatibilityBanner from '#lib/components/SiteCompatibilityBanner.svelte';
   import { deployRun } from '#lib/state/deploy-run.svelte.ts';
   import { DeployPage } from '#lib/state/deploy-page.svelte.ts';
   import PreparePanel from '#lib/components/deploy/PreparePanel.svelte';
@@ -101,6 +102,15 @@
         ondismiss={page.dismissBanner}
       />
     {/if}
+
+    <SiteCompatibilityBanner
+      supportedSite={page.supportedSite}
+      compatibility={page.siteCompatibility}
+      currentVersion={page.siteRepo?.packageVersion ?? null}
+      busy={!!page.busy}
+      showBehind={false}
+      onSwitch={page.switchToSupported}
+    />
 
     <PreparePanel {page} />
 
