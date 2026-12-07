@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use hm_core::{
-  app_update, config, deploy_scripts, foundry, modules, patch_runner, pipeline, published_guides,
+  app_update, config, deploy_scripts, foundry, modules, patch_runner, pipeline, preflight, published_guides,
   repos, run_history, script_names, server, setup, site_browser, upstream,
 };
 use futures_core::Stream;
@@ -147,6 +147,7 @@ struct SetRepoLockArgs {
   locked: bool,
   #[serde(default)]
   pin_current: bool,
+  mode: Option<String>,
   follow5e_package_json: Option<bool>,
   follow5e_date: Option<bool>,
   note: Option<String>,
@@ -263,6 +264,7 @@ async fn dispatch_command(cmd: &str, body: Bytes) -> Response {
           args.repo_id,
           args.locked,
           args.pin_current,
+          args.mode,
           args.follow5e_package_json,
           args.follow5e_date,
           args.note,
@@ -270,6 +272,7 @@ async fn dispatch_command(cmd: &str, body: Bytes) -> Response {
         .await,
       )
     }
+    "switch_5e_to_supported" => result_json(repos::switch_5e_to_supported().await),
     "lock_all_at_current" => {
       let args: LockAllArgs = match parse_body(&body) {
         Ok(v) => v,
@@ -327,6 +330,7 @@ async fn dispatch_command(cmd: &str, body: Bytes) -> Response {
       };
       result_json(deploy_scripts::delete_deploy_script(args.script_id))
     }
+    "preflight_publish" => ok_json(preflight::preflight_publish().await),
     "run_pipeline" => {
       let args: RunPipelineArgs = match parse_body(&body) {
         Ok(v) => v,
@@ -397,6 +401,10 @@ fn api_subrouter() -> Router<EventTx> {
     .route(
       "/repos/lock",
       post(|body: Bytes| async move { dispatch_command("set_repo_lock", body).await }),
+    )
+    .route(
+      "/repos/switch-supported",
+      post(|| async { dispatch_command("switch_5e_to_supported", Bytes::new()).await }),
     )
     .route(
       "/repos/lock-all",

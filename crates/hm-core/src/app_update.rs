@@ -41,6 +41,8 @@ pub struct AppUpdateStatus {
   pub current: String,
   pub latest: Option<String>,
   pub release_url: Option<String>,
+  /// Supported 5etools version stamped in the GitHub release notes (e.g. `"v2.42.0"`).
+  pub supported_tools: Option<String>,
   /// The latest release is newer than this copy.
   pub available: bool,
   /// This copy can install it itself.
@@ -54,6 +56,8 @@ pub struct AppUpdateStatus {
 struct Release {
   tag_name: String,
   html_url: String,
+  #[serde(default)]
+  body: Option<String>,
   #[serde(default)]
   assets: Vec<Asset>,
 }
@@ -94,6 +98,31 @@ fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
 
 fn is_newer(latest: &str, current: &str) -> bool {
   matches!((parse_version(latest), parse_version(current)), (Some(l), Some(c)) if l > c)
+}
+
+/// Extract the `Supported tools version: vX.Y.Z` stamp written by `scripts/release.ts`.
+fn parse_supported_tools(body: Option<&str>) -> Option<String> {
+  let body = body?;
+  for line in body.lines() {
+    let trimmed = line.trim().trim_start_matches(['*', '_', '-', ' ']);
+    let Some((label, rest)) = trimmed.split_once(':') else {
+      continue;
+    };
+    if !label.trim().eq_ignore_ascii_case("supported tools version") {
+      continue;
+    }
+    let token = rest
+      .trim()
+      .trim_start_matches(['*', '_', '`', ' '])
+      .split_whitespace()
+      .next()
+      .unwrap_or("")
+      .trim_matches(['*', '_', '`', '.', ',', ';', ')']);
+    if !token.is_empty() {
+      return Some(token.to_string());
+    }
+  }
+  None
 }
 
 /// The zip's arch, as Node names it in release.ts's `portableZipName`.
@@ -268,6 +297,7 @@ fn check_blocking(can_install: bool) -> AppUpdateStatus {
   status.available = is_newer(&latest, current);
   status.latest = Some(latest.clone());
   status.release_url = Some(release.html_url.clone());
+  status.supported_tools = parse_supported_tools(release.body.as_deref());
   if !status.available || !can_install {
     return status;
   }
@@ -418,6 +448,20 @@ mod tests {
     assert!(!is_newer("0.7.9", "0.8.0"));
     assert!(!is_newer("0.9.0-beta.1", "0.8.0"));
     assert!(!is_newer("junk", "0.8.0"));
+  }
+
+  #[test]
+  fn reads_supported_tools_version_from_release_body() {
+    assert_eq!(
+      parse_supported_tools(Some("- New feature\n\n**Supported tools version:** v2.42.0\n\n**Portable**")).as_deref(),
+      Some("v2.42.0")
+    );
+    assert_eq!(
+      parse_supported_tools(Some("Supported tools version: `v2.43.1`")).as_deref(),
+      Some("v2.43.1")
+    );
+    assert_eq!(parse_supported_tools(Some("Just some release notes")), None);
+    assert_eq!(parse_supported_tools(None), None);
   }
 
   #[test]

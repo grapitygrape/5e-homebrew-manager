@@ -1,5 +1,12 @@
-use crate::config::{resolve_paths, save_repo_locks, RepoLockEntry, ResolvedPaths};
+use crate::config::{
+  resolve_paths, save_repo_locks, RepoLockEntry, ResolvedPaths, SITE_MODE_LATEST, SITE_MODE_PINNED,
+  SITE_MODE_SUPPORTED,
+};
 use crate::process::cmd;
+use crate::supported::{
+  assess_site_compatibility, clean_semver, commits_match, compare_semver, load_supported_site,
+  SupportedSite,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
@@ -40,6 +47,87 @@ pub(crate) fn git_run(cwd: &Path, args: &[&str]) -> Result<String, String> {
     return Err(format!("git {} failed: {}", args.join(" "), detail));
   }
   Ok(if !stdout.is_empty() { stdout } else { stderr })
+}
+
+pub(crate) fn git_has_commit(dir: &Path, rev: &str) -> bool {
+  if rev.is_empty() {
+    return false;
+  }
+  let spec = format!("{rev}^{{commit}}");
+  git_capture(dir, &["rev-parse", "--verify", "--quiet", &spec]).is_some()
+}
+
+/// Ensure the supported 5etools tag or commit is present locally in `repo_5e`,
+/// fetching shallowly (depth 1) when possible so we never pull full history
+/// unless the remote rejects shallow commit/tag fetches.
+pub(crate) fn fetch_5e_supported_ref(
+  repo_5e: &Path,
+  supported: &SupportedSite,
+) -> Result<String, String> {
+  if git_has_commit(repo_5e, &supported.commit) {
+    return Ok(supported.commit.clone());
+  }
+  if git_has_commit(repo_5e, &supported.tag) {
+    return Ok(supported.tag.clone());
+  }
+
+  // Shallow tag fetch keeps local tag refs intact so `git describe` works.
+  if !supported.tag.is_empty() && !supported.tag.contains('-') {
+    let refspec = format!("refs/tags/{0}:refs/tags/{0}", supported.tag);
+    if git_run(repo_5e, &["fetch", "--depth", "1", "--no-tags", "origin", &refspec]).is_ok()
+      && git_has_commit(repo_5e, &supported.tag)
+    {
+      return Ok(supported.tag.clone());
+    }
+  }
+
+  // Shallow commit fetch fallback (works on GitHub and modern git servers).
+  if !supported.commit.is_empty()
+    && git_run(repo_5e, &["fetch", "--depth", "1", "origin", &supported.commit]).is_ok()
+  {
+    if git_has_commit(repo_5e, &supported.commit) {
+      return Ok(supported.commit.clone());
+    }
+    return Ok("FETCH_HEAD".to_string());
+  }
+
+  // Last resort: unshallow and look up the commit or tag.
+  ensure_full_history(repo_5e)?;
+  if git_has_commit(repo_5e, &supported.commit) {
+    return Ok(supported.commit.clone());
+  }
+  if git_has_commit(repo_5e, &supported.tag) {
+    return Ok(supported.tag.clone());
+  }
+  Err(format!(
+    "Could not locate supported 5etools {} ({}) in origin.",
+    supported.tag,
+    short_sha(&supported.commit)
+  ))
+}
+
+/// Reset tracked edits in `repo_5e` and check out the app's supported 5etools version.
+pub(crate) fn checkout_5e_supported(
+  repo_5e: &Path,
+  supported: &SupportedSite,
+) -> Result<String, String> {
+  let _ = git_run(repo_5e, &["checkout", "--", "."]);
+  let current = git_capture(repo_5e, &["rev-parse", "HEAD"]).unwrap_or_default();
+  if !current.is_empty() && commits_match(&current, &supported.commit) {
+    return Ok(format!(
+      "5e is already at supported {} ({}).",
+      supported.tag,
+      short_sha(&current)
+    ));
+  }
+
+  let target = fetch_5e_supported_ref(repo_5e, supported)?;
+  git_run(repo_5e, &["checkout", &target])?;
+  let head = git_capture(repo_5e, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+  Ok(format!(
+    "Checked out supported 5e {} ({head}).",
+    if supported.tag.is_empty() { &supported.version } else { &supported.tag }
+  ))
 }
 
 /// Every repo the overview shows, in display order. Lock entries use these ids.
@@ -99,6 +187,10 @@ pub struct ReposOverview {
   pub config_path: String,
   pub repos: Vec<RepoStatus>,
   pub schema_sync: SchemaSyncReport,
+  /// The 5etools version bundled with this app release (`customizer/upstream.json`).
+  pub supported_site: Option<SupportedSite>,
+  /// `"supported" | "behind" | "ahead" | "unknown"` comparing local `5e` to `supported_site`.
+  pub site_compatibility: String,
 }
 
 pub(crate) fn read_package_json(repo_dir: &Path) -> Option<Value> {
@@ -151,28 +243,6 @@ fn pin_entry_to_head(dir: &Path, entry: &mut RepoLockEntry) {
     .or_else(|| git_capture(dir, &["symbolic-ref", "--short", "HEAD"]));
   entry.pinned_commit = commit;
   entry.pinned_ref = pinned_ref;
-}
-
-fn clean_semver(raw: &str) -> String {
-  raw
-    .trim()
-    .trim_start_matches('^')
-    .trim_start_matches('~')
-    .trim_start_matches('=')
-    .trim_start_matches('v')
-    .to_string()
-}
-
-fn compare_semver(a: &str, b: &str) -> std::cmp::Ordering {
-  let parse = |s: &str| -> Vec<u32> {
-    clean_semver(s)
-      .split('.')
-      .map(|p| p.parse::<u32>().unwrap_or(0))
-      .collect()
-  };
-  let va = parse(a);
-  let vb = parse(b);
-  va.cmp(&vb)
 }
 
 pub(crate) fn repo_dir_for<'a>(paths: &'a ResolvedPaths, id: &str) -> Option<(&'static str, &'a PathBuf)> {
@@ -258,9 +328,7 @@ fn inspect_repo(id: &str, label: &str, dir: &Path, lock: RepoLockEntry) -> RepoS
   });
 
   let at_pinned_commit = match &lock.pinned_commit {
-    Some(pin) if !pin.is_empty() => {
-      full_commit.starts_with(pin) || commit.starts_with(pin) || pin.starts_with(&commit)
-    }
+    Some(pin) if !pin.is_empty() => commits_match(&full_commit, pin) || commits_match(&commit, pin),
     _ => true,
   };
 
@@ -362,11 +430,8 @@ fn build_repos_overview() -> ReposOverview {
     ),
   };
 
-  let ts_5e = repos
-    .iter()
-    .find(|r| r.id == "5e")
-    .map(|r| r.commit_timestamp)
-    .unwrap_or(0);
+  let repo_5e_status = repos.iter().find(|r| r.id == "5e");
+  let ts_5e = repo_5e_status.map(|r| r.commit_timestamp).unwrap_or(0);
   let homebrew_commits_after_5e = if ts_5e > 0 && paths.repo_homebrew.join(".git").exists() {
     git_capture(
       &paths.repo_homebrew,
@@ -376,6 +441,17 @@ fn build_repos_overview() -> ReposOverview {
     .unwrap_or(0)
   } else {
     0
+  };
+
+  let supported_site = load_supported_site();
+  let site_compatibility = match repo_5e_status.filter(|r| r.exists) {
+    Some(r) => assess_site_compatibility(
+      Some(&r.full_commit),
+      site_version.as_deref(),
+      supported_site.as_ref(),
+    )
+    .to_string(),
+    None => "unknown".to_string(),
   };
 
   ReposOverview {
@@ -391,6 +467,8 @@ fn build_repos_overview() -> ReposOverview {
       message,
       homebrew_commits_after_5e,
     },
+    supported_site,
+    site_compatibility,
   }
 }
 
@@ -425,6 +503,7 @@ pub async fn set_repo_lock(
   repo_id: String,
   locked: bool,
   pin_current: bool,
+  mode: Option<String>,
   follow_5e_package_json: Option<bool>,
   follow_5e_date: Option<bool>,
   note: Option<String>,
@@ -436,7 +515,33 @@ pub async fn set_repo_lock(
     let dir_buf = dir.clone();
 
     let entry = paths.repos.entry(repo_id.clone()).or_default();
-    entry.locked = locked;
+    if repo_id == "5e" {
+      match mode.as_deref() {
+        Some(SITE_MODE_SUPPORTED) => {
+          entry.mode = Some(SITE_MODE_SUPPORTED.to_string());
+          entry.locked = false;
+        }
+        Some(SITE_MODE_LATEST) => {
+          entry.mode = Some(SITE_MODE_LATEST.to_string());
+          entry.locked = false;
+        }
+        Some(SITE_MODE_PINNED) => {
+          entry.mode = Some(SITE_MODE_PINNED.to_string());
+          entry.locked = true;
+        }
+        _ => {
+          entry.locked = locked;
+          if locked {
+            entry.mode = Some(SITE_MODE_PINNED.to_string());
+          } else if entry.mode.as_deref() == Some(SITE_MODE_PINNED) {
+            entry.mode = Some(SITE_MODE_SUPPORTED.to_string());
+          }
+        }
+      }
+    } else {
+      entry.locked = locked;
+    }
+
     if let Some(follow) = follow_5e_package_json {
       entry.follow_5e_package_json = follow;
     }
@@ -447,14 +552,45 @@ pub async fn set_repo_lock(
       entry.note = n;
     }
 
-    if locked && pin_current && dir_buf.join(".git").exists() {
+    if entry.locked && pin_current && dir_buf.join(".git").exists() {
       pin_entry_to_head(&dir_buf, entry);
-    } else if !locked {
+    } else if !entry.locked {
       entry.pinned_commit = None;
       entry.pinned_ref = None;
     }
 
     save_repo_locks(&paths.repos)?;
+    Ok(build_repos_overview())
+  })
+  .await
+  .map_err(|e| e.to_string())?
+}
+
+/// Switch `5e` to the app-supported 5etools version and set its mode to `"supported"`.
+/// Leaves `5etools-utils` and `5e-homebrew` untouched so homebrew validation stays current.
+pub async fn switch_5e_to_supported() -> Result<ReposOverview, String> {
+  tokio::task::spawn_blocking(|| -> Result<ReposOverview, String> {
+    let supported = load_supported_site()
+      .ok_or_else(|| "No supported 5etools manifest (customizer/upstream.json) was found.".to_string())?;
+    let mut paths = resolve_paths();
+    if !paths.repo_5e.join(".git").exists() {
+      return Err(format!("5e git repo not found at {}", paths.repo_5e.display()));
+    }
+    checkout_5e_supported(&paths.repo_5e, &supported)?;
+    let entry = paths.repos.entry("5e".to_string()).or_default();
+    entry.locked = false;
+    entry.mode = Some(SITE_MODE_SUPPORTED.to_string());
+    entry.pinned_commit = None;
+    entry.pinned_ref = None;
+    save_repo_locks(&paths.repos)?;
+    if paths.repo_5e.join("package.json").is_file() {
+      crate::pipeline::reapply_local_customizations(&paths).map_err(|e| {
+        format!(
+          "Switched 5e to {}, but re-applying customizations failed: {e}",
+          supported.tag
+        )
+      })?;
+    }
     Ok(build_repos_overview())
   })
   .await
@@ -472,6 +608,9 @@ pub async fn lock_all_at_current(note: Option<String>) -> Result<ReposOverview, 
         if dir_buf.join(".git").exists() {
           let entry = paths.repos.entry(id.to_string()).or_default();
           entry.locked = true;
+          if id == "5e" {
+            entry.mode = Some(SITE_MODE_PINNED.to_string());
+          }
           pin_entry_to_head(&dir_buf, entry);
           if entry.note.is_empty() {
             entry.note = shared_note.clone();
@@ -489,10 +628,13 @@ pub async fn lock_all_at_current(note: Option<String>) -> Result<ReposOverview, 
 pub async fn unlock_all_repos() -> Result<ReposOverview, String> {
   tokio::task::spawn_blocking(|| -> Result<ReposOverview, String> {
     let mut paths = resolve_paths();
-    for entry in paths.repos.values_mut() {
+    for (id, entry) in paths.repos.iter_mut() {
       entry.locked = false;
       entry.pinned_commit = None;
       entry.pinned_ref = None;
+      if id == "5e" && entry.mode.as_deref() == Some(SITE_MODE_PINNED) {
+        entry.mode = Some(SITE_MODE_SUPPORTED.to_string());
+      }
     }
     save_repo_locks(&paths.repos)?;
     Ok(build_repos_overview())
@@ -527,9 +669,13 @@ pub async fn checkout_repo_ref(
     git_run(&dir_buf, &["checkout", target])?;
 
     let commit = git_capture(&dir_buf, &["rev-parse", "--short", "HEAD"]);
+    let is_5e = repo_id == "5e";
     let entry = paths.repos.entry(repo_id).or_default();
     if lock_after {
       entry.locked = true;
+      if is_5e {
+        entry.mode = Some(SITE_MODE_PINNED.to_string());
+      }
       entry.pinned_ref = Some(target.to_string());
       entry.pinned_commit = commit;
     }
@@ -570,7 +716,7 @@ pub(crate) fn sync_utils_to_5e_inner() -> Result<UtilsAlignment, String> {
   let candidates = [format!("v{exp_utils}"), exp_utils.clone()];
   let mut chosen_ref: Option<String> = None;
   for cand in &candidates {
-    if git_capture(&utils_dir, &["rev-parse", "--verify", &format!("{cand}^{{commit}}")]).is_some() {
+    if git_has_commit(&utils_dir, cand) {
       chosen_ref = Some(cand.clone());
       break;
     }
@@ -703,6 +849,9 @@ pub async fn roll_back_to_published() -> Result<ReposOverview, String> {
       let short = short_sha(sha);
       let entry = paths.repos.entry(id.clone()).or_default();
       entry.locked = true;
+      if id == "5e" {
+        entry.mode = Some(SITE_MODE_PINNED.to_string());
+      }
       entry.pinned_ref = Some(short.clone());
       entry.pinned_commit = Some(short);
       entry.note = note.clone();
@@ -717,6 +866,7 @@ pub async fn roll_back_to_published() -> Result<ReposOverview, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::test_util::temp_dir;
 
   #[test]
   fn tag_lines_keep_name_and_date() {
@@ -760,5 +910,38 @@ mod tests {
   fn homebrew_images_is_a_listed_repo() {
     let paths = crate::config::paths_from(&serde_json::Map::new(), Path::new("hbm-config.json"));
     assert!(REPO_IDS.iter().all(|id| repo_dir_for(&paths, id).is_some()));
+  }
+
+  #[test]
+  fn checkout_5e_supported_switches_shallow_clone_to_older_tag() {
+    let tmp = temp_dir("shallow-supported");
+    let remote = tmp.join("remote");
+    fs::create_dir_all(&remote).unwrap();
+    git_run(&remote, &["init", "--quiet"]).unwrap();
+    fs::write(remote.join("package.json"), r#"{"version":"2.42.0"}"#).unwrap();
+    git_run(&remote, &["add", "-A"]).unwrap();
+    git_run(&remote, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "v2.42.0"]).unwrap();
+    git_run(&remote, &["tag", "v2.42.0"]).unwrap();
+    let v242_sha = git_capture(&remote, &["rev-parse", "HEAD"]).unwrap();
+
+    fs::write(remote.join("package.json"), r#"{"version":"2.43.0"}"#).unwrap();
+    git_run(&remote, &["add", "-A"]).unwrap();
+    git_run(&remote, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "v2.43.0"]).unwrap();
+
+    // Shallow clone at HEAD (v2.43.0) via file:// URL so --depth 1 takes effect.
+    let local = tmp.join("local");
+    let file_url = format!("file:///{}", remote.to_string_lossy().replace('\\', "/"));
+    git_run(&tmp, &["clone", "--depth", "1", "--quiet", &file_url, local.to_str().unwrap()]).unwrap();
+    assert_eq!(package_version(&local).as_deref(), Some("2.43.0"));
+
+    let supported = SupportedSite {
+      tag: "v2.42.0".into(),
+      version: "2.42.0".into(),
+      commit: v242_sha.clone(),
+      remote: file_url,
+    };
+    checkout_5e_supported(&local, &supported).unwrap();
+    assert_eq!(package_version(&local).as_deref(), Some("2.42.0"));
+    assert_eq!(git_capture(&local, &["rev-parse", "HEAD"]).as_deref(), Some(v242_sha.as_str()));
   }
 }

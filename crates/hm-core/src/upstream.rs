@@ -11,8 +11,9 @@
 use crate::config::{read_raw_config, resolve_paths, ResolvedPaths};
 use crate::modules::{diff_files, load_modules, modules_dir, option_allows, resolve_source, ModuleEntry};
 use crate::patch_ops::apply_patch_specs;
-use crate::repos::{git_capture, git_cmd, git_run};
+use crate::repos::{git_capture, git_cmd, git_has_commit, git_run};
 use crate::script_names::{missing_names, our_scripts, site_words};
+use crate::supported::{assess_site_compatibility, load_supported_site, SupportedSite};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeSet, HashMap};
@@ -57,6 +58,10 @@ pub struct UpstreamCheckReport {
   pub diffs_checked: usize,
   pub issues: Vec<UpstreamIssue>,
   pub warnings: Vec<String>,
+  /// App's bundled supported 5etools version (`customizer/upstream.json`).
+  pub supported_site: Option<SupportedSite>,
+  /// `"supported" | "behind" | "ahead" | "unknown"` comparing local `5e` to `supported_site`.
+  pub site_compatibility: String,
 }
 
 /// Exact file bytes at `<rev>:<path>` (preserves leading/trailing whitespace).
@@ -67,11 +72,6 @@ fn git_show_raw(repo: &Path, rev: &str, file: &str) -> Option<String> {
     return None;
   }
   Some(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-fn has_commit(repo: &Path, rev: &str) -> bool {
-  let spec = format!("{rev}^{{commit}}");
-  git_capture(repo, &["rev-parse", "--verify", "--quiet", &spec]).is_some()
 }
 
 fn behind_count(repo: &Path, target_ref: &str) -> u32 {
@@ -106,17 +106,39 @@ fn wanted_utils_at(site_repo: &Path, rev: &str) -> Option<String> {
 fn pick_utils_ref(utils_repo: &Path, wanted: Option<&str>) -> String {
   if let Some(ver) = wanted {
     for candidate in [format!("v{ver}"), ver.to_string()] {
-      if has_commit(utils_repo, &candidate) {
+      if git_has_commit(utils_repo, &candidate) {
         return candidate;
       }
     }
   }
-  if has_commit(utils_repo, "origin/HEAD") {
+  if git_has_commit(utils_repo, "origin/HEAD") {
     return "origin/HEAD".to_string();
   }
   git_capture(utils_repo, &["rev-parse", "--abbrev-ref", "@{upstream}"])
-    .filter(|r| has_commit(utils_repo, r))
+    .filter(|r| git_has_commit(utils_repo, r))
     .unwrap_or_else(|| "HEAD".to_string())
+}
+
+/// Resolve the upstream ref for `5e`, handling branch checkouts, detached tag
+/// checkouts, and single-tag shallow clones.
+fn pick_site_upstream_ref(site_repo: &Path, fetched: bool) -> String {
+  if let Some(up) = git_capture(site_repo, &["rev-parse", "--abbrev-ref", "@{upstream}"])
+    .filter(|r| !r.is_empty() && git_has_commit(site_repo, r))
+  {
+    return up;
+  }
+  for candidate in ["origin/HEAD", "origin/main", "origin/master"] {
+    if git_has_commit(site_repo, candidate) {
+      return candidate.to_string();
+    }
+  }
+  if fetched
+    && git_run(site_repo, &["fetch", "--depth", "1", "--quiet", "origin", "HEAD"]).is_ok()
+    && git_has_commit(site_repo, "FETCH_HEAD")
+  {
+    return "FETCH_HEAD".to_string();
+  }
+  "HEAD".to_string()
 }
 
 fn git_apply_check_at_ref(site_repo: &Path, target_ref: &str, patch: &str) -> Result<(), Vec<String>> {
@@ -196,11 +218,7 @@ pub(crate) fn check_upstream_updates_in(
     }
   }
 
-  let site_ref = git_capture(&paths.repo_5e, &["rev-parse", "--abbrev-ref", "@{upstream}"])
-    .filter(|r| !r.is_empty() && has_commit(&paths.repo_5e, r))
-    .or_else(|| has_commit(&paths.repo_5e, "origin/HEAD").then(|| "origin/HEAD".to_string()))
-    .unwrap_or_else(|| "HEAD".to_string());
-
+  let site_ref = pick_site_upstream_ref(&paths.repo_5e, fetch);
   let site_behind = behind_count(&paths.repo_5e, &site_ref);
   let site_describe = git_capture(&paths.repo_5e, &["describe", "--tags", &site_ref]);
   let site_delta = UpstreamRepoDelta {
@@ -374,6 +392,15 @@ pub(crate) fn check_upstream_updates_in(
     }
   }
 
+  let supported_site = load_supported_site();
+  let current_full_commit = git_capture(&paths.repo_5e, &["rev-parse", "HEAD"]);
+  let site_compatibility = assess_site_compatibility(
+    current_full_commit.as_deref(),
+    site_delta.current_version.as_deref(),
+    supported_site.as_ref(),
+  )
+  .to_string();
+
   let blocking = issues.iter().any(|i| i.enabled);
   let checked_at = SystemTime::now()
     .duration_since(UNIX_EPOCH)
@@ -392,6 +419,8 @@ pub(crate) fn check_upstream_updates_in(
     diffs_checked,
     issues,
     warnings,
+    supported_site,
+    site_compatibility,
   })
 }
 

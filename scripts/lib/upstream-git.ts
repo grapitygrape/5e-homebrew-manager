@@ -147,6 +147,33 @@ const wantedUtilsAt = (siteRepo: string, ref: string): string =>
 const utilsTag = (utilsRepo: string, version: string) =>
   [`v${version}`, version].find((r) => version && hasRef(utilsRepo, r));
 
+/**
+ * Picks the upstream site ref to compare/update against. Works both on normal
+ * branch checkouts (`@{upstream}`) and detached/shallow tag checkouts where
+ * neither `@{upstream}` nor `origin/HEAD` exists.
+ */
+export function resolveSiteRef(
+  siteRepo: string,
+  explicitRef?: string,
+  allowFetch = false,
+): string {
+  if (explicitRef) return explicitRef;
+  const tracked = tryGit(siteRepo, [
+    'rev-parse',
+    '--abbrev-ref',
+    '@{upstream}',
+  ])?.trim();
+  if (tracked && hasRef(siteRepo, tracked)) return tracked;
+  for (const candidate of ['origin/HEAD', 'origin/main', 'origin/master']) {
+    if (hasRef(siteRepo, candidate)) return candidate;
+  }
+  if (allowFetch) {
+    tryGit(siteRepo, ['fetch', '--quiet', 'origin', 'HEAD']);
+    if (hasRef(siteRepo, 'FETCH_HEAD')) return 'FETCH_HEAD';
+  }
+  return 'origin/HEAD';
+}
+
 // --- targets ------------------------------------------------------------------
 
 export interface Targets {
@@ -173,8 +200,8 @@ function localDir(key: 'data' | 'schema' | 'guides'): string {
 }
 
 /**
- * The versions an update moves to, picked as Prepare picks them: the 5e
- * branch's upstream, and the utils tag that version's package.json asks for.
+ * The versions an update moves to: the 5e upstream head (or explicit
+ * `--site-ref`), and the utils tag that version's package.json asks for.
  */
 export function resolveTargets(opts: {
   fetch: boolean;
@@ -193,10 +220,7 @@ export function resolveTargets(opts: {
       git(repo, ['fetch', '--tags', '--quiet', 'origin']);
     }
   }
-  const siteRef =
-    opts.siteRef ??
-    tryGit(siteRepo, ['rev-parse', '--abbrev-ref', '@{upstream}'])?.trim() ??
-    'origin/HEAD';
+  const siteRef = resolveSiteRef(siteRepo, opts.siteRef, opts.fetch);
   if (!hasRef(siteRepo, siteRef))
     throw new SetupError(`5etools ref not found: ${siteRef}`);
   const wantedUtils = wantedUtilsAt(siteRepo, siteRef);

@@ -8,6 +8,7 @@
  *   npm run release -- --dry-run     checks, notes and build only; no commit, no release
  *   npm run release -- --no-edit     use the notes as they are, don't open the editor
  *   npm run release -- --yes         don't ask before committing and publishing
+ *   npm run release -- --skip-customizer-check  skip verifying 5e-testing matches upstream.patch
  *
  * WHY IT BUILDS LOCALLY
  *   The Foundry modules publish first and let a workflow build the zip. Here
@@ -18,7 +19,7 @@
  *
  * PORTABLE ZIP
  *   5e-Homebrew-Manager_<version>_<arch>-portable.zip holds the release exe,
- *   the bundle.resources folders beside it, an empty `portable` file, a
+ *   the bundle.resources files/folders beside it, an empty `portable` file, a
  *   README (src-tauri/portable/) and the data folder's READMEs. The
  *   `portable` file tells the app to keep its config and browser data in a
  *   data/ folder beside the exe (config.rs). Releases run on Windows only.
@@ -63,6 +64,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import { inspectCustomizerSync } from './lib/customizer-sync.ts';
 import {
   BRIDGE_JSON,
   BRIDGE_ZIP,
@@ -161,6 +163,25 @@ async function ask(question: string) {
   } finally {
     rl.close();
   }
+}
+
+/** Verifies the local customizer site (if present) matches committed upstream.patch/json. */
+function checkCustomizerSync() {
+  const sync = inspectCustomizerSync(ROOT);
+  if (sync.status === 'no-site' || sync.status === 'synced') return;
+  if (sync.status === 'dirty') {
+    fail(
+      `Customizer site (${sync.site}) has uncommitted changes:\n${sync.dirty.map((l) => `  ${l}`).join('\n')}\nCommit them and run \`npm run site:apply\` first (or pass --skip-customizer-check).`,
+    );
+  }
+  if (sync.status === 'base-mismatch') {
+    fail(
+      `customizer/upstream.json (${sync.recordedDescribe}) does not match ${sync.site} (${sync.baseDescribe}).\nRun \`npm run site:apply\` and commit customizer/upstream.json first (or pass --skip-customizer-check).`,
+    );
+  }
+  fail(
+    `customizer/upstream.patch is out of sync with ${sync.site}.\nRun \`npm run site:apply\` and commit customizer/upstream.patch first (or pass --skip-customizer-check).`,
+  );
 }
 
 /** Commits since `tag` (or the whole history without one), oldest first. */
@@ -298,7 +319,7 @@ function filesUnder(dir: string): string[] {
 }
 
 /**
- * Zips the release exe and its resource folders into dist/, under one top
+ * Zips the release exe and its resource files/folders into dist/, under one top
  * folder so unzipping doesn't scatter them.
  */
 function packagePortable(version: string): string {
@@ -333,9 +354,17 @@ function packagePortable(version: string): string {
   for (const [from, to] of bundleResources(conf)) {
     const src = path.resolve(at('src-tauri'), from);
     if (!fs.existsSync(src)) fail(`Bundle resource ${from} doesn't exist.`);
+    const target = to.replaceAll('\\', '/');
+    if (fs.statSync(src).isFile()) {
+      entries.push({
+        name: `${top}/${target}`,
+        data: fs.readFileSync(src),
+      });
+      continue;
+    }
     for (const rel of filesUnder(src)) {
       entries.push({
-        name: `${top}/${to}/${rel.replaceAll('\\', '/')}`,
+        name: `${top}/${target}/${rel.replaceAll('\\', '/')}`,
         data: fs.readFileSync(path.join(src, rel)),
       });
     }
@@ -350,6 +379,7 @@ async function main(argv: string[]) {
   const dryRun = argv.includes('--dry-run');
   const yes = argv.includes('--yes');
   const noEdit = argv.includes('--no-edit');
+  const skipCustomizerCheck = argv.includes('--skip-customizer-check');
   const choice = argv.find((a) => !a.startsWith('--'));
 
   const pkg =
@@ -373,6 +403,9 @@ async function main(argv: string[]) {
     .filter((file) => file && file !== cfg.notes);
   if (dirty.length)
     fail(`Commit or discard these first:\n  ${dirty.join('\n  ')}`);
+  if (!skipCustomizerCheck) {
+    checkCustomizerSync();
+  }
   read('git', ['fetch', '--quiet', '--tags', 'origin', cfg.branch]);
   if (
     read('git', ['rev-parse', 'HEAD']) !==
@@ -434,6 +467,13 @@ async function main(argv: string[]) {
     const verify = fill(cfg.verify, version);
     console.log(`\n> ${verify}`);
     if (!run(verify)) fail('Checks failed. Nothing released.');
+    console.log('\n> npm run verify:customizer');
+    if (!run('npm run verify:customizer'))
+      fail('Customizer checks failed. Nothing released.');
+    const rustTests = buildCommand('cargo test -p hm-core -p hm-backend');
+    console.log('\n> cargo test -p hm-core -p hm-backend');
+    if (!run(rustTests.command, rustTests.env))
+      fail('Rust tests failed. Nothing released.');
   } else console.warn('No verify command found; skipping checks.');
 
   // Before the first release there's no release tag; start from the newest tag.
@@ -459,8 +499,16 @@ async function main(argv: string[]) {
   const saved = VERSION_FILES.map(
     (file) => [at(file), readText(at(file))] as const,
   );
+  let strippedLocalFonts = false;
+  const restoreLocalExport = () => {
+    if (!strippedLocalFonts) return;
+    strippedLocalFonts = false;
+    console.log('\n> node customizer/shell/export.mjs --from-patch');
+    run('node customizer/shell/export.mjs --from-patch');
+  };
   restore = () => {
     for (const [file, text] of saved) if (text) fs.writeFileSync(file, text);
+    restoreLocalExport();
     restore = null;
   };
   if (
@@ -478,12 +526,15 @@ async function main(argv: string[]) {
     writeText(at(file), setVersion(text, version), text);
   }
 
-  // Ensure customizer/patch-deploy/ exists before Tauri bundles resources.
-  if (!fs.existsSync(at('customizer/patch-deploy/manifest.json'))) {
-    console.log('\n> node customizer/shell/export.mjs --from-patch --no-licensed-fonts');
-    if (!run('node customizer/shell/export.mjs --from-patch --no-licensed-fonts')) {
-      fail('Failed to export customizer/patch-deploy.');
-    }
+  // Always export customizer/patch-deploy/ from committed upstream.patch before Tauri bundles resources.
+  console.log(
+    '\n> node customizer/shell/export.mjs --from-patch --no-licensed-fonts',
+  );
+  strippedLocalFonts = true;
+  if (
+    !run('node customizer/shell/export.mjs --from-patch --no-licensed-fonts')
+  ) {
+    fail('Failed to export customizer/patch-deploy.');
   }
 
   // A public repo's release URLs are reachable by Foundry; a private one's aren't.
@@ -510,6 +561,8 @@ async function main(argv: string[]) {
   if (!run(build.command, build.env))
     fail('Build failed. Version files put back; nothing released.');
   const portable = packagePortable(version);
+  // Restore local patch-deploy/ (including any local licensed fonts) now that the zip is built.
+  restoreLocalExport();
   const assets = [portable];
   console.log(
     `\nRelease files:\n${assets.map((a) => `  ${path.relative(ROOT, a)}`).join('\n')}`,
@@ -542,6 +595,9 @@ async function main(argv: string[]) {
     );
   }
   const sha = read('git', ['rev-parse', 'HEAD']);
+  const supportedTools =
+    (readJson('customizer/upstream.json')?.describe as string | undefined) ??
+    null;
 
   // Creates the tag on GitHub at the release commit. gh puts --notes above the
   // generated notes.
@@ -558,7 +614,7 @@ async function main(argv: string[]) {
       tag,
       '--generate-notes',
       '--notes',
-      releaseBody(notes, bridge.info, path.basename(portable)),
+      releaseBody(notes, bridge.info, path.basename(portable), supportedTools),
     )
   ) {
     fail(

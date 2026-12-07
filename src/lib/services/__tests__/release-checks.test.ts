@@ -164,4 +164,32 @@ describe('judgeRelease', () => {
     expect(byId(first, 'script-names').state).toBe('info');
     expect(canAutoPublish(first)).toBe(true);
   });
+
+  it('blocks auto-publish when 5e is ahead of the supported version, allows supported and behind', () => {
+    const supportedSite = {
+      tag: 'v2.42.0',
+      version: '2.42.0',
+      commit: '01b77a4f43acd1de2822250d1046f1a4d83334ec',
+      remote: 'https://github.com/5etools-mirror-3/5etools-src.git',
+    };
+    const ahead = judgeRelease(
+      input({ supportedSite, siteCompatibility: 'ahead', siteVersion: '2.43.0' }),
+    );
+    expect(byId(ahead, 'site-compatibility').state).toBe('warn');
+    expect(byId(ahead, 'site-compatibility').blocking).toBe(true);
+    expect(canAutoPublish(ahead)).toBe(false);
+
+    const ok = judgeRelease(
+      input({ supportedSite, siteCompatibility: 'supported', siteVersion: '2.42.0' }),
+    );
+    expect(byId(ok, 'site-compatibility').state).toBe('ok');
+    expect(canAutoPublish(ok)).toBe(true);
+
+    const behind = judgeRelease(
+      input({ supportedSite, siteCompatibility: 'behind', siteVersion: '2.41.0' }),
+    );
+    expect(byId(behind, 'site-compatibility').state).toBe('info');
+    expect(byId(behind, 'site-compatibility').blocking).toBe(false);
+    expect(canAutoPublish(behind)).toBe(true);
+  });
 });

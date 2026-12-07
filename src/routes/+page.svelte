@@ -15,13 +15,18 @@
     getCapabilities,
     getDashboardContent,
     getLastDeployRun,
+    getReposOverview,
     runGuideAudit,
+    switch5eToSupported,
     type AuditReport,
     type DashboardContent,
     type LastDeployRun,
+    type ReposOverview,
   } from '#lib/api/index.ts';
   import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
+  import SiteCompatibilityBanner from '#lib/components/SiteCompatibilityBanner.svelte';
   import LiveSiteCard from '#lib/components/dashboard/LiveSiteCard.svelte';
+  import Banner from '#lib/ui/Banner.svelte';
   import Panel from '#lib/ui/Panel.svelte';
   import RowCard from '#lib/ui/RowCard.svelte';
   import View from '#lib/ui/View.svelte';
@@ -59,6 +64,30 @@
   let deferredAuditError = $state('');
   let localPreviewUrl = $state<string | null>(null);
   let published = $state<LastDeployRun | null>(null);
+  let reposOverview = $state<ReposOverview | null>(null);
+  let switchingSupported = $state(false);
+  let switchError = $state('');
+
+  const siteRepo = $derived(
+    reposOverview?.repos.find((r) => r.id === '5e') ?? null,
+  );
+
+  async function refreshRepos() {
+    reposOverview = await getReposOverview().catch(() => null);
+  }
+
+  async function handleSwitchSupported() {
+    switchingSupported = true;
+    switchError = '';
+    try {
+      await switch5eToSupported();
+      await refreshRepos();
+    } catch (e: unknown) {
+      switchError = errorText(e);
+    } finally {
+      switchingSupported = false;
+    }
+  }
 
   onMount(() => {
     // Only the desktop app and the full web server keep a publish record.
@@ -99,6 +128,7 @@
       getLocalServerStatus()
         .then((s) => (localPreviewUrl = s.running ? s.url : null))
         .catch(() => (localPreviewUrl = null));
+      void refreshRepos();
     } else {
       void getCapabilities()
         .then((caps) => {
@@ -106,6 +136,9 @@
             getLocalServerStatus()
               .then((s) => (localPreviewUrl = s.running ? s.url : null))
               .catch(() => (localPreviewUrl = null));
+          }
+          if (caps.repos) {
+            void refreshRepos();
           }
         })
         .catch(() => null);
@@ -135,6 +168,22 @@
     <img src="/icons/192x192.png" alt="" />
     <h1>Homebrew Manager</h1>
   </ViewHeader>
+
+  <SiteCompatibilityBanner
+    supportedSite={reposOverview?.supportedSite ?? null}
+    compatibility={reposOverview?.siteCompatibility ?? 'unknown'}
+    currentVersion={siteRepo?.packageVersion ?? siteRepo?.exactTag ?? null}
+    busy={switchingSupported}
+    onSwitch={handleSwitchSupported}
+  />
+
+  {#if switchError}
+    <Banner
+      tone="error"
+      text={switchError}
+      ondismiss={() => (switchError = '')}
+    />
+  {/if}
 
   <LiveSiteCard
     siteUrl={data.links.toolsUrl}
@@ -252,14 +301,14 @@
               >
             {:else}
               {#if agg.missing}
-                <StatusText variant="error"
-                  >{formatNumber(agg.missing)} undocumented
+                <StatusText variant="error">
+                  {formatNumber(agg.missing)} undocumented
                   {plural(agg.missing, 'field', 'fields')}</StatusText
                 >
               {/if}
               {#if agg.extra}
-                <StatusText variant="warning"
-                  >{formatNumber(agg.extra)} mismatched
+                <StatusText variant="warning">
+                  {formatNumber(agg.extra)} mismatched
                   {plural(agg.extra, 'field', 'fields')}</StatusText
                 >
               {/if}

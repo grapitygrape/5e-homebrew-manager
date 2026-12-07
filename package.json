@@ -27,6 +27,8 @@
     "scripts:bundle": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/bundle-injected.ts",
     "guides:enums": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/guide-enums.ts",
     "audit": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/audit.ts",
+    "site:apply": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/site-apply.ts",
+    "site:publish": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/site-publish.ts",
     "upstream:check": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/upstream-check.ts",
     "upstream:update": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/upstream-update.ts",
     "release": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/release.ts",
@@ -35,6 +37,7 @@
     "lint:css": "stylelint **/*.{css,svelte}",
     "mimic:sync": "node ../mimic-ui/scripts/sync.mjs src/lib/ui/mimic --files=tokens,components",
     "mimic:check": "node -e \"if (require('node:fs').existsSync('../mimic-ui/scripts/sync.mjs')) require('node:child_process').execFileSync(process.execPath, ['../mimic-ui/scripts/sync.mjs', 'src/lib/ui/mimic', '--check'], { stdio: 'inherit' }); else console.log('mimic:check skipped (../mimic-ui not present)');\"",
+    "verify:customizer": "npm --prefix customizer run lint:css && npm --prefix customizer test",
     "verify": "npm run scripts:bundle -- --check && npm run check && npm test && npm run mimic:check && npm run audit -- --quiet --if-configured && npm run guides:enums -- --if-configured"
   },
   "devDependencies": {
@@ -60,7 +63,7 @@
     "@codemirror/language": "^6.13.1",
     "@codemirror/lint": "^6.9.8",
     "@codemirror/state": "^6.0.0",
-    "@codemirror/theme-one-dark": "^6.1.3",
+    "@codemirror/theme-one-dark": "^6.13.1",
     "@codemirror/view": "^6.0.0",
     "@tauri-apps/api": "^2.5.0",
     "ajv": "^8.20.0",

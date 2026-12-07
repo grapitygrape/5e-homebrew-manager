@@ -93,6 +93,7 @@ COPY --from=node-builder /app/guides /app/guides
 COPY --from=node-builder /app/deploy-modules /app/deploy-modules
 COPY --from=node-builder /app/foundry-homebrew-bridge /app/foundry-homebrew-bridge
 COPY --from=node-builder /app/customizer/patch-deploy /app/customizer/patch-deploy
+COPY --from=node-builder /app/customizer/upstream.json /app/customizer/upstream.json
 COPY --from=node-builder /app/src-tauri/data-folder /app/src-tauri/data-folder
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 

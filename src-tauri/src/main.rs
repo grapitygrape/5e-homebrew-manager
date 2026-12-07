@@ -77,6 +77,7 @@ async fn set_repo_lock(
   repo_id: String,
   locked: bool,
   pin_current: bool,
+  mode: Option<String>,
   follow_5e_package_json: Option<bool>,
   follow_5e_date: Option<bool>,
   note: Option<String>,
@@ -85,11 +86,17 @@ async fn set_repo_lock(
     repo_id,
     locked,
     pin_current,
+    mode,
     follow_5e_package_json,
     follow_5e_date,
     note,
   )
   .await
+}
+
+#[tauri::command]
+async fn switch_5e_to_supported() -> Result<repos::ReposOverview, String> {
+  repos::switch_5e_to_supported().await
 }
 
 #[tauri::command]
@@ -339,6 +346,7 @@ fn main() {
       get_repos_overview,
       fetch_all_repos,
       set_repo_lock,
+      switch_5e_to_supported,
       lock_all_at_current,
       unlock_all_repos,
       checkout_repo_ref,

@@ -9,6 +9,7 @@
   import Banner from '#lib/ui/Banner.svelte';
   import Button from '#lib/ui/Button.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
+  import SiteCompatibilityBanner from '#lib/components/SiteCompatibilityBanner.svelte';
   import { SourcesPage } from '#lib/state/sources-page.svelte.ts';
   import SchemaSyncBanner from './SchemaSyncBanner.svelte';
   import UpstreamCheckCard from './UpstreamCheckCard.svelte';
@@ -77,6 +78,14 @@
       {/if}
     </div>
 
+    <SiteCompatibilityBanner
+      supportedSite={page.supportedSite}
+      compatibility={page.siteCompatibility}
+      currentVersion={page.site?.packageVersion ?? null}
+      busy={!!page.busy}
+      onSwitch={page.switchToSupported}
+    />
+
     {#if page.schema}
       <SchemaSyncBanner
         schema={page.schema}
@@ -91,9 +100,12 @@
     {#if page.upstream}
       <UpstreamCheckCard
         report={page.upstream}
+        appUpdate={page.appUpdate}
         busy={!!page.busy}
         onRecheck={() => page.checkUpstream(true)}
         onDismiss={page.dismissUpstream}
+        onSwitchSupported={page.switchToSupported}
+        onRestartUpdate={page.restartAppUpdate}
       />
     {/if}
 

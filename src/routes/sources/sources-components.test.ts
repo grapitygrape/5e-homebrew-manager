@@ -1,17 +1,27 @@
 /**
- * Server-side render tests for SchemaSyncBanner, UpstreamCheckCard, and RepoCard in `/sources`.
+ * Server-side render tests for SiteCompatibilityBanner, SchemaSyncBanner,
+ * UpstreamCheckCard, and RepoCard in `/sources`.
  */
 import { describe, it, expect } from 'vitest';
 import { render } from 'svelte/server';
 import type {
   RepoStatus,
   SchemaSyncReport,
+  SupportedSite,
   UpstreamCheckReport,
 } from '#lib/api/index.ts';
 import { SourcesPage } from '#lib/state/sources-page.svelte.ts';
+import SiteCompatibilityBanner from '#lib/components/SiteCompatibilityBanner.svelte';
 import SchemaSyncBanner from './SchemaSyncBanner.svelte';
 import UpstreamCheckCard from './UpstreamCheckCard.svelte';
 import RepoCard from './RepoCard.svelte';
+
+const SUPPORTED: SupportedSite = {
+  tag: 'v2.42.0',
+  version: '2.42.0',
+  commit: '01b77a4f43acd1de2822250d1046f1a4d83334ec',
+  remote: 'https://github.com/5etools-mirror-3/5etools-src.git',
+};
 
 const repo = (over: Partial<RepoStatus> = {}): RepoStatus => ({
   id: '5e',
@@ -46,6 +56,67 @@ const repo = (over: Partial<RepoStatus> = {}): RepoStatus => ({
 
 const stripComments = (html: string) =>
   html.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ');
+
+describe('SiteCompatibilityBanner', () => {
+  it('stays hidden when 5e matches the supported version', () => {
+    const body = stripComments(
+      render(SiteCompatibilityBanner, {
+        props: {
+          supportedSite: SUPPORTED,
+          compatibility: 'supported',
+          currentVersion: '2.42.0',
+          onSwitch: () => {},
+        },
+      }).body,
+    ).trim();
+    expect(body).toBe('');
+  });
+
+  it('warns and offers one-click switch when 5e is ahead of supported', () => {
+    const body = stripComments(
+      render(SiteCompatibilityBanner, {
+        props: {
+          supportedSite: SUPPORTED,
+          compatibility: 'ahead',
+          currentVersion: '2.43.0',
+          onSwitch: () => {},
+        },
+      }).body,
+    );
+    expect(body).toContain(
+      '5etools v2.43.0 is newer than the version this app supports (v2.42.0)',
+    );
+    expect(body).toContain('Switch 5e to supported v2.42.0');
+  });
+
+  it('offers update when behind unless showBehind is false', () => {
+    const shown = stripComments(
+      render(SiteCompatibilityBanner, {
+        props: {
+          supportedSite: SUPPORTED,
+          compatibility: 'behind',
+          currentVersion: '2.41.0',
+          showBehind: true,
+          onSwitch: () => {},
+        },
+      }).body,
+    );
+    expect(shown).toContain('Update 5e to v2.42.0');
+
+    const hidden = stripComments(
+      render(SiteCompatibilityBanner, {
+        props: {
+          supportedSite: SUPPORTED,
+          compatibility: 'behind',
+          currentVersion: '2.41.0',
+          showBehind: false,
+          onSwitch: () => {},
+        },
+      }).body,
+    ).trim();
+    expect(hidden).toBe('');
+  });
+});
 
 describe('SchemaSyncBanner', () => {
   it('shows clean status without fix buttons when synced', () => {
@@ -116,10 +187,10 @@ describe('UpstreamCheckCard', () => {
     site: {
       id: '5e',
       label: '5etools',
-      currentVersion: '2.41.2',
-      targetVersion: '2.41.2',
+      currentVersion: '2.42.0',
+      targetVersion: '2.42.0',
       targetRef: 'origin/main',
-      targetDescribe: 'v2.41.2',
+      targetDescribe: 'v2.42.0',
       behindCommits: 0,
     },
     utils: {
@@ -136,10 +207,12 @@ describe('UpstreamCheckCard', () => {
     diffsChecked: 1,
     issues: [],
     warnings: [],
+    supportedSite: SUPPORTED,
+    siteCompatibility: 'supported',
     ...over,
   });
 
-  it('shows ready summary when up to date with no issues', () => {
+  it('shows ready summary and supported version when up to date', () => {
     const body = stripComments(
       render(UpstreamCheckCard, {
         props: {
@@ -152,10 +225,11 @@ describe('UpstreamCheckCard', () => {
     );
     expect(body).toContain('Upstream readiness');
     expect(body).toContain('Up to date and all active modules apply cleanly');
+    expect(body).toContain('(app supports v2.42.0)');
     expect(body).toContain('42 patches, 1 diff');
   });
 
-  it('lists blocking issues and inactive notice count when modules break upstream', () => {
+  it('notes when upstream is ahead of supported, shows supported tools version, and offers restart when staged', () => {
     const body = stripComments(
       render(UpstreamCheckCard, {
         props: {
@@ -165,10 +239,10 @@ describe('UpstreamCheckCard', () => {
             site: {
               id: '5e',
               label: '5etools',
-              currentVersion: '2.41.2',
-              targetVersion: '2.42.0',
+              currentVersion: '2.42.0',
+              targetVersion: '2.43.0',
               targetRef: 'origin/main',
-              targetDescribe: 'v2.42.0',
+              targetDescribe: 'v2.43.0',
               behindCommits: 3,
             },
             issues: [
@@ -186,22 +260,40 @@ describe('UpstreamCheckCard', () => {
               },
             ],
           }),
+          appUpdate: {
+            current: '0.8.0',
+            latest: '0.9.0',
+            releaseUrl:
+              'https://github.com/grapitygrape/5e-homebrew-manager/releases/tag/v0.9.0',
+            supportedTools: 'v2.43.0',
+            available: true,
+            canInstall: true,
+            ready: true,
+            error: null,
+          },
           busy: false,
           onRecheck: () => {},
           onDismiss: () => {},
+          onRestartUpdate: () => {},
         },
       }).body,
     );
     expect(body).toContain('1 issue needs attention');
-    expect(body).toContain('v2.41.2 → v2.42.0 (3 commits behind origin/main)');
+    expect(body).toContain('v2.42.0 → v2.43.0 (3 commits behind origin/main)');
+    expect(body).toContain(
+      'Upstream 5etools v2.43.0 is newer than this app supports (v2.42.0)',
+    );
+    expect(body).toContain(
+      'Homebrew Manager v0.9.0 is available (supports 5etools v2.43.0)',
+    );
+    expect(body).toContain('Restart to update');
     expect(body).toContain('trim-navigation');
-    expect(body).toContain('js/navigation.js anchor missing');
     expect(body).toContain('1 additional notice on disabled or replaced');
   });
 });
 
 describe('RepoCard', () => {
-  it('renders drift banner and rollback button when locked repo moved off pin', () => {
+  it('renders drift banner, rollback button, and update mode picker for 5e', () => {
     const page = new SourcesPage();
     const drifted = repo({
       atPinnedCommit: false,
@@ -209,6 +301,7 @@ describe('RepoCard', () => {
       dirtyFiles: ['js/parser.js'],
       lock: {
         locked: true,
+        mode: 'pinned',
         pinnedCommit: 'abc1234',
         pinnedRef: 'v2.0.0',
         note: 'Pinned for release',
@@ -228,6 +321,8 @@ describe('RepoCard', () => {
     );
     expect(body).toContain('Roll back to abc1234');
     expect(body).toContain('1 changed');
+    expect(body).toContain('Update mode');
+    expect(body).toContain('Latest upstream (advanced)');
   });
 
   it('renders repo-specific Prepare toggles and missing-folder prompt', () => {

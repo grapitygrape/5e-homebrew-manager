@@ -6,6 +6,7 @@ import type { BannerState } from '#lib/ui/Banner.svelte';
 import { errorText, formatLocalDate } from '#lib/util.ts';
 import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
 import {
+  checkAppUpdate,
   checkoutRepoRef,
   checkUpstreamUpdates,
   fetchAllRepos,
@@ -13,12 +14,16 @@ import {
   getReposOverview,
   isTauri,
   lockAllAtCurrent,
+  restartToUpdate,
   setRepoLock,
+  switch5eToSupported,
   syncHomebrewTo5eDate,
   syncUtilsTo5e,
   unlockAllRepos,
+  type AppUpdateStatus,
   type ReposOverview,
   type RepoStatus,
+  type RepoUpdateMode,
   type UpstreamCheckReport,
 } from '#lib/api/index.ts';
 
@@ -36,6 +41,7 @@ export class SourcesPage {
   desktop = $state(false);
   overview = $state<ReposOverview | null>(null);
   upstream = $state<UpstreamCheckReport | null>(null);
+  appUpdate = $state<AppUpdateStatus | null>(null);
   loadError = $state<string | null>(null);
   busy = $state<string | null>(null);
   refreshing = $state(false);
@@ -50,6 +56,10 @@ export class SourcesPage {
   readonly schema = $derived(this.overview?.schemaSync ?? null);
   readonly site = $derived(
     this.overview?.repos.find((r) => r.id === '5e') ?? null,
+  );
+  readonly supportedSite = $derived(this.overview?.supportedSite ?? null);
+  readonly siteCompatibility = $derived(
+    this.overview?.siteCompatibility ?? 'unknown',
   );
   // Newer homebrew is normal unless it's meant to stay level with the site.
   readonly homebrewAnchored = $derived(
@@ -118,8 +128,12 @@ export class SourcesPage {
     this.busy = 'Check for upstream updates';
     this.banner = null;
     try {
-      const report = await checkUpstreamUpdates(fetch);
+      const [report, update] = await Promise.all([
+        checkUpstreamUpdates(fetch),
+        checkAppUpdate().catch(() => null),
+      ]);
       this.upstream = remember(UPSTREAM_KEY, report);
+      if (update) this.appUpdate = update;
       // Refresh repo behind-counts after fetching upstream.
       if (fetch) void this.loadOverview();
     } catch (err) {
@@ -134,6 +148,46 @@ export class SourcesPage {
 
   dismissUpstream = (): void => {
     this.upstream = null;
+  };
+
+  restartAppUpdate = async (): Promise<void> => {
+    this.busy = 'Restarting to update';
+    this.banner = null;
+    try {
+      await restartToUpdate();
+    } catch (err) {
+      this.banner = {
+        tone: 'error',
+        text: `Couldn't restart to apply update: ${errorText(err)}`,
+      };
+      this.busy = null;
+    }
+  };
+
+  switchToSupported = (): Promise<void> => {
+    const label = this.supportedSite?.tag ?? 'the supported version';
+    return this.act(
+      `Switch 5e to ${label}`,
+      switch5eToSupported,
+      `5e is now at supported ${label} with your customizations applied to the local preview. 5etools-utils and 5e-homebrew were left untouched.`,
+    );
+  };
+
+  setSiteMode = (repo: RepoStatus, mode: RepoUpdateMode): Promise<void> => {
+    const label =
+      mode === 'supported'
+        ? 'Track supported version'
+        : mode === 'pinned'
+          ? 'Pin 5e at current commit'
+          : 'Track latest upstream';
+    return this.act(label, () =>
+      setRepoLock({
+        repoId: repo.id,
+        locked: mode === 'pinned',
+        pinCurrent: mode === 'pinned',
+        mode,
+      }),
+    );
   };
 
   lockAll = (): Promise<void> =>

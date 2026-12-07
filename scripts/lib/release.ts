@@ -144,8 +144,16 @@ export function portableNote(zipName: string): string {
   return `**Portable (Windows)**: no install needed. Unzip \`${zipName}\` anywhere and run \`homebrew-manager.exe\`. It keeps its own settings in a \`data\` folder beside it. See the README in the zip.`;
 }
 
+/** Supported upstream tools version note, for the GitHub release body. */
+export function supportedToolsNote(describe: string): string {
+  const clean = String(describe ?? '')
+    .trim()
+    .replace(/-\d+-g[0-9a-f]+$/i, '');
+  return `**Supported tools version:** ${clean}`;
+}
+
 /**
- * tauri.conf.json's bundle.resources as [source folder, folder beside the
+ * tauri.conf.json's bundle.resources as [source file/folder, target beside the
  * exe] pairs. Sources are relative to src-tauri/. The app looks for these
  * beside its exe, so the portable zip puts them there.
  */
@@ -155,7 +163,7 @@ export function bundleResources(conf: {
   const resources = conf.bundle?.resources;
   if (!resources || typeof resources !== 'object' || Array.isArray(resources))
     throw new Error(
-      'tauri.conf.json bundle.resources should map source folders to target folders.',
+      'tauri.conf.json bundle.resources should map source files or folders to target paths.',
     );
   return Object.entries(resources as Record<string, unknown>).map(
     ([from, to]) => [from, String(to).replace(/[\\/]+$/, '')],
@@ -284,12 +292,14 @@ export function releaseBody(
   notes: string,
   bridge?: BridgeInfo,
   portableZip?: string | null,
+  supportedTools?: string | null,
 ): string {
   const clean = String(notes ?? '')
     .replace(COMMENTS, '')
     .trim();
   const parts = [
     clean,
+    supportedTools?.trim() && supportedToolsNote(supportedTools),
     portableZip && portableNote(portableZip),
     bridge && bridgeNote(bridge),
   ].filter(Boolean);

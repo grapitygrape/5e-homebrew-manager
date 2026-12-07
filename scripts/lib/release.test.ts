@@ -21,6 +21,7 @@ import {
   resolveVersion,
   setCargoVersion,
   setJsonVersion,
+  supportedToolsNote,
   versionProblem,
 } from './release.ts';
 
@@ -178,15 +179,20 @@ describe('version files', () => {
     );
   });
 
-  it('bundleResources pairs each source folder with its folder beside the exe', () => {
+  it('bundleResources pairs each source file or folder with its target beside the exe', () => {
     const conf = {
       bundle: {
-        resources: { '../guides/': 'guides/', '../deploy-modules/': 'deploy-modules' },
+        resources: {
+          '../guides/': 'guides/',
+          '../deploy-modules/': 'deploy-modules',
+          '../customizer/upstream.json': 'customizer/upstream.json',
+        },
       },
     };
     expect(bundleResources(conf)).toEqual([
       ['../guides/', 'guides'],
       ['../deploy-modules/', 'deploy-modules'],
+      ['../customizer/upstream.json', 'customizer/upstream.json'],
     ]);
     expect(() => bundleResources({ bundle: { resources: ['../guides/'] } })).toThrow();
     expect(() => bundleResources({})).toThrow();
@@ -299,11 +305,14 @@ describe('release notes', () => {
     );
   });
 
-  it('releaseBody puts the portable zip note between the notes and the bridge', () => {
+  it('releaseBody puts supported tools version and portable zip note between notes and bridge', () => {
     const bridge = { version: '1.4.0', manifestUrl: null };
     const zipName = '5e-Homebrew-Manager_0.3.0_x64-portable.zip';
-    expect(releaseBody('- New thing', bridge, zipName)).toBe(
-      `- New thing\n\n${portableNote(zipName)}\n\n${bridgeNote(bridge)}\n`,
+    expect(supportedToolsNote('v2.42.0-3-gabc1234')).toBe(
+      '**Supported tools version:** v2.42.0',
+    );
+    expect(releaseBody('- New thing', bridge, zipName, 'v2.42.0')).toBe(
+      `- New thing\n\n**Supported tools version:** v2.42.0\n\n${portableNote(zipName)}\n\n${bridgeNote(bridge)}\n`,
     );
     expect(portableNote(zipName)).toContain(`\`${zipName}\``);
     expect(releaseBody('- New thing', bridge, null)).toBe(

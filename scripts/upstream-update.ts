@@ -1,44 +1,51 @@
 /**
- * scripts/upstream-update.ts — move the customizer site and the Reskin package
- * to a new 5etools release, when that can be done without a person.
+ * scripts/upstream-update.ts — move the local customizer site, Reskin package,
+ * guide enums, and local 5e candidate to a new 5etools release in one command.
  *
  * WHAT IT DOES
- *   1. Finds the target as `upstream:check` does: the 5etools commit Prepare
- *      will build next.
+ *   1. Finds the target as `upstream:check` does (latest 5etools release tag,
+ *      or `--site-ref=<ref>`).
  *   2. Stops before changing anything unless the customizer site has no
  *      uncommitted tracked changes and every source file our commits and
  *      upstream both changed merges cleanly.
- *   3. Rebases the site onto the target. A conflict in a generated file (pages,
- *      css/*.css, search/*.json) takes upstream's side; the build regenerates it.
- *      Any other conflict aborts the rebase and stops.
- *   4. Runs the customizer's build. Regenerated files are committed in the site;
- *      a change to any other file stops the run.
- *   5. Runs save-patch and export, then checks the new Reskin package applies
- *      to the target with a plain `git apply`, as Prepare will apply it.
- *   6. Pushes the site to its `origin`. The rebase rewrites the branch, so this
- *      is `--force-with-lease` against the commit `origin` had before.
- *   7. Optional `--refresh-enums`: rewrites generated guide enum lists against
- *      the target `5etools-utils` schemas in-process.
- *   8. Optional `--check-pages`: starts `customizer/shell/dev-server.mjs`
- *      ephemerally, runs `shell/check.mjs` on pages touched by the upstream
- *      diff (1920px & 390px), and shuts the server down cleanly.
+ *   3. Rebases the local customizer site (`5e-testing`) onto the target. A
+ *      conflict in a generated file (pages, css/*.css, search/*.json) takes
+ *      upstream's side; the build regenerates it. Any other conflict aborts
+ *      the rebase and stops.
+ *   4. Runs the customizer's build. Regenerated files are committed locally in
+ *      the site; a change to any other file stops the run.
+ *   5. Runs `save-patch` (updating `customizer/upstream.patch` and
+ *      `customizer/upstream.json`) and exports `patch-deploy/` from that patch,
+ *      then verifies it applies cleanly to the target with `git apply`.
+ *   6. Refreshes generated guide enum lists against `5etools-utils` schemas
+ *      (skip with `--no-enums`).
+ *   7. Runs `Prepare` via `hm-backend` so the local `5e` checkout moves to the
+ *      new supported version with all customizations applied (skip with
+ *      `--no-prepare`).
+ *   8. Optional `--push`: pushes the customizer site branch to its `origin`
+ *      (`5e-testing` is purely local by default).
+ *   9. Optional `--check-pages`: runs `customizer/shell/check.mjs` against
+ *      touched pages in headless Chrome (1920px & 390px).
  *
  * USAGE
- *   npm run upstream:update                  # fetch, update, push
+ *   npm run upstream:update                  # fetch, rebase, build, export, enums, prepare
  *   npm run upstream:update -- --no-fetch    # use what was fetched last
- *   npm run upstream:update -- --no-push     # leave the site unpushed
- *   npm run upstream:update -- --refresh-enums --check-pages
+ *   npm run upstream:update -- --no-prepare  # stop before running Prepare on 5e/
+ *   npm run upstream:update -- --no-enums    # skip refreshing guide enum lists
+ *   npm run upstream:update -- --check-pages # run headless Chrome checks on touched pages
+ *   npm run upstream:update -- --push        # also push 5e-testing to its origin
  *   npm run upstream:update -- --site-ref=v2.41.1
  *
  *   Exits 1 when it stops for a person, 2 on a setup problem. When it stops,
  *   nothing after the step it names has run.
  */
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
-import { isGenerated, touchedPages } from './lib/upstream.ts';
+import { spawnSync } from 'node:child_process';
+import { runBackendPipeline } from './lib/backend-run.ts';
 import { runGuideEnums } from './lib/guide-checks.ts';
+import { runPageCheck } from './lib/page-check.ts';
+import { isGenerated } from './lib/upstream.ts';
 import {
   CUSTOMIZER_DIR,
   SetupError,
@@ -90,85 +97,6 @@ function siteGit(site: string, args: string[]) {
   });
 }
 
-/** Reserve an ephemeral localhost port for the temporary dev server. */
-function pickFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      if (!addr || typeof addr === 'string') {
-        srv.close(() => reject(new Error('Could not bind an ephemeral port')));
-        return;
-      }
-      const { port } = addr;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-async function waitForServer(url: string, timeoutMs = 15000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) return;
-    } catch {
-      // Server still starting.
-    }
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  throw new Error(`Timed out waiting for ${url}`);
-}
-
-async function runPageCheck(
-  site: string,
-  changedUpstream: string[],
-): Promise<boolean> {
-  const existingPages = fs
-    .readdirSync(site)
-    .filter((f) => f.endsWith('.html'))
-    .map((f) => f.replace(/\.html$/, ''));
-  const pages = touchedPages(changedUpstream, existingPages);
-  if (!pages.length) {
-    console.log('  ✔ no HTML pages to check');
-    return true;
-  }
-  console.log(`  checking ${pages.length} page(s): ${pages.join(', ')}`);
-
-  const port = await pickFreePort();
-  const baseUrl = `http://127.0.0.1:${port}/`;
-  const server = spawn(process.execPath, ['shell/dev-server.mjs'], {
-    cwd: CUSTOMIZER_DIR,
-    env: { ...process.env, PORT: String(port) },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let serverErr = '';
-  server.stderr?.on('data', (chunk) => {
-    serverErr += String(chunk);
-  });
-
-  try {
-    await waitForServer(`${baseUrl}__module-warnings`);
-    return run(
-      process.execPath,
-      [
-        'shell/check.mjs',
-        `--base=${baseUrl}`,
-        `--pages=${pages.join(',')}`,
-        '--widths=1920,390',
-      ],
-      CUSTOMIZER_DIR,
-    );
-  } catch (e) {
-    const detail = serverErr.trim() ? `\n${serverErr.trim()}` : '';
-    stop(`Dev server failed during --check-pages: ${(e as Error).message}${detail}`);
-  } finally {
-    server.kill();
-  }
-}
-
 // --- 1. target --------------------------------------------------------------------
 
 let t: Targets;
@@ -194,9 +122,7 @@ if (!state)
   );
 const { site } = state;
 console.log(`Customizer site: ${site}`);
-console.log(
-  `Target: 5etools ${targetDescribe} (${t.target.slice(0, 7)}), Prepare's next build`,
-);
+console.log(`Target: 5etools ${targetDescribe} (${t.target.slice(0, 7)})`);
 
 const upstreamChangedFiles = names(
   git(t.siteRepo, ['diff', '--name-only', state.base, t.target]),
@@ -307,7 +233,8 @@ if (changed.length) {
 step('Saving the patch and exporting the Reskin package');
 if (!run('npm', ['run', 'save-patch'], CUSTOMIZER_DIR))
   stop('save-patch failed.');
-if (!run('npm', ['run', 'export'], CUSTOMIZER_DIR)) stop('export failed.');
+if (!run(process.execPath, ['shell/export.mjs', '--from-patch'], CUSTOMIZER_DIR))
+  stop('export failed.');
 const failing = diffEntryChecks(t).filter((d) => d.exists && !d.applies);
 for (const d of failing) {
   console.log(
@@ -321,27 +248,35 @@ if (failing.length)
   );
 console.log(`  ✔ the Reskin package applies to ${targetDescribe}`);
 
-// --- 6. push --------------------------------------------------------------------------------
+// --- 6. optional push (5e-testing is local by default) ------------------------------------
 
-const head = revParse(site, 'HEAD');
-if (flag('no-push')) step('Push: skipped (--no-push)');
-else if (originBefore === head) step('Push: origin already has this commit');
-else {
-  step(`Pushing ${branch} to origin`);
-  const rewritten =
-    !!originBefore &&
-    siteGit(site, ['merge-base', '--is-ancestor', originBefore, 'HEAD'])
-      .status !== 0;
-  const args = rewritten
-    ? ['push', `--force-with-lease=${branch}:${originBefore}`, 'origin', branch]
-    : ['push', 'origin', branch];
-  if (!run('git', ['-C', site, ...args], site))
-    stop('The push failed. The site is updated locally.');
+const doPush = flag('push') && !flag('no-push');
+if (doPush) {
+  const head = revParse(site, 'HEAD');
+  if (originBefore === head) {
+    step('Push: origin already has this commit');
+  } else {
+    step(`Pushing ${branch} to origin`);
+    const rewritten =
+      !!originBefore &&
+      siteGit(site, ['merge-base', '--is-ancestor', originBefore, 'HEAD'])
+        .status !== 0;
+    const args = rewritten
+      ? [
+          'push',
+          `--force-with-lease=${branch}:${originBefore}`,
+          'origin',
+          branch,
+        ]
+      : ['push', 'origin', branch];
+    if (!run('git', ['-C', site, ...args], site))
+      stop('The push failed. The site is updated locally.');
+  }
 }
 
-// --- 7. optional: refresh generated guide enums --------------------------------------------
+// --- 7. refresh generated guide enums (default on; --no-enums to skip) --------------------
 
-const refreshEnums = flag('refresh-enums');
+const refreshEnums = !flag('no-enums');
 if (refreshEnums) {
   step(`Refreshing generated guide lists against 5etools-utils ${t.utilsRef}`);
   const { schemas } = loadSchemasAtRef(t.utilsRepo, t.utilsRef, t.schemaRel);
@@ -351,7 +286,7 @@ if (refreshEnums) {
     stop('Unknown data-enum marker(s) found in guides.');
 }
 
-// --- 8. optional: headless page checks -----------------------------------------------------
+// --- 8. optional headless page checks -----------------------------------------------------
 
 const checkPages = flag('check-pages');
 if (checkPages) {
@@ -360,24 +295,52 @@ if (checkPages) {
   if (!ok) stop('One or more page checks failed.');
 }
 
-// --- summary ---------------------------------------------------------------------------------
+// --- 9. run Prepare on local 5e/ (default on; --no-prepare to skip) -----------------------
+
+const runPrepare = !flag('no-prepare');
+let previewUrl: string | null = null;
+if (runPrepare) {
+  step(`Preparing local 5e site at ${targetDescribe}`);
+  const result = await runBackendPipeline('prepare');
+  if (!result.ok) {
+    stop(
+      'Prepare failed. Fix the error above, then rerun with `--no-fetch` (or `npm run site:apply`).',
+    );
+  }
+  previewUrl = result.previewUrl;
+}
+
+// --- summary ------------------------------------------------------------------------------
 
 const nextSteps: string[] = [];
+if (runPrepare) {
+  nextSteps.push(
+    previewUrl
+      ? `Review the prepared candidate at ${previewUrl} (or in the app's Review page).`
+      : 'Open the app to preview the prepared candidate on http://localhost:5050 and check Review.',
+  );
+} else {
+  nextSteps.push(
+    'Run `npm run site:apply` (or Prepare in the app) to apply changes to 5e/.',
+  );
+}
 if (!checkPages) {
   nextSteps.push(
-    'Look over the changed pages: `npm run serve` in customizer/, then\n     `node shell/check.mjs --pages=<pages> --widths=1920,390` (or rerun with `--check-pages`).',
+    'Optional visual check: rerun with `--no-fetch --no-prepare --check-pages`.',
   );
 }
 nextSteps.push(
-  'Fix what `npm run upstream:check` still reports (guides, anchors).',
+  'Fix anything `npm run upstream:check` still reports (guides, anchors).',
 );
 nextSteps.push(
-  'Stage customizer/upstream.patch and customizer/upstream.json here' +
+  'Commit customizer/upstream.patch and customizer/upstream.json' +
     (refreshEnums ? ' (plus any updated guide enum lists).' : '.'),
 );
-nextSteps.push('In the app: Prepare, look over Review, and publish.');
+nextSteps.push(
+  'Publish with `npm run site:publish` (or in the app), then run `npm run release` when ready.',
+);
 
 console.log(
-  `\n✔ The customizer site and Reskin package are on 5etools ${targetDescribe}.\n\nNext:\n` +
+  `\n✔ Customizer, Reskin package${runPrepare ? ', and local 5e candidate' : ''} are on 5etools ${targetDescribe}.\n\nNext:\n` +
     nextSteps.map((s, i) => `  ${i + 1}. ${s}`).join('\n'),
 );

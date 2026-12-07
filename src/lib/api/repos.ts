@@ -1,13 +1,34 @@
 import { backendCall, getJson, postJson } from './transport';
 
+export type RepoUpdateMode = 'supported' | 'pinned' | 'latest';
+
+export type SiteCompatibility = 'supported' | 'behind' | 'ahead' | 'unknown';
+
+export interface SupportedSite {
+  tag: string;
+  version: string;
+  commit: string;
+  remote: string;
+}
+
 export interface RepoLockEntry {
   locked: boolean;
+  /** `5e` update mode: `'supported'` (default), `'pinned'`, or `'latest'`. */
+  mode?: RepoUpdateMode | null;
   pinnedRef: string | null;
   pinnedCommit: string | null;
   follow5ePackageJson: boolean;
   /** 5e-homebrew only: Prepare checks it out at its last commit before 5e's. */
   follow5eDate: boolean;
   note: string;
+}
+
+/** Effective update mode for the `5e` site repo, matching `RepoLockEntry::effective_mode("5e")`. */
+export function effectiveSiteMode(lock: RepoLockEntry): RepoUpdateMode {
+  if (lock.locked) return 'pinned';
+  if (lock.mode === 'latest') return 'latest';
+  if (lock.mode === 'pinned') return 'pinned';
+  return 'supported';
 }
 
 export interface TagInfo {
@@ -54,6 +75,8 @@ export interface ReposOverview {
   configPath: string;
   repos: RepoStatus[];
   schemaSync: SchemaSyncReport;
+  supportedSite: SupportedSite | null;
+  siteCompatibility: SiteCompatibility;
 }
 
 export interface UpstreamRepoDelta {
@@ -85,6 +108,8 @@ export interface UpstreamCheckReport {
   diffsChecked: number;
   issues: UpstreamIssue[];
   warnings: string[];
+  supportedSite: SupportedSite | null;
+  siteCompatibility: SiteCompatibility;
 }
 
 export const getReposOverview = (): Promise<ReposOverview> =>
@@ -108,12 +133,18 @@ export const setRepoLock = (opts: {
   repoId: string;
   locked: boolean;
   pinCurrent: boolean;
+  mode?: RepoUpdateMode;
   follow5ePackageJson?: boolean;
   follow5eDate?: boolean;
   note?: string;
 }): Promise<ReposOverview> =>
   backendCall<ReposOverview>('set_repo_lock', opts, () =>
     postJson<ReposOverview>('/api/repos/lock', opts),
+  );
+
+export const switch5eToSupported = (): Promise<ReposOverview> =>
+  backendCall<ReposOverview>('switch_5e_to_supported', undefined, () =>
+    postJson<ReposOverview>('/api/repos/switch-supported', {}),
   );
 
 export const lockAllAtCurrent = (note?: string): Promise<ReposOverview> =>

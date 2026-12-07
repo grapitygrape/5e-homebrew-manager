@@ -95,13 +95,13 @@ Expected response: `{"ok":true,"name":"5e-homebrew-manager","version":"...","run
    - Homebrew deploy folder: `/data/site/homebrew`
 3. Enter the GitHub URLs for your source repositories and click **Download / update all**:
 
-| In Setup               | What it's used for                      |
-| ---------------------- | --------------------------------------- |
-| **Tools source**       | The rules site itself and official data |
-| **Homebrew files**     | Partnered and community homebrew        |
-| **Homebrew utilities** | The official homebrew JSON schemas      |
-| **Images source**      | Official site artwork (optional)        |
-| **Homebrew images**    | Homebrew artwork (optional)             |
+| In Setup               | What it's used for                                                          |
+| ---------------------- | --------------------------------------------------------------------------- |
+| **Tools source**       | The rules site itself and official data (clones the app-supported version)  |
+| **Homebrew files**     | Partnered and community homebrew                                            |
+| **Homebrew utilities** | The official homebrew JSON schemas                                          |
+| **Images source**      | Official site artwork (optional)                                            |
+| **Homebrew images**    | Homebrew artwork (optional)                                                 |
 
 You can re-run Setup any time from _Settings → Run setup again_.
 
@@ -249,18 +249,24 @@ See [`foundry-homebrew-bridge/README.md`](foundry-homebrew-bridge/README.md) for
 | **Conversion Guides**   | How to write each kind of homebrew entry, with a paste-to-check validator.                     |
 | **Schema Reference**    | Every homebrew type's properties, generated from the schema, with a validator.                 |
 | **Homebrew Builder**    | A JSON editor with a live outline, schema errors, and link checks for one file.                |
-| **Customize Site**      | Turn the bundled site customizations and Reskin on and off.                                    |
+| **Customize Site**      | Turn bundled site customizations and Reskin on/off and apply them directly to your local site. |
 | **Deploy Site**         | Build the next version of the site, review checks, preview on `:5050`, and publish to `:8080`. |
-| **Source Data**         | The repo checkouts: current versions, updates, and version locking.                            |
+| **Source Data**         | Repo versions, supported-version status, updates, and version locking.                         |
 | **Settings**            | Folders, URLs, Foundry bridge configuration, and deploy targets.                               |
 
 ---
 
 ## Updating Your Site
 
-The upstream homebrew site updates frequently. **Deploy Site** pulls updated repo versions, builds each update into your working checkout, and checks it before anything goes live.
+Each Homebrew Manager release bundles the exact upstream site version it was tested against so updates don't break customizations or the Reskin.
 
-1. **Prepare.** Moves the repos to the versions configured in Source Data, refreshes homebrew, blocks any newly added sources (see below), applies your customizations, and rebuilds the offline cache. Nothing is published yet—preview the result on port `:5050`.
+- **Tools source (`5e`)** tracks the **app-supported version** by default during Setup and Prepare. If it is ever ahead of or behind what your app supports, the **Dashboard** and **Source Data** (plus **Customize Site** and **Deploy Site** when ahead) show a banner with a one-click **Switch 5e to supported** button. You can also switch `5e` between **Supported**, **Pinned**, and **Latest (advanced)** on **Source Data**.
+- **Homebrew utilities (`5etools-utils`)** and **Homebrew files (`5e-homebrew`)** stay on **Latest** so homebrew validation always uses the newest schemas.
+- When a newer upstream site release is out, update Homebrew Manager (pull the newer Docker image or restart the desktop app to update), then run **Prepare** to move `5e` forward safely.
+
+### Prepare, Review, and Publish
+
+1. **Prepare.** Syncs each repo according to its mode in **Source Data**, refreshes homebrew, blocks newly added sources (see below), applies your customizations, and rebuilds the offline cache. Nothing goes live yet—preview on port `:5050`.
 2. **Review.** Lists anything that needs attention:
    - _Blocking_ items could break the published site (Prepare warnings, broken customizations, or homebrew that fails to parse).
    - _Tidying_ items are non-blocking checks for homebrew collisions, guide coverage, and schema alignment.
