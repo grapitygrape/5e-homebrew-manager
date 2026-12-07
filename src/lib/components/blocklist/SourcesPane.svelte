@@ -1,5 +1,6 @@
 <script lang="ts">
   import SourceBrowser from '#lib/components/SourceBrowser.svelte';
+  import Link from '#lib/ui/Link.svelte';
   import type {
     IndexedEntity,
     SourceSummary,
@@ -336,6 +337,16 @@
         ? 'Everything matching is blocked - untick "Hide all blocked content" to see it.'
         : `No source matches "${query}".`}
 >
+  {#snippet headerActions()}
+    <Link href="/files/add" size="small">
+      <i
+        class="fa-sharp-duotone fa-regular fa-magnifying-glass"
+        aria-hidden="true"
+      ></i>
+      Add homebrew
+    </Link>
+  {/snippet}
+
   {#snippet filterControls()}
     <BlockedFilterMenu
       bind:hideBlocked

@@ -1,6 +1,6 @@
 /** Setup's draft from an existing config, and what finishing writes. */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createFileConfigProvider } from '../file-config.ts';
@@ -238,5 +238,101 @@ describe('completeSetup', () => {
 
     const written = JSON.parse(await readFile(configPath, 'utf8'));
     expect(written.homebrew).toEqual({ path: '/data/config/homebrew' });
+  });
+});
+
+describe('completeSetup, default sources', () => {
+  async function put(rel: string, json: unknown): Promise<void> {
+    const file = path.join(root, rel);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, JSON.stringify(json));
+  }
+
+  const spells = (...sources: string[]) => ({
+    spell: sources.map((source) => ({ name: `Spell ${source}`, source })),
+  });
+
+  /** Official data, one brew of the user's own and one partnered book. */
+  async function downloaded(): Promise<void> {
+    await put(
+      '5e/data/spells/spells-test.json',
+      spells('PHB', 'XPHB', 'XDMG', 'XMM', 'TCE'),
+    );
+    await put('5e/homebrew/Mine.json', {
+      _meta: { sources: [{ json: 'Mine' }] },
+      ...spells('Mine'),
+    });
+    await put('5e-homebrew/_generated/index-meta.json', {
+      'Ebon.json': { p: 1 },
+    });
+    await put('5e-homebrew/_generated/index-sources.json', {
+      Ebon: 'book/Ebon.json',
+    });
+    await put('5e-homebrew/book/Ebon.json', {
+      _meta: { sources: [{ json: 'Ebon' }] },
+      ...spells('Ebon'),
+    });
+  }
+
+  function draft(): SetupDraft {
+    const at = (name: string) => ({
+      url: '',
+      path: `${root.replaceAll('\\', '/')}/${name}`,
+    });
+    const none = { url: '', path: '' };
+    return {
+      parent: '',
+      repos: {
+        tools: at('5e'),
+        homebrew: at('5e-homebrew'),
+        siteImages: none,
+        images: none,
+        utils: none,
+      },
+      siteDeployFolders: [],
+      homebrewDeployFolders: [],
+    };
+  }
+
+  const blocklistFile = () =>
+    path.join(root, '5e/homebrew/content-blocklist.json');
+
+  const rules = async (): Promise<string[]> =>
+    JSON.parse(await readFile(blocklistFile(), 'utf8')).blocklist.map(
+      (r: { source: string; category: string; hash: string }) =>
+        `${r.source}/${r.category}/${r.hash}`,
+    );
+
+  it('allows only the 2024 core books after the first finish', async () => {
+    await useConfig({});
+    await downloaded();
+    await completeSetup(draft());
+    expect((await rules()).sort()).toEqual([
+      'Ebon/*/*',
+      'PHB/*/*',
+      'TCE/*/*',
+    ]);
+  });
+
+  it('leaves an existing blocklist alone', async () => {
+    await useConfig({});
+    await downloaded();
+    const mine = { fileType: 'content-blocklist', blocklist: [] };
+    await put('5e/homebrew/content-blocklist.json', mine);
+    await completeSetup(draft());
+    expect(await rules()).toEqual([]);
+  });
+
+  it('blocks nothing when setup had already been completed', async () => {
+    await useConfig({ setup: { completedAt: '2026-10-18T12:00:00.000Z' } });
+    await downloaded();
+    await completeSetup(draft());
+    await expect(readFile(blocklistFile())).rejects.toThrow();
+  });
+
+  it('writes no blocklist before anything is downloaded', async () => {
+    await useConfig({});
+    await completeSetup(draft());
+    await expect(readFile(blocklistFile())).rejects.toThrow();
   });
 });

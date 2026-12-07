@@ -33,6 +33,9 @@
     }
   };
 
+  // With no live URL set, the running preview is still a site to browse.
+  const liveUrl = $derived(siteUrl || previewUrl || '');
+
   /** Keep the link's href for hover and copy, but open it outside the app. */
   function open(e: MouseEvent, url: string) {
     e.preventDefault();
@@ -47,21 +50,22 @@
         <i class="fa-sharp-duotone fa-regular fa-globe" aria-hidden="true"></i>
         Live site
       </span>
-      {#if siteUrl}
+      {#if liveUrl}
         <a
           class="live-site-link"
-          href={siteUrl}
-          onclick={(e) => open(e, siteUrl)}
+          href={liveUrl}
+          onclick={(e) => open(e, liveUrl)}
         >
-          {hostOf(siteUrl)}
+          {hostOf(liveUrl)}
           <i
             class="fa-sharp-duotone fa-regular fa-arrow-up-right-from-square"
             aria-hidden="true"
           ></i>
         </a>
-      {:else}
+      {/if}
+      {#if !siteUrl}
         <p class="live-site-unset">
-          No site URL yet. Add one in <a href="/settings">Settings</a>.
+          No live site URL, add in <a href="/settings">Settings</a>.
         </p>
       {/if}
       <p class="live-site-meta">
@@ -82,8 +86,8 @@
         ></i>
         Deploy site
       </Link>
-      {#if siteUrl}
-        <Button onclick={() => openExternalTarget(siteUrl)} variant="primary">
+      {#if liveUrl}
+        <Button onclick={() => openExternalTarget(liveUrl)} variant="primary">
           <i
             class="fa-sharp-duotone fa-regular fa-arrow-up-right-from-square"
             aria-hidden="true"
@@ -232,11 +236,17 @@
     color: var(--gold);
   }
 
-  .live-site-meta,
-  .live-site-unset {
+  .live-site-meta {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-4);
+    margin: 0;
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+  }
+
+  /* Plain text, not flex, so the Settings link sits inline in the sentence. */
+  .live-site-unset {
     margin: 0;
     color: var(--text-faint);
     font-size: var(--text-xs);

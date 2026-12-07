@@ -85,6 +85,8 @@
 
   interface Props {
     title?: string;
+    /** Buttons at the end of the title row. */
+    headerActions?: Snippet;
     /**
      * Extra controls in the filter row, beside the search box and the type
      * select - in practice, each page's "hide blocked" toggle.
@@ -157,6 +159,7 @@
 
   let {
     title = 'Allowed sources',
+    headerActions,
     filterControls,
     dataPath = '',
     indexWarm = true,
@@ -696,6 +699,7 @@
 <div class="pane">
   <SourceBrowserToolbar
     {title}
+    {headerActions}
     bind:query
     bind:categoryProp
     categoryOptions={categories}
