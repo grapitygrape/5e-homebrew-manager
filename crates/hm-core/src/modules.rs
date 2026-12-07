@@ -778,6 +778,14 @@ mod tests {
   }
 
   #[test]
+  fn the_reskin_is_on_until_switched_off() {
+    let modules = bundled();
+    let get = |id: &str| modules.iter().find(|m| m.id == id).unwrap();
+    assert!(get("reskin").enabled);
+    assert_eq!(get("site-theme").replaced_by.as_deref(), Some("Reskin the site"));
+  }
+
+  #[test]
   fn changed_files_follow_the_enabled_modules() {
     let mut modules = bundled();
     let base = changed_files(&modules, Path::new(""));

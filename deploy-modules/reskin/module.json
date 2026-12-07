@@ -2,7 +2,7 @@
   "title": "Reskin the site",
   "description": "The new page shell from customizer/: app bar, layout, controls, theme and the reworked class, book and bestiary pages. Apply and Prepare re-export it from the customizer's site checkout (or committed upstream.patch when no checkout is set up).",
   "order": 1,
-  "defaultEnabled": false,
+  "defaultEnabled": true,
   "replaces": ["site-theme", "home-page", "pinned-list"],
   "build": {
     "description": "Export the customizer's package",

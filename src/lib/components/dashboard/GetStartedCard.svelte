@@ -38,7 +38,7 @@
           <span class="get-started-title">
             {step.title}
             {#if isDone}
-              <Badge variant="positive">Applied</Badge>
+              <Badge variant="accent">Applied</Badge>
             {:else if step.recommended}
               <Badge>Recommended</Badge>
             {/if}
