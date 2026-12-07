@@ -22,6 +22,9 @@
   }
 
   let { page, authoringPath, deployPath, canDeploy }: Props = $props();
+
+  // The scan asks a world, so a running bridge with no world isn't enough.
+  const canScanFoundry = $derived(foundry.status.clients.length > 0);
 </script>
 
 <header class="head">
@@ -45,7 +48,12 @@
         onclick={page.rescan}>{page.scanning ? 'Scanning.' : 'Rescan'}</Button
       >
       <Button
-        title="Look through a connected Foundry world for content these mappings replace"
+        disabled={!canScanFoundry}
+        title={canScanFoundry
+          ? 'Look through a connected Foundry world for content these mappings replace'
+          : !foundry.loaded
+            ? 'Checking for a Foundry world on the bridge.'
+            : 'No Foundry world is connected to the bridge - open a world with the bridge module enabled.'}
         onclick={() => (page.scanningFoundry = true)}>Scan Foundry</Button
       >
       {#if suggestions.duplicates}
