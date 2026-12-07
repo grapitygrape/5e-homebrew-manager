@@ -1,3 +1,7 @@
+# v0.10.4
+
+- Update deploy to correctly deploy :latest
+
 # v0.10.3
 
 - Correctly use the guides shipped with the app
