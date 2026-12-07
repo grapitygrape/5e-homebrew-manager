@@ -340,6 +340,7 @@
         notes={bridgeNotes}
         busy={bridgeBusy}
         {desktop}
+        manifestUrl={bridgeManifestUrl}
         ondeploy={deployBridge}
       />
       {#if bridgeLoadError}

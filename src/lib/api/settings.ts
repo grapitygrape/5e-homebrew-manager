@@ -10,6 +10,7 @@ import {
 import {
   bridgeDeployStatuses,
   deployBridge,
+  redeployBridge,
   syncBridge,
   type BridgeDeployResult,
   type BridgeDeployStatus,
@@ -66,3 +67,6 @@ export const deployBridgeModule = (
 
 export const syncBridgeModule = (): Promise<BridgeSyncResult[]> =>
   rpc(syncBridge, () => postJson('/api/bridge-deploy', { sync: true }));
+
+export const redeployBridgeModules = (): Promise<BridgeSyncResult[]> =>
+  rpc(redeployBridge, () => postJson('/api/bridge-deploy', { all: true }));

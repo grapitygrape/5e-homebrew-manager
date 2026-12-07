@@ -1,9 +1,10 @@
 <!--
   DeployScriptsPanel - "Other deployment options": a dry run, applying the
-  customizations on their own, then the user's deploy scripts (run one by
-  hand, edit, delete) and the form that adds or edits one, opened from the
-  button beside the heading. Scripts are the
-  user's layer on top of the copy; they run after it, in order.
+  customizations on their own, redeploying the Foundry bridge module (or
+  listing its manifest JSON link when no Foundry data folder is configured),
+  then the user's deploy scripts (run one by hand, edit, delete) and the form
+  that adds or edits one, opened from the button beside the heading. Scripts
+  are the user's layer on top of the copy; they run after it, in order.
   Shared deploy styles (.deploy-options, .option-text, .action-row,
   .faint-note) come from routes/deploy/+page.svelte.
 -->
@@ -13,6 +14,7 @@
   import Badge from '#lib/ui/Badge.svelte';
   import Button from '#lib/ui/Button.svelte';
   import RowCard from '#lib/ui/RowCard.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
@@ -26,6 +28,56 @@
     { value: 'shell', label: 'Shell (.sh)' },
     { value: 'node', label: 'Node (.mjs)' },
   ];
+
+  let copiedManifest = $state(false);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => () => clearTimeout(copyTimer));
+
+  function copyManifestUrl() {
+    void navigator.clipboard?.writeText(page.bridgeManifestUrl).then(() => {
+      copiedManifest = true;
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copiedManifest = false;
+      }, 2000);
+    });
+  }
+
+  const bridgeBadge = $derived.by(() => {
+    const configured = page.bridgeConfiguredInstalls;
+    if (!configured.length) return null;
+    if (
+      configured.some(
+        (s) => s.state === 'no-source' || s.state === 'no-foundry',
+      )
+    ) {
+      return { variant: 'danger' as const, text: 'Check folder' };
+    }
+    if (configured.some((s) => s.state === 'outdated')) {
+      return { variant: 'warning' as const, text: 'Out of date' };
+    }
+    if (configured.some((s) => s.state === 'missing')) {
+      return { variant: 'warning' as const, text: 'Not installed' };
+    }
+    if (page.allBridgeLinked) {
+      return { variant: 'positive' as const, text: 'Linked' };
+    }
+    return { variant: 'positive' as const, text: 'Up to date' };
+  });
+
+  const bridgeProblems = $derived([
+    ...new Set(
+      page.bridgeConfiguredInstalls
+        .filter((s) => s.state === 'no-source' || s.state === 'no-foundry')
+        .map((s) => s.message)
+        .filter(Boolean),
+    ),
+  ]);
+
+  const unconfiguredSiteUrls = $derived(
+    page.bridgeUnconfiguredInstalls.flatMap((s) => s.urls).filter(Boolean),
+  );
 </script>
 
 <section class="deploy-options" aria-labelledby="deploy-options-title">
@@ -76,6 +128,94 @@
     </Button>
   </RowCard>
 
+  <RowCard error={!!page.bridgeLoadError}>
+    <div class="option-text">
+      <h3>
+        Deploy Foundry bridge module
+        {#if bridgeBadge}
+          <Badge variant={bridgeBadge.variant}>{bridgeBadge.text}</Badge>
+        {/if}
+      </h3>
+      {#if page.bridgeLoadError}
+        <StatusText as="p" variant="error">
+          Couldn't check Foundry installs: {page.bridgeLoadError}
+        </StatusText>
+      {:else if page.bridgeStatuses === null}
+        <p>Checking configured Foundry installs…</p>
+      {:else if page.hasBridgeDataFolders}
+        {#if page.allBridgeLinked}
+          <p>
+            All configured Foundry data folders ({page.bridgeDataPaths.join(
+              ', ',
+            )}) already load <code>foundry-homebrew-bridge</code> through a link,
+            so nothing needs to be copied.
+          </p>
+        {:else}
+          <p>
+            Redeploys <code>foundry-homebrew-bridge</code> to all configured
+            Foundry data folders: {page.bridgeDataPaths.join(', ')}.
+          </p>
+        {/if}
+        {#each bridgeProblems as problem (problem)}
+          <StatusText as="p" variant="error">{problem}</StatusText>
+        {/each}
+        {#if page.bridgeUnconfiguredInstalls.length}
+          <p class="manifest-note">
+            For Foundry {unconfiguredSiteUrls.length
+              ? `sites without a data folder (${unconfiguredSiteUrls.join(', ')})`
+              : 'sites without a data folder'}, install or update using the
+            manifest URL:
+            <a
+              class="manifest-link"
+              href={page.bridgeManifestUrl}
+              target="_blank"
+              rel="noreferrer"><code>{page.bridgeManifestUrl}</code></a
+            >
+            <Button size="small" variant="text" onclick={copyManifestUrl}>
+              {copiedManifest ? 'Copied' : 'Copy'}
+            </Button>
+          </p>
+        {/if}
+        {#if page.bridgeNote}
+          <StatusText as="p" variant={page.bridgeNote.ok ? 'ok' : 'error'}>
+            {page.bridgeNote.text}
+          </StatusText>
+        {/if}
+      {:else}
+        <p>
+          No Foundry data folder is configured in
+          <a href="/settings#foundry-installs">Settings → Foundry installs</a>.
+          Install or update <code>foundry-homebrew-bridge</code> in Foundry VTT using
+          the manifest URL:
+        </p>
+        <p class="manifest-note">
+          <a
+            class="manifest-link"
+            href={page.bridgeManifestUrl}
+            target="_blank"
+            rel="noreferrer"><code>{page.bridgeManifestUrl}</code></a
+          >
+        </p>
+      {/if}
+    </div>
+    {#if page.bridgeLoadError}
+      <Button onclick={() => page.loadBridgeStatuses()}>Retry</Button>
+    {:else if page.bridgeStatuses === null}
+      <Button disabled>Deploy</Button>
+    {:else if page.hasBridgeDataFolders}
+      <Button
+        disabled={!!page.busy || page.bridgeDeploying || !page.canDeployBridge}
+        onclick={page.deployBridge}
+      >
+        {page.bridgeDeploying ? 'Deploying…' : 'Deploy'}
+      </Button>
+    {:else}
+      <Button onclick={copyManifestUrl}>
+        {copiedManifest ? 'Copied' : 'Copy manifest URL'}
+      </Button>
+    {/if}
+  </RowCard>
+
   {#each page.scripts as script (script.id)}
     <RowCard>
       <div class="option-text">
@@ -121,7 +261,9 @@
     <Panel class="script-form">
       <PanelHead>
         <h3 class="script-header">
-          {page.draft.id ? `Edit ${page.draft.title} script` : 'Add a deploy script'}
+          {page.draft.id
+            ? `Edit ${page.draft.title} script`
+            : 'Add a deploy script'}
         </h3>
       </PanelHead>
       <div class="script-fields">
@@ -156,8 +298,9 @@
         <code>HBM_SITE_DIR</code>, <code>HBM_DEPLOY_FOLDERS</code> and
         <code>HBM_CHANGED_FILES</code> (the site paths a cache purge should
         cover, one per line). Don't add tokens to a script, set them as
-        environment variables or in a <code>.env</code> beside <code>hbm-config.json</code>, and
-        the script will be able to reference them.
+        environment variables or in a <code>.env</code> beside
+        <code>hbm-config.json</code>, and the script will be able to reference
+        them.
       </p>
       <label class="check-label script-toggle">
         <input type="checkbox" bind:checked={page.draft.enabled} />
@@ -202,6 +345,18 @@
     h2 {
       margin: 0;
     }
+  }
+
+  .manifest-note {
+    overflow-wrap: anywhere;
+
+    code {
+      font-size: var(--text-xs);
+    }
+  }
+
+  .manifest-link {
+    overflow-wrap: anywhere;
   }
 
   .form-error {

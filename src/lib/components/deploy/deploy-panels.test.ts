@@ -1,14 +1,17 @@
 /**
- * The Deploy view's Review and Publish panels, rendered server-side from a
- * DeployPage in a prepared state - no desktop app. Pins each check state to
- * its glyph and what holds back an automatic publish.
+ * The Deploy view's Review, Publish, and Other deployment options panels,
+ * rendered server-side from a DeployPage - no desktop app. Pins each check
+ * state to its glyph, what holds back an automatic publish, and how the
+ * Foundry bridge module option behaves with and without configured data folders.
  */
 import { describe, it, expect } from 'vitest';
 import { render } from 'svelte/server';
 import { DeployPage } from '#lib/state/deploy-page.svelte.ts';
 import type { ReleaseCheck } from '#lib/services/release-checks.ts';
+import type { InstallBridgeStatus } from '#lib/api/settings.ts';
 import ReviewPanel from './ReviewPanel.svelte';
 import PublishPanel from './PublishPanel.svelte';
+import DeployScriptsPanel from './DeployScriptsPanel.svelte';
 
 const check = (
   id: string,
@@ -33,6 +36,23 @@ function preparedPage(checks: ReleaseCheck[]): DeployPage {
   };
   return page;
 }
+
+const bridgeInstall = (
+  overrides: Partial<InstallBridgeStatus> = {},
+): InstallBridgeStatus => ({
+  urls: ['http://localhost:30000'],
+  dataPath: 'D:/FoundryVTT',
+  state: 'current',
+  sourceDir: 'D:/app/foundry-homebrew-bridge',
+  target: 'D:/FoundryVTT/Data/modules/foundry-homebrew-bridge',
+  sourceVersion: '1.4.0',
+  installedVersion: '1.4.0',
+  changed: [],
+  message: 'Installed and identical to the bundled module.',
+  ...overrides,
+});
+
+const stripComments = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '');
 
 /** The glyph class each check row draws, keyed by the check's title. */
 function glyphs(body: string): Record<string, string> {
@@ -93,5 +113,101 @@ describe('PublishPanel', () => {
     page.overview = { siteDeployFolders: [], repos: [] } as never;
     const body = render(PublishPanel, { props: { page } }).body;
     expect(body).toContain("There's nowhere to publish to yet");
+  });
+});
+
+describe('DeployScriptsPanel', () => {
+  it('offers Deploy Foundry bridge module when Foundry data folders are configured', () => {
+    const page = new DeployPage();
+    page.bridgeStatuses = [
+      bridgeInstall({ dataPath: 'D:/FoundryLive', state: 'current' }),
+      bridgeInstall({
+        urls: ['http://localhost:30001'],
+        dataPath: 'D:/FoundryDev',
+        target: 'D:/FoundryDev/Data/modules/foundry-homebrew-bridge',
+        state: 'outdated',
+      }),
+    ];
+    const body = stripComments(
+      render(DeployScriptsPanel, { props: { page } }).body,
+    );
+    expect(body).toContain('Deploy Foundry bridge module');
+    expect(body).toContain('Out of date');
+    expect(body).toContain('D:/FoundryLive, D:/FoundryDev');
+    expect(body).toContain('>Deploy</button>');
+    expect(body).not.toContain('Copy manifest URL');
+  });
+
+  it('lists the manifest json link when no Foundry data folder is configured', () => {
+    const page = new DeployPage();
+    page.bridgeManifestUrl = 'http://nas.local:5052/api/bridge/module.json';
+    page.bridgeStatuses = [
+      bridgeInstall({
+        urls: ['https://foundry.example.com'],
+        dataPath: '',
+        state: 'unset',
+        target: null,
+      }),
+    ];
+    const body = stripComments(
+      render(DeployScriptsPanel, { props: { page } }).body,
+    );
+    expect(body).toContain('Deploy Foundry bridge module');
+    expect(body).toContain('No Foundry data folder is configured');
+    expect(body).toContain(
+      'href="http://nas.local:5052/api/bridge/module.json"',
+    );
+    expect(body).toContain('Copy manifest URL');
+    expect(body).not.toContain('>Deploy</button>');
+  });
+
+  it('lists the manifest json link when no Foundry installs are configured at all', () => {
+    const page = new DeployPage();
+    page.bridgeManifestUrl = 'http://localhost:5052/api/bridge/module.json';
+    page.bridgeStatuses = [];
+    const body = stripComments(
+      render(DeployScriptsPanel, { props: { page } }).body,
+    );
+    expect(body).toContain(
+      'href="http://localhost:5052/api/bridge/module.json"',
+    );
+    expect(body).toContain('Copy manifest URL');
+    expect(body).not.toContain('>Deploy</button>');
+  });
+
+  it('shows both Deploy and manifest link when some sites have a data folder and others do not', () => {
+    const page = new DeployPage();
+    page.bridgeManifestUrl = 'http://nas.local:5052/api/bridge/module.json';
+    page.bridgeStatuses = [
+      bridgeInstall({ dataPath: 'D:/FoundryLocal', state: 'current' }),
+      bridgeInstall({
+        urls: ['https://remote.foundry.example'],
+        dataPath: '',
+        state: 'unset',
+        target: null,
+      }),
+    ];
+    const body = stripComments(
+      render(DeployScriptsPanel, { props: { page } }).body,
+    );
+    expect(body).toContain('D:/FoundryLocal');
+    expect(body).toContain('>Deploy</button>');
+    expect(body).toContain('https://remote.foundry.example');
+    expect(body).toContain(
+      'href="http://nas.local:5052/api/bridge/module.json"',
+    );
+  });
+
+  it('notes linked installs and disables Deploy when every data folder is linked', () => {
+    const page = new DeployPage();
+    page.bridgeStatuses = [
+      bridgeInstall({ dataPath: 'D:/FoundryLinked', state: 'linked' }),
+    ];
+    const body = stripComments(
+      render(DeployScriptsPanel, { props: { page } }).body,
+    );
+    expect(body).toContain('Linked');
+    expect(body).toContain('through a link');
+    expect(body).toMatch(/disabled=""[^>]*>Deploy<\/button>/);
   });
 });

@@ -1,8 +1,9 @@
 /**
  * lib/state/deploy-page.svelte.ts - the Deploy Site view's state and actions:
  * what it reads (repos, customizations, images, the last run, deploy scripts,
- * the release review, the local preview), the pipeline runs it starts, roll
- * back, guide-list regeneration, and the deploy-script draft.
+ * Foundry bridge statuses, the release review, the local preview), the pipeline
+ * runs it starts, roll back, guide-list regeneration, bridge module redeploys,
+ * and the deploy-script draft.
  *
  * The run itself, its log and step ticks live in state/deploy-run so they
  * outlast the page; this class reads them. One instance per visit to the page.
@@ -12,6 +13,12 @@ import type { BannerState } from '#lib/ui/Banner.svelte';
 import { deployRun, startPipelineRun } from '#lib/state/deploy-run.svelte.ts';
 import { errorText } from '#lib/util.ts';
 import { canAutoPublish } from '#lib/services/release-checks.ts';
+import { resolveBridgeManifestUrl } from '#lib/services/bridge-deploy.ts';
+import {
+  getBridgeDeployStatuses,
+  redeployBridgeModules,
+  type InstallBridgeStatus,
+} from '#lib/api/settings.ts';
 import {
   regenerateGuideLists,
   reviewRelease,
@@ -99,6 +106,12 @@ export class DeployPage {
   draft = $state<ScriptDraft | null>(null);
   draftError = $state<string | null>(null);
 
+  bridgeStatuses = $state<InstallBridgeStatus[] | null>(null);
+  bridgeLoadError = $state<string | null>(null);
+  bridgeDeploying = $state(false);
+  bridgeNote = $state<{ ok: boolean; text: string } | null>(null);
+  bridgeManifestUrl = $state('/api/bridge/module.json');
+
   enabledScripts = $derived(this.scripts.filter((s) => s.enabled));
   enabledModules = $derived(this.modules.filter((m) => m.enabled));
   deployFolders = $derived(this.overview?.siteDeployFolders.join(', ') ?? '');
@@ -106,13 +119,29 @@ export class DeployPage {
     !!this.overview?.siteDeployFolders.length || this.enabledScripts.length > 0,
   );
 
-  siteRepo = $derived(
-    this.overview?.repos.find((r) => r.id === '5e') ?? null,
+  bridgeConfiguredInstalls = $derived(
+    (this.bridgeStatuses ?? []).filter((s) => !!s.dataPath),
   );
+  bridgeUnconfiguredInstalls = $derived(
+    (this.bridgeStatuses ?? []).filter((s) => !s.dataPath),
+  );
+  bridgeDataPaths = $derived([
+    ...new Set(this.bridgeConfiguredInstalls.map((s) => s.dataPath)),
+  ]);
+  hasBridgeDataFolders = $derived(this.bridgeDataPaths.length > 0);
+  allBridgeLinked = $derived(
+    this.hasBridgeDataFolders &&
+      this.bridgeConfiguredInstalls.every((s) => s.state === 'linked'),
+  );
+  canDeployBridge = $derived(
+    this.bridgeConfiguredInstalls.some(
+      (s) => !!s.sourceDir && !!s.target && s.state !== 'linked',
+    ),
+  );
+
+  siteRepo = $derived(this.overview?.repos.find((r) => r.id === '5e') ?? null);
   supportedSite = $derived(this.overview?.supportedSite ?? null);
-  siteCompatibility = $derived(
-    this.overview?.siteCompatibility ?? 'unknown',
-  );
+  siteCompatibility = $derived(this.overview?.siteCompatibility ?? 'unknown');
   siteMode = $derived<RepoUpdateMode>(
     this.siteRepo ? effectiveSiteMode(this.siteRepo.lock) : 'supported',
   );
@@ -160,11 +189,15 @@ export class DeployPage {
     void this.loadScripts();
     void this.loadReview();
     void this.loadPreview();
+    void this.loadBridgeStatuses();
   }
 
   /** Read everything the page shows. Returns the teardown. */
   open = (): (() => void) => {
     this.desktop = isTauri();
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      this.bridgeManifestUrl = resolveBridgeManifestUrl(window.location.origin);
+    }
     if (this.desktop) {
       this.#loadAll();
     } else {
@@ -267,6 +300,15 @@ export class DeployPage {
       this.previewUrl = null;
     }
   }
+
+  loadBridgeStatuses = async () => {
+    try {
+      this.bridgeStatuses = await getBridgeDeployStatuses();
+      this.bridgeLoadError = null;
+    } catch (err) {
+      this.bridgeLoadError = errorText(err);
+    }
+  };
 
   // --- runs -----------------------------------------------------------------------
 
@@ -398,6 +440,49 @@ export class DeployPage {
       deployRun.busy = null;
     }
     await this.loadReview();
+  };
+
+  deployBridge = async () => {
+    this.bridgeDeploying = true;
+    this.bridgeNote = null;
+    try {
+      const results = await redeployBridgeModules();
+      const succeeded = results.filter((r) => r.ok);
+      const failed = results.filter((r) => !r.ok);
+      if (results.length === 0) {
+        this.bridgeNote = {
+          ok: true,
+          text: 'No Foundry data folders needed updating.',
+        };
+      } else if (failed.length === 0 && succeeded.length === 1) {
+        const { copied, target } = succeeded[0].result;
+        this.bridgeNote = {
+          ok: true,
+          text: `Deployed the bridge module (${copied} files) to ${target}. Reload the Foundry world to pick it up.`,
+        };
+      } else if (failed.length === 0) {
+        const targets = succeeded.map((r) => r.result.target).join(', ');
+        this.bridgeNote = {
+          ok: true,
+          text: `Deployed the bridge module to ${succeeded.length} Foundry installs (${targets}). Reload your Foundry worlds to pick it up.`,
+        };
+      } else {
+        const errors = failed
+          .map((r) => `${r.dataPath}: ${r.error}`)
+          .join('; ');
+        this.bridgeNote = {
+          ok: false,
+          text: succeeded.length
+            ? `Deployed to ${succeeded.length} install(s), failed for ${failed.length}: ${errors}`
+            : errors,
+        };
+      }
+    } catch (err) {
+      this.bridgeNote = { ok: false, text: errorText(err) };
+    } finally {
+      this.bridgeDeploying = false;
+      await this.loadBridgeStatuses();
+    }
   };
 
   // --- deploy scripts -----------------------------------------------------------

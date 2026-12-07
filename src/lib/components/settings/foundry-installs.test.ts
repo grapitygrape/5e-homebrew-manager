@@ -1,0 +1,195 @@
+/**
+ * Server-side render and helper tests for FoundryInstalls, covering the
+ * "Data path unavailable" checkbox (stored as an empty dataPath), disabled
+ * data-folder controls, manifest URL fallback, and parallel form inputs.
+ */
+import { describe, it, expect } from 'vitest';
+import { render } from 'svelte/server';
+import type { InstallBridgeStatus } from '#lib/api/index.ts';
+import FoundryInstalls, {
+  isInitiallyUnavailable,
+  submittedDataPath,
+} from './FoundryInstalls.svelte';
+
+const status = (
+  over: Partial<InstallBridgeStatus> = {},
+): InstallBridgeStatus => ({
+  urls: ['http://localhost:30000'],
+  dataPath: '/foundry-data',
+  state: 'current',
+  sourceDir: '/app/foundry-homebrew-bridge',
+  target: '/foundry-data/Data/modules/foundry-homebrew-bridge',
+  sourceVersion: '1.2.0',
+  installedVersion: '1.2.0',
+  changed: [],
+  message: 'Installed and identical to the bundled module.',
+  ...over,
+});
+
+const cleanHtml = (html: string) =>
+  html.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ');
+
+describe('FoundryInstalls helpers', () => {
+  it('marks installs with URLs and no dataPath as initially unavailable', () => {
+    expect(
+      isInitiallyUnavailable({
+        urls: ['https://foundry.example.com'],
+        dataPath: '',
+      }),
+    ).toBe(true);
+    expect(
+      isInitiallyUnavailable({
+        urls: ['https://foundry.example.com'],
+        dataPath: '   ',
+      }),
+    ).toBe(true);
+  });
+
+  it('leaves blank rows and installs with a dataPath unchecked', () => {
+    expect(isInitiallyUnavailable({ urls: [], dataPath: '' })).toBe(false);
+    expect(isInitiallyUnavailable({ urls: ['  '], dataPath: '' })).toBe(false);
+    expect(
+      isInitiallyUnavailable({
+        urls: ['http://localhost:30000'],
+        dataPath: '/foundry-data',
+      }),
+    ).toBe(false);
+    expect(isInitiallyUnavailable({ urls: [], dataPath: 'D:/Foundry' })).toBe(
+      false,
+    );
+  });
+
+  it('submits an empty dataPath when unavailable and the field value otherwise', () => {
+    const install = {
+      urls: ['http://localhost:30000'],
+      dataPath: '/foundry-data',
+    };
+    expect(submittedDataPath(install, true)).toBe('');
+    expect(submittedDataPath(install, false)).toBe('/foundry-data');
+  });
+});
+
+describe('FoundryInstalls rendering', () => {
+  const manifestUrl = 'https://hbm.example.com/api/bridge/module.json';
+
+  it('checks "Data path unavailable", disables the folder field, skips bridge status, and shows manifest URL + Copy when loaded with URLs and no dataPath', () => {
+    const body = cleanHtml(
+      render(FoundryInstalls, {
+        props: {
+          installs: [{ urls: ['https://foundry.example.com'], dataPath: '' }],
+          statuses: [
+            status({
+              urls: ['https://foundry.example.com'],
+              dataPath: '',
+              state: 'unset',
+              target: null,
+              message: 'Set a data folder for this install.',
+            }),
+          ],
+          notes: {},
+          busy: null,
+          desktop: true,
+          manifestUrl,
+          ondeploy: () => {},
+        },
+      }).body,
+    );
+
+    expect(body).toContain('Data path unavailable');
+    expect(body).toMatch(/<input[^>]*type="checkbox"[^>]*checked/);
+    expect(body).toMatch(/id="foundry-install-0-data"[^>]*disabled/);
+    expect(body).toMatch(/<button[^>]*disabled[^>]*>Browse…<\/button>/);
+    expect(body).toContain(manifestUrl);
+    expect(body).toMatch(/<button[^>]*>Copy<\/button>/);
+    expect(body).not.toContain('Bridge module:');
+    expect(body).not.toContain('Deploy bridge');
+  });
+
+  it('leaves the field enabled and renders existing bridge checks when a dataPath is set', () => {
+    const body = cleanHtml(
+      render(FoundryInstalls, {
+        props: {
+          installs: [
+            { urls: ['http://localhost:30000'], dataPath: '/foundry-data' },
+          ],
+          statuses: [
+            status({
+              dataPath: '/foundry-data',
+              state: 'no-foundry',
+              target: null,
+              installedVersion: null,
+              message: 'No modules folder in /foundry-data.',
+            }),
+          ],
+          notes: {},
+          busy: null,
+          desktop: false,
+          manifestUrl,
+          ondeploy: () => {},
+        },
+      }).body,
+    );
+
+    expect(body).toContain('Data path unavailable');
+    expect(body).not.toMatch(/<input[^>]*type="checkbox"[^>]*checked/);
+    expect(body).not.toMatch(/id="foundry-install-0-data"[^>]*disabled/);
+    expect(body).toContain('Bridge module: no modules folder');
+    expect(body).toContain('No modules folder in /foundry-data.');
+    expect(body).not.toContain(manifestUrl);
+  });
+
+  it('starts a blank install row unchecked with neither manifest URL nor bridge status', () => {
+    const body = cleanHtml(
+      render(FoundryInstalls, {
+        props: {
+          installs: [{ urls: [], dataPath: '' }],
+          statuses: [],
+          notes: {},
+          busy: null,
+          manifestUrl,
+          ondeploy: () => {},
+        },
+      }).body,
+    );
+
+    expect(body).toContain('Data path unavailable');
+    expect(body).not.toMatch(/<input[^>]*type="checkbox"[^>]*checked/);
+    expect(body).not.toMatch(/id="foundry-install-0-data"[^>]*disabled/);
+    expect(body).not.toContain(manifestUrl);
+    expect(body).not.toContain('Bridge module:');
+  });
+
+  it('keeps hidden foundryInstallDataPath inputs aligned across mixed unavailable and local rows', () => {
+    const body = cleanHtml(
+      render(FoundryInstalls, {
+        props: {
+          installs: [
+            { urls: ['https://remote.foundry.example'], dataPath: '' },
+            { urls: ['http://localhost:30000'], dataPath: '/foundry-data' },
+          ],
+          statuses: [status({ dataPath: '/foundry-data', state: 'current' })],
+          notes: {},
+          busy: null,
+          manifestUrl,
+          ondeploy: () => {},
+        },
+      }).body,
+    );
+
+    const hiddenDataPaths = [
+      ...body.matchAll(
+        /<input[^>]*type="hidden"[^>]*name="foundryInstallDataPath"[^>]*value="([^"]*)"/g,
+      ),
+    ].map((m) => m[1]);
+    expect(hiddenDataPaths).toEqual(['', '/foundry-data']);
+
+    // Visible TextInputs must not carry the form field name, or disabled rows
+    // would drop out of FormData.getAll() and shift subsequent rows.
+    const allNamedDataPaths = [
+      ...body.matchAll(/name="foundryInstallDataPath"/g),
+    ];
+    expect(allNamedDataPaths).toHaveLength(2);
+    expect(body).toContain(manifestUrl);
+    expect(body).toContain('Bridge module: up to date');
+  });
+});
