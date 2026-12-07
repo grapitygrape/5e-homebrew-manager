@@ -134,6 +134,16 @@ export function setCargoVersion(toml: string, version: string): string {
 /** Marks a portable copy, so the app keeps its data in data/ beside the exe (config.rs). */
 export const PORTABLE_MARKER = 'portable';
 
+/** Top-level folder inside the portable zip. */
+export const PORTABLE_TOP = '5e Homebrew Manager';
+
+/** Licensed theme font basenames that must never be shipped in redistributable builds. */
+export const LICENSED_FONT_FILES = [
+  'majesty-black.woff2',
+  'majesty-bold.woff2',
+  'modesto-condensed.woff2',
+] as const;
+
 /** The portable zip's file name: `<name>_<version>_<arch>-portable.zip`. */
 export function portableZipName(version: string, arch: string): string {
   return `5e-Homebrew-Manager_${version}_${arch}-portable.zip`;
@@ -308,6 +318,7 @@ export function releaseBody(
 
 /* -- Foundry bridge module -- */
 
+export const BRIDGE_DIR = 'foundry-homebrew-bridge';
 export const BRIDGE_ZIP = 'foundry-homebrew-bridge.zip';
 export const BRIDGE_JSON = 'foundry-homebrew-bridge.json';
 
@@ -335,6 +346,169 @@ export function bridgeManifest(json: string, repo: string, tag: string) {
   const manifest = JSON.parse(json);
   const urls = bridgeUrls(repo, tag);
   return `${JSON.stringify({ ...manifest, ...urls }, null, 2)}\n`;
+}
+
+/* -- release asset verification -- */
+
+export type RepoVisibility = {
+  nameWithOwner: string;
+  visibility: string;
+  isPublic: boolean;
+};
+
+/** Parses `gh repo view --json nameWithOwner,visibility` so errors never silently drop the manifest. */
+export function parseRepoVisibility(rawJson: string): RepoVisibility {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('gh repo view returned invalid JSON.');
+  }
+  const obj = parsed as { nameWithOwner?: unknown; visibility?: unknown };
+  const nameWithOwner =
+    typeof obj?.nameWithOwner === 'string' ? obj.nameWithOwner.trim() : '';
+  const visibility =
+    typeof obj?.visibility === 'string'
+      ? obj.visibility.trim().toUpperCase()
+      : '';
+  if (!nameWithOwner || !visibility) {
+    throw new Error(
+      'gh repo view response is missing nameWithOwner or visibility.',
+    );
+  }
+  return {
+    nameWithOwner,
+    visibility,
+    isPublic: visibility === 'PUBLIC',
+  };
+}
+
+/** Expected release asset filenames for a given version, arch, and repo visibility. */
+export function expectedReleaseAssets(
+  version: string,
+  arch: string,
+  isPublic: boolean,
+): string[] {
+  const files = [portableZipName(version, arch), BRIDGE_ZIP];
+  if (isPublic) files.push(BRIDGE_JSON);
+  return files;
+}
+
+/** Validates the entry listing of the portable Windows zip. Returns a list of problems (empty = OK). */
+export function verifyPortableEntries(
+  entries: string[],
+  exeName: string,
+): string[] {
+  const problems: string[] = [];
+  const set = new Set(entries);
+  const required = [
+    `${PORTABLE_TOP}/${exeName}`,
+    `${PORTABLE_TOP}/${PORTABLE_MARKER}`,
+    `${PORTABLE_TOP}/README.md`,
+    `${PORTABLE_TOP}/data/README.md`,
+    `${PORTABLE_TOP}/data/.env.example`,
+    `${PORTABLE_TOP}/customizer/upstream.json`,
+    `${PORTABLE_TOP}/customizer/patch-deploy/reskin.patch`,
+    `${PORTABLE_TOP}/${BRIDGE_DIR}/module.json`,
+  ];
+  for (const req of required) {
+    if (!set.has(req)) problems.push(`Portable zip is missing "${req}".`);
+  }
+  if (!entries.some((e) => e.startsWith(`${PORTABLE_TOP}/guides/`))) {
+    problems.push(`Portable zip has no files under "${PORTABLE_TOP}/guides/".`);
+  }
+  if (!entries.some((e) => e.startsWith(`${PORTABLE_TOP}/deploy-modules/`))) {
+    problems.push(
+      `Portable zip has no files under "${PORTABLE_TOP}/deploy-modules/".`,
+    );
+  }
+  for (const font of LICENSED_FONT_FILES) {
+    const leaked = entries.find((e) => e.toLowerCase().endsWith(`/${font}`));
+    if (leaked) {
+      problems.push(`Portable zip contains licensed font "${leaked}".`);
+    }
+  }
+  return problems;
+}
+
+/** Validates the Foundry bridge zip entries and its module.json manifest. Returns problems (empty = OK). */
+export function verifyBridgePackage(
+  entries: string[],
+  manifestText: string,
+  expectedRepo: string | null,
+  tag: string,
+): string[] {
+  const problems: string[] = [];
+  const set = new Set(entries);
+  const prefix = `${BRIDGE_DIR}/`;
+
+  if (!set.has(`${prefix}module.json`)) {
+    problems.push(
+      `Bridge zip is missing "${prefix}module.json" (entries must be wrapped under "${prefix}").`,
+    );
+  }
+  const outside = entries.filter((e) => !e.startsWith(prefix));
+  if (outside.length) {
+    problems.push(
+      `Bridge zip has entries outside "${prefix}": ${outside.slice(0, 3).join(', ')}`,
+    );
+  }
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(manifestText) as Record<string, unknown>;
+  } catch {
+    problems.push('Bridge manifest JSON is not valid JSON.');
+    return problems;
+  }
+
+  if (parsed.id !== BRIDGE_DIR) {
+    problems.push(
+      `Bridge manifest id is "${String(parsed.id ?? '')}", expected "${BRIDGE_DIR}".`,
+    );
+  }
+  if (typeof parsed.version !== 'string' || !parsed.version.trim()) {
+    problems.push('Bridge manifest is missing a version.');
+  }
+
+  for (const listKey of ['esmodules', 'styles'] as const) {
+    const list = parsed[listKey];
+    if (Array.isArray(list)) {
+      for (const rel of list) {
+        if (typeof rel === 'string' && !set.has(`${prefix}${rel}`)) {
+          problems.push(
+            `Bridge zip is missing "${prefix}${rel}" referenced by ${listKey}.`,
+          );
+        }
+      }
+    }
+  }
+  if (Array.isArray(parsed.languages)) {
+    for (const lang of parsed.languages) {
+      const rel = (lang as { path?: unknown })?.path;
+      if (typeof rel === 'string' && !set.has(`${prefix}${rel}`)) {
+        problems.push(
+          `Bridge zip is missing "${prefix}${rel}" referenced by languages.`,
+        );
+      }
+    }
+  }
+
+  if (expectedRepo) {
+    const urls = bridgeUrls(expectedRepo, tag);
+    if (parsed.manifest !== urls.manifest) {
+      problems.push(
+        `Bridge manifest URL is "${String(parsed.manifest ?? '')}", expected "${urls.manifest}".`,
+      );
+    }
+    if (parsed.download !== urls.download) {
+      problems.push(
+        `Bridge download URL is "${String(parsed.download ?? '')}", expected "${urls.download}".`,
+      );
+    }
+  }
+
+  return problems;
 }
 
 /* -- config -- */

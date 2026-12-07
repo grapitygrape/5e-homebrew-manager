@@ -1,6 +1,7 @@
 /**
- * scripts/release.ts — builds the portable desktop zip and publishes it as a
- * GitHub release. There are no installers (bundle.active is off).
+ * scripts/release.ts — builds the portable desktop zip, Foundry bridge zip,
+ * and Foundry bridge manifest JSON, and publishes them as a GitHub release.
+ * There are no installers (bundle.active is off).
  *
  *   npm run release                  asks patch / minor / major
  *   npm run release -- minor         skips the question
@@ -11,11 +12,9 @@
  *   npm run release -- --skip-customizer-check  skip verifying 5e-testing matches upstream.patch
  *
  * WHY IT BUILDS LOCALLY
- *   The Foundry modules publish first and let a workflow build the zip. Here
- *   `npm run verify` needs the sibling mimic-ui checkout, the repo is private
- *   (Windows runner minutes cost double), and a cold Rust build takes a long
- *   time. Building here reuses src-tauri/target and uploads exactly the
- *   exe that was just built and checked.
+ *   `npm run verify` checks the sibling mimic-ui checkout and local schemas,
+ *   and a cold Windows Rust build takes a long time. Building here reuses
+ *   src-tauri/target and uploads the exact exe that was just built and checked.
  *
  * PORTABLE ZIP
  *   5e-Homebrew-Manager_<version>_<arch>-portable.zip holds the release exe,
@@ -33,20 +32,21 @@
  *
  * WHAT IT CHANGES
  *   Sets the version in package.json + package-lock.json (`npm version`),
- *   src-tauri/tauri.conf.json and src-tauri/Cargo.toml (Cargo.lock follows
- *   when cargo builds), runs `npm run tauri:build`, then commits those files
- *   and release-notes.md as "Release vX.Y.Z", pushes, and creates the release
- *   at that commit with the portable zip attached. If the build fails, or on
+ *   src-tauri/tauri.conf.json, src-tauri/Cargo.toml, crates/hm-core/Cargo.toml,
+ *   and crates/hm-backend/Cargo.toml (Cargo.lock follows for all workspace
+ *   crates), runs `npm run tauri:build`, then commits those files and
+ *   release-notes.md as "Release vX.Y.Z", pushes, and creates the release at
+ *   that commit with all release assets attached. If the build fails, or on
  *   --dry-run, the version files are put back.
  *
  * FOUNDRY BRIDGE
  *   The release also carries foundry-homebrew-bridge.zip (the module's tracked
- *   files, staged in dist/). Foundry can only install from a manifest URL it
- *   can fetch without signing in, so when this repo is public the release also
- *   gets foundry-homebrew-bridge.json, and the module.json in the zip points its
- *   manifest and download at this repo's releases. While the repo is private,
- *   the zip keeps module.json as committed and the notes say to unzip it into
- *   Data/modules.
+ *   files wrapped under foundry-homebrew-bridge/, staged in dist/). Foundry can
+ *   only install from a manifest URL it can fetch without signing in, so when
+ *   this repo is public the release also gets foundry-homebrew-bridge.json, and
+ *   the module.json in the zip points its manifest and download at this repo's
+ *   releases. While a repo is private, the zip keeps module.json as committed
+ *   and the notes say to unzip it into Data/modules.
  *
  * On Windows the build runs with ~/.cargo/bin on PATH, and inside vcvars64
  * (found with vswhere) when cl.exe isn't already on PATH.
@@ -66,38 +66,43 @@ import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { inspectCustomizerSync } from './lib/customizer-sync.ts';
 import {
+  BRIDGE_DIR,
   BRIDGE_JSON,
   BRIDGE_ZIP,
   PARTS,
+  PORTABLE_MARKER,
+  PORTABLE_TOP,
   baseVersion,
   bridgeManifest,
   bridgeUrls,
   bump,
+  bundleResources,
   config,
   draftNotes,
+  expectedReleaseAssets,
   fill,
   finishNotes,
   formatCommits,
   parseCommits,
-  bundleResources,
+  parseRepoVisibility,
   pickEditor,
   portableZipName,
-  PORTABLE_MARKER,
   releaseBody,
   resolveVersion,
   setCargoVersion,
   setJsonVersion,
+  verifyBridgePackage,
+  verifyPortableEntries,
   versionProblem,
   type BridgeInfo,
   type ReleaseConfig,
 } from './lib/release.ts';
-import { zip } from './lib/zip.ts';
+import { listZipEntries, readZipEntry, zip } from './lib/zip.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const at = (file: string) => path.join(ROOT, file);
 
 const RELEASE_DIR = at('src-tauri/target/release');
-const BRIDGE_DIR = 'foundry-homebrew-bridge';
 const DIST_DIR = at('dist');
 const VERSION_FILES = [
   'package.json',
@@ -127,8 +132,9 @@ const readJson = (file: string) =>
 const run = (command: string, env: NodeJS.ProcessEnv = process.env) =>
   spawnSync(command, { cwd: ROOT, stdio: 'inherit', shell: true, env })
     .status === 0;
-const quiet = (command: string) =>
-  spawnSync(command, { cwd: ROOT, stdio: 'ignore', shell: true }).status === 0;
+const quiet = (command: string, env: NodeJS.ProcessEnv = process.env) =>
+  spawnSync(command, { cwd: ROOT, stdio: 'ignore', shell: true, env })
+    .status === 0;
 const git = (...args: string[]) =>
   spawnSync('git', args, { cwd: ROOT, stdio: 'inherit' }).status === 0;
 const gh = (...args: string[]) =>
@@ -142,6 +148,12 @@ function writeText(file: string, text: string, like: string) {
     file,
     /\r\n/.test(like) ? text.replace(/\r?\n/g, '\r\n') : text,
   );
+}
+
+function formatSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
 }
 
 // Put back whatever a failed or dry-run build changed. Set while the version
@@ -277,13 +289,15 @@ function buildCommand(command: string): {
 }
 
 /**
- * Zips the bridge's tracked files into dist/, plus its manifest when the repo
+ * Zips the bridge's tracked files into dist/ (wrapped under
+ * foundry-homebrew-bridge/ to match `/api/bridge/foundry-homebrew-bridge.zip`
+ * and manual Data/modules extraction), plus its manifest JSON when the repo
  * is public. Returns the files to attach and what the notes should say.
  */
 function packageBridge(
   tag: string,
   repo: string | null,
-): { files: string[]; info: BridgeInfo } {
+): { files: string[]; info: BridgeInfo; manifestText: string } {
   const tracked = read('git', ['ls-files', '--', BRIDGE_DIR])
     .split('\n')
     .filter(Boolean);
@@ -293,7 +307,7 @@ function packageBridge(
   const manifest = repo ? bridgeManifest(committed, repo, tag) : committed;
 
   const entries = tracked.map((file) => ({
-    name: path.posix.relative(BRIDGE_DIR, file),
+    name: file.replaceAll('\\', '/'),
     data:
       file === manifestPath
         ? Buffer.from(manifest, 'utf8')
@@ -308,7 +322,7 @@ function packageBridge(
   }
   const version = String(JSON.parse(committed).version ?? '');
   const manifestUrl = repo ? bridgeUrls(repo, tag).manifest : null;
-  return { files, info: { version, manifestUrl } };
+  return { files, info: { version, manifestUrl }, manifestText: manifest };
 }
 
 /** Files under `dir`, as paths relative to it. */
@@ -322,18 +336,19 @@ function filesUnder(dir: string): string[] {
  * Zips the release exe and its resource files/folders into dist/, under one top
  * folder so unzipping doesn't scatter them.
  */
-function packagePortable(version: string): string {
+function packagePortable(version: string): { file: string; exeName: string } {
   const name = /^name\s*=\s*"([^"]+)"/m.exec(
     readText(at('src-tauri/Cargo.toml')),
   )?.[1];
   if (!name) fail('src-tauri/Cargo.toml has no package name.');
-  const exe = path.join(RELEASE_DIR, `${name}.exe`);
+  const exeName = `${name}.exe`;
+  const exe = path.join(RELEASE_DIR, exeName);
   if (!fs.existsSync(exe))
     fail(`The build made no ${path.relative(ROOT, exe)}.`);
 
-  const top = '5e Homebrew Manager';
+  const top = PORTABLE_TOP;
   const entries = [
-    { name: `${top}/${name}.exe`, data: fs.readFileSync(exe) },
+    { name: `${top}/${exeName}`, data: fs.readFileSync(exe) },
     { name: `${top}/${PORTABLE_MARKER}`, data: Buffer.alloc(0) },
     {
       name: `${top}/README.md`,
@@ -372,7 +387,88 @@ function packagePortable(version: string): string {
   fs.mkdirSync(DIST_DIR, { recursive: true });
   const file = path.join(DIST_DIR, portableZipName(version, process.arch));
   fs.writeFileSync(file, zip(entries));
-  return file;
+  return { file, exeName };
+}
+
+/**
+ * Verifies every release artifact on disk before committing or publishing:
+ * portable zip, Foundry bridge zip, and (on public repos) bridge manifest JSON.
+ */
+function verifyReleaseAssets({
+  assets,
+  version,
+  tag,
+  exeName,
+  publicRepo,
+}: {
+  assets: string[];
+  version: string;
+  tag: string;
+  exeName: string;
+  publicRepo: string | null;
+}) {
+  const problems: string[] = [];
+  const expectedNames = expectedReleaseAssets(
+    version,
+    process.arch,
+    Boolean(publicRepo),
+  );
+  const actualByName = new Map(assets.map((f) => [path.basename(f), f]));
+
+  for (const name of expectedNames) {
+    const file = actualByName.get(name);
+    if (!file) {
+      problems.push(`Missing expected release asset "${name}".`);
+      continue;
+    }
+    if (!fs.existsSync(file) || fs.statSync(file).size === 0) {
+      problems.push(`Release asset "${name}" does not exist or is empty.`);
+    }
+  }
+
+  const portableFile = actualByName.get(portableZipName(version, process.arch));
+  if (portableFile && fs.existsSync(portableFile)) {
+    try {
+      const entries = listZipEntries(fs.readFileSync(portableFile));
+      problems.push(...verifyPortableEntries(entries, exeName));
+    } catch (e) {
+      problems.push(`Could not inspect portable zip: ${(e as Error).message}`);
+    }
+  }
+
+  const bridgeZipFile = actualByName.get(BRIDGE_ZIP);
+  let zippedManifestText: string | null = null;
+  if (bridgeZipFile && fs.existsSync(bridgeZipFile)) {
+    try {
+      const archive = fs.readFileSync(bridgeZipFile);
+      const entries = listZipEntries(archive);
+      const manifestBuf = readZipEntry(archive, `${BRIDGE_DIR}/module.json`);
+      zippedManifestText = manifestBuf ? manifestBuf.toString('utf8') : '';
+      problems.push(
+        ...verifyBridgePackage(entries, zippedManifestText, publicRepo, tag),
+      );
+    } catch (e) {
+      problems.push(`Could not inspect bridge zip: ${(e as Error).message}`);
+    }
+  }
+
+  if (publicRepo) {
+    const bridgeJsonFile = actualByName.get(BRIDGE_JSON);
+    if (bridgeJsonFile && fs.existsSync(bridgeJsonFile)) {
+      const standalone = fs.readFileSync(bridgeJsonFile, 'utf8');
+      if (zippedManifestText !== null && standalone !== zippedManifestText) {
+        problems.push(
+          `${BRIDGE_JSON} does not match ${BRIDGE_DIR}/module.json inside ${BRIDGE_ZIP}.`,
+        );
+      }
+    }
+  }
+
+  if (problems.length) {
+    fail(
+      `Release artifact verification failed:\n${problems.map((p) => `  - ${p}`).join('\n')}`,
+    );
+  }
 }
 
 async function main(argv: string[]) {
@@ -401,8 +497,21 @@ async function main(argv: string[]) {
   const dirty = read('git', ['diff', '--name-only', 'HEAD'])
     .split('\n')
     .filter((file) => file && file !== cfg.notes);
-  if (dirty.length)
-    fail(`Commit or discard these first:\n  ${dirty.join('\n  ')}`);
+  const dirtyVersion = dirty.filter((file) => VERSION_FILES.includes(file));
+  if (dirtyVersion.length) {
+    fail(
+      `Commit or discard these version files first:\n  ${dirtyVersion.join('\n  ')}`,
+    );
+  }
+  if (dirty.length) {
+    if (dryRun) {
+      console.warn(
+        `Warning: working tree has uncommitted changes (allowed for --dry-run):\n  ${dirty.join('\n  ')}`,
+      );
+    } else {
+      fail(`Commit or discard these first:\n  ${dirty.join('\n  ')}`);
+    }
+  }
   if (!skipCustomizerCheck) {
     checkCustomizerSync();
   }
@@ -411,10 +520,28 @@ async function main(argv: string[]) {
     read('git', ['rev-parse', 'HEAD']) !==
     read('git', ['rev-parse', `origin/${cfg.branch}`])
   ) {
+    if (dryRun) {
+      console.warn(
+        `Warning: local ${cfg.branch} and origin/${cfg.branch} differ (allowed for --dry-run; push before a real release).`,
+      );
+    } else {
+      fail(
+        `Local ${cfg.branch} and origin/${cfg.branch} differ. Push or pull first.`,
+      );
+    }
+  }
+
+  let repoVis;
+  try {
+    repoVis = parseRepoVisibility(
+      read('gh', ['repo', 'view', '--json', 'nameWithOwner,visibility']),
+    );
+  } catch (e) {
     fail(
-      `Local ${cfg.branch} and origin/${cfg.branch} differ. Push or pull first.`,
+      `Could not determine GitHub repository visibility via gh repo view: ${(e as Error).message}`,
     );
   }
+  const publicRepo = repoVis.isPublic ? repoVis.nameWithOwner : null;
 
   const released = new Set(
     tryRead('git', ['ls-remote', '--tags', 'origin'])
@@ -537,20 +664,10 @@ async function main(argv: string[]) {
     fail('Failed to export customizer/patch-deploy.');
   }
 
-  // A public repo's release URLs are reachable by Foundry; a private one's aren't.
-  const repoInfo = tryRead('gh', [
-    'repo',
-    'view',
-    '--json',
-    'nameWithOwner,visibility',
-    '--jq',
-    '.nameWithOwner + " " + .visibility',
-  ]).split(' ');
-  const publicRepo = repoInfo[1] === 'PUBLIC' ? repoInfo[0] : null;
   const bridge = packageBridge(tag, publicRepo);
   const bridgeKind = publicRepo
-    ? 'public repo: zip + manifest'
-    : 'private repo: zip only';
+    ? `public repo (${publicRepo}): zip + manifest`
+    : `private repo (${repoVis.nameWithOwner}): zip only`;
   console.log(
     `\nFoundry bridge v${bridge.info.version} (${bridgeKind}):\n` +
       bridge.files.map((f) => `  ${path.relative(ROOT, f)}`).join('\n'),
@@ -560,12 +677,40 @@ async function main(argv: string[]) {
   console.log(`\n> ${fill(cfg.build, version)}`);
   if (!run(build.command, build.env))
     fail('Build failed. Version files put back; nothing released.');
+
+  // Refresh Cargo.lock for every workspace crate (including hm-backend, which
+  // tauri:build doesn't compile) so Docker and CI `--locked` builds stay valid.
+  const lockSync = buildCommand('cargo check -p hm-backend --offline');
+  if (!quiet(lockSync.command, lockSync.env)) {
+    fail('Failed to refresh Cargo.lock for hm-backend.');
+  }
+  const lockCheck = buildCommand(
+    'cargo check -p hm-backend --locked --offline',
+  );
+  if (!quiet(lockCheck.command, lockCheck.env)) {
+    fail('Cargo.lock is out of sync with workspace Cargo.toml versions.');
+  }
+
   const portable = packagePortable(version);
   // Restore local patch-deploy/ (including any local licensed fonts) now that the zip is built.
   restoreLocalExport();
-  const assets = [portable];
+
+  const assets = [portable.file, ...bridge.files];
+  verifyReleaseAssets({
+    assets,
+    version,
+    tag,
+    exeName: portable.exeName,
+    publicRepo,
+  });
+
   console.log(
-    `\nRelease files:\n${assets.map((a) => `  ${path.relative(ROOT, a)}`).join('\n')}`,
+    `\nRelease files (verified):\n${assets
+      .map(
+        (a) =>
+          `  ${path.relative(ROOT, a)} (${formatSize(fs.statSync(a).size)})`,
+      )
+      .join('\n')}`,
   );
 
   if (dryRun) {
@@ -591,7 +736,7 @@ async function main(argv: string[]) {
   if (!git('push', 'origin', `HEAD:${cfg.branch}`)) {
     fail(
       `Push failed. "Release ${tag}" is committed locally; push it, then publish with:\n` +
-        `  gh release create ${tag} --target ${cfg.branch} --title ${tag} --generate-notes <portable zip>${bridge.files.map((f) => `"${path.relative(ROOT, f)}"`).join(' ')}`,
+        `  gh release create ${tag} --target ${cfg.branch} --title ${tag} --generate-notes ${assets.map((f) => `"${path.relative(ROOT, f)}"`).join(' ')}`,
     );
   }
   const sha = read('git', ['rev-parse', 'HEAD']);
@@ -607,14 +752,18 @@ async function main(argv: string[]) {
       'create',
       tag,
       ...assets,
-      ...bridge.files,
       '--target',
       sha,
       '--title',
       tag,
       '--generate-notes',
       '--notes',
-      releaseBody(notes, bridge.info, path.basename(portable), supportedTools),
+      releaseBody(
+        notes,
+        bridge.info,
+        path.basename(portable.file),
+        supportedTools,
+      ),
     )
   ) {
     fail(
@@ -622,16 +771,43 @@ async function main(argv: string[]) {
     );
   }
 
-  const url = tryRead('gh', [
+  const publishedRaw = tryRead('gh', [
     'release',
     'view',
     tag,
     '--json',
-    'url',
-    '--jq',
-    '.url',
+    'url,assets',
   ]);
+  let url = '';
+  let uploadedNames: string[] = [];
+  if (publishedRaw) {
+    try {
+      const published = JSON.parse(publishedRaw) as {
+        url?: string;
+        assets?: { name: string }[];
+      };
+      url = published.url ?? '';
+      uploadedNames = (published.assets ?? []).map((a) => a.name);
+    } catch {
+      // ignore parse failure on post-release summary
+    }
+  }
   console.log(`\nReleased ${tag}.${url ? `\n  ${url}` : ''}`);
+  if (uploadedNames.length) {
+    console.log(
+      `Uploaded assets:\n${uploadedNames.map((n) => `  ${n}`).join('\n')}`,
+    );
+    const missing = expectedReleaseAssets(
+      version,
+      process.arch,
+      Boolean(publicRepo),
+    ).filter((name) => !uploadedNames.includes(name));
+    if (missing.length) {
+      console.warn(
+        `\x1b[33mWarning: GitHub release ${tag} is missing expected asset(s): ${missing.join(', ')}\x1b[0m`,
+      );
+    }
+  }
 }
 
 main(process.argv.slice(2)).catch((error) => fail(error.message));
