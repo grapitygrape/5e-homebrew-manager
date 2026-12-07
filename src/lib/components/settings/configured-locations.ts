@@ -18,10 +18,7 @@ export interface ConfiguredLocation {
 }
 
 export interface LocationFields {
-  paths: Record<
-    'data' | 'schema' | 'guides' | 'homebrew' | 'partnered',
-    string
-  >;
+  paths: Record<'data' | 'schema' | 'homebrew' | 'partnered', string>;
   repos: Record<SourceRepoId, { path: string; url: string }>;
   siteFolders: string[];
   homebrewFolders: string[];
@@ -32,7 +29,6 @@ export function configuredLocations(f: LocationFields): ConfiguredLocation[] {
   const list: ConfiguredLocation[] = [
     { label: 'Source data', targets: [f.paths.data], field: 'data' },
     { label: 'Brew schema', targets: [f.paths.schema], field: 'schema' },
-    { label: 'Guides', targets: [f.paths.guides], field: 'guides' },
     { label: 'Homebrew', targets: [f.paths.homebrew], field: 'homebrew' },
     {
       label: 'Partnered brews',

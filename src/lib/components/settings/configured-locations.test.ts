@@ -13,7 +13,6 @@ describe('configuredLocations', () => {
         paths: {
           data: ' D:/data ',
           schema: '',
-          guides: '',
           homebrew: '',
           partnered: '',
         },

@@ -60,7 +60,7 @@ describe('settingsFromFields', () => {
     );
     expect(cfg.data).toEqual({ path: './5e/data' });
     expect(cfg.schema).toEqual({ url: 'https://example.com/schema/' });
-    expect(cfg.guides).toEqual({});
+    expect(cfg).not.toHaveProperty('guides');
     expect(app.foundryInstalls).toEqual([
       {
         urls: ['http://localhost:30000/game', 'http://localhost:30001'],
@@ -78,23 +78,37 @@ describe('settingsFromFields', () => {
 
 describe('settingsView and saveSettings', () => {
   it('reports folder status against the config folder and saves to hbm-config.json', async () => {
-    await mkdir(path.join(root, 'guides'));
-    await useConfig({ repos: { '5e': { locked: true } } });
+    await mkdir(path.join(root, 'schema'));
+    await useConfig({
+      repos: { '5e': { locked: true } },
+      guides: { path: './old-guides' },
+    });
 
     const { status } = await saveSettings({
-      guides: './guides',
+      schema: './schema',
       homebrew: './missing',
+      guides: './guides',
     });
-    expect(status.guides).toMatchObject({ kind: 'path', exists: true });
+    expect(status.schema).toMatchObject({ kind: 'path', exists: true });
     expect(status.homebrew).toMatchObject({ kind: 'path', exists: false });
 
     const stored = JSON.parse(await readFile(configPath, 'utf8'));
-    expect(stored.guides).toEqual({ path: './guides' });
+    expect(stored.schema).toEqual({ path: './schema' });
     expect(stored.repos).toEqual({ '5e': { locked: true } });
+    // Guides ship with the app: a save neither sets nor keeps a folder for them.
+    expect(stored).not.toHaveProperty('guides');
 
     const view = await settingsView();
     expect(view.storePath).toBe(configPath);
-    expect(view.config.guides).toEqual({ path: './guides' });
+    expect(view.config.schema).toEqual({ path: './schema' });
+  });
+});
+
+describe('guides on the Node server', () => {
+  it('reads the guides shipped beside the server, not a folder under the config', () => {
+    expect(nodeConfigProvider.effectiveConfig().guides).toEqual({
+      path: path.join(process.cwd(), 'guides'),
+    });
   });
 });
 

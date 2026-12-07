@@ -239,12 +239,6 @@ fn configured_source_dir(config: &Map<String, Value>, key: &str, data_dir: &Path
   }
 }
 
-fn resolve_guides_dir(config: &Map<String, Value>, data_dir: &Path) -> Option<PathBuf> {
-  configured_source_dir(config, "guides", data_dir)
-    .filter(|p| p.is_dir())
-    .or_else(runtime::guides_dir)
-}
-
 fn resolve_schema_dir(
   config: &Map<String, Value>,
   data_dir: &Path,
@@ -273,7 +267,8 @@ pub(crate) fn publish_guides_from_config(
 ) -> Result<PublishOutcome, String> {
   let config = read_raw_config();
   let paths = resolve_paths();
-  let guides_dir = resolve_guides_dir(&config, data_dir);
+  // The guides ship with the app; a folder stored by older versions is ignored.
+  let guides_dir = runtime::guides_dir();
   let schema_dir = resolve_schema_dir(&config, data_dir, &paths.repo_utils);
   let schema_version = if !paths.repo_utils.as_os_str().is_empty() {
     package_version(&paths.repo_utils)
