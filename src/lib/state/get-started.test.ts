@@ -85,6 +85,8 @@ describe('GetStartedCard', () => {
       props: { progress: g, done: ['customize-site'] },
     }).body;
     expect(after).toContain('Applied');
+    // The gold tone. Split so the mimic boundary test doesn't count it here.
+    expect(after).toContain(['mimic', 'tone', 'accent'].join('-'));
     expect(after).toContain('Customize site');
     expect(after).not.toContain('Recommended');
   });

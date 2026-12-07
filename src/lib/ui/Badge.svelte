@@ -2,11 +2,12 @@
   import type { HTMLAttributes } from 'svelte/elements';
   import type { Snippet } from 'svelte';
 
-  type Variant = 'default' | 'positive' | 'danger' | 'warning';
+  type Variant = 'default' | 'accent' | 'positive' | 'danger' | 'warning';
 
   // The default badge is the manager's own neutral, not a mimic tone.
   const TONES: Record<Variant, string> = {
     default: 'badge-neutral',
+    accent: 'mimic-tone-accent',
     positive: 'mimic-tone-success',
     warning: 'mimic-tone-warning',
     danger: 'mimic-tone-error',
