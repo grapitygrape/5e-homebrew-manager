@@ -1,1 +1,3 @@
-- The app checks for a new release at launch and each midnight. The desktop app downloads it and offers **Restart to update** in the sidebar; a container shows a notice to pull the new image.
+# v0.10.1
+
+- More preparation for initial release. App and deployment cleanup, release script updates, styling fixes, docker deployment fixes, and more.
