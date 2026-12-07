@@ -1,3 +1,12 @@
+# v0.10.5
+
+- Add a Get started card to the dashboard
+- Add a bridge check for manifest installs
+- Cleanup of some under-the-hood checks and dead routes / Foundry pass-through endpoints
+- Turn on Reskin by default, added warnings when it's off
+- Fall back to the preview URL when no live site URL is set
+- Start new installs on the core books as when updating, link Add homebrew
+
 # v0.10.4
 
 - Update deploy to correctly deploy :latest
