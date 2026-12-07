@@ -11,6 +11,7 @@
   import { onMount } from 'svelte';
   import View from '#lib/ui/View.svelte';
   import ViewHeader from '#lib/ui/ViewHeader.svelte';
+  import ReskinOffBanner from '#lib/components/ReskinOffBanner.svelte';
   import Banner from '#lib/ui/Banner.svelte';
   import Button from '#lib/ui/Button.svelte';
   import SearchInput from '#lib/ui/SearchInput.svelte';
@@ -310,6 +311,8 @@
       </div>
     </div>
   </ViewHeader>
+
+  <ReskinOffBanner what="price overrides" />
 
   {#if banner}
     <Banner tone={banner.tone} text={banner.text} ondismiss={() => (banner = null)} />

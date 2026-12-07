@@ -1,9 +1,11 @@
 <!--
   Shops - a subtab bar over each shop tool. Add a tab = add a route folder
-  under shops/ and an entry in `tabs`.
+  under shops/ and an entry in `tabs`. With the Add shops module off only
+  Prices is left, so the bar is hidden.
 -->
 <script lang="ts">
   import { page } from '$app/state';
+  import { siteModules } from '#lib/state/site-modules.svelte.ts';
 
   let { children } = $props();
 
@@ -13,16 +15,19 @@
   ];
 </script>
 
-<nav class="shop-tabs" aria-label="Shops">
-  {#each tabs as tab (tab.href)}
-    <a
-      class="shop-tab"
-      href={tab.href}
-      aria-current={page.url.pathname.startsWith(tab.href) ? 'page' : undefined}
-      >{tab.label}</a
-    >
-  {/each}
-</nav>
+{#if siteModules.shops}
+  <nav class="shop-tabs" aria-label="Shops">
+    {#each tabs as tab (tab.href)}
+      <a
+        class="shop-tab"
+        href={tab.href}
+        aria-current={page.url.pathname.startsWith(tab.href)
+          ? 'page'
+          : undefined}>{tab.label}</a
+      >
+    {/each}
+  </nav>
+{/if}
 
 {@render children()}
 

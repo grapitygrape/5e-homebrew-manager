@@ -45,6 +45,7 @@
     syncBridgeModule,
     type InstallBridgeStatus,
   } from '#lib/api/index.ts';
+  import { resolveBridgeManifestUrl } from '#lib/services/bridge-deploy.ts';
 
   let { data }: PageProps = $props();
 
@@ -181,7 +182,7 @@
     desktop = isTauri();
     canRunSetup = desktop;
     if (typeof window !== 'undefined' && window.location?.origin) {
-      bridgeManifestUrl = `${window.location.origin}/api/bridge/module.json`;
+      bridgeManifestUrl = resolveBridgeManifestUrl(window.location.origin);
     }
     if (!desktop) {
       void getCapabilities()
@@ -261,7 +262,7 @@
       <h1>Settings</h1>
       <p>
         Where this install reads its source data. Bring your own data! Nothing
-        is included by default.
+        is included by default. Running v{__APP_VERSION__}.
       </p>
     </ViewHeader>
     <div class="settings-actions">
@@ -508,7 +509,16 @@
     max-width: 720px;
   }
   /* ── Settings - Header ────────────────────────────────────────────────── */
+  /* Stays at the top of the scrolling page so Save is always in reach. The
+     background and the view's top padding, pulled inside, hide what scrolls
+     under it. */
   .settings-header {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    margin-block-start: -1.75rem;
+    padding-block-start: 1.75rem;
+    background: var(--bg-app);
     display: flex;
     align-items: flex-start;
     justify-content: space-between;

@@ -2,7 +2,7 @@
   "title": "Species name",
   "description": "Calls species something else across the site: the menu, the species page and its filters, spell pages, prerequisites and search. Homebrew and book text keep their own wording.",
   "order": 30,
-  "defaultEnabled": true,
+  "defaultEnabled": false,
   "options": [
     {
       "id": "singular",

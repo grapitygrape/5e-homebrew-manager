@@ -49,6 +49,7 @@
     type DeployModuleOption,
     type ModuleOptionValue,
   } from '#lib/tauri-bridge.ts';
+  import { setSiteModule } from '#lib/state/site-modules.svelte.ts';
 
   let desktop = $state(false);
   let modules = $state<DeployModule[]>([]);
@@ -148,6 +149,7 @@
     try {
       await setDeployModule({ moduleId: module.id, enabled, options });
       module.enabled = enabled;
+      setSiteModule(module.id, enabled);
       for (const [id, value] of Object.entries(options ?? {})) {
         const opt = module.options.find((o) => o.id === id);
         if (opt) opt.value = value;

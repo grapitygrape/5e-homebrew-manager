@@ -30,8 +30,7 @@ export function toEntitySchema(
 export const getGuideSchema = (file: string): Promise<GuideSchema | null> =>
   rpc(
     () => schemaService.getGuideSchema(file).catch(() => null),
-    () =>
-      jsonOrNull(`/api/schema-properties?guide=${encodeURIComponent(file)}`),
+    () => jsonOrNull(`/api/schema/guides/${encodeURIComponent(file)}`),
   );
 
 export const getTypeSchema = (type: string): Promise<TypeSchema | null> =>
@@ -43,7 +42,7 @@ export const getTypeSchema = (type: string): Promise<TypeSchema | null> =>
 export const getSchemaMap = (): Promise<SchemaMap> =>
   rpc(
     () => schemaService.getSchemasCached().catch(() => ({})),
-    async () => (await jsonOrNull<SchemaMap>('/api/schema/map')) ?? {},
+    async () => (await jsonOrNull<SchemaMap>('/api/schema/raw')) ?? {},
   );
 
 export const listSchemaTypes = (): Promise<SchemaTypeListing[]> =>

@@ -33,6 +33,7 @@ import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
 } from '#lib/engine/foundry/types.ts';
+import { noteBridgeClients } from './bridge-seen.svelte.ts';
 
 export type BridgeStatus = FoundryStatus;
 
@@ -155,6 +156,7 @@ function applyStatus(next: BridgeStatus): {
   const snapshot: BridgeStatus = { ...next };
   state.status = snapshot;
   state.loaded = true;
+  noteBridgeClients(snapshot.clients);
   return {
     status: snapshot,
     rules: syncRules(snapshot.clients),

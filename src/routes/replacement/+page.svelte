@@ -6,6 +6,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Banner from '#lib/ui/Banner.svelte';
+  import ReskinOffBanner from '#lib/components/ReskinOffBanner.svelte';
   import FoundryScanModal from '#lib/components/replacement/FoundryScanModal.svelte';
   import DuplicatesModal from '#lib/components/replacement/DuplicatesModal.svelte';
   import MappingTable from '#lib/components/replacement/MappingTable.svelte';
@@ -29,6 +30,8 @@
     deployPath={data.deployPath}
     canDeploy={data.canDeploy}
   />
+
+  <ReskinOffBanner what="content replacements" />
 
   {#if page.scanningFoundry}
     <FoundryScanModal

@@ -7,7 +7,10 @@ describe('buildOpenApiSpec', () => {
       openapi: string;
       info: { title: string; version: string };
       servers: { url: string }[];
-      paths: Record<string, unknown>;
+      paths: Record<
+        string,
+        Record<string, { responses: Record<string, unknown> }>
+      >;
     };
     expect(spec.openapi).toBe('3.1.0');
     expect(spec.info.title).toContain('5e Homebrew Manager');
@@ -20,6 +23,10 @@ describe('buildOpenApiSpec', () => {
       '/api/homebrew',
       '/api/homebrew/files/{file}',
       '/api/validate',
+      '/api/schema/raw',
+      '/api/schema/map',
+      '/api/schema/guides/{guide}',
+      '/api/schema/types',
       '/api/schema/types/{type}',
       '/api/blocklist',
       '/api/blocklist/sources/{source}/items',
@@ -29,5 +36,12 @@ describe('buildOpenApiSpec', () => {
     ]) {
       expect(spec.paths).toHaveProperty(route);
     }
+
+    expect(
+      spec.paths['/api/schema/guides/{guide}']?.get?.responses,
+    ).toHaveProperty('404');
+    expect(
+      spec.paths['/api/schema/types/{type}']?.get?.responses,
+    ).toHaveProperty('404');
   });
 });

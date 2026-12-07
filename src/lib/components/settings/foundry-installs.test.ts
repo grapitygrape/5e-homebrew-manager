@@ -6,7 +6,9 @@
 import { describe, it, expect } from 'vitest';
 import { render } from 'svelte/server';
 import type { InstallBridgeStatus } from '#lib/api/index.ts';
+import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 import FoundryInstalls, {
+  bridgeLink,
   isInitiallyUnavailable,
   submittedDataPath,
 } from './FoundryInstalls.svelte';
@@ -191,5 +193,105 @@ describe('FoundryInstalls rendering', () => {
     expect(allNamedDataPaths).toHaveLength(2);
     expect(body).toContain(manifestUrl);
     expect(body).toContain('Bridge module: up to date');
+  });
+});
+
+describe('bridgeLink', () => {
+  const client = (over: Partial<BridgeClientInfo> = {}): BridgeClientInfo => ({
+    clientId: 'c1',
+    world: 'Drakkenheim',
+    worldId: 'drakkenheim',
+    system: 'dnd5e',
+    systemVersion: '4.0.0',
+    foundryVersion: '13.345',
+    user: 'Gamemaster',
+    connectedAt: 1,
+    origin: 'https://foundry.example.com',
+    moduleVersion: '1.5.0',
+    features: [],
+    ...over,
+  });
+  const none = { clients: [], refused: [] };
+
+  it('reports a connected world whose origin matches any of the URLs, path ignored', () => {
+    expect(
+      bridgeLink(
+        ['http://localhost:30000', 'https://foundry.example.com/game'],
+        { clients: [client()], refused: [] },
+        {},
+      ),
+    ).toEqual({
+      state: 'connected',
+      world: 'Drakkenheim',
+      moduleVersion: '1.5.0',
+    });
+  });
+
+  it('ignores worlds on other origins', () => {
+    expect(
+      bridgeLink(
+        ['https://foundry.example.com:8443'],
+        { clients: [client()], refused: [] },
+        {},
+      ),
+    ).toEqual({ state: 'unseen' });
+  });
+
+  it('reports a refused world before a remembered one', () => {
+    expect(
+      bridgeLink(
+        ['https://foundry.example.com'],
+        {
+          clients: [],
+          refused: [
+            { origin: 'https://foundry.example.com', world: 'New', at: 2 },
+          ],
+        },
+        {
+          'https://foundry.example.com': {
+            world: 'Old',
+            moduleVersion: '1.4.0',
+            at: 1,
+          },
+        },
+      ),
+    ).toEqual({ state: 'refused', world: 'New' });
+  });
+
+  it('falls back to the latest remembered connection across the URLs', () => {
+    expect(
+      bridgeLink(['http://localhost:30000', 'https://foundry.example.com'], none, {
+        'http://localhost:30000': { world: 'A', moduleVersion: '1.4.0', at: 5 },
+        'https://foundry.example.com': {
+          world: 'B',
+          moduleVersion: '1.5.0',
+          at: 9,
+        },
+      }),
+    ).toEqual({ state: 'seen', world: 'B', moduleVersion: '1.5.0', at: 9 });
+  });
+
+  it('is null without a usable URL', () => {
+    expect(bridgeLink([], none, {})).toBeNull();
+    expect(bridgeLink(['not a url', '  '], none, {})).toBeNull();
+  });
+
+  it('shows the bridge check on a manifest install row only', () => {
+    const body = cleanHtml(
+      render(FoundryInstalls, {
+        props: {
+          installs: [
+            { urls: ['https://remote.foundry.example'], dataPath: '' },
+            { urls: ['http://localhost:30000'], dataPath: '/foundry-data' },
+          ],
+          statuses: [status({ dataPath: '/foundry-data', state: 'current' })],
+          notes: {},
+          busy: null,
+          ondeploy: () => {},
+        },
+      }).body,
+    );
+    // Before the first poll the row says it's checking, once.
+    expect(body.match(/Checking the bridge…/g)).toHaveLength(1);
   });
 });

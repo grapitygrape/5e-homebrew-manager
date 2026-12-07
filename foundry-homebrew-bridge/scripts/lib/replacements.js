@@ -17,6 +17,7 @@
  */
 
 import { normalizeName } from './match.js';
+import { sourceLabelMatches } from './sources.js';
 
 /** The Custom Label a Replace writes. */
 export const REPLACES_PREFIX = 'Replaces ';
@@ -43,25 +44,28 @@ export function indexRules(rules) {
  * An empty label is "unknown", which matches anything.
  * @param {string} label
  * @param {string} source
+ * @returns {boolean}
  */
 export function sourceMatches(label, source) {
-  const have = normalizeName(label);
-  const want = normalizeName(source);
-  if (!have || !want) return true;
-  return have === want || have.split(' ').includes(want);
+  return sourceLabelMatches(label, source);
 }
 
 /**
  * Read the source label off a raw document (`toObject()` or plain data).
  * @param {any} raw
- * @returns {{ book: string, custom: string }}
+ * @returns {{ book: string, custom: string, plutonium: string }}
  */
 export function readSourceLabels(raw) {
+  const plutonium =
+    typeof raw?.flags?.plutonium?.source === 'string'
+      ? raw.flags.plutonium.source.trim()
+      : '';
   const src = raw?.system?.source;
-  if (typeof src === 'string') return { book: src, custom: '' };
+  if (typeof src === 'string') return { book: src, custom: '', plutonium };
   return {
     book: String(src?.book ?? ''),
     custom: String(src?.custom ?? ''),
+    plutonium,
   };
 }
 
@@ -72,7 +76,7 @@ export function readSourceLabels(raw) {
  * @returns {{ ruleId: string, state: 'original'|'replaced' } | null}
  */
 export function matchDocument(raw, byName) {
-  const { book, custom } = readSourceLabels(raw);
+  const { book, custom, plutonium } = readSourceLabels(raw);
 
   // A stand-in a Replace already made: the label says what it replaced.
   if (custom.startsWith(REPLACES_PREFIX)) {
@@ -90,7 +94,12 @@ export function matchDocument(raw, byName) {
 
   const bucket = byName.get(normalizeName(raw?.name));
   if (!bucket) return null;
-  const rule = bucket.find((r) => sourceMatches(book, r.originalSource));
+  const labels = [plutonium, book.trim()].filter((s) => normalizeName(s));
+  const rule = bucket.find((r) =>
+    labels.length === 0
+      ? true
+      : labels.some((lbl) => sourceMatches(lbl, r.originalSource)),
+  );
   return rule ? { ruleId: rule.id, state: 'original' } : null;
 }
 

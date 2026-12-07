@@ -34,8 +34,11 @@
     width: auto;
   }
 
+  /* Capped children sit in the middle of wide windows, not against the
+     sidebar. */
   .view > :global(*) {
     max-width: 68.75rem;
+    margin-inline: auto;
   }
 
   .view-wide > :global(*) {
