@@ -1,7 +1,7 @@
 /** Tests for scripts/lib/zip.ts — reads the archive back by its own headers. */
 import { describe, it, expect } from 'vitest';
 import { crc32, inflateRawSync } from 'node:zlib';
-import { zip } from './zip.ts';
+import { listZipEntries, readZipEntry, zip } from './zip.ts';
 
 /** Reads every entry through the central directory, as unzip tools do. */
 function unzip(archive: Buffer) {
@@ -48,5 +48,29 @@ describe('zip', () => {
 
   it('writes an empty archive as just the end record', () => {
     expect(zip([]).length).toBe(22);
+  });
+
+  it('listZipEntries and readZipEntry inspect written archives cleanly', () => {
+    const big = '{"version":"1.4.0"}\n'.repeat(50);
+    const archive = zip([
+      { name: 'foundry-homebrew-bridge/module.json', data: Buffer.from(big) },
+      { name: 'foundry-homebrew-bridge/LICENSE', data: Buffer.from('MIT') },
+    ]);
+    expect(listZipEntries(archive)).toEqual([
+      'foundry-homebrew-bridge/module.json',
+      'foundry-homebrew-bridge/LICENSE',
+    ]);
+    expect(
+      readZipEntry(archive, 'foundry-homebrew-bridge/module.json')?.toString(
+        'utf8',
+      ),
+    ).toBe(big);
+    expect(
+      readZipEntry(archive, 'foundry-homebrew-bridge/LICENSE')?.toString(
+        'utf8',
+      ),
+    ).toBe('MIT');
+    expect(readZipEntry(archive, 'missing.txt')).toBeNull();
+    expect(() => listZipEntries(Buffer.from('not a zip'))).toThrow();
   });
 });

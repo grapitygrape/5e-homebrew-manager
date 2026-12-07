@@ -9,11 +9,13 @@ import {
   compareVersions,
   config,
   draftNotes,
+  expectedReleaseAssets,
   fill,
   finishNotes,
   formatCommits,
   parseCommits,
   parseNotes,
+  parseRepoVisibility,
   pickEditor,
   portableNote,
   portableZipName,
@@ -22,6 +24,8 @@ import {
   setCargoVersion,
   setJsonVersion,
   supportedToolsNote,
+  verifyBridgePackage,
+  verifyPortableEntries,
   versionProblem,
 } from './release.ts';
 
@@ -194,8 +198,111 @@ describe('version files', () => {
       ['../deploy-modules/', 'deploy-modules'],
       ['../customizer/upstream.json', 'customizer/upstream.json'],
     ]);
-    expect(() => bundleResources({ bundle: { resources: ['../guides/'] } })).toThrow();
+    expect(() =>
+      bundleResources({ bundle: { resources: ['../guides/'] } }),
+    ).toThrow();
     expect(() => bundleResources({})).toThrow();
+  });
+});
+
+describe('release asset verification', () => {
+  it('parseRepoVisibility parses gh JSON and rejects malformed output', () => {
+    expect(
+      parseRepoVisibility(
+        '{"nameWithOwner":"grapitygrape/5e-homebrew-manager","visibility":"PUBLIC"}',
+      ),
+    ).toEqual({
+      nameWithOwner: 'grapitygrape/5e-homebrew-manager',
+      visibility: 'PUBLIC',
+      isPublic: true,
+    });
+    expect(
+      parseRepoVisibility('{"nameWithOwner":"o/r","visibility":"private"}'),
+    ).toEqual({
+      nameWithOwner: 'o/r',
+      visibility: 'PRIVATE',
+      isPublic: false,
+    });
+    expect(() => parseRepoVisibility('')).toThrow();
+    expect(() => parseRepoVisibility('{}')).toThrow();
+  });
+
+  it('expectedReleaseAssets lists portable, bridge zip, and manifest json on public repos', () => {
+    expect(expectedReleaseAssets('0.9.0', 'x64', true)).toEqual([
+      '5e-Homebrew-Manager_0.9.0_x64-portable.zip',
+      'foundry-homebrew-bridge.zip',
+      'foundry-homebrew-bridge.json',
+    ]);
+    expect(expectedReleaseAssets('0.9.0', 'x64', false)).toEqual([
+      '5e-Homebrew-Manager_0.9.0_x64-portable.zip',
+      'foundry-homebrew-bridge.zip',
+    ]);
+  });
+
+  it('verifyPortableEntries checks required files and blocks licensed fonts', () => {
+    const good = [
+      '5e Homebrew Manager/homebrew-manager.exe',
+      '5e Homebrew Manager/portable',
+      '5e Homebrew Manager/README.md',
+      '5e Homebrew Manager/data/README.md',
+      '5e Homebrew Manager/data/.env.example',
+      '5e Homebrew Manager/customizer/upstream.json',
+      '5e Homebrew Manager/customizer/patch-deploy/reskin.patch',
+      '5e Homebrew Manager/foundry-homebrew-bridge/module.json',
+      '5e Homebrew Manager/guides/item-conversion.md',
+      '5e Homebrew Manager/deploy-modules/reskin/module.json',
+    ];
+    expect(verifyPortableEntries(good, 'homebrew-manager.exe')).toEqual([]);
+    expect(
+      verifyPortableEntries(
+        [
+          ...good,
+          '5e Homebrew Manager/customizer/patch-deploy/site/fonts/majesty-bold.woff2',
+        ],
+        'homebrew-manager.exe',
+      ),
+    ).toEqual([expect.stringMatching(/licensed font.*majesty-bold\.woff2/)]);
+    expect(
+      verifyPortableEntries([], 'homebrew-manager.exe').length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('verifyBridgePackage verifies wrapped paths, referenced files, and release URLs', () => {
+    const repo = 'grapitygrape/5e-homebrew-manager';
+    const tag = 'v0.9.0';
+    const manifest = bridgeManifest(
+      JSON.stringify({
+        id: 'foundry-homebrew-bridge',
+        version: '1.4.0',
+        esmodules: ['scripts/module.js'],
+        styles: ['styles/bridge.css'],
+        languages: [{ lang: 'en', path: 'languages/en.json' }],
+      }),
+      repo,
+      tag,
+    );
+    const entries = [
+      'foundry-homebrew-bridge/module.json',
+      'foundry-homebrew-bridge/scripts/module.js',
+      'foundry-homebrew-bridge/styles/bridge.css',
+      'foundry-homebrew-bridge/languages/en.json',
+    ];
+    expect(verifyBridgePackage(entries, manifest, repo, tag)).toEqual([]);
+
+    // Rejects unwrapped (flat) entries
+    expect(verifyBridgePackage(['module.json'], manifest, repo, tag)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /missing "foundry-homebrew-bridge\/module\.json"/,
+        ),
+        expect.stringMatching(/outside "foundry-homebrew-bridge\/"/),
+      ]),
+    );
+
+    // Rejects wrong tag in download URL
+    expect(verifyBridgePackage(entries, manifest, repo, 'v0.10.0')).toEqual([
+      expect.stringMatching(/Bridge download URL/),
+    ]);
   });
 });
 
