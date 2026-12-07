@@ -66,6 +66,22 @@ describe('ReplacementHeader', () => {
     expect(body).toContain('Scan Foundry');
   });
 
+  it('disables Scan Foundry while no world is on the bridge', () => {
+    const page = new ReplacementPage();
+    const body = cleanHtml(
+      render(ReplacementHeader, {
+        props: {
+          page,
+          authoringPath: '/repo/content-replacement.json',
+          deployPath: null,
+          canDeploy: false,
+        },
+      }).body,
+    );
+    const button = /<button[^>]*>\s*Scan Foundry/.exec(body)?.[0] ?? '';
+    expect(button).toMatch(/\sdisabled/);
+  });
+
   it('surfaces warning filter and Add all when review items or suggestions exist', () => {
     doc.review = [
       { replacement: 'Deflection|HB', targets: ['Shield|PHB'], reason: 'note' },

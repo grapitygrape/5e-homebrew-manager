@@ -111,6 +111,17 @@ describe('addFromRepo', () => {
     expect(raw).toContain('\n\t"toImport": [\n\t\t"');
     expect(raw.endsWith('}\n')).toBe(true);
   });
+  it('starts an index.json in a folder that has none', async () => {
+    await rm(path.join(live, 'index.json'));
+    const result = await addFromRepo({
+      repoDir: repo,
+      folder: 'creature',
+      file: BREW,
+      destinations: [{ label: 'Homebrew', path: live }],
+    });
+    expect(result.errors).toEqual([]);
+    expect(await toImport(live)).toEqual([BREW]);
+  });
   it('does not duplicate an entry already listed', async () => {
     const args = {
       repoDir: repo,

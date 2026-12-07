@@ -330,6 +330,47 @@ describe('deployFromHomebrew', () => {
     ).rejects.toThrow();
   });
 
+  it("creates a site's homebrew/ that Publish hasn't made yet", async () => {
+    await mkdir(path.join(root, 'live'));
+    await mkdir(path.join(root, 'site'));
+    await writeFile(path.join(root, 'live', 'brew.json'), '{"v":4}', 'utf8');
+    await useConfig({
+      homebrew: { path: './live' },
+      app: {
+        siteDeployFolders: ['./site'],
+        homebrewDeployFolders: ['./site/homebrew'],
+      },
+    });
+
+    const result = await deployFromHomebrew('brew.json');
+
+    expect(result.errors).toEqual([]);
+    expect(
+      await readFile(path.join(root, 'site', 'homebrew', 'brew.json'), 'utf8'),
+    ).toBe('{"v":4}');
+  });
+
+  it("still fails when the site folder itself is missing, or the folder isn't a site's", async () => {
+    await mkdir(path.join(root, 'live'));
+    await writeFile(path.join(root, 'live', 'brew.json'), '{}', 'utf8');
+    await useConfig({
+      homebrew: { path: './live' },
+      app: {
+        siteDeployFolders: ['./site'],
+        homebrewDeployFolders: ['./site/homebrew', './other'],
+      },
+    });
+
+    const result = await deployFromHomebrew('brew.json');
+
+    expect(result.errors.map((e) => path.basename(e.path))).toEqual([
+      'homebrew',
+      'other',
+    ]);
+    await expect(readFile(path.join(root, 'other'))).rejects.toThrow();
+    await expect(readFile(path.join(root, 'site'))).rejects.toThrow();
+  });
+
   it('refuses when Settings names no destination', async () => {
     await useConfig({
       homebrew: { path: './live' },

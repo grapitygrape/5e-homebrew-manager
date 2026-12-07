@@ -20,6 +20,9 @@ use std::path::Path;
 
 const CSS_MARKER: &str = "/* HBM Custom Styles */";
 const NPM_STAMP_REL: &str = "node_modules/.hbm-npm-stamp";
+/// `--include=dev` because 5e's build tools (sass, esbuild, ...) are all
+/// devDependencies, which npm skips when NODE_ENV=production, as in Docker.
+const NPM_CI_ARGS: &[&str] = &["ci", "--include=dev", "--no-audit", "--no-fund"];
 
 #[derive(Debug, Clone)]
 struct ManifestEntryCheck {
@@ -48,10 +51,12 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
 }
 
 /// Expected `.hbm-npm-stamp` contents for `root_dir`, or `None` if there is no `package-lock.json`.
+/// The `dev` suffix marks installs made with `--include=dev`; older stamps may
+/// sit on an install that skipped them, so they don't match and get redone.
 fn expected_npm_stamp(root_dir: &Path) -> Option<String> {
   let lock = fs::read(root_dir.join("package-lock.json")).ok()?;
   Some(format!(
-    "{}-{}:{:016x}:{}",
+    "{}-{}:{:016x}:{}:dev",
     std::env::consts::OS,
     std::env::consts::ARCH,
     fnv1a_64(&lock),
@@ -60,7 +65,7 @@ fn expected_npm_stamp(root_dir: &Path) -> Option<String> {
 }
 
 /// Ensures `root_dir/node_modules` matches the current OS/arch and `package-lock.json`.
-/// Runs `npm ci --no-audit --no-fund` only when the stamp is missing or mismatched
+/// Runs `npm ci --include=dev --no-audit --no-fund` only when the stamp is missing or mismatched
 /// (fresh clone, upstream dependency update, or checkout copied across OSes).
 pub(crate) fn ensure_node_modules(root_dir: &Path, logger: &mut Logger) -> Result<(), String> {
   let Some(expected) = expected_npm_stamp(root_dir) else {
@@ -72,9 +77,9 @@ pub(crate) fn ensure_node_modules(root_dir: &Path, logger: &mut Logger) -> Resul
   {
     return Ok(());
   }
-  logger.info("Installing 5e node_modules (`npm ci --no-audit --no-fund`)...");
+  logger.info(format!("Installing 5e node_modules (`npm {}`)...", NPM_CI_ARGS.join(" ")));
   let mut cmd = process::cmd(if cfg!(windows) { "npm.cmd" } else { "npm" });
-  cmd.current_dir(root_dir).args(["ci", "--no-audit", "--no-fund"]);
+  cmd.current_dir(root_dir).args(NPM_CI_ARGS);
   let output = cmd.output().map_err(|e| format!("Failed to run npm ci: {e}"))?;
   if !output.status.success() {
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1081,6 +1086,28 @@ mod tests {
     let mut logger = Logger::new(None);
     ensure_node_modules(&root, &mut logger).unwrap();
     assert!(logger.logs.is_empty());
+  }
+
+  #[test]
+  fn npm_ci_installs_dev_dependencies_even_under_node_env_production() {
+    // The Docker image sets NODE_ENV=production; 5e's build tools are all devDependencies.
+    assert!(NPM_CI_ARGS.contains(&"--include=dev"), "{NPM_CI_ARGS:?}");
+  }
+
+  #[test]
+  fn stamp_from_before_dev_installs_is_not_trusted() {
+    let root = temp_dir("npm-stamp-old");
+    let lock = r#"{"name":"x","lockfileVersion":3}"#;
+    fs::write(root.join("package-lock.json"), lock).unwrap();
+    // The old format, which a NODE_ENV=production install (no sass) also wrote.
+    let old = format!(
+      "{}-{}:{:016x}:{}",
+      std::env::consts::OS,
+      std::env::consts::ARCH,
+      fnv1a_64(lock.as_bytes()),
+      lock.len()
+    );
+    assert_ne!(expected_npm_stamp(&root).unwrap(), old);
   }
 
   #[test]

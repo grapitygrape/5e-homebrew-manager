@@ -17,7 +17,11 @@
  *   the site should load and is managed elsewhere (homebrew-library.ts).
  */
 import { fs, path } from '#lib/fs/index.ts';
-import { IGNORED_HOMEBREW, type AppSettings } from '#lib/data/index.ts';
+import {
+  IGNORED_HOMEBREW,
+  siteHomebrewFolders,
+  type AppSettings,
+} from '#lib/data/index.ts';
 import { foundryDataRelative } from '#lib/engine/foundry/neptunium-settings.ts';
 import { configProvider } from './config';
 import { priceDocument } from '#lib/engine/item-prices.ts';
@@ -27,6 +31,11 @@ import { loadItemPrices } from './item-prices-service';
 export interface DeployDestination {
   label: string;
   path: string;
+  /**
+   * A site folder's own homebrew/. Publish makes it, so before the first
+   * Publish it may not exist yet; it's created as long as the site folder is.
+   */
+  create?: boolean;
 }
 
 export interface DeployResult {
@@ -156,8 +165,7 @@ export async function deployHomebrewFile(opts: {
   const errors: DeployResult['errors'] = [];
   for (const dest of opts.destinations) {
     try {
-      const dirStat = await fs().stat(dest.path);
-      if (!dirStat.isDirectory) throw new Error('Not a folder');
+      await requireDeployFolder(dest);
       const to = path.join(dest.path, file);
       if (priced) await fs().writeText(to, priced);
       else await fs().copyFile(src, to);
@@ -194,13 +202,44 @@ async function pricedText(
   return JSON.stringify(doc, null, '\t') + '\n';
 }
 
+/**
+ * Throws unless `dest` is a folder. A missing site homebrew/ is made first,
+ * but only inside an existing site folder, so a mistyped path still fails.
+ */
+export async function requireDeployFolder(
+  dest: DeployDestination,
+): Promise<void> {
+  if (dest.create && !(await fs().exists(dest.path))) {
+    const site = path.dirname(dest.path);
+    if (!(await fs().exists(site)))
+      throw new Error(`Site folder not found: ${site}`);
+    await fs().mkdir(dest.path);
+  }
+  const st = await fs().stat(dest.path);
+  if (!st.isDirectory) throw new Error('Not a folder');
+}
+
 /** Settings' deploy destinations, resolved to absolute folders. */
 export function configuredDeployTargets(): DeployDestination[] {
-  return deployTargets(configProvider().effectiveAppSettings()).map((d) => ({
-    ...d,
-    path: resolveLocalDir(d.path),
-  }));
+  const app = configProvider().effectiveAppSettings();
+  const siteHomebrew = new Set(
+    siteHomebrewFolders(
+      app.siteDeployFolders
+        .map(localDeployPath)
+        .filter((p): p is string => p !== null)
+        .map((p) => resolveLocalDir(p)),
+    ).map(folderKey),
+  );
+  return deployTargets(app).map((d) => {
+    const resolved = resolveLocalDir(d.path);
+    return siteHomebrew.has(folderKey(resolved))
+      ? { ...d, path: resolved, create: true }
+      : { ...d, path: resolved };
+  });
 }
+
+/** Windows paths match regardless of case or slash direction. */
+const folderKey = (p: string) => path.normalize(p).toLowerCase();
 
 async function deploySetup(): Promise<{
   sourceDir: string;

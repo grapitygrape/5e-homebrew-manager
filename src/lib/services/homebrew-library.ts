@@ -19,6 +19,7 @@ import { getDataSource } from './datasource';
 import {
   configuredDeployTargets,
   localDeployPath,
+  requireDeployFolder,
   resolveLocalDir,
   safeHomebrewFilename,
 } from './homebrew-deploy';
@@ -126,9 +127,12 @@ export async function updateIndex(
   action: 'add' | 'remove',
 ): Promise<void> {
   const indexPath = path.join(dir, 'index.json');
-  const index = JSON.parse(await fs().readText(indexPath)) as {
-    toImport?: unknown;
-  };
+  // A fresh folder has no index yet; start one. A broken one still throws.
+  const index = (
+    (await fs().exists(indexPath))
+      ? JSON.parse(await fs().readText(indexPath))
+      : { toImport: [] }
+  ) as { toImport?: unknown };
   const list = stringList(index.toImport);
   const has = list.includes(file);
   if (action === 'add' && has) return;
@@ -139,11 +143,6 @@ export async function updateIndex(
   next.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   index.toImport = next;
   await fs().writeText(indexPath, `${JSON.stringify(index, null, '\t')}\n`);
-}
-
-async function requireFolder(dir: string): Promise<void> {
-  const st = await fs().stat(dir);
-  if (!st.isDirectory) throw new Error('Not a folder');
 }
 
 /** `<repo>/<folder>/<file>`, refusing anything that could leave the repo. */
@@ -174,7 +173,7 @@ export async function addFromRepo(opts: {
   const errors: LibraryResult['errors'] = [];
   for (const dest of opts.destinations) {
     try {
-      await requireFolder(dest.path);
+      await requireDeployFolder(dest);
       await fs().copyFile(src, path.join(dest.path, file));
       await updateIndex(dest.path, file, 'add');
       done.push(dest.path);
@@ -198,7 +197,7 @@ export async function retireToUnused(opts: {
   const errors: LibraryResult['errors'] = [];
   for (const dest of opts.destinations) {
     try {
-      await requireFolder(dest.path);
+      await requireDeployFolder(dest);
       const unused = path.join(dest.path, 'unused');
       await fs().mkdir(unused);
       const src = path.join(dest.path, file);
