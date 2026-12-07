@@ -1,6 +1,7 @@
 <script lang="ts">
   import SourceBrowser from '#lib/components/SourceBrowser.svelte';
   import Link from '#lib/ui/Link.svelte';
+  import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
   import type {
     IndexedEntity,
     SourceSummary,
@@ -21,6 +22,7 @@
   import BlockedFilterMenu from './BlockedFilterMenu.svelte';
   import {
     allowedCount,
+    blockSources,
     blockedItemsInSource,
     blockedItemsInType,
     boxTitle,
@@ -28,12 +30,16 @@
     coverage,
     itemState,
     keyFor,
+    SOURCE_GROUP_CHOICES,
     sourceState,
+    sourcesInGroup,
     toneOf,
     typeState,
+    unblockSources,
     type BlocklistBannerState,
     type ConfirmCascade,
     type NodeState,
+    type SourceGroupChoice,
   } from './blocklist-model.ts';
   import { cascadeBannerText, cascadeEdit } from './cascade-edit.ts';
 
@@ -309,6 +315,62 @@
       unblocking = false;
     }
   }
+
+  /** Whole-source rules, the only kind the group actions add or remove. */
+  const blocksWhole = (s: SourceSummary) =>
+    ruleKeys.has(keyFor('*', '*', s.source));
+
+  function applyGroup(mode: 'block' | 'unblock', group: SourceGroupChoice) {
+    if (unblocking) return;
+    const label =
+      SOURCE_GROUP_CHOICES.find((c) => c.id === group)?.label ?? 'sources';
+    const inGroup = sourcesInGroup(sources, group);
+    const res =
+      mode === 'block'
+        ? blockSources(entries, inGroup)
+        : unblockSources(entries, inGroup);
+    if (!res.changed) return;
+    entries = res.entries;
+    const verb = mode === 'block' ? 'Blocked' : 'Unblocked';
+    const noun = plural(res.changed, 'source', 'sources');
+    const what = group === 'all' ? noun : label.replace(/sources$/, noun);
+    onbanner?.({
+      tone: 'ok',
+      text: `${verb} ${formatNumber(res.changed)} ${what} - nothing is written until you Save.`,
+    });
+  }
+
+  const groupActions = $derived.by<MenuItem[]>(() => {
+    const block: MenuItem[] = [];
+    const unblock: MenuItem[] = [];
+    for (const { id, label } of SOURCE_GROUP_CHOICES) {
+      const inGroup = sourcesInGroup(sources, id);
+      const toBlock = inGroup.filter((s) => !blocksWhole(s)).length;
+      const toUnblock = unblockSources(entries, inGroup).changed;
+      block.push({
+        label: `Block ${label}`,
+        icon: 'fa-ban',
+        disabled: unblocking || !toBlock,
+        title: toBlock
+          ? `Add a whole-source rule for ${formatNumber(toBlock)} ${plural(toBlock, 'source', 'sources')}`
+          : inGroup.length
+            ? 'Every source in this group is already blocked'
+            : 'No loaded source is in this group',
+        onselect: () => applyGroup('block', id),
+      });
+      unblock.push({
+        label: `Unblock ${label}`,
+        icon: 'fa-circle-check',
+        disabled: unblocking || !toUnblock,
+        title: toUnblock
+          ? `Remove the whole-source rule from ${formatNumber(toUnblock)} ${plural(toUnblock, 'source', 'sources')}; narrower rules inside stay`
+          : 'No source in this group has a whole-source rule to remove',
+        divider: unblock.length === 0,
+        onselect: () => applyGroup('unblock', id),
+      });
+    }
+    return [...block, ...unblock];
+  });
 </script>
 
 <SourceBrowser
@@ -338,13 +400,16 @@
         : `No source matches "${query}".`}
 >
   {#snippet headerActions()}
-    <Link href="/files/add" size="small">
-      <i
-        class="fa-sharp-duotone fa-regular fa-magnifying-glass"
-        aria-hidden="true"
-      ></i>
-      Add homebrew
-    </Link>
+    <div class="source-actions">
+      <Menu items={groupActions} label="Block or unblock groups of sources" />
+      <Link href="/files/add" size="small">
+        <i
+          class="fa-sharp-duotone fa-regular fa-magnifying-glass"
+          aria-hidden="true"
+        ></i>
+        Add homebrew
+      </Link>
+    </div>
   {/snippet}
 
   {#snippet filterControls()}
@@ -433,3 +498,12 @@
     />
   {/snippet}
 </SourceBrowser>
+
+<style>
+  /* ── Sources Pane - Header Actions ─────────────────────────────────────── */
+  .source-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+</style>

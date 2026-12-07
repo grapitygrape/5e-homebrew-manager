@@ -22,7 +22,7 @@ const RE_SOURCE_SELECTOR =
 const RE_COLOR = /(?:^|;)\s*color\s*:\s*(#[0-9a-fA-F]{3,8})/;
 
 /** `Parser.SRC_*` constant name → json id, templates resolved. */
-function readConstants(parserJs: string): Map<string, string> {
+export function readConstants(parserJs: string): Map<string, string> {
   const raw = new Map<string, string>();
   for (const m of parserJs.matchAll(RE_CONST)) raw.set(m[1], m[2] ?? m[3]);
   const out = new Map<string, string>();

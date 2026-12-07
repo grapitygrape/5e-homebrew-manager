@@ -5,6 +5,7 @@ import type {
   IndexedEntity,
 } from '#lib/engine/blocklist/index.ts';
 import type { RowTone, SourceSummary } from '#lib/components/source-browser.ts';
+import type { SourceGroupId } from '#lib/data/source-groups.ts';
 import type { BannerState, BannerTone } from '#lib/ui/Banner.svelte';
 
 export type BlocklistBannerTone = BannerTone;
@@ -192,6 +193,66 @@ export const toneOf = (state: NodeState): RowTone =>
 
 export const blocklistSnapshot = (list: BlocklistEntry[]): string =>
   JSON.stringify(list.map(entryKey).sort());
+
+/** A one-click group in the Sources ⋮ menu; `all` is every source. */
+export type SourceGroupChoice = SourceGroupId | 'all';
+
+export const SOURCE_GROUP_CHOICES: { id: SourceGroupChoice; label: string }[] =
+  [
+    { id: 'nonstandard', label: 'UA and other non-standard sources' },
+    { id: 'comedy', label: 'comedy sources' },
+    { id: 'partnered', label: 'partnered sources' },
+    { id: 'nonFr', label: 'non-Forgotten Realms sources' },
+    { id: 'classic', label: "5e ('14) sources" },
+    { id: 'modern', label: "5.5e ('24) sources" },
+    { id: 'all', label: 'all sources' },
+  ];
+
+export const sourcesInGroup = (
+  sources: SourceSummary[],
+  group: SourceGroupChoice,
+): SourceSummary[] =>
+  group === 'all'
+    ? sources
+    : sources.filter((s) => s.groups?.includes(group));
+
+/**
+ * Block each source whole, as the site's blocklist does: one `*` rule per
+ * source that hasn't got one. Narrower rules inside are left alone.
+ */
+export function blockSources(
+  entries: BlocklistEntry[],
+  sources: SourceSummary[],
+): { entries: BlocklistEntry[]; changed: number } {
+  const keys = new Set(entries.map(entryKey));
+  const added: BlocklistEntry[] = [];
+  for (const s of sources) {
+    const key = keyFor('*', '*', s.source);
+    if (keys.has(key)) continue;
+    keys.add(key);
+    added.push({
+      displayName: '*',
+      hash: '*',
+      category: '*',
+      source: s.source,
+      isAuto: false,
+    });
+  }
+  return { entries: [...entries, ...added], changed: added.length };
+}
+
+/**
+ * Remove each source's whole-source rule, as the site's blocklist does.
+ * Narrower rules inside stay, and auto-managed rules are never removed.
+ */
+export function unblockSources(
+  entries: BlocklistEntry[],
+  sources: SourceSummary[],
+): { entries: BlocklistEntry[]; changed: number } {
+  const drop = new Set(sources.map((s) => keyFor('*', '*', s.source)));
+  const kept = entries.filter((e) => e.isAuto || !drop.has(entryKey(e)));
+  return { entries: kept, changed: entries.length - kept.length };
+}
 
 /**
  * Adds rules sent from the site browser. Skips any the list already has or a

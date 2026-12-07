@@ -40,6 +40,11 @@ import {
 import { scanCorpus } from './content-index-scan';
 import type { DataSource } from '#lib/data/index.ts';
 import {
+  parseSourceGroupRules,
+  sourceGroupsFor,
+  type SourceGroupId,
+} from '#lib/data/source-groups.ts';
+import {
   isIndexableDataFile,
   collectDescendants,
   findAllowedWithBlockedParents,
@@ -87,6 +92,13 @@ export interface SourceSummary {
   dateAdded: number | null;
   /** Which stamp the date came from, so the UI can say so. */
   dateKind: SourceDateKind | null;
+  /** A brew's declared `_meta.sources[].edition`; absent when it declares none. */
+  edition?: string;
+  /**
+   * The site blocklist's one-click groups this source falls in. Added by
+   * listSources, as it needs the site's parser.js, not the corpus.
+   */
+  groups?: SourceGroupId[];
 }
 
 export interface ContentIndex extends ContentLookup {
@@ -119,6 +131,15 @@ const contentIndexCache = cachedResource(() => {
   bypassDiskCache = false;
   return loadContentIndex(getDataSource(), skipDisk);
 });
+
+/** The site's group rules; null when its parser.js can't be read or parsed. */
+const sourceGroupRulesCache = cachedResource(async () =>
+  parseSourceGroupRules(
+    (await getDataSource()
+      .readSiteFile('js/parser.js')
+      .catch(() => null)) ?? '',
+  ),
+);
 
 /** Drop the cached index (called on a config change, or after a homebrew edit). */
 export const resetContentIndex = (): void => contentIndexCache.reset();
@@ -268,9 +289,15 @@ export interface SourceListing {
  */
 export async function listSources(refresh = false): Promise<SourceListing> {
   const wasReady = isIndexReady();
-  const index = await getContentIndex(refresh);
+  const [index, rules] = await Promise.all([
+    getContentIndex(refresh),
+    sourceGroupRulesCache.get(refresh),
+  ]);
   return {
-    sources: index.sources,
+    sources: index.sources.map((s) => ({
+      ...s,
+      groups: sourceGroupsFor(s, rules),
+    })),
     entityCount: index.entityCount,
     duplicateEntities: index.duplicateEntities,
     fileCount: index.fileCount,
