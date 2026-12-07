@@ -105,7 +105,8 @@ export function resolveStoredConfig(
   return {
     data: stored.data ?? base.data,
     schema: stored.schema ?? base.schema,
-    guides: stored.guides ?? base.guides,
+    // The guides ship with the app, so a folder stored by older versions is ignored.
+    guides: base.guides,
     homebrew: stored.homebrew ?? base.homebrew,
     partnered: stored.partnered ?? base.partnered ?? {},
   };
@@ -351,7 +352,10 @@ export function mergeStoredConfig(
     for (const key of LEGACY_APP_KEYS) delete kept[key];
     nextApp = { ...kept, ...app };
   }
-  return { ...current, ...cfg, ...extra, app: nextApp };
+  // Drop the guides folder older versions stored; the app supplies it now.
+  const { guides: _old, ...kept } = current;
+  const { guides: _new, ...rest } = cfg;
+  return { ...kept, ...rest, ...extra, app: nextApp };
 }
 
 /** hbm-config.json as written to disk: 2-space JSON and a final newline. */

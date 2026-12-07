@@ -97,33 +97,42 @@ describe('createFileConfigProvider', () => {
       2_000,
     );
 
-    const cfg = resolveStoredConfig({ guides: { path: './guides' } });
+    const cfg = resolveStoredConfig({ schema: { path: './schema' } });
     await provider.save(cfg);
 
     const text = await readFile(configPath, 'utf8');
     expect(text.endsWith('}\n')).toBe(true);
+    // Guides are never written: they ship with the app.
+    const { guides: _guides, ...saved } = cfg;
     expect(JSON.parse(text)).toEqual({
-      ...cfg,
+      ...saved,
       app: { shopBookName: 'Shops' },
       repos: { '5e': { locked: true } },
     });
-    expect(provider.effectiveConfig().guides).toEqual({ path: './guides' });
+    expect(provider.effectiveConfig().schema).toEqual({ path: './schema' });
     expect(await provider.refresh()).toBe(false);
   });
 });
 
 describe('resetDataSource', () => {
   it('rebuilds the source from the new config after a refresh', async () => {
-    await writeConfig({ guides: { path: './guides' } }, 1_000);
+    await mkdir(path.join(root, 'data-a'));
+    await mkdir(path.join(root, 'data-b'));
+    await writeFile(path.join(root, 'data-a', 'items.json'), '{}');
+    await writeFile(path.join(root, 'data-b', 'spells.json'), '{}');
+    const names = async () =>
+      (await getDataSource().listDataFiles()).map((f) => path.basename(f));
+
+    await writeConfig({ data: { path: './data-a' } }, 1_000);
     const provider = createFileConfigProvider(configPath);
     await provider.refresh();
     setConfigProvider(provider);
     resetDataSource();
-    expect(await getDataSource().listGuides()).toEqual(['Items.md']);
+    expect(await names()).toEqual(['items.json']);
 
-    await writeConfig({ guides: { path: './other-guides' } }, 2_000);
+    await writeConfig({ data: { path: './data-b' } }, 2_000);
     if (await provider.refresh()) resetDataSource();
-    expect(await getDataSource().listGuides()).toEqual(['Spells.md']);
+    expect(await names()).toEqual(['spells.json']);
   });
 
   it('runs every registered reset, including the schema cache', async () => {
@@ -192,13 +201,15 @@ describe('createFileConfigProvider defaults', () => {
     });
   });
 
-  it('lets a stored guides folder win', async () => {
+  it('ignores a stored guides folder, since the guides ship with the app', async () => {
     await writeConfig({ guides: { path: './guides' } }, 1_000);
     const provider = createFileConfigProvider(configPath, {
       guides: { path: 'C:/app/resources/guides' },
     });
     await provider.refresh();
-    expect(provider.effectiveConfig().guides).toEqual({ path: './guides' });
+    expect(provider.effectiveConfig().guides).toEqual({
+      path: 'C:/app/resources/guides',
+    });
   });
 });
 

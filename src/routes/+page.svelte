@@ -27,6 +27,7 @@
   import SiteCompatibilityBanner from '#lib/components/SiteCompatibilityBanner.svelte';
   import LiveSiteCard from '#lib/components/dashboard/LiveSiteCard.svelte';
   import Banner from '#lib/ui/Banner.svelte';
+  import { dev } from '$app/env';
   import Panel from '#lib/ui/Panel.svelte';
   import RowCard from '#lib/ui/RowCard.svelte';
   import View from '#lib/ui/View.svelte';
@@ -295,10 +296,13 @@
               run {lastRunFormat.format(activeAudit.timestamp)}
             </span>
             {#if agg.guides === 0}
-              <StatusText variant="warning"
-                >No guides were checked. Check the schema and guides folders in
-                Settings.</StatusText
-              >
+              <!-- Only the dev build checks the guides against the schema. -->
+              {#if dev}
+                <StatusText variant="warning"
+                  >No guides were checked. Check the brew schema folder in
+                  Settings.</StatusText
+                >
+              {/if}
             {:else}
               {#if agg.missing}
                 <StatusText variant="error">

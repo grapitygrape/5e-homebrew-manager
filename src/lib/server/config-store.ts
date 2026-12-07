@@ -13,6 +13,7 @@ import {
 import { homedir } from 'node:os';
 import path from 'node:path';
 import {
+  loadConfig,
   mergeStoredConfig,
   resolveStoredConfig,
   resolveStoredAppSettings,
@@ -63,9 +64,21 @@ function writeFileAtomic(filePath: string, text: string): void {
   }
 }
 
+/**
+ * Env/defaults for this server. The guides ship beside it (the project root in
+ * dev, /app in Docker), not under the config folder, unless HBM_GUIDES_* say so.
+ */
+function baseConfig(): DataSourceConfig {
+  const base = loadConfig();
+  const envGuides = process.env.HBM_GUIDES_PATH || process.env.HBM_GUIDES_URL;
+  return envGuides
+    ? base
+    : { ...base, guides: { path: path.join(process.cwd(), 'guides') } };
+}
+
 /** The active config: stored overrides on top of env/defaults. */
 export function effectiveConfig(): DataSourceConfig {
-  return resolveStoredConfig(loadStored());
+  return resolveStoredConfig(loadStored(), baseConfig());
 }
 
 /** The active app settings: stored overrides on top of env/defaults. */

@@ -55,7 +55,6 @@
       hint: 'items.json, spells/, class/, races.json…',
     },
     { key: 'schema', label: 'Brew schema', hint: 'schema/brew folder' },
-    { key: 'guides', label: 'Conversion guides', hint: 'folder of .md guides' },
     {
       key: 'homebrew',
       label: 'Your homebrew files',
@@ -93,7 +92,6 @@
   const initialPaths = () => ({
     data: refValue(data.config.data),
     schema: refValue(data.config.schema),
-    guides: refValue(data.config.guides),
     homebrew: refValue(data.config.homebrew),
     partnered: refValue(data.config.partnered),
   });

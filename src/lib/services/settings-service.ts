@@ -156,12 +156,16 @@ function installsFromFields(fields: SettingsFields): FoundryInstall[] {
 export function settingsFromFields(
   fields: SettingsFields,
   current: AppSettings,
-): { cfg: DataSourceConfig; app: AppSettings; sourceRepos?: SourceRepos } {
+): {
+  cfg: Omit<DataSourceConfig, 'guides'>;
+  app: AppSettings;
+  sourceRepos?: SourceRepos;
+} {
   const field = (name: string) => String(fields[name] ?? '');
-  const cfg: DataSourceConfig = {
+  // No guides: they ship with the app rather than being a setting.
+  const cfg = {
     data: parseSourceInput(field('data')),
     schema: parseSourceInput(field('schema')),
-    guides: parseSourceInput(field('guides')),
     homebrew: parseSourceInput(field('homebrew')),
     partnered: parseSourceInput(field('partnered')),
   };
@@ -189,7 +193,7 @@ export async function saveSettings(
   );
   await provider.save(cfg, app, sourceRepos ? { sourceRepos } : {});
   resetDataSource();
-  return { status: await buildStatus(cfg) };
+  return { status: await buildStatus(provider.effectiveConfig()) };
 }
 
 /**
