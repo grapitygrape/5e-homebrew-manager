@@ -73,6 +73,8 @@ export interface Accumulator {
    * engine/blocklist/dates.ts for which stamp wins.
    */
   dates: Map<string, SourceDate>;
+  /** lowercased source → a brew's declared `edition` (`classic` / `one`). */
+  editions: Map<string, string>;
   count: number;
   /**
    * Raw race/subrace records, held back until every file is read. The Races page
@@ -109,6 +111,7 @@ export function newAccumulator(): Accumulator {
     dependencySources: new Set(),
     labels: new Map(),
     dates: new Map(),
+    editions: new Map(),
     count: 0,
     rawRaces: [],
     rawSubraces: [],
@@ -283,6 +286,7 @@ export function recordHomebrewMeta(
       json?: unknown;
       abbreviation?: unknown;
       full?: unknown;
+      edition?: unknown;
     };
     const abbr =
       typeof rec.json === 'string'
@@ -301,6 +305,7 @@ export function recordHomebrewMeta(
       acc.declaredNames.add(key);
     }
     if (!acc.labels.has(key)) acc.labels.set(key, abbr);
+    if (typeof rec.edition === 'string') acc.editions.set(key, rec.edition);
     noteDate(acc, key, added, 'brew');
     keys.push(key);
   }
@@ -323,7 +328,9 @@ export function summarizeSources(acc: Accumulator): SourceSummary[] {
     // but keep the total honest if the catalog is extended mid-flight.
     const label = acc.labels.get(key) ?? key.toUpperCase();
     const dated = acc.dates.get(key);
+    const edition = acc.editions.get(key);
     sources.push({
+      ...(edition ? { edition } : {}),
       source: label,
       full: acc.fullNames.get(key) ?? label,
       isHomebrew: acc.homebrewSources.has(key),

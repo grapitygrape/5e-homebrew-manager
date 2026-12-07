@@ -10,7 +10,8 @@ import { entityGraphKey, type IndexedEntity } from '#lib/engine/blocklist/index.
 import { mapPool } from '#lib/util.ts';
 import type { SourceSummary } from './content-index-service';
 
-const CACHE_VERSION = 1;
+// 2: source summaries carry a brew's declared `edition`.
+const CACHE_VERSION = 2;
 const CACHE_FILENAME = 'content-index.v1.json';
 const MAX_NON_GIT_STAT_FILES = 32;
 

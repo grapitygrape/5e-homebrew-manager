@@ -8,6 +8,7 @@
  */
 import type { Snippet } from 'svelte';
 import { compareSourceDates } from '#lib/engine/blocklist/index.ts';
+import type { SourceGroupId } from '#lib/data/source-groups.ts';
 import { formatNumber, plural } from '#lib/util.ts';
 
 export interface SourceTypeCount {
@@ -29,6 +30,8 @@ export interface SourceSummary {
   /** Epoch ms, or null where the corpus carries no date. */
   dateAdded: number | null;
   dateKind: 'brew' | 'published' | null;
+  /** The site blocklist's one-click groups this source falls in. */
+  groups?: SourceGroupId[];
 }
 
 export interface IndexedEntity {
