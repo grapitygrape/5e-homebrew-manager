@@ -29,7 +29,7 @@
   onMount(() => page.mount());
 </script>
 
-<View class="setup">
+<View width="narrow" class="setup">
   <ViewHeader class={['setup-head', page.showStart && 'setup-head-start']}>
     <img src="/icons/192x192.png" alt="" />
     <div class="setup-head-text">
@@ -118,6 +118,13 @@
 </View>
 
 <style>
+  /* ── Setup - Layout ───────────────────────────────────────────────────── */
+  /* View caps each child's width but leaves it on the left; setup is a
+     standalone flow, so centre the column in the window. */
+  :global(.setup > *) {
+    margin-inline: auto;
+  }
+
   /* ── Setup - Header ───────────────────────────────────────────────────── */
   :global(.setup-head) {
     display: flex;
@@ -240,10 +247,6 @@
     margin-block: 0 var(--space-4);
     color: var(--text-muted);
     font-size: var(--text-sm);
-  }
-
-  :global(:where(.setup) .setup-git-badge + .setup-intro) {
-    margin-block: var(--space-1) 0;
   }
 
   :global(:where(.setup) .setup-field) {

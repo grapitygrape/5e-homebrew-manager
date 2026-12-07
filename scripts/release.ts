@@ -83,6 +83,7 @@ import {
   fill,
   finishNotes,
   formatCommits,
+  lockfileDependencyProblems,
   parseCommits,
   parseRepoVisibility,
   pickEditor,
@@ -482,6 +483,16 @@ async function main(argv: string[]) {
     readJson('package.json') ?? fail('No package.json at the repo root.');
   const cfg = config({ pkg, overrides: readJson('release.config.json') ?? {} });
 
+  const lockProblems = lockfileDependencyProblems(
+    pkg,
+    readJson('package-lock.json'),
+  );
+  if (lockProblems.length) {
+    fail(
+      `package.json and package-lock.json are out of sync (CI/Docker \`npm ci\` would fail):\n${lockProblems.map((p) => `  - ${p}`).join('\n')}\nFix package.json or run \`npm install\` first.`,
+    );
+  }
+
   // Release exactly what's on GitHub, so the tag matches what was built. The
   // notes file may have uncommitted drafting; it's committed with the release.
   // The portable zip is the only desktop download, and it wraps the Windows exe.
@@ -534,12 +545,27 @@ async function main(argv: string[]) {
   let repoVis;
   try {
     repoVis = parseRepoVisibility(
-      read('gh', ['repo', 'view', '--json', 'nameWithOwner,visibility']),
+      read('gh', [
+        'repo',
+        'view',
+        '--json',
+        'nameWithOwner,visibility,viewerPermission',
+      ]),
     );
   } catch (e) {
     fail(
       `Could not determine GitHub repository visibility via gh repo view: ${(e as Error).message}`,
     );
+  }
+  if (!repoVis.canPublish) {
+    const owner = repoVis.nameWithOwner.split('/')[0];
+    const activeUser = tryRead('gh', ['api', 'user', '--jq', '.login']);
+    const who = activeUser
+      ? `Logged into GitHub CLI as "${activeUser}"`
+      : 'Active GitHub CLI account';
+    const msg = `${who}, which cannot push or release to ${repoVis.nameWithOwner} (${repoVis.viewerPermission}). Switch accounts with: gh auth switch -u ${owner}`;
+    if (dryRun) console.warn(`Warning: ${msg}`);
+    else fail(msg);
   }
   const publicRepo = repoVis.isPublic ? repoVis.nameWithOwner : null;
 

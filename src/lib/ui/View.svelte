@@ -2,7 +2,7 @@
   import type { HTMLAttributes } from 'svelte/elements';
   import type { Snippet } from 'svelte';
 
-  type Width = 'default' | 'wide';
+  type Width = 'narrow' | 'default' | 'wide';
 
   let {
     width = 'default',
@@ -15,7 +15,15 @@
   } = $props();
 </script>
 
-<section {...rest} class={['view', width === 'wide' && 'view-wide', className]}>
+<section
+  {...rest}
+  class={[
+    'view',
+    width === 'narrow' && 'view-narrow',
+    width === 'wide' && 'view-wide',
+    className,
+  ]}
+>
   {@render children?.()}
 </section>
 
@@ -32,5 +40,10 @@
 
   .view-wide > :global(*) {
     max-width: 80rem;
+  }
+
+  /* For single-column flows like Setup. */
+  .view-narrow > :global(*) {
+    max-inline-size: 60rem;
   }
 </style>

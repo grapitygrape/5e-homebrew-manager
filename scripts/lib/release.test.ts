@@ -13,6 +13,7 @@ import {
   fill,
   finishNotes,
   formatCommits,
+  lockfileDependencyProblems,
   parseCommits,
   parseNotes,
   parseRepoVisibility,
@@ -206,7 +207,7 @@ describe('version files', () => {
 });
 
 describe('release asset verification', () => {
-  it('parseRepoVisibility parses gh JSON and rejects malformed output', () => {
+  it('parseRepoVisibility parses gh JSON, checks publish access, and rejects malformed output', () => {
     expect(
       parseRepoVisibility(
         '{"nameWithOwner":"grapitygrape/5e-homebrew-manager","visibility":"PUBLIC"}',
@@ -215,6 +216,30 @@ describe('release asset verification', () => {
       nameWithOwner: 'grapitygrape/5e-homebrew-manager',
       visibility: 'PUBLIC',
       isPublic: true,
+      viewerPermission: null,
+      canPublish: true,
+    });
+    expect(
+      parseRepoVisibility(
+        '{"nameWithOwner":"grapitygrape/5e-homebrew-manager","visibility":"PUBLIC","viewerPermission":"ADMIN"}',
+      ),
+    ).toEqual({
+      nameWithOwner: 'grapitygrape/5e-homebrew-manager',
+      visibility: 'PUBLIC',
+      isPublic: true,
+      viewerPermission: 'ADMIN',
+      canPublish: true,
+    });
+    expect(
+      parseRepoVisibility(
+        '{"nameWithOwner":"grapitygrape/5e-homebrew-manager","visibility":"PUBLIC","viewerPermission":"READ"}',
+      ),
+    ).toEqual({
+      nameWithOwner: 'grapitygrape/5e-homebrew-manager',
+      visibility: 'PUBLIC',
+      isPublic: true,
+      viewerPermission: 'READ',
+      canPublish: false,
     });
     expect(
       parseRepoVisibility('{"nameWithOwner":"o/r","visibility":"private"}'),
@@ -222,9 +247,53 @@ describe('release asset verification', () => {
       nameWithOwner: 'o/r',
       visibility: 'PRIVATE',
       isPublic: false,
+      viewerPermission: null,
+      canPublish: true,
     });
     expect(() => parseRepoVisibility('')).toThrow();
     expect(() => parseRepoVisibility('{}')).toThrow();
+  });
+
+  it('lockfileDependencyProblems detects specifier drift between package.json and package-lock.json', () => {
+    expect(
+      lockfileDependencyProblems(
+        {
+          dependencies: { '@codemirror/theme-one-dark': '^6.1.3' },
+          devDependencies: { vitest: '^3.0.0' },
+        },
+        {
+          packages: {
+            '': {
+              dependencies: { '@codemirror/theme-one-dark': '^6.1.3' },
+              devDependencies: { vitest: '^3.0.0' },
+            },
+          },
+        },
+      ),
+    ).toEqual([]);
+
+    expect(
+      lockfileDependencyProblems(
+        {
+          dependencies: { '@codemirror/theme-one-dark': '^6.13.1' },
+        },
+        {
+          packages: {
+            '': {
+              dependencies: { '@codemirror/theme-one-dark': '^6.1.3' },
+            },
+          },
+        },
+      ),
+    ).toEqual([
+      expect.stringMatching(
+        /dependencies\.@codemirror\/theme-one-dark: package\.json has "\^6\.13\.1", package-lock\.json has "\^6\.1\.3"/,
+      ),
+    ]);
+
+    expect(lockfileDependencyProblems({}, null)).toEqual([
+      expect.stringMatching(/Missing package\.json or package-lock\.json/),
+    ]);
   });
 
   it('expectedReleaseAssets lists portable, bridge zip, and manifest json on public repos', () => {
