@@ -1,6 +1,7 @@
 <!--
-  Dashboard — the app's name, then the live site (LiveSiteCard: where it's
-  published, the local preview, Foundry worlds online), then one row per
+  Dashboard — the app's name, the live site (LiveSiteCard: where it's
+  published, the local preview, Foundry worlds online), the Get started
+  checklist until it's dismissed (GetStartedCard), then one row per
   content count (sources in use, homebrew, replacements, guides) with the page
   that acts on it. Loaded by +page.ts (dashboard-service); the source counts,
   last publish and Foundry status fill in after. Configured locations are
@@ -25,7 +26,10 @@
   } from '#lib/api/index.ts';
   import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
   import SiteCompatibilityBanner from '#lib/components/SiteCompatibilityBanner.svelte';
+  import GetStartedCard from '#lib/components/dashboard/GetStartedCard.svelte';
   import LiveSiteCard from '#lib/components/dashboard/LiveSiteCard.svelte';
+  import { GetStarted } from '#lib/state/get-started.svelte.ts';
+  import { siteModules } from '#lib/state/site-modules.svelte.ts';
   import Banner from '#lib/ui/Banner.svelte';
   import { dev } from '$app/env';
   import Panel from '#lib/ui/Panel.svelte';
@@ -68,6 +72,7 @@
   let reposOverview = $state<ReposOverview | null>(null);
   let switchingSupported = $state(false);
   let switchError = $state('');
+  const getStarted = new GetStarted();
 
   const siteRepo = $derived(
     reposOverview?.repos.find((r) => r.id === '5e') ?? null,
@@ -191,6 +196,11 @@
     previewUrl={localPreviewUrl}
     {published}
     foundryUrls={data.links.foundryUrls}
+  />
+
+  <GetStartedCard
+    progress={getStarted}
+    done={siteModules.reskin ? ['customize-site'] : []}
   />
 
   <h2 id="content-heading">Content Overview</h2>

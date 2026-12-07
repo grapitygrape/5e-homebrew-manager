@@ -4,7 +4,8 @@
   bundled bridge module deploys), with that folder's bridge status and a Deploy
   button. When "Data path unavailable" is checked, the folder input is disabled,
   bridge status is skipped, and the row shows the manifest URL with a Copy
-  button; saving stores an empty dataPath (which reloads as checked when URLs
+  button and whether the bridge has heard from the install's URLs (connected
+  now, refused, or last seen; see bridgeLink); saving stores an empty dataPath (which reloads as checked when URLs
   are present). Hidden `foundryInstallUrl` (newline-joined per install) and
   `foundryInstallDataPath` inputs let the form's FormData.getAll() read the
   rows as two parallel lists even when a visible folder input is disabled.
@@ -12,7 +13,9 @@
   merged into one.
 -->
 <script lang="ts" module>
+  import type { FoundryStatus } from '#lib/api/index.ts';
   import type { FoundryInstall } from '#lib/data/index.ts';
+  import type { SeenWorld } from '#lib/state/bridge-seen.svelte.ts';
 
   /**
    * An install loaded with URLs and no data folder shows as "Data path
@@ -32,6 +35,56 @@
   ): string {
     return unavailable ? '' : install.dataPath;
   }
+
+  /** What the bridge has seen from an install's URLs, most certain first. */
+  export type BridgeLink =
+    | { state: 'connected'; world: string; moduleVersion: string }
+    | { state: 'refused'; world: string }
+    | { state: 'seen'; world: string; moduleVersion: string; at: number }
+    | { state: 'unseen' };
+
+  /** Same rule as the bridge allowlist: scheme, host and port only. */
+  function toOrigin(url: string): string | null {
+    try {
+      const origin = new URL(url.trim()).origin;
+      return origin === 'null' ? null : origin;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * An install added by manifest has no folder to check, so the bridge
+   * itself is the evidence: a world connected now, one the allowlist turned
+   * away, or one remembered from an earlier session. Null without a usable URL.
+   */
+  export function bridgeLink(
+    urls: string[],
+    status: Pick<FoundryStatus, 'clients' | 'refused'>,
+    seen: Readonly<Record<string, SeenWorld>>,
+  ): BridgeLink | null {
+    const origins = new Set(
+      urls.map(toOrigin).filter((o): o is string => o !== null),
+    );
+    if (!origins.size) return null;
+
+    const client = status.clients.find((c) => origins.has(c.origin));
+    if (client)
+      return {
+        state: 'connected',
+        world: client.world,
+        moduleVersion: client.moduleVersion,
+      };
+
+    const refused = status.refused.find((r) => origins.has(r.origin));
+    if (refused) return { state: 'refused', world: refused.world };
+
+    const last = [...origins]
+      .map((o) => seen[o])
+      .filter(Boolean)
+      .sort((a, b) => b.at - a.at)[0];
+    return last ? { state: 'seen', ...last } : { state: 'unseen' };
+  }
 </script>
 
 <script lang="ts">
@@ -40,6 +93,8 @@
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
   import { pickFolderDialog } from '#lib/tauri-bridge.ts';
+  import { foundry } from '#lib/state/foundry.svelte.ts';
+  import { bridgeSeen } from '#lib/state/bridge-seen.svelte.ts';
   import type {
     BridgeDeployStatus,
     InstallBridgeStatus,
@@ -87,6 +142,11 @@
   let stashedPaths = $state<string[]>(initialStashed());
   let copiedIndex = $state<number | null>(null);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const seenFormat = new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
 
   // Re-sync per-row state when the parent replaces `installs` (e.g. after Save
   // reloads config), without resetting checkboxes on our own add/remove edits.
@@ -285,6 +345,42 @@
             >{copiedIndex === i ? 'Copied' : 'Copy'}</Button
           >
         </div>
+        {@const link = bridgeLink(
+          install.urls,
+          foundry.status,
+          bridgeSeen.byOrigin,
+        )}
+        {#if link}
+          <div class="foundry-install-bridge">
+            {#if link.state === 'connected'}
+              <Badge variant="positive">Bridge connected</Badge>
+              <span class="foundry-install-versions"
+                >{link.world}{#if link.moduleVersion}
+                  · module v{link.moduleVersion}{/if}</span
+              >
+            {:else if link.state === 'seen'}
+              <Badge variant="positive">Bridge recognized</Badge>
+              <span class="foundry-install-versions"
+                >Last connected {seenFormat.format(link.at)} from {link.world}{#if link.moduleVersion}
+                  · module v{link.moduleVersion}{/if}</span
+              >
+            {:else if link.state === 'refused'}
+              <Badge variant="warning">Bridge refused</Badge>
+              <span class="foundry-install-hint"
+                >{link.world || 'A world'} tried to connect from this URL. Save to
+                allow it.</span
+              >
+            {:else if !foundry.loaded}
+              <span class="foundry-install-hint">Checking the bridge…</span>
+            {:else}
+              <Badge>Bridge not seen yet</Badge>
+              <span class="foundry-install-hint"
+                >Shows as connected once a world with the module enabled is
+                open.</span
+              >
+            {/if}
+          </div>
+        {/if}
       {:else if dataPath && !status}
         <p class="foundry-install-hint">
           {statuses ? 'Save to check the bridge module here.' : 'Checking…'}

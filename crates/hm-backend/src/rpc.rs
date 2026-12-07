@@ -370,7 +370,7 @@ async fn dispatch_command(cmd: &str, body: Bytes) -> Response {
     }
     "get_bundled_bridge_dir" => ok_json(setup::get_bundled_bridge_dir()),
     // A container only reports a new version; its image is updated outside.
-    "check_app_update" => ok_json(app_update::check_app_update(false).await),
+    "check_app_update" => ok_json(app_update::check_container_update().await),
     other => err_json(StatusCode::NOT_FOUND, &format!("Unknown RPC command: {other}")),
   }
 }

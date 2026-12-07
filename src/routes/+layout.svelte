@@ -39,6 +39,11 @@
     refreshIndexMismatch,
   } from '#lib/state/index-mismatch.svelte.ts';
   import { cacheActivity } from '#lib/state/page-cache.svelte.ts';
+  import {
+    siteModules,
+    shopsNavLabel,
+    refreshSiteModules,
+  } from '#lib/state/site-modules.svelte.ts';
   import { startFoundryBridge } from '#lib/state/foundry.svelte.ts';
   import { startAppUpdates } from '#lib/state/app-update.svelte.ts';
   import {
@@ -69,7 +74,8 @@
       label: 'Replace Content',
       icon: 'fa-swap',
     },
-    { href: '/shops', label: 'Shops', icon: 'fa-store' },
+    // Label follows the Add shops module; see navLabel.
+    { href: '/shops', label: 'Shops and Prices', icon: 'fa-store' },
     {
       href: '/parser',
       label: 'Homebrew Builder',
@@ -93,6 +99,9 @@
   ];
 
   let collapsed = $state(false);
+
+  const navLabel = (href: string, label: string): string =>
+    href === '/shops' ? shopsNavLabel(siteModules.shops) : label;
 
   function navTitle(href: string, label: string): string {
     const n = href === '/files' ? indexMismatch.count : 0;
@@ -124,6 +133,7 @@
     void loadAppFonts();
     // Free icons until the Tools source checkout supplies its Pro ones.
     void useSiteIcons();
+    void refreshSiteModules();
     // In a plain browser tab there is no Rust server to report on.
     if (isTauri()) {
       isSetupCompleted()
@@ -201,7 +211,9 @@
             class="nav-item"
             class:active={isActive(item.href)}
             aria-current={isActive(item.href) ? 'page' : undefined}
-            title={collapsed ? navTitle(item.href, item.label) : undefined}
+            title={collapsed
+              ? navTitle(item.href, navLabel(item.href, item.label))
+              : undefined}
           >
             <i
               class={[
@@ -210,7 +222,7 @@
               ]}
               aria-hidden="true"
             ></i>
-            <span>{item.label}</span>
+            <span>{navLabel(item.href, item.label)}</span>
             {#if item.href === '/files' && indexMismatch.count}
               <Badge
                 variant="warning"
@@ -272,7 +284,15 @@
                 : (serverStatus.error ?? 'Local 5e server is not running')}
               onclick={() => serverStatus && openExternalTarget(serverStatus.url)}
             >
-              <span class="dot"></span> 5e Server :{serverStatus.port}
+              {#if serverStatus.running}
+                <i
+                  class="foot-status-on fa-solid fa-free-solid fa-circle-check"
+                  aria-hidden="true"
+                ></i>
+              {:else}
+                <span class="dot"></span>
+              {/if}
+              5e Server :{serverStatus.port}
             </button>
           {:else}
             <span class="foot-status">
@@ -407,6 +427,16 @@
   .foot-status-server:focus-visible {
     outline: var(--hm-space-0-5) solid var(--gold);
     outline-offset: var(--hm-space-0-5);
+  }
+  /* Running: the dashboard's glowing green check. */
+  .foot-status-on {
+    --foot-status-on-color: var(--colors-green-500);
+
+    flex-shrink: 0;
+    color: var(--foot-status-on-color);
+    font-size: calc(var(--text-xs) - 0.125rem);
+    text-shadow: 0 0 0.375rem
+      color-mix(in oklab, var(--foot-status-on-color) 70%, transparent);
   }
   .foot-status-down .dot {
     background: var(--danger);

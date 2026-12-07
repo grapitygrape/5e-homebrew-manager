@@ -26,7 +26,8 @@
     background: var(--panel-bg);
     border-radius: var(--radius);
     box-shadow: var(--panel-shadow);
-    padding: var(--space-4) var(--space-5);
+    /* A list can set this for tighter rows. */
+    padding: var(--row-card-padding-block, var(--space-4)) var(--space-5);
   }
 
   .row-card-error {

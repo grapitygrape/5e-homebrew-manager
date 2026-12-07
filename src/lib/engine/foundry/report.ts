@@ -30,37 +30,7 @@ import type {
   ReportSummary,
   RowStatus,
 } from './types.ts';
-
-/**
- * Foundry's own spellings for some 5etools sources, which Neptunium writes to
- * `system.source.book` (plutonium/js/Bundle.js, UtilDocumentSource).
- */
-const FOUNDRY_BOOK_ALIASES: [string, string][] = [
-  ['TCE', 'TCoE'],
-  ['XPHB', 'PHB 2024'],
-  ['XDMG', 'DMG 2024'],
-];
-
-/** `PHB 2024` → `phb2024`: case, spaces and punctuation don't matter. */
-const sourceKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
-
-const ALIAS_KEYS = new Map<string, string>();
-for (const [a, b] of FOUNDRY_BOOK_ALIASES) {
-  ALIAS_KEYS.set(sourceKey(a), sourceKey(b));
-  ALIAS_KEYS.set(sourceKey(b), sourceKey(a));
-}
-
-function sourceKeys(names: string[]): Set<string> {
-  const keys = new Set<string>();
-  for (const name of names) {
-    const key = sourceKey(name);
-    if (!key) continue;
-    keys.add(key);
-    const alias = ALIAS_KEYS.get(key);
-    if (alias) keys.add(alias);
-  }
-  return keys;
-}
+import { sourceKeys } from '../../../../foundry-homebrew-bridge/scripts/lib/sources.js';
 
 /**
  * Does a Foundry document come from the homebrew's source? null when either

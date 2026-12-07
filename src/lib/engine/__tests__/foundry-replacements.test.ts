@@ -178,6 +178,50 @@ describe('matchDocument', () => {
     expect(sourceMatches('XPHB 2024', 'XPHB')).toBe(true);
     expect(sourceMatches('PHB', 'XPHB')).toBe(false);
   });
+
+  it('matches Foundry book aliases without conflating 2014 and 2024 books', () => {
+    expect(sourceMatches('PHB 2024', 'XPHB')).toBe(true);
+    expect(sourceMatches('PHB 2024', 'PHB')).toBe(false);
+    expect(sourceMatches('TCoE', 'TCE')).toBe(true);
+    expect(sourceMatches('TCoE p. 42', 'TCE')).toBe(true);
+    expect(sourceMatches('DMG 2024', 'XDMG')).toBe(true);
+    expect(sourceMatches('DMG 2024', 'DMG')).toBe(false);
+  });
+
+  it('matches PHB 2024 book labels against XPHB rules but not 2014 PHB rules', () => {
+    const raw = { name: 'Daylight', system: { source: { book: 'PHB 2024' } } };
+    const phb2014 = indexRules(
+      buildScanRules([row('Daylight', 'PHB', 'Brilliance|SDS')]),
+    );
+    expect(matchDocument(raw, byName)).toEqual({
+      ruleId: '0',
+      state: 'original',
+    });
+    expect(matchDocument(raw, phb2014)).toBeNull();
+  });
+
+  it('falls back to flags.plutonium.source when system.source is empty', () => {
+    expect(
+      matchDocument(
+        {
+          name: 'Daylight',
+          flags: { plutonium: { source: 'XPHB' } },
+          system: {},
+        },
+        byName,
+      ),
+    ).toEqual({ ruleId: '0', state: 'original' });
+    expect(
+      matchDocument(
+        {
+          name: 'Daylight',
+          flags: { plutonium: { source: 'PHB' } },
+          system: {},
+        },
+        byName,
+      ),
+    ).toBeNull();
+  });
 });
 
 describe('buildScanRows', () => {

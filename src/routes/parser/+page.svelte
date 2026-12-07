@@ -114,7 +114,7 @@
   :global(.cm-host .cm-editor) {
     height: 100%;
     font-size: var(--text-xs);
-    line-height: var(--line-height-normal) 5;
+    line-height: var(--line-height-normal);
   }
 
   /* editor decoration classes (applied via CM Decoration, see lib/editor/parser-cm.ts) */

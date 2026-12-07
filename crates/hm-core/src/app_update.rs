@@ -320,6 +320,65 @@ fn check_blocking(can_install: bool) -> AppUpdateStatus {
   status
 }
 
+const IMAGE_REPO: &str = "grapitygrape/5e-homebrew-manager";
+
+/// Whether GHCR has the image for `version` yet: Ok(false) only on a 404.
+fn image_published(version: &str) -> Result<bool, String> {
+  let token_url = format!("https://ghcr.io/token?scope=repository:{IMAGE_REPO}:pull");
+  let out = curl(&["-f".as_ref(), "--max-time".as_ref(), "15".as_ref(), token_url.as_ref()])?;
+  #[derive(Deserialize)]
+  struct Token {
+    token: String,
+  }
+  let token: Token = serde_json::from_slice(&out).map_err(|e| e.to_string())?;
+  let auth = format!("Authorization: Bearer {}", token.token);
+  let manifest = format!("https://ghcr.io/v2/{IMAGE_REPO}/manifests/{version}");
+  let out = curl(&[
+    "-I".as_ref(),
+    "--max-time".as_ref(),
+    "15".as_ref(),
+    "-w".as_ref(),
+    "\n%{http_code}".as_ref(),
+    "-H".as_ref(),
+    auth.as_ref(),
+    "-H".as_ref(),
+    "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json".as_ref(),
+    manifest.as_ref(),
+  ])?;
+  match split_status(&out).1 {
+    200 => Ok(true),
+    404 => Ok(false),
+    code => Err(format!("GHCR answered HTTP {code}.")),
+  }
+}
+
+/// The GitHub release goes up minutes before its image is pushed, so a
+/// container only offers a version it can actually pull. If GHCR can't be
+/// asked, the release alone decides.
+fn hold_until_image(
+  mut status: AppUpdateStatus,
+  published: impl Fn(&str) -> Result<bool, String>,
+) -> AppUpdateStatus {
+  if let (true, Some(latest)) = (status.available, status.latest.as_deref()) {
+    if let Ok(false) = published(latest) {
+      status.available = false;
+    }
+  }
+  status
+}
+
+/// For a container: is a newer image out? It can't install it itself.
+pub async fn check_container_update() -> AppUpdateStatus {
+  let _guard = CHECK_LOCK.lock().await;
+  tokio::task::spawn_blocking(|| hold_until_image(check_blocking(false), image_published))
+    .await
+    .unwrap_or_else(|e| AppUpdateStatus {
+      current: current_version().into(),
+      error: Some(e.to_string()),
+      ..Default::default()
+    })
+}
+
 /// One entry of the swap, so a failed one can be undone.
 struct Moved {
   target: PathBuf,
@@ -448,6 +507,20 @@ mod tests {
     assert!(!is_newer("0.7.9", "0.8.0"));
     assert!(!is_newer("0.9.0-beta.1", "0.8.0"));
     assert!(!is_newer("junk", "0.8.0"));
+  }
+
+  #[test]
+  fn a_container_waits_for_the_image_before_offering_a_release() {
+    let out = || AppUpdateStatus {
+      current: "0.10.3".into(),
+      latest: Some("0.10.4".into()),
+      available: true,
+      ..Default::default()
+    };
+    assert!(!hold_until_image(out(), |v| Ok(v != "0.10.4")).available);
+    assert!(hold_until_image(out(), |_| Ok(true)).available);
+    // GHCR unreachable: the release alone decides.
+    assert!(hold_until_image(out(), |_| Err("offline".into())).available);
   }
 
   #[test]

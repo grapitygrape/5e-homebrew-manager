@@ -11,6 +11,7 @@
   import { onMount } from 'svelte';
   import View from '#lib/ui/View.svelte';
   import ViewHeader from '#lib/ui/ViewHeader.svelte';
+  import ReskinOffBanner from '#lib/components/ReskinOffBanner.svelte';
   import Banner from '#lib/ui/Banner.svelte';
   import Button from '#lib/ui/Button.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
@@ -323,6 +324,8 @@
     </div>
   </ViewHeader>
 
+  <ReskinOffBanner what="shop lists" />
+
   {#if banner}
     <Banner tone={banner.tone} text={banner.text} ondismiss={() => (banner = null)} />
   {/if}
@@ -588,22 +591,24 @@
     padding-block: 0.375rem;
     padding-inline: 0.625rem;
     border: 0;
-    border-inline-start: 2px solid transparent;
-    border-radius: var(--radius);
+    border-radius: var(--radius-sm);
     background: transparent;
-    color: var(--text-main);
+    color: var(--text-muted);
     font: inherit;
     font-size: var(--text-sm);
     text-align: start;
     cursor: pointer;
 
     &:hover {
-      background: var(--bg-panel);
+      background: var(--bg-hover);
+      color: var(--text-main);
     }
 
+    /* Same as the current page in the app sidebar. */
     &[aria-current='true'] {
-      border-inline-start-color: var(--gold);
-      background: var(--bg-panel);
+      background: var(--panel-bg);
+      color: var(--text-main);
+      box-shadow: var(--panel-lip);
     }
   }
 
@@ -613,7 +618,11 @@
     white-space: nowrap;
   }
 
-  .lists-shop-count,
+  /* A step below the names, which are muted now until picked. */
+  .lists-shop-count {
+    color: var(--text-faint);
+  }
+
   .lists-side-empty {
     color: var(--text-muted);
   }

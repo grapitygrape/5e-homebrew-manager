@@ -285,12 +285,38 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
         },
       },
     },
-    '/api/schema/map': {
+    '/api/schema/raw': {
       get: {
-        summary: 'Property surface map for all conversion guides',
+        summary: 'Raw Ajv JSON schema map keyed by relative schema filename',
         tags: ['Schema'],
         responses: {
-          '200': jsonResponse('GuideSchema map'),
+          '200': jsonResponse('Record<relPath, JsonSchema>'),
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/schema/map': {
+      get: {
+        summary:
+          'Guide-keyed property surface map for all conversion guides (Record<guideMd, GuideSchema | null>)',
+        tags: ['Schema'],
+        responses: {
+          '200': jsonResponse('Record<guideMd, GuideSchema | null>'),
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/schema/guides/{guide}': {
+      get: {
+        summary:
+          'Resolved schema property surface for a conversion guide markdown file',
+        tags: ['Schema'],
+        parameters: [
+          pathParam('guide', 'Guide markdown filename (e.g. ITEMS.md)'),
+        ],
+        responses: {
+          '200': jsonResponse('GuideSchema'),
+          '404': { $ref: '#/components/responses/ErrorResponse' },
           ...errorResponses,
         },
       },
@@ -307,13 +333,16 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
     },
     '/api/schema/types/{type}': {
       get: {
-        summary:
-          'Resolved schema properties for one homebrew array key or guide file',
+        summary: 'Resolved schema properties for one homebrew entity array key',
         tags: ['Schema'],
         parameters: [
           pathParam('type', 'Array key (e.g. item, monster, spell)'),
         ],
-        responses: { '200': jsonResponse('TypeSchema'), ...errorResponses },
+        responses: {
+          '200': jsonResponse('TypeSchema'),
+          '404': { $ref: '#/components/responses/ErrorResponse' },
+          ...errorResponses,
+        },
       },
     },
     '/api/blocklist': {
