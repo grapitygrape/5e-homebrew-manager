@@ -5,6 +5,9 @@ services:
     # To build locally from a git checkout instead, run:
     #   docker compose -f compose.yaml -f compose.build.yaml up -d --build
     image: ${HBM_IMAGE:-ghcr.io/grapitygrape/5e-homebrew-manager:latest}
+    # Check the registry on every up/Build. Without this, Synology Container
+    # Manager reuses the copy of :latest it already has and misses new releases.
+    pull_policy: always
     container_name: 5e-homebrew-manager
     restart: unless-stopped
     mem_limit: 2g

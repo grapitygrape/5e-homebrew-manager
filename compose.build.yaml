@@ -7,3 +7,5 @@ services:
   5e-homebrew-manager:
     build: .
     image: 5e-homebrew-manager:local
+    # Build here; don't try to pull the local tag from a registry.
+    pull_policy: build
