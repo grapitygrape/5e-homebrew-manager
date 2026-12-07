@@ -34,6 +34,7 @@ import { errorText } from '#lib/util.ts';
 import { forget } from '#lib/state/page-cache.svelte.ts';
 import { resetSourceDisplay } from '#lib/state/source-display.svelte.ts';
 import { PREPARE_STEPS } from '#lib/state/deploy-page.svelte.ts';
+import type { StepState } from '#lib/services/deploy-progress.ts';
 import { startPipelineRun } from '#lib/state/deploy-run.svelte.ts';
 import {
   applySetupDefaults,
@@ -59,9 +60,29 @@ const LOCK_IDS: Record<SourceRepoId, string | null> = {
 };
 
 export interface SetupRowRun {
-  state: 'running' | 'done' | 'error';
+  /** Same states as the Deploy steps, so rows can share their status glyph. */
+  state: Exclude<StepState, 'pending'>;
   percent: number | null;
   message: string;
+}
+
+/**
+ * `Receiving objects:  38% (1/3), 1.20 GiB | 3.00 MiB/s` →
+ * phase `Receiving objects 38%`, transfer `1.20 GiB · 3.00 MiB/s`, short
+ * enough for one line under the bar. Other lines come back as the phase.
+ */
+export function gitProgressParts(message: string): {
+  phase: string;
+  transfer: string | null;
+} {
+  const line = message.trim().replace(/^remote:\s*/, '');
+  const m = /^([^:]+):\s*(\d+%)\s*(?:\([^)]*\))?,?\s*(.*)$/.exec(line);
+  if (!m) return { phase: line, transfer: null };
+  const rest = m[3].replace(/,?\s*done\.?$/, '').trim();
+  return {
+    phase: `${m[1].trim()} ${m[2]}`,
+    transfer: rest ? rest.split(/\s*\|\s*/).join(' · ') : null,
+  };
 }
 
 export function folderNote(check: FolderCheck | undefined): {
@@ -279,19 +300,19 @@ export class SetupPage {
           path,
           lockId: LOCK_IDS[r.id],
         });
+        const locked = out.action === 'skippedLocked';
         this.runs[r.id] = {
-          state: 'done',
+          state: locked ? 'warn' : 'done',
           percent: 100,
-          message:
-            out.action === 'skippedLocked'
-              ? 'Locked in Source Data, so not updated.'
-              : out.action === 'cloned'
-                ? 'Downloaded.'
-                : 'Updated.',
+          message: locked
+            ? 'Locked in Source Data, not updated'
+            : out.action === 'cloned'
+              ? 'Downloaded'
+              : 'Updated',
         };
       } catch (err) {
         this.runs[r.id] = {
-          state: 'error',
+          state: 'failed',
           percent: null,
           message: errorText(err),
         };
@@ -301,13 +322,21 @@ export class SetupPage {
     this.syncing = false;
   };
 
-  rowStatus = (id: SourceRepoId): string => {
+  /** A download row's glyph and one-line label: this session's run, else the folder. */
+  rowStatus = (id: SourceRepoId): { state: StepState; text: string } => {
+    const run = this.runs[id];
+    if (run) return { state: run.state, text: run.message };
     const check = this.checks[id];
     if (check?.state === 'match')
-      return check.commitDate ? `Last commit ${check.commitDate}` : 'Present';
-    if (check?.state === 'otherRepo' || check?.state === 'noGit')
-      return `${folderNote(check).text}; go back to Folders to change it.`;
-    return 'Not downloaded yet';
+      return {
+        state: 'done',
+        text: check.commitDate ? `Last updated ${check.commitDate}` : 'Present',
+      };
+    if (check?.state === 'otherRepo')
+      return { state: 'warn', text: 'Another repo, change in Folders' };
+    if (check?.state === 'noGit')
+      return { state: 'warn', text: 'Not a git folder, change in Folders' };
+    return { state: 'pending', text: 'Not downloaded yet' };
   };
 
   async #save(): Promise<boolean> {
@@ -347,7 +376,7 @@ export class SetupPage {
     this.step = 2;
     await this.syncAll();
     const failed = this.activeRepos.filter(
-      (r) => this.runs[r.id]?.state === 'error',
+      (r) => this.runs[r.id]?.state === 'failed',
     );
     if (failed.length) {
       this.quickError = `Couldn't download ${failed.map((r) => r.label).join(', ')}. The rest are kept; press Download / update all to retry.`;

@@ -3,12 +3,18 @@
   per-repo sync progress rows, and the Download / update all trigger.
 -->
 <script lang="ts">
-  import Badge from '#lib/ui/Badge.svelte';
   import Bar from '#lib/ui/Bar.svelte';
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
+  import StepStatus, {
+    STEP_LABELS,
+  } from '#lib/components/deploy/StepStatus.svelte';
   import { openExternalTarget, type SetupDraft } from '#lib/api/index.ts';
-  import { zipUrl, type SetupPage } from '#lib/state/setup-page.svelte.ts';
+  import {
+    gitProgressParts,
+    zipUrl,
+    type SetupPage,
+  } from '#lib/state/setup-page.svelte.ts';
 
   interface Props {
     page: SetupPage;
@@ -18,14 +24,7 @@
   let { page, draft }: Props = $props();
 </script>
 
-{#if page.git === undefined}
-  <p class="setup-intro">Looking for git…</p>
-{:else if page.git}
-  <Badge variant="positive" class="setup-git-badge">Git {page.git}</Badge>
-  <p class="setup-intro">
-    Empty folders get the latest version only; existing checkouts are updated.
-  </p>
-{:else}
+{#if page.git === null}
   <div class="setup-no-git">
     <p>
       <strong>Git needs to be installed on your machine.</strong>
@@ -63,40 +62,48 @@
 {/if}
 
 <div class="setup-repo-rows">
+  <div class="setup-repo-row setup-repo-columns">
+    <span>Repo</span>
+    <span>Status</span>
+  </div>
   {#each page.activeRepos as r (r.id)}
     {@const run = page.runs[r.id]}
+    {@const status = page.rowStatus(r.id)}
     <div class="setup-repo-row">
+      <StepStatus state={status.state} label={STEP_LABELS[status.state]} />
       <div class="setup-repo-head">
         <strong>{r.label}</strong>
         <code>{draft.repos[r.id].path || 'no folder set'}</code>
       </div>
-      {#if run}
-        {#if run.state === 'running'}
+      {#if run?.state === 'running'}
+        {@const progress = gitProgressParts(run.message)}
+        <div class="setup-repo-progress" title={run.message}>
           <Bar value={run.percent ?? 0} variant="live" />
-        {/if}
-        <StatusText
-          as="p"
-          class="setup-note"
-          variant={run.state === 'error'
-            ? 'error'
-            : run.state === 'done'
-              ? 'ok'
-              : 'default'}
-        >
-          {run.message}
-        </StatusText>
+          <div class="setup-repo-progress-text">
+            <span>{progress.phase}</span>
+            {#if progress.transfer}<span>{progress.transfer}</span>{/if}
+          </div>
+        </div>
       {:else}
-        <p class="setup-note">{page.rowStatus(r.id)}</p>
+        <StatusText
+          class="setup-repo-status"
+          variant={status.state === 'failed' ? 'error' : 'default'}
+        >
+          {status.text}
+        </StatusText>
       {/if}
     </div>
   {/each}
 </div>
 
-{#if page.git}
-  <div class="setup-actions">
+{#if page.git === undefined}
+  <p class="setup-git-note">Looking for git…</p>
+{:else if page.git}
+  <div class="setup-actions setup-download-actions">
     <Button variant="primary" disabled={page.syncing} onclick={page.syncAll}>
       {page.syncing ? 'Working…' : 'Download / update all'}
     </Button>
+    <span class="setup-git-note">Git installed at v{page.git}</span>
   </div>
 {/if}
 {#if page.quickError}
@@ -124,7 +131,9 @@
     list-style: none;
   }
 
-  /* One condensed row per repo: name and folder, then its status. */
+  /* ── Download - Repo rows ─────────────────────────────────────────────── */
+  /* One row per repo, like the Deploy steps: status glyph, name and folder,
+     then a one-line status or the progress bar. */
   .setup-repo-rows {
     margin-block-end: var(--space-4);
     border-block: 1px solid var(--border);
@@ -132,25 +141,77 @@
 
   .setup-repo-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 16rem;
-    column-gap: var(--space-4);
+    grid-template-columns: auto minmax(0, 1fr) 16rem;
+    column-gap: var(--space-3);
     align-items: center;
-    padding-block: 0.3125rem 0.4375rem;
+    min-block-size: 2.25rem;
+    padding-block: var(--space-1);
     font-size: var(--text-sm);
-
-    & :global(.bar),
-    & :global(.setup-note) {
-      margin-block: 0;
-    }
   }
 
   .setup-repo-row + .setup-repo-row {
     border-block-start: 1px solid var(--border);
   }
 
+  .setup-repo-row :global(.setup-repo-status) {
+    color: var(--text-muted);
+  }
+
+  .setup-repo-row :global(.status-text-error) {
+    color: var(--danger);
+  }
+
+  /* Column labels, styled like the app's table headers. */
+  .setup-repo-columns {
+    min-block-size: 0;
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: var(--tracking-wide);
+    text-transform: uppercase;
+
+    & span:first-child {
+      grid-column: 1 / 3;
+    }
+  }
+
+  /* ── Download - Actions ───────────────────────────────────────────────── */
+  .setup-download-actions {
+    align-items: center;
+  }
+
+  .setup-git-note {
+    margin-block: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  /* ── Download - Progress ──────────────────────────────────────────────── */
+  .setup-repo-progress {
+    display: grid;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  /* Phase on the start, size and speed on the end; never wraps. */
+  .setup-repo-progress-text {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+
+    & span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  /* ── Download - Repo name and folder ──────────────────────────────────── */
   .setup-repo-head {
     display: flex;
-    grid-row: span 2;
     align-items: baseline;
     gap: var(--hm-space-2-5);
     min-inline-size: 0;

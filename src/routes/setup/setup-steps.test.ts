@@ -9,6 +9,7 @@ import {
   SetupPage,
   canSyncFolder,
   folderNote,
+  gitProgressParts,
   zipUrl,
 } from '#lib/state/setup-page.svelte.ts';
 import SetupImportBanner from './SetupImportBanner.svelte';
@@ -72,6 +73,80 @@ describe('Setup step helpers', () => {
     expect(canSyncFolder(check('empty'))).toBe(true);
     expect(canSyncFolder(check('otherRepo', { remote: 'x' }))).toBe(false);
   });
+
+  it('splits a git progress line into phase and transfer', () => {
+    expect(
+      gitProgressParts(
+        'Receiving objects:  38% (123456/456789), 1.20 GiB | 3.00 MiB/s',
+      ),
+    ).toEqual({
+      phase: 'Receiving objects 38%',
+      transfer: '1.20 GiB · 3.00 MiB/s',
+    });
+    expect(gitProgressParts('Resolving deltas: 100% (5/5), done.')).toEqual({
+      phase: 'Resolving deltas 100%',
+      transfer: null,
+    });
+    expect(gitProgressParts('remote: Counting objects:  50% (4/8)')).toEqual({
+      phase: 'Counting objects 50%',
+      transfer: null,
+    });
+    expect(gitProgressParts("Cloning into 'tools'...")).toEqual({
+      phase: "Cloning into 'tools'...",
+      transfer: null,
+    });
+  });
+
+  it('gives each download row a status glyph and a short label', () => {
+    const page = new SetupPage();
+    page.checks = {
+      tools: check('match', { commitDate: '2026-11-01' }),
+      siteImages: check('otherRepo', { remote: 'x' }),
+      homebrew: check('noGit'),
+    };
+    expect(page.rowStatus('tools')).toEqual({
+      state: 'done',
+      text: 'Last updated 2026-11-01',
+    });
+    expect(page.rowStatus('siteImages')).toEqual({
+      state: 'warn',
+      text: 'Another repo, change in Folders',
+    });
+    expect(page.rowStatus('homebrew')).toEqual({
+      state: 'warn',
+      text: 'Not a git folder, change in Folders',
+    });
+    expect(page.rowStatus('images')).toEqual({
+      state: 'pending',
+      text: 'Not downloaded yet',
+    });
+
+    page.runs = {
+      tools: { state: 'done', percent: 100, message: 'Downloaded' },
+      images: {
+        state: 'warn',
+        percent: 100,
+        message: 'Locked in Source Data, not updated',
+      },
+      utils: {
+        state: 'failed',
+        percent: null,
+        message: 'fatal: repo not found',
+      },
+    };
+    expect(page.rowStatus('tools')).toEqual({
+      state: 'done',
+      text: 'Downloaded',
+    });
+    expect(page.rowStatus('images')).toEqual({
+      state: 'warn',
+      text: 'Locked in Source Data, not updated',
+    });
+    expect(page.rowStatus('utils')).toEqual({
+      state: 'failed',
+      text: 'fatal: repo not found',
+    });
+  });
 });
 
 describe('Setup components', () => {
@@ -122,8 +197,30 @@ describe('Setup components', () => {
     const withGit = stripComments(
       render(SetupDownloadStep, { props: { page, draft } }).body,
     );
-    expect(withGit).toContain('Git 2.47.0');
+    expect(withGit).toContain('Git installed at v2.47.0');
+    expect(withGit).not.toContain('Empty folders get the latest version');
     expect(withGit).toContain('Download / update all');
+    // The git note sits after the button, in the bottom action row.
+    expect(withGit.indexOf('Git installed at')).toBeGreaterThan(
+      withGit.indexOf('Download / update all'),
+    );
+    expect(withGit).toMatch(/setup-repo-columns[^>]*>[\s\S]*?Status/);
+    expect(withGit).toContain('step-status-pending');
+    expect(withGit).toContain('Not downloaded yet');
+
+    page.runs = {
+      tools: {
+        state: 'running',
+        percent: 38,
+        message: 'Receiving objects:  38% (1/3), 1.20 GiB | 3.00 MiB/s',
+      },
+    };
+    const running = stripComments(
+      render(SetupDownloadStep, { props: { page, draft } }).body,
+    );
+    expect(running).toContain('step-status-running');
+    expect(running).toContain('Receiving objects 38%');
+    expect(running).toContain('1.20 GiB · 3.00 MiB/s');
 
     page.git = null;
     const noGit = stripComments(

@@ -350,13 +350,17 @@ export function bridgeManifest(json: string, repo: string, tag: string) {
 
 /* -- release asset verification -- */
 
+const WRITE_PERMISSIONS = new Set(['ADMIN', 'MAINTAIN', 'WRITE']);
+
 export type RepoVisibility = {
   nameWithOwner: string;
   visibility: string;
   isPublic: boolean;
+  viewerPermission: string | null;
+  canPublish: boolean;
 };
 
-/** Parses `gh repo view --json nameWithOwner,visibility` so errors never silently drop the manifest. */
+/** Parses `gh repo view --json nameWithOwner,visibility,viewerPermission` so errors never silently drop the manifest or push with the wrong account. */
 export function parseRepoVisibility(rawJson: string): RepoVisibility {
   let parsed: unknown;
   try {
@@ -364,13 +368,21 @@ export function parseRepoVisibility(rawJson: string): RepoVisibility {
   } catch {
     throw new Error('gh repo view returned invalid JSON.');
   }
-  const obj = parsed as { nameWithOwner?: unknown; visibility?: unknown };
+  const obj = parsed as {
+    nameWithOwner?: unknown;
+    visibility?: unknown;
+    viewerPermission?: unknown;
+  };
   const nameWithOwner =
     typeof obj?.nameWithOwner === 'string' ? obj.nameWithOwner.trim() : '';
   const visibility =
     typeof obj?.visibility === 'string'
       ? obj.visibility.trim().toUpperCase()
       : '';
+  const viewerPermission =
+    typeof obj?.viewerPermission === 'string' && obj.viewerPermission.trim()
+      ? obj.viewerPermission.trim().toUpperCase()
+      : null;
   if (!nameWithOwner || !visibility) {
     throw new Error(
       'gh repo view response is missing nameWithOwner or visibility.',
@@ -380,7 +392,39 @@ export function parseRepoVisibility(rawJson: string): RepoVisibility {
     nameWithOwner,
     visibility,
     isPublic: visibility === 'PUBLIC',
+    viewerPermission,
+    canPublish:
+      viewerPermission === null || WRITE_PERMISSIONS.has(viewerPermission),
   };
+}
+
+/** Verifies package.json dependency specifiers match package-lock.json so `npm ci` in CI/Docker cannot fail on drift. */
+export function lockfileDependencyProblems(
+  pkg: Record<string, unknown> | null,
+  lock: { packages?: Record<string, Record<string, unknown>> } | null,
+): string[] {
+  if (!pkg || !lock) return ['Missing package.json or package-lock.json.'];
+  const root = lock.packages?.[''];
+  if (!root) return ['package-lock.json is missing its root package entry.'];
+  const problems: string[] = [];
+  for (const section of [
+    'dependencies',
+    'devDependencies',
+    'optionalDependencies',
+    'peerDependencies',
+  ] as const) {
+    const pkgDeps = (pkg[section] ?? {}) as Record<string, string>;
+    const lockDeps = (root[section] ?? {}) as Record<string, string>;
+    const keys = new Set([...Object.keys(pkgDeps), ...Object.keys(lockDeps)]);
+    for (const key of keys) {
+      if (pkgDeps[key] !== lockDeps[key]) {
+        problems.push(
+          `${section}.${key}: package.json has ${JSON.stringify(pkgDeps[key] ?? null)}, package-lock.json has ${JSON.stringify(lockDeps[key] ?? null)}`,
+        );
+      }
+    }
+  }
+  return problems;
 }
 
 /** Expected release asset filenames for a given version, arch, and repo visibility. */

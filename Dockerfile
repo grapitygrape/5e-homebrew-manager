@@ -49,7 +49,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 # All production Node outputs are pure JS/CSS/HTML (architecture-independent),
 # so this stage runs once natively on $BUILDPLATFORM.
 # ==============================================================================
-FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS node-builder
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS node-builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -62,9 +62,11 @@ RUN node --experimental-strip-types --no-warnings=ExperimentalWarning \
     && npm prune --omit=dev
 
 # ==============================================================================
-# Stage 3: Lean runtime image (Node 22 + hm-backend + git + rsync + gosu + tini)
+# Stage 3: Lean runtime image (Node 26 + hm-backend + git + rsync + gosu + tini)
 # ==============================================================================
-FROM node:22-bookworm-slim AS runtime
+# Node 24+ because the pipeline runs `npm ci` in the 5etools checkout, whose
+# package.json requires node >=24 and whose .npmrc sets engine-strict.
+FROM node:26-bookworm-slim AS runtime
 
 LABEL org.opencontainers.image.title="5e Homebrew Manager" \
       org.opencontainers.image.description="Self-hosted 5e homebrew manager, site customizer, Foundry VTT bridge, and live rules site server" \

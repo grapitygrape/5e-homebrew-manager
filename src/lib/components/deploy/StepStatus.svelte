@@ -1,6 +1,6 @@
 <!--
   StepStatus - the small glyph beside a Deploy step or Review check: waiting,
-  a spinner while running, then done / warnings / failed. `info` is Review's
+  a spinner while running, then done / warnings (a triangle icon) / failed. `info` is Review's
   "for information" state, in the same box.
 -->
 <script lang="ts" module>
@@ -26,7 +26,11 @@
   role="img"
   aria-label={label}
   title={label}
-></span>
+  >{#if state === 'warn'}<i
+      class="fa-sharp-duotone fa-regular fa-triangle-exclamation"
+      aria-hidden="true"
+    ></i>{/if}</span
+>
 
 <style>
   /* ── Deploy - Step Progress ─────────────────────────────────────────────── */
@@ -67,12 +71,9 @@
     }
   }
 
+  /* An orange triangle, so a warning never reads as the red failure cross. */
   .step-status-warn {
     --step-status-color: var(--warn);
-
-    &::before {
-      content: '!';
-    }
   }
 
   .step-status-failed {
