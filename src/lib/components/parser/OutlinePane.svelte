@@ -188,7 +188,7 @@
     {:else if tab === 'checks'}
       <ChecksPanel raw={ctl.docText} file={ctl.fileParam || ctl.repoFile} />
     {:else if tab === 'errors'}
-      {#if issueList.length === 0 && ctl.fileIssues.length === 0}
+      {#if issueList.length === 0 && ctl.fileIssues.length === 0 && ctl.fileWarnings.length === 0}
         <EmptyState>
           No errors or warnings - every object is clean. <i
             class="fa-sharp-duotone fa-regular fa-check"
@@ -196,7 +196,9 @@
           ></i>
         </EmptyState>
       {:else}
-        {#if ctl.fileIssues.length}{@render fileIssueList('file')}{/if}
+        {#if ctl.fileIssues.length || ctl.fileWarnings.length}{@render fileIssueList(
+            'file',
+          )}{/if}
         {#each issueList as entry (entry.key)}
           <div
             class="e-head"
@@ -259,15 +261,27 @@
       type={label}
       name={label === 'entry' ? 'Schema' : 'Outside any object'}
     />
-    <span class="e-counts"
-      ><Badge variant="danger">{ctl.fileIssues.length}</Badge></span
-    >
+    <span class="e-counts">
+      {#if ctl.fileIssues.length}<Badge variant="danger"
+          >{ctl.fileIssues.length}</Badge
+        >{/if}
+      {#if ctl.fileWarnings.length}<Badge variant="warning"
+          >{ctl.fileWarnings.length}</Badge
+        >{/if}
+    </span>
   </div>
   {#each ctl.fileIssues as fi, i (i)}
     <IssueItem
       severity="err"
       html={fi.html}
       onactivate={() => ctl.jumpTo(fi.from, fi.to)}
+    />
+  {/each}
+  {#each ctl.fileWarnings as fw, i (i)}
+    <IssueItem
+      severity="warn"
+      html={fw.html}
+      onactivate={() => ctl.jumpTo(fw.from, fw.to)}
     />
   {/each}
 {/snippet}

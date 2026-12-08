@@ -157,3 +157,19 @@ describe('buildEntityPositions', () => {
     expect(raw.slice(bk!.pos, bk!.end + 1)).toContain('"bk"');
   });
 });
+
+describe('parseHomebrewFile — file warnings', () => {
+  it('is returned and counted by parseHomebrewFile without touching clean', () => {
+    const result = parseHomebrewFile(
+      {
+        _meta: { sources: [{ json: 'MeBrew', color: '#aa3300' }] },
+        item: [{ name: 'Sword', source: 'MeBrew' }],
+      },
+      schemaFor,
+    );
+    expect(result.fileWarnings).toHaveLength(1);
+    expect(result.totals.warnings).toBe(1);
+    expect(result.totals.errors).toBe(0);
+    expect(result.totals.clean).toBe(1);
+  });
+});

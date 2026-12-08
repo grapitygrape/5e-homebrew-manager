@@ -44,6 +44,7 @@ import {
   parseModelReply,
   type ParsedNode,
   type ParsedHomebrew,
+  type FileWarning,
   type EntitySchema,
   type NodeLinkIssues,
   type EntityPosition,
@@ -161,6 +162,8 @@ export class ParserController {
   entryHtml = $state('');
   /** Schema issues outside any entity: `_meta`, the top level, or a bare entry. */
   fileIssues = $state<LocatedIssue[]>([]);
+  /** Warnings outside any entity (`_meta`), e.g. a source without `colorNight`. */
+  fileWarnings = $state<LocatedIssue[]>([]);
 
   // --- file actions ---------------------------------------------------------
   canSave = $state(false);
@@ -396,6 +399,7 @@ export class ParserController {
       this.linkTotals = null;
       this.entryHtml = '';
       this.docKind = 'brew';
+      this.fileWarnings = [];
       this.#clearSchemaIssues();
       return;
     }
@@ -407,6 +411,7 @@ export class ParserController {
       this.parsed = null;
       this.parseError = `Invalid JSON — ${(e as Error).message}`;
       this.#positions = [];
+      this.fileWarnings = [];
       this.#clearSchemaIssues();
       return;
     }
@@ -422,6 +427,7 @@ export class ParserController {
       this.linkIssues = new Map();
       this.linkTotals = null;
       this.entryHtml = renderEntry(obj as Entry);
+      this.fileWarnings = [];
       if (this.#validator)
         this.#applySchemaIssues(
           text,
@@ -454,6 +460,7 @@ export class ParserController {
     else this.#clearSchemaIssues();
 
     this.parsed = result;
+    this.fileWarnings = this.#locateWarnings(text, result.fileWarnings);
     this.linkIssues = new Map();
     this.linkTotals = null;
     this.#positions = buildEntityPositions(
@@ -465,6 +472,22 @@ export class ParserController {
     this.#syncFromCursor();
     this.#runLinkCheck(record);
   };
+
+  /** Place file-level parse warnings (`_meta`) in the editor text. */
+  #locateWarnings(raw: string, warnings: FileWarning[]): LocatedIssue[] {
+    if (!warnings.length) return [];
+    const spans = locatePointers(
+      raw,
+      warnings.map((w) => w.pointer),
+    );
+    return warnings.map((w) => {
+      const span = spans.get(w.pointer);
+      // Point at the source's opening brace, not the whole object.
+      const from = span?.from ?? 0;
+      const to = span ? span.from + 1 : Math.min(1, raw.length);
+      return { html: w.html, from, to };
+    });
+  }
 
   async #ensureSchemas(types: string[]): Promise<void> {
     await Promise.all(
@@ -562,7 +585,14 @@ export class ParserController {
         errors += n.errors.length;
         if (!n.errors.length) clean++;
       }
-      result.totals = { ...result.totals, errors, warnings: 0, clean };
+      // Schema issues replace the entity property checks; file-level parse
+      // warnings (`_meta`) still stand.
+      result.totals = {
+        ...result.totals,
+        errors,
+        warnings: result.fileWarnings.length,
+        clean,
+      };
     }
     this.#nodeIssues = nextNode;
     this.fileIssues = nextFile;
@@ -701,6 +731,7 @@ export class ParserController {
     const points: number[] = [];
     forEachDiagnostic(view.state, (_d, from) => points.push(from));
     for (const r of this.#markRanges) points.push(r.from);
+    for (const w of this.fileWarnings) points.push(w.from);
     if (!this.#validator)
       for (const { node, pos } of this.#positions)
         if (node.errors.length || node.warnings.length) points.push(pos);

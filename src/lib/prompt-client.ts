@@ -211,7 +211,15 @@ export async function makeFixPrompt(src: FixPromptSource): Promise<FixPrompt> {
       fromDisk || src.inHomebrew ? homebrewPath(paths, src.file) : undefined,
     doc,
     issues: validation.issues,
-    lint: check?.lint.issues,
+    // File-level parse warnings (`_meta`) ride along with the lint issues.
+    lint: [
+      ...(validation.fileWarnings ?? []).map((w) => ({
+        severity: 'warning' as const,
+        rule: w.rule,
+        message: w.message,
+      })),
+      ...(check?.lint.issues ?? []),
+    ],
     collisions: check?.collisions,
     guidesPath: paths.guides,
     schemaVersion,

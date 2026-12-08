@@ -7,6 +7,7 @@
  *   type's schema, wire class/subclass/feature nesting via TYPE_RELATIONSHIPS,
  *   compute depth + totals. No DOM, no CodeMirror — the Svelte component owns the
  *   editor and just renders these nodes, so this logic is unit-tested.
+ *   File-level warnings (`_meta`, outside any entity) come from file-rules.ts.
  *
  * REUSE NOTES
  *   - `schemaFor(type)` lets the caller inject the right EntitySchema per array
@@ -18,6 +19,10 @@
 import type { Entity } from '../types.ts';
 import type { EntitySchema } from './validate.ts';
 import { validateEntity, TYPE_RELATIONSHIPS } from './validate.ts';
+import {
+  fileWarnings as runFileRules,
+  type FileWarning,
+} from './file-rules.ts';
 
 /** Top-level keys that are never entity arrays. */
 const SKIP_KEYS = new Set(['_meta', '$schema', '_copy', '_omit', '_base']);
@@ -43,6 +48,7 @@ export interface ParseTotals {
   objects: number;
   types: number;
   errors: number;
+  /** Entity warnings plus file warnings. */
   warnings: number;
   clean: number;
   /** Populated by applyLinkChecks (link-check.ts); absent when links weren't audited. */
@@ -57,6 +63,8 @@ export interface ParsedHomebrew {
   roots: ParsedNode[];
   /** Entity array keys present, in file order. */
   types: string[];
+  /** Warnings outside any entity, in file order. */
+  fileWarnings: FileWarning[];
   totals: ParseTotals;
 }
 
@@ -113,8 +121,9 @@ export function parseHomebrewFile(
   const roots = nodes.filter((n) => !n.parent);
   roots.forEach((n) => setDepth(n, 0));
 
+  const fileWarnings = runFileRules(parsed);
   let errors = 0,
-    warnings = 0,
+    warnings = fileWarnings.length,
     clean = 0;
   for (const n of nodes) {
     errors += n.errors.length;
@@ -126,6 +135,7 @@ export function parseHomebrewFile(
     nodes,
     roots,
     types,
+    fileWarnings,
     totals: {
       objects: nodes.length,
       types: types.length,
