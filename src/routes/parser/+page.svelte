@@ -30,6 +30,8 @@
   import ParserToolbar from '#lib/components/parser/ParserToolbar.svelte';
   import OutlinePane from '#lib/components/parser/OutlinePane.svelte';
   import RepoEditWarning from '#lib/components/parser/RepoEditWarning.svelte';
+  import Banner from '#lib/ui/Banner.svelte';
+  import Button from '#lib/ui/Button.svelte';
 
   const ctl = new ParserController({
     file: page.url.searchParams.get('file') ?? '',
@@ -46,6 +48,20 @@
 
 <section class="parser">
   <ParserToolbar {ctl} />
+
+  {#if ctl.diskChanged}
+    <div class="disk-changed">
+      <Banner
+        tone="warn"
+        text={`${ctl.fileName} changed on disk. Reload it, or keep your unsaved edits and overwrite it on Save.`}
+      >
+        <Button size="small" variant="primary" onclick={ctl.reloadFromDisk}
+          >Reload</Button
+        >
+        <Button size="small" onclick={ctl.keepEdits}>Keep my edits</Button>
+      </Banner>
+    </div>
+  {/if}
 
   {#if ctl.repoWarning && ctl.repoFolder}
     <RepoEditWarning
@@ -82,6 +98,12 @@
     display: flex;
     flex-direction: column;
     height: 100vh;
+  }
+
+  /* ── Parser - Disk Change Banner ────────────────────────────────────────── */
+  .disk-changed {
+    padding-block-start: var(--space-2);
+    padding-inline: var(--space-3);
   }
 
   .panes {

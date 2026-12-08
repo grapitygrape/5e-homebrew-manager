@@ -79,5 +79,24 @@ const linkIndexCache = cachedResource(buildIndex);
 /** Called on a config change, alongside the other cache resets. */
 export const resetLinkIndex = (): void => linkIndexCache.reset();
 
-export const getLinkIndex = (force = false): Promise<LinkIndex> =>
-  linkIndexCache.get(force);
+// Which homebrew files the index was built from. Brews are edited on disk
+// outside the app too, so a changed folder rebuilds the index on next use.
+let builtFrom: string | null = null;
+
+async function homebrewFingerprint(): Promise<string> {
+  const corpus = await getDataSource()
+    .getHomebrewCorpus()
+    .catch(() => null);
+  return (corpus?.files ?? [])
+    .map(({ meta }) => `${meta.file}:${meta.size}:${meta.mtime}`)
+    .join('|');
+}
+
+export async function getLinkIndex(force = false): Promise<LinkIndex> {
+  const fingerprint = await homebrewFingerprint();
+  if (fingerprint !== builtFrom) {
+    builtFrom = fingerprint;
+    force = true;
+  }
+  return linkIndexCache.get(force);
+}
