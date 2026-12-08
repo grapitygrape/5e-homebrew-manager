@@ -90,7 +90,7 @@
           class="fa-sharp-duotone fa-regular fa-wand-magic-sparkles"
           aria-hidden="true"
         ></i>
-        Homebrew wizard
+        Conversion wizard
       </Button>
       {#if ctl.parsed}
         <Button

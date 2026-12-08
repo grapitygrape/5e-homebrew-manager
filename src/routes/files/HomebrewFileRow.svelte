@@ -4,6 +4,7 @@
   newer upstream copy), expanding to its entity counts and each action's
   result. The actions (Parser, scan, lint, fix prompt, Foundry check, deploy,
   remove) are in the row's ⋮ menu, which a right-click on the row also opens.
+  A double-click opens the file in the Parser.
   The results live in FilesPage so they survive a search.
 -->
 <script lang="ts">
@@ -71,11 +72,13 @@
   // Each action that reads the file needs it to be valid JSON. While one runs,
   // its item says so and waits.
   const busy = (set: { has(file: string): boolean }) => set.has(f.file);
+  const openInParser = () =>
+    goto(`/parser?file=${encodeURIComponent(f.file)}`);
   const actions = $derived<MenuItem[]>([
     {
       label: 'Open in Parser',
       icon: 'fa-brackets-curly',
-      onselect: () => goto(`/parser?file=${encodeURIComponent(f.file)}`),
+      onselect: openInParser,
     },
     {
       label: busy(page.scanning) ? 'Scanning…' : 'Scan for errors',
@@ -155,6 +158,7 @@
       class="file-toggle"
       aria-expanded={open}
       onclick={() => page.toggleRow(f.file)}
+      ondblclick={openInParser}
     >
       <span class="chev" class:open aria-hidden="true">›</span>
       <span class="file-text">
