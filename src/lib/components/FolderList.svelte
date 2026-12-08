@@ -7,7 +7,7 @@
 <script lang="ts">
   import Button from '#lib/ui/Button.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
-  import { pickFolderDialog } from '#lib/tauri-bridge.ts';
+  import { pickFolderDialog } from '#lib/api/index.ts';
 
   let {
     values = $bindable([]),

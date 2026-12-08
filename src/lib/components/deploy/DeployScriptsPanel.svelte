@@ -18,7 +18,7 @@
   import TextInput from '#lib/ui/TextInput.svelte';
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
-  import type { DeployScriptKind } from '#lib/tauri-bridge.ts';
+  import type { DeployScriptKind } from '#lib/api/index.ts';
   import type { DeployPage } from '#lib/state/deploy-page.svelte.ts';
   import { RELEASE_BRIDGE_MANIFEST_URL } from '#lib/services/bridge-deploy.ts';
   import RunLog from './RunLog.svelte';

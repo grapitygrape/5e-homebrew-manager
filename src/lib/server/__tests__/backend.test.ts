@@ -28,27 +28,25 @@ describe('isBackendReachable', () => {
 });
 
 describe('isProxiedBackendPath', () => {
-  it('matches hm-backend RPC, SSE, repos, modules, pipeline, setup, server, and foundry bridge routes', () => {
+  it('matches hm-backend RPC, SSE, and foundry bridge routes', () => {
     expect(isProxiedBackendPath('/api/events')).toBe(true);
     expect(isProxiedBackendPath('/api/rpc/get_repos_overview')).toBe(true);
-    expect(isProxiedBackendPath('/api/repos/overview')).toBe(true);
-    expect(isProxiedBackendPath('/api/modules')).toBe(true);
-    expect(isProxiedBackendPath('/api/modules/scripts')).toBe(true);
-    expect(isProxiedBackendPath('/api/pipeline/run')).toBe(true);
-    expect(isProxiedBackendPath('/api/setup/inspect')).toBe(true);
-    expect(isProxiedBackendPath('/api/server/status')).toBe(true);
+    expect(isProxiedBackendPath('/api/rpc/run_pipeline')).toBe(true);
     expect(isProxiedBackendPath('/api/foundry/stream')).toBe(true);
     expect(isProxiedBackendPath('/api/foundry/result')).toBe(true);
     expect(isProxiedBackendPath('/api/foundry/state')).toBe(true);
     expect(isProxiedBackendPath('/api/foundry/status')).toBe(true);
   });
 
-  it('leaves SvelteKit TypeScript routes (homebrew, blocklist, foundry/check, etc.) untouched', () => {
+  it('leaves SvelteKit TypeScript and non-RPC routes untouched', () => {
     expect(isProxiedBackendPath('/api/health')).toBe(false);
     expect(isProxiedBackendPath('/api/capabilities')).toBe(false);
     expect(isProxiedBackendPath('/api/homebrew')).toBe(false);
     expect(isProxiedBackendPath('/api/blocklist')).toBe(false);
+    expect(isProxiedBackendPath('/api/settings')).toBe(false);
+    expect(isProxiedBackendPath('/api/setup')).toBe(false);
     expect(isProxiedBackendPath('/api/foundry/check')).toBe(false);
-    expect(isProxiedBackendPath('/api/foundry/open')).toBe(false);
+    expect(isProxiedBackendPath('/api/foundry/neptunium')).toBe(false);
+    expect(isProxiedBackendPath('/api/repos/overview')).toBe(false);
   });
 });

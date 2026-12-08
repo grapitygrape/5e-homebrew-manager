@@ -33,6 +33,4 @@ export const getLocalGuidesHash = (): Promise<string | null> =>
   );
 
 export const fetchPublishedGuidesManifest = (): Promise<ManifestFetchResult> =>
-  backendCall<ManifestFetchResult>('fetch_published_guides_manifest', {}, () =>
-    getJson<ManifestFetchResult>('/api/guides/published'),
-  );
+  backendCall<ManifestFetchResult>('fetch_published_guides_manifest');

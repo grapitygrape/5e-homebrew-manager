@@ -17,16 +17,14 @@ export async function rpc<T>(
 }
 
 /**
- * Invoke a Rust backend command (`hm-core`), either via Tauri IPC on desktop
- * or via `POST /api/rpc/{cmd}` (proxied to `hm-backend`) in web/container mode.
+ * Invoke a Rust backend command (`hm-core`), either via Tauri IPC (`rpc_call`)
+ * on desktop or via `POST /api/rpc/{cmd}` (proxied to `hm-backend`) in web/container mode.
  */
 export async function backendCall<T>(
   cmd: string,
   args?: Record<string, unknown>,
-  httpFn?: () => Promise<T>,
 ): Promise<T> {
-  if (isTauri()) return tauriCall<T>(cmd, args);
-  if (httpFn) return httpFn();
+  if (isTauri()) return tauriCall<T>('rpc_call', { cmd, args: args ?? {} });
   return postJson<T>(`/api/rpc/${cmd}`, args ?? {});
 }
 

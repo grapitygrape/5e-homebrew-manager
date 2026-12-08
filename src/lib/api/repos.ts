@@ -1,4 +1,4 @@
-import { backendCall, getJson, postJson } from './transport';
+import { backendCall } from './transport';
 
 export type RepoUpdateMode = 'supported' | 'pinned' | 'latest';
 
@@ -113,21 +113,15 @@ export interface UpstreamCheckReport {
 }
 
 export const getReposOverview = (): Promise<ReposOverview> =>
-  backendCall<ReposOverview>('get_repos_overview', undefined, () =>
-    getJson<ReposOverview>('/api/repos/overview'),
-  );
+  backendCall<ReposOverview>('get_repos_overview');
 
 export const fetchAllRepos = (): Promise<ReposOverview> =>
-  backendCall<ReposOverview>('fetch_all_repos', undefined, () =>
-    postJson<ReposOverview>('/api/repos/fetch', {}),
-  );
+  backendCall<ReposOverview>('fetch_all_repos');
 
 export const checkUpstreamUpdates = (
   fetch = true,
 ): Promise<UpstreamCheckReport> =>
-  backendCall<UpstreamCheckReport>('check_upstream_updates', { fetch }, () =>
-    postJson<UpstreamCheckReport>('/api/repos/upstream', { fetch }),
-  );
+  backendCall<UpstreamCheckReport>('check_upstream_updates', { fetch });
 
 export const setRepoLock = (opts: {
   repoId: string;
@@ -138,49 +132,30 @@ export const setRepoLock = (opts: {
   follow5eDate?: boolean;
   note?: string;
 }): Promise<ReposOverview> =>
-  backendCall<ReposOverview>('set_repo_lock', opts, () =>
-    postJson<ReposOverview>('/api/repos/lock', opts),
-  );
+  backendCall<ReposOverview>('set_repo_lock', opts);
 
 export const switch5eToSupported = (): Promise<ReposOverview> =>
-  backendCall<ReposOverview>('switch_5e_to_supported', undefined, () =>
-    postJson<ReposOverview>('/api/repos/switch-supported', {}),
-  );
+  backendCall<ReposOverview>('switch_5e_to_supported');
 
 export const lockAllAtCurrent = (note?: string): Promise<ReposOverview> =>
-  backendCall<ReposOverview>(
-    'lock_all_at_current',
-    { note: note ?? null },
-    () =>
-      postJson<ReposOverview>('/api/repos/lock-all', { note: note ?? null }),
-  );
+  backendCall<ReposOverview>('lock_all_at_current', { note: note ?? null });
 
 export const unlockAllRepos = (): Promise<ReposOverview> =>
-  backendCall<ReposOverview>('unlock_all_repos', undefined, () =>
-    postJson<ReposOverview>('/api/repos/unlock-all', {}),
-  );
+  backendCall<ReposOverview>('unlock_all_repos');
 
 export const checkoutRepoRef = (opts: {
   repoId: string;
   targetRef: string;
   lockAfter: boolean;
 }): Promise<ReposOverview> =>
-  backendCall<ReposOverview>('checkout_repo_ref', opts, () =>
-    postJson<ReposOverview>('/api/repos/checkout', opts),
-  );
+  backendCall<ReposOverview>('checkout_repo_ref', opts);
 
 export const syncUtilsTo5e = (): Promise<ReposOverview> =>
-  backendCall<ReposOverview>('sync_utils_to_5e', undefined, () =>
-    postJson<ReposOverview>('/api/repos/sync-utils', {}),
-  );
+  backendCall<ReposOverview>('sync_utils_to_5e');
 
 export const syncHomebrewTo5eDate = (): Promise<ReposOverview> =>
-  backendCall<ReposOverview>('sync_homebrew_to_5e_date', undefined, () =>
-    postJson<ReposOverview>('/api/repos/sync-homebrew', {}),
-  );
+  backendCall<ReposOverview>('sync_homebrew_to_5e_date');
 
 /** Pin every repo at the commits the last Publish recorded. */
 export const rollBackToPublished = (): Promise<ReposOverview> =>
-  backendCall<ReposOverview>('roll_back_to_published', undefined, () =>
-    postJson<ReposOverview>('/api/repos/rollback', {}),
-  );
+  backendCall<ReposOverview>('roll_back_to_published');

@@ -16,8 +16,7 @@
   import Button from '#lib/ui/Button.svelte';
   import Card from '#lib/ui/Card.svelte';
   import Banner from '#lib/ui/Banner.svelte';
-  import { runGuideAudit, type DashboardView } from '#lib/api/index.ts';
-  import { isTauri } from '#lib/tauri-bridge.ts';
+  import { isTauri, runGuideAudit, type DashboardView } from '#lib/api/index.ts';
 
   let {
     data,

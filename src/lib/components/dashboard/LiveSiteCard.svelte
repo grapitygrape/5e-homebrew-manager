@@ -4,7 +4,7 @@
   now. Open preview is the Dashboard's one primary action.
 -->
 <script lang="ts">
-  import type { LastDeployRun } from '#lib/api/index.ts';
+  import { openExternalTarget, type LastDeployRun } from '#lib/api/index.ts';
   import {
     foundry,
     testFoundryConnection,
@@ -12,7 +12,6 @@
   import type { ConnectionVerdict } from '#lib/engine/foundry/connection-test.ts';
   import StatusText from '#lib/ui/StatusText.svelte';
   import { dateOf } from '#lib/state/deploy-page.svelte.ts';
-  import { openExternalTarget } from '#lib/tauri-bridge.ts';
   import Button from '#lib/ui/Button.svelte';
   import Link from '#lib/ui/Link.svelte';
 
@@ -91,11 +90,6 @@
           ></i>
         </a>
       {/if}
-      {#if !siteUrl}
-        <p class="live-site-unset">
-          No live site URL, add in <a href="/settings">Settings</a>.
-        </p>
-      {/if}
       <p class="live-site-meta">
         {#if published}
           Published {dateOf(published.at)}{#if published.siteVersion}<span
@@ -103,6 +97,11 @@
             >{/if}
         {:else}
           Not published yet
+        {/if}
+        {#if !siteUrl}
+          <span class="live-site-unset">
+            No live site URL, add in <a href="/settings">Settings</a>.
+          </span>
         {/if}
       </p>
     </div>
@@ -292,13 +291,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-4);
-    margin: 0;
-    color: var(--text-faint);
-    font-size: var(--text-xs);
-  }
-
-  /* Plain text, not flex, so the Settings link sits inline in the sentence. */
-  .live-site-unset {
     margin: 0;
     color: var(--text-faint);
     font-size: var(--text-xs);

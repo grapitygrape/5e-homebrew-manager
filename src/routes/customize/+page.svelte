@@ -48,7 +48,7 @@
     type DeployModule,
     type DeployModuleOption,
     type ModuleOptionValue,
-  } from '#lib/tauri-bridge.ts';
+  } from '#lib/api/index.ts';
   import { setSiteModule } from '#lib/state/site-modules.svelte.ts';
 
   let desktop = $state(false);

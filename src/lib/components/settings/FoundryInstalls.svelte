@@ -83,13 +83,13 @@
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
-  import { pickFolderDialog } from '#lib/tauri-bridge.ts';
   import { foundry, testFoundryConnection } from '#lib/state/foundry.svelte.ts';
   import type { ConnectionVerdict } from '#lib/engine/foundry/connection-test.ts';
   import { bridgeSeen } from '#lib/state/bridge-seen.svelte.ts';
-  import type {
-    BridgeDeployStatus,
-    InstallBridgeStatus,
+  import {
+    pickFolderDialog,
+    type BridgeDeployStatus,
+    type InstallBridgeStatus,
   } from '#lib/api/index.ts';
 
   let {
