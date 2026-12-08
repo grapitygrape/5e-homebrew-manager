@@ -35,7 +35,7 @@
   />
 {:else}
   <EmptyState>
-    Put the cursor in an object (or pick one in Objects) to see it resolved.
+    Put the cursor in an object (or pick one in Outline) to see it resolved.
   </EmptyState>
 {/if}
 
