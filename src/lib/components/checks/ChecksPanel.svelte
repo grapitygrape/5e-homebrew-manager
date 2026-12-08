@@ -4,6 +4,10 @@
   text), with the file name used for the repo's naming rules. The name comes
   from ?file= when the Parser was opened from the Files view, and is editable
   for pasted content.
+
+  The totals lead; the file name and the repo folder the lint suggests close
+  the panel as a Submission section, since they say where the file goes
+  rather than what's wrong with it.
 -->
 <script lang="ts">
   import type { LintReport, Collision } from '#lib/engine/audit/index.ts';
@@ -41,16 +45,21 @@
     }, 250);
     return () => clearTimeout(t);
   });
+
+  // The "folder" rule is advice on where to submit, shown under Submission.
+  const folderIssue = $derived(
+    result?.lint.issues.find((i) => i.rule === 'folder'),
+  );
+  const listed = $derived(
+    result?.lint.issues.filter((i) => i.rule !== 'folder') ?? [],
+  );
 </script>
 
 <div class="checks-panel">
-  <label class="fname">
-    File name
-    <TextInput bind:value={name} aria-label="File name to lint against" />
-  </label>
   {#if error}
     <StatusText as="div" variant="error">Lint failed — {error}</StatusText>
   {:else if result}
+    <h3 class="checks-heading">Homebrew repo checks</h3>
     <div class="sum">
       <StatusText variant={result.lint.totals.errors ? 'error' : 'ok'}
         >{result.lint.totals.errors} CI
@@ -69,12 +78,22 @@
           : 'collisions'}</StatusText
       >
     </div>
-    <CheckIssueList
-      issues={result.lint.issues}
-      collisions={result.collisions}
-      showFiles
-    />
+    <CheckIssueList issues={listed} collisions={result.collisions} showFiles />
   {/if}
+
+  <section class="submission" aria-labelledby="checks-submission">
+    <h3 class="checks-heading" id="checks-submission">Submission</h3>
+    <label class="fname">
+      File name
+      <TextInput bind:value={name} aria-label="File name to lint against" />
+    </label>
+    <div class="fname">
+      Repo folder
+      <span class="folder">
+        {folderIssue?.message ?? 'No folder suggestion for this file yet.'}
+      </span>
+    </div>
+  </section>
 </div>
 
 <style>
@@ -91,9 +110,30 @@
     gap: 0.25rem;
     color: var(--text-muted);
   }
+  .checks-heading {
+    margin: 0;
+    font-size: var(--text-xs);
+    font-weight: normal;
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-wide);
+    color: var(--text-faint);
+  }
   .sum {
     display: flex;
     flex-wrap: wrap;
     gap: 0.375rem;
+  }
+
+  /* ── Checks - Submission ────────────────────────────────────────────────── */
+  .submission {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    margin-block-start: 0.5rem;
+    padding-block-start: 0.75rem;
+    border-block-start: 1px solid var(--border);
+  }
+  .folder {
+    color: var(--text-main);
   }
 </style>

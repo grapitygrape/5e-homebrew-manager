@@ -83,25 +83,6 @@
         </Button>
       {/if}
       <Button
-        onclick={() => (ctl.dialog = 'wizard')}
-        title="Convert pasted text into homebrew for this file with an AI model, in three steps"
-      >
-        <i
-          class="fa-sharp-duotone fa-regular fa-wand-magic-sparkles"
-          aria-hidden="true"
-        ></i>
-        Conversion wizard
-      </Button>
-      {#if ctl.parsed}
-        <Button
-          onclick={ctl.copyPrompt}
-          disabled={!ctl.docRecord || ctl.prompting}
-          title="Copy a prompt listing every problem, the entities' JSON and the guides to follow, for a model to fix"
-        >
-          {ctl.prompting ? 'Copying…' : 'Copy fixes'}
-        </Button>
-      {/if}
-      <Button
         onclick={() => (ctl.dialog = 'merge')}
         title="Paste a model's JSON reply and merge its entries into the editor"
       >

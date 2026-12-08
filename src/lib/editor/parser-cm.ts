@@ -208,7 +208,8 @@ const editorChrome = EditorView.theme({
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingInline: '0.375rem',
+    // No end padding: .cm-gutters already spaces the rail from the card.
+    paddingInline: '0.25rem 0',
     color: 'var(--text-faint)',
     cursor: 'pointer',
   },
