@@ -22,6 +22,7 @@ beforeEach(async () => {
   configPath = path.join(root, 'hbm-config.json');
 });
 afterEach(async () => {
+  delete process.env.HBM_CONTAINER;
   setConfigProvider(nodeConfigProvider);
   resetDataSource();
   await rm(root, { recursive: true, force: true });
@@ -101,6 +102,46 @@ describe('settingsView and saveSettings', () => {
     const view = await settingsView();
     expect(view.storePath).toBe(configPath);
     expect(view.config.schema).toEqual({ path: './schema' });
+  });
+});
+
+describe('homebrew in Docker', () => {
+  // Setup in older images stored /data/config/homebrew, which Prepare never reads.
+  const older = {
+    homebrew: { path: '/data/config/homebrew' },
+    sourceRepos: { tools: { url: '', path: '/data/repos/5e' } },
+  };
+
+  it("is always the Tools checkout's homebrew/, whatever is stored", async () => {
+    process.env.HBM_CONTAINER = '1';
+    await useConfig(older);
+    const view = await settingsView();
+    expect(view.config.homebrew).toEqual({ path: '/data/repos/5e/homebrew' });
+    expect(view.homebrewFixed).toBe(true);
+  });
+
+  it('follows the Tools checkout when it moves', async () => {
+    process.env.HBM_CONTAINER = '1';
+    await useConfig({ sourceRepos: { tools: { url: '', path: '/data/repos/tools' } } });
+    expect((await settingsView()).config.homebrew).toEqual({
+      path: '/data/repos/tools/homebrew',
+    });
+  });
+
+  it('ignores a homebrew field on save', async () => {
+    process.env.HBM_CONTAINER = '1';
+    await useConfig(older);
+    await saveSettings({ homebrew: '/data/elsewhere' });
+    expect((await settingsView()).config.homebrew).toEqual({
+      path: '/data/repos/5e/homebrew',
+    });
+  });
+
+  it('stays a setting outside Docker', async () => {
+    await useConfig(older);
+    const view = await settingsView();
+    expect(view.config.homebrew).toEqual({ path: '/data/config/homebrew' });
+    expect(view.homebrewFixed).toBe(false);
   });
 });
 

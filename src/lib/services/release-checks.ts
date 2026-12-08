@@ -109,6 +109,17 @@ function moduleLines(input: ReleaseInput): ReleaseCheck {
       text: `${count(errors.length, 'customization')} failed: ${errors.map((m) => title(m.id)).join(', ')}.`,
       details: lines(errors),
     };
+  // Before the first publish there's no live site to compare with, so a skip
+  // is the site's normal state rather than a regression.
+  if (!input.published && skipped.length) {
+    const on = input.prepare.modules.filter((m) => m.status !== 'off').length;
+    return {
+      ...base,
+      state: 'ok',
+      text: `All ${on} switched on applied. ${count(skipped.length, 'customization')} skipped part of its change; nothing is live yet to compare with.`,
+      details: lines(skipped),
+    };
+  }
   if (newSkips.length)
     return {
       ...base,

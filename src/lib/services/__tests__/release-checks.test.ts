@@ -90,6 +90,32 @@ describe('judgeRelease', () => {
     expect(canAutoPublish(checks)).toBe(true);
   });
 
+  it('does not hold back the first publish over skips, with nothing live to compare', () => {
+    const checks = judgeRelease(
+      input({
+        prepare: { ...input().prepare, modules: [skip('shops', 'x missing')] },
+        published: null,
+      }),
+    );
+    const modules = byId(checks, 'modules');
+    expect(modules.state).toBe('ok');
+    expect(modules.details).toEqual(['Shops: x missing']);
+    expect(canAutoPublish(checks)).toBe(true);
+  });
+
+  it('still fails a customization that errored on the first publish', () => {
+    const checks = judgeRelease(
+      input({
+        prepare: {
+          ...input().prepare,
+          modules: [{ id: 'shops', status: 'error', details: ['boom'] }],
+        },
+        published: null,
+      }),
+    );
+    expect(byId(checks, 'modules').state).toBe('fail');
+  });
+
   it('holds back a skip the live site did not have', () => {
     const checks = judgeRelease(
       input({

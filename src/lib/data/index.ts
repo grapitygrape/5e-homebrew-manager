@@ -26,6 +26,7 @@ export {
   legacyFoundryInstalls,
   cleanFoundryInstalls,
   resolveStoredConfig,
+  isContainerEnv,
   resolveStoredAppSettings,
   mergeStoredConfig,
   serializeStoredConfig,
