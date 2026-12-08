@@ -381,29 +381,32 @@ body #pagecontent {
   background-color: var(--card-oninverse-light);
 }
 
-.page__nav-inner > li.active > a {
+/* Upstream's white text is layered, so the red nav link colour below would beat it. */
+.page__nav-inner > li.ve-active > a {
   background-color: var(--theme-color);
+  color: #fff;
 }
 
-.ve-night-mode .page__nav-inner > li.active > a {
+.ve-night-mode .page__nav-inner > li.ve-active > a {
   background-color: var(--card-oninverse-light);
 }
 
-.page__nav-inner > li.active > a:focus,
-.page__nav-inner > li.active > a:hover {
+.page__nav-inner > li.ve-active > a:focus,
+.page__nav-inner > li.ve-active > a:hover {
   background-color: oklch(from var(--theme-color) calc(l * 0.75) calc(c * 0.8) h);
 }
 
-.ve-night-mode .page__nav-inner > li.active > a:focus,
-.ve-night-mode .page__nav-inner > li.active > a:hover {
+.ve-night-mode .page__nav-inner > li.ve-active > a:focus,
+.ve-night-mode .page__nav-inner > li.ve-active > a:hover {
   background-color: var(--card-oninverse-darker);
 }
 
-.dropdown .active .nav__link {
+.dropdown .ve-active .nav__link {
   background-color: var(--theme-color-darker);
+  color: #fff;
 }
 
-.ve-night-mode .dropdown .active .nav__link {
+.ve-night-mode .dropdown .ve-active .nav__link {
   background-color: var(--card-oninverse-darker);
 }
 
@@ -430,11 +433,11 @@ nav a {
 
 nav a:hover,
 nav a:focus,
-nav .active > a {
+nav .ve-active > a {
   color: oklch(from var(--theme-color) calc(l * 0.75) calc(c * 0.8) h);
 }
 
-.ve-night-mode nav .active > a {
+.ve-night-mode nav .ve-active > a {
   color: #fff;
 }
 

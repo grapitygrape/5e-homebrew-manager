@@ -386,7 +386,7 @@
     <!-- A. Modules -->
     <section class="customize-section" aria-labelledby="customize-site-title">
       <div class="section-head">
-        <h2 id="customize-site-title">Site</h2>
+        <h2 id="customize-site-title">Site Settings </h2>
         <Button size="small" disabled={checking || busy} onclick={loadChecks}>
           Recheck
         </Button>
