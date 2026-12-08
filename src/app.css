@@ -66,10 +66,12 @@
   --bg-hover: color-mix(in oklab, var(--colors-grey-300) 6%, transparent);
   /* Inputs and wells sit below the panel they're in. */
   --bg-field: color-mix(in oklab, var(--colors-grey-900), black 25%);
-  /* Panels: lit a little at the top, barely darker below, with a light top edge. */
+  /* Panels: lit a little at the top, barely darker below, with a light top edge.
+     --panel-bg-top alone paints a tab that joins a panel's top edge. */
+  --panel-bg-top: color-mix(in oklab, var(--colors-grey-800), var(--colors-grey-700) 14%);
   --panel-bg: linear-gradient(
     to bottom,
-    color-mix(in oklab, var(--colors-grey-800), var(--colors-grey-700) 14%),
+    var(--panel-bg-top),
     color-mix(in oklab, var(--colors-grey-800), var(--colors-grey-900) 15%)
   );
   --panel-lip: inset 0 1px 0 color-mix(in oklab, var(--colors-parchment-50) 6%, transparent);

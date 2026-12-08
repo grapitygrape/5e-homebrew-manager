@@ -1,5 +1,5 @@
 <!--
-  OutlinePane — the Parser's right-hand pane: the Objects tree (grouped by
+  OutlinePane — the Parser's right-hand pane: the Outline tree (grouped by
   type, or filtered), the Errors tab (every flagged object, click to jump to
   the spot in the editor), and the Resolved / Checks / entry-preview tabs.
   All document state lives in the ParserController; the tab, filter and which
@@ -134,171 +134,175 @@
 </script>
 
 <div class="outline-pane">
-  <div class="outline-head">
-    <div class="tabs" role="tablist">
+  <div class="tabs" role="tablist">
+    <button
+      class="tab"
+      class:on={tab === 'nav'}
+      role="tab"
+      aria-selected={tab === 'nav'}
+      onclick={() => (tab = 'nav')}
+      >{ctl.isEntry ? 'Preview' : 'Outline'}</button
+    >
+    <button
+      class="tab"
+      class:on={tab === 'errors'}
+      role="tab"
+      aria-selected={tab === 'errors'}
+      onclick={() => (tab = 'errors')}
+    >
+      Errors
+      {#if ctl.totalErrors + ctl.totalWarnings > 0}<Badge
+          variant={ctl.totalErrors ? 'danger' : 'warning'}
+          class="tab-count">{ctl.totalErrors + ctl.totalWarnings}</Badge
+        >{/if}
+    </button>
+    {#if !ctl.isEntry}
       <button
         class="tab"
-        class:on={tab === 'nav'}
+        class:on={tab === 'resolved'}
         role="tab"
-        aria-selected={tab === 'nav'}
-        onclick={() => (tab = 'nav')}
-        >{ctl.isEntry ? 'Preview' : 'Objects'}</button
+        aria-selected={tab === 'resolved'}
+        title="The selected object after _copy, _mod, _templates and _versions, as the site will show it"
+        onclick={() => (tab = 'resolved')}>Resolved</button
       >
       <button
         class="tab"
-        class:on={tab === 'errors'}
+        class:on={tab === 'checks'}
         role="tab"
-        aria-selected={tab === 'errors'}
-        onclick={() => (tab = 'errors')}
+        aria-selected={tab === 'checks'}
+        title="Homebrew-repo submission checks and collisions for this file"
+        onclick={() => (tab = 'checks')}>Checks</button
       >
-        Errors
-        {#if ctl.totalErrors + ctl.totalWarnings > 0}<Badge
-            variant={ctl.totalErrors ? 'danger' : 'warning'}
-            class="tab-count">{ctl.totalErrors + ctl.totalWarnings}</Badge
-          >{/if}
-      </button>
-      {#if !ctl.isEntry}
-        <button
-          class="tab"
-          class:on={tab === 'resolved'}
-          role="tab"
-          aria-selected={tab === 'resolved'}
-          title="The selected object after _copy, _mod, _templates and _versions, as the site will show it"
-          onclick={() => (tab = 'resolved')}>Resolved</button
-        >
-        <button
-          class="tab"
-          class:on={tab === 'checks'}
-          role="tab"
-          aria-selected={tab === 'checks'}
-          title="Homebrew-repo submission checks and collisions for this file"
-          onclick={() => (tab = 'checks')}>Checks</button
-        >
-      {/if}
-    </div>
-    {#if tab === 'nav' && !ctl.isEntry}
-      <TextInput
-        class="filter"
-        placeholder="Filter objects."
-        bind:value={filter}
-        aria-label="Filter outline"
-      />
     {/if}
   </div>
-  <div class="outline-body">
-    {#if ctl.parseError}
-      <div class="msg err">{ctl.parseError}</div>
-    {:else if ctl.isEntry}
-      {#if tab === 'errors'}
-        {#if ctl.fileIssues.length}
-          {@render fileIssueList('entry')}
+  <div class="outline-card" role="tabpanel">
+    {#if tab === 'nav' && !ctl.isEntry}
+      <div class="outline-filter">
+        <TextInput
+          class="filter"
+          placeholder="Filter objects."
+          bind:value={filter}
+          aria-label="Filter outline"
+        />
+      </div>
+    {/if}
+    <div class="outline-body">
+      {#if ctl.parseError}
+        <div class="msg err">{ctl.parseError}</div>
+      {:else if ctl.isEntry}
+        {#if tab === 'errors'}
+          {#if ctl.fileIssues.length}
+            {@render fileIssueList('entry')}
+          {:else}
+            <EmptyState>
+              {ctl.schemaStatus.state === 'ready'
+                ? 'The entry matches the schema.'
+                : 'Entries are only checked with the full schema.'}
+            </EmptyState>
+          {/if}
         {:else}
-          <EmptyState>
-            {ctl.schemaStatus.state === 'ready'
-              ? 'The entry matches the schema.'
-              : 'Entries are only checked with the full schema.'}
-          </EmptyState>
+          <PreviewPane {ctl} />
         {/if}
-      {:else}
-        <PreviewPane {ctl} />
-      {/if}
-    {:else if !ctl.parsed}
-      <EmptyState>
-        Paste a homebrew file on the left to see an outline here.
-      </EmptyState>
-    {:else if tab === 'resolved'}
-      <PreviewPane {ctl} />
-    {:else if tab === 'checks'}
-      <ChecksPanel raw={ctl.docText} file={ctl.fileParam || ctl.repoFile} />
-    {:else if tab === 'errors'}
-      {#if issueList.length === 0 && ctl.fileIssues.length === 0 && ctl.fileWarnings.length === 0}
+      {:else if !ctl.parsed}
         <EmptyState>
-          No errors or warnings - every object is clean. <i
-            class="fa-sharp-duotone fa-regular fa-check"
-            aria-hidden="true"
-          ></i>
+          Paste a homebrew file on the left to see an outline here.
         </EmptyState>
-      {:else}
-        {#if ctl.fileIssues.length || ctl.fileWarnings.length}{@render fileIssueList(
-            'file',
-          )}{/if}
-        {#each issueList as entry (entry.key)}
-          <div
-            class="e-head"
-            role="button"
-            tabindex="0"
-            onclick={() => ctl.navigateTo(entry.node)}
-            onkeydown={(e) => e.key === 'Enter' && ctl.navigateTo(entry.node)}
-          >
-            <EntityLabel
-              type={entry.node.type}
-              name={entityLabel(entry.node)}
-            />
-            <span class="e-counts">
-              {#if entry.errors.length + entry.linkErrors.length}<Badge
-                  variant="danger"
-                  >{entry.errors.length + entry.linkErrors.length}</Badge
-                >{/if}
-              {#if entry.warnings.length + entry.linkWarnings.length}<Badge
-                  variant="warning"
-                  >{entry.warnings.length + entry.linkWarnings.length}</Badge
-                >{/if}
-            </span>
-          </div>
-          {@render nodeIssues(
-            entry.node,
-            entry.errors,
-            entry.warnings,
-            entry.linkErrors,
-            entry.linkWarnings,
-            false,
-          )}
-        {/each}
-      {/if}
-    {:else if filter.trim()}
-      {#each filteredNodes as node (keyOf(node))}
-        {@render row(node)}
-      {/each}
-      {#if filteredNodes.length === 0}<EmptyState>
-          No objects match the filter.
-        </EmptyState>{/if}
-    {:else}
-      {#each groups as [type, roots] (type)}
-        {@const open = !collapsed.has(type)}
-        <div class="group-head">
-          <button
-            class="group-toggle"
-            aria-expanded={open}
-            onclick={() => toggleGroup(type)}
-          >
-            <i
-              class="fa-sharp-duotone fa-regular {open
-                ? 'fa-chevron-down'
-                : 'fa-chevron-right'}"
+      {:else if tab === 'resolved'}
+        <PreviewPane {ctl} />
+      {:else if tab === 'checks'}
+        <ChecksPanel raw={ctl.docText} file={ctl.fileParam || ctl.repoFile} />
+      {:else if tab === 'errors'}
+        {#if issueList.length === 0 && ctl.fileIssues.length === 0 && ctl.fileWarnings.length === 0}
+          <EmptyState>
+            No errors or warnings - every object is clean. <i
+              class="fa-sharp-duotone fa-regular fa-check"
               aria-hidden="true"
             ></i>
-            <span>{type}</span><span class="count"
-              >{roots.length}
-              {roots.length === 1 ? 'object' : 'objects'}</span
+          </EmptyState>
+        {:else}
+          {#if ctl.fileIssues.length || ctl.fileWarnings.length}{@render fileIssueList(
+              'file',
+            )}{/if}
+          {#each issueList as entry (entry.key)}
+            <div
+              class="e-head"
+              role="button"
+              tabindex="0"
+              onclick={() => ctl.navigateTo(entry.node)}
+              onkeydown={(e) => e.key === 'Enter' && ctl.navigateTo(entry.node)}
             >
-          </button>
-          <button
-            class="group-download"
-            title="Download the {type} objects as JSON, with this file's _meta"
-            aria-label="Download {type} JSON"
-            onclick={() => downloadGroup(type, roots)}
-          >
-            <i class="fa-sharp-duotone fa-regular fa-download" aria-hidden="true"
-            ></i>
-          </button>
-        </div>
-        {#if open}
-          {#each roots as node (keyOf(node))}
-            {@render tree(node)}
+              <EntityLabel
+                type={entry.node.type}
+                name={entityLabel(entry.node)}
+              />
+              <span class="e-counts">
+                {#if entry.errors.length + entry.linkErrors.length}<Badge
+                    variant="danger"
+                    >{entry.errors.length + entry.linkErrors.length}</Badge
+                  >{/if}
+                {#if entry.warnings.length + entry.linkWarnings.length}<Badge
+                    variant="warning"
+                    >{entry.warnings.length + entry.linkWarnings.length}</Badge
+                  >{/if}
+              </span>
+            </div>
+            {@render nodeIssues(
+              entry.node,
+              entry.errors,
+              entry.warnings,
+              entry.linkErrors,
+              entry.linkWarnings,
+              false,
+            )}
           {/each}
         {/if}
-      {/each}
-    {/if}
+      {:else if filter.trim()}
+        {#each filteredNodes as node (keyOf(node))}
+          {@render row(node)}
+        {/each}
+        {#if filteredNodes.length === 0}<EmptyState>
+            No objects match the filter.
+          </EmptyState>{/if}
+      {:else}
+        {#each groups as [type, roots] (type)}
+          {@const open = !collapsed.has(type)}
+          <div class="group-head">
+            <button
+              class="group-toggle"
+              aria-expanded={open}
+              onclick={() => toggleGroup(type)}
+            >
+              <i
+                class="fa-sharp-duotone fa-regular {open
+                  ? 'fa-chevron-down'
+                  : 'fa-chevron-right'}"
+                aria-hidden="true"
+              ></i>
+              <span>{type}</span><span class="count"
+                >{roots.length}
+                {roots.length === 1 ? 'object' : 'objects'}</span
+              >
+            </button>
+            <button
+              class="group-download"
+              title="Download the {type} objects as JSON, with this file's _meta"
+              aria-label="Download {type} JSON"
+              onclick={() => downloadGroup(type, roots)}
+            >
+              <i
+                class="fa-sharp-duotone fa-regular fa-download"
+                aria-hidden="true"
+              ></i>
+            </button>
+          </div>
+          {#if open}
+            {#each roots as node (keyOf(node))}
+              {@render tree(node)}
+            {/each}
+          {/if}
+        {/each}
+      {/if}
+    </div>
   </div>
 </div>
 
@@ -467,50 +471,75 @@
   .outline-pane {
     display: flex;
     flex-direction: column;
-    min-height: 0;
-    background: var(--bg-panel);
+    min-block-size: 0;
   }
-  .outline-head {
-    padding: 0.625rem 0.75rem;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
+
+  /* ── Outline - Folder Tabs ──────────────────────────────────────────────── */
+  /* The tabs sit on the page; the active one takes the card's top colour and
+     reaches down over the card's top edge, so it reads as the card's tab. */
   .tabs {
+    --tab-pad-block: 0.4375rem;
+    --tab-overlap: 0.25rem;
+
+    position: relative;
+    z-index: 1;
     display: flex;
-    gap: 0.25rem;
+    align-items: end;
+    gap: 0.125rem;
+    padding-inline: var(--space-3);
   }
   .tab {
-    flex: 1;
     display: flex;
     align-items: center;
-    justify-content: center;
     gap: 0.375rem;
-    padding: 0.375rem 0.625rem;
+    padding-block: var(--tab-pad-block);
+    padding-inline: 0.875rem;
     font: inherit;
     font-size: var(--text-sm);
     color: var(--text-muted);
     background: transparent;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
+    border: none;
+    border-start-start-radius: var(--radius-sm);
+    border-start-end-radius: var(--radius-sm);
     cursor: pointer;
   }
-  .tab.on {
+  .tab:hover {
     color: var(--text-main);
-    background: var(--bg-elevated);
-    border-color: var(--gold);
+    background: var(--bg-hover);
   }
-  .outline-head :global(.tab-count) {
+  .tab.on {
+    margin-block-end: calc(-1 * var(--tab-overlap));
+    padding-block-end: calc(var(--tab-pad-block) + var(--tab-overlap));
+    color: var(--text-main);
+    background: var(--panel-bg-top);
+    box-shadow: var(--panel-lip);
+  }
+  .tabs :global(.tab-count) {
     font-size: var(--text-xs);
   }
-  .outline-head :global(.filter) {
-    width: 100%;
+
+  /* ── Outline - Card ─────────────────────────────────────────────────────── */
+  .outline-card {
+    flex: 1;
+    min-block-size: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--panel-bg);
+    border-radius: var(--radius);
+    box-shadow: var(--panel-shadow);
+  }
+  .outline-filter {
+    padding-block: 0.75rem 0.25rem;
+    padding-inline: 0.75rem;
+  }
+  .outline-filter :global(.filter) {
+    inline-size: 100%;
   }
   .outline-body {
     flex: 1;
     overflow-y: auto;
-    padding: 0.375rem 0;
+    padding-block: 0.375rem;
   }
 
   .group-head {

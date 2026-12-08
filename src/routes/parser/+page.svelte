@@ -13,7 +13,7 @@
     ?new=1), status line.
   - RepoEditWarning: on the first edit to a file that came from the homebrew
     repo, says the next deploy will overwrite it.
-  - OutlinePane: Objects tree, Errors tab, and the Resolved / Checks tabs.
+  - OutlinePane: Outline tree, Errors tab, and the Resolved / Checks tabs.
     Resolved is the selected object after `_copy`/`_mod`/`_templates`/
     `_versions` (POST /api/resolve, the unsaved document overlaying the
     corpus). Checks is the homebrew repo's CI rules + collisions for the whole
@@ -97,7 +97,6 @@
   .parser {
     display: flex;
     flex-direction: column;
-    height: 100vh;
   }
 
   /* ── Parser - Disk Change Banner ────────────────────────────────────────── */
@@ -106,19 +105,24 @@
     padding-inline: var(--space-3);
   }
 
+  /* ── Parser - Panes ─────────────────────────────────────────────────────── */
+  /* The editor card and the outline card float on the page background. The
+     panes are one viewport tall and scroll inside, so scrolling <main> down
+     tucks the header away and scrolling back up brings it back. */
   .panes {
-    flex: 1;
-    min-height: 0;
+    flex: none;
+    block-size: 100vh;
     display: grid;
     grid-template-columns: 1fr 380px;
-    gap: 0;
-    border-top: 1px solid var(--border);
+    grid-template-rows: minmax(0, 1fr);
+    gap: var(--space-4);
+    padding-block: var(--space-2) var(--space-4);
+    padding-inline: var(--space-2) 2rem;
   }
   .editor-pane {
-    min-width: 0;
-    border-right: 1px solid var(--border);
+    min-inline-size: 0;
+    min-block-size: 0;
     display: flex;
-    overflow-y: auto;
   }
   .cm-host {
     flex: 1;
