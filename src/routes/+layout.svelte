@@ -270,14 +270,7 @@
             aria-expanded={!collapsed}
             onclick={toggleCollapsed}
           >
-            <i
-              class="collapse-glyph collapse-glyph-in fa-sharp-duotone fa-regular fa-chevrons-left"
-              aria-hidden="true"
-            ></i>
-            <i
-              class="collapse-glyph collapse-glyph-out fa-sharp-duotone fa-regular fa-chevrons-right"
-              aria-hidden="true"
-            ></i>
+            <i class="fa-sharp-duotone fa-regular fa-sidebar" aria-hidden="true"></i>
           </button>
           {#if serverStatus}
             <button
@@ -477,16 +470,6 @@
     outline: var(--hm-space-0-5) solid var(--gold);
     outline-offset: var(--hm-space-0-5);
   }
-  .collapse-glyph-out {
-    display: none;
-  }
-  :global(html.sidebar-collapsed) .collapse-glyph-in {
-    display: none;
-  }
-  :global(html.sidebar-collapsed) .collapse-glyph-out {
-    display: inline-block;
-  }
-
   main {
     overflow-y: auto;
     max-height: 100vh;
