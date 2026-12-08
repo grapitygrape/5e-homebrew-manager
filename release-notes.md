@@ -1,3 +1,9 @@
+# v0.10.6
+
+- Add bulk selection to the blocklist matching the tools site options
+- Fix additional docker build dependencies
+- Keep Docker's homebrew in the 5e checkout and fix created folders
+
 # v0.10.5
 
 - Add a Get started card to the dashboard
