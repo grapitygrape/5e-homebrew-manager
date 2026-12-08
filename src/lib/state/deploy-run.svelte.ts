@@ -33,9 +33,22 @@ export interface RunOutcome extends BannerState {
   label: string;
 }
 
+/** The Deploy page section whose action started the run, where its log shows. */
+export type LogPlace = 'prepare' | 'publish' | 'options' | 'images';
+
+/** Prepare and Publish log in their own cards; dry runs and the rest in theirs. */
+export function logPlaceFor(action: PipelineAction, dryRun = false): LogPlace {
+  if (dryRun) return 'options';
+  if (action === 'prepare' || action === 'full') return 'prepare';
+  if (action === 'publish') return 'publish';
+  if (action.startsWith('images:')) return 'images';
+  return 'options';
+}
+
 export const deployRun = $state({
   busy: null as string | null,
   logs: [] as PipelineEvent[],
+  logPlace: 'prepare' as LogPlace,
   prepareProgress: null as DeployProgress | null,
   publishProgress: null as DeployProgress | null,
   /** The last pipeline run's result line on the Deploy page. */
@@ -83,7 +96,12 @@ export async function startPipelineRun(opts: {
   deployRun.busy = label;
   deployRun.banner = null;
   deployRun.outcome = null;
-  if (!opts.keepLog) deployRun.logs = [];
+  // A continued log stays where it started: Update and deploy's publish
+  // carries on under Prepare.
+  if (!opts.keepLog) {
+    deployRun.logs = [];
+    deployRun.logPlace = logPlaceFor(action, dryRun);
+  }
   const prepares = action === 'prepare' || action === 'full';
   const publishes = action === 'publish' || action === 'full';
   if (prepares) deployRun.prepareProgress = startProgress(opts.prepareSteps);

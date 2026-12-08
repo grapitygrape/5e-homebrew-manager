@@ -21,6 +21,7 @@
   import type { DeployScriptKind } from '#lib/tauri-bridge.ts';
   import type { DeployPage } from '#lib/state/deploy-page.svelte.ts';
   import { RELEASE_BRIDGE_MANIFEST_URL } from '#lib/services/bridge-deploy.ts';
+  import RunLog from './RunLog.svelte';
 
   let { page }: { page: DeployPage } = $props();
 
@@ -346,6 +347,7 @@
       </div>
     </Panel>
   {/if}
+  <RunLog {page} place="options" />
 </section>
 
 <style>

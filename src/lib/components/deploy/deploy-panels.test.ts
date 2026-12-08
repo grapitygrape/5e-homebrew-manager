@@ -4,7 +4,7 @@
  * state to its glyph, what holds back an automatic publish, and how the
  * Foundry bridge module option behaves with and without configured data folders.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { render } from 'svelte/server';
 import { DeployPage } from '#lib/state/deploy-page.svelte.ts';
 import type { ReleaseCheck } from '#lib/services/release-checks.ts';
@@ -13,6 +13,8 @@ import ReviewPanel from './ReviewPanel.svelte';
 import PublishPanel from './PublishPanel.svelte';
 import DeployScriptsPanel from './DeployScriptsPanel.svelte';
 import { RELEASE_BRIDGE_MANIFEST_URL } from '#lib/services/bridge-deploy.ts';
+import { deployRun, logPlaceFor } from '#lib/state/deploy-run.svelte.ts';
+import PreparePanel from './PreparePanel.svelte';
 
 const check = (
   id: string,
@@ -59,7 +61,7 @@ const stripComments = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '');
 function glyphs(body: string): Record<string, string> {
   const out: Record<string, string> = {};
   const re =
-    /class="step-status (step-status-\w+|review-state-info)[^"]*"[\s\S]*?<strong>(Check [^<]+)<\/strong>/g;
+    /class="step-status (step-status-\w+|review-state-info)[^"]*"[\s\S]*?<strong[^>]*>(Check [^<]+)<\/strong>/g;
   for (const m of body.matchAll(re)) out[m[2]] = m[1];
   return out;
 }
@@ -114,6 +116,36 @@ describe('PublishPanel', () => {
     page.overview = { siteDeployFolders: [], repos: [] } as never;
     const body = render(PublishPanel, { props: { page } }).body;
     expect(body).toContain("There's nowhere to publish to yet");
+  });
+});
+
+describe('run output placement', () => {
+  afterEach(() => {
+    deployRun.logs = [];
+    deployRun.logPlace = 'prepare';
+  });
+
+  it('sends each run to the section whose button starts it', () => {
+    expect(logPlaceFor('prepare')).toBe('prepare');
+    expect(logPlaceFor('full')).toBe('prepare');
+    expect(logPlaceFor('publish')).toBe('publish');
+    expect(logPlaceFor('full', true)).toBe('options');
+    expect(logPlaceFor('local')).toBe('options');
+    expect(logPlaceFor('script:purge')).toBe('options');
+    expect(logPlaceFor('images:img')).toBe('images');
+  });
+
+  it("shows a publish run's log in the Publish card, not under Prepare", () => {
+    deployRun.logs = [{ level: 'info', message: 'Copied the site' } as never];
+    deployRun.logPlace = 'publish';
+    const page = preparedPage([]);
+    page.overview = { siteDeployFolders: ['D:/site'], repos: [] } as never;
+    expect(render(PublishPanel, { props: { page } }).body).toContain(
+      'Copied the site',
+    );
+    expect(render(PreparePanel, { props: { page } }).body).not.toContain(
+      'Copied the site',
+    );
   });
 });
 

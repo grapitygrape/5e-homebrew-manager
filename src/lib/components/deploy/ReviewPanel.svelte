@@ -95,8 +95,7 @@
             label={CHECK_LABELS[check.state]}
           />
           <div class="review-item-body">
-            <strong>{check.title}</strong>
-            <p>{check.text}</p>
+            <p><strong>{check.title}</strong> — {check.text}</p>
             {#if check.details.length}
               <details class="review-item-details">
                 <summary>
@@ -146,12 +145,14 @@
 
 <style>
   /* ── Deploy - Review List ───────────────────────────────────────────────── */
+  /* One line per check, spaced like Prepare's steps (.deploy-steps). */
   .review-list {
     display: grid;
-    gap: var(--space-3);
+    gap: var(--hm-space-1-5);
     margin-block: 0 var(--space-5);
     padding: 0;
     list-style: none;
+    line-height: var(--line-height-normal);
 
     /* No rollback row under it, so no gap to leave. */
     &:last-child {
@@ -163,19 +164,34 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: var(--space-2);
-    align-items: start;
+    align-items: baseline;
     font-size: var(--text-sm);
 
     p {
-      margin-block: var(--space-1) 0;
+      margin: 0;
       color: var(--text-muted);
+    }
+
+    strong {
+      color: var(--text-main);
     }
   }
 
+  /* The details toggle follows the text; opened, its list takes a full row. */
+  .review-item-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+  }
+
   .review-item-details {
-    margin-block-start: var(--space-1);
     color: var(--text-muted);
     font-size: var(--text-xs);
+
+    &[open] {
+      flex-basis: 100%;
+    }
 
     ul {
       margin-block: var(--space-1) 0;
