@@ -36,7 +36,7 @@
 /* ── List Page - Row Text ────────────────────────────────────────────────── */
 /* Each row is a link, so without this the theme's link colour would tint every row. */
 .list--stats a {
-  /* color: var(--shell-color-text); */
+  color: var(--shell-color-text);
 }
 
 /* ── List Page - Row Fill ────────────────────────────────────────────────── */

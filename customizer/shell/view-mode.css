@@ -15,16 +15,23 @@
 /* ── View Mode - Home Prompt ─────────────────────────────────────────────── */
 /* Asked once; hidden as soon as either view is chosen. */
 .view-prompt {
+  /* Takes the spare height from the cards above, so it sits just under them and the
+     footer stays at the bottom. */
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--shell-space-3);
-  margin-block: var(--shell-space-5);
+  margin-block: 8rem var(--shell-space-5);
   text-align: center;
 
   :root[data-view] & {
     display: none;
   }
+}
+
+:root:not([data-view]) .home__stripe {
+  flex: none;
 }
 
 .view-prompt-question {
