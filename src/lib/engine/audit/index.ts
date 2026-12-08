@@ -139,6 +139,7 @@ export {
   parseHomebrewFile,
   findEntityEnd,
   extractPropName,
+  extractGroup,
   buildEntityPositions,
   scanTopLevel,
 } from './homebrew-parse.ts';

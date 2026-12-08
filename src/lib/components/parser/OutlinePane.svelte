@@ -6,7 +6,7 @@
   rows have their issues expanded are this pane's own.
 -->
 <script lang="ts">
-  import { extractPropName } from '#lib/engine/audit/index.ts';
+  import { extractGroup, extractPropName } from '#lib/engine/audit/index.ts';
   import type {
     LinkIssue,
     NodeLinkIssues,
@@ -31,6 +31,29 @@
   let tab = $state<'nav' | 'errors' | 'resolved' | 'checks'>('nav');
   let filter = $state('');
   let expanded = $state(new Set<string>());
+  let collapsed = $state(new Set<string>());
+
+  function toggleGroup(type: string): void {
+    const next = new Set(collapsed);
+    if (next.has(type)) next.delete(type);
+    else next.add(type);
+    collapsed = next;
+  }
+
+  // Save one group as its own brew file: same _meta, only this type's objects.
+  function downloadGroup(type: string, roots: ParsedNode[]): void {
+    if (!ctl.docRecord) return;
+    const doc = extractGroup(ctl.docRecord, roots);
+    const blob = new Blob([`${JSON.stringify(doc, null, 2)}\n`], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${ctl.fileName.replace(/\.json$/i, '')} (${type}).json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   const linkFor = (n: ParsedNode): NodeLinkIssues | undefined =>
     ctl.linkIssues.get(keyOf(n));
@@ -241,15 +264,39 @@
         </EmptyState>{/if}
     {:else}
       {#each groups as [type, roots] (type)}
+        {@const open = !collapsed.has(type)}
         <div class="group-head">
-          <span>{type}</span><span class="count"
-            >{roots.length}
-            {roots.length === 1 ? 'object' : 'objects'}</span
+          <button
+            class="group-toggle"
+            aria-expanded={open}
+            onclick={() => toggleGroup(type)}
           >
+            <i
+              class="fa-sharp-duotone fa-regular {open
+                ? 'fa-chevron-down'
+                : 'fa-chevron-right'}"
+              aria-hidden="true"
+            ></i>
+            <span>{type}</span><span class="count"
+              >{roots.length}
+              {roots.length === 1 ? 'object' : 'objects'}</span
+            >
+          </button>
+          <button
+            class="group-download"
+            title="Download the {type} objects as JSON, with this file's _meta"
+            aria-label="Download {type} JSON"
+            onclick={() => downloadGroup(type, roots)}
+          >
+            <i class="fa-sharp-duotone fa-regular fa-download" aria-hidden="true"
+            ></i>
+          </button>
         </div>
-        {#each roots as node (keyOf(node))}
-          {@render tree(node)}
-        {/each}
+        {#if open}
+          {#each roots as node (keyOf(node))}
+            {@render tree(node)}
+          {/each}
+        {/if}
       {/each}
     {/if}
   </div>
@@ -468,7 +515,8 @@
 
   .group-head {
     display: flex;
-    justify-content: space-between;
+    align-items: center;
+    gap: 0.25rem;
     padding: 0.5rem 0.875rem 0.25rem;
     font-size: var(--text-xs);
     text-transform: uppercase;
@@ -476,8 +524,37 @@
     color: var(--text-faint);
   }
   .group-head .count {
+    margin-inline-start: auto;
     text-transform: none;
     letter-spacing: var(--tracking-normal);
+  }
+  .group-toggle,
+  .group-download {
+    padding: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+  .group-toggle {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    text-transform: inherit;
+    text-align: start;
+  }
+  .group-toggle i {
+    inline-size: 0.75rem;
+  }
+  .group-download {
+    padding-inline: 0.25rem;
+  }
+  .group-toggle:hover,
+  .group-download:hover {
+    color: var(--text-main);
   }
 
   .row {

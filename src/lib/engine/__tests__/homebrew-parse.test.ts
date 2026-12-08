@@ -5,6 +5,7 @@ import {
   parseHomebrewFile,
   findEntityEnd,
   extractPropName,
+  extractGroup,
 } from '../audit/homebrew-parse.ts';
 import {
   withNameSet,
@@ -171,5 +172,47 @@ describe('parseHomebrewFile — file warnings', () => {
     expect(result.totals.warnings).toBe(1);
     expect(result.totals.errors).toBe(0);
     expect(result.totals.clean).toBe(1);
+  });
+});
+
+describe('extractGroup', () => {
+  const doc: Record<string, unknown> = {
+    $schema: 'homebrew.json',
+    _meta: { sources: [{ json: 'MeBrew' }] },
+    class: [{ name: 'Fighter', source: 'MeBrew' }],
+    subclass: [
+      { name: 'Guard', shortName: 'Guard', className: 'Wizard', source: 'MeBrew' },
+      { name: 'Champ', shortName: 'Champ', className: 'Fighter', source: 'MeBrew' },
+    ],
+    subclassFeature: [
+      { name: 'Guard 1', subclassShortName: 'Guard', className: 'Wizard' },
+      { name: 'Champ 1', subclassShortName: 'Champ', className: 'Fighter' },
+    ],
+    spell: [{ name: 'Bolt', source: 'MeBrew' }],
+  };
+  const parsed = parseHomebrewFile(doc, () => BARE_SCHEMA);
+  const rootsOf = (type: string) => parsed.roots.filter((n) => n.type === type);
+
+  it('keeps _meta and $schema and only the group objects with their children', () => {
+    // Guard's class isn't in the file, so it heads the subclass group.
+    expect(extractGroup(doc, rootsOf('subclass'))).toEqual({
+      $schema: 'homebrew.json',
+      _meta: { sources: [{ json: 'MeBrew' }] },
+      subclass: [(doc.subclass as unknown[])[0]],
+      subclassFeature: [(doc.subclassFeature as unknown[])[0]],
+    });
+  });
+
+  it('takes the class with its nested subclass and feature', () => {
+    const out = extractGroup(doc, rootsOf('class'));
+    expect(Object.keys(out)).toEqual([
+      '$schema',
+      '_meta',
+      'class',
+      'subclass',
+      'subclassFeature',
+    ]);
+    expect(out.subclass).toEqual([(doc.subclass as unknown[])[1]]);
+    expect(out.subclassFeature).toEqual([(doc.subclassFeature as unknown[])[1]]);
   });
 });

@@ -110,6 +110,9 @@ describe('OutlinePane', () => {
       expect(body).toContain(name);
     expect(body).toMatch(/spell<\/span><span[^>]*>2\s+objects/);
     expect(body).toContain('p12');
+    // Each group opens expanded, with its own download.
+    expect(body.match(/aria-expanded="true"/g)?.length).toBe(2);
+    expect(body).toContain('aria-label="Download spell JSON"');
     // Beta Ray carries the error; the others are clean.
     expect(body.match(/class="row[^"]*has-error/g)?.length).toBe(1);
     expect(body.match(/class="b-ok/g)?.length).toBe(2);
