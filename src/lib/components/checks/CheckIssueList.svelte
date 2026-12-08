@@ -1,7 +1,7 @@
 <!--
   CheckIssueList — renders submission-lint issues and/or collisions as one
   compact list. Shared by the Files view (per-file lint, collisions panel) and
-  the Parser's Checks tab so both read identically. Items are plain text (the
+  the Parser's Validate tab so both read identically. Items are plain text (the
   engine's messages carry no HTML).
 -->
 <script lang="ts">

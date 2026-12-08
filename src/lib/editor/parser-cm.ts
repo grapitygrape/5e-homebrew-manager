@@ -167,6 +167,9 @@ const editorCard = EditorView.theme({
     border: 'none',
     paddingInlineEnd: '0.375rem',
   },
+  '.cm-gutter-lint': {
+    width: '0.5em',
+  },
   // A filled block looks stray on the bare page, so the active line's number
   // brightens instead.
   '.cm-activeLineGutter': {

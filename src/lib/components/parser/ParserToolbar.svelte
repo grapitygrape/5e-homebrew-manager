@@ -57,7 +57,7 @@
             <span
               title="Of which content-link issues: {ctl.linkTotals
                 .brokenLinks} errors, {ctl.linkTotals
-                .linkWarnings} warnings — see the Errors tab"
+                .linkWarnings} warnings — see the Validate tab"
               ><i class="fa-sharp-duotone fa-regular fa-link" aria-hidden="true"
               ></i>
               <b class:err={ctl.linkTotals.brokenLinks}

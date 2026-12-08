@@ -13,12 +13,10 @@
     ?new=1), status line.
   - RepoEditWarning: on the first edit to a file that came from the homebrew
     repo, says the next deploy will overwrite it.
-  - OutlinePane: Outline tree (with the Conversion wizard button), Errors
-    tab, and the Resolved / Validate tabs. Resolved is the selected object
-    after `_copy`/`_mod`/`_templates`/`_versions` (POST /api/resolve, the
-    unsaved document overlaying the corpus). Validate is Copy fixes plus the
-    homebrew repo's CI rules + collisions for the whole document (POST
-    /api/lint with the editor text).
+  - OutlinePane: the Outline tab (Conversion wizard, search, the object tree)
+    and the Validate tab: Copy fixes, the homebrew repo's CI rules +
+    collisions for the whole document (POST /api/lint with the editor text),
+    every object's schema and link issues, and where to submit the file.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';

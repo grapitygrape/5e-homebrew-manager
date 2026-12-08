@@ -2,12 +2,14 @@
  * The Parser's toolbar and outline, rendered server-side from a controller in
  * a parsed state - no editor mounted. Pins what each pane draws from the
  * controller: stats and actions in the header, the grouped object tree, and
- * schema plus link issues under the right object in the Errors data.
+ * schema plus link issues under the right object in the Validate data.
  */
 import { describe, it, expect } from 'vitest';
 import { render } from 'svelte/server';
+import { createRawSnippet } from 'svelte';
 import { BARE_SCHEMA, parseHomebrewFile } from '#lib/engine/audit/index.ts';
 import { ParserController } from '#lib/state/parser-controller.svelte.ts';
+import ChecksPanel from '#lib/components/checks/ChecksPanel.svelte';
 import ParserToolbar from './ParserToolbar.svelte';
 import OutlinePane from './OutlinePane.svelte';
 import RepoEditWarning from './RepoEditWarning.svelte';
@@ -57,7 +59,10 @@ describe('ParserToolbar', () => {
     expect(body).toContain('New homebrew source');
     expect(body).not.toContain('Discard changes');
 
-    const fromRepo = new ParserController({ file: '', repo: 'creature/A; B.json' });
+    const fromRepo = new ParserController({
+      file: '',
+      repo: 'creature/A; B.json',
+    });
     expect(
       render(ParserToolbar, { props: { ctl: fromRepo } }).body,
     ).not.toContain('New homebrew source');
@@ -86,6 +91,25 @@ describe('ParserToolbar', () => {
     const body = render(ParserToolbar, { props: { ctl } }).body;
     expect(body).not.toContain('Deploy');
     expect(body).not.toContain('Discard changes');
+  });
+});
+
+describe('ChecksPanel', () => {
+  it('puts repo checks first, the slotted issues next, Submission last', () => {
+    const body = render(ChecksPanel, {
+      props: {
+        raw: '{}',
+        children: createRawSnippet(() => ({
+          render: () => '<p>SLOTTED ISSUES</p>',
+        })),
+      },
+    }).body;
+    const at = (s: string) => body.indexOf(s);
+    expect(at('Homebrew repo checks')).toBeGreaterThan(-1);
+    expect(at('Homebrew repo checks')).toBeLessThan(at('SLOTTED ISSUES'));
+    expect(at('SLOTTED ISSUES')).toBeLessThan(at('Submission'));
+    expect(at('Submission')).toBeLessThan(at('File name'));
+    expect(at('File name')).toBeLessThan(at('Repo folder'));
   });
 });
 
@@ -118,7 +142,7 @@ describe('OutlinePane', () => {
     expect(body.match(/class="b-ok/g)?.length).toBe(2);
   });
 
-  it('counts schema and link issues together on the Errors tab badge', () => {
+  it('counts schema and link issues together on the Validate tab badge', () => {
     const ctl = parsedController();
     const beta = ctl.parsed!.nodes.find((n) => n.entity.name === 'Beta Ray')!;
     ctl.linkIssues = new Map([
@@ -147,7 +171,52 @@ describe('OutlinePane', () => {
       '',
     );
     // 1 schema error + 1 link warning.
-    expect(body).toMatch(/Errors\s*<span[^>]*tab-count[^>]*>\s*2\s*</);
+    expect(body).toMatch(/Validate\s*<span[^>]*tab-count[^>]*>\s*2\s*</);
+  });
+
+  it('has Outline and Validate tabs, with the wizard above the search', () => {
+    const body = render(OutlinePane, {
+      props: { ctl: parsedController() },
+    }).body.replace(/<!--[\s\S]*?-->/g, '');
+    const tabs = [...body.matchAll(/role="tab"[^>]*>([^<]*)/g)].map((m) =>
+      m[1].trim(),
+    );
+    expect(tabs).toEqual(['Outline', 'Validate']);
+    expect(body).toContain('Conversion wizard');
+    expect(body.indexOf('Conversion wizard')).toBeLessThan(
+      body.indexOf('placeholder="Search…"'),
+    );
+  });
+
+  it('flags objects built from _copy or _versions, with what they use', () => {
+    const ctl = new ParserController({ file: 'Me; Brew.json', repo: '' });
+    const doc = {
+      _meta: { sources: [{ json: 'MeBrew' }] },
+      monster: [
+        {
+          name: 'Goblin Boss II',
+          source: 'MeBrew',
+          _copy: {
+            name: 'Goblin Boss',
+            source: 'MM',
+            _mod: { entries: {}, action: {} },
+            _templates: [{ name: 'Shadow', source: 'MeBrew' }],
+          },
+        },
+        { name: 'Plain Rat', source: 'MeBrew', _versions: [{}, {}] },
+        { name: 'Lone Wolf', source: 'MeBrew' },
+      ],
+    };
+    ctl.parsed = parseHomebrewFile(doc, () => BARE_SCHEMA);
+    ctl.docRecord = doc;
+    const body = render(OutlinePane, { props: { ctl } }).body;
+    const notes = [
+      ...body.matchAll(/class="r-inherits[^"]*"[^>]*title="([^"]*)"/g),
+    ].map((m) => m[1]);
+    expect(notes).toEqual([
+      'Copies Goblin Boss (MM)\nChanges entries, action\nApplies Shadow (MeBrew)',
+      '2 versions',
+    ]);
   });
 
   it('shows the parse error instead of the tree', () => {
