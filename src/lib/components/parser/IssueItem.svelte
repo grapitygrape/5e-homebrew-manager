@@ -1,6 +1,6 @@
 <!--
   IssueItem — one clickable error or warning in the Parser's outline (the
-  Errors tab, and the issues expanded under an outline row). `html` is the
+  Validate tab, and the issues expanded under an outline row). `html` is the
   engine's message markup; `link` marks a content-link issue with an icon.
   `inset` is for issues inside an expanded row, which supplies its own indent.
 -->

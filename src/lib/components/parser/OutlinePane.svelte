@@ -1,8 +1,11 @@
 <!--
-  OutlinePane — the Parser's right-hand pane: the Outline tree (grouped by
-  type, or filtered), the Errors tab (every flagged object, click to jump to
-  the spot in the editor), and the Resolved / Validate / entry-preview tabs.
-  Outline also holds the Conversion wizard button; Validate holds Copy fixes.
+  OutlinePane — the Parser's right-hand pane, two tabs:
+  - Outline (Preview for a bare entry): the Conversion wizard button, search,
+    and the tree grouped by type. Rows that use `_copy`/`_versions` carry an
+    icon whose tooltip says what they build from.
+  - Validate: Copy fixes, then ChecksPanel (homebrew repo checks, Submission)
+    around the schema and link issues of every flagged object (click to jump
+    to the spot in the editor).
   All document state lives in the ParserController; the tab, filter and which
   rows have their issues expanded are this pane's own.
 -->
@@ -15,6 +18,7 @@
   } from '#lib/engine/audit/index.ts';
   import {
     entityLabel,
+    inheritNote,
     keyOf,
     pageOf,
     type ParserController,
@@ -30,7 +34,7 @@
 
   let { ctl }: { ctl: ParserController } = $props();
 
-  let tab = $state<'nav' | 'errors' | 'resolved' | 'checks'>('nav');
+  let tab = $state<'nav' | 'validate'>('nav');
   let filter = $state('');
   let expanded = $state(new Set<string>());
   let collapsed = $state(new Set<string>());
@@ -77,7 +81,7 @@
     );
   });
 
-  // Every node with any issue, in file order — the Errors tab's content.
+  // Every node with any issue, in file order, for the Validate tab.
   interface IssueEntry {
     node: ParsedNode;
     key: string;
@@ -147,35 +151,18 @@
     >
     <button
       class="tab"
-      class:on={tab === 'errors'}
+      class:on={tab === 'validate'}
       role="tab"
-      aria-selected={tab === 'errors'}
-      onclick={() => (tab = 'errors')}
+      aria-selected={tab === 'validate'}
+      title="Schema and link issues, plus the homebrew repo's submission checks and collisions"
+      onclick={() => (tab = 'validate')}
     >
-      Errors
+      Validate
       {#if ctl.totalErrors + ctl.totalWarnings > 0}<Badge
           variant={ctl.totalErrors ? 'danger' : 'warning'}
           class="tab-count">{ctl.totalErrors + ctl.totalWarnings}</Badge
         >{/if}
     </button>
-    {#if !ctl.isEntry}
-      <button
-        class="tab"
-        class:on={tab === 'resolved'}
-        role="tab"
-        aria-selected={tab === 'resolved'}
-        title="The selected object after _copy, _mod, _templates and _versions, as the site will show it"
-        onclick={() => (tab = 'resolved')}>Resolved</button
-      >
-      <button
-        class="tab"
-        class:on={tab === 'checks'}
-        role="tab"
-        aria-selected={tab === 'checks'}
-        title="Homebrew-repo submission checks and collisions for this file"
-        onclick={() => (tab = 'checks')}>Validate</button
-      >
-    {/if}
   </div>
   <div class="outline-card" role="tabpanel">
     {#if tab === 'nav'}
@@ -200,7 +187,7 @@
           />
         {/if}
       </div>
-    {:else if tab === 'checks' && ctl.parsed && !ctl.parseError}
+    {:else if ctl.parsed && !ctl.parseError && !ctl.isEntry}
       <div class="outline-tools">
         <Button
           class="outline-tool-button"
@@ -208,8 +195,7 @@
           disabled={!ctl.docRecord || ctl.prompting}
           title="Copy a prompt listing every problem, the entities' JSON and the guides to follow, for a model to fix"
         >
-          <i class="fa-sharp-duotone fa-regular fa-copy" aria-hidden="true"
-          ></i>
+          <i class="fa-sharp-duotone fa-regular fa-copy" aria-hidden="true"></i>
           {ctl.prompting ? 'Copying…' : 'Copy fixes'}
         </Button>
       </div>
@@ -218,7 +204,7 @@
       {#if ctl.parseError}
         <div class="msg err">{ctl.parseError}</div>
       {:else if ctl.isEntry}
-        {#if tab === 'errors'}
+        {#if tab === 'validate'}
           {#if ctl.fileIssues.length}
             {@render fileIssueList('entry')}
           {:else}
@@ -235,61 +221,16 @@
         <EmptyState>
           Paste a homebrew file on the left to see an outline here.
         </EmptyState>
-      {:else if tab === 'resolved'}
-        <PreviewPane {ctl} />
-      {:else if tab === 'checks'}
-        <ChecksPanel raw={ctl.docText} file={ctl.fileParam || ctl.repoFile} />
-      {:else if tab === 'errors'}
-        {#if issueList.length === 0 && ctl.fileIssues.length === 0 && ctl.fileWarnings.length === 0}
-          <EmptyState>
-            No errors or warnings - every object is clean. <i
-              class="fa-sharp-duotone fa-regular fa-check"
-              aria-hidden="true"
-            ></i>
-          </EmptyState>
-        {:else}
-          {#if ctl.fileIssues.length || ctl.fileWarnings.length}{@render fileIssueList(
-              'file',
-            )}{/if}
-          {#each issueList as entry (entry.key)}
-            <div
-              class="e-head"
-              role="button"
-              tabindex="0"
-              onclick={() => ctl.navigateTo(entry.node)}
-              onkeydown={(e) => e.key === 'Enter' && ctl.navigateTo(entry.node)}
-            >
-              <EntityLabel
-                type={entry.node.type}
-                name={entityLabel(entry.node)}
-              />
-              <span class="e-counts">
-                {#if entry.errors.length + entry.linkErrors.length}<Badge
-                    variant="danger"
-                    >{entry.errors.length + entry.linkErrors.length}</Badge
-                  >{/if}
-                {#if entry.warnings.length + entry.linkWarnings.length}<Badge
-                    variant="warning"
-                    >{entry.warnings.length + entry.linkWarnings.length}</Badge
-                  >{/if}
-              </span>
-            </div>
-            {@render nodeIssues(
-              entry.node,
-              entry.errors,
-              entry.warnings,
-              entry.linkErrors,
-              entry.linkWarnings,
-              false,
-            )}
-          {/each}
-        {/if}
+      {:else if tab === 'validate'}
+        <ChecksPanel raw={ctl.docText} file={ctl.fileParam || ctl.repoFile}>
+          {@render objectIssues()}
+        </ChecksPanel>
       {:else if filter.trim()}
         {#each filteredNodes as node (keyOf(node))}
           {@render row(node)}
         {/each}
         {#if filteredNodes.length === 0}<EmptyState>
-            No objects match the filter.
+            No objects match the search.
           </EmptyState>{/if}
       {:else}
         {#each groups as [type, roots] (type)}
@@ -333,6 +274,55 @@
     </div>
   </div>
 </div>
+
+<!-- The Validate tab's schema and link issues, every flagged object in file
+     order. ChecksPanel places it between the repo checks and Submission. -->
+{#snippet objectIssues()}
+  <section class="object-issues" aria-labelledby="validate-objects">
+    <h3 class="section-label" id="validate-objects">Schema and links</h3>
+    {#if issueList.length === 0 && ctl.fileIssues.length === 0 && ctl.fileWarnings.length === 0}
+      <EmptyState>
+        No errors or warnings - every object is clean. <i
+          class="fa-sharp-duotone fa-regular fa-check"
+          aria-hidden="true"
+        ></i>
+      </EmptyState>
+    {:else}
+      {#if ctl.fileIssues.length || ctl.fileWarnings.length}{@render fileIssueList(
+          'file',
+        )}{/if}
+      {#each issueList as entry (entry.key)}
+        <div
+          class="e-head"
+          role="button"
+          tabindex="0"
+          onclick={() => ctl.navigateTo(entry.node)}
+          onkeydown={(e) => e.key === 'Enter' && ctl.navigateTo(entry.node)}
+        >
+          <EntityLabel type={entry.node.type} name={entityLabel(entry.node)} />
+          <span class="e-counts">
+            {#if entry.errors.length + entry.linkErrors.length}<Badge
+                variant="danger"
+                >{entry.errors.length + entry.linkErrors.length}</Badge
+              >{/if}
+            {#if entry.warnings.length + entry.linkWarnings.length}<Badge
+                variant="warning"
+                >{entry.warnings.length + entry.linkWarnings.length}</Badge
+              >{/if}
+          </span>
+        </div>
+        {@render nodeIssues(
+          entry.node,
+          entry.errors,
+          entry.warnings,
+          entry.linkErrors,
+          entry.linkWarnings,
+          false,
+        )}
+      {/each}
+    {/if}
+  </section>
+{/snippet}
 
 {#snippet fileIssueList(label: string)}
   <div class="e-head">
@@ -424,6 +414,7 @@
 {#snippet row(node: ParsedNode)}
   {@const b = issueCounts(node)}
   {@const li = linkFor(node)}
+  {@const inherits = inheritNote(node)}
   <div
     class="row"
     class:has-error={b.err || b.linkErr}
@@ -436,6 +427,14 @@
     onkeydown={(e) => e.key === 'Enter' && ctl.navigateTo(node)}
   >
     <EntityLabel type={node.type} name={entityLabel(node)} />
+    {#if inherits}<span
+        class="r-inherits"
+        role="img"
+        title={inherits}
+        aria-label={inherits}
+        ><i class="fa-sharp-duotone fa-regular fa-clone" aria-hidden="true"
+        ></i></span
+      >{/if}
     {#if pageOf(node)}<span class="r-page" title="Page {pageOf(node)}"
         >p{pageOf(node)}</span
       >{/if}
@@ -652,6 +651,12 @@
     color: var(--ok);
     font-size: var(--text-xs);
   }
+  .r-inherits {
+    flex-shrink: 0;
+    font-size: var(--hm-text-2xs);
+    color: var(--text-faint);
+    cursor: help;
+  }
   .r-page {
     flex-shrink: 0;
     font-size: var(--hm-text-2xs);
@@ -659,7 +664,17 @@
     color: var(--text-faint);
   }
 
-  /* Errors tab */
+  /* ── Outline - Validate Schema and Links ────────────────────────────────── */
+  .section-label {
+    margin: 0;
+    padding-block: 0.25rem;
+    padding-inline: 0.875rem;
+    font-size: var(--text-xs);
+    font-weight: normal;
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-wide);
+    color: var(--text-faint);
+  }
   .e-head {
     display: flex;
     align-items: center;
@@ -669,7 +684,7 @@
     margin-top: 0.25rem;
     border-top: 1px solid var(--border);
   }
-  .e-head:first-child {
+  .e-head:first-of-type {
     border-top: none;
     margin-top: 0;
   }

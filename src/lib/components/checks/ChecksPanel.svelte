@@ -5,18 +5,24 @@
   from ?file= when the Parser was opened from the Files view, and is editable
   for pasted content.
 
-  The totals lead; the file name and the repo folder the lint suggests close
-  the panel as a Submission section, since they say where the file goes
-  rather than what's wrong with it.
+  The repo checks lead, `children` (the Parser's schema and link issues)
+  follow, and the file name and the repo folder the lint suggests close the
+  panel as a Submission section, since they say where the file goes rather
+  than what's wrong with it. Children draw their own inline padding.
 -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { LintReport, Collision } from '#lib/engine/audit/index.ts';
   import { lintText } from '#lib/api/index.ts';
   import CheckIssueList from './CheckIssueList.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
 
-  let { raw, file = '' }: { raw: string; file?: string } = $props();
+  let {
+    raw,
+    file = '',
+    children,
+  }: { raw: string; file?: string; children?: Snippet } = $props();
 
   let name = $state('');
   $effect.pre(() => {
@@ -56,32 +62,48 @@
 </script>
 
 <div class="checks-panel">
-  {#if error}
-    <StatusText as="div" variant="error">Lint failed — {error}</StatusText>
-  {:else if result}
-    <h3 class="checks-heading">Homebrew repo checks</h3>
-    <div class="sum">
-      <StatusText variant={result.lint.totals.errors ? 'error' : 'ok'}
-        >{result.lint.totals.errors} CI
-        {result.lint.totals.errors === 1 ? 'failure' : 'failures'}</StatusText
-      >
-      ·
-      <StatusText variant={result.lint.totals.warnings ? 'warning' : 'default'}
-        >{result.lint.totals.warnings}
-        {result.lint.totals.warnings === 1 ? 'warning' : 'warnings'}</StatusText
-      >
-      ·
-      <StatusText variant={result.collisions.length ? 'error' : 'ok'}
-        >{result.collisions.length}
-        {result.collisions.length === 1
-          ? 'collision'
-          : 'collisions'}</StatusText
-      >
-    </div>
-    <CheckIssueList issues={listed} collisions={result.collisions} showFiles />
-  {/if}
+  <section class="checks-section" aria-labelledby="checks-repo">
+    <h3 class="checks-heading" id="checks-repo">Homebrew repo checks</h3>
+    {#if error}
+      <StatusText as="div" variant="error">Lint failed — {error}</StatusText>
+    {:else if result}
+      <div class="sum">
+        <StatusText variant={result.lint.totals.errors ? 'error' : 'ok'}
+          >{result.lint.totals.errors} CI
+          {result.lint.totals.errors === 1 ? 'failure' : 'failures'}</StatusText
+        >
+        ·
+        <StatusText
+          variant={result.lint.totals.warnings ? 'warning' : 'default'}
+          >{result.lint.totals.warnings}
+          {result.lint.totals.warnings === 1
+            ? 'warning'
+            : 'warnings'}</StatusText
+        >
+        ·
+        <StatusText variant={result.collisions.length ? 'error' : 'ok'}
+          >{result.collisions.length}
+          {result.collisions.length === 1
+            ? 'collision'
+            : 'collisions'}</StatusText
+        >
+      </div>
+      <CheckIssueList
+        issues={listed}
+        collisions={result.collisions}
+        showFiles
+      />
+    {:else}
+      <StatusText as="div">Checking…</StatusText>
+    {/if}
+  </section>
 
-  <section class="submission" aria-labelledby="checks-submission">
+  {@render children?.()}
+
+  <section
+    class="checks-section submission"
+    aria-labelledby="checks-submission"
+  >
     <h3 class="checks-heading" id="checks-submission">Submission</h3>
     <label class="fname">
       File name
@@ -98,11 +120,17 @@
 
 <style>
   .checks-panel {
-    padding: 0.5rem 0.875rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding-block: 0.5rem 1rem;
+    font-size: var(--text-xs);
+  }
+  .checks-section {
     display: flex;
     flex-direction: column;
     gap: 0.625rem;
-    font-size: var(--text-xs);
+    padding-inline: 0.875rem;
   }
   .fname {
     display: flex;
@@ -126,10 +154,6 @@
 
   /* ── Checks - Submission ────────────────────────────────────────────────── */
   .submission {
-    display: flex;
-    flex-direction: column;
-    gap: 0.625rem;
-    margin-block-start: 0.5rem;
     padding-block-start: 0.75rem;
     border-block-start: 1px solid var(--border);
   }
