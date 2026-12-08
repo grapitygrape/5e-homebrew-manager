@@ -12,6 +12,7 @@ import type { InstallBridgeStatus } from '#lib/api/settings.ts';
 import ReviewPanel from './ReviewPanel.svelte';
 import PublishPanel from './PublishPanel.svelte';
 import DeployScriptsPanel from './DeployScriptsPanel.svelte';
+import { RELEASE_BRIDGE_MANIFEST_URL } from '#lib/services/bridge-deploy.ts';
 
 const check = (
   id: string,
@@ -135,7 +136,6 @@ describe('DeployScriptsPanel', () => {
     expect(body).toContain('Out of date');
     expect(body).toContain('D:/FoundryLive, D:/FoundryDev');
     expect(body).toContain('>Deploy</button>');
-    expect(body).not.toContain('Copy manifest URL');
   });
 
   it('lists the manifest json link when no Foundry data folder is configured', () => {
@@ -157,8 +157,21 @@ describe('DeployScriptsPanel', () => {
     expect(body).toContain(
       'href="http://nas.local:5052/api/bridge/module.json"',
     );
-    expect(body).toContain('Copy manifest URL');
+    // Remote servers can't reach this app, so they get the release manifest.
+    expect(body).toContain('href="https://github.com/grapitygrape/5e-homebrew-manager/releases/latest/download/foundry-homebrew-bridge.json"');
+    expect(body).toContain('Any other Foundry server');
     expect(body).not.toContain('>Deploy</button>');
+  });
+
+  it('lists only the release manifest in the desktop app', () => {
+    const page = new DeployPage();
+    page.bridgeManifestUrl = RELEASE_BRIDGE_MANIFEST_URL;
+    page.bridgeStatuses = [];
+    const body = stripComments(
+      render(DeployScriptsPanel, { props: { page } }).body,
+    );
+    expect(body).toContain('href="https://github.com/grapitygrape/5e-homebrew-manager/releases/latest/download/foundry-homebrew-bridge.json"');
+    expect(body).not.toContain('Any other Foundry server');
   });
 
   it('lists the manifest json link when no Foundry installs are configured at all', () => {
@@ -171,7 +184,6 @@ describe('DeployScriptsPanel', () => {
     expect(body).toContain(
       'href="http://localhost:5052/api/bridge/module.json"',
     );
-    expect(body).toContain('Copy manifest URL');
     expect(body).not.toContain('>Deploy</button>');
   });
 

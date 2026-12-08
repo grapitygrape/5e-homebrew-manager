@@ -18,7 +18,7 @@
  * locations in Settings (persisted to hbm-config.json) or via the env vars.
  */
 import type { DataSourceConfig, SourceRef } from './source.ts';
-import { dirname } from '../fs/path.ts';
+import { dirname, join } from '../fs/path.ts';
 
 export const DEFAULT_CONFIG: DataSourceConfig = {
   data: { path: './data-sources/data' },
@@ -97,17 +97,40 @@ export type StoredConfig = Partial<DataSourceConfig> & {
   [key: string]: unknown;
 };
 
-/** Stored overrides on top of env/defaults. Node and the desktop shell share this. */
+const processEnv = (): EnvLike =>
+  typeof process !== 'undefined' ? process.env : {};
+
+/** Running in the Docker image, which sets HBM_CONTAINER=1. */
+export const isContainerEnv = (env: EnvLike = processEnv()): boolean =>
+  env.HBM_CONTAINER === '1';
+
+/**
+ * Docker's homebrew folder: the Tools checkout's homebrew/, which Prepare
+ * builds from and Publish mirrors. A folder anywhere else never goes live.
+ */
+export function containerHomebrewPath(stored: StoredConfig): string {
+  const tools = stored.sourceRepos?.tools?.path?.trim() || '/data/repos/5e';
+  return join(tools, 'homebrew');
+}
+
+/**
+ * Stored overrides on top of env/defaults. Node and the desktop shell share
+ * this. In Docker the homebrew folder is fixed, so an older stored one
+ * (/data/config/homebrew) is ignored.
+ */
 export function resolveStoredConfig(
   stored: StoredConfig,
   base: DataSourceConfig = loadConfig(),
+  env: EnvLike = processEnv(),
 ): DataSourceConfig {
   return {
     data: stored.data ?? base.data,
     schema: stored.schema ?? base.schema,
     // The guides ship with the app, so a folder stored by older versions is ignored.
     guides: base.guides,
-    homebrew: stored.homebrew ?? base.homebrew,
+    homebrew: isContainerEnv(env)
+      ? { path: containerHomebrewPath(stored) }
+      : (stored.homebrew ?? base.homebrew),
     partnered: stored.partnered ?? base.partnered ?? {},
   };
 }

@@ -14,6 +14,7 @@ import {
   cleanFoundryInstalls,
   foundryUrls,
   isAllUrls,
+  isContainerEnv,
   parseSourceInput,
   parseUrlList,
   trimBaseUrl,
@@ -59,6 +60,8 @@ export interface SettingsView {
   /** Each repo's URL and folder, as setup would start from. */
   repos: Record<SourceRepoId, SourceRepo>;
   setupCompleted: boolean;
+  /** Docker: homebrew is always the Tools checkout's homebrew/, so it isn't editable. */
+  homebrewFixed: boolean;
 }
 
 /**
@@ -114,6 +117,7 @@ export async function settingsView(): Promise<SettingsView> {
     allUrls: isAllUrls(config),
     repos: setupDraft().repos,
     setupCompleted: setupCompleted(),
+    homebrewFixed: isContainerEnv(),
   };
 }
 
@@ -157,18 +161,21 @@ export function settingsFromFields(
   fields: SettingsFields,
   current: AppSettings,
 ): {
-  cfg: Omit<DataSourceConfig, 'guides'>;
+  cfg: Omit<DataSourceConfig, 'guides' | 'homebrew'> & { homebrew?: SourceRef };
   app: AppSettings;
   sourceRepos?: SourceRepos;
 } {
   const field = (name: string) => String(fields[name] ?? '');
-  // No guides: they ship with the app rather than being a setting.
-  const cfg = {
+  // No guides: they ship with the app rather than being a setting. In Docker
+  // homebrew is fixed too, so the form has no field for it and a save skips it.
+  const cfg: Omit<DataSourceConfig, 'guides' | 'homebrew'> & {
+    homebrew?: SourceRef;
+  } = {
     data: parseSourceInput(field('data')),
     schema: parseSourceInput(field('schema')),
-    homebrew: parseSourceInput(field('homebrew')),
     partnered: parseSourceInput(field('partnered')),
   };
+  if (!isContainerEnv()) cfg.homebrew = parseSourceInput(field('homebrew'));
   const app: AppSettings = {
     toolsUrl: trimBaseUrl(field('toolsUrl')),
     foundryInstalls: installsFromFields(fields),

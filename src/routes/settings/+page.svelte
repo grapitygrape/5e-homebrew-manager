@@ -409,24 +409,37 @@
       {#each SOURCES as s (s.key)}
         {@const b = statusBadge(status[s.key])}
         <div class="src-row">
-          <label for={s.key}>{s.label}</label>
-          <div class="field">
-            <TextInput
-              id={s.key}
-              name={s.key}
-              bind:value={paths[s.key]}
-              placeholder="local path  or  https://… URL"
-              spellcheck="false"
-              autocomplete="off"
-            />
-            {@render browseButton(s.key)}
-            <Badge variant={b.variant}>{b.text}</Badge>
-          </div>
-          <p class="hint">
-            {s.hint}
-            {#if status[s.key].resolved}· <code>{status[s.key].resolved}</code
-              >{/if}
-          </p>
+          {#if s.key === 'homebrew' && data.homebrewFixed}
+            <!-- Docker: always the Tools checkout's homebrew/, where Prepare builds from. -->
+            <h3 class="list-head" id={s.key}>{s.label}</h3>
+            <div class="field">
+              <code>{paths.homebrew}</code>
+              <Badge variant={b.variant}>{b.text}</Badge>
+            </div>
+            <p class="hint">
+              The Tools source repo's <code>homebrew/</code> folder.
+              Prepare builds the site from it, so it can't be moved here.
+            </p>
+          {:else}
+            <label for={s.key}>{s.label}</label>
+            <div class="field">
+              <TextInput
+                id={s.key}
+                name={s.key}
+                bind:value={paths[s.key]}
+                placeholder="local path  or  https://… URL"
+                spellcheck="false"
+                autocomplete="off"
+              />
+              {@render browseButton(s.key)}
+              <Badge variant={b.variant}>{b.text}</Badge>
+            </div>
+            <p class="hint">
+              {s.hint}
+              {#if status[s.key].resolved}· <code>{status[s.key].resolved}</code
+                >{/if}
+            </p>
+          {/if}
         </div>
       {/each}
     </Panel>

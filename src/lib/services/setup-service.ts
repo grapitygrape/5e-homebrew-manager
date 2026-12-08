@@ -16,6 +16,7 @@ import {
   commonParent,
   derivedSources,
   flatRepoFolders,
+  isContainerEnv,
   isDownloaded,
   legacyRepoPaths,
   siteHomebrewFolders,
@@ -42,12 +43,6 @@ export function setupCompleted(): boolean {
   return !!configProvider().stored().setup?.completedAt;
 }
 
-function isContainerRuntime(): boolean {
-  return (
-    typeof process !== 'undefined' && process.env?.HBM_CONTAINER === '1'
-  );
-}
-
 const CONTAINER_REPO_PATHS = flatRepoFolders('/data/repos');
 
 /**
@@ -67,7 +62,7 @@ function chosenSources(cfg: DataSourceConfig): DataSourceConfig {
 export function setupDraft(): SetupDraft {
   const provider = configProvider();
   const stored = provider.stored().sourceRepos;
-  const isContainer = isContainerRuntime();
+  const isContainer = isContainerEnv();
   const legacy = legacyRepoPaths(chosenSources(provider.effectiveConfig()));
   const repos = {} as Record<SourceRepoId, SourceRepo>;
   for (const info of SOURCE_REPOS) {

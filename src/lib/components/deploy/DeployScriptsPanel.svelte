@@ -20,6 +20,7 @@
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
   import type { DeployScriptKind } from '#lib/tauri-bridge.ts';
   import type { DeployPage } from '#lib/state/deploy-page.svelte.ts';
+  import { RELEASE_BRIDGE_MANIFEST_URL } from '#lib/services/bridge-deploy.ts';
 
   let { page }: { page: DeployPage } = $props();
 
@@ -29,20 +30,38 @@
     { value: 'node', label: 'Node (.mjs)' },
   ];
 
-  let copiedManifest = $state(false);
+  let copiedManifest = $state<string | null>(null);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   $effect(() => () => clearTimeout(copyTimer));
 
-  function copyManifestUrl() {
-    void navigator.clipboard?.writeText(page.bridgeManifestUrl).then(() => {
-      copiedManifest = true;
+  function copyManifestUrl(url: string) {
+    void navigator.clipboard?.writeText(url).then(() => {
+      copiedManifest = url;
       clearTimeout(copyTimer);
       copyTimer = setTimeout(() => {
-        copiedManifest = false;
+        copiedManifest = null;
       }, 2000);
     });
   }
+
+  // This app's own manifest only reaches Foundry on the same network; any
+  // other server installs from the GitHub release. The desktop app already
+  // resolves to the release, so it lists just that one.
+  const manifests = $derived(
+    page.bridgeManifestUrl === RELEASE_BRIDGE_MANIFEST_URL
+      ? [{ label: 'Manifest URL', url: RELEASE_BRIDGE_MANIFEST_URL }]
+      : [
+          {
+            label: 'Foundry on this machine or network',
+            url: page.bridgeManifestUrl,
+          },
+          {
+            label: 'Any other Foundry server',
+            url: RELEASE_BRIDGE_MANIFEST_URL,
+          },
+        ],
+  );
 
   const bridgeBadge = $derived.by(() => {
     const configured = page.bridgeConfiguredInstalls;
@@ -79,6 +98,22 @@
     page.bridgeUnconfiguredInstalls.flatMap((s) => s.urls).filter(Boolean),
   );
 </script>
+
+{#snippet manifestList()}
+  <ul class="manifest-list">
+    {#each manifests as m (m.url)}
+      <li>
+        <span class="manifest-label">{m.label}:</span>
+        <a class="manifest-link" href={m.url} target="_blank" rel="noreferrer"
+          ><code>{m.url}</code></a
+        >
+        <Button size="small" variant="text" onclick={() => copyManifestUrl(m.url)}>
+          {copiedManifest === m.url ? 'Copied' : 'Copy'}
+        </Button>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
 
 <section class="deploy-options" aria-labelledby="deploy-options-title">
   <div class="deploy-options-head">
@@ -160,21 +195,13 @@
           <StatusText as="p" variant="error">{problem}</StatusText>
         {/each}
         {#if page.bridgeUnconfiguredInstalls.length}
-          <p class="manifest-note">
+          <p>
             For Foundry {unconfiguredSiteUrls.length
               ? `sites without a data folder (${unconfiguredSiteUrls.join(', ')})`
-              : 'sites without a data folder'}, install or update using the
+              : 'sites without a data folder'}, install or update from a
             manifest URL:
-            <a
-              class="manifest-link"
-              href={page.bridgeManifestUrl}
-              target="_blank"
-              rel="noreferrer"><code>{page.bridgeManifestUrl}</code></a
-            >
-            <Button size="small" variant="text" onclick={copyManifestUrl}>
-              {copiedManifest ? 'Copied' : 'Copy'}
-            </Button>
           </p>
+          {@render manifestList()}
         {/if}
         {#if page.bridgeNote}
           <StatusText as="p" variant={page.bridgeNote.ok ? 'ok' : 'error'}>
@@ -185,17 +212,10 @@
         <p>
           No Foundry data folder is configured in
           <a href="/settings#foundry-installs">Settings → Foundry installs</a>.
-          Install or update <code>foundry-homebrew-bridge</code> in Foundry VTT using
-          the manifest URL:
+          Install or update <code>foundry-homebrew-bridge</code> in Foundry VTT
+          from a manifest URL:
         </p>
-        <p class="manifest-note">
-          <a
-            class="manifest-link"
-            href={page.bridgeManifestUrl}
-            target="_blank"
-            rel="noreferrer"><code>{page.bridgeManifestUrl}</code></a
-          >
-        </p>
+        {@render manifestList()}
       {/if}
     </div>
     {#if page.bridgeLoadError}
@@ -208,10 +228,6 @@
         onclick={page.deployBridge}
       >
         {page.bridgeDeploying ? 'Deploying…' : 'Deploy'}
-      </Button>
-    {:else}
-      <Button onclick={copyManifestUrl}>
-        {copiedManifest ? 'Copied' : 'Copy manifest URL'}
       </Button>
     {/if}
   </RowCard>
@@ -347,8 +363,22 @@
     }
   }
 
-  .manifest-note {
-    overflow-wrap: anywhere;
+  /* ── Deploy - Bridge Manifests ──────────────────────────────────────────── */
+  .manifest-list {
+    display: grid;
+    gap: var(--space-1);
+    margin-block: var(--space-1) 0;
+    padding: 0;
+    list-style: none;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-1) var(--space-2);
+    }
 
     code {
       font-size: var(--text-xs);
