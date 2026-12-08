@@ -48,19 +48,19 @@ describe('ParserToolbar', () => {
     expect(body).toContain('Discard changes');
     expect(body).toContain('Deploy');
     // An open file isn't replaced by a new source.
-    expect(body).not.toContain('New source');
+    expect(body).not.toContain('New homebrew source');
   });
 
   it('offers New source on the bare Builder only', () => {
     const bare = new ParserController({ file: '', repo: '' });
     const body = render(ParserToolbar, { props: { ctl: bare } }).body;
-    expect(body).toContain('New source');
+    expect(body).toContain('New homebrew source');
     expect(body).not.toContain('Discard changes');
 
     const fromRepo = new ParserController({ file: '', repo: 'creature/A; B.json' });
     expect(
       render(ParserToolbar, { props: { ctl: fromRepo } }).body,
-    ).not.toContain('New source');
+    ).not.toContain('New homebrew source');
   });
 
   it('offers to create the file for a new source, without New source again', () => {
@@ -70,7 +70,7 @@ describe('ParserToolbar', () => {
     const body = render(ParserToolbar, { props: { ctl } }).body;
     expect(body).toContain('Save changes');
     expect(body).toContain('Create the file in the homebrew folder');
-    expect(body).not.toContain('New source');
+    expect(body).not.toContain('New homebrew source');
   });
 
   it('notes a working-folder file that came from the homebrew repo', () => {

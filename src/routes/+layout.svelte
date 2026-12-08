@@ -77,7 +77,7 @@
     { href: '/shops', label: 'Shops and Prices', icon: 'fa-store' },
     {
       href: '/parser',
-      label: 'Homebrew Builder',
+      label: 'Homebrew File Builder',
       icon: 'fa-brackets-curly',
       divider: true,
     },

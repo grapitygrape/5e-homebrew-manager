@@ -248,7 +248,7 @@ See [`foundry-homebrew-bridge/README.md`](foundry-homebrew-bridge/README.md) for
 | **Shops & Item Prices** | Manage custom item pricing and build shop lists to send to Foundry or embed in the site.       |
 | **Conversion Guides**   | How to write each kind of homebrew entry, with a paste-to-check validator.                     |
 | **Schema Reference**    | Every homebrew type's properties, generated from the schema, with a validator.                 |
-| **Homebrew Builder**    | A JSON editor with a live outline, schema errors, and link checks for one file.                |
+| **Homebrew File Builder**    | A JSON editor with a live outline, schema errors, and link checks for one file.                |
 | **Customize Site**      | Turn bundled site customizations and Reskin on/off and apply them directly to your local site. |
 | **Deploy Site**         | Build the next version of the site, review checks, preview on `:5050`, and publish to `:8080`. |
 | **Source Data**         | Repo versions, supported-version status, updates, and version locking.                         |

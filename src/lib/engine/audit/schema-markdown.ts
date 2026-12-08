@@ -30,7 +30,11 @@ export function renderTypeSchemaMarkdown(
   schemaVersion?: string | null,
 ): string {
   const props = [...schema.properties].sort((a, b) =>
-    a.required !== b.required ? (a.required ? -1 : 1) : asciiCmp(a.name, b.name),
+    a.required !== b.required
+      ? a.required
+        ? -1
+        : 1
+      : asciiCmp(a.name, b.name),
   );
   const required = props.filter((p) => p.required).map((p) => p.name);
   const version = schemaVersion?.trim().replace(/^v/i, '') || '';

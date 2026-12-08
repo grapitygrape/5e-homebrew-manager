@@ -3,7 +3,7 @@
  * and deterministic content hashing for published conversion guides.
  *
  * INTENT
- *   The Add content prompt wants URLs a web chat model can fetch. Guides and
+ *   The Homebrew wizard prompt wants URLs a web chat model can fetch. Guides and
  *   Schema Reference pages resolve independently along the fallback chain:
  *     1. Live site copy (`${toolsUrl}/hbm-guides/`), verified via manifest.json
  *        against the local guides hash and active schema version.
@@ -133,7 +133,7 @@ function fnvUpdate(hash: bigint, bytes: Uint8Array): bigint {
 }
 
 function fnvByte(hash: bigint, byte: number): bigint {
-  return (((hash ^ BigInt(byte)) * FNV_PRIME) & FNV_MASK);
+  return ((hash ^ BigInt(byte)) * FNV_PRIME) & FNV_MASK;
 }
 
 /** True when any slash-separated segment starts with `.` (hidden file/folder). */
@@ -286,7 +286,9 @@ export function isPublicSiteUrl(url: string): boolean {
 export function githubOwnerRepo(url: string): string | null {
   const trimmed = url.trim();
   if (!trimmed) return null;
-  const ssh = trimmed.match(/^git@github\.com:([^/]+)\/([^/]+?)(?:\.git)?\/?$/i);
+  const ssh = trimmed.match(
+    /^git@github\.com:([^/]+)\/([^/]+?)(?:\.git)?\/?$/i,
+  );
   if (ssh) return `${ssh[1]}/${ssh[2]}`;
   try {
     const parsed = new URL(trimmed);
@@ -309,7 +311,7 @@ function trimSlash(url: string): string {
 }
 
 /**
- * Resolve guide and schema sources independently for the Add content prompt.
+ * Resolve guide and schema sources independently for the Homebrew wizard prompt.
  * Never links a stale or unverified published copy, and only uses GitHub for
  * guides when the local guides folder matches the bundled release.
  */

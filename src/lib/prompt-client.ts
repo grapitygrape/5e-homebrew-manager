@@ -5,7 +5,7 @@
  *
  * Shared by the Files cards and the Parser. The calls go through lib/api, so
  * they run in the desktop webview or against the dev server alike. Folder
- * paths come from Settings, resolved to absolute; Add content also checks
+ * paths come from Settings, resolved to absolute; the Homebrew wizard also checks
  * whether the live site's `/hbm-guides/manifest.json` matches the local guides
  * and falls back to GitHub release copies or ask-for-files.
  */
@@ -142,7 +142,7 @@ export async function folderPaths(): Promise<ConvertPromptPaths> {
 
 /**
  * Resolve folder paths plus the published/GitHub/ask guide and schema sources
- * for the Add content prompt.
+ * for the Homebrew wizard prompt.
  */
 export async function publishedLocations(
   schemaVersion: string | null,
