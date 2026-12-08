@@ -1,7 +1,8 @@
 <!--
   Setup — four-step first-run walkthrough (Repos, Folders, Download, Deployment).
   A first run opens on SetupStart, which can deploy with the defaults instead;
-  Back from the first step returns there.
+  Back from the first step returns there. A rerun from Settings shows Cancel
+  in place of Back, which returns to Settings without saving.
   State and actions live in `state/setup-page.svelte.ts`. Nothing is saved until
   Finish; downloads in step 3 run as you go, and portable copies can import an
   existing installed setup via SetupImportBanner.
@@ -83,13 +84,24 @@
         <div class="setup-card-head">
           <h2>{SETUP_CARD_TITLES[page.step]}</h2>
           <div class="setup-nav">
-            <Button
-              variant="text"
-              disabled={!page.canGoBack}
-              onclick={page.back}
-            >
-              Back
-            </Button>
+            <!-- A rerun has the step list for going back, so this closes it. -->
+            {#if page.completed}
+              <Button
+                variant="text"
+                disabled={page.syncing || page.finishing}
+                onclick={page.cancel}
+              >
+                Cancel
+              </Button>
+            {:else}
+              <Button
+                variant="text"
+                disabled={!page.canGoBack}
+                onclick={page.back}
+              >
+                Back
+              </Button>
+            {/if}
             {#if page.step < SETUP_STEPS.length - 1}
               <Button
                 variant="primary"

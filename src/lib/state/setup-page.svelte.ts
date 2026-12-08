@@ -169,6 +169,11 @@ export class SetupPage {
     else this.customizing = false;
   };
 
+  /** A rerun from Settings leaves without saving; the draft is discarded. */
+  cancel = (): void => {
+    void goto('/settings');
+  };
+
   /** Whether the step indicator can jump to step `i`; same gates as Back/Next. */
   canGoTo(i: number): boolean {
     if (i === this.step || this.syncing) return false;
