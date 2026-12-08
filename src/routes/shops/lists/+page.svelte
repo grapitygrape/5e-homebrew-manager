@@ -17,6 +17,7 @@
   import TextInput from '#lib/ui/TextInput.svelte';
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
+  import ListItem from '#lib/ui/ListItem.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import { formatNumber, plural } from '#lib/util.ts';
   import { formatValue, itemTypeLabel } from '#lib/engine/index.ts';
@@ -350,20 +351,20 @@
           <Button type="submit" disabled={busy || !newName.trim()}>Add</Button>
         </form>
         {#each shops as s (s.file)}
-          <button
-            type="button"
-            class="lists-shop"
-            aria-current={s.file === openFile ? 'true' : undefined}
+          <ListItem
+            current={s.file === openFile}
             title={s.error ?? s.file}
             onclick={() => void open(s.file)}
           >
-            <span class="lists-shop-name">{s.name}</span>
-            {#if s.error}
-              <StatusText variant="warning">Unreadable</StatusText>
-            {:else}
-              <span class="lists-shop-count">{formatNumber(s.count)}</span>
-            {/if}
-          </button>
+            {s.name}
+            {#snippet meta()}
+              {#if s.error}
+                <StatusText variant="warning">Unreadable</StatusText>
+              {:else}
+                {formatNumber(s.count)}
+              {/if}
+            {/snippet}
+          </ListItem>
         {:else}
           <p class="lists-side-empty">No shops yet.</p>
         {/each}
@@ -583,46 +584,6 @@
       flex: 1;
       min-inline-size: 0;
     }
-  }
-
-  .lists-shop {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding-block: 0.375rem;
-    padding-inline: 0.625rem;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-muted);
-    font: inherit;
-    font-size: var(--text-sm);
-    text-align: start;
-    cursor: pointer;
-
-    &:hover {
-      background: var(--bg-hover);
-      color: var(--text-main);
-    }
-
-    /* Same as the current page in the app sidebar. */
-    &[aria-current='true'] {
-      background: var(--panel-bg);
-      color: var(--text-main);
-      box-shadow: var(--panel-lip);
-    }
-  }
-
-  .lists-shop-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* A step below the names, which are muted now until picked. */
-  .lists-shop-count {
-    color: var(--text-faint);
   }
 
   .lists-side-empty {
