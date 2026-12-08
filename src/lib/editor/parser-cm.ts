@@ -9,11 +9,14 @@
 import {
   EditorView,
   Decoration,
+  ViewPlugin,
   hoverTooltip,
   type DecorationSet,
+  type ViewUpdate,
 } from '@codemirror/view';
 import {
   EditorState,
+  Prec,
   StateField,
   StateEffect,
   type Extension,
@@ -125,17 +128,79 @@ export function linkHover(marks: () => MarkRange[]): Extension {
 
 // --- theme ------------------------------------------------------------------
 
-export const parserTheme = EditorView.theme({
-  '&': { height: '100%' },
+// The text sits in a dark well card and the gutter stays out on the page. The
+// gutter lives inside CodeMirror's scroller, so the card is a layer behind the
+// editor that starts where the gutter ends (--gutter-width, kept by the plugin).
+const editorCard = EditorView.theme({
+  '&': {
+    height: '100%',
+    paddingBlock: '0.375rem',
+    paddingInlineEnd: '0.25rem',
+    isolation: 'isolate',
+  },
+  '&.cm-editor': { backgroundColor: 'transparent' },
+  '&::before': {
+    content: '""',
+    position: 'absolute',
+    insetBlock: '0',
+    insetInlineStart: 'var(--gutter-width, 0px)',
+    insetInlineEnd: '0',
+    zIndex: '-1',
+    backgroundColor: 'var(--bg-field)',
+    border: '1px solid var(--border-strong)',
+    borderRadius: 'var(--radius)',
+  },
+  // The card's border marks focus; CodeMirror's dotted outline would also
+  // box the gutter.
+  '&.cm-focused': { outline: 'none' },
+  '&.cm-focused::before': {
+    borderColor: 'color-mix(in oklab, var(--gold) 40%, transparent)',
+  },
   '.cm-scroller': {
     fontFamily: 'var(--font-mono)',
     overflow: 'auto',
   },
-  '&.cm-editor': { backgroundColor: 'var(--bg-sidebar)' },
+  '.cm-content': { paddingBlock: '0.375rem' },
+  '.cm-line': { paddingInline: '0.75rem 0.5rem' },
   '.cm-gutters': {
-    backgroundColor: 'var(--bg-sidebar)',
-    borderRight: '1px solid var(--border)',
+    backgroundColor: 'transparent',
+    border: 'none',
+    paddingInlineEnd: '0.375rem',
   },
+  // A filled block looks stray on the bare page, so the active line's number
+  // brightens instead.
+  '.cm-activeLineGutter': {
+    backgroundColor: 'transparent',
+    color: 'var(--text-main)',
+  },
+});
+
+const gutterWidth = ViewPlugin.fromClass(
+  class {
+    #width = -1;
+    view: EditorView;
+    constructor(view: EditorView) {
+      this.view = view;
+      this.measure();
+    }
+    update(u: ViewUpdate): void {
+      if (u.geometryChanged || u.docChanged) this.measure();
+    }
+    measure(): void {
+      this.view.requestMeasure({
+        read: (view) =>
+          view.dom.querySelector<HTMLElement>('.cm-gutters')?.offsetWidth ?? 0,
+        write: (width, view) => {
+          if (width === this.#width) return;
+          this.#width = width;
+          view.dom.style.setProperty('--gutter-width', `${width}px`);
+        },
+      });
+    }
+  },
+);
+
+const editorChrome = EditorView.theme({
   // basicSetup's fold markers are the glyphs ⌄ and ›, which sit low in the
   // mono font. Hide the glyph and draw a bordered chevron centred on the line.
   // CodeMirror titles the open marker "Fold line" and the closed one "Unfold line".
@@ -162,6 +227,15 @@ export const parserTheme = EditorView.theme({
     transform: 'translateX(-25%) rotate(-45deg)',
   },
 });
+
+// CodeMirror ranks themes by extension order, so oneDark (listed first) would
+// win every rule it shares with these at equal specificity, like the gutter's
+// background. High precedence puts this theme above it.
+export const parserTheme: Extension = Prec.high([
+  editorCard,
+  gutterWidth,
+  editorChrome,
+]);
 
 // --- decoration ranges from parse results -------------------------------------
 
