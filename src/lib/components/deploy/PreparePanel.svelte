@@ -12,6 +12,7 @@
   import type { DeployProgress } from '#lib/services/deploy-progress.ts';
   import { dateOf, type DeployPage } from '#lib/state/deploy-page.svelte.ts';
   import StepStatus, { STEP_LABELS } from './StepStatus.svelte';
+  import RunLog from './RunLog.svelte';
 
   let { page }: { page: DeployPage } = $props();
 
@@ -106,4 +107,5 @@
       {/if}
     </span>
   </div>
+  <RunLog {page} place="prepare" />
 </Panel>

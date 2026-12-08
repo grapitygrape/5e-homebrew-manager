@@ -1,14 +1,19 @@
 <!--
-  RunLog - the Deploy view's Output panel: the live log of the current (or
-  last) pipeline run, fed by the "pipeline-event" stream through deploy-run.
-  Keeps the newest line in view while a run streams in.
+  RunLog - the live log of the current (or last) pipeline run, fed by the
+  "pipeline-event" stream through deploy-run. Each Deploy section that starts
+  runs places one at its foot; only the one matching the run's `logPlace`
+  shows, so the output sits under the button that started it. Keeps the
+  newest line in view while a run streams in.
 -->
 <script lang="ts">
-  import Panel from '#lib/ui/Panel.svelte';
-  import PanelHead from '#lib/ui/PanelHead.svelte';
+  import type { LogPlace } from '#lib/state/deploy-run.svelte.ts';
   import type { DeployPage } from '#lib/state/deploy-page.svelte.ts';
 
-  let { page }: { page: DeployPage } = $props();
+  let { page, place }: { page: DeployPage; place: LogPlace } = $props();
+
+  const shown = $derived(
+    page.logPlace === place && (!!page.busy || page.logs.length > 0),
+  );
 
   // Keep the newest log line in view while a run streams in.
   $effect(() => {
@@ -17,11 +22,14 @@
   });
 </script>
 
-<Panel>
-  <PanelHead>
-    <h2>Prepare the build - Progress output</h2>
-  </PanelHead>
-  <div class="log-console" bind:this={page.logEl} role="log" aria-live="polite">
+{#if shown}
+  <div
+    class="log-console"
+    bind:this={page.logEl}
+    role="log"
+    aria-live="polite"
+    aria-label="Run output"
+  >
     {#if !page.logs.length}
       <span class="log-empty">Run output shows up here.</span>
     {/if}
@@ -32,12 +40,13 @@
       </div>
     {/each}
   </div>
-</Panel>
+{/if}
 
 <style>
   /* ── Output - Log Console ───────────────────────────────────────────────── */
   .log-console {
     block-size: 18rem;
+    margin-block-start: var(--space-3);
     padding: var(--space-3);
     overflow-y: auto;
     border: 1px solid var(--border);

@@ -83,12 +83,13 @@ export class DeployPage {
   // The run, its log and step ticks live in deploy-run so they outlast the page.
   busy = $derived(deployRun.busy);
   logs = $derived(deployRun.logs);
+  logPlace = $derived(deployRun.logPlace);
   prepareProgress = $derived(deployRun.prepareProgress);
   publishProgress = $derived(deployRun.publishProgress);
   // This page's own messages; the last run's result shows when there's none.
   banner = $state<BannerState | null>(null);
   shownBanner = $derived(this.banner ?? deployRun.banner);
-  /** The Output log, scrolled into view when a run starts. Set by RunLog. */
+  /** The run's log, scrolled into view when a run starts. Set by RunLog. */
   logEl = $state<HTMLElement | null>(null);
   // Publishing pushes the site out, so those buttons take a second click.
   armed = $state<string | null>(null);
@@ -332,7 +333,7 @@ export class DeployPage {
     keepLog = false,
   ): Promise<PipelineSummary | null> => {
     this.banner = null;
-    // Other runs start from further down the page, below the output.
+    // The log opens in the card that started the run; bring it into view.
     tick().then(() => this.logEl?.scrollIntoView({ block: 'nearest' }));
     const summary = await startPipelineRun({
       action,
