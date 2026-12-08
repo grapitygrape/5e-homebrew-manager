@@ -119,6 +119,31 @@ export const pageOf = (n: ParsedNode): string => {
   return typeof p === 'number' || (typeof p === 'string' && p) ? String(p) : '';
 };
 
+// What the site builds an object from (`_copy` with its `_mod` and
+// `_templates`, and `_versions`), one line each for the outline's tooltip.
+// Empty when the object uses none of them.
+export const inheritNote = (n: ParsedNode): string => {
+  const e = n.entity;
+  const lines: string[] = [];
+  const named = (r: unknown): string => {
+    const o = (r ?? {}) as Record<string, unknown>;
+    return `${String(o.name ?? '(unnamed)')}${o.source ? ` (${String(o.source)})` : ''}`;
+  };
+  if (e._copy && typeof e._copy === 'object') {
+    const copy = e._copy as Record<string, unknown>;
+    lines.push(`Copies ${named(copy)}`);
+    if (copy._mod && typeof copy._mod === 'object')
+      lines.push(`Changes ${Object.keys(copy._mod).join(', ')}`);
+    if (Array.isArray(copy._templates) && copy._templates.length)
+      lines.push(`Applies ${copy._templates.map(named).join(', ')}`);
+  }
+  if (Array.isArray(e._versions) && e._versions.length)
+    lines.push(
+      `${e._versions.length} ${e._versions.length === 1 ? 'version' : 'versions'}`,
+    );
+  return lines.join('\n');
+};
+
 // `entries[0].type` + `Unknown type "lst".` → HTML with names in <code>.
 const issueHtml = (path: string, message: string): string => {
   const msg = escapeHtml(message).replace(
@@ -152,7 +177,7 @@ export class ParserController {
   parsed = $state<ParsedHomebrew | null>(null);
   parseError = $state('');
   activeKey = $state('');
-  /** The last successfully parsed document + its text (Resolved / Checks tabs). */
+  /** The last successfully parsed document + its text (Validate tab, Copy fixes). */
   docRecord = $state.raw<Record<string, unknown> | null>(null);
   docText = $state('');
   /** Link issues per node key — reassigned whole after each /api/validate response. */
