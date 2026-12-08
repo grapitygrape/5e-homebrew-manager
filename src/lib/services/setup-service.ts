@@ -126,10 +126,9 @@ export async function completeSetup(
   }
   const siteDeployFolders = cleanList(draft.siteDeployFolders);
   const siteHomebrew = siteHomebrewFolders(siteDeployFolders);
+  // homebrew stays the 5e checkout's homebrew/, even in Docker: Prepare builds
+  // and Publish mirrors that folder, so brews kept anywhere else never go live.
   const derived = derivedSources(sourceRepos);
-  if (isContainerRuntime() && !provider.stored().homebrew?.path) {
-    derived.homebrew = { path: '/data/config/homebrew' };
-  }
   await provider.save(
     derived,
     {

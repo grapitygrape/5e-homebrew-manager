@@ -18,7 +18,6 @@ mkdir -p \
   /data/config/scripts \
   /data/config/content \
   /data/config/content/shops \
-  /data/config/homebrew \
   /data/repos \
   /data/site
 

@@ -11,12 +11,14 @@ const getFoundryStatus = vi.fn<(signal?: AbortSignal) => Promise<FoundryStatus>>
 const getSupersessions = vi.fn();
 const sendRulesToFoundry = vi.fn();
 const sendNeptuniumSettings = vi.fn();
+const pingFoundry = vi.fn();
 
 vi.mock('#lib/api/index.ts', () => ({
   getFoundryStatus,
   getSupersessions,
   sendRulesToFoundry,
   sendNeptuniumSettings,
+  pingFoundry,
 }));
 
 const {
@@ -26,6 +28,7 @@ const {
   resetFoundryState,
   resyncRules,
   startFoundryBridge,
+  testFoundryConnection,
 } = await import('./foundry.svelte.ts');
 
 function makeClient(overrides: Partial<BridgeClientInfo> = {}): BridgeClientInfo {
@@ -252,5 +255,45 @@ describe('foundry store', () => {
     expect(sendNeptuniumSettings).toHaveBeenLastCalledWith('c-nep-2');
 
     warn.mockRestore();
+  });
+});
+
+describe('testFoundryConnection', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    pingFoundry.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('polls now and pings the world connected from the URL', async () => {
+    getFoundryStatus.mockResolvedValueOnce(makeStatus([makeClient()]));
+    const verdict = await testFoundryConnection(['http://localhost:30000/game']);
+    expect(getFoundryStatus).toHaveBeenCalled();
+    expect(pingFoundry).toHaveBeenCalledWith('client-1');
+    expect(verdict.tone).toBe('ok');
+    expect(foundry.status.clients).toHaveLength(1);
+  });
+
+  it('reports a connected world that does not answer the ping', async () => {
+    getFoundryStatus.mockResolvedValueOnce(makeStatus([makeClient()]));
+    pingFoundry.mockRejectedValueOnce(new Error('timed out'));
+    const verdict = await testFoundryConnection(['http://localhost:30000']);
+    expect(verdict.tone).toBe('warning');
+    expect(verdict.text).toContain('timed out');
+  });
+
+  it('probes Foundry when no world is connected from the URL', async () => {
+    getFoundryStatus.mockResolvedValueOnce({
+      ...makeStatus(),
+      allowedOrigins: ['http://foundry.lan:30000'],
+    });
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', fetchMock);
+    const verdict = await testFoundryConnection(['http://foundry.lan:30000']);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://foundry.lan:30000',
+      expect.objectContaining({ mode: 'no-cors' }),
+    );
+    expect(pingFoundry).not.toHaveBeenCalled();
+    expect(verdict.tone).toBe('error');
   });
 });

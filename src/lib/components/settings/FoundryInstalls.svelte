@@ -16,6 +16,7 @@
   import type { FoundryStatus } from '#lib/api/index.ts';
   import type { FoundryInstall } from '#lib/data/index.ts';
   import type { SeenWorld } from '#lib/state/bridge-seen.svelte.ts';
+  import { toOrigin } from '#lib/engine/foundry/connection-test.ts';
 
   /**
    * An install loaded with URLs and no data folder shows as "Data path
@@ -42,16 +43,6 @@
     | { state: 'refused'; world: string }
     | { state: 'seen'; world: string; moduleVersion: string; at: number }
     | { state: 'unseen' };
-
-  /** Same rule as the bridge allowlist: scheme, host and port only. */
-  function toOrigin(url: string): string | null {
-    try {
-      const origin = new URL(url.trim()).origin;
-      return origin === 'null' ? null : origin;
-    } catch {
-      return null;
-    }
-  }
 
   /**
    * An install added by manifest has no folder to check, so the bridge
@@ -93,7 +84,8 @@
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
   import { pickFolderDialog } from '#lib/tauri-bridge.ts';
-  import { foundry } from '#lib/state/foundry.svelte.ts';
+  import { foundry, testFoundryConnection } from '#lib/state/foundry.svelte.ts';
+  import type { ConnectionVerdict } from '#lib/engine/foundry/connection-test.ts';
   import { bridgeSeen } from '#lib/state/bridge-seen.svelte.ts';
   import type {
     BridgeDeployStatus,
@@ -141,6 +133,8 @@
   let unavailable = $state<boolean[]>(initialUnavailable());
   let stashedPaths = $state<string[]>(initialStashed());
   let copiedIndex = $state<number | null>(null);
+  /** Test connection per row: true while running, then its verdict. */
+  let tests = $state<Record<number, true | ConnectionVerdict>>({});
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   const seenFormat = new Intl.DateTimeFormat(undefined, {
@@ -164,6 +158,7 @@
     unavailable = current.map(isInitiallyUnavailable);
     stashedPaths = current.map(() => '');
     copiedIndex = null;
+    tests = {};
   });
 
   // Statuses are for saved folders, so an edited or empty folder has none.
@@ -187,6 +182,17 @@
     unavailable = unavailable.filter((_, i) => i !== index);
     stashedPaths = stashedPaths.filter((_, i) => i !== index);
     copiedIndex = null;
+    // Results are kept by row number, which the removal just shifted.
+    tests = {};
+  }
+
+  async function testConnection(index: number) {
+    tests[index] = true;
+    try {
+      tests[index] = await testFoundryConnection(installs[index].urls);
+    } catch (e) {
+      tests[index] = { tone: 'error', text: (e as Error).message };
+    }
   }
 
   function setUnavailable(index: number, checked: boolean) {
@@ -213,6 +219,7 @@
   }
 
   function setUrl(installIndex: number, urlIndex: number, value: string) {
+    delete tests[installIndex];
     const urls = installs[installIndex].urls;
     installs[installIndex].urls =
       urlIndex === urls.length
@@ -221,6 +228,7 @@
   }
 
   function removeUrl(installIndex: number, urlIndex: number) {
+    delete tests[installIndex];
     installs[installIndex].urls = installs[installIndex].urls.filter(
       (_, j) => j !== urlIndex,
     );
@@ -242,6 +250,8 @@
     {@const status = isUnavailable ? null : statusFor(install)}
     {@const note = dataPath ? notes[dataPath] : undefined}
     {@const urlRows = [...install.urls, '']}
+    {@const test = tests[i]}
+    {@const hasUrl = install.urls.some((u) => u.trim() !== '')}
     <div class="foundry-install">
       <input
         type="hidden"
@@ -418,6 +428,26 @@
           <p class="foundry-install-hint">{status.message}</p>
         {/if}
       {/if}
+
+      <div class="foundry-install-test">
+        <Button
+          size="small"
+          disabled={test === true || !hasUrl}
+          title={hasUrl
+            ? 'Check the bridge now and ask the world connected from these URLs to answer'
+            : 'Add a URL first'}
+          onclick={() => testConnection(i)}
+          >{test === true ? 'Testing…' : 'Test connection'}</Button
+        >
+        {#if test && test !== true}
+          <StatusText
+            as="p"
+            class="foundry-install-test-result"
+            variant={test.tone}
+            role="status">{test.text}</StatusText
+          >
+        {/if}
+      </div>
     </div>
   {/each}
 
@@ -503,6 +533,19 @@
   .foundry-install-manifest code {
     font-size: var(--hm-text-2xs);
     overflow-wrap: anywhere;
+  }
+
+  /* ── Foundry installs - Connection test ───────────────────────────────── */
+  .foundry-install-test {
+    display: flex;
+    align-items: start;
+    gap: var(--space-2);
+
+    & :global(.foundry-install-test-result) {
+      margin: 0;
+      padding-block-start: var(--space-1);
+      font-size: var(--text-xs);
+    }
   }
 
   .foundry-install-versions,

@@ -21,6 +21,7 @@
 import {
   getFoundryStatus,
   getSupersessions,
+  pingFoundry,
   sendNeptuniumSettings,
   sendRulesToFoundry,
   type FoundryStatus,
@@ -33,6 +34,12 @@ import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
 } from '#lib/engine/foundry/types.ts';
+import {
+  judgeConnection,
+  toOrigin,
+  type ConnectionFacts,
+  type ConnectionVerdict,
+} from '#lib/engine/foundry/connection-test.ts';
 import { noteBridgeClients } from './bridge-seen.svelte.ts';
 
 export type BridgeStatus = FoundryStatus;
@@ -230,6 +237,65 @@ export function startFoundryBridge(intervalMs = 5000): () => void {
   };
   stopActive = stop;
   return stop;
+}
+
+const PING_TIMEOUT_MS = 10_000;
+const PROBE_TIMEOUT_MS = 5_000;
+
+/**
+ * Whether anything answers at a Foundry URL. Opaque (no-cors), so it only
+ * proves a server is there. Null when this page can't ask: an https page
+ * may not fetch plain http.
+ */
+async function probe(origin: string): Promise<boolean | null> {
+  if (
+    typeof location !== 'undefined' &&
+    location.protocol === 'https:' &&
+    origin.startsWith('http:')
+  )
+    return null;
+  try {
+    await fetch(origin, {
+      mode: 'no-cors',
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * "Test connection" for one install: poll the bridge now, ping the world
+ * connected from its URLs, or probe Foundry to say why none is.
+ */
+export async function testFoundryConnection(
+  urls: string[],
+): Promise<ConnectionVerdict> {
+  const status = await refreshFoundryStatus();
+  const origins = urls.map(toOrigin).filter((o): o is string => o !== null);
+  const client = status.clients.find((c) => origins.includes(c.origin));
+  const facts: ConnectionFacts = { urls, status };
+  if (client) {
+    const started = Date.now();
+    try {
+      await Promise.race([
+        pingFoundry(client.clientId),
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error('no answer in 10 seconds')),
+            PING_TIMEOUT_MS,
+          ),
+        ),
+      ]);
+      facts.ping = { ok: true, ms: Date.now() - started };
+    } catch (e) {
+      facts.ping = { ok: false, error: (e as Error).message };
+    }
+  } else if (origins.length && !status.error) {
+    facts.reachable = await probe(origins[0]);
+  }
+  return judgeConnection(facts);
 }
 
 /** After Save: send the new replacement list to every connected world now. */

@@ -214,7 +214,7 @@ describe('completeSetup', () => {
     ]);
   });
 
-  it('defaults homebrew to /data/config/homebrew in container mode when unset', async () => {
+  it("keeps homebrew in the 5e checkout's homebrew/ in container mode, where Prepare builds from", async () => {
     process.env.HBM_CONTAINER = '1';
     await useConfig({});
     await completeSetup({
@@ -237,7 +237,7 @@ describe('completeSetup', () => {
     });
 
     const written = JSON.parse(await readFile(configPath, 'utf8'));
-    expect(written.homebrew).toEqual({ path: '/data/config/homebrew' });
+    expect(written.homebrew).toEqual({ path: '/data/repos/5e/homebrew' });
   });
 });
 

@@ -142,10 +142,10 @@ All configuration, cloned repositories, custom assets, and the published site li
 │   ├── .env                     # Optional tokens for post-deploy scripts (e.g. Cloudflare)
 │   ├── fonts/                   # Optional licensed theme fonts (.woff2 / .ttf)
 │   ├── scripts/                 # Optional post-deploy scripts (.mjs / .js)
-│   ├── content/                 # content-replacement.json, home-page.html, item-prices.json, shops/
-│   └── homebrew/                # Your homebrew JSON working folder
+│   └── content/                 # content-replacement.json, home-page.html, item-prices.json, shops/
 ├── repos/
 │   ├── 5e/                      # Homebrew rules and tools site checkout (candidate preview root on :5050)
+│   │   └── homebrew/            # Your homebrew JSON and content-blocklist.json (Prepare builds from here)
 │   ├── 5e-img/                  # Official images (mounted directly at :8080/img)
 │   ├── 5e-homebrew/             # Community/partnered homebrew checkout
 │   ├── homebrew-img/            # Homebrew images (mounted directly at :8080/homebrew-img)
