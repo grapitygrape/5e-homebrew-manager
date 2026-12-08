@@ -418,14 +418,9 @@ html.sidebar-collapsed .sidebar-foot {
     --fa: '\f2d0';
   }
 
-  /* angles-left */
-  .fa-chevrons-left {
-    --fa: '\f100';
-  }
-
-  /* angles-right */
-  .fa-chevrons-right {
-    --fa: '\f101';
+  /* table-columns */
+  .fa-sidebar {
+    --fa: '\f0db';
   }
 }
 
