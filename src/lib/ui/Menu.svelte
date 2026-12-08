@@ -18,7 +18,16 @@
 </script>
 
 <script lang="ts">
-  let { items, label }: { items: MenuItem[]; label: string } = $props();
+  let {
+    items,
+    label,
+    size = 'small',
+  }: {
+    items: MenuItem[];
+    label: string;
+    /** 'regular' matches a row of full-size Buttons; 'small' suits list rows. */
+    size?: 'small' | 'regular';
+  } = $props();
 
   const id = $props.id();
   let trigger = $state<HTMLButtonElement>();
@@ -76,6 +85,7 @@
   bind:this={trigger}
   type="button"
   class="menu-trigger"
+  class:menu-trigger-regular={size === 'regular'}
   class:menu-trigger-open={open}
   aria-label={label}
   aria-haspopup="menu"
@@ -129,6 +139,11 @@
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
+  }
+
+  .menu-trigger-regular {
+    inline-size: var(--control-block-size);
+    block-size: var(--control-block-size);
   }
 
   .menu-trigger:is(:hover, .menu-trigger-open) {

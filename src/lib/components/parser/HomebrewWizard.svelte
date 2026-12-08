@@ -43,7 +43,7 @@
   }
 </script>
 
-<Modal title="Homebrew wizard" onclose={close}>
+<Modal title="Homebrew conversion wizard" onclose={close}>
   <div class="wizard-head">
     <Steps steps={STEPS} current={ctl.wizardStep} onselect={go} />
     <h3>{TITLES[ctl.wizardStep]}</h3>

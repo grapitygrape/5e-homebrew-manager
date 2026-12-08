@@ -78,6 +78,11 @@
       bind:this={fileInput}
       onchange={onImportFile}
     />
+    <Menu
+      items={fileActions}
+      label="Import and export blocklist"
+      size="regular"
+    />
     <Button disabled={page.busy || !page.dirty} onclick={page.cancel}
       >Cancel</Button
     >
@@ -101,7 +106,6 @@
             )}
       onclick={page.deploy}>{page.deploying ? 'Deploying.' : 'Deploy'}</Button
     >
-    <Menu items={fileActions} label="Import and export blocklist" />
   </div>
 </header>
 
