@@ -1,6 +1,6 @@
 // Where everything lives. This folder sits inside 5e-homebrew-manager. The Tools source
 // comes from the manager's Settings; without it, a 5e folder beside the manager is used.
-// The licensed fonts come from the manager's data folder, the one holding its config. Build sibling paths from webRoot only: the
+// Fonts come from the manager's data folder, the one holding its config. Build sibling paths from webRoot only: the
 // manager can hold its own untracked 5e/ folder, and a "../5e" from here would land in it.
 // The site's path comes from HBM_SITE, then local.json (written by setup), then
 // homebrew-tools beside the manager.
@@ -48,7 +48,7 @@ export const IMAGE_DIRS = ["img", "homebrew-img", "homebrew"];
 // The manager's data folder: what `{data}` means in its deploy modules.
 export const dataDir = path.dirname(managerConfigPath());
 
-// Files the shell needs, by site path, and where each comes from. The licensed fonts are in
+// Files the shell needs, by site path, and where each comes from. Fonts are in
 // the data folder (its fonts/README.md lists them), the textures in assets/, and the
 // fallback font lives in deploy-modules/_shared/nodesto.
 export const assetSources = (data = dataDir) => ({

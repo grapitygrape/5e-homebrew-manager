@@ -718,7 +718,7 @@ async function main(argv: string[]) {
   }
 
   const portable = packagePortable(version);
-  // Restore local patch-deploy/ (including any local licensed fonts) now that the zip is built.
+  // Restore local patch-deploy/ (including any local fonts) now that the zip is built.
   restoreLocalExport();
 
   const assets = [portable.file, ...bridge.files];

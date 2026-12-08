@@ -159,6 +159,22 @@ export class SetupPage {
       ),
   );
 
+  /** On a first run, Back from the first step returns to the start screen. */
+  readonly canGoBack = $derived(
+    !this.syncing && (this.step > 0 || this.completed === false),
+  );
+
+  back = (): void => {
+    if (this.step > 0) this.step--;
+    else this.customizing = false;
+  };
+
+  /** Whether the step indicator can jump to step `i`; same gates as Back/Next. */
+  canGoTo(i: number): boolean {
+    if (i === this.step || this.syncing) return false;
+    return i === 0 || this.requiredUrlsSet;
+  }
+
   // Image repos are optional: with no URL, or set to load from GitHub, they aren't downloaded.
   readonly activeRepos = $derived(
     SOURCE_REPOS.filter(

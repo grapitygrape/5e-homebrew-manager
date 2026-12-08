@@ -1,6 +1,6 @@
 node_modules/
 
-# Local only: the licensed fonts, and this machine's site path. The textures are committed.
+# Local only: fonts and this machine's site path. The textures are committed.
 assets/*
 !assets/watercolor-*.webp
 !assets/paper_fibers_*.webp
