@@ -58,12 +58,12 @@ describe('parseModelReply', () => {
     expect(r.props.feat[0].name).toBe('Tough Hide');
   });
 
-  it("keeps a full file's _meta sources aside instead of merging them", () => {
+  it("keeps a full file's _meta apart from its entries", () => {
     const r = reply({
       _meta: { sources: [{ json: 'Other' }] },
       spell: [{ name: 'A', source: 'Other' }],
     });
-    expect(r.metaSources).toEqual(['Other']);
+    expect(r.meta).toEqual({ sources: [{ json: 'Other' }] });
     expect(Object.keys(r.props)).toEqual(['spell']);
   });
 
@@ -179,19 +179,15 @@ describe('mergeIntoBrew', () => {
     expect(JSON.parse(r.text)._meta).toEqual(meta);
   });
 
-  it('warns about undeclared sources and foreign _meta, but still merges', () => {
+  it('warns about an entry whose source no _meta declares, but still merges', () => {
     const r = mergeIntoBrew(
       brew,
-      reply({
-        _meta: { sources: [{ json: 'Other' }] },
-        spell: [{ name: 'A', source: 'Other' }],
-      }),
+      reply({ spell: [{ name: 'A', source: 'Other' }] }),
     );
     expect(r.added).toHaveLength(1);
     expect(r.warnings.join('\n')).toMatch(
       /source "Other", which this file's _meta/,
     );
-    expect(r.warnings.join('\n')).toMatch(/reply's _meta declares "Other"/);
   });
 
   it('warns when the reply holds the same entry twice', () => {
@@ -317,5 +313,90 @@ describe('mergeIntoBrew — _meta from the reply', () => {
     expect(meta.edition).toBe('one');
     expect(meta.dependencies).toEqual({ spell: ['KT-CLL'] });
     expect(meta.sources[0].json).toBe('UNKNOWN');
+  });
+});
+
+describe('mergeIntoBrew — a whole pasted file', () => {
+  it('merges a file with the same source without touching _meta', () => {
+    const r = mergeIntoBrew(
+      brew,
+      reply({
+        _meta: {
+          sources: [{ json: 'MyBrew', abbreviation: 'MB' }],
+          dateAdded: 1,
+        },
+        spell: [
+          { name: 'Frost Step', source: 'MyBrew', level: 2 },
+          { name: 'New', source: 'MyBrew' },
+        ],
+      }),
+    );
+    expect(r.warnings).toEqual([]);
+    expect(r.changes.some((c) => c.insert.includes('"sources"'))).toBe(false);
+    expect(describeMerge(r)).toBe('Added 1 entry, replaced 1 entry.');
+  });
+
+  it("adds a different file's source beside this one", () => {
+    const r = mergeIntoBrew(
+      brew,
+      reply({
+        _meta: {
+          sources: [{ json: 'dmm-spells', abbreviation: 'DS' }],
+          dateAdded: 1,
+          edition: 'classic',
+        },
+        spell: [{ name: 'Ember Lash', source: 'dmm-spells' }],
+      }),
+    );
+    const doc = JSON.parse(r.text);
+    expect(doc._meta.sources.map((s: { json: string }) => s.json)).toEqual([
+      'MyBrew',
+      'dmm-spells',
+    ]);
+    expect(doc._meta.dateAdded).toBeUndefined();
+    // Same name, other source: a new entry, not a replacement.
+    expect(doc.spell).toHaveLength(3);
+    expect(r.warnings).toEqual([]);
+    expect(describeMerge(r)).toBe(
+      'Added 1 entry, added 1 source (dmm-spells).',
+    );
+  });
+
+  it("adds missing map keys and list values, keeping this file's on a clash", () => {
+    const raw = brew.replace(
+      '"edition": "classic"',
+      '"edition": "classic",\n\t\t"optionalFeatureTypes": {"AB": "Ability"}',
+    );
+    const r = mergeIntoBrew(
+      raw,
+      reply({
+        _meta: {
+          optionalFeatureTypes: { AB: 'Other name', RN: 'Rune' },
+          internalCopies: ['spell'],
+        },
+        spell: [{ name: 'A', source: 'MyBrew' }],
+      }),
+    );
+    const meta = JSON.parse(r.text)._meta;
+    expect(meta.optionalFeatureTypes).toEqual({ AB: 'Ability', RN: 'Rune' });
+    expect(meta.internalCopies).toEqual(['spell']);
+    expect(r.metaAdded).toEqual(['optionalFeatureTypes: RN', 'internalCopies']);
+    expect(r.warnings).toEqual([
+      `The reply's _meta sets "optionalFeatureTypes.AB" differently; kept this file's.`,
+    ]);
+  });
+
+  it("gives a file with no _meta the pasted file's, first", () => {
+    const raw = '{\n\t"spell": [{"name": "A", "source": "MyBrew"}]\n}\n';
+    const r = mergeIntoBrew(
+      raw,
+      reply({
+        _meta: { sources: [{ json: 'MyBrew' }] },
+        item: [{ name: 'Ring', source: 'MyBrew' }],
+      }),
+    );
+    const doc = JSON.parse(r.text);
+    expect(Object.keys(doc)).toEqual(['_meta', 'spell', 'item']);
+    expect(r.warnings).toEqual([]);
   });
 });

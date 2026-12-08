@@ -147,6 +147,35 @@ export function parseHomebrewFile(
 }
 
 /**
+ * A copy of `doc` cut down to one outline group: every non-entity key
+ * (`_meta`, `$schema`, …) as is, and of the entity arrays only `roots` and
+ * the objects nested under them, in file order. A subclass is no use without
+ * its features, so children come along even though their type differs.
+ */
+export function extractGroup(
+  doc: Record<string, unknown>,
+  roots: ParsedNode[],
+): Record<string, unknown> {
+  const keep = new Set<unknown>();
+  const walk = (n: ParsedNode): void => {
+    keep.add(n.entity);
+    n.children.forEach(walk);
+  };
+  roots.forEach(walk);
+
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(doc)) {
+    if (SKIP_KEYS.has(key) || !Array.isArray(val)) {
+      out[key] = val;
+      continue;
+    }
+    const kept = val.filter((e) => keep.has(e));
+    if (kept.length) out[key] = kept;
+  }
+  return out;
+}
+
+/**
  * Index of the closing brace/bracket that matches the structure opening at
  * `openPos`, honouring strings and escapes. Returns -1 if unbalanced.
  */
