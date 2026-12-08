@@ -1,7 +1,6 @@
 {
   "title": "Apply custom fonts",
-  "description": "Fills the data folder's fonts/ with missing custom fonts.",
-  "order": 0,
+  "order": 25,
   "defaultEnabled": true,
   "entries": [
     {
