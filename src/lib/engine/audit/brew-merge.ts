@@ -17,11 +17,15 @@
  *     a new level wouldn't replace the old one.
  *   - Pure. The edits come back in original-text offsets as well as the merged
  *     text, so the editor can apply them as one undoable change.
- *   - _meta is never merged into an existing file. A reply that declares
- *     sources the file lacks gets a warning; adding a source is the file
- *     owner's call. An empty editor is different: the new file takes the
- *     reply's _meta, or a placeholder declaring the sources its entries use
- *     (UNKNOWN when the prompt had none to give).
+ *   - A reply's _meta (a whole pasted file) merges by shape, per the
+ *     homebrew schema: sources it declares that the file lacks are added, so
+ *     a file can hold several (e.g. dmm-classes and dmm-spells); map keys
+ *     (optionalFeatureTypes, spellSchools…) and list values (dependencies,
+ *     includes, internalCopies) the file lacks are added. The file keeps its
+ *     own dates, status and edition, and its value wherever both set one.
+ *     An empty editor takes the reply's _meta whole, or a placeholder
+ *     declaring the sources its entries use (UNKNOWN when the prompt had
+ *     none to give).
  */
 import { getEntityKey } from '../merge/copy.ts';
 import { scanTopLevel } from './homebrew-parse.ts';
@@ -47,9 +51,8 @@ function mergeKey(prop: string, e: Obj): string | null {
 export interface ModelReply {
   /** Entities by array property, in reply order. */
   props: Record<string, Obj[]>;
-  /** The reply's own _meta, if it sent one, and its source `json` values. */
+  /** The reply's own _meta, if it sent one. */
   meta: Obj | null;
-  metaSources: string[];
   /** Keys skipped because they don't hold an array of objects. */
   ignored: string[];
 }
@@ -110,7 +113,6 @@ export function parseModelReply(text: string): ModelReply {
   const out: ModelReply = {
     props: {},
     meta: null,
-    metaSources: [],
     ignored: [],
   };
   let count = 0;
@@ -124,10 +126,6 @@ export function parseModelReply(text: string): ModelReply {
     for (const [key, v] of Object.entries(value)) {
       if (key === '_meta') {
         if (isObj(v)) out.meta = v;
-        const sources = isObj(v) && Array.isArray(v.sources) ? v.sources : [];
-        for (const s of sources)
-          if (isObj(s) && typeof s.json === 'string')
-            out.metaSources.push(s.json);
         continue;
       }
       if (key.startsWith('_') || key === '$schema') continue;
@@ -170,6 +168,10 @@ export interface MergeResult {
   replaced: MergedEntity[];
   /** Dependencies added to _meta, as "prop: source". */
   dependencies: string[];
+  /** Sources added to _meta.sources, by `json`. */
+  sources: string[];
+  /** Other _meta additions, as "key: value" (optionalFeatureTypes: AB). */
+  metaAdded: string[];
   warnings: string[];
 }
 
@@ -221,6 +223,88 @@ function withDependencies(
     if (have.length) deps[prop] = have;
   }
   return { deps, added };
+}
+
+// The file's own: a pasted file's values never replace these.
+const META_KEEP = new Set([
+  'dateAdded',
+  'dateLastModified',
+  '_dateLastModifiedHash',
+  'status',
+  'unlisted',
+  'edition',
+]);
+
+const sourceJson = (s: unknown): string | null =>
+  isObj(s) ? (nonBlank(s.json) ?? null) : null;
+
+/**
+ * `file` (a _meta) with the reply's _meta merged in by shape: new sources
+ * appended, missing map keys added, list values unioned. Anything both set
+ * differently keeps the file's value, with a warning.
+ */
+function mergeMeta(file: Obj, reply: ModelReply) {
+  const { deps, added: dependencies } = withDependencies(
+    file.dependencies,
+    reply,
+  );
+  const meta: Obj = {
+    ...file,
+    ...(dependencies.length && { dependencies: deps }),
+  };
+  const sources: string[] = [];
+  const metaAdded: string[] = [];
+  const conflicts: string[] = [];
+  const union = (have: unknown[], more: unknown[], label: string) => {
+    const lc = new Set(have.map((x) => JSON.stringify(x).toLowerCase()));
+    const out = [...have];
+    for (const x of more)
+      if (!lc.has(JSON.stringify(x).toLowerCase())) {
+        out.push(x);
+        lc.add(JSON.stringify(x).toLowerCase());
+        metaAdded.push(
+          `${label}: ${typeof x === 'string' ? x : JSON.stringify(x)}`,
+        );
+      }
+    return out;
+  };
+
+  for (const [key, value] of Object.entries(reply.meta ?? {})) {
+    if (META_KEEP.has(key) || key === 'dependencies') continue;
+    const have = file[key];
+    if (key === 'sources' && Array.isArray(value)) {
+      const list = Array.isArray(have) ? [...have] : [];
+      const lc = new Set(list.map((s) => sourceJson(s)?.toLowerCase()));
+      for (const s of value) {
+        const json = sourceJson(s);
+        if (!json || lc.has(json.toLowerCase())) continue;
+        list.push(s);
+        lc.add(json.toLowerCase());
+        sources.push(json);
+      }
+      meta.sources = list;
+    } else if (have === undefined) {
+      meta[key] = value;
+      metaAdded.push(key);
+    } else if (Array.isArray(have) && Array.isArray(value)) {
+      meta[key] = union(have, value, key);
+    } else if (isObj(have) && isObj(value)) {
+      // A map (optionalFeatureTypes) or lists by property (includes).
+      const next: Obj = { ...have };
+      for (const [k, v] of Object.entries(value)) {
+        if (next[k] === undefined) {
+          next[k] = v;
+          metaAdded.push(`${key}: ${k}`);
+        } else if (Array.isArray(next[k]) && Array.isArray(v))
+          next[k] = union(next[k] as unknown[], v, `${key}.${k}`);
+        else if (JSON.stringify(next[k]) !== JSON.stringify(v))
+          conflicts.push(`${key}.${k}`);
+      }
+      meta[key] = next;
+    } else if (JSON.stringify(have) !== JSON.stringify(value))
+      conflicts.push(key);
+  }
+  return { meta, dependencies, sources, metaAdded, conflicts };
 }
 
 /**
@@ -300,6 +384,8 @@ export function mergeIntoBrew(
       added,
       replaced,
       dependencies,
+      sources: [],
+      metaAdded: [],
       warnings,
     };
   }
@@ -318,12 +404,6 @@ export function mergeIntoBrew(
   if (scan.close === -1)
     throw new Error("Couldn't find where the editor's JSON object ends.");
 
-  const sources = declaredSources(doc);
-  const foreign = reply.metaSources.filter((s) => !sources?.has(s));
-  if (foreign.length)
-    warnings.push(
-      `The reply's _meta declares ${foreign.map((s) => `"${s}"`).join(', ')}, which this file doesn't. _meta isn't merged; add the source yourself if it belongs here.`,
-    );
   if (reply.ignored.length)
     warnings.push(
       `Skipped ${reply.ignored.map((k) => `"${k}"`).join(', ')}: not an array of entries.`,
@@ -331,44 +411,66 @@ export function mergeIntoBrew(
 
   const changes: MergeChange[] = [];
   const values = new Map(scan.values.map((v) => [v.key, v]));
-
-  // The reply's dependencies (and an edition, if the file lacks one) go into
-  // _meta. That's the one place this reserialises: _meta is small, and
-  // splicing into its nested objects isn't worth the code.
-  const fileMeta = isObj(doc._meta) ? doc._meta : null;
-  const fileEdition = editionIn(fileMeta);
-  const replyEdition = editionIn(reply.meta);
-  const { deps, added: dependencies } = withDependencies(
-    fileMeta?.dependencies,
-    reply,
-  );
-  const setEdition = !!fileMeta && !fileEdition && !!replyEdition;
-  if (fileEdition && replyEdition && fileEdition !== replyEdition)
-    warnings.push(
-      `The reply was converted for edition "${replyEdition}", but this file is "${fileEdition}". Check its tags and casing.`,
-    );
-  const metaSpan = values.get('_meta');
-  if (dependencies.length || setEdition) {
-    if (!fileMeta || !metaSpan) {
-      warnings.push(
-        `This file has no _meta, so the reply's dependencies (${dependencies.join(', ')}) weren't added.`,
-      );
-      dependencies.length = 0;
-    } else {
-      const next: Obj = { ...fileMeta };
-      if (dependencies.length) next.dependencies = deps;
-      if (setEdition) next.edition = replyEdition;
-      changes.push({
-        from: metaSpan.start,
-        to: metaSpan.end + 1,
-        insert: ser(next, lineIndent(raw, metaSpan.start)),
-      });
-    }
-  }
   const topIndent = scan.values.length
     ? lineIndent(raw, scan.values[0].start)
     : unit;
   const newProps: string[] = [];
+
+  // The reply's _meta goes into the file's. That's the one place this
+  // reserialises: _meta is small, and splicing into its nested objects isn't
+  // worth the code.
+  const fileMeta = isObj(doc._meta) ? doc._meta : null;
+  const metaSpan = values.get('_meta');
+  const fileEdition = editionIn(fileMeta);
+  const replyEdition = editionIn(reply.meta);
+  if (fileEdition && replyEdition && fileEdition !== replyEdition)
+    warnings.push(
+      `The reply was converted for edition "${replyEdition}", but this file is "${fileEdition}". Check its tags and casing.`,
+    );
+  let dependencies: string[] = [];
+  let addedSources: string[] = [];
+  let metaAdded: string[] = [];
+  let mergedMeta: Obj | null = fileMeta;
+  if (fileMeta && metaSpan) {
+    const m = mergeMeta(fileMeta, reply);
+    const setEdition = !fileEdition && !!replyEdition;
+    if (setEdition) m.meta.edition = replyEdition;
+    ({ dependencies, sources: addedSources, metaAdded } = m);
+    mergedMeta = m.meta;
+    if (m.conflicts.length)
+      warnings.push(
+        `The reply's _meta sets ${m.conflicts.map((k) => `"${k}"`).join(', ')} differently; kept this file's.`,
+      );
+    if (
+      dependencies.length ||
+      addedSources.length ||
+      metaAdded.length ||
+      setEdition
+    )
+      changes.push({
+        from: metaSpan.start,
+        to: metaSpan.end + 1,
+        insert: ser(m.meta, lineIndent(raw, metaSpan.start)),
+      });
+  } else if (reply.meta && !metaSpan) {
+    // A file with no _meta takes the reply's, first, as brew files have it.
+    const entry = `"_meta": ${ser(reply.meta, topIndent)}`;
+    if (scan.values.length)
+      changes.push({
+        from: scan.open + 1,
+        to: scan.open + 1,
+        insert: `${eol}${topIndent}${entry},`,
+      });
+    else newProps.push(entry);
+    metaAdded = ['_meta'];
+    mergedMeta = reply.meta;
+  } else if (reply.meta)
+    warnings.push(
+      "This file's _meta isn't an object, so the reply's wasn't merged.",
+    );
+
+  // Entries are checked against the sources declared once merged.
+  const sources = declaredSources({ _meta: mergedMeta });
   const seen = new Set<string>();
 
   for (const [prop, ents] of Object.entries(reply.props)) {
@@ -484,7 +586,16 @@ export function mergeIntoBrew(
       `The merge produced invalid JSON, so nothing changed: ${(e as Error).message}`,
     );
   }
-  return { text, changes, added, replaced, dependencies, warnings };
+  return {
+    text,
+    changes,
+    added,
+    replaced,
+    dependencies,
+    sources: addedSources,
+    metaAdded,
+    warnings,
+  };
 }
 
 const count = (n: number, one: string, many: string) =>
@@ -497,10 +608,16 @@ export function describeMerge(r: MergeResult): string {
     parts.push(`added ${count(r.added.length, 'entry', 'entries')}`);
   if (r.replaced.length)
     parts.push(`replaced ${count(r.replaced.length, 'entry', 'entries')}`);
+  if (r.sources.length)
+    parts.push(
+      `added ${count(r.sources.length, 'source', 'sources')} (${r.sources.join(', ')})`,
+    );
   if (r.dependencies.length)
     parts.push(
       `added ${count(r.dependencies.length, 'dependency', 'dependencies')} (${r.dependencies.join(', ')})`,
     );
+  if (r.metaAdded.length)
+    parts.push(`added to _meta: ${r.metaAdded.join(', ')}`);
   if (!parts.length) return 'Nothing merged.';
   const head = parts.join(', ');
   return `${head.charAt(0).toUpperCase()}${head.slice(1)}.`;

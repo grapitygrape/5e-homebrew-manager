@@ -127,7 +127,7 @@
             ? "Create the file in the homebrew folder, named after the first source's authors and full name (Ctrl+S)"
             : `Save the editor back to ${ctl.fileName} in the homebrew folder (Ctrl+S)`}
         >
-          {ctl.saving ? 'Saving…' : 'Save changes'}
+          {ctl.saving ? 'Saving…' : 'Save'}
         </Button>
         <Button
           variant="outlined"
