@@ -16,6 +16,7 @@
 <script lang="ts">
   import type { PageProps } from './$types';
   import { onMount } from 'svelte';
+  import { copyText } from '#lib/clipboard.ts';
   import { goto, invalidateAll } from '$app/navigation';
   import { forget } from '#lib/state/page-cache.svelte.ts';
   import { resetSourceDisplay } from '#lib/state/source-display.svelte.ts';
@@ -78,7 +79,7 @@
   let bridgeManifestUrl = $state('/api/bridge/module.json');
 
   function copyPath(key: string, text: string) {
-    void navigator.clipboard?.writeText(text).then(() => {
+    void copyText(text).then(() => {
       copiedKey = key;
       setTimeout(() => {
         if (copiedKey === key) copiedKey = null;
@@ -306,6 +307,22 @@
           Where is this site hosted? Items link to <code
             >&lt;url&gt;/items.html#…</code
           >.
+        </p>
+      </div>
+
+      <div class="src-row">
+        <label class="local-only-toggle">
+          <input
+            type="checkbox"
+            name="siteLocalOnly"
+            checked={data.app.siteLocalOnly}
+          />
+          I'm hosting this locally only
+        </label>
+        <p class="hint">
+          Tick this if the site is only reachable on your own network. The Add
+          content prompt then links the guides on GitHub, which a chat model
+          can open, instead of on your site.
         </p>
       </div>
     </Panel>
@@ -583,6 +600,14 @@
     margin-block-end: 0;
     font-size: var(--text-sm);
     color: var(--text-muted);
+  }
+
+  .local-only-toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--hm-space-1-5);
+    margin-block-end: 0;
+    cursor: pointer;
   }
   .src-row {
     margin-bottom: 1.125rem;

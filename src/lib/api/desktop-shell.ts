@@ -7,6 +7,7 @@ import type {
 } from '#lib/engine/foundry/types.ts';
 import { isTauri, tauriCall, type UnlistenFn } from './tauri-core';
 import { reachableFromPage } from './browser-url';
+import { copyText } from '../clipboard';
 import { backendCall, listenEvent } from './transport';
 
 export interface LocalServerStatus {
@@ -81,8 +82,8 @@ export async function openExternalTarget(target: string): Promise<void> {
   if (!isTauri()) {
     if (/^https?:\/\//i.test(target)) {
       window.open(target, '_blank', 'noopener,noreferrer');
-    } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      await navigator.clipboard.writeText(target).catch(() => {});
+    } else {
+      await copyText(target).catch(() => {});
     }
     return;
   }

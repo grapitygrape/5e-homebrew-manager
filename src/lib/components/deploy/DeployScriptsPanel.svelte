@@ -10,6 +10,7 @@
 -->
 <script lang="ts">
   import Panel from '#lib/ui/Panel.svelte';
+  import { copyText } from '#lib/clipboard.ts';
   import PanelHead from '#lib/ui/PanelHead.svelte';
   import Badge from '#lib/ui/Badge.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -37,7 +38,7 @@
   $effect(() => () => clearTimeout(copyTimer));
 
   function copyManifestUrl(url: string) {
-    void navigator.clipboard?.writeText(url).then(() => {
+    void copyText(url).then(() => {
       copiedManifest = url;
       clearTimeout(copyTimer);
       copyTimer = setTimeout(() => {

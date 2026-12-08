@@ -7,6 +7,8 @@ import {
 } from '../audit/new-source.ts';
 import { mergeIntoBrew, parseModelReply } from '../audit/brew-merge.ts';
 import { buildConvertPrompt } from '../audit/convert-prompt.ts';
+import { lintMeta } from '../audit/lint-meta.ts';
+import type { SiteSources } from '../audit/site-sources.ts';
 
 describe('buildNewSource', () => {
   it('is a JSON object with one declared source and no entry arrays', () => {
@@ -15,6 +17,27 @@ describe('buildNewSource', () => {
     expect(doc._meta.sources).toHaveLength(1);
     expect(doc._meta.sources[0].json).toBe(NEW_SOURCE_ID);
     expect(doc._meta.dateAdded).toBe(1700000000);
+  });
+
+  it('fills in every source field the site shows, so the lint is clean', () => {
+    const doc = JSON.parse(buildNewSource(1700000000));
+    const source = doc._meta.sources[0];
+    expect(source).toMatchObject({
+      url: expect.any(String),
+      dateReleased: '2023-11-14',
+      color: expect.stringMatching(/^[a-f0-9]{6}$/),
+      colorNight: expect.stringMatching(/^[a-f0-9]{6}$/),
+    });
+    const site: SiteSources = {
+      official: new Set(),
+      canonical: new Map(),
+      edition: new Map(),
+      legacy: new Set(),
+      fromSchema: false,
+    };
+    const issues: string[] = [];
+    lintMeta(doc, site, 1700000000, (_sev, rule) => issues.push(rule));
+    expect(issues).toEqual([]);
   });
 
   it('is tab-indented and ends with a newline', () => {

@@ -14,6 +14,7 @@
 -->
 <script lang="ts" module>
   import type { FoundryStatus } from '#lib/api/index.ts';
+  import { copyText } from '#lib/clipboard.ts';
   import type { FoundryInstall } from '#lib/data/index.ts';
   import type { SeenWorld } from '#lib/state/bridge-seen.svelte.ts';
   import { toOrigin } from '#lib/engine/foundry/connection-test.ts';
@@ -209,7 +210,7 @@
   }
 
   function copyManifest(index: number) {
-    void navigator.clipboard?.writeText(manifestUrl).then(() => {
+    void copyText(manifestUrl).then(() => {
       copiedIndex = index;
       clearTimeout(copyTimer);
       copyTimer = setTimeout(() => {

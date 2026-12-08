@@ -33,6 +33,7 @@ import {
   type ResolvedGuideSources,
 } from '#lib/engine/audit/index.ts';
 import { deployRun } from '#lib/state/deploy-run.svelte.ts';
+import { copyText } from '#lib/clipboard.ts';
 
 export interface FixPromptSource {
   file: string;
@@ -149,15 +150,20 @@ export async function publishedLocations(
   const settings = await getSettings().catch(() => null);
   const paths = pathsFromSettings(settings);
   const toolsUrl = settings?.app.toolsUrl ?? '';
+  const siteLocalOnly = settings?.app.siteLocalOnly ?? false;
   const utilsRepoUrl = settings?.repos.utils?.url ?? null;
 
   const [localGuidesHash, manifestResult] = await Promise.all([
     getLocalGuidesHash().catch(() => null),
-    cachedManifestFetch(toolsUrl),
+    // No point asking a site the model can't reach anyway.
+    siteLocalOnly
+      ? ({ state: 'skipped', reason: 'local-only' } as const)
+      : cachedManifestFetch(toolsUrl),
   ]);
 
   const resolved = resolveGuideSources({
     toolsUrl,
+    siteLocalOnly,
     manifestResult,
     localGuidesHash,
     bundledGuidesHash:
@@ -215,7 +221,7 @@ export async function makeFixPrompt(src: FixPromptSource): Promise<FixPrompt> {
 /** Build the fix prompt and copy it. Resolves with the prompt for the status line. */
 export async function copyFixPrompt(src: FixPromptSource): Promise<FixPrompt> {
   const prompt = await makeFixPrompt(src);
-  if (prompt.problems) await navigator.clipboard.writeText(prompt.text);
+  if (prompt.problems) await copyText(prompt.text);
   return prompt;
 }
 
@@ -233,7 +239,7 @@ export async function copyConvertPrompt(
     paths,
     schemaVersion,
   });
-  await navigator.clipboard.writeText(text);
+  await copyText(text);
   return {
     text,
     statusLabel: resolved.statusLabel,

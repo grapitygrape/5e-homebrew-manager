@@ -177,6 +177,11 @@ export interface FoundryInstall {
 export interface AppSettings {
   /** Base URL of a 5etools instance — where content links (shop items, …) resolve. */
   toolsUrl: string;
+  /**
+   * The site is only reachable on your own network, so prompts for a chat
+   * model link the guides on GitHub instead of on the site.
+   */
+  siteLocalOnly: boolean;
   /** Foundry VTT installs, each with its data folder and one or more URLs. */
   foundryInstalls: FoundryInstall[];
   /** Folders that receive the whole site on deploy. */
@@ -191,6 +196,7 @@ export interface AppSettings {
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   toolsUrl: '',
+  siteLocalOnly: false,
   foundryInstalls: [],
   siteDeployFolders: [],
   homebrewDeployFolders: [],
@@ -287,6 +293,7 @@ export function loadAppSettings(
 ): AppSettings {
   return {
     toolsUrl: env.HBM_TOOLS_URL ?? DEFAULT_APP_SETTINGS.toolsUrl,
+    siteLocalOnly: DEFAULT_APP_SETTINGS.siteLocalOnly,
     foundryInstalls: legacyFoundryInstalls(
       parseUrlList(env.HBM_FOUNDRY_URLS ?? ''),
       env.HBM_FOUNDRY_DATA ?? '',
@@ -342,6 +349,7 @@ export function resolveStoredAppSettings(
 ): AppSettings {
   return {
     toolsUrl: stored.toolsUrl ?? base.toolsUrl,
+    siteLocalOnly: stored.siteLocalOnly ?? base.siteLocalOnly,
     foundryInstalls: stored.foundryInstalls
       ? cleanFoundryInstalls(stored.foundryInstalls)
       : (storedLegacyInstalls(stored, base) ?? base.foundryInstalls),
