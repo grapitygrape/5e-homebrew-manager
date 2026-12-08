@@ -89,7 +89,7 @@ in the manager's data folder; its `fonts/README.md` lists them.
 | --- | --- |
 | `watercolor-light.webp`, `watercolor-dark.webp` | `assets/`, committed |
 | `paper_fibers_light.webp`, `paper_fibers_dark.webp` | `assets/`, committed |
-| `fonts/majesty-bold.woff2`, `fonts/majesty-black.woff2` | `fonts/` in the data folder |
+| `fonts/sovereignty-bold.woff2`, `fonts/sovereignty-black.woff2` | `fonts/` in the data folder |
 | `hbm/modesto-condensed/modesto-condensed.woff2` | `fonts/modesto-condensed.woff2` in the data folder |
 | `hbm/nodesto/` | `deploy-modules/_shared/nodesto/`, the fallback when a font above is missing |
 

@@ -27,12 +27,12 @@ const makeFixtureRepo = async () => {
 	await write(path.join(repo, "shell/omni-complete.js"), "// omni\n");
 	await write(path.join(repo, "shell/overrides/index.html"), SAMPLE_HOME);
 	await write(path.join(repo, "assets/watercolor-light.webp"), "webp-bytes");
-	await write(path.join(base, "data/fonts/majesty-bold.woff2"), "font-bytes");
+	await write(path.join(base, "data/fonts/sovereignty-bold.woff2"), "font-bytes");
 	const upstreamPath = path.join(repo, "upstream.json");
 	const patchPath = path.join(repo, "upstream.patch");
 	const outDir = path.join(repo, "patch-deploy");
 	const assetSources = {
-		"fonts/majesty-bold.woff2": path.join(base, "data/fonts/majesty-bold.woff2"),
+		"fonts/sovereignty-bold.woff2": path.join(base, "data/fonts/sovereignty-bold.woff2"),
 		"watercolor-light.webp": path.join(repo, "assets/watercolor-light.webp"),
 	};
 	return {base, repo, upstreamPath, patchPath, outDir, assetSources};
@@ -145,7 +145,7 @@ test("includeLicensedFonts=false omits licensed fonts while keeping textures", a
 		warn: () => {},
 	});
 
-	assert.equal(existsSync(path.join(fx.outDir, "site/fonts/majesty-bold.woff2")), false);
+	assert.equal(existsSync(path.join(fx.outDir, "site/fonts/sovereignty-bold.woff2")), false);
 	assert.equal(existsSync(path.join(fx.outDir, "site/watercolor-light.webp")), true);
 });
 

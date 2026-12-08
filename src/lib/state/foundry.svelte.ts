@@ -17,11 +17,14 @@
  *     connected world that advertises the feature. Failures are marked sent too
  *     — a world without Neptunium says so every time, so retrying on every poll
  *     would only spam the console.
+ *   - The importer's name (`name`): sent when a world's messages show another
+ *     name than the defaults gist gives (state/radioactive).
  */
 import {
   getFoundryStatus,
   getSupersessions,
   pingFoundry,
+  sendImporterName,
   sendNeptuniumSettings,
   sendRulesToFoundry,
   type FoundryStatus,
@@ -41,6 +44,11 @@ import {
   type ConnectionVerdict,
 } from '#lib/engine/foundry/connection-test.ts';
 import { noteBridgeClients } from './bridge-seen.svelte.ts';
+import {
+  DEFAULT_RADIOACTIVE,
+  radioactive,
+  radioactiveName,
+} from './radioactive.svelte.ts';
 
 export type BridgeStatus = FoundryStatus;
 
@@ -79,16 +87,20 @@ let rulesGeneration = 0;
 const neptuniumSent = new Set<string>();
 let neptuniumRunning = false;
 
+/** The importer name each world's messages show, by clientId, once changed. */
+const nameSent = new Map<string, string>();
+let nameRunning = false;
+
 /** Active polling loop stop handle, so at most one loop runs at a time. */
 let stopActive: (() => void) | null = null;
 
 function pruneDisconnected(
-  sent: Set<string>,
+  sent: Set<string> | Map<string, unknown>,
   clients: BridgeClientInfo[],
 ): void {
   // A reconnect gets a new clientId, so ids that went away are only clutter.
   const live = new Set(clients.map((c) => c.clientId));
-  for (const id of sent) if (!live.has(id)) sent.delete(id);
+  for (const id of [...sent.keys()]) if (!live.has(id)) sent.delete(id);
 }
 
 async function syncRules(clients: BridgeClientInfo[]): Promise<void> {
@@ -135,11 +147,43 @@ async function syncNeptunium(clients: BridgeClientInfo[]): Promise<void> {
       } catch (e) {
         // A world without Neptunium says so every time; don't retry it.
         neptuniumSent.add(world.clientId);
-        console.warn(`Could not set Neptunium settings in ${world.world}:`, e);
+        console.warn(
+          radioactive(`Could not set Neptunium settings in ${world.world}:`),
+          e,
+        );
       }
     }
   } finally {
     neptuniumRunning = false;
+  }
+}
+
+/**
+ * Send the gist's name for Neptunium to each world whose messages show
+ * another. A world loads saying Neptunium, so with no name in the gist
+ * nothing is sent. Failures retry on the next poll.
+ */
+async function syncName(clients: BridgeClientInfo[]): Promise<void> {
+  pruneDisconnected(nameSent, clients);
+  const name = radioactiveName();
+  const waiting = clients.filter(
+    (c) =>
+      (c.features ?? []).includes(BRIDGE_FEATURES.name) &&
+      (nameSent.get(c.clientId) ?? DEFAULT_RADIOACTIVE) !== name,
+  );
+  if (!waiting.length || nameRunning) return;
+  nameRunning = true;
+  try {
+    for (const world of waiting) {
+      try {
+        await sendImporterName(world.clientId, name);
+        nameSent.set(world.clientId, name);
+      } catch (e) {
+        console.warn(`Could not send the importer name to ${world.world}:`, e);
+      }
+    }
+  } finally {
+    nameRunning = false;
   }
 }
 
@@ -157,6 +201,7 @@ function applyStatus(next: BridgeStatus): {
   status: BridgeStatus;
   rules: Promise<void>;
   neptunium: Promise<void>;
+  name: Promise<void>;
 } {
   // Fresh object each poll so effects reacting to `foundry.status` re-run on
   // every tick (e.g. FoundryScanModal retrying a silent world).
@@ -168,6 +213,7 @@ function applyStatus(next: BridgeStatus): {
     status: snapshot,
     rules: syncRules(snapshot.clients),
     neptunium: syncNeptunium(snapshot.clients),
+    name: syncName(snapshot.clients),
   };
 }
 
@@ -316,4 +362,6 @@ export function resetFoundryState(): void {
   rulesGeneration = 0;
   neptuniumSent.clear();
   neptuniumRunning = false;
+  nameSent.clear();
+  nameRunning = false;
 }

@@ -51,7 +51,7 @@ test("fonts come from the data folder, and a path inside a folder asset maps int
 	const data = path.resolve("/appdata/hbm");
 	const sources = assetSources(data);
 	assert.equal(sources["hbm/modesto-condensed/modesto-condensed.woff2"], path.join(data, "fonts", "modesto-condensed.woff2"));
-	assert.equal(sources["fonts/majesty-bold.woff2"], path.join(data, "fonts", "majesty-bold.woff2"));
+	assert.equal(sources["fonts/sovereignty-bold.woff2"], path.join(data, "fonts", "sovereignty-bold.woff2"));
 	assert.equal(assetFile("hbm/nodesto/README.md", sources), path.join(sources["hbm/nodesto"], "README.md"));
 	assert.equal(assetFile("js/render.js", sources), null);
 });

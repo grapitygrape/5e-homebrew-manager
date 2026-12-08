@@ -57,6 +57,8 @@ export const BRIDGE_FEATURES = {
   blocklist: 'blocklist',
   /** Sets Neptunium's data source settings (deploy-modules/foundry-neptunium). */
   neptunium: 'neptunium',
+  /** Shows the defaults gist's name for Neptunium in its messages (state/radioactive). */
+  name: 'name',
 } as const;
 
 /** Which Foundry document collection a homebrew type maps onto. */
@@ -158,7 +160,8 @@ export type FoundryCommand =
   | SendTargetsCommand
   | SendCommand
   | BlocklistCommand
-  | NeptuniumCommand;
+  | NeptuniumCommand
+  | NameCommand;
 
 /** A command as the caller writes it; the transport adds `requestId`. */
 export type FoundryCommandInput = FoundryCommand extends infer C
@@ -233,6 +236,13 @@ export interface NeptuniumCommand {
   requestId: string;
   action: 'neptunium';
   settings: NeptuniumSettings;
+}
+
+/** Show `name` wherever the module's messages say Neptunium. Answers `{ name }`. */
+export interface NameCommand {
+  requestId: string;
+  action: 'name';
+  name: string;
 }
 
 /** A Rivet packet as the site fires it: `rivet.send`'s event detail. */

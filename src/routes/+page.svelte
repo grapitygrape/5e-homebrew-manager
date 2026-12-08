@@ -360,6 +360,10 @@
         0 0 0.625rem color-mix(in oklab, var(--gold) 22%, transparent)
       );
     }
+
+    h1 {
+      font-family: var(--font-display-black);
+    }
   }
 
   h2 {

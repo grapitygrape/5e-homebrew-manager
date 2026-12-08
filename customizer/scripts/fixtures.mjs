@@ -23,7 +23,7 @@ const UPSTREAM_FILES = {
 	"homebrew/index.json": "{\"toImport\": []}\n",
 	"search/index.json": "[]\n",
 	"package.json": "{\"scripts\": {}}\n",
-	"fonts/majesty-bold.woff2": "font\n",
+	"fonts/sovereignty-bold.woff2": "font\n",
 	"data/spells.json": "{}\n",
 };
 
@@ -51,7 +51,7 @@ export const makeSite = async ({base, upstream}) => {
 	await write(path.join(site, "css/main.css"), "body { color: red; }\n");
 	await write(path.join(site, "homebrew/index.json"), "{\"toImport\": [\"Brew.json\"]}\n");
 	await write(path.join(site, "search/index.json"), "[1]\n");
-	await write(path.join(site, "fonts/majesty-bold.woff2"), "other font\n");
+	await write(path.join(site, "fonts/sovereignty-bold.woff2"), "other font\n");
 	await write(path.join(site, "shell/new.css"), "a {}\n");
 	return site;
 };

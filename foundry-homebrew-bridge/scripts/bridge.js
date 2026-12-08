@@ -35,6 +35,7 @@ import { runReplace, storeRules } from './replace.js';
 import { listTargets, runSend } from './send.js';
 import { storeBlocklist } from './blocklist.js';
 import { storeNeptuniumSettings } from './neptunium-settings.js';
+import { cleanName, renameImporter } from './lib/importer-name.js';
 import { parseRules } from './lib/replacements.js';
 import {
   aggregateStatus,
@@ -57,7 +58,7 @@ import {
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
-const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium'];
+const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name'];
 
 const listeners = new Set();
 
@@ -397,8 +398,20 @@ async function handleQuery(conn, query) {
   await reply(conn, payload);
 }
 
+/** Each HM-BRIDGE string as first loaded, so a rename always starts from it. */
+const importerOriginals = new Map();
+
+/** Show the manager's name for Neptunium in this module's messages, including the English fallback a non-English world reads them from. */
+function setImporterName(value) {
+  const name = cleanName(value);
+  for (const translations of [game.i18n.translations, game.i18n._fallback]) {
+    if (translations) renameImporter(translations, importerOriginals, name);
+  }
+  return { name };
+}
+
 /**
- * Run an action the manager asked for: open a sheet, scan for replacements, replace one, store the rules, take a send from the site browser, or set Neptunium's blocklist or settings.
+ * Run an action the manager asked for: open a sheet, scan for replacements, replace one, store the rules, take a send from the site browser, set Neptunium's blocklist or settings, or rename Neptunium in this module's messages.
  * @param {Connection} conn
  * @param {{ requestId: string, action: string, uuid?: string, rules?: object[], rule?: object, scope?: object, targetUuid?: string|null, packets?: object[] }} command
  */
@@ -431,6 +444,8 @@ async function handleCommand(conn, command) {
     } else if (command.action === 'neptunium') {
       const done = await storeNeptuniumSettings(command.settings);
       payload = { requestId: command.requestId, ok: true, ...done };
+    } else if (command.action === 'name') {
+      payload = { requestId: command.requestId, ok: true, ...setImporterName(command.name) };
     } else {
       throw new Error(`Unknown command "${command.action}".`);
     }

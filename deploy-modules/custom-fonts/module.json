@@ -1,0 +1,14 @@
+{
+  "title": "Apply custom fonts",
+  "description": "Fills the data folder's fonts/ with missing custom fonts.",
+  "order": 0,
+  "defaultEnabled": true,
+  "entries": [
+    {
+      "type": "node",
+      "description": "Fetch missing custom fonts into the data folder",
+      "script": "fetch-fonts.mjs",
+      "args": ["https://gist.githubusercontent.com/grapitygrape/191701a242dd79da26d1451c002cc743/raw/config.json"]
+    }
+  ]
+}

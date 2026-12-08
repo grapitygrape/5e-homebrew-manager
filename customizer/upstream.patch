@@ -1,6 +1,6 @@
 HBM edits to homebrew-tools-src, built on upstream v2.42.0 (01b77a4f43acd1de2822250d1046f1a4d83334ec)
 diff --git a/.gitignore b/.gitignore
-index 79682279..f4a45d54 100644
+index 79682279..dd5d1d92 100644
 --- a/.gitignore
 +++ b/.gitignore
 @@ -30,3 +30,10 @@ sw-injector.js
@@ -11,7 +11,7 @@ index 79682279..f4a45d54 100644
 +# Local-only content: homebrew and fonts
 +homebrew/*
 +!homebrew/index.json
-+fonts/majesty-*.otf
++fonts/sovereignty-*.otf
 +hbm/modesto-condensed/
 +dist/
 diff --git a/js/adventures.js b/js/adventures.js
@@ -4022,7 +4022,7 @@ index 09003a4f..0a09af2e 100644
 -	// endregion
  }
 diff --git a/node/build-sw.mjs b/node/build-sw.mjs
-index 862f54f9..f63e2fa5 100644
+index 862f54f9..fa7ef9ab 100644
 --- a/node/build-sw.mjs
 +++ b/node/build-sw.mjs
 @@ -62,6 +62,11 @@ const workboxPrecacheBuildResult = await injectManifest({
@@ -4030,7 +4030,7 @@ index 862f54f9..f63e2fa5 100644
  		"fonts/Convergence-Regular.woff2",
  		"fonts/Roboto-Regular.woff2",
 +		// The shell's fonts and page backgrounds
-+		"fonts/majesty-*.woff2",
++		"fonts/sovereignty-*.woff2",
 +		"fonts/fontawesome/fa-solid-900.woff2",
 +		"hbm/modesto-condensed/*.woff2",
 +		"*.webp",

@@ -139,8 +139,8 @@ export const PORTABLE_TOP = '5e Homebrew Manager';
 
 /** Licensed theme font basenames that must never be shipped in redistributable builds. */
 export const LICENSED_FONT_FILES = [
-  'majesty-black.woff2',
-  'majesty-bold.woff2',
+  'sovereignty-black.woff2',
+  'sovereignty-bold.woff2',
   'modesto-condensed.woff2',
 ] as const;
 

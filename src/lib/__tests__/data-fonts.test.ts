@@ -25,6 +25,17 @@ describe('loadDataFonts', () => {
     warn.mockRestore();
   });
 
+  it('a later call adds only fonts that have arrived since', async () => {
+    const add = vi.fn(async (_font: DataFont, _bytes: ArrayBuffer) => {});
+    const present: Record<string, ArrayBuffer | null> = { ...files };
+    const added = new Set<string>();
+
+    expect(await loadDataFonts(async (f) => present[f], add, fonts, added)).toEqual(['here.woff2']);
+    present['gone.woff2'] = new Uint8Array([3]).buffer;
+    expect(await loadDataFonts(async (f) => present[f], add, fonts, added)).toEqual(['gone.woff2']);
+    expect(add.mock.calls.map(([font]) => font.file)).toEqual(['here.woff2', 'gone.woff2']);
+  });
+
   it('a font that fails to load is warned about, and the others still load', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const loaded = await loadDataFonts(

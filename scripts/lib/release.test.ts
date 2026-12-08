@@ -326,11 +326,11 @@ describe('release asset verification', () => {
       verifyPortableEntries(
         [
           ...good,
-          '5e Homebrew Manager/customizer/patch-deploy/site/fonts/majesty-bold.woff2',
+          '5e Homebrew Manager/customizer/patch-deploy/site/fonts/sovereignty-bold.woff2',
         ],
         'homebrew-manager.exe',
       ),
-    ).toEqual([expect.stringMatching(/licensed font.*majesty-bold\.woff2/)]);
+    ).toEqual([expect.stringMatching(/licensed font.*sovereignty-bold\.woff2/)]);
     expect(
       verifyPortableEntries([], 'homebrew-manager.exe').length,
     ).toBeGreaterThan(0);

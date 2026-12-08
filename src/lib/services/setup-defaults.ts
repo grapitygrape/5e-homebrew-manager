@@ -5,7 +5,9 @@
  *
  * INTENT
  *   The links live in a gist, not the app, so they can follow the mirrors
- *   when they move without a release. Defaults only fill blanks: a saved
+ *   when they move without a release. The gist also names the Foundry
+ *   importer (state/radioactive) and links the custom fonts
+ *   (deploy-modules/custom-fonts). Defaults only fill blanks: a saved
  *   setup, a typed value or a checkout's own remote always wins.
  */
 import { SOURCE_REPOS, flatRepoFolders } from '#lib/data/index.ts';
@@ -14,7 +16,7 @@ import type { SourceRepoId } from '#lib/data/index.ts';
 import type { SetupDraft } from './setup-service';
 
 export const REPO_DEFAULTS_URL =
-  'https://gist.githubusercontent.com/grapitygrape/191701a242dd79da26d1451c002cc743/raw/gistfile1.txt';
+  'https://gist.githubusercontent.com/grapitygrape/191701a242dd79da26d1451c002cc743/raw/config.json';
 
 export type RepoDefaults = Partial<
   Record<SourceRepoId, { url: string; download?: boolean }>
@@ -35,13 +37,31 @@ export function parseRepoDefaults(raw: unknown): RepoDefaults {
   return out;
 }
 
-export async function fetchRepoDefaults(): Promise<RepoDefaults> {
+/**
+ * The gist's `radioactive`: the name to show for the Foundry importer the app
+ * calls Neptunium. Null when missing or not a plain name, so the gist can't
+ * put markup or a sentence on every page.
+ */
+export function parseRadioactive(raw: unknown): string | null {
+  const value = (raw as { radioactive?: unknown } | null)?.radioactive;
+  if (typeof value !== 'string') return null;
+  const name = value.trim();
+  if (!/^[\p{L}][\p{L}\p{N} '-]{0,39}$/u.test(name)) return null;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** The whole defaults gist, parsed. */
+export async function fetchDefaults(): Promise<unknown> {
   const res = await fetch(REPO_DEFAULTS_URL, {
     cache: 'no-store',
     signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return parseRepoDefaults(await res.json());
+  return res.json();
+}
+
+export async function fetchRepoDefaults(): Promise<RepoDefaults> {
+  return parseRepoDefaults(await fetchDefaults());
 }
 
 /**

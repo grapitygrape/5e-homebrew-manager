@@ -7,6 +7,7 @@ import {
   type UnlistenFn,
 } from './transport';
 import { isTauri } from './tauri-core';
+import { radioactive } from '#lib/state/radioactive.svelte.ts';
 import { reachableFromPage } from './browser-url';
 
 export interface PipelineEvent {
@@ -120,10 +121,17 @@ export const checkDeployModules = (): Promise<ModuleCheck[]> =>
     getJson<ModuleCheck[]>('/api/modules/check'),
   );
 
-export const listDeployModules = (): Promise<DeployModule[]> =>
-  backendCall<DeployModule[]>('list_deploy_modules', undefined, () =>
-    getJson<DeployModule[]>('/api/modules'),
-  );
+export const listDeployModules = async (): Promise<DeployModule[]> =>
+  (
+    await backendCall<DeployModule[]>('list_deploy_modules', undefined, () =>
+      getJson<DeployModule[]>('/api/modules'),
+    )
+  ).map((m) => ({
+    ...m,
+    title: radioactive(m.title),
+    description: radioactive(m.description),
+    options: m.options.map((o) => ({ ...o, label: radioactive(o.label) })),
+  }));
 
 export const setDeployModule = (opts: {
   moduleId: string;

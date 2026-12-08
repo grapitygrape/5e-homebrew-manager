@@ -21,6 +21,7 @@ import {
   type BridgeTransport,
   type CheckResponse,
 } from '#lib/services/foundry-check-service.ts';
+import { radioactive } from '#lib/state/radioactive.svelte.ts';
 import type {
   BridgeClientInfo,
   BridgeResult,
@@ -146,7 +147,7 @@ export const sendBlocklistToFoundry = (
 export const sendNeptuniumSettings = (
   clientId: string,
 ): Promise<BridgeResult & { skipped?: boolean }> =>
-  rpc(
+  rpc<BridgeResult & { skipped?: boolean }>(
     async () => {
       const settings = neptuniumSettingsFromConfig();
       if (!settings)
@@ -158,4 +159,18 @@ export const sendNeptuniumSettings = (
       );
     },
     () => postJson('/api/foundry/neptunium', { clientId }),
+  ).catch((err: unknown) => {
+    // The server's messages say Neptunium too; show them with the gist's name.
+    throw new Error(radioactive(err instanceof Error ? err.message : String(err)));
+  });
+
+/** Show `name` for Neptunium in a world's bridge messages. */
+export const sendImporterName = (
+  clientId: string,
+  name: string,
+): Promise<BridgeResult> =>
+  runBridgeCommand(
+    clientId,
+    { action: 'name', name },
+    'Foundry could not take the importer name.',
   );

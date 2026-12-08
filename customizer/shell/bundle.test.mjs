@@ -14,7 +14,7 @@ test("the theme keeps its own layer", () => {
 });
 
 test("font paths still resolve from css/", () => {
-	assert.ok(css.includes(`url("../fonts/majesty-bold.woff2")`));
+	assert.ok(css.includes(`url("../fonts/sovereignty-bold.woff2")`));
 	assert.ok(css.includes(`url("../watercolor-light.webp")`));
 });
 
