@@ -94,7 +94,8 @@ export function createSchemaIndex(schemas: SchemaMap): SchemaIndex {
 
   const child = (loc: SchemaLoc, ...segs: (string | number)[]): SchemaLoc => ({
     root: loc.root,
-    pointer: loc.pointer + segs.map((s) => `/${escapePointer(String(s))}`).join(''),
+    pointer:
+      loc.pointer + segs.map((s) => `/${escapePointer(String(s))}`).join(''),
   });
 
   const deref = (loc: SchemaLoc): SchemaLoc | null => {

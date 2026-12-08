@@ -8,7 +8,7 @@
  *   guide that covers it (a weapon or tool item gets its own guide), with the
  *   guide's full path when the guides folder is known. Clean entities are left
  *   out, which keeps a large file's prompt small. The reply format is the
- *   convert prompt's, so the Parser's Merge reply reads it back: one JSON block
+ *   convert prompt's, so the Parser's Merge in JSON reads it back: one JSON block
  *   keyed by array property, matched on the same identity brew-merge.ts uses.
  *
  * REUSE NOTES
@@ -319,5 +319,5 @@ export function describeFixPrompt(p: FixPrompt): string {
   const where = p.entities
     ? ` in ${count(p.entities, 'entity', 'entities')}`
     : '';
-  return `Copied a fix prompt: ${count(p.problems, 'problem', 'problems')}${where}. Press "Merge new content" and paste the reply there.`;
+  return `Copied a fix prompt: ${count(p.problems, 'problem', 'problems')}${where}. Press "Merge in JSON" and paste the reply there.`;
 }

@@ -26,7 +26,7 @@
 <header class="parser-head">
   <div class="head-title">
     <div class="head-name">
-      <h1>Homebrew Builder</h1>
+      <h1>Homebrew File Builder</h1>
       {#if ctl.parsed || ctl.isEntry}
         <div
           class="stats"
@@ -83,10 +83,14 @@
         </Button>
       {/if}
       <Button
-        onclick={() => (ctl.dialog = 'convert')}
-        title="Paste text to convert and copy a prompt that tells a model how to turn it into homebrew for this file"
+        onclick={() => (ctl.dialog = 'wizard')}
+        title="Convert pasted text into homebrew for this file with an AI model, in three steps"
       >
-        Add content
+        <i
+          class="fa-sharp-duotone fa-regular fa-wand-magic-sparkles"
+          aria-hidden="true"
+        ></i>
+        Homebrew wizard
       </Button>
       {#if ctl.parsed}
         <Button
@@ -101,7 +105,9 @@
         onclick={() => (ctl.dialog = 'merge')}
         title="Paste a model's JSON reply and merge its entries into the editor"
       >
-        Merge new content
+        <i class="fa-sharp-duotone fa-regular fa-code-merge" aria-hidden="true"
+        ></i>
+        Merge in JSON
       </Button>
       {#if ctl.canSave}
         <Button

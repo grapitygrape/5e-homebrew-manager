@@ -14,13 +14,19 @@
  *   prompt asks the model to request the needed guide files first rather than
  *   converting from memory. A file with no source gets UNKNOWN. The reply also
  *   asks for "Guide gaps", so each conversion shows where the guides fall
- *   short.
+ *   short. A source that is cut off or missing a table it refers to is flagged
+ *   on an INCOMPLETE: line above the JSON, where it can't be scrolled past;
+ *   parseModelReply ignores prose outside the fence. The source goes first and
+ *   the instructions after it, which long sources need. The manager runs the
+ *   schema and link checks, so the model is told not to, and not to load a
+ *   conversion skill (that one is for editing brew files directly).
  *
  * REUSE NOTES
  *   - Pure. prompt-client.ts gathers the folder paths, published guide sources,
  *     and schema version.
  *   - The guide list comes from GUIDE_MAP, so a new guide shows up here
- *     without a code change.
+ *     without a code change. Only guides that break the naming rule are
+ *     spelled out.
  *   - STANDARD_HANDLING is the house answer to defects that keep coming up.
  *     When a conversion's Review or Guide gaps raises a new recurring one, add
  *     it there (or to the type's guide, if it's specific to one type).
@@ -89,21 +95,43 @@ const STANDARD_HANDLING: string[] = [
   'Wording that reads oddly but isn\'t wrong: keep it. List it under "Review" only if it might be a mistake.',
 ];
 
-/** One line per array property: its labels and every guide that covers it. */
+/** The guide a type gets by the naming rule, before exceptions. */
+const ruleGuide = (prop: string) => `${prop.toLowerCase()}-conversion.md`;
+
+/**
+ * One naming rule, the types it covers, and the types that break it. Derived
+ * from GUIDE_MAP, so a guide that doesn't follow the rule still gets listed.
+ */
 function guideLines(guideBaseUrl?: string): string[] {
-  const byProp = new Map<string, { labels: string[]; guides: string[] }>();
-  for (const [guide, v] of Object.entries(GUIDE_MAP)) {
-    const row = byProp.get(v.arrayProp) ?? { labels: [], guides: [] };
-    row.labels.push(v.label);
-    row.guides.push(guide);
-    byProp.set(v.arrayProp, row);
+  const byProp = new Map<string, string[]>();
+  for (const [guide, v] of Object.entries(GUIDE_MAP))
+    byProp.set(v.arrayProp, [...(byProp.get(v.arrayProp) ?? []), guide]);
+  const ref = (g: string) =>
+    guideBaseUrl ? `${guideBaseUrl}/${g}` : `\`${g}\``;
+  const exceptions: string[] = [];
+  for (const [prop, guides] of byProp) {
+    const rule = ruleGuide(prop);
+    const extra = guides.filter((g) => g !== rule);
+    if (!extra.length) continue;
+    const named = extra
+      .map((g) => `${ref(g)} (${GUIDE_MAP[g].label.toLowerCase()})`)
+      .join(' and ');
+    exceptions.push(
+      guides.includes(rule)
+        ? `- \`${prop}\` also has ${named}.`
+        : `- \`${prop}\` uses ${extra.map(ref).join(' and ')}.`,
+    );
   }
-  return [...byProp].map(([prop, { labels, guides }]) => {
-    const refs = guideBaseUrl
-      ? guides.map((g) => `${guideBaseUrl}/${g}`).join(', ')
-      : guides.map((g) => `\`${g}\``).join(', ');
-    return `- \`${prop}\` (${labels.join(', ')}): ${refs}`;
-  });
+  const pattern = guideBaseUrl
+    ? `${guideBaseUrl}/<type, lowercased>-conversion.md`
+    : '`<type, lowercased>-conversion.md`';
+  return [
+    `Each type's guide is ${pattern}, where the type is the homebrew property (\`legendaryGroup\` → ${ref(ruleGuide('legendaryGroup'))}). Exceptions:`,
+    '',
+    ...exceptions,
+    '',
+    `Types with a guide: ${[...byProp.keys()].map((p) => `\`${p}\``).join(', ')}.`,
+  ];
 }
 
 function sourceList(doc: Obj | null): { json: string; full?: string }[] {
@@ -178,23 +206,37 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
   const askForGuides = guideSource?.kind === 'ask';
   const out: string[] = [];
 
+  // Source first: instructions placed after a long document are followed
+  // better than ones it buries.
+  const fence = fenceFor(input.source);
   out.push(
-    `Convert the source text at the end into 5etools homebrew JSON for my file \`${file}\`. I'll paste your reply into my homebrew manager, which merges the JSON into the file, so follow the reply format exactly.`,
+    `Convert the source text below into 5etools homebrew JSON for my file \`${file}\`. I'll paste your reply into my homebrew manager, which merges the JSON into the file, so follow the reply format exactly. The instructions come after the source text.`,
+    '',
+    '## Source text',
+    '',
+    fence + 'text',
+    input.source.trim(),
+    fence,
+    '',
+    '## Instructions',
     '',
     askForGuides
-      ? 'Before converting, you need the conversion guide for each homebrew type in the source text and any reference docs it uses (listed under "Guides by type" and "Where things are" below). Because these aren\'t at a public URL you can fetch, ask me to attach the exact files you need first and wait for them before writing JSON. Once you have them, do the whole conversion in one reply: where something is unclear, make the best call, carry on, and list the call under "Review" at the end.'
-      : 'Do the whole conversion in this reply. Don\'t stop to ask first: where something is unclear, make the best call, carry on, and list the call under "Review" at the end. A reply without the JSON is a failed reply. These instructions override any conversion skill or habit that says to ask before converting, or to leave defects for the author.',
+      ? 'Before converting, you need the conversion guide for each homebrew type in the source text and any reference docs it uses (see "Guides by type" and "Where things are" below). Because these aren\'t at a public URL you can fetch, ask me to attach the exact files you need first and wait for them before writing JSON. Once you have them, do the whole conversion in one reply: where something is unclear, make the best call, carry on, and list the call under "Review" at the end.'
+      : 'Do the whole conversion in this reply. Don\'t stop to ask first: where something is unclear, make the best call, carry on, and list the call under "Review" at the end. A reply without the JSON is a failed reply.',
+    '',
+    "Don't load a conversion skill; this prompt and the guides are complete. Where a skill or habit says to ask before converting, edit brew files directly, or leave defects for the author, these instructions win.",
     '',
     '## How to convert',
     '',
-    '1. Decide which homebrew type each part of the text is, using "Guides by type" below. If a part could be more than one type (a feat or an optional feature, say), pick one and list it under "Review".',
-    "2. Read the whole conversion guide for each type before writing its JSON. The guide is the spec; don't work from memory of the 5etools format.",
-    '3. Set every entry\'s `source` as "Target file" says.',
-    '4. Before converting something, look for it in the homebrew folder and the 5etools data. If the text repeats or extends content that is already converted, reuse that JSON and its tags rather than retagging, or build on it with `_copy` (see `Spec_Copy.md`).',
-    '5. Tag the text as you go (see "Tags"). When a reference matches more than one brew, link the original (the earliest or most complete one). When it matches nothing you can find, leave it as plain text. List either case under "Review".',
-    '6. Fix defects in the source as you convert, and list each one under "Fixes": typos, punctuation, stray spaces, curly quotes, casing (see "Tags"), and the cases under "Standard handling".',
-    '7. Keep every rule and all flavour text; flavour that the guide puts in a fluff array goes there. Drop only page furniture: page numbers, running headers and footers, playtest banners, complexity ratings.',
-    '8. The manager checks the schema and every link (against all the brews in the homebrew folder) after the merge. Run your own checks if you have them, but don\'t build a temporary file just for that. A link you couldn\'t verify goes under "Review".',
+    "1. Read the whole source first. If it points to something that isn't there (a table, a list, a stat block) or stops mid-thought, convert what exists and put one line above the JSON starting `INCOMPLETE:` that says what is missing. Don't invent the missing part.",
+    '2. Decide which homebrew type each part of the text is, using "Guides by type" below. If a part could be more than one type (a feat or an optional feature, say), pick one and list it under "Review".',
+    "3. Read the whole conversion guide for each type before writing its JSON. The guide is the spec; don't work from memory of the 5etools format.",
+    '4. Set every entry\'s `source` as "Target file" says.',
+    '5. Before converting something, look for it in the homebrew folder and the 5etools data. If the text repeats or extends content that is already converted, reuse that JSON and its tags rather than retagging, or build on it with `_copy` (see `Spec_Copy.md`).',
+    '6. Tag the text as you go (see "Tags"). When a reference matches more than one brew, link the original (the earliest or most complete one). When it matches nothing you can find, leave it as plain text. List either case under "Review".',
+    '7. Fix defects in the source as you convert, and list each one under "Fixes": typos, punctuation, stray spaces, curly quotes, casing (see "Tags"), and the cases under "Standard handling".',
+    '8. Keep every rule and all flavour text; flavour that the guide puts in a fluff array goes there. Drop only page furniture: page numbers, running headers and footers, playtest banners, complexity ratings.',
+    "9. Don't run schema or link checks; the manager checks the schema and every link (against all the brews in the homebrew folder) after the merge.",
     '',
     '## Standard handling',
     '',
@@ -207,7 +249,7 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
   // Guides + reference docs location
   if (guideSource?.kind === 'published') {
     out.push(
-      `- Conversion guides (published site): ${guideBaseUrl}/ (one per type — see "Guides by type" for each file's URL).`,
+      `- Conversion guides (published site): ${guideBaseUrl}/ (one per type — see "Guides by type" for the file names).`,
     );
     out.push('- Reference docs:');
     for (const [name, what] of REFERENCE_DOCS) {
@@ -215,7 +257,7 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
     }
   } else if (guideSource?.kind === 'github') {
     out.push(
-      `- Conversion guides (GitHub v${guideSource.version}): ${guideBaseUrl}/ (one per type — see "Guides by type" for each file's URL).`,
+      `- Conversion guides (GitHub v${guideSource.version}): ${guideBaseUrl}/ (one per type — see "Guides by type" for the file names).`,
     );
     out.push('- Reference docs:');
     for (const [name, what] of REFERENCE_DOCS) {
@@ -356,6 +398,8 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
     '',
     '## Reply with',
     '',
+    "If the source is incomplete (step 1), the reply's first line is the `INCOMPLETE:` line. Then:",
+    '',
     `1. One JSON block holding every converted entry, keyed by homebrew property. Add \`_meta\` only for ${metaKeys}, and only when there's something to put there. No other keys:`,
     '',
     '```json',
@@ -370,11 +414,6 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
     '3. Fixes: each defect you fixed, quoting the original and saying what you changed. Write "none" if there were none.',
     '4. Review: each call I might want to change (the source, the edition, a link target, a type, dropped text, a mechanical gap you filled), with the alternatives. Write "none" if there were none.',
     '5. Guide gaps: anything the guides and "Standard handling" didn\'t cover that you had to decide yourself, and which guide it belongs in. Write "none" if there were none.',
-    '',
-    '## Source text',
-    '',
   );
-  const fence = fenceFor(input.source);
-  out.push(fence + 'text', input.source.trim(), fence);
   return out.join('\n') + '\n';
 }

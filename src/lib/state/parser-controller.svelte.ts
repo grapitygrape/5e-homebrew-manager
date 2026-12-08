@@ -172,9 +172,11 @@ export class ParserController {
   deploying = $state(false);
   prompting = $state(false);
   note = $state<ParserNote | null>(null);
-  // Add content → a prompt for a model; Merge reply → its JSON into the editor.
-  // The pasted text is kept so a reopened dialog still has it.
-  dialog = $state<'convert' | 'merge' | null>(null);
+  // The Homebrew wizard: text → a prompt for a model → its reply merged in.
+  // Merge in JSON is the wizard's last step on its own. The step and pasted
+  // texts are kept so a reopened dialog still has them.
+  dialog = $state<'wizard' | 'merge' | null>(null);
+  wizardStep = $state(0);
   convertText = $state('');
   replyText = $state('');
 
@@ -788,7 +790,7 @@ export class ParserController {
     });
     this.note = {
       ok: true,
-      text: `Copied a convert prompt (${result.statusLabel}). Paste the reply into "Merge new content".`,
+      text: `Copied a convert prompt (${result.statusLabel}). Paste the reply into "Merge in JSON".`,
       warnings: result.warnings.length ? result.warnings : undefined,
     };
   };

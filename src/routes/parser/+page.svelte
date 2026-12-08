@@ -25,6 +25,8 @@
   import { replaceState } from '$app/navigation';
   import { ParserController } from '#lib/state/parser-controller.svelte.ts';
   import PasteDialog from '#lib/components/PasteDialog.svelte';
+  import HomebrewWizard from '#lib/components/parser/HomebrewWizard.svelte';
+  import { MERGE_FIELD } from '#lib/components/parser/paste-fields.ts';
   import ParserToolbar from '#lib/components/parser/ParserToolbar.svelte';
   import OutlinePane from '#lib/components/parser/OutlinePane.svelte';
   import RepoEditWarning from '#lib/components/parser/RepoEditWarning.svelte';
@@ -52,22 +54,12 @@
     />
   {/if}
 
-  {#if ctl.dialog === 'convert'}
-    <PasteDialog
-      title="Add content"
-      intro="Paste rules text, a statblock, a table or a PDF excerpt. This copies a prompt for a model: where the guides and data are, the rules for this file, and the reply format Merge reply reads. Nothing is converted here."
-      placeholder="Paste the text to convert."
-      action="Copy prompt"
-      busyAction="Copying…"
-      bind:value={ctl.convertText}
-      onsubmit={ctl.copyConvert}
-      onclose={() => (ctl.dialog = null)}
-    />
+  {#if ctl.dialog === 'wizard'}
+    <HomebrewWizard {ctl} />
   {:else if ctl.dialog === 'merge'}
     <PasteDialog
-      title="Merge reply"
-      intro="Paste the model's reply. Its JSON is merged into the editor: an entry with the same name and source replaces the one there, the rest are added, and its dependencies go into _meta. Ctrl+Z undoes it. Nothing is saved to disk."
-      placeholder={'```json\n{ "spell": [ … ] }\n```'}
+      title="Merge in JSON"
+      {...MERGE_FIELD}
       action="Merge"
       busyAction="Merging…"
       bind:value={ctl.replyText}

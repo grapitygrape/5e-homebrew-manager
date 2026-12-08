@@ -12,6 +12,7 @@
   import Button from '#lib/ui/Button.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import Panel from '#lib/ui/Panel.svelte';
+  import Steps from '#lib/ui/Steps.svelte';
   import View from '#lib/ui/View.svelte';
   import ViewHeader from '#lib/ui/ViewHeader.svelte';
   import {
@@ -54,31 +55,12 @@
     {#if page.showStart}
       <SetupStart {page} draft={page.draft} />
     {:else}
-      <ol class="setup-steps">
-        {#each SETUP_STEPS as label, i (label)}
-          <li
-            class="setup-step"
-            class:setup-step-current={i === page.step}
-            class:setup-step-done={i < page.step}
-            aria-current={i === page.step ? 'step' : undefined}
-          >
-            <button
-              type="button"
-              class="setup-step-button"
-              disabled={!page.canGoTo(i)}
-              onclick={() => (page.step = i)}
-            >
-              <span class="setup-step-number"
-                >{#if i < page.step}<i
-                    class="fa-sharp-duotone fa-regular fa-check"
-                    aria-label="Done"
-                  ></i>{:else}{i + 1}{/if}</span
-              >
-              {label}
-            </button>
-          </li>
-        {/each}
-      </ol>
+      <Steps
+        steps={SETUP_STEPS}
+        current={page.step}
+        canGoTo={(i) => page.canGoTo(i)}
+        onselect={(i) => (page.step = i)}
+      />
 
       <Panel class="setup-panel">
         <div class="setup-card-head">
@@ -177,92 +159,8 @@
   }
 
   /* ── Setup - Step indicator ───────────────────────────────────────────── */
-  /* Numbered steps joined by a line; done steps are ticked. */
-  .setup-steps {
-    display: flex;
-    margin-block: 0 var(--space-4);
-    padding: 0;
-    list-style: none;
-    color: var(--text-faint);
-    font-size: var(--text-sm);
-  }
-
-  .setup-step {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    gap: var(--space-2);
-    white-space: nowrap;
-
-    &:last-child {
-      flex: 0;
-    }
-
-    &:not(:last-child)::after {
-      content: '';
-      flex: 1;
-      block-size: 1px;
-      margin-inline: var(--space-2);
-      background: var(--border-strong);
-    }
-  }
-
-  /* Each step jumps there; disabled for the current step and blocked ones. */
-  .setup-step-button {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-
-    &:disabled {
-      cursor: default;
-    }
-
-    &:not(:disabled):is(:hover, :focus-visible) {
-      color: var(--text-main);
-    }
-  }
-
-  .setup-step-number {
-    display: grid;
-    place-items: center;
-    inline-size: 1.5rem;
-    block-size: 1.5rem;
-    border-radius: 50%;
-    background: var(--bg-field);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
-    font-size: var(--text-xs);
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .setup-step-done {
-    color: var(--text-muted);
-
-    & .setup-step-number {
-      background: color-mix(in oklab, var(--ok) 16%, transparent);
-      box-shadow: none;
-      color: var(--ok);
-    }
-
-    &::after {
-      background: color-mix(in oklab, var(--ok) 35%, transparent);
-    }
-  }
-
-  .setup-step-current {
-    color: var(--text-main);
-    font-weight: var(--font-weight-medium);
-
-    & .setup-step-number {
-      background: var(--gold);
-      box-shadow: none;
-      color: var(--button-primary-text);
-    }
+  :global(.setup) {
+    --steps-space-after: var(--space-4);
   }
 
   /* ── Setup - Card header row ──────────────────────────────────────────── */

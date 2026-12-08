@@ -4,7 +4,7 @@
  * INTENT
  *   The Parser's "New source" button puts this in the editor. It is a `_meta`
  *   with one source and nothing else, so it parses clean and the convert
- *   prompt sees a single source to give every entry. Merge reply then adds the
+ *   prompt sees a single source to give every entry. Merge in JSON then adds the
  *   entry arrays (brew-merge.ts creates a missing one), so none are scaffolded.
  *
  * REUSE NOTES

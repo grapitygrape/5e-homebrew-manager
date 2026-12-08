@@ -193,13 +193,13 @@ describe('buildFixPrompt', () => {
     expect(guides).toContain('prerequisite-reference.md');
   });
 
-  it('asks for a reply Merge reply can read: one block keyed by array property', () => {
+  it('asks for a reply Merge in JSON can read: one block keyed by array property', () => {
     const { text } = buildFixPrompt(base);
     const reply = text.slice(text.indexOf('## Reply with'));
     expect(reply).toContain('keyed by its array property');
     expect(reply).toContain('"classFeature": [{ "name": "…", "source": "…" }]');
     expect(text).not.toMatch(/in its own JSON block/);
-    // The example itself is a reply Merge reply accepts.
+    // The example itself is a reply Merge in JSON accepts.
     const example = reply.slice(reply.indexOf('```json'));
     expect(
       parseModelReply(example.slice(0, example.indexOf('```\n', 7) + 3)),
@@ -287,7 +287,7 @@ describe('buildFixPrompt', () => {
 describe('describeFixPrompt', () => {
   it('says what was copied, with plurals', () => {
     expect(describeFixPrompt(buildFixPrompt(base))).toBe(
-      'Copied a fix prompt: 3 problems in 2 entities. Press "Merge new content" and paste the reply there.',
+      'Copied a fix prompt: 3 problems in 2 entities. Press "Merge in JSON" and paste the reply there.',
     );
   });
 

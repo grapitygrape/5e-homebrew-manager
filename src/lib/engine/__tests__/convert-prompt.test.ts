@@ -40,11 +40,38 @@ describe('buildConvertPrompt', () => {
     expect(text).toContain('`Spec_Copy.md`');
   });
 
-  it('lists each property with every guide that covers it', () => {
+  it('names guides by one rule and lists only the exceptions', () => {
     expect(text).toContain(
-      '- `item` (Item, Weapon, Tool): `item-conversion.md`, `weapon-conversion.md`, `tool-conversion.md`',
+      "Each type's guide is `<type, lowercased>-conversion.md`",
     );
-    expect(text).toContain('- `race` (Ancestry): `ancestry-conversion.md`');
+    expect(text).toContain(
+      '- `item` also has `weapon-conversion.md` (weapon) and `tool-conversion.md` (tool).',
+    );
+    expect(text).toContain('- `race` uses `ancestry-conversion.md`.');
+    expect(text).toContain('`legendaryGroup`, ');
+    // Types that follow the rule get no line of their own.
+    expect(text).not.toContain('`spell-conversion.md`');
+    expect(text).not.toContain('`racefluff-conversion.md`');
+  });
+
+  it('flags an incomplete source above the JSON instead of filling it in', () => {
+    expect(text).toContain('Read the whole source first.');
+    expect(text).toContain("Don't invent the missing part.");
+    expect(text).toContain(
+      "If the source is incomplete (step 1), the reply's first line is the `INCOMPLETE:` line.",
+    );
+  });
+
+  it('leaves the checks to the manager and skips the conversion skill', () => {
+    expect(text).toContain("Don't run schema or link checks");
+    expect(text).not.toContain('temporary file');
+    expect(text).toContain("Don't load a conversion skill");
+  });
+
+  it('puts the source text before the instructions', () => {
+    const at = text.indexOf('Ember Lash');
+    expect(at).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(text.indexOf('## How to convert'));
   });
 
   it("describes the target file's sources, edition and contents", () => {
@@ -166,7 +193,10 @@ describe('buildConvertPrompt', () => {
       },
     });
     expect(p).toContain(
-      'https://tools.example.com/hbm-guides/spell-conversion.md',
+      'https://tools.example.com/hbm-guides/<type, lowercased>-conversion.md',
+    );
+    expect(p).toContain(
+      'https://tools.example.com/hbm-guides/ancestry-conversion.md',
     );
     expect(p).toContain('https://tools.example.com/hbm-guides/Spec_Copy.md');
     expect(p).toContain(
@@ -224,7 +254,7 @@ describe('buildConvertPrompt', () => {
       },
     });
     expect(p).toContain(
-      'https://raw.githubusercontent.com/grapitygrape/5e-homebrew-manager/v0.8.0/guides/spell-conversion.md',
+      'https://raw.githubusercontent.com/grapitygrape/5e-homebrew-manager/v0.8.0/guides/weapon-conversion.md',
     );
     expect(p).toContain(
       'https://raw.githubusercontent.com/grapitygrape/5e-homebrew-manager/v0.8.0/guides/meta.md',
@@ -249,7 +279,7 @@ describe('buildConvertPrompt', () => {
     expect(p).toContain("don't convert from memory of the 5etools format");
     expect(p).not.toContain('convert anyway from these instructions');
     expect(p).not.toContain('A reply without the JSON is a failed reply');
-    expect(p).toContain('`spell-conversion.md`');
+    expect(p).toContain('`<type, lowercased>-conversion.md`');
     expect(p).toContain('`Spec_Copy.md`');
   });
 });
