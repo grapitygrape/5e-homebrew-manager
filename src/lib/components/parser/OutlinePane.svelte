@@ -1,7 +1,8 @@
 <!--
   OutlinePane — the Parser's right-hand pane: the Outline tree (grouped by
   type, or filtered), the Errors tab (every flagged object, click to jump to
-  the spot in the editor), and the Resolved / Checks / entry-preview tabs.
+  the spot in the editor), and the Resolved / Validate / entry-preview tabs.
+  Outline also holds the Conversion wizard button; Validate holds Copy fixes.
   All document state lives in the ParserController; the tab, filter and which
   rows have their issues expanded are this pane's own.
 -->
@@ -19,6 +20,7 @@
     type ParserController,
   } from '#lib/state/parser-controller.svelte.ts';
   import Badge from '#lib/ui/Badge.svelte';
+  import Button from '#lib/ui/Button.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
   import ChecksPanel from '#lib/components/checks/ChecksPanel.svelte';
@@ -171,19 +173,45 @@
         role="tab"
         aria-selected={tab === 'checks'}
         title="Homebrew-repo submission checks and collisions for this file"
-        onclick={() => (tab = 'checks')}>Checks</button
+        onclick={() => (tab = 'checks')}>Validate</button
       >
     {/if}
   </div>
   <div class="outline-card" role="tabpanel">
-    {#if tab === 'nav' && !ctl.isEntry}
-      <div class="outline-filter">
-        <TextInput
-          class="filter"
-          placeholder="Filter objects."
-          bind:value={filter}
-          aria-label="Filter outline"
-        />
+    {#if tab === 'nav'}
+      <div class="outline-tools">
+        <Button
+          class="outline-tool-button"
+          onclick={() => (ctl.dialog = 'wizard')}
+          title="Convert pasted text into homebrew for this file with an AI model, in three steps"
+        >
+          <i
+            class="fa-sharp-duotone fa-regular fa-wand-magic-sparkles"
+            aria-hidden="true"
+          ></i>
+          Conversion wizard
+        </Button>
+        {#if !ctl.isEntry}
+          <TextInput
+            class="filter"
+            placeholder="Search…"
+            bind:value={filter}
+            aria-label="Search the outline"
+          />
+        {/if}
+      </div>
+    {:else if tab === 'checks' && ctl.parsed && !ctl.parseError}
+      <div class="outline-tools">
+        <Button
+          class="outline-tool-button"
+          onclick={ctl.copyPrompt}
+          disabled={!ctl.docRecord || ctl.prompting}
+          title="Copy a prompt listing every problem, the entities' JSON and the guides to follow, for a model to fix"
+        >
+          <i class="fa-sharp-duotone fa-regular fa-copy" aria-hidden="true"
+          ></i>
+          {ctl.prompting ? 'Copying…' : 'Copy fixes'}
+        </Button>
       </div>
     {/if}
     <div class="outline-body">
@@ -529,11 +557,15 @@
     border-radius: var(--radius);
     box-shadow: var(--panel-shadow);
   }
-  .outline-filter {
+  /* Tab actions (Conversion wizard, Copy fixes) and the Outline search */
+  .outline-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
     padding-block: 0.75rem 0.25rem;
     padding-inline: 0.75rem;
   }
-  .outline-filter :global(.filter) {
+  .outline-tools :global(:is(.filter, .outline-tool-button)) {
     inline-size: 100%;
   }
   .outline-body {
