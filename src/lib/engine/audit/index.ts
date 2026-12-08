@@ -146,6 +146,8 @@ export {
   buildEntityPositions,
   scanTopLevel,
 } from './homebrew-parse.ts';
+export { FILE_RULES, fileWarnings } from './file-rules.ts';
+export type { FileRule, FileWarning } from './file-rules.ts';
 export type {
   ParsedNode,
   ParsedHomebrew,

@@ -43,10 +43,16 @@ export interface EntityIssues {
   linkWarnings: LinkIssue[];
 }
 
+export interface FileWarningMessage extends IssueMessage {
+  rule: string;
+}
+
 export interface DocumentValidation {
   totals: ParseTotals;
   types: string[];
   issues: EntityIssues[];
+  /** Warnings outside any entity (`_meta`), e.g. a source without `colorNight`. */
+  fileWarnings: FileWarningMessage[];
 }
 
 const stripHtml = (s: string): string => s.replace(/<[^>]+>/g, '');
@@ -90,5 +96,13 @@ export async function validateDocument(
       linkWarnings: li?.warnings ?? [],
     });
   }
-  return { totals: parsed.totals, types: parsed.types, issues };
+  return {
+    totals: parsed.totals,
+    types: parsed.types,
+    issues,
+    fileWarnings: parsed.fileWarnings.map((w) => ({
+      rule: w.rule,
+      ...toMessage(w.html),
+    })),
+  };
 }
