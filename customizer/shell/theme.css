@@ -108,6 +108,11 @@ a {
 	font-variant: unset;
 }
 
+/* Upstream sets these in small caps. */
+.ve-rd__h--2 {
+  font-variant: normal;
+}
+
 h1 {
   font-size: 3rem;
 }
@@ -320,15 +325,18 @@ h4 {
 }
 
 @media (width <= 991px) {
+  /* Stacked, the DM row needs this to sit as far below Reference as Reference does below
+     Players, or its heading runs into the Reference cards. */
   .home__mobile-visible + .home__wrp-buttons {
-    margin-block-start: 2.4rem;
+    margin-block-start: 5.3rem;
   }
 }
 
 /* The heading trails off into a rule in its section colour; on phones it sits between two. */
 .home__stripe-header {
   inset-block-start: -5.8rem;
-  font-size: 3.5rem;
+  /* Shrinks on phones so "Dungeon Masters" stays on one line with room for its rules. */
+  font-size: min(3.5rem, 7vw);
   font-weight: 500;
   text-decoration: none;
 
@@ -340,6 +348,7 @@ h4 {
     &::before,
     &::after {
       flex: 1;
+      min-inline-size: 2rem;
       block-size: 0.2rem;
       border-radius: 0.1rem;
       background: linear-gradient(var(--home-rule-dir, to right), var(--home-color), transparent);
