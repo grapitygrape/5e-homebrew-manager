@@ -1,3 +1,10 @@
+# v0.11.0
+
+- Fix Docker's homebrew folder to the 5e checkout
+- Show run output under the section that started it
+- Naming fixes
+- Clean up the home page and additional theming settings for launch
+
 # v0.10.6
 
 - Add bulk selection to the blocklist matching the tools site options
