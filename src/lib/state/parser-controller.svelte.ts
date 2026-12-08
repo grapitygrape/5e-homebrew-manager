@@ -83,6 +83,7 @@ import {
   validateFile,
 } from '#lib/api/index.ts';
 import { copyConvertPrompt, copyFixPrompt } from '#lib/prompt-client.ts';
+import { checkDisk, textChange, toLf } from './disk-sync.ts';
 
 /** A schema issue located in the editor text. */
 export interface LocatedIssue {
@@ -102,6 +103,9 @@ export interface ParserNote {
   text: string;
   warnings?: string[];
 }
+
+/** How often the open file is re-read while the window is showing. */
+const DISK_POLL_MS = 3000;
 
 export const keyOf = (n: ParsedNode): string => `${n.type}:${n.entityIdx}`;
 
@@ -168,6 +172,8 @@ export class ParserController {
   // --- file actions ---------------------------------------------------------
   canSave = $state(false);
   dirty = $state(false);
+  /** The file changed on disk while it has unsaved edits here. */
+  diskChanged = $state(false);
   saving = $state(false);
   deploying = $state(false);
   prompting = $state(false);
@@ -217,6 +223,12 @@ export class ParserController {
   #nodeIssues = new Map<string, LocatedIssue[]>();
   /** The editor text as last loaded or saved; null when the file can't be saved. */
   #savedDoc: Text | null = null;
+  /** The disk text last seen, when it differs from #savedDoc. */
+  #diskText: string | null = null;
+  /** A disk version the user chose to keep their edits over. */
+  #kept: string | null = null;
+  #checkingDisk = false;
+  #applyingDisk = false;
   #markRanges: MarkRange[] = [];
   #highlight = makeLayer(); // gold lines for the selected entity
   #issues = makeLayer(); // red/amber lines for validation problems
@@ -286,7 +298,9 @@ export class ParserController {
           parserTheme,
           EditorView.updateListener.of((u) => {
             if (u.docChanged) {
-              this.dirty = !!this.#savedDoc && !u.state.doc.eq(this.#savedDoc);
+              if (!this.#applyingDisk)
+                this.dirty =
+                  !!this.#savedDoc && !u.state.doc.eq(this.#savedDoc);
               if (this.dirty && this.repoFolder && !this.#repoWarned) {
                 this.#repoWarned = true;
                 this.repoWarning = true;
@@ -311,11 +325,90 @@ export class ParserController {
 
     this.#openRequested();
 
+    // Pick up edits made to the file outside the app: on returning to the
+    // window, and every few seconds while it's showing.
+    const onFocus = () => void this.checkDisk();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void this.checkDisk();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
+    const poll = setInterval(onVisible, DISK_POLL_MS);
+
     return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(poll);
       this.#view?.destroy();
       this.#view = null;
     };
   };
+
+  // --- changes on disk ------------------------------------------------------
+
+  /** Re-read the open file; reload it, or ask first if there are unsaved edits. */
+  checkDisk = async (): Promise<void> => {
+    const view = this.#view;
+    const saved = this.#savedDoc;
+    if (!view || !saved || !this.canSave || this.isNew || !this.fileParam)
+      return;
+    if (this.saving || this.#checkingDisk) return;
+    this.#checkingDisk = true;
+    try {
+      const disk = await readHomebrewText(this.fileParam);
+      // A save or another load may have landed while reading.
+      if (this.saving || saved !== this.#savedDoc || view !== this.#view)
+        return;
+      const outcome = checkDisk({
+        disk,
+        saved: saved.toString(),
+        current: view.state.doc.toString(),
+        dirty: this.dirty,
+        kept: this.#kept,
+      });
+      if (outcome === 'same') return;
+      this.#diskText = disk;
+      if (outcome === 'reload') {
+        this.#applyDisk(disk);
+        this.note = {
+          ok: true,
+          text: `Reloaded ${this.fileName}: it changed on disk.`,
+        };
+      } else this.diskChanged = true;
+    } catch {
+      // Unreadable for now (mid-write, renamed); the next check tries again.
+    } finally {
+      this.#checkingDisk = false;
+    }
+  };
+
+  /** Replace the editor text with the changed file. Ctrl+Z gets the edits back. */
+  reloadFromDisk = (): void => {
+    if (this.#diskText !== null) this.#applyDisk(this.#diskText);
+  };
+
+  /** Keep the edits here; Save will overwrite the changed file. */
+  keepEdits = (): void => {
+    this.#kept = this.#diskText;
+    this.diskChanged = false;
+  };
+
+  #applyDisk(text: string): void {
+    const view = this.#view;
+    if (!view) return;
+    const change = textChange(view.state.doc.toString(), toLf(text));
+    this.#applyingDisk = true;
+    try {
+      if (change) view.dispatch({ changes: change });
+    } finally {
+      this.#applyingDisk = false;
+    }
+    this.#savedDoc = view.state.doc;
+    this.dirty = false;
+    this.#diskText = null;
+    this.#kept = null;
+    this.diskChanged = false;
+  }
 
   // Deep link: ?file=<name> loads that homebrew file into the editor,
   // ?repo=<folder>/<name> a brew from the homebrew repo. A working-folder file
@@ -871,9 +964,15 @@ export class ParserController {
       if (this.isNew) await this.#create(doc.toString());
       else await saveHomebrewFile(this.fileParam, doc.toString());
       this.#savedDoc = doc;
+      this.#diskText = null;
+      this.#kept = null;
+      this.diskChanged = false;
       // Typing during the save leaves those edits unsaved.
       this.dirty = !!this.#view && !this.#view.state.doc.eq(doc);
       this.note = { ok: true, text: `Saved ${this.fileName}.` };
+      // Checks that read other files (links) now see this one as saved.
+      if (this.#debounce) clearTimeout(this.#debounce);
+      void this.runParse();
       return true;
     } catch (e) {
       this.note = { ok: false, text: (e as Error).message };
@@ -927,6 +1026,10 @@ export class ParserController {
       return;
     }
     this.note = { ok: true, text: 'Discarded your changes. Ctrl+Z undoes it.' };
+    // If the file changed on disk meanwhile, take that version now.
+    this.#kept = null;
+    this.diskChanged = false;
+    void this.checkDisk();
   };
 
   /** Save if there are changes, then copy the file to Settings' deploy folders. */
