@@ -47,7 +47,7 @@ import {
   type LastDeployRun,
   type DeployScript,
   type DeployScriptKind,
-} from '#lib/tauri-bridge.ts';
+} from '#lib/api/index.ts';
 
 export type ScriptDraft = {
   id: string | null;

@@ -26,7 +26,10 @@
     deleteShop,
     getShops,
     importShop,
+    isTauri,
+    onSiteShopsChanged,
     openShop,
+    openSiteBrowser,
     saveShop,
     type ShopFile,
     type ShopSummary,
@@ -36,7 +39,6 @@
     siteListExport,
     type ShopEntry,
   } from '#lib/engine/shop-list.ts';
-  import { isTauri, onSiteShopsChanged, openSiteBrowser } from '#lib/tauri-bridge.ts';
 
   /** An entry as edited, with what it resolved to. Count and cost stay text while typed. */
   interface EditRow {

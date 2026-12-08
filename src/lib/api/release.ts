@@ -9,17 +9,17 @@
 import { getCollisions } from './checks';
 import { runGuideAudit } from './dashboard';
 import { listHomebrewFiles } from './homebrew';
-import { getJson, postJson, rpc } from './transport';
 import {
   checkScriptNames,
   getLastDeployRun,
   getLastPrepare,
-  getReposOverview,
   listDeployModules,
   type DeployModule,
   type LastDeployRun,
   type LastPrepare,
-} from '#lib/tauri-bridge.ts';
+} from './pipeline';
+import { getReposOverview } from './repos';
+import { getJson, postJson, rpc } from './transport';
 import { resetDataSource } from '#lib/services/datasource.ts';
 import {
   checkGuideLists,

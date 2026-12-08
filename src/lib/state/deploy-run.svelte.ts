@@ -24,7 +24,7 @@ import {
   type PipelineAction,
   type PipelineEvent,
   type PipelineSummary,
-} from '#lib/tauri-bridge.ts';
+} from '#lib/api/index.ts';
 import type { BannerState } from '#lib/ui/Banner.svelte';
 import { errorText } from '#lib/util.ts';
 

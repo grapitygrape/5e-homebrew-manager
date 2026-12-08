@@ -1,11 +1,4 @@
-import {
-  backendCall,
-  deleteJson,
-  getJson,
-  listenEvent,
-  postJson,
-  type UnlistenFn,
-} from './transport';
+import { backendCall, listenEvent, type UnlistenFn } from './transport';
 import { isTauri } from './tauri-core';
 import { radioactive } from '#lib/state/radioactive.svelte.ts';
 import { reachableFromPage } from './browser-url';
@@ -112,21 +105,13 @@ export type PipelineAction =
   | `images:${string}`;
 
 export const checkScriptNames = (): Promise<ScriptNameCheck> =>
-  backendCall<ScriptNameCheck>('check_script_names', undefined, () =>
-    getJson<ScriptNameCheck>('/api/modules/script-names'),
-  );
+  backendCall<ScriptNameCheck>('check_script_names');
 
 export const checkDeployModules = (): Promise<ModuleCheck[]> =>
-  backendCall<ModuleCheck[]>('check_deploy_modules', undefined, () =>
-    getJson<ModuleCheck[]>('/api/modules/check'),
-  );
+  backendCall<ModuleCheck[]>('check_deploy_modules');
 
 export const listDeployModules = async (): Promise<DeployModule[]> =>
-  (
-    await backendCall<DeployModule[]>('list_deploy_modules', undefined, () =>
-      getJson<DeployModule[]>('/api/modules'),
-    )
-  ).map((m) => ({
+  (await backendCall<DeployModule[]>('list_deploy_modules')).map((m) => ({
     ...m,
     title: radioactive(m.title),
     description: radioactive(m.description),
@@ -143,30 +128,20 @@ export const setDeployModule = (opts: {
     enabled: opts.enabled,
     options: opts.options ?? null,
   };
-  return backendCall('set_deploy_module', payload, () =>
-    postJson('/api/modules/set', payload),
-  );
+  return backendCall('set_deploy_module', payload);
 };
 
 export const listDeployImages = (): Promise<DeployImageRepo[]> =>
-  backendCall<DeployImageRepo[]>('list_deploy_images', undefined, () =>
-    getJson<DeployImageRepo[]>('/api/modules/images'),
-  );
+  backendCall<DeployImageRepo[]>('list_deploy_images');
 
 export const getLastDeployRun = (): Promise<LastDeployRun | null> =>
-  backendCall<LastDeployRun | null>('get_last_deploy_run', undefined, () =>
-    getJson<LastDeployRun | null>('/api/modules/last-run'),
-  );
+  backendCall<LastDeployRun | null>('get_last_deploy_run');
 
 export const getLastPrepare = (): Promise<LastPrepare | null> =>
-  backendCall<LastPrepare | null>('get_last_prepare', undefined, () =>
-    getJson<LastPrepare | null>('/api/modules/last-prepare'),
-  );
+  backendCall<LastPrepare | null>('get_last_prepare');
 
 export const listDeployScripts = (): Promise<DeployScript[]> =>
-  backendCall<DeployScript[]>('list_deploy_scripts', undefined, () =>
-    getJson<DeployScript[]>('/api/modules/scripts'),
-  );
+  backendCall<DeployScript[]>('list_deploy_scripts');
 
 export const saveDeployScript = (script: {
   id: string | null;
@@ -175,26 +150,21 @@ export const saveDeployScript = (script: {
   content: string;
   enabled: boolean;
 }): Promise<DeployScript> =>
-  backendCall<DeployScript>('save_deploy_script', { script }, () =>
-    postJson<DeployScript>('/api/modules/scripts', { script }),
-  );
+  backendCall<DeployScript>('save_deploy_script', { script });
 
 export const deleteDeployScript = (scriptId: string): Promise<void> =>
-  backendCall('delete_deploy_script', { scriptId }, () =>
-    deleteJson(`/api/modules/scripts/${encodeURIComponent(scriptId)}`),
-  );
+  backendCall('delete_deploy_script', { scriptId });
 
 export const runPipeline = (
   action: PipelineAction,
   dryRun: boolean,
 ): Promise<PipelineSummary> =>
-  backendCall<PipelineSummary>('run_pipeline', { action, dryRun }, () =>
-    postJson<PipelineSummary>('/api/pipeline/run', { action, dryRun }),
-  ).then((summary) =>
-    // In a browser tab the backend's localhost URL may belong to another machine.
-    summary?.previewUrl && !isTauri()
-      ? { ...summary, previewUrl: reachableFromPage(summary.previewUrl) }
-      : summary,
+  backendCall<PipelineSummary>('run_pipeline', { action, dryRun }).then(
+    (summary) =>
+      // In a browser tab the backend's localhost URL may belong to another machine.
+      summary?.previewUrl && !isTauri()
+        ? { ...summary, previewUrl: reachableFromPage(summary.previewUrl) }
+        : summary,
   );
 
 export const onPipelineEvent = (

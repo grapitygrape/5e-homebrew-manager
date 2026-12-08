@@ -16,11 +16,13 @@ import type {
   LastDeployRun,
   LastPrepare,
   ModuleCheck,
-  SchemaSyncReport,
   ScriptNameCheck,
+} from '#lib/api/pipeline.ts';
+import type {
+  SchemaSyncReport,
   SiteCompatibility,
   SupportedSite,
-} from '#lib/tauri-bridge.ts';
+} from '#lib/api/repos.ts';
 import { plural } from '#lib/util.ts';
 
 export type CheckState = 'ok' | 'warn' | 'fail' | 'info';

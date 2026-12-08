@@ -16,7 +16,9 @@
     getCapabilities,
     getDashboardContent,
     getLastDeployRun,
+    getLocalServerStatus,
     getReposOverview,
+    isTauri,
     runGuideAudit,
     switch5eToSupported,
     type AuditReport,
@@ -38,7 +40,6 @@
   import ViewHeader from '#lib/ui/ViewHeader.svelte';
   import Link from '#lib/ui/Link.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
-  import { getLocalServerStatus, isTauri } from '#lib/tauri-bridge.ts';
 
   let { data }: PageProps = $props();
 

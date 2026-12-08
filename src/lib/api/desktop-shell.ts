@@ -7,7 +7,7 @@ import type {
 } from '#lib/engine/foundry/types.ts';
 import { isTauri, tauriCall, type UnlistenFn } from './tauri-core';
 import { reachableFromPage } from './browser-url';
-import { backendCall, getJson, listenEvent, postJson } from './transport';
+import { backendCall, listenEvent } from './transport';
 
 export interface LocalServerStatus {
   running: boolean;
@@ -59,19 +59,14 @@ const withReachableUrl = (status: LocalServerStatus): LocalServerStatus =>
   isTauri() ? status : { ...status, url: reachableFromPage(status.url) };
 
 export const getLocalServerStatus = (): Promise<LocalServerStatus> =>
-  backendCall<LocalServerStatus>('get_local_server_status', undefined, () =>
-    getJson<LocalServerStatus>('/api/server/status'),
-  ).then(withReachableUrl);
+  backendCall<LocalServerStatus>('get_local_server_status').then(
+    withReachableUrl,
+  );
 
 export const restartLocalServer = (port?: number): Promise<LocalServerStatus> =>
-  backendCall<LocalServerStatus>(
-    'restart_local_server',
-    { port: port ?? null },
-    () =>
-      postJson<LocalServerStatus>('/api/server/restart', {
-        port: port ?? null,
-      }),
-  ).then(withReachableUrl);
+  backendCall<LocalServerStatus>('restart_local_server', {
+    port: port ?? null,
+  }).then(withReachableUrl);
 
 export async function pickFolderDialog(
   initialDir?: string,
@@ -136,9 +131,7 @@ export const onSiteShopsChanged = (
   listenEvent<string>('site-shops-changed', handler);
 
 export const gitVersion = (): Promise<string | null> =>
-  backendCall<string | null>('git_version', undefined, () =>
-    getJson<string | null>('/api/setup/git-version'),
-  );
+  backendCall<string | null>('git_version');
 
 /** Prepare runs node, so setup checks for it like git. */
 export const nodeVersion = (): Promise<string | null> =>
@@ -152,9 +145,7 @@ export const inspectSetupFolder = (
   path: string,
   url: string,
 ): Promise<FolderCheck> =>
-  backendCall<FolderCheck>('inspect_setup_folder', { path, url }, () =>
-    postJson<FolderCheck>('/api/setup/inspect', { path, url }),
-  );
+  backendCall<FolderCheck>('inspect_setup_folder', { path, url });
 
 export const syncSetupRepo = (opts: {
   id: string;
@@ -162,9 +153,7 @@ export const syncSetupRepo = (opts: {
   path: string;
   lockId: string | null;
 }): Promise<SyncOutcome> =>
-  backendCall<SyncOutcome>('sync_setup_repo', opts, () =>
-    postJson<SyncOutcome>('/api/setup/sync', opts),
-  );
+  backendCall<SyncOutcome>('sync_setup_repo', opts);
 
 export const onSetupProgress = (
   handler: (ev: SetupProgress) => void,

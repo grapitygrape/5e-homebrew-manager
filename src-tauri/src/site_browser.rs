@@ -118,12 +118,6 @@ async fn blocklist_add(entries: Vec<Value>) -> Result<usize, String> {
   core::blocklist_add(entries)
 }
 
-/// For the app's own window: hands over the queued rules and empties the queue.
-#[tauri::command]
-pub fn take_site_blocklist_rules() -> Vec<Value> {
-  core::take_site_blocklist_rules()
-}
-
 #[tauri::command]
 async fn shop_list() -> Result<Value, String> {
   Ok(core::shop_list())

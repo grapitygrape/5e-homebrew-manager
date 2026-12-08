@@ -33,14 +33,12 @@
   import { SOURCE_REPOS, derivedSources } from '#lib/data/index.ts';
   import type { SourceRepoId } from '#lib/data/index.ts';
   import {
-    isTauri,
-    pickFolderDialog,
-    openExternalTarget,
-  } from '#lib/tauri-bridge.ts';
-  import {
     deployBridgeModule,
     getBridgeDeployStatuses,
     getCapabilities,
+    isTauri,
+    openExternalTarget,
+    pickFolderDialog,
     saveSettings,
     syncBridgeModule,
     type InstallBridgeStatus,

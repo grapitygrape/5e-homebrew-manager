@@ -26,9 +26,14 @@
   import { afterNavigate, goto } from '$app/navigation';
   import {
     getCapabilities,
+    getLocalServerStatus,
     isSetupCompleted,
+    isTauri,
     loadAppFonts,
+    openExternalTarget,
+    openSiteBrowser,
     useSiteIcons,
+    type LocalServerStatus,
   } from '#lib/api/index.ts';
   import RunCard from '#lib/components/RunCard.svelte';
   import { loadRadioactiveName } from '#lib/state/radioactive.svelte.ts';
@@ -47,13 +52,6 @@
   } from '#lib/state/site-modules.svelte.ts';
   import { startFoundryBridge } from '#lib/state/foundry.svelte.ts';
   import { startAppUpdates } from '#lib/state/app-update.svelte.ts';
-  import {
-    isTauri,
-    getLocalServerStatus,
-    openExternalTarget,
-    openSiteBrowser,
-    type LocalServerStatus,
-  } from '#lib/tauri-bridge.ts';
 
   let { children } = $props();
 

@@ -20,6 +20,7 @@ pub mod process;
 pub mod publish;
 pub mod published_guides;
 pub mod repos;
+pub mod rpc;
 pub mod run_history;
 pub mod runtime;
 pub mod schema_ref;

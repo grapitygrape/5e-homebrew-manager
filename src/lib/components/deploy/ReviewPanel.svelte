@@ -13,7 +13,7 @@
   import Button from '#lib/ui/Button.svelte';
   import type { StepState } from '#lib/services/deploy-progress.ts';
   import type { CheckState } from '#lib/services/release-checks.ts';
-  import { openExternalTarget } from '#lib/tauri-bridge.ts';
+  import { openExternalTarget } from '#lib/api/index.ts';
   import type { DeployPage } from '#lib/state/deploy-page.svelte.ts';
   import StepStatus from './StepStatus.svelte';
 

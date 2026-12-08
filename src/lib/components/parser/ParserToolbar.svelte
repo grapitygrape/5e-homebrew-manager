@@ -79,7 +79,7 @@
           onclick={ctl.newSource}
           title="Start an empty brew in the editor with _meta prefilled."
         >
-          New source
+          New homebrew source
         </Button>
       {/if}
       <Button

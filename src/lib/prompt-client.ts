@@ -13,7 +13,9 @@ import {
   fetchPublishedGuidesManifest,
   getCapabilities,
   getLocalGuidesHash,
+  getReposOverview,
   getSettings,
+  isTauri,
   lintFile,
   lintText,
   readHomebrewFile,
@@ -31,7 +33,6 @@ import {
   type ResolvedGuideSources,
 } from '#lib/engine/audit/index.ts';
 import { deployRun } from '#lib/state/deploy-run.svelte.ts';
-import { getReposOverview, isTauri } from '#lib/tauri-bridge.ts';
 
 export interface FixPromptSource {
   file: string;

@@ -19,8 +19,13 @@ import {
   resolveStoredAppSettings,
   serializeStoredConfig,
 } from '#lib/data/index.ts';
-import type { DataSourceConfig, AppSettings, StoredConfig } from '#lib/data/index.ts';
+import type {
+  DataSourceConfig,
+  AppSettings,
+  StoredConfig,
+} from '#lib/data/index.ts';
 import type { ConfigProvider } from '#lib/services/config.ts';
+import { backendRpc, isBackendReachable } from './backend';
 import { resolveConfigPath } from './config-path';
 
 let resolvedPath: string | null = null;
@@ -103,5 +108,17 @@ export const nodeConfigProvider: ConfigProvider = {
   root: () => path.dirname(configFile()),
   storePath: configFile,
   stored: loadStored,
-  save: async (cfg, app, extra) => saveConfig(cfg, app, extra),
+  save: async (cfg, app, extra) => {
+    if (await isBackendReachable()) {
+      const patch: StoredConfig = { ...cfg, ...extra };
+      if (app !== undefined) patch.app = app;
+      try {
+        await backendRpc('save_config', { patch });
+        return;
+      } catch {
+        // Fall through to local atomic write if backend became unreachable.
+      }
+    }
+    saveConfig(cfg, app, extra);
+  },
 };

@@ -53,16 +53,9 @@ const PROXIED_FOUNDRY_PATHS = new Set([
 ]);
 
 export function isProxiedBackendPath(pathname: string): boolean {
-  if (pathname === '/api/events' || pathname === '/api/modules') return true;
+  if (pathname === '/api/events') return true;
   if (PROXIED_FOUNDRY_PATHS.has(pathname)) return true;
-  return (
-    pathname.startsWith('/api/rpc/') ||
-    pathname.startsWith('/api/repos/') ||
-    pathname.startsWith('/api/modules/') ||
-    pathname.startsWith('/api/pipeline/') ||
-    pathname.startsWith('/api/setup/') ||
-    pathname.startsWith('/api/server/')
-  );
+  return pathname.startsWith('/api/rpc/');
 }
 
 export async function proxyToBackend(
