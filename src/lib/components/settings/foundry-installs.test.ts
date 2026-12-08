@@ -295,3 +295,28 @@ describe('bridgeLink', () => {
     expect(body.match(/Checking the bridge…/g)).toHaveLength(1);
   });
 });
+
+describe('FoundryInstalls connection test', () => {
+  it('offers Test connection on every install, disabled without a URL', () => {
+    const body = cleanHtml(
+      render(FoundryInstalls, {
+        props: {
+          installs: [
+            { urls: ['http://localhost:30000'], dataPath: '/foundry-data' },
+            { urls: [], dataPath: '' },
+          ],
+          statuses: [status()],
+          notes: {},
+          busy: null,
+          ondeploy: () => {},
+        },
+      }).body,
+    );
+    const buttons = [...body.matchAll(/<button[^>]*>\s*Test connection/g)].map(
+      (m) => m[0],
+    );
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).not.toMatch(/\sdisabled/);
+    expect(buttons[1]).toMatch(/\sdisabled/);
+  });
+});

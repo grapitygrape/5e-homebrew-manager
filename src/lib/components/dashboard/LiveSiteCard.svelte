@@ -5,7 +5,12 @@
 -->
 <script lang="ts">
   import type { LastDeployRun } from '#lib/api/index.ts';
-  import { foundry } from '#lib/state/foundry.svelte.ts';
+  import {
+    foundry,
+    testFoundryConnection,
+  } from '#lib/state/foundry.svelte.ts';
+  import type { ConnectionVerdict } from '#lib/engine/foundry/connection-test.ts';
+  import StatusText from '#lib/ui/StatusText.svelte';
   import { dateOf } from '#lib/state/deploy-page.svelte.ts';
   import { openExternalTarget } from '#lib/tauri-bridge.ts';
   import Button from '#lib/ui/Button.svelte';
@@ -36,12 +41,35 @@
   // With no live URL set, the running preview is still a site to browse.
   const liveUrl = $derived(siteUrl || previewUrl || '');
 
+  /** Test connection per server URL: true while running, then its verdict. */
+  let tests = $state<Record<string, true | ConnectionVerdict>>({});
+
+  async function runTest(url: string) {
+    tests[url] = true;
+    try {
+      tests[url] = await testFoundryConnection([url]);
+    } catch (e) {
+      tests[url] = { tone: 'error', text: (e as Error).message };
+    }
+  }
+
   /** Keep the link's href for hover and copy, but open it outside the app. */
   function open(e: MouseEvent, url: string) {
     e.preventDefault();
     void openExternalTarget(url);
   }
 </script>
+
+{#snippet testResult(test: true | ConnectionVerdict | undefined)}
+  {#if test && test !== true}
+    <StatusText
+      as="p"
+      class="live-site-test-result"
+      variant={test.tone}
+      role="status">{test.text}</StatusText
+    >
+  {/if}
+{/snippet}
 
 <section class="live-site" aria-labelledby="live-site-label">
   <div class="live-site-main">
@@ -139,13 +167,22 @@
         <p class="live-site-none">Checking…</p>
       {:else if foundry.status.clients.length}
         {#each foundry.status.clients as client (client.clientId)}
+          {@const test = tests[client.origin]}
           <div class="live-site-line">
-            <i
-              class="live-icon live-icon-bridge fa-solid fa-free-solid fa-dice-d20"
-              role="img"
-              aria-label="Bridge active"
-              title="Bridge active"
-            ></i>
+            <button
+              type="button"
+              class="live-test"
+              aria-label="Bridge active - test connection"
+              title="Bridge active - click to test the connection"
+              disabled={test === true}
+              onclick={() => runTest(client.origin)}
+            >
+              <i
+                class="live-icon live-icon-bridge fa-solid fa-free-solid fa-dice-d20"
+                class:live-icon-testing={test === true}
+                aria-hidden="true"
+              ></i>
+            </button>
             <a
               class="live-site-address"
               href={client.origin}
@@ -158,11 +195,25 @@
                 {client.systemVersion}</span
               ></span>
           </div>
+          {@render testResult(test)}
         {/each}
       {:else}
         {#each foundryUrls as url (url)}
+          {@const test = tests[url]}
           <div class="live-site-line">
-            <span class="live-dot live-dot-offline"></span>
+            <button
+              type="button"
+              class="live-test"
+              aria-label="Offline - test connection"
+              title="Offline - click to test the connection"
+              disabled={test === true}
+              onclick={() => runTest(url)}
+            >
+              <span
+                class="live-dot live-dot-offline"
+                class:live-icon-testing={test === true}
+              ></span>
+            </button>
             <a
               class="live-site-address"
               href={url}
@@ -172,6 +223,7 @@
               >Offline</span
             >
           </div>
+          {@render testResult(test)}
         {/each}
       {/if}
     </div>
@@ -363,6 +415,50 @@
   /* A world with the bridge connected: Foundry's orange d20. */
   .live-icon-bridge {
     --live-icon-color: var(--colors-orange-400);
+  }
+
+  /* ── Live Site - Connection test ───────────────────────────────────────── */
+  /* The status icon is the button, so it keeps its look and gains a ring. */
+  .live-test {
+    display: grid;
+    place-items: center;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    cursor: pointer;
+
+    & :is(.live-icon, .live-dot) {
+      cursor: inherit;
+    }
+
+    &:is(:hover, :focus-visible):not(:disabled) {
+      border-color: var(--border-strong);
+      background: var(--bg-hover);
+      outline: none;
+    }
+
+    &:disabled {
+      cursor: progress;
+    }
+  }
+
+  .live-icon-testing {
+    animation: live-test-pulse 0.8s ease-in-out infinite alternate;
+  }
+
+  @keyframes live-test-pulse {
+    to {
+      opacity: 0.3;
+    }
+  }
+
+  :global(.live-site-test-result) {
+    margin: 0 0 var(--space-1);
+    padding-inline-start: calc(1.25rem + var(--space-2));
+    font-size: var(--text-xs);
   }
 
   @media (max-width: 720px) {
