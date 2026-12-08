@@ -21,6 +21,7 @@
   import JsonValidatorPanel from '#lib/components/JsonValidatorPanel.svelte';
   import Button from '#lib/ui/Button.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
+  import ListItem from '#lib/ui/ListItem.svelte';
   import Overview from './Overview.svelte';
 
   let { data }: PageProps = $props();
@@ -104,37 +105,31 @@
 
 <section class="guides">
   <aside class="guide-list">
-    <button
-      class="guide-item"
-      class:active={selected === null}
-      onclick={() => (selected = null)}
-    >
+    <ListItem current={selected === null} onclick={() => (selected = null)}>
       Overview
-    </button>
+    </ListItem>
 
     {#if data.guides.length > 0}
       <h2 class="spaced">Guides</h2>
       {#each data.guides as g (g.file)}
-        <button
-          class="guide-item"
-          class:active={g.file === selected}
+        <ListItem
+          current={g.file === selected}
           onclick={() => (selected = g.file)}
         >
           {g.label}
-        </button>
+        </ListItem>
       {/each}
     {/if}
 
     {#if data.docs.length > 0}
       <h2 class="spaced">Documentation</h2>
       {#each data.docs as d (d.file)}
-        <button
-          class="guide-item"
-          class:active={d.file === selected}
+        <ListItem
+          current={d.file === selected}
           onclick={() => (selected = d.file)}
         >
           {d.label}
-        </button>
+        </ListItem>
       {/each}
     {/if}
 
@@ -186,6 +181,9 @@
     min-height: 100vh;
   }
   .guide-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
     border-right: 1px solid var(--border);
     padding: 1.25rem 0.875rem;
     background: var(--bg-sidebar);
@@ -203,28 +201,6 @@
     margin-top: 1.375rem;
     padding-top: 1.125rem;
     border-top: 1px solid var(--border);
-  }
-  .guide-item {
-    display: block;
-    width: 100%;
-    text-align: left;
-    padding: 0.5rem 0.625rem;
-    margin-bottom: 0.125rem;
-    border: none;
-    background: transparent;
-    color: var(--text-muted);
-    font: inherit;
-    font-size: var(--text-sm);
-    cursor: pointer;
-  }
-  .guide-item:hover {
-    background: var(--bg-hover);
-    color: var(--text-main);
-  }
-  .guide-item.active {
-    background: var(--bg-elevated);
-    color: var(--text-main);
-    box-shadow: inset 0.125rem 0 0 var(--gold);
   }
   .muted {
     color: var(--text-faint);

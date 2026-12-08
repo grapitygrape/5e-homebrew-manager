@@ -13,6 +13,7 @@
   import Badge from '#lib/ui/Badge.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import Button from '#lib/ui/Button.svelte';
+  import ListItem from '#lib/ui/ListItem.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
   import type { EntitySchema } from '#lib/engine/audit/index.ts';
   import { getTypeSchema, toEntitySchema } from '#lib/api/index.ts';
@@ -72,14 +73,14 @@
     />
     <div class="type-list">
       {#each filtered as t (t.type)}
-        <button
-          class="type-item"
-          class:active={t.type === selected}
+        <ListItem
+          stacked
+          current={t.type === selected}
           onclick={() => (chosen = t.type)}
         >
-          <span class="ti-label">{t.label}</span>
-          <span class="ti-key">{t.type}</span>
-        </button>
+          {t.label}
+          {#snippet meta()}<span class="type-key">{t.type}</span>{/snippet}
+        </ListItem>
       {/each}
       {#if filtered.length === 0}<p class="muted">
           No types match.{#if data.types.length === 0}
@@ -176,38 +177,12 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 0.125rem;
   }
-  .type-item {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    width: 100%;
-    text-align: left;
-    padding: 0.375rem 0.625rem;
-    border: none;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-muted);
-    font: inherit;
-    cursor: pointer;
-  }
-  .type-item:hover {
-    background: var(--bg-hover);
-    color: var(--text-main);
-  }
-  .type-item.active {
-    background: var(--bg-elevated);
-    color: var(--text-main);
-    box-shadow: inset 0.125rem 0 0 var(--gold);
-  }
-  .ti-label {
-    font-size: var(--text-sm);
-  }
-  .ti-key {
-    font-size: var(--text-xs);
-    color: var(--text-faint);
+  /* ListItem sets the key's colour; this only sets its typeface. */
+  .type-key {
     font-family: var(--font-mono);
+    font-size: var(--text-xs);
   }
   .muted {
     color: var(--text-faint);
