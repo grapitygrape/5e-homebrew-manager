@@ -27,7 +27,7 @@ The other folders come from the manager:
   the folder above **Source data** (Settings > Sources). If neither is set, `5e` beside the
   manager is used.
 - **Data folder**: the folder holding `hbm-config.json`. It's what `{data}` means in
-  deploy modules, and the licensed fonts come from its `fonts/`.
+  deploy modules, and fonts come from its `fonts/`.
 
  Build sibling paths in `scripts/paths.mjs`, never as `../5e` in a script: from here
 that would land in the manager's own untracked `5e/` folder.

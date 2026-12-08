@@ -289,11 +289,12 @@ fn portable_data_dir() -> Option<PathBuf> {
   portable_dir_in(exe.parent())
 }
 
-/// The folder holding a portable copy's own folder. Setup puts the repos and
-/// the site there, so they outlast unzipping a new version beside the old.
+/// A portable copy's own folder, beside the exe. Setup puts the repos and the
+/// site in it so the whole install stays in one folder; the in-app updater
+/// only replaces what the zip ships, so they survive updates.
 fn portable_parent_in(exe_dir: Option<&Path>) -> Option<PathBuf> {
   portable_dir_in(exe_dir)?;
-  exe_dir?.parent().map(Path::to_path_buf)
+  exe_dir.map(Path::to_path_buf)
 }
 
 /// For the setup page: where a portable copy's defaults go, or None.
@@ -671,7 +672,7 @@ mod tests {
 
     let portable = portable_dir_in(Some(&exe_dir));
     assert_eq!(portable, Some(exe_dir.join("data")));
-    assert_eq!(portable_parent_in(Some(&exe_dir)), Some(dir.to_path_buf()));
+    assert_eq!(portable_parent_in(Some(&exe_dir)), Some(exe_dir.clone()));
     assert_eq!(portable_parent_in(Some(&dir)), None);
     let target = exe_dir.join("data").join(CONFIG_FILE);
     let legacy = vec![exe_dir.join(CONFIG_FILE)];

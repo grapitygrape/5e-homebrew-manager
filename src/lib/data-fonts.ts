@@ -1,5 +1,5 @@
 /**
- * lib/data-fonts.ts — the licensed fonts the app's own pages use.
+ * lib/data-fonts.ts — the fonts the app's own pages use.
  *
  * INTENT
  *   Sovereignty and Modesto Condensed can't ship with the app, so they live in

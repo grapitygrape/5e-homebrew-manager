@@ -1,6 +1,7 @@
 <!--
   Setup — four-step first-run walkthrough (Repos, Folders, Download, Deployment).
-  A first run opens on SetupStart, which can deploy with the defaults instead.
+  A first run opens on SetupStart, which can deploy with the defaults instead;
+  Back from the first step returns there.
   State and actions live in `state/setup-page.svelte.ts`. Nothing is saved until
   Finish; downloads in step 3 run as you go, and portable copies can import an
   existing installed setup via SetupImportBanner.
@@ -60,13 +61,20 @@
             class:setup-step-done={i < page.step}
             aria-current={i === page.step ? 'step' : undefined}
           >
-            <span class="setup-step-number"
-              >{#if i < page.step}<i
-                  class="fa-sharp-duotone fa-regular fa-check"
-                  aria-label="Done"
-                ></i>{:else}{i + 1}{/if}</span
+            <button
+              type="button"
+              class="setup-step-button"
+              disabled={!page.canGoTo(i)}
+              onclick={() => (page.step = i)}
             >
-            {label}
+              <span class="setup-step-number"
+                >{#if i < page.step}<i
+                    class="fa-sharp-duotone fa-regular fa-check"
+                    aria-label="Done"
+                  ></i>{:else}{i + 1}{/if}</span
+              >
+              {label}
+            </button>
           </li>
         {/each}
       </ol>
@@ -77,8 +85,8 @@
           <div class="setup-nav">
             <Button
               variant="text"
-              disabled={page.step === 0 || page.syncing}
-              onclick={() => page.step--}
+              disabled={!page.canGoBack}
+              onclick={page.back}
             >
               Back
             </Button>
@@ -184,6 +192,27 @@
       block-size: 1px;
       margin-inline: var(--space-2);
       background: var(--border-strong);
+    }
+  }
+
+  /* Each step jumps there; disabled for the current step and blocked ones. */
+  .setup-step-button {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+
+    &:disabled {
+      cursor: default;
+    }
+
+    &:not(:disabled):is(:hover, :focus-visible) {
+      color: var(--text-main);
     }
   }
 

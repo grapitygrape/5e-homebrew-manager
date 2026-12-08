@@ -39,7 +39,7 @@
     >
       <i class="fa-sharp-duotone fa-regular fa-rocket-launch" aria-hidden="true"
       ></i>
-      Deploy with the defaults
+      Get started and set up the site
     </Button>
     {#if draft.parent && draft.siteDeployFolders[0]}
       <p class="setup-start-where">
@@ -130,7 +130,11 @@
   .setup-start-where {
     margin: 0;
     color: var(--text-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
+
+    code {
+      font-size: inherit;
+    }
   }
 
   .setup-start-checks {

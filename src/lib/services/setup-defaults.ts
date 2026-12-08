@@ -65,8 +65,9 @@ export async function fetchRepoDefaults(): Promise<RepoDefaults> {
 }
 
 /**
- * Fill the draft's blanks. `portableParent` is the folder holding a portable
- * copy: the repos go in its `repos/` and the site in its `site/`, as in Docker.
+ * Fill the draft's blanks. `portableParent` is a portable copy's own folder
+ * (where the exe is): the repos go in its `repos/` and the site in its
+ * `site/`, as in Docker.
  */
 export function applySetupDefaults(
   draft: SetupDraft,

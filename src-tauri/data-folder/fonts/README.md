@@ -1,6 +1,6 @@
 # fonts
 
-Licensed fonts for the app and the site. They can't ship with the app or be
+Fonts for your personal use in the app and the site. They can't ship with the app or be
 committed to a repo, so they live here. The file names must match.
 
 With "Apply custom fonts" on in Customize Site, Prepare fills in any that are

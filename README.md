@@ -205,7 +205,7 @@ Full Synology DSM 7.2+ instructions live in [`SYNOLOGY-DEPLOYMENT.md`](SYNOLOGY-
 
 If you prefer running locally instead of Docker, each GitHub Release has a portable Windows `.zip`. There's no installer: unzip it anywhere and run `homebrew-manager.exe`.
 
-- Keeps its config and data in a `data/` folder next to the executable. To update, unzip the new version and copy your `data/` folder into it.
+- Keeps its config and data in a `data/` folder next to the executable, and by default puts the repos and the site in `repos/` and `site/` beside it. To update by hand, unzip the new version and move those folders into it.
 - Requires **git** on your machine to clone and update the source repositories during Setup.
 
 ---
@@ -297,7 +297,7 @@ The folder holding `hbm-config.json` is the app's **data folder** (`/data/config
 
 | Folder     | What goes in it                                                                                                                        |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `fonts/`   | Optional licensed fonts used by the site theme and Reskin (Modesto Condensed, Sovereignty). Nodesto Caps Condensed is bundled as fallback. |
+| `fonts/`   | Optional fonts used by the site theme and Reskin (Modesto Condensed, Sovereignty). Nodesto Caps Condensed is bundled as fallback. |
 | `scripts/` | Optional post-deploy scripts managed on the Deploy Site page (reads API tokens from a `.env` file placed in this data folder).         |
 | `content/` | `content-replacement.json`, `home-page.html`, `item-prices.json`, and `shops/*.json`.                                                  |
 
