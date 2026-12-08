@@ -20,8 +20,8 @@ import {bundleShellCss} from "./bundle.mjs";
 const PATCH_DIRS = ["js", "node", "scss"];
 const STAMP_FILE = ".export-stamp";
 const LICENSED_FONT_KEYS = new Set([
-	"fonts/majesty-bold.woff2",
-	"fonts/majesty-black.woff2",
+	"fonts/sovereignty-bold.woff2",
+	"fonts/sovereignty-black.woff2",
 	"hbm/modesto-condensed/modesto-condensed.woff2",
 ]);
 

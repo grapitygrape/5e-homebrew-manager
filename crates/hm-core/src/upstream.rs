@@ -365,6 +365,7 @@ pub(crate) fn check_upstream_updates_in(
         }
         ModuleEntry::Prices { .. }
         | ModuleEntry::Npm { .. }
+        | ModuleEntry::Node { .. }
         | ModuleEntry::PublishedGuides { .. } => {}
       }
     }

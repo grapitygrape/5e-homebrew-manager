@@ -45,16 +45,16 @@
     },
     {
       "type": "copy",
-      "description": "Majesty Bold display font (optional)",
-      "source": "{data}/fonts/majesty-bold.woff2",
-      "target": "fonts/majesty-bold.woff2",
+      "description": "Sovereignty Bold display font (optional)",
+      "source": "{data}/fonts/sovereignty-bold.woff2",
+      "target": "fonts/sovereignty-bold.woff2",
       "ifExists": true
     },
     {
       "type": "copy",
-      "description": "Majesty Black display font (optional)",
-      "source": "{data}/fonts/majesty-black.woff2",
-      "target": "fonts/majesty-black.woff2",
+      "description": "Sovereignty Black display font (optional)",
+      "source": "{data}/fonts/sovereignty-black.woff2",
+      "target": "fonts/sovereignty-black.woff2",
       "ifExists": true
     },
     {

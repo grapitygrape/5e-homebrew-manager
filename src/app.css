@@ -1,4 +1,4 @@
-/* Majesty Bold and Modesto Condensed come from the data folder at startup (lib/data-fonts).
+/* Sovereignty Bold and Black and Modesto Condensed come from the data folder (lib/data-fonts).
    Nodesto lives in deploy-modules/_shared/nodesto and stands in while it's missing.
    CC BY-SA 4.0, by Solbera; credits in its nodesto/README.md. */
 @font-face {
@@ -136,12 +136,15 @@
   /* typography — families */
   --font-family-sans: 'Signika Negative', system-ui, sans-serif;
   --font-family-display:
-    'Majesty Bold', 'Modesto Condensed', 'Nodesto Caps Condensed',
+    'Sovereignty Bold', 'Modesto Condensed', 'Nodesto Caps Condensed',
     'Signika Negative', ui-serif, serif;
+  /* The heavier cut, for the app's name on the dashboard. */
+  --font-family-display-black: 'Sovereignty Black', var(--font-family-display);
   --font-family-mono:
     ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace;
   --font-sans: var(--font-family-sans);
   --font-display: var(--font-family-display);
+  --font-display-black: var(--font-family-display-black);
   --font-mono: var(--font-family-mono);
   /* typography — scale (0.125rem steps @ 16px root) */
   --hm-text-2xs: 0.625rem;

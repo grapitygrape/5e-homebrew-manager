@@ -239,7 +239,7 @@ fn stored_foundry_urls(raw: &serde_json::Map<String, Value>) -> Option<Vec<Strin
 
 /// Settings → Foundry installs: the stored URLs, else HBM_FOUNDRY_URLS, as the
 /// TS config resolves them.
-fn foundry_urls() -> Vec<String> {
+pub(crate) fn foundry_urls() -> Vec<String> {
   if let Some(list) = stored_foundry_urls(&read_raw_config()) {
     return list;
   }

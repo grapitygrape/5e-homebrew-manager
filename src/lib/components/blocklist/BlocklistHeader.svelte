@@ -7,6 +7,7 @@
   import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import type { BlocklistPage } from '#lib/state/blocklist-page.svelte.ts';
+  import { radioactive } from '#lib/state/radioactive.svelte.ts';
   import { formatNumber, plural } from '#lib/util.ts';
 
   interface Props {
@@ -95,7 +96,9 @@
         ? 'No deploy destinations configured - set Foundry or Deployed homebrew in Settings.'
         : !page.fileExists
           ? 'Nothing to deploy yet - Save creates content-blocklist.json first.'
-          : "Copy the saved content-blocklist.json into the configured Foundry and/or Deployed homebrew folders, overwriting, and set Neptunium's World Content Blocklist in every connected Foundry world"}
+          : radioactive(
+              "Copy the saved content-blocklist.json into the configured Foundry and/or Deployed homebrew folders, overwriting, and set Neptunium's World Content Blocklist in every connected Foundry world",
+            )}
       onclick={page.deploy}>{page.deploying ? 'Deploying.' : 'Deploy'}</Button
     >
     <Menu items={fileActions} label="Import and export blocklist" />

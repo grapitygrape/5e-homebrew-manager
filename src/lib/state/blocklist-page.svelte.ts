@@ -24,6 +24,7 @@ import {
   toWorldRules,
   type WorldPushOutcome,
 } from '#lib/engine/foundry/blocklist-push.ts';
+import { radioactive } from './radioactive.svelte.ts';
 import {
   deployHomebrew,
   getBlocklist,
@@ -376,7 +377,8 @@ export class BlocklistPage {
         });
       }
     }
-    return describeWorldPush(outcomes, outdated);
+    const pushed = describeWorldPush(outcomes, outdated);
+    return { ...pushed, text: radioactive(pushed.text) };
   };
 
   deploy = async (): Promise<void> => {

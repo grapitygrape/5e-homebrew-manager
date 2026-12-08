@@ -31,6 +31,7 @@
     useSiteIcons,
   } from '#lib/api/index.ts';
   import RunCard from '#lib/components/RunCard.svelte';
+  import { loadRadioactiveName } from '#lib/state/radioactive.svelte.ts';
   import UpdateCard from '#lib/components/UpdateCard.svelte';
   import Badge from '#lib/ui/Badge.svelte';
   import { deployRun } from '#lib/state/deploy-run.svelte.ts';
@@ -122,6 +123,12 @@
   $effect(() => {
     if (!deployRun.busy) void refreshIndexMismatch();
   });
+
+  // Sovereignty and Modesto live in the data folder; until they load, headings
+  // use Nodesto. Checked again after each run: Apply customizations can fetch them.
+  $effect(() => {
+    if (!deployRun.busy) void loadAppFonts();
+  });
   afterNavigate(() => void refreshIndexMismatch());
 
   onMount(() => {
@@ -129,8 +136,8 @@
     let stopUpdates: (() => void) | undefined;
     collapsed =
       document.documentElement.classList.contains('sidebar-collapsed');
-    // Majesty and Modesto live in the data folder; until they load, headings use Nodesto.
-    void loadAppFonts();
+    // The gist may name the Foundry importer; until it answers, the last name is shown.
+    void loadRadioactiveName();
     // Free icons until the Tools source checkout supplies its Pro ones.
     void useSiteIcons();
     void refreshSiteModules();

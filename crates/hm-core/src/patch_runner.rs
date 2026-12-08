@@ -1,5 +1,6 @@
 //! Applies customization modules to a 5e checkout: file copies, item price
-//! rewrites, git diffs, npm scripts, text patches (via `patch_ops`), module
+//! rewrites, git diffs, npm scripts, node scripts that fill the data folder,
+//! text patches (via `patch_ops`), module
 //! builds, git target restoration, module CSS injection, and dry-run checks.
 
 use crate::config::{read_raw_config, resolve_paths, slash_path};
@@ -439,6 +440,44 @@ fn apply_entries(
         });
       }
 
+      ModuleEntry::Node {
+        description,
+        script,
+        args,
+        ..
+      } => {
+        let check = |status: &str, details: Vec<String>| ManifestEntryCheck {
+          description: description.clone(),
+          status: status.into(),
+          details,
+        };
+        if dry_run {
+          logger.info(format!("[dry-run] Would run node {script}"));
+          checks.push(check("ready", Vec::new()));
+          continue;
+        }
+        logger.info(format!("Running node {script}..."));
+        match run_node(&ctx.module_dir.join(script), args, ctx.data_dir) {
+          Ok(NodeRun { complete: true, lines }) => {
+            for line in &lines {
+              logger.info(line);
+            }
+            applied_count += 1;
+            checks.push(check("applied", lines));
+          }
+          Ok(NodeRun { complete: false, lines }) => {
+            for line in &lines {
+              logger.warn(line);
+            }
+            checks.push(check("skipped", lines));
+          }
+          Err(msg) => {
+            logger.error(&msg);
+            checks.push(check("error", vec![msg]));
+          }
+        }
+      }
+
       ModuleEntry::PublishedGuides {
         description,
         target,
@@ -471,6 +510,39 @@ fn committed_text(root_dir: &Path, target: &str) -> Option<String> {
   let spec = format!("HEAD:{target}");
   let output = git_cmd(root_dir, &["show", &spec]).output().ok()?;
   output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+struct NodeRun {
+  /// Exit 0. Exit 2 is a partial result: the script did what it could.
+  complete: bool,
+  lines: Vec<String>,
+}
+
+/// `node <script> <args>` from the script's folder, with the data folder and
+/// Foundry URLs in its environment. Its output lines are the report.
+fn run_node(script: &Path, args: &[String], data_dir: &Path) -> Result<NodeRun, String> {
+  let name = script.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+  let mut cmd = process::cmd("node");
+  cmd
+    .arg(script)
+    .args(args)
+    .env("HBM_DATA_DIR", data_dir)
+    .env("HBM_FOUNDRY_URLS", crate::foundry::foundry_urls().join(","));
+  if let Some(dir) = script.parent() {
+    cmd.current_dir(dir);
+  }
+  let output = cmd.output().map_err(|e| format!("Failed to run node {name}: {e}"))?;
+  let lines = |bytes: &[u8]| -> Vec<String> {
+    String::from_utf8_lossy(bytes).lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
+  };
+  match output.status.code() {
+    Some(0) => Ok(NodeRun { complete: true, lines: lines(&output.stdout) }),
+    Some(2) => Ok(NodeRun { complete: false, lines: lines(&output.stdout) }),
+    _ => {
+      let tail: Vec<String> = lines(&output.stderr).into_iter().rev().take(5).rev().collect();
+      Err(format!("node {name} failed: {}", tail.join(" | ")))
+    }
+  }
 }
 
 /// `npm run <script> -- <args>` in `dir`. The error names the script and ends
@@ -563,6 +635,7 @@ pub(crate) fn restore_module_targets(
           targets.extend(patch.map(|p| diff_files(&p)).unwrap_or_default());
         }
         ModuleEntry::Npm { .. } => rebuilt = true,
+        ModuleEntry::Node { .. } => {}
         ModuleEntry::PublishedGuides { target, .. } => {
           let clean = target.trim_matches('/');
           if !clean.is_empty() && !clean.contains("..") {
@@ -1006,6 +1079,23 @@ mod tests {
     let vals = Map::new();
     let ctx = EntryContext { root_dir: root, module_dir, data_dir: Path::new(""), values: &vals };
     apply_entries(&ctx, &entries, dry_run, &mut Logger::new(None)).map(|r| r.2)
+  }
+
+  #[test]
+  fn a_node_entry_reports_its_lines_and_a_partial_run_does_not_stop_the_apply() {
+    let root = temp_dir("node-entry");
+    fs::write(root.join("say.mjs"), "console.log(`got ${process.argv[2]}`); process.exit(Number(process.argv[3]));
+").unwrap();
+    let entry = |code: &str| json!([{ "type": "node", "description": "Say", "script": "say.mjs", "args": ["it", code] }]);
+
+    assert_eq!(run_entries(&root, &root, entry("0"), true).unwrap()[0].status, "ready");
+    let done = run_entries(&root, &root, entry("0"), false).unwrap();
+    assert_eq!((done[0].status.as_str(), done[0].details.clone()), ("applied", vec!["got it".to_string()]));
+    let partial = run_entries(&root, &root, entry("2"), false).unwrap();
+    assert_eq!((partial[0].status.as_str(), partial[0].details.clone()), ("skipped", vec!["got it".to_string()]));
+    let failed = run_entries(&root, &root, entry("1"), false).unwrap();
+    assert_eq!(failed[0].status, "error");
+    assert!(failed[0].details[0].contains("say.mjs"), "{:?}", failed[0].details);
   }
 
   #[test]

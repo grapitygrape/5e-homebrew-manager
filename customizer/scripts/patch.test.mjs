@@ -42,7 +42,7 @@ test("the untracked file is a new-file diff", () => {
 
 test("generated output, homebrew, assets and the shell stay out", () => {
 	const patch = buildPatch(site, upstream.commit);
-	for (const rel of ["index.html", "bestiary/index.html", "css/main.css", "homebrew/index.json", "search/index.json", "fonts/majesty-bold.woff2", "shell/new.css"]) {
+	for (const rel of ["index.html", "bestiary/index.html", "css/main.css", "homebrew/index.json", "search/index.json", "fonts/sovereignty-bold.woff2", "shell/new.css"]) {
 		assert.ok(!patch.includes(`b/${rel}`), rel);
 	}
 });

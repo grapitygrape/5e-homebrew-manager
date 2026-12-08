@@ -11,6 +11,7 @@ const getFoundryStatus = vi.fn<(signal?: AbortSignal) => Promise<FoundryStatus>>
 const getSupersessions = vi.fn();
 const sendRulesToFoundry = vi.fn();
 const sendNeptuniumSettings = vi.fn();
+const sendImporterName = vi.fn();
 const pingFoundry = vi.fn();
 
 vi.mock('#lib/api/index.ts', () => ({
@@ -18,8 +19,11 @@ vi.mock('#lib/api/index.ts', () => ({
   getSupersessions,
   sendRulesToFoundry,
   sendNeptuniumSettings,
+  sendImporterName,
   pingFoundry,
 }));
+
+const { _resetRadioactive, loadRadioactiveName } = await import('./radioactive.svelte.ts');
 
 const {
   EMPTY_STATUS,
@@ -100,6 +104,8 @@ beforeEach(() => {
   getSupersessions.mockReset().mockResolvedValue(SAMPLE_SUPERSESSIONS);
   sendRulesToFoundry.mockReset().mockResolvedValue({ ok: true });
   sendNeptuniumSettings.mockReset().mockResolvedValue({ ok: true });
+  sendImporterName.mockReset().mockResolvedValue({ ok: true });
+  _resetRadioactive(null);
 });
 
 afterEach(() => {
@@ -255,6 +261,30 @@ describe('foundry store', () => {
     expect(sendNeptuniumSettings).toHaveBeenLastCalledWith('c-nep-2');
 
     warn.mockRestore();
+  });
+});
+
+describe('importer name sync', () => {
+  it('sends nothing while the name is Neptunium, then the gist name once per world, and again when it changes', async () => {
+    const world = makeClient({ clientId: 'c-name', features: [BRIDGE_FEATURES.name] });
+    const old = makeClient({ clientId: 'c-old', features: [BRIDGE_FEATURES.neptunium] });
+    getFoundryStatus.mockResolvedValue(makeStatus([world, old]));
+
+    await refreshFoundryStatus();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sendImporterName).not.toHaveBeenCalled();
+
+    await loadRadioactiveName(async () => ({ radioactive: 'Plutonium' }));
+    await refreshFoundryStatus();
+    await vi.advanceTimersByTimeAsync(0);
+    await refreshFoundryStatus();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sendImporterName.mock.calls).toEqual([['c-name', 'Plutonium']]);
+
+    await loadRadioactiveName(async () => ({}));
+    await refreshFoundryStatus();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sendImporterName).toHaveBeenLastCalledWith('c-name', 'Neptunium');
   });
 });
 

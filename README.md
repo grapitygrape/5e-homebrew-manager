@@ -297,7 +297,7 @@ The folder holding `hbm-config.json` is the app's **data folder** (`/data/config
 
 | Folder     | What goes in it                                                                                                                        |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `fonts/`   | Optional licensed fonts used by the site theme and Reskin (Modesto Condensed, Majesty). Nodesto Caps Condensed is bundled as fallback. |
+| `fonts/`   | Optional licensed fonts used by the site theme and Reskin (Modesto Condensed, Sovereignty). Nodesto Caps Condensed is bundled as fallback. |
 | `scripts/` | Optional post-deploy scripts managed on the Deploy Site page (reads API tokens from a `.env` file placed in this data folder).         |
 | `content/` | `content-replacement.json`, `home-page.html`, `item-prices.json`, and `shops/*.json`.                                                  |
 

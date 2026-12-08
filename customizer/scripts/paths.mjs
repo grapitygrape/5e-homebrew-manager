@@ -52,8 +52,8 @@ export const dataDir = path.dirname(managerConfigPath());
 // the data folder (its fonts/README.md lists them), the textures in assets/, and the
 // fallback font lives in deploy-modules/_shared/nodesto.
 export const assetSources = (data = dataDir) => ({
-	"fonts/majesty-bold.woff2": path.join(data, "fonts", "majesty-bold.woff2"),
-	"fonts/majesty-black.woff2": path.join(data, "fonts", "majesty-black.woff2"),
+	"fonts/sovereignty-bold.woff2": path.join(data, "fonts", "sovereignty-bold.woff2"),
+	"fonts/sovereignty-black.woff2": path.join(data, "fonts", "sovereignty-black.woff2"),
 	"hbm/modesto-condensed/modesto-condensed.woff2": path.join(data, "fonts", "modesto-condensed.woff2"),
 	"hbm/nodesto": path.join(managerRoot, "deploy-modules", "_shared", "nodesto"),
 	"watercolor-light.webp": path.join(assetsDir, "watercolor-light.webp"),

@@ -166,6 +166,20 @@ pub(crate) enum ModuleEntry {
     option: Option<String>,
     target: String,
   },
+  /// `node <script> <args>` with the script beside module.json. It works on the
+  /// data folder, not the site (HBM_DATA_DIR, HBM_FOUNDRY_URLS). Exit 2 means it
+  /// couldn't do everything, which is reported but doesn't stop the run.
+  Node {
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    disabled: bool,
+    #[serde(default)]
+    option: Option<String>,
+    script: String,
+    #[serde(default)]
+    args: Vec<String>,
+  },
 }
 
 impl ModuleEntry {
@@ -176,7 +190,8 @@ impl ModuleEntry {
       | Self::Diff { disabled, .. }
       | Self::Npm { disabled, .. }
       | Self::Patch { disabled, .. }
-      | Self::PublishedGuides { disabled, .. } => *disabled,
+      | Self::PublishedGuides { disabled, .. }
+      | Self::Node { disabled, .. } => *disabled,
     }
   }
 
@@ -187,7 +202,8 @@ impl ModuleEntry {
       | Self::Diff { option, .. }
       | Self::Npm { option, .. }
       | Self::Patch { option, .. }
-      | Self::PublishedGuides { option, .. } => option.as_deref(),
+      | Self::PublishedGuides { option, .. }
+      | Self::Node { option, .. } => option.as_deref(),
     }
   }
 }
@@ -504,7 +520,7 @@ pub(crate) fn changed_files(modules: &[DeployModule], data_dir: &Path) -> Vec<St
             set.insert(format!("{trimmed}/schema/index.md"));
           }
         }
-        ModuleEntry::Npm { .. } => {}
+        ModuleEntry::Npm { .. } | ModuleEntry::Node { .. } => {}
       }
     }
   }
@@ -619,6 +635,9 @@ mod tests {
                 assert!(module.dir.join(file).exists(), "{}: missing {file}", module.id);
               }
             }
+          }
+          ModuleEntry::Node { script, .. } => {
+            assert!(module.dir.join(script).exists(), "{}: missing {script}", module.id);
           }
           ModuleEntry::PublishedGuides { .. } | ModuleEntry::Npm { .. } => {}
         }

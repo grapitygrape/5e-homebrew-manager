@@ -73,7 +73,8 @@ thin wrappers over it.
 - **`repos.rs` & `upstream.rs`** — git inspection, shallow-friendly checkout of
   the supported `5e` tag/commit, locking, and upstream update checks.
 - **`modules.rs` & `patch_runner.rs`** — loads and applies `deploy-modules/*/module.json`
-  manifests (patches, copies, diffs, npm builds, item prices, module CSS).
+  manifests (patches, copies, diffs, npm builds, node scripts on the data
+  folder, item prices, module CSS).
 - **`pipeline.rs`, `publish.rs` & `new_sources.rs`** — Prepare / Review / Publish
   pipeline: repo sync (keeping `5e` on the supported version by default while
   leaving `5etools-utils` and `5e-homebrew` on latest), auto-blocking newly added

@@ -62,8 +62,9 @@ from `engine/foundry/replacements.ts` and `scripts/lib/replacements.js` in
 `scripts/scan.js`) and `action: 'replace'` (swaps an actor's item in place via
 `scripts/replace.js`). Other pass-through UI commands ride the exact same path
 in both desktop and web modes: `ping` (liveness check), `rules` (sync
-replacement rules to world settings), and `blocklist` (sync Neptunium's World
-Content Blocklist). `checkFoundry` (`/api/foundry/check`) and
+replacement rules to world settings), `blocklist` (sync Neptunium's World
+Content Blocklist), and `name` (show the defaults gist's `radioactive` name for
+Neptunium in the module's messages; `src/lib/state/radioactive.svelte.ts`). `checkFoundry` (`/api/foundry/check`) and
 `sendNeptuniumSettings` (`/api/foundry/neptunium`) evaluate homebrew files or
 server config on Node in web mode (or in-webview on Tauri via
 `src/lib/services/foundry-check-service.ts`) before calling `foundry_ask` /

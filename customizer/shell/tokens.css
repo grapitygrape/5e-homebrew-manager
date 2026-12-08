@@ -21,7 +21,8 @@
 
   --shell-panel-padding: 0.5rem;
 
-  --shell-font-titles: "Majesty Bold", "Modesto Condensed", "Nodesto Caps Condensed", "Times New Roman", serif;
+  --shell-font-titles: "Sovereignty Bold", "Modesto Condensed", "Nodesto Caps Condensed", "Times New Roman", serif;
+  --shell-font-titles-black: "Sovereignty Black", var(--shell-font-titles);
   --shell-font-headings: "Modesto Condensed", "Nodesto Caps Condensed", "Times New Roman", serif;
   --shell-font-body: convergence, roboto, helvetica, sans-serif;
 

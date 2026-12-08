@@ -4,8 +4,15 @@
 
 /* ── Theme - Fonts ───────────────────────────────────────────────────────── */
 @font-face {
-  font-family: "Majesty Bold";
-  src: url("../fonts/majesty-bold.woff2") format("woff2");
+  font-family: "Sovereignty Bold";
+  src: url("../fonts/sovereignty-bold.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sovereignty Black";
+  src: url("../fonts/sovereignty-black.woff2") format("woff2");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
@@ -281,6 +288,11 @@ h4 {
     --home-lift: 0;
     --home-icon-scale: 1;
   }
+}
+
+/* The site's name on the home page gets the heavier cut. */
+.page__title--home {
+  font-family: var(--shell-font-titles-black);
 }
 
 /* Each section sets one colour, and its heading and cards draw everything from it. */
