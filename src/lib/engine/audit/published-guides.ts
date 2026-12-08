@@ -37,7 +37,11 @@ export interface PublishedGuidesManifest {
 }
 
 export type ManifestFetchResult =
-  | { state: 'skipped'; reason: 'no-url' | 'non-public'; url?: string }
+  | {
+      state: 'skipped';
+      reason: 'no-url' | 'non-public' | 'local-only';
+      url?: string;
+    }
   | { state: 'ok'; url: string; manifest: PublishedGuidesManifest }
   | { state: 'missing'; url: string; status: number }
   | { state: 'error'; url: string; message: string };
@@ -84,6 +88,11 @@ export type SchemaSource =
 export interface ResolveSourcesInput {
   /** Configured `toolsUrl` (may be empty/null). */
   toolsUrl?: string | null;
+  /**
+   * Settings → "only on my network": a chat model can't reach the site even
+   * when its URL looks public, so skip it for GitHub without warning.
+   */
+  siteLocalOnly?: boolean;
   /** Outcome of fetching `${toolsUrl}/hbm-guides/manifest.json`. */
   manifestResult: ManifestFetchResult;
   /** FNV-1a 64-bit hex hash of the local guides folder, or null if unavailable. */
@@ -331,7 +340,10 @@ export function resolveGuideSources(
       : undefined;
 
   const warnings: string[] = [];
-  const { manifestResult } = input;
+  // A local-only site is treated as absent; it was a choice, so no warning.
+  const manifestResult: ManifestFetchResult = input.siteLocalOnly
+    ? { state: 'skipped', reason: 'local-only' }
+    : input.manifestResult;
 
   // --- 1. Guides ------------------------------------------------------------
   let guideSource: GuideSource;

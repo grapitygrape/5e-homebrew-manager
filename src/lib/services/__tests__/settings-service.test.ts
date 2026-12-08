@@ -192,6 +192,19 @@ describe('settings repos and deploy lists', () => {
     expect(sourceRepos?.tools).not.toHaveProperty('download');
   });
 
+  it('reads the local-only site checkbox, absent meaning unticked', () => {
+    const on = settingsFromFields(
+      { siteLocalOnly: 'on' },
+      DEFAULT_APP_SETTINGS,
+    );
+    expect(on.app.siteLocalOnly).toBe(true);
+    const off = settingsFromFields(
+      {},
+      { ...DEFAULT_APP_SETTINGS, siteLocalOnly: true },
+    );
+    expect(off.app.siteLocalOnly).toBe(false);
+  });
+
   it('leaves stored repos alone when the form has no repo fields', () => {
     expect(settingsFromFields({}, DEFAULT_APP_SETTINGS).sourceRepos).toBe(
       undefined,

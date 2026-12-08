@@ -6,6 +6,7 @@
 <script lang="ts">
   import type { CheckResponse } from '#lib/api/index.ts';
   import { formatNumber } from '#lib/util.ts';
+  import { copyText } from '#lib/clipboard.ts';
   import {
     BRIDGE_FEATURES,
     type ReportRow,
@@ -81,7 +82,7 @@
   }
 
   async function copyJson() {
-    await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+    await copyText(JSON.stringify(report, null, 2));
     copied = true;
     setTimeout(() => (copied = false), 1600);
   }

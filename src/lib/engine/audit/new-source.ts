@@ -15,6 +15,12 @@
 /** Placeholder `json` id of a new source; the user renames it. */
 export const NEW_SOURCE_ID = 'MyBrew';
 
+/**
+ * Every field the brew schema allows on a source except `partnered` (official
+ * D&D Beyond partners only) and the deprecated `targetSchema`. The optional
+ * ones are filled in too, so the user edits placeholders instead of looking
+ * up field names. The edition goes on `_meta`; sources can't carry one.
+ */
 export function buildNewSource(now = Math.floor(Date.now() / 1000)): string {
   const file = {
     _meta: {
@@ -26,6 +32,11 @@ export function buildNewSource(now = Math.floor(Date.now() / 1000)): string {
           authors: ['Your Name'],
           convertedBy: ['Your Name'],
           version: '1.0.0',
+          url: 'https://example.com',
+          dateReleased: new Date(now * 1000).toISOString().slice(0, 10),
+          // Hex without "#": the source's list colour in day and night themes.
+          color: '825494',
+          colorNight: '9661ab',
         },
       ],
       edition: 'classic',

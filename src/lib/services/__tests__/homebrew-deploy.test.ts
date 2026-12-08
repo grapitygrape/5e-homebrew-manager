@@ -22,6 +22,7 @@ import type { AppSettings } from '../../data/config.ts';
 
 const app = (over: Partial<AppSettings> = {}): AppSettings => ({
   toolsUrl: '',
+  siteLocalOnly: false,
   foundryInstalls: [],
   siteDeployFolders: [],
   homebrewDeployFolders: [],

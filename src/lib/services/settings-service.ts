@@ -178,6 +178,8 @@ export function settingsFromFields(
   if (!isContainerEnv()) cfg.homebrew = parseSourceInput(field('homebrew'));
   const app: AppSettings = {
     toolsUrl: trimBaseUrl(field('toolsUrl')),
+    // A checkbox: present ("on") when ticked, absent when not.
+    siteLocalOnly: fields.siteLocalOnly !== undefined,
     foundryInstalls: installsFromFields(fields),
     siteDeployFolders: asList(fields.siteDeployFolders),
     homebrewDeployFolders: asList(fields.homebrewDeployFolders),

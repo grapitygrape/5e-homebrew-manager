@@ -322,6 +322,27 @@ describe('resolveGuideSources', () => {
     expect(noUrl.warnings[0]).toContain('No live site URL');
   });
 
+  it('goes straight to GitHub, without a warning, when the site is local only', () => {
+    const res = resolveGuideSources({
+      // A public-looking name that only resolves on the home network.
+      toolsUrl: 'https://tools.example.com',
+      siteLocalOnly: true,
+      manifestResult: {
+        state: 'ok',
+        url: 'https://tools.example.com',
+        manifest: currentManifest,
+      },
+      localGuidesHash: HASH_BUNDLED,
+      bundledGuidesHash: HASH_BUNDLED,
+      appVersion: '0.8.0',
+      schemaVersion: '0.17.40',
+    });
+    expect(res.statusLabel).toBe('Guides: GitHub v0.8.0');
+    expect(res.guideSource.kind).toBe('github');
+    expect(res.schemaSource.kind).toBe('github-raw');
+    expect(res.warnings).toEqual([]);
+  });
+
   it('falls back to ask for schemas when utils repo is not GitHub', () => {
     const res = resolveGuideSources({
       toolsUrl: '',
