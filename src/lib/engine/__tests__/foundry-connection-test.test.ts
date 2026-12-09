@@ -120,6 +120,13 @@ describe('judgeConnection', () => {
     expect(v.text).toContain(
       "Foundry didn't answer at http://foundry.lan:30000",
     );
+    expect(v.foundryUp).toBe(false);
+  });
+
+  it('leaves foundryUp unset when Foundry was not probed', () => {
+    expect(judgeConnection(facts({ reachable: null })).foundryUp).toBe(
+      undefined,
+    );
   });
 
   it('explains how to get a running Foundry to connect', () => {
@@ -133,5 +140,6 @@ describe('judgeConnection', () => {
     expect(v.text).toContain('Foundry is up at http://foundry.lan:30000');
     expect(v.text).toContain('http://localhost:5051');
     expect(v.text).toContain('Reconnect');
+    expect(v.foundryUp).toBe(true);
   });
 });

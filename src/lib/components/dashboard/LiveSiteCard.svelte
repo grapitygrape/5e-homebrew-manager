@@ -7,6 +7,7 @@
   import { openExternalTarget, type LastDeployRun } from '#lib/api/index.ts';
   import {
     foundry,
+    isFoundryUp,
     testFoundryConnection,
   } from '#lib/state/foundry.svelte.ts';
   import type { ConnectionVerdict } from '#lib/engine/foundry/connection-test.ts';
@@ -46,11 +47,39 @@
   async function runTest(url: string) {
     tests[url] = true;
     try {
-      tests[url] = await testFoundryConnection([url]);
+      const verdict = await testFoundryConnection([url]);
+      tests[url] = verdict;
+      if (verdict.foundryUp !== undefined) up[url] = verdict.foundryUp;
     } catch (e) {
       tests[url] = { tone: 'error', text: (e as Error).message };
     }
   }
+
+  /** Whether Foundry answers at each URL: the latest background check or test. */
+  let up = $state<Record<string, boolean | null>>({});
+
+  // Same cadence as the module's reconnect retries.
+  const RECHECK_MS = 30_000;
+
+  // While no world is connected, keep checking which installs are running so
+  // an up-but-unbridged one shows its lock without a test.
+  $effect(() => {
+    if (!foundry.loaded || foundry.status.clients.length) return;
+    const urls = [...foundryUrls];
+    let live = true;
+    const check = () => {
+      for (const url of urls)
+        void isFoundryUp(url).then((answer) => {
+          if (live) up[url] = answer;
+        });
+    };
+    check();
+    const timer = setInterval(check, RECHECK_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  });
 
   /** Keep the link's href for hover and copy, but open it outside the app. */
   function open(e: MouseEvent, url: string) {
@@ -199,27 +228,33 @@
       {:else}
         {#each foundryUrls as url (url)}
           {@const test = tests[url]}
+          {@const locked = up[url] === true}
+          {@const label = locked ? 'No world connected' : 'Offline'}
           <div class="live-site-line">
             <button
               type="button"
               class="live-test"
-              aria-label="Offline - test connection"
-              title="Offline - click to test the connection"
+              aria-label="{label} - test connection"
+              title="{label} - click to test the connection"
               disabled={test === true}
               onclick={() => runTest(url)}
             >
-              <span
-                class="live-dot live-dot-offline"
+              <i
+                class="live-icon fa-solid fa-free-solid {locked
+                  ? 'live-icon-locked fa-lock'
+                  : 'live-icon-offline fa-plug-circle-xmark'}"
                 class:live-icon-testing={test === true}
-              ></span>
+                aria-hidden="true"
+              ></i>
             </button>
             <a
               class="live-site-address"
               href={url}
               onclick={(e) => open(e, url)}>{hostOf(url)}</a
             >
-            <span class="live-site-status live-site-status-offline"
-              >Offline</span
+            <span
+              class="live-site-status"
+              class:live-site-status-locked={locked}>{label}</span
             >
           </div>
           {@render testResult(test)}
@@ -351,8 +386,9 @@
     font-size: var(--text-xs);
   }
 
-  .live-site-status-offline {
-    color: var(--text-faint);
+  /* Foundry answered but the bridge isn't connected: say so in the lock's yellow. */
+  .live-site-status-locked {
+    color: var(--colors-yellow-700);
   }
 
   .live-site-host {
@@ -372,41 +408,33 @@
     font-size: var(--text-sm);
   }
 
-  /* A plain glowing dot, now only used for offline worlds. */
-  .live-dot {
-    --live-dot-color: var(--colors-green-500);
-    --live-dot-glow: 70%;
-
-    flex-shrink: 0;
-    inline-size: 0.5rem;
-    block-size: 0.5rem;
-    border-radius: 50%;
-    background: var(--live-dot-color);
-    box-shadow: 0 0 0.375rem
-      color-mix(in oklab, var(--live-dot-color) var(--live-dot-glow), transparent);
-  }
-
-  /* Configured but not connected: a dim orange glow. */
-  .live-dot-offline {
-    --live-dot-color: color-mix(in oklab, var(--colors-orange-500) 80%, transparent);
-    --live-dot-glow: 45%;
-  }
-
-  /* Running now: a small glowing icon, green check for the preview. */
+  /* A small glowing status icon, green check for the running preview. */
   .live-icon {
     --live-icon-color: var(--colors-green-500);
+    --live-icon-glow: 70%;
 
     flex-shrink: 0;
     color: var(--live-icon-color);
     font-size: calc(var(--text-xs) - 0.125rem);
     text-shadow: 0 0 0.375rem
-      color-mix(in oklab, var(--live-icon-color) 70%, transparent);
+      color-mix(in oklab, var(--live-icon-color) var(--live-icon-glow), transparent);
     cursor: help;
   }
 
   /* A world with the bridge connected: Foundry's orange d20. */
   .live-icon-bridge {
     --live-icon-color: var(--colors-orange-400);
+  }
+
+  /* Foundry is up but no world has connected through the bridge. */
+  .live-icon-locked {
+    --live-icon-color: var(--colors-yellow-700);
+  }
+
+  /* Not connected, or Foundry didn't answer: a dim red unplugged plug. */
+  .live-icon-offline {
+    --live-icon-color: color-mix(in oklab, var(--colors-red-400) 80%, transparent);
+    --live-icon-glow: 40%;
   }
 
   /* ── Live Site - Connection test ───────────────────────────────────────── */
@@ -422,7 +450,7 @@
     background: transparent;
     cursor: pointer;
 
-    & :is(.live-icon, .live-dot) {
+    & .live-icon {
       cursor: inherit;
     }
 
