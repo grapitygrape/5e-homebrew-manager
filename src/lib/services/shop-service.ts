@@ -11,6 +11,7 @@ import { buildItemIndex, resolveItemList } from '#lib/engine/index.ts';
 import type { Entity, ResolvedShopList } from '#lib/engine/index.ts';
 import {
   emptyShop,
+  hashEntries,
   isShopFileName,
   isSpellEntry,
   normalizeShopListImport,
@@ -96,7 +97,10 @@ const spellIndexCache = cachedResource(() =>
 const itemIndex = (): Promise<Map<string, Entity>> => itemIndexCache.get();
 const spellIndex = (): Promise<Map<string, Entity>> => spellIndexCache.get();
 
-/** A shop with each entry resolved against the item catalog. */
+/**
+ * A list with each hashed entry resolved against the item catalog, in order.
+ * A table's text rows have nothing to resolve, so `rows` skips them.
+ */
 export async function openShop(file: string): Promise<OpenedShop> {
   const shop = await readShopFile(file);
   const hasSpells = shop.items.some(isSpellEntry);
@@ -108,7 +112,7 @@ export async function openShop(file: string): Promise<OpenedShop> {
   return {
     file,
     shop,
-    ...resolveItemList(shop.items, index, blocklist, spells),
+    ...resolveItemList(hashEntries(shop.items), index, blocklist, spells),
   };
 }
 

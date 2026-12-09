@@ -4,11 +4,16 @@ import {
   addShopEntries,
   cleanShopEntry,
   emptyShop,
+  fileTypeFor,
   isShopFileName,
+  kindOf,
   normalizeShopListImport,
   parseShopFile,
   shopFileName,
   siteListExport,
+  stringifyShopFile,
+  type ListKind,
+  type ShopFile,
 } from '../shop-list.ts';
 
 describe('cleanShopEntry', () => {
@@ -20,7 +25,7 @@ describe('cleanShopEntry', () => {
 
   it('defaults a missing or bad count to 1 and drops entries without a hash', () => {
     expect(cleanShopEntry({ h: 'rope_phb' })).toEqual({ h: 'rope_phb', c: 1 });
-    expect(cleanShopEntry({ h: 'rope_phb', c: 0 })?.c).toBe(1);
+    expect(cleanShopEntry({ h: 'rope_phb', c: 0 })).toEqual({ h: 'rope_phb', c: 1 });
     expect(cleanShopEntry({ c: 2 })).toBeNull();
     expect(cleanShopEntry('rope_phb')).toBeNull();
   });
@@ -74,9 +79,9 @@ describe('normalizeShopListImport', () => {
 
   it('refuses other list types and empty lists', () => {
     expect(() =>
-      normalizeShopListImport({ fileType: 'spells-sublist', items: [{ h: 'x_phb' }] }),
+      normalizeShopListImport({ fileType: 'races-sublist', items: [{ h: 'x_phb' }] }),
     ).toThrow(/Wrong list type/);
-    expect(() => normalizeShopListImport({ items: [] })).toThrow(/no item entries/);
+    expect(() => normalizeShopListImport({ items: [] })).toThrow(/no entries/);
     expect(() => normalizeShopListImport({})).toThrow(/No "items"/);
   });
 });
@@ -149,5 +154,147 @@ describe('spells and costs in a shop file', () => {
       ],
     };
     expect(JSON.parse(siteListExport(shop)).items).toEqual([{ h: 'rope_phb', c: 1, source: 'PHB' }]);
+  });
+});
+
+describe('list kinds', () => {
+  it('names each kind’s file type and reads the kind back', () => {
+    expect(fileTypeFor('items')).toBe('items-sublist');
+    expect(fileTypeFor('spells')).toBe('spells-sublist');
+    expect(fileTypeFor('creatures')).toBe('bestiary-sublist');
+    expect(fileTypeFor('table')).toBe('hbm-table');
+    expect(kindOf({})).toBe('items');
+    expect(kindOf({ fileType: 'items-sublist' })).toBe('items');
+    expect(kindOf({ kind: 'spells' })).toBe('spells');
+    expect(kindOf({ fileType: 'bestiary-sublist' })).toBe('creatures');
+    expect(kindOf({ kind: 'bogus', fileType: 'hbm-table' })).toBe('table');
+  });
+
+  it('reads an old shop file, with no kind, as an unchanged items list', () => {
+    const old = {
+      fileType: 'items-sublist',
+      name: 'Goods',
+      items: [
+        { h: 'rope_phb', c: 2, name: 'Rope', source: 'PHB', value: 100, cost: 2 },
+        { h: 'fireball_xphb', c: 1, page: 'spells.html', level: 3, as: 'spell' },
+      ],
+      sources: ['PHB'],
+    };
+    expect(parseShopFile(old, 'goods')).toEqual({ ...old, kind: 'items' });
+  });
+
+  it('keeps creatures in a creatures list, with page, CR and custom hash id', () => {
+    expect(
+      cleanShopEntry({ h: 'goblin_xmm', c: 4, cr: '1/4', customHashId: 'scaled:2', cost: 3 }, 'creatures'),
+    ).toEqual({ h: 'goblin_xmm', c: 4, page: 'bestiary.html', cr: '1/4', customHashId: 'scaled:2' });
+    expect(cleanShopEntry({ h: 'adult red dragon_xmm', page: 'bestiary.html', cr: 17 }, 'creatures')).toEqual({
+      h: 'adult red dragon_xmm',
+      c: 1,
+      page: 'bestiary.html',
+      cr: '17',
+    });
+    expect(cleanShopEntry({ h: 'fireball_xphb', page: 'spells.html' }, 'creatures')).toBeNull();
+  });
+
+  it('keeps spells in a spells list, without shop choices', () => {
+    expect(cleanShopEntry({ h: 'fireball_xphb', level: 3, as: 'spell', cost: 150 }, 'spells')).toEqual({
+      h: 'fireball_xphb',
+      c: 1,
+      page: 'spells.html',
+      level: 3,
+    });
+    expect(cleanShopEntry({ h: 'goblin_xmm', page: 'bestiary.html' }, 'spells')).toBeNull();
+  });
+
+  it('drops creatures from an items list', () => {
+    expect(cleanShopEntry({ h: 'goblin_xmm', page: 'bestiary.html', cr: '1/4' })).toBeNull();
+    expect(cleanShopEntry({ h: 'goblin_xmm', page: 'bestiary.html' }, 'items')).toBeNull();
+  });
+
+  it('keeps any page, a weight or range, and text rows in a table', () => {
+    expect(cleanShopEntry({ h: 'rope_phb', weight: 3, cost: 2 }, 'table')).toEqual({
+      h: 'rope_phb',
+      c: 1,
+      weight: 3,
+    });
+    expect(
+      cleanShopEntry({ h: 'goblin_xmm', page: 'bestiary.html', cr: '1/4', range: [2, 5] }, 'table'),
+    ).toEqual({ h: 'goblin_xmm', c: 1, page: 'bestiary.html', cr: '1/4', range: [2, 5] });
+    expect(cleanShopEntry({ h: 'light_phb', page: 'spells.html', level: 0, as: 'spell' }, 'table')).toEqual({
+      h: 'light_phb',
+      c: 1,
+      page: 'spells.html',
+      level: 0,
+    });
+    expect(cleanShopEntry({ text: ' A cold wind blows. ', weight: 2, c: 5 }, 'table')).toEqual({
+      text: 'A cold wind blows.',
+      weight: 2,
+    });
+  });
+
+  it('drops a bad weight or range, and text rows outside a table', () => {
+    expect(cleanShopEntry({ h: 'rope_phb', weight: 0, range: [5, 2] }, 'table')).toEqual({ h: 'rope_phb', c: 1 });
+    expect(cleanShopEntry({ h: 'rope_phb', weight: 1.5, range: [1] }, 'table')).toEqual({ h: 'rope_phb', c: 1 });
+    expect(cleanShopEntry({ text: 'Nothing' }, 'items')).toBeNull();
+    expect(cleanShopEntry({ text: '  ' }, 'table')).toBeNull();
+    expect(cleanShopEntry({ h: 'rope_phb', weight: 2 })).toEqual({ h: 'rope_phb', c: 1 });
+  });
+
+  it('imports the site’s spell and bestiary lists, and a table, with their kind', () => {
+    const spells = normalizeShopListImport({
+      fileType: 'spells-sublist',
+      name: 'Evocation',
+      items: [{ h: 'fireball_xphb' }],
+    });
+    expect(spells).toMatchObject({ kind: 'spells', fileType: 'spells-sublist' });
+    expect(spells.items).toEqual([{ h: 'fireball_xphb', c: 1, page: 'spells.html' }]);
+    const beasts = normalizeShopListImport({
+      fileType: 'bestiary-sublist',
+      items: [{ h: 'wolf_xmm', c: 2, customHashId: 'scaled:3' }],
+    });
+    expect(beasts).toMatchObject({ kind: 'creatures', fileType: 'bestiary-sublist' });
+    expect(beasts.items).toEqual([{ h: 'wolf_xmm', c: 2, page: 'bestiary.html', customHashId: 'scaled:3' }]);
+    const table = normalizeShopListImport({
+      fileType: 'hbm-table',
+      formula: '1d4',
+      items: [{ text: 'Rain', weight: 4 }],
+    });
+    expect(table).toMatchObject({ kind: 'table', fileType: 'hbm-table', formula: '1d4' });
+    expect(table.items).toEqual([{ text: 'Rain', weight: 4 }]);
+  });
+
+  it.each<[ListKind, ShopFile['items']]>([
+    [
+      'items',
+      [
+        { h: 'rope_phb', c: 2, cost: 1 },
+        { h: 'light_phb', c: 1, page: 'spells.html', level: 0, as: 'spell' },
+      ],
+    ],
+    ['spells', [{ h: 'fireball_xphb', c: 1, page: 'spells.html', level: 3 }]],
+    ['creatures', [{ h: 'wolf_xmm', c: 2, page: 'bestiary.html', cr: '1/4', customHashId: 'scaled:3' }]],
+    ['table', [{ h: 'rope_phb', c: 1, weight: 2 }, { text: 'Nothing', range: [3, 4] }]],
+  ])('round-trips a %s list through its file', (kind, items) => {
+    const list = { ...emptyShop('Mine', kind), items };
+    const back = parseShopFile(JSON.parse(stringifyShopFile(list)), 'x');
+    expect(back).toEqual({ ...list, sources: [] });
+    expect(back.fileType).toBe(fileTypeFor(kind));
+  });
+
+  it('exports each kind for the site’s matching page, and no table', () => {
+    const beasts = {
+      ...emptyShop('Pack', 'creatures'),
+      items: [{ h: 'wolf_xmm', c: 2, page: 'bestiary.html' }],
+    };
+    expect(JSON.parse(siteListExport(beasts))).toMatchObject({
+      fileType: 'bestiary-sublist',
+      items: [{ h: 'wolf_xmm', c: 2 }],
+    });
+    const spells = {
+      ...emptyShop('Evocation', 'spells'),
+      items: [{ h: 'fireball_xphb', c: 1, page: 'spells.html' }],
+    };
+    expect(JSON.parse(siteListExport(spells)).fileType).toBe('spells-sublist');
+    expect(() => siteListExport(emptyShop('Weather', 'table'))).toThrow(/table/);
   });
 });
