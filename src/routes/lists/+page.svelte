@@ -1,11 +1,13 @@
 <!--
   Lists - the list files in `content/lists/`, one per list.
 
-  Items reach a shop from the Site Browser's items page (the shop button on an
-  item or the pinned list), which writes the file at once and tells this page
-  to reload. Here a shop is renamed, its counts changed or items removed, and
-  only Save writes those. Each file is a 5etools items list, so Export gives a
-  file the site's own Load list opens.
+  Each list has a kind: items (a shop), spells, creatures or a table. Entries
+  reach a list from the Site Browser's Items, Spells or Bestiary page (the
+  button on an entry or the pinned list), which writes the file at once and
+  tells this page to reload. Here a list is renamed, its entries edited or
+  removed, and only Save writes those. Export gives a file the site's own Load
+  list opens, on the page for the list's kind. The table itself is
+  ListEntriesTable; list-rows.ts holds what each kind edits.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -20,8 +22,17 @@
   import ListItem from '#lib/ui/ListItem.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import { formatNumber, plural } from '#lib/util.ts';
-  import { formatValue, itemTypeLabel } from '#lib/engine/index.ts';
-  import type { ShopRow, SpellOffer, UnresolvedReason } from '#lib/engine/index.ts';
+  import { formatValue } from '#lib/engine/index.ts';
+  import ListEntriesTable from './ListEntriesTable.svelte';
+  import {
+    costOf,
+    countOf,
+    isBad,
+    newTextRow,
+    toEditRows,
+    toEntry,
+    type EditRow,
+  } from './list-rows.ts';
   import {
     createShop,
     deleteShop,
@@ -35,40 +46,28 @@
     type ShopFile,
     type ShopSummary,
   } from '#lib/api/index.ts';
-  import {
-    hashEntries,
-    isSpellEntry,
-    isTextRow,
-    siteListExport,
-    type ShopEntry,
-  } from '#lib/engine/shop-list.ts';
+  import { LIST_KINDS, siteListExport, type ListKind } from '#lib/engine/shop-list.ts';
 
-  /** An entry as edited, with what it resolved to. Count and cost stay text while typed. */
-  interface EditRow {
-    id: number;
-    entry: ShopEntry;
-    row: ShopRow;
-    count: string;
-    /** gp; blank charges the item's own cost. */
-    cost: string;
-    as: SpellOffer;
-  }
-
-  const REASONS: Record<UnresolvedReason, { text: string; title: string }> = {
-    site: {
-      text: 'From the site',
-      title: "The manager's item list doesn't have this (a magic variant the site builds, for one). It shows what the site showed when it was added.",
-    },
-    blocklisted: { text: 'Blocklisted', title: 'Choose Content hides this now, so it stays out of the total.' },
-    stale: { text: 'Not found', title: 'Nothing with this name and source is loaded.' },
+  const KIND_LABELS: Record<ListKind, string> = {
+    items: 'Items',
+    spells: 'Spells',
+    creatures: 'Creatures',
+    table: 'Table',
   };
 
-  const levelText = (level: number | null): string =>
-    level === null
-      ? ''
-      : level === 0
-        ? 'Cantrip'
-        : `${level}${['th', 'st', 'nd', 'rd'][level] ?? 'th'} level`;
+  /** Where Export's file opens on the site. */
+  const EXPORT_PAGES: Partial<Record<ListKind, string>> = {
+    items: 'Items',
+    spells: 'Spells',
+    creatures: 'Bestiary',
+  };
+
+  const EMPTY_HINTS: Record<ListKind, string> = {
+    items: "Add from the Site Browser's Items or Spells page.",
+    spells: "Add from the Site Browser's Spells page.",
+    creatures: "Add from the Site Browser's Bestiary page.",
+    table: 'Add from any of the Site Browser’s Items, Spells or Bestiary pages, or add a text row.',
+  };
 
   /** Object keys sorted, so a file Rust wrote compares equal to the same shop edited here. */
   const canon = (value: unknown): string =>
@@ -77,8 +76,6 @@
         ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
         : v,
     );
-
-  const gpText = (cp: number | null): string => (cp === null ? '' : String(cp / 100));
 
   let shops = $state<ShopSummary[]>([]);
   let folder = $state('');
@@ -94,58 +91,47 @@
   let openError = $state('');
 
   let newName = $state('');
+  let newKind = $state<ListKind>('items');
+  let kindFilter = $state<ListKind | ''>('');
   let busy = $state(false);
   let banner = $state<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
   let fileInput: HTMLInputElement | undefined = $state();
   let nextId = 0;
 
-  const countOf = (r: EditRow): number | null => {
-    const n = Number(r.count);
-    return Number.isInteger(n) && n >= 1 ? n : null;
-  };
+  const kind = $derived<ListKind>(shop?.kind ?? 'items');
 
-  /** The typed cost in gp: undefined when blank, null when it isn't a number. */
-  const costOf = (r: EditRow): number | undefined | null => {
-    if (!r.cost.trim()) return undefined;
-    const n = Number(r.cost);
-    return Number.isFinite(n) && n >= 0 ? n : null;
-  };
-
-  const isBad = (r: EditRow): boolean => countOf(r) === null || costOf(r) === null;
-
-  /** What a row charges in copper, or null: blocklisted rows charge nothing. */
+  /** What a row charges in copper, or null: blocklisted rows and text rows charge nothing. */
   const chargeCp = (r: EditRow): number | null => {
-    if (r.row.unresolvedReason === 'blocklisted') return null;
+    if (r.type === 'text' || r.row.unresolvedReason === 'blocklisted') return null;
     const cost = costOf(r);
     return typeof cost === 'number' ? Math.round(cost * 100) : r.row.baseValueCp;
   };
 
-  function toEntry(r: EditRow): ShopEntry {
-    const { cost: _cost, as: _as, ...rest } = r.entry;
-    const entry: ShopEntry = { ...rest, c: countOf(r)! };
-    const cost = costOf(r);
-    if (typeof cost === 'number') entry.cost = cost;
-    // Scroll is the default, so only a service is written.
-    if (isSpellEntry(r.entry) && r.as === 'spell') entry.as = 'spell';
-    return entry;
-  }
-
-  /** The shop as it would be saved, or null while a count or cost doesn't parse. */
+  /** The list as it would be saved, or null while a typed field doesn't parse. */
   const edited = $derived.by((): ShopFile | null => {
-    if (!shop || rows.some(isBad)) return null;
-    // A table's text rows have no editor yet (T1), so they're kept as they were.
-    const textRows = shop.items.filter(isTextRow);
-    return { ...shop, name: name.trim() || shop.name, items: [...rows.map(toEntry), ...textRows] };
+    if (!shop || rows.some((r) => isBad(r, kind))) return null;
+    return { ...shop, name: name.trim() || shop.name, items: rows.map((r) => toEntry(r, kind)) };
   });
   const dirty = $derived(!!shop && (!edited || canon(edited) !== savedJson));
-  const badRows = $derived(rows.filter(isBad).length);
+  const badRows = $derived(rows.filter((r) => isBad(r, kind)).length);
+  // A price only means something in a shop.
   const total = $derived(
-    rows.reduce((sum, r) => sum + (chargeCp(r) ?? 0) * (countOf(r) ?? 0), 0),
+    kind === 'items'
+      ? rows.reduce((sum, r) => sum + (r.type === 'entry' ? (chargeCp(r) ?? 0) * (countOf(r) ?? 0) : 0), 0)
+      : 0,
   );
   const unpriced = $derived(
-    rows.filter((r) => chargeCp(r) === null && r.row.unresolvedReason !== 'blocklisted').length,
+    kind === 'items'
+      ? rows.filter((r) => r.type === 'entry' && chargeCp(r) === null && r.row.unresolvedReason !== 'blocklisted')
+          .length
+      : 0,
   );
-  const spellCount = $derived(rows.filter((r) => r.row.kind === 'spell').length);
+  const spellCount = $derived(rows.filter((r) => r.type === 'entry' && r.row.kind === 'spell').length);
+  const shownShops = $derived(kindFilter ? shops.filter((s) => s.kind === kindFilter) : shops);
+  const exportTitle = $derived(
+    `For the site's Load list on the ${EXPORT_PAGES[kind]} page` +
+      (kind === 'items' && spellCount ? '; spells are left out' : ''),
+  );
 
   async function loadList() {
     try {
@@ -169,14 +155,7 @@
       openFile = file;
       shop = opened.shop;
       name = opened.shop.name;
-      rows = hashEntries(opened.shop.items).map((entry, i) => ({
-        id: nextId++,
-        entry,
-        row: opened.rows[i],
-        count: String(entry.c),
-        cost: entry.cost === undefined ? '' : String(entry.cost),
-        as: entry.as === 'spell' ? 'spell' : 'scroll',
-      }));
+      rows = toEditRows(opened.shop.items, opened.rows, () => nextId++);
       savedJson = canon(opened.shop);
     } catch (e) {
       openError = (e as Error).message;
@@ -211,12 +190,12 @@
     if (!newName.trim()) return;
     busy = true;
     try {
-      const made = await createShop(newName);
+      const made = await createShop(newName, newKind);
       newName = '';
       await loadList();
       await open(made.file);
     } catch (e) {
-      banner = { tone: 'error', text: `Couldn't make the shop: ${(e as Error).message}` };
+      banner = { tone: 'error', text: `Couldn't make the list: ${(e as Error).message}` };
     } finally {
       busy = false;
     }
@@ -234,7 +213,7 @@
       await open(made.file);
       banner = {
         tone: 'ok',
-        text: `Imported ${file.name} as “${made.name}”, ${made.count} ${plural(made.count, 'item', 'items')}.`,
+        text: `Imported ${file.name} as “${made.name}”, a ${KIND_LABELS[made.kind].toLowerCase()} list of ${made.count} ${plural(made.count, 'entry', 'entries')}.`,
       };
     } catch (err) {
       banner = { tone: 'error', text: `Couldn't import ${file.name}: ${(err as Error).message}` };
@@ -245,6 +224,10 @@
 
   function removeRow(id: number) {
     rows = rows.filter((r) => r.id !== id);
+  }
+
+  function addTextRow() {
+    rows = [...rows, newTextRow(nextId++)];
   }
 
   async function save() {
@@ -270,7 +253,7 @@
     busy = true;
     try {
       await deleteShop(openFile);
-      banner = { tone: 'ok', text: `Deleted “${shop.name}”. ${openFile}.bak in the shops folder still has it.` };
+      banner = { tone: 'ok', text: `Deleted “${shop.name}”. ${openFile}.bak in the lists folder still has it.` };
       openFile = '';
       shop = null;
       rows = [];
@@ -312,35 +295,35 @@
         />
         <Button
           disabled={busy}
-          title="Make a shop from a list exported from the site (Export list on a pinned items list)"
+          title="Make a list from one exported from the site (Export list beside a pinned list on the Items, Spells or Bestiary page)"
           onclick={() => fileInput?.click()}>Import list</Button
         >
       </div>
       <div class="lists-head-text">
         <p>
-          A shop is a list of items and spells, and how many of each. Add to one
-          from the Site Browser: on the Items or Spells page, the shop button on
-          the entry, or beside the pinned list for everything pinned. Adding
-          something a shop already has adds to its count. A spell sells as a
-          scroll or as spellcasting. Cost is what this shop charges, in gp; leave
-          it blank for the item's own. Export gives a file the site's Load list
-          opens, items only.
+          A list holds items, spells or creatures, or is a table to roll on. An
+          items list is a shop: how many of each, and what it charges in gp
+          (blank for the item's own price). A spell in a shop sells as a scroll
+          or as spellcasting. Add to a list from the Site Browser: the list
+          button on an entry, or beside the pinned list for everything pinned.
+          Adding something a list already has adds to its count. Export gives a
+          file the site's Load list opens.
         </p>
         {#if folder}<p class="lists-meta">Saved in <code>{folder}</code></p>{/if}
       </div>
     </div>
   </ViewHeader>
 
-  <ReskinOffBanner what="shop lists" />
+  <ReskinOffBanner what="lists" />
 
   {#if banner}
     <Banner tone={banner.tone} text={banner.text} ondismiss={() => (banner = null)} />
   {/if}
 
   {#if listError}
-    <EmptyState variant="error">Couldn't read the shops: {listError}</EmptyState>
+    <EmptyState variant="error">Couldn't read the lists: {listError}</EmptyState>
   {:else if !listed}
-    <EmptyState>Reading shops…</EmptyState>
+    <EmptyState>Reading lists…</EmptyState>
   {:else}
     <div class="lists-layout">
       <nav class="lists-side" aria-label="Lists">
@@ -351,10 +334,19 @@
             void addShop();
           }}
         >
-          <TextInput bind:value={newName} placeholder="New shop name" aria-label="New shop name" />
-          <Button type="submit" disabled={busy || !newName.trim()}>Add</Button>
+          <TextInput bind:value={newName} placeholder="New list name" aria-label="New list name" />
+          <SelectInput bind:value={newKind} aria-label="Kind of the new list" data-field="new-kind">
+            {#each LIST_KINDS as k (k)}<option value={k}>{KIND_LABELS[k]}</option>{/each}
+          </SelectInput>
+          <Button type="submit" disabled={busy || !newName.trim()} data-action="new-list">Add</Button>
         </form>
-        {#each shops as s (s.file)}
+        {#if shops.length}
+          <SelectInput bind:value={kindFilter} aria-label="Show lists of one kind" data-field="kind-filter">
+            <option value="">All kinds</option>
+            {#each LIST_KINDS as k (k)}<option value={k}>{KIND_LABELS[k]}</option>{/each}
+          </SelectInput>
+        {/if}
+        {#each shownShops as s (s.file)}
           <ListItem
             current={s.file === openFile}
             title={s.error ?? s.file}
@@ -365,35 +357,35 @@
               {#if s.error}
                 <StatusText variant="warning">Unreadable</StatusText>
               {:else}
-                {formatNumber(s.count)}
+                {KIND_LABELS[s.kind]} &middot; {formatNumber(s.count)}
               {/if}
             {/snippet}
           </ListItem>
         {:else}
-          <p class="lists-side-empty">No shops yet.</p>
+          <p class="lists-side-empty">{shops.length ? 'No lists of that kind.' : 'No lists yet.'}</p>
         {/each}
       </nav>
 
       <section class="lists-main">
         {#if openError}
-          <EmptyState variant="error">Couldn't open the shop: {openError}</EmptyState>
+          <EmptyState variant="error">Couldn't open the list: {openError}</EmptyState>
         {:else if opening && !shop}
           <EmptyState>Opening…</EmptyState>
         {:else if !shop}
           <EmptyState>
-            {shops.length ? 'Choose a shop.' : 'Name a shop to start one, or add items from the Site Browser.'}
+            {shops.length ? 'Choose a list.' : 'Name a list to start one, or add to one from the Site Browser.'}
           </EmptyState>
         {:else}
           <div class="lists-shop-head">
-            <TextInput class="lists-name" bind:value={name} aria-label="Shop name" />
+            <TextInput class="lists-name" bind:value={name} aria-label="List name" />
             <div class="lists-actions">
-              <Button
-                disabled={!edited}
-                title={spellCount
-                  ? "For the site's Load list on the Items page; spells are left out"
-                  : "For the site's Load list on the Items page"}
-                onclick={exportFile}>Export</Button
-              >
+              {#if kind === 'table'}
+                <Button disabled={busy} data-action="add-text-row" onclick={addTextRow}>Add text row</Button>
+              {:else}
+                <Button disabled={!edited} title={exportTitle} data-action="export-list" onclick={exportFile}
+                  >Export</Button
+                >
+              {/if}
               <Button disabled={busy} onclick={remove}>Delete</Button>
               <Button disabled={busy || !dirty} onclick={revert}>Cancel</Button>
               <Button
@@ -405,8 +397,9 @@
             </div>
           </div>
           <p class="lists-meta">
-            {formatNumber(rows.length)}
-            {plural(rows.length, 'entry', 'entries')} &middot; {formatValue(total || null)} in all
+            {KIND_LABELS[kind]} &middot; {formatNumber(rows.length)}
+            {plural(rows.length, 'entry', 'entries')}
+            {#if kind === 'items'}&middot; {formatValue(total || null)} in all{/if}
             {#if unpriced}&middot; {unpriced} without a cost{/if}
             {#if badRows}&middot;
               <StatusText variant="warning"
@@ -415,82 +408,9 @@
           </p>
 
           {#if !rows.length}
-            <EmptyState>
-              Nothing in this shop yet. Add from the Site Browser's Items or Spells page.
-            </EmptyState>
+            <EmptyState>Nothing in this list yet. {EMPTY_HINTS[kind]}</EmptyState>
           {:else}
-            <div class="lists-table-wrap">
-              <table class="lists-table">
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th>Source</th>
-                    <th>Type</th>
-                    <th class="lists-num">Qty</th>
-                    <th class="lists-num">Cost (gp)</th>
-                    <th class="lists-num">Weight</th>
-                    <th aria-label="Actions"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each rows as r (r.id)}
-                    {@const reason = r.row.unresolvedReason}
-                    <tr class={{ 'lists-row-problem': isBad(r) }}>
-                      <td>
-                        <span class="lists-item">
-                          {r.row.name}
-                          {#if reason}
-                            <StatusText
-                              variant={reason === 'site' ? 'default' : 'warning'}
-                              title={REASONS[reason].title}>{REASONS[reason].text}</StatusText
-                            >
-                          {/if}
-                        </span>
-                      </td>
-                      <td>{r.row.source}</td>
-                      <td>
-                        {#if r.row.kind === 'spell'}
-                          <span class="lists-spell">
-                            <SelectInput bind:value={r.as} aria-label="Sell {r.row.name} as">
-                              <option value="scroll">Scroll</option>
-                              <option value="spell">Spell</option>
-                            </SelectInput>
-                            <span class="lists-level">{levelText(r.row.level)}</span>
-                          </span>
-                        {:else}
-                          {r.row.found ? itemTypeLabel(r.row.type) : '—'}
-                        {/if}
-                      </td>
-                      <td class="lists-num">
-                        <TextInput bind:value={r.count} inputmode="numeric" aria-label="Quantity of {r.row.name}" />
-                      </td>
-                      <td class="lists-num">
-                        <TextInput
-                          bind:value={r.cost}
-                          inputmode="decimal"
-                          placeholder={gpText(r.row.baseValueCp) || '—'}
-                          title={r.row.baseValueCp === null
-                            ? 'What this shop charges, in gp'
-                            : `What this shop charges, in gp. Blank charges the item's own ${formatValue(r.row.baseValueCp)}.`}
-                          aria-label="Cost in gp of {r.row.name}"
-                        />
-                      </td>
-                      <td class="lists-num">{r.row.weight != null ? `${r.row.weight} lb.` : '—'}</td>
-                      <td class="lists-row-actions">
-                        <Button
-                          variant="text"
-                          size="small"
-                          title="Remove from this shop"
-                          aria-label="Remove {r.row.name}"
-                          onclick={() => removeRow(r.id)}
-                          ><i class="fa-sharp-duotone fa-regular fa-xmark" aria-hidden="true"></i></Button
-                        >
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            </div>
+            <ListEntriesTable {kind} bind:rows onremove={removeRow} />
           {/if}
         {/if}
       </section>
@@ -573,7 +493,7 @@
     align-items: start;
   }
 
-  /* ── Lists - Shops ────────────────────────────────────────────────────── */
+  /* ── Lists - Sidebar ──────────────────────────────────────────────────── */
   .lists-side {
     display: flex;
     flex-direction: column;
@@ -581,13 +501,21 @@
   }
 
   .lists-new {
-    flex-wrap: nowrap;
     margin-block-end: 0.5rem;
 
-    & :global(.text-input) {
-      flex: 1;
+    /* The name takes the first line; kind and Add share the second. */
+    & > :global(input.text-input) {
+      flex: 1 1 100%;
       min-inline-size: 0;
     }
+
+    & > :global(select.text-input) {
+      flex: 1;
+    }
+  }
+
+  .lists-side > :global(select.text-input) {
+    margin-block-end: 0.5rem;
   }
 
   .lists-side-empty {
@@ -598,7 +526,7 @@
     font-size: var(--text-sm);
   }
 
-  /* ── Lists - Open Shop ────────────────────────────────────────────────── */
+  /* ── Lists - Open List ────────────────────────────────────────────────── */
   .lists-main {
     min-inline-size: 0;
   }
@@ -607,68 +535,5 @@
     flex: 1 1 16rem;
     font-size: var(--text-lg);
     font-weight: var(--font-weight-semibold);
-  }
-
-  /* ── Lists - Table ────────────────────────────────────────────────────── */
-  .lists-table-wrap {
-    overflow-x: auto;
-  }
-
-  .lists-table {
-    inline-size: 100%;
-    border-collapse: collapse;
-    font-size: var(--text-sm);
-
-    & :is(th, td) {
-      padding-block: 0.25rem;
-      padding-inline: 0.375rem;
-      border-block-end: 1px solid var(--border);
-      text-align: start;
-      vertical-align: middle;
-    }
-
-    & th {
-      position: sticky;
-      inset-block-start: 0;
-      z-index: 1;
-      background: var(--bg-panel);
-      color: var(--text-muted);
-      font-size: var(--text-xs);
-      font-weight: var(--font-weight-semibold);
-      letter-spacing: var(--tracking-wide);
-      text-transform: uppercase;
-    }
-  }
-
-  .lists-num {
-    inline-size: 6rem;
-  }
-
-  .lists-item,
-  .lists-spell {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.5rem;
-  }
-
-  .lists-spell {
-    align-items: center;
-    flex-wrap: nowrap;
-  }
-
-  .lists-level {
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-
-  .lists-row-actions {
-    inline-size: 2.5rem;
-    text-align: end;
-  }
-
-  /* ── Lists - States ───────────────────────────────────────────────────── */
-  .lists-row-problem td {
-    background: hsl(38 80% 56% / 0.05);
   }
 </style>

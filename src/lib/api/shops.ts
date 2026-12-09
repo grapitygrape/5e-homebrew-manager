@@ -5,19 +5,19 @@ import type {
   ShopListing,
   ShopSummary,
 } from '#lib/services/shop-service.ts';
-import type { ShopFile } from '#lib/engine/shop-list.ts';
+import type { ListKind, ShopFile } from '#lib/engine/shop-list.ts';
 
-export type { OpenedShop, ShopListing, ShopSummary, ShopFile };
+export type { OpenedShop, ShopListing, ShopSummary, ShopFile, ListKind };
 
 const fileUrl = (file: string) => `/api/shops/${encodeURIComponent(file)}`;
 
 export const getShops = (): Promise<ShopListing> =>
   rpc(shops.listShops, () => getJson<ShopListing>('/api/shops'));
 
-export const createShop = (name: string): Promise<ShopSummary> =>
+export const createShop = (name: string, kind: ListKind = 'items'): Promise<ShopSummary> =>
   rpc(
-    () => shops.createShop(name),
-    () => postJson('/api/shops', { name }),
+    () => shops.createShop(name, kind),
+    () => postJson('/api/shops', { name, kind }),
   );
 
 export const importShop = (json: unknown, name: string): Promise<ShopSummary> =>

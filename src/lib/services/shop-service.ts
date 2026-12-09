@@ -8,12 +8,14 @@
 import { fs, path } from '#lib/fs/index.ts';
 import { composeItemCatalog, composeMerged } from '#lib/data/index.ts';
 import { buildItemIndex, resolveItemList } from '#lib/engine/index.ts';
+import { BESTIARY_PAGE } from '#lib/engine/item-list.ts';
 import type { Entity, ResolvedShopList } from '#lib/engine/index.ts';
 import {
   emptyShop,
   hashEntries,
   isShopFileName,
   isSpellEntry,
+  type ListKind,
   normalizeShopListImport,
   parseShopFile,
   shopFileName,
@@ -30,6 +32,8 @@ export const shopsDir = (): string =>
 export interface ShopSummary {
   file: string;
   name: string;
+  /** Items for a file that can't be read, as files from before kinds are. */
+  kind: ListKind;
   /** Distinct entries, not the sum of their counts. */
   count: number;
   error: string | null;
@@ -72,11 +76,12 @@ export async function listShops(): Promise<ShopListing> {
   const shops = await mapPool(files, async (file): Promise<ShopSummary> => {
     try {
       const shop = await readShopFile(file);
-      return { file, name: shop.name, count: shop.items.length, error: null };
+      return { file, name: shop.name, kind: shop.kind, count: shop.items.length, error: null };
     } catch (e) {
       return {
         file,
         name: fallbackName(file),
+        kind: 'items',
         count: 0,
         error: (e as Error).message,
       };
@@ -93,9 +98,13 @@ const itemIndexCache = cachedResource(() =>
 const spellIndexCache = cachedResource(() =>
   composeMerged(getDataSource(), 'spell').then(buildItemIndex),
 );
+const creatureIndexCache = cachedResource(() =>
+  composeMerged(getDataSource(), 'monster').then(buildItemIndex),
+);
 
 const itemIndex = (): Promise<Map<string, Entity>> => itemIndexCache.get();
 const spellIndex = (): Promise<Map<string, Entity>> => spellIndexCache.get();
+const creatureIndex = (): Promise<Map<string, Entity>> => creatureIndexCache.get();
 
 /**
  * A list with each hashed entry resolved against the item catalog, in order.
@@ -103,16 +112,21 @@ const spellIndex = (): Promise<Map<string, Entity>> => spellIndexCache.get();
  */
 export async function openShop(file: string): Promise<OpenedShop> {
   const shop = await readShopFile(file);
-  const hasSpells = shop.items.some(isSpellEntry);
-  const [index, blocklist, spells] = await Promise.all([
-    itemIndex(),
+  const entries = hashEntries(shop.items);
+  const hasSpells = entries.some(isSpellEntry);
+  const hasCreatures = entries.some((e) => e.page === BESTIARY_PAGE);
+  const hasItems = entries.some((e) => !e.page);
+  // Each catalog is only loaded when the list needs it; the bestiary is big.
+  const [index, blocklist, spells, creatures] = await Promise.all([
+    hasItems ? itemIndex() : new Map<string, Entity>(),
     getDataSource().getBlocklist(),
     hasSpells ? spellIndex() : undefined,
+    hasCreatures ? creatureIndex() : undefined,
   ]);
   return {
     file,
     shop,
-    ...resolveItemList(hashEntries(shop.items), index, blocklist, spells),
+    ...resolveItemList(entries, index, blocklist, spells, creatures),
   };
 }
 
@@ -132,12 +146,12 @@ export async function saveShop(file: string, shop: ShopFile): Promise<void> {
 async function createFrom(shop: ShopFile): Promise<ShopSummary> {
   const file = shopFileName(shop.name, await shopFiles());
   await saveShop(file, shop);
-  return { file, name: shop.name, count: shop.items.length, error: null };
+  return { file, name: shop.name, kind: shop.kind, count: shop.items.length, error: null };
 }
 
-export async function createShop(name: string): Promise<ShopSummary> {
-  if (!name.trim()) throw new Error('A shop needs a name.');
-  return createFrom(emptyShop(name));
+export async function createShop(name: string, kind: ListKind = 'items'): Promise<ShopSummary> {
+  if (!name.trim()) throw new Error('A list needs a name.');
+  return createFrom(emptyShop(name, kind));
 }
 
 /** A 5etools "Export list" file as a new shop. */
