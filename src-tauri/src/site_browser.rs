@@ -124,8 +124,13 @@ async fn shop_list() -> Result<Value, String> {
 }
 
 #[tauri::command]
-async fn shop_add(file: Option<String>, name: Option<String>, entries: Vec<Value>) -> Result<Value, String> {
-  core::shop_add(file, name, entries)
+async fn shop_add(
+  file: Option<String>,
+  name: Option<String>,
+  kind: Option<String>,
+  entries: Vec<Value>,
+) -> Result<Value, String> {
+  core::shop_add(file, name, kind, entries)
 }
 
 pub fn plugin() -> TauriPlugin<Wry> {

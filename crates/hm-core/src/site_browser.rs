@@ -127,9 +127,9 @@ pub fn shop_list() -> Value {
   json!(crate::shops::list_shops(&shops_dir()))
 }
 
-/// Adds to the shop in `file`, or to a new one called `name`, and emits `site-shops-changed`.
-pub fn shop_add(file: Option<String>, name: Option<String>, entries: Vec<Value>) -> Result<Value, String> {
-  let added = crate::shops::add_to_shop(&shops_dir(), file.as_deref(), name.as_deref(), &entries)?;
+/// Adds to the list in `file`, or to a new one called `name` of `kind`, and emits `site-shops-changed`.
+pub fn shop_add(file: Option<String>, name: Option<String>, kind: Option<String>, entries: Vec<Value>) -> Result<Value, String> {
+  let added = crate::shops::add_to_shop(&shops_dir(), file.as_deref(), name.as_deref(), kind.as_deref(), &entries)?;
   emit_event(SHOPS_EVENT, &added.file);
   Ok(json!(added))
 }

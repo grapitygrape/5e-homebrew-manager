@@ -323,11 +323,22 @@ pub(crate) fn list_shops(dir: &Path) -> Vec<ShopSummary> {
   out
 }
 
-/// Add to the shop in `file`, or to a new shop called `new_name`.
-pub(crate) fn add_to_shop(dir: &Path, file: Option<&str>, new_name: Option<&str>, entries: &[Value]) -> Result<Added, String> {
+/// Add to the list in `file`, or to a new list called `new_name` of `new_kind`
+/// (an items list when not given).
+pub(crate) fn add_to_shop(
+  dir: &Path,
+  file: Option<&str>,
+  new_name: Option<&str>,
+  new_kind: Option<&str>,
+  entries: &[Value],
+) -> Result<Added, String> {
   if entries.len() > MAX_ENTRIES {
     return Err(format!("Too many items at once ({}).", entries.len()));
   }
+  let new_kind = match new_kind {
+    Some(id) => ListKind::parse(id).ok_or_else(|| format!("Not a kind of list: {id}"))?,
+    None => ListKind::Items,
+  };
   let _guard = WRITING.lock().unwrap_or_else(|e| e.into_inner());
 
   let (file, mut shop) = match (file, new_name.map(str::trim).filter(|n| !n.is_empty())) {
@@ -340,6 +351,7 @@ pub(crate) fn add_to_shop(dir: &Path, file: Option<&str>, new_name: Option<&str>
     (None, Some(name)) => {
       let mut shop = Map::new();
       shop.insert("name".into(), json!(name));
+      shop.insert("kind".into(), json!(new_kind.id()));
       (new_file_name(name, &shop_files(dir)), shop)
     }
     (None, None) => return Err("Choose a shop, or name a new one.".into()),
@@ -394,7 +406,7 @@ mod tests {
     let root = temp_dir("shops-new");
     let dir = root.join("shops");
     let entries = [json!({ "h": "rope_phb", "c": 2, "name": "Rope", "source": "PHB", "value": 100, "extra": 1 })];
-    let added = add_to_shop(&dir, None, Some(" Trollskull Alley Goods "), &entries).unwrap();
+    let added = add_to_shop(&dir, None, Some(" Trollskull Alley Goods "), None, &entries).unwrap();
     assert_eq!(
       added,
       Added { file: "trollskull-alley-goods.json".into(), name: "Trollskull Alley Goods".into(), added: 1, count: 1 }
@@ -420,7 +432,7 @@ mod tests {
     )
     .unwrap();
     let entries = [json!({ "h": "rope_phb", "c": 3, "name": "Rope" }), json!({ "h": "torch_phb" }), json!({ "c": 1 })];
-    let added = add_to_shop(&dir, Some("goods.json"), None, &entries).unwrap();
+    let added = add_to_shop(&dir, Some("goods.json"), None, None, &entries).unwrap();
     assert_eq!((added.added, added.count), (2, 2));
     let shop = read(&dir, "goods.json");
     assert_eq!(shop["items"], json!([{ "h": "rope_phb", "c": 5, "name": "Rope" }, { "h": "torch_phb", "c": 1 }]));
@@ -432,7 +444,7 @@ mod tests {
   fn the_same_hash_with_another_custom_hash_id_is_its_own_entry() {
     let dir = temp_dir("shops-custom");
     let entries = [json!({ "h": "horse_mm" }), json!({ "h": "horse_mm", "customHashId": "scaled:5" })];
-    assert_eq!(add_to_shop(&dir, None, Some("Stable"), &entries).unwrap().count, 2);
+    assert_eq!(add_to_shop(&dir, None, Some("Stable"), None, &entries).unwrap().count, 2);
   }
 
   #[test]
@@ -448,7 +460,7 @@ mod tests {
     )
     .unwrap();
     let spell = json!({ "h": "light_phb", "page": "spells.html", "level": 0, "as": "scroll", "cost": 1 });
-    add_to_shop(&dir, Some("magic.json"), None, &[spell]).unwrap();
+    add_to_shop(&dir, Some("magic.json"), None, None, &[spell]).unwrap();
     let items = read(&dir, "magic.json")["items"].clone();
     // The spell gained one and kept "spell" and its cost; the item with the same hash didn't change.
     assert_eq!(items[0], json!({ "h": "light_phb", "c": 2, "page": "spells.html", "level": 0, "as": "spell", "cost": 10 }));
@@ -459,7 +471,7 @@ mod tests {
   fn a_new_shop_steps_past_a_file_name_in_use() {
     let dir = temp_dir("shops-taken");
     fs::write(dir.join("goods.json"), "{}").unwrap();
-    let added = add_to_shop(&dir, None, Some("Goods"), &[json!({ "h": "rope_phb" })]).unwrap();
+    let added = add_to_shop(&dir, None, Some("Goods"), None, &[json!({ "h": "rope_phb" })]).unwrap();
     assert_eq!(added.file, "goods-2.json");
   }
 
@@ -467,10 +479,10 @@ mod tests {
   fn an_add_needs_a_safe_file_name_or_a_new_name_and_something_to_add() {
     let dir = temp_dir("shops-bad");
     let rope = [json!({ "h": "rope_phb" })];
-    assert!(add_to_shop(&dir, Some("../escape.json"), None, &rope).is_err());
-    assert!(add_to_shop(&dir, None, Some("  "), &rope).is_err());
-    assert!(add_to_shop(&dir, None, Some("Goods"), &[json!({ "c": 1 })]).is_err());
-    assert!(add_to_shop(&dir, Some("missing.json"), None, &rope).is_err());
+    assert!(add_to_shop(&dir, Some("../escape.json"), None, None, &rope).is_err());
+    assert!(add_to_shop(&dir, None, Some("  "), None, &rope).is_err());
+    assert!(add_to_shop(&dir, None, Some("Goods"), None, &[json!({ "c": 1 })]).is_err());
+    assert!(add_to_shop(&dir, Some("missing.json"), None, None, &rope).is_err());
     assert!(!dir.join("escape.json").exists());
   }
 
@@ -553,7 +565,7 @@ mod tests {
     fs::write(dir.join("evocation.json"), list.to_string()).unwrap();
     let goblin = json!({ "h": "goblin_xmm", "page": "bestiary.html" });
     let fireball = json!({ "h": "fireball_xphb", "page": "spells.html" });
-    let err = add_to_shop(&dir, Some("evocation.json"), None, &[fireball, goblin]).unwrap_err();
+    let err = add_to_shop(&dir, Some("evocation.json"), None, None, &[fireball, goblin]).unwrap_err();
     assert_eq!(err, "“Evocation” is a spells list, so it only takes spells.");
     assert_eq!(read(&dir, "evocation.json"), list);
     assert!(!dir.join("evocation.json.bak").exists());
@@ -563,10 +575,25 @@ mod tests {
   fn an_add_keeps_the_lists_kind_and_its_file_type() {
     let dir = temp_dir("shops-keep-kind");
     fs::write(dir.join("evocation.json"), json!({ "fileType": "spells-sublist", "name": "Evocation" }).to_string()).unwrap();
-    add_to_shop(&dir, Some("evocation.json"), None, &[json!({ "h": "fireball_xphb", "level": 3 })]).unwrap();
+    add_to_shop(&dir, Some("evocation.json"), None, None, &[json!({ "h": "fireball_xphb", "level": 3 })]).unwrap();
     let list = read(&dir, "evocation.json");
     assert_eq!((&list["fileType"], &list["kind"]), (&json!("spells-sublist"), &json!("spells")));
     assert_eq!(list["items"], json!([{ "h": "fireball_xphb", "c": 1, "page": "spells.html", "level": 3 }]));
+  }
+
+  #[test]
+  fn a_new_list_takes_the_kind_it_was_made_as() {
+    let dir = temp_dir("shops-new-kind");
+    let goblin = json!({ "h": "goblin_xmm", "page": "bestiary.html", "cr": "1/4" });
+    let added = add_to_shop(&dir, None, Some("Pack"), Some("creatures"), &[goblin.clone()]).unwrap();
+    let list = read(&dir, &added.file);
+    assert_eq!((&list["fileType"], &list["kind"]), (&json!("bestiary-sublist"), &json!("creatures")));
+    assert_eq!(list["items"], json!([{ "h": "goblin_xmm", "c": 1, "page": "bestiary.html", "cr": "1/4" }]));
+
+    let err = add_to_shop(&dir, None, Some("Goods"), Some("items"), &[goblin.clone()]).unwrap_err();
+    assert_eq!(err, "“Goods” is an items list, so it only takes items and spells.");
+    assert!(!dir.join("goods.json").exists());
+    assert!(add_to_shop(&dir, None, Some("Odd"), Some("weapons"), &[goblin]).is_err());
   }
 
   #[test]
