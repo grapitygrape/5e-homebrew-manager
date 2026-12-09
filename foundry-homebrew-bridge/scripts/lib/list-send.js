@@ -10,6 +10,7 @@
  */
 
 import { normalizeName } from './match.js';
+import { targetKind } from './send.js';
 import { sourceLabelMatches } from './sources.js';
 
 /**
@@ -182,4 +183,58 @@ export function planListSend(entries, docs, { kind, mode, targetKind, docType })
       .map(({ id, name, type }) => ({ id, name, type }));
   }
   return plan;
+}
+
+/** The picker's order: who first, then where. */
+const KIND_ORDER = [
+  'character',
+  'npc',
+  'merchant',
+  'party',
+  'group',
+  'encounter',
+  'vehicle',
+  'container',
+  'folder',
+  'pack',
+  'rolltable',
+  'spellpage',
+];
+
+/**
+ * What a world actor is as a list target: the site browser's kinds
+ * (lib/send.js `targetKind`), plus NPCs, Item Piles merchants and vehicles.
+ * @param {{ id: string, type: string, system?: object }} actor
+ * @param {string|null} primaryPartyId
+ * @param {boolean} isMerchant from `game.itempiles.API.isItemPileMerchant`
+ * @returns {string|null} null for actors no list goes to (factions)
+ */
+export function listTargetKind(actor, primaryPartyId, isMerchant) {
+  if (actor.type === 'npc') return isMerchant ? 'merchant' : 'npc';
+  if (actor.type === 'vehicle') return 'vehicle';
+  return targetKind(actor, primaryPartyId);
+}
+
+/**
+ * The picker's entries for a list of `kind`: only targets that take it, by
+ * kind and then name. A locked compendium is offered but blocked, so it's
+ * clear why it can't be picked.
+ * @param {{ uuid: string, name: string, kind: string, docType: string, folder: string, locked: boolean }[]} candidates
+ * @param {ListKind} kind
+ * @returns {import('../../../src/lib/engine/foundry/types.ts').ListTarget[]}
+ */
+export function buildListTargets(candidates, kind) {
+  return candidates
+    .filter((c) => canListReceive(kind, c.kind, c.docType))
+    .map((c) => {
+      const target = { ...c, blocked: c.locked };
+      if (c.locked) target.reason = 'This compendium is locked. Unlock it in Foundry first.';
+      return target;
+    })
+    .sort(
+      (a, b) =>
+        KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
+        a.name.localeCompare(b.name) ||
+        a.folder.localeCompare(b.folder),
+    );
 }

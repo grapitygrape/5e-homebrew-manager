@@ -33,6 +33,7 @@ import { runQuery } from './search.js';
 import { runScan } from './scan.js';
 import { runReplace, storeRules } from './replace.js';
 import { listTargets, runSend } from './send.js';
+import { findListTargets } from './list-send.js';
 import { storeBlocklist } from './blocklist.js';
 import { storeNeptuniumSettings } from './neptunium-settings.js';
 import { cleanName, renameImporter } from './lib/importer-name.js';
@@ -58,7 +59,7 @@ import {
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
-const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name'];
+const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets'];
 
 const listeners = new Set();
 
@@ -411,7 +412,7 @@ function setImporterName(value) {
 }
 
 /**
- * Run an action the manager asked for: open a sheet, scan for replacements, replace one, store the rules, take a send from the site browser, set Neptunium's blocklist or settings, or rename Neptunium in this module's messages.
+ * Run an action the manager asked for: open a sheet, scan for replacements, replace one, store the rules, take a send from the site browser, set Neptunium's blocklist or settings, rename Neptunium in this module's messages, or say where a list could go.
  * @param {Connection} conn
  * @param {{ requestId: string, action: string, uuid?: string, rules?: object[], rule?: object, scope?: object, targetUuid?: string|null, packets?: object[] }} command
  */
@@ -444,6 +445,8 @@ async function handleCommand(conn, command) {
     } else if (command.action === 'neptunium') {
       const done = await storeNeptuniumSettings(command.settings);
       payload = { requestId: command.requestId, ok: true, ...done };
+    } else if (command.action === 'listTargets') {
+      payload = { requestId: command.requestId, ok: true, listTargets: findListTargets(command) };
     } else if (command.action === 'name') {
       payload = { requestId: command.requestId, ok: true, ...setImporterName(command.name) };
     } else {

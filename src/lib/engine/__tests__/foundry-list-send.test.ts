@@ -7,7 +7,9 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+  buildListTargets,
   canListReceive,
+  listTargetKind,
   matchEntry,
   planListSend,
 } from '../../../../foundry-homebrew-bridge/scripts/lib/list-send.js';
@@ -191,5 +193,74 @@ describe('planListSend: replace', () => {
     // A table is always replaced, whatever mode is asked for.
     expect(names(out.add)).toEqual(['Torch']);
     expect(names(out.remove)).toEqual(['Rope', 'Snow']);
+  });
+});
+
+describe('listTargetKind', () => {
+  const actor = (id: string, type: string, playerCharacters?: unknown[]) => ({
+    id,
+    type,
+    system: { playerCharacters },
+  });
+
+  it('adds NPCs, merchants and vehicles to the site browser’s kinds', () => {
+    expect(listTargetKind(actor('a', 'character'), null, false)).toBe('character');
+    expect(listTargetKind(actor('b', 'npc'), null, false)).toBe('npc');
+    expect(listTargetKind(actor('c', 'npc'), null, true)).toBe('merchant');
+    expect(listTargetKind(actor('d', 'vehicle'), null, false)).toBe('vehicle');
+    expect(listTargetKind(actor('e', 'group'), 'e', false)).toBe('party');
+    expect(listTargetKind(actor('f', 'group'), null, false)).toBe('group');
+    expect(listTargetKind(actor('g', 'encounter'), null, false)).toBe('encounter');
+    expect(listTargetKind(actor('h', 'faction'), null, false)).toBeNull();
+  });
+});
+
+describe('buildListTargets', () => {
+  type Candidate = Parameters<typeof buildListTargets>[0][number];
+  const candidate = (name: string, kind: ListTargetKind, over: Partial<Candidate> = {}): Candidate => ({
+    uuid: `uuid-${name}`,
+    name,
+    kind,
+    docType: kind === 'folder' || kind === 'pack' || kind === 'container' ? 'Item' : 'Actor',
+    folder: '',
+    locked: false,
+    ...over,
+  });
+  const world = [
+    candidate('Zed', 'character'),
+    candidate('Aria', 'character'),
+    candidate('Bram’s Wares', 'merchant'),
+    candidate('Wolf', 'npc'),
+    candidate('Backpack', 'container', { folder: 'Aria' }),
+    candidate('Loot', 'folder'),
+    candidate('Beasts', 'folder', { docType: 'Actor' }),
+    candidate('Shop Stock', 'pack', { locked: true }),
+    candidate('Monsters', 'pack', { docType: 'Actor' }),
+    candidate('The Road', 'encounter'),
+  ];
+  const by = (targets: { name: string }[]) => targets.map((t) => t.name);
+
+  it('offers only what takes the kind, grouped by kind and then by name', () => {
+    expect(by(buildListTargets(world, 'items'))).toEqual([
+      'Aria',
+      'Zed',
+      'Wolf',
+      'Bram’s Wares',
+      'The Road',
+      'Backpack',
+      'Loot',
+      'Shop Stock',
+    ]);
+    expect(by(buildListTargets(world, 'creatures'))).toEqual(['The Road', 'Beasts', 'Monsters']);
+    expect(by(buildListTargets(world, 'spells'))).toEqual(['Aria', 'Zed', 'Wolf', 'Loot', 'Shop Stock']);
+  });
+
+  it('blocks a locked compendium, saying how to fix it', () => {
+    const stock = buildListTargets(world, 'items').find((t) => t.name === 'Shop Stock');
+    expect(stock).toMatchObject({ blocked: true, locked: true });
+    expect(stock?.reason).toMatch(/[Uu]nlock/);
+    const aria = buildListTargets(world, 'items').find((t) => t.name === 'Aria');
+    expect(aria).toMatchObject({ blocked: false });
+    expect(aria).not.toHaveProperty('reason');
   });
 });
