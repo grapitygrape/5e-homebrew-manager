@@ -155,7 +155,12 @@
       <p class="upstream-support-note">
         This app already supports 5etools {supportedTag}.
         {#if onSwitchSupported}
-          <Button size="small" disabled={busy} onclick={onSwitchSupported}>
+          <Button
+            size="small"
+            data-action="switch-supported"
+            disabled={busy}
+            onclick={onSwitchSupported}
+          >
             Update 5e to {supportedTag}
           </Button>
         {/if}
@@ -181,7 +186,12 @@
           {/if}
         </span>
         {#if appUpdate?.available && appUpdate.ready && onRestartUpdate}
-          <Button size="small" disabled={busy} onclick={onRestartUpdate}>
+          <Button
+            size="small"
+            data-action="restart-update"
+            disabled={busy}
+            onclick={onRestartUpdate}
+          >
             Restart to update
           </Button>
         {/if}

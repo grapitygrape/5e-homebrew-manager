@@ -80,6 +80,7 @@
     {/if}
     <Button
       variant="outlined"
+      data-action="deploy-all"
       onclick={deployAll}
       disabled={!canDeploy || deploying}
       title={canDeploy

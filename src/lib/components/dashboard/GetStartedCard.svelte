@@ -26,7 +26,12 @@
   <Panel flush class="get-started" aria-labelledby="get-started-heading">
     <div class="get-started-head">
       <h2 id="get-started-heading">Get started</h2>
-      <Button size="small" variant="text" onclick={() => progress.dismissAll()}>
+      <Button
+        size="small"
+        variant="text"
+        data-action="dismiss-all"
+        onclick={() => progress.dismissAll()}
+      >
         Dismiss all
       </Button>
     </div>

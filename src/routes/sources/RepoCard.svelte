@@ -48,6 +48,7 @@
     >
       <Button
         size="small"
+        data-action="roll-back"
         disabled={!!page.busy}
         onclick={() => page.rollBack(repo)}
       >

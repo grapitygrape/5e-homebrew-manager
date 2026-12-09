@@ -169,6 +169,7 @@
       <div class="outline-tools">
         <Button
           class="outline-tool-button"
+          data-action="conversion-wizard"
           onclick={() => (ctl.dialog = 'wizard')}
           title="Convert pasted text into homebrew for this file with an AI model, in three steps"
         >

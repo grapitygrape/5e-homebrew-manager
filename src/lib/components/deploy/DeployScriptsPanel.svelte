@@ -221,11 +221,15 @@
       {/if}
     </div>
     {#if page.bridgeLoadError}
-      <Button onclick={() => page.loadBridgeStatuses()}>Retry</Button>
+      <Button
+        data-action="retry-bridge"
+        onclick={() => page.loadBridgeStatuses()}>Retry</Button
+      >
     {:else if page.bridgeStatuses === null}
-      <Button disabled>Deploy</Button>
+      <Button data-action="deploy-bridge" disabled>Deploy</Button>
     {:else if page.hasBridgeDataFolders}
       <Button
+        data-action="deploy-bridge"
         disabled={!!page.busy || page.bridgeDeploying || !page.canDeployBridge}
         onclick={page.deployBridge}
       >

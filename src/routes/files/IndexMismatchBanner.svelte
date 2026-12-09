@@ -55,12 +55,14 @@
     <Button
       size="small"
       disabled={settling.size > 0}
+      data-action="keep-all"
       onclick={() => settle('keep', unlisted)}>Keep all</Button
     >
     <Button
       size="small"
       variant="text"
       disabled={settling.size > 0}
+      data-action="move-all-unused"
       onclick={() =>
         confirm(`Move ${unlisted.length} file(s) to unused/?`) &&
         settle('unused', unlisted)}>Move all to unused</Button
@@ -73,12 +75,14 @@
         <Button
           size="small"
           disabled={settling.has(file)}
+          data-action="keep"
           onclick={() => settle('keep', [file])}>Keep</Button
         >
         <Button
           size="small"
           variant="text"
           disabled={settling.has(file)}
+          data-action="move-unused"
           onclick={() => settle('unused', [file])}>Move to unused</Button
         >
       </li>
@@ -96,6 +100,7 @@
       <Button
         size="small"
         disabled={settling.size > 0}
+        data-action="restore-all"
         onclick={() => settle('restore', restorable)}
         >Restore all from unused/</Button
       >
@@ -109,6 +114,7 @@
           <Button
             size="small"
             disabled={settling.has(m.file)}
+            data-action="restore"
             onclick={() => settle('restore', [m.file])}>Restore</Button
           >
         {:else}
@@ -118,6 +124,7 @@
           size="small"
           variant="text"
           disabled={settling.has(m.file)}
+          data-action="drop"
           onclick={() =>
             confirm(`Drop “${m.file}” from index.json?`) &&
             settle('drop', [m.file])}>Drop from list</Button

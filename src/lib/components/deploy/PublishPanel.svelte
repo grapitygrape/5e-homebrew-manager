@@ -32,6 +32,7 @@
     <div class="card-actions">
       <Button
         variant={page.armed === 'publish' ? 'primary' : 'outlined'}
+        data-action="publish"
         disabled={!!page.busy || !page.canPublish}
         onclick={page.publish}
       >
