@@ -332,6 +332,7 @@
         {#if desktop}
           <Button
             size="small"
+            data-action="browse-data"
             onclick={() => browse(i)}
             disabled={isUnavailable}>Browse…</Button
           >
@@ -352,7 +353,10 @@
             Install the bridge module in Foundry with the manifest URL:
             <code>{manifestUrl}</code>
           </span>
-          <Button size="small" onclick={() => copyManifest(i)}
+          <Button
+            size="small"
+            data-action="copy-manifest"
+            onclick={() => copyManifest(i)}
             >{copiedIndex === i ? 'Copied' : 'Copy'}</Button
           >
         </div>
@@ -412,6 +416,7 @@
           {#if dataPath}
             <Button
               size="small"
+              data-action="deploy-bridge"
               onclick={() => ondeploy(dataPath)}
               disabled={busy !== null ||
                 !status.sourceDir ||
@@ -433,6 +438,7 @@
       <div class="foundry-install-test">
         <Button
           size="small"
+          data-action="test-connection"
           disabled={test === true || !hasUrl}
           title={hasUrl
             ? 'Check the bridge now and ask the world connected from these URLs to answer'

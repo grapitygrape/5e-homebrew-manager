@@ -8,6 +8,7 @@ import type { HomebrewFiles } from '#lib/api/index.ts';
 import { FilesPage } from '#lib/state/files-page.svelte.ts';
 import HomebrewFileRow from './HomebrewFileRow.svelte';
 import IndexMismatchBanner from './IndexMismatchBanner.svelte';
+import { actionTags, hasAction } from '#lib/__tests__/actions.ts';
 
 type FileRow = HomebrewFiles['homebrew']['files'][number];
 
@@ -34,18 +35,16 @@ function row(opts: { open?: boolean; canDeploy?: boolean; f?: FileRow } = {}) {
   }).body.replace(/<!--[\s\S]*?-->/g, '');
 }
 
-/** A button labelled exactly `label` (tooltips mention "Deployed" too). */
-const button = (label: string) => new RegExp(`>\\s*${label}\\s*</button>`);
-
 describe('HomebrewFileRow', () => {
   it('draws the name and byline collapsed, with the actions in its menu', () => {
     const body = row();
     expect(body).toContain('My Brew');
     expect(body).toContain('Me; Brew.json');
-    expect(body).toMatch(/role="menu"[\s\S]*Scan for errors/);
+    const menu = body.slice(body.indexOf('role="menu"'));
+    expect(hasAction(menu, 'scan')).toBe(true);
     expect(body).not.toMatch(/spell/);
-    expect(body).not.toMatch(button('Deploy'));
-    expect(row({ canDeploy: true })).toMatch(button('Deploy'));
+    expect(hasAction(body, 'deploy')).toBe(false);
+    expect(hasAction(row({ canDeploy: true }), 'deploy')).toBe(true);
   });
 
   it('draws the counts once expanded', () => {
@@ -73,9 +72,10 @@ describe('IndexMismatchBanner', () => {
       },
     }).body;
     expect(body).toContain('Stray; File.json');
-    expect(body).toContain('Keep all');
-    expect(body).toContain('Restore all from unused/');
-    expect(body.match(/>Restore</g)?.length).toBe(1);
+    expect(hasAction(body, 'keep-all')).toBe(true);
+    expect(hasAction(body, 'restore-all')).toBe(true);
+    // Only the file still in unused/ can be restored.
+    expect(actionTags(body, 'restore')).toHaveLength(1);
     expect(body).toContain('Not in unused/ either');
   });
 

@@ -73,7 +73,12 @@
       false,
     )}
     {#if schema.status !== 'synced' && schema.status !== 'unknown'}
-      <Button variant="primary" disabled={busy} onclick={onSyncUtils}>
+      <Button
+        variant="primary"
+        data-action="sync-utils"
+        disabled={busy}
+        onclick={onSyncUtils}
+      >
         Match to 5e
       </Button>
     {/if}
@@ -92,6 +97,7 @@
     {#if schema.homebrewCommitsAfter5e > 0}
       <Button
         variant={homebrewAnchored ? 'primary' : 'outlined'}
+        data-action="sync-homebrew"
         disabled={busy}
         onclick={onSyncHomebrew}
       >

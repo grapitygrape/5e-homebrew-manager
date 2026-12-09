@@ -13,6 +13,7 @@ import ChecksPanel from '#lib/components/checks/ChecksPanel.svelte';
 import ParserToolbar from './ParserToolbar.svelte';
 import OutlinePane from './OutlinePane.svelte';
 import RepoEditWarning from './RepoEditWarning.svelte';
+import { actionTag, hasAction } from '#lib/__tests__/actions.ts';
 
 function parsedController(): ParserController {
   const ctl = new ParserController({ file: 'Me; Brew.json', repo: '' });
@@ -46,26 +47,29 @@ describe('ParserToolbar', () => {
     expect(body).toContain('homebrew folder');
     expect(body).toMatch(/Objects <b[^>]*>3<\/b>/);
     expect(body).toMatch(/Errors <b[^>]*>1<\/b>/);
-    expect(body).toContain('Save changes');
-    expect(body).toContain('Discard changes');
-    expect(body).toContain('Deploy');
+    for (const action of ['save', 'discard', 'deploy'])
+      expect(hasAction(body, action)).toBe(true);
     // An open file isn't replaced by a new source.
-    expect(body).not.toContain('New homebrew source');
+    expect(hasAction(body, 'new-source')).toBe(false);
   });
 
   it('offers New source on the bare Builder only', () => {
     const bare = new ParserController({ file: '', repo: '' });
     const body = render(ParserToolbar, { props: { ctl: bare } }).body;
-    expect(body).toContain('New homebrew source');
-    expect(body).not.toContain('Discard changes');
+    expect(hasAction(body, 'new-source')).toBe(true);
+    expect(hasAction(body, 'save')).toBe(false);
+    expect(hasAction(body, 'discard')).toBe(false);
 
     const fromRepo = new ParserController({
       file: '',
       repo: 'creature/A; B.json',
     });
     expect(
-      render(ParserToolbar, { props: { ctl: fromRepo } }).body,
-    ).not.toContain('New homebrew source');
+      hasAction(
+        render(ParserToolbar, { props: { ctl: fromRepo } }).body,
+        'new-source',
+      ),
+    ).toBe(false);
   });
 
   it('offers to create the file for a new source, without New source again', () => {
@@ -73,9 +77,11 @@ describe('ParserToolbar', () => {
     ctl.isNew = true;
     ctl.canSave = true;
     const body = render(ParserToolbar, { props: { ctl } }).body;
-    expect(body).toContain('Save changes');
-    expect(body).toContain('Create the file in the homebrew folder');
-    expect(body).not.toContain('New homebrew source');
+    // Save creates the file rather than writing back to one.
+    expect(actionTag(body, 'save')).toContain(
+      'Create the file in the homebrew folder',
+    );
+    expect(hasAction(body, 'new-source')).toBe(false);
   });
 
   it('notes a working-folder file that came from the homebrew repo', () => {
@@ -89,8 +95,8 @@ describe('ParserToolbar', () => {
     const ctl = parsedController();
     ctl.canSave = false;
     const body = render(ParserToolbar, { props: { ctl } }).body;
-    expect(body).not.toContain('Deploy');
-    expect(body).not.toContain('Discard changes');
+    for (const action of ['save', 'discard', 'deploy'])
+      expect(hasAction(body, action)).toBe(false);
   });
 });
 
@@ -182,8 +188,9 @@ describe('OutlinePane', () => {
       m[1].trim(),
     );
     expect(tabs).toEqual(['Outline', 'Validate']);
-    expect(body).toContain('Conversion wizard');
-    expect(body.indexOf('Conversion wizard')).toBeLessThan(
+    const wizard = actionTag(body, 'conversion-wizard');
+    expect(wizard).not.toBe('');
+    expect(body.indexOf(wizard)).toBeLessThan(
       body.indexOf('placeholder="Search…"'),
     );
   });

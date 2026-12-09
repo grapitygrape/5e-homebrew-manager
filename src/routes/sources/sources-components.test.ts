@@ -15,6 +15,7 @@ import SiteCompatibilityBanner from '#lib/components/SiteCompatibilityBanner.sve
 import SchemaSyncBanner from './SchemaSyncBanner.svelte';
 import UpstreamCheckCard from './UpstreamCheckCard.svelte';
 import RepoCard from './RepoCard.svelte';
+import { hasAction } from '#lib/__tests__/actions.ts';
 
 const SUPPORTED: SupportedSite = {
   tag: 'v2.42.0',
@@ -86,7 +87,7 @@ describe('SiteCompatibilityBanner', () => {
     expect(body).toContain(
       '5etools v2.43.0 is newer than the version this app supports (v2.42.0)',
     );
-    expect(body).toContain('Switch 5e to supported v2.42.0');
+    expect(hasAction(body, 'switch-supported')).toBe(true);
   });
 
   it('offers update when behind unless showBehind is false', () => {
@@ -101,7 +102,7 @@ describe('SiteCompatibilityBanner', () => {
         },
       }).body,
     );
-    expect(shown).toContain('Update 5e to v2.42.0');
+    expect(hasAction(shown, 'switch-supported')).toBe(true);
 
     const hidden = stripComments(
       render(SiteCompatibilityBanner, {
@@ -143,8 +144,8 @@ describe('SchemaSyncBanner', () => {
 
     expect(body).toContain('Version check');
     expect(body).toContain('5etools-utils v2.0.0');
-    expect(body).not.toContain('Match to 5e');
-    expect(body).not.toContain("Roll back to 5e's date");
+    expect(hasAction(body, 'sync-utils')).toBe(false);
+    expect(hasAction(body, 'sync-homebrew')).toBe(false);
   });
 
   it('offers fix buttons when schemas drift or homebrew is newer than 5e', () => {
@@ -170,9 +171,9 @@ describe('SchemaSyncBanner', () => {
     );
 
     expect(body).toContain('Schemas are behind 5e.');
-    expect(body).toContain('Match to 5e');
+    expect(hasAction(body, 'sync-utils')).toBe(true);
     expect(body).toContain('4 commits newer');
-    expect(body).toContain("Roll back to 5e's date");
+    expect(hasAction(body, 'sync-homebrew')).toBe(true);
   });
 });
 
@@ -286,7 +287,7 @@ describe('UpstreamCheckCard', () => {
     expect(body).toContain(
       'Homebrew Manager v0.9.0 is available (supports 5etools v2.43.0)',
     );
-    expect(body).toContain('Restart to update');
+    expect(hasAction(body, 'restart-update')).toBe(true);
     expect(body).toContain('trim-navigation');
     expect(body).toContain('1 additional notice on disabled or replaced');
   });
@@ -319,7 +320,7 @@ describe('RepoCard', () => {
     expect(body).toContain(
       'Moved off its locked commit abc1234 (now at def5678)',
     );
-    expect(body).toContain('Roll back to abc1234');
+    expect(hasAction(body, 'roll-back')).toBe(true);
     expect(body).toContain('1 changed');
     expect(body).toContain('Update mode');
     expect(body).toContain('Latest upstream (advanced)');

@@ -13,6 +13,7 @@ import {
 } from '#lib/state/replacement-page.svelte.ts';
 import ReplacementHeader from './ReplacementHeader.svelte';
 import ReplacementFilters from './ReplacementFilters.svelte';
+import { actionTag, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 
 const row = (over: Partial<SupersessionRow> = {}): SupersessionRow => ({
   prop: 'spell',
@@ -62,8 +63,8 @@ describe('ReplacementHeader', () => {
     expect(body).toContain('1 individual item');
     expect(body).toContain('no content-replacement.json yet - Save creates it');
     expect(body).toContain('unsaved changes');
-    expect(body).toContain('Rescan');
-    expect(body).toContain('Scan Foundry');
+    expect(hasAction(body, 'rescan')).toBe(true);
+    expect(hasAction(body, 'scan-foundry')).toBe(true);
   });
 
   it('disables Scan Foundry while no world is on the bridge', () => {
@@ -78,8 +79,7 @@ describe('ReplacementHeader', () => {
         },
       }).body,
     );
-    const button = /<button[^>]*>\s*Scan Foundry/.exec(body)?.[0] ?? '';
-    expect(button).toMatch(/\sdisabled/);
+    expect(isDisabled(actionTag(body, 'scan-foundry'))).toBe(true);
   });
 
   it('surfaces warning filter and Add all when review items or suggestions exist', () => {
@@ -108,7 +108,7 @@ describe('ReplacementHeader', () => {
     );
 
     expect(body).toContain('1 to review');
-    expect(body).toContain('Add all 1');
+    expect(hasAction(body, 'add-all-suggestions')).toBe(true);
   });
 });
 
@@ -135,8 +135,8 @@ describe('ReplacementFilters', () => {
       render(ReplacementFilters, { props: { page } }).body,
     );
 
-    expect(body).toContain('Swap view');
-    expect(body).toContain('Add a replacement');
+    expect(hasAction(body, 'swap-view')).toBe(true);
+    expect(hasAction(body, 'add-replacement')).toBe(true);
     expect(body).toContain(`value="${WARNINGS_FILTER}"`);
     expect(body).toContain('Warnings (1)');
     expect(body).toContain('Spells (1)');

@@ -46,7 +46,12 @@
       tone="warn"
       text={`5etools ${currentLabel} is newer than the version this app supports (${supportedLabel}). Customizations may fail until you switch 5e back or update Homebrew Manager.`}
     >
-      <Button size="small" disabled={busy} onclick={onSwitch}>
+      <Button
+        size="small"
+        data-action="switch-supported"
+        disabled={busy}
+        onclick={onSwitch}
+      >
         Switch 5e to supported {supportedLabel}
       </Button>
     </Banner>
@@ -55,7 +60,12 @@
       tone="ok"
       text={`This app supports 5etools ${supportedLabel} (${currentLabel} is checked out).`}
     >
-      <Button size="small" disabled={busy} onclick={onSwitch}>
+      <Button
+        size="small"
+        data-action="switch-supported"
+        disabled={busy}
+        onclick={onSwitch}
+      >
         Update 5e to {supportedLabel}
       </Button>
     </Banner>

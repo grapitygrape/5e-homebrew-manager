@@ -76,6 +76,7 @@
       <!-- Only on the bare Builder: an open file or a new source has Save. -->
       {#if !ctl.fileParam && !ctl.repoFile && !ctl.isNew}
         <Button
+          data-action="new-source"
           onclick={ctl.newSource}
           title="Start an empty brew in the editor with _meta prefilled."
         >
@@ -83,6 +84,7 @@
         </Button>
       {/if}
       <Button
+        data-action="merge-json"
         onclick={() => (ctl.dialog = 'merge')}
         title="Paste a model's JSON reply and merge its entries into the editor"
       >
@@ -92,6 +94,7 @@
       </Button>
       {#if ctl.canSave}
         <Button
+          data-action="discard"
           onclick={ctl.discard}
           disabled={!ctl.dirty || ctl.saving}
           title={ctl.isNew
@@ -102,6 +105,7 @@
         </Button>
         <Button
           variant="primary"
+          data-action="save"
           onclick={ctl.save}
           disabled={!ctl.dirty || ctl.saving}
           title={ctl.isNew
@@ -112,6 +116,7 @@
         </Button>
         <Button
           variant="outlined"
+          data-action="deploy"
           onclick={ctl.deploy}
           disabled={ctl.deploying}
           title="Save any changes, then copy {ctl.fileName} to the deploy folders in Settings"
