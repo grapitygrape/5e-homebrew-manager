@@ -25,7 +25,7 @@ export interface ShopBookRequest extends Pick<
   ShopBookOptions,
   'groupByType' | 'includeUnresolved' | 'includeTotals' | 'edition'
 > {
-  /** Shop file names to export. Empty or omitted exports every shop. */
+  /** List file names to export. Empty or omitted exports every items list. */
   files?: string[];
   source?: string;
   name?: string;
@@ -51,12 +51,14 @@ export async function buildShopBookExport(
   const app = configProvider().effectiveAppSettings();
   const files = req.files?.length
     ? req.files
-    : (await listShops()).shops.filter((s) => !s.error).map((s) => s.file);
+    : (await listShops()).shops.filter((s) => !s.error && s.kind === 'items').map((s) => s.file);
 
   const chapters: ShopBookChapter[] = [];
   const summary: ShopBookResult['chapters'] = [];
   for (const file of files) {
     const opened = await openShop(file);
+    // A shop is an items list; spells, creatures and tables aren't chapters.
+    if (opened.shop.kind !== 'items') continue;
     chapters.push({ name: opened.shop.name, rows: opened.rows, totalCp: opened.totalCp });
     summary.push({
       name: opened.shop.name,

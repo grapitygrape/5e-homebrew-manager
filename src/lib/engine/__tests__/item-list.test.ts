@@ -205,4 +205,74 @@ describe('resolveItemList with spells and shop costs', () => {
     expect(out.rows[0]).toMatchObject({ unresolvedReason: 'blocklisted', valueCp: null });
     expect(out.totalCp).toBe(0);
   });
+
+  it('gives a spell its school', () => {
+    const schooled = buildItemIndex([{ name: 'Fireball', source: 'XPHB', level: 3, school: 'V' }]);
+    const out = resolveItemList(
+      [{ h: itemHash('Fireball', 'XPHB'), c: 1, page: 'spells.html' }],
+      items,
+      blocklist,
+      schooled,
+    );
+    expect(out.rows[0].school).toBe('V');
+  });
+});
+
+describe('resolveItemList with creatures', () => {
+  const items = buildItemIndex([]);
+  const creatures = buildItemIndex([
+    { name: 'Goblin', source: 'XMM', cr: '1/4', type: 'fey' },
+    { name: 'Lich', source: 'XMM', cr: { cr: '21', lair: '22' }, type: { type: 'undead', tags: ['wizard'] } },
+    { name: 'Chimera', source: 'XMM', cr: '6', type: { type: { choose: ['monstrosity', 'dragon'] } } },
+  ]);
+  const blocklist = buildBlocklistLookup({
+    blocklist: [{ hash: '*', category: 'monster', source: 'BLK' }],
+  });
+  const at = (name: string, extra = {}) => ({
+    h: itemHash(name, 'XMM'),
+    c: 2,
+    page: 'bestiary.html',
+    ...extra,
+  });
+
+  it('resolves creature entries against the creatures, with CR and type', () => {
+    const out = resolveItemList([at('Goblin'), at('Lich'), at('Chimera')], items, blocklist, undefined, creatures);
+    expect(out.rows[0]).toMatchObject({
+      found: true,
+      kind: 'creature',
+      name: 'Goblin',
+      quantity: 2,
+      cr: '1/4',
+      creatureType: 'fey',
+      type: 'creature',
+      valueCp: null,
+      weight: null,
+    });
+    expect(out.rows[1]).toMatchObject({ cr: '21', creatureType: 'undead' });
+    expect(out.rows[2]).toMatchObject({ creatureType: 'monstrosity or dragon' });
+    expect(out.totalCp).toBe(0);
+  });
+
+  it('keeps the site’s CR for a scaled creature, and its snapshot when unresolved', () => {
+    const out = resolveItemList(
+      [at('Goblin', { customHashId: 'scaled:3', cr: '3' }), at('Gone', { name: 'Gone', source: 'XMM', cr: '2' })],
+      items,
+      blocklist,
+      undefined,
+      creatures,
+    );
+    expect(out.rows[0]).toMatchObject({ found: true, cr: '3' });
+    expect(out.rows[1]).toMatchObject({ found: false, kind: 'creature', cr: '2', unresolvedReason: 'site' });
+  });
+
+  it('reports a blocklisted creature', () => {
+    const out = resolveItemList(
+      [{ h: itemHash('Hag', 'BLK'), c: 1, page: 'bestiary.html' }],
+      items,
+      blocklist,
+      undefined,
+      creatures,
+    );
+    expect(out.rows[0]).toMatchObject({ found: false, unresolvedReason: 'blocklisted' });
+  });
 });

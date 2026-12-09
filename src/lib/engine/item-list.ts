@@ -69,11 +69,17 @@ export interface ShopRow {
   found: boolean;
   name: string;
   source: string;
-  kind: 'item' | 'spell';
-  /** Base item type code (e.g. 'G', 'T', 'M'); 'spell' for a spell; '—' when unresolved. */
+  kind: 'item' | 'spell' | 'creature';
+  /** Base item type code (e.g. 'G', 'T', 'M'); 'spell' or 'creature' for those; '—' when unresolved. */
   type: string;
   /** Spell level (0 for a cantrip); null for items. */
   level: number | null;
+  /** Spells: the school code ('V' for evocation), when known. */
+  school?: string;
+  /** Creatures: the challenge rating as the site shows it, e.g. "1/4". */
+  cr?: string;
+  /** Creatures: the creature type, e.g. "undead". */
+  creatureType?: string;
   /** Spells: sold as a scroll or as a spellcasting service. */
   as?: SpellOffer;
   /** The item's own value in copper (the catalog's, else the site's), or null. */
@@ -160,31 +166,52 @@ const costCp = (cost: number | undefined): number | null =>
 /** Why an entry isn't in its catalog: hidden, known from the site, or gone. */
 function missingReason(
   entry: ShopListEntry & EntrySnapshot,
-  isSpell: boolean,
+  kind: ShopRow['kind'],
   blocklist?: BlocklistLookup,
 ): UnresolvedReason | undefined {
   if (blocklist) {
     const { name, source } = hashToName(entry.h);
-    const blocked = isSpell
-      ? isBlocked({ name, source }, 'spell', blocklist) ||
-        (!!entry.source && isBlocked({ name, source: entry.source }, 'spell', blocklist))
-      : classifyUnresolved(entry.h, blocklist) === 'blocklisted';
+    const category = kind === 'spell' ? 'spell' : 'monster';
+    const blocked =
+      kind === 'item'
+        ? classifyUnresolved(entry.h, blocklist) === 'blocklisted'
+        : isBlocked({ name, source }, category, blocklist) ||
+          (!!entry.source && isBlocked({ name, source: entry.source }, category, blocklist));
     if (blocked) return 'blocklisted';
   }
   if (entry.name) return 'site';
   return blocklist ? 'stale' : undefined;
 }
 
+/** A monster's CR as the site shows it: a string, or `{ cr, lair, coven }`. */
+function crText(cr: unknown): string | undefined {
+  const plain = cr && typeof cr === 'object' ? (cr as { cr?: unknown }).cr : cr;
+  return typeof plain === 'string' || typeof plain === 'number' ? String(plain) : undefined;
+}
+
+/** A monster's type: a string, `{ type, tags }`, or `{ type: { choose: [...] } }`. */
+function creatureTypeText(type: unknown): string | undefined {
+  const inner = type && typeof type === 'object' ? (type as { type?: unknown }).type : type;
+  if (typeof inner === 'string') return inner;
+  const choose = inner && typeof inner === 'object' ? (inner as { choose?: unknown }).choose : undefined;
+  return Array.isArray(choose) ? choose.join(' or ') : undefined;
+}
+
+const pageKind = (page: string | undefined): ShopRow['kind'] =>
+  page === SPELLS_PAGE ? 'spell' : page === BESTIARY_PAGE ? 'creature' : 'item';
+
 /**
- * Resolve shop entries to rows + totals. Items look up `index`; spell entries
- * (`page: spells.html`) look up `spellIndex`. An entry's own `cost` (gp) is
- * what the shop charges; blocklisted rows stay out of the total.
+ * Resolve list entries to rows + totals. Items look up `index`; spell entries
+ * (`page: spells.html`) look up `spellIndex`, creatures (`bestiary.html`)
+ * `creatureIndex`. An entry's own `cost` (gp) is what the shop charges;
+ * blocklisted rows stay out of the total.
  */
 export function resolveItemList(
-  entries: (ShopListEntry & EntrySnapshot & EntryChoices)[],
+  entries: (ShopListEntry & EntrySnapshot & EntryChoices & { customHashId?: string })[],
   index: Map<string, Entity>,
   blocklist?: BlocklistLookup,
   spellIndex?: Map<string, Entity>,
+  creatureIndex?: Map<string, Entity>,
 ): ResolvedShopList {
   const rows: ShopRow[] = [];
   let totalCp = 0;
@@ -193,43 +220,53 @@ export function resolveItemList(
 
   for (const entry of entries) {
     const quantity = entry.c ?? 1;
-    const isSpell = entry.page === SPELLS_PAGE;
-    const hit = (isSpell ? spellIndex : index)?.get(entry.h);
+    const kind = pageKind(entry.page);
+    const isSpell = kind === 'spell';
+    const isItem = kind === 'item';
+    const hit = (isSpell ? spellIndex : isItem ? index : creatureIndex)?.get(entry.h);
     const override = costCp(entry.cost);
     const snapshotLevel = typeof entry.level === 'number' ? entry.level : null;
     let row: ShopRow;
 
     if (hit) {
       foundCount++;
-      const baseValueCp = !isSpell && typeof hit.value === 'number' ? hit.value : null;
+      const baseValueCp = isItem && typeof hit.value === 'number' ? hit.value : null;
       row = {
         hash: entry.h,
         quantity,
         found: true,
         name: String(hit.name),
         source: String(hit.source),
-        kind: isSpell ? 'spell' : 'item',
-        type: isSpell ? 'spell' : String(hit.type ?? 'OTH').split('|')[0],
+        kind,
+        type: isItem ? String(hit.type ?? 'OTH').split('|')[0] : kind,
         level: isSpell ? (typeof hit.level === 'number' ? hit.level : snapshotLevel) : null,
         baseValueCp,
         valueCp: override ?? baseValueCp,
-        weight: !isSpell && typeof hit.weight === 'number' ? hit.weight : null,
+        weight: isItem && typeof hit.weight === 'number' ? hit.weight : null,
       };
+      if (isSpell && typeof hit.school === 'string') row.school = hit.school;
+      if (kind === 'creature') {
+        // A scaled creature's CR is the site's, not the base creature's.
+        const cr = (entry.customHashId && entry.cr) || crText(hit.cr) || entry.cr;
+        if (cr) row.cr = cr;
+        const creatureType = creatureTypeText(hit.type);
+        if (creatureType) row.creatureType = creatureType;
+      }
     } else {
       missingCount++;
       const recovered = hashToName(entry.h);
-      const reason = missingReason(entry, isSpell, blocklist);
+      const reason = missingReason(entry, kind, blocklist);
       const blocked = reason === 'blocklisted';
       const baseValueCp =
-        !blocked && !isSpell && typeof entry.value === 'number' ? entry.value : null;
+        !blocked && isItem && typeof entry.value === 'number' ? entry.value : null;
       row = {
         hash: entry.h,
         quantity,
         found: false,
         name: entry.name ?? recovered.name,
         source: entry.source ?? recovered.source,
-        kind: isSpell ? 'spell' : 'item',
-        type: isSpell ? 'spell' : '—',
+        kind,
+        type: isItem ? '—' : kind,
         level: isSpell ? snapshotLevel : null,
         baseValueCp,
         // A blocklisted entry stays out of the total, whatever it costs.
@@ -237,6 +274,7 @@ export function resolveItemList(
         weight: null,
         unresolvedReason: reason,
       };
+      if (kind === 'creature' && entry.cr) row.cr = entry.cr;
     }
     if (isSpell) row.as = entry.as === 'spell' ? 'spell' : 'scroll';
     if (row.valueCp != null) totalCp += row.valueCp * quantity;
