@@ -1,0 +1,195 @@
+/**
+ * Tests for sending a list to Foundry: which targets take which kind of list,
+ * how a list entry finds the document it already is, and what a send would
+ * add, update, remove and refuse. Imports the module's own lib/list-send.js,
+ * like foundry-send.test.ts, so the shipped code is what's tested. Fixtures
+ * are found by name and hash, never by position.
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  canListReceive,
+  matchEntry,
+  planListSend,
+} from '../../../../foundry-homebrew-bridge/scripts/lib/list-send.js';
+import type { ListSendPlan, ListTargetKind } from '../foundry/types.ts';
+import type { ListEntry, ListKind } from '../shop-list.ts';
+
+type Doc = Parameters<typeof matchEntry>[1];
+
+const doc = (name: string, over: Partial<Doc> = {}): Doc => ({
+  id: `id-${name.toLowerCase().replace(/\W+/g, '-')}`,
+  name,
+  source: 'XPHB',
+  page: null,
+  hash: null,
+  type: 'loot',
+  quantity: 1,
+  price: null,
+  ...over,
+});
+
+const rope = { h: 'rope_xphb', c: 2, name: 'Rope', source: 'XPHB' };
+const torch = { h: 'torch_xphb', c: 5, name: 'Torch', source: 'XPHB', cost: 0.5 };
+const fireball = { h: 'fireball_xphb', c: 1, page: 'spells.html', name: 'Fireball', source: 'XPHB', level: 3 };
+
+const plan = (
+  entries: ListEntry[],
+  docs: Doc[],
+  kind: ListKind,
+  mode: 'add' | 'replace',
+  targetKind: ListTargetKind,
+  docType?: string,
+): ListSendPlan => planListSend(entries, docs, { kind, mode, targetKind, docType });
+
+const names = (rows: { name: string }[]) => rows.map((r) => r.name).sort();
+
+describe('canListReceive', () => {
+  it('sends items to inventories, containers, item folders and item packs', () => {
+    for (const kind of ['character', 'npc', 'merchant', 'party', 'group', 'encounter', 'vehicle', 'container'] as const)
+      expect(canListReceive('items', kind), kind).toBe(true);
+    expect(canListReceive('items', 'folder', 'Item')).toBe(true);
+    expect(canListReceive('items', 'pack', 'Item')).toBe(true);
+    expect(canListReceive('items', 'folder', 'Actor')).toBe(false);
+    expect(canListReceive('items', 'rolltable')).toBe(false);
+  });
+
+  it('sends spells to spellbooks, item folders and packs, and spell list pages', () => {
+    expect(canListReceive('spells', 'character')).toBe(true);
+    expect(canListReceive('spells', 'npc')).toBe(true);
+    expect(canListReceive('spells', 'pack', 'Item')).toBe(true);
+    expect(canListReceive('spells', 'spellpage')).toBe(true);
+    expect(canListReceive('spells', 'party')).toBe(false);
+    expect(canListReceive('spells', 'container')).toBe(false);
+  });
+
+  it('sends creatures to actor folders and packs and encounters, never an inventory', () => {
+    expect(canListReceive('creatures', 'folder', 'Actor')).toBe(true);
+    expect(canListReceive('creatures', 'pack', 'Actor')).toBe(true);
+    expect(canListReceive('creatures', 'encounter')).toBe(true);
+    expect(canListReceive('creatures', 'character')).toBe(false);
+    expect(canListReceive('creatures', 'folder', 'Item')).toBe(false);
+  });
+
+  it('sends a table to a roll table only', () => {
+    expect(canListReceive('table', 'rolltable')).toBe(true);
+    expect(canListReceive('table', 'folder', 'Item')).toBe(false);
+  });
+});
+
+describe('matchEntry', () => {
+  it('matches Plutonium’s hash and page without case', () => {
+    expect(matchEntry(rope, doc('Rope (50 feet)', { hash: 'Rope_XPHB', page: 'items.html', source: 'PHB' }))).toBe(true);
+    expect(matchEntry(fireball, doc('Fireball', { hash: 'fireball_xphb', page: 'spells.html', type: 'spell' }))).toBe(true);
+    // Same hash on another page is something else.
+    expect(matchEntry(fireball, doc('Fireball', { hash: 'fireball_xphb', page: 'items.html' }))).toBe(false);
+    // A flag that names something else wins over a matching name.
+    expect(matchEntry(rope, doc('Rope', { hash: 'rope_phb', page: 'items.html' }))).toBe(false);
+  });
+
+  it('falls back to name and source for documents without flags', () => {
+    expect(matchEntry(rope, doc('rope'))).toBe(true);
+    expect(matchEntry(rope, doc('Rope', { source: 'PHB 2024' }))).toBe(true);
+    expect(matchEntry(rope, doc('Rope', { source: 'PHB' }))).toBe(false);
+    expect(matchEntry(rope, doc('Rope', { source: '' }))).toBe(true);
+    // Without a snapshot, the name comes from the hash.
+    expect(matchEntry({ h: 'potion%20of%20healing_xphb', c: 1 }, doc('Potion of Healing'))).toBe(true);
+  });
+
+  it('matches a spell only to a spell, and a text row only to a text result', () => {
+    expect(matchEntry(fireball, doc('Fireball', { type: 'consumable' }))).toBe(false);
+    expect(matchEntry(fireball, doc('Fireball', { type: 'spell' }))).toBe(true);
+    expect(matchEntry({ text: 'Rain.' }, doc('rain', { type: 'text', source: '' }))).toBe(true);
+    expect(matchEntry({ text: 'Rain' }, doc('Rain', { type: 'loot' }))).toBe(false);
+  });
+});
+
+describe('planListSend: add missing', () => {
+  it('adds only what the target lacks, with its count and price, and leaves the rest alone', () => {
+    const docs = [doc('Rope', { quantity: 9, price: 3 }), doc('Bedroll')];
+    const out = plan([rope, torch], docs, 'items', 'add', 'character');
+    expect(names(out.add)).toEqual(['Torch']);
+    expect(out.add.find((a) => a.name === 'Torch')).toMatchObject({ quantity: 5, price: 0.5, as: 'item' });
+    expect(out.update).toEqual([]);
+    expect(out.remove).toEqual([]);
+    expect(out.refuse).toEqual([]);
+  });
+
+  it('sells a spell as a service on a merchant, and as a scroll elsewhere, saying so', () => {
+    const service = { ...fireball, as: 'spell' as const, cost: 150 };
+    const onMerchant = plan([service], [], 'items', 'add', 'merchant');
+    expect(onMerchant.add[0]).toMatchObject({ name: 'Fireball', as: 'service', price: 150 });
+    const onCharacter = plan([service], [], 'items', 'add', 'character');
+    expect(onCharacter.add[0]).toMatchObject({ as: 'scroll' });
+    expect(onCharacter.add[0].note).toMatch(/merchant/);
+    expect(plan([fireball], [], 'items', 'add', 'merchant').add[0]).toMatchObject({ as: 'scroll' });
+  });
+
+  it('adds a spells list as spells, without counts', () => {
+    const out = plan([fireball], [], 'spells', 'add', 'npc');
+    expect(out.add[0]).toMatchObject({ name: 'Fireball', as: 'spell' });
+    expect(out.add[0]).not.toHaveProperty('quantity');
+  });
+
+  it('refuses everything when the target can’t take the list', () => {
+    const out = plan([rope, torch], [], 'items', 'add', 'rolltable');
+    expect(out.add).toEqual([]);
+    expect(names(out.refuse)).toEqual(['Rope', 'Torch']);
+    expect(out.refuse[0].reason).toMatch(/can't take/);
+  });
+});
+
+describe('planListSend: replace', () => {
+  it('sets counts and prices on matches, adds the rest and removes only the list’s kind', () => {
+    const docs = [
+      doc('Rope', { quantity: 9, price: 1 }),
+      doc('Torch', { quantity: 5, price: 0.5 }),
+      doc('Longsword', { type: 'weapon' }),
+      doc('Fireball', { type: 'spell' }),
+      doc('Second Wind', { type: 'feat' }),
+    ];
+    const out = plan([rope, torch, { h: 'bedroll_xphb', c: 1, name: 'Bedroll' }], docs, 'items', 'replace', 'character');
+    expect(names(out.add)).toEqual(['Bedroll']);
+    // Rope's count differs and it has no list price, so its price is left alone.
+    expect(out.update).toEqual([{ id: 'id-rope', name: 'Rope', quantity: 2 }]);
+    expect(names(out.remove)).toEqual(['Longsword']);
+  });
+
+  it('removes only spells for a spells list, and never class features', () => {
+    const docs = [doc('Fireball', { type: 'spell' }), doc('Shield', { type: 'spell' }), doc('Rope'), doc('Rage', { type: 'feat' })];
+    const out = plan([fireball], docs, 'spells', 'replace', 'character');
+    expect(out.add).toEqual([]);
+    expect(out.update).toEqual([]);
+    expect(names(out.remove)).toEqual(['Shield']);
+  });
+
+  it('sets an encounter’s creature counts and removes other members', () => {
+    const goblin = { h: 'goblin_xmm', c: 4, page: 'bestiary.html', name: 'Goblin', source: 'XMM' };
+    const docs = [
+      doc('Goblin', { type: 'npc', source: 'XMM', quantity: 2 }),
+      doc('Wolf', { type: 'npc', source: 'XMM' }),
+    ];
+    const out = plan([goblin], docs, 'creatures', 'replace', 'encounter');
+    expect(out.update).toEqual([{ id: 'id-goblin', name: 'Goblin', quantity: 4 }]);
+    expect(names(out.remove)).toEqual(['Wolf']);
+  });
+
+  it('leaves player characters in an actor folder alone', () => {
+    const docs = [doc('Aria', { type: 'character' }), doc('Wolf', { type: 'npc', source: 'XMM' })];
+    const out = plan([], docs, 'creatures', 'replace', 'folder', 'Actor');
+    expect(names(out.remove)).toEqual(['Wolf']);
+  });
+
+  it('matches each document once, so a doubled entry adds a second copy', () => {
+    const out = plan([rope, { ...rope }], [doc('Rope', { quantity: 2 })], 'items', 'replace', 'party');
+    expect(names(out.add)).toEqual(['Rope']);
+    expect(out.update).toEqual([]);
+  });
+
+  it('replaces a table’s results, text rows included', () => {
+    const docs = [doc('Rain', { type: 'text', source: '' }), doc('Snow', { type: 'text', source: '' }), doc('Rope')];
+    const out = plan([{ text: 'Rain' }, { h: 'torch_xphb', c: 1, name: 'Torch' }], docs, 'table', 'add', 'rolltable');
+    // A table is always replaced, whatever mode is asked for.
+    expect(names(out.add)).toEqual(['Torch']);
+    expect(names(out.remove)).toEqual(['Rope', 'Snow']);
+  });
+});
