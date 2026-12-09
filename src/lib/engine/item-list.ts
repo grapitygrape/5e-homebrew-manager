@@ -28,6 +28,9 @@ export interface ShopListEntry {
 /** The site page a spell entry came from. Entries without a page are items. */
 export const SPELLS_PAGE = 'spells.html';
 
+/** The site page a creature entry came from. */
+export const BESTIARY_PAGE = 'bestiary.html';
+
 /** How a shop sells a spell: as a scroll, or as a spellcasting service. */
 export type SpellOffer = 'scroll' | 'spell';
 
@@ -46,6 +49,8 @@ export interface EntrySnapshot {
   value?: number;
   /** Spells: 0 for a cantrip. */
   level?: number;
+  /** Creatures: the challenge rating as the site shows it, e.g. "1/4". */
+  cr?: string;
 }
 
 /** What the DM chose for an entry on the Lists page. */

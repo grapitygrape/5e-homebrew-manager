@@ -36,7 +36,9 @@
     type ShopSummary,
   } from '#lib/api/index.ts';
   import {
+    hashEntries,
     isSpellEntry,
+    isTextRow,
     siteListExport,
     type ShopEntry,
   } from '#lib/engine/shop-list.ts';
@@ -131,7 +133,9 @@
   /** The shop as it would be saved, or null while a count or cost doesn't parse. */
   const edited = $derived.by((): ShopFile | null => {
     if (!shop || rows.some(isBad)) return null;
-    return { ...shop, name: name.trim() || shop.name, items: rows.map(toEntry) };
+    // A table's text rows have no editor yet (T1), so they're kept as they were.
+    const textRows = shop.items.filter(isTextRow);
+    return { ...shop, name: name.trim() || shop.name, items: [...rows.map(toEntry), ...textRows] };
   });
   const dirty = $derived(!!shop && (!edited || canon(edited) !== savedJson));
   const badRows = $derived(rows.filter(isBad).length);
@@ -165,7 +169,7 @@
       openFile = file;
       shop = opened.shop;
       name = opened.shop.name;
-      rows = opened.shop.items.map((entry, i) => ({
+      rows = hashEntries(opened.shop.items).map((entry, i) => ({
         id: nextId++,
         entry,
         row: opened.rows[i],
