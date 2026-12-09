@@ -148,7 +148,7 @@ export async function deployHomebrewFile(opts: {
   destinations: DeployDestination[];
   /** Rewrite Foundry folders' index.json after the copy (default true). */
   indexFoundry?: boolean;
-  /** Shops > Prices rows; matching items are priced in the copies, never the source. */
+  /** Lists > Prices rows; matching items are priced in the copies, never the source. */
   prices?: ItemPrice[];
 }): Promise<DeployResult> {
   const file = safeHomebrewFilename(opts.file);

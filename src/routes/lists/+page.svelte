@@ -1,5 +1,5 @@
 <!--
-  Shops > Lists - the shop files in `content/shops/`, one per shop.
+  Lists - the list files in `content/lists/`, one per list.
 
   Items reach a shop from the Site Browser's items page (the shop button on an
   item or the pinned list), which writes the file at once and tells this page
@@ -339,7 +339,7 @@
     <EmptyState>Reading shops…</EmptyState>
   {:else}
     <div class="lists-layout">
-      <nav class="lists-side" aria-label="Shops">
+      <nav class="lists-side" aria-label="Lists">
         <form
           class="lists-new"
           onsubmit={(e) => {

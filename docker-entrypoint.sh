@@ -17,7 +17,7 @@ mkdir -p \
   /data/config/fonts \
   /data/config/scripts \
   /data/config/content \
-  /data/config/content/shops \
+  /data/config/content/lists \
   /data/repos \
   /data/site
 

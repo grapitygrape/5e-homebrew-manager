@@ -1,5 +1,5 @@
 <!--
-  Shops > Prices - the DM's price list in `content/item-prices.json`.
+  Lists > Prices - the DM's price list in `content/item-prices.json`.
 
   Each row prices the items with that name in the sources it lists; `*` (or a
   blank Source) takes every source no other row for the name lists. The Item prices deploy module writes them into the site's

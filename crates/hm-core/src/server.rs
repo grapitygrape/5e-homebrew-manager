@@ -137,7 +137,7 @@ pub(crate) fn decode_path(path: &str) -> Option<String> {
 }
 
 /// The served file with the current price list applied, read fresh so the
-/// preview follows Shops > Prices and the module's on/off switch.
+/// preview follows Lists > Prices and the module's on/off switch.
 fn priced_body(root: &Path, rel: &str) -> Option<String> {
   let dir = MODULES_DIR.get().cloned().unwrap_or_else(modules::modules_dir);
   priced_body_with(root, rel, &dir, read_raw_config, data_folder::data_dir)
