@@ -12,6 +12,12 @@ import FoundryInstalls, {
   isInitiallyUnavailable,
   submittedDataPath,
 } from './FoundryInstalls.svelte';
+import {
+  actionTag,
+  actionTags,
+  hasAction,
+  isDisabled,
+} from '#lib/__tests__/actions.ts';
 
 const status = (
   over: Partial<InstallBridgeStatus> = {},
@@ -100,11 +106,11 @@ describe('FoundryInstalls rendering', () => {
     expect(body).toContain('Data path unavailable');
     expect(body).toMatch(/<input[^>]*type="checkbox"[^>]*checked/);
     expect(body).toMatch(/id="foundry-install-0-data"[^>]*disabled/);
-    expect(body).toMatch(/<button[^>]*disabled[^>]*>Browse…<\/button>/);
+    expect(isDisabled(actionTag(body, 'browse-data'))).toBe(true);
     expect(body).toContain(manifestUrl);
-    expect(body).toMatch(/<button[^>]*>Copy<\/button>/);
+    expect(hasAction(body, 'copy-manifest')).toBe(true);
     expect(body).not.toContain('Bridge module:');
-    expect(body).not.toContain('Deploy bridge');
+    expect(hasAction(body, 'deploy-bridge')).toBe(false);
   });
 
   it('leaves the field enabled and renders existing bridge checks when a dataPath is set', () => {
@@ -312,11 +318,9 @@ describe('FoundryInstalls connection test', () => {
         },
       }).body,
     );
-    const buttons = [...body.matchAll(/<button[^>]*>\s*Test connection/g)].map(
-      (m) => m[0],
-    );
+    const buttons = actionTags(body, 'test-connection');
     expect(buttons).toHaveLength(2);
-    expect(buttons[0]).not.toMatch(/\sdisabled/);
-    expect(buttons[1]).toMatch(/\sdisabled/);
+    expect(isDisabled(buttons[0])).toBe(false);
+    expect(isDisabled(buttons[1])).toBe(true);
   });
 });

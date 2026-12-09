@@ -34,6 +34,7 @@
     <Button
       variant="primary"
       class="setup-start-deploy"
+      data-action="quick-start"
       disabled={!page.quickReady || page.syncing}
       onclick={page.quickStart}
     >
@@ -68,7 +69,11 @@
 
   <div class="setup-start-or">or</div>
 
-  <Button class="setup-start-custom" onclick={() => (page.customizing = true)}>
+  <Button
+    class="setup-start-custom"
+    data-action="customize"
+    onclick={() => (page.customizing = true)}
+  >
     <i class="fa-sharp-duotone fa-regular fa-sliders" aria-hidden="true"></i>
     Customize install
   </Button>
@@ -76,7 +81,9 @@
     {#each SETUP_STEPS as step (step)}<li>{step}</li>{/each}
   </ol>
 
-  <Button variant="text" onclick={() => goto('/')}>Set up later</Button>
+  <Button variant="text" data-action="later" onclick={() => goto('/')}
+    >Set up later</Button
+  >
 </div>
 
 <style>

@@ -6,6 +6,8 @@
 <script lang="ts" module>
   export interface MenuItem {
     label: string;
+    /** Rendered as data-action, a stable hook for tests. */
+    action?: string;
     /** A Font Awesome icon class, e.g. 'fa-code'. */
     icon?: string;
     onselect: () => void;
@@ -112,6 +114,7 @@
     <button
       type="button"
       role="menuitem"
+      data-action={item.action}
       class={['menu-item', item.danger && 'menu-item-danger']}
       disabled={item.disabled}
       title={item.title}

@@ -21,6 +21,7 @@
 
 <div class="filters">
   <Button
+    data-action="swap-view"
     title="Show what each homebrew item supersedes, instead of what replaces each original"
     onclick={() => (page.swapped = !page.swapped)}>Swap view</Button
   >
@@ -39,7 +40,11 @@
       <option value={c.prop}>{c.label} ({formatNumber(c.count)})</option>
     {/each}
   </SelectInput>
-  <Button variant="primary" onclick={page.addReplacement}>
+  <Button
+    variant="primary"
+    data-action="add-replacement"
+    onclick={page.addReplacement}
+  >
     <i class="fa-sharp-duotone fa-regular fa-swap" aria-hidden="true"></i>
     Add a replacement
   </Button>

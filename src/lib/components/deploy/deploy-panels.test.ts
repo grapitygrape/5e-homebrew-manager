@@ -15,6 +15,7 @@ import DeployScriptsPanel from './DeployScriptsPanel.svelte';
 import { RELEASE_BRIDGE_MANIFEST_URL } from '#lib/services/bridge-deploy.ts';
 import { deployRun, logPlaceFor } from '#lib/state/deploy-run.svelte.ts';
 import PreparePanel from './PreparePanel.svelte';
+import { actionTag, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 
 const check = (
   id: string,
@@ -108,6 +109,8 @@ describe('PublishPanel', () => {
     page.overview = { siteDeployFolders: ['D:/site'], repos: [] } as never;
     const body = render(PublishPanel, { props: { page } }).body;
     expect(body).toContain('Copies the site to D:/site');
+    expect(hasAction(body, 'publish')).toBe(true);
+    // The label is the state here: it says blocking checks get overridden.
     expect(body).toContain('Publish anyway');
   });
 
@@ -167,7 +170,7 @@ describe('DeployScriptsPanel', () => {
     expect(body).toContain('Deploy Foundry bridge module');
     expect(body).toContain('Out of date');
     expect(body).toContain('D:/FoundryLive, D:/FoundryDev');
-    expect(body).toContain('>Deploy</button>');
+    expect(hasAction(body, 'deploy-bridge')).toBe(true);
   });
 
   it('lists the manifest json link when no Foundry data folder is configured', () => {
@@ -192,7 +195,7 @@ describe('DeployScriptsPanel', () => {
     // Remote servers can't reach this app, so they get the release manifest.
     expect(body).toContain('href="https://github.com/grapitygrape/5e-homebrew-manager/releases/latest/download/foundry-homebrew-bridge.json"');
     expect(body).toContain('Any other Foundry server');
-    expect(body).not.toContain('>Deploy</button>');
+    expect(hasAction(body, 'deploy-bridge')).toBe(false);
   });
 
   it('lists only the release manifest in the desktop app', () => {
@@ -216,7 +219,7 @@ describe('DeployScriptsPanel', () => {
     expect(body).toContain(
       'href="http://localhost:5052/api/bridge/module.json"',
     );
-    expect(body).not.toContain('>Deploy</button>');
+    expect(hasAction(body, 'deploy-bridge')).toBe(false);
   });
 
   it('shows both Deploy and manifest link when some sites have a data folder and others do not', () => {
@@ -235,7 +238,7 @@ describe('DeployScriptsPanel', () => {
       render(DeployScriptsPanel, { props: { page } }).body,
     );
     expect(body).toContain('D:/FoundryLocal');
-    expect(body).toContain('>Deploy</button>');
+    expect(hasAction(body, 'deploy-bridge')).toBe(true);
     expect(body).toContain('https://remote.foundry.example');
     expect(body).toContain(
       'href="http://nas.local:5052/api/bridge/module.json"',
@@ -252,6 +255,6 @@ describe('DeployScriptsPanel', () => {
     );
     expect(body).toContain('Linked');
     expect(body).toContain('through a link');
-    expect(body).toMatch(/disabled=""[^>]*>Deploy<\/button>/);
+    expect(isDisabled(actionTag(body, 'deploy-bridge'))).toBe(true);
   });
 });

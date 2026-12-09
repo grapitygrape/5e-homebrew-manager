@@ -18,6 +18,7 @@ import SetupReposStep from './SetupReposStep.svelte';
 import SetupFoldersStep from './SetupFoldersStep.svelte';
 import SetupDownloadStep from './SetupDownloadStep.svelte';
 import SetupDeployStep from './SetupDeployStep.svelte';
+import { actionTag, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 
 const check = (
   state: FolderCheck['state'],
@@ -199,10 +200,11 @@ describe('Setup components', () => {
     );
     expect(withGit).toContain('Git installed at v2.47.0');
     expect(withGit).not.toContain('Empty folders get the latest version');
-    expect(withGit).toContain('Download / update all');
+    const sync = actionTag(withGit, 'sync-all');
+    expect(sync).not.toBe('');
     // The git note sits after the button, in the bottom action row.
     expect(withGit.indexOf('Git installed at')).toBeGreaterThan(
-      withGit.indexOf('Download / update all'),
+      withGit.indexOf(sync),
     );
     expect(withGit).toMatch(/setup-repo-columns[^>]*>[\s\S]*?Status/);
     expect(withGit).toContain('step-status-pending');
@@ -228,7 +230,7 @@ describe('Setup components', () => {
     );
     expect(noGit).toContain('Git needs to be installed on your machine.');
     expect(noGit).toContain('ZIP');
-    expect(noGit).not.toContain('Download / update all');
+    expect(hasAction(noGit, 'sync-all')).toBe(false);
   });
 
   it('enables the default-settings deploy only once git and node are found', () => {
@@ -238,20 +240,18 @@ describe('Setup components', () => {
     page.git = '2.47.0';
     page.node = null;
 
-    // The big button is the first one rendered.
-    const deployButton = (html: string) =>
-      stripComments(html).match(/<button[^>]*>/)?.[0] ?? '';
-
     const blocked = render(SetupStart, { props: { page, draft } }).body;
     expect(blocked).toContain('Needs Node.js installed.');
-    expect(deployButton(blocked)).toContain('disabled');
+    expect(isDisabled(actionTag(blocked, 'quick-start'))).toBe(true);
 
     page.node = '22.12.0';
     const ready = render(SetupStart, { props: { page, draft } }).body;
     expect(ready).toContain('deploys the site to');
     expect(ready).toContain('Node.js 22.12.0 installed');
-    expect(deployButton(ready)).not.toContain('disabled');
-    expect(ready).toContain('Customize install');
+    const quickStart = actionTag(ready, 'quick-start');
+    expect(quickStart).not.toBe('');
+    expect(isDisabled(quickStart)).toBe(false);
+    expect(hasAction(ready, 'customize')).toBe(true);
   });
 
   it('renders deploy folder lists and finish error in SetupDeployStep', () => {

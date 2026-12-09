@@ -100,7 +100,12 @@
   <p class="setup-git-note">Looking for git…</p>
 {:else if page.git}
   <div class="setup-actions setup-download-actions">
-    <Button variant="primary" disabled={page.syncing} onclick={page.syncAll}>
+    <Button
+      variant="primary"
+      data-action="sync-all"
+      disabled={page.syncing}
+      onclick={page.syncAll}
+    >
       {page.syncing ? 'Working…' : 'Download / update all'}
     </Button>
     <span class="setup-git-note">Git installed at v{page.git}</span>

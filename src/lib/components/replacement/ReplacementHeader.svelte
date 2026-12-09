@@ -43,11 +43,13 @@
     </div>
     <div class="actions">
       <Button
+        data-action="rescan"
         disabled={page.scanning}
         title="Scan sources for &quot;Replaces:&quot; markers, and list what isn't mapped yet"
         onclick={page.rescan}>{page.scanning ? 'Scanning.' : 'Rescan'}</Button
       >
       <Button
+        data-action="scan-foundry"
         disabled={!canScanFoundry}
         title={canScanFoundry
           ? 'Look through a connected Foundry world for content these mappings replace'
@@ -65,6 +67,7 @@
       {/if}
       {#if page.visibleSuggestions.length}
         <Button
+          data-action="add-all-suggestions"
           title="Stage every suggestion below. Nothing is written until you Save."
           onclick={page.addAllSuggestions}
           >Add all {page.visibleSuggestions.length}</Button

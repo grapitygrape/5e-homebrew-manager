@@ -77,17 +77,20 @@
   const actions = $derived<MenuItem[]>([
     {
       label: 'Open in Parser',
+      action: 'open-parser',
       icon: 'fa-brackets-curly',
       onselect: openInParser,
     },
     {
       label: busy(page.scanning) ? 'Scanning…' : 'Scan for errors',
+      action: 'scan',
       icon: 'fa-magnifying-glass',
       disabled: !!f.error || busy(page.scanning),
       onselect: () => page.scan(f.file),
     },
     {
       label: busy(page.linting) ? 'Linting…' : 'Submission lint',
+      action: 'lint',
       icon: 'fa-list-check',
       title:
         "Run the homebrew repo's contribution checks (_meta, timestamps, file name, sources, edition, dependencies) and list this file's collisions",
@@ -96,6 +99,7 @@
     },
     {
       label: busy(page.prompting) ? 'Copying…' : 'Copy fixes',
+      action: 'copy-fixes',
       icon: 'fa-clipboard',
       title:
         "Scan and lint this file, then copy a prompt listing every problem, the entities' JSON and the guides to follow, for a model to fix",
@@ -104,6 +108,7 @@
     },
     {
       label: busy(page.checking) ? 'Checking…' : 'Check Foundry',
+      action: 'check-foundry',
       icon: 'fa-dice-d20',
       title: page.bridge.connected
         ? 'Look for this file’s items, spells and features in the connected world'
@@ -115,6 +120,7 @@
       ? [
           {
             label: busy(page.deploying) ? 'Deploying…' : 'Deploy',
+            action: 'deploy',
             icon: 'fa-rocket-launch',
             title:
               'Copy this file into the configured Foundry and/or Deployed homebrew folders, overwriting',
@@ -126,6 +132,7 @@
       : []),
     {
       label: busy(page.removing) ? 'Removing…' : 'Remove',
+      action: 'remove',
       icon: 'fa-trash-can',
       title:
         'Move this file into unused/ in the homebrew + Deployed homebrew folders and drop it from index.json',

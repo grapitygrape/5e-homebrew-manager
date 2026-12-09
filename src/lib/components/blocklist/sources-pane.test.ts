@@ -13,6 +13,5 @@ describe('SourcesPane', () => {
     expect(header).toContain('Allowed sources');
     expect(header).toContain('href="/files/add"');
     expect(header).toContain('fa-magnifying-glass');
-    expect(header).toContain('Add homebrew');
   });
 });

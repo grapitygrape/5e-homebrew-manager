@@ -7,6 +7,7 @@ import {
   GetStarted,
 } from './get-started.svelte.ts';
 import GetStartedCard from '#lib/components/dashboard/GetStartedCard.svelte';
+import { hasAction } from '#lib/__tests__/actions.ts';
 
 /** A Map-backed stand-in for localStorage. */
 function memoryStore(initial?: unknown) {
@@ -67,7 +68,7 @@ describe('GetStartedCard', () => {
   it('links each step to its page, with a dismiss for each', () => {
     const html = body(new GetStarted(memoryStore()));
     expect(html).toContain('Get started');
-    expect(html).toContain('Dismiss all');
+    expect(hasAction(html, 'dismiss-all')).toBe(true);
     for (const step of GET_STARTED_STEPS) {
       expect(html).toContain(`href="${step.href}"`);
       expect(html).toContain(`aria-label="Dismiss ${step.title}"`);
@@ -78,7 +79,7 @@ describe('GetStartedCard', () => {
   it('swaps Recommended for Applied once Customize the site is done', () => {
     const g = new GetStarted(memoryStore());
     const before = body(g);
-    expect(before).toContain('Customize site');
+    expect(before).toContain('href="/customize"');
     expect(before).not.toContain('Applied');
 
     const after = render(GetStartedCard, {
@@ -87,7 +88,7 @@ describe('GetStartedCard', () => {
     expect(after).toContain('Applied');
     // The gold tone. Split so the mimic boundary test doesn't count it here.
     expect(after).toContain(['mimic', 'tone', 'accent'].join('-'));
-    expect(after).toContain('Customize site');
+    expect(after).toContain('href="/customize"');
     expect(after).not.toContain('Recommended');
   });
 

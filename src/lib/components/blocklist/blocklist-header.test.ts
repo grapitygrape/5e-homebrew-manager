@@ -8,6 +8,7 @@ import type { LoadedBlocklist } from '#lib/api/index.ts';
 import { entryKey, type BlocklistEntry } from '#lib/engine/blocklist/index.ts';
 import { BlocklistPage } from '#lib/state/blocklist-page.svelte.ts';
 import BlocklistHeader from './BlocklistHeader.svelte';
+import { actionTag, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 
 const entry = (over: Partial<BlocklistEntry> = {}): BlocklistEntry => ({
   source: 'PHB',
@@ -50,10 +51,10 @@ describe('BlocklistHeader', () => {
     expect(body).toContain('2 rules');
     expect(body).toContain('no content-blocklist.json yet - Save creates it');
     expect(body).toContain('unsaved changes');
-    expect(body).toContain('Import an existing blocklist JSON file');
-    expect(body).toContain('Import JSON and merge into this blocklist');
-    expect(body).toContain('Export blocklist JSON');
-    expect(body).toContain('Deploy');
+    for (const action of ['import', 'import-merge', 'export', 'cancel', 'save'])
+      expect(hasAction(body, action)).toBe(true);
+    // No deploy destinations, so Deploy shows but can't run.
+    expect(isDisabled(actionTag(body, 'deploy'))).toBe(true);
   });
 });
 

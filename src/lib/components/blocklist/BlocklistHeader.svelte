@@ -36,12 +36,14 @@
   const fileActions = $derived<MenuItem[]>([
     {
       label: 'Import an existing blocklist JSON file',
+      action: 'import',
       icon: 'fa-file-import',
       disabled: page.busy,
       onselect: () => startImport('replace'),
     },
     {
       label: 'Import JSON and merge into this blocklist',
+      action: 'import-merge',
       icon: 'fa-file-circle-plus',
       disabled: page.busy,
       title: 'Add rules from a file without dropping the current ones',
@@ -49,6 +51,7 @@
     },
     {
       label: 'Export blocklist JSON',
+      action: 'export',
       icon: 'fa-file-export',
       disabled: page.busy || page.entries.length === 0,
       onselect: page.exportList,
@@ -83,11 +86,14 @@
       label="Import and export blocklist"
       size="regular"
     />
-    <Button disabled={page.busy || !page.dirty} onclick={page.cancel}
-      >Cancel</Button
+    <Button
+      data-action="cancel"
+      disabled={page.busy || !page.dirty}
+      onclick={page.cancel}>Cancel</Button
     >
     <Button
       variant="primary"
+      data-action="save"
       disabled={page.busy || !page.dirty || !canSave}
       title={canSave
         ? ''
@@ -96,6 +102,7 @@
     >
     <Button
       variant="outlined"
+      data-action="deploy"
       disabled={page.busy || page.deploying || !page.fileExists || !canDeploy}
       title={!canDeploy
         ? 'No deploy destinations configured - set Foundry or Deployed homebrew in Settings.'
