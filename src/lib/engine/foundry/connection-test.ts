@@ -42,12 +42,24 @@ export interface ConnectionFacts {
 export interface ConnectionVerdict {
   tone: 'ok' | 'warning' | 'error';
   text: string;
+  /**
+   * With no world connected: whether the Foundry server answered, so a row
+   * can tell "up but no bridge" from offline. Absent when not probed.
+   */
+  foundryUp?: boolean;
 }
 
 const RECONNECT_HINT =
   "If it's already open, the module retries every 30 seconds, or click Reconnect in Foundry under Configure Settings → Homebrew Manager Bridge → Bridge Status.";
 
 export function judgeConnection(facts: ConnectionFacts): ConnectionVerdict {
+  const verdict = judge(facts);
+  if (verdict.tone !== 'ok' && typeof facts.reachable === 'boolean')
+    verdict.foundryUp = facts.reachable;
+  return verdict;
+}
+
+function judge(facts: ConnectionFacts): ConnectionVerdict {
   const { status } = facts;
   const origins = facts.urls
     .map(toOrigin)

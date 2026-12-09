@@ -312,6 +312,16 @@ async function probe(origin: string): Promise<boolean | null> {
 }
 
 /**
+ * Whether the Foundry server at one install URL answers, without the bridge
+ * poll or a verdict. Lets a status row tell "up, no world" from offline
+ * before anyone runs a test. Null when the URL is invalid or can't be asked.
+ */
+export async function isFoundryUp(url: string): Promise<boolean | null> {
+  const origin = toOrigin(url);
+  return origin ? probe(origin) : null;
+}
+
+/**
  * "Test connection" for one install: poll the bridge now, ping the world
  * connected from its URLs, or probe Foundry to say why none is.
  */
