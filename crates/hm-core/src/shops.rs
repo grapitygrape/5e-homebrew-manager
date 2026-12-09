@@ -1,10 +1,11 @@
-//! Shop lists added to from the site browser.
+//! Lists added to from the site browser.
 //!
-//! Each shop is `{data folder}/content/lists/<slug>.json`, a 5etools
-//! items-sublist with a snapshot of each item (see src/lib/engine/shop-list.ts,
-//! which reads and edits the same files for the Lists page). An add from the site
-//! is written straight away: there's no unsaved editor to join, unlike blocklist
-//! rules, and it should stick whether or not the manager's page is open.
+//! Each list is `{data folder}/content/lists/<slug>.json`, a 5etools sublist
+//! with a snapshot of each entry and a `kind` (see src/lib/engine/shop-list.ts,
+//! which reads and edits the same files for the Lists page; both clean entries
+//! by the fixture in src/lib/engine/__tests__/fixtures/lists). An add from the
+//! site is written straight away: there's no unsaved editor to join, unlike
+//! blocklist rules, and it should stick whether or not the manager's page is open.
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -25,11 +26,82 @@ pub(crate) fn shops_dir(data: &Path) -> PathBuf {
   data.join(crate::data_folder::CONTENT_DIR).join(LISTS_DIR)
 }
 
+/// What a list holds. Files from before kinds have none and are items lists.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ListKind {
+  Items,
+  Spells,
+  Creatures,
+  Table,
+}
+
+const SPELLS_PAGE: &str = "spells.html";
+const BESTIARY_PAGE: &str = "bestiary.html";
+const KNOWN_PAGES: [&str; 2] = [SPELLS_PAGE, BESTIARY_PAGE];
+
+impl ListKind {
+  const ALL: [ListKind; 4] = [ListKind::Items, ListKind::Spells, ListKind::Creatures, ListKind::Table];
+
+  fn id(self) -> &'static str {
+    match self {
+      ListKind::Items => "items",
+      ListKind::Spells => "spells",
+      ListKind::Creatures => "creatures",
+      ListKind::Table => "table",
+    }
+  }
+
+  /// The site's sublist type; a table is ours, as the site has no such list.
+  fn file_type(self) -> &'static str {
+    match self {
+      ListKind::Items => "items-sublist",
+      ListKind::Spells => "spells-sublist",
+      ListKind::Creatures => "bestiary-sublist",
+      ListKind::Table => "hbm-table",
+    }
+  }
+
+  fn parse(id: &str) -> Option<Self> {
+    Self::ALL.into_iter().find(|k| k.id() == id)
+  }
+
+  /// The list's `kind`, else the one its `fileType` names, else items.
+  fn of(list: &Map<String, Value>) -> Self {
+    let field = |k: &str| list.get(k).and_then(Value::as_str);
+    field("kind")
+      .and_then(Self::parse)
+      .or_else(|| Self::ALL.into_iter().find(|k| field("fileType") == Some(k.file_type())))
+      .unwrap_or(ListKind::Items)
+  }
+
+  /// The pages it holds; "" is an item. The first is what a missing page means,
+  /// as the site's own spells and bestiary lists carry none.
+  fn pages(self) -> &'static [&'static str] {
+    match self {
+      ListKind::Items => &["", SPELLS_PAGE],
+      ListKind::Spells => &[SPELLS_PAGE],
+      ListKind::Creatures => &[BESTIARY_PAGE],
+      ListKind::Table => &["", SPELLS_PAGE, BESTIARY_PAGE],
+    }
+  }
+
+  fn takes(self) -> &'static str {
+    match self {
+      ListKind::Items => "items and spells",
+      ListKind::Spells => "spells",
+      ListKind::Creatures => "creatures",
+      ListKind::Table => "anything",
+    }
+  }
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub struct ShopSummary {
   pub file: String,
   pub name: String,
   pub count: usize,
+  pub kind: ListKind,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -55,9 +127,54 @@ fn text(raw: &Value, key: &str) -> Option<String> {
   raw.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// The fields a shop entry has, cleaned as the TS `cleanShopEntry` does. None without a hash.
-fn clean_entry(raw: &Value) -> Option<Map<String, Value>> {
-  let h = text(raw, "h")?;
+/// Why an entry wasn't kept.
+#[derive(Debug, PartialEq)]
+enum Skip {
+  /// No hash, and not a table's text row.
+  Empty,
+  /// From a page the list's kind doesn't hold.
+  WrongPage,
+}
+
+fn whole(raw: &Value, key: &str) -> Option<u64> {
+  raw.get(key).and_then(Value::as_u64)
+}
+
+/// A table row's weight (whole, at least 1) and range (`[lo, hi]`, whole, lo <= hi).
+fn add_odds(out: &mut Map<String, Value>, raw: &Value) {
+  if let Some(weight) = whole(raw, "weight").filter(|w| *w >= 1) {
+    out.insert("weight".into(), json!(weight));
+  }
+  if let Some([lo, hi]) = raw.get("range").and_then(Value::as_array).map(Vec::as_slice) {
+    if let (Some(lo), Some(hi)) = (lo.as_u64(), hi.as_u64()) {
+      if lo <= hi {
+        out.insert("range".into(), json!([lo, hi]));
+      }
+    }
+  }
+}
+
+/// The fields an entry keeps in a list of `kind`, as the TS `cleanShopEntry`
+/// does, except `cost` and `as`: those are the DM's choices in the manager, so
+/// an add from the site can't reset them.
+fn clean_entry(raw: &Value, kind: ListKind) -> Result<Map<String, Value>, Skip> {
+  let Some(h) = text(raw, "h") else {
+    let row = if kind == ListKind::Table { text(raw, "text") } else { None };
+    let row = row.ok_or(Skip::Empty)?;
+    let mut out = Map::new();
+    out.insert("text".into(), json!(row));
+    add_odds(&mut out, raw);
+    return Ok(out);
+  };
+  // An unknown page reads as missing, as it always has for items.
+  let page = raw
+    .get("page")
+    .and_then(Value::as_str)
+    .filter(|p| KNOWN_PAGES.contains(p))
+    .unwrap_or(kind.pages()[0]);
+  if !kind.pages().contains(&page) {
+    return Err(Skip::WrongPage);
+  }
   let count = match raw.get("c") {
     Some(Value::Number(n)) => n.as_f64(),
     Some(Value::String(s)) => s.trim().parse::<f64>().ok(),
@@ -67,7 +184,12 @@ fn clean_entry(raw: &Value) -> Option<Map<String, Value>> {
   let mut out = Map::new();
   out.insert("h".into(), json!(h));
   out.insert("c".into(), json!(c));
-  for key in ["customHashId", "name", "source"] {
+  // As TS `customHashId ?? customhashid`: the second only when the first is absent.
+  let custom_key = if raw.get("customHashId").is_some_and(|v| !v.is_null()) { "customHashId" } else { "customhashid" };
+  if let Some(v) = text(raw, custom_key) {
+    out.insert("customHashId".into(), json!(v));
+  }
+  for key in ["name", "source"] {
     if let Some(v) = text(raw, key) {
       out.insert(key.into(), json!(v));
     }
@@ -75,18 +197,28 @@ fn clean_entry(raw: &Value) -> Option<Map<String, Value>> {
   if raw.get("value").and_then(Value::as_f64).is_some_and(|v| v.is_finite() && v >= 0.0) {
     out.insert("value".into(), raw["value"].clone());
   }
-  // A spell, with its level. Whether it sells as a scroll or a service, and
-  // the cost, are the DM's choices in the manager, so a re-add can't reset them.
-  if raw.get("page").and_then(Value::as_str) == Some(SPELLS_PAGE) {
-    out.insert("page".into(), json!(SPELLS_PAGE));
-    if let Some(level) = raw.get("level").and_then(Value::as_u64).filter(|l| *l <= 9) {
+  if !page.is_empty() {
+    out.insert("page".into(), json!(page));
+  }
+  if page == SPELLS_PAGE {
+    if let Some(level) = whole(raw, "level").filter(|l| *l <= 9) {
       out.insert("level".into(), json!(level));
     }
   }
-  Some(out)
+  if page == BESTIARY_PAGE {
+    let cr = match raw.get("cr") {
+      Some(Value::Number(n)) => Some(n.to_string()),
+      _ => text(raw, "cr"),
+    };
+    if let Some(cr) = cr {
+      out.insert("cr".into(), json!(cr));
+    }
+  }
+  if kind == ListKind::Table {
+    add_odds(&mut out, raw);
+  }
+  Ok(out)
 }
-
-const SPELLS_PAGE: &str = "spells.html";
 
 fn entry_key(entry: &Map<String, Value>) -> (String, String, String) {
   let field = |k: &str| entry.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -103,9 +235,14 @@ fn sources(items: &[Value]) -> Vec<String> {
   out
 }
 
-/// Add entries; one already stocked adds to its count and takes the new snapshot.
+/// Add entries; one already there adds to its count and takes the new snapshot.
+/// A table's text row is always added.
 fn merge(items: &mut Vec<Value>, entries: Vec<Map<String, Value>>) {
   for entry in entries {
+    if !entry.contains_key("h") {
+      items.push(Value::Object(entry));
+      continue;
+    }
     let key = entry_key(&entry);
     let have = items.iter_mut().find(|e| e.as_object().map(entry_key).as_ref() == Some(&key));
     match have.and_then(Value::as_object_mut) {
@@ -117,6 +254,10 @@ fn merge(items: &mut Vec<Value>, entries: Vec<Map<String, Value>>) {
       None => items.push(Value::Object(entry)),
     }
   }
+}
+
+fn article(word: &str) -> &'static str {
+  if word.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }
 }
 
 fn slug(name: &str) -> String {
@@ -175,7 +316,7 @@ pub(crate) fn list_shops(dir: &Path) -> Vec<ShopSummary> {
     .filter_map(|file| {
       let shop = read_shop(&dir.join(&file)).ok()?;
       let count = shop.get("items").and_then(Value::as_array).map_or(0, Vec::len);
-      Some(ShopSummary { name: display_name(&shop, &file), file, count })
+      Some(ShopSummary { name: display_name(&shop, &file), file, count, kind: ListKind::of(&shop) })
     })
     .collect();
   out.sort_by_key(|s| s.name.to_lowercase());
@@ -186,10 +327,6 @@ pub(crate) fn list_shops(dir: &Path) -> Vec<ShopSummary> {
 pub(crate) fn add_to_shop(dir: &Path, file: Option<&str>, new_name: Option<&str>, entries: &[Value]) -> Result<Added, String> {
   if entries.len() > MAX_ENTRIES {
     return Err(format!("Too many items at once ({}).", entries.len()));
-  }
-  let cleaned: Vec<Map<String, Value>> = entries.iter().filter_map(clean_entry).collect();
-  if cleaned.is_empty() {
-    return Err("Nothing to add.".into());
   }
   let _guard = WRITING.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -202,18 +339,34 @@ pub(crate) fn add_to_shop(dir: &Path, file: Option<&str>, new_name: Option<&str>
     }
     (None, Some(name)) => {
       let mut shop = Map::new();
-      shop.insert("fileType".into(), json!("items-sublist"));
       shop.insert("name".into(), json!(name));
       (new_file_name(name, &shop_files(dir)), shop)
     }
     (None, None) => return Err("Choose a shop, or name a new one.".into()),
   };
 
+  let kind = ListKind::of(&shop);
+  let mut cleaned = Vec::new();
+  for entry in entries {
+    match clean_entry(entry, kind) {
+      Ok(entry) => cleaned.push(entry),
+      Err(Skip::Empty) => {}
+      Err(Skip::WrongPage) => {
+        let name = display_name(&shop, &file);
+        return Err(format!("“{name}” is {} {} list, so it only takes {}.", article(kind.id()), kind.id(), kind.takes()));
+      }
+    }
+  }
+  if cleaned.is_empty() {
+    return Err("Nothing to add.".into());
+  }
+
   let mut items = shop.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
   let added = cleaned.len();
   merge(&mut items, cleaned);
   shop.insert("sources".into(), json!(sources(&items)));
-  shop.insert("fileType".into(), json!("items-sublist"));
+  shop.insert("fileType".into(), json!(kind.file_type()));
+  shop.insert("kind".into(), json!(kind.id()));
   let count = items.len();
   shop.insert("items".into(), Value::Array(items));
 
@@ -250,6 +403,7 @@ mod tests {
       read(&dir, &added.file),
       json!({
         "fileType": "items-sublist",
+        "kind": "items",
         "name": "Trollskull Alley Goods",
         "items": [{ "h": "rope_phb", "c": 2, "name": "Rope", "source": "PHB", "value": 100 }],
         "sources": ["PHB"],
@@ -323,17 +477,22 @@ mod tests {
   #[test]
   fn the_listing_reads_names_and_counts_and_skips_backups_and_broken_files() {
     let dir = temp_dir("shops-list");
-    fs::write(dir.join("b.json"), json!({ "name": "Zed's", "items": [{ "h": "a" }, { "h": "b" }] }).to_string()).unwrap();
+    fs::write(
+      dir.join("b.json"),
+      json!({ "name": "Zed's", "kind": "creatures", "items": [{ "h": "a" }, { "h": "b" }] }).to_string(),
+    )
+    .unwrap();
     fs::write(dir.join("a.json"), json!({ "items": [] }).to_string()).unwrap();
     fs::write(dir.join("a.json.bak"), "{}").unwrap();
     fs::write(dir.join("broken.json"), "{").unwrap();
     assert_eq!(
       list_shops(&dir),
       vec![
-        ShopSummary { file: "a.json".into(), name: "a".into(), count: 0 },
-        ShopSummary { file: "b.json".into(), name: "Zed's".into(), count: 2 },
+        ShopSummary { file: "a.json".into(), name: "a".into(), count: 0, kind: ListKind::Items },
+        ShopSummary { file: "b.json".into(), name: "Zed's".into(), count: 2, kind: ListKind::Creatures },
       ]
     );
+    assert_eq!(json!(list_shops(&dir)[1])["kind"], "creatures");
     assert!(list_shops(&dir.join("absent")).is_empty());
   }
 
@@ -345,5 +504,77 @@ mod tests {
     assert!(!is_shop_file_name("..\\goods.json"));
     assert!(!is_shop_file_name("goods.json.bak"));
     assert!(!is_shop_file_name(".json"));
+  }
+
+  const CASES: &str = include_str!("../../../src/lib/engine/__tests__/fixtures/lists/cases.json");
+
+  fn cases() -> Value {
+    serde_json::from_str(CASES).unwrap()
+  }
+
+  /// The fixture's entries as the TS side cleans them, less the DM's choices, which Rust never takes.
+  fn without_choices(entries: &Value) -> Value {
+    let mut out = entries.clone();
+    for entry in out.as_array_mut().unwrap() {
+      let entry = entry.as_object_mut().unwrap();
+      entry.remove("cost");
+      entry.remove("as");
+    }
+    out
+  }
+
+  #[test]
+  fn cleans_each_kind_as_the_shared_fixture_says() {
+    let cases = cases();
+    for (id, expected) in cases["cleaned"].as_object().unwrap() {
+      let kind = ListKind::parse(id).unwrap();
+      let out: Vec<Value> =
+        cases["entries"].as_array().unwrap().iter().filter_map(|raw| clean_entry(raw, kind).ok()).map(Value::Object).collect();
+      assert_eq!(Value::Array(out), without_choices(expected), "{id} list");
+    }
+  }
+
+  #[test]
+  fn merges_as_the_shared_fixture_says() {
+    for case in cases()["merges"].as_array().unwrap() {
+      let kind = ListKind::parse(case["kind"].as_str().unwrap()).unwrap();
+      let mut items = case["existing"].as_array().unwrap().clone();
+      let added = case["added"].as_array().unwrap().iter().filter_map(|raw| clean_entry(raw, kind).ok()).collect();
+      merge(&mut items, added);
+      assert_eq!(Value::Array(items.clone()), case["expected"]["items"], "{kind:?} list");
+      assert_eq!(json!(sources(&items)), case["expected"]["sources"], "{kind:?} list");
+    }
+  }
+
+  #[test]
+  fn a_list_refuses_what_its_kind_doesnt_take_and_writes_nothing() {
+    let dir = temp_dir("shops-kind");
+    let list = json!({ "fileType": "spells-sublist", "kind": "spells", "name": "Evocation", "items": [] });
+    fs::write(dir.join("evocation.json"), list.to_string()).unwrap();
+    let goblin = json!({ "h": "goblin_xmm", "page": "bestiary.html" });
+    let fireball = json!({ "h": "fireball_xphb", "page": "spells.html" });
+    let err = add_to_shop(&dir, Some("evocation.json"), None, &[fireball, goblin]).unwrap_err();
+    assert_eq!(err, "“Evocation” is a spells list, so it only takes spells.");
+    assert_eq!(read(&dir, "evocation.json"), list);
+    assert!(!dir.join("evocation.json.bak").exists());
+  }
+
+  #[test]
+  fn an_add_keeps_the_lists_kind_and_its_file_type() {
+    let dir = temp_dir("shops-keep-kind");
+    fs::write(dir.join("evocation.json"), json!({ "fileType": "spells-sublist", "name": "Evocation" }).to_string()).unwrap();
+    add_to_shop(&dir, Some("evocation.json"), None, &[json!({ "h": "fireball_xphb", "level": 3 })]).unwrap();
+    let list = read(&dir, "evocation.json");
+    assert_eq!((&list["fileType"], &list["kind"]), (&json!("spells-sublist"), &json!("spells")));
+    assert_eq!(list["items"], json!([{ "h": "fireball_xphb", "c": 1, "page": "spells.html", "level": 3 }]));
+  }
+
+  #[test]
+  fn a_list_reads_its_kind_from_kind_then_file_type() {
+    let of = |v: Value| ListKind::of(v.as_object().unwrap());
+    assert_eq!(of(json!({})), ListKind::Items);
+    assert_eq!(of(json!({ "kind": "creatures" })), ListKind::Creatures);
+    assert_eq!(of(json!({ "fileType": "hbm-table" })), ListKind::Table);
+    assert_eq!(of(json!({ "kind": "bogus", "fileType": "spells-sublist" })), ListKind::Spells);
   }
 }
