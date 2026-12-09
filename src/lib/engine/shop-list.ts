@@ -256,15 +256,20 @@ export function normalizeShopListImport(
 }
 
 /**
- * Add entries to a shop. An entry already stocked (same hash and custom hash
- * id) adds its count to the existing one and refreshes the snapshot.
+ * Add entries to a list. An entry already there (same page, hash and custom
+ * hash id) adds its count to the existing one and refreshes the snapshot. A
+ * text row is always added: two rows with the same text are still two rows.
  */
-export function addShopEntries(shop: ShopFile, entries: ShopEntry[]): ShopFile {
+export function addShopEntries(shop: ShopFile, entries: ListEntry[]): ShopFile {
   const items = shop.items.map((e) => ({ ...e }));
   const byKey = new Map(
     items.flatMap((e) => (isTextRow(e) ? [] : [[entryKey(e), e] as const])),
   );
   for (const entry of entries) {
+    if (isTextRow(entry)) {
+      items.push({ ...entry });
+      continue;
+    }
     const have = byKey.get(entryKey(entry));
     if (have) {
       Object.assign(have, { ...entry, c: have.c + entry.c });

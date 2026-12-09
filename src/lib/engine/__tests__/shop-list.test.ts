@@ -12,9 +12,28 @@ import {
   shopFileName,
   siteListExport,
   stringifyShopFile,
+  type ListEntry,
   type ListKind,
   type ShopFile,
 } from '../shop-list.ts';
+import listCases from './fixtures/lists/cases.json';
+
+// Rust (crates/hm-core/src/shops.rs) runs the same cases.
+describe('the shared lists fixture', () => {
+  it.each(Object.keys(listCases.cleaned) as ListKind[])('cleans the entries for a %s list', (kind) => {
+    const out = listCases.entries.map((raw) => cleanShopEntry(raw, kind)).filter((e) => e !== null);
+    expect(out).toEqual(listCases.cleaned[kind]);
+  });
+
+  it.each(listCases.merges)('adds to an existing $kind list', ({ kind, existing, added, expected }) => {
+    const list = { ...emptyShop('Mine', kind as ListKind), items: existing as ListEntry[] };
+    const entries = added
+      .map((raw) => cleanShopEntry(raw, kind as ListKind))
+      .filter((e): e is ListEntry => e !== null);
+    const out = addShopEntries(list, entries);
+    expect({ items: out.items, sources: out.sources }).toEqual(expected);
+  });
+});
 
 describe('cleanShopEntry', () => {
   it('keeps the hash, a whole count and the snapshot', () => {

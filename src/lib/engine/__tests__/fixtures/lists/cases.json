@@ -1,0 +1,422 @@
+{
+  "_about": "Shared by shop-list.test.ts and crates/hm-core/src/shops.rs: raw entries, what each kind keeps of them, and adds to an existing list. Rust leaves out cost and as (the DM's choices), so its test drops those keys from the expected entries.",
+  "entries": [
+    {
+      "h": "rope_phb",
+      "c": "2",
+      "name": " Rope ",
+      "source": "PHB",
+      "value": 100,
+      "extra": 1,
+      "cost": 2
+    },
+    {
+      "h": "fireball_xphb",
+      "page": "spells.html",
+      "level": 3,
+      "as": "spell",
+      "cost": 150,
+      "source": "XPHB"
+    },
+    {
+      "h": "magic missile_xphb",
+      "level": 12,
+      "c": 2.7
+    },
+    {
+      "h": "goblin_xmm",
+      "page": "bestiary.html",
+      "cr": "1/4",
+      "customHashId": "scaled:2",
+      "c": 4
+    },
+    {
+      "h": "adult red dragon_xmm",
+      "page": "bestiary.html",
+      "cr": 17,
+      "source": "XMM"
+    },
+    {
+      "h": "torch_phb",
+      "page": "other.html",
+      "weight": 3,
+      "range": [
+        2,
+        5
+      ]
+    },
+    {
+      "h": "wolf_xmm",
+      "weight": 0,
+      "range": [
+        5,
+        2
+      ]
+    },
+    {
+      "h": "light_phb",
+      "page": "spells.html",
+      "level": 0,
+      "as": "scroll",
+      "weight": 1.5,
+      "range": [
+        1,
+        1
+      ],
+      "c": 0
+    },
+    {
+      "h": "dagger_phb",
+      "value": -5,
+      "customhashid": "v1",
+      "c": "abc"
+    },
+    {
+      "text": " A cold wind blows. ",
+      "weight": 2,
+      "c": 5
+    },
+    {
+      "text": "  "
+    },
+    {
+      "c": 2
+    },
+    {
+      "h": "  "
+    }
+  ],
+  "cleaned": {
+    "items": [
+      {
+        "h": "rope_phb",
+        "c": 2,
+        "name": "Rope",
+        "source": "PHB",
+        "value": 100,
+        "cost": 2
+      },
+      {
+        "h": "fireball_xphb",
+        "c": 1,
+        "source": "XPHB",
+        "page": "spells.html",
+        "level": 3,
+        "as": "spell",
+        "cost": 150
+      },
+      {
+        "h": "magic missile_xphb",
+        "c": 2
+      },
+      {
+        "h": "torch_phb",
+        "c": 1
+      },
+      {
+        "h": "wolf_xmm",
+        "c": 1
+      },
+      {
+        "h": "light_phb",
+        "c": 1,
+        "page": "spells.html",
+        "level": 0,
+        "as": "scroll"
+      },
+      {
+        "h": "dagger_phb",
+        "c": 1,
+        "customHashId": "v1"
+      }
+    ],
+    "spells": [
+      {
+        "h": "rope_phb",
+        "c": 2,
+        "name": "Rope",
+        "source": "PHB",
+        "value": 100,
+        "page": "spells.html"
+      },
+      {
+        "h": "fireball_xphb",
+        "c": 1,
+        "source": "XPHB",
+        "page": "spells.html",
+        "level": 3
+      },
+      {
+        "h": "magic missile_xphb",
+        "c": 2,
+        "page": "spells.html"
+      },
+      {
+        "h": "torch_phb",
+        "c": 1,
+        "page": "spells.html"
+      },
+      {
+        "h": "wolf_xmm",
+        "c": 1,
+        "page": "spells.html"
+      },
+      {
+        "h": "light_phb",
+        "c": 1,
+        "page": "spells.html",
+        "level": 0
+      },
+      {
+        "h": "dagger_phb",
+        "c": 1,
+        "customHashId": "v1",
+        "page": "spells.html"
+      }
+    ],
+    "creatures": [
+      {
+        "h": "rope_phb",
+        "c": 2,
+        "name": "Rope",
+        "source": "PHB",
+        "value": 100,
+        "page": "bestiary.html"
+      },
+      {
+        "h": "magic missile_xphb",
+        "c": 2,
+        "page": "bestiary.html"
+      },
+      {
+        "h": "goblin_xmm",
+        "c": 4,
+        "customHashId": "scaled:2",
+        "page": "bestiary.html",
+        "cr": "1/4"
+      },
+      {
+        "h": "adult red dragon_xmm",
+        "c": 1,
+        "source": "XMM",
+        "page": "bestiary.html",
+        "cr": "17"
+      },
+      {
+        "h": "torch_phb",
+        "c": 1,
+        "page": "bestiary.html"
+      },
+      {
+        "h": "wolf_xmm",
+        "c": 1,
+        "page": "bestiary.html"
+      },
+      {
+        "h": "dagger_phb",
+        "c": 1,
+        "customHashId": "v1",
+        "page": "bestiary.html"
+      }
+    ],
+    "table": [
+      {
+        "h": "rope_phb",
+        "c": 2,
+        "name": "Rope",
+        "source": "PHB",
+        "value": 100
+      },
+      {
+        "h": "fireball_xphb",
+        "c": 1,
+        "source": "XPHB",
+        "page": "spells.html",
+        "level": 3
+      },
+      {
+        "h": "magic missile_xphb",
+        "c": 2
+      },
+      {
+        "h": "goblin_xmm",
+        "c": 4,
+        "customHashId": "scaled:2",
+        "page": "bestiary.html",
+        "cr": "1/4"
+      },
+      {
+        "h": "adult red dragon_xmm",
+        "c": 1,
+        "source": "XMM",
+        "page": "bestiary.html",
+        "cr": "17"
+      },
+      {
+        "h": "torch_phb",
+        "c": 1,
+        "weight": 3,
+        "range": [
+          2,
+          5
+        ]
+      },
+      {
+        "h": "wolf_xmm",
+        "c": 1
+      },
+      {
+        "h": "light_phb",
+        "c": 1,
+        "page": "spells.html",
+        "level": 0,
+        "range": [
+          1,
+          1
+        ]
+      },
+      {
+        "h": "dagger_phb",
+        "c": 1,
+        "customHashId": "v1"
+      },
+      {
+        "text": "A cold wind blows.",
+        "weight": 2
+      }
+    ]
+  },
+  "merges": [
+    {
+      "kind": "items",
+      "existing": [
+        {
+          "h": "rope_phb",
+          "c": 2,
+          "cost": 1
+        },
+        {
+          "h": "light_phb",
+          "c": 1,
+          "page": "spells.html",
+          "as": "spell",
+          "cost": 10
+        },
+        {
+          "h": "light_phb",
+          "c": 1
+        }
+      ],
+      "added": [
+        {
+          "h": "rope_phb",
+          "c": 3,
+          "name": "Rope",
+          "source": "PHB"
+        },
+        {
+          "h": "light_phb",
+          "page": "spells.html",
+          "level": 0
+        },
+        {
+          "h": "horse_mm",
+          "customHashId": "scaled:5"
+        },
+        {
+          "h": "horse_mm"
+        }
+      ],
+      "expected": {
+        "items": [
+          {
+            "h": "rope_phb",
+            "c": 5,
+            "cost": 1,
+            "name": "Rope",
+            "source": "PHB"
+          },
+          {
+            "h": "light_phb",
+            "c": 2,
+            "page": "spells.html",
+            "as": "spell",
+            "cost": 10,
+            "level": 0
+          },
+          {
+            "h": "light_phb",
+            "c": 1
+          },
+          {
+            "h": "horse_mm",
+            "c": 1,
+            "customHashId": "scaled:5"
+          },
+          {
+            "h": "horse_mm",
+            "c": 1
+          }
+        ],
+        "sources": [
+          "PHB"
+        ]
+      }
+    },
+    {
+      "kind": "table",
+      "existing": [
+        {
+          "text": "Nothing"
+        },
+        {
+          "h": "rope_phb",
+          "c": 1,
+          "weight": 2
+        }
+      ],
+      "added": [
+        {
+          "h": "rope_phb",
+          "weight": 5
+        },
+        {
+          "text": "Rain"
+        },
+        {
+          "text": "Rain"
+        },
+        {
+          "h": "goblin_xmm",
+          "page": "bestiary.html",
+          "cr": "1/4"
+        }
+      ],
+      "expected": {
+        "items": [
+          {
+            "text": "Nothing"
+          },
+          {
+            "h": "rope_phb",
+            "c": 2,
+            "weight": 5
+          },
+          {
+            "text": "Rain"
+          },
+          {
+            "text": "Rain"
+          },
+          {
+            "h": "goblin_xmm",
+            "c": 1,
+            "page": "bestiary.html",
+            "cr": "1/4"
+          }
+        ],
+        "sources": []
+      }
+    }
+  ]
+}
