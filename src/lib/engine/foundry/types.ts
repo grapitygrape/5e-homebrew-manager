@@ -62,6 +62,8 @@ export const BRIDGE_FEATURES = {
   neptunium: 'neptunium',
   /** Shows the defaults gist's name for Neptunium in its messages (state/radioactive). */
   name: 'name',
+  /** Says where a list from the Lists page could go (module 1.5.0). */
+  listTargets: 'listTargets',
 } as const;
 
 /** Which Foundry document collection a homebrew type maps onto. */
