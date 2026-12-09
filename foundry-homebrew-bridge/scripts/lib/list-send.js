@@ -1,0 +1,185 @@
+/**
+ * lib/list-send.js — sending a manager list to Foundry: which targets take
+ * which kind of list, how an entry finds the document it already is, and what
+ * a send would add, update, remove and refuse.
+ *
+ * PURE, like lib/send.js: the manager's tests import this file. The Foundry
+ * calls (reading a target's documents, importing, deleting) belong in
+ * ../list-send.js. The wire shapes are in src/lib/engine/foundry/types.ts, and
+ * the rules are docs/LISTS-PLAN.md, "Send modes".
+ */
+
+import { normalizeName } from './match.js';
+import { sourceLabelMatches } from './sources.js';
+
+/**
+ * @typedef {'items'|'spells'|'creatures'|'table'} ListKind
+ * @typedef {{ h: string, c: number, page?: string, name?: string, source?: string, cost?: number, as?: 'scroll'|'spell' }} HashEntry
+ * @typedef {{ text: string, weight?: number, range?: [number, number] }} TextEntry
+ * @typedef {HashEntry | TextEntry} ListEntry
+ * @typedef {{ id: string, name: string, source: string, page: string|null, hash: string|null, type: string, quantity: number|null, price: number|null }} TargetDoc
+ *   A target's document reduced to what matching needs. `page` and `hash` are
+ *   Plutonium's flags (`flags.plutonium`); `type` is the Foundry subtype, or
+ *   'text' for a text table result; `price` is in gp.
+ */
+
+const ITEMS_PAGE = 'items.html';
+const SPELLS_PAGE = 'spells.html';
+const BESTIARY_PAGE = 'bestiary.html';
+
+/** dnd5e's physical item types; a merchant's service items are `loot`. */
+const PHYSICAL = new Set(['weapon', 'equipment', 'consumable', 'tool', 'loot', 'container', 'backpack']);
+const ACTOR_TYPES = new Set(['npc', 'character', 'vehicle']);
+
+/** What a list of each kind may remove when replacing. Player characters never go. */
+const REMOVABLE = {
+  items: (type) => PHYSICAL.has(type),
+  spells: (type) => type === 'spell',
+  creatures: (type) => type === 'npc',
+  table: () => true,
+};
+
+/** The targets each kind goes to; folders and packs also need the right document class. */
+const RECEIVES = {
+  items: new Set(['character', 'npc', 'merchant', 'party', 'group', 'encounter', 'vehicle', 'container', 'folder', 'pack']),
+  spells: new Set(['character', 'npc', 'folder', 'pack', 'spellpage']),
+  creatures: new Set(['folder', 'pack', 'encounter']),
+  table: new Set(['rolltable']),
+};
+
+const HOLDS = { items: 'Item', spells: 'Item', creatures: 'Actor' };
+
+const TARGET_NAMES = {
+  character: 'A character',
+  npc: 'An NPC',
+  merchant: 'A merchant',
+  party: 'A party',
+  group: 'A group',
+  encounter: 'An encounter',
+  vehicle: 'A vehicle',
+  container: 'A container',
+  folder: 'That folder',
+  pack: 'That compendium',
+  rolltable: 'A roll table',
+  spellpage: 'A spell list',
+};
+
+/**
+ * Whether a target of `targetKind` takes a list of `listKind`. A folder or
+ * pack must hold the list's document class (`docType`: 'Item' or 'Actor').
+ * @param {ListKind} listKind
+ * @param {string} targetKind
+ * @param {string} [docType]
+ */
+export function canListReceive(listKind, targetKind, docType) {
+  if (!RECEIVES[listKind]?.has(targetKind)) return false;
+  if (targetKind === 'folder' || targetKind === 'pack') return docType === HOLDS[listKind];
+  return true;
+}
+
+/** @param {ListEntry} entry @returns {entry is TextEntry} */
+const isText = (entry) => typeof /** @type {HashEntry} */ (entry).h !== 'string';
+
+/** The name and source a hash stands for, when the entry has no snapshot. */
+function fromHash(hash) {
+  const at = hash.lastIndexOf('_');
+  const raw = at >= 0 ? hash.slice(0, at) : hash;
+  let name = raw;
+  try {
+    name = decodeURIComponent(raw);
+  } catch {
+    // A malformed escape: the raw text is still the best name there is.
+  }
+  return { name, source: at >= 0 ? hash.slice(at + 1) : '' };
+}
+
+/** @param {ListEntry} entry */
+export function entryName(entry) {
+  if (isText(entry)) return entry.text;
+  return entry.name ?? fromHash(entry.h).name;
+}
+
+/** Whether a document of `type` can be what the entry's page holds. */
+function typeFits(page, type) {
+  if (page === SPELLS_PAGE) return type === 'spell';
+  if (page === BESTIARY_PAGE) return ACTOR_TYPES.has(type);
+  return type !== 'spell' && type !== 'text' && !ACTOR_TYPES.has(type);
+}
+
+/**
+ * Whether `doc` already is `entry`: by Plutonium's hash and page when the
+ * document has them, else by name and source.
+ * @param {ListEntry} entry
+ * @param {TargetDoc} doc
+ */
+export function matchEntry(entry, doc) {
+  if (isText(entry)) return doc.type === 'text' && normalizeName(doc.name) === normalizeName(entry.text);
+  const page = (entry.page ?? ITEMS_PAGE).toLowerCase();
+  if (doc.hash) {
+    const samePage = !doc.page || doc.page.toLowerCase() === page;
+    return samePage && doc.hash.toLowerCase() === entry.h.toLowerCase();
+  }
+  if (!typeFits(page, doc.type)) return false;
+  const want = entry.name ?? fromHash(entry.h).name;
+  if (normalizeName(want) !== normalizeName(doc.name)) return false;
+  return sourceLabelMatches(doc.source, entry.source ?? fromHash(entry.h).source);
+}
+
+/** How an entry arrives on this target, and why when it isn't as listed. */
+function arrival(entry, kind, targetKind) {
+  if (isText(entry)) return { as: 'text' };
+  if (entry.page === BESTIARY_PAGE) return { as: 'creature' };
+  if (entry.page !== SPELLS_PAGE) return { as: 'item' };
+  if (kind !== 'items') return { as: 'spell' };
+  if (entry.as !== 'spell') return { as: 'scroll' };
+  if (targetKind === 'merchant') return { as: 'service' };
+  return { as: 'scroll', note: 'Sells as a scroll: only a merchant can sell spellcasting.' };
+}
+
+/**
+ * What sending `entries` to a target holding `docs` would do. Each document
+ * matches one entry at most, so an entry listed twice adds a second copy.
+ *
+ * @param {ListEntry[]} entries
+ * @param {TargetDoc[]} docs
+ * @param {{ kind: ListKind, mode: 'add'|'replace', targetKind: string, docType?: string }} options
+ * @returns {import('../../../src/lib/engine/foundry/types.ts').ListSendPlan}
+ */
+export function planListSend(entries, docs, { kind, mode, targetKind, docType }) {
+  /** @type {import('../../../src/lib/engine/foundry/types.ts').ListSendPlan} */
+  const plan = { add: [], update: [], remove: [], refuse: [] };
+  if (!canListReceive(kind, targetKind, docType)) {
+    const reason = `${TARGET_NAMES[targetKind] ?? 'That target'} can't take a ${kind} list.`;
+    plan.refuse = entries.map((entry) => ({ name: entryName(entry), entry, reason }));
+    return plan;
+  }
+  // A table always becomes exactly the list.
+  const replace = mode === 'replace' || kind === 'table';
+  const counts = kind === 'items' || (kind === 'creatures' && targetKind === 'encounter');
+  const unmatched = [...docs];
+
+  for (const entry of entries) {
+    const at = unmatched.findIndex((doc) => matchEntry(entry, doc));
+    const name = entryName(entry);
+    if (at < 0) {
+      const add = { name, entry, ...arrival(entry, kind, targetKind) };
+      if (counts && !isText(entry)) add.quantity = entry.c;
+      if (kind === 'items' && !isText(entry) && entry.cost !== undefined) add.price = entry.cost;
+      plan.add.push(add);
+      continue;
+    }
+    const [doc] = unmatched.splice(at, 1);
+    if (!replace || isText(entry)) continue;
+    const update = { id: doc.id, name: doc.name };
+    if (counts && doc.quantity !== entry.c) update.quantity = entry.c;
+    if (kind === 'items' && entry.cost !== undefined && doc.price !== entry.cost) update.price = entry.cost;
+    if (Object.keys(update).length > 2) plan.update.push(update);
+  }
+
+  if (replace) {
+    plan.remove = unmatched
+      .filter((doc) => REMOVABLE[kind](doc.type))
+      .map(({ id, name, type }) => ({ id, name, type }));
+  }
+  return plan;
+}

@@ -37,12 +37,15 @@
  *  11. UI      → POST /api/foundry/neptunium     { clientId }
  *      the server works out the settings from its config; sent once per newly
  *      connected world (state/foundry.svelte.ts)
+ *  12. Lists page → listTargets / listSend commands (docs/LISTS-PLAN.md)
+ *      the pure rules are foundry-homebrew-bridge/scripts/lib/list-send.js
  *
  *   A refused stream gets a readable 403 (CORS headers included), so the
  *   module can tell "not allowed" from "not running".
  */
 
 import type { NeptuniumSettings } from './neptunium-settings.ts';
+import type { ListEntry, ListKind } from '../shop-list.ts';
 
 /** What a module can do beyond `query`, sent in the handshake as `features`. */
 export const BRIDGE_FEATURES = {
@@ -161,7 +164,9 @@ export type FoundryCommand =
   | SendCommand
   | BlocklistCommand
   | NeptuniumCommand
-  | NameCommand;
+  | NameCommand
+  | ListTargetsCommand
+  | ListSendCommand;
 
 /** A command as the caller writes it; the transport adds `requestId`. */
 export type FoundryCommandInput = FoundryCommand extends infer C
@@ -277,6 +282,79 @@ export interface SendTarget {
   blocked: boolean;
 }
 
+/** What a list can be sent to. `merchant` is an Item Piles merchant NPC. */
+export type ListTargetKind =
+  | 'character'
+  | 'npc'
+  | 'merchant'
+  | 'party'
+  | 'group'
+  | 'encounter'
+  | 'vehicle'
+  | 'container'
+  | 'folder'
+  | 'pack'
+  | 'rolltable'
+  | 'spellpage';
+
+/** Where a list of `kind` could go in the connected world. */
+export interface ListTargetsCommand {
+  requestId: string;
+  action: 'listTargets';
+  kind: ListKind;
+}
+
+/** One place a list could go. */
+export interface ListTarget {
+  uuid: string;
+  name: string;
+  kind: ListTargetKind;
+  /** Foundry document class it holds or is: 'Actor', 'Item', 'RollTable', 'JournalEntryPage'. */
+  docType: string;
+  /** Its folder, or for an owned container its actor; empty at the top level. */
+  folder: string;
+  /** A compendium that's locked; unlock it in Foundry first. */
+  locked: boolean;
+  /** Can't take this list; `reason` says why. */
+  blocked: boolean;
+  reason?: string;
+}
+
+/** Add missing (`add`) leaves what's there; `replace` makes the target match the list. */
+export type ListSendMode = 'add' | 'replace';
+
+/** Send a list, or with `dryRun` only say what sending would do. */
+export interface ListSendCommand {
+  requestId: string;
+  action: 'listSend';
+  list: { file: string; name: string; kind: ListKind; items: ListEntry[] };
+  targetUuid: string;
+  mode: ListSendMode;
+  dryRun: boolean;
+}
+
+/** How an added entry arrives: as itself, as a spell scroll, or as a merchant's service. */
+export type ListAddAs = 'item' | 'spell' | 'scroll' | 'service' | 'creature' | 'text';
+
+/** What a send would do, worked out by `planListSend` from the target's documents. */
+export interface ListSendPlan {
+  add: {
+    name: string;
+    entry: ListEntry;
+    as: ListAddAs;
+    /** Where counts mean something: items, and creatures in an encounter. */
+    quantity?: number;
+    /** gp, from the entry's `cost`. */
+    price?: number;
+    /** Why it arrives other than as listed. */
+    note?: string;
+  }[];
+  /** Only what changes is set. */
+  update: { id: string; name: string; quantity?: number; price?: number }[];
+  remove: { id: string; name: string; type: string }[];
+  refuse: { name: string; entry: ListEntry; reason: string }[];
+}
+
 export interface ScanScope {
   characters: boolean;
   npcs: boolean;
@@ -346,6 +424,10 @@ export interface BridgeResult {
   /** A send: how much landed, and what didn't. */
   sent?: number;
   failed?: { name: string; error: string }[];
+  /** A listTargets: where the list could go. */
+  listTargets?: ListTarget[];
+  /** A listSend: what it would do (dry run) or did; `sent`/`failed` say how it went. */
+  plan?: ListSendPlan;
 }
 
 /**
