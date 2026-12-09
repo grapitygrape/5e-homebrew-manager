@@ -1,5 +1,5 @@
 /**
- * The module switches that change the manager: Add shops and Reskin the site.
+ * The module switches that change the manager: Reskin the site.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { DeployModule } from '#lib/api/index.ts';
@@ -7,8 +7,9 @@ import type { DeployModule } from '#lib/api/index.ts';
 const listDeployModules = vi.fn<() => Promise<DeployModule[]>>();
 vi.mock('#lib/api/index.ts', () => ({ listDeployModules }));
 
-const { siteModules, setSiteModule, shopsNavLabel, refreshSiteModules } =
-  await import('./site-modules.svelte.ts');
+const { siteModules, setSiteModule, refreshSiteModules } = await import(
+  './site-modules.svelte.ts'
+);
 
 const mod = (id: string, enabled: boolean): DeployModule => ({
   id,
@@ -22,18 +23,9 @@ const mod = (id: string, enabled: boolean): DeployModule => ({
   replacedBy: null,
 });
 
-describe('shopsNavLabel', () => {
-  it('reads Shops and Prices with shops on and Price Overrides otherwise', () => {
-    expect(shopsNavLabel(true)).toBe('Shops and Prices');
-    expect(shopsNavLabel(false)).toBe('Price Overrides');
-    expect(shopsNavLabel(null)).toBe('Price Overrides');
-  });
-});
-
 describe('refreshSiteModules', () => {
   beforeEach(() => {
     listDeployModules.mockReset();
-    siteModules.shops = null;
     siteModules.reskin = null;
   });
 
@@ -44,13 +36,13 @@ describe('refreshSiteModules', () => {
       mod('reskin', false),
     ]);
     await refreshSiteModules();
-    expect(siteModules).toEqual({ shops: true, reskin: false });
+    expect(siteModules).toEqual({ reskin: false });
   });
 
   it('stays unknown when the list fails to load', async () => {
     listDeployModules.mockRejectedValue(new Error('offline'));
     await refreshSiteModules();
-    expect(siteModules).toEqual({ shops: null, reskin: null });
+    expect(siteModules).toEqual({ reskin: null });
   });
 });
 

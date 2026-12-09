@@ -5,13 +5,16 @@
 //! by portable copies importing an installed setup (`config::import_installed_setup`).
 
 use crate::config::{app_str, slash_path, write_json_atomic};
-use crate::data_folder::SCRIPTS_DIR;
+use crate::data_folder::{CONTENT_DIR, SCRIPTS_DIR};
+use crate::shops::LISTS_DIR;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const OLD_SCRIPTS_DIR: &str = "deploy-scripts";
+/// Under `content/`; Shops became Lists.
+const OLD_LISTS_DIR: &str = "shops";
 
 // ── Config & legacy path migrations ─────────────────────────────────────────
 
@@ -130,18 +133,29 @@ pub(crate) fn legacy_site_deploy_folders(
 
 // ── Data folder migrations ──────────────────────────────────────────────────
 
-/// Deploy scripts were kept in `deploy-scripts/`. Moves them to `scripts/`;
-/// files already there win. Returns what couldn't be moved.
+/// Renamed data folders: deploy scripts were kept in `deploy-scripts/`, and
+/// lists in `content/shops/`. Moves each file across; files already in the
+/// new folder win. Returns what couldn't be moved.
 pub(crate) fn migrate_data_folder(dir: &Path) -> Vec<String> {
   let mut problems = Vec::new();
-  let old = dir.join(OLD_SCRIPTS_DIR);
-  let Ok(entries) = fs::read_dir(&old) else {
-    return problems;
+  move_folder(&dir.join(OLD_SCRIPTS_DIR), &dir.join(SCRIPTS_DIR), &mut problems);
+  let content = dir.join(CONTENT_DIR);
+  move_folder(&content.join(OLD_LISTS_DIR), &content.join(LISTS_DIR), &mut problems);
+  problems
+}
+
+fn move_folder(old: &Path, new: &Path, problems: &mut Vec<String>) {
+  let Ok(entries) = fs::read_dir(old) else {
+    return;
   };
+  if let Err(err) = fs::create_dir_all(new) {
+    problems.push(format!("Couldn't make {}: {err}", new.display()));
+    return;
+  }
   for entry in entries.flatten() {
-    let to = dir.join(SCRIPTS_DIR).join(entry.file_name());
+    let to = new.join(entry.file_name());
     if to.exists() {
-      problems.push(format!("{} is also in {}; kept the one in {SCRIPTS_DIR}/", entry.path().display(), to.display()));
+      problems.push(format!("{} is also in {}; kept the one in {}", entry.path().display(), to.display(), new.display()));
       continue;
     }
     if let Err(err) = fs::rename(entry.path(), &to) {
@@ -149,8 +163,7 @@ pub(crate) fn migrate_data_folder(dir: &Path) -> Vec<String> {
     }
   }
   // Only goes when empty, so anything left behind above stays put.
-  let _ = fs::remove_dir(&old);
-  problems
+  let _ = fs::remove_dir(old);
 }
 
 #[cfg(test)]
@@ -234,5 +247,29 @@ mod tests {
     // The clash stays where it was, so nothing is lost.
     assert!(dir.join("deploy-scripts/both.ps1").exists());
     assert_eq!(problems.len(), 1);
+  }
+
+  #[test]
+  fn shop_lists_move_to_lists_without_replacing_one_there() {
+    let dir = temp_dir("data-lists");
+    write(&dir.join("content/shops/goods.json"), "old goods");
+    write(&dir.join("content/shops/goods.json.bak"), "old goods backup");
+    write(&dir.join("content/shops/both.json"), "old both");
+    write(&dir.join("content/lists/both.json"), "new both");
+    let problems = migrate_data_folder(&dir);
+    assert_eq!(fs::read_to_string(dir.join("content/lists/goods.json")).unwrap(), "old goods");
+    assert_eq!(fs::read_to_string(dir.join("content/lists/goods.json.bak")).unwrap(), "old goods backup");
+    assert_eq!(fs::read_to_string(dir.join("content/lists/both.json")).unwrap(), "new both");
+    assert!(dir.join("content/shops/both.json").exists());
+    assert_eq!(problems.len(), 1);
+  }
+
+  #[test]
+  fn shop_lists_move_into_a_new_lists_folder_and_the_empty_one_goes() {
+    let dir = temp_dir("data-lists-new");
+    write(&dir.join("content/shops/goods.json"), "goods");
+    assert!(migrate_data_folder(&dir).is_empty());
+    assert_eq!(fs::read_to_string(dir.join("content/lists/goods.json")).unwrap(), "goods");
+    assert!(!dir.join("content/shops").exists());
   }
 }

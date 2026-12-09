@@ -1,5 +1,5 @@
 // Shop-list integration for items.html and spells.html in the site browser.
-// Spells sell as scrolls or as a spellcasting service; the manager's Shops > Lists picks which.
+// Spells sell as scrolls or as a spellcasting service; the manager's Lists page picks which.
 
 import { invoke, toast } from './transport.js';
 

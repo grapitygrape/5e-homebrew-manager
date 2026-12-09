@@ -48,7 +48,7 @@ export interface EntrySnapshot {
   level?: number;
 }
 
-/** What the DM chose for an entry in Shops > Lists. */
+/** What the DM chose for an entry on the Lists page. */
 export interface EntryChoices {
   /** `spells.html` for a spell; absent for an item. */
   page?: string;
