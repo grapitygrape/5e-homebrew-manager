@@ -1,5 +1,5 @@
 /**
- * lib/services/item-prices-service.ts - Shops > Prices: the price list file,
+ * lib/services/item-prices-service.ts - Lists > Prices: the price list file,
  * what its rows match, and seeding from a homebrew source.
  *
  * ONE COPY

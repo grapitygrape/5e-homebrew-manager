@@ -1,6 +1,6 @@
 /**
  * engine/shop-list.ts — the shop list file: a 5etools items-sublist with a
- * snapshot of each item, kept in `{data folder}/content/shops/`.
+ * snapshot of each item, kept in `{data folder}/content/lists/`.
  *
  * INTENT
  *   The site's "Load list" opens these files and its "Export list" files import

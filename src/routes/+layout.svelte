@@ -45,11 +45,7 @@
     refreshIndexMismatch,
   } from '#lib/state/index-mismatch.svelte.ts';
   import { cacheActivity } from '#lib/state/page-cache.svelte.ts';
-  import {
-    siteModules,
-    shopsNavLabel,
-    refreshSiteModules,
-  } from '#lib/state/site-modules.svelte.ts';
+  import { refreshSiteModules } from '#lib/state/site-modules.svelte.ts';
   import { startFoundryBridge } from '#lib/state/foundry.svelte.ts';
   import { startAppUpdates } from '#lib/state/app-update.svelte.ts';
 
@@ -73,8 +69,7 @@
       label: 'Replace Content',
       icon: 'fa-swap',
     },
-    // Label follows the Add shops module; see navLabel.
-    { href: '/shops', label: 'Shops and Prices', icon: 'fa-store' },
+    { href: '/lists', label: 'Lists', icon: 'fa-list' },
     {
       href: '/parser',
       label: 'Homebrew File Builder',
@@ -98,9 +93,6 @@
   ];
 
   let collapsed = $state(false);
-
-  const navLabel = (href: string, label: string): string =>
-    href === '/shops' ? shopsNavLabel(siteModules.shops) : label;
 
   function navTitle(href: string, label: string): string {
     const n = href === '/files' ? indexMismatch.count : 0;
@@ -216,9 +208,7 @@
             class="nav-item"
             class:active={isActive(item.href)}
             aria-current={isActive(item.href) ? 'page' : undefined}
-            title={collapsed
-              ? navTitle(item.href, navLabel(item.href, item.label))
-              : undefined}
+            title={collapsed ? navTitle(item.href, item.label) : undefined}
           >
             <i
               class={[
@@ -227,7 +217,7 @@
               ]}
               aria-hidden="true"
             ></i>
-            <span>{navLabel(item.href, item.label)}</span>
+            <span>{item.label}</span>
             {#if item.href === '/files' && indexMismatch.count}
               <Badge
                 variant="warning"

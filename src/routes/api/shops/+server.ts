@@ -1,5 +1,5 @@
 /**
- * GET /api/shops - every shop in `content/shops/`.
+ * GET /api/shops - every list in `content/lists/`.
  * POST /api/shops - `{ name }` makes an empty shop; `{ import, name }` makes one
  * from a 5etools "Export list" file, with `name` as the fallback name.
  */

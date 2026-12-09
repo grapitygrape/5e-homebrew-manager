@@ -1,6 +1,6 @@
 /**
- * lib/services/shop-service.ts - Shops > Lists: the shop files in
- * `{data folder}/content/shops/`, and what their entries resolve to.
+ * lib/services/shop-service.ts - the Lists page: the list files in
+ * `{data folder}/content/lists/`, and what their entries resolve to.
  *
  * The site browser adds to the same files from Rust (`src-tauri/src/shops.rs`),
  * so a shop is read fresh on every open rather than cached.
@@ -24,7 +24,7 @@ import { configProvider } from './config';
 import { mapPool } from '#lib/util.ts';
 
 export const shopsDir = (): string =>
-  path.join(configProvider().root(), 'content', 'shops');
+  path.join(configProvider().root(), 'content', 'lists');
 
 export interface ShopSummary {
   file: string;

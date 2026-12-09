@@ -1,8 +1,8 @@
 //! Shop lists added to from the site browser.
 //!
-//! Each shop is `{data folder}/content/shops/<slug>.json`, a 5etools
+//! Each shop is `{data folder}/content/lists/<slug>.json`, a 5etools
 //! items-sublist with a snapshot of each item (see src/lib/engine/shop-list.ts,
-//! which reads and edits the same files for Shops > Lists). An add from the site
+//! which reads and edits the same files for the Lists page). An add from the site
 //! is written straight away: there's no unsaved editor to join, unlike blocklist
 //! rules, and it should stick whether or not the manager's page is open.
 
@@ -18,8 +18,11 @@ static WRITING: Mutex<()> = Mutex::new(());
 /// Plenty for a long pinned list; a page can't add more at once.
 const MAX_ENTRIES: usize = 2000;
 
+/// Under `content/`. Was `shops`; `migrations::migrate_data_folder` moves it.
+pub(crate) const LISTS_DIR: &str = "lists";
+
 pub(crate) fn shops_dir(data: &Path) -> PathBuf {
-  data.join(crate::data_folder::CONTENT_DIR).join("shops")
+  data.join(crate::data_folder::CONTENT_DIR).join(LISTS_DIR)
 }
 
 #[derive(Debug, Serialize, PartialEq)]
