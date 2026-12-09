@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBlocklistBridge, toRule } from '../blocklist.js';
 import { fold, loadOpenGroups, matches, OPEN_GROUPS_KEY, saveOpenGroups } from '../picker.js';
-import { openShopPicker, pinnedEntries, shownEntries, toShopEntry } from '../shops.js';
+import {
+  listTakes,
+  newListKinds,
+  openShopPicker,
+  pinnedEntries,
+  shownEntries,
+  toShopEntry,
+} from '../shops.js';
 import { HTTP_PREFIX, invoke, notReadyMessage, sendPackets } from '../transport.js';
 
 describe('site-browser transport', () => {
@@ -214,7 +221,63 @@ describe('site-browser shops', () => {
 
     await openShopPicker([{ h: 'rope_phb', c: 1 }], show, invokeFn, toastFn);
     expect(show).not.toHaveBeenCalled();
-    expect(toastFn).toHaveBeenCalledWith("Could not read the manager's shops: disk full", 'danger');
+    expect(toastFn).toHaveBeenCalledWith("Could not read the manager's lists: disk full", 'danger');
+  });
+
+  it('builds a creature entry with its page, CR and scaled id', () => {
+    vi.stubGlobal('UrlUtil', {
+      getCurrentPage: () => 'bestiary.html',
+      autoEncodeHash: (ent: { name: string; source: string }) =>
+        `${ent.name.toLowerCase()}_${ent.source.toLowerCase()}`,
+    });
+    const listPage = { _sublistManager: { _getCustomHashId: () => 'scaled:3' } };
+    expect(toShopEntry({ name: 'Goblin', source: 'XMM', cr: '1/4', value: 9 }, 2, listPage)).toEqual({
+      h: 'goblin_xmm',
+      c: 2,
+      name: 'Goblin',
+      source: 'XMM',
+      customHashId: 'scaled:3',
+      page: 'bestiary.html',
+      cr: '1/4',
+    });
+    // A creature with a lair or coven CR keeps the plain one.
+    expect(toShopEntry({ name: 'Lich', source: 'XMM', cr: { cr: '21', lair: '22' } }, 1, null)).toMatchObject({
+      cr: '21',
+    });
+    expect(toShopEntry({ name: 'Blob', source: 'XMM' }, 1, null)).not.toHaveProperty('cr');
+  });
+
+  it('says which lists take an entry from each page', () => {
+    expect(listTakes('items', 'items.html')).toBe(true);
+    expect(listTakes('items', 'spells.html')).toBe(true);
+    expect(listTakes('items', 'bestiary.html')).toBe(false);
+    expect(listTakes('spells', 'spells.html')).toBe(true);
+    expect(listTakes('spells', 'items.html')).toBe(false);
+    expect(listTakes('creatures', 'bestiary.html')).toBe(true);
+    expect(listTakes('creatures', 'spells.html')).toBe(false);
+    expect(listTakes('table', 'bestiary.html')).toBe(true);
+    // A list from before kinds is an items list.
+    expect(listTakes(undefined, 'items.html')).toBe(true);
+    expect(listTakes(undefined, 'bestiary.html')).toBe(false);
+  });
+
+  it('offers a new list of the page’s own kind first', () => {
+    expect(newListKinds('items.html')).toEqual(['items', 'table']);
+    expect(newListKinds('spells.html')).toEqual(['spells', 'items', 'table']);
+    expect(newListKinds('bestiary.html')).toEqual(['creatures', 'table']);
+  });
+
+  it('openShopPicker offers only the lists that take the page’s entries', async () => {
+    vi.stubGlobal('UrlUtil', { getCurrentPage: () => 'bestiary.html' });
+    const lists = [
+      { file: 'goods.json', name: 'Goods', count: 1, kind: 'items' },
+      { file: 'pack.json', name: 'Pack', count: 2, kind: 'creatures' },
+      { file: 'weather.json', name: 'Weather', count: 3, kind: 'table' },
+    ];
+    const show = vi.fn();
+    const entries = [{ h: 'wolf_xmm', c: 1 }];
+    await openShopPicker(entries, show, vi.fn().mockResolvedValue(lists), vi.fn());
+    expect(show).toHaveBeenCalledWith([lists[1], lists[2]], entries, ['creatures', 'table']);
   });
 });
 

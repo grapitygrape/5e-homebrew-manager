@@ -51,9 +51,9 @@ const clickAnchor = () => ({
 
 const blocklist = createBlocklistBridge({ batchMs: BATCH_MS });
 
-const launchShopPicker = (shops, entries) => {
+const launchShopPicker = (shops, entries, kinds) => {
   state.shopPicker?.();
-  const close = showShopPicker(shops, entries, {
+  const close = showShopPicker(shops, entries, kinds, {
     anchor: clickAnchor(),
     onChoose: (target) => void addToShop(target, entries),
     onClose: (closer) => {

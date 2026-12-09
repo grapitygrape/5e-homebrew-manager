@@ -1,4 +1,4 @@
-// Floating searchable pickers (Foundry target picker & manager shop picker)
+// Floating searchable pickers (Foundry target picker & manager list picker)
 // styled with 5etools' own context-menu classes.
 
 export const OPEN_GROUPS_KEY = 'hm-foundry-open-groups';
@@ -205,11 +205,21 @@ export const showTargetPicker = (targets, batch, { anchor, onChoose, onClose }) 
   };
 };
 
-/** Pick a shop to add to, or type a new shop's name. */
-export const showShopPicker = (shops, entries, { anchor, onChoose, onClose }) => {
+const NEW_LIST_LABELS = {
+  items: 'items list',
+  spells: 'spells list',
+  creatures: 'creatures list',
+  table: 'table',
+};
+
+/**
+ * Pick a list to add to, or type a new list's name and pick its kind from
+ * `kinds`, the first being the one the page suggests.
+ */
+export const showShopPicker = (shops, entries, kinds, { anchor, onChoose, onClose }) => {
   const mounted = mountPicker({
-    titleText: entries.length > 1 ? `Add ${entries.length} entries to a shop` : 'Add to a shop',
-    placeholder: 'Search shops, or name a new one…',
+    titleText: entries.length > 1 ? `Add ${entries.length} entries to a list` : 'Add to a list',
+    placeholder: 'Search lists, or name a new one…',
     anchor,
     onChoose,
     onClose,
@@ -225,10 +235,12 @@ export const showShopPicker = (shops, entries, { anchor, onChoose, onClose }) =>
 
       const found = shops.filter((shop) => matches(shop, query));
       const exact = shops.some((shop) => fold(shop.name) === fold(query));
-      if (query && !exact) addRow(`New shop “${query}”`, '', { name: query });
+      if (query && !exact) {
+        for (const kind of kinds) addRow(`New ${NEW_LIST_LABELS[kind]} “${query}”`, '', { name: query, kind });
+      }
       for (const shop of found) addRow(shop.name, shop.count, { file: shop.file });
       if (!rowCount()) {
-        list.append(make('div', 'hm-target-empty', 'No shops yet. Type a name to make one.'));
+        list.append(make('div', 'hm-target-empty', 'No lists for this yet. Type a name to make one.'));
       }
     },
   });

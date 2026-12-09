@@ -1067,7 +1067,7 @@ describe('blocklist adds', () => {
   });
 });
 
-describe('shop adds', () => {
+describe('list adds', () => {
   // The site's page object as its scripts declare it, with an entry on show
   // and a pinned list.
   const siteClasses = (pageName: string) => `
@@ -1096,8 +1096,11 @@ describe('shop adds', () => {
     }
   `;
   const SHOPS = [
-    { file: 'goods.json', name: 'Goods', count: 4 },
-    { file: 'smithy.json', name: 'Smithy', count: 2 },
+    { file: 'evocation.json', name: 'Evocation', count: 3, kind: 'spells' },
+    { file: 'goods.json', name: 'Goods', count: 4, kind: 'items' },
+    { file: 'pack.json', name: 'Pack', count: 2, kind: 'creatures' },
+    { file: 'smithy.json', name: 'Smithy', count: 2, kind: 'items' },
+    { file: 'weather.json', name: 'Weather', count: 6, kind: 'table' },
   ];
 
   const sitePage = async ({
@@ -1130,11 +1133,12 @@ describe('shop adds', () => {
     return { page, tabs, menu, cardButton };
   };
 
-  it('adds the item on show to a chosen shop, with what the site shows for it', async () => {
+  it('adds the item on show to a chosen list, with what the site shows for it', async () => {
     const { page, cardButton } = await sitePage();
     cardButton()!.click();
     await settle();
-    expect(page.rowNames()).toEqual(['Goods', 'Smithy']);
+    // Only the lists that take items.
+    expect(page.rowNames()).toEqual(['Goods', 'Smithy', 'Weather']);
 
     page.row('Goods').click();
     await settle();
@@ -1149,18 +1153,28 @@ describe('shop adds', () => {
     expect(page.toasts.at(-1)?.content).toContain('+1 Longsword to Goods');
   });
 
-  it('offers a new shop for a name no shop has, first, so Enter makes it', async () => {
+  it('offers a new list of each kind that takes the entry, the page’s own first, so Enter makes it', async () => {
     const { page, cardButton } = await sitePage();
     cardButton()!.click();
     await settle();
     page.type('Trollskull');
-    expect(page.rowNames()).toEqual(['New shop “Trollskull”']);
+    expect(page.rowNames()).toEqual(['New items list “Trollskull”', 'New table “Trollskull”']);
     page.key('Enter');
     await settle();
-    expect(page.called('shop_add')[0].args).toMatchObject({ name: 'Trollskull' });
+    expect(page.called('shop_add')[0].args).toMatchObject({ name: 'Trollskull', kind: 'items' });
   });
 
-  it("doesn't offer a new shop for a name already taken", async () => {
+  it('makes a new list of another kind when that row is chosen', async () => {
+    const { page, cardButton } = await sitePage();
+    cardButton()!.click();
+    await settle();
+    page.type('Loot');
+    page.row('New table “Loot”').click();
+    await settle();
+    expect(page.called('shop_add')[0].args).toMatchObject({ name: 'Loot', kind: 'table' });
+  });
+
+  it("doesn't offer a new list for a name already taken", async () => {
     const { page, cardButton } = await sitePage();
     cardButton()!.click();
     await settle();
@@ -1207,9 +1221,26 @@ describe('shop adds', () => {
     expect(tabs.children.filter((c) => c === cardButton())).toHaveLength(1);
   });
 
-  it('leaves pages other than items and spells alone', async () => {
-    const { cardButton } = await sitePage({ pageName: 'bestiary.html' });
+  it('leaves pages other than items, spells and the bestiary alone', async () => {
+    const { cardButton } = await sitePage({ pageName: 'races.html' });
     expect(cardButton()).toBeUndefined();
+  });
+
+  it('adds a creature from the bestiary to a creatures list, with its CR', async () => {
+    const { page, cardButton } = await sitePage({ pageName: 'bestiary.html' });
+    await vm.runInContext(
+      "itemsPage._dataList[0] = { name: 'Goblin', source: 'XMM', cr: '1/4' }; itemsPage.pDoLoadHash(0)",
+      page.sandbox,
+    );
+    await settle();
+    cardButton()!.click();
+    await settle();
+    expect(page.rowNames()).toEqual(['Pack', 'Weather']);
+    page.row('Pack').click();
+    await settle();
+    expect(page.called('shop_add')[0].args.entries).toEqual([
+      { h: 'goblin_xmm', c: 1, name: 'Goblin', source: 'XMM', page: 'bestiary.html', cr: '1/4' },
+    ]);
   });
 
   it('adds a spell from the spells page, marked as a spell with its level', async () => {
@@ -1221,6 +1252,7 @@ describe('shop adds', () => {
     await settle();
     cardButton()!.click();
     await settle();
+    expect(page.rowNames()).toEqual(['Evocation', 'Goods', 'Smithy', 'Weather']);
     page.row('Goods').click();
     await settle();
     expect(page.called('shop_add')[0].args.entries).toEqual([
