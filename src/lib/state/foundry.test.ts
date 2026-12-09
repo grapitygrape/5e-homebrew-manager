@@ -33,6 +33,7 @@ const {
   resyncRules,
   startFoundryBridge,
   testFoundryConnection,
+  isFoundryUp,
 } = await import('./foundry.svelte.ts');
 
 function makeClient(overrides: Partial<BridgeClientInfo> = {}): BridgeClientInfo {
@@ -325,5 +326,39 @@ describe('testFoundryConnection', () => {
     );
     expect(pingFoundry).not.toHaveBeenCalled();
     expect(verdict.tone).toBe('error');
+  });
+});
+
+describe('isFoundryUp', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('probes the origin of the URL without polling the bridge', async () => {
+    getFoundryStatus.mockClear();
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await isFoundryUp('https://roll.example.com/game')).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://roll.example.com',
+      expect.objectContaining({ mode: 'no-cors' }),
+    );
+    expect(getFoundryStatus).not.toHaveBeenCalled();
+  });
+
+  it('reports a server that does not answer as down', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    expect(await isFoundryUp('http://foundry.lan:30000')).toBe(false);
+  });
+
+  it('does not ask for an invalid URL', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await isFoundryUp('not a url')).toBe(null);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
