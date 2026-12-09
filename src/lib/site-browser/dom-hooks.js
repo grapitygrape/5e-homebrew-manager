@@ -1,5 +1,5 @@
 // 5etools DOM decoration & list-page hooks for the site browser window:
-// pinned-list send/clear/shop buttons and item-card send/shop buttons.
+// pinned-list send/clear/add-to-list buttons and card send/add-to-list buttons.
 
 import { button, make } from './picker.js';
 import { isShopPage, pinnedEntries, shownEntries } from './shops.js';
@@ -66,7 +66,7 @@ export const createDomHooks = ({ state, onOpenShopPicker }) => {
     actions.append(send, clear);
     if (isShopPage()) {
       const shop = button('hm-add-shop ve-btn ve-btn-5et ve-btn-xs ve-btn-default');
-      shop.title = 'Add everything in this list to a Shop';
+      shop.title = 'Add everything pinned here to a list in the manager';
       shop.innerHTML = SHOP_ICON;
       shop.addEventListener('click', () => void onOpenShopPicker(pinnedEntries(state.listPage)));
       actions.append(shop);
@@ -133,7 +133,7 @@ export const createDomHooks = ({ state, onOpenShopPicker }) => {
       shop = button(
         'hm-add-shop hm-add-shop-card ve-ui-tab__btn-tab-head ve-btn ve-btn-default ve-pt-2p ve-px-4p ve-pb-0 ve-w-24p',
       );
-      shop.title = 'Add to a shop in the manager';
+      shop.title = 'Add to a list in the manager';
       shop.innerHTML = SHOP_ICON;
       shop.addEventListener('click', () => void onOpenShopPicker(shownEntries(state.listPage)));
       tabs.append(shop);

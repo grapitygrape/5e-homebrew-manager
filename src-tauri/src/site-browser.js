@@ -293,11 +293,20 @@
 			close: mounted.close
 		};
 	};
-	/** Pick a shop to add to, or type a new shop's name. */
-	const showShopPicker = (shops, entries, { anchor, onChoose, onClose }) => {
+	const NEW_LIST_LABELS = {
+		items: "items list",
+		spells: "spells list",
+		creatures: "creatures list",
+		table: "table"
+	};
+	/**
+	* Pick a list to add to, or type a new list's name and pick its kind from
+	* `kinds`, the first being the one the page suggests.
+	*/
+	const showShopPicker = (shops, entries, kinds, { anchor, onChoose, onClose }) => {
 		return mountPicker({
-			titleText: entries.length > 1 ? `Add ${entries.length} entries to a shop` : "Add to a shop",
-			placeholder: "Search shops, or name a new one…",
+			titleText: entries.length > 1 ? `Add ${entries.length} entries to a list` : "Add to a list",
+			placeholder: "Search lists, or name a new one…",
 			anchor,
 			onChoose,
 			onClose,
@@ -312,20 +321,53 @@
 				};
 				const found = shops.filter((shop) => matches(shop, query));
 				const exact = shops.some((shop) => fold(shop.name) === fold(query));
-				if (query && !exact) addRow(`New shop “${query}”`, "", { name: query });
+				if (query && !exact) for (const kind of kinds) addRow(`New ${NEW_LIST_LABELS[kind]} “${query}”`, "", {
+					name: query,
+					kind
+				});
 				for (const shop of found) addRow(shop.name, shop.count, { file: shop.file });
-				if (!rowCount()) list.append(make("div", "hm-target-empty", "No shops yet. Type a name to make one."));
+				if (!rowCount()) list.append(make("div", "hm-target-empty", "No lists for this yet. Type a name to make one."));
 			}
 		}).close;
 	};
 
 // src/lib/site-browser/shops.js
-	const SHOP_PAGES = /* @__PURE__ */ new Set(["items.html", "spells.html"]);
+/** The kind of list each page's entries belong in. */
+	const PAGE_KINDS = {
+		"items.html": "items",
+		"spells.html": "spells",
+		"bestiary.html": "creatures"
+	};
+	const SHOP_PAGES = new Set(Object.keys(PAGE_KINDS));
+	const KINDS = [
+		"items",
+		"spells",
+		"creatures",
+		"table"
+	];
+	/** The pages each kind of list takes entries from. */
+	const TAKES = {
+		items: ["items.html", "spells.html"],
+		spells: ["spells.html"],
+		creatures: ["bestiary.html"],
+		table: [...SHOP_PAGES]
+	};
+	/** Whether a list of `kind` takes entries from `page`. A list with no kind predates kinds: items. */
+	const listTakes = (kind, page) => (TAKES[kind] ?? TAKES.items).includes(page);
+	/** The kinds a new list could be for entries from `page`, the page's own first. */
+	const newListKinds = (page) => {
+		const own = PAGE_KINDS[page];
+		return [own, ...KINDS.filter((kind) => kind !== own && listTakes(kind, page))].filter(Boolean);
+	};
 	const currentPage = () => typeof UrlUtil !== "undefined" && typeof UrlUtil.getCurrentPage === "function" ? UrlUtil.getCurrentPage() : "";
 	const isShopPage = () => SHOP_PAGES.has(currentPage());
-	const isSpellsPage = () => currentPage() === "spells.html";
+	/** The site's CR: a string, or `{ cr, lair, coven }` for a creature with more than one. */
+	const crText = (cr) => {
+		const plain = cr && typeof cr === "object" ? cr.cr : cr;
+		return typeof plain === "string" || typeof plain === "number" ? String(plain) : "";
+	};
 	/**
-	* A shop entry: the site's hash and count, plus what it shows for the manager.
+	* A list entry: the site's hash and count, plus what it shows for the manager.
 	* @param {any} entity
 	* @param {number} [count]
 	* @param {any} [listPage]
@@ -339,9 +381,14 @@
 		};
 		const customHashId = listPage?._sublistManager?._getCustomHashId?.({ entity });
 		if (customHashId) entry.customHashId = String(customHashId);
-		if (isSpellsPage()) {
-			entry.page = "spells.html";
+		const page = currentPage();
+		if (page === "spells.html") {
+			entry.page = page;
 			if (Number.isInteger(entity.level)) entry.level = entity.level;
+		} else if (page === "bestiary.html") {
+			entry.page = page;
+			const cr = crText(entity.cr);
+			if (cr) entry.cr = cr;
 		} else if (typeof entity.value === "number") entry.value = entity.value;
 		return entry;
 	};
@@ -358,19 +405,21 @@
 			});
 			toastFn(`Added ${entries.length === 1 ? entries[0].name || "it" : `${entries.length} entries`} to ${added.name} in the manager.`, "success");
 		} catch (err) {
-			toastFn(`Could not add to the shop: ${err?.message ?? err}`, "danger");
+			toastFn(`Could not add to the list: ${err?.message ?? err}`, "danger");
 		}
 	};
+	/** Opens the picker on the lists that take this page's entries, and the kinds a new one could be. */
 	const openShopPicker = async (entries, showShopPicker, invokeFn = invoke, toastFn = toast) => {
 		if (!entries.length) return;
-		let shops;
+		let lists;
 		try {
-			shops = await invokeFn("shop_list");
+			lists = await invokeFn("shop_list");
 		} catch (err) {
-			toastFn(`Could not read the manager's shops: ${err?.message ?? err}`, "danger");
+			toastFn(`Could not read the manager's lists: ${err?.message ?? err}`, "danger");
 			return;
 		}
-		showShopPicker(shops, entries);
+		const page = currentPage();
+		showShopPicker(lists.filter((list) => listTakes(list.kind, page)), entries, newListKinds(page));
 	};
 
 // src/lib/site-browser/styles.js
@@ -541,7 +590,7 @@
 			actions.append(send, clear);
 			if (isShopPage()) {
 				const shop = button("hm-add-shop ve-btn ve-btn-5et ve-btn-xs ve-btn-default");
-				shop.title = "Add everything in this list to a Shop";
+				shop.title = "Add everything pinned here to a list in the manager";
 				shop.innerHTML = SHOP_ICON;
 				shop.addEventListener("click", () => void onOpenShopPicker(pinnedEntries(state.listPage)));
 				actions.append(shop);
@@ -595,7 +644,7 @@
 			let shop = document.querySelector(".hm-add-shop-card");
 			if (!shop) {
 				shop = button("hm-add-shop hm-add-shop-card ve-ui-tab__btn-tab-head ve-btn ve-btn-default ve-pt-2p ve-px-4p ve-pb-0 ve-w-24p");
-				shop.title = "Add to a shop in the manager";
+				shop.title = "Add to a list in the manager";
 				shop.innerHTML = SHOP_ICON;
 				shop.addEventListener("click", () => void onOpenShopPicker(shownEntries(state.listPage)));
 				tabs.append(shop);
@@ -658,9 +707,9 @@
 		y: state.lastClick?.clientY ?? 8
 	});
 	const blocklist = createBlocklistBridge({ batchMs: BATCH_MS });
-	const launchShopPicker = (shops, entries) => {
+	const launchShopPicker = (shops, entries, kinds) => {
 		state.shopPicker?.();
-		const close = showShopPicker(shops, entries, {
+		const close = showShopPicker(shops, entries, kinds, {
 			anchor: clickAnchor(),
 			onChoose: (target) => void addToShop(target, entries),
 			onClose: (closer) => {

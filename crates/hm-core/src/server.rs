@@ -259,6 +259,7 @@ struct SiteBrowserArgs {
   entries: Vec<Value>,
   file: Option<String>,
   name: Option<String>,
+  kind: Option<String>,
 }
 
 async fn handle_site_browser_cmd(AxumPath(cmd): AxumPath<String>, body: Bytes) -> Response {
@@ -277,7 +278,7 @@ async fn handle_site_browser_cmd(AxumPath(cmd): AxumPath<String>, body: Bytes) -
     "send" => site_browser::send(args.target_uuid, args.packets).await,
     "blocklist_add" => site_browser::blocklist_add(args.entries).map(|n| json!(n)),
     "shop_list" => Ok(site_browser::shop_list()),
-    "shop_add" => site_browser::shop_add(args.file, args.name, args.entries),
+    "shop_add" => site_browser::shop_add(args.file, args.name, args.kind, args.entries),
     other => Err(format!("Unknown site-browser command: {other}")),
   };
 
