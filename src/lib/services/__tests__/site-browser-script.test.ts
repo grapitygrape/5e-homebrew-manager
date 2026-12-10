@@ -110,7 +110,11 @@ class FakeMouseEvent extends Event {
 
 function load(
   replies: Replies,
-  { stored = {} as Record<string, string>, confirm = true } = {},
+  {
+    stored = {} as Record<string, string>,
+    confirm = true,
+    foundryOff = false,
+  } = {},
 ) {
   const win = new EventTarget() as EventTarget & Record<string, unknown>;
   win.innerWidth = 1000;
@@ -197,7 +201,9 @@ function load(
     },
   };
 
-  vm.runInNewContext(SCRIPT, sandbox);
+  // As the app serves it: told up front whether Foundry is off.
+  vm.runInNewContext(`globalThis.__hbmFoundryOff = ${foundryOff};
+${SCRIPT}`, sandbox);
 
   const picker = () =>
     body.children.find((c) => c.className.includes('hm-target-picker')) ?? null;
@@ -330,6 +336,42 @@ describe('turning the site on', () => {
       dataset: Record<string, string>;
     };
     expect(closedRoot.dataset.hbmFoundry).toBe('off');
+  });
+
+  it('with Foundry off, leaves the site as it is and never asks the app', async () => {
+    const page = load({ status: CONNECTED }, { foundryOff: true });
+    const announced = vi.fn();
+    page.win.addEventListener('rivet.active', announced);
+    const active = vm.runInContext(
+      'globalThis.ExtensionUtil = {ACTIVE: false}; ExtensionUtil.ACTIVE',
+      page.sandbox,
+    );
+    page.documentStub.dispatchEvent(new Event('DOMContentLoaded'));
+    await settle();
+    expect(active).toBe(false);
+    expect(announced).not.toHaveBeenCalled();
+    expect(page.called('status')).toHaveLength(0);
+    const { dataset } = page.documentStub.documentElement as {
+      dataset: Record<string, string>;
+    };
+    expect(dataset.hbmFoundry).toBe('disabled');
+  });
+
+  it('turned off while open, hides sends and drops them without a toast', async () => {
+    const page = load({
+      status: { connected: false, canSend: false, disabled: true },
+    });
+    await settle();
+    const { dataset } = page.documentStub.documentElement as {
+      dataset: Record<string, string>;
+    };
+    expect(dataset.hbmFoundry).toBe('disabled');
+    expect(page.clickPage(true).defaultPrevented).toBe(false);
+    page.rivetSend(item);
+    await settle();
+    expect(page.toasts).toHaveLength(0);
+    expect(page.called('send')).toHaveLength(0);
+    expect(page.picker()).toBeNull();
   });
 
   it('stops a send button click while no world is connected', async () => {

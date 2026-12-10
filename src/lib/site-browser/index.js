@@ -27,6 +27,11 @@ import {
 // Tells the live site's own list sync (deploy module list-sync) to stand aside.
 globalThis.__hbmSiteBrowser = true;
 
+// The app prepends this when Foundry integration is off in Settings. Then the
+// script doesn't play Rivet's part, so the site draws no send buttons; a real
+// Rivet extension still works on its own.
+const FOUNDRY_OFF = globalThis.__hbmFoundryOff === true;
+
 const POLL_MS = 3000;
 // A pinned list fires one event per entry; gather them into one picker.
 const BATCH_MS = 250;
@@ -35,7 +40,7 @@ const BATCH_MS = 250;
 const TARGETED_TYPES = new Set(['entity', 'currency', '5etools.lootgen.loot']);
 
 const state = {
-  status: { canSend: false, connected: false },
+  status: { canSend: false, connected: false, disabled: FOUNDRY_OFF },
   /** The real Rivet extension announced itself, so it can take sends we can't. */
   rivet: false,
   announcing: false,
@@ -111,9 +116,11 @@ const gatherDone = async () => {
 };
 
 const onReady = () => {
-  state.announcing = true;
-  window.dispatchEvent(new CustomEvent('rivet.active'));
-  state.announcing = false;
+  if (!FOUNDRY_OFF) {
+    state.announcing = true;
+    window.dispatchEvent(new CustomEvent('rivet.active'));
+    state.announcing = false;
+  }
   markPage(state.status);
   blocklist.hookBlocklist();
   domHooks.hookListPage();
@@ -139,7 +146,8 @@ window.addEventListener(
   'click',
   (evt) => {
     state.lastClick = evt;
-    if (state.status.canSend || state.rivet || !evt.target?.closest?.(SEND_BUTTON)) return;
+    if (state.status.canSend || state.status.disabled || state.rivet) return;
+    if (!evt.target?.closest?.(SEND_BUTTON)) return;
     evt.preventDefault();
     evt.stopPropagation();
     toast(notReadyMessage(state.status), 'warning');
@@ -172,8 +180,8 @@ window.addEventListener('rivet.send', (evt) => {
   }
 
   if (!state.status.canSend) {
-    // Rivet handles it from here.
-    if (state.rivet) return;
+    // Rivet handles it from here, and with Foundry off nothing else does.
+    if (state.rivet || state.status.disabled) return;
     toast(notReadyMessage(state.status), 'warning');
     return;
   }
@@ -194,17 +202,22 @@ window.addEventListener('rivet.send', (evt) => {
 
 // The site reads ACTIVE as it renders, which can beat any event we could fire,
 // so set it the moment the class is defined.
-let extensionUtil;
-Object.defineProperty(globalThis, 'ExtensionUtil', {
-  configurable: true,
-  get: () => extensionUtil,
-  set: (value) => {
-    extensionUtil = value;
-    value.ACTIVE = true;
-  },
-});
+if (!FOUNDRY_OFF) {
+  let extensionUtil;
+  Object.defineProperty(globalThis, 'ExtensionUtil', {
+    configurable: true,
+    get: () => extensionUtil,
+    set: (value) => {
+      extensionUtil = value;
+      value.ACTIVE = true;
+    },
+  });
+}
 
 document.addEventListener('DOMContentLoaded', onReady);
 
-void pollStatus(state);
-setInterval(() => void pollStatus(state), POLL_MS);
+// Off at load stays off for this page; turned off later, the poll says so.
+if (!FOUNDRY_OFF) {
+  void pollStatus(state);
+  setInterval(() => void pollStatus(state), POLL_MS);
+}

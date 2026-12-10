@@ -34,6 +34,7 @@
   import { assignRanges, defaultFormula, formulaBounds, tableProblems } from '#lib/engine/table-range.ts';
   import { buildTableBrew } from '#lib/engine/table-brew.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { LIST_SEND_FEATURES } from '#lib/engine/foundry/list-send.ts';
   import {
     costOf,
@@ -420,15 +421,17 @@
           onclick={() => fileInput?.click()}
           >Import list</Button
         >
-        <Button
-          disabled={busy || !foundry.status.clients.length}
-          title={foundry.status.clients.length
-            ? 'Make a list from a sheet, container, encounter, folder or compendium in Foundry'
-            : 'Connect a Foundry world first.'}
-          data-action="import-from-foundry"
-          onclick={() => (importing = true)}
-          ><i class="fa-sharp-duotone fa-regular fa-cloud-arrow-down" aria-hidden="true"></i> Import from Foundry</Button
-        >
+        {#if foundryEnabled.on}
+          <Button
+            disabled={busy || !foundry.status.clients.length}
+            title={foundry.status.clients.length
+              ? 'Make a list from a sheet, container, encounter, folder or compendium in Foundry'
+              : 'Connect a Foundry world first.'}
+            data-action="import-from-foundry"
+            onclick={() => (importing = true)}
+            ><i class="fa-sharp-duotone fa-regular fa-cloud-arrow-down" aria-hidden="true"></i> Import from Foundry</Button
+          >
+        {/if}
         <Button
           title="Keep the site's saved pinned lists in step with these, in any browser"
           data-action="site-sync"
@@ -438,7 +441,9 @@
       </div>
       <div class="lists-head-text">
         <p>
-          A list of items, spells, or creatures that is saved in the site and can be synced to Foundry.
+          A list of items, spells, or creatures that is saved in the site{foundryEnabled.on
+            ? ' and can be synced to Foundry'
+            : ''}.
         </p>
       </div>
     </div>
@@ -570,13 +575,15 @@
                   ><i class="fa-sharp-duotone fa-regular fa-eye" aria-hidden="true"></i> View list</Button
                 >
               {/if}
-              <Button
-                disabled={!!sendBlock}
-                title={sendBlock || 'Add this list to a sheet, container, encounter, folder or compendium in Foundry'}
-                data-action="send-to-foundry"
-                onclick={() => (sending = true)}
-                ><i class="lists-send-icon fa-sharp-duotone fa-regular fa-paper-plane" aria-hidden="true"></i> Send to Foundry</Button
-              >
+              {#if foundryEnabled.on}
+                <Button
+                  disabled={!!sendBlock}
+                  title={sendBlock || 'Add this list to a sheet, container, encounter, folder or compendium in Foundry'}
+                  data-action="send-to-foundry"
+                  onclick={() => (sending = true)}
+                  ><i class="lists-send-icon fa-sharp-duotone fa-regular fa-paper-plane" aria-hidden="true"></i> Send to Foundry</Button
+                >
+              {/if}
               <Button disabled={busy || !dirty} onclick={revert}>Cancel</Button>
               <Button
                 variant="primary"

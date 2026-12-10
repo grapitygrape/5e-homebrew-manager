@@ -266,7 +266,7 @@ async fn inject_site_browser(State(root): State<PathBuf>, req: Request, next: Ne
 }
 
 async fn serve_site_browser_js() -> Response {
-  ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], site_browser::SCRIPT).into_response()
+  ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], site_browser::script()).into_response()
 }
 
 #[derive(Deserialize, Default)]

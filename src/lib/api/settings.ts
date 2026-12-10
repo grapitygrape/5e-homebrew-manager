@@ -1,7 +1,9 @@
 import { getJson, postJson, putJson, rpc } from './transport';
 import {
   allowFoundryOrigin as allowInWebview,
+  foundryEnabled as foundryEnabledInWebview,
   saveSettings as saveInWebview,
+  setFoundryEnabled as setFoundryEnabledInWebview,
   settingsView,
   type SettingsFields,
   type SettingsStatus,
@@ -39,7 +41,28 @@ export const saveSettings = (
     () => putJson('/api/settings', fields),
   );
 
-export const allowFoundryOrigin = (origin: string): Promise<string[]> =>
+/** Whether Foundry integration is on (Settings → Foundry). */
+export const getFoundryEnabled = (): Promise<boolean> =>
+  rpc(
+    foundryEnabledInWebview,
+    async () =>
+      (await getJson<{ enabled: boolean }>('/api/settings/foundry-enabled'))
+        .enabled,
+  );
+
+/** Turn Foundry integration on or off; resolves to the saved value. */
+export const saveFoundryEnabled = (enabled: boolean): Promise<boolean> =>
+  rpc(
+    () => setFoundryEnabledInWebview(enabled),
+    async () =>
+      (
+        await putJson<{ enabled: boolean }>('/api/settings/foundry-enabled', {
+          enabled,
+        })
+      ).enabled,
+  );
+
+export const allowFoundryOrigin =(origin: string): Promise<string[]> =>
   rpc(
     () => allowInWebview(origin),
     async () =>

@@ -31,7 +31,9 @@ export const notReadyMessage = (status) =>
 
 export const markPage = (status) => {
   const root = document.documentElement;
-  if (root) root.dataset.hbmFoundry = status.canSend ? 'on' : 'off';
+  if (!root) return;
+  // "disabled": Foundry integration is off in the manager, so sends hide.
+  root.dataset.hbmFoundry = status.disabled ? 'disabled' : status.canSend ? 'on' : 'off';
 };
 
 export const pollStatus = async (state, invokeFn = invoke) => {
