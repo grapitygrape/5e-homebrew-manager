@@ -418,7 +418,7 @@
       <code>foundryActivities</code>
       <span class="prop-type">array</span>
     </div>
-    <div class="prop-card-val">Foundry activity configurations.</div>
+    <div class="prop-card-val">Foundry activity configurations. See <a href="foundry-fields-reference.md">Foundry Fields Reference</a>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
