@@ -21,7 +21,7 @@
   import { overrideId, rowKey } from '#lib/engine/supersession/index.ts';
   import { propLabel } from '#lib/engine/blocklist/index.ts';
   import { doc, loadDocument } from '#lib/state/supersessions.svelte.ts';
-  import { formatNumber, plural } from '#lib/util.ts';
+  import { formatNumber, plural, toggleSet } from '#lib/util.ts';
   import { getOverrideTargets } from '#lib/api/index.ts';
 
   const source = $derived(page.url.searchParams.get('source') ?? '');
@@ -88,10 +88,7 @@
   }
 
   function toggleMatch(key: string) {
-    const next = new Set(excluded);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    excluded = next;
+    excluded = toggleSet(excluded, key);
   }
 
   /** Mappings Save would produce: ticked, not unticked, not held by hand. */

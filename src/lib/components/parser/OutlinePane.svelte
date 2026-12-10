@@ -11,6 +11,7 @@
 -->
 <script lang="ts">
   import { extractGroup, extractPropName } from '#lib/engine/audit/index.ts';
+  import { downloadBlob, toggleSet } from '#lib/util.ts';
   import type {
     LinkIssue,
     NodeLinkIssues,
@@ -40,25 +41,17 @@
   let collapsed = $state(new Set<string>());
 
   function toggleGroup(type: string): void {
-    const next = new Set(collapsed);
-    if (next.has(type)) next.delete(type);
-    else next.add(type);
-    collapsed = next;
+    collapsed = toggleSet(collapsed, type);
   }
 
   // Save one group as its own brew file: same _meta, only this type's objects.
   function downloadGroup(type: string, roots: ParsedNode[]): void {
     if (!ctl.docRecord) return;
     const doc = extractGroup(ctl.docRecord, roots);
-    const blob = new Blob([`${JSON.stringify(doc, null, 2)}\n`], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${ctl.fileName.replace(/\.json$/i, '')} (${type}).json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(
+      `${JSON.stringify(doc, null, 2)}\n`,
+      `${ctl.fileName.replace(/\.json$/i, '')} (${type}).json`,
+    );
   }
 
   const linkFor = (n: ParsedNode): NodeLinkIssues | undefined =>
@@ -118,11 +111,7 @@
   });
 
   function toggleIssues(node: ParsedNode): void {
-    const k = keyOf(node);
-    const next = new Set(expanded);
-    if (next.has(k)) next.delete(k);
-    else next.add(k);
-    expanded = next;
+    expanded = toggleSet(expanded, keyOf(node));
   }
 
   const issueCounts = (n: ParsedNode) => {

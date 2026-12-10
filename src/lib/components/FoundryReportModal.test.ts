@@ -110,7 +110,10 @@ describe('FoundryReportModal', () => {
       }).body,
     );
 
-    expect(body).toContain('Foundry check — Me; Spells.json');
+    expect(body).toMatch(
+      /<h2[^>]*>Foundry check — Me; Spells.json<\/h2>/,
+    );
+    expect(body).toMatch(/<dialog[^>]*aria-labelledby=/);
     expect(body).toContain('Eberron');
     expect(body).toContain('Showing 2 of 2');
     expect(body).toContain('Deflection');

@@ -23,6 +23,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import Button from '#lib/ui/Button.svelte';
+  import Modal from '#lib/ui/Modal.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import {
     openInFoundry,
@@ -188,18 +189,20 @@
   const typeLabel = (t: string) => (t ? t[0].toUpperCase() + t.slice(1) : '');
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="scrim" onclick={onclose}></div>
+<!-- Only the first stage has actions in a footer; the hits have a toolbar. -->
+{#snippet scopeFooter()}
+  <Button onclick={onclose}>Cancel</Button>
+  <Button variant="primary" disabled={!canScan} onclick={run}
+    >{scanning ? 'Scanning.' : 'Scan'}</Button
+  >
+{/snippet}
 
-<div class="modal" role="dialog" aria-modal="true" aria-label="Scan Foundry">
-  <header>
-    <h2>Scan Foundry</h2>
-    <button class="icon" onclick={onclose} aria-label="Close"
-      ><i class="fa-sharp-duotone fa-regular fa-xmark" aria-hidden="true"
-      ></i></button
-    >
-  </header>
-
+<Modal
+  title="Scan Foundry"
+  {onclose}
+  flush
+  footer={rows === null ? scopeFooter : undefined}
+>
   {#if rows === null}
     <div class="body">
       {#if checking}
@@ -263,12 +266,6 @@
       {/if}
       {#if error}<p class="bad">{error}</p>{/if}
     </div>
-    <footer>
-      <Button onclick={onclose}>Cancel</Button>
-      <Button variant="primary" disabled={!canScan} onclick={run}
-        >{scanning ? 'Scanning.' : 'Scan'}</Button
-      >
-    </footer>
   {:else}
     <div class="toolbar">
       <span>
@@ -342,49 +339,9 @@
       {/if}
     </div>
   {/if}
-</div>
+</Modal>
 
 <style>
-  .scrim {
-    position: fixed;
-    inset: 0;
-    background: hsl(0 0% 0% / 0.6);
-    z-index: 40;
-  }
-  .modal {
-    position: fixed;
-    inset: 8vh 10vw;
-    z-index: 41;
-    display: flex;
-    flex-direction: column;
-    background: var(--bg-panel);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius);
-    box-shadow: 0 18px 60px hsl(0 0% 0% / 0.55);
-    overflow: hidden;
-  }
-  header {
-    display: flex;
-    align-items: center;
-    padding: 1rem 1.25rem 0.75rem;
-    border-bottom: 1px solid var(--border);
-  }
-  header h2 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-xl);
-  }
-  .icon {
-    margin-inline-start: auto;
-    background: none;
-    border: none;
-    color: var(--text-muted);
-    font-size: var(--text-lg);
-    cursor: pointer;
-  }
-  .icon:hover {
-    color: var(--text-main);
-  }
   .body {
     flex: 1;
     overflow-y: auto;
@@ -421,13 +378,6 @@
   }
   .ok {
     color: var(--ok);
-  }
-  footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    padding: 0.75rem 1.25rem;
-    border-top: 1px solid var(--border);
   }
   .toolbar {
     display: flex;

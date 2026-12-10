@@ -36,8 +36,6 @@
     optionGroups,
   } from '#lib/services/customize-cards.ts';
   import {
-    isTauri,
-    getCapabilities,
     getReposOverview,
     checkDeployModules,
     listDeployModules,
@@ -50,6 +48,7 @@
     type ModuleOptionValue,
   } from '#lib/api/index.ts';
   import { setSiteModule } from '#lib/state/site-modules.svelte.ts';
+  import { runtime } from '#lib/state/runtime.svelte.ts';
 
   let desktop = $state(false);
   let modules = $state<DeployModule[]>([]);
@@ -205,25 +204,15 @@
     off: 'Off',
   };
 
-  onMount(() => {
-    desktop = isTauri();
-    if (desktop) {
+  onMount(() =>
+    runtime.whenKnown((caps) => {
+      desktop = caps.pipeline;
+      if (!caps.pipeline) return;
       void loadModules();
       void loadChecks();
       void loadOverview();
-      return;
-    }
-    void getCapabilities()
-      .then((caps) => {
-        if (caps.pipeline) {
-          desktop = true;
-          void loadModules();
-          void loadChecks();
-          void loadOverview();
-        }
-      })
-      .catch(() => null);
-  });
+    }),
+  );
 </script>
 
 {#snippet moduleSwitch(module: DeployModule)}

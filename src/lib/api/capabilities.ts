@@ -13,7 +13,8 @@ export interface RuntimeCapabilities {
   containerMode: boolean;
 }
 
-const TAURI_CAPABILITIES: RuntimeCapabilities = {
+/** The desktop app can do everything but be a container. */
+export const TAURI_CAPABILITIES: RuntimeCapabilities = {
   runtime: 'tauri',
   pipeline: true,
   repos: true,

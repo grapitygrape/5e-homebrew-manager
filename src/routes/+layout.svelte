@@ -25,10 +25,8 @@
   import { navigating, page } from '$app/state';
   import { afterNavigate, goto } from '$app/navigation';
   import {
-    getCapabilities,
     getLocalServerStatus,
     isSetupCompleted,
-    isTauri,
     loadAppFonts,
     openExternalTarget,
     openSiteBrowser,
@@ -48,6 +46,7 @@
   import { refreshSiteModules } from '#lib/state/site-modules.svelte.ts';
   import { startFoundryBridge } from '#lib/state/foundry.svelte.ts';
   import { startAppUpdates } from '#lib/state/app-update.svelte.ts';
+  import { runtime } from '#lib/state/runtime.svelte.ts';
 
   let { children } = $props();
 
@@ -99,7 +98,7 @@
     return n ? `${label} (${n} not matching index.json)` : label;
   }
   // In the desktop app the shell waits for the setup check, so it never flashes.
-  let ready = $state(!isTauri());
+  let ready = $state(!runtime.tauri);
   let serverStatus = $state<LocalServerStatus | null>(null);
   let siteBrowserError = $state<string | null>(null);
 
@@ -132,40 +131,27 @@
     void useSiteIcons();
     void refreshSiteModules();
     // In a plain browser tab there is no Rust server to report on.
-    if (isTauri()) {
-      isSetupCompleted()
-        .then((done) =>
-          done || page.url.pathname === '/setup' ? null : goto('/setup'),
-        )
-        .catch(() => null)
-        .finally(() => (ready = true));
-      getLocalServerStatus()
-        .then((status) => (serverStatus = status))
-        .catch(() => (serverStatus = null));
-      stopUpdates = startAppUpdates();
-    } else {
-      void getCapabilities()
-        .then((caps) => {
-          if (caps.localSite) {
-            getLocalServerStatus()
-              .then((status) => (serverStatus = status))
-              .catch(() => (serverStatus = null));
-          }
-          if (caps.containerMode) {
-            stopUpdates = startAppUpdates();
-            isSetupCompleted()
-              .then((done) =>
-                done || page.url.pathname === '/setup' ? null : goto('/setup'),
-              )
-              .catch(() => null);
-          }
-        })
-        .catch(() => null);
-    }
+    const stopProbe = runtime.whenKnown((caps) => {
+      if (caps.localSite) {
+        getLocalServerStatus()
+          .then((status) => (serverStatus = status))
+          .catch(() => (serverStatus = null));
+      }
+      if (runtime.tauri || caps.containerMode) {
+        stopUpdates = startAppUpdates();
+        isSetupCompleted()
+          .then((done) =>
+            done || page.url.pathname === '/setup' ? null : goto('/setup'),
+          )
+          .catch(() => null)
+          .finally(() => (ready = true));
+      }
+    });
     // Single Foundry bridge polling loop: keeps every view's status fresh and
     // auto-syncs mappings and Neptunium settings to newly connected worlds.
     const stopBridge = startFoundryBridge();
     return () => {
+      stopProbe();
       stopBridge();
       stopUpdates?.();
     };
@@ -228,7 +214,7 @@
             {/if}
           </a>
           <!-- Desktop only: opens the deployed site, so it sits with Deploy Site. -->
-          {#if item.href === '/deploy' && isTauri()}
+          {#if item.href === '/deploy' && runtime.tauri}
             <button
               type="button"
               class="nav-item nav-item-button"

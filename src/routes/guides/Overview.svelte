@@ -16,7 +16,8 @@
   import Button from '#lib/ui/Button.svelte';
   import Card from '#lib/ui/Card.svelte';
   import Banner from '#lib/ui/Banner.svelte';
-  import { isTauri, runGuideAudit, type DashboardView } from '#lib/api/index.ts';
+  import { runGuideAudit, type DashboardView } from '#lib/api/index.ts';
+  import { runtime } from '#lib/state/runtime.svelte.ts';
 
   let {
     data,
@@ -59,7 +60,7 @@
 </script>
 
 <div class="overview">
-  {#if !data.setupCompleted && !isTauri()}
+  {#if !data.setupCompleted && !runtime.tauri}
     <Banner
       tone="warn"
       text="Setup isn't finished. Open the desktop app to choose the repos and where they go."
