@@ -21,6 +21,8 @@ import {
   type BridgeTransport,
   type CheckResponse,
 } from '#lib/services/foundry-check-service.ts';
+import { srdTags as srdTagsLocal } from '#lib/services/srd-service.ts';
+import type { SrdRef } from '#lib/engine/foundry/srd.ts';
 import { radioactive } from '#lib/state/radioactive.svelte.ts';
 import type {
   BridgeClientInfo,
@@ -276,12 +278,20 @@ export const dehydrateCopy = async (
   clientId: string,
   uuid: string,
   system: SystemPath[],
+  tags?: Record<string, string>,
 ): Promise<DehydratedCopy> => {
   const result = await runBridgeCommand(
     clientId,
-    { action: 'dehydrate', uuid, system },
+    { action: 'dehydrate', uuid, system, ...(tags ? { tags } : {}) },
     'Foundry could not read that copy.',
   );
   if (!result.dehydrated) throw new Error('Foundry could not read that copy.');
   return result.dehydrated;
 };
+
+/** 5etools tags for the dnd5e spells and creatures a copy's activities use (`DehydratedCopy.srd`). */
+export const srdTags = (refs: Record<string, SrdRef>): Promise<Record<string, string>> =>
+  rpc(
+    () => srdTagsLocal(refs),
+    () => postJson('/api/foundry/srd', { refs }),
+  );
