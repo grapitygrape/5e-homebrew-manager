@@ -575,6 +575,18 @@ export type FactStatus =
 /** The `foundrySystem` keys a merge can write. */
 export type SystemPath = 'properties' | 'damage.base' | 'damage.versatile' | 'uses';
 
+/** A plain JSON object, as Foundry data and 5etools side data are. */
+export type Obj = Record<string, unknown>;
+
+/** A Foundry copy's art, activities and effects as Plutonium side data, and the raw system values. */
+export interface DehydratedCopy {
+  img: string;
+  activities: Obj[]; // sparse, Plutonium side-data form
+  effects: Obj[]; // only effects an activity applies, each with foundryId
+  blocked: { activity: string; reason: string }[]; // non-empty → activities can't be taken
+  system: Partial<Record<SystemPath, unknown>>; // raw values for the picks
+}
+
 /** What taking a row from Foundry would write into the entry. */
 export type TakeKey = 'img' | 'activities' | `system:${SystemPath}`;
 
