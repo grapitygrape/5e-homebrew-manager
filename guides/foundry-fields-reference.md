@@ -50,7 +50,9 @@ Write only what differs from dnd5e's blank activity of that type. Plutonium (thr
 
 Nested objects and dotted keys both work, and dotted keys are common in the existing homebrew: `{ "activation.type": "bonus" }` is the same as `{ "activation": { "type": "bonus" } }`.
 
-An effect keeps its `name`, `img`, `changes`, `duration`, `statuses`, `description`, `disabled`, `transfer` and any `flags`, plus its `foundryId`. The rest is Foundry housekeeping. Each row of `changes` is handled on its own: Merge drops its `_id` and any key that is `null`, except `value`, which stays even when it is empty because the schema requires it.
+An effect keeps its `name`, `img`, `changes`, `duration`, `statuses`, `description` and any `flags`, plus its `foundryId`. The rest is Foundry housekeeping, and a top-level `null` is dropped. `disabled` and `transfer` are written only when they are `true`: the schema takes nothing else, and Plutonium reads a missing one as `false`. `type` is kept only for an `enchantment`.
+
+Foundry 14 keeps an effect's changes under `system.changes` and calls each row's mode `type`; Merge reads them from there and writes them as `changes` with `mode`, which is what Plutonium reads. Each row keeps its `key`, `mode` and `value`, and its `priority` and `phase` when they are set. `value` stays even when it is empty, because the schema requires it.
 
 ---
 

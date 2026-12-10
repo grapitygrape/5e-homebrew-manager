@@ -17,8 +17,8 @@
 /** Blocks of an activity that, with `override: false`, just repeat the item's. */
 const INHERITED_BLOCKS = ['activation', 'duration', 'range', 'target'];
 
-/** What an effect keeps; the rest is Foundry housekeeping. */
-const EFFECT_KEYS = ['name', 'img', 'changes', 'duration', 'statuses', 'description', 'disabled', 'transfer'];
+/** What an effect keeps as it is; the rest is Foundry housekeeping. */
+const EFFECT_KEYS = ['name', 'img', 'duration', 'statuses', 'description'];
 
 /** @param {unknown} v @returns {v is Record<string, any>} */
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -236,23 +236,37 @@ function dehydrateActivity(activity, blanks, tags, referenced, blocked) {
   return { ...(/** @type {any} */ (leanElements(fields))), ...(links ? { effects: links } : {}) };
 }
 
+/**
+ * A change row as Plutonium reads it. Foundry 14 calls the mode `type`.
+ * The schema requires `value` even when empty, and types `priority` and
+ * `phase` so a null one can't stay.
+ * @param {Record<string, any>} row
+ */
+function dehydrateChange(row) {
+  /** @type {Record<string, unknown>} */
+  const out = { key: row.key, mode: row.mode ?? row.type, value: 'value' in row ? row.value : '' };
+  if (row.priority !== null && row.priority !== undefined) out.priority = row.priority;
+  if (typeof row.phase === 'string' && row.phase) out.phase = row.phase;
+  return out;
+}
+
 /** An effect as side data: what Plutonium reads, plus its `foundryId`. */
 function dehydrateEffect(effect) {
   /** @type {Record<string, unknown>} */
   const out = { foundryId: effect._id };
   for (const key of EFFECT_KEYS) {
-    if (effect[key] !== undefined) out[key] = effect[key] instanceof Set ? [...effect[key]] : effect[key];
+    const value = effect[key];
+    if (value !== undefined && value !== null) out[key] = value instanceof Set ? [...value] : value;
   }
+  // The schema only takes `true` here, and Plutonium reads absent as false.
+  if (effect.disabled === true) out.disabled = true;
+  if (effect.transfer === true) out.transfer = true;
+  if (effect.type === 'enchantment') out.type = 'enchantment';
   if (effect.flags && Object.keys(effect.flags).length) out.flags = effect.flags;
-  // The schema requires `value` on every change row, even an empty one, but
-  // types `priority` as string or integer, so a null key goes.
-  const { changes, ...rest } = out;
-  const lean = /** @type {Record<string, unknown>} */ (leanElements(rest));
-  if (Array.isArray(changes)) {
-    lean.changes = changes.map((row) =>
-      Object.fromEntries(Object.entries(row).filter(([k, v]) => k !== '_id' && (v !== null || k === 'value'))),
-    );
-  }
+  const lean = /** @type {Record<string, unknown>} */ (leanElements(out));
+  // Foundry 13 keeps the rows on the effect, Foundry 14 under `system`.
+  const changes = effect.changes ?? effect.system?.changes;
+  if (Array.isArray(changes)) lean.changes = changes.filter(isPlainObject).map(dehydrateChange);
   return lean;
 }
 
