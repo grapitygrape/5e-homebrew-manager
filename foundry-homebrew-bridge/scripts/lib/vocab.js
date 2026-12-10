@@ -1,6 +1,6 @@
 /**
  * lib/vocab.js — the 5etools ↔ dnd5e key tables the comparison reads from
- * both sides. PURE: plain data and one string helper, no Foundry globals.
+ * both sides. PURE: plain data and string helpers, no Foundry globals.
  */
 
 /** 5etools school letters → dnd5e school keys. */
@@ -69,6 +69,15 @@ export const PLACEHOLDER_IMGS = Object.freeze([
   'systems/dnd5e/icons/svg/items/feature.svg',
   'icons/svg/item-bag.svg',
 ]);
+
+/**
+ * Only core and dnd5e art exists in every install; the rest is one world's.
+ * @param {string} path
+ * @returns {boolean}
+ */
+export function isPortableImg(path) {
+  return path.startsWith('icons/') || path.startsWith('systems/dnd5e/');
+}
 
 /**
  * A dice formula in comparable form: lowercase, no whitespace.

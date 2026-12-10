@@ -14,6 +14,8 @@
  * and blocks taking the activities.
  */
 
+import { isPortableImg } from './vocab.js';
+
 /** Blocks of an activity that, with `override: false`, just repeat the item's. */
 const INHERITED_BLOCKS = ['activation', 'duration', 'range', 'target'];
 
@@ -204,6 +206,11 @@ function dehydrateActivity(activity, blanks, tags, referenced, blocked) {
   for (const key of INHERITED_BLOCKS) {
     if (activity[key]?.override === false) delete out[key];
   }
+  // `description.value` is the world's prose, and the schema types
+  // `description` as a string, so only the chat flavor goes, as a dotted key.
+  delete out.description;
+  const flavor = activity.description?.chatFlavor;
+  if (typeof flavor === 'string' && flavor.trim()) out['description.chatFlavor'] = flavor;
   if (referenced.has(activity._id)) out.foundryId = activity._id;
 
   if (Array.isArray(activity.effects) && activity.effects.length) {
@@ -280,7 +287,7 @@ function dehydrateEffect(effect) {
  *   blanks: Record<string, object>,
  *   tags: Record<string, string | null>,
  * }} input `blanks` by activity type; `tags` by UUID, null when no 5etools source
- * @returns {{ activities: any[], effects: any[], blocked: { activity: string, reason: string }[] }}
+ * @returns {{ activities: any[], effects: any[], blocked: { activity: string, reason: string }[], droppedImages: number }}
  */
 export function dehydrateCopy({ activities, effects, blanks, tags }) {
   const acts = toList(activities);
@@ -299,11 +306,23 @@ export function dehydrateCopy({ activities, effects, blanks, tags }) {
 
   /** @type {{ activity: string, reason: string }[]} */
   const blocked = [];
+  // Art only one world has would break everywhere else. Without it Plutonium
+  // uses the item's art, and dnd5e the activity type's.
+  let droppedImages = 0;
+  /** @param {Record<string, any>} out */
+  const portable = (out) => {
+    if (typeof out.img === 'string' && out.img && !isPortableImg(out.img)) {
+      delete out.img;
+      droppedImages++;
+    }
+    return out;
+  };
   return {
-    activities: acts.map((a) => dehydrateActivity(a, blanks ?? {}, tags ?? {}, referenced, blocked)),
+    activities: acts.map((a) => portable(dehydrateActivity(a, blanks ?? {}, tags ?? {}, referenced, blocked))),
     effects: list(effects)
       .filter((e) => applied.has(e._id))
-      .map(dehydrateEffect),
+      .map((e) => portable(dehydrateEffect(e))),
     blocked,
+    droppedImages,
   };
 }
