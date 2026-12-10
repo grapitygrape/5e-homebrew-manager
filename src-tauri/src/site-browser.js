@@ -680,7 +680,345 @@
 		};
 	};
 
+// src/lib/site-browser/list-sync.js
+/** The site page that holds each kind of list. Tables have none. */
+	const SYNC_PAGES = {
+		"items.html": "items",
+		"spells.html": "spells",
+		"bestiary.html": "creatures"
+	};
+	/** The page a new entry of each kind gets; an item has none. */
+	const ENTRY_PAGES = {
+		items: void 0,
+		spells: "spells.html",
+		creatures: "bestiary.html"
+	};
+	/** Whether an entry of a list of `kind` can be on the site's page: an items list's spells can't. */
+	const onSitePage = (kind, entry) => !!entry.h && (kind !== "items" || !entry.page);
+	const keyOf = (e) => `${e.h}\u0000${e.customHashId ?? ""}`;
+	/** A list's entries as the site saves them. */
+	const siteItems = (list) => list.items.filter((e) => onSitePage(list.kind, e)).map((e) => ({
+		h: e.h,
+		c: e.c ?? 1,
+		...e.customHashId ? { customHashId: e.customHashId } : {}
+	}));
+	/** The snapshot sources of the entries the site holds, for its Load list. */
+	const siteSources = (list) => [...new Set(list.items.filter((e) => onSitePage(list.kind, e) && e.source).map((e) => e.source))];
+	/** FNV-1a, as hex. Only compared with itself, so any stable hash will do. */
+	const hash = (text) => {
+		let h = 0x811c9dc5;
+		for (let i = 0; i < text.length; i++) {
+			h ^= text.charCodeAt(i);
+			h = Math.imul(h, 16777619);
+		}
+		return (h >>> 0).toString(16).padStart(8, "0");
+	};
+	/** A list's name and entries, ignoring order. */
+	const fingerprint = (name, items) => hash([String(name ?? ""), ...items.map((e) => `${keyOf(e)}\u0000${e.c ?? 1}`).sort()].join("\n"));
+	/**
+	* The list's entries after taking the site's: entries still on the site keep
+	* the manager's own fields with the site's count, ones gone from the site go,
+	* and new ones come from `snapshot` (the page's data) where it knows them.
+	* Entries the site can't hold are kept.
+	* @param {{ kind: string, items: any[] }} list
+	* @param {any[]} saveItems
+	* @param {(entry: any) => any} [snapshot]
+	*/
+	const mergeFromSite = (list, saveItems, snapshot = () => null) => {
+		const site = new Map(saveItems.filter((e) => e?.h).map((e) => [keyOf(e), e]));
+		const out = [];
+		for (const entry of list.items) {
+			if (!onSitePage(list.kind, entry)) {
+				out.push(entry);
+				continue;
+			}
+			const there = site.get(keyOf(entry));
+			if (!there) continue;
+			out.push({
+				...entry,
+				c: there.c ?? 1
+			});
+			site.delete(keyOf(entry));
+		}
+		for (const e of site.values()) {
+			const page = ENTRY_PAGES[list.kind];
+			out.push({
+				...snapshot(e) ?? {},
+				h: e.h,
+				c: e.c ?? 1,
+				...e.customHashId ? { customHashId: e.customHashId } : {},
+				...page ? { page } : {}
+			});
+		}
+		return out;
+	};
+	/**
+	* What to do to bring one page's saves and the manager's lists of its kind
+	* into step. Each step is one of:
+	* - `pull`: the save onto `list`, or into a new list when `list` is null;
+	* - `push`: `list` onto `save`, or into a new save when `save` is null;
+	* - `mark`: both already match, so only the save's base moves;
+	* - `detach`: the save's list was deleted in the manager, so it stops syncing;
+	* - `conflict`: both changed since the last sync.
+	* @param {{
+	*   kind: string,
+	*   saves: any[],
+	*   lists: any[],
+	*   seen?: Set<string>,
+	* }} input `saves` are the site's saved entities; `seen` the saveIds this
+	*   browser has synced, so one deleted here isn't brought back.
+	*/
+	const planSync = ({ kind, saves, lists, seen = /* @__PURE__ */ new Set() }) => {
+		const mine = lists.filter((l) => l.kind === kind);
+		const byId = new Map(mine.filter((l) => l.site?.saveId).map((l) => [l.site.saveId, l]));
+		const steps = [];
+		const here = /* @__PURE__ */ new Set();
+		for (const save of saves) {
+			if (!save?.manager_isSaved || !save.name || !save.saveId || save.manager_hbmDetached) continue;
+			here.add(save.saveId);
+			const list = byId.get(save.saveId);
+			const base = save.manager_hbmSync?.saveId === save.saveId ? save.manager_hbmSync.fp : null;
+			if (!list) {
+				steps.push(base ? {
+					type: "detach",
+					save
+				} : {
+					type: "pull",
+					save,
+					list: null
+				});
+				continue;
+			}
+			const siteFp = fingerprint(save.name, save.items ?? []);
+			const listFp = fingerprint(list.name, siteItems(list));
+			if (siteFp === listFp) {
+				if (base !== siteFp) steps.push({
+					type: "mark",
+					save,
+					list
+				});
+			} else if (base === siteFp || list.locked && !save.items?.length) steps.push({
+				type: "push",
+				save,
+				list
+			});
+			else if (base === listFp) steps.push({
+				type: "pull",
+				save,
+				list
+			});
+			else steps.push({
+				type: "conflict",
+				save,
+				list
+			});
+		}
+		for (const list of mine) {
+			const id = list.site?.saveId;
+			if (id && (here.has(id) || seen.has(id) && !list.locked)) continue;
+			steps.push({
+				type: "push",
+				save: null,
+				list
+			});
+		}
+		return steps;
+	};
+
+// src/lib/site-browser/list-sync-run.js
+/** The saveIds this browser has synced, per page, so one deleted here stays deleted. */
+	const SEEN_KEY = "hbmListSyncSeen";
+	const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({
+		"&": "&amp;",
+		"<": "&lt;",
+		">": "&gt;",
+		"\"": "&quot;"
+	})[c]);
+	/** Name, source and the rest for a hash the page has loaded. */
+	const snapshotter = (listPage) => {
+		let byHash = null;
+		return (entry) => {
+			if (!byHash) {
+				byHash = /* @__PURE__ */ new Map();
+				for (const entity of listPage?.dataList_ ?? []) byHash.set(UrlUtil.autoEncodeHash(entity), entity);
+			}
+			const entity = byHash.get(entry.h);
+			if (!entity) return null;
+			const { name, source, value, level, cr } = toShopEntry(entity, entry.c ?? 1, listPage);
+			return {
+				name,
+				source,
+				value,
+				level,
+				cr
+			};
+		};
+	};
+	const askWhichWins = async (name) => {
+		const keepSite = await InputUiUtil.pGetUserBoolean({
+			title: "List changed in both places",
+			htmlDescription: `“${esc(name)}” changed here and in the manager since they last synced.<br>Which version should both keep?`,
+			textYes: "The one on this site",
+			textNo: "The manager’s"
+		});
+		return keepSite == null ? null : keepSite ? "pull" : "push";
+	};
+	const createListSync = ({ invokeFn = invoke, toastFn = toast } = {}) => {
+		let running = null;
+		let again = false;
+		const sync = async (sublistManager, kind) => {
+			const saveManager = sublistManager._saveManager;
+			let lists;
+			try {
+				lists = await invokeFn("list_sync_read", { kind });
+			} catch {
+				return;
+			}
+			const seen = new Set(await StorageUtil.pGetForPage(SEEN_KEY) ?? []);
+			const saves = saveManager._state.saves;
+			const steps = planSync({
+				kind,
+				saves: saves.map((s) => s.entity),
+				lists,
+				seen
+			});
+			if (!steps.length) return;
+			const active = saveManager._getActiveSave?.()?.entity ?? null;
+			const exported = await sublistManager.pGetExportableSublist({ isForceIncludePlugins: true });
+			const activeClean = !!active && !saveManager._isWarnUnsavedChanges(exported);
+			const snapshot = snapshotter(sublistManager._listPage);
+			const added = [];
+			const done = {
+				pulled: 0,
+				pushed: 0,
+				restored: [],
+				failed: []
+			};
+			let reload = false;
+			for (const step of steps) {
+				const { save, list } = step;
+				try {
+					let type = step.type;
+					if (type === "conflict") type = await askWhichWins(save.name);
+					if (type === "pull") {
+						const items = mergeFromSite(list ?? {
+							kind,
+							items: []
+						}, save.items ?? [], snapshot);
+						await invokeFn("list_sync_write", { write: {
+							file: list?.file,
+							rev: list?.rev,
+							name: save.name,
+							kind,
+							items,
+							saveId: save.saveId
+						} });
+						save.manager_hbmSync = {
+							saveId: save.saveId,
+							fp: fingerprint(save.name, save.items ?? [])
+						};
+						done.pulled++;
+					} else if (type === "push") {
+						if (save && save === active && !activeClean) continue;
+						const items = siteItems(list);
+						const saveId = save?.saveId ?? list.site?.saveId ?? CryptUtil.uid();
+						const fields = {
+							name: list.name,
+							items,
+							sources: siteSources(list),
+							manager_hbmSync: {
+								saveId,
+								fp: fingerprint(list.name, items)
+							}
+						};
+						if (list.locked && (save ? !save.items?.length : seen.has(saveId))) done.restored.push(list.name);
+						if (save) {
+							Object.assign(save, fields);
+							if (save === active) reload = true;
+						} else {
+							if (!list.site?.saveId) await invokeFn("list_sync_write", { write: {
+								file: list.file,
+								rev: list.rev,
+								saveId
+							} });
+							added.push({
+								id: CryptUtil.uid(),
+								entity: {
+									...fields,
+									saveId,
+									manager_isSaved: true,
+									manager_loader_isExpanded: false
+								}
+							});
+						}
+						done.pushed++;
+					} else if (type === "mark") save.manager_hbmSync = {
+						saveId: save.saveId,
+						fp: fingerprint(save.name, save.items ?? [])
+					};
+					else if (type === "detach") {
+						save.manager_hbmDetached = true;
+						delete save.manager_hbmSync;
+					}
+				} catch (err) {
+					done.failed.push(`${save?.name ?? list?.name}: ${err?.message ?? err}`);
+				}
+			}
+			saveManager._state.saves = [...saves, ...added];
+			await saveManager.pDoSaveStateToStorage();
+			for (const s of saveManager._state.saves) if (s.entity.manager_hbmSync) seen.add(s.entity.saveId);
+			await StorageUtil.pSetForPage(SEEN_KEY, [...seen]);
+			if (reload) await sublistManager.pDoLoadExportedSublist(ListUtil.getWithoutManagerState(MiscUtil.copyFast(active)));
+			const parts = [];
+			if (done.pulled) parts.push(`${done.pulled} to the manager`);
+			if (done.pushed) parts.push(`${done.pushed} from the manager`);
+			if (parts.length) toastFn(`Lists synced: ${parts.join(", ")}.`, "success");
+			if (done.restored.length) toastFn(`Locked in the manager, so it can't be emptied or deleted. Put back: ${done.restored.map((n) => `“${n}”`).join(", ")}.`, "warning");
+			if (done.failed.length) toastFn(`Some lists didn't sync: ${done.failed.join("; ")}`, "warning");
+		};
+		/** Sync the page's kind; a call during a sync runs once more after it. */
+		const run = (sublistManager) => {
+			const kind = SYNC_PAGES[currentPage()];
+			if (!kind || !sublistManager?._saveManager) return Promise.resolve();
+			if (running) {
+				again = true;
+				return running;
+			}
+			running = sync(sublistManager, kind).catch((err) => toastFn(`Lists didn't sync: ${err?.message ?? err}`, "warning")).finally(() => {
+				running = null;
+				if (again) {
+					again = false;
+					run(sublistManager);
+				}
+			});
+			return running;
+		};
+		/** Sync once the page has loaded its saves, and after each Save. */
+		const hook = () => {
+			const proto = typeof SublistManager === "undefined" ? null : SublistManager.prototype;
+			if (!proto || proto.pLoadState?.hbmSyncHooked) return;
+			const load = proto.pLoadState;
+			const save = proto.pHandleClick_save;
+			proto.pLoadState = async function(...args) {
+				const out = await load.apply(this, args);
+				run(this);
+				return out;
+			};
+			proto.pHandleClick_save = async function(...args) {
+				const out = await save.apply(this, args);
+				if (out) run(this);
+				return out;
+			};
+			proto.pLoadState.hbmSyncHooked = true;
+		};
+		return {
+			hook,
+			run
+		};
+	};
+
 // src/lib/site-browser/index.js
+	globalThis.__hbmSiteBrowser = true;
 	const POLL_MS = 3e3;
 	const BATCH_MS = 250;
 	const TARGETED_TYPES = /* @__PURE__ */ new Set([
@@ -710,6 +1048,7 @@
 		y: state.lastClick?.clientY ?? 8
 	});
 	const blocklist = createBlocklistBridge({ batchMs: BATCH_MS });
+	const listSync = createListSync();
 	const launchShopPicker = (shops, entries, kinds) => {
 		state.shopPicker?.();
 		const close = showShopPicker(shops, entries, kinds, {
@@ -763,6 +1102,7 @@
 		markPage(state.status);
 		blocklist.hookBlocklist();
 		domHooks.hookListPage();
+		listSync.hook();
 		const style = document.createElement("style");
 		style.textContent = STYLES;
 		document.head.append(style);

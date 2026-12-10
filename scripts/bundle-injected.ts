@@ -35,6 +35,13 @@ const TARGETS: BundleTarget[] = [
     banner:
       '// GENERATED — do not edit directly; edit src/lib/renderer-supersede/ and run: npm run scripts:bundle',
   },
+  {
+    name: 'list-sync-site',
+    entry: 'src/lib/list-sync-site/index.js',
+    out: 'deploy-modules/list-sync/list-sync-site.js',
+    banner:
+      '// GENERATED — do not edit directly; edit src/lib/list-sync-site/ and run: npm run scripts:bundle',
+  },
 ];
 
 const normalizeEol = (s: string) => s.replace(/\r\n/g, '\n');

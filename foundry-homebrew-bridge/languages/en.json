@@ -68,7 +68,6 @@
   "HM-BRIDGE.err-no-sheet": "{name} has no sheet to open.",
   "HM-BRIDGE.err-no-replacement": "The replacement \"{name}\" isn't in this world's Items or compendiums.",
   "HM-BRIDGE.err-ambiguous-replacement": "Several documents are named \"{name}\" and none is clearly {source}.",
-  "HM-BRIDGE.err-replacement-type": "the replacement \"{name}\" is a {type}, and an item can't change type as it's added",
   "HM-BRIDGE.err-not-on-actor": "That item isn't on an actor's sheet.",
   "HM-BRIDGE.swap-failed": "Couldn't swap {item} for its replacement ({error}). It was added as-is.",
   "HM-BRIDGE.chat-replaced": "{actor} tried to import {item} but it was replaced with {replacement}.",
