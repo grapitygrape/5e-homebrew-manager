@@ -10,17 +10,16 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import type { DehydratedCopy, SystemPath } from './types.ts';
+import { isPortableImg } from '../../../../foundry-homebrew-bridge/scripts/lib/vocab.js';
+
+// The bridge drops activity and effect art by the same rule, so one copy serves both.
+export { isPortableImg };
 
 /** What the pane asked to take. */
 export interface Picks {
   img: boolean;
   activities: boolean;
   system: SystemPath[];
-}
-
-/** Only core and dnd5e art exists in every install; the rest is one world's. */
-export function isPortableImg(path: string): boolean {
-  return path.startsWith('icons/') || path.startsWith('systems/dnd5e/');
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;

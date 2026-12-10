@@ -187,7 +187,11 @@ export class CompareSession {
         this.node = { ...node, entity: (this.#current(node) ?? entity) as never };
         this.picks = emptyPicks();
         this.#refreshRows();
-        this.note = `Merged ${changed.join(', ')} into ${node.entity.name}. Save to keep it.`;
+        const dropped = picks.activities ? (dehydrated.droppedImages ?? 0) : 0;
+        const left = dropped
+          ? ` Left out ${dropped} ${dropped === 1 ? 'image' : 'images'} only that world has.`
+          : '';
+        this.note = `Merged ${changed.join(', ')} into ${node.entity.name}.${left} Save to keep it.`;
       })
       .then(() => {});
   };

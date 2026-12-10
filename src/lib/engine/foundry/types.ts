@@ -610,6 +610,7 @@ export interface DehydratedCopy {
   effects: Obj[]; // only effects an activity applies, each with foundryId
   blocked: { activity: string; reason: string }[]; // non-empty → activities can't be taken
   system: Partial<Record<SystemPath, unknown>>; // raw values for the picks
+  droppedImages?: number; // activity and effect art left out as not portable; absent before module 1.11.1
 }
 
 /** What taking a row from Foundry would write into the entry. */

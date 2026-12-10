@@ -144,6 +144,20 @@ describe('CompareSession', () => {
     expect(session.note).toBe('Merged foundryImg, foundryActivities into Zap. Save to keep it.');
   });
 
+  it('pull says how many images it left out', async () => {
+    const { session } = setup({
+      copies: [copy('a', { activities: ['attack'] })],
+      dehydrate: { a: dehydrated({ droppedImages: 2 }) },
+    });
+    await session.find(node);
+    session.select('a');
+    session.toggle('activities');
+    await session.pull();
+    expect(session.note).toBe(
+      'Merged foundryActivities into Zap. Left out 2 images only that world has. Save to keep it.',
+    );
+  });
+
   it('pull sends only the picked system paths', async () => {
     const wand = { name: 'Wand', source: 'TEST', type: 'RD', rarity: 'rare' };
     const { session, replaceEntity, dehydrate } = setup({
