@@ -75,6 +75,11 @@ describe('factsFromFoundry: a spell', () => {
     expect(factsFromFoundry(saveSpell({ description, parts })).textDamage).toEqual(['2d4']);
   });
 
+  it('reads a quoted formula that has spaces in it', () => {
+    const description = '<p>[[/damage formula="2d6 + 3" type=fire]]</p>';
+    expect(factsFromFoundry(saveSpell({ description, activities: {} })).textDamage).toEqual(['2d6+3']);
+  });
+
   it('reads activities given as an array', () => {
     const facts = factsFromFoundry(saveSpell({ activities: [{ type: 'attack' }] }));
     expect(facts.activities).toEqual(['attack']);
@@ -84,6 +89,34 @@ describe('factsFromFoundry: a spell', () => {
     const doc = saveSpell();
     doc.system.level = 0;
     expect(factsFromFoundry(doc).scales).toBeUndefined();
+  });
+});
+
+describe('factsFromFoundry: a feat', () => {
+  it('reads cast time, range and duration from the first activity', () => {
+    const facts = factsFromFoundry({
+      type: 'feat',
+      system: {
+        activities: {
+          a1: {
+            type: 'utility',
+            activation: { type: 'bonus', value: 1 },
+            range: { value: '30', units: 'ft' },
+            duration: { value: '1', units: 'minute' },
+          },
+          a2: { type: 'utility', activation: { type: 'action', value: 1 } },
+        },
+      },
+    });
+    expect(facts).toMatchObject({ activation: 'bonus:1', range: '30 ft', duration: '1 minute' });
+  });
+
+  it('ignores item-level blocks, which a feat does not have', () => {
+    const facts = factsFromFoundry({
+      type: 'feat',
+      system: { activation: { type: 'action', value: 1 }, activities: {} },
+    });
+    expect(facts.activation).toBeUndefined();
   });
 });
 
