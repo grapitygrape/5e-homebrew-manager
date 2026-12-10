@@ -193,13 +193,12 @@ describe('array elements', () => {
     expect(out.activities[0].profiles).toEqual([{ count: 0, flag: false }]);
   });
 
-  it('keeps an effect change row whole, empty value included', () => {
-    const change = { key: 'system.attributes.ac.bonus', mode: 2, value: '', priority: null };
+  it('keeps an effect change row value, drops its id and null keys', () => {
     const out = run(
       [{ _id: 'act1', type: 'enchant', effects: [{ _id: 'eff1' }] }],
-      [{ _id: 'eff1', name: 'Ward', changes: [{ _id: 'c1', ...change }], statuses: [] }],
+      [{ _id: 'eff1', name: 'Ward', changes: [{ _id: 'c1', key: 'system.attributes.ac.bonus', mode: 2, value: '', priority: null }] }],
     );
-    expect(out.effects[0].changes).toEqual([change]);
+    expect(out.effects[0].changes).toEqual([{ key: 'system.attributes.ac.bonus', mode: 2, value: '' }]);
   });
 
   it('leaves effect links and rider links as they were', () => {
@@ -212,15 +211,16 @@ describe('array elements', () => {
 
   // Skipped, like `npm run audit -- --if-configured`, with no local schemas.
   const schemaDir = localSource('schema');
-  it.skipIf(!('dir' in schemaDir))('a summon spell validates against the brew schema', () => {
+  /** A guide spell carrying `extra`, validated against the brew schemas. */
+  function validateSpell(extra: Record<string, unknown>) {
     const { schemas } = loadSchemaDir('dir' in schemaDir ? schemaDir.dir : '');
     const validator = createSchemaValidator(schemas);
     const guide = fs.readFileSync(path.join(ROOT, 'guides', 'foundry-fields-reference.md'), 'utf8');
     const spell = [...guide.matchAll(/```json\r?\n([\s\S]*?)```/g)]
       .map((m) => JSON.parse(m[1]))
       .find((e) => 'school' in e);
-    const entry = { ...spell, foundryActivities: summon().activities };
-    delete entry.foundryEffects;
+    const entry = { ...spell, ...extra };
+    if (!('foundryEffects' in extra)) delete entry.foundryEffects;
     const doc = {
       _meta: {
         sources: [{ json: 'MyHomebrew', abbreviation: 'MHB', full: 'My Homebrew', version: '1.0.0' }],
@@ -230,7 +230,11 @@ describe('array elements', () => {
       },
       spell: [entry],
     };
-    expect(validator.validate(doc, 'brew').map((i) => `${i.pointer}: ${i.message}`)).toEqual([]);
+    return validator.validate(doc, 'brew').map((i) => `${i.pointer}: ${i.message}`);
+  }
+
+  it.skipIf(!('dir' in schemaDir))('a summon spell validates against the brew schema', () => {
+    expect(validateSpell({ foundryActivities: summon().activities })).toEqual([]);
   });
 });
 

@@ -244,10 +244,15 @@ function dehydrateEffect(effect) {
     if (effect[key] !== undefined) out[key] = effect[key] instanceof Set ? [...effect[key]] : effect[key];
   }
   if (effect.flags && Object.keys(effect.flags).length) out.flags = effect.flags;
-  // The schema requires `value` on every change row, so rows keep their blanks.
+  // The schema requires `value` on every change row, even an empty one, but
+  // types `priority` as string or integer, so a null key goes.
   const { changes, ...rest } = out;
   const lean = /** @type {Record<string, unknown>} */ (leanElements(rest));
-  if (Array.isArray(changes)) lean.changes = changes.map(({ _id, ...row }) => row);
+  if (Array.isArray(changes)) {
+    lean.changes = changes.map((row) =>
+      Object.fromEntries(Object.entries(row).filter(([k, v]) => k !== '_id' && (v !== null || k === 'value'))),
+    );
+  }
   return lean;
 }
 
