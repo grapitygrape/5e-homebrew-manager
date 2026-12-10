@@ -36,6 +36,14 @@
  *   A feature that casts a spell keeps its own copy of that spell on the sheet.
  *   That copy is left alone here; instead the feature's Cast activity is
  *   pointed at the replacement once it lands, and dnd5e swaps the copy.
+ *
+ * RETYPING
+ *   Foundry can't change a pending item's type, so when the replacement is
+ *   another type (Plutonium makes 5etools Caltrops `loot`; a world may have
+ *   them as a `consumable`), the original is flagged and lands, then is
+ *   replaced the way Replace on the scan page does it, links and all. While
+ *   the bridge itself imports, that waits until the import is done with the
+ *   item, so a list send's price lands on the replacement (lib/retype.js).
  */
 
 import CONSTANTS from './constants.js';
@@ -49,9 +57,11 @@ import {
   replacesLabel,
   ruleKey,
 } from './lib/replacements.js';
+import { createRetypes } from './lib/retype.js';
 import {
   findReplacement,
   relinkOnImport,
+  replaceLanded,
   restoreReferences,
 } from './replace.js';
 
@@ -62,6 +72,9 @@ export const attempted = new Set();
 
 /** Swaps made before creation, waiting for their item to land on this client. */
 const landing = [];
+
+/** Swaps to a replacement of another type, made once the original lands (see RETYPING). */
+export const retypes = createRetypes();
 
 let cacheText = null;
 let cacheRules = [];
@@ -95,6 +108,12 @@ export function registerInterceptor() {
     if (userId !== game.user.id) return;
     const actor = item.parent;
     if (actor?.documentName !== 'Actor') return;
+    const retype = retypes.take(item.getFlag(FLAG, 'retype'));
+    if (retype) {
+      // The replacement gets this hook in turn, Cast activities and all.
+      retypes.landed(item.uuid, () => swapLanded(actor, item, retype));
+      return;
+    }
     const swap = takeLanded(actor, item);
     if (swap) void announceSwap(actor, item, swap);
 
@@ -164,13 +183,13 @@ async function swapBeforeCreate(item, data, options) {
   try {
     const replacement = await findReplacement(rule);
     const swapped = importSwapData(original, replacement.raw, rule, replacement.uuid);
-    if (!swapped)
-      throw new Error(
-        game.i18n.format('HM-BRIDGE.err-replacement-type', {
-          name: replacement.raw.name,
-          type: replacement.raw.type,
-        }),
-      );
+    if (!swapped) {
+      // Another type: let it land, then replace it (see RETYPING).
+      const token = retypes.mark({ original, rule, replacement });
+      item.updateSource({ flags: { [FLAG]: { retype: token } } });
+      foundry.utils.setProperty(data, `flags.${FLAG}.retype`, token);
+      return;
+    }
     // Every field, so nothing of the original's is left behind.
     const source = item.constructor.cleanData(swapped);
     delete source._id;
@@ -199,17 +218,44 @@ function takeLanded(actor, item) {
   return i < 0 ? null : landing.splice(i, 1)[0];
 }
 
-/** Relink the sheet to a swapped item and say what happened in chat. */
-async function announceSwap(actor, created, { original, rule, replacement }) {
+/**
+ * Replace an item that landed as its original because the replacement is
+ * another type (see RETYPING). Returns the item that stands: the replacement,
+ * or the original when the swap fails.
+ */
+async function swapLanded(actor, item, { original, rule, replacement }) {
+  try {
+    const { created, restore } = await replaceLanded(item, rule, replacement);
+    await announceSwap(actor, created, { original, rule, replacement, restore });
+    return created;
+  } catch (err) {
+    console.warn(`${FLAG} | could not swap ${original.name}`, err);
+    ui.notifications.warn(
+      game.i18n.format('HM-BRIDGE.swap-failed', {
+        item: original.name,
+        error: err.message,
+      }),
+    );
+    return item;
+  }
+}
+
+/**
+ * Say in chat what was swapped. `restore` is what Allow undoes; without it,
+ * links to the original on the sheet are pointed at the replacement first.
+ */
+async function announceSwap(actor, created, { original, rule, replacement, restore }) {
   // A level-up grant or an importer that set the id (see LEVEL-UP GRANTS).
   const keepId = !!original._id && created.id === original._id;
 
   // A biography or description linking the original follows it (see LINKS).
-  let restore = null;
-  try {
-    restore = await relinkOnImport(actor, rule, replacement);
-  } catch (err) {
-    console.warn(`${FLAG} | links to ${original.name} left as they were`, err);
+  if (restore === undefined) {
+    restore = null;
+    try {
+      restore = await relinkOnImport(actor, rule, replacement);
+    } catch (err) {
+      console.warn(`${FLAG} | links to ${original.name} left as they were`, err);
+    }
   }
 
   const text = game.i18n.format('HM-BRIDGE.chat-replaced', {

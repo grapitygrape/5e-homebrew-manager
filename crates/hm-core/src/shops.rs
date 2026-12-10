@@ -102,6 +102,8 @@ pub struct ShopSummary {
   pub name: String,
   pub count: usize,
   pub kind: ListKind,
+  /// Locked in the manager: it can be edited, not emptied or deleted.
+  pub locked: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -305,6 +307,11 @@ fn read_shop(path: &Path) -> Result<Map<String, Value>, String> {
   }
 }
 
+/// The DM locked it on the Lists page: it can be edited, but not emptied or deleted.
+fn is_locked(list: &Map<String, Value>) -> bool {
+  list.get("locked").and_then(Value::as_bool).unwrap_or(false)
+}
+
 fn display_name(shop: &Map<String, Value>, file: &str) -> String {
   text(&Value::Object(shop.clone()), "name").unwrap_or_else(|| file.trim_end_matches(".json").to_string())
 }
@@ -316,7 +323,7 @@ pub(crate) fn list_shops(dir: &Path) -> Vec<ShopSummary> {
     .filter_map(|file| {
       let shop = read_shop(&dir.join(&file)).ok()?;
       let count = shop.get("items").and_then(Value::as_array).map_or(0, Vec::len);
-      Some(ShopSummary { name: display_name(&shop, &file), file, count, kind: ListKind::of(&shop) })
+      Some(ShopSummary { name: display_name(&shop, &file), file, count, kind: ListKind::of(&shop), locked: is_locked(&shop) })
     })
     .collect();
   out.sort_by_key(|s| s.name.to_lowercase());
@@ -390,6 +397,130 @@ pub(crate) fn add_to_shop(
   let body = serde_json::to_string_pretty(&Value::Object(shop.clone())).map_err(|e| e.to_string())? + "\n";
   fs::write(&path, body).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
   Ok(Added { name: display_name(&shop, &file), file, added, count })
+}
+
+// --- sync with the site's saved lists ----------------------------------------------
+
+/// A list's revision: a hash of the file as read (FNV-1a), so a sync can tell
+/// whether the file changed since it read it.
+fn revision(raw: &str) -> String {
+  let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+  for b in raw.bytes() {
+    h ^= u64::from(b);
+    h = h.wrapping_mul(0x0100_0000_01b3);
+  }
+  format!("{h:016x}")
+}
+
+/// `clean_entry`, keeping the DM's `cost` and `as`, which a sync carries back as they were.
+fn clean_synced(raw: &Value, kind: ListKind) -> Result<Map<String, Value>, Skip> {
+  let mut out = clean_entry(raw, kind)?;
+  if kind == ListKind::Items {
+    if let Some(cost) = raw.get("cost").filter(|v| v.as_f64().is_some_and(|c| c.is_finite() && c >= 0.0)) {
+      out.insert("cost".into(), cost.clone());
+    }
+    let is_spell = out.get("page").and_then(Value::as_str) == Some(SPELLS_PAGE);
+    if let Some(a) = raw.get("as").and_then(Value::as_str).filter(|a| is_spell && matches!(*a, "scroll" | "spell")) {
+      out.insert("as".into(), json!(a));
+    }
+  }
+  Ok(out)
+}
+
+/// Every list of `kind`, whole, with its revision. Tables have no site page.
+pub(crate) fn lists_for_sync(dir: &Path, kind: &str) -> Result<Vec<Value>, String> {
+  let kind = ListKind::parse(kind).filter(|k| *k != ListKind::Table).ok_or_else(|| format!("The site has no {kind} lists."))?;
+  let mut out = Vec::new();
+  for file in shop_files(dir) {
+    let Ok(raw) = fs::read_to_string(dir.join(&file)) else { continue };
+    let Ok(Value::Object(list)) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) else { continue };
+    if ListKind::of(&list) != kind {
+      continue;
+    }
+    out.push(json!({
+      "file": file,
+      "name": display_name(&list, &file),
+      "kind": kind.id(),
+      "items": list.get("items").cloned().unwrap_or_else(|| json!([])),
+      "site": list.get("site").cloned().unwrap_or(Value::Null),
+      "locked": is_locked(&list),
+      "rev": revision(&raw),
+    }));
+  }
+  Ok(out)
+}
+
+/// One list written by a sync: `file` with the `rev` it was read at, or a new list.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncWrite {
+  pub file: Option<String>,
+  pub rev: Option<String>,
+  pub name: Option<String>,
+  pub kind: Option<String>,
+  /// The whole list's entries; absent only links the list.
+  pub items: Option<Vec<Value>>,
+  pub save_id: String,
+}
+
+/// Write what a sync decided, refusing a file changed since it was read.
+/// Returns the file and its new revision.
+pub(crate) fn write_synced(dir: &Path, w: &SyncWrite) -> Result<Value, String> {
+  let save_id = w.save_id.trim();
+  if save_id.is_empty() {
+    return Err("A synced list needs the site's save id.".into());
+  }
+  if w.items.as_ref().is_some_and(|items| items.len() > MAX_ENTRIES) {
+    return Err("Too many entries at once.".into());
+  }
+  let _guard = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+
+  let (file, mut list) = match &w.file {
+    Some(file) => {
+      if !is_shop_file_name(file) {
+        return Err(format!("Not a list file name: {file}"));
+      }
+      let raw = fs::read_to_string(dir.join(file)).map_err(|e| format!("Could not read {file}: {e}"))?;
+      if w.rev.as_deref() != Some(revision(&raw).as_str()) {
+        return Err(format!("{file} changed in the manager during the sync. It syncs again next time."));
+      }
+      (file.clone(), read_shop(&dir.join(file))?)
+    }
+    None => {
+      let name = w.name.as_deref().map(str::trim).filter(|n| !n.is_empty()).ok_or("A new list needs a name.")?;
+      let kind = w.kind.as_deref().and_then(ListKind::parse).ok_or("A new list needs a kind.")?;
+      let mut list = Map::new();
+      list.insert("kind".into(), json!(kind.id()));
+      (new_file_name(name, &shop_files(dir)), list)
+    }
+  };
+
+  let kind = ListKind::of(&list);
+  if let Some(name) = w.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+    list.insert("name".into(), json!(name));
+  }
+  if let Some(items) = &w.items {
+    let cleaned: Vec<Value> = items.iter().filter_map(|e| clean_synced(e, kind).ok()).map(Value::Object).collect();
+    if cleaned.is_empty() && is_locked(&list) {
+      return Err(format!("“{}” is locked in the manager, so it can't be emptied.", display_name(&list, &file)));
+    }
+    list.insert("sources".into(), json!(sources(&cleaned)));
+    list.insert("items".into(), Value::Array(cleaned));
+  }
+  let mut site = list.get("site").and_then(Value::as_object).cloned().unwrap_or_default();
+  site.insert("saveId".into(), json!(save_id));
+  list.insert("site".into(), Value::Object(site));
+  list.insert("fileType".into(), json!(kind.file_type()));
+  list.insert("kind".into(), json!(kind.id()));
+
+  fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+  let path = dir.join(&file);
+  if path.exists() {
+    let _ = fs::copy(&path, dir.join(format!("{file}.bak")));
+  }
+  let body = serde_json::to_string_pretty(&Value::Object(list)).map_err(|e| e.to_string())? + "\n";
+  fs::write(&path, &body).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+  Ok(json!({ "file": file, "rev": revision(&body) }))
 }
 
 #[cfg(test)]
@@ -500,8 +631,8 @@ mod tests {
     assert_eq!(
       list_shops(&dir),
       vec![
-        ShopSummary { file: "a.json".into(), name: "a".into(), count: 0, kind: ListKind::Items },
-        ShopSummary { file: "b.json".into(), name: "Zed's".into(), count: 2, kind: ListKind::Creatures },
+        ShopSummary { file: "a.json".into(), name: "a".into(), count: 0, kind: ListKind::Items, locked: false },
+        ShopSummary { file: "b.json".into(), name: "Zed's".into(), count: 2, kind: ListKind::Creatures, locked: false },
       ]
     );
     assert_eq!(json!(list_shops(&dir)[1])["kind"], "creatures");
@@ -603,5 +734,48 @@ mod tests {
     assert_eq!(of(json!({ "kind": "creatures" })), ListKind::Creatures);
     assert_eq!(of(json!({ "fileType": "hbm-table" })), ListKind::Table);
     assert_eq!(of(json!({ "kind": "bogus", "fileType": "spells-sublist" })), ListKind::Spells);
+  }
+
+  #[test]
+  fn a_sync_write_keeps_the_dms_choices_and_refuses_a_file_changed_since_it_was_read() {
+    let dir = temp_dir("shops-sync");
+    fs::write(dir.join("goods.json"), json!({ "name": "Goods", "keeper": "Bob", "items": [] }).to_string()).unwrap();
+    let rev = lists_for_sync(&dir, "items").unwrap()[0]["rev"].as_str().unwrap().to_string();
+    let items = vec![
+      json!({ "h": "rope_phb", "c": 2, "cost": 1 }),
+      json!({ "h": "light_phb", "page": "spells.html", "as": "scroll" }),
+    ];
+    let write = |rev: &str| SyncWrite {
+      file: Some("goods.json".into()),
+      rev: Some(rev.into()),
+      items: Some(items.clone()),
+      save_id: "abc".into(),
+      ..Default::default()
+    };
+    let new_rev = write_synced(&dir, &write(&rev)).unwrap()["rev"].as_str().unwrap().to_string();
+    let list = read(&dir, "goods.json");
+    assert_eq!(list["items"][0]["cost"], 1);
+    assert_eq!(list["items"][1]["as"], "scroll");
+    assert_eq!((list["site"]["saveId"].as_str(), list["keeper"].as_str()), (Some("abc"), Some("Bob")));
+    assert_eq!(lists_for_sync(&dir, "items").unwrap()[0]["rev"], new_rev.as_str());
+    assert!(write_synced(&dir, &write(&rev)).unwrap_err().contains("changed in the manager"));
+  }
+
+  #[test]
+  fn a_locked_list_takes_a_sync_edit_but_not_a_wipe() {
+    let dir = temp_dir("shops-locked");
+    let list = json!({ "name": "Goods", "locked": true, "items": [{ "h": "rope_phb", "c": 1 }] });
+    fs::write(dir.join("goods.json"), list.to_string()).unwrap();
+    let write = |items: Vec<Value>| SyncWrite {
+      file: Some("goods.json".into()),
+      rev: Some(lists_for_sync(&dir, "items").unwrap()[0]["rev"].as_str().unwrap().to_string()),
+      items: Some(items),
+      save_id: "abc".into(),
+      ..Default::default()
+    };
+    assert!(write_synced(&dir, &write(vec![])).unwrap_err().contains("can't be emptied"));
+    assert_eq!(read(&dir, "goods.json")["items"], list["items"]);
+    write_synced(&dir, &write(vec![json!({ "h": "torch_phb", "c": 2 })])).unwrap();
+    assert_eq!(read(&dir, "goods.json")["items"], json!([{ "h": "torch_phb", "c": 2 }]));
   }
 }

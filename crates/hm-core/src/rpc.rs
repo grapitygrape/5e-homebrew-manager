@@ -258,6 +258,8 @@ pub async fn dispatch(cmd: &str, args: Value, runtime: RpcRuntime) -> Result<Val
       res_val(crate::server::restart_local_server(args.port).await)
     }
     "take_site_blocklist_rules" => ok_val(crate::site_browser::take_site_blocklist_rules()),
+    "list_sync_key" => res_val(crate::list_sync::sync_key()),
+    "new_list_sync_key" => res_val(crate::list_sync::new_sync_key()),
 
     "git_version" => ok_val(crate::setup::git_version()),
     "node_version" => ok_val(crate::setup::node_version()),
