@@ -45,6 +45,7 @@
   import { cacheActivity } from '#lib/state/page-cache.svelte.ts';
   import { refreshSiteModules } from '#lib/state/site-modules.svelte.ts';
   import { startFoundryBridge } from '#lib/state/foundry.svelte.ts';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { startAppUpdates } from '#lib/state/app-update.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
 
@@ -147,14 +148,18 @@
           .finally(() => (ready = true));
       }
     });
-    // Single Foundry bridge polling loop: keeps every view's status fresh and
-    // auto-syncs mappings and Neptunium settings to newly connected worlds.
-    const stopBridge = startFoundryBridge();
+    void foundryEnabled.load();
     return () => {
       stopProbe();
-      stopBridge();
       stopUpdates?.();
     };
+  });
+
+  // Single Foundry bridge polling loop: keeps every view's status fresh and
+  // auto-syncs mappings and Neptunium settings to newly connected worlds.
+  // Stopped while Foundry integration is off.
+  $effect(() => {
+    if (foundryEnabled.on) return startFoundryBridge();
   });
 
   const matches = (href: string, pathname: string): boolean =>

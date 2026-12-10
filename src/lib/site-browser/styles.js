@@ -20,6 +20,12 @@ export const STYLES = `
     cursor: not-allowed;
   }
 
+  /* ── Site Browser - Foundry Off ─────────────────────────────────────────── */
+  /* Turned off in the manager while this page was open. */
+  html[data-hbm-foundry="disabled"] :is(${SEND_BUTTON}, ${SITE_CARD_SEND}, .hm-send-foundry) {
+    display: none;
+  }
+
   /* ── Site Browser - Send And Clear Buttons ──────────────────────────────── */
   .hm-list-actions {
     flex-shrink: 0;

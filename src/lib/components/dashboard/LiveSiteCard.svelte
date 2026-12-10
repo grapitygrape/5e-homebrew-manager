@@ -1,7 +1,8 @@
 <!--
   LiveSiteCard - the Dashboard's lead card: the published site and when it
   was last published, then the local preview and the Foundry worlds online
-  now. Open preview is the Dashboard's one primary action.
+  now (while Foundry integration is on). Open preview is the Dashboard's one
+  primary action.
 -->
 <script lang="ts">
   import { openExternalTarget, type LastDeployRun } from '#lib/api/index.ts';
@@ -10,6 +11,7 @@
     isFoundryUp,
     testFoundryConnection,
   } from '#lib/state/foundry.svelte.ts';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import type { ConnectionVerdict } from '#lib/engine/foundry/connection-test.ts';
   import StatusText from '#lib/ui/StatusText.svelte';
   import { dateOf } from '#lib/state/deploy-page.svelte.ts';
@@ -64,7 +66,8 @@
   // While no world is connected, keep checking which installs are running so
   // an up-but-unbridged one shows its lock without a test.
   $effect(() => {
-    if (!foundry.loaded || foundry.status.clients.length) return;
+    if (!foundryEnabled.on || !foundry.loaded || foundry.status.clients.length)
+      return;
     const urls = [...foundryUrls];
     let live = true;
     const check = () => {
@@ -184,6 +187,7 @@
       {/if}
     </div>
 
+    {#if foundryEnabled.on}
     <div class="live-site-sub">
       <h3>
         Foundry worlds
@@ -261,6 +265,7 @@
         {/each}
       {/if}
     </div>
+    {/if}
   </div>
 </section>
 
@@ -341,6 +346,11 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     border-block-start: 1px solid var(--border);
+  }
+
+  /* Alone when Foundry is off, the preview takes the whole row. */
+  .live-site-sub:only-child {
+    grid-column: 1 / -1;
   }
 
   .live-site-sub {

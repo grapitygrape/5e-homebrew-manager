@@ -600,6 +600,26 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
         },
       },
     },
+    '/api/settings/foundry-enabled': {
+      get: {
+        summary: 'Whether Foundry integration is on',
+        tags: ['Settings'],
+        responses: { '200': jsonResponse('{ enabled: boolean }') },
+      },
+      put: {
+        summary: 'Turn Foundry integration on or off',
+        tags: ['Settings'],
+        requestBody: jsonBody({
+          type: 'object',
+          properties: { enabled: { type: 'boolean' } },
+          required: ['enabled'],
+        }),
+        responses: {
+          '200': jsonResponse('{ enabled: boolean }'),
+          ...errorResponses,
+        },
+      },
+    },
     '/api/foundry/status': {
       get: {
         summary: 'Connected Foundry VTT worlds, allowlist, and bridge stats',

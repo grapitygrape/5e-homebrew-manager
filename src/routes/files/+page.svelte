@@ -34,6 +34,7 @@
   import type { PageProps } from './$types';
   import FoundryReportModal from '#lib/components/FoundryReportModal.svelte';
   import { FilesPage } from '#lib/state/files-page.svelte.ts';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import View from '#lib/ui/View.svelte';
@@ -90,6 +91,7 @@
   <div class="path-bar">
     Folder: <code>{data.homebrew.path || '—'}</code>
 
+    {#if foundryEnabled.on}
     <span
       class="bridge"
       class:live={bridge.connected}
@@ -127,6 +129,7 @@
             >{c.world}</option
           >{/each}
       </SelectInput>
+    {/if}
     {/if}
 
     <a href="/settings" class="change">Change</a>

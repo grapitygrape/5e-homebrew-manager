@@ -23,6 +23,7 @@
   import type { DeployPage } from '#lib/state/deploy-page.svelte.ts';
   import { RELEASE_BRIDGE_MANIFEST_URL } from '#lib/services/bridge-deploy.ts';
   import RunLog from './RunLog.svelte';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
 
   let { page }: { page: DeployPage } = $props();
 
@@ -165,6 +166,7 @@
     </Button>
   </RowCard>
 
+  {#if foundryEnabled.on}
   <RowCard error={!!page.bridgeLoadError}>
     <div class="option-text">
       <h3>
@@ -237,6 +239,7 @@
       </Button>
     {/if}
   </RowCard>
+  {/if}
 
   {#each page.scripts as script (script.id)}
     <RowCard>

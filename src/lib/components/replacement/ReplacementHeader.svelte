@@ -7,6 +7,7 @@
   import StatusText from '#lib/ui/StatusText.svelte';
   import { enforcementStatus } from '#lib/engine/foundry/replacements.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { doc, suggestions } from '#lib/state/supersessions.svelte.ts';
   import {
     WARNINGS_FILTER,
@@ -48,16 +49,18 @@
         title="Scan sources for &quot;Replaces:&quot; markers, and list what isn't mapped yet"
         onclick={page.rescan}>{page.scanning ? 'Scanning.' : 'Rescan'}</Button
       >
-      <Button
-        data-action="scan-foundry"
-        disabled={!canScanFoundry}
-        title={canScanFoundry
-          ? 'Look through a connected Foundry world for content these mappings replace'
-          : !foundry.loaded
-            ? 'Checking for a Foundry world on the bridge.'
-            : 'No Foundry world is connected to the bridge - open a world with the bridge module enabled.'}
-        onclick={() => (page.scanningFoundry = true)}>Scan Foundry</Button
-      >
+      {#if foundryEnabled.on}
+        <Button
+          data-action="scan-foundry"
+          disabled={!canScanFoundry}
+          title={canScanFoundry
+            ? 'Look through a connected Foundry world for content these mappings replace'
+            : !foundry.loaded
+              ? 'Checking for a Foundry world on the bridge.'
+              : 'No Foundry world is connected to the bridge - open a world with the bridge module enabled.'}
+          onclick={() => (page.scanningFoundry = true)}>Scan Foundry</Button
+        >
+      {/if}
       {#if suggestions.duplicates}
         <Button
           title="Homebrew that shares a name with official content and isn't mapped yet"
@@ -124,7 +127,7 @@
           >unsaved changes</StatusText
         >{/if}
     </p>
-    {#each foundry.status.clients as world (world.clientId)}
+    {#each foundryEnabled.on ? foundry.status.clients : [] as world (world.clientId)}
       {@const report = enforcementStatus(world)}
       <p class="meta">
         <StatusText variant={report.variant}>{report.text}</StatusText>
