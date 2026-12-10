@@ -357,7 +357,13 @@ export function compareFacts(file: Facts, foundry: Facts, type: string): FactRow
 
     const row: FactRow = { fact, file: show(f), foundry: foundryText, status };
     const take = TAKES[fact];
-    if (take && status !== 'same' && status !== 'noEquivalent') row.take = take;
+    // A fix made in Foundry can sit where no fact shows it (effects, targets),
+    // so a copy's activities can always be taken.
+    const always = fact === 'activities' && !!foundry.activities?.length;
+    // Art or a system value Foundry lacks would only blank the file's.
+    const blanks = status === 'missing' && take !== 'activities';
+    if (take && (always || (status !== 'same' && status !== 'noEquivalent' && !blanks)))
+      row.take = take;
     rows.push(row);
   }
 

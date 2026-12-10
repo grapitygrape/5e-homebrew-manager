@@ -241,7 +241,20 @@ describe('compareFacts', () => {
     const rows = compareFacts(f, { ...f }, 'spell');
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((r) => r.status === 'same')).toBe(true);
-    expect(rows.some((r) => 'take' in r)).toBe(false);
+    // Activities alike in type can still differ in effects, so they stay takeable.
+    expect(rows.filter((r) => 'take' in r).map((r) => r.fact)).toEqual(['activities']);
+  });
+
+  it("offers no take for art or uses Foundry doesn't have", () => {
+    const rows = compareFacts(
+      facts({ img: 'icons/magic/fire.webp', uses: '3/lr' }),
+      facts({ img: '' }),
+      'item',
+    );
+    expect(row(rows, 'img')).toMatchObject({ status: 'missing' });
+    expect(row(rows, 'img')).not.toHaveProperty('take');
+    expect(row(rows, 'uses')).toMatchObject({ status: 'missing' });
+    expect(row(rows, 'uses')).not.toHaveProperty('take');
   });
 
   it('orders rows by kind', () => {
