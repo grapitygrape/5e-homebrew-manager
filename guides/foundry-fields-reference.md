@@ -43,7 +43,8 @@ Write only what differs from dnd5e's blank activity of that type. Plutonium (thr
 - **No `_id` and no `sort`.** An activity gets its id from Plutonium. Use [`foundryId`](#links-between-activities-and-effects) only when something points at the activity.
 - **`type` is always kept.**
 - **Objects are compared key by key.** Only the keys that differ are written.
-- **Arrays and plain values are kept whole when they differ.** A damage part keeps all its fields, because half an array would mean something else.
+- **Arrays and plain values are kept whole when they differ.** A damage part is written in full, because half an array would mean something else.
+- **Array elements lose their `_id` and their empty values.** Inside each element (a damage part, a summon profile, an effect `changes` row), Merge drops `_id` and any value that is `""`, `null`, `[]` or `{}`, at every depth. `false` and `0` stay. An element that empties out stays as `{}`, since an empty summon profile still means one profile. Plutonium fills dnd5e's defaults back in. Arrays of plain values, such as `save.ability`, are left alone, and so are the `effects` links on an activity.
 - **Inherited blocks are dropped.** `activation`, `duration`, `range` and `target` with `override: false` just repeat the item's, so they're left out. With `override: true` they are kept.
 - **Empty `flags` are dropped.**
 
@@ -224,7 +225,7 @@ A save activity applies an effect, and the two are linked by the same `foundryId
 
 ### Example 3: A summon with an `@creature` profile
 
-A summon activity names the creature with a tag, not a UUID. The creature has to exist in the world, so import `Ember Hound` from your homebrew first, as `foundryAdvice` tells the importer.
+A summon activity names the creature with a tag, not a UUID. A profile taken from Foundry has lost its `_id` and blank fields, so it looks like this. The creature has to exist in the world, so import `Ember Hound` from your homebrew first, as `foundryAdvice` tells the importer.
 
 ```json
 {
@@ -262,8 +263,6 @@ A summon activity names the creature with a tag, not a UUID. The creature has to
   "foundryAdvice": "Import the Ember Hound creature before casting; the summon profile finds it by name and source."
 }
 ```
-
-A summon taken from Foundry arrives with each profile's `_id` and blank fields (`cr`, `types`, `level`). The schema allows only `name`, `types`, `movement`, `sizes`, `count`, `level` and `uuid` (or `cr`) on a profile, so **Validate** flags the extras. Delete them, as in the example.
 
 ### Example 4: A weapon with `foundrySystem` overrides
 
@@ -305,6 +304,6 @@ Only the paths that differ are overridden. The rest of the item comes from the e
 3. **Find copies.** Pick the copy that has your changes. Each fact gets a row: same, differs, only in the text, only in Foundry, and so on.
 4. Tick what to take: the art, the activities, or any of the four `foundrySystem` paths above.
 5. **Merge into entry.** The entry's text changes in the editor as one undoable change, and Validate runs. If something can't be taken (art outside `icons/` and `systems/dnd5e/`, or an activity that points at a world-only document), the pane says why and writes nothing for it.
-6. Review the changes, trim what you don't need (a summon profile, for one), and **Save**. Saving is a separate step.
+6. Review the changes and **Save**. Saving is a separate step.
 
 Merge only goes from Foundry to the file. It never writes to Foundry, and it never brings back prose: the description stays whatever the entry says.
