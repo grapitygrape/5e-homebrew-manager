@@ -302,6 +302,7 @@ describe('readTargetDocs', () => {
       hash: 'rope_xphb',
       type: 'loot',
       quantity: 2,
+      level: null,
       price: 1,
       container: null,
       customHashId: null,

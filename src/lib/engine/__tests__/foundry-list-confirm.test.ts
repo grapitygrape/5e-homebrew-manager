@@ -29,6 +29,11 @@ describe('sendConfirm', () => {
     expect(sendConfirm(removing(), 'add', target('character'))).toBeNull();
   });
 
+  it('asks about a roll table only when it already has results to lose', () => {
+    expect(sendConfirm(removing(), 'replace', target('rolltable', 'Weather'))).toBeNull();
+    expect(sendConfirm(removing('Hail'), 'replace', target('rolltable', 'Weather'))).toContain('Hail');
+  });
+
   it('names every removal on a sheet', () => {
     const text = sendConfirm(removing('Rope', 'Torch'), 'replace', target('character'));
     expect(text).toContain('Rope, Torch');

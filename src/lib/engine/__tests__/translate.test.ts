@@ -145,6 +145,30 @@ describe('renderEntry', () => {
     expect(html).toContain('<th>d6</th>');
     expect(html).toContain('<td>Nothing</td>');
   });
+  it('runs named entries into their text from depth 2, as upstream does', () => {
+    const entry = {
+      type: 'entries',
+      name: 'At Higher Levels',
+      entries: ['More.'],
+    };
+    expect(renderEntry(entry, 2)).toContain(
+      '<p><strong class="entry-title-inline">At Higher Levels.</strong> More.</p>',
+    );
+    expect(renderEntry(entry)).toContain(
+      '<h5 class="entry-title">At Higher Levels</h5>',
+    );
+  });
+  it('shows exact and zero-padded roll cells', () => {
+    const html = renderEntry({
+      type: 'table',
+      rows: [
+        [{ type: 'cell', roll: { exact: 1 } }, 'One'],
+        [{ type: 'cell', roll: { min: 1, max: 4, pad: true } }, 'Low'],
+      ],
+    });
+    expect(html).toContain('<strong>1</strong>');
+    expect(html).toContain('<strong>01-04</strong>');
+  });
 });
 
 describe('translateEntity', () => {

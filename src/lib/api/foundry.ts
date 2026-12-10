@@ -25,6 +25,7 @@ import { radioactive } from '#lib/state/radioactive.svelte.ts';
 import type {
   BridgeClientInfo,
   BridgeResult,
+  ListReadDoc,
   ListSendMode,
   ListSendPlan,
   ListTarget,
@@ -35,6 +36,7 @@ import type {
   WorldBlocklistRule,
 } from '#lib/engine/foundry/types.ts';
 import type { ListKind, ShopFile } from '#lib/engine/shop-list.ts';
+import { tableForFoundry } from '#lib/engine/foundry/list-send.ts';
 
 export type { CheckResponse };
 
@@ -179,10 +181,10 @@ export const sendImporterName = (
     'Foundry could not take the importer name.',
   );
 
-/** Where a list of `kind` could go in a world. */
+/** Where a list of `kind` could go in a world; with no kind, everywhere one could be read from. */
 export const getListTargets = async (
   clientId: string,
-  kind: ListKind,
+  kind?: ListKind,
 ): Promise<ListTarget[]> =>
   (
     await runBridgeCommand(
@@ -208,11 +210,18 @@ export const sendListToFoundry = async (
   dryRun: boolean,
   importTo?: string,
 ): Promise<ListSendResult> => {
+  const sent = list.kind === 'table' ? tableForFoundry(list) : list;
   const result = await runBridgeCommand(
     clientId,
     {
       action: 'listSend',
-      list: { file, name: list.name, kind: list.kind, items: list.items },
+      list: {
+        file,
+        name: sent.name,
+        kind: sent.kind,
+        items: sent.items,
+        ...(typeof sent.formula === 'string' && { formula: sent.formula }),
+      },
       targetUuid,
       mode,
       dryRun,
@@ -225,4 +234,18 @@ export const sendListToFoundry = async (
     sent: result.sent,
     failed: result.failed,
   };
+};
+
+/** What in a Foundry document can become list entries, and the document's name. */
+export const readFromFoundry = async (
+  clientId: string,
+  uuid: string,
+  kind?: ListKind,
+): Promise<{ name: string; documents: ListReadDoc[] }> => {
+  const result = await runBridgeCommand(
+    clientId,
+    { action: 'listRead', uuid, kind },
+    'Foundry could not read that.',
+  );
+  return { name: result.name ?? '', documents: result.documents ?? [] };
 };

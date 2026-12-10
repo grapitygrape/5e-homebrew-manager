@@ -18,6 +18,7 @@ import { registerInterceptor } from './intercept.js';
 import { warmReplacements } from './replace.js';
 import { registerBanner } from './banner.js';
 import { registerCharacterScan } from './character-scan.js';
+import { registerSpellPages } from './list-send.js';
 
 Hooks.once('init', () => {
   registerSettings();
@@ -29,6 +30,8 @@ Hooks.once('ready', async () => {
   // Every client enforces the rules; only the GM talks to the manager.
   registerInterceptor();
   registerBanner();
+  // Every client, so players see the bridge's spell lists too.
+  registerSpellPages();
 
   // The name index is built from data that changes underneath us — a new
   // compendium import, an item edited in the world. These hooks fire for

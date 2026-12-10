@@ -212,15 +212,17 @@ const KIND_ORDER = [
  * kind and then name. A locked compendium is offered but blocked, so it's
  * clear why it can't be picked.
  * @param {{ uuid: string, name: string, kind: string, docType: string, folder: string, locked: boolean }[]} candidates
- * @param {ListKind} kind
+ * @param {ListKind|null} kind null for Import from Foundry: every source, none blocked
  * @returns {import('../../../src/lib/engine/foundry/types.ts').ListTarget[]}
  */
 export function buildListTargets(candidates, kind) {
   return candidates
-    .filter((c) => canListReceive(kind, c.kind, c.docType))
+    .filter((c) => !kind || canListReceive(kind, c.kind, c.docType))
     .map((c) => {
-      const target = { ...c, blocked: c.locked };
-      if (c.locked) target.reason = 'This compendium is locked. Unlock it in Foundry first.';
+      // With no kind the picker is for reading, which a locked compendium allows.
+      const blocked = Boolean(kind) && c.locked;
+      const target = { ...c, blocked };
+      if (blocked) target.reason = 'This compendium is locked. Unlock it in Foundry first.';
       return target;
     })
     .sort(
@@ -272,9 +274,13 @@ export function readTargetDocs(raw, { kind, container = null, currencies }) {
         hash: flags.hash ?? null,
         type: data.type ?? '',
         quantity: data.system?.quantity ?? null,
+        level: data.system?.level ?? null,
         price: priceInGp(data.system?.price, currencies),
         container: data.system?.container ?? null,
         customHashId: data.flags?.[BRIDGE_ID]?.customHashId ?? null,
+        // A table result's roll, and the document a result points at.
+        ...(data.range && { range: data.range, weight: data.weight }),
+        ...(data.documentUuid && { documentUuid: data.documentUuid }),
       };
     });
 }
