@@ -143,7 +143,9 @@ never comes back.
    year); the app finds each by 5etools' `srd` / `srd52` marks
    (`engine/foundry/srd.ts`, `POST /api/foundry/srd` in browser mode), so
    SRD "Arcane Hand" becomes `@spell[Bigby's Hand|PHB]`, and sends
-   `dehydrate` again with those `tags`.
+   `dehydrate` again with those `tags`. An activity's activation, duration,
+   range and target are left out as inherited only when the item has them (a
+   spell; a weapon's range), as dnd5e's `canOverride`; a feat's stay (1.12.2).
 4. The merge changes that entry's text in the editor as one undoable change
    and Validate runs. Saving is a separate step.
 
