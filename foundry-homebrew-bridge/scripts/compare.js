@@ -42,10 +42,33 @@ function importTag(obj) {
   return { source, hash, page };
 }
 
-/** @param {object} match a search match @returns {import('../../src/lib/engine/foundry/types.ts').CopyWhere} */
-function whereOf(match) {
-  if (match.pack === 'world') return { kind: 'world', label: game.i18n.localize('HM-BRIDGE.world-items') };
-  return { kind: 'compendium', label: match.packLabel };
+/** `Spells / Level 1` for a document or actor in folders, else undefined. */
+function folderPath(doc) {
+  const names = [];
+  for (let f = doc?.folder; f && names.length < 10; f = f.folder) names.unshift(f.name);
+  return names.length ? names.join(' / ') : undefined;
+}
+
+/** The module, system or world a compendium belongs to, so a reader can tell two "Spells" packs apart. */
+function packageOf(packId) {
+  const meta = game.packs.get(packId)?.metadata;
+  if (!meta?.packageName) return undefined;
+  const { packageName: id, packageType: type } = meta;
+  const title =
+    type === 'module' ? game.modules.get(id)?.title : type === 'system' ? game.system?.title : game.world?.title;
+  return { id, title: title ?? id };
+}
+
+/**
+ * @param {object} match a search match
+ * @param {object} [doc] the document, for its folder
+ * @returns {import('../../src/lib/engine/foundry/types.ts').CopyWhere}
+ */
+function whereOf(match, doc) {
+  const folder = folderPath(doc);
+  if (match.pack === 'world')
+    return { kind: 'world', label: game.i18n.localize('HM-BRIDGE.world-items'), folder };
+  return { kind: 'compendium', label: match.packLabel, folder, package: packageOf(match.pack) };
 }
 
 /** @param {unknown} err */
@@ -57,7 +80,8 @@ const message = (err) => (err instanceof Error ? err.message : String(err));
  * @returns {Promise<{ copies: object[], failures: object[] }>} CopyMatch[] and CopyFailure[]
  */
 export async function runCopies({ candidate }) {
-  const { results } = await runQuery({ candidates: [candidate], options: queryOptions() });
+  // A copy has the entry's name; a fuzzy "Wild Shape" for "Wild Charge" is another thing.
+  const { results } = await runQuery({ candidates: [candidate], options: { ...queryOptions(), fuzzy: false } });
   const copies = [];
   const failures = [];
 
@@ -68,7 +92,7 @@ export async function runCopies({ candidate }) {
       const obj = doc.toObject();
       copies.push({
         ...match,
-        where: whereOf(match),
+        where: whereOf(match, doc),
         importTag: importTag(obj),
         facts: factsFromFoundry(obj),
       });
@@ -84,7 +108,12 @@ export async function runCopies({ candidate }) {
     for (const item of actor.items) {
       if (normalizeName(item.name) !== wanted) continue;
       if (expect.length && !expect.includes(item.type)) continue;
-      const where = { kind: 'actor', label: actor.name, actor: { name: actor.name, type: actor.type } };
+      const where = {
+        kind: 'actor',
+        label: actor.name,
+        actor: { name: actor.name, type: actor.type },
+        folder: folderPath(actor),
+      };
       try {
         const doc = await fromUuid(item.uuid);
         if (!doc) continue;
@@ -162,5 +191,7 @@ export async function runDehydrate({ uuid, system }) {
     ...dehydrateCopy({ activities: obj.system?.activities, effects: obj.effects, blanks, tags }),
     img: obj.img ?? '',
     system: picked,
+    // Whole, for showing: the sparse form leaves out what equals dnd5e's defaults.
+    raw: { activities: activityList(obj.system?.activities), effects: obj.effects ?? [] },
   };
 }

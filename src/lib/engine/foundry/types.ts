@@ -613,6 +613,8 @@ export interface DehydratedCopy {
   blocked: { activity: string; reason: string }[]; // non-empty → activities can't be taken
   system: Partial<Record<SystemPath, unknown>>; // raw values for the picks
   droppedImages?: number; // activity and effect art left out as not portable; absent before module 1.11.1
+  /** The copy's activities and effects whole, for showing; absent before module 1.12.0. */
+  raw?: { activities: Obj[]; effects: Obj[] };
 }
 
 /** What taking a row from Foundry would write into the entry. */
@@ -632,6 +634,10 @@ export interface CopyWhere {
   kind: 'compendium' | 'world' | 'actor';
   label: string;
   actor?: { name: string; type: string };
+  /** Folder path, `Spells / Level 1`; absent at the top level and before module 1.12.0. */
+  folder?: string;
+  /** The module, system or world a compendium belongs to; absent before module 1.12.0. */
+  package?: { id: string; title: string };
 }
 
 /** A Foundry document set beside a homebrew entry, with its facts read. */

@@ -37,7 +37,7 @@ const sortedUnique = (values) => [...new Set(values)].sort();
  * @param {any} part dnd5e DamageData
  * @returns {string | undefined}
  */
-function partFormula(part) {
+export function partFormula(part) {
   if (!part) return undefined;
   if (part.custom?.enabled) {
     return isSet(part.custom.formula) ? normalizeFormula(part.custom.formula) : undefined;
