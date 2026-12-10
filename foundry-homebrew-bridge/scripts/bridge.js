@@ -35,6 +35,7 @@ import { runReplace, storeRules } from './replace.js';
 import { listTargets, runSend } from './send.js';
 import { findListTargets, runListSend } from './list-send.js';
 import { runListRead } from './list-read.js';
+import { runCopies, runDehydrate } from './compare.js';
 import { storeBlocklist } from './blocklist.js';
 import { storeNeptuniumSettings } from './neptunium-settings.js';
 import { cleanName, renameImporter } from './lib/importer-name.js';
@@ -60,7 +61,7 @@ import {
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
-const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate'];
+const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'compare'];
 
 const listeners = new Set();
 
@@ -452,6 +453,10 @@ async function handleCommand(conn, command) {
       payload = { requestId: command.requestId, ok: true, ...(await runListRead(command)) };
     } else if (command.action === 'listSend') {
       payload = { requestId: command.requestId, ok: true, ...(await runListSend(command)) };
+    } else if (command.action === 'copies') {
+      payload = { requestId: command.requestId, ok: true, copies: await runCopies(command) };
+    } else if (command.action === 'dehydrate') {
+      payload = { requestId: command.requestId, ok: true, dehydrated: await runDehydrate(command) };
     } else if (command.action === 'name') {
       payload = { requestId: command.requestId, ok: true, ...setImporterName(command.name) };
     } else {

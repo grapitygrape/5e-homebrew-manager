@@ -562,10 +562,12 @@ pub async fn foundry_command(client_id: String, command: Value) -> Result<Value,
   request(&client_id, "command", command, timeout).await
 }
 
-/// A scan walks every actor in the world; opening a sheet is instant.
+/// A scan walks every actor in the world, and copies searches the packs and then the actors;
+/// opening a sheet is instant.
 fn command_timeout(action: Option<&str>) -> u64 {
   match action {
     Some("scan") => ASK_TIMEOUT_SECS,
+    Some("copies") => ASK_TIMEOUT_SECS,
     Some("send") => SEND_TIMEOUT_SECS,
     Some("listSend") => LIST_SEND_TIMEOUT_SECS,
     Some("ping") => PING_TIMEOUT_SECS,
@@ -643,6 +645,11 @@ mod tests {
     assert_eq!(command_timeout(Some("open")), COMMAND_TIMEOUT_SECS);
     assert!(SEND_TIMEOUT_SECS > ASK_TIMEOUT_SECS);
     assert!(command_timeout(Some("listSend")) > SEND_TIMEOUT_SECS);
+  }
+
+  #[test]
+  fn copies_waits_as_long_as_a_query() {
+    assert_eq!(command_timeout(Some("copies")), ASK_TIMEOUT_SECS);
   }
 
   #[test]
