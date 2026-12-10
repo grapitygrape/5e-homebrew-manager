@@ -1,7 +1,7 @@
 {
   "from": "5etools-rebuild",
   "version": "0.1.0",
-  "commit": "d54a693-dirty",
+  "commit": "d672e5c",
   "files": {
     "core/doc.ts": "3372c1c6d9401c0d",
     "core/entries.ts": "2be2921590046e6c",
@@ -23,7 +23,7 @@
     "spell/index.ts": "04bbeabd0fd8f16d",
     "spell/markdown.ts": "a36119cbf2440f55",
     "spell/sources.ts": "39ead83869fcceb7",
-    "spell/spell.css": "607bd0cbc2157b5d",
+    "spell/spell.css": "f14299761e7cbced",
     "spell/text.ts": "08dc632341c9c2ee",
     "spell/view.ts": "9632ff99eba5c46d"
   }
