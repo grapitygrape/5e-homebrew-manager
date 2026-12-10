@@ -228,14 +228,22 @@ export async function bridgeDeployStatus(
     message: '',
   };
 
-  if (!repo || !data) {
-    status.message = !repo
-      ? 'The bundled bridge module was not found, so it cannot be deployed.'
-      : 'Set a data folder for this install to deploy the bridge module, or install it in Foundry from the manifest URL.';
+  if (!repo) {
+    status.message =
+      'The bundled bridge module was not found, so it cannot be deployed.';
     return status;
   }
 
   const sourceDir = await findModuleDir(resolveLocalDir(repo));
+  if (!data) {
+    // Still read the bundled version, so a manifest install can be compared
+    // with the version its world reports.
+    if (sourceDir)
+      status.sourceVersion = (await readModuleJson(sourceDir))?.version ?? null;
+    status.message =
+      'Set a data folder for this install to deploy the bridge module, or install it in Foundry from the manifest URL.';
+    return status;
+  }
   if (!sourceDir) {
     status.state = 'no-source';
     status.message = `No ${BRIDGE_MODULE_ID} module.json in ${repo}, or in a ${BRIDGE_MODULE_ID} folder inside it.`;

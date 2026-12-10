@@ -77,6 +77,8 @@ export const BRIDGE_FEATURES = {
   listSpellPages: 'listSpellPages',
   /** Sends a table list to a RollTable, new or existing (module 1.9.0); any list from 1.10.0. */
   listTables: 'listTables',
+  /** Makes a new folder, compendium, spell list or roll table on send, named by `newName` (module 1.10.0). */
+  listCreate: 'listCreate',
 } as const;
 
 /** Which Foundry document collection a homebrew type maps onto. */
@@ -382,6 +384,8 @@ export interface ListSendCommand {
    * directory when unset), or a spell list page's spells (left unlinked when unset).
    */
   importTo?: string;
+  /** The name for a target the send makes (`targetUuid` starting `new:`). */
+  newName?: string;
 }
 
 /** How an added entry arrives: as itself, as a spell scroll, or as a merchant's service. */
