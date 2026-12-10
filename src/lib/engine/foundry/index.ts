@@ -15,6 +15,7 @@ export {
   buildCandidates,
   candidateCounts,
 } from './candidates.ts';
+export { factsFromHomebrew, compareFacts, groupCopies } from './facts.ts';
 export {
   gapsFor,
   buildRow,
