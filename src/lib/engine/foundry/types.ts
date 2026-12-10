@@ -529,6 +529,31 @@ export interface RefusedOrigin {
   at: number;
 }
 
+/** One side of a comparison. Absent = that side doesn't say. */
+export interface Facts {
+  img?: string; // '' when placeholder
+  level?: number;
+  school?: string; // dnd5e key: 'evo'
+  activation?: string; // 'action:1', 'bonus:1', 'minute:10', 'special:1'
+  range?: string; // '30 ft', '1 mi', 'self', 'touch', 'spec', 'any'
+  duration?: string; // 'inst', 'perm', 'spec', '1 minute', '10 round'
+  concentration?: boolean;
+  damage: string[]; // normalized formulas carried by activities, sorted, unique
+  textDamage: string[]; // Foundry: inline-roll formulas in the description no activity carries
+  damageTypes: string[]; // sorted, unique
+  saves: string[]; // 'dex', sorted, unique
+  scales?: boolean; // spells of level >= 1 only
+  activities?: string[]; // activity types, sorted; file: undefined unless foundryActivities is set
+  properties: string[]; // dnd5e keys, sorted
+  unmapped: string[]; // file property codes with no dnd5e key
+  rarity?: string; // dnd5e key: 'veryRare'
+  attunement?: boolean;
+  magicalBonus?: number;
+  baseDamage?: string; // '1d8 slashing'
+  versatile?: string; // '1d10'
+  uses?: string; // '3/lr', from system.uses.max and the first recovery period
+}
+
 // --- report ------------------------------------------------------------------
 
 /** Which of the three checks came up empty on the best match. */

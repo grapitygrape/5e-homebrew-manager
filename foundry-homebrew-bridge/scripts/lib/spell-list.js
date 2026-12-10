@@ -6,8 +6,7 @@
  * `SpellListJournalPageData`). PURE; the Foundry calls are in ../list-send.js.
  */
 
-/** 5etools school letters → dnd5e school keys. */
-const SCHOOLS = { A: 'abj', C: 'con', D: 'div', E: 'enc', V: 'evo', I: 'ill', N: 'nec', T: 'trs' };
+import { SCHOOLS } from './vocab.js';
 
 /**
  * A page's spells as raw documents for `readTargetDocs`: a linked spell's id
