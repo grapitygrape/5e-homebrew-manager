@@ -102,6 +102,28 @@ describe('dehydrateCopy', () => {
     expect(out.droppedImages).toBe(2);
   });
 
+  it("drops an activity's spent uses and blocks a consumed item named by id", () => {
+    const out = run([
+      {
+        _id: 'a',
+        type: 'save',
+        name: 'Flurry',
+        uses: { spent: 1, max: '2' },
+        consumption: {
+          targets: [
+            { type: 'itemUses', target: 'kQ3xWv7bN0pLm2Rt', value: '1' },
+            { type: 'itemUses', target: '', value: '1' },
+            { type: 'attribute', target: 'resources.primary.value', value: '1' },
+          ],
+        },
+      },
+    ]);
+    expect(out.activities[0].uses).toEqual({ max: '2' });
+    expect(out.blocked).toEqual([
+      { activity: 'Flurry', reason: 'consumption.targets.0.target points at another item on its sheet' },
+    ]);
+  });
+
   it('keeps an activation block the activity overrides', () => {
     const out = run([{ _id: 'a', type: 'save', activation: { type: 'bonus', override: true } }]);
     expect(out.activities[0].activation).toEqual({ type: 'bonus', override: true });

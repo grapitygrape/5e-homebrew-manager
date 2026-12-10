@@ -163,6 +163,12 @@ describe('pullIntoEntity', () => {
     });
   });
 
+  it("leaves out the copy's spent uses", () => {
+    const uses = { max: '3', spent: 2, recovery: [{ period: 'lr', type: 'recoverAll' }] };
+    const r = pullIntoEntity({}, copy({ system: { uses } }), { ...picks, system: ['uses'] });
+    expect(r.entity.foundrySystem).toEqual({ uses: { max: '3', recovery: [{ period: 'lr', type: 'recoverAll' }] } });
+  });
+
   it('writes a top-level system path as is', () => {
     const r = pullIntoEntity(
       {},

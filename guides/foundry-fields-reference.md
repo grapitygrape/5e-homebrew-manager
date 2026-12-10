@@ -47,6 +47,7 @@ Write only what differs from dnd5e's blank activity of that type. Plutonium (thr
 - **Array elements lose their `_id` and their empty values.** Inside each element (a damage part or a summon profile, for example), Merge drops `_id` and any value that is `""`, `null`, `[]` or `{}`, at every depth. `false` and `0` stay. An element that empties out stays as `{}`, since an empty summon profile still means one profile. Plutonium fills dnd5e's defaults back in. Arrays of plain values, such as `save.ability`, are left alone, and so are the `effects` links on an activity.
 - **Inherited blocks are dropped.** `activation`, `duration`, `range` and `target` with `override: false` just repeat the item's, so they're left out. With `override: true` they are kept.
 - **Empty `flags` are dropped.**
+- **Spent uses are dropped.** `uses.spent` belongs to one character's sheet, so every import starts with full uses.
 - **A description keeps only its chat flavor.** `description.value` is the world's prose, so it's left out. A chat flavor is written as the dotted key `"description.chatFlavor"`, because the schema types `description` as a string.
 
 Nested objects and dotted keys both work, and dotted keys are common in the existing homebrew: `{ "activation.type": "bonus" }` is the same as `{ "activation": { "type": "bonus" } }`.
@@ -82,7 +83,7 @@ A world's UUIDs mean nothing in another world. So the file never holds one. Wher
 
 The pattern is `@tag[Name|Source]`, with the tag in lower case and then letters, as in `@creature`. (`_getHydratedActivity_mutGenericUuid`)
 
-These are the only two places a tag is read. A UUID anywhere else, such as a transform profile or an item rider, can't travel in a file.
+These are the only two places a tag is read. A UUID anywhere else, such as a transform profile or an item rider, can't travel in a file. Nor can a consumption target that names another item (`itemUses` or `material` with a `target`), because the `target` is that item's id on one sheet.
 
 When you merge from a Foundry copy, the module writes the tag for you if the document it points at came from a 5etools import (it has a source recorded by Plutonium). `@creature` is for actors, `@spell` for spells and `@item` for other items. If a document has no 5etools source, **Merge refuses to take the activities** and shows the activity's name and why, such as "summons a world actor". Nothing is written. Swap the reference in Foundry for the imported document, or write that activity by hand.
 
@@ -123,7 +124,7 @@ Merge can write four paths, as raw Foundry values:
 - `properties`: the item's property keys, such as `["mgc", "ver"]`
 - `damage.base`: a weapon's base damage
 - `damage.versatile`: a weapon's versatile damage
-- `uses`: an item's uses and how they recover
+- `uses`: an item's uses and how they recover, without the copy's spent uses
 
 Taking a path adds it under `foundrySystem`. Other keys already there stay. The values are what Foundry holds, so a damage part carries every field of dnd5e's damage model. Trim any you don't need.
 
