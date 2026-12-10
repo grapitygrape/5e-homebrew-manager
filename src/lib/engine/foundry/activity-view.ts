@@ -34,6 +34,9 @@ const ACTIVATION: Record<string, string> = {
   special: 'special',
 };
 
+/** Range units that mean nothing without a distance in front of them. */
+const DISTANCE_UNITS = new Set(['ft', 'mi', 'm', 'km']);
+
 const TYPE_LABEL: Record<string, string> = {
   attack: 'Attack',
   cast: 'Cast',
@@ -45,6 +48,7 @@ const TYPE_LABEL: Record<string, string> = {
   order: 'Order',
   save: 'Save',
   summon: 'Summon',
+  teleport: 'Teleport',
   transform: 'Transform',
   utility: 'Utility',
 };
@@ -83,7 +87,9 @@ function activation(a: Obj): string | undefined {
   const act = isObj(a.activation) ? a.activation : null;
   if (!act || !set(act.type)) return undefined;
   const label = ACTIVATION[String(act.type)] ?? String(act.type);
-  const value = set(act.value) ? `${act.value} ` : '';
+  // dnd5e reads an empty count as one; only "special" has no count.
+  const count = set(act.value) ? act.value : String(act.type) in ACTIVATION && act.type !== 'special' ? 1 : null;
+  const value = count === null ? '' : `${count} `;
   const condition = set(act.condition) ? `, ${act.condition}` : '';
   return `Activation: ${value}${label}${condition}`;
 }
@@ -91,8 +97,11 @@ function activation(a: Obj): string | undefined {
 function range(a: Obj): string | undefined {
   const r = isObj(a.range) ? a.range : null;
   if (!r) return undefined;
+  // A melee weapon keeps its distance in `reach`; a ranged one adds `long`.
+  const near = set(r.value) ? r.value : set(r.reach) ? r.reach : null;
+  const dist = near === null ? '' : set(r.long) && r.long !== near ? `${near}/${r.long} ` : `${near} `;
   const bits = [
-    set(r.units) ? `${set(r.value) ? `${r.value} ` : ''}${r.units}` : '',
+    set(r.units) && (dist || !DISTANCE_UNITS.has(String(r.units))) ? `${dist}${r.units}` : '',
     set(r.special) ? String(r.special) : '',
   ].filter(Boolean);
   return bits.length ? `Range: ${bits.join(', ')}` : undefined;
@@ -110,6 +119,28 @@ function target(a: Obj): string | undefined {
   return bits.length ? `Target: ${bits.join(', ')}` : undefined;
 }
 
+/** One consumption target in words, after dnd5e's consumption types. */
+function consumed(t: Obj): string {
+  const n = set(t.value) ? String(t.value) : '1';
+  const target = set(t.target) ? String(t.target) : '';
+  switch (t.type) {
+    case 'activityUses':
+      return `${n} of this activity's uses`;
+    case 'itemUses':
+      return target ? `${n} of another item's uses (${target})` : `${n} of the item's uses`;
+    case 'material':
+      return `${n} of another item (${target || 'not set'})`;
+    case 'hitDice':
+      return `${n} hit ${n === '1' ? 'die' : 'dice'}${target ? ` (${target})` : ''}`;
+    case 'spellSlots':
+      return `${n} spell slot${n === '1' ? '' : 's'}${target ? ` of level ${target}` : ''}`;
+    case 'attribute':
+      return `${n} from ${target || 'an attribute'}`;
+    default:
+      return [t.type, target, n].filter(Boolean).join(' ');
+  }
+}
+
 /** Effect names an activity applies, found by `foundryId` (side data) or `_id` (Foundry). */
 function applied(a: Obj, effects: Obj[]): string | undefined {
   const names = list(a.effects).map((ref) => {
@@ -121,7 +152,7 @@ function applied(a: Obj, effects: Obj[]): string | undefined {
 }
 
 /** One activity as a title and lines. `effects` names the effects it applies. */
-export function viewActivity(a: Obj, effects: Obj[] = []): ItemView {
+export function viewActivity(a: Obj, effects: Obj[] = [], names: Record<string, string> = {}): ItemView {
   const type = String(a.type ?? '');
   const lines: (string | undefined)[] = [activation(a), range(a), target(a)];
 
@@ -158,17 +189,20 @@ export function viewActivity(a: Obj, effects: Obj[] = []): ItemView {
   const uses = isObj(a.uses) ? formatUses(a.uses) : undefined;
   if (uses) lines.push(`Uses: ${uses}`);
   if (isObj(a.consumption)) {
-    const targets = list(a.consumption.targets).map((t) =>
-      [t.type, set(t.target) ? t.target : '', set(t.value) ? `×${t.value}` : ''].filter(Boolean).join(' '),
-    );
+    const targets = list(a.consumption.targets).map(consumed);
     if (targets.length) lines.push(`Consumes: ${targets.join(', ')}`);
   }
   // Summon and transform keep their profiles at the top of the activity.
+  const ref = (uuid: unknown) => {
+    const id = String(uuid);
+    const tag = /^@\w+\[([^|\]]+)\|([^\]]+)\]$/.exec(id);
+    return names[id] ?? (tag ? `${tag[1]} (${tag[2]})` : id);
+  };
   const profiles = list(a.profiles)
-    .map((p) => String(p.name || p.uuid || ''))
+    .map((p) => (set(p.name) ? String(p.name) : set(p.uuid) ? ref(p.uuid) : ''))
     .filter(Boolean);
   if (profiles.length) lines.push(`Profiles: ${profiles.join(', ')}`);
-  if (isObj(a.spell) && set(a.spell.uuid)) lines.push(`Casts: ${a.spell.uuid}`);
+  if (isObj(a.spell) && set(a.spell.uuid)) lines.push(`Casts: ${ref(a.spell.uuid)}`);
 
   const label = TYPE_LABEL[type] ?? (type || 'Activity');
   const name = set(a.name) && a.name !== label ? `: ${a.name}` : '';

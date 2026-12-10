@@ -81,8 +81,8 @@
       ? (session.detail.raw ?? { activities: session.detail.activities, effects: session.detail.effects })
       : null,
   );
-  const views = (side: { activities: Obj[]; effects: Obj[] }) => ({
-    activities: side.activities.map((a) => viewActivity(a, side.effects)),
+  const views = (side: { activities: Obj[]; effects: Obj[]; names?: Record<string, string> }) => ({
+    activities: side.activities.map((a) => viewActivity(a, side.effects, side.names)),
     effects: side.effects.map(viewEffect),
   });
   const picked = $derived(

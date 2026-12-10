@@ -125,7 +125,10 @@ never comes back.
    differs, missing in Foundry, only in the text, no Foundry equivalent, or
    Foundry only. A fact neither side states makes no row. Under the facts it
    sends `dehydrate` and shows each side's activities and effects
-   (`activity-view.ts`), whole from module 1.12.0, sparse before.
+   (`activity-view.ts`), whole from module 1.12.0, sparse before. From
+   1.12.1 a block the activity doesn't override (activation, duration,
+   range, target) shows the item's values, as dnd5e does, and a cast spell
+   or summon profile shows its document's name instead of its uuid.
 3. Ticking a take (art, activities, or a `foundrySystem` key) and clicking
    **Merge into entry** sends `dehydrate` for that copy and writes
    `foundryImg`, `foundryActivities`, `foundryEffects` and `foundrySystem` on
