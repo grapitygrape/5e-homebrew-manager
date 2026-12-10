@@ -80,7 +80,12 @@ export {
   renderTypeSchemaMarkdown,
   renderSchemaIndexMarkdown,
 } from './schema-markdown.ts';
-export { parseModelReply, mergeIntoBrew, describeMerge } from './brew-merge.ts';
+export {
+  parseModelReply,
+  mergeIntoBrew,
+  describeMerge,
+  entityText,
+} from './brew-merge.ts';
 export type {
   ModelReply,
   MergeChange,

@@ -31,6 +31,7 @@ import {
   BARE_SCHEMA,
   brewFileName,
   buildNewSource,
+  entityText,
   NEW_SOURCE_ID,
   type ParsedNode,
   type ParsedHomebrew,
@@ -44,7 +45,12 @@ import {
 } from '#lib/engine/audit/index.ts';
 import { renderEntry } from '#lib/engine/render/index.ts';
 import type { Entry } from '#lib/engine/types.ts';
-import { errorText, escapeHtml, formatFolderOutcome } from '#lib/util.ts';
+import {
+  errorText,
+  escapeHtml,
+  formatFolderOutcome,
+  type Obj,
+} from '#lib/util.ts';
 import { loadSchemaValidator } from '#lib/schema-validator-client.ts';
 import { schemaCompletionSource } from '#lib/editor/schema-completion.ts';
 import { EditorHost } from '#lib/components/parser/codemirror-host.ts';
@@ -811,6 +817,35 @@ export class ParserController {
       (n) => n.type === first.prop && entityLabel(n) === first.name,
     );
     if (node) this.navigateTo(node);
+  };
+
+  /**
+   * Swap one entry's text for `entity`, as one undoable change, then validate.
+   * Only that entry's span changes; the file's EOL and indent are kept. Never
+   * saves.
+   */
+  replaceEntity = async (node: ParsedNode, entity: Obj): Promise<void> => {
+    const editor = this.#editor;
+    if (!editor) throw new Error('The editor is not open.');
+    const k = keyOf(node);
+    const spot = this.#positions.find((p) => keyOf(p.node) === k);
+    const raw = editor.text();
+    // Positions come from the last parse; typing since then may have moved them.
+    if (!spot || raw[spot.pos] !== '{' || raw[spot.end] !== '}')
+      throw new Error(
+        'The editor changed since it was last checked. Wait for Validate, then try again.',
+      );
+    editor.change({
+      from: spot.pos,
+      to: spot.end + 1,
+      insert: entityText(raw, entity, spot.pos),
+    });
+
+    // Parse now rather than after the debounce, then show the entry again.
+    if (this.#debounce) clearTimeout(this.#debounce);
+    await this.runParse();
+    const fresh = this.parsed?.nodes.find((n) => keyOf(n) === k);
+    if (fresh) this.navigateTo(fresh);
   };
 
   // --- file actions -------------------------------------------------------------
