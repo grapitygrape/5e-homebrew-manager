@@ -44,13 +44,13 @@ Write only what differs from dnd5e's blank activity of that type. Plutonium (thr
 - **`type` is always kept.**
 - **Objects are compared key by key.** Only the keys that differ are written.
 - **Arrays and plain values are kept whole when they differ.** A damage part is written in full, because half an array would mean something else.
-- **Array elements lose their `_id` and their empty values.** Inside each element (a damage part, a summon profile, an effect `changes` row), Merge drops `_id` and any value that is `""`, `null`, `[]` or `{}`, at every depth. `false` and `0` stay. An element that empties out stays as `{}`, since an empty summon profile still means one profile. Plutonium fills dnd5e's defaults back in. Arrays of plain values, such as `save.ability`, are left alone, and so are the `effects` links on an activity.
+- **Array elements lose their `_id` and their empty values.** Inside each element (a damage part or a summon profile, for example), Merge drops `_id` and any value that is `""`, `null`, `[]` or `{}`, at every depth. `false` and `0` stay. An element that empties out stays as `{}`, since an empty summon profile still means one profile. Plutonium fills dnd5e's defaults back in. Arrays of plain values, such as `save.ability`, are left alone, and so are the `effects` links on an activity.
 - **Inherited blocks are dropped.** `activation`, `duration`, `range` and `target` with `override: false` just repeat the item's, so they're left out. With `override: true` they are kept.
 - **Empty `flags` are dropped.**
 
 Nested objects and dotted keys both work, and dotted keys are common in the existing homebrew: `{ "activation.type": "bonus" }` is the same as `{ "activation": { "type": "bonus" } }`.
 
-An effect keeps its `name`, `img`, `changes`, `duration`, `statuses`, `description`, `disabled`, `transfer` and any `flags`, plus its `foundryId`. The rest is Foundry housekeeping.
+An effect keeps its `name`, `img`, `changes`, `duration`, `statuses`, `description`, `disabled`, `transfer` and any `flags`, plus its `foundryId`. The rest is Foundry housekeeping. Each row of `changes` is handled on its own: Merge drops its `_id` and any key that is `null`, except `value`, which stays even when it is empty because the schema requires it.
 
 ---
 
