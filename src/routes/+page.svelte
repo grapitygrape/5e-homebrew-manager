@@ -1,7 +1,8 @@
 <!--
   Dashboard — the app's name, the live site (LiveSiteCard: where it's
   published, the local preview, Foundry worlds online), the Get started
-  checklist until it's dismissed (GetStartedCard), then one row per
+  checklist until it's dismissed (GetStartedCard), Notifications while there
+  is something to act on (NotificationsCard), then one row per
   content count (sources in use, homebrew, replacements, guides) with the page
   that acts on it. Loaded by +page.ts (dashboard-service); the source counts,
   last publish and Foundry status fill in after. Configured locations are
@@ -27,6 +28,7 @@
   import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import SiteCompatibilityBanner from '#lib/components/SiteCompatibilityBanner.svelte';
+  import NotificationsCard from '#lib/components/dashboard/NotificationsCard.svelte';
   import GetStartedCard from '#lib/components/dashboard/GetStartedCard.svelte';
   import LiveSiteCard from '#lib/components/dashboard/LiveSiteCard.svelte';
   import { GetStarted } from '#lib/state/get-started.svelte.ts';
@@ -191,6 +193,8 @@
     progress={getStarted}
     done={siteModules.reskin ? ['customize-site'] : []}
   />
+
+  <NotificationsCard />
 
   <h2 id="content-heading">Content Overview</h2>
   <Panel flush aria-labelledby="content-heading">

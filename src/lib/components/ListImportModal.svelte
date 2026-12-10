@@ -11,6 +11,7 @@
 <script lang="ts">
   import Button from '#lib/ui/Button.svelte';
   import Modal from '#lib/ui/Modal.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
   import ListTargetTable from './ListTargetTable.svelte';
   import {
@@ -197,12 +198,12 @@
       {#if worlds.length > 1}
         <label class="list-import-field">
           World
-          <select bind:value={clientId} data-field="world">
+          <SelectInput bind:value={clientId} data-field="world">
             <option value="">Choose a world.</option>
             {#each worlds as w (w.clientId)}
               <option value={w.clientId}>{w.world}</option>
             {/each}
-          </select>
+          </SelectInput>
         </label>
       {/if}
       <div class="list-import-field list-import-source">
@@ -223,9 +224,9 @@
       {:else}
         <div class="list-import-new">
           <TextInput bind:value={name} aria-label="New list name" />
-          <select bind:value={kind} data-field="kind" aria-label="Kind of list">
+          <SelectInput bind:value={kind} data-field="kind" aria-label="Kind of list">
             {#each LIST_KINDS as k (k)}<option value={k}>{KIND_NAMES[k]}</option>{/each}
-          </select>
+          </SelectInput>
         </div>
         <p class="list-import-muted">
           {formatNumber(kept.length)} {plural(kept.length, 'entry', 'entries')}
@@ -277,6 +278,11 @@
   .list-import-new {
     display: flex;
     gap: 0.5rem;
+
+    /* The kind is as wide as its longest name; the list name takes the rest. */
+    & > :global(select.text-input) {
+      inline-size: auto;
+    }
   }
 
   /* ── List import - Preview ──────────────────────────────────────────────── */

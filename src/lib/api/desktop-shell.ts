@@ -105,15 +105,22 @@ export const foundryCommand = (
 ): Promise<BridgeResult> =>
   backendCall<BridgeResult>('foundry_command', { clientId, command });
 
-export async function openSiteBrowser(): Promise<void> {
+/** `page` is a path under the site, like `items.html?hbm-list=x`. */
+export async function openSiteBrowser(page?: string): Promise<void> {
   if (!isTauri()) {
     const status = await getLocalServerStatus().catch(() => null);
     const url = status?.url || reachableFromPage('http://localhost:5050');
-    window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(page ? new URL(page, url.replace(/\/?$/, '/')).href : url, '_blank', 'noopener,noreferrer');
     return;
   }
-  return tauriCall<void>('open_site_browser');
+  return tauriCall<void>('open_site_browser', { page: page ?? null });
 }
+
+const LIST_PAGES: Record<string, string> = { items: 'items', spells: 'spells', creatures: 'bestiary' };
+
+/** The site page that shows a list of `kind`, asking it to load the list saved as `file`. */
+export const listPagePath = (kind: string, file: string): string | null =>
+  LIST_PAGES[kind] ? `${LIST_PAGES[kind]}.html?hbm-list=${encodeURIComponent(file)}` : null;
 
 export async function takeSiteBlocklistRules(): Promise<SiteBlocklistRule[]> {
   return backendCall<SiteBlocklistRule[]>('take_site_blocklist_rules').catch(

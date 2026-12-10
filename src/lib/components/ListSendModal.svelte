@@ -12,11 +12,18 @@
   import { onDestroy } from 'svelte';
   import Button from '#lib/ui/Button.svelte';
   import Modal from '#lib/ui/Modal.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
   import ListTargetTable from './ListTargetTable.svelte';
   import { getListTargets, sendListToFoundry, type ListSendResult } from '#lib/api/index.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
-  import type { ListSendMode, ListTarget } from '#lib/engine/foundry/types.ts';
-  import { LIST_SEND_FEATURES, sendConfirm, tableForFoundry } from '#lib/engine/foundry/list-send.ts';
+  import { BRIDGE_FEATURES, type ListSendMode, type ListTarget } from '#lib/engine/foundry/types.ts';
+  import {
+    LIST_SEND_FEATURES,
+    creatableTargets,
+    isNewTarget,
+    sendConfirm,
+    tableForFoundry,
+  } from '#lib/engine/foundry/list-send.ts';
   import type { ShopFile } from '#lib/engine/shop-list.ts';
   import { formatValue } from '#lib/engine/index.ts';
   import { formatNumber, plural } from '#lib/util.ts';
@@ -74,7 +81,13 @@
   const toTable = $derived(list.kind === 'table' || target?.kind === 'rolltable');
   const sendMode = $derived<ListSendMode>(toTable ? 'replace' : mode);
   const destinations = $derived(
-    (targets ?? []).filter((t) => (t.kind === 'folder' || t.kind === 'pack') && !t.blocked),
+    (targets ?? []).filter((t) => (t.kind === 'folder' || t.kind === 'pack') && !t.blocked && !isNewTarget(t.uuid)),
+  );
+  // A bridge that can make targets on send gets New buttons.
+  const creatable = $derived(
+    foundry.status.clients.find((c) => c.clientId === clientId)?.features?.includes(BRIDGE_FEATURES.listCreate)
+      ? creatableTargets(list.kind)
+      : [],
   );
   const outdated = $derived(
     !worlds.length && foundry.status.clients.length > 0
@@ -113,7 +126,8 @@
       const into = target.kind === 'encounter' || target.kind === 'spellpage' ? importTo || undefined : undefined;
       // Any list sent to a roll table goes with its rows' ranges and a formula, one each as likely.
       const sent = target.kind === 'rolltable' ? tableForFoundry(list) : list;
-      const answer = await sendListToFoundry(clientId, file, sent, target.uuid, sendMode, dryRun, into);
+      const newName = isNewTarget(target.uuid) ? target.name : undefined;
+      const answer = await sendListToFoundry(clientId, file, sent, target.uuid, sendMode, dryRun, into, newName);
       if (dryRun) checked = answer;
       else result = answer;
     } catch (e) {
@@ -172,31 +186,40 @@
       {#if worlds.length > 1}
         <label class="list-send-field">
           World
-          <select bind:value={clientId} data-field="world">
+          <SelectInput bind:value={clientId} data-field="world">
             <option value="">Choose a world.</option>
             {#each worlds as w (w.clientId)}
               <option value={w.clientId}>{w.world}</option>
             {/each}
-          </select>
+          </SelectInput>
         </label>
       {/if}
 
       <div class="list-send-field list-send-target">
         <span>Send to</span>
-        <ListTargetTable {targets} bind:value={targetUuid} loading={working === 'targets'} label="Where to send it" onpick={reset} />
+        <ListTargetTable
+          {targets}
+          bind:value={targetUuid}
+          loading={working === 'targets'}
+          label="Where to send it"
+          onpick={reset}
+          {creatable}
+          defaultName={list.name}
+          oncreate={(t) => (targets = [...(targets ?? []), t])}
+        />
       </div>
       {#if target?.reason}<p class="list-send-bad">{target.reason}</p>{/if}
       {#if target?.kind === 'encounter' || target?.kind === 'spellpage'}
         <label class="list-send-field">
           {target.kind === 'encounter' ? "Import creatures the world doesn't have into" : "Spells the world doesn't have"}
-          <select bind:value={importTo} data-field="import-to" onchange={reset}>
+          <SelectInput bind:value={importTo} data-field="import-to" onchange={reset}>
             <option value="">{target.kind === 'encounter' ? 'The world directory' : 'Leave them unlinked on the list'}</option>
             {#each destinations as d (d.uuid)}
               <option value={d.uuid}
                 >{target.kind === 'spellpage' ? 'Import into ' : ''}{d.name}{d.kind === 'pack' ? ' (compendium)' : ''}</option
               >
             {/each}
-          </select>
+          </SelectInput>
         </label>
       {/if}
 

@@ -1,5 +1,5 @@
 <!--
-  ListSyncModal - "Sync with the site…" on the Lists page.
+  ListSyncModal - "Sync settings" on the Lists page.
 
   The Site Browser syncs saved pinned lists on its own. Any other browser
   needs the deploy module "List sync" and these two values typed into the

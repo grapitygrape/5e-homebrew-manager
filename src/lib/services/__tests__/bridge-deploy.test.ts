@@ -135,6 +135,9 @@ describe('bridgeDeployStatus', () => {
     const noData = await bridgeDeployStatus('');
     expect(noData.state).toBe('unset');
     expect(noData.message).toContain('data folder');
+    // A manifest install has no folder, but the dashboard still compares
+    // its world's version with the bundled one.
+    expect(noData.sourceVersion).toBe('1.1.0');
   });
 
   it('refuses a repo without the module', async () => {

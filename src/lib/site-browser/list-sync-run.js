@@ -4,12 +4,14 @@
 // writes its whole state back after every change (so storage can't be edited
 // behind it). A manager that can't be reached leaves the page as it was.
 
-import { fingerprint, mergeFromSite, planSync, siteItems, siteSources, SYNC_PAGES } from './list-sync.js';
+import { fingerprint, mergeFromSite, planSync, saveToShow, siteItems, siteSources, SYNC_PAGES } from './list-sync.js';
 import { currentPage, toShopEntry } from './shops.js';
 import { invoke, toast } from './transport.js';
 
 /** The saveIds this browser has synced, per page, so one deleted here stays deleted. */
 const SEEN_KEY = 'hbmListSyncSeen';
+/** The manager's View list opens the page with this set to the list's file. */
+const SHOW_PARAM = 'hbm-list';
 
 const esc = (text) =>
   String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -140,6 +142,30 @@ export const createListSync = ({ invokeFn = invoke, toastFn = toast } = {}) => {
     return running;
   };
 
+  /** Load the list View list asked for, once it has synced. Unsaved pinned changes are left alone. */
+  const show = async (sublistManager) => {
+    const url = new URL(location.href);
+    const file = url.searchParams.get(SHOW_PARAM);
+    if (!file) return;
+    url.searchParams.delete(SHOW_PARAM);
+    history.replaceState(history.state, '', url);
+    const saveManager = sublistManager._saveManager;
+    let lists;
+    try {
+      lists = await invokeFn('list_sync_read', { kind: SYNC_PAGES[currentPage()] });
+    } catch {
+      return toastFn("Couldn't reach the manager to find that list.", 'warning');
+    }
+    const save = saveToShow(file, lists, saveManager._state.saves);
+    if (!save) return toastFn("That list isn't saved on this page yet.", 'warning');
+    if (saveManager._state.activeId === save.id) return;
+    const exported = await sublistManager.pGetExportableSublist({ isForceIncludePlugins: true });
+    if (saveManager._isWarnUnsavedChanges(exported))
+      return toastFn(`The pinned list has unsaved changes, so “${save.entity.name}” wasn't loaded. Save them, then Load it.`, 'warning');
+    saveManager._state.activeId = save.id;
+    await sublistManager.pDoLoadExportedSublist(ListUtil.getWithoutManagerState(MiscUtil.copyFast(save.entity)));
+  };
+
   /** Sync once the page has loaded its saves, and after each Save. */
   const hook = () => {
     const proto = typeof SublistManager === 'undefined' ? null : SublistManager.prototype;
@@ -148,7 +174,7 @@ export const createListSync = ({ invokeFn = invoke, toastFn = toast } = {}) => {
     const save = proto.pHandleClick_save;
     proto.pLoadState = async function (...args) {
       const out = await load.apply(this, args);
-      void run(this);
+      void run(this).then(() => show(this));
       return out;
     };
     proto.pHandleClick_save = async function (...args) {
@@ -159,5 +185,5 @@ export const createListSync = ({ invokeFn = invoke, toastFn = toast } = {}) => {
     proto.pLoadState.hbmSyncHooked = true;
   };
 
-  return { hook, run };
+  return { hook, run, show };
 };

@@ -209,6 +209,8 @@ export const sendListToFoundry = async (
   mode: ListSendMode,
   dryRun: boolean,
   importTo?: string,
+  /** The name for a target the send makes. */
+  newName?: string,
 ): Promise<ListSendResult> => {
   const sent = list.kind === 'table' ? tableForFoundry(list) : list;
   const result = await runBridgeCommand(
@@ -226,6 +228,7 @@ export const sendListToFoundry = async (
       mode,
       dryRun,
       importTo,
+      ...(newName && { newName }),
     },
     'Foundry could not send the list.',
   );

@@ -21,6 +21,7 @@
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import ListItem from '#lib/ui/ListItem.svelte';
+  import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import { downloadBlob, formatNumber, plural } from '#lib/util.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
@@ -49,14 +50,16 @@
     deleteShop,
     getShops,
     importShop,
+    listPagePath,
     onSiteShopsChanged,
+    openExternalTarget,
     openShop,
     openSiteBrowser,
     saveShop,
     type ShopFile,
     type ShopSummary,
   } from '#lib/api/index.ts';
-  import { LIST_KINDS, siteListExport, type ListKind } from '#lib/engine/shop-list.ts';
+  import { emptyShop, LIST_KINDS, siteListExport, type ListKind } from '#lib/engine/shop-list.ts';
 
   const KIND_LABELS: Record<ListKind, string> = {
     items: 'Items',
@@ -104,7 +107,8 @@
   let opening = $state(false);
   let openError = $state('');
 
-  let newName = $state('');
+  /** A list made with Create list that isn't saved yet: it has a kind to pick and no file. */
+  let creating = $state(false);
   let newKind = $state<ListKind>('items');
   let kindFilter = $state<ListKind | ''>('');
   let busy = $state(false);
@@ -116,7 +120,7 @@
   let rolling = $state(false);
   let nextId = 0;
 
-  const kind = $derived<ListKind>(shop?.kind ?? 'items');
+  const kind = $derived<ListKind>(creating ? newKind : (shop?.kind ?? 'items'));
 
   /** What a row charges in copper, or null: blocklisted rows and text rows charge nothing. */
   const chargeCp = (r: EditRow): number | null => {
@@ -174,6 +178,35 @@
     `For the site's Load list on the ${EXPORT_PAGES[kind]} page` +
       (kind === 'items' && spellCount ? '; spells are left out' : ''),
   );
+  /** The open list's ⋮ menu: what's used less than the buttons. */
+  const listActions = $derived<MenuItem[]>([
+    kind === 'table'
+      ? {
+          label: 'Export as homebrew',
+          action: 'export-table',
+          icon: 'fa-file-export',
+          title: "A 5etools homebrew file with this table, for the site's Manage Homebrew",
+          disabled: !edited,
+          onselect: exportTable,
+        }
+      : {
+          label: 'Export list',
+          action: 'export-list',
+          icon: 'fa-file-export',
+          title: exportTitle,
+          disabled: !edited,
+          onselect: exportFile,
+        },
+    {
+      label: 'Delete',
+      action: 'delete-list',
+      icon: 'fa-trash-can',
+      danger: true,
+      divider: true,
+      disabled: busy,
+      onselect: () => void remove(),
+    },
+  ]);
 
   async function loadList() {
     try {
@@ -189,11 +222,12 @@
   }
 
   async function open(file: string) {
-    if (dirty && file !== openFile && !confirm(`Drop the unsaved changes to “${shop?.name}”?`)) return;
+    if (creating ? name.trim() && !confirm(`Drop the new list “${name.trim()}”?`) : dirty && file !== openFile && !confirm(`Drop the unsaved changes to “${shop?.name}”?`)) return;
     opening = true;
     openError = '';
     try {
       const opened = await openShop(file);
+      creating = false;
       openFile = file;
       shop = opened.shop;
       name = opened.shop.name;
@@ -218,7 +252,7 @@
 
   async function siteChanged(file: string) {
     await loadList();
-    if (file !== openFile && openFile) return;
+    if (creating || (file !== openFile && openFile)) return;
     if (!openFile || !dirty) {
       await open(file);
       return;
@@ -230,19 +264,56 @@
   }
 
   // ── Actions ────────────────────────────────────────────────────────────
-  async function addShop() {
-    if (!newName.trim()) return;
+  /** Create list: an empty list in the editor, made into a file on Save. */
+  function startCreate() {
+    if (dirty && !creating && !confirm(`Drop the unsaved changes to “${shop?.name}”?`)) return;
+    creating = true;
+    newKind = 'items';
+    openFile = '';
+    openError = '';
+    shop = emptyShop('', newKind);
+    name = '';
+    formula = '';
+    locked = false;
+    rows = [];
+    savedJson = '';
+  }
+
+  const focus = (el: HTMLElement) => el.focus();
+
+  async function createList() {
+    if (!name.trim()) return;
     busy = true;
     try {
-      const made = await createShop(newName, newKind);
-      newName = '';
+      const made = await createShop(name, newKind);
+      creating = false;
       await loadList();
       await open(made.file);
+      banner = { tone: 'ok', text: `Made “${made.name}”.` };
     } catch (e) {
       banner = { tone: 'error', text: `Couldn't make the list: ${(e as Error).message}` };
     } finally {
       busy = false;
     }
+  }
+
+  function cancelCreate() {
+    creating = false;
+    shop = null;
+    if (shops[0] && !shops[0].error) void open(shops[0].file);
+  }
+
+  async function openFolder() {
+    await openExternalTarget(folder);
+    if (!runtime.tauri) banner = { tone: 'ok', text: `Copied the folder's path: ${folder}` };
+  }
+
+  function viewList() {
+    const page = listPagePath(kind, openFile);
+    if (!page) return;
+    openSiteBrowser(page).catch((e) => {
+      banner = { tone: 'error', text: `Couldn't open the Site Browser: ${(e as Error).message}` };
+    });
   }
 
   async function importFile(e: Event) {
@@ -325,11 +396,16 @@
 <View width="wide">
   <ViewHeader>
     <div class="lists-head">
-      <h1 class="lists-title">Lists</h1>
+      <h1 class="lists-title">Lists, Shops, Tables</h1>
       <div class="lists-actions">
-        {#if runtime.tauri}
-          <Button onclick={() => void openSiteBrowser()}>Open Site Browser</Button>
+        {#if folder}
+          <Button variant="text" title={folder} data-action="open-folder" onclick={() => void openFolder()}
+            >{runtime.tauri ? 'Open folder' : 'Copy folder path'}</Button
+          >
         {/if}
+        <Button disabled={busy} data-action="create-list" onclick={startCreate}
+          ><i class="fa-sharp-duotone fa-regular fa-file-plus" aria-hidden="true"></i> Create list</Button
+        >
         <input
           bind:this={fileInput}
           class="lists-file-input"
@@ -340,7 +416,9 @@
         <Button
           disabled={busy}
           title="Make a list from one exported from the site (Export list beside a pinned list on the Items, Spells or Bestiary page)"
-          onclick={() => fileInput?.click()}>Import list</Button
+          data-action="import-list"
+          onclick={() => fileInput?.click()}
+          >Import list</Button
         >
         <Button
           disabled={busy || !foundry.status.clients.length}
@@ -348,19 +426,20 @@
             ? 'Make a list from a sheet, container, encounter, folder or compendium in Foundry'
             : 'Connect a Foundry world first.'}
           data-action="import-from-foundry"
-          onclick={() => (importing = true)}>Import from Foundry</Button
+          onclick={() => (importing = true)}
+          ><i class="fa-sharp-duotone fa-regular fa-cloud-arrow-down" aria-hidden="true"></i> Import from Foundry</Button
         >
         <Button
           title="Keep the site's saved pinned lists in step with these, in any browser"
           data-action="site-sync"
-          onclick={() => (syncing = true)}>Sync with the site…</Button
+          onclick={() => (syncing = true)}
+          ><i class="fa-sharp-duotone fa-regular fa-arrows-rotate" aria-hidden="true"></i> Sync settings</Button
         >
       </div>
       <div class="lists-head-text">
         <p>
           A list of items, spells, or creatures that is saved in the site and can be synced to Foundry.
         </p>
-        {#if folder}<p class="lists-meta">Saved in <code>{folder}</code></p>{/if}
       </div>
     </div>
   </ViewHeader>
@@ -390,19 +469,6 @@
   {:else}
     <div class="lists-layout">
       <nav class="lists-side" aria-label="Lists">
-        <form
-          class="lists-new"
-          onsubmit={(e) => {
-            e.preventDefault();
-            void addShop();
-          }}
-        >
-          <TextInput bind:value={newName} placeholder="New list name" aria-label="New list name" />
-          <SelectInput bind:value={newKind} aria-label="Kind of the new list" data-field="new-kind">
-            {#each LIST_KINDS as k (k)}<option value={k}>{KIND_LABELS[k]}</option>{/each}
-          </SelectInput>
-          <Button type="submit" disabled={busy || !newName.trim()} data-action="new-list">Add</Button>
-        </form>
         {#if shops.length}
           <SelectInput bind:value={kindFilter} aria-label="Show lists of one kind" data-field="kind-filter">
             <option value="">All kinds</option>
@@ -436,62 +502,86 @@
           <EmptyState>Opening…</EmptyState>
         {:else if !shop}
           <EmptyState>
-            {shops.length ? 'Choose a list.' : 'Name a list to start one, or add to one from the Site Browser.'}
+            {shops.length ? 'Choose a list.' : 'Create a list to start one, or add to one from the Site Browser.'}
           </EmptyState>
         {:else}
+          {#if creating}
+            <form
+              class="lists-shop-head"
+              onsubmit={(e) => {
+                e.preventDefault();
+                void createList();
+              }}
+            >
+              <TextInput
+                class="lists-name"
+                bind:value={name}
+                placeholder="New list name"
+                aria-label="New list name"
+                data-field="new-list-name"
+                {@attach focus}
+              />
+              <SelectInput bind:value={newKind} aria-label="Kind of the new list" data-field="new-kind">
+                {#each LIST_KINDS as k (k)}<option value={k}>{KIND_LABELS[k]}</option>{/each}
+              </SelectInput>
+              <div class="lists-actions">
+                <Button disabled={busy} data-action="cancel-new-list" onclick={cancelCreate}>Cancel</Button>
+                <Button type="submit" variant="primary" disabled={busy || !name.trim()} data-action="save-new-list"
+                  >{busy ? 'Saving…' : 'Save'}</Button
+                >
+              </div>
+            </form>
+            <EmptyState>Name the list and pick its kind, then Save. Add to it from the Site Browser.</EmptyState>
+          {:else}
           <div class="lists-shop-head">
             <TextInput class="lists-name" bind:value={name} aria-label="List name" />
             <div class="lists-actions">
+              <Menu size="regular" items={listActions} label="More for {shop.name}" />
+              <Button
+                class="lists-icon-button"
+                disabled={!edited || !rows.length}
+                title={edited ? 'Roll: pick entries at random, for a restock, an encounter or a roll on the table' : 'Fix the marked rows first.'}
+                aria-label="Roll"
+                data-action="roll-list"
+                onclick={() => (rolling = true)}
+                ><i class="fa-sharp-duotone fa-regular fa-dice" aria-hidden="true"></i></Button
+              >
+              <Button
+                class="lists-icon-button"
+                aria-pressed={locked}
+                aria-label="Lock"
+                title={locked
+                  ? 'Locked: the site can edit it but not empty or delete it. Click to unlock.'
+                  : 'Lock it, so the site can’t empty or delete it'}
+                data-action="lock-list"
+                onclick={() => (locked = !locked)}
+                ><i class="fa-sharp-duotone fa-regular {locked ? 'fa-lock' : 'fa-lock-open'}" aria-hidden="true"></i></Button
+              >
               {#if kind === 'table'}
                 <Button disabled={busy} data-action="add-text-row" onclick={addTextRow}>Add text row</Button>
-                <Button
-                  disabled={!edited}
-                  title="A 5etools homebrew file with this table, for the site's Manage Homebrew"
-                  data-action="export-table"
-                  onclick={exportTable}>Export as homebrew</Button
-                >
               {:else}
-                <Button disabled={!edited} title={exportTitle} data-action="export-list" onclick={exportFile}
-                  >Export</Button
+                <Button
+                  disabled={dirty}
+                  title={dirty
+                    ? 'Save first: the site shows the saved list.'
+                    : `Open it in the Site Browser on the ${EXPORT_PAGES[kind]} page`}
+                  data-action="view-list"
+                  onclick={viewList}
+                  ><i class="fa-sharp-duotone fa-regular fa-eye" aria-hidden="true"></i> View list</Button
                 >
               {/if}
-              <Button
-                disabled={!edited || !rows.length}
-                title={edited ? 'Pick entries at random: a restock, an encounter, a roll on the table' : 'Fix the marked rows first.'}
-                data-action="roll-list"
-                onclick={() => (rolling = true)}>Roll…</Button
-              >
               <Button
                 disabled={!!sendBlock}
                 title={sendBlock || 'Add this list to a sheet, container, encounter, folder or compendium in Foundry'}
                 data-action="send-to-foundry"
-                onclick={() => (sending = true)}>Send to Foundry</Button
-              >
-              <Button
-                aria-pressed={locked}
-                title={locked
-                  ? 'Locked: it can be edited but not emptied or deleted, here or on the site. Click to unlock.'
-                  : 'Lock it, so it can’t be emptied or deleted, here or on the site'}
-                data-action="lock-list"
-                onclick={() => (locked = !locked)}
-                ><i class="fa-sharp-duotone fa-regular {locked ? 'fa-lock' : 'fa-lock-open'}" aria-hidden="true"></i>
-                {locked ? 'Locked' : 'Lock'}</Button
-              >
-              <Button
-                disabled={busy || shop.locked === true}
-                title={shop.locked === true ? 'Locked. Unlock it and save first.' : undefined}
-                data-action="delete-list"
-                onclick={remove}>Delete</Button
+                onclick={() => (sending = true)}
+                ><i class="lists-send-icon fa-sharp-duotone fa-regular fa-paper-plane" aria-hidden="true"></i> Send to Foundry</Button
               >
               <Button disabled={busy || !dirty} onclick={revert}>Cancel</Button>
               <Button
                 variant="primary"
-                disabled={busy || !dirty || !edited || (locked && !rows.length)}
-                title={badRows
-                  ? 'Fix the marked rows first'
-                  : locked && !rows.length
-                    ? 'A locked list can’t be emptied. Unlock it first.'
-                    : undefined}
+                disabled={busy || !dirty || !edited}
+                title={badRows ? 'Fix the marked rows first' : undefined}
                 onclick={save}>{busy ? 'Saving…' : 'Save'}</Button
               >
             </div>
@@ -543,6 +633,7 @@
           {/if}
           {#if sending && edited}
             <ListSendModal file={openFile} list={edited} onclose={() => (sending = false)} />
+          {/if}
           {/if}
         {/if}
       </section>
@@ -611,8 +702,7 @@
     font-size: var(--text-sm);
   }
 
-  .lists-actions,
-  .lists-new {
+  .lists-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -653,20 +743,6 @@
     gap: 0.125rem;
   }
 
-  .lists-new {
-    margin-block-end: 0.5rem;
-
-    /* The name takes the first line; kind and Add share the second. */
-    & > :global(input.text-input) {
-      flex: 1 1 100%;
-      min-inline-size: 0;
-    }
-
-    & > :global(select.text-input) {
-      flex: 1;
-    }
-  }
-
   .lists-side > :global(select.text-input) {
     margin-block-end: 0.5rem;
   }
@@ -688,5 +764,21 @@
     flex: 1 1 16rem;
     font-size: var(--text-lg);
     font-weight: var(--font-weight-semibold);
+  }
+
+  /* A new list's kind sits beside its name, as wide as its longest kind. */
+  .lists-shop-head > :global(select.text-input) {
+    inline-size: auto;
+  }
+
+  /* ── Lists - Header Buttons ───────────────────────────────────────────── */
+  .lists-actions :global(.lists-icon-button) {
+    inline-size: var(--control-block-size);
+    padding-inline: 0;
+  }
+
+  /* Gold like the site's Send to Foundry buttons. */
+  .lists-send-icon {
+    color: var(--gold);
   }
 </style>
