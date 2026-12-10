@@ -3,7 +3,16 @@
  * Foundry: how the Send dialog groups targets, and what it asks before a send.
  * The bridge plans the send itself (foundry-homebrew-bridge/scripts/lib/list-send.js).
  */
-import type { ListSendMode, ListSendPlan, ListTarget, ListTargetKind } from './types.ts';
+import { BRIDGE_FEATURES, type ListSendMode, type ListSendPlan, type ListTarget, type ListTargetKind } from './types.ts';
+import type { ListKind } from '../shop-list.ts';
+
+/** The bridge feature that sends each kind of list; a table can't go yet. */
+export const LIST_SEND_FEATURES: Record<ListKind, string | null> = {
+  items: BRIDGE_FEATURES.listSend,
+  spells: BRIDGE_FEATURES.listSpells,
+  creatures: BRIDGE_FEATURES.listCreatures,
+  table: null,
+};
 
 const GROUP_LABELS: Record<ListTargetKind, string> = {
   character: 'Characters',

@@ -5,9 +5,12 @@ export const OPEN_GROUPS_KEY = 'hm-foundry-open-groups';
 
 export const GROUPS = [
   ['character', 'Player characters'],
+  ['npc', 'NPCs'],
+  ['merchant', 'Merchants'],
   ['party', 'Parties'],
   ['group', 'Groups'],
   ['encounter', 'Encounters'],
+  ['vehicle', 'Vehicles'],
 ];
 
 export const WORLD_DIRECTORY = { uuid: null, name: 'World directory', blocked: false };

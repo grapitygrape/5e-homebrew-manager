@@ -63,6 +63,7 @@ function setUp({
     pc: new FakeActor('pc', 'character', { gp: 10 }),
     crew: new FakeActor('crew', 'group', { gp: 1 }),
     npc: new FakeActor('npc', 'npc'),
+    faction: new FakeActor('faction', 'faction'),
   };
   const received: unknown[] = [];
   const onReceive = (evt: Event) => received.push((evt as CustomEvent).detail);
@@ -160,12 +161,12 @@ afterEach(() => {
 });
 
 describe('listTargets', () => {
-  it('reads the world actors and leaves out the ones the menu has no group for', () => {
+  it('reads the world actors, NPCs included, and leaves out factions', () => {
     setUp();
     const names = listTargets({ packets: [{ type: 'entity', page: 'items.html' }] }).map(
       (t: { name: string }) => t.name,
     );
-    expect(names).toEqual(['pc', 'crew']);
+    expect(names).toEqual(['pc', 'npc', 'crew']);
   });
 });
 
@@ -247,7 +248,7 @@ describe('runSend', () => {
   it('refuses an actor kind the menu never offers', async () => {
     const { imported } = setUp();
     const result = await runSend({
-      targetUuid: 'Actor.npc',
+      targetUuid: 'Actor.faction',
       packets: [entityPacket('items.html', 'Rope')],
     });
     expect(result.sent).toBe(0);

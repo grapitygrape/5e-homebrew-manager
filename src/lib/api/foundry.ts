@@ -206,6 +206,7 @@ export const sendListToFoundry = async (
   targetUuid: string,
   mode: ListSendMode,
   dryRun: boolean,
+  importTo?: string,
 ): Promise<ListSendResult> => {
   const result = await runBridgeCommand(
     clientId,
@@ -215,6 +216,7 @@ export const sendListToFoundry = async (
       targetUuid,
       mode,
       dryRun,
+      importTo,
     },
     'Foundry could not send the list.',
   );

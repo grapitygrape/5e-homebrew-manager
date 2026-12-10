@@ -10,10 +10,18 @@
 /** Sending one of these makes a new actor; it can't go in another's inventory. */
 const ACTOR_PAGES = new Set(['bestiary.html', 'vehicles.html', 'objects.html']);
 
-/** What a party, group or encounter can hold. A character takes these and more. */
+/** What a holder can take. A sheet takes these and more. */
 const HOLDABLE = new Set(['item', 'spell', 'loot', 'currency']);
 
-const KIND_ORDER = ['character', 'party', 'group', 'encounter'];
+/**
+ * Actors with a full sheet take anything but another actor; holders take
+ * items, loot, coins and spells as scrolls. lib/list-send.js builds its
+ * targets from these too, so the two pickers can't disagree.
+ */
+export const SHEETS = new Set(['character', 'npc', 'merchant']);
+export const HOLDERS = new Set(['party', 'group', 'encounter', 'vehicle']);
+
+const KIND_ORDER = ['character', 'npc', 'merchant', 'party', 'group', 'encounter', 'vehicle'];
 
 /** Foundry v14 message mode keys → Foundry v13 `CONST.DICE_ROLL_MODES` values. */
 const V13_ROLL_MODES = {
@@ -44,16 +52,18 @@ export function classifyPacket({ type, page }) {
 export function canReceive(kind, packet) {
   const what = classifyPacket(packet);
   if (what === 'actor') return false;
-  return kind === 'character' || HOLDABLE.has(what);
+  return SHEETS.has(kind) || (HOLDERS.has(kind) && HOLDABLE.has(what));
 }
 
 /**
  * dnd5e has no party type: a party is a `group` actor, so call it one if it's
- * the primary party or holds a character.
- * @returns {'character'|'party'|'group'|'encounter'|null} null for anything else
+ * the primary party or holds a character. An NPC is a merchant when Item Piles
+ * says so (`isMerchant`).
+ * @returns {'character'|'npc'|'merchant'|'party'|'group'|'encounter'|'vehicle'|null} null for factions
  */
-export function targetKind(actor, primaryPartyId) {
-  if (actor.type === 'character' || actor.type === 'encounter') return actor.type;
+export function targetKind(actor, primaryPartyId, isMerchant = false) {
+  if (actor.type === 'npc') return isMerchant ? 'merchant' : 'npc';
+  if (['character', 'encounter', 'vehicle'].includes(actor.type)) return actor.type;
   if (actor.type !== 'group') return null;
   const isParty =
     actor.id === primaryPartyId || actor.system?.playerCharacters?.length > 0;
@@ -65,11 +75,12 @@ export function targetKind(actor, primaryPartyId) {
  * @param {Iterable<object>} actors world actors
  * @param {string|null} primaryPartyId
  * @param {{ type: string, page?: string }[]} packets what's being sent
+ * @param {(actor: object) => boolean} [isMerchant] Item Piles' check
  */
-export function buildTargets(actors, primaryPartyId, packets) {
+export function buildTargets(actors, primaryPartyId, packets, isMerchant = () => false) {
   const targets = [];
   for (const actor of actors) {
-    const kind = targetKind(actor, primaryPartyId);
+    const kind = targetKind(actor, primaryPartyId, isMerchant(actor));
     if (!kind) continue;
     targets.push({
       uuid: actor.uuid,

@@ -69,8 +69,8 @@ buttons work without the Rivet extension. Pick where to send:
 | Target                      | Takes                                        |
 | --------------------------- | -------------------------------------------- |
 | World directory             | Anything                                     |
-| Player characters           | Anything but creatures, vehicles and objects |
-| Parties, groups, encounters | Items, loot, coins, and spells as scrolls    |
+| Player characters, NPCs     | Anything but creatures, vehicles and objects |
+| Parties, groups, encounters, vehicles | Items, loot, coins, and spells as scrolls |
 
 Sending to an actor needs Neptunium active in the world. Creatures, vehicles
 and objects always go to the world directory.

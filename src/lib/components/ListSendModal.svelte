@@ -14,8 +14,8 @@
   import Modal from '#lib/ui/Modal.svelte';
   import { getListTargets, sendListToFoundry, type ListSendResult } from '#lib/api/index.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
-  import { BRIDGE_FEATURES, type ListSendMode, type ListTarget } from '#lib/engine/foundry/types.ts';
-  import { groupTargets, sendConfirm } from '#lib/engine/foundry/list-send.ts';
+  import type { ListSendMode, ListTarget } from '#lib/engine/foundry/types.ts';
+  import { LIST_SEND_FEATURES, groupTargets, sendConfirm } from '#lib/engine/foundry/list-send.ts';
   import type { ShopFile } from '#lib/engine/shop-list.ts';
   import { formatValue } from '#lib/engine/index.ts';
   import { formatNumber, plural } from '#lib/util.ts';
@@ -32,12 +32,15 @@
   /** After this long a send says it's still going, so a big list doesn't look stuck. */
   const SLOW_MS = 10_000;
 
+  const feature = $derived(LIST_SEND_FEATURES[list.kind]);
   const worlds = $derived(
-    foundry.status.clients.filter((c) => (c.features ?? []).includes(BRIDGE_FEATURES.listSend)),
+    foundry.status.clients.filter((c) => !!feature && (c.features ?? []).includes(feature)),
   );
   let clientId = $state('');
   let targets = $state<ListTarget[] | null>(null);
   let targetUuid = $state('');
+  /** An encounter: where creatures the world lacks get imported; '' is the world directory. */
+  let importTo = $state('');
   let mode = $state<ListSendMode>('add');
   let checked = $state<ListSendResult | null>(null);
   let result = $state<ListSendResult | null>(null);
@@ -63,9 +66,12 @@
 
   const target = $derived(targets?.find((t) => t.uuid === targetUuid));
   const groups = $derived(groupTargets(targets ?? []));
+  const destinations = $derived(
+    (targets ?? []).filter((t) => (t.kind === 'folder' || t.kind === 'pack') && !t.blocked),
+  );
   const outdated = $derived(
     !worlds.length && foundry.status.clients.length > 0
-      ? 'The bridge module in the connected world is too old to take lists. Deploy it from Settings, then reload the world.'
+      ? 'The bridge module in the connected world is too old to take this kind of list. Deploy it from Settings, then reload the world.'
       : '',
   );
 
@@ -97,7 +103,8 @@
     slow = false;
     slowTimer = setTimeout(() => (slow = true), SLOW_MS);
     try {
-      const answer = await sendListToFoundry(clientId, file, list, target.uuid, mode, dryRun);
+      const into = target.kind === 'encounter' ? importTo || undefined : undefined;
+      const answer = await sendListToFoundry(clientId, file, list, target.uuid, mode, dryRun, into);
       if (dryRun) checked = answer;
       else result = answer;
     } catch (e) {
@@ -184,6 +191,17 @@
         <p class="list-send-muted">Nothing in this world can take this kind of list.</p>
       {/if}
       {#if target?.reason}<p class="list-send-bad">{target.reason}</p>{/if}
+      {#if target?.kind === 'encounter'}
+        <label class="list-send-field">
+          Import creatures the world doesn't have into
+          <select bind:value={importTo} data-field="import-to" onchange={reset}>
+            <option value="">The world directory</option>
+            {#each destinations as d (d.uuid)}
+              <option value={d.uuid}>{d.name}{d.kind === 'pack' ? ' (compendium)' : ''}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
 
       <fieldset class="list-send-modes">
         <legend>Mode</legend>
