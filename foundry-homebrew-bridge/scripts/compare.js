@@ -12,7 +12,7 @@
 import CONSTANTS from './constants.js';
 import { runQuery } from './search.js';
 import { factsFromFoundry } from './lib/facts.js';
-import { activityRefs, dehydrateCopy } from './lib/dehydrate.js';
+import { activityRefs, dehydrateCopy, withItemBlocks } from './lib/dehydrate.js';
 import { getPath, inspectDocument } from './lib/inspect.js';
 import { normalizeName } from './lib/match.js';
 
@@ -176,9 +176,12 @@ export async function runDehydrate({ uuid, system }) {
   }
 
   const tags = {};
+  const names = {};
   for (const { uuid: refUuid } of activityRefs(obj.system?.activities)) {
     if (refUuid in tags) continue;
-    tags[refUuid] = tagFor(await fromUuid(refUuid).catch(() => null));
+    const ref = await fromUuid(refUuid).catch(() => null);
+    tags[refUuid] = tagFor(ref);
+    if (ref?.name) names[refUuid] = ref.name;
   }
 
   const picked = {};
@@ -192,6 +195,6 @@ export async function runDehydrate({ uuid, system }) {
     img: obj.img ?? '',
     system: picked,
     // Whole, for showing: the sparse form leaves out what equals dnd5e's defaults.
-    raw: { activities: activityList(obj.system?.activities), effects: obj.effects ?? [] },
+    raw: { activities: withItemBlocks(obj.system?.activities, obj.system), effects: obj.effects ?? [], names },
   };
 }

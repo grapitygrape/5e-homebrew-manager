@@ -292,6 +292,26 @@ function dehydrateEffect(effect) {
 }
 
 /**
+ * Whole activities as dnd5e shows them: a block the activity doesn't override
+ * takes the item's values, as dnd5e's prepareFinalData does, rather than the
+ * stale ones stored on the activity.
+ * @param {object[] | Record<string, object>} activities
+ * @param {Record<string, any> | undefined} itemSystem
+ * @returns {any[]}
+ */
+export function withItemBlocks(activities, itemSystem) {
+  return toList(activities).map((activity) => {
+    const out = { ...activity };
+    for (const key of INHERITED_BLOCKS) {
+      if (isPlainObject(out[key]) && !out[key].override && isPlainObject(itemSystem?.[key])) {
+        out[key] = { ...out[key], ...itemSystem[key] };
+      }
+    }
+    return out;
+  });
+}
+
+/**
  * A copy's activities and effects as Plutonium side data. Effects no activity
  * applies are left out: they belong to the item, not to its activities.
  * `img` and `system` are filled by the caller.
