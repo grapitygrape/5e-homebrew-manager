@@ -16,7 +16,37 @@ const BLANKS: Record<string, any> = {
   transform: { type: 'transform', profiles: [] },
   cast: { type: 'cast', spell: { uuid: null } },
   forward: { type: 'forward', activity: { id: '' } },
+  utility: { type: 'utility' },
 };
+
+/** dnd5e 6.1.0's Longstrider effect (packs/_source/spells/1st-level/longstrider.yml), as toObject gives it. */
+const LONGSTRIDER_EFFECT = {
+  name: 'Longstrider',
+  img: 'icons/skills/movement/feet-winged-boots-brown.webp',
+  origin: 'Compendium.dnd5e.spells.Item.B0pnIcc52O6G8hi8',
+  transfer: false,
+  _id: 'hfN31FqOkSYoQVz3',
+  type: 'base',
+  system: {
+    changes: [{ key: 'system.attributes.movement.bonus', value: 10, priority: null, type: 'add' }],
+  },
+  disabled: false,
+  duration: { value: null, units: 'seconds', expiry: null, expired: false },
+  description: '<p>Your speed increases by 10 feet until the spell ends.</p>',
+  tint: '#ffffff',
+  statuses: [],
+  sort: 0,
+  flags: { dnd5e: { riders: { statuses: [] } } },
+  _stats: { coreVersion: '14.367', systemId: 'dnd5e', systemVersion: '5.3.0' },
+  start: null,
+  showIcon: 1,
+  folder: null,
+};
+
+const longstrider = () =>
+  run([{ _id: 'dnd5eactivity000', type: 'utility', name: 'Cast', effects: [{ _id: 'hfN31FqOkSYoQVz3' }] }], [
+    LONGSTRIDER_EFFECT,
+  ]);
 
 function run(activities: any, effects: any[] = [], tags: Record<string, string | null> = {}) {
   return dehydrateCopy({ activities, effects, blanks: BLANKS, tags });
@@ -201,6 +231,41 @@ describe('array elements', () => {
     expect(out.effects[0].changes).toEqual([{ key: 'system.attributes.ac.bonus', mode: 2, value: '' }]);
   });
 
+  it('reads a Foundry 14 effect: changes under system, type as mode, false flags left out', () => {
+    expect(longstrider().effects).toEqual([
+      {
+        foundryId: 'hfN31FqOkSYoQVz3',
+        name: 'Longstrider',
+        img: 'icons/skills/movement/feet-winged-boots-brown.webp',
+        duration: { value: null, units: 'seconds', expiry: null, expired: false },
+        statuses: [],
+        description: '<p>Your speed increases by 10 feet until the spell ends.</p>',
+        flags: { dnd5e: { riders: { statuses: [] } } },
+        changes: [{ key: 'system.attributes.movement.bonus', mode: 'add', value: 10 }],
+      },
+    ]);
+  });
+
+  it('keeps an enchantment and its phase, and skips a row that is not an object', () => {
+    const out = run(
+      [{ _id: 'e', type: 'enchant', effects: [{ _id: 'eff1' }] }],
+      [
+        {
+          _id: 'eff1',
+          type: 'enchantment',
+          disabled: true,
+          system: { changes: [null, { key: 'system.description.value', type: 'override', value: '{}', phase: 'initial', priority: null }] },
+        },
+      ],
+    );
+    expect(out.effects[0]).toEqual({
+      foundryId: 'eff1',
+      disabled: true,
+      type: 'enchantment',
+      changes: [{ key: 'system.description.value', mode: 'override', value: '{}', phase: 'initial' }],
+    });
+  });
+
   it('leaves effect links and rider links as they were', () => {
     const out = run([
       { _id: 'act1', type: 'enchant', effects: [{ _id: 'eff1', riders: { activity: ['act2'] } }] },
@@ -235,6 +300,11 @@ describe('array elements', () => {
 
   it.skipIf(!('dir' in schemaDir))('a summon spell validates against the brew schema', () => {
     expect(validateSpell({ foundryActivities: summon().activities })).toEqual([]);
+  });
+
+  it.skipIf(!('dir' in schemaDir))('a Longstrider merge validates against the brew schema', () => {
+    const out = longstrider();
+    expect(validateSpell({ foundryActivities: out.activities, foundryEffects: out.effects })).toEqual([]);
   });
 });
 
