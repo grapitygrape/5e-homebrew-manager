@@ -9,13 +9,13 @@ import { describe, it, expect } from 'vitest';
 import {
   buildListTargets,
   canListReceive,
-  listTargetKind,
   matchEntry,
   planListSend,
   priceInGp,
   readTargetDocs,
-  withoutServices,
+  serviceItem,
 } from '../../../../foundry-homebrew-bridge/scripts/lib/list-send.js';
+import { canReceive, targetKind } from '../../../../foundry-homebrew-bridge/scripts/lib/send.js';
 import type { ListSendPlan, ListTargetKind } from '../foundry/types.ts';
 import type { ListEntry, ListKind } from '../shop-list.ts';
 
@@ -199,7 +199,7 @@ describe('planListSend: replace', () => {
   });
 });
 
-describe('listTargetKind', () => {
+describe('targetKind', () => {
   const actor = (id: string, type: string, playerCharacters?: unknown[]) => ({
     id,
     type,
@@ -207,14 +207,14 @@ describe('listTargetKind', () => {
   });
 
   it('adds NPCs, merchants and vehicles to the site browser’s kinds', () => {
-    expect(listTargetKind(actor('a', 'character'), null, false)).toBe('character');
-    expect(listTargetKind(actor('b', 'npc'), null, false)).toBe('npc');
-    expect(listTargetKind(actor('c', 'npc'), null, true)).toBe('merchant');
-    expect(listTargetKind(actor('d', 'vehicle'), null, false)).toBe('vehicle');
-    expect(listTargetKind(actor('e', 'group'), 'e', false)).toBe('party');
-    expect(listTargetKind(actor('f', 'group'), null, false)).toBe('group');
-    expect(listTargetKind(actor('g', 'encounter'), null, false)).toBe('encounter');
-    expect(listTargetKind(actor('h', 'faction'), null, false)).toBeNull();
+    expect(targetKind(actor('a', 'character'), null, false)).toBe('character');
+    expect(targetKind(actor('b', 'npc'), null, false)).toBe('npc');
+    expect(targetKind(actor('c', 'npc'), null, true)).toBe('merchant');
+    expect(targetKind(actor('d', 'vehicle'), null, false)).toBe('vehicle');
+    expect(targetKind(actor('e', 'group'), 'e', false)).toBe('party');
+    expect(targetKind(actor('f', 'group'), null, false)).toBe('group');
+    expect(targetKind(actor('g', 'encounter'), null, false)).toBe('encounter');
+    expect(targetKind(actor('h', 'faction'), null, false)).toBeNull();
   });
 });
 
@@ -304,6 +304,7 @@ describe('readTargetDocs', () => {
       quantity: 2,
       price: 1,
       container: null,
+      customHashId: null,
     });
   });
 
@@ -318,12 +319,63 @@ describe('readTargetDocs', () => {
   });
 });
 
-describe('withoutServices', () => {
-  it("sends a merchant's spellcasting as a scroll for now, and says so", () => {
-    const entry: ListEntry = { h: 'fireball_xphb', c: 1, page: 'spells.html', as: 'spell' };
-    const plan = planListSend([entry], [], { kind: 'items', mode: 'add', targetKind: 'merchant' });
-    const [add] = withoutServices(plan).add;
-    expect(add.as).toBe('scroll');
-    expect(add.note).toMatch(/scroll/);
+describe('the Site Browser and the Lists page agree', () => {
+  it.each(['character', 'npc', 'merchant', 'party', 'group', 'encounter', 'vehicle'])(
+    'on whether a %s takes items',
+    (kind) => {
+      expect(canReceive(kind, { type: 'entity', page: 'items.html' })).toBe(canListReceive('items', kind));
+    },
+  );
+});
+
+describe('spells lists', () => {
+  it("doesn't take a scroll for the spell itself", () => {
+    const scroll = doc('Spell Scroll: Fireball', { type: 'consumable', page: 'spells.html', hash: 'fireball_xphb' });
+    const docs = readTargetDocs([{ ...scroll, flags: { plutonium: { page: 'spells.html', hash: 'fireball_xphb' } } }], {
+      kind: 'spells',
+      currencies: CURRENCIES,
+    });
+    const plan = planListSend([{ h: 'fireball_xphb', c: 1, page: 'spells.html' }], docs, {
+      kind: 'spells',
+      mode: 'add',
+      targetKind: 'character',
+    });
+    expect(plan.add.map((a) => a.name)).toEqual(['fireball']);
+  });
+});
+
+describe('scaled creatures', () => {
+  const goblin = (customHashId?: string) =>
+    doc('Goblin', { type: 'npc', page: 'bestiary.html', hash: 'goblin_xmm', customHashId });
+
+  it('match only a creature scaled the same way', () => {
+    const scaled: ListEntry = { h: 'goblin_xmm', c: 2, page: 'bestiary.html', customHashId: 'goblin__xmm__3' };
+    expect(matchEntry(scaled, goblin())).toBe(false);
+    expect(matchEntry(scaled, goblin('goblin__xmm__3'))).toBe(true);
+    expect(matchEntry({ h: 'goblin_xmm', c: 1, page: 'bestiary.html' }, goblin('goblin__xmm__3'))).toBe(false);
+  });
+});
+
+describe('spellcasting services', () => {
+  const entry: ListEntry = { h: 'fireball_xphb', c: 1, page: 'spells.html', as: 'spell', cost: 300 };
+  const spell = { name: 'Fireball', source: 'XPHB' };
+
+  it('makes a priced Item Piles service that links the spell', () => {
+    const [add] = planListSend([entry], [], { kind: 'items', mode: 'add', targetKind: 'merchant' }).add;
+    const data = serviceItem(add, spell);
+    expect(data).toMatchObject({
+      name: 'Spellcasting: Fireball',
+      type: 'loot',
+      system: { price: { value: 300, denomination: 'gp' } },
+      flags: { 'item-piles': { item: { isService: true } } },
+    });
+    expect(data.system.description.value).toContain('@spell[Fireball|XPHB]');
+  });
+
+  it('is found again on the next send, so Add missing leaves it', () => {
+    const [add] = planListSend([entry], [], { kind: 'items', mode: 'add', targetKind: 'merchant' }).add;
+    const docs = readTargetDocs([{ id: 'svc', ...serviceItem(add, spell) }], { kind: 'items', currencies: CURRENCIES });
+    const again = planListSend([entry], docs, { kind: 'items', mode: 'add', targetKind: 'merchant' });
+    expect(again.add).toEqual([]);
   });
 });

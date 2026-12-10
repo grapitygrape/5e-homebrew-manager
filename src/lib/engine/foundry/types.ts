@@ -66,6 +66,11 @@ export const BRIDGE_FEATURES = {
   listTargets: 'listTargets',
   /** Sends an items list, or with dryRun says what sending would do (module 1.6.0). */
   listSend: 'listSend',
+  /** Sells a list's spells on a merchant as Item Piles services (module 1.7.0). */
+  listServices: 'listServices',
+  /** Sends spells lists and creatures lists, and the site browser sends to NPCs and vehicles (module 1.8.0). */
+  listSpells: 'listSpells',
+  listCreatures: 'listCreatures',
 } as const;
 
 /** Which Foundry document collection a homebrew type maps onto. */
@@ -279,7 +284,7 @@ export interface SendCommand {
 export interface SendTarget {
   uuid: string;
   name: string;
-  kind: 'character' | 'party' | 'group' | 'encounter';
+  kind: 'character' | 'npc' | 'merchant' | 'party' | 'group' | 'encounter' | 'vehicle';
   /** The actor's folder; empty at the top level. Tells apart repeated names. */
   folder: string;
   /** Can't hold everything being sent. */
@@ -335,6 +340,8 @@ export interface ListSendCommand {
   targetUuid: string;
   mode: ListSendMode;
   dryRun: boolean;
+  /** An encounter: the Actor folder or compendium to import missing creatures into; the world directory when unset. */
+  importTo?: string;
 }
 
 /** How an added entry arrives: as itself, as a spell scroll, or as a merchant's service. */

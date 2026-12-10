@@ -32,6 +32,16 @@ export function enqueue(task) {
   return run;
 }
 
+/** Whether Item Piles calls this actor a merchant. */
+export function isMerchant(actor) {
+  try {
+    return Boolean(game.itempiles?.API?.isItemPileMerchant?.(actor));
+  } catch {
+    // An Item Piles error mustn't hide the actor; it's then a plain NPC.
+    return false;
+  }
+}
+
 export function neptunium() {
   const module = game.modules.get('plutonium');
   if (!module?.active || !module.api) {
@@ -46,7 +56,7 @@ const summarize = ({ type, data }) => ({ type, page: data?.page });
 /** The menu's entries for what's about to be sent. */
 export function listTargets({ packets }) {
   const primary = game.actors.party?.id ?? null;
-  return buildTargets(game.actors.contents, primary, packets ?? []);
+  return buildTargets(game.actors.contents, primary, packets ?? [], isMerchant);
 }
 
 /** @returns {Promise<{ sent: number, failed: { name: string, error: string }[] }>} */
@@ -85,7 +95,7 @@ async function send({ targetUuid, packets }) {
     throw new Error(game.i18n.format('HM-BRIDGE.err-no-doc', { uuid: targetUuid }));
   }
 
-  const kind = targetKind(actor, game.actors.party?.id ?? null);
+  const kind = targetKind(actor, game.actors.party?.id ?? null, isMerchant(actor));
 
   // Keep what landed and report what didn't, rather than stopping at a failure.
   for (const packet of rest) {

@@ -10,21 +10,24 @@
  */
 
 import { normalizeName } from './match.js';
-import { targetKind } from './send.js';
+import { HOLDERS, SHEETS } from './send.js';
 import { sourceLabelMatches } from './sources.js';
 
 /**
  * @typedef {'items'|'spells'|'creatures'|'table'} ListKind
- * @typedef {{ h: string, c: number, page?: string, name?: string, source?: string, cost?: number, as?: 'scroll'|'spell' }} HashEntry
+ * @typedef {{ h: string, c: number, page?: string, name?: string, source?: string, cost?: number, as?: 'scroll'|'spell', customHashId?: string }} HashEntry
  * @typedef {{ text: string, weight?: number, range?: [number, number] }} TextEntry
  * @typedef {HashEntry | TextEntry} ListEntry
- * @typedef {{ id: string, name: string, source: string, page: string|null, hash: string|null, type: string, quantity: number|null, price: number|null }} TargetDoc
+ * @typedef {{ id: string, name: string, source: string, page: string|null, hash: string|null, type: string, quantity: number|null, price: number|null, customHashId?: string|null }} TargetDoc
  *   A target's document reduced to what matching needs. `page` and `hash` are
  *   Plutonium's flags (`flags.plutonium`); `type` is the Foundry subtype, or
- *   'text' for a text table result; `price` is in gp.
+ *   'text' for a text table result; `price` is in gp. `customHashId` is
+ *   the bridge's flag on a scaled creature it imported.
  * @typedef {import('../../../src/lib/engine/foundry/types.ts').ListSendPlan} ListSendPlan
  */
 
+/** The module's id, which scopes its flags (constants.js `MODULE_ID`). */
+const BRIDGE_ID = 'foundry-homebrew-bridge';
 const ITEMS_PAGE = 'items.html';
 const SPELLS_PAGE = 'spells.html';
 const BESTIARY_PAGE = 'bestiary.html';
@@ -43,7 +46,7 @@ const REMOVABLE = {
 
 /** The targets each kind goes to; folders and packs also need the right document class. */
 const RECEIVES = {
-  items: new Set(['character', 'npc', 'merchant', 'party', 'group', 'encounter', 'vehicle', 'container', 'folder', 'pack']),
+  items: new Set([...SHEETS, ...HOLDERS, 'container', 'folder', 'pack']),
   spells: new Set(['character', 'npc', 'folder', 'pack', 'spellpage']),
   creatures: new Set(['folder', 'pack', 'encounter']),
   table: new Set(['rolltable']),
@@ -117,6 +120,8 @@ function typeFits(page, type) {
 export function matchEntry(entry, doc) {
   if (isText(entry)) return doc.type === 'text' && normalizeName(doc.name) === normalizeName(entry.text);
   const page = (entry.page ?? ITEMS_PAGE).toLowerCase();
+  // A scaled creature is a different creature from its base, though Plutonium flags both alike.
+  if ((entry.customHashId ?? null) !== (doc.customHashId ?? null)) return false;
   if (doc.hash) {
     const samePage = !doc.page || doc.page.toLowerCase() === page;
     return samePage && doc.hash.toLowerCase() === entry.h.toLowerCase();
@@ -203,20 +208,6 @@ const KIND_ORDER = [
 ];
 
 /**
- * What a world actor is as a list target: the site browser's kinds
- * (lib/send.js `targetKind`), plus NPCs, Item Piles merchants and vehicles.
- * @param {{ id: string, type: string, system?: object }} actor
- * @param {string|null} primaryPartyId
- * @param {boolean} isMerchant from `game.itempiles.API.isItemPileMerchant`
- * @returns {string|null} null for actors no list goes to (factions)
- */
-export function listTargetKind(actor, primaryPartyId, isMerchant) {
-  if (actor.type === 'npc') return isMerchant ? 'merchant' : 'npc';
-  if (actor.type === 'vehicle') return 'vehicle';
-  return targetKind(actor, primaryPartyId);
-}
-
-/**
  * The picker's entries for a list of `kind`: only targets that take it, by
  * kind and then name. A locked compendium is offered but blocked, so it's
  * clear why it can't be picked.
@@ -267,9 +258,11 @@ export function priceInGp(price, currencies) {
 export function readTargetDocs(raw, { kind, container = null, currencies }) {
   return raw
     .filter((data) => (data.system?.container ?? null) === container)
-    .filter((data) => kind !== 'items' || data.type !== 'spell')
+    // An items list never compares with spells, nor a spells list with scrolls.
+    .filter((data) => (kind === 'items' ? data.type !== 'spell' : kind !== 'spells' || data.type === 'spell'))
     .map((data) => {
-      const flags = data.flags?.plutonium ?? {};
+      // A service the bridge made carries its spell's hash in the bridge's own flag.
+      const flags = data.flags?.plutonium ?? data.flags?.[BRIDGE_ID]?.service ?? {};
       const source = data.system?.source;
       return {
         id: data.id ?? data._id,
@@ -281,6 +274,7 @@ export function readTargetDocs(raw, { kind, container = null, currencies }) {
         quantity: data.system?.quantity ?? null,
         price: priceInGp(data.system?.price, currencies),
         container: data.system?.container ?? null,
+        customHashId: data.flags?.[BRIDGE_ID]?.customHashId ?? null,
       };
     });
 }
@@ -290,23 +284,32 @@ export function readTargetDocs(raw, { kind, container = null, currencies }) {
  * @param {ListSendPlan['add'][number]} add
  */
 export function importStep(add) {
-  if (add.as === 'scroll' || add.as === 'service') return { page: SPELLS_PAGE, isSpellScroll: true };
+  if (add.as === 'scroll') return { page: SPELLS_PAGE, isSpellScroll: true };
   return { page: /** @type {HashEntry} */ (add.entry).page || ITEMS_PAGE, isSpellScroll: false };
 }
 
 /**
- * The bridge can't make spellcasting services yet, so a merchant gets the
- * scroll, and the plan says so.
- * @param {ListSendPlan} plan
- * @returns {ListSendPlan}
+ * An Item Piles service selling a spell's casting: a `loot` item a merchant
+ * lists under services, priced from the entry, its description linking the
+ * spell through Plutonium's `@spell` tag. The bridge's flag holds the spell's
+ * hash so the next send matches it.
+ * @param {ListSendPlan['add'][number]} add
+ * @param {{ name: string, source: string }} spell the resolved 5etools spell
  */
-export function withoutServices(plan) {
-  return {
-    ...plan,
-    add: plan.add.map((add) =>
-      add.as === 'service'
-        ? { ...add, as: 'scroll', note: "Sells as a scroll for now: the bridge can't sell spellcasting yet." }
-        : add,
-    ),
+export function serviceItem(add, spell) {
+  const data = {
+    name: `Spellcasting: ${spell.name}`,
+    type: 'loot',
+    system: {
+      description: { value: `<p>The merchant casts @spell[${spell.name}|${spell.source}] for you.</p>` },
+      quantity: 1,
+      source: { book: spell.source },
+    },
+    flags: {
+      'item-piles': { item: { isService: true } },
+      [BRIDGE_ID]: { service: { page: SPELLS_PAGE, hash: /** @type {HashEntry} */ (add.entry).h } },
+    },
   };
+  if (add.price !== undefined) data.system.price = { value: add.price, denomination: 'gp' };
+  return data;
 }

@@ -52,15 +52,15 @@ describe('classifyPacket', () => {
 });
 
 describe('canReceive', () => {
-  it('lets a character take anything but another actor', () => {
-    expect(canReceive('character', entity('items.html'))).toBe(true);
-    expect(canReceive('character', entity('spells.html'))).toBe(true);
-    expect(canReceive('character', entity('feats.html'))).toBe(true);
-    expect(canReceive('character', loot)).toBe(true);
-    expect(canReceive('character', entity('bestiary.html'))).toBe(false);
+  it.each(['character', 'npc', 'merchant'])('lets a %s take anything but another actor', (kind) => {
+    expect(canReceive(kind, entity('items.html'))).toBe(true);
+    expect(canReceive(kind, entity('spells.html'))).toBe(true);
+    expect(canReceive(kind, entity('feats.html'))).toBe(true);
+    expect(canReceive(kind, loot)).toBe(true);
+    expect(canReceive(kind, entity('bestiary.html'))).toBe(false);
   });
 
-  it.each(['party', 'group', 'encounter'])(
+  it.each(['party', 'group', 'encounter', 'vehicle'])(
     'lets a %s hold items, spells as scrolls, loot and coins only',
     (kind) => {
       expect(canReceive(kind, entity('items.html'))).toBe(true);
@@ -86,16 +86,24 @@ describe('buildTargets', () => {
     actor('pc2', 'character', 'Aria'),
   ];
 
-  it('lists characters, parties, groups and encounters, skipping the rest', () => {
+  it('lists actors by kind, then name, with the primary party first', () => {
     const targets = buildTargets(world, 'prime', [entity('items.html')]);
     expect(targets.map((t: { name: string }) => t.name)).toEqual([
       'Aria',
       'Vex',
+      'Goblin',
       'The Company',
       'Adventurers',
       'Ship Crew',
       'Goblin Ambush',
+      'Wagon',
     ]);
+  });
+
+  it('calls an Item Piles merchant a merchant', () => {
+    const shop = actor('shop', 'npc', 'Shopkeep');
+    const [target] = buildTargets([shop], null, [], (a: object) => (a as { id: string }).id === 'shop');
+    expect(target.kind).toBe('merchant');
   });
 
   it('calls a group a party if it is primary or holds a character', () => {
@@ -135,12 +143,13 @@ describe('buildTargets', () => {
       'Ship Crew',
       'The Company',
       'Goblin Ambush',
+      'Wagon',
     ]);
     // One feat in a batch of items blocks what the feat can't go on.
     expect(blocked([entity('items.html'), entity('feats.html')])).toContain(
       'Goblin Ambush',
     );
-    expect(blocked([entity('bestiary.html')])).toHaveLength(6);
+    expect(blocked([entity('bestiary.html')])).toHaveLength(8);
   });
 });
 

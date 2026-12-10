@@ -6,8 +6,8 @@
   button on an entry or the pinned list), which writes the file at once and
   tells this page to reload. Here a list is renamed, its entries edited or
   removed, and only Save writes those. Export gives a file the site's own Load
-  list opens, on the page for the list's kind. Send to Foundry puts an items
-  list on a sheet, container, folder or compendium (ListSendModal). The table itself is
+  list opens, on the page for the list's kind. Send to Foundry puts a list on
+  a sheet, container, encounter, folder or compendium (ListSendModal). The table itself is
   ListEntriesTable; list-rows.ts holds what each kind edits.
 -->
 <script lang="ts">
@@ -28,7 +28,7 @@
   import ListEntriesTable from './ListEntriesTable.svelte';
   import ListSendModal from '#lib/components/ListSendModal.svelte';
   import { foundry } from '#lib/state/foundry.svelte.ts';
-  import { BRIDGE_FEATURES } from '#lib/engine/foundry/types.ts';
+  import { LIST_SEND_FEATURES } from '#lib/engine/foundry/list-send.ts';
   import {
     costOf,
     countOf,
@@ -135,11 +135,12 @@
   const shownShops = $derived(kindFilter ? shops.filter((s) => s.kind === kindFilter) : shops);
   /** Why Send to Foundry can't open, or '' when it can. It sends what's shown, saved or not. */
   const sendBlock = $derived.by((): string => {
-    if (kind !== 'items') return 'Only items lists can go to Foundry so far.';
+    const feature = LIST_SEND_FEATURES[kind];
+    if (!feature) return "Tables can't go to Foundry yet.";
     if (!edited) return 'Fix the marked rows first.';
     const clients = foundry.status.clients;
     if (!clients.length) return 'Connect a Foundry world first.';
-    if (!clients.some((c) => (c.features ?? []).includes(BRIDGE_FEATURES.listSend)))
+    if (!clients.some((c) => (c.features ?? []).includes(feature)))
       return 'The bridge module in Foundry is too old to take lists. Deploy it from Settings, then reload the world.';
     return '';
   });
@@ -389,7 +390,7 @@
               {/if}
               <Button
                 disabled={!!sendBlock}
-                title={sendBlock || 'Add this list to a sheet, container, folder or compendium in Foundry'}
+                title={sendBlock || 'Add this list to a sheet, container, encounter, folder or compendium in Foundry'}
                 data-action="send-to-foundry"
                 onclick={() => (sending = true)}>Send to Foundry</Button
               >
