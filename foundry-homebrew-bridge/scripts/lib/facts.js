@@ -7,8 +7,9 @@
  * keys are dnd5e's (`evo`, `veryRare`), so the file side converts to them.
  *
  * Shapes are dnd5e 6.1.0's. Activities may be an id-keyed object or an array,
- * and Sets arrive as arrays. An activity's own activation, range and duration
- * apply only with `override: true`, so the item-level blocks are read instead.
+ * and Sets arrive as arrays. A spell keeps its activation, range and duration
+ * on the item. A feat has none (its sheet reads the first activity's), so for
+ * a feat the first activity's blocks are read.
  */
 
 import { PLACEHOLDER_IMGS, normalizeFormula } from './vocab.js';
@@ -21,8 +22,6 @@ const RANGE_WORDS = new Set(['self', 'touch', 'spec', 'any']);
 /** Duration units that take no number. */
 const DURATION_WORDS = new Set(['inst', 'perm', 'spec', 'disp', 'dstr']);
 
-/** Spells and feats keep their cast time, range and duration on the item. */
-const HAS_CAST_BLOCKS = new Set(['spell', 'feat']);
 
 /** @param {unknown} value */
 const list = (value) => (value ? [...value] : []);
@@ -82,8 +81,8 @@ function valueUnits(block, words) {
 function inlineFormulas(html) {
   const out = [];
   for (const [, body] of String(html ?? '').matchAll(INLINE_ROLL)) {
-    const named = body.match(/formula=(\S+)/);
-    const formula = named ? named[1] : body.trim().split(/\s+/)[0];
+    const named = body.match(/formula=(?:"([^"]*)"|(\S+))/);
+    const formula = named ? (named[1] ?? named[2]) : body.trim().split(/\s+/)[0];
     if (formula) out.push(normalizeFormula(formula));
   }
   return out;
@@ -127,10 +126,10 @@ export function factsFromFoundry(doc) {
   const versatile = partFormula(system.damage?.versatile);
 
   const img = String(doc?.img ?? '').trim();
-  const castBlocks = HAS_CAST_BLOCKS.has(type);
+  const cast = isSpell ? system : type === 'feat' ? activities[0] : undefined;
   const rarity = typeof system.rarity === 'string' && system.rarity ? system.rarity : undefined;
   const bonus = isSet(system.magicalBonus) ? Number(system.magicalBonus) : undefined;
-  const activationType = system.activation?.type;
+  const activationType = cast?.activation?.type;
   const properties = list(system.properties);
 
   return {
@@ -138,9 +137,9 @@ export function factsFromFoundry(doc) {
     level,
     school: isSpell && system.school ? system.school : undefined,
     activation:
-      castBlocks && activationType ? `${activationType}:${system.activation.value ?? 1}` : undefined,
-    range: castBlocks ? valueUnits(system.range, RANGE_WORDS) : undefined,
-    duration: castBlocks ? valueUnits(system.duration, DURATION_WORDS) : undefined,
+      activationType ? `${activationType}:${cast.activation.value ?? 1}` : undefined,
+    range: valueUnits(cast?.range, RANGE_WORDS),
+    duration: valueUnits(cast?.duration, DURATION_WORDS),
     concentration: isSpell ? properties.includes('concentration') : undefined,
     damage: sortedUnique(damage),
     textDamage: sortedUnique(textDamage),
