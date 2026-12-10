@@ -193,6 +193,15 @@ describe('array elements', () => {
     expect(out.activities[0].profiles).toEqual([{ count: 0, flag: false }]);
   });
 
+  it('keeps an effect change row whole, empty value included', () => {
+    const change = { key: 'system.attributes.ac.bonus', mode: 2, value: '', priority: null };
+    const out = run(
+      [{ _id: 'act1', type: 'enchant', effects: [{ _id: 'eff1' }] }],
+      [{ _id: 'eff1', name: 'Ward', changes: [{ _id: 'c1', ...change }], statuses: [] }],
+    );
+    expect(out.effects[0].changes).toEqual([change]);
+  });
+
   it('leaves effect links and rider links as they were', () => {
     const out = run([
       { _id: 'act1', type: 'enchant', effects: [{ _id: 'eff1', riders: { activity: ['act2'] } }] },
