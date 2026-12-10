@@ -77,21 +77,27 @@ function setup(opts: {
   dehydrate?: Record<string, DehydratedCopy>;
   clients?: BridgeClientInfo[];
   doc?: Record<string, unknown>;
+  find?: (clientId: string, candidate: { name: string }) => Promise<CopyMatch[]>;
 } = {}) {
-  const replaceEntity = vi.fn(async () => {});
-  const find = vi.fn(async (_c: string, _cand: unknown) => opts.copies ?? []);
+  const d = structuredClone(opts.doc ?? doc) as Record<string, Record<string, unknown>[]>;
+  // Like the controller: the merged entry is in docRecord once it returns.
+  const replaceEntity = vi.fn(async (n: ParsedNode, e: Record<string, unknown>) => {
+    d[n.type][n.entityIdx] = e;
+  });
+  const find = vi.fn(async (c: string, cand: { name: string }) =>
+    opts.find ? opts.find(c, cand) : (opts.copies ?? []));
   const dehydrate = vi.fn(async (_c: string, uuid: string) => {
     const d = opts.dehydrate?.[uuid];
     if (!d) throw new Error(`no fake for ${uuid}`);
     return d;
   });
   const session = new CompareSession({
-    ctl: { docRecord: opts.doc ?? doc, replaceEntity },
-    find,
+    ctl: { docRecord: d, replaceEntity },
+    find: find as never,
     dehydrate,
     clients: () => opts.clients ?? [client('w1')],
   });
-  return { session, find, dehydrate, replaceEntity };
+  return { session, find, dehydrate, replaceEntity, doc: d };
 }
 
 describe('CompareSession', () => {
@@ -223,5 +229,123 @@ describe('CompareSession', () => {
     await session.find({ ...node, type: 'monster' } as ParsedNode);
     expect(session.error).toMatch(/monster/);
     expect(find).not.toHaveBeenCalled();
+  });
+
+  it('a slow find that finishes after a newer one is dropped', async () => {
+    const other = { name: 'Bolt', source: 'TEST', level: 1 };
+    let releaseZap: (c: CopyMatch[]) => void = () => {};
+    const { session } = setup({
+      doc: { _meta: { sources: [{ json: 'TEST' }] }, spell: [entity, other] },
+      find: (_c, cand) =>
+        cand.name === 'Zap'
+          ? new Promise<CopyMatch[]>((r) => (releaseZap = r))
+          : Promise.resolve([copy('bolt-copy')]),
+    });
+    const first = session.find(node);
+    const boltNode = { type: 'spell', entity: other, entityIdx: 1, children: [] } as unknown as ParsedNode;
+    await session.find(boltNode);
+    releaseZap([copy('zap-copy')]);
+    await first;
+    expect(session.node).toBe(boltNode);
+    expect(session.copies.map((c) => c.uuid)).toEqual(['bolt-copy']);
+  });
+
+  it('pull merges into the entry as it is now, keeping edits made after find', async () => {
+    const { session, replaceEntity, doc: d } = setup({
+      copies: [copy('a', { activities: ['attack'] })],
+      dehydrate: { a: dehydrated() },
+    });
+    await session.find(node);
+    session.select('a');
+    d.spell[0] = { ...d.spell[0], foundryImg: 'icons/mine.webp' };
+    session.toggle('activities');
+    await session.pull();
+    const merged = (replaceEntity.mock.calls[0] as unknown[])[1] as Record<string, unknown>;
+    expect(merged.foundryImg).toBe('icons/mine.webp');
+    expect(merged.foundryActivities).toBeDefined();
+  });
+
+  it('a second pull carries what the first wrote, and the rows follow', async () => {
+    const { session, replaceEntity } = setup({
+      copies: [copy('a', { activities: ['attack'], img: 'icons/magic/zap.webp' }, 'icons/magic/zap.webp')],
+      dehydrate: { a: dehydrated({ img: 'icons/magic/zap.webp' }) },
+    });
+    await session.find(node);
+    session.select('a');
+    session.toggle('activities');
+    await session.pull();
+    expect(session.rows.find((r) => r.fact === 'activities')?.status).toBe('same');
+    expect(session.picks).toEqual({ img: false, activities: false, system: [] });
+    session.toggle('img');
+    await session.pull();
+    const second = (replaceEntity.mock.calls[1] as unknown[])[1] as Record<string, unknown>;
+    expect(second.foundryActivities).toBeDefined();
+    expect(second.foundryImg).toBe('icons/magic/zap.webp');
+    expect(session.note).toContain('Merged foundryImg into Zap');
+  });
+
+  it('pull stops when the entry was renamed after find', async () => {
+    const { session, replaceEntity, dehydrate, doc: d } = setup({
+      copies: [copy('a', { activities: ['attack'] })],
+      dehydrate: { a: dehydrated() },
+    });
+    await session.find(node);
+    session.select('a');
+    session.toggle('activities');
+    d.spell[0] = { ...d.spell[0], name: 'Zapper' };
+    await session.pull();
+    expect(session.error).toBe('The entry changed. Find copies again.');
+    expect(replaceEntity).not.toHaveBeenCalled();
+    expect(dehydrate).not.toHaveBeenCalled();
+  });
+
+  it('changing the world clears the comparison', async () => {
+    const { session } = setup({
+      clients: [client('w1'), client('w2')],
+      copies: [copy('a', { activities: ['attack'] })],
+    });
+    session.clientId = 'w1';
+    await session.find(node);
+    session.select('a');
+    session.toggle('activities');
+    session.clientId = 'w2';
+    expect(session.copies).toEqual([]);
+    expect(session.groups).toEqual([]);
+    expect(session.selected).toBeNull();
+    expect(session.rows).toEqual([]);
+    expect(session.picks).toEqual({ img: false, activities: false, system: [] });
+  });
+
+  it('pull stops when the world find used has gone, and says which', async () => {
+    let clients = [client('w1'), client('w2')];
+    const session = new CompareSession({
+      ctl: { docRecord: structuredClone(doc), replaceEntity: vi.fn() },
+      find: async () => [copy('a', { activities: ['attack'] })],
+      dehydrate: vi.fn(async () => dehydrated()),
+      clients: () => clients,
+    });
+    session.clientId = 'w1';
+    await session.find(node);
+    session.select('a');
+    session.toggle('activities');
+    clients = [client('w2')];
+    await session.pull();
+    expect(session.error).toBe('World w1 disconnected. Find copies again.');
+  });
+
+  it('pull dehydrates against the world find used', async () => {
+    const dehydrate = vi.fn(async () => dehydrated());
+    const session = new CompareSession({
+      ctl: { docRecord: structuredClone(doc), replaceEntity: vi.fn(async () => {}) },
+      find: async () => [copy('a', { activities: ['attack'] })],
+      dehydrate,
+      clients: () => [client('w1'), client('w2')],
+    });
+    session.clientId = 'w1';
+    await session.find(node);
+    session.select('a');
+    session.toggle('activities');
+    await session.pull();
+    expect((dehydrate.mock.calls[0] as unknown[])[0]).toBe('w1');
   });
 });

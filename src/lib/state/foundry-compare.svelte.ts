@@ -19,6 +19,7 @@ import {
   type SystemPath,
   type TakeKey,
 } from '#lib/engine/foundry/types.ts';
+import { isObj, type Obj } from '#lib/util.ts';
 import type { ParsedNode } from '#lib/engine/audit/homebrew-parse.ts';
 import type { ParserController } from './parser-controller.svelte.ts';
 import { foundry } from './foundry.svelte.ts';
@@ -48,6 +49,10 @@ export class CompareSession {
   #deps: CompareDeps;
   #action = new PendingAction();
   #picked = $state<string | null>(null);
+  /** Bumped by each find and world change, so a late answer can tell it's stale. */
+  #seq = 0;
+  /** The world the copies came from; later calls go there or stop. */
+  #foundIn: { id: string; name: string } | null = null;
 
   constructor(deps: CompareDeps) {
     this.#deps = deps;
@@ -75,40 +80,50 @@ export class CompareSession {
   }
 
   set clientId(id: string | null) {
+    if (id === this.#picked) return;
     this.#picked = id;
+    this.#reset();
   }
 
   find = (node: ParsedNode): Promise<void> => {
     this.#reset();
     this.node = node;
-    return this.#action.run(async () => {
-      const clientId = this.clientId;
-      if (!clientId) throw new Error('Pick a world first.');
-      const doc = this.#deps.ctl.docRecord;
-      if (!doc) throw new Error('Open a file first.');
-      const id = `${node.type}:${node.entityIdx}`;
-      const candidate = buildCandidates(doc).find((c) => c.id === id);
-      if (!candidate)
-        throw new Error(`Comparing with Foundry isn't supported for ${node.type} entries.`);
-      const copies = await (this.#deps.find ?? findCopies)(clientId, candidate);
-      this.copies = copies;
-      this.groups = groupCopies(copies);
-    }).then(() => {});
+    const seq = this.#seq;
+    return this.#action
+      .run(async () => {
+        const clientId = this.clientId;
+        if (!clientId) throw new Error('Pick a world first.');
+        const doc = this.#deps.ctl.docRecord;
+        if (!doc) throw new Error('Open a file first.');
+        const id = `${node.type}:${node.entityIdx}`;
+        const candidate = buildCandidates(doc).find((c) => c.id === id);
+        if (!candidate)
+          throw new Error(`Comparing with Foundry isn't supported for ${node.type} entries.`);
+        let copies: CopyMatch[];
+        try {
+          copies = await (this.#deps.find ?? findCopies)(clientId, candidate);
+        } catch (e) {
+          if (seq !== this.#seq) return;
+          throw e;
+        }
+        // A newer find or a world change came first; this answer is for something else.
+        if (seq !== this.#seq) return;
+        this.#foundIn = {
+          id: clientId,
+          name: this.worlds.find((w) => w.clientId === clientId)?.world ?? clientId,
+        };
+        this.copies = copies;
+        this.groups = groupCopies(copies);
+      })
+      .then(() => {});
   };
 
   select(uuid: string): void {
     const copy = this.copies.find((c) => c.uuid === uuid);
-    const node = this.node;
-    const doc = this.#deps.ctl.docRecord;
-    if (!copy || !node || !doc) return;
+    if (!copy || !this.node) return;
     this.selected = copy;
-    this.picks = emptyPicks();
     this.note = '';
-    this.rows = compareFacts(
-      factsFromHomebrew(node.entity as never, node.type, doc),
-      copy.facts,
-      node.type,
-    );
+    this.#refreshRows();
   }
 
   toggle(take: TakeKey): void {
@@ -126,8 +141,7 @@ export class CompareSession {
   canTake(take: TakeKey): { ok: boolean; why?: string } {
     const copy = this.selected;
     if (!copy) return { ok: false, why: 'Pick a copy first.' };
-    const rows = this.rows.filter((r) => r.take === take);
-    if (!rows.length || rows.every((r) => r.status === 'same'))
+    if (!this.rows.some((r) => r.take === take))
       return { ok: false, why: 'Nothing differs here.' };
     if (take === 'img' && !isPortableImg(copy.img))
       return {
@@ -139,34 +153,59 @@ export class CompareSession {
     return { ok: true };
   }
 
-  pull = (): Promise<void> =>
-    this.#action
+  pull = (): Promise<void> => {
+    this.note = '';
+    return this.#action
       .run(async () => {
-        const { node, selected: copy, clientId } = this;
-        const ctl = this.#deps.ctl;
-        if (!node || !copy) throw new Error('Pick a copy first.');
-        if (!clientId) throw new Error('Pick a world first.');
+        const { node, selected: copy } = this;
+        const found = this.#foundIn;
+        if (!node || !copy || !found) throw new Error('Pick a copy first.');
+        // Merge into the entry as it is now, not as it was at find time.
+        const current = this.#current(node);
+        if (!current || current.name !== node.entity.name)
+          throw new Error('The entry changed. Find copies again.');
+        if (!this.worlds.some((w) => w.clientId === found.id))
+          throw new Error(`${found.name} disconnected. Find copies again.`);
         const picks: Picks = { ...this.picks, system: [...this.picks.system] };
         if (!picks.img && !picks.activities && !picks.system.length) {
           this.note = 'Nothing picked.';
           return;
         }
         const dehydrated = await (this.#deps.dehydrate ?? dehydrateCopy)(
-          clientId,
+          found.id,
           copy.uuid,
           picks.system,
         );
-        const { entity, changed } = pullIntoEntity(node.entity as never, dehydrated, picks);
-        if (!changed.length) {
-          this.note = 'Nothing changed.';
-          return;
-        }
-        await ctl.replaceEntity(node, entity as never);
+        const { entity, changed } = pullIntoEntity(current as never, dehydrated, picks);
+        await this.#deps.ctl.replaceEntity(node, entity as never);
+        // The controller reparses; read the entry back so the next pull builds on this one.
+        this.node = { ...node, entity: (this.#current(node) ?? entity) as never };
+        this.picks = emptyPicks();
+        this.#refreshRows();
         this.note = `Merged ${changed.join(', ')} into ${node.entity.name}. Save to keep it.`;
       })
       .then(() => {});
+  };
+
+  /** The entry's current text-side value in the parsed file. */
+  #current(node: ParsedNode): Obj | null {
+    const list = this.#deps.ctl.docRecord?.[node.type];
+    const entry = Array.isArray(list) ? list[node.entityIdx] : null;
+    return isObj(entry) ? entry : null;
+  }
+
+  #refreshRows(): void {
+    const { node, selected: copy } = this;
+    const doc = this.#deps.ctl.docRecord;
+    if (!node || !copy || !doc) return;
+    this.picks = emptyPicks();
+    const entity = this.#current(node) ?? (node.entity as never);
+    this.rows = compareFacts(factsFromHomebrew(entity, node.type, doc), copy.facts, node.type);
+  }
 
   #reset(): void {
+    this.#seq++;
+    this.#foundIn = null;
     this.copies = [];
     this.groups = [];
     this.selected = null;
