@@ -114,6 +114,8 @@ never comes back.
    world that advertises the `compare` feature (module 1.11.0); one without
    it is "too old", one that isn't connected is "not connected", and with two
    worlds the pane asks which. Changing the active entry doesn't search again.
+   A copy that throws while it's read comes back in `failures` beside the
+   rest, and the pane counts it (module 1.11.1; an older module sends none).
 2. Picking a copy builds one row per fact (`compareFacts`): same, differs,
    missing in Foundry, only in the text, no Foundry equivalent, or Foundry
    only. A fact neither side states makes no row.

@@ -13,6 +13,7 @@ import { isPortableImg, pullIntoEntity, type Picks } from '#lib/engine/foundry/p
 import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
+  type CopyFailure,
   type CopyGroup,
   type CopyMatch,
   type FactRow,
@@ -40,6 +41,8 @@ const emptyPicks = (): Picks => ({ img: false, activities: false, system: [] });
 export class CompareSession {
   node = $state.raw<ParsedNode | null>(null);
   copies = $state.raw<CopyMatch[]>([]);
+  /** Copies the bridge found but couldn't read. */
+  failures = $state.raw<CopyFailure[]>([]);
   groups = $state.raw<CopyGroup[]>([]);
   selected = $state.raw<CopyMatch | null>(null);
   rows = $state.raw<FactRow[]>([]);
@@ -104,9 +107,9 @@ export class CompareSession {
         const candidate = buildCandidates(doc).find((c) => c.id === id);
         if (!candidate)
           throw new Error(`Comparing with Foundry isn't supported for ${node.type} entries.`);
-        let copies: CopyMatch[];
+        let found: Awaited<ReturnType<typeof findCopies>>;
         try {
-          copies = await (this.#deps.find ?? findCopies)(clientId, candidate);
+          found = await (this.#deps.find ?? findCopies)(clientId, candidate);
         } catch (e) {
           if (seq !== this.#seq) return;
           throw e;
@@ -117,8 +120,9 @@ export class CompareSession {
           id: clientId,
           name: this.worlds.find((w) => w.clientId === clientId)?.world ?? clientId,
         };
-        this.copies = copies;
-        this.groups = groupCopies(copies);
+        this.copies = found.copies;
+        this.failures = found.failures;
+        this.groups = groupCopies(found.copies);
       })
       .then(() => {});
   };
@@ -216,6 +220,7 @@ export class CompareSession {
     this.#seq++;
     this.#foundIn = null;
     this.copies = [];
+    this.failures = [];
     this.groups = [];
     this.selected = null;
     this.rows = [];

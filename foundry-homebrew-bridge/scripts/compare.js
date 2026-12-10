@@ -48,24 +48,33 @@ function whereOf(match) {
   return { kind: 'compendium', label: match.packLabel };
 }
 
+/** @param {unknown} err */
+const message = (err) => (err instanceof Error ? err.message : String(err));
+
 /**
+ * One copy that throws is reported beside the rest, not in place of them.
  * @param {{ candidate: object }} command
- * @returns {Promise<object[]>} CopyMatch[]
+ * @returns {Promise<{ copies: object[], failures: object[] }>} CopyMatch[] and CopyFailure[]
  */
 export async function runCopies({ candidate }) {
   const { results } = await runQuery({ candidates: [candidate], options: queryOptions() });
   const copies = [];
+  const failures = [];
 
   for (const match of results[0]?.matches ?? []) {
-    const doc = await fromUuid(match.uuid);
-    if (!doc) continue;
-    const obj = doc.toObject();
-    copies.push({
-      ...match,
-      where: whereOf(match),
-      importTag: importTag(obj),
-      facts: factsFromFoundry(obj),
-    });
+    try {
+      const doc = await fromUuid(match.uuid);
+      if (!doc) continue;
+      const obj = doc.toObject();
+      copies.push({
+        ...match,
+        where: whereOf(match),
+        importTag: importTag(obj),
+        facts: factsFromFoundry(obj),
+      });
+    } catch (err) {
+      failures.push({ name: match.name, where: whereOf(match), error: message(err) });
+    }
   }
 
   // Items on actors are not in the index, and are where the Plutonium copies sit.
@@ -75,27 +84,32 @@ export async function runCopies({ candidate }) {
     for (const item of actor.items) {
       if (normalizeName(item.name) !== wanted) continue;
       if (expect.length && !expect.includes(item.type)) continue;
-      const doc = await fromUuid(item.uuid);
-      if (!doc) continue;
-      const obj = doc.toObject();
-      copies.push({
-        uuid: doc.uuid,
-        name: doc.name,
-        docType: doc.type ?? '',
-        pack: 'actor',
-        packLabel: actor.name,
-        matchKind: doc.name === candidate.name ? 'exact' : 'normalized',
-        score: 1,
-        typeMatch: true,
-        ...inspectDocument(obj),
-        where: { kind: 'actor', label: actor.name, actor: { name: actor.name, type: actor.type } },
-        importTag: importTag(obj),
-        facts: factsFromFoundry(obj),
-      });
+      const where = { kind: 'actor', label: actor.name, actor: { name: actor.name, type: actor.type } };
+      try {
+        const doc = await fromUuid(item.uuid);
+        if (!doc) continue;
+        const obj = doc.toObject();
+        copies.push({
+          uuid: doc.uuid,
+          name: doc.name,
+          docType: doc.type ?? '',
+          pack: 'actor',
+          packLabel: actor.name,
+          matchKind: doc.name === candidate.name ? 'exact' : 'normalized',
+          score: 1,
+          typeMatch: true,
+          ...inspectDocument(obj),
+          where,
+          importTag: importTag(obj),
+          facts: factsFromFoundry(obj),
+        });
+      } catch (err) {
+        failures.push({ name: item.name, where, error: message(err) });
+      }
     }
   }
 
-  return copies;
+  return { copies, failures };
 }
 
 /** Activities as a list, whether `toObject()` gave an array or an object by id. */
