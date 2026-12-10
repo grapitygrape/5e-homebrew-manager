@@ -196,7 +196,7 @@ function dehydrateLink(link) {
  * @param {Set<string>} referenced ids another activity or rider points at
  * @param {{ activity: string, reason: string }[]} blocked
  */
-function dehydrateActivity(activity, blanks, tags, referenced, blocked, itemSystem) {
+function dehydrateActivity(activity, blanks, tags, referenced, blocked, itemSystem, refImgs) {
   const name = activityName(activity);
   const blank = blanks[activity.type];
   if (!blank) blocked.push({ activity: name, reason: `dnd5e has no ${activity.type} activity here` });
@@ -250,6 +250,12 @@ function dehydrateActivity(activity, blanks, tags, referenced, blocked, itemSyst
     }
   }
   if (replaced.has('spell.uuid')) out.spell = { ...out.spell, uuid: replaced.get('spell.uuid') };
+  // dnd5e draws a cast activity with its spell's art, but Plutonium gives one
+  // with no art of its own the plain cast icon; so name the spell's art here.
+  const spellImg = refImgs?.[activity.spell?.uuid];
+  if (activity.type === 'cast' && !out.img && typeof spellImg === 'string' && isPortableImg(spellImg)) {
+    out.img = spellImg;
+  }
   if (Array.isArray(out.profiles)) {
     out.profiles = out.profiles.map((p, i) =>
       replaced.has(`profiles.${i}.uuid`) ? { ...p, uuid: replaced.get(`profiles.${i}.uuid`) } : p,
@@ -323,11 +329,13 @@ export function withItemBlocks(activities, itemSystem) {
  *   blanks: Record<string, object>,
  *   tags: Record<string, string | null>,
  *   itemSystem?: Record<string, any>,
+ *   refImgs?: Record<string, string>,
  * }} input `blanks` by activity type; `tags` by UUID, null when no 5etools source;
- *   `itemSystem` the item's `system`, whose blocks an activity may inherit
+ *   `itemSystem` the item's `system`, whose blocks an activity may inherit;
+ *   `refImgs` the art of each referenced document, by UUID
  * @returns {{ activities: any[], effects: any[], blocked: { activity: string, reason: string }[], droppedImages: number }}
  */
-export function dehydrateCopy({ activities, effects, blanks, tags, itemSystem }) {
+export function dehydrateCopy({ activities, effects, blanks, tags, itemSystem, refImgs }) {
   const acts = toList(activities);
 
   // Ids that something points at, which then need a foundryId to be found by.
@@ -356,7 +364,7 @@ export function dehydrateCopy({ activities, effects, blanks, tags, itemSystem })
     return out;
   };
   return {
-    activities: acts.map((a) => portable(dehydrateActivity(a, blanks ?? {}, tags ?? {}, referenced, blocked, itemSystem))),
+    activities: acts.map((a) => portable(dehydrateActivity(a, blanks ?? {}, tags ?? {}, referenced, blocked, itemSystem, refImgs))),
     effects: list(effects)
       .filter((e) => applied.has(e._id))
       .map((e) => portable(dehydrateEffect(e))),

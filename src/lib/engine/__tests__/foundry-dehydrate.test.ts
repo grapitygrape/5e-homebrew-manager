@@ -112,6 +112,23 @@ describe('dehydrateCopy', () => {
     expect(out.droppedImages).toBe(2);
   });
 
+  it("gives a cast activity its spell's art, which Plutonium would replace with the cast icon", () => {
+    const spell = { uuid: 'Compendium.dnd5e.spells.Item.mi' };
+    const world = { uuid: 'Compendium.kcll.spells.Item.x' };
+    const out = dehydrateCopy({
+      activities: [
+        { _id: 'a', type: 'cast', spell },
+        { _id: 'b', type: 'cast', spell: world },
+      ],
+      effects: [],
+      blanks: BLANKS,
+      tags: { [spell.uuid]: '@spell[Minor Illusion|PHB]', [world.uuid]: '@spell[Zap|KCLL]' },
+      refImgs: { [spell.uuid]: 'icons/magic/control/illusion.webp', [world.uuid]: 'modules/kcll/zap.webp' },
+    });
+    expect(out.activities[0].img).toBe('icons/magic/control/illusion.webp');
+    expect(out.activities[1]).not.toHaveProperty('img');
+  });
+
   it("drops an activity's spent uses and blocks a consumed item named by id", () => {
     const out = run([
       {

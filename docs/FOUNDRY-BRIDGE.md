@@ -146,6 +146,9 @@ never comes back.
    `dehydrate` again with those `tags`. An activity's activation, duration,
    range and target are left out as inherited only when the item has them (a
    spell; a weapon's range), as dnd5e's `canOverride`; a feat's stay (1.12.2).
+   A cast activity with no art of its own gets its spell's portable art
+   (1.12.3): Plutonium gives one without art the plain cast icon, where
+   dnd5e would have drawn the spell's.
 4. The merge changes that entry's text in the editor as one undoable change
    and Validate runs. Saving is a separate step.
 
