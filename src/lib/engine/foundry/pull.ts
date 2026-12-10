@@ -7,8 +7,14 @@
  *   `system` values) and returns the entry with `foundryImg`, `foundryActivities`,
  *   `foundryEffects` and `foundrySystem` set. Pure: the caller turns the new
  *   entry into one editor change (parser-controller `replaceEntity`).
+ *
+ *   Class and subclass features can't carry activities, effects or `system`:
+ *   the schema puts those in a top-level `foundryClassFeature` /
+ *   `foundrySubclassFeature` record keyed like the feature. `pullIntoFile`
+ *   writes that record; their art stays on the feature as `foundryImg`.
  */
 import { isObj, type Obj } from '../../util.ts';
+import { getEntityKey } from '../merge/copy.ts';
 import type { DehydratedCopy, SystemPath } from './types.ts';
 import { isPortableImg } from '../../../../foundry-homebrew-bridge/scripts/lib/vocab.js';
 
@@ -70,7 +76,7 @@ export function pullIntoEntity(
   if (picks.img) {
     if (!isPortableImg(copy.img))
       throw new Error(
-        `Art at "${copy.img}" can't be taken: only icons/ and systems/dnd5e/ paths exist in every install.`,
+        `Art at "${copy.img}" can't be taken: only icons/, systems/dnd5e/ and web addresses work in every install.`,
       );
     out.foundryImg = copy.img;
     changed.push('foundryImg');
@@ -118,4 +124,73 @@ export function pullIntoEntity(
   }
 
   return { entity: out, changed };
+}
+
+/** Where a type keeps its Foundry side data, when it isn't the entry itself. */
+export const SIDE_PROPS: Readonly<Record<string, string>> = {
+  classFeature: 'foundryClassFeature',
+  subclassFeature: 'foundrySubclassFeature',
+};
+
+// The keys a side record needs to name its feature (schema `required`).
+const IDENTITY: Record<string, string[]> = {
+  classFeature: ['name', 'source', 'className', 'classSource', 'level'],
+  subclassFeature: [
+    'name',
+    'source',
+    'className',
+    'classSource',
+    'level',
+    'subclassShortName',
+    'subclassSource',
+  ],
+};
+
+// Side record key ↔ the entry field pullIntoEntity writes.
+const SIDE_KEYS = [
+  ['activities', 'foundryActivities'],
+  ['effects', 'foundryEffects'],
+  ['system', 'foundrySystem'],
+] as const;
+
+/** The feature's side record in `doc`, if the file has one. */
+export function sideRecord(entity: Obj, type: string, doc: Obj): Obj | undefined {
+  const prop = SIDE_PROPS[type];
+  if (!prop) return undefined;
+  const key = getEntityKey(entity, type);
+  return list(doc[prop]).find((r) => getEntityKey(r, type) === key);
+}
+
+/**
+ * `pullIntoEntity` for any type: a class or subclass feature gets its art on
+ * the entry and the rest in its side record, which is returned for the caller
+ * to write beside the entry. A second pull builds on the record already there.
+ */
+export function pullIntoFile(
+  entity: Obj,
+  type: string,
+  doc: Obj,
+  copy: DehydratedCopy,
+  picks: Picks,
+): { entity: Obj; side?: { prop: string; record: Obj }; changed: string[] } {
+  const prop = SIDE_PROPS[type];
+  if (!prop || (!picks.activities && !picks.system.length))
+    return pullIntoEntity(entity, copy, picks);
+
+  const art = pullIntoEntity(entity, copy, { img: picks.img, activities: false, system: [] });
+  const old = sideRecord(entity, type, doc);
+  const record: Obj = old
+    ? clone(old)
+    : Object.fromEntries(IDENTITY[type].filter((k) => k in entity).map((k) => [k, entity[k]]));
+  const view: Obj = {};
+  for (const [side, field] of SIDE_KEYS) if (side in record) view[field] = record[side];
+  const pulled = pullIntoEntity(view, copy, { img: false, activities: picks.activities, system: picks.system });
+  for (const [side, field] of SIDE_KEYS) {
+    if (field in pulled.entity) record[side] = pulled.entity[field];
+    else delete record[side];
+  }
+  const changed = SIDE_KEYS.filter(([, field]) => pulled.changed.includes(field)).map(
+    ([side]) => `${prop} ${side}`,
+  );
+  return { entity: art.entity, side: { prop, record }, changed: [...art.changed, ...changed] };
 }

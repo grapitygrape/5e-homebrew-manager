@@ -32,6 +32,7 @@ import {
   brewFileName,
   buildNewSource,
   entityText,
+  mergeIntoBrew,
   NEW_SOURCE_ID,
   type ParsedNode,
   type ParsedHomebrew,
@@ -822,9 +823,14 @@ export class ParserController {
   /**
    * Swap one entry's text for `entity`, as one undoable change, then validate.
    * Only that entry's span changes; the file's EOL and indent are kept. Never
-   * saves.
+   * saves. `side` is a record to add to or replace in a top-level array in the
+   * same change, as a class feature's `foundryClassFeature` record.
    */
-  replaceEntity = async (node: ParsedNode, entity: Obj): Promise<void> => {
+  replaceEntity = async (
+    node: ParsedNode,
+    entity: Obj,
+    side?: { prop: string; record: Obj },
+  ): Promise<void> => {
     const editor = this.#editor;
     if (!editor) throw new Error('The editor is not open.');
     const k = keyOf(node);
@@ -835,11 +841,12 @@ export class ParserController {
       throw new Error(
         'The editor changed since it was last checked. Wait for Validate, then try again.',
       );
-    editor.change({
-      from: spot.pos,
-      to: spot.end + 1,
-      insert: entityText(raw, entity, spot.pos),
-    });
+    const own = { from: spot.pos, to: spot.end + 1, insert: entityText(raw, entity, spot.pos) };
+    // Both edits are against the same text and touch different arrays.
+    const more = side
+      ? mergeIntoBrew(raw, { props: { [side.prop]: [side.record] }, meta: null, ignored: [] }).changes
+      : [];
+    editor.change([own, ...more]);
 
     // Parse now rather than after the debounce, then show the entry again.
     if (this.#debounce) clearTimeout(this.#debounce);
