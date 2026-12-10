@@ -27,12 +27,17 @@
   import { formatValue } from '#lib/engine/index.ts';
   import ListEntriesTable from './ListEntriesTable.svelte';
   import ListSendModal from '#lib/components/ListSendModal.svelte';
+  import ListImportModal from '#lib/components/ListImportModal.svelte';
+  import ListRollModal from '#lib/components/ListRollModal.svelte';
+  import { assignRanges, defaultFormula, formulaBounds, tableProblems } from '#lib/engine/table-range.ts';
+  import { buildTableBrew } from '#lib/engine/table-brew.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
   import { LIST_SEND_FEATURES } from '#lib/engine/foundry/list-send.ts';
   import {
     costOf,
     countOf,
     isBad,
+    shareOf,
     newTextRow,
     toEditRows,
     toEntry,
@@ -89,6 +94,8 @@
   let openFile = $state('');
   let shop = $state<ShopFile | null>(null);
   let name = $state('');
+  /** A table's dice; blank uses the default, one die as big as the highest roll. */
+  let formula = $state('');
   let rows = $state<EditRow[]>([]);
   let savedJson = $state('');
   let opening = $state(false);
@@ -101,6 +108,8 @@
   let banner = $state<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
   let fileInput: HTMLInputElement | undefined = $state();
   let sending = $state(false);
+  let importing = $state(false);
+  let rolling = $state(false);
   let nextId = 0;
 
   const kind = $derived<ListKind>(shop?.kind ?? 'items');
@@ -115,7 +124,19 @@
   /** The list as it would be saved, or null while a typed field doesn't parse. */
   const edited = $derived.by((): ShopFile | null => {
     if (!shop || rows.some((r) => isBad(r, kind))) return null;
-    return { ...shop, name: name.trim() || shop.name, items: rows.map((r) => toEntry(r, kind)) };
+    const { formula: _formula, ...rest } = shop;
+    const out: ShopFile = { ...rest, name: name.trim() || shop.name, items: rows.map((r) => toEntry(r, kind)) };
+    if (kind === 'table' && formula.trim()) out.formula = formula.trim();
+    return out;
+  });
+  // A table's rolls against its formula: the problems only warn, so a half-built table still saves.
+  const tableRanges = $derived(kind === 'table' ? assignRanges(rows.map((r) => shareOf(r) ?? {})) : []);
+  const shownFormula = $derived(formula.trim() || defaultFormula(tableRanges));
+  const tableIssues = $derived.by((): string[] => {
+    if (kind !== 'table' || !rows.length) return [];
+    const bounds = formulaBounds(shownFormula);
+    if (!bounds) return [`Can't read the formula “${shownFormula}”. Use dice like 1d100 or 2d6+1.`];
+    return tableProblems(tableRanges, bounds);
   });
   const dirty = $derived(!!shop && (!edited || canon(edited) !== savedJson));
   const badRows = $derived(rows.filter((r) => isBad(r, kind)).length);
@@ -171,6 +192,7 @@
       openFile = file;
       shop = opened.shop;
       name = opened.shop.name;
+      formula = typeof opened.shop.formula === 'string' ? opened.shop.formula : '';
       rows = toEditRows(opened.shop.items, opened.rows, () => nextId++);
       savedJson = canon(opened.shop);
     } catch (e) {
@@ -284,6 +306,14 @@
   function exportFile() {
     if (edited) downloadBlob(siteListExport(edited), openFile);
   }
+
+  /** A table as a homebrew file with one `table`, which the site rolls and shows hovers for. */
+  function exportTable() {
+    if (!edited) return;
+    const resolved = rows.flatMap((r) => (r.type === 'entry' ? [r.row] : []));
+    const doc = buildTableBrew(edited, resolved, { now: Math.floor(Date.now() / 1000) });
+    downloadBlob(JSON.stringify(doc, null, 2), openFile);
+  }
 </script>
 
 <View width="wide">
@@ -306,6 +336,14 @@
           title="Make a list from one exported from the site (Export list beside a pinned list on the Items, Spells or Bestiary page)"
           onclick={() => fileInput?.click()}>Import list</Button
         >
+        <Button
+          disabled={busy || !foundry.status.clients.length}
+          title={foundry.status.clients.length
+            ? 'Make a list from a sheet, container, encounter, folder or compendium in Foundry'
+            : 'Connect a Foundry world first.'}
+          data-action="import-from-foundry"
+          onclick={() => (importing = true)}>Import from Foundry</Button
+        >
       </div>
       <div class="lists-head-text">
         <p>
@@ -317,6 +355,17 @@
   </ViewHeader>
 
   <ReskinOffBanner what="lists" />
+
+  {#if importing}
+    <ListImportModal
+      open={shop ? { file: openFile, name: shop.name, kind, dirty } : null}
+      onclose={() => (importing = false)}
+      onimported={(file) => {
+        importing = false;
+        void loadList().then(() => open(file));
+      }}
+    />
+  {/if}
 
   {#if banner}
     <Banner tone={banner.tone} text={banner.text} ondismiss={() => (banner = null)} />
@@ -383,11 +432,23 @@
             <div class="lists-actions">
               {#if kind === 'table'}
                 <Button disabled={busy} data-action="add-text-row" onclick={addTextRow}>Add text row</Button>
+                <Button
+                  disabled={!edited}
+                  title="A 5etools homebrew file with this table, for the site's Manage Homebrew"
+                  data-action="export-table"
+                  onclick={exportTable}>Export as homebrew</Button
+                >
               {:else}
                 <Button disabled={!edited} title={exportTitle} data-action="export-list" onclick={exportFile}
                   >Export</Button
                 >
               {/if}
+              <Button
+                disabled={!edited || !rows.length}
+                title={edited ? 'Pick entries at random: a restock, an encounter, a roll on the table' : 'Fix the marked rows first.'}
+                data-action="roll-list"
+                onclick={() => (rolling = true)}>Roll…</Button
+              >
               <Button
                 disabled={!!sendBlock}
                 title={sendBlock || 'Add this list to a sheet, container, encounter, folder or compendium in Foundry'}
@@ -414,11 +475,39 @@
                 >{badRows} {plural(badRows, 'row needs', 'rows need')} fixing</StatusText
               >{:else if dirty}&middot; <StatusText variant="warning">unsaved changes</StatusText>{/if}
           </p>
+          {#if kind === 'table'}
+            <div class="lists-table-formula">
+              <label>
+                Roll
+                <TextInput
+                  bind:value={formula}
+                  placeholder={defaultFormula(tableRanges)}
+                  data-field="formula"
+                  aria-label="Table formula"
+                />
+              </label>
+              {#if tableIssues.length}
+                <ul class="lists-table-issues" data-field="table-issues">
+                  {#each tableIssues as issue (issue)}<li><StatusText variant="warning">{issue}</StatusText></li>{/each}
+                </ul>
+              {/if}
+            </div>
+          {/if}
 
           {#if !rows.length}
             <EmptyState>Nothing in this list yet. {EMPTY_HINTS[kind]}</EmptyState>
           {:else}
             <ListEntriesTable {kind} bind:rows onremove={removeRow} />
+          {/if}
+          {#if rolling && edited}
+            <ListRollModal
+              list={edited}
+              onclose={() => (rolling = false)}
+              onsaved={(file) => {
+                rolling = false;
+                void loadList().then(() => open(file));
+              }}
+            />
           {/if}
           {#if sending && edited}
             <ListSendModal file={openFile} list={edited} onclose={() => (sending = false)} />
@@ -466,6 +555,27 @@
 
   .lists-meta {
     color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  /* ── Lists - Table formula ──────────────────────────────────────────────── */
+  .lists-table-formula {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: 0.75rem;
+    margin-block-end: 0.75rem;
+
+    label {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+  }
+
+  .lists-table-issues {
+    margin: 0;
+    padding-inline-start: 1rem;
     font-size: var(--text-sm);
   }
 

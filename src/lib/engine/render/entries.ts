@@ -10,15 +10,21 @@
  * REUSE NOTES
  *   - The single place that understands 5etools' entry node grammar. Extend the
  *     switch to support a new node type; everything upstream gets it for free.
+ *   - `depth` follows upstream: from depth 2, a named entry's title runs into
+ *     its first paragraph ("Name. Text…") instead of being a heading.
  */
 import type { Entry, EntryObject } from '../types.ts';
 import { parseInlineTags } from './tags.ts';
 
-export function renderEntry(entry: Entry | null | undefined): string {
+export function renderEntry(
+  entry: Entry | null | undefined,
+  depth = 0,
+): string {
   if (entry === null || entry === undefined) return '';
   if (typeof entry === 'string') return `<p>${parseInlineTags(entry)}</p>`;
   if (typeof entry === 'number') return `<p>${entry}</p>`;
-  if (Array.isArray(entry)) return entry.map(renderEntry).join('');
+  if (Array.isArray(entry))
+    return entry.map((e) => renderEntry(e, depth)).join('');
 
   const node = entry as EntryObject;
   const type = node.type || 'entries';
@@ -28,11 +34,14 @@ export function renderEntry(entry: Entry | null | undefined): string {
     case 'section':
     case 'inset':
     case 'insetReadaloud': {
+      const inlineTitle =
+        node.name && depth >= 2 && (type === 'entries' || type === 'section');
+      if (inlineTitle) return renderInlineTitled(node, node.name!);
       const title = node.name
         ? `<h5 class="entry-title">${parseInlineTags(node.name)}</h5>`
         : '';
       const content = Array.isArray(node.entries)
-        ? node.entries.map(renderEntry).join('')
+        ? node.entries.map((e) => renderEntry(e, depth + 1)).join('')
         : '';
       return `<div class="entry-block">${title}${content}</div>`;
     }
@@ -50,7 +59,7 @@ export function renderEntry(entry: Entry | null | undefined): string {
 
     case 'quote': {
       const content = Array.isArray(node.entries)
-        ? node.entries.map(renderEntry).join('')
+        ? node.entries.map((e) => renderEntry(e)).join('')
         : '';
       const footer = node.by
         ? `<footer>— <cite>${parseInlineTags(String(node.by))}</cite></footer>`
@@ -63,7 +72,7 @@ export function renderEntry(entry: Entry | null | undefined): string {
         ? `<h5 class="paper-title">${parseInlineTags(node.name)}</h5>`
         : '';
       const content = Array.isArray(node.entries)
-        ? node.entries.map(renderEntry).join('')
+        ? node.entries.map((e) => renderEntry(e)).join('')
         : '';
       return `<div class="entry-paper">${title}${content}</div>`;
     }
@@ -90,9 +99,44 @@ export function renderEntry(entry: Entry | null | undefined): string {
 
     default:
       return Array.isArray(node.entries)
-        ? node.entries.map(renderEntry).join('')
+        ? node.entries.map((e) => renderEntry(e)).join('')
         : '';
   }
+}
+
+interface CellRoll {
+  entry?: string;
+  exact?: number;
+  min?: number;
+  max?: number;
+  displayMin?: number;
+  displayMax?: number;
+  pad?: boolean;
+}
+
+/** A roll-table cell's number or range: "1", "2-6", or padded "01-04". */
+function rollText(roll: CellRoll): string {
+  const num = (n: number | undefined) =>
+    roll.pad ? String(n).padStart(2, '0') : String(n);
+  if (roll.exact != null) return num(roll.exact);
+  return `${num(roll.displayMin ?? roll.min)}-${num(roll.displayMax ?? roll.max)}`;
+}
+
+// Upstream adds a period unless the name already ends in one of these.
+const TITLE_TERMINATORS = new Set(['.', ',', '!', '?', ';', ':', '"']);
+
+/** "<strong>Name.</strong> First paragraph…", then the rest. */
+function renderInlineTitled(node: EntryObject, name: string): string {
+  const trimmed = name.trim();
+  const period = TITLE_TERMINATORS.has(trimmed.at(-1) ?? '') ? '' : '.';
+  const title = `<strong class="entry-title-inline">${parseInlineTags(trimmed)}${period}</strong>`;
+  const [first, ...rest] = Array.isArray(node.entries) ? node.entries : [];
+  const lead =
+    typeof first === 'string'
+      ? `<p>${title} ${parseInlineTags(first)}</p>`
+      : `<p>${title}</p>${renderEntry(first, 2)}`;
+  const more = rest.map((e) => renderEntry(e, 2)).join('');
+  return `<div class="entry-block">${lead}${more}</div>`;
 }
 
 function renderListItem(item: Entry): string {
@@ -109,7 +153,7 @@ function renderListItem(item: Entry): string {
           ? parseInlineTags(obj.entry)
           : renderEntry(obj.entry);
     } else if (Array.isArray(obj.entries)) {
-      content = obj.entries.map(renderEntry).join('');
+      content = obj.entries.map((e) => renderEntry(e)).join('');
     }
     return `<li>${itemName}${content}</li>`;
   }
@@ -144,10 +188,9 @@ function renderTable(node: EntryObject): string {
               else if (cell && typeof cell === 'object') {
                 const c = cell as Record<string, unknown>;
                 if (c.type === 'cell') {
-                  const roll = c.roll as
-                    { entry?: string; min?: number; max?: number } | undefined;
+                  const roll = c.roll as CellRoll | undefined;
                   cellContent = roll
-                    ? `<strong>${parseInlineTags(String(roll.entry ?? `${roll.min}-${roll.max}`))}</strong>`
+                    ? `<strong>${parseInlineTags(String(c.entry ?? roll.entry ?? rollText(roll)))}</strong>`
                     : c.entry !== undefined
                       ? renderEntry(c.entry as Entry)
                       : '';

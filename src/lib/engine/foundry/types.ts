@@ -71,6 +71,12 @@ export const BRIDGE_FEATURES = {
   /** Sends spells lists and creatures lists, and the site browser sends to NPCs and vehicles (module 1.8.0). */
   listSpells: 'listSpells',
   listCreatures: 'listCreatures',
+  /** Reads a document back as list entries for Import from Foundry (module 1.9.0). */
+  listRead: 'listRead',
+  /** Sends a spells list to a dnd5e spell list page, new or existing (module 1.9.0). */
+  listSpellPages: 'listSpellPages',
+  /** Sends a table list to a RollTable, new or existing (module 1.9.0). */
+  listTables: 'listTables',
 } as const;
 
 /** Which Foundry document collection a homebrew type maps onto. */
@@ -175,7 +181,8 @@ export type FoundryCommand =
   | NeptuniumCommand
   | NameCommand
   | ListTargetsCommand
-  | ListSendCommand;
+  | ListSendCommand
+  | ListReadCommand;
 
 /** A command as the caller writes it; the transport adds `requestId`. */
 export type FoundryCommandInput = FoundryCommand extends infer C
@@ -306,11 +313,40 @@ export type ListTargetKind =
   | 'rolltable'
   | 'spellpage';
 
-/** Where a list of `kind` could go in the connected world. */
+/** Where a list of `kind` could go in the connected world; with no kind, everywhere one could be read from. */
 export interface ListTargetsCommand {
   requestId: string;
   action: 'listTargets';
-  kind: ListKind;
+  kind?: ListKind;
+}
+
+/** Read a document back as list entries; `kind` narrows what's read. */
+export interface ListReadCommand {
+  requestId: string;
+  action: 'listRead';
+  uuid: string;
+  kind?: ListKind;
+}
+
+/**
+ * A document as `listRead` returns it. `page`, `hash` and `customHashId` are
+ * from flags; `price` is in gp; `type` is the Foundry subtype ('text' for a
+ * table's text result).
+ */
+export interface ListReadDoc {
+  id: string;
+  name: string;
+  source: string;
+  page: string | null;
+  hash: string | null;
+  type: string;
+  quantity: number | null;
+  price: number | null;
+  level: number | null;
+  customHashId?: string | null;
+  /** A table result's range and weight. */
+  range?: [number, number];
+  weight?: number;
 }
 
 /** One place a list could go. */
@@ -336,11 +372,15 @@ export type ListSendMode = 'add' | 'replace';
 export interface ListSendCommand {
   requestId: string;
   action: 'listSend';
-  list: { file: string; name: string; kind: ListKind; items: ListEntry[] };
+  /** A table's rows each carry their `range`, and `formula` is set. */
+  list: { file: string; name: string; kind: ListKind; items: ListEntry[]; formula?: string };
   targetUuid: string;
   mode: ListSendMode;
   dryRun: boolean;
-  /** An encounter: the Actor folder or compendium to import missing creatures into; the world directory when unset. */
+  /**
+   * Where to import what the world lacks: an encounter's creatures (the world
+   * directory when unset), or a spell list page's spells (left unlinked when unset).
+   */
   importTo?: string;
 }
 
@@ -439,6 +479,8 @@ export interface BridgeResult {
   listTargets?: ListTarget[];
   /** A listSend: what it would do (dry run) or did; `sent`/`failed` say how it went. */
   plan?: ListSendPlan;
+  /** A listRead: the document's name, and what in it can become entries. */
+  documents?: ListReadDoc[];
 }
 
 /**

@@ -67,7 +67,7 @@ describe('ListEntriesTable', () => {
     expect(html).toContain('fey');
   });
 
-  it('shows a table with weights, editable text rows and set ranges', () => {
+  it('shows a table with weights, editable text rows and ranges, and the rolls each takes', () => {
     const html = draw(
       'table',
       [
@@ -77,9 +77,12 @@ describe('ListEntriesTable', () => {
       ],
       [row('Rope'), row('Goblin', { kind: 'creature', type: 'creature' })],
     );
-    expect(columns(html)).toEqual(['name', 'source', 'what', 'weight']);
+    expect(columns(html)).toEqual(['name', 'source', 'what', 'weight', 'rolls']);
     expect(html).toMatch(/<input[^>]*data-field="text"[^>]*value="A cold wind blows\."/);
-    expect(html).toContain('Rolls 5–6');
+    // Weight 2 takes 1–2, the text row 3, and the set range is editable.
+    expect(html).toContain('Rolls 1–2');
+    expect(html).toContain('Rolls 3<');
+    expect(html).toMatch(/<input[^>]*data-field="share"[^>]*value="5–6"/);
     expect(actionTags(html, 'remove-row')).toHaveLength(3);
   });
 });

@@ -34,6 +34,7 @@ import { runScan } from './scan.js';
 import { runReplace, storeRules } from './replace.js';
 import { listTargets, runSend } from './send.js';
 import { findListTargets, runListSend } from './list-send.js';
+import { runListRead } from './list-read.js';
 import { storeBlocklist } from './blocklist.js';
 import { storeNeptuniumSettings } from './neptunium-settings.js';
 import { cleanName, renameImporter } from './lib/importer-name.js';
@@ -59,7 +60,7 @@ import {
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
-const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures'];
+const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables'];
 
 const listeners = new Set();
 
@@ -412,7 +413,7 @@ function setImporterName(value) {
 }
 
 /**
- * Run an action the manager asked for: open a sheet, scan for replacements, replace one, store the rules, take a send from the site browser, set Neptunium's blocklist or settings, rename Neptunium in this module's messages, or say where a list could go and send it there.
+ * Run an action the manager asked for: open a sheet, scan for replacements, replace one, store the rules, take a send from the site browser, set Neptunium's blocklist or settings, rename Neptunium in this module's messages, or say where a list could go, send it there, or read one back.
  * @param {Connection} conn
  * @param {{ requestId: string, action: string, uuid?: string, rules?: object[], rule?: object, scope?: object, targetUuid?: string|null, packets?: object[] }} command
  */
@@ -447,6 +448,8 @@ async function handleCommand(conn, command) {
       payload = { requestId: command.requestId, ok: true, ...done };
     } else if (command.action === 'listTargets') {
       payload = { requestId: command.requestId, ok: true, listTargets: findListTargets(command) };
+    } else if (command.action === 'listRead') {
+      payload = { requestId: command.requestId, ok: true, ...(await runListRead(command)) };
     } else if (command.action === 'listSend') {
       payload = { requestId: command.requestId, ok: true, ...(await runListSend(command)) };
     } else if (command.action === 'name') {

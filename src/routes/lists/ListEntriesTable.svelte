@@ -1,7 +1,8 @@
 <!--
   The open list's entries, with the columns its kind edits (see list-rows.ts).
-  A table's text rows are edited in place; a set range shows until T1 makes
-  ranges editable.
+  A table's text rows are edited in place. A table row takes a weight or a
+  range in one field, and beside it shows the rolls that land on it
+  (engine/table-range.ts).
 -->
 <script lang="ts">
   import Button from '#lib/ui/Button.svelte';
@@ -12,7 +13,8 @@
   import type { ShopRow, UnresolvedReason } from '#lib/engine/index.ts';
   import type { ListKind } from '#lib/engine/shop-list.ts';
   import { SCHOOLS } from '#lib/engine/render/tables.ts';
-  import { isBad, type EditRow } from './list-rows.ts';
+  import { assignRanges } from '#lib/engine/table-range.ts';
+  import { isBad, shareOf, type EditRow } from './list-rows.ts';
 
   let {
     kind,
@@ -48,6 +50,12 @@
   const gpText = (cp: number | null): string => (cp === null ? '' : String(cp / 100));
 
   const hasCount = $derived(kind === 'items' || kind === 'creatures');
+  // A row that doesn't parse yet counts as weight 1, so the rows after it still show.
+  const rolls = $derived(kind === 'table' ? assignRanges(rows.map((r) => shareOf(r) ?? {})) : []);
+  const rollText = (i: number) => {
+    const [lo, hi] = rolls[i] ?? [0, 0];
+    return lo === hi ? `Rolls ${lo}` : `Rolls ${lo}–${hi}`;
+  };
 </script>
 
 <div class="lists-table-wrap">
@@ -72,12 +80,15 @@
           <th class="lists-num" data-column="cost">Cost (gp)</th>
           <th class="lists-num" data-column="weight">Weight</th>
         {/if}
-        {#if kind === 'table'}<th class="lists-num" data-column="weight">Weight</th>{/if}
+        {#if kind === 'table'}
+          <th class="lists-num" data-column="weight">Weight or range</th>
+          <th class="lists-num" data-column="rolls">Rolls</th>
+        {/if}
         <th aria-label="Actions"></th>
       </tr>
     </thead>
     <tbody>
-      {#each rows as r (r.id)}
+      {#each rows as r, i (r.id)}
         <tr class={{ 'lists-row-problem': isBad(r, kind) }}>
           {#if r.type === 'text'}
             <td colspan="3">
@@ -147,18 +158,15 @@
           {/if}
           {#if kind === 'table'}
             <td class="lists-num">
-              {#if r.entry.range}
-                <span class="lists-muted">Rolls {r.entry.range[0]}–{r.entry.range[1]}</span>
-              {:else}
-                <TextInput
-                  bind:value={r.weight}
-                  inputmode="numeric"
-                  placeholder="1"
-                  title="How many shares of the roll this row gets"
-                  aria-label="Weight of this row"
-                />
-              {/if}
+              <TextInput
+                bind:value={r.weight}
+                placeholder="1"
+                data-field="share"
+                title="A weight (how many shares of the roll, after the row before) or a range like 5–6"
+                aria-label="Weight or range of this row"
+              />
             </td>
+            <td class="lists-num"><span class="lists-muted">{rollText(i)}</span></td>
           {/if}
           <td class="lists-row-actions">
             <Button

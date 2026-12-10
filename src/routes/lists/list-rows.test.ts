@@ -90,15 +90,13 @@ describe('isBad and toEntry by kind', () => {
     expect(toEntry({ ...rope, weight: ' ' }, 'table')).toEqual({ h: 'rope_phb', c: 2, cost: 1 });
   });
 
-  it('text rows need text, keep their range and write their weight', () => {
+  it('text rows need text, and save the weight or the range typed', () => {
     const text = textRow({ text: 'Rain', range: [1, 2] });
+    expect(text.weight).toBe('1–2');
     expect(isBad({ ...text, text: '  ' }, 'table')).toBe(true);
     expect(isBad({ ...text, weight: '-1' }, 'table')).toBe(true);
-    expect(toEntry({ ...text, text: ' Snow ', weight: '3' }, 'table')).toEqual({
-      text: 'Snow',
-      range: [1, 2],
-      weight: 3,
-    });
+    expect(toEntry({ ...text, text: ' Snow ', weight: '3' }, 'table')).toEqual({ text: 'Snow', weight: 3 });
+    expect(toEntry({ ...text, weight: '4-5' }, 'table')).toEqual({ text: 'Rain', range: [4, 5] });
   });
 
   it('a new text row starts empty, and so is marked until it has text', () => {

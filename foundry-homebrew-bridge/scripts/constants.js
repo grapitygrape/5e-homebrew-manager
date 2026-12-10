@@ -27,6 +27,8 @@ const CONSTANTS = {
     VERBOSE: 'verbose',
     /** The manager's replacement rules, as JSON. Read by every client. */
     RULES: 'replacement-rules',
+    /** Uuids of the spell list pages the bridge made, registered with dnd5e on every ready. */
+    SPELL_LISTS: 'spell-lists',
     /** Swap a superseded item for its replacement when it's added to an actor. */
     ENFORCE: 'enforce-imports',
     /** Show players a banner on a replaced item's sheet. */
