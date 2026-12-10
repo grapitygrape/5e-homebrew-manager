@@ -108,7 +108,10 @@ export function pullIntoEntity(
     for (const path of picks.system) {
       if (!(path in copy.system))
         throw new Error(`The copy has no "${path}" to take.`);
-      setPath(system, path, clone(copy.system[path]));
+      const value = clone(copy.system[path]);
+      // Spent uses are one sheet's; every import should start fresh.
+      if (path === 'uses' && isObj(value)) delete value.spent;
+      setPath(system, path, value);
     }
     out.foundrySystem = system;
     changed.push('foundrySystem');
