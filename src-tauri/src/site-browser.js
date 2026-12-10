@@ -122,9 +122,12 @@
 	const OPEN_GROUPS_KEY = "hm-foundry-open-groups";
 	const GROUPS = [
 		["character", "Player characters"],
+		["npc", "NPCs"],
+		["merchant", "Merchants"],
 		["party", "Parties"],
 		["group", "Groups"],
-		["encounter", "Encounters"]
+		["encounter", "Encounters"],
+		["vehicle", "Vehicles"]
 	];
 	const WORLD_DIRECTORY = {
 		uuid: null,

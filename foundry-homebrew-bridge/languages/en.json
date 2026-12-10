@@ -58,7 +58,7 @@
   "HM-BRIDGE.send-refused": "{name} can't hold this.",
   "HM-BRIDGE.list-sent": "Sent the list {list} to {name}.",
   "HM-BRIDGE.list-unresolved": "Neptunium can't find it. Is its source loaded?",
-  "HM-BRIDGE.err-list-kind": "This bridge can only send items lists so far.",
+  "HM-BRIDGE.err-list-kind": "This bridge can't send tables yet.",
   "HM-BRIDGE.err-list-nothing": "Neptunium imported nothing.",
   "HM-BRIDGE.err-pack-locked": "The compendium {name} is locked. Unlock it in Foundry first.",
   "HM-BRIDGE.currency": "Currency",
