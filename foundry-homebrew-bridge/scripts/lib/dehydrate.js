@@ -244,7 +244,11 @@ function dehydrateEffect(effect) {
     if (effect[key] !== undefined) out[key] = effect[key] instanceof Set ? [...effect[key]] : effect[key];
   }
   if (effect.flags && Object.keys(effect.flags).length) out.flags = effect.flags;
-  return /** @type {Record<string, unknown>} */ (leanElements(out));
+  // The schema requires `value` on every change row, so rows keep their blanks.
+  const { changes, ...rest } = out;
+  const lean = /** @type {Record<string, unknown>} */ (leanElements(rest));
+  if (Array.isArray(changes)) lean.changes = changes.map(({ _id, ...row }) => row);
+  return lean;
 }
 
 /**
