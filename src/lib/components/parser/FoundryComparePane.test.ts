@@ -224,6 +224,20 @@ describe('FoundryComparePane', () => {
     expect(html()).toContain('Merged foundryImg into Zap');
   });
 
+  it('hides the copies and note once another entry takes that place', async () => {
+    const { ctl, session, html, node } = setup({ copies: [copy('a', { level: 1 })] });
+    await session.find(node);
+    session.note = 'Merged foundryImg into Zap. Save to keep it.';
+    // An entry inserted above: spell:0 is now someone else.
+    const old = ctl.docRecord as { _meta: unknown; spell: unknown[] };
+    const doc = { ...old, spell: [{ name: 'Newcomer', source: 'MeBrew', level: 1 }, ...old.spell] };
+    ctl.parsed = parseHomebrewFile(doc, () => BARE_SCHEMA);
+    ctl.docRecord = doc;
+    const body = html();
+    expect(hasAction(body, 'select-copy')).toBe(false);
+    expect(body).not.toContain('Merged foundryImg');
+  });
+
   it('hides the copies of one entry while another is active, and shows them on return', async () => {
     const { ctl, session, html, node } = setup({ copies: [copy('a', { level: 1 })] });
     await session.find(node);

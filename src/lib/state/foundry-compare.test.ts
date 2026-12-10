@@ -288,6 +288,22 @@ describe('CompareSession', () => {
     expect(merged.foundryActivities).toBeDefined();
   });
 
+  it('pull keeps an edit made while Foundry was dehydrating', async () => {
+    const { session, replaceEntity, dehydrate, doc: d } = setup({
+      copies: [copy('a', { activities: ['attack'] })],
+    });
+    dehydrate.mockImplementationOnce(async () => {
+      d.spell[0] = { ...d.spell[0], foundryImg: 'icons/mine.webp' };
+      return dehydrated();
+    });
+    await session.find(node);
+    session.select('a');
+    session.toggle('activities');
+    await session.pull();
+    const merged = (replaceEntity.mock.calls[0] as unknown[])[1] as Record<string, unknown>;
+    expect(merged.foundryImg).toBe('icons/mine.webp');
+  });
+
   it('a second pull carries what the first wrote, and the rows follow', async () => {
     const { session, replaceEntity } = setup({
       copies: [copy('a', { activities: ['attack'], img: 'icons/magic/zap.webp' }, 'icons/magic/zap.webp')],

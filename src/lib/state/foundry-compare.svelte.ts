@@ -169,10 +169,7 @@ export class CompareSession {
         const { node, selected: copy } = this;
         const found = this.#foundIn;
         if (!node || !copy || !found) throw new Error('Pick a copy first.');
-        // Merge into the entry as it is now, not as it was at find time.
-        const current = this.#current(node);
-        if (!current || current.name !== node.entity.name)
-          throw new Error('The entry changed. Find copies again.');
+        if (!this.#current(node)) throw new Error('The entry changed. Find copies again.');
         if (!this.worlds.some((w) => w.clientId === found.id))
           throw new Error(`${found.name} disconnected. Find copies again.`);
         const picks: Picks = { ...this.picks, system: [...this.picks.system] };
@@ -185,6 +182,9 @@ export class CompareSession {
           copy.uuid,
           picks.system,
         );
+        // Merge into the entry as it is now, so edits made during the wait stay.
+        const current = this.#current(node);
+        if (!current) throw new Error('The entry changed. Find copies again.');
         const { entity, changed } = pullIntoEntity(current as never, dehydrated, picks);
         await this.#deps.ctl.replaceEntity(node, entity as never);
         // The controller reparses; read the entry back so the next pull builds on this one.
@@ -200,11 +200,14 @@ export class CompareSession {
       .then(() => {});
   };
 
-  /** The entry's current text-side value in the parsed file. */
+  /**
+   * The entry's current text-side value in the parsed file. Null when that
+   * place now holds another entry, as after one is inserted above it.
+   */
   #current(node: ParsedNode): Obj | null {
     const list = this.#deps.ctl.docRecord?.[node.type];
     const entry = Array.isArray(list) ? list[node.entityIdx] : null;
-    return isObj(entry) ? entry : null;
+    return isObj(entry) && entry.name === node.entity.name ? entry : null;
   }
 
   #refreshRows(): void {
