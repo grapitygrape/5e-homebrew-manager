@@ -68,7 +68,12 @@ const dehydrated = (over: Partial<DehydratedCopy> = {}): DehydratedCopy => ({
   ...over,
 });
 
-const entity = { name: 'Zap', source: 'TEST', level: 1, entriesHigherLevel: [{ type: 'entries', entries: ['more'] }] };
+const entity = {
+  name: 'Zap',
+  source: 'TEST',
+  level: 1,
+  entriesHigherLevel: [{ type: 'entries', entries: ['The damage increases by {@scaledamage 1d6|1-9|1d6}.'] }],
+};
 const doc = { _meta: { sources: [{ json: 'TEST' }] }, spell: [entity] };
 const node = { type: 'spell', entity, entityIdx: 0, children: [] } as unknown as ParsedNode;
 
