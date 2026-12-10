@@ -1,0 +1,44 @@
+/**
+ * What the Send dialog asks before a send (docs/LISTS-PLAN.md, the confirm
+ * table): nothing for Add missing, the removals by name for a sheet, a count
+ * and the first names for a folder or compendium.
+ */
+import { describe, it, expect } from 'vitest';
+import { sendConfirm } from '../foundry/list-send.ts';
+import type { ListSendPlan, ListTarget } from '../foundry/types.ts';
+
+const target = (kind: ListTarget['kind'], name = 'Aria'): ListTarget => ({
+  uuid: `Actor.${name}`,
+  name,
+  kind,
+  docType: 'Actor',
+  folder: '',
+  locked: false,
+  blocked: false,
+});
+
+const removing = (...names: string[]): ListSendPlan => ({
+  add: [],
+  update: [],
+  remove: names.map((name) => ({ id: name, name, type: 'loot' })),
+  refuse: [],
+});
+
+describe('sendConfirm', () => {
+  it('asks nothing for Add missing', () => {
+    expect(sendConfirm(removing(), 'add', target('character'))).toBeNull();
+  });
+
+  it('names every removal on a sheet', () => {
+    const text = sendConfirm(removing('Rope', 'Torch'), 'replace', target('character'));
+    expect(text).toContain('Rope, Torch');
+  });
+
+  it('counts a folder\'s removals and names only the first few', () => {
+    const names = [1, 2, 3, 4, 5, 6, 7].map((n) => `Item ${n}`);
+    const text = sendConfirm(removing(...names), 'replace', target('folder', 'Loot'));
+    expect(text).toContain('7');
+    expect(text).toContain('Item 1, Item 2, Item 3, Item 4, Item 5 and 2 more');
+    expect(text).not.toContain('Item 6');
+  });
+});
