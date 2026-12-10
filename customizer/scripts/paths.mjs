@@ -50,12 +50,13 @@ export const dataDir = path.dirname(managerConfigPath());
 
 // Files the shell needs, by site path, and where each comes from. Fonts are in
 // the data folder (its fonts/README.md lists them), the textures in assets/, and the
-// fallback font lives in deploy-modules/_shared/nodesto.
+// free fonts (the Nodesto fallback, Signika Negative) live in deploy-modules/_shared.
 export const assetSources = (data = dataDir) => ({
 	"fonts/sovereignty-bold.woff2": path.join(data, "fonts", "sovereignty-bold.woff2"),
 	"fonts/sovereignty-black.woff2": path.join(data, "fonts", "sovereignty-black.woff2"),
 	"hbm/modesto-condensed/modesto-condensed.woff2": path.join(data, "fonts", "modesto-condensed.woff2"),
 	"hbm/nodesto": path.join(managerRoot, "deploy-modules", "_shared", "nodesto"),
+	"hbm/signika-negative": path.join(managerRoot, "deploy-modules", "_shared", "signika-negative"),
 	"watercolor-light.webp": path.join(assetsDir, "watercolor-light.webp"),
 	"watercolor-dark.webp": path.join(assetsDir, "watercolor-dark.webp"),
 	"paper_fibers_light.webp": path.join(assetsDir, "paper_fibers_light.webp"),
