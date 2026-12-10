@@ -277,6 +277,29 @@ describe('compareFacts', () => {
     });
   });
 
+  it('a spell with no duration is foundryOnly for concentration, not "no"', () => {
+    const file = factsFromHomebrew({ name: 'Bare', source: 'HB', level: 1 }, 'spell', {});
+    const rows = compareFacts(file, facts({ level: 1, concentration: true }), 'spell');
+    expect(row(rows, 'concentration')).toMatchObject({
+      fact: 'concentration',
+      status: 'foundryOnly',
+    });
+  });
+
+  it('an item with no reqAttune is foundryOnly for attunement', () => {
+    const file = factsFromHomebrew({ name: 'Bare', source: 'HB' }, 'item', {});
+    const rows = compareFacts(file, facts({ attunement: true }), 'item');
+    expect(row(rows, 'attunement')).toMatchObject({
+      fact: 'attunement',
+      status: 'foundryOnly',
+    });
+  });
+
+  it('reqAttune false states no attunement', () => {
+    const file = factsFromHomebrew({ name: 'Plain', source: 'HB', reqAttune: false }, 'item', {});
+    expect(file.attunement).toBe(false);
+  });
+
   it('item takes: properties, base damage, versatile, uses', () => {
     const rows = compareFacts(
       facts({ properties: ['fin'], baseDamage: '1d6 piercing', versatile: '1d8', uses: '3/lr' }),
