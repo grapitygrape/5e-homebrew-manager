@@ -196,7 +196,9 @@ export function factsFromHomebrew(
     activation: isSpell && time ? `${time.unit}:${time.number}` : undefined,
     range: isSpell ? readRange(e.range) : undefined,
     duration: isSpell ? readDuration(durations[0]) : undefined,
-    concentration: isSpell ? durations.some((d) => d?.concentration) : undefined,
+    // No duration stated means concentration is unstated, not "no".
+    concentration:
+      isSpell && durations.length ? durations.some((d) => d?.concentration) : undefined,
     damage: sortedUnique(damage),
     textDamage: [],
     damageTypes: sortedUnique(Array.isArray(e.damageInflict) ? e.damageInflict : []),
@@ -213,7 +215,8 @@ export function factsFromHomebrew(
     systemProperties: Array.isArray(system.properties) ? true : undefined,
     unmapped,
     rarity: isItem ? readRarity(e.rarity) : undefined,
-    attunement: isItem ? !!e.reqAttune : undefined,
+    // Only an explicit `reqAttune: false` states "no"; absent says nothing.
+    attunement: isItem && e.reqAttune !== undefined ? !!e.reqAttune : undefined,
     magicalBonus: isItem ? readNumber(e.bonusWeapon ?? e.bonusAc) : undefined,
     baseDamage:
       isItem && baseFormula
