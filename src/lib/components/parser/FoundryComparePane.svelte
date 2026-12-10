@@ -1,24 +1,15 @@
 <!--
-  FoundryComparePane — the Parser's Foundry tab: the active entry set beside
-  its copies in a connected world, one row per fact, with a checkbox to take
-  what Foundry has back into the entry. Foundry to file only; the merge
-  changes the editor text as one undoable change and never saves.
-  The CompareSession is the OutlinePane's, so the comparison survives a tab
-  switch. Changing the active entry doesn't search again: the user clicks
-  Find copies.
+  FoundryComparePane — the Parser's Foundry tab: the active entry's copies in a
+  connected world, each with how many facts differ. Clicking a copy opens
+  FoundryCompareModal to go through the facts and merge what Foundry has back
+  into the entry. The CompareSession is the OutlinePane's, so the list survives
+  a tab switch. Changing the active entry doesn't search again: the user
+  clicks Find copies.
 -->
 <script lang="ts">
   import { openInFoundry } from '#lib/api/index.ts';
   import { TYPE_MAP } from '#lib/engine/foundry/candidates.ts';
-  import type {
-    BridgeClientInfo,
-    CopyGroup,
-    CopyMatch,
-    FactKey,
-    FactRow,
-    FactStatus,
-    TakeKey,
-  } from '#lib/engine/foundry/types.ts';
+  import type { BridgeClientInfo, CopyGroup, CopyMatch } from '#lib/engine/foundry/types.ts';
   import { BRIDGE_FEATURES } from '#lib/engine/foundry/types.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
   import type { CompareSession } from '#lib/state/foundry-compare.svelte.ts';
@@ -27,6 +18,7 @@
   import Button from '#lib/ui/Button.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import SelectInput from '#lib/ui/SelectInput.svelte';
+  import FoundryCompareModal from './FoundryCompareModal.svelte';
 
   interface Props {
     ctl: ParserController;
@@ -36,50 +28,6 @@
   }
 
   let { ctl, session, clients = () => foundry.status.clients }: Props = $props();
-
-  const FACT_LABELS: Record<FactKey, string> = {
-    level: 'Level',
-    school: 'School',
-    activation: 'Casting time',
-    range: 'Range',
-    duration: 'Duration',
-    concentration: 'Concentration',
-    damage: 'Damage',
-    damageTypes: 'Damage types',
-    saves: 'Saves',
-    scales: 'Upcast scaling',
-    activities: 'Activities',
-    img: 'Art',
-    rarity: 'Rarity',
-    attunement: 'Attunement',
-    magicalBonus: 'Magic bonus',
-    baseDamage: 'Weapon damage',
-    versatile: 'Versatile',
-    properties: 'Properties',
-    unmapped: 'No Foundry property',
-    uses: 'Uses',
-  };
-
-  const STATUS: Record<
-    FactStatus,
-    { label: string; variant: 'default' | 'accent' | 'positive' | 'danger' | 'warning' }
-  > = {
-    same: { label: 'Same', variant: 'positive' },
-    differs: { label: 'Differs', variant: 'warning' },
-    missing: { label: 'Missing in Foundry', variant: 'danger' },
-    textOnly: { label: 'Only in the text', variant: 'warning' },
-    noEquivalent: { label: 'No Foundry equivalent', variant: 'default' },
-    foundryOnly: { label: 'Foundry only', variant: 'accent' },
-  };
-
-  const TAKE_LABELS: Record<TakeKey, string> = {
-    img: 'the art',
-    activities: 'all the activities',
-    'system:properties': 'the properties',
-    'system:damage.base': 'the weapon damage',
-    'system:damage.versatile': 'the versatile damage',
-    'system:uses': 'the uses',
-  };
 
   const node = $derived(ctl.activeNode);
   const worlds = $derived(clients());
@@ -95,21 +43,6 @@
   );
   // The copies on screen are for this entry; another one needs its own search.
   const showing = $derived(sameEntry && !!session.foundIn);
-  const picked = $derived(
-    session.picks.img || session.picks.activities || session.picks.system.length > 0,
-  );
-  // One checkbox covers every row that shares a take: it sits on the first.
-  const takeRows = $derived.by(() => {
-    const seen = new Set<TakeKey>();
-    const first = new Set<FactRow>();
-    for (const row of session.rows) {
-      if (row.take && !seen.has(row.take)) {
-        seen.add(row.take);
-        first.add(row);
-      }
-    }
-    return first;
-  });
 
   let openError = $state('');
 
@@ -120,16 +53,12 @@
     ...new Set(items.filter((s): s is string => !!s)),
   ];
 
-  const whereOf = (g: CopyGroup): string =>
-    unique(g.copies.map((c) => copyLabel(c))).join(', ');
-
   const tagSourceOf = (g: CopyGroup): string =>
     unique(g.copies.map((c) => c.importTag?.source)).join(', ');
 
-  function isTaken(take: TakeKey): boolean {
-    if (take === 'img') return session.picks.img;
-    if (take === 'activities') return session.picks.activities;
-    return session.picks.system.includes(take.slice('system:'.length) as never);
+  function pick(uuid: string): void {
+    openError = '';
+    session.select(uuid);
   }
 
   async function open(uuid: string): Promise<void> {
@@ -205,103 +134,64 @@
       <!-- ── Foundry Compare - Copies ──────────────────────────────────── -->
       {#each session.groups as group (group.key)}
         {@const tagSource = tagSourceOf(group)}
+        {@const n = session.differences(group.copies[0])}
         <section class="foundry-compare-group">
           <header class="foundry-compare-group-head">
-            <span class="foundry-compare-where">{whereOf(group)}</span>
+            <Badge variant={n ? 'warning' : 'positive'}>{n ? `${n} differ` : 'Matches'}</Badge>
             {#if tagSource}<span class="foundry-compare-tag" title="Imported by Plutonium from"
                 >{tagSource}</span
               >{/if}
-            {#if group.copies.length > 1}<Badge>{group.copies.length} copies</Badge>{/if}
+            {#if group.copies.length > 1}<span class="foundry-compare-count"
+                >{group.copies.length} copies</span
+              >{/if}
           </header>
           {#each group.copies as c (c.uuid)}
-            <div class="foundry-compare-copy" class:selected={session.selected?.uuid === c.uuid}>
+            <div class="foundry-compare-copy">
               <button
                 class="foundry-compare-copy-pick"
                 data-action="select-copy"
                 data-uuid={c.uuid}
-                aria-pressed={session.selected?.uuid === c.uuid}
-                onclick={() => session.select(c.uuid)}>{copyLabel(c)}</button
+                title="Compare with this copy"
+                onclick={() => pick(c.uuid)}
               >
+                <span class="foundry-compare-copy-label">{copyLabel(c)}</span>
+                <i class="fa-sharp-duotone fa-regular fa-chevron-right" aria-hidden="true"></i>
+              </button>
               <Button
                 variant="text"
                 size="small"
                 data-action="open-copy"
                 data-uuid={c.uuid}
                 title="Open this copy in Foundry"
+                aria-label="Open {copyLabel(c)} in Foundry"
                 onclick={() => open(c.uuid)}
               >
                 <i
                   class="fa-sharp-duotone fa-regular fa-arrow-up-right-from-square"
                   aria-hidden="true"
                 ></i>
-                Open in Foundry
               </Button>
             </div>
           {/each}
         </section>
       {/each}
-      {#if openError}<p class="foundry-compare-error" role="alert">{openError}</p>{/if}
+      {#if openError && !session.selected}<p class="foundry-compare-error" role="alert">
+          {openError}
+        </p>{/if}
 
-      <!-- ── Foundry Compare - Facts ───────────────────────────────────── -->
       {#if session.selected}
-        {#if session.rows.length === 0}
-          <EmptyState>Neither side states anything to compare.</EmptyState>
-        {:else}
-          <table class="foundry-compare-facts">
-            <thead>
-              <tr>
-                <th scope="col">Fact</th>
-                <th scope="col">File</th>
-                <th scope="col">Foundry</th>
-                <th scope="col">Status</th>
-                <th scope="col">Take</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each session.rows as row (row.fact)}
-                {@const status = STATUS[row.status]}
-                <tr>
-                  <th scope="row">{FACT_LABELS[row.fact]}</th>
-                  <td>{row.file}</td>
-                  <td>{row.foundry}</td>
-                  <td><Badge variant={status.variant}>{status.label}</Badge></td>
-                  <td class="foundry-compare-take">
-                    {#if row.take && takeRows.has(row)}
-                      {@const why = session.canTake(row.take)}
-                      <input
-                        type="checkbox"
-                        data-action="toggle-take"
-                        data-take={row.take}
-                        aria-label="Take {TAKE_LABELS[row.take]} from Foundry"
-                        checked={isTaken(row.take)}
-                        disabled={!why.ok}
-                        title={why.ok ? undefined : why.why}
-                        onchange={() => session.toggle(row.take!)}
-                      />
-                    {/if}
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        {/if}
-
-        <!-- ── Foundry Compare - Merge ─────────────────────────────────── -->
-        <div class="foundry-compare-merge">
-          <Button
-            variant="primary"
-            data-action="pull-into-entry"
-            disabled={!picked || session.busy}
-            title={picked ? undefined : 'Tick what to take from Foundry first.'}
-            onclick={() => session.pull()}
-          >
-            Merge into entry
-          </Button>
-        </div>
+        <FoundryCompareModal
+          {session}
+          entryName={node.entity.name ?? 'This entry'}
+          where={copyLabel(session.selected)}
+          onopen={open}
+          {openError}
+          onclose={() => session.close()}
+        />
       {/if}
     {/if}
 
-    {#if !session.node || sameEntry}
+    {#if (!session.node || sameEntry) && !session.selected}
       {#if session.error}<p class="foundry-compare-error" role="alert">{session.error}</p>{/if}
       {#if session.note}<p class="foundry-compare-note" role="status">{session.note}</p>{/if}
     {/if}
@@ -340,16 +230,11 @@
 
     .foundry-compare-group-head {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 0.5rem;
       font-size: var(--text-xs);
       color: var(--text-muted);
-    }
-
-    .foundry-compare-where {
-      flex: 1;
-      min-inline-size: 0;
-      overflow-wrap: anywhere;
     }
 
     .foundry-compare-tag {
@@ -364,15 +249,13 @@
       display: flex;
       align-items: center;
       gap: 0.25rem;
-      border-inline-start: 0.125rem solid transparent;
-    }
-
-    .foundry-compare-copy:where(.selected) {
-      border-inline-start-color: var(--gold);
     }
 
     .foundry-compare-copy-pick {
+      display: flex;
       flex: 1;
+      align-items: center;
+      gap: 0.5rem;
       min-inline-size: 0;
       padding-block: 0.25rem;
       padding-inline: 0.5rem;
@@ -384,49 +267,23 @@
       border-radius: var(--radius-sm);
       cursor: pointer;
 
+      i {
+        font-size: var(--text-xs);
+        color: var(--text-faint);
+      }
+
       &:hover {
         background: var(--bg-hover);
       }
     }
 
-    /* ── Foundry Compare - Facts ──────────────────────────────────────────── */
-    .foundry-compare-facts {
-      inline-size: 100%;
-      border-collapse: collapse;
-      font-size: var(--text-xs);
-
-      :is(th, td) {
-        padding-block: 0.25rem;
-        padding-inline: 0.375rem;
-        text-align: start;
-        vertical-align: top;
-        overflow-wrap: anywhere;
-        border-block-end: 1px solid var(--border);
-      }
-
-      thead th {
-        font-weight: normal;
-        text-transform: uppercase;
-        letter-spacing: var(--tracking-wide);
-        color: var(--text-faint);
-      }
-
-      tbody th {
-        font-weight: normal;
-        color: var(--text-muted);
-      }
-
-      .foundry-compare-take {
-        text-align: center;
-      }
+    .foundry-compare-copy-label {
+      flex: 1;
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
     }
 
-    /* ── Foundry Compare - Merge ──────────────────────────────────────────── */
-    .foundry-compare-merge {
-      display: flex;
-      justify-content: flex-end;
-    }
-
+    /* ── Foundry Compare - Messages ───────────────────────────────────────── */
     .foundry-compare-error {
       margin: 0;
       color: var(--danger);
