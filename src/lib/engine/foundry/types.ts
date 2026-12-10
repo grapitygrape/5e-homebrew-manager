@@ -613,8 +613,11 @@ export interface DehydratedCopy {
   blocked: { activity: string; reason: string }[]; // non-empty → activities can't be taken
   system: Partial<Record<SystemPath, unknown>>; // raw values for the picks
   droppedImages?: number; // activity and effect art left out as not portable; absent before module 1.11.1
-  /** The copy's activities and effects whole, for showing; absent before module 1.12.0. */
-  raw?: { activities: Obj[]; effects: Obj[] };
+  /**
+   * The copy's activities and effects whole, for showing, and the names of the
+   * documents they point at by uuid (from module 1.12.1); absent before module 1.12.0.
+   */
+  raw?: { activities: Obj[]; effects: Obj[]; names?: Record<string, string> };
 }
 
 /** What taking a row from Foundry would write into the entry. */

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { loadSchemaDir, localSource, ROOT } from '../../../../scripts/lib/config.ts';
 import { createSchemaValidator } from '../audit/schema-validate.ts';
-import { sparse, activityRefs, dehydrateCopy } from '../../../../foundry-homebrew-bridge/scripts/lib/dehydrate.js';
+import { sparse, activityRefs, dehydrateCopy, withItemBlocks } from '../../../../foundry-homebrew-bridge/scripts/lib/dehydrate.js';
 
 const BLANKS: Record<string, any> = {
   save: { type: 'save', save: { ability: [] } },
@@ -366,5 +366,19 @@ describe('activityRefs', () => {
       { uuid: 'Item.b', path: 'spell.uuid', activity: 'cast' },
       { uuid: 'Item.c', path: 'effects.0.riders.item.0', activity: 'enchant' },
     ]);
+  });
+});
+
+describe('withItemBlocks', () => {
+  it("shows the spell's range unless the activity overrides it", () => {
+    const [plain, own] = withItemBlocks(
+      [
+        { type: 'save', range: { units: 'self', override: false } },
+        { type: 'save', range: { value: '30', units: 'ft', override: true } },
+      ],
+      { range: { value: '120', units: 'ft' } },
+    );
+    expect(plain.range).toMatchObject({ value: '120', units: 'ft' });
+    expect(own.range).toMatchObject({ value: '30', units: 'ft' });
   });
 });
