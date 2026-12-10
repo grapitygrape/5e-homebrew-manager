@@ -25,6 +25,9 @@ import { radioactive } from '#lib/state/radioactive.svelte.ts';
 import type {
   BridgeClientInfo,
   BridgeResult,
+  Candidate,
+  CopyMatch,
+  DehydratedCopy,
   ListReadDoc,
   ListSendMode,
   ListSendPlan,
@@ -33,6 +36,7 @@ import type {
   ScanHit,
   ScanRule,
   ScanScope,
+  SystemPath,
   WorldBlocklistRule,
 } from '#lib/engine/foundry/types.ts';
 import type { ListKind, ShopFile } from '#lib/engine/shop-list.ts';
@@ -251,4 +255,32 @@ export const readFromFoundry = async (
     'Foundry could not read that.',
   );
   return { name: result.name ?? '', documents: result.documents ?? [] };
+};
+
+/** Every copy of one entry in a world, packs and actors included, with its facts read. */
+export const findCopies = async (
+  clientId: string,
+  candidate: Candidate,
+): Promise<CopyMatch[]> =>
+  (
+    await runBridgeCommand(
+      clientId,
+      { action: 'copies', candidate },
+      'Foundry could not list the copies.',
+    )
+  ).copies ?? [];
+
+/** One copy's art, activities and effects as Plutonium side data, plus the `system` values asked for. */
+export const dehydrateCopy = async (
+  clientId: string,
+  uuid: string,
+  system: SystemPath[],
+): Promise<DehydratedCopy> => {
+  const result = await runBridgeCommand(
+    clientId,
+    { action: 'dehydrate', uuid, system },
+    'Foundry could not read that copy.',
+  );
+  if (!result.dehydrated) throw new Error('Foundry could not read that copy.');
+  return result.dehydrated;
 };
