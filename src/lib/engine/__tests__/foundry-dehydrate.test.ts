@@ -319,10 +319,13 @@ describe('array elements', () => {
 
   // Skipped, like `npm run audit -- --if-configured`, with no local schemas.
   const schemaDir = localSource('schema');
+  // Compiling the schemas takes seconds, so do it once at load, outside the
+  // per-test timeout (as the guide test does).
+  const validator =
+    'dir' in schemaDir ? createSchemaValidator(loadSchemaDir(schemaDir.dir).schemas) : undefined;
   /** A guide spell carrying `extra`, validated against the brew schemas. */
   function validateSpell(extra: Record<string, unknown>) {
-    const { schemas } = loadSchemaDir('dir' in schemaDir ? schemaDir.dir : '');
-    const validator = createSchemaValidator(schemas);
+    if (!validator) return [];
     const guide = fs.readFileSync(path.join(ROOT, 'guides', 'foundry-fields-reference.md'), 'utf8');
     const spell = [...guide.matchAll(/```json\r?\n([\s\S]*?)```/g)]
       .map((m) => JSON.parse(m[1]))
