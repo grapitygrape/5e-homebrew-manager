@@ -180,14 +180,15 @@ describe('OutlinePane', () => {
     expect(body).toMatch(/Validate\s*<span[^>]*tab-count[^>]*>\s*2\s*</);
   });
 
-  it('has Outline and Validate tabs, with the wizard above the search', () => {
+  it('has Outline, Validate and Foundry tabs, with the wizard above the search', () => {
     const body = render(OutlinePane, {
       props: { ctl: parsedController() },
     }).body.replace(/<!--[\s\S]*?-->/g, '');
     const tabs = [...body.matchAll(/role="tab"[^>]*>([^<]*)/g)].map((m) =>
       m[1].trim(),
     );
-    expect(tabs).toEqual(['Outline', 'Validate']);
+    expect(tabs).toEqual(['Outline', 'Validate', 'Foundry']);
+    expect(hasAction(body, 'tab-foundry')).toBe(true);
     const wizard = actionTag(body, 'conversion-wizard');
     expect(wizard).not.toBe('');
     expect(body.indexOf(wizard)).toBeLessThan(

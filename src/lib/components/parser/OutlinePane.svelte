@@ -6,12 +6,16 @@
   - Validate: Copy fixes, then ChecksPanel (homebrew repo checks, Submission)
     around the schema and link issues of every flagged object (click to jump
     to the spot in the editor).
+  - Foundry: the active entry beside its copies in a connected world, with
+    what to merge back into it (FoundryComparePane). The compare session lives
+    here so it survives a tab switch.
   All document state lives in the ParserController; the tab, filter and which
   rows have their issues expanded are this pane's own.
 -->
 <script lang="ts">
   import { extractGroup, extractPropName } from '#lib/engine/audit/index.ts';
   import { downloadBlob, toggleSet } from '#lib/util.ts';
+  import { CompareSession } from '#lib/state/foundry-compare.svelte.ts';
   import type {
     LinkIssue,
     NodeLinkIssues,
@@ -30,12 +34,15 @@
   import TextInput from '#lib/ui/TextInput.svelte';
   import ChecksPanel from '#lib/components/checks/ChecksPanel.svelte';
   import EntityLabel from './EntityLabel.svelte';
+  import FoundryComparePane from './FoundryComparePane.svelte';
   import IssueItem from './IssueItem.svelte';
   import PreviewPane from './PreviewPane.svelte';
 
   let { ctl }: { ctl: ParserController } = $props();
 
-  let tab = $state<'nav' | 'validate'>('nav');
+  let tab = $state<'nav' | 'validate' | 'foundry'>('nav');
+  // One session for this Parser, so a comparison survives a tab switch.
+  const compare = $derived(new CompareSession({ ctl }));
   let filter = $state('');
   let expanded = $state(new Set<string>());
   let collapsed = $state(new Set<string>());
@@ -152,6 +159,15 @@
           class="tab-count">{ctl.totalErrors + ctl.totalWarnings}</Badge
         >{/if}
     </button>
+    <button
+      class="tab"
+      class:on={tab === 'foundry'}
+      role="tab"
+      aria-selected={tab === 'foundry'}
+      data-action="tab-foundry"
+      title="Compare this entry with its copies in a connected Foundry world and merge what Foundry has back into it"
+      onclick={() => (tab = 'foundry')}>Foundry</button
+    >
   </div>
   <div class="outline-card" role="tabpanel">
     {#if tab === 'nav'}
@@ -177,7 +193,7 @@
           />
         {/if}
       </div>
-    {:else if ctl.parsed && !ctl.parseError && !ctl.isEntry}
+    {:else if tab === 'validate' && ctl.parsed && !ctl.parseError && !ctl.isEntry}
       <div class="outline-tools">
         <Button
           class="outline-tool-button"
@@ -193,6 +209,8 @@
     <div class="outline-body">
       {#if ctl.parseError}
         <div class="msg err">{ctl.parseError}</div>
+      {:else if tab === 'foundry'}
+        <FoundryComparePane {ctl} session={compare} />
       {:else if ctl.isEntry}
         {#if tab === 'validate'}
           {#if ctl.fileIssues.length}

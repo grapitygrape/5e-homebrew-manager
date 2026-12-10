@@ -89,6 +89,10 @@ unrelated HTTP connections.
 | `src/hooks.server.ts` & `src/lib/server/backend.ts`                             | Proxies `/api/foundry/{stream,result,state,status}` and `/api/rpc/*` (`foundry_*`) to `hm-backend` in web/Docker mode.             |
 | `src/routes/api/foundry/{check,neptunium}` & `src/lib/services/foundry-check-service.ts` | Evaluates homebrew files and Neptunium settings (on Node in web mode, or in-webview on Tauri) before calling `foundry_ask`/`foundry_command`. |
 | `src/lib/api/foundry.ts` & `src/lib/state/foundry.svelte.ts`                    | Client-side `foundry_command` / `checkFoundry` wrappers and the shared reactive polling + auto-sync store.                         |
+| `src/lib/engine/foundry/facts.ts` & `pull.ts`                                   | **Pure.** An entry and a Foundry copy as facts and the rows between them; the picks merged into an entry's `foundry*` fields.       |
+| `foundry-homebrew-bridge/scripts/compare.js` (+ `lib/facts.js`, `lib/dehydrate.js`) | The `copies` and `dehydrate` commands: every copy of one entry with its facts, and one copy's art, activities and effects as Plutonium side data. |
+| `src/lib/state/foundry-compare.svelte.ts`                                       | `CompareSession`: finds copies, groups them, builds the rows and merges the picks into the entry through the Parser's controller.   |
+| `src/lib/components/parser/FoundryComparePane.svelte`                           | The Parser's Foundry tab over a `CompareSession`.                                                                                    |
 | `src/lib/components/FoundryReportModal.svelte`                                  | The report UI.                                                                                                                     |
 | `foundry-homebrew-bridge/`                                                      | The Foundry module.                                                                                                                |
 | `src/lib/services/bridge-deploy.ts`                                             | Copies the module into Foundry's `Data/modules` from Settings.                                                                     |
@@ -96,6 +100,36 @@ unrelated HTTP connections.
 Every judgement lives in the pure engine modules; the bridge only searches and
 inspects. That's what makes the interesting behaviour testable without a running
 Foundry.
+
+## Compare and merge one entry
+
+The Parser's Foundry tab sets the active entry (an item, spell or feat) beside
+its copies in a connected world and merges chosen Foundry data back into the
+file. It is Foundry to file only: nothing is written to Foundry, and prose
+never comes back.
+
+1. **Find copies** sends `copies` with the entry's candidate. The module
+   returns every copy (compendium packs, world items, items on actors) with its
+   facts, and the pane groups copies whose facts are identical. It needs a
+   world that advertises the `compare` feature (module 1.11.0); one without
+   it is "too old", one that isn't connected is "not connected", and with two
+   worlds the pane asks which. Changing the active entry doesn't search again.
+2. Picking a copy builds one row per fact (`compareFacts`): same, differs,
+   missing in Foundry, only in the text, no Foundry equivalent, or Foundry
+   only. A fact neither side states makes no row.
+3. Ticking a take (art, activities, or a `foundrySystem` key) and clicking
+   **Merge into entry** sends `dehydrate` for that copy and writes
+   `foundryImg`, `foundryActivities`, `foundryEffects` and `foundrySystem` on
+   the entry itself. Activities are all or nothing, as Plutonium uses
+   side-data activities in place of its own. Art is taken only from `icons/` or
+   `systems/dnd5e/`; a cast activity's spell and a summon's actor become
+   `@tag[Name|Source]`, and any other UUID blocks taking activities, with the
+   reason shown.
+4. The merge changes that entry's text in the editor as one undoable change
+   and Validate runs. Saving is a separate step.
+
+The spec is `docs/superpowers/specs/2026-12-09-foundry-compare-design.md`; the
+index and the Foundry page of the wider plan are not built.
 
 ## Two managers, one module
 
