@@ -8,6 +8,7 @@
   import StatusText from '#lib/ui/StatusText.svelte';
   import type { BlocklistPage } from '#lib/state/blocklist-page.svelte.ts';
   import { radioactive } from '#lib/state/radioactive.svelte.ts';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { formatNumber, plural } from '#lib/util.ts';
 
   interface Props {
@@ -108,9 +109,11 @@
         ? 'No deploy destinations configured - set Foundry or Deployed homebrew in Settings.'
         : !page.fileExists
           ? 'Nothing to deploy yet - Save creates content-blocklist.json first.'
-          : radioactive(
-              "Copy the saved content-blocklist.json into the configured Foundry and/or Deployed homebrew folders, overwriting, and set Neptunium's World Content Blocklist in every connected Foundry world",
-            )}
+          : foundryEnabled.on
+            ? radioactive(
+                "Copy the saved content-blocklist.json into the configured Foundry and/or Deployed homebrew folders, overwriting, and set Neptunium's World Content Blocklist in every connected Foundry world",
+              )
+            : 'Copy the saved content-blocklist.json into the configured homebrew deploy folders, overwriting'}
       onclick={page.deploy}>{page.deploying ? 'Deploying.' : 'Deploy'}</Button
     >
   </div>

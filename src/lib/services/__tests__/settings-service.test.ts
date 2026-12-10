@@ -41,6 +41,7 @@ describe('settingsFromFields', () => {
       {
         data: ' ./5e/data ',
         schema: 'https://example.com/schema/',
+        foundryEnabled: 'on',
         // Parallel rows: multi-URL live world, same-folder second port, remote pair, blank row, folder only.
         foundryInstallUrl: [
           'http://localhost:30000/game/',
@@ -203,6 +204,27 @@ describe('settings repos and deploy lists', () => {
       { ...DEFAULT_APP_SETTINGS, siteLocalOnly: true },
     );
     expect(off.app.siteLocalOnly).toBe(false);
+  });
+
+  it('keeps the saved Foundry installs when Foundry is turned off', () => {
+    const saved = [{ urls: ['http://localhost:30000'], dataPath: 'C:/fvtt' }];
+    const current = { ...DEFAULT_APP_SETTINGS, foundryInstalls: saved };
+    // Off: the form hides the installs, so it sends none.
+    const off = settingsFromFields({}, current);
+    expect(off.app.foundryEnabled).toBe(false);
+    expect(off.app.foundryInstalls).toEqual(saved);
+    const on = settingsFromFields(
+      {
+        foundryEnabled: 'on',
+        foundryInstallUrl: ['http://other:30000'],
+        foundryInstallDataPath: [''],
+      },
+      current,
+    );
+    expect(on.app.foundryEnabled).toBe(true);
+    expect(on.app.foundryInstalls).toEqual([
+      { urls: ['http://other:30000'], dataPath: '' },
+    ]);
   });
 
   it('leaves stored repos alone when the form has no repo fields', () => {
