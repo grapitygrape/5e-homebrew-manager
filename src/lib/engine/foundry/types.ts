@@ -511,6 +511,8 @@ export interface BridgeResult {
   documents?: ListReadDoc[];
   /** A copies: every copy of the entry, with its facts. */
   copies?: CopyMatch[];
+  /** A copies: the copies that couldn't be read; absent before module 1.11.1, which means none. */
+  failures?: CopyFailure[];
   /** A dehydrate: the copy as side data. */
   dehydrated?: DehydratedCopy;
 }
@@ -638,6 +640,13 @@ export interface CopyMatch extends FoundryMatch {
   /** From `flags.plutonium`. */
   importTag?: { source?: string; hash?: string; page?: string };
   facts: Facts;
+}
+
+/** A copy the bridge found but couldn't read; the rest are still listed. */
+export interface CopyFailure {
+  name: string;
+  where: CopyWhere;
+  error: string;
 }
 
 /** Copies whose facts are identical, so one row stands for them all. */
