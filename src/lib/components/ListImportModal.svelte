@@ -12,6 +12,7 @@
   import Button from '#lib/ui/Button.svelte';
   import Modal from '#lib/ui/Modal.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
+  import ListTargetTable from './ListTargetTable.svelte';
   import {
     getListTargets,
     importShop,
@@ -21,7 +22,6 @@
   } from '#lib/api/index.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
   import { BRIDGE_FEATURES, type ListTarget } from '#lib/engine/foundry/types.ts';
-  import { groupTargets } from '#lib/engine/foundry/list-send.ts';
   import { dropCatalogCosts, entriesFromFoundry } from '#lib/engine/list-import.ts';
   import {
     addShopEntries,
@@ -75,7 +75,6 @@
     if (id) void loadSources(id);
   });
 
-  const groups = $derived(groupTargets(sources ?? []));
 
   async function loadSources(id: string) {
     working = 'sources';
@@ -184,7 +183,7 @@
   {/if}
 {/snippet}
 
-<Modal title="Import from Foundry" {onclose} size="small" {footer}>
+<Modal title="Import from Foundry" {onclose} {footer}>
   <div class="list-import">
     {#if !foundry.status.clients.length}
       <p class="list-import-muted">
@@ -206,19 +205,16 @@
           </select>
         </label>
       {/if}
-      <label class="list-import-field">
-        Read from
-        <select bind:value={sourceUuid} data-field="source" disabled={!sources} onchange={() => (entries = null)}>
-          <option value="">{working === 'sources' ? 'Looking in the world…' : 'Choose a source.'}</option>
-          {#each groups as g (g.label)}
-            <optgroup label={g.label}>
-              {#each g.targets as t (t.uuid)}
-                <option value={t.uuid}>{t.name}{t.folder ? ` (${t.folder})` : ''}</option>
-              {/each}
-            </optgroup>
-          {/each}
-        </select>
-      </label>
+      <div class="list-import-field">
+        <span>Read from</span>
+        <ListTargetTable
+          targets={sources}
+          bind:value={sourceUuid}
+          loading={working === 'sources'}
+          label="Where to read from"
+          onpick={() => (entries = null)}
+        />
+      </div>
     {/if}
 
     {#if entries}

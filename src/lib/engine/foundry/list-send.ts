@@ -30,11 +30,62 @@ const GROUP_LABELS: Record<ListTargetKind, string> = {
   spellpage: 'Spell lists',
 };
 
-/** The picker's groups, in the order the bridge sorted the targets. */
-export function groupTargets(targets: ListTarget[]): { label: string; targets: ListTarget[] }[] {
-  const groups = new Map<ListTargetKind, ListTarget[]>();
-  for (const t of targets) groups.set(t.kind, [...(groups.get(t.kind) ?? []), t]);
-  return [...groups].map(([kind, list]) => ({ label: GROUP_LABELS[kind] ?? kind, targets: list }));
+const KIND_LABELS: Record<ListTargetKind, string> = {
+  character: 'Character',
+  npc: 'NPC',
+  merchant: 'Merchant',
+  party: 'Party',
+  group: 'Group',
+  encounter: 'Encounter',
+  vehicle: 'Vehicle',
+  container: 'Container',
+  folder: 'Folder',
+  pack: 'Compendium',
+  rolltable: 'Roll table',
+  spellpage: 'Spell list',
+};
+
+export const targetKindLabel = (kind: ListTargetKind): string => KIND_LABELS[kind] ?? kind;
+
+export type TargetSort = 'name' | 'kind' | 'folder';
+export type TargetGrouping = 'kind' | 'folder' | 'none';
+
+export interface TargetView {
+  query: string;
+  sort: TargetSort;
+  desc: boolean;
+  groupBy: TargetGrouping;
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/**
+ * The target picker's rows: filtered by every word of the search (name,
+ * folder or kind), sorted, then grouped. Kind groups keep the bridge's order
+ * (sheets first, compendiums last); folder groups go A to Z, top level first.
+ */
+export function arrangeTargets(targets: ListTarget[], view: TargetView): { label: string; targets: ListTarget[] }[] {
+  const words = view.query.toLowerCase().split(/\s+/).filter(Boolean);
+  const hay = (t: ListTarget) => `${t.name} ${t.folder} ${targetKindLabel(t.kind)}`.toLowerCase();
+  const keyOf = (t: ListTarget) => (view.sort === 'kind' ? targetKindLabel(t.kind) : view.sort === 'folder' ? t.folder : t.name);
+  const dir = view.desc ? -1 : 1;
+  const rows = targets
+    .filter((t) => words.every((w) => hay(t).includes(w)))
+    .sort((a, b) => dir * (collator.compare(keyOf(a), keyOf(b)) || collator.compare(a.name, b.name)));
+  if (view.groupBy === 'none') return rows.length ? [{ label: '', targets: rows }] : [];
+
+  const groups = new Map<string, ListTarget[]>();
+  if (view.groupBy === 'kind') for (const t of targets) groups.set(t.kind, []);
+  for (const t of rows) {
+    const key = view.groupBy === 'kind' ? t.kind : t.folder;
+    groups.set(key, [...(groups.get(key) ?? []), t]);
+  }
+  const entries = [...groups].filter(([, list]) => list.length);
+  if (view.groupBy === 'folder') entries.sort(([a], [b]) => (!a ? -1 : !b ? 1 : collator.compare(a, b)));
+  return entries.map(([key, list]) => ({
+    label: view.groupBy === 'kind' ? (GROUP_LABELS[key as ListTargetKind] ?? key) : key || 'Top level',
+    targets: list,
+  }));
 }
 
 /** How many removals a folder or compendium confirm names before "and N more". */
