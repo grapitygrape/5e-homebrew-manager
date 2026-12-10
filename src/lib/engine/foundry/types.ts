@@ -39,6 +39,8 @@
  *      connected world (state/foundry.svelte.ts)
  *  12. Lists page → listTargets / listSend commands (docs/LISTS-PLAN.md)
  *      the pure rules are foundry-homebrew-bridge/scripts/lib/list-send.js
+ *  13. Compare pane → copies / dehydrate commands (foundry-homebrew-bridge/scripts/compare.js)
+ *      the pure rules are scripts/lib/facts.js and scripts/lib/dehydrate.js
  *
  *   A refused stream gets a readable 403 (CORS headers included), so the
  *   module can tell "not allowed" from "not running".
@@ -46,6 +48,9 @@
 
 import type { NeptuniumSettings } from './neptunium-settings.ts';
 import type { ListEntry, ListKind } from '../shop-list.ts';
+import type { Obj } from '../../util.ts';
+
+export type { Obj } from '../../util.ts';
 
 /** What a module can do beyond `query`, sent in the handshake as `features`. */
 export const BRIDGE_FEATURES = {
@@ -79,6 +84,8 @@ export const BRIDGE_FEATURES = {
   listTables: 'listTables',
   /** Makes a new folder, compendium, spell list or roll table on send, named by `newName` (module 1.10.0). */
   listCreate: 'listCreate',
+  /** Finds every copy of one entry and reads its facts, art, activities and effects (module 1.11.0). */
+  compare: 'compare',
 } as const;
 
 /** Which Foundry document collection a homebrew type maps onto. */
@@ -184,7 +191,9 @@ export type FoundryCommand =
   | NameCommand
   | ListTargetsCommand
   | ListSendCommand
-  | ListReadCommand;
+  | ListReadCommand
+  | CopiesCommand
+  | DehydrateCommand;
 
 /** A command as the caller writes it; the transport adds `requestId`. */
 export type FoundryCommandInput = FoundryCommand extends infer C
@@ -320,6 +329,21 @@ export interface ListTargetsCommand {
   requestId: string;
   action: 'listTargets';
   kind?: ListKind;
+}
+
+/** Every copy of one entry in the world: packs, world items and items on actors. */
+export interface CopiesCommand {
+  requestId: string;
+  action: 'copies';
+  candidate: Candidate;
+}
+
+/** One copy's art, activities and effects as Plutonium side data, plus the `system` picks. */
+export interface DehydrateCommand {
+  requestId: string;
+  action: 'dehydrate';
+  uuid: string;
+  system: SystemPath[];
 }
 
 /** Read a document back as list entries; `kind` narrows what's read. */
@@ -485,6 +509,10 @@ export interface BridgeResult {
   plan?: ListSendPlan;
   /** A listRead: the document's name, and what in it can become entries. */
   documents?: ListReadDoc[];
+  /** A copies: every copy of the entry, with its facts. */
+  copies?: CopyMatch[];
+  /** A dehydrate: the copy as side data. */
+  dehydrated?: DehydratedCopy;
 }
 
 /**
@@ -574,9 +602,6 @@ export type FactStatus =
 
 /** The `foundrySystem` keys a merge can write. */
 export type SystemPath = 'properties' | 'damage.base' | 'damage.versatile' | 'uses';
-
-/** A plain JSON object, as Foundry data and 5etools side data are. */
-export type Obj = Record<string, unknown>;
 
 /** A Foundry copy's art, activities and effects as Plutonium side data, and the raw system values. */
 export interface DehydratedCopy {
