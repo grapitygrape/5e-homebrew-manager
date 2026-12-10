@@ -508,7 +508,7 @@ spell whose casting time is an action, the counterpart to the long-standing `UBA
       <code>foundryActivities</code>
       <span class="prop-type">array</span>
     </div>
-    <div class="prop-card-val">Foundry VTT dnd5e v4+ activities (replaces <code>foundrySystem.activities</code>).</div>
+    <div class="prop-card-val">Foundry VTT dnd5e v4+ activities (replaces <code>foundrySystem.activities</code>). See <a href="foundry-fields-reference.md">Foundry Fields Reference</a>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
