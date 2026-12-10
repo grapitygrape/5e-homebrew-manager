@@ -12,6 +12,7 @@ import { CompareSession } from '#lib/state/foundry-compare.svelte.ts';
 import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
+  type CopyFailure,
   type CopyMatch,
   type Facts,
 } from '#lib/engine/foundry/types.ts';
@@ -78,6 +79,7 @@ function setup(opts: {
   clients?: BridgeClientInfo[];
   copies?: CopyMatch[];
   type?: 'spell' | 'monster';
+  failures?: CopyFailure[];
 } = {}) {
   const type = opts.type ?? 'spell';
   const ctl = new ParserController({ file: 'Me; Brew.json', repo: '' });
@@ -103,7 +105,7 @@ function setup(opts: {
   const clients = opts.clients ?? [client('w1')];
   const session = new CompareSession({
     ctl,
-    find: vi.fn(async () => opts.copies ?? []) as never,
+    find: vi.fn(async () => ({ copies: opts.copies ?? [], failures: opts.failures ?? [] })) as never,
     clients: () => clients,
   });
   const html = () =>
@@ -141,6 +143,18 @@ describe('FoundryComparePane', () => {
     const { session, html, node } = setup({ copies: [] });
     await session.find(node);
     expect(html()).toContain('No copies of Zap in World w1.');
+  });
+
+  it('lists the copies it could read and counts the ones it could not', async () => {
+    const { session, html, node } = setup({
+      copies: [copy('a', { level: 1 })],
+      failures: [{ name: 'Zap', where: { kind: 'actor', label: 'Bob' }, error: 'bad data' }],
+    });
+    await session.find(node);
+    const body = html();
+    expect(actionTags(body, 'select-copy')).toHaveLength(1);
+    expect(body).toMatch(/1\s+copy couldn't be read\./);
+    expect(body).toContain('Bob');
   });
 
   it('lists a group of identical copies once, with a count and each copy openable', async () => {

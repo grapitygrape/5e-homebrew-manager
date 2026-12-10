@@ -454,7 +454,7 @@ async function handleCommand(conn, command) {
     } else if (command.action === 'listSend') {
       payload = { requestId: command.requestId, ok: true, ...(await runListSend(command)) };
     } else if (command.action === 'copies') {
-      payload = { requestId: command.requestId, ok: true, copies: await runCopies(command) };
+      payload = { requestId: command.requestId, ok: true, ...(await runCopies(command)) };
     } else if (command.action === 'dehydrate') {
       payload = { requestId: command.requestId, ok: true, dehydrated: await runDehydrate(command) };
     } else if (command.action === 'name') {

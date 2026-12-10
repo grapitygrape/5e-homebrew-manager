@@ -7,6 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
+  type CopyFailure,
   type CopyMatch,
   type DehydratedCopy,
   type Facts,
@@ -83,14 +84,17 @@ function setup(opts: {
   clients?: BridgeClientInfo[];
   doc?: Record<string, unknown>;
   find?: (clientId: string, candidate: { name: string }) => Promise<CopyMatch[]>;
+  failures?: CopyFailure[];
 } = {}) {
   const d = structuredClone(opts.doc ?? doc) as Record<string, Record<string, unknown>[]>;
   // Like the controller: the merged entry is in docRecord once it returns.
   const replaceEntity = vi.fn(async (n: ParsedNode, e: Record<string, unknown>) => {
     d[n.type][n.entityIdx] = e;
   });
-  const find = vi.fn(async (c: string, cand: { name: string }) =>
-    opts.find ? opts.find(c, cand) : (opts.copies ?? []));
+  const find = vi.fn(async (c: string, cand: { name: string }) => ({
+    copies: opts.find ? await opts.find(c, cand) : (opts.copies ?? []),
+    failures: opts.failures ?? [],
+  }));
   const dehydrate = vi.fn(async (_c: string, uuid: string) => {
     const d = opts.dehydrate?.[uuid];
     if (!d) throw new Error(`no fake for ${uuid}`);
@@ -339,7 +343,7 @@ describe('CompareSession', () => {
     let clients = [client('w1'), client('w2')];
     const session = new CompareSession({
       ctl: { docRecord: structuredClone(doc), replaceEntity: vi.fn() },
-      find: async () => [copy('a', { activities: ['attack'] })],
+      find: async () => ({ copies: [copy('a', { activities: ['attack'] })], failures: [] }),
       dehydrate: vi.fn(async () => dehydrated()),
       clients: () => clients,
     });
@@ -356,7 +360,7 @@ describe('CompareSession', () => {
     const dehydrate = vi.fn(async () => dehydrated());
     const session = new CompareSession({
       ctl: { docRecord: structuredClone(doc), replaceEntity: vi.fn(async () => {}) },
-      find: async () => [copy('a', { activities: ['attack'] })],
+      find: async () => ({ copies: [copy('a', { activities: ['attack'] })], failures: [] }),
       dehydrate,
       clients: () => [client('w1'), client('w2')],
     });

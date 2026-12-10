@@ -180,10 +180,20 @@
     </div>
 
     {#if showing && session.foundIn}
-      {#if session.groups.length === 0}
+      {#if session.groups.length === 0 && session.failures.length === 0}
         <EmptyState>
           No copies of {node.entity.name} in {session.foundIn.name}.
         </EmptyState>
+      {/if}
+      {#if session.failures.length}
+        {@const n = session.failures.length}
+        <p
+          class="foundry-compare-failures"
+          title={session.failures.map((f) => `${f.name} (${f.where.label}): ${f.error}`).join('; ')}
+        >
+          {n}
+          {n === 1 ? 'copy' : 'copies'} couldn't be read.
+        </p>
       {/if}
 
       <!-- ── Foundry Compare - Copies ──────────────────────────────────── -->
@@ -412,6 +422,11 @@
     .foundry-compare-error {
       margin: 0;
       color: var(--danger);
+    }
+
+    .foundry-compare-failures {
+      margin: 0;
+      color: var(--warn);
     }
 
     .foundry-compare-note {
