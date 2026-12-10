@@ -16,7 +16,7 @@
   import { getListTargets, sendListToFoundry, type ListSendResult } from '#lib/api/index.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
   import type { ListSendMode, ListTarget } from '#lib/engine/foundry/types.ts';
-  import { LIST_SEND_FEATURES, sendConfirm } from '#lib/engine/foundry/list-send.ts';
+  import { LIST_SEND_FEATURES, sendConfirm, tableForFoundry } from '#lib/engine/foundry/list-send.ts';
   import type { ShopFile } from '#lib/engine/shop-list.ts';
   import { formatValue } from '#lib/engine/index.ts';
   import { formatNumber, plural } from '#lib/util.ts';
@@ -47,7 +47,6 @@
   let importTo = $state('');
   let mode = $state<ListSendMode>('add');
   // A table is always rebuilt to match the list.
-  const sendMode = $derived<ListSendMode>(list.kind === 'table' ? 'replace' : mode);
   let checked = $state<ListSendResult | null>(null);
   let result = $state<ListSendResult | null>(null);
   let confirming = $state<string | null>(null);
@@ -71,6 +70,9 @@
   });
 
   const target = $derived(targets?.find((t) => t.uuid === targetUuid));
+  // A roll table is always rebuilt to match the list, whatever kind of list it is.
+  const toTable = $derived(list.kind === 'table' || target?.kind === 'rolltable');
+  const sendMode = $derived<ListSendMode>(toTable ? 'replace' : mode);
   const destinations = $derived(
     (targets ?? []).filter((t) => (t.kind === 'folder' || t.kind === 'pack') && !t.blocked),
   );
@@ -109,7 +111,9 @@
     slowTimer = setTimeout(() => (slow = true), SLOW_MS);
     try {
       const into = target.kind === 'encounter' || target.kind === 'spellpage' ? importTo || undefined : undefined;
-      const answer = await sendListToFoundry(clientId, file, list, target.uuid, sendMode, dryRun, into);
+      // Any list sent to a roll table goes with its rows' ranges and a formula, one each as likely.
+      const sent = target.kind === 'rolltable' ? tableForFoundry(list) : list;
+      const answer = await sendListToFoundry(clientId, file, sent, target.uuid, sendMode, dryRun, into);
       if (dryRun) checked = answer;
       else result = answer;
     } catch (e) {
@@ -198,6 +202,11 @@
 
       {#if list.kind === 'table'}
         <p class="list-send-muted">The roll table is rebuilt to match the list, with its ranges and formula.</p>
+      {:else if toTable}
+        <p class="list-send-muted">
+          The roll table is rebuilt from the list: one result per entry, each as likely. For other odds, make a table
+          list.
+        </p>
       {:else}
       <fieldset class="list-send-modes">
         <legend>Mode</legend>
