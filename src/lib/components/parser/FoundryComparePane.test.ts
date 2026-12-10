@@ -91,6 +91,8 @@ function setup(opts: {
         // Reads as upcast scaling, which a copy without it is missing.
         entriesHigherLevel: [{ type: 'entries', entries: ['more'] }],
       },
+      // A second entry, for the test that moves the active one.
+      { name: 'Bolt', source: 'MeBrew', level: 1 },
     ],
   };
   ctl.parsed = parseHomebrewFile(doc, () => BARE_SCHEMA);
@@ -206,11 +208,18 @@ describe('FoundryComparePane', () => {
     expect(html()).toContain('Merged foundryImg into Zap');
   });
 
-  it('keeps copies hidden after the active entry moves on, until Find copies is clicked again', async () => {
+  it('hides the copies of one entry while another is active, and shows them on return', async () => {
     const { ctl, session, html, node } = setup({ copies: [copy('a', { level: 1 })] });
     await session.find(node);
     expect(actionTags(html(), 'select-copy')).toHaveLength(1);
-    ctl.activeKey = 'spell:9';
-    expect(hasAction(html(), 'select-copy')).toBe(false);
+
+    // Bolt is a real entry, so the pane draws its own state, not an empty one.
+    ctl.activeKey = 'spell:1';
+    const other = html();
+    expect(hasAction(other, 'select-copy')).toBe(false);
+    expect(hasAction(other, 'find-copies')).toBe(true);
+
+    ctl.activeKey = 'spell:0';
+    expect(actionTags(html(), 'select-copy')).toHaveLength(1);
   });
 });
