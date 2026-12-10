@@ -85,10 +85,16 @@
   const worlds = $derived(clients());
   const canCompare = $derived(worlds.some((w) => w.features.includes(BRIDGE_FEATURES.compare)));
   const checkable = $derived(!!node && Object.hasOwn(TYPE_MAP, node.type));
-  // The copies on screen are for this entry; another one needs its own search.
-  const showing = $derived(
-    !!node && !!session.node && !!session.foundIn && keyOf(session.node) === keyOf(node),
+  // The session is about this entry. The name counts too: after an insert
+  // above, the same place holds another entry.
+  const sameEntry = $derived(
+    !!node &&
+      !!session.node &&
+      keyOf(session.node) === keyOf(node) &&
+      session.node.entity.name === node.entity.name,
   );
+  // The copies on screen are for this entry; another one needs its own search.
+  const showing = $derived(sameEntry && !!session.foundIn);
   const picked = $derived(
     session.picks.img || session.picks.activities || session.picks.system.length > 0,
   );
@@ -295,8 +301,10 @@
       {/if}
     {/if}
 
-    {#if session.error}<p class="foundry-compare-error" role="alert">{session.error}</p>{/if}
-    {#if session.note}<p class="foundry-compare-note" role="status">{session.note}</p>{/if}
+    {#if !session.node || sameEntry}
+      {#if session.error}<p class="foundry-compare-error" role="alert">{session.error}</p>{/if}
+      {#if session.note}<p class="foundry-compare-note" role="status">{session.note}</p>{/if}
+    {/if}
   {/if}
 </div>
 
