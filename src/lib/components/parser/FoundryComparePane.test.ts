@@ -14,6 +14,7 @@ import {
   type BridgeClientInfo,
   type CopyFailure,
   type CopyMatch,
+  type DehydratedCopy,
   type Facts,
 } from '#lib/engine/foundry/types.ts';
 import FoundryComparePane from './FoundryComparePane.svelte';
@@ -80,6 +81,7 @@ function setup(opts: {
   copies?: CopyMatch[];
   type?: 'spell' | 'monster';
   failures?: CopyFailure[];
+  dehydrated?: DehydratedCopy;
 } = {}) {
   const type = opts.type ?? 'spell';
   const ctl = new ParserController({ file: 'Me; Brew.json', repo: '' });
@@ -106,6 +108,7 @@ function setup(opts: {
   const session = new CompareSession({
     ctl,
     find: vi.fn(async () => ({ copies: opts.copies ?? [], failures: opts.failures ?? [] })) as never,
+    dehydrate: vi.fn(async () => opts.dehydrated ?? { img: '', activities: [], effects: [], blocked: [], system: {} }) as never,
     clients: () => clients,
   });
   const html = () =>
@@ -157,21 +160,48 @@ describe('FoundryComparePane', () => {
     expect(body).toContain('Bob');
   });
 
-  it('lists a group of identical copies once, with a count and each copy openable', async () => {
+  it('names each copy and where it lives, best match first, other books folded away', async () => {
     const { session, html, node } = setup({
       copies: [
-        copy('a', { level: 1 }, { where: { kind: 'compendium', label: 'Plutonium Spells' } }),
-        copy('b', { level: 1 }, { where: { kind: 'world', label: 'World' } }),
-        copy('c', { level: 2 }, { importTag: { source: 'HB' } }),
+        // A publisher's module that records no book: its id names the source.
+        copy('a', { level: 1 }, {
+          where: { kind: 'compendium', label: 'Brew Spells', folder: 'Level 1', package: { id: 'me-brew', title: 'Me Brew' } },
+        }),
+        copy('b', { level: 1 }, { source: 'PHB', sourceIds: ['PHB'], where: { kind: 'compendium', label: 'SRD Spells' } }),
+        // The system's own pack records no book, but it isn't this homebrew either.
+        copy('Compendium.dnd5e.spells.Item.z', { level: 1 }, { where: { kind: 'compendium', label: 'Spells (SRD)' } }),
+        copy('c', { level: 1 }, {
+          name: 'Zap!',
+          importTag: { source: 'MeBrew' },
+          where: { kind: 'actor', label: 'Bob', actor: { name: 'Bob', type: 'character' } },
+        }),
       ],
     });
     await session.find(node);
     const body = html();
-    expect(actionTags(body, 'select-copy')).toHaveLength(3);
-    expect(actionTags(body, 'open-copy')).toHaveLength(3);
-    expect(body).toContain('Plutonium Spells');
-    expect(body).toMatch(/>\s*2 copies\s*</);
-    expect(body).toContain('HB');
+    expect(body).toContain('Zap!');
+    expect(body).toContain('Brew Spells · Me Brew › Level 1');
+    expect(body).toContain('On Bob (character)');
+    expect(body.indexOf('Imported by Plutonium from MeBrew')).toBeLessThan(body.indexOf('Same source'));
+    expect(body).toMatch(/<details[^>]*>\s*<summary[^>]*>\s*2 with the same name from other sources/);
+    expect(body).toContain('Other source: PHB');
+    expect(body).toContain('From dnd5e');
+    expect(actionTags(body, 'open-copy')).toHaveLength(4);
+  });
+
+  it("shows each side's activities in the dialog", async () => {
+    const save = { type: 'save', save: { ability: ['dex'] }, damage: { parts: [{ number: 3, denomination: 4, types: ['acid'] }] } };
+    const { session, html, node } = setup({
+      copies: [copy('a', { level: 1 })],
+      dehydrated: { img: '', activities: [], effects: [], blocked: [], system: {}, raw: { activities: [save], effects: [] } },
+    });
+    await session.find(node);
+    session.select('a');
+    await vi.waitFor(() => expect(session.detail).not.toBeNull());
+    const body = html();
+    expect(body).toContain('None. Plutonium works them out from the entry when it imports.');
+    expect(body).toContain('Save: DEX');
+    expect(body).toContain('Damage: 3d4 acid');
   });
 
   it('says per copy whether it matches or how many facts differ', async () => {

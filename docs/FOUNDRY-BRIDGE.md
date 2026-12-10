@@ -103,28 +103,37 @@ Foundry.
 
 ## Compare and merge one entry
 
-The Parser's Foundry tab sets the active entry (an item, spell or feat) beside
-its copies in a connected world and merges chosen Foundry data back into the
-file. It is Foundry to file only: nothing is written to Foundry, and prose
+The Parser's Foundry tab sets the active entry (an item, spell, feat or class
+feature) beside its copies in a connected world and merges chosen Foundry data
+back into the file. It is Foundry to file only: nothing is written to Foundry, and prose
 never comes back.
 
 1. **Find copies** sends `copies` with the entry's candidate. The module
-   returns every copy (compendium packs, world items, items on actors) with its
-   facts, and the pane groups copies whose facts are identical. It needs a
+   returns every document with the entry's name (compendium packs, world items,
+   items on actors; no fuzzy names) with its facts, its folder and its pack's
+   module (module 1.12.0). The pane lists each copy by its Foundry name and
+   where it lives, and sorts by `copyRelation`: imported by Plutonium from the
+   entry's source, same source (a recorded book, or a pack whose module names
+   the source), not recorded, or another book. Other books' copies fold away
+   when there's anything better. It needs a
    world that advertises the `compare` feature (module 1.11.0); one without
    it is "too old", one that isn't connected is "not connected", and with two
    worlds the pane asks which. Changing the active entry doesn't search again.
    A copy that throws while it's read comes back in `failures` beside the
    rest, and the pane counts it (module 1.11.1; an older module sends none).
-2. Picking a copy builds one row per fact (`compareFacts`): same, differs,
-   missing in Foundry, only in the text, no Foundry equivalent, or Foundry
-   only. A fact neither side states makes no row.
+2. Picking a copy opens a dialog with one row per fact (`compareFacts`): same,
+   differs, missing in Foundry, only in the text, no Foundry equivalent, or
+   Foundry only. A fact neither side states makes no row. Under the facts it
+   sends `dehydrate` and shows each side's activities and effects
+   (`activity-view.ts`), whole from module 1.12.0, sparse before.
 3. Ticking a take (art, activities, or a `foundrySystem` key) and clicking
    **Merge into entry** sends `dehydrate` for that copy and writes
    `foundryImg`, `foundryActivities`, `foundryEffects` and `foundrySystem` on
-   the entry itself. Activities are all or nothing, as Plutonium uses
-   side-data activities in place of its own. Art is taken only from `icons/` or
-   `systems/dnd5e/`; a cast activity's spell and a summon's actor become
+   the entry itself. A class or subclass feature gets `foundryImg` on the entry
+   and the rest in its `foundryClassFeature` / `foundrySubclassFeature` record,
+   since the schema allows no more on the feature. Activities are all or nothing, as Plutonium uses
+   side-data activities in place of its own. Art is taken only from `icons/`,
+   `systems/dnd5e/` or the web; a cast activity's spell and a summon's actor become
    `@tag[Name|Source]`, and any other UUID blocks taking activities, with the
    reason shown.
 4. The merge changes that entry's text in the editor as one undoable change

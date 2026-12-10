@@ -3,15 +3,19 @@
   one row per fact, with a checkbox to take what Foundry has back into the
   entry. Foundry to file only: Merge changes the editor text as one undoable
   change and never saves. It stays open after a merge, so the rows show what
-  now matches; the session's note says what was merged.
+  now matches; the session's note says what was merged. Under the facts, each
+  side's activities and effects are spelled out, since one "Activities" row
+  can't say what they do.
 -->
 <script lang="ts">
+  import { viewActivity, viewEffect, type ItemView } from '#lib/engine/foundry/activity-view.ts';
   import type { FactKey, FactRow, FactStatus, TakeKey } from '#lib/engine/foundry/types.ts';
   import type { CompareSession } from '#lib/state/foundry-compare.svelte.ts';
   import Badge from '#lib/ui/Badge.svelte';
   import Button from '#lib/ui/Button.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import Modal from '#lib/ui/Modal.svelte';
+  import type { Obj } from '#lib/util.ts';
 
   interface Props {
     session: CompareSession;
@@ -70,6 +74,17 @@
   };
 
   const copy = $derived(session.selected);
+  const file = $derived(session.fileSide);
+  // The copy's whole activities when the module sends them (1.12.0), else the sparse ones.
+  const foundrySide = $derived(
+    session.detail
+      ? (session.detail.raw ?? { activities: session.detail.activities, effects: session.detail.effects })
+      : null,
+  );
+  const views = (side: { activities: Obj[]; effects: Obj[] }) => ({
+    activities: side.activities.map((a) => viewActivity(a, side.effects)),
+    effects: side.effects.map(viewEffect),
+  });
   const picked = $derived(
     session.picks.img || session.picks.activities || session.picks.system.length > 0,
   );
@@ -94,8 +109,36 @@
 </script>
 
 {#snippet subtitle()}
-  <b>{entryName}</b> against {where}{#if session.foundIn}
-    in {session.foundIn.name}{/if}
+  <b>{entryName}</b> against <b>{copy?.name}</b>: {where}{#if session.foundIn}, in
+    {session.foundIn.name}{/if}
+{/snippet}
+
+{#snippet cards(items: ItemView[], kind: string)}
+  {#each items as item, i (i)}
+    <article class="foundry-compare-modal-card" data-kind={kind}>
+      <h5>{item.title}</h5>
+      {#if item.lines.length}
+        <ul>
+          {#each item.lines as line, j (j)}<li>{line}</li>{/each}
+        </ul>
+      {:else}
+        <p class="foundry-compare-modal-muted">dnd5e's defaults</p>
+      {/if}
+    </article>
+  {/each}
+{/snippet}
+
+{#snippet sideColumn(side: { activities: Obj[]; effects: Obj[] }, empty: string)}
+  {@const v = views(side)}
+  {#if v.activities.length}
+    {@render cards(v.activities, 'activity')}
+  {:else}
+    <p class="foundry-compare-modal-muted">{empty}</p>
+  {/if}
+  {#if v.effects.length}
+    <h4 class="foundry-compare-modal-subhead">Effects</h4>
+    {@render cards(v.effects, 'effect')}
+  {/if}
 {/snippet}
 
 {#snippet footer()}
@@ -171,6 +214,24 @@
         </tbody>
       </table>
     {/if}
+
+    <!-- ── Activities and effects, side by side ──────────────────────── -->
+    <section class="foundry-compare-modal-activities" aria-label="Activities and effects">
+      <div class="foundry-compare-modal-side">
+        <h3>Activities in this file</h3>
+        {@render sideColumn(file, 'None. Plutonium works them out from the entry when it imports.')}
+      </div>
+      <div class="foundry-compare-modal-side">
+        <h3>Activities in Foundry</h3>
+        {#if foundrySide}
+          {@render sideColumn(foundrySide, 'None.')}
+        {:else if session.detailError}
+          <p class="foundry-compare-modal-error">{session.detailError}</p>
+        {:else}
+          <p class="foundry-compare-modal-muted">Reading the copy…</p>
+        {/if}
+      </div>
+    </section>
   </div>
 </Modal>
 
@@ -216,6 +277,61 @@
     }
   }
 
+  /* ── Foundry Compare Modal - Activities ───────────────────────────────── */
+  .foundry-compare-modal-activities {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: var(--space-3);
+    margin-block-start: var(--space-3);
+    font-size: var(--text-sm);
+
+    h3 {
+      margin-block: 0 0.5rem;
+      font-size: var(--text-xs);
+      font-weight: normal;
+      text-transform: uppercase;
+      letter-spacing: var(--tracking-wide);
+      color: var(--text-faint);
+    }
+  }
+
+  .foundry-compare-modal-side {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-inline-size: 0;
+  }
+
+  .foundry-compare-modal-subhead {
+    margin-block: 0.25rem 0;
+    font-size: var(--text-xs);
+    font-weight: normal;
+    color: var(--text-muted);
+  }
+
+  .foundry-compare-modal-card {
+    padding-block: 0.5rem;
+    padding-inline: 0.75rem;
+    background: var(--bg-elevated);
+    border-radius: var(--radius-sm);
+
+    h5 {
+      margin: 0;
+      font-size: var(--text-sm);
+    }
+
+    ul {
+      margin-block: 0.25rem 0;
+      padding-inline-start: 1rem;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .foundry-compare-modal-muted {
+    margin: 0;
+    color: var(--text-muted);
+  }
+
   /* ── Foundry Compare Modal - Footer ───────────────────────────────────── */
   .foundry-compare-modal-status {
     flex: 1;
@@ -226,12 +342,13 @@
       margin: 0;
     }
 
-    .foundry-compare-modal-error {
-      color: var(--danger);
-    }
-
     .foundry-compare-modal-note {
       color: var(--ok);
     }
+  }
+
+  .foundry-compare-modal-error {
+    margin: 0;
+    color: var(--danger);
   }
 </style>
