@@ -55,7 +55,6 @@ describe('canListReceive', () => {
     expect(canListReceive('items', 'folder', 'Item')).toBe(true);
     expect(canListReceive('items', 'pack', 'Item')).toBe(true);
     expect(canListReceive('items', 'folder', 'Actor')).toBe(false);
-    expect(canListReceive('items', 'rolltable')).toBe(false);
   });
 
   it('sends spells to spellbooks, item folders and packs, and spell list pages', () => {
@@ -75,7 +74,8 @@ describe('canListReceive', () => {
     expect(canListReceive('creatures', 'folder', 'Item')).toBe(false);
   });
 
-  it('sends a table to a roll table only', () => {
+  it('sends any list to a roll table, and a table to nothing else', () => {
+    for (const kind of ['items', 'spells', 'creatures'] as const) expect(canListReceive(kind, 'rolltable'), kind).toBe(true);
     expect(canListReceive('table', 'rolltable')).toBe(true);
     expect(canListReceive('table', 'folder', 'Item')).toBe(false);
   });
@@ -136,7 +136,7 @@ describe('planListSend: add missing', () => {
   });
 
   it('refuses everything when the target can’t take the list', () => {
-    const out = plan([rope, torch], [], 'items', 'add', 'rolltable');
+    const out = plan([rope, torch], [], 'creatures', 'add', 'character');
     expect(out.add).toEqual([]);
     expect(names(out.refuse)).toEqual(['Rope', 'Torch']);
     expect(out.refuse[0].reason).toMatch(/can't take/);
@@ -157,6 +157,15 @@ describe('planListSend: replace', () => {
     // Rope's count differs and it has no list price, so its price is left alone.
     expect(out.update).toEqual([{ id: 'id-rope', name: 'Rope', quantity: 2 }]);
     expect(names(out.remove)).toEqual(['Longsword']);
+  });
+
+  it('rebuilds a roll table from an items list, without counts or prices', () => {
+    const docs = [doc('Rope', { type: 'loot' }), doc('Fireball', { type: 'spell' })];
+    const out = plan([rope, torch], docs, 'items', 'add', 'rolltable');
+    expect(out.add).toEqual([expect.objectContaining({ name: 'Torch' })]);
+    expect(out.add[0]).not.toHaveProperty('quantity');
+    expect(out.add[0]).not.toHaveProperty('price');
+    expect(names(out.remove)).toEqual(['Fireball']);
   });
 
   it('removes only spells for a spells list, and never class features', () => {
