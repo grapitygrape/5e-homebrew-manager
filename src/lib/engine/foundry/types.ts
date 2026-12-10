@@ -554,6 +554,59 @@ export interface Facts {
   uses?: string; // '3/lr', from system.uses.max and the first recovery period
 }
 
+// --- compare one entry --------------------------------------------------------
+
+/** A fact a row can be about; `textDamage` only qualifies `damage`. */
+export type FactKey = Exclude<keyof Facts, 'textDamage'>;
+
+/**
+ * How the file's fact stands against the Foundry copy's. `foundryOnly` is a
+ * fact the file doesn't state, which is not the same as the copy lacking it.
+ */
+export type FactStatus =
+  | 'same'
+  | 'differs'
+  | 'missing'
+  | 'textOnly'
+  | 'noEquivalent'
+  | 'foundryOnly';
+
+/** The `foundrySystem` keys a merge can write. */
+export type SystemPath = 'properties' | 'damage.base' | 'damage.versatile' | 'uses';
+
+/** What taking a row from Foundry would write into the entry. */
+export type TakeKey = 'img' | 'activities' | `system:${SystemPath}`;
+
+/** One line of the comparison; `file` and `foundry` are display strings. */
+export interface FactRow {
+  fact: FactKey;
+  file: string;
+  foundry: string;
+  status: FactStatus;
+  take?: TakeKey;
+}
+
+/** Where a copy lives. */
+export interface CopyWhere {
+  kind: 'compendium' | 'world' | 'actor';
+  label: string;
+  actor?: { name: string; type: string };
+}
+
+/** A Foundry document set beside a homebrew entry, with its facts read. */
+export interface CopyMatch extends FoundryMatch {
+  where: CopyWhere;
+  /** From `flags.plutonium`. */
+  importTag?: { source?: string; hash?: string; page?: string };
+  facts: Facts;
+}
+
+/** Copies whose facts are identical, so one row stands for them all. */
+export interface CopyGroup {
+  key: string;
+  copies: CopyMatch[];
+}
+
 // --- report ------------------------------------------------------------------
 
 /** Which of the three checks came up empty on the best match. */
