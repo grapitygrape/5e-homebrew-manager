@@ -25,7 +25,8 @@
 	const notReadyMessage = (status) => status.connected ? "This world's Homebrew Manager Bridge module is too old to receive sends. Update it from the manager and reload the world." : "No Foundry world is connected. Open your world as a GM, then try again.";
 	const markPage = (status) => {
 		const root = document.documentElement;
-		if (root) root.dataset.hbmFoundry = status.canSend ? "on" : "off";
+		if (!root) return;
+		root.dataset.hbmFoundry = status.disabled ? "disabled" : status.canSend ? "on" : "off";
 	};
 	const pollStatus = async (state, invokeFn = invoke) => {
 		if (document.hidden) return;
@@ -438,6 +439,12 @@
   html[data-hm-foundry="off"] ${SEND_BUTTON} {
     opacity: 0.5;
     cursor: not-allowed;
+  }
+
+  /* ── Site Browser - Foundry Off ─────────────────────────────────────────── */
+  /* Turned off in the manager while this page was open. */
+  html[data-hbm-foundry="disabled"] :is(${SEND_BUTTON}, ${SITE_CARD_SEND}, .hm-send-foundry) {
+    display: none;
   }
 
   /* ── Site Browser - Send And Clear Buttons ──────────────────────────────── */
@@ -1049,6 +1056,7 @@
 
 // src/lib/site-browser/index.js
 	globalThis.__hbmSiteBrowser = true;
+	const FOUNDRY_OFF = globalThis.__hbmFoundryOff === true;
 	const POLL_MS = 3e3;
 	const BATCH_MS = 250;
 	const TARGETED_TYPES = /* @__PURE__ */ new Set([
@@ -1059,7 +1067,8 @@
 	const state = {
 		status: {
 			canSend: false,
-			connected: false
+			connected: false,
+			disabled: FOUNDRY_OFF
 		},
 		/** The real Rivet extension announced itself, so it can take sends we can't. */
 		rivet: false,
@@ -1126,9 +1135,11 @@
 		});
 	};
 	const onReady = () => {
-		state.announcing = true;
-		window.dispatchEvent(new CustomEvent("rivet.active"));
-		state.announcing = false;
+		if (!FOUNDRY_OFF) {
+			state.announcing = true;
+			window.dispatchEvent(new CustomEvent("rivet.active"));
+			state.announcing = false;
+		}
 		markPage(state.status);
 		blocklist.hookBlocklist();
 		domHooks.hookListPage();
@@ -1147,7 +1158,8 @@
 	});
 	window.addEventListener("click", (evt) => {
 		state.lastClick = evt;
-		if (state.status.canSend || state.rivet || !evt.target?.closest?.("button[title^=\"Send to Foundry\"]")) return;
+		if (state.status.canSend || state.status.disabled || state.rivet) return;
+		if (!evt.target?.closest?.("button[title^=\"Send to Foundry\"]")) return;
 		evt.preventDefault();
 		evt.stopPropagation();
 		toast(notReadyMessage(state.status), "warning");
@@ -1167,7 +1179,7 @@
 			return;
 		}
 		if (!state.status.canSend) {
-			if (state.rivet) return;
+			if (state.rivet || state.status.disabled) return;
 			toast(notReadyMessage(state.status), "warning");
 			return;
 		}
@@ -1184,17 +1196,21 @@
 			gatherDone();
 		}, BATCH_MS);
 	});
-	let extensionUtil;
-	Object.defineProperty(globalThis, "ExtensionUtil", {
-		configurable: true,
-		get: () => extensionUtil,
-		set: (value) => {
-			extensionUtil = value;
-			value.ACTIVE = true;
-		}
-	});
+	if (!FOUNDRY_OFF) {
+		let extensionUtil;
+		Object.defineProperty(globalThis, "ExtensionUtil", {
+			configurable: true,
+			get: () => extensionUtil,
+			set: (value) => {
+				extensionUtil = value;
+				value.ACTIVE = true;
+			}
+		});
+	}
 	document.addEventListener("DOMContentLoaded", onReady);
-	pollStatus(state);
-	setInterval(() => void pollStatus(state), POLL_MS);
+	if (!FOUNDRY_OFF) {
+		pollStatus(state);
+		setInterval(() => void pollStatus(state), POLL_MS);
+	}
 
 })();

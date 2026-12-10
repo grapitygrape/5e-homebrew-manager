@@ -36,6 +36,7 @@ import {
   type LoadedBlocklist,
 } from '#lib/api/index.ts';
 import { refreshFoundryStatus } from '#lib/state/foundry.svelte.ts';
+import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
 import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
 import { downloadBlob, formatNumber, plural } from '#lib/util.ts';
 
@@ -338,6 +339,7 @@ export class BlocklistPage {
     text: string;
     failed: boolean;
   }> => {
+    if (!foundryEnabled.on) return { text: '', failed: false };
     const { ready, outdated } = blocklistWorlds(
       (await refreshFoundryStatus()).clients,
     );

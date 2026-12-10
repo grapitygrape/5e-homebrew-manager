@@ -92,6 +92,7 @@
   import { onMount } from 'svelte';
   import { getBridgeDeployStatuses, syncBridgeModule } from '#lib/api/index.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { errorText } from '#lib/util.ts';
   import Badge from '#lib/ui/Badge.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -114,8 +115,12 @@
 
   const updates = $derived(bridgeUpdates(statuses, foundry.status.clients));
   const badges = $derived(deployBadges(updates));
+  // Every notice so far is about the bridge, so none show with Foundry off.
   const visible = $derived(
-    badges.length > 0 || updates.oldWorlds.length > 0 || deployed.length > 0,
+    foundryEnabled.on &&
+      (badges.length > 0 ||
+        updates.oldWorlds.length > 0 ||
+        deployed.length > 0),
   );
 
   async function deploy() {

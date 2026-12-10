@@ -12,6 +12,7 @@ import {
   gitProgressParts,
   zipUrl,
 } from '#lib/state/setup-page.svelte.ts';
+import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
 import SetupImportBanner from './SetupImportBanner.svelte';
 import SetupStart from './SetupStart.svelte';
 import SetupReposStep from './SetupReposStep.svelte';
@@ -252,6 +253,22 @@ describe('Setup components', () => {
     expect(quickStart).not.toBe('');
     expect(isDisabled(quickStart)).toBe(false);
     expect(hasAction(ready, 'customize')).toBe(true);
+  });
+
+  it('asks whether you use Foundry on the start screen', () => {
+    const page = new SetupPage();
+    const draft = makeDraft();
+    try {
+      const on = render(SetupStart, { props: { page, draft } }).body;
+      expect(actionTag(on, 'toggle-foundry')).toMatch(/\schecked/);
+
+      foundryEnabled.set(false);
+      const off = render(SetupStart, { props: { page, draft } }).body;
+      expect(actionTag(off, 'toggle-foundry')).not.toMatch(/\schecked/);
+      expect(off).toContain('turn this on later in Settings');
+    } finally {
+      foundryEnabled.set(true);
+    }
   });
 
   it('renders deploy folder lists and finish error in SetupDeployStep', () => {
