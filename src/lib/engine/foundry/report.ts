@@ -23,6 +23,7 @@
 import type {
   Candidate,
   CandidateResult,
+  CopyMatch,
   FoundryMatch,
   FoundryReport,
   Gap,
@@ -30,7 +31,7 @@ import type {
   ReportSummary,
   RowStatus,
 } from './types.ts';
-import { sourceKeys } from '../../../../foundry-homebrew-bridge/scripts/lib/sources.js';
+import { sourceKey, sourceKeys } from '../../../../foundry-homebrew-bridge/scripts/lib/sources.js';
 
 /**
  * Does a Foundry document come from the homebrew's source? null when either
@@ -47,6 +48,32 @@ export function sourceAgrees(
   if (ours.size === 0 || theirs.size === 0) return null;
   for (const key of theirs) if (ours.has(key)) return true;
   return false;
+}
+
+/**
+ * How sure it is that a copy is this entry, best first: Plutonium imported it
+ * from the entry's source; it comes from the same book; nothing says; or it's
+ * another book's entry with the same name. A pack from a module or system
+ * (the SRD, the PHB module) that doesn't name the source counts as another
+ * book, even when its documents record none.
+ */
+export type CopyRelation = 'imported' | 'source' | 'unknown' | 'other';
+
+export function copyRelation(candidate: Candidate, copy: CopyMatch): CopyRelation {
+  const ours = sourceKeys(
+    candidate.sourceNames?.length ? candidate.sourceNames : [candidate.source],
+  );
+  const tag = copy.importTag?.source;
+  if (tag && [...sourceKeys([tag])].some((k) => ours.has(k))) return 'imported';
+  const agrees = sourceAgrees(candidate, copy);
+  if (agrees) return 'source';
+  // A publisher's own module often records no book. Its id or title, or the
+  // pack's first word ("KCLL Feats"), can still name the source.
+  const pkg = copy.where.package?.id ?? /^Compendium\.([^.]+)\./.exec(copy.uuid)?.[1];
+  const named = [pkg, copy.where.package?.title, copy.packLabel?.split(/\s+/)[0]];
+  if (agrees === null && named.some((n) => n && ours.has(sourceKey(n)))) return 'source';
+  if (agrees === false) return 'other';
+  return copy.where.kind === 'compendium' && pkg && pkg !== 'world' ? 'other' : 'unknown';
 }
 
 /** How a match's source reads in the report: `TCoE`, or empty. */
