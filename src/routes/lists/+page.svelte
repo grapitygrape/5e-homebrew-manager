@@ -6,7 +6,8 @@
   button on an entry or the pinned list), which writes the file at once and
   tells this page to reload. Here a list is renamed, its entries edited or
   removed, and only Save writes those. Export gives a file the site's own Load
-  list opens, on the page for the list's kind. The table itself is
+  list opens, on the page for the list's kind. Send to Foundry puts an items
+  list on a sheet, container, folder or compendium (ListSendModal). The table itself is
   ListEntriesTable; list-rows.ts holds what each kind edits.
 -->
 <script lang="ts">
@@ -25,6 +26,9 @@
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import { formatValue } from '#lib/engine/index.ts';
   import ListEntriesTable from './ListEntriesTable.svelte';
+  import ListSendModal from '#lib/components/ListSendModal.svelte';
+  import { foundry } from '#lib/state/foundry.svelte.ts';
+  import { BRIDGE_FEATURES } from '#lib/engine/foundry/types.ts';
   import {
     costOf,
     countOf,
@@ -96,6 +100,7 @@
   let busy = $state(false);
   let banner = $state<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
   let fileInput: HTMLInputElement | undefined = $state();
+  let sending = $state(false);
   let nextId = 0;
 
   const kind = $derived<ListKind>(shop?.kind ?? 'items');
@@ -128,6 +133,16 @@
   );
   const spellCount = $derived(rows.filter((r) => r.type === 'entry' && r.row.kind === 'spell').length);
   const shownShops = $derived(kindFilter ? shops.filter((s) => s.kind === kindFilter) : shops);
+  /** Why Send to Foundry can't open, or '' when it can. It sends what's shown, saved or not. */
+  const sendBlock = $derived.by((): string => {
+    if (kind !== 'items') return 'Only items lists can go to Foundry so far.';
+    if (!edited) return 'Fix the marked rows first.';
+    const clients = foundry.status.clients;
+    if (!clients.length) return 'Connect a Foundry world first.';
+    if (!clients.some((c) => (c.features ?? []).includes(BRIDGE_FEATURES.listSend)))
+      return 'The bridge module in Foundry is too old to take lists. Deploy it from Settings, then reload the world.';
+    return '';
+  });
   const exportTitle = $derived(
     `For the site's Load list on the ${EXPORT_PAGES[kind]} page` +
       (kind === 'items' && spellCount ? '; spells are left out' : ''),
@@ -372,6 +387,12 @@
                   >Export</Button
                 >
               {/if}
+              <Button
+                disabled={!!sendBlock}
+                title={sendBlock || 'Add this list to a sheet, container, folder or compendium in Foundry'}
+                data-action="send-to-foundry"
+                onclick={() => (sending = true)}>Send to Foundry</Button
+              >
               <Button disabled={busy} onclick={remove}>Delete</Button>
               <Button disabled={busy || !dirty} onclick={revert}>Cancel</Button>
               <Button
@@ -397,6 +418,9 @@
             <EmptyState>Nothing in this list yet. {EMPTY_HINTS[kind]}</EmptyState>
           {:else}
             <ListEntriesTable {kind} bind:rows onremove={removeRow} />
+          {/if}
+          {#if sending && edited}
+            <ListSendModal file={openFile} list={edited} onclose={() => (sending = false)} />
           {/if}
         {/if}
       </section>

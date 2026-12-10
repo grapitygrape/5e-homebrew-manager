@@ -43,6 +43,8 @@ const ASK_TIMEOUT_SECS: u64 = 90;
 const COMMAND_TIMEOUT_SECS: u64 = 15;
 /// A pile of loot imports one item at a time.
 const SEND_TIMEOUT_SECS: u64 = 180;
+/// A list resolves and imports each entry in turn; a long one takes minutes.
+const LIST_SEND_TIMEOUT_SECS: u64 = 600;
 /// A live world answers a ping at once; a short wait means "gone" shows quickly.
 const PING_TIMEOUT_SECS: u64 = 5;
 /// A refusal older than this has stopped retrying, so it's no longer news.
@@ -565,6 +567,7 @@ fn command_timeout(action: Option<&str>) -> u64 {
   match action {
     Some("scan") => ASK_TIMEOUT_SECS,
     Some("send") => SEND_TIMEOUT_SECS,
+    Some("listSend") => LIST_SEND_TIMEOUT_SECS,
     Some("ping") => PING_TIMEOUT_SECS,
     _ => COMMAND_TIMEOUT_SECS,
   }
@@ -639,6 +642,7 @@ mod tests {
     assert_eq!(command_timeout(Some("send")), SEND_TIMEOUT_SECS);
     assert_eq!(command_timeout(Some("open")), COMMAND_TIMEOUT_SECS);
     assert!(SEND_TIMEOUT_SECS > ASK_TIMEOUT_SECS);
+    assert!(command_timeout(Some("listSend")) > SEND_TIMEOUT_SECS);
   }
 
   #[test]

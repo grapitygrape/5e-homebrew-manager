@@ -22,10 +22,17 @@ import {
   targetKind,
 } from './lib/send.js';
 
-/** One send at a time: currency is read, added to and written back. */
+/** One send at a time: currency is read, added to and written back. List sends share it. */
 let queue = Promise.resolve();
 
-function neptunium() {
+/** Run `task` after every send before it; a failed one doesn't stop the queue. */
+export function enqueue(task) {
+  const run = queue.then(task);
+  queue = run.catch(() => {});
+  return run;
+}
+
+export function neptunium() {
   const module = game.modules.get('plutonium');
   if (!module?.active || !module.api) {
     throw new Error(game.i18n.localize('HM-BRIDGE.err-no-neptunium'));
@@ -44,9 +51,7 @@ export function listTargets({ packets }) {
 
 /** @returns {Promise<{ sent: number, failed: { name: string, error: string }[] }>} */
 export function runSend(command) {
-  const run = queue.then(() => send(command));
-  queue = run.catch(() => {});
-  return run;
+  return enqueue(() => send(command));
 }
 
 async function send({ targetUuid, packets }) {

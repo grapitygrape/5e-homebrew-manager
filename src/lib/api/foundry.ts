@@ -25,12 +25,16 @@ import { radioactive } from '#lib/state/radioactive.svelte.ts';
 import type {
   BridgeClientInfo,
   BridgeResult,
+  ListSendMode,
+  ListSendPlan,
+  ListTarget,
   RefusedOrigin,
   ScanHit,
   ScanRule,
   ScanScope,
   WorldBlocklistRule,
 } from '#lib/engine/foundry/types.ts';
+import type { ListKind, ShopFile } from '#lib/engine/shop-list.ts';
 
 export type { CheckResponse };
 
@@ -174,3 +178,49 @@ export const sendImporterName = (
     { action: 'name', name },
     'Foundry could not take the importer name.',
   );
+
+/** Where a list of `kind` could go in a world. */
+export const getListTargets = async (
+  clientId: string,
+  kind: ListKind,
+): Promise<ListTarget[]> =>
+  (
+    await runBridgeCommand(
+      clientId,
+      { action: 'listTargets', kind },
+      'Foundry could not say where the list could go.',
+    )
+  ).listTargets ?? [];
+
+export interface ListSendResult {
+  plan: ListSendPlan;
+  sent?: number;
+  failed?: { name: string; error: string }[];
+}
+
+/** Send a list to a target, or with `dryRun` only get the plan. */
+export const sendListToFoundry = async (
+  clientId: string,
+  file: string,
+  list: ShopFile,
+  targetUuid: string,
+  mode: ListSendMode,
+  dryRun: boolean,
+): Promise<ListSendResult> => {
+  const result = await runBridgeCommand(
+    clientId,
+    {
+      action: 'listSend',
+      list: { file, name: list.name, kind: list.kind, items: list.items },
+      targetUuid,
+      mode,
+      dryRun,
+    },
+    'Foundry could not send the list.',
+  );
+  return {
+    plan: result.plan ?? { add: [], update: [], remove: [], refuse: [] },
+    sent: result.sent,
+    failed: result.failed,
+  };
+};
