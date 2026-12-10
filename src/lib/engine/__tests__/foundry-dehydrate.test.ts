@@ -81,6 +81,27 @@ describe('dehydrateCopy', () => {
     expect(out.blocked).toEqual([]);
   });
 
+  it('keeps only the chat flavor of a description, as a dotted key', () => {
+    const description = { chatFlavor: 'Frost bites.', value: '<p>@UUID[Actor.x]{Bob} shivers.</p>' };
+    const out = run([{ _id: 'a', type: 'save', description }, { _id: 'b', type: 'save', description: { value: '<p>x</p>' } }]);
+    expect(out.activities[0]).toEqual({ type: 'save', 'description.chatFlavor': 'Frost bites.' });
+    expect(out.activities[1]).toEqual({ type: 'save' });
+  });
+
+  it('drops activity and effect art only one world has, and counts it', () => {
+    const out = run(
+      [
+        { _id: 'a', type: 'save', img: 'modules/kcll/art/a.webp', effects: [{ _id: 'eff1' }] },
+        { _id: 'b', type: 'save', img: 'icons/magic/b.webp' },
+      ],
+      [{ _id: 'eff1', name: 'Chill', img: 'worlds/w/chill.png' }],
+    );
+    expect(out.activities[0]).not.toHaveProperty('img');
+    expect(out.activities[1].img).toBe('icons/magic/b.webp');
+    expect(out.effects[0]).toEqual({ foundryId: 'eff1', name: 'Chill' });
+    expect(out.droppedImages).toBe(2);
+  });
+
   it('keeps an activation block the activity overrides', () => {
     const out = run([{ _id: 'a', type: 'save', activation: { type: 'bonus', override: true } }]);
     expect(out.activities[0].activation).toEqual({ type: 'bonus', override: true });

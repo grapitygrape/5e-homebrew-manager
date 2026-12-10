@@ -47,6 +47,7 @@ Write only what differs from dnd5e's blank activity of that type. Plutonium (thr
 - **Array elements lose their `_id` and their empty values.** Inside each element (a damage part or a summon profile, for example), Merge drops `_id` and any value that is `""`, `null`, `[]` or `{}`, at every depth. `false` and `0` stay. An element that empties out stays as `{}`, since an empty summon profile still means one profile. Plutonium fills dnd5e's defaults back in. Arrays of plain values, such as `save.ability`, are left alone, and so are the `effects` links on an activity.
 - **Inherited blocks are dropped.** `activation`, `duration`, `range` and `target` with `override: false` just repeat the item's, so they're left out. With `override: true` they are kept.
 - **Empty `flags` are dropped.**
+- **A description keeps only its chat flavor.** `description.value` is the world's prose, so it's left out. A chat flavor is written as the dotted key `"description.chatFlavor"`, because the schema types `description` as a string.
 
 Nested objects and dotted keys both work, and dotted keys are common in the existing homebrew: `{ "activation.type": "bonus" }` is the same as `{ "activation": { "type": "bonus" } }`.
 
@@ -108,6 +109,8 @@ A step is a slot level above the spell's level. For a cantrip it's the character
 `foundryImg` only takes a path that starts with `icons/` (Foundry's own art) or `systems/dnd5e/` (the system's). Those exist in every install. A path under `modules/`, `ddb-images/` or `worlds/` belongs to one world, and shows as a broken image everywhere else.
 
 Merge refuses art from any other path, says where it lives, and writes nothing for the art.
+
+The same goes for the `img` of an activity or an effect. Merge leaves out art from any other path and says how many images it left out. Without one, Plutonium uses the item's art and dnd5e the activity type's.
 
 ---
 
