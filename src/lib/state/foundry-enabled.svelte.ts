@@ -5,9 +5,10 @@
  *
  * The saved value is in hbm-config.json; the last one seen is kept in
  * localStorage too, so a restart doesn't flash Foundry UI before the config
- * answers. +layout.svelte loads it once; Settings and the Dashboard set it.
+ * answers. +layout.svelte loads it once; Settings, Setup and the Dashboard set it.
  */
 import { getFoundryEnabled, saveFoundryEnabled } from '#lib/api/index.ts';
+import { errorText } from '#lib/util.ts';
 
 export const FOUNDRY_ENABLED_STORAGE_KEY = 'hbm-foundry-enabled';
 
@@ -59,6 +60,24 @@ export class FoundryEnabled {
   /** Save a change, then show what was saved. */
   save = async (on: boolean): Promise<void> => {
     this.set(await saveFoundryEnabled(on));
+  };
+
+  /** A switch is saving its change. */
+  saving = $state(false);
+  /** Why the last switch change didn't save. */
+  error = $state('');
+
+  /** For the switches that save as they're clicked (Setup, Get started). */
+  change = async (on: boolean): Promise<void> => {
+    this.saving = true;
+    this.error = '';
+    try {
+      await this.save(on);
+    } catch (e) {
+      this.error = errorText(e);
+    } finally {
+      this.saving = false;
+    }
   };
 }
 
