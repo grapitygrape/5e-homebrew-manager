@@ -84,7 +84,7 @@ pub async fn open_site_browser(app: AppHandle, page: Option<String>) -> Result<(
   builder
     .title("Site Browser")
     .inner_size(1280.0, 900.0)
-    .initialization_script(core::SCRIPT)
+    .initialization_script(core::script())
     .on_navigation(move |url| {
       if !core::is_foreign(url, &nav_origins) {
         return true;

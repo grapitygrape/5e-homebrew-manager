@@ -148,6 +148,20 @@ an allowed Foundry page can't widen the list itself. The world name is
 spoofable, so the button names the origin. Anything that reaches the bridge's
 port can appear there; Allow only what you recognise.
 
+## Turning Foundry off
+
+`app.foundryEnabled` (_Settings → Foundry installs_, or the switch on the
+Dashboard's Get started card; missing means on) turns the whole integration
+off. The bridge then answers every cross-origin request with 403 before the
+allowlist is read, so nothing is noted as refused and there is no Allow to
+offer. The next status read ends every connected world's stream, and
+`ask`/`command` fail. The site browser script is served with
+`globalThis.__hbmFoundryOff = true` prepended, so it doesn't play Rivet's part
+and the site draws no send buttons; a page open when it's turned off hides them
+from the next status poll (`data-hbm-foundry="disabled"`). In the app,
+`state/foundry-enabled.svelte.ts` gates every Foundry view and stops the
+bridge poll. The saved installs stay, for turning it back on.
+
 ## Testing
 
 ```bash
