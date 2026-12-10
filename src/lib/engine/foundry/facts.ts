@@ -167,8 +167,14 @@ export function factsFromHomebrew(
   const hasHigher = Array.isArray(e.entriesHigherLevel)
     ? e.entriesHigherLevel.length > 0
     : !!e.entriesHigherLevel;
+  // Most upcasts only add targets. Scaling is stated only for a spell with
+  // damage or healing that could scale, or Bless would read as missing it.
+  const higher = JSON.stringify(e.entriesHigherLevel ?? []);
+  const canScale =
+    /\{@(?:damage|scaledamage|scaledice|dice)\s/.test(higher) ||
+    (Array.isArray(e.damageInflict) && e.damageInflict.length > 0);
   const scales =
-    isSpell && level !== undefined && level >= 1
+    isSpell && level !== undefined && level >= 1 && canScale
       ? hasHigher || entries.includes('{@scaledamage')
       : undefined;
 

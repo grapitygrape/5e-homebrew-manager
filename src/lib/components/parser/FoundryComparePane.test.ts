@@ -89,7 +89,9 @@ function setup(opts: {
         source: 'MeBrew',
         level: 1,
         // Reads as upcast scaling, which a copy without it is missing.
-        entriesHigherLevel: [{ type: 'entries', entries: ['more'] }],
+        entriesHigherLevel: [
+          { type: 'entries', entries: ['The damage increases by {@scaledamage 1d6|1-9|1d6}.'] },
+        ],
       },
       // A second entry, for the test that moves the active one.
       { name: 'Bolt', source: 'MeBrew', level: 1 },

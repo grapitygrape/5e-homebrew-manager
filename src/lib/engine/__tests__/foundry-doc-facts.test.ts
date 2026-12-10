@@ -58,6 +58,13 @@ describe('factsFromFoundry: a spell', () => {
     expect(factsFromFoundry(saveSpell({ parts })).scales).toBe(scales);
   });
 
+  it('counts a heal activity that scales', () => {
+    const activities = {
+      a1: { type: 'heal', healing: { number: 2, denomination: 8, types: ['healing'], scaling: { mode: 'whole', number: 2 } } },
+    };
+    expect(factsFromFoundry(saveSpell({ activities })).scales).toBe(true);
+  });
+
   it('uses a custom formula when it is enabled', () => {
     const parts = [{ custom: { enabled: true, formula: '2d6 + 3' }, types: ['fire'], scaling: { mode: '' } }];
     expect(factsFromFoundry(saveSpell({ parts })).damage).toEqual(['2d6+3']);

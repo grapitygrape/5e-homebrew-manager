@@ -59,6 +59,18 @@ describe('factsFromHomebrew', () => {
     expect(f.activities).toBeUndefined();
   });
 
+  it('states upcast scaling only when there is damage or healing to scale', () => {
+    const spell = (higher: string) => ({
+      name: 'S',
+      source: 'HB',
+      level: 1,
+      entriesHigherLevel: [{ type: 'entries', name: 'Using a Higher-Level Spell Slot', entries: [higher] }],
+    });
+    const scales = (higher: string) => factsFromHomebrew(spell(higher), 'spell', {}).scales;
+    expect(scales('You can target one additional creature for each slot level above 1st.')).toBeUndefined();
+    expect(scales('The healing increases by {@scaledice 2d8|1-9|2d8} for each slot level above 1st.')).toBe(true);
+  });
+
   it('reads an item', () => {
     const item = {
       name: 'Fang',
