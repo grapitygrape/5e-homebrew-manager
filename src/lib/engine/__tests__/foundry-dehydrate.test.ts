@@ -186,7 +186,7 @@ describe('dehydrateCopy', () => {
   it('blocks a world-only reference', () => {
     const uuid = 'Actor.abc123';
     const out = run([{ _id: 's', type: 'summon', name: 'Call Bird', profiles: [{ uuid }] }], [], { [uuid]: null });
-    expect(out.blocked).toEqual([{ activity: 'Call Bird', reason: 'summons a world actor' }]);
+    expect(out.blocked).toEqual([{ activity: 'Call Bird', reason: 'points at an actor with no 5etools source' }]);
   });
 
   it('blocks an unconvertible uuid', () => {
