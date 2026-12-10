@@ -331,11 +331,24 @@ describe('CompareSession', () => {
     await session.find(node);
     session.select('a');
     session.toggle('activities');
+    // Opening the copy read its activities; the merge mustn't read it again.
+    await vi.waitFor(() => expect(session.detail).not.toBeNull());
+    dehydrate.mockClear();
     d.spell[0] = { ...d.spell[0], name: 'Zapper' };
     await session.pull();
     expect(session.error).toBe('The entry changed. Find copies again.');
     expect(replaceEntity).not.toHaveBeenCalled();
     expect(dehydrate).not.toHaveBeenCalled();
+  });
+
+  it('opening a copy reads its activities for the dialog', async () => {
+    const { session } = setup({
+      copies: [copy('a')],
+      dehydrate: { a: dehydrated({ activities: [{ type: 'save' }] }) },
+    });
+    await session.find(node);
+    session.select('a');
+    await vi.waitFor(() => expect(session.detail?.activities).toEqual([{ type: 'save' }]));
   });
 
   it('changing the world clears the comparison', async () => {

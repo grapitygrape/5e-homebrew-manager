@@ -9,10 +9,13 @@
 import { dehydrateCopy, findCopies } from '#lib/api/foundry.ts';
 import { buildCandidates } from '#lib/engine/foundry/candidates.ts';
 import { compareFacts, factsFromHomebrew, groupCopies } from '#lib/engine/foundry/facts.ts';
-import { isPortableImg, pullIntoFile, type Picks } from '#lib/engine/foundry/pull.ts';
+import { isPortableImg, pullIntoFile, sideRecord, type Picks } from '#lib/engine/foundry/pull.ts';
+import { copyRelation, type CopyRelation } from '#lib/engine/foundry/report.ts';
 import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
+  type Candidate,
+  type DehydratedCopy,
   type CopyFailure,
   type CopyGroup,
   type CopyMatch,
@@ -42,6 +45,10 @@ const emptyPicks = (): Picks => ({ img: false, activities: false, system: [] });
 // Every status but "No Foundry equivalent", which no copy could match.
 const DIFFERENT = new Set<FactStatus>(['differs', 'missing', 'textOnly', 'foundryOnly']);
 
+const RELATION_RANK: Record<CopyRelation, number> = { imported: 3, source: 2, unknown: 1, other: 0 };
+
+const objs = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : []);
+
 export class CompareSession {
   node = $state.raw<ParsedNode | null>(null);
   copies = $state.raw<CopyMatch[]>([]);
@@ -52,6 +59,11 @@ export class CompareSession {
   rows = $state.raw<FactRow[]>([]);
   picks = $state<Picks>(emptyPicks());
   note = $state('');
+  /** The selected copy's activities and effects, loaded when it's picked. */
+  detail = $state.raw<DehydratedCopy | null>(null);
+  detailError = $state('');
+  /** What the last find searched for, to judge each copy's source. */
+  candidate = $state.raw<Candidate | null>(null);
 
   #deps: CompareDeps;
   #action = new PendingAction();
@@ -124,7 +136,12 @@ export class CompareSession {
           id: clientId,
           name: this.worlds.find((w) => w.clientId === clientId)?.world ?? clientId,
         };
-        this.copies = found.copies;
+        this.candidate = candidate;
+        // Best matches first; sort is stable, so the bridge's order breaks ties.
+        // Older modules searched with fuzzy names too; a copy has the entry's name.
+        this.copies = found.copies.filter((c) => c.matchKind !== 'fuzzy').sort(
+          (a, b) => RELATION_RANK[this.relation(b)] - RELATION_RANK[this.relation(a)],
+        );
         this.failures = found.failures;
         this.groups = groupCopies(found.copies);
       })
@@ -137,6 +154,41 @@ export class CompareSession {
     this.selected = copy;
     this.note = '';
     this.#refreshRows();
+    this.#loadDetail(copy.uuid);
+  }
+
+  /** How sure it is that a copy is this entry; see `copyRelation`. */
+  relation(copy: CopyMatch): CopyRelation {
+    return this.candidate ? copyRelation(this.candidate, copy) : 'unknown';
+  }
+
+  /** The entry's own activities and effects: on the entry, or in a feature's side record. */
+  get fileSide(): { activities: Obj[]; effects: Obj[] } {
+    const { node } = this;
+    const doc = this.#deps.ctl.docRecord;
+    if (!node || !doc) return { activities: [], effects: [] };
+    const entity = this.#current(node) ?? (node.entity as Obj);
+    const side = sideRecord(entity, node.type, doc);
+    return side
+      ? { activities: objs(side.activities), effects: objs(side.effects) }
+      : { activities: objs(entity.foundryActivities), effects: objs(entity.foundryEffects) };
+  }
+
+  #loadDetail(uuid: string): void {
+    const found = this.#foundIn;
+    this.detail = null;
+    this.detailError = '';
+    if (!found) return;
+    const seq = this.#seq;
+    const current = () => seq === this.#seq && this.selected?.uuid === uuid;
+    Promise.resolve()
+      .then(() => (this.#deps.dehydrate ?? dehydrateCopy)(found.id, uuid, []))
+      .then((d) => {
+        if (current()) this.detail = d;
+      })
+      .catch((e: unknown) => {
+        if (current()) this.detailError = e instanceof Error ? e.message : String(e);
+      });
   }
 
   /** Closes the comparison. The note stays, so the result of a merge is still shown. */
@@ -144,6 +196,8 @@ export class CompareSession {
     this.selected = null;
     this.rows = [];
     this.picks = emptyPicks();
+    this.detail = null;
+    this.detailError = '';
   }
 
   /**
@@ -255,5 +309,8 @@ export class CompareSession {
     this.rows = [];
     this.picks = emptyPicks();
     this.note = '';
+    this.detail = null;
+    this.detailError = '';
+    this.candidate = null;
   }
 }
