@@ -1,3 +1,16 @@
+# v0.12.0
+
+- Keep a portable copy's repos and site in its own folder
+- Add fully featured list, shop, and table management, with syncing to Foundry across most document types, rollable tables, and more to create shops, fill inventories, and populate spell lists.
+- Show Cancel instead of Back when rerunning setup
+- Add a local-only site option and a clipboard fallback
+- Warn in the Parser when a source has no colorNight
+- Improve the homebrew conversion wizard flow
+- Add collapse and JSON download to Parser outline type groups
+- Recheck the Parser when brew files change on disk
+- Restyle and reorganize the Parser
+- Improve the world status checks on the dashboard and add a Foundry Bridge module update notification
+
 # v0.11.0
 
 - Fix Docker's homebrew folder to the 5e checkout
