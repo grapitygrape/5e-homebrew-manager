@@ -119,7 +119,7 @@ export const renderRace: Renderer = (entity, { source, page }) => {
           (e as { name?: string }).name
         ) {
           const obj = e as { name: string; entries: never[] };
-          return `<div class="race-trait"><h5>${parseInlineTags(obj.name)}</h5>${(obj.entries || []).map(renderEntry).join('')}</div>`;
+          return `<div class="race-trait"><h5>${parseInlineTags(obj.name)}</h5>${(obj.entries || []).map((e) => renderEntry(e)).join('')}</div>`;
         }
         return renderEntry(e);
       })

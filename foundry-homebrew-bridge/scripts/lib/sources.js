@@ -38,6 +38,18 @@ for (const [a, b] of FOUNDRY_BOOK_ALIASES) {
 }
 
 /**
+ * The 5etools source for a Foundry book label: `PHB 2024` → `XPHB`. Anything
+ * without a known spelling is taken as already the 5etools abbreviation.
+ * @param {string} label
+ * @returns {string}
+ */
+export function siteSource(label) {
+  const key = sourceKey(label);
+  const hit = FOUNDRY_BOOK_ALIASES.find(([, foundry]) => sourceKey(foundry) === key);
+  return hit ? hit[0] : String(label ?? '').trim();
+}
+
+/**
  * Expand source names to normalized keys plus any known Foundry book alias.
  * @param {Iterable<string>} names
  * @returns {Set<string>}

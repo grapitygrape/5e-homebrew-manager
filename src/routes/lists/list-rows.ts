@@ -3,8 +3,8 @@
  * half-typed number can be shown as a problem instead of being lost.
  *
  * What each kind edits: items a count, a cost and how a spell sells; creatures
- * a count; spells nothing; a table a weight, plus its text rows. Everything
- * else on an entry is kept as it was.
+ * a count; spells nothing; a table a weight or a range, plus its text rows.
+ * Everything else on an entry is kept as it was.
  */
 import type { ShopRow, SpellOffer } from '#lib/engine/index.ts';
 import {
@@ -14,6 +14,7 @@ import {
   type ShopEntry,
   type TableTextRow,
 } from '#lib/engine/shop-list.ts';
+import { parseShare, shareText, type Share } from '#lib/engine/table-range.ts';
 
 export interface EntryEditRow {
   id: number;
@@ -24,7 +25,7 @@ export interface EntryEditRow {
   /** gp; blank charges the item's own cost. */
   cost: string;
   as: SpellOffer;
-  /** Tables; blank means 1. */
+  /** Tables: a weight (`2`) or a range (`5–6`); blank means weight 1. */
   weight: string;
 }
 
@@ -52,7 +53,7 @@ export function toEditRows(
   let next = 0;
   return items.map((entry): EditRow => {
     if (isTextRow(entry)) {
-      return { id: nextId(), type: 'text', entry, text: entry.text, weight: numText(entry.weight) };
+      return { id: nextId(), type: 'text', entry, text: entry.text, weight: shareText(entry) };
     }
     return {
       id: nextId(),
@@ -62,7 +63,7 @@ export function toEditRows(
       count: String(entry.c),
       cost: numText(entry.cost),
       as: entry.as === 'spell' ? 'spell' : 'scroll',
-      weight: numText(entry.weight),
+      weight: shareText(entry),
     };
   });
 }
@@ -87,35 +88,27 @@ export const costOf = (r: EntryEditRow): number | undefined | null => {
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
 
-/** The typed weight: undefined when blank, null when it isn't a whole number from 1. */
-export const weightOf = (r: EditRow): number | undefined | null => {
-  if (!r.weight.trim()) return undefined;
-  const n = Number(r.weight);
-  return Number.isInteger(n) && n >= 1 ? n : null;
-};
+/** A table row's typed weight or range: `{}` when blank, null when it doesn't parse. */
+export const shareOf = (r: EditRow): Share | null => parseShare(r.weight);
 
 /** True when a field the kind edits doesn't parse, so the list can't be saved yet. */
 export function isBad(r: EditRow, kind: ListKind): boolean {
-  if (r.type === 'text') return !r.text.trim() || weightOf(r) === null;
-  if (kind === 'table') return weightOf(r) === null;
+  if (r.type === 'text') return !r.text.trim() || shareOf(r) === null;
+  if (kind === 'table') return shareOf(r) === null;
   if (kind === 'spells') return false;
   return countOf(r) === null || (kind === 'items' && costOf(r) === null);
 }
 
 /** The entry a row saves as. Only call when `isBad` is false. */
 export function toEntry(r: EditRow, kind: ListKind): ListEntry {
-  const weight = kind === 'table' ? weightOf(r) : undefined;
+  const share = (kind === 'table' || r.type === 'text' ? shareOf(r) : null) ?? {};
   if (r.type === 'text') {
-    const { weight: _weight, ...rest } = r.entry;
-    const out: TableTextRow = { ...rest, text: r.text.trim() };
-    if (typeof weight === 'number') out.weight = weight;
-    return out;
+    const { weight: _weight, range: _range, ...rest } = r.entry;
+    return { ...rest, text: r.text.trim(), ...share };
   }
   if (kind === 'table') {
-    const { weight: _weight, ...rest } = r.entry;
-    const out: ShopEntry = { ...rest };
-    if (typeof weight === 'number') out.weight = weight;
-    return out;
+    const { weight: _weight, range: _range, ...rest } = r.entry;
+    return { ...rest, ...share };
   }
   if (kind === 'spells') return { ...r.entry };
   const { cost: _cost, as: _as, ...rest } = r.entry;

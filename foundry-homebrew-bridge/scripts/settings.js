@@ -68,6 +68,14 @@ export function registerSettings() {
     },
   });
 
+  // Not shown: the bridge's spell list pages, which dnd5e must be told about each load.
+  game.settings.register(CONSTANTS.MODULE_ID, SETTINGS.SPELL_LISTS, {
+    scope: 'world',
+    config: false,
+    type: Array,
+    default: [],
+  });
+
   // Not shown: the manager writes it, and every client reads it to enforce.
   game.settings.register(CONSTANTS.MODULE_ID, SETTINGS.RULES, {
     scope: 'world',

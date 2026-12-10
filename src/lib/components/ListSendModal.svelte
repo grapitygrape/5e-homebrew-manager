@@ -39,9 +39,14 @@
   let clientId = $state('');
   let targets = $state<ListTarget[] | null>(null);
   let targetUuid = $state('');
-  /** An encounter: where creatures the world lacks get imported; '' is the world directory. */
+  /**
+   * Where what the world lacks gets imported: an encounter's creatures ('' is
+   * the world directory) or a spell list's spells ('' leaves them unlinked).
+   */
   let importTo = $state('');
   let mode = $state<ListSendMode>('add');
+  // A table is always rebuilt to match the list.
+  const sendMode = $derived<ListSendMode>(list.kind === 'table' ? 'replace' : mode);
   let checked = $state<ListSendResult | null>(null);
   let result = $state<ListSendResult | null>(null);
   let confirming = $state<string | null>(null);
@@ -103,8 +108,8 @@
     slow = false;
     slowTimer = setTimeout(() => (slow = true), SLOW_MS);
     try {
-      const into = target.kind === 'encounter' ? importTo || undefined : undefined;
-      const answer = await sendListToFoundry(clientId, file, list, target.uuid, mode, dryRun, into);
+      const into = target.kind === 'encounter' || target.kind === 'spellpage' ? importTo || undefined : undefined;
+      const answer = await sendListToFoundry(clientId, file, list, target.uuid, sendMode, dryRun, into);
       if (dryRun) checked = answer;
       else result = answer;
     } catch (e) {
@@ -119,7 +124,7 @@
 
   function send() {
     if (!checked || !target) return;
-    const ask = confirming ? null : sendConfirm(checked.plan, mode, target);
+    const ask = confirming ? null : sendConfirm(checked.plan, sendMode, target);
     if (ask) confirming = ask;
     else void run(false);
   }
@@ -191,18 +196,23 @@
         <p class="list-send-muted">Nothing in this world can take this kind of list.</p>
       {/if}
       {#if target?.reason}<p class="list-send-bad">{target.reason}</p>{/if}
-      {#if target?.kind === 'encounter'}
+      {#if target?.kind === 'encounter' || target?.kind === 'spellpage'}
         <label class="list-send-field">
-          Import creatures the world doesn't have into
+          {target.kind === 'encounter' ? "Import creatures the world doesn't have into" : "Spells the world doesn't have"}
           <select bind:value={importTo} data-field="import-to" onchange={reset}>
-            <option value="">The world directory</option>
+            <option value="">{target.kind === 'encounter' ? 'The world directory' : 'Leave them unlinked on the list'}</option>
             {#each destinations as d (d.uuid)}
-              <option value={d.uuid}>{d.name}{d.kind === 'pack' ? ' (compendium)' : ''}</option>
+              <option value={d.uuid}
+                >{target.kind === 'spellpage' ? 'Import into ' : ''}{d.name}{d.kind === 'pack' ? ' (compendium)' : ''}</option
+              >
             {/each}
           </select>
         </label>
       {/if}
 
+      {#if list.kind === 'table'}
+        <p class="list-send-muted">The roll table is rebuilt to match the list, with its ranges and formula.</p>
+      {:else}
       <fieldset class="list-send-modes">
         <legend>Mode</legend>
         <label
@@ -214,6 +224,7 @@
           make it match the list, removing what isn't on it</label
         >
       </fieldset>
+      {/if}
     {/if}
 
     {#if plan}
