@@ -6,7 +6,7 @@
 //! and delegate to these functions.
 
 use crate::config::resolve_paths;
-use crate::foundry::{send_command, send_status, to_origin};
+use crate::foundry::{foundry_enabled, send_command, send_status, to_origin};
 use crate::runtime::emit_event;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -14,6 +14,16 @@ use std::sync::{Mutex, OnceLock};
 use url::Url;
 
 pub const SCRIPT: &str = include_str!("../../../src-tauri/src/site-browser.js");
+
+/// The injected script, told up front whether Foundry integration is off so it
+/// never plays Rivet's part, and the site draws no send buttons.
+pub fn script() -> String {
+  script_with(foundry_enabled())
+}
+
+fn script_with(foundry_on: bool) -> String {
+  format!("globalThis.__hbmFoundryOff = {};\n{SCRIPT}", !foundry_on)
+}
 
 /// Tells the app that rules are waiting, with how many.
 pub const BLOCKLIST_EVENT: &str = "site-blocklist-added";
@@ -166,6 +176,13 @@ mod tests {
 
   fn url(value: &str) -> Url {
     value.parse().unwrap()
+  }
+
+  #[test]
+  fn the_script_says_whether_foundry_is_off() {
+    assert!(script_with(false).starts_with("globalThis.__hbmFoundryOff = true;\n"));
+    assert!(script_with(true).starts_with("globalThis.__hbmFoundryOff = false;\n"));
+    assert!(script_with(true).ends_with(SCRIPT));
   }
 
   #[test]

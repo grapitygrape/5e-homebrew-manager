@@ -11,6 +11,7 @@
   import { formatFileSize, formatLocalDate, formatNumber } from '#lib/util.ts';
   import type { HomebrewFiles } from '#lib/api/index.ts';
   import type { FilesPage } from '#lib/state/files-page.svelte.ts';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { goto } from '$app/navigation';
   import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
@@ -106,16 +107,21 @@
       disabled: !!f.error || busy(page.prompting),
       onselect: () => page.copyPrompt(f.file),
     },
-    {
-      label: busy(page.checking) ? 'Checking…' : 'Check Foundry',
-      action: 'check-foundry',
-      icon: 'fa-dice-d20',
-      title: page.bridge.connected
-        ? 'Look for this file’s items, spells and features in the connected world'
-        : 'Needs a Foundry world connected via the Homebrew Manager Bridge module',
-      disabled: !!f.error || !page.bridge.connected || busy(page.checking),
-      onselect: () => page.checkFoundry(f.file),
-    },
+    ...(foundryEnabled.on
+      ? [
+          {
+            label: busy(page.checking) ? 'Checking…' : 'Check Foundry',
+            action: 'check-foundry',
+            icon: 'fa-dice-d20',
+            title: page.bridge.connected
+              ? 'Look for this file’s items, spells and features in the connected world'
+              : 'Needs a Foundry world connected via the Homebrew Manager Bridge module',
+            disabled:
+              !!f.error || !page.bridge.connected || busy(page.checking),
+            onselect: () => page.checkFoundry(f.file),
+          },
+        ]
+      : []),
     ...(canDeploy
       ? [
           {
