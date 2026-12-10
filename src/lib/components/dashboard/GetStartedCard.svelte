@@ -9,7 +9,6 @@
 <script lang="ts">
   import type { GetStarted } from '#lib/state/get-started.svelte.ts';
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
-  import { errorText } from '#lib/util.ts';
   import Badge from '#lib/ui/Badge.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Link from '#lib/ui/Link.svelte';
@@ -25,21 +24,6 @@
     /** Ids of steps already done, such as the site reskin being on. */
     done?: readonly string[];
   } = $props();
-
-  let switching = $state(false);
-  let switchError = $state('');
-
-  async function setFoundry(on: boolean) {
-    switching = true;
-    switchError = '';
-    try {
-      await foundryEnabled.save(on);
-    } catch (e) {
-      switchError = errorText(e);
-    } finally {
-      switching = false;
-    }
-  }
 </script>
 
 {#if progress.steps.length}
@@ -76,8 +60,8 @@
           {:else}
             <span class="get-started-note">{step.text}</span>
           {/if}
-          {#if step.foundrySwitch && switchError}
-            <StatusText variant="error">{switchError}</StatusText>
+          {#if step.foundrySwitch && foundryEnabled.error}
+            <StatusText variant="error">{foundryEnabled.error}</StatusText>
           {/if}
         </div>
         <div class="get-started-actions">
@@ -87,8 +71,8 @@
                 type="checkbox"
                 data-action="toggle-foundry"
                 checked={foundryEnabled.on}
-                disabled={switching}
-                onchange={(e) => setFoundry(e.currentTarget.checked)}
+                disabled={foundryEnabled.saving}
+                onchange={(e) => foundryEnabled.change(e.currentTarget.checked)}
               />
               I use Foundry VTT
             </label>

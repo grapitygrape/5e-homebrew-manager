@@ -1,5 +1,6 @@
 <!--
-  SetupStart — the first-run screen: deploy with the defaults in one press
+  SetupStart — the first-run screen: whether you use Foundry (the same switch
+  as Settings and the Dashboard), then deploy with the defaults in one press
   (first and biggest, with what it does and the checks it needs), or customize
   through the steps, or set up later.
 -->
@@ -8,6 +9,7 @@
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import type { SetupDraft } from '#lib/api/index.ts';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import {
     SETUP_STEPS,
     type SetupPage,
@@ -30,6 +32,34 @@
 </script>
 
 <div class="setup-start">
+  <!-- Saves as it's clicked; finishing setup keeps it. -->
+  <div class="setup-start-foundry">
+    <label class="setup-start-foundry-switch">
+      <input
+        type="checkbox"
+        data-action="toggle-foundry"
+        checked={foundryEnabled.on}
+        disabled={foundryEnabled.saving}
+        onchange={(e) => foundryEnabled.change(e.currentTarget.checked)}
+      />
+      I use Foundry VTT
+    </label>
+    <p class="setup-start-foundry-note">
+      {#if foundryEnabled.on}
+        Shows the Foundry bridge and world views, and the site's Send to
+        Foundry buttons.
+      {:else}
+        Foundry views and the site's Send to Foundry buttons stay hidden. You
+        can turn this on later in Settings.
+      {/if}
+    </p>
+    {#if foundryEnabled.error}
+      <StatusText as="p" class="setup-start-foundry-error" variant="error">
+        {foundryEnabled.error}
+      </StatusText>
+    {/if}
+  </div>
+
   <div class="setup-start-card">
     <Button
       variant="primary"
@@ -97,6 +127,43 @@
     margin-inline: auto;
     padding-block: var(--space-2) var(--space-8);
     text-align: center;
+  }
+
+  /* ── Setup Start - Foundry switch ─────────────────────────────────────── */
+  .setup-start-foundry {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-block-end: var(--space-4);
+    padding: var(--hm-space-2-5) var(--space-4);
+    border-radius: var(--radius-sm);
+    background: var(--bg-field);
+    text-align: start;
+  }
+
+  .setup-start-foundry-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-main);
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+
+    input {
+      margin: 0;
+    }
+  }
+
+  .setup-start-foundry-note {
+    margin: 0;
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+  }
+
+  .setup-start :global(.setup-start-foundry-error) {
+    margin: 0;
+    font-size: var(--text-xs);
   }
 
   /* ── Setup Start - Defaults card ──────────────────────────────────────── */
