@@ -341,6 +341,25 @@ function newFileMeta(
   };
 }
 
+/** The file's line ending and indent unit, and a serialiser that keeps both. */
+function fileShape(raw: string) {
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+  const unit = /\n([ \t]+)\S/.exec(raw)?.[1] ?? '\t';
+  const ser = (e: unknown, indent: string) =>
+    JSON.stringify(e, null, unit)
+      .split('\n')
+      .join(eol + indent);
+  return { eol, unit, ser };
+}
+
+/**
+ * One entity as it would sit in `raw` at offset `at` (its `{`): the file's EOL
+ * and indent unit, continuation lines indented to the line holding `at`.
+ */
+export function entityText(raw: string, entity: Obj, at: number): string {
+  return fileShape(raw).ser(entity, lineIndent(raw, at));
+}
+
 /**
  * Splice a parsed reply into `raw`, the brew's current text. Throws when `raw`
  * isn't a JSON object, since there'd be nothing sound to splice into.
@@ -355,12 +374,7 @@ export function mergeIntoBrew(
   const replaced: MergedEntity[] = [];
   const warnings: string[] = [];
 
-  const eol = raw.includes('\r\n') ? '\r\n' : '\n';
-  const unit = /\n([ \t]+)\S/.exec(raw)?.[1] ?? '\t';
-  const ser = (e: unknown, indent: string) =>
-    JSON.stringify(e, null, unit)
-      .split('\n')
-      .join(eol + indent);
+  const { eol, unit, ser } = fileShape(raw);
   const arrayText = (ents: Obj[], indent: string) => {
     const inner = indent + unit;
     return `[${eol}${ents.map((e) => inner + ser(e, inner)).join(`,${eol}`)}${eol}${indent}]`;
