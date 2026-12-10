@@ -301,13 +301,7 @@
       </div>
       <div class="lists-head-text">
         <p>
-          A list holds items, spells or creatures, or is a table to roll on. An
-          items list is a shop: how many of each, and what it charges in gp
-          (blank for the item's own price). A spell in a shop sells as a scroll
-          or as spellcasting. Add to a list from the Site Browser: the list
-          button on an entry, or beside the pinned list for everything pinned.
-          Adding something a list already has adds to its count. Export gives a
-          file the site's Load list opens.
+          A list of items, spells, or creatures that is saved in the site and can be synced to Foundry.
         </p>
         {#if folder}<p class="lists-meta">Saved in <code>{folder}</code></p>{/if}
       </div>
