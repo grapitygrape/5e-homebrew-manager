@@ -15,7 +15,7 @@
   import Button from '#lib/ui/Button.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import Modal from '#lib/ui/Modal.svelte';
-  import type { Obj } from '#lib/util.ts';
+  import { isObj, type Obj } from '#lib/util.ts';
 
   interface Props {
     session: CompareSession;
@@ -74,7 +74,20 @@
   };
 
   const copy = $derived(session.selected);
-  const file = $derived(session.fileSide);
+  // Side data leaves out what equals dnd5e's blank activity. A spell's activities
+  // take activation from the spell; anything else's start from the blank's action.
+  const file = $derived.by(() => {
+    const side = session.fileSide;
+    return session.node?.type === 'spell'
+      ? side
+      : {
+          ...side,
+          activities: side.activities.map((a) => ({
+            ...a,
+            activation: { type: 'action', ...(isObj(a.activation) ? a.activation : {}) },
+          })),
+        };
+  });
   // The copy's whole activities when the module sends them (1.12.0), else the sparse ones.
   const foundrySide = $derived(
     session.detail

@@ -91,6 +91,12 @@ describe('factsFromHomebrew', () => {
     expect(f.magicalBonus).toBe(1);
   });
 
+  it("reads a feat's activation from its first side activity, dnd5e's blank filling the gaps", () => {
+    const feat = { name: 'Art', source: 'HB', foundryActivities: [{ type: 'cast', range: { units: 'self' } }] };
+    expect(factsFromHomebrew(feat, 'feat', {}).activation).toBe('action:1');
+    expect(factsFromHomebrew({ name: 'Art', source: 'HB' }, 'feat', {}).activation).toBeUndefined();
+  });
+
   it('resolves _copy from the same file', () => {
     const base = { name: 'Base', source: 'HB', level: 2 };
     const child = {
