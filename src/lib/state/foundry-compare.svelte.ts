@@ -6,7 +6,7 @@
  * Foundry → file only. A pull changes the editor text through the controller
  * as one undoable change; saving stays a separate step.
  */
-import { dehydrateCopy, findCopies } from '#lib/api/foundry.ts';
+import { dehydrateCopy, findCopies, srdTags } from '#lib/api/foundry.ts';
 import { buildCandidates } from '#lib/engine/foundry/candidates.ts';
 import { compareFacts, factsFromHomebrew, groupCopies } from '#lib/engine/foundry/facts.ts';
 import { isPortableImg, pullIntoFile, sideRecord, type Picks } from '#lib/engine/foundry/pull.ts';
@@ -34,6 +34,7 @@ export interface CompareDeps {
   ctl: Pick<ParserController, 'docRecord' | 'replaceEntity'>;
   find?: typeof findCopies;
   dehydrate?: typeof dehydrateCopy;
+  srdTags?: typeof srdTags;
   /** The connected worlds; the shared bridge status unless a test says otherwise. */
   clients?: () => BridgeClientInfo[];
 }
@@ -256,11 +257,15 @@ export class CompareSession {
           this.note = 'Nothing picked.';
           return;
         }
-        const dehydrated = await (this.#deps.dehydrate ?? dehydrateCopy)(
-          found.id,
-          copy.uuid,
-          picks.system,
-        );
+        const dehydrate = this.#deps.dehydrate ?? dehydrateCopy;
+        let dehydrated = await dehydrate(found.id, copy.uuid, picks.system);
+        // dnd5e's own spells and creatures have no 5etools source, but 5etools
+        // knows them by their SRD names; ask again with the tags that gives.
+        const srd = dehydrated.srd ?? {};
+        if (picks.activities && dehydrated.blocked.length && Object.keys(srd).length) {
+          const tags = await (this.#deps.srdTags ?? srdTags)(srd);
+          if (Object.keys(tags).length) dehydrated = await dehydrate(found.id, copy.uuid, picks.system, tags);
+        }
         // Merge into the entry as it is now, so edits made during the wait stay.
         const current = this.#current(node);
         if (!current) throw new Error('The entry changed. Find copies again.');
