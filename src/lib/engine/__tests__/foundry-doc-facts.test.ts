@@ -158,6 +158,13 @@ describe('factsFromFoundry: a weapon', () => {
     });
   });
 
+  it('reads dnd5e 6.1 rarity, kept as a set', () => {
+    const { rarity: _, ...system } = weapon.system;
+    expect(factsFromFoundry({ ...weapon, system: { ...system, rarities: ['rare'] } }).rarity).toBe(
+      'rare',
+    );
+  });
+
   it('leaves out what does not apply, and always states activities', () => {
     const facts = factsFromFoundry(weapon);
     expect(facts.level).toBeUndefined();
