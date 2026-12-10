@@ -37,7 +37,7 @@ import {
 } from '#lib/api/index.ts';
 import { refreshFoundryStatus } from '#lib/state/foundry.svelte.ts';
 import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
-import { formatNumber, plural } from '#lib/util.ts';
+import { downloadBlob, formatNumber, plural } from '#lib/util.ts';
 
 const LIST_KEY = 'blocklist-doc';
 
@@ -293,15 +293,7 @@ export class BlocklistPage {
       entries: this.entries,
       envelope: this.envelope,
     });
-    const blob = new Blob([`${JSON.stringify(doc, null, 2)}\n`], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'content-blocklist.json';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(`${JSON.stringify(doc, null, 2)}\n`, 'content-blocklist.json');
   };
 
   save = async (): Promise<void> => {

@@ -1,6 +1,12 @@
 /** Tests for shared lib/util.ts helpers. */
-import { describe, it, expect } from 'vitest';
-import { errorText, formatFolderOutcome, mapPool } from '../util.ts';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import {
+  downloadBlob,
+  errorText,
+  formatFolderOutcome,
+  mapPool,
+  toggleSet,
+} from '../util.ts';
 
 describe('errorText', () => {
   it('extracts Error.message', () => {
@@ -72,5 +78,41 @@ describe('mapPool', () => {
     expect(peak).toBeLessThanOrEqual(3);
     expect(peak).toBeGreaterThan(1);
     expect(out).toEqual(inputs.map((ms, idx) => `${idx}:${ms}`));
+  });
+});
+
+describe('toggleSet', () => {
+  it('adds a missing key and removes a present one, leaving the original alone', () => {
+    const start = new Set(['a']);
+    const added = toggleSet(start, 'b');
+    expect([...added]).toEqual(['a', 'b']);
+    expect([...toggleSet(added, 'a')]).toEqual(['b']);
+    expect([...start]).toEqual(['a']);
+  });
+});
+
+describe('downloadBlob', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('clicks a link to a blob of the data under the file name, then frees it', async () => {
+    const anchor = { href: '', download: '', click: vi.fn() };
+    vi.stubGlobal('document', { createElement: vi.fn(() => anchor) });
+    const blobs = new Map<string, Blob>();
+    const create = vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => {
+      blobs.set('blob:1', b as Blob);
+      return 'blob:1';
+    });
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    downloadBlob('name,cost', 'prices.csv', 'text/csv');
+
+    expect(anchor).toMatchObject({ href: 'blob:1', download: 'prices.csv' });
+    expect(anchor.click).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledWith('blob:1');
+    const blob = blobs.get('blob:1')!;
+    expect(blob.type).toBe('text/csv');
+    expect(await blob.text()).toBe('name,cost');
+    create.mockRestore();
+    revoke.mockRestore();
   });
 });

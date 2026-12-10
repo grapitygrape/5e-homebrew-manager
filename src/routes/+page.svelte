@@ -13,12 +13,10 @@
   import { aggregateAudit } from '#lib/engine/audit/index.ts';
   import { errorText, formatNumber, plural } from '#lib/util.ts';
   import {
-    getCapabilities,
     getDashboardContent,
     getLastDeployRun,
     getLocalServerStatus,
     getReposOverview,
-    isTauri,
     runGuideAudit,
     switch5eToSupported,
     type AuditReport,
@@ -27,6 +25,7 @@
     type ReposOverview,
   } from '#lib/api/index.ts';
   import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
+  import { runtime } from '#lib/state/runtime.svelte.ts';
   import SiteCompatibilityBanner from '#lib/components/SiteCompatibilityBanner.svelte';
   import GetStartedCard from '#lib/components/dashboard/GetStartedCard.svelte';
   import LiveSiteCard from '#lib/components/dashboard/LiveSiteCard.svelte';
@@ -131,25 +130,14 @@
         deferredAuditError = errorText(e);
       });
 
-    if (isTauri()) {
-      getLocalServerStatus()
-        .then((s) => (localPreviewUrl = s.running ? s.url : null))
-        .catch(() => (localPreviewUrl = null));
-      void refreshRepos();
-    } else {
-      void getCapabilities()
-        .then((caps) => {
-          if (caps.localSite) {
-            getLocalServerStatus()
-              .then((s) => (localPreviewUrl = s.running ? s.url : null))
-              .catch(() => (localPreviewUrl = null));
-          }
-          if (caps.repos) {
-            void refreshRepos();
-          }
-        })
-        .catch(() => null);
-    }
+    return runtime.whenKnown((caps) => {
+      if (caps.localSite) {
+        getLocalServerStatus()
+          .then((s) => (localPreviewUrl = s.running ? s.url : null))
+          .catch(() => (localPreviewUrl = null));
+      }
+      if (caps.repos) void refreshRepos();
+    });
   });
 
   const lastRunFormat = new Intl.DateTimeFormat('en-US', {

@@ -17,6 +17,7 @@
   import SearchInput from '#lib/ui/SearchInput.svelte';
   import SourceTag from '#lib/components/SourceTag.svelte';
   import type { OverrideTarget } from '#lib/engine/supersession/index.ts';
+  import { toggleSet } from '#lib/util.ts';
 
   export type NamedTarget = OverrideTarget & { full: string };
 
@@ -69,10 +70,7 @@
   const someOn = $derived(shownOn.length > 0 && !allOn);
 
   function toggleOpen(source: string) {
-    const next = new Set(open);
-    if (next.has(source)) next.delete(source);
-    else next.add(source);
-    open = next;
+    open = toggleSet(open, source);
   }
 
   /** How many of a source's matches the rule would actually write. */

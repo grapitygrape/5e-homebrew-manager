@@ -21,7 +21,8 @@
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import ListItem from '#lib/ui/ListItem.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
-  import { formatNumber, plural } from '#lib/util.ts';
+  import { downloadBlob, formatNumber, plural } from '#lib/util.ts';
+  import { runtime } from '#lib/state/runtime.svelte.ts';
   import { formatValue } from '#lib/engine/index.ts';
   import ListEntriesTable from './ListEntriesTable.svelte';
   import {
@@ -38,7 +39,6 @@
     deleteShop,
     getShops,
     importShop,
-    isTauri,
     onSiteShopsChanged,
     openShop,
     openSiteBrowser,
@@ -266,15 +266,7 @@
   }
 
   function exportFile() {
-    if (!edited) return;
-    const url = URL.createObjectURL(
-      new Blob([siteListExport(edited)], { type: 'application/json' }),
-    );
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = openFile;
-    a.click();
-    URL.revokeObjectURL(url);
+    if (edited) downloadBlob(siteListExport(edited), openFile);
   }
 </script>
 
@@ -283,7 +275,7 @@
     <div class="lists-head">
       <h1 class="lists-title">Lists</h1>
       <div class="lists-actions">
-        {#if isTauri()}
+        {#if runtime.tauri}
           <Button onclick={() => void openSiteBrowser()}>Open Site Browser</Button>
         {/if}
         <input

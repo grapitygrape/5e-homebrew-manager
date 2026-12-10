@@ -11,7 +11,12 @@ import { invalidateAll } from '$app/navigation';
 import { forget } from '#lib/state/page-cache.svelte.ts';
 import { foundry, refreshFoundryStatus } from '#lib/state/foundry.svelte.ts';
 import { BusySet } from '#lib/state/busy-set.svelte.ts';
-import { errorText, formatFolderOutcome, type FolderOutcome } from '#lib/util.ts';
+import {
+  errorText,
+  formatFolderOutcome,
+  toggleSet,
+  type FolderOutcome,
+} from '#lib/util.ts';
 import { copyFixPrompt } from '#lib/prompt-client.ts';
 import { describeFixPrompt } from '#lib/engine/audit/index.ts';
 import type { LintReport, Collision, CollisionReport } from '#lib/engine/audit/index.ts';
@@ -105,9 +110,7 @@ export class FilesPage {
   });
 
   toggleRow = (file: string): void => {
-    const next = new Set(this.expanded);
-    if (!next.delete(file)) next.add(file);
-    this.expanded = next;
+    this.expanded = toggleSet(this.expanded, file);
   };
 
   /** Open a row so an action's result, drawn in its detail, can be seen. */

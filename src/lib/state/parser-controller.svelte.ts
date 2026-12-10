@@ -1,8 +1,11 @@
 /**
  * lib/state/parser-controller.svelte.ts — the Homebrew Builder's state and
- * actions: the CodeMirror view, the parse pipeline (collect arrays → validate
- * → nest), full schema validation, the content-link audit, editor ↔ outline
- * navigation, and load/save/deploy plus the prompt and merge actions.
+ * actions: the parse pipeline (collect arrays → validate → nest), full schema
+ * validation, the content-link audit, editor ↔ outline navigation, and
+ * load/save/deploy.
+ *
+ * The CodeMirror editor itself is components/parser/codemirror-host.ts; the
+ * prompt and merge round trip through an AI model is parser-llm.ts.
  *
  * KEY MECHANICS
  * - Position cache: one bracket-scan over the raw text locates EVERY entity
@@ -15,17 +18,8 @@
  * - Full schema: the 5etools-utils schemas, checked as the homebrew CI checks
  *   them. Until they load, or if they can't, per-type property checks stand in.
  */
-import { EditorView, keymap } from '@codemirror/view';
-import { EditorState, Text } from '@codemirror/state';
-import { basicSetup } from 'codemirror';
-import { json } from '@codemirror/lang-json';
-import { oneDark } from '@codemirror/theme-one-dark';
-import {
-  setDiagnostics,
-  lintGutter,
-  forEachDiagnostic,
-  type Diagnostic,
-} from '@codemirror/lint';
+import { Text } from '@codemirror/state';
+import type { Diagnostic } from '@codemirror/lint';
 import {
   parseHomebrewFile,
   extractPropName,
@@ -35,13 +29,9 @@ import {
   locatePointers,
   pointerLabel,
   BARE_SCHEMA,
-  describeFixPrompt,
-  describeMerge,
   brewFileName,
   buildNewSource,
   NEW_SOURCE_ID,
-  mergeIntoBrew,
-  parseModelReply,
   type ParsedNode,
   type ParsedHomebrew,
   type FileWarning,
@@ -56,20 +46,8 @@ import { renderEntry } from '#lib/engine/render/index.ts';
 import type { Entry } from '#lib/engine/types.ts';
 import { errorText, escapeHtml, formatFolderOutcome } from '#lib/util.ts';
 import { loadSchemaValidator } from '#lib/schema-validator-client.ts';
-import {
-  schemaCompletionSource,
-  wrapInTag,
-} from '#lib/editor/schema-completion.ts';
-import {
-  entityHighlight,
-  issueLineDecorations,
-  linkHover,
-  linkMarkDecorations,
-  makeLayer,
-  parserTheme,
-  tagHighlight,
-  type MarkRange,
-} from '#lib/editor/parser-cm.ts';
+import { schemaCompletionSource } from '#lib/editor/schema-completion.ts';
+import { EditorHost } from '#lib/components/parser/codemirror-host.ts';
 import {
   createHomebrewFile,
   deployHomebrew,
@@ -82,8 +60,15 @@ import {
   toEntitySchema,
   validateFile,
 } from '#lib/api/index.ts';
-import { copyConvertPrompt, copyFixPrompt } from '#lib/prompt-client.ts';
 import { checkDisk, textChange, toLf } from './disk-sync.ts';
+import {
+  copyConvertPromptNote,
+  copyFixPromptNote,
+  mergeReply,
+  type ParserNote,
+} from './parser-llm.ts';
+
+export type { ParserNote };
 
 /** A schema issue located in the editor text. */
 export interface LocatedIssue {
@@ -96,13 +81,6 @@ export type SchemaStatus =
   | { state: 'loading' }
   | { state: 'ready' }
   | { state: 'fallback'; reason: string };
-
-/** Outcome of the last header action (save, deploy, prompt, merge). */
-export interface ParserNote {
-  ok: boolean;
-  text: string;
-  warnings?: string[];
-}
 
 /** How often the open file is re-read while the window is showing. */
 const DISK_POLL_MS = 3000;
@@ -238,7 +216,7 @@ export class ParserController {
   });
 
   // --- internals ------------------------------------------------------------
-  #view: EditorView | null = null;
+  #editor: EditorHost | null = null;
   #validator: SchemaValidator | null = null;
   #schemaCache = new Map<string, EntitySchema>();
   #positions: EntityPosition[] = [];
@@ -254,10 +232,6 @@ export class ParserController {
   #kept: string | null = null;
   #checkingDisk = false;
   #applyingDisk = false;
-  #markRanges: MarkRange[] = [];
-  #highlight = makeLayer(); // gold lines for the selected entity
-  #issues = makeLayer(); // red/amber lines for validation problems
-  #linkMarks = makeLayer(); // exact-span marks on broken content links
 
   /**
    * `file`: a homebrew-folder file name (?file=). `repo`: `<folder>/<file>` of
@@ -287,55 +261,28 @@ export class ParserController {
 
   /** Create the editor in `parent` and open the requested file. Returns the teardown. */
   mount = (parent: HTMLElement): (() => void) => {
-    const completions = schemaCompletionSource(() => ({
-      validator: this.#validator,
-      kind: this.docKind,
-      defaultSource: this.#defaultSource(),
-    }));
-    this.#view = new EditorView({
-      parent,
-      state: EditorState.create({
-        doc: '',
-        extensions: [
-          basicSetup,
-          json(),
-          oneDark,
-          this.#highlight.field,
-          this.#issues.field,
-          tagHighlight,
-          this.#linkMarks.field,
-          linkHover(() => this.#markRanges),
-          lintGutter(),
-          EditorState.languageData.of(() => [{ autocomplete: completions }]),
-          keymap.of([
-            {
-              key: 'Mod-s',
-              preventDefault: true,
-              run: () => {
-                if (this.canSave) this.save();
-                return this.canSave;
-              },
-            },
-            { key: 'Alt-e', preventDefault: true, run: this.gotoNextIssue },
-            { key: 'Alt-t', preventDefault: true, run: wrapInTag },
-          ]),
-          EditorView.lineWrapping,
-          parserTheme,
-          EditorView.updateListener.of((u) => {
-            if (u.docChanged) {
-              if (!this.#applyingDisk)
-                this.dirty =
-                  !!this.#savedDoc && !u.state.doc.eq(this.#savedDoc);
-              if (this.dirty && this.repoFolder && !this.#repoWarned) {
-                this.#repoWarned = true;
-                this.repoWarning = true;
-              }
-              if (this.#debounce) clearTimeout(this.#debounce);
-              this.#debounce = setTimeout(this.runParse, 300);
-            } else if (u.selectionSet) this.#syncFromCursor();
-          }),
-        ],
-      }),
+    this.#editor = new EditorHost(parent, {
+      completions: schemaCompletionSource(() => ({
+        validator: this.#validator,
+        kind: this.docKind,
+        defaultSource: this.#defaultSource(),
+      })),
+      onSave: () => {
+        if (this.canSave) this.save();
+        return this.canSave;
+      },
+      onNextIssue: this.gotoNextIssue,
+      onDocChanged: (doc) => {
+        if (!this.#applyingDisk)
+          this.dirty = !!this.#savedDoc && !doc.eq(this.#savedDoc);
+        if (this.dirty && this.repoFolder && !this.#repoWarned) {
+          this.#repoWarned = true;
+          this.repoWarning = true;
+        }
+        if (this.#debounce) clearTimeout(this.#debounce);
+        this.#debounce = setTimeout(this.runParse, 300);
+      },
+      onSelectionChanged: () => this.#syncFromCursor(),
     });
 
     // The schemas take a second or two to compile; re-check what's in the
@@ -345,7 +292,7 @@ export class ParserController {
         this.#validator = s.validator;
         this.schemaStatus = { state: 'ready' };
       } else this.schemaStatus = { state: 'fallback', reason: s.reason };
-      if (this.#view?.state.doc.length) this.runParse();
+      if (this.#editor?.doc.length) this.runParse();
     });
 
     this.#openRequested();
@@ -364,8 +311,8 @@ export class ParserController {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(poll);
-      this.#view?.destroy();
-      this.#view = null;
+      this.#editor?.destroy();
+      this.#editor = null;
     };
   };
 
@@ -373,21 +320,21 @@ export class ParserController {
 
   /** Re-read the open file; reload it, or ask first if there are unsaved edits. */
   checkDisk = async (): Promise<void> => {
-    const view = this.#view;
+    const editor = this.#editor;
     const saved = this.#savedDoc;
-    if (!view || !saved || !this.canSave || this.isNew || !this.fileParam)
+    if (!editor || !saved || !this.canSave || this.isNew || !this.fileParam)
       return;
     if (this.saving || this.#checkingDisk) return;
     this.#checkingDisk = true;
     try {
       const disk = await readHomebrewText(this.fileParam);
       // A save or another load may have landed while reading.
-      if (this.saving || saved !== this.#savedDoc || view !== this.#view)
+      if (this.saving || saved !== this.#savedDoc || editor !== this.#editor)
         return;
       const outcome = checkDisk({
         disk,
         saved: saved.toString(),
-        current: view.state.doc.toString(),
+        current: editor.text(),
         dirty: this.dirty,
         kept: this.#kept,
       });
@@ -419,16 +366,16 @@ export class ParserController {
   };
 
   #applyDisk(text: string): void {
-    const view = this.#view;
-    if (!view) return;
-    const change = textChange(view.state.doc.toString(), toLf(text));
+    const editor = this.#editor;
+    if (!editor) return;
+    const change = textChange(editor.text(), toLf(text));
     this.#applyingDisk = true;
     try {
-      if (change) view.dispatch({ changes: change });
+      if (change) editor.change(change);
     } finally {
       this.#applyingDisk = false;
     }
-    this.#savedDoc = view.state.doc;
+    this.#savedDoc = editor.doc;
     this.dirty = false;
     this.#diskText = null;
     this.#kept = null;
@@ -464,13 +411,11 @@ export class ParserController {
     }
     load
       .then(({ text, saveable }) => {
-        const view = this.#view;
-        if (!view) return;
-        view.dispatch({
-          changes: { from: 0, to: view.state.doc.length, insert: text },
-        });
+        const editor = this.#editor;
+        if (!editor) return;
+        editor.replaceAll(text);
         if (saveable) {
-          this.#savedDoc = view.state.doc;
+          this.#savedDoc = editor.doc;
           this.dirty = false;
           this.canSave = true;
           // Only a hint; a repo that can't be read just means no warning.
@@ -500,14 +445,11 @@ export class ParserController {
   // --- parse pipeline -------------------------------------------------------
 
   runParse = async (): Promise<void> => {
-    const view = this.#view;
+    const editor = this.#editor;
     this.#linkGen++; // discard any in-flight link-check for the previous document
-    this.#markRanges = [];
-    view?.dispatch({
-      effects: [this.#issues.effect.of([]), this.#linkMarks.effect.of([])],
-    }); // clear stale marks
+    editor?.clearMarks(); // stale from the last parse
     // Untrimmed: schema issue offsets index into the editor text as is.
-    const text = view?.state.doc.toString() ?? '';
+    const text = editor?.text() ?? '';
     const raw = text.trim();
     if (!raw) {
       this.parsed = null;
@@ -584,10 +526,10 @@ export class ParserController {
     this.linkIssues = new Map();
     this.linkTotals = null;
     this.#positions = buildEntityPositions(
-      this.#view?.state.doc.toString() ?? '',
+      this.#editor?.text() ?? '',
       result.nodes,
     );
-    this.#view?.dispatch({ effects: this.#highlight.effect.of([]) });
+    this.#editor?.clearHighlight();
     this.#applyIssueDecorations();
     this.#syncFromCursor();
     this.#runLinkCheck(record);
@@ -716,15 +658,13 @@ export class ParserController {
     }
     this.#nodeIssues = nextNode;
     this.fileIssues = nextFile;
-    const view = this.#view;
-    if (view) view.dispatch(setDiagnostics(view.state, diags));
+    this.#editor?.showDiagnostics(diags);
   }
 
   #clearSchemaIssues(): void {
     this.#nodeIssues = new Map();
     this.fileIssues = [];
-    const view = this.#view;
-    if (view) view.dispatch(setDiagnostics(view.state, []));
+    this.#editor?.showDiagnostics([]);
   }
 
   // --- content-link audit ---------------------------------------------------
@@ -754,83 +694,38 @@ export class ParserController {
         linkWarnings: body.totals.linkWarnings ?? 0,
       };
       this.#applyIssueDecorations();
-      this.#applyLinkMarkDecorations();
+      this.#editor?.showLinkMarks(this.#positions, (node) =>
+        this.linkIssues.get(keyOf(node)),
+      );
     } catch {
       /* link audit is best-effort — schema validation already rendered */
     }
   }
 
   #applyIssueDecorations(): void {
-    const view = this.#view;
-    if (!view) return;
-    const ranges = issueLineDecorations(
-      view.state.doc,
-      this.#positions,
-      (node) => {
-        const li = this.linkIssues.get(keyOf(node));
-        return {
-          errors: node.errors.length + (li?.errors.length ?? 0),
-          warnings: node.warnings.length + (li?.warnings.length ?? 0),
-        };
-      },
-    );
-    view.dispatch({ effects: this.#issues.effect.of(ranges) });
-  }
-
-  // Mark the exact broken ref spans and record them for the hover tooltip.
-  #applyLinkMarkDecorations(): void {
-    const view = this.#view;
-    if (!view) return;
-    const { ranges, marks } = linkMarkDecorations(
-      view.state.doc.toString(),
-      this.#positions,
-      (node) => this.linkIssues.get(keyOf(node)),
-    );
-    this.#markRanges = marks;
-    view.dispatch({ effects: this.#linkMarks.effect.of(ranges) });
+    this.#editor?.showIssueLines(this.#positions, (node) => {
+      const li = this.linkIssues.get(keyOf(node));
+      return {
+        errors: node.errors.length + (li?.errors.length ?? 0),
+        warnings: node.warnings.length + (li?.warnings.length ?? 0),
+      };
+    });
   }
 
   // --- navigation (outline ↔ editor) ----------------------------------------
 
   /** Select an object (and optionally one of its properties) in the editor. */
   navigateTo = (node: ParsedNode, propName?: string | null): void => {
-    const view = this.#view;
-    if (!view) return;
     const k = keyOf(node);
     const cached = this.#positions.find((p) => keyOf(p.node) === k);
-    if (!cached) return;
-    const { pos: from, end } = cached;
-    const raw = view.state.doc.toString();
-    const doc = view.state.doc;
-
-    let scrollPos = from;
-    let propLine = -1;
-    if (propName) {
-      const idx = raw.indexOf(`"${propName}"`, from);
-      if (idx !== -1 && idx <= end) {
-        scrollPos = idx;
-        propLine = doc.lineAt(idx).number;
-      }
-    }
-    view.dispatch({
-      effects: [
-        this.#highlight.effect.of(entityHighlight(doc, from, end, propLine)),
-        EditorView.scrollIntoView(scrollPos, { y: 'start', yMargin: 60 }),
-      ],
-    });
+    if (!this.#editor || !cached) return;
+    this.#editor.highlightEntity(cached.pos, cached.end, propName);
     this.activeKey = k;
   };
 
   /** Select a span in the editor and bring it into view. */
   jumpTo = (from: number, to: number): void => {
-    const view = this.#view;
-    if (!view) return;
-    const end = Math.min(to, view.state.doc.length);
-    view.dispatch({
-      selection: { anchor: Math.min(from, end), head: end },
-      effects: EditorView.scrollIntoView(from, { y: 'center' }),
-    });
-    view.focus();
+    this.#editor?.select(from, to);
   };
 
   /** An issue row's click: the exact spot for schema issues, else the property. */
@@ -846,27 +741,25 @@ export class ParserController {
    * marks and, without the schema, the first line of each flagged object.
    */
   gotoNextIssue = (): boolean => {
-    const view = this.#view;
-    if (!view) return false;
-    const points: number[] = [];
-    forEachDiagnostic(view.state, (_d, from) => points.push(from));
-    for (const r of this.#markRanges) points.push(r.from);
+    const editor = this.#editor;
+    if (!editor) return false;
+    const points = editor.issueStarts();
     for (const w of this.fileWarnings) points.push(w.from);
     if (!this.#validator)
       for (const { node, pos } of this.#positions)
         if (node.errors.length || node.warnings.length) points.push(pos);
     if (!points.length) return false;
     points.sort((a, b) => a - b);
-    const head = view.state.selection.main.head;
+    const head = editor.cursor;
     const next = points.find((p) => p > head) ?? points[0];
     this.jumpTo(next, next);
     return true;
   };
 
   #syncFromCursor(): void {
-    const view = this.#view;
-    if (!view || !this.#positions.length) return;
-    const cursor = view.state.selection.main.head;
+    const editor = this.#editor;
+    if (!editor || !this.#positions.length) return;
+    const cursor = editor.cursor;
     let best: ParsedNode | null = null;
     for (const { node, pos } of this.#positions) {
       if (pos <= cursor) best = node;
@@ -875,49 +768,58 @@ export class ParserController {
     if (best) this.activeKey = keyOf(best);
   }
 
-  // --- file actions -----------------------------------------------------------
+  // --- the AI model round trip (parser-llm.ts) -----------------------------------
 
   /** Copy a fix prompt for what's in the editor, unsaved changes included. */
   copyPrompt = async (): Promise<void> => {
     if (!this.docRecord) return;
     this.prompting = true;
     try {
-      const p = await copyFixPrompt({
+      this.note = await copyFixPromptNote({
         file: this.fileName,
         doc: this.docRecord,
         raw: this.docText,
         inHomebrew: !!this.fileParam,
       });
-      this.note = { ok: true, text: describeFixPrompt(p) };
-    } catch (e) {
-      this.note = {
-        ok: false,
-        text: `Couldn't copy a fix prompt: ${(e as Error).message}`,
-      };
     } finally {
       this.prompting = false;
     }
   };
 
   copyConvert = async (text: string): Promise<void> => {
-    const result = await copyConvertPrompt({
-      source: text,
+    this.note = await copyConvertPromptNote(text, {
       file: this.fileName,
       inHomebrew: !!this.fileParam,
       doc: this.docRecord,
     });
-    this.note = {
-      ok: true,
-      text: `Copied a convert prompt (${result.statusLabel}). Paste the reply into "Merge in JSON".`,
-      warnings: result.warnings.length ? result.warnings : undefined,
-    };
   };
+
+  /** Merge a model's reply into the editor as one undoable change. */
+  mergeReply = async (text: string): Promise<void> => {
+    const editor = this.#editor;
+    if (!editor) return;
+    const { changes, note, first } = mergeReply(editor.text(), text);
+    editor.change(changes);
+    this.replyText = '';
+    this.note = note;
+
+    // Parse now rather than after the debounce, then show the first entry.
+    if (this.#debounce) clearTimeout(this.#debounce);
+    await this.runParse();
+    if (!first) return;
+    const node = this.parsed?.nodes.findLast(
+      (n) => n.type === first.prop && entityLabel(n) === first.name,
+    );
+    if (node) this.navigateTo(node);
+  };
+
+  // --- file actions -------------------------------------------------------------
 
   /** Replace the editor with an empty brew (a _meta and one source) to fill in. */
   newSource = async (): Promise<void> => {
-    const view = this.#view;
-    if (!view) return;
-    const hasText = view.state.doc.toString().trim() !== '';
+    const editor = this.#editor;
+    if (!editor) return;
+    const hasText = editor.text().trim() !== '';
     if (
       hasText &&
       !confirm(
@@ -933,14 +835,8 @@ export class ParserController {
       this.fileOrigin = 'new file, not saved yet';
       this.#savedDoc = Text.empty;
     }
-    view.dispatch({
-      changes: {
-        from: 0,
-        to: view.state.doc.length,
-        insert: buildNewSource(),
-      },
-    });
-    view.focus();
+    editor.replaceAll(buildNewSource());
+    editor.focus();
     this.note = {
       ok: true,
       text: `Started a new source with _meta prefilled: ${NEW_SOURCE_ID}.`,
@@ -949,41 +845,14 @@ export class ParserController {
     await this.runParse();
   };
 
-  /** Merge a model's reply into the editor as one undoable change. */
-  mergeReply = async (text: string): Promise<void> => {
-    const view = this.#view;
-    if (!view) return;
-    const result = mergeIntoBrew(
-      view.state.doc.toString(),
-      parseModelReply(text),
-    );
-    view.dispatch({ changes: result.changes });
-    this.replyText = '';
-    this.note = {
-      ok: true,
-      text: describeMerge(result),
-      warnings: result.warnings,
-    };
-
-    // Parse now rather than after the debounce, then show the first entry.
-    if (this.#debounce) clearTimeout(this.#debounce);
-    await this.runParse();
-    const first = result.added[0] ?? result.replaced[0];
-    if (!first) return;
-    const node = this.parsed?.nodes.findLast(
-      (n) => n.type === first.prop && entityLabel(n) === first.name,
-    );
-    if (node) this.navigateTo(node);
-  };
-
   /**
    * Write the editor text back to the open working-folder file, or for a new
    * source, create its file, named from its first source's authors and title.
    */
   save = async (): Promise<boolean> => {
-    const view = this.#view;
-    if (!view || !this.canSave || this.saving) return false;
-    const doc = view.state.doc;
+    const editor = this.#editor;
+    if (!editor || !this.canSave || this.saving) return false;
+    const doc = editor.doc;
     this.saving = true;
     try {
       if (this.isNew) await this.#create(doc.toString());
@@ -993,7 +862,7 @@ export class ParserController {
       this.#kept = null;
       this.diskChanged = false;
       // Typing during the save leaves those edits unsaved.
-      this.dirty = !!this.#view && !this.#view.state.doc.eq(doc);
+      this.dirty = !!this.#editor && !this.#editor.doc.eq(doc);
       this.note = { ok: true, text: `Saved ${this.fileName}.` };
       // Checks that read other files (links) now see this one as saved.
       if (this.#debounce) clearTimeout(this.#debounce);
@@ -1031,15 +900,9 @@ export class ParserController {
 
   /** Put the editor back to the last save (empty, for an unsaved new source). */
   discard = (): void => {
-    const view = this.#view;
-    if (!view || !this.dirty || !this.#savedDoc) return;
-    view.dispatch({
-      changes: {
-        from: 0,
-        to: view.state.doc.length,
-        insert: this.#savedDoc,
-      },
-    });
+    const editor = this.#editor;
+    if (!editor || !this.dirty || !this.#savedDoc) return;
+    editor.replaceAll(this.#savedDoc);
     if (this.isNew) {
       // Nothing left to save; Create new on Homebrew Files starts another.
       this.isNew = false;
