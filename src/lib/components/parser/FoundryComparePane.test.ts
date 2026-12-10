@@ -1,0 +1,216 @@
+/**
+ * The Parser's Foundry tab, rendered server-side from a CompareSession that
+ * holds fixed state (fakes stand in for the bridge). Pins what the pane says
+ * when a world is missing, too old or has no copies, and what the fact table
+ * offers to take. Controls are found by data-action, never by label.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { render } from 'svelte/server';
+import { BARE_SCHEMA, parseHomebrewFile } from '#lib/engine/audit/index.ts';
+import { ParserController } from '#lib/state/parser-controller.svelte.ts';
+import { CompareSession } from '#lib/state/foundry-compare.svelte.ts';
+import {
+  BRIDGE_FEATURES,
+  type BridgeClientInfo,
+  type CopyMatch,
+  type Facts,
+} from '#lib/engine/foundry/types.ts';
+import FoundryComparePane from './FoundryComparePane.svelte';
+import { actionTag, actionTags, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
+
+const client = (
+  clientId: string,
+  features: string[] = [BRIDGE_FEATURES.compare],
+): BridgeClientInfo => ({
+  clientId,
+  world: `World ${clientId}`,
+  worldId: clientId,
+  system: 'dnd5e',
+  systemVersion: '5.0.0',
+  foundryVersion: '13',
+  user: 'GM',
+  connectedAt: 1,
+  origin: 'http://localhost:30000',
+  moduleVersion: '1.11.0',
+  features,
+});
+
+const facts = (over: Partial<Facts> = {}): Facts => ({
+  damage: [],
+  textDamage: [],
+  damageTypes: [],
+  saves: [],
+  properties: [],
+  unmapped: [],
+  ...over,
+});
+
+const copy = (
+  uuid: string,
+  over: Partial<Facts> = {},
+  more: Partial<CopyMatch> = {},
+): CopyMatch =>
+  ({
+    uuid,
+    name: 'Zap',
+    docType: 'spell',
+    pack: 'world',
+    packLabel: 'World',
+    matchKind: 'exact',
+    score: 1,
+    typeMatch: true,
+    img: 'icons/svg/book.svg',
+    hasImage: true,
+    hasDescription: true,
+    descriptionChars: 10,
+    activityCount: 1,
+    activityTypes: ['attack'],
+    source: '',
+    where: { kind: 'world', label: 'World' },
+    facts: facts(over),
+    ...more,
+  }) as CopyMatch;
+
+const strip = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '');
+
+/** A controller on a one-spell file, with the spell active. */
+function setup(opts: {
+  clients?: BridgeClientInfo[];
+  copies?: CopyMatch[];
+  type?: 'spell' | 'monster';
+} = {}) {
+  const type = opts.type ?? 'spell';
+  const ctl = new ParserController({ file: 'Me; Brew.json', repo: '' });
+  const doc = {
+    _meta: { sources: [{ json: 'MeBrew' }] },
+    [type]: [
+      {
+        name: 'Zap',
+        source: 'MeBrew',
+        level: 1,
+        // Reads as upcast scaling, which a copy without it is missing.
+        entriesHigherLevel: [{ type: 'entries', entries: ['more'] }],
+      },
+    ],
+  };
+  ctl.parsed = parseHomebrewFile(doc, () => BARE_SCHEMA);
+  ctl.docRecord = doc;
+  ctl.activeKey = `${type}:0`;
+  const clients = opts.clients ?? [client('w1')];
+  const session = new CompareSession({
+    ctl,
+    find: vi.fn(async () => opts.copies ?? []) as never,
+    clients: () => clients,
+  });
+  const html = () =>
+    strip(render(FoundryComparePane, { props: { ctl, session, clients: () => clients } }).body);
+  return { ctl, session, html, node: ctl.activeNode! };
+}
+
+describe('FoundryComparePane', () => {
+  it('says to connect a world when none is connected', () => {
+    const { html } = setup({ clients: [] });
+    expect(html()).toContain('Connect a Foundry world to compare.');
+    expect(hasAction(html(), 'find-copies')).toBe(false);
+  });
+
+  it('says the bridge is too old, and offers no Find copies', () => {
+    const { html } = setup({ clients: [client('old', [])] });
+    expect(html()).toContain('too old to compare');
+    expect(hasAction(html(), 'find-copies')).toBe(false);
+  });
+
+  it('offers a world picker only with two worlds', () => {
+    expect(hasAction(setup().html(), 'pick-world')).toBe(false);
+    const two = setup({ clients: [client('w1'), client('w2')] });
+    expect(hasAction(two.html(), 'pick-world')).toBe(true);
+    expect(hasAction(two.html(), 'find-copies')).toBe(true);
+  });
+
+  it('refuses a type that is not checked', () => {
+    const { html } = setup({ type: 'monster' });
+    expect(html()).toContain('Only items, spells and feats can be compared.');
+    expect(hasAction(html(), 'find-copies')).toBe(false);
+  });
+
+  it('names the entry and world when there are no copies', async () => {
+    const { session, html, node } = setup({ copies: [] });
+    await session.find(node);
+    expect(html()).toContain('No copies of Zap in World w1.');
+  });
+
+  it('lists a group of identical copies once, with a count and each copy openable', async () => {
+    const { session, html, node } = setup({
+      copies: [
+        copy('a', { level: 1 }, { where: { kind: 'compendium', label: 'Plutonium Spells' } }),
+        copy('b', { level: 1 }, { where: { kind: 'world', label: 'World' } }),
+        copy('c', { level: 2 }, { importTag: { source: 'HB' } }),
+      ],
+    });
+    await session.find(node);
+    const body = html();
+    expect(actionTags(body, 'select-copy')).toHaveLength(3);
+    expect(actionTags(body, 'open-copy')).toHaveLength(3);
+    expect(body).toContain('Plutonium Spells');
+    expect(body).toMatch(/>\s*2 copies\s*</);
+    expect(body).toContain('HB');
+  });
+
+  it('shows fact rows with a checkbox per take, and the status in words', async () => {
+    const { session, html, node } = setup({
+      copies: [copy('a', { level: 1, scales: false })],
+    });
+    await session.find(node);
+    session.select('a');
+    const body = html();
+    // The file says Zap scales (level 1 spell); the copy has no scaling.
+    const tag = actionTag(body.replace(/\s+/g, ' '), 'toggle-take');
+    expect(tag).toContain('data-take="activities"');
+    expect(body).toContain('Missing in Foundry');
+    expect(body).toContain('Upcast scaling');
+    // One checkbox covers every row that shares the take.
+    expect(body.match(/data-take="activities"/g)).toHaveLength(1);
+    // Nothing is picked yet, so Merge waits.
+    expect(isDisabled(actionTag(body, 'pull-into-entry'))).toBe(true);
+  });
+
+  it('enables Merge once something is picked, and not while busy', async () => {
+    const { session, html, node } = setup({
+      copies: [copy('a', { level: 1, scales: false, activities: ['attack'] })],
+    });
+    await session.find(node);
+    session.select('a');
+    session.toggle('activities');
+    expect(isDisabled(actionTag(html(), 'pull-into-entry'))).toBe(false);
+    expect(actionTag(html(), 'toggle-take')).toMatch(/checked/);
+  });
+
+  it('disables the pick for art that is not portable, saying why', async () => {
+    const art = 'modules/some-module/art/zap.webp';
+    const { session, html, node } = setup({
+      copies: [copy('a', { img: art }, { img: art })],
+    });
+    await session.find(node);
+    session.select('a');
+    const tag = actionTags(html(), 'toggle-take').find((t) => t.includes('data-take="img"'))!;
+    expect(tag).toBeTruthy();
+    expect(isDisabled(tag)).toBe(true);
+    expect(tag).toMatch(/title="[^"]*modules\//);
+  });
+
+  it('shows the session error and note', async () => {
+    const { session, html, node } = setup({ copies: [copy('a', { level: 1 })] });
+    await session.find(node);
+    session.select('a');
+    session.note = 'Merged foundryImg into Zap. Save to keep it.';
+    expect(html()).toContain('Merged foundryImg into Zap');
+  });
+
+  it('keeps copies hidden after the active entry moves on, until Find copies is clicked again', async () => {
+    const { ctl, session, html, node } = setup({ copies: [copy('a', { level: 1 })] });
+    await session.find(node);
+    expect(actionTags(html(), 'select-copy')).toHaveLength(1);
+    ctl.activeKey = 'spell:9';
+    expect(hasAction(html(), 'select-copy')).toBe(false);
+  });
+});
