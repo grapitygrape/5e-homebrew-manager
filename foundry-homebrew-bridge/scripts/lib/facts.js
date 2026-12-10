@@ -106,13 +106,17 @@ export function factsFromFoundry(doc) {
   const damageTypes = [];
   const saves = [];
   let anyScaling = false;
+  /** @param {any} part */
+  const scales = (part) => part?.scaling?.mode === 'whole' || part?.scaling?.mode === 'half';
   for (const activity of activities) {
     for (const part of list(activity.damage?.parts)) {
       const formula = partFormula(part);
       if (formula) damage.push(formula);
       damageTypes.push(...list(part.types));
-      if (part.scaling?.mode === 'whole' || part.scaling?.mode === 'half') anyScaling = true;
+      if (scales(part)) anyScaling = true;
     }
+    // A heal activity keeps its one part in `healing`, not `damage.parts`.
+    if (scales(activity.healing)) anyScaling = true;
     saves.push(...list(activity.save?.ability));
   }
 
