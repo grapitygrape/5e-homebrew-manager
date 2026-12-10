@@ -177,7 +177,7 @@
         </label>
       {/if}
 
-      <div class="list-send-field">
+      <div class="list-send-field list-send-target">
         <span>Send to</span>
         <ListTargetTable {targets} bind:value={targetUuid} loading={working === 'targets'} label="Where to send it" onpick={reset} />
       </div>
@@ -277,10 +277,14 @@
 
 <style>
   /* ── List send - Layout ─────────────────────────────────────────────────── */
+  /* Fills the dialog; scrolls only if the plan and the picker can't both fit. */
   .list-send {
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: 0.75rem;
+    min-block-size: 0;
+    overflow-y: auto;
 
     p {
       margin: 0;
@@ -291,6 +295,11 @@
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
+  }
+
+  /* The target picker takes the height the rest doesn't need. */
+  .list-send-target {
+    flex: 1;
   }
 
   .list-send-modes {

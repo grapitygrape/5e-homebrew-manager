@@ -23,6 +23,7 @@ import { targetKind } from './lib/send.js';
 import { applySpellPlan, spellPageRaw, unlinkedSpell } from './lib/spell-list.js';
 import { resultsRaw, tableResults } from './lib/roll-table.js';
 import { enqueue, isMerchant, neptunium } from './send.js';
+import { retypes } from './intercept.js';
 
 /** dnd5e's container item types: `container` now, `backpack` in older data. */
 const CONTAINERS = new Set(['container', 'backpack']);
@@ -295,7 +296,8 @@ async function importAdd(api, target, add, entity, list) {
   const opts = importOptions(api, target, step);
   const summary = await importer.pImportEntry(entity, new api.importer.ImportOpts(opts), { quantity: add.quantity });
   await opts.actorMultiImportHelper?.pDoFinalize();
-  const doc = summary?.getPrimaryDocument?.();
+  // A replacement of another type swaps in only now, so the patch below lands on it.
+  const doc = await retypes.settle(summary?.getPrimaryDocument?.());
   if (!doc) throw new Error(game.i18n.localize('HM-BRIDGE.err-list-nothing'));
   const patch = { [`flags.${CONSTANTS.MODULE_ID}.list`]: { file: list.file, name: list.name } };
   // Plutonium flags a scaled creature like its base, so the scaling is ours to record.
@@ -333,15 +335,18 @@ async function listSend({ list, targetUuid, mode, dryRun, importTo }) {
 
   // Keep what landed and report what didn't, rather than stopping at a failure.
   const out = { plan, sent: 0, failed: [] };
-  if (target.kind === 'encounter') {
-    await sendToEncounter(api, target, plan, entities, list, importTo, out);
-  } else if (target.kind === 'spellpage') {
-    await sendToSpellPage(api, target, plan, entities, list, importTo, out);
-  } else if (target.kind === 'rolltable') {
-    await sendToRollTable(api, target, docs, plan, entities, list, importTo, out);
-  } else {
-    await sendToHolder(api, target, plan, entities, list, out);
-  }
+  // An item superseded by one of another type is swapped once its import is done with it (intercept.js, RETYPING).
+  await retypes.hold(async () => {
+    if (target.kind === 'encounter') {
+      await sendToEncounter(api, target, plan, entities, list, importTo, out);
+    } else if (target.kind === 'spellpage') {
+      await sendToSpellPage(api, target, plan, entities, list, importTo, out);
+    } else if (target.kind === 'rolltable') {
+      await sendToRollTable(api, target, docs, plan, entities, list, importTo, out);
+    } else {
+      await sendToHolder(api, target, plan, entities, list, out);
+    }
+  });
   if (out.sent) {
     ui.notifications.info(game.i18n.format('HM-BRIDGE.list-sent', { list: list.name, name: target.name }));
   }

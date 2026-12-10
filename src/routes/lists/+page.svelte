@@ -28,6 +28,7 @@
   import ListEntriesTable from './ListEntriesTable.svelte';
   import ListSendModal from '#lib/components/ListSendModal.svelte';
   import ListImportModal from '#lib/components/ListImportModal.svelte';
+  import ListSyncModal from '#lib/components/ListSyncModal.svelte';
   import ListRollModal from '#lib/components/ListRollModal.svelte';
   import { assignRanges, defaultFormula, formulaBounds, tableProblems } from '#lib/engine/table-range.ts';
   import { buildTableBrew } from '#lib/engine/table-brew.ts';
@@ -96,6 +97,8 @@
   let name = $state('');
   /** A table's dice; blank uses the default, one die as big as the highest roll. */
   let formula = $state('');
+  /** Locked: the list can be edited, here or on the site, but not emptied or deleted. */
+  let locked = $state(false);
   let rows = $state<EditRow[]>([]);
   let savedJson = $state('');
   let opening = $state(false);
@@ -109,6 +112,7 @@
   let fileInput: HTMLInputElement | undefined = $state();
   let sending = $state(false);
   let importing = $state(false);
+  let syncing = $state(false);
   let rolling = $state(false);
   let nextId = 0;
 
@@ -124,9 +128,10 @@
   /** The list as it would be saved, or null while a typed field doesn't parse. */
   const edited = $derived.by((): ShopFile | null => {
     if (!shop || rows.some((r) => isBad(r, kind))) return null;
-    const { formula: _formula, ...rest } = shop;
+    const { formula: _formula, locked: _locked, ...rest } = shop;
     const out: ShopFile = { ...rest, name: name.trim() || shop.name, items: rows.map((r) => toEntry(r, kind)) };
     if (kind === 'table' && formula.trim()) out.formula = formula.trim();
+    if (locked) out.locked = true;
     return out;
   });
   // A table's rolls against its formula: the problems only warn, so a half-built table still saves.
@@ -193,6 +198,7 @@
       shop = opened.shop;
       name = opened.shop.name;
       formula = typeof opened.shop.formula === 'string' ? opened.shop.formula : '';
+      locked = opened.shop.locked === true;
       rows = toEditRows(opened.shop.items, opened.rows, () => nextId++);
       savedJson = canon(opened.shop);
     } catch (e) {
@@ -344,6 +350,11 @@
           data-action="import-from-foundry"
           onclick={() => (importing = true)}>Import from Foundry</Button
         >
+        <Button
+          title="Keep the site's saved pinned lists in step with these, in any browser"
+          data-action="site-sync"
+          onclick={() => (syncing = true)}>Sync with the site…</Button
+        >
       </div>
       <div class="lists-head-text">
         <p>
@@ -356,6 +367,7 @@
 
   <ReskinOffBanner what="lists" />
 
+  {#if syncing}<ListSyncModal onclose={() => (syncing = false)} />{/if}
   {#if importing}
     <ListImportModal
       open={shop ? { file: openFile, name: shop.name, kind, dirty } : null}
@@ -455,12 +467,31 @@
                 data-action="send-to-foundry"
                 onclick={() => (sending = true)}>Send to Foundry</Button
               >
-              <Button disabled={busy} onclick={remove}>Delete</Button>
+              <Button
+                aria-pressed={locked}
+                title={locked
+                  ? 'Locked: it can be edited but not emptied or deleted, here or on the site. Click to unlock.'
+                  : 'Lock it, so it can’t be emptied or deleted, here or on the site'}
+                data-action="lock-list"
+                onclick={() => (locked = !locked)}
+                ><i class="fa-sharp-duotone fa-regular {locked ? 'fa-lock' : 'fa-lock-open'}" aria-hidden="true"></i>
+                {locked ? 'Locked' : 'Lock'}</Button
+              >
+              <Button
+                disabled={busy || shop.locked === true}
+                title={shop.locked === true ? 'Locked. Unlock it and save first.' : undefined}
+                data-action="delete-list"
+                onclick={remove}>Delete</Button
+              >
               <Button disabled={busy || !dirty} onclick={revert}>Cancel</Button>
               <Button
                 variant="primary"
-                disabled={busy || !dirty || !edited}
-                title={badRows ? 'Fix the marked rows first' : undefined}
+                disabled={busy || !dirty || !edited || (locked && !rows.length)}
+                title={badRows
+                  ? 'Fix the marked rows first'
+                  : locked && !rows.length
+                    ? 'A locked list can’t be emptied. Unlock it first.'
+                    : undefined}
                 onclick={save}>{busy ? 'Saving…' : 'Save'}</Button
               >
             </div>
@@ -470,6 +501,7 @@
             {plural(rows.length, 'entry', 'entries')}
             {#if kind === 'items'}&middot; {formatValue(total || null)} in all{/if}
             {#if unpriced}&middot; {unpriced} without a cost{/if}
+            {#if locked}&middot; locked{/if}
             {#if badRows}&middot;
               <StatusText variant="warning"
                 >{badRows} {plural(badRows, 'row needs', 'rows need')} fixing</StatusText

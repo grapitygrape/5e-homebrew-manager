@@ -7,6 +7,7 @@ export * from './tauri-core';
 export * from './repos';
 export * from './pipeline';
 export * from './desktop-shell';
+export * from './list-sync';
 export * from './guides';
 export * from './schema';
 export * from './checks';

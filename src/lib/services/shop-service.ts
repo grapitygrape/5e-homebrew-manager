@@ -134,6 +134,9 @@ export async function openShop(file: string): Promise<OpenedShop> {
 export async function saveShop(file: string, shop: ShopFile): Promise<void> {
   const target = shopPath(file);
   const clean = parseShopFile(shop, fallbackName(file));
+  // A locked list can be edited, not emptied.
+  if (clean.locked === true && !clean.items.length)
+    throw new Error(`“${clean.name}” is locked, so it can't be emptied. Unlock it first.`);
   await fs().mkdir(shopsDir());
   try {
     await fs().copyFile(target, `${target}.bak`);
@@ -164,6 +167,8 @@ export async function importShop(
 
 /** Rename the file to `.bak`, which the listing skips, so a delete can be undone by hand. */
 export async function deleteShop(file: string): Promise<void> {
+  const saved = await readShopFile(file).catch(() => null);
+  if (saved?.locked === true) throw new Error(`“${saved.name}” is locked. Unlock it and save first.`);
   const target = shopPath(file);
   await fs().rename(target, `${target}.bak`);
 }

@@ -40,7 +40,9 @@ fn grant(app: &AppHandle, origins: &HashSet<String>) -> Result<(), String> {
       .permission("site-browser:allow-send")
       .permission("site-browser:allow-blocklist-add")
       .permission("site-browser:allow-shop-list")
-      .permission("site-browser:allow-shop-add");
+      .permission("site-browser:allow-shop-add")
+      .permission("site-browser:allow-list-sync-read")
+      .permission("site-browser:allow-list-sync-write");
     app.add_capability(capability).map_err(|e| e.to_string())?;
     granted.insert(origin.clone());
   }
@@ -133,8 +135,27 @@ async fn shop_add(
   core::shop_add(file, name, kind, entries)
 }
 
+#[tauri::command]
+async fn list_sync_read(kind: Option<String>) -> Result<Value, String> {
+  core::list_sync_read(kind)
+}
+
+#[tauri::command]
+async fn list_sync_write(write: hm_core::shops::SyncWrite) -> Result<Value, String> {
+  core::list_sync_write(write)
+}
+
 pub fn plugin() -> TauriPlugin<Wry> {
   Builder::new("site-browser")
-    .invoke_handler(tauri::generate_handler![status, targets, send, blocklist_add, shop_list, shop_add])
+    .invoke_handler(tauri::generate_handler![
+      status,
+      targets,
+      send,
+      blocklist_add,
+      shop_list,
+      shop_add,
+      list_sync_read,
+      list_sync_write
+    ])
     .build()
 }

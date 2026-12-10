@@ -134,6 +134,20 @@ pub fn shop_add(file: Option<String>, name: Option<String>, kind: Option<String>
   Ok(json!(added))
 }
 
+// --- sync with the site's saved lists -----------------------------------------------
+
+/// Every list of `kind`, whole, with its revision (shops.rs `lists_for_sync`).
+pub fn list_sync_read(kind: Option<String>) -> Result<Value, String> {
+  crate::shops::lists_for_sync(&shops_dir(), kind.as_deref().unwrap_or_default()).map(Value::from)
+}
+
+/// Writes one list a sync decided on, and emits `site-shops-changed`.
+pub fn list_sync_write(write: crate::shops::SyncWrite) -> Result<Value, String> {
+  let written = crate::shops::write_synced(&shops_dir(), &write)?;
+  emit_event(SHOPS_EVENT, &written["file"]);
+  Ok(written)
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;

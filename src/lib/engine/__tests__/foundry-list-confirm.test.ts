@@ -4,7 +4,7 @@
  * and the first names for a folder or compendium.
  */
 import { describe, it, expect } from 'vitest';
-import { arrangeTargets, sendConfirm } from '../foundry/list-send.ts';
+import { arrangeTargets, sendConfirm, targetKinds } from '../foundry/list-send.ts';
 import type { ListSendPlan, ListTarget } from '../foundry/types.ts';
 
 const target = (kind: ListTarget['kind'], name = 'Aria'): ListTarget => ({
@@ -61,29 +61,25 @@ describe('arrangeTargets', () => {
     t('Loot', 'folder'),
     t('Arms', 'pack'),
   ];
-  const names = (groups: { label: string; targets: ListTarget[] }[]) =>
-    groups.map((g) => `${g.label}: ${g.targets.map((x) => x.name).join(', ')}`);
-  const view = { query: '', sort: 'name' as const, desc: false, groupBy: 'kind' as const };
+  const names = (rows: ListTarget[]) => rows.map((x) => x.name);
+  const view = { query: '', kind: null, sort: 'name' as const, desc: false };
 
-  it('keeps the bridge order of kinds and sorts names naturally inside them', () => {
-    expect(names(arrangeTargets(world, view))).toEqual([
-      'Characters: Zed',
-      'Merchants: Shop 9, Shop 10',
-      'Folders: Loot',
-      'Compendiums: Arms',
-    ]);
+  it('lists kinds in the bridge order, counting what matches the search', () => {
+    const kinds = (query: string) => targetKinds(world, query).map((k) => `${k.label} ${k.count}`);
+    expect(kinds('')).toEqual(['Characters 1', 'Merchants 2', 'Folders 1', 'Compendiums 1']);
+    expect(kinds('shop')).toEqual(['Characters 0', 'Merchants 2', 'Folders 0', 'Compendiums 0']);
+  });
+
+  it('shows one kind, sorting names naturally', () => {
+    expect(names(arrangeTargets(world, { ...view, kind: 'merchant' }))).toEqual(['Shop 9', 'Shop 10']);
   });
 
   it('matches every search word against name, folder or kind', () => {
-    expect(names(arrangeTargets(world, { ...view, query: 'town 10' }))).toEqual(['Merchants: Shop 10']);
-    expect(names(arrangeTargets(world, { ...view, query: 'compendium' }))).toEqual(['Compendiums: Arms']);
+    expect(names(arrangeTargets(world, { ...view, query: 'town 10' }))).toEqual(['Shop 10']);
+    expect(names(arrangeTargets(world, { ...view, query: 'compendium' }))).toEqual(['Arms']);
   });
 
-  it('groups by folder with the top level first', () => {
-    expect(names(arrangeTargets(world, { ...view, groupBy: 'folder' }))).toEqual([
-      'Top level: Arms, Loot',
-      'Party: Zed',
-      'Town: Shop 9, Shop 10',
-    ]);
+  it('sorts by folder with the top level first, then by name', () => {
+    expect(names(arrangeTargets(world, { ...view, sort: 'folder' }))).toEqual(['Arms', 'Loot', 'Zed', 'Shop 9', 'Shop 10']);
   });
 });

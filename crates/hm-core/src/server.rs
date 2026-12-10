@@ -13,7 +13,7 @@ use crate::config::{read_raw_config, resolve_paths};
 use crate::{data_folder, item_prices, modules, site_browser};
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, Request, State};
-use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -95,7 +95,27 @@ pub(crate) fn check_preview_basic_auth(
   auth_header.map(str::trim) == Some(expected.as_str())
 }
 
+/// The header a site page sends its list sync key in.
+const SYNC_KEY_HEADER: &str = "x-hbm-sync-key";
+
+/// A request from a page on another site (the live site in a plain browser).
+fn is_cross_site(headers: &HeaderMap) -> bool {
+  let text = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
+  let Some(origin) = text(header::ORIGIN) else { return false };
+  let origin_host = origin.split_once("://").map_or(origin, |(_, rest)| rest);
+  text(header::HOST) != Some(origin_host)
+}
+
+/// A list sync call carrying a key: the key, checked by the handler, stands in for Basic Auth,
+/// as a page on the live site has no preview credentials.
+fn is_keyed_list_sync(req: &Request) -> bool {
+  req.uri().path().starts_with("/_hm-site-browser/list_sync_") && req.headers().contains_key(SYNC_KEY_HEADER)
+}
+
 async fn enforce_preview_basic_auth(req: Request, next: Next) -> Response {
+  if is_keyed_list_sync(&req) {
+    return next.run(req).await;
+  }
   let user = std::env::var("HBM_AUTH_USER").ok();
   let pass = std::env::var("HBM_AUTH_PASS").ok();
   let auth = req
@@ -260,9 +280,34 @@ struct SiteBrowserArgs {
   file: Option<String>,
   name: Option<String>,
   kind: Option<String>,
+  #[serde(default)]
+  write: Option<crate::shops::SyncWrite>,
 }
 
-async fn handle_site_browser_cmd(AxumPath(cmd): AxumPath<String>, body: Bytes) -> Response {
+/// Chrome asks before a public page reaches a private address; this says the preview allows it.
+async fn allow_private_network(req: Request, next: Next) -> Response {
+  let asks = req.method() == Method::OPTIONS && req.headers().contains_key("access-control-request-private-network");
+  let mut res = next.run(req).await;
+  if asks {
+    res.headers_mut().insert("access-control-allow-private-network", HeaderValue::from_static("true"));
+  }
+  res
+}
+
+async fn handle_site_browser_cmd(AxumPath(cmd): AxumPath<String>, headers: HeaderMap, body: Bytes) -> Response {
+  // Only the key lets another site's page at the lists.
+  if cmd.starts_with("list_sync_") && is_cross_site(&headers) {
+    let key = headers.get(SYNC_KEY_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    match crate::list_sync::check_key(key) {
+      crate::list_sync::KeyCheck::Ok => {}
+      crate::list_sync::KeyCheck::Wrong => {
+        return (StatusCode::FORBIDDEN, "That isn't this manager's list sync key.").into_response();
+      }
+      crate::list_sync::KeyCheck::Throttled => {
+        return (StatusCode::TOO_MANY_REQUESTS, "Too many wrong list sync keys. Try again in a minute.").into_response();
+      }
+    }
+  }
   let args: SiteBrowserArgs = if body.is_empty() {
     SiteBrowserArgs::default()
   } else {
@@ -279,6 +324,11 @@ async fn handle_site_browser_cmd(AxumPath(cmd): AxumPath<String>, body: Bytes) -
     "blocklist_add" => site_browser::blocklist_add(args.entries).map(|n| json!(n)),
     "shop_list" => Ok(site_browser::shop_list()),
     "shop_add" => site_browser::shop_add(args.file, args.name, args.kind, args.entries),
+    "list_sync_read" => site_browser::list_sync_read(args.kind),
+    "list_sync_write" => match args.write {
+      Some(w) => site_browser::list_sync_write(w),
+      None => Err("Nothing to write.".into()),
+    },
     other => Err(format!("Unknown site-browser command: {other}")),
   };
 
@@ -316,6 +366,7 @@ fn preview_router(root_dir: &Path) -> Router {
     .layer(middleware::from_fn(no_service_worker))
     .layer(middleware::from_fn(enforce_preview_basic_auth))
     .layer(CorsLayer::permissive())
+    .layer(middleware::from_fn(allow_private_network))
     .layer(SetResponseHeaderLayer::overriding(
       axum::http::header::CACHE_CONTROL,
       HeaderValue::from_static("no-store, no-cache, must-revalidate"),
@@ -639,7 +690,7 @@ pub async fn get_live_site_server_status() -> Result<LocalServerStatus, String> 
 #[cfg(test)]
 mod tests {
   use super::{
-    check_preview_basic_auth, decode_path, is_service_worker, live_site_cache_control,
+    check_preview_basic_auth, decode_path, is_cross_site, is_service_worker, live_site_cache_control,
     live_site_router, preview_router, priced_body_with,
   };
   use crate::modules;
@@ -733,6 +784,22 @@ mod tests {
     assert_eq!(live_res.status(), 200);
     assert_eq!(live_res.headers()["cache-control"], "no-cache");
     assert!(live_res.text().await.unwrap().contains("Live 5etools"));
+  }
+
+  #[test]
+  fn only_a_page_from_another_site_counts_as_cross_site() {
+    let headers = |origin: Option<&str>| {
+      let mut h = axum::http::HeaderMap::new();
+      h.insert(axum::http::header::HOST, "nas.local:5050".parse().unwrap());
+      if let Some(origin) = origin {
+        h.insert(axum::http::header::ORIGIN, origin.parse().unwrap());
+      }
+      h
+    };
+    assert!(!is_cross_site(&headers(None)));
+    assert!(!is_cross_site(&headers(Some("http://nas.local:5050"))));
+    assert!(is_cross_site(&headers(Some("http://nas.local:8080"))));
+    assert!(is_cross_site(&headers(Some("https://5e.example.com"))));
   }
 
   #[test]

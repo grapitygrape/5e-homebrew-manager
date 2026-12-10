@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createShop, listShops, openShop, saveShop } from '../shop-service.ts';
+import { createShop, deleteShop, listShops, openShop, saveShop } from '../shop-service.ts';
 import { setConfigProvider } from '../config.ts';
 import { resetDataSource } from '../datasource.ts';
 import { createFileConfigProvider } from '../file-config.ts';
@@ -57,6 +57,15 @@ describe('shop-service lists by kind', () => {
     const opened = await openShop('pack.json');
     expect(opened.shop.kind).toBe('creatures');
     expect(opened.rows[0]).toMatchObject({ found: true, kind: 'creature', cr: '1/4', creatureType: 'fey', quantity: 3 });
+  });
+
+  it('lets a locked list be edited but not emptied or deleted', async () => {
+    const goods = { ...emptyShop('Goods', 'items'), locked: true, items: [{ h: 'rope_phb', c: 1 }] };
+    await saveShop('goods.json', goods);
+    await saveShop('goods.json', { ...goods, items: [{ h: 'torch_phb', c: 2 }] });
+    await expect(saveShop('goods.json', { ...goods, items: [] })).rejects.toThrow(/locked/);
+    await expect(deleteShop('goods.json')).rejects.toThrow(/locked/);
+    expect((await openShop('goods.json')).shop.items).toEqual([{ h: 'torch_phb', c: 2 }]);
   });
 
   it('puts only items lists in the shop book, even when asked for others', async () => {

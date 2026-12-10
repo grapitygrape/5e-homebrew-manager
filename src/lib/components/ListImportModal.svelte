@@ -205,7 +205,7 @@
           </select>
         </label>
       {/if}
-      <div class="list-import-field">
+      <div class="list-import-field list-import-source">
         <span>Read from</span>
         <ListTargetTable
           targets={sources}
@@ -249,10 +249,14 @@
 
 <style>
   /* ── List import - Layout ───────────────────────────────────────────────── */
+  /* Fills the dialog; scrolls only if the preview and the picker can't both fit. */
   .list-import {
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: 0.75rem;
+    min-block-size: 0;
+    overflow-y: auto;
 
     p {
       margin: 0;
@@ -263,6 +267,11 @@
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
+  }
+
+  /* The source picker takes the height the rest doesn't need. */
+  .list-import-source {
+    flex: 1;
   }
 
   .list-import-new {

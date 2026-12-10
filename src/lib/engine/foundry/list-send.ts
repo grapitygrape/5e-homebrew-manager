@@ -1,6 +1,6 @@
 /**
  * engine/foundry/list-send.ts — the manager's side of sending a list to
- * Foundry: how the Send dialog groups targets, and what it asks before a send.
+ * Foundry: how the Send dialog arranges targets, and what it asks before a send.
  * The bridge plans the send itself (foundry-homebrew-bridge/scripts/lib/list-send.js).
  */
 import { BRIDGE_FEATURES, type ListSendMode, type ListSendPlan, type ListTarget, type ListTargetKind } from './types.ts';
@@ -48,44 +48,48 @@ const KIND_LABELS: Record<ListTargetKind, string> = {
 export const targetKindLabel = (kind: ListTargetKind): string => KIND_LABELS[kind] ?? kind;
 
 export type TargetSort = 'name' | 'kind' | 'folder';
-export type TargetGrouping = 'kind' | 'folder' | 'none';
 
 export interface TargetView {
   query: string;
+  /** Only targets of this kind; null for every kind. */
+  kind: ListTargetKind | null;
   sort: TargetSort;
   desc: boolean;
-  groupBy: TargetGrouping;
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
+/** True for a target that has every word of the search in its name, folder or kind. */
+function searchMatcher(query: string): (t: ListTarget) => boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return (t) => {
+    const hay = `${t.name} ${t.folder} ${targetKindLabel(t.kind)}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  };
+}
+
 /**
- * The target picker's rows: filtered by every word of the search (name,
- * folder or kind), sorted, then grouped. Kind groups keep the bridge's order
- * (sheets first, compendiums last); folder groups go A to Z, top level first.
+ * The target picker's kind column: every kind in the world, in the bridge's
+ * order (sheets first, compendiums last), with how many match the search.
  */
-export function arrangeTargets(targets: ListTarget[], view: TargetView): { label: string; targets: ListTarget[] }[] {
-  const words = view.query.toLowerCase().split(/\s+/).filter(Boolean);
-  const hay = (t: ListTarget) => `${t.name} ${t.folder} ${targetKindLabel(t.kind)}`.toLowerCase();
+export function targetKinds(targets: ListTarget[], query: string): { kind: ListTargetKind; label: string; count: number }[] {
+  const matches = searchMatcher(query);
+  const counts = new Map<ListTargetKind, number>();
+  for (const t of targets) counts.set(t.kind, (counts.get(t.kind) ?? 0) + (matches(t) ? 1 : 0));
+  return [...counts].map(([kind, count]) => ({ kind, label: GROUP_LABELS[kind] ?? kind, count }));
+}
+
+/**
+ * The target picker's rows: one kind (or all), filtered by the search and
+ * sorted, names naturally (Shop 9 before Shop 10) and breaking ties.
+ */
+export function arrangeTargets(targets: ListTarget[], view: TargetView): ListTarget[] {
+  const matches = searchMatcher(view.query);
   const keyOf = (t: ListTarget) => (view.sort === 'kind' ? targetKindLabel(t.kind) : view.sort === 'folder' ? t.folder : t.name);
   const dir = view.desc ? -1 : 1;
-  const rows = targets
-    .filter((t) => words.every((w) => hay(t).includes(w)))
+  return targets
+    .filter((t) => (!view.kind || t.kind === view.kind) && matches(t))
     .sort((a, b) => dir * (collator.compare(keyOf(a), keyOf(b)) || collator.compare(a.name, b.name)));
-  if (view.groupBy === 'none') return rows.length ? [{ label: '', targets: rows }] : [];
-
-  const groups = new Map<string, ListTarget[]>();
-  if (view.groupBy === 'kind') for (const t of targets) groups.set(t.kind, []);
-  for (const t of rows) {
-    const key = view.groupBy === 'kind' ? t.kind : t.folder;
-    groups.set(key, [...(groups.get(key) ?? []), t]);
-  }
-  const entries = [...groups].filter(([, list]) => list.length);
-  if (view.groupBy === 'folder') entries.sort(([a], [b]) => (!a ? -1 : !b ? 1 : collator.compare(a, b)));
-  return entries.map(([key, list]) => ({
-    label: view.groupBy === 'kind' ? (GROUP_LABELS[key as ListTargetKind] ?? key) : key || 'Top level',
-    targets: list,
-  }));
 }
 
 /** How many removals a folder or compendium confirm names before "and N more". */
