@@ -13,6 +13,7 @@
  *   shows as "Foundry only", never as missing from the Foundry copy.
  */
 import type { Entity } from '../types.ts';
+import { isObj } from '../../util.ts';
 import { getEntityKey, resolveCopy } from '../merge/copy.ts';
 import { TYPE_MAP } from './candidates.ts';
 import { sideRecord } from './pull.ts';
@@ -189,6 +190,10 @@ export function factsFromHomebrew(
       : undefined;
 
   const time = Array.isArray(e.time) ? e.time[0] : undefined;
+  // A feat has no activation of its own; like the bridge, read its first
+  // activity's, where side data leaves out what equals dnd5e's blank: 1 action.
+  const firstAct = kind === 'feat' && Array.isArray(e.foundryActivities) ? e.foundryActivities[0] : undefined;
+  const act: Obj | undefined = isObj(firstAct) ? (isObj(firstAct.activation) ? firstAct.activation : {}) : undefined;
   const durations: Obj[] = Array.isArray(e.duration) ? e.duration : [];
 
   const codes = (Array.isArray(e.property) ? e.property : [])
@@ -209,7 +214,12 @@ export function factsFromHomebrew(
     img: img === undefined ? undefined : PLACEHOLDER_IMGS.includes(img) ? '' : img,
     level,
     school: isSpell && e.school ? SCHOOLS[e.school as keyof typeof SCHOOLS] : undefined,
-    activation: isSpell && time ? `${time.unit}:${time.number}` : undefined,
+    activation:
+      isSpell && time
+        ? `${time.unit}:${time.number}`
+        : act
+          ? `${act.type ?? 'action'}:${act.value ?? 1}`
+          : undefined,
     range: isSpell ? readRange(e.range) : undefined,
     duration: isSpell ? readDuration(durations[0]) : undefined,
     // No duration stated means concentration is unstated, not "no".

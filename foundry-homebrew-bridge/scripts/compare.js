@@ -210,7 +210,7 @@ export async function runDehydrate({ uuid, system, tags: given }) {
   }
 
   return {
-    ...dehydrateCopy({ activities: obj.system?.activities, effects: obj.effects, blanks, tags }),
+    ...dehydrateCopy({ activities: obj.system?.activities, effects: obj.effects, blanks, tags, itemSystem: obj.system }),
     img: obj.img ?? '',
     system: picked,
     // Whole, for showing: the sparse form leaves out what equals dnd5e's defaults.

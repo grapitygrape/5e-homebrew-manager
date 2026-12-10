@@ -48,8 +48,8 @@ const longstrider = () =>
     LONGSTRIDER_EFFECT,
   ]);
 
-function run(activities: any, effects: any[] = [], tags: Record<string, string | null> = {}) {
-  return dehydrateCopy({ activities, effects, blanks: BLANKS, tags });
+function run(activities: any, effects: any[] = [], tags: Record<string, string | null> = {}, itemSystem?: any) {
+  return dehydrateCopy({ activities, effects, blanks: BLANKS, tags, itemSystem });
 }
 
 describe('sparse', () => {
@@ -66,19 +66,29 @@ describe('sparse', () => {
 });
 
 describe('dehydrateCopy', () => {
-  it('drops inherited blocks and housekeeping', () => {
-    const out = run({
-      act1: {
-        _id: 'act1',
-        type: 'save',
-        sort: 0,
-        flags: {},
-        activation: { type: 'action', override: false },
-        save: { ability: ['dex'] },
+  it('drops blocks the spell supplies, and housekeeping', () => {
+    const out = run(
+      {
+        act1: {
+          _id: 'act1',
+          type: 'save',
+          sort: 0,
+          flags: {},
+          activation: { type: 'action', override: false },
+          save: { ability: ['dex'] },
+        },
       },
-    });
+      [],
+      {},
+      { activation: { type: 'action', value: 1 } },
+    );
     expect(out.activities).toEqual([{ type: 'save', save: { ability: ['dex'] } }]);
     expect(out.blocked).toEqual([]);
+  });
+
+  it("keeps a feat activity's range, since a feat has none to inherit", () => {
+    const out = run([{ _id: 'a', type: 'cast', range: { units: 'self', override: false } }], [], {}, {});
+    expect(out.activities[0].range).toEqual({ units: 'self', override: false });
   });
 
   it('keeps only the chat flavor of a description, as a dotted key', () => {

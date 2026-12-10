@@ -16,7 +16,7 @@
 
 import { isPortableImg } from './vocab.js';
 
-/** Blocks of an activity that, with `override: false`, just repeat the item's. */
+/** Blocks of an activity that, with `override: false`, repeat the item's when the item has them. */
 const INHERITED_BLOCKS = ['activation', 'duration', 'range', 'target'];
 
 /** Consumption types whose `target` is another item's id (dnd5e ConsumptionTargetData). */
@@ -196,7 +196,7 @@ function dehydrateLink(link) {
  * @param {Set<string>} referenced ids another activity or rider points at
  * @param {{ activity: string, reason: string }[]} blocked
  */
-function dehydrateActivity(activity, blanks, tags, referenced, blocked) {
+function dehydrateActivity(activity, blanks, tags, referenced, blocked, itemSystem) {
   const name = activityName(activity);
   const blank = blanks[activity.type];
   if (!blank) blocked.push({ activity: name, reason: `dnd5e has no ${activity.type} activity here` });
@@ -206,8 +206,10 @@ function dehydrateActivity(activity, blanks, tags, referenced, blocked) {
   delete out._id;
   delete out.sort;
   if (!out.flags || !Object.keys(out.flags).length) delete out.flags;
+  // Only a block the item has is inherited (dnd5e's canOverride): a spell's
+  // activation, a weapon's range. A feat has none, so its activities keep theirs.
   for (const key of INHERITED_BLOCKS) {
-    if (activity[key]?.override === false) delete out[key];
+    if (activity[key]?.override === false && isPlainObject(itemSystem?.[key])) delete out[key];
   }
   // `description.value` is the world's prose, and the schema types
   // `description` as a string, so only the chat flavor goes, as a dotted key.
@@ -320,10 +322,12 @@ export function withItemBlocks(activities, itemSystem) {
  *   effects: any[],
  *   blanks: Record<string, object>,
  *   tags: Record<string, string | null>,
- * }} input `blanks` by activity type; `tags` by UUID, null when no 5etools source
+ *   itemSystem?: Record<string, any>,
+ * }} input `blanks` by activity type; `tags` by UUID, null when no 5etools source;
+ *   `itemSystem` the item's `system`, whose blocks an activity may inherit
  * @returns {{ activities: any[], effects: any[], blocked: { activity: string, reason: string }[], droppedImages: number }}
  */
-export function dehydrateCopy({ activities, effects, blanks, tags }) {
+export function dehydrateCopy({ activities, effects, blanks, tags, itemSystem }) {
   const acts = toList(activities);
 
   // Ids that something points at, which then need a foundryId to be found by.
@@ -352,7 +356,7 @@ export function dehydrateCopy({ activities, effects, blanks, tags }) {
     return out;
   };
   return {
-    activities: acts.map((a) => portable(dehydrateActivity(a, blanks ?? {}, tags ?? {}, referenced, blocked))),
+    activities: acts.map((a) => portable(dehydrateActivity(a, blanks ?? {}, tags ?? {}, referenced, blocked, itemSystem))),
     effects: list(effects)
       .filter((e) => applied.has(e._id))
       .map((e) => portable(dehydrateEffect(e))),
