@@ -1,0 +1,177 @@
+/**
+ * CompareSession — one homebrew entry set beside its Foundry copies, and the
+ * picks to merge back into it. The Parser's Foundry tab renders this; the
+ * pure rules live in engine/foundry (facts.ts, pull.ts).
+ *
+ * Foundry → file only. A pull changes the editor text through the controller
+ * as one undoable change; saving stays a separate step.
+ */
+import { dehydrateCopy, findCopies } from '#lib/api/foundry.ts';
+import { buildCandidates } from '#lib/engine/foundry/candidates.ts';
+import { compareFacts, factsFromHomebrew, groupCopies } from '#lib/engine/foundry/facts.ts';
+import { isPortableImg, pullIntoEntity, type Picks } from '#lib/engine/foundry/pull.ts';
+import {
+  BRIDGE_FEATURES,
+  type BridgeClientInfo,
+  type CopyGroup,
+  type CopyMatch,
+  type FactRow,
+  type SystemPath,
+  type TakeKey,
+} from '#lib/engine/foundry/types.ts';
+import type { ParsedNode } from '#lib/engine/audit/homebrew-parse.ts';
+import type { ParserController } from './parser-controller.svelte.ts';
+import { foundry } from './foundry.svelte.ts';
+import { PendingAction } from './pending-action.svelte.ts';
+
+export interface CompareDeps {
+  ctl: Pick<ParserController, 'docRecord' | 'replaceEntity'>;
+  find?: typeof findCopies;
+  dehydrate?: typeof dehydrateCopy;
+  /** The connected worlds; the shared bridge status unless a test says otherwise. */
+  clients?: () => BridgeClientInfo[];
+}
+
+const SYSTEM_PREFIX = 'system:';
+
+const emptyPicks = (): Picks => ({ img: false, activities: false, system: [] });
+
+export class CompareSession {
+  node = $state.raw<ParsedNode | null>(null);
+  copies = $state.raw<CopyMatch[]>([]);
+  groups = $state.raw<CopyGroup[]>([]);
+  selected = $state.raw<CopyMatch | null>(null);
+  rows = $state.raw<FactRow[]>([]);
+  picks = $state<Picks>(emptyPicks());
+  note = $state('');
+
+  #deps: CompareDeps;
+  #action = new PendingAction();
+  #picked = $state<string | null>(null);
+
+  constructor(deps: CompareDeps) {
+    this.#deps = deps;
+  }
+
+  get busy(): boolean {
+    return this.#action.busy;
+  }
+
+  get error(): string {
+    return this.#action.error;
+  }
+
+  /** Connected worlds whose bridge can compare. */
+  get worlds(): BridgeClientInfo[] {
+    const clients = this.#deps.clients?.() ?? foundry.status.clients;
+    return clients.filter((c) => c.features.includes(BRIDGE_FEATURES.compare));
+  }
+
+  /** The picked world, else the only one; null while there are several. */
+  get clientId(): string | null {
+    const worlds = this.worlds;
+    if (this.#picked && worlds.some((w) => w.clientId === this.#picked)) return this.#picked;
+    return worlds.length === 1 ? worlds[0].clientId : null;
+  }
+
+  set clientId(id: string | null) {
+    this.#picked = id;
+  }
+
+  find = (node: ParsedNode): Promise<void> => {
+    this.#reset();
+    this.node = node;
+    return this.#action.run(async () => {
+      const clientId = this.clientId;
+      if (!clientId) throw new Error('Pick a world first.');
+      const doc = this.#deps.ctl.docRecord;
+      if (!doc) throw new Error('Open a file first.');
+      const id = `${node.type}:${node.entityIdx}`;
+      const candidate = buildCandidates(doc).find((c) => c.id === id);
+      if (!candidate)
+        throw new Error(`Comparing with Foundry isn't supported for ${node.type} entries.`);
+      const copies = await (this.#deps.find ?? findCopies)(clientId, candidate);
+      this.copies = copies;
+      this.groups = groupCopies(copies);
+    }).then(() => {});
+  };
+
+  select(uuid: string): void {
+    const copy = this.copies.find((c) => c.uuid === uuid);
+    const node = this.node;
+    const doc = this.#deps.ctl.docRecord;
+    if (!copy || !node || !doc) return;
+    this.selected = copy;
+    this.picks = emptyPicks();
+    this.note = '';
+    this.rows = compareFacts(
+      factsFromHomebrew(node.entity as never, node.type, doc),
+      copy.facts,
+      node.type,
+    );
+  }
+
+  toggle(take: TakeKey): void {
+    if (!this.canTake(take).ok) return;
+    if (take === 'img') this.picks.img = !this.picks.img;
+    else if (take === 'activities') this.picks.activities = !this.picks.activities;
+    else {
+      const path = take.slice(SYSTEM_PREFIX.length) as SystemPath;
+      const at = this.picks.system.indexOf(path);
+      if (at >= 0) this.picks.system.splice(at, 1);
+      else this.picks.system.push(path);
+    }
+  }
+
+  canTake(take: TakeKey): { ok: boolean; why?: string } {
+    const copy = this.selected;
+    if (!copy) return { ok: false, why: 'Pick a copy first.' };
+    const rows = this.rows.filter((r) => r.take === take);
+    if (!rows.length || rows.every((r) => r.status === 'same'))
+      return { ok: false, why: 'Nothing differs here.' };
+    if (take === 'img' && !isPortableImg(copy.img))
+      return {
+        ok: false,
+        why: `Art at "${copy.img}" can't be taken: only icons/ and systems/dnd5e/ paths exist in every install.`,
+      };
+    if (take === 'activities' && !copy.facts.activities?.length)
+      return { ok: false, why: 'This copy has no activities.' };
+    return { ok: true };
+  }
+
+  pull = (): Promise<void> =>
+    this.#action
+      .run(async () => {
+        const { node, selected: copy, clientId } = this;
+        const ctl = this.#deps.ctl;
+        if (!node || !copy) throw new Error('Pick a copy first.');
+        if (!clientId) throw new Error('Pick a world first.');
+        const picks: Picks = { ...this.picks, system: [...this.picks.system] };
+        if (!picks.img && !picks.activities && !picks.system.length) {
+          this.note = 'Nothing picked.';
+          return;
+        }
+        const dehydrated = await (this.#deps.dehydrate ?? dehydrateCopy)(
+          clientId,
+          copy.uuid,
+          picks.system,
+        );
+        const { entity, changed } = pullIntoEntity(node.entity as never, dehydrated, picks);
+        if (!changed.length) {
+          this.note = 'Nothing changed.';
+          return;
+        }
+        await ctl.replaceEntity(node, entity as never);
+        this.note = `Merged ${changed.join(', ')} into ${node.entity.name}. Save to keep it.`;
+      })
+      .then(() => {});
+
+  #reset(): void {
+    this.copies = [];
+    this.groups = [];
+    this.selected = null;
+    this.rows = [];
+    this.picks = emptyPicks();
+    this.note = '';
+  }
+}
