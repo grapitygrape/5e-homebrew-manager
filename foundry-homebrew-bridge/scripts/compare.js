@@ -192,6 +192,7 @@ export async function runDehydrate({ uuid, system, tags: given }) {
 
   const tags = {};
   const names = {};
+  const refImgs = {};
   const srd = {};
   for (const { uuid: refUuid } of activityRefs(obj.system?.activities)) {
     if (refUuid in tags) continue;
@@ -199,6 +200,7 @@ export async function runDehydrate({ uuid, system, tags: given }) {
     const sent = given?.[refUuid];
     tags[refUuid] = typeof sent === 'string' && TAG.test(sent) ? sent : tagFor(ref);
     if (ref?.name) names[refUuid] = ref.name;
+    if (ref?.img) refImgs[refUuid] = ref.img;
     const asSrd = tags[refUuid] ? null : srdRef(ref);
     if (asSrd) srd[refUuid] = asSrd;
   }
@@ -210,7 +212,7 @@ export async function runDehydrate({ uuid, system, tags: given }) {
   }
 
   return {
-    ...dehydrateCopy({ activities: obj.system?.activities, effects: obj.effects, blanks, tags, itemSystem: obj.system }),
+    ...dehydrateCopy({ activities: obj.system?.activities, effects: obj.effects, blanks, tags, itemSystem: obj.system, refImgs }),
     img: obj.img ?? '',
     system: picked,
     // Whole, for showing: the sparse form leaves out what equals dnd5e's defaults.
