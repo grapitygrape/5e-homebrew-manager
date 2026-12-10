@@ -71,12 +71,15 @@ export const PLACEHOLDER_IMGS = Object.freeze([
 ]);
 
 /**
- * Only core and dnd5e art exists in every install; the rest is one world's.
+ * Only core and dnd5e art, or art on the web, exists in every install; the
+ * rest is one world's.
  * @param {string} path
  * @returns {boolean}
  */
 export function isPortableImg(path) {
-  return path.startsWith('icons/') || path.startsWith('systems/dnd5e/');
+  return (
+    path.startsWith('icons/') || path.startsWith('systems/dnd5e/') || /^https?:\/\//i.test(path)
+  );
 }
 
 /**
