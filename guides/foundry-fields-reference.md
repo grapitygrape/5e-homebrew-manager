@@ -85,7 +85,7 @@ The pattern is `@tag[Name|Source]`, with the tag in lower case and then letters,
 
 These are the only two places a tag is read. A UUID anywhere else, such as a transform profile or an item rider, can't travel in a file. Nor can a consumption target that names another item (`itemUses` or `material` with a `target`), because the `target` is that item's id on one sheet.
 
-When you merge from a Foundry copy, the module writes the tag for you if the document it points at came from a 5etools import (it has a source recorded by Plutonium). `@creature` is for actors, `@spell` for spells and `@item` for other items. If a document has no 5etools source, **Merge refuses to take the activities** and shows the activity's name and why, such as "summons a world actor". Nothing is written. Swap the reference in Foundry for the imported document, or write that activity by hand.
+When you merge from a Foundry copy, the module writes the tag for you if the document it points at came from a 5etools import (it has a source recorded by Plutonium). `@creature` is for actors, `@spell` for spells and `@item` for other items. If a document has no 5etools source, **Merge refuses to take the activities** and shows the activity's name and why, such as "points at an actor with no 5etools source". Nothing is written. Swap the reference in Foundry for the imported document, or write that activity by hand.
 
 ---
 
@@ -310,6 +310,6 @@ Only the paths that differ are overridden. The rest of the item comes from the e
 3. **Find copies.** Pick the copy that has your changes. Each fact gets a row: same, differs, only in the text, only in Foundry, and so on.
 4. Tick what to take: the art, the activities, or any of the four `foundrySystem` paths above.
 5. **Merge into entry.** The entry's text changes in the editor as one undoable change, and Validate runs. If something can't be taken (art outside `icons/` and `systems/dnd5e/`, or an activity that points at a world-only document), the pane says why and writes nothing for it.
-6. Review the changes and **Save**. Saving is a separate step.
+6. Review the changes and **Save**. Saving is a separate step. Merge rewrites the whole entry in the editor's layout, so the diff can show more lines than the ones that merged.
 
 Merge only goes from Foundry to the file. It never writes to Foundry, and it never brings back prose: the description stays whatever the entry says.
