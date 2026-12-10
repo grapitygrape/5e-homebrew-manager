@@ -2,7 +2,11 @@
  * The bridge's dehydrate rules ship inside the Foundry module; this imports the
  * module's own file, as foundry-doc-facts.test.ts does, so one copy is covered.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
+import { loadSchemaDir, localSource, ROOT } from '../../../../scripts/lib/config.ts';
+import { createSchemaValidator } from '../audit/schema-validate.ts';
 import { sparse, activityRefs, dehydrateCopy } from '../../../../foundry-homebrew-bridge/scripts/lib/dehydrate.js';
 
 const BLANKS: Record<string, any> = {
@@ -138,6 +142,86 @@ describe('dehydrateCopy', () => {
     const out = run([{ _id: 'e', type: 'enchant', name: 'Ench', effects: [{ _id: 'eff1', riders: { item: ['Item.zzz'] } }] }]);
     expect(out.blocked).toHaveLength(1);
     expect(out.blocked[0].reason).toContain('effects.0.riders.item.0');
+  });
+});
+
+describe('array elements', () => {
+  const uuid = 'Compendium.brew.monsters.Actor.x';
+  const summon = () =>
+    run(
+      [
+        {
+          _id: 's',
+          type: 'summon',
+          name: 'Call Bird',
+          profiles: [
+            { _id: 'p1', name: '', count: '1', cr: '', types: [], sizes: [], level: { min: null, max: null }, uuid },
+          ],
+        },
+      ],
+      [],
+      { [uuid]: '@creature[Clockwork Bird|MyHomebrew]' },
+    );
+
+  it('drops ids and empty values from a summon profile', () => {
+    expect(summon().activities[0].profiles).toEqual([{ count: '1', uuid: '@creature[Clockwork Bird|MyHomebrew]' }]);
+  });
+
+  it('drops empty values from a damage part, keeping the primitives arrays', () => {
+    const part = {
+      number: 2,
+      denomination: 6,
+      bonus: '',
+      types: ['fire'],
+      custom: { enabled: false, formula: '' },
+      scaling: { mode: 'whole', number: 1, formula: '' },
+    };
+    const out = run([{ _id: 'a', type: 'save', save: { ability: ['dex'] }, damage: { parts: [part] } }]);
+    expect(out.activities[0].damage.parts).toEqual([
+      { number: 2, denomination: 6, types: ['fire'], custom: { enabled: false }, scaling: { mode: 'whole', number: 1 } },
+    ]);
+    expect(out.activities[0].save.ability).toEqual(['dex']);
+  });
+
+  it('keeps an element that comes out empty', () => {
+    const out = run([{ _id: 's', type: 'summon', profiles: [{ _id: 'p1', name: '', types: [] }] }]);
+    expect(out.activities[0].profiles).toEqual([{}]);
+  });
+
+  it('keeps false and 0 values', () => {
+    const out = run([{ _id: 's', type: 'summon', profiles: [{ _id: 'p1', count: 0, flag: false }] }]);
+    expect(out.activities[0].profiles).toEqual([{ count: 0, flag: false }]);
+  });
+
+  it('leaves effect links and rider links as they were', () => {
+    const out = run([
+      { _id: 'act1', type: 'enchant', effects: [{ _id: 'eff1', riders: { activity: ['act2'] } }] },
+      { _id: 'act2', type: 'save' },
+    ]);
+    expect(out.activities[0].effects).toEqual([{ foundryId: 'eff1', riders: { activity: [{ foundryId: 'act2' }] } }]);
+  });
+
+  // Skipped, like `npm run audit -- --if-configured`, with no local schemas.
+  const schemaDir = localSource('schema');
+  it.skipIf(!('dir' in schemaDir))('a summon spell validates against the brew schema', () => {
+    const { schemas } = loadSchemaDir('dir' in schemaDir ? schemaDir.dir : '');
+    const validator = createSchemaValidator(schemas);
+    const guide = fs.readFileSync(path.join(ROOT, 'guides', 'foundry-fields-reference.md'), 'utf8');
+    const spell = [...guide.matchAll(/```json\r?\n([\s\S]*?)```/g)]
+      .map((m) => JSON.parse(m[1]))
+      .find((e) => 'school' in e);
+    const entry = { ...spell, foundryActivities: summon().activities };
+    delete entry.foundryEffects;
+    const doc = {
+      _meta: {
+        sources: [{ json: 'MyHomebrew', abbreviation: 'MHB', full: 'My Homebrew', version: '1.0.0' }],
+        dateAdded: 1768435200,
+        dateLastModified: 1768435200,
+        edition: 'classic',
+      },
+      spell: [entry],
+    };
+    expect(validator.validate(doc, 'brew').map((i) => `${i.pointer}: ${i.message}`)).toEqual([]);
   });
 });
 
