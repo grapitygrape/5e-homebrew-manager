@@ -1,8 +1,10 @@
 <!--
-  OutlinePane — the Parser's right-hand pane, two tabs:
+  OutlinePane — the Parser's right-hand pane, three tabs:
   - Outline (Preview for a bare entry): the Conversion wizard button, search,
     and the tree grouped by type. Rows that use `_copy`/`_versions` carry an
     icon whose tooltip says what they build from.
+  - Preview (brew files): the object under the editor cursor, rendered
+    (ObjectPreviewPane).
   - Validate: Copy fixes, then ChecksPanel (homebrew repo checks, Submission)
     around the schema and link issues of every flagged object (click to jump
     to the spot in the editor).
@@ -32,10 +34,11 @@
   import EntityLabel from './EntityLabel.svelte';
   import IssueItem from './IssueItem.svelte';
   import PreviewPane from './PreviewPane.svelte';
+  import ObjectPreviewPane from './ObjectPreviewPane.svelte';
 
   let { ctl }: { ctl: ParserController } = $props();
 
-  let tab = $state<'nav' | 'validate'>('nav');
+  let tab = $state<'nav' | 'preview' | 'validate'>('nav');
   let filter = $state('');
   let expanded = $state(new Set<string>());
   let collapsed = $state(new Set<string>());
@@ -138,6 +141,16 @@
       onclick={() => (tab = 'nav')}
       >{ctl.isEntry ? 'Preview' : 'Outline'}</button
     >
+    {#if !ctl.isEntry}
+      <button
+        class="tab"
+        class:on={tab === 'preview'}
+        role="tab"
+        aria-selected={tab === 'preview'}
+        title="The object under the editor cursor, as the site, Obsidian or Discord would show it"
+        onclick={() => (tab = 'preview')}>Preview</button
+      >
+    {/if}
     <button
       class="tab"
       class:on={tab === 'validate'}
@@ -177,7 +190,7 @@
           />
         {/if}
       </div>
-    {:else if ctl.parsed && !ctl.parseError && !ctl.isEntry}
+    {:else if tab === 'validate' && ctl.parsed && !ctl.parseError && !ctl.isEntry}
       <div class="outline-tools">
         <Button
           class="outline-tool-button"
@@ -211,6 +224,8 @@
         <EmptyState>
           Paste a homebrew file on the left to see an outline here.
         </EmptyState>
+      {:else if tab === 'preview'}
+        <ObjectPreviewPane {ctl} />
       {:else if tab === 'validate'}
         <ChecksPanel raw={ctl.docText} file={ctl.fileParam || ctl.repoFile}>
           {@render objectIssues()}

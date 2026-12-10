@@ -13,6 +13,7 @@ import ChecksPanel from '#lib/components/checks/ChecksPanel.svelte';
 import ParserToolbar from './ParserToolbar.svelte';
 import OutlinePane from './OutlinePane.svelte';
 import RepoEditWarning from './RepoEditWarning.svelte';
+import ObjectPreviewPane from './ObjectPreviewPane.svelte';
 import { actionTag, hasAction } from '#lib/__tests__/actions.ts';
 
 function parsedController(): ParserController {
@@ -180,14 +181,14 @@ describe('OutlinePane', () => {
     expect(body).toMatch(/Validate\s*<span[^>]*tab-count[^>]*>\s*2\s*</);
   });
 
-  it('has Outline and Validate tabs, with the wizard above the search', () => {
+  it('has Outline, Preview and Validate tabs, with the wizard above the search', () => {
     const body = render(OutlinePane, {
       props: { ctl: parsedController() },
     }).body.replace(/<!--[\s\S]*?-->/g, '');
     const tabs = [...body.matchAll(/role="tab"[^>]*>([^<]*)/g)].map((m) =>
       m[1].trim(),
     );
-    expect(tabs).toEqual(['Outline', 'Validate']);
+    expect(tabs).toEqual(['Outline', 'Preview', 'Validate']);
     const wizard = actionTag(body, 'conversion-wizard');
     expect(wizard).not.toBe('');
     expect(body.indexOf(wizard)).toBeLessThan(
@@ -232,5 +233,24 @@ describe('OutlinePane', () => {
     const body = render(OutlinePane, { props: { ctl } }).body;
     expect(body).toContain('Invalid JSON');
     expect(body).not.toContain('Alpha Bolt');
+  });
+});
+
+describe('ObjectPreviewPane', () => {
+  it('renders the object under the cursor, a spell as its card', () => {
+    const ctl = parsedController();
+    ctl.activeKey = 'spell:0';
+    const body = render(ObjectPreviewPane, { props: { ctl } }).body;
+    expect(body).toContain('class="spell spell-card"');
+    expect(body).toContain('data-name="Alpha Bolt"');
+    for (const tab of ['Card', 'Markdown', 'Discord', 'Text', '2024', '2014'])
+      expect(body).toMatch(new RegExp(`>${tab}</button`));
+  });
+
+  it('asks for a cursor when no object is under it', () => {
+    const body = render(ObjectPreviewPane, {
+      props: { ctl: parsedController() },
+    }).body;
+    expect(body).toContain('Put the cursor inside an object');
   });
 });

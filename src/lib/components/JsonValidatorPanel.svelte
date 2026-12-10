@@ -1,14 +1,12 @@
 <!--
   JsonValidatorPanel — paste-to-validate + live converted preview panel shared
   by /guides and /reference. Runs purely client-side via engine.validateEntity
-  and engine.translateEntity.
+  and engine/preview (spells from 5etools-rebuild, the rest engine.translateEntity).
 -->
 <script lang="ts">
   import type { EntitySchema } from '#lib/engine/audit/index.ts';
-  import { errorText, escapeHtml } from '#lib/util.ts';
   import {
     buildValidationResult,
-    renderEntityPreview,
     sampleValidatorJson,
     validationSummaryText,
     type ValidatorResult,
@@ -17,6 +15,7 @@
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
+  import EntityPreview from '#lib/components/preview/EntityPreview.svelte';
 
   let {
     schema,
@@ -29,19 +28,6 @@
   } = $props();
 
   const result = $derived.by(() => buildValidationResult(input, schema));
-
-  const previewHtml = $derived.by((): string => {
-    if (result.kind !== 'done' || !schema) return '';
-    try {
-      return renderEntityPreview(
-        schema.arrayProp ?? schema.entityType,
-        result.first,
-        schema.entityType,
-      );
-    } catch (e) {
-      return `<div class="status-text-error">Preview error: ${escapeHtml(errorText(e))}</div>`;
-    }
-  });
 
   function summaryText(r: Extract<ValidatorResult, { kind: 'done' }>): string {
     return validationSummaryText(r, schema?.label ?? 'entity');
@@ -104,7 +90,13 @@
   <div class="col">
     <div class="col-head">Converted preview</div>
     <div class="preview">
-      {#if previewHtml}{@html previewHtml}{:else}<EmptyState>
+      {#if result.kind === 'done' && schema && result.first}
+        <EntityPreview
+          type={schema.arrayProp ?? schema.entityType}
+          entityType={schema.entityType}
+          entity={result.first}
+        />
+      {:else}<EmptyState>
           A live preview of the converted content appears here.
         </EmptyState>{/if}
     </div>
