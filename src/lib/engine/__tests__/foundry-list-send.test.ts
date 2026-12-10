@@ -12,6 +12,9 @@ import {
   listTargetKind,
   matchEntry,
   planListSend,
+  priceInGp,
+  readTargetDocs,
+  withoutServices,
 } from '../../../../foundry-homebrew-bridge/scripts/lib/list-send.js';
 import type { ListSendPlan, ListTargetKind } from '../foundry/types.ts';
 import type { ListEntry, ListKind } from '../shop-list.ts';
@@ -262,5 +265,65 @@ describe('buildListTargets', () => {
     const aria = buildListTargets(world, 'items').find((t) => t.name === 'Aria');
     expect(aria).toMatchObject({ blocked: false });
     expect(aria).not.toHaveProperty('reason');
+  });
+});
+
+const CURRENCIES = { pp: { conversion: 0.1 }, gp: { conversion: 1 }, sp: { conversion: 10 }, cp: { conversion: 100 } };
+
+describe('priceInGp', () => {
+  it("converts by the currency's rate", () => {
+    expect(priceInGp({ value: 5, denomination: 'sp' }, CURRENCIES)).toBe(0.5);
+    expect(priceInGp({ value: 2, denomination: 'pp' }, CURRENCIES)).toBe(20);
+    expect(priceInGp({ value: 3 }, CURRENCIES)).toBe(3);
+  });
+});
+
+describe('readTargetDocs', () => {
+  const raw = [
+    {
+      id: 'rope',
+      name: 'Rope',
+      type: 'loot',
+      flags: { plutonium: { page: 'items.html', hash: 'rope_xphb' } },
+      system: { quantity: 2, price: { value: 10, denomination: 'sp' }, source: { book: 'XPHB' } },
+    },
+    { _id: 'torch', name: 'Torch', type: 'consumable', system: { quantity: 5, container: 'pack' } },
+    { id: 'fireball', name: 'Fireball', type: 'spell', system: {} },
+    { id: 'bag', name: 'Bag', type: 'container', system: { source: 'PHB' } },
+  ];
+
+  it('reads flags, quantity, price in gp and source', () => {
+    const rope = readTargetDocs(raw, { kind: 'items', currencies: CURRENCIES }).find((d) => d.name === 'Rope');
+    expect(rope).toEqual({
+      id: 'rope',
+      name: 'Rope',
+      source: 'XPHB',
+      page: 'items.html',
+      hash: 'rope_xphb',
+      type: 'loot',
+      quantity: 2,
+      price: 1,
+      container: null,
+    });
+  });
+
+  it('leaves out what sits in another container, and spells from an items list', () => {
+    const names = readTargetDocs(raw, { kind: 'items', currencies: CURRENCIES }).map((d) => d.name);
+    expect(names.sort()).toEqual(['Bag', 'Rope']);
+  });
+
+  it("reads only a container's own contents", () => {
+    const names = readTargetDocs(raw, { kind: 'items', container: 'pack', currencies: CURRENCIES }).map((d) => d.name);
+    expect(names).toEqual(['Torch']);
+  });
+});
+
+describe('withoutServices', () => {
+  it("sends a merchant's spellcasting as a scroll for now, and says so", () => {
+    const entry: ListEntry = { h: 'fireball_xphb', c: 1, page: 'spells.html', as: 'spell' };
+    const plan = planListSend([entry], [], { kind: 'items', mode: 'add', targetKind: 'merchant' });
+    const [add] = withoutServices(plan).add;
+    expect(add.as).toBe('scroll');
+    expect(add.note).toMatch(/scroll/);
   });
 });

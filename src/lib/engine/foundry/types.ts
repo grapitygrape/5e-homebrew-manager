@@ -64,6 +64,8 @@ export const BRIDGE_FEATURES = {
   name: 'name',
   /** Says where a list from the Lists page could go (module 1.5.0). */
   listTargets: 'listTargets',
+  /** Sends an items list, or with dryRun says what sending would do (module 1.6.0). */
+  listSend: 'listSend',
 } as const;
 
 /** Which Foundry document collection a homebrew type maps onto. */

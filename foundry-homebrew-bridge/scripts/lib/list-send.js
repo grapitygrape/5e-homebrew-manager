@@ -22,6 +22,7 @@ import { sourceLabelMatches } from './sources.js';
  *   A target's document reduced to what matching needs. `page` and `hash` are
  *   Plutonium's flags (`flags.plutonium`); `type` is the Foundry subtype, or
  *   'text' for a text table result; `price` is in gp.
+ * @typedef {import('../../../src/lib/engine/foundry/types.ts').ListSendPlan} ListSendPlan
  */
 
 const ITEMS_PAGE = 'items.html';
@@ -237,4 +238,75 @@ export function buildListTargets(candidates, kind) {
         a.name.localeCompare(b.name) ||
         a.folder.localeCompare(b.folder),
     );
+}
+
+/**
+ * A dnd5e price in gp. `currencies` is `CONFIG.DND5E.currencies`, where
+ * `conversion` is how many of a coin make one gp.
+ * @param {{ value?: number|null, denomination?: string }|undefined} price
+ * @param {Record<string, { conversion: number }>} currencies
+ * @returns {number|null}
+ */
+export function priceInGp(price, currencies) {
+  if (price?.value === null || price?.value === undefined) return null;
+  const value = Number(price.value);
+  if (!Number.isFinite(value)) return null;
+  const rate = currencies?.[price.denomination || 'gp']?.conversion || 1;
+  return value / rate;
+}
+
+/**
+ * A target's documents (or compendium index entries) in the planner's shape.
+ * Only what sits directly in the target counts: on an actor, what isn't in a
+ * container; in a container, its own contents. An items list never compares
+ * with spells, so a spellbook spell can't stand in for its scroll.
+ * @param {object[]} raw Foundry documents or index entries
+ * @param {{ kind: ListKind, container?: string|null, currencies: Record<string, { conversion: number }> }} options
+ * @returns {(TargetDoc & { container: string|null })[]}
+ */
+export function readTargetDocs(raw, { kind, container = null, currencies }) {
+  return raw
+    .filter((data) => (data.system?.container ?? null) === container)
+    .filter((data) => kind !== 'items' || data.type !== 'spell')
+    .map((data) => {
+      const flags = data.flags?.plutonium ?? {};
+      const source = data.system?.source;
+      return {
+        id: data.id ?? data._id,
+        name: data.name ?? '',
+        source: typeof source === 'string' ? source : (source?.book ?? ''),
+        page: flags.page ?? null,
+        hash: flags.hash ?? null,
+        type: data.type ?? '',
+        quantity: data.system?.quantity ?? null,
+        price: priceInGp(data.system?.price, currencies),
+        container: data.system?.container ?? null,
+      };
+    });
+}
+
+/**
+ * Which Plutonium page imports a planned add, and whether as a scroll.
+ * @param {ListSendPlan['add'][number]} add
+ */
+export function importStep(add) {
+  if (add.as === 'scroll' || add.as === 'service') return { page: SPELLS_PAGE, isSpellScroll: true };
+  return { page: /** @type {HashEntry} */ (add.entry).page || ITEMS_PAGE, isSpellScroll: false };
+}
+
+/**
+ * The bridge can't make spellcasting services yet, so a merchant gets the
+ * scroll, and the plan says so.
+ * @param {ListSendPlan} plan
+ * @returns {ListSendPlan}
+ */
+export function withoutServices(plan) {
+  return {
+    ...plan,
+    add: plan.add.map((add) =>
+      add.as === 'service'
+        ? { ...add, as: 'scroll', note: "Sells as a scroll for now: the bridge can't sell spellcasting yet." }
+        : add,
+    ),
+  };
 }
