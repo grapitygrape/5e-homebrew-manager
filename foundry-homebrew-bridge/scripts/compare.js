@@ -156,10 +156,25 @@ function tagFor(ref) {
 }
 
 /**
- * @param {{ uuid: string, system: string[] }} command
+ * A document dnd5e ships, which has no 5etools source but which 5etools knows
+ * by its SRD name; the app looks it up and sends the tag back. Null otherwise.
+ */
+function srdRef(ref) {
+  const meta = ref?.compendium?.metadata;
+  if (meta?.packageType !== 'system' || meta.packageName !== 'dnd5e') return null;
+  const kind = ref.documentName === 'Actor' ? 'creature' : ref.type === 'spell' ? 'spell' : null;
+  return kind ? { name: ref.name, kind, rules: String(ref.system?.source?.rules ?? '') } : null;
+}
+
+/** A tag the app sent for a reference, as Plutonium reads one. */
+const TAG = /^@(spell|creature)\[[^|\]]+\|[^\]]+\]$/;
+
+/**
+ * @param {{ uuid: string, system: string[], tags?: Record<string, string> }} command
+ *   `tags`: 5etools tags by uuid the app found for this copy's `srd` refs
  * @returns {Promise<object>} DehydratedCopy
  */
-export async function runDehydrate({ uuid, system }) {
+export async function runDehydrate({ uuid, system, tags: given }) {
   const doc = await fromUuid(String(uuid ?? ''));
   if (!doc) throw new Error(game.i18n.format('HM-BRIDGE.err-no-doc', { uuid }));
   const obj = doc.toObject();
@@ -177,11 +192,15 @@ export async function runDehydrate({ uuid, system }) {
 
   const tags = {};
   const names = {};
+  const srd = {};
   for (const { uuid: refUuid } of activityRefs(obj.system?.activities)) {
     if (refUuid in tags) continue;
     const ref = await fromUuid(refUuid).catch(() => null);
-    tags[refUuid] = tagFor(ref);
+    const sent = given?.[refUuid];
+    tags[refUuid] = typeof sent === 'string' && TAG.test(sent) ? sent : tagFor(ref);
     if (ref?.name) names[refUuid] = ref.name;
+    const asSrd = tags[refUuid] ? null : srdRef(ref);
+    if (asSrd) srd[refUuid] = asSrd;
   }
 
   const picked = {};
@@ -196,5 +215,6 @@ export async function runDehydrate({ uuid, system }) {
     system: picked,
     // Whole, for showing: the sparse form leaves out what equals dnd5e's defaults.
     raw: { activities: withItemBlocks(obj.system?.activities, obj.system), effects: obj.effects ?? [], names },
+    srd,
   };
 }

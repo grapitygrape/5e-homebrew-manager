@@ -49,6 +49,7 @@
 import type { NeptuniumSettings } from './neptunium-settings.ts';
 import type { ListEntry, ListKind } from '../shop-list.ts';
 import type { Obj } from '../../util.ts';
+import type { SrdRef } from './srd.ts';
 
 export type { Obj } from '../../util.ts';
 
@@ -618,6 +619,8 @@ export interface DehydratedCopy {
    * documents they point at by uuid (from module 1.12.1); absent before module 1.12.0.
    */
   raw?: { activities: Obj[]; effects: Obj[]; names?: Record<string, string> };
+  /** dnd5e's own spells and creatures the activities use, by uuid, for a 5etools lookup; from module 1.12.1. */
+  srd?: Record<string, SrdRef>;
 }
 
 /** What taking a row from Foundry would write into the entry. */

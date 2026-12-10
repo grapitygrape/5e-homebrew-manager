@@ -85,6 +85,7 @@ function setup(opts: {
   doc?: Record<string, unknown>;
   find?: (clientId: string, candidate: { name: string }) => Promise<CopyMatch[]>;
   failures?: CopyFailure[];
+  srdTags?: Record<string, string>;
 } = {}) {
   const d = structuredClone(opts.doc ?? doc) as Record<string, Record<string, unknown>[]>;
   // Like the controller: the merged entry is in docRecord once it returns.
@@ -95,8 +96,9 @@ function setup(opts: {
     copies: opts.find ? await opts.find(c, cand) : (opts.copies ?? []),
     failures: opts.failures ?? [],
   }));
-  const dehydrate = vi.fn(async (_c: string, uuid: string) => {
-    const d = opts.dehydrate?.[uuid];
+  // A dehydrate sent tags is keyed `uuid|tag,…`.
+  const dehydrate = vi.fn(async (_c: string, uuid: string, _s: unknown, tags?: Record<string, string>) => {
+    const d = opts.dehydrate?.[tags ? `${uuid}|${Object.values(tags).join(',')}` : uuid];
     if (!d) throw new Error(`no fake for ${uuid}`);
     return d;
   });
@@ -104,6 +106,7 @@ function setup(opts: {
     ctl: { docRecord: d, replaceEntity },
     find: find as never,
     dehydrate,
+    srdTags: async () => opts.srdTags ?? {},
     clients: () => opts.clients ?? [client('w1')],
   });
   return { session, find, dehydrate, replaceEntity, doc: d };
@@ -193,6 +196,28 @@ describe('CompareSession', () => {
     await session.pull();
     expect(session.error).toContain('world-only spell');
     expect(replaceEntity).not.toHaveBeenCalled();
+  });
+
+  it("pull tags a cast of dnd5e's own spell from 5etools and merges it", async () => {
+    const uuid = 'Compendium.dnd5e.spells.Item.x';
+    const tag = "@spell[Bigby's Hand|PHB]";
+    const { session, doc } = setup({
+      copies: [copy('a', { activities: ['cast'] })],
+      dehydrate: {
+        a: dehydrated({
+          blocked: [{ activity: 'Cast', reason: 'spell.uuid points at a document with no 5etools source' }],
+          srd: { [uuid]: { name: 'Arcane Hand', kind: 'spell', rules: '2014' } },
+        }),
+        [`a|${tag}`]: dehydrated({ activities: [{ type: 'cast', spell: { uuid: tag } }] }),
+      },
+      srdTags: { [uuid]: tag },
+    });
+    await session.find(node);
+    session.select('a');
+    session.toggle('activities');
+    await session.pull();
+    expect(session.error).toBe('');
+    expect(doc.spell[0].foundryActivities).toEqual([{ type: 'cast', spell: { uuid: tag } }]);
   });
 
   it('pull with nothing picked does not touch the editor', async () => {

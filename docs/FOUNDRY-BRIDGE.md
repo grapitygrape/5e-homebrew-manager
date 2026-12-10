@@ -138,7 +138,12 @@ never comes back.
    side-data activities in place of its own. Art is taken only from `icons/`,
    `systems/dnd5e/` or the web; a cast activity's spell and a summon's actor become
    `@tag[Name|Source]`, and any other UUID blocks taking activities, with the
-   reason shown.
+   reason shown. dnd5e's own spells and creatures have no 5etools source, so
+   from module 1.12.1 `dehydrate` lists them in `srd` (name, kind, rules
+   year); the app finds each by 5etools' `srd` / `srd52` marks
+   (`engine/foundry/srd.ts`, `POST /api/foundry/srd` in browser mode), so
+   SRD "Arcane Hand" becomes `@spell[Bigby's Hand|PHB]`, and sends
+   `dehydrate` again with those `tags`.
 4. The merge changes that entry's text in the editor as one undoable change
    and Validate runs. Saving is a separate step.
 
