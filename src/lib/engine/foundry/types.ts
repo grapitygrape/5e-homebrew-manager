@@ -75,7 +75,7 @@ export const BRIDGE_FEATURES = {
   listRead: 'listRead',
   /** Sends a spells list to a dnd5e spell list page, new or existing (module 1.9.0). */
   listSpellPages: 'listSpellPages',
-  /** Sends a table list to a RollTable, new or existing (module 1.9.0). */
+  /** Sends a table list to a RollTable, new or existing (module 1.9.0); any list from 1.10.0. */
   listTables: 'listTables',
 } as const;
 

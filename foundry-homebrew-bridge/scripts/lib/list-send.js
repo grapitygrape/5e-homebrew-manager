@@ -44,11 +44,14 @@ const REMOVABLE = {
   table: () => true,
 };
 
-/** The targets each kind goes to; folders and packs also need the right document class. */
+/**
+ * The targets each kind goes to; folders and packs also need the right
+ * document class. Any list can become a roll table, one result per entry.
+ */
 const RECEIVES = {
-  items: new Set([...SHEETS, ...HOLDERS, 'container', 'folder', 'pack']),
-  spells: new Set(['character', 'npc', 'folder', 'pack', 'spellpage']),
-  creatures: new Set(['folder', 'pack', 'encounter']),
+  items: new Set([...SHEETS, ...HOLDERS, 'container', 'folder', 'pack', 'rolltable']),
+  spells: new Set(['character', 'npc', 'folder', 'pack', 'spellpage', 'rolltable']),
+  creatures: new Set(['folder', 'pack', 'encounter', 'rolltable']),
   table: new Set(['rolltable']),
 };
 
@@ -160,9 +163,11 @@ export function planListSend(entries, docs, { kind, mode, targetKind, docType })
     plan.refuse = entries.map((entry) => ({ name: entryName(entry), entry, reason }));
     return plan;
   }
-  // A table always becomes exactly the list.
-  const replace = mode === 'replace' || kind === 'table';
-  const counts = kind === 'items' || (kind === 'creatures' && targetKind === 'encounter');
+  // A roll table always becomes exactly the list; its results have no counts or prices.
+  const toTable = targetKind === 'rolltable';
+  const replace = mode === 'replace' || kind === 'table' || toTable;
+  const counts = !toTable && (kind === 'items' || (kind === 'creatures' && targetKind === 'encounter'));
+  const prices = !toTable && kind === 'items';
   const unmatched = [...docs];
 
   for (const entry of entries) {
@@ -171,7 +176,7 @@ export function planListSend(entries, docs, { kind, mode, targetKind, docType })
     if (at < 0) {
       const add = { name, entry, ...arrival(entry, kind, targetKind) };
       if (counts && !isText(entry)) add.quantity = entry.c;
-      if (kind === 'items' && !isText(entry) && entry.cost !== undefined) add.price = entry.cost;
+      if (prices && !isText(entry) && entry.cost !== undefined) add.price = entry.cost;
       plan.add.push(add);
       continue;
     }
@@ -179,13 +184,13 @@ export function planListSend(entries, docs, { kind, mode, targetKind, docType })
     if (!replace || isText(entry)) continue;
     const update = { id: doc.id, name: doc.name };
     if (counts && doc.quantity !== entry.c) update.quantity = entry.c;
-    if (kind === 'items' && entry.cost !== undefined && doc.price !== entry.cost) update.price = entry.cost;
+    if (prices && entry.cost !== undefined && doc.price !== entry.cost) update.price = entry.cost;
     if (Object.keys(update).length > 2) plan.update.push(update);
   }
 
   if (replace) {
     plan.remove = unmatched
-      .filter((doc) => REMOVABLE[kind](doc.type))
+      .filter((doc) => toTable || REMOVABLE[kind](doc.type))
       .map(({ id, name, type }) => ({ id, name, type }));
   }
   return plan;
