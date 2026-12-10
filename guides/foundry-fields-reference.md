@@ -309,7 +309,7 @@ Only the paths that differ are overridden. The rest of the item comes from the e
 
 1. Build or fix the item in Foundry's sheet. The dnd5e wiki's [Activities page](https://github.com/foundryvtt/dnd5e/wiki/Activities) covers the sheet.
 2. In the Homebrew Manager, open the entry in the Parser and go to its **Foundry** tab. It needs a connected world.
-3. **Find copies.** Pick the copy that has your changes. Each fact gets a row: same, differs, only in the text, only in Foundry, and so on.
+3. **Find copies.** The list shows each Foundry document with the entry's name, where it lives, and whether it comes from the entry's source. Same-named entries from other books are folded away. Click the copy that has your changes: a dialog gives each fact a row (same, differs, only in the text, only in Foundry, and so on) and spells out both sides' activities and effects.
 4. Tick what to take: the art, the activities, or any of the four `foundrySystem` paths above.
 5. **Merge into entry.** The entry's text changes in the editor as one undoable change, and Validate runs. If something can't be taken (art outside `icons/`, `systems/dnd5e/` and the web, or an activity that points at a world-only document), the pane says why and writes nothing for it.
 6. Review the changes and **Save**. Saving is a separate step. Merge rewrites the whole entry in the editor's layout, so the diff can show more lines than the ones that merged.
