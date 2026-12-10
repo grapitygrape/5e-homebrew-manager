@@ -4,6 +4,7 @@ import {
   parseModelReply,
   mergeIntoBrew,
   describeMerge,
+  entityText,
 } from '../audit/brew-merge.ts';
 
 // Tab-indented like most brew files, with a quirk JSON.stringify wouldn't
@@ -243,6 +244,26 @@ describe('mergeIntoBrew', () => {
       }),
     );
     expect(describeMerge(r)).toBe('Added 2 entries, replaced 1 entry.');
+  });
+});
+
+describe('entityText', () => {
+  it('keeps CRLF and indent', () => {
+    const raw =
+      '{\r\n    "spell": [\r\n        {\r\n            "name": "A"\r\n        }\r\n    ]\r\n}\r\n';
+    const at = raw.indexOf('{', 1);
+    const text = entityText(raw, { name: 'A', x: { y: 1 } }, at);
+    const pad = ' '.repeat(8);
+    expect(text).toBe(
+      [
+        '{',
+        `${pad}    "name": "A",`,
+        `${pad}    "x": {`,
+        `${pad}        "y": 1`,
+        `${pad}    }`,
+        `${pad}}`,
+      ].join('\r\n'),
+    );
   });
 });
 
