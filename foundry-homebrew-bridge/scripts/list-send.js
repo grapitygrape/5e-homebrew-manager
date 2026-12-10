@@ -15,6 +15,7 @@ import {
   buildListTargets,
   importStep,
   matchEntry,
+  parseNewTarget,
   planListSend,
   readTargetDocs,
   serviceItem,
@@ -33,12 +34,10 @@ const FILLABLE = new Set(['Item', 'Actor']);
 
 /** Where the bridge puts the spell list pages it makes. */
 const SPELL_JOURNAL = 'Homebrew Manager Spell Lists';
-const NEW_SPELL_PAGE = 'new-spellpage';
-const NEW_ROLL_TABLE = 'new-rolltable';
 /** A registered spell list is read by its registry key, `type:identifier`; it may live in a module. */
 const REGISTERED = 'spelllist:';
 
-/** World `spells` pages, and for sending a page the bridge will make. */
+/** World `spells` pages, and for reading, the lists dnd5e has registered. */
 function spellPageCandidates(forRead) {
   const out = [];
   for (const journal of game.journal.contents) {
@@ -48,10 +47,7 @@ function spellPageCandidates(forRead) {
       }
     }
   }
-  if (!forRead) {
-    out.push({ uuid: NEW_SPELL_PAGE, name: 'New spell list', kind: 'spellpage', docType: 'JournalEntryPage', folder: '', locked: false });
-    return out;
-  }
+  if (!forRead) return out;
   // Module and system lists can be read, so a module's list can be imported.
   for (const option of globalThis.dnd5e?.registry?.spellLists?.options ?? []) {
     out.push({ uuid: `${REGISTERED}${option.value}`, name: option.label, kind: 'spellpage', docType: 'JournalEntryPage', folder: 'Registered', locked: false });
@@ -64,9 +60,6 @@ function candidates(forRead = false) {
   const out = [...spellPageCandidates(forRead)];
   for (const table of game.tables.contents) {
     out.push({ uuid: table.uuid, name: table.name, kind: 'rolltable', docType: 'RollTable', folder: table.folder?.name ?? '', locked: false });
-  }
-  if (!forRead) {
-    out.push({ uuid: NEW_ROLL_TABLE, name: 'New roll table', kind: 'rolltable', docType: 'RollTable', folder: '', locked: false });
   }
   const primary = game.actors.party?.id ?? null;
   for (const actor of game.actors.contents) {
@@ -133,10 +126,14 @@ export function findListTargets({ kind }) {
   return buildListTargets(candidates(!kind), kind ?? null);
 }
 
-/** What a target uuid points at, with what reading and writing it needs. list-read.js reads with it too. */
-export async function resolveTarget(uuid) {
-  if (uuid === NEW_SPELL_PAGE) return { kind: 'spellpage', docType: 'JournalEntryPage', name: 'New spell list', isNew: true };
-  if (uuid === NEW_ROLL_TABLE) return { kind: 'rolltable', docType: 'RollTable', name: 'New roll table', isNew: true };
+/**
+ * What a target uuid points at, with what reading and writing it needs.
+ * list-read.js reads with it too. A new target (lib `parseNewTarget`) is made
+ * on send, called `newName`.
+ */
+export async function resolveTarget(uuid, newName = '') {
+  const made = parseNewTarget(uuid);
+  if (made) return { ...made, name: newName.trim() || game.i18n.localize('HM-BRIDGE.list-new-name'), isNew: true };
   if (uuid.startsWith(REGISTERED)) {
     const [type, identifier] = uuid.slice(REGISTERED.length).split(':');
     const registered = globalThis.dnd5e?.registry?.spellLists?.forType(type, identifier);
@@ -179,6 +176,7 @@ const withActorSource = (data) => ({ ...data, system: { ...data.system, source: 
 
 /** The documents the planner compares the list with, and what Import from Foundry reads. */
 export async function targetDocs(target, kind) {
+  if (target.isNew) return [];
   const read = (raw, container = null) => readTargetDocs(raw, { kind, container, currencies: currencies() });
   if (target.pack) {
     const index = [...(await target.pack.getIndex({ fields: PACK_FIELDS }))];
@@ -316,11 +314,11 @@ export function runListSend(command) {
   return enqueue(() => listSend(command));
 }
 
-async function listSend({ list, targetUuid, mode, dryRun, importTo }) {
+async function listSend({ list, targetUuid, mode, dryRun, importTo, newName }) {
   if (targetUuid.startsWith(REGISTERED)) throw new Error(game.i18n.localize('HM-BRIDGE.err-registered-list'));
   // Entries are found through Neptunium's data loader, so even a dry run needs it.
   const api = neptunium();
-  const target = await resolveTarget(targetUuid);
+  const target = await resolveTarget(targetUuid, newName ?? list.name);
   if (target.pack?.locked) throw new Error(game.i18n.format('HM-BRIDGE.err-pack-locked', { name: target.name }));
 
   const docs = await targetDocs(target, list.kind);
@@ -332,6 +330,7 @@ async function listSend({ list, targetUuid, mode, dryRun, importTo }) {
   });
   const entities = await resolveAdds(plan);
   if (dryRun) return { plan };
+  if (target.isNew) await makeHolder(target);
 
   // Keep what landed and report what didn't, rather than stopping at a failure.
   const out = { plan, sent: 0, failed: [] };
@@ -351,6 +350,22 @@ async function listSend({ list, targetUuid, mode, dryRun, importTo }) {
     ui.notifications.info(game.i18n.format('HM-BRIDGE.list-sent', { list: list.name, name: target.name }));
   }
   return out;
+}
+
+/** A new folder or world compendium, made just before the send fills it. Spell lists and roll tables are made by their sends. */
+async function makeHolder(target) {
+  if (target.kind === 'folder') {
+    target.folder = await Folder.create({ name: target.name, type: target.docType });
+  } else if (target.kind === 'pack') {
+    const base = target.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'list';
+    let name = base;
+    for (let n = 2; game.packs.get(`world.${name}`); n++) name = `${base}-${n}`;
+    target.pack = await foundry.documents.collections.CompendiumCollection.createCompendium({
+      label: target.name,
+      name,
+      type: target.docType,
+    });
+  }
 }
 
 /** A sheet, container, folder or compendium: import the adds, then update and remove documents. */
@@ -470,7 +485,7 @@ async function sendToRollTable(api, target, docs, plan, entities, list, importTo
     }
   }
   const formula = list.formula || undefined;
-  const table = target.table ?? (await RollTable.create({ name: list.name, formula }));
+  const table = target.table ?? (await RollTable.create({ name: target.name, formula }));
   await table.deleteEmbeddedDocuments('TableResult', table.results.map((r) => r.id));
   await table.createEmbeddedDocuments('TableResult', tableResults(list.items, links));
   if (formula && table.formula !== formula) await table.update({ formula });
@@ -487,11 +502,11 @@ async function findSpell(entry) {
 }
 
 /** The page a new spell list goes on, in the bridge's own journal. */
-async function createSpellPage(list) {
+async function createSpellPage(name) {
   const journal = game.journal.getName(SPELL_JOURNAL) ?? (await JournalEntry.create({ name: SPELL_JOURNAL }));
-  const identifier = list.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'list';
+  const identifier = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'list';
   const [page] = await journal.createEmbeddedDocuments('JournalEntryPage', [
-    { name: list.name, type: 'spells', system: { type: 'other', identifier, grouping: 'level' } },
+    { name, type: 'spells', system: { type: 'other', identifier, grouping: 'level' } },
   ]);
   return page;
 }
@@ -523,7 +538,7 @@ async function sendToSpellPage(api, target, plan, entities, list, importTo, out)
   if (destination?.pack?.locked) {
     throw new Error(game.i18n.format('HM-BRIDGE.err-pack-locked', { name: destination.name }));
   }
-  const page = target.page ?? (await createSpellPage(list));
+  const page = target.page ?? (await createSpellPage(target.name));
   const adds = [];
   for (const add of plan.add) {
     try {

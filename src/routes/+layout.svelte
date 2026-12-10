@@ -68,7 +68,7 @@
       label: 'Replace Content',
       icon: 'fa-swap',
     },
-    { href: '/lists', label: 'Lists', icon: 'fa-list' },
+    { href: '/lists', label: 'Lists, Shops, Tables', icon: 'fa-clipboard-list' },
     {
       href: '/parser',
       label: 'Homebrew File Builder',

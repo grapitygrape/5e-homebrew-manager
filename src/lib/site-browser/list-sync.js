@@ -131,3 +131,9 @@ export const planSync = ({ kind, saves, lists, seen = new Set() }) => {
   }
   return steps;
 };
+
+/** The site save that manager list `file` is synced to, or null. Saves are the SaveManager's rows. */
+export const saveToShow = (file, lists, saves) => {
+  const id = lists.find((l) => l.file === file)?.site?.saveId;
+  return (id && saves.find((s) => s.entity.saveId === id && !s.entity.manager_hbmDetached)) || null;
+};

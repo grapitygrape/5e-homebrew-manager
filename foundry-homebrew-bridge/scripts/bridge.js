@@ -60,7 +60,7 @@ import {
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
-const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables'];
+const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate'];
 
 const listeners = new Set();
 

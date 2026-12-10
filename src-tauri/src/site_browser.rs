@@ -51,18 +51,26 @@ fn grant(app: &AppHandle, origins: &HashSet<String>) -> Result<(), String> {
 
 // --- the window -----------------------------------------------------------------
 
-/// Open the window, or bring it forward if it's already open.
+/// Open the window, or bring it forward if it's already open. With `page`
+/// (a path under the site, like `items.html?hbm-list=x`) it goes there too.
 #[tauri::command]
-pub async fn open_site_browser(app: AppHandle) -> Result<(), String> {
+pub async fn open_site_browser(app: AppHandle, page: Option<String>) -> Result<(), String> {
+  let (tools, local) = (core::tools_url(), core::local_url());
+  let site = core::start_url(&tools, &local);
+  let target = match page.as_deref() {
+    Some(page) => core::site_page_url(&site, page).ok_or("That page isn't on the site.")?,
+    None => site,
+  };
+  let start: Url = target.parse().map_err(|e| format!("The site's URL is not valid: {e}"))?;
+
   if let Some(window) = app.get_webview_window(LABEL) {
     let _ = window.unminimize();
+    if page.is_some() {
+      window.navigate(start).map_err(|e| e.to_string())?;
+    }
     return window.set_focus().map_err(|e| e.to_string());
   }
 
-  let (tools, local) = (core::tools_url(), core::local_url());
-  let start: Url = core::start_url(&tools, &local)
-    .parse()
-    .map_err(|e| format!("The site's URL is not valid: {e}"))?;
   let origins = core::site_origins(&tools, &local);
   grant(&app, &origins)?;
 

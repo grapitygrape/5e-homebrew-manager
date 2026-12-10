@@ -51,6 +51,18 @@ pub fn start_url(tools: &str, local: &str) -> String {
   }
 }
 
+/// `page` (like `items.html?hbm-list=x`) under the site's folder, or None if it
+/// would leave the site. A start without a file name is a folder, so `/5e` keeps `5e`.
+pub fn site_page_url(start: &str, page: &str) -> Option<String> {
+  let mut base: Url = start.trim().parse().ok()?;
+  let last = base.path().rsplit('/').next().unwrap_or_default();
+  if !last.is_empty() && !last.contains('.') {
+    base.set_path(&format!("{}/", base.path()));
+  }
+  let url = base.join(page).ok()?;
+  (url.origin() == base.origin()).then(|| url.into())
+}
+
 /// Origins that count as the site: the deployed one and the local server.
 pub fn site_origins(tools: &str, local: &str) -> HashSet<String> {
   [tools, local].iter().filter_map(|u| to_origin(u)).collect()
@@ -202,6 +214,21 @@ mod tests {
     assert!(clean_rule(&json!({ "hash": 3, "category": "item", "source": "PHB" })).is_none());
     let unnamed = clean_rule(&json!({ "hash": "*", "category": "*", "source": "PHB" })).unwrap();
     assert_eq!(unnamed["displayName"], "*");
+  }
+
+  #[test]
+  fn a_site_page_opens_under_the_sites_folder_and_nowhere_else() {
+    let page = "items.html?hbm-list=Bob%27s%20shop";
+    assert_eq!(
+      site_page_url("https://rules.example.com/5e", page).as_deref(),
+      Some("https://rules.example.com/5e/items.html?hbm-list=Bob%27s%20shop"),
+    );
+    assert_eq!(
+      site_page_url("http://localhost:5050/index.html", "bestiary.html").as_deref(),
+      Some("http://localhost:5050/bestiary.html"),
+    );
+    assert_eq!(site_page_url("https://rules.example.com/", "https://evil.example/x.html"), None);
+    assert_eq!(site_page_url("https://rules.example.com/", "//evil.example/x.html"), None);
   }
 
   #[test]

@@ -10,6 +10,7 @@ import {
   buildListTargets,
   canListReceive,
   matchEntry,
+  parseNewTarget,
   planListSend,
   priceInGp,
   readTargetDocs,
@@ -78,6 +79,16 @@ describe('canListReceive', () => {
     for (const kind of ['items', 'spells', 'creatures'] as const) expect(canListReceive(kind, 'rolltable'), kind).toBe(true);
     expect(canListReceive('table', 'rolltable')).toBe(true);
     expect(canListReceive('table', 'folder', 'Item')).toBe(false);
+  });
+});
+
+describe('parseNewTarget', () => {
+  it('reads the targets a send makes, and nothing else', () => {
+    expect(parseNewTarget('new:pack:Item#2')).toEqual({ kind: 'pack', docType: 'Item' });
+    expect(parseNewTarget('new:folder:Actor#1')).toEqual({ kind: 'folder', docType: 'Actor' });
+    expect(parseNewTarget('new:spellpage#0')).toEqual({ kind: 'spellpage', docType: 'JournalEntryPage' });
+    expect(parseNewTarget('new:pack:Scene#1')).toBeNull();
+    expect(parseNewTarget('Compendium.world.goods')).toBeNull();
   });
 });
 

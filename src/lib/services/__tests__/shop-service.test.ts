@@ -59,13 +59,14 @@ describe('shop-service lists by kind', () => {
     expect(opened.rows[0]).toMatchObject({ found: true, kind: 'creature', cr: '1/4', creatureType: 'fey', quantity: 3 });
   });
 
-  it('lets a locked list be edited but not emptied or deleted', async () => {
+  // The lock guards against the site's sync; here the DM can still empty or delete it.
+  it('lets the manager empty and delete a locked list', async () => {
     const goods = { ...emptyShop('Goods', 'items'), locked: true, items: [{ h: 'rope_phb', c: 1 }] };
     await saveShop('goods.json', goods);
-    await saveShop('goods.json', { ...goods, items: [{ h: 'torch_phb', c: 2 }] });
-    await expect(saveShop('goods.json', { ...goods, items: [] })).rejects.toThrow(/locked/);
-    await expect(deleteShop('goods.json')).rejects.toThrow(/locked/);
-    expect((await openShop('goods.json')).shop.items).toEqual([{ h: 'torch_phb', c: 2 }]);
+    await saveShop('goods.json', { ...goods, items: [] });
+    expect((await openShop('goods.json')).shop).toMatchObject({ locked: true, items: [] });
+    await deleteShop('goods.json');
+    await expect(openShop('goods.json')).rejects.toThrow();
   });
 
   it('puts only items lists in the shop book, even when asked for others', async () => {

@@ -72,10 +72,16 @@ function searchMatcher(query: string): (t: ListTarget) => boolean {
  * The target picker's kind column: every kind in the world, in the bridge's
  * order (sheets first, compendiums last), with how many match the search.
  */
-export function targetKinds(targets: ListTarget[], query: string): { kind: ListTargetKind; label: string; count: number }[] {
+export function targetKinds(
+  targets: ListTarget[],
+  query: string,
+  /** Kinds to list even with none in the world yet, as a new one can be made. */
+  also: ListTargetKind[] = [],
+): { kind: ListTargetKind; label: string; count: number }[] {
   const matches = searchMatcher(query);
   const counts = new Map<ListTargetKind, number>();
   for (const t of targets) counts.set(t.kind, (counts.get(t.kind) ?? 0) + (matches(t) ? 1 : 0));
+  for (const kind of also) if (!counts.has(kind)) counts.set(kind, 0);
   return [...counts].map(([kind, count]) => ({ kind, label: GROUP_LABELS[kind] ?? kind, count }));
 }
 
@@ -90,6 +96,46 @@ export function arrangeTargets(targets: ListTarget[], view: TargetView): ListTar
   return targets
     .filter((t) => (!view.kind || t.kind === view.kind) && matches(t))
     .sort((a, b) => dir * (collator.compare(keyOf(a), keyOf(b)) || collator.compare(a.name, b.name)));
+}
+
+/** Uuids of targets the bridge makes on send (bridge lib `parseNewTarget`). */
+export const isNewTarget = (uuid: string): boolean => uuid.startsWith('new:');
+
+const NEW_LABELS: Record<string, string> = {
+  spellpage: 'New spell list',
+  rolltable: 'New roll table',
+  'folder:Item': 'New item folder',
+  'folder:Actor': 'New actor folder',
+  'pack:Item': 'New item compendium',
+  'pack:Actor': 'New actor compendium',
+};
+
+/** The new targets a list of each kind can be sent to; a send makes them. */
+const CREATABLE: Record<ListKind, string[]> = {
+  items: ['folder:Item', 'pack:Item', 'rolltable'],
+  spells: ['spellpage', 'folder:Item', 'pack:Item', 'rolltable'],
+  creatures: ['folder:Actor', 'pack:Actor', 'rolltable'],
+  table: ['rolltable'],
+};
+
+/**
+ * What the picker's New buttons offer for a list of `kind`: each a target
+ * with no name yet. `n` keeps the uuids of two made in one sitting apart.
+ */
+export function creatableTargets(kind: ListKind, n = 0): (ListTarget & { label: string })[] {
+  return CREATABLE[kind].map((key) => {
+    const [targetKind, docType] = key.split(':') as [ListTargetKind, string | undefined];
+    return {
+      uuid: `new:${key}#${n}`,
+      name: '',
+      label: NEW_LABELS[key],
+      kind: targetKind,
+      docType: docType ?? (targetKind === 'spellpage' ? 'JournalEntryPage' : 'RollTable'),
+      folder: '',
+      locked: false,
+      blocked: false,
+    };
+  });
 }
 
 /** How many removals a folder or compendium confirm names before "and N more". */

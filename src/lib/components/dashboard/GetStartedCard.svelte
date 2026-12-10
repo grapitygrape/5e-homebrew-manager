@@ -1,8 +1,8 @@
 <!--
   GetStartedCard - the Dashboard's "Get started" checklist: a row per page a
   new user should visit, each with its link and a dismiss button, and Dismiss
-  all in the card's head. Gone once every row is dismissed. Which rows show is
-  kept by state/get-started.
+  all beside the heading above the card. Gone once every row is dismissed.
+  Which rows show is kept by state/get-started.
 -->
 <script lang="ts">
   import type { GetStarted } from '#lib/state/get-started.svelte.ts';
@@ -23,19 +23,19 @@
 </script>
 
 {#if progress.steps.length}
+  <div class="get-started-head">
+    <h2 id="get-started-heading">Get started</h2>
+    <Button
+      size="small"
+      variant="text"
+      data-action="dismiss-all"
+      onclick={() => progress.dismissAll()}
+    >
+      <i class="fa-sharp-duotone fa-regular fa-xmark" aria-hidden="true"></i>
+      Dismiss all
+    </Button>
+  </div>
   <Panel flush class="get-started" aria-labelledby="get-started-heading">
-    <div class="get-started-head">
-      <h2 id="get-started-heading">Get started</h2>
-      <Button
-        size="small"
-        variant="text"
-        data-action="dismiss-all"
-        onclick={() => progress.dismissAll()}
-      >
-        Dismiss all
-      </Button>
-    </div>
-
     {#each progress.steps as step (step.id)}
       {@const isDone = done.includes(step.id)}
       <RowCard>
@@ -74,13 +74,13 @@
 
 <style>
   /* ── Get Started - Head ────────────────────────────────────────────────── */
-  /* No rule of its own: RowCard draws one above every row but the first. */
+  /* Above the card, spaced like the Dashboard's Content Overview heading. */
   .get-started-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
-    padding: var(--space-3) var(--space-5);
+    margin-block-end: var(--hm-space-2-5);
 
     h2 {
       margin: 0;

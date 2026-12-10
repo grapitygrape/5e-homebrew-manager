@@ -10,7 +10,7 @@
 
   const tabs = [
     { href: '/lists', label: 'Lists' },
-    { href: '/lists/prices', label: 'Prices' },
+    { href: '/lists/prices', label: 'Manage prices' },
   ];
 
   // /lists is also the start of every other tab's path, so it matches exactly.
