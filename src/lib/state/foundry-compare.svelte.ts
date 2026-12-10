@@ -52,7 +52,7 @@ export class CompareSession {
   /** Bumped by each find and world change, so a late answer can tell it's stale. */
   #seq = 0;
   /** The world the copies came from; later calls go there or stop. */
-  #foundIn: { id: string; name: string } | null = null;
+  #foundIn = $state.raw<{ id: string; name: string } | null>(null);
 
   constructor(deps: CompareDeps) {
     this.#deps = deps;
@@ -64,6 +64,11 @@ export class CompareSession {
 
   get error(): string {
     return this.#action.error;
+  }
+
+  /** The world the copies on show came from; null until a find succeeds, and after a reset. */
+  get foundIn(): { id: string; name: string } | null {
+    return this.#foundIn;
   }
 
   /** Connected worlds whose bridge can compare. */
