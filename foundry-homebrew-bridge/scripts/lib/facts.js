@@ -131,7 +131,13 @@ export function factsFromFoundry(doc) {
 
   const img = String(doc?.img ?? '').trim();
   const cast = isSpell ? system : type === 'feat' ? activities[0] : undefined;
-  const rarity = typeof system.rarity === 'string' && system.rarity ? system.rarity : undefined;
+  // dnd5e 6.1 keeps rarity as a set, `rarities`; older versions as `rarity`.
+  const rarities = list(system.rarities).filter((r) => typeof r === 'string' && r);
+  const rarity = rarities.length
+    ? rarities.sort().join(', ')
+    : typeof system.rarity === 'string' && system.rarity
+      ? system.rarity
+      : undefined;
   const bonus = isSet(system.magicalBonus) ? Number(system.magicalBonus) : undefined;
   const activationType = cast?.activation?.type;
   const properties = list(system.properties);
