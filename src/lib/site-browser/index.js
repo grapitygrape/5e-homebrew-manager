@@ -6,11 +6,14 @@
 // The picker borrows the site's menu classes for its theme.
 // Blocklist rules the user adds on the site are copied to the app too, and on
 // the items and spells pages entries can be added to the manager's shop lists.
+// Saved pinned lists on the items, spells and bestiary pages sync with the
+// manager's lists (list-sync-run.js).
 
 import { createBlocklistBridge } from './blocklist.js';
 import { createDomHooks } from './dom-hooks.js';
 import { showShopPicker, showTargetPicker } from './picker.js';
 import { addToShop, openShopPicker } from './shops.js';
+import { createListSync } from './list-sync-run.js';
 import { SEND_BUTTON, STYLES } from './styles.js';
 import {
   invoke,
@@ -20,6 +23,9 @@ import {
   sendPackets,
   toast,
 } from './transport.js';
+
+// Tells the live site's own list sync (deploy module list-sync) to stand aside.
+globalThis.__hbmSiteBrowser = true;
 
 const POLL_MS = 3000;
 // A pinned list fires one event per entry; gather them into one picker.
@@ -50,6 +56,8 @@ const clickAnchor = () => ({
 });
 
 const blocklist = createBlocklistBridge({ batchMs: BATCH_MS });
+// Keeps the site's saved pinned lists and the manager's lists in step.
+const listSync = createListSync();
 
 const launchShopPicker = (shops, entries, kinds) => {
   state.shopPicker?.();
@@ -109,6 +117,7 @@ const onReady = () => {
   markPage(state.status);
   blocklist.hookBlocklist();
   domHooks.hookListPage();
+  listSync.hook();
   const style = document.createElement('style');
   style.textContent = STYLES;
   document.head.append(style);

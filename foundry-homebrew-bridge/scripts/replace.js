@@ -260,16 +260,41 @@ export async function runReferenceSwap(command) {
  */
 export async function runReplace(command) {
   const old = await fromUuid(String(command.uuid ?? ''));
-  const actor = old?.parent;
-  if (!old || actor?.documentName !== 'Actor')
+  if (!old || old.parent?.documentName !== 'Actor')
     throw new Error(game.i18n.localize('HM-BRIDGE.err-not-on-actor'));
 
   const replacement = await chosenReplacement(command);
+  const { created, changed, updated, dropped } = await swapItem(old, command.rule, replacement);
+  return {
+    name: created.name,
+    uuid: created.uuid,
+    references: changed,
+    updated,
+    dropped,
+  };
+}
+
+/**
+ * Replace an item that landed as its original because the replacement is
+ * another type (intercept.js, RETYPING).
+ * @returns {Promise<{ created: Item, restore: object|null }>} the new item, and
+ *   what Allow in the chat message puts back
+ */
+export async function replaceLanded(item, rule, replacement) {
+  if (!item.parent?.items.has(item.id))
+    throw new Error(game.i18n.localize('HM-BRIDGE.err-not-on-actor'));
+  const { created, updated, undo } = await swapItem(item, rule, replacement);
+  return { created, restore: updated ? undo : null };
+}
+
+/** Swap an actor's item for the replacement, moving everything that points at it. */
+async function swapItem(old, rule, replacement) {
+  const actor = old.parent;
   const oldRaw = old.toObject();
   const data = buildReplacementData(
     oldRaw,
     replacement.raw,
-    command.rule,
+    rule,
     replacement.uuid,
   );
 
@@ -294,21 +319,14 @@ export async function runReplace(command) {
     );
   }
   if (Object.keys(update).length) await actor.update(update);
-  const swap = await referenceSwap(actor, command.rule, replacement, {
+  const swap = await referenceSwap(actor, rule, replacement, {
     old,
     created,
     oldRaw,
   });
-  const { count: updated } = await rewriteActor(actor, swap, old.id);
+  const { count: updated, undo } = await rewriteActor(actor, swap, old.id);
   await old.delete({ hbmBridge: true });
-
-  return {
-    name: created.name,
-    uuid: created.uuid,
-    references: changed,
-    updated,
-    dropped,
-  };
+  return { created, changed, updated, dropped, undo };
 }
 
 /**

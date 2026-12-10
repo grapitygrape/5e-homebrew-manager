@@ -9,6 +9,7 @@ pub mod deploy_scripts;
 pub mod foundry;
 pub mod image_sources;
 pub mod item_prices;
+pub mod list_sync;
 pub mod migrations;
 pub mod modules;
 pub mod new_sources;

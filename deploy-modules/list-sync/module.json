@@ -1,0 +1,41 @@
+{
+  "title": "List sync",
+  "description": "Lets a browser on the site sync its saved pinned lists with the manager's lists: type the key from the Lists page into the site's Settings. The Site Browser syncs without it.",
+  "order": 86,
+  "defaultEnabled": false,
+  "entries": [
+    {
+      "type": "patch",
+      "description": "Sync saved pinned lists on the list pages",
+      "target": "js/listpage.js",
+      "patches": [
+        {
+          "note": "Append the sync, which hooks SublistManager itself",
+          "insertFile": "list-sync-site.js",
+          "position": "end",
+          "marker": "HBM:list-sync",
+          "allowMissing": false
+        }
+      ]
+    },
+    {
+      "type": "patch",
+      "description": "Add the key and address to Settings",
+      "target": "js/utils-config/utils-config-registry.js",
+      "patches": [
+        {
+          "note": "Define the Homebrew Manager group",
+          "find": "export const SETTINGS_GROUPS = [",
+          "replace": "// HBM:list-sync - the Homebrew Manager's list sync key and address, kept in this browser.\nconst _hbmListSyncField = (field, placeholder) => {\n\tconst read = () => { try { return JSON.parse(localStorage.getItem(\"hbm-list-sync\")) || {}; } catch (e) { return {}; } };\n\tconst ipt = document.createElement(\"input\");\n\tipt.className = \"form-control input-xs form-control--minimal\";\n\tipt.placeholder = placeholder;\n\tipt.value = read()[field] || \"\";\n\tipt.addEventListener(\"change\", () => localStorage.setItem(\"hbm-list-sync\", JSON.stringify({...read(), [field]: ipt.value.trim()})));\n\treturn ipt;\n};\n\nconst _settingsGroupHbmListSync = new ConfigSettingsGroup({\n\tgroupId: \"hbmListSync\",\n\tname: \"Homebrew Manager\",\n\tconfigSettings: [\n\t\tnew (\n\t\t\tclass extends ConfigSettingExternal {\n\t\t\t\t_configId = \"key\";\n\t\t\t\t_name = \"List Sync Key\";\n\t\t\t\t_help = \"The three words on the Homebrew Manager's Lists page. With them, this browser's saved pinned lists sync with the manager's lists. For the DM.\";\n\t\t\t\t_isRowLabel = true;\n\n\t\t\t\t_getEleExternal () { return _hbmListSyncField(\"key\", \"three words\"); }\n\t\t\t}\n\t\t)(),\n\t\tnew (\n\t\t\tclass extends ConfigSettingExternal {\n\t\t\t\t_configId = \"address\";\n\t\t\t\t_name = \"Manager Address\";\n\t\t\t\t_help = \"The Homebrew Manager's preview address, shown beside the key. Blank uses this host on port 5050.\";\n\t\t\t\t_isRowLabel = true;\n\n\t\t\t\t_getEleExternal () { return _hbmListSyncField(\"address\", `${location.protocol}//${location.hostname}:5050`); }\n\t\t\t}\n\t\t)(),\n\t],\n});\n\nexport const SETTINGS_GROUPS = [",
+          "allowMissing": false
+        },
+        {
+          "note": "List it last",
+          "find": "\t_settingsGroupMarkdown,\n];",
+          "replace": "\t_settingsGroupMarkdown,\n\t_settingsGroupHbmListSync,\n];",
+          "allowMissing": false
+        }
+      ]
+    }
+  ]
+}
