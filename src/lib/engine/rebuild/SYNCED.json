@@ -1,0 +1,30 @@
+{
+  "from": "5etools-rebuild",
+  "version": "0.1.0",
+  "commit": "d54a693-dirty",
+  "files": {
+    "core/doc.ts": "3372c1c6d9401c0d",
+    "core/entries.ts": "2be2921590046e6c",
+    "core/links.ts": "483e37d3271df6be",
+    "core/print/html.ts": "e81864775c1b0e09",
+    "core/print/markdown.ts": "1cb884667eb0bf3b",
+    "core/print/text.ts": "5f54c38d82ea8ca0",
+    "core/sources.gen.json": "f16b387823eea131",
+    "core/sources.ts": "6283addb066ecd16",
+    "core/tag-registry.ts": "45c6eded09fe29e9",
+    "core/tags.ts": "e73c72171181debc",
+    "core/types.ts": "67c73c2a5e20e581",
+    "spell/coverage.ts": "d592b265a5e9e975",
+    "spell/discord.ts": "f3df0b479258cd60",
+    "spell/doc.ts": "6feeb48cbda0435b",
+    "spell/footer.ts": "c47dc2baf034a59d",
+    "spell/format.ts": "b62f9235a36a097f",
+    "spell/html.ts": "1b8527b3904c6953",
+    "spell/index.ts": "04bbeabd0fd8f16d",
+    "spell/markdown.ts": "a36119cbf2440f55",
+    "spell/sources.ts": "39ead83869fcceb7",
+    "spell/spell.css": "607bd0cbc2157b5d",
+    "spell/text.ts": "08dc632341c9c2ee",
+    "spell/view.ts": "9632ff99eba5c46d"
+  }
+}

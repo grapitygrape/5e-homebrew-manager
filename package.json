@@ -37,8 +37,10 @@
     "lint:css": "stylelint **/*.{css,svelte}",
     "mimic:sync": "node ../mimic-ui/scripts/sync.mjs src/lib/ui/mimic --files=tokens,components",
     "mimic:check": "node -e \"if (require('node:fs').existsSync('../mimic-ui/scripts/sync.mjs')) require('node:child_process').execFileSync(process.execPath, ['../mimic-ui/scripts/sync.mjs', 'src/lib/ui/mimic', '--check'], { stdio: 'inherit' }); else console.log('mimic:check skipped (../mimic-ui not present)');\"",
+    "rebuild:sync": "node --experimental-strip-types --no-warnings=ExperimentalWarning ../5etools-rebuild/scripts/sync.ts src/lib/engine/rebuild",
+    "rebuild:check": "node -e \"if (require('node:fs').existsSync('../5etools-rebuild/scripts/sync.ts')) require('node:child_process').execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings=ExperimentalWarning', '../5etools-rebuild/scripts/sync.ts', 'src/lib/engine/rebuild', '--check'], { stdio: 'inherit' }); else console.log('rebuild:check skipped (../5etools-rebuild not present)');\"",
     "verify:customizer": "npm --prefix customizer run lint:css && npm --prefix customizer test",
-    "verify": "npm run scripts:bundle -- --check && npm run check && npm test && npm run mimic:check && npm run audit -- --quiet --if-configured && npm run guides:enums -- --if-configured"
+    "verify": "npm run scripts:bundle -- --check && npm run check && npm test && npm run mimic:check && npm run rebuild:check && npm run audit -- --quiet --if-configured && npm run guides:enums -- --if-configured"
   },
   "devDependencies": {
     "@sveltejs/adapter-node": "^6.0.6",

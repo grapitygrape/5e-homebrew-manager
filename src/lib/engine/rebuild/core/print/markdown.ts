@@ -1,0 +1,264 @@
+// Generated copy of 5etools-rebuild src/core/print/markdown.ts. Edit it there and re-sync (SYNCED.json says how).
+/**
+ * src/core/print/markdown.ts — blocks and inline nodes as Markdown.
+ *
+ * Two flavours. Obsidian: wiki-links by default, pipe tables, headings.
+ * Discord: the subset Discord renders — no tables and no headings, so tables
+ * become row lines and titles become bold lead-ins. Characters from the data
+ * that Markdown would read as formatting are escaped.
+ */
+import {
+  inlineText,
+  type Block,
+  type Inline,
+  type RefNode,
+  type RenderOptions,
+} from '../doc.ts';
+import { rowLine } from './text.ts';
+
+export interface MarkdownOptions extends RenderOptions {
+  flavor: 'obsidian' | 'discord';
+  /** Obsidian defaults to 'wiki', Discord to 'url'. 'url' with no `href`
+   * prints the name. */
+  links?: 'wiki' | 'url' | 'none';
+  /** The note a wiki-link points at. Default: the ref's name. */
+  noteName?: (ref: RefNode) => string;
+  /** Obsidian only: YAML frontmatter for whole-note exports. */
+  frontmatter?: boolean;
+}
+
+const linkMode = (o: MarkdownOptions) =>
+  o.links ?? (o.flavor === 'obsidian' ? 'wiki' : 'url');
+
+/** A URL safe inside `[text](url)`: a ")" would end the link early, and
+ * site hashes hold them ("…(alternate)_llspell"). 5etools decodes its hash
+ * parts, so the encoded form lands on the same entry. */
+const URL_ESCAPES: Record<string, string> = {
+  '(': '%28',
+  ')': '%29',
+  '<': '%3C',
+  '>': '%3E',
+  ' ': '%20',
+};
+export const mdUrl = (url: string): string =>
+  url.replace(/[()<> ]/g, (c) => URL_ESCAPES[c] ?? c);
+
+/** Data text, with anything Markdown would format escaped. */
+export function escapeMd(s: string, o: MarkdownOptions): string {
+  const out = s.replace(/[\\*_~`|]/g, '\\$&');
+  // Obsidian also reads [[links]], ==highlights== and raw HTML.
+  return o.flavor === 'obsidian'
+    ? out.replace(/[[\]<]/g, '\\$&').replace(/==/g, '\\=\\=')
+    : out;
+}
+
+/** A paragraph starting "# ", "> ", "- " or "1. " would turn into a
+ * heading, quote or list; escape its first character. */
+const escapeLineStart = (s: string) =>
+  s.replace(/^(#{1,6}\s|>|[-+]\s|\d+[.)]\s)/, '\\$1');
+
+const wrap = (mark: string, inner: string) =>
+  inner.trim() ? `${mark}${inner}${mark}` : inner;
+
+export function mdInline(nodes: Inline[], o: MarkdownOptions): string {
+  return nodes.map((n) => inlineNode(n, o)).join('');
+}
+
+function inlineNode(n: Inline, o: MarkdownOptions): string {
+  const inner = 'children' in n ? mdInline(n.children, o) : '';
+  switch (n.kind) {
+    case 'text':
+      return escapeMd(n.text, o);
+    case 'strong':
+      return wrap('**', inner);
+    case 'em':
+    case 'note':
+      return wrap('*', inner);
+    case 'strike':
+      return wrap('~~', inner);
+    case 'underline':
+      // Discord has underline; Obsidian's Markdown doesn't.
+      return o.flavor === 'discord' ? wrap('__', inner) : inner;
+    case 'mark':
+      return o.flavor === 'obsidian' ? wrap('==', inner) : inner;
+    case 'code':
+      return `\`${inlineText(n.children).replace(/`/g, "'")}\``;
+    case 'ref':
+      return ref(n, inner, o);
+    case 'link':
+      return `[${inner}](${mdUrl(n.href)})`;
+    case 'cite':
+      return escapeMd(inlineText([n]), o);
+    default:
+      // kbd, sup, sub, dice, tip, color: the words only.
+      return inner;
+  }
+}
+
+/** A subclass link ({@class Rogue|PHB|…|Arcane Trickster|PHB}) is about the
+ * subclass, so its note is the subclass's; anything else, its name. */
+const defaultNote = (n: RefNode) => (n.tag === 'class' && n.parts[3]) || n.name;
+
+function ref(n: RefNode, inner: string, o: MarkdownOptions): string {
+  switch (linkMode(o)) {
+    case 'wiki': {
+      // A wiki-link's target and alias can't hold "|", "[" or "]".
+      const clean = (s: string) => s.replace(/[|[\]]/g, '');
+      const target = clean(o.noteName?.(n) ?? defaultNote(n));
+      const shown = clean(inlineText(n.children));
+      return shown === target ? `[[${target}]]` : `[[${target}|${shown}]]`;
+    }
+    case 'url': {
+      const href = o.href?.(n);
+      return href ? `[${inner}](${mdUrl(href)})` : inner;
+    }
+    default:
+      return inner;
+  }
+}
+
+/** Blocks, separated by blank lines; headings start at `level`. */
+export function mdBlocks(
+  blocks: Block[],
+  o: MarkdownOptions,
+  level: number,
+): string {
+  return blocks
+    .map((b) => block(b, o, level))
+    .filter((s) => s !== '')
+    .join('\n\n');
+}
+
+/** Blocks on one line, for table cells and row lines. */
+function oneLine(blocks: Block[], o: MarkdownOptions): string {
+  return blocks
+    .map((b) =>
+      b.kind === 'paragraph'
+        ? mdInline(b.children, o)
+        : b.kind === 'list'
+          ? b.items.map((i) => `• ${itemText(i, o, 0)}`).join(' ')
+          : mdBlocks([b], o, 6),
+    )
+    .join(' ')
+    .replace(/\s*\n+\s*/g, ' ');
+}
+
+function itemText(
+  item: { name?: Inline[]; children: Block[] },
+  o: MarkdownOptions,
+  level: number,
+): string {
+  const lead = item.name ? `**${mdInline(item.name, o)}**` : '';
+  return leadIn(lead, item.children, o, level);
+}
+
+/** A bold lead-in that runs into the first paragraph. */
+function leadIn(
+  lead: string,
+  blocks: Block[],
+  o: MarkdownOptions,
+  level: number,
+): string {
+  const [first, ...rest] = blocks;
+  if (first?.kind === 'paragraph') {
+    const para = mdInline(first.children, o);
+    return [
+      lead ? `${lead} ${para}` : escapeLineStart(para),
+      mdBlocks(rest, o, level),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  return [lead, mdBlocks(blocks, o, level)].filter(Boolean).join('\n\n');
+}
+
+const indent = (s: string, pad: string) => s.replace(/\n(?!\n|$)/g, `\n${pad}`);
+const quoteLines = (s: string) =>
+  s
+    .split('\n')
+    .map((l) => (l ? `> ${l}` : '>'))
+    .join('\n');
+
+/** A pipe table can hold only one paragraph per cell, under a header row. */
+const fitsPipeTable = (b: Extract<Block, { kind: 'table' }>) =>
+  b.columns.some((c) => c.label.length) &&
+  b.rows.every((row) =>
+    row.every((c) => c.length <= 1 && (!c[0] || c[0].kind === 'paragraph')),
+  );
+
+const ALIGN_ROW = { start: ':--', center: ':-:', end: '--:' } as const;
+
+function block(b: Block, o: MarkdownOptions, level: number): string {
+  switch (b.kind) {
+    case 'paragraph':
+      return escapeLineStart(mdInline(b.children, o));
+
+    case 'section': {
+      if (b.titleStyle === 'inline' && b.title)
+        return leadIn(`**${mdInline(b.title, o)}**`, b.children, o, level);
+      const cite = b.cite ? ` ${mdInline([b.cite], o)}` : '';
+      const title = b.title
+        ? o.flavor === 'discord'
+          ? `**${mdInline(b.title, o)}**${cite}`
+          : `${'#'.repeat(Math.min(6, level))} ${mdInline(b.title, o)}${cite}`
+        : cite.trim();
+      const content = mdBlocks(b.children, o, level + 1);
+      const out = [title, content].filter(Boolean).join('\n\n');
+      // Insets, read-aloud text and papers stand apart as quotes.
+      return b.variant === 'entries' ? out : quoteLines(out);
+    }
+
+    case 'list':
+      return b.items
+        .map((item, i) => {
+          const mark = b.ordered ? `${i + 1}. ` : '- ';
+          const pad = ' '.repeat(mark.length);
+          return mark + indent(itemText(item, o, level), pad);
+        })
+        .join('\n');
+
+    case 'table': {
+      const caption = b.caption ? `**${mdInline(b.caption, o)}**` : '';
+      if (o.flavor === 'obsidian' && fitsPipeTable(b)) {
+        const cols = Math.max(b.columns.length, ...b.rows.map((r) => r.length));
+        // A wiki-link alias's "|" would split the cell; Obsidian reads "\|".
+        const cell = (s: string) =>
+          s.replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, '[[$1\\|$2]]');
+        const line = (cells: string[]) =>
+          `| ${Array.from({ length: cols }, (_, i) => cell(cells[i] ?? '')).join(' | ')} |`;
+        const head = line(b.columns.map((c) => mdInline(c.label, o)));
+        const align = line(
+          Array.from({ length: cols }, (_, i) => {
+            const a = b.columns[i]?.align;
+            return a ? ALIGN_ROW[a] : '---';
+          }),
+        );
+        const rows = b.rows.map((r) => line(r.map((c) => oneLine(c, o))));
+        return [caption, [head, align, ...rows].join('\n')]
+          .filter(Boolean)
+          .join('\n\n');
+      }
+      const lines = b.rows.map((r) =>
+        rowLine(
+          r.map((c) => oneLine(c, o)),
+          (s) => `**${s}**`,
+        ),
+      );
+      return [caption, ...lines].filter(Boolean).join('\n');
+    }
+
+    case 'quote': {
+      const by = b.by.map((p) => mdInline(p, o)).join(', ');
+      const from = b.from ? `*${mdInline(b.from, o)}*` : '';
+      const credit = [by, from].filter(Boolean).join(', ');
+      return quoteLines(
+        [mdBlocks(b.children, o, level), credit ? `— ${credit}` : '']
+          .filter(Boolean)
+          .join('\n\n'),
+      );
+    }
+
+    case 'rule':
+      return '---';
+  }
+}

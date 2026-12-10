@@ -1,0 +1,216 @@
+/* Generated copy of 5etools-rebuild src/spell/spell.css. Edit it there and re-sync (SYNCED.json says how). */
+/*
+ * src/spell/spell.css — the optional default look for spellToHtml's markup.
+ * The look follows the printed books: italic level line, run-in bold labels
+ * with hanging indents, subclass names over their classes.
+ *
+ * Everything sits in @layer spell, so any rule the host page writes wins.
+ * The host sets fonts, sizes and colors with --spell-* properties, on the
+ * card or anywhere above it; unset ones fall back to the page's own.
+ */
+@layer spell {
+  /* ── Spell - Tokens ─────────────────────────────────────────────────────── */
+  /* Resolved once here, so a host value set on an ancestor isn't shadowed. */
+  :where(.spell) {
+    --_spell-muted: var(
+      --spell-color-muted,
+      color-mix(in oklch, currentcolor 70%, transparent)
+    );
+    --_spell-edge: var(
+      --spell-color-edge,
+      color-mix(in oklch, currentcolor 18%, transparent)
+    );
+    --_spell-stripe: var(
+      --spell-color-stripe,
+      color-mix(in oklch, currentcolor 6%, transparent)
+    );
+    --_spell-hang: var(--spell-hang, 1.25em);
+
+    font-family: var(--spell-font-body, inherit);
+    font-size: var(--spell-size, 0.9375rem);
+    line-height: 1.45;
+  }
+
+  /* ── Spell - Card ───────────────────────────────────────────────────────── */
+  :where(.spell-card) {
+    padding-block: 0.875rem;
+    padding-inline: 1rem;
+    border: 0.0625rem solid var(--_spell-edge);
+    border-radius: 0.375rem;
+    background: var(--spell-surface, transparent);
+  }
+
+  /* ── Spell - Header ─────────────────────────────────────────────────────── */
+  :where(.spell) {
+    .spell-name {
+      margin: 0;
+      color: var(--spell-color-name, currentcolor);
+      font-family: var(--spell-font-name, inherit);
+      font-size: var(--spell-size-name, 1.75rem);
+      line-height: 1.1;
+
+      & a {
+        color: inherit;
+        text-decoration: none;
+      }
+    }
+
+    .spell-level-school {
+      margin-block: 0 0.5rem;
+      margin-inline: 0;
+      color: var(--_spell-muted);
+      font-style: italic;
+    }
+  }
+
+  /* ── Spell - Run-in labels ──────────────────────────────────────────────── */
+  /* "Casting Time: 1 hour", one per line; a wrapped value hangs under its label. */
+  :where(.spell) :is(.spell-meta, .spell-sources) {
+    margin: 0;
+
+    & > div {
+      padding-inline-start: var(--_spell-hang);
+      text-indent: calc(-1 * var(--_spell-hang));
+    }
+
+    & dt {
+      display: inline;
+      color: var(--spell-color-label, currentcolor);
+      font-weight: 700;
+    }
+
+    & dt::after {
+      content: ': ';
+    }
+
+    & dd {
+      display: inline;
+      margin: 0;
+    }
+  }
+
+  /* ── Spell - Body ───────────────────────────────────────────────────────── */
+  :where(.spell) {
+    .spell-body {
+      margin-block: 0.625rem;
+
+      & p {
+        margin: 0;
+      }
+
+      & > * + * {
+        margin-block-start: 0.5rem;
+      }
+    }
+
+    .ref {
+      color: var(--spell-color-link, currentcolor);
+      text-decoration: none;
+    }
+
+    .ref:where(a):hover {
+      text-decoration: underline;
+    }
+  }
+
+  /* ── Spell - Footer ─────────────────────────────────────────────────────── */
+  :where(.spell) {
+    .spell-footer {
+      margin-block-start: 0.625rem;
+    }
+
+    /* The subclass carries the line; its class steps back. */
+    .spell-sources em .ref {
+      color: var(--_spell-muted);
+    }
+
+    :is(.spell-sources-note, .spell-source-notes) {
+      margin-block: 0.5rem 0;
+      color: var(--_spell-muted);
+      font-size: 0.875em;
+    }
+
+    .spell-source {
+      margin-block: 0.5rem 0;
+      color: var(--spell-color-source, var(--_spell-muted));
+      font-size: 0.875em;
+      font-style: italic;
+      text-align: end;
+    }
+  }
+
+  /* ── Entries - Sections ─────────────────────────────────────────────────── */
+  :where(.spell) {
+    .entry-title {
+      margin-block: 0.625rem 0.25rem;
+      color: var(--spell-color-name, currentcolor);
+      font-family: var(--spell-font-name, inherit);
+      font-size: 1.2em;
+      line-height: 1.15;
+    }
+
+    .entry-cite {
+      color: var(--_spell-muted);
+      font-family: var(--spell-font-body, inherit);
+      font-size: 0.7em;
+    }
+
+    :is(.entry-inset, .entry-readaloud, .entry-paper) {
+      margin-inline: 0;
+      padding-block: 0.5rem;
+      padding-inline: 0.75rem;
+      border-inline-start: 0.1875rem solid var(--_spell-edge);
+      background: var(--_spell-stripe);
+    }
+
+    .entry-list {
+      margin: 0;
+      padding-inline-start: var(--_spell-hang);
+    }
+
+    .entry-quote {
+      margin-inline: var(--_spell-hang);
+
+      & footer {
+        color: var(--_spell-muted);
+        text-align: end;
+      }
+    }
+  }
+
+  /* ── Entries - Tables ───────────────────────────────────────────────────── */
+  :where(.spell) {
+    .entry-table-wrap {
+      overflow-x: auto;
+    }
+
+    .entry-table {
+      inline-size: 100%;
+      border-collapse: collapse;
+
+      & caption {
+        font-weight: 700;
+        text-align: start;
+      }
+
+      & :is(th, td) {
+        padding-block: 0.25rem;
+        padding-inline: 0.5rem;
+        text-align: start;
+        vertical-align: top;
+      }
+
+      & tbody tr:nth-child(odd) {
+        background: var(--_spell-stripe);
+      }
+
+      & [data-align='center'] {
+        text-align: center;
+      }
+
+      & [data-align='end'] {
+        text-align: end;
+      }
+    }
+  }
+}
