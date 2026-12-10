@@ -361,6 +361,7 @@ export const DOC_MAP: Record<string, DocMapEntry> = {
   'item-properties-reference.md': { label: 'Item Properties Reference' },
   'prerequisite-reference.md': { label: 'Prerequisite Reference' },
   'additionalspells-reference.md': { label: 'Additional Spells Reference' },
+  'foundry-fields-reference.md': { label: 'Foundry Fields Reference' },
   'meta.md': { label: 'Meta', hidden: true },
   'Spec_Copy.md': { label: 'Spec Copy', hidden: true },
 };

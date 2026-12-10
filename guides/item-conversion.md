@@ -1141,7 +1141,7 @@ A magical wondrous item representing a weightless storage container that also gr
       <code>foundryActivities</code>
       <span class="prop-type">array</span>
     </div>
-    <div class="prop-card-val">Foundry activity configurations for this item.</div>
+    <div class="prop-card-val">Foundry activity configurations for this item. See <a href="foundry-fields-reference.md">Foundry Fields Reference</a>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">

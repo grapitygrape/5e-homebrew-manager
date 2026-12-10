@@ -40,6 +40,10 @@ describe('buildConvertPrompt', () => {
     expect(text).toContain('`Spec_Copy.md`');
   });
 
+  it('lists the Foundry fields reference', () => {
+    expect(text).toContain('`foundry-fields-reference.md`');
+  });
+
   it('names guides by one rule and lists only the exceptions', () => {
     expect(text).toContain(
       "Each type's guide is `<type, lowercased>-conversion.md`",

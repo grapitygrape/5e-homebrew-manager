@@ -76,6 +76,10 @@ const REFERENCE_DOCS: [string, string][] = [
     '`additionalSpells`, for spells granted by a feat, ancestry, subclass and so on',
   ],
   ['item-properties-reference.md', 'item property and type codes'],
+  [
+    'foundry-fields-reference.md',
+    'the `foundry*` fields (activities, effects, art and system overrides for Foundry)',
+  ],
 ];
 
 /**

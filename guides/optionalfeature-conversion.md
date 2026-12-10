@@ -618,7 +618,7 @@ A homebrew custom optional feature linked to a custom feature type defined in th
       <code>foundryActivities</code>
       <span class="prop-type">array</span>
     </div>
-    <div class="prop-card-val">Foundry VTT dnd5e v4+ activity configurations.</div>
+    <div class="prop-card-val">Foundry VTT dnd5e v4+ activity configurations. See <a href="foundry-fields-reference.md">Foundry Fields Reference</a>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
