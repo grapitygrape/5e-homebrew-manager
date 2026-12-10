@@ -85,6 +85,8 @@
   --shell-color-title: oklch(77.1% 0.112 83.3deg);
   --shell-color-link: oklch(75.5% 0.088 83.9deg);
 
+  --shell-font-body: "Signika Negative", convergence, roboto, helvetica, sans-serif;
+
   --shell-hover-lightness: 1.2;
   --shell-hover-chroma: 1.2;
 

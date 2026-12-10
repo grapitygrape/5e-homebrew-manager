@@ -92,6 +92,7 @@ in the manager's data folder; its `fonts/README.md` lists them.
 | `fonts/sovereignty-bold.woff2`, `fonts/sovereignty-black.woff2` | `fonts/` in the data folder |
 | `hbm/modesto-condensed/modesto-condensed.woff2` | `fonts/modesto-condensed.woff2` in the data folder |
 | `hbm/nodesto/` | `deploy-modules/_shared/nodesto/`, the fallback when a font above is missing |
+| `hbm/signika-negative/` | `deploy-modules/_shared/signika-negative/`, the night theme's body font |
 
 Setup lists any that are missing, and export skips them.
 
