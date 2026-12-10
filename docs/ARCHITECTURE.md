@@ -41,6 +41,16 @@ routes/ (Svelte 5 UI) -> lib/api/ (Tauri or HTTP) -> lib/services/ -> lib/data/ 
   and `item-prices.ts`. Relative imports keep their `.ts` extension so the
   engine runs directly under Node's type-stripping (`scripts/`) as well as Vite
   and Vitest.
+- **`src/lib/engine/rebuild/`** — a synced copy of 5etools-rebuild's `src/`
+  (its renderers: one entity as an HTML card, Obsidian or Discord Markdown, a
+  Discord embed and plain text, worded as upstream words it). Never edit it:
+  change 5etools-rebuild, then `npm run rebuild:sync`. `SYNCED.json` records a
+  hash of every file and `npm run rebuild:check` (in `verify`) fails on hand
+  edits. It's a copy rather than a package because Node won't strip types
+  under `node_modules`. `engine/preview.ts` is the one seam that uses it:
+  spells get its outputs, other types `render/`'s sheet, and
+  `components/preview/EntityPreview.svelte` shows them (Builder Preview tab,
+  Guides and Schema Reference).
 - **`src/lib/data/`** — I/O seam (`DataSource` / `FsDataSource`) and config
   types/loaders (`config.ts`). Reads local folders or `https://` URLs.
 - **`src/lib/services/`** — orchestration layer combining `DataSource` and

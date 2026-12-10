@@ -83,6 +83,23 @@ describe('renderEntityPreview', () => {
     expect(html).toContain('which way is north');
   });
 
+  it("renders a spell as 5etools-rebuild's card", () => {
+    const html = renderEntityPreview('spell', {
+      name: 'Zap',
+      source: 'HB',
+      level: 1,
+      school: 'V',
+      time: [{ number: 1, unit: 'action' }],
+      range: { type: 'point', distance: { type: 'feet', amount: 60 } },
+      components: { v: true },
+      duration: [{ type: 'instant' }],
+      entries: ['Deal {@damage 1d6} lightning damage.'],
+    });
+    expect(html).toContain('class="spell spell-card"');
+    expect(html).toContain('Level 1 Evocation');
+    expect(html).toContain('data-roll="1d6"');
+  });
+
   it('normalizes magicvariant inherits before rendering without mutating input', () => {
     const variant = {
       name: 'Frost Weapon',
