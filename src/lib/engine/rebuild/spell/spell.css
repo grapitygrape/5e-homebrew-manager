@@ -93,8 +93,12 @@
   :where(.spell) {
     .spell-body {
       margin-block: 0.625rem;
+    }
 
-      & p {
+    /* Blocks follow each other with a small gap, in the body and inside
+       titled sections. :where() keeps the reset from outranking the gap. */
+    :is(.spell-body, .entry-section) {
+      & :where(p) {
         margin: 0;
       }
 
