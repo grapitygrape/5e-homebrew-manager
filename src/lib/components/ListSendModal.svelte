@@ -12,10 +12,11 @@
   import { onDestroy } from 'svelte';
   import Button from '#lib/ui/Button.svelte';
   import Modal from '#lib/ui/Modal.svelte';
+  import ListTargetTable from './ListTargetTable.svelte';
   import { getListTargets, sendListToFoundry, type ListSendResult } from '#lib/api/index.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
   import type { ListSendMode, ListTarget } from '#lib/engine/foundry/types.ts';
-  import { LIST_SEND_FEATURES, groupTargets, sendConfirm } from '#lib/engine/foundry/list-send.ts';
+  import { LIST_SEND_FEATURES, sendConfirm } from '#lib/engine/foundry/list-send.ts';
   import type { ShopFile } from '#lib/engine/shop-list.ts';
   import { formatValue } from '#lib/engine/index.ts';
   import { formatNumber, plural } from '#lib/util.ts';
@@ -70,7 +71,6 @@
   });
 
   const target = $derived(targets?.find((t) => t.uuid === targetUuid));
-  const groups = $derived(groupTargets(targets ?? []));
   const destinations = $derived(
     (targets ?? []).filter((t) => (t.kind === 'folder' || t.kind === 'pack') && !t.blocked),
   );
@@ -154,7 +154,7 @@
   {/if}
 {/snippet}
 
-<Modal title="Send to Foundry" {onclose} size="small" {footer}>
+<Modal title="Send to Foundry" {onclose} {footer}>
   <div class="list-send">
     <p class="list-send-muted">{list.name} &middot; {formatNumber(list.items.length)} {plural(list.items.length, 'entry', 'entries')}</p>
 
@@ -177,24 +177,10 @@
         </label>
       {/if}
 
-      <label class="list-send-field">
-        Send to
-        <select bind:value={targetUuid} data-field="target" disabled={!targets} onchange={reset}>
-          <option value="">{working === 'targets' ? 'Looking in the world…' : 'Choose where it goes.'}</option>
-          {#each groups as g (g.label)}
-            <optgroup label={g.label}>
-              {#each g.targets as t (t.uuid)}
-                <option value={t.uuid} disabled={t.blocked}
-                  >{t.name}{t.folder ? ` (${t.folder})` : ''}{t.blocked ? ' (locked)' : ''}</option
-                >
-              {/each}
-            </optgroup>
-          {/each}
-        </select>
-      </label>
-      {#if targets && !targets.length}
-        <p class="list-send-muted">Nothing in this world can take this kind of list.</p>
-      {/if}
+      <div class="list-send-field">
+        <span>Send to</span>
+        <ListTargetTable {targets} bind:value={targetUuid} loading={working === 'targets'} label="Where to send it" onpick={reset} />
+      </div>
       {#if target?.reason}<p class="list-send-bad">{target.reason}</p>{/if}
       {#if target?.kind === 'encounter' || target?.kind === 'spellpage'}
         <label class="list-send-field">
