@@ -242,7 +242,7 @@ function dehydrateActivity(activity, blanks, tags, referenced, blocked) {
     if (isConvertible(activity.type, ref.path) && typeof tag === 'string' && tag) {
       replaced.set(ref.path, tag);
     } else if (isConvertible(activity.type, ref.path) && activity.type === 'summon') {
-      blocked.push({ activity: name, reason: 'summons a world actor' });
+      blocked.push({ activity: name, reason: 'points at an actor with no 5etools source' });
     } else {
       blocked.push({ activity: name, reason: `${ref.path} points at a document with no 5etools source` });
     }
