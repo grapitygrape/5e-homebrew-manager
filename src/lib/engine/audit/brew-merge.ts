@@ -35,13 +35,20 @@ import { isObj, nonBlank, type Obj } from '../../util.ts';
 // Book-like entries are keyed by id, as on the site.
 const ID_PROPS = new Set(['book', 'bookData', 'adventure', 'adventureData']);
 
+// Foundry side records for features share their feature's identity: two
+// "Archetype Exploits" at levels 5 and 9 are different records.
+const SIDE_OF: Record<string, string> = {
+  foundryClassFeature: 'classFeature',
+  foundrySubclassFeature: 'subclassFeature',
+};
+
 /** Which existing entry a reply entry replaces; null when it can't say. */
 function mergeKey(prop: string, e: Obj): string | null {
   if (ID_PROPS.has(prop)) return nonBlank(e.id)?.toLowerCase() ?? null;
   const source =
     nonBlank(e.source) ?? nonBlank((e.inherits as Obj | undefined)?.source);
   if (!nonBlank(e.name) || !source) return null;
-  const key = getEntityKey({ ...e, source }, prop);
+  const key = getEntityKey({ ...e, source }, SIDE_OF[prop] ?? prop);
   // Subraces share names across races ("Arctic" under two of them).
   return prop === 'subrace'
     ? `${key}__${String(e.raceName ?? '').toLowerCase()}__${String(e.raceSource ?? '').toLowerCase()}`

@@ -9,7 +9,7 @@
 import { dehydrateCopy, findCopies } from '#lib/api/foundry.ts';
 import { buildCandidates } from '#lib/engine/foundry/candidates.ts';
 import { compareFacts, factsFromHomebrew, groupCopies } from '#lib/engine/foundry/facts.ts';
-import { isPortableImg, pullIntoEntity, type Picks } from '#lib/engine/foundry/pull.ts';
+import { isPortableImg, pullIntoFile, type Picks } from '#lib/engine/foundry/pull.ts';
 import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
@@ -17,6 +17,7 @@ import {
   type CopyGroup,
   type CopyMatch,
   type FactRow,
+  type FactStatus,
   type SystemPath,
   type TakeKey,
 } from '#lib/engine/foundry/types.ts';
@@ -37,6 +38,9 @@ export interface CompareDeps {
 const SYSTEM_PREFIX = 'system:';
 
 const emptyPicks = (): Picks => ({ img: false, activities: false, system: [] });
+
+// Every status but "No Foundry equivalent", which no copy could match.
+const DIFFERENT = new Set<FactStatus>(['differs', 'missing', 'textOnly', 'foundryOnly']);
 
 export class CompareSession {
   node = $state.raw<ParsedNode | null>(null);
@@ -135,6 +139,27 @@ export class CompareSession {
     this.#refreshRows();
   }
 
+  /** Closes the comparison. The note stays, so the result of a merge is still shown. */
+  close(): void {
+    this.selected = null;
+    this.rows = [];
+    this.picks = emptyPicks();
+  }
+
+  /**
+   * How many facts differ between the entry and a copy, for the copies list.
+   * Copies in a group share their facts, so one count serves the group.
+   */
+  differences(copy: CopyMatch): number {
+    const { node } = this;
+    const doc = this.#deps.ctl.docRecord;
+    if (!node || !doc) return 0;
+    const entity = this.#current(node) ?? (node.entity as never);
+    return compareFacts(factsFromHomebrew(entity, node.type, doc), copy.facts, node.type).filter(
+      (r) => DIFFERENT.has(r.status),
+    ).length;
+  }
+
   toggle(take: TakeKey): void {
     if (!this.canTake(take).ok) return;
     if (take === 'img') this.picks.img = !this.picks.img;
@@ -155,7 +180,7 @@ export class CompareSession {
     if (take === 'img' && !isPortableImg(copy.img))
       return {
         ok: false,
-        why: `Art at "${copy.img}" can't be taken: only icons/ and systems/dnd5e/ paths exist in every install.`,
+        why: `Art at "${copy.img}" can't be taken: only icons/, systems/dnd5e/ and web addresses work in every install.`,
       };
     if (take === 'activities' && !copy.facts.activities?.length)
       return { ok: false, why: 'This copy has no activities.' };
@@ -185,8 +210,9 @@ export class CompareSession {
         // Merge into the entry as it is now, so edits made during the wait stay.
         const current = this.#current(node);
         if (!current) throw new Error('The entry changed. Find copies again.');
-        const { entity, changed } = pullIntoEntity(current as never, dehydrated, picks);
-        await this.#deps.ctl.replaceEntity(node, entity as never);
+        const doc = this.#deps.ctl.docRecord ?? {};
+        const { entity, side, changed } = pullIntoFile(current, node.type, doc, dehydrated, picks);
+        await this.#deps.ctl.replaceEntity(node, entity as never, side);
         // The controller reparses; read the entry back so the next pull builds on this one.
         this.node = { ...node, entity: (this.#current(node) ?? entity) as never };
         this.picks = emptyPicks();

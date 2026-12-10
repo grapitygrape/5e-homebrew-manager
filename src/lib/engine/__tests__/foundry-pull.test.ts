@@ -2,7 +2,8 @@
  * Merging a chosen Foundry copy's data into an entry's foundry fields. Pure.
  */
 import { describe, it, expect } from 'vitest';
-import { isPortableImg, pullIntoEntity } from '../foundry/pull.ts';
+import { isPortableImg, pullIntoEntity, pullIntoFile } from '../foundry/pull.ts';
+import { mergeIntoBrew } from '../audit/brew-merge.ts';
 import type { DehydratedCopy } from '../foundry/types.ts';
 
 const copy = (over: Partial<DehydratedCopy> = {}): DehydratedCopy => ({
@@ -23,6 +24,10 @@ describe('isPortableImg', () => {
     expect(isPortableImg('systems/dnd5e/icons/svg/schools/evocation.svg')).toBe(
       true,
     );
+  });
+
+  it('takes art on the web', () => {
+    expect(isPortableImg('https://raw.githubusercontent.com/x/potion.png')).toBe(true);
   });
 
   it('refuses module, ddb and world paths', () => {
@@ -176,5 +181,57 @@ describe('pullIntoEntity', () => {
       { ...picks, system: ['properties'] },
     );
     expect(r.entity.foundrySystem).toEqual({ properties: ['mgc'] });
+  });
+});
+
+describe('pullIntoFile: a subclass feature', () => {
+  // Two features share a name at different levels, as LaserLlama's do.
+  const feature = (level: number) => ({
+    name: 'Archetype Exploits',
+    source: 'LLABE',
+    className: 'Alternate Barbarian',
+    classSource: 'LLAB',
+    subclassShortName: 'Inferno',
+    subclassSource: 'LLABE',
+    level,
+    entries: ['...'],
+  });
+  const record = (level: number, activities: unknown[]) => ({
+    ...feature(level),
+    entries: undefined,
+    activities,
+  });
+  const picks = { img: true, activities: true, system: [] };
+
+  it('keeps art on the feature and writes the rest to its side record', () => {
+    const r = pullIntoFile(feature(5), 'subclassFeature', {}, copy({ activities: [{ type: 'save' }] }), picks);
+    expect(r.entity).not.toHaveProperty('foundryActivities');
+    expect(r.entity.foundryImg).toBe('icons/magic/fire/flame.webp');
+    expect(r.side?.prop).toBe('foundrySubclassFeature');
+    expect(r.side?.record).toEqual({
+      name: 'Archetype Exploits',
+      source: 'LLABE',
+      className: 'Alternate Barbarian',
+      classSource: 'LLAB',
+      level: 5,
+      subclassShortName: 'Inferno',
+      subclassSource: 'LLABE',
+      activities: [{ type: 'save' }],
+    });
+  });
+
+  it('replaces only the record for its own level', () => {
+    const old5 = JSON.parse(JSON.stringify(record(5, [{ type: 'utility' }])));
+    const doc = {
+      subclassFeature: [feature(5), feature(9)],
+      foundrySubclassFeature: [old5, record(9, [{ type: 'utility' }])],
+    };
+    const raw = JSON.stringify(doc, null, '	');
+    const r = pullIntoFile(feature(9), 'subclassFeature', doc, copy({ activities: [{ type: 'save' }] }), picks);
+    const { text } = mergeIntoBrew(raw, { props: { [r.side!.prop]: [r.side!.record] }, meta: null, ignored: [] });
+    const out = JSON.parse(text).foundrySubclassFeature;
+    expect(out).toHaveLength(2);
+    expect(out[0]).toEqual(old5);
+    expect(out[1].activities).toEqual([{ type: 'save' }]);
   });
 });

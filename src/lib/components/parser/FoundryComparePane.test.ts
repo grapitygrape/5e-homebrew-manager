@@ -174,6 +174,27 @@ describe('FoundryComparePane', () => {
     expect(body).toContain('HB');
   });
 
+  it('says per copy whether it matches or how many facts differ', async () => {
+    const { session, html, node } = setup({
+      copies: [copy('a', { level: 1, scales: true }), copy('b', { level: 2, scales: false })],
+    });
+    await session.find(node);
+    const body = html();
+    expect(body).toMatch(/>\s*Matches\s*</);
+    expect(body).toMatch(/>\s*2 differ\s*</);
+  });
+
+  it('opens the comparison only once a copy is picked, and closes it again', async () => {
+    const { session, html, node } = setup({ copies: [copy('a', { level: 2 })] });
+    await session.find(node);
+    expect(hasAction(html(), 'toggle-take')).toBe(false);
+    expect(hasAction(html(), 'pull-into-entry')).toBe(false);
+    session.select('a');
+    expect(hasAction(html(), 'pull-into-entry')).toBe(true);
+    session.close();
+    expect(hasAction(html(), 'pull-into-entry')).toBe(false);
+  });
+
   it('shows fact rows with a checkbox per take, and the status in words', async () => {
     const { session, html, node } = setup({
       copies: [copy('a', { level: 1, scales: false })],

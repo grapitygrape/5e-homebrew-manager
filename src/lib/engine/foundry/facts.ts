@@ -15,6 +15,7 @@
 import type { Entity } from '../types.ts';
 import { getEntityKey, resolveCopy } from '../merge/copy.ts';
 import { TYPE_MAP } from './candidates.ts';
+import { sideRecord } from './pull.ts';
 import type {
   CopyGroup,
   CopyMatch,
@@ -155,6 +156,15 @@ export function factsFromHomebrew(
     e = resolveCopy(entity as Entity, entityMap, type) as Obj;
   } catch {
     // A bad copy reads as the entry alone.
+  }
+  // A class or subclass feature's Foundry data is in its side record.
+  const side = sideRecord(entity, type, sameFile);
+  if (side) {
+    e = { ...e };
+    if (side.activities !== undefined) e.foundryActivities = side.activities;
+    if (side.effects !== undefined) e.foundryEffects = side.effects;
+    if (side.system !== undefined) e.foundrySystem = side.system;
+    if (side.img !== undefined && e.foundryImg === undefined) e.foundryImg = side.img;
   }
 
   const isSpell = kind === 'spell';

@@ -24,7 +24,9 @@ Put them on the entry itself. Plutonium also reads a top-level `foundrySpell` or
 
 The winner is chosen field by field. A lower source fills in a field the winner doesn't have. When the winner has the field, a lower source is added only if the winner names that field in `_foundryMerge`.
 
-The Parser's **Merge into entry** always writes to the entry, never to one of the arrays. (Plutonium 3.16.2: `SideDataMatcherBase._pGetSideLoadedMatch`.)
+The Parser's **Merge into entry** writes to the entry, not to one of the arrays. (Plutonium 3.16.2: `SideDataMatcherBase._pGetSideLoadedMatch`.)
+
+Class and subclass features are the exception. The schema doesn't allow `foundryActivities`, `foundryEffects` or `foundrySystem` on them, only `foundryImg`. Their activities, effects and `system` go in a top-level `foundryClassFeature` or `foundrySubclassFeature` record, named the same way as the feature: `name`, `source`, `className`, `classSource` and `level`, plus `subclassShortName` and `subclassSource` for a subclass feature. In that record the fields are `activities`, `effects` and `system`. Merge writes that record, beside the feature's `foundryImg`.
 
 ---
 
@@ -107,7 +109,7 @@ A step is a slot level above the spell's level. For a cantrip it's the character
 
 ## Art: `foundryImg`
 
-`foundryImg` only takes a path that starts with `icons/` (Foundry's own art) or `systems/dnd5e/` (the system's). Those exist in every install. A path under `modules/`, `ddb-images/` or `worlds/` belongs to one world, and shows as a broken image everywhere else.
+`foundryImg` only takes a path that starts with `icons/` (Foundry's own art) or `systems/dnd5e/` (the system's), or a full `https://` address. Those work in every install. A path under `modules/`, `ddb-images/` or `worlds/` belongs to one world, and shows as a broken image everywhere else.
 
 Merge refuses art from any other path, says where it lives, and writes nothing for the art.
 
@@ -309,7 +311,7 @@ Only the paths that differ are overridden. The rest of the item comes from the e
 2. In the Homebrew Manager, open the entry in the Parser and go to its **Foundry** tab. It needs a connected world.
 3. **Find copies.** Pick the copy that has your changes. Each fact gets a row: same, differs, only in the text, only in Foundry, and so on.
 4. Tick what to take: the art, the activities, or any of the four `foundrySystem` paths above.
-5. **Merge into entry.** The entry's text changes in the editor as one undoable change, and Validate runs. If something can't be taken (art outside `icons/` and `systems/dnd5e/`, or an activity that points at a world-only document), the pane says why and writes nothing for it.
+5. **Merge into entry.** The entry's text changes in the editor as one undoable change, and Validate runs. If something can't be taken (art outside `icons/`, `systems/dnd5e/` and the web, or an activity that points at a world-only document), the pane says why and writes nothing for it.
 6. Review the changes and **Save**. Saving is a separate step. Merge rewrites the whole entry in the editor's layout, so the diff can show more lines than the ones that merged.
 
 Merge only goes from Foundry to the file. It never writes to Foundry, and it never brings back prose: the description stays whatever the entry says.
