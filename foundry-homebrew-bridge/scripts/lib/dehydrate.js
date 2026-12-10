@@ -19,6 +19,9 @@ import { isPortableImg } from './vocab.js';
 /** Blocks of an activity that, with `override: false`, just repeat the item's. */
 const INHERITED_BLOCKS = ['activation', 'duration', 'range', 'target'];
 
+/** Consumption types whose `target` is another item's id (dnd5e ConsumptionTargetData). */
+const ITEM_TARGETS = new Set(['itemUses', 'material']);
+
 /** What an effect keeps as it is; the rest is Foundry housekeeping. */
 const EFFECT_KEYS = ['name', 'img', 'duration', 'statuses', 'description'];
 
@@ -211,6 +214,17 @@ function dehydrateActivity(activity, blanks, tags, referenced, blocked) {
   delete out.description;
   const flavor = activity.description?.chatFlavor;
   if (typeof flavor === 'string' && flavor.trim()) out['description.chatFlavor'] = flavor;
+  // Spent uses are one sheet's; every import should start fresh.
+  if (isPlainObject(out.uses)) {
+    delete out.uses.spent;
+    if (!Object.keys(out.uses).length) delete out.uses;
+  }
+  // An item to consume, named by its id on one actor, means nothing elsewhere.
+  list(activity.consumption?.targets).forEach((t, i) => {
+    if (ITEM_TARGETS.has(t?.type) && typeof t.target === 'string' && t.target) {
+      blocked.push({ activity: name, reason: `consumption.targets.${i}.target points at another item on its sheet` });
+    }
+  });
   if (referenced.has(activity._id)) out.foundryId = activity._id;
 
   if (Array.isArray(activity.effects) && activity.effects.length) {
