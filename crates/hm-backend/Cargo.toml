@@ -1,6 +1,6 @@
 [package]
 name = "hm-backend"
-version = "0.11.0"
+version = "0.12.0"
 description = "Headless Rust backend for Homebrew Manager (RPC/SSE, Foundry bridge, preview, and live site server)"
 authors = ["grapitygrape"]
 license = "MIT"
