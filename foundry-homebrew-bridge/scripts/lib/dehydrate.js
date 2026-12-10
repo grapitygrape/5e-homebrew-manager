@@ -76,6 +76,42 @@ function prune(value) {
   return value === null ? undefined : value;
 }
 
+/** An element's empty values: nothing a hydrated default wouldn't give back. */
+const isEmptyValue = (v) =>
+  v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length) || (isPlainObject(v) && !Object.keys(v).length);
+
+/**
+ * Foundry's full shape inside an array element: its `_id` and every blank
+ * field. Plutonium fills dnd5e's defaults back in, and the brew schema rejects
+ * an empty `types` or a null `level.min`. An element that empties out stays,
+ * since an empty summon profile still means one profile. Arrays of primitives
+ * (`save.ability`) are values, and are left alone.
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+function leanElements(value) {
+  if (Array.isArray(value)) {
+    return value.map((el) => (isPlainObject(el) ? leanElement(el) : leanElements(el)));
+  }
+  if (isPlainObject(value)) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, leanElements(v)]));
+  }
+  return value;
+}
+
+/** @param {Record<string, any>} element */
+function leanElement(element) {
+  /** @type {Record<string, unknown>} */
+  const out = {};
+  for (const [key, v] of Object.entries(element)) {
+    if (key === '_id') continue;
+    const lean = Array.isArray(v) || isPlainObject(v) ? leanElements(v) : v;
+    const kept = isPlainObject(lean) ? leanElement(lean) : lean;
+    if (!isEmptyValue(kept)) out[key] = kept;
+  }
+  return out;
+}
+
 /** @param {any} activity */
 const activityName = (activity) => activity.name || activity.type;
 
@@ -196,7 +232,8 @@ function dehydrateActivity(activity, blanks, tags, referenced, blocked) {
       replaced.has(`profiles.${i}.uuid`) ? { ...p, uuid: replaced.get(`profiles.${i}.uuid`) } : p,
     );
   }
-  return out;
+  const { effects: links, ...fields } = out;
+  return { ...(/** @type {any} */ (leanElements(fields))), ...(links ? { effects: links } : {}) };
 }
 
 /** An effect as side data: what Plutonium reads, plus its `foundryId`. */
@@ -207,7 +244,7 @@ function dehydrateEffect(effect) {
     if (effect[key] !== undefined) out[key] = effect[key] instanceof Set ? [...effect[key]] : effect[key];
   }
   if (effect.flags && Object.keys(effect.flags).length) out.flags = effect.flags;
-  return out;
+  return /** @type {Record<string, unknown>} */ (leanElements(out));
 }
 
 /**
