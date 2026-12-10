@@ -19,6 +19,7 @@
   import { copyText } from '#lib/clipboard.ts';
   import { goto, invalidateAll } from '$app/navigation';
   import { forget } from '#lib/state/page-cache.svelte.ts';
+  import { runtime } from '#lib/state/runtime.svelte.ts';
   import { resetSourceDisplay } from '#lib/state/source-display.svelte.ts';
   import Badge from '#lib/ui/Badge.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
@@ -36,8 +37,6 @@
   import {
     deployBridgeModule,
     getBridgeDeployStatuses,
-    getCapabilities,
-    isTauri,
     openExternalTarget,
     pickFolderDialog,
     saveSettings,
@@ -178,19 +177,13 @@
   }
 
   onMount(() => {
-    desktop = isTauri();
-    canRunSetup = desktop;
+    desktop = runtime.tauri;
     if (typeof window !== 'undefined' && window.location?.origin) {
       bridgeManifestUrl = resolveBridgeManifestUrl(window.location.origin);
     }
-    if (!desktop) {
-      void getCapabilities()
-        .then((caps) => {
-          if (caps.repos) canRunSetup = true;
-        })
-        .catch(() => null);
-    }
+    const cancel = runtime.whenKnown((caps) => (canRunSetup = caps.repos));
     void loadBridgeDeploy();
+    return cancel;
   });
 
   async function browse(key: PathKey) {

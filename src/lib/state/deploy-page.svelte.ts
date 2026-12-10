@@ -11,6 +11,7 @@
 import { tick } from 'svelte';
 import type { BannerState } from '#lib/ui/Banner.svelte';
 import { deployRun, startPipelineRun } from '#lib/state/deploy-run.svelte.ts';
+import { runtime } from '#lib/state/runtime.svelte.ts';
 import { errorText } from '#lib/util.ts';
 import { canAutoPublish } from '#lib/services/release-checks.ts';
 import { resolveBridgeManifestUrl } from '#lib/services/bridge-deploy.ts';
@@ -26,8 +27,6 @@ import {
 } from '#lib/api/release.ts';
 import {
   effectiveSiteMode,
-  isTauri,
-  getCapabilities,
   getReposOverview,
   getLocalServerStatus,
   listDeployModules,
@@ -195,23 +194,17 @@ export class DeployPage {
 
   /** Read everything the page shows. Returns the teardown. */
   open = (): (() => void) => {
-    this.desktop = isTauri();
     if (typeof window !== 'undefined' && window.location?.origin) {
       this.bridgeManifestUrl = resolveBridgeManifestUrl(window.location.origin);
     }
-    if (this.desktop) {
-      this.#loadAll();
-    } else {
-      void getCapabilities()
-        .then((caps) => {
-          if (caps.pipeline) {
-            this.desktop = true;
-            this.#loadAll();
-          }
-        })
-        .catch(() => null);
-    }
-    return () => clearTimeout(this.#armTimer);
+    const cancel = runtime.whenKnown((caps) => {
+      this.desktop = caps.pipeline;
+      if (caps.pipeline) this.#loadAll();
+    });
+    return () => {
+      cancel();
+      clearTimeout(this.#armTimer);
+    };
   };
 
   /** A run started on an earlier visit to this page: reload once it ends. */

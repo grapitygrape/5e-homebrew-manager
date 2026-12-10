@@ -34,6 +34,27 @@ export async function mapPool<T, R>(
   return results;
 }
 
+/** A copy of `set` with `key` added, or removed if it was there. */
+export function toggleSet<T>(set: ReadonlySet<T>, key: T): Set<T> {
+  const next = new Set(set);
+  if (!next.delete(key)) next.add(key);
+  return next;
+}
+
+/** Save `data` as a file through the browser's download. Browser only. */
+export function downloadBlob(
+  data: BlobPart,
+  fileName: string,
+  type = 'application/json',
+): void {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 /** Human-readable message from an unknown thrown value. */
 export function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

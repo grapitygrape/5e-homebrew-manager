@@ -8,6 +8,7 @@
 -->
 <script lang="ts">
   import Button from '#lib/ui/Button.svelte';
+  import Modal from '#lib/ui/Modal.svelte';
   import SearchInput from '#lib/ui/SearchInput.svelte';
   import { propLabel } from '#lib/engine/blocklist/index.ts';
   import { duplicateId, packUid } from '#lib/engine/supersession/index.ts';
@@ -43,16 +44,7 @@
   };
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="scrim" onclick={onclose}></div>
-<div class="modal" role="dialog" aria-modal="true" aria-label="Duplicates">
-  <header>
-    <h2>Duplicates</h2>
-    <button class="icon" onclick={onclose} aria-label="Close"
-      ><i class="fa-sharp-duotone fa-regular fa-xmark" aria-hidden="true"
-      ></i></button
-    >
-  </header>
+<Modal title="Duplicates" {onclose} flush>
   <div class="toolbar">
     <SearchInput bind:value={query} placeholder="Filter by name or source." />
     <span>
@@ -114,62 +106,12 @@
       </p>
     {/if}
   </div>
-  <footer>
+  {#snippet footer()}
     <Button onclick={onclose}>Close</Button>
-  </footer>
-</div>
+  {/snippet}
+</Modal>
 
 <style>
-  /* ── Duplicates modal - Frame ─────────────────────────────────────────────── */
-  .scrim {
-    position: fixed;
-    inset: 0;
-    background: hsl(0 0% 0% / 0.6);
-    z-index: 40;
-  }
-  .modal {
-    position: fixed;
-    inset: 8vh 10vw;
-    z-index: 41;
-    display: flex;
-    flex-direction: column;
-    background: var(--bg-panel);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius);
-    box-shadow: 0 18px 60px hsl(0 0% 0% / 0.55);
-    overflow: hidden;
-  }
-  header {
-    display: flex;
-    align-items: center;
-    padding-block: 1rem 0.75rem;
-    padding-inline: 1.25rem;
-    border-block-end: 1px solid var(--border);
-  }
-  header h2 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-xl);
-  }
-  .icon {
-    margin-inline-start: auto;
-    background: none;
-    border: none;
-    color: var(--text-muted);
-    font-size: var(--text-lg);
-    cursor: pointer;
-    &:where(:hover, :focus-visible) {
-      color: var(--text-main);
-    }
-  }
-  footer {
-    display: flex;
-    justify-content: flex-end;
-    padding-block: 0.75rem;
-    padding-inline: 1.25rem;
-    border-block-start: 1px solid var(--border);
-  }
-
   /* ── Duplicates modal - Toolbar ───────────────────────────────────────────── */
   .toolbar {
     display: flex;

@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import type { CheckResponse } from '#lib/api/index.ts';
-  import { formatNumber } from '#lib/util.ts';
+  import { formatNumber, toggleSet } from '#lib/util.ts';
   import { copyText } from '#lib/clipboard.ts';
   import {
     BRIDGE_FEATURES,
@@ -14,6 +14,7 @@
   } from '#lib/engine/foundry/types.ts';
   import { sortRows } from '#lib/engine/foundry/report.ts';
   import Button from '#lib/ui/Button.svelte';
+  import Modal from '#lib/ui/Modal.svelte';
   import FoundryReportRow from './FoundryReportRow.svelte';
 
   interface Props {
@@ -75,10 +76,7 @@
   );
 
   function toggle(id: string) {
-    const next = new Set(expanded);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    expanded = next;
+    expanded = toggleSet(expanded, id);
   }
 
   async function copyJson() {
@@ -94,32 +92,20 @@
     report.summary.total ? Math.round((n / report.summary.total) * 100) : 0;
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="scrim" onclick={onclose}></div>
-
-<div
-  class="modal"
-  role="dialog"
-  aria-modal="true"
-  aria-label="Foundry check results"
+<Modal
+  title="Foundry check — {report.file}"
+  {onclose}
+  size="full"
+  flush
 >
-  <header>
-    <div>
-      <h2>Foundry check — {report.file}</h2>
-      <p class="sub">
-        <b>{report.world}</b>
-        {#if report.system}<span class="chip-mini">{report.system}</span>{/if}
-        · searched {formatNumber(report.searched.documents)} items across {report
-          .searched.packs}
-        {report.searched.packs === 1 ? 'source' : 'sources'} · {report.elapsedMs}
-        ms
-      </p>
-    </div>
-    <button class="icon" onclick={onclose} aria-label="Close"
-      ><i class="fa-sharp-duotone fa-regular fa-xmark" aria-hidden="true"
-      ></i></button
-    >
-  </header>
+  {#snippet subtitle()}
+    <b>{report.world}</b>
+    {#if report.system}<span class="chip-mini">{report.system}</span>{/if}
+    · searched {formatNumber(report.searched.documents)} items across {report
+      .searched.packs}
+    {report.searched.packs === 1 ? 'source' : 'sources'} · {report.elapsedMs}
+    ms
+  {/snippet}
 
   <div class="summary">
     {#each STATUSES as s (s)}
@@ -201,63 +187,15 @@
       <div class="empty">No entries match this filter.</div>
     {/each}
   </div>
-</div>
+</Modal>
 
 <style>
-  .scrim {
-    position: fixed;
-    inset: 0;
-    background: var(--scrim-bg);
-    z-index: var(--z-modal-scrim);
-  }
-  .modal {
-    position: fixed;
-    inset: 3vh 4vw;
-    z-index: var(--z-modal);
-    display: flex;
-    flex-direction: column;
-    background: var(--bg-panel);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius);
-    box-shadow: var(--modal-shadow);
-    overflow: hidden;
-  }
-
-  header {
-    display: flex;
-    align-items: flex-start;
-    gap: 1rem;
-    padding: 1rem 1.25rem 0.75rem;
-    border-bottom: 1px solid var(--border);
-  }
-  header h2 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--text-xl);
-  }
-  .sub {
-    margin: 0.25rem 0 0;
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-  }
   .chip-mini {
     background: var(--bg-elevated);
     border-radius: 0.25rem;
     padding: 0 0.375rem;
     font-size: var(--text-xs);
-    margin-left: 0.375rem;
-  }
-  .icon {
-    margin-left: auto;
-    background: none;
-    border: none;
-    color: var(--text-muted);
-    font-size: var(--text-lg);
-    cursor: pointer;
-    padding: 0.25rem 0.375rem;
-  }
-  .icon:hover {
-    color: var(--text-main);
+    margin-inline-start: 0.375rem;
   }
 
   .summary {

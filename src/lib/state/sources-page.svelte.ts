@@ -5,14 +5,13 @@
 import type { BannerState } from '#lib/ui/Banner.svelte';
 import { errorText, formatLocalDate } from '#lib/util.ts';
 import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
+import { runtime } from '#lib/state/runtime.svelte.ts';
 import {
   checkAppUpdate,
   checkoutRepoRef,
   checkUpstreamUpdates,
   fetchAllRepos,
-  getCapabilities,
   getReposOverview,
-  isTauri,
   lockAllAtCurrent,
   restartToUpdate,
   setRepoLock,
@@ -278,19 +277,9 @@ export class SourcesPage {
     void this.loadOverview();
   }
 
-  mount = (): void => {
-    this.desktop = isTauri();
-    if (this.desktop) {
-      this.#init();
-      return;
-    }
-    void getCapabilities()
-      .then((caps) => {
-        if (caps.repos) {
-          this.desktop = true;
-          this.#init();
-        }
-      })
-      .catch(() => null);
-  };
+  mount = (): (() => void) =>
+    runtime.whenKnown((caps) => {
+      this.desktop = caps.repos;
+      if (caps.repos) this.#init();
+    });
 }

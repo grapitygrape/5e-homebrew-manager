@@ -19,7 +19,7 @@
   import TextInput from '#lib/ui/TextInput.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
-  import { formatNumber, plural } from '#lib/util.ts';
+  import { downloadBlob, formatNumber, plural } from '#lib/util.ts';
   import {
     getItemNameSources,
     getItemPrices,
@@ -218,14 +218,7 @@
         [r.name, r.source.join(', '), r.cost, r.min, r.max].map(csvCell).join(','),
       ),
     ];
-    const url = URL.createObjectURL(
-      new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv' }),
-    );
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'item-prices.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(lines.join('\r\n') + '\r\n', 'item-prices.csv', 'text/csv');
   }
 
   async function save() {

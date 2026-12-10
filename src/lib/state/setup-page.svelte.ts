@@ -11,7 +11,6 @@ import {
 } from '#lib/data/index.ts';
 import {
   finishSetup,
-  getCapabilities,
   getInstalledSetup,
   getPortableParent,
   isSetupCompleted,
@@ -19,7 +18,6 @@ import {
   gitVersion,
   importInstalledSetup,
   inspectSetupFolder,
-  isTauri,
   loadAppFonts,
   nodeVersion,
   useSiteIcons,
@@ -32,6 +30,7 @@ import {
 } from '#lib/api/index.ts';
 import { errorText } from '#lib/util.ts';
 import { forget } from '#lib/state/page-cache.svelte.ts';
+import { runtime } from '#lib/state/runtime.svelte.ts';
 import { resetSourceDisplay } from '#lib/state/source-display.svelte.ts';
 import { PREPARE_STEPS } from '#lib/state/deploy-page.svelte.ts';
 import type { StepState } from '#lib/services/deploy-progress.ts';
@@ -478,29 +477,16 @@ export class SetupPage {
     });
   }
 
-  mount = (): (() => void) | void => {
-    const tauri = isTauri();
-    this.desktop = tauri;
-    this.nativeDialogs = tauri;
-    if (tauri) {
-      const unlisten = this.#start(true);
-      return () => {
-        void unlisten.then((stop) => stop());
-      };
-    }
+  mount = (): (() => void) => {
     let unlisten: Promise<() => void> | null = null;
-    let disposed = false;
-    void getCapabilities()
-      .then((caps) => {
-        if (disposed || !caps.repos) return;
-        this.desktop = true;
-        this.nativeDialogs = caps.nativeDialogs;
-        unlisten = this.#start(caps.portableImport);
-        if (disposed) void unlisten.then((stop) => stop());
-      })
-      .catch(() => null);
+    const cancel = runtime.whenKnown((caps) => {
+      if (!caps.repos) return;
+      this.desktop = true;
+      this.nativeDialogs = caps.nativeDialogs;
+      unlisten = this.#start(caps.portableImport);
+    });
     return () => {
-      disposed = true;
+      cancel();
       if (unlisten) void unlisten.then((stop) => stop());
     };
   };
