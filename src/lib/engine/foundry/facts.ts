@@ -210,6 +210,7 @@ export function factsFromHomebrew(
     properties: Array.isArray(system.properties)
       ? sortedUnique(system.properties)
       : properties,
+    systemProperties: Array.isArray(system.properties) ? true : undefined,
     unmapped,
     rarity: isItem ? readRarity(e.rarity) : undefined,
     attunement: isItem ? !!e.reqAttune : undefined,
@@ -273,6 +274,9 @@ const TAKES: Partial<Record<FactKey, TakeKey>> = {
   uses: 'system:uses',
 };
 
+/** The dnd5e property keys a file's `property` codes can map to. */
+const EXPRESSIBLE = new Set<string>(Object.values(ITEM_PROPERTIES));
+
 type Value = Facts[FactKey];
 
 const isEmpty = (v: Value): boolean =>
@@ -308,6 +312,11 @@ export function compareFacts(file: Facts, foundry: Facts, type: string): FactRow
   for (const fact of ROW_ORDER[kindOf(type)]) {
     let f: Value = file[fact];
     let c: Value = foundry[fact];
+    // A file's property codes can't say `mgc` and the like, so leave out the
+    // Foundry keys they can't express, unless the file states dnd5e keys itself.
+    if (fact === 'properties' && !file.systemProperties) {
+      c = foundry.properties.filter((p) => EXPRESSIBLE.has(p));
+    }
     // `false` against nothing says nothing: "not attuned" isn't a stated fact.
     if (f === false && c === undefined) f = undefined;
     if (c === false && f === undefined) c = undefined;

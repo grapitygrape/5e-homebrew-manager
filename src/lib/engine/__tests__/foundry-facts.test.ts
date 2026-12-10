@@ -251,6 +251,32 @@ describe('compareFacts', () => {
     expect(row(rows, 'saves')).toMatchObject({ file: 'dex, wis', foundry: '' });
   });
 
+  it('ignores Foundry properties the file cannot state', () => {
+    const file = factsFromHomebrew(
+      { name: 'Fang', source: 'HB', property: ['F'] },
+      'item',
+      {},
+    );
+    const rows = compareFacts(file, facts({ properties: ['fin', 'mgc'] }), 'item');
+    expect(row(rows, 'properties')).toMatchObject({
+      status: 'same',
+      foundry: 'fin',
+    });
+  });
+
+  it('compares every property when the file states dnd5e keys', () => {
+    const file = factsFromHomebrew(
+      { name: 'Fang', source: 'HB', foundrySystem: { properties: ['fin'] } },
+      'item',
+      {},
+    );
+    const rows = compareFacts(file, facts({ properties: ['fin', 'mgc'] }), 'item');
+    expect(row(rows, 'properties')).toMatchObject({
+      status: 'differs',
+      foundry: 'fin, mgc',
+    });
+  });
+
   it('item takes: properties, base damage, versatile, uses', () => {
     const rows = compareFacts(
       facts({ properties: ['fin'], baseDamage: '1d6 piercing', versatile: '1d8', uses: '3/lr' }),

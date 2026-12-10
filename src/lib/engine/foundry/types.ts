@@ -552,12 +552,13 @@ export interface Facts {
   baseDamage?: string; // '1d8 slashing'
   versatile?: string; // '1d10'
   uses?: string; // '3/lr', from system.uses.max and the first recovery period
+  systemProperties?: boolean; // file only: foundrySystem.properties states dnd5e keys directly
 }
 
 // --- compare one entry --------------------------------------------------------
 
 /** A fact a row can be about; `textDamage` only qualifies `damage`. */
-export type FactKey = Exclude<keyof Facts, 'textDamage'>;
+export type FactKey = Exclude<keyof Facts, 'textDamage' | 'systemProperties'>;
 
 /**
  * How the file's fact stands against the Foundry copy's. `foundryOnly` is a
