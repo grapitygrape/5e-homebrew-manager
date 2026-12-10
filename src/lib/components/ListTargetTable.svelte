@@ -6,13 +6,23 @@
   the search; beside it, a search over a table of the chosen kind (or all), a
   radio per row, sorted by its headers (engine/foundry/list-send.ts). Blocked
   rows show why and can't be picked. In a flex column it grows to fill the
-  space, and is never shorter than the kinds.
+  space, and is never shorter than the kinds. With `creatable`, a New button
+  per kind names a target the send will make (a folder, compendium, spell
+  list or roll table); `oncreate` hands it to the caller to add to `targets`.
 -->
 <script lang="ts">
+  import Button from '#lib/ui/Button.svelte';
   import ListItem from '#lib/ui/ListItem.svelte';
   import SearchInput from '#lib/ui/SearchInput.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
   import type { ListTarget, ListTargetKind } from '#lib/engine/foundry/types.ts';
-  import { arrangeTargets, targetKindLabel, targetKinds, type TargetSort } from '#lib/engine/foundry/list-send.ts';
+  import {
+    arrangeTargets,
+    isNewTarget,
+    targetKindLabel,
+    targetKinds,
+    type TargetSort,
+  } from '#lib/engine/foundry/list-send.ts';
   import { formatNumber } from '#lib/util.ts';
 
   interface Props {
@@ -22,9 +32,23 @@
     /** Says what the table is for, to screen readers. */
     label: string;
     onpick?: (uuid: string) => void;
+    /** New targets the send can make, from `creatableTargets`. */
+    creatable?: (ListTarget & { label: string })[];
+    /** What a new target is called until renamed: the list's own name. */
+    defaultName?: string;
+    oncreate?: (target: ListTarget) => void;
   }
 
-  let { targets, value = $bindable(''), loading = false, label, onpick }: Props = $props();
+  let {
+    targets,
+    value = $bindable(''),
+    loading = false,
+    label,
+    onpick,
+    creatable = [],
+    defaultName = '',
+    oncreate,
+  }: Props = $props();
 
   const id = $props.id();
   let query = $state('');
@@ -39,7 +63,7 @@
     { key: 'folder', label: 'Folder' },
   ];
 
-  const kinds = $derived(targetKinds(targets ?? [], query));
+  const kinds = $derived(targetKinds(targets ?? [], query, creatable.map((c) => c.kind)));
   const total = $derived(kinds.reduce((n, k) => n + k.count, 0));
   // Until a kind is clicked (or when a new world lacks it), open on the
   // picked target's kind, else the first.
@@ -61,6 +85,29 @@
       sort = key;
       desc = false;
     }
+  }
+
+  // The New buttons for the kind on show, or every one under All.
+  const shownCreatable = $derived(creatable.filter((c) => kind === 'all' || c.kind === kind));
+  let making = $state<(ListTarget & { label: string }) | null>(null);
+  let newName = $state('');
+  let made = 0;
+
+  function startNew(c: ListTarget & { label: string }) {
+    making = c;
+    newName = defaultName;
+  }
+
+  function create() {
+    if (!making || !newName.trim()) return;
+    const { label: _label, ...template } = making;
+    // Its own uuid, so two new compendiums in one sitting stay apart.
+    const t: ListTarget = { ...template, uuid: `${template.uuid.split('#')[0]}#${++made}`, name: newName.trim() };
+    making = null;
+    chosenKind = t.kind;
+    oncreate?.(t);
+    value = t.uuid;
+    onpick?.(t.uuid);
   }
 
   function pick(t: ListTarget) {
@@ -87,6 +134,30 @@
   {/if}
 
   <div class="target-table-main">
+    {#if making}
+      <form
+        class="target-table-new"
+        onsubmit={(e) => {
+          e.preventDefault();
+          create();
+        }}
+      >
+        <span>{making.label}:</span>
+        <TextInput bind:value={newName} aria-label="Name for the {making.label.toLowerCase()}" data-field="new-target-name" />
+        <Button type="submit" size="small" variant="primary" disabled={!newName.trim()} data-action="create-target"
+          >Add</Button
+        >
+        <Button size="small" onclick={() => (making = null)}>Cancel</Button>
+      </form>
+    {:else if shownCreatable.length}
+      <div class="target-table-new">
+        {#each shownCreatable as c (c.uuid)}
+          <Button size="small" data-action="new-target" data-kind={c.uuid.split('#')[0]} onclick={() => startNew(c)}
+            >{c.label}…</Button
+          >
+        {/each}
+      </div>
+    {/if}
     <SearchInput
       bind:value={query}
       placeholder="Filter by name, folder or kind."
@@ -133,7 +204,8 @@
                 {#if c.key === 'name'}
                   <td>
                     {t.name}
-                    {#if t.locked}<span class="target-table-muted">locked</span>
+                    {#if isNewTarget(t.uuid)}<span class="target-table-muted">new, made when you send</span>
+                    {:else if t.locked}<span class="target-table-muted">locked</span>
                     {:else if t.blocked && t.reason}<span class="target-table-muted">{t.reason}</span>{/if}
                   </td>
                 {:else if c.key === 'kind'}
@@ -149,7 +221,11 @@
       {#if loading}
         <p class="target-table-empty">Looking in the world…</p>
       {:else if targets && !targets.length}
-        <p class="target-table-empty">Nothing in this world fits this kind of list.</p>
+        <p class="target-table-empty">
+          Nothing in this world fits this kind of list{creatable.length ? ' yet. Make a new one above.' : '.'}
+        </p>
+      {:else if targets && !rows.length && !query}
+        <p class="target-table-empty">None in this world yet. Make a new one above.</p>
       {:else if targets && !rows.length && total}
         <p class="target-table-empty">Nothing in {kindLabel} matches “{query}”; other kinds do.</p>
       {:else if targets && !rows.length}
@@ -195,6 +271,14 @@
     min-block-size: 12rem;
     overflow-y: auto;
     contain: size;
+  }
+
+  /* ── Target table - New targets ────────────────────────────────────────── */
+  .target-table-new {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
   }
 
   /* ── Target table - Table ───────────────────────────────────────────────── */

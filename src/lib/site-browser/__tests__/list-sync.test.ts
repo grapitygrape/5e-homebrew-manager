@@ -3,7 +3,7 @@
  * the browser's base, what's new on each side, and that deletes don't spread.
  */
 import { describe, expect, it } from 'vitest';
-import { fingerprint, mergeFromSite, planSync, siteItems } from '../list-sync.js';
+import { fingerprint, mergeFromSite, planSync, saveToShow, siteItems } from '../list-sync.js';
 
 const list = (name: string, items: object[], saveId?: string) => ({
   file: `${name.toLowerCase()}.json`,
@@ -75,5 +75,22 @@ describe('mergeFromSite', () => {
     ]);
     // The spell can't go on the items page, so it never counts as a change there.
     expect(siteItems({ ...goods, items: merged })).toEqual([{ h: 'rope_phb', c: 5 }, { h: 'oil_phb', c: 1 }]);
+  });
+});
+
+describe('saveToShow', () => {
+  const rope = { h: 'rope_phb', c: 1 };
+  const goods = list('Goods', [], 'abc');
+  const wrap = (entity: object) => ({ id: 'row', entity });
+
+  it('finds the save a manager list is synced to', () => {
+    const saves = [wrap(save('Other', [rope], 'xyz')), wrap(save('Goods', [rope], 'abc'))];
+    expect(saveToShow('goods.json', [goods], saves)?.entity.name).toBe('Goods');
+  });
+
+  it("doesn't show a save that has been cut loose from the list", () => {
+    const saves = [wrap({ ...save('Goods', [rope], 'abc'), manager_hbmDetached: true })];
+    expect(saveToShow('goods.json', [goods], saves)).toBeNull();
+    expect(saveToShow('missing.json', [goods], saves)).toBeNull();
   });
 });

@@ -196,6 +196,22 @@ export function planListSend(entries, docs, { kind, mode, targetKind, docType })
   return plan;
 }
 
+/**
+ * A target the bridge makes when the list is sent, named by the send's
+ * `newName`: `new:<kind>` or `new:<kind>:<docType>`, with an optional `#n` so
+ * the manager can offer two of a kind. Null for any other uuid.
+ * @param {string} uuid
+ * @returns {{ kind: string, docType: string } | null}
+ */
+export function parseNewTarget(uuid) {
+  if (!uuid.startsWith('new:')) return null;
+  const [kind, docType] = uuid.slice('new:'.length).split('#')[0].split(':');
+  if (kind === 'spellpage') return { kind, docType: 'JournalEntryPage' };
+  if (kind === 'rolltable') return { kind, docType: 'RollTable' };
+  if ((kind === 'folder' || kind === 'pack') && (docType === 'Item' || docType === 'Actor')) return { kind, docType };
+  return null;
+}
+
 /** The picker's order: who first, then where. */
 const KIND_ORDER = [
   'character',

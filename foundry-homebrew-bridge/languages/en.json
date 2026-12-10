@@ -57,6 +57,7 @@
   "HM-BRIDGE.sent-to": "Added {n} from the site browser to {name}.",
   "HM-BRIDGE.send-refused": "{name} can't hold this.",
   "HM-BRIDGE.list-sent": "Sent the list {list} to {name}.",
+  "HM-BRIDGE.list-new-name": "Homebrew Manager list",
   "HM-BRIDGE.list-unresolved": "Neptunium can't find it. Is its source loaded?",
   "HM-BRIDGE.err-registered-list": "That spell list comes from a module or the system, so it can only be read. Send to a world spell list, or a new one.",
   "HM-BRIDGE.err-list-nothing": "Neptunium imported nothing.",
