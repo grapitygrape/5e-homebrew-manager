@@ -7,7 +7,8 @@ import {
   GetStarted,
 } from './get-started.svelte.ts';
 import GetStartedCard from '#lib/components/dashboard/GetStartedCard.svelte';
-import { hasAction } from '#lib/__tests__/actions.ts';
+import { actionTag, hasAction } from '#lib/__tests__/actions.ts';
+import { foundryEnabled } from './foundry-enabled.svelte.ts';
 
 /** A Map-backed stand-in for localStorage. */
 function memoryStore(initial?: unknown) {
@@ -90,6 +91,22 @@ describe('GetStartedCard', () => {
     expect(after).toContain(['mimic', 'tone', 'accent'].join('-'));
     expect(after).toContain('href="/customize"');
     expect(after).not.toContain('Recommended');
+  });
+
+  it('carries the Foundry switch, and drops the set-up link while it is off', () => {
+    const g = new GetStarted(memoryStore());
+    try {
+      const on = body(g);
+      expect(actionTag(on, 'toggle-foundry')).toMatch(/\schecked/);
+      expect(on).toContain('href="/settings#foundry-installs"');
+
+      foundryEnabled.set(false);
+      const off = body(g);
+      expect(actionTag(off, 'toggle-foundry')).not.toMatch(/\schecked/);
+      expect(off).not.toContain('href="/settings#foundry-installs"');
+    } finally {
+      foundryEnabled.set(true);
+    }
   });
 
   it('leaves out dismissed steps and renders nothing once all are gone', () => {

@@ -2,7 +2,8 @@
   Steps — numbered steps joined by a line, for a walkthrough (Setup, the
   Builder's Homebrew wizard). Done steps are ticked. Each step is a button
   that jumps there; `canGoTo` decides which ones are open. A parent sets
-  `--steps-space-after` for the gap below.
+  `--steps-space-after` for the gap below. Inline margins are left to the
+  parent, so Setup's centred column can centre it.
 -->
 <script lang="ts">
   interface Props {
@@ -51,7 +52,6 @@
   .steps {
     display: flex;
     margin-block: 0 var(--steps-space-after, 0);
-    margin-inline: 0;
     padding: 0;
     list-style: none;
     color: var(--text-faint);

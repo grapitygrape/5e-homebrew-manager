@@ -182,6 +182,11 @@ export interface AppSettings {
    * model link the guides on GitHub instead of on the site.
    */
   siteLocalOnly: boolean;
+  /**
+   * Foundry VTT integration is in use. Off hides every Foundry view and makes
+   * the bridge refuse worlds; the saved installs stay for turning it back on.
+   */
+  foundryEnabled: boolean;
   /** Foundry VTT installs, each with its data folder and one or more URLs. */
   foundryInstalls: FoundryInstall[];
   /** Folders that receive the whole site on deploy. */
@@ -197,6 +202,7 @@ export interface AppSettings {
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   toolsUrl: '',
   siteLocalOnly: false,
+  foundryEnabled: true,
   foundryInstalls: [],
   siteDeployFolders: [],
   homebrewDeployFolders: [],
@@ -294,6 +300,7 @@ export function loadAppSettings(
   return {
     toolsUrl: env.HBM_TOOLS_URL ?? DEFAULT_APP_SETTINGS.toolsUrl,
     siteLocalOnly: DEFAULT_APP_SETTINGS.siteLocalOnly,
+    foundryEnabled: DEFAULT_APP_SETTINGS.foundryEnabled,
     foundryInstalls: legacyFoundryInstalls(
       parseUrlList(env.HBM_FOUNDRY_URLS ?? ''),
       env.HBM_FOUNDRY_DATA ?? '',
@@ -350,6 +357,7 @@ export function resolveStoredAppSettings(
   return {
     toolsUrl: stored.toolsUrl ?? base.toolsUrl,
     siteLocalOnly: stored.siteLocalOnly ?? base.siteLocalOnly,
+    foundryEnabled: stored.foundryEnabled ?? base.foundryEnabled,
     foundryInstalls: stored.foundryInstalls
       ? cleanFoundryInstalls(stored.foundryInstalls)
       : (storedLegacyInstalls(stored, base) ?? base.foundryInstalls),

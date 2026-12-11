@@ -20,6 +20,7 @@
   import { goto, invalidateAll } from '$app/navigation';
   import { forget } from '#lib/state/page-cache.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { resetSourceDisplay } from '#lib/state/source-display.svelte.ts';
   import Badge from '#lib/ui/Badge.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
@@ -109,13 +110,16 @@
       ? structuredClone(data.app.foundryInstalls)
       : [{ urls: [], dataPath: '' }];
   let foundryInstalls = $state(initialInstalls());
+  // Unsaved like the rest of the form; off hides the installs until Save.
+  const initialFoundryOn = () => data.app.foundryEnabled;
+  let foundryOn = $state(initialFoundryOn());
   const locations = $derived(
     configuredLocations({
       paths,
       repos,
       siteFolders,
       homebrewFolders,
-      foundryInstalls,
+      foundryInstalls: foundryOn ? foundryInstalls : [],
     }),
   );
 
@@ -211,7 +215,10 @@
       // Re-read the view so the statuses and stored values show what was saved.
       await invalidateAll();
       foundryInstalls = initialInstalls();
+      foundryOn = initialFoundryOn();
+      foundryEnabled.set(foundryOn);
       result = { saved: true };
+      if (!foundryOn) return;
       // Install or refresh the module in each saved data folder. A failure
       // doesn't undo the save, so it's reported on that install's row.
       bridgeNotes = {};
@@ -324,6 +331,23 @@
       <div class="settings-card-head" id="foundry-installs">
         <h2>Foundry installs</h2>
       </div>
+      <div class="src-row">
+        <label class="local-only-toggle">
+          <input
+            type="checkbox"
+            name="foundryEnabled"
+            data-action="toggle-foundry"
+            bind:checked={foundryOn}
+          />
+          I use Foundry VTT
+        </label>
+        <p class="hint">
+          Untick to hide every Foundry view in this app and the Send to Foundry
+          buttons on the site, and to turn away worlds that try to connect. The
+          installs below are kept for when you turn it back on.
+        </p>
+      </div>
+      {#if foundryOn}
       <div class="section-hint">
         <p class="hint">
           Add each Foundry VTT server you use, including your main server and dev server links. For example: <code>https://myfoundryserver.com</code>, <code>http://192.168.1.123:30000</code>, and <code>http://localhost:30000</code> for your hosted server, local network, and dev server. These are the allowlist for the Foundry Bridge to sync homebrew blocklists and replacements in your world, if configured.
@@ -352,6 +376,7 @@
       />
       {#if bridgeLoadError}
         <StatusText as="p" variant="error">{bridgeLoadError}</StatusText>
+      {/if}
       {/if}
     </Panel>
 

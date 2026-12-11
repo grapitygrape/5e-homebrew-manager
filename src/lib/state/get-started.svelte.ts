@@ -17,6 +17,8 @@ export interface GetStartedStep {
   /** The link's label. */
   action: string;
   recommended?: boolean;
+  /** The row carries the Foundry integration switch. */
+  foundrySwitch?: boolean;
 }
 
 export const GET_STARTED_STEPS: readonly GetStartedStep[] = [
@@ -60,6 +62,7 @@ export const GET_STARTED_STEPS: readonly GetStartedStep[] = [
     href: '/settings#foundry-installs',
     icon: 'fa-dice-d20',
     action: 'Set up Foundry',
+    foundrySwitch: true,
   },
 ];
 

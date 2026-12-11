@@ -49,6 +49,7 @@
   } from '#lib/api/index.ts';
   import { setSiteModule } from '#lib/state/site-modules.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
 
   let desktop = $state(false);
   let modules = $state<DeployModule[]>([]);
@@ -62,7 +63,11 @@
 
   const isMenus = (module: DeployModule) => module.options.some((o) => o.group);
 
-  const cards = $derived(moduleCards(modules.filter((m) => !isMenus(m))));
+  // The Foundry card's modules only reach worlds through the bridge.
+  const isShown = (module: DeployModule) =>
+    !isMenus(module) && (foundryEnabled.on || module.card !== 'Foundry');
+
+  const cards = $derived(moduleCards(modules.filter(isShown)));
   const menuModules = $derived(modules.filter(isMenus));
   const siteRepo = $derived(overview?.repos.find((r) => r.id === '5e') ?? null);
   const busy = $derived(!!deployRun.busy || switching);

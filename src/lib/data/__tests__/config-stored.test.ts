@@ -135,6 +135,15 @@ describe('resolveStoredAppSettings Foundry installs', () => {
   });
 });
 
+describe('resolveStoredAppSettings Foundry switch', () => {
+  it('keeps Foundry on for a config saved before the switch existed', () => {
+    expect(resolveStoredAppSettings({}, base).foundryEnabled).toBe(true);
+    expect(
+      resolveStoredAppSettings({ foundryEnabled: false }, base).foundryEnabled,
+    ).toBe(false);
+  });
+});
+
 describe('mergeStoredConfig', () => {
   const current: StoredConfig = {
     app: {
