@@ -59,7 +59,7 @@
       <Button
         variant="outlined"
         disabled={!!page.busy}
-        onclick={() => page.checkUpstream(true)}
+        onclick={() => page.checkNow()}
       >
         Check for upstream updates
       </Button>
@@ -102,7 +102,7 @@
         report={page.upstream}
         appUpdate={page.appUpdate}
         busy={!!page.busy}
-        onRecheck={() => page.checkUpstream(true)}
+        onRecheck={() => page.checkNow()}
         onDismiss={page.dismissUpstream}
         onSwitchSupported={page.switchToSupported}
         onRestartUpdate={page.restartAppUpdate}
