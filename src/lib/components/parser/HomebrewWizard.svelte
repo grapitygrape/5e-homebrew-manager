@@ -37,7 +37,7 @@
   }
 
   async function merge() {
-    if (!(await pending.run(() => ctl.mergeReply(ctl.replyText)))) return;
+    if (!(await pending.run(() => ctl.mergeReply(ctl.replyText, true)))) return;
     ctl.wizardStep = 0;
     close();
   }
