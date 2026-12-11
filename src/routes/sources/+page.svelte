@@ -1,6 +1,7 @@
 <!--
-  Source Data — manages the git checkouts behind the site, brew schemas, and
-  homebrew. State and backend actions live in `state/sources-page.svelte.ts`.
+  Source Data — which 5etools the site is on, what the next Prepare builds
+  each repo from, and (under Advanced) the git checkouts themselves. State and
+  backend actions live in `state/sources-page.svelte.ts`.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -9,13 +10,21 @@
   import Banner from '#lib/ui/Banner.svelte';
   import Button from '#lib/ui/Button.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
-  import SiteCompatibilityBanner from '#lib/components/SiteCompatibilityBanner.svelte';
+  import { effectiveSiteMode } from '#lib/api/index.ts';
   import { SourcesPage } from '#lib/state/sources-page.svelte.ts';
-  import SchemaSyncBanner from './SchemaSyncBanner.svelte';
+  import VersionPanel from './VersionPanel.svelte';
+  import PrepareTable from './PrepareTable.svelte';
   import UpstreamCheckCard from './UpstreamCheckCard.svelte';
   import RepoCard from './RepoCard.svelte';
 
   const page = new SourcesPage();
+
+  // Latest mode shows the upstream report's fit in the version panel instead.
+  const showUpstreamCard = $derived(
+    !!page.upstream &&
+      !!page.site &&
+      effectiveSiteMode(page.site.lock) !== 'latest',
+  );
 
   onMount(() => page.mount());
 </script>
@@ -24,7 +33,8 @@
   <ViewHeader>
     <h1>Source Data</h1>
     <p>
-      Source repos for site data.
+      Where your site's content comes from. Nothing here touches the live site:
+      Prepare builds it, Publish makes it live.
     </p>
   </ViewHeader>
 
@@ -48,72 +58,56 @@
       />
     {/if}
 
-    <div class="action-row repo-actions">
-      <Button
-        variant="outlined"
-        disabled={!!page.busy}
-        onclick={page.fetchAll}
-      >
-        Fetch all
-      </Button>
-      <Button
-        variant="outlined"
-        disabled={!!page.busy}
-        onclick={() => page.checkNow()}
-      >
-        Check for upstream updates
-      </Button>
-      <Button disabled={!!page.busy} onclick={page.lockAll}>
-        Lock all at current
-      </Button>
-      {#if page.anyLocked}
-        <Button variant="text" disabled={!!page.busy} onclick={page.unlockAll}>
-          Unlock all
+    <VersionPanel {page} />
+    <PrepareTable {page} />
+
+    <details class="sources-advanced">
+      <summary>Advanced: pick an exact version, git details</summary>
+
+      <div class="action-row repo-actions">
+        <Button
+          variant="outlined"
+          disabled={!!page.busy}
+          onclick={page.fetchAll}
+        >
+          Fetch all
         </Button>
+        <Button disabled={!!page.busy} onclick={page.lockAll}>
+          Pin all at current
+        </Button>
+        {#if page.anyLocked}
+          <Button
+            variant="text"
+            disabled={!!page.busy}
+            onclick={page.unlockAll}
+          >
+            Unpin all
+          </Button>
+        {/if}
+        {#if page.busy}
+          <span class="busy-note">{page.busy}…</span>
+        {:else if page.refreshing}
+          <span class="busy-note">Re-reading repositories…</span>
+        {/if}
+      </div>
+
+      {#if showUpstreamCard && page.upstream}
+        <UpstreamCheckCard
+          report={page.upstream}
+          appUpdate={page.appUpdate}
+          busy={!!page.busy}
+          onRecheck={page.checkNow}
+          onSwitchSupported={page.switchToSupported}
+          onRestartUpdate={page.restartAppUpdate}
+        />
       {/if}
-      {#if page.busy}
-        <span class="busy-note">{page.busy}…</span>
-      {:else if page.refreshing}
-        <span class="busy-note">Re-reading repositories…</span>
-      {/if}
-    </div>
 
-    <SiteCompatibilityBanner
-      supportedSite={page.supportedSite}
-      compatibility={page.siteCompatibility}
-      currentVersion={page.site?.packageVersion ?? null}
-      busy={!!page.busy}
-      onSwitch={page.switchToSupported}
-    />
-
-    {#if page.schema}
-      <SchemaSyncBanner
-        schema={page.schema}
-        site={page.site}
-        homebrewAnchored={page.homebrewAnchored}
-        busy={!!page.busy}
-        onSyncUtils={page.syncUtils}
-        onSyncHomebrew={page.syncHomebrew}
-      />
-    {/if}
-
-    {#if page.upstream}
-      <UpstreamCheckCard
-        report={page.upstream}
-        appUpdate={page.appUpdate}
-        busy={!!page.busy}
-        onRecheck={() => page.checkNow()}
-        onDismiss={page.dismissUpstream}
-        onSwitchSupported={page.switchToSupported}
-        onRestartUpdate={page.restartAppUpdate}
-      />
-    {/if}
-
-    <div class="repo-list">
-      {#each page.overview.repos as repo (repo.id)}
-        <RepoCard {repo} {page} />
-      {/each}
-    </div>
+      <div class="repo-list">
+        {#each page.overview.repos as repo (repo.id)}
+          <RepoCard {repo} {page} />
+        {/each}
+      </div>
+    </details>
   {/if}
 </View>
 
@@ -144,8 +138,10 @@
     gap: var(--space-4);
   }
 
-  /* The card's gap spaces it; the banner's own margin would double that. */
-  .repo-list :global(.repo-card .repo-drift) {
-    margin-block-end: 0;
+  /* ── Sources - Advanced ─────────────────────────────────────────────────── */
+  .sources-advanced > summary {
+    margin-block-end: var(--space-4);
+    color: var(--text-muted);
+    cursor: pointer;
   }
 </style>
