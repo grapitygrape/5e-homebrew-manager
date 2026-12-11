@@ -10,6 +10,7 @@
  * spells), merged once per name and source.
  */
 import { isNonstandardSource, isPrereleaseSource } from '../core/sources.ts';
+import { ascSort, ascSortLower } from '../core/sort.ts';
 import type { SpellData } from './format.ts';
 
 export type SourceLabel =
@@ -108,14 +109,6 @@ export type SubclassLookup = Record<
 >;
 
 // --- upstream's sorts (SortUtil) ------------------------------------------------
-const ascSort = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);
-const upperFirst = new Intl.Collator('en', { caseFirst: 'upper' });
-function ascSortLower(a: string, b: string) {
-  const la = a.toLowerCase();
-  const lb = b.toLowerCase();
-  if (la !== lb || a === b) return ascSort(la, lb);
-  return upperFirst.compare(a, b) || ascSort(a, b);
-}
 const byNameThenSource = (a: NamedRef, b: NamedRef) =>
   ascSortLower(a.name, b.name) || ascSortLower(a.source, b.source);
 

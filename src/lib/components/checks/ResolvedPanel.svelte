@@ -10,9 +10,18 @@
   props, inherited props). Versions list below, each expandable.
 -->
 <script lang="ts">
-  import type { CopyTrace, CopyChainLink, TraceStep } from '#lib/engine/merge/index.ts';
+  import { onMount } from 'svelte';
+  import type {
+    CopyTrace,
+    CopyChainLink,
+    TraceStep,
+  } from '#lib/engine/merge/index.ts';
   import { resolveEntity } from '#lib/api/index.ts';
   import { renderEntityPreview } from '#lib/validate-json.ts';
+  import {
+    loadPreviewData,
+    previewData,
+  } from '#lib/state/preview-data.svelte.ts';
   import { errorText } from '#lib/util.ts';
   import StatusText from '#lib/ui/StatusText.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
@@ -43,6 +52,8 @@
   let view = $state<'json' | 'rendered' | 'trace'>('trace');
   let seq = 0;
 
+  onMount(() => void loadPreviewData());
+
   $effect(() => {
     const request = { type, entityIdx, doc, file };
     const mine = ++seq;
@@ -66,7 +77,10 @@
   const html = $derived.by(() => {
     if (view !== 'rendered' || !result) return '';
     try {
-      return renderEntityPreview(type, result.resolved);
+      return renderEntityPreview(type, result.resolved, undefined, {
+        doc,
+        itemData: previewData.items,
+      });
     } catch {
       return '';
     }
@@ -181,7 +195,9 @@
         <pre>{pretty(result.resolved)}</pre>
       {:else}
         <div class="preview">
-          {#if html}{@html html}{:else}<span class="note">No preview available.</span>{/if}
+          {#if html}{@html html}{:else}<span class="note"
+              >No preview available.</span
+            >{/if}
         </div>
       {/if}
     {/if}
