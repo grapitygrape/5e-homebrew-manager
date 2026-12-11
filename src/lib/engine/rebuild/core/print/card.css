@@ -1,7 +1,8 @@
 /* Generated copy of 5etools-rebuild src/core/print/card.css. Edit it there and re-sync (SYNCED.json says how). */
 /*
  * src/core/print/card.css — the optional default look every card shares
- * (`spell-card`, `item-card`, `creature-card`, …): the box, the name and
+ * (`spell-card`, `item-card`, `creature-card`, …, and `entries-card` for
+ * bare entries, from entries-card.ts): the box, the name and
  * header lines, run-in labels, the entries printed by html.ts, and the
  * footer. Each type's own stylesheet (src/<type>/<type>.css) adds what only
  * that type prints. The look follows the printed books, as 5etools does.
@@ -20,7 +21,8 @@
     .creature-card,
     .item-card,
     .class-card,
-    .subclass-card
+    .subclass-card,
+    .entries-card
   ) {
     /* ── Card - Tokens ───────────────────────────────────────────────────── */
     /* Resolved once here, so a host value set on an ancestor isn't shadowed. */

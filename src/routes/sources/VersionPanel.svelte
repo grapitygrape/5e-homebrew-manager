@@ -41,8 +41,16 @@
 </script>
 
 {#if site && panel}
-  <Panel class={['version-panel', `version-panel-${panel.tone}`]}>
-    <p class="version-panel-headline">{panel.headline}</p>
+  <Panel class="version-panel">
+    <p class="version-panel-headline">
+      {#if panel.tone === 'ok'}
+        <i
+          class="version-panel-ok-icon fa-solid fa-free-solid fa-circle-check"
+          aria-hidden="true"
+        ></i>
+      {/if}
+      {panel.headline}
+    </p>
     {#each panel.lines as line (line)}
       <p class="version-panel-line">{line}</p>
     {/each}
@@ -144,15 +152,15 @@
 <style>
   /* ── Version Panel - Base ───────────────────────────────────────────────── */
   :global(.version-panel) {
-    --version-panel-tone: var(--ok);
-
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    border-inline-start: 0.25rem solid var(--version-panel-tone);
   }
 
   .version-panel-headline {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
     margin: 0;
     font-size: var(--text-lg);
     font-weight: var(--font-weight-semibold);
@@ -170,13 +178,16 @@
     font-size: var(--text-xs);
   }
 
-  /* ── Version Panel - Tones ──────────────────────────────────────────────── */
-  :global(.version-panel-info) {
-    --version-panel-tone: var(--colors-blue-400);
-  }
+  /* ── Version Panel - Good Spot ─────────────────────────────────────────── */
+  /* The dashboard's glowing status icon, shown only when nothing needs doing. */
+  .version-panel-ok-icon {
+    --version-panel-ok-color: var(--ok);
 
-  :global(.version-panel-warn) {
-    --version-panel-tone: var(--warn);
+    flex-shrink: 0;
+    color: var(--version-panel-ok-color);
+    font-size: var(--text-sm);
+    text-shadow: 0 0 0.375rem
+      color-mix(in oklab, var(--version-panel-ok-color) 70%, transparent);
   }
 
   /* ── Version Panel - Fit ────────────────────────────────────────────────── */
