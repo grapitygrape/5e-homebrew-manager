@@ -20,6 +20,7 @@ pub mod preflight;
 pub mod process;
 pub mod publish;
 pub mod published_guides;
+pub mod repo_plan;
 pub mod repos;
 pub mod rpc;
 pub mod run_history;
