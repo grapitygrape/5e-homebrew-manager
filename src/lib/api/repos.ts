@@ -1,6 +1,24 @@
 import { backendCall } from './transport';
 
-export type RepoUpdateMode = 'supported' | 'pinned' | 'latest';
+export type RepoUpdateMode = 'supported' | 'pinned' | 'latest' | 'follow';
+
+/** What the next Prepare does to a repo (`RepoPlan::kind` in Rust). */
+export type PlanKind =
+  | 'supported'
+  | 'pinned'
+  | 'latest'
+  | 'followSiteVersion'
+  | 'followSiteDate'
+  | 'notDownloaded';
+
+export interface NextPrepare {
+  kind: PlanKind;
+  targetCommit: string | null;
+  targetVersion: string | null;
+  targetTimestamp: number | null;
+  newerCount: number;
+  atTarget: boolean;
+}
 
 export type SiteCompatibility = 'supported' | 'behind' | 'ahead' | 'unknown';
 
@@ -24,7 +42,9 @@ export interface RepoLockEntry {
 }
 
 /** Effective update mode for the `5e` site repo, matching `RepoLockEntry::effective_mode("5e")`. */
-export function effectiveSiteMode(lock: RepoLockEntry): RepoUpdateMode {
+export function effectiveSiteMode(
+  lock: RepoLockEntry,
+): Exclude<RepoUpdateMode, 'follow'> {
   if (lock.locked) return 'pinned';
   if (lock.mode === 'latest') return 'latest';
   if (lock.mode === 'pinned') return 'pinned';
@@ -58,6 +78,7 @@ export interface RepoStatus {
   recentTags: TagInfo[];
   lock: RepoLockEntry;
   atPinnedCommit: boolean;
+  nextPrepare: NextPrepare;
 }
 
 export interface SchemaSyncReport {
@@ -92,6 +113,7 @@ export interface UpstreamRepoDelta {
 export interface UpstreamIssue {
   category: 'patch' | 'copy' | 'diff' | 'script';
   module: string;
+  moduleTitle: string;
   enabled: boolean;
   message: string;
 }
@@ -110,6 +132,8 @@ export interface UpstreamCheckReport {
   warnings: string[];
   supportedSite: SupportedSite | null;
   siteCompatibility: SiteCompatibility;
+  /** The upstream target against `supportedSite`. */
+  upstreamCompatibility: SiteCompatibility;
 }
 
 export const getReposOverview = (): Promise<ReposOverview> =>

@@ -52,6 +52,14 @@ const repo = (over: Partial<RepoStatus> = {}): RepoStatus => ({
     follow5ePackageJson: false,
     follow5eDate: false,
   },
+  nextPrepare: {
+    kind: 'supported',
+    targetCommit: null,
+    targetVersion: null,
+    targetTimestamp: null,
+    newerCount: 0,
+    atTarget: true,
+  },
   ...over,
 });
 
@@ -210,6 +218,7 @@ describe('UpstreamCheckCard', () => {
     warnings: [],
     supportedSite: SUPPORTED,
     siteCompatibility: 'supported',
+    upstreamCompatibility: 'supported',
     ...over,
   });
 
@@ -250,12 +259,14 @@ describe('UpstreamCheckCard', () => {
               {
                 category: 'patch',
                 module: 'trim-navigation',
+                moduleTitle: 'Trim navigation',
                 enabled: true,
                 message: 'js/navigation.js anchor missing',
               },
               {
                 category: 'copy',
                 module: 'home-page',
+                moduleTitle: 'Home page',
                 enabled: false,
                 message: 'index.html changed upstream',
               },
