@@ -1,8 +1,9 @@
 /**
  * engine/preview.ts — one entity, rendered every way the manager can show it.
  *
- * Types 5etools-rebuild renders get its card plus the Markdown, Discord and
- * plain-text outputs; everything else gets engine/render's sheet. Keyed by
+ * Types 5etools-rebuild renders, and bare entries, get its card plus the
+ * Markdown, Discord and plain-text outputs; everything else gets
+ * engine/render's sheet. Keyed by
  * the brew file's array ("magicvariant", "subclass"), not the manager's
  * entity type, which files class features under feats. Pure, so the browser
  * and the server agree.
@@ -23,6 +24,13 @@ import {
 } from './rebuild/core/print/discord.ts';
 import type { MarkdownOptions } from './rebuild/core/print/markdown.ts';
 import type { Edition } from './rebuild/core/sources.ts';
+import type { Entry } from './rebuild/core/types.ts';
+import {
+  entriesToDiscordEmbed,
+  entriesToHtml,
+  entriesToMarkdown,
+  entriesToText,
+} from './rebuild/core/print/entries-card.ts';
 import {
   spellToDiscordEmbed,
   spellToHtml,
@@ -114,7 +122,8 @@ export type PreviewStyle = SpellStyle;
 
 /** Every output for one entity, from 5etools-rebuild. */
 export interface RichPreview {
-  /** The brew array it was rendered as ("spell", "magicvariant", …). */
+  /** The brew array it was rendered as ("spell", "magicvariant", …), or
+   * "entry" for a bare entry. */
   type: string;
   /** The card: our own markup, styled by rebuild/core/print/card.css and
    * its type's stylesheet. Its
@@ -420,28 +429,66 @@ export function richPreview(
   if (!build || !isNamed(entity)) return null;
   try {
     const out = build(entity, { style, edition, doc, itemData });
-    if (!out) return null;
-    // The preview sits under the manager's own headings.
-    const opts = { headingLevel: 3 } as const;
-    const shared = {
-      ...opts,
-      href: siteBase ? siteHref(siteBase) : undefined,
-    };
-    const embed = out.embed(shared);
-    return {
-      type,
-      html: out.html({ ...opts, href: siteHref() }),
-      shareHtml: out.html(shared),
-      // Obsidian links to notes, not the site.
-      markdown: out.markdown({ ...opts, flavor: 'obsidian' }),
-      discord: out.markdown({ ...shared, flavor: 'discord' }),
-      embed,
-      embedLength: embedLength(embed),
-      text: out.text(),
-    };
+    return out ? allOutputs(type, out, siteBase) : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The rebuild's outputs for a bare entry (the Parser's entry mode, no
+ * record around it), or null when it can't read it, so the caller falls
+ * back. `type` is "entry".
+ */
+export function entryPreview(
+  entry: unknown,
+  {
+    style = 'one',
+    siteBase = '',
+  }: Pick<PreviewOptions, 'style' | 'siteBase'> = {},
+): RichPreview | null {
+  if (
+    entry === null ||
+    (typeof entry !== 'object' && typeof entry !== 'string')
+  )
+    return null;
+  const e = entry as Entry;
+  try {
+    return allOutputs(
+      'entry',
+      {
+        html: (o) => entriesToHtml(e, { ...o, style }),
+        markdown: (o) => entriesToMarkdown(e, { ...o, style }),
+        embed: (o) => entriesToDiscordEmbed(e, { ...o, style }),
+        text: () => entriesToText(e, { style }),
+      },
+      siteBase,
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** Every output, linked as each place it goes needs. */
+function allOutputs(type: string, out: Outputs, siteBase: string): RichPreview {
+  // The preview sits under the manager's own headings.
+  const opts = { headingLevel: 3 } as const;
+  const shared = {
+    ...opts,
+    href: siteBase ? siteHref(siteBase) : undefined,
+  };
+  const embed = out.embed(shared);
+  return {
+    type,
+    html: out.html({ ...opts, href: siteHref() }),
+    shareHtml: out.html(shared),
+    // Obsidian links to notes, not the site.
+    markdown: out.markdown({ ...opts, flavor: 'obsidian' }),
+    discord: out.markdown({ ...shared, flavor: 'discord' }),
+    embed,
+    embedLength: embedLength(embed),
+    text: out.text(),
+  };
 }
 
 /** A name, and a source of its own or (a generic variant's) in `inherits`. */

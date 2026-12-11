@@ -14,7 +14,7 @@ import {
   type EntitySchema,
 } from '#lib/engine/audit/index.ts';
 import { translateEntity } from '#lib/engine/render/index.ts';
-import { richPreview, type PreviewOptions } from '#lib/engine/preview.ts';
+import { richPreview } from '#lib/engine/preview.ts';
 import { normalizeVariantItem } from '#lib/engine/index.ts';
 import { errorText, escapeHtml } from '#lib/util.ts';
 
@@ -124,9 +124,8 @@ export function renderEntityPreview(
   type: string,
   entity: unknown,
   entityType = entityTypeFor(type),
-  opts: PreviewOptions = {},
 ): string {
-  const rich = richPreview(type, entity, opts);
+  const rich = richPreview(type, entity);
   if (rich) return rich.html;
   let e = JSON.parse(JSON.stringify(entity));
   // Generic variants carry display fields (rarity, value, …) in `inherits`; hoist

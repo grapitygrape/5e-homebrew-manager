@@ -19,11 +19,14 @@
 
 <div class="discord-embed-frame">
   <article class="discord-embed" style:--discord-embed-color={color}>
-    <h4 class="discord-embed-title">
-      {#if embed.url}<a href={embed.url} target="_blank" rel="noreferrer"
-          >{embed.title}</a
-        >{:else}{embed.title}{/if}
-    </h4>
+    <!-- A bare entry's embed can be untitled. -->
+    {#if embed.title}
+      <h4 class="discord-embed-title">
+        {#if embed.url}<a href={embed.url} target="_blank" rel="noreferrer"
+            >{embed.title}</a
+          >{:else}{embed.title}{/if}
+      </h4>
+    {/if}
     {#if embed.description}
       <div class="discord-embed-text">
         {@html discordMarkdownToHtml(embed.description)}
