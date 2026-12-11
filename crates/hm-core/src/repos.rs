@@ -1,7 +1,8 @@
 use crate::config::{
-  resolve_paths, save_repo_locks, RepoLockEntry, ResolvedPaths, SITE_MODE_LATEST, SITE_MODE_PINNED,
+  resolve_paths, save_repo_locks, RepoLockEntry, ResolvedPaths, SITE_MODE_PINNED,
   SITE_MODE_SUPPORTED,
 };
+use crate::repo_plan::apply_mode;
 use crate::process::cmd;
 use crate::supported::{
   assess_site_compatibility, clean_semver, commits_match, compare_semver, load_supported_site,
@@ -515,31 +516,17 @@ pub async fn set_repo_lock(
     let dir_buf = dir.clone();
 
     let entry = paths.repos.entry(repo_id.clone()).or_default();
-    if repo_id == "5e" {
-      match mode.as_deref() {
-        Some(SITE_MODE_SUPPORTED) => {
-          entry.mode = Some(SITE_MODE_SUPPORTED.to_string());
-          entry.locked = false;
-        }
-        Some(SITE_MODE_LATEST) => {
-          entry.mode = Some(SITE_MODE_LATEST.to_string());
-          entry.locked = false;
-        }
-        Some(SITE_MODE_PINNED) => {
-          entry.mode = Some(SITE_MODE_PINNED.to_string());
-          entry.locked = true;
-        }
-        _ => {
-          entry.locked = locked;
-          if locked {
-            entry.mode = Some(SITE_MODE_PINNED.to_string());
-          } else if entry.mode.as_deref() == Some(SITE_MODE_PINNED) {
-            entry.mode = Some(SITE_MODE_SUPPORTED.to_string());
-          }
-        }
-      }
+    if let Some(mode) = mode.as_deref() {
+      apply_mode(&repo_id, entry, mode)?;
     } else {
       entry.locked = locked;
+      if repo_id == "5e" {
+        if locked {
+          entry.mode = Some(SITE_MODE_PINNED.to_string());
+        } else if entry.mode.as_deref() == Some(SITE_MODE_PINNED) {
+          entry.mode = Some(SITE_MODE_SUPPORTED.to_string());
+        }
+      }
     }
 
     if let Some(follow) = follow_5e_package_json {
