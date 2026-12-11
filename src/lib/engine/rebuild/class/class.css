@@ -1,0 +1,68 @@
+/* Generated copy of 5etools-rebuild src/class/class.css. Edit it there and re-sync (SYNCED.json says how). */
+/*
+ * src/class/class.css — what only class and subclass cards print, over the
+ * shared look in src/core/print/card.css (load that first): the subtitle
+ * lines, the core traits panel, the class table, and each feature's title
+ * over a rule with its source at the end, as the site's class page has them.
+ *
+ * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ */
+@layer rebuild {
+  :where(.class-card, .subclass-card) {
+    /* ── Class - Header ──────────────────────────────────────────────────── */
+    :is(.class-subtitle, .class-authors, .subclass-class) {
+      color: var(--_card-muted);
+      font-style: italic;
+    }
+
+    /* ── Class - Core traits ─────────────────────────────────────────────── */
+    .class-sidebar {
+      padding-block: 0.5rem;
+      padding-inline: 0.75rem;
+      border: 0.0625rem solid var(--_card-edge);
+      border-radius: 0.25rem;
+      background: var(--_card-stripe);
+
+      & > * + * {
+        margin-block-start: 0.625rem;
+      }
+    }
+
+    .class-sidebar-title {
+      margin-block: 0 0.25rem;
+      color: var(--card-color-name, currentcolor);
+      font-family: var(--card-font-name, inherit);
+      font-size: 1.2em;
+      line-height: 1.15;
+    }
+
+    /* ── Class - Table ───────────────────────────────────────────────────── */
+    :is(.class-table, .subclass-table) {
+      font-size: 0.875em;
+
+      & thead th {
+        vertical-align: bottom;
+      }
+    }
+
+    /* ── Class - Features ────────────────────────────────────────────────── */
+    /* "Level 1: Fighting Style", small caps over a rule, source at the end.
+       A feature's title is the one with a source; a subclass nests its
+       features inside its first. */
+    :is(.class-feature, .subclass-feature) .entry-title:has(> .entry-cite) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      column-gap: 0.75rem;
+      padding-block-end: 0.125rem;
+      border-block-end: 0.0625rem solid var(--_card-rule);
+      font-variant-caps: small-caps;
+    }
+
+    .class-source-note {
+      color: var(--_card-muted);
+      font-size: 0.875em;
+    }
+  }
+}

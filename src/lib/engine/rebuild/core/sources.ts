@@ -42,3 +42,12 @@ export const isPrereleaseSource = (source: string | undefined) =>
  * A homebrew source is standard. */
 export const isNonstandardSource = (source: string | undefined) =>
   !!source && (nonstandard.has(source) || isPrereleaseSource(source));
+
+/** A source the site has pages for: one it dates (every official book and
+ * the prerelease ones it ships). Homebrew sources and unknown ones aren't. */
+export const isSiteSource = (source: string | undefined) =>
+  !!source && dates.has(source.toLowerCase());
+
+/** The "XPHB, page 274" line a record's page ends with. */
+export const sourceLine = (source: string, page?: number) =>
+  `${sourceAbv(source)}${page ? `, page ${page}` : ''}`;

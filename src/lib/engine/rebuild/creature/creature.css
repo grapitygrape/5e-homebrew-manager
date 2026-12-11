@@ -1,0 +1,107 @@
+/* Generated copy of 5etools-rebuild src/creature/creature.css. Edit it there and re-sync (SYNCED.json says how). */
+/*
+ * src/creature/creature.css — what only a creature card prints, over the
+ * shared look in src/core/print/card.css (load that first): the stat
+ * block's rules, the ability score grid and the section titles, after the
+ * books and the site's bestiary.
+ *
+ * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ */
+@layer rebuild {
+  :where(.creature-card) {
+    /* ── Creature - Header ───────────────────────────────────────────────── */
+    .creature-header {
+      padding-block-end: 0.25rem;
+      border-block-end: 0.125rem solid var(--_card-rule);
+    }
+
+    .creature-type {
+      font-style: italic;
+    }
+
+    /* ── Creature - Stat lines ───────────────────────────────────────────── */
+    /* "AC 19", "Skills Perception +13": the books set no colon here. */
+    :is(.creature-head, .creature-stats) dt::after {
+      content: ' ';
+    }
+
+    .creature-ability-special {
+      color: var(--_card-muted);
+    }
+
+    /* ── Creature - Ability scores ───────────────────────────────────────── */
+    .creature-abilities {
+      inline-size: 100%;
+      border-block: 0.0625rem solid var(--_card-edge);
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+
+      & :is(th, td) {
+        padding-block: 0.125rem;
+        padding-inline: 0.25rem;
+      }
+
+      & thead th {
+        color: var(--card-color-label, currentcolor);
+        font-size: 0.8125em;
+        font-variant-caps: all-small-caps;
+        letter-spacing: 0.04em;
+      }
+
+      & th[scope='row'] {
+        color: var(--_card-muted);
+        font-size: 0.8125em;
+        font-weight: 400;
+        text-align: start;
+      }
+
+      & tbody tr:nth-child(odd) {
+        background: var(--_card-stripe);
+      }
+    }
+
+    /* ── Creature - Sections ─────────────────────────────────────────────── */
+    /* "Traits", "Actions": small caps over a rule, as the site sets them. */
+    .creature-section-title {
+      margin-block: 0.25rem 0.375rem;
+      padding-block-end: 0.125rem;
+      border-block-end: 0.0625rem solid var(--_card-rule);
+      color: var(--card-color-name, currentcolor);
+      font-family: var(--card-font-name, inherit);
+      font-size: 1.25em;
+      font-variant-caps: small-caps;
+      line-height: 1.15;
+    }
+
+    .creature-section-note {
+      color: var(--_card-muted);
+      font-family: var(--card-font-body, inherit);
+      font-size: 0.7em;
+      font-variant-caps: normal;
+    }
+
+    .creature-section-intro {
+      color: var(--_card-muted);
+      font-style: italic;
+    }
+
+    /* Spell lists and legendary actions: no bullets, a hanging indent. */
+    .creature-section .entry-list {
+      padding-inline-start: 0;
+      list-style: none;
+
+      & > li {
+        padding-inline-start: var(--_card-hang);
+        text-indent: calc(-1 * var(--_card-hang));
+      }
+    }
+
+    /* ── Creature - Footer ───────────────────────────────────────────────── */
+    /* Habitat and treasure read as stat lines, not as notes. */
+    .creature-footer > .creature-extra {
+      color: inherit;
+      font-size: 1em;
+    }
+  }
+}

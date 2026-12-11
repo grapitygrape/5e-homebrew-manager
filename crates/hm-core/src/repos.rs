@@ -1,7 +1,9 @@
 use crate::config::{
-  resolve_paths, save_repo_locks, RepoLockEntry, ResolvedPaths, SITE_MODE_LATEST, SITE_MODE_PINNED,
+  resolve_paths, save_repo_locks, RepoLockEntry, ResolvedPaths, SITE_MODE_PINNED,
   SITE_MODE_SUPPORTED,
 };
+use crate::pipeline::target_5e_rev;
+use crate::repo_plan::{apply_mode, next_prepare, plan_for, NextPrepare};
 use crate::process::cmd;
 use crate::supported::{
   assess_site_compatibility, clean_semver, commits_match, compare_semver, load_supported_site,
@@ -166,6 +168,7 @@ pub struct RepoStatus {
   pub recent_tags: Vec<TagInfo>,
   pub lock: RepoLockEntry,
   pub at_pinned_commit: bool,
+  pub next_prepare: NextPrepare,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -353,6 +356,7 @@ fn inspect_repo(id: &str, label: &str, dir: &Path, lock: RepoLockEntry) -> RepoS
     recent_tags,
     lock,
     at_pinned_commit,
+    next_prepare: NextPrepare::default(),
   }
 }
 
@@ -382,11 +386,27 @@ fn build_repos_overview() -> ReposOverview {
     })
     .collect();
 
+  let supported_site = load_supported_site();
+  let lock_5e = paths.repos.get("5e").cloned().unwrap_or_default();
+  let target_5e = target_5e_rev(&paths.repo_5e, &lock_5e, supported_site.as_ref());
+
   // Inspect all configured repos concurrently, preserving REPO_IDS display order.
   let repos: Vec<RepoStatus> = std::thread::scope(|scope| {
+    let (paths, target_5e, supported) = (&paths, target_5e.as_str(), supported_site.as_ref());
     let handles: Vec<_> = specs
       .into_iter()
-      .map(|(id, label, dir, lock)| scope.spawn(move || inspect_repo(id, label, dir, lock)))
+      .map(|(id, label, dir, lock)| {
+        scope.spawn(move || {
+          let mut status = inspect_repo(id, label, dir, lock);
+          let plan = plan_for(paths, id);
+          status.next_prepare = if status.exists {
+            next_prepare(&plan, &status, dir, &paths.repo_5e, target_5e, supported)
+          } else {
+            NextPrepare { kind: plan.kind().to_string(), ..Default::default() }
+          };
+          status
+        })
+      })
       .collect();
     handles.into_iter().filter_map(|h| h.join().ok()).collect()
   });
@@ -443,7 +463,6 @@ fn build_repos_overview() -> ReposOverview {
     0
   };
 
-  let supported_site = load_supported_site();
   let site_compatibility = match repo_5e_status.filter(|r| r.exists) {
     Some(r) => assess_site_compatibility(
       Some(&r.full_commit),
@@ -515,31 +534,17 @@ pub async fn set_repo_lock(
     let dir_buf = dir.clone();
 
     let entry = paths.repos.entry(repo_id.clone()).or_default();
-    if repo_id == "5e" {
-      match mode.as_deref() {
-        Some(SITE_MODE_SUPPORTED) => {
-          entry.mode = Some(SITE_MODE_SUPPORTED.to_string());
-          entry.locked = false;
-        }
-        Some(SITE_MODE_LATEST) => {
-          entry.mode = Some(SITE_MODE_LATEST.to_string());
-          entry.locked = false;
-        }
-        Some(SITE_MODE_PINNED) => {
-          entry.mode = Some(SITE_MODE_PINNED.to_string());
-          entry.locked = true;
-        }
-        _ => {
-          entry.locked = locked;
-          if locked {
-            entry.mode = Some(SITE_MODE_PINNED.to_string());
-          } else if entry.mode.as_deref() == Some(SITE_MODE_PINNED) {
-            entry.mode = Some(SITE_MODE_SUPPORTED.to_string());
-          }
-        }
-      }
+    if let Some(mode) = mode.as_deref() {
+      apply_mode(&repo_id, entry, mode)?;
     } else {
       entry.locked = locked;
+      if repo_id == "5e" {
+        if locked {
+          entry.mode = Some(SITE_MODE_PINNED.to_string());
+        } else if entry.mode.as_deref() == Some(SITE_MODE_PINNED) {
+          entry.mode = Some(SITE_MODE_SUPPORTED.to_string());
+        }
+      }
     }
 
     if let Some(follow) = follow_5e_package_json {

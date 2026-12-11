@@ -118,13 +118,14 @@ export function sampleValidatorJson(schema: EntitySchema | null): string {
 }
 
 /** Render an entity to its converted display HTML purely client-side.
- * Spells get 5etools-rebuild's card; other types, engine/render's sheet. */
+ * Types 5etools-rebuild renders get its card; others, engine/render's
+ * sheet. `type` is the brew array ("magicvariant"). */
 export function renderEntityPreview(
   type: string,
   entity: unknown,
   entityType = entityTypeFor(type),
 ): string {
-  const rich = richPreview(entityType, entity);
+  const rich = richPreview(type, entity);
   if (rich) return rich.html;
   let e = JSON.parse(JSON.stringify(entity));
   // Generic variants carry display fields (rarity, value, …) in `inherits`; hoist

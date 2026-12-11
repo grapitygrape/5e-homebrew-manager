@@ -9,7 +9,8 @@
  *     - official entities a `_copy` can target, as one identity map per type,
  *     - official fluff, which the link index has no use for,
  *     - creature / legendary-group templates (data/bestiary/template.json +
- *       any homebrew `monsterTemplate` arrays).
+ *       any homebrew `monsterTemplate` arrays),
+ *     - the site tables the rebuild's cards need (getPreviewData).
  *   The brew corpus comes from brew-check-service's getBrewCorpus(). Every
  *   cache here is dropped by resetDataSource().
  */
@@ -29,6 +30,7 @@ import type {
   ResolvedVersion,
 } from '#lib/engine/merge/index.ts';
 import type { Entity } from '#lib/engine/types.ts';
+import type { ItemLookupData } from '#lib/engine/preview.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -102,6 +104,33 @@ const templatesCache = cachedResource<Record<string, Template[]>>(async () => {
   }
   return out;
 });
+
+/** Site tables the rebuild's cards read but a single entity doesn't carry. */
+export interface PreviewData {
+  /** data/items-base.json's lookup tables: an item card names `type: "M"`
+   * and `property: ["F"]` from these. */
+  items: ItemLookupData;
+}
+
+const previewDataCache = cachedResource<PreviewData>(async () => {
+  const base = await getDataSource()
+    .readDataFile('items-base.json')
+    .catch(() => null);
+  const pick = <K extends keyof ItemLookupData>(k: K) =>
+    (Array.isArray(base?.[k]) ? base[k] : []) as ItemLookupData[K];
+  return {
+    items: {
+      itemProperty: pick('itemProperty'),
+      itemType: pick('itemType'),
+      itemMastery: pick('itemMastery'),
+      itemTypeAdditionalEntries: pick('itemTypeAdditionalEntries'),
+    },
+  };
+});
+
+/** The site tables for entity previews, read once per data source. */
+export const getPreviewData = (): Promise<PreviewData> =>
+  previewDataCache.get();
 
 /** Props whose entities a `_copy` under `type` can target (same site page). */
 const COPY_POOL: Record<string, string[]> = {
