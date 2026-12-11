@@ -1,0 +1,55 @@
+/* Generated copy of 5etools-rebuild src/race/race.css. Edit it there and re-sync (SYNCED.json says how). */
+/*
+ * src/race/race.css — what only a race (species) card prints, over the
+ * shared look in src/core/print/card.css (load that first): the attribute
+ * lines, the NPC note and the height and weight roller.
+ *
+ * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ */
+@layer rebuild {
+  :where(.race-card) {
+    /* ── Race - Attributes ───────────────────────────────────────────────── */
+    /* "Creature Type: Humanoid": run-in labels, no bullets, as the site. */
+    .race-attributes .entry-list {
+      padding-inline-start: 0;
+      list-style: none;
+
+      & > li {
+        padding-inline-start: var(--_card-hang);
+        text-indent: calc(-1 * var(--_card-hang));
+      }
+
+      & > li + li {
+        margin-block-start: 0;
+      }
+    }
+
+    /* ── Race - Notes ────────────────────────────────────────────────────── */
+    .race-npc-note {
+      color: var(--_card-muted);
+      font-style: italic;
+    }
+
+    /* ── Race - Height and weight ────────────────────────────────────────── */
+    .race-height-weight-roll {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+
+      & button {
+        padding-block: 0.125rem;
+        padding-inline: 0.625rem;
+        border: 0.0625rem solid var(--_card-edge);
+        border-radius: 0.25rem;
+        background: var(--_card-stripe);
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      & output {
+        font-weight: 700;
+      }
+    }
+  }
+}
