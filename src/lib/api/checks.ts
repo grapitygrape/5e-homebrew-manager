@@ -10,12 +10,14 @@ import {
 } from '#lib/services/brew-check-service.ts';
 import {
   entityAt,
+  getPreviewData as loadPreviewData,
   resolvePreview,
+  type PreviewData,
   type ResolvedPreview,
 } from '#lib/services/preview-service.ts';
 import type { CollisionReport } from '#lib/engine/audit/index.ts';
 
-export type { DocumentValidation, FileCheck, ResolvedPreview };
+export type { DocumentValidation, FileCheck, PreviewData, ResolvedPreview };
 
 export const validateFile = (
   doc: Record<string, unknown>,
@@ -61,6 +63,9 @@ export const resolveEntity = (opts: {
     },
     () => postJson('/api/resolve', opts),
   );
+
+export const getPreviewData = (): Promise<PreviewData> =>
+  rpc(loadPreviewData, () => getJson<PreviewData>('/api/preview-data'));
 
 export const getCollisions = (refresh = false): Promise<CollisionReport> =>
   rpc(

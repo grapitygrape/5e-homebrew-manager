@@ -1,31 +1,121 @@
 /**
  * engine/preview.ts — one entity, rendered every way the manager can show it.
  *
- * Types 5etools-rebuild renders (spells so far) get its card plus the
- * Markdown, Discord and plain-text outputs; everything else gets
- * engine/render's sheet. Pure, so the browser and the server agree.
+ * Types 5etools-rebuild renders get its card plus the Markdown, Discord and
+ * plain-text outputs; everything else gets engine/render's sheet. Keyed by
+ * the brew file's array ("magicvariant", "subclass"), not the manager's
+ * entity type, which files class features under feats. Pure, so the browser
+ * and the server agree.
+ *
+ * Each record goes through its type's homebrew resolver first, as the
+ * rebuild's own checks do, so versions, subraces and class features come
+ * out as the site builds them. `_copy` is the caller's: the Parser resolves
+ * it on the server before previewing.
  *
  * engine/rebuild/ is a synced copy: `npm run rebuild:sync` refreshes it.
  */
 import { siteHref } from './rebuild/core/links.ts';
-import type { Edition } from './rebuild/core/sources.ts';
+import type { RenderOptions } from './rebuild/core/doc.ts';
 import {
   embedLength,
+  type DiscordEmbed,
+  type DiscordOptions,
+} from './rebuild/core/print/discord.ts';
+import type { MarkdownOptions } from './rebuild/core/print/markdown.ts';
+import type { Edition } from './rebuild/core/sources.ts';
+import {
   spellToDiscordEmbed,
   spellToHtml,
   spellToMarkdown,
   spellToText,
   toSpellView,
-  type DiscordEmbed,
   type SpellData,
   type SpellStyle,
 } from './rebuild/spell/index.ts';
+import {
+  featToDiscordEmbed,
+  featToHtml,
+  featToMarkdown,
+  featToText,
+  resolveBrewFeats,
+  toFeatView,
+} from './rebuild/feat/index.ts';
+import {
+  backgroundToDiscordEmbed,
+  backgroundToHtml,
+  backgroundToMarkdown,
+  backgroundToText,
+  resolveBrewBackgrounds,
+  toBackgroundView,
+} from './rebuild/background/index.ts';
+import {
+  optionalfeatureToDiscordEmbed,
+  optionalfeatureToHtml,
+  optionalfeatureToMarkdown,
+  optionalfeatureToText,
+  resolveBrewOptionalfeatures,
+  toOptionalfeatureView,
+} from './rebuild/optionalfeature/index.ts';
+import {
+  raceToDiscordEmbed,
+  raceToHtml,
+  raceToMarkdown,
+  raceToText,
+  resolveBrewRaces,
+  subraceName,
+  toRaceView,
+  type ResolvedRace,
+} from './rebuild/race/index.ts';
+import {
+  creatureToDiscordEmbed,
+  creatureToHtml,
+  creatureToMarkdown,
+  creatureToText,
+  toCreatureView,
+  type CreatureData,
+} from './rebuild/creature/index.ts';
+import { resolveBrewCreatures } from './rebuild/creature/resolve.ts';
+import {
+  itemLookups,
+  itemToDiscordEmbed,
+  itemToHtml,
+  itemToMarkdown,
+  itemToText,
+  resolveBrewItems,
+  toItemView,
+  type BrewItemData,
+  type ItemLookupData,
+} from './rebuild/item/index.ts';
+import { itemOnSite } from './rebuild/item/discord.ts';
+import {
+  classToDiscordEmbed,
+  classToHtml,
+  classToMarkdown,
+  classToText,
+  subclassToDiscordEmbed,
+  subclassToHtml,
+  subclassToMarkdown,
+  subclassToText,
+  toClassView,
+  toSubclassView,
+  type ClassData,
+  type SubclassData,
+} from './rebuild/class/index.ts';
+import {
+  resolveBrewClasses,
+  type BrewClassFile,
+} from './rebuild/class/resolve.ts';
 
-export type { DiscordEmbed, Edition, SpellStyle };
+export type { DiscordEmbed, Edition, ItemLookupData, SpellStyle };
+
+/** Upstream's display style: 'one' (2024, its default) or 'classic'. Every
+ * rebuild type takes the same two. */
+export type PreviewStyle = SpellStyle;
 
 /** Every output for one entity, from 5etools-rebuild. */
 export interface RichPreview {
-  type: 'spell';
+  /** The brew array it was rendered as ("spell", "magicvariant", …). */
+  type: string;
   /** The card: our own markup, styled by rebuild/spell/spell.css. Its
    * references link to site paths relative to the site's root
    * ("spells.html#fireball_xphb"), for the caller to open. */
@@ -43,13 +133,53 @@ export interface RichPreview {
 }
 
 export interface PreviewOptions {
-  /** Upstream's display style: 'one' (2024, its default) or 'classic'. */
-  style?: SpellStyle;
+  style?: PreviewStyle;
   /** The file's `_meta.edition`, for sources upstream doesn't know. */
   edition?: Edition;
   /** The public site, for links in what's copied (the card's HTML, the
    * Discord outputs), which leaves this machine. Empty: no links. */
   siteBase?: string;
+  /** The brew file the entity sits in. A class takes its features from it,
+   * a subclass its class, a subrace its race, a creature its legendary
+   * group, a feat or optional feature the file's own categories. */
+  doc?: Record<string, unknown>;
+  /** The site's item tables (data/items-base.json), which name an item's
+   * type and properties. Without them an item shows their codes. */
+  itemData?: ItemLookupData;
+}
+
+type Rec = Record<string, unknown>;
+
+interface Ctx {
+  style: PreviewStyle;
+  edition?: Edition;
+  doc: Rec;
+  itemData?: ItemLookupData;
+}
+
+/** One record's outputs, bound to its view. */
+interface Outputs {
+  html(o: RenderOptions): string;
+  markdown(o: MarkdownOptions): string;
+  embed(o: DiscordOptions): DiscordEmbed;
+  text(): string;
+}
+
+function outputs<V>(
+  view: V,
+  f: {
+    html: (v: V, o: RenderOptions) => string;
+    markdown: (v: V, o: MarkdownOptions) => string;
+    embed: (v: V, o: DiscordOptions) => DiscordEmbed;
+    text: (v: V) => string;
+  },
+): Outputs {
+  return {
+    html: (o) => f.html(view, o),
+    markdown: (o) => f.markdown(view, o),
+    embed: (o) => f.embed(view, o),
+    text: () => f.text(view),
+  };
 }
 
 /** Schools as Discord embed colors, one hue each. */
@@ -64,49 +194,259 @@ const SCHOOL_COLORS: Record<string, number> = {
   transmutation: 0xc9822e,
 };
 
-/** Types 5etools-rebuild can render. */
-export const RICH_TYPES: ReadonlySet<string> = new Set(['spell']);
+const list = (doc: Rec, prop: string): Rec[] =>
+  Array.isArray(doc[prop]) ? (doc[prop] as Rec[]) : [];
+const meta = (doc: Rec): Rec => (doc._meta as Rec | undefined) ?? {};
+
+/** The resolved record for `e`: the one with its name and source (its
+ * versions follow it), else the first. */
+const pick = <R extends Rec>(records: R[], e: Rec): R | undefined =>
+  records.find((r) => r.name === e.name && r.source === e.source) ?? records[0];
+
+/** The class arrays a class or subclass resolves against. */
+const classFile = (doc: Rec): BrewClassFile => ({
+  _meta: meta(doc),
+  class: list(doc, 'class'),
+  subclass: list(doc, 'subclass'),
+  classFeature: list(doc, 'classFeature'),
+  subclassFeature: list(doc, 'subclassFeature'),
+  optionalfeature: list(doc, 'optionalfeature'),
+  feat: list(doc, 'feat'),
+});
+
+/** A file's own item tables, and the `{#itemEntry}` templates it defines. */
+const ITEM_TABLES = [
+  'itemProperty',
+  'itemType',
+  'itemMastery',
+  'itemTypeAdditionalEntries',
+  'itemEntry',
+];
+
+const item = (e: Rec, prop: string, { style, doc, itemData }: Ctx) => {
+  const tables = Object.fromEntries(ITEM_TABLES.map((k) => [k, list(doc, k)]));
+  const brew = { ...tables, [prop]: [e] } as BrewItemData;
+  const rec = pick(resolveBrewItems(brew, { style }), {
+    ...e,
+    source: e.source ?? (e.inherits as Rec | undefined)?.source,
+  });
+  if (!rec) return null;
+  const view = toItemView(rec, {
+    style,
+    lookups: itemLookups(itemData ?? {}, tables as ItemLookupData),
+  });
+  return outputs(view, {
+    html: itemToHtml,
+    markdown: itemToMarkdown,
+    embed: (v, o) => itemToDiscordEmbed(v, { ...o, onSite: itemOnSite(rec) }),
+    text: itemToText,
+  });
+};
+
+/** Each type the rebuild renders, by brew array. */
+const BUILDERS: Record<string, (e: Rec, ctx: Ctx) => Outputs | null> = {
+  spell: (e, { style, edition }) =>
+    outputs(toSpellView(e as unknown as SpellData, { style, edition }), {
+      html: spellToHtml,
+      markdown: spellToMarkdown,
+      embed: (v, o) =>
+        spellToDiscordEmbed(v, { ...o, schoolColor: (s) => SCHOOL_COLORS[s] }),
+      text: spellToText,
+    }),
+
+  feat: (e, { style, doc }) => {
+    const rec = pick(resolveBrewFeats({ feat: [e] }), e);
+    if (!rec) return null;
+    const categories = meta(doc).featCategories as
+      Record<string, string> | undefined;
+    return outputs(toFeatView(rec, { style, categories }), {
+      html: featToHtml,
+      markdown: featToMarkdown,
+      embed: featToDiscordEmbed,
+      text: featToText,
+    });
+  },
+
+  background: (e, { style }) => {
+    const rec = pick(resolveBrewBackgrounds({ background: [e] }), e);
+    if (!rec) return null;
+    return outputs(toBackgroundView(rec, { style }), {
+      html: backgroundToHtml,
+      markdown: backgroundToMarkdown,
+      embed: backgroundToDiscordEmbed,
+      text: backgroundToText,
+    });
+  },
+
+  optionalfeature: (e, { style, doc }) => {
+    const rec = pick(resolveBrewOptionalfeatures({ optionalfeature: [e] }), e);
+    if (!rec) return null;
+    const types = meta(doc).optionalFeatureTypes as
+      Record<string, string> | undefined;
+    return outputs(toOptionalfeatureView(rec, { style, types }), {
+      html: optionalfeatureToHtml,
+      markdown: optionalfeatureToMarkdown,
+      embed: optionalfeatureToDiscordEmbed,
+      text: optionalfeatureToText,
+    });
+  },
+
+  // A race with subraces in the file shows as its base race, as the site
+  // lists it; a subrace needs its race in the same file.
+  race: (e, { style, doc }) => {
+    const subrace = list(doc, 'subrace').filter(
+      (sr) => sr.raceName === e.name && sr.raceSource === e.source,
+    );
+    const rec = resolveBrewRaces({ race: [e], subrace })[0];
+    return rec ? raceOutputs(rec, style) : null;
+  },
+  subrace: (e, { style, doc }) => {
+    const race = list(doc, 'race').filter(
+      (r) => r.name === e.raceName && r.source === e.raceSource,
+    );
+    const name = subraceName(String(e.raceName ?? ''), e.name as string);
+    const rec = resolveBrewRaces(
+      { race, subrace: [e] },
+      { baseRaces: false },
+    ).find((r) => r.name === name);
+    return rec ? raceOutputs(rec, style) : null;
+  },
+
+  monster: (e, { style, doc }) => {
+    const res = resolveBrewCreatures({
+      monster: [e],
+      legendaryGroup: list(doc, 'legendaryGroup'),
+      monsterTemplate: list(doc, 'monsterTemplate'),
+    });
+    const m = pick(res.creatures, e);
+    if (!m) return null;
+    const ref = m.legendaryGroup as
+      { name?: string; source?: string } | undefined;
+    const legendaryGroup =
+      ref?.name && ref.source
+        ? res.legendaryGroup({ name: ref.name, source: ref.source })
+        : undefined;
+    return outputs(
+      toCreatureView(m as CreatureData, { style, legendaryGroup }),
+      {
+        html: creatureToHtml,
+        markdown: creatureToMarkdown,
+        embed: creatureToDiscordEmbed,
+        text: creatureToText,
+      },
+    );
+  },
+
+  item: (e, ctx) => item(e, 'item', ctx),
+  baseitem: (e, ctx) => item(e, 'baseitem', ctx),
+  magicvariant: (e, ctx) => item(e, 'magicvariant', ctx),
+  itemGroup: (e, ctx) => item(e, 'itemGroup', ctx),
+
+  // Features come from the same file; a class's own features named from
+  // another file show by name only.
+  class: (e, { style, doc }) => {
+    const res = resolveBrewClasses({ ...classFile(doc), class: [e] });
+    const cls = pick(res.classes, e);
+    if (!cls) return null;
+    const view = toClassView(cls as ClassData, {
+      style,
+      subclasses: res.subclassesOf(cls) as SubclassData[],
+    });
+    return outputs(view, {
+      html: classToHtml,
+      markdown: classToMarkdown,
+      embed: classToDiscordEmbed,
+      text: classToText,
+    });
+  },
+  subclass: (e, { style, doc }) => {
+    const res = resolveBrewClasses({ ...classFile(doc), subclass: [e] });
+    const cls = res.classes.find(
+      (c) => c.name === e.className && c.source === (e.classSource ?? 'PHB'),
+    );
+    // As the class page shows it: source and short name defaulted.
+    const subclasses = cls ? res.subclassesOf(cls) : [];
+    const sc =
+      subclasses.find((x) => x.name === e.name) ??
+      res.subclasses.find((x) => x.name === e.name);
+    if (!sc) return null;
+    const view = toSubclassView(sc as SubclassData, {
+      style,
+      cls: (cls ?? {
+        name: e.className,
+        source: e.classSource ?? 'PHB',
+      }) as ClassData,
+      subclasses: (subclasses.length ? subclasses : [sc]) as SubclassData[],
+    });
+    return outputs(view, {
+      html: subclassToHtml,
+      markdown: subclassToMarkdown,
+      embed: subclassToDiscordEmbed,
+      text: subclassToText,
+    });
+  },
+};
+
+function raceOutputs(rec: ResolvedRace, style: PreviewStyle): Outputs {
+  return outputs(toRaceView(rec, { style }), {
+    html: raceToHtml,
+    markdown: raceToMarkdown,
+    embed: raceToDiscordEmbed,
+    text: raceToText,
+  });
+}
+
+/** Brew arrays 5etools-rebuild can render. */
+export const RICH_TYPES: ReadonlySet<string> = new Set(Object.keys(BUILDERS));
 
 /**
- * The rebuild's outputs for `entity`, or null when it doesn't render this
- * type (or the entity is too broken to read), so the caller falls back.
+ * The rebuild's outputs for `entity` from brew array `type`, or null when
+ * it doesn't render that array (or the entity is too broken to read), so
+ * the caller falls back.
  */
 export function richPreview(
   type: string,
   entity: unknown,
-  { style = 'one', edition, siteBase = '' }: PreviewOptions = {},
+  {
+    style = 'one',
+    edition,
+    siteBase = '',
+    doc = {},
+    itemData,
+  }: PreviewOptions = {},
 ): RichPreview | null {
-  if (!RICH_TYPES.has(type) || !isNamed(entity)) return null;
+  const build = BUILDERS[type];
+  if (!build || !isNamed(entity)) return null;
   try {
-    const view = toSpellView(entity as SpellData, { style, edition });
+    const out = build(entity, { style, edition, doc, itemData });
+    if (!out) return null;
     // The preview sits under the manager's own headings.
     const opts = { headingLevel: 3 } as const;
     const shared = {
       ...opts,
       href: siteBase ? siteHref(siteBase) : undefined,
     };
-    const embed = spellToDiscordEmbed(view, {
-      ...shared,
-      schoolColor: (s) => SCHOOL_COLORS[s],
-    });
+    const embed = out.embed(shared);
     return {
-      type: 'spell',
-      html: spellToHtml(view, { ...opts, href: siteHref() }),
-      shareHtml: spellToHtml(view, shared),
+      type,
+      html: out.html({ ...opts, href: siteHref() }),
+      shareHtml: out.html(shared),
       // Obsidian links to notes, not the site.
-      markdown: spellToMarkdown(view, { ...opts, flavor: 'obsidian' }),
-      discord: spellToMarkdown(view, { ...shared, flavor: 'discord' }),
+      markdown: out.markdown({ ...opts, flavor: 'obsidian' }),
+      discord: out.markdown({ ...shared, flavor: 'discord' }),
       embed,
       embedLength: embedLength(embed),
-      text: spellToText(view),
+      text: out.text(),
     };
   } catch {
     return null;
   }
 }
 
-function isNamed(v: unknown): v is { name: string; source: string } {
+/** A name, and a source of its own or (a generic variant's) in `inherits`. */
+function isNamed(v: unknown): v is Rec & { name: string } {
   if (!v || typeof v !== 'object') return false;
-  const o = v as Record<string, unknown>;
-  return typeof o.name === 'string' && typeof o.source === 'string';
+  const o = v as Rec;
+  const source = o.source ?? (o.inherits as Rec | undefined)?.source;
+  return typeof o.name === 'string' && typeof source === 'string';
 }

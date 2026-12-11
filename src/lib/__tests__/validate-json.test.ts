@@ -100,7 +100,7 @@ describe('renderEntityPreview', () => {
     expect(html).toContain('data-roll="1d6"');
   });
 
-  it('normalizes magicvariant inherits before rendering without mutating input', () => {
+  it("renders a magicvariant as 5etools-rebuild's item card without mutating input", () => {
     const variant = {
       name: 'Frost Weapon',
       entries: ['Deals extra cold damage.'],
@@ -110,10 +110,36 @@ describe('renderEntityPreview', () => {
       },
     };
     const html = renderEntityPreview('magicvariant', variant);
-    expect(html).toContain('Frost Weapon');
+    expect(html).toContain('class="item item-card"');
+    expect(html).toContain('Rare');
+    expect(html).toContain('extra cold damage');
+    expect('rarity' in variant).toBe(false);
+  });
+
+  it('picks the renderer by brew array, not entity type', () => {
+    // entityTypeFor files class features under "feat"; they aren't feats.
+    const html = renderEntityPreview('classFeature', {
+      name: 'Spark',
+      source: 'HB',
+      className: 'Zapper',
+      classSource: 'HB',
+      level: 1,
+      entries: ['You spark.'],
+    });
+    expect(html).not.toContain('feat-card');
+    expect(html).toContain('You spark.');
+  });
+
+  it('normalizes magicvariant inherits for the old sheet', () => {
+    const variant = {
+      name: 'Frost Weapon',
+      entries: ['Deals extra cold damage.'],
+      inherits: { source: 'HB', rarity: 'rare' },
+    };
+    // Not a brew array the rebuild renders, so engine/render's sheet.
+    const html = renderEntityPreview('variant', variant, 'item');
     expect(html).toContain('rarity-rare');
     expect(html).toContain('<em>HB</em>');
-    expect(html).toContain('extra cold damage');
     expect('rarity' in variant).toBe(false);
   });
 });

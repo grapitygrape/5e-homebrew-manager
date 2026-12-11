@@ -8,7 +8,7 @@
  */
 import { text, type Block, type Inline, type RefNode } from '../core/doc.ts';
 import { parseEntries } from '../core/entries.ts';
-import { sourceAbv } from '../core/sources.ts';
+import { sourceLine } from '../core/sources.ts';
 import { parseInline } from '../core/tags.ts';
 import type { SpellStyle } from './format.ts';
 import { sourceRefTagged } from './sources.ts';
@@ -80,6 +80,6 @@ export function toSpellDoc(view: SpellView): SpellDoc {
     })),
     sourcesNote: view.sourcesNote ? parseInline(view.sourcesNote) : [],
     sourceNotes: view.sourceNotes.map((n) => parseInline(n)),
-    sourceLine: `${sourceAbv(view.source)}${view.page ? `, page ${view.page}` : ''}`,
+    sourceLine: sourceLine(view.source, view.page),
   };
 }
