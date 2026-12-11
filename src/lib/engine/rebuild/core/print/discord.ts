@@ -167,8 +167,9 @@ export function fitChunks(
 
 /** One thing as an embed, before printing. Every content type builds one. */
 export interface DiscordCard {
-  /** The thing itself, so `href` gives the embed's URL. */
-  self: RefNode;
+  /** The thing itself, so `href` gives the embed's URL. Bare entries have
+   * none, and no URL. */
+  self?: RefNode;
   title: string;
   /** An italic line before the body ("Level 3 Evocation"). */
   subtitle?: Inline[];
@@ -204,8 +205,9 @@ export function cardToDiscordEmbed(
   };
   const L = DISCORD_LIMITS;
   const url =
-    (opts.linkToSite && card.onSite === false ? null : href?.(card.self)) ??
-    undefined;
+    (opts.linkToSite && card.onSite === false
+      ? null
+      : card.self && href?.(card.self)) ?? undefined;
 
   const title = clip(card.title, L.title);
   // A field past 25, or with a value too long for one, is folded into the

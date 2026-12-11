@@ -14,6 +14,7 @@ import ParserToolbar from './ParserToolbar.svelte';
 import OutlinePane from './OutlinePane.svelte';
 import RepoEditWarning from './RepoEditWarning.svelte';
 import ObjectPreviewPane from './ObjectPreviewPane.svelte';
+import PreviewPane from './PreviewPane.svelte';
 import ProseCompareDialog from './ProseCompareDialog.svelte';
 import { actionTag, hasAction } from '#lib/__tests__/actions.ts';
 
@@ -253,6 +254,26 @@ describe('ObjectPreviewPane', () => {
       props: { ctl: parsedController() },
     }).body;
     expect(body).toContain('Put the cursor inside an object');
+  });
+});
+
+describe('PreviewPane', () => {
+  it('shows a bare entry with the same outputs as an object', () => {
+    const ctl = new ParserController({ file: '', repo: '' });
+    // Alert (XPHB), its first benefit, as pasted.
+    ctl.entry = {
+      type: 'entries',
+      name: 'Initiative Proficiency',
+      entries: [
+        'When you roll Initiative, you can add your Proficiency Bonus.',
+      ],
+    };
+    ctl.entryHtml = '<p>fallback</p>';
+    const body = render(PreviewPane, { props: { ctl } }).body;
+    expect(body).toContain('class="entries-card"');
+    expect(body).not.toContain('fallback');
+    for (const tab of ['Card', 'Markdown', 'Discord', 'Text', '2024', '2014'])
+      expect(body).toMatch(new RegExp(`>${tab}</button`));
   });
 });
 

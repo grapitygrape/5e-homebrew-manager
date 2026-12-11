@@ -75,52 +75,47 @@ function planLine(repo: RepoStatus): PrepareLine {
   switch (next.kind) {
     case 'supported':
       return plain(
-        next.atTarget ? `stays on ${label}` : `moves to supported ${label}`,
+        next.atTarget ? `Stays on ${label}` : `Updates to ${label}`,
       );
     case 'pinned':
       if (next.atTarget) {
         const at = next.targetCommit
           ? label
           : versionText(repo.packageVersion, repo.commitTimestamp);
-        return plain(`stays on ${at}`);
+        return plain(`Stays on ${at}`);
       }
       // Prepare checks out 5e's pin, but only skips the pull for the others.
       return isSite
         ? plain(`moves back to ${label}`)
         : warn('moved off its pin by hand; Prepare uses it as it is');
     case 'latest':
-      if (next.newerCount === 0) return plain('up to date');
+      if (next.newerCount === 0) return plain('Up to date, won\'t change');
       return isSite
-        ? plain(`takes ${label}`)
+        ? plain(`Updates to ${label}`)
         : plain(
-            `takes ${next.newerCount} newer ${plural(next.newerCount, 'change')}`,
+            `Updates and gets ${next.newerCount} newer ${plural(next.newerCount, 'change')}`,
           );
     case 'followSiteVersion':
       return plain(
         next.atTarget
-          ? `matches the site (${label})`
-          : `switches to ${label} to match the site`,
+          ? `Stays on ${label} to match the main site`
+          : `Updates to ${label} to match the main site`,
       );
     case 'followSiteDate':
       return plain(
-        `goes to the site's date (${next.targetTimestamp ? formatGitDay(next.targetTimestamp) : '—'})`,
+        `Updates to the site's date (${next.targetTimestamp ? formatGitDay(next.targetTimestamp) : '—'})`,
       );
     case 'notDownloaded':
-      return plain('not downloaded');
+      return plain('Not downloaded');
   }
 }
 
 export function nextPrepareLines(repo: RepoStatus): PrepareLine[] {
   if (!repo.path) return [warn('Not set. Choose its folder in Settings.')];
   if (!repo.exists) return [warn('No checkout. Download it from Setup.')];
-  const lines = [planLine(repo)];
-  // Prepare resets only the 5e checkout.
-  const dirty = repo.dirtyFiles.length;
-  if (repo.id === '5e' && dirty > 0)
-    lines.push(
-      warn(`throws away ${dirty} ${plural(dirty, 'file')} edited by hand`),
-    );
-  return lines;
+  // No line for 5e's changed files: after a Prepare they're the applied
+  // customizations, which the next Prepare resets and applies again.
+  return [planLine(repo)];
 }
 
 export function formatAgo(seconds: number, nowSeconds: number): string {

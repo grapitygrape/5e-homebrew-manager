@@ -30,7 +30,7 @@
 </script>
 
 <section class="prepare-table">
-  <h2>What the next Prepare will build from</h2>
+  <h2>Prepare will use these sources the next time you run it</h2>
   <table>
     <thead>
       <tr>
@@ -112,7 +112,7 @@
 <style>
   /* ── Prepare Table - Base ───────────────────────────────────────────────── */
   .prepare-table {
-    margin-block-end: var(--space-6);
+    margin-block: var(--space-12) var(--space-6);
 
     h2 {
       margin-block: 0 var(--space-3);
@@ -130,7 +130,7 @@
       padding-inline: var(--space-3);
       border-block-end: 1px solid var(--border);
       text-align: start;
-      vertical-align: top;
+      vertical-align: middle;
     }
   }
 
