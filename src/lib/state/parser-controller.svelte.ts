@@ -53,13 +53,23 @@ import {
   deployHomebrew,
   getTypeSchema,
   homebrewRepoFolder,
+  listBrewDrafts,
   readHomebrewFile,
   readHomebrewLibraryFile,
   readHomebrewText,
+  renameBrewDrafts,
+  saveBrewDraft,
   saveHomebrewFile,
   toEntitySchema,
   validateFile,
 } from '#lib/api/index.ts';
+import {
+  draftsFor,
+  pendingRecords,
+  renamedRecords,
+  type Draft,
+  type DraftRecord,
+} from '#lib/engine/drafts.ts';
 import { checkDisk, textChange, toLf } from './disk-sync.ts';
 import {
   copyConvertPromptNote,
@@ -90,6 +100,26 @@ export const keyOf = (n: ParsedNode): string => `${n.type}:${n.entityIdx}`;
 // Display label for an entity: many types (bookData, itemGroup…) have no `name`.
 export const entityLabel = (n: ParsedNode): string =>
   String(n.entity.name ?? n.entity.id ?? n.entity.source ?? '(unnamed)');
+
+// A queued draft's records as saved; unparsable text leaves them as merged.
+function settled(
+  records: DraftRecord[],
+  merged: string,
+  saved: string,
+): DraftRecord[] {
+  try {
+    return pendingRecords(records, JSON.parse(merged), JSON.parse(saved));
+  } catch {
+    return records;
+  }
+}
+
+// How a draft names this object; matches brew-merge's labels.
+const draftRecordOf = (n: ParsedNode): DraftRecord => ({
+  prop: n.type,
+  name: String(n.entity.name ?? n.entity.id ?? '(unnamed)'),
+  source: typeof n.entity.source === 'string' ? n.entity.source : '',
+});
 
 // The book page, shown beside the name as in the Renderer Demo's brew summary.
 export const pageOf = (n: ParsedNode): string => {
@@ -184,10 +214,12 @@ export class ParserController {
   // The Homebrew wizard: text → a prompt for a model → its reply merged in.
   // Merge in JSON is the wizard's last step on its own. The step and pasted
   // texts are kept so a reopened dialog still has them.
-  dialog = $state<'wizard' | 'merge' | null>(null);
+  dialog = $state<'wizard' | 'merge' | 'prose' | null>(null);
   wizardStep = $state(0);
   convertText = $state('');
   replyText = $state('');
+  /** The prose kept for this brew's conversions (homebrew repo `_drafts`). */
+  drafts = $state.raw<Draft[]>([]);
 
   // --- derived --------------------------------------------------------------
   isEntry = $derived(
@@ -196,6 +228,12 @@ export class ParserController {
   activeNode = $derived(
     this.parsed?.nodes.find((n) => keyOf(n) === this.activeKey) ?? null,
   );
+  /** Drafts that list the object under the cursor, newest first. */
+  activeDrafts = $derived.by((): Draft[] => {
+    const n = this.activeNode;
+    if (!n || !this.drafts.length) return [];
+    return draftsFor(this.drafts, draftRecordOf(n));
+  });
   // Inclusive totals: schema issues + link issues, one Errors and one Warnings number.
   totalErrors = $derived(
     (this.parsed?.totals.errors ?? 0) +
@@ -232,6 +270,11 @@ export class ParserController {
   #kept: string | null = null;
   #checkingDisk = false;
   #applyingDisk = false;
+  /** Conversions merged since the last save, written to `_drafts` on Save. */
+  #pendingDrafts: { records: DraftRecord[]; prose: string; merged: string }[] =
+    [];
+  /** The text the wizard's last copied prompt converted, until merged. */
+  #convertedProse: string | null = null;
 
   /**
    * `file`: a homebrew-folder file name (?file=). `repo`: `<folder>/<file>` of
@@ -423,6 +466,7 @@ export class ParserController {
             (folder) => (this.repoFolder = folder),
             () => {},
           );
+          void this.#loadDrafts();
         }
         this.runParse();
       })
@@ -792,14 +836,24 @@ export class ParserController {
       inHomebrew: !!this.fileParam,
       doc: this.docRecord,
     });
+    this.#convertedProse = text;
   };
 
-  /** Merge a model's reply into the editor as one undoable change. */
-  mergeReply = async (text: string): Promise<void> => {
+  /**
+   * Merge a model's reply into the editor as one undoable change. From the
+   * wizard (`fromWizard`), the text its last prompt converted is kept on the
+   * next Save, once: a later merge without a new prompt keeps nothing.
+   */
+  mergeReply = async (text: string, fromWizard = false): Promise<void> => {
     const editor = this.#editor;
     if (!editor) return;
-    const { changes, note, first } = mergeReply(editor.text(), text);
+    const { changes, note, first, records } = mergeReply(editor.text(), text);
     editor.change(changes);
+    const prose = fromWizard ? this.#convertedProse : null;
+    if (prose?.trim() && records.length) {
+      this.#pendingDrafts.push({ records, prose, merged: editor.text() });
+      this.#convertedProse = null;
+    }
     this.replyText = '';
     this.note = note;
 
@@ -853,6 +907,7 @@ export class ParserController {
     const editor = this.#editor;
     if (!editor || !this.canSave || this.saving) return false;
     const doc = editor.doc;
+    const before = this.isNew ? null : (this.#savedDoc?.toString() ?? null);
     this.saving = true;
     try {
       if (this.isNew) await this.#create(doc.toString());
@@ -863,7 +918,12 @@ export class ParserController {
       this.diskChanged = false;
       // Typing during the save leaves those edits unsaved.
       this.dirty = !!this.#editor && !this.#editor.doc.eq(doc);
-      this.note = { ok: true, text: `Saved ${this.fileName}.` };
+      const warnings = await this.#keepDrafts(before, doc.toString());
+      this.note = {
+        ok: true,
+        text: `Saved ${this.fileName}.`,
+        warnings: warnings.length ? warnings : undefined,
+      };
       // Checks that read other files (links) now see this one as saved.
       if (this.#debounce) clearTimeout(this.#debounce);
       void this.runParse();
@@ -898,11 +958,59 @@ export class ParserController {
     this.#onCreated(name);
   }
 
+  async #loadDrafts(): Promise<void> {
+    if (!this.fileParam) return;
+    try {
+      this.drafts = await listBrewDrafts(this.fileParam);
+    } catch {
+      // No readable repo: there's just nothing to compare with.
+      this.drafts = [];
+    }
+  }
+
+  /**
+   * After a save: write the queued conversions' prose, follow renames from
+   * `before` to `after` into existing drafts, reload the list. Returns
+   * warnings; the save itself already succeeded.
+   */
+  async #keepDrafts(before: string | null, after: string): Promise<string[]> {
+    const warnings: string[] = [];
+    const file = this.fileParam;
+    const pending = this.#pendingDrafts;
+    this.#pendingDrafts = [];
+    let wrote = false;
+    for (const d of pending) {
+      const records = settled(d.records, d.merged, after);
+      if (!records.length) continue;
+      wrote = true;
+      try {
+        await saveBrewDraft(file, records, d.prose);
+      } catch (e) {
+        warnings.push(`The converted text wasn't kept: ${errorText(e)}`);
+      }
+    }
+    let renamed = 0;
+    if (before != null && this.drafts.length) {
+      try {
+        const renames = renamedRecords(JSON.parse(before), JSON.parse(after));
+        if (renames.length) renamed = await renameBrewDrafts(file, renames);
+      } catch (e) {
+        // Text that isn't JSON has no records to follow.
+        if (!(e instanceof SyntaxError))
+          warnings.push(`Drafts weren't updated for renames: ${errorText(e)}`);
+      }
+    }
+    if (wrote || renamed) await this.#loadDrafts();
+    return warnings;
+  }
+
   /** Put the editor back to the last save (empty, for an unsaved new source). */
   discard = (): void => {
     const editor = this.#editor;
     if (!editor || !this.dirty || !this.#savedDoc) return;
     editor.replaceAll(this.#savedDoc);
+    // The merges being thrown away keep no draft.
+    this.#pendingDrafts = [];
     if (this.isNew) {
       // Nothing left to save; Create new on Homebrew Files starts another.
       this.isNew = false;

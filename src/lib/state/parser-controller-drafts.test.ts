@@ -1,0 +1,280 @@
+/**
+ * The Builder keeps each conversion's prose: merged from the wizard, written
+ * to the homebrew repo's _drafts on Save, dropped on Discard, and followed
+ * through renames. Runs the real controller, file and draft services on a
+ * temp folder; only the CodeMirror view, the clipboard prompt and the
+ * browser globals are stood in for.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import {
+  mkdtemp,
+  mkdir,
+  writeFile,
+  readFile,
+  readdir,
+  rm,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setConfigProvider } from '#lib/services/config.ts';
+import { createFileConfigProvider } from '#lib/services/file-config.ts';
+import { nodeConfigProvider } from '#lib/server/config-store.ts';
+import { parseDraft } from '#lib/engine/drafts.ts';
+import { ParserController } from './parser-controller.svelte.ts';
+
+// In-process services, as in the desktop shell, so no HTTP server is needed.
+vi.mock('#lib/api/desktop.ts', async (orig) => ({
+  ...(await orig<object>()),
+  desktopReady: async () => true,
+}));
+
+// The prompt goes to the clipboard and reads published guide locations.
+vi.mock('#lib/prompt-client.ts', async (orig) => ({
+  ...(await orig<object>()),
+  copyConvertPrompt: async () => ({
+    text: '',
+    statusLabel: 'test',
+    warnings: [],
+  }),
+}));
+
+vi.mock('#lib/schema-validator-client.ts', () => ({
+  loadSchemaValidator: () => new Promise(() => {}),
+}));
+
+// A text buffer; the view-only calls (marks, highlights, focus) do nothing.
+vi.mock('#lib/components/parser/codemirror-host.ts', async () => {
+  const { ChangeSet, Text } = await import('@codemirror/state');
+  const editors: unknown[] = [];
+  class EditorHost {
+    doc = Text.empty;
+    constructor(
+      _parent: unknown,
+      private events: { onDocChanged?: (d: typeof Text.empty) => void },
+    ) {
+      // Anything not defined here is a view call with no text effect.
+      const host = new Proxy(this, {
+        get: (t, k) =>
+          k in t || k === 'then' ? t[k as keyof typeof t] : () => undefined,
+      });
+      editors.push(host);
+      return host;
+    }
+    get cursor() {
+      return 0;
+    }
+    text() {
+      return this.doc.toString();
+    }
+    change(changes: never) {
+      this.doc = ChangeSet.of(changes, this.doc.length).apply(this.doc);
+      this.events.onDocChanged?.(this.doc);
+    }
+    replaceAll(insert: string | typeof Text.empty) {
+      this.change({ from: 0, to: this.doc.length, insert } as never);
+    }
+    issueStarts() {
+      return [];
+    }
+  }
+  return { EditorHost, editors };
+});
+
+const BREW = 'Xanathar; Lost Notes.json';
+const EMPTY_BREW = JSON.stringify(
+  { _meta: { sources: [{ json: 'XLNEE', full: 'Lost Notes' }] } },
+  null,
+  2,
+);
+
+// Cut down from Xanathar's Lost Notes to Everything Else, p. 64.
+const PROSE = `Fountain Pen
+Wondrous item, uncommon
+This pen writes in black ink with no need to dip the pen. As an action, the pen wielder can spray a jet of ink into the eyes of a creature within 10 feet.
+Hornet Ring
+Ring, common (requires attunement)
+This gaudy brass ring allows its wearer to use an action to deliver a startling--but non-damaging--shock to a target creature.`;
+
+const REPLY = JSON.stringify({
+  item: [
+    {
+      name: 'Fountain Pen',
+      source: 'XLNEE',
+      page: 64,
+      rarity: 'uncommon',
+      wondrous: true,
+      entries: ['This pen writes in black ink with no need to dip the pen.'],
+    },
+    {
+      name: 'Hornet Ring',
+      source: 'XLNEE',
+      page: 64,
+      type: 'RG',
+      rarity: 'common',
+      reqAttune: true,
+      entries: ['This gaudy brass ring allows its wearer to use an action.'],
+    },
+  ],
+});
+
+let root: string;
+let working: string;
+let repo: string;
+let teardown: (() => void) | null = null;
+
+beforeEach(async () => {
+  root = await mkdtemp(path.join(tmpdir(), 'hbm-ctl-drafts-'));
+  working = path.join(root, 'working');
+  repo = path.join(root, 'repo');
+  await mkdir(working);
+  await mkdir(repo);
+  await writeFile(path.join(working, BREW), EMPTY_BREW);
+  vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('document', {
+    visibilityState: 'hidden',
+    addEventListener() {},
+    removeEventListener() {},
+  });
+});
+
+afterEach(async () => {
+  teardown?.();
+  teardown = null;
+  vi.unstubAllGlobals();
+  setConfigProvider(nodeConfigProvider);
+  await rm(root, { recursive: true, force: true });
+});
+
+async function useConfig(stored: unknown): Promise<void> {
+  const configPath = path.join(root, 'hbm-config.json');
+  await writeFile(configPath, JSON.stringify(stored));
+  const provider = createFileConfigProvider(configPath);
+  await provider.refresh();
+  setConfigProvider(provider);
+}
+
+async function openBrew(): Promise<ParserController> {
+  const ctl = new ParserController({ file: BREW, repo: '' });
+  teardown = ctl.mount({} as HTMLElement);
+  await vi.waitFor(() => expect(ctl.canSave).toBe(true));
+  return ctl;
+}
+
+async function convert(ctl: ParserController): Promise<void> {
+  await ctl.copyConvert(PROSE);
+  await ctl.mergeReply(REPLY, true);
+}
+
+const draftDir = () => path.join(repo, '_drafts', 'Xanathar; Lost Notes');
+const draftFiles = () => readdir(draftDir()).catch(() => [] as string[]);
+const onlyDraft = async () => {
+  const files = await draftFiles();
+  expect(files).toHaveLength(1);
+  return parseDraft(await readFile(path.join(draftDir(), files[0]), 'utf8'))!;
+};
+
+describe('Builder conversion drafts', () => {
+  beforeEach(() =>
+    useConfig({
+      homebrew: { path: './working' },
+      partnered: { path: './repo' },
+    }),
+  );
+
+  it('writes the converted prose on Save with every record it produced', async () => {
+    const ctl = await openBrew();
+    await convert(ctl);
+    expect(await draftFiles()).toEqual([]);
+
+    expect(await ctl.save()).toBe(true);
+    const draft = await onlyDraft();
+    expect(draft.prose).toBe(PROSE);
+    expect(draft.records).toEqual([
+      { prop: 'item', name: 'Fountain Pen', source: 'XLNEE' },
+      { prop: 'item', name: 'Hornet Ring', source: 'XLNEE' },
+    ]);
+    // The list is reloaded, so Compare is offered without reopening.
+    expect(ctl.drafts).toHaveLength(1);
+    expect(ctl.note?.warnings).toBeUndefined();
+  });
+
+  it('keeps nothing for a merge that Discard threw away', async () => {
+    const ctl = await openBrew();
+    await convert(ctl);
+    ctl.discard();
+    await ctl.mergeReply(REPLY);
+    await ctl.save();
+    expect(await draftFiles()).toEqual([]);
+  });
+
+  it('keeps the prose for one merge only', async () => {
+    const ctl = await openBrew();
+    await convert(ctl);
+    await ctl.save();
+    // A second wizard merge with no new prompt has no prose of its own.
+    await ctl.mergeReply(REPLY.replaceAll('Fountain Pen', 'Ink Pen'), true);
+    await ctl.save();
+    expect(await draftFiles()).toHaveLength(1);
+  });
+
+  it('follows a renamed record into its draft', async () => {
+    const ctl = await openBrew();
+    await convert(ctl);
+    await ctl.save();
+    const saved = JSON.parse(await readFile(path.join(working, BREW), 'utf8'));
+    saved.item[0].name = 'Pen of Ink';
+    (await typedEditor()).replaceAll(JSON.stringify(saved, null, 2));
+    await ctl.save();
+    const draft = await onlyDraft();
+    expect(draft.records.map((r) => r.name)).toEqual([
+      'Pen of Ink',
+      'Hornet Ring',
+    ]);
+    expect(draft.prose).toBe(PROSE);
+  });
+
+  it('keeps no draft for a merge undone before Save', async () => {
+    const ctl = await openBrew();
+    await convert(ctl);
+    // As Ctrl+Z leaves it: the text from before the merge.
+    (await typedEditor()).replaceAll(EMPTY_BREW + '\n');
+    await ctl.save();
+    expect(await draftFiles()).toEqual([]);
+  });
+
+  it('names a record renamed before the first Save by its new name', async () => {
+    const ctl = await openBrew();
+    await convert(ctl);
+    const editor = await typedEditor();
+    const doc = JSON.parse((editor as unknown as { text(): string }).text());
+    doc.item[1].name = 'Ring of Hornets';
+    editor.replaceAll(JSON.stringify(doc, null, 2));
+    await ctl.save();
+    const draft = await onlyDraft();
+    expect(draft.records.map((r) => r.name)).toEqual([
+      'Fountain Pen',
+      'Ring of Hornets',
+    ]);
+  });
+
+  it('saves the brew and warns when the prose has nowhere to go', async () => {
+    await useConfig({ homebrew: { path: './working' } });
+    const ctl = await openBrew();
+    await convert(ctl);
+    expect(await ctl.save()).toBe(true);
+    expect(await readFile(path.join(working, BREW), 'utf8')).toContain(
+      'Hornet Ring',
+    );
+    expect(ctl.note?.ok).toBe(true);
+    expect(ctl.note?.warnings?.join(' ')).toMatch(/converted text wasn't kept/);
+  });
+});
+
+// The editor the controller last mounted, to type into.
+async function typedEditor(): Promise<{ replaceAll(text: string): void }> {
+  const mod =
+    (await import('#lib/components/parser/codemirror-host.ts')) as unknown as {
+      editors: { replaceAll(text: string): void }[];
+    };
+  return mod.editors.at(-1)!;
+}
