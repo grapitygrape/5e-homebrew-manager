@@ -13,7 +13,7 @@ use crate::modules::{diff_files, load_modules, modules_dir, option_allows, resol
 use crate::patch_ops::apply_patch_specs;
 use crate::repos::{git_capture, git_cmd, git_has_commit, git_run};
 use crate::script_names::{missing_names, our_scripts, site_words};
-use crate::supported::{assess_site_compatibility, load_supported_site, SupportedSite};
+use crate::supported::{assess_site_compatibility, load_supported_site, version_compatibility, SupportedSite};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeSet, HashMap};
@@ -40,6 +40,9 @@ pub struct UpstreamIssue {
   /// "patch" | "copy" | "diff" | "script"
   pub category: String,
   pub module: String,
+  /// The module's display name (`module.json` title), for the page.
+  #[serde(default)]
+  pub module_title: String,
   pub enabled: bool,
   pub message: String,
 }
@@ -62,6 +65,9 @@ pub struct UpstreamCheckReport {
   pub supported_site: Option<SupportedSite>,
   /// `"supported" | "behind" | "ahead" | "unknown"` comparing local `5e` to `supported_site`.
   pub site_compatibility: String,
+  /// `"supported" | "behind" | "ahead" | "unknown"` comparing the upstream target to `supported_site`.
+  #[serde(default)]
+  pub upstream_compatibility: String,
 }
 
 /// Exact file bytes at `<rev>:<path>` (preserves leading/trailing whitespace).
@@ -81,7 +87,7 @@ fn behind_count(repo: &Path, target_ref: &str) -> u32 {
     .unwrap_or(0)
 }
 
-fn package_json_at(repo: &Path, rev: &str) -> Option<Value> {
+pub(crate) fn package_json_at(repo: &Path, rev: &str) -> Option<Value> {
   let raw = git_show_raw(repo, rev, "package.json")?;
   serde_json::from_str(&raw).ok()
 }
@@ -93,7 +99,7 @@ fn version_at(repo: &Path, rev: &str) -> Option<String> {
     .map(String::from)
 }
 
-fn wanted_utils_at(site_repo: &Path, rev: &str) -> Option<String> {
+pub(crate) fn wanted_utils_at(site_repo: &Path, rev: &str) -> Option<String> {
   let raw = package_json_at(site_repo, rev)?
     .get("devDependencies")?
     .get("5etools-utils")?
@@ -281,6 +287,7 @@ pub(crate) fn check_upstream_updates_in(
               issues.push(UpstreamIssue {
                 category: "copy".to_string(),
                 module: module.id.clone(),
+                module_title: String::new(),
                 enabled: module.enabled,
                 message: format!("Copy replaces {target}, which changed upstream."),
               });
@@ -293,6 +300,7 @@ pub(crate) fn check_upstream_updates_in(
             issues.push(UpstreamIssue {
               category: "patch".to_string(),
               module: module.id.clone(),
+              module_title: String::new(),
               enabled: module.enabled,
               message: format!("{target} no longer exists upstream."),
             });
@@ -307,6 +315,7 @@ pub(crate) fn check_upstream_updates_in(
             issues.push(UpstreamIssue {
               category: "patch".to_string(),
               module: module.id.clone(),
+              module_title: String::new(),
               enabled: module.enabled,
               message: fatal,
             });
@@ -321,6 +330,7 @@ pub(crate) fn check_upstream_updates_in(
                 issues.push(UpstreamIssue {
                   category: "patch".to_string(),
                   module: module.id.clone(),
+                  module_title: String::new(),
                   enabled: module.enabled,
                   message: format!("{target} — {skip} no longer matches upstream."),
                 });
@@ -336,6 +346,7 @@ pub(crate) fn check_upstream_updates_in(
               issues.push(UpstreamIssue {
                 category: "diff".to_string(),
                 module: module.id.clone(),
+                module_title: String::new(),
                 enabled: true,
                 message: format!("{label}: diff path option is unset."),
               });
@@ -347,6 +358,7 @@ pub(crate) fn check_upstream_updates_in(
               issues.push(UpstreamIssue {
                 category: "diff".to_string(),
                 module: module.id.clone(),
+                module_title: String::new(),
                 enabled: true,
                 message: format!("{label}: no patch file at {}.", patch_path.display()),
               });
@@ -358,6 +370,7 @@ pub(crate) fn check_upstream_updates_in(
             issues.push(UpstreamIssue {
               category: "diff".to_string(),
               module: module.id.clone(),
+              module_title: String::new(),
               enabled: module.enabled,
               message: format!("{label} doesn't apply upstream: {preview}"),
             });
@@ -384,6 +397,7 @@ pub(crate) fn check_upstream_updates_in(
           issues.push(UpstreamIssue {
             category: "script".to_string(),
             module: miss.module,
+            module_title: String::new(),
             enabled: true,
             message: format!("No longer in upstream js/: {}", miss.names.join(", ")),
           });
@@ -401,6 +415,17 @@ pub(crate) fn check_upstream_updates_in(
     supported_site.as_ref(),
   )
   .to_string();
+
+  // Script issues come from file names, so titles are filled in one place.
+  for issue in &mut issues {
+    issue.module_title = modules
+      .iter()
+      .find(|m| m.id == issue.module)
+      .map(|m| m.def.title.clone())
+      .unwrap_or_else(|| issue.module.clone());
+  }
+  let upstream_compatibility =
+    version_compatibility(site_delta.target_version.as_deref(), supported_site.as_ref()).to_string();
 
   let blocking = issues.iter().any(|i| i.enabled);
   let checked_at = SystemTime::now()
@@ -422,6 +447,7 @@ pub(crate) fn check_upstream_updates_in(
     warnings,
     supported_site,
     site_compatibility,
+    upstream_compatibility,
   })
 }
 
@@ -522,5 +548,6 @@ mod tests {
     assert_eq!(report.issues.len(), 1);
     assert_eq!(report.issues[0].category, "patch");
     assert_eq!(report.issues[0].module, "sample");
+    assert_eq!(report.issues[0].module_title, "Sample");
   }
 }
