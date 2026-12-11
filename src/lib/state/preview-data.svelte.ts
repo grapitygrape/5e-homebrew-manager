@@ -8,15 +8,15 @@
 import { getPreviewData } from '#lib/api/index.ts';
 import type { ItemLookupData } from '#lib/engine/preview.ts';
 
-const data = $state<{ items: ItemLookupData | undefined }>({
-  items: undefined,
-});
+// Raw, not deep: the tables are read-only and go to the item resolver,
+// which structuredClones parts of them, and a $state proxy can't be cloned.
+let items = $state.raw<ItemLookupData | undefined>(undefined);
 let loading: Promise<void> | null = null;
 
 export function loadPreviewData(): Promise<void> {
   loading ??= getPreviewData()
     .then((d) => {
-      data.items = d.items;
+      items = d.items;
     })
     .catch(() => {
       // No site checkout yet: previews go without the tables.
@@ -27,6 +27,6 @@ export function loadPreviewData(): Promise<void> {
 /** Reactive. */
 export const previewData = {
   get items(): ItemLookupData | undefined {
-    return data.items;
+    return items;
   },
 };

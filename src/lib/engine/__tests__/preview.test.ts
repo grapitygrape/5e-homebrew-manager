@@ -221,6 +221,47 @@ describe('richPreview, types past spells', () => {
   });
 });
 
+describe('richPreview, class and subclass features', () => {
+  it('prints a feature alone, its refs filled in from the file', () => {
+    const surge = {
+      name: 'Surge',
+      source: 'HB',
+      className: 'Zapper',
+      classSource: 'HB',
+      level: 2,
+      entries: [
+        'Choose one:',
+        { type: 'refOptionalfeature', optionalfeature: 'Jolt|HB' },
+      ],
+    };
+    const doc = {
+      ...zapper,
+      classFeature: [...zapper.classFeature, surge],
+      optionalfeature: [
+        {
+          name: 'Jolt',
+          source: 'HB',
+          featureType: ['ZAP'],
+          entries: ['A small shock.'],
+        },
+      ],
+    };
+    const p = richPreview('classFeature', surge, { doc });
+    expect(p?.html).toMatch(/^<div class="entries-card">/);
+    expect(p?.markdown).toMatch(/^### Surge/);
+    expect(p?.text).toContain('A small shock.');
+    expect(p?.embed.title).toBe('Surge');
+  });
+
+  it('prints a subclass feature', () => {
+    const p = richPreview('subclassFeature', zapper.subclassFeature[0], {
+      doc: zapper,
+    });
+    expect(p?.embed.title).toBe('Storm Call');
+    expect(p?.text).toContain('Thunder answers.');
+  });
+});
+
 describe('entryPreview', () => {
   it('prints a bare entry every way an entity prints', () => {
     // Alert (XPHB), its first benefit.
@@ -240,5 +281,41 @@ describe('entryPreview', () => {
   it('gives null for nothing to print', () => {
     expect(entryPreview(null)).toBeNull();
     expect(entryPreview(3)).toBeNull();
+  });
+});
+
+describe('richPreview, reactive input', () => {
+  // As Svelte's $state hands the Parser's objects over: proxies all the way
+  // down, which structuredClone (and so the resolvers) can't copy.
+  const deepProxy = <T>(v: T): T =>
+    v && typeof v === 'object'
+      ? (new Proxy(
+          Array.isArray(v)
+            ? v.map(deepProxy)
+            : Object.fromEntries(
+                Object.entries(v).map(([k, x]) => [k, deepProxy(x)]),
+              ),
+          {},
+        ) as T)
+      : v;
+
+  it('renders a proxied entity and file, not only spells', () => {
+    // Aereni Expertise (Exploring Thornreach 2024), cut down.
+    const feat = {
+      name: 'Aereni Expertise',
+      source: 'ExploringThornreach24',
+      category: 'O',
+      entries: [
+        { type: 'entries', name: 'Expertise', entries: ['Choose one skill.'] },
+      ],
+    };
+    expect(richPreview('feat', deepProxy(feat))?.html).toContain('feat-card');
+    const doc = deepProxy({
+      ...zapper,
+      class: zapper.class.map((c) => ({ ...c })),
+    });
+    expect(richPreview('class', doc.class[0], { doc })?.html).toContain(
+      'class-card',
+    );
   });
 });
