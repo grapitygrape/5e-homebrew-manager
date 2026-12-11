@@ -273,6 +273,17 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
         },
       },
     },
+    '/api/preview-data': {
+      get: {
+        summary:
+          'Site tables entity previews read (item properties, types and masteries)',
+        tags: ['Validation'],
+        responses: {
+          '200': jsonResponse('PreviewData'),
+          ...errorResponses,
+        },
+      },
+    },
     '/api/collisions': {
       get: {
         summary:

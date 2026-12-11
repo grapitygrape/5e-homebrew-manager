@@ -50,8 +50,173 @@ describe('richPreview', () => {
   });
 
   it('leaves other types and unreadable entities to the old sheet', () => {
-    expect(richPreview('feat', { name: 'Keen Mind', source: 'HB' })).toBeNull();
+    expect(richPreview('deity', { name: 'Zeus', source: 'HB' })).toBeNull();
     expect(richPreview('spell', { name: 'No source' })).toBeNull();
     expect(richPreview('spell', null)).toBeNull();
+  });
+});
+
+const zapBlade = {
+  name: 'Zap Blade',
+  source: 'HB',
+  type: 'M',
+  property: ['F'],
+  weaponCategory: 'martial',
+  dmg1: '1d6',
+  dmgType: 'S',
+  rarity: 'rare',
+  entries: ['It hums.'],
+};
+
+const zapper = {
+  class: [
+    {
+      name: 'Zapper',
+      source: 'HB',
+      hd: { number: 1, faces: 8 },
+      classFeatures: [
+        'Spark|Zapper|HB|1|HB',
+        { classFeature: 'Arc|Zapper|HB|3|HB', gainSubclassFeature: true },
+      ],
+    },
+  ],
+  subclass: [
+    {
+      name: 'Path of Storms',
+      shortName: 'Storms',
+      source: 'HB',
+      className: 'Zapper',
+      classSource: 'HB',
+      subclassFeatures: ['Storm Call|Zapper|HB|Storms|HB|3|HB'],
+    },
+  ],
+  classFeature: [
+    {
+      name: 'Spark',
+      source: 'HB',
+      className: 'Zapper',
+      classSource: 'HB',
+      level: 1,
+      entries: ['You spark.'],
+    },
+    {
+      name: 'Arc',
+      source: 'HB',
+      className: 'Zapper',
+      classSource: 'HB',
+      level: 3,
+      entries: ['Pick a path.'],
+    },
+  ],
+  subclassFeature: [
+    {
+      name: 'Storm Call',
+      source: 'HB',
+      className: 'Zapper',
+      classSource: 'HB',
+      subclassShortName: 'Storms',
+      subclassSource: 'HB',
+      level: 3,
+      entries: ['Thunder answers.'],
+    },
+  ],
+};
+
+describe('richPreview, types past spells', () => {
+  it('renders the one-record types as their own cards', () => {
+    const feat = richPreview('feat', {
+      name: 'Keen Mind',
+      source: 'HB',
+      prerequisite: [{ level: 4 }],
+      entries: ['You always know which way is north.'],
+    });
+    expect(feat?.html).toContain('class="feat feat-card"');
+    expect(feat?.text).toContain('Prerequisite: Level 4+');
+    expect(
+      richPreview('background', {
+        name: 'Zap Tech',
+        source: 'HB',
+        entries: ['You fix things.'],
+      })?.html,
+    ).toContain('class="background background-card"');
+    expect(
+      richPreview('optionalfeature', {
+        name: 'Spark Eye',
+        source: 'HB',
+        featureType: ['EI'],
+        entries: ['You see sparks.'],
+      })?.text,
+    ).toContain('Eldritch Invocation');
+    const mon = richPreview('monster', {
+      name: 'Zapper',
+      source: 'HB',
+      size: ['M'],
+      type: 'construct',
+      ac: [12],
+      hp: { average: 9, formula: '2d8' },
+      speed: { walk: 30 },
+      cr: '1/4',
+    });
+    expect(mon?.html).toContain('class="creature creature-card"');
+    expect(mon?.embed.title).toBe('Zapper');
+  });
+
+  it("names an item's type and properties from the site's tables", () => {
+    const itemData = {
+      itemType: [{ abbreviation: 'M', source: 'PHB', name: 'Melee Weapon' }],
+      itemProperty: [{ abbreviation: 'F', source: 'PHB', name: 'Finesse' }],
+    };
+    const p = richPreview('item', zapBlade, { itemData });
+    expect(p?.html).toContain('class="item item-card"');
+    expect(p?.text).toContain('Melee Weapon');
+    expect(p?.text).toContain('Finesse');
+    // Without them it still renders, with the codes.
+    expect(richPreview('item', zapBlade)?.text).toContain('Weapon, M');
+  });
+
+  it("reads a generic variant's source from inherits", () => {
+    const p = richPreview('magicvariant', {
+      name: 'Frost Weapon',
+      entries: ['Deals extra cold damage.'],
+      inherits: { source: 'HB', rarity: 'rare' },
+    });
+    expect(p?.html).toContain('data-name="Frost Weapon"');
+    expect(p?.text).toContain('Rare');
+  });
+
+  it('takes class features and subclasses from the file', () => {
+    const cls = richPreview('class', zapper.class[0], { doc: zapper });
+    expect(cls?.text).toContain('You spark.');
+    const sc = richPreview('subclass', zapper.subclass[0], { doc: zapper });
+    expect(sc?.html).toContain('class="subclass subclass-card"');
+    expect(sc?.text).toContain('Thunder answers.');
+  });
+
+  it('merges a subrace into its race from the file', () => {
+    const doc = {
+      race: [
+        {
+          name: 'Sparkfolk',
+          source: 'HB',
+          size: ['S'],
+          speed: 25,
+          entries: ['Small and quick.'],
+        },
+      ],
+      subrace: [
+        {
+          name: 'Bright',
+          source: 'HB',
+          raceName: 'Sparkfolk',
+          raceSource: 'HB',
+          entries: ['You glow.'],
+        },
+      ],
+    };
+    const p = richPreview('subrace', doc.subrace[0], { doc });
+    expect(p?.html).toContain('data-name="Sparkfolk (Bright)"');
+    expect(p?.text).toContain('You glow.');
+    // A race the file doesn't hold: the old sheet.
+    expect(richPreview('subrace', doc.subrace[0])).toBeNull();
   });
 });

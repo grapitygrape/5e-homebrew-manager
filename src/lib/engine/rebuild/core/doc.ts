@@ -94,7 +94,10 @@ export type Block =
   | ListBlock
   | TableBlock
   | QuoteBlock
-  | RuleBlock;
+  | RuleBlock
+  | ImageBlock
+  | GalleryBlock
+  | EmbedBlock;
 
 export interface ParagraphBlock {
   kind: 'paragraph';
@@ -127,12 +130,25 @@ export interface TableColumn {
   align?: 'start' | 'center' | 'end';
 }
 
+/** A title over some neighbouring columns ("Spell Slots per Spell
+ * Level"). */
+export interface TableGroup {
+  /** Empty for columns with no title over them. */
+  label: Inline[];
+  /** How many columns it covers, from the left after the previous group. */
+  span: number;
+}
+
 export interface TableBlock {
   kind: 'table';
   caption?: Inline[];
+  /** Titles over groups of columns, a row above the column labels. */
+  groups?: TableGroup[];
   columns: TableColumn[];
   /** Row → cell → the cell's blocks. */
   rows: Block[][][];
+  /** Notes printed under the rows ("* Only in …"). */
+  footnotes?: Block[];
 }
 
 export interface QuoteBlock {
@@ -147,12 +163,103 @@ export interface RuleBlock {
   kind: 'rule';
 }
 
+/** Where an image lives: a path under the site's image folder, or a URL. */
+export type MediaHref =
+  { type: 'internal'; path: string } | { type: 'external'; url: string };
+
+/** A picture (an `image` entry): the file, and the title and art credit
+ * upstream prints under it. */
+export interface ImageBlock {
+  kind: 'image';
+  href: MediaHref;
+  /** A smaller copy, when the data names one. */
+  thumbnail?: MediaHref;
+  title?: Inline[];
+  credit?: Inline[];
+  /** Words for screen readers: the data's `altText`, else the title. */
+  alt?: string;
+  /** In pixels, when the data gives them. */
+  width?: number;
+  height?: number;
+  /** "map", "mapPlayer", …: upstream's `imageType`. */
+  imageType?: string;
+  /** Upstream's `style` ("deity-symbol", …), for CSS. */
+  style?: string;
+}
+
+/** Pictures side by side (a `gallery` entry), with an optional title. */
+export interface GalleryBlock {
+  kind: 'gallery';
+  title?: Inline[];
+  images: ImageBlock[];
+}
+
+/**
+ * Another record shown in place: a `statblock` entry (by reference) or a
+ * `statblockInline` one (the record itself, in `data`). The printers ask
+ * `RenderOptions.embed` for its blocks; with none, they print "See Name."
+ * linked through `href`.
+ */
+export interface EmbedBlock {
+  kind: 'embed';
+  /** The reference tag of the record's page: "creature", "item", "object". */
+  tag: string;
+  /** The data array it lives in ("monster", "item"), when it differs from
+   * the tag's first. */
+  prop?: string;
+  name: string;
+  /** The record's source, else the one 5etools assumes for the tag. */
+  source?: string;
+  /** The title to show, when it isn't the name. */
+  displayName?: string;
+  /** Upstream shows it folded until opened. */
+  collapsed?: boolean;
+  /** An inline record (`statblockInline`'s `statblockData`). */
+  data?: Record<string, unknown>;
+  /** The record as a reference, for links. */
+  ref: RefNode;
+}
+
 /** What every output takes. */
 export interface RenderOptions {
   /** Where a reference points, or null for no link. Default: no links. */
   href?: (ref: RefNode) => string | null;
   /** The top heading's level; entry titles go one below. Default 2. */
   headingLevel?: 1 | 2 | 3 | 4 | 5 | 6;
+  /** The URL of an image stored under the site's image folder ("img/…"),
+   * or null to leave the picture out. External image URLs are used as
+   * they are. Default: none, so only external images show. */
+  imageHref?: (path: string) => string | null;
+  /** The blocks of an embedded record (a stat block in a class feature),
+   * or null when it can't be found. Default: none, so embeds print as a
+   * linked "See Name.". */
+  embed?: (node: EmbedBlock) => Block[] | null;
+  /** Links into the site's own pages (`link` entries pointing at a site
+   * page). "site" (default) links them through `href` like any reference;
+   * "text" prints their words only, for content shown away from the site. */
+  internalLinks?: 'site' | 'text';
+}
+
+/** A reference's URL under `opts`, or null for none. */
+export function refHref(ref: RefNode, opts: RenderOptions): string | null {
+  if (ref.tag === PAGE_TAG && opts.internalLinks === 'text') return null;
+  return opts.href?.(ref) ?? null;
+}
+
+/** The reference tag of an internal `link` entry: `parts` holds the page
+ * ("statgen.html") and its encoded hash ("pointbuy"), if any. */
+export const PAGE_TAG = 'page';
+
+/** An image's URL under `opts`: an http(s) URL as it is, a site path
+ * through `imageHref`; else null. */
+export function imageUrl(
+  href: MediaHref | undefined,
+  opts: RenderOptions,
+): string | null {
+  if (!href) return null;
+  if (href.type === 'external')
+    return /^https?:\/\//.test(href.url) ? href.url : null;
+  return href.path ? (opts.imageHref?.(href.path) ?? null) : null;
 }
 
 export const text = (s: string): TextNode => ({ kind: 'text', text: s });

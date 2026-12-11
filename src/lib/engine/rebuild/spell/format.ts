@@ -13,6 +13,7 @@
 
 import type { SpellFooterProps } from './footer.ts';
 import type { SpellSourceProps } from './sources.ts';
+import { joinConjunct } from '../core/join.ts';
 
 export type SpellStyle = 'classic' | 'one';
 
@@ -132,10 +133,7 @@ function ordinal(n: number): string {
 }
 
 /** "a", "a or b", "a, b, or c" — upstream's Array.joinConjunct. */
-export function joinConjunct(parts: string[], joiner: string, last: string) {
-  if (parts.length <= 2) return parts.join(last);
-  return `${parts.slice(0, -1).join(joiner)}${joiner.trim()}${last}${parts.at(-1)}`;
-}
+export { joinConjunct };
 
 export function levelSchool(spell: SpellData, style: SpellStyle): string {
   const { level } = spell;
