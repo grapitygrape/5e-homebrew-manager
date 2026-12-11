@@ -1,16 +1,18 @@
 /**
- * lib/state/sources-page.svelte.ts — state and git checkout/lock actions for
+ * lib/state/sources-page.svelte.ts — state and git switch/pin actions for
  * the Source Data view (`/sources`).
  */
 import type { BannerState } from '#lib/ui/Banner.svelte';
 import { errorText, formatLocalDate } from '#lib/util.ts';
 import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
 import { runtime } from '#lib/state/runtime.svelte.ts';
+import { appUpdate } from '#lib/state/app-update.svelte.ts';
+import { isStale } from '../../routes/sources/source-words.ts';
 import {
-  checkAppUpdate,
   checkoutRepoRef,
   checkUpstreamUpdates,
   fetchAllRepos,
+  getLastDeployRun,
   getReposOverview,
   lockAllAtCurrent,
   restartToUpdate,
@@ -19,7 +21,7 @@ import {
   syncHomebrewTo5eDate,
   syncUtilsTo5e,
   unlockAllRepos,
-  type AppUpdateStatus,
+  type LastDeployRun,
   type ReposOverview,
   type RepoStatus,
   type RepoUpdateMode,
@@ -40,7 +42,11 @@ export class SourcesPage {
   desktop = $state(false);
   overview = $state<ReposOverview | null>(null);
   upstream = $state<UpstreamCheckReport | null>(null);
-  appUpdate = $state<AppUpdateStatus | null>(null);
+  /** The last publish, for the version the live site is on. */
+  published = $state<LastDeployRun | null>(null);
+  checkError = $state<string | null>(null);
+  // The sidebar's loop owns the check: in the desktop app it also downloads.
+  readonly appUpdate = $derived(appUpdate.status);
   loadError = $state<string | null>(null);
   busy = $state<string | null>(null);
   refreshing = $state(false);
@@ -59,11 +65,6 @@ export class SourcesPage {
   readonly supportedSite = $derived(this.overview?.supportedSite ?? null);
   readonly siteCompatibility = $derived(
     this.overview?.siteCompatibility ?? 'unknown',
-  );
-  // Newer homebrew is normal unless it's meant to stay level with the site.
-  readonly homebrewAnchored = $derived(
-    this.overview?.repos.find((r) => r.id === '5e-homebrew')?.lock
-      .follow5eDate ?? false,
   );
   readonly anyLocked = $derived(
     this.overview?.repos.some((repo) => repo.lock.locked) ?? false,
@@ -123,30 +124,19 @@ export class SourcesPage {
   fetchAll = (): Promise<void> =>
     this.act('Fetch all', fetchAllRepos, 'Fetched all remotes.');
 
-  checkUpstream = async (fetch = true): Promise<void> => {
-    this.busy = 'Check for upstream updates';
-    this.banner = null;
+  // Fetch tags first so the overview's versions and the report agree.
+  checkNow = async (): Promise<void> => {
+    this.busy = 'Check for updates';
+    this.checkError = null;
+    this.generation++;
     try {
-      const [report, update] = await Promise.all([
-        checkUpstreamUpdates(fetch),
-        checkAppUpdate().catch(() => null),
-      ]);
-      this.upstream = remember(UPSTREAM_KEY, report);
-      if (update) this.appUpdate = update;
-      // Refresh repo behind-counts after fetching upstream.
-      if (fetch) void this.loadOverview();
+      this.setOverview(await fetchAllRepos());
+      this.upstream = remember(UPSTREAM_KEY, await checkUpstreamUpdates(false));
     } catch (err) {
-      this.banner = {
-        tone: 'error',
-        text: `Upstream check failed: ${errorText(err)}`,
-      };
+      this.checkError = errorText(err);
     } finally {
       this.busy = null;
     }
-  };
-
-  dismissUpstream = (): void => {
-    this.upstream = null;
   };
 
   restartAppUpdate = async (): Promise<void> => {
@@ -172,14 +162,8 @@ export class SourcesPage {
     );
   };
 
-  setSiteMode = (repo: RepoStatus, mode: RepoUpdateMode): Promise<void> => {
-    const label =
-      mode === 'supported'
-        ? 'Track supported version'
-        : mode === 'pinned'
-          ? 'Pin 5e at current commit'
-          : 'Track latest upstream';
-    return this.act(label, () =>
+  setMode = (repo: RepoStatus, mode: RepoUpdateMode): Promise<void> =>
+    this.act(`Set ${repo.label} to ${mode}`, () =>
       setRepoLock({
         repoId: repo.id,
         locked: mode === 'pinned',
@@ -187,17 +171,16 @@ export class SourcesPage {
         mode,
       }),
     );
-  };
 
   lockAll = (): Promise<void> =>
     this.act(
-      'Lock all',
+      'Pin all',
       () => lockAllAtCurrent(),
-      'All repos locked at their current commit.',
+      'All repos pinned at their current version.',
     );
 
   unlockAll = (): Promise<void> =>
-    this.act('Unlock all', unlockAllRepos, 'All repos unlocked.');
+    this.act('Unpin all', unlockAllRepos, 'All repos unpinned.');
 
   syncUtils = (): Promise<void> =>
     this.act(
@@ -213,35 +196,6 @@ export class SourcesPage {
       "5e-homebrew rolled back to 5e's commit date.",
     );
 
-  toggleLock = (repo: RepoStatus): Promise<void> => {
-    const locking = !repo.lock.locked;
-    return this.act(
-      locking ? `Lock ${repo.label}` : `Unlock ${repo.label}`,
-      () => setRepoLock({ repoId: repo.id, locked: locking, pinCurrent: true }),
-    );
-  };
-
-  setFollow = (repo: RepoStatus, follow: boolean): Promise<void> =>
-    // pinCurrent: false keeps any existing pin untouched.
-    this.act(`Update ${repo.label}`, () =>
-      setRepoLock({
-        repoId: repo.id,
-        locked: repo.lock.locked,
-        pinCurrent: false,
-        follow5ePackageJson: follow,
-      }),
-    );
-
-  setAnchor = (repo: RepoStatus, anchor: boolean): Promise<void> =>
-    this.act(`Update ${repo.label}`, () =>
-      setRepoLock({
-        repoId: repo.id,
-        locked: repo.lock.locked,
-        pinCurrent: false,
-        follow5eDate: anchor,
-      }),
-    );
-
   targetRefFor = (repo: RepoStatus): string =>
     (this.customRef[repo.id] ?? '').trim() || (this.tagChoice[repo.id] ?? '');
 
@@ -253,7 +207,7 @@ export class SourcesPage {
       `Roll back ${repo.label}`,
       () =>
         checkoutRepoRef({ repoId: repo.id, targetRef: pin, lockAfter: false }),
-      `${repo.label} is back at its locked commit ${pin}.`,
+      `${repo.label} is back at its pinned commit ${pin}.`,
     );
   };
 
@@ -261,9 +215,9 @@ export class SourcesPage {
     const targetRef = this.targetRefFor(repo);
     if (!targetRef) return;
     await this.act(
-      `Checkout ${repo.label}`,
+      `Switch ${repo.label}`,
       () => checkoutRepoRef({ repoId: repo.id, targetRef, lockAfter: true }),
-      `${repo.label} is now at ${targetRef} and locked.`,
+      `${repo.label} is now at ${targetRef} and pinned.`,
     );
     // Keep a typed ref around if the checkout failed, so it can be fixed.
     if (this.banner?.tone === 'ok') this.customRef[repo.id] = '';
@@ -274,7 +228,14 @@ export class SourcesPage {
     if (remembered) this.setOverview(remembered);
     const rememberedUpstream = peek<UpstreamCheckReport>(UPSTREAM_KEY);
     if (rememberedUpstream) this.upstream = rememberedUpstream;
-    void this.loadOverview();
+    getLastDeployRun()
+      .then((run) => (this.published = run))
+      .catch(() => (this.published = null));
+    // After the local read: checkNow's newer generation would drop it, and
+    // the table should draw before the slow fetch lands.
+    void this.loadOverview().then(() => {
+      if (isStale(this.upstream, Date.now() / 1000)) void this.checkNow();
+    });
   }
 
   mount = (): (() => void) =>

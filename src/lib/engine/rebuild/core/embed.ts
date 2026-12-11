@@ -1,0 +1,195 @@
+// Generated copy of 5etools-rebuild src/core/embed.ts. Edit it there and re-sync (SYNCED.json says how).
+/**
+ * src/core/embed.ts — records shown inside other records' text.
+ *
+ * A `statblock` entry names a record ("the Psychic Blade item, XPHB"); a
+ * `statblockInline` entry carries one. Both read into an `EmbedBlock`
+ * (core/doc.ts). Each printer then asks `RenderOptions.embed` for the
+ * record's blocks and prints them as an inset titled with its name, or,
+ * with nothing to show, a linked "See Name.".
+ *
+ * Content types supply the blocks (`creatureEmbed` in src/creature/doc.ts);
+ * records that are only entries (tables, variant rules) get them from
+ * `entriesEmbed` here. `embedResolvers` combines resolvers by tag, and
+ * `recordIndex` finds records by name and source in whatever list the
+ * caller loaded. Nothing here reads files.
+ */
+import { text, type Block, type EmbedBlock, type RefNode } from './doc.ts';
+import { parseEntries } from './entries.ts';
+import { LINK_TAGS } from './tag-registry.ts';
+import type { Entry, EntryObject } from './types.ts';
+
+/** The reference tag for a data array, as upstream's Parser.getPropTag:
+ * "monster" → "creature". Unknown arrays keep their own name. */
+export function tagOfProp(prop: string): string {
+  if (LINK_TAGS[prop]?.props.includes(prop)) return prop;
+  for (const [tag, def] of Object.entries(LINK_TAGS))
+    if (def.props.includes(prop)) return tag;
+  return prop;
+}
+
+/** The data array a tag's records live in ("creature" → "monster"). */
+export const propOfTag = (tag: string): string =>
+  LINK_TAGS[tag]?.props[0] ?? tag;
+
+const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+
+/**
+ * A `statblock` or `statblockInline` entry as a block, with upstream's
+ * defaults (Renderer.utils.getStatblockEntryMeta): the tag from `prop` when
+ * only that is given, the tag's default source, and "Name (Info)" for a
+ * fluff record's title.
+ */
+export function embedFromEntry(node: EntryObject): EmbedBlock {
+  const inline = node.type === 'statblockInline';
+  const data = inline
+    ? ((node.statblockData as Record<string, unknown> | undefined) ?? {})
+    : undefined;
+  const prop = inline
+    ? (str(node.statblockType) ?? '')
+    : (str(node.prop) ?? propOfTag(str(node.tag) ?? ''));
+  const tag = (!inline && str(node.tag)) || tagOfProp(prop);
+  const name = String((inline ? data?.name : node.name) ?? '');
+  const source =
+    str(inline ? data?.source : node.source) || LINK_TAGS[tag]?.defaultSource;
+  const fluff = prop.endsWith('Fluff');
+  const shown = inline
+    ? str(node.displayName)
+    : str(node.displayName) ||
+      (fluff && name ? `${name} (Info)` : undefined) ||
+      (!name ? str(node.abbreviation) : undefined);
+  const title = shown || name;
+  const ref: RefNode = {
+    kind: 'ref',
+    tag,
+    name,
+    ...(source ? { source } : {}),
+    parts: [name, source ?? '', ...(shown ? [shown] : [])],
+    children: [text(title)],
+  };
+  return {
+    kind: 'embed',
+    tag,
+    ...(prop && prop !== propOfTag(tag) ? { prop } : {}),
+    name,
+    ...(source ? { source } : {}),
+    ...(shown && shown !== name ? { displayName: shown } : {}),
+    ...(node.collapsed ? { collapsed: true } : {}),
+    ...(data ? { data } : {}),
+    ref,
+  };
+}
+
+/** The title an embed shows. */
+export const embedTitle = (node: EmbedBlock): string =>
+  node.displayName || node.name;
+
+/** "See Name.", the name linked: an embed with nothing to show. */
+export const embedFallback = (node: EmbedBlock): Block => ({
+  kind: 'paragraph',
+  children: [text('See '), node.ref, text('.')],
+});
+
+/** The blocks an embed prints as: its record's, in an inset titled with
+ * its name, or `embedFallback`. `content` is what the resolver returned. */
+export function embedToBlock(
+  node: EmbedBlock,
+  content: Block[] | null | undefined,
+): Block {
+  if (!content?.length) return embedFallback(node);
+  return {
+    kind: 'section',
+    variant: 'inset',
+    titleStyle: 'heading',
+    title: [node.ref],
+    children: content,
+  };
+}
+
+export type EmbedResolver = (node: EmbedBlock) => Block[] | null;
+
+/** One resolver from several, by the embed's tag: `{ creature: … }`. */
+export function embedResolvers(
+  byTag: Record<string, EmbedResolver | undefined>,
+): EmbedResolver {
+  return (node) => byTag[node.tag]?.(node) ?? null;
+}
+
+const keyOf = (name: unknown, source: unknown) =>
+  `${String(name ?? '').toLowerCase()}|${String(source ?? '').toLowerCase()}`;
+
+export interface RecordIndex<R> {
+  /** The record an embed names (its inline record, if it carries one),
+   * matched on name and source, ignoring case; the first of equals wins. */
+  find(node: Pick<EmbedBlock, 'name' | 'source' | 'data'>): R | undefined;
+}
+
+/** Records by name and source, for an embed resolver. */
+export function recordIndex<R extends { name?: unknown; source?: unknown }>(
+  records: Iterable<R>,
+): RecordIndex<R> {
+  const map = new Map<string, R>();
+  for (const r of records) {
+    const k = keyOf(r.name, r.source);
+    if (!map.has(k)) map.set(k, r);
+  }
+  return {
+    find: (node) =>
+      (node.data as R | undefined) ?? map.get(keyOf(node.name, node.source)),
+  };
+}
+
+type Rec = Record<string, unknown> & { name?: unknown; source?: unknown };
+
+// Parser.RULE_TYPE_TO_FULL
+const RULE_TYPES: Record<string, string> = {
+  C: 'Core',
+  O: 'Optional',
+  P: 'Prerelease',
+  V: 'Variant',
+  VO: 'Variant Optional',
+  VV: 'Variant Variant',
+  U: 'Unknown',
+};
+
+/** A record's text as upstream's compact view for its tag shows it, for
+ * the tags `entriesEmbed` knows; else undefined. */
+function entriesOf(tag: string, rec: Rec): Entry[] | undefined {
+  switch (tag) {
+    case 'table':
+      // Renderer.table: the record is the table; its name is the title.
+      return [{ ...rec, type: 'table', name: undefined } as EntryObject];
+    case 'variantrule': {
+      // Renderer.variantrule: "Optional Rule" in italics, then the text.
+      const entries = Array.isArray(rec.entries)
+        ? (rec.entries as Entry[])
+        : [];
+      const type = typeof rec.ruleType === 'string' ? rec.ruleType : '';
+      return type
+        ? [`{@i ${RULE_TYPES[type] ?? type} Rule}`, ...entries]
+        : entries;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * An embed resolver for records that are their entries, by tag:
+ * `entriesEmbed({ table: tables, variantrule: rules })`. Tables print as
+ * the table; variant rules as upstream's compact view (the rule type in
+ * italics, then the text). Null for other tags, or a record not found.
+ */
+export function entriesEmbed(
+  byTag: Partial<Record<'table' | 'variantrule', Iterable<Rec>>>,
+): EmbedResolver {
+  const indexes = new Map(
+    Object.entries(byTag).map(([tag, list]) => [tag, recordIndex(list ?? [])]),
+  );
+  return (node) => {
+    const rec = indexes.get(node.tag)?.find(node) as Rec | undefined;
+    const entries = rec && !rec._copy ? entriesOf(node.tag, rec) : undefined;
+    // Depth 2, as a record's page text (core/record.ts).
+    return entries ? parseEntries(entries, 2) : null;
+  };
+}

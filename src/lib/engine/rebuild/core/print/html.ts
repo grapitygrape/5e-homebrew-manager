@@ -8,12 +8,16 @@
  * renaming one breaks someone's CSS.
  */
 import {
+  imageUrl,
   inlineText,
+  refHref,
   type Block,
   type CiteNode,
+  type ImageBlock,
   type Inline,
   type RenderOptions,
 } from '../doc.ts';
+import { embedFallback } from '../embed.ts';
 
 // Every attribute here is double-quoted, so "'" needs no escape.
 const ESCAPES: Record<string, string> = {
@@ -64,7 +68,7 @@ function inlineNode(n: Inline, opts: RenderOptions): string {
     }
     case 'ref': {
       const cls = `ref ref-${escapeHtml(n.tag)}`;
-      const href = opts.href?.(n);
+      const href = refHref(n, opts);
       return href
         ? `<a class="${cls}" href="${escapeHtml(href)}">${inner}</a>`
         : `<span class="${cls}">${inner}</span>`;
@@ -173,18 +177,36 @@ function block(b: Block, opts: RenderOptions, level: number): string {
         ? `<caption>${htmlInline(b.caption, opts)}</caption>`
         : '';
       const labelled = b.columns.some((c) => c.label.length);
-      const head = labelled
-        ? `<thead><tr>${b.columns
-            .map((c, i) => `<th${align(i)}>${htmlInline(c.label, opts)}</th>`)
-            .join('')}</tr></thead>`
+      // Group titles over their columns, a row of their own.
+      const groups = b.groups?.some((g) => g.label.length)
+        ? `<tr class="entry-table-groups">${b.groups
+            .map(
+              (g) =>
+                `<th${g.span > 1 ? ` colspan="${g.span}"` : ''}>${htmlInline(g.label, opts)}</th>`,
+            )
+            .join('')}</tr>`
         : '';
+      const labels = labelled
+        ? `<tr>${b.columns
+            .map((c, i) => `<th${align(i)}>${htmlInline(c.label, opts)}</th>`)
+            .join('')}</tr>`
+        : '';
+      const head = groups || labels ? `<thead>${groups}${labels}</thead>` : '';
       const body = `<tbody>${b.rows
         .map(
           (row) =>
             `<tr>${row.map((c, i) => `<td${align(i)}>${compact(c, opts, level)}</td>`).join('')}</tr>`,
         )
         .join('')}</tbody>`;
-      return `<div class="entry-table-wrap"><table class="entry-table">${caption}${head}${body}</table></div>`;
+      const span = Math.max(
+        1,
+        b.columns.length,
+        ...b.rows.map((r) => r.length),
+      );
+      const foot = b.footnotes?.length
+        ? `<tfoot><tr><td colspan="${span}">${htmlBlocks(b.footnotes, opts, level)}</td></tr></tfoot>`
+        : '';
+      return `<div class="entry-table-wrap"><table class="entry-table">${caption}${head}${body}${foot}</table></div>`;
     }
 
     case 'quote': {
@@ -199,5 +221,64 @@ function block(b: Block, opts: RenderOptions, level: number): string {
 
     case 'rule':
       return '<hr>';
+
+    case 'image':
+      return figure(b, opts);
+
+    case 'gallery': {
+      const h = headingTag(level);
+      const title = b.title
+        ? `<${h} class="entry-gallery-title">${htmlInline(b.title, opts)}</${h}>`
+        : '';
+      const images = b.images.map((i) => figure(i, opts)).join('');
+      return images || title
+        ? `<div class="entry-gallery">${title}${images}</div>`
+        : '';
+    }
+
+    case 'embed': {
+      const content = opts.embed?.(b) ?? null;
+      if (!content?.length) return block(embedFallback(b), opts, level);
+      const attrs = [
+        `data-tag="${escapeHtml(b.tag)}"`,
+        `data-name="${escapeHtml(b.name)}"`,
+        ...(b.source ? [`data-source="${escapeHtml(b.source)}"`] : []),
+      ].join(' ');
+      const name = htmlInline([b.ref], opts);
+      const body = htmlBlocks(content, opts, level + 1);
+      const cls = 'entry-section entry-inset entry-embed';
+      // A folded embed opens on demand, as upstream's toggle.
+      if (b.collapsed)
+        return `<details class="${cls}" ${attrs}><summary class="entry-title">${name}</summary>${body}</details>`;
+      const h = headingTag(level);
+      return `<aside class="${cls}" ${attrs}><${h} class="entry-title">${name}</${h}>${body}</aside>`;
+    }
   }
+}
+
+/** A picture with its title and credit under it; with no URL for the
+ * file, the title and credit alone. Each its own line, as upstream. */
+function figure(b: ImageBlock, opts: RenderOptions): string {
+  const url = imageUrl(b.href, opts);
+  const size = [
+    b.width != null ? ` width="${b.width}"` : '',
+    b.height != null ? ` height="${b.height}"` : '',
+  ].join('');
+  const img = url
+    ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(b.alt ?? '')}"${size} loading="lazy">`
+    : '';
+  const caption = [
+    b.title
+      ? `<div class="entry-image-title">${htmlInline(b.title, opts)}</div>`
+      : '',
+    b.credit
+      ? `<div class="entry-image-credit">${htmlInline(b.credit, opts)}</div>`
+      : '',
+  ].join('');
+  if (!img && !caption) return '';
+  const attrs = [
+    b.imageType ? ` data-image-type="${escapeHtml(b.imageType)}"` : '',
+    b.style ? ` data-style="${escapeHtml(b.style)}"` : '',
+  ].join('');
+  return `<figure class="entry-image"${attrs}>${img}${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>`;
 }

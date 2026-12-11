@@ -8,13 +8,18 @@
  * that Markdown would read as formatting are escaped.
  */
 import {
+  imageUrl,
   inlineText,
+  PAGE_TAG,
+  refHref,
   type Block,
+  type ImageBlock,
   type Inline,
   type RefNode,
   type RenderOptions,
 } from '../doc.ts';
-import { rowLine } from './text.ts';
+import { embedToBlock } from '../embed.ts';
+import { groupLine, rowLine, tableGroupLabels } from './text.ts';
 
 export interface MarkdownOptions extends RenderOptions {
   flavor: 'obsidian' | 'discord';
@@ -100,6 +105,11 @@ function inlineNode(n: Inline, o: MarkdownOptions): string {
 const defaultNote = (n: RefNode) => (n.tag === 'class' && n.parts[3]) || n.name;
 
 function ref(n: RefNode, inner: string, o: MarkdownOptions): string {
+  // A site page isn't a note: a URL link, whatever the mode.
+  if (n.tag === PAGE_TAG) {
+    const href = linkMode(o) === 'none' ? null : refHref(n, o);
+    return href ? `[${inner}](${mdUrl(href)})` : inner;
+  }
   switch (linkMode(o)) {
     case 'wiki': {
       // A wiki-link's target and alias can't hold "|", "[" or "]".
@@ -109,7 +119,7 @@ function ref(n: RefNode, inner: string, o: MarkdownOptions): string {
       return shown === target ? `[[${target}]]` : `[[${target}|${shown}]]`;
     }
     case 'url': {
-      const href = o.href?.(n);
+      const href = refHref(n, o);
       return href ? `[${inner}](${mdUrl(href)})` : inner;
     }
     default:
@@ -218,7 +228,16 @@ function block(b: Block, o: MarkdownOptions, level: number): string {
         .join('\n');
 
     case 'table': {
-      const caption = b.caption ? `**${mdInline(b.caption, o)}**` : '';
+      const caption = [
+        b.caption ? `**${mdInline(b.caption, o)}**` : '',
+        // Column groups as lines: neither flavour has a row of spans.
+        ...tableGroupLabels(b).map(
+          (g) => `*${groupLine(g, (n) => mdInline(n, o))}*`,
+        ),
+      ]
+        .filter(Boolean)
+        .join('\n');
+      const notes = b.footnotes ? mdBlocks(b.footnotes, o, level) : '';
       if (o.flavor === 'obsidian' && fitsPipeTable(b)) {
         const cols = Math.max(b.columns.length, ...b.rows.map((r) => r.length));
         // A wiki-link alias's "|" would split the cell; Obsidian reads "\|".
@@ -234,17 +253,20 @@ function block(b: Block, o: MarkdownOptions, level: number): string {
           }),
         );
         const rows = b.rows.map((r) => line(r.map((c) => oneLine(c, o))));
-        return [caption, [head, align, ...rows].join('\n')]
+        return [caption, [head, align, ...rows].join('\n'), notes]
           .filter(Boolean)
           .join('\n\n');
       }
       const lines = b.rows.map((r) =>
         rowLine(
           r.map((c) => oneLine(c, o)),
-          (s) => `**${s}**`,
+          // A roll cell is bold already; don't wrap it twice.
+          (s) => `**${s.replace(/^\*\*([^*]+)\*\*/, '$1')}**`,
         ),
       );
-      return [caption, ...lines].filter(Boolean).join('\n');
+      return [[caption, ...lines].filter(Boolean).join('\n'), notes]
+        .filter(Boolean)
+        .join('\n\n');
     }
 
     case 'quote': {
@@ -260,5 +282,51 @@ function block(b: Block, o: MarkdownOptions, level: number): string {
 
     case 'rule':
       return '---';
+
+    case 'image':
+      return image(b, o);
+
+    case 'gallery': {
+      const title = b.title
+        ? o.flavor === 'discord'
+          ? `**${mdInline(b.title, o)}**`
+          : `${'#'.repeat(Math.min(6, level))} ${mdInline(b.title, o)}`
+        : '';
+      return [title, ...b.images.map((i) => image(i, o))]
+        .filter(Boolean)
+        .join('\n\n');
+    }
+
+    case 'embed':
+      return block(embedToBlock(b, o.embed?.(b)), o, level);
   }
+}
+
+/** "Title (Credit)": an image's caption. Not in italics, which a title's
+ * own italics would break. */
+function caption(b: ImageBlock, o: MarkdownOptions): string {
+  const title = b.title ? mdInline(b.title, o) : '';
+  const credit = b.credit ? mdInline(b.credit, o) : '';
+  return escapeLineStart(
+    title && credit ? `${title} (${credit})` : title || credit,
+  );
+}
+
+/**
+ * Obsidian: the picture (`![alt](url)`), its caption on the next line.
+ * Discord can't show a picture inside text, so the caption links to it
+ * ("Image" when there's no title).
+ */
+function image(b: ImageBlock, o: MarkdownOptions): string {
+  const url = imageUrl(b.href, o);
+  const cap = caption(b, o);
+  if (o.flavor === 'discord') {
+    if (!url) return cap;
+    const title = b.title ? mdInline(b.title, o) : 'Image';
+    const credit = b.credit ? ` (${mdInline(b.credit, o)})` : '';
+    return `[${title}](${mdUrl(url)})${credit}`;
+  }
+  const alt = (b.alt ?? '').replace(/[[\]\\]/g, '');
+  const img = url ? `![${alt}](${mdUrl(url)})` : '';
+  return [img, cap].filter(Boolean).join('\n');
 }

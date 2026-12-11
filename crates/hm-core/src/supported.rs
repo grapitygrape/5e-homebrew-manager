@@ -144,6 +144,11 @@ pub fn assess_site_compatibility(
   }
 }
 
+/// A version (the upstream target, say) against the supported one, by semver only.
+pub fn version_compatibility(target: Option<&str>, supported: Option<&SupportedSite>) -> &'static str {
+  assess_site_compatibility(None, target, supported)
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
