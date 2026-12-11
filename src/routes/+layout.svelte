@@ -28,7 +28,6 @@
     getLocalServerStatus,
     isSetupCompleted,
     loadAppFonts,
-    openExternalTarget,
     openSiteBrowser,
     useSiteIcons,
     type LocalServerStatus,
@@ -106,6 +105,15 @@
   function launchSiteBrowser() {
     siteBrowserError = null;
     openSiteBrowser().catch((err: Error) => (siteBrowserError = err.message));
+  }
+
+  // The error wins; otherwise say where it opens and whether the server is up.
+  function previewTitle(): string {
+    if (siteBrowserError) return siteBrowserError;
+    if (!serverStatus) return 'Open Preview Site';
+    return serverStatus.running
+      ? `Open Preview Site (${serverStatus.url})`
+      : (serverStatus.error ?? 'Local 5e server is not running');
   }
 
   // Files the homebrew folder and its index.json disagree on: checked at
@@ -194,6 +202,29 @@
           {#if item.divider}
             <div class="nav-divider" role="separator"></div>
           {/if}
+          <!-- Opens the local site and doubles as the 5e server's status. -->
+          {#if item.href === '/deploy' && (runtime.tauri || serverStatus)}
+            <button
+              type="button"
+              class="nav-item nav-item-button"
+              class:preview-up={serverStatus?.running}
+              class:preview-down={serverStatus && !serverStatus.running}
+              title={previewTitle()}
+              onclick={launchSiteBrowser}
+            >
+              <i
+                class="nav-glyph preview-glyph fa-sharp-duotone fa-regular fa-browser"
+                aria-hidden="true"
+              ></i>
+              <span>Open Preview Site</span>
+              {#if serverStatus}
+                <span class="preview-port">:{serverStatus.port}</span>
+              {/if}
+            </button>
+            {#if siteBrowserError}
+              <p class="nav-error" role="alert">{siteBrowserError}</p>
+            {/if}
+          {/if}
           <a
             href={item.href}
             class="nav-item"
@@ -218,25 +249,6 @@
               >
             {/if}
           </a>
-          <!-- Desktop only: opens the deployed site, so it sits with Deploy Site. -->
-          {#if item.href === '/deploy' && runtime.tauri}
-            <button
-              type="button"
-              class="nav-item nav-item-button"
-              title={siteBrowserError ??
-                (collapsed ? 'Open Preview Site' : undefined)}
-              onclick={launchSiteBrowser}
-            >
-              <i
-                class="nav-glyph fa-sharp-duotone fa-regular fa-browser"
-                aria-hidden="true"
-              ></i>
-              <span>Open Preview Site</span>
-            </button>
-            {#if siteBrowserError}
-              <p class="nav-error" role="alert">{siteBrowserError}</p>
-            {/if}
-          {/if}
         {/each}
       </nav>
 
@@ -253,31 +265,6 @@
           >
             <i class="fa-sharp-duotone fa-regular fa-sidebar" aria-hidden="true"></i>
           </button>
-          {#if serverStatus}
-            <button
-              type="button"
-              class="foot-status foot-status-server"
-              class:foot-status-down={!serverStatus.running}
-              title={serverStatus.running
-                ? `Open ${serverStatus.url}`
-                : (serverStatus.error ?? 'Local 5e server is not running')}
-              onclick={() => serverStatus && openExternalTarget(serverStatus.url)}
-            >
-              {#if serverStatus.running}
-                <i
-                  class="foot-status-on fa-solid fa-free-solid fa-circle-check"
-                  aria-hidden="true"
-                ></i>
-              {:else}
-                <span class="dot"></span>
-              {/if}
-              5e Server :{serverStatus.port}
-            </button>
-          {:else}
-            <span class="foot-status">
-              <span class="dot"></span> Local workspace
-            </span>
-          {/if}
         </div>
       </div>
     </aside>
@@ -312,6 +299,7 @@
     align-items: center;
     gap: 0.75rem;
     padding: 0.5rem 0.625rem;
+    overflow: hidden;
     border-radius: var(--radius-sm);
     color: var(--text-muted);
     font-size: var(--text-sm);
@@ -369,8 +357,30 @@
     font-size: var(--text-xs);
   }
 
+  /* ── Shell - Preview Status ─────────────────────────────────────────────── */
+  /* The icon and port carry the 5e server's state: green up, red down. */
+  .nav-item-button:where(.preview-up, .preview-down) .preview-glyph {
+    --fa-secondary-opacity: 0.6;
+
+    color: var(--preview-color);
+    text-shadow: 0 0 0.375rem
+      color-mix(in oklab, var(--preview-color) 60%, transparent);
+  }
+  .preview-up {
+    --preview-color: var(--colors-green-500);
+  }
+  .preview-down {
+    --preview-color: var(--danger);
+  }
+  .preview-port {
+    margin-inline-start: auto;
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+
   /* ── Shell - Sidebar Bottom ─────────────────────────────────────────────── */
-  /* The run card and the foot sit together at the bottom of the sidebar. */
+  /* The cards and the collapse button sit at the bottom of the sidebar. */
   .sidebar-bottom {
     display: flex;
     flex-direction: column;
@@ -385,49 +395,6 @@
     padding: 0.5rem 0.625rem;
     font-size: var(--text-xs);
     color: var(--text-faint);
-  }
-  .foot-status {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    white-space: nowrap;
-  }
-  .foot-status-server {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-  }
-  .foot-status-server:hover {
-    color: var(--text-main);
-  }
-  .foot-status-server:focus-visible {
-    outline: var(--hm-space-0-5) solid var(--gold);
-    outline-offset: var(--hm-space-0-5);
-  }
-  /* Running: the dashboard's glowing green check. */
-  .foot-status-on {
-    --foot-status-on-color: var(--colors-green-500);
-
-    flex-shrink: 0;
-    color: var(--foot-status-on-color);
-    font-size: calc(var(--text-xs) - 0.125rem);
-    text-shadow: 0 0 0.375rem
-      color-mix(in oklab, var(--foot-status-on-color) 70%, transparent);
-  }
-  .foot-status-down .dot {
-    background: var(--danger);
-    box-shadow: 0 0 0.375rem var(--danger);
-  }
-  .dot {
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 50%;
-    background: var(--gold);
-    box-shadow: var(--live-glow);
-    flex-shrink: 0;
   }
   .collapse-btn {
     display: grid;

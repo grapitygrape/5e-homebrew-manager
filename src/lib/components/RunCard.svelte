@@ -82,7 +82,14 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-    padding: var(--space-3);
+    /* Less the border, so the glyph sits where the nav icons do. */
+    padding-block: var(--space-3);
+    padding-inline: calc(0.625rem - 1px);
+    overflow: hidden;
+    interpolate-size: allow-keywords;
+    transition-duration: var(--sidebar-duration);
+    transition-property: gap, padding-block, border-color, background-color;
+    transition-timing-function: var(--sidebar-ease);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--bg-elevated);
@@ -107,6 +114,13 @@
 
   .run-card-body {
     min-inline-size: 0;
+    transition: opacity var(--transition-fast) 0.1s;
+  }
+
+  .run-card > .run-card-body {
+    transition:
+      opacity var(--transition-fast) 0.1s,
+      block-size var(--sidebar-duration) var(--sidebar-ease);
   }
 
   /* The text button's own padding would push it in from the card's edge. */
@@ -135,6 +149,8 @@
   /* ── Run Card - Glyph ───────────────────────────────────────────────────── */
   .run-card-glyph {
     flex-shrink: 0;
+    inline-size: 1.25rem;
+    text-align: center;
     color: var(--gold);
   }
 
@@ -151,17 +167,25 @@
   }
 
   /* ── Run Card - Collapsed Rail ──────────────────────────────────────────── */
-  /* The icon rail has room for the glyph only; it still links to Deploy Site. */
+  /* The icon rail has room for the glyph only; it still links to Deploy Site.
+     The glyph stays put, the rest fades and the lines below fold away. */
   @media (min-width: 721px) {
     :global(html.sidebar-collapsed) .run-card {
-      align-items: center;
-      padding: var(--space-2);
+      gap: 0;
+      padding-block: var(--space-2);
       border-color: transparent;
       background: transparent;
     }
 
     :global(html.sidebar-collapsed) .run-card-body {
-      display: none;
+      opacity: 0;
+      pointer-events: none;
+      transition-delay: 0s;
+    }
+
+    :global(html.sidebar-collapsed) .run-card > .run-card-body {
+      block-size: 0;
+      transition-delay: 0s;
     }
   }
 </style>
