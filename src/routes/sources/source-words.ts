@@ -7,8 +7,12 @@ import type {
   RepoUpdateMode,
   UpstreamCheckReport,
 } from '#lib/api/index.ts';
-import { formatGitDay } from '#lib/state/sources-page.svelte.ts';
-import { plural } from '#lib/util.ts';
+import { formatLocalDate, plural } from '#lib/util.ts';
+
+// Git timestamps are Unix seconds. (Not imported from the page state, which
+// imports isStale from here.)
+const formatGitDay = (seconds: number): string =>
+  formatLocalDate(seconds * 1000);
 
 const TITLES: Record<string, string> = {
   '5e': '5etools site',
