@@ -12,6 +12,7 @@ use crate::modules::{load_modules, modules_dir, DeployModule, ModuleCheck};
 use crate::new_sources::{self, block_new_sources, KNOWN_SOURCES_FILE};
 use crate::patch_runner;
 use crate::process;
+use crate::repo_plan::{plan_for, RepoPlan};
 use crate::publish;
 use crate::repos::{
   anchor_homebrew_inner, checkout_5e_supported, commit_timestamp_and_date, ensure_full_history,
@@ -332,7 +333,7 @@ struct HomebrewSnapshot {
 
 /// The 5e commit Prepare is about to build: the pin when locked, the app-supported
 /// commit/tag when in supported mode, else upstream (`@{u}`), else `HEAD`.
-fn target_5e_rev(repo_5e: &Path, lock_5e: &RepoLockEntry, supported: Option<&SupportedSite>) -> String {
+pub(crate) fn target_5e_rev(repo_5e: &Path, lock_5e: &RepoLockEntry, supported: Option<&SupportedSite>) -> String {
   match lock_5e.effective_mode("5e") {
     SITE_MODE_PINNED => {
       if let Some(pin) = &lock_5e.pinned_commit {
@@ -364,7 +365,6 @@ fn target_5e_rev(repo_5e: &Path, lock_5e: &RepoLockEntry, supported: Option<&Sup
 fn preflight_check(
   paths: &ResolvedPaths,
   lock_5e: &RepoLockEntry,
-  lock_utils: &RepoLockEntry,
   supported: Option<&SupportedSite>,
   dry_run: bool,
   logger: &mut Logger,
@@ -372,13 +372,15 @@ fn preflight_check(
   logger.phase("repos");
   logger.step("Step 1: Pre-flight Check");
 
-  let mode_5e = lock_5e.effective_mode("5e");
-  let fetch_utils = lock_utils.follow_5e_package_json && !dry_run && paths.repo_utils.join(".git").exists();
+  let plan_5e = plan_for(paths, "5e");
+  let fetch_utils = plan_for(paths, "5etools-utils") == RepoPlan::FollowSiteVersion
+    && !dry_run
+    && paths.repo_utils.join(".git").exists();
   let (behind_5e, supported_fetch_err, dirty_count, utils_fetch_err) = std::thread::scope(|scope| {
     let h_5e = scope.spawn(|| -> (Option<String>, Option<String>) {
-      match mode_5e {
-        SITE_MODE_PINNED => (None, None),
-        SITE_MODE_SUPPORTED => {
+      match plan_5e {
+        RepoPlan::Pinned(_) => (None, None),
+        RepoPlan::Supported => {
           if let Some(sup) = supported {
             if !dry_run && !git_has_commit(&paths.repo_5e, &sup.commit) && !git_has_commit(&paths.repo_5e, &sup.tag) {
               if let Err(e) = fetch_5e_supported_ref(&paths.repo_5e, sup) {
@@ -408,15 +410,15 @@ fn preflight_check(
     (behind, sup_err, dirty, h_utils.join().ok().flatten())
   });
 
-  match mode_5e {
-    SITE_MODE_PINNED => {
+  match plan_5e {
+    RepoPlan::Pinned(_) => {
       logger.info(format!(
         "🔒 5e is LOCKED at {} ({}) — upstream git pull will be skipped.",
         lock_5e.pinned_ref.as_deref().unwrap_or("current"),
         lock_5e.pinned_commit.as_deref().unwrap_or("HEAD")
       ));
     }
-    SITE_MODE_SUPPORTED => {
+    RepoPlan::Supported => {
       if let Some(sup) = supported {
         let head = git_capture(&paths.repo_5e, &["rev-parse", "HEAD"]).unwrap_or_default();
         if !head.is_empty() && commits_match(&head, &sup.commit) {
@@ -460,83 +462,87 @@ enum SyncLog {
 fn sync_external_repos(
   paths: &ResolvedPaths,
   lock_5e: &RepoLockEntry,
-  lock_brew: &RepoLockEntry,
-  lock_img: &RepoLockEntry,
   supported: Option<&SupportedSite>,
   dry_run: bool,
   logger: &mut Logger,
 ) -> Result<(), String> {
-  logger.step("Step 2: Syncing External Repos (5e-homebrew, 5e/img)");
+  logger.step("Step 2: Syncing External Repos (5e-homebrew, 5e/img, homebrew-img)");
 
-  let (brew_res, img_logs) = std::thread::scope(|scope| {
+  let (brew_res, img_logs, brew_img_logs) = std::thread::scope(|scope| {
     let h_brew = scope.spawn(|| -> Result<Vec<SyncLog>, String> {
       let mut out = Vec::new();
-      if lock_brew.follow_5e_date && paths.repo_homebrew.join(".git").exists() {
-        let rev = target_5e_rev(&paths.repo_5e, lock_5e, supported);
-        let (ts, date) = commit_timestamp_and_date(&paths.repo_5e, &rev)
-          .ok_or_else(|| format!("Couldn't read the date of 5e's {rev}"))?;
-        if dry_run {
-          out.push(SyncLog::Info(format!(
-            "[dry-run] Would check out 5e-homebrew at its last commit before 5e's ({date})"
-          )));
-        } else {
-          if let Err(e) = git_run(&paths.repo_homebrew, &["fetch", "--quiet"]) {
-            out.push(SyncLog::Warn(format!("Couldn't fetch 5e-homebrew: {e}")));
+      let has_git = paths.repo_homebrew.join(".git").exists();
+      match plan_for(paths, "5e-homebrew") {
+        RepoPlan::FollowSiteDate if has_git => {
+          let rev = target_5e_rev(&paths.repo_5e, lock_5e, supported);
+          let (ts, date) = commit_timestamp_and_date(&paths.repo_5e, &rev)
+            .ok_or_else(|| format!("Couldn't read the date of 5e's {rev}"))?;
+          if dry_run {
+            out.push(SyncLog::Info(format!(
+              "[dry-run] Would check out 5e-homebrew at its last commit before 5e's ({date})"
+            )));
+          } else {
+            if let Err(e) = git_run(&paths.repo_homebrew, &["fetch", "--quiet"]) {
+              out.push(SyncLog::Warn(format!("Couldn't fetch 5e-homebrew: {e}")));
+            }
+            out.push(SyncLog::Info(anchor_homebrew_inner(&ts, &date)?));
           }
-          out.push(SyncLog::Info(anchor_homebrew_inner(&ts, &date)?));
         }
-      } else if lock_brew.locked {
-        out.push(SyncLog::Info(format!(
+        RepoPlan::Pinned(pin) => out.push(SyncLog::Info(format!(
           "🔒 5e-homebrew is LOCKED at {} — skipping git pull.",
-          lock_brew.pinned_commit.as_deref().unwrap_or("HEAD")
-        )));
-      } else if !dry_run && paths.repo_homebrew.join(".git").exists() {
-        let pulled = ensure_on_branch(&paths.repo_homebrew)
-          .and_then(|_| git_run(&paths.repo_homebrew, &["pull", "--ff-only"]));
-        match pulled {
-          Ok(msg) => out.push(SyncLog::Info(format!("5e-homebrew: {msg}"))),
-          Err(e) => out.push(SyncLog::Warn(format!("5e-homebrew pull warning: {e}"))),
+          pin.as_deref().unwrap_or("HEAD")
+        ))),
+        _ if !dry_run && has_git => {
+          let pulled = ensure_on_branch(&paths.repo_homebrew)
+            .and_then(|_| git_run(&paths.repo_homebrew, &["pull", "--ff-only"]));
+          match pulled {
+            Ok(msg) => out.push(SyncLog::Info(format!("5e-homebrew: {msg}"))),
+            Err(e) => out.push(SyncLog::Warn(format!("5e-homebrew pull warning: {e}"))),
+          }
         }
-      } else {
-        out.push(SyncLog::Info("[dry-run] Would pull 5e-homebrew".to_string()));
+        _ => out.push(SyncLog::Info("[dry-run] Would pull 5e-homebrew".to_string())),
       }
       Ok(out)
     });
 
-    let h_img = scope.spawn(|| -> Vec<SyncLog> {
-      let mut out = Vec::new();
-      if !paths.site_images_source.download {
-        out.push(SyncLog::Info("5e/img loads from GitHub — skipping git pull.".to_string()));
-      } else if lock_img.locked {
-        out.push(SyncLog::Info(format!(
-          "🔒 5e/img is LOCKED at {} — skipping git pull.",
-          lock_img.pinned_commit.as_deref().unwrap_or("HEAD")
-        )));
-      } else if !dry_run && paths.repo_img.join(".git").exists() {
-        let pulled = ensure_on_branch(&paths.repo_img)
-          .and_then(|_| git_run(&paths.repo_img, &["pull", "--ff-only"]));
-        match pulled {
-          Ok(msg) => out.push(SyncLog::Info(format!("5e/img: {msg}"))),
-          Err(e) => out.push(SyncLog::Warn(format!("5e/img pull warning: {e}"))),
-        }
-      }
-      out
+    let h_img = scope.spawn(|| pull_image_repo(&paths.repo_img, "5e/img", &plan_for(paths, "5e-img"), dry_run));
+    let h_brew_img = scope.spawn(|| {
+      pull_image_repo(&paths.repo_images, "homebrew-img", &plan_for(paths, "homebrew-img"), dry_run)
     });
 
     let brew_res = h_brew
       .join()
       .unwrap_or_else(|_| Err("5e-homebrew sync worker panicked".to_string()));
     let img_logs = h_img.join().unwrap_or_default();
-    (brew_res, img_logs)
+    let brew_img_logs = h_brew_img.join().unwrap_or_default();
+    (brew_res, img_logs, brew_img_logs)
   });
 
-  for entry in brew_res?.into_iter().chain(img_logs) {
+  for entry in brew_res?.into_iter().chain(img_logs).chain(brew_img_logs) {
     match entry {
       SyncLog::Info(m) => logger.info(m),
       SyncLog::Warn(m) => logger.warn(m),
     }
   }
   Ok(())
+}
+
+/// Pull one image repo as its plan says. A failed pull is only a warning: the
+/// site still builds with the images it has.
+fn pull_image_repo(dir: &Path, name: &str, plan: &RepoPlan, dry_run: bool) -> Vec<SyncLog> {
+  match plan {
+    RepoPlan::NotDownloaded => vec![SyncLog::Info(format!("{name} loads from GitHub — skipping git pull."))],
+    RepoPlan::Pinned(pin) => vec![SyncLog::Info(format!(
+      "🔒 {name} is LOCKED at {} — skipping git pull.",
+      pin.as_deref().unwrap_or("HEAD")
+    ))],
+    _ if dry_run => vec![SyncLog::Info(format!("[dry-run] Would pull {name}"))],
+    _ if !dir.join(".git").exists() => Vec::new(),
+    _ => match ensure_on_branch(dir).and_then(|_| git_run(dir, &["pull", "--ff-only"])) {
+      Ok(msg) => vec![SyncLog::Info(format!("{name}: {msg}"))],
+      Err(e) => vec![SyncLog::Warn(format!("{name} pull warning: {e}"))],
+    },
+  }
 }
 
 fn refresh_homebrew_files(paths: &ResolvedPaths, dry_run: bool, logger: &mut Logger) -> HomebrewSnapshot {
@@ -616,15 +622,13 @@ fn refresh_homebrew_files(paths: &ResolvedPaths, dry_run: bool, logger: &mut Log
 
 fn reset_and_pull_5e(
   paths: &ResolvedPaths,
-  lock_5e: &RepoLockEntry,
-  lock_utils: &RepoLockEntry,
   supported: Option<&SupportedSite>,
   dry_run: bool,
   logger: &mut Logger,
 ) -> Result<(), String> {
   logger.phase("reset");
   logger.step("Step 4 & 5: Resetting & Updating 5e Checkout");
-  let mode_5e = lock_5e.effective_mode("5e");
+  let plan_5e = plan_for(paths, "5e");
   if !dry_run {
     git_run(&paths.repo_5e, &["checkout", "--", "."])?;
     let excludes = clean_excludes(&paths.repo_5e, &[&paths.repo_images, &paths.repo_img]);
@@ -632,9 +636,9 @@ fn reset_and_pull_5e(
     clean_args.extend(excludes.iter().map(String::as_str));
     let _ = git_run(&paths.repo_5e, &clean_args);
 
-    match mode_5e {
-      SITE_MODE_PINNED => {
-        if let Some(pin) = &lock_5e.pinned_commit {
+    match &plan_5e {
+      RepoPlan::Pinned(pin) => {
+        if let Some(pin) = pin {
           let current = git_capture(&paths.repo_5e, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
           if !commits_match(&current, pin) {
             ensure_full_history(&paths.repo_5e)?;
@@ -645,7 +649,7 @@ fn reset_and_pull_5e(
           }
         }
       }
-      SITE_MODE_SUPPORTED => {
+      RepoPlan::Supported => {
         if let Some(sup) = supported {
           let msg = checkout_5e_supported(&paths.repo_5e, sup)?;
           logger.info(msg);
@@ -680,9 +684,9 @@ fn reset_and_pull_5e(
       }
     }
   } else {
-    let msg = match mode_5e {
-      SITE_MODE_PINNED => "[dry-run] Would reset 5e working tree and stay at locked commit".to_string(),
-      SITE_MODE_SUPPORTED => match supported {
+    let msg = match plan_5e {
+      RepoPlan::Pinned(_) => "[dry-run] Would reset 5e working tree and stay at locked commit".to_string(),
+      RepoPlan::Supported => match supported {
         Some(sup) => format!("[dry-run] Would reset 5e working tree and check out app-supported {}", sup.tag),
         None => "[dry-run] Would reset 5e working tree and keep current commit".to_string(),
       },
@@ -694,7 +698,8 @@ fn reset_and_pull_5e(
   // Sync 5etools-utils if follow_5e_package_json is enabled. Brew schemas
   // that don't match the site make every check after this one wrong, so a
   // failure stops the run.
-  if lock_utils.follow_5e_package_json {
+  let plan_utils = plan_for(paths, "5etools-utils");
+  if plan_utils == RepoPlan::FollowSiteVersion {
     logger.step("Step 5b: Aligning 5etools-utils Schema Version to 5e");
     if dry_run {
       logger.info("[dry-run] Would align 5etools-utils to match 5e/package.json");
@@ -706,7 +711,7 @@ fn reset_and_pull_5e(
         logger.info(aligned.message);
       }
     }
-  } else if !lock_utils.locked && !dry_run && paths.repo_utils.join(".git").exists() {
+  } else if plan_utils == RepoPlan::Latest && !dry_run && paths.repo_utils.join(".git").exists() {
     let _ = ensure_on_branch(&paths.repo_utils).and_then(|_| git_run(&paths.repo_utils, &["pull", "--ff-only"]));
   }
   Ok(())
@@ -784,19 +789,16 @@ fn prepare_inner(
   logger: &mut Logger,
 ) -> Result<(), String> {
   let lock_5e = paths.repos.get("5e").cloned().unwrap_or_default();
-  let lock_brew = paths.repos.get("5e-homebrew").cloned().unwrap_or_default();
-  let lock_img = paths.repos.get("5e-img").cloned().unwrap_or_default();
-  let lock_utils = paths.repos.get("5etools-utils").cloned().unwrap_or_default();
   let supported = load_supported_site();
 
-  preflight_check(paths, &lock_5e, &lock_utils, supported.as_ref(), dry_run, logger);
-  sync_external_repos(paths, &lock_5e, &lock_brew, &lock_img, supported.as_ref(), dry_run, logger)?;
+  preflight_check(paths, &lock_5e, supported.as_ref(), dry_run, logger);
+  sync_external_repos(paths, &lock_5e, supported.as_ref(), dry_run, logger)?;
   let snap = refresh_homebrew_files(paths, dry_run, logger);
 
   // The checkout below resets homebrew/index.json to the site's empty one.
   // Until Step 6 writes the new index, this keeps ours safe from a failed run.
   let mut index_guard = KeepFile::new(&snap.index_path, !dry_run);
-  reset_and_pull_5e(paths, &lock_5e, &lock_utils, supported.as_ref(), dry_run, logger)?;
+  reset_and_pull_5e(paths, supported.as_ref(), dry_run, logger)?;
 
   // Step 5c: Hide sources the pulls above added to the site
   logger.phase("block");
@@ -1023,6 +1025,46 @@ mod tests {
   fn commit_all(root: &Path, msg: &str) {
     git_run(root, &["add", "-A"]).unwrap();
     git_run(root, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", msg]).unwrap();
+  }
+
+  /// A remote, a clone of it, then one more commit on the remote. Returns
+  /// (clone, the clone's HEAD, the remote's new HEAD).
+  fn clone_one_behind(name: &str) -> (crate::test_util::TempDir, PathBuf, String, String) {
+    let tmp = temp_dir(name);
+    let remote = tmp.join("remote");
+    fs::create_dir_all(&remote).unwrap();
+    git_run(&remote, &["init", "--quiet"]).unwrap();
+    fs::write(remote.join("a.txt"), "1").unwrap();
+    commit_all(&remote, "one");
+    let clone = tmp.join("clone");
+    git_run(&tmp, &["clone", "--quiet", remote.to_str().unwrap(), clone.to_str().unwrap()]).unwrap();
+    let old = git_capture(&clone, &["rev-parse", "HEAD"]).unwrap();
+    fs::write(remote.join("a.txt"), "2").unwrap();
+    commit_all(&remote, "two");
+    let new = git_capture(&remote, &["rev-parse", "HEAD"]).unwrap();
+    (tmp, clone, old, new)
+  }
+
+  #[test]
+  fn latest_image_repo_fast_forwards() {
+    let (_tmp, clone, _old, new) = clone_one_behind("img-latest");
+    pull_image_repo(&clone, "homebrew-img", &RepoPlan::Latest, false);
+    assert_eq!(git_capture(&clone, &["rev-parse", "HEAD"]).unwrap(), new);
+  }
+
+  #[test]
+  fn pinned_image_repo_stays_put() {
+    let (_tmp, clone, old, _new) = clone_one_behind("img-pinned");
+    pull_image_repo(&clone, "homebrew-img", &RepoPlan::Pinned(Some(old.clone())), false);
+    assert_eq!(git_capture(&clone, &["rev-parse", "HEAD"]).unwrap(), old);
+  }
+
+  #[test]
+  fn not_downloaded_image_repo_is_never_touched() {
+    let (_tmp, clone, old, _new) = clone_one_behind("img-github");
+    let logs = pull_image_repo(&clone, "homebrew-img", &RepoPlan::NotDownloaded, false);
+    assert_eq!(git_capture(&clone, &["rev-parse", "HEAD"]).unwrap(), old);
+    assert!(matches!(logs.as_slice(), [SyncLog::Info(m)] if m.contains("loads from GitHub")));
   }
 
   fn names(list: &[&str]) -> Vec<String> {
