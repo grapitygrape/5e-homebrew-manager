@@ -4,6 +4,11 @@
 use crate::config::{
   RepoLockEntry, ResolvedPaths, SITE_MODE_LATEST, SITE_MODE_PINNED, SITE_MODE_SUPPORTED,
 };
+use crate::repos::{commit_timestamp_and_date, RepoStatus};
+use crate::supported::{clean_semver, commits_match, SupportedSite};
+use crate::upstream::{package_json_at, wanted_utils_at};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// Mode for `5etools-utils` and `5e-homebrew`: track the site being built.
 pub const REPO_MODE_FOLLOW: &str = "follow";
@@ -105,6 +110,73 @@ pub(crate) fn apply_mode(repo_id: &str, entry: &mut RepoLockEntry, mode: &str) -
   Ok(())
 }
 
+/// What the next Prepare does to one repo, for the page to put into words.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NextPrepare {
+  pub kind: String,
+  pub target_commit: Option<String>,
+  pub target_version: Option<String>,
+  pub target_timestamp: Option<i64>,
+  pub newer_count: u32,
+  pub at_target: bool,
+}
+
+fn commit_time(dir: &Path, rev: &str) -> Option<i64> {
+  commit_timestamp_and_date(dir, rev)?.0.parse().ok()
+}
+
+fn version_at(dir: &Path, rev: &str) -> Option<String> {
+  package_json_at(dir, rev)?.get("version")?.as_str().map(String::from)
+}
+
+/// `target_5e` is the 5e commit Prepare builds (`target_5e_rev`), which the
+/// follow plans track.
+pub(crate) fn next_prepare(
+  plan: &RepoPlan,
+  status: &RepoStatus,
+  dir: &Path,
+  repo_5e: &Path,
+  target_5e: &str,
+  supported: Option<&SupportedSite>,
+) -> NextPrepare {
+  let mut next = NextPrepare { kind: plan.kind().to_string(), ..Default::default() };
+  match plan {
+    RepoPlan::Supported => match supported {
+      Some(sup) => {
+        next.target_commit = Some(sup.commit.clone());
+        next.target_version = Some(sup.version.clone());
+        next.at_target = commits_match(&status.full_commit, &sup.commit);
+      }
+      None => {
+        next.target_version = status.package_version.clone();
+        next.at_target = true;
+      }
+    },
+    RepoPlan::Pinned(Some(pin)) => {
+      next.target_commit = Some(pin.clone());
+      next.target_version = version_at(dir, pin);
+      next.target_timestamp = commit_time(dir, pin);
+      next.at_target = status.at_pinned_commit;
+    }
+    RepoPlan::Pinned(None) | RepoPlan::NotDownloaded => next.at_target = true,
+    RepoPlan::Latest => {
+      next.newer_count = status.behind_count;
+      next.at_target = status.behind_count == 0;
+      next.target_version = version_at(dir, "@{u}");
+    }
+    RepoPlan::FollowSiteVersion => {
+      next.target_version = wanted_utils_at(repo_5e, target_5e).map(|v| clean_semver(&v));
+      next.at_target = match (&next.target_version, &status.package_version) {
+        (Some(want), Some(have)) => *want == clean_semver(have),
+        _ => false,
+      };
+    }
+    RepoPlan::FollowSiteDate => next.target_timestamp = commit_time(repo_5e, target_5e),
+  }
+  next
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -173,5 +245,33 @@ mod tests {
     assert!(apply_mode("5e", &mut e, "follow").is_err());
     assert!(apply_mode("5e-img", &mut e, "follow").is_err());
     assert!(apply_mode("5e-homebrew", &mut e, "supported").is_err());
+  }
+
+  #[test]
+  fn follow_site_version_reads_what_5e_asks_for() {
+    use crate::repos::git_run;
+    let tmp = crate::test_util::temp_dir("next-prepare-follow");
+    std::fs::write(tmp.join("package.json"), r#"{"devDependencies":{"5etools-utils":"^1.9.3"}}"#).unwrap();
+    git_run(&tmp, &["init", "--quiet"]).unwrap();
+    git_run(&tmp, &["add", "-A"]).unwrap();
+    git_run(&tmp, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one"]).unwrap();
+    let status = RepoStatus { package_version: Some("1.9.2".into()), ..Default::default() };
+    let next = next_prepare(&RepoPlan::FollowSiteVersion, &status, Path::new("missing"), &tmp, "HEAD", None);
+    assert_eq!(next.target_version.as_deref(), Some("1.9.3"));
+    assert!(!next.at_target);
+  }
+
+  #[test]
+  fn supported_matches_by_commit() {
+    let sup = SupportedSite {
+      tag: "v2.12.3".into(),
+      version: "2.12.3".into(),
+      commit: "01b77a4".into(),
+      remote: String::new(),
+    };
+    let status = RepoStatus { full_commit: "01b77a4ffff".into(), ..Default::default() };
+    let next = next_prepare(&RepoPlan::Supported, &status, Path::new("missing"), Path::new("missing"), "HEAD", Some(&sup));
+    assert!(next.at_target);
+    assert_eq!(next.target_version.as_deref(), Some("2.12.3"));
   }
 }
