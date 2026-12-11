@@ -110,6 +110,7 @@ import {
   type SubclassData,
 } from './rebuild/class/index.ts';
 import {
+  HASHES,
   resolveBrewClasses,
   type BrewClassFile,
 } from './rebuild/class/resolve.ts';
@@ -204,9 +205,14 @@ const SCHOOL_COLORS: Record<string, number> = {
   transmutation: 0xc9822e,
 };
 
+/** A plain copy. The Parser hands over Svelte $state proxies, which
+ * structuredClone (and so every resolver) can't copy. Brew data is JSON. */
+const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+// Only the parts of the file a record uses are copied, not the whole file.
 const list = (doc: Rec, prop: string): Rec[] =>
-  Array.isArray(doc[prop]) ? (doc[prop] as Rec[]) : [];
-const meta = (doc: Rec): Rec => (doc._meta as Rec | undefined) ?? {};
+  Array.isArray(doc[prop]) ? plain(doc[prop] as Rec[]) : [];
+const meta = (doc: Rec): Rec => plain((doc._meta as Rec | undefined) ?? {});
 
 /** The resolved record for `e`: the one with its name and source (its
  * versions follow it), else the first. */
@@ -252,6 +258,34 @@ const item = (e: Rec, prop: string, { style, doc, itemData }: Ctx) => {
     text: itemToText,
   });
 };
+
+/** Entries with no record around them, through the bare-entry card. */
+const entryOutputs = (e: Entry, style: PreviewStyle): Outputs => ({
+  html: (o) => entriesToHtml(e, { ...o, style }),
+  markdown: (o) => entriesToMarkdown(e, { ...o, style }),
+  embed: (o) => entriesToDiscordEmbed(e, { ...o, style }),
+  text: () => entriesToText(e, { style }),
+});
+
+/** A class or subclass feature alone, as upstream's hover shows one: a
+ * named entry, its refs filled in from the file. `e` stands in for the
+ * file's own copy, so an edited feature previews as edited. */
+const feature =
+  (prop: 'classFeature' | 'subclassFeature') =>
+  (e: Rec, { style, doc }: Ctx): Outputs | null => {
+    const hash = HASHES[prop](e);
+    const others = list(doc, prop).filter((f) => HASHES[prop](f) !== hash);
+    const res = resolveBrewClasses({
+      ...classFile(doc),
+      [prop]: [...others, e],
+    });
+    const all =
+      prop === 'classFeature' ? res.classFeatures : res.subclassFeatures;
+    const f = all.find((x) => HASHES[prop](x) === hash);
+    if (!f) return null;
+    const entry = { type: 'entries', name: f.name, entries: f.entries };
+    return entryOutputs(entry as Entry, style);
+  };
 
 /** Each type the rebuild renders, by brew array. */
 const BUILDERS: Record<string, (e: Rec, ctx: Ctx) => Outputs | null> = {
@@ -395,6 +429,8 @@ const BUILDERS: Record<string, (e: Rec, ctx: Ctx) => Outputs | null> = {
       text: subclassToText,
     });
   },
+  classFeature: feature('classFeature'),
+  subclassFeature: feature('subclassFeature'),
 };
 
 function raceOutputs(rec: ResolvedRace, style: PreviewStyle): Outputs {
@@ -428,7 +464,7 @@ export function richPreview(
   const build = BUILDERS[type];
   if (!build || !isNamed(entity)) return null;
   try {
-    const out = build(entity, { style, edition, doc, itemData });
+    const out = build(plain(entity), { style, edition, doc, itemData });
     return out ? allOutputs(type, out, siteBase) : null;
   } catch {
     return null;
@@ -452,16 +488,10 @@ export function entryPreview(
     (typeof entry !== 'object' && typeof entry !== 'string')
   )
     return null;
-  const e = entry as Entry;
   try {
     return allOutputs(
       'entry',
-      {
-        html: (o) => entriesToHtml(e, { ...o, style }),
-        markdown: (o) => entriesToMarkdown(e, { ...o, style }),
-        embed: (o) => entriesToDiscordEmbed(e, { ...o, style }),
-        text: () => entriesToText(e, { style }),
-      },
+      entryOutputs(plain(entry) as Entry, style),
       siteBase,
     );
   } catch {
