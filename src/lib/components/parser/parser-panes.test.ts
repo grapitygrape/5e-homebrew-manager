@@ -14,6 +14,7 @@ import ParserToolbar from './ParserToolbar.svelte';
 import OutlinePane from './OutlinePane.svelte';
 import RepoEditWarning from './RepoEditWarning.svelte';
 import ObjectPreviewPane from './ObjectPreviewPane.svelte';
+import ProseCompareDialog from './ProseCompareDialog.svelte';
 import { actionTag, hasAction } from '#lib/__tests__/actions.ts';
 
 function parsedController(): ParserController {
@@ -252,5 +253,43 @@ describe('ObjectPreviewPane', () => {
       props: { ctl: parsedController() },
     }).body;
     expect(body).toContain('Put the cursor inside an object');
+  });
+});
+
+describe('ProseCompareDialog', () => {
+  const draft = (file: string, name: string, prose: string) => ({
+    file,
+    records: [{ prop: 'spell', name, source: 'MeBrew' }],
+    prose,
+  });
+
+  it("shows the object's newest prose beside its card, the brew's others below", () => {
+    const ctl = parsedController();
+    ctl.activeKey = 'spell:0';
+    ctl.drafts = [
+      draft('2026-12-01-090000.md', 'Alpha Bolt', 'Alpha Bolt, first try'),
+      draft('2026-12-03-090000-2.md', 'Alpha Bolt', 'Alpha Bolt <b>again</b>'),
+      draft('2026-12-02-090000.md', 'Old Name', 'Renamed elsewhere'),
+    ];
+    const body = render(ProseCompareDialog, { props: { ctl } }).body;
+    // The prose is text, never markup.
+    expect(body).toContain('Alpha Bolt &lt;b>again&lt;/b>');
+    expect(body).not.toContain('first try');
+    expect(body).toContain('class="spell spell-card"');
+    expect(body).toContain('2026-12-03 09:00 (2)');
+    expect(body).toMatch(
+      /<optgroup label="Other conversions in this file">[^]*2026-12-02 09:00/,
+    );
+  });
+
+  it('offers Compare only on an object a draft lists', () => {
+    const ctl = parsedController();
+    ctl.drafts = [draft('2026-12-01-090000.md', 'Alpha Bolt', 'x')];
+    ctl.activeKey = 'spell:1';
+    const other = render(ParserToolbar, { props: { ctl } }).body;
+    expect(hasAction(other, 'compare-prose')).toBe(false);
+    ctl.activeKey = 'spell:0';
+    const listed = render(ParserToolbar, { props: { ctl } }).body;
+    expect(hasAction(listed, 'compare-prose')).toBe(true);
   });
 });
