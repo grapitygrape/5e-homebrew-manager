@@ -92,6 +92,15 @@
         ></i>
         Merge in JSON
       </Button>
+      {#if ctl.activeDrafts.length}
+        <Button
+          data-action="compare-prose"
+          onclick={() => (ctl.dialog = 'prose')}
+          title="Read the text this object was converted from beside its preview"
+        >
+          Compare with prose
+        </Button>
+      {/if}
       {#if ctl.canSave}
         <Button
           data-action="discard"

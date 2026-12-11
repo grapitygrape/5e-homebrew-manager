@@ -158,6 +158,8 @@ export interface MergeChange {
 export interface MergedEntity {
   prop: string;
   name: string;
+  /** The entity's `source`, or empty when it has none. */
+  source: string;
 }
 
 export interface MergeResult {
@@ -176,6 +178,8 @@ export interface MergeResult {
 }
 
 const labelOf = (e: Obj): string => String(e.name ?? e.id ?? '(unnamed)');
+const sourceOf = (e: Obj): string =>
+  typeof e.source === 'string' ? e.source : '';
 
 /** Leading whitespace of the line holding `pos`. */
 function lineIndent(raw: string, pos: number): string {
@@ -369,7 +373,8 @@ export function mergeIntoBrew(
   // An empty editor becomes a new file: a _meta, then the reply's entries.
   if (!raw.trim()) {
     for (const [prop, ents] of Object.entries(reply.props))
-      for (const e of ents) added.push({ prop, name: labelOf(e) });
+      for (const e of ents)
+        added.push({ prop, name: labelOf(e), source: sourceOf(e) });
     const { meta, placeholder, dependencies } = newFileMeta(reply, now);
     const text =
       JSON.stringify({ _meta: meta, ...reply.props }, null, unit) + eol;
@@ -514,10 +519,10 @@ export function mergeIntoBrew(
           to: span.end + 1,
           insert: ser(e, lineIndent(raw, span.start)),
         });
-        replaced.push({ prop, name });
+        replaced.push({ prop, name, source: sourceOf(e) });
       } else {
         appends.push(e);
-        added.push({ prop, name });
+        added.push({ prop, name, source: sourceOf(e) });
       }
     }
     if (!appends.length) continue;

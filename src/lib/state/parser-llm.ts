@@ -69,6 +69,8 @@ export interface MergedReply {
   note: ParserNote;
   /** The first entry added or replaced, to show once merged. */
   first: MergedEntity | null;
+  /** Every entry added or replaced, for the conversion's draft. */
+  records: MergedEntity[];
 }
 
 /**
@@ -81,5 +83,6 @@ export function mergeReply(text: string, reply: string): MergedReply {
     changes: result.changes,
     note: { ok: true, text: describeMerge(result), warnings: result.warnings },
     first: result.added[0] ?? result.replaced[0] ?? null,
+    records: [...result.added, ...result.replaced],
   };
 }
