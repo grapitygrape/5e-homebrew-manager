@@ -6,11 +6,13 @@ import type { BannerState } from '#lib/ui/Banner.svelte';
 import { errorText, formatLocalDate } from '#lib/util.ts';
 import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
 import { runtime } from '#lib/state/runtime.svelte.ts';
+import { appUpdate } from '#lib/state/app-update.svelte.ts';
+import { isStale } from '../../routes/sources/source-words.ts';
 import {
-  checkAppUpdate,
   checkoutRepoRef,
   checkUpstreamUpdates,
   fetchAllRepos,
+  getLastDeployRun,
   getReposOverview,
   lockAllAtCurrent,
   restartToUpdate,
@@ -19,7 +21,7 @@ import {
   syncHomebrewTo5eDate,
   syncUtilsTo5e,
   unlockAllRepos,
-  type AppUpdateStatus,
+  type LastDeployRun,
   type ReposOverview,
   type RepoStatus,
   type RepoUpdateMode,
@@ -40,7 +42,11 @@ export class SourcesPage {
   desktop = $state(false);
   overview = $state<ReposOverview | null>(null);
   upstream = $state<UpstreamCheckReport | null>(null);
-  appUpdate = $state<AppUpdateStatus | null>(null);
+  /** The last publish, for the version the live site is on. */
+  published = $state<LastDeployRun | null>(null);
+  checkError = $state<string | null>(null);
+  // The sidebar's loop owns the check: in the desktop app it also downloads.
+  readonly appUpdate = $derived(appUpdate.status);
   loadError = $state<string | null>(null);
   busy = $state<string | null>(null);
   refreshing = $state(false);
@@ -123,23 +129,16 @@ export class SourcesPage {
   fetchAll = (): Promise<void> =>
     this.act('Fetch all', fetchAllRepos, 'Fetched all remotes.');
 
-  checkUpstream = async (fetch = true): Promise<void> => {
-    this.busy = 'Check for upstream updates';
-    this.banner = null;
+  // Fetch tags first so the overview's versions and the report agree.
+  checkNow = async (): Promise<void> => {
+    this.busy = 'Check for updates';
+    this.checkError = null;
+    this.generation++;
     try {
-      const [report, update] = await Promise.all([
-        checkUpstreamUpdates(fetch),
-        checkAppUpdate().catch(() => null),
-      ]);
-      this.upstream = remember(UPSTREAM_KEY, report);
-      if (update) this.appUpdate = update;
-      // Refresh repo behind-counts after fetching upstream.
-      if (fetch) void this.loadOverview();
+      this.setOverview(await fetchAllRepos());
+      this.upstream = remember(UPSTREAM_KEY, await checkUpstreamUpdates(false));
     } catch (err) {
-      this.banner = {
-        tone: 'error',
-        text: `Upstream check failed: ${errorText(err)}`,
-      };
+      this.checkError = errorText(err);
     } finally {
       this.busy = null;
     }
@@ -188,6 +187,16 @@ export class SourcesPage {
       }),
     );
   };
+
+  setMode = (repo: RepoStatus, mode: RepoUpdateMode): Promise<void> =>
+    this.act(`Set ${repo.label} to ${mode}`, () =>
+      setRepoLock({
+        repoId: repo.id,
+        locked: mode === 'pinned',
+        pinCurrent: mode === 'pinned',
+        mode,
+      }),
+    );
 
   lockAll = (): Promise<void> =>
     this.act(
@@ -275,6 +284,10 @@ export class SourcesPage {
     const rememberedUpstream = peek<UpstreamCheckReport>(UPSTREAM_KEY);
     if (rememberedUpstream) this.upstream = rememberedUpstream;
     void this.loadOverview();
+    getLastDeployRun()
+      .then((run) => (this.published = run))
+      .catch(() => (this.published = null));
+    if (isStale(this.upstream, Date.now() / 1000)) void this.checkNow();
   }
 
   mount = (): (() => void) =>
