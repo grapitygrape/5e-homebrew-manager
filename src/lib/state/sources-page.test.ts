@@ -49,6 +49,16 @@ describe('SourcesPage', () => {
     expect(api.checkUpstreamUpdates).toHaveBeenCalledWith(false);
   });
 
+  it('draws the table before the slow check lands', async () => {
+    remember('repos-overview', null);
+    remember('upstream-check', null);
+    api.fetchAllRepos.mockReturnValue(new Promise(() => {}));
+    const page = new SourcesPage();
+    page.mount();
+    await vi.waitFor(() => expect(api.fetchAllRepos).toHaveBeenCalled());
+    await vi.waitFor(() => expect(page.overview).not.toBeNull());
+  });
+
   it('skips the check when the last one is fresh', async () => {
     remember('upstream-check', report(nowSeconds() - 60));
     const page = new SourcesPage();
