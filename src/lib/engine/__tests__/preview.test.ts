@@ -1,6 +1,6 @@
 /** Tests for engine/preview.ts — which entities get 5etools-rebuild's outputs. */
 import { describe, it, expect } from 'vitest';
-import { richPreview } from '../preview.ts';
+import { entryPreview, richPreview } from '../preview.ts';
 
 const zap = {
   name: 'Zap',
@@ -218,5 +218,27 @@ describe('richPreview, types past spells', () => {
     expect(p?.text).toContain('You glow.');
     // A race the file doesn't hold: the old sheet.
     expect(richPreview('subrace', doc.subrace[0])).toBeNull();
+  });
+});
+
+describe('entryPreview', () => {
+  it('prints a bare entry every way an entity prints', () => {
+    // Alert (XPHB), its first benefit.
+    const p = entryPreview({
+      type: 'entries',
+      name: 'Initiative Proficiency',
+      entries: ['When you roll {@variantrule Initiative|XPHB}, add it.'],
+    });
+    expect(p?.type).toBe('entry');
+    expect(p?.html).toMatch(/^<div class="entries-card">/);
+    expect(p?.markdown).toMatch(/^### Initiative Proficiency/);
+    expect(p?.text).toMatch(/^Initiative Proficiency\n/);
+    expect(p?.embed.title).toBe('Initiative Proficiency');
+    expect(p?.embedLength).toBeGreaterThan(0);
+  });
+
+  it('gives null for nothing to print', () => {
+    expect(entryPreview(null)).toBeNull();
+    expect(entryPreview(3)).toBeNull();
   });
 });

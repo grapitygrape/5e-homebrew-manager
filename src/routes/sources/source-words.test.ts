@@ -112,15 +112,12 @@ describe('nextPrepareLines', () => {
     );
   });
 
-  it('warns that 5e loses hand edits, and no other repo does', () => {
-    const dirty = { dirtyFiles: ['a.js', 'b.js'] };
-    expect(nextPrepareLines(repo(dirty))).toContainEqual({
-      text: 'throws away 2 files edited by hand',
-      tone: 'warn',
-    });
-    expect(
-      nextPrepareLines(repo({ ...dirty, id: '5e-homebrew' })),
-    ).toHaveLength(1);
+  // A prepared 5e checkout is full of applied customizations; Prepare
+  // re-applies them, so changed files aren't news.
+  it("doesn't warn about 5e's changed files", () => {
+    expect(nextPrepareLines(repo({ dirtyFiles: ['a.js', 'b.js'] }))).toEqual([
+      { text: 'stays on —', tone: 'plain' },
+    ]);
   });
 });
 

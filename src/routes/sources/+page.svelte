@@ -33,8 +33,7 @@
   <ViewHeader>
     <h1>Source Data</h1>
     <p>
-      Where your site's content comes from. Nothing here touches the live site:
-      Prepare builds it, Publish makes it live.
+      This is what data you're looking at. <strong>Prepare</strong> updates your site to preview here only. Then <strong>Deploy</strong> to publish your changes to the live site, if you even use one.
     </p>
   </ViewHeader>
 

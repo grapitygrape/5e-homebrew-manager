@@ -5,26 +5,22 @@
   port of the site's copyApplier), so "load it into the site and squint" is no
   longer the debugging loop.
 
-  Views: Result (final JSON), Rendered (client-side via engine.translateEntity),
+  Views: Result (final JSON), Rendered (EntityPreview, every output),
   and What happened (the trace: failed mods first, then mods, dropped/deleted
   props, inherited props). Versions list below, each expandable.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
   import type {
     CopyTrace,
     CopyChainLink,
     TraceStep,
   } from '#lib/engine/merge/index.ts';
   import { resolveEntity } from '#lib/api/index.ts';
-  import { renderEntityPreview } from '#lib/validate-json.ts';
-  import {
-    loadPreviewData,
-    previewData,
-  } from '#lib/state/preview-data.svelte.ts';
+  import type { Edition } from '#lib/engine/preview.ts';
   import { errorText } from '#lib/util.ts';
   import StatusText from '#lib/ui/StatusText.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
+  import EntityPreview from '#lib/components/preview/EntityPreview.svelte';
 
   let {
     type,
@@ -52,8 +48,6 @@
   let view = $state<'json' | 'rendered' | 'trace'>('trace');
   let seq = 0;
 
-  onMount(() => void loadPreviewData());
-
   $effect(() => {
     const request = { type, entityIdx, doc, file };
     const mine = ++seq;
@@ -73,17 +67,9 @@
     })();
   });
 
-  // Rendered view translates purely client-side when active.
-  const html = $derived.by(() => {
-    if (view !== 'rendered' || !result) return '';
-    try {
-      return renderEntityPreview(type, result.resolved, undefined, {
-        doc,
-        itemData: previewData.items,
-      });
-    } catch {
-      return '';
-    }
+  const edition = $derived.by((): Edition | undefined => {
+    const e = (doc._meta as { edition?: unknown } | undefined)?.edition;
+    return e === 'one' || e === 'classic' ? e : undefined;
   });
 
   const groups = $derived.by(() => {
@@ -195,9 +181,7 @@
         <pre>{pretty(result.resolved)}</pre>
       {:else}
         <div class="preview">
-          {#if html}{@html html}{:else}<span class="note"
-              >No preview available.</span
-            >{/if}
+          <EntityPreview {type} entity={result.resolved} {edition} {doc} />
         </div>
       {/if}
     {/if}
