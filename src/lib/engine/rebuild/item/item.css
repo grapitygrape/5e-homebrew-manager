@@ -1,0 +1,38 @@
+/* Generated copy of 5etools-rebuild src/item/item.css. Edit it there and re-sync (SYNCED.json says how). */
+/*
+ * src/item/item.css — what only an item card prints, over the shared look
+ * in src/core/print/card.css (load that first): the type and rarity lines,
+ * cost and stats, and the rule the site sets above the item's text.
+ *
+ * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ */
+@layer rebuild {
+  :where(.item-card) {
+    /* ── Item - Header ───────────────────────────────────────────────────── */
+    .item-type {
+      font-style: italic;
+    }
+
+    :is(.item-tier, .item-subtype) {
+      color: var(--_card-muted);
+      font-style: italic;
+    }
+
+    /* ── Item - Cost and stats ───────────────────────────────────────────── */
+    .item-price-note {
+      color: var(--_card-muted);
+      font-size: 0.875em;
+    }
+
+    /* Cost, then damage and properties close under it. */
+    .item-cost + .item-stats {
+      margin-block-start: 0.125rem;
+    }
+
+    /* ── Item - Body ─────────────────────────────────────────────────────── */
+    .item-body {
+      padding-block-start: 0.5rem;
+      border-block-start: 0.0625rem solid var(--_card-rule);
+    }
+  }
+}

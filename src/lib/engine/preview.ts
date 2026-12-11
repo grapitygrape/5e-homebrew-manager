@@ -116,7 +116,8 @@ export type PreviewStyle = SpellStyle;
 export interface RichPreview {
   /** The brew array it was rendered as ("spell", "magicvariant", …). */
   type: string;
-  /** The card: our own markup, styled by rebuild/spell/spell.css. Its
+  /** The card: our own markup, styled by rebuild/core/print/card.css and
+   * its type's stylesheet. Its
    * references link to site paths relative to the site's root
    * ("spells.html#fireball_xphb"), for the caller to open. */
   html: string;
