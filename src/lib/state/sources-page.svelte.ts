@@ -228,11 +228,14 @@ export class SourcesPage {
     if (remembered) this.setOverview(remembered);
     const rememberedUpstream = peek<UpstreamCheckReport>(UPSTREAM_KEY);
     if (rememberedUpstream) this.upstream = rememberedUpstream;
-    void this.loadOverview();
     getLastDeployRun()
       .then((run) => (this.published = run))
       .catch(() => (this.published = null));
-    if (isStale(this.upstream, Date.now() / 1000)) void this.checkNow();
+    // After the local read: checkNow's newer generation would drop it, and
+    // the table should draw before the slow fetch lands.
+    void this.loadOverview().then(() => {
+      if (isStale(this.upstream, Date.now() / 1000)) void this.checkNow();
+    });
   }
 
   mount = (): (() => void) =>
