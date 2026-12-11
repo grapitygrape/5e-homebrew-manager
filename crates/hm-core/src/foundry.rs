@@ -51,6 +51,7 @@ const PING_TIMEOUT_SECS: u64 = 5;
 const REFUSED_TTL_MS: u64 = 10 * 60 * 1000;
 const DISCONNECTED: &str = "The Foundry bridge disconnected mid-check.";
 const GONE: &str = "That Foundry world is no longer connected.";
+const TURNED_OFF: &str = "Foundry integration is turned off in the Homebrew Manager (Settings → Foundry installs).";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -165,6 +166,10 @@ pub async fn ask(client_id: &str, query: Value) -> Result<Value, String> {
 
 /// Push one event to a world and wait for the BridgeResult carrying its requestId.
 async fn request(client_id: &str, event: &str, mut payload: Value, timeout_secs: u64) -> Result<Value, String> {
+  if !foundry_enabled() {
+    drop_all_clients();
+    return Err(TURNED_OFF.to_string());
+  }
   let request_id = new_id();
   let Some(map) = payload.as_object_mut() else {
     return Err("A Foundry request must be a JSON object.".to_string());
@@ -207,6 +212,28 @@ fn deliver(request_id: &str, result: Value) -> bool {
     Some(p) => p.tx.send(Ok(result)).is_ok(),
     None => false,
   }
+}
+
+// --- on or off ------------------------------------------------------------------
+
+/// Settings → Foundry: `app.foundryEnabled`, on unless stored as false.
+fn stored_foundry_enabled(raw: &serde_json::Map<String, Value>) -> bool {
+  raw
+    .get("app")
+    .and_then(|app| app.get("foundryEnabled"))
+    .and_then(Value::as_bool)
+    .unwrap_or(true)
+}
+
+pub(crate) fn foundry_enabled() -> bool {
+  stored_foundry_enabled(&read_raw_config())
+}
+
+/// Integration was turned off: end every world's stream and fail its waits.
+fn drop_all_clients() {
+  let mut b = bridge();
+  b.clients.clear();
+  b.pending.clear();
 }
 
 // --- allowed origins ------------------------------------------------------------
@@ -382,6 +409,16 @@ fn check_bridge_token(req: &Request) -> bool {
 async fn cors(req: Request, next: Next) -> Response {
   let origin = header_string(req.headers(), header::ORIGIN);
   let same_origin = is_same_origin(req.headers());
+
+  // Off turns every world away, listed or not, and isn't noted as a refusal:
+  // there's nothing to Allow.
+  if !same_origin && !foundry_enabled() {
+    let mut res = message(StatusCode::FORBIDDEN, TURNED_OFF);
+    if let Some(o) = &origin {
+      res.headers_mut().extend(cors_headers(o));
+    }
+    return res;
+  }
   let allowed = same_origin || origin.as_ref().is_some_and(|o| allowed_origins().contains(o));
 
   if req.method() == Method::OPTIONS {
@@ -495,10 +532,15 @@ async fn state(body: Bytes) -> Response {
 }
 
 fn status_json() -> Value {
+  let enabled = foundry_enabled();
+  if !enabled {
+    drop_all_clients();
+  }
   let allowed = foundry_urls();
   let clients = list_clients();
   let pending = bridge().pending.len();
   json!({
+    "enabled": enabled,
     "connected": !clients.is_empty(),
     "stats": { "clients": clients.len(), "pending": pending },
     "clients": clients,
@@ -583,6 +625,10 @@ fn send_client(clients: &[ClientInfo]) -> Option<&ClientInfo> {
 /// What the site browser needs to enable its send buttons. `connected` without
 /// `canSend` means the world's module is too old.
 pub fn send_status() -> Value {
+  if !foundry_enabled() {
+    drop_all_clients();
+    return json!({ "connected": false, "canSend": false, "world": null, "disabled": true });
+  }
   let clients = list_clients();
   let target = send_client(&clients);
   json!({
@@ -687,6 +733,15 @@ mod tests {
     let old = json!({ "app": { "foundryUrls": ["http://localhost:30000/game"] } });
     assert_eq!(stored_foundry_urls(old.as_object().unwrap()), Some(vec!["http://localhost:30000/game".to_string()]));
     assert_eq!(stored_foundry_urls(json!({ "app": {} }).as_object().unwrap()), None);
+  }
+
+  #[test]
+  fn foundry_is_on_unless_stored_off() {
+    let read = |v: Value| stored_foundry_enabled(v.as_object().unwrap());
+    assert!(read(json!({})));
+    assert!(read(json!({ "app": {} })));
+    assert!(read(json!({ "app": { "foundryEnabled": true } })));
+    assert!(!read(json!({ "app": { "foundryEnabled": false } })));
   }
 
   /// One test for the whole round trip, since HBM_CONFIG_PATH is process-wide.
@@ -824,6 +879,38 @@ mod tests {
       tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(list_clients().is_empty());
+
+    // Turned off: a connected world's stream ends, and a listed origin is
+    // turned away without being noted as refused.
+    let mut connected = http
+      .get(format!("{base}/api/foundry/stream?world=Off%20World&features=send"))
+      .header("origin", "http://localhost:30000")
+      .send()
+      .await
+      .unwrap();
+    connected.chunk().await.unwrap().unwrap();
+    assert_eq!(send_status()["canSend"], true);
+    std::fs::write(
+      &config,
+      r#"{"app":{"foundryEnabled":false,"foundryUrls":["http://localhost:30000/game"]}}"#,
+    )
+    .unwrap();
+    assert_eq!(send_status(), json!({ "connected": false, "canSend": false, "world": null, "disabled": true }));
+    assert!(connected.chunk().await.unwrap().is_none());
+    let off = http
+      .get(format!("{base}/api/foundry/status"))
+      .header("origin", "http://localhost:30000")
+      .send()
+      .await
+      .unwrap();
+    assert_eq!(off.status(), StatusCode::FORBIDDEN);
+    assert!(off.text().await.unwrap().contains("turned off"));
+    assert_eq!(status_json()["enabled"], false);
+    assert!(!status_json()["refused"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .any(|r| r["origin"] == "http://localhost:30000"));
     let _ = std::fs::remove_dir_all(&dir);
   }
 }

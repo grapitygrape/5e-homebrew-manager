@@ -176,11 +176,17 @@ export function settingsFromFields(
     partnered: parseSourceInput(field('partnered')),
   };
   if (!isContainerEnv()) cfg.homebrew = parseSourceInput(field('homebrew'));
+  const foundryEnabled = fields.foundryEnabled !== undefined;
   const app: AppSettings = {
     toolsUrl: trimBaseUrl(field('toolsUrl')),
-    // A checkbox: present ("on") when ticked, absent when not.
+    // Checkboxes: present ("on") when ticked, absent when not.
     siteLocalOnly: fields.siteLocalOnly !== undefined,
-    foundryInstalls: installsFromFields(fields),
+    foundryEnabled,
+    // With Foundry off the form hides the installs, so keep the saved ones
+    // for when it's turned back on.
+    foundryInstalls: foundryEnabled
+      ? installsFromFields(fields)
+      : current.foundryInstalls,
     siteDeployFolders: asList(fields.siteDeployFolders),
     homebrewDeployFolders: asList(fields.homebrewDeployFolders),
     // The Shop view is retired, so its fields are no longer on the form; keep
@@ -204,6 +210,20 @@ export async function saveSettings(
   resetDataSource();
   return { status: await buildStatus(provider.effectiveConfig()) };
 }
+
+/** Turn Foundry integration on or off without touching the rest of Settings. */
+export async function setFoundryEnabled(on: boolean): Promise<boolean> {
+  const provider = configProvider();
+  await provider.save(
+    {},
+    { ...provider.effectiveAppSettings(), foundryEnabled: on },
+  );
+  return provider.effectiveAppSettings().foundryEnabled;
+}
+
+/** Whether Foundry integration is on, without the Settings view's folder checks. */
+export const foundryEnabled = (): boolean =>
+  configProvider().effectiveAppSettings().foundryEnabled;
 
 /**
  * Add a refused Foundry origin to Settings → Foundry installs, as an install
