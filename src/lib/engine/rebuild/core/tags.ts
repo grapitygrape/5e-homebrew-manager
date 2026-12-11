@@ -33,6 +33,7 @@ import {
   type RefNode,
   type StyleNode,
 } from './doc.ts';
+import { toTitleCase } from './case.ts';
 import { LINK_TAGS, type LinkTagDef } from './tag-registry.ts';
 
 // --- reading tags into nodes -------------------------------------------------
@@ -51,6 +52,40 @@ export function parseInline(str: unknown): Inline[] {
       const inner = space < 0 ? '' : body.slice(space + 1);
       out.push(...tagNodes(tag, splitByPipe(inner)));
     } else out.push(text(seg));
+  }
+  return out;
+}
+
+/** The tags in a string (nested ones too) that upstream's renderer throws
+ * on, as written. We render them anyway (parseInline never throws); the
+ * audit lists them (src/core/audit.ts `tag-upstream-throws`). So far one
+ * case: a `{@filter}` filter part without "=" (Renderer.getFilterSubhashes
+ * reads its missing value), unless it's a box flag ("fb…") or "hash" or
+ * "preserve", which upstream reads before the value. */
+export function tagsUpstreamThrowsOn(str: string): string[] {
+  const out: string[] = [];
+  for (const seg of splitByTags(str)) {
+    if (!seg.startsWith('{@') || !seg.endsWith('}')) continue;
+    const body = seg.slice(2, -1);
+    const space = body.search(/\s/);
+    const tag = space < 0 ? body : body.slice(0, space);
+    const inner = space < 0 ? '' : body.slice(space + 1);
+    if (
+      tag === 'filter' &&
+      splitByPipe(inner)
+        .slice(2)
+        .some((f) => {
+          const name = f.split('=')[0].trim();
+          return (
+            !f.includes('=') &&
+            !name.startsWith('fb') &&
+            name !== 'hash' &&
+            name !== 'preserve'
+          );
+        })
+    )
+      out.push(seg);
+    out.push(...tagsUpstreamThrowsOn(inner));
   }
   return out;
 }
@@ -167,7 +202,11 @@ function tagNodes(tag: string, parts: string[]): Inline[] {
     case 'damage':
     case 'autodice':
       return [
-        { kind: 'dice', roll: first, children: parseInline(parts[1] || first) },
+        {
+          kind: 'dice',
+          roll: first,
+          children: parseInline(diceDisplay(first, parts[1], true)),
+        },
       ];
     case 'scaledice':
     case 'scaledamage': {
@@ -177,33 +216,38 @@ function tagNodes(tag: string, parts: string[]): Inline[] {
     }
     case 'hit':
     case 'd20':
-      return [text(signedNumber(first))];
     case 'initiative':
-      return orParse(parts[1], signedNumber(first));
+      return parseInline(diceDisplay(first, parts[1]) || d20Mod(first));
+    case 'cite':
+      // {@cite name|source|display}: a citation, shown by its display text.
+      return parseInline(parts[2] || first);
     case 'dc':
       return [text('DC '), ...parseInline(first)];
     case 'chance':
-      return orParse(parts[1], `${first} percent`);
-    case 'recharge':
-      return [text(rechargeLabel(first))];
+      return orParse(diceDisplay(first, parts[1]), `${first} percent`);
+    case 'recharge': {
+      // The "m" flag drops the brackets, for a name that has its own.
+      const label = rechargeLabel(first);
+      return [text(parts[1]?.includes('m') ? label.slice(1, -1) : label)];
+    }
     case 'coinflip':
       return orParse(first, 'flip a coin');
     case 'ability':
       return orParse(parts[1], abilityScore(first));
     case 'savingThrow':
     case 'skillCheck':
-      return orParse(parts[1], signedTail(first));
+      return parseInline(parts[1] || checkBonus(tag, first));
 
     // --- statblock shorthands (2014 + 2024) ----------------------------------
     case 'atk':
-      return [em(attackLabel(first))];
     case 'atkr':
-      return [em(attackRollLabel(first))];
+      return [em(attackTagToFull(first, tag === 'atkr'))];
     case 'h':
       return [em('Hit:'), text(' ')];
     case 'm':
-    case 'hom':
       return [em('Miss:'), text(' ')];
+    case 'hom':
+      return [em('Hit or Miss:'), text(' ')];
     case 'hitYourSpellAttack':
       return orParse(first, 'your spell attack modifier');
     case 'dcYourSpellSave':
@@ -211,7 +255,10 @@ function tagNodes(tag: string, parts: string[]): Inline[] {
     case 'actSave':
       return [em(`${abilityName(first)} Saving Throw:`)];
     case 'actSaveFail':
-      return [em(`Failure${first ? ` (${first})` : ''}:`)];
+      // {@actSaveFail 2}: "Second Failure:".
+      return [
+        em(`${first ? `${toTitleCase(ordinalWord(first))} ` : ''}Failure:`),
+      ];
     case 'actSaveFailBy':
       return [em(`Failure by ${first} or More:`)];
     case 'actSaveSuccess':
@@ -221,7 +268,8 @@ function tagNodes(tag: string, parts: string[]): Inline[] {
     case 'actTrigger':
       return [em('Trigger:')];
     case 'actResponse':
-      return [em(`Response${first ? ` (${first})` : ''}:`)];
+      // {@actResponse d}: a dash, for a save that follows.
+      return [em(`Response${first.includes('d') ? '\u2014' : ':'}`)];
 
     // --- external links ------------------------------------------------------
     case 'link': {
@@ -230,6 +278,9 @@ function tagNodes(tag: string, parts: string[]): Inline[] {
         ? [{ kind: 'link', href: url, children: parseInline(first) }]
         : parseInline(first);
     }
+    case 'homebrew':
+      // The new text; "[...]" marks text the homebrew removed.
+      return parseInline(first || '[...]');
     case 'unit':
       return parts[1]
         ? [...parseInline(first), text(` ${parts[1]}`)]
@@ -260,38 +311,102 @@ function refNode(tag: string, def: LinkTagDef, parts: string[]): RefNode {
   };
 }
 
-function attackLabel(kind: string): string {
-  switch (kind) {
-    case 'mw':
-      return 'Melee Weapon Attack:';
-    case 'rw':
-      return 'Ranged Weapon Attack:';
-    case 'ms':
-      return 'Melee Spell Attack:';
-    case 'rs':
-      return 'Ranged Spell Attack:';
-    case 'mw,rw':
-    case 'm,r':
-      return 'Melee or Ranged Weapon Attack:';
-    case 'ms,rs':
-      return 'Melee or Ranged Spell Attack:';
-    default:
-      return 'Attack:';
-  }
+/** Upstream's Renderer.attackTagToFull: "mw,rw" → "Melee or Ranged Weapon
+ * Attack:", a letter shared with a later group shown only there; with
+ * `isRoll` ({@atkr}), "… Attack Roll:". */
+function attackTagToFull(tags: string, isRoll: boolean): string {
+  const groups = tags
+    .toLowerCase()
+    .split(',')
+    .map((g) => g.trim())
+    .filter(Boolean)
+    .map((g) => [...g]);
+  const seen = new Set(groups.at(-1));
+  for (let i = groups.length - 2; i >= 0; i--)
+    groups[i] = groups[i].filter((c) => !seen.has(c) && !!seen.add(c));
+  const part = (g: string[]) => {
+    const type = g.includes('m')
+      ? 'Melee '
+      : g.includes('r')
+        ? 'Ranged '
+        : g.includes('g')
+          ? 'Magical '
+          : g.includes('a')
+            ? 'Area '
+            : '';
+    const method = g.includes('w')
+      ? 'Weapon '
+      : g.includes('s')
+        ? 'Spell '
+        : g.includes('p')
+          ? 'Power '
+          : '';
+    return type + method;
+  };
+  // "Melee  or Ranged": upstream's double space, which HTML collapses.
+  const label = `${groups.map(part).join(' or ')}Attack${isRoll ? ' Roll' : ''}:`;
+  return label.replace(/ {2,}/g, ' ');
 }
 
-/** 2024-style attack rolls: {@atkr m}, {@atkr r}, {@atkr m,r}. */
-function attackRollLabel(kind: string): string {
-  switch (kind) {
-    case 'm':
-      return 'Melee Attack Roll:';
-    case 'r':
-      return 'Ranged Attack Roll:';
-    case 'm,r':
-      return 'Melee or Ranged Attack Roll:';
-    default:
-      return 'Attack Roll:';
-  }
+/** What a dice-family tag shows (upstream's Renderer.utils.getTagEntry):
+ * its display text, else (with `isDice`) its roll, summon levels in words;
+ * dice also show ";" as "/" and a prompt as "(𝑛)". */
+function diceDisplay(
+  roll: string,
+  display: string | undefined,
+  isDice = false,
+): string {
+  let out = display || undefined;
+  for (const [variable, words] of [
+    ['summonSpellLevel', "the spell's level"],
+    ['summonClassLevel', 'your class level'],
+  ])
+    if ((out ?? roll).includes(variable))
+      out = (out ?? roll).replaceAll(variable, words);
+  if (!isDice) return out ?? '';
+  if (!out && roll.includes(';')) out = roll.replace(/;/g, '/');
+  if ((out ?? roll).includes('#$'))
+    out = (out ?? roll).replace(/#\$prompt_number[^$]*\$#/g, '(𝑛)');
+  return out || roll;
+}
+
+/** A d20 tag's modifier: "{@hit 5}" → "+5", "{@hit -1}" → "-1". */
+function d20Mod(raw: string): string {
+  const n = Number(raw);
+  if (!Number.isNaN(n)) return `${n >= 0 ? '+' : ''}${n}`;
+  return /^\s+[-+]/.test(raw) ? raw : `+${raw}`;
+}
+
+/** Upstream's Parser.numberToText in its ordinal form: "2" → "second",
+ * "21" → "twenty-first". */
+function ordinalWord(raw: string): string {
+  const n = Math.abs(Number(raw));
+  if (!Number.isInteger(n) || n >= 100) return raw;
+  const ones =
+    'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(
+      ' ',
+    );
+  const tens = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(
+    ' ',
+  );
+  const ordinal = (word: string, k: number) =>
+    k === 1
+      ? 'first'
+      : k === 2
+        ? 'second'
+        : k === 3
+          ? 'third'
+          : word.endsWith('y')
+            ? `${word.slice(0, -1)}ieth`
+            : word.endsWith('ve')
+              ? `${word.slice(0, -2)}fth`
+              : `${word}th`;
+  const sign = Number(raw) < 0 ? 'negative ' : '';
+  if (n < 20) return sign + ordinal(ones[n], n);
+  const ten = tens[Math.floor(n / 10) - 2];
+  return n % 10
+    ? `${sign}${ten}-${ordinal(ones[n % 10], n % 10)}`
+    : sign + ordinal(ten, n);
 }
 
 const ABILITY_NAMES: Record<string, string> = {
@@ -314,16 +429,14 @@ function abilityScore(raw: string): string {
   return `${score} (${mod >= 0 ? '+' : ''}${mod})`;
 }
 
-/** "{@savingThrow str 5}" → "+5" (renders the trailing bonus, signed). */
-function signedTail(raw: string): string {
-  const m = /(-?\d+)\s*$/.exec(raw);
-  return m ? signedNumber(m[1]) : raw;
-}
-
-function signedNumber(raw: string): string {
-  const n = parseInt(raw, 10);
-  if (Number.isNaN(n)) return raw;
-  return n >= 0 ? `+${n}` : `${n}`;
+/** What {@savingThrow str 5} and {@skillCheck perception 5} show: "+5".
+ * A bonus that isn't a number shows as written ("+0 plus PB × 2"); a
+ * skill check's "#$…$#" prompt gets a "+". */
+function checkBonus(tag: string, raw: string): string {
+  const bonus = raw.split(' ').filter(Boolean).slice(1).join(' ');
+  const n = Number(bonus);
+  if (!Number.isNaN(n)) return `${n >= 0 ? '+' : '-'}${Math.abs(n)}`;
+  return tag === 'skillCheck' && bonus.startsWith('#$') ? `+${bonus}` : bonus;
 }
 
 /** "{@recharge}" → "(Recharge 6)"; "{@recharge 5}" → "(Recharge 5–6)". */

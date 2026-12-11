@@ -92,9 +92,19 @@
       {/if}
     </p>
     {#if shown}
-      <EntityPreview type={node.type} entity={shown} {edition} />
+      <EntityPreview
+        type={node.type}
+        entity={shown}
+        {edition}
+        doc={ctl.docRecord ?? undefined}
+      />
     {:else if resolveError}
-      <EntityPreview type={node.type} entity={node.entity} {edition} />
+      <EntityPreview
+        type={node.type}
+        entity={node.entity}
+        {edition}
+        doc={ctl.docRecord ?? undefined}
+      />
     {:else}
       <EmptyState>Resolving {entityLabel(node)}…</EmptyState>
     {/if}

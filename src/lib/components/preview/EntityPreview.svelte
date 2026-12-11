@@ -2,9 +2,10 @@
   EntityPreview — one entity as the site, Obsidian, Discord or a plain-text
   paste would show it, with a Copy button for whichever is showing.
 
-  Spells come from 5etools-rebuild (engine/preview.ts) and get every output;
-  other types show engine/render's sheet alone. The chosen output and spell
-  style are shared by every preview (state/preview-prefs.svelte.ts).
+  Types 5etools-rebuild renders (engine/preview.ts: spells, items,
+  creatures, classes, feats and more) get every output; other types show
+  engine/render's sheet alone. The chosen output and style are shared by
+  every preview (state/preview-prefs.svelte.ts).
 -->
 <script lang="ts">
   import '../../engine/rebuild/spell/spell.css';
@@ -15,6 +16,10 @@
   import { copyRich, copyText } from '#lib/clipboard.ts';
   import { openSiteBrowser } from '#lib/api/index.ts';
   import { loadSiteLinks, siteLinks } from '#lib/state/site-links.svelte.ts';
+  import {
+    loadPreviewData,
+    previewData,
+  } from '#lib/state/preview-data.svelte.ts';
   import { errorText, escapeHtml } from '#lib/util.ts';
   import {
     previewPrefs,
@@ -28,14 +33,18 @@
     entity,
     entityType,
     edition,
+    doc,
   }: {
     /** The brew file's array key ("spell", "magicvariant", …). */
     type: string;
     entity: unknown;
-    /** The renderer key when it differs from `type`. */
+    /** engine/render's key when it differs from `type`. */
     entityType?: string;
     /** The file's `_meta.edition`. */
     edition?: Edition;
+    /** The whole file, when there is one: classes take their features
+     * from it, subraces their race. */
+    doc?: Record<string, unknown>;
   } = $props();
 
   const FORMATS: { id: PreviewFormat; label: string; copies: string }[] = [
@@ -54,14 +63,19 @@
   ];
 
   const rich = $derived(
-    richPreview(entityType ?? type, entity, {
+    richPreview(type, entity, {
       style: previewPrefs.style,
       edition,
       siteBase: siteLinks.publicBase,
+      doc,
+      itemData: previewData.items,
     }),
   );
 
-  onMount(() => void loadSiteLinks());
+  onMount(() => {
+    void loadSiteLinks();
+    void loadPreviewData();
+  });
 
   // The card links to site paths ("spells.html#…"); open them on the local
   // preview site, which has this homebrew loaded, not inside the manager.
@@ -135,7 +149,7 @@
       <div
         class="entity-preview-switch"
         role="radiogroup"
-        aria-label="Spell style"
+        aria-label="Style"
         title="Upstream's two display styles: 2024 wording (its default) or 2014"
       >
         {#each [['one', '2024'], ['classic', '2014']] as const as [id, label] (id)}
