@@ -81,7 +81,11 @@ describe('mergeReply', () => {
       spell: [{ name: 'Beta Ray', source: 'MeBrew' }],
     });
     const merged = mergeReply(BREW, reply);
-    expect(merged.first).toEqual({ prop: 'spell', name: 'Beta Ray' });
+    expect(merged.first).toEqual({
+      prop: 'spell',
+      name: 'Beta Ray',
+      source: 'MeBrew',
+    });
     expect(merged.note.ok).toBe(true);
     expect(merged.note.text).toBe('Added 1 entry.');
     const inserted = merged.changes.map((c) => c.insert).join('');
