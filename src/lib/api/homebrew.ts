@@ -7,6 +7,12 @@
 import { fetchOk, getJson, postJson, putJson, rpc } from './transport';
 import { getDataSource } from '#lib/services/datasource.ts';
 import {
+  listDrafts,
+  renameDraftRecords,
+  writeDraft,
+} from '#lib/services/drafts-service.ts';
+import type { Draft, DraftRecord, DraftRename } from '#lib/engine/drafts.ts';
+import {
   validateDocument,
   type DocumentValidation,
 } from '#lib/services/validate-service.ts';
@@ -145,6 +151,46 @@ export const homebrewRepoFolder = (file: string): Promise<string | null> =>
     async () =>
       (await getJson<{ folder: string | null }>(`${fileUrl(file)}/repo`))
         .folder,
+  );
+
+/** The prose drafts kept for a brew, newest first. */
+export const listBrewDrafts = (file: string): Promise<Draft[]> =>
+  rpc(
+    () => listDrafts(file),
+    async () =>
+      (await getJson<{ drafts: Draft[] }>(`${fileUrl(file)}/drafts`)).drafts,
+  );
+
+/** Keep one conversion's prose; returns the draft's file name. */
+export const saveBrewDraft = (
+  file: string,
+  records: DraftRecord[],
+  prose: string,
+): Promise<string> =>
+  rpc(
+    () => writeDraft(file, records, prose),
+    async () =>
+      (
+        await postJson<{ file: string }>(`${fileUrl(file)}/drafts`, {
+          records,
+          prose,
+        })
+      ).file,
+  );
+
+/** Update renamed records in a brew's drafts; returns files rewritten. */
+export const renameBrewDrafts = (
+  file: string,
+  renames: DraftRename[],
+): Promise<number> =>
+  rpc(
+    () => renameDraftRecords(file, renames),
+    async () =>
+      (
+        await putJson<{ rewritten: number }>(`${fileUrl(file)}/drafts`, {
+          renames,
+        })
+      ).rewritten,
   );
 
 export const scanHomebrewFile =(file: string): Promise<HomebrewScan> =>

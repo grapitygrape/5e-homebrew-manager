@@ -90,7 +90,9 @@ describe('mergeIntoBrew', () => {
       brew,
       reply({ spell: [{ name: 'Stone Skin', source: 'MyBrew' }] }),
     );
-    expect(r.added).toEqual([{ prop: 'spell', name: 'Stone Skin' }]);
+    expect(r.added).toEqual([
+      { prop: 'spell', name: 'Stone Skin', source: 'MyBrew' },
+    ]);
     // The compact line survives: the file was spliced, not reserialised.
     expect(r.text).toContain(
       '"classes": {"fromClassList": [{"name": "Wizard", "source": "PHB"}]}',
@@ -108,7 +110,9 @@ describe('mergeIntoBrew', () => {
       brew,
       reply({ spell: [{ name: 'frost step', source: 'MyBrew', level: 2 }] }),
     );
-    expect(r.replaced).toEqual([{ prop: 'spell', name: 'frost step' }]);
+    expect(r.replaced).toEqual([
+      { prop: 'spell', name: 'frost step', source: 'MyBrew' },
+    ]);
     expect(r.added).toEqual([]);
     const spells = JSON.parse(r.text).spell;
     expect(spells).toHaveLength(2);

@@ -25,6 +25,7 @@
   import { ParserController } from '#lib/state/parser-controller.svelte.ts';
   import PasteDialog from '#lib/components/PasteDialog.svelte';
   import HomebrewWizard from '#lib/components/parser/HomebrewWizard.svelte';
+  import ProseCompareDialog from '#lib/components/parser/ProseCompareDialog.svelte';
   import { MERGE_FIELD } from '#lib/components/parser/paste-fields.ts';
   import ParserToolbar from '#lib/components/parser/ParserToolbar.svelte';
   import OutlinePane from '#lib/components/parser/OutlinePane.svelte';
@@ -71,6 +72,8 @@
 
   {#if ctl.dialog === 'wizard'}
     <HomebrewWizard {ctl} />
+  {:else if ctl.dialog === 'prose'}
+    <ProseCompareDialog {ctl} />
   {:else if ctl.dialog === 'merge'}
     <PasteDialog
       title="Merge in JSON"
