@@ -20,7 +20,6 @@
     appUpdate?: AppUpdateStatus | null;
     busy: boolean;
     onRecheck: () => void;
-    onDismiss: () => void;
     onSwitchSupported?: () => void;
     onRestartUpdate?: () => void;
   }
@@ -30,7 +29,6 @@
     appUpdate = null,
     busy,
     onRecheck,
-    onDismiss,
     onSwitchSupported,
     onRestartUpdate,
   }: Props = $props();
@@ -49,25 +47,6 @@
       ? ` (supports 5etools ${appUpdate.supportedTools})`
       : '',
   );
-
-  // True when upstream is newer than the version bundled with this app release.
-  const upstreamPastSupported = $derived.by(() => {
-    const sup = report.supportedSite?.version;
-    const target = report.site.targetVersion;
-    if (!sup || !target) return false;
-    const parse = (s: string) =>
-      s
-        .replace(/^v/, '')
-        .split('.')
-        .map((n) => Number.parseInt(n, 10) || 0);
-    const a = parse(target);
-    const b = parse(sup);
-    const len = Math.max(a.length, b.length);
-    for (let i = 0; i < len; i++) {
-      if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
-    }
-    return false;
-  });
 
   function deltaText(delta: UpstreamRepoDelta): string {
     const cur = delta.currentVersion ? `v${delta.currentVersion}` : 'HEAD';
@@ -96,9 +75,6 @@
     <div class="upstream-actions">
       <Button variant="outlined" disabled={busy} onclick={onRecheck}>
         Re-check
-      </Button>
-      <Button variant="text" disabled={busy} onclick={onDismiss}>
-        Dismiss
       </Button>
     </div>
   </PanelHead>
@@ -165,7 +141,7 @@
           </Button>
         {/if}
       </p>
-    {:else if supportedTag && upstreamPastSupported}
+    {:else if supportedTag && report.upstreamCompatibility === 'ahead'}
       <p class="upstream-support-note">
         <span>
           Upstream 5etools v{report.site.targetVersion} is newer than this app
@@ -224,11 +200,6 @@
         modules.
       </p>
     {/if}
-
-    <p class="upstream-cli-hint">
-      For full guide schema coverage, enum drift, and customizer rebase checks,
-      run <code>npm run upstream:check</code>.
-    </p>
   </div>
 </Panel>
 
@@ -319,8 +290,7 @@
     text-transform: uppercase;
   }
 
-  .upstream-inactive-note,
-  .upstream-cli-hint {
+  .upstream-inactive-note {
     margin: 0;
     color: var(--text-faint);
     font-size: var(--text-xs);
