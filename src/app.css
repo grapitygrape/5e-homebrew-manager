@@ -174,7 +174,11 @@
   --tracking-wide: 0.05em;
   --tracking-caps: 0.06em;
   --sidebar-w: 15.5rem;
-  --sidebar-w-collapsed: 3.75rem;
+  /* Fits a nav icon centred with the expanded padding unchanged, so the
+     icons hold still while the column animates. */
+  --sidebar-w-collapsed: 4rem;
+  --sidebar-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --sidebar-duration: 0.25s;
 }
 
 /* ── mimic-ui Adapter ──────────────────────────────────────────────────────── */
@@ -278,33 +282,21 @@ code {
   display: grid;
   grid-template-columns: var(--sidebar-w, 15.5rem) minmax(0, 1fr);
   min-height: 100vh;
-  transition: grid-template-columns 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: grid-template-columns var(--sidebar-duration) var(--sidebar-ease);
 }
 
 /* Collapse rules live here (not scoped layout CSS) so the icon rail is
    correct on first paint - the boot script in app.html sets the class
-   before Svelte hydrates. */
-html.sidebar-collapsed .sidebar {
-  padding-inline: var(--space-2);
+   before Svelte hydrates. Only the column width changes: nothing inside
+   moves, the rail clips the labels, and they fade out fast on the way in
+   and back in once there's room. */
+.nav-item span {
+  transition: opacity var(--transition-fast) 0.1s;
 }
-html.sidebar-collapsed .nav-item span,
-html.sidebar-collapsed .foot-status {
-  flex: 0 0 0;
-  width: 0;
-  min-width: 0;
+html.sidebar-collapsed .nav-item span {
   opacity: 0;
-  overflow: hidden;
   pointer-events: none;
-}
-html.sidebar-collapsed .nav-item {
-  justify-content: center;
-  gap: 0;
-  padding-inline: var(--hm-space-1-5);
-}
-html.sidebar-collapsed .sidebar-foot {
-  justify-content: center;
-  gap: 0;
-  padding-inline: 0;
+  transition-delay: 0s;
 }
 
 @media (max-width: 720px) {
@@ -314,20 +306,8 @@ html.sidebar-collapsed .sidebar-foot {
   html.sidebar-collapsed {
     --sidebar-w: 15.5rem;
   }
-  html.sidebar-collapsed .sidebar,
-  html.sidebar-collapsed .nav-item,
-  html.sidebar-collapsed .sidebar-foot {
-    padding-inline: revert;
-    justify-content: revert;
-    gap: revert;
-  }
-  html.sidebar-collapsed .nav-item span,
-  html.sidebar-collapsed .foot-status {
-    flex: revert;
-    width: auto;
-    min-width: revert;
+  html.sidebar-collapsed .nav-item span {
     opacity: 1;
-    overflow: visible;
     pointer-events: auto;
   }
 }
