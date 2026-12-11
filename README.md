@@ -251,7 +251,7 @@ See [`foundry-homebrew-bridge/README.md`](foundry-homebrew-bridge/README.md) for
 | **Homebrew File Builder**    | A JSON editor with a live outline, schema errors, and link checks for one file.                |
 | **Customize Site**      | Turn bundled site customizations and Reskin on/off and apply them directly to your local site. |
 | **Deploy Site**         | Build the next version of the site, review checks, preview on `:5050`, and publish to `:8080`. |
-| **Source Data**         | Repo versions, supported-version status, updates, and version locking.                         |
+| **Source Data**         | Your site's version, what the next Prepare builds from, and update modes.                      |
 | **Settings**            | Folders, URLs, Foundry bridge configuration, and deploy targets.                               |
 
 ---
@@ -260,8 +260,9 @@ See [`foundry-homebrew-bridge/README.md`](foundry-homebrew-bridge/README.md) for
 
 Each Homebrew Manager release bundles the exact upstream site version it was tested against so updates don't break customizations or the Reskin.
 
-- **Tools source (`5e`)** tracks the **app-supported version** by default during Setup and Prepare. If it is ever ahead of or behind what your app supports, the **Dashboard** and **Source Data** (plus **Customize Site** and **Deploy Site** when ahead) show a banner with a one-click **Switch 5e to supported** button. You can also switch `5e` between **Supported**, **Pinned**, and **Latest (advanced)** on **Source Data**.
-- **Homebrew utilities (`5etools-utils`)** and **Homebrew files (`5e-homebrew`)** stay on **Latest** so homebrew validation always uses the newest schemas.
+- **Tools source (`5e`)** tracks the **app-supported version** by default during Setup and Prepare. If it is ever ahead of or behind what your app supports, the **Dashboard** (plus **Customize Site** and **Deploy Site** when ahead) shows a banner with a one-click **Switch 5e to supported** button, and the top of **Source Data** says what the next Prepare will do about it. Each repo has a mode on **Source Data**: the site is **Supported**, **Pinned** or **Latest**; brew schemas and partnered brews are **Follows the site**, **Pinned** or **Latest**; image repos are **Pinned** or **Latest**.
+- **Homebrew utilities (`5etools-utils`)** and **Homebrew files (`5e-homebrew`)** default to **Latest** so homebrew validation always uses the newest schemas.
+- Prepare pulls **Site images** and **Homebrew images** unless Download is off for them in **Settings** (they load from GitHub) or they're pinned.
 - When a newer upstream site release is out, update Homebrew Manager (pull the newer Docker image or restart the desktop app to update), then run **Prepare** to move `5e` forward safely.
 
 ### Prepare, Review, and Publish
@@ -281,7 +282,7 @@ Each Prepare records known official books and partnered brews in `known-sources.
 
 ### Keeping Homebrew in Step with the Site
 
-The homebrew repo normally tracks its latest commit even when the site is pinned. Enable **Match commit date on Prepare** on its card in **Source Data** to keep them aligned in time.
+The homebrew repo normally tracks its latest commit even when the site is pinned. Set **Partnered brews** to **Follows the site** in **Source Data** to keep them aligned in time.
 
 ---
 

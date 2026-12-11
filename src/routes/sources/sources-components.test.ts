@@ -1,21 +1,25 @@
 /**
- * Server-side render tests for SiteCompatibilityBanner, SchemaSyncBanner,
- * UpstreamCheckCard, and RepoCard in `/sources`.
+ * Server-side render tests for SiteCompatibilityBanner, UpstreamCheckCard,
+ * RepoCard, VersionPanel and PrepareTable in `/sources`.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { render } from 'svelte/server';
 import type {
+  NextPrepare,
+  ReposOverview,
   RepoStatus,
-  SchemaSyncReport,
   SupportedSite,
   UpstreamCheckReport,
 } from '#lib/api/index.ts';
+import { appUpdate } from '#lib/state/app-update.svelte.ts';
+import { deployRun } from '#lib/state/deploy-run.svelte.ts';
 import { SourcesPage } from '#lib/state/sources-page.svelte.ts';
 import SiteCompatibilityBanner from '#lib/components/SiteCompatibilityBanner.svelte';
-import SchemaSyncBanner from './SchemaSyncBanner.svelte';
 import UpstreamCheckCard from './UpstreamCheckCard.svelte';
 import RepoCard from './RepoCard.svelte';
-import { hasAction } from '#lib/__tests__/actions.ts';
+import VersionPanel from './VersionPanel.svelte';
+import PrepareTable from './PrepareTable.svelte';
+import { actionTag, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 
 const SUPPORTED: SupportedSite = {
   tag: 'v2.42.0',
@@ -127,64 +131,6 @@ describe('SiteCompatibilityBanner', () => {
   });
 });
 
-describe('SchemaSyncBanner', () => {
-  it('shows clean status without fix buttons when synced', () => {
-    const schema: SchemaSyncReport = {
-      status: 'synced',
-      siteVersion: '2.0.0',
-      expectedUtilsVersion: '2.0.0',
-      actualUtilsVersion: '2.0.0',
-      message: 'Synced',
-      homebrewCommitsAfter5e: 0,
-    };
-    const body = stripComments(
-      render(SchemaSyncBanner, {
-        props: {
-          schema,
-          site: repo(),
-          homebrewAnchored: false,
-          busy: false,
-          onSyncUtils: () => {},
-          onSyncHomebrew: () => {},
-        },
-      }).body,
-    );
-
-    expect(body).toContain('Version check');
-    expect(body).toContain('5etools-utils v2.0.0');
-    expect(hasAction(body, 'sync-utils')).toBe(false);
-    expect(hasAction(body, 'sync-homebrew')).toBe(false);
-  });
-
-  it('offers fix buttons when schemas drift or homebrew is newer than 5e', () => {
-    const schema: SchemaSyncReport = {
-      status: 'behind',
-      siteVersion: '2.0.0',
-      expectedUtilsVersion: '2.0.0',
-      actualUtilsVersion: '1.9.0',
-      message: 'Schemas are behind 5e.',
-      homebrewCommitsAfter5e: 4,
-    };
-    const body = stripComments(
-      render(SchemaSyncBanner, {
-        props: {
-          schema,
-          site: repo(),
-          homebrewAnchored: true,
-          busy: false,
-          onSyncUtils: () => {},
-          onSyncHomebrew: () => {},
-        },
-      }).body,
-    );
-
-    expect(body).toContain('Schemas are behind 5e.');
-    expect(hasAction(body, 'sync-utils')).toBe(true);
-    expect(body).toContain('4 commits newer');
-    expect(hasAction(body, 'sync-homebrew')).toBe(true);
-  });
-});
-
 describe('UpstreamCheckCard', () => {
   const baseReport = (
     over: Partial<UpstreamCheckReport> = {},
@@ -229,7 +175,6 @@ describe('UpstreamCheckCard', () => {
           report: baseReport(),
           busy: false,
           onRecheck: () => {},
-          onDismiss: () => {},
         },
       }).body,
     );
@@ -246,6 +191,7 @@ describe('UpstreamCheckCard', () => {
           report: baseReport({
             upToDate: false,
             ready: false,
+            upstreamCompatibility: 'ahead',
             site: {
               id: '5e',
               label: '5etools',
@@ -285,7 +231,6 @@ describe('UpstreamCheckCard', () => {
           },
           busy: false,
           onRecheck: () => {},
-          onDismiss: () => {},
           onRestartUpdate: () => {},
         },
       }).body,
@@ -304,58 +249,181 @@ describe('UpstreamCheckCard', () => {
   });
 });
 
-describe('RepoCard', () => {
-  it('renders drift banner, rollback button, and update mode picker for 5e', () => {
-    const page = new SourcesPage();
-    const drifted = repo({
-      atPinnedCommit: false,
-      commit: 'def5678',
-      dirtyFiles: ['js/parser.js'],
-      lock: {
-        locked: true,
-        mode: 'pinned',
-        pinnedCommit: 'abc1234',
-        pinnedRef: 'v2.0.0',
-        note: 'Pinned for release',
-        follow5ePackageJson: false,
-        follow5eDate: false,
-      },
-    });
-    page.tagChoice[drifted.id] = '';
-    page.customRef[drifted.id] = '';
-
-    const body = stripComments(
-      render(RepoCard, { props: { repo: drifted, page } }).body,
-    );
-    expect(body).toContain('Locked at abc1234');
-    expect(body).toContain(
-      'Moved off its locked commit abc1234 (now at def5678)',
-    );
-    expect(hasAction(body, 'roll-back')).toBe(true);
-    expect(body).toContain('1 changed');
-    expect(body).toContain('Update mode');
-    expect(body).toContain('Latest upstream (advanced)');
+const pinnedOff = (id: string) =>
+  repo({
+    id,
+    atPinnedCommit: false,
+    commit: 'def5678',
+    lock: {
+      locked: true,
+      mode: id === '5e' ? 'pinned' : null,
+      pinnedCommit: 'abc1234',
+      pinnedRef: 'v2.0.0',
+      note: '',
+      follow5ePackageJson: false,
+      follow5eDate: false,
+    },
   });
 
-  it('renders repo-specific Prepare toggles and missing-folder prompt', () => {
-    const page = new SourcesPage();
-    const utils = repo({ id: '5etools-utils', label: '5etools-utils' });
-    page.tagChoice[utils.id] = '';
-    page.customRef[utils.id] = '';
-    const utilsBody = stripComments(
-      render(RepoCard, { props: { repo: utils, page } }).body,
-    );
-    expect(utilsBody).toContain('Auto-match 5e/package.json on Prepare');
+const cardBody = (r: RepoStatus, page = new SourcesPage()) => {
+  page.tagChoice[r.id] = '';
+  page.customRef[r.id] = '';
+  return stripComments(render(RepoCard, { props: { repo: r, page } }).body);
+};
 
-    const missing = repo({
-      id: '5e-img',
-      label: '5e images',
-      path: '',
-      exists: false,
+describe('RepoCard', () => {
+  it('offers the rollback for a repo off its pin, and no mode controls', () => {
+    const body = cardBody(pinnedOff('5e'));
+    expect(hasAction(body, 'roll-back')).toBe(true);
+    expect(body).not.toContain('type="checkbox"');
+    expect(body).toContain('Switch now and pin');
+  });
+
+  it("offers 5e's date for partnered brews newer than the site", () => {
+    const page = new SourcesPage();
+    page.overview = overview([repo({ id: '5e-homebrew' })], {
+      homebrewCommitsAfter5e: 4,
     });
-    const missingBody = stripComments(
-      render(RepoCard, { props: { repo: missing, page } }).body,
+    expect(
+      hasAction(cardBody(repo({ id: '5e-homebrew' }), page), 'sync-homebrew'),
+    ).toBe(true);
+  });
+});
+
+const plan = (over: Partial<NextPrepare>): NextPrepare => ({
+  kind: 'supported',
+  targetCommit: null,
+  targetVersion: null,
+  targetTimestamp: null,
+  newerCount: 0,
+  atTarget: true,
+  ...over,
+});
+
+function overview(
+  repos: RepoStatus[],
+  schema: Partial<ReposOverview['schemaSync']> = {},
+  over: Partial<ReposOverview> = {},
+): ReposOverview {
+  return {
+    webRoot: 'C:\\dnd',
+    siteDeployFolders: [],
+    configPath: 'C:\\dnd\\hbm-config.json',
+    repos,
+    schemaSync: {
+      siteVersion: '2.0.0',
+      expectedUtilsVersion: '2.0.0',
+      actualUtilsVersion: '2.0.0',
+      status: 'synced',
+      message: '',
+      homebrewCommitsAfter5e: 0,
+      ...schema,
+    },
+    supportedSite: SUPPORTED,
+    siteCompatibility: 'supported',
+    ...over,
+  };
+}
+
+describe('VersionPanel', () => {
+  afterEach(() => {
+    appUpdate.status = null;
+    deployRun.busy = null;
+  });
+
+  const readyUpdate = () => {
+    appUpdate.status = {
+      current: '0.12.0',
+      latest: '0.13.0',
+      releaseUrl: null,
+      supportedTools: null,
+      available: true,
+      canInstall: true,
+      ready: true,
+      error: null,
+    };
+  };
+
+  const panelBody = (page: SourcesPage) =>
+    stripComments(render(VersionPanel, { props: { page } }).body);
+
+  it('offers the restart, but not while a run is going', () => {
+    readyUpdate();
+    const page = new SourcesPage();
+    page.overview = overview([repo({ packageVersion: '2.42.0' })]);
+    expect(isDisabled(actionTag(panelBody(page), 'restart-update'))).toBe(
+      false,
     );
-    expect(missingBody).toContain('Not set. Choose its folder in');
+    deployRun.busy = 'Prepare';
+    expect(isDisabled(actionTag(panelBody(page), 'restart-update'))).toBe(true);
+  });
+
+  it('warns on Latest past supported and lists what no longer fits', () => {
+    const page = new SourcesPage();
+    const site = repo({
+      packageVersion: '2.43.0',
+      lock: { ...repo().lock, mode: 'latest' },
+      nextPrepare: plan({ kind: 'latest' }),
+    });
+    page.overview = overview([site], {}, { siteCompatibility: 'ahead' });
+    page.upstream = {
+      checkedAt: 1730000000,
+      site: { targetVersion: '2.43.0' },
+      upstreamCompatibility: 'ahead',
+      patchesChecked: 40,
+      diffsChecked: 2,
+      issues: [
+        {
+          category: 'patch',
+          module: 'trim-nav',
+          moduleTitle: 'Trim navigation',
+          enabled: true,
+          message: 'anchor missing',
+        },
+      ],
+      warnings: [],
+    } as unknown as UpstreamCheckReport;
+    const body = panelBody(page);
+    expect(hasAction(body, 'switch-supported')).toBe(true);
+    expect(body).toContain('42 customizations still fit');
+    expect(body).toContain('Trim navigation: anchor missing');
+  });
+});
+
+describe('PrepareTable', () => {
+  const tableBody = (repos: RepoStatus[], schema = {}) => {
+    const page = new SourcesPage();
+    page.overview = overview(repos, schema);
+    return stripComments(render(PrepareTable, { props: { page } }).body);
+  };
+
+  it('shows image repos loading from GitHub without a mode select', () => {
+    const body = tableBody([
+      repo({
+        id: 'homebrew-img',
+        nextPrepare: plan({ kind: 'notDownloaded' }),
+      }),
+    ]);
+    expect(body).toContain('Loads from GitHub');
+    expect(hasAction(body, 'mode-homebrew-img')).toBe(false);
+  });
+
+  it('sends a repo with no folder to Settings', () => {
+    const body = tableBody([repo({ id: '5e-img', path: '', exists: false })]);
+    expect(body).toContain('Not set. Choose its folder in Settings.');
+    expect(hasAction(body, 'mode-5e-img')).toBe(false);
+  });
+
+  it('offers to match brew schemas to the site when not following', () => {
+    const utils = repo({
+      id: '5etools-utils',
+      nextPrepare: plan({ kind: 'latest' }),
+    });
+    const body = tableBody([utils], {
+      status: 'behind',
+      expectedUtilsVersion: '2.1.0',
+    });
+    expect(body).toContain("Doesn't match the site (5e wants v2.1.0).");
+    expect(hasAction(body, 'sync-utils')).toBe(true);
   });
 });
