@@ -1,0 +1,17 @@
+/* Generated copy of 5etools-rebuild src/optionalfeature/optionalfeature.css. Edit it there and re-sync (SYNCED.json says how). */
+/*
+ * src/optionalfeature/optionalfeature.css — what only an optional feature
+ * card prints, over the shared look in src/core/print/card.css (load that
+ * first): its type line.
+ *
+ * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ */
+@layer rebuild {
+  :where(.optionalfeature-card) {
+    /* ── Optional feature - Header ───────────────────────────────────────── */
+    .optionalfeature-type {
+      color: var(--_card-muted);
+      font-style: italic;
+    }
+  }
+}

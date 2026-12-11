@@ -8,7 +8,14 @@
   every preview (state/preview-prefs.svelte.ts).
 -->
 <script lang="ts">
+  // The rebuild's card look: shared first, then each type's own.
+  import '../../engine/rebuild/core/print/card.css';
   import '../../engine/rebuild/spell/spell.css';
+  import '../../engine/rebuild/item/item.css';
+  import '../../engine/rebuild/creature/creature.css';
+  import '../../engine/rebuild/class/class.css';
+  import '../../engine/rebuild/race/race.css';
+  import '../../engine/rebuild/optionalfeature/optionalfeature.css';
   import { onMount } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { richPreview, type Edition } from '#lib/engine/preview.ts';
@@ -256,25 +263,27 @@
   }
 
   /* ── Entity Preview - Card ──────────────────────────────────────────────── */
-  /* The rebuild's spell.css draws the card; these pick its fonts and colors. */
+  /* The rebuild's card stylesheets draw the card; these pick its fonts and
+     colors. */
   .entity-preview-card {
-    --spell-font-name: var(--font-display);
-    --spell-font-body: var(--font-sans);
-    --spell-size-name: 1.5rem;
-    --spell-size: var(--text-sm);
-    --spell-color-name: var(--gold-bright);
-    --spell-color-label: var(--text-main);
-    --spell-color-link: var(--gold-bright);
-    --spell-color-muted: var(--text-muted);
-    --spell-color-edge: var(--border-strong);
-    --spell-color-stripe: var(--bg-hover);
-    --spell-surface: var(--bg-app);
+    --card-font-name: var(--font-display);
+    --card-font-body: var(--font-sans);
+    --card-size-name: 1.5rem;
+    --card-size: var(--text-sm);
+    --card-color-name: var(--gold-bright);
+    --card-color-label: var(--text-main);
+    --card-color-link: var(--gold-bright);
+    --card-color-dice: var(--text-figure);
+    --card-color-muted: var(--text-muted);
+    --card-color-edge: var(--border-strong);
+    --card-color-rule: var(--gold);
+    --card-color-stripe: var(--bg-hover);
+    --card-surface: var(--bg-app);
 
     color: var(--text-main);
     overflow-wrap: anywhere;
 
     & :global(.dice) {
-      color: var(--text-figure);
       font-weight: var(--font-weight-medium);
     }
 

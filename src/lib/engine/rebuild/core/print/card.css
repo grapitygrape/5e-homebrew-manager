@@ -1,0 +1,331 @@
+/* Generated copy of 5etools-rebuild src/core/print/card.css. Edit it there and re-sync (SYNCED.json says how). */
+/*
+ * src/core/print/card.css — the optional default look every card shares
+ * (`spell-card`, `item-card`, `creature-card`, …): the box, the name and
+ * header lines, run-in labels, the entries printed by html.ts, and the
+ * footer. Each type's own stylesheet (src/<type>/<type>.css) adds what only
+ * that type prints. The look follows the printed books, as 5etools does.
+ *
+ * Everything sits in @layer rebuild, so any rule the host page writes wins.
+ * The host sets fonts, sizes and colors with --card-* properties, on the
+ * card or anywhere above it; unset ones fall back to the page's own.
+ */
+@layer rebuild {
+  :where(
+    .spell-card,
+    .feat-card,
+    .background-card,
+    .optionalfeature-card,
+    .race-card,
+    .creature-card,
+    .item-card,
+    .class-card,
+    .subclass-card
+  ) {
+    /* ── Card - Tokens ───────────────────────────────────────────────────── */
+    /* Resolved once here, so a host value set on an ancestor isn't shadowed. */
+    --_card-muted: var(
+      --card-color-muted,
+      color-mix(in oklch, currentcolor 70%, transparent)
+    );
+    --_card-edge: var(
+      --card-color-edge,
+      color-mix(in oklch, currentcolor 18%, transparent)
+    );
+    --_card-stripe: var(
+      --card-color-stripe,
+      color-mix(in oklch, currentcolor 6%, transparent)
+    );
+    --_card-rule: var(--card-color-rule, var(--_card-edge));
+    --_card-hang: var(--card-hang, 1.25em);
+
+    /* ── Card - Box ──────────────────────────────────────────────────────── */
+    padding-block: 0.875rem;
+    padding-inline: 1rem;
+    border: 0.0625rem solid var(--_card-edge);
+    border-radius: 0.375rem;
+    background: var(--card-surface, transparent);
+    font-family: var(--card-font-body, inherit);
+    font-size: var(--card-size, 0.9375rem);
+    line-height: 1.45;
+
+    /* Parts of the card follow each other with a gap; paragraphs set none. */
+    & > * {
+      margin-block: 0;
+    }
+
+    & > * + * {
+      margin-block-start: 0.625rem;
+    }
+
+    & :where(p) {
+      margin: 0;
+    }
+
+    /* ── Card - Header ───────────────────────────────────────────────────── */
+    /* The name heading: `spell-name`, `item-name`, … */
+    & > header > [class$='-name'] {
+      margin: 0;
+      color: var(--card-color-name, currentcolor);
+      font-family: var(--card-font-name, inherit);
+      font-size: var(--card-size-name, 1.75rem);
+      line-height: 1.1;
+
+      & a {
+        color: inherit;
+        text-decoration: none;
+      }
+    }
+
+    & > header > p:first-of-type {
+      margin-block-start: 0.125rem;
+    }
+
+    /* ── Card - Run-in labels ────────────────────────────────────────────── */
+    /* "Casting Time: 1 hour", one per line; a wrapped value hangs under its label. */
+    & dl {
+      margin-inline: 0;
+
+      & > div {
+        padding-inline-start: var(--_card-hang);
+        text-indent: calc(-1 * var(--_card-hang));
+      }
+
+      & dt {
+        display: inline;
+        color: var(--card-color-label, currentcolor);
+        font-weight: 700;
+      }
+
+      & dt::after {
+        content: ': ';
+      }
+
+      & dd {
+        display: inline;
+        margin: 0;
+      }
+    }
+
+    /* ── Card - Footer ───────────────────────────────────────────────────── */
+    /* Notes take the line; the source sits at its end, as on the site. */
+    & > footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.375rem 1rem;
+
+      & > * {
+        flex: 1 1 100%;
+        margin-block: 0;
+      }
+
+      & > p {
+        color: var(--_card-muted);
+        font-size: 0.875em;
+      }
+
+      & > [class$='-source-notes'] {
+        flex: 1 1 12rem;
+      }
+
+      & > [class$='-source'] {
+        flex: 0 0 auto;
+        margin-inline-start: auto;
+        color: var(--card-color-source, var(--_card-muted));
+        font-style: italic;
+        text-align: end;
+      }
+    }
+
+    /* ── Entries - Flow ──────────────────────────────────────────────────── */
+    /* Blocks inside any part follow each other with a small gap. */
+    &
+      :where(section, aside, details, blockquote, li, td, .entry-section)
+      > *
+      + * {
+      margin-block-start: 0.5rem;
+    }
+
+    /* ── Entries - Inline ────────────────────────────────────────────────── */
+    & .ref {
+      color: var(--card-color-link, currentcolor);
+      text-decoration: none;
+    }
+
+    & .ref:where(a):hover {
+      text-decoration: underline;
+    }
+
+    & .dice {
+      color: var(--card-color-dice, inherit);
+    }
+
+    & .note {
+      color: var(--_card-muted);
+    }
+
+    & .tip {
+      text-decoration: underline dotted;
+      cursor: help;
+    }
+
+    & .text-color {
+      color: var(--text-color);
+    }
+
+    & :is(.underline-double, .strike-double) {
+      text-decoration-style: double;
+    }
+
+    /* ── Entries - Titles ────────────────────────────────────────────────── */
+    & .entry-title {
+      margin-block: 0.625rem 0.25rem;
+      color: var(--card-color-name, currentcolor);
+      font-family: var(--card-font-name, inherit);
+      font-size: 1.2em;
+      line-height: 1.15;
+    }
+
+    /* "Darkvision.", "At Higher Levels.": bold italic, as the books set them. */
+    & .entry-title-inline {
+      font-style: italic;
+    }
+
+    & .entry-cite {
+      color: var(--_card-muted);
+      font-family: var(--card-font-body, inherit);
+      font-size: 0.7em;
+      font-style: normal;
+      font-weight: 400;
+    }
+
+    /* ── Entries - Boxes ─────────────────────────────────────────────────── */
+    & :is(.entry-inset, .entry-readaloud, .entry-paper) {
+      margin-inline: 0;
+      padding-block: 0.5rem;
+      padding-inline: 0.75rem;
+      border-inline-start: 0.1875rem solid var(--_card-edge);
+      background: var(--_card-stripe);
+    }
+
+    & .entry-readaloud {
+      border-inline-start-color: var(--_card-rule);
+    }
+
+    & details > summary {
+      cursor: pointer;
+    }
+
+    & hr {
+      margin-block: 0.5rem;
+      border: 0;
+      border-block-start: 0.0625rem solid var(--_card-rule);
+    }
+
+    /* ── Entries - Lists and Quotes ──────────────────────────────────────── */
+    & .entry-list {
+      margin: 0;
+      padding-inline-start: var(--_card-hang);
+
+      & > li + li {
+        margin-block-start: 0.25rem;
+      }
+    }
+
+    & .entry-quote {
+      margin-inline: var(--_card-hang);
+      font-style: italic;
+
+      & footer {
+        color: var(--_card-muted);
+        font-style: normal;
+        text-align: end;
+      }
+    }
+
+    /* ── Entries - Tables ────────────────────────────────────────────────── */
+    & .entry-table-wrap {
+      overflow-x: auto;
+    }
+
+    & .entry-table {
+      inline-size: 100%;
+      border-collapse: collapse;
+
+      & caption {
+        padding-block-end: 0.25rem;
+        color: var(--_card-muted);
+        font-weight: 700;
+        text-align: start;
+      }
+
+      /* Break a word only if it can't fit: a host's `overflow-wrap:
+         anywhere` would let columns shrink to a letter wide. */
+      & :is(th, td) {
+        padding-block: 0.25rem;
+        padding-inline: 0.5rem;
+        overflow-wrap: break-word;
+        text-align: start;
+        vertical-align: top;
+      }
+
+      & tbody tr:nth-child(odd) {
+        background: var(--_card-stripe);
+      }
+
+      & .entry-table-groups th {
+        border-block-end: 0.0625rem solid var(--_card-edge);
+        text-align: center;
+      }
+
+      & tfoot {
+        color: var(--_card-muted);
+        font-size: 0.875em;
+      }
+
+      & [data-align='center'] {
+        text-align: center;
+      }
+
+      & [data-align='end'] {
+        text-align: end;
+      }
+    }
+
+    /* ── Entries - Images ────────────────────────────────────────────────── */
+    & .entry-image {
+      margin-inline: 0;
+
+      & img {
+        display: block;
+        max-inline-size: 100%;
+        block-size: auto;
+      }
+
+      & figcaption {
+        margin-block-start: 0.25rem;
+        color: var(--_card-muted);
+        font-size: 0.875em;
+      }
+    }
+
+    & .entry-image-credit {
+      font-style: italic;
+    }
+
+    & .entry-gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+      gap: 0.5rem;
+
+      & > * {
+        margin-block: 0;
+      }
+
+      & > .entry-gallery-title {
+        grid-column: 1 / -1;
+      }
+    }
+  }
+}
