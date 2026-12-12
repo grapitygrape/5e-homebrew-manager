@@ -146,6 +146,14 @@
   background: var(--shell-color-surface);
 }
 
+/* Upstream lets the list grow to 80% of the pane, which leaves the card a sliver in a tall
+   window. Half keeps both usable. Narrow screens keep upstream's own 40dvh cap. */
+@media (width > 62rem) {
+  #sublistcontainer.sublist--resizable {
+    max-block-size: 50%;
+  }
+}
+
 /* Upstream draws the resize handle as a grey bar across the card. Only its grip stays. */
 #sublistcontainer .ve-ui-resize__ele-resize {
   border-block-start: 0;

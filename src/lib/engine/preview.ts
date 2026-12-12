@@ -124,6 +124,14 @@ import {
   type CultBoonProp,
 } from './rebuild/cultboon/index.ts';
 import {
+  charoptionToDiscordEmbed,
+  charoptionToHtml,
+  charoptionToMarkdown,
+  charoptionToText,
+  resolveBrewCharoptions,
+  toCharoptionView,
+} from './rebuild/charoption/index.ts';
+import {
   deityToDiscordEmbed,
   deityToHtml,
   deityToMarkdown,
@@ -542,6 +550,16 @@ const BUILDERS: Record<string, (e: Rec, ctx: Ctx) => Outputs | null> = {
       markdown: deityToMarkdown,
       embed: deityToDiscordEmbed,
       text: deityToText,
+    });
+  },
+  charoption: (e, { style }) => {
+    const rec = pick(resolveBrewCharoptions({ charoption: [e] }), e);
+    if (!rec) return null;
+    return outputs(toCharoptionView(rec, { style }), {
+      html: charoptionToHtml,
+      markdown: charoptionToMarkdown,
+      embed: charoptionToDiscordEmbed,
+      text: charoptionToText,
     });
   },
   cult: cultBoon('cult'),
