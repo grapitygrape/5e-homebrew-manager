@@ -26,6 +26,7 @@ import {
   type MediaHref,
   type SectionBlock,
   type TableColumn,
+  type TableGroup,
 } from './doc.ts';
 import { embedFromEntry } from './embed.ts';
 import type { Entry, EntryObject } from './types.ts';
@@ -60,6 +61,14 @@ export function parseEntries(
     return Array.isArray(node.wrappeds)
       ? (node.wrappeds as Entry[]).flatMap((w) => parseEntries(w, depth, ctx))
       : parseEntries(node.wrapped as Entry | undefined, depth, ctx);
+
+  // An `actions` entry (an object's actions) is a named part at depth 2:
+  // its name runs into its first paragraph ("Claw. Melee …").
+  if (type === 'actions')
+    return parseEntries({ ...node, type: 'entries' }, 2, ctx);
+
+  // An `attack` entry is one line: "Melee Weapon Attack: … Hit: …".
+  if (type === 'attack') return [paragraph(inlineOf(node) ?? [])];
 
   // Upstream resets the depth for a section (to -1), so its parts are
   // headings again.
@@ -321,6 +330,12 @@ function prerequisiteLine(node: EntryObject, ctx: EntryContext): Block[] {
   return line ? [paragraph([{ kind: 'em', children: parseInline(line) }])] : [];
 }
 
+/** Parser.ATK_TYPE_TO_FULL; others print as written. */
+const ATTACK_TYPES: Record<string, string> = {
+  MW: 'Melee Weapon Attack',
+  RW: 'Ranged Weapon Attack',
+};
+
 const paragraph = (children: Inline[]): Block => ({
   kind: 'paragraph',
   children,
@@ -376,6 +391,24 @@ function inlineOf(e: Entry): Inline[] | null {
           },
         ];
       return children;
+    }
+    case 'attack': {
+      // Renderer._renderAttack: the type in italics, the attack text, then
+      // "Hit:" and the hit text, each part run together.
+      const run = (list: unknown) =>
+        (Array.isArray(list) ? (list as Entry[]) : []).flatMap(
+          (x) => inlineOf(x) ?? [],
+        );
+      const kind = String(e.attackType ?? '').trim();
+      return [
+        { kind: 'em', children: [text(`${ATTACK_TYPES[kind] ?? kind}:`)] },
+        text(' '),
+        ...run(e.attackEntries),
+        text(' '),
+        { kind: 'em', children: [text('Hit:')] },
+        text(' '),
+        ...run(e.hitEntries),
+      ];
     }
     default:
       return null;
@@ -578,15 +611,53 @@ function alignOf(style: string | undefined): TableColumn['align'] {
   return undefined;
 }
 
-function table(node: EntryObject, depth: number, ctx: EntryContext): Block[] {
-  const labels = (node.colLabels || node.colHeaders) as unknown[] | undefined;
-  const styles = (node.colStyles as string[] | undefined) ?? [];
-  const columns: TableColumn[] = (Array.isArray(labels) ? labels : []).map(
-    (l, i) => {
-      const align = alignOf(styles[i]);
-      return { label: parseInline(String(l)), ...(align ? { align } : {}) };
-    },
+type HeaderCell =
+  string | { type: 'cellHeader'; entry?: unknown; width?: number };
+
+const headerWidth = (row: HeaderCell[]) =>
+  row.reduce(
+    (n, c) =>
+      n +
+      (typeof c === 'object' && c?.type === 'cellHeader' ? c.width || 1 : 1),
+    0,
   );
+
+/** Renderer.table.getHeaderRowMetas: `colLabels` as one row, or
+ * `colLabelRows` padded to the widest. */
+function headerRows(node: EntryObject): HeaderCell[][] | null {
+  const labels = (node.colLabels || node.colHeaders) as
+    HeaderCell[] | undefined;
+  if (Array.isArray(labels) && labels.length) return [labels];
+  const rows = node.colLabelRows as HeaderCell[][] | undefined;
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const max = Math.max(...rows.map(headerWidth));
+  return rows.map((r) => [
+    ...r,
+    ...Array<HeaderCell>(max - headerWidth(r)).fill(''),
+  ]);
+}
+
+const headerText = (c: HeaderCell) =>
+  typeof c === 'object' && c?.type === 'cellHeader'
+    ? String(c.entry ?? '')
+    : String(c ?? '');
+
+function table(node: EntryObject, depth: number, ctx: EntryContext): Block[] {
+  const header = headerRows(node);
+  // The bottom header row labels the columns; the one above it, if any,
+  // titles groups of them. (A third row, above that, isn't printed: only
+  // Wilderness Encounters|ToA has one.)
+  const labels = header?.at(-1);
+  const above = header && header.length > 1 ? header.at(-2)! : null;
+  const styles = (node.colStyles as string[] | undefined) ?? [];
+  const columns: TableColumn[] = (labels ?? []).map((l, i) => {
+    const align = alignOf(styles[i]);
+    return { label: parseInline(headerText(l)), ...(align ? { align } : {}) };
+  });
+  const groups: TableGroup[] | undefined = above?.map((c) => ({
+    label: parseInline(headerText(c)),
+    span: typeof c === 'object' && c?.type === 'cellHeader' ? c.width || 1 : 1,
+  }));
   // Columns with no label still carry their alignment.
   for (let i = columns.length; i < styles.length; i++) {
     const align = alignOf(styles[i]);
@@ -601,25 +672,30 @@ function table(node: EntryObject, depth: number, ctx: EntryContext): Block[] {
         : r;
     return Array.isArray(row) ? row : [];
   });
-  const rollFirst = isRollTable(labels, rawRows);
+  const rollFirst = isRollTable(labels?.map(headerText), rawRows);
   const rows = rawRows.map((row) =>
     // Cells sit one level down, as upstream (capped at 2).
     row.map((c, i) =>
       cell(rollFirst && i === 0 ? rollCell(c) : c, Math.min(depth + 1, 2), ctx),
     ),
   );
+  // Footnotes sit one level down, as cells; intro and outro at the
+  // table's own depth (upstream's _renderTable).
   const footnotes = Array.isArray(node.footnotes)
-    ? (node.footnotes as Entry[]).flatMap((f) => parseEntries(f, 0, ctx))
+    ? (node.footnotes as Entry[]).flatMap((f) =>
+        parseEntries(f, Math.min(depth + 1, 2), ctx),
+      )
     : [];
   const around = (key: 'intro' | 'outro') =>
     Array.isArray(node[key])
-      ? (node[key] as Entry[]).flatMap((e) => parseEntries(e, 0, ctx))
+      ? (node[key] as Entry[]).flatMap((e) => parseEntries(e, depth, ctx))
       : [];
   return [
     ...around('intro'),
     {
       kind: 'table',
       ...(node.caption ? { caption: parseInline(String(node.caption)) } : {}),
+      ...(groups ? { groups } : {}),
       columns,
       rows,
       ...(footnotes.length ? { footnotes } : {}),
@@ -640,8 +716,22 @@ function isRollTable(labels: unknown[] | undefined, rows: unknown[][]) {
   if (!Array.isArray(labels) || labels.length < 2) return false;
   const first = labels[0];
   if (typeof first !== 'string') return false;
-  const label = inlineText(parseInline(first.trim())).trim();
-  if (!DICE_LABEL.test(label)) return false;
+  // RollerUtil.getColRollType: a `{@dice …}` label is read by its
+  // expression, each `;` part on its own, a trailing `#$prompt$#` variable
+  // dropped.
+  const dice = /^{@dice ([^}|]+)([^}]+)?}$/.exec(first.trim());
+  const parts = dice
+    ? dice[1]
+        .split(';')
+        .map((p) => p.trim())
+        .filter(Boolean)
+    : [inlineText(parseInline(first.trim())).trim()];
+  if (
+    !parts.every((p) =>
+      DICE_LABEL.test(p.replace(/^(.*?\d)(\s*[-+/*^×÷]\s*)(#\$.*?\$#)$/, '$1')),
+    )
+  )
+    return false;
   return rows.every(([c]) => {
     if (c && typeof c === 'object' && (c as { roll?: unknown }).roll)
       return true;

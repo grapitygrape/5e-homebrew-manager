@@ -13,7 +13,8 @@
  */
 import { auditRecord, type Audit } from '../core/audit.ts';
 import type { AltSource } from '../core/footer.ts';
-import { toPlural, toTitleCase } from '../core/case.ts';
+import { toPlural } from '../core/case.ts';
+import { seeAlsoNote } from '../core/see-also.ts';
 import type { Entry } from '../core/types.ts';
 import type {
   ItemData,
@@ -345,24 +346,11 @@ export function italicizeName(
 
 /** "{@note See also: {@deck Deck of Many Things|dmg}.}", one line each for
  * the deck and vehicle links some items carry. */
-export function seeAlso(item: ItemData): string[] {
-  const line = (uids: string[] | undefined, tag: string) =>
-    uids?.length
-      ? `{@note See also: ${uids
-          .map(
-            (uid) =>
-              `{@${tag} ${uid
-                .split('|')
-                .map((p, i) => (i ? p : toTitleCase(p)))
-                .join('|')}}`,
-          )
-          .join(', ')}.}`
-      : '';
-  return [
-    line(item.seeAlsoDeck, 'deck'),
-    line(item.seeAlsoVehicle, 'vehicle'),
+export const seeAlso = (item: ItemData): string[] =>
+  [
+    seeAlsoNote(item.seeAlsoDeck, 'deck'),
+    seeAlsoNote(item.seeAlsoVehicle, 'vehicle'),
   ].filter(Boolean);
-}
 
 /** The loot tables an item is found on, sorted as upstream sorts them. */
 export const lootTables = (item: ItemData): string[] =>

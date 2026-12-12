@@ -17,6 +17,8 @@
     and the Validate tab: Copy fixes, the homebrew repo's CI rules +
     collisions for the whole document (POST /api/lint with the editor text),
     every object's schema and link issues, and where to submit the file.
+  - CompactOutline: every object's name, small, left of the editor; shown
+    only when the Parser is wider than 1200px.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -29,6 +31,7 @@
   import { MERGE_FIELD } from '#lib/components/parser/paste-fields.ts';
   import ParserToolbar from '#lib/components/parser/ParserToolbar.svelte';
   import OutlinePane from '#lib/components/parser/OutlinePane.svelte';
+  import CompactOutline from '#lib/components/parser/CompactOutline.svelte';
   import RepoEditWarning from '#lib/components/parser/RepoEditWarning.svelte';
   import Banner from '#lib/ui/Banner.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -43,7 +46,30 @@
   });
 
   let editorEl: HTMLDivElement;
-  onMount(() => ctl.mount(editorEl));
+
+  // Expanded: <main> is scrolled to the end, so the panes fill the window
+  // and the toolbar is tucked away above.
+  let mainEl: HTMLElement | null = null;
+  let expanded = $state(false);
+  function measure(): void {
+    if (!mainEl) return;
+    const { scrollTop, clientHeight, scrollHeight } = mainEl;
+    expanded = scrollTop > 0 && scrollTop + clientHeight >= scrollHeight - 2;
+  }
+  const collapse = () => mainEl?.scrollTo({ top: 0, behavior: 'smooth' });
+
+  onMount(() => {
+    const unmount = ctl.mount(editorEl);
+    mainEl = editorEl.closest('main');
+    mainEl?.addEventListener('scroll', measure, { passive: true });
+    window.addEventListener('resize', measure);
+    measure();
+    return () => {
+      unmount();
+      mainEl?.removeEventListener('scroll', measure);
+      window.removeEventListener('resize', measure);
+    };
+  });
 </script>
 
 <section class="parser">
@@ -86,17 +112,20 @@
     />
   {/if}
 
-  <div class="panes">
+  <div class="panes" class:expanded>
+    <CompactOutline {ctl} />
+
     <div class="editor-pane">
       <div class="cm-host" bind:this={editorEl}></div>
     </div>
 
-    <OutlinePane {ctl} />
+    <OutlinePane {ctl} fillsWindow={expanded} oncollapse={collapse} />
   </div>
 </section>
 
 <style>
   .parser {
+    container: parser / inline-size;
     display: flex;
     flex-direction: column;
   }
@@ -120,6 +149,22 @@
     gap: var(--space-4);
     padding-block: var(--space-2) var(--space-4);
     padding-inline: var(--space-2) 2rem;
+  }
+  /* Scrolled down to fill the window: the end margin matches the start. */
+  .panes.expanded {
+    padding-inline-end: var(--space-2);
+  }
+  .panes > :global(.compact-outline) {
+    display: none;
+  }
+  /* Room to spare: add the compact outline as a column left of the editor. */
+  @container parser (width > 1200px) {
+    .panes:has(> :global(.compact-outline)) {
+      grid-template-columns: 12rem 1fr 380px;
+    }
+    .panes > :global(.compact-outline) {
+      display: flex;
+    }
   }
   .editor-pane {
     min-inline-size: 0;

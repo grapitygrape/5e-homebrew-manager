@@ -155,13 +155,16 @@ function tagNodes(tag: string, parts: string[]): Inline[] {
       return [styled('strong', first)];
     case 'i':
     case 'italic':
+      return [styled('em', first)];
+    // Upstream sets these in a comic font (ve-rd__comic), not in italics;
+    // the font is the host's to pick, so the words stay plain.
     case 'comic':
     case 'comicH1':
     case 'comicH2':
     case 'comicH3':
     case 'comicH4':
     case 'comicNote':
-      return [styled('em', first)];
+      return parseInline(first);
     case 'u':
     case 'underline':
       return [styled('underline', first)];

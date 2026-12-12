@@ -11,4 +11,4 @@ export * from './doc.ts';
 export { creatureBodyHtml, creatureToHtml } from './html.ts';
 export { creatureToClipboard, creatureToText } from './text.ts';
 export { creatureToMarkdown, type MarkdownOptions } from './markdown.ts';
-export { creatureToDiscordEmbed } from './discord.ts';
+export { creatureCard, creatureToDiscordEmbed } from './discord.ts';

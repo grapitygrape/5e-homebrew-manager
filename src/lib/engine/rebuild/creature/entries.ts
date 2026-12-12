@@ -12,6 +12,7 @@
  * `spellcasting` entry for core to expand.
  */
 import { spellcastingEntries } from '../core/entries.ts';
+import { monTraitSort } from '../core/sort.ts';
 import type { Entry, EntryObject } from '../core/types.ts';
 import {
   abilityMod,
@@ -60,39 +61,6 @@ const TITLES: Record<string, string> = {
   legendary: 'Legendary Actions',
   mythic: 'Mythic Actions',
 };
-
-const TRAIT_ORDER = [
-  'temporary statblock',
-  'special equipment',
-  'shapechanger',
-];
-
-/** SortUtil.monTraitSort: by `sort`, then "… Only)" names last, then
- * "Special Equipment" and friends first, then by name. */
-function traitSort(a: Obj, b: Obj): number {
-  const as = a.sort as number | undefined;
-  const bs = b.sort as number | undefined;
-  if (as != null && bs != null) return as - bs;
-  if (as != null) return -1;
-  if (bs != null) return 1;
-  if (!a.name && !b.name) return 0;
-  const ac = stripTags(a.name ?? '')
-    .toLowerCase()
-    .trim();
-  const bc = stripTags(b.name ?? '')
-    .toLowerCase()
-    .trim();
-  const onlyA = !!a.name?.endsWith(' Only)');
-  const onlyB = !!b.name?.endsWith(' Only)');
-  if (!onlyA && onlyB) return -1;
-  if (onlyA && !onlyB) return 1;
-  const ia = TRAIT_ORDER.indexOf(ac);
-  const ib = TRAIT_ORDER.indexOf(bc);
-  if (~ia && ~ib) return ia - ib;
-  if (~ia) return -1;
-  if (~ib) return 1;
-  return ascSort(ac, bc);
-}
 
 /** Spellcasting shown as `prop`, as Renderer.monster.getSpellcastingRenderedTraits:
  * a legendary or mythic one with header entries and its spells hidden is a
@@ -192,7 +160,7 @@ export function creatureSections(
     mon[`${prop}Note`] != null ? { note: String(mon[`${prop}Note`]) } : {};
 
   const traits = [...own(mon, 'trait'), ...spellTraits(mon, 'trait')].sort(
-    (a, b) => traitSort(a.entry, b.entry),
+    (a, b) => monTraitSort(a.entry, b.entry),
   );
   if (traits.length)
     out.push({

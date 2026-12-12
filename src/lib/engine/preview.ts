@@ -65,6 +65,90 @@ import {
   toOptionalfeatureView,
 } from './rebuild/optionalfeature/index.ts';
 import {
+  objectToDiscordEmbed,
+  objectToHtml,
+  objectToMarkdown,
+  objectToText,
+  resolveBrewObjects,
+  toObjectView,
+} from './rebuild/object/index.ts';
+import {
+  resolveBrewVehicles,
+  toVehicleView,
+  vehicleToDiscordEmbed,
+  vehicleToHtml,
+  vehicleToMarkdown,
+  vehicleToText,
+} from './rebuild/vehicle/index.ts';
+import {
+  resolveBrewTrapsHazards,
+  toTrapHazardView,
+  trapHazardToDiscordEmbed,
+  trapHazardToHtml,
+  trapHazardToMarkdown,
+  trapHazardToText,
+  type TrapHazardProp,
+} from './rebuild/traphazard/index.ts';
+import {
+  resolveBrewRewards,
+  rewardToDiscordEmbed,
+  rewardToHtml,
+  rewardToMarkdown,
+  rewardToText,
+  toRewardView,
+} from './rebuild/reward/index.ts';
+import {
+  languageToDiscordEmbed,
+  languageToHtml,
+  languageToMarkdown,
+  languageToText,
+  resolveBrewLanguages,
+  toLanguageView,
+} from './rebuild/language/index.ts';
+import {
+  resolveBrewTables,
+  tableToDiscordEmbed,
+  tableToHtml,
+  tableToMarkdown,
+  tableToText,
+  toTableView,
+  type TableProp,
+} from './rebuild/table/index.ts';
+import {
+  cultBoonToDiscordEmbed,
+  cultBoonToHtml,
+  cultBoonToMarkdown,
+  cultBoonToText,
+  resolveBrewCultsBoons,
+  toCultBoonView,
+  type CultBoonProp,
+} from './rebuild/cultboon/index.ts';
+import {
+  deityToDiscordEmbed,
+  deityToHtml,
+  deityToMarkdown,
+  deityToText,
+  resolveBrewDeities,
+  toDeityView,
+} from './rebuild/deity/index.ts';
+import {
+  actionToDiscordEmbed,
+  actionToHtml,
+  actionToMarkdown,
+  actionToText,
+  resolveBrewActions,
+  toActionView,
+} from './rebuild/action/index.ts';
+import {
+  conditionDiseaseToDiscordEmbed,
+  conditionDiseaseToHtml,
+  conditionDiseaseToMarkdown,
+  conditionDiseaseToText,
+  resolveBrewConditionsDiseases,
+  toConditionDiseaseView,
+  type ConditionDiseaseProp,
+} from './rebuild/conditiondisease/index.ts';
+import {
   raceToDiscordEmbed,
   raceToHtml,
   raceToMarkdown,
@@ -431,7 +515,145 @@ const BUILDERS: Record<string, (e: Rec, ctx: Ctx) => Outputs | null> = {
   },
   classFeature: feature('classFeature'),
   subclassFeature: feature('subclassFeature'),
+
+  condition: conditionDisease('condition'),
+  disease: conditionDisease('disease'),
+  status: conditionDisease('status'),
+
+  object: (e, { style }) => {
+    const rec = pick(resolveBrewObjects({ object: [e] }), e);
+    if (!rec) return null;
+    return outputs(toObjectView(rec, { style }), {
+      html: objectToHtml,
+      markdown: objectToMarkdown,
+      embed: objectToDiscordEmbed,
+      text: objectToText,
+    });
+  },
+  vehicle: (e, ctx) => vehicle(e, 'vehicle', ctx),
+  vehicleUpgrade: (e, ctx) => vehicle(e, 'vehicleUpgrade', ctx),
+  trap: trapHazard('trap'),
+  hazard: trapHazard('hazard'),
+  deity: (e, { style }) => {
+    const [rec] = resolveBrewDeities({ deity: [e] });
+    if (!rec) return null;
+    return outputs(toDeityView(rec, { style }), {
+      html: deityToHtml,
+      markdown: deityToMarkdown,
+      embed: deityToDiscordEmbed,
+      text: deityToText,
+    });
+  },
+  cult: cultBoon('cult'),
+  boon: cultBoon('boon'),
+  table: tableRecord('table'),
+  tableGroup: tableRecord('tableGroup'),
+  language: (e, { style }) => {
+    const rec = pick(resolveBrewLanguages({ language: [e] }), e);
+    if (!rec) return null;
+    return outputs(toLanguageView(rec, { style }), {
+      html: languageToHtml,
+      markdown: languageToMarkdown,
+      embed: languageToDiscordEmbed,
+      text: languageToText,
+    });
+  },
+  reward: (e, { style }) => {
+    const rec = pick(resolveBrewRewards({ reward: [e] }), e);
+    if (!rec) return null;
+    return outputs(toRewardView(rec, { style }), {
+      html: rewardToHtml,
+      markdown: rewardToMarkdown,
+      embed: rewardToDiscordEmbed,
+      text: rewardToText,
+    });
+  },
+  action: (e, { style }) => {
+    const rec = pick(resolveBrewActions({ action: [e] }), e);
+    if (!rec) return null;
+    return outputs(toActionView(rec, { style }), {
+      html: actionToHtml,
+      markdown: actionToMarkdown,
+      embed: actionToDiscordEmbed,
+      text: actionToText,
+    });
+  },
 };
+
+/** A vehicle or vehicle upgrade: one page, two arrays. Upgrade type names
+ * come from the file's `_meta.vehicleUpgradeTypes`. */
+function vehicle(
+  e: Rec,
+  prop: 'vehicle' | 'vehicleUpgrade',
+  { style, doc }: Ctx,
+): Outputs | null {
+  const rec = pick(resolveBrewVehicles({ [prop]: [e] }), e);
+  if (!rec) return null;
+  const upgradeTypes = meta(doc).vehicleUpgradeTypes as
+    Record<string, string> | undefined;
+  return outputs(toVehicleView(rec, { style, upgradeTypes }), {
+    html: vehicleToHtml,
+    markdown: vehicleToMarkdown,
+    embed: vehicleToDiscordEmbed,
+    text: vehicleToText,
+  });
+}
+
+/** A cult or boon: one page, two arrays. */
+function cultBoon(prop: CultBoonProp) {
+  return (e: Rec, { style }: Ctx): Outputs | null => {
+    const rec = pick(resolveBrewCultsBoons({ [prop]: [e] }), e);
+    if (!rec) return null;
+    return outputs(toCultBoonView(rec, { style }), {
+      html: cultBoonToHtml,
+      markdown: cultBoonToMarkdown,
+      embed: cultBoonToDiscordEmbed,
+      text: cultBoonToText,
+    });
+  };
+}
+
+/** A table or table group: one page, two arrays. */
+function tableRecord(prop: TableProp) {
+  return (e: Rec, { style }: Ctx): Outputs | null => {
+    const rec = pick(resolveBrewTables({ [prop]: [e] }), e);
+    if (!rec) return null;
+    return outputs(toTableView(rec, { style }), {
+      html: tableToHtml,
+      markdown: tableToMarkdown,
+      embed: tableToDiscordEmbed,
+      text: tableToText,
+    });
+  };
+}
+
+/** A trap or hazard: one page, two arrays. */
+function trapHazard(prop: TrapHazardProp) {
+  return (e: Rec, { style }: Ctx): Outputs | null => {
+    const rec = pick(resolveBrewTrapsHazards({ [prop]: [e] }), e);
+    if (!rec) return null;
+    return outputs(toTrapHazardView(rec, { style }), {
+      html: trapHazardToHtml,
+      markdown: trapHazardToMarkdown,
+      embed: trapHazardToDiscordEmbed,
+      text: trapHazardToText,
+    });
+  };
+}
+
+/** A condition, disease or status: one page, three arrays. */
+function conditionDisease(prop: ConditionDiseaseProp) {
+  return (e: Rec, { style }: Ctx): Outputs | null => {
+    const rec = pick(resolveBrewConditionsDiseases({ [prop]: [e] }), e);
+    if (!rec) return null;
+    return outputs(toConditionDiseaseView(rec, { style }), {
+      html: conditionDiseaseToHtml,
+      markdown: conditionDiseaseToMarkdown,
+      embed: conditionDiseaseToDiscordEmbed,
+      text: conditionDiseaseToText,
+    });
+  };
+}
 
 function raceOutputs(rec: ResolvedRace, style: PreviewStyle): Outputs {
   return outputs(toRaceView(rec, { style }), {
