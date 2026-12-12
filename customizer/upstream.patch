@@ -1,6 +1,6 @@
 HBM edits to homebrew-tools-src, built on upstream v2.42.0 (01b77a4f43acd1de2822250d1046f1a4d83334ec)
 diff --git a/.gitignore b/.gitignore
-index 79682279..dd5d1d92 100644
+index 79682279..d457646a 100644
 --- a/.gitignore
 +++ b/.gitignore
 @@ -30,3 +30,10 @@ sw-injector.js
@@ -11,8 +11,8 @@ index 79682279..dd5d1d92 100644
 +# Local-only content: homebrew and fonts
 +homebrew/*
 +!homebrew/index.json
-+fonts/sovereignty-*.otf
-+hbm/modesto-condensed/
++fonts/so*-*.woff2
++fonts/mo*-*.woff2
 +dist/
 diff --git a/js/adventures.js b/js/adventures.js
 index 24b0a882..851a4b19 100644
@@ -1990,18 +1990,20 @@ index a6e79587..10295e33 100644
  
  	static async _pOnLoad_pAddHashChangeListener () {
 diff --git a/js/listpage.js b/js/listpage.js
-index b54f0fa5..7edee2b3 100644
+index b54f0fa5..be5d3400 100644
 --- a/js/listpage.js
 +++ b/js/listpage.js
-@@ -177,6 +177,7 @@ class SublistManager {
+@@ -176,7 +176,9 @@ class SublistManager {
+ 			cbOnSave: (evt) => this.pHandleClick_save(evt),
  			cbOnLoad: (evt) => this.pHandleClick_load(evt),
  			cbOnReset: (evt, exportedSublist) => this.pDoLoadExportedSublist(exportedSublist),
++			cbOnClear: (evt) => this.pHandleClick_clear(evt),
  			cbOnUpload: (evt) => this.pHandleClick_upload({isAdditive: evt.shiftKey}),
 +			fnGetMenuActions: () => this._listPage?.getListViewMenuActions() || [],
  		});
  
  		this._wrpSummaryControls = wrpSummaryControls;
-@@ -186,7 +187,8 @@ class SublistManager {
+@@ -186,7 +188,8 @@ class SublistManager {
  		this._listSub.on("updated", this._hkOnListUpdated);
  		this._hkOnListUpdated();
  
@@ -2011,7 +2013,7 @@ index b54f0fa5..7edee2b3 100644
  
  		this._initContextMenu();
  
-@@ -259,19 +261,22 @@ class SublistManager {
+@@ -259,19 +262,22 @@ class SublistManager {
  				(evt) => this._rollSubListed({evt}),
  				{title: "SHIFT to Skip Animation"},
  			),
@@ -2047,7 +2049,27 @@ index b54f0fa5..7edee2b3 100644
  			null,
  			new ContextUtil.Action(
  				"Download JSON Data",
-@@ -755,6 +760,7 @@ class SublistManager {
+@@ -514,6 +520,19 @@ class SublistManager {
+ 		}));
+ 	}
+ 
++	async pHandleClick_clear (evt) {
++		const count = this._listSub.items.length;
++		if (!count) return;
++		const isSure = await InputUiUtil.pGetUserBoolean({
++			title: "Clear Pinned List",
++			htmlDescription: `Remove ${count === 1 ? "the 1 entry" : `all ${count} entries`} from this list?`,
++			textYes: "Clear",
++			textNo: "Cancel",
++		});
++		if (!isSure) return;
++		await this.pDoSublistRemoveAll();
++	}
++
+ 	async pHandleClick_duplicate (evt) {
+ 		await this._saveManager.pDoDuplicate(await this.pGetExportableSublist({isForceIncludePlugins: true}));
+ 		// Simulate a list update, as the list display itself does not change during duplication
+@@ -755,6 +774,7 @@ class SublistManager {
  
  		this.doUpdateSublistVisibility();
  		this._onSublistChange();
@@ -2055,7 +2077,7 @@ index b54f0fa5..7edee2b3 100644
  		if (!isNoSave) await this._pSaveSublist();
  	}
  
-@@ -1189,6 +1195,7 @@ class ListPage {
+@@ -1189,6 +1209,7 @@ class ListPage {
  		await this._pOnLoad_pLoadListState();
  
  		if (this._sublistManager) {
@@ -2063,7 +2085,7 @@ index b54f0fa5..7edee2b3 100644
  			if (this._sublistManager.isSublistItemsCountable) {
  				this._bindAddButton();
  				this._bindSubtractButton();
-@@ -1199,7 +1206,6 @@ class ListPage {
+@@ -1199,7 +1220,6 @@ class ListPage {
  		this._pOnLoad_bindMiscButtons();
  
  		this._pOnLoad_pBookView().then(null);
@@ -2071,7 +2093,7 @@ index b54f0fa5..7edee2b3 100644
  
  		Hist.setFnLoadHash(this.pDoLoadHash.bind(this));
  		Hist.setFnLoadSubhash(this.pDoLoadSubHash.bind(this));
-@@ -1311,34 +1317,62 @@ class ListPage {
+@@ -1311,34 +1331,62 @@ class ListPage {
  	async _pOnLoad_pBookView () {
  		if (!this._bookViewOptions) return;
  
@@ -2153,7 +2175,7 @@ index b54f0fa5..7edee2b3 100644
  	}
  
  	async _pOnLoad_pPreDataAdd () { /* Implement as required */ }
-@@ -1443,6 +1477,8 @@ class ListPage {
+@@ -1443,6 +1491,8 @@ class ListPage {
  			.vee.onn("click", () => {
  				const isExpand = btn.vee.html() === `[+]`;
  				btn.vee.html(isExpand ? `[\u2212]` : "[+]");
@@ -2162,7 +2184,7 @@ index b54f0fa5..7edee2b3 100644
  
  				this.primaryLists.forEach(list => {
  					list.visibleItems.forEach(listItem => {
-@@ -1520,7 +1556,7 @@ class ListPage {
+@@ -1520,7 +1570,7 @@ class ListPage {
  		btnReset.vee.before(btnHideSearch);
  
  		const btnShowSearch = veT`<button class="ve-btn ve-btn-block ve-btn-default ve-btn-xs" type="button">Show List</button>`;
@@ -2171,7 +2193,7 @@ index b54f0fa5..7edee2b3 100644
  
  		btnHideSearch.vee.onn("click", () => {
  			wrpList.vee.hide();
-@@ -1924,7 +1960,7 @@ class ListPage {
+@@ -1924,7 +1974,7 @@ class ListPage {
  		);
  	}
  
@@ -2180,7 +2202,7 @@ index b54f0fa5..7edee2b3 100644
  		if (this._btnsTabs[ident]) return this._btnsTabs[ident];
  
  		this._btnsTabs[ident] = veE({
-@@ -1940,7 +1976,8 @@ class ListPage {
+@@ -1940,7 +1990,8 @@ class ListPage {
  		});
  
  		const wrpBtns = document.getElementById("tabs-right");
@@ -2190,7 +2212,7 @@ index b54f0fa5..7edee2b3 100644
  
  		return this._btnsTabs[ident];
  	}
-@@ -1952,17 +1989,63 @@ class ListPage {
+@@ -1952,17 +2003,63 @@ class ListPage {
  	}
  
  	_bindAddButton () {
@@ -2256,7 +2278,7 @@ index b54f0fa5..7edee2b3 100644
  	/**
  	 * @param opts
  	 * @param [opts.download]
-@@ -1990,6 +2073,7 @@ class ListPage {
+@@ -1990,6 +2087,7 @@ class ListPage {
  				evt => this._sublistManager.pHandleClick_save(evt),
  			),
  			null,
@@ -2264,7 +2286,7 @@ index b54f0fa5..7edee2b3 100644
  			new ContextUtil.Action(
  				"Copy as Image (SHIFT to Copy in Day Theme)",
  				evt => this._pHandleClick_exportAsImage({evt, isFast: true, isForceDayTheme: evt.shiftKey, eleCopyEffect: btnOptions}),
-@@ -2137,6 +2221,7 @@ class ListPage {
+@@ -2137,6 +2235,7 @@ class ListPage {
  		try {
  			lockToken = await this._lockHashchange.pLock({token: lockToken});
  			this._lastRender.entity = this._dataList[id];
@@ -2272,7 +2294,51 @@ index b54f0fa5..7edee2b3 100644
  			return (await this._pDoLoadHash({id, lockToken}));
  		} finally {
  			this._lockHashchange.unlock();
-@@ -2380,7 +2465,7 @@ class ListPage {
+@@ -2317,6 +2416,14 @@ class ListPage {
+ 		if (!hasFluffText && !hasFluffImages) return;
+ 
+ 		const tabMetas = [
++			// Desktop has room for all of it, so it opens on one card stacking every tab.
++			// Listed first so a saved "All" falls back to the stats tab on mobile.
++			new Renderer.utils.TabButton({
++				label: "All",
++				fnChange: this._renderStats_onTabChangeStats.bind(this),
++				fnPopulate: this._renderStats_doBuildAllTab.bind(this, {ent, hasFluffText, hasFluffImages}),
++				isVisible: !JqueryUtil.isMobile(),
++			}),
+ 			tabMetaStats,
+ 			new Renderer.utils.TabButton({
+ 				label: "Info",
+@@ -2341,6 +2448,28 @@ class ListPage {
+ 		});
+ 	}
+ 
++	async _renderStats_doBuildAllTab ({ent, hasFluffText, hasFluffImages}) {
++		this._renderStats_doBuildStatsTab({ent});
++
++		// Rows go in before the fluff loads, so switching tabs meanwhile still detaches them with the rest.
++		const tdImages = hasFluffImages ? veT`<td colspan="6"></td>` : null;
++		const tdInfo = hasFluffText ? veT`<td colspan="6"></td>` : null;
++		const rows = [tdImages, tdInfo]
++			.filter(Boolean)
++			.flatMap(td => [veE({outer: Renderer.utils.getDividerTr()}), veT`<tr>${td}</tr>`]);
++
++		// Above the source footer, so it still closes the card.
++		const rowsAll = this._pgContent.querySelectorAll("tr");
++		const rowAnchor = this._pgContent.querySelector(".source-footer")?.closest("tr") || rowsAll[rowsAll.length - 1];
++		rowAnchor.before(...rows);
++
++		const fluff = (await this._pFnGetFluff(ent)) || {};
++		Renderer.get().withMinimizeLayoutShift(() => {
++			tdImages?.vee.html(Renderer.utils.getFluffTabContent({entity: ent, fluff, isImageTab: true}));
++			tdInfo?.vee.html(Renderer.utils.getFluffTabContent({entity: ent, fluff}));
++		});
++	}
++
+ 	_renderStats_doBuildFluffTab ({ent, isImageTab = false}) {
+ 		this._pgContent.vee.empty();
+ 
+@@ -2380,7 +2509,7 @@ class ListPage {
  		const btnOptions = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-stats__btn-stats-name" title="Other Options"><span class="glyphicon glyphicon-option-vertical"></span></button>`
  			.vee.onn("click", evt => ContextUtil.pOpenMenu(evt, menu));
  
@@ -2281,7 +2347,7 @@ index b54f0fa5..7edee2b3 100644
  	}
  
  	/** @abstract */
-@@ -2511,7 +2596,7 @@ class ListPage {
+@@ -2511,7 +2640,7 @@ class ListPage {
  			veT`<div class="ve-flex-col">
  				<div class="ve-split-v-center ve-mb-2 ve-px-2 ve-mt-2">
  					<i class="ve-mr-2">Optionally resize <kbd title="(The width of)">&harr;</kbd> the window, then Copy or Save.</i>
@@ -2290,7 +2356,7 @@ index b54f0fa5..7edee2b3 100644
  						${btnToggleDayTheme}
  						<div class="ve-btn-group ve-ml-2">
  							${btnCpy}
-@@ -2694,7 +2779,7 @@ class ListPageTokenDisplay {
+@@ -2694,7 +2823,7 @@ class ListPageTokenDisplay {
  		const btnRight = veT`<button class="ve-stats__btn-token-cycle ve-btn ve-btn-default ve-btn-xs"><span class="glyphicon glyphicon-chevron-right"></span></button>`
  			.vee.onn("click", evt => handleClick(evt, 1));
  
@@ -3698,7 +3764,7 @@ index 5b3d0893..6c7e2f55 100644
  
  	_renderLabel (rdState) {
 diff --git a/js/utils-list.js b/js/utils-list.js
-index 8330a60d..a01607b1 100644
+index 8330a60d..343f70a0 100644
 --- a/js/utils-list.js
 +++ b/js/utils-list.js
 @@ -538,7 +538,7 @@ class SaveManager extends BaseComponent {
@@ -3710,9 +3776,11 @@ index 8330a60d..a01607b1 100644
  				${btnExportAll}
  				${btnImportAll}
  			</div>
-@@ -710,9 +710,10 @@ class SaveManager extends BaseComponent {
+@@ -709,10 +709,12 @@ class SaveManager extends BaseComponent {
+ 			cbOnSave,
  			cbOnLoad,
  			cbOnReset,
++			cbOnClear,
  			cbOnUpload,
 +			fnGetMenuActions,
  		},
@@ -3722,15 +3790,17 @@ index 8330a60d..a01607b1 100644
  
  		const renderableCollectionSummary = new SaveManager._RenderableCollectionSaves_Summary(
  			{
-@@ -724,6 +725,7 @@ class SaveManager extends BaseComponent {
+@@ -723,7 +725,9 @@ class SaveManager extends BaseComponent {
+ 				cbOnSave,
  				cbOnLoad,
  				cbOnReset,
++				cbOnClear,
  				cbOnUpload,
 +				fnGetMenuActions,
  			},
  		);
  
-@@ -744,21 +746,24 @@ class SaveManager extends BaseComponent {
+@@ -744,21 +748,24 @@ class SaveManager extends BaseComponent {
  		return veT`<button class="ve-btn ve-btn-5et ve-btn-xs ve-btn-default" title="${title.qq()}"><span class="glyphicon glyphicon-download"></span></button>`
  			.vee.onn("click", async evt => {
  				evt.stopPropagation();
@@ -3768,7 +3838,7 @@ index 8330a60d..a01607b1 100644
  	}
  
  	_getNewSave_entity () {
-@@ -903,7 +908,7 @@ SaveManager._RenderableCollectionSaves_Load = class extends RenderableCollection
+@@ -903,7 +910,7 @@ SaveManager._RenderableCollectionSaves_Load = class extends RenderableCollection
  				</div>
  				${btnExpand}
  				${dispName}
@@ -3777,23 +3847,27 @@ index 8330a60d..a01607b1 100644
  					${btnDownload}
  					${btnDelete}
  				</div>
-@@ -937,6 +942,7 @@ SaveManager._RenderableCollectionSaves_Summary = class extends RenderableCollect
+@@ -936,7 +943,9 @@ SaveManager._RenderableCollectionSaves_Summary = class extends RenderableCollect
+ 			cbOnSave,
  			cbOnLoad,
  			cbOnReset,
++			cbOnClear,
  			cbOnUpload,
 +			fnGetMenuActions = null,
  		},
  	) {
  		super(comp, "saves", {namespace: "summary"});
-@@ -947,6 +953,7 @@ SaveManager._RenderableCollectionSaves_Summary = class extends RenderableCollect
+@@ -946,7 +955,9 @@ SaveManager._RenderableCollectionSaves_Summary = class extends RenderableCollect
+ 		this._cbOnSave = cbOnSave;
  		this._cbOnLoad = cbOnLoad;
  		this._cbOnReset = cbOnReset;
++		this._cbOnClear = cbOnClear;
  		this._cbOnUpload = cbOnUpload;
 +		this._fnGetMenuActions = fnGetMenuActions;
  	}
  
  	cbOnListUpdated ({cntVisibleItems}) {
-@@ -961,27 +968,19 @@ SaveManager._RenderableCollectionSaves_Summary = class extends RenderableCollect
+@@ -961,27 +972,19 @@ SaveManager._RenderableCollectionSaves_Summary = class extends RenderableCollect
  			this._comp._triggerCollectionUpdate("saves");
  		});
  
@@ -3822,7 +3896,7 @@ index 8330a60d..a01607b1 100644
  		const btnReset = veT`<button class="ve-btn ve-btn-5et ve-btn-xs ve-btn-default" title="Reload Pinned List"><span class="glyphicon glyphicon-refresh"></span></button>`
  			.vee.onn("click", evt => this._cbOnReset(evt, ListUtil.getWithoutManagerState(comp.toObject("*"))));
  
-@@ -990,22 +989,29 @@ SaveManager._RenderableCollectionSaves_Summary = class extends RenderableCollect
+@@ -990,22 +993,29 @@ SaveManager._RenderableCollectionSaves_Summary = class extends RenderableCollect
  		comp._addHookBase("manager_isSaved", hkBtnReset);
  		hkBtnReset();
  
@@ -3857,7 +3931,7 @@ index 8330a60d..a01607b1 100644
  			</div>
  		</div>`.vee.appendTo(this._wrp);
  
-@@ -1018,9 +1024,33 @@ SaveManager._RenderableCollectionSaves_Summary = class extends RenderableCollect
+@@ -1018,9 +1028,39 @@ SaveManager._RenderableCollectionSaves_Summary = class extends RenderableCollect
  			dispCount,
  			iptName,
  			hkDisplay,
@@ -3879,6 +3953,12 @@ index 8330a60d..a01607b1 100644
 +			new ContextUtil.Action(
 +				"Upload Pinned List (SHIFT for Add Only)",
 +				evt => this._cbOnUpload(evt),
++			),
++			// The bar's close button closes a saved list, so emptying one lives here.
++			null,
++			new ContextUtil.Action(
++				"Clear Pinned List",
++				evt => this._cbOnClear(evt),
 +			),
 +			...(extra.length ? [null, ...extra] : []),
 +		];
