@@ -250,3 +250,38 @@ export const showShopPicker = (shops, entries, kinds, { anchor, onChoose, onClos
 
   return mounted.close;
 };
+
+/**
+ * Pick a saved pinned list to open, or type a name to start a new one.
+ * `lists` are `{ id, name, count, open }`; chooses `{ id }` or `{ name }`.
+ */
+export const showListPicker = (lists, { anchor, onChoose, onClose }) => {
+  const mounted = mountPicker({
+    titleText: 'Open a pinned list',
+    placeholder: 'Search lists, or name a new one…',
+    anchor,
+    onChoose,
+    onClose,
+    renderRows: ({ query, list, choose, registerRow, rowCount }) => {
+      const addRow = (label, detail, target) => {
+        const row = button('hm-target-row ve-ui-ctx__btn');
+        row.append(make('span', 'hm-target-name', label));
+        if (detail !== '') row.append(make('span', 'hm-target-count', detail));
+        row.addEventListener('click', () => choose(target));
+        list.append(row);
+        registerRow(row, target);
+      };
+
+      const exact = lists.some((l) => fold(l.name) === fold(query));
+      if (query && !exact) addRow(`New list “${query}”`, '', { name: query });
+      for (const l of lists.filter((l) => matches(l, query))) {
+        addRow(l.name, l.open ? `${l.count} · open` : l.count, { id: l.id });
+      }
+      if (!rowCount()) {
+        list.append(make('div', 'hm-target-empty', 'No saved lists yet. Type a name to make one.'));
+      }
+    },
+  });
+
+  return mounted.close;
+};

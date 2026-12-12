@@ -11,7 +11,8 @@
 
 import { createBlocklistBridge } from './blocklist.js';
 import { createDomHooks } from './dom-hooks.js';
-import { showShopPicker, showTargetPicker } from './picker.js';
+import { showListPicker, showShopPicker, showTargetPicker } from './picker.js';
+import { pinnedLists, switchPinnedList } from './pinned-lists.js';
 import { addToShop, openShopPicker } from './shops.js';
 import { createListSync } from './list-sync-run.js';
 import { SEND_BUTTON, STYLES } from './styles.js';
@@ -51,6 +52,8 @@ const state = {
   picker: null,
   /** Closes the open shop picker. Apart from the send picker, which owns `picker`. */
   shopPicker: null,
+  /** Closes the open pinned list picker. */
+  listPicker: null,
   listPage: null,
 };
 
@@ -76,9 +79,27 @@ const launchShopPicker = (shops, entries, kinds) => {
   state.shopPicker = close;
 };
 
+const launchListPicker = (anchor) => {
+  state.listPicker?.();
+  const sublistManager = state.listPage?._sublistManager;
+  if (!sublistManager) return;
+  const close = showListPicker(pinnedLists(sublistManager), {
+    anchor,
+    onChoose: (target) =>
+      void switchPinnedList(sublistManager, target).catch((err) =>
+        toast(`Couldn't open that list: ${err?.message ?? err}`, 'danger'),
+      ),
+    onClose: (closer) => {
+      if (state.listPicker === closer) state.listPicker = null;
+    },
+  });
+  state.listPicker = close;
+};
+
 const domHooks = createDomHooks({
   state,
   onOpenShopPicker: (entries) => openShopPicker(entries, launchShopPicker),
+  onOpenListPicker: launchListPicker,
 });
 
 const gatherDone = async () => {
