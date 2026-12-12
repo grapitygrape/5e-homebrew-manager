@@ -80,17 +80,13 @@
       Put the cursor inside an object in the editor to preview it here.
     </EmptyState>
   {:else}
-    <p class="object-preview-context">
-      <span class="object-preview-type">{node.type}</span>
-      {#if copies}
-        <span title={inheritNote(node)}>
-          {inheritNote(node).split('\n')[0]}{#if resolveError}: couldn't resolve
-            it ({resolveError}), so this shows the object as written{/if}
-        </span>
-      {:else}
-        <span>{entityLabel(node)}</span>
-      {/if}
-    </p>
+    <!-- The card names the object itself; only a copy needs a note. -->
+    {#if copies}
+      <p class="object-preview-context" title={inheritNote(node)}>
+        {inheritNote(node).split('\n')[0]}{#if resolveError}: couldn't resolve
+          it ({resolveError}), so this shows the object as written{/if}
+      </p>
+    {/if}
     {#if shown}
       <EntityPreview
         type={node.type}
@@ -124,20 +120,8 @@
 
   /* ── Object Preview - Context ───────────────────────────────────────────── */
   .object-preview-context {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-2);
     margin: 0;
     color: var(--text-muted);
     font-size: var(--text-xs);
-  }
-
-  .object-preview-type {
-    padding-inline: 0.375rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
   }
 </style>

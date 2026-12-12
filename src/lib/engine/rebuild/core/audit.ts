@@ -45,6 +45,8 @@ export const AUDIT_KINDS = {
     'A tag upstream\'s renderer throws on (a `{@filter}` part without "="): we render it anyway (its display text). The data is wrong; the homebrew manager\'s parser should catch it.',
   'currency-conversion-unread':
     "An item's `currencyConversion` (a homebrew coin table) isn't read: its value prints in the standard coins.",
+  'vehicle-field-missing':
+    'An infernal war machine without a `weight` prints its size line without one (upstream throws).',
 } as const;
 
 export type AuditKind = keyof typeof AUDIT_KINDS;

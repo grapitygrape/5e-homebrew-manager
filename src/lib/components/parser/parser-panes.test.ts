@@ -12,6 +12,7 @@ import { ParserController } from '#lib/state/parser-controller.svelte.ts';
 import ChecksPanel from '#lib/components/checks/ChecksPanel.svelte';
 import ParserToolbar from './ParserToolbar.svelte';
 import OutlinePane from './OutlinePane.svelte';
+import CompactOutline from './CompactOutline.svelte';
 import RepoEditWarning from './RepoEditWarning.svelte';
 import ObjectPreviewPane from './ObjectPreviewPane.svelte';
 import PreviewPane from './PreviewPane.svelte';
@@ -134,10 +135,35 @@ describe('RepoEditWarning', () => {
   });
 });
 
+describe('CompactOutline', () => {
+  it('lists every name under its type, in file order, marking the active one', () => {
+    const ctl = parsedController();
+    const gamma = ctl.parsed!.nodes.find(
+      (n) => n.entity.name === 'Gamma Ring',
+    )!;
+    ctl.activeKey = `${gamma.type}:${gamma.entityIdx}`;
+    const body = render(CompactOutline, { props: { ctl } }).body.replace(
+      /<!--[\s\S]*?-->/g,
+      '',
+    );
+    const text = body.split(/<[^>]+>/).filter((t) => t.trim());
+    expect(text).toEqual([
+      'spell',
+      'Alpha Bolt',
+      'Beta Ray',
+      'item',
+      'Gamma Ring',
+    ]);
+    expect(body.match(/\bactive\b[^>]*>[^<]*/g)).toEqual([
+      expect.stringMatching(/>Gamma Ring$/),
+    ]);
+  });
+});
+
 describe('OutlinePane', () => {
   it('groups objects by type with their labels, pages and badges', () => {
     const body = render(OutlinePane, {
-      props: { ctl: parsedController() },
+      props: { ctl: parsedController(), tab: 'nav' },
     }).body;
     for (const name of ['Alpha Bolt', 'Beta Ray', 'Gamma Ring'])
       expect(body).toContain(name);
@@ -185,7 +211,7 @@ describe('OutlinePane', () => {
 
   it('has Outline, Preview and Validate tabs, with the wizard above the search', () => {
     const body = render(OutlinePane, {
-      props: { ctl: parsedController() },
+      props: { ctl: parsedController(), tab: 'nav' },
     }).body.replace(/<!--[\s\S]*?-->/g, '');
     const tabs = [...body.matchAll(/role="tab"[^>]*>([^<]*)/g)].map((m) =>
       m[1].trim(),
@@ -219,7 +245,7 @@ describe('OutlinePane', () => {
     };
     ctl.parsed = parseHomebrewFile(doc, () => BARE_SCHEMA);
     ctl.docRecord = doc;
-    const body = render(OutlinePane, { props: { ctl } }).body;
+    const body = render(OutlinePane, { props: { ctl, tab: 'nav' } }).body;
     const notes = [
       ...body.matchAll(/class="r-inherits[^"]*"[^>]*title="([^"]*)"/g),
     ].map((m) => m[1]);
@@ -227,6 +253,28 @@ describe('OutlinePane', () => {
       'Copies Goblin Boss (MM)\nChanges entries, action\nApplies Shadow (MeBrew)',
       '2 versions',
     ]);
+  });
+
+  it('opens on Preview, with Collapse only while the panes fill the window', () => {
+    const selected = (body: string) =>
+      body.match(/aria-selected="true"[^>]*>([^<]*)/)?.[1].trim();
+    const ctl = parsedController();
+    const body = render(OutlinePane, { props: { ctl } }).body;
+    expect(selected(body)).toBe('Preview');
+    expect(hasAction(body, 'collapse-panes')).toBe(false);
+
+    const filling = render(OutlinePane, {
+      props: { ctl, fillsWindow: true, oncollapse: () => {} },
+    }).body;
+    expect(hasAction(filling, 'collapse-panes')).toBe(true);
+
+    // A bare entry has no Preview tab; its first tab is the preview.
+    const entry = new ParserController({ file: '', repo: '' });
+    entry.docKind = 'entry';
+    entry.docText = '{"type":"entries","entries":["Hi"]}';
+    expect(selected(render(OutlinePane, { props: { ctl: entry } }).body)).toBe(
+      'Preview',
+    );
   });
 
   it('shows the parse error instead of the tree', () => {

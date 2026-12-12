@@ -9,7 +9,9 @@
     around the schema and link issues of every flagged object (click to jump
     to the spot in the editor).
   All document state lives in the ParserController; the tab, filter and which
-  rows have their issues expanded are this pane's own.
+  rows have their issues expanded are this pane's own. Preview opens first.
+  When the page is scrolled down so the panes fill the window (`fillsWindow`),
+  the tab bar gets a Collapse button that scrolls back up (`oncollapse`).
 -->
 <script lang="ts">
   import { extractGroup, extractPropName } from '#lib/engine/audit/index.ts';
@@ -36,9 +38,20 @@
   import PreviewPane from './PreviewPane.svelte';
   import ObjectPreviewPane from './ObjectPreviewPane.svelte';
 
-  let { ctl }: { ctl: ParserController } = $props();
+  let {
+    ctl,
+    tab: picked = $bindable('preview'),
+    fillsWindow = false,
+    oncollapse,
+  }: {
+    ctl: ParserController;
+    tab?: 'nav' | 'preview' | 'validate';
+    fillsWindow?: boolean;
+    oncollapse?: () => void;
+  } = $props();
 
-  let tab = $state<'nav' | 'preview' | 'validate'>('nav');
+  // A bare entry has no separate Preview tab: its first tab is the preview.
+  const tab = $derived(ctl.isEntry && picked === 'preview' ? 'nav' : picked);
   let filter = $state('');
   let expanded = $state(new Set<string>());
   let collapsed = $state(new Set<string>());
@@ -60,13 +73,6 @@
   const linkFor = (n: ParsedNode): NodeLinkIssues | undefined =>
     ctl.linkIssues.get(keyOf(n));
 
-  // Grouped roots (file order) for the default (unfiltered) outline.
-  const groups = $derived.by(() => {
-    const map = new Map<string, ParsedNode[]>();
-    for (const n of ctl.parsed?.roots ?? [])
-      (map.get(n.type) ?? map.set(n.type, []).get(n.type)!).push(n);
-    return [...map.entries()];
-  });
   const filteredNodes = $derived.by(() => {
     const q = filter.toLowerCase().trim();
     if (!q || !ctl.parsed) return [];
@@ -138,7 +144,7 @@
       class:on={tab === 'nav'}
       role="tab"
       aria-selected={tab === 'nav'}
-      onclick={() => (tab = 'nav')}
+      onclick={() => (picked = 'nav')}
       >{ctl.isEntry ? 'Preview' : 'Outline'}</button
     >
     {#if !ctl.isEntry}
@@ -148,7 +154,7 @@
         role="tab"
         aria-selected={tab === 'preview'}
         title="The object under the editor cursor, as the site, Obsidian or Discord would show it"
-        onclick={() => (tab = 'preview')}>Preview</button
+        onclick={() => (picked = 'preview')}>Preview</button
       >
     {/if}
     <button
@@ -157,7 +163,7 @@
       role="tab"
       aria-selected={tab === 'validate'}
       title="Schema and link issues, plus the homebrew repo's submission checks and collisions"
-      onclick={() => (tab = 'validate')}
+      onclick={() => (picked = 'validate')}
     >
       Validate
       {#if ctl.totalErrors + ctl.totalWarnings > 0}<Badge
@@ -165,6 +171,18 @@
           class="tab-count">{ctl.totalErrors + ctl.totalWarnings}</Badge
         >{/if}
     </button>
+    {#if fillsWindow && oncollapse}
+      <button
+        class="tabs-collapse"
+        data-action="collapse-panes"
+        title="Scroll back up to the toolbar"
+        aria-label="Collapse"
+        onclick={oncollapse}
+      >
+        <i class="fa-sharp-duotone fa-regular fa-compress" aria-hidden="true"
+        ></i>
+      </button>
+    {/if}
   </div>
   <div class="outline-card" role="tabpanel">
     {#if tab === 'nav'}
@@ -238,7 +256,7 @@
             No objects match the search.
           </EmptyState>{/if}
       {:else}
-        {#each groups as [type, roots] (type)}
+        {#each ctl.groups as [type, roots] (type)}
           {@const open = !collapsed.has(type)}
           <div class="group-head">
             <button
@@ -548,6 +566,22 @@
   }
   .tabs :global(.tab-count) {
     font-size: var(--text-xs);
+  }
+  .tabs-collapse {
+    align-self: center;
+    margin-inline-start: auto;
+    padding-block: 0.25rem;
+    padding-inline: 0.5rem;
+    font-size: var(--text-sm);
+    color: var(--text-faint);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .tabs-collapse:hover {
+    color: var(--text-main);
+    background: var(--bg-hover);
   }
 
   /* ── Outline - Card ─────────────────────────────────────────────────────── */

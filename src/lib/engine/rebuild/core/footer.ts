@@ -31,8 +31,9 @@ export interface FooterProps {
   basicRules2024?: boolean | string;
 }
 
-// Renderer.utils.isDisplayPage: a positive number or any other non-empty value.
-const showPage = (page: unknown) =>
+/** Renderer.utils.isDisplayPage: a positive number or any other non-empty
+ * value. */
+export const isDisplayPage = (page: unknown) =>
   page != null &&
   page !== '' &&
   (typeof page !== 'number' || page > 0) &&
@@ -44,7 +45,7 @@ const altSources = (intro: string, list: AltSource[] | undefined) =>
         .map((s) =>
           s.entry
             ? s.entry
-            : `${sourceAbv(s.source)}${showPage(s.page) ? `, page ${s.page}` : ''}`,
+            : `${sourceAbv(s.source)}${isDisplayPage(s.page) ? `, page ${s.page}` : ''}`,
         )
         .join('; ')}`
     : '';

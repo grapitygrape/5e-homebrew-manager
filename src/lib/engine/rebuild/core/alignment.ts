@@ -19,7 +19,8 @@ const ALIGNMENTS: Record<string, string> = {
   A: 'any alignment',
 };
 
-function alignmentAbvToFull(a: unknown): string | null {
+/** Parser.alignmentAbvToFull: "L" → "lawful". */
+export function alignmentAbvToFull(a: unknown): string | null {
   if (!a) return null;
   if (typeof a === 'object') {
     const o = a as Obj;

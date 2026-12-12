@@ -15,6 +15,7 @@
  */
 import { toTitleCase, uppercaseFirst } from '../core/case.ts';
 import { resolveCopy } from '../core/copy.ts';
+import { moneyToFull, moneyToFullMultiCurrency } from '../core/money.ts';
 import type { FooterProps } from '../core/footer.ts';
 import {
   formatNumber,
@@ -398,38 +399,9 @@ export function typeRarityLines(
 // --- Value and weight --------------------------------------------------------
 
 /** Copper pieces as "1 GP, 5 SP" ("1 gp, 5 sp" classic), as
- * Parser.itemValueToFullMultiCurrency with the default coins. Homebrew
- * `currencyConversion` tables aren't read. */
-export function valueText(item: ItemData, style: ItemStyle): string {
-  const coin = (c: string) => (style === 'classic' ? c : c.toUpperCase());
-  if (item.value) {
-    // CurrencyUtil.doSimplifyCoins: 10 cp to the sp, 10 sp to the gp.
-    let cp = item.value;
-    let sp = 0;
-    let gp = 0;
-    if (Math.abs(cp) >= 10) {
-      sp = cp >= 0 ? Math.floor(cp / 10) : Math.ceil(cp / 10);
-      cp %= 10;
-    }
-    if (Math.abs(sp) >= 10) {
-      gp = sp >= 0 ? Math.floor(sp / 10) : Math.ceil(sp / 10);
-      sp %= 10;
-    }
-    return (
-      [
-        [gp, 'gp'],
-        [sp, 'sp'],
-        [cp, 'cp'],
-      ] as const
-    )
-      .filter(([n]) => n)
-      .map(([n, c]) => `${formatNumber(n)} ${coin(c)}`)
-      .join(', ');
-  }
-  if (item.value === 0) return `0 ${coin('gp')}`;
-  if (item.valueMult) return `base value ×${item.valueMult}`;
-  return '';
-}
+ * Parser.itemValueToFullMultiCurrency (src/core/money.ts). */
+export const valueText = (item: ItemData, style: ItemStyle): string =>
+  moneyToFullMultiCurrency(item.value, item.valueMult, style);
 
 /** The manager's price facts as text, as ..\5e's compact item view puts
  * them in a hover on the cost (`Renderer.item.getHbmCostHtml`, spliced onto
@@ -491,29 +463,6 @@ export const costWeight = (item: ItemData, style: ItemStyle) =>
   uppercaseFirst(
     [valueText(item, style), weightText(item)].filter(Boolean).join(', '),
   );
-
-/** Parser._moneyToFull, for a vehicle's travel and shipping costs. */
-function moneyText(item: ItemData, prop: 'travelCost' | 'shippingCost') {
-  const v = item[prop];
-  const mult = item[`${prop}Mult`];
-  if (v != null) {
-    // Parser.getCurrencyAndMultiplier, default coins.
-    const coins = [
-      { coin: 'cp', mult: 1 },
-      { coin: 'sp', mult: 0.1 },
-      { coin: 'gp', mult: 0.01 },
-    ];
-    const pick = !v
-      ? coins[2]
-      : !Number.isInteger(v) && v < coins[0].mult
-        ? coins[0]
-        : ([...coins].reverse().find((c) => Number.isInteger(v * c.mult)) ??
-          coins[2]);
-    return `${formatNumber(v * pick.mult)} ${pick.coin}`;
-  }
-  if (mult != null) return `base value ×${mult}`;
-  return '';
-}
 
 // --- Damage, properties, mastery ---------------------------------------------
 
@@ -602,8 +551,8 @@ export function damageLines(item: ItemData, style: ItemStyle): string[] {
     const passengers = item.capPassenger
       ? `${item.capPassenger} passenger${item.capPassenger === 1 ? '' : 's'}`
       : '';
-    const travel = moneyText(item, 'travelCost');
-    const shipping = moneyText(item, 'shippingCost');
+    const travel = moneyToFull(item, 'travelCost', 'travelCostMult');
+    const shipping = moneyToFull(item, 'shippingCost', 'shippingCostMult');
     const lower = [
       item.crew ? `Crew ${item.crew}` : '',
       item.crewMin && item.crewMax

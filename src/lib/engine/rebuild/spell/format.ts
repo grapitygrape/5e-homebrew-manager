@@ -14,6 +14,8 @@
 import type { SpellFooterProps } from './footer.ts';
 import type { SpellSourceProps } from './sources.ts';
 import { joinConjunct } from '../core/join.ts';
+import { timeToFull } from '../core/time.ts';
+import { durationText, type Duration } from '../core/duration.ts';
 
 export type SpellStyle = 'classic' | 'one';
 
@@ -42,13 +44,7 @@ export interface SpellComponents {
   r?: boolean;
 }
 
-export interface SpellDuration {
-  type: 'instant' | 'timed' | 'permanent' | 'special';
-  duration?: { type: string; amount: number; upTo?: boolean };
-  concentration?: boolean;
-  ends?: string[];
-  condition?: string;
-}
+export type SpellDuration = Duration;
 
 /** A spell as the data holds it. Official spells always have school, time,
  * range, duration and entries; homebrew may leave any of them out (a `_copy`
@@ -108,20 +104,10 @@ const SINGULAR_UNITS: Record<string, string> = {
   miles: 'mile',
 };
 
-const END_TYPES: Record<string, string> = {
-  dispel: 'dispelled',
-  trigger: 'triggered',
-  discharge: 'discharged',
-};
-
-// "one" style drops the "1" from these: "Action", not "1 Action".
-const SHORTHAND_UNITS = new Set(['action', 'bonus', 'reaction', 'ritual']);
-
 /** "V" → "Evocation"; unknown abbreviations pass through, as upstream. */
 export const schoolName = (abv: string) => SCHOOLS[abv] ?? abv;
 const singular = (unit: string) =>
   SINGULAR_UNITS[unit] ?? (unit.endsWith('s') ? unit.slice(0, -1) : unit);
-const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function ordinal(n: number): string {
   const j = n % 10;
@@ -173,21 +159,13 @@ export function castingTime(spell: SpellData, style: SpellStyle): string {
   if (style === 'one' && spell.meta?.ritual)
     times.push({ number: 1, unit: 'ritual' });
 
-  const parts = times.map((t) => {
-    const showNumber =
-      !!t.number &&
-      (style === 'classic' || t.number !== 1 || !SHORTHAND_UNITS.has(t.unit));
-    const unitName = t.unit === 'bonus' ? 'bonus action' : t.unit;
-    const unit =
-      style === 'classic' || showNumber ? unitName : upperFirst(unitName);
-    return [
-      showNumber ? `${t.number} ` : '',
-      unit,
-      (t.number ?? 0) > 1 ? 's' : '',
+  const parts = times.map((t) =>
+    [
+      timeToFull(t, style),
       t.condition ? `, ${t.condition}` : '',
       t.note ? ` (${t.note})` : '',
-    ].join('');
-  });
+    ].join(''),
+  );
   return joinConjunct(parts, ', ', ' or ');
 }
 
@@ -243,42 +221,6 @@ export function components(spell: SpellData): string {
   return out.join(', ') || 'None';
 }
 
-export function duration(spell: SpellData, style: SpellStyle): string {
-  const concentration =
-    style === 'classic'
-      ? '{@status Concentration}'
-      : '{@status Concentration|XPHB}';
-  let hasSubOr = false;
-
-  const durations = spell.duration ?? [];
-  const parts = durations.map((d) => {
-    const cond = d.condition ? ` (${d.condition})` : '';
-    switch (d.type) {
-      case 'special':
-        return d.concentration ? concentration : `Special${cond}`;
-      case 'instant':
-        return `Instantaneous${cond}`;
-      case 'timed': {
-        const t = d.duration!;
-        const unit = t.amount === 1 ? t.type : `${t.type}s`;
-        const lead = d.concentration
-          ? `${concentration}, up to `
-          : t.upTo
-            ? 'Up to '
-            : '';
-        return `${lead}${t.amount} ${unit}${cond}`;
-      }
-      case 'permanent': {
-        if (!d.ends) return `Permanent${cond}`;
-        const ends = d.ends.map((e) => END_TYPES[e] ?? e);
-        hasSubOr ||= ends.length > 1;
-        return `Until ${joinConjunct(ends, ', ', ' or ')}${cond}`;
-      }
-      default:
-        return '';
-    }
-  });
-
-  const joined = joinConjunct(parts, hasSubOr ? '; ' : ', ', ' or ');
-  return durations.length > 1 ? `${joined} (see below)` : joined;
-}
+/** Renderer.generic.getRenderableDurationEntriesMeta (src/core/duration.ts). */
+export const duration = (spell: SpellData, style: SpellStyle): string =>
+  durationText(spell.duration ?? [], style);

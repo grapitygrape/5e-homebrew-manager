@@ -7,6 +7,7 @@
 import { text, type Block, type Inline } from '../core/doc.ts';
 import {
   cardToDiscordEmbed,
+  type DiscordCard,
   type DiscordEmbed,
   type DiscordOptions,
 } from '../core/print/discord.ts';
@@ -17,10 +18,14 @@ import type { CreatureView } from './view.ts';
 // Short header lines as inline fields; the rest go into the description.
 const FIELDS = new Set(['ac', 'initiative', 'hp', 'speed', 'challenge']);
 
-export function creatureToDiscordEmbed(
+export const creatureToDiscordEmbed = (
   view: CreatureView,
   opts: DiscordOptions = {},
-): DiscordEmbed {
+): DiscordEmbed => cardToDiscordEmbed(creatureCard(view), opts);
+
+/** The creature's card, for creatureToDiscordEmbed and for records shown
+ * as a creature (a creature-type vehicle). */
+export function creatureCard(view: CreatureView): DiscordCard {
   const doc = toCreatureDoc(view);
   const fieldLines = [...doc.head, ...doc.stats].filter((l) =>
     FIELDS.has(l.key),
@@ -43,19 +48,16 @@ export function creatureToDiscordEmbed(
         },
       ]
     : [];
-  return cardToDiscordEmbed(
-    {
-      self: doc.self,
-      title: doc.name,
-      subtitle: doc.sizeTypeAlignment,
-      fields: fieldLines
-        .map((l) => ({ label: l.label, value: l.value }))
-        .filter((f) => inlineText(f.value).trim()),
-      body: [...abilities, ...special(doc), ...lines, ...doc.body],
-      footerNotes: doc.sourceNotes.map(inlineText),
-      sourceLine: doc.sourceLine,
-      more: 'Full stat block',
-    },
-    opts,
-  );
+  return {
+    self: doc.self,
+    title: doc.name,
+    subtitle: doc.sizeTypeAlignment,
+    fields: fieldLines
+      .map((l) => ({ label: l.label, value: l.value }))
+      .filter((f) => inlineText(f.value).trim()),
+    body: [...abilities, ...special(doc), ...lines, ...doc.body],
+    footerNotes: doc.sourceNotes.map(inlineText),
+    sourceLine: doc.sourceLine,
+    more: 'Full stat block',
+  };
 }
