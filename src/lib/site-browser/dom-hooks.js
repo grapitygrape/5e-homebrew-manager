@@ -7,13 +7,14 @@ import {
   CARD_MENU_ICON,
   CARD_SEND_SOURCE,
   LIST_RELOAD_BUTTON,
+  LUCKY_ICON,
   PINNED_ROW,
   SHOP_ICON,
   SITE_CARD_SEND,
 } from './styles.js';
 import { toast } from './transport.js';
 
-export const createDomHooks = ({ state, onOpenShopPicker }) => {
+export const createDomHooks = ({ state, onOpenShopPicker, onOpenListPicker }) => {
   // The site's list actions live in a module, out of reach, and only it knows about
   // scaled creatures and other custom variants. So open its menu on a pinned row
   // and press the item, all before the menu can paint.
@@ -36,7 +37,21 @@ export const createDomHooks = ({ state, onOpenShopPicker }) => {
     state.lastClick = anchor;
   };
 
-  const clearPinnedList = async () => {
+  /** The name of the saved list the pinned list has loaded, or null for a new one. */
+  const loadedListName = () => {
+    const saveManager = state.listPage?._sublistManager?._saveManager;
+    if (!saveManager?.isActiveListSaved?.()) return null;
+    return saveManager._getActiveSave?.()?.entity?.name || null;
+  };
+
+  // A loaded saved list closes, so the saved copy keeps its entries; clearing
+  // would empty it. A new list has no saved copy, so it clears. The site's New
+  // does the closing, and asks first if there are unsaved changes.
+  const clearPinnedList = async (evt) => {
+    if (loadedListName()) {
+      await state.listPage._sublistManager.pHandleClick_new(evt);
+      return;
+    }
     const count = document.querySelectorAll(PINNED_ROW).length;
     const isSure = await InputUiUtil.pGetUserBoolean({
       title: 'Clear Pinned List',
@@ -58,12 +73,7 @@ export const createDomHooks = ({ state, onOpenShopPicker }) => {
     send.append(make('span', 'glyphicon glyphicon-send'));
     send.addEventListener('click', () => pressListMenuItem('Send to Foundry'));
 
-    const clear = button('ve-btn ve-btn-5et ve-btn-xs ve-btn-default');
-    clear.title = 'Clear Pinned List';
-    clear.append(make('span', 'glyphicon glyphicon-remove'));
-    clear.addEventListener('click', () => void clearPinnedList());
-
-    actions.append(send, clear);
+    actions.append(send);
     if (isShopPage()) {
       const shop = button('hm-add-shop ve-btn ve-btn-5et ve-btn-xs ve-btn-default');
       shop.title = 'Add everything pinned here to a list in the manager';
@@ -74,8 +84,20 @@ export const createDomHooks = ({ state, onOpenShopPicker }) => {
     return actions;
   };
 
+  // Last in the row, after the site's overflow menu, like a close button on a tab.
+  const makeCloseButton = () => {
+    const wrap = make('div', 'hm-list-close ve-btn-group');
+    wrap.dataset.hbmListClose = 'true';
+    const close = button('ve-btn ve-btn-5et ve-btn-xs ve-btn-default');
+    close.append(make('span', 'glyphicon glyphicon-remove'));
+    close.addEventListener('click', (evt) => void clearPinnedList(evt));
+    wrap.append(close);
+    return wrap;
+  };
+
   const addListActions = () => {
     const hasPins = !!document.querySelector(PINNED_ROW);
+    const listName = loadedListName();
     for (const reload of document.querySelectorAll(LIST_RELOAD_BUTTON)) {
       const group = reload.parentElement;
       let actions = group.nextElementSibling;
@@ -84,6 +106,23 @@ export const createDomHooks = ({ state, onOpenShopPicker }) => {
         group.after(actions);
       }
       for (const btn of actions.children) btn.disabled = !hasPins;
+
+      const row = group.parentElement;
+      let wrap = [...row.children].find((child) => child.dataset?.hbmListClose);
+      if (!wrap) {
+        wrap = makeCloseButton();
+        row.append(wrap);
+      }
+      // An empty saved list can still be closed.
+      const close = wrap.children[0];
+      close.disabled = !hasPins && !listName;
+      // Written only when it changes: the shell's tooltip lifts a hovered title off and
+      // redraws when it's set, which would wake this observer again, forever.
+      const title = listName ? `Close “${listName}” (the saved list is kept)` : 'Clear Pinned List';
+      if (close.dataset.hbmTitle !== title) {
+        close.dataset.hbmTitle = title;
+        close.title = title;
+      }
     }
   };
 
@@ -144,8 +183,26 @@ export const createDomHooks = ({ state, onOpenShopPicker }) => {
     shop.disabled = !state.listPage?._lastRender?.entity;
   };
 
+  // Beside Feeling Lucky, dressed like it. Only where the page keeps saved lists.
+  const addListPicker = () => {
+    if (!state.listPage?._sublistManager?._saveManager) return;
+    if (document.querySelector('.hm-list-picker')) return;
+    const roll = document.querySelector(LUCKY_ICON)?.closest('button');
+    if (!roll) return;
+    const pick = button(`hm-list-picker ${roll.className}`);
+    pick.title = 'Open a pinned list, or start a new one';
+    pick.append(make('span', 'glyphicon glyphicon-th-list'));
+    // Opens below the button, as a select would.
+    pick.addEventListener('click', () => {
+      const { left, bottom } = pick.getBoundingClientRect();
+      onOpenListPicker?.({ x: left, y: bottom + 4 });
+    });
+    roll.after(pick);
+  };
+
   const decoratePage = () => {
     addListActions();
+    addListPicker();
     addCardSend();
     addCardShop();
   };
