@@ -229,7 +229,8 @@ function runCliArgs(
     ? spawnSync(
         'cmd.exe',
         ['/c', `call "${vcvars}" >nul && cargo ${cargoArgs.join(' ')}`],
-        { cwd: ROOT, stdio: 'inherit', env },
+        // cmd.exe doesn't read Node's \" escaping, so pass the quotes through as-is.
+        { cwd: ROOT, stdio: 'inherit', env, windowsVerbatimArguments: true },
       )
     : spawnSync('cargo', cargoArgs, {
         cwd: ROOT,
