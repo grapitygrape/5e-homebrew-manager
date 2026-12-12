@@ -231,6 +231,13 @@ export class ParserController {
   activeNode = $derived(
     this.parsed?.nodes.find((n) => keyOf(n) === this.activeKey) ?? null,
   );
+  /** Root objects grouped by type, types in file order (both outlines). */
+  groups = $derived.by((): [string, ParsedNode[]][] => {
+    const map = new Map<string, ParsedNode[]>();
+    for (const n of this.parsed?.roots ?? [])
+      (map.get(n.type) ?? map.set(n.type, []).get(n.type)!).push(n);
+    return [...map.entries()];
+  });
   /** Drafts that list the object under the cursor, newest first. */
   activeDrafts = $derived.by((): Draft[] => {
     const n = this.activeNode;

@@ -17,6 +17,16 @@
   import '../../engine/rebuild/class/class.css';
   import '../../engine/rebuild/race/race.css';
   import '../../engine/rebuild/optionalfeature/optionalfeature.css';
+  import '../../engine/rebuild/conditiondisease/conditiondisease.css';
+  import '../../engine/rebuild/action/action.css';
+  import '../../engine/rebuild/deity/deity.css';
+  import '../../engine/rebuild/object/object.css';
+  import '../../engine/rebuild/vehicle/vehicle.css';
+  import '../../engine/rebuild/traphazard/traphazard.css';
+  import '../../engine/rebuild/reward/reward.css';
+  import '../../engine/rebuild/language/language.css';
+  import '../../engine/rebuild/table/table.css';
+  import '../../engine/rebuild/object/object.css';
   import type { Attachment } from 'svelte/attachments';
   import type { RichPreview } from '#lib/engine/preview.ts';
   import { copyRich, copyText } from '#lib/clipboard.ts';

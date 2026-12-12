@@ -261,3 +261,35 @@ export function crToXp(cr: unknown): string {
   if (c === '0') return '10';
   return formatNumber(XP_BY_CR[c as string]);
 }
+
+/** Parser.vulgarToNumber: "4½" → 4.5, "3" → 3. */
+export function vulgarToNumber(str: string | number): number {
+  const m = /^(?<num>\d+)?(?<vulgar>[⅛¼⅜½⅝¾⅞⅓⅔⅙⅚])?$/.exec(String(str).trim());
+  const glyphs: Record<string, number> = {
+    '⅛': 0.125,
+    '¼': 0.25,
+    '⅜': 0.375,
+    '½': 0.5,
+    '⅝': 0.625,
+    '¾': 0.75,
+    '⅞': 0.875,
+    '⅓': 1 / 3,
+    '⅔': 2 / 3,
+    '⅙': 1 / 6,
+    '⅚': 5 / 6,
+  };
+  const { num = '0', vulgar = '' } = m?.groups ?? {};
+  return Number(num) + (glyphs[vulgar] ?? 0);
+}
+
+/** Parser.weightToFull: pounds as "1 ton, 500 lb.". */
+export function weightToFull(lbs: number): string {
+  const tons = Math.floor(lbs / 2000);
+  const rest = lbs - 2000 * tons;
+  return [
+    tons ? `${tons} ton${tons === 1 ? '' : 's'}` : null,
+    rest ? `${rest} lb.` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}

@@ -1,7 +1,7 @@
 // Generated copy of 5etools-rebuild src/core/speed.ts. Edit it there and re-sync (SYNCED.json says how).
 /**
  * src/core/speed.ts — speeds in upstream's wording (js/parser.js
- * Parser.getSpeedString), for creatures and races.
+ * Parser.getSpeedString), for creatures, races and vehicles.
  */
 import { toTitleCase } from './case.ts';
 import { joinConjunct } from './join.ts';
@@ -11,11 +11,15 @@ type Obj = Record<string, unknown>;
 const SPEED_MODES = ['walk', 'burrow', 'climb', 'fly', 'swim'];
 
 /** Parser.getSpeedString: "30 ft., Fly 60 ft. (hover)"; with `isLongForm`
- * (races), "30 feet, Climb equal to your walking speed". */
+ * (races), "30 feet, Climb equal to your walking speed"; with
+ * `isSkipZeroWalk` (vehicles), no "0 ft." walk. */
 export function speedText(
   mon: object,
   style: 'classic' | 'one',
-  { isLongForm = false }: { isLongForm?: boolean } = {},
+  {
+    isLongForm = false,
+    isSkipZeroWalk = false,
+  }: { isLongForm?: boolean; isSkipZeroWalk?: boolean } = {},
 ): string {
   const speed = (mon as Obj).speed as Obj | number | string | undefined;
   const ft = isLongForm ? 'feet' : 'ft.';
@@ -40,7 +44,8 @@ export function speedText(
   const stack: string[] = [];
   for (const mode of SPEED_MODES) {
     if (hidden.includes(mode)) continue;
-    if (speed[mode] || mode === 'walk') stack.push(one(mode, speed[mode] || 0));
+    if (speed[mode] || (!isSkipZeroWalk && mode === 'walk'))
+      stack.push(one(mode, speed[mode] || 0));
     for (const alt of alternate?.[mode] ?? []) stack.push(one(mode, alt));
   }
   let joiner = ', ';

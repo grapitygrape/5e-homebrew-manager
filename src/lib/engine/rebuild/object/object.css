@@ -1,0 +1,21 @@
+/* Generated copy of 5etools-rebuild src/object/object.css. Edit it there and re-sync (SYNCED.json says how). */
+/*
+ * src/object/object.css — what only an object card prints, over the shared
+ * look in src/core/print/card.css (load that first): its size line and
+ * attribute lines.
+ *
+ * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ */
+@layer rebuild {
+  :where(.object-card) {
+    /* ── Object - Header ─────────────────────────────────────────────────── */
+    .object-size {
+      color: var(--_card-muted);
+    }
+
+    /* ── Object - Attributes ─────────────────────────────────────────────── */
+    .object-attributes p {
+      margin-block: 0.1em;
+    }
+  }
+}
