@@ -37,9 +37,7 @@ function computeBundledGuidesHash(guidesDir: string): string {
 
 const appVersion: string = (() => {
   try {
-    const pkg = JSON.parse(
-      readFileSync(resolve(root, 'package.json'), 'utf8'),
-    ) as {
+    const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as {
       version?: string;
     };
     return pkg.version ?? '';
