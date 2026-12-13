@@ -12,7 +12,8 @@ import type { CharoptionView } from './view.ts';
 
 export type PropCoverage = { shown: keyof CharoptionView } | { hidden: string };
 
-const FLUFF = "fluff (upstream's Info tab); not built yet";
+const FLUFF =
+  "fluff (upstream's Info tab): src/fluff finds it, printed beneath the record when asked";
 const FOUNDRY = 'Foundry export data';
 
 export const CHAROPTION_PROPS: Record<string, PropCoverage> = {

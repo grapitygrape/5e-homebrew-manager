@@ -10,6 +10,7 @@ import type { Block } from '../core/doc.ts';
 import { pageEmbed, type EmbedResolver } from '../core/embed.ts';
 import { parseEntries } from '../core/entries.ts';
 import { toCardDoc, toDeckDoc } from './doc.ts';
+import { cardKey } from './resolve.ts';
 import {
   toCardView,
   toDeckView,
@@ -66,9 +67,21 @@ export const deckEmbed = (
 ): EmbedResolver =>
   pageEmbed(['deck'], decks, (d) => deckToBlocks(toDeckView(d, opts)));
 
-/** Found by name and source; a card's set isn't part of an embed. */
-export const cardEmbed = (
+/** Found by name, set and source (the first of that name and source when
+ * the entry names no set). */
+export function cardEmbed(
   cards: Iterable<CardData>,
   opts: { style: DeckStyle },
-): EmbedResolver =>
-  pageEmbed(['card'], cards, (c) => cardToBlocks(toCardView(c, opts)));
+): EmbedResolver {
+  const list = [...cards];
+  const byName = pageEmbed(['card'], list, (c) =>
+    cardToBlocks(toCardView(c, opts)),
+  );
+  const bySet = new Map(list.map((c) => [cardKey(c.name, c.set, c.source), c]));
+  return (node) => {
+    const set = node.keys?.set;
+    if (node.tag !== 'card' || !set) return byName(node);
+    const card = bySet.get(cardKey(node.name, set, node.source));
+    return card ? cardToBlocks(toCardView(card, opts)) : null;
+  };
+}

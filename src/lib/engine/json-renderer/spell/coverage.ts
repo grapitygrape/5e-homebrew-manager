@@ -13,7 +13,8 @@ export type PropCoverage = { shown: keyof SpellView } | { hidden: string };
 
 const FILTER = 'filter tags; not displayed upstream either';
 const FOUNDRY = 'Foundry export data';
-const FLUFF = "fluff (upstream's Info tab); not built yet";
+const FLUFF =
+  "fluff (upstream's Info tab): src/fluff finds it, printed beneath the record when asked";
 
 export const SPELL_PROPS: Record<string, PropCoverage> = {
   // Header

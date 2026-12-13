@@ -73,3 +73,17 @@ export function toPlural(s: string): string {
         : `${s}s`);
   return matchCase(s, plural);
 }
+
+const IRREGULAR_SINGULARS: Record<string, string> = Object.fromEntries(
+  Object.entries(IRREGULAR_PLURALS).map(([one, many]) => [many, one]),
+);
+
+/** Upstream's StrUtil.toSingle: "feet" → "foot", "Torches" → "Torch". */
+export function toSingle(s: string): string {
+  const irregular = IRREGULAR_SINGULARS[s.toLowerCase()];
+  if (irregular) return matchCase(s, irregular);
+  if (/(axe)s$/i.test(s)) return s.replace(/(axe)s$/i, '$1');
+  if (/(s|x|z|ch|sh)es$/i.test(s)) return s.slice(0, -2);
+  if (/[bcdfghjklmnpqrstvwxyz]ies$/i.test(s)) return `${s.slice(0, -3)}y`;
+  return s.replace(/s$/i, '');
+}

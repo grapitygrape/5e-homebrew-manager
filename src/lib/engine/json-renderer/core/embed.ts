@@ -34,6 +34,9 @@ export const propOfTag = (tag: string): string =>
 
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
+/** The entry fields besides name and source that pick a record. */
+const EMBED_KEYS = ['shortName', 'className', 'classSource', 'set'] as const;
+
 /**
  * A `statblock` or `statblockInline` entry as a block, with upstream's
  * defaults (Renderer.utils.getStatblockEntryMeta): the tag from `prop` when
@@ -67,6 +70,15 @@ export function embedFromEntry(node: EntryObject): EmbedBlock {
     parts: [name, source ?? '', ...(shown ? [shown] : [])],
     children: [text(title)],
   };
+  const compact = (
+    !inline ? (node.data as Record<string, unknown> | undefined) : undefined
+  )?.renderCompact as { isSkipRootName?: boolean } | undefined;
+  const keys = Object.fromEntries(
+    EMBED_KEYS.filter((k) => !inline && str(node[k])).map((k) => [
+      k,
+      str(node[k])!,
+    ]),
+  );
   return {
     kind: 'embed',
     tag,
@@ -76,6 +88,8 @@ export function embedFromEntry(node: EntryObject): EmbedBlock {
     ...(shown && shown !== name ? { displayName: shown } : {}),
     ...(node.collapsed ? { collapsed: true } : {}),
     ...(data ? { data } : {}),
+    ...(Object.keys(keys).length ? { keys } : {}),
+    ...(compact?.isSkipRootName ? { compact: { isSkipRootName: true } } : {}),
     ref,
   };
 }

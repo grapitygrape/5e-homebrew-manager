@@ -36,6 +36,8 @@ export interface RecipeData {
   noteCook?: Entry[];
   instructions?: Entry[];
   _scaleFactor?: number;
+  /** Merged in by the resolver (resolve.ts). */
+  fluff?: { entries?: Entry[]; images?: Entry[] };
   [k: string]: unknown;
 }
 
@@ -57,6 +59,9 @@ export interface RecipeView {
   instructions: Entry[];
   /** "Reprinted as …", "Available in the SRD …" and the like. */
   sourceNotes: string[];
+  /** The first picture of its merged fluff, which the page shows above
+   * the recipe (RenderRecipes._getFluffHtml); absent without one. */
+  image?: Entry;
 }
 
 /** Parser.getMinutesToFull: 90 → "1 hour 30 minutes". */
@@ -127,5 +132,6 @@ export function toRecipeView(
     cooksNotes: r.noteCook ?? [],
     instructions: r.instructions ?? [],
     sourceNotes: sourceNotes(r as FooterProps, { tag: 'recipe' }),
+    ...(r.fluff?.images?.[0] ? { image: r.fluff.images[0] } : {}),
   };
 }

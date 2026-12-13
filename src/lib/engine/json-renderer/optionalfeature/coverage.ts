@@ -20,7 +20,8 @@ const SHEET =
   "game data for the character sheet, VTTs and filters; upstream's optional features page doesn't show it (the entries say it)";
 const FILTER =
   "filter and list data; upstream's optional features page doesn't show it";
-const FLUFF = "fluff (upstream's Info tab); not built yet";
+const FLUFF =
+  "fluff (upstream's Info tab): src/fluff finds it, printed beneath the record when asked";
 const FOUNDRY = 'Foundry export data';
 
 export const OPTIONALFEATURE_PROPS: Record<string, PropCoverage> = {

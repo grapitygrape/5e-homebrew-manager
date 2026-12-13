@@ -13,7 +13,7 @@ import type { RecipeView } from './view.ts';
 export type PropCoverage = { shown: keyof RecipeView } | { hidden: string };
 
 const FLUFF =
-  "fluff (upstream's page shows its first image above the recipe); not built yet";
+  'how its fluff is found (src/core/fluff.ts); the resolver merges it in as `fluff`';
 const FILTER = "a filter on upstream's list; its page doesn't show it";
 
 export const RECIPE_PROPS: Record<string, PropCoverage> = {
@@ -39,7 +39,7 @@ export const RECIPE_PROPS: Record<string, PropCoverage> = {
   dishTypes: { hidden: FILTER },
   hasFluff: { hidden: FLUFF },
   hasFluffImages: { hidden: FLUFF },
-  fluff: { hidden: FLUFF },
+  fluff: { shown: 'image' },
   foundryImg: { hidden: 'Foundry export data' },
   foundryAdvice: { hidden: 'Foundry export data' },
 };

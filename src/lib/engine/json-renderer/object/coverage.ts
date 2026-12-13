@@ -14,7 +14,8 @@ import type { ObjectView } from './view.ts';
 
 export type PropCoverage = { shown: keyof ObjectView } | { hidden: string };
 
-const FLUFF = "fluff (upstream's Info tab); not built yet";
+const FLUFF =
+  "fluff (upstream's Info tab): src/fluff finds it, printed beneath the record when asked";
 const FOUNDRY = 'Foundry export data';
 const TOKEN =
   'token art (upstream shows it beside the stat block); not built yet, as for creatures';

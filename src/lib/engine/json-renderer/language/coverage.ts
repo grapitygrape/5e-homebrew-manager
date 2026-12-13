@@ -14,7 +14,8 @@ import type { LanguageView } from './view.ts';
 
 export type PropCoverage = { shown: keyof LanguageView } | { hidden: string };
 
-const FLUFF = "fluff (upstream's Info tab); not built yet";
+const FLUFF =
+  "fluff (upstream's Info tab): src/fluff finds it, printed beneath the record when asked";
 const FOUNDRY = 'Foundry export data';
 
 export const LANGUAGE_PROPS: Record<string, PropCoverage> = {
