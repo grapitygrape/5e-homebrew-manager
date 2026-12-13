@@ -1,3 +1,16 @@
+# v0.13.0
+
+- A content renderer now lets you preview content within the homebrew parser
+- Add a setting to turn Foundry integration off
+- Sidebar layout changes
+- Save off converted content for record-keeping
+- Sidebar layout fixes
+- Run Prepare from the repo plan and pull Homebrew images
+- Clarify what Prepare will do to each repo
+- Improve list handling, viewing, and formatting
+- Improve the source data tab and information to make it clearer what the sources are for and what happens when you update
+- Show each deploy action's log inside its own card
+
 # v0.12.0
 
 - Keep a portable copy's repos and site in its own folder
