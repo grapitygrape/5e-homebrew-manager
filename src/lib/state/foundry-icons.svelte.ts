@@ -17,13 +17,22 @@ export class FoundryIcons {
   index = $state.raw<FoundryIconIndex | null>(null);
   #loading: Promise<void> | null = null;
 
-  /** Load the index once. A failed fetch leaves it null, which hides the tab. */
+  /**
+   * Load the index. A found icons folder is kept; anything else (no install,
+   * Foundry off, folder missing, a failed fetch) is asked again next time, so
+   * fixing Settings shows the tab without a reload.
+   */
   load = (
     fetcher: () => Promise<FoundryIconIndex> = defaultFetch,
   ): Promise<void> =>
     (this.#loading ??= fetcher().then(
-      (ix) => void (this.index = ix),
-      () => {},
+      (ix) => {
+        this.index = ix;
+        if (!(ix.configured && ix.root)) this.#loading = null;
+      },
+      () => {
+        this.#loading = null;
+      },
     ));
 }
 

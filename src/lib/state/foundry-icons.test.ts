@@ -1,6 +1,6 @@
 /** Tests for when the Parser shows its Foundry icon tab. */
 import { describe, it, expect } from 'vitest';
-import { showIconsTab } from './foundry-icons.svelte.ts';
+import { FoundryIcons, showIconsTab } from './foundry-icons.svelte.ts';
 
 describe('showIconsTab', () => {
   const found = { configured: true as const, root: 'r', icons: [] };
@@ -17,5 +17,35 @@ describe('showIconsTab', () => {
     expect(
       showIconsTab(true, true, { configured: true, root: null, tried: ['x'] }),
     ).toBe(true);
+  });
+});
+
+describe('FoundryIcons.load', () => {
+  const found = {
+    configured: true as const,
+    root: 'r',
+    icons: ['icons/a.webp'],
+  };
+
+  it('asks again after an unconfigured answer or a failed fetch', async () => {
+    const icons = new FoundryIcons();
+    await icons.load(async () => ({ configured: false }));
+    await icons.load(async () => {
+      throw new Error('offline');
+    });
+    await icons.load(async () => found);
+    expect(icons.index).toEqual(found);
+  });
+
+  it('keeps a found index without fetching again', async () => {
+    const icons = new FoundryIcons();
+    await icons.load(async () => found);
+    let fetched = false;
+    await icons.load(async () => {
+      fetched = true;
+      return { configured: false };
+    });
+    expect(fetched).toBe(false);
+    expect(icons.index).toEqual(found);
   });
 });
