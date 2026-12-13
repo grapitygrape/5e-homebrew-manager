@@ -148,11 +148,7 @@
     grid-template-rows: minmax(0, 1fr);
     gap: var(--space-4);
     padding-block: var(--space-2) var(--space-4);
-    padding-inline: var(--space-2) 2rem;
-  }
-  /* Scrolled down to fill the window: the end margin matches the start. */
-  .panes.expanded {
-    padding-inline-end: var(--space-2);
+    padding-inline: var(--space-2);
   }
   .panes > :global(.compact-outline) {
     display: none;

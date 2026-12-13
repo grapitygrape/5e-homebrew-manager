@@ -13,9 +13,10 @@
     type ParserController,
   } from '#lib/state/parser-controller.svelte.ts';
   import type { FoundryIconIndex } from '#lib/state/foundry-icons.svelte.ts';
+  import Button from '#lib/ui/Button.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
-  import { folderView, searchIcons } from './icon-browse.ts';
+  import { folderView, parentFolder, searchIcons } from './icon-browse.ts';
 
   let { ctl, index }: { ctl: ParserController; index: FoundryIconIndex } =
     $props();
@@ -41,6 +42,7 @@
       ? { folders: [], files: searchIcons(icons, query) }
       : folderView(icons, folder),
   );
+  const parent = $derived(parentFolder(folder));
   const crumbs = $derived(
     folder.split('/').map((name, i, all) => ({
       name,
@@ -110,31 +112,46 @@
         aria-label="Search Foundry's icons"
       />
       {#if !query.trim()}
-        <nav class="icon-crumbs" aria-label="Icon folder">
-          {#each crumbs as crumb (crumb.path)}
-            <button
-              class="icon-crumb"
-              data-action="icon-folder"
-              onclick={() => (folder = crumb.path)}>{crumb.name}</button
-            >
-          {/each}
-        </nav>
-        {#if view.folders.length}
-          <div class="icon-folders">
-            {#each view.folders as name (name)}
+        <div class="icon-path">
+          <Button
+            size="small"
+            data-action="icon-up"
+            title="Up one folder"
+            disabled={parent === null}
+            onclick={() => parent !== null && (folder = parent)}
+          >
+            <i class="fa-sharp-duotone fa-regular fa-turn-up" aria-hidden="true"
+            ></i>
+            Back
+          </Button>
+          <nav class="icon-crumbs" aria-label="Icon folder">
+            {#each crumbs as crumb (crumb.path)}
               <button
-                class="icon-folder"
-                data-action="icon-folder"
-                onclick={() => (folder = `${folder}/${name}`)}
+                class="icon-crumb"
+                data-action="icon-crumb"
+                onclick={() => (folder = crumb.path)}>{crumb.name}</button
               >
-                <i
-                  class="fa-sharp-duotone fa-regular fa-folder"
-                  aria-hidden="true"
-                ></i>
-                {name}
-              </button>
             {/each}
-          </div>
+          </nav>
+        </div>
+        {#if view.folders.length}
+          <ul class="icon-folders">
+            {#each view.folders as name (name)}
+              <li>
+                <button
+                  class="icon-folder"
+                  data-action="icon-folder"
+                  onclick={() => (folder = `${folder}/${name}`)}
+                >
+                  <i
+                    class="fa-sharp-duotone fa-regular fa-folder"
+                    aria-hidden="true"
+                  ></i>
+                  {name}
+                </button>
+              </li>
+            {/each}
+          </ul>
         {/if}
       {/if}
       <div class="icon-grid">
@@ -239,6 +256,11 @@
   .icon-browser :global(.icon-filter) {
     inline-size: 100%;
   }
+  .icon-path {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
   .icon-crumbs {
     display: flex;
     flex-wrap: wrap;
@@ -252,8 +274,11 @@
   }
   .icon-folders {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem;
+    flex-direction: column;
+    gap: 0.1875rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
   .icon-crumb,
   .icon-folder {
@@ -268,7 +293,16 @@
     cursor: pointer;
   }
   .icon-folder {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    inline-size: 100%;
+    padding-block: 0.25rem;
+    padding-inline: 0.5rem;
+    font-size: var(--text-xs);
+    text-align: start;
     background: var(--bg-panel);
+    border: 1px solid var(--border-strong);
   }
   .icon-crumb:hover,
   .icon-folder:hover {
