@@ -17,6 +17,12 @@ import RepoEditWarning from './RepoEditWarning.svelte';
 import ObjectPreviewPane from './ObjectPreviewPane.svelte';
 import PreviewPane from './PreviewPane.svelte';
 import ProseCompareDialog from './ProseCompareDialog.svelte';
+import IconPickerPane from './IconPickerPane.svelte';
+import { keyOf } from '#lib/state/parser-controller.svelte.ts';
+import type {
+  FoundryIconIndex,
+  FoundryIcons,
+} from '#lib/state/foundry-icons.svelte.ts';
 import { actionTag, hasAction } from '#lib/__tests__/actions.ts';
 
 function parsedController(): ParserController {
@@ -358,5 +364,81 @@ describe('ProseCompareDialog', () => {
     ctl.activeKey = 'spell:0';
     const listed = render(ParserToolbar, { props: { ctl } }).body;
     expect(hasAction(listed, 'compare-prose')).toBe(true);
+  });
+});
+
+describe('Foundry icon tab', () => {
+  const icons = (index: unknown) =>
+    ({ index, load: async () => {} }) as unknown as FoundryIcons;
+  const found: FoundryIconIndex = { configured: true, root: 'r', icons: [] };
+
+  it('shows the tab in dev runs with a configured install', () => {
+    const on = render(OutlinePane, {
+      props: { ctl: parsedController(), devTools: true, icons: icons(found) },
+    }).body;
+    expect(hasAction(on, 'icons-tab')).toBe(true);
+  });
+
+  it('hides the tab without a configured install or outside dev runs', () => {
+    const off = (devTools: boolean, index: unknown) =>
+      render(OutlinePane, {
+        props: { ctl: parsedController(), devTools, icons: icons(index) },
+      }).body;
+    expect(hasAction(off(true, { configured: false }), 'icons-tab')).toBe(
+      false,
+    );
+    expect(hasAction(off(false, found), 'icons-tab')).toBe(false);
+  });
+
+  function withActivity(): ParserController {
+    const ctl = new ParserController({ file: 'Me; Brew.json', repo: '' });
+    const doc = {
+      _meta: { sources: [{ json: 'MeBrew' }] },
+      item: [
+        {
+          name: 'Gamma Ring',
+          source: 'MeBrew',
+          foundryActivities: [{ type: 'attack', name: 'Strike' }],
+        },
+      ],
+    };
+    ctl.parsed = parseHomebrewFile(doc, () => BARE_SCHEMA);
+    ctl.docRecord = doc;
+    ctl.docText = JSON.stringify(doc);
+    return ctl;
+  }
+
+  it('lists the image and each existing activity of the object under the cursor', () => {
+    const ctl = withActivity();
+    ctl.activeKey = keyOf(
+      ctl.parsed!.nodes.find((n) => n.entity.name === 'Gamma Ring')!,
+    );
+    const body = render(IconPickerPane, { props: { ctl, index: found } }).body;
+    expect(body.match(/data-action="icon-slot"/g)).toHaveLength(2);
+    expect(body).toContain('Strike');
+  });
+
+  it('asks for the cursor when no object is under it', () => {
+    const body = render(IconPickerPane, {
+      props: { ctl: withActivity(), index: found },
+    }).body;
+    expect(body).toContain('Put the cursor in an object');
+  });
+
+  it('names the folders it tried when the icons are missing', () => {
+    const ctl = withActivity();
+    ctl.activeKey = keyOf(ctl.parsed!.nodes[0]);
+    const body = render(IconPickerPane, {
+      props: {
+        ctl,
+        index: {
+          configured: true,
+          root: null,
+          tried: ['E:/x/App/resources/app/public/icons'],
+        },
+      },
+    }).body;
+    expect(body).toContain("wasn't found");
+    expect(body).toContain('E:/x/App/resources/app/public/icons');
   });
 });
