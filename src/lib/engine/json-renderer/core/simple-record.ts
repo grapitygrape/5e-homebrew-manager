@@ -10,7 +10,7 @@
  * source below. `simple-record simple-record-card` is the HTML root, with
  * the type's own class beside it (`sense-card`).
  */
-import { inlineText, type Block, type Inline } from './doc.ts';
+import { inlineText, lineBlock, type Block, type Inline } from './doc.ts';
 import type { RenderOptions } from './doc.ts';
 import { parseEntries } from './entries.ts';
 import {
@@ -40,6 +40,8 @@ export interface SimpleRecordView {
   /** The text, as upstream's hover renders it, at `depth`. */
   entries: Entry[];
   depth: number;
+  /** The prerequisite line above the text (Renderer.generic), if any. */
+  prerequisite?: string;
   /** "Reprinted as …", "Available in the SRD …" and the like. */
   sourceNotes: string[];
 }
@@ -54,7 +56,10 @@ export function toSimpleRecordDoc(view: SimpleRecordView): SimpleRecordDoc {
       { name: view.name, source: view.source, page: view.page },
       view.tag,
     ),
-    body: parseEntries(view.entries, view.depth, { style: view.style }),
+    body: [
+      ...(view.prerequisite ? [lineBlock(parseInline(view.prerequisite))] : []),
+      ...parseEntries(view.entries, view.depth, { style: view.style }),
+    ],
     sourceNotes: view.sourceNotes.map(parseInline),
   };
 }

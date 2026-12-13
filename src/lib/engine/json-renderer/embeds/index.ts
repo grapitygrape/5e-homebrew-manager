@@ -66,6 +66,11 @@ import { raceEmbed, resolveBrewRaces } from '../race/index.ts';
 import { recipeEmbed, resolveBrewRecipes } from '../recipe/index.ts';
 import { resolveBrewRewards, rewardEmbed } from '../reward/index.ts';
 import { resolveBrewSenses, senseEmbed } from '../sense/index.ts';
+import { resolveBrewSkills, skillEmbed } from '../skill/index.ts';
+import {
+  itemMasteryEmbed,
+  resolveBrewItemMasteries,
+} from '../itemmastery/index.ts';
 import { spellEmbed } from '../spell/embed.ts';
 import type { SpellData } from '../spell/index.ts';
 import {
@@ -208,7 +213,9 @@ export function fileEmbeds(
     ...simple(['deck'], resolveBrewDecks, deckEmbed),
     ...simple(['card'], resolveBrewCards, cardEmbed),
     ...simple(['sense'], resolveBrewSenses, senseEmbed),
+    ...simple(['skill'], resolveBrewSkills, skillEmbed),
     ...simple(['itemProperty'], resolveBrewItemProperties, itemPropertyEmbed),
+    ...simple(['itemMastery'], resolveBrewItemMasteries, itemMasteryEmbed),
     ...simple(['legroup'], resolveBrewLegendaryGroups, legendaryGroupEmbed),
     table: lazy(() => entriesEmbed({ table: arrays(files, 'table') })),
     variantrule: lazy(() =>

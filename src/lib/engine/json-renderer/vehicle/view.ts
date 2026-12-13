@@ -527,9 +527,22 @@ function infwar(v: Obj, audit?: Audit) {
   ]
     .filter(Boolean)
     .join(', ');
-  // As upstream reads `ent.ac ?? dexMod === 0 ? …`: any `ac` gives "19".
+  // An `ac` as written. Upstream's `ent.ac ?? dexMod === 0 ? …` prints
+  // "19" for any `ac`; the call (decision 21) is the value, noted where
+  // it differs.
+  if (v.ac != null && String(v.ac) !== '19')
+    audit?.note({
+      kind: 'vehicle-ac-upstream-19',
+      record: auditRecord(v),
+      where: 'ac',
+      detail: String(v.ac),
+    });
   const ac =
-    (v.ac ?? dexMod === 0) ? '19' : `${19 + dexMod} (19 while motionless)`;
+    v.ac != null
+      ? String(v.ac)
+      : dexMod === 0
+        ? '19'
+        : `${19 + dexMod} (19 while motionless)`;
   const speed = v.speed as number;
   return {
     subtitle: `${sizeName(String(v.size))} vehicle${weight(v, audit)}`,

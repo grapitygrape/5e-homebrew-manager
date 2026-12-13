@@ -16,6 +16,7 @@ import {
   type ImageBlock,
   type Inline,
   type RenderOptions,
+  type TableGroup,
 } from '../doc.ts';
 import { embedFallback } from '../embed.ts';
 
@@ -50,6 +51,8 @@ function inlineNode(n: Inline, opts: RenderOptions): string {
   switch (n.kind) {
     case 'text':
       return escapeHtml(n.text);
+    case 'break':
+      return '<br>';
     case 'note':
       return `<em class="note">${inner}</em>`;
     case 'strong':
@@ -98,7 +101,9 @@ export function htmlBlocks(
   opts: RenderOptions,
   level: number,
 ): string {
-  return blocks.map((b) => block(b, opts, level)).join('');
+  // Sections head at the level printing started at (decision 31).
+  const o = opts.sectionLevel == null ? { ...opts, sectionLevel: level } : opts;
+  return blocks.map((b) => block(b, o, level)).join('');
 }
 
 /** A lone paragraph's content without its <p>, for list items and cells. */
@@ -122,6 +127,10 @@ function leadIn(
   return `<p>${lead}</p>${htmlBlocks(blocks, opts, level)}`;
 }
 
+/** ` id="…"` for a block with an anchor (decision 30). */
+const idAttr = (b: { anchor?: string }) =>
+  b.anchor ? ` id="${escapeHtml(b.anchor)}"` : '';
+
 const SECTION_CLASS = {
   entries: 'entry-section',
   inset: 'entry-section entry-inset',
@@ -138,17 +147,18 @@ function block(b: Block, opts: RenderOptions, level: number): string {
       return `<p>${htmlInline(b.children, opts)}</p>`;
 
     case 'section': {
+      if (b.top) level = opts.sectionLevel ?? level;
       const cls = SECTION_CLASS[b.variant];
       // A flowchart's blocks, an arrow between each two.
       if (b.variant === 'flowchart')
-        return `<div class="${cls}">${b.children
+        return `<div class="${cls}"${idAttr(b)}>${b.children
           .map((c) => htmlBlocks([c], opts, level))
           .join(
             '<div class="entry-flow-arrow" aria-hidden="true"></div>',
           )}</div>`;
       if (b.titleStyle === 'inline' && b.title) {
         const lead = `<strong class="entry-title-inline">${htmlInline(b.title, opts)}</strong>`;
-        return `<div class="${cls}">${leadIn(lead, b.children, opts, level)}</div>`;
+        return `<div class="${cls}"${idAttr(b)}>${leadIn(lead, b.children, opts, level)}</div>`;
       }
       const chip = b.cite ? cite(b.cite) : '';
       const h = headingTag(level);
@@ -159,7 +169,7 @@ function block(b: Block, opts: RenderOptions, level: number): string {
           : '';
       const content = htmlBlocks(b.children, opts, level + 1);
       const tag = b.variant === 'entries' ? 'section' : 'aside';
-      return `<${tag} class="${cls}">${title}${content}</${tag}>`;
+      return `<${tag} class="${cls}"${idAttr(b)}>${title}${content}</${tag}>`;
     }
 
     case 'list': {
@@ -167,12 +177,12 @@ function block(b: Block, opts: RenderOptions, level: number): string {
       const items = b.items
         .map((item) => {
           if (!item.name)
-            return `<li>${compact(item.children, opts, level)}</li>`;
+            return `<li${idAttr(item)}>${compact(item.children, opts, level)}</li>`;
           const lead = `<strong>${htmlInline(item.name, opts)}</strong>`;
           const [only] = item.children;
           return item.children.length === 1 && only.kind === 'paragraph'
-            ? `<li>${lead} ${htmlInline(only.children, opts)}</li>`
-            : `<li>${leadIn(lead, item.children, opts, level)}</li>`;
+            ? `<li${idAttr(item)}>${lead} ${htmlInline(only.children, opts)}</li>`
+            : `<li${idAttr(item)}>${leadIn(lead, item.children, opts, level)}</li>`;
         })
         .join('');
       return `<${tag} class="entry-list">${items}</${tag}>`;
@@ -187,15 +197,19 @@ function block(b: Block, opts: RenderOptions, level: number): string {
         ? `<caption>${htmlInline(b.caption, opts)}</caption>`
         : '';
       const labelled = b.columns.some((c) => c.label.length);
-      // Group titles over their columns, a row of their own.
-      const groups = b.groups?.some((g) => g.label.length)
-        ? `<tr class="entry-table-groups">${b.groups
-            .map(
-              (g) =>
-                `<th${g.span > 1 ? ` colspan="${g.span}"` : ''}>${htmlInline(g.label, opts)}</th>`,
-            )
-            .join('')}</tr>`
-        : '';
+      // Group titles over their columns, a row each (wider groups first).
+      const groupRow = (row: TableGroup[]) =>
+        row.some((g) => g.label.length)
+          ? `<tr class="entry-table-groups">${row
+              .map(
+                (g) =>
+                  `<th${g.span > 1 ? ` colspan="${g.span}"` : ''}>${htmlInline(g.label, opts)}</th>`,
+              )
+              .join('')}</tr>`
+          : '';
+      const groups = [...(b.outerGroups ?? []), b.groups ?? []]
+        .map(groupRow)
+        .join('');
       const labels = labelled
         ? `<tr>${b.columns
             .map((c, i) => `<th${align(i)}>${htmlInline(c.label, opts)}</th>`)
@@ -216,7 +230,7 @@ function block(b: Block, opts: RenderOptions, level: number): string {
       const foot = b.footnotes?.length
         ? `<tfoot><tr><td colspan="${span}">${htmlBlocks(b.footnotes, opts, level)}</td></tr></tfoot>`
         : '';
-      return `<div class="entry-table-wrap"><table class="entry-table">${caption}${head}${body}${foot}</table></div>`;
+      return `<div class="entry-table-wrap"${idAttr(b)}><table class="entry-table">${caption}${head}${body}${foot}</table></div>`;
     }
 
     case 'quote': {
@@ -248,20 +262,29 @@ function block(b: Block, opts: RenderOptions, level: number): string {
 
     case 'embed': {
       const content = opts.embed?.(b) ?? null;
-      if (!content?.length) return block(embedFallback(b), opts, level);
+      if (!content?.length) {
+        const see = block(embedFallback(b), opts, level);
+        return b.anchor ? `<div${idAttr(b)}>${see}</div>` : see;
+      }
       const attrs = [
         `data-tag="${escapeHtml(b.tag)}"`,
         `data-name="${escapeHtml(b.name)}"`,
         ...(b.source ? [`data-source="${escapeHtml(b.source)}"`] : []),
       ].join(' ');
       const name = htmlInline([b.ref], opts);
-      const body = htmlBlocks(content, opts, level + 1);
+      // An embedded record's sections head within it, as upstream renders
+      // the record on its own.
+      const body = htmlBlocks(
+        content,
+        { ...opts, sectionLevel: level + 1 },
+        level + 1,
+      );
       const cls = 'entry-section entry-inset entry-embed';
       // A folded embed opens on demand, as upstream's toggle.
       if (b.collapsed)
-        return `<details class="${cls}" ${attrs}><summary class="entry-title">${name}</summary>${body}</details>`;
+        return `<details class="${cls}"${idAttr(b)} ${attrs}><summary class="entry-title">${name}</summary>${body}</details>`;
       const h = headingTag(level);
-      return `<aside class="${cls}" ${attrs}><${h} class="entry-title">${name}</${h}>${body}</aside>`;
+      return `<aside class="${cls}"${idAttr(b)} ${attrs}><${h} class="entry-title">${name}</${h}>${body}</aside>`;
     }
   }
 }
@@ -290,5 +313,5 @@ function figure(b: ImageBlock, opts: RenderOptions): string {
     b.imageType ? ` data-image-type="${escapeHtml(b.imageType)}"` : '',
     b.style ? ` data-style="${escapeHtml(b.style)}"` : '',
   ].join('');
-  return `<figure class="entry-image"${attrs}>${img}${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>`;
+  return `<figure class="entry-image"${idAttr(b)}${attrs}>${img}${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>`;
 }

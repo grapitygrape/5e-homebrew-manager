@@ -43,8 +43,14 @@ export const AUDIT_KINDS = {
     'A subrace whose `raceName`/`raceSource` names no loaded race is left out (upstream shows an error toast and does the same).',
   'tag-upstream-throws':
     'A tag upstream\'s renderer throws on (a `{@filter}` part without "="): we render it anyway (its display text). The data is wrong; the homebrew manager\'s parser should catch it.',
+  'statblock-upstream-throws':
+    'A `statblock` entry whose tag upstream has no page hash for (`crochet`): upstream\'s renderer throws; we print the reference ("See Name.").',
+  'book-id-duplicate':
+    'An entry `id` used twice in one book or adventure: the first keeps it (upstream throws).',
   'currency-conversion-unread':
     "An item's `currencyConversion` (a homebrew coin table) isn't read: its value prints in the standard coins.",
+  'vehicle-ac-upstream-19':
+    'An infernal war machine with an `ac` other than 19: we print its `ac`; upstream prints "19" for any `ac` (a slip in its renderer; decision 21).',
   'vehicle-field-missing':
     'An infernal war machine without a `weight` prints its size line without one (upstream throws).',
 } as const;

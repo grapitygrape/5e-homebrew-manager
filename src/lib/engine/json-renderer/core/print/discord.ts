@@ -366,7 +366,7 @@ export function withTableLabels(blocks: Block[]): Block[] {
 }
 
 function labelTable(b: TableBlock): TableBlock {
-  const { groups, ...table } = b;
+  const { groups, outerGroups, ...table } = b;
   const rows = b.rows.map((r) => r.map(withTableLabels));
   const shown = (n: Inline[]) => !!inlineText(n).trim();
   const join = (parts: Inline[][], sep: string) =>
@@ -387,6 +387,23 @@ function labelTable(b: TableBlock): TableBlock {
   }
   for (; at < b.columns.length; at++)
     if (shown(label(at))) parts.push(label(at));
+  // Wider groups (a third header row and up) lead, each with the labels of
+  // the columns it covers.
+  for (const row of [...(outerGroups ?? [])].reverse()) {
+    let from = 0;
+    const lead: Inline[][] = [];
+    for (const g of row) {
+      const cols = Array.from({ length: g.span }, (_, i) => label(from + i));
+      from += g.span;
+      if (shown(g.label))
+        lead.push(
+          cols.some(shown)
+            ? [...g.label, text(': '), ...join(cols.filter(shown), ', ')]
+            : g.label,
+        );
+    }
+    parts.unshift(...lead);
+  }
   if (!parts.length) return { ...b, rows };
   const line: Block = {
     kind: 'paragraph',

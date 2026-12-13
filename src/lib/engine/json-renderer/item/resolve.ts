@@ -286,8 +286,23 @@ function load<K extends string>(
       (it) => ({ ...it, __prop: prop }) as ResolvedItem,
     );
   const own = copyFinder<ItemRecord>(lists);
+  // The items page finds a base by name and source among every kind of
+  // item (DataUtil.item.pMergeCopy over its built list), so a base item
+  // can copy an item: its own list first, then the others.
+  const props = Object.keys(lists);
+  const across =
+    (f: CopyFinder<ItemRecord> | undefined): CopyFinder<ItemRecord> =>
+    (n, s, p) =>
+      f?.(n, s, p) ??
+      props.reduce<ItemRecord | undefined>(
+        (hit, q) => hit ?? (q === p ? undefined : f?.(n, s, q)),
+        undefined,
+      );
   const find: CopyFinder<ItemRecord> = (n, s, p) =>
-    own(n, s, p) ?? fallback?.(n, s, p);
+    own(n, s, p) ??
+    fallback?.(n, s, p) ??
+    across(own)(n, s, p) ??
+    across(fallback)(n, s, p);
   for (const prop of Object.keys(lists) as K[]) {
     const preserve = prop === 'baseitem' ? [] : ITEM_COPY_PRESERVE;
     lists[prop] = lists[prop].map(

@@ -14,6 +14,7 @@
  * `recordIndex` finds records by name and source in whatever list the
  * caller loaded. Nothing here reads files.
  */
+import { resolveCopy, type Rec as CopyRec } from './copy.ts';
 import { text, type Block, type EmbedBlock, type RefNode } from './doc.ts';
 import { parseEntries } from './entries.ts';
 import { LINK_TAGS } from './tag-registry.ts';
@@ -26,6 +27,25 @@ export function tagOfProp(prop: string): string {
   for (const [tag, def] of Object.entries(LINK_TAGS))
     if (def.props.includes(prop)) return tag;
   return prop;
+}
+
+/** Tags upstream can't build a page hash for (UrlUtil.getHashBuilder), so
+ * its renderer throws on a `statblock` entry naming one without a `hash`. */
+const STATBLOCK_TAGS_UPSTREAM_THROWS = new Set(['crochet']);
+
+/** The record a `statblock` entry names, as a tag, when upstream's renderer
+ * throws on the entry (src/core/audit.ts `statblock-upstream-throws`); we
+ * print its reference. Else undefined. */
+export function statblockUpstreamThrowsOn(
+  node: EntryObject,
+): string | undefined {
+  if (node.type !== 'statblock' || node.hash) return undefined;
+  const tag =
+    (typeof node.tag === 'string' && node.tag) ||
+    tagOfProp(typeof node.prop === 'string' ? node.prop : '');
+  return STATBLOCK_TAGS_UPSTREAM_THROWS.has(tag)
+    ? `{@${tag} ${String(node.name ?? '')}|${String(node.source ?? '')}}`
+    : undefined;
 }
 
 /** The data array a tag's records live in ("creature" → "monster"). */
@@ -134,7 +154,10 @@ const keyOf = (name: unknown, source: unknown) =>
 
 export interface RecordIndex<R> {
   /** The record an embed names (its inline record, if it carries one),
-   * matched on name and source, ignoring case; the first of equals wins. */
+   * matched on name and source, ignoring case; the first of equals wins.
+   * An inline record's `_copy` is applied from these records, as upstream's
+   * page does before showing it; one whose base isn't here keeps its
+   * `_copy`. */
   find(node: Pick<EmbedBlock, 'name' | 'source' | 'data'>): R | undefined;
 }
 
@@ -147,9 +170,17 @@ export function recordIndex<R extends { name?: unknown; source?: unknown }>(
     const k = keyOf(r.name, r.source);
     if (!map.has(k)) map.set(k, r);
   }
+  const find = (name: unknown, source: unknown) => map.get(keyOf(name, source));
   return {
-    find: (node) =>
-      (node.data as R | undefined) ?? map.get(keyOf(node.name, node.source)),
+    find: (node) => {
+      const data = node.data as (R & CopyRec) | undefined;
+      if (!data) return find(node.name, node.source);
+      return data._copy
+        ? (resolveCopy(data, (n, src) => find(n, src) as CopyRec | undefined, {
+            onMissing: 'keep',
+          }) as R)
+        : data;
+    },
   };
 }
 
@@ -197,17 +228,31 @@ const RULE_TYPES: Record<string, string> = {
 function entriesOf(tag: string, rec: Rec): Entry[] | undefined {
   switch (tag) {
     case 'table':
-      // Renderer.table: the record is the table; its name is the title.
-      return [{ ...rec, type: 'table', name: undefined } as EntryObject];
+      // Renderer.table: the record is the table (or a `tableGroup`); its
+      // name is the title.
+      return [
+        {
+          ...rec,
+          type: typeof rec.type === 'string' ? rec.type : 'table',
+          name: undefined,
+        } as EntryObject,
+      ];
     case 'variantrule': {
       // Renderer.variantrule: "Optional Rule" in italics, then the text.
       const entries = Array.isArray(rec.entries)
         ? (rec.entries as Entry[])
         : [];
       const type = typeof rec.ruleType === 'string' ? rec.ruleType : '';
-      return type
-        ? [`{@i ${RULE_TYPES[type] ?? type} Rule}`, ...entries]
-        : entries;
+      // The record itself renders, nameless: its `type` (a `section`, an
+      // `entries`, or none) sets how deep its named parts are.
+      return [
+        {
+          type: typeof rec.type === 'string' ? rec.type : 'entries',
+          entries: type
+            ? [`{@i ${RULE_TYPES[type] ?? type} Rule}`, ...entries]
+            : entries,
+        } as EntryObject,
+      ];
     }
     default:
       return undefined;
@@ -229,7 +274,7 @@ export function entriesEmbed(
   return (node) => {
     const rec = indexes.get(node.tag)?.find(node) as Rec | undefined;
     const entries = rec && !rec._copy ? entriesOf(node.tag, rec) : undefined;
-    // Depth 2, as a record's page text (core/record.ts).
-    return entries ? parseEntries(entries, 2) : null;
+    // Depth 0, as upstream's Renderer#render.
+    return entries ? parseEntries(entries, 0) : null;
   };
 }

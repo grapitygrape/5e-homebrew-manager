@@ -27,9 +27,8 @@ export function optionalfeatureToBlocks(view: OptionalfeatureView): Block[] {
     ...(doc.cost.length ? [lineBlock(doc.cost)] : []),
     ...doc.body,
     ...(doc.previouslyPrinted.length ? [lineBlock(doc.previouslyPrinted)] : []),
-    ...(view.typeAsWritten
-      ? [lineBlock(parseInline(`{@note Type: ${view.typeAsWritten}}`))]
-      : []),
+    // Always, as upstream: "Type:" alone for an empty `featureType`.
+    lineBlock(parseInline(`{@note ${`Type: ${view.typeAsWritten}`.trim()}}`)),
   ];
 }
 

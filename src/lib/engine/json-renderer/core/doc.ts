@@ -16,11 +16,17 @@ export type Inline =
   | LinkNode
   | TipNode
   | ColorNode
-  | CiteNode;
+  | CiteNode
+  | BreakNode;
 
 export interface TextNode {
   kind: 'text';
   text: string;
+}
+
+/** A line break inside a paragraph: a `<br>` written in the data. */
+export interface BreakNode {
+  kind: 'break';
 }
 
 export interface StyleNode {
@@ -119,6 +125,12 @@ export interface SectionBlock {
   title?: Inline[];
   /** "heading": a title of its own. "inline": runs into the first paragraph. */
   titleStyle: 'heading' | 'inline';
+  /** A `section` entry: it heads at the top level wherever it sits, as
+   * upstream prints every section (a book's chapters and their parts). */
+  top?: boolean;
+  /** Where links to it land (decision 30): an HTML `id`, an Obsidian
+   * `<a id>`. Set by book outputs (an entry's `id`, else a heading slug). */
+  anchor?: string;
   cite?: CiteNode;
   children: Block[];
 }
@@ -126,6 +138,8 @@ export interface SectionBlock {
 export interface ListItem {
   name?: Inline[];
   children: Block[];
+  /** Where links to it land (decision 30), as on headings. */
+  anchor?: string;
 }
 
 export interface ListBlock {
@@ -153,11 +167,17 @@ export interface TableBlock {
   caption?: Inline[];
   /** Titles over groups of columns, a row above the column labels. */
   groups?: TableGroup[];
+  /** Rows of titles above `groups`, the top one first: a table's third
+   * header row and up (`colLabelRows`). */
+  outerGroups?: TableGroup[][];
   columns: TableColumn[];
   /** Row → cell → the cell's blocks. */
   rows: Block[][][];
   /** Notes printed under the rows ("* Only in …"). */
   footnotes?: Block[];
+  /** Where links to it land (decision 30): an HTML `id`, an Obsidian
+   * `<a id>`. Set by book outputs (an entry's `id`, else a heading slug). */
+  anchor?: string;
 }
 
 export interface QuoteBlock {
@@ -194,6 +214,9 @@ export interface ImageBlock {
   imageType?: string;
   /** Upstream's `style` ("deity-symbol", …), for CSS. */
   style?: string;
+  /** Where links to it land (decision 30): an HTML `id`, an Obsidian
+   * `<a id>`. Set by book outputs (an entry's `id`, else a heading slug). */
+  anchor?: string;
 }
 
 /** Pictures side by side (a `gallery` entry), with an optional title. */
@@ -233,6 +256,8 @@ export interface EmbedBlock {
   compact?: { isSkipRootName?: boolean };
   /** The record as a reference, for links. */
   ref: RefNode;
+  /** Where links to it land (decision 30), as on headings. */
+  anchor?: string;
 }
 
 /** What every output takes. */
@@ -253,6 +278,9 @@ export interface RenderOptions {
    * page). "site" (default) links them through `href` like any reference;
    * "text" prints their words only, for content shown away from the site. */
   internalLinks?: 'site' | 'text';
+  /** The heading level a `section` entry takes wherever it sits (its parts
+   * go one below). Default: the level printing starts at. */
+  sectionLevel?: number;
 }
 
 /** A reference's URL under `opts`, or null for none. */
@@ -260,6 +288,10 @@ export function refHref(ref: RefNode, opts: RenderOptions): string | null {
   if (ref.tag === PAGE_TAG && opts.internalLinks === 'text') return null;
   return opts.href?.(ref) ?? null;
 }
+
+/** The reference tag of an `{@area text|id}`: a place in the same book,
+ * linked only through `href` (book outputs give `#anchor`). */
+export const AREA_TAG = 'area';
 
 /** The reference tag of an internal `link` entry: `parts` holds the page
  * ("statgen.html") and its encoded hash ("pointbuy"), if any. */
@@ -295,6 +327,8 @@ function nodeText(n: Inline): string {
   switch (n.kind) {
     case 'text':
       return n.text;
+    case 'break':
+      return '\n';
     case 'cite':
       return [n.source, n.page ? `p${n.page}` : ''].filter(Boolean).join(' ');
     default:

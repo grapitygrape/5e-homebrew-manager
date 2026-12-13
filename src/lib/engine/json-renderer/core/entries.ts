@@ -44,12 +44,34 @@ export interface EntryContext {
    * renderer does with setPartPageExpandCollapseDisabled (a deck's card
    * text). Insets still cite theirs. */
   noHeadingCite?: boolean;
+  /** Give sections, tables and pictures their entry's `id` as `anchor`
+   * (book outputs, decision 30). */
+  anchors?: boolean;
 }
 
 export function parseEntries(
   entry: Entry | null | undefined,
   depth = 0,
   ctx: EntryContext = {},
+): Block[] {
+  const blocks = parseEntry(entry, depth, ctx);
+  // An entry's `id` marks its block, when asked for (book outputs).
+  const id = (entry as { id?: unknown } | null)?.id;
+  if (ctx.anchors && typeof id === 'string' && id && blocks.length === 1) {
+    const [b] = blocks;
+    if (
+      (b.kind === 'section' || b.kind === 'table' || b.kind === 'image') &&
+      !b.anchor
+    )
+      b.anchor = id;
+  }
+  return blocks;
+}
+
+function parseEntry(
+  entry: Entry | null | undefined,
+  depth: number,
+  ctx: EntryContext,
 ): Block[] {
   if (entry === null || entry === undefined) return [];
   if (typeof entry === 'string') return [paragraph(parseInline(entry))];
@@ -125,6 +147,7 @@ export function parseEntries(
         ],
       };
       if (name) section.title = inline ? inlineTitle(name) : parseInline(name);
+      if (type === 'section') section.top = true;
       // An inset always shows its source; other parts only in a heading.
       const cited =
         variant !== 'entries' || (!!name && !inline && !ctx.noHeadingCite);
@@ -604,7 +627,8 @@ const TITLE_TERMINATORS = new Set(['.', ',', '!', '?', ';', ':', '"']);
 /** "Name." for a title that runs into its text. */
 function inlineTitle(name: string): Inline[] {
   const trimmed = name.trim();
-  const period = TITLE_TERMINATORS.has(trimmed.at(-1) ?? '') ? '' : '.';
+  // Upstream looks at the name as written: "Name. " still gets a period.
+  const period = TITLE_TERMINATORS.has(name.at(-1) ?? '') ? '' : '.';
   return [...parseInline(trimmed), ...(period ? [text(period)] : [])];
 }
 
@@ -717,19 +741,23 @@ const headerText = (c: HeaderCell) =>
 function table(node: EntryObject, depth: number, ctx: EntryContext): Block[] {
   const header = headerRows(node);
   // The bottom header row labels the columns; the one above it, if any,
-  // titles groups of them. (A third row, above that, isn't printed: only
-  // one site table has one.)
+  // titles groups of them, and any above that title wider groups.
   const labels = header?.at(-1);
   const above = header && header.length > 1 ? header.at(-2)! : null;
+  const groupRow = (row: HeaderCell[]): TableGroup[] =>
+    row.map((c) => ({
+      label: parseInline(headerText(c)),
+      span:
+        typeof c === 'object' && c?.type === 'cellHeader' ? c.width || 1 : 1,
+    }));
+  const outerGroups =
+    header && header.length > 2 ? header.slice(0, -2).map(groupRow) : null;
   const styles = (node.colStyles as string[] | undefined) ?? [];
   const columns: TableColumn[] = (labels ?? []).map((l, i) => {
     const align = alignOf(styles[i]);
     return { label: parseInline(headerText(l)), ...(align ? { align } : {}) };
   });
-  const groups: TableGroup[] | undefined = above?.map((c) => ({
-    label: parseInline(headerText(c)),
-    span: typeof c === 'object' && c?.type === 'cellHeader' ? c.width || 1 : 1,
-  }));
+  const groups: TableGroup[] | undefined = above ? groupRow(above) : undefined;
   // Columns with no label still carry their alignment.
   for (let i = columns.length; i < styles.length; i++) {
     const align = alignOf(styles[i]);
@@ -767,6 +795,7 @@ function table(node: EntryObject, depth: number, ctx: EntryContext): Block[] {
     {
       kind: 'table',
       ...(node.caption ? { caption: parseInline(String(node.caption)) } : {}),
+      ...(outerGroups ? { outerGroups } : {}),
       ...(groups ? { groups } : {}),
       columns,
       rows,
@@ -853,7 +882,14 @@ function quote(node: EntryObject, ctx: EntryContext): Block {
   const lines = Array.isArray(node.entries) ? node.entries : [];
   const marks = !node.skipMarks;
   const children = lines.flatMap((e, i): Block[] => {
-    if (typeof e !== 'string') return parseEntries(e, 0, ctx);
+    // A list or other block keeps the marks around it, each on a line of
+    // its own (upstream prints them in the line's paragraph either side).
+    if (typeof e !== 'string')
+      return [
+        ...(marks && i === 0 ? [paragraph([text('“')])] : []),
+        ...parseEntries(e, 0, ctx),
+        ...(marks && i === lines.length - 1 ? [paragraph([text('”')])] : []),
+      ];
     const words = parseInline(e);
     return [
       paragraph([

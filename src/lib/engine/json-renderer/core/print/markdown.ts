@@ -10,6 +10,7 @@
 import {
   imageUrl,
   inlineText,
+  AREA_TAG,
   PAGE_TAG,
   refHref,
   type Block,
@@ -74,6 +75,9 @@ function inlineNode(n: Inline, o: MarkdownOptions): string {
   switch (n.kind) {
     case 'text':
       return escapeMd(n.text, o);
+    // A hard line break: Obsidian keeps a lone newline; Discord shows it.
+    case 'break':
+      return '\n';
     case 'strong':
       return wrap('**', inner);
     case 'em':
@@ -106,7 +110,7 @@ const defaultNote = (n: RefNode) => (n.tag === 'class' && n.parts[3]) || n.name;
 
 function ref(n: RefNode, inner: string, o: MarkdownOptions): string {
   // A site page isn't a note: a URL link, whatever the mode.
-  if (n.tag === PAGE_TAG) {
+  if (n.tag === PAGE_TAG || n.tag === AREA_TAG) {
     const href = linkMode(o) === 'none' ? null : refHref(n, o);
     return href ? `[${inner}](${mdUrl(href)})` : inner;
   }
@@ -128,13 +132,25 @@ function ref(n: RefNode, inner: string, o: MarkdownOptions): string {
 }
 
 /** Blocks, separated by blank lines; headings start at `level`. */
+/** Obsidian's link target for a block with an anchor (decision 30): an
+ * `<a id>` on the line before. Discord has none. */
+const anchorLine = (b: Block, o: MarkdownOptions) =>
+  o.flavor === 'obsidian' && 'anchor' in b && b.anchor
+    ? `<a id="${b.anchor.replace(/["<>&]/g, '')}"></a>\n`
+    : '';
+
 export function mdBlocks(
   blocks: Block[],
   o: MarkdownOptions,
   level: number,
 ): string {
+  // Sections head at the level printing started at (decision 31).
+  const oo = o.sectionLevel == null ? { ...o, sectionLevel: level } : o;
   return blocks
-    .map((b) => block(b, o, level))
+    .map((b) => {
+      const out = block(b, oo, level);
+      return out ? anchorLine(b, oo) + out : out;
+    })
     .filter((s) => s !== '')
     .join('\n\n');
 }
@@ -204,6 +220,7 @@ function block(b: Block, o: MarkdownOptions, level: number): string {
       return escapeLineStart(mdInline(b.children, o));
 
     case 'section': {
+      if (b.top) level = o.sectionLevel ?? level;
       // A flowchart's blocks, an arrow line between each two.
       if (b.variant === 'flowchart')
         return b.children.map((c) => mdBlocks([c], o, level)).join('\n\n↓\n\n');
@@ -227,7 +244,11 @@ function block(b: Block, o: MarkdownOptions, level: number): string {
         .map((item, i) => {
           const mark = b.ordered ? `${i + 1}. ` : '- ';
           const pad = ' '.repeat(mark.length);
-          return mark + indent(itemText(item, o, level), pad);
+          const a =
+            o.flavor === 'obsidian' && item.anchor
+              ? `<a id="${item.anchor.replace(/["<>&]/g, '')}"></a>`
+              : '';
+          return mark + a + indent(itemText(item, o, level), pad);
         })
         .join('\n');
 
@@ -302,7 +323,12 @@ function block(b: Block, o: MarkdownOptions, level: number): string {
     }
 
     case 'embed':
-      return block(embedToBlock(b, o.embed?.(b)), o, level);
+      // An embedded record's sections head within it.
+      return block(
+        embedToBlock(b, o.embed?.(b)),
+        { ...o, sectionLevel: level + 1 },
+        level,
+      );
   }
 }
 

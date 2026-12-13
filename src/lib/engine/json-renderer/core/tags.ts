@@ -27,6 +27,7 @@
  *   - Unknown tags degrade to their first pipe part (never throw, never leak braces).
  */
 import {
+  AREA_TAG,
   inlineText,
   text,
   type Inline,
@@ -34,7 +35,7 @@ import {
   type StyleNode,
 } from './doc.ts';
 import { toPlural, toTitleCase } from './case.ts';
-import { LINK_TAGS, type LinkTagDef } from './tag-registry.ts';
+import { isKnownTag, LINK_TAGS, type LinkTagDef } from './tag-registry.ts';
 
 // --- reading tags into nodes -------------------------------------------------
 
@@ -51,17 +52,64 @@ export function parseInline(str: unknown): Inline[] {
       const tag = space < 0 ? body : body.slice(0, space);
       const inner = space < 0 ? '' : body.slice(space + 1);
       out.push(...tagNodes(tag, splitByPipe(inner)));
-    } else out.push(text(seg));
+    } else out.push(...textNodes(seg));
   }
   return out;
 }
 
+/** HTML entities data sometimes holds, as upstream's HTML shows them. */
+const ENTITIES: Record<string, string> = {
+  nbsp: '\u00a0',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  ndash: '\u2013',
+  mdash: '\u2014',
+  hellip: '\u2026',
+  lsquo: '\u2018',
+  rsquo: '\u2019',
+  ldquo: '\u201c',
+  rdquo: '\u201d',
+  times: '\u00d7',
+  minus: '\u2212',
+  deg: '\u00b0',
+  frac12: '\u00bd',
+};
+
+/** Plain text, with HTML entities decoded and each `<br>` a line break, as
+ * upstream's HTML renders them (decision 33). Other markup stays as text. */
+function textNodes(seg: string): Inline[] {
+  return seg
+    .split(/<br\s*\/?>/i)
+    .flatMap((part, i): Inline[] => [
+      ...(i ? [{ kind: 'break' as const }] : []),
+      ...(part ? [text(decodeEntities(part))] : []),
+    ]);
+}
+
+/** Named and numeric HTML entities decoded; unknown ones left as written. */
+export const decodeEntities = (s: string): string =>
+  s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]\w*);/gi, (m, e: string) => {
+    if (e[0] === '#') {
+      const code =
+        e[1] === 'x' || e[1] === 'X'
+          ? parseInt(e.slice(2), 16)
+          : parseInt(e.slice(1), 10);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    }
+    return ENTITIES[e.toLowerCase()] ?? m;
+  });
+
 /** The tags in a string (nested ones too) that upstream's renderer throws
  * on, as written. We render them anyway (parseInline never throws); the
- * audit lists them (src/core/audit.ts `tag-upstream-throws`). So far one
- * case: a `{@filter}` filter part without "=" (Renderer.getFilterSubhashes
- * reads its missing value), unless it's a box flag ("fb…") or "hash" or
- * "preserve", which upstream reads before the value. */
+ * audit lists them (src/core/audit.ts `tag-upstream-throws`). Two cases:
+ * a tag name upstream doesn't know (a typo such as `{@ceature …}`, or a bare
+ * `{@ …}`: "Unhandled tag"), and a `{@filter}` filter part without "="
+ * (Renderer.getFilterSubhashes reads its missing value), unless it's a box
+ * flag ("fb…") or "hash" or "preserve", which upstream reads before the
+ * value. */
 export function tagsUpstreamThrowsOn(str: string): string[] {
   const out: string[] = [];
   for (const seg of splitByTags(str)) {
@@ -70,7 +118,8 @@ export function tagsUpstreamThrowsOn(str: string): string[] {
     const space = body.search(/\s/);
     const tag = space < 0 ? body : body.slice(0, space);
     const inner = space < 0 ? '' : body.slice(space + 1);
-    if (
+    if (!isKnownTag(tag)) out.push(seg);
+    else if (
       tag === 'filter' &&
       splitByPipe(inner)
         .slice(2)
@@ -284,6 +333,29 @@ function tagNodes(tag: string, parts: string[]): Inline[] {
         ? [{ kind: 'link', href: url, children: parseInline(first) }]
         : parseInline(first);
     }
+    // {@area text|id|flags}: "area 6", "Area 6" with flag u, the text alone
+    // with x (Renderer.tag.TagArea).
+    // A reference to the entry with that `id`, linked by book outputs.
+    case 'area': {
+      const flags = parts[2] ?? '';
+      return [
+        {
+          kind: 'ref',
+          tag: AREA_TAG,
+          name: (parts[1] ?? '').trim(),
+          parts: parts.map((p) => p.trim()),
+          children: parseInline(
+            flags.includes('x')
+              ? first
+              : `${flags.includes('u') ? 'A' : 'a'}rea ${first}`,
+          ),
+        },
+      ];
+    }
+    // {@book Display|ID|…}: its display text, trimmed (UidUtil.unpackUidAdventureBook).
+    case 'book':
+    case 'adventure':
+      return parseInline(first.trim());
     case 'homebrew':
       // The new text; "[...]" marks text the homebrew removed.
       return parseInline(first || '[...]');

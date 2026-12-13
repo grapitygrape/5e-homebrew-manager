@@ -35,11 +35,15 @@ export function rowLine(
 export function tableGroupLabels(
   b: TableBlock,
 ): { label: Inline[]; columns: Inline[][] }[] {
-  let at = 0;
-  return (b.groups ?? []).flatMap((g) => {
-    const columns = b.columns.slice(at, at + g.span).map((c) => c.label);
-    at += g.span;
-    return g.label.length ? [{ label: g.label, columns }] : [];
+  // Wider groups (a third header row and up) first, each over the columns
+  // it spans.
+  return [...(b.outerGroups ?? []), b.groups ?? []].flatMap((row) => {
+    let at = 0;
+    return row.flatMap((g) => {
+      const columns = b.columns.slice(at, at + g.span).map((c) => c.label);
+      at += g.span;
+      return g.label.length ? [{ label: g.label, columns }] : [];
+    });
   });
 }
 

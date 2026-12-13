@@ -8,6 +8,7 @@
  * book chapter) or what it's from (a class, subclass, item, rule…), and
  * the source. scripts/table-parity.ts checks it.
  */
+import { bookOrdinalAbv } from '../core/book-ordinal.ts';
 import { sourceNotes, type FooterProps } from '../core/footer.ts';
 import { sourceFull } from '../core/sources.ts';
 import { LINK_TAGS } from '../core/tag-registry.ts';
@@ -51,22 +52,6 @@ export interface TableView {
 }
 
 /** Parser.bookOrdinalToAbv with `isPreNoSuff`: " Ch. 7", " App. B". */
-function ordinalText(o?: {
-  type: string;
-  identifier?: string | number;
-}): string {
-  if (!o) return '';
-  const pt: Record<string, string> = {
-    part: 'Part',
-    chapter: 'Ch.',
-    episode: 'Ep.',
-    appendix: 'App.',
-    section: 'Sec.',
-    level: 'Level',
-  };
-  const id = o.identifier != null ? ` ${o.identifier}` : '';
-  return ` ${pt[o.type] ?? o.type}${id}`;
-}
 
 /** Parser.PROP_TO_DISPLAY_NAME, lower-cased, else the prop split into
  * words (Parser.getPropDisplayName). */
@@ -98,7 +83,7 @@ export function tableFromNote(t: TableData): string {
   const what = t.__prop === 'table' ? 'This table' : 'These tables';
   if (t.chapter) {
     const c = t.chapter;
-    return `{@note ${what} can be found in ${sourceFull(t.source)}${ordinalText(c.ordinal)}, {@book ${c.name}|${t.source}|${c.index}|${c.name}}.}`;
+    return `{@note ${what} can be found in ${sourceFull(t.source)}${bookOrdinalAbv(c.ordinal, { preNoSuff: true })}, {@book ${c.name}|${t.source}|${c.index}|${c.name}}.}`;
   }
   const pe = t.parentEntity;
   if (!pe?.prop || !pe.uid) return '';
