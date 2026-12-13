@@ -1,0 +1,33 @@
+/* Generated copy, edits will be replaced. */
+/*
+ * src/deck/deck.css — what only a deck card prints, over the shared look
+ * in src/core/print/card.css (load that first): the card rows, each face
+ * beside its text. A host can switch `.deck-cards` to a grid.
+ *
+ * In @layer json-renderer with the shared sheet, so any rule the host writes wins.
+ */
+@layer json-renderer {
+  :where(.deck-card) {
+    /* ── Deck - Cards ────────────────────────────────────────────────────── */
+    .deck-cards-row {
+      display: flex;
+      gap: 0.75rem;
+      align-items: flex-start;
+      margin-block: 0.5rem;
+    }
+
+    .deck-cards-face {
+      flex: 0 0 8rem;
+
+      img {
+        max-inline-size: 100%;
+        block-size: auto;
+      }
+    }
+
+    .deck-cards-text {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+    }
+  }
+}
