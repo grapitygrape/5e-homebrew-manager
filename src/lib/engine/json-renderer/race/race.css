@@ -4,9 +4,9 @@
  * shared look in src/core/print/card.css (load that first): the attribute
  * lines, the NPC note and the height and weight roller.
  *
- * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ * In @layer json-renderer with the shared sheet, so any rule the host writes wins.
  */
-@layer rebuild {
+@layer json-renderer {
   :where(.race-card) {
     /* ── Race - Attributes ───────────────────────────────────────────────── */
     /* "Creature Type: Humanoid": run-in labels, no bullets, as the site. */

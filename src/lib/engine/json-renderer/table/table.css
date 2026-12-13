@@ -5,9 +5,9 @@
  * table. Classes are `tablerecord-*`, not `table-*`, which host CSS often
  * styles.
  *
- * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ * In @layer json-renderer with the shared sheet, so any rule the host writes wins.
  */
-@layer rebuild {
+@layer json-renderer {
   :where(.tablerecord-card) {
     /* ── Table - Note ────────────────────────────────────────────────────── */
     .tablerecord-note {

@@ -5,9 +5,9 @@
  * block's rules, the ability score grid and the section titles, after the
  * books and the site's bestiary.
  *
- * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ * In @layer json-renderer with the shared sheet, so any rule the host writes wins.
  */
-@layer rebuild {
+@layer json-renderer {
   :where(.creature-card) {
     /* ── Creature - Header ───────────────────────────────────────────────── */
     .creature-header {

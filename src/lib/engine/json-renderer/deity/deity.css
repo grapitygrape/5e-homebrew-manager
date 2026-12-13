@@ -4,9 +4,9 @@
  * in src/core/print/card.css (load that first): the title after the name,
  * the symbol, and older printings under the source.
  *
- * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ * In @layer json-renderer with the shared sheet, so any rule the host writes wins.
  */
-@layer rebuild {
+@layer json-renderer {
   :where(.deity-card) {
     /* ── Deity - Header ──────────────────────────────────────────────────── */
     .deity-title {

@@ -4,11 +4,12 @@
  * `{@tag ...}` enrichers that reference content by name.
  *
  * INTENT
- *   Two engine domains care about link tags and MUST agree on pipe semantics:
- *   the renderer (render/tags.ts — what to display) and the link audit
- *   (audit/link-extract.ts — what the tag points at). Before this file each
- *   kept its own list and they disagreed (condition's source slot was treated
- *   as display text by the renderer). One registry, two consumers.
+ *   Two sides care about link tags and MUST agree on pipe semantics: the
+ *   renderer (core/tags.ts — what to display) and a link audit, such as the
+ *   homebrew manager's (what the tag points at). Before this file each kept
+ *   its own list and they disagreed (condition's source slot was treated as
+ *   display text by the renderer). One registry; the manager reads this one
+ *   from its synced copy.
  *
  * PIPE SEMANTICS
  *   Most link tags are `{@tag Name|Source|Display}` — source at slot 1,
