@@ -33,16 +33,19 @@ export interface RunOutcome extends BannerState {
   label: string;
 }
 
-/** The Deploy page section whose action started the run, where its log shows. */
-export type LogPlace = 'prepare' | 'publish' | 'options' | 'images';
+/** The Deploy page card whose button started the run, where its log shows. */
+export type LogPlace =
+  | 'prepare'
+  | 'publish'
+  | 'dry-run'
+  | Exclude<PipelineAction, 'prepare' | 'full' | 'publish'>;
 
-/** Prepare and Publish log in their own cards; dry runs and the rest in theirs. */
+/** Each run logs in the card of the button that started it. */
 export function logPlaceFor(action: PipelineAction, dryRun = false): LogPlace {
-  if (dryRun) return 'options';
+  if (dryRun) return 'dry-run';
   if (action === 'prepare' || action === 'full') return 'prepare';
   if (action === 'publish') return 'publish';
-  if (action.startsWith('images:')) return 'images';
-  return 'options';
+  return action;
 }
 
 export const deployRun = $state({
