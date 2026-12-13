@@ -44,16 +44,16 @@ describe('extractParentLinks', () => {
   it('links a subclass to its class (cross-source and same-source)', () => {
     expect(
       extractParentLinks('subclass', {
-        name: 'Alchemist',
-        shortName: 'Alchemist',
-        source: 'TCE',
-        className: 'Artificer',
-        classSource: 'TCE',
+        name: 'Brewer',
+        shortName: 'Brewer',
+        source: 'TSC',
+        className: 'Tinker',
+        classSource: 'TSC',
       }),
     ).toEqual([
       {
         parentProp: 'class',
-        parentHash: encodeForHash('Artificer', 'TCE'),
+        parentHash: encodeForHash('Tinker', 'TSC'),
       },
     ]);
 
@@ -62,13 +62,13 @@ describe('extractParentLinks', () => {
         name: 'Maverick',
         shortName: 'Maverick',
         source: 'ArchEb',
-        className: 'Artificer',
-        classSource: 'TCE',
+        className: 'Tinker',
+        classSource: 'TSC',
       }),
     ).toEqual([
       {
         parentProp: 'class',
-        parentHash: encodeForHash('Artificer', 'TCE'),
+        parentHash: encodeForHash('Tinker', 'TSC'),
       },
     ]);
   });
@@ -89,14 +89,14 @@ describe('extractParentLinks', () => {
 
     expect(
       extractParentLinks('item', {
-        name: 'Arcane Revolver',
+        name: 'Arcane Hand Cannon',
         source: 'UA2',
-        baseItem: 'Revolver|UltimateAdventurer',
+        baseItem: 'Hand Cannon|MyGearBrew',
       }),
     ).toEqual([
       {
         parentProp: 'baseitem',
-        parentHash: encodeForHash('Revolver', 'UltimateAdventurer'),
+        parentHash: encodeForHash('Hand Cannon', 'MyGearBrew'),
       },
     ]);
   });
@@ -117,27 +117,27 @@ describe('extractParentLinks', () => {
 
     expect(
       extractParentLinks('monster', {
-        name: 'Reaper Spirit',
-        source: 'BMT',
-        summonedBySpell: 'Spirit of Death|BMT',
+        name: 'Gloom Spirit',
+        source: 'TSB',
+        summonedBySpell: 'Spirit of Gloom|TSB',
       }),
     ).toEqual([
       {
         parentProp: 'spell',
-        parentHash: encodeForHash('Spirit of Death', 'BMT'),
+        parentHash: encodeForHash('Spirit of Gloom', 'TSB'),
       },
     ]);
 
     expect(
       extractParentLinks('monster', {
-        name: 'Beast of the Land',
-        source: 'TCE',
-        summonedBySpell: 'Summon Beast',
+        name: 'Beast of the Field',
+        source: 'TSC',
+        summonedBySpell: 'Call Beast',
       }),
     ).toEqual([
       {
         parentProp: 'spell',
-        parentHash: encodeForHash('Summon Beast', 'PHB'),
+        parentHash: encodeForHash('Call Beast', 'PHB'),
       },
     ]);
   });
@@ -157,13 +157,13 @@ describe('extractItemGroupMembers', () => {
   it('extracts itemGroup members with DMG default and own-source fallback', () => {
     expect(
       extractItemGroupMembers('itemGroup', {
-        name: 'Absorbing Tattoo',
-        source: 'TCE',
-        items: ['Absorbing Tattoo, Acid|TCE', 'Generic Member'],
+        name: 'Warding Tattoo',
+        source: 'TSC',
+        items: ['Warding Tattoo, Acid|TSC', 'Generic Member'],
       }),
     ).toEqual([
-      { name: 'Absorbing Tattoo, Acid', source: 'TCE', fallbackSource: undefined },
-      { name: 'Generic Member', source: 'DMG', fallbackSource: 'TCE' },
+      { name: 'Warding Tattoo, Acid', source: 'TSC', fallbackSource: undefined },
+      { name: 'Generic Member', source: 'DMG', fallbackSource: 'TSC' },
     ]);
   });
 });
@@ -179,7 +179,7 @@ describe('flattenRacesWithParents', () => {
         },
         { name: 'Dwarf', source: 'PHB' },
       ],
-      [{ name: 'Duergar', source: 'MTF', raceName: 'Dwarf', raceSource: 'PHB' }],
+      [{ name: 'Deepstone', source: 'TSM', raceName: 'Dwarf', raceSource: 'PHB' }],
     );
 
     expect(res.links).toEqual([
@@ -193,7 +193,7 @@ describe('flattenRacesWithParents', () => {
       },
       {
         parent: { name: 'Dwarf', source: 'PHB' },
-        child: { name: 'Dwarf (Duergar)', source: 'MTF' },
+        child: { name: 'Dwarf (Deepstone)', source: 'TSM' },
       },
     ]);
   });
@@ -219,19 +219,19 @@ describe('collectDescendants', () => {
 });
 
 describe('findAllowedWithBlockedParents', () => {
-  const artificer = ent('class', 'Artificer', 'TCE');
-  const alchemist = ent('subclass', 'Alchemist', 'TCE');
+  const tinker = ent('class', 'Tinker', 'TSC');
+  const brewer = ent('subclass', 'Brewer', 'TSC');
   const maverick = ent('subclass', 'Maverick', 'ArchEb');
   const group = ent('itemGroup', 'Magic Blades', 'HB');
   const base = ent('baseitem', 'Estoc', 'HB');
   const item = ent('item', 'Flame Estoc', 'HB2');
 
   const edges = new Map<string, IndexedEntity[]>([
-    [entityGraphKey(artificer.prop, artificer.hash), [alchemist, maverick]],
+    [entityGraphKey(tinker.prop, tinker.hash), [brewer, maverick]],
     [entityGraphKey(group.prop, group.hash), [base]],
     [entityGraphKey(base.prop, base.hash), [item]],
   ]);
-  const parents = [artificer, group, base];
+  const parents = [tinker, group, base];
   const childrenOf = (k: string) => edges.get(k);
 
   it('returns empty when no rules are active', () => {
@@ -240,8 +240,8 @@ describe('findAllowedWithBlockedParents', () => {
 
   it('finds allowed children across same and different sources and omits already-blocked ones', () => {
     const exact = findAllowedWithBlockedParents(parents, childrenOf, [
-      rule(artificer.hash, 'class', 'TCE'),
-      rule(alchemist.hash, 'subclass', 'TCE'),
+      rule(tinker.hash, 'class', 'TSC'),
+      rule(brewer.hash, 'subclass', 'TSC'),
     ]);
     expect(exact).toEqual([
       {
@@ -249,17 +249,17 @@ describe('findAllowedWithBlockedParents', () => {
         blockedParents: [
           {
             prop: 'class',
-            name: 'Artificer',
-            source: 'TCE',
-            hash: artificer.hash,
+            name: 'Tinker',
+            source: 'TSC',
+            hash: tinker.hash,
           },
         ],
       },
     ]);
 
-    // Whole-source TCE block covers Alchemist automatically, leaving only cross-source Maverick.
+    // Whole-source TSC block covers Brewer automatically, leaving only cross-source Maverick.
     const wholeSource = findAllowedWithBlockedParents(parents, childrenOf, [
-      rule('*', '*', 'TCE'),
+      rule('*', '*', 'TSC'),
     ]);
     expect(wholeSource.map((i) => `${i.name}:${i.source}`)).toEqual([
       'Maverick:ArchEb',
@@ -289,18 +289,18 @@ describe('findAllowedWithBlockedParents', () => {
 });
 
 describe('cascadeCandidates & applyCascade', () => {
-  const tceSub = ent('subclass', 'Alchemist', 'TCE');
+  const tceSub = ent('subclass', 'Brewer', 'TSC');
   const hbSub = ent('subclass', 'Maverick', 'ArchEb');
   const blockedSub = ent('subclass', 'Forge Adept', 'ExE');
   const autoSub = ent('subclass', 'Auto Sub', 'AUTO');
   const wildcardSub = ent('subclass', 'Wild Sub', 'TCEE2');
 
   it('on block, skips children the new parent rule or existing rules already cover', () => {
-    // Blocking the whole source TCE covers tceSub itself, so only hbSub remains.
+    // Blocking the whole source TSC covers tceSub itself, so only hbSub remains.
     const withParent = [
       rule(blockedSub.hash, 'subclass', 'ExE'),
       rule('*', '*', 'TCEE2'),
-      rule('*', '*', 'TCE'),
+      rule('*', '*', 'TSC'),
     ];
     expect(
       cascadeCandidates('block', [tceSub, hbSub, blockedSub, wildcardSub], withParent),
@@ -309,7 +309,7 @@ describe('cascadeCandidates & applyCascade', () => {
 
   it('on unblock, only offers children with exact, non-auto rules', () => {
     const withoutParent = [
-      rule(tceSub.hash, 'subclass', 'TCE', false),
+      rule(tceSub.hash, 'subclass', 'TSC', false),
       rule(hbSub.hash, 'subclass', 'ArchEb', false),
       rule(autoSub.hash, 'subclass', 'AUTO', true),
       rule('*', '*', 'TCEE2', false),
@@ -325,7 +325,7 @@ describe('cascadeCandidates & applyCascade', () => {
 
   it('adds each child rule once and removes without touching auto rules', () => {
     const start = [
-      rule(encodeForHash('Artificer', 'TCE'), 'class', 'TCE'),
+      rule(encodeForHash('Tinker', 'TSC'), 'class', 'TSC'),
       rule(autoSub.hash, 'subclass', 'AUTO', true),
       // Already present (different case): must not be added a second time.
       rule(hbSub.hash.toUpperCase(), 'subclass', 'archeb'),
@@ -335,7 +335,7 @@ describe('cascadeCandidates & applyCascade', () => {
       entryKey(start[0]),
       entryKey(start[1]),
       entryKey(start[2]),
-      entryKey({ hash: tceSub.hash, category: 'subclass', source: 'TCE' }),
+      entryKey({ hash: tceSub.hash, category: 'subclass', source: 'TSC' }),
     ]);
 
     const removed = applyCascade('unblock', added, [tceSub, autoSub]);
@@ -347,7 +347,7 @@ describe('cascadeCandidates & applyCascade', () => {
   });
 
   it('returns the same array when there is nothing to apply', () => {
-    const start = [rule(tceSub.hash, 'subclass', 'TCE')];
+    const start = [rule(tceSub.hash, 'subclass', 'TSC')];
     expect(applyCascade('block', start, [])).toBe(start);
     expect(applyCascade('block', start, [tceSub])).toBe(start);
   });
@@ -355,37 +355,37 @@ describe('cascadeCandidates & applyCascade', () => {
 
 describe('describeChildSummary & describeTargetLabel', () => {
   it('formats singular, plural, and mixed child summaries', () => {
-    expect(describeChildSummary([ent('subclass', 'Alchemist', 'TCE')])).toBe(
+    expect(describeChildSummary([ent('subclass', 'Brewer', 'TSC')])).toBe(
       '1 subclass',
     );
     expect(
       describeChildSummary([
-        ent('subclass', 'Alchemist', 'TCE'),
-        ent('subclass', 'Armorer', 'TCE'),
+        ent('subclass', 'Brewer', 'TSC'),
+        ent('subclass', 'Plater', 'TSC'),
       ]),
     ).toBe('2 subclasses');
     expect(
       describeChildSummary([
-        ent('race', 'Dwarf (Duergar)', 'MTF'),
-        ent('monster', 'Bestial Spirit', 'TCE'),
+        ent('race', 'Dwarf (Deepstone)', 'TSM'),
+        ent('monster', 'Feral Spirit', 'TSC'),
       ]),
     ).toBe('1 race variant and 1 creature');
   });
 
   it('formats source, type, and exact target labels', () => {
     expect(
-      describeTargetLabel({ hash: '*', category: '*', source: 'TCE' }),
-    ).toBe('TCE');
+      describeTargetLabel({ hash: '*', category: '*', source: 'TSC' }),
+    ).toBe('TSC');
     expect(
-      describeTargetLabel({ hash: '*', category: 'class', source: 'TCE' }),
-    ).toBe('Classes (TCE)');
+      describeTargetLabel({ hash: '*', category: 'class', source: 'TSC' }),
+    ).toBe('Classes (TSC)');
     expect(
       describeTargetLabel({
-        hash: 'artificer_tce',
+        hash: 'tinker_tsc',
         category: 'class',
-        source: 'TCE',
-        displayName: 'Artificer',
+        source: 'TSC',
+        displayName: 'Tinker',
       }),
-    ).toBe('Artificer (TCE)');
+    ).toBe('Tinker (TSC)');
   });
 });

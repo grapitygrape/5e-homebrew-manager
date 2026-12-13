@@ -275,12 +275,12 @@ describe('importer name sync', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(sendImporterName).not.toHaveBeenCalled();
 
-    await loadRadioactiveName(async () => ({ radioactive: 'Plutonium' }));
+    await loadRadioactiveName(async () => ({ radioactive: 'Xenonium' }));
     await refreshFoundryStatus();
     await vi.advanceTimersByTimeAsync(0);
     await refreshFoundryStatus();
     await vi.advanceTimersByTimeAsync(0);
-    expect(sendImporterName.mock.calls).toEqual([['c-name', 'Plutonium']]);
+    expect(sendImporterName.mock.calls).toEqual([['c-name', 'Xenonium']]);
 
     await loadRadioactiveName(async () => ({}));
     await refreshFoundryStatus();

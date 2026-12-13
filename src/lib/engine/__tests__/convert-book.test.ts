@@ -1,0 +1,519 @@
+/**
+ * The book converter (engine/convert): book markdown → site spells and
+ * creatures, and the tagger their text runs through. The spells here are made
+ * up; their layout is what marker exports for real books. The real-book
+ * comparison with the Python toolkit is scripts/convert-parity.ts.
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  Tagger,
+  closeMatches,
+  convertBook,
+  mdTable,
+  similarity,
+  spellComponents,
+  spellDuration,
+  spellRange,
+  tableEntry,
+  type RefNames,
+} from '../convert/index.ts';
+
+const REFS: RefNames = {
+  creatures: [
+    ['Worg', 'MM'],
+    ['Ogre', 'MM'],
+  ],
+  spells: [
+    ['Fireball', 'PHB'],
+    ['Light', 'PHB'],
+    ['Ember Lash', 'TSG'],
+  ],
+  items: [['Potion of Healing', 'DMG']],
+  spells2024: [['Fireball', 'XPHB']],
+  conditions: ['Blinded', 'Charmed', 'Frightened', 'Poisoned', 'Prone'],
+};
+
+const BOOK = [
+  '# Chapter 7: Magic',
+  '',
+  '## Spells',
+  '',
+  '<span id="page-41-0"></span>',
+  '',
+  '### Ashen Veil',
+  '',
+  '*3rd-level blighted evocation (ritual)*',
+  '',
+  'Casting Time**:** 1 action',
+  '',
+  '**Range:** 60 feet',
+  '',
+  '**Components:** V, S, M (a pinch of ash worth 50 gp, which the',
+  'spell consumes)',
+  '',
+  '**Duration:** Concentration, up to 1 minute',
+  '',
+  'A 20-foot-radius sphere of ash fills a point you choose. Each creature in it must make a Constitution saving throw. On a failed save, a creature takes 4d6 necrotic damage and is blinded until the end of its next turn.',
+  '',
+  '***At Higher Levels.*** The damage increases by 1d6 for each slot level above 3rd.',
+  '',
+  '**Available for:** sorcerer, warlock and wizard',
+  '',
+  '### Spark',
+  '',
+  '*evocation cantrip*',
+  '',
+  '**Casting Time:** 1 action',
+  '',
+  '**Range:** Self (15-foot cone)',
+  '',
+  '**Components:** V',
+  '',
+  '**Duration:** Instantaneous',
+  '',
+  'Make a ranged spell attack. You can also cast *light* or *fireball, ember lash*.',
+  '',
+  '# Appendix',
+].join('\n');
+
+describe('convertBook: spells', () => {
+  const r = convertBook({
+    markdown: BOOK,
+    refs: REFS,
+    source: 'TestBook',
+    pageOffset: -2,
+    sections: { spells: { start: 'Spells', end: 'Appendix' } },
+  });
+  const [veil, spark] = r.spell;
+
+  it('finds each spell by its heading and level line', () => {
+    expect(r.spell.map((s) => s.name)).toEqual(['Ashen Veil', 'Spark']);
+    expect(veil).toMatchObject({
+      level: 3,
+      school: 'V',
+      subschools: ['blighted'],
+      meta: { ritual: true },
+      page: 40,
+      source: 'TestBook',
+    });
+    expect(spark).toMatchObject({ level: 0, school: 'V' });
+  });
+
+  it('reads the fields, joining a value broken across lines', () => {
+    expect(veil.time).toEqual([{ number: 1, unit: 'action' }]);
+    expect(veil.range).toEqual({
+      type: 'point',
+      distance: { type: 'feet', amount: 60 },
+    });
+    expect(veil.components).toEqual({
+      v: true,
+      s: true,
+      m: {
+        text: 'a pinch of ash worth 50 gp, which the spell consumes',
+        cost: 5000,
+        consume: true,
+      },
+    });
+    expect(veil.duration).toEqual([
+      {
+        type: 'timed',
+        duration: { type: 'minute', amount: 1 },
+        concentration: true,
+      },
+    ]);
+    expect(spark.range).toEqual({
+      type: 'cone',
+      distance: { type: 'feet', amount: 15 },
+    });
+  });
+
+  it('tags the text, the higher-level entry and the class list', () => {
+    expect(veil.entries[0]).toBe(
+      'A 20-foot-radius sphere of ash fills a point you choose. Each creature in it must make a Constitution saving throw. On a failed save, a creature takes {@damage 4d6} necrotic damage and is {@condition blinded} until the end of its next turn.',
+    );
+    expect(veil.entriesHigherLevel).toEqual([
+      {
+        type: 'entries',
+        name: 'At Higher Levels',
+        entries: [
+          'The damage increases by {@damage 1d6} for each slot level above 3rd.',
+        ],
+      },
+    ]);
+    expect(veil.classes?.fromClassList.map((c) => c.name)).toEqual([
+      'Sorcerer',
+      'Warlock',
+      'Wizard',
+    ]);
+    expect(spark.entries[0]).toBe(
+      'Make a ranged spell attack. You can also cast {@spell light} or {@spell fireball}, {@spell ember lash|tsg}.',
+    );
+  });
+
+  it('reads the importer metadata from the text', () => {
+    expect(veil).toMatchObject({
+      savingThrow: ['constitution'],
+      damageInflict: ['necrotic'],
+      conditionInflict: ['blinded'],
+      areaTags: ['R', 'S'],
+    });
+    expect(spark.spellAttack).toEqual(['R']);
+  });
+
+  it('logs the markdown repairs it made', () => {
+    expect(r.repairs.count('split-bold-labels')).toBe(1);
+  });
+});
+
+describe('spell fields', () => {
+  it('ranges, components and durations', () => {
+    const w: string[] = [];
+    expect(spellRange('Touch', w)).toEqual({
+      type: 'point',
+      distance: { type: 'touch' },
+    });
+    expect(spellRange('1 mile', w)).toEqual({
+      type: 'point',
+      distance: { type: 'miles', amount: 1 },
+    });
+    expect(spellRange('Self (30-foot emanation)', w)).toEqual({
+      type: 'emanation',
+      distance: { type: 'feet', amount: 30 },
+    });
+    expect(spellComponents('V, S (a feather)', w)).toEqual({
+      v: true,
+      s: true,
+      m: 'a feather',
+    });
+    expect(w[0]).toMatch(/without "M"/);
+    expect(
+      spellComponents(
+        'V, M (500 gp worth of fluids and a geode worth 5,000 gp)',
+        w,
+      ).m,
+    ).toMatchObject({ cost: 550000 });
+    expect(spellDuration('Until dispelled or triggered', w)).toEqual([
+      { type: 'permanent', ends: ['dispel', 'trigger'] },
+    ]);
+    expect(spellDuration('up to 8 hours', w)).toEqual([
+      { type: 'timed', duration: { type: 'hour', amount: 8, upTo: true } },
+    ]);
+  });
+});
+
+describe('Tagger', () => {
+  const t = new Tagger({ refs: REFS, localSource: 'TestBook' });
+  t.localNames.set('mire hulk', 'Mire Hulk');
+
+  it('links bold creatures, italic spells and items; the rest stays emphasis', () => {
+    expect(
+      t.convert(
+        'A **worg** and two **Ogres** guard a *potion of healing* and a *strange box*.',
+      ),
+    ).toBe(
+      'A {@creature worg} and two {@creature ogre||Ogres} guard a {@item potion of healing|dmg} and a {@i strange box}.',
+    );
+    expect(t.convert('The **Mire Hulks** roar.')).toBe(
+      'The {@creature Mire Hulk|TestBook|Mire Hulks} roar.',
+    );
+  });
+
+  it('tags 2014 attacks, damage, DCs and counted creatures', () => {
+    expect(
+      t.convert(
+        '*Melee Weapon Attack:* +5 to hit, reach 5 ft. *Hit:* 7 (1d8 + 3) slashing damage. DC 13.',
+      ),
+    ).toBe(
+      '{@atk mw} {@hit 5} to hit, reach 5 ft. {@h}7 ({@damage 1d8 + 3}) slashing damage. {@dc 13}.',
+    );
+    expect(t.convert('7 (2d6) worgs and 1d4 ogres')).toBe(
+      '7 ({@dice 2d6}) {@creature worg||worgs} and {@dice 1d4} {@creature ogre||ogres}',
+    );
+  });
+
+  it('tags 2024 stat block wording in a 2024 book', () => {
+    const one = new Tagger({ refs: REFS, edition: 'one' });
+    expect(
+      one.convert(
+        '*Melee Attack Roll:* +6, reach 5 ft. *Hit:* 8 (1d10 + 3) Piercing damage.',
+      ),
+    ).toBe(
+      '{@atkr m} {@hit 6}, reach 5 ft. {@h}8 ({@damage 1d10 + 3}) Piercing damage.',
+    );
+    expect(
+      one.convert(
+        '*Dexterity Saving Throw:* DC 14. *Failure:* The target is Prone.',
+      ),
+    ).toBe(
+      '{@actSave dex} {@dc 14}. {@actSaveFail} The target is {@condition prone|XPHB}.',
+    );
+    expect(one.convert('*fireball*')).toBe('{@spell fireball|xphb}');
+  });
+
+  it('reads book codes after a name, keeping the words before a bare one', () => {
+    const b = new Tagger({
+      refs: REFS,
+      localSource: 'BB',
+      superscripts: { XX: 'BB', YY: 'OtherBook' },
+    });
+    b.localNames.set('grindle', 'Grindle');
+    expect(b.convert('Beware a grindle XX here')).toBe(
+      'Beware a {@creature Grindle|BB|grindle} here',
+    );
+    expect(b.convert('**Grindles**XX and **owlbear**YY')).toBe(
+      '{@creature Grindle|BB|Grindles} and {@creature owlbear|OtherBook}',
+    );
+    expect(new Tagger({ refs: REFS }).convert('a grindle XX')).toBe(
+      'a grindle XX',
+    );
+  });
+
+  it('retags italic names defined later in the book', () => {
+    const r = new Tagger({ refs: REFS, localSource: 'TestBook' });
+    r.addNames('spells', ['Ashen Veil'], 'TestBook');
+    const obj = {
+      entries: ['cast {@i ashen veil} or {@i ashen veil and fireball}'],
+    };
+    expect(r.retag(obj)).toBe(2);
+    expect(obj.entries[0]).toBe(
+      'cast {@spell ashen veil|TestBook} or {@spell ashen veil|TestBook} and {@spell fireball}',
+    );
+  });
+
+  it('Tagger.recharge', () => {
+    expect(Tagger.recharge('Fire Breath (Recharge 5–6)')).toBe(
+      'Fire Breath {@recharge 5}',
+    );
+    expect(Tagger.recharge('Roar (Recharge 6)')).toBe('Roar {@recharge}');
+  });
+});
+
+describe('tables', () => {
+  const t = new Tagger({ refs: REFS });
+  it('a roll table, a headerless numbered table, and a sentence carried to a rollless row', () => {
+    expect(
+      tableEntry(
+        mdTable([
+          '| d4 | Result |',
+          '|---|---|',
+          '| 1 - 2 | Rats |',
+          '| 3-4 | Bats |',
+        ]),
+        t,
+      ),
+    ).toEqual({
+      type: 'table',
+      colLabels: ['d4', 'Result'],
+      colStyles: ['col-2 text-center', ''],
+      rows: [
+        ['1-2', 'Rats'],
+        ['3-4', 'Bats'],
+      ],
+    });
+    expect(
+      tableEntry(
+        mdTable([
+          '| 1 | Rats |',
+          '|---|---|',
+          '| 2 | Bats |',
+          '| 3 | Cats |',
+          '| 4 | Owls |',
+        ]),
+        t,
+      )?.colLabels,
+    ).toEqual(['d4', '']);
+    expect(
+      tableEntry(
+        mdTable([
+          '| d6 | Result |',
+          '|---|---|',
+          '| 1-3 | The rats swarm |',
+          '| | over the cellar. |',
+          '| 4-6 | Quiet. |',
+        ]),
+        t,
+      )?.rows,
+    ).toEqual([
+      ['1-3', 'The rats swarm over the cellar.'],
+      ['4-6', 'Quiet.'],
+    ]);
+  });
+});
+
+describe('similarity (difflib)', () => {
+  it('matches difflib.SequenceMatcher.ratio and get_close_matches', () => {
+    expect(similarity('abcd', 'bcde')).toBe(0.75);
+    expect(closeMatches('grindles', ['grindle', 'ogre'], 1, 0.86)).toEqual([
+      'grindle',
+    ]);
+  });
+});
+
+describe('convertBook: creatures', () => {
+  const BESTIARY = [
+    '# Bestiary',
+    '',
+    '## Mire Hulk',
+    '',
+    '*Large aberration, chaotic evil*',
+    '',
+    '**Armour Class** 15 (natural armour)',
+    '',
+    '**Hit Points** 95 (10d10 + 40)',
+    '',
+    '**Speed** 30 ft., climb 20 ft.',
+    '',
+    '| STR | DEX | CON | INT | WIS | CHA |',
+    '|---|---|---|---|---|---|',
+    '| 20 (+5) | 10 (+0) | 18 (+4) | 3 (-4) | 10 (+0) | 5 (-3) |',
+    '',
+    '**Damage Resistances** necrotic; bludgeoning from nonmagical attacks',
+    '',
+    '**Condition Immunities** charmed, frightened',
+    '',
+    '**Senses** darkvision 60 ft., passive Perception 10',
+    '',
+    '**Languages** —',
+    '',
+    '**Challenge** 5 (1,800 XP)',
+    '',
+    '**Hulking Mass.** The hulk counts as one size larger when it',
+    'grapples.',
+    '',
+    '#### Actions',
+    '',
+    '**Multiattack.** The hulk makes two slam attacks.',
+    '',
+    '**Slam.** *Melee Weapon Attack:* +8 to hit, reach 5 ft., one target. *Hit:* 14 (2d8 + 5) bludgeoning damage.',
+    '',
+    '## Mudling Seer',
+    '',
+    '*Small humanoid (mudling), neutral evil*',
+    '',
+    '**Armor Class** 13',
+    '',
+    '**Hit Points** 27 (6d6 + 6)',
+    '',
+    '**Speed** 25 ft.',
+    '',
+    'STR 8 (-1) DEX 16 (+3) CON 12 (+1) INT 10 (+0) WIS 15 (+2) CHA 9 (-1)',
+    '',
+    '**Challenge** 1 (200 XP)',
+    '',
+    '**Spellcasting.** The seer is a 3rd-level spellcaster. Its spellcasting ability is Wisdom (spell save DC 12).',
+    '',
+    'Cantrips (at will): *light*',
+    '',
+    '1st level (4 slots): *fireball*',
+    '',
+    '# Ostler',
+    '',
+    'Medium Humanoid, Neutral',
+    '',
+    '**AC** 12 **Initiative** +4 (14) **HP** 22 (5d8) **Speed** 30 ft.',
+    '',
+    '| | | MOD | SAVE | | | MOD | SAVE | | | MOD | SAVE |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|',
+    '| STR | 10 | +0 | +0 | DEX | 14 | +2 | +4 | CON | 10 | +0 | +0 |',
+    '| INT | 10 | +0 | +0 | WIS | 12 | +1 | +1 | CHA | 10 | +0 | +0 |',
+    '',
+    '**Skills** Animal Handling +3 **Senses** Passive Perception 11 **Languages** Common **CR** 1/2 (XP 100; PB +2)',
+    '',
+    '## Actions',
+    '',
+    '**Whip.** *Melee Attack Roll:* +4, reach 10 ft. *Hit:* 4 (1d4 + 2) Slashing damage. If the target is a creature, it has the Prone condition.',
+    '',
+    '# Appendix',
+  ].join('\n');
+  const r = convertBook({
+    markdown: BESTIARY,
+    refs: REFS,
+    source: 'TestBook',
+    sections: {},
+  });
+  const [hulk, seer, ostler] = r.monster;
+
+  it('reads a 2014 stat block, its fields and sections', () => {
+    expect(r.monster.map((m) => m.name)).toEqual([
+      'Mire Hulk',
+      'Mudling Seer',
+      'Ostler',
+    ]);
+    expect(hulk).toMatchObject({
+      size: ['L'],
+      type: 'aberration',
+      alignment: ['C', 'E'],
+      ac: [{ ac: 15, from: ['natural armor'] }],
+      hp: { average: 95, formula: '10d10 + 40' },
+      speed: { walk: 30, climb: 20 },
+      str: 20,
+      cha: 5,
+      resist: [
+        'necrotic',
+        {
+          resist: ['bludgeoning'],
+          note: 'from nonmagical attacks',
+          cond: true,
+        },
+      ],
+      conditionImmune: ['charmed', 'frightened'],
+      senses: ['darkvision 60 ft.'],
+      passive: 10,
+      cr: '5',
+    });
+    expect(hulk.trait).toEqual([
+      {
+        name: 'Hulking Mass',
+        entries: ['The hulk counts as one size larger when it grapples.'],
+      },
+    ]);
+    expect((hulk.action as { name: string; entries: string[] }[])[1]).toEqual({
+      name: 'Slam',
+      entries: [
+        '{@atk mw} {@hit 8} to hit, reach 5 ft., one target. {@h}14 ({@damage 2d8 + 5}) bludgeoning damage.',
+      ],
+    });
+  });
+
+  it('reads spellcasting into a spellcasting block', () => {
+    expect(seer).toMatchObject({
+      type: { type: 'humanoid', tags: ['mudling'] },
+      dex: 16,
+      cr: '1',
+    });
+    expect(seer.spellcasting).toEqual([
+      {
+        name: 'Spellcasting',
+        type: 'spellcasting',
+        headerEntries: [
+          'The seer is a 3rd-level spellcaster. Its spellcasting ability is Wisdom (spell save {@dc 12}).',
+        ],
+        ability: 'wis',
+        spells: {
+          '0': { spells: ['{@spell light}'] },
+          '1': { spells: ['{@spell fireball}'], slots: 4 },
+        },
+      },
+    ]);
+  });
+
+  it('reads a 2024 stat block: initiative, saves from the table, CR with PB', () => {
+    expect(ostler).toMatchObject({
+      size: ['M'],
+      type: 'humanoid',
+      alignment: ['N'],
+      ac: [12],
+      initiative: { proficiency: 1 },
+      dex: 14,
+      save: { dex: '+4' },
+      skill: { 'animal handling': '+3' },
+      passive: 11,
+      languages: ['Common'],
+      cr: '1/2',
+    });
+    expect(ostler._v2024).toBeUndefined();
+    expect((ostler.action as { entries: string[] }[])[0].entries[0]).toContain(
+      '{@atkr m} {@hit 4}',
+    );
+  });
+});

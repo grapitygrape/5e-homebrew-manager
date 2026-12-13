@@ -1,5 +1,5 @@
 /**
- * engine/tag-registry.ts — the 5etools `{@tag ...}` enrichers that reference
+ * engine/tag-registry.ts — the site `{@tag ...}` enrichers that reference
  * content by name, and which pipe slot holds the source and the display text.
  *
  * The JSON renderer owns the list. The link audit and the editor's tag

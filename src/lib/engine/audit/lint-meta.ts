@@ -168,7 +168,7 @@ export function lintMeta(
           add(
             'error',
             'source.official',
-            `${label} is an official 5etools source id — pick a unique one`,
+            `${label} is an official site source id — pick a unique one`,
             'test:json',
           );
         else if (/^(?:UA|XUA)/.test(json))

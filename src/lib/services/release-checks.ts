@@ -153,32 +153,32 @@ function siteCompatibilityLine(input: ReleaseInput): ReleaseCheck | null {
   if (siteCompatibility === 'ahead') {
     return {
       id: 'site-compatibility',
-      title: '5etools version supported by this app',
+      title: 'Site version supported by this app',
       blocking: true,
       href: '/sources',
       state: 'warn',
-      text: `5etools ${currentLabel} is newer than this app supports (${supportedLabel}). Switch 5e back or review the preview carefully before publishing.`,
+      text: `Site ${currentLabel} is newer than this app supports (${supportedLabel}). Switch 5e back or review the preview carefully before publishing.`,
       details: [],
     };
   }
   if (siteCompatibility === 'behind') {
     return {
       id: 'site-compatibility',
-      title: '5etools version supported by this app',
+      title: 'Site version supported by this app',
       blocking: false,
       href: '/sources',
       state: 'info',
-      text: `This app supports 5etools ${supportedLabel} (${currentLabel} is checked out).`,
+      text: `This app supports site ${supportedLabel} (${currentLabel} is checked out).`,
       details: [],
     };
   }
   return {
     id: 'site-compatibility',
-    title: '5etools version supported by this app',
+    title: 'Site version supported by this app',
     blocking: true,
     href: '/sources',
     state: 'ok',
-    text: `5etools ${supportedLabel} matches the version this app supports.`,
+    text: `Site ${supportedLabel} matches the version this app supports.`,
     details: [],
   };
 }
@@ -215,7 +215,7 @@ export function judgeRelease(input: ReleaseInput): ReleaseCheck[] {
 
   const namesBase = {
     id: 'script-names',
-    title: '5etools names our scripts use still exist',
+    title: 'Site names our scripts use still exist',
     blocking: true,
   };
   const names = input.scriptNames;
@@ -231,14 +231,14 @@ export function judgeRelease(input: ReleaseInput): ReleaseCheck[] {
     out.push({
       ...namesBase,
       state: 'fail',
-      text: `5etools dropped names that ${names.missing.map((m) => m.module).join(', ')} still use. A match can be a coincidence, so read the code before changing it.`,
+      text: `The site dropped names that ${names.missing.map((m) => m.module).join(', ')} still use. A match can be a coincidence, so read the code before changing it.`,
       details: names.missing.map((m) => `${m.module}: ${m.names.join(', ')}`),
     });
   else
     out.push({
       ...namesBase,
       state: 'ok',
-      text: `Every name is still in 5etools' js/ (${names.from} → ${names.to}).`,
+      text: `Every name is still in the site's js/ (${names.from} → ${names.to}).`,
       details: [],
     });
 

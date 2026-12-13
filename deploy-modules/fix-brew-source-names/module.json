@@ -1,6 +1,6 @@
 {
   "title": "Fix brew source names",
-  "description": "Works around a 5etools bug where homebrew loaded from the site's homebrew/ folder shows raw source ids and loses its colours.",
+  "description": "Works around a site bug where homebrew loaded from the site's homebrew/ folder shows raw source ids and loses its colours.",
   "order": 110,
   "defaultEnabled": true,
   "card": "Homebrew loading",

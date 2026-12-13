@@ -1,9 +1,9 @@
 /**
  * scripts/upstream-update.ts — move the local customizer site, Reskin package,
- * guide enums, and local 5e candidate to a new 5etools release in one command.
+ * guide enums, and local 5e candidate to a new site release in one command.
  *
  * WHAT IT DOES
- *   1. Finds the target as `upstream:check` does (latest 5etools release tag,
+ *   1. Finds the target as `upstream:check` does (latest site release tag,
  *      or `--site-ref=<ref>`).
  *   2. Stops before changing anything unless the customizer site has no
  *      uncommitted tracked changes and every source file our commits and
@@ -122,7 +122,7 @@ if (!state)
   );
 const { site } = state;
 console.log(`Customizer site: ${site}`);
-console.log(`Target: 5etools ${targetDescribe} (${t.target.slice(0, 7)})`);
+console.log(`Target: site ${targetDescribe} (${t.target.slice(0, 7)})`);
 
 const upstreamChangedFiles = names(
   git(t.siteRepo, ['diff', '--name-only', state.base, t.target]),
@@ -143,7 +143,7 @@ if (dirty.length)
 if (!flag('no-fetch')) git(site, ['fetch', '--tags', '--quiet', 'upstream']);
 if (!hasRef(site, t.target))
   stop(
-    `The site's \`upstream\` remote doesn't have ${t.target.slice(0, 7)}. It should be the official 5etools repo.`,
+    `The site's \`upstream\` remote doesn't have ${t.target.slice(0, 7)}. It should be the official site repo.`,
     2,
   );
 const originBefore = tryGit(site, [
@@ -341,6 +341,6 @@ nextSteps.push(
 );
 
 console.log(
-  `\n✔ Customizer, Reskin package${runPrepare ? ', and local 5e candidate' : ''} are on 5etools ${targetDescribe}.\n\nNext:\n` +
+  `\n✔ Customizer, Reskin package${runPrepare ? ', and local 5e candidate' : ''} are on site ${targetDescribe}.\n\nNext:\n` +
     nextSteps.map((s, i) => `  ${i + 1}. ${s}`).join('\n'),
 );

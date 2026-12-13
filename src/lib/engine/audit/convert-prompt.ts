@@ -210,7 +210,7 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
   // better than ones it buries.
   const fence = fenceFor(input.source);
   out.push(
-    `Convert the source text below into 5etools homebrew JSON for my file \`${file}\`. I'll paste your reply into my homebrew manager, which merges the JSON into the file, so follow the reply format exactly. The instructions come after the source text.`,
+    `Convert the source text below into homebrew JSON for my file \`${file}\`. I'll paste your reply into my homebrew manager, which merges the JSON into the file, so follow the reply format exactly. The instructions come after the source text.`,
     '',
     '## Source text',
     '',
@@ -230,9 +230,9 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
     '',
     "1. Read the whole source first. If it points to something that isn't there (a table, a list, a stat block) or stops mid-thought, convert what exists and put one line above the JSON starting `INCOMPLETE:` that says what is missing. Don't invent the missing part.",
     '2. Decide which homebrew type each part of the text is, using "Guides by type" below. If a part could be more than one type (a feat or an optional feature, say), pick one and list it under "Review".',
-    "3. Read the whole conversion guide for each type before writing its JSON. The guide is the spec; don't work from memory of the 5etools format.",
+    "3. Read the whole conversion guide for each type before writing its JSON. The guide is the spec; don't work from memory of the homebrew JSON format.",
     '4. Set every entry\'s `source` as "Target file" says.',
-    '5. Before converting something, look for it in the homebrew folder and the 5etools data. If the text repeats or extends content that is already converted, reuse that JSON and its tags rather than retagging, or build on it with `_copy` (see `Spec_Copy.md`).',
+    '5. Before converting something, look for it in the homebrew folder and the site data. If the text repeats or extends content that is already converted, reuse that JSON and its tags rather than retagging, or build on it with `_copy` (see `Spec_Copy.md`).',
     '6. Tag the text as you go (see "Tags"). When a reference matches more than one brew, link the original (the earliest or most complete one). When it matches nothing you can find, leave it as plain text. List either case under "Review".',
     '7. Fix defects in the source as you convert, and list each one under "Fixes": typos, punctuation, stray spaces, curly quotes, casing (see "Tags"), and the cases under "Standard handling".',
     '8. Keep every rule and all flavour text; flavour that the guide puts in a fluff array goes there. Drop only page furniture: page numbers, running headers and footers, playtest banners, complexity ratings.',
@@ -281,7 +281,7 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
     }
   }
 
-  if (paths.data) out.push(`- 5etools data: \`${paths.data}\``);
+  if (paths.data) out.push(`- Site data: \`${paths.data}\``);
   if (paths.homebrew) out.push(`- Homebrew folder: \`${paths.homebrew}\``);
 
   // Schemas location
@@ -357,12 +357,12 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
   } else if (guideSource?.kind === 'ask') {
     out.push(
       '',
-      "Ask me to attach the guide and reference files you need before converting; don't convert from memory of the 5etools format.",
+      "Ask me to attach the guide and reference files you need before converting; don't convert from memory of the homebrew JSON format.",
     );
   } else {
     out.push(
       '',
-      'If you can\'t open these folders, convert anyway from these instructions and the 5etools format, and list the guides you couldn\'t read under "Review".',
+      'If you can\'t open these folders, convert anyway from these instructions and the homebrew JSON format, and list the guides you couldn\'t read under "Review".',
     );
   }
 

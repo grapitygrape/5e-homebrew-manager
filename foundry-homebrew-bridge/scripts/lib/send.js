@@ -164,7 +164,7 @@ function escapeHtml(text) {
     .replace(/'/g, '&#39;');
 }
 
-/** Strip markup (e.g. links from 5etools table rolls) while preserving literal `<` comparisons. */
+/** Strip markup (e.g. links from site table rolls) while preserving literal `<` comparisons. */
 function plainText(text) {
   return String(text ?? '')
     .replace(/<\/?[a-z][^>]*>/gi, '')
@@ -182,7 +182,7 @@ function plainText(text) {
  * Turn a site dice-roll packet's `data` into the Foundry `ChatMessage` data,
  * normalised visibility mode, and optional pre-evaluated `Roll` payload.
  * `chatData.content` carries a `.dice-roll` fallback card for non-numeric
- * results or 5etools-only expressions that Foundry's Roll parser rejects.
+ * results or site-only expressions that Foundry's Roll parser rejects.
  * @param {{ dice?: string, result?: number|string, rolledBy?: string, label?: string, rollMode?: string }} [data]
  * @returns {{ mode: 'public'|'gm'|'blind'|'self', chatData: { content: string, flavor?: string }, rollData: ReturnType<typeof buildRollData> }}
  */

@@ -2,7 +2,7 @@
  * engine/blocklist/catalog.ts — which content types can be blocked, and where.
  *
  * INTENT
- *   5etools' blocklist page is driven by "every array prop in the loaded data,
+ *   The site's blocklist page is driven by "every array prop in the loaded data,
  *   minus a few structural ones". This file states that set explicitly so the
  *   manager's index is predictable: an allowlist of props (with display labels)
  *   plus the rules for which data files are worth opening. Pure; no I/O.
@@ -10,13 +10,13 @@
  * WHY AN ALLOWLIST
  *   A denylist would sweep in every incidental array in the corpus (`cr`,
  *   `gems`, `lifeClass`, `converterSample`, …) and present them as blockable
- *   types they are not. The props below are the ones 5etools' own
+ *   types they are not. The props below are the ones the site's own
  *   BlocklistUtil loads (its `_BASIC_FILES` + monsters + spells + classes +
  *   races), minus its `_PROPS_NO_BLOCKLIST` / `_IGNORED_CATEGORIES`.
  *
  * SKIPPED DIRECTORIES
  *   `adventure/` and `book/` are ~67 MB of `adventureData`/`bookData` — props
- *   5etools explicitly ignores. The blockable `adventure` / `book` entries live
+ *   the site explicitly ignores. The blockable `adventure` / `book` entries live
  *   in the small top-level `adventures.json` / `books.json`, so skipping those
  *   two directories costs nothing and saves the bulk of the scan.
  */
@@ -92,7 +92,7 @@ export const SKIPPED_DATA_DIRS = new Set(['generated', 'adventure', 'book']);
  * not only for the count: `foundry.json` sorts before `spells-xphb.json`, so
  * first-wins indexing would keep the stub and discard the real record. Note the
  * bare `foundry.json` name as well as the `foundry-` prefix — matching only the
- * prefix is what let these through the first time. 5etools skips them too
+ * prefix is what let these through the first time. The site skips them too
  * (`UtilsBlocklist._PROP_RE_FOUNDRY`).
  */
 export function isIndexableDataFile(relPath: string): boolean {
@@ -118,7 +118,7 @@ export function isIndexableDataFile(relPath: string): boolean {
 
 /**
  * The blocklist category the manager writes for a prop. Identity today —
- * current 5etools passes the prop itself as the category (see
+ * the current site passes the prop itself as the category (see
  * `utils-blocklist.js` → `ExcludeUtil.isExcluded(hash, propEnt, source)`).
  * Kept as a named seam so legacy remappings stay in one place.
  */

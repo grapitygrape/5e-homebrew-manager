@@ -100,7 +100,7 @@
       {#if page.review?.prepare}
         Last prepared: {dateOf(page.review.prepare.at)}{page.review.prepare
           .siteVersion
-          ? ` · 5etools v${page.review.prepare.siteVersion}`
+          ? ` · site v${page.review.prepare.siteVersion}`
           : ''}
       {:else}
         Not prepared yet

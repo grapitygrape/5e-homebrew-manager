@@ -2,8 +2,8 @@
  * engine/types.ts — shared types for the homebrew-manager engine.
  *
  * INTENT
- *   One vocabulary for 5etools homebrew data, reused by every engine module and
- *   by the UI. 5etools content is famously heterogeneous, so `Entity` stays
+ *   One vocabulary for homebrew data, reused by every engine module and
+ *   by the UI. Site content is famously heterogeneous, so `Entity` stays
  *   open (index signature) while still naming the fields the engine actually
  *   reads. Keep this file dependency-free — it's the root of the import graph.
  *
@@ -26,7 +26,7 @@ export type RenderableType =
   | 'status'
   | 'action';
 
-/** The array key an entity lives under inside a 5etools homebrew file. */
+/** The array key an entity lives under inside a homebrew file. */
 export type ArrayProp =
   | 'item'
   | 'spell'
@@ -70,7 +70,7 @@ export type ArrayProp =
   | 'reward'
   | 'deck';
 
-/** A 5etools "entries" node: string, number, nested object, or array thereof. */
+/** A site "entries" node: string, number, nested object, or array thereof. */
 export type Entry = string | number | EntryObject | Entry[];
 
 export interface EntryObject {
@@ -105,7 +105,7 @@ export interface Entity {
   [key: string]: unknown;
 }
 
-/** 5etools `_copy` block — copy a base record and modify it. See guides/Spec_Copy.md. */
+/** Site `_copy` block — copy a base record and modify it. See guides/Spec_Copy.md. */
 export interface CopyDirective {
   name?: string;
   source?: string;

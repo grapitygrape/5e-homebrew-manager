@@ -61,6 +61,14 @@ connection and has a **Rebuild index** button. **Scan Characters for
 Replacements** finds replaced items on every character sheet and swaps the
 ones you pick.
 
+## Export to Foundry
+
+**Export to Foundry** in the manager (a homebrew file's ⋮ menu) builds Foundry
+documents from the file and writes them into world compendia here, one per
+type ("Test Book spells"). Exporting again replaces the earlier export's
+documents in place. The manager does the conversion; this module only writes
+what it's sent.
+
 ## Sending from the Site Browser
 
 The desktop manager's Site Browser makes the site's **Send to Foundry**

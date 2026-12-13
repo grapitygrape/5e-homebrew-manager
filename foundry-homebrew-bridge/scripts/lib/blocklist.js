@@ -3,18 +3,17 @@
  * World Content Blocklist. Pure; no Foundry globals, so the tests can run it.
  *
  * WHY A WORLD SETTING
- *   Neptunium doesn't read content-blocklist.json. It swaps 5etools' browser
- *   storage for its own world setting, `plutonium.blacklist`, and filters
+ *   Neptunium doesn't read content-blocklist.json. It swaps the site's browser
+ *   storage for its own world setting, `<id>.blacklist`, and filters
  *   every importer with that. The homebrew file only reaches it as an embedded
  *   blocklist, which can add rules but never remove them, so an unblock on
  *   the site would never reach Foundry.
  */
 
-/** Neptunium's module id (still Plutonium's) and the setting holding its blocklist. */
-export const NEPTUNIUM_ID = 'plutonium';
+/** The Neptunium setting holding its blocklist (module id: lib/neptunium.js). */
 export const NEPTUNIUM_BLOCKLIST_KEY = 'blacklist';
 
-/** 5etools' exact-match identity for a rule. */
+/** The site's exact-match identity for a rule. */
 const ruleKey = (r) => `${r.hash}__${r.category}__${r.source}`.toLowerCase();
 
 const filled = (v) => typeof v === 'string' && v.length > 0;
@@ -33,7 +32,7 @@ export function mergeWorldBlocklist(incoming, current) {
   const take = (r, isAuto) => {
     if (!r || typeof r !== 'object') return;
     const { hash, category, source } = r;
-    // 5etools refuses a rule missing any of the three, so Neptunium would too.
+    // The site refuses a rule missing any of the three, so Neptunium would too.
     if (!filled(hash) || !filled(category) || !filled(source)) return;
     const key = ruleKey(r);
     if (seen.has(key)) return;

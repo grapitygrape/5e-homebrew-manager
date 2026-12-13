@@ -103,7 +103,7 @@ export interface ResolveSourcesInput {
   appVersion: string;
   /** Active 5etools-utils version (without leading `v`, e.g. `0.17.40`), or null. */
   schemaVersion?: string | null;
-  /** Configured `sourceRepos.utils.url`; defaults to `TheGiddyLimit/5etools-utils` when unset. */
+  /** Configured `sourceRepos.utils.url`; defaults to `DEFAULT_UTILS_REPO` when unset. */
   utilsRepoUrl?: string | null;
   /** Override Manager GitHub `owner/repo` (defaults to `grapitygrape/5e-homebrew-manager`). */
   managerRepo?: string;

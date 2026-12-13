@@ -15,7 +15,7 @@ const formatGitDay = (seconds: number): string =>
   formatLocalDate(seconds * 1000);
 
 const TITLES: Record<string, string> = {
-  '5e': '5etools site',
+  '5e': 'Site',
   '5etools-utils': 'Brew schemas',
   '5e-homebrew': 'Partnered brews',
   '5e-img': 'Site images',

@@ -46,7 +46,7 @@ A **deity** entry is a god, demigod, or other divine power a cleric or paladin m
       <code>pantheon</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">Pantheon the deity belongs to, e.g. <code>"Faerûnian"</code>.</div>
+    <div class="prop-card-val">Pantheon the deity belongs to, e.g. <code>"Thornreach"</code>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -137,7 +137,7 @@ A **deity** entry is a god, demigod, or other divine power a cleric or paladin m
     <tr><td><code>reprintAlias</code></td><td>string</td><td>Alias used when reprinted.</td></tr>
     <tr><td><code>alignment</code></td><td>array</td><td>Alignment code(s), e.g. <code>["L","G"]</code>.</td></tr>
     <tr><td><code>title</code></td><td>string</td><td>Epithet/title, e.g. "the Lord of Murder".</td></tr>
-    <tr><td><code>pantheon</code></td><td>string</td><td>Pantheon the deity belongs to, e.g. <code>"Faerûnian"</code>.</td></tr>
+    <tr><td><code>pantheon</code></td><td>string</td><td>Pantheon the deity belongs to, e.g. <code>"Thornreach"</code>.</td></tr>
     <tr><td><code>category</code></td><td>string</td><td>Deity category (e.g. greater/lesser).</td></tr>
     <tr><td><code>domains</code></td><td>array</td><td>Cleric domains the deity grants.</td></tr>
     <tr><td><code>province</code></td><td>string | array</td><td>Areas of influence / portfolio.</td></tr>

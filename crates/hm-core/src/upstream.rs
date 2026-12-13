@@ -6,7 +6,7 @@
 //!      resolves the `5etools-utils` tag requested by upstream `5e/package.json`.
 //!   3. Checks every deploy module's patches, copy targets, and git diffs
 //!      against the upstream `5e` ref.
-//!   4. Checks whether any 5etools JS identifiers used by our scripts vanished.
+//!   4. Checks whether any site JS identifiers used by our scripts vanished.
 
 use crate::config::{read_raw_config, resolve_paths, ResolvedPaths};
 use crate::modules::{diff_files, load_modules, modules_dir, option_allows, resolve_source, ModuleEntry};
@@ -61,7 +61,7 @@ pub struct UpstreamCheckReport {
   pub diffs_checked: usize,
   pub issues: Vec<UpstreamIssue>,
   pub warnings: Vec<String>,
-  /// App's bundled supported 5etools version (`customizer/upstream.json`).
+  /// App's bundled supported site version (`customizer/upstream.json`).
   pub supported_site: Option<SupportedSite>,
   /// `"supported" | "behind" | "ahead" | "unknown"` comparing local `5e` to `supported_site`.
   pub site_compatibility: String,
@@ -198,7 +198,7 @@ pub(crate) fn check_upstream_updates_in(
   fetch: bool,
 ) -> Result<UpstreamCheckReport, String> {
   if !paths.repo_5e.join(".git").exists() {
-    return Err(format!("5etools git repo not found at {}", paths.repo_5e.display()));
+    return Err(format!("Site git repo not found at {}", paths.repo_5e.display()));
   }
 
   let has_utils = paths.repo_utils.join(".git").exists();
@@ -229,7 +229,7 @@ pub(crate) fn check_upstream_updates_in(
   let site_describe = git_capture(&paths.repo_5e, &["describe", "--tags", &site_ref]);
   let site_delta = UpstreamRepoDelta {
     id: "5e".to_string(),
-    label: "5etools".to_string(),
+    label: "Site".to_string(),
     current_version: version_at(&paths.repo_5e, "HEAD"),
     target_version: version_at(&paths.repo_5e, &site_ref),
     target_ref: site_ref.clone(),

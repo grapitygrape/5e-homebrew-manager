@@ -1,4 +1,4 @@
-//! The site browser: the 5etools site in its own app window, where its "Send to
+//! The site browser: the site in its own app window, where its "Send to
 //! Foundry" buttons reach the open world without the Rivet extension.
 //!
 //! site-browser.js is injected into each page and plays Rivet's part. It talks to

@@ -1,7 +1,7 @@
 /**
  * engine/merge/copy-math.ts — helpers shared by the copy applier: object
  * paths, string walking, `{@tag}` splitting, and the statblock math
- * (proficiency bonus, ability modifiers, CR → XP) that 5etools keeps in
+ * (proficiency bonus, ability modifiers, CR → XP) that the site keeps in
  * `Parser`.
  */
 import { safeArithmetic } from './arithmetic.ts';

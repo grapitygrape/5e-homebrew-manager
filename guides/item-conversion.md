@@ -334,7 +334,7 @@
     </div>
     <div class="prop-card-val">
       Random loot tables this item belongs to.
-      <pre><code class="language-json">"lootTables": ["Magic Item Table F"]</code></pre>
+      <pre><code class="language-json">"lootTables": ["My Brew Treasure Table"]</code></pre>
     </div>
   </div>
 </div>

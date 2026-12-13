@@ -495,7 +495,7 @@ fn release_changed_files(
       )),
     },
     None => logger.info(
-      "The last publish didn't record a 5e commit; files 5etools changed are left out of the purge list.",
+      "The last publish didn't record a 5e commit; files the site changed are left out of the purge list.",
     ),
   }
 

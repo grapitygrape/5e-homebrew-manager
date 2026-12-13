@@ -1,7 +1,7 @@
 /**
  * engine/merge/copy-variables.ts — `<$mode__detail$>` variables in `_mod`
  * payloads (`<$name$>`, `<$to_hit__str$>`, `<$damage_avg__1d6+str$>`, …),
- * resolved against the merged entity the way 5etools' copyApplier does.
+ * resolved against the merged entity the way the site's copyApplier does.
  */
 import type { Obj } from '../../util.ts';
 import type { CopyTrace } from './copy-applier.ts';

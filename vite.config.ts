@@ -13,6 +13,7 @@ import staticAdapter from '@sveltejs/adapter-static';
 import { defineConfig } from 'vitest/config';
 import { hashGuidesFiles } from './src/lib/engine/audit/published-guides.ts';
 import { foundryIcons } from './scripts/lib/foundry-icons.ts';
+import { sharedSources } from './scripts/lib/shared-sources.ts';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 
@@ -106,6 +107,9 @@ export default defineConfig({
     __BUNDLED_GUIDES_HASH__: JSON.stringify(bundledGuidesHash),
   },
   plugins: [
+    // The mimic-ui, renderer and 5e-markdown copies, re-synced from their repos
+    // on dev start and build, and while dev runs.
+    sharedSources(),
     sveltekit({
       preprocess: vitePreprocess(),
       adapter: desktop

@@ -56,7 +56,7 @@ export function buildChildrenGraph(
     addChildEdge(graph, parent, child);
   }
 
-  // Only the merged `race` "Race (Subrace)" entries are children. 5etools'
+  // Only the merged `race` "Race (Subrace)" entries are children. The site's
   // own cascade (blocklist-ui.js) does the same, and the races page checks the
   // merged hash, so linking the `subrace` record too would double every rule.
   const raceMap = acc.byPropHash.get('race');

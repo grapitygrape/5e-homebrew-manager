@@ -24,7 +24,7 @@ export interface SupersessionRow {
   source: string;
   /** List page the original lives on (`spells.html`). */
   page: string;
-  /** 5etools URL hash of the original. */
+  /** Site URL hash of the original. */
   hash: string;
   /** The original's content type (`spell`, `baseitem`). */
   prop: string;

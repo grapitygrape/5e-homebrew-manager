@@ -121,11 +121,11 @@ describe('countSourcesInUse', () => {
         [
           src('PHB', 'core'),
           src('XGE', 'core'),
-          src('VSS', 'brew'),
+          src('QSS', 'brew'),
           src('Dep', 'dep'),
         ],
         // Whole source, case-insensitive; every type one by one.
-        [rule('phb'), rule('VSS', 'spell'), rule('VSS', 'ITEM'), rule('Dep')],
+        [rule('phb'), rule('QSS', 'spell'), rule('QSS', 'ITEM'), rule('Dep')],
       ),
     ).toEqual({ coreSources: 1, homebrewSources: 0, dependencySources: 0 });
   });

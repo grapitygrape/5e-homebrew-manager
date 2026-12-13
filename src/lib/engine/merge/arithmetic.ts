@@ -2,7 +2,7 @@
  * engine/merge/arithmetic.ts — safe arithmetic for homebrew-supplied formulas.
  *
  * INTENT
- *   5etools evaluates `valueExpression` / `calculateProp` math with eval(); we
+ *   The site evaluates `valueExpression` / `calculateProp` math with eval(); we
  *   never do. A tiny recursive-descent parser limited to + - * / ( ) and
  *   numbers, so untrusted homebrew can never execute code in our process.
  */

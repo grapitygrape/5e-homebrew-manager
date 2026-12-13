@@ -1,10 +1,10 @@
 /**
- * engine/merge/copy-applier.ts — a faithful, traced port of 5etools'
+ * engine/merge/copy-applier.ts — a faithful, traced port of the site's
  * `DataUtil.generic.copyApplier` (+ `_versions` / `_templates` expansion).
  *
  * INTENT
  *   `_copy`/`_mod`/`_templates`/`_versions` are the least intuitive part of
- *   the brew format, and 5etools applies them silently. This module applies
+ *   the brew format, and the site applies them silently. This module applies
  *   them the SAME way the site does (js/utils.js `getCopy`, `getVersions`) but
  *   records every step — which parent props were inherited, which were dropped
  *   for lack of `_preserve`, what each `_mod` did, which failed and why — so
@@ -12,8 +12,8 @@
  *   showing it. copy.ts `resolveCopy` delegates here, so the merge pipeline
  *   and the preview can't disagree.
  *
- * FIDELITY NOTES (vs 5etools)
- *   - Mods that 5etools throws on (missing array, name not found) are recorded
+ * FIDELITY NOTES (vs the site)
+ *   - Mods that the site throws on (missing array, name not found) are recorded
  *     as trace ERRORS and skipped; we never throw on user data.
  *   - `calculateProp` / variable math go through safeArithmetic, never eval.
  *   - `replaceTxt` skips text inside `{@tags}` unless `tagInsensitive`, and by

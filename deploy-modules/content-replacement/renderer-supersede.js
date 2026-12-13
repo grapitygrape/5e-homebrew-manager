@@ -754,7 +754,7 @@
 /**
 	* Homebrew content supersession.
 	*
-	* Redirects superseded 5etools entities to their replacements across list pages,
+	* Redirects superseded site entities to their replacements across list pages,
 	* tag links, hover popups, and omnisearch, and renders a replacement bar above
 	* the name with a one-shot swap-back link to view the original.
 	*

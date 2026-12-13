@@ -35,7 +35,7 @@ const BUNDLE_PATH = join(
   'deploy-modules/content-replacement/renderer-supersede.js',
 );
 
-function install5etoolsGlobals() {
+function installSiteGlobals() {
   const g = globalThis as Record<string, unknown>;
   const saved: Record<string, unknown> = {};
   const setGlobal = (key: string, val: unknown) => {
@@ -96,7 +96,7 @@ function install5etoolsGlobals() {
     },
   });
 
-  // 5etools extends String.prototype with qq() and toTitleCase()
+  // The site extends String.prototype with qq() and toTitleCase()
   const origQq = (String.prototype as unknown as Record<string, unknown>).qq;
   const origTitle = (String.prototype as unknown as Record<string, unknown>).toTitleCase;
   (String.prototype as unknown as Record<string, unknown>).qq = function (this: string) {
@@ -156,7 +156,7 @@ describe('renderer-supersede graph', () => {
   let restore: () => void;
 
   beforeEach(() => {
-    restore = install5etoolsGlobals();
+    restore = installSiteGlobals();
   });
 
   afterEach(() => {
@@ -280,7 +280,7 @@ describe('renderer-supersede banner & hooks', () => {
   let restore: () => void;
 
   beforeEach(() => {
-    restore = install5etoolsGlobals();
+    restore = installSiteGlobals();
   });
 
   afterEach(() => {
@@ -392,7 +392,7 @@ describe('renderer-supersede banner & hooks', () => {
 });
 
 describe('renderer-supersede bundle VM smoke test', () => {
-  it('loads cleanly in a 5etools-like VM, installs hooks, and redirects tags', async () => {
+  it('loads cleanly in a site-like VM, installs hooks, and redirects tags', async () => {
     const script = readFileSync(BUNDLE_PATH, 'utf8');
     const hashOf = (ent: { name: string; source: string }) =>
       `${ent.name.toLowerCase()}_${ent.source.toLowerCase()}`;

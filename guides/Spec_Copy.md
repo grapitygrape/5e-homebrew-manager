@@ -92,7 +92,7 @@ An example homebrew file might contain the following information in it's `_meta`
         {
           "mode": "replaceTxt", // replace text
           "replace": "the captain",
-          "with": "Embric",
+          "with": "Corvin",
           "flags": "i",
         },
       ],
@@ -100,7 +100,7 @@ An example homebrew file might contain the following information in it's `_meta`
       "*": {
         "mode": "replaceTxt",
         "replace": "the captain",
-        "with": "Embric",
+        "with": "Corvin",
         "flags": "i",
       },
 
@@ -318,7 +318,7 @@ Regex replace text.
 {
   "mode": "replaceTxt",
   "replace": "the captain", // regex pattern to match
-  "with": "Embric", // text to insert as replacement
+  "with": "Corvin", // text to insert as replacement
   "flags": "i", // regex flags to use ("g" is always included by default)
 }
 ```

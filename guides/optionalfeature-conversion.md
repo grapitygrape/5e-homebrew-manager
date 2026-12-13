@@ -223,7 +223,7 @@ Always add custom type codes to `_meta.optionalFeatureTypes` — otherwise they 
 {
 "ability": "cha",
 "known": {
-"_": [{ "choose": "level=0|class=cleric", "count": 2 }]
+"_": [{ "choose": "level=0|class=cleric", "count": 1 }]
 }
 }
 ]</code></pre>
@@ -515,8 +515,8 @@ A class feature variant representing a fighting style that grants cantrips from 
 
 ```json
 {
-  "name": "Blessed Warrior",
-  "source": "TCE",
+  "name": "Warded Warrior",
+  "source": "MyBrew",
   "page": 52,
   "isClassFeatureVariant": true,
   "featureType": ["FS:P"],
@@ -524,12 +524,12 @@ A class feature variant representing a fighting style that grants cantrips from 
     {
       "ability": "cha",
       "known": {
-        "_": [{ "choose": "level=0|class=cleric", "count": 2 }]
+        "_": [{ "choose": "level=0|class=cleric", "count": 1 }]
       }
     }
   ],
   "entries": [
-    "You learn two cantrips of your choice from the {@filter cleric spell list|spells|level=0|class=Cleric}. They count as paladin spells for you, and Charisma is your spellcasting ability for them."
+    "You learn one cantrip of your choice from the {@filter cleric spell list|spells|level=0|class=Cleric}. It counts as a paladin spell for you, and Charisma is your spellcasting ability for it."
   ]
 }
 ```

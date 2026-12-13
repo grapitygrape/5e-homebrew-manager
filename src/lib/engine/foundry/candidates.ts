@@ -5,7 +5,7 @@
  * INTENT
  *   Pure and sync, like the rest of engine/: the Files view's "Check Foundry"
  *   button needs a deterministic, testable list of (type, name, source) before
- *   anything touches the network. Which 5etools array keys map onto which
+ *   anything touches the network. Which site array keys map onto which
  *   Foundry document subtype lives here and nowhere else.
  *
  * SCOPE
@@ -28,7 +28,7 @@ interface TypeMapping {
 }
 
 /**
- * 5etools array key → Foundry document. Only keys listed here are checked;
+ * Site array key → Foundry document. Only keys listed here are checked;
  * everything else in a homebrew file is ignored by this feature.
  */
 export const TYPE_MAP: Readonly<Record<string, TypeMapping>> = {

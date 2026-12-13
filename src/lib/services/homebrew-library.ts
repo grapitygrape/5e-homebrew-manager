@@ -3,9 +3,9 @@
  * the live homebrew folders, and retire them again.
  *
  * "Live folders" are the working homebrew folder plus Deployed homebrew: both
- * are 5etools `homebrew/` dirs with their own `index.json`, whose `toImport`
+ * are site `homebrew/` dirs with their own `index.json`, whose `toImport`
  * list is what the site actually loads. Foundry homebrew has no index and isn't
- * a 5etools site, so it's left alone here — Deploy still covers it.
+ * a site, so it's left alone here — Deploy still covers it.
  *
  * Add copies `<repo>/<type>/<file>` into each folder and lists it in
  * `toImport`. Remove moves the file into that folder's `unused/` and drops it

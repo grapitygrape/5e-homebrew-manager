@@ -2,7 +2,7 @@
  * Read, save, and deploy homebrew JSON files from the working folder.
  *
  * - Raw text read/save (for the Parser) preserves the file's own formatting
- *   (5etools brews are tab-indented) and refuses invalid JSON.
+ *   (site brews are tab-indented) and refuses invalid JSON.
  * - Deploy copies one or every brew into each configured homebrew deploy
  *   folder (Foundry, a live site's homebrew/, …), overwriting.
  *

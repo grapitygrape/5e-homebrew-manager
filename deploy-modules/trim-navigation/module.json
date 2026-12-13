@@ -38,12 +38,12 @@
     { "id": "hide-homebrew-builder", "label": "Homebrew Builder", "kind": "toggle", "default": false, "group": "Utilities" },
     { "id": "hide-make-cards", "label": "RPG Cards JSON Builder", "kind": "toggle", "default": true, "group": "Utilities" },
     { "id": "hide-converter", "label": "Text Converter", "kind": "toggle", "default": false, "group": "Utilities" },
-    { "id": "hide-plutonium", "label": "Plutonium Features", "kind": "toggle", "default": true, "group": "Utilities" },
+    { "id": "hide-neptunium", "label": "Neptunium Features", "kind": "toggle", "default": true, "group": "Utilities" },
     { "id": "hide-roll20-help", "label": "Roll20 Script Help", "kind": "toggle", "default": true, "group": "Utilities" },
     { "id": "hide-changelog", "label": "Changelog", "kind": "toggle", "default": true, "group": "Utilities" },
     { "id": "hide-page-help", "label": "Page Help", "kind": "toggle", "default": true, "group": "Utilities" },
     { "id": "hide-privacy-policy", "label": "Privacy Policy", "kind": "toggle", "default": true, "group": "Utilities" },
-    { "id": "hide-external-help", "label": "Help (5eTools wiki)", "kind": "toggle", "default": true, "group": "Menu bar" }
+    { "id": "hide-external-help", "label": "Help (site wiki)", "kind": "toggle", "default": true, "group": "Menu bar" }
   ],
   "entries": [
     {
@@ -85,12 +85,12 @@
         { "note": "Hide Homebrew Builder", "find": "/* HM_HIDDEN_PAGES */", "replace": "\"makebrew.html\", /* HM_HIDDEN_PAGES */", "option": "hide-homebrew-builder" },
         { "note": "Hide RPG Cards JSON Builder", "find": "/* HM_HIDDEN_PAGES */", "replace": "\"makecards.html\", /* HM_HIDDEN_PAGES */", "option": "hide-make-cards" },
         { "note": "Hide Text Converter", "find": "/* HM_HIDDEN_PAGES */", "replace": "\"converter.html\", /* HM_HIDDEN_PAGES */", "option": "hide-converter" },
-        { "note": "Hide Plutonium Features", "find": "/* HM_HIDDEN_PAGES */", "replace": "\"plutonium.html\", /* HM_HIDDEN_PAGES */", "option": "hide-plutonium" },
+        { "note": "Hide Neptunium Features", "find": "/* HM_HIDDEN_PAGES */", "replace": "\"plutonium.html\", /* HM_HIDDEN_PAGES */", "option": "hide-neptunium" },
         { "note": "Hide Roll20 Script Help", "find": "/* HM_HIDDEN_LABELS */", "replace": "\"Roll20 Script Help\", /* HM_HIDDEN_LABELS */", "option": "hide-roll20-help" },
         { "note": "Hide Changelog", "find": "/* HM_HIDDEN_PAGES */", "replace": "\"changelog.html\", /* HM_HIDDEN_PAGES */", "option": "hide-changelog" },
         { "note": "Hide Page Help", "find": "/* HM_HIDDEN_LABELS */", "replace": "\"Page Help\", /* HM_HIDDEN_LABELS */", "option": "hide-page-help" },
         { "note": "Hide Privacy Policy", "find": "/* HM_HIDDEN_PAGES */", "replace": "\"privacy-policy.html\", /* HM_HIDDEN_PAGES */", "option": "hide-privacy-policy" },
-        { "note": "Hide Help (5eTools wiki)", "find": "/* HM_HIDDEN_PAGES */", "replace": "\"https://wiki.tercept.net/en/5eTools\", /* HM_HIDDEN_PAGES */", "option": "hide-external-help" }
+        { "note": "Hide Help (site wiki)", "find": "/* HM_HIDDEN_PAGES */", "replace": "\"https://wiki.tercept.net/en/5eTools\", /* HM_HIDDEN_PAGES */", "option": "hide-external-help" }
       ]
     }
   ]

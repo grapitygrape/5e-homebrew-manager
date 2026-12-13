@@ -21,7 +21,7 @@ export interface SourceSummary {
   source: string;
   full: string;
   isHomebrew: boolean;
-  /** A 5etools partnered source, read from the partnered brew repo. */
+  /** A site partnered source, read from the partnered brew repo. */
   isPartnered: boolean;
   /** Pulled in by a local brew's `_meta.dependencies` / `includes`. */
   isDependency: boolean;

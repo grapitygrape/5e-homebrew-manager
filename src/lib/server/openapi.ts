@@ -240,14 +240,14 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
     '/api/lint': {
       get: {
         summary:
-          'Run 5etools submission lint and collision checks for a file on disk',
+          'Run site submission lint and collision checks for a file on disk',
         tags: ['Validation'],
         parameters: [queryParam('file', 'Bare .json filename', true)],
         responses: { '200': jsonResponse('FileCheck'), ...errorResponses },
       },
       post: {
         summary:
-          'Run 5etools submission lint and collision checks for an unsaved document',
+          'Run site submission lint and collision checks for an unsaved document',
         tags: ['Validation'],
         requestBody: jsonBody({
           type: 'object',
@@ -504,7 +504,7 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
     '/api/replacement/deploy': {
       post: {
         summary:
-          'Copy saved content-replacement.json into the 5etools data root',
+          'Copy saved content-replacement.json into the site data root',
         tags: ['Replacement'],
         responses: { '200': jsonResponse('{ from, to }'), ...errorResponses },
       },
@@ -654,7 +654,7 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
       title: '5e Homebrew Manager API',
       version: pkg.version,
       description:
-        'HTTP API for managing 5etools homebrew files, content blocklists, content replacements, item prices, shops, validation, and Foundry VTT bridge integration.',
+        'HTTP API for managing homebrew files, content blocklists, content replacements, item prices, shops, validation, and Foundry VTT bridge integration.',
     },
     ...(serverUrl ? { servers: [{ url: serverUrl }] } : {}),
     paths,

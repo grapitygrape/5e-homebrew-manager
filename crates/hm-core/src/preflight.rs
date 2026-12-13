@@ -2,7 +2,7 @@
 //!
 //! Catches the same site-breaking issues the Deploy Review gate flags before
 //! `npm run site:publish` copies files out:
-//! 1. Local `5e` checkout is ahead of the bundled supported 5etools version.
+//! 1. Local `5e` checkout is ahead of the bundled supported site version.
 //! 2. Any enabled customization module fails a dry-run check.
 //! 3. Any active homebrew JSON file (or `homebrew/index.json`) fails to parse.
 
@@ -105,7 +105,7 @@ fn preflight_publish_blocking() -> PublishPreflight {
     return PublishPreflight { ok: false, errors, warnings };
   }
 
-  // 1. Supported 5etools version check
+  // 1. Supported site version check
   if let Some(supported) = load_supported_site() {
     let head = git_capture(&paths.repo_5e, &["rev-parse", "HEAD"]);
     let current_ver = package_version(&paths.repo_5e);
@@ -116,12 +116,12 @@ fn preflight_publish_blocking() -> PublishPreflight {
       .unwrap_or_else(|| "your checkout".to_string());
     if compat == "ahead" {
       errors.push(format!(
-        "5etools {cur_label} is newer than the version this app supports ({}). Switch 5e back, update the app, or pass --skip-checks.",
+        "Site {cur_label} is newer than the version this app supports ({}). Switch 5e back, update the app, or pass --skip-checks.",
         supported.tag
       ));
     } else if compat == "behind" {
       warnings.push(format!(
-        "5etools {cur_label} is older than the supported version ({}).",
+        "Site {cur_label} is older than the supported version ({}).",
         supported.tag
       ));
     }

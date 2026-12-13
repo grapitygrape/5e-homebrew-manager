@@ -1,7 +1,7 @@
 /**
  * lib/state/files-page.svelte.ts - the Homebrew Files view's per-file actions
  * and their results: scan, submission lint, copy a fix prompt, check against a
- * connected Foundry world, deploy, remove, plus the folder-wide collision
+ * connected Foundry world, export into it, deploy, remove, plus the folder-wide collision
  * check and the Foundry bridge badge.
  *
  * Results are kept here by file name rather than in each row, so a row that
@@ -50,6 +50,8 @@ export class FilesPage {
   readonly checking = new BusySet();
   checkErrors = $state<Record<string, string>>({});
   report = $state<CheckResponse | null>(null);
+  /** The file whose Export to Foundry dialog is open. */
+  exporting = $state<string | null>(null);
   readonly deploying = new BusySet();
   deployNote = $state<Record<string, FolderOutcome>>({});
 
@@ -137,6 +139,11 @@ export class FilesPage {
   openMatch = async (uuid: string): Promise<void> => {
     if (!this.report) return;
     await openInFoundry(this.report.client.clientId, uuid);
+  };
+
+  /** Open the Export to Foundry dialog for a file (FoundryExportModal does the export). */
+  exportToFoundry = (file: string): void => {
+    this.exporting = file;
   };
 
   checkFoundry = async (file: string): Promise<void> => {

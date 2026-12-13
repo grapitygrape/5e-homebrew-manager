@@ -1,5 +1,5 @@
 /**
- * engine/merge/copy.ts — resolve 5etools `_copy` directives.
+ * engine/merge/copy.ts — resolve site `_copy` directives.
  *
  * INTENT
  *   Given an entity with a `_copy` block and a map of candidate parents, produce
@@ -23,7 +23,7 @@ export { safeArithmetic } from './arithmetic.ts';
 const lc = (v: unknown): string =>
   typeof v === 'string' ? v.toLowerCase() : '';
 
-/** Identity key for an entity of a given type (mirrors 5etools' hashing inputs). */
+/** Identity key for an entity of a given type (mirrors the site's hashing inputs). */
 export function getEntityKey(
   entity: Record<string, unknown>,
   type: string,

@@ -22,7 +22,7 @@ You can include any combination of these arrays. A minimal class-only file needs
 ## Class–Subclass Relationship
 
 - **Class** defines the base character class (Fighter, Wizard, etc.).
-- **Subclass** belongs to a class via `className` and `classSource`. Example: "School of Abjuration" is a subclass of "Wizard" (PHB).
+- **Subclass** belongs to a class via `className` and `classSource`. Example: "School of Evocation" is a subclass of "Wizard" (PHB).
 - **Class features** are listed in the class's `classFeatures` array and defined in the `classFeature` array. Each classFeature links to its class via `className` and `classSource`.
 - **Subclass features** are listed in the subclass's `subclassFeatures` array and defined in the `subclassFeature` array. Each subclassFeature links to its subclass via `className`, `classSource`, `subclassShortName`, and `subclassSource`.
 
@@ -54,7 +54,7 @@ You can include any combination of these arrays. A minimal class-only file needs
       Feature references for each class level. Each item is a pipe-delimited string <code>"Name|Class|Source|Level"</code> (empty fields default to PHB) or an object with <code>gainSubclassFeature: true</code> for subclass choice levels.
       <pre><code class="language-json">"classFeatures": [
   "Fighting Style|Fighter||1",
-  "Martial Versatility|Fighter||4|TCE",
+  "Combat Adaptation|Fighter||4|MyBrew",
   {
     "classFeature": "Martial Archetype|Fighter||3",
     "gainSubclassFeature": true
@@ -135,7 +135,7 @@ You can include any combination of these arrays. A minimal class-only file needs
       <span class="prop-type">array</span>
     </div>
     <div class="prop-card-val">
-      Other classes, as <code>"Name|Source"</code> strings, whose subclasses this class may also take. The World of Warcraft classes use it with <code>reskinOf</code>: the Mage reskins the Wizard and takes the Wizard's subclasses. As of 5etools v2.41.0 the site stores this but doesn't act on it yet, so its class page still shows only subclasses whose <code>className</code> names this class.
+      Other classes, as <code>"Name|Source"</code> strings, whose subclasses this class may also take. The World of Warcraft classes use it with <code>reskinOf</code>: the Mage reskins the Wizard and takes the Wizard's subclasses. As of site v2.41.0 the site stores this but doesn't act on it yet, so its class page still shows only subclasses whose <code>className</code> names this class.
       <pre><code class="language-json">"includeSubclassesFrom": ["Wizard|XPHB"]</code></pre>
     </div>
   </div>
@@ -162,7 +162,7 @@ You can include any combination of these arrays. A minimal class-only file needs
       <span class="prop-type">boolean</span>
     </div>
     <div class="prop-card-val">
-      Set to <code>true</code> to mark this as a sidekick class (Tasha's sidekick rules).
+      Set to <code>true</code> to mark this as a sidekick class (the sidekick rules).
       <pre><code class="language-json">"isSidekick": true</code></pre>
     </div>
   </div>
@@ -427,14 +427,19 @@ You can include any combination of these arrays. A minimal class-only file needs
     </div>
     <div class="prop-card-val">
       Progression tables shown in the class description (spell slots, features by level, etc.). Item sub-keys: <code>title</code> (table heading), <code>colLabels</code> (column header strings), and <code>rows</code> (data rows, each array matching <code>colLabels</code> length).
+      <p><strong>Only the extra columns.</strong> The site generates <em>Level</em>, <em>Proficiency Bonus</em> and <em>Features</em> itself (from <code>classFeatures</code>). Repeating them prints duplicate columns. Each row is one class level, starting at 1st.</p>
       <pre><code class="language-json">"classTableGroups": [
   {
-    "title": "The Fighter",
-    "colLabels": ["Level", "Proficiency Bonus", "Features"],
+    "colLabels": ["Martial Arts", "Ki Points"],
     "rows": [
-      ["1st", "+2", "Fighting Style, Second Wind"],
-      ["2nd", "+2", "Action Surge"]
+      [{ "type": "dice", "toRoll": [{ "number": 1, "faces": 4 }], "rollable": true }, 0],
+      [{ "type": "dice", "toRoll": [{ "number": 1, "faces": 4 }], "rollable": true }, 2]
     ]
+  },
+  {
+    "title": "Spell Slots per Spell Level",
+    "colLabels": ["{@filter 1st|spells|level=1|class=Spellblade}", "{@filter 2nd|spells|level=2|class=Spellblade}"],
+    "rows": [[2, 0], [3, 0]]
   }
 ]</code></pre>
     </div>

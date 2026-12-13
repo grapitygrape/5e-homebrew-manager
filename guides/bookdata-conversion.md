@@ -75,20 +75,27 @@ Other entry types you will use inside `data`:
 
 ### Embedded statblocks
 
-Statblocks embedded in book (or adventure) page content use a `statblock` entry. Set `data.slotSize` to cap the rendered height and prevent layout shifts while scrolling:
+Statblocks embedded in book (or adventure) page content use a `statblock` entry. `tag` and `name` are **required**; `source` defaults to the book's. `slotSize` (top level, not inside `data`) caps the rendered height to avoid layout shifts while scrolling:
 
 ```json
-{
-  "type": "statblock",
-  "data": {
-    "creature": "Goblin",
-    "source": "MM",
-    "slotSize": "360"
-  }
-}
+{ "type": "statblock", "tag": "creature", "name": "Goblin", "source": "MM", "slotSize": "360" }
 ```
 
 Allowed `slotSize` values are pixel heights: `"120"`, `"200"`, `"360"`, `"600"`, `"800"`, `"1000"`.
+
+`tag` is the renderer tag of the embedded entity: `creature`, `spell`, `item`, `background`, `race`, `feat`, `optfeature`, `reward`, `object`, `vehicle`, `trap`, `hazard`, `deity` (deity also takes `pantheon`), and so on. Embedding converted entities is how a sourcebook avoids printing the same text twice. Put the entity in its own array (`monster`, `spell`, `background`, …) and drop a `statblock` entry where it appears in the chapter.
+
+> The old shape `{"type":"statblock","data":{"creature":"Goblin"}}` is **invalid**: `data` is free-form metadata, and the schema rejects an entry without `tag` and `name`.
+
+### Bestiary-style books
+
+A monster book is a `book`/`bookData` pair plus `monster`, `monsterFluff` and `legendaryGroup` arrays:
+
+- One `section` per creature family or chapter. Its prose ("Folklore", lore paragraphs, lair descriptions, adventure hooks) stays in the chapter.
+- Each stat block is a `{"type":"statblock","tag":"creature",…}` entry at the point where it is printed.
+- The same lore, without lairs or hooks, goes into `monsterFluff` (matched by name + source), and the creature gets `"hasFluff": true`.
+- Only real lair actions and regional effects become a `legendaryGroup`. A lair that is just a location stays as book prose.
+- Sub-headings the reader navigates by (each creature, each lair) should be listed in `book.contents[].headers`.
 
 ---
 
@@ -96,15 +103,13 @@ Allowed `slotSize` values are pixel heights: `"120"`, `"200"`, `"360"`, `"600"`,
 
 Book text uses the full inline-tag vocabulary inside its strings. Common ones:
 
-| Tag                       | Example                         | Use                |
-| ------------------------- | ------------------------------- | ------------------ |
-| `{@book text              | id                              | chapter            | section}`                | `{@book see Chapter 2       | MLS | 2}` | Cross-reference within a book |
-| `{@i text}` / `{@b text}` | `{@i Eberron Campaign Setting}` | Italic / bold      |
-| `{@creature name}`        | `{@creature Sahuagin}`          | Link to a creature |
-| `{@spell name}`           | `{@spell fireball}`             | Link to a spell    |
-| `{@item name}`            | `{@item longsword}`             | Link to an item    |
-| `{@area id                | displayText                     | flags}`            | `{@area Droaam\|197\|x}` | Link to a numbered map area |
-| `{@race name              | source}`                        | `{@race Sahuagin   | ExploringThornreach24}`     | Link to a species/race      |
+- `{@book text|id|chapter|section}`: cross-reference within a book, e.g. `{@book see Chapter 2|MLS|2}`
+- `{@i text}` / `{@b text}`: italic / bold
+- `{@creature name}` (`{@creature name|source|display}` for homebrew): link to a creature
+- `{@spell name}`, `{@item name|source}`: link to a spell / item
+- `{@area id|displayText|flags}`: link to a numbered map area, e.g. `{@area Droaam|197|x}`
+- `{@race name|source}`: link to a species/race, e.g. `{@race Sahuagin|AtlasThornreach24}`
+- `{@link text|https://…}`: external link
 
 ---
 
@@ -142,8 +147,8 @@ A Preface section opening with a credited image, then body paragraphs containing
 
 ```json
 {
-  "id": "ExploringThornreach24",
-  "source": "ExploringThornreach24",
+  "id": "AtlasThornreach24",
+  "source": "AtlasThornreach24",
   "data": [
     {
       "type": "section",
@@ -154,12 +159,12 @@ A Preface section opening with a credited image, then body paragraphs containing
           "type": "image",
           "href": {
             "type": "external",
-            "url": "https://raw.githubusercontent.com/TheGiddyLimit/homebrew-img/refs/heads/main/img/ExploringThornreach24/Book/000-00-002.warforged-rose.webp"
+            "url": "https://example.com/img/AtlasThornreach24/Book/000-00-002.lighthouse.webp"
           },
-          "credit": "Olie Bolador"
+          "credit": "Jane Doe"
         },
-        "When first designing the world, I included aquatic nations — considering the civilizations that the {@race Sahuagin|ExploringThornreach24} and other intelligent undersea species might build.",
-        "I always hoped we might see a {@i Planes of Eberron} sourcebook, building on {@book Eberron: Rising from the Last War|ERLW}."
+        "The Thornreach began as a map of one coastline, and the {@race Sahuagin|AtlasThornreach24} kingdoms offshore grew from there.",
+        "This atlas builds on {@book My Little Sourcebook|MLS}, so the two can be used together."
       ]
     }
   ]

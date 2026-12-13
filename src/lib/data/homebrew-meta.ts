@@ -47,7 +47,7 @@ function brewSource(rec: MetaSource): SourceDisplay | null {
   return {
     json,
     abbreviation: firstText(rec.abbreviation, json),
-    // The app is dark, so the night colour wins, as in 5etools' night mode.
+    // The app is dark, so the night colour wins, as in the site's night mode.
     color: hexColor(rec.colorNight) || hexColor(rec.color),
   };
 }

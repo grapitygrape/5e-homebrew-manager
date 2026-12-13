@@ -806,7 +806,7 @@ export class ParserController {
 
   /**
    * Move to the next error or warning after the cursor, wrapping at the end
-   * (Alt+E, as in the 5etools Renderer Demo). Covers schema underlines, link
+   * (Alt+E, as in the site Renderer Demo). Covers schema underlines, link
    * marks and, without the schema, the first line of each flagged object.
    */
   gotoNextIssue = (): boolean => {

@@ -9,7 +9,6 @@
  * notes the class page adds around features (js/classes.js). Every
  * function returns plain data that keeps its tags; outputs render them.
  */
-import facts from '../core/sources.gen.json' with { type: 'json' };
 import { toTitleCase } from '../core/case.ts';
 import { sourceNotes, type FooterProps } from '../core/footer.ts';
 import {
@@ -23,7 +22,7 @@ import {
   type SkillProf,
   type WeaponProf,
 } from '../core/proficiency.ts';
-import { isNonstandardSource, sourceAbv } from '../core/sources.ts';
+import { isNonstandardSource, sourceAbv, sourceDate } from '../core/sources.ts';
 import type { Entry, EntryObject } from '../core/types.ts';
 
 export type ClassStyle = 'classic' | 'one';
@@ -463,17 +462,10 @@ const MONTHS = [
   'December',
 ];
 
-const DATES = new Map(
-  Object.entries(facts.dates as Record<string, string>).map(([k, v]) => [
-    k.toLowerCase(),
-    v,
-  ]),
-);
-
 /** "September 11th, 2017": a source's release date, read in UTC (upstream
  * reads it in the browser's zone, so a US reader sees the day before). */
 export function sourceDateText(source: string): string {
-  const iso = DATES.get(source.toLowerCase());
+  const iso = sourceDate(source);
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';

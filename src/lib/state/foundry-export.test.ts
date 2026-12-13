@@ -1,0 +1,166 @@
+/**
+ * Export to Foundry, end to end with a fake world: the file is read, the
+ * world's capabilities shape the documents, each type's compendium is opened
+ * and the documents are written in batches, and a second export replaces the
+ * first instead of adding copies. The fake world plans writes with the bridge
+ * module's own lib/write.js, so the two sides can't disagree.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { planWrite } from '../../../foundry-homebrew-bridge/scripts/lib/write.js';
+
+vi.mock('#lib/api/index.ts', () => ({
+  getFoundryWorldInfo: vi.fn(),
+  openFoundryPack: vi.fn(),
+  readHomebrewFile: vi.fn(),
+  writeFoundryPack: vi.fn(),
+}));
+
+const { planFoundryExport, runFoundryExport } =
+  await import('../foundry-export.ts');
+
+const spell = (name: string, extra: Record<string, unknown> = {}) => ({
+  name,
+  source: 'TestBook',
+  level: 1,
+  school: 'V',
+  subschools: ['blighted'],
+  time: [{ number: 1, unit: 'action' }],
+  range: { type: 'point', distance: { type: 'feet', amount: 30 } },
+  components: { v: true },
+  duration: [{ type: 'instant' }],
+  entries: ['A creature within range takes {@damage 1d6} fire damage.'],
+  ...extra,
+});
+
+const brew = {
+  _meta: {
+    sources: [{ json: 'TestBook', abbreviation: 'TB', full: 'Test Book' }],
+  },
+  spell: Array.from({ length: 30 }, (_, i) => spell(`Spark ${i + 1}`)),
+  monster: [{ name: 'Not yet' }],
+};
+
+/** A world with one compendium store, writing the way the bridge does. */
+function fakeWorld(spellProperties: string[]) {
+  const packs = new Map<string, Map<string, Record<string, unknown>>>();
+  const writes: number[] = [];
+  return {
+    packs,
+    writes,
+    io: {
+      read: async () => structuredClone(brew),
+      worldInfo: async () => ({ spellProperties, statuses: ['prone'] }),
+      openPack: async (
+        _c: string,
+        label: string,
+        _d: string,
+        clear: boolean,
+      ) => {
+        const existed = packs.has(label);
+        const cleared = clear && existed ? packs.get(label)!.size : 0;
+        if (!existed || clear) packs.set(label, new Map());
+        return { pack: label, label, existed, cleared };
+      },
+      writePack: async (
+        _c: string,
+        pack: string,
+        documents: Record<string, unknown>[],
+      ) => {
+        const store = packs.get(pack)!;
+        const plan = planWrite(new Set(store.keys()), documents, ['spell']);
+        for (const d of [...plan.replace, ...plan.create]) store.set(d._id, d);
+        writes.push(documents.length);
+        return {
+          written: plan.replace.length + plan.create.length,
+          replaced: plan.replace.length,
+          failed: plan.refused,
+        };
+      },
+    },
+  };
+}
+
+describe('Export to Foundry', () => {
+  it('plans what a file can export and where it goes', async () => {
+    const plan = await planFoundryExport('test.json', async () => brew);
+    expect(plan.title).toBe('Test Book');
+    expect(plan.choices).toEqual([
+      {
+        key: 'spell',
+        label: 'Spells',
+        count: 30,
+        supported: true,
+        packLabel: 'Test Book spells',
+      },
+      {
+        key: 'monster',
+        label: 'monster',
+        count: 1,
+        supported: false,
+        packLabel: 'Test Book monster',
+      },
+    ]);
+  });
+
+  it('writes in batches with progress, then replaces in place on a second export', async () => {
+    const world = fakeWorld(['vocal', 'blighted']);
+    const steps: string[] = [];
+    const req = {
+      file: 'test.json',
+      clientId: 'c1',
+      packs: { spell: 'My spells' },
+      clear: false,
+      onProgress: (p: { step: string }) => steps.push(p.step),
+    };
+    const first = await runFoundryExport(req, world.io as never);
+    expect(first.packs).toMatchObject([
+      {
+        key: 'spell',
+        packLabel: 'My spells',
+        existed: false,
+        documents: 30,
+        written: 30,
+        replaced: 0,
+        failed: [],
+      },
+    ]);
+    expect(world.writes).toEqual([25, 5]);
+    expect(steps[0]).toBe('Reading the file');
+    expect(steps.at(-1)).toBe('Done');
+    // The world's own property made it in.
+    const stored = [...world.packs.get('My spells')!.values()][0] as {
+      system: { properties: string[] };
+    };
+    expect(stored.system.properties).toEqual(['vocal', 'blighted']);
+
+    const second = await runFoundryExport(req, world.io as never);
+    expect(second.packs[0]).toMatchObject({
+      existed: true,
+      written: 30,
+      replaced: 30,
+    });
+    expect(world.packs.get('My spells')!.size).toBe(30);
+  });
+
+  it('leaves out a property the world lacks, and can empty the compendium first', async () => {
+    const world = fakeWorld(['vocal']);
+    await runFoundryExport(
+      { file: 'f', clientId: 'c', packs: { spell: 'P' }, clear: false },
+      world.io as never,
+    );
+    const stored = [...world.packs.get('P')!.values()][0] as {
+      system: { properties: string[] };
+    };
+    expect(stored.system.properties).toEqual(['vocal']);
+    const again = await runFoundryExport(
+      { file: 'f', clientId: 'c', packs: { spell: 'P' }, clear: true },
+      world.io as never,
+    );
+    expect(again.packs[0]).toMatchObject({
+      existed: true,
+      cleared: 30,
+      replaced: 0,
+      written: 30,
+    });
+  });
+});

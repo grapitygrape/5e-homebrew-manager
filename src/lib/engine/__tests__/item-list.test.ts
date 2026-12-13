@@ -12,14 +12,14 @@ import { buildBlocklistLookup } from '../merge/blocklist.ts';
 import type { Entity } from '../types.ts';
 
 describe('itemHash', () => {
-  it('matches real 5etools sublist hashes', () => {
+  it('matches site sublist hash shapes', () => {
     expect(itemHash("Thieves' Tools", 'XPHB')).toBe("thieves'%20tools_xphb");
-    expect(itemHash('Clothing, Cold Weather', 'IDRotF')).toBe(
-      'clothing%2c%20cold%20weather_idrotf',
+    expect(itemHash('Clothing, Wet Weather', 'TSI')).toBe(
+      'clothing%2c%20wet%20weather_tsi',
     );
     expect(itemHash('Arrows (20)', 'XPHB')).toBe('arrows%20(20)_xphb');
-    expect(itemHash("Champion's Weapon", 'MonstersOfAshveil')).toBe(
-      "champion's%20weapon_monstersofashveil",
+    expect(itemHash("Warden's Blade", 'MonstersOfAshveil')).toBe(
+      "warden's%20blade_monstersofashveil",
     );
   });
 });
@@ -135,7 +135,7 @@ describe('classifyUnresolved', () => {
 
   it('treats other missing hashes as stale', () => {
     const lookup = buildBlocklistLookup({ blocklist: [] });
-    expect(classifyUnresolved('writing%20kit_tdcsr', lookup)).toBe('stale');
+    expect(classifyUnresolved('writing%20kit_qgtr', lookup)).toBe('stale');
   });
 });
 

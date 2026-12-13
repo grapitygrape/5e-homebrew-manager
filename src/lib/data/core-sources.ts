@@ -1,5 +1,5 @@
 /**
- * data/core-sources.ts — how 5etools shows its official sources: XPHB reads
+ * data/core-sources.ts — how the site shows its official sources: XPHB reads
  * as PHB'24, in its own colour.
  *
  * Neither lives in `data/`. The abbreviations are a table in `js/parser.js`
@@ -64,7 +64,7 @@ function readColors(css: string): Map<string, string> {
   return new Map([...day, ...night]);
 }
 
-/** The class 5etools derives from a json id (`Parser.sourceJsonToSourceClassname`). */
+/** The class the site derives from a json id (`Parser.sourceJsonToSourceClassname`). */
 const classSuffix = (json: string) =>
   json.replace(/[^A-Za-z0-9-_]/g, '_').toLowerCase();
 

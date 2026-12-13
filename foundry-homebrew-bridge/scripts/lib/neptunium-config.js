@@ -2,7 +2,7 @@
  * lib/neptunium-config.js — merge the manager's Neptunium settings into the
  * world's Neptunium config. Pure; no Foundry globals.
  *
- * Neptunium keeps its whole config in one world setting, `plutonium.config`,
+ * Neptunium keeps its whole config in one world setting, `<id>.config`,
  * shaped `{ group: { key: value } }`. It has no API to change it, and reads it
  * once at load, so a write only takes effect after the GM reloads.
  */

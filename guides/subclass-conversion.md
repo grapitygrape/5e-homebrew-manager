@@ -36,14 +36,14 @@ A subclass file typically needs `class`, `subclass`, and `subclassFeature` array
       <code>name</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">Full subclass name as displayed in the UI (e.g. <code>"School of Abjuration"</code>).</div>
+    <div class="prop-card-val">Full subclass name as displayed in the UI (e.g. <code>"School of Evocation"</code>).</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
       <code>shortName</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">Short identifier used in all feature references and links. Must match <code>subclassShortName</code> in every subclassFeature object (e.g. <code>"Abjuration"</code>).</div>
+    <div class="prop-card-val">Short identifier used in all feature references and links. Must match <code>subclassShortName</code> in every subclassFeature object (e.g. <code>"Evocation"</code>).</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -74,9 +74,9 @@ A subclass file typically needs `class`, `subclass`, and `subclassFeature` array
     <div class="prop-card-val">
       Feature references for this subclass. Each item is a pipe-delimited string or an object with <code>gainSubclassFeature: true</code>. See <a href="#subclassfeatures-array-format">format below</a>.
       <pre><code class="language-json">"subclassFeatures": [
-  "School of Abjuration|Wizard||Abjuration||2",
-  "Arcane Ward|Wizard||Abjuration||2",
-  "Projected Ward|Wizard||Abjuration||6"
+  "School of Evocation|Wizard||Evocation||2",
+  "Sculpt Spells|Wizard||Evocation||2",
+  "Potent Cantrip|Wizard||Evocation||6"
 ]</code></pre>
     </div>
   </div>
@@ -111,7 +111,7 @@ A subclass file typically needs `class`, `subclass`, and `subclassFeature` array
     </div>
     <div class="prop-card-val">
       Alternative names for search.
-      <pre><code class="language-json">"alias": ["Abjurer"]</code></pre>
+      <pre><code class="language-json">"alias": ["Evoker"]</code></pre>
     </div>
   </div>
   <div class="prop-card">
@@ -121,7 +121,7 @@ A subclass file typically needs `class`, `subclass`, and `subclassFeature` array
     </div>
     <div class="prop-card-val">
       Sources this entry has been reprinted as. Prefer over <code>isReprinted</code>.
-      <pre><code class="language-json">"reprintedAs": ["Abjuration|Wizard|XPHB|XPHB"]</code></pre>
+      <pre><code class="language-json">"reprintedAs": ["Evocation|Wizard|XPHB|XPHB"]</code></pre>
     </div>
   </div>
   <div class="prop-card">
@@ -293,11 +293,11 @@ Subclasses can add or override spellcasting properties. Structure is identical t
       Progression tables specific to this subclass. Item sub-keys: <code>title</code> (table heading), <code>colLabels</code> (column header strings), and <code>rows</code> (data rows, each array matching <code>colLabels</code> length).
       <pre><code class="language-json">"subclassTableGroups": [
   {
-    "title": "School of Abjuration",
-    "colLabels": ["Wizard Level", "Arcane Ward"],
+    "title": "School of Evocation",
+    "colLabels": ["Wizard Level", "Cantrip Bonus"],
     "rows": [
-      ["2nd", "2 × Wizard level"],
-      ["6th", "2 × Wizard level"]
+      ["6th", "+ Intelligence modifier"],
+      ["10th", "+ Intelligence modifier"]
     ]
   }
 ]</code></pre>
@@ -316,7 +316,7 @@ Subclasses can add or override spellcasting properties. Structure is identical t
     <div class="prop-card-val">
       Lore and flavor text for the subclass.
       <pre><code class="language-json">"fluff": {
-  "entries": ["The School of Abjuration emphasizes magic that blocks, banishes, or protects."]
+  "entries": ["The School of Evocation focuses on magic that creates powerful elemental effects."]
 }</code></pre>
     </div>
   </div>
@@ -409,7 +409,7 @@ intentionally omitted from the property reference.
     </div>
     <div class="prop-card-val">
       Inherit all properties from another subclass and optionally apply modifications via <code>_mod</code>. See example below.
-      <pre><code class="language-json">"_copy": { "name": "School of Abjuration", "source": "PHB" }</code></pre>
+      <pre><code class="language-json">"_copy": { "name": "School of Evocation", "source": "PHB" }</code></pre>
       See the <a href="Spec_Copy.md">Copy spec</a> for the full <code>_copy</code> key list — the identity keys that pin down what you are copying (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>), plus <code>_templates</code> and <code>_preserve</code>.
     </div>
   </div>
@@ -422,26 +422,26 @@ intentionally omitted from the property reference.
   </div>
 </div>
 
-The copy below re-homes the PHB Abjuration school onto your own source and swaps its level-2 intro feature for one you define (as a `subclassFeature` with `subclassSource: "MyBrew"`). `shortName` is required even on a copy, and `replaceArr` needs `replace` — the exact array entry being swapped out.
+The copy below re-homes the PHB Evocation school onto your own source and swaps its level-2 intro feature for one you define (as a `subclassFeature` with `subclassSource: "MyBrew"`). `shortName` is required even on a copy, and `replaceArr` needs `replace` — the exact array entry being swapped out.
 
 ```json
 {
-  "name": "School of Abjuration",
-  "shortName": "Abjuration",
+  "name": "School of Evocation",
+  "shortName": "Evocation",
   "source": "MyBrew",
   "className": "Wizard",
   "classSource": "PHB",
   "_copy": {
-    "name": "School of Abjuration",
-    "shortName": "Abjuration",
+    "name": "School of Evocation",
+    "shortName": "Evocation",
     "source": "PHB",
     "className": "Wizard",
     "classSource": "PHB",
     "_mod": {
       "subclassFeatures": {
         "mode": "replaceArr",
-        "replace": "School of Abjuration|Wizard||Abjuration||2",
-        "items": "School of Abjuration|Wizard||Abjuration|MyBrew|2"
+        "replace": "School of Evocation|Wizard||Evocation||2",
+        "items": "School of Evocation|Wizard||Evocation|MyBrew|2"
       }
     }
   }
@@ -466,9 +466,9 @@ The copy below re-homes the PHB Abjuration school onto your own source and swaps
 
 **Examples:**
 
-- `"School of Abjuration|Wizard||Abjuration||2"` → School of Abjuration, Wizard/PHB, Abjuration/PHB, level 2
-- `"Projected Ward|Wizard||Abjuration||6"` → Projected Ward at level 6
-- `"School of Abjuration|Wizard|XPHB|Abjuration||3"` → 2024 version at level 3
+- `"School of Evocation|Wizard||Evocation||2"` → School of Evocation, Wizard/PHB, Evocation/PHB, level 2
+- `"Potent Cantrip|Wizard||Evocation||6"` → Potent Cantrip at level 6
+- `"School of Evocation|Wizard|XPHB|Evocation||3"` → 2024 version at level 3
 
 ---
 

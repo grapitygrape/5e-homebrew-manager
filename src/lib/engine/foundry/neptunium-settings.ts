@@ -3,8 +3,8 @@
  * connected world should have, worked out from the manager's own config. Pure.
  *
  * WHAT IT SETS
- *   Neptunium keeps these in its `dataSources` config group (the world setting
- *   `plutonium.config`). Only settings the manager knows the answer to:
+ *   Neptunium keeps these in its `dataSources` config group (its world setting
+ *   `<id>.config`). Only settings the manager knows the answer to:
  *   - Local homebrew: on, read through index.json, from the Foundry homebrew
  *     deploy folder's path under Foundry's Data folder.
  *   - The site and media URLs: the Tools URL.

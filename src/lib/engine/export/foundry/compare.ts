@@ -1,0 +1,174 @@
+/**
+ * engine/export/foundry/compare.ts — how close an exported document is to a reference.
+ *
+ * INTENT
+ *   The exporter's quality bar is the official compendia, so it needs a
+ *   measure: for each field that changes how a document plays (level, range,
+ *   area, duration, components, each activity's rolls and saves, the
+ *   conditions it applies) do ours and the reference agree? `compareSpells`
+ *   pairs documents by name and tallies disagreements per field, which says
+ *   where the exporter is weakest. Descriptions and art aren't compared.
+ *
+ * REUSE NOTES
+ *   - Pure; takes `toObject()` data from both sides.
+ *   - Values are normalised before comparing ("60" and 60 agree; an empty
+ *     string and null agree), so only real differences count.
+ */
+
+type Raw = Record<string, unknown>;
+const o = (v: unknown): Raw => (v && typeof v === 'object' ? (v as Raw) : {});
+const norm = (v: unknown): string =>
+  v == null || v === '' ? '' : String(v).toLowerCase();
+const sortedList = (v: unknown): string =>
+  Array.isArray(v) ? [...v].map(String).sort().join(',') : norm(v);
+
+function part(p: unknown): string {
+  const x = o(p);
+  if (o(x.custom).enabled) return `custom ${norm(o(x.custom).formula)}`;
+  const sc = o(x.scaling);
+  const scaling = sc.mode ? ` +${sc.number ?? 1}/${sc.mode}` : '';
+  return `${x.number ?? ''}d${x.denomination ?? ''}${x.bonus ? `+${norm(x.bonus)}` : ''} ${sortedList(x.types)}${scaling}`;
+}
+
+/** One activity as the things that make it play the same. */
+function activityKey(a: Raw): Record<string, string> {
+  const out: Record<string, string> = { type: norm(a.type) };
+  const parts = o(a.damage).parts;
+  if (Array.isArray(parts) && parts.length)
+    out.damage = parts.map(part).join(' + ');
+  if (a.type === 'save') {
+    out.save = sortedList(o(a.save).ability);
+    out.onSave = norm(o(a.damage).onSave);
+  }
+  if (a.type === 'attack') out.attack = norm(o(o(o(a.attack).type)).value);
+  if (a.type === 'heal') out.healing = part(a.healing);
+  return out;
+}
+
+/** Field → [ours, reference] for every field that disagrees, and how many fields were checked. */
+export function compareSpell(
+  ours: Raw,
+  ref: Raw,
+): { diffs: Record<string, [string, string]>; checked: number } {
+  const a = o(ours.system);
+  const b = o(ref.system);
+  const fields: Record<string, (s: Raw) => string> = {
+    level: (s) => norm(s.level),
+    school: (s) => norm(s.school),
+    'activation.type': (s) => norm(o(s.activation).type),
+    'activation.value': (s) =>
+      ['minute', 'hour', 'day'].includes(String(o(s.activation).type))
+        ? norm(o(s.activation).value)
+        : '',
+    'range.units': (s) => norm(o(s.range).units),
+    'range.value': (s) =>
+      o(s.range).units === 'ft' || o(s.range).units === 'mi'
+        ? norm(o(s.range).value)
+        : '',
+    'duration.units': (s) => norm(o(s.duration).units),
+    'duration.value': (s) => norm(o(s.duration).value),
+    'template.type': (s) => norm(o(o(s.target).template).type),
+    'template.size': (s) =>
+      o(o(s.target).template).type ? norm(o(o(s.target).template).size) : '',
+    'affects.type': (s) => norm(o(o(s.target).affects).type),
+    'affects.count': (s) => norm(o(o(s.target).affects).count),
+    properties: (s) =>
+      sortedList(
+        (s.properties as unknown[] | undefined)?.filter((p) =>
+          ['vocal', 'somatic', 'material', 'concentration', 'ritual'].includes(
+            String(p),
+          ),
+        ),
+      ),
+    'materials.consumed': (s) => norm(Boolean(o(s.materials).consumed)),
+    // Not compared: materials.cost. We record a component's price; the official packs leave it 0.
+  };
+  const out: Record<string, [string, string]> = {};
+  let checked = Object.keys(fields).length + 2; // + activity types + conditions
+  for (const [k, f] of Object.entries(fields)) {
+    const x = f(a);
+    const y = f(b);
+    if (x !== y) out[k] = [x, y];
+  }
+  // Activities: compared by type, in order within a type.
+  const acts = (s: Raw) =>
+    Object.values(o(s.activities)).map((v) => activityKey(o(v)));
+  const ax = acts(a);
+  const bx = acts(b);
+  const types = (l: Record<string, string>[]) =>
+    l
+      .map((x) => x.type)
+      .sort()
+      .join(',');
+  if (types(ax) !== types(bx)) out['activities'] = [types(ax), types(bx)];
+  for (const t of new Set([...ax, ...bx].map((x) => x.type))) {
+    const xa = ax.filter((x) => x.type === t);
+    const xb = bx.filter((x) => x.type === t);
+    for (let i = 0; i < Math.min(xa.length, xb.length); i++)
+      for (const k of new Set([...Object.keys(xa[i]), ...Object.keys(xb[i])])) {
+        if (k === 'type') continue;
+        checked++;
+        if ((xa[i][k] ?? '') !== (xb[i][k] ?? ''))
+          out[`${t}.${k}`] = [xa[i][k] ?? '', xb[i][k] ?? ''];
+      }
+  }
+  const statuses = (d: Raw) =>
+    sortedList(
+      ((d.effects as Raw[]) ?? []).flatMap(
+        (e) => (e.statuses as string[]) ?? [],
+      ),
+    );
+  if (statuses(ours) !== statuses(ref))
+    out.conditions = [statuses(ours), statuses(ref)];
+  return { diffs: out, checked };
+}
+
+export interface CompareReport {
+  /** Documents paired by name. */
+  compared: number;
+  /** Ours with no reference of that name, and the reverse. */
+  onlyOurs: string[];
+  onlyReference: string[];
+  /** Paired documents that agree on every compared field. */
+  identical: number;
+  /** Share of all compared fields that agree, 0–1. */
+  agreement: number;
+  /** Field → how many documents disagree on it, worst first. */
+  byField: [string, number][];
+  /** Every disagreement, per document. */
+  diffs: { name: string; fields: Record<string, [string, string]> }[];
+}
+
+const key = (d: Raw): string =>
+  String(d.name ?? '')
+    .toLowerCase()
+    .replace(/[’']/g, "'");
+
+export function compareSpells(ours: Raw[], reference: Raw[]): CompareReport {
+  const refs = new Map(reference.map((d) => [key(d), d]));
+  const mine = new Map(ours.map((d) => [key(d), d]));
+  const diffs: CompareReport['diffs'] = [];
+  let identical = 0;
+  let checked = 0;
+  let disagree = 0;
+  const tally = new Map<string, number>();
+  for (const [k, d] of mine) {
+    const r = refs.get(k);
+    if (!r) continue;
+    const { diffs: fields, checked: n } = compareSpell(d, r);
+    checked += n;
+    disagree += Object.keys(fields).length;
+    if (!Object.keys(fields).length) identical++;
+    else diffs.push({ name: String(d.name), fields });
+    for (const f of Object.keys(fields)) tally.set(f, (tally.get(f) ?? 0) + 1);
+  }
+  return {
+    compared: [...mine.keys()].filter((k) => refs.has(k)).length,
+    onlyOurs: [...mine.keys()].filter((k) => !refs.has(k)),
+    onlyReference: [...refs.keys()].filter((k) => !mine.has(k)),
+    identical,
+    agreement: checked ? 1 - disagree / checked : 1,
+    byField: [...tally.entries()].sort((x, y) => y[1] - x[1]),
+    diffs,
+  };
+}

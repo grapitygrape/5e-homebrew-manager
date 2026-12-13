@@ -24,8 +24,8 @@ Subclass features link to their parent subclass via **identifiers**:
 
 - **`className`** (string): Name of the parent class (e.g., "Wizard", "Fighter")
 - **`classSource`** (string): Source of the parent class (e.g., "PHB", "MyBrew")
-- **`subclassShortName`** (string): Short name of the subclass (e.g., "Abjuration", "Champion"). Must match the subclass's `shortName`.
-- **`subclassSource`** (string): Source of the subclass (e.g., "PHB", "TCE")
+- **`subclassShortName`** (string): Short name of the subclass (e.g., "Evocation", "Champion"). Must match the subclass's `shortName`.
+- **`subclassSource`** (string): Source of the subclass (e.g., "PHB", "MyBrew")
 
 The subclass's `subclassFeatures` array references each feature using the format:
 `"Feature Name|ClassName|ClassSource|SubclassShortName|SubclassSource|Level|Source"`
@@ -44,7 +44,7 @@ The `subclassFeature` object must have matching `name`, `className`, `classSourc
       <code>name</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">The feature's display name (e.g. <code>"Arcane Ward"</code>).</div>
+    <div class="prop-card-val">The feature's display name (e.g. <code>"Sculpt Spells"</code>).</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -72,14 +72,14 @@ The `subclassFeature` object must have matching `name`, `className`, `classSourc
       <code>subclassShortName</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">Short name of the parent subclass. Must exactly match the subclass's <code>shortName</code> (e.g. <code>"Abjuration"</code>, not <code>"School of Abjuration"</code>).</div>
+    <div class="prop-card-val">Short name of the parent subclass. Must exactly match the subclass's <code>shortName</code> (e.g. <code>"Evocation"</code>, not <code>"School of Evocation"</code>).</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
       <code>subclassSource</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">Source of the parent subclass (e.g. <code>"PHB"</code>, <code>"TCE"</code>).</div>
+    <div class="prop-card-val">Source of the parent subclass (e.g. <code>"PHB"</code>, <code>"MyBrew"</code>).</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -142,7 +142,7 @@ The `subclassFeature` object must have matching `name`, `className`, `classSourc
     </div>
     <div class="prop-card-val">
       Other sources where this feature appears. Each item is <code>{ source, page }</code>.
-      <pre><code class="language-json">"otherSources": [{ "source": "TCE", "page": 41 }]</code></pre>
+      <pre><code class="language-json">"otherSources": [{ "source": "MyOtherBrew", "page": 41 }]</code></pre>
     </div>
   </div>
   <div class="prop-card">
@@ -311,7 +311,7 @@ Same structure as class features — see [classfeature-conversion.md](classfeatu
     <div class="prop-card-val">
       Resource pools this feature defines. Item sub-keys: <code>name</code>, <code>type</code>, <code>count</code>, <code>recharge</code>; <code>dicePool</code> also uses <code>number</code> and <code>faces</code>.
       <pre><code class="language-json">"resources": [
-  { "name": "Arcane Ward", "type": "pointPool", "count": 4, "recharge": "restLong" }
+  { "name": "Ward Points", "type": "pointPool", "count": 4, "recharge": "restLong" }
 ]</code></pre>
     </div>
   </div>
@@ -359,7 +359,7 @@ Use `refSubclassFeature` in entries to embed another subclass feature inline:
 ```json
 {
   "type": "refSubclassFeature",
-  "subclassFeature": "Chronal Shift|Wizard||Chronurgy|EGW|2"
+  "subclassFeature": "Time Slip|Wizard||Chronomancy|MyBrew|2"
 }
 ```
 
@@ -389,8 +389,8 @@ Same as class features. See [classfeature-conversion.md](classfeature-conversion
 
 **Examples:**
 
-- `"School of Abjuration|Wizard||Abjuration||2"` → School of Abjuration, Wizard/PHB, Abjuration/PHB, level 2, PHB
-- `"Chronal Shift|Wizard||Chronurgy|EGW|2"` → Chronal Shift, Wizard/PHB, Chronurgy/EGW, level 2, EGW
+- `"School of Evocation|Wizard||Evocation||2"` → School of Evocation, Wizard/PHB, Evocation/PHB, level 2, PHB
+- `"Time Slip|Wizard||Chronomancy|MyBrew|2"` → Time Slip, Wizard/PHB, Chronomancy/MyBrew, level 2, MyBrew
 
 **Subclass feature selection placeholder:**
 
@@ -405,18 +405,18 @@ Same as class features. See [classfeature-conversion.md](classfeature-conversion
 
 ## Complete Examples
 
-### Example 1: Simple Subclass Feature (Abjuration Savant)
+### Example 1: Simple Subclass Feature (Evocation Savant)
 
 A basic subclass feature gained at level 2 with a simple text description.
 
 ```json
 {
-  "name": "Abjuration Savant",
+  "name": "Evocation Savant",
   "source": "PHB",
   "page": 115,
   "className": "Wizard",
   "classSource": "PHB",
-  "subclassShortName": "Abjuration",
+  "subclassShortName": "Evocation",
   "subclassSource": "PHB",
   "level": 2,
   "header": 1,
@@ -426,29 +426,29 @@ A basic subclass feature gained at level 2 with a simple text description.
 }
 ```
 
-### Example 2: Subclass Feature with References (School of Abjuration)
+### Example 2: Subclass Feature with References (School of Evocation)
 
 A parent feature that embeds `refSubclassFeature` references to sibling features gained at the same level.
 
 ```json
 {
-  "name": "School of Abjuration",
+  "name": "School of Evocation",
   "source": "PHB",
   "page": 115,
   "className": "Wizard",
   "classSource": "PHB",
-  "subclassShortName": "Abjuration",
+  "subclassShortName": "Evocation",
   "subclassSource": "PHB",
   "level": 2,
   "entries": [
-    "The School of Abjuration emphasizes magic that blocks, banishes, and protects.",
+    "The School of Evocation focuses on magic that creates powerful elemental effects.",
     {
       "type": "refSubclassFeature",
-      "subclassFeature": "Abjuration Savant|Wizard||Abjuration||2"
+      "subclassFeature": "Evocation Savant|Wizard||Evocation||2"
     },
     {
       "type": "refSubclassFeature",
-      "subclassFeature": "Arcane Ward|Wizard||Abjuration||2"
+      "subclassFeature": "Sculpt Spells|Wizard||Evocation||2"
     }
   ]
 }
@@ -492,7 +492,7 @@ Subclass features are validated against `5etools-utils/schema/brew/class/class.j
 
 ## Common Mistakes
 
-1. **Wrong subclassShortName:** Must exactly match the subclass's `shortName` (e.g., "Abjuration" not "School of Abjuration").
+1. **Wrong subclassShortName:** Must exactly match the subclass's `shortName` (e.g., "Evocation" not "School of Evocation").
 2. **Name mismatch:** The `name` in subclassFeature must match the first part of the string in `subclassFeatures`.
 3. **Level mismatch:** The `level` in the subclassFeature must match the level in the `subclassFeatures` string.
 4. **Wrong refSubclassFeature format:** Use `"Name|ClassName|ClassSource|SubclassShortName|SubclassSource|Level"` (no Source at end for refs).
@@ -510,7 +510,7 @@ Subclass features are validated against `5etools-utils/schema/brew/class/class.j
     </div>
     <div class="prop-card-val">
       Inherit all properties from another subclass feature and optionally override fields via <code>_mod</code>.
-      <pre><code class="language-json">"_copy": { "name": "Arcane Ward", "source": "PHB", "className": "Wizard", "classSource": "PHB", "subclassShortName": "Abjuration", "subclassSource": "PHB", "level": 2 }</code></pre>
+      <pre><code class="language-json">"_copy": { "name": "Sculpt Spells", "source": "PHB", "className": "Wizard", "classSource": "PHB", "subclassShortName": "Evocation", "subclassSource": "PHB", "level": 2 }</code></pre>
       See the <a href="Spec_Copy.md">Copy spec</a> for the full <code>_copy</code> key list — the identity keys that pin down what you are copying (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>), plus <code>_templates</code> and <code>_preserve</code>.
     </div>
   </div>

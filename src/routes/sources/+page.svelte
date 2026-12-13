@@ -1,5 +1,5 @@
 <!--
-  Source Data — which 5etools the site is on, what the next Prepare builds
+  Source Data — which release the site is on, what the next Prepare builds
   each repo from, and (under Advanced) the git checkouts themselves. State and
   backend actions live in `state/sources-page.svelte.ts`.
 -->

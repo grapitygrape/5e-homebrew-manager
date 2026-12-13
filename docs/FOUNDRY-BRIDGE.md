@@ -72,6 +72,11 @@ server config on Node in web mode (or in-webview on Tauri via
 `action: 'send'` over the same bridge. Worlds report their active enforcement
 toggles via `POST /api/foundry/state`.
 
+**Export to Foundry** uses the same channel: `worldInfo`, `packOpen` and
+`packWrite` (module 1.11.0). The manager builds finished documents itself and
+the module only writes them into a compendium, in batches small enough for the
+default command timeout. See [`FOUNDRY-EXPORT.md`](./FOUNDRY-EXPORT.md).
+
 The oneshot channels in `crates/hm-core/src/foundry.rs` (`BridgeState::ask` and
 `BridgeState::command`) make `foundry_ask` and `foundry_command` read like
 ordinary async calls despite the request and its answer arriving on two
@@ -92,6 +97,8 @@ unrelated HTTP connections.
 | `src/lib/components/FoundryReportModal.svelte`                                  | The report UI.                                                                                                                     |
 | `foundry-homebrew-bridge/`                                                      | The Foundry module.                                                                                                                |
 | `src/lib/services/bridge-deploy.ts`                                             | Copies the module into Foundry's `Data/modules` from Settings.                                                                     |
+| `src/lib/engine/export/`, `src/lib/foundry-export.ts`                           | **Pure** exporters (homebrew → Foundry documents) and the Export to Foundry flow; see FOUNDRY-EXPORT.md.                          |
+| `foundry-homebrew-bridge/scripts/write.js`                                      | Writes exported documents into a world compendium (`worldInfo`, `packOpen`, `packWrite`).                                         |
 
 Every judgement lives in the pure engine modules; the bridge only searches and
 inspects. That's what makes the interesting behaviour testable without a running

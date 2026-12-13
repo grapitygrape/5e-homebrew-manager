@@ -80,7 +80,7 @@ export interface ColorNode {
   children: Inline[];
 }
 
-/** The "FTD p190" an entry shows when it cites its own source. */
+/** The "XPHB p190" an entry shows when it cites its own source. */
 export interface CiteNode {
   kind: 'cite';
   /** The abbreviation the site prints. */

@@ -1,4 +1,4 @@
-/** Tests for resolving any source id to how 5etools shows it. */
+/** Tests for resolving any source id to how the site shows it. */
 import { describe, it, expect } from 'vitest';
 import {
   createSourceResolver,
@@ -60,11 +60,11 @@ describe('createSourceResolver', () => {
   it('resolves local brews from their _meta, ignoring case', async () => {
     const { io } = fakeIo({
       local: [
-        [{ json: 'SpellsThatDontSuck', abbreviation: 'SDS', color: 'aa0000' }],
+        [{ json: 'SpellsThatSparkle', abbreviation: 'SDS', color: 'aa0000' }],
       ],
     });
-    const out = await createSourceResolver(io)(['spellsthatdontsuck']);
-    expect(out.spellsthatdontsuck?.abbreviation).toBe('SDS');
+    const out = await createSourceResolver(io)(['spellsthatsparkle']);
+    expect(out.spellsthatsparkle?.abbreviation).toBe('SDS');
   });
 
   it('reads a repo brew only for ids it has not found, once per file', async () => {

@@ -1,4 +1,4 @@
-// 5etools runtime hooks: tag/hover/compact/render early hooks, Hist/ListPage late
+// Site runtime hooks: tag/hover/compact/render early hooks, Hist/ListPage late
 // hooks, and the Replacements filter hook on PageFilterBase / FilterBox.
 
 import { warnMissingHooks } from './guard.js';

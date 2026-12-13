@@ -13,20 +13,20 @@ describe('spellPageRaw', () => {
   it('reads linked spells by uuid and unlinked ones by their id', () => {
     const raw = spellPageRaw(
       [{ uuid: 'Compendium.x.spells.Item.fb', name: 'Fireball', system: { level: 3, source: { book: 'XPHB' } } }],
-      [{ _id: 'u1', name: 'Frost Fingers', system: { level: 1, school: 'evo' }, source: { book: 'HB' } }],
+      [{ _id: 'u1', name: 'Frost Tendril', system: { level: 1, school: 'evo' }, source: { book: 'HB' } }],
     );
     expect(raw.map((d) => [d.id, d.name, d.type])).toEqual([
       ['Compendium.x.spells.Item.fb', 'Fireball', 'spell'],
-      ['u1', 'Frost Fingers', 'spell'],
+      ['u1', 'Frost Tendril', 'spell'],
     ]);
     expect(raw[1].system.source).toEqual({ book: 'HB' });
   });
 });
 
 describe('unlinkedSpell', () => {
-  it("turns a 5etools spell into dnd5e's unlinked shape", () => {
-    expect(unlinkedSpell({ name: 'Frost Fingers', source: 'HB', level: 1, school: 'V' })).toEqual({
-      name: 'Frost Fingers',
+  it("turns a site spell into dnd5e's unlinked shape", () => {
+    expect(unlinkedSpell({ name: 'Frost Tendril', source: 'HB', level: 1, school: 'V' })).toEqual({
+      name: 'Frost Tendril',
       system: { level: 1, school: 'evo' },
       source: { book: 'HB' },
     });

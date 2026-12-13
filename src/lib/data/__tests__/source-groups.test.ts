@@ -6,38 +6,38 @@ import {
   type GroupableSource,
 } from '../source-groups.ts';
 
-// Shapes copied from 5etools' js/parser.js.
+// Shapes copied from the site's js/parser.js.
 const PARSER_JS = `
 Parser.SRC_PHB = "PHB";
 Parser.SRC_XPHB = "XPHB";
 Parser.SRC_XDMG = "XDMG";
-Parser.SRC_AI = "AI";
-Parser.SRC_ERLW = "ERLW";
-Parser.SRC_HAT_TG = "HAT-TG";
-Parser.SRC_LK = "LK";
-Parser.SRC_OGA = "OGA";
+Parser.SRC_CMA = "CMA";
+Parser.SRC_TSE = "TSE";
+Parser.SRC_CMB_TG = "CMB-TG";
+Parser.SRC_CMC = "CMC";
+Parser.SRC_NSA = "NSA";
 Parser.SRC_PS_PREFIX = "PS";
 Parser.SRC_UA_PREFIX = "UA";
 Parser.SRC_UA_ONE_PREFIX = "XUA";
 Parser.SRC_MCVX_PREFIX = "MCV";
 Parser.SOURCE_JSON_TO_DATE = {};
 Parser.SOURCE_JSON_TO_DATE[Parser.SRC_PHB] = "2014-08-19";
-Parser.SOURCE_JSON_TO_DATE[Parser.SRC_ERLW] = "2019-11-19";
+Parser.SOURCE_JSON_TO_DATE[Parser.SRC_TSE] = "2019-11-19";
 Parser.SOURCE_JSON_TO_DATE[Parser.SRC_XPHB] = "2024-09-17";
 Parser.SOURCE_JSON_TO_DATE[Parser.SRC_XDMG] = "2024-11-12";
-Parser.SOURCE_JSON_TO_DATE[Parser.SRC_LK] = "2025-01-01";
+Parser.SOURCE_JSON_TO_DATE[Parser.SRC_CMC] = "2025-01-01";
 Parser.SOURCES_NON_STANDARD_WOTC = new Set([
-	Parser.SRC_OGA,
+	Parser.SRC_NSA,
 ]);
-// Any opinionated set of sources that are """hilarious, dude"""
+// The comedy set
 Parser.SOURCES_COMEDY = new Set([
-	Parser.SRC_AI,
-	Parser.SRC_HAT_TG,
-	Parser.SRC_LK,
+	Parser.SRC_CMA,
+	Parser.SRC_CMB_TG,
+	Parser.SRC_CMC,
 ]);
 Parser.SOURCES_NON_FR = new Set([
-	Parser.SRC_ERLW,
-	Parser.SRC_LK,
+	Parser.SRC_TSE,
+	Parser.SRC_CMC,
 ]);
 `;
 
@@ -56,8 +56,8 @@ const src = (
 
 describe('parseSourceGroupRules', () => {
   it('reads the sets as lowercased json ids', () => {
-    expect([...(rules?.comedy ?? [])]).toEqual(['ai', 'hat-tg', 'lk']);
-    expect([...(rules?.nonFr ?? [])]).toEqual(['erlw', 'lk']);
+    expect([...(rules?.comedy ?? [])]).toEqual(['cma', 'cmb-tg', 'cmc']);
+    expect([...(rules?.nonFr ?? [])]).toEqual(['tse', 'cmc']);
     expect(rules?.modernFrom).toBe('2024-09-17');
   });
   it('is null when parser.js is missing or lacks a set', () => {
@@ -72,19 +72,19 @@ describe('sourceGroupsFor', () => {
   it('puts official books in their sets and splits by the XPHB date', () => {
     expect(sourceGroupsFor(src('PHB'), rules)).toEqual(['classic']);
     expect(sourceGroupsFor(src('XDMG'), rules)).toEqual(['modern']);
-    expect(sourceGroupsFor(src('ERLW'), rules)).toEqual(['nonFr', 'classic']);
-    expect(sourceGroupsFor(src('LK'), rules)).toEqual([
+    expect(sourceGroupsFor(src('TSE'), rules)).toEqual(['nonFr', 'classic']);
+    expect(sourceGroupsFor(src('CMC'), rules)).toEqual([
       'comedy',
       'nonFr',
       'modern',
     ]);
   });
   it('treats UA, PS and MCV prefixes and the WotC set as non-standard', () => {
-    for (const id of ['UA2024Foo', 'XUAFoo', 'PSA', 'MCV1SC', 'OGA'])
+    for (const id of ['UA2024Foo', 'XUAFoo', 'PSQ', 'MCV9TS', 'NSA'])
       expect(sourceGroupsFor(src(id), rules)).toContain('nonstandard');
   });
   it('counts an undated official source as 2014 rules, as the site does', () => {
-    expect(sourceGroupsFor(src('AI'), rules)).toContain('classic');
+    expect(sourceGroupsFor(src('CMA'), rules)).toContain('classic');
   });
   it('judges a brew by UA prefix and declared edition only', () => {
     expect(sourceGroupsFor(src('PSBrew', { isHomebrew: true }), rules)).toEqual(

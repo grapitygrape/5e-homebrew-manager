@@ -3,11 +3,8 @@
  * Content Blocklist. See lib/blocklist.js for why the file alone isn't enough.
  */
 
-import {
-  NEPTUNIUM_BLOCKLIST_KEY,
-  NEPTUNIUM_ID,
-  mergeWorldBlocklist,
-} from './lib/blocklist.js';
+import { NEPTUNIUM_BLOCKLIST_KEY, mergeWorldBlocklist } from './lib/blocklist.js';
+import { NEPTUNIUM_ID } from './lib/neptunium.js';
 
 /**
  * Replace the world's blocklist with the manager's rules. Skips the write when
@@ -23,7 +20,11 @@ export async function storeBlocklist(rules) {
     throw new Error(game.i18n.localize('HM-BRIDGE.err-blocklist-not-gm'));
   // Registered in Neptunium's init. Missing means a Neptunium that moved it.
   if (!game.settings.settings.has(`${NEPTUNIUM_ID}.${NEPTUNIUM_BLOCKLIST_KEY}`))
-    throw new Error(game.i18n.localize('HM-BRIDGE.err-blocklist-no-setting'));
+    throw new Error(
+      game.i18n.format('HM-BRIDGE.err-blocklist-no-setting', {
+        setting: `${NEPTUNIUM_ID}.${NEPTUNIUM_BLOCKLIST_KEY}`,
+      }),
+    );
 
   const current = game.settings.get(NEPTUNIUM_ID, NEPTUNIUM_BLOCKLIST_KEY) ?? [];
   const next = mergeWorldBlocklist(rules, current);

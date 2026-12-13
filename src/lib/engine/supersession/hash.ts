@@ -1,8 +1,8 @@
 /**
- * engine/supersession/hash.ts - hashes and uids, matching 5etools exactly.
+ * engine/supersession/hash.ts - hashes and uids, matching the site exactly.
  *
  * The runtime looks a mapping up by the original's `page` + `hash`, so a hash
- * that differs from 5etools' own by one character is a rule that never fires.
+ * that differs from the site's own by one character is a rule that never fires.
  * The blocklist engine already builds those hashes, so this module delegates
  * rather than re-deriving: `entityHash` knows the props whose hash is NOT
  * `name_source` (subraces fold in the parent race, deities carry a pantheon,
@@ -16,7 +16,7 @@ export const toSupersessionHash = (name: string, source: string): string =>
   encodeForHash(name, source);
 
 /**
- * The 5etools hash for an entity of type `prop`. Equal to `toSupersessionHash`
+ * The site hash for an entity of type `prop`. Equal to `toSupersessionHash`
  * for every prop with a plain `name_source` hash, which is most of them.
  */
 export const hashForEntity = (ent: EntityRef): string =>

@@ -49,7 +49,7 @@ describe('versionPanel', () => {
     const state = versionPanel(input({ supported: null }));
     expect(state).toMatchObject({
       tone: 'ok',
-      headline: 'Your site is on 5etools v2.12.3.',
+      headline: 'Your site is on v2.12.3.',
       actions: [],
       showFit: false,
     });
@@ -59,29 +59,29 @@ describe('versionPanel', () => {
     expect(versionPanel(input())).toEqual({
       tone: 'ok',
       headline:
-        'Your site is on 5etools v2.12.3, the version this app supports.',
+        'Your site is on v2.12.3, the version this app supports.',
       lines: [],
       actions: [],
       showFit: false,
     });
   });
 
-  it('points at the app update when a newer 5etools is out', () => {
+  it('points at the app update when a newer site release is out', () => {
     const state = versionPanel(
       input({ upstream: upstream('2.14.0', 'ahead'), appUpdate: update() }),
     );
     expect(state.tone).toBe('info');
     expect(state.lines).toEqual([
-      '5etools v2.14.0 is out. Homebrew Manager v0.13.0 supports 5etools v2.14.0.',
+      'Site v2.14.0 is out. Homebrew Manager v0.13.0 supports site v2.14.0.',
     ]);
     expect(state.actions).toEqual(['release-page']);
   });
 
-  it('says no app supports a newer 5etools yet', () => {
+  it('says no app supports a newer site release yet', () => {
     expect(
       versionPanel(input({ upstream: upstream('2.14.0', 'ahead') })).lines,
     ).toEqual([
-      "5etools v2.14.0 is out. This app doesn't support it yet; the next Homebrew Manager update will.",
+      "Site v2.14.0 is out. This app doesn't support it yet; the next Homebrew Manager update will.",
     ]);
   });
 
@@ -131,7 +131,7 @@ describe('versionPanel', () => {
     expect(state).toMatchObject({
       tone: 'warn',
       headline:
-        'Your site takes the newest 5etools (v2.14.0), newer than this app supports (v2.12.3). Customizations may break.',
+        'Your site takes the newest release (v2.14.0), newer than this app supports (v2.12.3). Customizations may break.',
       actions: ['switch-supported'],
       showFit: true,
     });
@@ -143,7 +143,7 @@ describe('versionPanel', () => {
     );
     expect(state.tone).toBe('ok');
     expect(state.headline).toBe(
-      'Your site takes the newest 5etools: v2.12.3, which this app supports.',
+      'Your site takes the newest release: v2.12.3, which this app supports.',
     );
   });
 
@@ -158,7 +158,7 @@ describe('versionPanel', () => {
     const fresh = versionPanel(
       input({ liveVersion: null, checkoutVersion: '2.13.0' }),
     );
-    expect(fresh.headline).toBe('Your site is on 5etools v2.13.0.');
+    expect(fresh.headline).toBe('Your site is on v2.13.0.');
     expect(fresh.lines).toEqual([]);
   });
 

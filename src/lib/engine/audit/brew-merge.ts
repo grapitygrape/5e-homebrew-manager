@@ -202,7 +202,7 @@ const editionIn = (meta: Obj | null): string | null =>
 
 /**
  * `base` (a _meta.dependencies) with the reply's dependencies added. Sources
- * compare case-insensitively, as 5etools does. `added` lists "prop: source".
+ * compare case-insensitively, as the site does. `added` lists "prop: source".
  */
 function withDependencies(
   base: unknown,

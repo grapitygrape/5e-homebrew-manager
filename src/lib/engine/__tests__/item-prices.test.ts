@@ -50,7 +50,7 @@ describe('buildPriceLookup', () => {
   it('prefers a row listing the item source over a wildcard row', () => {
     expect(lookup('bag of holding', 'xdmg')?.cost).toBe(450.5);
     expect(lookup('Bag of Holding', 'DMG')?.cost).toBe(400);
-    expect(lookup('Bag of Holding', 'TCE')?.cost).toBe(400);
+    expect(lookup('Bag of Holding', 'TSC')?.cost).toBe(400);
   });
 
   it('matches only the listed sources when a row has no wildcard', () => {
@@ -131,12 +131,12 @@ describe('mergePrices', () => {
       [
         { name: 'Wand', source: ['DMG', 'XDMG', '*'], cost: 1 },
         { name: 'Rope', source: ['PHB'], cost: 2 },
-        { name: 'Wand', source: ['ERLW'], cost: 3 },
+        { name: 'Wand', source: ['TSE'], cost: 3 },
       ],
-      [{ name: 'wand', source: ['xdmg', 'ERLW'], cost: 9 }],
+      [{ name: 'wand', source: ['xdmg', 'TSE'], cost: 9 }],
     );
     expect(merged).toEqual([
-      { name: 'wand', source: ['xdmg', 'ERLW'], cost: 9 },
+      { name: 'wand', source: ['xdmg', 'TSE'], cost: 9 },
       { name: 'Wand', source: ['DMG', '*'], cost: 1 },
       { name: 'Rope', source: ['PHB'], cost: 2 },
     ]);
@@ -146,7 +146,7 @@ describe('mergePrices', () => {
 describe('toSources', () => {
   it('reads arrays and comma lists, drops repeats and puts * last', () => {
     expect(toSources(['*', 'DMG', 'dmg', ' XDMG '])).toEqual(['DMG', 'XDMG', '*']);
-    expect(toSources('GGR, *, ')).toEqual(['GGR', '*']);
+    expect(toSources('TSV, *, ')).toEqual(['TSV', '*']);
   });
 
   it('treats nothing as any source', () => {
@@ -159,7 +159,7 @@ describe('toSources', () => {
 describe('prefillSources', () => {
   it('adds * only when the name is printed in more than one source', () => {
     expect(prefillSources(['XDMG', 'DMG'])).toEqual(['DMG', 'XDMG', '*']);
-    expect(prefillSources(['GGR'])).toEqual(['GGR']);
+    expect(prefillSources(['TSV'])).toEqual(['TSV']);
     expect(prefillSources([])).toEqual(['*']);
   });
 });
@@ -169,24 +169,24 @@ describe('seedPrices', () => {
     expect(
       seedPrices(
         [
-          { name: 'Bag of Holding', source: 'SMIPE', value: 40000 },
-          { name: 'No Price', source: 'SMIPE' },
-          { name: '+1 Weapon', inherits: { source: 'SMIPE', value: 100000 } },
-          { name: 'Mizzium Mortar', source: 'SMIPE', value: 5000 },
+          { name: 'Bag of Holding', source: 'PRICEBREW', value: 40000 },
+          { name: 'No Price', source: 'PRICEBREW' },
+          { name: '+1 Weapon', inherits: { source: 'PRICEBREW', value: 100000 } },
+          { name: 'Brass Mortar', source: 'PRICEBREW', value: 5000 },
         ],
-        { 'bag of holding': ['XDMG', 'DMG'], 'mizzium mortar': ['GGR'] },
+        { 'bag of holding': ['XDMG', 'DMG'], 'brass mortar': ['TSV'] },
       ),
     ).toEqual([
       { name: 'Bag of Holding', source: ['DMG', 'XDMG', '*'], cost: 400 },
       { name: '+1 Weapon', source: ['*'], cost: 1000 },
-      { name: 'Mizzium Mortar', source: ['GGR'], cost: 50 },
+      { name: 'Brass Mortar', source: ['TSV'], cost: 50 },
     ]);
   });
 });
 
 describe('rowMatches', () => {
   it('gives a wildcard the sources no row lists', () => {
-    const names = { 'bag of holding': ['DMG', 'XDMG', 'TCE'], rope: ['PHB'] };
+    const names = { 'bag of holding': ['DMG', 'XDMG', 'TSC'], rope: ['PHB'] };
     const matches = rowMatches(
       [
         { name: 'Bag of Holding', source: ['DMG', '*'], cost: 400 },
@@ -196,7 +196,7 @@ describe('rowMatches', () => {
       ],
       names,
     );
-    expect(matches).toEqual([['DMG', 'TCE'], ['XDMG'], [], []]);
+    expect(matches).toEqual([['DMG', 'TSC'], ['XDMG'], [], []]);
   });
 });
 

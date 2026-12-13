@@ -2,10 +2,10 @@
  * data/partnered.ts — finding the partnered brews in a homebrew repo checkout.
  *
  * INTENT
- *   5etools ships a set of "partnered" brews — licensed third-party books
- *   (The Silver Road Roleplaying, Book of Dusk Tides, Thornreach Reborn, …)
+ *   The site ships a set of "partnered" brews — licensed third-party books
+ *   (The Silver Road Roleplaying, Book of Dusk Tides, …)
  *   that the site offers behind *Load All Partnered Content*. They are ordinary
- *   brew files living in TheGiddyLimit/homebrew, not in the user's own homebrew
+ *   brew files living in the public homebrew repo, not in the user's own homebrew
  *   folder, so an index built from `data/` + `homebrew/` alone never sees them
  *   and their sources can't be selected in the Hide Content.
  *
@@ -17,7 +17,7 @@
  *   `_generated/index-meta.json`     BASENAME → { n, a, e, p }
  *   `_generated/index-sources.json`  SOURCE CODE → repo-relative path
  *
- *   `p` is the partnered flag — the same one 5etools reads in
+ *   `p` is the partnered flag — the same one the site reads in
  *   `utils-brew-base.js` (`out._brewIsPartnered = !!metaIndex[out.name]?.p`).
  *   Meta's `a` is the *abbreviation* (`BoDT`), which is NOT what entities carry:
  *   their `source` is the `json` code (`BookOfDuskTides`), and that is what the
@@ -113,7 +113,7 @@ export interface DependencyFile {
 }
 
 /**
- * Source codes one brew's `_meta` pulls in. 5etools loads `dependencies` and
+ * Source codes one brew's `_meta` pulls in. The site loads `dependencies` and
  * `includes` the same way - the whole named file - so both count.
  */
 export function collectDependencyCodes(meta: unknown): string[] {

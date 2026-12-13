@@ -1,0 +1,201 @@
+/**
+ * engine/export/foundry/spell.ts — a site spell as a dnd5e spell item.
+ *
+ * INTENT
+ *   `readSpell` says what the spell does; this maps it to dnd5e's spell data:
+ *   casting time, range, area and targets, duration, components and materials,
+ *   school, and one activity per thing the spell does (an attack, a save, a
+ *   heal, a damage roll, or a utility use), with conditions as effects the
+ *   save or attack applies. Measured against the official 2024 compendium.
+ *
+ * REUSE NOTES
+ *   - Pure. The world's own spell properties (a setting's own subschool, say)
+ *     come in through `ctx.world`; a property the world doesn't know is left
+ *     out rather than failing the whole document.
+ */
+import type { Entity } from '../../types.ts';
+import { readSpell, type SpellReading } from '../read/spell.ts';
+import {
+  attackActivity,
+  conditionEffect,
+  damageActivity,
+  damagePart,
+  healActivity,
+  saveActivity,
+  utilityActivity,
+  type ActivityBase,
+  type ActivityData,
+  type EffectData,
+} from './activities.ts';
+import { blocks } from './html.ts';
+import { stableId } from './ids.ts';
+import type { ExportedDocument, FoundryExportContext } from './types.ts';
+
+/** dnd5e has no Emanation area: a radius around the caster is the same template. */
+const AREA: Record<string, string> = { emanation: 'radius' };
+
+const slug = (s: string): string =>
+  s
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+function properties(
+  r: SpellReading,
+  raw: Entity,
+  known: string[] | undefined,
+): string[] {
+  const out: string[] = [];
+  if (r.components.vocal) out.push('vocal');
+  if (r.components.somatic) out.push('somatic');
+  if (r.components.material) out.push('material');
+  if (r.duration.concentration) out.push('concentration');
+  if (r.components.ritual) out.push('ritual');
+  // Setting-specific subschools are spell properties in worlds that define them.
+  for (const sub of Array.isArray(raw.subschools) ? raw.subschools : []) {
+    const key = String(sub);
+    if (known?.includes(key)) out.push(key);
+  }
+  return out;
+}
+
+function activities(
+  r: SpellReading,
+  id: string,
+  effects: EffectData[],
+): ActivityData[] {
+  const base: ActivityBase = {
+    ownerId: id,
+    activation: r.activation,
+    spell: {
+      scaling:
+        r.level > 0 &&
+        [...r.damage, ...(r.healing ? [r.healing] : [])].some((x) => x.scaling),
+    },
+  };
+  const parts = r.damage.map(damagePart);
+  const effectIds = effects.map((e) => e._id);
+  const out: ActivityData[] = [];
+  if (r.attack)
+    out.push(attackActivity(out.length, base, r.attack, 'spell', parts));
+  // With nothing to roll, onSave is dnd5e's default ("half"): it has no effect, and matches the official data.
+  if (r.saves.length)
+    out.push(
+      saveActivity(
+        out.length,
+        base,
+        r.saves,
+        parts.length && !r.attack ? r.onSave : 'half',
+        r.attack ? [] : parts,
+        effectIds,
+      ),
+    );
+  if (r.healing)
+    out.push(healActivity(out.length, base, damagePart(r.healing)));
+  if (!out.length && parts.length)
+    out.push(damageActivity(out.length, base, parts));
+  if (!out.length) out.push(utilityActivity(out.length, base, effectIds));
+  // A condition on a hit (no save): the attack applies it.
+  if (r.attack && !r.saves.length && effectIds.length)
+    out[0].effects = effectIds.map((_id) => ({ _id }));
+  return out;
+}
+
+export function spellToFoundry(
+  spell: Entity,
+  ctx: FoundryExportContext,
+): ExportedDocument {
+  const r = readSpell(spell);
+  const id = stableId(`spell:${r.source}:${r.name}`);
+  const notes = [...r.notes];
+  const statuses = ctx.world?.statuses;
+  const effects = r.conditions
+    .filter((c) => {
+      const ok = !statuses || statuses.includes(c);
+      if (!ok) notes.push(`the world has no "${c}" condition`);
+      return ok;
+    })
+    .map((c) => conditionEffect(id, c, ctx.world?.statusIcons?.[c]));
+
+  const higher = r.higher.length ? blocks(r.higher) : '';
+  const template = r.area
+    ? {
+        type: AREA[r.area.shape] ?? r.area.shape,
+        size: String(r.area.size),
+        ...(r.area.width != null && { width: String(r.area.width) }),
+        ...(r.area.height != null && { height: String(r.area.height) }),
+        units: 'ft',
+        count: '',
+        contiguous: false,
+        stationary: false,
+      }
+    : {
+        type: '',
+        units: 'ft',
+        count: '',
+        contiguous: false,
+        stationary: false,
+      };
+
+  const data = {
+    _id: id,
+    name: r.name,
+    type: 'spell',
+    ...(ctx.img?.spell?.(r) && { img: ctx.img.spell(r) }),
+    system: {
+      description: { value: blocks(r.entries) + higher, chat: '' },
+      source: {
+        book: ctx.source.abbreviation || ctx.source.json,
+        page: r.page != null ? String(r.page) : '',
+        custom: '',
+        rules: ctx.rules,
+        revision: 1,
+        license: '',
+      },
+      activation: r.activation,
+      duration: {
+        value: r.duration.value != null ? String(r.duration.value) : '',
+        units: r.duration.units,
+      },
+      target: {
+        affects: {
+          type: r.target.type ?? '',
+          count: r.target.count,
+          choice: false,
+          special: '',
+        },
+        template,
+      },
+      range: {
+        value: r.range.value != null ? String(r.range.value) : '',
+        units: r.range.units,
+        special: r.range.special,
+      },
+      uses: { max: '', recovery: [], spent: 0 },
+      level: r.level,
+      school: r.school ?? '',
+      properties: properties(r, spell, ctx.world?.spellProperties),
+      materials: {
+        value: r.materials.text,
+        consumed: r.materials.consumed,
+        cost: r.materials.costGp,
+        supply: 0,
+      },
+      activities: Object.fromEntries(
+        activities(r, id, effects).map((a) => [a._id, a]),
+      ),
+      identifier: slug(r.name),
+      method: 'spell',
+      prepared: 0,
+    },
+    effects,
+    flags: {
+      [FLAG_SCOPE]: { source: r.source, name: r.name, exporter: 'spell@1' },
+    },
+  };
+  return { name: r.name, data, notes };
+}
+
+/** Where an exported document says what it came from. The bridge's id: always installed where exports land. */
+export const FLAG_SCOPE = 'foundry-homebrew-bridge';

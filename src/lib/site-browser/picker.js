@@ -1,5 +1,5 @@
 // Floating searchable pickers (Foundry target picker & manager list picker)
-// styled with 5etools' own context-menu classes.
+// styled with the site's own context-menu classes.
 
 export const OPEN_GROUPS_KEY = 'hm-foundry-open-groups';
 

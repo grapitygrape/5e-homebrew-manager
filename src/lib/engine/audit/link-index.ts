@@ -2,7 +2,7 @@
  * engine/audit/link-index.ts — the LinkIndex that link-check.ts checks refs
  * against: which names exist under which props and sources, which sources are
  * real or homebrew, and which legacy entities were reprinted. Also indexes the
- * specific magic-item variants 5etools generates at load time
+ * specific magic-item variants the site generates at load time
  * ("+1 Longsword"). The server builds the official + brew index (see
  * services/link-service); buildLocalIndex covers the file being edited.
  */
@@ -126,7 +126,7 @@ export function indexHomebrewMeta(index: LinkIndex, meta: unknown): void {
 }
 
 // --- generated magic-item variants --------------------------------------------
-// 5etools never stores "+1 Longsword": it builds every base item × generic
+// The site never stores "+1 Longsword": it builds every base item × generic
 // variant pair at load time (render.js Renderer.item._createSpecificVariants).
 // Links like {@item +1 longsword} target those, so the index needs them too.
 // Only the identity (name + source) is reproduced here, with the same rules.
@@ -170,7 +170,7 @@ function editionMatches(base: Rec, variant: Rec): boolean {
   return false;
 }
 
-/** The name and source 5etools gives one base item × generic variant pair. */
+/** The name and source the site gives one base item × generic variant pair. */
 function specificVariantId(
   base: Rec,
   variant: Rec,
@@ -192,7 +192,7 @@ function specificVariantId(
     return null;
 
   let name = String(base.name ?? '');
-  // "Remove" keys apply first, as in 5etools.
+  // "Remove" keys apply first, as in the site.
   const keys = Object.keys(inh).sort(
     (a, b) => Number(b.includes('Remove')) - Number(a.includes('Remove')),
   );

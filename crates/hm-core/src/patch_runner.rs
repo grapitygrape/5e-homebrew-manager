@@ -1065,7 +1065,7 @@ mod tests {
     let root = temp_dir(name);
     fs::create_dir_all(root.join("js")).unwrap();
     fs::write(root.join("js/a.js"), "one\ntwo\n").unwrap();
-    // As 5etools' own .gitattributes does, so a CRLF git config can't change the text.
+    // As the site's own .gitattributes does, so a CRLF git config can't change the text.
     fs::write(root.join(".gitattributes"), "* text eol=lf\n").unwrap();
     git_run(&root, &["init", "--quiet"]).unwrap();
     commit_all(&root, "site");

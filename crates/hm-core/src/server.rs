@@ -3,7 +3,7 @@
 //!   service-worker neutralizer, `no-store` cache headers, optional HTTP Basic Auth
 //!   (`HBM_AUTH_USER` / `HBM_AUTH_PASS`), and web-mode `site-browser.js` injection
 //!   + `/_hm-site-browser/*` endpoints.
-//! - Live published 5etools site (`:8080`): serves the published site root
+//! - Live published site (`:8080`): serves the published site root
 //!   (`siteDeployFolders[0]` or `/data/site`) with read-only isolation, direct
 //!   zero-copy `/img` and `/homebrew-img` mounts, Gzip/Brotli compression,
 //!   smart `Cache-Control`, `HBM_SITE_BASE_PATH` support, and a clean placeholder
@@ -441,7 +441,7 @@ pub async fn restart_local_server(port: Option<u16>) -> Result<LocalServerStatus
   Ok(start_or_restart_local_server(port).await)
 }
 
-// --- Live 5etools Site Server (:8080) ------------------------------------------
+// --- Live Site Server (:8080) ------------------------------------------
 
 const LIVE_SITE_PLACEHOLDER_HTML: &str = r#"<!doctype html>
 <html lang="en">
@@ -483,7 +483,7 @@ const LIVE_SITE_PLACEHOLDER_HTML: &str = r#"<!doctype html>
 </html>
 "#;
 
-/// Smart `Cache-Control` policy for the live player-facing 5etools site (`:8080`):
+/// Smart `Cache-Control` policy for the live player-facing site (`:8080`):
 /// - `.html`, `sw.js`, `homebrew/*.json`: `no-cache`
 /// - `.js`, `.css`, `.json`, `.woff2`: `public, max-age=3600`
 /// - `/img/*`, `/homebrew-img/*`, image extensions: `public, max-age=86400`
@@ -538,7 +538,7 @@ async fn apply_live_cache_headers(req: Request, next: Next) -> Response {
   res
 }
 
-async fn UnpublishedPlaceholder(State(site_root): State<PathBuf>, req: Request, next: Next) -> Response {
+async fn unpublished_placeholder(State(site_root): State<PathBuf>, req: Request, next: Next) -> Response {
   if req.method() == Method::GET {
     let p = req.uri().path();
     if (p == "/" || p.ends_with("/index.html")) && !site_root.join("index.html").is_file() {
@@ -584,7 +584,7 @@ pub(crate) fn live_site_router(
     .nest_service("/img", ServeDir::new(img_dir))
     .nest_service("/homebrew-img", ServeDir::new(homebrew_img_dir))
     .fallback_service(ServeDir::new(site_root))
-    .layer(middleware::from_fn_with_state(site_root.to_path_buf(), UnpublishedPlaceholder))
+    .layer(middleware::from_fn_with_state(site_root.to_path_buf(), unpublished_placeholder))
     .layer(middleware::from_fn(apply_live_cache_headers))
     .layer(CompressionLayer::new());
 
@@ -719,7 +719,7 @@ mod tests {
   #[tokio::test]
   async fn preview_injects_site_browser_script_and_handles_http_commands() {
     let root = temp_dir("preview-site-browser");
-    std::fs::write(root.join("index.html"), "<html><body><h1>5etools</h1></body></html>").unwrap();
+    std::fs::write(root.join("index.html"), "<html><body><h1>Site</h1></body></html>").unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let serve_root = root.to_path_buf();
@@ -779,11 +779,11 @@ mod tests {
     assert_eq!(hb_img_res.text().await.unwrap(), "webp-bytes");
 
     // Once index.html is published, GET / returns 200 with no-cache.
-    std::fs::write(site_root.join("index.html"), "<html><body>Live 5etools</body></html>").unwrap();
+    std::fs::write(site_root.join("index.html"), "<html><body>Live site</body></html>").unwrap();
     let live_res = reqwest::get(format!("{url}/")).await.unwrap();
     assert_eq!(live_res.status(), 200);
     assert_eq!(live_res.headers()["cache-control"], "no-cache");
-    assert!(live_res.text().await.unwrap().contains("Live 5etools"));
+    assert!(live_res.text().await.unwrap().contains("Live site"));
   }
 
   #[test]

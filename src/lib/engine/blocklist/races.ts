@@ -1,9 +1,9 @@
 /**
- * engine/blocklist/races.ts — the race/subrace flattening 5etools does on load.
+ * engine/blocklist/races.ts — the race/subrace flattening the site does on load.
  *
  * INTENT
  *   Races are the one content type whose blocklist identity doesn't match the
- *   shape on disk. 5etools' Races page (and therefore its blocklist) doesn't
+ *   shape on disk. The site's Races page (and therefore its blocklist) doesn't
  *   list `race` and `subrace` separately: it merges every subrace into a
  *   synthetic race named "Race (Subrace)" and blocks *that*. Which is why real
  *   blocklists are full of `race` rules like `gnome%20(forest)_phb` and
@@ -60,7 +60,7 @@ export interface FlattenedRacesResult {
   links: FlatRaceChildLink[];
 }
 
-/** 5etools `Renderer.race.getSubraceName`. */
+/** Site `Renderer.race.getSubraceName`. */
 export function getSubraceName(
   raceName: string,
   subraceName: string | undefined,
@@ -76,9 +76,9 @@ const raceKey = (name: string, source: string): string =>
   `${name.toLowerCase()}|${source.toLowerCase()}`;
 
 /**
- * Expand races + standalone subraces into the flat list 5etools blocks against,
+ * Expand races + standalone subraces into the flat list the site blocks against,
  * keeping each merged subrace's link back to its base race. Subraces whose
- * parent race isn't present are dropped, as 5etools' `adoptSubraces` does.
+ * parent race isn't present are dropped, as the site's `adoptSubraces` does.
  */
 export function flattenRacesWithParents(
   races: RawRace[],
@@ -88,7 +88,7 @@ export function flattenRacesWithParents(
   for (const race of races) {
     if (!race?.name || !race.source) continue;
     const key = raceKey(race.name, race.source);
-    if (parents.has(key)) continue; // first load wins, as 5etools does
+    if (parents.has(key)) continue; // first load wins, as the site does
     parents.set(key, { race, subs: [...(race.subraces ?? [])] });
   }
 
@@ -134,8 +134,8 @@ export function flattenRacesWithParents(
 }
 
 /**
- * Expand races + standalone subraces into the flat list 5etools blocks against.
- * Subraces whose parent race isn't present are dropped, exactly as 5etools'
+ * Expand races + standalone subraces into the flat list the site blocks against.
+ * Subraces whose parent race isn't present are dropped, exactly as the site's
  * `adoptSubraces` would refuse them.
  */
 export function flattenRaces(

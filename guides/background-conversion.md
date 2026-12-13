@@ -273,7 +273,7 @@
     </div>
     <div class="prop-card-val">
       Requirements to take this background (rare). Sub-keys include <code>race</code>, <code>level</code>, <code>campaign</code>.
-      <pre><code class="language-json">"prerequisite": [{ "race": [{ "name": "Changeling" }] }]</code></pre>
+      <pre><code class="language-json">"prerequisite": [{ "race": [{ "name": "Tiefling" }] }]</code></pre>
       Every supported key — display keys, class/subclass gating and its visibility flags, proficiency, spellcasting, and the content keys — is documented once in <a href="prerequisite-reference.md">prerequisite-reference.md</a>. The definition is shared, so that page is authoritative for all of them.
     </div>
   </div>
@@ -625,9 +625,9 @@ A modern background featuring weighted ability score choices, a bonus feat, spec
 
 ```json
 {
-  "name": "Agent of Augustine",
+  "name": "Archive Agent",
   "source": "MyHomebrew24",
-  "page": 107,
+  "page": 12,
   "edition": "one",
   "ability": [
     {
@@ -692,7 +692,7 @@ A modern background featuring weighted ability score choices, a bonus feat, spec
   ],
   "fluff": {
     "entries": [
-      "You've used your education and knowledge from working on behalf of the Augustine Trading Company..."
+      "You've used your education and knowledge from working on behalf of the Lantern Trading Company..."
     ]
   }
 }
@@ -704,9 +704,9 @@ A legacy background containing rollable tables for flavor or characteristics, sh
 
 ```json
 {
-  "name": "Changeling Traveler",
-  "source": "ExploringThornreach",
-  "page": 205,
+  "name": "Masked Traveler",
+  "source": "MyHomebrew",
+  "page": 18,
   "entries": [
     {
       "type": "list",
@@ -725,12 +725,12 @@ A legacy background containing rollable tables for flavor or characteristics, sh
         {
           "type": "item",
           "name": "Languages",
-          "entry": "{@language Skin cant|ExploringThornreach}"
+          "entry": "{@language Roadsign|MyHomebrew}"
         },
         {
           "type": "item",
           "name": "Equipment",
-          "entry": "A {@item shiftweave|erlw} garment, one trinket, and a belt {@item pouch|phb} containing 5 gp"
+          "entry": "A set of {@item costume clothes|phb}, one trinket, and a belt {@item pouch|phb} containing 5 gp"
         }
       ]
     },

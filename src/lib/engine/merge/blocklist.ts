@@ -1,9 +1,9 @@
 /**
- * engine/merge/blocklist.ts — 5etools content-blocklist matching.
+ * engine/merge/blocklist.ts — site content-blocklist matching.
  *
  * INTENT
  *   Decide whether an entity is excluded by a `content-blocklist.json`. Mirrors
- *   5etools' ExcludeUtil hashing and its 8 wildcard match patterns so the hub's
+ *   the site's ExcludeUtil hashing and its 8 wildcard match patterns so the hub's
  *   merged view hides exactly what the site would. Pure functions.
  *
  * REUSE NOTES

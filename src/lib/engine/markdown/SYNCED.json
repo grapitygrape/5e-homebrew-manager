@@ -1,0 +1,22 @@
+{
+  "from": "5e-markdown",
+  "version": "0.1.0",
+  "commit": null,
+  "how": "node --experimental-strip-types --no-warnings=ExperimentalWarning ../5e-markdown/scripts/sync.ts src/lib/engine/markdown",
+  "files": {
+    "format.ts": "0bb379c13f085b3d",
+    "headings.ts": "8b86fc6f647729ad",
+    "index.ts": "06707b0ba487d433",
+    "log.ts": "5275bf42cb302e03",
+    "pages.ts": "7192e804d4e1b1ef",
+    "pdf/pdfjs.ts": "1f9bf53d9ceab974",
+    "pdf/types.ts": "f54cf927f31f364f",
+    "repair.ts": "dbecb6342b1c9161",
+    "repairs/bullets.ts": "95a8d0cc0f94ae57",
+    "repairs/labels.ts": "a1d3b8813bb9c575",
+    "repairs/maps.ts": "0479cee6460520fc",
+    "repairs/statblocks.ts": "2834a72382c631a3",
+    "repairs/tables.ts": "1c921ed447fb268f",
+    "text.ts": "7d10a457d666e96d"
+  }
+}

@@ -1,6 +1,6 @@
 /**
  * data/source-display.ts — how any source id should look, app-wide: the
- * abbreviation and colour 5etools shows for it (XPHB → PHB'24, SpellsThatDontSuck
+ * abbreviation and colour the site shows for it (XPHB → PHB'24, SpellsThatSparkle
  * → SDS), whatever kind of source it is.
  *
  * WHERE EACH KIND LIVES, IN THE ORDER IT WINS

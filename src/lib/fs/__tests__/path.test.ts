@@ -44,8 +44,8 @@ describe('resolve', () => {
   });
 
   it('walks up from a data root to a sibling checkout', () => {
-    expect(resolve('C:/repos/5e/data', '..', '..', '5etools-homebrew')).toBe(
-      'C:/repos/5etools-homebrew',
+    expect(resolve('C:/repos/5e/data', '..', '..', 'brew-repo')).toBe(
+      'C:/repos/brew-repo',
     );
   });
 });

@@ -20,7 +20,7 @@ const doc = (name: string, over: Partial<ListReadDoc> = {}): ListReadDoc => ({
 });
 
 describe('entriesFromFoundry', () => {
-  it("uses Plutonium's hash, else one made from the name and the 5etools source", () => {
+  it("uses Neptunium's hash, else one made from the name and the site source", () => {
     const { entries } = entriesFromFoundry([
       doc('Rope', { hash: 'rope_xphb', page: 'items.html', quantity: 3 }),
       doc('Torch', { source: 'PHB 2024' }),

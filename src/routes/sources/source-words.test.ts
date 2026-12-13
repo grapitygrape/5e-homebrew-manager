@@ -24,7 +24,7 @@ const next = (over: Partial<NextPrepare> = {}): NextPrepare => ({
 
 const repo = (over: Partial<RepoStatus> = {}): RepoStatus => ({
   id: '5e',
-  label: '5etools',
+  label: 'Site',
   path: 'C:\\dnd\\5e',
   exists: true,
   branch: 'main',

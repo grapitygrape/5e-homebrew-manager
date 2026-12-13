@@ -154,7 +154,7 @@ export async function createShop(name: string, kind: ListKind = 'items'): Promis
   return createFrom(emptyShop(name, kind));
 }
 
-/** A 5etools "Export list" file as a new shop. */
+/** A site "Export list" file as a new shop. */
 export async function importShop(
   json: unknown,
   fallback: string,

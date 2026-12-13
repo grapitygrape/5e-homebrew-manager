@@ -1,6 +1,6 @@
 <!--
   UpstreamCheckCard — Summary card in `/sources` reporting whether an upstream
-  5etools release is available, how it compares to the app's supported version,
+  site release is available, how it compares to the app's supported version,
   and whether deploy-module patches, diffs, and script symbols still apply.
 -->
 <script lang="ts">
@@ -44,7 +44,7 @@
 
   const appUpdateToolsLabel = $derived(
     appUpdate?.supportedTools
-      ? ` (supports 5etools ${appUpdate.supportedTools})`
+      ? ` (supports site ${appUpdate.supportedTools})`
       : '',
   );
 
@@ -104,7 +104,7 @@
         </strong>
         <ul class="upstream-deltas">
           <li>
-            <strong>5etools:</strong>
+            <strong>Site:</strong>
             {deltaText(report.site)}
             {#if supportedTag}
               <span class="upstream-wanted">
@@ -129,7 +129,7 @@
 
     {#if supportedTag && report.siteCompatibility === 'behind'}
       <p class="upstream-support-note">
-        This app already supports 5etools {supportedTag}.
+        This app already supports site {supportedTag}.
         {#if onSwitchSupported}
           <Button
             size="small"
@@ -144,14 +144,14 @@
     {:else if supportedTag && report.upstreamCompatibility === 'ahead'}
       <p class="upstream-support-note">
         <span>
-          Upstream 5etools v{report.site.targetVersion} is newer than this app
+          Upstream site v{report.site.targetVersion} is newer than this app
           supports ({supportedTag}).
           {#if appUpdate?.available && appUpdate.latest}
             {#if appUpdate.releaseUrl}
               <a href={appUpdate.releaseUrl} target="_blank" rel="noreferrer">
                 Homebrew Manager v{appUpdate.latest} is available{appUpdateToolsLabel}
               </a>
-              — update the app first before pulling newer 5etools.
+              — update the app first before pulling a newer site release.
             {:else}
               Homebrew Manager v{appUpdate.latest} is available{appUpdateToolsLabel}
               — update the app first.

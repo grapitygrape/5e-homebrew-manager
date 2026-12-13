@@ -67,6 +67,8 @@
   "HM-BRIDGE.err-no-importer": "Neptunium has no importer for {page}.",
   "HM-BRIDGE.err-no-doc": "Nothing in this world has the id {uuid}. It may have been deleted since the check.",
   "HM-BRIDGE.err-no-sheet": "{name} has no sheet to open.",
+  "HM-BRIDGE.err-no-pack": "This world has no compendium {pack}. It may have been deleted since the export started.",
+  "HM-BRIDGE.err-pack-type": "The compendium {label} holds {has} documents, not {wants}.",
   "HM-BRIDGE.err-no-replacement": "The replacement \"{name}\" isn't in this world's Items or compendiums.",
   "HM-BRIDGE.err-ambiguous-replacement": "Several documents are named \"{name}\" and none is clearly {source}.",
   "HM-BRIDGE.err-not-on-actor": "That item isn't on an actor's sheet.",
@@ -109,11 +111,11 @@
   "HM-BRIDGE.err-blocklist-no-neptunium": "Neptunium isn't active in this world, so there's no World Content Blocklist to update.",
   "HM-BRIDGE.err-blocklist-not-gm": "Only a GM can change the World Content Blocklist.",
   "HM-BRIDGE.err-neptunium-not-gm": "Only a GM can change Neptunium's settings.",
-  "HM-BRIDGE.err-neptunium-no-config": "This Neptunium version has no config setting where the bridge expects one (plutonium.config).",
+  "HM-BRIDGE.err-neptunium-no-config": "This Neptunium version has no config setting where the bridge expects one ({setting}).",
   "HM-BRIDGE.neptunium-title": "Neptunium settings updated",
   "HM-BRIDGE.neptunium-changed": "The Homebrew Manager set these Neptunium settings for this world:",
   "HM-BRIDGE.neptunium-reload-hint": "Neptunium only reads its settings when the page loads. Reload before changing any Neptunium setting, or that change will put the old values back. Connected players need to reload too.",
   "HM-BRIDGE.neptunium-reload": "Reload now",
   "HM-BRIDGE.neptunium-later": "Later",
-  "HM-BRIDGE.err-blocklist-no-setting":"This Neptunium version has no World Content Blocklist setting where the bridge expects one (plutonium.blacklist)."
+  "HM-BRIDGE.err-blocklist-no-setting":"This Neptunium version has no World Content Blocklist setting where the bridge expects one ({setting})."
 }

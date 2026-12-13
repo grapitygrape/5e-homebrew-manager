@@ -6,6 +6,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mergeWorldBlocklist } from '../../../../foundry-homebrew-bridge/scripts/lib/blocklist.js';
 import { storeBlocklist } from '../../../../foundry-homebrew-bridge/scripts/blocklist.js';
+import { NEPTUNIUM_ID } from '../../../../foundry-homebrew-bridge/scripts/lib/neptunium.js';
+
+const SETTING = `${NEPTUNIUM_ID}.blacklist`;
 import {
   blocklistWorlds,
   describeWorldPush,
@@ -57,7 +60,7 @@ describe('storeBlocklist', () => {
   const info = vi.fn();
 
   beforeEach(() => {
-    stored = { 'plutonium.blacklist': [rule('XDMG'), rule('XMM', '*', '*', true)] };
+    stored = { [SETTING]: [rule('XDMG'), rule('XMM', '*', '*', true)] };
     isGM = true;
     neptunium = true;
     pSetList.mockClear();
@@ -66,9 +69,9 @@ describe('storeBlocklist', () => {
       get user() {
         return { isGM };
       },
-      modules: { get: (id: string) => (id === 'plutonium' ? { active: neptunium } : undefined) },
+      modules: { get: (id: string) => (id === NEPTUNIUM_ID ? { active: neptunium } : undefined) },
       settings: {
-        settings: new Map([['plutonium.blacklist', {}]]),
+        settings: new Map([[SETTING, {}]]),
         get: (mod: string, key: string) => stored[`${mod}.${key}`],
         set: async (mod: string, key: string, v: unknown) => {
           stored[`${mod}.${key}`] = v;
@@ -84,7 +87,7 @@ describe('storeBlocklist', () => {
   it("writes Neptunium's world setting and its live copy", async () => {
     expect(await storeBlocklist([rule('XPHB')])).toEqual({ count: 2, changed: true });
     const want = [rule('XPHB'), rule('XMM', '*', '*', true)];
-    expect(stored['plutonium.blacklist']).toEqual(want);
+    expect(stored[SETTING]).toEqual(want);
     expect(pSetList).toHaveBeenCalledWith(want);
     expect(info).toHaveBeenCalledOnce();
   });
@@ -104,7 +107,7 @@ describe('storeBlocklist', () => {
     neptunium = true;
     isGM = false;
     await expect(storeBlocklist([])).rejects.toThrow('not-gm');
-    expect(stored['plutonium.blacklist']).toHaveLength(2);
+    expect(stored[SETTING]).toHaveLength(2);
   });
 });
 

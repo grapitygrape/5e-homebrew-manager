@@ -283,8 +283,8 @@ describe('format validation + hover text', () => {
     expect(refs.filter((r) => r.kind === 'format')).toHaveLength(1); // @dice is fine
   });
 
-  it('knows every tag 5etools renders, and not the ones it does not', () => {
-    // Tag names from 5etools render.js that the registry used to miss.
+  it('knows every tag the site renders, and not the ones it does not', () => {
+    // Tag names from site render.js that the registry used to miss.
     const real = [
       '{@subclass Forged|Druid|XPHB|MyBrew}',
       '{@subclassFluff Forged|Druid|XPHB|MyBrew}',
@@ -313,7 +313,7 @@ describe('format validation + hover text', () => {
     const refs = extractEntityRefs({ entries: real }, 'item');
     expect(refs.filter((r) => r.kind === 'format')).toEqual([]);
 
-    // render.js has no handler for these, so 5etools prints them as plain text.
+    // render.js has no handler for these, so the site prints them as plain text.
     const fake = extractEntityRefs(
       { entries: ['{@monster Goblin}', '{@strikethrough x}'] },
       'item',
@@ -423,7 +423,7 @@ describe('generated magic-item variants', () => {
   const sources = (name: string) =>
     [...(index.sourcesByName.get('item')?.get(name) ?? [])].sort();
 
-  it('builds one item per base × variant, matching 5etools editions', () => {
+  it('builds one item per base × variant, matching site editions', () => {
     expect(sources('+1 longsword')).toEqual(['DMG', 'XDMG']);
     expect(sources('+1 pitchfork')).toEqual(['DMG', 'XDMG']); // unmarked base takes both
   });

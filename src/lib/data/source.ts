@@ -1,5 +1,5 @@
 /**
- * data/source.ts — DataSource interface, official 5etools file map, and merge helpers.
+ * data/source.ts — DataSource interface, official site file map, and merge helpers.
  */
 import type { Entity, BlocklistLookup } from '../engine/types.ts';
 import type { SchemaMap } from '../engine/audit/index.ts';
@@ -22,7 +22,7 @@ export interface SourceRef {
 
 /** Where each kind of content lives. Any source may be a path or a URL. */
 export interface DataSourceConfig {
-  /** 5etools `data/` dir: items.json, spells/, class/, races.json, … */
+  /** Site `data/` dir: items.json, spells/, class/, races.json, … */
   data: SourceRef;
   /** Brew JSON-Schema root (data-utils/schema/brew). */
   schema: SourceRef;
@@ -31,7 +31,7 @@ export interface DataSourceConfig {
   /** Folder of homebrew `.json` files (top level only). */
   homebrew: SourceRef;
   /**
-   * Optional checkout of a 5etools homebrew repo (TheGiddyLimit/homebrew).
+   * Optional checkout of the site's public homebrew repo.
    * Only its *partnered* brews are read, and only to widen the content index —
    * nothing is copied into `homebrew`. Unset means "no partnered content".
    * Path only: the
@@ -42,7 +42,7 @@ export interface DataSourceConfig {
 }
 
 /**
- * How a source looks, as 5etools shows it: a brew's `_meta.sources[]` record,
+ * How a source looks, as the site shows it: a brew's `_meta.sources[]` record,
  * or an official book's entry in the site's parser.js and main.css.
  */
 export interface SourceDisplay {
@@ -110,7 +110,7 @@ export interface PartneredListing {
 /** The contract every adapter satisfies. All methods are async (I/O may be remote). */
 export interface DataSource {
   readonly kind: 'fs';
-  /** Official records for a 5etools array key (item, spell, subclassFeature, …). */
+  /** Official records for a site array key (item, spell, subclassFeature, …). */
   getOfficial(arrayProp: string): Promise<Entity[]>;
   /** Homebrew records for an array key, grouped by source file. */
   getHomebrew(
@@ -157,7 +157,7 @@ export interface DataSource {
     relPaths: readonly string[],
   ): Promise<(Record<string, unknown> | null)[]>;
   /**
-   * A text file from the 5etools site root, the data folder's parent
+   * A text file from the site root, the data folder's parent
    * (`js/parser.js`, `css/main.css`). Null when missing or unreachable.
    */
   readSiteFile(relPath: string): Promise<string | null>;
@@ -169,7 +169,7 @@ export interface DataSource {
 }
 
 // --- declarative official-source map ---------------------------------------
-// Describes how to assemble each array key from the 5etools `data/` dir, so an
+// Describes how to assemble each array key from the site `data/` dir, so an
 // adapter only needs a `readJson(relPath)` primitive (plus indexed dirs).
 
 export type OfficialSpec =
@@ -228,7 +228,7 @@ export const OFFICIAL_SOURCES: Record<string, OfficialSpec> = {
     prop: 'subclassFeature',
   },
   // Most book tables (e.g. Indefinite Madness, DMG) only exist in the
-  // generated file; 5etools' tables page loads both.
+  // generated file; the site's tables page loads both.
   table: {
     kind: 'files',
     files: ['tables.json', 'generated/gendata-tables.json'],
@@ -342,7 +342,7 @@ export async function composeMerged(
   });
 }
 
-// The Shop's item catalog spans three 5etools arrays: specific items, base
+// The Shop's item catalog spans three site arrays: specific items, base
 // items, and generic variants (Adamantine/Vorpal, homebrew like Champion's
 // Weapon). Homebrew sometimes stores generic variants under `variant`.
 interface CatalogPart {

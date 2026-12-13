@@ -20,9 +20,9 @@
 
 A **monster** entry is a full **stat block** — everything from a rat to a demon lord. It is the richest entity in the schema: identity and typing, the six ability scores, AC/HP/speed, saves and skills, senses and languages, damage/condition defenses, challenge rating, and the ordered feature sections (traits, actions, bonus actions, reactions, legendary and mythic actions, spellcasting), plus a large tail of index tags and VTT integration fields.
 
-Only <code>name</code> and <code>source</code> are strictly required by the schema, but a usable stat block needs at least <code>size</code>, <code>type</code>, <code>alignment</code>, ability scores, <code>ac</code>, <code>hp</code>, and <code>cr</code>. Feature sections are arrays of <code>{ name, entries }</code> objects; the <code>entries</code> use the standard entry format with <code>{@…}</code> inline tags.
+The schema **requires <code>name</code>, <code>source</code>, <code>size</code> and <code>type</code>** on any creature without <code>_copy</code> (a <code>_copy</code> entry needs only <code>name</code>, <code>source</code> and <code>_copy</code>). A usable stat block also needs <code>alignment</code>, ability scores, <code>ac</code>, <code>hp</code> and <code>cr</code>. If the source text has lost the size/type/alignment line, take it from the PDF. Never omit <code>type</code>: the whole file fails to load. Feature sections are arrays of <code>{ name, entries }</code> objects; the <code>entries</code> use the standard entry format with <code>{@…}</code> inline tags.
 
-> The tables below list only the **top-level** properties of a creature. The structure _inside_ rich fields (an <code>action</code>'s <code>entries</code>, an <code>ac</code> object's <code>from</code>, a <code>spellcasting</code> block) is validated separately and follows the shapes shown in the examples.
+> The tables below list only the **top-level** properties of a creature. The structure _inside_ rich fields (an <code>action</code>'s <code>entries</code>, an <code>ac</code> object's <code>from</code>, a <code>spellcasting</code> block) is validated separately and follows the shapes shown in [Worked Examples](#worked-examples-classic--2014-stat-blocks). Converting a whole book? Start with the [PDF book conversion playbook](pdf-book-conversion-playbook.md).
 
 ---
 
@@ -67,7 +67,7 @@ Only <code>name</code> and <code>source</code> are strictly required by the sche
     <div class="prop-card-val">
       Text added after the size, type and alignment line. It's rendered, so <code>{@…}</code> tags work. The World of Warcraft druid forms pair it with a hidden <code>"special"</code> type.
       <pre><code class="language-json">"type": { "type": "special", "typeHidden": true },
-"typeNote": "(Your Creature Type And Alignment Don't Change. Requires {@subclassFeature Circle Forms|Druid|XPHB|Moon|XPHB|3|XPHB})"</code></pre>
+"typeNote": "(Your Creature Type And Alignment Don't Change. Requires {@subclassFeature Wild Shape Forms|Druid|XPHB|Thorn|MyBrew|3|MyBrew})"</code></pre>
     </div>
   </div>
   <div class="prop-card">
@@ -282,6 +282,218 @@ Only <code>name</code> and <code>source</code> are strictly required by the sche
     <div class="prop-card-val">Mythic action entries.</div>
   </div>
 </div>
+
+---
+
+## Worked Examples (classic / 2014 stat blocks)
+
+These examples use made-up creatures in the shapes printed books use. Each one shows a pattern you will meet. Copy the shape, not the content.
+
+### Inline tag cheat-sheet for stat block text
+
+Convert the printed text with these tags. They drive the roller, the filters and Foundry imports, so untagged dice and DCs are a real loss, not a cosmetic one.
+
+| Printed text | Converted text |
+| --- | --- |
+| `Melee Weapon Attack: +7 to hit` | `{@atk mw} {@hit 7} to hit` |
+| `Ranged Weapon Attack` / `Melee or Ranged Weapon Attack` | `{@atk rw}` / `{@atk mw,rw}` |
+| `Melee Spell Attack` / `Ranged Spell Attack` | `{@atk ms}` / `{@atk rs}` |
+| `Hit: 11 (2d6 + 4) slashing damage` | `{@h}11 ({@damage 2d6 + 4}) slashing damage` |
+| `DC 15 Wisdom saving throw` | `{@dc 15} Wisdom saving throw` |
+| a bare roll in text: `roll 1d4` | `roll {@dice 1d4}` |
+| condition words: `is blinded` | `is {@condition blinded}` (lowercase uses only; never inside a name such as "Poisoned Rapier") |
+| `(Recharge 5–6)` in an action **name** | `{@recharge 5}`; `(Recharge 6)` → `{@recharge}` |
+| an SRD spell in italics | `{@spell fireball}`; non-PHB: `{@spell ember lash|mybrew}` |
+| an SRD creature in bold | `{@creature goblin}`; homebrew: `{@creature Gourdling|MyBrewSource}`; plural display: `{@creature Gourdling|MyBrewSource|gourdlings}` |
+
+Classic files (`"edition": "classic"`) use `{@atk ...}`/`{@h}`. The 2024 forms (`{@atkr m}`, `{@actSave}`, `{@actSaveFail}`) belong in `"edition": "one"` files only.
+
+### Example 1: Standard stat block (traits, multiattack, recharge, nested options)
+
+```json
+{
+  "name": "Thornhusk",
+  "source": "MyBrewSource",
+  "page": 12,
+  "size": ["L"],
+  "type": "plant",
+  "alignment": ["N", "E"],
+  "alignmentPrefix": "generally ",
+  "ac": [{ "ac": 14, "from": ["natural armor"] }],
+  "hp": { "average": 104, "formula": "11d10 + 44" },
+  "speed": { "walk": 40, "climb": 40 },
+  "str": 19, "dex": 13, "con": 18, "int": 12, "wis": 14, "cha": 18,
+  "skill": { "athletics": "+7", "perception": "+5" },
+  "vulnerable": ["fire"],
+  "conditionImmune": ["blinded", "deafened"],
+  "senses": ["darkvision 120 ft."],
+  "passive": 15,
+  "languages": ["Common", "Sylvan"],
+  "cr": "6",
+  "trait": [
+    { "name": "False Appearance", "entries": ["While the thornhusk remains motionless, it can appear as a harmless gourd plant."] }
+  ],
+  "action": [
+    { "name": "Multiattack", "entries": ["The thornhusk makes two attacks with its Claws and one attack with its Stinger."] },
+    {
+      "name": "Baleful Glare {@recharge 5}",
+      "entries": [
+        "The thornhusk chooses a creature within 60 feet that it can see. The target must succeed on a {@dc 15} Wisdom saving throw, or be subjected to one of the following effects:",
+        {
+          "type": "list",
+          "style": "list-hang-notitle",
+          "items": [
+            { "type": "item", "name": "Blinding Light.", "entry": "The target is {@condition blinded} for 1 minute." },
+            { "type": "item", "name": "Terror.", "entry": "The target is {@condition frightened} until the end of the thornhusk's next turn." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Stinger",
+      "entries": ["{@atk mw} {@hit 7} to hit, reach 10 ft., one creature. {@h}8 ({@damage 1d8 + 4}) piercing damage, and the target must make a {@dc 14} Constitution saving throw, taking 9 ({@damage 2d8}) poison damage on a failed save, or half as much damage on a successful one."]
+    }
+  ]
+}
+```
+
+Notes:
+
+- "generally neutral evil" → `alignment: ["N","E"]` plus `alignmentPrefix: "generally "`.
+- Ability **modifiers** are never stored; they are computed. If the printed modifier disagrees with the score, keep the score and report the misprint.
+- The proficiency bonus is computed from CR. Only use `pbNote` when the book prints something non-numeric.
+- `passive` is an integer and is removed from `senses`. Senses use `ft.`: "darkvision 60 feet" → `"darkvision 60 ft."`, "true sight" → `truesight`.
+- Keep the creature name as printed in the stat block title, plural or not ("Bog Crawlers", "Mire Hounds"). Fix export artifacts (split words, `5 5 (2d4)`), but keep source wording and misprints and list them in your report.
+
+### Example 2: Damage defences with conditions, spellcasting shown as an action, legendary actions
+
+```json
+{
+  "resist": [
+    "cold",
+    { "resist": ["bludgeoning", "piercing", "slashing"], "note": "from nonmagical attacks not made with silvered weapons", "cond": true }
+  ],
+  "immune": ["fire", "necrotic", "poison"],
+  "speed": { "walk": 30, "fly": { "number": 60, "condition": "(30 ft. in human form)" } },
+  "spellcasting": [
+    {
+      "name": "Spellcasting",
+      "type": "spellcasting",
+      "headerEntries": ["The ember fiend casts one of the following spells, requiring no material component. Its spellcasting ability is Charisma (spell save {@dc 20}):"],
+      "will": ["{@spell charm person}", "{@spell fireball}"],
+      "daily": { "3": ["{@spell dispel magic}"], "1e": ["{@spell dimension door}", "{@spell wall of fire}"] },
+      "ability": "cha",
+      "displayAs": "action"
+    }
+  ],
+  "legendary": [
+    { "name": "Flame Step", "entries": ["The ember fiend moves up to its speed without provoking attacks of opportunity."] },
+    { "name": "Ember Burst (Costs 3 Actions)", "entries": ["..."] }
+  ]
+}
+```
+
+Notes:
+
+- `daily` keys: `"3"` = 3/day; `"1e"` = 1/day **each**. Slot casters use `"spells": {"0": {"spells": [...]}, "1": {"slots": 4, "spells": [...]}}`.
+- If the book puts Spellcasting under Actions, set `displayAs: "action"`. The default is a trait.
+- `spellcasting` is a separate array, so its position among the printed actions is not kept. That is expected.
+- A spell the SRD names differently from the site is tagged by its site name, with the printed name as the display text: `{@spell <site name>|<source>|<printed name>}`.
+- Do **not** copy the standard legendary-actions preamble ("The X can take 3 legendary actions..."). The renderer prints it. Set `legendaryActions` only when the count is not 3, and `legendaryHeader` only for non-standard wording.
+
+### Example 3: Lair actions, regional effects and lair CR
+
+Lair actions and regional effects live in a separate `legendaryGroup` entry (see [legendarygroup-conversion.md](legendarygroup-conversion.md)). The creature points at it, and a lair CR goes in the `cr` object:
+
+```json
+{ "name": "Bog Witch", "source": "MyBrewSource", "cr": { "cr": "9", "lair": "10" },
+  "legendaryGroup": { "name": "Bog Witch", "source": "MyBrewSource" } }
+```
+
+```json
+{
+  "name": "Bog Witch",
+  "source": "MyBrewSource",
+  "lairActions": [
+    "On initiative count 20 (losing initiative ties), the bog witch takes a lair action to cause one of the following effects...",
+    { "type": "list", "items": [ { "type": "item", "name": "Branches and Vines.", "entry": "..." } ] }
+  ],
+  "regionalEffects": [
+    "The region containing the bog witch's lair has been warped by the hag's magic...",
+    { "type": "list", "items": [ { "type": "item", "name": "Savage Beasts.", "entry": "..." } ] }
+  ]
+}
+```
+
+### Example 4: Variant stat block ("use the statistics of X, with these modifications")
+
+Use `_copy` with `_mod`. `replaceArr` replaces a named action, and **fails the whole file load if the name is not found**, so use `appendArr` for new actions. List the property in `_meta.internalCopies` when the base is in the same file.
+
+```json
+{
+  "name": "Giant Mudling",
+  "source": "MyBrewSource",
+  "_copy": {
+    "name": "Mudling",
+    "source": "MyBrewSource",
+    "_mod": {
+      "action": [{ "mode": "replaceArr", "replace": "Bite", "items": { "name": "Bite", "entries": ["{@atk mw} {@hit 5} to hit, ..."] } }],
+      "bonus": [{ "mode": "appendArr", "items": { "name": "Mud Spit {@recharge 5}", "entries": ["..."] } }],
+      "*": { "mode": "replaceTxt", "replace": "the mudling", "with": "the giant mudling", "flags": "i" }
+    }
+  },
+  "size": ["L"],
+  "hp": { "average": 69, "formula": "8d10 + 24" },
+  "speed": { "walk": 25 },
+  "str": 16, "con": 16,
+  "cr": "4"
+}
+```
+
+Top-level keys on the copying entity (`size`, `type`, `alignment`, `hp`, `speed`, …) **replace** the base values outright. Repeat a printed type/alignment line on the variant even if it matches the base. `replaceTxt` with `"flags": "i"` matches case-insensitively but writes the replacement as given, so a sentence-initial "The mudling" becomes "the giant mudling". Add a second capitalised rule if that matters.
+
+### Example 5: NPC built on an SRD creature
+
+"Rook is a NE human **gladiator** with the following modifications: AC 12, actions: Dagger…" → copy the official creature:
+
+```json
+{
+  "name": "Rook Vane",
+  "source": "MyBrewSource",
+  "_copy": { "name": "Gladiator", "source": "MM",
+    "_mod": { "action": { "mode": "appendArr", "items": { "name": "Dagger", "entries": ["{@atk mw,rw} {@hit 7} to hit, reach 5 ft. and range 20/60 ft., one target. {@h}9 ({@damage 2d4 + 4}) piercing damage."] } } } },
+  "alignment": ["N", "E"],
+  "ac": [12]
+}
+```
+
+When a book only says "X is a **satyr**" with no changes, don't create a creature. Link it in the prose with `{@creature satyr}`.
+
+### Example 6: Book-specific stat block sections
+
+There is no free-form section key. A heading such as "Unique Powers (choose three)" becomes a named trait that holds a hanging list:
+
+```json
+{ "name": "Unique Powers", "entries": [
+  "The hob has three unique powers, chosen from the following:",
+  { "type": "list", "style": "list-hang-notitle", "items": [
+    { "type": "item", "name": "Keen Senses.", "entries": ["The hob has advantage on Wisdom (Perception) checks that rely on sight, hearing, or smell."] }
+  ] } ] }
+```
+
+"Condition Resistances" has no schema key either. Put it in a leading trait named `Condition Resistances`.
+
+### Things that are **not** monster stat blocks
+
+- Setting-specific mini-stats (for example a setting's own brawling rules) have no site type. Keep them as `entries` in the book.
+- A class's companion stats (puppets, familiars) stay inside the class feature unless you need them on the bestiary page.
+
+### Pre-flight checks before you hand over a file
+
+1. Schema: run the offline validator (`tools/conversion/validate.mjs`). Errors inside `monster` report as `must have required property '_copy'` / `must match a schema in anyOf`. The **first** line names the real cause. Fix it and re-run, because only one error per entity is shown.
+2. Links: run `test/test-homebrew-tags.js` from the site checkout (see the playbook). `LinkCheck` must report no `Missing link`. If **every** link in the file is missing, an entity failed to load (a bad `_copy`/`_mod`, or an unresolvable `dependencies` entry), not each tag.
+3. Numbers: compare AC/HP/CR and ability scores against the PDF text (`tools/conversion/pdfcheck.py`). Misprints in the source are common. Keep the printed value and list it in your report.
+
 
 ---
 

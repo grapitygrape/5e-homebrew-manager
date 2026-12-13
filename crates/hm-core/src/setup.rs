@@ -308,17 +308,17 @@ mod tests {
 
   #[test]
   fn same_repo_url_ignores_form_differences() {
-    let canonical = "https://github.com/TheGiddyLimit/homebrew";
+    let canonical = "https://github.com/BrewOwner/homebrew";
     for other in [
-      "https://github.com/TheGiddyLimit/homebrew.git",
-      "https://github.com/thegiddylimit/homebrew/",
-      "http://github.com/TheGiddyLimit/homebrew",
-      "git@github.com:TheGiddyLimit/homebrew.git",
-      "ssh://git@github.com/TheGiddyLimit/homebrew",
+      "https://github.com/BrewOwner/homebrew.git",
+      "https://github.com/brewowner/homebrew/",
+      "http://github.com/BrewOwner/homebrew",
+      "git@github.com:BrewOwner/homebrew.git",
+      "ssh://git@github.com/BrewOwner/homebrew",
     ] {
       assert!(same_repo_url(canonical, other), "{other}");
     }
-    assert!(!same_repo_url(canonical, "https://github.com/TheGiddyLimit/homebrew-img"));
+    assert!(!same_repo_url(canonical, "https://github.com/BrewOwner/homebrew-img"));
     assert!(!same_repo_url("", ""));
   }
 

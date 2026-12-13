@@ -28,6 +28,8 @@ audit.json
 /data-sources/
 # A local Tools source checkout: upstream content, never committed
 /5e/
+# Facts the renderer read from your own site (its npm run gen:sources)
+src/lib/engine/json-renderer/**/*.local.json
 
 # editor / os
 .DS_Store
@@ -40,6 +42,8 @@ audit.json
 docs/*
 !docs/ARCHITECTURE.md
 !docs/FOUNDRY-BRIDGE.md
+!docs/FOUNDRY-EXPORT.md
+!docs/BOOK-CONVERSION.md
 !docs/deploy-scripts/
 AGENTS.md
 CLAUDE.md

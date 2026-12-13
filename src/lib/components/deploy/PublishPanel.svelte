@@ -76,7 +76,7 @@
     <span class="last-run">
       {#if page.lastRun}
         Last published: {dateOf(page.lastRun.at)}{page.lastRun.siteVersion
-          ? ` · 5etools v${page.lastRun.siteVersion}`
+          ? ` · site v${page.lastRun.siteVersion}`
           : ''}
       {:else}
         Not published yet

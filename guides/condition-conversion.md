@@ -73,7 +73,7 @@ Use `condition` for effects that impose mechanical penalties or restrictions. Us
     </div>
     <div class="prop-card-val">
       Other sources where this condition appears.
-      <pre><code class="language-json">"otherSources": [{ "source": "RMR", "page": 62 }]</code></pre>
+      <pre><code class="language-json">"otherSources": [{ "source": "MyOtherBrew", "page": 62 }]</code></pre>
     </div>
   </div>
   <div class="prop-card">

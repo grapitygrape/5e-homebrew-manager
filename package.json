@@ -20,6 +20,7 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "sync": "svelte-kit sync",
+    "shared:sync": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/lib/shared-sources.ts",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "test": "vitest run",
@@ -39,8 +40,11 @@
     "mimic:check": "node -e \"if (require('node:fs').existsSync('../mimic-ui/scripts/sync.mjs')) require('node:child_process').execFileSync(process.execPath, ['../mimic-ui/scripts/sync.mjs', 'src/lib/ui/mimic', '--check'], { stdio: 'inherit' }); else console.log('mimic:check skipped (../mimic-ui not present)');\"",
     "renderer:sync": "node --experimental-strip-types --no-warnings=ExperimentalWarning ../5etools-rebuild/scripts/sync.ts src/lib/engine/json-renderer",
     "renderer:check": "node -e \"if (require('node:fs').existsSync('../5etools-rebuild/scripts/sync.ts')) require('node:child_process').execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings=ExperimentalWarning', '../5etools-rebuild/scripts/sync.ts', 'src/lib/engine/json-renderer', '--check'], { stdio: 'inherit' }); else console.log('renderer:check skipped (renderer source not present)');\"",
+    "markdown:sync": "node --experimental-strip-types --no-warnings=ExperimentalWarning ../5e-markdown/scripts/sync.ts src/lib/engine/markdown",
+    "markdown:check": "node -e \"if (require('node:fs').existsSync('../5e-markdown/scripts/sync.ts')) require('node:child_process').execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings=ExperimentalWarning', '../5e-markdown/scripts/sync.ts', 'src/lib/engine/markdown', '--check'], { stdio: 'inherit' }); else console.log('markdown:check skipped (../5e-markdown not present)');\"",
+    "convert:parity": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/convert-parity.ts",
     "verify:customizer": "npm --prefix customizer run lint:css && npm --prefix customizer test",
-    "verify": "npm run scripts:bundle -- --check && npm run check && npm test && npm run mimic:check && npm run renderer:check && npm run audit -- --quiet --if-configured && npm run guides:enums -- --if-configured"
+    "verify": "npm run scripts:bundle -- --check && npm run check && npm test && npm run mimic:check && npm run renderer:check && npm run markdown:check && npm run audit -- --quiet --if-configured && npm run guides:enums -- --if-configured"
   },
   "devDependencies": {
     "@sveltejs/adapter-node": "^6.0.6",

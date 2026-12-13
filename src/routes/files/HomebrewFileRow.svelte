@@ -2,7 +2,7 @@
   HomebrewFileRow - one homebrew file in the Files list: a one-line toggle
   (name, then a byline of source, file name, authors, date, size and any
   newer upstream copy), expanding to its entity counts and each action's
-  result. The actions (Parser, scan, lint, fix prompt, Foundry check, deploy,
+  result. The actions (Parser, scan, lint, fix prompt, Foundry check and export, deploy,
   remove) are in the row's ⋮ menu, which a right-click on the row also opens.
   A double-click opens the file in the Parser.
   The results live in FilesPage so they survive a search.
@@ -119,6 +119,16 @@
             disabled:
               !!f.error || !page.bridge.connected || busy(page.checking),
             onselect: () => page.checkFoundry(f.file),
+          },
+          {
+            label: 'Export to Foundry',
+            action: 'export-foundry',
+            icon: 'fa-file-export',
+            title: page.bridge.connected
+              ? 'Build Foundry documents from this file and write them into compendia in the connected world'
+              : 'Needs a Foundry world connected via the Homebrew Manager Bridge module',
+            disabled: !!f.error || !page.bridge.connected,
+            onselect: () => page.exportToFoundry(f.file),
           },
         ]
       : []),

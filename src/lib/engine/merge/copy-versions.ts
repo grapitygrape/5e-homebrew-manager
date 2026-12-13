@@ -1,7 +1,7 @@
 /**
  * engine/merge/copy-versions.ts — `_versions` expansion (basic entries and
  * `_abstract`/`_implementations`), plus monster `variant[]._version`, each
- * applied onto the parent through applyCopy, as 5etools' getVersions does.
+ * applied onto the parent through applyCopy, as the site's getVersions does.
  */
 import type { Entity } from '../types.ts';
 import { isObj, type Obj } from '../../util.ts';

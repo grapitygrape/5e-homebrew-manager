@@ -1,0 +1,96 @@
+/**
+ * engine/export/read/dice.ts — damage and healing rolls in printed text.
+ *
+ * INTENT
+ *   "takes {@damage 8d6} fire damage", "4d6 fire damage plus 4d6 radiant
+ *   damage", "regains a number of hit points equal to {@dice 2d8} + your
+ *   spellcasting ability modifier": the rolls an entity makes, as data any
+ *   export format can use. One roll is one formula with its damage types.
+ *
+ * REUSE NOTES
+ *   - Pure, format-agnostic. A format's writer turns a `Roll` into its own
+ *     shape (a dnd5e damage part, a Roll20 template field, …).
+ *   - Types are lowercase 5e damage types. "fire or cold" gives both, which is
+ *     how a choice of type is written in Foundry too.
+ */
+
+export const DAMAGE_TYPES = [
+  'acid',
+  'bludgeoning',
+  'cold',
+  'fire',
+  'force',
+  'lightning',
+  'necrotic',
+  'piercing',
+  'poison',
+  'psychic',
+  'radiant',
+  'slashing',
+  'thunder',
+] as const;
+export type DamageType = (typeof DAMAGE_TYPES)[number];
+
+export interface Dice {
+  number: number;
+  die: number;
+  /** A flat bonus, or a formula such as "@mod". Empty when none. */
+  bonus: string;
+}
+
+export interface Roll extends Dice {
+  kind: 'damage' | 'healing';
+  types: DamageType[];
+}
+
+const DICE = /^\s*(\d+)\s*d\s*(\d+)\s*(?:([+-])\s*(\d+))?\s*$/i;
+
+/** "2d8 + 5" → { number: 2, die: 8, bonus: "5" }; null when it isn't one die term with an optional flat bonus. */
+export function parseDice(formula: string): Dice | null {
+  const m = DICE.exec(formula.replace(/−|–/g, '-'));
+  if (!m) return null;
+  const bonus = m[4] ? (m[3] === '-' ? `-${m[4]}` : m[4]) : '';
+  return { number: Number(m[1]), die: Number(m[2]), bonus };
+}
+
+const TYPE_RX = DAMAGE_TYPES.join('|');
+/** A dice tag or bare dice, then its damage type(s): "{@damage 8d6} fire damage", "2d6 cold or fire damage". */
+const DAMAGE_RX = new RegExp(
+  String.raw`(?:\{@(?:damage|dice) ([^}|]+)[^}]*\}|\b(\d+d\d+(?:\s*[+-]\s*\d+)?)\b)\)?\s+((?:(?:${TYPE_RX})(?:,\s*|,?\s+or\s+|\s+and\s+)?)+)\s*damage`,
+  'gi',
+);
+const HEAL_RX =
+  /regains?\b[^.]{0,80}?(?:\{@(?:dice|damage) ([^}|]+)[^}]*\}|\b(\d+d\d+(?:\s*[+-]\s*\d+)?)\b)(\s*\+\s*your spellcasting ability modifier)?/i;
+
+/** Every damage roll printed in a sentence, in order. */
+export function damageRolls(sentence: string): Roll[] {
+  const out: Roll[] = [];
+  for (const m of sentence.matchAll(DAMAGE_RX)) {
+    const dice = parseDice(m[1] ?? m[2] ?? '');
+    if (!dice) continue;
+    const types = [
+      ...m[3].toLowerCase().matchAll(new RegExp(TYPE_RX, 'g')),
+    ].map((t) => t[0] as DamageType);
+    out.push({ ...dice, kind: 'damage', types: [...new Set(types)] });
+  }
+  return out;
+}
+
+/** The healing roll in a sentence ("regains … {@dice 2d8} + your spellcasting ability modifier"), or null. */
+export function healingRoll(sentence: string): Roll | null {
+  const m = HEAL_RX.exec(sentence);
+  if (!m) return null;
+  const dice = parseDice(m[1] ?? m[2] ?? '');
+  if (!dice) return null;
+  const tail =
+    m[3] ??
+    (/\{@(?:dice|damage) [^}]*\+\s*(?:your )?spellcasting/i.test(m[0])
+      ? 'mod'
+      : '');
+  return {
+    ...dice,
+    bonus: tail ? '@mod' : dice.bonus,
+    kind: 'healing',
+    types: [],
+  };
+}

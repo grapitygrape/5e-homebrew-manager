@@ -26,17 +26,17 @@ const rule = (e: { hash: string; prop: string; source: string; name: string }): 
   isAuto: false,
 });
 
-const artificer = ent('class', 'Artificer', 'TCE');
-const alchemist = ent('subclass', 'Alchemist', 'TCE');
+const tinker = ent('class', 'Tinker', 'TSC');
+const brewer = ent('subclass', 'Brewer', 'TSC');
 const maverick = ent('subclass', 'Maverick', 'HB');
 const other = ent('spell', 'Fireball', 'PHB');
 
-const parentRule = rule(artificer);
+const parentRule = rule(tinker);
 const keys = (list: BlocklistEntry[]) => list.map(entryKey);
 
 beforeEach(() => {
   vi.mocked(getBlocklistChildren).mockReset();
-  vi.mocked(getBlocklistChildren).mockResolvedValue([alchemist, maverick]);
+  vi.mocked(getBlocklistChildren).mockResolvedValue([brewer, maverick]);
 });
 
 function block(
@@ -56,15 +56,15 @@ function block(
 
 describe('cascadeEdit', () => {
   it('adds the parent and the chosen children once each', async () => {
-    const entries = [rule(alchemist)];
+    const entries = [rule(brewer)];
     const confirm = vi.fn(async (_p: CascadePrompt): Promise<CascadeChoice> => 'all');
     const res = await block(() => entries, confirm);
 
-    // Alchemist is already blocked, so only Maverick is offered.
+    // Brewer is already blocked, so only Maverick is offered.
     expect(confirm.mock.calls[0][0].children).toEqual([maverick]);
-    expect(keys(res!.entries)).toEqual(keys([rule(alchemist), parentRule, rule(maverick)]));
+    expect(keys(res!.entries)).toEqual(keys([rule(brewer), parentRule, rule(maverick)]));
     expect(cascadeBannerText(res!)).toBe(
-      'Blocked Artificer (TCE) along with 1 subclass - nothing is written until you Save.',
+      'Blocked Tinker (TSC) along with 1 subclass - nothing is written until you Save.',
     );
   });
 
@@ -79,7 +79,7 @@ describe('cascadeEdit', () => {
       },
     );
     expect(keys(res!.entries)).toEqual(
-      keys([rule(other), parentRule, rule(alchemist), rule(maverick)]),
+      keys([rule(other), parentRule, rule(brewer), rule(maverick)]),
     );
   });
 
@@ -93,7 +93,7 @@ describe('cascadeEdit', () => {
 
   it('skips the prompt when no child needs a change', async () => {
     const confirm = vi.fn(async (_p: CascadePrompt): Promise<CascadeChoice> => 'all');
-    const res = await block(() => [rule(alchemist), rule(maverick)], confirm);
+    const res = await block(() => [rule(brewer), rule(maverick)], confirm);
     expect(confirm).not.toHaveBeenCalled();
     expect(res!.cascaded).toEqual([]);
   });

@@ -76,7 +76,7 @@ describe('addShopEntries', () => {
 });
 
 describe('normalizeShopListImport', () => {
-  it('reads a 5etools Export list file', () => {
+  it('reads a site Export list file', () => {
     const shop = normalizeShopListImport({
       fileType: 'items-sublist',
       name: 'Trollskull Alley Goods',

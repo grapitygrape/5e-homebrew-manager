@@ -33,6 +33,7 @@
 <script lang="ts">
   import type { PageProps } from './$types';
   import FoundryReportModal from '#lib/components/FoundryReportModal.svelte';
+  import FoundryExportModal from '#lib/components/FoundryExportModal.svelte';
   import { FilesPage } from '#lib/state/files-page.svelte.ts';
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
@@ -243,6 +244,14 @@
     </div>
   {/if}
 </View>
+
+{#if page.exporting}
+  <FoundryExportModal
+    file={page.exporting}
+    clients={page.bridge.clients}
+    onclose={() => (page.exporting = null)}
+  />
+{/if}
 
 {#if page.report}
   <FoundryReportModal
