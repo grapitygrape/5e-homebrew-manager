@@ -12,6 +12,6 @@ export const CONVERT_FIELD = {
 export const MERGE_FIELD = {
   label: 'Converted JSON',
   intro:
-    "Paste the model's reply. Its JSON is merged into the editor: an entry with the same name and source replaces the one there, the rest are added. A whole file's _meta merges too: a new source is added beside this one, and so are dependencies and other _meta values this file lacks. Ctrl+Z undoes it. Nothing is saved to disk.",
+    "Paste in JSON to merge into this file. Make sure it has a parent type (e.g. `{ \"spell\": [ … ] }`) at a minimum, or it can be a whole file and `meta` content will be merged in, creating additional sources as needed. Duplicate entries are replaced.",
   placeholder: '```json\n{ "spell": [ … ] }\n```',
 };

@@ -12,11 +12,18 @@ import { ParserController } from '#lib/state/parser-controller.svelte.ts';
 import ChecksPanel from '#lib/components/checks/ChecksPanel.svelte';
 import ParserToolbar from './ParserToolbar.svelte';
 import OutlinePane from './OutlinePane.svelte';
+import CompactOutline from './CompactOutline.svelte';
 import RepoEditWarning from './RepoEditWarning.svelte';
 import ObjectPreviewPane from './ObjectPreviewPane.svelte';
 import PreviewPane from './PreviewPane.svelte';
 import ProseCompareDialog from './ProseCompareDialog.svelte';
-import { actionTag, hasAction } from '#lib/__tests__/actions.ts';
+import IconPickerPane from './IconPickerPane.svelte';
+import { keyOf } from '#lib/state/parser-controller.svelte.ts';
+import type {
+  FoundryIconIndex,
+  FoundryIcons,
+} from '#lib/state/foundry-icons.svelte.ts';
+import { actionTag, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 
 function parsedController(): ParserController {
   const ctl = new ParserController({ file: 'Me; Brew.json', repo: '' });
@@ -134,10 +141,35 @@ describe('RepoEditWarning', () => {
   });
 });
 
+describe('CompactOutline', () => {
+  it('lists every name under its type, in file order, marking the active one', () => {
+    const ctl = parsedController();
+    const gamma = ctl.parsed!.nodes.find(
+      (n) => n.entity.name === 'Gamma Ring',
+    )!;
+    ctl.activeKey = `${gamma.type}:${gamma.entityIdx}`;
+    const body = render(CompactOutline, { props: { ctl } }).body.replace(
+      /<!--[\s\S]*?-->/g,
+      '',
+    );
+    const text = body.split(/<[^>]+>/).filter((t) => t.trim());
+    expect(text).toEqual([
+      'spell',
+      'Alpha Bolt',
+      'Beta Ray',
+      'item',
+      'Gamma Ring',
+    ]);
+    expect(body.match(/\bactive\b[^>]*>[^<]*/g)).toEqual([
+      expect.stringMatching(/>Gamma Ring$/),
+    ]);
+  });
+});
+
 describe('OutlinePane', () => {
   it('groups objects by type with their labels, pages and badges', () => {
     const body = render(OutlinePane, {
-      props: { ctl: parsedController() },
+      props: { ctl: parsedController(), tab: 'nav' },
     }).body;
     for (const name of ['Alpha Bolt', 'Beta Ray', 'Gamma Ring'])
       expect(body).toContain(name);
@@ -185,7 +217,7 @@ describe('OutlinePane', () => {
 
   it('has Outline, Preview and Validate tabs, with the wizard above the search', () => {
     const body = render(OutlinePane, {
-      props: { ctl: parsedController() },
+      props: { ctl: parsedController(), tab: 'nav' },
     }).body.replace(/<!--[\s\S]*?-->/g, '');
     const tabs = [...body.matchAll(/role="tab"[^>]*>([^<]*)/g)].map((m) =>
       m[1].trim(),
@@ -219,7 +251,7 @@ describe('OutlinePane', () => {
     };
     ctl.parsed = parseHomebrewFile(doc, () => BARE_SCHEMA);
     ctl.docRecord = doc;
-    const body = render(OutlinePane, { props: { ctl } }).body;
+    const body = render(OutlinePane, { props: { ctl, tab: 'nav' } }).body;
     const notes = [
       ...body.matchAll(/class="r-inherits[^"]*"[^>]*title="([^"]*)"/g),
     ].map((m) => m[1]);
@@ -227,6 +259,28 @@ describe('OutlinePane', () => {
       'Copies Goblin Boss (MM)\nChanges entries, action\nApplies Shadow (MeBrew)',
       '2 versions',
     ]);
+  });
+
+  it('opens on Preview, with Collapse only while the panes fill the window', () => {
+    const selected = (body: string) =>
+      body.match(/aria-selected="true"[^>]*>([^<]*)/)?.[1].trim();
+    const ctl = parsedController();
+    const body = render(OutlinePane, { props: { ctl } }).body;
+    expect(selected(body)).toBe('Preview');
+    expect(hasAction(body, 'collapse-panes')).toBe(false);
+
+    const filling = render(OutlinePane, {
+      props: { ctl, fillsWindow: true, oncollapse: () => {} },
+    }).body;
+    expect(hasAction(filling, 'collapse-panes')).toBe(true);
+
+    // A bare entry has no Preview tab; its first tab is the preview.
+    const entry = new ParserController({ file: '', repo: '' });
+    entry.docKind = 'entry';
+    entry.docText = '{"type":"entries","entries":["Hi"]}';
+    expect(selected(render(OutlinePane, { props: { ctl: entry } }).body)).toBe(
+      'Preview',
+    );
   });
 
   it('shows the parse error instead of the tree', () => {
@@ -245,7 +299,7 @@ describe('ObjectPreviewPane', () => {
     const body = render(ObjectPreviewPane, { props: { ctl } }).body;
     expect(body).toContain('class="spell spell-card"');
     expect(body).toContain('data-name="Alpha Bolt"');
-    for (const tab of ['Card', 'Markdown', 'Discord', 'Text', '2024', '2014'])
+    for (const tab of ['Card', 'Markdown', 'Discord', 'Text', '24', '14'])
       expect(body).toMatch(new RegExp(`>${tab}</button`));
   });
 
@@ -268,11 +322,9 @@ describe('PreviewPane', () => {
         'When you roll Initiative, you can add your Proficiency Bonus.',
       ],
     };
-    ctl.entryHtml = '<p>fallback</p>';
     const body = render(PreviewPane, { props: { ctl } }).body;
     expect(body).toContain('class="entries-card"');
-    expect(body).not.toContain('fallback');
-    for (const tab of ['Card', 'Markdown', 'Discord', 'Text', '2024', '2014'])
+    for (const tab of ['Card', 'Markdown', 'Discord', 'Text', '24', '14'])
       expect(body).toMatch(new RegExp(`>${tab}</button`));
   });
 });
@@ -312,5 +364,100 @@ describe('ProseCompareDialog', () => {
     ctl.activeKey = 'spell:0';
     const listed = render(ParserToolbar, { props: { ctl } }).body;
     expect(hasAction(listed, 'compare-prose')).toBe(true);
+  });
+});
+
+describe('Foundry icon tab', () => {
+  const icons = (index: unknown) =>
+    ({ index, load: async () => {} }) as unknown as FoundryIcons;
+  const found: FoundryIconIndex = { configured: true, root: 'r', icons: [] };
+
+  it('shows the tab in dev runs with a configured install', () => {
+    const on = render(OutlinePane, {
+      props: { ctl: parsedController(), devTools: true, icons: icons(found) },
+    }).body;
+    expect(hasAction(on, 'icons-tab')).toBe(true);
+  });
+
+  it('hides the tab without a configured install or outside dev runs', () => {
+    const off = (devTools: boolean, index: unknown) =>
+      render(OutlinePane, {
+        props: { ctl: parsedController(), devTools, icons: icons(index) },
+      }).body;
+    expect(hasAction(off(true, { configured: false }), 'icons-tab')).toBe(
+      false,
+    );
+    expect(hasAction(off(false, found), 'icons-tab')).toBe(false);
+  });
+
+  function withActivity(): ParserController {
+    const ctl = new ParserController({ file: 'Me; Brew.json', repo: '' });
+    const doc = {
+      _meta: { sources: [{ json: 'MeBrew' }] },
+      item: [
+        {
+          name: 'Gamma Ring',
+          source: 'MeBrew',
+          foundryActivities: [{ type: 'attack', name: 'Strike' }],
+        },
+      ],
+    };
+    ctl.parsed = parseHomebrewFile(doc, () => BARE_SCHEMA);
+    ctl.docRecord = doc;
+    ctl.docText = JSON.stringify(doc);
+    return ctl;
+  }
+
+  it('lists the image and each existing activity of the object under the cursor', () => {
+    const ctl = withActivity();
+    ctl.activeKey = keyOf(
+      ctl.parsed!.nodes.find((n) => n.entity.name === 'Gamma Ring')!,
+    );
+    const body = render(IconPickerPane, { props: { ctl, index: found } }).body;
+    expect(body.match(/data-action="icon-slot"/g)).toHaveLength(2);
+    expect(body).toContain('Strike');
+  });
+
+  it('asks for the cursor when no object is under it', () => {
+    const body = render(IconPickerPane, {
+      props: { ctl: withActivity(), index: found },
+    }).body;
+    expect(body).toContain('Put the cursor in an object');
+  });
+
+  it('lists the folders under an Up button that is off at the top', () => {
+    const ctl = withActivity();
+    ctl.activeKey = keyOf(ctl.parsed!.nodes[0]);
+    const index: FoundryIconIndex = {
+      configured: true,
+      root: 'r',
+      icons: ['icons/skills/melee/a.webp', 'icons/svg/d20.svg'],
+    };
+    const body = render(IconPickerPane, { props: { ctl, index } }).body;
+    expect(isDisabled(actionTag(body, 'icon-up'))).toBe(true);
+    // The button's own text, up to its closing tag, carries the label.
+    const up = body.slice(body.indexOf('data-action="icon-up"'));
+    expect(up.slice(0, up.indexOf('</button>'))).toContain('Back');
+    expect(body).toMatch(/<ul class="icon-folders[^"]*"/);
+    expect(
+      body.match(/<li[^>]*>\s*<button[^>]*data-action="icon-folder"/g),
+    ).toHaveLength(2);
+  });
+
+  it('names the folders it tried when the icons are missing', () => {
+    const ctl = withActivity();
+    ctl.activeKey = keyOf(ctl.parsed!.nodes[0]);
+    const body = render(IconPickerPane, {
+      props: {
+        ctl,
+        index: {
+          configured: true,
+          root: null,
+          tried: ['E:/x/App/resources/app/public/icons'],
+        },
+      },
+    }).body;
+    expect(body).toContain("wasn't found");
+    expect(body).toContain('E:/x/App/resources/app/public/icons');
   });
 });

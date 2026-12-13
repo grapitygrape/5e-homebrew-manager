@@ -26,34 +26,7 @@
  *     way; the Files view's validator can be pointed at the emitted file.
  */
 import type { ShopRow } from './item-list.ts';
-import { formatValue } from './render/format.ts';
-
-/** Base item type code → display label, shared by the Shop view and this exporter. */
-export const ITEM_TYPE_LABELS: Record<string, string> = {
-  G: 'Gear',
-  A: 'Ammunition',
-  T: 'Tool',
-  M: 'Melee',
-  R: 'Ranged',
-  LA: 'Light Armor',
-  MA: 'Medium Armor',
-  HA: 'Heavy Armor',
-  S: 'Shield',
-  P: 'Potion',
-  SC: 'Scroll',
-  RD: 'Rod',
-  RG: 'Ring',
-  WD: 'Wand',
-  SCF: 'Focus',
-  FD: 'Food & Drink',
-  INS: 'Instrument',
-  TG: 'Gaming Set',
-  OTH: 'Other',
-  GV: 'Variant',
-};
-
-export const itemTypeLabel = (code: string): string =>
-  ITEM_TYPE_LABELS[code] ?? code;
+import { formatValue, itemTypeLabel } from './format/index.ts';
 
 /** A shop to render as one chapter. `rows`/`totalCp` come straight from resolveItemList. */
 export interface ShopBookChapter {

@@ -334,6 +334,33 @@
 			}
 		}).close;
 	};
+	/**
+	* Pick a saved pinned list to open, or type a name to start a new one.
+	* `lists` are `{ id, name, count, open }`; chooses `{ id }` or `{ name }`.
+	*/
+	const showListPicker = (lists, { anchor, onChoose, onClose }) => {
+		return mountPicker({
+			titleText: "Open a pinned list",
+			placeholder: "Search lists, or name a new one…",
+			anchor,
+			onChoose,
+			onClose,
+			renderRows: ({ query, list, choose, registerRow, rowCount }) => {
+				const addRow = (label, detail, target) => {
+					const row = button("hm-target-row ve-ui-ctx__btn");
+					row.append(make("span", "hm-target-name", label));
+					if (detail !== "") row.append(make("span", "hm-target-count", detail));
+					row.addEventListener("click", () => choose(target));
+					list.append(row);
+					registerRow(row, target);
+				};
+				const exact = lists.some((l) => fold(l.name) === fold(query));
+				if (query && !exact) addRow(`New list “${query}”`, "", { name: query });
+				for (const l of lists.filter((l) => matches(l, query))) addRow(l.name, l.open ? `${l.count} · open` : l.count, { id: l.id });
+				if (!rowCount()) list.append(make("div", "hm-target-empty", "No saved lists yet. Type a name to make one."));
+			}
+		}).close;
+	};
 
 // src/lib/site-browser/shops.js
 /** The kind of list each page's entries belong in. */
@@ -430,6 +457,7 @@
 	const SEND_BUTTON = "button[title^=\"Send to Foundry\"]";
 	const LIST_RELOAD_BUTTON = "button[title=\"Reload Pinned List\"]";
 	const PINNED_ROW = "#sublist .ve-lst__row";
+	const LUCKY_ICON = "#filter-search-group .glyphicon-random";
 	const CARD_SEND_SOURCE = `#pagecontent ${SEND_BUTTON}`;
 	const SITE_CARD_SEND = ".detail-bar-send-to-foundry";
 	const CARD_MENU_ICON = "#tabs-right .glyphicon-option-vertical";
@@ -447,10 +475,16 @@
     display: none;
   }
 
-  /* ── Site Browser - Send And Clear Buttons ──────────────────────────────── */
-  .hm-list-actions {
+  /* ── Site Browser - Pinned List Buttons ─────────────────────────────────── */
+  .hm-list-actions,
+  .hm-list-close {
     flex-shrink: 0;
     margin-inline-start: 0.4rem;
+  }
+  /* Send hidden and no shop button: nothing left to show, so no gap either. */
+  html[data-hbm-foundry="disabled"] .hm-list-actions:not(:has(.hm-add-shop)),
+  html[data-hbm-foundry="disabled"][data-view="player"] .hm-list-actions {
+    display: none;
   }
 
   /* ── Site Browser - Item Card Send Button ───────────────────────────────── */
@@ -562,7 +596,7 @@
 `;
 
 // src/lib/site-browser/dom-hooks.js
-	const createDomHooks = ({ state, onOpenShopPicker }) => {
+	const createDomHooks = ({ state, onOpenShopPicker, onOpenListPicker }) => {
 		const pressListMenuItem = (label) => {
 			const row = document.querySelector(`${"#sublist .ve-lst__row"}.list-multi-selected`) ?? document.querySelector("#sublist .ve-lst__row");
 			if (!row) return;
@@ -577,7 +611,17 @@
 			else toast(`Could not find the site's "${label}" action.`, "danger");
 			state.lastClick = anchor;
 		};
-		const clearPinnedList = async () => {
+		/** The name of the saved list the pinned list has loaded, or null for a new one. */
+		const loadedListName = () => {
+			const saveManager = state.listPage?._sublistManager?._saveManager;
+			if (!saveManager?.isActiveListSaved?.()) return null;
+			return saveManager._getActiveSave?.()?.entity?.name || null;
+		};
+		const clearPinnedList = async (evt) => {
+			if (loadedListName()) {
+				await state.listPage._sublistManager.pHandleClick_new(evt);
+				return;
+			}
 			const count = document.querySelectorAll(PINNED_ROW).length;
 			if (await InputUiUtil.pGetUserBoolean({
 				title: "Clear Pinned List",
@@ -593,11 +637,7 @@
 			send.title = "Send to Foundry (all pinned entries)";
 			send.append(make("span", "glyphicon glyphicon-send"));
 			send.addEventListener("click", () => pressListMenuItem("Send to Foundry"));
-			const clear = button("ve-btn ve-btn-5et ve-btn-xs ve-btn-default");
-			clear.title = "Clear Pinned List";
-			clear.append(make("span", "glyphicon glyphicon-remove"));
-			clear.addEventListener("click", () => void clearPinnedList());
-			actions.append(send, clear);
+			actions.append(send);
 			if (isShopPage()) {
 				const shop = button("hm-add-shop ve-btn ve-btn-5et ve-btn-xs ve-btn-default");
 				shop.title = "Add everything pinned here to a list in the manager";
@@ -607,8 +647,18 @@
 			}
 			return actions;
 		};
+		const makeCloseButton = () => {
+			const wrap = make("div", "hm-list-close ve-btn-group");
+			wrap.dataset.hbmListClose = "true";
+			const close = button("ve-btn ve-btn-5et ve-btn-xs ve-btn-default");
+			close.append(make("span", "glyphicon glyphicon-remove"));
+			close.addEventListener("click", (evt) => void clearPinnedList(evt));
+			wrap.append(close);
+			return wrap;
+		};
 		const addListActions = () => {
 			const hasPins = !!document.querySelector(PINNED_ROW);
+			const listName = loadedListName();
 			for (const reload of document.querySelectorAll(LIST_RELOAD_BUTTON)) {
 				const group = reload.parentElement;
 				let actions = group.nextElementSibling;
@@ -617,6 +667,19 @@
 					group.after(actions);
 				}
 				for (const btn of actions.children) btn.disabled = !hasPins;
+				const row = group.parentElement;
+				let wrap = [...row.children].find((child) => child.dataset?.hbmListClose);
+				if (!wrap) {
+					wrap = makeCloseButton();
+					row.append(wrap);
+				}
+				const close = wrap.children[0];
+				close.disabled = !hasPins && !listName;
+				const title = listName ? `Close “${listName}” (the saved list is kept)` : "Clear Pinned List";
+				if (close.dataset.hbmTitle !== title) {
+					close.dataset.hbmTitle = title;
+					close.title = title;
+				}
 			}
 		};
 		const sendCard = (evt) => {
@@ -663,8 +726,26 @@
 			if (menu && menu.previousElementSibling !== shop) menu.before(shop);
 			shop.disabled = !state.listPage?._lastRender?.entity;
 		};
+		const addListPicker = () => {
+			if (!state.listPage?._sublistManager?._saveManager) return;
+			if (document.querySelector(".hm-list-picker")) return;
+			const roll = document.querySelector(LUCKY_ICON)?.closest("button");
+			if (!roll) return;
+			const pick = button(`hm-list-picker ${roll.className}`);
+			pick.title = "Open a pinned list, or start a new one";
+			pick.append(make("span", "glyphicon glyphicon-th-list"));
+			pick.addEventListener("click", () => {
+				const { left, bottom } = pick.getBoundingClientRect();
+				onOpenListPicker?.({
+					x: left,
+					y: bottom + 4
+				});
+			});
+			roll.after(pick);
+		};
 		const decoratePage = () => {
 			addListActions();
+			addListPicker();
 			addCardSend();
 			addCardShop();
 		};
@@ -1054,6 +1135,72 @@
 		};
 	};
 
+// src/lib/site-browser/pinned-lists.js
+/** This page's saved lists for the picker, by name, with the open one marked. */
+	const pinnedLists = (sublistManager) => {
+		const saveManager = sublistManager?._saveManager;
+		if (!saveManager) return [];
+		return saveManager._getUsableSaves().map((save) => ({
+			id: save.id,
+			name: String(save.entity.name),
+			count: save.entity.items?.length ?? 0,
+			open: save.id === saveManager._state.activeId
+		})).sort((a, b) => a.name.localeCompare(b.name, void 0, { sensitivity: "base" }));
+	};
+	/**
+	* Ask before what's pinned is lost: a saved list's unsaved changes, or a list
+	* that was never saved. The site's own Load drops both without asking.
+	*/
+	const isOkToLeave = async (sublistManager, nextName) => {
+		const saveManager = sublistManager._saveManager;
+		const exported = await sublistManager.pGetExportableSublist({ isForceIncludePlugins: true });
+		if (saveManager._isWarnUnsavedChanges(exported)) {
+			const name = saveManager._getActiveSave()?.entity?.name ?? "This list";
+			return !!await InputUiUtil.pGetUserBoolean({
+				title: "Discard Unsaved Changes",
+				htmlDescription: `“${esc(name)}” has unsaved changes.<br>Open “${esc(nextName)}” and discard them?`,
+				textYes: "Open",
+				textNo: "Cancel"
+			});
+		}
+		if (saveManager._isWarnNeverSaved(exported)) return !!await InputUiUtil.pGetUserBoolean({
+			title: "Discard Unsaved List",
+			htmlDescription: `The pinned list was never saved.<br>Open “${esc(nextName)}” and discard it?`,
+			textYes: "Open",
+			textNo: "Cancel"
+		});
+		return true;
+	};
+	/**
+	* Open what the picker chose: `{ id }` a saved list, `{ name }` a new list,
+	* saved at once so it's a list like the others (and syncs to the manager).
+	*/
+	const switchPinnedList = async (sublistManager, target) => {
+		const saveManager = sublistManager?._saveManager;
+		if (!saveManager) return;
+		if (target.id) {
+			const save = saveManager._state.saves.find((s) => s.id === target.id);
+			if (!save || save.id === saveManager._state.activeId) return;
+			if (!await isOkToLeave(sublistManager, save.entity.name)) return;
+			saveManager._state.activeId = save.id;
+			await sublistManager.pDoLoadExportedSublist(ListUtil.getWithoutManagerState(MiscUtil.copyFast(save.entity)));
+			return;
+		}
+		if (!await isOkToLeave(sublistManager, target.name)) return;
+		const prev = await sublistManager.pGetExportableSublist({
+			isForceIncludePlugins: true,
+			isMemoryOnly: true
+		});
+		saveManager._doNew();
+		await sublistManager.pDoSublistRemoveAll();
+		await sublistManager._plugins?.pSerialAwaitMap?.((plugin) => plugin.pDoInitNewState({
+			prevExportableSublist: prev,
+			evt: { shiftKey: false }
+		}));
+		saveManager._getActiveSave().entity.name = target.name;
+		await sublistManager.pHandleClick_save();
+	};
+
 // src/lib/site-browser/index.js
 	globalThis.__hbmSiteBrowser = true;
 	const FOUNDRY_OFF = globalThis.__hbmFoundryOff === true;
@@ -1080,6 +1227,8 @@
 		picker: null,
 		/** Closes the open shop picker. Apart from the send picker, which owns `picker`. */
 		shopPicker: null,
+		/** Closes the open pinned list picker. */
+		listPicker: null,
 		listPage: null
 	};
 	const clickAnchor = () => ({
@@ -1099,9 +1248,23 @@
 		});
 		state.shopPicker = close;
 	};
+	const launchListPicker = (anchor) => {
+		state.listPicker?.();
+		const sublistManager = state.listPage?._sublistManager;
+		if (!sublistManager) return;
+		const close = showListPicker(pinnedLists(sublistManager), {
+			anchor,
+			onChoose: (target) => void switchPinnedList(sublistManager, target).catch((err) => toast(`Couldn't open that list: ${err?.message ?? err}`, "danger")),
+			onClose: (closer) => {
+				if (state.listPicker === closer) state.listPicker = null;
+			}
+		});
+		state.listPicker = close;
+	};
 	const domHooks = createDomHooks({
 		state,
-		onOpenShopPicker: (entries) => openShopPicker(entries, launchShopPicker)
+		onOpenShopPicker: (entries) => openShopPicker(entries, launchShopPicker),
+		onOpenListPicker: launchListPicker
 	});
 	const gatherDone = async () => {
 		const batch = state.pending;

@@ -72,7 +72,17 @@
     if (!copies) return node.entity;
     return resolved?.key === keyOf(node) ? resolved.entity : null;
   });
+
+  // The card names the object itself; only a copy needs a note.
+  const inherit = $derived(node && copies ? inheritNote(node) : '');
 </script>
+
+{#snippet copyNote()}
+  <span title={inherit}
+    >{inherit.split('\n')[0]}{#if resolveError}: couldn't resolve it ({resolveError}),
+      so this shows the object as written{/if}</span
+  >
+{/snippet}
 
 <div class="object-preview">
   {#if !node}
@@ -80,30 +90,13 @@
       Put the cursor inside an object in the editor to preview it here.
     </EmptyState>
   {:else}
-    <p class="object-preview-context">
-      <span class="object-preview-type">{node.type}</span>
-      {#if copies}
-        <span title={inheritNote(node)}>
-          {inheritNote(node).split('\n')[0]}{#if resolveError}: couldn't resolve
-            it ({resolveError}), so this shows the object as written{/if}
-        </span>
-      {:else}
-        <span>{entityLabel(node)}</span>
-      {/if}
-    </p>
-    {#if shown}
+    {#if shown || resolveError}
       <EntityPreview
         type={node.type}
-        entity={shown}
+        entity={shown ?? node.entity}
         {edition}
         doc={ctl.docRecord ?? undefined}
-      />
-    {:else if resolveError}
-      <EntityPreview
-        type={node.type}
-        entity={node.entity}
-        {edition}
-        doc={ctl.docRecord ?? undefined}
+        note={copies ? copyNote : undefined}
       />
     {:else}
       <EmptyState>Resolving {entityLabel(node)}…</EmptyState>
@@ -120,24 +113,5 @@
     padding-block: 0.75rem;
     padding-inline: 1rem;
     font-size: var(--text-sm);
-  }
-
-  /* ── Object Preview - Context ───────────────────────────────────────────── */
-  .object-preview-context {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-2);
-    margin: 0;
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-  }
-
-  .object-preview-type {
-    padding-inline: 0.375rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
   }
 </style>

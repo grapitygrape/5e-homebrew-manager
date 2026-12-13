@@ -9,10 +9,13 @@
   import TextInput from '#lib/ui/TextInput.svelte';
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
-  import { formatValue, itemTypeLabel } from '#lib/engine/index.ts';
+  import {
+    formatValue,
+    itemTypeLabel,
+    schoolName,
+  } from '#lib/engine/index.ts';
   import type { ShopRow, UnresolvedReason } from '#lib/engine/index.ts';
   import type { ListKind } from '#lib/engine/shop-list.ts';
-  import { SCHOOLS } from '#lib/engine/render/tables.ts';
   import { assignRanges } from '#lib/engine/table-range.ts';
   import { isBad, shareOf, type EditRow } from './list-rows.ts';
 
@@ -129,7 +132,7 @@
               </td>
             {:else if kind === 'spells'}
               <td>{levelText(r.row.level)}</td>
-              <td>{r.row.school ? (SCHOOLS[r.row.school] ?? r.row.school) : '—'}</td>
+              <td>{r.row.school ? schoolName(r.row.school) : '—'}</td>
             {:else if kind === 'creatures'}
               <td>{r.row.cr ?? '—'}</td>
               <td class="lists-creature-type">{r.row.creatureType ?? '—'}</td>

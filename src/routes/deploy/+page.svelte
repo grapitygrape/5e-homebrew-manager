@@ -18,7 +18,7 @@
        when a check that could break the site isn't ok. Each panel's own
        actions sit at the top right of its card.
     B. Output (RunLog): the live log fed by the "pipeline-event" stream, at
-       the foot of whichever section started the run (deploy-run's logPlace).
+       the foot of whichever card started the run (deploy-run's logPlace).
     C. Other deployment options (DeployScriptsPanel): dry run, customizations
        only, then the user's own deploy scripts and the form that adds them.
     D. Images: copied by hand, repo by repo. A deploy never touches them.
@@ -153,9 +153,9 @@
               ? 'Click again to copy'
               : 'Copy images'}
           </Button>
+          <RunLog {page} place={`images:${image.id}`} />
         </RowCard>
       {/each}
-      <RunLog {page} place="images" />
     </section>
   {/if}
 </View>

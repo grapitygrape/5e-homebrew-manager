@@ -1,0 +1,16 @@
+/* Generated copy, edits will be replaced. */
+/*
+ * src/facility/facility.css — what only a facility card prints, over the
+ * shared look in src/core/print/card.css (load that first): its level line.
+ *
+ * In @layer json-renderer with the shared sheet, so any rule the host writes wins.
+ */
+@layer json-renderer {
+  :where(.facility-card) {
+    /* ── Facility - Header ───────────────────────────────────────────────── */
+    .facility-level {
+      color: var(--_card-muted);
+      font-style: italic;
+    }
+  }
+}

@@ -8,8 +8,12 @@
   - Validate: Copy fixes, then ChecksPanel (homebrew repo checks, Submission)
     around the schema and link issues of every flagged object (click to jump
     to the spot in the editor).
+  - Foundry images (pencil; dev runs with a configured Foundry install only):
+    IconPickerPane.
   All document state lives in the ParserController; the tab, filter and which
-  rows have their issues expanded are this pane's own.
+  rows have their issues expanded are this pane's own. Preview opens first.
+  When the page is scrolled down so the panes fill the window (`fillsWindow`),
+  the tab bar gets a Collapse button that scrolls back up (`oncollapse`).
 -->
 <script lang="ts">
   import { extractGroup, extractPropName } from '#lib/engine/audit/index.ts';
@@ -35,10 +39,48 @@
   import IssueItem from './IssueItem.svelte';
   import PreviewPane from './PreviewPane.svelte';
   import ObjectPreviewPane from './ObjectPreviewPane.svelte';
+  import IconPickerPane from './IconPickerPane.svelte';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
+  import {
+    foundryIcons,
+    showIconsTab,
+    type FoundryIcons,
+  } from '#lib/state/foundry-icons.svelte.ts';
 
-  let { ctl }: { ctl: ParserController } = $props();
+  let {
+    ctl,
+    tab: picked = $bindable('preview'),
+    fillsWindow = false,
+    oncollapse,
+    devTools = import.meta.env.DEV,
+    icons = foundryIcons,
+  }: {
+    ctl: ParserController;
+    tab?: 'nav' | 'preview' | 'validate' | 'icons';
+    fillsWindow?: boolean;
+    oncollapse?: () => void;
+    /** Show dev-only tabs; tests set it. */
+    devTools?: boolean;
+    icons?: FoundryIcons;
+  } = $props();
 
-  let tab = $state<'nav' | 'preview' | 'validate'>('nav');
+  // The icon index only exists on the dev server.
+  $effect(() => {
+    if (devTools && foundryEnabled.on) void icons.load();
+  });
+  const iconsTab = $derived(
+    !ctl.isEntry && showIconsTab(devTools, foundryEnabled.on, icons.index),
+  );
+
+  // A bare entry has no separate Preview tab: its first tab is the preview.
+  // A hidden icons tab falls back to Preview.
+  const tab = $derived(
+    picked === 'icons' && !iconsTab
+      ? 'preview'
+      : ctl.isEntry && picked === 'preview'
+        ? 'nav'
+        : picked,
+  );
   let filter = $state('');
   let expanded = $state(new Set<string>());
   let collapsed = $state(new Set<string>());
@@ -60,13 +102,6 @@
   const linkFor = (n: ParsedNode): NodeLinkIssues | undefined =>
     ctl.linkIssues.get(keyOf(n));
 
-  // Grouped roots (file order) for the default (unfiltered) outline.
-  const groups = $derived.by(() => {
-    const map = new Map<string, ParsedNode[]>();
-    for (const n of ctl.parsed?.roots ?? [])
-      (map.get(n.type) ?? map.set(n.type, []).get(n.type)!).push(n);
-    return [...map.entries()];
-  });
   const filteredNodes = $derived.by(() => {
     const q = filter.toLowerCase().trim();
     if (!q || !ctl.parsed) return [];
@@ -138,7 +173,7 @@
       class:on={tab === 'nav'}
       role="tab"
       aria-selected={tab === 'nav'}
-      onclick={() => (tab = 'nav')}
+      onclick={() => (picked = 'nav')}
       >{ctl.isEntry ? 'Preview' : 'Outline'}</button
     >
     {#if !ctl.isEntry}
@@ -148,7 +183,7 @@
         role="tab"
         aria-selected={tab === 'preview'}
         title="The object under the editor cursor, as the site, Obsidian or Discord would show it"
-        onclick={() => (tab = 'preview')}>Preview</button
+        onclick={() => (picked = 'preview')}>Preview</button
       >
     {/if}
     <button
@@ -157,7 +192,7 @@
       role="tab"
       aria-selected={tab === 'validate'}
       title="Schema and link issues, plus the homebrew repo's submission checks and collisions"
-      onclick={() => (tab = 'validate')}
+      onclick={() => (picked = 'validate')}
     >
       Validate
       {#if ctl.totalErrors + ctl.totalWarnings > 0}<Badge
@@ -165,6 +200,32 @@
           class="tab-count">{ctl.totalErrors + ctl.totalWarnings}</Badge
         >{/if}
     </button>
+    {#if iconsTab}
+      <button
+        class="tab tab-icon"
+        class:on={tab === 'icons'}
+        role="tab"
+        aria-selected={tab === 'icons'}
+        data-action="icons-tab"
+        aria-label="Foundry images"
+        title="Pick Foundry images for the object under the cursor (dev builds only)"
+        onclick={() => (picked = 'icons')}
+      >
+        <i class="fa-sharp-duotone fa-regular fa-pencil" aria-hidden="true"></i>
+      </button>
+    {/if}
+    {#if fillsWindow && oncollapse}
+      <button
+        class="tabs-collapse"
+        data-action="collapse-panes"
+        title="Scroll back up to the toolbar"
+        aria-label="Collapse"
+        onclick={oncollapse}
+      >
+        <i class="fa-sharp-duotone fa-regular fa-compress" aria-hidden="true"
+        ></i>
+      </button>
+    {/if}
   </div>
   <div class="outline-card" role="tabpanel">
     {#if tab === 'nav'}
@@ -226,6 +287,8 @@
         </EmptyState>
       {:else if tab === 'preview'}
         <ObjectPreviewPane {ctl} />
+      {:else if tab === 'icons' && icons.index}
+        <IconPickerPane {ctl} index={icons.index} />
       {:else if tab === 'validate'}
         <ChecksPanel raw={ctl.docText} file={ctl.fileParam || ctl.repoFile}>
           {@render objectIssues()}
@@ -238,7 +301,7 @@
             No objects match the search.
           </EmptyState>{/if}
       {:else}
-        {#each groups as [type, roots] (type)}
+        {#each ctl.groups as [type, roots] (type)}
           {@const open = !collapsed.has(type)}
           <div class="group-head">
             <button
@@ -546,8 +609,28 @@
     background: var(--panel-bg-top);
     box-shadow: var(--panel-lip);
   }
+  /* An icon-only tab takes the row's height, which text or a count badge sets. */
+  .tab-icon {
+    align-self: stretch;
+  }
   .tabs :global(.tab-count) {
     font-size: var(--text-xs);
+  }
+  .tabs-collapse {
+    align-self: center;
+    margin-inline-start: auto;
+    padding-block: 0.25rem;
+    padding-inline: 0.5rem;
+    font-size: var(--text-sm);
+    color: var(--text-faint);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .tabs-collapse:hover {
+    color: var(--text-main);
+    background: var(--bg-hover);
   }
 
   /* ── Outline - Card ─────────────────────────────────────────────────────── */

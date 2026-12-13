@@ -1,0 +1,22 @@
+/* Generated copy, edits will be replaced. */
+/*
+ * src/action/action.css — what only an action card prints, over the shared
+ * look in src/core/print/card.css (load that first): its time line and the
+ * notes under its text.
+ *
+ * In @layer json-renderer with the shared sheet, so any rule the host writes wins.
+ */
+@layer json-renderer {
+  :where(.action-card) {
+    /* ── Action - Header ─────────────────────────────────────────────────── */
+    .action-time {
+      color: var(--_card-muted);
+      font-style: italic;
+    }
+
+    /* ── Action - Notes ──────────────────────────────────────────────────── */
+    .action-note {
+      color: var(--_card-muted);
+    }
+  }
+}

@@ -87,11 +87,11 @@ describe('nextPrepareLines', () => {
       targetVersion: '2.14.0',
     });
     expect(nextPrepareLines(repo({ nextPrepare: newer }))[0].text).toBe(
-      'takes v2.14.0',
+      'Updates to v2.14.0',
     );
     expect(
       nextPrepareLines(repo({ id: '5e-img', nextPrepare: newer }))[0].text,
-    ).toBe('takes 3 newer changes');
+    ).toBe('Updates and gets 3 newer changes');
   });
 
   it('says whether brew schemas already match the site', () => {
@@ -105,10 +105,10 @@ describe('nextPrepareLines', () => {
         }),
       });
     expect(nextPrepareLines(follow(true))[0].text).toBe(
-      'matches the site (v1.9.3)',
+      'Stays on v1.9.3 to match the main site',
     );
     expect(nextPrepareLines(follow(false))[0].text).toBe(
-      'switches to v1.9.3 to match the site',
+      'Updates to v1.9.3 to match the main site',
     );
   });
 
@@ -116,7 +116,7 @@ describe('nextPrepareLines', () => {
   // re-applies them, so changed files aren't news.
   it("doesn't warn about 5e's changed files", () => {
     expect(nextPrepareLines(repo({ dirtyFiles: ['a.js', 'b.js'] }))).toEqual([
-      { text: 'stays on —', tone: 'plain' },
+      { text: 'Stays on —', tone: 'plain' },
     ]);
   });
 });

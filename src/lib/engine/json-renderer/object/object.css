@@ -1,0 +1,21 @@
+/* Generated copy, edits will be replaced. */
+/*
+ * src/object/object.css — what only an object card prints, over the shared
+ * look in src/core/print/card.css (load that first): its size line and
+ * attribute lines.
+ *
+ * In @layer json-renderer with the shared sheet, so any rule the host writes wins.
+ */
+@layer json-renderer {
+  :where(.object-card) {
+    /* ── Object - Header ─────────────────────────────────────────────────── */
+    .object-size {
+      color: var(--_card-muted);
+    }
+
+    /* ── Object - Attributes ─────────────────────────────────────────────── */
+    .object-attributes p {
+      margin-block: 0.1em;
+    }
+  }
+}

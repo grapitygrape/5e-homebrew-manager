@@ -12,6 +12,7 @@ import nodeAdapter from '@sveltejs/adapter-node';
 import staticAdapter from '@sveltejs/adapter-static';
 import { defineConfig } from 'vitest/config';
 import { hashGuidesFiles } from './src/lib/engine/audit/published-guides.ts';
+import { foundryIcons } from './scripts/lib/foundry-icons.ts';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 
@@ -112,6 +113,8 @@ export default defineConfig({
         : nodeAdapter(),
     }),
     watchDiagnostics(),
+    // Dev only: Foundry's core icons for the Parser's icon picker.
+    foundryIcons(),
   ],
   server: {
     watch: {
