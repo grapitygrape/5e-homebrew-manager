@@ -1,0 +1,28 @@
+/* Generated copy, edits will be replaced. */
+/*
+ * src/vehicle/vehicle.css — what only a vehicle card prints, over the
+ * shared look in src/core/print/card.css (load that first): its subtitle,
+ * header lines and travel-pace note. Creature and object vehicles use
+ * creature.css and object.css.
+ *
+ * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ */
+@layer rebuild {
+  :where(.vehicle-card) {
+    /* ── Vehicle - Header ────────────────────────────────────────────────── */
+    .vehicle-subtitle {
+      color: var(--_card-muted);
+    }
+
+    /* ── Vehicle - Lines ─────────────────────────────────────────────────── */
+    .vehicle-lines p {
+      margin-block: 0.1em;
+    }
+
+    .vehicle-note {
+      color: var(--_card-muted);
+      font-size: 0.875em;
+      margin-inline-start: 0.5em;
+    }
+  }
+}

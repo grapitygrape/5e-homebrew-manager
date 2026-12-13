@@ -1,0 +1,23 @@
+/* Generated copy, edits will be replaced. */
+/*
+ * src/spell/spell.css — what only a spell card prints, over the shared look
+ * in src/core/print/card.css (load that first): the italic level line, and
+ * subclass names over their classes.
+ *
+ * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ */
+@layer rebuild {
+  :where(.spell-card) {
+    /* ── Spell - Header ──────────────────────────────────────────────────── */
+    .spell-level-school {
+      color: var(--_card-muted);
+      font-style: italic;
+    }
+
+    /* ── Spell - Footer ──────────────────────────────────────────────────── */
+    /* The subclass carries the line; its class steps back. */
+    .spell-sources em .ref {
+      color: var(--_card-muted);
+    }
+  }
+}

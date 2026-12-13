@@ -1,0 +1,21 @@
+/* Generated copy, edits will be replaced. */
+/*
+ * src/language/language.css — what only a language card prints, over the
+ * shared look in src/core/print/card.css (load that first): its type line
+ * and its Typical Speakers, Origin and Script lines.
+ *
+ * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ */
+@layer rebuild {
+  :where(.language-card) {
+    /* ── Language - Header ───────────────────────────────────────────────── */
+    .language-type {
+      color: var(--_card-muted);
+    }
+
+    /* ── Language - Attributes ───────────────────────────────────────────── */
+    .language-attributes p {
+      margin-block: 0.1em;
+    }
+  }
+}

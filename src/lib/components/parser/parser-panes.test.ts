@@ -316,10 +316,8 @@ describe('PreviewPane', () => {
         'When you roll Initiative, you can add your Proficiency Bonus.',
       ],
     };
-    ctl.entryHtml = '<p>fallback</p>';
     const body = render(PreviewPane, { props: { ctl } }).body;
     expect(body).toContain('class="entries-card"');
-    expect(body).not.toContain('fallback');
     for (const tab of ['Card', 'Markdown', 'Discord', 'Text', '2024', '2014'])
       expect(body).toMatch(new RegExp(`>${tab}</button`));
   });

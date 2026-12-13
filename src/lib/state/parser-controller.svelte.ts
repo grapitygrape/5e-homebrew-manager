@@ -42,8 +42,6 @@ import {
   type SchemaIssue,
   type SchemaValidator,
 } from '#lib/engine/audit/index.ts';
-import { renderEntry } from '#lib/engine/render/index.ts';
-import type { Entry } from '#lib/engine/types.ts';
 import { errorText, escapeHtml, formatFolderOutcome } from '#lib/util.ts';
 import { loadSchemaValidator } from '#lib/schema-validator-client.ts';
 import { schemaCompletionSource } from '#lib/editor/schema-completion.ts';
@@ -196,10 +194,8 @@ export class ParserController {
   schemaStatus = $state<SchemaStatus>({ state: 'loading' });
   /** A brew file, or a bare entry (outlined as a preview, like the Renderer Demo). */
   docKind = $state<DocumentKind>('brew');
-  /** A bare entry as parsed, for the rebuild's preview; engine/render's
-   * HTML of it is the fallback. */
+  /** A bare entry as parsed, for the preview. */
   entry = $state.raw<unknown>(null);
-  entryHtml = $state('');
   /** Schema issues outside any entity: `_meta`, the top level, or a bare entry. */
   fileIssues = $state<LocatedIssue[]>([]);
   /** Warnings outside any entity (`_meta`), e.g. a source without `colorNight`. */
@@ -514,7 +510,6 @@ export class ParserController {
       this.linkIssues = new Map();
       this.linkTotals = null;
       this.entry = null;
-      this.entryHtml = '';
       this.docKind = 'brew';
       this.fileWarnings = [];
       this.#clearSchemaIssues();
@@ -544,7 +539,6 @@ export class ParserController {
       this.linkIssues = new Map();
       this.linkTotals = null;
       this.entry = obj;
-      this.entryHtml = renderEntry(obj as Entry);
       this.fileWarnings = [];
       if (this.#validator)
         this.#applySchemaIssues(
@@ -556,7 +550,6 @@ export class ParserController {
       return;
     }
     this.entry = null;
-    this.entryHtml = '';
 
     // Pre-load schemas for the types present, then parse purely. With the
     // full schema loaded, its issues replace the property checks below.

@@ -1,36 +1,35 @@
 /**
  * engine/preview.ts — one entity, rendered every way the manager can show it.
  *
- * Types 5etools-rebuild renders, and bare entries, get its card plus the
- * Markdown, Discord and plain-text outputs; everything else gets
- * engine/render's sheet. Keyed by
- * the brew file's array ("magicvariant", "subclass"), not the manager's
- * entity type, which files class features under feats. Pure, so the browser
- * and the server agree.
+ * The JSON renderer gives each type it knows its card plus the Markdown,
+ * Discord and plain-text outputs. Any other type, and a bare entry, gets the
+ * same outputs from its generic entries card. Keyed by the brew file's array
+ * ("magicvariant", "subclass"), not the manager's entity type, which files
+ * class features under feats. Pure, so the browser and the server agree.
  *
  * Each record goes through its type's homebrew resolver first, as the
- * rebuild's own checks do, so versions, subraces and class features come
+ * renderer's own checks do, so versions, subraces and class features come
  * out as the site builds them. `_copy` is the caller's: the Parser resolves
  * it on the server before previewing.
  *
- * engine/rebuild/ is a synced copy: `npm run rebuild:sync` refreshes it.
+ * engine/json-renderer/ is a synced copy: `npm run renderer:sync` refreshes it.
  */
-import { siteHref } from './rebuild/core/links.ts';
-import type { RenderOptions } from './rebuild/core/doc.ts';
+import { siteHref } from './json-renderer/core/links.ts';
+import type { RenderOptions } from './json-renderer/core/doc.ts';
 import {
   embedLength,
   type DiscordEmbed,
   type DiscordOptions,
-} from './rebuild/core/print/discord.ts';
-import type { MarkdownOptions } from './rebuild/core/print/markdown.ts';
-import type { Edition } from './rebuild/core/sources.ts';
-import type { Entry } from './rebuild/core/types.ts';
+} from './json-renderer/core/print/discord.ts';
+import type { MarkdownOptions } from './json-renderer/core/print/markdown.ts';
+import type { Edition } from './json-renderer/core/sources.ts';
+import type { Entry } from './json-renderer/core/types.ts';
 import {
   entriesToDiscordEmbed,
   entriesToHtml,
   entriesToMarkdown,
   entriesToText,
-} from './rebuild/core/print/entries-card.ts';
+} from './json-renderer/core/print/entries-card.ts';
 import {
   spellToDiscordEmbed,
   spellToHtml,
@@ -39,7 +38,7 @@ import {
   toSpellView,
   type SpellData,
   type SpellStyle,
-} from './rebuild/spell/index.ts';
+} from './json-renderer/spell/index.ts';
 import {
   featToDiscordEmbed,
   featToHtml,
@@ -47,7 +46,7 @@ import {
   featToText,
   resolveBrewFeats,
   toFeatView,
-} from './rebuild/feat/index.ts';
+} from './json-renderer/feat/index.ts';
 import {
   backgroundToDiscordEmbed,
   backgroundToHtml,
@@ -55,7 +54,7 @@ import {
   backgroundToText,
   resolveBrewBackgrounds,
   toBackgroundView,
-} from './rebuild/background/index.ts';
+} from './json-renderer/background/index.ts';
 import {
   optionalfeatureToDiscordEmbed,
   optionalfeatureToHtml,
@@ -63,7 +62,7 @@ import {
   optionalfeatureToText,
   resolveBrewOptionalfeatures,
   toOptionalfeatureView,
-} from './rebuild/optionalfeature/index.ts';
+} from './json-renderer/optionalfeature/index.ts';
 import {
   objectToDiscordEmbed,
   objectToHtml,
@@ -71,7 +70,7 @@ import {
   objectToText,
   resolveBrewObjects,
   toObjectView,
-} from './rebuild/object/index.ts';
+} from './json-renderer/object/index.ts';
 import {
   resolveBrewVehicles,
   toVehicleView,
@@ -79,7 +78,7 @@ import {
   vehicleToHtml,
   vehicleToMarkdown,
   vehicleToText,
-} from './rebuild/vehicle/index.ts';
+} from './json-renderer/vehicle/index.ts';
 import {
   resolveBrewTrapsHazards,
   toTrapHazardView,
@@ -88,7 +87,7 @@ import {
   trapHazardToMarkdown,
   trapHazardToText,
   type TrapHazardProp,
-} from './rebuild/traphazard/index.ts';
+} from './json-renderer/traphazard/index.ts';
 import {
   resolveBrewRewards,
   rewardToDiscordEmbed,
@@ -96,7 +95,7 @@ import {
   rewardToMarkdown,
   rewardToText,
   toRewardView,
-} from './rebuild/reward/index.ts';
+} from './json-renderer/reward/index.ts';
 import {
   languageToDiscordEmbed,
   languageToHtml,
@@ -104,7 +103,7 @@ import {
   languageToText,
   resolveBrewLanguages,
   toLanguageView,
-} from './rebuild/language/index.ts';
+} from './json-renderer/language/index.ts';
 import {
   resolveBrewTables,
   tableToDiscordEmbed,
@@ -113,7 +112,7 @@ import {
   tableToText,
   toTableView,
   type TableProp,
-} from './rebuild/table/index.ts';
+} from './json-renderer/table/index.ts';
 import {
   cultBoonToDiscordEmbed,
   cultBoonToHtml,
@@ -122,7 +121,7 @@ import {
   resolveBrewCultsBoons,
   toCultBoonView,
   type CultBoonProp,
-} from './rebuild/cultboon/index.ts';
+} from './json-renderer/cultboon/index.ts';
 import {
   charoptionToDiscordEmbed,
   charoptionToHtml,
@@ -130,7 +129,7 @@ import {
   charoptionToText,
   resolveBrewCharoptions,
   toCharoptionView,
-} from './rebuild/charoption/index.ts';
+} from './json-renderer/charoption/index.ts';
 import {
   deityToDiscordEmbed,
   deityToHtml,
@@ -138,7 +137,7 @@ import {
   deityToText,
   resolveBrewDeities,
   toDeityView,
-} from './rebuild/deity/index.ts';
+} from './json-renderer/deity/index.ts';
 import {
   actionToDiscordEmbed,
   actionToHtml,
@@ -146,7 +145,7 @@ import {
   actionToText,
   resolveBrewActions,
   toActionView,
-} from './rebuild/action/index.ts';
+} from './json-renderer/action/index.ts';
 import {
   conditionDiseaseToDiscordEmbed,
   conditionDiseaseToHtml,
@@ -155,7 +154,7 @@ import {
   resolveBrewConditionsDiseases,
   toConditionDiseaseView,
   type ConditionDiseaseProp,
-} from './rebuild/conditiondisease/index.ts';
+} from './json-renderer/conditiondisease/index.ts';
 import {
   raceToDiscordEmbed,
   raceToHtml,
@@ -165,7 +164,7 @@ import {
   subraceName,
   toRaceView,
   type ResolvedRace,
-} from './rebuild/race/index.ts';
+} from './json-renderer/race/index.ts';
 import {
   creatureToDiscordEmbed,
   creatureToHtml,
@@ -173,8 +172,8 @@ import {
   creatureToText,
   toCreatureView,
   type CreatureData,
-} from './rebuild/creature/index.ts';
-import { resolveBrewCreatures } from './rebuild/creature/resolve.ts';
+} from './json-renderer/creature/index.ts';
+import { resolveBrewCreatures } from './json-renderer/creature/resolve.ts';
 import {
   itemLookups,
   itemToDiscordEmbed,
@@ -185,8 +184,8 @@ import {
   toItemView,
   type BrewItemData,
   type ItemLookupData,
-} from './rebuild/item/index.ts';
-import { itemOnSite } from './rebuild/item/discord.ts';
+} from './json-renderer/item/index.ts';
+import { itemOnSite } from './json-renderer/item/discord.ts';
 import {
   classToDiscordEmbed,
   classToHtml,
@@ -200,25 +199,25 @@ import {
   toSubclassView,
   type ClassData,
   type SubclassData,
-} from './rebuild/class/index.ts';
+} from './json-renderer/class/index.ts';
 import {
   HASHES,
   resolveBrewClasses,
   type BrewClassFile,
-} from './rebuild/class/resolve.ts';
+} from './json-renderer/class/resolve.ts';
 
 export type { DiscordEmbed, Edition, ItemLookupData, SpellStyle };
 
 /** Upstream's display style: 'one' (2024, its default) or 'classic'. Every
- * rebuild type takes the same two. */
+ * type the renderer knows takes the same two. */
 export type PreviewStyle = SpellStyle;
 
-/** Every output for one entity, from 5etools-rebuild. */
+/** Every output for one entity, from the JSON renderer. */
 export interface RichPreview {
   /** The brew array it was rendered as ("spell", "magicvariant", …), or
-   * "entry" for a bare entry. */
+   * "entry" for the generic entries card. */
   type: string;
-  /** The card: our own markup, styled by rebuild/core/print/card.css and
+  /** The card: our own markup, styled by json-renderer/core/print/card.css and
    * its type's stylesheet. Its
    * references link to site paths relative to the site's root
    * ("spells.html#fireball_xphb"), for the caller to open. */
@@ -379,7 +378,7 @@ const feature =
     return entryOutputs(entry as Entry, style);
   };
 
-/** Each type the rebuild renders, by brew array. */
+/** Each type the renderer knows, by brew array. */
 const BUILDERS: Record<string, (e: Rec, ctx: Ctx) => Outputs | null> = {
   spell: (e, { style, edition }) =>
     outputs(toSpellView(e as unknown as SpellData, { style, edition }), {
@@ -476,6 +475,8 @@ const BUILDERS: Record<string, (e: Rec, ctx: Ctx) => Outputs | null> = {
   item: (e, ctx) => item(e, 'item', ctx),
   baseitem: (e, ctx) => item(e, 'baseitem', ctx),
   magicvariant: (e, ctx) => item(e, 'magicvariant', ctx),
+  // Older brew files' name for magicvariant.
+  variant: (e, ctx) => item(e, 'magicvariant', ctx),
   itemGroup: (e, ctx) => item(e, 'itemGroup', ctx),
 
   // Features come from the same file; a class's own features named from
@@ -682,13 +683,13 @@ function raceOutputs(rec: ResolvedRace, style: PreviewStyle): Outputs {
   });
 }
 
-/** Brew arrays 5etools-rebuild can render. */
+/** Brew arrays the renderer has a card for. */
 export const RICH_TYPES: ReadonlySet<string> = new Set(Object.keys(BUILDERS));
 
 /**
- * The rebuild's outputs for `entity` from brew array `type`, or null when
- * it doesn't render that array (or the entity is too broken to read), so
- * the caller falls back.
+ * The renderer's outputs for `entity` from brew array `type`, or null when
+ * it has no card for that array (or the entity is too broken to read).
+ * entityPreview falls back for you.
  */
 export function richPreview(
   type: string,
@@ -712,9 +713,31 @@ export function richPreview(
 }
 
 /**
- * The rebuild's outputs for a bare entry (the Parser's entry mode, no
- * record around it), or null when it can't read it, so the caller falls
- * back. `type` is "entry".
+ * Every output for `entity`: its type's card, else its name and entries on
+ * the generic entries card, as the site shows a type it has no page for.
+ * Null only when `entity` isn't an object or can't be read at all.
+ */
+export function entityPreview(
+  type: string,
+  entity: unknown,
+  options: PreviewOptions = {},
+): RichPreview | null {
+  const rich = richPreview(type, entity, options);
+  if (rich || !entity || typeof entity !== 'object') return rich;
+  const e = entity as Rec;
+  return entryPreview(
+    {
+      type: 'entries',
+      name: typeof e.name === 'string' ? e.name : type,
+      entries: Array.isArray(e.entries) ? e.entries : [],
+    },
+    options,
+  );
+}
+
+/**
+ * The renderer's outputs for a bare entry (the Parser's entry mode, no
+ * record around it), or null when it can't read it. `type` is "entry".
  */
 export function entryPreview(
   entry: unknown,

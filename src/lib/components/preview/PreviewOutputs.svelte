@@ -1,32 +1,32 @@
 <!--
-  PreviewOutputs — one rebuild preview (engine/preview.ts) as the site,
+  PreviewOutputs — one entity's preview (engine/preview.ts) as the site,
   Obsidian, Discord or a plain-text paste would show it, with the output and
   style switches and a Copy button for whichever is showing. Every preview of
-  something the rebuild renders goes through here, so they all switch alike;
+  an entity or entry goes through here, so they all switch alike;
   the chosen output and style are shared (state/preview-prefs.svelte.ts).
 
   The caller builds `rich` with the current style, so the switch takes
   effect.
 -->
 <script lang="ts">
-  // The rebuild's card look: shared first, then each type's own.
-  import '../../engine/rebuild/core/print/card.css';
-  import '../../engine/rebuild/spell/spell.css';
-  import '../../engine/rebuild/item/item.css';
-  import '../../engine/rebuild/creature/creature.css';
-  import '../../engine/rebuild/class/class.css';
-  import '../../engine/rebuild/race/race.css';
-  import '../../engine/rebuild/optionalfeature/optionalfeature.css';
-  import '../../engine/rebuild/conditiondisease/conditiondisease.css';
-  import '../../engine/rebuild/action/action.css';
-  import '../../engine/rebuild/deity/deity.css';
-  import '../../engine/rebuild/object/object.css';
-  import '../../engine/rebuild/vehicle/vehicle.css';
-  import '../../engine/rebuild/traphazard/traphazard.css';
-  import '../../engine/rebuild/reward/reward.css';
-  import '../../engine/rebuild/language/language.css';
-  import '../../engine/rebuild/table/table.css';
-  import '../../engine/rebuild/object/object.css';
+  // The JSON renderer's card look: shared first, then each type's own.
+  import '../../engine/json-renderer/core/print/card.css';
+  import '../../engine/json-renderer/spell/spell.css';
+  import '../../engine/json-renderer/item/item.css';
+  import '../../engine/json-renderer/creature/creature.css';
+  import '../../engine/json-renderer/class/class.css';
+  import '../../engine/json-renderer/race/race.css';
+  import '../../engine/json-renderer/optionalfeature/optionalfeature.css';
+  import '../../engine/json-renderer/conditiondisease/conditiondisease.css';
+  import '../../engine/json-renderer/action/action.css';
+  import '../../engine/json-renderer/deity/deity.css';
+  import '../../engine/json-renderer/object/object.css';
+  import '../../engine/json-renderer/vehicle/vehicle.css';
+  import '../../engine/json-renderer/traphazard/traphazard.css';
+  import '../../engine/json-renderer/reward/reward.css';
+  import '../../engine/json-renderer/language/language.css';
+  import '../../engine/json-renderer/table/table.css';
+  import '../../engine/json-renderer/object/object.css';
   import type { Attachment } from 'svelte/attachments';
   import type { RichPreview } from '#lib/engine/preview.ts';
   import { copyRich, copyText } from '#lib/clipboard.ts';
@@ -219,7 +219,7 @@
   }
 
   /* ── Preview Outputs - Card ────────────────────────────────────────────── */
-  /* The rebuild's card stylesheets draw the card; these pick its fonts and
+  /* The renderer's card stylesheets draw the card; these pick its fonts and
      colors. */
   .preview-outputs-card {
     --card-font-name: var(--font-display);

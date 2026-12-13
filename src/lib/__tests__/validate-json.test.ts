@@ -1,11 +1,10 @@
-/** Tests for shared JSON validator and client-side preview helpers. */
+/** Tests for the shared JSON validator helpers. */
 import { describe, it, expect } from 'vitest';
 import type { EntitySchema } from '../engine/audit';
 import {
   buildValidationResult,
   validationSummaryText,
   sampleValidatorJson,
-  renderEntityPreview,
 } from '../validate-json.ts';
 
 const featSchema = {
@@ -69,77 +68,5 @@ describe('sampleValidatorJson', () => {
     const json = sampleValidatorJson(featSchema);
     expect(json.split('\n').length).toBeGreaterThan(1);
     expect(JSON.parse(json)).toBeTypeOf('object');
-  });
-});
-
-describe('renderEntityPreview', () => {
-  it('renders a standard entity to display HTML client-side', () => {
-    const html = renderEntityPreview('feat', {
-      name: 'Keen Mind',
-      source: 'HB',
-      entries: ['You always know which way is north.'],
-    });
-    expect(html).toContain('Keen Mind');
-    expect(html).toContain('which way is north');
-  });
-
-  it("renders a spell as 5etools-rebuild's card", () => {
-    const html = renderEntityPreview('spell', {
-      name: 'Zap',
-      source: 'HB',
-      level: 1,
-      school: 'V',
-      time: [{ number: 1, unit: 'action' }],
-      range: { type: 'point', distance: { type: 'feet', amount: 60 } },
-      components: { v: true },
-      duration: [{ type: 'instant' }],
-      entries: ['Deal {@damage 1d6} lightning damage.'],
-    });
-    expect(html).toContain('class="spell spell-card"');
-    expect(html).toContain('Level 1 Evocation');
-    expect(html).toContain('data-roll="1d6"');
-  });
-
-  it("renders a magicvariant as 5etools-rebuild's item card without mutating input", () => {
-    const variant = {
-      name: 'Frost Weapon',
-      entries: ['Deals extra cold damage.'],
-      inherits: {
-        source: 'HB',
-        rarity: 'rare',
-      },
-    };
-    const html = renderEntityPreview('magicvariant', variant);
-    expect(html).toContain('class="item item-card"');
-    expect(html).toContain('Rare');
-    expect(html).toContain('extra cold damage');
-    expect('rarity' in variant).toBe(false);
-  });
-
-  it('picks the renderer by brew array, not entity type', () => {
-    // entityTypeFor files class features under "feat"; they aren't feats.
-    const html = renderEntityPreview('classFeature', {
-      name: 'Spark',
-      source: 'HB',
-      className: 'Zapper',
-      classSource: 'HB',
-      level: 1,
-      entries: ['You spark.'],
-    });
-    expect(html).not.toContain('feat-card');
-    expect(html).toContain('You spark.');
-  });
-
-  it('normalizes magicvariant inherits for the old sheet', () => {
-    const variant = {
-      name: 'Frost Weapon',
-      entries: ['Deals extra cold damage.'],
-      inherits: { source: 'HB', rarity: 'rare' },
-    };
-    // Not a brew array the rebuild renders, so engine/render's sheet.
-    const html = renderEntityPreview('variant', variant, 'item');
-    expect(html).toContain('rarity-rare');
-    expect(html).toContain('<em>HB</em>');
-    expect('rarity' in variant).toBe(false);
   });
 });

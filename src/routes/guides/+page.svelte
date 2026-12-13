@@ -7,7 +7,7 @@
   Centre: the Overview, or the selected document rendered with `marked`. The "Validate JSON"
   drawer is a paste-to-check tool (JsonValidatorPanel): it parses input, validates
   each entity against the live schema (engine.validateEntity), and shows a converted
-  preview (engine.translateEntity). It only applies to conversion guides, so it's
+  preview (engine/preview). It only applies to conversion guides, so it's
   hidden for Documentation. The engine is pure, so it all runs client-side — lib/api
   only supplies guide text + schema.
 -->
