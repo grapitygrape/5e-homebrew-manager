@@ -12,4 +12,5 @@
  * adding a renderer touches only this file.
  */
 export { formatValue } from './money.ts';
+export { ITEM_TYPE_LABELS, itemTypeLabel } from './item-type.ts';
 export { schoolName } from '../json-renderer/spell/format.ts';

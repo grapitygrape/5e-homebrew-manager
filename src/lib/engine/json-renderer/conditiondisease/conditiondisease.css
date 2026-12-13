@@ -4,9 +4,9 @@
  * disease or status card prints, over the shared look in
  * src/core/print/card.css (load that first): its type line.
  *
- * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ * In @layer json-renderer with the shared sheet, so any rule the host writes wins.
  */
-@layer rebuild {
+@layer json-renderer {
   :where(.conditiondisease-card) {
     /* ── Condition/disease - Header ──────────────────────────────────────── */
     .conditiondisease-type {

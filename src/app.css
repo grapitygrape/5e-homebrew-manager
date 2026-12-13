@@ -362,24 +362,6 @@ html.sidebar-collapsed .nav-item span {
   }
 }
 
-/* Broken-enricher highlights in rendered previews (emitted by engine/render/tags.ts
-   withTagIssues - real output, wrapped; hover title carries the reason). */
-.tag-issue {
-  border-radius: 0.25rem;
-  text-underline-offset: 0.25rem;
-  cursor: help;
-}
-
-.tag-issue-error {
-  background: hsl(2 70% 56% / 0.18);
-  text-decoration: underline wavy var(--danger);
-}
-
-.tag-issue-warning {
-  background: hsl(38 80% 56% / 0.16);
-  text-decoration: underline wavy var(--warn);
-}
-
 /* ── Icons - Free Fallback ───────────────────────────────────────────────── */
 /* Font Awesome Free has no glyph for these Pro names. Until the site's Pro
    icons load (lib/site-icons), each shows its nearest Free icon. */
