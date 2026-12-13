@@ -43,8 +43,6 @@ export {
   itemCell,
   isTaggable,
   chapterId,
-  ITEM_TYPE_LABELS,
-  itemTypeLabel,
 } from './shop-book.ts';
 export type {
   ShopBookChapter,

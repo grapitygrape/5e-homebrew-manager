@@ -7,11 +7,11 @@
  * footer. Each type's own stylesheet (src/<type>/<type>.css) adds what only
  * that type prints. The look follows the printed books, as 5etools does.
  *
- * Everything sits in @layer rebuild, so any rule the host page writes wins.
+ * Everything sits in @layer json-renderer, so any rule the host page writes wins.
  * The host sets fonts, sizes and colors with --card-* properties, on the
  * card or anywhere above it; unset ones fall back to the page's own.
  */
-@layer rebuild {
+@layer json-renderer {
   :where(
     .spell-card,
     .feat-card,

@@ -5,9 +5,9 @@
  * lines, the core traits panel, the class table, and each feature's title
  * over a rule with its source at the end, as the site's class page has them.
  *
- * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ * In @layer json-renderer with the shared sheet, so any rule the host writes wins.
  */
-@layer rebuild {
+@layer json-renderer {
   :where(.class-card, .subclass-card) {
     /* ── Class - Header ──────────────────────────────────────────────────── */
     :is(.class-subtitle, .class-authors, .subclass-class) {
