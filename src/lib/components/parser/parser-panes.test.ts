@@ -299,7 +299,7 @@ describe('ObjectPreviewPane', () => {
     const body = render(ObjectPreviewPane, { props: { ctl } }).body;
     expect(body).toContain('class="spell spell-card"');
     expect(body).toContain('data-name="Alpha Bolt"');
-    for (const tab of ['Card', 'Markdown', 'Discord', 'Text', '2024', '2014'])
+    for (const tab of ['Card', 'Markdown', 'Discord', 'Text', '24', '14'])
       expect(body).toMatch(new RegExp(`>${tab}</button`));
   });
 
@@ -324,7 +324,7 @@ describe('PreviewPane', () => {
     };
     const body = render(PreviewPane, { props: { ctl } }).body;
     expect(body).toContain('class="entries-card"');
-    for (const tab of ['Card', 'Markdown', 'Discord', 'Text', '2024', '2014'])
+    for (const tab of ['Card', 'Markdown', 'Discord', 'Text', '24', '14'])
       expect(body).toMatch(new RegExp(`>${tab}</button`));
   });
 });

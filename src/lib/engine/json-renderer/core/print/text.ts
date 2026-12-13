@@ -87,6 +87,9 @@ function block(b: Block, opts: TextOptions): string {
       return inlineText(b.children);
 
     case 'section': {
+      // A flowchart's blocks, an arrow line between each two.
+      if (b.variant === 'flowchart')
+        return b.children.map((c) => textBlocks([c], opts)).join('\n↓\n');
       if (b.titleStyle === 'inline' && b.title)
         return leadIn(inlineText(b.title), b.children, opts);
       const title = [

@@ -204,6 +204,9 @@ function block(b: Block, o: MarkdownOptions, level: number): string {
       return escapeLineStart(mdInline(b.children, o));
 
     case 'section': {
+      // A flowchart's blocks, an arrow line between each two.
+      if (b.variant === 'flowchart')
+        return b.children.map((c) => mdBlocks([c], o, level)).join('\n\n↓\n\n');
       if (b.titleStyle === 'inline' && b.title)
         return leadIn(`**${mdInline(b.title, o)}**`, b.children, o, level);
       const cite = b.cite ? ` ${mdInline([b.cite], o)}` : '';
@@ -214,7 +217,8 @@ function block(b: Block, o: MarkdownOptions, level: number): string {
         : cite.trim();
       const content = mdBlocks(b.children, o, level + 1);
       const out = [title, content].filter(Boolean).join('\n\n');
-      // Insets, read-aloud text and papers stand apart as quotes.
+      // Insets, read-aloud text, papers, flow blocks and homebrew notices
+      // stand apart as quotes.
       return b.variant === 'entries' ? out : quoteLines(out);
     }
 
