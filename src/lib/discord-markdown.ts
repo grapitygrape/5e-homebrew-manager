@@ -3,7 +3,7 @@
  * preview. Not CommonMark: Discord reads `__x__` as underline, has no tables
  * or headings in embeds, and keeps single line breaks.
  *
- * Covers what 5etools-rebuild's Discord flavor writes: **bold**, *italic*,
+ * Covers what the JSON renderer's Discord flavor writes: **bold**, *italic*,
  * __underline__, ~~strike~~, `code`, [links](https://…), "- " and "1. "
  * lists, "> " quotes and backslash escapes. Everything is escaped first, so
  * the result is safe to {@html}.

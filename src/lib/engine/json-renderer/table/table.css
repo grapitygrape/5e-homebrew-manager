@@ -1,0 +1,17 @@
+/* Generated copy, edits will be replaced. */
+/*
+ * src/table/table.css — what only a table card prints, over the shared
+ * look in src/core/print/card.css (load that first): the note under the
+ * table. Classes are `tablerecord-*`, not `table-*`, which host CSS often
+ * styles.
+ *
+ * In @layer json-renderer with the shared sheet, so any rule the host writes wins.
+ */
+@layer json-renderer {
+  :where(.tablerecord-card) {
+    /* ── Table - Note ────────────────────────────────────────────────────── */
+    .tablerecord-note {
+      color: var(--_card-muted);
+    }
+  }
+}

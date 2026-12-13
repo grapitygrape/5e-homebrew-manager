@@ -35,22 +35,29 @@ routes/ (Svelte 5 UI) -> lib/api/ (Tauri or HTTP) -> lib/services/ -> lib/data/ 
 - **`src/lib/engine/`** — pure, total functions (no `fs`, no DOM, no `fetch`).
   Organized by domain: `audit/` (schema introspection, validation, guide
   coverage, content links, collisions, submission lint, generated enums),
-  `merge/` (`_copy`/`_mod` copy-applier, merge pipeline), `render/` (`{@tag}`
-  enricher, entry renderer, entity sheets), `blocklist/`, `supersession/`,
+  `merge/` (`_copy`/`_mod` copy-applier, merge pipeline), `format/` (display
+  helpers, see below), `blocklist/`, `supersession/`,
   `foundry/` (wire types, candidates, report, replacements), `deploy-modules/`,
   and `item-prices.ts`. Relative imports keep their `.ts` extension so the
   engine runs directly under Node's type-stripping (`scripts/`) as well as Vite
   and Vitest.
-- **`src/lib/engine/rebuild/`** — a synced copy of 5etools-rebuild's `src/`
-  (its renderers: one entity as an HTML card, Obsidian or Discord Markdown, a
-  Discord embed and plain text, worded as upstream words it). Never edit it:
-  change 5etools-rebuild, then `npm run rebuild:sync`. `SYNCED.json` records a
-  hash of every file and `npm run rebuild:check` (in `verify`) fails on hand
-  edits. It's a copy rather than a package because Node won't strip types
-  under `node_modules`. `engine/preview.ts` is the one seam that uses it:
-  spells get its outputs, other types `render/`'s sheet, and
-  `components/preview/EntityPreview.svelte` shows them (Builder Preview tab,
-  Guides and Schema Reference).
+- **`src/lib/engine/json-renderer/`** — a synced copy of the JSON renderer,
+  which draws 5etools JSON as an HTML card, Obsidian or Discord Markdown, a
+  Discord embed and plain text, worded as upstream words it. Never edit it:
+  change its source, then `npm run renderer:sync` (the path is in
+  `package.json`). `SYNCED.json` records a hash of every file and
+  `npm run renderer:check` (in `verify`) fails on hand edits. It's a copy
+  rather than a package because Node won't strip types under `node_modules`.
+  `engine/preview.ts` is the one seam that uses it: a type the renderer has a
+  card for gets that card, anything else its name and entries on the generic
+  entries card. `components/preview/EntityPreview.svelte` and the Parser's
+  `PreviewPane.svelte` show them.
+- **`src/lib/engine/format/`** — display helpers shared by the UI and
+  exports, whichever renderer drew the card. A helper that follows the site's
+  wording lives in the renderer and is re-exported here; one that's the
+  manager's own (list prices) is a file here; one only a renderer needs stays
+  inside it. Import from `engine/format/` (or the engine barrel), never from a
+  renderer's internals, so adding a renderer touches one file.
 - **`src/lib/data/`** — I/O seam (`DataSource` / `FsDataSource`) and config
   types/loaders (`config.ts`). Reads local folders or `https://` URLs.
 - **`src/lib/services/`** — orchestration layer combining `DataSource` and

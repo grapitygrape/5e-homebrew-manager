@@ -146,6 +146,7 @@
     >
       Dry run
     </Button>
+    <RunLog {page} place="dry-run" />
   </RowCard>
 
   <RowCard>
@@ -164,6 +165,7 @@
     >
       Apply
     </Button>
+    <RunLog {page} place="local" />
   </RowCard>
 
   {#if foundryEnabled.on}
@@ -279,6 +281,7 @@
           {page.armed === `script:${script.id}` ? 'Click again to run' : 'Run'}
         </Button>
       </div>
+      <RunLog {page} place={`script:${script.id}`} />
     </RowCard>
   {/each}
 
@@ -355,7 +358,6 @@
       </div>
     </Panel>
   {/if}
-  <RunLog {page} place="options" />
 </section>
 
 <style>

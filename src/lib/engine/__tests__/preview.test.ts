@@ -1,6 +1,6 @@
-/** Tests for engine/preview.ts — which entities get 5etools-rebuild's outputs. */
+/** Tests for engine/preview.ts — which entities get which of the JSON renderer's outputs. */
 import { describe, it, expect } from 'vitest';
-import { entryPreview, richPreview } from '../preview.ts';
+import { entityPreview, entryPreview, richPreview } from '../preview.ts';
 
 const zap = {
   name: 'Zap',
@@ -49,8 +49,8 @@ describe('richPreview', () => {
     );
   });
 
-  it('leaves other types and unreadable entities to the old sheet', () => {
-    expect(richPreview('deity', { name: 'Zeus', source: 'HB' })).toBeNull();
+  it('gives null for types without a card and unreadable entities', () => {
+    expect(richPreview('psionic', { name: 'Mind Thrust', source: 'HB' })).toBeNull();
     expect(richPreview('spell', { name: 'No source' })).toBeNull();
     expect(richPreview('spell', null)).toBeNull();
   });
@@ -221,6 +221,47 @@ describe('richPreview, types past spells', () => {
   });
 });
 
+describe('richPreview, class and subclass features', () => {
+  it('prints a feature alone, its refs filled in from the file', () => {
+    const surge = {
+      name: 'Surge',
+      source: 'HB',
+      className: 'Zapper',
+      classSource: 'HB',
+      level: 2,
+      entries: [
+        'Choose one:',
+        { type: 'refOptionalfeature', optionalfeature: 'Jolt|HB' },
+      ],
+    };
+    const doc = {
+      ...zapper,
+      classFeature: [...zapper.classFeature, surge],
+      optionalfeature: [
+        {
+          name: 'Jolt',
+          source: 'HB',
+          featureType: ['ZAP'],
+          entries: ['A small shock.'],
+        },
+      ],
+    };
+    const p = richPreview('classFeature', surge, { doc });
+    expect(p?.html).toMatch(/^<div class="entries-card">/);
+    expect(p?.markdown).toMatch(/^### Surge/);
+    expect(p?.text).toContain('A small shock.');
+    expect(p?.embed.title).toBe('Surge');
+  });
+
+  it('prints a subclass feature', () => {
+    const p = richPreview('subclassFeature', zapper.subclassFeature[0], {
+      doc: zapper,
+    });
+    expect(p?.embed.title).toBe('Storm Call');
+    expect(p?.text).toContain('Thunder answers.');
+  });
+});
+
 describe('entryPreview', () => {
   it('prints a bare entry every way an entity prints', () => {
     // Alert (XPHB), its first benefit.
@@ -240,5 +281,70 @@ describe('entryPreview', () => {
   it('gives null for nothing to print', () => {
     expect(entryPreview(null)).toBeNull();
     expect(entryPreview(3)).toBeNull();
+  });
+});
+
+describe('entityPreview', () => {
+  it("shows a type without a card as its name and entries", () => {
+    const p = entityPreview('psionic', {
+      name: 'Mind Thrust',
+      source: 'HB',
+      type: 'T',
+      entries: ['You thrust a spike of {@b psychic} force.'],
+    });
+    expect(p?.type).toBe('entry');
+    expect(p?.html).toContain('Mind Thrust');
+    expect(p?.html).toContain('<strong>psychic</strong>');
+    expect(p?.text).toMatch(/^Mind Thrust\n/);
+  });
+
+  it("reads an older file's variant array as magic variants", () => {
+    const p = entityPreview('variant', {
+      name: 'Frost Weapon',
+      entries: ['Deals extra cold damage.'],
+      inherits: { source: 'HB', rarity: 'rare' },
+    });
+    expect(p?.type).toBe('variant');
+    expect(p?.html).toContain('class="item item-card"');
+  });
+
+  it('gives null for nothing to show', () => {
+    expect(entityPreview('spell', null)).toBeNull();
+  });
+});
+
+describe('richPreview, reactive input', () => {
+  // As Svelte's $state hands the Parser's objects over: proxies all the way
+  // down, which structuredClone (and so the resolvers) can't copy.
+  const deepProxy = <T>(v: T): T =>
+    v && typeof v === 'object'
+      ? (new Proxy(
+          Array.isArray(v)
+            ? v.map(deepProxy)
+            : Object.fromEntries(
+                Object.entries(v).map(([k, x]) => [k, deepProxy(x)]),
+              ),
+          {},
+        ) as T)
+      : v;
+
+  it('renders a proxied entity and file, not only spells', () => {
+    // Aereni Expertise (Exploring Thornreach 2024), cut down.
+    const feat = {
+      name: 'Aereni Expertise',
+      source: 'ExploringThornreach24',
+      category: 'O',
+      entries: [
+        { type: 'entries', name: 'Expertise', entries: ['Choose one skill.'] },
+      ],
+    };
+    expect(richPreview('feat', deepProxy(feat))?.html).toContain('feat-card');
+    const doc = deepProxy({
+      ...zapper,
+      class: zapper.class.map((c) => ({ ...c })),
+    });
+    expect(richPreview('class', doc.class[0], { doc })?.html).toContain(
+      'class-card',
+    );
   });
 });

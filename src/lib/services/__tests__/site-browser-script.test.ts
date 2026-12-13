@@ -678,7 +678,10 @@ describe('the pinned list button', () => {
     const reload = new FakeElement('button');
     reload.title = 'Reload Pinned List';
     group.append(new FakeElement('button'), reload);
-    row.append(group);
+    // The site's overflow menu, its own group after the save buttons.
+    const menu = new FakeElement('div');
+    menu.append(new FakeElement('button'));
+    row.append(group, menu);
     page.body.append(row);
 
     const contextMenuOn: string[] = [];
@@ -703,15 +706,15 @@ describe('the pinned list button', () => {
       page.body.append(pinned);
     }
     page.documentStub.dispatchEvent(new Event('DOMContentLoaded'));
-    return { page, row, group, contextMenuOn, sendFromMenu, clearFromMenu };
+    return { page, row, group, menu, contextMenuOn, sendFromMenu, clearFromMenu };
   };
   const actions = (group: FakeElement) => group.nextElementSibling as FakeElement;
   const added = (group: FakeElement) => actions(group).children[0];
-  const clearButton = (group: FakeElement) => actions(group).children[1];
+  const clearButton = (group: FakeElement) => group.parent!.children.at(-1)!.children[0];
 
   it('sits right after the toolbar group, not inside it', async () => {
     const { row, group } = await toolbar();
-    expect(row.children).toHaveLength(2);
+    expect(row.children).toHaveLength(4);
     expect(row.children[1]).toBe(actions(group));
     expect(group.children).toHaveLength(2);
     expect(added(group).tag).toBe('button');
@@ -724,9 +727,11 @@ describe('the pinned list button', () => {
     expect(added(group).children[0].className).toContain('glyphicon-send');
   });
 
-  it('has a clear button to the right of send', async () => {
-    const { group } = await toolbar();
-    expect(actions(group).children).toHaveLength(2);
+  it('puts clear last, in its own group after the overflow menu', async () => {
+    const { row, group, menu } = await toolbar();
+    expect(actions(group).children).toHaveLength(1);
+    expect(row.children.at(-2)).toBe(menu);
+    expect(row.children.at(-1)!.className).toContain('hm-list-close');
     expect(clearButton(group).title).toMatch(/clear/i);
   });
 
@@ -753,11 +758,20 @@ describe('the pinned list button', () => {
     expect(clearButton(group).disabled).toBe(true);
   });
 
+  // The shell's instant tooltips lift a hovered title off and react when it's written back,
+  // which changes the page; rewriting it on every change looped forever and froze the page.
+  it('leaves clear’s title alone while a tooltip has lifted it off', async () => {
+    const { page, group } = await toolbar();
+    clearButton(group).title = '';
+    page.mutated();
+    expect(clearButton(group).title).toBe('');
+  });
+
   it('is added once, however often the page changes', async () => {
     const { page, row } = await toolbar();
     page.mutated();
     page.mutated();
-    expect(row.children).toHaveLength(2);
+    expect(row.children).toHaveLength(4);
   });
 
   it('appears when the site builds its toolbar later', async () => {

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBlocklistBridge, toRule } from '../blocklist.js';
+import { createDomHooks } from '../dom-hooks.js';
+import { switchPinnedList } from '../pinned-lists.js';
 import { fold, loadOpenGroups, matches, OPEN_GROUPS_KEY, saveOpenGroups } from '../picker.js';
 import {
   listTakes,
@@ -305,5 +307,111 @@ describe('site-browser picker helpers', () => {
 
     store.set(OPEN_GROUPS_KEY, '{not-json');
     expect([...loadOpenGroups()]).toEqual([]);
+  });
+});
+
+describe('site-browser pinned list close button', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const setup = (active: { name: string | null; manager_isSaved: boolean }) => {
+    const pGetUserBoolean = vi.fn().mockResolvedValue(false);
+    vi.stubGlobal('InputUiUtil', { pGetUserBoolean });
+    vi.stubGlobal('document', { querySelectorAll: () => [] });
+    const pHandleClick_new = vi.fn().mockResolvedValue(undefined);
+    const save = { entity: active };
+    const listPage = {
+      _sublistManager: {
+        pHandleClick_new,
+        _saveManager: {
+          isActiveListSaved: () => save.entity.manager_isSaved,
+          _getActiveSave: () => save,
+        },
+      },
+    };
+    const hooks = createDomHooks({ state: { listPage }, onOpenShopPicker: vi.fn(), onOpenListPicker: vi.fn() });
+    return { hooks, pGetUserBoolean, pHandleClick_new };
+  };
+
+  it('closes a loaded saved list instead of emptying it', async () => {
+    const { hooks, pGetUserBoolean, pHandleClick_new } = setup({
+      name: 'Bard List',
+      manager_isSaved: true,
+    });
+    await hooks.clearPinnedList({});
+    expect(pHandleClick_new).toHaveBeenCalledOnce();
+    expect(pGetUserBoolean).not.toHaveBeenCalled();
+  });
+
+  it('still clears a list that was never saved', async () => {
+    const { hooks, pGetUserBoolean, pHandleClick_new } = setup({
+      name: 'Bard List',
+      manager_isSaved: false,
+    });
+    await hooks.clearPinnedList({});
+    expect(pGetUserBoolean).toHaveBeenCalledOnce();
+    expect(pHandleClick_new).not.toHaveBeenCalled();
+  });
+});
+
+describe('site-browser pinned list picker', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** A page whose open list is "Bard List", with `dirty` unsaved changes, and a saved "Quick Spells". */
+  const page = ({ dirty, confirm }: { dirty: boolean; confirm: boolean }) => {
+    const pGetUserBoolean = vi.fn().mockResolvedValue(confirm);
+    vi.stubGlobal('InputUiUtil', { pGetUserBoolean });
+    vi.stubGlobal('ListUtil', { getWithoutManagerState: (e: object) => e });
+    vi.stubGlobal('MiscUtil', { copyFast: (e: object) => structuredClone(e) });
+    const bard = { id: 'a', entity: { name: 'Bard List', manager_isSaved: true, items: [{ h: 'x' }] } };
+    const quick = { id: 'b', entity: { name: 'Quick Spells', manager_isSaved: true, items: [] } };
+    const saveManager = {
+      _state: { activeId: 'a', saves: [bard, quick] as { id: string; entity: Record<string, unknown> }[] },
+      _getActiveSave: () => saveManager._state.saves.find((s) => s.id === saveManager._state.activeId),
+      _isWarnUnsavedChanges: () => dirty,
+      _isWarnNeverSaved: () => false,
+      _doNew: () => {
+        saveManager._state.saves.push({ id: 'c', entity: { name: null, manager_isSaved: false } });
+        saveManager._state.activeId = 'c';
+      },
+    };
+    const sublistManager = {
+      _saveManager: saveManager,
+      pGetExportableSublist: vi.fn().mockResolvedValue({}),
+      pDoLoadExportedSublist: vi.fn().mockResolvedValue(undefined),
+      pDoSublistRemoveAll: vi.fn().mockResolvedValue(undefined),
+      pHandleClick_save: vi.fn().mockResolvedValue(true),
+    };
+    return { saveManager, sublistManager, pGetUserBoolean };
+  };
+
+  it('asks before dropping unsaved changes, and stays put when told no', async () => {
+    const { saveManager, sublistManager, pGetUserBoolean } = page({ dirty: true, confirm: false });
+    await switchPinnedList(sublistManager, { id: 'b' });
+    expect(pGetUserBoolean).toHaveBeenCalledOnce();
+    expect(saveManager._state.activeId).toBe('a');
+    expect(sublistManager.pDoLoadExportedSublist).not.toHaveBeenCalled();
+  });
+
+  it('opens the chosen saved list', async () => {
+    const { saveManager, sublistManager, pGetUserBoolean } = page({ dirty: false, confirm: true });
+    await switchPinnedList(sublistManager, { id: 'b' });
+    expect(pGetUserBoolean).not.toHaveBeenCalled();
+    expect(saveManager._state.activeId).toBe('b');
+    expect(sublistManager.pDoLoadExportedSublist).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Quick Spells' }),
+    );
+  });
+
+  it('starts a new list by the typed name and saves it, leaving the old one as saved', async () => {
+    const { saveManager, sublistManager } = page({ dirty: false, confirm: true });
+    await switchPinnedList(sublistManager, { name: 'Wizard List' });
+    expect(saveManager._getActiveSave()!.entity.name).toBe('Wizard List');
+    expect(sublistManager.pDoSublistRemoveAll).toHaveBeenCalledOnce();
+    expect(sublistManager.pHandleClick_save).toHaveBeenCalledOnce();
+    expect(saveManager._state.saves[0].entity.items).toEqual([{ h: 'x' }]);
   });
 });

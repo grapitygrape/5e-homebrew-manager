@@ -16,7 +16,7 @@
 export * from './types.ts';
 export { LINK_TAGS, splitLinkTag } from './tag-registry.ts';
 export type { LinkTagDef, LinkTagParts } from './tag-registry.ts';
-export * from './render/index.ts';
+export * from './format/index.ts';
 export * from './merge/index.ts';
 export * from './audit/index.ts';
 export {
@@ -43,8 +43,6 @@ export {
   itemCell,
   isTaggable,
   chapterId,
-  ITEM_TYPE_LABELS,
-  itemTypeLabel,
 } from './shop-book.ts';
 export type {
   ShopBookChapter,

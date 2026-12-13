@@ -1,7 +1,7 @@
 <!--
   JsonValidatorPanel — paste-to-validate + live converted preview panel shared
   by /guides and /reference. Runs purely client-side via engine.validateEntity
-  and engine/preview (spells from 5etools-rebuild, the rest engine.translateEntity).
+  and engine/preview (the JSON renderer's outputs).
 -->
 <script lang="ts">
   import type { EntitySchema } from '#lib/engine/audit/index.ts';
@@ -93,7 +93,6 @@
       {#if result.kind === 'done' && schema && result.first}
         <EntityPreview
           type={schema.arrayProp ?? schema.entityType}
-          entityType={schema.entityType}
           entity={result.first}
         />
       {:else}<EmptyState>

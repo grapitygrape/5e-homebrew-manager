@@ -1,0 +1,31 @@
+/* Generated copy, edits will be replaced. */
+/*
+ * src/recipe/recipe.css — what only a recipe card prints, over the shared
+ * look in src/core/print/card.css (load that first): the sidebar beside
+ * the instructions.
+ *
+ * In @layer json-renderer with the shared sheet, so any rule the host writes wins.
+ */
+@layer json-renderer {
+  :where(.recipe-card) {
+    /* ── Recipe - Layout ─────────────────────────────────────────────────── */
+    .recipe-body {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1em;
+    }
+
+    .recipe-sidebar {
+      flex: 1 1 15em;
+    }
+
+    .recipe-instructions {
+      flex: 2 1 20em;
+    }
+
+    /* ── Recipe - Sidebar ────────────────────────────────────────────────── */
+    .recipe-lines p {
+      margin-block: 0.1em;
+    }
+  }
+}

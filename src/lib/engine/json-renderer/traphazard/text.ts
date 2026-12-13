@@ -1,0 +1,36 @@
+// Generated copy, edits will be replaced.
+/**
+ * src/traphazard/text.ts — a trap or hazard as plain
+ * text, and the clipboard pair.
+ */
+import { inlineText, type RenderOptions } from '../core/doc.ts';
+import { textBlocks } from '../core/print/text.ts';
+import { toTrapHazardDoc } from './doc.ts';
+import { trapHazardToHtml } from './html.ts';
+import type { TrapHazardView } from './view.ts';
+
+export function trapHazardToText(view: TrapHazardView): string {
+  const doc = toTrapHazardDoc(view);
+  const head = [doc.name, inlineText(doc.type)].filter(Boolean);
+  const foot = [
+    doc.sourceNotes.length
+      ? `${doc.sourceNotes.map(inlineText).join('. ')}.`
+      : '',
+    doc.sourceLine,
+  ].filter(Boolean);
+  return [head.join('\n'), textBlocks(doc.body), foot.join('\n')]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/** Both forms at once, for a Copy button: rich editors take the HTML, plain
+ * ones the text. */
+export function trapHazardToClipboard(
+  view: TrapHazardView,
+  opts: RenderOptions = {},
+): { html: string; text: string } {
+  return {
+    html: trapHazardToHtml(view, opts),
+    text: trapHazardToText(view),
+  };
+}

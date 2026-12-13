@@ -13,7 +13,7 @@ const SEEN_KEY = 'hbmListSyncSeen';
 /** The manager's View list opens the page with this set to the list's file. */
 const SHOW_PARAM = 'hbm-list';
 
-const esc = (text) =>
+export const esc = (text) =>
   String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 /** Name, source and the rest for a hash the page has loaded. */

@@ -3,6 +3,8 @@
 export const SEND_BUTTON = 'button[title^="Send to Foundry"]';
 export const LIST_RELOAD_BUTTON = 'button[title="Reload Pinned List"]';
 export const PINNED_ROW = '#sublist .ve-lst__row';
+// The list search row's Feeling Lucky button, found by its icon: a hovered title is lifted off.
+export const LUCKY_ICON = '#filter-search-group .glyphicon-random';
 export const CARD_SEND_SOURCE = `#pagecontent ${SEND_BUTTON}`;
 // The reskinned site's own card send button and overflow menu, in #tabs-right.
 export const SITE_CARD_SEND = '.detail-bar-send-to-foundry';
@@ -26,10 +28,16 @@ export const STYLES = `
     display: none;
   }
 
-  /* ── Site Browser - Send And Clear Buttons ──────────────────────────────── */
-  .hm-list-actions {
+  /* ── Site Browser - Pinned List Buttons ─────────────────────────────────── */
+  .hm-list-actions,
+  .hm-list-close {
     flex-shrink: 0;
     margin-inline-start: 0.4rem;
+  }
+  /* Send hidden and no shop button: nothing left to show, so no gap either. */
+  html[data-hbm-foundry="disabled"] .hm-list-actions:not(:has(.hm-add-shop)),
+  html[data-hbm-foundry="disabled"][data-view="player"] .hm-list-actions {
+    display: none;
   }
 
   /* ── Site Browser - Item Card Send Button ───────────────────────────────── */

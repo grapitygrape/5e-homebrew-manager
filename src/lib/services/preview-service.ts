@@ -10,7 +10,7 @@
  *     - official fluff, which the link index has no use for,
  *     - creature / legendary-group templates (data/bestiary/template.json +
  *       any homebrew `monsterTemplate` arrays),
- *     - the site tables the rebuild's cards need (getPreviewData).
+ *     - the site tables the renderer's cards need (getPreviewData).
  *   The brew corpus comes from brew-check-service's getBrewCorpus(). Every
  *   cache here is dropped by resetDataSource().
  */
@@ -105,7 +105,7 @@ const templatesCache = cachedResource<Record<string, Template[]>>(async () => {
   return out;
 });
 
-/** Site tables the rebuild's cards read but a single entity doesn't carry. */
+/** Site tables the renderer's cards read but a single entity doesn't carry. */
 export interface PreviewData {
   /** data/items-base.json's lookup tables: an item card names `type: "M"`
    * and `property: ["F"]` from these. */
