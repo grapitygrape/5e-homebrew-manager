@@ -1,0 +1,16 @@
+/* Generated copy, edits will be replaced. */
+/*
+ * src/conditiondisease/conditiondisease.css — what only a condition,
+ * disease or status card prints, over the shared look in
+ * src/core/print/card.css (load that first): its type line.
+ *
+ * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ */
+@layer rebuild {
+  :where(.conditiondisease-card) {
+    /* ── Condition/disease - Header ──────────────────────────────────────── */
+    .conditiondisease-type {
+      color: var(--_card-muted);
+    }
+  }
+}

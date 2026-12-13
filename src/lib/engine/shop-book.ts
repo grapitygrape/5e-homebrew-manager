@@ -26,7 +26,7 @@
  *     way; the Files view's validator can be pointed at the emitted file.
  */
 import type { ShopRow } from './item-list.ts';
-import { formatValue } from './render/format.ts';
+import { formatValue } from './format/index.ts';
 
 /** Base item type code → display label, shared by the Shop view and this exporter. */
 export const ITEM_TYPE_LABELS: Record<string, string> = {

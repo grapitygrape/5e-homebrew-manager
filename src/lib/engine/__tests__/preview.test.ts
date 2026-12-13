@@ -1,6 +1,6 @@
-/** Tests for engine/preview.ts — which entities get 5etools-rebuild's outputs. */
+/** Tests for engine/preview.ts — which entities get which of the JSON renderer's outputs. */
 import { describe, it, expect } from 'vitest';
-import { entryPreview, richPreview } from '../preview.ts';
+import { entityPreview, entryPreview, richPreview } from '../preview.ts';
 
 const zap = {
   name: 'Zap',
@@ -49,8 +49,8 @@ describe('richPreview', () => {
     );
   });
 
-  it('leaves other types and unreadable entities to the old sheet', () => {
-    expect(richPreview('deity', { name: 'Zeus', source: 'HB' })).toBeNull();
+  it('gives null for types without a card and unreadable entities', () => {
+    expect(richPreview('psionic', { name: 'Mind Thrust', source: 'HB' })).toBeNull();
     expect(richPreview('spell', { name: 'No source' })).toBeNull();
     expect(richPreview('spell', null)).toBeNull();
   });
@@ -281,6 +281,35 @@ describe('entryPreview', () => {
   it('gives null for nothing to print', () => {
     expect(entryPreview(null)).toBeNull();
     expect(entryPreview(3)).toBeNull();
+  });
+});
+
+describe('entityPreview', () => {
+  it("shows a type without a card as its name and entries", () => {
+    const p = entityPreview('psionic', {
+      name: 'Mind Thrust',
+      source: 'HB',
+      type: 'T',
+      entries: ['You thrust a spike of {@b psychic} force.'],
+    });
+    expect(p?.type).toBe('entry');
+    expect(p?.html).toContain('Mind Thrust');
+    expect(p?.html).toContain('<strong>psychic</strong>');
+    expect(p?.text).toMatch(/^Mind Thrust\n/);
+  });
+
+  it("reads an older file's variant array as magic variants", () => {
+    const p = entityPreview('variant', {
+      name: 'Frost Weapon',
+      entries: ['Deals extra cold damage.'],
+      inherits: { source: 'HB', rarity: 'rare' },
+    });
+    expect(p?.type).toBe('variant');
+    expect(p?.html).toContain('class="item item-card"');
+  });
+
+  it('gives null for nothing to show', () => {
+    expect(entityPreview('spell', null)).toBeNull();
   });
 });
 

@@ -3,19 +3,15 @@
  * Schema Reference, and ResolvedPanel.
  *
  * Parses pasted JSON, unwraps the schema array prop when present, runs
- * validateEntity on each object, builds HTML issue lines, and renders an entity
- * preview purely client-side via engine.translateEntity.
+ * validateEntity on each object and builds HTML issue lines. The preview itself
+ * is EntityPreview's (engine/preview).
  */
 
 import {
-  entityTypeFor,
   validateEntity,
   VALIDATOR_SAMPLES,
   type EntitySchema,
 } from '#lib/engine/audit/index.ts';
-import { translateEntity } from '#lib/engine/render/index.ts';
-import { richPreview } from '#lib/engine/preview.ts';
-import { normalizeVariantItem } from '#lib/engine/index.ts';
 import { errorText, escapeHtml } from '#lib/util.ts';
 
 export interface ValidatorLine {
@@ -115,22 +111,4 @@ export function sampleValidatorJson(schema: EntitySchema | null): string {
     null,
     2,
   );
-}
-
-/** Render an entity to its converted display HTML purely client-side.
- * Types 5etools-rebuild renders get its card; others, engine/render's
- * sheet. `type` is the brew array ("magicvariant"). */
-export function renderEntityPreview(
-  type: string,
-  entity: unknown,
-  entityType = entityTypeFor(type),
-): string {
-  const rich = richPreview(type, entity);
-  if (rich) return rich.html;
-  let e = JSON.parse(JSON.stringify(entity));
-  // Generic variants carry display fields (rarity, value, …) in `inherits`; hoist
-  // them so the rendered sheet shows them.
-  if (type === 'magicvariant' || type === 'variant')
-    e = normalizeVariantItem(e);
-  return translateEntity(e, entityType)?._display?.html ?? '';
 }
