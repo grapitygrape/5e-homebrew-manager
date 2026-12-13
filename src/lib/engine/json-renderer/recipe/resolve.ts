@@ -13,6 +13,7 @@
  * the site; one it can't find stays as written (upstream: the same).
  */
 import type { Audit } from '../core/audit.ts';
+import { fluffOf, type FluffIndex } from '../core/fluff.ts';
 import type { Rec } from '../core/copy.ts';
 import { applyAllProperties } from '../core/properties.ts';
 import {
@@ -32,6 +33,11 @@ export interface RecipeFile {
 export interface RecipeResolveOptions {
   /** Notes `_copy` bases kept missing (src/core/audit.ts). */
   audit?: Audit;
+  /** The fluff files' records (src/core/fluff.ts): each recipe's fluff is
+   * merged into it as `fluff`, as upstream's loader does
+   * (DataTypeLoaderMergedFluffBase). Without it, `fluff` is left as
+   * written. */
+  fluff?: FluffIndex;
 }
 
 export interface BrewRecipeOptions extends RecipeResolveOptions {
@@ -50,7 +56,16 @@ export function resolveRecipes(
   return resolvePageRecords(data.recipe ?? [], 'recipe', {
     onMissing: 'throw',
     audit: opts.audit,
-  }).map(withFullIngredients);
+  }).map((r) => withFluff(withFullIngredients(r), opts.fluff));
+}
+
+/** The recipe's fluff merged in, without its name and source. */
+function withFluff(rec: ResolvedRecipe, index?: FluffIndex): ResolvedRecipe {
+  if (!index) return rec;
+  const fluff = fluffOf(rec, 'recipeFluff', index);
+  if (!fluff) return rec;
+  const { name: _n, source: _s, ...rest } = fluff;
+  return { ...rec, fluff: rest };
 }
 
 /** Renderer.recipe.populateFullIngredients: the ingredients (and
@@ -77,5 +92,5 @@ export function resolveBrewRecipes(
     ]),
     onMissing: 'keep',
     audit: opts.audit,
-  }).map(withFullIngredients);
+  }).map((r) => withFluff(withFullIngredients(r), opts.fluff));
 }

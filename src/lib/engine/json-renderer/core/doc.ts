@@ -216,6 +216,12 @@ export interface EmbedBlock {
   collapsed?: boolean;
   /** An inline record (`statblockInline`'s `statblockData`). */
   data?: Record<string, unknown>;
+  /** What else names the record, as the entry gives it: a subclass's
+   * `shortName`, `className` and `classSource`; a card's `set`. */
+  keys?: Record<string, string>;
+  /** The entry's `data.renderCompact` (a fluff embed's
+   * `isSkipRootName`). */
+  compact?: { isSkipRootName?: boolean };
   /** The record as a reference, for links. */
   ref: RefNode;
 }

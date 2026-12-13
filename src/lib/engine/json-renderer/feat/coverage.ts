@@ -18,7 +18,8 @@ export type PropCoverage = { shown: keyof FeatView } | { hidden: string };
 const FILTER = "filter and search data; upstream's feats page doesn't show it";
 const SHEET =
   "game data for the character sheet, VTTs and filters; upstream's feats page doesn't show it (the entries say it)";
-const FLUFF = "fluff (upstream's Info tab); not built yet";
+const FLUFF =
+  "fluff (upstream's Info tab): src/fluff finds it, printed beneath the record when asked";
 const FOUNDRY = 'Foundry export data';
 const RESOLVER =
   'read by the resolver (src/feat/resolve.ts) to build the records; not displayed';

@@ -19,7 +19,8 @@ const RESOLVER =
 const VARIANT_FLAG =
   'a base item flag generic variants match on (resolver); not displayed';
 const FOUNDRY = 'Foundry export data';
-const FLUFF = "fluff (upstream's Info tab); not built yet";
+const FLUFF =
+  "fluff (upstream's Info tab): src/fluff finds it, printed beneath the record when asked";
 
 export const ITEM_PROPS: Record<string, PropCoverage> = {
   // Header

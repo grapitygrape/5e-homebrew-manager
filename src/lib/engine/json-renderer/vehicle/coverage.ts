@@ -18,7 +18,8 @@ export type PropCoverage =
 
 const RESOLVER = 'applied by the resolver (resolve.ts)';
 const FILTER = "a filter on upstream's list; its page doesn't show it";
-const FLUFF = "fluff (upstream's Info tab); not built yet";
+const FLUFF =
+  "fluff (upstream's Info tab): src/fluff finds it, printed beneath the record when asked";
 const FOUNDRY = 'Foundry export data';
 const TOKEN =
   'token art (upstream shows it beside the stat block); not built yet, as for creatures';

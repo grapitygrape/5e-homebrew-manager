@@ -14,7 +14,8 @@ import type { FacilityView } from './view.ts';
 
 export type PropCoverage = { shown: keyof FacilityView } | { hidden: string };
 
-const FLUFF = "fluff (upstream's Info tab); not built yet";
+const FLUFF =
+  "fluff (upstream's Info tab): src/fluff finds it, printed beneath the record when asked";
 const SOURCES = { shown: 'sourceNotes' } as const;
 
 export const FACILITY_PROPS: Record<string, PropCoverage> = {

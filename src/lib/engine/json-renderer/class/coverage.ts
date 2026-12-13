@@ -18,7 +18,8 @@ const RESOLVER =
 const SPELLS =
   "spell progression for the character sheet and filters; upstream's class page shows only the class table";
 const FILTER = "filter and search data; upstream's class page doesn't show it";
-const FLUFF = "fluff (upstream's Info view, off by default); not built yet";
+const FLUFF =
+  "fluff (upstream's Info view): src/fluff finds it, printed beneath the record when asked";
 const FOUNDRY = 'Foundry export data';
 const VTT =
   'game data for VTTs and the character sheet; the feature text says it';

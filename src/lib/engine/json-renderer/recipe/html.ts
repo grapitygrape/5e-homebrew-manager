@@ -8,6 +8,7 @@
  * out; recipe.css puts them side by side.
  */
 import type { Inline, RenderOptions } from '../core/doc.ts';
+import { parseEntries } from '../core/entries.ts';
 import { escapeHtml, htmlBlocks, htmlInline } from '../core/print/html.ts';
 import { cooksNotesBlocks, recipePart, toRecipeDoc } from './doc.ts';
 import type { RecipeView } from './view.ts';
@@ -55,6 +56,9 @@ export function recipeToHtml(
     ),
     `>`,
     `<header class="recipe-header"><${h} class="recipe-name">${name}</${h}></header>`,
+    view.image
+      ? `<div class="recipe-image">${blocks(parseEntries(view.image, 0))}</div>`
+      : '',
     `<div class="recipe-body">`,
     `<div class="recipe-sidebar">`,
     lines,

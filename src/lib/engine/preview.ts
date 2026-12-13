@@ -24,6 +24,65 @@ import {
 import type { MarkdownOptions } from './json-renderer/core/print/markdown.ts';
 import type { Edition } from './json-renderer/core/sources.ts';
 import type { Entry } from './json-renderer/core/types.ts';
+import type { EmbedResolver } from './json-renderer/core/embed.ts';
+import { fileEmbeds } from './json-renderer/embeds/index.ts';
+import {
+  fluffIndex,
+  recordFluff,
+  resolveFluffRecords,
+  withFluffHtml,
+  withFluffMarkdown,
+  withFluffText,
+  type Fluff,
+} from './json-renderer/fluff/index.ts';
+import { filesFinder } from './json-renderer/core/page-records.ts';
+import {
+  recipeToDiscordEmbed,
+  recipeToHtml,
+  recipeToMarkdown,
+  recipeToText,
+  resolveBrewRecipes,
+  toRecipeView,
+} from './json-renderer/recipe/index.ts';
+import {
+  facilityToDiscordEmbed,
+  facilityToHtml,
+  facilityToMarkdown,
+  facilityToText,
+  resolveBrewFacilities,
+  toFacilityView,
+} from './json-renderer/facility/index.ts';
+import {
+  cardToDiscordCardEmbed,
+  cardToHtml,
+  cardToMarkdown,
+  cardToText,
+  deckToDiscordEmbed,
+  deckToHtml,
+  deckToMarkdown,
+  deckToText,
+  resolveBrewCards,
+  resolveBrewDecks,
+  toCardView,
+  toDeckView,
+  type CardData,
+} from './json-renderer/deck/index.ts';
+import {
+  resolveBrewSenses,
+  senseToDiscordEmbed,
+  senseToHtml,
+  senseToMarkdown,
+  senseToText,
+  toSenseView,
+} from './json-renderer/sense/index.ts';
+import {
+  legendaryGroupToDiscordEmbed,
+  legendaryGroupToHtml,
+  legendaryGroupToMarkdown,
+  legendaryGroupToText,
+  resolveBrewLegendaryGroups,
+  toLegendaryGroupView,
+} from './json-renderer/legendarygroup/index.ts';
 import {
   entriesToDiscordEmbed,
   entriesToHtml,
@@ -248,6 +307,15 @@ export interface PreviewOptions {
   /** The site's item tables (data/items-base.json), which name an item's
    * type and properties. Without them an item shows their codes. */
   itemData?: ItemLookupData;
+  /** What `statblock` entries show. Default: the records of `doc` itself
+   * (json-renderer/embeds), so embeds of the file's own records show and
+   * others print "See Name.". */
+  embed?: EmbedResolver;
+  /** The entity's fluff (from `doc`'s fluff arrays) beneath it, in a
+   * `record-fluff` section the page can hide. Default true. */
+  fluff?: boolean;
+  /** Fluff in the Discord outputs too. Default false. */
+  discordFluff?: boolean;
 }
 
 type Rec = Record<string, unknown>;
@@ -597,6 +665,70 @@ const BUILDERS: Record<string, (e: Rec, ctx: Ctx) => Outputs | null> = {
       text: actionToText,
     });
   },
+  recipe: (e, { style }) => {
+    const rec = pick(resolveBrewRecipes({ recipe: [e] }), e);
+    if (!rec) return null;
+    return outputs(toRecipeView(rec, { style }), {
+      html: recipeToHtml,
+      markdown: recipeToMarkdown,
+      embed: recipeToDiscordEmbed,
+      text: recipeToText,
+    });
+  },
+  facility: (e, { style }) => {
+    const rec = pick(resolveBrewFacilities({ facility: [e] }), e);
+    if (!rec) return null;
+    return outputs(toFacilityView(rec, { style }), {
+      html: facilityToHtml,
+      markdown: facilityToMarkdown,
+      embed: facilityToDiscordEmbed,
+      text: facilityToText,
+    });
+  },
+  // A deck takes its cards from the file.
+  deck: (e, { style, doc }) => {
+    const rec = pick(
+      resolveBrewDecks({ deck: [e], card: list(doc, 'card') }),
+      e,
+    );
+    if (!rec) return null;
+    return outputs(toDeckView(rec, { style }), {
+      html: deckToHtml,
+      markdown: deckToMarkdown,
+      embed: deckToDiscordEmbed,
+      text: deckToText,
+    });
+  },
+  card: (e, { style }) => {
+    const [rec] = resolveBrewCards({ card: [e] });
+    if (!rec) return null;
+    return outputs(toCardView(rec as unknown as CardData, { style }), {
+      html: cardToHtml,
+      markdown: cardToMarkdown,
+      embed: cardToDiscordCardEmbed,
+      text: cardToText,
+    });
+  },
+  sense: (e, { style }) => {
+    const rec = pick(resolveBrewSenses({ sense: [e] }), e);
+    if (!rec) return null;
+    return outputs(toSenseView(rec, { style }), {
+      html: senseToHtml,
+      markdown: senseToMarkdown,
+      embed: senseToDiscordEmbed,
+      text: senseToText,
+    });
+  },
+  legendaryGroup: (e, { style }) => {
+    const rec = pick(resolveBrewLegendaryGroups({ legendaryGroup: [e] }), e);
+    if (!rec) return null;
+    return outputs(toLegendaryGroupView(rec, { style }), {
+      html: legendaryGroupToHtml,
+      markdown: legendaryGroupToMarkdown,
+      embed: legendaryGroupToDiscordEmbed,
+      text: legendaryGroupToText,
+    });
+  },
 };
 
 /** A vehicle or vehicle upgrade: one page, two arrays. Upgrade type names
@@ -700,13 +832,25 @@ export function richPreview(
     siteBase = '',
     doc = {},
     itemData,
+    embed,
+    fluff = true,
+    discordFluff = false,
   }: PreviewOptions = {},
 ): RichPreview | null {
   const build = BUILDERS[type];
   if (!build || !isNamed(entity)) return null;
   try {
-    const out = build(plain(entity), { style, edition, doc, itemData });
-    return out ? allOutputs(type, out, siteBase) : null;
+    const e = plain(entity);
+    const out = build(e, { style, edition, doc, itemData });
+    return out
+      ? allOutputs(type, out, siteBase, {
+          name: e.name,
+          embed: embed ?? docEmbeds(doc, style, itemData),
+          fluff: fluff || discordFluff ? docFluff(doc, type, e) : null,
+          pageFluff: fluff,
+          discordFluff,
+        })
+      : null;
   } catch {
     return null;
   }
@@ -762,25 +906,84 @@ export function entryPreview(
   }
 }
 
+/** What a record's outputs add: embeds, and its fluff beneath it. */
+interface Extras {
+  name?: string;
+  embed?: EmbedResolver;
+  fluff?: Fluff | null;
+  /** The fluff in the card, Markdown and text. */
+  pageFluff?: boolean;
+  /** The fluff in the Discord outputs. */
+  discordFluff?: boolean;
+}
+
+/** The file's own records as embeds (json-renderer/embeds). */
+const docEmbeds = (
+  doc: Rec,
+  style: PreviewStyle,
+  itemData?: ItemLookupData,
+): EmbedResolver => fileEmbeds([plain(doc)], { style, itemData });
+
+/** The entity's fluff from the file's fluff arrays (json-renderer/fluff),
+ * a creature's with its legendary group's text. */
+function docFluff(doc: Rec, type: string, e: Rec): Fluff | null {
+  const prop = `${type}Fluff`;
+  const records = resolveFluffRecords(list(doc, prop), prop, {
+    fallback: filesFinder(prop, [doc]),
+  });
+  const groups =
+    type === 'monster'
+      ? resolveBrewLegendaryGroups({
+          legendaryGroup: list(doc, 'legendaryGroup'),
+        })
+      : [];
+  return recordFluff({ ...e, __prop: type }, fluffIndex(records), {
+    legendaryGroup: (ref) =>
+      groups.find((g) => g.name === ref.name && g.source === ref.source),
+  });
+}
+
 /** Every output, linked as each place it goes needs. */
-function allOutputs(type: string, out: Outputs, siteBase: string): RichPreview {
+function allOutputs(
+  type: string,
+  out: Outputs,
+  siteBase: string,
+  extras: Extras = {},
+): RichPreview {
   // The preview sits under the manager's own headings.
-  const opts = { headingLevel: 3 } as const;
+  const opts = { headingLevel: 3, embed: extras.embed } as const;
   const shared = {
     ...opts,
     href: siteBase ? siteHref(siteBase) : undefined,
   };
-  const embed = out.embed(shared);
+  const name = extras.name ?? '';
+  const fluff = extras.pageFluff === false ? null : (extras.fluff ?? null);
+  const discordFluff = extras.discordFluff ? (extras.fluff ?? null) : null;
+  const embed = out.embed({
+    ...shared,
+    ...(discordFluff ? { fluff: () => discordFluff } : {}),
+  });
+  const html = (o: RenderOptions) => withFluffHtml(out.html(o), name, fluff, o);
   return {
     type,
-    html: out.html({ ...opts, href: siteHref() }),
-    shareHtml: out.html(shared),
+    html: html({ ...opts, href: siteHref() }),
+    shareHtml: html(shared),
     // Obsidian links to notes, not the site.
-    markdown: out.markdown({ ...opts, flavor: 'obsidian' }),
-    discord: out.markdown({ ...shared, flavor: 'discord' }),
+    markdown: withFluffMarkdown(
+      out.markdown({ ...opts, flavor: 'obsidian' }),
+      name,
+      fluff,
+      { ...opts, flavor: 'obsidian' },
+    ),
+    discord: withFluffMarkdown(
+      out.markdown({ ...shared, flavor: 'discord' }),
+      name,
+      discordFluff,
+      { ...shared, flavor: 'discord' },
+    ),
     embed,
     embedLength: embedLength(embed),
-    text: out.text(),
+    text: withFluffText(out.text(), name, fluff),
   };
 }
 
