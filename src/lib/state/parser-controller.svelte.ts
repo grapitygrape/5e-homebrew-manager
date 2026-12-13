@@ -69,6 +69,7 @@ import {
   type DraftRecord,
 } from '#lib/engine/drafts.ts';
 import { checkDisk, textChange, toLf } from './disk-sync.ts';
+import { iconChange, type IconTarget } from '#lib/engine/foundry/icon-edit.ts';
 import {
   copyConvertPromptNote,
   copyFixPromptNote,
@@ -264,6 +265,8 @@ export class ParserController {
   #validator: SchemaValidator | null = null;
   #schemaCache = new Map<string, EntitySchema>();
   #positions: EntityPosition[] = [];
+  /** The editor text #positions was built from. */
+  #positionsText = '';
   #debounce: ReturnType<typeof setTimeout> | null = null;
   #linkGen = 0; // discards stale /api/validate responses
   /** Schema issues per node key, in the same order as that node's `errors`. */
@@ -575,10 +578,8 @@ export class ParserController {
     this.fileWarnings = this.#locateWarnings(text, result.fileWarnings);
     this.linkIssues = new Map();
     this.linkTotals = null;
-    this.#positions = buildEntityPositions(
-      this.#editor?.text() ?? '',
-      result.nodes,
-    );
+    this.#positionsText = this.#editor?.text() ?? '';
+    this.#positions = buildEntityPositions(this.#positionsText, result.nodes);
     this.#editor?.clearHighlight();
     this.#applyIssueDecorations();
     this.#syncFromCursor();
@@ -771,6 +772,24 @@ export class ParserController {
     if (!this.#editor || !cached) return;
     this.#editor.highlightEntity(cached.pos, cached.end, propName);
     this.activeKey = k;
+  };
+
+  /** Set a Foundry image on the object under the cursor (the dev icon picker). */
+  setFoundryIcon = async (
+    target: IconTarget,
+    path: string,
+  ): Promise<boolean> => {
+    const editor = this.#editor;
+    if (!editor) return false;
+    // Typed since the last parse: the positions would point at old offsets.
+    if (editor.text() !== this.#positionsText) await this.runParse();
+    const k = this.activeKey;
+    const at = this.#positions.find((p) => keyOf(p.node) === k);
+    if (!at || this.#editor !== editor) return false;
+    const change = iconChange(editor.text(), at.pos, target, path);
+    if (!change) return false;
+    editor.change(change);
+    return true;
   };
 
   /** Select a span in the editor and bring it into view. */
