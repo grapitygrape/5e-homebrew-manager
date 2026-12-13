@@ -147,7 +147,7 @@ describe('generate loot rules', () => {
   });
 
   it('treats an item holding a spell as a normal item, not a scroll', () => {
-    const enspelled = { name: 'Enspelled Staff', rarity: 'rare', source: 'XDMG', spellScrollLevel: 3, type: 'M|XPHB' };
+    const enspelled = { name: 'Charged Staff', rarity: 'rare', source: 'XDMG', spellScrollLevel: 3, type: 'M|XPHB' };
     const real = { name: 'Spell Scroll', rarity: 'rare', source: 'DMG', spellScrollLevel: 3, type: 'SC|DMG' };
     expect(getScrollItem({ items: [enspelled, real], level: 3 })).toBe(real);
     expect(getItemPool({ items: [enspelled, real], rarity: 'rare' })).toEqual([enspelled]);

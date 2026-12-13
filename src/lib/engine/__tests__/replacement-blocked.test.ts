@@ -35,7 +35,7 @@ const row = (over: Partial<SupersessionRow> = {}): SupersessionRow => ({
   page: 'spells.html',
   hash: 'shield_phb',
   prop: 'spell',
-  replacedBy: [target('Deflection|VSS')],
+  replacedBy: [target('Deflection|QSS')],
   ...over,
 });
 
@@ -65,32 +65,32 @@ describe('isEntityBlocked', () => {
 
 describe('isUidBlocked', () => {
   it('rebuilds the hash from the uid and the target prop', () => {
-    const ix = buildBlockedIndex([rule('deflection_vss', 'spell', 'VSS')]);
-    expect(isUidBlocked(ix, target('Deflection|VSS'))).toBe(true);
+    const ix = buildBlockedIndex([rule('deflection_qss', 'spell', 'QSS')]);
+    expect(isUidBlocked(ix, target('Deflection|QSS'))).toBe(true);
     expect(isUidBlocked(ix, target('Deflection|PHB'))).toBe(false);
   });
 
   it('does not match across content types', () => {
-    const ix = buildBlockedIndex([rule('deflection_vss', 'item', 'VSS')]);
-    expect(isUidBlocked(ix, target('Deflection|VSS', 'spell'))).toBe(false);
+    const ix = buildBlockedIndex([rule('deflection_qss', 'item', 'QSS')]);
+    expect(isUidBlocked(ix, target('Deflection|QSS', 'spell'))).toBe(false);
   });
 
   it('matches a whole-source rule', () => {
-    const ix = buildBlockedIndex([rule('*', '*', 'VSS')]);
-    expect(isUidBlocked(ix, target('Anything At All|VSS'))).toBe(true);
+    const ix = buildBlockedIndex([rule('*', '*', 'QSS')]);
+    expect(isUidBlocked(ix, target('Anything At All|QSS'))).toBe(true);
   });
 
   it('matches a whole-type rule — the target carries its prop', () => {
-    const ix = buildBlockedIndex([rule('*', 'spell', 'VSS')]);
-    expect(isUidBlocked(ix, target('Deflection|VSS', 'spell'))).toBe(true);
-    expect(isUidBlocked(ix, target('Deflection|VSS', 'item'))).toBe(false);
+    const ix = buildBlockedIndex([rule('*', 'spell', 'QSS')]);
+    expect(isUidBlocked(ix, target('Deflection|QSS', 'spell'))).toBe(true);
+    expect(isUidBlocked(ix, target('Deflection|QSS', 'item'))).toBe(false);
   });
 
-  it('urlifies the name the way 5etools does', () => {
+  it('urlifies the name the way the site does', () => {
     const ix = buildBlockedIndex([
-      rule("artisan's%20kit%20(fine)_vss", 'item', 'VSS'),
+      rule("artisan's%20kit%20(fine)_qss", 'item', 'QSS'),
     ]);
-    expect(isUidBlocked(ix, target("Artisan's Kit (Fine)|VSS", 'item'))).toBe(
+    expect(isUidBlocked(ix, target("Artisan's Kit (Fine)|QSS", 'item'))).toBe(
       true,
     );
   });
@@ -107,7 +107,7 @@ describe('isUidBlocked', () => {
   });
 
   it('treats a sourceless or unknown-source uid as not blocked', () => {
-    const ix = buildBlockedIndex([rule('*', '*', 'VSS')]);
+    const ix = buildBlockedIndex([rule('*', '*', 'QSS')]);
     expect(isUidBlocked(ix, target('Deflection'))).toBe(false);
     expect(isUidBlocked(ix, target('Deflection|?'))).toBe(false);
   });
@@ -121,19 +121,19 @@ describe('row-level', () => {
   });
 
   it('is blocked when a target is', () => {
-    const ix = buildBlockedIndex([rule('deflection_vss', 'spell', 'VSS')]);
+    const ix = buildBlockedIndex([rule('deflection_qss', 'spell', 'QSS')]);
     expect(blockedParts(ix, row())).toEqual({
       original: false,
-      targets: ['Deflection|VSS'],
+      targets: ['Deflection|QSS'],
     });
   });
 
   it('names only the blocked targets of a split', () => {
-    const ix = buildBlockedIndex([rule('deflection_vss', 'spell', 'VSS')]);
+    const ix = buildBlockedIndex([rule('deflection_qss', 'spell', 'QSS')]);
     const split = row({
-      replacedBy: [target('Deflection|VSS'), target('Ward|VSS')],
+      replacedBy: [target('Deflection|QSS'), target('Ward|QSS')],
     });
-    expect(blockedParts(ix, split).targets).toEqual(['Deflection|VSS']);
+    expect(blockedParts(ix, split).targets).toEqual(['Deflection|QSS']);
   });
 
   it('is clean when neither end is blocked', () => {
@@ -145,10 +145,10 @@ describe('row-level', () => {
   it('explains both ends when both are blocked', () => {
     const ix = buildBlockedIndex([
       rule('shield_phb', 'spell', 'PHB'),
-      rule('deflection_vss', 'spell', 'VSS'),
+      rule('deflection_qss', 'spell', 'QSS'),
     ]);
     const why = describeBlock(ix, row());
     expect(why).toContain('the original');
-    expect(why).toContain('Deflection|VSS');
+    expect(why).toContain('Deflection|QSS');
   });
 });

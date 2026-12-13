@@ -1,33 +1,33 @@
 /**
- * engine/blocklist/hash.ts — 5etools entity hashes, ported from UrlUtil.
+ * engine/blocklist/hash.ts — site entity hashes, ported from UrlUtil.
  *
  * INTENT
  *   A blocklist entry identifies content by `hash`, and that hash must be
- *   byte-identical to the one 5etools' `UrlUtil.URL_TO_HASH_BUILDER[prop]`
+ *   byte-identical to the one the site's `UrlUtil.URL_TO_HASH_BUILDER[prop]`
  *   produces — otherwise the entry we write is a rule that never fires. This is
  *   the single definition of that hash for the manager. Pure; no I/O.
  *
  * PARITY NOTES (verified against a real content-blocklist.json)
  *   - `toUrlified` is exactly `encodeURIComponent(s.toLowerCase()).toLowerCase()`.
  *     That leaves `(`, `)` and `'` UNENCODED while encoding `:`→%3a and `;`→%3b.
- *     Real entries prove it: `gnome%20(forest%20variant%3a%20lorghalan)_…` and
- *     `artisan's%20guild%20feature_craftsman_vss_10_vss`. Do NOT "helpfully"
- *     percent-encode parens/apostrophes — 5etools does not, and the rule breaks.
+ *     Real entries prove it: `gnome%20(forest%20variant%3a%20mossreach)_…` and
+ *     `artisan's%20guild%20feature_…`. Do NOT "helpfully"
+ *     percent-encode parens/apostrophes — the site does not, and the rule breaks.
  *   - Most props are `name_source`. The exceptions below are not cosmetic:
  *     class features carry their class + level, subraces fold the parent race
  *     into the name, deities carry a pantheon, books/adventures use `id`.
  *   - `HASH_LIST_SEP` is `_`, `HASH_PART_SEP` is `,`, `HASH_SUB_KV_SEP` is `:`.
  *
  * EXTEND
- *   New 5etools prop → add a builder here (or let it fall through to generic)
+ *   New site prop → add a builder here (or let it fall through to generic)
  *   and register it in catalog.ts. Nothing else needs to change.
  */
 
-/** 5etools `String.prototype.toUrlified`. */
+/** Site `String.prototype.toUrlified`. */
 export const toUrlified = (value: unknown): string =>
   encodeURIComponent(String(value ?? '').toLowerCase()).toLowerCase();
 
-/** 5etools `UrlUtil.encodeArrayForHash` — parts joined by `_`, each urlified. */
+/** Site `UrlUtil.encodeArrayForHash` — parts joined by `_`, each urlified. */
 export const encodeForHash = (...parts: unknown[]): string =>
   parts.map(toUrlified).join('_');
 
@@ -35,7 +35,7 @@ export const encodeForHash = (...parts: unknown[]): string =>
 export type HashableEntity = Record<string, unknown>;
 
 /**
- * 5etools `SourceUtil.getEntitySource` — generic variants keep their source on
+ * Site `SourceUtil.getEntitySource` — generic variants keep their source on
  * `inherits`, so reading `.source` alone silently drops them.
  */
 export function entitySource(ent: HashableEntity | null | undefined): string {
@@ -56,13 +56,13 @@ export type HashBuilder = (ent: HashableEntity) => string;
 const generic: HashBuilder = (ent) =>
   encodeForHash(str(ent.name), entitySource(ent));
 
-/** 5etools `Hist.util.getCleanHash`: collapse repeated commas, drop trailing, lowercase. */
+/** Site `Hist.util.getCleanHash`: collapse repeated commas, drop trailing, lowercase. */
 const cleanHash = (hash: string): string =>
   hash.replace(/,+/g, ',').replace(/,$/, '').toLowerCase();
 
 /**
  * Per-prop builders. Anything absent from this map uses `generic`, which matches
- * 5etools' own fallback in blocklist-ui.js (`UrlUtil.encodeForHash([name, source])`).
+ * the site's own fallback in blocklist-ui.js (`UrlUtil.encodeForHash([name, source])`).
  */
 export const HASH_BUILDERS: Record<string, HashBuilder> = {
   // A subrace's hash is the *race* page hash of "Name (Parent Race)".
@@ -120,7 +120,7 @@ export const HASH_BUILDERS: Record<string, HashBuilder> = {
     ),
 };
 
-/** The 5etools hash for `ent` as content of type `prop`. */
+/** The site hash for `ent` as content of type `prop`. */
 export const entityHash = (prop: string, ent: HashableEntity): string =>
   (HASH_BUILDERS[prop] ?? generic)(ent);
 

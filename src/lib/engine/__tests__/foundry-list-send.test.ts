@@ -16,6 +16,7 @@ import {
   readTargetDocs,
   serviceItem,
 } from '../../../../foundry-homebrew-bridge/scripts/lib/list-send.js';
+import { NEPTUNIUM_ID } from '../../../../foundry-homebrew-bridge/scripts/lib/neptunium.js';
 import { canReceive, targetKind } from '../../../../foundry-homebrew-bridge/scripts/lib/send.js';
 import type { ListSendPlan, ListTargetKind } from '../foundry/types.ts';
 import type { ListEntry, ListKind } from '../shop-list.ts';
@@ -93,7 +94,7 @@ describe('parseNewTarget', () => {
 });
 
 describe('matchEntry', () => {
-  it('matches Plutonium’s hash and page without case', () => {
+  it('matches Neptunium’s hash and page without case', () => {
     expect(matchEntry(rope, doc('Rope (50 feet)', { hash: 'Rope_XPHB', page: 'items.html', source: 'PHB' }))).toBe(true);
     expect(matchEntry(fireball, doc('Fireball', { hash: 'fireball_xphb', page: 'spells.html', type: 'spell' }))).toBe(true);
     // Same hash on another page is something else.
@@ -304,7 +305,7 @@ describe('readTargetDocs', () => {
       id: 'rope',
       name: 'Rope',
       type: 'loot',
-      flags: { plutonium: { page: 'items.html', hash: 'rope_xphb' } },
+      flags: { [NEPTUNIUM_ID]: { page: 'items.html', hash: 'rope_xphb' } },
       system: { quantity: 2, price: { value: 10, denomination: 'sp' }, source: { book: 'XPHB' } },
     },
     { _id: 'torch', name: 'Torch', type: 'consumable', system: { quantity: 5, container: 'pack' } },
@@ -352,7 +353,7 @@ describe('the Site Browser and the Lists page agree', () => {
 describe('spells lists', () => {
   it("doesn't take a scroll for the spell itself", () => {
     const scroll = doc('Spell Scroll: Fireball', { type: 'consumable', page: 'spells.html', hash: 'fireball_xphb' });
-    const docs = readTargetDocs([{ ...scroll, flags: { plutonium: { page: 'spells.html', hash: 'fireball_xphb' } } }], {
+    const docs = readTargetDocs([{ ...scroll, flags: { [NEPTUNIUM_ID]: { page: 'spells.html', hash: 'fireball_xphb' } } }], {
       kind: 'spells',
       currencies: CURRENCIES,
     });

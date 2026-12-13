@@ -100,7 +100,7 @@ function inlineNode(n: Inline, o: MarkdownOptions): string {
   }
 }
 
-/** A subclass link ({@class Rogue|PHB|…|Arcane Trickster|PHB}) is about the
+/** A subclass link ({@class Rogue|PHB|…|Thief|PHB}) is about the
  * subclass, so its note is the subclass's; anything else, its name. */
 const defaultNote = (n: RefNode) => (n.tag === 'class' && n.parts[3]) || n.name;
 

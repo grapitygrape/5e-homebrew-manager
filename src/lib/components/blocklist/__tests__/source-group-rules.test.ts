@@ -38,10 +38,10 @@ const names = (list: BlocklistEntry[]) =>
   list.map((e) => `${e.hash}|${e.category}|${e.source}`);
 
 describe('sourcesInGroup', () => {
-  const sources = [summary('AI', ['comedy']), summary('PHB', ['classic'])];
+  const sources = [summary('CMA', ['comedy']), summary('PHB', ['classic'])];
   it('picks the sources tagged with the group', () => {
     expect(sourcesInGroup(sources, 'comedy').map((s) => s.source)).toEqual([
-      'AI',
+      'CMA',
     ]);
   });
   it('takes every source for all', () => {
@@ -52,29 +52,29 @@ describe('sourcesInGroup', () => {
 describe('blockSources', () => {
   it('adds a whole-source rule for each source without one', () => {
     const res = blockSources(
-      [rule('*', '*', 'ai')],
-      [summary('AI'), summary('HAT-TG')],
+      [rule('*', '*', 'cma')],
+      [summary('CMA'), summary('CMB-TG')],
     );
-    expect(names(res.entries)).toEqual(['*|*|ai', '*|*|HAT-TG']);
+    expect(names(res.entries)).toEqual(['*|*|cma', '*|*|CMB-TG']);
     expect(res.changed).toBe(1);
   });
   it('leaves narrower rules in the source alone', () => {
-    const res = blockSources([rule('*', 'spell', 'AI')], [summary('AI')]);
-    expect(names(res.entries)).toEqual(['*|spell|AI', '*|*|AI']);
+    const res = blockSources([rule('*', 'spell', 'CMA')], [summary('CMA')]);
+    expect(names(res.entries)).toEqual(['*|spell|CMA', '*|*|CMA']);
   });
 });
 
 describe('unblockSources', () => {
   it('removes only the whole-source rules for the given sources', () => {
     const res = unblockSources(
-      [rule('*', '*', 'AI'), rule('*', 'spell', 'AI'), rule('*', '*', 'PHB')],
-      [summary('ai')],
+      [rule('*', '*', 'CMA'), rule('*', 'spell', 'CMA'), rule('*', '*', 'PHB')],
+      [summary('cma')],
     );
-    expect(names(res.entries)).toEqual(['*|spell|AI', '*|*|PHB']);
+    expect(names(res.entries)).toEqual(['*|spell|CMA', '*|*|PHB']);
     expect(res.changed).toBe(1);
   });
   it('keeps auto-managed rules', () => {
-    const res = unblockSources([rule('*', '*', 'AI', true)], [summary('AI')]);
+    const res = unblockSources([rule('*', '*', 'CMA', true)], [summary('CMA')]);
     expect(res.changed).toBe(0);
   });
 });

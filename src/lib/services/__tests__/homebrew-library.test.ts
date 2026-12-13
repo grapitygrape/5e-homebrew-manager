@@ -62,7 +62,7 @@ beforeEach(async () => {
     await mkdir(dir);
     await writeFile(
       path.join(dir, 'index.json'),
-      `${JSON.stringify({ readme: ['x'], toImport: ['Gearwright; A.json', 'hightouch; B.json'], notUsed: [] }, null, '\t')}\n`,
+      `${JSON.stringify({ readme: ['x'], toImport: ['Gearwright; A.json', 'lowmoss; B.json'], notUsed: [] }, null, '\t')}\n`,
     );
   }
 });
@@ -103,7 +103,7 @@ describe('addFromRepo', () => {
       expect(await toImport(dir)).toEqual([
         BREW,
         'Gearwright; A.json',
-        'hightouch; B.json',
+        'lowmoss; B.json',
       ]);
     }
     // Tab indentation and trailing newline survive the rewrite.
@@ -180,7 +180,7 @@ describe('retireToUnused', () => {
     for (const dir of [live, deployed]) {
       expect(await exists(path.join(dir, 'Gearwright; A.json'))).toBe(false);
       expect(await exists(path.join(dir, 'unused', 'Gearwright; A.json'))).toBe(true);
-      expect(await toImport(dir)).toEqual(['hightouch; B.json']);
+      expect(await toImport(dir)).toEqual(['lowmoss; B.json']);
     }
   });
   it('still cleans the index in a folder that lacks the file', async () => {
@@ -190,7 +190,7 @@ describe('retireToUnused', () => {
       destinations: destinations(),
     });
     expect(result.errors).toEqual([]);
-    expect(await toImport(deployed)).toEqual(['hightouch; B.json']);
+    expect(await toImport(deployed)).toEqual(['lowmoss; B.json']);
   });
 });
 

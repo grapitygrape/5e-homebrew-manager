@@ -264,7 +264,7 @@ fn add_source_rules(mut doc: Value, sources: &[String], now: u64) -> (Value, Vec
 }
 
 /// Write the blocklist like Choose Content does: the old file kept as `.bak`, and
-/// keys in 5etools' export order so the diff shows only the new rules.
+/// keys in the site's export order so the diff shows only the new rules.
 fn write_blocklist(path: &Path, doc: &Value) -> Result<(), String> {
   if path.exists() {
     let mut bak = path.as_os_str().to_owned();
@@ -355,10 +355,10 @@ mod tests {
   },
   "blocklist": [
     {
-      "displayName": "Giff",
-      "hash": "giff_aag",
+      "displayName": "Glimmerkin",
+      "hash": "glimmerkin_apx",
       "category": "race",
-      "source": "AAG",
+      "source": "APX",
       "isAuto": false
     }
   ]
@@ -369,12 +369,12 @@ mod tests {
   fn the_first_run_only_records() {
     let dir = temp_dir("first");
     let known = dir.join(KNOWN_SOURCES_FILE);
-    let out = block_new_sources(&known, &dir, codes(&["PHB", "AAG"]), partnered(&[("BoDT", "Ebon.json")]), &[], false).unwrap();
+    let out = block_new_sources(&known, &dir, codes(&["PHB", "APX"]), partnered(&[("BoDT", "Dusk.json")]), &[], false).unwrap();
     assert!(out.blocked.is_empty());
     assert_eq!(out.first_seen, vec!["official", "partnered"]);
     assert!(!dir.join(BLOCKLIST_FILE).exists());
     let saved = read_known(&known).unwrap();
-    assert_eq!(saved.official.unwrap(), codes(&["AAG", "PHB"]));
+    assert_eq!(saved.official.unwrap(), codes(&["APX", "PHB"]));
     assert_eq!(saved.partnered.unwrap(), codes(&["BoDT"]));
   }
 
@@ -383,20 +383,20 @@ mod tests {
     let dir = temp_dir("later");
     let known = dir.join(KNOWN_SOURCES_FILE);
     fs::write(dir.join(BLOCKLIST_FILE), BLOCKLIST).unwrap();
-    fs::write(&known, r#"{ "official": ["PHB", "AAG"], "partnered": ["BoDT"] }"#).unwrap();
+    fs::write(&known, r#"{ "official": ["PHB", "APX"], "partnered": ["BoDT"] }"#).unwrap();
 
     let out = block_new_sources(
       &known,
       &dir,
-      codes(&["PHB", "aag", "XPHB"]),
-      partnered(&[("BoDT", "Ebon.json"), ("TSRR", "Rings.json")]),
+      codes(&["PHB", "apx", "XPHB"]),
+      partnered(&[("BoDT", "Dusk.json"), ("TSRR", "Road.json")]),
       &[],
       false,
     )
     .unwrap();
     assert_eq!(out.blocked, codes(&["TSRR", "XPHB"]));
-    assert_eq!(rules(&dir), vec!["AAG/race/giff_aag", "TSRR/*/*", "XPHB/*/*"]);
-    assert_eq!(read_known(&known).unwrap().official.unwrap(), codes(&["AAG", "PHB", "XPHB"]));
+    assert_eq!(rules(&dir), vec!["APX/race/glimmerkin_apx", "TSRR/*/*", "XPHB/*/*"]);
+    assert_eq!(read_known(&known).unwrap().official.unwrap(), codes(&["APX", "PHB", "XPHB"]));
 
     // The old file is kept, and nothing is blocked twice.
     assert_eq!(fs::read_to_string(dir.join("content-blocklist.json.bak")).unwrap(), BLOCKLIST);
@@ -409,8 +409,8 @@ mod tests {
     let dir = temp_dir("order");
     let known = dir.join(KNOWN_SOURCES_FILE);
     fs::write(dir.join(BLOCKLIST_FILE), BLOCKLIST).unwrap();
-    fs::write(&known, r#"{ "official": ["AAG"] }"#).unwrap();
-    block_new_sources(&known, &dir, codes(&["AAG", "XPHB"]), None, &[], false).unwrap();
+    fs::write(&known, r#"{ "official": ["APX"] }"#).unwrap();
+    block_new_sources(&known, &dir, codes(&["APX", "XPHB"]), None, &[], false).unwrap();
     let written = fs::read_to_string(dir.join(BLOCKLIST_FILE)).unwrap();
     let rule = "    {\n      \"displayName\": \"*\",\n      \"hash\": \"*\",\n      \"category\": \"*\",\n      \"source\": \"XPHB\",\n      \"isAuto\": false\n    }\n";
     let expected = BLOCKLIST.replace("      \"isAuto\": false\n    }\n", &format!("      \"isAuto\": false\n    }},\n{rule}"));
@@ -485,17 +485,17 @@ mod tests {
     fs::create_dir_all(repo.join("_generated")).unwrap();
     fs::write(
       repo.join("_generated/index-meta.json"),
-      r#"{ "Ebon.json": { "a": ["BoDT"], "p": 1 }, "Plain.json": { "a": ["P"] } }"#,
+      r#"{ "Dusk.json": { "a": ["BoDT"], "p": 1 }, "Plain.json": { "a": ["P"] } }"#,
     )
     .unwrap();
     fs::write(
       repo.join("_generated/index-sources.json"),
-      r#"{ "BookOfDuskTides": "book/Ebon.json", "Plain": "spell/Plain.json" }"#,
+      r#"{ "BookOfDuskTides": "book/Dusk.json", "Plain": "spell/Plain.json" }"#,
     )
     .unwrap();
     let found = partnered_sources(&repo).unwrap();
     assert_eq!(found.len(), 1);
-    assert_eq!((found[0].code.as_str(), found[0].file.as_str()), ("BookOfDuskTides", "Ebon.json"));
+    assert_eq!((found[0].code.as_str(), found[0].file.as_str()), ("BookOfDuskTides", "Dusk.json"));
     assert!(partnered_sources(&repo.join("missing")).is_none());
   }
 }

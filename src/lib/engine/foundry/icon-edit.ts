@@ -5,7 +5,7 @@
  *
  * The change is a targeted edit of the raw text rather than a re-serialised
  * object, so the user's formatting stays as it is and the pick is one undo
- * step. It never adds activities: Plutonium treats any `foundryActivities`
+ * step. It never adds activities: Neptunium treats any `foundryActivities`
  * as the whole list and would drop the ones it generates.
  */
 import { jsonLanguage } from '@codemirror/lang-json';

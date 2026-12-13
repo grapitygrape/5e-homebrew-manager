@@ -1,5 +1,5 @@
 /**
- * engine/audit/schema.ts — 5etools brew JSON-Schema introspection (pure).
+ * engine/audit/schema.ts — brew JSON-Schema introspection (pure).
  *
  * INTENT
  *   Given a map of loaded schema files and a root `$ref`, return the *primary
@@ -182,7 +182,7 @@ export function describeProperty(
 
 /**
  * Collect ONLY the top-level properties of an entity schema. Follows `$ref` and
- * object-level combiners (allOf/anyOf/oneOf) — because 5etools entities compose
+ * object-level combiners (allOf/anyOf/oneOf) — because site entities compose
  * their property set from a shared base — but never recurses into a property's
  * value, `items`, `patternProperties`, or `$defs`.
  */

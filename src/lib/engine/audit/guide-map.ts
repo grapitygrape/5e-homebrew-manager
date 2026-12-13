@@ -1,7 +1,7 @@
 /**
  * engine/audit/guide-map.ts — the registry of documents in the guides folder.
  *
- * Two kinds. GUIDE_MAP links each *conversion guide* to its 5etools schema
+ * Two kinds. GUIDE_MAP links each *conversion guide* to its site schema
  * definition and runtime entity type. DOC_MAP (below) covers the rest: reference
  * documentation with no entity schema, shown as a separate "Documentation" group.
  *

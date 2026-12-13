@@ -1,4 +1,4 @@
-/** Tests for engine/shop-book.ts — resolved shop lists → a 5etools homebrew book. */
+/** Tests for engine/shop-book.ts — resolved shop lists → a homebrew book. */
 import { describe, it, expect } from 'vitest';
 import {
   buildShopBook,
@@ -88,7 +88,7 @@ describe('validateShopBookOptions', () => {
     expect(validateShopBookOptions({ source: 'HBMShops' })).toEqual([]);
   });
 
-  it('buildShopBook throws rather than emitting a brew 5etools will silently drop', () => {
+  it('buildShopBook throws rather than emitting a brew the site will silently drop', () => {
     expect(() => buildShopBook([], { source: 'HB' })).toThrow(
       /at least 6 characters/,
     );

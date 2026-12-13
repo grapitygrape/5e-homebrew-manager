@@ -9,8 +9,8 @@
 import { normalizeName } from './match.js';
 
 /**
- * Foundry's own spellings for some 5etools sources, which Neptunium writes to
- * `system.source.book` (plutonium/js/Bundle.js, UtilDocumentSource).
+ * Foundry's own spellings for some site sources, which Neptunium writes to
+ * `system.source.book` (Neptunium's UtilDocumentSource).
  * @type {Array<[string, string]>}
  */
 export const FOUNDRY_BOOK_ALIASES = [
@@ -38,8 +38,8 @@ for (const [a, b] of FOUNDRY_BOOK_ALIASES) {
 }
 
 /**
- * The 5etools source for a Foundry book label: `PHB 2024` → `XPHB`. Anything
- * without a known spelling is taken as already the 5etools abbreviation.
+ * The site source for a Foundry book label: `PHB 2024` → `XPHB`. Anything
+ * without a known spelling is taken as already the site abbreviation.
  * @param {string} label
  * @returns {string}
  */

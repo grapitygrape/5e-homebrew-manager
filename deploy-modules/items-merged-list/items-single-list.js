@@ -122,7 +122,7 @@
 	const missingDeps = getMissingDeps();
 	if (missingDeps.length) {
 		console.error(`${LOG_PREFIX} not installed; upstream no longer has:`, missingDeps);
-		window.addEventListener("load", () => showError(`5etools changed (${missingDeps.join(", ")})`));
+		window.addEventListener("load", () => showError(`The site changed (${missingDeps.join(", ")})`));
 		return;
 	}
 
@@ -240,7 +240,7 @@
 		if (!HbmItemsSingleList.isActive) return out;
 		const missingLoadDeps = getMissingLoadDeps();
 		if (missingLoadDeps.length) {
-			HbmItemsSingleList.disable(`5etools changed (${missingLoadDeps.join(", ")})`);
+			HbmItemsSingleList.disable(`The site changed (${missingLoadDeps.join(", ")})`);
 			return out;
 		}
 		try {

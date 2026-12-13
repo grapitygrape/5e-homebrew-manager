@@ -178,7 +178,7 @@ function finish(list: Rec[], audit?: Audit): ResolvedRace[] {
 
 // --- Renderer.race.mergeSubraces ------------------------------------------------
 
-/** Renderer.race.getSubraceName: "Elf (High)", "Human (Innistrad; Gavony)". */
+/** Renderer.race.getSubraceName: "Elf (High)", "Human (Thornreach; Greywater)". */
 export function subraceName(raceName: string, name?: string): string {
   if (!name) return raceName;
   const m = /^(.*?)(\(.*?\))$/i.exec(raceName || '');

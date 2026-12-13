@@ -1,0 +1,119 @@
+/**
+ * write.js — put documents the manager built into a world compendium.
+ *
+ * The manager's exporters (engine/export/ in the manager) turn homebrew into
+ * finished Foundry documents. This module doesn't convert anything: it reports
+ * what the world supports (`worldInfo`), opens or makes a compendium
+ * (`packOpen`), and writes a batch of documents into it (`packWrite`). A
+ * document keeps the id the exporter gave it, so exporting again replaces it
+ * in place and links to it keep working.
+ *
+ * Which documents replace, which are new and which are refused is in
+ * lib/write.js, pure and tested.
+ */
+
+import { freeName, packSlug, planWrite } from './lib/write.js';
+
+const compendiums = () => foundry.documents.collections.CompendiumCollection;
+
+/** What an exporter needs to know about this world before it builds documents. */
+export function worldInfo() {
+  const statuses = CONFIG.statusEffects ?? [];
+  return {
+    system: game.system?.id ?? '',
+    systemVersion: game.system?.version ?? '',
+    foundryVersion: game.version ?? '',
+    spellProperties: [...(CONFIG.DND5E?.validProperties?.spell ?? [])],
+    statuses: statuses.map((s) => s.id),
+    statusIcons: Object.fromEntries(
+      statuses.map((s) => [s.id, s.img ?? s.icon]).filter(([, img]) => img),
+    ),
+  };
+}
+
+/**
+ * The world compendium labelled `label` for `documentName`, made if missing.
+ * With `clear`, an existing one is emptied first, for an export that should
+ * leave nothing behind from the last one.
+ * @param {{ label: string, documentName: string, clear?: boolean }} command
+ */
+export async function openPack({ label, documentName, clear = false }) {
+  let pack = game.packs.find(
+    (p) => p.metadata.packageType === 'world' && p.metadata.label === label,
+  );
+  if (pack && pack.documentName !== documentName) {
+    throw new Error(
+      game.i18n.format('HM-BRIDGE.err-pack-type', {
+        label,
+        has: pack.documentName,
+        wants: documentName,
+      }),
+    );
+  }
+  const existed = Boolean(pack);
+  if (!pack) {
+    const name = freeName(packSlug(label), (n) => game.packs.has(`world.${n}`));
+    pack = await compendiums().createCompendium({
+      label,
+      name,
+      type: documentName,
+    });
+  }
+  if (pack.locked) await pack.configure({ locked: false });
+  let cleared = 0;
+  if (clear && existed) {
+    const ids = [...(await pack.getIndex()).keys()];
+    if (ids.length)
+      await pack.documentClass.deleteDocuments(ids, { pack: pack.collection });
+    cleared = ids.length;
+  }
+  return {
+    pack: pack.collection,
+    label: pack.metadata.label,
+    existed,
+    cleared,
+  };
+}
+
+/**
+ * Write a batch of documents into a pack `openPack` returned. A document whose
+ * id is already there replaces it; one the world refuses is reported and the
+ * rest still land.
+ * @param {{ pack: string, documents: object[] }} command
+ */
+export async function writePack({ pack: id, documents }) {
+  const pack = game.packs.get(id);
+  if (!pack)
+    throw new Error(game.i18n.format('HM-BRIDGE.err-no-pack', { pack: id }));
+  if (pack.locked) await pack.configure({ locked: false });
+  const cls = pack.documentClass;
+  const index = await pack.getIndex();
+  const plan = planWrite(new Set(index.keys()), documents, cls.TYPES);
+  const failed = [...plan.refused];
+  if (plan.replace.length)
+    await cls.deleteDocuments(
+      plan.replace.map((d) => d._id),
+      { pack: id },
+    );
+  const all = [...plan.replace, ...plan.create];
+  let written = 0;
+  try {
+    written = (await cls.createDocuments(all, { pack: id, keepId: true }))
+      .length;
+  } catch {
+    // One document the world won't take fails the whole batch: write them singly to find it.
+    for (const doc of all) {
+      try {
+        written += (
+          await cls.createDocuments([doc], { pack: id, keepId: true })
+        ).length;
+      } catch (err) {
+        failed.push({
+          name: String(doc.name ?? '?'),
+          error: err?.message ?? String(err),
+        });
+      }
+    }
+  }
+  return { written, replaced: plan.replace.length, failed };
+}

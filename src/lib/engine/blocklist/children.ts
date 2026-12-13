@@ -9,7 +9,7 @@
  *   Artificer subclasses across TCE and homebrew books still unblocked.
  *
  *   This module holds the pure side of cascading: extracting parent/child edges
- *   from raw 5etools records, traversing descendants, deciding which children
+ *   from raw site records, traversing descendants, deciding which children
  *   actually need rules added or removed against the working blocklist, finding
  *   allowed children whose parents are blocked, and formatting confirmation
  *   prompt copy. No I/O.
@@ -199,7 +199,7 @@ export function collectDescendants(
   return out;
 }
 
-/** Every wildcard combination 5etools checks (`ExcludeUtil._getCacheUids`). */
+/** Every wildcard combination the site checks (`ExcludeUtil._getCacheUids`). */
 function isEntityBlockedBy(
   ruleKeys: Set<string>,
   child: IndexedEntity,

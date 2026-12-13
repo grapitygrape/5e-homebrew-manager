@@ -1,5 +1,5 @@
 /**
- * data/source-groups.ts — the source groups the 5etools blocklist page offers
+ * data/source-groups.ts — the source groups the site blocklist page offers
  * to block or allow in one click: UA and other non-standard material, comedy
  * books, non-Forgotten Realms settings, 2014 and 2024 rules, plus partnered
  * brews.

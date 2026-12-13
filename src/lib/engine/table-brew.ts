@@ -1,5 +1,5 @@
 /**
- * engine/table-brew.ts — a table list as a 5etools homebrew file with one
+ * engine/table-brew.ts — a table list as a homebrew file with one
  * `table`, so the site rolls it and shows hovers for what's on it.
  * docs/LISTS-PLAN.md, T3. Pure, like shop-book.ts, whose `isTaggable` guard it
  * shares: an entry that didn't resolve, or whose name would break a tag, is

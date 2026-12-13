@@ -8,21 +8,21 @@ import {
 import { parseModelReply } from '../audit/brew-merge.ts';
 
 const doc = {
-  _meta: { sources: [{ json: 'AltArtificer', abbreviation: 'AA' }] },
-  class: [{ name: 'Artificer', source: 'AltArtificer' }],
+  _meta: { sources: [{ json: 'AltTinker', abbreviation: 'AA' }] },
+  class: [{ name: 'Tinker', source: 'AltTinker' }],
   classFeature: [
-    { name: 'Clean Feature', source: 'AltArtificer', entries: ['fine'] },
+    { name: 'Clean Feature', source: 'AltTinker', entries: ['fine'] },
     {
       name: 'Infusions',
-      source: 'AltArtificer',
+      source: 'AltTinker',
       entries: [
-        'See {@item Missing Thing|AltArtificer}.',
+        'See {@item Missing Thing|AltTinker}.',
         'Cast {@spell firebolt}.',
       ],
     },
   ],
   subclass: [
-    { _copy: { name: 'Alchemist', source: 'TCE' }, name: 'Alt Alchemist' },
+    { _copy: { name: 'Brewer', source: 'TSC' }, name: 'Alt Brewer' },
   ],
 };
 
@@ -40,8 +40,8 @@ const base: FixPromptInput = {
         {
           severity: 'error',
           msg: '<code>entries</code> …',
-          plain: 'No item named "Missing Thing" in source AltArtificer',
-          raw: '{@item Missing Thing|AltArtificer}',
+          plain: 'No item named "Missing Thing" in source AltTinker',
+          raw: '{@item Missing Thing|AltTinker}',
           at: 'entries',
         },
       ],
@@ -50,7 +50,7 @@ const base: FixPromptInput = {
     {
       type: 'subclass',
       entityIdx: 0,
-      name: 'Alt Alchemist',
+      name: 'Alt Brewer',
       schemaErrors: [],
       schemaWarnings: [{ message: 'shortName is recommended' }],
       linkErrors: [],
@@ -69,7 +69,7 @@ describe('buildFixPrompt', () => {
   it('includes the JSON of entities with problems and leaves clean ones out', () => {
     const { text } = buildFixPrompt(base);
     expect(text).toContain('"name": "Infusions"');
-    expect(text).toContain('"name": "Alt Alchemist"');
+    expect(text).toContain('"name": "Alt Brewer"');
     expect(text).not.toContain('Clean Feature');
   });
 
@@ -77,9 +77,9 @@ describe('buildFixPrompt', () => {
     const { text } = buildFixPrompt(base);
     const section = text.slice(text.indexOf('classFeature: Infusions'));
     expect(section).toContain('must have required property "level"');
-    expect(section).toContain('`{@item Missing Thing|AltArtificer}`');
+    expect(section).toContain('`{@item Missing Thing|AltTinker}`');
     expect(section).toContain(
-      'No item named "Missing Thing" in source AltArtificer',
+      'No item named "Missing Thing" in source AltTinker',
     );
   });
 
@@ -132,7 +132,7 @@ describe('buildFixPrompt', () => {
     expect(feature).toContain(
       'Guide: `Q:\\hbm\\guides\\classfeature-conversion.md`',
     );
-    const subclass = text.slice(text.indexOf('### subclass: Alt Alchemist'));
+    const subclass = text.slice(text.indexOf('### subclass: Alt Brewer'));
     expect(subclass).toContain(
       'Guides: `Q:\\hbm\\guides\\subclass-conversion.md`, `Q:\\hbm\\guides\\Spec_Copy.md`',
     );
@@ -226,7 +226,7 @@ describe('buildFixPrompt', () => {
       issues: [{ ...base.issues[0], linkErrors: [broken, broken, broken] }],
     });
     expect(text).toContain(
-      'No item named "Missing Thing" in source AltArtificer (×3)',
+      'No item named "Missing Thing" in source AltTinker (×3)',
     );
     expect(problems).toBe(4); // still counts each occurrence
   });
@@ -271,7 +271,7 @@ describe('buildFixPrompt', () => {
   it('reports the file contents and schema version for context', () => {
     const { text } = buildFixPrompt({ ...base, schemaVersion: '0.17.23' });
     expect(text).toContain('1 class, 2 classFeature, 1 subclass');
-    expect(text).toContain('AltArtificer');
+    expect(text).toContain('AltTinker');
     expect(text).toContain('5etools-utils v0.17.23');
   });
 

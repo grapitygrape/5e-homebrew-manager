@@ -178,7 +178,8 @@ class ShopsPage extends ListPage {
 			eleSub.textContent = `${shop.itemCount} items · ${ShopsPage._getValueStr(shop.totalCp)}`
 				+ (missing ? ` · ${missing} not in any loaded source` : "");
 		}
-		document.title = `${shop.name} - 5etools`;
+		// Keep the site's own title suffix from the page template.
+		document.title = `${shop.name} - ${document.title.split(' - ').pop()}`;
 	}
 
 	/** Copper to the shortest sensible coin string. */

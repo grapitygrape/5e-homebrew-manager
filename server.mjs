@@ -5,7 +5,7 @@
  *
  * 1. Spawns the Rust `hm-backend` child process (listening on 127.0.0.1:5059
  *    for internal JSON/SSE RPC, :5051 for Foundry bridge, :5050 for candidate
- *    preview, and :8080 for the live 5etools site).
+ *    preview, and :8080 for the live site).
  * 2. Waits for `http://127.0.0.1:5059/internal/health` to report ready.
  * 3. Serves the SvelteKit `@sveltejs/adapter-node` handler (`./build/handler.js`)
  *    on `0.0.0.0:5052` (or `HOST`/`PORT`). Without ORIGIN or a protocol header,

@@ -663,7 +663,7 @@ export function treasureText(mon: CreatureData): string {
 
 // --- names ------------------------------------------------------------------------
 
-/** Renderer.monster.getShortName: "the dragon", "The Dragon", "Strahd". */
+/** Renderer.monster.getShortName: "the dragon", "The Dragon", or a named creature's own name. */
 export function shortName(
   mon: CreatureData,
   { isTitleCase = false, isSentenceCase = false } = {},

@@ -1,6 +1,6 @@
 <!--
   SiteCompatibilityBanner — Reusable alert shown when the local `5e` checkout
-  is ahead of (or optionally behind) the 5etools version bundled with this app,
+  is ahead of (or optionally behind) the site version bundled with this app,
   offering a one-click switch back to the supported version without touching
   `5etools-utils` or `5e-homebrew`.
 -->
@@ -44,7 +44,7 @@
   {#if compatibility === 'ahead'}
     <Banner
       tone="warn"
-      text={`5etools ${currentLabel} is newer than the version this app supports (${supportedLabel}). Customizations may fail until you switch 5e back or update Homebrew Manager.`}
+      text={`Site ${currentLabel} is newer than the version this app supports (${supportedLabel}). Customizations may fail until you switch 5e back or update Homebrew Manager.`}
     >
       <Button
         size="small"
@@ -58,7 +58,7 @@
   {:else if compatibility === 'behind'}
     <Banner
       tone="ok"
-      text={`This app supports 5etools ${supportedLabel} (${currentLabel} is checked out).`}
+      text={`This app supports site ${supportedLabel} (${currentLabel} is checked out).`}
     >
       <Button
         size="small"

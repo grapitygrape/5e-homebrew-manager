@@ -200,7 +200,7 @@
     </div>
     <div class="prop-card-val">
       Additional sources that print this spell.
-      <pre><code class="language-json">"otherSources": [{ "source": "XGE", "page": 152 }]</code></pre>
+      <pre><code class="language-json">"otherSources": [{ "source": "MyOtherBrew", "page": 152 }]</code></pre>
     </div>
   </div>
   <div class="prop-card">
@@ -262,7 +262,7 @@
   ],
   "fromSubclass": [{
     "class": { "name": "Cleric", "source": "PHB" },
-    "subclass": { "name": "Arcana Domain", "shortName": "Arcana", "source": "SCAG" }
+    "subclass": { "name": "Rune Domain", "shortName": "Rune", "source": "MyBrew" }
   }]
 }</code></pre>
     </div>
@@ -660,7 +660,7 @@ A 4th-level conjuration spell with full tag set and Foundry VTT system overrides
   "areaTags": ["ST"],
   "classes": {
     "fromClassList": [
-      { "name": "Artificer", "source": "TCE" },
+      { "name": "Tinker", "source": "MyBrew" },
       { "name": "Wizard", "source": "PHB" }
     ]
   },
@@ -692,7 +692,7 @@ Every class reference a spell makes is checked against the **edition declared fo
 - `classes.fromClassListVariant[].source`
 - `classes.fromSubclass[].class.source`
 
-If a referenced source is a known 5etools source whose edition differs from the file's edition, validation fails with a **per-entry** error naming the spell and the offending class reference:
+If a referenced source is a known site source whose edition differs from the file's edition, validation fails with a **per-entry** error naming the spell and the offending class reference:
 
 ```text
 <file> spell "Chill Touch" (MyBrew) from edition "classic" had fromSubclass "Wizard" (XPHB) from edition "one"!

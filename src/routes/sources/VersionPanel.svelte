@@ -1,5 +1,5 @@
 <!--
-  VersionPanel — the top of `/sources`: which 5etools the site is on, against
+  VersionPanel — the top of `/sources`: which release the site is on, against
   the version this app supports, and the one action that moves it forward.
   The wording lives in `version-panel.ts`.
 -->
@@ -143,7 +143,7 @@
           Check again
         </button>
       {:else}
-        Checking for a new 5etools…
+        Checking for a new site release…
       {/if}
     </p>
   </Panel>

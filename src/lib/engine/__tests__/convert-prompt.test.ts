@@ -32,7 +32,7 @@ describe('buildConvertPrompt', () => {
     expect(text).toContain(
       'Conversion guides: `C:/repos/5e-homebrew-manager/guides`',
     );
-    expect(text).toContain('5etools data: `C:/repos/5e/data`');
+    expect(text).toContain('Site data: `C:/repos/5e/data`');
     expect(text).toContain('Homebrew folder: `C:/repos/5e/homebrew`');
     expect(text).toContain(
       'Brew schemas: `C:/repos/5etools-utils/schema/brew` (5etools-utils v0.17.23)',
@@ -187,7 +187,7 @@ describe('buildConvertPrompt', () => {
           baseUrl: 'https://tools.example.com/hbm-guides/schema',
           types: ['spell', 'item'],
           fallbackBaseUrl:
-            'https://raw.githubusercontent.com/TheGiddyLimit/5etools-utils/v0.17.23/schema/brew',
+            'https://raw.githubusercontent.com/brew-owner/brew-utils/v0.17.23/schema/brew',
           fallbackLabel: '5etools-utils v0.17.23',
         },
       },
@@ -207,7 +207,7 @@ describe('buildConvertPrompt', () => {
       'https://raw.githubusercontent.com/grapitygrape/5e-homebrew-manager/v0.8.0/guides/<file>',
     );
     expect(p).toContain(
-      'https://raw.githubusercontent.com/TheGiddyLimit/5etools-utils/v0.17.23/schema/brew/',
+      'https://raw.githubusercontent.com/brew-owner/brew-utils/v0.17.23/schema/brew/',
     );
     expect(p).not.toContain("If you can't open these folders");
     expect(p).toContain('Do the whole conversion in this reply');
@@ -248,7 +248,7 @@ describe('buildConvertPrompt', () => {
         schemaSource: {
           kind: 'github-raw',
           baseUrl:
-            'https://raw.githubusercontent.com/TheGiddyLimit/5etools-utils/v0.17.23/schema/brew',
+            'https://raw.githubusercontent.com/brew-owner/brew-utils/v0.17.23/schema/brew',
           version: '0.17.23',
         },
       },
@@ -260,7 +260,7 @@ describe('buildConvertPrompt', () => {
       'https://raw.githubusercontent.com/grapitygrape/5e-homebrew-manager/v0.8.0/guides/meta.md',
     );
     expect(p).toContain(
-      'https://raw.githubusercontent.com/TheGiddyLimit/5etools-utils/v0.17.23/schema/brew/homebrew.json',
+      'https://raw.githubusercontent.com/brew-owner/brew-utils/v0.17.23/schema/brew/homebrew.json',
     );
     expect(p).not.toContain("If you can't open these folders");
     expect(p).toContain('Do the whole conversion in this reply');
@@ -276,7 +276,7 @@ describe('buildConvertPrompt', () => {
       },
     });
     expect(p).toContain('ask me to attach the exact files you need first');
-    expect(p).toContain("don't convert from memory of the 5etools format");
+    expect(p).toContain("don't convert from memory of the homebrew JSON format");
     expect(p).not.toContain('convert anyway from these instructions');
     expect(p).not.toContain('A reply without the JSON is a failed reply');
     expect(p).toContain('`<type, lowercased>-conversion.md`');

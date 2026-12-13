@@ -44,7 +44,7 @@ export interface PendingItemGroup {
 export interface Accumulator {
   /** lowercased source → prop → entities */
   bySource: Map<string, Map<string, IndexedEntity[]>>;
-  /** prop → hash → entity (first wins, mirroring 5etools' first-load-wins) */
+  /** prop → hash → entity (first wins, mirroring the site's first-load-wins) */
   byPropHash: Map<string, Map<string, IndexedEntity>>;
   /** lowercased source → display title */
   fullNames: Map<string, string>;
@@ -53,8 +53,8 @@ export interface Accumulator {
    * declaration is authoritative and must survive `recordTitles`, which would
    * otherwise overwrite it with the name of the last `adventure`/`book` record
    * in the file. For a single-adventure brew the two agree; for a collection
-   * (Marrow's Guide, One Shot Wonders, Hollowmere) the adventure name is one
-   * chapter of many, and the source would display as e.g. "Polyhedrooze".
+   * (an anthology of one-shots) the adventure name is one chapter of many,
+   * and the source would display as that one chapter's title.
    */
   declaredNames: Set<string>;
   homebrewSources: Set<string>;
@@ -89,7 +89,7 @@ export interface Accumulator {
   pendingItemGroups: PendingItemGroup[];
   /**
    * `source|prop|hash` already indexed. Homebrew really does ship the same
-   * entity twice — Quill's Spire lists "Flares (5)" twice in one `item` array —
+   * entity twice — one real brew lists the same item twice in one `item` array —
    * and two entities with one hash are one blocklist target: a rule for it hides
    * both, and there's no way to address them separately. So the picker shows one
    * row. Without this they'd be two rows sharing an identity, which is a crash
@@ -217,7 +217,7 @@ export function ingestFile(
 
 /**
  * Index the flattened race list once every file is in. Note `subrace` records
- * are ALSO indexed under their own prop above: 5etools checks both a merged
+ * are ALSO indexed under their own prop above: the site checks both a merged
  * race's `race` hash and its `subrace` hash, so both must be addressable.
  */
 export function ingestRaces(acc: Accumulator): FlattenedRacesResult {
@@ -230,7 +230,7 @@ export function ingestRaces(acc: Accumulator): FlattenedRacesResult {
 
 /**
  * Source titles. Official abbreviations have no machine-readable full-name table
- * in `data/` (5etools keeps it in `parser.js`), so we recover what we can from
+ * in `data/` (the site keeps it in `parser.js`), so we recover what we can from
  * `books.json` / `adventures.json` and let homebrew declare its own via `_meta`.
  * Anything else displays as its abbreviation, which is what the blocklist file
  * stores anyway.

@@ -4,26 +4,51 @@
  * the site prints, its full name, and whether it's one of upstream's
  * non-standard sources.
  *
- * Upstream draws the edition line at the 2024 PHB (XPHB): a source released
- * before it is "classic". Dates, abbreviations, full names and the non-standard list come from
- * sources.gen.json (npm run gen:sources). A homebrew source upstream doesn't
- * know takes its file's _meta.edition, absent meaning classic, as upstream's
- * BrewUtil does.
+ * The facts about official sources come from the host's own 5etools site at
+ * run time, through `setSourceFacts`; this repo keeps no list of them. The
+ * parity scripts set them from the site they load (scripts/lib/upstream.ts);
+ * `npm run gen:sources` writes them to src/core/sources.local.json
+ * (gitignored) for a host that bundles them. Until a host sets them, every
+ * source is treated as homebrew: it prints as its id, and its edition is its
+ * file's _meta.edition, absent meaning classic, as upstream's BrewUtil does.
+ *
+ * Upstream draws the edition line at the 2024 core rules (XPHB): a source
+ * released before it is "classic".
  */
-import facts from './sources.gen.json' with { type: 'json' };
 
 export type Edition = 'classic' | 'one';
 
-const dates = new Map(
-  Object.entries(facts.dates as Record<string, string>).map(([k, v]) => [
-    k.toLowerCase(),
-    v,
-  ]),
-);
-const XPHB_DATE = dates.get('xphb')!;
-const nonstandard = new Set(facts.nonstandard as string[]);
-const abbreviations = facts.abbreviations as Record<string, string>;
-const fullNames = facts.full as Record<string, string>;
+/** Upstream's facts about its official sources. */
+export interface SourceFacts {
+  /** Source → release date ("2014-08-19"): Parser.SOURCE_JSON_TO_DATE. */
+  dates: Record<string, string>;
+  /** Sources SourceUtil.isNonstandardSource flags, which the spell page
+   * lists after the rest. */
+  nonstandard: string[];
+  /** Source → what the site prints for it (Parser.sourceJsonToAbv), where
+   * that isn't the id itself. */
+  abbreviations: Record<string, string>;
+  /** Source → its full name (Parser.sourceJsonToFull), where that isn't the
+   * id itself. */
+  full: Record<string, string>;
+}
+
+let dates = new Map<string, string>();
+let editionLine: string | undefined;
+let nonstandard = new Set<string>();
+let abbreviations: Record<string, string> = {};
+let fullNames: Record<string, string> = {};
+
+/** Sets the facts every renderer reads; call once, before rendering. */
+export function setSourceFacts(facts: SourceFacts) {
+  dates = new Map(
+    Object.entries(facts.dates).map(([k, v]) => [k.toLowerCase(), v]),
+  );
+  editionLine = dates.get('xphb');
+  nonstandard = new Set(facts.nonstandard);
+  abbreviations = facts.abbreviations;
+  fullNames = facts.full;
+}
 
 /** A source's release date ("2014-08-19"), as Parser.sourceJsonToDate gives
  * it for official sources; undefined for others (homebrew). */
@@ -34,13 +59,13 @@ export const sourceDate = (source: string): string | undefined =>
  * most sources, and for homebrew. */
 export const sourceAbv = (source: string) => abbreviations[source] ?? source;
 
-/** A source's full name ("Dungeon Master's Guide (2024)"), as
- * Parser.sourceJsonToFull gives it; the id itself for homebrew. */
+/** A source's full name, as Parser.sourceJsonToFull gives it; the id itself
+ * for homebrew. */
 export const sourceFull = (source: string) => fullNames[source] ?? source;
 
 export function isClassicSource(source: string, brewEdition?: Edition) {
   const date = dates.get(source.toLowerCase());
-  if (date) return date < XPHB_DATE;
+  if (date && editionLine) return date < editionLine;
   return (brewEdition ?? 'classic') === 'classic';
 }
 

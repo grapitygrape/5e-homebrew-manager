@@ -325,7 +325,7 @@ describe('runSend', () => {
     expect(rolls[0].data.evaluated).toBe(true);
   });
 
-  it('keeps the custom HTML card while still attaching a Roll for 5etools-only expressions', async () => {
+  it('keeps the custom HTML card while still attaching a Roll for site-only expressions', async () => {
     const { chatMessages } = setUp({ neptunium: false, foundryVersion: 14 });
     await runSend({
       targetUuid: null,

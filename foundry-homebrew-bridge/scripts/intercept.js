@@ -39,7 +39,7 @@
  *
  * RETYPING
  *   Foundry can't change a pending item's type, so when the replacement is
- *   another type (Plutonium makes 5etools Caltrops `loot`; a world may have
+ *   another type (Neptunium makes the site's Caltrops `loot`; a world may have
  *   them as a `consumable`), the original is flagged and lands, then is
  *   replaced the way Replace on the scan page does it, links and all. While
  *   the bridge itself imports, that waits until the import is done with the

@@ -1,4 +1,4 @@
-//! Checks whether any 5etools JS identifiers referenced by our customization
+//! Checks whether any site JS identifiers referenced by our customization
 //! scripts or site browser disappeared between the last published commit and HEAD.
 
 use crate::config::resolve_paths;
@@ -31,7 +31,7 @@ pub struct ScriptNames {
 }
 
 /// Property names (`.foo`) and capitalised names (`Renderer`) a script uses.
-/// Comments are prose, and their words would match 5etools comments.
+/// Comments are prose, and their words would match site comments.
 fn names_used(src: &str) -> BTreeSet<String> {
   static BLOCK: OnceLock<Regex> = OnceLock::new();
   static LINE: OnceLock<Regex> = OnceLock::new();
@@ -129,7 +129,7 @@ mod tests {
   use super::*;
 
   #[test]
-  fn a_name_5etools_dropped_is_reported_for_the_script_that_uses_it() {
+  fn a_name_the_site_dropped_is_reported_for_the_script_that_uses_it() {
     let before: HashSet<String> = ["Renderer", "getEntryMediaUrl", "toggle"].map(String::from).into();
     let after: HashSet<String> = ["Renderer", "toggle"].map(String::from).into();
     let scripts = vec![

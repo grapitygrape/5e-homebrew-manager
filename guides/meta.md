@@ -34,17 +34,17 @@ An array of source objects, at least one. Every entry in the file sets `source` 
   - At least **6 characters** — `"MB"` or `"HB1"` fail; use something like `"MyHomebrew"`.
   - Letters, digits, spaces, and `- & + !` only, and it can't start or end with a space.
   - Can't start with `UA` or `XUA` (reserved for Unearthed Arcana).
-  - Can't be an official 5etools source code (`PHB`, `XPHB`, `DMG`, …).
+  - Can't be an official site source code (`PHB`, `XPHB`, `DMG`, …).
 - **`abbreviation`** (string, **required**): Short form displayed on the site, e.g. `"MHB"`. This is where the short code goes — not in `json`.
 - **`full`** (string, **required**): Full title of the source.
 - **`version`** (string, **required**): Source version, e.g. `"1.0.0"`.
 - **`authors`** (array of strings): The original authors.
-- **`convertedBy`** (array of strings): People who converted it to 5etools format.
+- **`convertedBy`** (array of strings): People who converted it to homebrew JSON format.
 - **`url`** (string): Link to the source's store page or web version.
 - **`dateReleased`** (string): Publication date, `YYYY-MM-DD`.
 - **`color`** / **`colorNight`** (string): Hex color for list views (day / night theme), without `#`, e.g. `"ff00ff"`.
 - **`partnered`** (boolean): Mark a D&D Beyond "Partnered" source.
-- **`targetSchema`** (string): The 5etools schema version the file targets, e.g. `"1.2.3"`.
+- **`targetSchema`** (string): The site schema version the file targets, e.g. `"1.2.3"`.
 
 ## Dates
 
@@ -58,9 +58,9 @@ An array of source objects, at least one. Every entry in the file sets `source` 
 
 ## Loading and linking
 
-- **`dependencies`** (object): `"<data property>": ["<JsonSource>", …]` — brews whose entities this file extends or references (for `_copy`, `requires`, subclasses of a homebrew class, and so on). A tag that links to another brew's content counts: `{@spell arcane ablation|KT-CLL}` needs `"spell": ["KT-CLL"]`, keyed by the linked content's property. Without it the link only works when that brew happens to be loaded too. When copying official classes, subclasses, or their features, list class identifiers as they appear in `5etools/data/class/index.json` instead of sources.
+- **`dependencies`** (object): `"<data property>": ["<JsonSource>", …]` — brews whose entities this file extends or references (for `_copy`, `requires`, subclasses of a homebrew class, and so on). A tag that links to another brew's content counts: `{@spell arcane ablation|KT-CLL}` needs `"spell": ["KT-CLL"]`, keyed by the linked content's property. Without it the link only works when that brew happens to be loaded too. When copying official classes, subclasses, or their features, list class identifiers as they appear in `the site/data/class/index.json` instead of sources.
   ```json
-  "dependencies": { "subclass": ["ChroniclesOfThornreach"], "item": ["XDMG"] }
+  "dependencies": { "subclass": ["MyOtherBrew"], "item": ["MyItemBrew"] }
   ```
 - **`includes`** (object): Same shape as `dependencies`; extra sources loaded alongside this file.
 - **`internalCopies`** (array of strings): Data properties whose entries `_copy` other entries **in this same file**, e.g. `["item", "monsterFluff"]`. List a property here whenever one of its entries copies a sibling in the same file.

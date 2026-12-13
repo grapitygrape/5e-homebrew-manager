@@ -701,8 +701,8 @@ const applyAllProperties = (entries: unknown, obj: Rec, note?: PropertyNote) =>
 const itemKey = (rec: Rec) => `${rec.name}|${entitySource(rec)}`.toLowerCase();
 
 /** Records with the same name and source become one (the last, in the
- * first's place: "Stygian Spear|CoA" is the specific variant, not its generic
- * variant); then for `entries` and `_fullEntries` in turn, records with
+ * first's place: a specific variant that shares its generic variant's name
+ * replaces it); then for `entries` and `_fullEntries` in turn, records with
  * `hasRefs` get their references filled in and move to the end. */
 function finish(
   list: ResolvedItem[],

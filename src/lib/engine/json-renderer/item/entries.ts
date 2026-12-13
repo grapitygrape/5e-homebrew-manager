@@ -172,7 +172,7 @@ export function itemText(
 
   if (abv === 'SCF' && item.scfType) {
     const group = item._isItemGroup ? 'group' : 'item';
-    // An Eberron item group's arcane foci say nothing of their own.
+    // Upstream gives one setting book's arcane focus groups no text.
     const skip =
       group === 'group' && item.scfType === 'arcane' && item.source === 'ERLW';
     const text = FOCUS[item.scfType]?.[group][classic ? 0 : 1];

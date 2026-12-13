@@ -9,12 +9,12 @@
  *   builds all three; the result is memoized like the schema/audit caches.
  *
  * WHY A FULL SCAN
- *   The blocklist spans every content type 5etools knows — creatures, deities,
+ *   The blocklist spans every content type the site knows — creatures, deities,
  *   languages, decks, books — while `OFFICIAL_SOURCES` wires up the seventeen the
  *   merge pipeline needs. Rather than hand-map another thirty files, the index
  *   walks the data root and keeps the props on the catalog allowlist. The
  *   `adventure/` and `book/` directories are skipped: ~67 MB of prose under props
- *   5etools itself ignores, with the blockable `adventure`/`book` records living
+ *   the site itself ignores, with the blockable `adventure`/`book` records living
  *   in the small top-level files instead.
  *
  * COST
@@ -64,20 +64,20 @@ export interface SourceTypeCount {
 }
 
 export interface SourceSummary {
-  /** Source abbreviation as it appears on entities (`PHB`, `VSS`). */
+  /** Source abbreviation as it appears on entities (`PHB`, `QSS`). */
   source: string;
   /** Full title where we can resolve one, else the abbreviation. */
   full: string;
   isHomebrew: boolean;
   /**
-   * A 5etools *partnered* source — a licensed third-party book the site offers
+   * A site *partnered* source — a licensed third-party book the site offers
    * behind "Load All Partnered Content", read from the configured homebrew-repo
    * checkout rather than the user's own homebrew folder. Still `isHomebrew`:
    * that is what it is to the merge and to the blocklist.
    */
   isPartnered: boolean;
   /**
-   * Loaded because a local brew's `_meta.dependencies` names it. 5etools pulls
+   * Loaded because a local brew's `_meta.dependencies` names it. The site pulls
    * in the whole file, so every entity in it is live on the site. Also
    * `isHomebrew`; takes precedence over `isPartnered` for display.
    */
@@ -233,7 +233,7 @@ async function loadContentIndex(
     dataFiles = (await ds.listDataFiles()).filter(isIndexableDataFile);
   } catch (err) {
     throw new Error(
-      `Could not enumerate the 5etools data folder: ${(err as Error).message} ` +
+      `Could not enumerate the site data folder: ${(err as Error).message} ` +
         `Set a local path for the data source in Settings.`,
     );
   }

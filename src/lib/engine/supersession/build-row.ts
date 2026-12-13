@@ -11,7 +11,7 @@ import { hashForEntity, packUid } from './hash.ts';
 import { propToPage } from './prop-page.ts';
 
 /**
- * 5etools tag to the prop it addresses, for the tags a "Replaces:" marker
+ * Site tag to the prop it addresses, for the tags a "Replaces:" marker
  * plausibly uses. An unlisted tag falls back to the replacement's own prop,
  * which is right for the same-type replacements markers actually describe.
  */
@@ -67,7 +67,7 @@ function pageFor(ent: EntityRef): string {
   const page = propToPage(ent.prop);
   if (!page) {
     throw new SupersessionBuildError(
-      `"${ent.prop}" has no 5etools list page, so it cannot be superseded.`,
+      `"${ent.prop}" has no site list page, so it cannot be superseded.`,
     );
   }
   return page;

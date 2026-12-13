@@ -30,13 +30,13 @@ describe('mergeSiteRules', () => {
   });
 
   it('skips a rule a broader one already blocks', () => {
-    const current = [rule('*', '*', 'XGE'), rule('*', 'spell', 'TCE')];
+    const current = [rule('*', '*', 'TSG'), rule('*', 'spell', 'TSC')];
     const res = mergeSiteRules(current, [
-      rule('toll%20the%20dead_xge', 'spell', 'XGE'),
-      rule('mind%20sliver_tce', 'spell', 'TCE'),
-      rule('artificer_tce', 'class', 'TCE'),
+      rule('ember%20lash_tsg', 'spell', 'TSG'),
+      rule('mind%20needle_tsc', 'spell', 'TSC'),
+      rule('tinker_tsc', 'class', 'TSC'),
     ]);
-    expect(names(res.entries).slice(2)).toEqual(['artificer_tce|class|TCE']);
+    expect(names(res.entries).slice(2)).toEqual(['tinker_tsc|class|TSC']);
     expect(res).toMatchObject({ added: 1, skipped: 2 });
   });
 

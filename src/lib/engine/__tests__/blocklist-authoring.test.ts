@@ -25,44 +25,44 @@ import { flattenRaces, getSubraceName } from '../blocklist/races.ts';
 
 describe('blocklist hashes', () => {
   it('builds the generic name_source hash', () => {
-    expect(entityHash('race', { name: 'Astral Elf', source: 'AAG' })).toBe(
-      'astral%20elf_aag',
+    expect(entityHash('race', { name: 'Star Elf', source: 'MyBrew' })).toBe(
+      'star%20elf_mybrew',
     );
     expect(
-      entityHash('feat', { name: 'Aberrant Dragonmark', source: 'ERLW' }),
-    ).toBe('aberrant%20dragonmark_erlw');
+      entityHash('feat', { name: 'Lantern Mark', source: 'MyBrew' }),
+    ).toBe('lantern%20mark_mybrew');
   });
 
   it('leaves parentheses and apostrophes unencoded, but encodes : and ;', () => {
-    // Real entry: gnome%20(forest%20variant%3a%20lorghalan)_chroniclesofthornreach
+    // Shaped like a real entry from a homebrew race.
     expect(
       entityHash('race', {
-        name: 'Gnome (Forest Variant: Lorghalan)',
+        name: 'Gnome (Forest Variant: Mossreach)',
         source: 'ChroniclesOfThornreach',
       }),
-    ).toBe('gnome%20(forest%20variant%3a%20lorghalan)_chroniclesofthornreach');
+    ).toBe('gnome%20(forest%20variant%3a%20mossreach)_chroniclesofthornreach');
     expect(
       entityHash('race', {
-        name: 'Half-Elf (Variant; Mark of Detection)',
-        source: 'ERLW',
+        name: 'Half-Elf (Variant; Mark of Lanterns)',
+        source: 'MyBrew',
       }),
-    ).toBe('half-elf%20(variant%3b%20mark%20of%20detection)_erlw');
+    ).toBe('half-elf%20(variant%3b%20mark%20of%20lanterns)_mybrew');
     expect(toUrlified("Artisan's Guild Feature")).toBe(
       "artisan's%20guild%20feature",
     );
   });
 
   it('builds the class-feature hash with class and level', () => {
-    // Real entry: artisan's%20guild%20feature_craftsman_vss_10_vss
+    // Shaped like a real entry: artisan's%20guild%20feature_craftsman_qss_10_qss
     expect(
       entityHash('classFeature', {
         name: "Artisan's Guild Feature",
         className: 'Craftsman',
-        classSource: 'VSS',
+        classSource: 'QSS',
         level: 10,
-        source: 'VSS',
+        source: 'QSS',
       }),
-    ).toBe("artisan's%20guild%20feature_craftsman_vss_10_vss");
+    ).toBe("artisan's%20guild%20feature_craftsman_qss_10_qss");
   });
 
   it('builds the subclass-feature hash with subclass and level', () => {
@@ -100,18 +100,18 @@ describe('blocklist hashes', () => {
   it('uses id for books and adventures, and pantheon for deities', () => {
     expect(
       entityHash('book', {
-        id: 'PHB',
-        name: "Player's Handbook",
-        source: 'PHB',
+        id: 'TRB',
+        name: 'Test Rules Book',
+        source: 'TRB',
       }),
-    ).toBe('phb');
+    ).toBe('trb');
     expect(
       entityHash('deity', {
-        name: 'Bane',
-        pantheon: 'Forgotten Realms',
-        source: 'PHB',
+        name: 'Vael',
+        pantheon: 'Thornreach',
+        source: 'MyBrew',
       }),
-    ).toBe('bane_forgotten%20realms_phb');
+    ).toBe('vael_thornreach_mybrew');
   });
 
   it('reads a generic variant source off inherits', () => {
@@ -131,9 +131,9 @@ describe('blocklist file round-trip', () => {
     blocklist: [
       {
         category: 'race',
-        displayName: 'Astral Elf',
-        hash: 'astral%20elf_aag',
-        source: 'AAG',
+        displayName: 'Star Elf',
+        hash: 'star%20elf_mybrew',
+        source: 'MyBrew',
         isAuto: false,
       },
       {
@@ -209,7 +209,7 @@ describe('blocklist file round-trip', () => {
     );
   });
 
-  it('keys rules the way 5etools does, and merges without duplicating', () => {
+  it('keys rules the way the site does, and merges without duplicating', () => {
     const a = {
       displayName: 'X',
       hash: 'x_phb',
@@ -354,7 +354,7 @@ describe('diagnose + repair', () => {
   });
 
   it('collapses rules that a repair made identical, and says why', () => {
-    // The real case: Custom Lineage listed as both `class` and `race` for TCE.
+    // A real case: one option listed under two categories.
     // Repairing the bogus `class` rule lands it on the existing `race` rule.
     const r = diagnoseBlocklist(
       [
@@ -464,8 +464,8 @@ describe('race flattening', () => {
   });
 
   it('joins inside existing brackets rather than nesting them', () => {
-    expect(getSubraceName('Half-Elf (Variant)', 'Mark of Detection')).toBe(
-      'Half-Elf (Variant; Mark of Detection)',
+    expect(getSubraceName('Half-Elf (Variant)', 'Mark of Lanterns')).toBe(
+      'Half-Elf (Variant; Mark of Lanterns)',
     );
     expect(getSubraceName('Gnome', undefined)).toBe('Gnome');
   });
@@ -488,7 +488,7 @@ describe('race flattening', () => {
       'Elf (High)',
       'Elf (Eladrin)',
     ]);
-    // A subrace with no parent in the corpus is dropped, as 5etools would.
+    // A subrace with no parent in the corpus is dropped, as the site would.
     expect(flat.some((r) => r.name.includes('Orphan'))).toBe(false);
   });
 

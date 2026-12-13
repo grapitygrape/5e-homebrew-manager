@@ -1,5 +1,5 @@
 /**
- * lib/services/shop-book-service.ts — export shops as a 5etools homebrew book.
+ * lib/services/shop-book-service.ts — export shops as a homebrew book.
  *
  * INTENT
  *   One way to show shops to players on the site: a brew book with one chapter

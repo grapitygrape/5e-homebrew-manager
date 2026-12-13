@@ -21,9 +21,9 @@ A deck is split across **two arrays that must both be present**: `deck` holds th
 
 ## What is a deck?
 
-A **deck** is an ordered list of cards (a Deck of Many Things, a tarokka deck, a random-encounter deck). The deck object itself does not contain card text; it references cards by UID (`"name|source"`) from the `card` array, so the same card can be reused across decks and duplicate cards can be listed explicitly to control ordering.
+A **deck** is an ordered list of cards (a fortune-telling deck, a random-encounter deck). The deck object itself does not contain card text; it references cards by UID (`"name|source"`) from the `card` array, so the same card can be reused across decks and duplicate cards can be listed explicitly to control ordering.
 
-Optionally a deck also declares **spreads** — named layouts (a three-card past/present/future draw, a Ravenloft reading) that describe how many cards to draw, which suits each position may draw from, and what each drawn card means at that position.
+Optionally a deck also declares **spreads** — named layouts (a three-card past/present/future draw, a five-card cross) that describe how many cards to draw, which suits each position may draw from, and what each drawn card means at that position.
 
 ---
 
@@ -37,7 +37,7 @@ Optionally a deck also declares **spreads** — named layouts (a three-card past
       <code>name</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">The deck's display name, e.g. <code>"Tarokka Deck"</code>.</div>
+    <div class="prop-card-val">The deck's display name, e.g. <code>"Deck of Portents"</code>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -133,7 +133,7 @@ Optionally a deck also declares **spreads** — named layouts (a three-card past
 
 ## Complete Property Index — `card`
 
-Every `card` entry requires `name`, `source`, **and `set`**. `set` is the grouping key that ties the card to its deck family (e.g. `"tarokka"`).
+Every `card` entry requires `name`, `source`, **and `set`**. `set` is the grouping key that ties the card to its deck family (e.g. `"portents"`).
 
 <table>
   <thead><tr><th>Property</th><th>Type</th><th>Notes</th></tr></thead>
@@ -170,7 +170,7 @@ Every `card` entry requires `name`, `source`, **and `set`**. `set` is the groupi
       <code>name</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">The spread's name, e.g. <code>"Fortunes of Ravenloft"</code>. <strong>Required.</strong></div>
+    <div class="prop-card-val">The spread's name, e.g. <code>"Three-Card Reading"</code>. <strong>Required.</strong></div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -207,7 +207,7 @@ Every `card` entry requires `name`, `source`, **and `set`**. `set` is the groupi
     </div>
     <div class="prop-card-val">
       UIDs of <em>adventure</em> headers to link as a "See Also" footnote. At least one, unique. Each is a header UID string of the form <code>"header|source|chapter|entry"</code>.
-      <pre><code class="language-json">"seeAlsoAdventureHeader": ["Fortunes of Ravenloft|CoS|2|Fortunes of Ravenloft"]</code></pre>
+      <pre><code class="language-json">"seeAlsoAdventureHeader": ["Reading the Cards|MyBrewAdv|2|Reading the Cards"]</code></pre>
     </div>
   </div>
   <div class="prop-card">
@@ -277,9 +277,9 @@ No other keys are permitted — the spread object is closed, so a typo is a vali
 ```json
 "outcomes": {
   "adventure": {
-    "cos": {
-      "artifact|cos|tarokka": "Chapter 3: The Tome of Strahd",
-      "beast|cos|tarokka": "Chapter 13: Werewolf Den"
+    "mybrewadv": {
+      "the tower|mybrew|portents": "Chapter 4: The Shattered Spire",
+      "the broken one|mybrew|portents": "Chapter 7: The Drowned Mill"
     }
   }
 }
@@ -316,7 +316,7 @@ Position-level `outcomes` and spread-level `outcomes` share this shape; where bo
             "The reader draws three cards and lays them left to right."
           ],
           "seeAlsoAdventureHeader": [
-            "Fortunes of Ravenloft|CoS|2|Fortunes of Ravenloft"
+            "Reading the Cards|MyBrewAdv|2|Reading the Cards"
           ],
           "positions": [
             {

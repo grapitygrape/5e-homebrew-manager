@@ -1,5 +1,5 @@
 /**
- * engine/shop-list.ts — the list file: a 5etools sublist with a snapshot of
+ * engine/shop-list.ts — the list file: a site sublist with a snapshot of
  * each entry, kept in `{data folder}/content/lists/`.
  *
  * INTENT
@@ -224,7 +224,7 @@ export function parseShopFile(json: unknown, fallbackName: string): ShopFile {
 }
 
 /**
- * A 5etools "Export list" file (items, spells or bestiary), or one of our
+ * A site "Export list" file (items, spells or bestiary), or one of our
  * table files, as a list of the matching kind. Accepts the `{ exportedSublist }`
  * wrapper. Throws with a readable reason when it isn't such a list.
  */
@@ -248,7 +248,7 @@ export function normalizeShopListImport(
     doc = { ...doc, kind };
   }
   if (!Array.isArray(doc.items))
-    throw new Error('No "items" array — is this a 5etools list export?');
+    throw new Error('No "items" array — is this a site list export?');
   const shop = parseShopFile(doc, fallbackName);
   if (!shop.items.length)
     throw new Error('The list contains no entries it can use.');

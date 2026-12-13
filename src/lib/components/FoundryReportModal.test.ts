@@ -56,7 +56,7 @@ describe('FoundryReportModal', () => {
   it('renders header, summary counts, and report rows', () => {
     const report: CheckResponse = {
       file: 'Me; Spells.json',
-      world: 'Eberron',
+      world: 'Thornreach',
       system: 'dnd5e',
       generatedAt: 0,
       elapsedMs: 42,
@@ -64,8 +64,8 @@ describe('FoundryReportModal', () => {
       searched: { documents: 512, packs: 3 },
       client: {
         clientId: 'c1',
-        world: 'Eberron',
-        worldId: 'eberron',
+        world: 'Thornreach',
+        worldId: 'thornreach',
         user: 'GM',
         origin: 'http://localhost:30000',
         system: 'dnd5e',
@@ -114,7 +114,7 @@ describe('FoundryReportModal', () => {
       /<h2[^>]*>Foundry check — Me; Spells.json<\/h2>/,
     );
     expect(body).toMatch(/<dialog[^>]*aria-labelledby=/);
-    expect(body).toContain('Eberron');
+    expect(body).toContain('Thornreach');
     expect(body).toContain('Showing 2 of 2');
     expect(body).toContain('Deflection');
     expect(body).toContain('Missing Bolt');
@@ -145,7 +145,7 @@ describe('FoundryReportRow', () => {
           open: false,
           statusLabel: 'Ambiguous',
           canOpen: true,
-          openTitle: 'Open in Eberron',
+          openTitle: 'Open in Thornreach',
           opening: null,
           ontoggle: () => {},
           onopen: () => {},
@@ -163,7 +163,7 @@ describe('FoundryReportRow', () => {
           open: true,
           statusLabel: 'Ambiguous',
           canOpen: true,
-          openTitle: 'Open in Eberron',
+          openTitle: 'Open in Thornreach',
           opening: null,
           ontoggle: () => {},
           onopen: () => {},

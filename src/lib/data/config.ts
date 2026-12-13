@@ -1,14 +1,14 @@
 /**
- * data/config.ts — where the app looks for 5etools content, and how to set it.
+ * data/config.ts — where the app looks for site content, and how to set it.
  *
  * INTENT
- *   Bring-your-own-data. No copyrighted 5etools content is bundled; the user
+ *   Bring-your-own-data. No copyrighted site content is bundled; the user
  *   points each source at their own checkout (a path) or a mirror (a URL). One
  *   config shape (DataSourceConfig) serves every adapter. Env vars override the
  *   defaults so deployment needs no code edits.
  *
  * PRECEDENCE  env var → DEFAULT_CONFIG
- *   HBM_DATA_PATH / HBM_DATA_URL          → 5etools data dir
+ *   HBM_DATA_PATH / HBM_DATA_URL          → site data dir
  *   HBM_SCHEMA_PATH / HBM_SCHEMA_URL      → brew schema root
  *   HBM_GUIDES_PATH / HBM_GUIDES_URL      → conversion guides
  *   HBM_HOMEBREW_PATH / HBM_HOMEBREW_URL  → homebrew .json folder
@@ -175,7 +175,7 @@ export interface FoundryInstall {
 
 /** Non-data-source settings: outbound link targets and Foundry integration. */
 export interface AppSettings {
-  /** Base URL of a 5etools instance — where content links (shop items, …) resolve. */
+  /** Base URL of a site instance — where content links (shop items, …) resolve. */
   toolsUrl: string;
   /**
    * The site is only reachable on your own network, so prompts for a chat
@@ -195,7 +195,7 @@ export interface AppSettings {
   homebrewDeployFolders: string[];
   /** Brew source code for the exported shop book. Schema requires >= 6 chars. */
   shopBookSource: string;
-  /** Title of the exported shop book, shown in the 5etools nav. */
+  /** Title of the exported shop book, shown in the site nav. */
   shopBookName: string;
 }
 

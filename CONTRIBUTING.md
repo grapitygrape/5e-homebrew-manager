@@ -81,6 +81,7 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build
 | `npm run check`                           | Type-check (`svelte-check`).                                                                                                        |
 | `npm run dev:web`                         | Runs headless `hm-backend` + Vite dev server together.                                                                              |
 | `npm run dev`                             | Runs Vite dev server only.                                                                                                          |
+| `npm run shared:sync`                     | Re-syncs the mimic-ui, renderer and 5e-markdown copies from their repos next to this one. `dev`, `dev:web`, `build` and the Tauri commands do it themselves (and `dev` again whenever those repos change); `HBM_SHARED_SYNC=0` turns that off. |
 | `npm run build`                           | Builds the production Node web bundle (`build/`, run via `node server.mjs`).                                                        |
 | `npm run tauri:dev`                       | Runs the Tauri desktop app in dev mode.                                                                                             |
 | `npm run tauri:build`                     | Builds the release desktop exe (`src-tauri\target\release`). There are no installers.                                               |
@@ -131,7 +132,7 @@ docs/                  Architecture, deployment, and design notes.
 
 ## Upstream Site Updates & Site Customizations (Maintainers)
 
-The app bundles `customizer/upstream.json` as the single source of truth for the supported 5etools site version. By default, consumers' `5e` checkouts track that supported version (while `5etools-utils` and `5e-homebrew` stay free to track latest for homebrew validation).
+The app bundles `customizer/upstream.json` as the single source of truth for the supported site version. By default, consumers' `5e` checkouts track that supported version (while `5etools-utils` and `5e-homebrew` stay free to track latest for homebrew validation).
 
 ### Day-to-day Reskin / Deploy Module Iteration
 
@@ -143,7 +144,7 @@ npm run site:apply -- --prepare    # full Prepare (sync 5e + homebrew + modules 
 npm run site:publish               # preflight checks + publish prepared 5e/ (--dry-run, --skip-checks)
 ```
 
-### Updating to a New 5etools Release
+### Updating to a New Site Release
 
 1. **`npm run upstream:check`** runs Review's checks against the new upstream versions without touching your checkouts, plus checks Review can't run:
    - hand-typed guide lists missing values the schemas gained,

@@ -6,7 +6,7 @@
  * `SpellListJournalPageData`). PURE; the Foundry calls are in ../list-send.js.
  */
 
-/** 5etools school letters → dnd5e school keys. */
+/** Site school letters → dnd5e school keys. */
 const SCHOOLS = { A: 'abj', C: 'con', D: 'div', E: 'enc', V: 'evo', I: 'ill', N: 'nec', T: 'trs' };
 
 /**
@@ -30,7 +30,7 @@ export function spellPageRaw(linked, unlinked) {
 
 /**
  * A spell the world doesn't have, as an unlinked entry.
- * @param {{ name: string, source: string, level?: number, school?: string }} spell a 5etools spell
+ * @param {{ name: string, source: string, level?: number, school?: string }} spell a site spell
  */
 export function unlinkedSpell(spell) {
   return {

@@ -32,7 +32,7 @@ A **reward** is a supernatural gift a character receives rather than buys or fin
       <code>name</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">The reward's display name, e.g. <code>"Blessing of Wound Closure"</code>.</div>
+    <div class="prop-card-val">The reward's display name, e.g. <code>"Blessing of Quiet Steps"</code>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -101,7 +101,7 @@ A **reward** is a supernatural gift a character receives rather than buys or fin
     </div>
     <div class="prop-card-val">
       UIDs of bastion facilities to link in a "See Also" footnote. Array of strings of the form <code>"name|source"</code>, at least one item, no duplicates.
-      <pre><code class="language-json">"seeAlsoFacility": ["arcane study|xdmg"]</code></pre>
+      <pre><code class="language-json">"seeAlsoFacility": ["scriptorium|mybrew"]</code></pre>
     </div>
   </div>
   <div class="prop-card">
@@ -202,7 +202,7 @@ The reward object is closed (`additionalProperties: false`) — an unrecognised 
       }
     }
   ],
-  "seeAlsoFacility": ["arcane study|xdmg"],
+  "seeAlsoFacility": ["scriptorium|mybrew"],
   "hasFluff": true
 }
 ```

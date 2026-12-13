@@ -22,6 +22,7 @@ import {
   ruleKey,
   sourceMatches,
 } from '../../../../foundry-homebrew-bridge/scripts/lib/replacements.js';
+import { NEPTUNIUM_ID } from '../../../../foundry-homebrew-bridge/scripts/lib/neptunium.js';
 import {
   buildScanRows,
   buildScanRules,
@@ -105,7 +106,7 @@ describe('rules sync', () => {
 
   it('says what each world reports it enforces', () => {
     const rules = ['open', 'scan', 'replace', 'rules'];
-    const on = { ...world('a', rules), world: 'Ashveil' };
+    const on = { ...world('a', rules), world: 'Test World' };
     expect(
       enforcementStatus({
         ...on,
@@ -113,14 +114,14 @@ describe('rules sync', () => {
       }),
     ).toEqual({
       variant: 'ok',
-      text: 'Ashveil swaps 412 mappings on import.',
+      text: 'Test World swaps 412 mappings on import.',
     });
     expect(
       enforcementStatus({
         ...on,
         enforcement: { imports: true, banner: false, rules: 1 },
       }).text,
-    ).toBe('Ashveil swaps 1 mapping on import. Player banner off.');
+    ).toBe('Test World swaps 1 mapping on import. Player banner off.');
     expect(
       enforcementStatus({
         ...on,
@@ -128,7 +129,7 @@ describe('rules sync', () => {
       }),
     ).toEqual({
       variant: 'warning',
-      text: "Ashveil isn't swapping on import. Turn it on in Foundry: Configure Settings, Homebrew Manager Bridge.",
+      text: "Test World isn't swapping on import. Turn it on in Foundry: Configure Settings, Homebrew Manager Bridge.",
     });
     expect(
       enforcementStatus({
@@ -138,7 +139,7 @@ describe('rules sync', () => {
     ).toBe('warning');
     expect(enforcementStatus(on)).toEqual({
       variant: 'default',
-      text: 'Waiting for Ashveil to report its settings.',
+      text: 'Waiting for Test World to report its settings.',
     });
     expect(enforcementStatus(world('old', ['open', 'scan'])).variant).toBe(
       'warning',
@@ -200,12 +201,12 @@ describe('matchDocument', () => {
     expect(matchDocument(raw, phb2014)).toBeNull();
   });
 
-  it('falls back to flags.plutonium.source when system.source is empty', () => {
+  it('falls back to Neptunium’s source flag when system.source is empty', () => {
     expect(
       matchDocument(
         {
           name: 'Daylight',
-          flags: { plutonium: { source: 'XPHB' } },
+          flags: { [NEPTUNIUM_ID]: { source: 'XPHB' } },
           system: {},
         },
         byName,
@@ -215,7 +216,7 @@ describe('matchDocument', () => {
       matchDocument(
         {
           name: 'Daylight',
-          flags: { plutonium: { source: 'PHB' } },
+          flags: { [NEPTUNIUM_ID]: { source: 'PHB' } },
           system: {},
         },
         byName,
@@ -337,6 +338,25 @@ describe('buildReplacementData', () => {
   });
 });
 
+describe('buildReplacementData on a creature spell', () => {
+  const rule = { originalName: 'Phantasmal Killer', originalSource: 'PHB' };
+  const perDay = { max: '1', spent: 0, recovery: [{ period: 'day', type: 'recoverAll' }] };
+
+  it('keeps the per-day limit when a spell replaces a spell', () => {
+    const old = { type: 'spell', system: { method: 'innate', uses: perDay } };
+    const fresh = { type: 'spell', name: 'Phantasmal Horror', system: { method: 'spell', uses: { max: '', recovery: [] } } };
+    const data = buildReplacementData(old, fresh, rule);
+    expect(data.system.method).toBe('innate');
+    expect(data.system.uses).toEqual(perDay);
+  });
+
+  it('leaves a feature its own uses', () => {
+    const old = { type: 'feat', system: { uses: perDay } };
+    const fresh = { type: 'feat', name: 'Other', system: { uses: { max: '3', recovery: [] } } };
+    expect(buildReplacementData(old, fresh, rule).system.uses).toEqual({ max: '3', recovery: [] });
+  });
+});
+
 describe('importSwapData', () => {
   const rule = { originalName: 'Fireball', originalSource: 'PHB' };
   const fireball = {
@@ -346,7 +366,7 @@ describe('importSwapData', () => {
     sort: 5,
     system: { method: 'innate', prepared: 1, source: { book: 'PHB 2024' } },
     // Neptunium's marks on what it imported; the replacement must not inherit them.
-    flags: { plutonium: { page: 'spells.html', hash: 'fireball_phb' } },
+    flags: { [NEPTUNIUM_ID]: { page: 'spells.html', hash: 'fireball_phb' } },
   };
   const fireblast = {
     _id: 'pack-id',
@@ -362,7 +382,7 @@ describe('importSwapData', () => {
     expect(data._id).toBe('kept');
     expect(data.system.method).toBe('innate');
     expect(data.system.source.custom).toBe('Replaces Fireball PHB');
-    expect(data.flags.plutonium).toBeUndefined();
+    expect(data.flags[NEPTUNIUM_ID]).toBeUndefined();
   });
 
   it('leaves the id unset when the importer gave none', () => {
@@ -377,7 +397,7 @@ describe('importSwapData', () => {
 
 describe('documentReferences', () => {
   const subclass = {
-    name: 'Oath of Glory',
+    name: 'Oath of Valor',
     system: {
       description: {
         value: '<p>You learn @UUID[Compendium.p.spells.Item.day]{Daylight} and @UUID[Actor.a.Item.old].</p>',
@@ -696,7 +716,7 @@ describe('orderCandidates', () => {
     expect(orderCandidates([doc('only', 'PHB')], 'SDS')[0].suggested).toBe(
       true,
     );
-    const unclear = orderCandidates([doc('a', 'PHB'), doc('b', 'XGE')], 'SDS');
+    const unclear = orderCandidates([doc('a', 'PHB'), doc('b', 'TSG')], 'SDS');
     expect(unclear.map((c) => c.uuid)).toEqual(['a', 'b']);
     expect(unclear.some((c) => c.suggested)).toBe(false);
   });

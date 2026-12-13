@@ -14,7 +14,7 @@
  *
  * The two fuzzy measures cover different failure modes: Levenshtein catches
  * typos and stray characters ("Flametounge" → "Flametongue"); token Jaccard
- * catches word-order swaps ("Sword of Zariel" → "Zariel's Sword") that
+ * catches word-order swaps ("Sword of Wyrmeth" → "Wyrmeth's Sword") that
  * Levenshtein scores terribly.
  */
 
@@ -26,11 +26,11 @@ const MAX_LEV_LEN = 120;
 
 /**
  * Case-fold, strip diacritics, drop punctuation, collapse whitespace.
- * `Zariel's  Flame-Tongue!` → `zariels flame tongue`
+ * `Wyrmeth's  Flame-Tongue!` → `zariels flame tongue`
  *
  * Apostrophes are *deleted* rather than turned into spaces, so a possessive
  * stays one token (`zariels`) and `identityTokens` can then fold it onto
- * `zariel`. Every other separator becomes a space.
+ * `wyrmeth`. Every other separator becomes a space.
  *
  * @param {unknown} value
  * @returns {string}
@@ -47,7 +47,7 @@ export function normalizeName(value) {
 
 /**
  * Identity tokens: normalized, stopwords removed, possessive/plural `s` stripped.
- * `zariels sword of the flame` → `['flame', 'sword', 'zariel']` (sorted)
+ * `zariels sword of the flame` → `['flame', 'sword', 'wyrmeth']` (sorted)
  * @param {unknown} value
  * @returns {string[]}
  */

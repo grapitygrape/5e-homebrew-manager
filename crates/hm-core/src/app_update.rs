@@ -41,7 +41,7 @@ pub struct AppUpdateStatus {
   pub current: String,
   pub latest: Option<String>,
   pub release_url: Option<String>,
-  /// Supported 5etools version stamped in the GitHub release notes (e.g. `"v2.42.0"`).
+  /// Supported site version stamped in the GitHub release notes (e.g. `"v2.42.0"`).
   pub supported_tools: Option<String>,
   /// The latest release is newer than this copy.
   pub available: bool,

@@ -1,6 +1,6 @@
 //! Lists added to from the site browser.
 //!
-//! Each list is `{data folder}/content/lists/<slug>.json`, a 5etools sublist
+//! Each list is `{data folder}/content/lists/<slug>.json`, a site sublist
 //! with a snapshot of each entry and a `kind` (see src/lib/engine/shop-list.ts,
 //! which reads and edits the same files for the Lists page; both clean entries
 //! by the fixture in src/lib/engine/__tests__/fixtures/lists). An add from the

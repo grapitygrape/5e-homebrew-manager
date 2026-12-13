@@ -6,12 +6,12 @@
  *   rule whose hash is one character off is not an error anywhere, it's just a
  *   rule that never fires. This module resolves every loaded rule against the
  *   real content index, says which ones don't point at anything, and — where the
- *   intent is unambiguous — rewrites them to the form 5etools will honour, so
+ *   intent is unambiguous — rewrites them to the form the site will honour, so
  *   saving repairs the file instead of preserving the rot.
  *
  * WHAT IT CATCHES (all observed in the wild)
- *   - Name-only hashes: `fireball` where 5etools writes `fireball_phb`.
- *   - Over-encoded hashes: `acid%20%28vial%29` where 5etools writes `acid%20(vial)`
+ *   - Name-only hashes: `fireball` where the site writes `fireball_phb`.
+ *   - Over-encoded hashes: `acid%20%28vial%29` where the site writes `acid%20(vial)`
  *     (`encodeURIComponent` leaves parens and apostrophes alone).
  *   - Parent-page categories: `subrace` rules filed under `race`, `subclass`
  *     under `class`, `optionalfeature` under `feat`.
@@ -157,7 +157,7 @@ function diagnoseOne(
         key: '',
         level: 'warning',
         code: 'unknown-category',
-        message: `"${category}" isn't a type 5etools blocks. Kept as-is — check it by hand.`,
+        message: `"${category}" isn't a type the site blocks. Kept as-is — check it by hand.`,
       };
     }
     return ok();

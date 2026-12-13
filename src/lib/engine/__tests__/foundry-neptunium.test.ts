@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mergeNeptuniumConfig } from '../../../../foundry-homebrew-bridge/scripts/lib/neptunium-config.js';
 import { storeNeptuniumSettings } from '../../../../foundry-homebrew-bridge/scripts/neptunium-settings.js';
+import { NEPTUNIUM_ID } from '../../../../foundry-homebrew-bridge/scripts/lib/neptunium.js';
 import {
   foundryDataRelative,
   neptuniumSettings,
@@ -122,19 +123,19 @@ describe('storeNeptuniumSettings', () => {
   const confirm = vi.fn(async () => false);
 
   beforeEach(() => {
-    stored = { 'plutonium.config': { dataSources: { isLoadLocalHomebrewIndex: false } } };
+    stored = { [`${NEPTUNIUM_ID}.config`]: { dataSources: { isLoadLocalHomebrewIndex: false } } };
     confirm.mockClear();
     vi.stubGlobal('game', {
       user: { isGM: true },
       modules: { get: () => ({ active: true }) },
       settings: {
-        settings: new Map([['plutonium.config', {}]]),
+        settings: new Map([[`${NEPTUNIUM_ID}.config`, {}]]),
         get: (mod: string, key: string) => stored[`${mod}.${key}`],
         set: async (mod: string, key: string, v: unknown) => {
           stored[`${mod}.${key}`] = v;
         },
       },
-      i18n: { localize: (k: string) => k },
+      i18n: { localize: (k: string) => k, format: (k: string) => k },
     });
     vi.stubGlobal('foundry', {
       utils: { escapeHTML: (s: string) => s },
@@ -148,7 +149,7 @@ describe('storeNeptuniumSettings', () => {
     expect(await storeNeptuniumSettings(wanted)).toEqual({
       updated: ['isLoadLocalHomebrewIndex'],
     });
-    expect(stored['plutonium.config']).toEqual(wanted);
+    expect(stored[`${NEPTUNIUM_ID}.config`]).toEqual(wanted);
     expect(confirm).toHaveBeenCalledOnce();
   });
 

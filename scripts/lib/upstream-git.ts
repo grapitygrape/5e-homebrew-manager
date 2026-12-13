@@ -222,7 +222,7 @@ export function resolveTargets(opts: {
   }
   const siteRef = resolveSiteRef(siteRepo, opts.siteRef, opts.fetch);
   if (!hasRef(siteRepo, siteRef))
-    throw new SetupError(`5etools ref not found: ${siteRef}`);
+    throw new SetupError(`Site ref not found: ${siteRef}`);
   const wantedUtils = wantedUtilsAt(siteRepo, siteRef);
   const utilsRef =
     opts.utilsRef ?? utilsTag(utilsRepo, wantedUtils) ?? 'origin/HEAD';

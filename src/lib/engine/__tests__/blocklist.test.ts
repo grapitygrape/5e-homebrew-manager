@@ -24,7 +24,7 @@ describe('blocklist', () => {
     ).toBe(true);
   });
 
-  it('encodes parentheses/apostrophes in the name hash like 5etools', () => {
+  it('encodes parentheses/apostrophes in the name hash like the site', () => {
     const lookup = buildBlocklistLookup({
       blocklist: [
         { hash: 'acid%20%28vial%29', category: 'item', source: 'phb' },

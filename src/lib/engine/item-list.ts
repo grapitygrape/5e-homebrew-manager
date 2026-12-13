@@ -1,5 +1,5 @@
 /**
- * engine/item-list.ts — resolve 5etools "items-sublist" lists against a catalog.
+ * engine/item-list.ts — resolve the site "items-sublist" lists against a catalog.
  *
  * INTENT
  *   A saved shop list (`fileType: "items-sublist"`) references items by hash:
@@ -10,7 +10,7 @@
  *   Shop view and the server share one definition.
  *
  * REUSE NOTES
- *   - `itemHash` must stay byte-compatible with 5etools' sublist export. Verified
+ *   - `itemHash` must stay byte-compatible with the site's sublist export. Verified
  *     against real lists (spaces→%20, commas→%2c, apostrophes/parens kept).
  *   - Unresolved hashes still render (name recovered via `hashToName`), flagged
  *     `found: false`, so a list never silently drops entries.
@@ -99,7 +99,7 @@ export interface ResolvedShopList {
   missingCount: number;
 }
 
-/** The 5etools items-sublist hash for an item name + source. */
+/** The site items-sublist hash for an item name + source. */
 export function itemHash(name: string, source: string): string {
   return `${encodeURIComponent(name.toLowerCase()).toLowerCase()}_${source.toLowerCase()}`;
 }
@@ -287,7 +287,7 @@ export function resolveItemList(
 /**
  * Hoist a generic variant's `inherits` fields up to the top level when missing.
  *
- * 5etools generic variants (Adamantine, Vorpal, homebrew like Champion's Weapon)
+ * Site generic variants (Adamantine, Vorpal, homebrew like Champion's Weapon)
  * keep their real source/value/rarity inside `inherits`. Without a top-level
  * `source` they fail the blocklist (treated as blocked) and never index by hash,
  * so they'd silently vanish from the catalog. This makes them behave like items.

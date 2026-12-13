@@ -3,14 +3,14 @@
  *
  * INTENT
  *   Read a `content-blocklist.json` without losing anything, edit the rule list,
- *   and write it back in a shape 5etools will import. The envelope
+ *   and write it back in a shape the site will import. The envelope
  *   (`siteVersion`, `fileType`, `_meta`) and any unrecognised per-entry fields
  *   are carried through untouched, so a round-trip through this manager is not
  *   destructive. Pure; no I/O.
  *
  * IDENTITY
  *   A rule is identified by `hash__category__source`, lowercased — the same
- *   exact-match key 5etools' `ExcludeUtil._getCacheUids(…, {isExact: true})`
+ *   exact-match key the site's `ExcludeUtil._getCacheUids(…, {isExact: true})`
  *   builds. Two rules with that key are the same rule, whatever their
  *   `displayName` says.
  */
@@ -21,7 +21,7 @@ export interface BlocklistEntry {
   hash: string;
   category: string;
   source: string;
-  /** 5etools marks auto-managed rules; they're preserved but not user-removable. */
+  /** The site marks auto-managed rules; they're preserved but not user-removable. */
   isAuto: boolean;
   /** Any fields we didn't recognise, preserved verbatim on save. */
   extra?: Record<string, unknown>;
@@ -47,7 +47,7 @@ const KNOWN_ENTRY_FIELDS = new Set([
 const text = (v: unknown, fallback = ''): string =>
   typeof v === 'string' && v ? v : fallback;
 
-/** Exact-match identity for a rule (5etools' `hash__category__source` cache uid). */
+/** Exact-match identity for a rule (the site's `hash__category__source` cache uid). */
 export const entryKey = (
   e: Pick<BlocklistEntry, 'hash' | 'category' | 'source'>,
 ): string =>
@@ -66,9 +66,9 @@ export function describeEntry(e: BlocklistEntry): string {
  * rather than throwing, because a single bad rule shouldn't cost the user their
  * whole list. Throws only when the payload isn't a blocklist at all.
  *
- * DUPLICATES are collapsed, keeping the first. Real files carry them — 5etools
+ * DUPLICATES are collapsed, keeping the first. Real files carry them — the site
  * only dedupes on *add*, so a hand-edit or a merge of two exports can leave two
- * identical rules behind. They're inert to 5etools (same cache uid, set twice)
+ * identical rules behind. They're inert to the site (same cache uid, set twice)
  * but they'd be two rows here with one identity, so they go on the way in.
  */
 export function parseBlocklistDocument(json: unknown): BlocklistDocument {
@@ -84,7 +84,7 @@ export function parseBlocklistDocument(json: unknown): BlocklistDocument {
   }
   if (!Array.isArray(doc.blocklist)) {
     throw new Error(
-      'No "blocklist" array — is this a 5etools blocklist export?',
+      'No "blocklist" array — is this a site blocklist export?',
     );
   }
 
@@ -97,7 +97,7 @@ export function parseBlocklistDocument(json: unknown): BlocklistDocument {
     const hash = text(row.hash);
     const category = text(row.category);
     const source = text(row.source);
-    // 5etools itself refuses to store a rule missing any of the three.
+    // The site itself refuses to store a rule missing any of the three.
     if (!hash || !category || !source) continue;
 
     const key = entryKey({ hash, category, source });
@@ -133,7 +133,7 @@ export const emptyEnvelope = (): Record<string, unknown> => ({
 });
 
 /**
- * Rebuild the file. Entry field order matches 5etools' own export so a diff
+ * Rebuild the file. Entry field order matches the site's own export so a diff
  * against a file it wrote stays readable.
  */
 export function serializeBlocklistDocument(

@@ -11,6 +11,7 @@
  */
 
 import CONSTANTS from './constants.js';
+import { NEPTUNIUM_ID } from './lib/neptunium.js';
 import {
   buildListTargets,
   importStep,
@@ -160,7 +161,7 @@ export async function resolveTarget(uuid, newName = '') {
 
 const PACK_FIELDS = [
   'type',
-  'flags.plutonium',
+  `flags.${NEPTUNIUM_ID}`,
   `flags.${CONSTANTS.MODULE_ID}`,
   'system.quantity',
   'system.price',
@@ -238,7 +239,7 @@ async function docById(target, id) {
   return target.docType === 'Actor' ? game.actors.get(id) : game.items.get(id);
 }
 
-/** Plutonium's import options for this target. */
+/** Neptunium's import options for this target. */
 function importOptions(api, target, step) {
   const opts = { isSpellScroll: step.isSpellScroll };
   if (target.pack) return { ...opts, pack: target.pack };
@@ -251,7 +252,7 @@ function importOptions(api, target, step) {
   return opts;
 }
 
-/** Each add's 5etools entity, scaled when the entry says so, or the add moves to `refuse`. */
+/** Each add's entity, scaled when the entry says so, or the add moves to `refuse`. */
 async function resolveAdds(plan) {
   const entities = new Map();
   const add = [];
@@ -284,7 +285,7 @@ async function resolveAdds(plan) {
 }
 
 /**
- * Import one planned add through Plutonium and tag what landed.
+ * Import one planned add through Neptunium and tag what landed.
  * @returns {Promise<foundry.abstract.Document>}
  */
 async function importAdd(api, target, add, entity, list) {
@@ -298,10 +299,10 @@ async function importAdd(api, target, add, entity, list) {
   const doc = await retypes.settle(summary?.getPrimaryDocument?.());
   if (!doc) throw new Error(game.i18n.localize('HM-BRIDGE.err-list-nothing'));
   const patch = { [`flags.${CONSTANTS.MODULE_ID}.list`]: { file: list.file, name: list.name } };
-  // Plutonium flags a scaled creature like its base, so the scaling is ours to record.
+  // Neptunium flags a scaled creature like its base, so the scaling is ours to record.
   if (add.entry.customHashId) patch[`flags.${CONSTANTS.MODULE_ID}.customHashId`] = add.entry.customHashId;
   if (add.price !== undefined) patch['system.price'] = { value: add.price, denomination: 'gp' };
-  // Plutonium only applies a quantity on actors; folders and packs need it set.
+  // Neptunium only applies a quantity on actors; folders and packs need it set.
   if (add.quantity !== undefined && target.docType === 'Item' && doc.system?.quantity !== add.quantity) {
     patch['system.quantity'] = add.quantity;
   }
@@ -374,7 +375,7 @@ async function sendToHolder(api, target, plan, entities, list, out) {
     try {
       const entity = entities.get(add);
       if (add.as === 'service') {
-        // Item Piles services aren't Plutonium imports; the bridge makes them itself.
+        // Item Piles services aren't Neptunium imports; the bridge makes them itself.
         const data = foundry.utils.mergeObject(serviceItem(add, entity), {
           flags: { [CONSTANTS.MODULE_ID]: { list: { file: list.file, name: list.name } } },
         });
@@ -457,7 +458,7 @@ function findExisting(entry) {
 /**
  * A table is always rebuilt to match the list: each result links what the
  * table already had, else what the world or a compendium has, else what
- * Plutonium imports into `importTo` (the world directory when unset). An
+ * Neptunium imports into `importTo` (the world directory when unset). An
  * entry that can't be had any of those ways becomes text, by name.
  */
 async function sendToRollTable(api, target, docs, plan, entities, list, importTo, out) {
@@ -568,7 +569,7 @@ async function sendToSpellPage(api, target, plan, entities, list, importTo, out)
  */
 async function sendToEncounter(api, target, plan, entities, list, importTo, out) {
   const members = foundry.utils.deepClone(target.actor.system.toObject().members ?? []);
-  // No destination: Plutonium's own default folder in the world directory.
+  // No destination: Neptunium's own default folder in the world directory.
   const destination = importTo ? await resolveTarget(importTo) : {};
   if (destination.pack?.locked) {
     throw new Error(game.i18n.format('HM-BRIDGE.err-pack-locked', { name: destination.name }));

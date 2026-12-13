@@ -40,7 +40,7 @@ const MS_THRESHOLD = 1e11;
 const PUBLISHED_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /**
- * A 5etools `published` date ("2014-08-19") as epoch ms at UTC midnight.
+ * A site `published` date ("2014-08-19") as epoch ms at UTC midnight.
  *
  * Parsed by hand rather than through `new Date(str)`: the calendar day is the
  * whole point of the column, and letting the runtime apply a local-time offset

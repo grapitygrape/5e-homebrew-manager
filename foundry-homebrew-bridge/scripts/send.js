@@ -21,6 +21,7 @@ import {
   legacyRollMode,
   targetKind,
 } from './lib/send.js';
+import { NEPTUNIUM_ID } from './lib/neptunium.js';
 
 /** One send at a time: currency is read, added to and written back. List sends share it. */
 let queue = Promise.resolve();
@@ -43,7 +44,7 @@ export function isMerchant(actor) {
 }
 
 export function neptunium() {
-  const module = game.modules.get('plutonium');
+  const module = game.modules.get(NEPTUNIUM_ID);
   if (!module?.active || !module.api) {
     throw new Error(game.i18n.localize('HM-BRIDGE.err-no-neptunium'));
   }
@@ -150,7 +151,7 @@ function attachRoll(chatData, rollData) {
     }
   }
 
-  // 5etools-only syntax (e.g. avg(...), dmax(...)): still attach a valid evaluated
+  // Site-only syntax (e.g. avg(...), dmax(...)): still attach a valid evaluated
   // Roll so message.isRoll is true (suppressing "To: ..." and masking for players),
   // while keeping our .dice-roll HTML in chatData.content to display the expression.
   try {

@@ -49,7 +49,7 @@ describe('listSources dependencies', () => {
     monster: [{ name: `${code} Beast`, source: code }],
   });
 
-  it('follows dependencies of partnered files and of other dependencies, as 5etools does', async () => {
+  it('follows dependencies of partnered files and of other dependencies, as the site does', async () => {
     const dataDir = path.join(root, 'data');
     const brewDir = path.join(root, 'homebrew');
     const repo = path.join(root, 'repo');
@@ -128,14 +128,14 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
     await writeFile(
       path.join(dataDir, 'classes.json'),
       JSON.stringify({
-        class: [{ name: 'Artificer', source: 'TCE' }],
+        class: [{ name: 'Tinker', source: 'TSC' }],
         subclass: [
           {
-            name: 'Alchemist',
-            shortName: 'Alchemist',
-            source: 'TCE',
-            className: 'Artificer',
-            classSource: 'TCE',
+            name: 'Brewer',
+            shortName: 'Brewer',
+            source: 'TSC',
+            className: 'Tinker',
+            classSource: 'TSC',
           },
         ],
       }),
@@ -155,7 +155,7 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
         subrace: [
           {
             name: 'Duergar',
-            source: 'MTF',
+            source: 'TSM',
             raceName: 'Dwarf',
             raceSource: 'PHB',
           },
@@ -169,13 +169,13 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
         baseitem: [{ name: 'Greatsword', source: 'PHB' }],
         item: [
           { name: 'Frost Brand', source: 'DMG', baseItem: 'greatsword' },
-          { name: 'Absorbing Tattoo, Acid', source: 'TCE' },
+          { name: 'Warding Tattoo, Acid', source: 'TSC' },
         ],
         itemGroup: [
           {
-            name: 'Absorbing Tattoo',
-            source: 'TCE',
-            items: ['Absorbing Tattoo, Acid|TCE'],
+            name: 'Warding Tattoo',
+            source: 'TSC',
+            items: ['Warding Tattoo, Acid|TSC'],
           },
         ],
       }),
@@ -186,19 +186,19 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
       JSON.stringify({
         deck: [{ name: 'Deck of Many Things', source: 'DMG' }],
         card: [{ name: 'The Void', set: 'Deck of Many Things', source: 'DMG' }],
-        spell: [{ name: 'Spirit of Death', source: 'BMT' }],
+        spell: [{ name: 'Spirit of Gloom', source: 'TSB' }],
         monster: [
           {
-            name: 'Reaper Spirit',
-            source: 'BMT',
-            summonedBySpell: 'Spirit of Death|BMT',
+            name: 'Gloom Spirit',
+            source: 'TSB',
+            summonedBySpell: 'Spirit of Gloom|TSB',
           },
         ],
       }),
     );
 
     await writeFile(
-      path.join(brewDir, 'hb-artificer.json'),
+      path.join(brewDir, 'hb-tinker.json'),
       JSON.stringify({
         _meta: {
           sources: [{ json: 'HB', abbreviation: 'HB', full: 'Homebrew' }],
@@ -208,8 +208,8 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
             name: 'Maverick',
             shortName: 'Maverick',
             source: 'HB',
-            className: 'Artificer',
-            classSource: 'TCE',
+            className: 'Tinker',
+            classSource: 'TSC',
           },
         ],
       }),
@@ -225,17 +225,17 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
     await seedCorpus();
 
     const byClass = await listBlocklistChildren(
-      'TCE',
+      'TSC',
       'class',
-      encodeForHash('Artificer', 'TCE'),
+      encodeForHash('Tinker', 'TSC'),
     );
     expect(byClass.map((c) => `${c.prop}:${c.name}:${c.source}`)).toEqual([
-      'subclass:Alchemist:TCE',
+      'subclass:Brewer:TSC',
       'subclass:Maverick:HB',
     ]);
 
-    const bySource = await listBlocklistChildren('TCE', '*', '*');
-    // Includes cross-source subclass Maverick (HB); TCE's own entities are seeds, not children of TCE.
+    const bySource = await listBlocklistChildren('TSC', '*', '*');
+    // Includes cross-source subclass Maverick (HB); TSC's own entities are seeds, not children of TSC.
     expect(bySource.map((c) => `${c.prop}:${c.name}:${c.source}`)).toEqual([
       'subclass:Maverick:HB',
     ]);
@@ -252,7 +252,7 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
     expect(dwarfKids.map((c) => `${c.prop}:${c.name}:${c.source}`)).toEqual([
       // The standalone `subrace` record is the same thing as the merged race
       // variant; listing it too would add two rules per subrace.
-      'race:Dwarf (Duergar):MTF',
+      'race:Dwarf (Deepstone):TSM',
     ]);
 
     const humanKids = await listBlocklistChildren(
@@ -279,12 +279,12 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
     ]);
 
     const groupKids = await listBlocklistChildren(
-      'TCE',
+      'TSC',
       'itemGroup',
-      encodeForHash('Absorbing Tattoo', 'TCE'),
+      encodeForHash('Warding Tattoo', 'TSC'),
     );
     expect(groupKids.map((c) => `${c.prop}:${c.name}:${c.source}`)).toEqual([
-      'item:Absorbing Tattoo, Acid:TCE',
+      'item:Warding Tattoo, Acid:TSC',
     ]);
 
     const deckKids = await listBlocklistChildren(
@@ -297,12 +297,12 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
     ]);
 
     const spellKids = await listBlocklistChildren(
-      'BMT',
+      'TSB',
       'spell',
-      encodeForHash('Spirit of Death', 'BMT'),
+      encodeForHash('Spirit of Gloom', 'TSB'),
     );
     expect(spellKids.map((c) => `${c.prop}:${c.name}:${c.source}`)).toEqual([
-      'monster:Reaper Spirit:BMT',
+      'monster:Gloom Spirit:TSB',
     ]);
   });
 
@@ -310,7 +310,7 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
     await seedCorpus();
 
     const orphans = await listAllowedWithBlockedParents([
-      { hash: '*', category: '*', source: 'TCE' },
+      { hash: '*', category: '*', source: 'TSC' },
       { hash: encodeForHash('Dwarf', 'PHB'), category: 'race', source: 'PHB' },
     ]);
     expect(
@@ -319,8 +319,8 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
           `${o.prop}:${o.name}:${o.source}<-${o.blockedParents.map((p) => p.name).join(',')}`,
       ),
     ).toEqual([
-      'subclass:Maverick:HB<-Artificer',
-      'race:Dwarf (Duergar):MTF<-Dwarf',
+      'subclass:Maverick:HB<-Tinker',
+      'race:Dwarf (Deepstone):TSM<-Dwarf',
     ]);
   });
 
@@ -340,9 +340,9 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
       expect(hydrated.sources).toEqual(first.sources);
 
       const kids = await listBlocklistChildren(
-        'TCE',
+        'TSC',
         'class',
-        encodeForHash('Artificer', 'TCE'),
+        encodeForHash('Tinker', 'TSC'),
       );
       expect(kids.map((k) => k.name)).toContain('Maverick');
 

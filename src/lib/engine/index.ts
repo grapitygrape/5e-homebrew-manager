@@ -3,7 +3,7 @@
  *
  * INTENT
  *   The engine is the runtime-agnostic heart of the app: pure functions that
- *   merge, resolve, render, audit, and validate 5etools homebrew data. No fs, no
+ *   merge, resolve, render, audit, and validate homebrew data. No fs, no
  *   DOM, no fetch — so it runs identically on the SvelteKit server, in the
  *   browser, and in tests. The DataSource layer (../data) handles all I/O and
  *   feeds these functions.

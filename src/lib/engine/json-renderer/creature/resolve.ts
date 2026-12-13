@@ -217,7 +217,7 @@ function result(
 // --- Loading -----------------------------------------------------------------
 
 /** The templates, their own `_copy`s applied (template.json copies within
- * itself: "Hill Dwarf" is "Mountain Dwarf" with another type). */
+ * itself: one race template is another with a different type). */
 function resolveTemplates(raw: CreatureTemplates): CreatureTemplates {
   const one = (prop: keyof CreatureTemplates) =>
     resolveList(prop, raw[prop], undefined, [], 'throw', false);

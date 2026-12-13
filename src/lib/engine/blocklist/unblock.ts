@@ -2,7 +2,7 @@
  * engine/blocklist/unblock.ts — allowing one thing back out of a wildcard block.
  *
  * THE PROBLEM
- *   5etools' blocklist has block rules and nothing else. There is no "allow"
+ *   The site's blocklist has block rules and nothing else. There is no "allow"
  *   rule, no negation, no precedence beyond "any matching rule hides it". So
  *   "all of PHB except Fireball" is not directly expressible.
  *
@@ -48,7 +48,7 @@ export interface UnblockResult {
   /** Wildcard rules it removed. */
   removed: number;
   /**
-   * True when a covering rule is auto-managed, so nothing was changed. 5etools
+   * True when a covering rule is auto-managed, so nothing was changed. The site
    * owns those rules; silently rewriting them into 40 of our own would be a
    * worse outcome than declining.
    */

@@ -8,7 +8,7 @@
  *   any Neptunium setting) would write it back over this one.
  */
 
-import { NEPTUNIUM_ID } from './lib/blocklist.js';
+import { NEPTUNIUM_ID } from './lib/neptunium.js';
 import { NEPTUNIUM_CONFIG_KEY, mergeNeptuniumConfig } from './lib/neptunium-config.js';
 
 /** Neptunium's own labels, for the reload dialog. */
@@ -34,7 +34,11 @@ export async function storeNeptuniumSettings(settings) {
   if (!game.user.isGM)
     throw new Error(game.i18n.localize('HM-BRIDGE.err-neptunium-not-gm'));
   if (!game.settings.settings.has(`${NEPTUNIUM_ID}.${NEPTUNIUM_CONFIG_KEY}`))
-    throw new Error(game.i18n.localize('HM-BRIDGE.err-neptunium-no-config'));
+    throw new Error(
+      game.i18n.format('HM-BRIDGE.err-neptunium-no-config', {
+        setting: `${NEPTUNIUM_ID}.${NEPTUNIUM_CONFIG_KEY}`,
+      }),
+    );
 
   const current = game.settings.get(NEPTUNIUM_ID, NEPTUNIUM_CONFIG_KEY);
   const { next, changed } = mergeNeptuniumConfig(current, settings);

@@ -46,6 +46,7 @@
 
 import type { NeptuniumSettings } from './neptunium-settings.ts';
 import type { ListEntry, ListKind } from '../shop-list.ts';
+import type { FoundryWorldInfo } from '../export/foundry/types.ts';
 
 /** What a module can do beyond `query`, sent in the handshake as `features`. */
 export const BRIDGE_FEATURES = {
@@ -71,6 +72,8 @@ export const BRIDGE_FEATURES = {
   /** Sends spells lists and creatures lists, and the site browser sends to NPCs and vehicles (module 1.8.0). */
   listSpells: 'listSpells',
   listCreatures: 'listCreatures',
+  /** Writes documents the manager's exporters built into a world compendium (worldInfo, packOpen, packWrite; module 1.11.0). */
+  packWrite: 'packWrite',
   /** Reads a document back as list entries for Import from Foundry (module 1.9.0). */
   listRead: 'listRead',
   /** Sends a spells list to a dnd5e spell list page, new or existing (module 1.9.0). */
@@ -88,7 +91,7 @@ export type FoundryDocClass = 'Item' | 'Actor';
 export interface Candidate {
   /** Stable within a request: `${type}:${index}`. */
   id: string;
-  /** 5etools array key — item, spell, feat, subclassFeature, … */
+  /** Site array key — item, spell, feat, subclassFeature, … */
   type: string;
   name: string;
   /** Homebrew source abbreviation (from the entity, else `_meta.sources[0].json`). */
@@ -140,7 +143,7 @@ export interface FoundryMatch {
   /** dnd5e `system.source.book`/`.custom`, when the system records one. */
   source: string;
   /**
-   * Every source id on the document: Neptunium's `flags.plutonium.source`,
+   * Every source id on the document: Neptunium's source flag,
    * `system.source.book` and `.custom`. Absent from modules before 1.1.0.
    */
   sourceIds?: string[];
@@ -184,7 +187,10 @@ export type FoundryCommand =
   | NameCommand
   | ListTargetsCommand
   | ListSendCommand
-  | ListReadCommand;
+  | ListReadCommand
+  | WorldInfoCommand
+  | PackOpenCommand
+  | PackWriteCommand;
 
 /** A command as the caller writes it; the transport adds `requestId`. */
 export type FoundryCommandInput = FoundryCommand extends infer C
@@ -232,7 +238,7 @@ export interface RulesCommand {
   rules: ScanRule[];
 }
 
-/** One rule as Neptunium stores it: 5etools' blocklist row. */
+/** One rule as Neptunium stores it: the site's blocklist row. */
 export interface WorldBlocklistRule {
   displayName: string;
   hash: string;
@@ -388,6 +394,32 @@ export interface ListSendCommand {
   newName?: string;
 }
 
+/** What the world supports, so an export builds only what it can take (module 1.11.0). */
+export interface WorldInfoCommand {
+  requestId: string;
+  action: 'worldInfo';
+}
+
+/** The world compendium with this label, made if missing; with `clear`, emptied first. */
+export interface PackOpenCommand {
+  requestId: string;
+  action: 'packOpen';
+  label: string;
+  documentName: 'Item' | 'Actor' | 'JournalEntry' | 'RollTable';
+  clear?: boolean;
+}
+
+/**
+ * Write finished documents (engine/export/) into a pack `packOpen` returned.
+ * A document whose id is already there replaces it.
+ */
+export interface PackWriteCommand {
+  requestId: string;
+  action: 'packWrite';
+  pack: string;
+  documents: Record<string, unknown>[];
+}
+
 /** How an added entry arrives: as itself, as a spell scroll, or as a merchant's service. */
 export type ListAddAs = 'item' | 'spell' | 'scroll' | 'service' | 'creature' | 'text';
 
@@ -485,6 +517,16 @@ export interface BridgeResult {
   plan?: ListSendPlan;
   /** A listRead: the document's name, and what in it can become entries. */
   documents?: ListReadDoc[];
+  /** A worldInfo: what the world supports. */
+  world?: FoundryWorldInfo;
+  /** A packOpen: the pack's collection id and label, whether it was there, and how many documents a clear removed. */
+  pack?: string;
+  label?: string;
+  existed?: boolean;
+  cleared?: number;
+  /** A packWrite: documents written, how many of them replaced ones already there. Refusals are in `failed`. */
+  written?: number;
+  replaced?: number;
 }
 
 /**

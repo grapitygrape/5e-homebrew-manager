@@ -1,7 +1,7 @@
 /**
  * GET /api/shops - every list in `content/lists/`.
  * POST /api/shops - `{ name, kind? }` makes an empty list (items when no kind);
- * `{ import, name }` makes one from a 5etools "Export list" file, with `name` as
+ * `{ import, name }` makes one from a site "Export list" file, with `name` as
  * the fallback name.
  */
 import { json } from '@sveltejs/kit';

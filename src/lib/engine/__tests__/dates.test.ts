@@ -10,7 +10,7 @@ import {
 const utc = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d);
 
 describe('parsePublishedDate', () => {
-  it('reads a 5etools published date as UTC midnight', () => {
+  it('reads a site published date as UTC midnight', () => {
     expect(parsePublishedDate('2014-08-19')).toBe(utc(2014, 8, 19));
   });
 
@@ -45,7 +45,7 @@ describe('parsePublishedDate', () => {
 
 describe('parseBrewDateAdded', () => {
   it('converts epoch seconds to epoch ms', () => {
-    // Chronicles of Thornreach's real stamp.
+    // A real brew's stamp.
     expect(parseBrewDateAdded(1709084551)).toBe(1709084551000);
   });
 

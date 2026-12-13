@@ -56,7 +56,7 @@ export function validateEntity(
   }
   const obj = entity as Record<string, unknown>;
 
-  // 5etools generic variants supply fields via `inherits` — a required field
+  // Site generic variants supply fields via `inherits` — a required field
   // present there (e.g. `rarity`) satisfies the requirement.
   const inherits =
     obj.inherits &&

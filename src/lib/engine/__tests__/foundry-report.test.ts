@@ -55,9 +55,9 @@ describe('buildCandidates', () => {
   const doc = {
     _meta: { sources: [{ json: 'BREW', full: 'Ashveil' }] },
     item: [{ name: 'Flame Tongue' }, { name: 'Bag of Nails', source: 'OTHER' }],
-    spell: [{ name: 'Delerium Bolt' }],
+    spell: [{ name: 'Hazeglass Bolt' }],
     subclassFeature: [{ name: 'Warden of the Wastes' }],
-    monster: [{ name: 'Delerium Horror' }],
+    monster: [{ name: 'Hazeglass Horror' }],
     _copy: { name: 'ignored' },
   };
 
@@ -66,14 +66,14 @@ describe('buildCandidates', () => {
     expect(c.map((x) => x.name)).toEqual([
       'Flame Tongue',
       'Bag of Nails',
-      'Delerium Bolt',
+      'Hazeglass Bolt',
       'Warden of the Wastes',
     ]);
   });
 
   it('excludes monsters — Actors have no Activities to check', () => {
     expect(TYPE_MAP.monster).toBeUndefined();
-    expect(buildCandidates(doc).some((c) => c.name === 'Delerium Horror')).toBe(
+    expect(buildCandidates(doc).some((c) => c.name === 'Hazeglass Horror')).toBe(
       false,
     );
   });
@@ -278,20 +278,20 @@ describe('buildReport', () => {
 });
 
 describe('sources', () => {
-  // LLAART's Flash of Genius, against TCE's as Neptunium imports it.
-  const llaart = candidate({
-    name: 'Flash of Genius',
+  // A homebrew Spark of Insight, against an official one as Neptunium imports it.
+  const qhtink = candidate({
+    name: 'Spark of Insight',
     type: 'classFeature',
-    source: 'LLAART',
-    sourceNames: ['LLAART', 'LLA:Art', 'Quartzhound Artificer'],
+    source: 'QHTINK',
+    sourceNames: ['QHTINK', 'QH:Tink', 'Quartzhound Tinker'],
     expect: ['feat'],
   });
-  const tce = match({
-    name: 'Flash of Genius',
+  const tsc = match({
+    name: 'Spark of Insight',
     docType: 'feat',
     packLabel: 'Class Features',
-    source: 'TCoE',
-    sourceIds: ['TCE', 'TCoE'],
+    source: 'TSoC',
+    sourceIds: ['TSC', 'TSoC'],
   });
 
   it('collects the json id, abbreviation and full title from _meta', () => {
@@ -299,51 +299,51 @@ describe('sources', () => {
       _meta: {
         sources: [
           {
-            json: 'LLAART',
-            abbreviation: 'LLA:Art',
-            full: 'Quartzhound Artificer',
+            json: 'QHTINK',
+            abbreviation: 'QH:Tink',
+            full: 'Quartzhound Tinker',
           },
         ],
       },
     };
-    expect(sourceNames(doc, 'LLAART')).toEqual([
-      'LLAART',
-      'LLA:Art',
-      'Quartzhound Artificer',
+    expect(sourceNames(doc, 'QHTINK')).toEqual([
+      'QHTINK',
+      'QH:Tink',
+      'Quartzhound Tinker',
     ]);
     expect(sourceNames(doc, 'OTHER')).toEqual(['OTHER']);
     expect(sourceNames(doc, '')).toEqual([]);
   });
 
   it('turns a same-named entry from another book into a missing row', () => {
-    const row = buildRow(llaart, [tce]);
+    const row = buildRow(qhtink, [tsc]);
     expect(row.status).toBe('missing');
     expect(row.best).toBeNull();
     expect(row.gaps).toEqual([]);
     // Kept, so the report can show what was there instead.
     expect(row.matches[0].sourceMatch).toBe(false);
-    expect(row.note).toContain('TCoE');
-    expect(row.note).toContain('LLAART');
+    expect(row.note).toContain('TSoC');
+    expect(row.note).toContain('QHTINK');
   });
 
   it('prefers the matching source over another book, whatever else ranks', () => {
     const ours = match({
       uuid: 'Item.ours',
-      name: 'Flash of Genius',
+      name: 'Spark of Insight',
       docType: 'feat',
       matchKind: 'normalized',
       pack: 'brew.features',
-      source: 'LLA:Art',
-      sourceIds: ['LLA:Art'],
+      source: 'QH:Tink',
+      sourceIds: ['QH:Tink'],
       hasImage: false,
     });
-    const row = buildRow(llaart, [{ ...tce, pack: 'world' }, ours]);
+    const row = buildRow(qhtink, [{ ...tsc, pack: 'world' }, ours]);
     expect(row.best?.uuid).toBe('Item.ours');
     expect(row.status).toBe('incomplete');
     expect(row.matches.map((m) => m.sourceMatch)).toEqual([true, false]);
   });
 
-  it("reads Foundry's own book spellings as the 5etools source", () => {
+  it("reads Foundry's own book spellings as the site source", () => {
     const tceEntry = candidate({ source: 'TCE', sourceNames: ['TCE'] });
     expect(
       sourceAgrees(tceEntry, match({ source: 'TCoE', sourceIds: ['TCoE'] })),
@@ -358,12 +358,12 @@ describe('sources', () => {
 
   it('neither credits nor blames a document that records no source', () => {
     const bare = match({ source: '', sourceIds: [] });
-    expect(sourceAgrees(llaart, bare)).toBeNull();
-    expect(buildRow(llaart, [{ ...bare, docType: 'feat' }]).status).toBe('ok');
+    expect(sourceAgrees(qhtink, bare)).toBeNull();
+    expect(buildRow(qhtink, [{ ...bare, docType: 'feat' }]).status).toBe('ok');
   });
 
   it("falls back to `source` from modules that don't send sourceIds", () => {
-    const old = match({ source: 'TCoE', sourceIds: undefined });
-    expect(sourceAgrees(llaart, old)).toBe(false);
+    const old = match({ source: 'TSoC', sourceIds: undefined });
+    expect(sourceAgrees(qhtink, old)).toBe(false);
   });
 });

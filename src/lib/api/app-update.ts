@@ -13,7 +13,7 @@ export interface AppUpdateStatus {
   current: string;
   latest: string | null;
   releaseUrl: string | null;
-  /** Supported 5etools version stamped in the GitHub release notes (e.g. `"v2.42.0"`). */
+  /** Supported site version stamped in the GitHub release notes (e.g. `"v2.42.0"`). */
   supportedTools: string | null;
   /** The latest release is newer than this copy. */
   available: boolean;

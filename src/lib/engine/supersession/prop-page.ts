@@ -2,18 +2,18 @@
  * engine/supersession/prop-page.ts - which list page a content type lives on.
  *
  * WHY THIS EXISTS AT ALL
- *   A mapping is keyed on `page` + `hash`, so every row needs a page. 5etools'
+ *   A mapping is keyed on `page` + `hash`, so every row needs a page. The site's
  *   own `UrlUtil.PROP_TO_PAGE` registers exactly three props (`spell`, `item`,
  *   `baseitem`), not enough for a UI you can point at any content type. The
  *   richer mapping is `UrlUtil.PAGE_TO_PROPS`, inverted here, plus the
- *   single-prop pages 5etools never bothered to list.
+ *   single-prop pages the site never bothered to list.
  *
  * A PROP WITH NO PAGE CANNOT BE SUPERSEDED. There is nowhere to redirect to and
  * no row to hang the "Replaces X" banner on, so the UI refuses the pick rather
  * than writing a mapping that silently does nothing.
  */
 
-/** Content type to its 5etools list page. Absent = no list page, not supersedable. */
+/** Content type to its site list page. Absent = no list page, not supersedable. */
 export const PROP_TO_PAGE: Record<string, string> = {
   // UrlUtil.PAGE_TO_PROPS, inverted.
   spell: 'spells.html',
@@ -44,7 +44,7 @@ export const PROP_TO_PAGE: Record<string, string> = {
   trap: 'trapshazards.html',
   hazard: 'trapshazards.html',
   variantrule: 'variantrules.html',
-  // Single-prop pages 5etools resolves by convention rather than by table.
+  // Single-prop pages the site resolves by convention rather than by table.
   deity: 'deities.html',
   vehicle: 'vehicles.html',
   vehicleUpgrade: 'vehicles.html',

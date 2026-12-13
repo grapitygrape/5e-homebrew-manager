@@ -38,8 +38,8 @@
       "patches": [
         {
           "note": "Page title",
-          "find": "<title>Species - 5etools</title>",
-          "replace": "<title>{option:plural} - 5etools</title>",
+          "find": "<title>Species - ",
+          "replace": "<title>{option:plural} - ",
           "allowMissing": true
         },
         {

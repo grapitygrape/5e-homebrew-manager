@@ -11,6 +11,7 @@
 
 import { normalizeName } from './match.js';
 import { HOLDERS, SHEETS } from './send.js';
+import { neptuniumFlags } from './neptunium.js';
 import { sourceLabelMatches } from './sources.js';
 
 /**
@@ -20,7 +21,7 @@ import { sourceLabelMatches } from './sources.js';
  * @typedef {HashEntry | TextEntry} ListEntry
  * @typedef {{ id: string, name: string, source: string, page: string|null, hash: string|null, type: string, quantity: number|null, price: number|null, customHashId?: string|null }} TargetDoc
  *   A target's document reduced to what matching needs. `page` and `hash` are
- *   Plutonium's flags (`flags.plutonium`); `type` is the Foundry subtype, or
+ *   Neptunium's flags (`flags.<id>`); `type` is the Foundry subtype, or
  *   'text' for a text table result; `price` is in gp. `customHashId` is
  *   the bridge's flag on a scaled creature it imported.
  * @typedef {import('../../../src/lib/engine/foundry/types.ts').ListSendPlan} ListSendPlan
@@ -115,7 +116,7 @@ function typeFits(page, type) {
 }
 
 /**
- * Whether `doc` already is `entry`: by Plutonium's hash and page when the
+ * Whether `doc` already is `entry`: by Neptunium's hash and page when the
  * document has them, else by name and source.
  * @param {ListEntry} entry
  * @param {TargetDoc} doc
@@ -123,7 +124,7 @@ function typeFits(page, type) {
 export function matchEntry(entry, doc) {
   if (isText(entry)) return doc.type === 'text' && normalizeName(doc.name) === normalizeName(entry.text);
   const page = (entry.page ?? ITEMS_PAGE).toLowerCase();
-  // A scaled creature is a different creature from its base, though Plutonium flags both alike.
+  // A scaled creature is a different creature from its base, though Neptunium flags both alike.
   if ((entry.customHashId ?? null) !== (doc.customHashId ?? null)) return false;
   if (doc.hash) {
     const samePage = !doc.page || doc.page.toLowerCase() === page;
@@ -285,7 +286,7 @@ export function readTargetDocs(raw, { kind, container = null, currencies }) {
     .filter((data) => (kind === 'items' ? data.type !== 'spell' : kind !== 'spells' || data.type === 'spell'))
     .map((data) => {
       // A service the bridge made carries its spell's hash in the bridge's own flag.
-      const flags = data.flags?.plutonium ?? data.flags?.[BRIDGE_ID]?.service ?? {};
+      const flags = neptuniumFlags(data) ?? data.flags?.[BRIDGE_ID]?.service ?? {};
       const source = data.system?.source;
       return {
         id: data.id ?? data._id,
@@ -307,7 +308,7 @@ export function readTargetDocs(raw, { kind, container = null, currencies }) {
 }
 
 /**
- * Which Plutonium page imports a planned add, and whether as a scroll.
+ * Which Neptunium page imports a planned add, and whether as a scroll.
  * @param {ListSendPlan['add'][number]} add
  */
 export function importStep(add) {
@@ -318,10 +319,10 @@ export function importStep(add) {
 /**
  * An Item Piles service selling a spell's casting: a `loot` item a merchant
  * lists under services, priced from the entry, its description linking the
- * spell through Plutonium's `@spell` tag. The bridge's flag holds the spell's
+ * spell through Neptunium's `@spell` tag. The bridge's flag holds the spell's
  * hash so the next send matches it.
  * @param {ListSendPlan['add'][number]} add
- * @param {{ name: string, source: string }} spell the resolved 5etools spell
+ * @param {{ name: string, source: string }} spell the resolved site spell
  */
 export function serviceItem(add, spell) {
   const data = {

@@ -33,7 +33,7 @@ export interface ContentRef {
   name: string;
   /** Explicit source abbreviation, if the ref carries one. */
   source?: string;
-  /** Inline tags only: the source 5etools assumes when `source` is absent. */
+  /** Inline tags only: the source the site assumes when `source` is absent. */
   defaultSource?: string;
   /** Top-level entity property the ref was found under (for navigation). */
   at: string;
@@ -67,7 +67,7 @@ function splitNameSource(raw: string): { name: string; source?: string } {
   return { name: name.trim(), source: source?.trim() || undefined };
 }
 
-/** Strip 5etools spell-list suffixes like "fireball#c" / "#x". */
+/** Strip site spell-list suffixes like "fireball#c" / "#x". */
 const stripSpellSuffix = (name: string): string =>
   name.replace(/#[a-z]+$/i, '');
 

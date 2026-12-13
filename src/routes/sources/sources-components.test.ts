@@ -30,7 +30,7 @@ const SUPPORTED: SupportedSite = {
 
 const repo = (over: Partial<RepoStatus> = {}): RepoStatus => ({
   id: '5e',
-  label: '5etools',
+  label: 'Site',
   path: 'C:\\dnd\\5e',
   exists: true,
   branch: 'main',
@@ -97,7 +97,7 @@ describe('SiteCompatibilityBanner', () => {
       }).body,
     );
     expect(body).toContain(
-      '5etools v2.43.0 is newer than the version this app supports (v2.42.0)',
+      'Site v2.43.0 is newer than the version this app supports (v2.42.0)',
     );
     expect(hasAction(body, 'switch-supported')).toBe(true);
   });
@@ -141,7 +141,7 @@ describe('UpstreamCheckCard', () => {
     ready: true,
     site: {
       id: '5e',
-      label: '5etools',
+      label: 'Site',
       currentVersion: '2.42.0',
       targetVersion: '2.42.0',
       targetRef: 'origin/main',
@@ -194,7 +194,7 @@ describe('UpstreamCheckCard', () => {
             upstreamCompatibility: 'ahead',
             site: {
               id: '5e',
-              label: '5etools',
+              label: 'Site',
               currentVersion: '2.42.0',
               targetVersion: '2.43.0',
               targetRef: 'origin/main',
@@ -238,10 +238,10 @@ describe('UpstreamCheckCard', () => {
     expect(body).toContain('1 issue needs attention');
     expect(body).toContain('v2.42.0 → v2.43.0 (3 commits behind origin/main)');
     expect(body).toContain(
-      'Upstream 5etools v2.43.0 is newer than this app supports (v2.42.0)',
+      'Upstream site v2.43.0 is newer than this app supports (v2.42.0)',
     );
     expect(body).toContain(
-      'Homebrew Manager v0.9.0 is available (supports 5etools v2.43.0)',
+      'Homebrew Manager v0.9.0 is available (supports site v2.43.0)',
     );
     expect(hasAction(body, 'restart-update')).toBe(true);
     expect(body).toContain('trim-navigation');

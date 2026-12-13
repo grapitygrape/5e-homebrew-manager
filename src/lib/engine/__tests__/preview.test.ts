@@ -308,6 +308,24 @@ describe('entityPreview', () => {
     expect(p?.html).toContain('class="item item-card"');
   });
 
+  it('shows a fluff record\'s pictures after its entries', () => {
+    const p = entityPreview('spellFluff', {
+      name: 'Bone Maiden',
+      source: 'MyBrewSource',
+      images: [
+        {
+          type: 'image',
+          href: { type: 'external', url: 'https://example.com/bone-maiden.webp' },
+          width: 722,
+          height: 910,
+          credit: 'An Artist',
+        },
+      ],
+    });
+    expect(p?.html).toContain('<img src="https://example.com/bone-maiden.webp"');
+    expect(p?.html).toContain('An Artist');
+  });
+
   it('gives null for nothing to show', () => {
     expect(entityPreview('spell', null)).toBeNull();
   });
@@ -329,9 +347,9 @@ describe('richPreview, reactive input', () => {
       : v;
 
   it('renders a proxied entity and file, not only spells', () => {
-    // Aereni Expertise (Exploring Thornreach 2024), cut down.
+    // A homebrew origin feat, cut down.
     const feat = {
-      name: 'Aereni Expertise',
+      name: 'Thornwood Expertise',
       source: 'ExploringThornreach24',
       category: 'O',
       entries: [

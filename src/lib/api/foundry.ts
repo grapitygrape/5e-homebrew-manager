@@ -22,6 +22,7 @@ import {
   type CheckResponse,
 } from '#lib/services/foundry-check-service.ts';
 import { radioactive } from '#lib/state/radioactive.svelte.ts';
+import type { FoundryWorldInfo } from '#lib/engine/export/foundry/types.ts';
 import type {
   BridgeClientInfo,
   BridgeResult,
@@ -251,4 +252,62 @@ export const readFromFoundry = async (
     'Foundry could not read that.',
   );
   return { name: result.name ?? '', documents: result.documents ?? [] };
+};
+
+/** What a world supports, for an export to build only what it can take. */
+export const getFoundryWorldInfo = async (clientId: string): Promise<FoundryWorldInfo> =>
+  (
+    await runBridgeCommand(
+      clientId,
+      { action: 'worldInfo' },
+      'Foundry could not say what it supports.',
+    )
+  ).world ?? {};
+
+export interface OpenedPack {
+  /** The pack's collection id, for writes. */
+  pack: string;
+  label: string;
+  existed: boolean;
+  cleared: number;
+}
+
+/** The world compendium labelled `label`, made if missing; with `clear`, emptied first. */
+export const openFoundryPack = async (
+  clientId: string,
+  label: string,
+  documentName: 'Item' | 'Actor' | 'JournalEntry' | 'RollTable',
+  clear: boolean,
+): Promise<OpenedPack> => {
+  const result = await runBridgeCommand(
+    clientId,
+    { action: 'packOpen', label, documentName, clear },
+    'Foundry could not open the compendium.',
+  );
+  return {
+    pack: result.pack ?? '',
+    label: result.label ?? label,
+    existed: result.existed ?? false,
+    cleared: result.cleared ?? 0,
+  };
+};
+
+export interface PackWriteResult {
+  written: number;
+  replaced: number;
+  failed: { name: string; error: string }[];
+}
+
+/** Write a batch of exported documents into a pack `openFoundryPack` returned. */
+export const writeFoundryPack = async (
+  clientId: string,
+  pack: string,
+  documents: Record<string, unknown>[],
+): Promise<PackWriteResult> => {
+  const result = await runBridgeCommand(
+    clientId,
+    { action: 'packWrite', pack, documents },
+    'Foundry could not write the documents.',
+  );
+  return { written: result.written ?? 0, replaced: result.replaced ?? 0, failed: result.failed ?? [] };
 };

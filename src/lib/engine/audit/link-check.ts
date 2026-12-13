@@ -6,7 +6,7 @@
  *   inline tags, `_copy`, `baseItem`, class/subclass wiring, prerequisite
  *   lists, magicvariant `requires`/`excludes` blocks) and verify each target
  *   exists — in official data or in any homebrew file — so broken links are
- *   caught before they 404 in 5etools. Pure: extraction + checking take a
+ *   caught before they 404 in the site. Pure: extraction + checking take a
  *   prebuilt LinkIndex; the server owns building it (see services/link-service).
  *
  * MODULES
@@ -14,7 +14,7 @@
  *   file checks one against the other and decorates ParsedHomebrew nodes.
  *
  * UNSOURCED TAGS RESOLVE TO A FIXED DEFAULT, NOT "ANYWHERE"
- *   5etools fills a missing source from the tag's default (render.js
+ *   The site fills a missing source from the tag's default (render.js
  *   `defaultSource` — PHB for spells, DMG for items, MM for creatures; every
  *   one a 2014 book). So `{@spell My Brew Spell}` can never reach homebrew and
  *   `{@item longsword}` points at longsword|DMG, which doesn't exist. When the
@@ -210,7 +210,7 @@ export function checkRef(
     );
   };
 
-  // Unsourced inline tag: 5etools resolves it against ONE default source.
+  // Unsourced inline tag: the site resolves it against ONE default source.
   if (!srcLc && ref.defaultSource) {
     const defLc = ref.defaultSource.toLowerCase();
     if (hasPairOf(index, defLc) || (local && hasPairOf(local, defLc)))
@@ -226,11 +226,11 @@ export function checkRef(
       if (!ref.props.some((p) => index.officialProps.has(p)))
         return issue(
           'warning',
-          `possible dead link ${ref.raw} — with no source 5etools looks in ${ref.defaultSource}, and "${ref.name}" was only found in ${elsewhere.join(', ')}; if ${ref.defaultSource} has no such ${ref.props[0]}, add ${fix}`,
+          `possible dead link ${ref.raw} — with no source the site looks in ${ref.defaultSource}, and "${ref.name}" was only found in ${elsewhere.join(', ')}; if ${ref.defaultSource} has no such ${ref.props[0]}, add ${fix}`,
         );
       return issue(
         'error',
-        `dead link ${ref.raw} — with no source 5etools looks in ${ref.defaultSource}, but "${ref.name}" is only in ${elsewhere.join(', ')}; add ${fix}`,
+        `dead link ${ref.raw} — with no source the site looks in ${ref.defaultSource}, but "${ref.name}" is only in ${elsewhere.join(', ')}; add ${fix}`,
       );
     }
     // Not found anywhere: fall through to the generic unsourced handling.

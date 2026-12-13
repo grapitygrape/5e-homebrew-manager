@@ -1,5 +1,5 @@
 /**
- * Exporting a table list as 5etools homebrew: one `table` with a roll column
+ * Exporting a table list as homebrew: one `table` with a roll column
  * and a result column, tagged where the entry resolved.
  */
 import { describe, it, expect } from 'vitest';

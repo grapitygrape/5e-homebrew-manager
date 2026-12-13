@@ -2,7 +2,7 @@
 //! Download checkbox on each image repo in Settings.
 //!
 //! - Site images not downloaded: `DEPLOYED_IMG_ROOT` in js/utils.js becomes the
-//!   repo's raw GitHub root, which 5etools already supports.
+//!   repo's raw GitHub root, which the site already supports.
 //! - Homebrew images downloaded: links in brew files to the homebrew-img repo on
 //!   GitHub are rewritten in `Renderer.utils.getEntryMediaUrl` to the local
 //!   `homebrew-img/` folder.
@@ -210,13 +210,13 @@ mod tests {
 
   #[test]
   fn homebrew_rewrite_goes_in_once_and_comes_out() {
-    let once = set_homebrew_rewrite(RENDER, Some(("TheGiddyLimit", "homebrew-img"))).unwrap();
-    let twice = set_homebrew_rewrite(&once, Some(("TheGiddyLimit", "homebrew-img"))).unwrap();
+    let once = set_homebrew_rewrite(RENDER, Some(("brew-owner", "homebrew-img"))).unwrap();
+    let twice = set_homebrew_rewrite(&once, Some(("brew-owner", "homebrew-img"))).unwrap();
     assert_eq!(once, twice);
     assert_eq!(once.matches(REWRITE_MARKER).count(), 1);
     let line = once.lines().find(|l| l.contains(REWRITE_MARKER)).unwrap();
     assert!(line.starts_with("\t\t\thref = href.replace("), "{line:?}");
-    assert!(line.contains("TheGiddyLimit\\/homebrew-img\\/"), "{line:?}");
+    assert!(line.contains("brew-owner\\/homebrew-img\\/"), "{line:?}");
     assert_eq!(set_homebrew_rewrite(&once, None).unwrap(), RENDER);
     assert_eq!(set_homebrew_rewrite("nothing", Some(("o", "r"))), None);
   }
@@ -225,9 +225,9 @@ mod tests {
   fn the_rewrite_is_the_js_checked_in_node() {
     // Run in Node against .../homebrew-img/main/... and .../refs/heads/main/... links.
     assert_eq!(
-      rewrite_line("", "TheGiddyLimit", "homebrew-img"),
+      rewrite_line("", "brew-owner", "homebrew-img"),
       format!(
-        r#"href = href.replace(/^https?:\/\/raw\.githubusercontent\.com\/TheGiddyLimit\/homebrew-img\/(?:refs\/heads\/)?[^/]+\//i, "homebrew-img/"); {REWRITE_MARKER}"#
+        r#"href = href.replace(/^https?:\/\/raw\.githubusercontent\.com\/brew-owner\/homebrew-img\/(?:refs\/heads\/)?[^/]+\//i, "homebrew-img/"); {REWRITE_MARKER}"#
       )
     );
   }

@@ -762,7 +762,7 @@ async function main(argv: string[]) {
   if (!git('push', 'origin', `HEAD:${cfg.branch}`)) {
     fail(
       `Push failed. "Release ${tag}" is committed locally; push it, then publish with:\n` +
-        `  gh release create ${tag} --target ${cfg.branch} --title ${tag} --generate-notes ${assets.map((f) => `"${path.relative(ROOT, f)}"`).join(' ')}`,
+        `  gh release create ${tag} --target ${cfg.branch} --title ${tag} --notes "" ${assets.map((f) => `"${path.relative(ROOT, f)}"`).join(' ')}`,
     );
   }
   const sha = read('git', ['rev-parse', 'HEAD']);
@@ -770,8 +770,8 @@ async function main(argv: string[]) {
     (readJson('customizer/upstream.json')?.describe as string | undefined) ??
     null;
 
-  // Creates the tag on GitHub at the release commit. gh puts --notes above the
-  // generated notes.
+  // Creates the tag on GitHub at the release commit. No --generate-notes: the
+  // PR list and contributor section only repeat what our notes already say.
   if (
     !gh(
       'release',
@@ -782,7 +782,6 @@ async function main(argv: string[]) {
       sha,
       '--title',
       tag,
-      '--generate-notes',
       '--notes',
       releaseBody(
         notes,

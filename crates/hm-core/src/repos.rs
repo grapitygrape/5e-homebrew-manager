@@ -59,7 +59,7 @@ pub(crate) fn git_has_commit(dir: &Path, rev: &str) -> bool {
   git_capture(dir, &["rev-parse", "--verify", "--quiet", &spec]).is_some()
 }
 
-/// Ensure the supported 5etools tag or commit is present locally in `repo_5e`,
+/// Ensure the supported site tag or commit is present locally in `repo_5e`,
 /// fetching shallowly (depth 1) when possible so we never pull full history
 /// unless the remote rejects shallow commit/tag fetches.
 pub(crate) fn fetch_5e_supported_ref(
@@ -102,13 +102,13 @@ pub(crate) fn fetch_5e_supported_ref(
     return Ok(supported.tag.clone());
   }
   Err(format!(
-    "Could not locate supported 5etools {} ({}) in origin.",
+    "Could not locate supported site version {} ({}) in origin.",
     supported.tag,
     short_sha(&supported.commit)
   ))
 }
 
-/// Reset tracked edits in `repo_5e` and check out the app's supported 5etools version.
+/// Reset tracked edits in `repo_5e` and check out the app's supported site version.
 pub(crate) fn checkout_5e_supported(
   repo_5e: &Path,
   supported: &SupportedSite,
@@ -190,7 +190,7 @@ pub struct ReposOverview {
   pub config_path: String,
   pub repos: Vec<RepoStatus>,
   pub schema_sync: SchemaSyncReport,
-  /// The 5etools version bundled with this app release (`customizer/upstream.json`).
+  /// The site version bundled with this app release (`customizer/upstream.json`).
   pub supported_site: Option<SupportedSite>,
   /// `"supported" | "behind" | "ahead" | "unknown"` comparing local `5e` to `supported_site`.
   pub site_compatibility: String,
@@ -250,7 +250,7 @@ fn pin_entry_to_head(dir: &Path, entry: &mut RepoLockEntry) {
 
 pub(crate) fn repo_dir_for<'a>(paths: &'a ResolvedPaths, id: &str) -> Option<(&'static str, &'a PathBuf)> {
   match id {
-    "5e" => Some(("5etools Site (5e)", &paths.repo_5e)),
+    "5e" => Some(("Site (5e)", &paths.repo_5e)),
     "5etools-utils" => Some(("Brew Schemas (5etools-utils)", &paths.repo_utils)),
     "5e-homebrew" => Some(("Partnered Brews (5e-homebrew)", &paths.repo_homebrew)),
     "5e-img" => Some(("Site Images (5e/img)", &paths.repo_img)),
@@ -571,12 +571,12 @@ pub async fn set_repo_lock(
   .map_err(|e| e.to_string())?
 }
 
-/// Switch `5e` to the app-supported 5etools version and set its mode to `"supported"`.
+/// Switch `5e` to the app-supported site version and set its mode to `"supported"`.
 /// Leaves `5etools-utils` and `5e-homebrew` untouched so homebrew validation stays current.
 pub async fn switch_5e_to_supported() -> Result<ReposOverview, String> {
   tokio::task::spawn_blocking(|| -> Result<ReposOverview, String> {
     let supported = load_supported_site()
-      .ok_or_else(|| "No supported 5etools manifest (customizer/upstream.json) was found.".to_string())?;
+      .ok_or_else(|| "No supported site manifest (customizer/upstream.json) was found.".to_string())?;
     let mut paths = resolve_paths();
     if !paths.repo_5e.join(".git").exists() {
       return Err(format!("5e git repo not found at {}", paths.repo_5e.display()));
@@ -838,7 +838,7 @@ pub async fn roll_back_to_published() -> Result<ReposOverview, String> {
       .ok_or_else(|| "No published release is recorded yet, so there's nothing to roll back to.".to_string())?;
     let mut paths = resolve_paths();
     let note = match &run.site_version {
-      Some(v) => format!("Live version (5etools v{v})"),
+      Some(v) => format!("Live version (site v{v})"),
       None => "Live version".to_string(),
     };
     for (id, sha) in &run.commits {

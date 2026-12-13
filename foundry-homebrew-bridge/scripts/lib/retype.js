@@ -3,7 +3,7 @@
  * another type. Foundry can't change a pending item's type, so the original
  * lands first and is replaced after (intercept.js, RETYPING).
  *
- * An importer may still be working on what it just made: Plutonium patches
+ * An importer may still be working on what it just made: Neptunium patches
  * items after creating them, and a list send sets their price. So while the
  * bridge imports, it holds landed swaps, runs each when its importer asks for
  * the item (`settle`), and runs any left when the hold ends.

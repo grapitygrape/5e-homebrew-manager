@@ -59,7 +59,7 @@ export async function scanCorpus(
   }
 
   // --- partnered brews -----------------------------------------------------
-  // 5etools' licensed third-party books. They live in a homebrew-repo checkout,
+  // The site's licensed third-party books. They live in a homebrew-repo checkout,
   // not the user's homebrew folder, so without this pass their sources (TSRR,
   // BookOfDuskTides, …) are simply absent from the picker even though the site
   // offers them behind "Load All Partnered Content".
@@ -77,9 +77,9 @@ export async function scanCorpus(
   };
 
   // --- dependencies --------------------------------------------------------
-  // A brew's `_meta.dependencies` makes 5etools load the WHOLE named file, so
+  // A brew's `_meta.dependencies` makes the site load the WHOLE named file, so
   // every entity in it is live on the site. Index them too, or the
-  // Replacement picker can't see what it needs to override. 5etools follows
+  // Replacement picker can't see what it needs to override. The site follows
   // them transitively (utils-brew-base.js `_pGetBrewDependencies_`), so each
   // file read here can add more codes. The first pass runs before the
   // partnered loop so a partnered file pulled in this way is tagged by why
@@ -153,8 +153,8 @@ export async function scanCorpus(
     for (const code of collectDependencyCodes(json._meta))
       partneredDependencyCodes.add(code);
   }
-  // Partnered books pull in their own dependencies (Grimvale's Campaign
-  // Guide 2024 needs the non-partnered Monster Grimoire 2024).
+  // Partnered books pull in their own dependencies (a partnered
+  // campaign guide can need a non-partnered bestiary from the same publisher).
   await loadDependencies(partneredDependencyCodes);
   for (const code of [...unresolvedDeps].sort())
     skipped.push(`dependency ${code}`);

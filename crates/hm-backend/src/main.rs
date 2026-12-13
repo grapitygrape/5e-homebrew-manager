@@ -4,7 +4,7 @@
 //! - Internal JSON/SSE RPC server on `HBM_BACKEND_BIND` (default `127.0.0.1:5059`)
 //! - Foundry SSE bridge server on `:5051` (`hm_core::foundry`)
 //! - Candidate preview server on `:5050` (`hm_core::server`)
-//! - Self-contained live 5etools site server on `:8080` (`hm_core::server`)
+//! - Self-contained live site server on `:8080` (`hm_core::server`)
 //!
 //! One-shot CLI modes:
 //! - `hm-backend run <prepare|local|publish|full> [--dry-run]`
@@ -166,7 +166,7 @@ async fn run_server() -> ExitCode {
   data_folder::prepare();
   server::set_modules_dir(modules::modules_dir());
 
-  // Start the :5050 candidate preview server, :8080 live 5etools site server,
+  // Start the :5050 candidate preview server, :8080 live site server,
   // and :5051 Foundry SSE bridge.
   server::start_or_restart_local_server(None).await;
   server::start_or_restart_live_site_server(None).await;

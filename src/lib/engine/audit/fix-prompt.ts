@@ -216,13 +216,13 @@ export function buildFixPrompt(input: FixPromptInput): FixPrompt {
 
   const out: string[] = [];
   out.push(
-    `Fix the problems below in my 5etools homebrew file \`${file}\`. I'll paste your reply into my homebrew manager, which merges the JSON back into the file, so follow the reply format exactly. The file is for local use, so don't suggest uploading it or opening a pull request.`,
+    `Fix the problems below in my homebrew file \`${file}\`. I'll paste your reply into my homebrew manager, which merges the JSON back into the file, so follow the reply format exactly. The file is for local use, so don't suggest uploading it or opening a pull request.`,
     '',
     'Do the whole fix in this reply. Don\'t stop to ask first: where a fix is a judgement call, make it and list it under "Review".',
     '',
     '## How to fix',
     '',
-    "1. Before fixing an entity, read the guide named under it. The guide is the spec; don't work from memory of the 5etools format. Read each guide once, even when several entities share it.",
+    "1. Before fixing an entity, read the guide named under it. The guide is the spec; don't work from memory of the homebrew JSON format. Read each guide once, even when several entities share it.",
     '2. Fix every error. Fix a warning only when the right fix is clear; otherwise list it under "Couldn\'t fix" with why.',
     "3. Change only what a listed problem needs. Keep every other field, its value and the key order as they are, and don't reword text a problem doesn't touch.",
     '4. Keep each entity\'s `name` and `source`, and for class and subclass features its `className`, `classSource` and `level`: the merge matches on them, so changing one adds a second copy instead of replacing the entry. If a fix has to change one, list it under "Review".',

@@ -161,7 +161,7 @@ export function propertyOptions(
   );
 }
 
-// The properties every 5etools object leads with.
+// The properties every site object leads with.
 const LEAD = ['name', 'type', 'source', 'page'];
 const rank = (k: string) => {
   const i = LEAD.indexOf(k);

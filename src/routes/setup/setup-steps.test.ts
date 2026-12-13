@@ -41,12 +41,12 @@ const makeDraft = (): SetupDraft => ({
     },
     siteImages: { url: '', path: '' },
     homebrew: {
-      url: 'https://github.com/TheGiddyLimit/homebrew',
+      url: 'https://github.com/brew-owner/homebrew',
       path: 'C:\\dnd\\5e-homebrew',
     },
     images: { url: '', path: '' },
     utils: {
-      url: 'https://github.com/TheGiddyLimit/5etools-utils',
+      url: 'https://github.com/brew-owner/5etools-utils',
       path: 'C:\\dnd\\5etools-utils',
     },
   },

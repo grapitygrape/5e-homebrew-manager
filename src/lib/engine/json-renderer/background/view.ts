@@ -34,9 +34,9 @@ export interface BackgroundView {
   style: BackgroundStyle;
   /** The record this one is a version of, as name and source. */
   versionOf?: { name: string; source: string };
-  /** "Prerequisite: Dragonlance Campaign"; "" when none. */
+  /** "Prerequisite: Greywater Campaign"; "" when none. */
   prerequisite: string;
-  /** The prerequisites alone: "Dragonlance Campaign"; "" when none. */
+  /** The prerequisites alone: "Greywater Campaign"; "" when none. */
   prerequisiteSummary: string;
   entries: Entry[];
   /** "Reprinted as …", "Available in the SRD …" and the like. */

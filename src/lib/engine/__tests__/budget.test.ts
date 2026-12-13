@@ -5,7 +5,7 @@ import { allocateRowBudget } from '../blocklist/budget.ts';
 const groups = [
   { key: 'PHB', size: 300 },
   { key: 'MM', size: 500 },
-  { key: 'XGE', size: 100 },
+  { key: 'TSG', size: 100 },
 ];
 
 describe('allocateRowBudget', () => {
@@ -14,7 +14,7 @@ describe('allocateRowBudget', () => {
     expect([...res.taken]).toEqual([
       ['PHB', 300],
       ['MM', 500],
-      ['XGE', 100],
+      ['TSG', 100],
     ]);
     expect(res.shown).toBe(900);
     expect(res.total).toBe(900);
@@ -25,7 +25,7 @@ describe('allocateRowBudget', () => {
     const res = allocateRowBudget(groups, 400);
     expect(res.taken.get('PHB')).toBe(300);
     expect(res.taken.get('MM')).toBe(100); // only 100 of the budget left
-    expect(res.taken.get('XGE')).toBe(0);
+    expect(res.taken.get('TSG')).toBe(0);
     expect(res.shown).toBe(400);
     expect(res.truncated).toBe(true);
   });

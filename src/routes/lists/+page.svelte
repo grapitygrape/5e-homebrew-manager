@@ -186,7 +186,7 @@
           label: 'Export as homebrew',
           action: 'export-table',
           icon: 'fa-file-export',
-          title: "A 5etools homebrew file with this table, for the site's Manage Homebrew",
+          title: "A homebrew file with this table, for the site's Manage Homebrew",
           disabled: !edited,
           onselect: exportTable,
         }

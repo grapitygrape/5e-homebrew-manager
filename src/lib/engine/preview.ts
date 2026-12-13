@@ -14,6 +14,7 @@
  *
  * engine/json-renderer/ is a synced copy: `npm run renderer:sync` refreshes it.
  */
+import './renderer-facts.ts';
 import { siteHref } from './json-renderer/core/links.ts';
 import type { RenderOptions } from './json-renderer/core/doc.ts';
 import {
@@ -858,8 +859,10 @@ export function richPreview(
 
 /**
  * Every output for `entity`: its type's card, else its name and entries on
- * the generic entries card, as the site shows a type it has no page for.
- * Null only when `entity` isn't an object or can't be read at all.
+ * the generic entries card, as the site shows a type it has no page for. A
+ * fluff record (monsterFluff, spellFluff, …) shows its pictures after its
+ * entries, as the site's Info and Images tabs. Null only when `entity` isn't
+ * an object or can't be read at all.
  */
 export function entityPreview(
   type: string,
@@ -868,15 +871,27 @@ export function entityPreview(
 ): RichPreview | null {
   const rich = richPreview(type, entity, options);
   if (rich || !entity || typeof entity !== 'object') return rich;
-  const e = entity as Rec;
+  const e = type.endsWith('Fluff')
+    ? fluffRecord(type, entity as Rec, options.doc ?? {})
+    : (entity as Rec);
   return entryPreview(
     {
       type: 'entries',
       name: typeof e.name === 'string' ? e.name : type,
-      entries: Array.isArray(e.entries) ? e.entries : [],
+      entries: [...asList(e.entries), ...asList(e.images)],
     },
     options,
   );
+}
+
+const asList = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+
+/** A fluff record with its `_copy` applied (from the file's own fluff array). */
+function fluffRecord(prop: string, e: Rec, doc: Rec): Rec {
+  const [rec] = resolveFluffRecords([plain(e)], prop, {
+    fallback: filesFinder(prop, [doc]),
+  });
+  return (rec as Rec | undefined) ?? e;
 }
 
 /**

@@ -433,7 +433,7 @@ fn preflight_check(
           ));
         }
       } else {
-        logger.warn("Supported 5etools manifest (customizer/upstream.json) not found; keeping 5e at current commit.");
+        logger.warn("Supported site manifest (customizer/upstream.json) not found; keeping 5e at current commit.");
       }
       if let Some(e) = supported_fetch_err {
         logger.warn(format!("Could not pre-fetch supported 5e ref: {e}"));
@@ -654,7 +654,7 @@ fn reset_and_pull_5e(
           let msg = checkout_5e_supported(&paths.repo_5e, sup)?;
           logger.info(msg);
         } else {
-          logger.warn("No supported 5etools manifest found; kept 5e at its current commit.");
+          logger.warn("No supported site manifest found; kept 5e at its current commit.");
         }
       }
       _ => {

@@ -1,4 +1,4 @@
-// Mirrors user-added 5etools blocklist rules back to the manager's Choose Content
+// Mirrors user-added site blocklist rules back to the manager's Choose Content
 // page. Only user actions are hooked: ExcludeUtil.pExtendList also runs on every
 // load for brews that ship a blocklist, ours included, so hooking it would echo all.
 

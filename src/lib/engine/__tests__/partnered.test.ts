@@ -17,7 +17,7 @@ import {
 } from '../../data/partnered.ts';
 
 const META = {
-  'Sample - Giddy; Extinguish.json': { n: ['Sample'], a: ['Brew'], e: 0 },
+  'Sample - Author; Extinguish.json': { n: ['Sample'], a: ['Brew'], e: 0 },
   'Quillstone Games; The Silver Road Roleplaying.json': {
     n: ['The Silver Road Roleplaying'],
     a: ['TSRR'],
@@ -46,7 +46,7 @@ const META = {
 };
 
 const SOURCES = {
-  Brew: 'action/Sample - Giddy; Extinguish.json',
+  Brew: 'action/Sample - Author; Extinguish.json',
   TSRR: 'collection/Quillstone Games; The Silver Road Roleplaying.json',
   BookOfDuskTides: 'collection/Lantern Press; Book of Dusk Tides.json',
   BentMoon24: 'collection/Hollowmark; Bent Moon.json',
@@ -56,7 +56,7 @@ const SOURCES = {
 };
 
 describe('isPartneredEntry', () => {
-  it('reads the `p` flag 5etools sets on partnered brews', () => {
+  it('reads the `p` flag the site sets on partnered brews', () => {
     expect(isPartneredEntry({ p: 1 })).toBe(true);
     expect(isPartneredEntry({ p: true })).toBe(true);
     expect(isPartneredEntry({ p: 0 })).toBe(false);
@@ -70,7 +70,7 @@ describe('selectPartneredFiles', () => {
   it('keeps only the partnered entries', () => {
     const files = selectPartneredFiles(META, SOURCES);
     expect(files.map((f) => f.file)).not.toContain(
-      'Sample - Giddy; Extinguish.json',
+      'Sample - Author; Extinguish.json',
     );
   });
 

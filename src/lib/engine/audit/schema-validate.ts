@@ -54,12 +54,12 @@ const ENTRY_ARRAY_ID = 'hbm-entry-array.json';
 const MAX_ISSUES = 500;
 const DATE_RE = /^\d\d\d\d-\d\d-\d\d$/;
 // Same base as 5etools-utils' TestJson, which gives every schema an absolute $id.
-const SCHEMA_BASE = 'x-5etools-schema://local/';
+const SCHEMA_BASE = 'x-brew-schema://local/';
 
 /**
  * Which schema a pasted document is for. A brew file has `_meta` or a known
  * top-level array key; anything else (an entry object, an array of entries, a
- * string) is an entry, as in the 5etools Renderer Demo.
+ * string) is an entry, as in the site Renderer Demo.
  */
 export function documentKind(
   doc: unknown,
@@ -131,7 +131,7 @@ export function createSchemaValidator(loaded: SchemaMap): SchemaValidator {
       ajv.addSchema(copy, ownId);
     }
   }
-  // Remote refs (Plutonium scene schemas) aren't on disk; accept anything there.
+  // Remote refs (Neptunium scene schemas) aren't on disk; accept anything there.
   for (const [url, defs] of remoteRefs(all))
     if (!ajv.getSchema(url))
       ajv.addSchema(

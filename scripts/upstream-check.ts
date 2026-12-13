@@ -1,5 +1,5 @@
 /**
- * scripts/upstream-check.ts — what would a new 5etools release break here?
+ * scripts/upstream-check.ts — what would a new site release break here?
  *
  * WHY THIS EXISTS
  *   Every other check (`npm run audit`, `guides:enums`, the pipeline dry run)
@@ -8,7 +8,7 @@
  *   working tree, and runs the same checks against them first.
  *
  * WHAT IT CHECKS, against the upstream refs
- *   1. Versions: how far the 5etools and 5etools-utils checkouts are behind.
+ *   1. Versions: how far the site and 5etools-utils checkouts are behind.
  *   2. Guide coverage (`npm run audit`) against the upstream brew schemas.
  *   3. Generated guide lists (`npm run guides:enums`) against those schemas.
  *   4. Hand-typed guide lists: lines that list a schema enum's old values but
@@ -19,7 +19,7 @@
  *      `git apply` to the upstream files, as Prepare applies it.
  *   7. The customizer site: a trial merge of each file both our commits and
  *      upstream changed, as rebasing onto the new release would.
- *   8. 5etools identifiers the modules' JS and site-browser.js use that exist
+ *   8. Site identifiers the modules' JS and site-browser.js use that exist
  *      at HEAD but are gone upstream (a rename that would break a page).
  *   9. Styling (report only): upstream SCSS and template changes, and new
  *      component classes in its JS, for a theme review.
@@ -30,15 +30,15 @@
  *   npm run upstream:check -- --if-new       # silent unless there's a release to update to
  *   npm run upstream:check -- --site-ref=v2.41.0 --utils-ref=v0.17.34
  *
- *   The site ref defaults to the 5etools branch's upstream (origin/main). The
+ *   The site ref defaults to the site branch's upstream (origin/main). The
  *   utils ref defaults to the version that site ref's package.json asks for,
  *   tag `v<version>` as the app's "Match 5etools-utils" does, else origin/HEAD.
  *   Exits 1 if anything needs attention, 2 on a setup problem. See README
- *   "Updating 5etools".
+ *   "Updating to a New Site Release".
  *
  * CONFIG — as scripts/audit.ts (scripts/lib/config.ts): hbm-config.json →
  *   HBM_*_PATH env vars → defaults. `data` and `schema` must be local paths
- *   inside the 5etools and 5etools-utils git checkouts.
+ *   inside the site and 5etools-utils git checkouts.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -109,7 +109,7 @@ const printIndented = (lines: string[]) => {
 
 section('Versions');
 for (const [label, repo, ref] of [
-  ['5etools', siteRepo, siteRef],
+  ['Site', siteRepo, siteRef],
   ['5etools-utils', utilsRepo, utilsRef],
 ] as const) {
   const behind = git(repo, ['rev-list', '--count', `HEAD..${ref}`]).trim();
@@ -224,7 +224,7 @@ function apply(text: string, p: Patch, mod: string): string {
   return applyPatch(text, p, {}, readInsert)?.text ?? text;
 }
 
-section(`Deploy-module patches against 5etools ${siteRef}`);
+section(`Deploy-module patches against site ${siteRef}`);
 const modules = fs
   .readdirSync(MODULES_DIR)
   .filter((d) => fs.existsSync(path.join(MODULES_DIR, d, 'module.json')))
@@ -283,7 +283,7 @@ if (patchProblems) problems++;
 
 // --- 6. diff entries (the Reskin package) ----------------------------------------
 
-section(`Diff entries against 5etools ${siteRef}`);
+section(`Diff entries against site ${siteRef}`);
 const targetDescribe =
   tryGit(siteRepo, ['describe', '--tags', t.target])?.trim() ??
   t.target.slice(0, 7);
@@ -351,7 +351,7 @@ else if (cust) {
 
 // --- 8. identifiers the modules call -------------------------------------------
 
-section(`5etools names our scripts use, against ${siteRef}`);
+section(`Site names our scripts use, against ${siteRef}`);
 const words = (ref: string) =>
   new Set(
     git(siteRepo, [
@@ -381,7 +381,7 @@ let gone = 0;
 for (const [name, files] of scripts) {
   const used = new Set<string>();
   for (const f of files) {
-    // Comments are prose, and their words would match 5etools comments.
+    // Comments are prose, and their words would match site comments.
     const src = fs
       .readFileSync(f, 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -391,7 +391,7 @@ for (const [name, files] of scripts) {
     for (const m of src.matchAll(/\b([A-Z][A-Za-z0-9_]{2,})\b/g))
       used.add(m[1]);
   }
-  // Only names 5etools defined at HEAD and dropped since: ours and the browser's never count.
+  // Only names the site defined at HEAD and dropped since: ours and the browser's never count.
   const missing = [...used].filter(
     (w) => headWords.has(w) && !nextWords.has(w),
   );
@@ -445,7 +445,7 @@ if (classes.length)
 
 console.log(
   problems
-    ? `\n✖ ${problems} check(s) need attention before updating to ${siteRef}. See README "Updating 5etools".`
-    : `\n✔ ready to update to 5etools ${siteRef} / 5etools-utils ${utilsRef}.`,
+    ? `\n✖ ${problems} check(s) need attention before updating to ${siteRef}. See CONTRIBUTING "Updating to a New Site Release".`
+    : `\n✔ ready to update to site ${siteRef} / 5etools-utils ${utilsRef}.`,
 );
 process.exit(problems ? 1 : 0);

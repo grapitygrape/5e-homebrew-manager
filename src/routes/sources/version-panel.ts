@@ -1,5 +1,5 @@
 /**
- * Source Data's top panel: which 5etools the site is on, against the version
+ * Source Data's top panel: which release the site is on, against the version
  * this app supports, and the one thing that moves it forward.
  */
 import type {
@@ -56,11 +56,11 @@ function appUpdateAction(update: AppUpdateStatus | null): PanelAction[] {
 function upstreamLine(input: VersionPanelInput): string | null {
   const { upstream, appUpdate } = input;
   if (upstream?.upstreamCompatibility !== 'ahead') return null;
-  const out = `5etools ${v(upstream.site.targetVersion)} is out.`;
+  const out = `Site ${v(upstream.site.targetVersion)} is out.`;
   if (!appUpdate?.available)
     return `${out} This app doesn't support it yet; the next Homebrew Manager update will.`;
   return appUpdate.supportedTools
-    ? `${out} Homebrew Manager ${v(appUpdate.latest)} supports 5etools ${v(appUpdate.supportedTools)}.`
+    ? `${out} Homebrew Manager ${v(appUpdate.latest)} supports site ${v(appUpdate.supportedTools)}.`
     : `${out} Homebrew Manager ${v(appUpdate.latest)} is out.`;
 }
 
@@ -73,7 +73,7 @@ function baseState(input: VersionPanelInput): VersionPanelState {
     actions: [],
     showFit: false,
   });
-  if (!input.supported) return quiet(`Your site is on 5etools ${v(site)}.`);
+  if (!input.supported) return quiet(`Your site is on ${v(site)}.`);
 
   const sup = v(input.supported.version);
   const up = input.upstream?.site.targetVersion ?? input.checkoutVersion;
@@ -94,14 +94,14 @@ function baseState(input: VersionPanelInput): VersionPanelState {
     return ahead
       ? {
           tone: 'warn',
-          headline: `Your site takes the newest 5etools (${v(up)}), newer than this app supports (${sup}). Customizations may break.`,
+          headline: `Your site takes the newest release (${v(up)}), newer than this app supports (${sup}). Customizations may break.`,
           lines: [],
           actions: ['switch-supported'],
           showFit: true,
         }
       : {
           ...quiet(
-            `Your site takes the newest 5etools: ${v(up)}, which this app supports.`,
+            `Your site takes the newest release: ${v(up)}, which this app supports.`,
           ),
           showFit: true,
         };
@@ -127,8 +127,8 @@ function baseState(input: VersionPanelInput): VersionPanelState {
   return {
     tone: line ? 'info' : 'ok',
     headline: same(site, input.supported.version)
-      ? `Your site is on 5etools ${v(site)}, the version this app supports.`
-      : `Your site is on 5etools ${v(site)}.`,
+      ? `Your site is on ${v(site)}, the version this app supports.`
+      : `Your site is on ${v(site)}.`,
     lines: line ? [line] : [],
     actions: appUpdateAction(input.appUpdate),
     showFit: false,

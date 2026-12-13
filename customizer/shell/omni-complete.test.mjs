@@ -12,9 +12,9 @@ const data = {
 		{insert: "item", label: "item", detail: "2,400", keys: ["item"], words: "item"},
 	],
 	source: [
-		{insert: "PHB", label: "PHB", detail: "Player's Handbook (2014)", keys: ["phb"], words: "player's handbook (2014)"},
-		{insert: "XPHB", label: "XPHB", detail: "Player's Handbook (2024)", keys: ["xphb"], words: "player's handbook (2024)"},
-		{insert: "MM", label: "MM", detail: "Monster Manual (2014)", keys: ["mm"], words: "monster manual (2014)"},
+		{insert: "TRB", label: "TRB", detail: "Test Rules Book (2014)", keys: ["trb"], words: "test rules book (2014)"},
+		{insert: "XTRB", label: "XTRB", detail: "Test Rules Book (2024)", keys: ["xtrb"], words: "test rules book (2024)"},
+		{insert: "BOT", label: "BOT", detail: "Bestiary of Tests (2014)", keys: ["bot"], words: "bestiary of tests (2014)"},
 	],
 };
 
@@ -51,8 +51,8 @@ test("in: values can contain spaces", () => {
 });
 
 test("sources match the abbreviation first, then the full name", () => {
-	assert.deepEqual(rankCompletions(findToken("source:phb", 10), data).map(it => it.insert), ["PHB", "XPHB"]);
-	assert.deepEqual(rankCompletions(findToken("source:monster", 14), data).map(it => it.insert), ["MM"]);
+	assert.deepEqual(rankCompletions(findToken("source:trb", 10), data).map(it => it.insert), ["TRB", "XTRB"]);
+	assert.deepEqual(rankCompletions(findToken("source:bestiar", 14), data).map(it => it.insert), ["BOT"]);
 });
 
 test("an empty value lists everything for that key", () => {
@@ -76,7 +76,7 @@ test("accepting keeps a negating !", () => {
 
 test("an accepted source moves to the end, since source: takes everything after it", () => {
 	const text = "source:ph fireball";
-	assert.deepEqual(applyCompletion(text, 9, findToken(text, 9), data.source[0]), {text: "fireball source:PHB", caret: 19});
+	assert.deepEqual(applyCompletion(text, 9, findToken(text, 9), data.source[0]), {text: "fireball source:TRB", caret: 19});
 });
 
 test("a token still being completed is left out of the search", () => {

@@ -220,7 +220,7 @@ export interface SubclassFeatureView {
 }
 
 export interface SubclassTable {
-  /** "Eldritch Knight", plus "(XPHB)" when two of the class's subclasses
+  /** "Champion", plus "(XPHB)" when two of the class's subclasses
    * with tables share the name. */
   title: string;
   groups: ClassTableGroup[];

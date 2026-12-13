@@ -10,7 +10,7 @@ import { BESTIARY_PAGE, itemHash, SPELLS_PAGE, type ShopRow } from './item-list.
 const ITEMS_PAGE = 'items.html';
 import { isTextRow, type ListEntry, type ListKind, type ShopEntry } from './shop-list.ts';
 
-/** Lists leave an item's page out, so Plutonium's `items.html` becomes none. */
+/** Lists leave an item's page out, so Neptunium's `items.html` becomes none. */
 const pageFor = (doc: ListReadDoc): string | undefined => {
   const flagged = doc.page?.toLowerCase();
   if (flagged === ITEMS_PAGE) return undefined;
@@ -33,7 +33,7 @@ function toEntry(doc: ListReadDoc): ListEntry {
   if (doc.type === 'text') return { text: doc.name, ...table };
   const source = siteSource(doc.source);
   const entry: ShopEntry = {
-    // Plutonium's hash names the exact entity; without one, the name and source make it.
+    // Neptunium's hash names the exact entity; without one, the name and source make it.
     h: doc.hash?.toLowerCase() || itemHash(doc.name, source),
     c: doc.quantity ?? 1,
     name: doc.name,

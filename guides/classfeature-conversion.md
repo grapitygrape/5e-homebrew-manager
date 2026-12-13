@@ -118,7 +118,7 @@ The `classFeature` object must have matching `name`, `className`, `classSource`,
     </div>
     <div class="prop-card-val">
       Other sources where this feature appears. Each item is <code>{ source, page }</code>.
-      <pre><code class="language-json">"otherSources": [{ "source": "TCE", "page": 41 }]</code></pre>
+      <pre><code class="language-json">"otherSources": [{ "source": "MyOtherBrew", "page": 41 }]</code></pre>
     </div>
   </div>
   <div class="prop-card">
@@ -444,7 +444,7 @@ The class references class features with strings or objects:
 **Examples:**
 
 - `"Fighting Style|Fighter||1"` → Fighting Style, Fighter, PHB, level 1, PHB
-- `"Martial Versatility|Fighter||4|TCE"` → Martial Versatility, Fighter, PHB, level 4, TCE
+- `"Combat Adaptation|Fighter||4|MyBrew"` → Combat Adaptation, Fighter, PHB, level 4, MyBrew
 - `"Spellcasting|Wizard|PHB|1|PHB"` → Spellcasting, Wizard, PHB, level 1, PHB
 
 **Subclass selection placeholder:**

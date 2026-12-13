@@ -125,7 +125,7 @@
       <p class="live-site-meta">
         {#if published}
           Published {dateOf(published.at)}{#if published.siteVersion}<span
-              >5etools v{published.siteVersion}</span
+              >Site v{published.siteVersion}</span
             >{/if}
         {:else}
           Not published yet

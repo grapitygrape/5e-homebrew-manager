@@ -66,8 +66,8 @@ what the reader actually sees.
     <tr><td><code>alignment</code></td><td>array</td><td>Alignment codes: <code>"L"</code> Lawful · <code>"N"</code> Neutral · <code>"NX"</code> Neutral (law/chaos axis) · <code>"NY"</code> Neutral (good/evil axis) · <code>"C"</code> Chaotic · <code>"G"</code> Good · <code>"E"</code> Evil · <code>"U"</code> Unaligned · <code>"A"</code> Any.</td></tr>
     <tr><td><code>group</code></td><td>array</td><td>Class-group strings, e.g. <code>"expert"</code>, <code>"mage"</code>, <code>"priest"</code>, <code>"warrior"</code>.</td></tr>
     <tr><td><code>culture</code></td><td>array</td><td>Culture names, e.g. <code>"Elven"</code>.</td></tr>
-    <tr><td><code>campaign</code></td><td>array</td><td>Campaign-setting names, e.g. <code>"Dragonlance"</code>, <code>"Planescape"</code>, <code>"Eberron"</code>, <code>"Ravenloft"</code>.</td></tr>
-    <tr><td><code>membership</code></td><td>array</td><td>Faction names, e.g. <code>"Harpers"</code>, <code>"Zhentarim"</code>, <code>"Emerald Enclave"</code>.</td></tr>
+    <tr><td><code>campaign</code></td><td>array</td><td>Campaign-setting names, e.g. <code>"Thornreach"</code>, <code>"Greywater"</code>.</td></tr>
+    <tr><td><code>membership</code></td><td>array</td><td>Faction names, e.g. <code>"Lantern Guild"</code>, <code>"Grey Hand"</code>.</td></tr>
   </tbody>
 </table>
 

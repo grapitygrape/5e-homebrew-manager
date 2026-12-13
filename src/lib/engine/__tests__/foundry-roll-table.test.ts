@@ -4,6 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { resultsRaw, tableResults } from '../../../../foundry-homebrew-bridge/scripts/lib/roll-table.js';
+import { NEPTUNIUM_ID } from '../../../../foundry-homebrew-bridge/scripts/lib/neptunium.js';
 
 describe('tableResults', () => {
   it('makes document results for what was found and text for the rest', () => {
@@ -30,7 +31,7 @@ describe('resultsRaw', () => {
         { _id: 'r1', type: 'text', description: '<p>A cold wind blows.</p>', range: [1, 2], weight: 2 },
         { _id: 'r2', type: 'document', documentUuid: 'Actor.gob', range: [3, 3], weight: 1 },
       ],
-      new Map([['Actor.gob', { name: 'Goblin', type: 'npc', flags: { plutonium: { hash: 'goblin_xmm' } } }]]),
+      new Map([['Actor.gob', { name: 'Goblin', type: 'npc', flags: { [NEPTUNIUM_ID]: { hash: 'goblin_xmm' } } }]]),
     );
     expect(raw).toMatchObject([
       { id: 'r1', type: 'text', name: 'A cold wind blows.', range: [1, 2], weight: 2 },

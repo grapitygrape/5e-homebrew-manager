@@ -121,14 +121,14 @@ describe('isPublicSiteUrl', () => {
 describe('githubOwnerRepo', () => {
   it('parses HTTPS and SSH GitHub repo URLs', () => {
     expect(
-      githubOwnerRepo('https://github.com/TheGiddyLimit/5etools-utils.git'),
-    ).toBe('TheGiddyLimit/5etools-utils');
+      githubOwnerRepo('https://github.com/brew-owner/brew-utils.git'),
+    ).toBe('brew-owner/brew-utils');
     expect(
       githubOwnerRepo('https://github.com/grapitygrape/5e-homebrew-manager/'),
     ).toBe('grapitygrape/5e-homebrew-manager');
     expect(
-      githubOwnerRepo('git@github.com:TheGiddyLimit/5etools-utils.git'),
-    ).toBe('TheGiddyLimit/5etools-utils');
+      githubOwnerRepo('git@github.com:brew-owner/brew-utils.git'),
+    ).toBe('brew-owner/brew-utils');
   });
 
   it('returns null for non-GitHub URLs', () => {

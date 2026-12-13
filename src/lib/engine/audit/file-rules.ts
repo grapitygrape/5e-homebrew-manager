@@ -10,7 +10,7 @@
  *   pane pick them up from there with no further wiring.
  *
  *   Errors belong in the submission lint (submission-lint.ts), which mirrors
- *   what the 5etools homebrew repo rejects. These are softer: things the repo
+ *   what the homebrew repo rejects. These are softer: things the repo
  *   accepts but that look wrong on the site.
  */
 import { escapeHtml, isObj, nonBlank, type Obj } from '../../util.ts';

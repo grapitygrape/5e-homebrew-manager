@@ -8,11 +8,7 @@
       "id": "extraGlobs",
       "label": "Also leave out (one pattern per line)",
       "kind": "list",
-      "default": [
-        "homebrew/Brightwater Creatures; Brightwater Creatures.json",
-        "homebrew/Skyforge;*.json",
-        "homebrew/Lantern Press;*.json"
-      ]
+      "default": []
     },
     {
       "id": "skipMonsters",

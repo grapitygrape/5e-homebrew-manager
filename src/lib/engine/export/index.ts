@@ -1,0 +1,34 @@
+/**
+ * engine/export/index.ts — homebrew out of the manager, into other tools.
+ *
+ * LAYOUT
+ *   read/      what an entity does, as format-agnostic data (a spell's range,
+ *              area, rolls, saves, conditions…). Shared by every format.
+ *   foundry/   the Foundry VTT (dnd5e) writer: documents for the bridge to put
+ *              into a world's compendia.
+ *
+ * A new format is a sibling of foundry/ that maps the same readings to its
+ * own shapes; a new type is a reader in read/ plus one writer per format.
+ * Nothing here talks to Foundry: the bridge module only writes what an
+ * exporter built.
+ */
+export { readSpell } from './read/spell.ts';
+export type { SpellReading } from './read/spell.ts';
+export {
+  brewRules,
+  brewSource,
+  defaultPackLabel,
+  exportableTypes,
+  exportForFoundry,
+  FOUNDRY_TYPES,
+  writeBatches,
+} from './foundry/index.ts';
+export { compareSpells } from './foundry/compare.ts';
+export type { CompareReport } from './foundry/compare.ts';
+export type {
+  ExportedDocument,
+  ExportedPack,
+  FoundryExport,
+  FoundryExportContext,
+  FoundryWorldInfo,
+} from './foundry/index.ts';

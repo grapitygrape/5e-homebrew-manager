@@ -63,7 +63,7 @@
     {
       key: 'partnered',
       label: 'Partnered brew repo',
-      hint: 'optional: a TheGiddyLimit/homebrew checkout — adds its partnered sources to the blocklist index',
+      hint: 'optional: a checkout of the public homebrew repo — adds its partnered sources to the blocklist index',
     },
   ] as const;
 

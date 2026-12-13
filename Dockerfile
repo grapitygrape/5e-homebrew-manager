@@ -64,7 +64,7 @@ RUN node --experimental-strip-types --no-warnings=ExperimentalWarning \
 # ==============================================================================
 # Stage 3: Lean runtime image (Node 26 + hm-backend + git + rsync + gosu + tini)
 # ==============================================================================
-# Node 24+ because the pipeline runs `npm ci` in the 5etools checkout, whose
+# Node 24+ because the pipeline runs `npm ci` in the site checkout, whose
 # package.json requires node >=24 and whose .npmrc sets engine-strict.
 FROM node:26-bookworm-slim AS runtime
 

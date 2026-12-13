@@ -608,7 +608,7 @@ function inlineTitle(name: string): Inline[] {
   return [...parseInline(trimmed), ...(period ? [text(period)] : [])];
 }
 
-/** The "FTD p190" an entry shows when it cites its own source or page, by
+/** The "XPHB p190" an entry shows when it cites its own source or page, by
  * the abbreviation the site prints ("PHB'14" for PHB). */
 function citeOf(node: EntryObject): CiteNode | undefined {
   const { source, page } = node as { source?: string; page?: unknown };
@@ -718,7 +718,7 @@ function table(node: EntryObject, depth: number, ctx: EntryContext): Block[] {
   const header = headerRows(node);
   // The bottom header row labels the columns; the one above it, if any,
   // titles groups of them. (A third row, above that, isn't printed: only
-  // Wilderness Encounters|ToA has one.)
+  // one site table has one.)
   const labels = header?.at(-1);
   const above = header && header.length > 1 ? header.at(-2)! : null;
   const styles = (node.colStyles as string[] | undefined) ?? [];

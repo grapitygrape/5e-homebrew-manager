@@ -9,9 +9,11 @@
  *
  * Everything sits in @layer json-renderer, so any rule the host page writes wins.
  * The host sets fonts, sizes and colors with --card-* properties, on the
- * card or anywhere above it; unset ones fall back to the page's own.
+ * card or anywhere above it; unset ones fall back to the page's own
+ * (--card-image-max-block-size caps a picture's height; default 24rem).
  */
 @layer json-renderer {
+  /* Every card root a renderer prints (test/card-css.test.ts checks the list). */
   :where(
     .spell-card,
     .feat-card,
@@ -26,6 +28,17 @@
     .item-card,
     .class-card,
     .subclass-card,
+    .vehicle-card,
+    .traphazard-card,
+    .reward-card,
+    .language-card,
+    .cultboon-card,
+    .charoption-card,
+    .tablerecord-card,
+    .recipe-card,
+    .facility-card,
+    .deck-card,
+    .simple-record-card,
     .entries-card
   ) {
     /* ── Card - Tokens ───────────────────────────────────────────────────── */
@@ -44,6 +57,7 @@
     );
     --_card-rule: var(--card-color-rule, var(--_card-edge));
     --_card-hang: var(--card-hang, 1.25em);
+    --_card-image-max-block-size: var(--card-image-max-block-size, 24rem);
 
     /* ── Card - Box ──────────────────────────────────────────────────────── */
     padding-block: 0.875rem 1rem;
@@ -309,10 +323,14 @@
     & .entry-image {
       margin-inline: 0;
 
+      /* Never wider than the card nor taller than the token; the width and
+       * height attributes only keep the space while it loads. */
       & img {
         display: block;
+        inline-size: auto;
         max-inline-size: 100%;
         block-size: auto;
+        max-block-size: var(--_card-image-max-block-size);
       }
 
       & figcaption {

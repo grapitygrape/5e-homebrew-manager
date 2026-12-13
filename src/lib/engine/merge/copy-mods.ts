@@ -1,9 +1,9 @@
 /**
- * engine/merge/copy-mods.ts — every `_mod` mode 5etools' copyApplier knows:
+ * engine/merge/copy-mods.ts — every `_mod` mode the site's copyApplier knows:
  * the generic array/string/prop modes and the bestiary-specific ones
  * (senses, saves, skills, spells, size, XP, to-hit and DC scaling).
  *
- * A mode throws ModError for anything 5etools would throw on; applyCopy turns
+ * A mode throws ModError for anything the site would throw on; applyCopy turns
  * that into a trace error instead of failing the whole entity.
  */
 import { isObj, type Obj } from '../../util.ts';
@@ -432,7 +432,7 @@ export const MODES: Record<string, (ctx: ModCtx) => void> = {
         );
       }
     }
-    // NB: 5etools computes but discards the constant/will/ritual filter (a site
+    // NB: the site computes but discards the constant/will/ritual filter (a site
     // bug) — we match it, so those lists are left unchanged.
     for (const p of FREQ_PROPS) {
       if (!isObj(modInfo[p]) || !isObj(trait[p])) continue;

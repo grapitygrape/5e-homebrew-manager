@@ -3,7 +3,7 @@
  * other across brews, official data, and the public homebrew repo.
  *
  * INTENT
- *   5etools keys content by (page, name, source) — lowercased — and a later
+ *   The site keys content by (page, name, source) — lowercased — and a later
  *   load simply wins. Two brews defining "Flame Blade|MyBrew", a brew reusing
  *   the source id "PHB" for its own items, or two files both declaring
  *   `"json": "Ashveil"` all produce overrides with no error anywhere.
@@ -214,7 +214,7 @@ export function findCollisions(input: CollisionInput): CollisionReport {
       out.push({
         kind: 'source-official',
         severity: 'error',
-        message: `source "${json}" is an official 5etools source (${input.site.canonical.get(lc) ?? json.toUpperCase()}) — every entity under it collides with official content.`,
+        message: `source "${json}" is an official site source (${input.site.canonical.get(lc) ?? json.toUpperCase()}) — every entity under it collides with official content.`,
         files,
         source: json,
       });

@@ -1,14 +1,14 @@
 /**
- * engine/shop-book.ts — turn resolved shop lists into a 5etools homebrew book.
+ * engine/shop-book.ts — turn resolved shop lists into a homebrew book.
  *
  * INTENT
  *   The player-facing view of a shop is *not* something this project should
- *   render. A self-hosted 5etools copy already ships the canonical item
+ *   render. A self-hosted site copy already ships the canonical item
  *   renderer (`Renderer.item`), which handles magicvariant `inherits`,
  *   `itemGroup`, fluff and images — everything `render/translate.ts` does not.
  *   So the manager's job is **export**, not display: emit a brew file whose
  *   `book`/`bookData` arrays describe each shop as a chapter of `{@item}`-tagged
- *   tables. 5etools then renders the readable content, with hover stat blocks,
+ *   tables. The site then renders the readable content, with hover stat blocks,
  *   for free — and nothing upstream has to be forked to make it work.
  *
  * DESIGN
@@ -20,7 +20,7 @@
  * REUSE NOTES
  *   - Pure: no fs, no DOM, no fetch. Shares `ShopRow` with the Shop view.
  *   - `source` must satisfy the brew schema's `sourceJson`: >= 6 characters, not
- *     an official 5etools source, and not `UA`/`XUA`-prefixed. `DEFAULT_SOURCE`
+ *     an official site source, and not `UA`/`XUA`-prefixed. `DEFAULT_SOURCE`
  *     is chosen to comply; `validateShopBookOptions` re-checks caller input.
  *   - Output shape is validated against schema/brew/homebrew.json — keep it that
  *     way; the Files view's validator can be pointed at the emitted file.
@@ -85,7 +85,7 @@ export interface ShopBookDoc {
 
 /**
  * True when a name/source pair is safe to embed in a `{@item …}` tag.
- * 5etools' tag grammar is pipe-delimited and brace-wrapped, so a name carrying
+ * The site's tag grammar is pipe-delimited and brace-wrapped, so a name carrying
  * those characters would silently corrupt the surrounding entry. Real item names
  * never do — but a homebrew author's might, and a broken book is worse than an
  * untagged row.
@@ -234,7 +234,7 @@ export function validateShopBookOptions(opts: ShopBookOptions): string[] {
  * Build a homebrew brew document containing one book whose chapters are shops.
  *
  * Throws on option values the schema would reject — an invalid brew fails
- * silently and confusingly inside 5etools, so fail loudly here instead.
+ * silently and confusingly inside the site, so fail loudly here instead.
  */
 export function buildShopBook(
   chapters: ShopBookChapter[],

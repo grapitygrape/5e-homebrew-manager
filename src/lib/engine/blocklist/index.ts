@@ -1,7 +1,7 @@
 /**
  * engine/blocklist/index.ts — content-blocklist authoring.
  *
- * The sub-domain behind the Hide Content: 5etools-compatible entity hashes,
+ * The sub-domain behind the Hide Content: site-compatible entity hashes,
  * the set of blockable content types, lossless parse/serialize of the file, and
  * the diagnose/repair pass that runs on load. All pure — the server layer feeds
  * it a content index, the UI renders what comes back.

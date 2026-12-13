@@ -1,4 +1,4 @@
-//! Bundled 5etools supported-version manifest (`customizer/upstream.json`).
+//! Bundled supported-site-version manifest (`customizer/upstream.json`).
 //!
 //! Single source of truth shared between the customizer patch pipeline, Docker,
 //! portable Windows builds, and runtime `hm-core` checks. Only the `5e` site

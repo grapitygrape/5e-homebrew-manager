@@ -412,10 +412,10 @@ mod tests {
   fn a_listed_source_beats_another_rows_wildcard() {
     let table = PriceTable::from_json(&json!({"prices": [
       {"name": "Wand", "source": ["DMG", "XDMG", "*"], "cost": 10},
-      {"name": "Wand", "source": "GGR, ERLW", "cost": 20}
+      {"name": "Wand", "source": "TSV, TSE", "cost": 20}
     ]}));
     let cost = |s| table.lookup("wand", Some(s), None).map(|p| p.cost);
-    assert_eq!((cost("xdmg"), cost("ERLW"), cost("TCE")), (Some(10.0), Some(20.0), Some(10.0)));
+    assert_eq!((cost("xdmg"), cost("TSE"), cost("TSC")), (Some(10.0), Some(20.0), Some(10.0)));
   }
 
   #[test]

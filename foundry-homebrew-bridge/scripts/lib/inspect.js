@@ -2,8 +2,8 @@
  * lib/inspect.js — the three completeness checks, run against a raw Foundry
  * document (or compendium index entry).
  *
- * PURE. Same contract as lib/match.js: no Foundry globals, no DOM, no imports,
- * so the manager's Vitest suite imports this file directly. HTML stripping is
+ * PURE. Same contract as lib/match.js: no Foundry globals, no DOM, and no
+ * imports but other pure lib files, so the manager's Vitest suite imports this file directly. HTML stripping is
  * done with a regex rather than DOMParser precisely to keep that true — we only
  * need "is there any prose here", not a faithful parse.
  *
@@ -18,6 +18,8 @@
  *                wondrous item, a lore-only trinket. The report flags it so you
  *                can decide; it is not automatically a defect.
  */
+
+import { neptuniumFlags } from './neptunium.js';
 
 /**
  * Foundry's built-in placeholder art. Everything under `icons/svg/` is a
@@ -130,20 +132,20 @@ export function readSource(doc) {
   return '';
 }
 
-/** Legacy imports append the page to `custom`: `Tasha's Cauldron pg. 12`. */
+/** Legacy imports append the page to `custom`: `My Homebrew Book pg. 12`. */
 const PAGE_SUFFIX = /\s+pg\.\s*\d+.*$/i;
 
 /**
  * Every name the document gives for its source, for the manager to compare
- * against the homebrew's. Neptunium's `flags.plutonium.source` is the exact
- * 5etools id (`TCE`, `LLAART`); `system.source.book` is an abbreviation, with
+ * against the homebrew's. Neptunium's `flags.<id>.source` is the exact
+ * site id (`TCE`, `LLAART`); `system.source.book` is an abbreviation, with
  * Foundry's own spelling for a few books (`TCoE`, `PHB 2024`); `custom` is
  * whatever someone typed. Empty when the document records no source.
  * @param {unknown} doc
  * @returns {string[]}
  */
 export function readSourceIds(doc) {
-  const ids = [getPath(doc, 'flags.plutonium.source')];
+  const ids = [neptuniumFlags(doc)?.source];
   for (const path of ['system.source', 'system.details.source']) {
     const src = getPath(doc, path);
     if (typeof src === 'string') ids.push(src);

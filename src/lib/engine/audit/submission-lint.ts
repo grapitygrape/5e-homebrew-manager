@@ -2,7 +2,7 @@
  * engine/audit/submission-lint.ts — the homebrew repo's CI, run locally.
  *
  * INTENT
- *   TheGiddyLimit/homebrew rejects a PR on rules that live in 5etools-utils
+ *   The public homebrew repo rejects a PR on rules that live in 5etools-utils
  *   (BrewCleaner, BrewTester*, TestData) and the brew schema. Each rule here
  *   cites the check it mirrors, so a CI failure becomes a local warning with
  *   a fix — before the PR. Pure: file name + parsed JSON (+ raw text for the

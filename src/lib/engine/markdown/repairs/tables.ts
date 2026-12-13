@@ -1,0 +1,290 @@
+// Generated copy of 5e-markdown src/repairs/tables.ts. Edit it there and re-sync (SYNCED.json says how).
+/**
+ * repairs/tables.ts — tables marker splits or cuts short.
+ *
+ * - A two-column roll table set side by side on the page comes out as one
+ *   4-column table with half of each row empty ("staggered").
+ * - A roll table broken by a page break comes out as two tables, the second
+ *   repeating the header (or with none).
+ * - A long cell is cut at the end of its first line; the PDF's text layer
+ *   still has the rest.
+ */
+import type { RepairLog } from '../log.ts';
+import { normQuotes, normWs, stripInline } from '../text.ts';
+
+/** The cells of a "| a | b |" row, trimmed. */
+export function rowCells(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+}
+
+const isRow = (line: string): boolean => {
+  const t = line.trim();
+  return t.startsWith('|') && t.endsWith('|') && t.length > 1;
+};
+const isSeparator = (cells: string[]): boolean =>
+  cells.every((c) => c !== '' && /^[-:]+$/.test(c));
+
+/** "1–7", "12", "00-03": a roll range, or null. */
+export function rollRange(cell: string): [number, number] | null {
+  const m = /^\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*$/.exec(cell);
+  return m ? [Number(m[1]), Number(m[2] ?? m[1])] : null;
+}
+
+function collapseStaggered(rows: string[]): string[] | null {
+  if (rows.length < 4) return null;
+  const data: [string, string][] = [];
+  let leftOnly = 0;
+  let rightOnly = 0;
+  for (const line of rows) {
+    const c = rowCells(line);
+    if (c.length !== 4) return null;
+    if (isSeparator(c)) continue;
+    const left = !!(c[0] || c[1]);
+    const right = !!(c[2] || c[3]);
+    if (left && !right) {
+      leftOnly++;
+      data.push([c[0], c[1]]);
+    } else if (!left && right) {
+      rightOnly++;
+      data.push([c[2], c[3]]);
+    } else return null;
+  }
+  if (!leftOnly || !rightOnly) return null;
+  const [first, ...rest] = data;
+  return [
+    `| ${first[0]} | ${first[1]} |`,
+    '|---|---|',
+    ...rest.map(([a, b]) => `| ${a} | ${b} |`),
+  ];
+}
+
+/** Side-by-side halves of a roll table, as one 2-column table. */
+export function collapseStaggeredTables(md: string, log?: RepairLog): string {
+  const lines = md.split('\n');
+  const out: string[] = [];
+  let n = 0;
+  for (let i = 0; i < lines.length;) {
+    if (!isRow(lines[i])) {
+      out.push(lines[i++]);
+      continue;
+    }
+    const start = i;
+    while (i < lines.length && isRow(lines[i])) i++;
+    const block = lines.slice(start, i);
+    const collapsed = collapseStaggered(block);
+    if (collapsed) n++;
+    out.push(...(collapsed ?? block));
+  }
+  log?.add(
+    'staggered-tables',
+    'side-by-side roll tables made one 2-column table',
+    n,
+  );
+  return out.join('\n');
+}
+
+/** Lines that may sit between two halves of a table split by a page break. */
+const BETWEEN =
+  /^\s*$|^\s*<span id="page-\d+[^"]*"><\/span>\s*$|^\s*!\[[^\]]*\]\([^)]*\)\s*$/;
+
+/**
+ * A roll table split by a page break, joined: the second table has the same
+ * number of columns and its first roll follows the first table's last roll.
+ * A repeated header row on the second half is dropped.
+ */
+export function joinSplitRollTables(md: string, log?: RepairLog): string {
+  const lines = md.split('\n');
+  let n = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (!isRow(lines[i]) || (i + 1 < lines.length && isRow(lines[i + 1])))
+      continue;
+    // i is the last row of a table; find the next table across blank lines and page markers.
+    let j = i + 1;
+    while (j < lines.length && BETWEEN.test(lines[j]) && j - i <= 6) j++;
+    if (j >= lines.length || !isRow(lines[j]) || j === i + 1) continue;
+    let start = i;
+    while (start > 0 && isRow(lines[start - 1])) start--;
+    const head = rowCells(lines[start]);
+    const last = rowCells(lines[i]);
+    if (!/^d\d+$/i.test(head[0])) continue;
+    let k = j;
+    let next = rowCells(lines[k]);
+    if (next.length !== head.length) continue;
+    // A repeated header and its separator.
+    const repeated =
+      next.join('|').toLowerCase() === head.join('|').toLowerCase();
+    if (repeated) k++;
+    if (k < lines.length && isRow(lines[k]) && isSeparator(rowCells(lines[k])))
+      k++;
+    if (k >= lines.length || !isRow(lines[k])) continue;
+    next = rowCells(lines[k]);
+    const a = rollRange(last[0]);
+    const b = rollRange(next[0]);
+    if (!a || !b || b[0] !== a[1] + 1) continue;
+    // Keep the page markers between the halves after the joined table.
+    const between = lines.slice(i + 1, j).filter((l) => l.trim());
+    lines.splice(i + 1, k - i - 1);
+    let end = i + 1;
+    while (end < lines.length && isRow(lines[end])) end++;
+    if (between.length) lines.splice(end, 0, '', ...between);
+    n++;
+  }
+  log?.add('split-roll-tables', 'roll tables split by a page break joined', n);
+  return lines.join('\n');
+}
+
+/** Text as the PDF-text search compares it: soft hyphens gone, plain quotes and dashes, single spaces. */
+const flatText = (t: string): string =>
+  t
+    .replace(/­/g, '')
+    .replace(/’/g, "'")
+    .replace(/[–−]/g, '-')
+    .replace(/\s+/g, ' ');
+/** A cell's words without markdown emphasis or HTML. */
+const plainCell = (c: string): string =>
+  flatText(c.replace(/<[^>]+>/g, '').replace(/[*_]/g, ''));
+
+/**
+ * Table cells marker cut short, completed from the PDF's text.
+ *
+ * marker cuts a long cell to the width of the markdown column ("The target
+ * takes 20d6 psychic damage on a failed save, or half as"). A cell that stops
+ * mid-sentence is found in the PDF text (its last 60 characters, found once)
+ * and extended up to where the next row's cell starts, or to the end of the
+ * sentence for the last row; a bare row number or a "Title (1d6)" heading
+ * always ends it. In a dN table, one missing row between two rows is
+ * recovered from the text between them.
+ */
+export function recoverTruncatedCells(
+  md: string,
+  pageText: string,
+  log?: RepairLog,
+  minLen = 25,
+  maxAdd = 700,
+): string {
+  const flat = flatText(pageText.replace(/￾/g, ''));
+  const lines = md.split('\n');
+  const details: string[] = [];
+  let cells = 0;
+  let rowsAdded = 0;
+  for (let i = 0; i < lines.length;) {
+    if (!isRow(lines[i])) {
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < lines.length && isRow(lines[i])) i++;
+    const block = lines.slice(start, i).map(rowCells);
+    const head = block[0];
+    const sep = block.length > 1 && isSeparator(block[1]) ? 1 : -1;
+    // Data rows: everything but the separator. The header row counts as a row too (marker often makes the first data row the header).
+    const rows = block.filter((_, k) => k !== sep);
+
+    // A dN table with one row missing between two rows.
+    if (/^d\d+$/.test(head[0])) {
+      const body = rows.slice(1);
+      const spans = body.map((r) => rollRange(r[0]));
+      if (spans.every(Boolean)) {
+        for (let k = 0; k < body.length - 1; k++) {
+          const [, hi] = spans[k]!;
+          const [lo] = spans[k + 1]!;
+          if (lo - hi !== 2) continue;
+          const missing = hi + 1;
+          const aKey = plainCell(body[k][body[k].length - 1]).slice(-40);
+          const bKey = plainCell(body[k + 1][body[k + 1].length - 1]).slice(
+            0,
+            30,
+          );
+          const p = flat.indexOf(aKey);
+          const q = p >= 0 ? flat.indexOf(bKey, p + 1) : -1;
+          if (p < 0 || !(q - p > 0 && q - p < 600)) continue;
+          let mid = flat.slice(p + aKey.length, q).trim();
+          mid = ` ${mid} `
+            .replace(new RegExp(`^\\s*${missing}\\s+|\\s+${lo}\\s*$`, 'g'), '')
+            .trim();
+          mid = mid
+            .replace(new RegExp(`(?:^|\\s)${missing}(?=\\s)`, 'g'), ' ')
+            .trim();
+          if (!mid || mid.length >= 400) continue;
+          const row = [
+            String(missing),
+            ...Array<string>(body[k].length - 2).fill(''),
+            mid,
+          ];
+          body.splice(k + 1, 0, row);
+          spans.splice(k + 1, 0, [missing, missing]);
+          rowsAdded++;
+          details.push(`row ${missing} recovered: "${mid.slice(0, 70)}"`);
+        }
+        rows.splice(1, rows.length - 1, ...body);
+      }
+    }
+
+    const ncol = Math.max(...rows.map((r) => r.length));
+    for (let ci = 0; ci < ncol; ci++) {
+      rows.forEach((r, ri) => {
+        const c = r[ci];
+        if (!c || c.length < minLen || /[.!?:)"”]\s*$/.test(c)) return;
+        const key = plainCell(c).slice(-60).trim();
+        const p = flat.indexOf(key);
+        if (p < 0 || flat.indexOf(key, p + 1) >= 0) return;
+        const after = flat.slice(p + key.length, p + key.length + maxAdd);
+        let next: string | null = null;
+        const below = rows[ri + 1]?.[ci];
+        if (below) {
+          const nk = plainCell(below).slice(0, 30);
+          const q = nk ? after.indexOf(nk) : -1;
+          if (q >= 0) {
+            next = after.slice(0, q);
+            if (/\s\d+(?:[-–]\d+)?\s*$/.test(next))
+              next = next.replace(/\s+\S{1,6}\s*$/, ''); // the next row's number
+          }
+        }
+        if (next == null) next = /^(.*?[.!?])(?:\s|$)/.exec(after)?.[1] ?? null;
+        if (next) {
+          const stop = /\s\d{1,3}\s|\s[A-Z][\w'’ ]{1,40} \((?:1)?d\d+\)/.exec(
+            ` ${next} `,
+          );
+          if (stop) next = ` ${next}`.slice(0, stop.index);
+        }
+        const add = next?.trim();
+        if (!add) return;
+        r[ci] = `${c.trimEnd()} ${add}`;
+        cells++;
+        if (details.length < 25)
+          details.push(`"…${c.slice(-30)}" + "${add.slice(0, 70)}"`);
+      });
+    }
+    if (!cells && !rowsAdded) continue;
+    const out = rows.map((r) => `| ${r.join(' | ')} |`);
+    if (sep >= 0) out.splice(1, 0, lines[start + 1]);
+    // Rewrite the block only where something changed, so untouched tables keep their spacing.
+    const before = lines.slice(start, i);
+    const changed =
+      out.length !== before.length ||
+      out.some(
+        (l, k) => rowCells(l).join('|') !== rowCells(before[k]).join('|'),
+      );
+    if (changed) {
+      lines.splice(start, i - start, ...out);
+      i = start + out.length;
+    }
+  }
+  log?.add(
+    'truncated-cells',
+    'table cells cut short completed from the PDF text',
+    cells,
+    details,
+  );
+  log?.add(
+    'missing-rows',
+    'roll table rows marker dropped recovered from the PDF text',
+    rowsAdded,
+  );
+  return lines.join('\n');
+}

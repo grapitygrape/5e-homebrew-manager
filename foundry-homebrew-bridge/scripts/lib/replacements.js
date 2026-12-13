@@ -17,6 +17,7 @@
  */
 
 import { normalizeName } from './match.js';
+import { neptuniumFlags } from './neptunium.js';
 import { sourceLabelMatches } from './sources.js';
 
 /** The Custom Label a Replace writes. */
@@ -53,19 +54,17 @@ export function sourceMatches(label, source) {
 /**
  * Read the source label off a raw document (`toObject()` or plain data).
  * @param {any} raw
- * @returns {{ book: string, custom: string, plutonium: string }}
+ * @returns {{ book: string, custom: string, neptunium: string }}
  */
 export function readSourceLabels(raw) {
-  const plutonium =
-    typeof raw?.flags?.plutonium?.source === 'string'
-      ? raw.flags.plutonium.source.trim()
-      : '';
+  const flagged = neptuniumFlags(raw)?.source;
+  const neptunium = typeof flagged === 'string' ? flagged.trim() : '';
   const src = raw?.system?.source;
-  if (typeof src === 'string') return { book: src, custom: '', plutonium };
+  if (typeof src === 'string') return { book: src, custom: '', neptunium };
   return {
     book: String(src?.book ?? ''),
     custom: String(src?.custom ?? ''),
-    plutonium,
+    neptunium,
   };
 }
 
@@ -76,7 +75,7 @@ export function readSourceLabels(raw) {
  * @returns {{ ruleId: string, state: 'original'|'replaced' } | null}
  */
 export function matchDocument(raw, byName) {
-  const { book, custom, plutonium } = readSourceLabels(raw);
+  const { book, custom, neptunium } = readSourceLabels(raw);
 
   // A stand-in a Replace already made: the label says what it replaced.
   if (custom.startsWith(REPLACES_PREFIX)) {
@@ -94,7 +93,7 @@ export function matchDocument(raw, byName) {
 
   const bucket = byName.get(normalizeName(raw?.name));
   if (!bucket) return null;
-  const labels = [plutonium, book.trim()].filter((s) => normalizeName(s));
+  const labels = [neptunium, book.trim()].filter((s) => normalizeName(s));
   const rule = bucket.find((r) =>
     labels.length === 0
       ? true
@@ -169,6 +168,11 @@ export function buildReplacementData(oldRaw, newRaw, rule, replacementUuid) {
     if (key in oldSystem && key in data.system) {
       data.system[key] = clone(oldSystem[key]);
     }
+  }
+  // A creature's innate or at-will spell carries its limit ("1/day") on the item. The limit belongs to the
+  // creature, not to the spell, so it follows the slot: without this a 1/day spell lands at will.
+  if (oldRaw.type === 'spell' && data.type === 'spell' && oldSystem.uses !== undefined) {
+    data.system.uses = clone(oldSystem.uses);
   }
 
   const oldTidy = oldRaw.flags?.[TIDY_ID] ?? {};

@@ -31,7 +31,7 @@ A book is split across the two arrays: every `book` entry should have a matching
       <code>name</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">The book's display title, e.g. <code>"Exploring Thornreach (2024)"</code>.</div>
+    <div class="prop-card-val">The book's display title, e.g. <code>"Atlas of the Thornreach (2024)"</code>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -165,11 +165,9 @@ A book is split across the two arrays: every `book` entry should have a matching
 
 ## Inline Tags
 
-| Tag                 | Example | Use                       |
-| ------------------- | ------- | ------------------------- |
-| `{@book name        | id}`    | `{@book Exploring Thornreach | ExploringThornreach24}` | Link to a whole book                                            |
-| `{@book displayText | id      | chapter                   | section}`            | `{@book Chapter 2                                               | ExploringThornreach24 | 2   | species of eberron}` | Deep-link into a book chapter/section |
-| `{@adventure name   | id}`    | `{@adventure Lost Mine    | LMoP}`               | Link to an adventure (the `adventure`/`adventureData` analogue) |
+- `{@book name|id}`: link to a whole book, e.g. `{@book Atlas of the Thornreach|AtlasThornreach24}`
+- `{@book displayText|id|chapter|section}`: deep-link into a chapter/section, e.g. `{@book Chapter 2|AtlasThornreach24|2|peoples of the thornreach}`
+- `{@adventure name|id}`: link to an adventure (the `adventure`/`adventureData` analogue), e.g. `{@adventure The Sunken Barrow|SBW}`
 
 ---
 
@@ -212,13 +210,13 @@ A larger setting book using an external cover, repeated-header indexing, and an 
 
 ```json
 {
-  "name": "Exploring Thornreach (2024)",
-  "id": "ExploringThornreach24",
-  "source": "ExploringThornreach24",
+  "name": "Atlas of the Thornreach (2024)",
+  "id": "AtlasThornreach24",
+  "source": "AtlasThornreach24",
   "group": "setting-alt",
   "cover": {
     "type": "external",
-    "url": "https://raw.githubusercontent.com/TheGiddyLimit/homebrew-img/refs/heads/main/img/ExploringThornreach24/cover.webp"
+    "url": "https://example.com/img/AtlasThornreach24/cover.webp"
   },
   "published": "2026-01-28",
   "author": "Jane Homebrewer",
@@ -228,7 +226,7 @@ A larger setting book using an external cover, repeated-header indexing, and an 
       "name": "Planes of Existence",
       "ordinal": { "type": "chapter", "identifier": 5 },
       "headers": [
-        "Eberron and Its Planes",
+        "The Thornreach and Its Planes",
         { "header": "Treasure", "index": 1 }
       ]
     },

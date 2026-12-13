@@ -31,7 +31,7 @@ An adventure is split across the two arrays: every `adventure` entry should have
       <code>name</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">The adventure's display title, e.g. <code>"Dungeons of Ashveil"</code>.</div>
+    <div class="prop-card-val">The adventure's display title, e.g. <code>"The Sunken Barrow"</code>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -218,9 +218,9 @@ No other keys are permitted — the adventure object is closed, so a typo is a v
 
 | Tag                                                  | Example                                                        | Use                                     |
 | ---------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------- |
-| `{@adventure name\|id}`                              | `{@adventure Lost Mine of Phandelver\|LMoP}`                   | Link to a whole adventure               |
+| `{@adventure name\|id}`                              | `{@adventure The Sunken Barrow\|SBW}`                          | Link to a whole adventure               |
 | `{@adventure displayText\|id\|chapter\|section}`     | `{@adventure Chapter 2\|LMoP\|2\|goblin arrows}`               | Deep-link into an adventure chapter     |
-| `{@book name\|id}`                                   | `{@book Exploring Thornreach\|ExploringThornreach24}`                | Link to a book (the `book` analogue)    |
+| `{@book name\|id}`                                   | `{@book My Little Sourcebook\|MLS}`                            | Link to a book (the `book` analogue)    |
 
 ---
 
@@ -254,7 +254,7 @@ No other keys are permitted — the adventure object is closed, so a typo is a v
 
 ```json
 {
-  "name": "Shadows over Bezantur",
+  "name": "Shadows over Greywater",
   "id": "SOB",
   "source": "SOB",
   "parentSource": "MyBrewAnthology",
@@ -262,7 +262,7 @@ No other keys are permitted — the adventure object is closed, so a typo is a v
   "group": "organized-play",
   "published": "2026-02-01",
   "revised": "2026-03-10",
-  "storyline": "Thay",
+  "storyline": "Greywater",
   "level": { "custom": "Tier 2 (levels 5–10)" },
   "cover": {
     "type": "external",
@@ -274,7 +274,7 @@ No other keys are permitted — the adventure object is closed, so a typo is a v
   "alId": "DDAL-SOB-02",
   "contents": [
     { "name": "Adventure Primer" },
-    { "name": "The Tharchion's Summons", "ordinal": { "type": "part", "identifier": 1 } }
+    { "name": "The Harbormaster's Summons", "ordinal": { "type": "part", "identifier": 1 } }
   ]
 }
 ```

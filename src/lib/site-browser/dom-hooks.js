@@ -1,4 +1,4 @@
-// 5etools DOM decoration & list-page hooks for the site browser window:
+// The site DOM decoration & list-page hooks for the site browser window:
 // pinned-list send/clear/add-to-list buttons and card send/add-to-list buttons.
 
 import { button, make } from './picker.js';

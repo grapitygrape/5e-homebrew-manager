@@ -2,7 +2,8 @@
 
 Overview of how 5e Homebrew Manager is structured across the Svelte 5 frontend,
 pure TypeScript engine, shared Rust core (`hm-core`), headless/desktop shells,
-and companion packages.
+and companion packages. What it's for, the DM side and the creator side, is
+at the top of the README; weigh changes against both.
 
 For the Foundry VTT SSE bridge design, see [`docs/FOUNDRY-BRIDGE.md`](./FOUNDRY-BRIDGE.md).
 
@@ -37,12 +38,14 @@ routes/ (Svelte 5 UI) -> lib/api/ (Tauri or HTTP) -> lib/services/ -> lib/data/ 
   coverage, content links, collisions, submission lint, generated enums),
   `merge/` (`_copy`/`_mod` copy-applier, merge pipeline), `format/` (display
   helpers, see below), `blocklist/`, `supersession/`,
-  `foundry/` (wire types, candidates, report, replacements), `deploy-modules/`,
+  `foundry/` (wire types, candidates, report, replacements), `export/`
+  (homebrew → other tools: format-agnostic readers in `read/`, the Foundry
+  dnd5e writer in `foundry/`; see FOUNDRY-EXPORT.md), `deploy-modules/`,
   and `item-prices.ts`. Relative imports keep their `.ts` extension so the
   engine runs directly under Node's type-stripping (`scripts/`) as well as Vite
   and Vitest.
 - **`src/lib/engine/json-renderer/`** — a synced copy of the JSON renderer,
-  which draws 5etools JSON as an HTML card, Obsidian or Discord Markdown, a
+  which draws homebrew JSON as an HTML card, Obsidian or Discord Markdown, a
   Discord embed and plain text, worded as upstream words it. Never edit it:
   change its source, then `npm run renderer:sync` (the path is in
   `package.json`). `SYNCED.json` records a hash of every file and
@@ -52,6 +55,15 @@ routes/ (Svelte 5 UI) -> lib/api/ (Tauri or HTTP) -> lib/services/ -> lib/data/ 
   card for gets that card, anything else its name and entries on the generic
   entries card. `components/preview/EntityPreview.svelte` and the Parser's
   `PreviewPane.svelte` show them.
+- **`src/lib/engine/convert/`** — book markdown (and its PDF) →
+  homebrew: the TS port of tools/conversion, spells and creatures so far. See
+  BOOK-CONVERSION.md.
+- **`src/lib/engine/markdown/`** — a synced copy of 5e-markdown's `src/`: the
+  markdown format DMM Notetaker and the converter share, the repairs for
+  marker's PDF exports, page and bookmark mapping, and the PDF reader
+  interface. Same rules as `json-renderer/`: change 5e-markdown, then
+  `npm run markdown:sync`; `npm run markdown:check` (in `verify`) fails on
+  hand edits.
 - **`src/lib/engine/format/`** — display helpers shared by the UI and
   exports, whichever renderer drew the card. A helper that follows the site's
   wording lives in the renderer and is re-exported here; one that's the
@@ -86,7 +98,7 @@ thin wrappers over it.
   `content/`, `.env`).
 - **`supported.rs` & `runtime.rs`** — resolves bundled resources across dev,
   portable, and Docker layouts and reads `customizer/upstream.json` as the single
-  source of truth for the supported 5etools version and compatibility status.
+  source of truth for the supported site version and compatibility status.
 - **`repos.rs` & `upstream.rs`** — git inspection, shallow-friendly checkout of
   the supported `5e` tag/commit, locking, and upstream update checks.
 - **`modules.rs` & `patch_runner.rs`** — loads and applies `deploy-modules/*/module.json`
@@ -111,20 +123,20 @@ thin wrappers over it.
 - **`deploy-modules/`** — declarative site customizations (`module.json` +
   scripts/CSS/HTML patches) toggled in _Customize Site_ and bundled into releases.
 - **`customizer/`** — tooling for maintaining the Reskin theme patch
-  (`upstream.patch`, `upstream.json`, `patch-deploy/`) against upstream 5etools
+  (`upstream.patch`, `upstream.json`, `patch-deploy/`) against the upstream site
   releases. `upstream.json` is also bundled as the app's supported-version manifest.
 - **`foundry-homebrew-bridge/`** — Foundry VTT companion module installed from
   _Settings_; its pure `scripts/lib/*.js` helpers are unit-tested directly by
   Vitest alongside the manager.
 - **`guides/`** — entity conversion guides and reference docs bundled into the
-  app and audited against the 5etools brew schemas by `npm run audit` and
+  app and audited against the brew schemas by `npm run audit` and
   `npm run guides:enums`.
 - **`scripts/`** — Node CLI utilities (`dev-web.ts`, `site-apply.ts`, `audit.ts`,
   `guide-enums.ts`, `upstream-check.ts`, `upstream-update.ts`, `release.ts`).
 
 ## 5. Key invariants
 
-- **Bring-your-own data:** No copyrighted 5etools data or user homebrew is
+- **Bring-your-own data:** No copyrighted site data or user homebrew is
   committed to the repo. All data folders (`5e/`, `homebrew/`, `data-sources/`)
   are gitignored and supplied by the user via `hbm-config.json`.
 - **Plain files on disk:** All settings, blocklists, replacement maps, price

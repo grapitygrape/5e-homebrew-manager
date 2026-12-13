@@ -110,10 +110,10 @@ describe('sorting', () => {
 
 describe('search and categories', () => {
   it('matches a source by abbreviation or title', () => {
-    const s = source('XGE', { full: "Xanathar's Guide" });
-    expect(sourceMatches(s, 'xge')).toBe(true);
-    expect(sourceMatches(s, 'xanathar')).toBe(true);
-    expect(sourceMatches(s, 'tasha')).toBe(false);
+    const s = source('TSG', { full: 'Tome of Strange Gadgets' });
+    expect(sourceMatches(s, 'tsg')).toBe(true);
+    expect(sourceMatches(s, 'gadgets')).toBe(true);
+    expect(sourceMatches(s, 'grimoire')).toBe(false);
   });
 
   it('tallies each type across sources, sorted by label', () => {

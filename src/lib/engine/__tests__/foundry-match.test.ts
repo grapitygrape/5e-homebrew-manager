@@ -24,11 +24,12 @@ import {
   readSourceIds,
   inspectDocument,
 } from '../../../../foundry-homebrew-bridge/scripts/lib/inspect.js';
+import { NEPTUNIUM_ID } from '../../../../foundry-homebrew-bridge/scripts/lib/neptunium.js';
 
 describe('normalizeName', () => {
   it('folds case, punctuation, and diacritics', () => {
-    expect(normalizeName("Zariel's  Flame-Tongue!")).toBe(
-      'zariels flame tongue',
+    expect(normalizeName("Wyrmeth's  Flame-Tongue!")).toBe(
+      'wyrmeths flame tongue',
     );
   });
 
@@ -52,12 +53,12 @@ describe('identityTokens', () => {
   });
 
   it('collapses a possessive onto its bare noun', () => {
-    expect(identityTokens("Zariel's Sword")).toEqual(['sword', 'zariel']);
-    expect(identityTokens('Sword of Zariel')).toEqual(['sword', 'zariel']);
+    expect(identityTokens("Wyrmeth's Sword")).toEqual(['sword', 'wyrmeth']);
+    expect(identityTokens('Sword of Wyrmeth')).toEqual(['sword', 'wyrmeth']);
   });
 
   it('leaves short words alone so "gas" does not become "ga"', () => {
-    expect(identityTokens('Gas Spore')).toEqual(['gas', 'spore']);
+    expect(identityTokens('Gas Lamp')).toEqual(['gas', 'lamp']);
   });
 });
 
@@ -111,10 +112,10 @@ describe('scoreNames', () => {
 
   it('catches word-order swaps via token overlap — the case Levenshtein misses', () => {
     // Levenshtein alone scores this pair around 0.4; the token pass rescues it.
-    expect(levenshteinRatio('sword of zariel', 'zariels sword')).toBeLessThan(
+    expect(levenshteinRatio('sword of wyrmeth', 'wyrmeths sword')).toBeLessThan(
       0.6,
     );
-    const s = score('Sword of Zariel', "Zariel's Sword");
+    const s = score('Sword of Wyrmeth', "Wyrmeth's Sword");
     expect(s?.kind).toBe('fuzzy');
     expect(s!.score).toBe(1);
   });
@@ -258,7 +259,7 @@ describe('readSourceIds', () => {
   it("collects Neptunium's exact id, the book, and custom without its page", () => {
     expect(
       readSourceIds({
-        flags: { plutonium: { source: 'TCE' } },
+        flags: { [NEPTUNIUM_ID]: { source: 'TCE' } },
         system: { source: { book: 'TCoE', custom: 'TCoE pg. 12', page: '12' } },
       }),
     ).toEqual(['TCE', 'TCoE']);
