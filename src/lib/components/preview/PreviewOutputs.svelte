@@ -6,7 +6,8 @@
   the chosen output and style are shared (state/preview-prefs.svelte.ts).
 
   The caller builds `rich` with the current style, so the switch takes
-  effect.
+  effect. An optional `note` (such as what a `_copy` object copies) sits on
+  the output's top edge, below the switches.
 -->
 <script lang="ts">
   // The JSON renderer's card look: shared first, then each type's own.
@@ -30,6 +31,7 @@
   import '../../engine/json-renderer/facility/facility.css';
   import '../../engine/json-renderer/deck/deck.css';
   import '../../engine/json-renderer/object/object.css';
+  import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { RichPreview } from '#lib/engine/preview.ts';
   import { copyRich, copyText } from '#lib/clipboard.ts';
@@ -41,7 +43,7 @@
   import Button from '#lib/ui/Button.svelte';
   import DiscordEmbedPreview from './DiscordEmbedPreview.svelte';
 
-  let { rich }: { rich: RichPreview } = $props();
+  let { rich, note }: { rich: RichPreview; note?: Snippet } = $props();
 
   const FORMATS: { id: PreviewFormat; label: string; copies: string }[] = [
     {
@@ -49,7 +51,7 @@
       label: 'Card',
       copies: 'the card, formatted, with plain text for plain editors',
     },
-    {
+    {/*  */
       id: 'markdown',
       label: 'Markdown',
       copies: 'Markdown for an Obsidian note',
@@ -123,7 +125,7 @@
       aria-label="Style"
       title="Upstream's two display styles: 2024 wording (its default) or 2014"
     >
-      {#each [['one', '2024'], ['classic', '2014']] as const as [id, label] (id)}
+      {#each [['one', '24'], ['classic', '14']] as const as [id, label] (id)}
         <button
           type="button"
           role="radio"
@@ -151,17 +153,22 @@
     </Button>
   </div>
 
-  {#if format === 'card'}
-    <div class="preview-outputs-card" {@attach openSiteLinks}>
-      {@html rich.html}
-    </div>
-  {:else if format === 'discord'}
-    <DiscordEmbedPreview embed={rich.embed} length={rich.embedLength} />
-  {:else}
-    <pre class="preview-outputs-source">{format === 'markdown'
-        ? rich.markdown
-        : rich.text}</pre>
-  {/if}
+  <div class="preview-outputs-body">
+    {#if note}
+      <div class="preview-outputs-note">{@render note()}</div>
+    {/if}
+    {#if format === 'card'}
+      <div class="preview-outputs-card" {@attach openSiteLinks}>
+        {@html rich.html}
+      </div>
+    {:else if format === 'discord'}
+      <DiscordEmbedPreview embed={rich.embed} length={rich.embedLength} />
+    {:else}
+      <pre class="preview-outputs-source">{format === 'markdown'
+          ? rich.markdown
+          : rich.text}</pre>
+    {/if}
+  </div>
 </div>
 
 <style>
@@ -218,6 +225,36 @@
     &:focus-visible {
       outline: 2px solid var(--gold);
       outline-offset: 1px;
+    }
+  }
+
+  /* ── Preview Outputs - Note ────────────────────────────────────────────── */
+  .preview-outputs-body {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .preview-outputs-note {
+    padding-block: 0.375rem 0.25rem;
+    padding-inline: 1rem;
+    border: 1px solid var(--border-strong);
+    border-block-end: none;
+    border-start-start-radius: 0.375rem;
+    border-start-end-radius: 0.375rem;
+    /* The card's own surface, so the note reads as its first line. */
+    background: var(--bg-app);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-style: italic;
+  }
+
+  /* The note and the output read as one box. */
+  .preview-outputs-body:has(> .preview-outputs-note) {
+    & .preview-outputs-card > :global(*),
+    & .preview-outputs-source {
+      border-start-start-radius: 0;
+      border-start-end-radius: 0;
     }
   }
 

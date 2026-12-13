@@ -106,7 +106,16 @@ export interface ParagraphBlock {
 
 export interface SectionBlock {
   kind: 'section';
-  variant: 'entries' | 'inset' | 'readaloud' | 'paper';
+  /** flowchart: flow blocks one under another, linked by arrows; flowBlock:
+   * one of them; homebrew: a homebrew notice around its text. */
+  variant:
+    | 'entries'
+    | 'inset'
+    | 'readaloud'
+    | 'paper'
+    | 'flowchart'
+    | 'flowBlock'
+    | 'homebrew';
   title?: Inline[];
   /** "heading": a title of its own. "inline": runs into the first paragraph. */
   titleStyle: 'heading' | 'inline';
