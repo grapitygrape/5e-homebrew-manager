@@ -1,0 +1,22 @@
+/* Generated copy, edits will be replaced. */
+/*
+ * src/reward/reward.css — what only a reward card prints, over the shared
+ * look in src/core/print/card.css (load that first): its type line and the
+ * notes under its text.
+ *
+ * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ */
+@layer rebuild {
+  :where(.reward-card) {
+    /* ── Reward - Header ─────────────────────────────────────────────────── */
+    .reward-type {
+      color: var(--_card-muted);
+      font-style: italic;
+    }
+
+    /* ── Reward - Notes ──────────────────────────────────────────────────── */
+    .reward-note {
+      color: var(--_card-muted);
+    }
+  }
+}

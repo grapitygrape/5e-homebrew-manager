@@ -36,7 +36,7 @@ index 24b0a882..851a4b19 100644
  			},
  		});
 diff --git a/js/bestiary.js b/js/bestiary.js
-index 5962a8d8..20fca2c9 100644
+index 5962a8d8..5ddaa79c 100644
 --- a/js/bestiary.js
 +++ b/js/bestiary.js
 @@ -8,6 +8,8 @@ import {EncounterBuilderRulesOne} from "./encounterbuilder/rules/encounterbuilde
@@ -268,6 +268,24 @@ index 5962a8d8..20fca2c9 100644
  		this._profDiceMode = await StorageUtil.pGetForPage("proficiencyDiceMode") || _BestiaryConsts.PROF_MODE_BONUS;
  
  		const hk = () => {
+@@ -725,6 +744,17 @@ class BestiaryPage extends ListPageMultiSource {
+ 				if (this._lastRender.entity !== mon) return;
+ 
+ 				const tabMetas = [
++					// Desktop opens on one card stacking every tab, as on the other list pages.
++					// Listed first so a saved "All" falls back to the stat block on mobile.
++					new Renderer.utils.TabButton({
++						label: "All",
++						fnChange: tabMetaStats.fnChange,
++						fnPopulate: () => {
++							tabMetaStats.fnPopulate();
++							return this._renderStats_pDoAppendFluffRows({ent: mon, hasFluffText, hasFluffImages});
++						},
++						isVisible: !JqueryUtil.isMobile(),
++					}),
+ 					tabMetaStats,
+ 					new Renderer.utils.TabButton({
+ 						label: "Info",
 diff --git a/js/bestiary/bestiary-encounterbuilder-ui.js b/js/bestiary/bestiary-encounterbuilder-ui.js
 index cd89c1fc..4c462a8e 100644
 --- a/js/bestiary/bestiary-encounterbuilder-ui.js
@@ -1990,7 +2008,7 @@ index a6e79587..10295e33 100644
  
  	static async _pOnLoad_pAddHashChangeListener () {
 diff --git a/js/listpage.js b/js/listpage.js
-index b54f0fa5..be5d3400 100644
+index b54f0fa5..e329ea5f 100644
 --- a/js/listpage.js
 +++ b/js/listpage.js
 @@ -176,7 +176,9 @@ class SublistManager {
@@ -2309,13 +2327,17 @@ index b54f0fa5..be5d3400 100644
  			tabMetaStats,
  			new Renderer.utils.TabButton({
  				label: "Info",
-@@ -2341,6 +2448,28 @@ class ListPage {
+@@ -2341,6 +2448,32 @@ class ListPage {
  		});
  	}
  
 +	async _renderStats_doBuildAllTab ({ent, hasFluffText, hasFluffImages}) {
 +		this._renderStats_doBuildStatsTab({ent});
++		await this._renderStats_pDoAppendFluffRows({ent, hasFluffText, hasFluffImages});
++	}
 +
++	// The All tab's images and info, under a stats card that's already built. The bestiary builds its own card.
++	async _renderStats_pDoAppendFluffRows ({ent, hasFluffText, hasFluffImages}) {
 +		// Rows go in before the fluff loads, so switching tabs meanwhile still detaches them with the rest.
 +		const tdImages = hasFluffImages ? veT`<td colspan="6"></td>` : null;
 +		const tdInfo = hasFluffText ? veT`<td colspan="6"></td>` : null;
@@ -2338,7 +2360,7 @@ index b54f0fa5..be5d3400 100644
  	_renderStats_doBuildFluffTab ({ent, isImageTab = false}) {
  		this._pgContent.vee.empty();
  
-@@ -2380,7 +2509,7 @@ class ListPage {
+@@ -2380,7 +2513,7 @@ class ListPage {
  		const btnOptions = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-stats__btn-stats-name" title="Other Options"><span class="glyphicon glyphicon-option-vertical"></span></button>`
  			.vee.onn("click", evt => ContextUtil.pOpenMenu(evt, menu));
  
@@ -2347,7 +2369,7 @@ index b54f0fa5..be5d3400 100644
  	}
  
  	/** @abstract */
-@@ -2511,7 +2640,7 @@ class ListPage {
+@@ -2511,7 +2644,7 @@ class ListPage {
  			veT`<div class="ve-flex-col">
  				<div class="ve-split-v-center ve-mb-2 ve-px-2 ve-mt-2">
  					<i class="ve-mr-2">Optionally resize <kbd title="(The width of)">&harr;</kbd> the window, then Copy or Save.</i>
@@ -2356,7 +2378,7 @@ index b54f0fa5..be5d3400 100644
  						${btnToggleDayTheme}
  						<div class="ve-btn-group ve-ml-2">
  							${btnCpy}
-@@ -2694,7 +2823,7 @@ class ListPageTokenDisplay {
+@@ -2694,7 +2827,7 @@ class ListPageTokenDisplay {
  		const btnRight = veT`<button class="ve-stats__btn-token-cycle ve-btn ve-btn-default ve-btn-xs"><span class="glyphicon glyphicon-chevron-right"></span></button>`
  			.vee.onn("click", evt => handleClick(evt, 1));
  

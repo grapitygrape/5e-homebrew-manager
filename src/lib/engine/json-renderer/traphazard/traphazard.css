@@ -1,0 +1,16 @@
+/* Generated copy, edits will be replaced. */
+/*
+ * src/traphazard/traphazard.css — what only a trap or hazard
+ * card prints, over the shared look in src/core/print/card.css (load that
+ * first): its type line.
+ *
+ * In @layer rebuild with the shared sheet, so any rule the host writes wins.
+ */
+@layer rebuild {
+  :where(.traphazard-card) {
+    /* ── Trap/hazard - Header ───────────────────────────────────────────── */
+    .traphazard-type {
+      color: var(--_card-muted);
+    }
+  }
+}

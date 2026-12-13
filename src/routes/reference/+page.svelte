@@ -3,7 +3,7 @@
   homebrew entity type (variants, bookData, monster, …), not just the markdown
   guides. The property table and required flags come from lib/api getTypeSchema
   (engine.buildTypeSchema). Validation and preview run purely client-side via
-  JsonValidatorPanel (engine.validateEntity + engine.translateEntity).
+  JsonValidatorPanel (engine.validateEntity + engine/preview).
 -->
 <script lang="ts">
   import type { PageProps } from './$types';

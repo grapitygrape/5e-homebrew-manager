@@ -102,16 +102,7 @@ export interface Entity {
   _homebrewFile?: string;
   /** Runtime annotation: true when produced by resolving a `_copy`. */
   _isCopy?: boolean;
-  /** Runtime annotation: rendered output attached by translate.ts. */
-  _display?: EntityDisplay;
   [key: string]: unknown;
-}
-
-/** Rendered output for an entity (HTML sheet + plain summary + flat props). */
-export interface EntityDisplay {
-  html: string;
-  textSummary: string;
-  properties: Record<string, unknown>;
 }
 
 /** 5etools `_copy` block — copy a base record and modify it. See guides/Spec_Copy.md. */
