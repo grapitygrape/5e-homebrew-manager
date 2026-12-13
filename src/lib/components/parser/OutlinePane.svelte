@@ -202,7 +202,7 @@
     </button>
     {#if iconsTab}
       <button
-        class="tab"
+        class="tab tab-icon"
         class:on={tab === 'icons'}
         role="tab"
         aria-selected={tab === 'icons'}
@@ -608,6 +608,10 @@
     color: var(--text-main);
     background: var(--panel-bg-top);
     box-shadow: var(--panel-lip);
+  }
+  /* An icon-only tab takes the row's height, which text or a count badge sets. */
+  .tab-icon {
+    align-self: stretch;
   }
   .tabs :global(.tab-count) {
     font-size: var(--text-xs);
