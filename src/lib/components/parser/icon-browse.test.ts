@@ -1,6 +1,6 @@
 /** Tests for browsing Foundry's icon index: one folder at a time, or by search. */
 import { describe, it, expect } from 'vitest';
-import { folderView, searchIcons } from './icon-browse.ts';
+import { folderView, parentFolder, searchIcons } from './icon-browse.ts';
 
 const ICONS = [
   'icons/svg/d20.svg',
@@ -35,5 +35,13 @@ describe('searchIcons', () => {
 
   it('stops at the limit', () => {
     expect(searchIcons(ICONS, 'icons', 2)).toHaveLength(2);
+  });
+});
+
+describe('parentFolder', () => {
+  it('goes up one level and stops at the icons folder', () => {
+    expect(parentFolder('icons/skills/melee')).toBe('icons/skills');
+    expect(parentFolder('icons/skills')).toBe('icons');
+    expect(parentFolder('icons')).toBeNull();
   });
 });
