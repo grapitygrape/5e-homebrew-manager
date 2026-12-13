@@ -36,3 +36,9 @@ export function searchIcons(
   }
   return out;
 }
+
+/** The folder one level up, or null at the top (`icons`). */
+export function parentFolder(folder: string): string | null {
+  const slash = folder.lastIndexOf('/');
+  return slash < 0 ? null : folder.slice(0, slash);
+}

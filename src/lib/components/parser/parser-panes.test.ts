@@ -23,7 +23,7 @@ import type {
   FoundryIconIndex,
   FoundryIcons,
 } from '#lib/state/foundry-icons.svelte.ts';
-import { actionTag, hasAction } from '#lib/__tests__/actions.ts';
+import { actionTag, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 
 function parsedController(): ParserController {
   const ctl = new ParserController({ file: 'Me; Brew.json', repo: '' });
@@ -423,6 +423,25 @@ describe('Foundry icon tab', () => {
       props: { ctl: withActivity(), index: found },
     }).body;
     expect(body).toContain('Put the cursor in an object');
+  });
+
+  it('lists the folders under an Up button that is off at the top', () => {
+    const ctl = withActivity();
+    ctl.activeKey = keyOf(ctl.parsed!.nodes[0]);
+    const index: FoundryIconIndex = {
+      configured: true,
+      root: 'r',
+      icons: ['icons/skills/melee/a.webp', 'icons/svg/d20.svg'],
+    };
+    const body = render(IconPickerPane, { props: { ctl, index } }).body;
+    expect(isDisabled(actionTag(body, 'icon-up'))).toBe(true);
+    // The button's own text, up to its closing tag, carries the label.
+    const up = body.slice(body.indexOf('data-action="icon-up"'));
+    expect(up.slice(0, up.indexOf('</button>'))).toContain('Back');
+    expect(body).toMatch(/<ul class="icon-folders[^"]*"/);
+    expect(
+      body.match(/<li[^>]*>\s*<button[^>]*data-action="icon-folder"/g),
+    ).toHaveLength(2);
   });
 
   it('names the folders it tried when the icons are missing', () => {
