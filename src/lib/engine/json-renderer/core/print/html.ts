@@ -127,6 +127,9 @@ const SECTION_CLASS = {
   inset: 'entry-section entry-inset',
   readaloud: 'entry-section entry-readaloud',
   paper: 'entry-section entry-paper',
+  flowchart: 'entry-flowchart',
+  flowBlock: 'entry-section entry-flow-block',
+  homebrew: 'entry-section entry-homebrew',
 } as const;
 
 function block(b: Block, opts: RenderOptions, level: number): string {
@@ -136,6 +139,13 @@ function block(b: Block, opts: RenderOptions, level: number): string {
 
     case 'section': {
       const cls = SECTION_CLASS[b.variant];
+      // A flowchart's blocks, an arrow between each two.
+      if (b.variant === 'flowchart')
+        return `<div class="${cls}">${b.children
+          .map((c) => htmlBlocks([c], opts, level))
+          .join(
+            '<div class="entry-flow-arrow" aria-hidden="true"></div>',
+          )}</div>`;
       if (b.titleStyle === 'inline' && b.title) {
         const lead = `<strong class="entry-title-inline">${htmlInline(b.title, opts)}</strong>`;
         return `<div class="${cls}">${leadIn(lead, b.children, opts, level)}</div>`;

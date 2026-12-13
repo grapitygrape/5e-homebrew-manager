@@ -5,7 +5,7 @@
   entries on the generic entries card.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { entityPreview, type Edition } from '#lib/engine/preview.ts';
   import { loadSiteLinks, siteLinks } from '#lib/state/site-links.svelte.ts';
   import {
@@ -21,6 +21,7 @@
     entity,
     edition,
     doc,
+    note,
   }: {
     /** The brew file's array key ("spell", "magicvariant", …). */
     type: string;
@@ -30,6 +31,8 @@
     /** The whole file, when there is one: classes take their features
      * from it, subraces their race. */
     doc?: Record<string, unknown>;
+    /** Shown on the output's top edge (PreviewOutputs). */
+    note?: Snippet;
   } = $props();
 
   const rich = $derived(
@@ -49,7 +52,7 @@
 </script>
 
 {#if rich}
-  <PreviewOutputs {rich} />
+  <PreviewOutputs {rich} {note} />
 {:else}
   <EmptyState>Nothing to preview.</EmptyState>
 {/if}

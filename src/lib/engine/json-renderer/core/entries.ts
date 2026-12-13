@@ -308,6 +308,68 @@ export function parseEntries(
       return parts.flatMap((e) => parseEntries(e, depth, ctx));
     }
 
+    case 'flowchart':
+      // Renderer._renderFlowchart: the blocks one under another.
+      return [
+        {
+          kind: 'section',
+          variant: 'flowchart',
+          titleStyle: 'heading',
+          children: (Array.isArray(node.blocks) ? node.blocks : []).flatMap(
+            (b) => parseEntries(b as Entry, depth, ctx),
+          ),
+        },
+      ];
+
+    case 'flowBlock': {
+      // Renderer._renderFlowBlock: a heading, then the parts at depth 2.
+      const name = displayName(node);
+      return [
+        {
+          kind: 'section',
+          variant: 'flowBlock',
+          titleStyle: 'heading',
+          ...(name ? { title: parseInline(name) } : {}),
+          children: parseEntries(node.entries as Entry[] | undefined, 2, ctx),
+        },
+      ];
+    }
+
+    case 'homebrew': {
+      // Renderer._renderHomebrew: the new text, or a note that the original
+      // was moved or deleted. Upstream's hover of the old text isn't shown.
+      const moved = typeof node.movedTo === 'string' ? node.movedTo : '';
+      const children = Array.isArray(node.entries)
+        ? parseEntries(node.entries as Entry[], depth, ctx)
+        : [
+            paragraph([
+              {
+                kind: 'em',
+                children: [
+                  text(
+                    moved
+                      ? `This content has been moved to ${moved}.`
+                      : 'This content has been deleted.',
+                  ),
+                ],
+              },
+            ]),
+          ];
+      return [
+        {
+          kind: 'section',
+          variant: 'homebrew',
+          titleStyle: 'heading',
+          children,
+        },
+      ];
+    }
+
+    // `code` (preformatted text) isn't shown: no data uses it (Jeff,
+    // 2026-12-12).
+    case 'code':
+      return [];
+
     default:
       return parseEntries(node.entries as Entry[] | undefined, 0, ctx);
   }
