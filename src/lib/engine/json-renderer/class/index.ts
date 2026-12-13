@@ -26,3 +26,4 @@ export {
   type MarkdownOptions,
 } from './markdown.ts';
 export { classToDiscordEmbed, subclassToDiscordEmbed } from './discord.ts';
+export * from './embed.ts';

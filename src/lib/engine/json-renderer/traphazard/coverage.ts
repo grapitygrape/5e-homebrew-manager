@@ -13,7 +13,8 @@ import type { TrapHazardView } from './view.ts';
 
 export type PropCoverage = { shown: keyof TrapHazardView } | { hidden: string };
 
-const FLUFF = "fluff (upstream's Info tab); not built yet";
+const FLUFF =
+  "fluff (upstream's Info tab): src/fluff finds it, printed beneath the record when asked";
 const FOUNDRY = 'Foundry export data';
 const SEARCH = "search data; upstream's page doesn't show it";
 const FILTER = "a filter on upstream's list; its page doesn't show it";

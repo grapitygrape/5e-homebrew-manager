@@ -15,7 +15,8 @@ import type { ConditionDiseaseView } from './view.ts';
 export type PropCoverage =
   { shown: keyof ConditionDiseaseView } | { hidden: string };
 
-const FLUFF = "fluff (upstream's Info tab); not built yet";
+const FLUFF =
+  "fluff (upstream's Info tab): src/fluff finds it, printed beneath the record when asked";
 const FOUNDRY = 'Foundry export data';
 const SEARCH = "search data; upstream's page doesn't show it";
 

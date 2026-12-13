@@ -20,6 +20,7 @@ import {
   type RenderOptions,
   type TableBlock,
 } from '../doc.ts';
+import { fluffBlocks, type Fluff } from '../fluff.ts';
 import { siteHref } from '../links.ts';
 import type { RecordDoc } from '../record.ts';
 import { isSiteSource } from '../sources.ts';
@@ -47,6 +48,9 @@ export interface DiscordOptions extends RenderOptions {
    * ("*Belt · Str. · Rarity*"). On by default (decision 5); false prints
    * the rows alone. */
   tableLabels?: boolean;
+  /** A record's fluff (src/core/fluff.ts), printed after its text, by the
+   * record: off unless given (decision 27). */
+  fluff?: (self: RefNode) => Fluff | null | undefined;
 }
 
 /** The `href` an embed links with: `href` as given, or with `linkToSite`,
@@ -191,11 +195,29 @@ export interface DiscordCard {
   onSite?: boolean;
 }
 
+/** The record's fluff text as description chunks, when asked for. */
+function fluffChunks(
+  card: DiscordCard,
+  fluffFor: DiscordOptions['fluff'],
+  o: MarkdownOptions,
+): string[] {
+  const fluff = card.self && fluffFor?.(card.self);
+  if (!fluff) return [];
+  const { entries } = fluffBlocks(card.title, fluff);
+  return entries.map((b) => mdBlocks([b], o, 3));
+}
+
 export function cardToDiscordEmbed(
   card: DiscordCard,
   opts: DiscordOptions = {},
 ): DiscordEmbed {
-  const { linkToSite: _l, siteBase: _b, tableLabels = true, ...rest } = opts;
+  const {
+    linkToSite: _l,
+    siteBase: _b,
+    tableLabels = true,
+    fluff: fluffFor,
+    ...rest
+  } = opts;
   const href = discordHref(opts);
   const o: MarkdownOptions = {
     ...rest,
@@ -276,6 +298,7 @@ export function cardToDiscordEmbed(
     foldedLines().join('\n'),
     ...body.map((b) => mdBlocks([b], o, 3)),
     card.note?.length ? mdInline(card.note, o) : '',
+    ...fluffChunks(card, fluffFor, o),
   ].filter(Boolean);
   const description = fitChunks(
     chunks,

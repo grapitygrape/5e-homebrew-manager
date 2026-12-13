@@ -20,7 +20,8 @@ const RESOLVER =
 const TOKEN =
   'token art (upstream shows it as an image beside the stat block); not built yet';
 const FOUNDRY = 'Foundry export data';
-const FLUFF = "fluff (upstream's Info tab); not built yet";
+const FLUFF =
+  "fluff (upstream's Info tab): src/fluff finds it, printed beneath the record when asked";
 const SCALING =
   'summon and CR scaling (upstream rescales the stat block on request); not built yet';
 

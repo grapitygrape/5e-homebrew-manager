@@ -26,6 +26,9 @@
   import '../../engine/json-renderer/reward/reward.css';
   import '../../engine/json-renderer/language/language.css';
   import '../../engine/json-renderer/table/table.css';
+  import '../../engine/json-renderer/recipe/recipe.css';
+  import '../../engine/json-renderer/facility/facility.css';
+  import '../../engine/json-renderer/deck/deck.css';
   import '../../engine/json-renderer/object/object.css';
   import type { Attachment } from 'svelte/attachments';
   import type { RichPreview } from '#lib/engine/preview.ts';
