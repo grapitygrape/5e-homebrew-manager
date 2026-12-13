@@ -1,6 +1,6 @@
 {
   "version": "0.1.0",
-  "commit": "3e3e11f-dirty",
+  "commit": "4294a39",
   "files": {
     "action/action.css": "d43aedca3a47c105",
     "action/coverage.ts": "4edc31bf59f20caa",
@@ -76,7 +76,7 @@
     "core/number.ts": "436412ccca105caa",
     "core/page-records.ts": "ad2652e504523735",
     "core/prerequisite.ts": "7aabf2198185c52d",
-    "core/print/card.css": "5e82c96dd914c5df",
+    "core/print/card.css": "7dbbb8e43e25138a",
     "core/print/discord.ts": "d579d765723734f7",
     "core/print/entries-card.ts": "9967c9f3b299d817",
     "core/print/fluff.ts": "54fab4ff6550e59e",
