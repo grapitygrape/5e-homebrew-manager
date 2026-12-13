@@ -1,8 +1,8 @@
 <!--
   RunLog - the live log of the current (or last) pipeline run, fed by the
-  "pipeline-event" stream through deploy-run. Each Deploy section that starts
+  "pipeline-event" stream through deploy-run. Each Deploy card that starts
   runs places one at its foot; only the one matching the run's `logPlace`
-  shows, so the output sits under the button that started it. Keeps the
+  shows, so the output sits in the card whose button started it. Keeps the
   newest line in view while a run streams in.
 -->
 <script lang="ts">
@@ -45,6 +45,8 @@
 <style>
   /* ── Output - Log Console ───────────────────────────────────────────────── */
   .log-console {
+    /* Spans a RowCard's text and button columns. */
+    grid-column: 1 / -1;
     block-size: 18rem;
     margin-block-start: var(--space-3);
     padding: var(--space-3);
