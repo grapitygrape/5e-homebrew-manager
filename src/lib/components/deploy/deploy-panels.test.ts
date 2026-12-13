@@ -132,10 +132,10 @@ describe('run output placement', () => {
     expect(logPlaceFor('prepare')).toBe('prepare');
     expect(logPlaceFor('full')).toBe('prepare');
     expect(logPlaceFor('publish')).toBe('publish');
-    expect(logPlaceFor('full', true)).toBe('options');
-    expect(logPlaceFor('local')).toBe('options');
-    expect(logPlaceFor('script:purge')).toBe('options');
-    expect(logPlaceFor('images:img')).toBe('images');
+    expect(logPlaceFor('full', true)).toBe('dry-run');
+    expect(logPlaceFor('local')).toBe('local');
+    expect(logPlaceFor('script:purge')).toBe('script:purge');
+    expect(logPlaceFor('images:img')).toBe('images:img');
   });
 
   it("shows a publish run's log in the Publish card, not under Prepare", () => {
@@ -149,6 +149,21 @@ describe('run output placement', () => {
     expect(render(PreparePanel, { props: { page } }).body).not.toContain(
       'Copied the site',
     );
+  });
+
+  it("shows Apply customizations' log inside its own card", () => {
+    deployRun.logs = [{ level: 'info', message: 'Exporting the package' } as never];
+    deployRun.logPlace = logPlaceFor('local');
+    const body = stripComments(
+      render(DeployScriptsPanel, { props: { page: new DeployPage() } }).body,
+    );
+    const card = body.indexOf('Apply customizations</h3>');
+    const nextCard = body.indexOf('class="row-card', card);
+    const log = body.indexOf('Exporting the package');
+    expect(log).toBeGreaterThan(card);
+    if (nextCard !== -1) expect(log).toBeLessThan(nextCard);
+    // Only the card that started the run shows it.
+    expect(body.indexOf('Exporting the package', log + 1)).toBe(-1);
   });
 });
 
