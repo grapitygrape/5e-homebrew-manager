@@ -8,6 +8,8 @@
   - Validate: Copy fixes, then ChecksPanel (homebrew repo checks, Submission)
     around the schema and link issues of every flagged object (click to jump
     to the spot in the editor).
+  - Foundry images (pencil; dev runs with a configured Foundry install only):
+    IconPickerPane.
   All document state lives in the ParserController; the tab, filter and which
   rows have their issues expanded are this pane's own. Preview opens first.
   When the page is scrolled down so the panes fill the window (`fillsWindow`),
@@ -37,21 +39,48 @@
   import IssueItem from './IssueItem.svelte';
   import PreviewPane from './PreviewPane.svelte';
   import ObjectPreviewPane from './ObjectPreviewPane.svelte';
+  import IconPickerPane from './IconPickerPane.svelte';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
+  import {
+    foundryIcons,
+    showIconsTab,
+    type FoundryIcons,
+  } from '#lib/state/foundry-icons.svelte.ts';
 
   let {
     ctl,
     tab: picked = $bindable('preview'),
     fillsWindow = false,
     oncollapse,
+    devTools = import.meta.env.DEV,
+    icons = foundryIcons,
   }: {
     ctl: ParserController;
-    tab?: 'nav' | 'preview' | 'validate';
+    tab?: 'nav' | 'preview' | 'validate' | 'icons';
     fillsWindow?: boolean;
     oncollapse?: () => void;
+    /** Show dev-only tabs; tests set it. */
+    devTools?: boolean;
+    icons?: FoundryIcons;
   } = $props();
 
+  // The icon index only exists on the dev server.
+  $effect(() => {
+    if (devTools && foundryEnabled.on) void icons.load();
+  });
+  const iconsTab = $derived(
+    !ctl.isEntry && showIconsTab(devTools, foundryEnabled.on, icons.index),
+  );
+
   // A bare entry has no separate Preview tab: its first tab is the preview.
-  const tab = $derived(ctl.isEntry && picked === 'preview' ? 'nav' : picked);
+  // A hidden icons tab falls back to Preview.
+  const tab = $derived(
+    picked === 'icons' && !iconsTab
+      ? 'preview'
+      : ctl.isEntry && picked === 'preview'
+        ? 'nav'
+        : picked,
+  );
   let filter = $state('');
   let expanded = $state(new Set<string>());
   let collapsed = $state(new Set<string>());
@@ -171,6 +200,20 @@
           class="tab-count">{ctl.totalErrors + ctl.totalWarnings}</Badge
         >{/if}
     </button>
+    {#if iconsTab}
+      <button
+        class="tab"
+        class:on={tab === 'icons'}
+        role="tab"
+        aria-selected={tab === 'icons'}
+        data-action="icons-tab"
+        aria-label="Foundry images"
+        title="Pick Foundry images for the object under the cursor (dev builds only)"
+        onclick={() => (picked = 'icons')}
+      >
+        <i class="fa-sharp-duotone fa-regular fa-pencil" aria-hidden="true"></i>
+      </button>
+    {/if}
     {#if fillsWindow && oncollapse}
       <button
         class="tabs-collapse"
@@ -244,6 +287,8 @@
         </EmptyState>
       {:else if tab === 'preview'}
         <ObjectPreviewPane {ctl} />
+      {:else if tab === 'icons' && icons.index}
+        <IconPickerPane {ctl} index={icons.index} />
       {:else if tab === 'validate'}
         <ChecksPanel raw={ctl.docText} file={ctl.fileParam || ctl.repoFile}>
           {@render objectIssues()}
