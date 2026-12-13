@@ -1,15 +1,25 @@
 # 5e Homebrew Manager
 
-A self-hosted Docker app (and Windows desktop app) for managing, validating, customizing, and hosting your own 5e rules reference site with the content you own, homebrew, integrate it all with Foundry VTT.
+A self-hosted Docker app and portable Windows app for managing, validating, customizing, and hosting your own 5e rules reference site to share your content and homebrew with your table. Optionally, you can integrate it all with Foundry VTT.
+
+The primary goals of this tool are to:
+1. Make it easy for DMs to share content with their players
+2. Make it easy for DMs to make sure content in Foundry VTT is up-to-date
+3. Make it easy for content creators to export their work across formats (markdown, JSON, Foundry VTT), and keep it up to date, with minimal maintenance and overhead so that they can focus on making new stuff rather than data entry.
+
+So far, the tool helps with #1 and #2, and is working its way toward #3.
 
 It helps you:
 
-- Choose which content the site shows so that you can more easily limit the site to your content
-- Write and validate homebrew JSON against the official schemas
-- Point official entries at homebrew replacements
-- Manage shop lists and custom item pricing
-- Customize the site, preview changes safely, and publish to a built-in live server
-- Publish homebrew to Foundry VTT and check your homebrew against a live Foundry world
+- Convert your content to a shareable format easily
+- Validate your content with error checking and schema formatting
+- Preview your content before publishing
+- Pick content you own more easily
+- Apply custom item pricing across all your content
+- Manage shop, spell, and item lists, and send them directly to documents in Foundry (e.g. for Item Piles integration)
+- Override content with your table's replacements, and enforce it in Foundry
+- Run the site locally on your machine
+- Publish your content to any number of Foundry installs, helpful if you're a module developer
 
 ---
 
