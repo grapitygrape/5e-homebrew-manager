@@ -43,6 +43,9 @@ export interface PageRecordOptions {
   onMissing: 'throw' | 'keep';
   /** Notes `_copy` bases kept missing (src/core/audit.ts). */
   audit?: Audit;
+  /** Skip `_versions` and the one-per-name-and-source pass: records
+   * known by more than name and source (cards: their set too). */
+  noVersions?: boolean;
 }
 
 /** Copies of `raw` tagged with `prop`, `_copy` applied (the base found in
@@ -51,17 +54,17 @@ export interface PageRecordOptions {
 export function resolvePageRecords(
   raw: Rec[],
   prop: string,
-  { fallback, onMissing, audit }: PageRecordOptions,
+  { fallback, onMissing, audit, noVersions }: PageRecordOptions,
 ): PageRecord[] {
   const list = raw.map((rec) => ({ ...rec, __prop: prop }));
   const own = copyFinder<Rec>({ [prop]: list });
   const find: CopyFinder<Rec> = (n, s, p, m) =>
     own(n, s, p, m) ?? fallback?.(n, s, p, m);
   const opts = { prop, onMissing, audit };
-  return addVersions(
-    list.map((rec) => deepCopy(resolveCopy(rec, find, opts)) as PageRecord),
-    opts,
+  const out = list.map(
+    (rec) => deepCopy(resolveCopy(rec, find, opts)) as PageRecord,
   );
+  return noVersions ? out : addVersions(out, opts);
 }
 
 /** Each record followed by its versions, one record per name and source

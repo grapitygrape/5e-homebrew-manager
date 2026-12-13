@@ -40,6 +40,10 @@ export interface EntryContext {
    * prerequisite's "5th level" or "Level 5+"). Default "one", upstream's
    * default style. */
   style?: 'classic' | 'one';
+  /** Leave out the source and page a heading cites, as upstream's
+   * renderer does with setPartPageExpandCollapseDisabled (a deck's card
+   * text). Insets still cite theirs. */
+  noHeadingCite?: boolean;
 }
 
 export function parseEntries(
@@ -122,7 +126,8 @@ export function parseEntries(
       };
       if (name) section.title = inline ? inlineTitle(name) : parseInline(name);
       // An inset always shows its source; other parts only in a heading.
-      const cited = variant !== 'entries' || (!!name && !inline);
+      const cited =
+        variant !== 'entries' || (!!name && !inline && !ctx.noHeadingCite);
       const cite = cited ? citeOf(node) : undefined;
       if (cite) section.cite = cite;
       return [section];
