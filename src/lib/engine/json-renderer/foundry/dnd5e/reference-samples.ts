@@ -481,6 +481,19 @@ export const SAMPLE_FEATS = [
     entries: ['You know every ship that comes and goes.'],
   },
   {
+    name: 'Deep Sight',
+    source: SOURCE,
+    page: 9,
+    category: 'G',
+    additionalSpells: [
+      { innate: { _: { daily: { '1': ['breaking swell|samplebook'] } } } },
+    ],
+    entries: [
+      'You have {@sense Darkvision|XPHB} with a range of 60 feet.',
+      'You can cast {@spell Breaking Swell|SampleBook} once without expending a spell slot, and you regain the ability to cast it in that way when you finish a {@variantrule Long Rest|XPHB}.',
+    ],
+  },
+  {
     name: 'Reef Fighting',
     source: SOURCE,
     page: 9,
@@ -569,6 +582,43 @@ export const SAMPLE_RACES = [
         type: 'entries',
         name: 'Tidal Lungs',
         entries: ['You can breathe air and water.'],
+      },
+      {
+        type: 'entries',
+        name: 'Brine Spray',
+        entries: [
+          'As a {@variantrule Bonus Action|XPHB}, you spray brine in a 15-foot {@variantrule Cone [Area of Effect]|XPHB|Cone}. Each creature there must make a Dexterity saving throw ({@dc 8} plus your Constitution modifier and {@variantrule Proficiency|XPHB|Proficiency Bonus}). On a failed save, a creature takes {@damage 1d6} Cold damage, or half as much damage on a successful one. You can use this trait a number of times equal to your {@variantrule Proficiency|XPHB|Proficiency Bonus}, and you regain all expended uses when you finish a {@variantrule Long Rest|XPHB}.',
+        ],
+      },
+      {
+        type: 'entries',
+        name: 'Sea Lineage',
+        entries: ['You come from one of the sea lineages.'],
+      },
+    ],
+    _versions: [
+      {
+        name: 'Merrow-kin; Kelp Lineage',
+        source: SOURCE,
+        darkvision: 120,
+        _mod: {
+          entries: {
+            mode: 'replaceArr',
+            replace: 'Sea Lineage',
+            items: {
+              type: 'entries',
+              name: 'Sea Lineage (Kelp)',
+              entries: [
+                "Starting at character level 3, you can change your size to Large as a {@variantrule Bonus Action|XPHB}. For that duration, your {@variantrule Speed|XPHB} increases by 10 feet. Once you use this trait, you can't use it again until you finish a {@variantrule Long Rest|XPHB}.",
+              ],
+            },
+          },
+        },
+        additionalSpells: [
+          {
+            innate: { '3': { daily: { '1': ['breaking swell|samplebook'] } } },
+          },
+        ],
       },
     ],
   },

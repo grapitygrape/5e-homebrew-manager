@@ -52,6 +52,8 @@ import {
 } from './advancement.ts';
 import { startingEquipment } from './equipment.ts';
 import { featId } from './feat.ts';
+import { readFeatureText, withoutCastingUses } from '../read/feature-text.ts';
+import { featureData } from './feature-activities.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import { findInCompendium } from './links.ts';
 import { FLAG_SCOPE } from './spell.ts';
@@ -109,6 +111,11 @@ function featureDocument(
   ctx: FoundryExportContext,
 ): ExportedDocument {
   const id = stableId(`background:${r.source}:${r.name}:feature:${f.name}`);
+  const does = featureData(
+    id,
+    f.name,
+    withoutCastingUses(readFeatureText(f.entries)),
+  );
   return {
     name: f.name,
     notes: [],
@@ -130,12 +137,12 @@ function featureDocument(
         prerequisites: { level: null, repeatable: false },
         requirements: r.name,
         properties: [],
-        uses: { max: '', spent: 0, recovery: [] },
-        activities: {},
+        uses: does.uses,
+        activities: does.activities,
         advancement: {},
         identifier: slug(f.name),
       },
-      effects: [],
+      effects: does.effects,
       flags: {
         [FLAG_SCOPE]: {
           source: r.source,

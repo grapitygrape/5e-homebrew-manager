@@ -666,7 +666,12 @@ const effectsKey = (d: Raw): string =>
   ((d.effects as Raw[]) ?? [])
     .flatMap((e) => {
       const changes = (o(e.system).changes ?? e.changes ?? []) as Raw[];
-      return changes.map((c) => `${norm(c.key)}=${norm(c.value)}`);
+      // dnd5e 6 nests senses and speeds ("senses.ranges.darkvision");
+      // older documents don't. "+2" and 2 are the same change.
+      return changes.map(
+        (c) =>
+          `${norm(c.key).replace('.senses.ranges.', '.senses.').replace('.movement.speeds.', '.movement.')}=${norm(c.value).replace(/^\+/, '')}`,
+      );
     })
     .sort()
     .join(',');
@@ -802,7 +807,8 @@ const raceSense = (s: Raw, sense: string): string => {
 /**
  * Species against a reference compendium, paired by name: size, speeds,
  * senses, creature type, ability scores, proficiencies, and the traits it
- * grants by name (each side's own trait documents).
+ * grants by name (each side's own trait documents); and each trait as a
+ * feat (`compareFeat`: its uses, activities and effects).
  */
 export function compareRaces(ours: Raw[], reference: Raw[]): CompareReport {
   const ourNames = namesById(ours);
@@ -826,11 +832,16 @@ export function compareRaces(ours: Raw[], reference: Raw[]): CompareReport {
   // The site names a subrace "Dwarf (Hill)"; dnd5e's 2014 compendium "Hill Dwarf".
   const pairKey = (d: Raw) =>
     key(d).replace(/^([^(;]+?) \(([^);]+)\)$/, '$2 $1');
+  // Species and their traits (feats of type "race"), each its own way.
+  const kept = (d: Raw) =>
+    d.type === 'race' ||
+    (d.type === 'feat' && o(o(d.system).type).value === 'race');
   return compareAll(
-    ours.filter((d) => d.type === 'race'),
-    reference.filter((d) => d.type === 'race'),
+    ours.filter(kept),
+    reference.filter(kept),
     pairKey,
     (a, b) => {
+      if (a.type !== 'race' || b.type !== 'race') return compareFeat(a, b);
       const out = compareFields(a, b, {
         ...Object.fromEntries(
           Object.entries(fields).map(([k, f]) => [k, (_: Raw, s: Raw) => f(s)]),

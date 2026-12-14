@@ -150,6 +150,33 @@ export function abilityImprovement(
   );
 }
 
+/**
+ * A choice of items from a pool: a species' lineage ("Choose Lineage"),
+ * restricted to feats of one type and subtype.
+ */
+export function itemChoice(
+  ownerId: string,
+  name: string,
+  uuids: string[],
+  restriction: { type: string; subtype: string },
+): AdvancementData {
+  return base(
+    advId(ownerId, 'choice', 0),
+    'ItemChoice',
+    {
+      allowDrops: true,
+      choices: { '0': { count: 1, replacement: false } },
+      pool: uuids.map((uuid) => ({ uuid })),
+      restriction: { list: [], ...restriction },
+      sorting: 'a',
+      spell: null,
+      type: 'feat',
+    },
+    { added: {}, replaced: {} },
+    { level: 0, name },
+  );
+}
+
 export function subclass(
   ownerId: string,
   level: number,

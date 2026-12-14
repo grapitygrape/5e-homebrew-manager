@@ -11,9 +11,12 @@
  *   feat is read (`readFeat`, with the class level as the level) and writes
  *   them with the feat writer's `featDocument`.
  *
- * NOT YET
- *   What a feature spends (`consumes`: a superiority die, sorcery points)
- *   and its activities and spells: noted.
+ * WHAT IT DOES
+ *   As a feat's (`featDocument`): uses, an activity and a lasting effect
+ *   from its text. One that spends a class's resource (`consumes`: a
+ *   superiority die, sorcery points) gets an activity at least, and a note
+ *   to point it at the item holding them. Its spells are cast activities,
+ *   as a feat's.
  *
  * REUSE NOTES
  *   - Pure.
@@ -21,6 +24,7 @@
 import type { Entity } from '../entity.ts';
 import { readFeat } from '../read/feat.ts';
 import { featDocument } from './feat.ts';
+import { utilityActivity } from './activities.ts';
 import { stableId } from './ids.ts';
 import type { ExportedDocument, FoundryExportContext } from './types.ts';
 
@@ -48,24 +52,42 @@ export function optionalFeatureToFoundry(
     classLevel: true,
   });
   const notes = [...r.notes];
+  // dnd5e's 2014 compendium leads the line with the class and its level
+  // ("Warlock 2, …").
+  if (ctx.rules === '2014' && r.levelClass && r.level != null)
+    r.requirements = [`${r.levelClass} ${r.level}`, r.requirements]
+      .filter(Boolean)
+      .join(', ');
   const types = Array.isArray(rec.featureType)
     ? rec.featureType.map(String)
     : [];
   const subtype = types.map((t) => SUBTYPES[t]).find(Boolean) ?? '';
   if (!subtype && types.length)
     notes.push(`feature type "${types.join(', ')}" has no dnd5e subtype`);
-  const consumes = rec.consumes as { name?: string } | undefined;
-  if (consumes?.name)
-    notes.push(`spends ${consumes.name}, which isn't exported yet`);
-  return featDocument(
+  const id = stableId(`optionalfeature:${r.source}:${r.name}`);
+  const doc = featDocument(
     rec,
     r,
     ctx,
-    {
-      id: stableId(`optionalfeature:${r.source}:${r.name}`),
-      type: { value: 'class', subtype },
-      exporter: 'optionalfeature@1',
-    },
+    { id, type: { value: 'class', subtype }, exporter: 'optionalfeature@1' },
     notes,
   );
+  // What it spends is another item's (a class's Sorcery Points): it gets an
+  // activity to use, and the player points it at that item.
+  const consumes = rec.consumes as
+    { name?: string; amount?: number } | undefined;
+  if (consumes?.name) {
+    notes.push(
+      `spends ${consumes.amount ?? 1} ${consumes.name}: point its activity at the item that holds them`,
+    );
+    const system = doc.data.system as Record<string, unknown>;
+    if (!Object.keys(system.activities as object).length) {
+      const use = utilityActivity(0, {
+        ownerId: id,
+        activation: { type: '', value: null },
+      });
+      system.activities = { [use._id]: use };
+    }
+  }
+  return doc;
 }

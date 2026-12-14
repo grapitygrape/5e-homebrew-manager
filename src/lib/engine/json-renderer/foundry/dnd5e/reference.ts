@@ -437,6 +437,42 @@ const STARTING_EQUIPMENT: FoundryField[] = [
   },
 ];
 
+/** What a character feature does: its uses and activities, from its text. */
+const FEATURE_USE: FoundryField[] = [
+  {
+    path: 'system.uses.max',
+    type: 'string',
+    description:
+      'Its uses, from its text: "1" ("once … until you finish a Long Rest"), "@prof" (Proficiency Bonus times), "max(1, @abilities.cha.mod)"; empty when it has none.',
+    from: 'entries',
+  },
+  { path: 'system.uses.spent', type: 'number', description: '0.' },
+  {
+    path: 'system.uses.recovery',
+    type: 'array',
+    description: 'What restores them; empty when it has no uses.',
+  },
+  {
+    path: 'system.uses.recovery[].period',
+    type: '"lr" | "sr" | "initiative"',
+    description: 'A Long Rest, a Short (or Long) Rest, or rolling Initiative.',
+    from: 'entries',
+  },
+  {
+    path: 'system.uses.recovery[].type',
+    type: 'string',
+    description: '"recoverAll".',
+  },
+  {
+    path: 'system.activities',
+    type: 'object',
+    description:
+      'What it does when used, read from its text (a save, damage, healing, or a use) and its spells (a cast activity each); empty when it is passive. What it changes while you have it is an effect.',
+    from: 'entries, additionalSpells',
+  },
+  ACTIVITIES,
+];
+
 const ITEM_PHYSICAL: FoundryField[] = [
   {
     path: 'system.quantity',
@@ -1255,8 +1291,44 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       },
       {
         path: 'configuration.spell',
-        type: 'null',
-        description: 'null: no spells.',
+        type: 'object | null',
+        description:
+          "null for features and feats; how granted spells are cast for a species' lineage (its `additionalSpells`).",
+      },
+      {
+        path: 'configuration.spell.ability',
+        type: 'string[]',
+        description:
+          'The spellcasting ability, or the abilities to choose from.',
+        from: 'additionalSpells[].ability',
+      },
+      {
+        path: 'configuration.spell.uses.max',
+        type: 'string',
+        description:
+          'Casts without a slot: "1" (once a day), "@prof"; empty at will.',
+        from: 'additionalSpells[].innate (daily, rest)',
+      },
+      {
+        path: 'configuration.spell.uses.per',
+        type: '"lr" | "sr" | ""',
+        description: 'What restores them: a Long or a Short Rest.',
+        from: 'additionalSpells[].innate (daily, rest)',
+      },
+      {
+        path: 'configuration.spell.uses.requireSlot',
+        type: 'boolean',
+        description: 'false.',
+      },
+      {
+        path: 'configuration.spell.prepared',
+        type: 'number',
+        description: '2: always prepared.',
+      },
+      {
+        path: 'configuration.spell.method',
+        type: 'string',
+        description: '"spell".',
       },
       { path: 'configuration.sorting', type: 'string', description: '"m".' },
       {
@@ -1455,6 +1527,69 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'value',
         type: 'object',
         description: 'Empty: filled when it is added.',
+      },
+    ],
+  },
+  {
+    id: 'advancement:ItemChoice',
+    label: 'Item choice',
+    group: 'Advancement',
+    document: 'Advancement',
+    foundryType: 'ItemChoice',
+    brewKeys: ['race'],
+    summary:
+      'A choice of one item from a pool: a species\' lineage ("Choose Elven Lineage"), from its versions on the site.',
+    maps: { 'configuration.choices': '<level>' },
+    fields: [
+      ...ADVANCEMENT_COMMON,
+      {
+        path: 'configuration.allowDrops',
+        type: 'boolean',
+        description: 'true.',
+      },
+      {
+        path: 'configuration.choices.<level>.count',
+        type: 'number',
+        description: '1: one lineage.',
+      },
+      {
+        path: 'configuration.choices.<level>.replacement',
+        type: 'boolean',
+        description: 'false.',
+      },
+      {
+        path: 'configuration.pool[].uuid',
+        type: 'string',
+        description: 'A lineage in the same compendium.',
+        from: '_versions',
+      },
+      {
+        path: 'configuration.restriction.type',
+        type: 'string',
+        description: '"race".',
+      },
+      {
+        path: 'configuration.restriction.subtype',
+        type: 'string',
+        description: '"lineage".',
+      },
+      {
+        path: 'configuration.restriction.list',
+        type: 'string[]',
+        description: 'Empty.',
+      },
+      { path: 'configuration.sorting', type: 'string', description: '"a".' },
+      { path: 'configuration.spell', type: 'null', description: 'null.' },
+      { path: 'configuration.type', type: 'string', description: '"feat".' },
+      {
+        path: 'value.added',
+        type: 'object',
+        description: 'Empty: filled when chosen.',
+      },
+      {
+        path: 'value.replaced',
+        type: 'object',
+        description: 'Empty: filled when chosen.',
       },
     ],
   },
@@ -1755,15 +1890,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         from: 'prerequisite',
       },
       { path: 'system.properties', type: 'string[]', description: 'Empty.' },
-      { path: 'system.uses.max', type: 'string', description: 'Empty.' },
-      { path: 'system.uses.spent', type: 'number', description: '0.' },
-      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
-      {
-        path: 'system.activities',
-        type: 'object',
-        description:
-          "Empty: a feat's activities aren't read from its text yet.",
-      },
+      ...FEATURE_USE,
       {
         path: 'system.advancement',
         type: 'object',
@@ -1818,15 +1945,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         from: 'prerequisite',
       },
       { path: 'system.properties', type: 'string[]', description: 'Empty.' },
-      { path: 'system.uses.max', type: 'string', description: 'Empty.' },
-      { path: 'system.uses.spent', type: 'number', description: '0.' },
-      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
-      {
-        path: 'system.activities',
-        type: 'object',
-        description:
-          "Empty: a feat's activities aren't read from its text yet.",
-      },
+      ...FEATURE_USE,
       {
         path: 'system.advancement',
         type: 'object',
@@ -1916,7 +2035,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     foundryType: 'feat',
     brewKeys: ['race'],
     summary:
-      'One of a species\' traits ("Stonecunning"), a feat of type "race" its species grants. Every named entry is one, except the ones the species\' fields carry or that only describe (Age, Size, Speed, Languages, and Darkvision when the species gives its range).',
+      'One of a species\' traits ("Stonecunning"), a feat of type "race" its species grants. Every named entry is one, except the ones the species\' fields carry or that only describe (Age, Size, Speed, Languages, and Darkvision when the species gives its range). A lineage (subtype "lineage") is written the same way from a version on the site: what it changes, its spells granted, its species needed.',
     fields: itemFields([
       {
         path: 'system.description.value',
@@ -1943,21 +2062,26 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         description: 'false.',
       },
       {
+        path: 'system.prerequisites.items',
+        type: 'string[]',
+        description: 'A lineage\'s species ("race:elf"); left out on a trait.',
+        from: '_versions',
+      },
+      {
         path: 'system.requirements',
         type: 'string',
         description: "The species' name.",
         from: 'name',
       },
       { path: 'system.properties', type: 'string[]', description: 'Empty.' },
-      { path: 'system.uses.max', type: 'string', description: 'Empty.' },
-      { path: 'system.uses.spent', type: 'number', description: '0.' },
-      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
+      ...FEATURE_USE,
       {
-        path: 'system.activities',
+        path: 'system.advancement',
         type: 'object',
-        description: "Empty: a trait's activities aren't read yet.",
+        description:
+          'Empty, or (2024) the proficiencies and resistances it gives, and the choice of lineage on the trait the lineages change.',
       },
-      { path: 'system.advancement', type: 'object', description: 'Empty.' },
+      ADVANCEMENT,
     ]),
   },
   {
@@ -2011,10 +2135,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         from: 'name',
       },
       { path: 'system.properties', type: 'string[]', description: 'Empty.' },
-      { path: 'system.uses.max', type: 'string', description: 'Empty.' },
-      { path: 'system.uses.spent', type: 'number', description: '0.' },
-      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
-      { path: 'system.activities', type: 'object', description: 'Empty.' },
+      ...FEATURE_USE,
       { path: 'system.advancement', type: 'object', description: 'Empty.' },
     ]),
   },

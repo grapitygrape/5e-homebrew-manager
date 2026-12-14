@@ -55,6 +55,8 @@ export interface FeatReading {
   features: string[];
   /** Optional features it needs ("Thirsting Blade"), by name. */
   optionalFeatures: string[];
+  /** The class whose level `level` is, when it's a class level ("Warlock"). */
+  levelClass?: string;
   /** Every other prerequisite, in the renderer's words. */
   requirements: string;
   repeatable: boolean;
@@ -79,7 +81,7 @@ function readPrerequisites(
   notes: string[],
 ): Pick<
   FeatReading,
-  'level' | 'features' | 'optionalFeatures' | 'requirements'
+  'level' | 'levelClass' | 'features' | 'optionalFeatures' | 'requirements'
 > {
   const list = (
     Array.isArray(rec.prerequisite) ? rec.prerequisite : []
@@ -91,6 +93,12 @@ function readPrerequisites(
       : classLevel && typeof (lv as Raw | undefined)?.level === 'number'
         ? ((lv as Raw).level as number)
         : null;
+  const cls =
+    level != null && typeof lv === 'object' ? (lv as Raw).class : null;
+  const levelClass =
+    cls && typeof (cls as Raw).name === 'string'
+      ? String((cls as Raw).name)
+      : undefined;
   const feat = sharedValue(list, 'feature');
   const features = Array.isArray(feat) ? feat.map(String) : [];
   // "thirsting blade|xphb" → "thirsting blade".
@@ -114,7 +122,13 @@ function readPrerequisites(
   } catch (e) {
     notes.push(`prerequisite: ${(e as Error).message}`);
   }
-  return { level, features, optionalFeatures, requirements };
+  return {
+    level,
+    ...(levelClass && { levelClass }),
+    features,
+    optionalFeatures,
+    requirements,
+  };
 }
 
 const MIXED_ANY: Record<string, string> = {
@@ -171,7 +185,7 @@ export function readFeat(
     toolProficiencies: rec.toolProficiencies,
     languageProficiencies: rec.languageProficiencies,
   });
-  for (const k of ['savingThrowProficiencies', 'expertise', 'additionalSpells'])
+  for (const k of ['savingThrowProficiencies', 'expertise'])
     if (rec[k] != null) notes.push(`${k}: not exported yet`);
   return {
     name: String(rec.name ?? ''),

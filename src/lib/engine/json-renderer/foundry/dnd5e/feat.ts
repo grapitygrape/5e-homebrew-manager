@@ -10,16 +10,30 @@
  *   requirements line, and the ability scores and proficiencies it grants
  *   as advancement (so the sheet asks when the feat is added).
  *
+ * WHAT IT DOES
+ *   Its uses, an activity and a lasting effect from its text and its
+ *   `senses` and `resist` (`feature-activities.ts`).
+ *
+ * SPELLS
+ *   Each spell it names (`additionalSpells`) is a cast activity linked to
+ *   the world's compendia (`feature-spells.ts`); a choice of spell is noted.
+ *
  * NOT YET
- *   Activities and uses from the text, effects (a bonus to initiative or
- *   attack rolls), spells a feat grants, saving throw proficiencies and
- *   expertise: each is noted on the document.
+ *   Saving throw proficiencies and expertise: noted.
  *
  * REUSE NOTES
  *   - Pure. Descriptions are printed by the renderer (`renderEntry`).
  */
 import type { Entity } from '../entity.ts';
 import { readFeat, type FeatReading } from '../read/feat.ts';
+import {
+  fieldChanges,
+  mergeChanges,
+  readFeatureText,
+} from '../read/feature-text.ts';
+import { featureData } from './feature-activities.ts';
+import { featureSpellActivities } from './feature-spells.ts';
+import { readAdditionalSpells } from '../read/additional-spells.ts';
 import { renderEntry } from '../../api/index.ts';
 import {
   abilityImprovement,
@@ -111,6 +125,32 @@ export function featDocument(
   notes: string[],
 ): ExportedDocument {
   const { id } = opts;
+  const text = readFeatureText(rec.entries ?? []);
+  const spells = readAdditionalSpells(rec);
+  notes.push(...spells.notes);
+  // "Cast it once without a spell slot" with no spell named (one chosen
+  // later): the uses belong to a cast activity there's no spell for.
+  const uses =
+    text.uses?.casting && !spells.spells.length ? undefined : text.uses;
+  const does = featureData(id, r.name, {
+    ...text,
+    uses,
+    changes: mergeChanges(text.changes, fieldChanges(rec)),
+  });
+  const casts = featureSpellActivities(
+    id,
+    { ...spells, notes: [] },
+    ctx,
+    Object.keys(does.activities).length,
+    !!uses,
+  );
+  notes.push(...casts.notes);
+  if (casts.activities.length) {
+    // Casting is what it's used for: a bare utility activity adds nothing.
+    for (const [k, a] of Object.entries(does.activities))
+      if (a.type === 'utility') delete does.activities[k];
+    for (const a of casts.activities) does.activities[a._id] = a;
+  }
   const data = {
     _id: id,
     name: r.name,
@@ -142,15 +182,15 @@ export function featDocument(
       },
       requirements: r.requirements,
       properties: [],
-      uses: { max: '', spent: 0, recovery: [] },
-      activities: {},
+      uses: does.uses,
+      activities: does.activities,
       advancement: advancementMap([
         ...(r.ability ? [abilityImprovement(id, r.ability)] : []),
         ...traitAdvancement(id, r, notes),
       ]),
       identifier: slug(r.name),
     },
-    effects: [],
+    effects: does.effects,
     flags: {
       [FLAG_SCOPE]: { source: r.source, name: r.name, exporter: opts.exporter },
     },
