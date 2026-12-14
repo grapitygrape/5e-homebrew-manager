@@ -222,6 +222,43 @@ export const SAMPLE_SUBCLASS_FEATURES = [
   },
 ];
 
+/** A creature with a bit of everything its header can say. */
+export const SAMPLE_CREATURE = {
+  name: 'Reef Warden',
+  source: SOURCE,
+  page: 14,
+  size: ['L'],
+  type: { type: 'elemental', tags: ['tidecaller'] },
+  alignment: ['N'],
+  ac: [{ ac: 15, from: ['natural armor'] }],
+  hp: { average: 68, formula: '8d10 + 24' },
+  speed: { walk: 30, swim: 60, fly: { number: 20, condition: '(hover)' } },
+  str: 18,
+  dex: 12,
+  con: 16,
+  int: 7,
+  wis: 14,
+  cha: 9,
+  save: { con: '+6', wis: '+4' },
+  skill: { perception: '+5', stealth: '+7' },
+  initiative: { proficiency: 1 },
+  senses: ['Darkvision 60 ft.', 'Tremorsense 30 ft.'],
+  passive: 15,
+  resist: [
+    {
+      resist: ['bludgeoning', 'piercing', 'slashing'],
+      note: 'from nonmagical attacks',
+      cond: true,
+    },
+  ],
+  immune: ['cold'],
+  vulnerable: ['lightning'],
+  conditionImmune: ['grappled', 'restrained'],
+  languages: ['Primordial (Aquan)', 'Tidespeak; telepathy 60 ft.'],
+  cr: '4',
+  legendary: [{ name: 'Surge', entries: ['The warden moves.'] }],
+};
+
 /** Every sample as one homebrew file. */
 export const SAMPLE_BREW = {
   _meta: SAMPLE_META,
@@ -236,4 +273,5 @@ export const SAMPLE_BREW = {
   classFeature: SAMPLE_CLASS_FEATURES,
   subclass: [SAMPLE_SUBCLASS],
   subclassFeature: SAMPLE_SUBCLASS_FEATURES,
+  monster: [SAMPLE_CREATURE],
 };

@@ -334,3 +334,89 @@ export function compareClasses(ours: Raw[], reference: Raw[]): CompareReport {
     (x, y) => compareClassDoc(x, y, names),
   );
 }
+
+// --- Creatures ---------------------------------------------------------------
+
+const MOVES = ['walk', 'fly', 'swim', 'climb', 'burrow'];
+const SENSES = ['darkvision', 'blindsight', 'tremorsense', 'truesight'];
+const num = (v: unknown): string =>
+  v == null || v === '' ? '' : String(Number(v));
+
+/**
+ * One NPC actor against the reference: size, type, alignment and CR; each
+ * ability with its save proficiency; each skill either side is proficient
+ * in; Armor Class (unless the reference works it out from armor items),
+ * Hit Points and their formula; speeds and hover; senses; damage and
+ * condition immunities; languages and telepathy; initiative and legendary
+ * actions.
+ */
+export function compareCreature(
+  ours: Raw,
+  ref: Raw,
+): { diffs: Record<string, [string, string]>; checked: number } {
+  const diffs: Record<string, [string, string]> = {};
+  let checked = 0;
+  const check = (field: string, a: string, b: string) => {
+    checked++;
+    if (a !== b) diffs[field] = [a, b];
+  };
+  const s = [o(ours.system), o(ref.system)];
+  const at = (path: string) =>
+    s.map((x) => path.split('.').reduce<unknown>((v, k) => o(v)[k], x)) as [
+      unknown,
+      unknown,
+    ];
+  const same = (field: string, path: string, f = norm) => {
+    const [a, b] = at(path);
+    check(field, f(a), f(b));
+  };
+  same('size', 'traits.size');
+  same('type', 'details.type.value');
+  same('subtype', 'details.type.subtype');
+  same('swarm', 'details.type.swarm');
+  same('alignment', 'details.alignment');
+  same('cr', 'details.cr', num);
+  for (const a of ['str', 'dex', 'con', 'int', 'wis', 'cha']) {
+    same(`abilities.${a}`, `abilities.${a}.value`, num);
+    same(`save.${a}`, `abilities.${a}.proficient`, (v) => num(v ?? 0));
+  }
+  const skills = new Set(
+    s.flatMap((x) =>
+      Object.entries(o(x.skills))
+        .filter(([, v]) => Number(o(v).value) > 0)
+        .map(([k]) => k),
+    ),
+  );
+  for (const k of skills)
+    same(`skill.${k}`, `skills.${k}.value`, (v) => num(v ?? 0));
+  const [, refAc] = at('attributes.ac');
+  if (o(refAc).calc !== 'default' || o(refAc).flat != null)
+    same('ac', 'attributes.ac.flat', num);
+  same('hp', 'attributes.hp.max', num);
+  same('hp.formula', 'attributes.hp.formula', (v) =>
+    norm(v).replace(/\s+/g, ''),
+  );
+  for (const m of MOVES) same(`speed.${m}`, `attributes.movement.${m}`, num);
+  same('hover', 'attributes.movement.hover', (v) => String(!!v));
+  for (const x of SENSES)
+    same(`senses.${x}`, `attributes.senses.ranges.${x}`, num);
+  for (const t of ['di', 'dr', 'dv', 'ci'])
+    same(t, `traits.${t}.value`, sortedList);
+  same('languages', 'traits.languages.value', sortedList);
+  same('telepathy', 'traits.languages.communication.telepathy.value', num);
+  same('initiative', 'attributes.init.bonus', (v) =>
+    norm(v).replace(/\s+/g, ''),
+  );
+  same('legendary', 'resources.legact.max', (v) => num(v ?? 0));
+  return { diffs, checked };
+}
+
+/** NPC actors against a reference compendium, paired by name. */
+export function compareCreatures(ours: Raw[], reference: Raw[]): CompareReport {
+  return compareAll(
+    ours,
+    reference.filter((d) => d.type === 'npc'),
+    key,
+    compareCreature,
+  );
+}

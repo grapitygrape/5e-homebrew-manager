@@ -27,6 +27,7 @@ import { resolveFile } from '../../api/index.ts';
 import type { Entity } from '../entity.ts';
 import { CLASS_KEYS, classesToFoundry } from './class.ts';
 import { spellToFoundry } from './spell.ts';
+import { creatureToFoundry } from './creature.ts';
 import type {
   ExportedDocument,
   ExportedPack,
@@ -91,6 +92,12 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     writeAll: classesToFoundry,
     covers: CLASS_KEYS.filter((k) => k !== 'class'),
     counts: ['class', 'subclass'],
+  },
+  {
+    key: 'monster',
+    label: 'Creatures',
+    documentName: 'Actor',
+    write: creatureToFoundry,
   },
 ];
 

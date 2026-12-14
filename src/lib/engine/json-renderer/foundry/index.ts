@@ -27,7 +27,11 @@ export { readClass, readSubclass } from './read/class.ts';
 export type { ClassReading, SubclassReading } from './read/class.ts';
 export { readProficiencies } from './read/proficiency.ts';
 export type { ProficiencyReading } from './read/proficiency.ts';
-export { compareClasses, compareSpells } from './dnd5e/compare.ts';
+export {
+  compareClasses,
+  compareCreatures,
+  compareSpells,
+} from './dnd5e/compare.ts';
 export {
   DND5E_VERSION,
   FOUNDRY_SCHEMA,

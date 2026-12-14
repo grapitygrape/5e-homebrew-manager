@@ -18,7 +18,7 @@ import type {
   ProficiencyKind,
 } from '../read/proficiency.ts';
 
-const SKILLS: Record<string, string> = {
+export const SKILLS: Record<string, string> = {
   acrobatics: 'acr',
   'animal handling': 'ani',
   arcana: 'arc',

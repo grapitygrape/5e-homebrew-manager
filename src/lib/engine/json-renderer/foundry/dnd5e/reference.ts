@@ -44,7 +44,7 @@ export interface FoundryField {
 }
 
 export type FoundrySchemaGroup =
-  'Items' | 'Advancement' | 'Activities' | 'Embedded';
+  'Items' | 'Actors' | 'Advancement' | 'Activities' | 'Embedded';
 
 export interface FoundrySchemaType {
   /** Unique in this list: "spell", "advancement:ItemGrant", "activity:save". */
@@ -313,6 +313,305 @@ const DAMAGE_PARTS: FoundryField = {
 // --- The types ---------------------------------------------------------------
 
 export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
+  {
+    id: 'npc',
+    label: 'Creature (NPC)',
+    group: 'Actors',
+    document: 'Actor',
+    foundryType: 'npc',
+    brewKeys: ['monster'],
+    summary:
+      "A creature's statistics as an NPC actor, the way dnd5e's monster compendium writes them. Its traits and actions aren't exported yet.",
+    maps: { 'system.abilities': '<ability>', 'system.skills': '<skill>' },
+    fields: [
+      ITEM_COMMON[0],
+      { path: 'name', type: 'string', description: 'The name.', from: 'name' },
+      { path: 'type', type: 'string', description: '"npc".' },
+      ...ITEM_COMMON.filter(
+        (f) =>
+          f.path.startsWith('system.source.') ||
+          f.path.startsWith('flags.') ||
+          f.path === 'system.identifier',
+      ),
+      {
+        path: 'system.abilities.<ability>.value',
+        type: 'number',
+        description: 'The score.',
+        from: 'str, dex, con, int, wis, cha',
+      },
+      {
+        path: 'system.abilities.<ability>.proficient',
+        type: '0 | 1',
+        description: '1 when the creature has a save bonus for it.',
+        from: 'save',
+      },
+      {
+        path: 'system.abilities.<ability>.bonuses.save',
+        type: 'string',
+        description:
+          'What the printed save adds beyond the modifier and proficiency bonus ("+1"), when anything.',
+        from: 'save',
+      },
+      {
+        path: 'system.abilities.<ability>.bonuses.check',
+        type: 'string',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.skills.<skill>.value',
+        type: '0 | 1 | 2',
+        description:
+          'Proficient (1) or expertise (2), from how far the printed bonus is above the modifier.',
+        from: 'skill',
+      },
+      {
+        path: 'system.skills.<skill>.bonuses.check',
+        type: 'string',
+        description: 'What the printed bonus adds beyond that, when anything.',
+        from: 'skill',
+      },
+      {
+        path: 'system.skills.<skill>.bonuses.passive',
+        type: 'string',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.attributes.ac.calc',
+        type: '"natural" | "flat" | "default"',
+        description:
+          '"natural" for natural armor, else "flat" with the printed value ("default" when there is none).',
+        from: 'ac',
+      },
+      {
+        path: 'system.attributes.ac.flat',
+        type: 'number',
+        description: 'The Armor Class.',
+        from: 'ac',
+      },
+      {
+        path: 'system.attributes.hp.value',
+        type: 'number',
+        description: 'The average Hit Points.',
+        from: 'hp.average',
+      },
+      {
+        path: 'system.attributes.hp.max',
+        type: 'number',
+        description: 'The average Hit Points.',
+        from: 'hp.average',
+      },
+      {
+        path: 'system.attributes.hp.formula',
+        type: 'string',
+        description: 'The Hit Dice ("8d10 + 24").',
+        from: 'hp.formula',
+      },
+      {
+        path: 'system.attributes.init.ability',
+        type: 'string',
+        description: 'Empty (Dexterity).',
+      },
+      {
+        path: 'system.attributes.init.bonus',
+        type: 'string',
+        description:
+          '"@prof" or "@prof * 2" when initiative adds the proficiency bonus.',
+        from: 'initiative.proficiency',
+      },
+      {
+        path: 'system.attributes.movement.units',
+        type: 'string',
+        description: '"ft".',
+      },
+      {
+        path: 'system.attributes.movement.hover',
+        type: 'boolean',
+        description: 'Whether it hovers.',
+        from: 'speed.canHover, speed.fly.condition',
+      },
+      ...['walk', 'fly', 'swim', 'climb', 'burrow'].map((m) => ({
+        path: `system.attributes.movement.${m}`,
+        type: 'string',
+        description: `Its ${m} speed in feet.`,
+        from: `speed.${m}`,
+      })),
+      {
+        path: 'system.attributes.senses.units',
+        type: 'string',
+        description: '"ft".',
+      },
+      ...['darkvision', 'blindsight', 'tremorsense', 'truesight'].map((x) => ({
+        path: `system.attributes.senses.ranges.${x}`,
+        type: 'number',
+        description: `Its ${x} range in feet.`,
+        from: 'senses',
+      })),
+      {
+        path: 'system.attributes.senses.special',
+        type: 'string',
+        description: 'Any sense line that is more than a range, as printed.',
+        from: 'senses',
+      },
+      {
+        path: 'system.details.alignment',
+        type: 'string',
+        description: 'In words ("Chaotic Neutral").',
+        from: 'alignment',
+      },
+      {
+        path: 'system.details.cr',
+        type: 'number | null',
+        description: 'The Challenge Rating as a number (0.25).',
+        from: 'cr',
+      },
+      {
+        path: 'system.details.type.value',
+        type: 'string',
+        description:
+          'The creature type; "custom" when it chooses among several.',
+        from: 'type',
+      },
+      {
+        path: 'system.details.type.subtype',
+        type: 'string',
+        description: 'Its tags, capitalized ("Goblinoid").',
+        from: 'type.tags',
+      },
+      {
+        path: 'system.details.type.swarm',
+        type: 'string',
+        description: "A swarm's member size.",
+        from: 'type.swarmSize',
+      },
+      {
+        path: 'system.details.type.custom',
+        type: 'string',
+        description: 'The choice of types ("Celestial or Fiend").',
+        from: 'type.type.choose',
+      },
+      {
+        path: 'system.details.biography.value',
+        type: 'html',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.details.biography.public',
+        type: 'html',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.traits.size',
+        type: 'string',
+        description:
+          'dnd5e\'s size key ("lg"); the largest when it has a choice.',
+        from: 'size',
+      },
+      ...[
+        ['di', 'immune', 'Damage immunities'],
+        ['dr', 'resist', 'Damage resistances'],
+        ['dv', 'vulnerable', 'Damage vulnerabilities'],
+      ].flatMap(([k, from, what]) => [
+        {
+          path: `system.traits.${k}.value`,
+          type: 'string[]',
+          description: `${what}: damage type keys.`,
+          from,
+        },
+        {
+          path: `system.traits.${k}.bypasses`,
+          type: 'string[]',
+          description:
+            'What gets past them: "mgc" (magical), "ada" (adamantine), "sil" (silvered).',
+          from: `${from}[].note`,
+        },
+        {
+          path: `system.traits.${k}.custom`,
+          type: 'string',
+          description: 'Anything that is not a plain type, as printed.',
+          from,
+        },
+      ]),
+      {
+        path: 'system.traits.ci.value',
+        type: 'string[]',
+        description: 'Condition immunities.',
+        from: 'conditionImmune',
+      },
+      {
+        path: 'system.traits.ci.custom',
+        type: 'string',
+        description: 'Conditional ones, as printed.',
+        from: 'conditionImmune',
+      },
+      {
+        path: 'system.traits.languages.value',
+        type: 'string[]',
+        description:
+          'Language keys ("common", "aquan"; "standard" and "exotic" for every language).',
+        from: 'languages',
+      },
+      {
+        path: 'system.traits.languages.custom',
+        type: 'string',
+        description:
+          'Languages dnd5e has no key for, and what else the line says ("understands Common but can\'t speak").',
+        from: 'languages',
+      },
+      {
+        path: 'system.traits.languages.communication',
+        type: 'object',
+        description: 'Empty without telepathy.',
+      },
+      {
+        path: 'system.traits.languages.communication.telepathy.value',
+        type: 'number',
+        description: 'Telepathy range.',
+        from: 'languages',
+      },
+      {
+        path: 'system.traits.languages.communication.telepathy.units',
+        type: '"ft" | "mi"',
+        description: 'Its units.',
+        from: 'languages',
+      },
+      {
+        path: 'system.resources.legact.max',
+        type: 'number',
+        description:
+          'Legendary actions a round: 3 unless `legendaryActions` says otherwise; 0 without legendary actions.',
+        from: 'legendary, legendaryActions',
+      },
+      {
+        path: 'system.resources.legact.spent',
+        type: 'number',
+        description: '0.',
+      },
+      {
+        path: 'prototypeToken.name',
+        type: 'string',
+        description: 'The name.',
+        from: 'name',
+      },
+      {
+        path: 'prototypeToken.width',
+        type: 'number',
+        description: 'Squares wide, by size.',
+        from: 'size',
+      },
+      {
+        path: 'prototypeToken.height',
+        type: 'number',
+        description: 'Squares high, by size.',
+        from: 'size',
+      },
+      {
+        path: 'items',
+        type: 'Item[]',
+        description: 'Empty for now: traits, actions and gear come later.',
+      },
+      { path: 'effects', type: 'ActiveEffect[]', description: 'Empty.' },
+    ],
+  },
   {
     id: 'spell',
     label: 'Spell',
@@ -1038,6 +1337,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
 
 export const FOUNDRY_SCHEMA_GROUPS: FoundrySchemaGroup[] = [
   'Items',
+  'Actors',
   'Advancement',
   'Activities',
   'Embedded',
@@ -1048,7 +1348,9 @@ export const foundrySchemaFor = (
   brewKey: string,
 ): FoundrySchemaType | undefined =>
   FOUNDRY_SCHEMA.find(
-    (t) => t.group === 'Items' && t.brewKeys.includes(brewKey),
+    (t) =>
+      (t.group === 'Items' || t.group === 'Actors') &&
+      t.brewKeys.includes(brewKey),
   );
 
 // --- Walking documents -------------------------------------------------------
@@ -1129,7 +1431,9 @@ export function foundrySchemaExamples(): Map<string, unknown[]> {
       const d: Raw = doc.data;
       const system = (d.system ?? {}) as Raw;
       const item = FOUNDRY_SCHEMA.find(
-        (t) => t.group === 'Items' && t.foundryType === d.type,
+        (t) =>
+          (t.group === 'Items' || t.group === 'Actors') &&
+          t.foundryType === d.type,
       );
       if (item) add(item.id, d);
       for (const a of Object.values(

@@ -12,7 +12,7 @@
   only supplies guide text + schema.
 -->
 <script lang="ts">
-  import { renderGuide } from '#lib/markdown.ts';
+  import { renderGuide, splitGuideTitle } from '#lib/markdown.ts';
   import { browser } from '$app/env';
   import { getGuide, getGuideSchema, toEntitySchema } from '#lib/api/index.ts';
   import type { EntitySchema } from '#lib/engine/audit/index.ts';
@@ -44,7 +44,9 @@
   const showDrawer = $derived(drawerOpen && isGuide);
   let input = $state('');
 
-  const renderedHtml = $derived(markdown ? renderGuide(markdown) : '');
+  // The document's own H1 becomes the page header, so the body drops it.
+  const doc = $derived(markdown ? splitGuideTitle(markdown) : null);
+  const renderedHtml = $derived(doc ? renderGuide(doc.body) : '');
 
   // The guide body element — Prism highlights the `language-*` code blocks inside
   // it (fenced JSON examples + the inline prop-card `<pre><code>` snippets).
@@ -144,7 +146,13 @@
 
   <div class="guide-main" bind:this={mainEl}>
     <header class="guide-head">
-      <h1>{selected ? (current?.label ?? 'Conversion Guides') : 'Overview'}</h1>
+      {#if selected && doc?.titleHtml}
+        <h1>{@html doc.titleHtml}</h1>
+      {:else}
+        <h1>
+          {selected ? (current?.label ?? 'Conversion Guides') : 'Overview'}
+        </h1>
+      {/if}
       {#if selected && isGuide}
         <Button
           variant="primary"

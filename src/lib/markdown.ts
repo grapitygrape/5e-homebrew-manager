@@ -52,3 +52,20 @@ marked.use({ extensions: [rawDivBlock] });
 export function renderGuide(md: string): string {
   return marked.parse(md) as string;
 }
+
+/**
+ * Take a document's leading `# Title` line off its body. The Guides page shows
+ * that title (shortcode and all) as its own header, so leaving it in the body
+ * would print it twice. `titleHtml` is null when the file doesn't open with an H1.
+ */
+export function splitGuideTitle(md: string): {
+  titleHtml: string | null;
+  body: string;
+} {
+  const m = /^\s*# (.+?)[ \t]*(?:\r?\n|$)/.exec(md);
+  if (!m) return { titleHtml: null, body: md };
+  return {
+    titleHtml: marked.parseInline(m[1]) as string,
+    body: md.slice(m[0].length),
+  };
+}
