@@ -15,6 +15,7 @@
 import {
   compendiumEntries,
   freeName,
+  linkedItem,
   packSlug,
   planWrite,
 } from './lib/write.js';
@@ -108,7 +109,38 @@ export async function openPack({ label, documentName, clear = false }) {
  * rest still land.
  * @param {{ pack: string, documents: object[] }} command
  */
-export async function writePack({ pack: id, documents }) {
+/** Each document's items that name a compendium item, made that item. */
+async function resolveLinks(documents) {
+  const cache = new Map();
+  const source = async (uuid) => {
+    if (!cache.has(uuid))
+      cache.set(
+        uuid,
+        fromUuid(uuid)
+          .then((d) => d?.toObject() ?? null)
+          .catch(() => null),
+      );
+    return cache.get(uuid);
+  };
+  const out = [];
+  for (const doc of documents ?? []) {
+    if (!Array.isArray(doc?.items)) {
+      out.push(doc);
+      continue;
+    }
+    const items = [];
+    for (const item of doc.items) {
+      const uuid = item?.flags?.['foundry-homebrew-bridge']?.compendiumSource;
+      items.push(uuid ? linkedItem(item, await source(uuid)) : item);
+    }
+    out.push({ ...doc, items });
+  }
+  return out;
+}
+
+export async function writePack({ pack: id, documents: exported }) {
+  // A creature's gear names its compendium item: copy that in.
+  const documents = await resolveLinks(exported);
   const pack = game.packs.get(id);
   if (!pack)
     throw new Error(game.i18n.format('HM-BRIDGE.err-no-pack', { pack: id }));

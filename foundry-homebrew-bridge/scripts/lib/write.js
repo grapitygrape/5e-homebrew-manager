@@ -65,6 +65,51 @@ export function compendiumEntries(packs) {
   return out;
 }
 
+const SCOPE = 'foundry-homebrew-bridge';
+
+const getPath = (o, path) =>
+  path.split('.').reduce((v, k) => (v == null ? undefined : v[k]), o);
+
+function setPath(o, path, value) {
+  const keys = path.split('.');
+  const last = keys.pop();
+  let at = o;
+  for (const k of keys) at = at[k] && typeof at[k] === 'object' ? at[k] : (at[k] = {});
+  at[last] = value;
+}
+
+/**
+ * An exported item that names a compendium item (a creature's gear), made
+ * that item: the compendium's data with the export's id, quantity and
+ * equipped state, and the fields the export's `keep` lists (a weapon keeps
+ * the stat block's name, text, attack and uses). With no compendium item
+ * (`source` null: it's gone from the world), the export's own item, unlinked.
+ * @param {object} item the exported item
+ * @param {object | null} source the compendium item's `toObject()` data
+ */
+export function linkedItem(item, source) {
+  const link = item?.flags?.[SCOPE];
+  if (!link?.compendiumSource) return item;
+  const { compendiumSource, keep = [], ...rest } = link;
+  const flags = { ...item.flags };
+  if (Object.keys(rest).length) flags[SCOPE] = rest;
+  else delete flags[SCOPE];
+  if (!source) return { ...item, flags };
+  const out = structuredClone(source);
+  out._id = item._id;
+  delete out.folder;
+  out.system ??= {};
+  for (const path of keep) {
+    const v = getPath(item, path);
+    if (v !== undefined) setPath(out, path, structuredClone(v));
+  }
+  if (item.system?.quantity != null) out.system.quantity = item.system.quantity;
+  if (item.system?.equipped != null) out.system.equipped = item.system.equipped;
+  out.flags = { ...(out.flags ?? {}), ...flags };
+  out._stats = { ...(out._stats ?? {}), compendiumSource };
+  return out;
+}
+
 const ID = /^[a-zA-Z0-9]{16}$/;
 
 /**

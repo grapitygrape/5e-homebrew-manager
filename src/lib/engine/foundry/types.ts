@@ -72,7 +72,7 @@ export const BRIDGE_FEATURES = {
   /** Sends spells lists and creatures lists, and the site browser sends to NPCs and vehicles (module 1.8.0). */
   listSpells: 'listSpells',
   listCreatures: 'listCreatures',
-  /** Writes documents the manager's exporters built into a world compendium (worldInfo, packOpen, packWrite; module 1.11.0). */
+  /** Writes documents the manager's exporters built into a world compendium (worldInfo, packOpen, packWrite; module 1.11.0; copying the compendium items an export names, 1.13.0). */
   packWrite: 'packWrite',
   /** Reads a document back as list entries for Import from Foundry (module 1.9.0). */
   listRead: 'listRead',

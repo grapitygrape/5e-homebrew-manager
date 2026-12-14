@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import {
   compendiumEntries,
   freeName,
+  linkedItem,
   packSlug,
   planWrite,
 } from '../../../../foundry-homebrew-bridge/scripts/lib/write.js';
@@ -104,5 +105,66 @@ describe('compendiumEntries', () => {
         packageType: 'world',
       },
     ]);
+  });
+});
+
+describe('linkedItem', () => {
+  const flagged = (keep: string[]) => ({
+    _id: 'dddddddddddddddd',
+    name: 'Cutlass',
+    type: 'weapon',
+    system: {
+      description: { value: '<p>The stat block.</p>' },
+      activities: { a: { type: 'attack' } },
+      quantity: 2,
+      equipped: true,
+      type: { value: 'natural' },
+    },
+    flags: {
+      'foundry-homebrew-bridge': {
+        compendiumSource: 'Compendium.x.Item.cutlass',
+        keep,
+        exporter: 'monster@1',
+      },
+    },
+  });
+  const source = {
+    _id: 'eeeeeeeeeeeeeeee',
+    name: 'Cutlass',
+    type: 'weapon',
+    folder: 'ffffffffffffffff',
+    system: {
+      description: { value: '<p>A curved blade.</p>' },
+      activities: { b: { type: 'attack' } },
+      quantity: 1,
+      type: { value: 'martialM' },
+      damage: { base: { number: 1, denomination: 6 } },
+    },
+  };
+
+  it("copies the compendium item, keeping the export's id and what it lists", () => {
+    const out = linkedItem(
+      flagged(['system.description', 'system.activities']),
+      source,
+    );
+    expect(out._id).toBe('dddddddddddddddd');
+    expect(out.folder).toBeUndefined();
+    expect(out.system.type).toEqual({ value: 'martialM' });
+    expect(out.system.damage.base).toEqual({ number: 1, denomination: 6 });
+    expect(out.system.description.value).toBe('<p>The stat block.</p>');
+    expect(out.system.activities).toEqual({ a: { type: 'attack' } });
+    expect(out.system.quantity).toBe(2);
+    expect(out._stats).toEqual({ compendiumSource: 'Compendium.x.Item.cutlass' });
+    expect(out.flags['foundry-homebrew-bridge']).toEqual({
+      exporter: 'monster@1',
+    });
+  });
+
+  it("writes the export's own item when the compendium's is gone", () => {
+    const out = linkedItem(flagged([]), null);
+    expect(out.system.type).toEqual({ value: 'natural' });
+    expect(out.flags['foundry-homebrew-bridge']).toEqual({
+      exporter: 'monster@1',
+    });
   });
 });
