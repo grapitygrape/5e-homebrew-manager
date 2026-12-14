@@ -94,6 +94,9 @@ export interface ExportRequest {
   packs: Record<string, string>;
   /** Empty each compendium before writing. */
   clear: boolean;
+  /** A creature's spells and gear: links to the world's compendia (the
+   * default, copying only what they lack), or copies on every creature. */
+  references?: 'links' | 'copies';
   onProgress?: (p: ExportProgress) => void;
 }
 
@@ -124,7 +127,7 @@ async function loadSiteFiles(
 ): Promise<unknown[]> {
   try {
     const { indexes = {} } = await getPreviewData();
-    const paths = siteDataPaths(brew, (p) => indexes[p]);
+    const paths = siteDataPaths(brew, (p) => indexes[p], { castSpells: true });
     if (!paths.length) return [];
     const got = await getPreviewSiteFiles(paths);
     return paths.map((p) => got[p]).filter((f) => !!f);
@@ -179,6 +182,7 @@ export async function runFoundryExport(
       source: brewSource(brew),
       rules: brewRules(brew),
       world,
+      references: req.references ?? 'links',
       packs: Object.fromEntries(
         [...opened].map(([key, pack]) => [key, pack.pack]),
       ),

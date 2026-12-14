@@ -38,6 +38,8 @@
   let picked = $state<Record<string, boolean>>({});
   let labels = $state<Record<string, string>>({});
   let clear = $state(false);
+  /** Copy a creature's spells onto it instead of linking the world's. */
+  let copies = $state(false);
   /** Chosen in the picker when more than one world is connected. */
   let clientId = $state('');
   let loadError = $state('');
@@ -96,6 +98,7 @@
           chosen.map((c) => [c.key, labels[c.key].trim()]),
         ),
         clear,
+        references: copies ? 'copies' : 'links',
         onProgress: (p) => (progress = p),
       });
     } catch (e) {
@@ -175,6 +178,16 @@
               .map((c) => `${c.label} (${formatNumber(c.count)})`)
               .join(', ')}.
           </p>
+        {/if}
+        {#if picked.monster}
+          <label class="export-clear">
+            <input type="checkbox" bind:checked={copies} />
+            Copy spells onto each creature
+            <span class="export-muted"
+              >Otherwise a creature casts the spells in this world's
+              compendia, and only the ones they don't have are copied.</span
+            >
+          </label>
         {/if}
         <label class="export-clear">
           <input type="checkbox" bind:checked={clear} />

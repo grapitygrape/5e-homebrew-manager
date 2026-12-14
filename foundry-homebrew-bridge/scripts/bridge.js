@@ -454,7 +454,7 @@ async function handleCommand(conn, command) {
     } else if (command.action === 'listSend') {
       payload = { requestId: command.requestId, ok: true, ...(await runListSend(command)) };
     } else if (command.action === 'worldInfo') {
-      payload = { requestId: command.requestId, ok: true, world: worldInfo() };
+      payload = { requestId: command.requestId, ok: true, world: await worldInfo() };
     } else if (command.action === 'packOpen') {
       payload = { requestId: command.requestId, ok: true, ...(await openPack(command)) };
     } else if (command.action === 'packWrite') {

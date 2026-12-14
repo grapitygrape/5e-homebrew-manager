@@ -1,10 +1,13 @@
 /**
  * lib/write.js — the bookkeeping for writing finished documents into a compendium.
  *
- * The manager's exporters build complete Foundry documents (engine/export/);
+ * The manager's exporters build complete Foundry documents (synced from
+ * 5etools-rebuild into engine/json-renderer/foundry/);
  * the bridge only puts them in a pack. These are the pure parts: the pack's
  * name from its label, which documents replace ones already there, and a
  * check that a document is one the pack can hold.
+ *
+ * Also the world's compendium index the export links to.
  *
  * Pure: no `game`, `ui` or `document`, so Vitest runs it directly.
  */
@@ -24,6 +27,42 @@ export function freeName(base, taken) {
   let name = base;
   for (let n = 2; taken(name); n++) name = `${base}-${n}`;
   return name;
+}
+
+/** The item types an export links to: spells, and gear. */
+const LINKED_TYPES = new Set([
+  'spell',
+  'weapon',
+  'equipment',
+  'consumable',
+  'tool',
+  'loot',
+  'container',
+]);
+
+/**
+ * The items in the world's Item compendia, as the export links to them (a
+ * creature's spells and gear): uuid, name, type, rules version, a spell's
+ * level, and whether the compendium is a system's, a module's or the world's.
+ * @param {{ collection: string, packageType: string, entries: object[] }[]} packs
+ */
+export function compendiumEntries(packs) {
+  const out = [];
+  for (const { collection, packageType, entries } of packs ?? [])
+    for (const e of entries ?? []) {
+      if (!e?._id || !e.name || !LINKED_TYPES.has(e.type)) continue;
+      const rules = e.system?.source?.rules;
+      const level = e.system?.level;
+      out.push({
+        uuid: e.uuid ?? `Compendium.${collection}.Item.${e._id}`,
+        name: String(e.name),
+        type: String(e.type ?? ''),
+        ...(rules ? { rules: String(rules) } : {}),
+        ...(typeof level === 'number' ? { level } : {}),
+        packageType: String(packageType ?? ''),
+      });
+    }
+  return out;
 }
 
 const ID = /^[a-zA-Z0-9]{16}$/;

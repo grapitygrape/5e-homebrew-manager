@@ -1,7 +1,7 @@
 /**
  * write.js — put documents the manager built into a world compendium.
  *
- * The manager's exporters (engine/export/ in the manager) turn homebrew into
+ * The manager's exporters (synced from 5etools-rebuild) turn homebrew into
  * finished Foundry documents. This module doesn't convert anything: it reports
  * what the world supports (`worldInfo`), opens or makes a compendium
  * (`packOpen`), and writes a batch of documents into it (`packWrite`). A
@@ -12,12 +12,38 @@
  * lib/write.js, pure and tested.
  */
 
-import { freeName, packSlug, planWrite } from './lib/write.js';
+import {
+  compendiumEntries,
+  freeName,
+  packSlug,
+  planWrite,
+} from './lib/write.js';
 
 const compendiums = () => foundry.documents.collections.CompendiumCollection;
 
+/** Every item in the world's Item compendia, for links to them. */
+async function compendiumIndex() {
+  const packs = [];
+  for (const pack of game.packs) {
+    if (pack.documentName !== 'Item') continue;
+    try {
+      const index = await pack.getIndex({
+        fields: ['system.source.rules', 'system.level'],
+      });
+      packs.push({
+        collection: pack.collection,
+        packageType: pack.metadata.packageType,
+        entries: [...index.values()],
+      });
+    } catch {
+      // A compendium that won't index is left out.
+    }
+  }
+  return compendiumEntries(packs);
+}
+
 /** What an exporter needs to know about this world before it builds documents. */
-export function worldInfo() {
+export async function worldInfo() {
   const statuses = CONFIG.statusEffects ?? [];
   return {
     system: game.system?.id ?? '',
@@ -28,6 +54,7 @@ export function worldInfo() {
     statusIcons: Object.fromEntries(
       statuses.map((s) => [s.id, s.img ?? s.icon]).filter(([, img]) => img),
     ),
+    compendium: await compendiumIndex(),
   };
 }
 

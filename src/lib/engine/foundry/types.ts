@@ -394,7 +394,7 @@ export interface ListSendCommand {
   newName?: string;
 }
 
-/** What the world supports, so an export builds only what it can take (module 1.11.0). */
+/** What the world supports, so an export builds only what it can take (module 1.11.0; its compendium index, 1.12.0). */
 export interface WorldInfoCommand {
   requestId: string;
   action: 'worldInfo';
