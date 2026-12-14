@@ -26,6 +26,8 @@ import * as background from '../background/index.ts';
 import * as charoption from '../charoption/index.ts';
 import * as cls from '../class/index.ts';
 import { HASHES, resolveBrewClasses } from '../class/resolve.ts';
+import { resolveCopy } from '../core/copy.ts';
+import { filesFinder } from '../core/page-records.ts';
 import * as condition from '../conditiondisease/index.ts';
 import * as creature from '../creature/index.ts';
 import { resolveBrewCreatures } from '../creature/resolve.ts';
@@ -227,9 +229,20 @@ const featureDef = (prop: 'classFeature' | 'subclassFeature'): TypeDef => ({
 export const TYPES: TypeDef[] = [
   {
     props: ['spell'],
-    // Spells read as written; their page derives the rest from lookups.
-    resolve: (ctx) =>
-      list(ctx.file, 'spell').map((s) => ({ ...s, __prop: 'spell' })),
+    // A spell's `_copy` applied (the file, then its dependencies and the
+    // site); the rest its page derives from lookups.
+    resolve: (ctx) => {
+      const find = filesFinder('spell', [ctx.file, ...(ctx.others ?? [])]);
+      return list(ctx.file, 'spell').map((s) => {
+        let rec = s;
+        try {
+          rec = resolveCopy(s, find, { prop: 'spell', onMissing: 'keep' });
+        } catch {
+          // a spell that copies itself stays as written
+        }
+        return { ...rec, __prop: 'spell' };
+      });
+    },
     view: (rec, { style, edition }) =>
       outputs(
         spell.toSpellView(rec as unknown as spell.SpellData, {

@@ -126,10 +126,10 @@ const usesTemplates = (file: unknown) =>
     );
   });
 
-/** The tag whose files hold a `_copy` base, by the array the copy is in.
- * Spells read as written (src/api/types.ts), so they need none. */
+/** The tag whose files hold a `_copy` base, by the array the copy is in. */
 const COPY_TAG: Record<string, string> = {
   monster: 'creature',
+  spell: 'spell',
   item: 'item',
   baseitem: 'item',
   magicvariant: 'item',

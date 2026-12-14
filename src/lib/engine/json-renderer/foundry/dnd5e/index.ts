@@ -10,7 +10,8 @@
  *   nothing format-specific lives in Foundry.
  *
  * FLOW
- *   brew → resolve `_copy` → each supported type's writer → `FoundryExport`
+ *   brew → its records through resolveFile (`_copy` applied) → each
+ *   supported type's writer → `FoundryExport`
  *   (documents grouped by compendium) → `writeBatches()` splits them into
  *   bridge-sized commands. A family whose documents link to each other (a
  *   class, its subclasses and their features) has one writer for the whole
@@ -18,10 +19,11 @@
  *
  * REUSE NOTES
  *   - Pure: the caller reads the file and talks to the bridge.
- *   - `_copy` parents outside the file come in through `resolve`; without it a
- *     copy whose parent isn't in the file is reported as failed.
+ *   - `_copy` bases outside the file come from `dependencies` and
+ *     `siteFiles` (`siteDataPaths` names the site files); a copy whose base
+ *     is in none of them is reported as failed.
  */
-import { copyFinder, resolveCopy, type Rec } from '../../core/copy.ts';
+import { resolveFile } from '../../api/index.ts';
 import type { Entity } from '../entity.ts';
 import { CLASS_KEYS, classesToFoundry } from './class.ts';
 import { spellToFoundry } from './spell.ts';
@@ -52,6 +54,7 @@ export interface FoundryTypeWriter {
   writeAll?: (
     brew: Record<string, unknown>,
     ctx: FoundryExportContext,
+    files: ExportFiles,
   ) => { documents: ExportedDocument[]; failed: FoundryExport['failed'] };
   /** Other brew keys whose entries go in this writer's compendium. */
   covers?: string[];
@@ -120,11 +123,18 @@ const CONTENT_KEYS = [
   'table',
 ];
 
-export interface ExportOptions {
+/** The files a `_copy` may name besides the file itself, as `resolveFile`
+ * takes them. */
+export interface ExportFiles {
+  /** Other homebrew files the file builds on (its `_meta.dependencies`). */
+  dependencies?: unknown[];
+  /** The site's data files it needs (`siteDataPaths`), loaded by the host. */
+  siteFiles?: unknown[];
+}
+
+export interface ExportOptions extends ExportFiles {
   /** Only these brew keys (default: every supported one the file has). */
   types?: string[];
-  /** Resolve a `_copy` whose parent isn't in this file (official data, other brews). */
-  resolve?: (entity: Entity, key: string) => Entity | null;
 }
 
 export function exportForFoundry(
@@ -135,11 +145,16 @@ export function exportForFoundry(
   const packs: ExportedPack[] = [];
   const failed: FoundryExport['failed'] = [];
   const supported = supportedKeys();
+  const files: ExportFiles = {
+    dependencies: opts.dependencies,
+    siteFiles: opts.siteFiles,
+  };
+  let lib: ReturnType<typeof resolveFile> | undefined;
   for (const writer of FOUNDRY_TYPES) {
     if (opts.types && !opts.types.includes(writer.key)) continue;
     if (writer.writeAll) {
       if (!writerCount(brew, writer, writer.counts)) continue;
-      const out = writer.writeAll(brew, ctx);
+      const out = writer.writeAll(brew, ctx, files);
       failed.push(...out.failed);
       packs.push({
         key: writer.key,
@@ -151,27 +166,19 @@ export function exportForFoundry(
     }
     const write = writer.write;
     if (!write) continue;
-    const list = Array.isArray(brew[writer.key])
-      ? (brew[writer.key] as Entity[])
-      : [];
+    // Records as every output reads them: `_copy` applied from the file,
+    // its dependencies and the site files the host loaded.
+    const list = (lib ??= resolveFile(brew, files)).records(writer.key);
     if (!list.length) continue;
-    // A base in the file (itself copied first, as upstream does).
-    const own = copyFinder<Rec>({ [writer.key]: list as Rec[] });
     const documents: ExportedDocument[] = [];
-    for (const raw of list) {
-      const name = String(raw.name ?? '?');
+    for (const rec of list) {
+      const { __prop: _, ...entity } = rec as Entity;
+      const name = String(entity.name ?? '?');
       try {
-        let entity = raw;
-        if (raw._copy) {
-          const copy = raw._copy as { name?: string; source?: string };
-          entity = own(String(copy.name), String(copy.source), writer.key)
-            ? (resolveCopy(raw as Rec, own, { prop: writer.key }) as Entity)
-            : (opts.resolve?.(raw, writer.key) ?? raw);
-          if (entity._copy)
-            throw new Error(
-              `copies ${String((raw._copy as Entity).name)}, which isn't in this file`,
-            );
-        }
+        if (entity._copy)
+          throw new Error(
+            `copies ${String(entity._copy.name)}, which isn't in this file or the files loaded with it`,
+          );
         documents.push(write(entity, ctx));
       } catch (err) {
         failed.push({

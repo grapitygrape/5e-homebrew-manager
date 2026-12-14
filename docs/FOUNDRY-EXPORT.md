@@ -26,7 +26,8 @@ The manager builds the documents and the bridge module only writes them.
 ```
 Manager                                                   Foundry world (bridge module)
   lib/foundry-export.ts
-    read the file
+    read the file, and the site data files its copies name a base in
+    (siteDataPaths, through the preview's cached reads)
     worldInfo ─────────────────────────────────────────►  write.js worldInfo()
                                                            (system, spell properties, statuses)
     for each type's compendium:

@@ -52,7 +52,7 @@ import {
   trait,
   type AdvancementData,
 } from './advancement.ts';
-import { blocks } from './html.ts';
+import { renderEntry } from '../../api/index.ts';
 import { compendiumUuid, stableId } from './ids.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { traitConfig, type TraitConfig } from './traits.ts';
@@ -188,7 +188,10 @@ function featureDoc(
     name,
     type: 'feat',
     system: {
-      description: { value: blocks(describable(r.entries ?? [])), chat: '' },
+      description: {
+        value: renderEntry(describable(r.entries ?? []), 'foundry'),
+        chat: '',
+      },
       source: source(
         ctx,
         rules,
@@ -387,7 +390,10 @@ function subclassDocs(
     name: r.name,
     type: 'subclass',
     system: {
-      description: { value: blocks(describable(r.intro)), chat: '' },
+      description: {
+        value: renderEntry(describable(r.intro), 'foundry'),
+        chat: '',
+      },
       source: source(ctx, rules, r.page),
       identifier: r.identifier,
       classIdentifier: r.classIdentifier,
@@ -422,9 +428,20 @@ export const CLASS_KEYS = [
 export function classesToFoundry(
   brew: Record<string, unknown>,
   ctx: FoundryExportContext,
+  files: { dependencies?: unknown[]; siteFiles?: unknown[] } = {},
 ): { documents: ExportedDocument[]; failed: FoundryExport['failed'] } {
   const failed: FoundryExport['failed'] = [];
-  const { merged } = resolveBrewClasses(brew as never);
+  // A `_copy` finds its base in the file, then the files with classes among
+  // its dependencies and the site files, as resolveFile's classes do.
+  const dependencies = [
+    ...(files.dependencies ?? []),
+    ...(files.siteFiles ?? []),
+  ].filter((f) =>
+    CLASS_KEYS.some((k) => Array.isArray((f as Record<string, unknown>)?.[k])),
+  );
+  const { merged } = resolveBrewClasses(brew as never, {
+    dependencies: dependencies as never,
+  });
   const owners: ExportedDocument[] = [];
   const features = new Map<string, ExportedDocument>();
   const each = (
@@ -437,7 +454,7 @@ export function classesToFoundry(
       try {
         if (rec._copy)
           throw new Error(
-            `copies ${String((rec._copy as Entity).name)}, which isn't in this file`,
+            `copies ${String((rec._copy as Entity).name)}, which isn't in this file or the files loaded with it`,
           );
         const [owner, ...granted] = write(rec);
         owners.push(owner);

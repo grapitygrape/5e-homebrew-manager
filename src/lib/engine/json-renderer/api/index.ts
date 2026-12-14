@@ -13,7 +13,7 @@
  *
  * A `_copy` finds its base in the file, then its dependencies, then the
  * site files the host loaded (`siteDataPaths` names those it needs); one
- * found nowhere is kept as written. Spells read as written.
+ * found nowhere is kept as written.
  */
 import type { RenderOptions } from '../core/doc.ts';
 import type { EmbedResolver } from '../core/embed.ts';
@@ -35,6 +35,8 @@ import {
 import type { ItemLookupData } from '../item/index.ts';
 import { resolveBrewLegendaryGroups } from '../legendarygroup/index.ts';
 import { escapeHtml } from '../core/print/html.ts';
+import { foundryBlocks } from '../core/print/foundry.ts';
+import { parseEntries } from '../core/entries.ts';
 import {
   bookToHtml,
   bookToMarkdown,
@@ -203,13 +205,28 @@ export function renderRecord(
   });
 }
 
-/** Entries with no record around them (the generic entries card). */
+/** Entries with no record around them (the generic entries card), or
+ * as a Foundry (dnd5e) description (`foundry`, src/core/print/foundry.ts). */
+export function renderEntry(
+  entry: unknown,
+  format: 'foundry',
+  opts?: { style?: Style },
+): string;
 export function renderEntry(
   entry: unknown,
   format: RecordFormat,
+  opts?: RenderOptions & { style?: Style },
+): string | DiscordEmbed;
+export function renderEntry(
+  entry: unknown,
+  format: RecordFormat | 'foundry',
   opts: RenderOptions & { style?: Style } = {},
 ): string | DiscordEmbed {
   const { style = 'one', ...rest } = opts;
+  if (format === 'foundry')
+    return foundryBlocks(
+      entry == null ? [] : parseEntries(plain(entry) as Entry, 0, { style }),
+    );
   return print(entryOutputs(plain(entry) as Entry, style), format, rest, {
     name: '',
   });

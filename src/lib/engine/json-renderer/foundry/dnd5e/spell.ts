@@ -28,7 +28,7 @@ import {
   type ActivityData,
   type EffectData,
 } from './activities.ts';
-import { blocks } from './html.ts';
+import { renderEntry } from '../../api/index.ts';
 import { stableId } from './ids.ts';
 import type { ExportedDocument, FoundryExportContext } from './types.ts';
 
@@ -119,7 +119,7 @@ export function spellToFoundry(
     })
     .map((c) => conditionEffect(id, c, ctx.world?.statusIcons?.[c]));
 
-  const higher = r.higher.length ? blocks(r.higher) : '';
+  const higher = r.higher.length ? renderEntry(r.higher, 'foundry') : '';
   const template = r.area
     ? {
         type: AREA[r.area.shape] ?? r.area.shape,
@@ -145,7 +145,10 @@ export function spellToFoundry(
     type: 'spell',
     ...(ctx.img?.spell?.(r) && { img: ctx.img.spell(r) }),
     system: {
-      description: { value: blocks(r.entries) + higher, chat: '' },
+      description: {
+        value: renderEntry(r.entries, 'foundry') + higher,
+        chat: '',
+      },
       source: {
         book: ctx.source.abbreviation || ctx.source.json,
         page: r.page != null ? String(r.page) : '',

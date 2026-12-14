@@ -14,6 +14,8 @@
  */
 import {
   getFoundryWorldInfo,
+  getPreviewData,
+  getPreviewSiteFiles,
   openFoundryPack,
   readHomebrewFile,
   writeFoundryPack,
@@ -21,6 +23,7 @@ import {
   type PackWriteResult,
 } from '#lib/api/index.ts';
 import type { FoundryWorldInfo } from '#lib/engine/json-renderer/foundry/index.ts';
+import { siteDataPaths } from '#lib/engine/json-renderer/api/site.ts';
 import {
   brewRules,
   brewSource,
@@ -97,6 +100,9 @@ export interface ExportRequest {
 /** What an export reads and writes through; lib/api by default, a fake in tests. */
 export interface ExportIo {
   read: (file: string) => Promise<Record<string, unknown>>;
+  /** The site data files the file's copies name a base in (and its
+   * embeds and templates need). None: copies of site records fail. */
+  siteFiles?: (brew: Record<string, unknown>) => Promise<unknown[]>;
   worldInfo: (clientId: string) => Promise<FoundryWorldInfo>;
   openPack: (
     clientId: string,
@@ -111,8 +117,25 @@ export interface ExportIo {
   ) => Promise<PackWriteResult>;
 }
 
+/** The site files `brew` needs (siteDataPaths), through the preview's
+ * cached reads. Offline or with no site checkout, none. */
+async function loadSiteFiles(
+  brew: Record<string, unknown>,
+): Promise<unknown[]> {
+  try {
+    const { indexes = {} } = await getPreviewData();
+    const paths = siteDataPaths(brew, (p) => indexes[p]);
+    if (!paths.length) return [];
+    const got = await getPreviewSiteFiles(paths);
+    return paths.map((p) => got[p]).filter((f) => !!f);
+  } catch {
+    return [];
+  }
+}
+
 const apiIo: ExportIo = {
   read: readHomebrewFile,
+  siteFiles: loadSiteFiles,
   worldInfo: getFoundryWorldInfo,
   openPack: openFoundryPack,
   writePack: writeFoundryPack,
@@ -127,6 +150,8 @@ export async function runFoundryExport(
     req.onProgress?.({ step, done, total });
   progress('Reading the file');
   const brew = await io.read(req.file);
+  progress('Loading the official records it copies');
+  const siteFiles = (await io.siteFiles?.(brew)) ?? [];
   progress('Asking the world what it supports');
   const world = await io.worldInfo(req.clientId);
   // Open (or make) each compendium first: documents that link to each other
@@ -158,7 +183,7 @@ export async function runFoundryExport(
         [...opened].map(([key, pack]) => [key, pack.pack]),
       ),
     },
-    { types: [...opened.keys()] },
+    { types: [...opened.keys()], siteFiles },
   );
 
   const total = built.packs.reduce((n, p) => n + p.documents.length, 0);
