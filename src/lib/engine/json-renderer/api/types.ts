@@ -22,6 +22,18 @@ import {
   entriesToText,
 } from '../core/print/entries-card.ts';
 import * as action from '../action/index.ts';
+import {
+  BOOK_PROPS,
+  bookToHtml,
+  bookToMarkdown,
+  bookToText,
+  resolveBooks,
+  toBookDoc,
+  type BookDataEntry,
+  type BookIndexEntry,
+  type BookProp,
+  type ResolvedBook,
+} from '../adventurebook/index.ts';
 import * as background from '../background/index.ts';
 import * as charoption from '../charoption/index.ts';
 import * as cls from '../class/index.ts';
@@ -53,6 +65,14 @@ import * as spell from '../spell/index.ts';
 import * as table from '../table/index.ts';
 import * as traphazard from '../traphazard/index.ts';
 import * as vehicle from '../vehicle/index.ts';
+import * as citation from '../citation/index.ts';
+import * as encounterShape from '../encountershape/index.ts';
+import * as generator from '../generator/index.ts';
+import * as itemTable from '../itemtype/index.ts';
+import * as lootTable from '../loottable/index.ts';
+import * as monsterFeature from '../monsterfeature/index.ts';
+import * as spellList from '../spelllist/index.ts';
+import * as variantrule from '../variantrule/index.ts';
 
 export type Rec = Record<string, unknown>;
 export type Style = 'one' | 'classic';
@@ -226,6 +246,89 @@ const featureDef = (prop: 'classFeature' | 'subclassFeature'): TypeDef => ({
 });
 
 /** Every type the renderer has a card for, by brew array. */
+// --- Books and adventures ---------------------------------------------------
+
+/** Each book record's book, for its view. */
+const BOOKS = new WeakMap<Rec, ResolvedBook>();
+
+const sameId = (a: unknown, b: unknown) =>
+  String(a).toLowerCase() === String(b).toLowerCase();
+
+/** A book's name and chapter list, for the outputs a whole book doesn't fit. */
+const bookContentsEntry = (name: string, chapters: string[], byline = '') => ({
+  type: 'entries',
+  name,
+  entries: [
+    ...(byline ? [`{@i ${byline}}`] : []),
+    ...(chapters.length ? [{ type: 'list', items: chapters }] : []),
+  ],
+});
+
+/**
+ * Books and adventures: the index entry (`book`, `adventure`) and its text
+ * (`bookData`, `adventureData`), paired by id as the site's book page pairs
+ * them. Either record prints the whole book, as the book page does (an
+ * embed shows its name and chapters). A text with no index entry in the
+ * file prints under its id; an index entry with no text shows its contents.
+ * renderFile prints books after every other type, so it skips these.
+ */
+const bookDef = (prop: BookProp): TypeDef => {
+  const dataProp = `${prop}Data`;
+  return {
+    props: [prop, dataProp],
+    resolve: (ctx) => {
+      const index = list(ctx.file, prop) as BookIndexEntry[];
+      const texts = list(ctx.file, dataProp) as unknown as BookDataEntry[];
+      const unindexed = texts
+        .filter((t) => !index.some((m) => sameId(m.id, t.id)))
+        .map((t) => ({ name: String(t.id), id: t.id, source: t.source ?? '' }));
+      const books = resolveBooks([
+        { [prop]: [...index, ...unindexed], [dataProp]: texts },
+      ]);
+      const out: Rec[] = [];
+      for (const meta of index) {
+        const rec: Rec = { ...meta, __prop: prop };
+        const book = books.find((b) => b.meta === meta);
+        if (book) BOOKS.set(rec, book);
+        out.push(rec);
+      }
+      for (const text of texts) {
+        const rec: Rec = { ...(text as unknown as Rec), __prop: dataProp };
+        const book = books.find((b) => sameId(b.id, text.id));
+        if (book) BOOKS.set(rec, book);
+        out.push(rec);
+      }
+      return out;
+    },
+    view: (rec, ctx) => {
+      const book = BOOKS.get(rec);
+      if (!book) {
+        // An index entry alone: its name and the chapters it lists.
+        const contents = (rec.contents as { name?: unknown }[] | undefined) ?? [];
+        return entryOutputs(
+          bookContentsEntry(
+            String(rec.name ?? rec.id ?? ''),
+            contents.map((c) => String(c.name ?? '')),
+          ) as Entry,
+          ctx.style,
+        );
+      }
+      const doc = toBookDoc(book, { style: ctx.style });
+      const contents = bookContentsEntry(
+        doc.name,
+        doc.chapters.map((c) => c.name).filter(Boolean),
+        doc.byline,
+      ) as Entry;
+      return {
+        html: (o) => bookToHtml(doc, o),
+        markdown: (o) => bookToMarkdown(doc, o),
+        embed: (o) => entriesToDiscordEmbed(contents, { ...o, style: ctx.style }),
+        text: (o) => bookToText(doc, o),
+      };
+    },
+  };
+};
+
 export const TYPES: TypeDef[] = [
   {
     props: ['spell'],
@@ -652,6 +755,103 @@ export const TYPES: TypeDef[] = [
       text: legroup.legendaryGroupToText,
     },
   ),
+  simple(
+    ['variantrule'],
+    variantrule.resolveBrewVariantRules,
+    variantrule.toVariantRuleView,
+    {
+      html: variantrule.variantRuleToHtml,
+      markdown: variantrule.variantRuleToMarkdown,
+      embed: variantrule.variantRuleToDiscordEmbed,
+      text: variantrule.variantRuleToText,
+    },
+  ),
+  simple(['citation'], citation.resolveBrewCitations, citation.toCitationView, {
+    html: citation.citationToHtml,
+    markdown: citation.citationToMarkdown,
+    embed: citation.citationToDiscordEmbed,
+    text: citation.citationToText,
+  }),
+  // The item tables items draw on, each on its own (items use them too).
+  ...(
+    [
+      ['itemType', itemTable.resolveBrewItemTypes, itemTable.toItemTypeView],
+      [
+        'itemTypeAdditionalEntries',
+        itemTable.resolveBrewItemTypeEntries,
+        itemTable.toItemTypeEntriesView,
+      ],
+      ['itemEntry', itemTable.resolveBrewItemEntries, itemTable.toItemEntryView],
+    ] as const
+  ).map(([prop, resolve, toView]) =>
+    simple([prop], resolve as never, toView as never, {
+      html: itemTable.itemTableToHtml,
+      markdown: itemTable.itemTableToMarkdown,
+      embed: itemTable.itemTableToDiscordEmbed,
+      text: itemTable.itemTableToText,
+    }),
+  ),
+  // Encounter and name tables (the Encounter Generator and Names pages).
+  ...(['encounter', 'name'] as const).map((kind) =>
+    simple(
+      [kind],
+      kind === 'encounter'
+        ? generator.resolveBrewEncounters
+        : generator.resolveBrewNames,
+      (rec: generator.GeneratorData, o: { style: Style }) =>
+        generator.toGeneratorView(kind, rec, o),
+      {
+        html: generator.generatorToHtml,
+        markdown: generator.generatorToMarkdown,
+        embed: generator.generatorToDiscordEmbed,
+        text: generator.generatorToText,
+      },
+    ),
+  ),
+  simple(
+    ['encounterShape'],
+    encounterShape.resolveBrewEncounterShapes,
+    encounterShape.toEncounterShapeView,
+    {
+      html: encounterShape.encounterShapeToHtml,
+      markdown: encounterShape.encounterShapeToMarkdown,
+      embed: encounterShape.encounterShapeToDiscordEmbed,
+      text: encounterShape.encounterShapeToText,
+    },
+  ),
+  simple(
+    ['monsterfeatures'],
+    monsterFeature.resolveBrewMonsterFeatures,
+    monsterFeature.toMonsterFeatureView,
+    {
+      html: monsterFeature.monsterFeatureToHtml,
+      markdown: monsterFeature.monsterFeatureToMarkdown,
+      embed: monsterFeature.monsterFeatureToDiscordEmbed,
+      text: monsterFeature.monsterFeatureToText,
+    },
+  ),
+  simple(['spellList'], spellList.resolveBrewSpellLists, spellList.toSpellListView, {
+    html: spellList.spellListToHtml,
+    markdown: spellList.spellListToMarkdown,
+    embed: spellList.spellListToDiscordEmbed,
+    text: spellList.spellListToText,
+  }),
+  // One object (source → item → tables), not a list: a record per source.
+  {
+    props: ['linkedLootTables'],
+    resolve: (ctx) =>
+      lootTable.resolveBrewLootTables({
+        linkedLootTables: ctx.file.linkedLootTables as never,
+      }),
+    view: (rec, ctx) =>
+      outputs(lootTable.toLootTableView(rec as never, { style: ctx.style }), {
+        html: lootTable.lootTableToHtml,
+        markdown: lootTable.lootTableToMarkdown,
+        embed: lootTable.lootTableToDiscordEmbed,
+        text: lootTable.lootTableToText,
+      }),
+  },
+  ...BOOK_PROPS.map(bookDef),
 ];
 
 /** Each type by every array it covers. */

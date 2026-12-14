@@ -29,6 +29,7 @@
  */
 import { brewRules, brewSource, exportForFoundry } from './index.ts';
 import { SAMPLE_BREW } from './reference-samples.ts';
+import { stableId } from './ids.ts';
 
 /** The dnd5e version these shapes were checked against. */
 export const DND5E_VERSION = '6.1.2';
@@ -241,6 +242,29 @@ const ACTIVITY_COMMON: FoundryField[] = [
     description: 'Empty: nothing consumed beyond a spell slot.',
   },
   {
+    path: 'consumption.targets[].type',
+    type: '"itemUses" | "activityUses" | "attribute"',
+    description:
+      "What a creature's action spends: its item's uses (a recharge, so many a day), or an attribute (legendary actions, Legendary Resistance).",
+    from: 'name ({@recharge}, "(3/Day)", "(Costs 2 Actions)")',
+  },
+  {
+    path: 'consumption.targets[].target',
+    type: 'string',
+    description:
+      'The attribute: "resources.legact.value" or "resources.legres.value"; empty for item uses.',
+  },
+  {
+    path: 'consumption.targets[].value',
+    type: 'string',
+    description: 'How much: a legendary action\'s cost, else "1".',
+  },
+  {
+    path: 'consumption.targets[].scaling',
+    type: 'object',
+    description: 'Empty.',
+  },
+  {
     path: 'consumption.scaling.allowed',
     type: 'boolean',
     description:
@@ -297,9 +321,53 @@ const ACTIVITY_COMMON: FoundryField[] = [
     description: 'false.',
   },
   { path: 'target.template.units', type: 'string', description: '"ft".' },
+  {
+    path: 'target.template.type',
+    type: 'string',
+    description:
+      'A creature\'s area: "cone", "line", "radius" (an Emanation)… (a spell\'s area is on the spell).',
+    from: 'entries ("30-foot Cone")',
+  },
+  {
+    path: 'target.template.size',
+    type: 'string',
+    description: "The area's size in feet.",
+    from: 'entries',
+  },
+  {
+    path: 'target.template.width',
+    type: 'string',
+    description: "A line's width in feet.",
+    from: 'entries',
+  },
   { path: 'target.affects.choice', type: 'boolean', description: 'false.' },
   { path: 'uses.spent', type: 'number', description: '0.' },
-  { path: 'uses.recovery', type: 'array', description: 'Empty.' },
+  {
+    path: 'uses.recovery',
+    type: 'array',
+    description: "Empty, or when a creature's spell's own uses come back.",
+  },
+  {
+    path: 'uses.max',
+    type: 'string',
+    description: "A creature's spell cast so many times a day each.",
+    from: 'spellcasting.daily ("1e")',
+  },
+  {
+    path: 'uses.recovery[].period',
+    type: 'string',
+    description: '"day", "sr", "lr" or "recharge".',
+  },
+  {
+    path: 'uses.recovery[].formula',
+    type: 'string',
+    description: 'A recharge roll.',
+  },
+  {
+    path: 'uses.recovery[].type',
+    type: 'string',
+    description: '"recoverAll".',
+  },
 ];
 
 const DAMAGE_PARTS: FoundryField = {
@@ -321,8 +389,12 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     foundryType: 'npc',
     brewKeys: ['monster'],
     summary:
-      "A creature's statistics as an NPC actor, the way dnd5e's monster compendium writes them. Its traits and actions aren't exported yet.",
-    maps: { 'system.abilities': '<ability>', 'system.skills': '<skill>' },
+      "A creature as an NPC actor, the way dnd5e's monster compendium writes it: its statistics, and its traits and actions as items. Its gear and spellcasting aren't exported yet.",
+    maps: {
+      'system.abilities': '<ability>',
+      'system.skills': '<skill>',
+      'system.spells': '<slot>',
+    },
     fields: [
       ITEM_COMMON[0],
       { path: 'name', type: 'string', description: 'The name.', from: 'name' },
@@ -607,7 +679,44 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'items',
         type: 'Item[]',
-        description: 'Empty for now: traits, actions and gear come later.',
+        description:
+          'Its traits and actions (see Creature feature and Natural weapon). Gear and spellcasting come later.',
+        opaque: true,
+      },
+      {
+        path: 'system.resources.legres.max',
+        type: 'number',
+        description: "Legendary Resistance's uses a day; 0 without it.",
+        from: 'trait ("Legendary Resistance (3/Day)")',
+      },
+      {
+        path: 'system.resources.legres.spent',
+        type: 'number',
+        description: '0.',
+      },
+      {
+        path: 'system.attributes.spellcasting',
+        type: 'string',
+        description: 'Its spellcasting ability.',
+        from: 'spellcasting[].ability',
+      },
+      {
+        path: 'system.attributes.spell.level',
+        type: 'number',
+        description: 'Its caster level.',
+        from: 'spellcasting[].headerEntries ("an 11th-level spellcaster")',
+      },
+      {
+        path: 'system.spells.<slot>.value',
+        type: 'number',
+        description: 'Spell slots of that level ("spell3").',
+        from: 'spellcasting[].spells.<level>.slots',
+      },
+      {
+        path: 'system.spells.<slot>.override',
+        type: 'number',
+        description: 'The same: a creature has the slots it prints.',
+        from: 'spellcasting[].spells.<level>.slots',
       },
       { path: 'effects', type: 'ActiveEffect[]', description: 'Empty.' },
     ],
@@ -774,11 +883,50 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         from: 'components.m.cost',
       },
       { path: 'system.materials.supply', type: 'number', description: '0.' },
-      { path: 'system.uses.max', type: 'string', description: 'Empty.' },
+      {
+        path: 'system.uses.max',
+        type: 'string',
+        description: "Empty; on a creature, an innate spell's uses.",
+        from: 'monster spellcasting (daily, rest)',
+      },
       { path: 'system.uses.spent', type: 'number', description: '0.' },
-      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
-      { path: 'system.method', type: 'string', description: '"spell".' },
-      { path: 'system.prepared', type: 'number', description: '0.' },
+      {
+        path: 'system.uses.recovery',
+        type: 'array',
+        description: 'Empty; on a creature, when its uses come back.',
+      },
+      {
+        path: 'system.uses.recovery[].period',
+        type: '"day" | "sr" | "lr" | "recharge"',
+        description: 'Each day, short rest, long rest, or on a recharge.',
+      },
+      {
+        path: 'system.uses.recovery[].formula',
+        type: 'string',
+        description: 'A recharge roll.',
+      },
+      {
+        path: 'system.uses.recovery[].type',
+        type: 'string',
+        description: '"recoverAll".',
+      },
+      {
+        path: 'system.method',
+        type: 'string',
+        description:
+          '"spell"; on a creature that carries a copy (decision 38): "atwill", "innate" (so many uses), or "spell" (from its slots).',
+      },
+      {
+        path: 'system.prepared',
+        type: 'number',
+        description: "0; 1 for a creature's spell cast from slots.",
+      },
+      {
+        path: 'system.sourceItem',
+        type: 'string',
+        description:
+          'On a creature: the feature that casts it ("feat:spellcasting").',
+      },
       ACTIVITIES,
     ]),
   },
@@ -1135,28 +1283,41 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Activities',
     document: 'Activity',
     foundryType: 'attack',
-    brewKeys: ['spell'],
+    brewKeys: ['spell', 'monster'],
     summary: 'An attack roll, then damage on a hit.',
     fields: [
       ...ACTIVITY_COMMON,
       {
         path: 'attack.ability',
         type: 'string',
-        description: 'Empty: the spellcasting ability.',
+        description:
+          'Empty: the spellcasting ability (a spell), or the weapon\'s; "str" or "dex" when that is what gives a creature\'s printed bonus.',
       },
-      { path: 'attack.bonus', type: 'string', description: 'Empty.' },
+      {
+        path: 'attack.bonus',
+        type: 'string',
+        description:
+          "Empty, or what a creature's printed to-hit adds beyond its ability and proficiency (the whole bonus when `flat`).",
+        from: 'entries ({@hit})',
+      },
       { path: 'attack.critical.threshold', type: 'null', description: 'null.' },
-      { path: 'attack.flat', type: 'boolean', description: 'false.' },
+      {
+        path: 'attack.flat',
+        type: 'boolean',
+        description:
+          "false; true for a creature's spell attack, whose bonus is as printed.",
+      },
       {
         path: 'attack.type.value',
-        type: '"melee" | "ranged"',
-        description: 'Melee or ranged.',
-        from: 'spellAttack',
+        type: '"melee" | "ranged" | ""',
+        description:
+          "Melee or ranged; empty for a creature's weapon, which says.",
+        from: 'spellAttack, entries ({@atkr})',
       },
       {
         path: 'attack.type.classification',
         type: 'string',
-        description: '"spell".',
+        description: '"spell"; empty for a creature\'s weapon.',
       },
       { path: 'damage.critical.bonus', type: 'string', description: 'Empty.' },
       { path: 'damage.includeBase', type: 'boolean', description: 'true.' },
@@ -1169,7 +1330,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Activities',
     document: 'Activity',
     foundryType: 'save',
-    brewKeys: ['spell'],
+    brewKeys: ['spell', 'monster'],
     summary: 'A saving throw, with damage and effects on a failure.',
     fields: [
       ...ACTIVITY_COMMON,
@@ -1182,9 +1343,15 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'save.dc.calculation',
         type: 'string',
-        description: '"spellcasting".',
+        description:
+          '"spellcasting" (a spell); empty for a creature, whose DC is printed.',
       },
-      { path: 'save.dc.formula', type: 'string', description: 'Empty.' },
+      {
+        path: 'save.dc.formula',
+        type: 'string',
+        description: "Empty; a creature's printed DC.",
+        from: 'entries ({@dc})',
+      },
       {
         path: 'damage.onSave',
         type: '"half" | "none"',
@@ -1234,7 +1401,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Activities',
     document: 'Activity',
     foundryType: 'utility',
-    brewKeys: ['spell'],
+    brewKeys: ['spell', 'monster'],
     summary: 'Using it with no roll, applying any effects.',
     fields: [
       ...ACTIVITY_COMMON,
@@ -1294,6 +1461,220 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         description: 'Dice added per step.',
       },
       { path: 'scaling.formula', type: 'string', description: 'Empty.' },
+    ],
+  },
+  {
+    id: 'activity:cast',
+    label: 'Cast',
+    group: 'Activities',
+    document: 'Activity',
+    foundryType: 'cast',
+    brewKeys: ['monster'],
+    summary:
+      "A creature casting a spell from the world's compendia (decision 38): dnd5e copies the spell onto the creature when it is cast.",
+    fields: [
+      ...ACTIVITY_COMMON,
+      {
+        path: 'spell.uuid',
+        type: 'string',
+        description: "The spell in the world's compendia.",
+        from: 'spellcasting ({@spell})',
+      },
+      {
+        path: 'spell.level',
+        type: 'number | null',
+        description: 'The level it is cast at; null for a cantrip.',
+        from: 'spellcasting ("level 5 version")',
+      },
+      {
+        path: 'spell.properties',
+        type: 'string[]',
+        description: 'The components it does without ("material").',
+        from: 'spellcasting.headerEntries ("requiring no Material components")',
+      },
+      {
+        path: 'spell.spellbook',
+        type: 'boolean',
+        description: 'true: shown with its spells.',
+      },
+      {
+        path: 'spell.ability',
+        type: 'string',
+        description: "Empty: the creature's spellcasting ability.",
+      },
+      {
+        path: 'spell.challenge.attack',
+        type: 'string | null',
+        description:
+          'The printed attack bonus, when its ability and proficiency would give another.',
+        from: 'spellcasting.headerEntries ({@hit})',
+      },
+      {
+        path: 'spell.challenge.save',
+        type: 'string | null',
+        description: 'The printed save DC, likewise.',
+        from: 'spellcasting.headerEntries ({@dc})',
+      },
+      {
+        path: 'spell.challenge.override',
+        type: 'boolean',
+        description: 'Whether either is set.',
+      },
+    ],
+  },
+  {
+    id: 'activity:check',
+    label: 'Check',
+    group: 'Activities',
+    document: 'Activity',
+    foundryType: 'check',
+    brewKeys: ['monster'],
+    summary: "An ability check against a DC: escaping a creature's grapple.",
+    fields: [
+      ...ACTIVITY_COMMON,
+      { path: 'name', type: 'string', description: '"Escape Check".' },
+      {
+        path: 'check.ability',
+        type: 'string',
+        description: 'Empty: either skill.',
+      },
+      {
+        path: 'check.associated',
+        type: 'string[]',
+        description: '["acr", "ath"]: Acrobatics or Athletics.',
+      },
+      { path: 'check.dc.calculation', type: 'string', description: 'Empty.' },
+      {
+        path: 'check.dc.formula',
+        type: 'string',
+        description: 'The escape DC.',
+        from: 'entries ("escape DC 13")',
+      },
+    ],
+  },
+  {
+    id: 'monsterFeature',
+    label: 'Creature feature',
+    group: 'Embedded',
+    document: 'Item',
+    foundryType: 'feat',
+    brewKeys: ['monster'],
+    summary:
+      "A creature's trait or action, on its actor: a trait does nothing by itself; an action forces a save or is a utility; a legendary action spends legendary actions.",
+    fields: [
+      ...ITEM_COMMON.filter(
+        (f) =>
+          !f.path.startsWith('flags.') &&
+          f.path !== 'effects' &&
+          f.path !== 'img',
+      ),
+      { path: 'system.type.value', type: 'string', description: '"monster".' },
+      { path: 'system.type.subtype', type: 'string', description: 'Empty.' },
+      {
+        path: 'system.properties',
+        type: 'string[]',
+        description: '["trait"] for a trait.',
+        from: 'trait',
+      },
+      {
+        path: 'system.uses.max',
+        type: 'string',
+        description:
+          '"1" for a recharge, else its uses a day; empty without a limit.',
+        from: 'name ({@recharge}, "(3/Day)")',
+      },
+      { path: 'system.uses.spent', type: 'number', description: '0.' },
+      {
+        path: 'system.uses.recovery',
+        type: 'array',
+        description: 'How its uses come back.',
+        from: 'name',
+      },
+      {
+        path: 'system.uses.recovery[].period',
+        type: '"recharge" | "day"',
+        description: 'A recharge roll, or each day.',
+        from: 'name',
+      },
+      {
+        path: 'system.uses.recovery[].formula',
+        type: 'string',
+        description: 'The lowest recharge roll ("5").',
+        from: 'name ({@recharge 5})',
+      },
+      {
+        path: 'system.uses.recovery[].type',
+        type: 'string',
+        description: '"recoverAll".',
+      },
+      {
+        path: 'system.activities',
+        type: 'object',
+        description: 'Empty for a trait, which does nothing by itself.',
+      },
+      ACTIVITIES,
+    ],
+  },
+  {
+    id: 'naturalWeapon',
+    label: 'Natural weapon',
+    group: 'Embedded',
+    document: 'Item',
+    foundryType: 'weapon',
+    brewKeys: ['monster'],
+    summary:
+      "A creature's attack (one that isn't a spell), on its actor: the weapon's damage is the first roll on a hit, and its attack activity adds the rest.",
+    fields: [
+      ...ITEM_COMMON.filter(
+        (f) =>
+          !f.path.startsWith('flags.') &&
+          f.path !== 'effects' &&
+          f.path !== 'img',
+      ),
+      { path: 'system.type.value', type: 'string', description: '"natural".' },
+      { path: 'system.type.baseItem', type: 'string', description: 'Empty.' },
+      {
+        path: 'system.damage.base',
+        type: 'DamagePart',
+        description:
+          "The first damage roll, its bonus beyond the attack ability's modifier (see Damage part).",
+        from: 'entries ({@h})',
+        opaque: true,
+      },
+      {
+        path: 'system.range.value',
+        type: 'number | null',
+        description: "A ranged attack's normal range.",
+        from: 'entries ("range 80/320 ft.")',
+      },
+      {
+        path: 'system.range.long',
+        type: 'number | null',
+        description: 'Its long range.',
+        from: 'entries',
+      },
+      {
+        path: 'system.range.reach',
+        type: 'number | null',
+        description: 'Reach, when it is more than 5 feet.',
+        from: 'entries ("reach 10 ft.")',
+      },
+      { path: 'system.range.units', type: 'string', description: '"ft".' },
+      { path: 'system.properties', type: 'string[]', description: 'Empty.' },
+      { path: 'system.equipped', type: 'boolean', description: 'true.' },
+      { path: 'system.proficient', type: 'number', description: '1.' },
+      {
+        path: 'system.uses.max',
+        type: 'string',
+        description: 'Empty, or its uses (as a creature feature).',
+      },
+      { path: 'system.uses.spent', type: 'number', description: '0.' },
+      {
+        path: 'system.uses.recovery',
+        type: 'array',
+        description: 'Empty, or how its uses come back.',
+      },
+      ACTIVITIES,
     ],
   },
   {
@@ -1422,6 +1803,19 @@ export function foundrySchemaExamples(): Map<string, unknown[]> {
       spell: 'world.sample-book-spells',
       class: 'world.sample-book-classes',
     },
+    // One spell in the world's compendia, so a creature both links one
+    // (a cast activity) and carries a copy of another (decision 38).
+    world: {
+      compendium: [
+        {
+          uuid: `Compendium.world.sample-book-spells.Item.${stableId('spell:SampleBook:Breaking Swell')}`,
+          name: 'Breaking Swell',
+          type: 'spell',
+          level: 3,
+          packageType: 'world',
+        },
+      ],
+    },
   });
   const out = new Map<string, unknown[]>();
   const add = (id: string, x: unknown) =>
@@ -1451,6 +1845,27 @@ export function foundrySchemaExamples(): Map<string, unknown[]> {
       }
       for (const e of (d.effects as unknown[] | undefined) ?? [])
         add('activeEffect', e);
+      // An actor's items, and what they do.
+      for (const i of (d.items as Raw[] | undefined) ?? []) {
+        add(
+          i.type === 'weapon'
+            ? 'naturalWeapon'
+            : i.type === 'spell'
+              ? 'spell'
+              : 'monsterFeature',
+          i,
+        );
+        const base = ((i.system as Raw).damage as Raw | undefined)?.base;
+        if (base) add('damagePart', base);
+        for (const a of Object.values(
+          ((i.system as Raw).activities ?? {}) as Record<string, Raw>,
+        )) {
+          add(`activity:${String(a.type)}`, a);
+          for (const part of ((a.damage as Raw | undefined)?.parts as
+            unknown[] | undefined) ?? [])
+            add('damagePart', part);
+        }
+      }
     }
   return out;
 }

@@ -38,6 +38,7 @@ import { escapeHtml } from '../core/print/html.ts';
 import { foundryBlocks } from '../core/print/foundry.ts';
 import { parseEntries } from '../core/entries.ts';
 import {
+  BOOK_PROPS,
   bookToHtml,
   bookToMarkdown,
   bookToText,
@@ -322,6 +323,17 @@ const PART_TITLES: Record<string, string> = {
   itemProperty: 'Item Properties',
   itemMastery: 'Weapon Mastery Properties',
   legendaryGroup: 'Legendary Groups',
+  variantrule: 'Variant Rules',
+  citation: 'Citations',
+  itemType: 'Item Types',
+  itemTypeAdditionalEntries: 'Item Type Text',
+  itemEntry: 'Item Text Templates',
+  encounter: 'Encounter Tables',
+  name: 'Name Tables',
+  encounterShape: 'Encounter Shapes',
+  monsterfeatures: 'CR Calculator Features',
+  spellList: 'Spell Lists',
+  linkedLootTables: 'Linked Loot Tables',
 };
 
 export type FileFormat = Exclude<RecordFormat, 'discordEmbed'>;
@@ -368,14 +380,16 @@ export function renderFile(
   const seen = new Set<object>();
   for (const def of TYPES) {
     const prop = def.props[0];
-    // Features show inside their classes and subclasses.
+    // Features show inside their classes and subclasses; books and
+    // adventures print after everything else, below.
     if (prop === 'classFeature' || prop === 'subclassFeature') continue;
-    if (
-      !def.props.some(
-        (p) => Array.isArray(doc[p]) && (doc[p] as unknown[]).length,
-      )
-    )
-      continue;
+    if ((BOOK_PROPS as readonly string[]).includes(prop)) continue;
+    // An array with records in it (linked loot tables: an object with keys).
+    const has = (v: unknown) =>
+      Array.isArray(v)
+        ? v.length > 0
+        : !!v && typeof v === 'object' && Object.keys(v).length > 0;
+    if (!def.props.some((p) => has(doc[p]))) continue;
     const records = def.props
       .flatMap((p) => lib.records(p))
       .filter((r) => !seen.has(r) && (seen.add(r), true));

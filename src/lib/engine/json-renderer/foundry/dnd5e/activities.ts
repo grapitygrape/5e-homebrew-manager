@@ -19,7 +19,8 @@ import type { Roll } from '../read/dice.ts';
 import type { Scaling } from '../read/spell.ts';
 import { stableId } from './ids.ts';
 
-export type ActivityType = 'attack' | 'save' | 'damage' | 'heal' | 'utility';
+export type ActivityType =
+  'attack' | 'save' | 'damage' | 'heal' | 'utility' | 'check' | 'cast';
 
 export interface DamagePart {
   number: number;
@@ -97,7 +98,7 @@ export function activity(
 export function attackActivity(
   n: number,
   base: ActivityBase,
-  kind: 'melee' | 'ranged',
+  kind: 'melee' | 'ranged' | '',
   classification: 'spell' | 'weapon' | '',
   parts: DamagePart[],
 ): ActivityData {
@@ -161,6 +162,26 @@ export function utilityActivity(
     ...activity('utility', n, base),
     roll: { formula: '', name: '', prompt: false, visible: false },
     effects: effectIds.map((_id) => ({ _id })),
+  };
+}
+
+/** An ability check against a DC: escaping a creature's grapple. */
+export function escapeActivity(
+  n: number,
+  base: ActivityBase,
+  dc: number,
+): ActivityData {
+  return {
+    ...activity('check', n, {
+      ...base,
+      activation: { type: 'special', value: null },
+    }),
+    name: 'Escape Check',
+    check: {
+      ability: '',
+      associated: ['acr', 'ath'],
+      dc: { calculation: '', formula: String(dc) },
+    },
   };
 }
 

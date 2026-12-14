@@ -262,6 +262,56 @@ describe('richPreview, class and subclass features', () => {
   });
 });
 
+describe('richPreview, books and the smaller types', () => {
+  const doc = {
+    book: [
+      { name: 'Sample Almanac', id: 'HB-ALM', source: 'HB', contents: [{ name: 'Tides' }] },
+    ],
+    bookData: [
+      {
+        id: 'HB-ALM',
+        source: 'HB',
+        data: [{ type: 'section', name: 'Tides', entries: ['The sea rises.'] }],
+      },
+    ],
+  };
+
+  it('prints a book from its index entry or its text', () => {
+    for (const [type, entity] of [
+      ['book', doc.book[0]],
+      ['bookData', doc.bookData[0]],
+    ] as const) {
+      const p = richPreview(type, entity, { doc });
+      expect(p?.html).toContain('Sample Almanac');
+      expect(p?.html).toContain('The sea rises.');
+    }
+  });
+
+  it('prints a variant rule, a CR calculator feature and linked loot tables', () => {
+    expect(
+      richPreview('variantrule', {
+        name: 'Sample Rule',
+        source: 'HB',
+        ruleType: 'O',
+        entries: ['Roll twice.'],
+      })?.text,
+    ).toContain('Optional Rule');
+    // CR calculator features have no source.
+    expect(
+      richPreview('monsterfeatures', {
+        name: 'Sample Grit',
+        example: 'Goblin',
+        effect: 'It shrugs off a hit.',
+      })?.text,
+    ).toContain('It shrugs off a hit.');
+    // One object of sources, not a list.
+    expect(
+      richPreview('linkedLootTables', { HB: { 'Sample Blade': ['Table A'] } })
+        ?.text,
+    ).toContain('Sample Blade: Table A');
+  });
+});
+
 describe('entryPreview', () => {
   it('prints a bare entry every way an entity prints', () => {
     // Alert (XPHB), its first benefit.

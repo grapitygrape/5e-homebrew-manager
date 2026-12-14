@@ -130,6 +130,8 @@ const FEATURES = new Set(['classFeature', 'subclassFeature']);
  * file's features so the rest still fill in its refs.
  */
 function fileFor(prop: string, e: Rec, doc: Rec): Rec {
+  // Linked loot tables are one object (source → item → tables), not a list.
+  if (prop === 'linkedLootTables') return { ...doc, [prop]: e };
   if (!FEATURES.has(prop)) return { ...doc, [prop]: [e] };
   const hash = HASHES[prop](e);
   const others = (Array.isArray(doc[prop]) ? (doc[prop] as Rec[]) : []).filter(
@@ -181,7 +183,7 @@ export function richPreview(
   }: PreviewOptions = {},
 ): RichPreview | null {
   const prop = ALIASES[type] ?? type;
-  if (!RECORD_PROPS.has(prop) || !isNamed(entity)) return null;
+  if (!RECORD_PROPS.has(prop) || !isPreviewable(prop, entity)) return null;
   try {
     const e = plain(entity);
     const lib = resolveFile(fileFor(prop, e, plain(doc)), {
@@ -322,6 +324,21 @@ function allOutputs(
     embedLength: embedLength(embedOut),
     text: renderRecord(rec, 'text', { ...base, fluff })!,
   };
+}
+
+/**
+ * Enough of a record to preview: a name and source (isNamed), except a
+ * book's or adventure's text (an id), a CR calculator feature (a name: they
+ * have no source) and linked loot tables (one object of sources).
+ */
+function isPreviewable(prop: string, v: unknown): v is Rec {
+  if (!v || typeof v !== 'object') return false;
+  const o = v as Rec;
+  if (prop === 'bookData' || prop === 'adventureData')
+    return typeof o.id === 'string';
+  if (prop === 'monsterfeatures') return typeof o.name === 'string';
+  if (prop === 'linkedLootTables') return !Array.isArray(v);
+  return isNamed(v);
 }
 
 /** A name, and a source of its own or (a generic variant's) in `inherits`. */

@@ -181,6 +181,13 @@ const COPY_TAG: Record<string, string> = {
 export function siteDataPaths(
   file: unknown,
   readIndex: (path: string) => Rec | null | undefined,
+  {
+    castSpells = false,
+  }: {
+    /** Also the spells its creatures cast (the Foundry export copies them
+     * when a world's compendia lack them). */
+    castSpells?: boolean;
+  } = {},
 ): string[] {
   const paths = new Set<string>();
   const indexes = new Map<string, Rec | null | undefined>();
@@ -246,6 +253,13 @@ export function siteDataPaths(
       if (copy?.name && !own.has(key(copy))) add(tag, copy);
     }
   }
+  if (castSpells)
+    for (const mon of ((file as Rec | null)?.monster as Rec[] | undefined) ??
+      [])
+      for (const m of JSON.stringify(mon?.spellcasting ?? []).matchAll(
+        /\{@spell [^}|]+\|([^}|]+)/g,
+      ))
+        add('spell', { source: m[1] });
   if (usesTemplates(file)) paths.add('bestiary/template.json');
   return [...paths];
 }

@@ -24,6 +24,8 @@
  *     is in none of them is reported as failed.
  */
 import { resolveFile } from '../../api/index.ts';
+import type { CopyFinder, Rec } from '../../core/copy.ts';
+import { filesFinder } from '../../core/page-records.ts';
 import type { Entity } from '../entity.ts';
 import { CLASS_KEYS, classesToFoundry } from './class.ts';
 import { spellToFoundry } from './spell.ts';
@@ -146,7 +148,7 @@ export interface ExportOptions extends ExportFiles {
 
 export function exportForFoundry(
   brew: Record<string, unknown>,
-  ctx: FoundryExportContext,
+  context: FoundryExportContext,
   opts: ExportOptions = {},
 ): FoundryExport {
   const packs: ExportedPack[] = [];
@@ -157,6 +159,29 @@ export function exportForFoundry(
     siteFiles: opts.siteFiles,
   };
   let lib: ReturnType<typeof resolveFile> | undefined;
+  // A creature's spells to copy: the file's (resolved), then the others'.
+  let others: CopyFinder<Rec> | undefined;
+  const ctx: FoundryExportContext = {
+    findSpell: (name, source) => {
+      const own = (lib ??= resolveFile(brew, files)).find('spell', {
+        name,
+        source,
+      });
+      if (own) {
+        const { __prop: _, ...rec } = own as Entity;
+        return rec;
+      }
+      others ??= filesFinder('spell', [
+        ...(files.dependencies ?? []),
+        ...(files.siteFiles ?? []),
+      ] as object[]);
+      const hit = others(name, source, 'spell');
+      if (!hit) return undefined;
+      const { __prop: _, ...rec } = hit as Entity;
+      return rec;
+    },
+    ...context,
+  };
   for (const writer of FOUNDRY_TYPES) {
     if (opts.types && !opts.types.includes(writer.key)) continue;
     if (writer.writeAll) {

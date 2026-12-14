@@ -256,7 +256,55 @@ export const SAMPLE_CREATURE = {
   conditionImmune: ['grappled', 'restrained'],
   languages: ['Primordial (Aquan)', 'Tidespeak; telepathy 60 ft.'],
   cr: '4',
-  legendary: [{ name: 'Surge', entries: ['The warden moves.'] }],
+  trait: [
+    {
+      name: 'Legendary Resistance (3/Day)',
+      entries: [
+        'If the warden fails a saving throw, it can choose to succeed instead.',
+      ],
+    },
+    { name: 'Amphibious', entries: ['The warden can breathe air and water.'] },
+  ],
+  action: [
+    { name: 'Multiattack', entries: ['The warden makes two Slam attacks.'] },
+    {
+      name: 'Slam',
+      entries: [
+        '{@atkr m} {@hit 6}, reach 10 ft. {@h}13 ({@damage 2d8 + 4}) Bludgeoning damage plus 3 ({@damage 1d6}) Cold damage. If the target is a creature, it makes a {@actSave con} {@dc 14}. {@actSaveFail} The target has the {@condition Restrained|XPHB} condition.',
+      ],
+    },
+    {
+      name: 'Undertow',
+      entries: [
+        '{@atkr m} {@hit 6}, reach 5 ft. {@h}8 ({@damage 1d8 + 4}) Bludgeoning damage, and the target has the {@condition Grappled|XPHB} condition (escape {@dc 14}).',
+      ],
+    },
+    {
+      name: 'Brine Spray {@recharge 5}',
+      entries: [
+        '{@actSave dex} {@dc 14}, each creature in a 30-foot {@variantrule Cone [Area of Effect]|XPHB|Cone}. {@actSaveFail} 21 ({@damage 6d6}) Cold damage. {@actSaveSuccess} Half damage.',
+      ],
+    },
+  ],
+  legendary: [
+    {
+      name: 'Surge (Costs 2 Actions)',
+      entries: ['The warden moves up to its Speed.'],
+    },
+  ],
+  spellcasting: [
+    {
+      name: 'Spellcasting',
+      type: 'spellcasting',
+      headerEntries: [
+        'The warden casts one of the following spells, requiring no Material components and using Wisdom as the spellcasting ability (spell save {@dc 13}):',
+      ],
+      will: ['{@spell Salt Ward|SampleBook}'],
+      daily: { '1e': ['{@spell Breaking Swell|SampleBook} (level 5 version)'] },
+      ability: 'wis',
+      displayAs: 'action',
+    },
+  ],
 };
 
 /** Every sample as one homebrew file. */

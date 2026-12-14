@@ -11,9 +11,13 @@
  *   Challenge Rating, and legendary actions. What doesn't map to a key is
  *   kept as the record prints it, in the matching `custom` field.
  *
+ *   Its traits and actions are embedded items (creature-items.ts).
+ *
+ *   Its spellcasting is a feature that casts linked spells, or carries
+ *   copies (creature-spellcasting.ts).
+ *
  * NOT YET
- *   Its traits, actions, gear and spellcasting as embedded items: a note says
- *   so until they are written.
+ *   Its gear as embedded items: a note says so.
  */
 import type { Entity } from '../entity.ts';
 import {
@@ -22,6 +26,10 @@ import {
   type CreatureReading,
 } from '../read/creature.ts';
 import { slugify } from '../read/class.ts';
+import { readFeatures } from '../read/creature-feature.ts';
+import { featureItems } from './creature-items.ts';
+import { readSpellcasting } from '../read/creature-spellcasting.ts';
+import { spellcastingItems } from './creature-spellcasting.ts';
 import { stableId } from './ids.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { SKILLS } from './traits.ts';
@@ -203,7 +211,34 @@ export function creatureToFoundry(
   if (r.ac.value != null && r.ac.text && !r.ac.natural)
     notes.push(`its Armor Class (${r.ac.value}) comes from ${r.ac.text}`);
   if (r.hp.special) notes.push(`Hit Points: ${r.hp.special}`);
-  notes.push("its traits and actions aren't exported yet");
+  if (Array.isArray(rec.gear) && rec.gear.length)
+    notes.push("its gear isn't exported yet (its attacks are)");
+  const source = {
+    book: ctx.source.abbreviation || ctx.source.json,
+    page: r.page != null ? String(r.page) : '',
+    custom: '',
+    rules: ctx.rules,
+    revision: 1,
+    license: '',
+  };
+  const features = featureItems(id, r, readFeatures(rec), source, ctx);
+  notes.push(...features.notes);
+  const casting = spellcastingItems(
+    id,
+    r,
+    (Array.isArray(rec.spellcasting) ? rec.spellcasting : [])
+      .filter((e): e is Record<string, unknown> => !!e && typeof e === 'object')
+      .map(readSpellcasting),
+    source,
+    ctx,
+  );
+  notes.push(...casting.notes);
+  const spells = Object.fromEntries(
+    Object.entries(casting.actor.slots).map(([lv, n]) => [
+      `spell${lv}`,
+      { value: n, override: n },
+    ]),
+  );
 
   const data = {
     _id: id,
@@ -213,6 +248,7 @@ export function creatureToFoundry(
       identifier: slugify(r.name),
       abilities,
       skills,
+      ...(Object.keys(spells).length && { spells }),
       attributes: {
         ac,
         hp: {
@@ -231,6 +267,10 @@ export function creatureToFoundry(
         },
         movement,
         senses: { units: 'ft', ranges, special: r.senses.special.join('; ') },
+        ...(casting.actor.ability && { spellcasting: casting.actor.ability }),
+        ...(casting.actor.casterLevel && {
+          spell: { level: casting.actor.casterLevel },
+        }),
       },
       details: {
         alignment: r.alignment,
@@ -262,22 +302,16 @@ export function creatureToFoundry(
       },
       resources: {
         legact: { max: r.legendaryActions, spent: 0 },
+        legres: { max: features.legendaryResistance, spent: 0 },
       },
-      source: {
-        book: ctx.source.abbreviation || ctx.source.json,
-        page: r.page != null ? String(r.page) : '',
-        custom: '',
-        rules: ctx.rules,
-        revision: 1,
-        license: '',
-      },
+      source,
     },
     prototypeToken: {
       name: r.name,
       width: TOKEN[size] ?? 1,
       height: TOKEN[size] ?? 1,
     },
-    items: [],
+    items: [...features.items, ...casting.items],
     effects: [],
     flags: {
       [FLAG_SCOPE]: { source: r.source, name: r.name, exporter: 'monster@1' },

@@ -408,7 +408,92 @@ export function compareCreature(
     norm(v).replace(/\s+/g, ''),
   );
   same('legendary', 'resources.legact.max', (v) => num(v ?? 0));
+  same('legendaryResistance', 'resources.legres.max', (v) => num(v ?? 0));
+
+  // Its traits and actions, by name: what kind of item, what it does.
+  const features = (d: Raw) =>
+    new Map(
+      (Array.isArray(d.items) ? d.items : [])
+        .map(o)
+        .filter((i) => i.type === 'feat' || i.type === 'weapon')
+        .map((i) => [key(i), i] as const),
+    );
+  const [mine, theirs] = [features(ours), features(ref)];
+  const lists: Record<string, [string[], string[]]> = {};
+  const itemCheck = (field: string, name: string, a: string, b: string) => {
+    checked++;
+    if (a === b) return;
+    const l = (lists[field] ??= [[], []]);
+    l[0].push(`${name}: ${a}`);
+    l[1].push(`${name}: ${b}`);
+  };
+  for (const [k, i] of mine) {
+    const j = theirs.get(k);
+    if (!j) continue;
+    const ka = featureKey(i);
+    const kb = featureKey(j);
+    for (const f of Object.keys({ ...ka, ...kb }))
+      itemCheck(`item.${f}`, String(i.name), ka[f] ?? '', kb[f] ?? '');
+  }
+  const missing = [...theirs.keys()].filter((k) => !mine.has(k)).sort();
+  const extra = [...mine.keys()].filter((k) => !theirs.has(k)).sort();
+  check('items.missing', '', missing.join(', '));
+  check('items.extra', extra.join(', '), '');
+  for (const [f, [a, b]] of Object.entries(lists))
+    diffs[f] = [a.join('; '), b.join('; ')];
   return { diffs, checked };
+}
+
+/** A trait's or action's item as what makes it play the same. */
+function featureKey(i: Raw): Record<string, string> {
+  const sys = o(i.system);
+  const acts = Object.values(o(sys.activities)).map(o);
+  const out: Record<string, string> = {
+    type: norm(i.type),
+    activities: acts
+      .map((a) => norm(a.type))
+      .sort()
+      .join(','),
+  };
+  const first = acts[0];
+  if (first) {
+    const act = o(first.activation);
+    out.activation = `${norm(act.type)}${act.type === 'legendary' ? num(act.value ?? 1) : ''}`;
+  }
+  const base = o(o(sys.damage).base);
+  const damage = [
+    ...(i.type === 'weapon' && base.denomination ? [part(base)] : []),
+    ...acts.flatMap((a) =>
+      Array.isArray(o(a.damage).parts)
+        ? (o(a.damage).parts as unknown[]).map(part)
+        : [],
+    ),
+  ];
+  if (damage.length) out.damage = damage.join(' + ');
+  const save = acts.find((a) => a.type === 'save');
+  if (save) {
+    out.save = sortedList(o(save.save).ability);
+    out.onSave = norm(o(save.damage).onSave);
+  }
+  const casts = acts.filter((a) => a.type === 'cast');
+  if (casts.length)
+    out.casts = casts
+      .map((a) => {
+        const sp = o(a.spell);
+        const u = o(a.uses);
+        return `${String(sp.uuid ?? '')
+          .split('.')
+          .pop()}@${num(sp.level)}${u.max ? ` ${norm(u.max)}/day` : ''}`;
+      })
+      .sort()
+      .join(', ');
+  const attack = acts.find((a) => a.type === 'attack');
+  if (attack) out.attack = norm(o(o(attack.attack).type).value);
+  const uses = o(sys.uses);
+  const rec = (Array.isArray(uses.recovery) ? uses.recovery : []).map(o)[0];
+  if (uses.max || rec)
+    out.uses = `${norm(uses.max)}/${norm(rec?.period)}${rec?.formula ? ` ${norm(rec.formula)}` : ''}`;
+  return out;
 }
 
 /** NPC actors against a reference compendium, paired by name. */
