@@ -28,6 +28,19 @@ export type { ClassReading, SubclassReading } from './read/class.ts';
 export { readProficiencies } from './read/proficiency.ts';
 export type { ProficiencyReading } from './read/proficiency.ts';
 export { compareClasses, compareSpells } from './foundry/compare.ts';
+export {
+  DND5E_VERSION,
+  FOUNDRY_SCHEMA,
+  FOUNDRY_SCHEMA_GROUPS,
+  foundrySchemaExamples,
+  foundrySchemaFor,
+  undocumentedFields,
+} from './foundry/reference.ts';
+export type {
+  FoundryField,
+  FoundrySchemaGroup,
+  FoundrySchemaType,
+} from './foundry/reference.ts';
 export type { CompareReport } from './foundry/compare.ts';
 export type {
   ExportedDocument,

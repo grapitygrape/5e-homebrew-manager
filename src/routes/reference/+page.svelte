@@ -3,10 +3,13 @@
   homebrew entity type (variants, bookData, monster, …), not just the markdown
   guides. The property table and required flags come from lib/api getTypeSchema
   (engine.buildTypeSchema). Validation and preview run purely client-side via
-  JsonValidatorPanel (engine.validateEntity + engine/preview).
+  JsonValidatorPanel (engine.validateEntity + engine/preview). The selected
+  type is `?type=`, which the Foundry tab reads too.
 -->
 <script lang="ts">
   import type { PageProps } from './$types';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { sampleValidatorJson } from '#lib/validate-json.ts';
   import { errorText } from '#lib/util.ts';
   import JsonValidatorPanel from '#lib/components/JsonValidatorPanel.svelte';
@@ -17,11 +20,22 @@
   import TextInput from '#lib/ui/TextInput.svelte';
   import type { EntitySchema } from '#lib/engine/audit/index.ts';
   import { getTypeSchema, toEntitySchema } from '#lib/api/index.ts';
+  import { foundrySchemaFor } from '#lib/engine/export/index.ts';
+  import ReferenceShell from './ReferenceShell.svelte';
 
   let { data }: PageProps = $props();
 
-  let chosen = $state<string | null>(null);
-  const selected = $derived(chosen ?? data.types[0]?.type ?? null);
+  const selected = $derived(
+    page.url.searchParams.get('type') ?? data.types[0]?.type ?? null,
+  );
+  const exportsTo = $derived(selected ? foundrySchemaFor(selected) : undefined);
+
+  function choose(type: string) {
+    void goto(`?type=${encodeURIComponent(type)}`, {
+      replace: true,
+      reset: false,
+    });
+  }
   let filter = $state('');
   let schema = $state<EntitySchema | null>(null);
   let loadError = $state('');
@@ -62,9 +76,8 @@
   }
 </script>
 
-<section class="ref">
-  <aside class="type-nav">
-    <h2>Schema Types</h2>
+<ReferenceShell title="Schema Types">
+  {#snippet nav()}
     <TextInput
       class="filter"
       placeholder="Filter types."
@@ -76,7 +89,7 @@
         <ListItem
           stacked
           current={t.type === selected}
-          onclick={() => (chosen = t.type)}
+          onclick={() => choose(t.type)}
         >
           {t.label}
           {#snippet meta()}<span class="type-key">{t.type}</span>{/snippet}
@@ -87,133 +100,69 @@
             Configure a schema source in Settings.{/if}
         </p>{/if}
     </div>
-  </aside>
+  {/snippet}
 
-  <div class="ref-main">
-    {#if loadError}
-      <EmptyState variant="error">{loadError}</EmptyState>
-    {:else if !schema}
-      <EmptyState>Select a type to see its schema reference.</EmptyState>
-    {:else}
-      <header class="ref-head">
-        <div>
-          <h1>{schema.label}</h1>
-          <p class="meta">
-            <code>{schema.arrayProp}</code> · renders as
-            <code>{schema.entityType}</code>
-            ·
-            {schema.properties.length} properties · {schema.required.length} required
-          </p>
-        </div>
-        <Button variant="primary" onclick={insertSample}>Insert example</Button>
-      </header>
-
-      {#if schema.required.length}
-        <p class="required-line">
-          <strong>Required:</strong>
-          {#each schema.required as r (r)}<code class="req">{r}</code>{/each}
+  {#if loadError}
+    <EmptyState variant="error">{loadError}</EmptyState>
+  {:else if !schema}
+    <EmptyState>Select a type to see its schema reference.</EmptyState>
+  {:else}
+    <header class="ref-head">
+      <div>
+        <h1>{schema.label}</h1>
+        <p class="meta">
+          <code>{schema.arrayProp}</code> · renders as
+          <code>{schema.entityType}</code>
+          ·
+          {schema.properties.length} properties · {schema.required.length} required
+          {#if exportsTo}
+            · exports to Foundry as
+            <a href="/reference/foundry?type={encodeURIComponent(exportsTo.id)}"
+              >{exportsTo.label}</a
+            >
+          {/if}
         </p>
-      {/if}
-
-      <JsonValidatorPanel {schema} bind:input showInsertSample={false} />
-
-      <!-- Generated property reference -->
-      <h2 class="props-h">Properties</h2>
-      <div class="table-wrap">
-        <table>
-          <thead
-            ><tr
-              ><th>Property</th><th>Type</th><th>Req</th><th>Description</th
-              ></tr
-            ></thead
-          >
-          <tbody>
-            {#each schema.properties as p (p.name)}
-              <tr>
-                <td><code>{p.name}</code></td>
-                <td class="ty">{p.type}</td>
-                <td
-                  >{#if p.required}<Badge variant="danger">yes</Badge>{/if}</td
-                >
-                <td class="desc">{p.description}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
       </div>
+      <Button variant="primary" onclick={insertSample}>Insert example</Button>
+    </header>
+
+    {#if schema.required.length}
+      <p class="required-line">
+        <strong>Required:</strong>
+        {#each schema.required as r (r)}<code class="req">{r}</code>{/each}
+      </p>
     {/if}
-  </div>
-</section>
+
+    <JsonValidatorPanel {schema} bind:input showInsertSample={false} />
+
+    <!-- Generated property reference -->
+    <h2 class="props-h">Properties</h2>
+    <div class="table-wrap">
+      <table>
+        <thead
+          ><tr
+            ><th>Property</th><th>Type</th><th>Req</th><th>Description</th></tr
+          ></thead
+        >
+        <tbody>
+          {#each schema.properties as p (p.name)}
+            <tr>
+              <td><code>{p.name}</code></td>
+              <td class="ty">{p.type}</td>
+              <td
+                >{#if p.required}<Badge variant="danger">yes</Badge>{/if}</td
+              >
+              <td class="desc">{p.description}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {/if}
+</ReferenceShell>
 
 <style>
-  .ref {
-    display: grid;
-    grid-template-columns: 240px 1fr;
-    height: 100vh;
-  }
-  .type-nav {
-    border-right: 1px solid var(--border);
-    padding: 1.25rem 0.875rem;
-    background: var(--bg-sidebar);
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    width: 240px;
-    height: 100vh;
-    overflow-y: auto;
-  }
-  .type-nav h2 {
-    margin: 0 0 0.625rem;
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-caps);
-    color: var(--text-faint);
-  }
-  .type-nav :global(.filter) {
-    width: 100%;
-    margin-bottom: 0.625rem;
-  }
-  .type-list {
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
-  }
-  /* ListItem sets the key's colour; this only sets its typeface. */
-  .type-key {
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-  }
-  .muted {
-    color: var(--text-faint);
-    font-size: var(--text-sm);
-  }
-
-  .ref-main {
-    padding-block: 1.75rem 5rem;
-    padding-inline: 2rem;
-    width: auto;
-    overflow-y: auto;
-    max-height: 100vh;
-  }
-  .ref-main > * {
-    max-width: 980px;
-  }
-  .ref-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 1rem;
-  }
-  .ref-head h1 {
-    margin: 0 0 0.25rem;
-    font-size: var(--text-2xl);
-  }
-  .ref-head .meta {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-  }
+  /* The panes, header and property table are ReferenceShell's. */
   .required-line {
     font-size: var(--text-sm);
     color: var(--text-muted);
@@ -221,47 +170,5 @@
   }
   .required-line .req {
     margin-inline-end: 0.375rem;
-  }
-
-  .props-h {
-    font-size: var(--text-base);
-    margin: 0 0 0.625rem;
-  }
-  .table-wrap {
-    overflow-x: auto;
-  }
-  table {
-    border-collapse: collapse;
-    width: 100%;
-    font-size: var(--text-sm);
-  }
-  th,
-  td {
-    text-align: left;
-    padding: 0.375rem 0.625rem;
-    border-bottom: 1px solid var(--border);
-    vertical-align: top;
-  }
-  th {
-    color: var(--text-muted);
-    font-weight: var(--font-weight-semibold);
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-wide);
-  }
-  .ty {
-    color: var(--gold);
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-    white-space: nowrap;
-  }
-  .desc {
-    color: var(--text-muted);
-  }
-
-  @media (max-width: 860px) {
-    .ref {
-      grid-template-columns: 1fr;
-    }
   }
 </style>

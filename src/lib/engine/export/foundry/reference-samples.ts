@@ -1,0 +1,238 @@
+/**
+ * engine/export/foundry/reference-samples.ts — made-up records the Foundry reference exports as its examples.
+ *
+ * INTENT
+ *   The Schema Reference's Foundry tab shows each document type's fields
+ *   with an example, and the example is these records run through the real
+ *   exporter, so it can't drift from what an export writes. The reference
+ *   test also walks these exports and fails on any field the reference
+ *   doesn't describe.
+ *
+ * REUSE NOTES
+ *   - Made-up content only. Add a record when a new type or a new field
+ *     needs an example; one record can serve several types.
+ */
+const SOURCE = 'SampleBook';
+
+export const SAMPLE_META = {
+  sources: [{ json: SOURCE, abbreviation: 'SB', full: 'Sample Book' }],
+};
+
+export const SAMPLE_SPELL = {
+  name: 'Brine Lance',
+  source: SOURCE,
+  page: 4,
+  level: 1,
+  school: 'V',
+  time: [{ number: 1, unit: 'action' }],
+  range: { type: 'point', distance: { type: 'feet', amount: 60 } },
+  components: { v: true, s: true, m: 'a shard of sea glass' },
+  duration: [{ type: 'instant' }],
+  entries: [
+    'A lance of seawater strikes a creature you can see within range. The target makes a Dexterity saving throw, taking {@damage 3d6} Cold damage on a failed save or half as much damage on a successful one. On a failed save, the target also has the {@condition Prone|XPHB} condition.',
+  ],
+  entriesHigherLevel: [
+    {
+      type: 'entries',
+      name: 'Using a Higher-Level Spell Slot',
+      entries: [
+        'The damage increases by {@scaledamage 3d6|1-9|1d6} for each spell slot level above 1.',
+      ],
+    },
+  ],
+  savingThrow: ['dexterity'],
+  damageInflict: ['cold'],
+  conditionInflict: ['prone'],
+};
+
+export const SAMPLE_ATTACK_SPELL = {
+  name: 'Gull Bolt',
+  source: SOURCE,
+  page: 4,
+  level: 0,
+  school: 'V',
+  time: [{ number: 1, unit: 'action' }],
+  range: { type: 'point', distance: { type: 'feet', amount: 90 } },
+  components: { v: true, s: true },
+  duration: [{ type: 'instant' }],
+  entries: [
+    'You hurl a shrieking bolt at a creature within range. Make a ranged spell attack against the target. On a hit, it takes {@damage 1d8} Thunder damage.',
+  ],
+  spellAttack: ['R'],
+  damageInflict: ['thunder'],
+  scalingLevelDice: {
+    label: 'Thunder damage',
+    scaling: { 1: '1d8', 5: '2d8', 11: '3d8', 17: '4d8' },
+  },
+};
+
+export const SAMPLE_HEAL_SPELL = {
+  name: 'Tidal Mending',
+  source: SOURCE,
+  page: 5,
+  level: 1,
+  school: 'A',
+  time: [{ number: 1, unit: 'bonus' }],
+  range: { type: 'point', distance: { type: 'feet', amount: 30 } },
+  components: { v: true },
+  duration: [
+    {
+      type: 'timed',
+      duration: { type: 'minute', amount: 1 },
+      concentration: true,
+    },
+  ],
+  entries: [
+    'A creature you can see within range regains Hit Points equal to {@dice 1d8} plus your spellcasting ability modifier. For the duration, the sound of surf follows it.',
+  ],
+  miscTags: ['HL'],
+};
+
+export const SAMPLE_DAMAGE_SPELL = {
+  name: 'Breaking Swell',
+  source: SOURCE,
+  page: 5,
+  level: 2,
+  school: 'V',
+  time: [{ number: 1, unit: 'action' }],
+  range: { type: 'radius', distance: { type: 'feet', amount: 10 } },
+  components: { v: true, s: true },
+  duration: [{ type: 'instant' }],
+  entries: [
+    'A wave bursts out from you. Each creature in a 10-foot {@variantrule Emanation [Area of Effect]|XPHB|Emanation} originating from you takes {@damage 2d6} Bludgeoning damage.',
+  ],
+  damageInflict: ['bludgeoning'],
+  areaTags: ['S'],
+};
+
+export const SAMPLE_UTILITY_SPELL = {
+  name: 'Salt Ward',
+  source: SOURCE,
+  page: 6,
+  level: 1,
+  school: 'A',
+  time: [{ number: 1, unit: 'action' }],
+  range: { type: 'point', distance: { type: 'touch' } },
+  components: { v: true, s: true, m: 'a pinch of sea salt' },
+  duration: [{ type: 'timed', duration: { type: 'hour', amount: 1 } }],
+  entries: [
+    'You trace a ring of salt around a willing creature you touch. For the duration, the creature can breathe underwater.',
+  ],
+  meta: { ritual: true },
+};
+
+const levels = (f: (lvl: number) => unknown) =>
+  Array.from({ length: 20 }, (_, i) => f(i + 1));
+
+export const SAMPLE_CLASS = {
+  name: 'Tidewarden',
+  source: SOURCE,
+  page: 10,
+  edition: 'one',
+  hd: { number: 1, faces: 8 },
+  proficiency: ['dex', 'wis'],
+  primaryAbility: [{ wis: true }],
+  spellcastingAbility: 'wis',
+  casterProgression: 'artificer',
+  preparedSpellsProgression: levels((l) => 2 + Math.floor(l / 2)),
+  startingProficiencies: {
+    skills: [
+      { choose: { from: ['athletics', 'nature', 'survival'], count: 2 } },
+    ],
+    weaponProficiencies: [{ simple: true }],
+    armorProficiencies: [{ light: true, shield: true }],
+    toolProficiencies: [{ "navigator's tools": true }],
+  },
+  multiclassing: {
+    proficienciesGained: {
+      armorProficiencies: [{ light: true, shield: true }],
+    },
+  },
+  classTableGroups: [
+    {
+      colLabels: ['Tide Die', 'Prepared Spells'],
+      rows: levels((l) => [
+        { type: 'dice', toRoll: [{ number: 1, faces: l < 5 ? 6 : 8 }] },
+        String(2 + Math.floor(l / 2)),
+      ]),
+    },
+  ],
+  classFeatures: [
+    'Undertow|Tidewarden|SampleBook|1',
+    {
+      classFeature: 'Tidewarden Subclass|Tidewarden|SampleBook|3',
+      gainSubclassFeature: true,
+    },
+    'Ability Score Improvement|Tidewarden|SampleBook|4',
+  ],
+  subclassTitle: 'Tidewarden Subclass',
+};
+
+const classFeature = (name: string, level: number, entries: unknown[]) => ({
+  name,
+  source: SOURCE,
+  className: 'Tidewarden',
+  classSource: SOURCE,
+  level,
+  entries,
+});
+
+export const SAMPLE_CLASS_FEATURES = [
+  classFeature('Undertow', 1, [
+    'As a Bonus Action, you pull a creature within 15 feet of you up to 10 feet toward you.',
+  ]),
+  classFeature('Tidewarden Subclass', 3, ['You choose a Tidewarden subclass.']),
+  classFeature('Ability Score Improvement', 4, [
+    'You gain the Ability Score Improvement feat.',
+  ]),
+];
+
+export const SAMPLE_SUBCLASS = {
+  name: 'Keeper of the Deep',
+  shortName: 'Deep',
+  source: SOURCE,
+  page: 11,
+  className: 'Tidewarden',
+  classSource: SOURCE,
+  edition: 'one',
+  subclassFeatures: [
+    'Keeper of the Deep|Tidewarden|SampleBook|Deep|SampleBook|3',
+  ],
+};
+
+export const SAMPLE_SUBCLASS_FEATURES = [
+  {
+    ...classFeature('Keeper of the Deep', 3, [
+      'Keepers guard what the sea takes.',
+      {
+        type: 'refSubclassFeature',
+        subclassFeature: 'Sounding|Tidewarden|SampleBook|Deep|SampleBook|3',
+      },
+    ]),
+    subclassShortName: 'Deep',
+    subclassSource: SOURCE,
+  },
+  {
+    ...classFeature('Sounding', 3, [
+      'You know the depth of any water you can see.',
+    ]),
+    subclassShortName: 'Deep',
+    subclassSource: SOURCE,
+  },
+];
+
+/** Every sample as one homebrew file. */
+export const SAMPLE_BREW = {
+  _meta: SAMPLE_META,
+  spell: [
+    SAMPLE_SPELL,
+    SAMPLE_ATTACK_SPELL,
+    SAMPLE_HEAL_SPELL,
+    SAMPLE_DAMAGE_SPELL,
+    SAMPLE_UTILITY_SPELL,
+  ],
+  class: [SAMPLE_CLASS],
+  classFeature: SAMPLE_CLASS_FEATURES,
+  subclass: [SAMPLE_SUBCLASS],
+  subclassFeature: SAMPLE_SUBCLASS_FEATURES,
+};

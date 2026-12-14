@@ -58,6 +58,8 @@ export that should leave nothing from the last one behind.
 | `src/lib/engine/export/read/` | **Pure, format-agnostic.** `spell.ts` reads a spell: casting time, range and area (from the fields, then the printed text), targets, duration, components and price, attack or save, damage and healing rolls with slot or cantrip scaling, inflicted conditions. `class.ts` reads a class or subclass level by level (below). `proficiency.ts` reads a proficiency block (fixed names, choices, categories), for classes now and backgrounds, species and feats later. `dice.ts` reads rolls from text; `text.ts` holds the sentence and tag helpers. `notes` lists what a reader saw but couldn't turn into data. |
 | `src/lib/engine/export/foundry/` | **Pure.** The dnd5e writer. `index.ts` holds the type registry (`FOUNDRY_TYPES`), `exportForFoundry`, copy resolution and `writeBatches`. `spell.ts` turns a spell reading into an Item; `class.ts` turns a file's classes and subclasses into class, subclass and feature Items. `advancement.ts` builds dnd5e's advancement entries; `traits.ts` maps proficiency names to dnd5e's trait keys. `activities.ts` builds the shared activities, damage parts and condition effects; `html.ts` turns entries into a description in the official compendia's style; `ids.ts` makes the stable ids and compendium UUIDs; `compare.ts` scores documents against a reference compendium. |
 | `src/lib/foundry-export.ts` | The orchestration above. `ExportIo` is injectable, so the flow is tested against a fake world (`state/foundry-export.test.ts`). |
+| `src/lib/engine/export/foundry/reference.ts`, `reference-samples.ts` | **Pure.** The Foundry half of the Schema Reference: every document type the writers make (items, advancement, activities, damage parts, effects), each field with its type, what it holds and the homebrew field it comes from; examples are the made-up sample records exported. |
+| `src/routes/reference/` | The Schema Reference page: a **Homebrew JSON** tab and a **Foundry (dnd5e)** tab. `?type=` carries the type across, so switching tabs shows a homebrew type as the document it exports to and back. |
 | `src/lib/components/FoundryExportModal.svelte` | The dialog: the types the file holds (unsupported ones listed too), a compendium per type, an empty-first option, progress, and the result with what the exporter couldn't carry over. |
 | `foundry-homebrew-bridge/scripts/write.js`, `scripts/lib/write.js` | The writer in Foundry. `lib/write.js` is pure: pack names, and the replace/create/refuse plan. |
 
@@ -78,6 +80,11 @@ note in the result, not a failed document.
 3. One entry in `FOUNDRY_TYPES`: brew key, label, document class, writer.
    The dialog lists it, and the rest of the flow carries it unchanged.
 4. Tests beside `__tests__/export-foundry-spell.test.ts`.
+5. The type's fields in `foundry/reference.ts`, and a made-up record that
+   exercises them in `reference-samples.ts`. `export-foundry-reference.test.ts`
+   exports the samples and fails on any field the reference doesn't describe,
+   and on any exported homebrew type with no Foundry type to switch to, so a
+   writer change and its reference change land together.
 
 A family whose documents link to each other (a class and its features) is
 one entry with `writeAll` (the whole file at once) and `covers` (its other
@@ -136,6 +143,28 @@ die), starting equipment and wealth, and art.
 
 Creatures are next. Spellcasting creatures embed spells, which is why spells
 came first.
+
+## Moving to the renderer's repo
+
+The export is to move into the renderer's repo as one of its outputs, beside
+HTML, Markdown and Discord (its plan: "Foundry conversion", F2). What moves is
+`src/lib/engine/export/` as it stands: the readers, the dnd5e writers, the
+schema reference with its samples, `compare.ts`, and their tests
+(`export-foundry-*.test.ts`), which run on made-up records and need nothing
+from the manager. The manager keeps the I/O (`lib/foundry-export.ts`, the
+bridge), the export dialog and the Reference page, and imports the synced
+copy where it imports `engine/export/index.ts` today.
+
+What it uses from the rest of the manager's engine, and what that becomes:
+
+- `engine/merge` (`_copy` resolution for spells): replaced by the renderer's
+  `resolveFile`, as the plan says.
+- `engine/tag-registry.ts` and the class resolver
+  (`json-renderer/class/resolve.ts`): already the renderer's code, re-exported
+  or synced here.
+- `engine/types.ts` (`Entity`, `Entry`): the renderer's own record types.
+
+What's covered at the move, and how it measures, is under Measuring below.
 
 ## Adding a format
 

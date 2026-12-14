@@ -1,0 +1,1151 @@
+/**
+ * engine/export/foundry/reference.ts — the Foundry documents the exporter writes, field by field.
+ *
+ * INTENT
+ *   The Schema Reference shows a homebrew type's JSON fields on one tab and
+ *   the dnd5e document it exports to on the other. This is that second half:
+ *   for each document type the exporter writes (items, their advancement and
+ *   activities, effects), every field it sets, what it holds, and which site
+ *   field it comes from. Examples are the made-up sample records
+ *   (reference-samples.ts) run through the real exporter, so they show what
+ *   an export writes today.
+ *
+ * KEEPING IT TRUE
+ *   `undocumentedFields` lists the fields of an exported document that the
+ *   reference doesn't describe, and the reference test runs it over every
+ *   sample export. A writer that adds a field fails that test until the field
+ *   is described here.
+ *
+ * PATHS
+ *   Dotted paths from the document (or the advancement, activity…). `<id>`
+ *   stands for a document id used as a key, `<level>` for a character level,
+ *   `<ability>` for an ability's key; `[]` is each item of an array.
+ *
+ * REUSE NOTES
+ *   - Pure data plus two helpers. It belongs with the writers and moves with
+ *     them (the export is to move into the renderer's repo as one of its
+ *     outputs); the manager's Reference page only displays it.
+ */
+import { brewRules, brewSource, exportForFoundry } from './index.ts';
+import { SAMPLE_BREW } from './reference-samples.ts';
+
+/** The dnd5e version these shapes were checked against. */
+export const DND5E_VERSION = '6.1.2';
+
+export interface FoundryField {
+  path: string;
+  type: string;
+  description: string;
+  /** The site field it's read from, when there is one. */
+  from?: string;
+  /** Its contents are described elsewhere (another type) or are free-form. */
+  opaque?: boolean;
+}
+
+export type FoundrySchemaGroup =
+  'Items' | 'Advancement' | 'Activities' | 'Embedded';
+
+export interface FoundrySchemaType {
+  /** Unique in this list: "spell", "advancement:ItemGrant", "activity:save". */
+  id: string;
+  label: string;
+  group: FoundrySchemaGroup;
+  /** What Foundry calls the document and its type: Item "spell", Advancement "ItemGrant". */
+  document: string;
+  foundryType: string;
+  /** The homebrew JSON types that export to it. */
+  brewKeys: string[];
+  summary: string;
+  /** Paths whose keys are ids or levels, with the placeholder that stands for them. */
+  maps?: Record<string, string>;
+  fields: FoundryField[];
+}
+
+// --- Shared fields -----------------------------------------------------------
+
+const ITEM_COMMON: FoundryField[] = [
+  {
+    path: '_id',
+    type: 'string',
+    description:
+      '16 letters and digits, the same on every export of the same record, so a second export replaces the first in place.',
+  },
+  { path: 'name', type: 'string', description: 'The name.', from: 'name' },
+  { path: 'type', type: 'string', description: 'The item type.' },
+  {
+    path: 'img',
+    type: 'string',
+    description: "Art, when the export has some; dnd5e's default otherwise.",
+  },
+  {
+    path: 'system.description.value',
+    type: 'html',
+    description:
+      "The text, as HTML in the official compendia's style: inline tags become text or roll links.",
+    from: 'entries',
+  },
+  { path: 'system.description.chat', type: 'html', description: 'Empty.' },
+  {
+    path: 'system.identifier',
+    type: 'string',
+    description: 'The name as a slug ("brine-lance"), for formulas and links.',
+    from: 'name',
+  },
+  {
+    path: 'system.source.book',
+    type: 'string',
+    description: "The file's source abbreviation.",
+    from: '_meta.sources[].abbreviation',
+  },
+  {
+    path: 'system.source.page',
+    type: 'string',
+    description: 'The page.',
+    from: 'page',
+  },
+  { path: 'system.source.custom', type: 'string', description: 'Empty.' },
+  {
+    path: 'system.source.rules',
+    type: '"2014" | "2024"',
+    description:
+      "Which rules it's for: the record's `edition`, else the file's.",
+    from: 'edition',
+  },
+  { path: 'system.source.revision', type: 'number', description: 'Always 1.' },
+  { path: 'system.source.license', type: 'string', description: 'Empty.' },
+  {
+    path: 'effects',
+    type: 'ActiveEffect[]',
+    description: 'Active effects (see Active effect).',
+    opaque: true,
+  },
+  {
+    path: 'flags.foundry-homebrew-bridge.source',
+    type: 'string',
+    description: "The record's source, so an export can be traced back.",
+    from: 'source',
+  },
+  {
+    path: 'flags.foundry-homebrew-bridge.name',
+    type: 'string',
+    description: "The record's name.",
+    from: 'name',
+  },
+  {
+    path: 'flags.foundry-homebrew-bridge.exporter',
+    type: 'string',
+    description: 'Which writer made it and its version ("spell@1").',
+  },
+];
+
+/** An item type's fields: the shared ones, unless the type describes one its own way. */
+const itemFields = (own: FoundryField[]): FoundryField[] => [
+  ...ITEM_COMMON.filter((c) => !own.some((f) => f.path === c.path)),
+  ...own,
+];
+
+const ACTIVITIES: FoundryField = {
+  path: 'system.activities.<id>',
+  type: 'Activity',
+  description: 'What it does when used, keyed by id (see Activities).',
+  opaque: true,
+};
+
+const ADVANCEMENT: FoundryField = {
+  path: 'system.advancement.<id>',
+  type: 'Advancement',
+  description:
+    'What it gives a character as it levels, keyed by id (see Advancement).',
+  opaque: true,
+};
+
+const SPELLCASTING = (owner: string): FoundryField[] => [
+  {
+    path: 'system.spellcasting.progression',
+    type: '"none" | "full" | "half" | "third" | "pact" | "artificer"',
+    description:
+      'How spell slots grow. A half caster that rounds up is `half` under the 2024 rules and `artificer` under the 2014 rules.',
+    from: 'casterProgression',
+  },
+  {
+    path: 'system.spellcasting.ability',
+    type: 'string',
+    description: 'The spellcasting ability ("wis").',
+    from: 'spellcastingAbility',
+  },
+  {
+    path: 'system.spellcasting.preparation.formula',
+    type: 'string',
+    description: `How many spells can be prepared: \`@scale.${owner}.max-prepared\` from the table, or the site's formula in dnd5e's terms.`,
+    from: 'preparedSpellsProgression, preparedSpells',
+  },
+];
+
+const ADVANCEMENT_COMMON: FoundryField[] = [
+  {
+    path: '_id',
+    type: 'string',
+    description: "Stable: from its owner's id, what it's for and its level.",
+  },
+  { path: 'type', type: 'string', description: 'The advancement type.' },
+  {
+    path: 'level',
+    type: 'number',
+    description:
+      'The level it applies at (left out where it applies at several).',
+  },
+  {
+    path: 'name',
+    type: 'string',
+    description: 'Its title on the sheet, or empty for the default.',
+  },
+  { path: 'hint', type: 'html', description: 'Empty.' },
+  { path: 'flags', type: 'object', description: 'Empty.' },
+  {
+    path: 'classRestriction',
+    type: '"primary" | "secondary"',
+    description:
+      'Only for a new character (`primary`) or only for a multiclass (`secondary`); left out for both.',
+  },
+];
+
+const ACTIVITY_COMMON: FoundryField[] = [
+  {
+    path: '_id',
+    type: 'string',
+    description: "Stable: from its owner's id and its place.",
+  },
+  { path: 'type', type: 'string', description: 'The activity type.' },
+  { path: 'sort', type: 'number', description: 'Order on the sheet.' },
+  {
+    path: 'activation.type',
+    type: 'string',
+    description: 'How it\'s used: "action", "bonus", "reaction", "minute"…',
+    from: 'time',
+  },
+  {
+    path: 'activation.value',
+    type: 'number | null',
+    description: 'How many of that unit.',
+    from: 'time',
+  },
+  {
+    path: 'activation.override',
+    type: 'boolean',
+    description: "false: the item's own activation applies.",
+  },
+  {
+    path: 'consumption.targets',
+    type: 'array',
+    description: 'Empty: nothing consumed beyond a spell slot.',
+  },
+  {
+    path: 'consumption.scaling.allowed',
+    type: 'boolean',
+    description:
+      'Whether it can be used at a higher level (a spell with a higher-level effect).',
+    from: 'entriesHigherLevel, scalingLevelDice',
+  },
+  { path: 'consumption.scaling.max', type: 'string', description: 'Empty.' },
+  {
+    path: 'consumption.spellSlot',
+    type: 'boolean',
+    description: 'true for a leveled spell.',
+  },
+  { path: 'description.chatFlavor', type: 'string', description: 'Empty.' },
+  {
+    path: 'duration.units',
+    type: 'string',
+    description: '"inst": the item\'s duration applies.',
+  },
+  { path: 'duration.concentration', type: 'boolean', description: 'false.' },
+  { path: 'duration.override', type: 'boolean', description: 'false.' },
+  {
+    path: 'effects',
+    type: '{ _id, onSave? }[]',
+    description: "The item's effects this activity applies to its targets.",
+  },
+  {
+    path: 'effects[]._id',
+    type: 'string',
+    description: 'An effect on the item.',
+  },
+  {
+    path: 'effects[].onSave',
+    type: 'boolean',
+    description: 'Applied even on a successful save.',
+  },
+  {
+    path: 'range.override',
+    type: 'boolean',
+    description: "false: the item's range applies.",
+  },
+  {
+    path: 'target.prompt',
+    type: 'boolean',
+    description: 'Prompt to place a template.',
+  },
+  {
+    path: 'target.override',
+    type: 'boolean',
+    description: "false: the item's target applies.",
+  },
+  {
+    path: 'target.template.contiguous',
+    type: 'boolean',
+    description: 'false.',
+  },
+  { path: 'target.template.units', type: 'string', description: '"ft".' },
+  { path: 'target.affects.choice', type: 'boolean', description: 'false.' },
+  { path: 'uses.spent', type: 'number', description: '0.' },
+  { path: 'uses.recovery', type: 'array', description: 'Empty.' },
+];
+
+const DAMAGE_PARTS: FoundryField = {
+  path: 'damage.parts',
+  type: 'DamagePart[]',
+  description: 'The rolls (see Damage part).',
+  from: 'entries ({@damage}), damageInflict',
+  opaque: true,
+};
+
+// --- The types ---------------------------------------------------------------
+
+export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
+  {
+    id: 'spell',
+    label: 'Spell',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'spell',
+    brewKeys: ['spell'],
+    summary:
+      'A spell, with activities for what it does: an attack, a save, damage, healing, or a utility that applies effects.',
+    fields: itemFields([
+      {
+        path: 'system.level',
+        type: 'number',
+        description: '0 for a cantrip.',
+        from: 'level',
+      },
+      {
+        path: 'system.school',
+        type: 'string',
+        description: 'dnd5e\'s school key ("evo").',
+        from: 'school',
+      },
+      {
+        path: 'system.properties',
+        type: 'string[]',
+        description:
+          'Components, "concentration", "ritual", and any subschool the world knows.',
+        from: 'components, duration, meta.ritual, subschools',
+      },
+      {
+        path: 'system.activation.type',
+        type: 'string',
+        description: "The casting time's unit.",
+        from: 'time',
+      },
+      {
+        path: 'system.activation.value',
+        type: 'number | null',
+        description: 'How many.',
+        from: 'time',
+      },
+      {
+        path: 'system.activation.condition',
+        type: 'string',
+        description: "A reaction's trigger.",
+        from: 'time[].condition',
+      },
+      {
+        path: 'system.duration.value',
+        type: 'string',
+        description: 'How long.',
+        from: 'duration',
+      },
+      {
+        path: 'system.duration.units',
+        type: 'string',
+        description: '"inst", "minute", "hour", "perm"…',
+        from: 'duration',
+      },
+      {
+        path: 'system.range.value',
+        type: 'string',
+        description: 'The distance.',
+        from: 'range',
+      },
+      {
+        path: 'system.range.units',
+        type: 'string',
+        description: '"ft", "mi", "self", "touch"…',
+        from: 'range',
+      },
+      {
+        path: 'system.range.special',
+        type: 'string',
+        description: 'A range dnd5e has no unit for.',
+        from: 'range',
+      },
+      {
+        path: 'system.target.affects.type',
+        type: 'string',
+        description: '"creature", "object", "space"…',
+        from: 'entries',
+      },
+      {
+        path: 'system.target.affects.count',
+        type: 'string',
+        description: 'How many.',
+        from: 'entries',
+      },
+      {
+        path: 'system.target.affects.choice',
+        type: 'boolean',
+        description: 'false.',
+      },
+      {
+        path: 'system.target.affects.special',
+        type: 'string',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.target.template.type',
+        type: 'string',
+        description: 'The area\'s shape: "sphere", "cone", "line", "cube"…',
+        from: 'range, areaTags, entries',
+      },
+      {
+        path: 'system.target.template.size',
+        type: 'string',
+        description: "The area's size.",
+        from: 'range, entries',
+      },
+      {
+        path: 'system.target.template.width',
+        type: 'string',
+        description: "A line's width.",
+        from: 'entries',
+      },
+      {
+        path: 'system.target.template.height',
+        type: 'string',
+        description: "A cylinder's height.",
+        from: 'entries',
+      },
+      {
+        path: 'system.target.template.units',
+        type: 'string',
+        description: '"ft".',
+      },
+      {
+        path: 'system.target.template.count',
+        type: 'string',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.target.template.contiguous',
+        type: 'boolean',
+        description: 'false.',
+      },
+      {
+        path: 'system.target.template.stationary',
+        type: 'boolean',
+        description: 'false.',
+      },
+      {
+        path: 'system.materials.value',
+        type: 'string',
+        description: 'The material component.',
+        from: 'components.m',
+      },
+      {
+        path: 'system.materials.consumed',
+        type: 'boolean',
+        description: 'Whether casting uses it up.',
+        from: 'components.m.consume',
+      },
+      {
+        path: 'system.materials.cost',
+        type: 'number',
+        description: 'Its cost in gp.',
+        from: 'components.m.cost',
+      },
+      { path: 'system.materials.supply', type: 'number', description: '0.' },
+      { path: 'system.uses.max', type: 'string', description: 'Empty.' },
+      { path: 'system.uses.spent', type: 'number', description: '0.' },
+      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
+      { path: 'system.method', type: 'string', description: '"spell".' },
+      { path: 'system.prepared', type: 'number', description: '0.' },
+      ACTIVITIES,
+    ]),
+  },
+  {
+    id: 'class',
+    label: 'Class',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'class',
+    brewKeys: ['class'],
+    summary:
+      "A class. Its advancement levels a character: hit points, proficiencies, the features each level grants (linked by UUID in the same compendium), ability score improvements, the subclass pick, and the class table's numbers.",
+    fields: itemFields([
+      { path: 'system.levels', type: 'number', description: '1.' },
+      {
+        path: 'system.hd.denomination',
+        type: 'string',
+        description: 'The hit die ("d8").',
+        from: 'hd.faces',
+      },
+      { path: 'system.hd.spent', type: 'number', description: '0.' },
+      { path: 'system.hd.additional', type: 'string', description: 'Empty.' },
+      {
+        path: 'system.primaryAbility.value',
+        type: 'string[]',
+        description: 'The primary abilities.',
+        from: 'primaryAbility',
+      },
+      {
+        path: 'system.primaryAbility.all',
+        type: 'boolean',
+        description: 'true: all of them are needed; false: any one.',
+        from: 'primaryAbility',
+      },
+      ...SPELLCASTING('<class>'),
+      { path: 'system.properties', type: 'string[]', description: 'Empty.' },
+      {
+        path: 'system.startingEquipment',
+        type: 'array',
+        description: 'Empty (not carried over yet).',
+      },
+      {
+        path: 'system.wealth',
+        type: 'string',
+        description: 'Empty (not carried over yet).',
+      },
+      ADVANCEMENT,
+    ]),
+  },
+  {
+    id: 'subclass',
+    label: 'Subclass',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'subclass',
+    brewKeys: ['subclass'],
+    summary:
+      "A subclass, matched to its class by `classIdentifier`, so one for a class the file doesn't have still finds it in a world. Its advancement grants its features.",
+    fields: itemFields([
+      {
+        path: 'system.identifier',
+        type: 'string',
+        description: 'The short name as a slug ("deep").',
+        from: 'shortName',
+      },
+      {
+        path: 'system.classIdentifier',
+        type: 'string',
+        description: "The class's identifier.",
+        from: 'className',
+      },
+      ...SPELLCASTING('<class>'),
+      ADVANCEMENT,
+    ]),
+  },
+  {
+    id: 'classFeature',
+    label: 'Class feature',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'feat',
+    brewKeys: ['classFeature', 'subclassFeature'],
+    summary:
+      "A class or subclass feature, granted by its class's or subclass's advancement. Features it refers to are written into its text.",
+    fields: itemFields([
+      { path: 'system.type.value', type: 'string', description: '"class".' },
+      { path: 'system.type.subtype', type: 'string', description: 'Empty.' },
+      {
+        path: 'system.requirements',
+        type: 'string',
+        description: 'The class or subclass it belongs to.',
+        from: 'className, subclassShortName',
+      },
+      {
+        path: 'system.prerequisites.level',
+        type: 'number',
+        description: 'The level it arrives at.',
+        from: 'level',
+      },
+      {
+        path: 'system.prerequisites.items',
+        type: 'array',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.prerequisites.repeatable',
+        type: 'boolean',
+        description: 'false.',
+      },
+      { path: 'system.properties', type: 'string[]', description: 'Empty.' },
+      {
+        path: 'system.uses.max',
+        type: 'string',
+        description: 'Empty (not carried over yet).',
+      },
+      { path: 'system.uses.spent', type: 'number', description: '0.' },
+      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
+      {
+        path: 'system.activities',
+        type: 'object',
+        description: "Empty: features' activities aren't carried over yet.",
+      },
+      {
+        path: 'system.advancement',
+        type: 'object',
+        description: "Empty: features' own advancement isn't carried over yet.",
+      },
+    ]),
+  },
+
+  // Advancement
+  {
+    id: 'advancement:HitPoints',
+    label: 'Hit points',
+    group: 'Advancement',
+    document: 'Advancement',
+    foundryType: 'HitPoints',
+    brewKeys: ['class'],
+    summary: "Hit points by the class's hit die, at every level.",
+    fields: [
+      ...ADVANCEMENT_COMMON,
+      { path: 'configuration', type: 'object', description: 'Empty.' },
+      {
+        path: 'value',
+        type: 'object',
+        description: 'Empty: filled as a character levels.',
+      },
+    ],
+  },
+  {
+    id: 'advancement:ItemGrant',
+    label: 'Item grant',
+    group: 'Advancement',
+    document: 'Advancement',
+    foundryType: 'ItemGrant',
+    brewKeys: ['class', 'subclass'],
+    summary: 'The features a level grants.',
+    fields: [
+      ...ADVANCEMENT_COMMON,
+      {
+        path: 'configuration.items[].uuid',
+        type: 'string',
+        description:
+          'A feature in the same compendium: `Compendium.<pack>.Item.<id>`.',
+        from: 'classFeatures, subclassFeatures',
+      },
+      {
+        path: 'configuration.items[].optional',
+        type: 'boolean',
+        description: 'The player may leave it: a variant feature.',
+        from: 'isClassFeatureVariant',
+      },
+      { path: 'configuration.items[].sort', type: 'number', description: '0.' },
+      {
+        path: 'configuration.optional',
+        type: 'boolean',
+        description: 'false.',
+      },
+      {
+        path: 'configuration.spell',
+        type: 'null',
+        description: 'null: no spells.',
+      },
+      { path: 'configuration.sorting', type: 'string', description: '"m".' },
+      {
+        path: 'value',
+        type: 'object',
+        description: 'Empty: filled as a character levels.',
+      },
+    ],
+  },
+  {
+    id: 'advancement:Trait',
+    label: 'Trait',
+    group: 'Advancement',
+    document: 'Advancement',
+    foundryType: 'Trait',
+    brewKeys: ['class'],
+    summary:
+      "Proficiencies: saves, skills, weapons, armor, tools and languages, granted or chosen. Keys are dnd5e's: `skills:ath`, `weapon:mar:rapier`, `tool:art:smith`; a pool ends in `*`.",
+    fields: [
+      ...ADVANCEMENT_COMMON,
+      { path: 'configuration.mode', type: 'string', description: '"default".' },
+      {
+        path: 'configuration.allowReplacements',
+        type: 'boolean',
+        description: 'false.',
+      },
+      {
+        path: 'configuration.grants',
+        type: 'string[]',
+        description: 'Trait keys granted outright.',
+        from: 'proficiency, startingProficiencies, multiclassing.proficienciesGained',
+      },
+      {
+        path: 'configuration.choices',
+        type: '{ count, pool }[]',
+        description: 'Choices.',
+        from: 'startingProficiencies (choose, any…)',
+      },
+      {
+        path: 'configuration.choices[].count',
+        type: 'number',
+        description: 'How many to choose.',
+      },
+      {
+        path: 'configuration.choices[].pool',
+        type: 'string[]',
+        description: 'Trait keys or pools to choose from.',
+      },
+      {
+        path: 'value.chosen',
+        type: 'string[]',
+        description: 'Empty: filled as a character levels.',
+      },
+    ],
+  },
+  {
+    id: 'advancement:ScaleValue',
+    label: 'Scale value',
+    group: 'Advancement',
+    document: 'Advancement',
+    foundryType: 'ScaleValue',
+    brewKeys: ['class', 'subclass'],
+    summary:
+      'A number from the class table that changes by level, read in formulas as `@scale.<class>.<identifier>`.',
+    maps: { 'configuration.scale': '<level>' },
+    fields: [
+      ...ADVANCEMENT_COMMON,
+      {
+        path: 'configuration.identifier',
+        type: 'string',
+        description:
+          "The column's slug; cantrips and prepared spells are `cantrips-known` and `max-prepared`.",
+        from: 'classTableGroups[].colLabels',
+      },
+      {
+        path: 'configuration.type',
+        type: '"number" | "dice" | "distance" | "string"',
+        description: 'What the column holds.',
+        from: 'classTableGroups[].rows',
+      },
+      {
+        path: 'configuration.distance.units',
+        type: 'string',
+        description: '"ft" for a distance, else empty.',
+      },
+      {
+        path: 'configuration.scale.<level>.value',
+        type: 'number | string',
+        description:
+          'The value from that level on (only levels where it changes).',
+        from: 'classTableGroups[].rows, cantripProgression, preparedSpellsProgression',
+      },
+      {
+        path: 'configuration.scale.<level>.number',
+        type: 'number | null',
+        description: 'Dice: how many (null for one).',
+      },
+      {
+        path: 'configuration.scale.<level>.faces',
+        type: 'number',
+        description: 'Dice: the die.',
+      },
+      {
+        path: 'configuration.scale.<level>.modifiers',
+        type: 'string[]',
+        description: 'Dice: empty.',
+      },
+      { path: 'value', type: 'object', description: 'Empty.' },
+    ],
+  },
+  {
+    id: 'advancement:AbilityScoreImprovement',
+    label: 'Ability score improvement',
+    group: 'Advancement',
+    document: 'Advancement',
+    foundryType: 'AbilityScoreImprovement',
+    brewKeys: ['class'],
+    summary:
+      'Two points to spend, or a feat. From the class\'s "Ability Score Improvement" and "Epic Boon" levels.',
+    maps: { 'configuration.fixed': '<ability>' },
+    fields: [
+      ...ADVANCEMENT_COMMON,
+      { path: 'configuration.points', type: 'number', description: '2.' },
+      {
+        path: 'configuration.cap',
+        type: 'number',
+        description: '2: the most for one ability.',
+      },
+      {
+        path: 'configuration.fixed.<ability>',
+        type: 'number',
+        description: '0.',
+      },
+      { path: 'configuration.locked', type: 'string[]', description: 'Empty.' },
+      {
+        path: 'configuration.recommendation',
+        type: 'null',
+        description: 'null.',
+      },
+      { path: 'value.type', type: 'string', description: '"asi".' },
+    ],
+  },
+  {
+    id: 'advancement:Subclass',
+    label: 'Subclass',
+    group: 'Advancement',
+    document: 'Advancement',
+    foundryType: 'Subclass',
+    brewKeys: ['class'],
+    summary:
+      "The level the subclass is picked: the first of the class's subclass feature levels.",
+    fields: [
+      ...ADVANCEMENT_COMMON,
+      { path: 'configuration', type: 'object', description: 'Empty.' },
+      {
+        path: 'value.document',
+        type: 'null',
+        description: 'Filled as a character levels.',
+      },
+      {
+        path: 'value.uuid',
+        type: 'null',
+        description: 'Filled as a character levels.',
+      },
+    ],
+  },
+
+  // Activities
+  {
+    id: 'activity:attack',
+    label: 'Attack',
+    group: 'Activities',
+    document: 'Activity',
+    foundryType: 'attack',
+    brewKeys: ['spell'],
+    summary: 'An attack roll, then damage on a hit.',
+    fields: [
+      ...ACTIVITY_COMMON,
+      {
+        path: 'attack.ability',
+        type: 'string',
+        description: 'Empty: the spellcasting ability.',
+      },
+      { path: 'attack.bonus', type: 'string', description: 'Empty.' },
+      { path: 'attack.critical.threshold', type: 'null', description: 'null.' },
+      { path: 'attack.flat', type: 'boolean', description: 'false.' },
+      {
+        path: 'attack.type.value',
+        type: '"melee" | "ranged"',
+        description: 'Melee or ranged.',
+        from: 'spellAttack',
+      },
+      {
+        path: 'attack.type.classification',
+        type: 'string',
+        description: '"spell".',
+      },
+      { path: 'damage.critical.bonus', type: 'string', description: 'Empty.' },
+      { path: 'damage.includeBase', type: 'boolean', description: 'true.' },
+      DAMAGE_PARTS,
+    ],
+  },
+  {
+    id: 'activity:save',
+    label: 'Save',
+    group: 'Activities',
+    document: 'Activity',
+    foundryType: 'save',
+    brewKeys: ['spell'],
+    summary: 'A saving throw, with damage and effects on a failure.',
+    fields: [
+      ...ACTIVITY_COMMON,
+      {
+        path: 'save.ability',
+        type: 'string[]',
+        description: "The save's abilities.",
+        from: 'savingThrow',
+      },
+      {
+        path: 'save.dc.calculation',
+        type: 'string',
+        description: '"spellcasting".',
+      },
+      { path: 'save.dc.formula', type: 'string', description: 'Empty.' },
+      {
+        path: 'damage.onSave',
+        type: '"half" | "none"',
+        description: 'Damage on a success.',
+        from: 'entries ("half as much")',
+      },
+      DAMAGE_PARTS,
+    ],
+  },
+  {
+    id: 'activity:damage',
+    label: 'Damage',
+    group: 'Activities',
+    document: 'Activity',
+    foundryType: 'damage',
+    brewKeys: ['spell'],
+    summary: 'Damage with no attack roll or save.',
+    fields: [
+      ...ACTIVITY_COMMON,
+      { path: 'damage.critical.allow', type: 'boolean', description: 'false.' },
+      { path: 'damage.critical.bonus', type: 'string', description: 'Empty.' },
+      DAMAGE_PARTS,
+    ],
+  },
+  {
+    id: 'activity:heal',
+    label: 'Heal',
+    group: 'Activities',
+    document: 'Activity',
+    foundryType: 'heal',
+    brewKeys: ['spell'],
+    summary: 'Healing.',
+    fields: [
+      ...ACTIVITY_COMMON,
+      {
+        path: 'healing',
+        type: 'DamagePart',
+        description: 'The roll, with "healing" as its type (see Damage part).',
+        from: 'entries ({@dice}), miscTags HL',
+        opaque: true,
+      },
+    ],
+  },
+  {
+    id: 'activity:utility',
+    label: 'Utility',
+    group: 'Activities',
+    document: 'Activity',
+    foundryType: 'utility',
+    brewKeys: ['spell'],
+    summary: 'Using it with no roll, applying any effects.',
+    fields: [
+      ...ACTIVITY_COMMON,
+      { path: 'roll.formula', type: 'string', description: 'Empty.' },
+      { path: 'roll.name', type: 'string', description: 'Empty.' },
+      { path: 'roll.prompt', type: 'boolean', description: 'false.' },
+      { path: 'roll.visible', type: 'boolean', description: 'false.' },
+    ],
+  },
+
+  // Embedded
+  {
+    id: 'damagePart',
+    label: 'Damage part',
+    group: 'Embedded',
+    document: 'DamageData',
+    foundryType: 'damage part',
+    brewKeys: ['spell'],
+    summary: 'One roll of damage or healing in an activity.',
+    fields: [
+      {
+        path: 'number',
+        type: 'number',
+        description: 'How many dice.',
+        from: '{@damage}, {@dice}',
+      },
+      {
+        path: 'denomination',
+        type: 'number',
+        description: 'The die.',
+        from: '{@damage}, {@dice}',
+      },
+      {
+        path: 'bonus',
+        type: 'string',
+        description: 'A flat bonus ("@mod").',
+        from: '{@damage}, {@dice}',
+      },
+      {
+        path: 'types',
+        type: 'string[]',
+        description: 'Damage types, or "healing".',
+        from: 'damageInflict',
+      },
+      { path: 'custom.enabled', type: 'boolean', description: 'false.' },
+      { path: 'custom.formula', type: 'string', description: 'Empty.' },
+      {
+        path: 'scaling.mode',
+        type: '"" | "whole" | "half"',
+        description:
+          "How it grows: per slot level above the spell's, or a cantrip's character levels.",
+        from: 'entriesHigherLevel ({@scaledamage}), scalingLevelDice',
+      },
+      {
+        path: 'scaling.number',
+        type: 'number',
+        description: 'Dice added per step.',
+      },
+      { path: 'scaling.formula', type: 'string', description: 'Empty.' },
+    ],
+  },
+  {
+    id: 'activeEffect',
+    label: 'Active effect',
+    group: 'Embedded',
+    document: 'ActiveEffect',
+    foundryType: 'base',
+    brewKeys: ['spell'],
+    summary:
+      "A condition an activity applies to its targets. Not transferred to the item's owner.",
+    fields: [
+      {
+        path: '_id',
+        type: 'string',
+        description: "Stable: from its owner's id and the condition.",
+      },
+      {
+        path: 'name',
+        type: 'string',
+        description: "The condition's name.",
+        from: 'conditionInflict',
+      },
+      {
+        path: 'img',
+        type: 'string',
+        description: "The condition's icon, when the world has one.",
+      },
+      {
+        path: 'statuses',
+        type: 'string[]',
+        description: 'The condition.',
+        from: 'conditionInflict',
+      },
+      { path: 'changes', type: 'array', description: 'Empty.' },
+      { path: 'transfer', type: 'boolean', description: 'false.' },
+      { path: 'disabled', type: 'boolean', description: 'false.' },
+    ],
+  },
+];
+
+export const FOUNDRY_SCHEMA_GROUPS: FoundrySchemaGroup[] = [
+  'Items',
+  'Advancement',
+  'Activities',
+  'Embedded',
+];
+
+/** The Foundry type a homebrew JSON type exports to (its main document). */
+export const foundrySchemaFor = (
+  brewKey: string,
+): FoundrySchemaType | undefined =>
+  FOUNDRY_SCHEMA.find(
+    (t) => t.group === 'Items' && t.brewKeys.includes(brewKey),
+  );
+
+// --- Walking documents -------------------------------------------------------
+
+type Raw = Record<string, unknown>;
+
+/**
+ * Every leaf field of a document as a reference path: map keys become their
+ * placeholder, array items `[]`. Empty objects and arrays count as leaves.
+ */
+export function fieldPaths(
+  data: unknown,
+  maps: Record<string, string> = {},
+): string[] {
+  const out = new Set<string>();
+  const walk = (node: unknown, path: string): void => {
+    if (Array.isArray(node)) {
+      if (node.some((x) => x && typeof x === 'object' && !Array.isArray(x)))
+        node.forEach((x) => walk(x, `${path}[]`));
+      else out.add(path);
+      return;
+    }
+    if (node && typeof node === 'object') {
+      const keys = Object.keys(node);
+      if (!keys.length) out.add(path);
+      for (const k of keys) {
+        const key = maps[path] ?? k;
+        walk((node as Raw)[k], path ? `${path}.${key}` : key);
+      }
+      return;
+    }
+    out.add(path);
+  };
+  walk(data, '');
+  return [...out];
+}
+
+/** The fields of `data` the reference for `type` doesn't describe. */
+export function undocumentedFields(
+  type: FoundrySchemaType,
+  data: unknown,
+): string[] {
+  const maps = {
+    'system.activities': '<id>',
+    'system.advancement': '<id>',
+    ...type.maps,
+  };
+  const exact = new Set(type.fields.map((f) => f.path));
+  const opaque = type.fields.filter((f) => f.opaque).map((f) => f.path);
+  return fieldPaths(data, maps).filter(
+    (p) =>
+      !exact.has(p) &&
+      !opaque.some((o) => p.startsWith(`${o}.`) || p.startsWith(`${o}[]`)),
+  );
+}
+
+// --- Examples ----------------------------------------------------------------
+
+/**
+ * The sample records exported, and each reference type's example from them:
+ * an item type's first document, an advancement's or activity's first entry,
+ * a damage part's first roll, an effect's first effect.
+ */
+export function foundrySchemaExamples(): Map<string, unknown[]> {
+  const exported = exportForFoundry(SAMPLE_BREW, {
+    source: brewSource(SAMPLE_BREW),
+    rules: brewRules(SAMPLE_BREW),
+    packs: {
+      spell: 'world.sample-book-spells',
+      class: 'world.sample-book-classes',
+    },
+  });
+  const out = new Map<string, unknown[]>();
+  const add = (id: string, x: unknown) =>
+    out.set(id, [...(out.get(id) ?? []), x]);
+  for (const pack of exported.packs)
+    for (const doc of pack.documents) {
+      const d: Raw = doc.data;
+      const system = (d.system ?? {}) as Raw;
+      const item = FOUNDRY_SCHEMA.find(
+        (t) => t.group === 'Items' && t.foundryType === d.type,
+      );
+      if (item) add(item.id, d);
+      for (const a of Object.values(
+        (system.advancement ?? {}) as Record<string, Raw>,
+      ))
+        add(`advancement:${String(a.type)}`, a);
+      for (const a of Object.values(
+        (system.activities ?? {}) as Record<string, Raw>,
+      )) {
+        add(`activity:${String(a.type)}`, a);
+        const damage = (a.damage as Raw | undefined)?.parts as
+          unknown[] | undefined;
+        for (const part of damage ?? []) add('damagePart', part);
+        if (a.healing) add('damagePart', a.healing);
+      }
+      for (const e of (d.effects as unknown[] | undefined) ?? [])
+        add('activeEffect', e);
+    }
+  return out;
+}
