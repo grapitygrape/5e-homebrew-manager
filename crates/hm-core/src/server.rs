@@ -227,33 +227,18 @@ async fn no_service_worker(req: Request, next: Next) -> Response {
 
 const SITE_BROWSER_TAG: &str = "<script src=\"/_hm-site-browser/site-browser.js\"></script>";
 
-/// Dev builds (tauri:dev, dev:web) only: the JSON renderer's card under the site's, to
-/// compare the two renders. Vite serves it from the manager's source, so it needs the
-/// dev server both of those start; release builds never ask for it.
-const JSON_RENDERER_CARD_TAG: &str =
-  "<script type=\"module\" src=\"http://localhost:5173/src/lib/json-renderer-card/index.ts\"></script>";
-
-fn preview_tags(dev: bool) -> String {
-  if dev {
-    format!("{SITE_BROWSER_TAG}{JSON_RENDERER_CARD_TAG}")
-  } else {
-    SITE_BROWSER_TAG.to_string()
-  }
-}
-
 fn inject_site_browser_html(html: &str) -> String {
   if html.contains("/_hm-site-browser/site-browser.js") {
     return html.to_string();
   }
-  let tags = preview_tags(cfg!(debug_assertions));
   if let Some(idx) = html.rfind("</body>") {
-    let mut out = String::with_capacity(html.len() + tags.len());
+    let mut out = String::with_capacity(html.len() + SITE_BROWSER_TAG.len());
     out.push_str(&html[..idx]);
-    out.push_str(&tags);
+    out.push_str(SITE_BROWSER_TAG);
     out.push_str(&html[idx..]);
     out
   } else {
-    format!("{html}\n{tags}")
+    format!("{html}\n{SITE_BROWSER_TAG}")
   }
 }
 
@@ -281,7 +266,7 @@ async fn inject_site_browser(State(root): State<PathBuf>, req: Request, next: Ne
 }
 
 async fn serve_site_browser_js() -> Response {
-  ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], site_browser::script()).into_response()
+  ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], site_browser::script().await).into_response()
 }
 
 #[derive(Deserialize, Default)]
@@ -706,7 +691,7 @@ pub async fn get_live_site_server_status() -> Result<LocalServerStatus, String> 
 mod tests {
   use super::{
     check_preview_basic_auth, decode_path, is_cross_site, is_service_worker, live_site_cache_control,
-    live_site_router, preview_router, preview_tags, priced_body_with, JSON_RENDERER_CARD_TAG,
+    live_site_router, preview_router, priced_body_with,
   };
   use crate::modules;
   use crate::test_util::temp_dir;
@@ -729,12 +714,6 @@ mod tests {
     let sw = sw.text().await.unwrap();
     assert!(sw.contains("unregister()") && !sw.contains("precacheAndRoute"), "{sw}");
     assert_eq!(get("/sw-injector.js").await.unwrap().text().await.unwrap(), "injector");
-  }
-
-  #[test]
-  fn only_dev_builds_add_the_json_renderer_card() {
-    assert!(preview_tags(true).contains(JSON_RENDERER_CARD_TAG));
-    assert!(!preview_tags(false).contains("json-renderer-card"));
   }
 
   #[tokio::test]

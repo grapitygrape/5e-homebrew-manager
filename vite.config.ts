@@ -10,6 +10,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import nodeAdapter from '@sveltejs/adapter-node';
 import staticAdapter from '@sveltejs/adapter-static';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { hashGuidesFiles } from './src/lib/engine/audit/published-guides.ts';
 import { foundryIcons } from './scripts/lib/foundry-icons.ts';
@@ -38,7 +39,9 @@ function computeBundledGuidesHash(guidesDir: string): string {
 
 const appVersion: string = (() => {
   try {
-    const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as {
+    const pkg = JSON.parse(
+      readFileSync(resolve(root, 'package.json'), 'utf8'),
+    ) as {
       version?: string;
     };
     return pkg.version ?? '';
@@ -119,6 +122,7 @@ export default defineConfig({
     watchDiagnostics(),
     // Dev only: Foundry's core icons for the Parser's icon picker.
     foundryIcons(),
+    jsonRendererCard(),
   ],
   server: {
     watch: {
@@ -144,6 +148,63 @@ export default defineConfig({
     ],
   },
 });
+
+/**
+ * Dev only: the site's JSON renderer tab (src/lib/json-renderer-card) as one
+ * classic script at /__hbm/json-renderer-card.js. Debug builds of hm-core
+ * fetch it and append it to the site-browser script, so it reaches the Site
+ * Browser window and the :5050 preview. Built on first request and again
+ * after any watched file changes.
+ */
+function jsonRendererCard(): Plugin {
+  let built: Promise<string> | null = null;
+  const buildCard = async () => {
+    const { build } = await import('vite');
+    const out = await build({
+      configFile: false,
+      root,
+      logLevel: 'warn',
+      build: {
+        write: false,
+        minify: false,
+        copyPublicDir: false,
+        lib: {
+          entry: resolve(root, 'src/lib/json-renderer-card/index.ts'),
+          formats: ['iife'],
+          name: 'hbmJsonRendererCard',
+        },
+      },
+    });
+    for (const result of Array.isArray(out) ? out : [out]) {
+      if (!('output' in result)) continue;
+      const chunk = result.output.find((o) => o.type === 'chunk');
+      if (chunk && chunk.type === 'chunk') return chunk.code;
+    }
+    throw new Error('The JSON renderer card built no script.');
+  };
+  return {
+    name: 'hbm:json-renderer-card',
+    apply: 'serve',
+    configureServer(server) {
+      for (const event of ['add', 'change', 'unlink'])
+        server.watcher.on(event, () => (built = null));
+      server.middlewares.use('/__hbm/json-renderer-card.js', (_req, res) => {
+        built ??= buildCard();
+        built.then(
+          (code) => {
+            res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+            res.end(code);
+          },
+          (err: unknown) => {
+            built = null;
+            res.statusCode = 500;
+            res.end(String(err));
+          },
+        );
+      });
+    },
+  };
+}
 
 /**
  * Dev-only instrumentation. Prints every file event the watcher delivers and

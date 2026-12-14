@@ -16,9 +16,51 @@ use url::Url;
 pub const SCRIPT: &str = include_str!("../../../src-tauri/src/site-browser.js");
 
 /// The injected script, told up front whether Foundry integration is off so it
-/// never plays Rivet's part, and the site draws no send buttons.
-pub fn script() -> String {
-  script_with(foundry_enabled())
+/// never plays Rivet's part, and the site draws no send buttons. Dev builds add the
+/// JSON renderer tab after it.
+pub async fn script() -> String {
+  let mut out = script_with(foundry_enabled());
+  if cfg!(debug_assertions) {
+    match dev_get(JSON_RENDERER_CARD_URL).await {
+      Ok(card) => {
+        out.push('\n');
+        out.push_str(&card);
+      }
+      Err(e) => eprintln!("[site-browser] no JSON renderer tab: {e}"),
+    }
+  }
+  out
+}
+
+/// Dev builds only: the site's JSON renderer tab, which the Vite dev server (`npm run
+/// dev`, started by tauri:dev and dev:web) bundles from src/lib/json-renderer-card.
+/// Fetched here rather than by the page, because the deployed site may not load a
+/// script from localhost.
+const JSON_RENDERER_CARD_URL: &str = "localhost:5173/__hbm/json-renderer-card.js";
+
+/// A plain GET of `host:port/path` on this machine, for dev builds only. HTTP/1.0, so
+/// the body comes unchunked and ends when the server closes.
+async fn dev_get(url: &str) -> Result<String, String> {
+  use tokio::io::{AsyncReadExt, AsyncWriteExt};
+  let (host, path) = url.split_once('/').ok_or("no path")?;
+  let fetch = async {
+    let mut stream = tokio::net::TcpStream::connect(host).await.map_err(|e| e.to_string())?;
+    let request = format!("GET /{path} HTTP/1.0\r\nHost: {host}\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.map_err(|e| e.to_string())?;
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).await.map_err(|e| e.to_string())?;
+    Ok::<_, String>(raw)
+  };
+  let raw = tokio::time::timeout(std::time::Duration::from_secs(20), fetch)
+    .await
+    .map_err(|_| "timed out".to_string())??;
+  let text = String::from_utf8(raw).map_err(|e| e.to_string())?;
+  let (head, body) = text.split_once("\r\n\r\n").ok_or("no response body")?;
+  let status = head.split_whitespace().nth(1).unwrap_or_default();
+  if status != "200" {
+    return Err(format!("{url} answered {status}"));
+  }
+  Ok(body.to_string())
 }
 
 fn script_with(foundry_on: bool) -> String {
@@ -176,6 +218,23 @@ mod tests {
 
   fn url(value: &str) -> Url {
     value.parse().unwrap()
+  }
+
+  #[tokio::test]
+  async fn dev_get_reads_the_body_and_refuses_other_statuses() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+      for reply in ["HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\n\r\nconsole.log(1);", "HTTP/1.1 500 Oops\r\n\r\nbroken"] {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = sock.read(&mut buf).await;
+        sock.write_all(reply.as_bytes()).await.unwrap();
+      }
+    });
+    assert_eq!(dev_get(&format!("{host}/card.js")).await.unwrap(), "console.log(1);");
+    assert!(dev_get(&format!("{host}/card.js")).await.is_err());
   }
 
   #[test]

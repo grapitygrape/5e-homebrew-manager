@@ -1,6 +1,5 @@
 /* ── JSON Renderer Card - Host ─────────────────────────────────────────────── */
-/* Inside the card's shadow root, after the renderer's own sheets. How it shrinks and
-   scrolls in the pane comes from the site's .wrp-stats-table, on the host. */
+/* Inside the card's shadow root, after the renderer's layered sheets, so these win. */
 :host {
   /* The renderer sizes in rem and the site's rem is 10px, so take the site's sizes. */
   --card-size: var(--shell-font-size-body, 1.4rem);
@@ -10,22 +9,22 @@
   --card-color-link: var(--shell-color-link, currentcolor);
 
   display: block;
-  margin-block-start: var(--shell-space-3, 1rem);
-  padding: var(--shell-space-3, 1rem);
-  border: 0.1rem dashed var(--shell-color-border-strong, currentcolor);
-  border-radius: var(--shell-radius-medium, 0.6rem);
-  background: var(--shell-color-surface, transparent);
 }
 
-/* ── JSON Renderer Card - Label ────────────────────────────────────────────── */
-.json-renderer-card-label {
-  margin-block: 0 var(--shell-space-2, 0.5rem);
-  color: var(--shell-color-text-muted, inherit);
-  font-size: var(--shell-font-size-small, 1.2rem);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+/* ── JSON Renderer Card - Box ──────────────────────────────────────────────── */
+/* The site's card already frames the tab, so the renderer's own box goes. Embedded cards keep theirs. */
+:host > [class*='-card'] {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
 }
 
+/* ── JSON Renderer Card - Name ─────────────────────────────────────────────── */
+:host > * > header > [class$='-name'] {
+  font-weight: 500;
+}
+
+/* ── JSON Renderer Card - Missing ──────────────────────────────────────────── */
 .json-renderer-card-missing {
   margin: 0;
   color: var(--shell-color-text-muted, inherit);
