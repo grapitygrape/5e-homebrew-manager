@@ -1,0 +1,18 @@
+{
+  "_meta": { "sources": [] },
+  "item": [
+    { "name": "Ring of Testing", "source": "Brew", "rarity": "rare" },
+    { "name": "Draught of Testing", "source": "Brew", "type": "P|Brew", "rarity": "uncommon" },
+    { "name": "Scroll of Testing", "source": "Brew", "type": "SC", "rarity": "Very Rare" },
+    { "name": "Priced Charm", "source": "Brew", "rarity": "rare", "value": 12345 },
+    { "name": "Listed Charm", "source": "Brew", "rarity": "rare" },
+    { "name": "Plain Stick", "source": "Brew", "rarity": "none" },
+    { "name": "Odd Relic", "source": "Brew", "rarity": "artifact" },
+    { "name": "Copied Charm", "source": "Brew", "rarity": "rare", "_copy": { "name": "Ring of Testing", "source": "Brew" } }
+  ],
+  "baseitem": [{ "name": "Test Blade", "source": "Brew", "rarity": "common" }],
+  "magicvariant": [
+    { "name": "+1 Testing Weapon", "inherits": { "source": "Brew", "rarity": "uncommon" } },
+    { "name": "+2 Testing Weapon", "inherits": { "source": "Brew", "rarity": "rare", "valueExpression": "[[baseItem.value]] + 100" } }
+  ]
+}

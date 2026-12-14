@@ -177,6 +177,56 @@ export function itemChoice(
   );
 }
 
+/**
+ * A choice that grows with class level (invocations, a fighting style, "one
+ * of the following" options): `counts` says how many more are chosen at
+ * each level. With `replaceable`, every later level up to 20 lets the
+ * player swap one, as dnd5e's 2024 compendium writes it.
+ */
+export function itemChoiceByLevel(
+  ownerId: string,
+  purpose: string,
+  name: string,
+  opts: {
+    counts: Record<number, number>;
+    uuids: string[];
+    restriction: { type: string; subtype: string };
+    replaceable?: boolean;
+    /** Only the pool can be chosen (no dropping other items in). */
+    fixed?: boolean;
+  },
+): AdvancementData {
+  const levels = Object.keys(opts.counts).map(Number);
+  const first = Math.min(...levels);
+  const choices: Record<
+    string,
+    { count: number | null; replacement: boolean }
+  > = {};
+  for (let l = first; l <= 20; l++) {
+    const count = opts.counts[l] ?? null;
+    if (count || (opts.replaceable && l > first))
+      choices[String(l)] = {
+        count,
+        replacement: !!opts.replaceable && l > first,
+      };
+  }
+  return base(
+    advId(ownerId, `choice:${purpose}`),
+    'ItemChoice',
+    {
+      allowDrops: !opts.fixed,
+      choices,
+      pool: opts.uuids.map((uuid) => ({ uuid })),
+      restriction: { list: [], ...opts.restriction },
+      sorting: 'a',
+      spell: null,
+      type: 'feat',
+    },
+    { added: {}, replaced: {} },
+    { name },
+  );
+}
+
 export function subclass(
   ownerId: string,
   level: number,

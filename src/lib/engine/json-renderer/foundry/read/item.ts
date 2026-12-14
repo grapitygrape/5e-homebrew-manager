@@ -108,8 +108,17 @@ export interface ItemReading {
   ammoKind: string;
   /** A magic staff (it may also be a weapon). */
   staff: boolean;
-  /** Containers: pounds they hold, and whether their contents weigh nothing. */
-  capacity: { weight: number | null; weightless: boolean } | null;
+  /**
+   * Containers: pounds they hold, cubic feet (`volume`), how many of one
+   * kind of item (a quiver's 20 arrows), and whether their contents weigh
+   * nothing.
+   */
+  capacity: {
+    weight: number | null;
+    volume: number | null;
+    count: number | null;
+    weightless: boolean;
+  } | null;
   /** A spellcasting focus's kind (arcane, druid, holy); '' for other items. */
   focus: string;
   /** A magic item that can serve as a spellcasting focus. */
@@ -117,6 +126,8 @@ export interface ItemReading {
   charges: number | null;
   /** When charges come back ("dawn"), and how many ("1d6 + 1"; '' for all). */
   recharge: { period: string; amount: string } | null;
+  /** Uses its text gives it ("The kit has ten uses"), when it has no charges. */
+  uses: number | null;
   /** Used up when used (a potion, a ration, a flask of acid). */
   consumable: boolean;
   /** What using it heals ("You regain {@dice 2d4 + 2} Hit Points"): consumables only. */
@@ -366,7 +377,19 @@ export function readItem(rec: Entity): ItemReading {
       : bonus(rec.bonusWeapon ?? rec.bonusWeaponAttack);
   const tags = Array.isArray(rec.miscTags) ? rec.miscTags.map(String) : [];
   const cap = rec.containerCapacity as
-    { weight?: unknown[]; weightless?: boolean } | undefined;
+    | {
+        weight?: unknown[];
+        volume?: unknown[];
+        item?: unknown[];
+        weightless?: boolean;
+      }
+    | undefined;
+  // Items it holds: a count only when it's one kind ("20 arrows").
+  const held = (cap?.item ?? []).flatMap((x) =>
+    x && typeof x === 'object' ? Object.values(x) : [],
+  );
+  if (held.length > 1 && !cap?.weight && !cap?.volume)
+    notes.push("it holds a mix of items, which dnd5e's capacity can't count");
   const charges = num(rec.charges);
   const consumable = CONSUMED.has(cat) || tags.includes('CNS');
   const rechargeAmount = untag(String(rec.rechargeAmount ?? '')).trim();
@@ -397,6 +420,8 @@ export function readItem(rec: Entity): ItemReading {
     capacity: cap
       ? {
           weight: num(cap.weight?.[0]),
+          volume: num(cap.volume?.[0]),
+          count: held.length === 1 ? num(held[0]) : null,
           weightless: Boolean(cap.weightless),
         }
       : null,
@@ -408,6 +433,10 @@ export function readItem(rec: Entity): ItemReading {
     recharge:
       charges != null && rec.recharge
         ? { period: String(rec.recharge), amount: rechargeAmount }
+        : null,
+    uses:
+      charges == null
+        ? statedUses(Array.isArray(rec.entries) ? rec.entries : [])
         : null,
     consumable,
     healing: consumable
@@ -421,4 +450,35 @@ export function readItem(rec: Entity): ItemReading {
         : [],
     notes,
   };
+}
+
+const COUNT: Record<string, number> = {
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  fifteen: 15,
+  twenty: 20,
+};
+
+/**
+ * How many uses an item's text says it has: "has ten uses", "contains 4
+ * doses", "holds 20 applications". Only a number; "1d4 uses" or "many
+ * uses" is left alone.
+ */
+export function statedUses(entries: unknown[]): number | null {
+  const m =
+    /\b(?:has|have|contains?|holds?)\s+(\d+|[a-z]+)\s+(?:uses|doses|applications)\b/i.exec(
+      untag(strings(entries).join(' ')),
+    );
+  if (!m) return null;
+  const n = /^\d+$/.test(m[1]) ? Number(m[1]) : COUNT[m[1].toLowerCase()];
+  return n && n > 1 ? n : null;
 }

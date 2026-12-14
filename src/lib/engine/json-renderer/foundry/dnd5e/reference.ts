@@ -45,7 +45,12 @@ export interface FoundryField {
 }
 
 export type FoundrySchemaGroup =
-  'Items' | 'Actors' | 'Advancement' | 'Activities' | 'Embedded';
+  | 'Items'
+  | 'Actors'
+  | 'Documents'
+  | 'Advancement'
+  | 'Activities'
+  | 'Embedded';
 
 export interface FoundrySchemaType {
   /** Unique in this list: "spell", "advancement:ItemGrant", "activity:save". */
@@ -307,6 +312,19 @@ const ACTIVITY_COMMON: FoundryField[] = [
     description: "false: the item's range applies.",
   },
   {
+    path: 'range.units',
+    type: 'string',
+    description:
+      'A character feature\'s: "ft" when its text gives a range ("within 15 feet").',
+    from: 'entries',
+  },
+  {
+    path: 'range.value',
+    type: 'string',
+    description: "A character feature's: the range in its text.",
+    from: 'entries',
+  },
+  {
     path: 'target.prompt',
     type: 'boolean',
     description: 'Prompt to place a template.',
@@ -461,7 +479,8 @@ const FEATURE_USE: FoundryField[] = [
   {
     path: 'system.uses.recovery[].type',
     type: 'string',
-    description: '"recoverAll".',
+    description:
+      '"recoverAll"; "formula" for a class feature\'s "regain one expended use when you finish a Short Rest".',
   },
   {
     path: 'system.activities',
@@ -567,8 +586,9 @@ const ITEM_BASE: FoundryField = {
 const ITEM_BONUS: FoundryField = {
   path: 'system.magicalBonus',
   type: 'number | null',
-  description: 'A magic bonus to attack and damage rolls.',
-  from: 'bonusWeapon',
+  description:
+    'A magic bonus to attack and damage rolls; for a generic variant, the bonus it gives.',
+  from: 'bonusWeapon, inherits.bonusWeapon',
 };
 
 // --- The types ---------------------------------------------------------------
@@ -1000,8 +1020,9 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'system.target.affects.count',
         type: 'string',
-        description: 'How many.',
-        from: 'entries',
+        description:
+          'How many; a formula on the slot level when a higher slot adds targets ("2 + @item.level").',
+        from: 'entries, entriesHigherLevel',
       },
       {
         path: 'system.target.affects.choice',
@@ -1016,7 +1037,8 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'system.target.template.type',
         type: 'string',
-        description: 'The area\'s shape: "sphere", "cone", "line", "cube"…',
+        description:
+          'The area\'s shape: "sphere", "cone", "line", "cube", "circle", "wall"…',
         from: 'range, areaTags, entries',
       },
       {
@@ -1028,13 +1050,13 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'system.target.template.width',
         type: 'string',
-        description: "A line's width.",
+        description: "A line's width or a wall's thickness.",
         from: 'entries',
       },
       {
         path: 'system.target.template.height',
         type: 'string',
-        description: "A cylinder's height.",
+        description: "A cylinder's or a wall's height.",
         from: 'entries',
       },
       {
@@ -1194,7 +1216,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     foundryType: 'feat',
     brewKeys: ['classFeature', 'subclassFeature'],
     summary:
-      "A class or subclass feature, granted by its class's or subclass's advancement. Features it refers to are written into its text.",
+      "A class or subclass feature, granted by its class's or subclass's advancement. Features it refers to are written into its text; \"choose one of the following\" options are features of their own it offers. Under the 2024 rules it holds the choices and spells it brings (dnd5e's 2024 compendium does the same).",
     fields: itemFields([
       { path: 'system.type.value', type: 'string', description: '"class".' },
       { path: 'system.type.subtype', type: 'string', description: 'Empty.' },
@@ -1221,23 +1243,28 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         description: 'false.',
       },
       { path: 'system.properties', type: 'string[]', description: 'Empty.' },
+      ...FEATURE_USE.map((f) =>
+        f.path === 'system.uses.max'
+          ? {
+              ...f,
+              description: `${f.description} Uses "shown … in the Rages column" are that table column's scale ("@scale.barbarian.rages").`,
+            }
+          : f,
+      ),
       {
-        path: 'system.uses.max',
+        path: 'system.uses.recovery[].formula',
         type: 'string',
-        description: 'Empty (not carried over yet).',
-      },
-      { path: 'system.uses.spent', type: 'number', description: '0.' },
-      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
-      {
-        path: 'system.activities',
-        type: 'object',
-        description: "Empty: features' activities aren't carried over yet.",
+        description: '"1": a Short Rest gives back one use.',
+        from: 'entries',
       },
       {
         path: 'system.advancement',
         type: 'object',
-        description: "Empty: features' own advancement isn't carried over yet.",
+        description:
+          'Proficiencies its text grants (saving throws, Expertise, weapon mastery) as Trait; under the 2024 rules, the choice it brings (ItemChoice) and the spells it lists (ItemGrant).',
+        from: 'entries, optionalfeatureProgression, featProgression, additionalSpells',
       },
+      ADVANCEMENT,
     ]),
   },
 
@@ -1266,8 +1293,9 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Advancement',
     document: 'Advancement',
     foundryType: 'ItemGrant',
-    brewKeys: ['class', 'subclass', 'background'],
-    summary: "The features a level grants, or a background's feat.",
+    brewKeys: ['class', 'subclass', 'classFeature', 'background'],
+    summary:
+      "The features a level grants, a background's feat, or a class's or subclass's always-prepared spells by class level.",
     fields: [
       ...ADVANCEMENT_COMMON,
       {
@@ -1293,7 +1321,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'configuration.spell',
         type: 'object | null',
         description:
-          "null for features and feats; how granted spells are cast for a species' lineage (its `additionalSpells`).",
+          "null for features and feats; how granted spells are cast for a species' lineage, or a class's or subclass's always-prepared spells (its `additionalSpells`).",
       },
       {
         path: 'configuration.spell.ability',
@@ -1349,7 +1377,13 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       "Proficiencies: saves, skills, weapons, armor, tools and languages, granted or chosen. Keys are dnd5e's: `skills:ath`, `weapon:mar:rapier`, `tool:art:smith`; a pool ends in `*`.",
     fields: [
       ...ADVANCEMENT_COMMON,
-      { path: 'configuration.mode', type: 'string', description: '"default".' },
+      {
+        path: 'configuration.mode',
+        type: 'string',
+        description:
+          '"default"; "expertise" or "mastery" for a class feature\'s Expertise or weapon mastery.',
+        from: 'entries',
+      },
       {
         path: 'configuration.allowReplacements',
         type: 'boolean',
@@ -1536,42 +1570,51 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Advancement',
     document: 'Advancement',
     foundryType: 'ItemChoice',
-    brewKeys: ['race'],
+    brewKeys: ['race', 'class', 'subclass', 'classFeature'],
     summary:
-      'A choice of one item from a pool: a species\' lineage ("Choose Elven Lineage"), from its versions on the site.',
+      'A choice of items from a pool: a species\' lineage ("Choose Elven Lineage"), from its versions on the site; a class\'s invocations, fighting style or metamagic (optional features by type, feats by category, by class level); a feature\'s "choose one of the following" options.',
     maps: { 'configuration.choices': '<level>' },
     fields: [
       ...ADVANCEMENT_COMMON,
       {
         path: 'configuration.allowDrops',
         type: 'boolean',
-        description: 'true.',
+        description:
+          'true; false for "choose one of the following" options, which offer only their own.',
       },
       {
         path: 'configuration.choices.<level>.count',
-        type: 'number',
-        description: '1: one lineage.',
+        type: 'number | null',
+        description:
+          'How many more are chosen at that level (a lineage: 1); null at a level that only lets one be replaced.',
+        from: 'optionalfeatureProgression, featProgression, options.count',
       },
       {
         path: 'configuration.choices.<level>.replacement',
         type: 'boolean',
-        description: 'false.',
+        description:
+          'Under the 2024 rules, true at every level after the first when the feature says one can be replaced.',
+        from: 'entries',
       },
       {
         path: 'configuration.pool[].uuid',
         type: 'string',
-        description: 'A lineage in the same compendium.',
-        from: '_versions',
+        description:
+          "A lineage or option in the same compendium; the file's own optional features (export's Optional Features compendium) or feats (Feats compendium) of the progression's types.",
+        from: '_versions, options, optionalfeature, feat',
       },
       {
         path: 'configuration.restriction.type',
         type: 'string',
-        description: '"race".',
+        description:
+          '"race"; "class" for optional features and options; "feat" for feats.',
       },
       {
         path: 'configuration.restriction.subtype',
         type: 'string',
-        description: '"lineage".',
+        description:
+          '"lineage"; dnd5e\'s subtype for the progression\'s feature type or feat category ("eldritchInvocation", "fightingStyle"), empty when it has none.',
+        from: 'featureType, category',
       },
       {
         path: 'configuration.restriction.list',
@@ -1626,9 +1669,9 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Items',
     document: 'Item',
     foundryType: 'weapon',
-    brewKeys: ['item', 'baseitem'],
+    brewKeys: ['item', 'baseitem', 'magicvariant'],
     summary:
-      'A weapon, with an attack activity; its damage, range, properties and mastery come from the record (a specific item from its base item).',
+      'A weapon, with an attack activity; its damage, range, properties and mastery come from the record (a specific item from its base item). A generic magic variant is one too, or equipment: its text and rarity, and an enchant activity that makes an item the player owns the magic one (decision 40).',
     fields: itemFields([
       ...ITEM_PHYSICAL,
       ...ITEM_EQUIPPABLE,
@@ -1698,7 +1741,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Items',
     document: 'Item',
     foundryType: 'equipment',
-    brewKeys: ['item', 'baseitem'],
+    brewKeys: ['item', 'baseitem', 'magicvariant'],
     summary:
       'Armor, a shield, a ring, rod or wand, or a wondrous item someone wears or carries.',
     fields: itemFields([
@@ -1813,15 +1856,34 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       ...ITEM_PHYSICAL,
       ...ITEM_EQUIPPABLE,
       {
-        path: 'system.capacity.type',
-        type: 'string',
-        description: '"weight".',
+        path: 'system.capacity.weight.value',
+        type: 'number | null',
+        description:
+          "Pounds it holds; a pack of gear, its container's (a backpack's 30); null when the record gives none.",
+        from: 'containerCapacity.weight, packContents',
       },
       {
-        path: 'system.capacity.value',
-        type: 'number | null',
-        description: 'Pounds it holds; null when the record gives none.',
-        from: 'containerCapacity.weight',
+        path: 'system.capacity.weight.units',
+        type: 'string',
+        description: '"lb".',
+      },
+      {
+        path: 'system.capacity.volume.value',
+        type: 'number',
+        description: 'Cubic feet it holds, when the record gives them.',
+        from: 'containerCapacity.volume',
+      },
+      {
+        path: 'system.capacity.volume.units',
+        type: 'string',
+        description: '"cubicFoot".',
+      },
+      {
+        path: 'system.capacity.count',
+        type: 'number',
+        description:
+          "How many it holds, when it holds one kind of item (a quiver's 20 arrows).",
+        from: 'containerCapacity.item',
       },
     ]),
   },
@@ -2153,7 +2215,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'attack.ability',
         type: 'string',
         description:
-          'Empty: the spellcasting ability (a spell), or the weapon\'s; "str" or "dex" when that is what gives a creature\'s printed bonus.',
+          "Empty: the spellcasting ability (a spell), or the weapon's; for a creature's weapon, the ability that gives its printed to-hit (Str or Dex first, then the one that also gives the damage bonus).",
       },
       {
         path: 'attack.bonus',
@@ -2173,7 +2235,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'attack.type.value',
         type: '"melee" | "ranged" | ""',
         description:
-          "Melee or ranged; empty for a creature's weapon, which says.",
+          'Melee or ranged; for a creature\'s weapon, "ranged" when it can only be ranged, else empty (dnd5e takes melee).',
         from: 'spellAttack, entries ({@atkr})',
       },
       {
@@ -2182,7 +2244,19 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         description: '"spell"; empty for a creature\'s weapon.',
       },
       { path: 'damage.critical.bonus', type: 'string', description: 'Empty.' },
-      { path: 'damage.includeBase', type: 'boolean', description: 'true.' },
+      {
+        path: 'damage.includeBase',
+        type: 'boolean',
+        description:
+          "true; false for a creature's attack whose damage doesn't start with the weapon's (a flat first roll, or damage that replaces it).",
+      },
+      {
+        path: 'name',
+        type: 'string',
+        description:
+          'Absent; for a creature\'s attack whose damage depends on how it hits, its own attack: "Attack with Advantage", "Moving Attack", "Bloodied Attack", "Two-Handed Attack", "Alternate Attack" or "Extra Damage".',
+        from: 'entries ("…, or N (roll) Type damage if …", "the target takes an extra …")',
+      },
       DAMAGE_PARTS,
     ],
   },
@@ -2206,18 +2280,20 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'save.dc.calculation',
         type: 'string',
         description:
-          '"spellcasting" (a spell); empty for a creature, whose DC is printed.',
+          '"spellcasting" (a spell); for a creature, the ability that gives both its printed DC and its damage bonus (which then says `@mod`), else empty.',
       },
       {
         path: 'save.dc.formula',
         type: 'string',
-        description: "Empty; a creature's printed DC.",
+        description:
+          "Empty; a creature's printed DC, when no ability gives it.",
         from: 'entries ({@dc})',
       },
       {
         path: 'damage.onSave',
         type: '"half" | "none"',
-        description: 'Damage on a success.',
+        description:
+          'Damage on a success. With nothing to roll, a spell writes it as its rules\' compendium does: "none" (2014), "half" (2024).',
         from: 'entries ("half as much")',
       },
       DAMAGE_PARTS,
@@ -2235,6 +2311,13 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       ...ACTIVITY_COMMON,
       { path: 'damage.critical.allow', type: 'boolean', description: 'false.' },
       { path: 'damage.critical.bonus', type: 'string', description: 'Empty.' },
+      {
+        path: 'name',
+        type: 'string',
+        description:
+          'Absent; "Ongoing Damage" for what a creature\'s attack or save goes on dealing each turn.',
+        from: 'entries ("takes N (roll) Type damage at the start of each of its turns")',
+      },
       DAMAGE_PARTS,
     ],
   },
@@ -2251,9 +2334,67 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'healing',
         type: 'DamagePart',
-        description: 'The roll, with "healing" as its type (see Damage part).',
+        description:
+          'The roll, with "healing" or "temphp" as its type (see Damage part).',
         from: 'entries ({@dice}), miscTags HL',
         opaque: true,
+      },
+    ],
+  },
+  {
+    id: 'activity:enchant',
+    label: 'Enchant',
+    group: 'Activities',
+    document: 'Activity',
+    foundryType: 'enchant',
+    brewKeys: ['magicvariant'],
+    summary:
+      "A generic magic variant's: it applies the variant's enchantment to an item the player owns that fits (decision 40).",
+    fields: [
+      ...ACTIVITY_COMMON,
+      {
+        path: 'effects[].riders.activity',
+        type: 'string[]',
+        description:
+          "Activities the enchantment adds to the item: the variant's cast activities, one per spell it casts, on the charges the enchantment gives the item or on their own uses.",
+        from: 'attachedSpells',
+      },
+      {
+        path: 'effects[].riders.effect',
+        type: 'string[]',
+        description:
+          'Effects the enchantment adds to the item: what the variant gives its wielder (a resistance), transferred while carried.',
+        from: 'resist, bonusSavingThrow, …',
+      },
+      {
+        path: 'effects[].riders.item',
+        type: 'string[]',
+        description: 'Empty.',
+      },
+      { path: 'enchant.identifier', type: 'string', description: 'Empty.' },
+      {
+        path: 'restrictions.allowMagical',
+        type: 'boolean',
+        description: 'false: only a mundane item.',
+      },
+      {
+        path: 'restrictions.type',
+        type: 'string',
+        description: '"weapon", "equipment" or "consumable" (ammunition).',
+        from: 'requires',
+      },
+      {
+        path: 'restrictions.categories',
+        type: 'string[]',
+        description:
+          'Its dnd5e types ("simpleM", "martialM", "light", "shield", "ammo"); empty for any of that kind.',
+        from: 'requires',
+      },
+      {
+        path: 'restrictions.properties',
+        type: 'string[]',
+        description: 'A property the item needs ("fin").',
+        from: 'requires[].property',
       },
     ],
   },
@@ -2286,30 +2427,42 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     fields: [
       {
         path: 'number',
-        type: 'number',
-        description: 'How many dice.',
+        type: 'number | null',
+        description:
+          "How many dice; null for a flat amount, the amount as bonus (a creature's writes denomination 0, a spell's null, as each compendium does).",
         from: '{@damage}, {@dice}',
       },
       {
         path: 'denomination',
-        type: 'number',
+        type: 'number | null',
         description: 'The die.',
         from: '{@damage}, {@dice}',
       },
       {
         path: 'bonus',
         type: 'string',
-        description: 'A flat bonus ("@mod").',
+        description:
+          'A flat bonus; "@mod" in a creature\'s attack or save when it is that activity\'s ability modifier.',
         from: '{@damage}, {@dice}',
       },
       {
         path: 'types',
         type: 'string[]',
-        description: 'Damage types, or "healing".',
+        description: 'Damage types, or "healing", or "temphp".',
         from: 'damageInflict',
       },
-      { path: 'custom.enabled', type: 'boolean', description: 'false.' },
-      { path: 'custom.formula', type: 'string', description: 'Empty.' },
+      {
+        path: 'custom.enabled',
+        type: 'boolean',
+        description: 'true when the roll is a formula alone.',
+      },
+      {
+        path: 'custom.formula',
+        type: 'string',
+        description:
+          'That formula ("@mod": Temporary Hit Points equal to the spellcasting modifier); else empty.',
+        from: 'entries',
+      },
       {
         path: 'scaling.mode',
         type: '"" | "whole" | "half"',
@@ -2319,10 +2472,16 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       },
       {
         path: 'scaling.number',
-        type: 'number',
-        description: 'Dice added per step.',
+        type: 'number | null',
+        description: 'Dice added per step; null when a flat amount is.',
       },
-      { path: 'scaling.formula', type: 'string', description: 'Empty.' },
+      {
+        path: 'scaling.formula',
+        type: 'string',
+        description:
+          'A flat amount added per step ("The healing increases by 10 for each spell slot level"); else empty.',
+        from: 'entriesHigherLevel',
+      },
     ],
   },
   {
@@ -2531,7 +2690,19 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         from: 'entries ("reach 10 ft.")',
       },
       { path: 'system.range.units', type: 'string', description: '"ft".' },
-      { path: 'system.properties', type: 'string[]', description: 'Empty.' },
+      {
+        path: 'system.damage.versatile',
+        type: 'DamagePart',
+        description:
+          'Its damage "if used with two hands", when only the die differs. Left out when it has none.',
+        from: 'entries ("or N (roll) Type damage if used with two hands")',
+        opaque: true,
+      },
+      {
+        path: 'system.properties',
+        type: 'string[]',
+        description: 'Empty, or ["ver"] with two-handed damage.',
+      },
       { path: 'system.equipped', type: 'boolean', description: 'true.' },
       { path: 'system.proficient', type: 'number', description: '1.' },
       {
@@ -2562,7 +2733,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'flags.foundry-homebrew-bridge.keep',
         type: 'string[]',
         description:
-          'What the copy keeps from the stat block: its name, text, attack and uses.',
+          'What the copy keeps from the stat block: its name, text, attack, uses and damage dice.',
       },
       ACTIVITIES,
     ],
@@ -2642,7 +2813,12 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         description: 'The condition.',
         from: 'conditionInflict',
       },
-      { path: 'type', type: 'string', description: '"base".' },
+      {
+        path: 'type',
+        type: 'string',
+        description:
+          '"base"; "enchantment" for what a generic magic variant does to the item it enchants (decision 40).',
+      },
       {
         path: 'system.changes',
         type: 'array',
@@ -2654,19 +2830,32 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'system.changes[].key',
         type: 'string',
         description:
-          'The actor field: "system.attributes.ac.bonus", "system.bonuses.abilities.save", "system.abilities.con.value", "system.traits.dr.value", "system.attributes.movement.fly"…',
+          'The actor field: "system.attributes.ac.bonus", "system.bonuses.abilities.save", "system.abilities.con.value", "system.traits.dr.value", "system.attributes.movement.fly"…; for an enchantment, the item field: "name" ("+1 {}", where {} is the item\'s own), "system.magicalBonus", "system.rarity", "system.description.value", "system.properties" ("mgc"), "system.attunement", "system.price.value", "system.strength", "system.uses.max" and "system.uses.recovery" (the variant\'s charges).',
       },
       {
         path: 'system.changes[].value',
         type: 'string',
         description:
-          'The amount ("+1"), score ("19"), damage type ("cold") or formula ("@attributes.movement.walk").',
+          'The amount ("+1"), score ("19"), damage type ("cold") or formula ("@attributes.movement.walk"); for an enchantment\'s "system.uses.recovery", the list of recoveries.',
+      },
+      {
+        path: 'system.changes[].value[].period',
+        type: 'string',
+        description:
+          'When the charges an enchantment gives come back ("dawn", "lr"…).',
+        from: 'recharge',
+      },
+      {
+        path: 'system.changes[].value[].type',
+        type: 'string',
+        description: '"recoverAll", or "formula" with how many.',
+        from: 'rechargeAmount',
       },
       {
         path: 'system.changes[].type',
         type: 'string',
         description:
-          '"add", "upgrade" (raise to at least: a score an item sets), "override" or "multiply".',
+          '"add", "upgrade" (raise to at least: a score an item sets), "downgrade", "override" or "multiply".',
       },
       {
         path: 'system.changes[].phase',
@@ -2684,7 +2873,317 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         description:
           "true for an item's bonuses while carried; false for a condition and for what a used-up item applies.",
       },
-      { path: 'disabled', type: 'boolean', description: 'false.' },
+      {
+        path: 'disabled',
+        type: 'boolean',
+        description:
+          'false; true for an enchantment, which waits on its item until an enchant activity applies it.',
+      },
+    ],
+  },
+  {
+    id: 'rollTable',
+    label: 'Roll table',
+    group: 'Documents',
+    document: 'RollTable',
+    foundryType: 'base',
+    brewKeys: ['table', 'tableGroup', 'deck'],
+    summary:
+      'A roll table, as dnd5e\'s `tables` and `tables24` have them: the file\'s tables, each table of a group ("Group: Caption"), the roll tables inside its records and books (named by their caption, else their record), and its decks (a result per card).',
+    fields: [
+      {
+        path: '_id',
+        type: 'string',
+        description:
+          "Stable: from the table's (or deck's) source and name, so a `{@table}` link anywhere in the file finds it.",
+      },
+      {
+        path: 'name',
+        type: 'string',
+        description: 'The name, else the caption.',
+        from: 'name, caption',
+      },
+      {
+        path: 'img',
+        type: 'string',
+        description: "dnd5e's dice (a deck: cards).",
+      },
+      {
+        path: 'description',
+        type: 'html',
+        description:
+          "Text around the table (its intro, outro and footnotes); a deck's own text.",
+        from: 'intro, outro, footnotes, entries',
+      },
+      {
+        path: 'formula',
+        type: 'string',
+        description:
+          'The dice from the first column\'s label ("1d100", "2d6+1"); a deck rolls one face per card ("1d22").',
+        from: 'colLabels[0]',
+      },
+      {
+        path: 'replacement',
+        type: 'boolean',
+        description:
+          "true: a result can come up again, as in dnd5e's tables and its deck.",
+      },
+      {
+        path: 'displayRoll',
+        type: 'boolean',
+        description: 'true: the roll shows in chat.',
+      },
+      {
+        path: 'results',
+        type: 'TableResult[]',
+        description: 'One per row (see Table result).',
+        from: 'rows, cards',
+        opaque: true,
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.source',
+        type: 'string',
+        description: "The record's source.",
+        from: 'source',
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.name',
+        type: 'string',
+        description: "The table's name.",
+        from: 'name',
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.page',
+        type: 'string',
+        description: 'The page, when the record has one.',
+        from: 'page',
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.exporter',
+        type: 'string',
+        description: '"table@1" or "deck@1".',
+      },
+    ],
+  },
+  {
+    id: 'tableResult',
+    label: 'Table result',
+    group: 'Embedded',
+    document: 'TableResult',
+    foundryType: 'text | document',
+    brewKeys: ['table', 'tableGroup', 'deck'],
+    summary:
+      'One row of a roll table, or one card of a deck: the rolls that give it and its text, or a link to the spell or item it names.',
+    fields: [
+      {
+        path: '_id',
+        type: 'string',
+        description: "Stable: from the table's id and the row's place.",
+      },
+      {
+        path: 'type',
+        type: '"text" | "document"',
+        description:
+          '"document" when the row is only a spell or item the world\'s compendia have; "text" otherwise.',
+      },
+      {
+        path: 'name',
+        type: 'string',
+        description: "A document's name or a card's; empty for a text row.",
+      },
+      { path: 'img', type: 'string', description: "dnd5e's dice." },
+      {
+        path: 'description',
+        type: 'html',
+        description:
+          "The row's cells after the roll, joined with \" | \" (as dnd5e joins them), with links to the file's own tables, rules and books; a card's text.",
+        from: 'rows[][1…], card entries',
+      },
+      {
+        path: 'documentUuid',
+        type: 'string',
+        description: 'The compendium document a document row links to.',
+      },
+      {
+        path: 'range',
+        type: '[number, number]',
+        description:
+          'The lowest and highest roll that gives it: "01–04" is [1, 4], "91–00" [91, 100], "13+" up to the formula\'s highest. A row with no roll ("—") is left out, noted.',
+        from: 'rows[][0]',
+      },
+      {
+        path: 'weight',
+        type: 'number',
+        description: 'How many rolls it covers (a card: how many copies).',
+      },
+      { path: 'drawn', type: 'boolean', description: 'false.' },
+      { path: 'flags', type: 'object', description: 'Empty.' },
+    ],
+  },
+  {
+    id: 'journalEntry',
+    label: 'Journal entry',
+    group: 'Documents',
+    document: 'JournalEntry',
+    foundryType: 'base',
+    brewKeys: [
+      'variantrule',
+      'condition',
+      'disease',
+      'status',
+      'book',
+      'bookData',
+      'adventure',
+      'adventureData',
+    ],
+    summary:
+      "Rules and books, as dnd5e's `rules` and `content24` have them. Rules: one entry for each kind the file has (Conditions, Diseases, Statuses, Rules), a rule page per record. Books and adventures: one entry per chapter, a text page per section, smaller sections as headings inside the page; `{@book}`, `{@adventure}` and `{@area}` links become links to the page and heading.",
+    fields: [
+      {
+        path: '_id',
+        type: 'string',
+        description:
+          "Stable: from the kind (rules), or the book's id and the chapter's place.",
+      },
+      {
+        path: 'name',
+        type: 'string',
+        description:
+          'The kind ("Conditions"), or the chapter\'s name ("Book: Chapter" when a file has several books).',
+        from: 'contents[].name, data[].name',
+      },
+      {
+        path: 'pages',
+        type: 'JournalEntryPage[]',
+        description: 'Its pages (see Journal page).',
+        from: 'entries, data[].entries',
+        opaque: true,
+      },
+      {
+        path: 'sort',
+        type: 'number',
+        description: "A chapter's place in its book.",
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.kind',
+        type: 'string',
+        description: 'Rules: which kind ("condition", "variantrule").',
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.exporter',
+        type: 'string',
+        description: '"rules@1", "book@1" or "adventure@1".',
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.source',
+        type: 'string',
+        description: "A book's source.",
+        from: 'source',
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.book',
+        type: 'string',
+        description: "The book's id.",
+        from: 'id',
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.chapter',
+        type: 'number',
+        description: "The chapter's place in the book's `data`.",
+      },
+      {
+        path: 'flags.dnd5e.type',
+        type: 'string',
+        description: '"chapter".',
+      },
+      {
+        path: 'flags.dnd5e.navigation',
+        type: 'object',
+        description: 'Empty for a book of one chapter.',
+      },
+      {
+        path: 'flags.dnd5e.navigation.previous',
+        type: 'string',
+        description: "The previous chapter's entry, for dnd5e's journal sheet.",
+      },
+      {
+        path: 'flags.dnd5e.navigation.next',
+        type: 'string',
+        description: "The next chapter's entry.",
+      },
+    ],
+  },
+  {
+    id: 'journalPage',
+    label: 'Journal page',
+    group: 'Embedded',
+    document: 'JournalEntryPage',
+    foundryType: 'text | rule',
+    brewKeys: [
+      'variantrule',
+      'condition',
+      'disease',
+      'status',
+      'book',
+      'adventure',
+    ],
+    summary:
+      'A rule (a condition, disease, status or variant rule) as a "rule" page, so dnd5e\'s rule tooltips find it; a book\'s section as a "text" page.',
+    fields: [
+      {
+        path: '_id',
+        type: 'string',
+        description:
+          "Stable: from the kind and the record's source and name, or the book, chapter and section.",
+      },
+      {
+        path: 'name',
+        type: 'string',
+        description:
+          "The record's name, or the section's (text before a chapter's first section: the chapter's).",
+        from: 'name',
+      },
+      {
+        path: 'type',
+        type: '"rule" | "text"',
+        description: 'Rules are "rule", books "text".',
+      },
+      {
+        path: 'system.type',
+        type: '"condition" | "rule"',
+        description:
+          'A rule page: "condition" for a condition, "rule" otherwise.',
+      },
+      { path: 'system.tooltip', type: 'html', description: 'Empty.' },
+      { path: 'title.show', type: 'boolean', description: 'true.' },
+      { path: 'title.level', type: 'number', description: '1.' },
+      { path: 'text.format', type: 'number', description: '1 (HTML).' },
+      {
+        path: 'text.content',
+        type: 'html',
+        description:
+          "The text, as HTML in the official compendia's style; a book's smaller sections as <h2> and <h3> (Foundry anchors them by their text). Pictures and stat blocks shown in place are left out, noted.",
+        from: 'entries',
+      },
+      { path: 'sort', type: 'number', description: 'Its place in the entry.' },
+      {
+        path: 'flags.foundry-homebrew-bridge.source',
+        type: 'string',
+        description: "A rule's source.",
+        from: 'source',
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.name',
+        type: 'string',
+        description: "A rule's name.",
+        from: 'name',
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.page',
+        type: 'string',
+        description: "A rule's page, when it has one.",
+        from: 'page',
+      },
     ],
   },
 ];
@@ -2692,6 +3191,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
 export const FOUNDRY_SCHEMA_GROUPS: FoundrySchemaGroup[] = [
   'Items',
   'Actors',
+  'Documents',
   'Advancement',
   'Activities',
   'Embedded',
@@ -2703,7 +3203,9 @@ export const foundrySchemaFor = (
 ): FoundrySchemaType | undefined =>
   FOUNDRY_SCHEMA.find(
     (t) =>
-      (t.group === 'Items' || t.group === 'Actors') &&
+      (t.group === 'Items' ||
+        t.group === 'Actors' ||
+        t.group === 'Documents') &&
       t.brewKeys.includes(brewKey),
   );
 
@@ -2778,6 +3280,10 @@ export function foundrySchemaExamples(): Map<string, unknown[]> {
       feat: 'world.sample-book-feats',
       background: 'world.sample-book-backgrounds',
       race: 'world.sample-book-species',
+      table: 'world.sample-book-tables',
+      variantrule: 'world.sample-book-rules',
+      deck: 'world.sample-book-decks',
+      book: 'world.sample-book-books',
     },
     // One spell in the world's compendia, so a creature both links one
     // (a cast activity) and carries a copy of another (decision 38).
@@ -2811,6 +3317,19 @@ export function foundrySchemaExamples(): Map<string, unknown[]> {
   for (const pack of exported.packs)
     for (const doc of pack.documents) {
       const d: Raw = doc.data;
+      // Roll tables and journal entries, and what they hold.
+      if (pack.documentName === 'RollTable') {
+        add('rollTable', d);
+        for (const r of (d.results as unknown[] | undefined) ?? [])
+          add('tableResult', r);
+        continue;
+      }
+      if (pack.documentName === 'JournalEntry') {
+        add('journalEntry', d);
+        for (const p of (d.pages as unknown[] | undefined) ?? [])
+          add('journalPage', p);
+        continue;
+      }
       const system = (d.system ?? {}) as Raw;
       // A feat and a class feature are both dnd5e feats: the pack tells them apart.
       const candidates = FOUNDRY_SCHEMA.filter(

@@ -7,6 +7,7 @@
 export * from './resolve.ts';
 export * from './format.ts';
 export * from './entries.ts';
+export * from './exclude.ts';
 export * from './view.ts';
 export * from './doc.ts';
 export { itemBodyHtml, itemToHtml } from './html.ts';

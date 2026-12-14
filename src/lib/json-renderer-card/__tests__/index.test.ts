@@ -1,12 +1,16 @@
 /**
  * The dev-only JSON renderer tab: the entry a list page loads gets a last
- * tab on that page's card, and opening it draws the renderer's card.
+ * tab on that page's card, and opening it draws the renderer's card from
+ * the record as its file has it.
  */
 import { afterEach, expect, it, vi } from 'vitest';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
+  // The script's run-once flag, so the next test installs it again.
+  delete (globalThis as { __hbmJsonRendererCard?: boolean })
+    .__hbmJsonRendererCard;
 });
 
 /** Just enough DOM for the tab's content: elements that hold children and
@@ -15,6 +19,7 @@ interface FakeEl {
   children: FakeEl[];
   shadowRoot: { innerHTML: string } | null;
   append(...els: FakeEl[]): void;
+  replaceChildren(...els: FakeEl[]): void;
   setAttribute(): void;
   attachShadow(): { innerHTML: string };
 }
@@ -23,6 +28,9 @@ const fakeEl = (): FakeEl => ({
   shadowRoot: null,
   append(...els) {
     this.children.push(...els);
+  },
+  replaceChildren(...els) {
+    this.children = els;
   },
   setAttribute() {},
   attachShadow() {
@@ -35,7 +43,9 @@ interface Tab {
   fnPopulate?: () => void;
 }
 
-it('a loaded entry gets a last tab that draws its card', async () => {
+/** A list page that loads `ent`, with the tab script installed. Returns the
+ * tabs it bound and the HTML of the last tab, once opened. */
+async function loadOnSite(ent: Record<string, unknown>, site: object = {}) {
   const pgContent = fakeEl();
   const bound: Tab[][] = [];
   const Renderer = {
@@ -51,18 +61,19 @@ it('a loaded entry gets a last tab that draws its card', async () => {
   class ListPage {
     _styleHint = 'one';
     _pgContent = pgContent;
-    _dataList: Record<string, unknown>[] = [];
+    _dataList = [ent];
     // The site binds the entry's tabs while it loads it.
     async pDoLoadHash(_id: number) {
       Renderer.utils.bindTabButtons({
-        tabButtons: [{ label: 'Spell' }],
-        tabLabelReference: ['Spell'],
+        tabButtons: [{ label: 'Stats' }],
+        tabLabelReference: ['Stats'],
         pgContent,
       } as never);
     }
   }
   vi.stubGlobal('ListPage', ListPage);
   vi.stubGlobal('Renderer', Renderer);
+  for (const [name, value] of Object.entries(site)) vi.stubGlobal(name, value);
   vi.stubGlobal('document', {
     readyState: 'complete',
     baseURI: 'http://localhost/',
@@ -70,33 +81,212 @@ it('a loaded entry gets a last tab that draws its card', async () => {
   });
   await import('../index.ts');
 
-  const page = new ListPage();
-  page._dataList = [
-    {
-      __prop: 'spell',
-      name: 'Test Bolt',
-      source: 'PHB',
-      page: 1,
-      level: 1,
-      school: 'V',
-      time: [{ number: 1, unit: 'action' }],
-      range: { type: 'point', distance: { type: 'feet', amount: 60 } },
-      components: { v: true },
-      duration: [{ type: 'instant' }],
-      entries: ['A bolt of light.'],
-    },
-  ];
-  await page.pDoLoadHash(0);
-
+  await new ListPage().pDoLoadHash(0);
   const tabs = bound.at(-1)!;
-  expect(tabs[0].label).toBe('Spell');
-  const ours = tabs.at(-1)!;
-  expect(ours.label).toContain('JSON renderer');
-
-  ours.fnPopulate!();
-  await new Promise((resolve) => setImmediate(resolve));
+  // Twice, as the site does for an entry with fluff when this tab is the
+  // remembered one: the card must still show once.
+  tabs.at(-1)!.fnPopulate!();
+  tabs.at(-1)!.fnPopulate!();
+  expect(pgContent.children).toHaveLength(1);
+  await new Promise((resolve) => setTimeout(resolve, 20));
   const host = pgContent.children[0]?.children[0]?.children[0];
-  const html = host?.shadowRoot?.innerHTML ?? '';
+  return { tabs, html: host?.shadowRoot?.innerHTML ?? '' };
+}
+
+it('a loaded entry gets a last tab that draws its card', async () => {
+  const { tabs, html } = await loadOnSite({
+    __prop: 'spell',
+    name: 'Test Bolt',
+    source: 'PHB',
+    page: 1,
+    level: 1,
+    school: 'V',
+    time: [{ number: 1, unit: 'action' }],
+    range: { type: 'point', distance: { type: 'feet', amount: 60 } },
+    components: { v: true },
+    duration: [{ type: 'instant' }],
+    entries: ['A bolt of light.'],
+  });
+  expect(tabs[0].label).toBe('Stats');
+  expect(tabs.at(-1)!.label).toContain('JSON renderer');
   expect(html).toMatch(/class="[^"]*spell-card/);
   expect(html).toContain('Test Bolt');
+});
+
+it("draws a site-processed item from its file's text, naming a brew source in full", async () => {
+  // The site's item pass has already written the property's text into
+  // _fullEntries; the renderer adds it from the items-base tables itself.
+  const thrown = 'You can throw the weapon to make a ranged attack.';
+  const itemsBase = {
+    itemProperty: [
+      {
+        abbreviation: 'T',
+        source: 'PHB',
+        name: 'Thrown',
+        entries: [{ type: 'entries', name: 'Thrown', entries: [thrown] }],
+      },
+    ],
+    itemType: [{ abbreviation: 'M', source: 'PHB', name: 'Melee Weapon' }],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ json: async () => itemsBase })),
+  );
+  const { html } = await loadOnSite(
+    {
+      __prop: 'item',
+      name: 'Deep Spear',
+      source: 'CallfromtheDeep',
+      type: 'M',
+      property: ['T'],
+      rarity: 'none',
+      entries: ['A spear from the deep.'],
+      _isEnhanced: true,
+      _fullEntries: [
+        'A spear from the deep.',
+        {
+          type: 'wrapper',
+          wrapped: { type: 'entries', name: 'Thrown', entries: [thrown] },
+          data: { item__mergedEntryTag: 'property' },
+        },
+      ],
+    },
+    {
+      Parser: {
+        sourceJsonToFull: (s: string) =>
+          s === 'CallfromtheDeep' ? 'Call from the Deep' : s,
+        sourceJsonToAbv: (s: string) => s,
+      },
+    },
+  );
+  expect(html).toContain('Deep Spear');
+  expect(html.split(thrown)).toHaveLength(2);
+  expect(html).toContain('Call from the Deep');
+});
+
+it('names an item type and property that only the loaded homebrew defines', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({
+      json: async () => ({ itemProperty: [], itemType: [] }),
+    })),
+  );
+  const brew = {
+    itemProperty: [
+      { abbreviation: 'PA', source: 'Eberron', name: 'Psiactive' },
+    ],
+    itemType: [{ abbreviation: 'Comp', source: 'Eberron', name: 'Component' }],
+  };
+  const { html } = await loadOnSite(
+    {
+      __prop: 'item',
+      name: 'Sentira Lens',
+      source: 'Eberron',
+      type: 'Comp',
+      property: ['PA'],
+      rarity: 'none',
+      entries: ['A lens.'],
+    },
+    { BrewUtil2: { pGetBrewProcessed: async () => brew } },
+  );
+  expect(html).toContain('Component');
+  expect(html).toContain('Psiactive');
+});
+
+it('shows a record the loaded homebrew embeds, not just its name', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ json: async () => ({}) })),
+  );
+  const brew = {
+    variantrule: [
+      {
+        name: 'Recharging Wands',
+        source: 'Kibbles',
+        entries: ['A wand recharges at dawn.'],
+      },
+    ],
+  };
+  const { html } = await loadOnSite(
+    {
+      __prop: 'item',
+      name: 'Lesser Wand',
+      source: 'Kibbles',
+      type: 'WD',
+      rarity: 'uncommon',
+      entries: [
+        {
+          type: 'statblock',
+          tag: 'variantrule',
+          name: 'Recharging Wands',
+          source: 'Kibbles',
+        },
+      ],
+    },
+    { BrewUtil2: { pGetBrewProcessed: async () => brew } },
+  );
+  expect(html).toContain('A wand recharges at dawn.');
+});
+
+it("shows a creature's regional effects from the loaded homebrew", async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ json: async () => ({}) })),
+  );
+  const brew = {
+    legendaryGroup: [
+      {
+        name: 'Fire Scion',
+        source: 'Giants',
+        regionalEffects: ['Ore veins are common near the scion.'],
+      },
+    ],
+  };
+  const { html } = await loadOnSite(
+    {
+      __prop: 'monster',
+      name: 'Fire Scion',
+      source: 'Giants',
+      size: ['G'],
+      type: 'giant',
+      alignment: ['N'],
+      ac: [20],
+      hp: { average: 300, formula: '20d20 + 90' },
+      speed: { walk: 40 },
+      str: 20,
+      dex: 10,
+      con: 20,
+      int: 10,
+      wis: 10,
+      cha: 10,
+      passive: 10,
+      cr: '20',
+      legendaryGroup: { name: 'Fire Scion', source: 'Giants' },
+    },
+    { BrewUtil2: { pGetBrewProcessed: async () => brew } },
+  );
+  expect(html).toContain('Fire Scion');
+  expect(html).toContain('Ore veins are common near the scion.');
+});
+
+it("names an option's type from the loaded homebrew's metadata", async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ json: async () => ({}) })),
+  );
+  const brew = {
+    _meta: { optionalFeatureTypes: { 'IS:F': 'Fleshsmith Specialization' } },
+  };
+  const { html } = await loadOnSite(
+    {
+      __prop: 'optionalfeature',
+      name: 'Acid Gland',
+      source: 'Inventor',
+      featureType: ['IS:F'],
+      entries: ['You grow an acid gland.'],
+    },
+    { BrewUtil2: { pGetBrewProcessed: async () => brew } },
+  );
+  expect(html).toContain('Acid Gland');
+  expect(html).toContain('Fleshsmith Specialization');
 });

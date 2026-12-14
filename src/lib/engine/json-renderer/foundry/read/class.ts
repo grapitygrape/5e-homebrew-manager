@@ -22,10 +22,19 @@
  *   class's subclass feature levels after the first come from the subclass.
  *   A feature listed again at a later level (a use count going up) is granted
  *   once. A variant feature (`isClassFeatureVariant`) is granted as optional.
+ *   Refs inside an `options` entry ("choose one of the following") are a
+ *   choice: each is a feature of its own, read into `options`, not text.
  *
- * WHAT IT DOESN'T DO YET
- *   Choices made from other content (optional features such as fighting
- *   styles, feats by category, expanded spell lists) are listed in `notes`.
+ * CHOICES FROM OTHER CONTENT
+ *   `optionalfeatureProgression` (invocations, fighting styles, metamagic:
+ *   optional features by `featureType`) and `featProgression` (feats by
+ *   category) as `choices`: how many more are chosen at each class level,
+ *   from totals by level. An Epic Boon progression is the level's ability
+ *   score step instead. A progression's fixed picks (`required`) are noted.
+ *
+ * USES FROM THE TABLE
+ *   `tableUses` reads "the number of times shown … in the Rages column" as
+ *   the class table's scale of that name.
  *
  * REUSE NOTES
  *   - Pure. Records are `_copy`-resolved first (the class resolver's `merged`).
@@ -75,6 +84,22 @@ export interface FeatureRef {
   kind: 'classFeature' | 'subclassFeature';
   /** A variant a player may take in place of another (`isClassFeatureVariant`). */
   optional?: boolean;
+  /** "Choose one of the following": features of their own, one (or
+   * `count`) of which the player picks. */
+  options?: { count: number; features: FeatureRef[] };
+  /** Later levels it's listed at again (Expertise at 1 and 6). */
+  repeats?: number[];
+}
+
+/** A choice from other content, as a class or subclass gains it. */
+export interface ChoiceReading {
+  /** The progression's name ("Eldritch Invocations", "Fighting Style"). */
+  name: string;
+  /** Optional features by `featureType`, or feats by category. */
+  kind: 'optionalfeature' | 'feat';
+  types: string[];
+  /** Class level → how many more are chosen then (only levels that add). */
+  counts: Record<number, number>;
 }
 
 export type LevelStep =
@@ -99,6 +124,7 @@ export interface ClassReading {
   scales: ScaleReading[];
   steps: LevelStep[];
   subclassTitle: string;
+  choices: ChoiceReading[];
   notes: string[];
 }
 
@@ -117,6 +143,7 @@ export interface SubclassReading {
   scales: ScaleReading[];
   /** Features by level, ascending; each level has at least one. */
   levels: { level: number; features: FeatureRef[] }[];
+  choices: ChoiceReading[];
   notes: string[];
 }
 
@@ -380,6 +407,8 @@ function inlineRefs(
     if (Array.isArray(n)) return n.map((x) => swap(x, depth));
     if (!n || typeof n !== 'object') return n;
     const o = n as Record<string, unknown>;
+    // A choice's options are features of their own (`optionsOf`).
+    if (o.type === 'options' && optionRefs(o, kind).length) return n;
     if (o.type === REF_TYPE[kind] && typeof o[kind] === 'string') {
       const f = depth < 5 ? find(o[kind] as string) : undefined;
       return f
@@ -397,6 +426,57 @@ function inlineRefs(
   return refsIn(record.entries, kind).length
     ? { ...record, entries: swap(record.entries, 0) as Entity['entries'] }
     : record;
+}
+
+/** The feature refs an `options` entry offers. */
+function optionRefs(o: Record<string, unknown>, kind: Kind): string[] {
+  return ((Array.isArray(o.entries) ? o.entries : []) as unknown[])
+    .map((e) => e as Record<string, unknown>)
+    .filter((e) => e?.type === REF_TYPE[kind] && typeof e[kind] === 'string')
+    .map((e) => e[kind] as string);
+}
+
+/** A feature's "choose one of the following" options, each a feature. */
+function optionsOf(
+  record: Entity,
+  find: (uid: string) => Entity | undefined,
+  kind: Kind,
+  notes: string[],
+): FeatureRef['options'] {
+  const found: { count: number; uids: string[] }[] = [];
+  const walk = (n: unknown): void => {
+    if (Array.isArray(n)) n.forEach(walk);
+    else if (n && typeof n === 'object') {
+      const o = n as Record<string, unknown>;
+      const uids = o.type === 'options' ? optionRefs(o, kind) : [];
+      if (uids.length) found.push({ count: Number(o.count) || 1, uids });
+      else walk(o.entries);
+    }
+  };
+  walk(record.entries);
+  if (!found.length) return undefined;
+  if (found.length > 1)
+    notes.push(
+      `"${String(record.name)}" has ${found.length} sets of options; they're offered as one`,
+    );
+  const unpack =
+    kind === 'classFeature' ? unpackClassFeatureUid : unpackSubclassFeatureUid;
+  const features: FeatureRef[] = [];
+  for (const uid of found.flatMap((f) => f.uids)) {
+    const f = find(uid);
+    if (!f) {
+      notes.push(`option "${unpack(uid).name}" isn't in the file`);
+      continue;
+    }
+    features.push({
+      level: Number(f.level ?? record.level),
+      record: inlineRefs(f, find, kind),
+      kind,
+    });
+  }
+  return features.length
+    ? { count: found.reduce((n, f) => n + f.count, 0), features }
+    : undefined;
 }
 
 /** A lookup for feature records by their uid's parts. */
@@ -440,28 +520,207 @@ function uidOf(
 
 const ASI_NAMES = new Set(['ability score improvement', 'epic boon']);
 
-/** Notes for choices the class makes from other content, which aren't carried over yet. */
-function choiceNotes(rec: Entity): string[] {
-  const notes: string[] = [];
-  for (const p of (rec.optionalfeatureProgression as Record<
-    string,
-    unknown
-  >[]) ?? [])
-    notes.push(
-      `"${String(p.name)}" choices (optional features) aren't carried over yet`,
+/** A progression's totals (by level, or a list by level) as how many more
+ * each level adds. */
+function increments(progression: unknown): Record<number, number> {
+  const totals: [number, number][] = Array.isArray(progression)
+    ? progression.map((n, i) => [i + 1, Number(n) || 0])
+    : Object.entries((progression ?? {}) as Record<string, unknown>).map(
+        ([l, n]) => [Number(l), Number(n) || 0],
+      );
+  const out: Record<number, number> = {};
+  let last = 0;
+  for (const [level, total] of totals
+    .filter(([l]) => Number.isFinite(l))
+    .sort((a, b) => a[0] - b[0])) {
+    if (total > last) out[level] = total - last;
+    last = Math.max(last, total);
+  }
+  return out;
+}
+
+/** The choices a class or subclass makes from optional features and feats. */
+function readChoices(rec: Entity, notes: string[]): ChoiceReading[] {
+  const out: ChoiceReading[] = [];
+  const list = (k: string) =>
+    (Array.isArray(rec[k]) ? rec[k] : []) as Record<string, unknown>[];
+  for (const [key, kind, typesKey] of [
+    ['optionalfeatureProgression', 'optionalfeature', 'featureType'],
+    ['featProgression', 'feat', 'category'],
+  ] as const)
+    for (const p of list(key)) {
+      const types = (Array.isArray(p[typesKey]) ? p[typesKey] : []).map(String);
+      // An Epic Boon is the level's ability score step (`steps`).
+      if (kind === 'feat' && types.length && types.every((t) => t === 'EB'))
+        continue;
+      const counts = increments(p.progression);
+      if (!Object.keys(counts).length) continue;
+      if (p.required)
+        notes.push(
+          `"${String(p.name)}": the options it gives outright aren't carried over`,
+        );
+      out.push({ name: String(p.name ?? ''), kind, types, counts });
+    }
+  return out;
+}
+
+/**
+ * Uses a feature's text counts on the class table: "the number of times
+ * shown for your Barbarian level in the Rages column", "… shown in the
+ * Channel Divinity column", with the rests that restore them. The scale is
+ * the identifier of the table column by that name, when `scales` has one.
+ * "You regain one expended use when you finish a Short Rest" is
+ * `shortRestOne`: a Short Rest gives back one, a Long Rest all.
+ */
+export function tableUses(
+  text: string,
+  scales: ScaleReading[],
+):
+  | { scale: string; recovery: ('lr' | 'sr')[]; shortRestOne: boolean }
+  | undefined {
+  const plain = untag(text);
+  const m =
+    /\b(?:times|uses|points)\b[^.]*?\bshown\b[^.]*?\bin the ([\w’' ]+?) column\b/i.exec(
+      plain,
     );
-  for (const p of (rec.featProgression as Record<string, unknown>[]) ?? [])
-    if (!(p.category as string[] | undefined)?.includes('EB'))
-      notes.push(`"${String(p.name)}" feat choices aren't carried over yet`);
-  if (rec.additionalSpells)
-    notes.push("always-prepared and expanded spells aren't carried over yet");
-  return notes;
+  if (!m) return undefined;
+  const label = norm(m[1]);
+  const scale = scales.find((s) => norm(s.label) === label)?.identifier;
+  if (!scale) return undefined;
+  const recovery = new Set<'lr' | 'sr'>();
+  for (const r of plain.matchAll(
+    /\bfinish (?:a|your) (short (?:rest )?or long rest|long rest|short rest)/gi,
+  ))
+    recovery.add(/^short/i.test(r[1]) ? 'sr' : 'lr');
+  const shortRestOne =
+    /\bregain one expended use when you finish a short rest\b/i.test(plain);
+  return { scale, recovery: [...recovery], shortRestOne };
+}
+
+/** A proficiency a feature's text grants, in the regular phrasings. */
+export type FeatureTrait =
+  /** "proficiency in Wisdom and Charisma saving throws" ("or": one of them). */
+  | { kind: 'saves'; abilities: Ability[]; choose: boolean }
+  /** "Expertise in two of your skill proficiencies". */
+  | { kind: 'expertise'; count: number }
+  /** "the mastery properties of two kinds of … weapons", more as a table
+   * column shows: how many more kinds at each level. */
+  | {
+      kind: 'mastery';
+      counts: Record<number, number>;
+      weapons: 'any' | 'simpleMartial';
+    };
+
+const NUMBER: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+};
+const ABILITY_NAME: Record<string, Ability> = {
+  strength: 'str',
+  dexterity: 'dex',
+  constitution: 'con',
+  intelligence: 'int',
+  wisdom: 'wis',
+  charisma: 'cha',
+};
+
+/** The sentence that grants saving throw proficiencies (a save activity
+ * shouldn't be read from it). */
+export const SAVE_PROFICIENCY =
+  /[^.]*\bproficiency in ((?:all|(?:strength|dexterity|constitution|intelligence|wisdom|charisma)(?:,? (?:and|or) |, )?)+) saving throws[^.]*\.?/gi;
+
+/**
+ * The proficiencies a feature's text grants: saving throws, Expertise,
+ * weapon mastery. `level` is the feature's; a mastery count that grows
+ * comes from the table column the text names.
+ */
+export function featureTraits(
+  entries: unknown,
+  level: number,
+  scales: ScaleReading[],
+): FeatureTrait[] {
+  const plain = untag(JSON.stringify(entries ?? []));
+  const out: FeatureTrait[] = [];
+  for (const m of plain.matchAll(SAVE_PROFICIENCY)) {
+    const list = m[1].toLowerCase();
+    const abilities =
+      list === 'all'
+        ? (Object.values(ABILITY_NAME) as Ability[])
+        : [...list.matchAll(/[a-z]+/g)]
+            .map((w) => ABILITY_NAME[w[0]])
+            .filter(Boolean);
+    if (abilities.length)
+      out.push({
+        kind: 'saves',
+        abilities,
+        choose: / or /.test(list) && abilities.length > 1,
+      });
+  }
+  const expertise =
+    /\bexpertise in (one|two|three|four|\d+) (?:more )?of your skill proficiencies/i.exec(
+      plain,
+    ) ??
+    /\bchoose (one|two|three|four|\d+) (?:more )?of your skill proficiencies[^.]*\. you gain expertise\b/i.exec(
+      plain,
+    );
+  if (expertise)
+    out.push({
+      kind: 'expertise',
+      count: NUMBER[expertise[1].toLowerCase()] ?? Number(expertise[1]),
+    });
+  const mastery =
+    /\bmastery properties of (one|two|three|four|\d+) kinds of ([^.]*?)weapons\b/i.exec(
+      plain,
+    );
+  if (mastery) {
+    const counts: Record<number, number> = {
+      [level]: NUMBER[mastery[1].toLowerCase()] ?? Number(mastery[1]),
+    };
+    const column = /\bshown in the ([\w’' ]+?) column\b/i.exec(plain);
+    const scale = column
+      ? scales.find((s) => norm(s.label) === norm(column[1]))
+      : undefined;
+    if (scale?.kind === 'number') {
+      let last = counts[level];
+      for (const [l, v] of Object.entries(scale.values)
+        .map(([l, v]) => [Number(l), Number(v)] as const)
+        .sort((a, b) => a[0] - b[0]))
+        if (l > level && v > last) {
+          counts[l] = v - last;
+          last = v;
+        } else if (l <= level) last = Math.max(last, v);
+    }
+    out.push({
+      kind: 'mastery',
+      counts,
+      weapons: /\bsimple or martial (?!melee)/i.test(mastery[2] + ' ')
+        ? 'simpleMartial'
+        : 'any',
+    });
+  }
+  return out;
+}
+
+/** A feature ref with the options its own text offers, if any. */
+function withOptions(
+  ref: FeatureRef,
+  record: Entity,
+  find: (uid: string) => Entity | undefined,
+  notes: string[],
+): FeatureRef {
+  const options = optionsOf(record, find, ref.kind, notes);
+  return options ? { ...ref, options } : ref;
 }
 
 export function readClass(rec: Entity, classFeatures: Entity[]): ClassReading {
   const name = String(rec.name);
   const source = String(rec.source ?? '');
-  const notes = choiceNotes(rec);
+  const notes: string[] = [];
+  const choices = readChoices(rec, notes);
   const find = featureIndex(classFeatures, 'classFeature');
   const tableScales = scales(rec, 'classTableGroups');
   const steps: LevelStep[] = [];
@@ -494,16 +753,29 @@ export function readClass(rec: Entity, classFeatures: Entity[]): ClassReading {
       notes.push(`feature "${u.name}" (level ${u.level}) isn't in the file`);
       continue;
     }
+    const earlier = [...byLevel.values()]
+      .flat()
+      .find((f) => norm(f.record.name) === norm(record.name));
+    if (earlier) {
+      if (u.level > earlier.level)
+        earlier.repeats = [...(earlier.repeats ?? []), u.level];
+      continue;
+    }
     if (granted.has(norm(record.name))) continue;
     granted.add(norm(record.name));
     byLevel.set(u.level, [
       ...(byLevel.get(u.level) ?? []),
-      {
-        level: u.level,
-        record: inlineRefs(record, find, 'classFeature'),
-        kind: 'classFeature',
-        ...(record.isClassFeatureVariant === true && { optional: true }),
-      },
+      withOptions(
+        {
+          level: u.level,
+          record: inlineRefs(record, find, 'classFeature'),
+          kind: 'classFeature',
+          ...(record.isClassFeatureVariant === true && { optional: true }),
+        },
+        record,
+        find,
+        notes,
+      ),
     ]);
   }
   for (const [level, features] of byLevel)
@@ -545,6 +817,7 @@ export function readClass(rec: Entity, classFeatures: Entity[]): ClassReading {
     scales: tableScales,
     steps,
     subclassTitle: String(rec.subclassTitle ?? ''),
+    choices,
     notes,
   };
 }
@@ -553,7 +826,8 @@ export function readSubclass(
   rec: Entity,
   subclassFeatures: Entity[],
 ): SubclassReading {
-  const notes = choiceNotes(rec);
+  const notes: string[] = [];
+  const choices = readChoices(rec, notes);
   const find = featureIndex(subclassFeatures, 'subclassFeature');
   const tableScales = scales(rec, 'subclassTableGroups');
   let intro: unknown[] = [];
@@ -589,12 +863,17 @@ export function readSubclass(
       const level = Number(f.level ?? u.level);
       byLevel.set(level, [
         ...(byLevel.get(level) ?? []),
-        {
-          level,
-          record: inlineRefs(f, find, 'subclassFeature'),
-          kind: 'subclassFeature',
-          ...(f.isClassFeatureVariant === true && { optional: true }),
-        },
+        withOptions(
+          {
+            level,
+            record: inlineRefs(f, find, 'subclassFeature'),
+            kind: 'subclassFeature',
+            ...(f.isClassFeatureVariant === true && { optional: true }),
+          },
+          f,
+          find,
+          notes,
+        ),
       ]);
     }
   }
@@ -615,6 +894,7 @@ export function readSubclass(
     levels: [...byLevel.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([level, features]) => ({ level, features })),
+    choices,
     notes,
   };
 }

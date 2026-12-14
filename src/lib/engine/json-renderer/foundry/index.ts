@@ -37,6 +37,8 @@ export {
   compareItems,
   compareRaces,
   compareSpells,
+  compareTables,
+  compareJournalPages,
 } from './dnd5e/compare.ts';
 export {
   DND5E_VERSION,

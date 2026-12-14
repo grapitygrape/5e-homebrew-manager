@@ -25,7 +25,7 @@ import {
 import { foundryDataRelative } from '#lib/engine/foundry/neptunium-settings.ts';
 import { configProvider } from './config';
 import { priceDocument } from '#lib/engine/item-prices.ts';
-import type { ItemPrice } from '#lib/engine/item-prices.ts';
+import type { ItemPrice, RarityPricing } from '#lib/engine/item-prices.ts';
 import { loadItemPrices } from './item-prices-service';
 
 export interface DeployDestination {
@@ -150,6 +150,8 @@ export async function deployHomebrewFile(opts: {
   indexFoundry?: boolean;
   /** Lists > Prices rows; matching items are priced in the copies, never the source. */
   prices?: ItemPrice[];
+  /** Pricing magic items with no price by rarity (`content/item-prices.json`). */
+  rarity?: RarityPricing;
 }): Promise<DeployResult> {
   const file = safeHomebrewFilename(opts.file);
   const src = path.join(opts.sourceDir, file);
@@ -158,9 +160,10 @@ export async function deployHomebrewFile(opts: {
   } catch {
     throw new Error(`Homebrew file not found: ${file}`);
   }
-  const priced = opts.prices?.length
-    ? await pricedText(src, opts.prices)
-    : null;
+  const priced =
+    opts.prices?.length || opts.rarity?.enabled
+      ? await pricedText(src, opts.prices ?? [], opts.rarity)
+      : null;
   const copied: string[] = [];
   const errors: DeployResult['errors'] = [];
   for (const dest of opts.destinations) {
@@ -190,6 +193,7 @@ export async function deployHomebrewFile(opts: {
 async function pricedText(
   src: string,
   prices: ItemPrice[],
+  rarity?: RarityPricing,
 ): Promise<string | null> {
   let doc: unknown;
   try {
@@ -198,7 +202,8 @@ async function pricedText(
     return null;
   }
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return null;
-  if (!priceDocument(doc as Record<string, unknown>, prices)) return null;
+  if (!priceDocument(doc as Record<string, unknown>, prices, rarity))
+    return null;
   return JSON.stringify(doc, null, '\t') + '\n';
 }
 
@@ -245,6 +250,7 @@ async function deploySetup(): Promise<{
   sourceDir: string;
   destinations: DeployDestination[];
   prices: ItemPrice[];
+  rarity?: RarityPricing;
 }> {
   const destinations = configuredDeployTargets();
   if (!destinations.length)
@@ -252,11 +258,13 @@ async function deploySetup(): Promise<{
   const hb = configProvider().effectiveConfig().homebrew;
   if (!hb.path) throw new Error('Homebrew source is not a local folder');
   // A broken price file shouldn't block a deploy; the brews just go unpriced.
-  const prices = await loadItemPrices().then(
-    (l) => l.rows,
-    () => [],
-  );
-  return { sourceDir: resolveLocalDir(hb.path), destinations, prices };
+  const loaded = await loadItemPrices().catch(() => null);
+  return {
+    sourceDir: resolveLocalDir(hb.path),
+    destinations,
+    prices: loaded?.rows ?? [],
+    rarity: loaded?.rarity,
+  };
 }
 
 /** Deploy one file from the working homebrew folder to Settings' destinations. */

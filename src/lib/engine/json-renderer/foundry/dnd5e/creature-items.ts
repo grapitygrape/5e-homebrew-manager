@@ -14,10 +14,24 @@
  *   legendary actions, Legendary Resistance spends its own uses, and a
  *   recharge or so-many-a-day limit becomes the item's uses.
  *
+ *   Damage that depends on how an attack hits ("or … if it had Advantage",
+ *   "takes an extra …") is an attack activity of its own; two-handed
+ *   damage is the weapon's versatile damage; what an attack or save goes
+ *   on dealing each turn is a damage activity ("Ongoing Damage").
+ *
  * REUSE NOTES
  *   - The to-hit and damage bonuses match the stat block: the weapon uses
- *     Strength or Dexterity, whichever gives the printed bonus, and any
- *     difference is a bonus of its own.
+ *     the ability that gives the printed bonus (Strength or Dexterity
+ *     first, then the one that also gives the damage bonus), written out,
+ *     and any difference is a bonus of its own. A ranged-only weapon says
+ *     so; dnd5e takes any other as melee.
+ *   - A damage bonus that is the activity's ability modifier says `@mod`,
+ *     as the monster compendium writes it. A save's DC is worked out from
+ *     an ability only when that ability gives both the DC and the damage
+ *     bonus.
+ *   - A flat amount ("1 Piercing damage") is a part with no dice, and an
+ *     attack whose first roll is one doesn't roll the weapon's damage (which
+ *     would add the ability modifier).
  */
 import { renderEntry } from '../../api/index.ts';
 import type { CreatureReading } from '../read/creature.ts';
@@ -55,13 +69,21 @@ const ACTIVATION: Record<FeatureReading['kind'], string> = {
   mythic: 'mythic',
 };
 
-/** A roll as a damage part; a flat amount ("1 Piercing") as a formula. */
+/** A roll as a damage part; a flat amount ("1 Piercing") as a bonus alone. */
 function part(roll: Roll): DamagePart {
   const p = damagePart(roll);
-  return roll.die
-    ? p
-    : { ...p, custom: { enabled: true, formula: roll.bonus } };
+  return roll.die ? p : { ...p, number: null, denomination: 0 };
 }
+
+/** A part whose bonus is the activity's ability modifier says `@mod`. */
+function withMod(p: DamagePart, abilityMod: number | null): DamagePart {
+  return abilityMod && p.bonus !== '' && Number(p.bonus) === abilityMod
+    ? { ...p, bonus: '@mod' }
+    : p;
+}
+
+const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
+type AbilityKey = (typeof ABILITIES)[number];
 
 type Source = Record<string, unknown>;
 
@@ -137,10 +159,24 @@ export function featureItems(
         sv.damage.map(part),
         [],
       );
-      (a.save as Record<string, unknown>).dc = {
-        calculation: '',
-        formula: sv.dc != null ? String(sv.dc) : '',
-      };
+      // The ability both the DC and the damage bonus come from, when one
+      // does: the DC is worked out from it and the damage says `@mod`.
+      const bonuses = sv.damage.filter((d) => d.die && d.bonus !== '');
+      const from =
+        sv.dc != null && bonuses.length
+          ? ABILITIES.find(
+              (k) =>
+                8 + r.pb + mod(r.abilities[k]) === sv.dc &&
+                bonuses.every((d) => Number(d.bonus) === mod(r.abilities[k])),
+            )
+          : undefined;
+      (a.save as Record<string, unknown>).dc = from
+        ? { calculation: from, formula: '' }
+        : { calculation: '', formula: sv.dc != null ? String(sv.dc) : '' };
+      if (from)
+        (a.damage as { parts: DamagePart[] }).parts = sv.damage.map((d) =>
+          withMod(part(d), mod(r.abilities[from])),
+        );
       if (f.area)
         (a.target as Record<string, unknown>).template = {
           type: AREA[f.area.shape] ?? f.area.shape,
@@ -154,37 +190,93 @@ export function featureItems(
     let weapon: Record<string, unknown> | undefined;
     const atk = f.attack;
     if (atk && !atk.spell) {
-      // A natural weapon: its first roll is the weapon's own damage.
+      // A natural weapon: its first roll is the weapon's own damage. Its
+      // ability is the one that gives the printed to-hit (Strength or
+      // Dexterity first), and of those the one that gives the damage bonus.
       const ranged = atk.ranged && !atk.melee;
       const dflt = ranged ? 'dex' : 'str';
-      const pick = (['str', 'dex'] as const).find(
-        (a) => atk.bonus == null || mod(r.abilities[a]) + r.pb === atk.bonus,
-      );
-      const ability = pick ?? dflt;
+      const order: AbilityKey[] = [
+        dflt,
+        ranged ? 'str' : 'dex',
+        'con',
+        'int',
+        'wis',
+        'cha',
+      ];
       const [first, ...rest] = atk.damage;
+      const hits = order.filter(
+        (k) => atk.bonus != null && mod(r.abilities[k]) + r.pb === atk.bonus,
+      );
+      const pick =
+        hits.find(
+          (k) => first?.die && Number(first.bonus || 0) === mod(r.abilities[k]),
+        ) ?? hits[0];
+      const ability = pick ?? dflt;
+      const abilityMod = mod(r.abilities[ability]);
+      // A flat first roll ("1 Piercing damage") gets no ability modifier:
+      // it is a part of its own and the weapon's damage isn't rolled.
+      const flat = first && !first.die;
       const baseBonus =
-        first && first.die
-          ? Number(first.bonus || 0) - mod(r.abilities[ability])
-          : 0;
-      // Melee or ranged comes from the weapon, as the compendium leaves it.
-      const a = attackActivity(0, base, '', '', rest.map(part));
-      const attack = a.attack as Record<string, unknown>;
-      if (ability !== dflt) attack.ability = ability;
-      if (!pick && atk.bonus != null)
-        attack.bonus = signed(atk.bonus - (mod(r.abilities[dflt]) + r.pb));
+        first && first.die ? Number(first.bonus || 0) - abilityMod : 0;
+      const restParts = rest.map((d) => withMod(part(d), abilityMod));
+      const extra = flat ? [part(first), ...restParts] : restParts;
+      // Melee is dnd5e's default; a ranged-only attack says so.
+      const attackWith = (n: number, parts: DamagePart[]) => {
+        const a = attackActivity(n, base, ranged ? 'ranged' : '', '', parts);
+        const attack = a.attack as Record<string, unknown>;
+        attack.ability = ability;
+        if (!pick && atk.bonus != null)
+          attack.bonus = signed(atk.bonus - (abilityMod + r.pb));
+        return a;
+      };
+      const a = attackWith(0, extra);
+      if (flat) (a.damage as Record<string, unknown>).includeBase = false;
       activities.push(consume(a));
-      if (f.save) activities.push(save(1));
+      // Two-handed damage is the weapon's versatile damage, as dnd5e's
+      // weapons have it; other damage that depends on how it hits is an
+      // attack of its own.
+      const two = (atk.variants ?? []).find(
+        (v) =>
+          v.versatile &&
+          v.damage.length === 1 &&
+          v.damage[0].die &&
+          first?.die &&
+          v.damage[0].bonus === first.bonus,
+      );
+      for (const v of atk.variants ?? []) {
+        if (v === two) continue;
+        const parts = v.damage.map((d) => withMod(part(d), abilityMod));
+        const va = attackWith(
+          activities.length,
+          v.replace ? [...parts, ...restParts] : [...extra, ...parts],
+        );
+        va.name = v.name;
+        if (v.replace || flat)
+          (va.damage as Record<string, unknown>).includeBase = false;
+        activities.push(consume(va));
+      }
+      if (f.save) activities.push(save(activities.length));
       weapon = {
         type: { value: 'natural', baseItem: '' },
         damage: {
-          base: first
-            ? first.die
+          base:
+            first && first.die
               ? {
                   ...part(first),
                   bonus: baseBonus ? String(baseBonus) : '',
                 }
-              : part(first)
-            : { number: null, denomination: null, bonus: '', types: [] },
+              : {
+                  number: null,
+                  denomination: null,
+                  bonus: '',
+                  types: first?.types ?? [],
+                },
+          ...(two && {
+            versatile: {
+              ...part(two.damage[0]),
+              bonus: baseBonus ? String(baseBonus) : '',
+            },
+          }),
         },
         range: {
           value: atk.range?.normal ?? null,
@@ -192,7 +284,7 @@ export function featureItems(
           reach: atk.reach && atk.reach !== 5 ? atk.reach : null,
           units: 'ft',
         },
-        properties: [],
+        properties: two ? ['ver'] : [],
         equipped: true,
         proficient: 1,
       };
@@ -254,6 +346,15 @@ export function featureItems(
           : activation,
       });
       activities.push(consume(a));
+    }
+    if (f.ongoing?.length && (f.attack || f.save)) {
+      const a = damageActivity(
+        activities.length,
+        { ...base, activation: { type: 'special', value: null } },
+        f.ongoing.map(part),
+      );
+      a.name = 'Ongoing Damage';
+      activities.push(a);
     }
     if (f.escape != null)
       activities.push(escapeActivity(activities.length, base, f.escape));

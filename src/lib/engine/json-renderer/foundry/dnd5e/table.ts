@@ -1,0 +1,255 @@
+// Generated copy, edits will be replaced.
+/**
+ * src/foundry/dnd5e/table.ts — a file's roll tables as Foundry roll tables.
+ *
+ * INTENT
+ *   dnd5e keeps its roll tables as RollTable documents (`tables`,
+ *   `tables24`): the dice formula, one result per row with its range, and
+ *   the row's text (its columns joined with " | "), or a link to the
+ *   document the row names. This writes the file's tables (`table`), each
+ *   table of a group (`tableGroup`, named "Group: Caption"), and the roll
+ *   tables inside the file's records and books (an item's effects, an
+ *   adventure's encounters), named by their caption, else their record's
+ *   name.
+ *
+ * WHAT IT DOES
+ *   - Rolls from the first column (read/table.ts): "01–04", "91–00",
+ *     "13+". A table with no dice column isn't a roll table and is
+ *     reported as not exported; one inside a record is passed over.
+ *   - A row that is just a spell or item the world's compendia have is a
+ *     document result; other rows are text, with links to the file's own
+ *     tables, rules and books (journal-links.ts).
+ *
+ * REUSE NOTES
+ *   - Pure. Ids from the table's source and name (`tableId`), so links to
+ *     a table from anywhere in the file find it.
+ */
+import { resolveFile } from '../../api/index.ts';
+import { isRollTable, readRollTable, rollTablesIn } from '../read/table.ts';
+import { untag } from '../read/text.ts';
+import type { Entity } from '../entity.ts';
+import type { ExportFiles } from './index.ts';
+import { stableId } from './ids.ts';
+import {
+  filePlans,
+  fileLinks,
+  linkedHtml,
+  tableId,
+  unlinkedNotes,
+  type FileLinks,
+} from './journal-links.ts';
+import { FLAG_SCOPE } from './spell.ts';
+import type {
+  ExportedDocument,
+  FoundryExport,
+  FoundryExportContext,
+} from './types.ts';
+
+type Obj = Record<string, unknown>;
+
+/** The records whose entries may hold roll tables dnd5e keeps on their own. */
+export const TABLE_HOLDERS = [
+  'item',
+  'baseitem',
+  'magicvariant',
+  'spell',
+  'background',
+  'race',
+  'feat',
+  'optionalfeature',
+  'monster',
+  'deity',
+  'reward',
+  'object',
+  'trap',
+  'hazard',
+  'charoption',
+  'vehicle',
+];
+
+const TABLE_IMG = 'icons/svg/d20-grey.svg';
+const RESULT_IMG = 'icons/svg/d20-black.svg';
+
+/** One HTML paragraph without its <p>, as a result's text has it. */
+const inline = (html: string) => {
+  const m = /^<p>([\s\S]*)<\/p>$/.exec(html);
+  return m && !m[1].includes('<p>') ? m[1] : html;
+};
+
+// A cell that is only a spell or an item: a document result.
+const LONE_REF = /^\{@(spell|item) ([^{}]*)\}$/;
+
+/** A roll table entry as a RollTable, or why it isn't one. */
+export function rollTableDocument(
+  table: Obj,
+  name: string,
+  source: string,
+  links: FileLinks,
+  ctx: FoundryExportContext,
+  page?: unknown,
+): ExportedDocument | { reason: string } {
+  const r = readRollTable(table);
+  if (!isRollTable(r)) return r;
+  links.unlinked.clear();
+  const id = tableId(source, name);
+  const notes: string[] = [];
+  const results = r.rows.map((row, i) => {
+    const base = {
+      _id: stableId(`${id}:result:${i}`),
+      range: row.range,
+      weight: row.range[1] - row.range[0] + 1,
+      drawn: false,
+      flags: {},
+    };
+    const [only] = row.cells;
+    const ref =
+      row.cells.length === 1 && typeof only === 'string'
+        ? LONE_REF.exec(only.trim())
+        : null;
+    const hit = ref && links.resolve(ref[1], ref[2]);
+    if (hit && hit.uuid.startsWith('Compendium.'))
+      return {
+        ...base,
+        type: 'document',
+        name: hit.text,
+        img: RESULT_IMG,
+        documentUuid: hit.uuid,
+        description: '',
+      };
+    return {
+      ...base,
+      type: 'text',
+      name: '',
+      img: RESULT_IMG,
+      description: row.cells
+        .map((c) => inline(linkedHtml(c, links)))
+        .join(' | '),
+    };
+  });
+  const around = [
+    ...(Array.isArray(table.intro) ? table.intro : []),
+    ...(Array.isArray(table.outro) ? table.outro : []),
+    ...(Array.isArray(table.footnotes) ? table.footnotes : []),
+  ];
+  if (r.unrolled)
+    notes.push(
+      `${r.unrolled} row${r.unrolled > 1 ? 's' : ''} with no roll ("—") left out`,
+    );
+  notes.push(...unlinkedNotes(links));
+  const data = {
+    _id: id,
+    name,
+    img: TABLE_IMG,
+    description: around.length ? linkedHtml(around, links) : '',
+    formula: r.formula.replace(/ /g, ''),
+    replacement: true,
+    displayRoll: true,
+    results,
+    flags: {
+      [FLAG_SCOPE]: {
+        source,
+        name,
+        exporter: 'table@1',
+        ...(page != null && { page: String(page) }),
+      },
+    },
+  };
+  return { name, data, notes };
+}
+
+/** A table's name: its own, else its caption. */
+const nameOf = (t: Obj): string =>
+  untag(String(t.name ?? t.caption ?? '')).trim();
+
+/** The file's roll tables: its tables and groups, then those inside its
+ * records and books. */
+export function tablesToFoundry(
+  brew: Obj,
+  ctx: FoundryExportContext,
+  files: ExportFiles,
+): { documents: ExportedDocument[]; failed: FoundryExport['failed'] } {
+  const lib = resolveFile(brew, files);
+  const links = fileLinks(brew, ctx);
+  const documents: ExportedDocument[] = [];
+  const failed: FoundryExport['failed'] = [];
+  const taken = new Set<string>();
+  const add = (
+    t: Obj,
+    name: string,
+    source: string,
+    key: string,
+    page?: unknown,
+    quiet = false,
+  ) => {
+    if (taken.has(`${source}|${name}`.toLowerCase())) return;
+    try {
+      const doc = rollTableDocument(t, name, source, links, ctx, page);
+      if ('reason' in doc) {
+        if (!quiet)
+          failed.push({
+            key,
+            name,
+            error: `isn't a roll table (${doc.reason}), so Foundry can't roll it`,
+          });
+        return;
+      }
+      taken.add(`${source}|${name}`.toLowerCase());
+      documents.push(doc);
+    } catch (err) {
+      failed.push({
+        key,
+        name,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+  for (const rec of lib.records('table') as Entity[]) {
+    if (rec._copy) {
+      failed.push({
+        key: 'table',
+        name: String(rec.name),
+        error: `copies ${String(rec._copy.name)}, which isn't in this file or the files loaded with it`,
+      });
+      continue;
+    }
+    add(rec, nameOf(rec), String(rec.source ?? ''), 'table', rec.page);
+  }
+  for (const group of lib.records('tableGroup') as Entity[]) {
+    const tables = Array.isArray(group.tables) ? (group.tables as Obj[]) : [];
+    tables.forEach((t, i) => {
+      const caption = untag(String(t.caption ?? t.name ?? '')).trim();
+      const own = caption && caption !== nameOf(group);
+      add(
+        t,
+        own || tables.length > 1
+          ? `${nameOf(group)}: ${own ? caption : i + 1}`
+          : nameOf(group),
+        String(group.source ?? ''),
+        'tableGroup',
+        group.page,
+      );
+    });
+  }
+  // Roll tables inside records and books, quietly: a record's other
+  // tables are only text.
+  const inside = (entries: unknown, owner: string, source: string) => {
+    const found = rollTablesIn(entries);
+    found.forEach((t, i) => {
+      const caption = untag(String(t.caption ?? '')).trim();
+      let name = caption || owner;
+      if (!caption && found.length > 1) name = `${owner} (${i + 1})`;
+      add(t, name, source, 'table', undefined, true);
+    });
+  };
+  for (const prop of TABLE_HOLDERS)
+    for (const rec of lib.records(prop) as Entity[])
+      inside(
+        [rec.entries, rec.additionalEntries],
+        nameOf(rec),
+        String(rec.source ?? ''),
+      );
+  for (const plan of filePlans(brew))
+    for (const c of plan.chapters)
+      for (const p of c.pages) inside(p.entries, p.name, plan.source);
+  return { documents, failed };
+}

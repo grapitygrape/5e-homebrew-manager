@@ -29,7 +29,8 @@ export function freeName(base, taken) {
   return name;
 }
 
-/** The item types an export links to: spells, and gear. */
+/** The item types an export links to: spells, gear, and feats (a
+ * background's feat; only feats proper, not class features). */
 const LINKED_TYPES = new Set([
   'spell',
   'weapon',
@@ -38,12 +39,14 @@ const LINKED_TYPES = new Set([
   'tool',
   'loot',
   'container',
+  'feat',
 ]);
 
 /**
  * The items in the world's Item compendia, as the export links to them (a
- * creature's spells and gear): uuid, name, type, rules version, a spell's
- * level, and whether the compendium is a system's, a module's or the world's.
+ * creature's spells and gear, a background's feat): uuid, name, type, rules
+ * version, a spell's level, whether the compendium is a system's, a
+ * module's or the world's, and whether the item sits inside a container.
  * @param {{ collection: string, packageType: string, entries: object[] }[]} packs
  */
 export function compendiumEntries(packs) {
@@ -51,6 +54,7 @@ export function compendiumEntries(packs) {
   for (const { collection, packageType, entries } of packs ?? [])
     for (const e of entries ?? []) {
       if (!e?._id || !e.name || !LINKED_TYPES.has(e.type)) continue;
+      if (e.type === 'feat' && e.system?.type?.value !== 'feat') continue;
       const rules = e.system?.source?.rules;
       const level = e.system?.level;
       out.push({
@@ -60,6 +64,8 @@ export function compendiumEntries(packs) {
         ...(rules ? { rules: String(rules) } : {}),
         ...(typeof level === 'number' ? { level } : {}),
         packageType: String(packageType ?? ''),
+        // A pack's copy of its gear: links prefer the item on its own.
+        ...(e.system?.container ? { contained: true } : {}),
       });
     }
   return out;

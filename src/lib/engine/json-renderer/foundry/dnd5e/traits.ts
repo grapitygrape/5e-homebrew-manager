@@ -90,6 +90,7 @@ const MARTIAL = [
   'heavy crossbow',
   'longbow',
   'musket',
+  'net',
   'pistol',
 ];
 /** The SRD's weapon properties a proficiency filter can name. */
@@ -155,6 +156,7 @@ const TOOLS: Record<string, string> = {
   'dice set': 'game:dice',
   'dragonchess set': 'game:chess',
   'playing card set': 'game:card',
+  'playing cards': 'game:card',
   bagpipes: 'music:bagpipes',
   drum: 'music:drum',
   dulcimer: 'music:dulcimer',

@@ -196,21 +196,44 @@ export function resolveBrewCreatures(
     true,
     audit,
   );
+  // A creature may name a group in another file, as upstream finds any
+  // loaded group; those are resolved on first use.
+  let depGroups: Map<string, ResolvedLegendaryGroup> | undefined;
+  const fromDependencies = (ref: { name: string; source: string }) =>
+    (depGroups ??= new Map(
+      resolveGroups(
+        dependencies.flatMap((d) => d.legendaryGroup ?? []),
+        siteFind,
+        templates('legendaryGroupTemplate'),
+        'keep',
+      ).map((g) => [creatureHash(g), g]),
+    )).get(creatureHash(ref));
   // The homebrew's groups win over the site's of the same name and source.
-  return result(creatures, dedupe([...siteGroups, ...groups]), groups);
+  return result(
+    creatures,
+    dedupe([...siteGroups, ...groups]),
+    groups,
+    fromDependencies,
+  );
 }
 
 function result(
   creatures: ResolvedCreature[],
   allGroups: ResolvedLegendaryGroup[],
   ownGroups = allGroups,
+  fallback?: (ref: {
+    name: string;
+    source: string;
+  }) => ResolvedLegendaryGroup | undefined,
 ): ResolvedCreatures {
   const byHash = new Map(allGroups.map((g) => [creatureHash(g), g]));
   return {
     creatures,
     legendaryGroups: ownGroups,
     legendaryGroup: (ref) =>
-      ref?.name && ref.source ? byHash.get(creatureHash(ref)) : undefined,
+      ref?.name && ref.source
+        ? (byHash.get(creatureHash(ref)) ?? fallback?.(ref))
+        : undefined,
   };
 }
 

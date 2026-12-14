@@ -29,7 +29,12 @@ async function compendiumIndex() {
     if (pack.documentName !== 'Item') continue;
     try {
       const index = await pack.getIndex({
-        fields: ['system.source.rules', 'system.level'],
+        fields: [
+          'system.source.rules',
+          'system.level',
+          'system.type.value',
+          'system.container',
+        ],
       });
       packs.push({
         collection: pack.collection,

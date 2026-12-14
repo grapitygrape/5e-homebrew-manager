@@ -44,6 +44,15 @@ const SUBTYPES: Record<string, string> = {
   'FS:R': 'fightingStyle',
 };
 
+/** dnd5e's subtype for each of the site's feature types (a class's
+ * choices restrict to it). */
+export const OPTIONAL_FEATURE_SUBTYPES: Readonly<Record<string, string>> =
+  SUBTYPES;
+
+/** An optional feature's document id (a class's choices link to it). */
+export const optionalFeatureId = (source: string, name: string): string =>
+  stableId(`optionalfeature:${source}:${name}`);
+
 export function optionalFeatureToFoundry(
   rec: Entity,
   ctx: FoundryExportContext,
@@ -64,7 +73,7 @@ export function optionalFeatureToFoundry(
   const subtype = types.map((t) => SUBTYPES[t]).find(Boolean) ?? '';
   if (!subtype && types.length)
     notes.push(`feature type "${types.join(', ')}" has no dnd5e subtype`);
-  const id = stableId(`optionalfeature:${r.source}:${r.name}`);
+  const id = optionalFeatureId(r.source, r.name);
   const doc = featDocument(
     rec,
     r,

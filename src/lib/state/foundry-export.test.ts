@@ -236,3 +236,61 @@ describe('Export to Foundry', () => {
     );
   });
 });
+
+describe('Export to Foundry with Lists > Prices', () => {
+  it('prices a magic item with no price by its rarity when that is on', async () => {
+    const written: Record<string, unknown>[] = [];
+    const io = {
+      read: async () => ({
+        _meta: {
+          sources: [
+            { json: 'TestBook', abbreviation: 'TB', full: 'Test Book' },
+          ],
+        },
+        item: [
+          {
+            name: 'Ring of Testing',
+            source: 'TestBook',
+            type: 'RG',
+            rarity: 'rare',
+            entries: ['A plain test ring.'],
+          },
+        ],
+      }),
+      prices: async () => ({
+        rows: [],
+        rarity: { enabled: true, gp: { rare: 4000 }, consumable: 0.5 },
+      }),
+      worldInfo: async () => ({}),
+      openPack: async (_c: string, label: string) => ({
+        pack: label,
+        label,
+        existed: false,
+        cleared: 0,
+      }),
+      writePack: async (
+        _c: string,
+        _p: string,
+        documents: Record<string, unknown>[],
+      ) => {
+        written.push(...documents);
+        return { written: documents.length, replaced: 0, failed: [] };
+      },
+    };
+    await runFoundryExport(
+      {
+        file: 'test.json',
+        clientId: 'c1',
+        packs: { item: 'Items' },
+        clear: false,
+      },
+      io as never,
+    );
+    expect(written).toMatchObject([
+      {
+        name: 'Ring of Testing',
+        system: { price: { value: 4000, denomination: 'gp' } },
+      },
+    ]);
+  });
+});

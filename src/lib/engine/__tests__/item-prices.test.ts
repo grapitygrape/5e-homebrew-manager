@@ -6,8 +6,10 @@ import {
   parsePriceFile,
   parsePriceImport,
   prefillSources,
+  parseRarityPricing,
   priceDocument,
   priceKey,
+  rarityPrice,
   rowMatches,
   seedPrices,
   stringifyPriceFile,
@@ -16,6 +18,9 @@ import {
 import pricesFixture from './fixtures/item-prices/prices.json';
 import inputFixture from './fixtures/item-prices/input.json';
 import expectedFixture from './fixtures/item-prices/expected.json';
+import rarityPricesFixture from './fixtures/item-prices/rarity-prices.json';
+import rarityInputFixture from './fixtures/item-prices/rarity-input.json';
+import rarityExpectedFixture from './fixtures/item-prices/rarity-expected.json';
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
@@ -40,6 +45,40 @@ describe('priceDocument', () => {
     const doc = { item: [{ name: 'Torch', source: 'PHB', value: 1 }] };
     expect(priceDocument(doc, parsePriceFile(pricesFixture))).toBe(0);
     expect(doc).toEqual({ item: [{ name: 'Torch', source: 'PHB', value: 1 }] });
+  });
+});
+
+describe('pricing by rarity', () => {
+  // The Rust pricer runs this fixture too.
+  it('matches the shared rarity fixture', () => {
+    const doc = clone(rarityInputFixture) as Record<string, unknown>;
+    const count = priceDocument(
+      doc,
+      parsePriceFile(rarityPricesFixture),
+      parseRarityPricing(rarityPricesFixture),
+    );
+    expect(doc).toEqual(rarityExpectedFixture.doc);
+    expect(count).toBe(rarityExpectedFixture.count);
+  });
+
+  it('is off unless the file turns it on, and fills out a partial table', () => {
+    expect(parseRarityPricing({ prices: [] }).enabled).toBe(false);
+    const r = parseRarityPricing({ rarity: { enabled: true, gp: { Rare: '5,000' } } });
+    expect(r).toMatchObject({ enabled: true, consumable: 0.5 });
+    expect(r.gp).toMatchObject({ rare: 5000, common: 100, legendary: 200000 });
+  });
+
+  it('prices a consumable at its share, and nothing off or unknown', () => {
+    const on = parseRarityPricing({ rarity: { enabled: true } });
+    expect(rarityPrice({ rarity: 'uncommon', type: 'P|Brew' }, on)).toBe(200);
+    expect(rarityPrice({ rarity: 'uncommon' }, on)).toBe(400);
+    expect(rarityPrice({ rarity: 'artifact' }, on)).toBeNull();
+    expect(rarityPrice({ rarity: 'rare' }, { ...on, enabled: false })).toBeNull();
+  });
+
+  it('round-trips through the file', () => {
+    const r = parseRarityPricing({ rarity: { enabled: true, consumable: 1 } });
+    expect(parseRarityPricing(JSON.parse(stringifyPriceFile([], r)))).toEqual(r);
   });
 });
 

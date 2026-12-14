@@ -1,9 +1,9 @@
 import { getJson, putJson, rpc } from './transport';
 import * as prices from '#lib/services/item-prices-service.ts';
 import type { LoadedItemPrices } from '#lib/services/item-prices-service.ts';
-import type { ItemPrice } from '#lib/engine/item-prices.ts';
+import type { ItemPrice, RarityPricing } from '#lib/engine/item-prices.ts';
 
-export type { ItemPrice, LoadedItemPrices };
+export type { ItemPrice, LoadedItemPrices, RarityPricing };
 
 export const getItemPrices = (): Promise<LoadedItemPrices> =>
   rpc(prices.loadItemPrices, () =>
@@ -12,10 +12,11 @@ export const getItemPrices = (): Promise<LoadedItemPrices> =>
 
 export const saveItemPrices = (
   rows: ItemPrice[],
+  rarity?: RarityPricing,
 ): Promise<{ count: number; path: string }> =>
   rpc(
-    () => prices.saveItemPrices(rows),
-    () => putJson('/api/item-prices', { rows }),
+    () => prices.saveItemPrices(rows, rarity),
+    () => putJson('/api/item-prices', { rows, rarity }),
   );
 
 export const getItemNameSources = (): Promise<Record<string, string[]>> =>

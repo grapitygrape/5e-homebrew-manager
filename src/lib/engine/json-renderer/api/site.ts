@@ -184,8 +184,8 @@ export function siteDataPaths(
   {
     castSpells = false,
   }: {
-    /** Also the spells its creatures cast (the Foundry export copies them
-     * when a world's compendia lack them). */
+    /** Also the spells its creatures cast and the items they carry (the
+     * Foundry export copies them when a world's compendia lack them). */
     castSpells?: boolean;
   } = {},
 ): string[] {
@@ -253,6 +253,21 @@ export function siteDataPaths(
       if (copy?.name && !own.has(key(copy))) add(tag, copy);
     }
   }
+  // A creature's legendary group not in the file is the site's, as a
+  // homebrew dragon using the official one's.
+  const fileGroups = (file as Rec | null)?.legendaryGroup;
+  const ownGroups = new Set(
+    Array.isArray(fileGroups) ? fileGroups.map((g) => key(g as Rec)) : [],
+  );
+  const monsters = (file as Rec | null)?.monster;
+  if (
+    Array.isArray(monsters) &&
+    monsters.some((m) => {
+      const ref = (m as Rec | null)?.legendaryGroup as Rec | undefined;
+      return !!ref?.name && !ownGroups.has(key(ref));
+    })
+  )
+    add('legroup', {});
   if (castSpells)
     for (const mon of ((file as Rec | null)?.monster as Rec[] | undefined) ??
       [])
@@ -260,6 +275,13 @@ export function siteDataPaths(
         /\{@spell [^}|]+\|([^}|]+)/g,
       ))
         add('spell', { source: m[1] });
+  if (
+    castSpells &&
+    (((file as Rec | null)?.monster as Rec[] | undefined) ?? []).some(
+      (mon) => Array.isArray(mon?.gear) && mon.gear.length,
+    )
+  )
+    add('item', {});
   if (usesTemplates(file)) paths.add('bestiary/template.json');
   return [...paths];
 }

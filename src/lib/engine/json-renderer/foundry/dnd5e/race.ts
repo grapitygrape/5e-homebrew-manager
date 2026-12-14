@@ -10,6 +10,12 @@
  *   its traits, each a feat of type "race" in the same compendium
  *   ("Stonecunning", requirements "Dwarf").
  *
+ * SUBRACES
+ *   Each subrace is a species with its race merged in ("Dwarf (Hill)");
+ *   the race itself, the site's overview of its subraces, isn't written.
+ *   A trait only the subrace has requires the subrace by its name; one
+ *   several species share ("Fey Ancestry") requires any of them.
+ *
  * LINKS
  *   A trait shared by a race and its subraces is one document. The traits
  *   link by UUID into the export's species compendium
@@ -27,13 +33,19 @@
  *   A trait's uses, activity and lasting effect come from its text
  *   (`feature-activities.ts`). A 2024 species' proficiencies and
  *   resistances sit on the trait that gives them, a 2014 one's on the
- *   species. Every named trait is its own feat, where dnd5e's 2014
- *   compendium folds the ones that only grant proficiencies into the
- *   species' Trait.
+ *   species. Every named trait is its own feat, except, under the 2014
+ *   rules, one whose every sentence grants a proficiency or language the
+ *   species' fields already give ("You have proficiency in the Perception
+ *   skill."): dnd5e's 2014 compendium folds those into the species' Trait.
+ *
+ * SPELLS
+ *   A 2014 species' own spells are ItemGrants on the species, by character
+ *   level, under the trait that names them; a lineage's on the lineage.
  *
  * NOT YET
- *   Spells a base species casts outside its lineages (the base's own
- *   `additionalSpells` are its versions' in the site's data).
+ *   Spells of a 2024 species without lineages (dnd5e casts them from the
+ *   trait); the base's own `additionalSpells` are its versions' in the
+ *   site's data.
  *
  * REUSE NOTES
  *   - Pure. Records come through `resolveFile` (subraces merged in, as the
@@ -50,8 +62,8 @@ import {
 } from '../read/feature-text.ts';
 import { readAdditionalSpells } from '../read/additional-spells.ts';
 import { featureSpellGrants } from './feature-spells.ts';
-import { strings, untag } from '../read/text.ts';
-import { readRace, type RaceReading } from '../read/race.ts';
+import { sentences, strings, untag } from '../read/text.ts';
+import { readRace, type RaceReading, type RaceTrait } from '../read/race.ts';
 import { featureData } from './feature-activities.ts';
 import {
   abilityImprovement,
@@ -110,6 +122,24 @@ function proficiencyConfig(r: RaceReading, notes: string[]): TraitConfig {
 }
 
 const has = (c: TraitConfig) => c.grants.length > 0 || c.choices.length > 0;
+
+/** A trait whose every sentence grants a proficiency or a language ("You
+ * have proficiency in the Perception skill.") that the species' own fields
+ * give: what kinds it states, or null when it says anything else. */
+function proficiencyOnly(t: RaceTrait): Set<'prof' | 'lang'> | null {
+  const kinds = new Set<'prof' | 'lang'>();
+  const all = sentences(untag(strings(t.entries).join(' ')));
+  for (const s of all)
+    if (/^you (?:have|gain) proficiency (?:in|with) [^.]*\.?$/i.test(s))
+      kinds.add('prof');
+    else if (/^you can speak, read, and write [^.]*\.?$/i.test(s))
+      kinds.add('lang');
+    else return null;
+  return all.length ? kinds : null;
+}
+
+/** A trait's identity: the same name and text is one document. */
+const traitKey = (t: RaceTrait) => `${t.name}|${JSON.stringify(t.entries)}`;
 
 /** "Dragonborn (Silver)", "Elf; Drow Lineage" → the species' own name. */
 const baseName = (name: string) =>
@@ -249,10 +279,37 @@ export function raceToFoundry(
   ctx: FoundryExportContext,
   /** Its versions ("Elf; Drow Lineage"), written as lineages to choose. */
   versions: Entity[] = [],
+  /** The race a subrace belongs to: a trait it doesn't have is the
+   * subrace's own, and requires the subrace by name. */
+  baseRace?: Entity,
 ): ExportedDocument[] {
-  const r = readRace(race);
+  let r = readRace(race);
   const id = raceId(r);
   const notes = [...r.notes];
+  const modern = ctx.rules === '2024';
+  // dnd5e's 2014 species fold a trait that only grants proficiencies the
+  // species' fields already give into the species' own Trait.
+  if (!modern) {
+    const prof = has(proficiencyConfig(r, []));
+    const lang = has(traitConfig('languages', r.proficiencies.languages, []));
+    r = {
+      ...r,
+      traits: r.traits.filter((t) => {
+        const kinds = proficiencyOnly(t);
+        return !(
+          kinds &&
+          (!kinds.has('prof') || prof) &&
+          (!kinds.has('lang') || lang)
+        );
+      }),
+    };
+  }
+  const baseTraits =
+    baseRace && typeof race._subraceName === 'string'
+      ? new Set(readRace(baseRace).traits.map(traitKey))
+      : null;
+  const requiredBy = (t: RaceTrait) =>
+    baseTraits && !baseTraits.has(traitKey(t)) ? r.name : baseName(r.name);
   const pack = ctx.packs?.[RACE_PACK_KEY];
   if (!pack && r.traits.length)
     notes.push(
@@ -262,7 +319,6 @@ export function raceToFoundry(
   // dnd5e's 2024 species keep proficiencies and resistances on the trait
   // that gives them ("Keen Senses", "Dwarven Resilience"); its 2014 ones
   // on the species.
-  const modern = ctx.rules === '2024';
   const proficiencies = proficiencyConfig(r, notes);
   const languages = traitConfig('languages', r.proficiencies.languages, notes);
   const readings = r.traits.map((t) => readFeatureText(t.entries));
@@ -312,7 +368,7 @@ export function raceToFoundry(
           source: source(r, ctx),
           type: { value: 'race', subtype: '' },
           prerequisites: { level: text.level ?? null, repeatable: false },
-          requirements: baseName(r.name),
+          requirements: requiredBy(t),
           properties: [],
           uses: does.uses,
           activities: does.activities,
@@ -343,6 +399,38 @@ export function raceToFoundry(
       "resistances and immunities: no trait's text grants them, so they aren't exported",
     );
 
+  // A 2014 species' own spells (a tiefling's) are granted by the species,
+  // always prepared, under the trait that names them, as dnd5e's 2014
+  // compendium has them. A species with versions has its spells there; a
+  // choice of several sets is left to the player (noted).
+  const ownSpells =
+    !modern &&
+    !versions.length &&
+    Array.isArray(race.additionalSpells) &&
+    race.additionalSpells.length === 1
+      ? readAdditionalSpells(race)
+      : null;
+  const named = ownSpells?.spells[0]?.name;
+  const spellGrants = ownSpells
+    ? featureSpellGrants(
+        id,
+        ownSpells,
+        ctx,
+        (named &&
+          r.traits.find((t) =>
+            JSON.stringify(t.entries)
+              .toLowerCase()
+              .includes(`{@spell ${named}`),
+          )?.name) ||
+          `${r.name} Spells`,
+      )
+    : null;
+  if (spellGrants) {
+    const i = notes.indexOf('additionalSpells: not exported yet');
+    if (i >= 0) notes.splice(i, 1);
+    notes.push(...spellGrants.notes);
+  }
+
   const advancement: AdvancementData[] = [
     {
       _id: advId(id, 'size', 0),
@@ -367,6 +455,7 @@ export function raceToFoundry(
           ),
         ]
       : []),
+    ...(spellGrants?.advancement ?? []),
   ];
 
   const speeds = Object.fromEntries(
@@ -434,7 +523,7 @@ export function racesToFoundry(
 ): { documents: ExportedDocument[]; failed: FoundryExport['failed'] } {
   const documents: ExportedDocument[] = [];
   const failed: FoundryExport['failed'] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, ExportedDocument>();
   const all = resolveFile(brew, files as never)
     .records('race')
     .map((rec) => {
@@ -456,7 +545,18 @@ export function racesToFoundry(
           `${String(r.name).toLowerCase()}|${String(r.source).toLowerCase()}`,
       ),
   );
+  // A race with subraces is the site's overview of them ("Dwarf"): each
+  // subrace is the species to pick, and the race's traits come with it.
+  const baseRaces = new Map(
+    all
+      .filter((r) => r._isBaseRace === true)
+      .map((r) => [
+        `${String(r._rawName ?? r.name).toLowerCase()}|${String(r.source).toLowerCase()}`,
+        r,
+      ]),
+  );
   for (const race of all) {
+    if (race._isBaseRace === true) continue;
     if (isVersion(race) && bases.has(baseOf(race))) continue;
     try {
       if (race._copy)
@@ -468,11 +568,25 @@ export function racesToFoundry(
         : (versionsOf.get(
             `${String(race.name).toLowerCase()}|${String(race.source).toLowerCase()}`,
           ) ?? []);
-      for (const d of raceToFoundry(race, ctx, versions))
-        if (!seen.has(d.data._id)) {
-          seen.add(d.data._id);
+      const baseRace = baseRaces.get(
+        `${String(race._baseName ?? '').toLowerCase()}|${String(race._baseSource ?? '').toLowerCase()}`,
+      );
+      for (const d of raceToFoundry(race, ctx, versions, baseRace)) {
+        const prev = seen.get(d.data._id);
+        if (!prev) {
+          seen.set(d.data._id, d);
           documents.push(d);
+          continue;
         }
+        // A trait two species share ("Fey Ancestry") requires either.
+        const sys = prev.data.system as { requirements?: unknown };
+        const req = (d.data.system as { requirements?: unknown }).requirements;
+        if (typeof sys.requirements === 'string' && typeof req === 'string') {
+          const list = sys.requirements.split(', ');
+          if (req && !list.includes(req))
+            sys.requirements = [...list, req].join(', ');
+        }
+      }
     } catch (err) {
       failed.push({
         key: 'race',

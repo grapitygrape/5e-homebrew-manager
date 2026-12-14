@@ -13,9 +13,9 @@
  *
  * REUSE NOTES
  *   - Pure. Fields dnd5e fills with defaults are left out.
- *   - Generic magic variants ("+1 weapon") and the specific items made from
- *     them aren't written here yet (an open decision in
- *     RENDERER-PROGRESS.md); base items and items are.
+ *   - A generic magic variant ("+1 Weapon") is written by
+ *     `magic-variant.ts` as an item that enchants another (decision 40);
+ *     the specific items 5etools makes from it aren't written.
  */
 import { renderEntry } from '../../api/index.ts';
 import { toTitleCase } from '../../core/case.ts';
@@ -36,12 +36,13 @@ import {
 } from './activities.ts';
 import { itemEffect, itemEffectChanges } from './item-effects.ts';
 import { itemSpellActivities } from './item-spells.ts';
+import { isGenericVariant, variantToFoundry } from './magic-variant.ts';
 import { stableId } from './ids.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { baseItemId, baseWeaponCategory } from './traits.ts';
 import type { ExportedDocument, FoundryExportContext } from './types.ts';
 
-type DocType =
+export type DocType =
   'weapon' | 'equipment' | 'consumable' | 'tool' | 'container' | 'loot';
 
 /** dnd5e's item type and its `system.type.value`, by what the item is. */
@@ -69,7 +70,11 @@ function docType(r: ItemReading): [DocType, string] {
     wondrous: r.consumable
       ? ['consumable', 'trinket']
       : ['equipment', 'wondrous'],
-    gear: r.consumable ? ['consumable', 'trinket'] : ['loot', 'gear'],
+    // Gear with uses that run out (a kit's ten) is used up too.
+    gear:
+      r.consumable || r.uses != null
+        ? ['consumable', 'trinket']
+        : ['loot', 'gear'],
     mount: ['loot', ''],
     vehicle: ['loot', ''],
     // A magic item of no kind still has to be worn or attuned to.
@@ -91,7 +96,7 @@ const ARMOR_TYPE: Record<string, string> = {
 };
 
 /** 5etools weapon property codes → dnd5e's. */
-const WEAPON_PROPERTY: Record<string, string> = {
+export const WEAPON_PROPERTY: Record<string, string> = {
   '2H': 'two',
   A: 'amm',
   F: 'fin',
@@ -112,6 +117,8 @@ const AMMO: Record<string, string> = {
   'blowgun needle': 'blowgunNeedle',
   'crossbow bolt': 'crossbowBolt',
   'firearm bullet': 'firearmBullet',
+  // The 2024 rules call a blowgun's ammunition "needles".
+  needle: 'blowgunNeedle',
   'sling bullet': 'slingBullet',
 };
 
@@ -157,7 +164,9 @@ function properties(r: ItemReading, notes: string[]): string[] {
   return [...new Set(out)];
 }
 
-function uses(r: ItemReading, type: DocType, notes: string[]) {
+/** An item's uses: its charges and when they come back, the uses its text
+ * states, or one for a consumable. */
+export function itemUses(r: ItemReading, type: DocType, notes: string[]) {
   if (r.charges != null) {
     const recovery = [];
     if (r.recharge) {
@@ -175,6 +184,13 @@ function uses(r: ItemReading, type: DocType, notes: string[]) {
     }
     return { max: String(r.charges), spent: 0, recovery };
   }
+  if (r.uses != null)
+    return {
+      max: String(r.uses),
+      spent: 0,
+      recovery: [],
+      ...(type === 'consumable' && { autoDestroy: true }),
+    };
   if (type === 'consumable' && r.category !== 'ammunition')
     return { max: '1', spent: 0, recovery: [], autoDestroy: true };
   return { max: '', spent: 0, recovery: [] };
@@ -185,10 +201,10 @@ function baseItem(r: ItemReading, type: DocType): string {
   const name =
     r.baseItem || (r.staff && type === 'weapon' ? 'quarterstaff' : r.name);
   if (type === 'weapon') return baseItemId('weapon', name);
-  if (
-    type === 'equipment' &&
-    (r.category === 'armor' || r.category === 'shield')
-  )
+  // dnd5e has one shield, so any shield is one.
+  if (type === 'equipment' && r.category === 'shield')
+    return baseItemId('armor', name) || 'shield';
+  if (type === 'equipment' && r.category === 'armor')
     return baseItemId('armor', name);
   if (type === 'tool') return baseItemId('tool', name);
   return '';
@@ -229,7 +245,41 @@ function weaponData(r: ItemReading, id: string, notes: string[]) {
   };
 }
 
-/** Generic magic variants and the items made from them wait on a decision. */
+/** A container's capacity as dnd5e 6 has it: pounds, cubic feet, a count. */
+function capacity(c: ItemReading['capacity']) {
+  return {
+    weight: { value: c?.weight ?? null, units: 'lb' },
+    ...(c?.volume != null && {
+      volume: { value: c.volume, units: 'cubicFoot' },
+    }),
+    ...(c?.count != null && { count: c.count }),
+  };
+}
+
+/** A pack of gear holds what the container it comes in holds (a backpack's
+ * 30 pounds): the first of its contents with a capacity, when the export
+ * can find that record (`ctx.findItem`). */
+function packCapacity(
+  item: Entity,
+  ctx: FoundryExportContext,
+): ItemReading['capacity'] {
+  const contents = Array.isArray(item.packContents) ? item.packContents : [];
+  for (const c of contents) {
+    const ref =
+      typeof c === 'string'
+        ? c
+        : String((c as Record<string, unknown> | null)?.item ?? '');
+    const [name, source = ''] = ref.split('|');
+    if (!name || !source) continue;
+    const rec = ctx.findItem?.(name.trim(), source.trim());
+    if (rec?.containerCapacity) return readItem(rec).capacity;
+  }
+  return null;
+}
+
+/** What the items compendium takes: items, base items and generic magic
+ * variants (as enchantments, decision 40), not the specific items 5etools
+ * makes from a variant for each base item, nor item groups. */
 export const itemExported = (rec: Entity): boolean =>
   rec._category !== 'Specific Variant' && !rec._isItemGroup;
 
@@ -321,6 +371,7 @@ export function itemToFoundry(
   item: Entity,
   ctx: FoundryExportContext,
 ): ExportedDocument {
+  if (isGenericVariant(item)) return variantToFoundry(item, ctx);
   const r = readItem(item);
   const id = stableId(`item:${r.source}:${r.name}`);
   const notes = [...r.notes];
@@ -358,7 +409,7 @@ export function itemToFoundry(
           : { value, baseItem: baseItem(r, type) };
   if (equippable) {
     system.attunement = r.attunement;
-    system.uses = uses(r, type, notes);
+    system.uses = itemUses(r, type, notes);
   }
   if (r.attunementBy)
     notes.push(
@@ -394,7 +445,7 @@ export function itemToFoundry(
       strength: r.armor.strength,
     });
   if (type === 'container')
-    system.capacity = { type: 'weight', value: r.capacity?.weight ?? null };
+    system.capacity = capacity(r.capacity ?? packCapacity(item, ctx));
 
   // The spells it casts, after the activities it already has.
   const own = (system.activities ?? {}) as Record<string, ActivityData>;

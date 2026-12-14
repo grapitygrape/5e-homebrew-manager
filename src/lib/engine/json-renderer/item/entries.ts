@@ -23,6 +23,11 @@ import type {
   ItemStyle,
 } from './format.ts';
 import { applyTemplate, walkEntryStrings, WALK_SKIP } from './template.ts';
+import {
+  itemIsExcluded,
+  type ExcludableItem,
+  type Excluded,
+} from './exclude.ts';
 
 export interface ItemText {
   entries: Entry[];
@@ -99,7 +104,15 @@ export function itemText(
     style,
     lookups,
     audit,
-  }: { style: ItemStyle; lookups: ItemLookups; audit?: Audit },
+    excluded,
+  }: {
+    style: ItemStyle;
+    lookups: ItemLookups;
+    audit?: Audit;
+    /** The host's blocklist: a generic variant's base items leave out the
+     * pairs it hides (exclude.ts). */
+    excluded?: Excluded;
+  },
 ): ItemText {
   const note = (
     kind:
@@ -109,6 +122,20 @@ export function itemText(
     where: string,
     detail: string,
   ) => audit?.note({ kind, record: auditRecord(item), where, detail });
+  // Already through upstream's enhanceItem (a record taken from the site's
+  // own lists, not its data file): the text is built, so take it as it is.
+  // enhanceItem returns early on such an item too.
+  if (item._isEnhanced)
+    return {
+      entries: italicizeNames(item, item._fullEntries ?? item.entries ?? []),
+      additionalEntries: italicizeNames(
+        item,
+        item._fullAdditionalEntries ?? item.additionalEntries ?? [],
+      ),
+      ...(item.additionalSources
+        ? { additionalSources: item.additionalSources }
+        : {}),
+    };
   const copied = (def: ItemPropertyDef | undefined, where: string) => {
     const meta = def?._copy as { abbreviation?: string; source?: string };
     if (meta)
@@ -244,13 +271,21 @@ export function itemText(
     );
   }
 
-  if (item.variants?.length) {
+  // Ours, not upstream's: the customized site leaves blocklisted pairs out
+  // too, so the list never names an item the site hides.
+  const shown = excluded
+    ? item.variants?.filter(
+        ({ specificVariant }) =>
+          !itemIsExcluded(specificVariant as ExcludableItem, excluded),
+      )
+    : item.variants;
+  if (shown?.length) {
     // SortUtil.ascSortLower: a missing name or source sorts first.
     const lower = (a?: string, b?: string) => {
       const [x, y] = [a, b].map((s) => (s ? s.toLowerCase() : ''));
       return x === y ? 0 : x < y ? -1 : 1;
     };
-    const variants = [...item.variants].sort(
+    const variants = [...shown].sort(
       (a, b) =>
         lower(a.base.name, b.base.name) || lower(a.base.source, b.base.source),
     );

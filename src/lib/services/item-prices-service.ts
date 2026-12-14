@@ -11,10 +11,11 @@ import { fs, path, writeJsonWithBackup } from '#lib/fs/index.ts';
 import { composeItemCatalog } from '#lib/data/index.ts';
 import {
   parsePriceFile,
+  parseRarityPricing,
   seedPrices,
   stringifyPriceFile,
 } from '#lib/engine/item-prices.ts';
-import type { ItemPrice } from '#lib/engine/item-prices.ts';
+import type { ItemPrice, RarityPricing } from '#lib/engine/item-prices.ts';
 import type { Entity } from '#lib/engine/index.ts';
 import { cachedResource, getDataSource } from './datasource';
 import { configProvider } from './config';
@@ -26,6 +27,8 @@ export const itemPricesPath = (): string =>
 
 export interface LoadedItemPrices {
   rows: ItemPrice[];
+  /** Pricing magic items with no price by their rarity (off by default). */
+  rarity: RarityPricing;
   path: string;
   fileExists: boolean;
 }
@@ -36,23 +39,37 @@ export async function loadItemPrices(): Promise<LoadedItemPrices> {
   try {
     raw = await fs().readText(file);
   } catch {
-    return { rows: [], path: file, fileExists: false };
+    return {
+      rows: [],
+      rarity: parseRarityPricing(null),
+      path: file,
+      fileExists: false,
+    };
   }
+  const json = JSON.parse(raw.replace(/^\uFEFF/, ''));
   return {
-    rows: parsePriceFile(JSON.parse(raw.replace(/^\uFEFF/, ''))),
+    rows: parsePriceFile(json),
+    rarity: parseRarityPricing(json),
     path: file,
     fileExists: true,
   };
 }
 
-/** Write the list, rotating the previous file to `.bak` first. */
+/**
+ * Write the list, rotating the previous file to `.bak` first. Without
+ * `rarity`, the file's rarity pricing is kept as it was.
+ */
 export async function saveItemPrices(
   rows: ItemPrice[],
+  rarity?: RarityPricing,
 ): Promise<{ count: number; path: string }> {
   const file = itemPricesPath();
   // Same cleanup as a load, so the file never holds a row the deploy would skip.
   const clean = parsePriceFile({ prices: rows });
-  await writeJsonWithBackup(file, stringifyPriceFile(clean));
+  const keep = rarity
+    ? parseRarityPricing({ rarity })
+    : (await loadItemPrices().catch(() => null))?.rarity;
+  await writeJsonWithBackup(file, stringifyPriceFile(clean, keep));
   return { count: clean.length, path: file };
 }
 

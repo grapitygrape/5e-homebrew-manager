@@ -32,7 +32,7 @@ import {
   withFluffText,
   type Fluff,
 } from '../fluff/index.ts';
-import type { ItemLookupData } from '../item/index.ts';
+import type { Excluded, ItemLookupData } from '../item/index.ts';
 import { resolveBrewLegendaryGroups } from '../legendarygroup/index.ts';
 import { escapeHtml } from '../core/print/html.ts';
 import { foundryBlocks } from '../core/print/foundry.ts';
@@ -73,6 +73,9 @@ export interface FileOptions {
   /** The site's items-base tables (data/items-base.json): an item names its
    * type and properties from them. Without them it shows their codes. */
   itemData?: ItemLookupData;
+  /** The host's blocklist (upstream's ExcludeUtil.isExcluded): a generic
+   * variant's base items leave out what it hides. Default: nothing. */
+  excluded?: Excluded;
   /** Other homebrew files this one builds on (its `_meta.dependencies`),
    * whose records its embeds may show. */
   dependencies?: unknown[];
@@ -110,6 +113,7 @@ export function resolveFile(
     style = 'one',
     edition,
     itemData,
+    excluded,
     dependencies = [],
     siteFiles = [],
   }: FileOptions = {},
@@ -126,10 +130,11 @@ export function resolveFile(
     edition,
     file: doc,
     itemData,
+    excluded,
     others,
     siteFiles: siteFiles as Rec[],
   };
-  const embed = fileEmbeds([doc, ...others], { style, itemData });
+  const embed = fileEmbeds([doc, ...others], { style, itemData, excluded });
   const byType = new Map<object, Rec[]>();
   const records = (prop: string): Rec[] => {
     const def = TYPE_OF.get(prop);

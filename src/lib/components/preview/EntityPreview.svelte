@@ -43,6 +43,7 @@
       siteBase: siteLinks.publicBase,
       doc,
       itemData: previewData.items,
+      excluded: previewData.excluded,
       siteFiles: siteFilesFor(doc),
     }),
   );

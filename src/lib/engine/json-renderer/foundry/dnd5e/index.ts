@@ -35,6 +35,10 @@ import { featToFoundry } from './feat.ts';
 import { backgroundToFoundry } from './background.ts';
 import { racesToFoundry } from './race.ts';
 import { optionalFeatureToFoundry } from './optionalfeature.ts';
+import { tablesToFoundry } from './table.ts';
+import { rulesToFoundry } from './journal-rules.ts';
+import { decksToFoundry } from './deck.ts';
+import { booksToFoundry } from './journal.ts';
 import type {
   ExportedDocument,
   ExportedPack,
@@ -117,7 +121,8 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     label: 'Items',
     documentName: 'Item',
     write: itemToFoundry,
-    covers: ['baseitem'],
+    // Generic magic variants as enchantments (decision 40).
+    covers: ['baseitem', 'magicvariant'],
     accepts: itemExported,
   },
   {
@@ -149,6 +154,49 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     label: 'Optional Features',
     documentName: 'Item',
     write: optionalFeatureToFoundry,
+  },
+  {
+    // Roll tables: the file's tables and groups, and the roll tables inside
+    // its records and books (`table.ts`).
+    key: 'table',
+    label: 'Tables',
+    documentName: 'RollTable',
+    writeAll: tablesToFoundry,
+    covers: ['tableGroup'],
+  },
+  {
+    // Conditions, diseases, statuses and variant rules: a journal entry for
+    // each kind, a rule page for each record (`journal-rules.ts`).
+    key: 'variantrule',
+    label: 'Rules',
+    documentName: 'JournalEntry',
+    writeAll: rulesToFoundry,
+    covers: ['condition', 'disease', 'status'],
+  },
+  {
+    // A deck as a roll table, a result per card (`deck.ts`).
+    key: 'deck',
+    label: 'Decks',
+    documentName: 'RollTable',
+    writeAll: decksToFoundry,
+  },
+  {
+    // A book as journal entries: one per chapter, a page per section; its
+    // links to itself go to the page and heading (`journal.ts`).
+    key: 'book',
+    label: 'Books',
+    documentName: 'JournalEntry',
+    writeAll: booksToFoundry('book'),
+    covers: ['bookData'],
+    counts: ['book'],
+  },
+  {
+    key: 'adventure',
+    label: 'Adventures',
+    documentName: 'JournalEntry',
+    writeAll: booksToFoundry('adventure'),
+    covers: ['adventureData'],
+    counts: ['adventure'],
   },
 ];
 
@@ -210,7 +258,39 @@ export function exportForFoundry(
   let lib: ReturnType<typeof resolveFile> | undefined;
   // A creature's spells to copy: the file's (resolved), then the others'.
   let others: CopyFinder<Rec> | undefined;
+  // A creature's gear to copy, the same way: items, then base items.
+  const ITEM_PROPS = ['item', 'baseitem'];
+  let otherItems: CopyFinder<Rec>[] | undefined;
   const ctx: FoundryExportContext = {
+    findItem: (name, source) => {
+      lib ??= resolveFile(brew, files);
+      // Gear names its items in lower case ("longsword|xphb").
+      const is = (v: unknown, w: string) =>
+        String(v).toLowerCase() === w.toLowerCase();
+      for (const prop of ITEM_PROPS) {
+        const own = lib
+          .records(prop)
+          .find((r) => is(r.name, name) && is(r.source, source));
+        if (own) {
+          const { __prop: _, ...rec } = own as Entity;
+          return rec;
+        }
+      }
+      otherItems ??= ITEM_PROPS.map((prop) =>
+        filesFinder(prop, [
+          ...(files.dependencies ?? []),
+          ...(files.siteFiles ?? []),
+        ] as object[]),
+      );
+      for (const [i, find] of otherItems.entries()) {
+        const hit = find(name, source, ITEM_PROPS[i]);
+        if (hit) {
+          const { __prop: _, ...rec } = hit as Entity;
+          return rec;
+        }
+      }
+      return undefined;
+    },
     findSpell: (name, source) => {
       const own = (lib ??= resolveFile(brew, files)).find('spell', {
         name,

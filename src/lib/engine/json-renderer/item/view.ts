@@ -11,6 +11,7 @@ import { auditRecord, type Audit } from '../core/audit.ts';
 import { sourceNotes } from '../core/footer.ts';
 import type { Entry } from '../core/types.ts';
 import { lootTables, itemText, seeAlso } from './entries.ts';
+import type { Excluded } from './exclude.ts';
 import {
   costWeight,
   damageLines,
@@ -85,15 +86,18 @@ export interface ItemViewOptions {
   priceOverride?: 'hide' | 'replace' | 'alongside';
   /** Notes where the view differs from upstream's (src/core/audit.ts). */
   audit?: Audit;
+  /** The host's blocklist: a generic variant's base items leave out the
+   * pairs it hides (exclude.ts). Default: nothing hidden. */
+  excluded?: Excluded;
 }
 
 /** `item`: one record from `resolveItems` / `resolveBrewItems`. */
 export function toItemView(
   item: ResolvedItem | ItemData,
-  { style, lookups, priceOverride = 'hide', audit }: ItemViewOptions,
+  { style, lookups, priceOverride = 'hide', audit, excluded }: ItemViewOptions,
 ): ItemView {
   const it = item as ItemData;
-  const text = itemText(it, { style, lookups, audit });
+  const text = itemText(it, { style, lookups, audit, excluded });
   const lines = typeRarityLines(it, style, lookups);
   const req = it.reqAttune;
   if (it.currencyConversion && audit)

@@ -151,20 +151,29 @@ export const SAMPLE_CLASS = {
   },
   classTableGroups: [
     {
-      colLabels: ['Tide Die', 'Prepared Spells'],
+      colLabels: ['Tide Die', 'Prepared Spells', 'Surges'],
       rows: levels((l) => [
         { type: 'dice', toRoll: [{ number: 1, faces: l < 5 ? 6 : 8 }] },
         String(2 + Math.floor(l / 2)),
+        String(l < 6 ? 2 : 3),
       ]),
     },
   ],
   classFeatures: [
     'Undertow|Tidewarden|SampleBook|1',
+    'Surge|Tidewarden|SampleBook|1',
+    'Tidal Order|Tidewarden|SampleBook|1',
+    'Tide Gifts|Tidewarden|SampleBook|2',
+    'Expertise|Tidewarden|SampleBook|2',
     {
       classFeature: 'Tidewarden Subclass|Tidewarden|SampleBook|3',
       gainSubclassFeature: true,
     },
     'Ability Score Improvement|Tidewarden|SampleBook|4',
+  ],
+  // Chosen from the file's optional features (see SAMPLE_OPTIONAL_FEATURES).
+  optionalfeatureProgression: [
+    { name: 'Tide Gifts', featureType: ['EI'], progression: { 2: 1, 5: 2 } },
   ],
   subclassTitle: 'Tidewarden Subclass',
 };
@@ -181,6 +190,34 @@ const classFeature = (name: string, level: number, entries: unknown[]) => ({
 export const SAMPLE_CLASS_FEATURES = [
   classFeature('Undertow', 1, [
     'As a Bonus Action, you pull a creature within 15 feet of you up to 10 feet toward you.',
+  ]),
+  classFeature('Surge', 1, [
+    'As a Bonus Action, you surge 10 feet. You can use this feature the number of times shown for your Tidewarden level in the Surges column. You regain all expended uses when you finish a Long Rest.',
+  ]),
+  classFeature('Tidal Order', 1, [
+    'Choose one of the following options.',
+    {
+      type: 'options',
+      count: 1,
+      entries: [
+        {
+          type: 'refClassFeature',
+          classFeature: 'Shoreguard|Tidewarden|SampleBook|1',
+        },
+        {
+          type: 'refClassFeature',
+          classFeature: 'Wavecaller|Tidewarden|SampleBook|1',
+        },
+      ],
+    },
+  ]),
+  classFeature('Shoreguard', 1, ['You hold the shore.']),
+  classFeature('Wavecaller', 1, ['You call the waves.']),
+  classFeature('Tide Gifts', 2, [
+    'You gain one Tide Gift of your choice. Whenever you gain a Tidewarden level, you can replace one.',
+  ]),
+  classFeature('Expertise', 2, [
+    'You gain Expertise in two of your skill proficiencies of your choice.',
   ]),
   classFeature('Tidewarden Subclass', 3, ['You choose a Tidewarden subclass.']),
   classFeature('Ability Score Improvement', 4, [
@@ -199,6 +236,8 @@ export const SAMPLE_SUBCLASS = {
   subclassFeatures: [
     'Keeper of the Deep|Tidewarden|SampleBook|Deep|SampleBook|3',
   ],
+  // Always prepared, linked to the world's compendia.
+  additionalSpells: [{ prepared: { 3: ['breaking swell|samplebook'] } }],
 };
 
 export const SAMPLE_SUBCLASS_FEATURES = [
@@ -209,6 +248,10 @@ export const SAMPLE_SUBCLASS_FEATURES = [
         type: 'refSubclassFeature',
         subclassFeature: 'Sounding|Tidewarden|SampleBook|Deep|SampleBook|3',
       },
+      {
+        type: 'refSubclassFeature',
+        subclassFeature: 'Deep Spells|Tidewarden|SampleBook|Deep|SampleBook|3',
+      },
     ]),
     subclassShortName: 'Deep',
     subclassSource: SOURCE,
@@ -216,6 +259,13 @@ export const SAMPLE_SUBCLASS_FEATURES = [
   {
     ...classFeature('Sounding', 3, [
       'You know the depth of any water you can see.',
+    ]),
+    subclassShortName: 'Deep',
+    subclassSource: SOURCE,
+  },
+  {
+    ...classFeature('Deep Spells', 3, [
+      'You always have these spells prepared.',
     ]),
     subclassShortName: 'Deep',
     subclassSource: SOURCE,
@@ -293,6 +343,12 @@ export const SAMPLE_CREATURE = {
       name: 'Cutlass',
       entries: [
         '{@atkr m} {@hit 6}, reach 5 ft. {@h}7 ({@damage 1d6 + 4}) Slashing damage.',
+      ],
+    },
+    {
+      name: 'Harpoon',
+      entries: [
+        '{@atkr m} {@hit 6}, reach 5 ft. {@h}7 ({@damage 1d6 + 4}) Piercing damage, or 8 ({@damage 1d8 + 4}) Piercing damage if used with two hands. If the warden moved 20+ feet straight toward the target immediately before the hit, the target takes an extra 3 ({@damage 1d6}) Piercing damage, and the target takes 2 ({@damage 1d4}) Piercing damage at the start of each of its turns until it pulls the harpoon free.',
       ],
     },
     {
@@ -667,11 +723,155 @@ export const SAMPLE_OPTIONAL_FEATURES = [
   },
 ];
 
+/** A generic magic variant: one item that enchants any melee weapon, with
+ * charges and a spell it casts. */
+export const SAMPLE_VARIANT = {
+  name: 'Tidecaller Weapon',
+  source: 'SampleBook',
+  type: 'GV|DMG',
+  requires: [{ type: 'M' }],
+  inherits: {
+    namePrefix: 'Tidecaller ',
+    source: 'SampleBook',
+    page: 14,
+    rarity: 'rare',
+    reqAttune: true,
+    bonusWeapon: '+1',
+    resist: ['cold'],
+    valueExpression: '[[baseItem.value]] + 400000',
+    charges: 3,
+    recharge: 'dawn',
+    attachedSpells: { charges: { '1': ['breaking swell|samplebook'] } },
+    entries: ['This weapon hums with the {=dmgType} of the deep.'],
+  },
+  entries: [
+    'You gain a +1 bonus to attack and damage rolls made with this weapon, and you have resistance to cold damage while you hold it.',
+    'It has 3 charges and regains all of them at dawn. You can expend 1 charge to cast {@spell Breaking Swell|SampleBook} from it.',
+  ],
+};
+
+export const SAMPLE_TABLES = [
+  {
+    name: 'Tidepool Finds',
+    source: SOURCE,
+    page: 30,
+    caption: 'Tidepool Finds',
+    colLabels: ['d6', 'Find'],
+    rows: [
+      [
+        '1–3',
+        'A {@condition Poisoned|XPHB} urchin; see {@variantrule Slick Rocks|SampleBook}',
+      ],
+      ['4–5', 'A scroll of {@spell Breaking Swell|SampleBook}'],
+      ['6', '{@spell Breaking Swell|SampleBook}'],
+    ],
+  },
+];
+
+export const SAMPLE_CONDITIONS = [
+  {
+    name: 'Waterlogged',
+    source: SOURCE,
+    page: 31,
+    entries: [
+      'A waterlogged creature has Disadvantage on Dexterity checks until it dries off.',
+    ],
+  },
+];
+
+export const SAMPLE_VARIANT_RULES = [
+  {
+    name: 'Slick Rocks',
+    source: SOURCE,
+    page: 31,
+    ruleType: 'V',
+    entries: [
+      'A creature that moves onto slick rocks makes a {@dc 10} Dexterity saving throw or becomes {@condition Waterlogged|SampleBook}. Roll on the {@table Tidepool Finds|SampleBook} table when it searches them.',
+    ],
+  },
+];
+
+export const SAMPLE_DECK = {
+  name: 'Deck of Currents',
+  source: SOURCE,
+  page: 32,
+  cards: [
+    'Riptide|Deck of Currents|SampleBook',
+    { uid: 'Calm|Deck of Currents|SampleBook', count: 2 },
+  ],
+  entries: ['Draw a card when the tide turns.'],
+};
+
+export const SAMPLE_CARDS = [
+  {
+    name: 'Riptide',
+    source: SOURCE,
+    set: 'Deck of Currents',
+    entries: ['You are pulled 10 feet toward the sea.'],
+  },
+  {
+    name: 'Calm',
+    source: SOURCE,
+    set: 'Deck of Currents',
+    entries: ['Nothing happens.'],
+  },
+];
+
+export const SAMPLE_BOOK = {
+  name: 'Sample Book',
+  id: 'SampleBook',
+  source: SOURCE,
+  contents: [{ name: 'The Shore' }, { name: 'The Deep' }],
+};
+
+export const SAMPLE_BOOK_DATA = {
+  id: 'SampleBook',
+  source: SOURCE,
+  data: [
+    {
+      type: 'section',
+      name: 'The Shore',
+      entries: [
+        'Waves break on the rocks.',
+        {
+          type: 'entries',
+          name: 'Tidepools',
+          entries: [
+            'Small creatures hide here.',
+            {
+              type: 'entries',
+              name: 'Hidden Cave',
+              id: 'c01',
+              entries: [
+                'A cave opens behind the falls; see {@book the deep|SampleBook|1}.',
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      type: 'section',
+      name: 'The Deep',
+      entries: [
+        {
+          type: 'entries',
+          name: 'Drop-Off',
+          entries: [
+            'The shelf falls away. Back on shore, {@area the cave|c01|x} waits ({@book Hidden Cave|SampleBook|0|Hidden Cave}).',
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 /** Every sample as one homebrew file. */
 export const SAMPLE_BREW = {
   _meta: SAMPLE_META,
   baseitem: SAMPLE_BASE_ITEMS,
   item: SAMPLE_ITEMS,
+  magicvariant: [SAMPLE_VARIANT],
   spell: [
     SAMPLE_SPELL,
     SAMPLE_ATTACK_SPELL,
@@ -689,4 +889,11 @@ export const SAMPLE_BREW = {
   race: SAMPLE_RACES,
   subrace: SAMPLE_SUBRACES,
   optionalfeature: SAMPLE_OPTIONAL_FEATURES,
+  table: SAMPLE_TABLES,
+  condition: SAMPLE_CONDITIONS,
+  variantrule: SAMPLE_VARIANT_RULES,
+  deck: [SAMPLE_DECK],
+  card: SAMPLE_CARDS,
+  book: [SAMPLE_BOOK],
+  bookData: [SAMPLE_BOOK_DATA],
 };

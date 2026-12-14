@@ -1,0 +1,4 @@
+{
+  "prices": [{ "name": "Listed Charm", "cost": 7 }],
+  "rarity": { "enabled": true, "gp": { "rare": 5000 }, "consumable": 0.5 }
+}

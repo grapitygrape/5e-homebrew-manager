@@ -35,6 +35,8 @@ export interface CastSpell {
         each: boolean;
         /** The list's key, so a shared pool is one pool. */
         pool: string;
+        /** A recharge list: the d6 roll it comes back on (its key, "5"). */
+        recharge?: number;
       };
   /** What follows it in the list, untagged ("(cast before combat)"). */
   note: string;
@@ -133,13 +135,26 @@ export function readSpellcasting(
     for (const [k, list] of Object.entries(per)) {
       const m = /^(\d+)(e?)$/.exec(k);
       if (!m) continue;
-      add(list, {
-        kind: 'limited',
-        uses: Number(m[1]),
-        period,
-        each: !!m[2],
-        pool: `${prop}:${k}`,
-      });
+      // A recharge list's key is the roll it recharges on, not its uses.
+      add(
+        list,
+        period === 'recharge'
+          ? {
+              kind: 'limited',
+              uses: 1,
+              period,
+              each: !!m[2],
+              pool: `${prop}:${k}`,
+              recharge: Number(m[1]),
+            }
+          : {
+              kind: 'limited',
+              uses: Number(m[1]),
+              period,
+              each: !!m[2],
+              pool: `${prop}:${k}`,
+            },
+      );
     }
   }
   for (const prop of ['weekly', 'monthly', 'yearly', 'charges', 'ritual'])

@@ -7,7 +7,9 @@
  *   casting time, range, area and targets, duration, components and materials,
  *   school, and one activity per thing the spell does (an attack, a save, a
  *   heal, a damage roll, or a utility use), with conditions as effects the
- *   save or attack applies. Measured against the official 2024 compendium.
+ *   save or attack applies. A save after an attack rolls its own sentence's
+ *   damage; healing may be Temporary Hit Points, a flat amount or a formula.
+ *   Measured against the official 2014 and 2024 compendia.
  *
  * REUSE NOTES
  *   - Pure. The world's own spell properties (a setting's own subschool, say)
@@ -25,6 +27,7 @@ import {
   saveActivity,
   utilityActivity,
   type ActivityBase,
+  type DamagePart,
   type ActivityData,
   type EffectData,
 } from './activities.ts';
@@ -61,10 +64,29 @@ function properties(
   return out;
 }
 
+/**
+ * A heal activity's roll: Temporary Hit Points as their own type, a flat amount as a bonus with no dice, a formula
+ * as a custom roll. dnd5e writes no dice and no scaling dice as null, which `DamagePart` doesn't spell out.
+ */
+function healPart(roll: NonNullable<SpellReading['healing']>): DamagePart {
+  const part: Record<string, unknown> = { ...damagePart(roll) };
+  if (roll.temp) part.types = ['temphp'];
+  if (!roll.die) Object.assign(part, { number: null, denomination: null });
+  if (roll.formula) part.custom = { enabled: true, formula: roll.formula };
+  if (roll.scaling?.formula)
+    part.scaling = {
+      mode: roll.scaling.mode,
+      number: null,
+      formula: roll.scaling.formula,
+    };
+  return part as unknown as DamagePart;
+}
+
 function activities(
   r: SpellReading,
   id: string,
   effects: EffectData[],
+  rules: string,
 ): ActivityData[] {
   const base: ActivityBase = {
     ownerId: id,
@@ -80,20 +102,22 @@ function activities(
   const out: ActivityData[] = [];
   if (r.attack)
     out.push(attackActivity(out.length, base, r.attack, 'spell', parts));
-  // With nothing to roll, onSave is dnd5e's default ("half"): it has no effect, and matches the official data.
+  // With an attack, the save rolls what its own sentence does ("Hit or miss, … must succeed on a Dexterity saving
+  // throw or take 2d6 Cold damage"). With nothing to roll, onSave has no effect: it is what the official data
+  // writes, "none" in the 2014 compendium and "half" in the 2024 one.
+  const saveParts = r.attack ? r.saveDamage.map(damagePart) : parts;
   if (r.saves.length)
     out.push(
       saveActivity(
         out.length,
         base,
-        r.saves,
-        parts.length && !r.attack ? r.onSave : 'half',
-        r.attack ? [] : parts,
+        r.firstSave.length ? r.firstSave : r.saves,
+        saveParts.length ? r.onSave : rules === '2014' ? 'none' : 'half',
+        saveParts,
         effectIds,
       ),
     );
-  if (r.healing)
-    out.push(healActivity(out.length, base, damagePart(r.healing)));
+  if (r.healing) out.push(healActivity(out.length, base, healPart(r.healing)));
   if (!out.length && parts.length)
     out.push(damageActivity(out.length, base, parts));
   if (!out.length) out.push(utilityActivity(out.length, base, effectIds));
@@ -187,7 +211,7 @@ export function spellToFoundry(
         supply: 0,
       },
       activities: Object.fromEntries(
-        activities(r, id, effects).map((a) => [a._id, a]),
+        activities(r, id, effects, ctx.rules).map((a) => [a._id, a]),
       ),
       identifier: slug(r.name),
       method: 'spell',

@@ -9,6 +9,8 @@
 //! preview follows the price list without a Prepare and the files stay as they are.
 //! A brew entry that `_copy`s an item of the same name is priced by that item's
 //! rows too: content replacement swaps official items for such copies.
+//! With the file's `rarity` pricing on, a magic item with no price and no row
+//! is priced by its rarity (`hbmPrice.rarity`), as `priceDocument` does.
 
 use crate::config::IGNORED_HOMEBREW;
 use crate::modules::{read_module_file, resolve_source, DeployModule, ModuleEntry, ModuleFile};
@@ -34,9 +36,68 @@ struct Price {
   max: Option<f64>,
 }
 
+/// The 2024 rules' table, the defaults for any rarity the file doesn't price.
+const DEFAULT_RARITY_GP: &[(&str, f64)] =
+  &[("common", 100.0), ("uncommon", 400.0), ("rare", 4000.0), ("very rare", 40000.0), ("legendary", 200000.0)];
+
+/// Item type codes that are used up (a potion, a scroll): they cost a share.
+const CONSUMABLE_TYPES: &[&str] = &["P", "SC"];
+
+/// Pricing magic items with no price by their rarity (the file's `rarity`, when on).
+#[derive(Debug, Clone)]
+struct RarityPricing {
+  gp: HashMap<String, f64>,
+  consumable: f64,
+}
+
+impl RarityPricing {
+  /// The file's rarity pricing when it's turned on, filled out from the defaults.
+  fn from_json(json: &Value) -> Option<RarityPricing> {
+    let raw = json.get("rarity")?.as_object()?;
+    if raw.get("enabled").and_then(Value::as_bool) != Some(true) {
+      return None;
+    }
+    let mut gp: HashMap<String, f64> = DEFAULT_RARITY_GP.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+    if let Some(table) = raw.get("gp").and_then(Value::as_object) {
+      for (k, v) in table {
+        if let Some(n) = number(Some(v)).filter(|n| *n >= 0.0) {
+          gp.insert(k.trim().to_lowercase(), n);
+        }
+      }
+    }
+    let consumable = number(raw.get("consumable")).filter(|n| *n >= 0.0).unwrap_or(0.5);
+    Some(RarityPricing { gp, consumable })
+  }
+
+  /// An item's price by its rarity in gp, or None for a rarity the table lacks.
+  fn price(&self, ent: &Map<String, Value>) -> Option<f64> {
+    let rarity = ent.get("rarity")?.as_str()?.trim().to_lowercase();
+    let gp = *self.gp.get(&rarity)?;
+    let ty = ent.get("type").and_then(Value::as_str).unwrap_or("");
+    let code = ty.split('|').next().unwrap_or("").trim().to_uppercase();
+    Some(if CONSUMABLE_TYPES.contains(&code.as_str()) { gp * self.consumable } else { gp })
+  }
+}
+
+/// Whether a record states no price of its own (a copy takes its base's).
+fn unpriced(ent: &Map<String, Value>) -> bool {
+  ["value", "valueExpression", "valueMult", "_copy", "hbmPrice"].iter().all(|k| ent.get(*k).map_or(true, Value::is_null))
+}
+
+/// `hbmPrice` for a price set by rarity.
+fn rarity_meta(plus_base: bool) -> Value {
+  let mut meta = Map::new();
+  meta.insert("rarity".into(), Value::Bool(true));
+  if plus_base {
+    meta.insert("plusBase".into(), Value::Bool(true));
+  }
+  Value::Object(meta)
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct PriceTable {
   by_key: HashMap<String, Price>,
+  rarity: Option<RarityPricing>,
 }
 
 fn key(name: &str, source: &str) -> String {
@@ -72,7 +133,7 @@ impl PriceTable {
         by_key.insert(key(name, &source), price.clone());
       }
     }
-    PriceTable { by_key }
+    PriceTable { by_key, rarity: RarityPricing::from_json(json) }
   }
 
   pub(crate) fn load(path: &Path) -> Result<PriceTable, String> {
@@ -83,7 +144,7 @@ impl PriceTable {
   }
 
   pub(crate) fn is_empty(&self) -> bool {
-    self.by_key.is_empty()
+    self.by_key.is_empty() && self.rarity.is_none()
   }
 
   /// A row listing the item's source first, then the source it copies, then one with `*`.
@@ -195,7 +256,18 @@ fn price_document(doc: &mut Value, table: &PriceTable) -> usize {
       let Some(name) = ent.get("name").and_then(Value::as_str) else { continue };
       let copied = same_name_copy_source(ent);
       let source = ent.get("source").and_then(Value::as_str);
-      let Some(price) = table.lookup(name, source, copied.as_deref()).cloned() else { continue };
+      let Some(price) = table.lookup(name, source, copied.as_deref()).cloned() else {
+        // No row: a magic item with no price of its own goes by its rarity
+        // (a base item's price is its own).
+        if *prop == "baseitem" || !unpriced(ent) {
+          continue;
+        }
+        let Some(gp) = table.rarity.as_ref().and_then(|r| r.price(ent)) else { continue };
+        ent.insert("value".into(), cp(gp));
+        ent.insert("hbmPrice".into(), rarity_meta(false));
+        count += 1;
+        continue;
+      };
       apply(ent, &price);
       count += 1;
     }
@@ -216,7 +288,18 @@ fn price_document(doc: &mut Value, table: &PriceTable) -> usize {
       }
       let Some(inherits) = v.get_mut("inherits").and_then(Value::as_object_mut) else { continue };
       let source = inherits.get("source").and_then(Value::as_str);
-      let Some(price) = table.lookup(&name, source, copied.as_deref()).cloned() else { continue };
+      let Some(price) = table.lookup(&name, source, copied.as_deref()).cloned() else {
+        // A generic variant with no price: its rarity's, on top of the base item.
+        if !unpriced(inherits) {
+          continue;
+        }
+        let Some(gp) = table.rarity.as_ref().and_then(|r| r.price(inherits)) else { continue };
+        inherits.insert("value".into(), cp(gp));
+        inherits.insert("valueExpression".into(), Value::from(format!("[[baseItem.value]] + {}", cp(gp))));
+        inherits.insert("hbmPrice".into(), rarity_meta(true));
+        count += 1;
+        continue;
+      };
       // A specific variant costs its base item plus the variant's price. `value`
       // stays as the generic variant's own price and the fallback for a base
       // item with no value; serde_json sorts keys, so the expression comes after it.
@@ -388,6 +471,32 @@ mod tests {
 
   fn table() -> PriceTable {
     PriceTable::from_json(&serde_json::from_str(PRICES).unwrap())
+  }
+
+  const RARITY_PRICES: &str = include_str!("../../../src/lib/engine/__tests__/fixtures/item-prices/rarity-prices.json");
+  const RARITY_INPUT: &str = include_str!("../../../src/lib/engine/__tests__/fixtures/item-prices/rarity-input.json");
+  const RARITY_EXPECTED: &str =
+    include_str!("../../../src/lib/engine/__tests__/fixtures/item-prices/rarity-expected.json");
+
+  #[test]
+  fn matches_the_shared_rarity_fixture() {
+    let table = PriceTable::from_json(&serde_json::from_str(RARITY_PRICES).unwrap());
+    let expected: Value = serde_json::from_str(RARITY_EXPECTED).unwrap();
+    let mut doc: Value = serde_json::from_str(RARITY_INPUT).unwrap();
+    let count = price_document(&mut doc, &table);
+    assert_eq!(doc, expected["doc"]);
+    assert_eq!(count as u64, expected["count"].as_u64().unwrap());
+  }
+
+  #[test]
+  fn rarity_pricing_is_off_unless_turned_on() {
+    let off = PriceTable::from_json(&json!({"prices": [], "rarity": {"enabled": false}}));
+    assert!(off.is_empty());
+    let on = PriceTable::from_json(&json!({"prices": [], "rarity": {"enabled": true}}));
+    assert!(!on.is_empty());
+    let mut doc = json!({"item": [{"name": "Charm", "rarity": "Legendary"}]});
+    assert_eq!(price_document(&mut doc, &on), 1);
+    assert_eq!(doc["item"][0]["value"], json!(20000000));
   }
 
   #[test]

@@ -67,6 +67,15 @@ export interface SpellSourceProps {
   feats?: NamedRef[];
   optionalfeatures?: NamedRef[];
   groups?: NamedRef[];
+  // What the site's loaded homebrew adds, written beside the spell's own
+  // lists by its spell pass; upstream's page shows both
+  // (Renderer.spell.getCombinedClasses, getCombinedGeneric).
+  _tmpClasses?: SpellSourceProps['classes'];
+  _tmpRaces?: NamedRef[];
+  _tmpBackgrounds?: NamedRef[];
+  _tmpFeats?: NamedRef[];
+  _tmpOptionalfeatures?: NamedRef[];
+  _tmpGroups?: NamedRef[];
 }
 
 type ClassVal =
@@ -256,7 +265,20 @@ export function spellSources(
 ): SourceLine[] {
   const found =
     lookup?.[spell.source.toLowerCase()]?.[spell.name.toLowerCase()] ?? {};
-  const own = spell.classes ?? {};
+  const both = <T>(a: T[] | undefined, b: T[] | undefined) => [
+    ...(a ?? []),
+    ...(b ?? []),
+  ];
+  const mine = spell.classes ?? {};
+  const tmp = spell._tmpClasses ?? {};
+  const own = {
+    fromClassList: both(mine.fromClassList, tmp.fromClassList),
+    fromClassListVariant: both(
+      mine.fromClassListVariant,
+      tmp.fromClassListVariant,
+    ),
+    fromSubclass: both(mine.fromSubclass, tmp.fromSubclass),
+  };
 
   const classes = merge(
     own.fromClassList,
@@ -280,7 +302,9 @@ export function spellSources(
   const lines: SourceLine[] = [
     {
       label: 'Groups',
-      refs: [...(spell.groups ?? [])].sort(byNameThenSource).map(named(null)),
+      refs: both(spell.groups, spell._tmpGroups)
+        .sort(byNameThenSource)
+        .map(named(null)),
     },
     {
       label: 'Classes',
@@ -302,21 +326,29 @@ export function spellSources(
     },
     {
       label: 'Species',
-      refs: generic(spell.races, 'race').map(named('race')),
+      refs: generic(both(spell.races, spell._tmpRaces), 'race').map(
+        named('race'),
+      ),
     },
     {
       label: 'Backgrounds',
-      refs: generic(spell.backgrounds, 'background').map(named('background')),
+      refs: generic(
+        both(spell.backgrounds, spell._tmpBackgrounds),
+        'background',
+      ).map(named('background')),
     },
     {
       label: 'Feats',
-      refs: generic(spell.feats, 'feat').map(named('feat')),
+      refs: generic(both(spell.feats, spell._tmpFeats), 'feat').map(
+        named('feat'),
+      ),
     },
     {
       label: 'Other Options/Features',
-      refs: generic(spell.optionalfeatures, 'optionalfeature').map(
-        named('optfeature'),
-      ),
+      refs: generic(
+        both(spell.optionalfeatures, spell._tmpOptionalfeatures),
+        'optionalfeature',
+      ).map(named('optfeature')),
     },
   ];
   return lines.filter((l) => l.refs.length);

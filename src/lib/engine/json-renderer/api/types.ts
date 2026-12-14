@@ -87,6 +87,8 @@ export interface TypeContext {
   /** The site's items-base tables (`data/items-base.json`), which name an
    * item's type and properties. */
   itemData?: item.ItemLookupData;
+  /** The host's blocklist, for a generic variant's base items. */
+  excluded?: item.Excluded;
   /** Its dependencies and the site files the host loaded. */
   others?: Rec[];
   /** The site files alone (`siteFiles`). */
@@ -493,6 +495,7 @@ export const TYPES: TypeDef[] = [
       const view = item.toItemView(rec as never, {
         style: ctx.style,
         lookups: item.itemLookups(ctx.itemData ?? {}, tables),
+        excluded: ctx.excluded,
       });
       return outputs(view, {
         html: item.itemToHtml,

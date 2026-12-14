@@ -38,7 +38,13 @@ const RECOVERY: Record<string, string> = {
 function recovery(use: CastSpell['use']) {
   if (use.kind !== 'limited' || use.period === 'legendary') return [];
   return use.period === 'recharge'
-    ? [{ period: 'recharge', formula: String(use.uses), type: 'recoverAll' }]
+    ? [
+        {
+          period: 'recharge',
+          formula: String(use.recharge ?? 6),
+          type: 'recoverAll',
+        },
+      ]
     : [{ period: RECOVERY[use.period], type: 'recoverAll' }];
 }
 

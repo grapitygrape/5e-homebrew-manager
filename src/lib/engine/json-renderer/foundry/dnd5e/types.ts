@@ -60,6 +60,9 @@ export interface FoundryExportContext {
   /** A spell's record by name and source, for copies (`exportForFoundry`
    * sets it from the file and the files loaded with it). */
   findSpell?: (name: string, source: string) => Entity | undefined;
+  /** An item's or base item's record by name and source, for a creature's
+   * gear when copying (`exportForFoundry` sets it like `findSpell`). */
+  findItem?: (name: string, source: string) => Entity | undefined;
   /** Whether the exported file (or a file loaded with it) has this record,
    * so a link to it points at the export's own compendium
    * (`exportForFoundry` sets it). */

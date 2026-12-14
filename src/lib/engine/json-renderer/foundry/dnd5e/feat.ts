@@ -57,6 +57,10 @@ const SUBTYPES: Record<string, string> = {
   EB: 'epicBoon',
 };
 
+/** dnd5e's subtype for each of the site's feat categories (a class's
+ * choices restrict to it). */
+export const FEAT_SUBTYPES: Readonly<Record<string, string>> = SUBTYPES;
+
 const slug = (s: string): string =>
   s
     .toLowerCase()
@@ -143,6 +147,7 @@ export function featDocument(
     ctx,
     Object.keys(does.activities).length,
     !!uses,
+    !!uses?.slot,
   );
   notes.push(...casts.notes);
   if (casts.activities.length) {

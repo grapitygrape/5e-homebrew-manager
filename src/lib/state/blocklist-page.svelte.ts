@@ -36,6 +36,7 @@ import {
   type LoadedBlocklist,
 } from '#lib/api/index.ts';
 import { refreshFoundryStatus } from '#lib/state/foundry.svelte.ts';
+import { refreshPreviewBlocklist } from '#lib/state/preview-data.svelte.ts';
 import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
 import { peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
 import { downloadBlob, formatNumber, plural } from '#lib/util.ts';
@@ -303,6 +304,8 @@ export class BlocklistPage {
     try {
       const body = await saveBlocklist(this.entries, this.envelope);
       this.listGeneration++;
+      // Previews hide what the saved rules hide.
+      void refreshPreviewBlocklist();
       const remembered = peek<LoadedBlocklist>(LIST_KEY);
       if (remembered) {
         remember(LIST_KEY, {

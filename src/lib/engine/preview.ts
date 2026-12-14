@@ -28,7 +28,7 @@ import type { EmbedResolver } from './json-renderer/core/embed.ts';
 import { fileEmbeds } from './json-renderer/embeds/index.ts';
 import { filesFinder } from './json-renderer/core/page-records.ts';
 import { resolveFluffRecords } from './json-renderer/fluff/index.ts';
-import type { ItemLookupData } from './json-renderer/item/index.ts';
+import type { Excluded, ItemLookupData } from './json-renderer/item/index.ts';
 import type { SpellStyle } from './json-renderer/spell/index.ts';
 import { subraceName } from './json-renderer/race/index.ts';
 import { HASHES } from './json-renderer/class/resolve.ts';
@@ -41,6 +41,11 @@ import {
 } from './json-renderer/api/index.ts';
 
 export type { DiscordEmbed, Edition, ItemLookupData, SpellStyle };
+export {
+  blocklistExcluded,
+  type BlocklistRule,
+} from './json-renderer/item/index.ts';
+export type { Excluded };
 
 /** Upstream's display style: 'one' (2024, its default) or 'classic'. Every
  * type the renderer knows takes the same two. */
@@ -81,6 +86,10 @@ export interface PreviewOptions {
   /** The site's item tables (data/items-base.json), which name an item's
    * type and properties. Without them an item shows their codes. */
   itemData?: ItemLookupData;
+  /** The blocklist (the site's, or the manager's content-blocklist.json
+   * through `blocklistExcluded`): a generic variant's "Base items" list
+   * leaves out what it hides. Default: nothing hidden. */
+  excluded?: Excluded;
   /** The site data files `doc` needs (json-renderer/api siteDataPaths),
    * as loaded: embeds of official records show from them, and creatures
    * copy with the site's templates. */
@@ -176,6 +185,7 @@ export function richPreview(
     siteBase = '',
     doc = {},
     itemData,
+    excluded,
     siteFiles = [],
     embed,
     fluff = true,
@@ -190,6 +200,7 @@ export function richPreview(
       style,
       edition,
       itemData,
+      excluded,
       siteFiles,
     });
     // A subrace comes out among the races.
@@ -203,7 +214,7 @@ export function richPreview(
       embed:
         embed ??
         // Site files aren't copied: they're large, and only read.
-        fileEmbeds([plain(doc), ...siteFiles], { style, itemData }),
+        fileEmbeds([plain(doc), ...siteFiles], { style, itemData, excluded }),
       fluff,
       discordFluff,
     });

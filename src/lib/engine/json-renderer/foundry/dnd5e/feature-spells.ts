@@ -39,6 +39,8 @@ const usesOf = (use: FeatureSpell['use']) =>
 /**
  * @param first        the number of activities the document already has
  * @param ownUses      whether the feature has uses its casts spend
+ * @param slot         whether each cast also takes a spell slot ("once
+ *                     using a warlock spell slot")
  */
 export function featureSpellActivities(
   ownerId: string,
@@ -46,6 +48,7 @@ export function featureSpellActivities(
   ctx: FoundryExportContext,
   first = 0,
   ownUses = false,
+  slot = false,
 ): { activities: ActivityData[]; notes: string[] } {
   const notes = [...reading.notes];
   const activities: ActivityData[] = [];
@@ -82,7 +85,7 @@ export function featureSpellActivities(
       targets,
       scaling: { allowed: false, max: '' },
       // Known or prepared spells can also be cast with a slot.
-      spellSlot: s.slots || !uses,
+      spellSlot: s.slots || !uses || slot,
     };
     if (s.level > 0) a.visibility = { level: { min: s.level, max: null } };
     activities.push(a);

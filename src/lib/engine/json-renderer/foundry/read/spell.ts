@@ -8,13 +8,20 @@
  *   costs, whether it attacks or forces a save, what it rolls and how that
  *   grows with the slot or the caster's level, and which conditions it
  *   inflicts. `readSpell` reads them once, from the spell's fields first and
- *   its printed text where the fields stop (areas, rolls, scaling). A format's
- *   writer then only maps this reading to its own shape.
+ *   its printed text where the fields stop (areas, rolls, scaling). Fields
+ *   check the text where a spell has them: `areaTags` say which printed shape
+ *   is its area, `damageInflict` types a roll the text leaves untyped,
+ *   `savingThrow` and `conditionInflict` limit which saves and conditions
+ *   count. A format's writer then only maps this reading to its own shape.
  *
  * WHAT IT DOESN'T DO
  *   Effects that change numbers ("+5 to AC", "1d4 to saving throws") aren't
- *   read: printed text says them too many ways. `notes` lists what a reader
- *   noticed but couldn't turn into data, so a writer or a report can say so.
+ *   read: printed text says them too many ways. Nor is anything only prose
+ *   says: a spell's second and later effects (a second save, a summoned
+ *   creature, a teleport, a choice among options), damage that waits for a
+ *   later turn, or which of several conditions applies when. Those belong to
+ *   the manager's LLM intake pass. `notes` lists what a reader noticed but
+ *   couldn't turn into data, so a writer or a report can say so.
  *
  * REUSE NOTES
  *   - Pure. Input is a resolved spell (no `_copy`); output is plain data.
@@ -23,9 +30,11 @@
  */
 import type { Entity } from '../entity.ts';
 import {
+  DAMAGE_TYPES,
   damageRolls,
   healingRoll,
   parseDice,
+  type DamageType,
   type Dice,
   type Roll,
 } from './dice.ts';
@@ -59,6 +68,7 @@ export type AreaShape =
   | 'sphere'
   | 'square'
   | 'wall'
+  | 'circle'
   | 'emanation';
 export type TargetType =
   | 'self'
@@ -75,10 +85,16 @@ export interface Scaling {
   mode: 'whole' | 'half';
   /** Dice added per step. */
   number: number;
+  /** A flat amount added per step instead of dice ("increases by 10 for each slot level"). */
+  formula?: string;
 }
 
 export interface SpellRoll extends Roll {
   scaling: Scaling | null;
+  /** Healing given as Temporary Hit Points. */
+  temp?: boolean;
+  /** A formula rolled instead of dice and bonus ("@mod"). */
+  formula?: string;
 }
 
 export interface SpellReading {
@@ -95,6 +111,7 @@ export interface SpellReading {
     width: number | null;
     height: number | null;
   } | null;
+  /** `count` is a number, or a formula when more targets come with a higher slot ("2 + @item.level"). */
   target: { type: TargetType | null; count: string };
   duration: {
     units: DurationUnits;
@@ -110,10 +127,14 @@ export interface SpellReading {
   materials: { text: string; consumed: boolean; costGp: number };
   attack: 'melee' | 'ranged' | null;
   saves: Ability[];
+  /** The abilities the first saving throw in the text names: the save its activity rolls. */
+  firstSave: Ability[];
   /** What a successful save still takes: half the damage, or nothing. */
   onSave: 'half' | 'none';
   /** The main damage rolls: the first sentence that rolls damage, with its "plus" rolls. */
   damage: SpellRoll[];
+  /** With an attack: the rolls of the sentence that asks for the save, when it isn't the attack's. */
+  saveDamage: SpellRoll[];
   healing: SpellRoll | null;
   /** Conditions the spell inflicts on a failed save or a hit. */
   conditions: string[];
@@ -151,8 +172,22 @@ const SHAPES = new Set<AreaShape>([
   'sphere',
   'square',
   'wall',
+  'circle',
   'emanation',
 ]);
+/** Shapes each `areaTags` code allows a printed area to have. A Sphere tag also covers an Emanation. */
+const AREA_TAGS: Record<string, AreaShape[]> = {
+  S: ['sphere', 'emanation', 'radius'],
+  H: ['sphere'],
+  C: ['cube'],
+  N: ['cone'],
+  L: ['line'],
+  Q: ['square'],
+  W: ['wall'],
+  R: ['circle', 'radius'],
+  Y: ['cylinder'],
+  E: ['emanation', 'radius'],
+};
 const NUMBERS: Record<string, number> = {
   one: 1,
   two: 2,
@@ -220,10 +255,24 @@ function readRange(spell: Raw): {
   };
 }
 
-/** "20-foot-radius Sphere", "15-foot cube", "60-foot-long, 5-foot-wide line", "a 30-foot Emanation" in the printed text. */
+/**
+ * "20-foot-radius Sphere", "15-foot cube", "60-foot-long, 5-foot-wide line", "a 30-foot Emanation", "a wall up to
+ * 60 feet long, 20 feet high, and 1 foot thick" in the printed text.
+ */
 function areaFromText(text: string): SpellReading['area'] {
   const t = untag(text);
   let m =
+    /\bwall\b[^.]*?\bup to (\d+) feet long, (\d+) feet (?:high|tall),? and (\d+) (?:foot|feet) thick/i.exec(
+      t,
+    );
+  if (m)
+    return {
+      shape: 'wall',
+      size: Number(m[1]),
+      width: Number(m[3]),
+      height: Number(m[2]),
+    };
+  m =
     /(\d+)-foot[- ]long,? (\d+)-foot[- ]wide line/i.exec(t) ??
     /line (?:that is )?(\d+) feet long and (\d+) feet wide/i.exec(t);
   if (m)
@@ -241,13 +290,20 @@ function areaFromText(text: string): SpellReading['area'] {
       width: null,
       height: Number(m[2]),
     };
+  m = /(\d+)-foot[- ](?:tall|high) cylinder with an? (\d+)-foot radius/i.exec(
+    t,
+  );
+  if (m)
+    return {
+      shape: 'cylinder',
+      size: Number(m[2]),
+      width: null,
+      height: Number(m[1]),
+    };
   m = /(\d+)-foot[- ]radius (sphere|cylinder|circle|emanation)/i.exec(t);
   if (m)
     return {
-      shape:
-        m[2].toLowerCase() === 'circle'
-          ? 'radius'
-          : (m[2].toLowerCase() as AreaShape),
+      shape: m[2].toLowerCase() as AreaShape,
       size: Number(m[1]),
       width: null,
       height: null,
@@ -391,33 +447,222 @@ function readTarget(
   // An area's template says what it covers; like the official data, the targets stay unset.
   if (reading.area) return { type: null, count: '' };
   if (reading.range.units === 'self') return { type: 'self', count: '' };
+  // The first thing the text says the spell is aimed at: "a point you choose" before "each creature there".
+  const found: { at: number; type: TargetType; count: string }[] = [];
+  const first = (rx: RegExp, type: TargetType, count = '1') => {
+    const m = rx.exec(t);
+    if (m) found.push({ at: m.index, type, count });
+  };
   const up =
     /up to (one|two|three|four|five|six|seven|eight|nine|ten|twelve|\d+) (willing )?creatures/.exec(
       t,
     );
   if (up)
-    return {
+    found.push({
+      at: up.index,
       type: up[2] ? 'willing' : 'creature',
       count: String(NUMBERS[up[1]] ?? Number(up[1])),
+    });
+  first(/\b(?:a|one) creature or (?:an |one )?object\b/, 'creatureOrObject');
+  first(/\b(?:a|one) willing creature\b/, 'willing');
+  first(
+    /\b(?:a|one) (?:\w+ )?creature\b|\bone target\b|\bthe target\b/,
+    'creature',
+  );
+  first(/\b(?:an|one|a) (?:\w+ )?object\b/, 'object');
+  first(
+    /\b(?:a )?point (?:you choose|within range|that you can see)|\bunoccupied space\b/,
+    'space',
+  );
+  found.sort((x, y) => x.at - y.at);
+  const pick = found[0];
+  if (pick && !(reading.attack && pick.type === 'space'))
+    return { type: pick.type, count: pick.count };
+  if (reading.attack) return { type: 'creature', count: '1' };
+  return { type: null, count: '' };
+}
+
+/**
+ * The damage rolls of a sentence. A roll that names no type ("{@damage 3d8} damage of the chosen type") takes
+ * the spell's `damageInflict`; "Fire damage equal to {@damage 3d6} plus your spellcasting ability modifier" is a roll
+ * with `@mod` as its bonus. Two equal rolls offered as alternatives ("3d8 Radiant damage (if …) or 3d8 Necrotic
+ * damage (if …)") are one roll of either type, as dnd5e writes a choice.
+ */
+function spellDamage(sentence: string, inflict: DamageType[]): Roll[] {
+  let rolls = damageRolls(sentence);
+  // "takes Fire damage equal to {@damage 3d6} plus your spellcasting ability modifier"
+  if (!rolls.length)
+    for (const m of sentence.matchAll(
+      new RegExp(
+        String.raw`\b((?:(?:${DAMAGE_TYPES.join('|')})(?:,\s*|,?\s+or\s+)?)+)\s+damage equal to \{@damage ([^}|]+)[^}]*\}(\s*(?:\+|plus)\s*your spellcasting ability modifier)?`,
+        'gi',
+      ),
+    )) {
+      const dice = parseDice(m[2]);
+      const types = [
+        ...m[1].toLowerCase().matchAll(new RegExp(DAMAGE_TYPES.join('|'), 'g')),
+      ].map((t) => t[0] as DamageType);
+      if (dice)
+        rolls.push({
+          ...dice,
+          bonus: m[3] ? '@mod' : dice.bonus,
+          kind: 'damage',
+          types: [...new Set(types)],
+        });
+    }
+  if (!rolls.length && inflict.length)
+    for (const m of sentence.matchAll(
+      /\{@damage ([^}|]+)[^}]*\}\s+damage\b(?! (?:equal|to))/gi,
+    )) {
+      const dice = parseDice(m[1]);
+      if (dice) rolls.push({ ...dice, kind: 'damage', types: [...inflict] });
+    }
+  // Between two equal dice tags, an "or" and no "and"/"plus" makes them one roll.
+  const tags = [...sentence.matchAll(/\{@(?:damage|dice) ([^}|]+)[^}]*\}/g)];
+  if (tags.length === rolls.length)
+    rolls = rolls.reduce<Roll[]>((out, r, i) => {
+      const prev = out[out.length - 1];
+      const between =
+        i > 0
+          ? sentence.slice(
+              tags[i - 1].index + tags[i - 1][0].length,
+              tags[i].index,
+            )
+          : '';
+      if (
+        prev &&
+        prev.number === r.number &&
+        prev.die === r.die &&
+        prev.bonus === r.bonus &&
+        /\bor\b/i.test(between) &&
+        !/\b(?:and|plus)\b/i.test(between)
+      )
+        prev.types = [...new Set([...prev.types, ...r.types])];
+      else out.push({ ...r, types: [...r.types] });
+      return out;
+    }, []);
+  return rolls;
+}
+
+const DICE_TEXT = String.raw`(\d+d\d+(?:\s*[+-]\s*\d+)?)`;
+const PLUS_MOD = String.raw`(?:\s*(?:\+|plus)\s*your spellcasting ability modifier)?`;
+
+/**
+ * Healing in a sentence: a roll ("regains … {@dice 2d8} plus your spellcasting ability modifier"), a flat amount
+ * ("regains 70 Hit Points", "restoring 70 Hit Points", "current Hit Points increase by 5"), or Temporary Hit Points
+ * ("gain {@dice 2d4 + 4} Temporary Hit Points", "Temporary Hit Points equal to your spellcasting ability modifier").
+ */
+function spellHealing(
+  sentence: string,
+): (Roll & { temp?: boolean; formula?: string }) | null {
+  // A superscript note ("Temporary Hit Points{@sup '24}") isn't part of the phrase.
+  const t = untag(sentence.replace(/\{@sup (?:[^{}]|\{[^{}]*\})*\}/g, ''));
+  const roll = healingRoll(sentence);
+  if (roll) {
+    if (
+      new RegExp(
+        String.raw`\d+d\d+\s*(?:\+|plus)\s*your spellcasting ability modifier`,
+        'i',
+      ).test(t)
+    )
+      roll.bonus = '@mod';
+    return roll;
+  }
+  const flat = (n: string): Roll => ({
+    number: 0,
+    die: 0,
+    bonus: n,
+    kind: 'healing',
+    types: [],
+  });
+  let m =
+    /\bregains?\s+(\d+)\s+hit points?\b/i.exec(t) ??
+    /\brestor(?:es|ing)\s+(?:up to\s+)?(\d+)\s+hit points?\b/i.exec(t) ??
+    /\bcurrent hit points (?:each )?increases? by (\d+)\b/i.exec(t);
+  if (m) return flat(m[1]);
+  m =
+    new RegExp(
+      String.raw`\bgains?\s+${DICE_TEXT}${PLUS_MOD}\s+temporary hit points`,
+      'i',
+    ).exec(t) ??
+    new RegExp(
+      String.raw`\btemporary hit points equal to ${DICE_TEXT}${PLUS_MOD}`,
+      'i',
+    ).exec(t);
+  if (m) {
+    const dice = parseDice(m[1]);
+    if (!dice) return null;
+    const mod = /spellcasting ability modifier/i.test(m[0]);
+    return {
+      ...dice,
+      bonus: mod ? '@mod' : dice.bonus,
+      kind: 'healing',
+      types: [],
+      temp: true,
     };
-  if (/\b(?:a|one) creature or (?:an |one )?object\b/.test(t))
-    return { type: 'creatureOrObject', count: '1' };
-  if (/\b(?:a|one) willing creature\b/.test(t))
-    return { type: 'willing', count: '1' };
+  }
+  m = /\bgains?\s+(\d+)\s+temporary hit points\b/i.exec(t);
+  if (m) return { ...flat(m[1]), temp: true };
   if (
-    /\b(?:a|one) (?:\w+ )?creature\b|\bone target\b|\bthe target\b/.test(t) ||
-    reading.attack
-  )
-    return { type: 'creature', count: '1' };
-  if (/\b(?:an|one|a) (?:\w+ )?object\b/.test(t))
-    return { type: 'object', count: '1' };
-  if (
-    /\b(?:a )?point (?:you choose|within range|that you can see)|\bunoccupied space\b/.test(
+    /\btemporary hit points equal to your spellcasting ability modifier\b/i.test(
       t,
     )
   )
-    return { type: 'space', count: '1' };
-  return { type: null, count: '' };
+    return { ...flat(''), temp: true, formula: '@mod' };
+  return null;
+}
+
+/** A flat amount added per slot level: "The healing increases by 10 for each spell slot level above 6", "gain 5 additional Temporary Hit Points for each …". */
+function flatScaling(higher: string[]): string | null {
+  for (const s of higher.map(untag)) {
+    const m =
+      /\bincreases? by (\d+) for each (?:spell )?slot level\b/i.exec(s) ??
+      /\b(\d+) additional (?:temporary )?hit points for each (?:spell )?slot level\b/i.exec(
+        s,
+      );
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/**
+ * More targets with a higher slot: "target one additional creature for each slot level above 2" makes the count
+ * a formula on the slot's level ("@item.level - 1" for one target at level 2), as dnd5e writes it.
+ */
+function targetCount(count: string, level: number, higher: string[]): string {
+  const n = Number(count);
+  if (!count || !Number.isInteger(n) || level < 1) return count;
+  // The level it counts from is the one the text names ("above 2nd"), else the spell's.
+  const more = higher
+    .map(untag)
+    .map((s) =>
+      /\b(?:target|affect)s? (?:one|an) additional (?:\w+ )?(?:creature|target)\b[^.]*\bfor each (?:spell )?slot level(?: above (\d+))?/i.exec(
+        s,
+      ),
+    )
+    .find(Boolean);
+  if (!more) return count;
+  const d = n - (more[1] ? Number(more[1]) : level);
+  return d === 0
+    ? '@item.level'
+    : d < 0
+      ? `@item.level - ${-d}`
+      : `${d} + @item.level`;
+}
+
+/** The abilities named by the first sentence that asks for one of the spell's saves ("makes a Dexterity saving throw"). */
+function firstSave(sentences: string[], saves: Ability[]): Ability[] {
+  for (const s of sentences) {
+    const named = [
+      ...untag(s).matchAll(
+        /\b(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) saving throw/gi,
+      ),
+    ]
+      .map((m) => ABILITIES[m[1].toLowerCase()])
+      .filter((a) => saves.includes(a));
+    if (named.length) return [...new Set(named)];
+  }
+  return saves;
 }
 
 export function readSpell(entity: Entity): SpellReading {
@@ -429,16 +674,21 @@ export function readSpell(entity: Entity): SpellReading {
   const level = typeof spell.level === 'number' ? spell.level : 0;
   const { range, area: shapedArea } = readRange(spell);
   // A size in the text is an area when the spell fills it ("each creature in a 20-foot-radius Sphere"), not when
-  // something else has that size ("Bright Light in a 20-foot radius", "a Large or smaller creature").
-  const areaSentence = text
-    .flatMap(sentences)
-    .find(
-      (s) =>
-        areaFromText(s) &&
-        !/\blight (?:in|out to) an? \d+-foot|no larger than|or smaller\b|feet of you\b/i.test(
-          untag(s),
-        ),
-    );
+  // something else has that size ("Bright Light in a 20-foot radius", "a Large or smaller creature"). Where the
+  // spell's `areaTags` name shapes, they say which it has: a printed size of another shape isn't its area, and a
+  // tagged one counts even as a limit ("an area no larger than a 20-foot Cube").
+  const tags = arr(spell.areaTags).map(String);
+  // Tags that name no shape (only "ST" or "MT") don't say there's no area.
+  const shapes = tags.flatMap((t) => AREA_TAGS[t] ?? []);
+  const tagged = shapes.length ? new Set(shapes) : null;
+  const areaSentence = text.flatMap(sentences).find((s) => {
+    const a = areaFromText(s);
+    if (!a) return false;
+    const t = untag(s);
+    if (/\blight (?:in|out to) an? \d+-foot/i.test(t)) return false;
+    if (tagged) return tagged.has(a.shape);
+    return !/no larger than|or smaller\b|feet of you\b/i.test(t);
+  });
   const area = shapedArea ?? (areaSentence ? areaFromText(areaSentence) : null);
   const attackTag = arr(spell.spellAttack).map(String)[0];
   const attack =
@@ -450,38 +700,59 @@ export function readSpell(entity: Entity): SpellReading {
         .filter(Boolean),
     ),
   ];
+  const inflict = arr(spell.damageInflict)
+    .map((t) => String(t).toLowerCase())
+    .filter((t): t is DamageType =>
+      (DAMAGE_TYPES as readonly string[]).includes(t),
+    );
   const notes: string[] = [];
 
   const slot = slotScaling(higherText);
   const cantrip = cantripScaling(spell);
   const all = text.flatMap(sentences);
-  const damageSentence = all.find((s) => damageRolls(s).length);
+  const rolled = all.filter((s) => spellDamage(s, inflict).length);
+  const damageSentence = rolled[0];
+  const scaled = (r: Roll) => withScaling(r, level, slot, cantrip);
   const damage = damageSentence
-    ? damageRolls(damageSentence).map((r) =>
-        withScaling(r, level, slot, cantrip),
-      )
+    ? spellDamage(damageSentence, inflict).map(scaled)
     : [];
-  const heal = all.map(healingRoll).find(Boolean) ?? null;
-  const healing = heal ? withScaling(heal, level, slot, cantrip) : null;
-  if (all.filter((s) => damageRolls(s).length).length > 1)
+  const saveSentence = rolled.find(
+    (s) => s !== damageSentence && /saving throw|\bsave\b/i.test(s),
+  );
+  const saveDamage =
+    attack && saves.length && saveSentence
+      ? spellDamage(saveSentence, inflict).map(scaled)
+      : [];
+  const heal = all.map(spellHealing).find(Boolean) ?? null;
+  let healing: SpellRoll | null = heal ? scaled(heal) : null;
+  if (healing && !healing.scaling && level > 0) {
+    const per = flatScaling(higherText);
+    if (per)
+      healing = {
+        ...healing,
+        scaling: { mode: 'whole', number: 0, formula: per },
+      };
+  }
+  if (rolled.length > (saveDamage.length ? 2 : 1))
     notes.push(
       'rolls more damage than its first damage sentence; only that one is an activity',
     );
-  if (higherText.length && level > 0 && !slot.length)
+  if (higherText.length && level > 0 && !slot.length && !healing?.scaling)
     notes.push('its higher-level text changes something other than its dice');
 
   // A condition the spell imposes: "… or have the {@condition Paralyzed} condition", "is {@condition blinded}",
-  // in a sentence about a failed save or a hit. A condition the text only mentions ("can't be charmed",
-  // "ends the Frightened condition") isn't one.
+  // in a sentence about a failed save or a hit, or one its `conditionInflict` lists. A condition the text only
+  // mentions ("can't be charmed", "ends the Frightened condition", "if it has the Invisible condition") isn't one;
+  // where `conditionInflict` is given, only what it lists counts.
+  const listed = spell.conditionInflict
+    ? new Set(arr(spell.conditionInflict).map((c) => String(c).toLowerCase()))
+    : null;
   const conditions = [
     ...new Set(
       all
         .filter(
           (s) =>
-            (saves.length ||
-              attack ||
-              /saving throw|failed save|fails|on a hit|hit by/i.test(s)) &&
-            !/\b(?:ends?|ending|removes?|suppress(?:es)?)\s+(?:the|a|any|one|its|that|each)\b[^.]*\bcondition|\b(?:immune|immunity|can't be|cannot be|advantage)\b/i.test(
+            !/\b(?:ends?|ending|removes?|suppress(?:es)?)\s+(?:the|a|any|one|its|that|each)\b[^.]*\bcondition|\b(?:immune|immunity|can't be|cannot be|can't become|advantage)\b/i.test(
               untag(s),
             ),
         )
@@ -490,12 +761,27 @@ export function readSpell(entity: Entity): SpellReading {
             ...s.matchAll(
               /\b(?:has|have|is|be|becomes|become|falls|fall|knocked)\s+(?:the\s+)?\{@condition ([^}|]+)[^}]*\}/gi,
             ),
-          ].map((m) => m[1].trim().toLowerCase()),
+          ]
+            .filter(
+              (m) =>
+                !/\b(?:if|while|unless|whether|when)\s+(?:it|they|you|the \w+|a \w+)\s+$/i.test(
+                  untag(s.slice(0, m.index)),
+                ),
+            )
+            .map((m) => m[1].trim().toLowerCase())
+            .filter((c) =>
+              listed
+                ? listed.has(c)
+                : saves.length ||
+                  attack ||
+                  /saving throw|failed save|fails|on a hit|hit by/i.test(s),
+            ),
         ),
     ),
   ];
 
   const reading = { range, area, attack } as const;
+  const target = readTarget(text, reading);
   return {
     name: String(spell.name ?? ''),
     source: String(spell.source ?? ''),
@@ -505,11 +791,15 @@ export function readSpell(entity: Entity): SpellReading {
     activation: readActivation(spell),
     range,
     area,
-    target: readTarget(text, reading),
+    target: {
+      ...target,
+      count: targetCount(target.count, level, higherText),
+    },
     duration: readDuration(spell),
     ...readComponents(spell),
     attack,
     saves,
+    firstSave: firstSave(all, saves),
     onSave: all.some((s) =>
       /half (?:as much|the|that|of the)? ?damage|half damage|half as much/i.test(
         s,
@@ -518,6 +808,7 @@ export function readSpell(entity: Entity): SpellReading {
       ? 'half'
       : 'none',
     damage,
+    saveDamage,
     healing,
     conditions,
     entries,

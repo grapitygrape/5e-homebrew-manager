@@ -10,6 +10,10 @@
  * the renderer's layered sheets; inherited text and colors still come
  * through.
  */
+import {
+  SITE_INDEX_PATHS,
+  siteDataPaths,
+} from '../engine/json-renderer/api/index.ts';
 import { richPreview, type ItemLookupData } from '../engine/preview.ts';
 import hostCss from './card.css?inline';
 
@@ -53,6 +57,35 @@ interface SiteRenderer {
 // properties of globalThis, so they're read by name.
 declare const ListPage: SiteListPageClass | undefined;
 declare const Renderer: SiteRenderer | undefined;
+interface SiteBrewUtil {
+  pGetBrewProcessed(): Promise<Rec | null | undefined>;
+}
+declare const BrewUtil2: SiteBrewUtil | undefined;
+declare const PrereleaseUtil: SiteBrewUtil | undefined;
+declare const Parser:
+  | {
+      sourceJsonToFull(source: string): string;
+      sourceJsonToAbv(source: string): string;
+    }
+  | undefined;
+declare const ExcludeUtil:
+  | {
+      isInitialised: boolean;
+      isExcluded(
+        hash: string,
+        category: string,
+        source: string,
+        opts: { isNoCount: boolean },
+      ): boolean;
+    }
+  | undefined;
+
+/** The site's blocklist, as its own lists apply it; not counted, as the
+ * site counts only what its lists hide. */
+const siteExcluded = (hash: string, category: string, source: string) =>
+  typeof ExcludeUtil !== 'undefined' &&
+  !!ExcludeUtil?.isInitialised &&
+  ExcludeUtil.isExcluded(hash, category, source, { isNoCount: true });
 
 /** A fixed string, so the site remembers it as the preferred tab. Inline
  * SVG sparkles: not every site page loads an icon font. */
@@ -78,12 +111,65 @@ const css = [
   hostCss,
 ].join('\n');
 
-// Items name their type and properties from the site's items-base tables.
-let itemData: Promise<ItemLookupData | undefined> | null = null;
+// What the site has loaded besides the record: its data files, read as
+// needed, and the prerelease and homebrew it has in, which fill in item
+// codes, legendary groups, copies and embeds as the site's own do.
+const dataFiles = new Map<string, Promise<Rec | null>>();
+const dataFile = (path: string) => {
+  let got = dataFiles.get(path);
+  if (!got) {
+    got = fetch(new URL(`data/${path}`, document.baseURI))
+      .then((res) => (res.ok ? (res.json() as Promise<Rec>) : null))
+      .catch(() => null);
+    dataFiles.set(path, got);
+  }
+  return got;
+};
+
+const brewOf = (util: SiteBrewUtil | undefined) =>
+  util?.pGetBrewProcessed().catch(() => null) ?? Promise.resolve(null);
+let loaded: Promise<Rec[]> | null = null;
+// Prerelease before homebrew, as the site adds them.
+const loadedBrew = () =>
+  (loaded ??= Promise.all([
+    brewOf(typeof PrereleaseUtil === 'undefined' ? undefined : PrereleaseUtil),
+    brewOf(typeof BrewUtil2 === 'undefined' ? undefined : BrewUtil2),
+  ]).then((all) => all.filter((b): b is Rec => !!b)));
+
+let indexes: Promise<Record<string, Rec | null>> | null = null;
+const loadIndexes = () =>
+  (indexes ??= Promise.all(
+    SITE_INDEX_PATHS.map(async (p) => [p, await dataFile(p)] as const),
+  ).then(Object.fromEntries));
+
+/** The site's data files the record needs, then the loaded brew. */
+async function siteFilesFor(prop: string, ent: Rec): Promise<Rec[]> {
+  const index = await loadIndexes();
+  const paths = siteDataPaths({ [prop]: [ent] }, (p) => index[p]);
+  const files = await Promise.all(paths.map(dataFile));
+  return [...files.filter((f): f is Rec => !!f), ...(await loadedBrew())];
+}
+
+// Items name their type and properties from the site's items-base.json and
+// the loaded brew (siteFiles only reach embedded items).
+const ITEM_TABLES = [
+  'itemProperty',
+  'itemType',
+  'itemMastery',
+  'itemTypeAdditionalEntries',
+] as const;
+let itemData: Promise<ItemLookupData> | null = null;
 const loadItemData = () =>
-  (itemData ??= fetch(new URL('data/items-base.json', document.baseURI))
-    .then((res) => res.json() as Promise<ItemLookupData>)
-    .catch(() => undefined));
+  (itemData ??= Promise.all([dataFile('items-base.json'), loadedBrew()]).then(
+    ([base, brews]) => {
+      const tables: Record<string, unknown[]> = {};
+      for (const key of ITEM_TABLES)
+        tables[key] = [base, ...brews].flatMap(
+          (d) => (d?.[key] as unknown[] | undefined) ?? [],
+        );
+      return tables as ItemLookupData;
+    },
+  ));
 
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
@@ -92,6 +178,74 @@ const ESCAPES: Record<string, string> = {
   '"': '&quot;',
 };
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (ch) => ESCAPES[ch]);
+
+// The loaded brew's lookups the renderer reads from a file's _meta (an
+// option's type names, feat categories, …), merged as the site merges them.
+const META_LOOKUPS = [
+  'featCategories',
+  'optionalFeatureTypes',
+  'vehicleUpgradeTypes',
+  'currencyConversions',
+];
+let brewMeta: Promise<Rec> | null = null;
+const loadBrewMeta = () =>
+  (brewMeta ??= loadedBrew().then((brews) => {
+    const out: Record<string, Rec> = {};
+    for (const b of brews)
+      for (const key of META_LOOKUPS) {
+        const val = (b._meta as Rec | undefined)?.[key];
+        if (val && typeof val === 'object')
+          Object.assign((out[key] ??= {}), val);
+      }
+    return out;
+  }));
+
+/** A file around the record: the loaded brew's lookups, and its source
+ * named as the site does, so a homebrew source prints in full ("Call from
+ * the Deep") rather than as its id. The renderer only knows official
+ * sources itself. */
+async function fileFor(ent: Rec): Promise<Rec> {
+  const meta: Rec = { ...(await loadBrewMeta()) };
+  const source = typeof ent.source === 'string' ? ent.source : '';
+  const full =
+    source && typeof Parser !== 'undefined' && Parser
+      ? Parser.sourceJsonToFull(source)
+      : '';
+  if (full && full !== source)
+    meta.sources = [
+      { json: source, full, abbreviation: Parser!.sourceJsonToAbv(source) },
+    ];
+  return { _meta: meta };
+}
+
+/** The renderer's card for a record from the site's lists, or null when it
+ * has none. Exported so a page's records can be checked against the site's
+ * own cards in bulk. */
+export async function cardHtml(
+  ent: Rec,
+  styleHint: string | undefined,
+): Promise<string | null> {
+  const prop = String(ent.__prop ?? '');
+  const [data, siteFiles, doc] = await Promise.all([
+    loadItemData(),
+    siteFilesFor(prop, ent),
+    fileFor(ent),
+  ]);
+  try {
+    return (
+      richPreview(prop, ent, {
+        style: styleHint === 'classic' ? 'classic' : 'one',
+        itemData: data,
+        excluded: siteExcluded,
+        siteFiles,
+        doc,
+      })?.html ?? null
+    );
+  } catch (err) {
+    console.error('JSON renderer card:', err);
+    return null;
+  }
+}
 
 /** The tab's content: one row of the site's card table, holding ours. */
 function cardRow(ent: Rec, styleHint: string | undefined): Element {
@@ -105,17 +259,7 @@ function cardRow(ent: Rec, styleHint: string | undefined): Element {
 
   const prop = String(ent.__prop ?? '');
   void (async () => {
-    const data = /item/i.test(prop) ? await loadItemData() : undefined;
-    let html: string | null = null;
-    try {
-      html =
-        richPreview(prop, ent, {
-          style: styleHint === 'classic' ? 'classic' : 'one',
-          itemData: data,
-        })?.html ?? null;
-    } catch (err) {
-      console.error('JSON renderer card:', err);
-    }
+    const html = await cardHtml(ent, styleHint);
     shadow.innerHTML = `<style>${css}</style>
       ${html ?? `<p class="json-renderer-card-missing">No JSON renderer card for ${escapeHtml(prop || 'this entry')}.</p>`}`;
   })();
@@ -146,11 +290,15 @@ function install() {
     const shown = active;
     if (!shown || args.pgContent !== shown.page._pgContent)
       return bind.call(this, args);
+    // Replaces what's there, as the site's own tabs do: an entry with fluff
+    // binds its tabs twice, opening the remembered tab each time.
     const tab = new utils.TabButton({
       label: TAB_LABEL,
       isVisible: true,
       fnPopulate: () =>
-        args.pgContent.append(cardRow(shown.ent, shown.page._styleHint)),
+        args.pgContent.replaceChildren(
+          cardRow(shown.ent, shown.page._styleHint),
+        ),
     });
     return bind.call(this, {
       ...args,

@@ -1,0 +1,101 @@
+{
+  "count": 5,
+  "doc": {
+    "_meta": {
+      "sources": []
+    },
+    "item": [
+      {
+        "name": "Ring of Testing",
+        "source": "Brew",
+        "rarity": "rare",
+        "value": 500000,
+        "hbmPrice": {
+          "rarity": true
+        }
+      },
+      {
+        "name": "Draught of Testing",
+        "source": "Brew",
+        "type": "P|Brew",
+        "rarity": "uncommon",
+        "value": 20000,
+        "hbmPrice": {
+          "rarity": true
+        }
+      },
+      {
+        "name": "Scroll of Testing",
+        "source": "Brew",
+        "type": "SC",
+        "rarity": "Very Rare",
+        "value": 2000000,
+        "hbmPrice": {
+          "rarity": true
+        }
+      },
+      {
+        "name": "Priced Charm",
+        "source": "Brew",
+        "rarity": "rare",
+        "value": 12345
+      },
+      {
+        "name": "Listed Charm",
+        "source": "Brew",
+        "rarity": "rare",
+        "value": 700,
+        "hbmPrice": {}
+      },
+      {
+        "name": "Plain Stick",
+        "source": "Brew",
+        "rarity": "none"
+      },
+      {
+        "name": "Odd Relic",
+        "source": "Brew",
+        "rarity": "artifact"
+      },
+      {
+        "name": "Copied Charm",
+        "source": "Brew",
+        "rarity": "rare",
+        "_copy": {
+          "name": "Ring of Testing",
+          "source": "Brew"
+        }
+      }
+    ],
+    "baseitem": [
+      {
+        "name": "Test Blade",
+        "source": "Brew",
+        "rarity": "common"
+      }
+    ],
+    "magicvariant": [
+      {
+        "name": "+1 Testing Weapon",
+        "inherits": {
+          "source": "Brew",
+          "rarity": "uncommon",
+          "value": 40000,
+          "valueExpression": "[[baseItem.value]] + 40000",
+          "hbmPrice": {
+            "rarity": true,
+            "plusBase": true
+          }
+        }
+      },
+      {
+        "name": "+2 Testing Weapon",
+        "inherits": {
+          "source": "Brew",
+          "rarity": "rare",
+          "valueExpression": "[[baseItem.value]] + 100"
+        }
+      }
+    ]
+  }
+}

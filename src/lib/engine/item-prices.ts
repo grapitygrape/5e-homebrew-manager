@@ -22,6 +22,12 @@
  *     stops a second pass recording the last price as the original.
  *   - Older files gave `source` as one string, or left it out for any source.
  *     Both still load: a string is split on commas, and none means `["*"]`.
+ *   - Rarity pricing (the file's `rarity`, off unless turned on): a magic
+ *     item with no price of its own and no row is priced by its rarity, a
+ *     consumable (a potion, a scroll) at a share of that, and marked
+ *     `hbmPrice.rarity`. A generic magic variant's rarity price is added to
+ *     its base item's, like a row's. dnd5e has no such setting, so this is
+ *     the one place it's decided, for the site and the Foundry export.
  *   - A brew entry that `_copy`s an item of the same name is that item
  *     reprinted or replaced (content replacement swaps official items for
  *     such copies), so a row for the copied source prices it too. Brew magic
@@ -39,6 +45,31 @@ export interface ItemPrice {
   min?: number;
   max?: number;
 }
+
+/** Pricing by rarity for magic items with no price. */
+export interface RarityPricing {
+  enabled: boolean;
+  /** Gold pieces by rarity, lower case ("very rare"). */
+  gp: Record<string, number>;
+  /** A consumable's share of its rarity's price: 0.5 is half. */
+  consumable: number;
+}
+
+/** The 2024 rules' table, half for a consumable. Off until the DM turns it on. */
+export const DEFAULT_RARITY_PRICING: RarityPricing = {
+  enabled: false,
+  gp: {
+    common: 100,
+    uncommon: 400,
+    rare: 4000,
+    'very rare': 40000,
+    legendary: 200000,
+  },
+  consumable: 0.5,
+};
+
+/** Item type codes that are used up: a potion, a scroll. */
+const CONSUMABLE_TYPES = new Set(['P', 'SC']);
 
 /** Arrays in a data or brew file whose entries carry a price. */
 const PRICED_PROPS = ['item', 'baseitem', 'itemGroup'] as const;
@@ -126,11 +157,52 @@ export function parsePriceFile(json: unknown): ItemPrice[] {
     .filter((r): r is ItemPrice => typeof r !== 'string');
 }
 
+/** The file's rarity pricing, filled out from the defaults; the defaults when it has none. */
+export function parseRarityPricing(json: unknown): RarityPricing {
+  const raw =
+    json && typeof json === 'object' && !Array.isArray(json)
+      ? (json as { rarity?: unknown }).rarity
+      : undefined;
+  const gp: Record<string, number> = { ...DEFAULT_RARITY_PRICING.gp };
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_RARITY_PRICING, gp };
+  const r = raw as Record<string, unknown>;
+  for (const [k, v] of Object.entries((r.gp ?? {}) as Record<string, unknown>)) {
+    const n = toNumber(v);
+    if (n !== undefined && n >= 0) gp[k.trim().toLowerCase()] = n;
+  }
+  const share = toNumber(r.consumable);
+  return {
+    enabled: r.enabled === true,
+    gp,
+    consumable: share !== undefined && share >= 0 ? share : DEFAULT_RARITY_PRICING.consumable,
+  };
+}
+
+/** An item's price by its rarity in gp, or null (pricing off, or a rarity the table lacks). */
+export function rarityPrice(
+  ent: Record<string, unknown>,
+  rarity: RarityPricing | undefined,
+): number | null {
+  if (!rarity?.enabled || typeof ent.rarity !== 'string') return null;
+  const gp = rarity.gp[ent.rarity.trim().toLowerCase()];
+  if (gp === undefined) return null;
+  const type = String(ent.type ?? '').split('|')[0].trim().toUpperCase();
+  return CONSUMABLE_TYPES.has(type) ? gp * rarity.consumable : gp;
+}
+
+/** Whether a record states no price of its own (a copy takes its base's). */
+const unpriced = (ent: Record<string, unknown>): boolean =>
+  ent.value == null &&
+  ent.valueExpression == null &&
+  ent.valueMult == null &&
+  !ent._copy &&
+  !ent.hbmPrice;
+
 /** The file text. Each `source` stays on one line so a row reads at a glance. */
-export function stringifyPriceFile(rows: ItemPrice[]): string {
+export function stringifyPriceFile(rows: ItemPrice[], rarity?: RarityPricing): string {
   const marked = rows.map((r, i) => ({ ...r, source: `\u0000${i}` }));
   return (
-    JSON.stringify({ prices: marked }, null, 2).replace(/"\\u0000(\d+)"/g, (_, i: string) =>
+    JSON.stringify({ prices: marked, ...(rarity ? { rarity } : {}) }, null, 2).replace(/"\\u0000(\d+)"/g, (_, i: string) =>
       JSON.stringify(rows[Number(i)].source).replace(/","/g, '", "'),
     ) + '\n'
   );
@@ -338,9 +410,17 @@ function priceVariantCopy(copy: Copy, price: ItemPrice): void {
   mod['inherits.valueMult'] = 'remove';
 }
 
-/** Price every matching item in a data or brew file in place. Returns how many changed. */
-export function priceDocument(doc: Record<string, unknown>, rows: ItemPrice[]): number {
-  if (!rows.length) return 0;
+/**
+ * Price every matching item in a data or brew file in place, then (when
+ * `rarity` is on) every magic item still without a price by its rarity.
+ * Returns how many changed.
+ */
+export function priceDocument(
+  doc: Record<string, unknown>,
+  rows: ItemPrice[],
+  rarity?: RarityPricing,
+): number {
+  if (!rows.length && !rarity?.enabled) return 0;
   const lookup = buildPriceLookup(rows);
   let count = 0;
   for (const prop of PRICED_PROPS) {
@@ -349,8 +429,16 @@ export function priceDocument(doc: Record<string, unknown>, rows: ItemPrice[]): 
     for (const ent of list) {
       if (!ent || typeof ent !== 'object' || typeof ent.name !== 'string') continue;
       const price = lookup(ent.name, str(ent.source), str(sameNameCopy(ent)?.source));
-      if (!price) continue;
-      applyPrice(ent, price);
+      if (price) {
+        applyPrice(ent, price);
+        count++;
+        continue;
+      }
+      // A base item's price is its own; only magic items go by rarity.
+      const gp = prop !== 'baseitem' && unpriced(ent) ? rarityPrice(ent, rarity) : null;
+      if (gp === null) continue;
+      ent.value = cp(gp);
+      ent.hbmPrice = { rarity: true };
       count++;
     }
   }
@@ -369,7 +457,16 @@ export function priceDocument(doc: Record<string, unknown>, rows: ItemPrice[]): 
         continue;
       }
       const price = lookup(v.name, str(inherits.source), str(copy?.source));
-      if (!price) continue;
+      if (!price) {
+        // A generic variant with no price: its rarity's, on top of the base item.
+        const gp = unpriced(inherits) ? rarityPrice(inherits, rarity) : null;
+        if (gp === null) continue;
+        inherits.value = cp(gp);
+        inherits.valueExpression = `[[baseItem.value]] + ${cp(gp)}`;
+        inherits.hbmPrice = { rarity: true, plusBase: true };
+        count++;
+        continue;
+      }
       // A specific variant (+1 Plate) costs its base item plus the variant's
       // price. `value` stays as the generic variant's own price and the
       // fallback when a base item has no value; the expression, set after it,

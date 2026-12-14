@@ -60,7 +60,7 @@ describe('planWrite', () => {
 });
 
 describe('compendiumEntries', () => {
-  it("lists the spells and gear in the world's Item compendia", () => {
+  it("lists the spells, gear and feats in the world's Item compendia, marking a container's copy", () => {
     expect(
       compendiumEntries([
         {
@@ -73,7 +73,13 @@ describe('compendiumEntries', () => {
               type: 'spell',
               system: { source: { rules: '2024' }, level: 3 },
             },
-            { _id: 'bbbbbbbbbbbbbbbb', name: 'Alert', type: 'feat' },
+            { _id: 'bbbbbbbbbbbbbbbb', name: 'Second Wind', type: 'feat' },
+            {
+              _id: 'eeeeeeeeeeeeeeee',
+              name: 'Alert',
+              type: 'feat',
+              system: { type: { value: 'feat' } },
+            },
           ],
         },
         {
@@ -85,6 +91,12 @@ describe('compendiumEntries', () => {
               uuid: 'Compendium.world.gear.Item.cccccccccccccccc',
               name: 'Rope',
               type: 'loot',
+            },
+            {
+              _id: 'ffffffffffffffff',
+              name: 'Rope',
+              type: 'loot',
+              system: { container: 'gggggggggggggggg' },
             },
           ],
         },
@@ -99,10 +111,23 @@ describe('compendiumEntries', () => {
         packageType: 'system',
       },
       {
+        uuid: 'Compendium.dnd5e.spells24.Item.eeeeeeeeeeeeeeee',
+        name: 'Alert',
+        type: 'feat',
+        packageType: 'system',
+      },
+      {
         uuid: 'Compendium.world.gear.Item.cccccccccccccccc',
         name: 'Rope',
         type: 'loot',
         packageType: 'world',
+      },
+      {
+        uuid: 'Compendium.world.gear.Item.ffffffffffffffff',
+        name: 'Rope',
+        type: 'loot',
+        packageType: 'world',
+        contained: true,
       },
     ]);
   });
@@ -154,7 +179,9 @@ describe('linkedItem', () => {
     expect(out.system.description.value).toBe('<p>The stat block.</p>');
     expect(out.system.activities).toEqual({ a: { type: 'attack' } });
     expect(out.system.quantity).toBe(2);
-    expect(out._stats).toEqual({ compendiumSource: 'Compendium.x.Item.cutlass' });
+    expect(out._stats).toEqual({
+      compendiumSource: 'Compendium.x.Item.cutlass',
+    });
     expect(out.flags['foundry-homebrew-bridge']).toEqual({
       exporter: 'monster@1',
     });

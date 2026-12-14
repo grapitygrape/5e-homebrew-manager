@@ -18,6 +18,25 @@
 
 type Raw = Record<string, unknown>;
 const o = (v: unknown): Raw => (v && typeof v === 'object' ? (v as Raw) : {});
+
+/** A container's capacity in dnd5e 6's shape (`weight`, `volume`,
+ * `count`) or the older one (`type` and `value`), as "weight:30". */
+const capacityOf = (v: unknown): string => {
+  const c = o(v);
+  if (c.type)
+    return c.value == null
+      ? ''
+      : `${c.type === 'items' ? 'count' : String(c.type)}:${String(c.value)}`;
+  const weight = o(c.weight).value;
+  const volume = o(c.volume).value;
+  return [
+    weight != null ? `weight:${String(weight)}` : '',
+    volume != null ? `volume:${String(volume)}` : '',
+    c.count != null ? `count:${String(c.count)}` : '',
+  ]
+    .filter(Boolean)
+    .join(',');
+};
 const norm = (v: unknown): string =>
   v == null || v === '' ? '' : String(v).toLowerCase();
 const sortedList = (v: unknown): string =>
@@ -228,6 +247,17 @@ export function compareClassDoc(
     'prerequisites.level': (s) => norm(o(s.prerequisites).level),
     startingEquipment: (s) => equipmentKey(s),
     wealth: (s) => norm(s.wealth).replace(/\s+/g, ''),
+    // A feature's uses and what it does.
+    'uses.max': (s) =>
+      ours.type === 'feat' ? norm(o(s.uses).max).replace(/\s+/g, '') : '',
+    'uses.recovery': (s) =>
+      ours.type === 'feat'
+        ? sortedList(((o(s.uses).recovery as Raw[]) ?? []).map((r) => r.period))
+        : '',
+    activities: (s) =>
+      ours.type === 'feat'
+        ? sortedList(Object.values(o(s.activities)).map((x) => o(x).type))
+        : '',
   };
   const out: Record<string, [string, string]> = {};
   let checked = 0;
@@ -243,7 +273,13 @@ export function compareClassDoc(
     const m = new Map<string, string>();
     for (const adv of advList(d)) {
       const c = o(adv.configuration);
-      const lvl = adv.level ?? '';
+      // An ItemChoice has no level of its own: its first choice's.
+      const lvl =
+        adv.level ??
+        (adv.type === 'ItemChoice'
+          ? (Object.entries(o(c.choices)).find(([, x]) => o(x).count)?.[0] ??
+            '')
+          : '');
       let k = `${adv.type}@${lvl}`;
       let v = '';
       switch (adv.type) {
@@ -281,6 +317,17 @@ export function compareClassDoc(
         case 'AbilityScoreImprovement':
           v = `${c.points}/${c.cap}`;
           break;
+        case 'ItemChoice': {
+          // What it chooses from and how many at which levels (the pool
+          // depends on what else the export holds).
+          const r = o(c.restriction);
+          const counts = Object.entries(o(c.choices))
+            .filter(([, x]) => o(x).count)
+            .map(([l, x]) => `${l}:${o(x).count}`)
+            .join(',');
+          v = `${norm(c.type)}|${norm(r.type)}|${norm(r.subtype)}|${norm(r.level)}|${sortedList(r.list)}|${counts}`;
+          break;
+        }
       }
       // Two of the same type at a level (a class's own and its multiclass traits) keep apart.
       while (m.has(k)) k += '+';
@@ -313,6 +360,14 @@ export function compareClasses(ours: Raw[], reference: Raw[]): CompareReport {
         for (const adv of advList(d))
           if (adv.type === 'ItemGrant')
             for (const i of (o(adv.configuration).items as Raw[]) ?? [])
+              owner.set(uuidId(o(i).uuid), key(d));
+    // An option a choice offers belongs to the class, subclass or feature
+    // whose choice it is.
+    for (const d of docs)
+      for (const adv of advList(d))
+        if (adv.type === 'ItemChoice')
+          for (const i of (o(adv.configuration).pool as Raw[]) ?? [])
+            if (!owner.has(uuidId(o(i).uuid)))
               owner.set(uuidId(o(i).uuid), key(d));
     return (d: Raw) =>
       d.type === 'feat'
@@ -580,7 +635,7 @@ export function compareItem(
     strength: (_, s) => norm(s.strength),
   };
   const container: typeof fields = {
-    capacity: (_, s) => norm(o(s.capacity).value),
+    capacity: (_, s) => capacityOf(s.capacity),
   };
   const a = o(ours.system);
   const b = o(ref.system);
@@ -756,7 +811,11 @@ const grantsKey = (s: Raw, byId = new Map<string, string>()): string =>
     .flatMap((a) =>
       ((o(a.configuration).items as Raw[]) ?? []).map((i) => {
         const uuid = String(o(i).uuid);
-        return byId.get(uuid.split('.').pop() ?? '') ?? uuid;
+        // "Compendium.dnd5e.spells.Item.<id>" is "Compendium.dnd5e.spells.<id>".
+        return (
+          byId.get(uuid.split('.').pop() ?? '') ??
+          uuid.replace(/^(Compendium\.[^.]+\.[^.]+)\.Item\./, '$1.')
+        );
       }),
     )
     .sort()
@@ -852,5 +911,100 @@ export function compareRaces(ours: Raw[], reference: Raw[]): CompareReport {
       if (x !== y) out.diffs['advancement.traits'] = [x, y];
       return { diffs: out.diffs, checked: out.checked + 1 };
     },
+  );
+}
+
+// --- Roll tables and journals ------------------------------------------------
+
+/** Description text as it reads: links, rule references and rolls by their
+ * words, tags dropped, quotes and dashes plain. */
+const plainHtml = (v: unknown): string =>
+  String(v ?? '')
+    .replace(/&amp;Reference\[([^\]\s]+)[^\]]*\](?:\{([^}]*)\})?/g, (_, n, t) =>
+      t ?? n,
+    )
+    .replace(/@UUID\[[^\]]*\](?:\{([^}]*)\})?/g, '$1')
+    .replace(
+      /\[\[\/damage ([^\]\s]+)(?: type=(\w+))?[^\]]*\]\]/g,
+      (_, r, t) => (t ? `${r} ${t}` : r),
+    )
+    .replace(/\[\[\/\w+ ([^\]\s#]+)[^\]]*\]\](?:\{([^}]*)\})?/g, (_, r, t) =>
+      t ?? r,
+    )
+    .replace(/<\/?(?:p|li|ul|ol|table|tr|td|th|br|h\d)\b[^>]*>/g, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[–—−]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+const resultsOf = (d: Raw): Raw[] =>
+  (Array.isArray(d.results) ? d.results : []).map(o);
+
+/**
+ * Roll tables against a reference, paired by name (the site's "Section;
+ * Caption" names by their caption): the formula, each result's range and
+ * kind, and the results' text.
+ */
+export function compareTables(ours: Raw[], reference: Raw[]): CompareReport {
+  // A table inside a record is named after it ("Iron Flask"); the
+  // reference may add what it holds ("Iron Flask Contents").
+  const short = (d: Raw) => key(d).split('; ').pop() ?? '';
+  const mine = [...new Set(ours.map(short))].sort(
+    (x, y) => y.length - x.length,
+  );
+  const pairKey = (d: Raw) => {
+    const k = short(d);
+    return mine.includes(k)
+      ? k
+      : (mine.find((m) => k.startsWith(`${m} `)) ?? k);
+  };
+  return compareAll(ours, reference, pairKey, (a, b) =>
+    compareFields(a, b, {
+      formula: (d) => norm(d.formula).replace(/\s/g, ''),
+      results: (d) => String(resultsOf(d).length),
+      ranges: (d) =>
+        resultsOf(d)
+          .map((r) => (Array.isArray(r.range) ? r.range.join('-') : ''))
+          .join(','),
+      'results.type': (d) =>
+        resultsOf(d)
+          .map((r) => norm(r.type))
+          .join(','),
+      'results.text': (d) =>
+        resultsOf(d)
+          .map((r) => plainHtml(r.type === 'document' ? r.name : r.description))
+          .join(' / '),
+      replacement: (d) => String(d.replacement !== false),
+    }),
+  );
+}
+
+const pagesOf = (docs: Raw[]): Raw[] =>
+  docs.flatMap((d) =>
+    (Array.isArray(d.pages) ? d.pages : []).map((p) => ({
+      ...o(p),
+      entry: d.name,
+    })),
+  );
+
+/**
+ * Journal pages against a reference, paired by name across every entry
+ * (a condition's page wherever either side files it): the page type, the
+ * rule type, and the text as it reads.
+ */
+export function compareJournalPages(
+  ours: Raw[],
+  reference: Raw[],
+): CompareReport {
+  return compareAll(pagesOf(ours), pagesOf(reference), key, (a, b) =>
+    compareFields(a, b, {
+      type: (d) => norm(d.type),
+      'system.type': (_, s) => norm(s.type),
+      text: (d) => plainHtml(o(d.text).content),
+    }),
   );
 }

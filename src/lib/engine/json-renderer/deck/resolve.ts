@@ -87,6 +87,9 @@ function withCards(
     string | { uid: string; count?: number; replacement?: boolean }
   )[];
   const out = refs.flatMap((ref) => {
+    // A deck from the site's lists already holds its cards.
+    if (typeof ref !== 'string' && typeof ref.uid !== 'string')
+      return [deepCopy(ref) as unknown as ResolvedCard];
     const uid = typeof ref === 'string' ? ref : ref.uid;
     const count = typeof ref === 'string' ? 1 : (ref.count ?? 1);
     const u = unpackCardUid(uid);

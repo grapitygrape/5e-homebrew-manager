@@ -3009,7 +3009,7 @@ index 1260cdb5..949766d7 100644
  			if (!opts.isHidden) {
  				const btnCopyToInput = veT`<button title="Copy to Input" class="ve-btn ve-btn-default ve-btn-xs ve-btn-copy-roll"><span class="glyphicon glyphicon-pencil"></span></button>`
 diff --git a/js/render.js b/js/render.js
-index f102e6fb..ba062de4 100644
+index f102e6fb..eaf30f5d 100644
 --- a/js/render.js
 +++ b/js/render.js
 @@ -627,7 +627,7 @@ globalThis.Renderer = class {
@@ -3370,7 +3370,66 @@ index f102e6fb..ba062de4 100644
  					htmlNameCollapsed,
  					htmlNameExpanded,
  					isFixedHeightInitial,
-@@ -18537,3 +18616,11 @@ Renderer.HEAD_1 = "ve-rd__b--2";
+@@ -13839,8 +13918,11 @@ Renderer.item = class {
+ 
+ 		// region Add base items list
+ 		// item.variants was added during generic variant creation
+-		if (item.variants && item.variants.length) {
+-			item.variants.sort((a, b) => SortUtil.ascSortLower(a.base.name, b.base.name) || SortUtil.ascSortLower(a.base.source, b.base.source));
++		// HBM: leave out pairs the blocklist hides, so the list names no hidden item
++		const variantsShown = (item.variants || [])
++			.filter(({specificVariant}) => typeof ExcludeUtil === "undefined" || !ExcludeUtil.isInitialised || !Renderer.item.isExcluded(specificVariant, {isNoCount: true}));
++		if (variantsShown.length) {
++			variantsShown.sort((a, b) => SortUtil.ascSortLower(a.base.name, b.base.name) || SortUtil.ascSortLower(a.base.source, b.base.source));
+ 
+ 			Renderer.item._initFullEntries(item);
+ 			item._fullEntries.push({
+@@ -13852,7 +13934,7 @@ Renderer.item = class {
+ 						"This item variant can be applied to the following base items:",
+ 						{
+ 							type: "list",
+-							items: item.variants.map(({base, specificVariant}) => {
++							items: variantsShown.map(({base, specificVariant}) => {
+ 								return `{@item ${base.name}|${base.source}} ({@item ${specificVariant.name}|${specificVariant.source}})`;
+ 							}),
+ 						},
+@@ -14008,26 +14090,27 @@ Renderer.item = class {
+ 
+ 	static isMundane (item) { return item.rarity === "none" || item.rarity === "unknown" || item._category === "Basic"; }
+ 
+-	static isExcluded (item, {hash = null} = {}) {
++	static isExcluded (item, {hash = null, isNoCount = false} = {}) {
+ 		const name = item.name;
+ 		const source = item.source || item.inherits?.source;
++		const opts = {isNoCount}; // HBM: lets the base items list check without counting
+ 
+ 		hash = hash || UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_ITEMS]({name, source});
+ 
+-		if (ExcludeUtil.isExcluded(hash, "item", source)) return true;
++		if (ExcludeUtil.isExcluded(hash, "item", source, opts)) return true;
+ 
+-		if (item._isBaseItem) return ExcludeUtil.isExcluded(hash, "baseitem", source);
+-		if (item._isItemGroup) return ExcludeUtil.isExcluded(hash, "itemGroup", source);
++		if (item._isBaseItem) return ExcludeUtil.isExcluded(hash, "baseitem", source, opts);
++		if (item._isItemGroup) return ExcludeUtil.isExcluded(hash, "itemGroup", source, opts);
+ 		if (item._variantName) {
+-			if (ExcludeUtil.isExcluded(hash, "_specificVariant", source)) return true;
++			if (ExcludeUtil.isExcluded(hash, "_specificVariant", source, opts)) return true;
+ 
+ 			const baseHash = UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_ITEMS]({name: item._baseName, source: item._baseSource || source});
+-			if (ExcludeUtil.isExcluded(baseHash, "baseitem", item._baseSource || source)) return true;
++			if (ExcludeUtil.isExcluded(baseHash, "baseitem", item._baseSource || source, opts)) return true;
+ 
+ 			const variantHash = UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_ITEMS]({name: item._variantName, source: source});
+-			return ExcludeUtil.isExcluded(variantHash, "magicvariant", source);
++			return ExcludeUtil.isExcluded(variantHash, "magicvariant", source, opts);
+ 		}
+-		if (item.type && DataUtil.itemType.unpackUid(item.type).abbreviation === Parser.ITM_TYP_ABV__GENERIC_VARIANT) return ExcludeUtil.isExcluded(hash, "magicvariant", source);
++		if (item.type && DataUtil.itemType.unpackUid(item.type).abbreviation === Parser.ITM_TYP_ABV__GENERIC_VARIANT) return ExcludeUtil.isExcluded(hash, "magicvariant", source, opts);
+ 
+ 		return false;
+ 	}
+@@ -18537,3 +18620,11 @@ Renderer.HEAD_1 = "ve-rd__b--2";
  Renderer.HEAD_2 = "ve-rd__b--3";
  Renderer.HEAD_2_SUB_VARIANT = "ve-rd__b--4";
  Renderer.DATA_NONE = "data-none";

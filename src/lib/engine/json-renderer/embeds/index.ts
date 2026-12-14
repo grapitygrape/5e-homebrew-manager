@@ -47,6 +47,7 @@ import { facilityEmbed, resolveBrewFacilities } from '../facility/index.ts';
 import { featEmbed, resolveBrewFeats } from '../feat/index.ts';
 import { itemEmbed } from '../item/doc.ts';
 import { itemLookups, type ItemLookupData } from '../item/format.ts';
+import type { Excluded } from '../item/exclude.ts';
 import { resolveBrewItems } from '../item/resolve.ts';
 import {
   itemPropertyEmbed,
@@ -86,6 +87,8 @@ export interface FileEmbedOptions {
   /** The site's item tables (data/items-base.json), so an embedded item
    * names its type and properties. */
   itemData?: ItemLookupData;
+  /** The host's blocklist, for an embedded generic variant's base items. */
+  excluded?: Excluded;
 }
 
 /** A resolver built on first use. */
@@ -111,7 +114,7 @@ const arrays = (files: Rec[], prop: string): Rec[] =>
 /** One resolver for every embed `files` can answer. */
 export function fileEmbeds(
   files: Rec[],
-  { style, itemData }: FileEmbedOptions,
+  { style, itemData, excluded }: FileEmbedOptions,
 ): EmbedResolver {
   const o = { style };
   const simple = (
@@ -166,6 +169,7 @@ export function fileEmbeds(
     itemEmbed(each(files, (f) => resolveBrewItems(f, { style })) as never[], {
       style,
       lookups: itemLookups(itemData ?? {}, ...(files as ItemLookupData[])),
+      excluded,
     }),
   );
   const fluff = lazy(() => {

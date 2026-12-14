@@ -20,6 +20,7 @@
 import type { Roll } from '../read/dice.ts';
 import type {
   FeatureChange,
+  FeatureTemplate,
   FeatureTextReading,
 } from '../read/feature-text.ts';
 import {
@@ -234,13 +235,9 @@ export function featureData(
     if (r.range != null)
       act.range = { override: false, units: 'ft', value: String(r.range) };
     if (r.template)
-      (act.target as Record<string, unknown>).template = {
-        contiguous: false,
-        units: 'ft',
-        type: r.template.type,
-        size: String(r.template.size),
-        ...(r.template.width != null && { width: String(r.template.width) }),
-      };
+      (act.target as Record<string, unknown>).template = templateData(
+        r.template,
+      );
   }
 
   const changes = featureChanges(r.changes);
@@ -257,5 +254,32 @@ export function featureData(
     effects.push(effect);
     act.effects = [{ _id: effect._id }];
   }
-  return { activities: act ? { [act._id]: act } : {}, uses, effects };
+  // A shape to choose each time ("either a 15-foot Cone or a 30-foot
+  // Line"): one activity per shape, named for it, as dnd5e writes them.
+  const shapes = act && r.templateChoices?.length ? r.templateChoices : [];
+  const activities = shapes.length
+    ? shapes.map((t, i) => {
+        const a = structuredClone(act!);
+        a._id = i ? stableId(`${ownerId}:activity:${i}`) : act!._id;
+        a.sort = i * 100000;
+        a.name = t.type[0].toUpperCase() + t.type.slice(1);
+        (a.target as Record<string, unknown>).template = templateData(t);
+        return a;
+      })
+    : act
+      ? [act]
+      : [];
+  return {
+    activities: Object.fromEntries(activities.map((a) => [a._id, a])),
+    uses,
+    effects,
+  };
 }
+
+const templateData = (t: FeatureTemplate) => ({
+  contiguous: false,
+  units: 'ft',
+  type: t.type,
+  size: String(t.size),
+  ...(t.width != null && { width: String(t.width) }),
+});

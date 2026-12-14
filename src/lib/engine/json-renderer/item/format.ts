@@ -94,6 +94,10 @@ export interface ItemData extends FooterProps {
   entries?: Entry[];
   additionalEntries?: Entry[];
   _fullEntries?: Entry[];
+  _fullAdditionalEntries?: Entry[];
+  /** Set by upstream's Renderer.item.enhanceItem once it has built the
+   * `_full…` text: a record taken from the site's own lists. */
+  _isEnhanced?: boolean;
   _category?: string;
   _variantName?: string;
   _isItemGroup?: boolean;

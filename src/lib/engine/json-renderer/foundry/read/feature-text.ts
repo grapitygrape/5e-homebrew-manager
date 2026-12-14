@@ -19,10 +19,13 @@
  *     action, an Attack action's attack), with the "When …" condition.
  *   - Uses: "Once you use this …", "twice", "a number of times equal to
  *     your Proficiency Bonus" or "your Charisma modifier (minimum of
- *     once)", and the rest that restores them (short, long, Initiative).
+ *     once)", "You can't do so again until …", and the rest that restores
+ *     them (short, long, Initiative); a cast "using a warlock spell slot"
+ *     takes a slot too.
  *   - A save: its abilities, the DC ("8 plus your Constitution modifier and
  *     Proficiency Bonus" is Constitution; a printed DC is a number), its
- *     damage and what a success does; its area ("15-foot Cone") and range.
+ *     damage and what a success does; its area ("15-foot Cone", or
+ *     "either a 15-foot Cone or a 30-foot Line" to choose) and range.
  *   - Damage (no save), healing, "drop to 1 Hit Point instead", temporary
  *     Hit Points equal to your Proficiency Bonus.
  *   - Lasting changes: senses with a range, resistances you simply have,
@@ -50,6 +53,8 @@ export interface FeatureUses {
   recovery: ('lr' | 'sr' | 'initiative')[];
   /** The uses are for casting a spell ("cast it once without a spell slot"). */
   casting: boolean;
+  /** Each cast also takes a spell slot ("once using a warlock spell slot"). */
+  slot?: boolean;
 }
 
 export interface FeatureSaveText {
@@ -110,6 +115,12 @@ const FLAGS: [RegExp, string, string?][] = [
   [/treat a d20 roll of 9 or lower as a 10/i, 'reliableTalent'],
 ];
 
+export interface FeatureTemplate {
+  type: 'cone' | 'line' | 'radius' | 'cube';
+  size: number;
+  width?: number;
+}
+
 export interface FeatureTextReading {
   activation?: { type: 'action' | 'bonus' | 'reaction'; condition: string };
   uses?: FeatureUses;
@@ -119,11 +130,10 @@ export interface FeatureTextReading {
   /** Hit Points it restores: a roll, or a flat formula ("1", "@prof"). */
   healing?: { roll?: Roll; formula?: string; temp: boolean };
   range?: number;
-  template?: {
-    type: 'cone' | 'line' | 'radius' | 'cube';
-    size: number;
-    width?: number;
-  };
+  template?: FeatureTemplate;
+  /** Shapes to choose from each time ("either a 15-foot Cone or a 30-foot
+   * Line"), the first being `template`. */
+  templateChoices?: FeatureTemplate[];
   changes: FeatureChange[];
   /** Changes that last only while it's in use ("for 10 minutes"): an
    * effect its activity applies. */
@@ -198,14 +208,23 @@ function readUses(text: string): FeatureUses | undefined {
   if (/number of times equal to your proficiency bonus/.test(t)) max = '@prof';
   else if (ability) max = `max(1, @abilities.${ABILITY[ability[1]]}.mod)`;
   else if (
-    /\bonce you use (?:this|it)\b|\buse (?:this|it) once\b|\bonce without\b|\byou can't use (?:this|it)(?: \w+)? again\b/.test(
+    /\bonce you use (?:this|it)\b|\buse (?:this|it) once\b|\bonce without\b|\byou can't (?:use (?:this|it)(?: \w+)?|do so) again\b/.test(
       t,
     )
   )
     max = '1';
   else if (/\b(?:use (?:this|it)|it) twice\b/.test(t)) max = '2';
   if (!max || !recovery.length) return undefined;
-  return { max, recovery, casting: /\bcast\b/.test(t) };
+  const casting = /\bcast\b/.test(t);
+  return {
+    max,
+    recovery,
+    casting,
+    ...(casting &&
+      /\busing (?:a|an|one of your) [\w ]*?spell slot/.test(t) && {
+        slot: true,
+      }),
+  };
 }
 
 function readSave(text: string): FeatureSaveText | undefined {
@@ -249,21 +268,34 @@ function readSave(text: string): FeatureSaveText | undefined {
   };
 }
 
-function readTemplate(text: string): FeatureTextReading['template'] {
-  const m = /(\d+)-foot[- ](cone|line|cube|emanation|sphere|radius)/i.exec(
-    text,
-  );
-  if (!m) return undefined;
-  const shape = m[2].toLowerCase();
+const SHAPE = '(\\d+)-foot[- ](cone|line|cube|emanation|sphere|radius)';
+
+function template(size: string, shape: string, text: string): FeatureTemplate {
+  const s = shape.toLowerCase();
   const width = /that is (\d+) feet wide/i.exec(text);
   return {
     type:
-      shape === 'emanation' || shape === 'sphere' || shape === 'radius'
+      s === 'emanation' || s === 'sphere' || s === 'radius'
         ? 'radius'
-        : (shape as 'cone' | 'line' | 'cube'),
-    size: Number(m[1]),
-    ...(shape === 'line' && width && { width: Number(width[1]) }),
+        : (s as 'cone' | 'line' | 'cube'),
+    size: Number(size),
+    ...(s === 'line' && width && { width: Number(width[1]) }),
   };
+}
+
+function readTemplate(text: string): FeatureTextReading['template'] {
+  const m = new RegExp(SHAPE, 'i').exec(text);
+  return m ? template(m[1], m[2], text) : undefined;
+}
+
+/** "either a 15-foot Cone or a 30-foot Line": both shapes. */
+function readTemplateChoices(text: string): FeatureTemplate[] | undefined {
+  const m = new RegExp(`either an? ${SHAPE}[^.]*? or an? ${SHAPE}`, 'i').exec(
+    text,
+  );
+  return m
+    ? [template(m[1], m[2], text), template(m[3], m[4], text)]
+    : undefined;
 }
 
 /** Lasting changes in one sentence (none in a sentence about a limited time). */
@@ -303,7 +335,10 @@ function readChanges(s: string): FeatureChange[] {
     /you have (darkvision|truesight|blindsight|tremorsense) (?:with a range of|out to) (\d+) feet/gi,
   ))
     out.push({ kind: 'sense', sense: m[1].toLowerCase(), range: Number(m[2]) });
-  const see = /see normally in [^.]*darkness[^.]*?within (\d+) feet/i.exec(s);
+  const see =
+    /see normally in [^.]*darkness[^.]*?(?:within|to a distance of) (\d+) feet/i.exec(
+      s,
+    );
   if (see)
     out.push({ kind: 'sense', sense: 'darkvision', range: Number(see[1]) });
   const resist = new RegExp(
@@ -332,7 +367,7 @@ function readChanges(s: string): FeatureChange[] {
       weapons: atk[2].toLowerCase() as 'ranged' | 'melee',
       amount: Number(atk[1]),
     });
-  const ac = /\+(\d+) bonus to (?:your )?armor class/i.exec(s);
+  const ac = /\+(\d+) bonus to (?:your )?(?:armor class|ac)\b/i.exec(s);
   if (ac) out.push({ kind: 'acBonus', amount: Number(ac[1]) });
   const conc =
     /advantage on constitution saving throws (?:that )?you make to maintain concentration/i.test(
@@ -377,8 +412,10 @@ export function readFeatureText(entries: unknown): FeatureTextReading {
     out.healing = { formula: '@prof', temp: true };
   const range = /(?:within|up to) (\d+) feet/i.exec(plain);
   if (range) out.range = Number(range[1]);
-  const template = readTemplate(plain);
+  const choices = readTemplateChoices(plain);
+  const template = choices?.[0] ?? readTemplate(plain);
   if (template) out.template = template;
+  if (choices) out.templateChoices = choices;
   // A sentence about a limited time, and the one after it ("For that
   // duration, …"), change things only while it's in use.
   let limited = false;

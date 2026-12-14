@@ -33,7 +33,7 @@ import type {
   ResolvedVersion,
 } from '#lib/engine/merge/index.ts';
 import type { Entity } from '#lib/engine/types.ts';
-import type { ItemLookupData } from '#lib/engine/preview.ts';
+import type { BlocklistRule, ItemLookupData } from '#lib/engine/preview.ts';
 import { SITE_INDEX_PATHS } from '#lib/engine/json-renderer/api/site.ts';
 
 type Doc = Record<string, unknown>;
@@ -117,9 +117,15 @@ export interface PreviewData {
   /** The site's index files (bestiary, spells, classes) by path: a preview
    * names the data files its file's embeds need from them. */
   indexes: Record<string, Record<string, unknown>>;
+  /** content-blocklist.json's rules: a generic variant's "Base items" list
+   * leaves out what they hide, as the site does. */
+  blocklist: BlocklistRule[];
 }
 
-const previewDataCache = cachedResource<PreviewData>(async () => {
+/** What previewDataCache keeps: the blocklist is read fresh each time. */
+type SiteTables = Omit<PreviewData, 'blocklist'>;
+
+const previewDataCache = cachedResource<SiteTables>(async () => {
   const base = await getDataSource()
     .readDataFile('items-base.json')
     .catch(() => null);
@@ -169,9 +175,22 @@ export async function getPreviewSiteFiles(
   return out;
 }
 
-/** The site tables for entity previews, read once per data source. */
-export const getPreviewData = (): Promise<PreviewData> =>
-  previewDataCache.get();
+/** The blocklist's rules, read each time: the Choose Content page changes
+ * them. None when there is no blocklist yet. */
+async function blocklistRules(): Promise<BlocklistRule[]> {
+  const raw = await getDataSource()
+    .readBlocklistFile()
+    .catch(() => null);
+  const rules = raw?.blocklist;
+  return Array.isArray(rules) ? (rules as BlocklistRule[]) : [];
+}
+
+/** The site tables for entity previews, read once per data source, and
+ * the blocklist as it is now. */
+export const getPreviewData = async (): Promise<PreviewData> => ({
+  ...(await previewDataCache.get()),
+  blocklist: await blocklistRules(),
+});
 
 /** Props whose entities a `_copy` under `type` can target (same site page). */
 const COPY_POOL: Record<string, string[]> = {

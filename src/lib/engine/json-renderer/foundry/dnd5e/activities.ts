@@ -20,10 +20,18 @@ import type { Scaling } from '../read/spell.ts';
 import { stableId } from './ids.ts';
 
 export type ActivityType =
-  'attack' | 'save' | 'damage' | 'heal' | 'utility' | 'check' | 'cast';
+  | 'attack'
+  | 'save'
+  | 'damage'
+  | 'heal'
+  | 'utility'
+  | 'check'
+  | 'cast'
+  | 'enchant';
 
 export interface DamagePart {
-  number: number;
+  /** Null for a flat amount (a bonus alone). */
+  number: number | null;
   denomination: number;
   bonus: string;
   types: string[];

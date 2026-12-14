@@ -4,6 +4,8 @@
   Each row prices the items with that name in the sources it lists; `*` (or a
   blank Source) takes every source no other row for the name lists. The Item prices deploy module writes them into the site's
   item data on deploy; min and max only show in the item view's cost hover.
+  Rarity prices price a magic item that has no price and no row by its
+  rarity (off until turned on), for the site and the Foundry export.
   Rows are edited as text and checked here, so a half-typed cost never saves
   as a number the DM didn't mean.
 -->
@@ -28,13 +30,19 @@
     seedItemPrices,
   } from '#lib/api/index.ts';
   import {
+    DEFAULT_RARITY_PRICING,
     mergePrices,
     parsePriceFile,
+    parseRarityPricing,
     parsePriceImport,
     rowKeys,
     rowMatches,
     type ItemPrice,
+    type RarityPricing,
   } from '#lib/engine/item-prices.ts';
+
+  /** The rarities the table prices, in order. */
+  const RARITIES = Object.keys(DEFAULT_RARITY_PRICING.gp);
 
   /** A row as typed. Numbers stay strings until they're checked. */
   interface EditRow {
@@ -73,12 +81,35 @@
   let seedSources = $state<{ source: string; count: number }[]>([]);
   let seedSource = $state('');
   let fileInput: HTMLInputElement | undefined = $state();
+  /** Rarity pricing as typed: gp per rarity and the consumable share as text. */
+  let rarityOn = $state(false);
+  let rarityGp = $state<Record<string, string>>({});
+  let consumablePct = $state('50');
+  let savedRarityJson = $state('');
+
+  const setRarity = (r: RarityPricing) => {
+    rarityOn = r.enabled;
+    rarityGp = Object.fromEntries(RARITIES.map((k) => [k, String(r.gp[k] ?? '')]));
+    consumablePct = String(Math.round(r.consumable * 100));
+  };
+  /** The rarity pricing as it would save (bad numbers fall back to the defaults). */
+  const rarity = $derived(
+    parseRarityPricing({
+      rarity: {
+        enabled: rarityOn,
+        gp: Object.fromEntries(RARITIES.map((k) => [k, rarityGp[k]])),
+        consumable: Number(consumablePct) / 100,
+      },
+    }),
+  );
 
   onMount(async () => {
     try {
       const file = await getItemPrices();
       rows = file.rows.map(toEdit);
       savedJson = JSON.stringify(file.rows);
+      setRarity(file.rarity);
+      savedRarityJson = JSON.stringify(file.rarity);
       filePath = file.path;
       loaded = true;
     } catch (e) {
@@ -111,7 +142,11 @@
     return out;
   });
   const valid = $derived(parsed.filter((p): p is ItemPrice => !!p));
-  const dirty = $derived(JSON.stringify(valid) !== savedJson || problems.size > 0);
+  const dirty = $derived(
+    JSON.stringify(valid) !== savedJson ||
+      JSON.stringify(rarity) !== savedRarityJson ||
+      problems.size > 0,
+  );
   const matches = $derived(names ? rowMatches(valid, names) : null);
   const matchedCount = $derived(
     matches ? matches.filter((m) => m.length).length : 0,
@@ -224,8 +259,9 @@
   async function save() {
     busy = true;
     try {
-      const result = await saveItemPrices(valid);
+      const result = await saveItemPrices(valid, rarity);
       savedJson = JSON.stringify(valid);
+      savedRarityJson = JSON.stringify(rarity);
       banner = {
         tone: 'ok',
         text: `Saved ${result.count} ${plural(result.count, 'price', 'prices')}. They reach the site on the next Prepare and deploy.`,
@@ -241,6 +277,8 @@
     const file = await getItemPrices();
     rows = file.rows.map(toEdit);
     savedJson = JSON.stringify(file.rows);
+    setRarity(file.rarity);
+    savedRarityJson = JSON.stringify(file.rarity);
   }
 </script>
 
@@ -332,6 +370,33 @@
   {:else if !loaded}
     <EmptyState>Reading prices…</EmptyState>
   {:else}
+    <section class="prices-rarity" aria-labelledby="prices-rarity-title">
+      <label class="prices-rarity-toggle">
+        <input type="checkbox" bind:checked={rarityOn} />
+        <span id="prices-rarity-title">Price magic items with no price by their rarity</span>
+      </label>
+      <p class="prices-rarity-text">
+        An item with no cost of its own and no row here gets its rarity's
+        price, on the site and in a Foundry export; a generic magic variant's
+        is added to its base item's. Foundry's dnd5e system has no setting for
+        this, so it's set here. The defaults are the 2024 rules' table.
+      </p>
+      {#if rarityOn}
+        <div class="prices-rarity-fields">
+          {#each RARITIES as k (k)}
+            <label class="prices-rarity-field">
+              <span>{k[0].toUpperCase() + k.slice(1)} (gp)</span>
+              <TextInput bind:value={rarityGp[k]} inputmode="decimal" aria-label="{k} price in gp" />
+            </label>
+          {/each}
+          <label class="prices-rarity-field">
+            <span>Potions and scrolls (% of that)</span>
+            <TextInput bind:value={consumablePct} inputmode="decimal" aria-label="Consumable share in percent" />
+          </label>
+        </div>
+      {/if}
+    </section>
+
     <div class="prices-filters">
       <SearchInput bind:value={search} placeholder="Search by name or source" />
       <Button onclick={addRow}>Add row</Button>
@@ -464,6 +529,37 @@
     .prices-head .prices-actions {
       justify-content: flex-start;
     }
+  }
+
+  /* ── Prices - Rarity ──────────────────────────────────────────────────── */
+  .prices-rarity {
+    margin-block-end: 0.75rem;
+  }
+
+  .prices-rarity-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-weight: 600;
+  }
+
+  .prices-rarity-text {
+    max-inline-size: 50rem;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .prices-rarity-fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .prices-rarity-field {
+    display: grid;
+    gap: 0.125rem;
+    inline-size: 9rem;
+    font-size: var(--text-sm);
   }
 
   /* ── Prices - Seed and Filters ────────────────────────────────────────── */

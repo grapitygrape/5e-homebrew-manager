@@ -14,6 +14,7 @@
  */
 import {
   getFoundryWorldInfo,
+  getItemPrices,
   getPreviewData,
   getPreviewSiteFiles,
   openFoundryPack,
@@ -23,6 +24,11 @@ import {
   type PackWriteResult,
 } from '#lib/api/index.ts';
 import type { FoundryWorldInfo } from '#lib/engine/json-renderer/foundry/index.ts';
+import {
+  priceDocument,
+  type ItemPrice,
+  type RarityPricing,
+} from '#lib/engine/item-prices.ts';
 import { siteDataPaths } from '#lib/engine/json-renderer/api/site.ts';
 import {
   brewRules,
@@ -107,6 +113,9 @@ export interface ExportIo {
    * embeds and templates need). None: copies of site records fail. */
   siteFiles?: (brew: Record<string, unknown>) => Promise<unknown[]>;
   worldInfo: (clientId: string) => Promise<FoundryWorldInfo>;
+  /** Lists > Prices, applied to the file before it's built, as a deploy
+   * applies them for the site. None: the file's own prices. */
+  prices?: () => Promise<{ rows: ItemPrice[]; rarity?: RarityPricing }>;
   openPack: (
     clientId: string,
     label: string,
@@ -139,6 +148,7 @@ async function loadSiteFiles(
 const apiIo: ExportIo = {
   read: readHomebrewFile,
   siteFiles: loadSiteFiles,
+  prices: getItemPrices,
   worldInfo: getFoundryWorldInfo,
   openPack: openFoundryPack,
   writePack: writeFoundryPack,
@@ -152,7 +162,13 @@ export async function runFoundryExport(
   const progress = (step: string, done = 0, total = 0) =>
     req.onProgress?.({ step, done, total });
   progress('Reading the file');
-  const brew = await io.read(req.file);
+  // The DM's prices (and rarity pricing) reach Foundry as they reach the
+  // site, on a copy: the read may be cached. A price list that won't load
+  // leaves the file's own prices.
+  const read = await io.read(req.file);
+  const prices = await io.prices?.().catch(() => null);
+  const brew = prices ? structuredClone(read) : read;
+  if (prices) priceDocument(brew, prices.rows, prices.rarity);
   progress('Loading the official records it copies');
   const siteFiles = (await io.siteFiles?.(brew)) ?? [];
   progress('Asking the world what it supports');
