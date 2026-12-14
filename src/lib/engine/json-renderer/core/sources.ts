@@ -59,9 +59,24 @@ export const sourceDate = (source: string): string | undefined =>
  * most sources, and for homebrew. */
 export const sourceAbv = (source: string) => abbreviations[source] ?? source;
 
-/** A source's full name, as Parser.sourceJsonToFull gives it; the id itself
- * for homebrew. */
-export const sourceFull = (source: string) => fullNames[source] ?? source;
+/** Homebrew sources' full names, from the files' `_meta.sources`. */
+const brewFullNames = new Map<string, string>();
+
+/** Learns the full names a homebrew file gives its sources (`_meta.sources`,
+ * each `{ json, full }`), so its records' source lines can print them. An
+ * official source keeps the site's name. */
+export function addBrewSources(sources: unknown) {
+  if (!Array.isArray(sources)) return;
+  for (const s of sources as { json?: unknown; full?: unknown }[]) {
+    if (typeof s?.json === 'string' && typeof s.full === 'string' && s.full)
+      brewFullNames.set(s.json, s.full);
+  }
+}
+
+/** A source's full name, as Parser.sourceJsonToFull gives it, or as its
+ * homebrew file's `_meta.sources` names it; the id itself otherwise. */
+export const sourceFull = (source: string) =>
+  fullNames[source] ?? brewFullNames.get(source) ?? source;
 
 export function isClassicSource(source: string, brewEdition?: Edition) {
   const date = dates.get(source.toLowerCase());
@@ -84,6 +99,8 @@ export const isNonstandardSource = (source: string | undefined) =>
 export const isSiteSource = (source: string | undefined) =>
   !!source && dates.has(source.toLowerCase());
 
-/** The "XPHB, page 274" line a record's page ends with. */
+/** The line a record's page ends with: "Player's Handbook (2024), p. 274".
+ * Upstream prints "XPHB, page 274"; we name the book in full, as a citation
+ * reads (RENDERER-PROGRESS.md, "Source lines"). */
 export const sourceLine = (source: string, page?: number) =>
-  `${sourceAbv(source)}${page ? `, page ${page}` : ''}`;
+  `${sourceFull(source)}${page ? `, p. ${page}` : ''}`;

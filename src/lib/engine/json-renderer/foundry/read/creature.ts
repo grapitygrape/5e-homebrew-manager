@@ -79,6 +79,8 @@ export interface CreatureReading {
   telepathy?: { value: number; units: 'ft' | 'mi' };
   /** Anything else its languages line says, as printed. */
   languageNotes: string[];
+  /** What it carries ("gear"): each item's name, source and how many. */
+  gear: { name: string; source: string; quantity: number }[];
   /** Legendary actions a round (0 for none). */
   legendaryActions: number;
   notes: string[];
@@ -320,6 +322,25 @@ export function readCreature(rec: Entity): CreatureReading {
     vulnerable: readDamage(rec.vulnerable, 'vulnerable'),
     conditionImmune: readConditionImmune(rec.conditionImmune),
     ...readLanguages(rec.languages),
+    gear: (Array.isArray(rec.gear) ? rec.gear : []).flatMap((g) => {
+      const ref =
+        typeof g === 'string'
+          ? g
+          : String((g as Record<string, unknown> | null)?.item ?? '');
+      const [name, source] = ref.split('|');
+      if (!name?.trim()) return [];
+      const q =
+        typeof g === 'object' && g
+          ? num((g as Record<string, unknown>).quantity)
+          : null;
+      return [
+        {
+          name: name.trim(),
+          source: (source || 'PHB').trim(),
+          quantity: q ?? 1,
+        },
+      ];
+    }),
     legendaryActions: Array.isArray(rec.legendary)
       ? (num(rec.legendaryActions) ?? 3)
       : 0,

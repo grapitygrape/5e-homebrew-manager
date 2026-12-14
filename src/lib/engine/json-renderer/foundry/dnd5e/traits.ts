@@ -169,6 +169,45 @@ const TOOLS: Record<string, string> = {
   'vehicles (water)': 'vehicle:water',
 };
 
+/** dnd5e's armor ids (CONFIG.DND5E.armorIds), by name without " armor". */
+const ARMOR_IDS: Record<string, string> = {
+  padded: 'padded',
+  leather: 'leather',
+  'studded leather': 'studded',
+  hide: 'hide',
+  'chain shirt': 'chainshirt',
+  'scale mail': 'scalemail',
+  breastplate: 'breastplate',
+  'half plate': 'halfplate',
+  'ring mail': 'ringmail',
+  'chain mail': 'chainmail',
+  splint: 'splint',
+  plate: 'plate',
+  shield: 'shield',
+};
+
+/** A base weapon's category, when dnd5e knows the weapon: "simple", "martial" or ''. */
+export const baseWeaponCategory = (name: string): 'simple' | 'martial' | '' => {
+  const n = name.toLowerCase().trim();
+  return SIMPLE.includes(n) ? 'simple' : MARTIAL.includes(n) ? 'martial' : '';
+};
+
+/**
+ * dnd5e's id for a base weapon, armor, shield or tool ("longsword",
+ * "halfplate", "thief"), which proficiency checks go by; '' for an item
+ * dnd5e has no id for.
+ */
+export function baseItemId(
+  kind: 'weapon' | 'armor' | 'tool',
+  name: string,
+): string {
+  const n = name.toLowerCase().trim();
+  if (kind === 'weapon')
+    return SIMPLE.includes(n) || MARTIAL.includes(n) ? weaponId(n) : '';
+  if (kind === 'armor') return ARMOR_IDS[n.replace(/ armor$/, '')] ?? '';
+  return TOOLS[n]?.split(':').pop() ?? '';
+}
+
 const LANGUAGES: Record<string, string> = {
   common: 'standard:common',
   'common sign language': 'standard:sign',

@@ -54,6 +54,11 @@ import {
 } from './advancement.ts';
 import { renderEntry } from '../../api/index.ts';
 import { compendiumUuid, stableId } from './ids.ts';
+import {
+  readGoldAlternative,
+  readStartingEquipment,
+} from '../read/equipment.ts';
+import { startingEquipment } from './equipment.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { traitConfig, type TraitConfig } from './traits.ts';
 import type {
@@ -281,6 +286,23 @@ function coreTraits(r: ClassReading): string {
   return rows.map((x) => `<p>${x}</p>`).join('');
 }
 
+/** A class's starting equipment, and the gold offered instead. */
+function classEquipment(
+  rec: Entity,
+  id: string,
+  ctx: FoundryExportContext,
+  notes: string[],
+) {
+  const se = (rec.startingEquipment ?? {}) as Record<string, unknown>;
+  return startingEquipment(
+    id,
+    readStartingEquipment(se.defaultData, notes),
+    ctx,
+    notes,
+    readGoldAlternative(se.goldAlternative),
+  );
+}
+
 function classDocs(
   rec: Entity,
   merged: { classFeature: Entity[] },
@@ -351,8 +373,7 @@ function classDocs(
         preparation: { formula: preparation(r.spellcasting, r.identifier) },
       },
       properties: [],
-      startingEquipment: [],
-      wealth: '',
+      ...classEquipment(rec, id, ctx, notes),
       advancement: advancementMap(adv),
     },
     effects: [],

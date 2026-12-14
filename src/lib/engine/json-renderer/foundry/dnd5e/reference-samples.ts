@@ -264,6 +264,16 @@ export const SAMPLE_CREATURE = {
       ],
     },
     { name: 'Amphibious', entries: ['The warden can breathe air and water.'] },
+    {
+      name: 'Scalding Shell',
+      entries: [
+        "At the end of each of the warden's turns, each creature within 5 feet of it takes 3 ({@damage 1d6}) Fire damage.",
+      ],
+    },
+    {
+      name: 'Regeneration',
+      entries: ['The warden regains 10 Hit Points at the start of its turn.'],
+    },
   ],
   action: [
     { name: 'Multiattack', entries: ['The warden makes two Slam attacks.'] },
@@ -280,6 +290,12 @@ export const SAMPLE_CREATURE = {
       ],
     },
     {
+      name: 'Cutlass',
+      entries: [
+        '{@atkr m} {@hit 6}, reach 5 ft. {@h}7 ({@damage 1d6 + 4}) Slashing damage.',
+      ],
+    },
+    {
       name: 'Brine Spray {@recharge 5}',
       entries: [
         '{@actSave dex} {@dc 14}, each creature in a 30-foot {@variantrule Cone [Area of Effect]|XPHB|Cone}. {@actSaveFail} 21 ({@damage 6d6}) Cold damage. {@actSaveSuccess} Half damage.',
@@ -292,6 +308,7 @@ export const SAMPLE_CREATURE = {
       entries: ['The warden moves up to its Speed.'],
     },
   ],
+  gear: ['cutlass|SampleBook', { item: 'buckler|SampleBook', quantity: 1 }],
   spellcasting: [
     {
       name: 'Spellcasting',
@@ -307,9 +324,304 @@ export const SAMPLE_CREATURE = {
   ],
 };
 
+/** A base weapon and a base armor: what specific items are made from. */
+export const SAMPLE_BASE_ITEMS = [
+  {
+    name: 'Tide Pike',
+    source: SOURCE,
+    page: 6,
+    type: 'M',
+    rarity: 'none',
+    weight: 9,
+    value: 1500,
+    weaponCategory: 'martial',
+    property: ['H', 'R', 'V'],
+    mastery: ['Push'],
+    dmg1: '1d8',
+    dmgType: 'P',
+    dmg2: '1d10',
+    weapon: true,
+  },
+  {
+    name: 'Coral Mail',
+    source: SOURCE,
+    page: 6,
+    type: 'HA',
+    rarity: 'none',
+    weight: 40,
+    value: 40000,
+    ac: 17,
+    strength: '13',
+    stealth: true,
+    armor: true,
+  },
+];
+
+/** Items of each kind an export writes. */
+export const SAMPLE_ITEMS = [
+  {
+    name: 'Ring of Rising Tides',
+    source: SOURCE,
+    page: 7,
+    type: 'RG',
+    rarity: 'rare',
+    reqAttune: true,
+    charges: 3,
+    recharge: 'dawn',
+    rechargeAmount: '{@dice 1d3}',
+    entries: [
+      'While wearing this ring, you can expend 1 charge to breathe water for 1 hour.',
+    ],
+  },
+  {
+    name: 'Kelp Draught',
+    source: SOURCE,
+    page: 7,
+    type: 'P',
+    rarity: 'common',
+    weight: 0.5,
+    value: 5000,
+    entries: [
+      'You regain {@dice 2d4 + 2} hit points when you drink this potion.',
+    ],
+  },
+  {
+    name: "Netmaker's Tools",
+    source: SOURCE,
+    page: 7,
+    type: 'AT',
+    rarity: 'none',
+    weight: 4,
+    value: 150,
+    entries: [
+      {
+        type: 'list',
+        style: 'list-hang-notitle',
+        items: [
+          { type: 'item', name: 'Ability:', entries: ['Dexterity'] },
+          {
+            type: 'item',
+            name: 'Utilize:',
+            entries: ['Mend a net ({@dc 10}), or weave a snare ({@dc 15})'],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'Sea Chest',
+    source: SOURCE,
+    page: 7,
+    type: 'G',
+    rarity: 'none',
+    weight: 25,
+    value: 500,
+    containerCapacity: { weight: [300] },
+    entries: ['A chest that keeps water out.'],
+  },
+  {
+    name: 'Coral Circlet',
+    source: SOURCE,
+    page: 8,
+    type: 'W',
+    wondrous: true,
+    rarity: 'uncommon',
+    reqAttune: true,
+    bonusAc: '+1',
+    bonusSavingThrow: '+1',
+    resist: ['cold'],
+    charges: 3,
+    recharge: 'dawn',
+    attachedSpells: ['breaking swell'],
+    entries: [
+      'While wearing this circlet, you gain a +1 bonus to AC and saving throws, and you have resistance to cold damage.',
+      'The circlet has 3 charges. You can expend 1 charge to cast {@spell Breaking Swell|SampleBook} from it. It regains all expended charges daily at dawn.',
+    ],
+  },
+  {
+    name: 'Draught of the Deep',
+    source: SOURCE,
+    page: 8,
+    type: 'P',
+    rarity: 'rare',
+    ability: { static: { con: 19 } },
+    entries: [
+      'When you drink this potion, your Constitution score changes to 19 for 1 hour.',
+    ],
+  },
+  {
+    name: 'Pearl Cluster',
+    source: SOURCE,
+    page: 7,
+    type: '$G',
+    rarity: 'none',
+    value: 10000,
+  },
+];
+
+/** Feats of each shape an export writes: a choice of abilities, a needed feature. */
+export const SAMPLE_FEATS = [
+  {
+    name: 'Tidecaller',
+    source: SOURCE,
+    page: 9,
+    category: 'G',
+    prerequisite: [{ level: 4, ability: [{ wis: 13 }] }],
+    ability: [{ choose: { from: ['wis', 'cha'] } }],
+    skillProficiencies: [{ choose: { from: ['nature', 'survival'] } }],
+    entries: ['You can read the sea as others read a map.'],
+  },
+  {
+    name: 'Harbor Watch',
+    source: SOURCE,
+    page: 9,
+    category: 'O',
+    repeatable: true,
+    toolProficiencies: [{ "navigator's tools": true }],
+    entries: ['You know every ship that comes and goes.'],
+  },
+  {
+    name: 'Reef Fighting',
+    source: SOURCE,
+    page: 9,
+    category: 'FS',
+    prerequisite: [{ feature: ['Fighting Style'] }],
+    entries: ['You fight well on slick footing.'],
+  },
+];
+
+/** A 2024-style background: ability scores, a feat, proficiencies and gear or coin. */
+export const SAMPLE_BACKGROUNDS = [
+  {
+    name: 'Dockhand',
+    source: SOURCE,
+    page: 10,
+    edition: 'one',
+    ability: [
+      {
+        choose: { weighted: { from: ['str', 'con', 'wis'], weights: [2, 1] } },
+      },
+      {
+        choose: {
+          weighted: { from: ['str', 'con', 'wis'], weights: [1, 1, 1] },
+        },
+      },
+    ],
+    feats: [{ 'harbor watch|samplebook': true }],
+    skillProficiencies: [{ athletics: true, perception: true }],
+    toolProficiencies: [{ "navigator's tools": true }],
+    startingEquipment: [
+      {
+        A: [
+          { item: 'cutlass|SampleBook' },
+          { equipmentType: 'setGaming' },
+          { value: 1200 },
+        ],
+        B: [{ value: 5000 }],
+      },
+    ],
+    entries: ['You loaded and unloaded ships for years.'],
+  },
+  {
+    name: 'Lighthouse Keeper',
+    source: SOURCE,
+    page: 10,
+    skillProficiencies: [{ perception: true }],
+    languageProficiencies: [{ anyStandard: 1 }],
+    entries: [
+      'You kept the light burning through every storm.',
+      {
+        type: 'entries',
+        name: 'Feature: Beacon Friends',
+        entries: ['Sailors who know your light will offer you passage.'],
+      },
+    ],
+  },
+];
+
+/** A species with traits, senses, a second speed, a resistance and a subrace. */
+export const SAMPLE_RACES = [
+  {
+    name: 'Merrow-kin',
+    source: SOURCE,
+    page: 11,
+    size: ['M'],
+    sizeEntry: {
+      type: 'item',
+      name: 'Size:',
+      entries: ['Medium (about 5-6 feet tall)'],
+    },
+    speed: { walk: 30, swim: 30 },
+    darkvision: 60,
+    creatureTypes: ['humanoid'],
+    resist: ['cold'],
+    ability: [{ con: 2 }],
+    skillProficiencies: [{ athletics: true }],
+    languageProficiencies: [{ common: true, aquan: true }],
+    entries: [
+      'Merrow-kin are at home where the land meets the sea.',
+      {
+        type: 'entries',
+        name: 'Darkvision',
+        entries: ['You can see in dim light within 60 feet of you.'],
+      },
+      {
+        type: 'entries',
+        name: 'Tidal Lungs',
+        entries: ['You can breathe air and water.'],
+      },
+    ],
+  },
+];
+
+export const SAMPLE_SUBRACES = [
+  {
+    name: 'Reef',
+    source: SOURCE,
+    raceName: 'Merrow-kin',
+    raceSource: SOURCE,
+    page: 11,
+    ability: [{ wis: 1 }],
+    entries: [
+      {
+        type: 'entries',
+        name: 'Reef Lore',
+        entries: ['You know the safe passages through any reef.'],
+      },
+    ],
+  },
+];
+
+/** Optional features: one needing a class level and another feature. */
+export const SAMPLE_OPTIONAL_FEATURES = [
+  {
+    name: 'Tide Sense',
+    source: SOURCE,
+    page: 12,
+    featureType: ['EI'],
+    entries: ['You always know when the tide turns.'],
+  },
+  {
+    name: 'Undertow Grip',
+    source: SOURCE,
+    page: 12,
+    featureType: ['EI'],
+    prerequisite: [
+      {
+        level: { level: 5, class: { name: 'Warlock', visible: true } },
+        optionalfeature: ['tide sense|samplebook'],
+      },
+    ],
+    consumes: { name: 'Pact Point' },
+    entries: ['Your grip drags like the sea.'],
+  },
+];
+
 /** Every sample as one homebrew file. */
 export const SAMPLE_BREW = {
   _meta: SAMPLE_META,
+  baseitem: SAMPLE_BASE_ITEMS,
+  item: SAMPLE_ITEMS,
   spell: [
     SAMPLE_SPELL,
     SAMPLE_ATTACK_SPELL,
@@ -322,4 +634,9 @@ export const SAMPLE_BREW = {
   subclass: [SAMPLE_SUBCLASS],
   subclassFeature: SAMPLE_SUBCLASS_FEATURES,
   monster: [SAMPLE_CREATURE],
+  feat: SAMPLE_FEATS,
+  background: SAMPLE_BACKGROUNDS,
+  race: SAMPLE_RACES,
+  subrace: SAMPLE_SUBRACES,
+  optionalfeature: SAMPLE_OPTIONAL_FEATURES,
 };

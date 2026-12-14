@@ -201,8 +201,10 @@ export function conditionEffect(
     _id: stableId(`${ownerId}:effect:${condition}`),
     name: capitalize(condition),
     ...(img && { img }),
+    // Foundry 14's shape (decision 42): changes under `system`.
+    type: 'base',
     statuses: [condition],
-    changes: [],
+    system: { changes: [] },
     transfer: false,
     disabled: false,
   };

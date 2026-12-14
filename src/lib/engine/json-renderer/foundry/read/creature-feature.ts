@@ -16,7 +16,7 @@
  *   - `notes` lists what it saw but couldn't read.
  */
 import type { Ability } from './spell.ts';
-import { DAMAGE_TYPES, damageRolls, type Roll } from './dice.ts';
+import { DAMAGE_TYPES, damageRolls, healingRoll, type Roll } from './dice.ts';
 import { strings, untag } from './text.ts';
 
 export type FeatureKind =
@@ -63,6 +63,12 @@ export interface FeatureReading {
   multiattack: boolean;
   /** The spell it casts ("uses Spellcasting to cast Fear"). */
   casts?: { name: string; source: string; level?: number };
+  /** Damage it deals with no attack or save (a fire aura). */
+  damage?: Roll[];
+  /** Hit Points it regains (Regeneration). */
+  heal?: Roll;
+  /** When in a round it happens: "at the start of each of its turns". */
+  timing?: 'turnStart' | 'turnEnd';
   /** The DC to escape the grapple it imposes. */
   escape?: number;
   /** Legendary Resistance: its uses a day. */
@@ -182,6 +188,31 @@ export function readFeature(entry: unknown, kind: FeatureKind): FeatureReading {
   if (attack) out.attack = attack;
   const save = readSave(text);
   if (save) out.save = save;
+  if (!attack && !save) {
+    const damage = rolls(text);
+    if (damage.length) out.damage = damage;
+    const flatHeal = /regains (\d+) Hit Points/i.exec(untag(text));
+    const heal =
+      healingRoll(text) ??
+      (flatHeal
+        ? {
+            number: 0,
+            die: 0,
+            bonus: flatHeal[1],
+            kind: 'healing' as const,
+            types: [],
+          }
+        : null);
+    if (heal) out.heal = heal;
+  }
+  const plain = untag(text);
+  // "At the end of each of the balor's turns", "the start of its turn".
+  const turn =
+    /\b(start|end) of (?:each of )?(?:its|the [\w' -]{1,40}?['’]s) turns?\b/i.exec(
+      plain,
+    );
+  if (turn)
+    out.timing = turn[1].toLowerCase() === 'start' ? 'turnStart' : 'turnEnd';
   const area = AREA.exec(untag(text));
   if (area && save)
     out.area = {

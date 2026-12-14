@@ -202,7 +202,7 @@ const uuidId = (uuid: unknown): string =>
 
 /**
  * One class, subclass or class feature against the reference: the class
- * data, and every advancement by type and level. Granted items compare by the
+ * data (its starting equipment and wealth included), and every advancement by type and level. Granted items compare by the
  * names they point at (`names` looks up a UUID's document in its own set).
  */
 export function compareClassDoc(
@@ -226,6 +226,8 @@ export function compareClassDoc(
       norm(Boolean(o(o(s.spellcasting).preparation).formula)),
     'type.value': (s) => norm(o(s.type).value),
     'prerequisites.level': (s) => norm(o(s.prerequisites).level),
+    startingEquipment: (s) => equipmentKey(s),
+    wealth: (s) => norm(s.wealth).replace(/\s+/g, ''),
   };
   const out: Record<string, [string, string]> = {};
   let checked = 0;
@@ -503,5 +505,341 @@ export function compareCreatures(ours: Raw[], reference: Raw[]): CompareReport {
     reference.filter((d) => d.type === 'npc'),
     key,
     compareCreature,
+  );
+}
+
+// --- Items -------------------------------------------------------------------
+
+const COINS: Record<string, number> = {
+  pp: 1000,
+  gp: 100,
+  ep: 50,
+  sp: 10,
+  cp: 1,
+};
+
+/** A price in copper pieces, so 15 gp and 150 sp agree. */
+const priceCp = (p: unknown): string => {
+  const x = o(p);
+  const v =
+    Number(x.value ?? 0) * (COINS[String(x.denomination ?? 'gp')] ?? 100);
+  return v ? String(Math.round(v)) : '';
+};
+
+const dmg = (p: unknown): string => {
+  const x = o(p);
+  return x.denomination
+    ? `${x.number ?? ''}d${x.denomination}${x.bonus ? `+${norm(x.bonus)}` : ''} ${sortedList(x.types)}`.trim()
+    : '';
+};
+
+/**
+ * One item against the reference: its type, what it costs and weighs, its
+ * rarity, attunement and properties, a weapon's damage, range and mastery,
+ * armor's AC, charges, a container's capacity, its activities by type, and
+ * what its effects change.
+ */
+export function compareItem(
+  ours: Raw,
+  ref: Raw,
+): { diffs: Record<string, [string, string]>; checked: number } {
+  const fields: Record<string, (d: Raw, s: Raw) => string> = {
+    type: (d) => norm(d.type),
+    'type.value': (_, s) => norm(o(s.type).value),
+    'type.baseItem': (_, s) => norm(o(s.type).baseItem),
+    rarity: (_, s) => norm(s.rarity),
+    attunement: (_, s) => norm(s.attunement),
+    price: (_, s) => priceCp(s.price),
+    weight: (_, s) => norm(o(s.weight).value || ''),
+    properties: (_, s) => sortedList(s.properties),
+    magicalBonus: (_, s) => norm(s.magicalBonus ?? o(s.armor).magicalBonus),
+    'uses.max': (_, s) => norm(o(s.uses).max),
+  };
+  const weapon: typeof fields = {
+    'damage.base': (_, s) => dmg(o(s.damage).base),
+    // Left out, dnd5e rolls a versatile weapon's die one size up.
+    'damage.versatile': (_, s) => {
+      const v = o(o(s.damage).versatile);
+      const base = o(o(s.damage).base);
+      const props = Array.isArray(s.properties) ? s.properties : [];
+      const die = v.denomination
+        ? Number(v.denomination)
+        : props.includes('ver') && base.denomination
+          ? Number(base.denomination) + 2
+          : 0;
+      return die ? `d${die}` : '';
+    },
+    'range.value': (_, s) => norm(o(s.range).value),
+    'range.long': (_, s) => norm(o(s.range).long),
+    mastery: (_, s) => norm(s.mastery),
+    ammunition: (_, s) => norm(o(s.ammunition).type),
+  };
+  const armor: typeof fields = {
+    'armor.value': (_, s) => norm(o(s.armor).value),
+    'armor.dex': (_, s) => norm(o(s.armor).dex),
+    strength: (_, s) => norm(s.strength),
+  };
+  const container: typeof fields = {
+    capacity: (_, s) => norm(o(s.capacity).value),
+  };
+  const a = o(ours.system);
+  const b = o(ref.system);
+  const all = {
+    ...fields,
+    ...(ours.type === 'weapon' || ref.type === 'weapon' ? weapon : {}),
+    ...(o(a.armor).value || o(b.armor).value ? armor : {}),
+    ...(ours.type === 'container' || ref.type === 'container' ? container : {}),
+  };
+  const out: Record<string, [string, string]> = {};
+  for (const [k, f] of Object.entries(all)) {
+    const x = f(ours, a);
+    const y = f(ref, b);
+    if (x !== y) out[k] = [x, y];
+  }
+  const types = (s: Raw) =>
+    Object.values(o(s.activities))
+      .map((v) => norm(o(v).type))
+      .sort()
+      .join(',');
+  if (types(a) !== types(b)) out.activities = [types(a), types(b)];
+  if (effectsKey(ours) !== effectsKey(ref))
+    out.effects = [effectsKey(ours), effectsKey(ref)];
+  return { diffs: out, checked: Object.keys(all).length + 2 };
+}
+
+/** Items against a reference compendium, paired by name. */
+export function compareItems(ours: Raw[], reference: Raw[]): CompareReport {
+  const ITEM_TYPES = [
+    'weapon',
+    'equipment',
+    'consumable',
+    'tool',
+    'container',
+    'loot',
+  ];
+  return compareAll(
+    ours,
+    reference.filter((d) => ITEM_TYPES.includes(String(d.type))),
+    key,
+    compareItem,
+  );
+}
+
+/** Advancement of one type, as a list (dnd5e keeps a map; the compendia a list). */
+const advancementOf = (s: Raw, type: string): Raw[] =>
+  (Array.isArray(s.advancement)
+    ? (s.advancement as Raw[])
+    : Object.values(o(s.advancement)).map(o)
+  ).filter((a) => a.type === type);
+
+/** Ability score increases: points, the most on one, what's locked or fixed, the maximum. */
+const asiKey = (s: Raw): string =>
+  advancementOf(s, 'AbilityScoreImprovement')
+    .map((a) => {
+      const c = o(a.configuration);
+      const fixed = Object.entries(o(c.fixed))
+        .filter(([, v]) => v)
+        .map(([k, v]) => `${k}${v}`)
+        .sort();
+      // With nothing to spend, the cap means nothing.
+      const cap = Number(c.points) ? norm(c.cap) : '';
+      return `${norm(c.points)}/${cap} fixed:${fixed} locked:${sortedList(c.locked)} max:${norm(c.max)}`;
+    })
+    .join('|');
+
+/** Every Trait's grants, or its choices, across advancements (how they're split varies). */
+const traitKey = (s: Raw, part: 'grants' | 'choices'): string =>
+  advancementOf(s, 'Trait')
+    .flatMap((a) => {
+      const c = o(a.configuration);
+      return part === 'grants'
+        ? ((c.grants as unknown[]) ?? []).map(String)
+        : ((c.choices as unknown[]) ?? []).map(
+            (x) => `${norm(o(x).count)}[${sortedList(o(x).pool)}]`,
+          );
+    })
+    .sort()
+    .join(',');
+
+/** What an item's effects change, as "key=value" (conditions by status). */
+const effectsKey = (d: Raw): string =>
+  ((d.effects as Raw[]) ?? [])
+    .flatMap((e) => {
+      const changes = (o(e.system).changes ?? e.changes ?? []) as Raw[];
+      return changes.map((c) => `${norm(c.key)}=${norm(c.value)}`);
+    })
+    .sort()
+    .join(',');
+
+const activityTypes = (s: Raw): string =>
+  Object.values(o(s.activities))
+    .map((v) => norm(o(v).type))
+    .sort()
+    .join(',');
+
+function compareFields(
+  ours: Raw,
+  ref: Raw,
+  fields: Record<string, (d: Raw, s: Raw) => string>,
+): { diffs: Record<string, [string, string]>; checked: number } {
+  const out: Record<string, [string, string]> = {};
+  for (const [k, f] of Object.entries(fields)) {
+    const x = f(ours, o(ours.system));
+    const y = f(ref, o(ref.system));
+    if (x !== y) out[k] = [x, y];
+  }
+  return { diffs: out, checked: Object.keys(fields).length };
+}
+
+/**
+ * One feat against the reference: its category, prerequisites, ability
+ * score increase, proficiencies, uses, activities by type and what its
+ * effects change.
+ */
+export function compareFeat(ours: Raw, ref: Raw) {
+  return compareFields(ours, ref, {
+    'type.value': (_, s) => norm(o(s.type).value),
+    'type.subtype': (_, s) => norm(o(s.type).subtype),
+    'prerequisites.level': (_, s) => norm(o(s.prerequisites).level),
+    'prerequisites.repeatable': (_, s) =>
+      String(!!o(s.prerequisites).repeatable),
+    'prerequisites.items': (_, s) => sortedList(o(s.prerequisites).items),
+    requirements: (_, s) => norm(s.requirements),
+    'advancement.asi': (_, s) => asiKey(s),
+    'advancement.trait.grants': (_, s) => traitKey(s, 'grants'),
+    'advancement.trait.choices': (_, s) => traitKey(s, 'choices'),
+    'uses.max': (_, s) => norm(o(s.uses).max),
+    activities: (_, s) => activityTypes(s),
+    effects: (d) => effectsKey(d),
+  });
+}
+
+export function compareFeats(ours: Raw[], reference: Raw[]): CompareReport {
+  return compareAll(
+    ours,
+    reference.filter((d) => d.type === 'feat'),
+    key,
+    compareFeat,
+  );
+}
+
+/** A starting equipment entry list without its groups, as "type:count:key". */
+const equipmentKey = (s: Raw): string =>
+  ((s.startingEquipment as Raw[]) ?? [])
+    .filter((e) => e.type !== 'AND' && e.type !== 'OR')
+    // A linked item by its id: the same item may sit in the system's
+    // compendium or a module's.
+    .map((e) => {
+      const k = e.type === 'linked' ? String(e.key).split('.').pop() : e.key;
+      return `${norm(e.type)}:${norm(e.count)}:${norm(k)}`;
+    })
+    .sort()
+    .join(',');
+
+/**
+ * One background against the reference: its ability score increase,
+ * proficiencies, the items it grants (its feat), its starting equipment and
+ * the coin offered instead.
+ */
+/** Documents' names by id, so a grant of a side's own document compares by name. */
+const namesById = (docs: Raw[]) =>
+  new Map(docs.map((d) => [String(d._id), key(d)]));
+
+/** What a document's ItemGrants grant: names for its side's own documents, else UUIDs. */
+const grantsKey = (s: Raw, byId = new Map<string, string>()): string =>
+  advancementOf(s, 'ItemGrant')
+    .flatMap((a) =>
+      ((o(a.configuration).items as Raw[]) ?? []).map((i) => {
+        const uuid = String(o(i).uuid);
+        return byId.get(uuid.split('.').pop() ?? '') ?? uuid;
+      }),
+    )
+    .sort()
+    .join(',');
+
+export function compareBackground(
+  ours: Raw,
+  ref: Raw,
+  names: { ours?: Map<string, string>; ref?: Map<string, string> } = {},
+) {
+  const out = compareFields(ours, ref, {
+    'advancement.asi': (_, s) => asiKey(s),
+    'advancement.trait.grants': (_, s) => traitKey(s, 'grants'),
+    'advancement.trait.choices': (_, s) => traitKey(s, 'choices'),
+    startingEquipment: (_, s) => equipmentKey(s),
+    wealth: (_, s) => norm(s.wealth),
+  });
+  const x = grantsKey(o(ours.system), names.ours);
+  const y = grantsKey(o(ref.system), names.ref);
+  if (x !== y) out.diffs['advancement.grants'] = [x, y];
+  return { diffs: out.diffs, checked: out.checked + 1 };
+}
+
+/** Backgrounds, paired by name; a 2014 background's feature compares by name. */
+export function compareBackgrounds(
+  ours: Raw[],
+  reference: Raw[],
+): CompareReport {
+  const names = { ours: namesById(ours), ref: namesById(reference) };
+  return compareAll(
+    ours.filter((d) => d.type === 'background'),
+    reference.filter((d) => d.type === 'background'),
+    key,
+    (a, b) => compareBackground(a, b, names),
+  );
+}
+
+/** A species' speeds and senses: dnd5e 6 nests them, older documents don't. */
+const raceSpeed = (s: Raw, mode: string): string => {
+  const m = o(s.movement);
+  return norm(o(m.speeds)[mode] ?? m[mode]);
+};
+const raceSense = (s: Raw, sense: string): string => {
+  const x = o(s.senses);
+  return norm(o(x.ranges)[sense] ?? x[sense]);
+};
+
+/**
+ * Species against a reference compendium, paired by name: size, speeds,
+ * senses, creature type, ability scores, proficiencies, and the traits it
+ * grants by name (each side's own trait documents).
+ */
+export function compareRaces(ours: Raw[], reference: Raw[]): CompareReport {
+  const ourNames = namesById(ours);
+  const refNames = namesById(reference);
+  const granted = grantsKey;
+  const fields: Record<string, (s: Raw) => string> = {
+    sizes: (s) =>
+      sortedList(o(advancementOf(s, 'Size')[0]?.configuration).sizes),
+    'type.value': (s) => norm(o(s.type).value),
+    ...Object.fromEntries(
+      ['walk', 'fly', 'swim', 'climb', 'burrow'].map((m) => [
+        `movement.${m}`,
+        (s: Raw) => raceSpeed(s, m),
+      ]),
+    ),
+    darkvision: (s) => raceSense(s, 'darkvision'),
+    'advancement.asi': (s) => asiKey(s),
+    'advancement.trait.grants': (s) => traitKey(s, 'grants'),
+    'advancement.trait.choices': (s) => traitKey(s, 'choices'),
+  };
+  // The site names a subrace "Dwarf (Hill)"; dnd5e's 2014 compendium "Hill Dwarf".
+  const pairKey = (d: Raw) =>
+    key(d).replace(/^([^(;]+?) \(([^);]+)\)$/, '$2 $1');
+  return compareAll(
+    ours.filter((d) => d.type === 'race'),
+    reference.filter((d) => d.type === 'race'),
+    pairKey,
+    (a, b) => {
+      const out = compareFields(a, b, {
+        ...Object.fromEntries(
+          Object.entries(fields).map(([k, f]) => [k, (_: Raw, s: Raw) => f(s)]),
+        ),
+      });
+      const x = granted(o(a.system), ourNames);
+      const y = granted(o(b.system), refNames);
+      if (x !== y) out.diffs['advancement.traits'] = [x, y];
+      return { diffs: out.diffs, checked: out.checked + 1 };
+    },
   );
 }

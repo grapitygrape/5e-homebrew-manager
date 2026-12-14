@@ -12,6 +12,8 @@
  * Nothing here talks to Foundry: the manager's bridge writes what this
  * builds. `npm run foundry:refs` reads the compendia it is measured against.
  */
+export { readItem } from './read/item.ts';
+export type { ItemReading } from './read/item.ts';
 export { readSpell } from './read/spell.ts';
 export type { SpellReading } from './read/spell.ts';
 export {
@@ -28,8 +30,12 @@ export type { ClassReading, SubclassReading } from './read/class.ts';
 export { readProficiencies } from './read/proficiency.ts';
 export type { ProficiencyReading } from './read/proficiency.ts';
 export {
+  compareBackgrounds,
   compareClasses,
   compareCreatures,
+  compareFeats,
+  compareItems,
+  compareRaces,
   compareSpells,
 } from './dnd5e/compare.ts';
 export {

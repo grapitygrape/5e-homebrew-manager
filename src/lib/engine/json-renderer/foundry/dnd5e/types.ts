@@ -18,6 +18,9 @@ export interface CompendiumEntry {
   level?: number;
   /** "system", "module" or "world": a system's own compendium comes first. */
   packageType?: string;
+  /** It sits inside a container item (a pack's copy of its gear): a link
+   * prefers the item on its own. */
+  contained?: boolean;
 }
 
 /** What the target world reports about itself, so an export uses only what it knows. */
@@ -57,6 +60,10 @@ export interface FoundryExportContext {
   /** A spell's record by name and source, for copies (`exportForFoundry`
    * sets it from the file and the files loaded with it). */
   findSpell?: (name: string, source: string) => Entity | undefined;
+  /** Whether the exported file (or a file loaded with it) has this record,
+   * so a link to it points at the export's own compendium
+   * (`exportForFoundry` sets it). */
+  hasRecord?: (prop: string, name: string, source: string) => boolean;
   /** Art for a document, when the caller has some; dnd5e's default otherwise. */
   img?: { spell?: (r: SpellReading) => string | undefined };
 }

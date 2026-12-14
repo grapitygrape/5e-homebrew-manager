@@ -19,6 +19,7 @@
  *   - Pure. `system.advancement` is a map keyed by `_id`; `advancementMap()`
  *     makes one from a list.
  */
+import type { AbilityImprovementReading } from '../read/ability.ts';
 import type { ScaleReading } from '../read/class.ts';
 import { stableId } from './ids.ts';
 import type { TraitConfig } from './traits.ts';
@@ -117,6 +118,35 @@ export function abilityScoreImprovement(
     },
     { type: 'asi' },
     { level, name },
+  );
+}
+
+/**
+ * A feat's, background's or species' ability score increases: the abilities
+ * outside its choice are locked, and its maximum (an epic boon's 30) is kept.
+ */
+export function abilityImprovement(
+  ownerId: string,
+  a: AbilityImprovementReading,
+  name = '',
+): AdvancementData {
+  const keys = Object.keys(NO_FIXED) as (keyof typeof NO_FIXED)[];
+  return base(
+    advId(ownerId, 'asi', 0),
+    'AbilityScoreImprovement',
+    {
+      points: a.points,
+      cap: a.cap,
+      fixed: Object.fromEntries(keys.map((k) => [k, a.fixed[k] ?? 0])),
+      // A choice from every ability locks none.
+      locked: a.from.length
+        ? keys.filter((k) => !a.from.includes(k) && !a.fixed[k])
+        : [],
+      recommendation: null,
+      ...(a.max != null && { max: a.max }),
+    },
+    {},
+    { level: 0, name },
   );
 }
 

@@ -30,6 +30,11 @@ import type { Entity } from '../entity.ts';
 import { CLASS_KEYS, classesToFoundry } from './class.ts';
 import { spellToFoundry } from './spell.ts';
 import { creatureToFoundry } from './creature.ts';
+import { itemExported, itemToFoundry } from './item.ts';
+import { featToFoundry } from './feat.ts';
+import { backgroundToFoundry } from './background.ts';
+import { racesToFoundry } from './race.ts';
+import { optionalFeatureToFoundry } from './optionalfeature.ts';
 import type {
   ExportedDocument,
   ExportedPack,
@@ -51,8 +56,12 @@ export interface FoundryTypeWriter {
   /** Plural label: the compendium is "<book> <label>". */
   label: string;
   documentName: ExportedPack['documentName'];
-  /** One entity at a time. */
-  write?: (entity: Entity, ctx: FoundryExportContext) => ExportedDocument;
+  /** One entity at a time (with any documents it owns, such as a
+   * background's feature, after it). */
+  write?: (
+    entity: Entity,
+    ctx: FoundryExportContext,
+  ) => ExportedDocument | ExportedDocument[];
   /** The whole file at once, for a family whose documents link to each other. */
   writeAll?: (
     brew: Record<string, unknown>,
@@ -61,6 +70,8 @@ export interface FoundryTypeWriter {
   ) => { documents: ExportedDocument[]; failed: FoundryExport['failed'] };
   /** Other brew keys whose entries go in this writer's compendium. */
   covers?: string[];
+  /** Which records `write` takes (default: all); the rest wait for a later writer. */
+  accepts?: (entity: Entity) => boolean;
   /** The keys the dialog counts (default: all of them); features ride along with their class. */
   counts?: string[];
 }
@@ -100,6 +111,44 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     label: 'Creatures',
     documentName: 'Actor',
     write: creatureToFoundry,
+  },
+  {
+    key: 'item',
+    label: 'Items',
+    documentName: 'Item',
+    write: itemToFoundry,
+    covers: ['baseitem'],
+    accepts: itemExported,
+  },
+  {
+    key: 'feat',
+    label: 'Feats',
+    documentName: 'Item',
+    write: featToFoundry,
+  },
+  {
+    // Its feat links to the export's Feats compendium (`ctx.packs.feat`), a
+    // 2014 background's feature into its own (`ctx.packs.background`).
+    key: 'background',
+    label: 'Backgrounds',
+    documentName: 'Item',
+    write: backgroundToFoundry,
+  },
+  {
+    // A species and its traits, which its advancement grants by UUID
+    // (`ctx.packs.race`). Subraces are merged in, as the site lists them.
+    key: 'race',
+    label: 'Species',
+    documentName: 'Item',
+    writeAll: racesToFoundry,
+    covers: ['subrace'],
+    counts: ['race'],
+  },
+  {
+    key: 'optionalfeature',
+    label: 'Optional Features',
+    documentName: 'Item',
+    write: optionalFeatureToFoundry,
   },
 ];
 
@@ -180,6 +229,15 @@ export function exportForFoundry(
       const { __prop: _, ...rec } = hit as Entity;
       return rec;
     },
+    // Refs are case-insensitive ("alert|xphb").
+    hasRecord: (prop, name, source) =>
+      (lib ??= resolveFile(brew, files))
+        .records(prop)
+        .some(
+          (r) =>
+            String(r.name).toLowerCase() === name.toLowerCase() &&
+            String(r.source).toLowerCase() === source.toLowerCase(),
+        ),
     ...context,
   };
   for (const writer of FOUNDRY_TYPES) {
@@ -200,7 +258,10 @@ export function exportForFoundry(
     if (!write) continue;
     // Records as every output reads them: `_copy` applied from the file,
     // its dependencies and the site files the host loaded.
-    const list = (lib ??= resolveFile(brew, files)).records(writer.key);
+    const all = (lib ??= resolveFile(brew, files));
+    const list = [writer.key, ...(writer.covers ?? [])]
+      .flatMap((k) => all.records(k))
+      .filter((r) => writer.accepts?.(r as Entity) ?? true);
     if (!list.length) continue;
     const documents: ExportedDocument[] = [];
     for (const rec of list) {
@@ -211,7 +272,7 @@ export function exportForFoundry(
           throw new Error(
             `copies ${String(entity._copy.name)}, which isn't in this file or the files loaded with it`,
           );
-        documents.push(write(entity, ctx));
+        documents.push(...[write(entity, ctx)].flat());
       } catch (err) {
         failed.push({
           key: writer.key,

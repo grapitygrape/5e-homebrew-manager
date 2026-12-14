@@ -222,7 +222,8 @@ const ACTIVITY_COMMON: FoundryField[] = [
   {
     path: 'activation.type',
     type: 'string',
-    description: 'How it\'s used: "action", "bonus", "reaction", "minute"…',
+    description:
+      'How it\'s used: "action", "bonus", "reaction", "minute"…; a creature\'s also "legendary", "special", or "turnStart"/"turnEnd" for what happens on its turn.',
     from: 'time',
   },
   {
@@ -245,8 +246,8 @@ const ACTIVITY_COMMON: FoundryField[] = [
     path: 'consumption.targets[].type',
     type: '"itemUses" | "activityUses" | "attribute"',
     description:
-      "What a creature's action spends: its item's uses (a recharge, so many a day), or an attribute (legendary actions, Legendary Resistance).",
-    from: 'name ({@recharge}, "(3/Day)", "(Costs 2 Actions)")',
+      "What a creature's action spends: its item's uses (a recharge, so many a day), or an attribute (legendary actions, Legendary Resistance). A consumable's activity spends the item itself.",
+    from: 'name ({@recharge}, "(3/Day)", "(Costs 2 Actions)"), type',
   },
   {
     path: 'consumption.targets[].target',
@@ -378,6 +379,162 @@ const DAMAGE_PARTS: FoundryField = {
   opaque: true,
 };
 
+/** What every physical item has: quantity, weight, price, rarity, properties. */
+/** A background's or class's starting equipment, and the gold offered instead. */
+const STARTING_EQUIPMENT: FoundryField[] = [
+  {
+    path: 'system.startingEquipment',
+    type: 'array',
+    description:
+      'What a character starts with, as a flat list of entries that point at their group: a list of choices (a 2014 class) at the top, anything else in one AND group. An item no compendium has, and words ("a lucky charm"), are left out and noted.',
+    from: 'startingEquipment',
+  },
+  {
+    path: 'system.startingEquipment[]._id',
+    type: 'string',
+    description: "Stable: from its owner's id and the entry's place.",
+  },
+  {
+    path: 'system.startingEquipment[].group',
+    type: 'string | null',
+    description: "The group's id; null for the outer group.",
+  },
+  {
+    path: 'system.startingEquipment[].sort',
+    type: 'number',
+    description: 'Order, in steps of 100000.',
+  },
+  {
+    path: 'system.startingEquipment[].type',
+    type: '"AND" | "OR" | "linked" | "tool" | "weapon" | "armor" | "focus" | "currency"',
+    description:
+      "A group (all of / one of), a specific item, a category of the player's choice, or coin.",
+    from: 'startingEquipment (item, equipmentType, value)',
+  },
+  {
+    path: 'system.startingEquipment[].count',
+    type: 'number | null',
+    description: 'How many ("arrows (20)" is 20); null for one.',
+    from: 'quantity',
+  },
+  {
+    path: 'system.startingEquipment[].key',
+    type: 'string',
+    description:
+      'The item\'s compendium UUID, the category ("game", "sim", "holy") or the coin ("gp"). Left out on a group.',
+  },
+  {
+    path: 'system.startingEquipment[].requiresProficiency',
+    type: 'boolean',
+    description: 'false.',
+  },
+  {
+    path: 'system.wealth',
+    type: 'string',
+    description:
+      'The gold offered instead of the equipment: gold pieces ("50", a coin-only option) or a class\'s starting gold formula ("5d4 * 10"); empty when there is neither.',
+    from: 'startingEquipment (a coin-only option), startingEquipment.goldAlternative',
+  },
+];
+
+const ITEM_PHYSICAL: FoundryField[] = [
+  {
+    path: 'system.quantity',
+    type: 'number',
+    description: 'How many.',
+    from: 'quantity',
+  },
+  {
+    path: 'system.weight.value',
+    type: 'number',
+    description: 'Weight; 0 when the record gives none.',
+    from: 'weight',
+  },
+  { path: 'system.weight.units', type: 'string', description: '"lb".' },
+  {
+    path: 'system.price.value',
+    type: 'number',
+    description:
+      'Price in the largest coin that prices it whole (1500 cp is 15 gp); 0 when the record gives none.',
+    from: 'value',
+  },
+  {
+    path: 'system.price.denomination',
+    type: '"gp" | "sp" | "cp"',
+    description: 'The coin.',
+    from: 'value',
+  },
+  {
+    path: 'system.rarity',
+    type: 'string',
+    description: 'dnd5e\'s rarity key ("veryRare"); empty for mundane items.',
+    from: 'rarity',
+  },
+  {
+    path: 'system.properties',
+    type: 'string[]',
+    description:
+      'dnd5e\'s property keys: weapon properties ("fin", "two"), "stealthDisadvantage", "weightlessContents", "foc" (a focus, and every wand and rod), "mgc" (magical).',
+    from: 'property, stealth, containerCapacity.weightless, focus, rarity',
+  },
+];
+
+/** What an item someone carries or wears has: attunement and uses. */
+const ITEM_EQUIPPABLE: FoundryField[] = [
+  {
+    path: 'system.attunement',
+    type: '"" | "required" | "optional"',
+    description:
+      'Whether it needs attuning. Who may attune ("by a wizard") is in the notes; dnd5e doesn\'t check it.',
+    from: 'reqAttune',
+  },
+  {
+    path: 'system.uses.max',
+    type: 'string',
+    description: 'Charges; "1" for a consumable; empty otherwise.',
+    from: 'charges',
+  },
+  { path: 'system.uses.spent', type: 'number', description: '0.' },
+  {
+    path: 'system.uses.recovery',
+    type: 'array',
+    description: "When charges come back; empty when they don't.",
+  },
+  {
+    path: 'system.uses.recovery[].period',
+    type: '"dawn" | "dusk" | "day" | "sr" | "lr"',
+    description: 'At dawn, dusk, midnight, or on a short or long rest.',
+    from: 'recharge',
+  },
+  {
+    path: 'system.uses.recovery[].type',
+    type: '"formula" | "recoverAll"',
+    description: 'Some of them, or all.',
+    from: 'rechargeAmount',
+  },
+  {
+    path: 'system.uses.recovery[].formula',
+    type: 'string',
+    description: 'How many come back ("1d6 + 1").',
+    from: 'rechargeAmount',
+  },
+];
+
+const ITEM_BASE: FoundryField = {
+  path: 'system.type.baseItem',
+  type: 'string',
+  description:
+    'dnd5e\'s id for the base weapon, armor or tool ("longsword", "halfplate", "thief"), which proficiency goes by; empty for one dnd5e doesn\'t know.',
+  from: 'baseItem, name',
+};
+
+const ITEM_BONUS: FoundryField = {
+  path: 'system.magicalBonus',
+  type: 'number | null',
+  description: 'A magic bonus to attack and damage rolls.',
+  from: 'bonusWeapon',
+};
+
 // --- The types ---------------------------------------------------------------
 
 export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
@@ -389,7 +546,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     foundryType: 'npc',
     brewKeys: ['monster'],
     summary:
-      "A creature as an NPC actor, the way dnd5e's monster compendium writes it: its statistics, and its traits and actions as items. Its gear and spellcasting aren't exported yet.",
+      "A creature as an NPC actor, the way dnd5e's monster compendium writes it: its statistics, and its traits and actions as items. Its spells and gear link to the world's compendia, or are copied (decision 38).",
     maps: {
       'system.abilities': '<ability>',
       'system.skills': '<skill>',
@@ -680,7 +837,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'items',
         type: 'Item[]',
         description:
-          'Its traits and actions (see Creature feature and Natural weapon). Gear and spellcasting come later.',
+          'Its traits and actions (see Creature feature and Natural weapon), its spellcasting and the spells it carries copies of (Spell), and its gear (Gear).',
         opaque: true,
       },
       {
@@ -963,16 +1120,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       },
       ...SPELLCASTING('<class>'),
       { path: 'system.properties', type: 'string[]', description: 'Empty.' },
-      {
-        path: 'system.startingEquipment',
-        type: 'array',
-        description: 'Empty (not carried over yet).',
-      },
-      {
-        path: 'system.wealth',
-        type: 'string',
-        description: 'Empty (not carried over yet).',
-      },
+      ...STARTING_EQUIPMENT,
       ADVANCEMENT,
     ]),
   },
@@ -1082,16 +1230,16 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Advancement',
     document: 'Advancement',
     foundryType: 'ItemGrant',
-    brewKeys: ['class', 'subclass'],
-    summary: 'The features a level grants.',
+    brewKeys: ['class', 'subclass', 'background'],
+    summary: "The features a level grants, or a background's feat.",
     fields: [
       ...ADVANCEMENT_COMMON,
       {
         path: 'configuration.items[].uuid',
         type: 'string',
         description:
-          'A feature in the same compendium: `Compendium.<pack>.Item.<id>`.',
-        from: 'classFeatures, subclassFeatures',
+          "A feature in the same compendium: `Compendium.<pack>.Item.<id>`; a background's feat in the export's Feats compendium, or the world's.",
+        from: 'classFeatures, subclassFeatures, feats',
       },
       {
         path: 'configuration.items[].optional',
@@ -1124,7 +1272,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Advancement',
     document: 'Advancement',
     foundryType: 'Trait',
-    brewKeys: ['class'],
+    brewKeys: ['class', 'feat', 'background'],
     summary:
       "Proficiencies: saves, skills, weapons, armor, tools and languages, granted or chosen. Keys are dnd5e's: `skills:ath`, `weapon:mar:rapier`, `tool:art:smith`; a pool ends in `*`.",
     fields: [
@@ -1139,13 +1287,13 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'configuration.grants',
         type: 'string[]',
         description: 'Trait keys granted outright.',
-        from: 'proficiency, startingProficiencies, multiclassing.proficienciesGained',
+        from: 'proficiency, startingProficiencies, multiclassing.proficienciesGained, skillProficiencies, toolProficiencies, languageProficiencies',
       },
       {
         path: 'configuration.choices',
         type: '{ count, pool }[]',
         description: 'Choices.',
-        from: 'startingProficiencies (choose, any…)',
+        from: 'startingProficiencies (choose, any…), skillToolLanguageProficiencies',
       },
       {
         path: 'configuration.choices[].count',
@@ -1225,30 +1373,89 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Advancement',
     document: 'Advancement',
     foundryType: 'AbilityScoreImprovement',
-    brewKeys: ['class'],
+    brewKeys: ['class', 'feat', 'background'],
     summary:
-      'Two points to spend, or a feat. From the class\'s "Ability Score Improvement" and "Epic Boon" levels.',
+      'Points to spend on ability scores. A class\'s "Ability Score Improvement" and "Epic Boon" levels (two points, or a feat); a feat\'s or background\'s increase (`ability`), its alternatives merged into one question.',
     maps: { 'configuration.fixed': '<ability>' },
     fields: [
       ...ADVANCEMENT_COMMON,
-      { path: 'configuration.points', type: 'number', description: '2.' },
+      {
+        path: 'configuration.points',
+        type: 'number',
+        description:
+          'Points to spend: 2 for a class; a feat\'s or background\'s total ("+2 and +1" is 3).',
+        from: 'ability',
+      },
       {
         path: 'configuration.cap',
         type: 'number',
-        description: '2: the most for one ability.',
+        description: 'The most for one ability.',
+        from: 'ability',
       },
       {
         path: 'configuration.fixed.<ability>',
         type: 'number',
-        description: '0.',
+        description: 'A set increase ("Constitution +1"); 0 otherwise.',
+        from: 'ability',
       },
-      { path: 'configuration.locked', type: 'string[]', description: 'Empty.' },
+      {
+        path: 'configuration.locked',
+        type: 'string[]',
+        description:
+          "The abilities it can't raise: those outside a feat's or background's choice. Empty for a class.",
+        from: 'ability[].choose.from',
+      },
+      {
+        path: 'configuration.max',
+        type: 'number',
+        description:
+          "The highest score it allows (an epic boon's 30); left out for the usual 20.",
+        from: 'ability[].max',
+      },
       {
         path: 'configuration.recommendation',
         type: 'null',
         description: 'null.',
       },
-      { path: 'value.type', type: 'string', description: '"asi".' },
+      {
+        path: 'value',
+        type: 'object',
+        description: 'Empty for a feat or background: filled when it is added.',
+      },
+      {
+        path: 'value.type',
+        type: 'string',
+        description: '"asi" for a class; left out for a feat or background.',
+      },
+    ],
+  },
+  {
+    id: 'advancement:Size',
+    label: 'Size',
+    group: 'Advancement',
+    document: 'Advancement',
+    foundryType: 'Size',
+    brewKeys: ['race'],
+    summary: "A species' size, or the sizes a player picks from.",
+    fields: [
+      ...ADVANCEMENT_COMMON.filter((f) => f.path !== 'hint'),
+      {
+        path: 'configuration.sizes',
+        type: 'string[]',
+        description: 'dnd5e\'s size keys ("sm", "med").',
+        from: 'size',
+      },
+      {
+        path: 'hint',
+        type: 'html',
+        description: 'The size line\'s words ("Medium (about 4-5 feet tall)").',
+        from: 'sizeEntry',
+      },
+      {
+        path: 'value',
+        type: 'object',
+        description: 'Empty: filled when it is added.',
+      },
     ],
   },
   {
@@ -1277,13 +1484,547 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
   },
 
   // Activities
+  // Items (decision 36, F4): base items and items
+  {
+    id: 'weapon',
+    label: 'Weapon',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'weapon',
+    brewKeys: ['item', 'baseitem'],
+    summary:
+      'A weapon, with an attack activity; its damage, range, properties and mastery come from the record (a specific item from its base item).',
+    fields: itemFields([
+      ...ITEM_PHYSICAL,
+      ...ITEM_EQUIPPABLE,
+      {
+        path: 'system.type.value',
+        type: 'string',
+        description:
+          '"simpleM", "simpleR", "martialM" or "martialR"; empty when the record has no category.',
+        from: 'weaponCategory, type',
+      },
+      ITEM_BASE,
+      {
+        path: 'system.damage.base',
+        type: 'DamagePart',
+        description:
+          'The damage die and type (see Damage part); no dice for a weapon without a roll.',
+        from: 'dmg1, dmgType',
+        opaque: true,
+      },
+      {
+        path: 'system.damage.versatile',
+        type: 'DamagePart',
+        description:
+          'Two-handed damage, with no types (the base types apply). Left out when it has none.',
+        from: 'dmg2',
+        opaque: true,
+      },
+      {
+        path: 'system.range.value',
+        type: 'number | null',
+        description: 'Normal range in feet; null for a melee weapon.',
+        from: 'range',
+      },
+      {
+        path: 'system.range.long',
+        type: 'number | null',
+        description: 'Long range in feet.',
+        from: 'range',
+      },
+      { path: 'system.range.units', type: 'string', description: '"ft".' },
+      {
+        path: 'system.range.reach',
+        type: 'null',
+        description: 'Null: dnd5e works reach out from the Reach property.',
+      },
+      ITEM_BONUS,
+      {
+        path: 'system.mastery',
+        type: 'string',
+        description:
+          'Its mastery property, lower case ("sap"); empty when none.',
+        from: 'mastery',
+      },
+      {
+        path: 'system.ammunition.type',
+        type: 'string',
+        description:
+          'The ammunition it fires, as dnd5e names it ("crossbowBolt").',
+        from: 'ammoType',
+      },
+      ACTIVITIES,
+    ]),
+  },
+  {
+    id: 'equipment',
+    label: 'Equipment',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'equipment',
+    brewKeys: ['item', 'baseitem'],
+    summary:
+      'Armor, a shield, a ring, rod or wand, or a wondrous item someone wears or carries.',
+    fields: itemFields([
+      ...ITEM_PHYSICAL,
+      ...ITEM_EQUIPPABLE,
+      {
+        path: 'system.type.value',
+        type: 'string',
+        description:
+          '"light", "medium", "heavy", "shield", "ring", "rod", "wand", "wondrous", or "trinket" for a spellcasting focus.',
+        from: 'type, wondrous',
+      },
+      ITEM_BASE,
+      {
+        path: 'system.armor.value',
+        type: 'number',
+        description: 'Base Armor Class, or what a shield adds.',
+        from: 'ac',
+      },
+      {
+        path: 'system.armor.dex',
+        type: 'number | null',
+        description:
+          'The most Dexterity adds: 2 for medium armor, 0 for heavy, null for no limit.',
+        from: 'dexterityMax, type',
+      },
+      {
+        path: 'system.armor.magicalBonus',
+        type: 'number | null',
+        description: 'A magic bonus to AC.',
+        from: 'bonusAc',
+      },
+      {
+        path: 'system.strength',
+        type: 'number | null',
+        description: 'The Strength score heavy armor asks for.',
+        from: 'strength',
+      },
+      ACTIVITIES,
+    ]),
+  },
+  {
+    id: 'consumable',
+    label: 'Consumable',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'consumable',
+    brewKeys: ['item', 'baseitem'],
+    summary:
+      'Something used up: a potion, scroll, food, poison, explosive, ammunition, or gear 5etools marks as consumed. Healing it prints becomes a heal activity that uses it up.',
+    fields: itemFields([
+      ...ITEM_PHYSICAL,
+      ...ITEM_EQUIPPABLE,
+      {
+        path: 'system.type.value',
+        type: 'string',
+        description:
+          '"potion", "scroll", "food", "poison", "ammo" or "trinket".',
+        from: 'type, poison, miscTags',
+      },
+      {
+        path: 'system.type.subtype',
+        type: 'string',
+        description: 'Ammunition: its kind ("arrow"); empty otherwise.',
+        from: 'arrow, bolt, bulletFirearm, bulletSling, needleBlowgun',
+      },
+      {
+        path: 'system.uses.autoDestroy',
+        type: 'boolean',
+        description: 'True: one use, and it is gone.',
+      },
+      ACTIVITIES,
+    ]),
+  },
+  {
+    id: 'tool',
+    label: 'Tool',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'tool',
+    brewKeys: ['item', 'baseitem'],
+    summary:
+      "Artisan's tools, a gaming set, an instrument or a kit, with a check activity per DC its Utilize line names.",
+    fields: itemFields([
+      ...ITEM_PHYSICAL,
+      ...ITEM_EQUIPPABLE,
+      {
+        path: 'system.type.value',
+        type: 'string',
+        description: '"art", "game", "music", or empty for other tools.',
+        from: 'type',
+      },
+      ITEM_BASE,
+      {
+        path: 'system.ability',
+        type: 'string',
+        description: 'The ability its checks use ("dex").',
+        from: 'entries ("Ability:")',
+      },
+      ACTIVITIES,
+    ]),
+  },
+  {
+    id: 'container',
+    label: 'Container',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'container',
+    brewKeys: ['item', 'baseitem'],
+    summary: 'Something that holds other items: a backpack, a chest, a pack.',
+    fields: itemFields([
+      ...ITEM_PHYSICAL,
+      ...ITEM_EQUIPPABLE,
+      {
+        path: 'system.capacity.type',
+        type: 'string',
+        description: '"weight".',
+      },
+      {
+        path: 'system.capacity.value',
+        type: 'number | null',
+        description: 'Pounds it holds; null when the record gives none.',
+        from: 'containerCapacity.weight',
+      },
+    ]),
+  },
+  {
+    id: 'loot',
+    label: 'Loot',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'loot',
+    brewKeys: ['item', 'baseitem'],
+    summary: 'Treasure, trade goods and gear with nothing to use.',
+    fields: itemFields([
+      ...ITEM_PHYSICAL,
+      {
+        path: 'system.type.value',
+        type: 'string',
+        description:
+          '"gem", "art", "treasure", "material" (trade goods), "gear", or empty.',
+        from: 'type',
+      },
+    ]),
+  },
+  {
+    id: 'feat',
+    label: 'Feat',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'feat',
+    brewKeys: ['feat'],
+    summary:
+      "A feat, the way dnd5e's 2024 compendium writes one: its category, who can take it, and the ability scores and proficiencies it gives as advancement, so the sheet asks when it is added.",
+    fields: itemFields([
+      { path: 'system.type.value', type: 'string', description: '"feat".' },
+      {
+        path: 'system.type.subtype',
+        type: '"origin" | "general" | "fightingStyle" | "epicBoon" | ""',
+        description:
+          'The category; empty for one dnd5e has no subtype for (noted).',
+        from: 'category',
+      },
+      {
+        path: 'system.prerequisites.level',
+        type: 'number | null',
+        description:
+          'The character level it needs, when every alternative needs the same one. A class level stays in `requirements`.',
+        from: 'prerequisite[].level',
+      },
+      {
+        path: 'system.prerequisites.repeatable',
+        type: 'boolean',
+        description: 'Whether it can be taken more than once.',
+        from: 'repeatable',
+      },
+      {
+        path: 'system.prerequisites.items',
+        type: 'string[]',
+        description:
+          'Identifiers of the features it needs ("fighting-style"); left out when none.',
+        from: 'prerequisite[].feature',
+      },
+      {
+        path: 'system.requirements',
+        type: 'string',
+        description:
+          'Every other prerequisite, in the site\'s words ("Strength or Dexterity 13+").',
+        from: 'prerequisite',
+      },
+      { path: 'system.properties', type: 'string[]', description: 'Empty.' },
+      { path: 'system.uses.max', type: 'string', description: 'Empty.' },
+      { path: 'system.uses.spent', type: 'number', description: '0.' },
+      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
+      {
+        path: 'system.activities',
+        type: 'object',
+        description:
+          "Empty: a feat's activities aren't read from its text yet.",
+      },
+      {
+        path: 'system.advancement',
+        type: 'object',
+        description: 'Empty when it grants no ability scores or proficiencies.',
+      },
+      ADVANCEMENT,
+    ]),
+  },
+  {
+    id: 'optionalFeature',
+    label: 'Optional feature',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'feat',
+    brewKeys: ['optionalfeature'],
+    summary:
+      'An optional feature (an eldritch invocation, a maneuver, a metamagic option, a fighting style): a class feature with a subtype, the class level it needs as its level, written like a feat.',
+    fields: itemFields([
+      { path: 'system.type.value', type: 'string', description: '"class".' },
+      {
+        path: 'system.type.subtype',
+        type: 'string',
+        description:
+          'dnd5e\'s class feature subtype ("eldritchInvocation", "maneuver", "metamagic", "fightingStyle"…); empty for a type it lacks (noted).',
+        from: 'featureType',
+      },
+      {
+        path: 'system.prerequisites.level',
+        type: 'number | null',
+        description:
+          'The class level it needs ("Level 5+ Warlock" is 5), when every alternative needs the same one.',
+        from: 'prerequisite[].level',
+      },
+      {
+        path: 'system.prerequisites.repeatable',
+        type: 'boolean',
+        description: 'Whether it can be taken more than once.',
+        from: 'repeatable',
+      },
+      {
+        path: 'system.prerequisites.items',
+        type: 'string[]',
+        description:
+          'Identifiers of the features it needs ("fighting-style"), and of the optional features as "feat:<identifier>"; left out when none.',
+        from: 'prerequisite[].feature, prerequisite[].optionalfeature',
+      },
+      {
+        path: 'system.requirements',
+        type: 'string',
+        description:
+          'Every other prerequisite, in the site\'s words ("Strength or Dexterity 13+").',
+        from: 'prerequisite',
+      },
+      { path: 'system.properties', type: 'string[]', description: 'Empty.' },
+      { path: 'system.uses.max', type: 'string', description: 'Empty.' },
+      { path: 'system.uses.spent', type: 'number', description: '0.' },
+      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
+      {
+        path: 'system.activities',
+        type: 'object',
+        description:
+          "Empty: a feat's activities aren't read from its text yet.",
+      },
+      {
+        path: 'system.advancement',
+        type: 'object',
+        description: 'Empty when it grants no ability scores or proficiencies.',
+      },
+      ADVANCEMENT,
+    ]),
+  },
+  {
+    id: 'background',
+    label: 'Background',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'background',
+    brewKeys: ['background'],
+    summary:
+      "A background: its ability score increase, proficiencies and feat as advancement, and its starting equipment. A 2024 background with no languages of its own grants Common and two standard languages, as dnd5e's 2024 backgrounds do.",
+    fields: itemFields([ADVANCEMENT, ...STARTING_EQUIPMENT]),
+  },
+  {
+    id: 'race',
+    label: 'Species',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'race',
+    brewKeys: ['race', 'subrace'],
+    summary:
+      'A species, the way dnd5e\'s 2024 compendium writes one: its size, speeds, senses and creature type, its ability scores and proficiencies as advancement, and an ItemGrant of its traits, each a feat in the same compendium. A subrace is merged into its race, as the site lists them ("Dwarf (Hill)").',
+    fields: itemFields([
+      {
+        path: 'system.description.value',
+        type: 'html',
+        description:
+          'The text before its first trait; each trait is its own document.',
+        from: 'entries',
+      },
+      {
+        path: 'system.type.value',
+        type: 'string',
+        description: 'The creature type ("humanoid").',
+        from: 'creatureTypes',
+      },
+      { path: 'system.type.subtype', type: 'string', description: 'Empty.' },
+      { path: 'system.type.custom', type: 'string', description: 'Empty.' },
+      { path: 'system.movement.units', type: 'string', description: '"ft".' },
+      { path: 'system.movement.hover', type: 'boolean', description: 'false.' },
+      {
+        path: 'system.movement.speeds.<mode>',
+        type: 'string',
+        description:
+          'Each speed in feet ("30"): walk, fly, swim, climb, burrow. A speed equal to walking is written as that number.',
+        from: 'speed',
+      },
+      { path: 'system.senses.units', type: 'string', description: '"ft".' },
+      { path: 'system.senses.special', type: 'string', description: 'Empty.' },
+      {
+        path: 'system.senses.ranges.darkvision',
+        type: 'number | null',
+        description: 'Darkvision in feet.',
+        from: 'darkvision',
+      },
+      {
+        path: 'system.senses.ranges.blindsight',
+        type: 'number | null',
+        description: 'Blindsight in feet.',
+        from: 'blindsight',
+      },
+      {
+        path: 'system.senses.ranges.tremorsense',
+        type: 'null',
+        description: 'null.',
+      },
+      {
+        path: 'system.senses.ranges.truesight',
+        type: 'null',
+        description: 'null.',
+      },
+      ADVANCEMENT,
+    ]),
+    maps: { 'system.movement.speeds': '<mode>' },
+  },
+  {
+    id: 'raceTrait',
+    label: 'Species trait',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'feat',
+    brewKeys: ['race'],
+    summary:
+      'One of a species\' traits ("Stonecunning"), a feat of type "race" its species grants. Every named entry is one, except the ones the species\' fields carry or that only describe (Age, Size, Speed, Languages, and Darkvision when the species gives its range).',
+    fields: itemFields([
+      {
+        path: 'system.description.value',
+        type: 'html',
+        description: "The trait's text.",
+        from: 'entries[].entries',
+      },
+      {
+        path: 'system.identifier',
+        type: 'string',
+        description: "The trait's name as a slug.",
+        from: 'entries[].name',
+      },
+      { path: 'system.type.value', type: 'string', description: '"race".' },
+      { path: 'system.type.subtype', type: 'string', description: 'Empty.' },
+      {
+        path: 'system.prerequisites.level',
+        type: 'null',
+        description: 'null.',
+      },
+      {
+        path: 'system.prerequisites.repeatable',
+        type: 'boolean',
+        description: 'false.',
+      },
+      {
+        path: 'system.requirements',
+        type: 'string',
+        description: "The species' name.",
+        from: 'name',
+      },
+      { path: 'system.properties', type: 'string[]', description: 'Empty.' },
+      { path: 'system.uses.max', type: 'string', description: 'Empty.' },
+      { path: 'system.uses.spent', type: 'number', description: '0.' },
+      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
+      {
+        path: 'system.activities',
+        type: 'object',
+        description: "Empty: a trait's activities aren't read yet.",
+      },
+      { path: 'system.advancement', type: 'object', description: 'Empty.' },
+    ]),
+  },
+  {
+    id: 'backgroundFeature',
+    label: 'Background feature',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'feat',
+    brewKeys: ['background'],
+    summary:
+      'A 2014 background\'s feature ("Feature: …"), a feat of type "background" in the same compendium, which the background grants by UUID, as dnd5e\'s 2014 compendium has it.',
+    fields: itemFields([
+      {
+        path: 'name',
+        type: 'string',
+        description: 'The feature\'s name without "Feature: ".',
+        from: 'entries[].name',
+      },
+      {
+        path: 'system.description.value',
+        type: 'html',
+        description: "The feature's text.",
+        from: 'entries[].entries',
+      },
+      {
+        path: 'system.identifier',
+        type: 'string',
+        description: "The feature's name as a slug.",
+        from: 'entries[].name',
+      },
+      {
+        path: 'system.type.value',
+        type: 'string',
+        description: '"background".',
+      },
+      { path: 'system.type.subtype', type: 'string', description: 'Empty.' },
+      {
+        path: 'system.prerequisites.level',
+        type: 'null',
+        description: 'null.',
+      },
+      {
+        path: 'system.prerequisites.repeatable',
+        type: 'boolean',
+        description: 'false.',
+      },
+      {
+        path: 'system.requirements',
+        type: 'string',
+        description: "The background's name.",
+        from: 'name',
+      },
+      { path: 'system.properties', type: 'string[]', description: 'Empty.' },
+      { path: 'system.uses.max', type: 'string', description: 'Empty.' },
+      { path: 'system.uses.spent', type: 'number', description: '0.' },
+      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
+      { path: 'system.activities', type: 'object', description: 'Empty.' },
+      { path: 'system.advancement', type: 'object', description: 'Empty.' },
+    ]),
+  },
   {
     id: 'activity:attack',
     label: 'Attack',
     group: 'Activities',
     document: 'Activity',
     foundryType: 'attack',
-    brewKeys: ['spell', 'monster'],
+    brewKeys: ['spell', 'monster', 'item', 'baseitem'],
     summary: 'An attack roll, then damage on a hit.',
     fields: [
       ...ACTIVITY_COMMON,
@@ -1367,7 +2108,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Activities',
     document: 'Activity',
     foundryType: 'damage',
-    brewKeys: ['spell'],
+    brewKeys: ['spell', 'monster'],
     summary: 'Damage with no attack roll or save.',
     fields: [
       ...ACTIVITY_COMMON,
@@ -1382,7 +2123,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Activities',
     document: 'Activity',
     foundryType: 'heal',
-    brewKeys: ['spell'],
+    brewKeys: ['spell', 'monster', 'item', 'baseitem'],
     summary: 'Healing.',
     fields: [
       ...ACTIVITY_COMMON,
@@ -1528,27 +2269,36 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Activities',
     document: 'Activity',
     foundryType: 'check',
-    brewKeys: ['monster'],
-    summary: "An ability check against a DC: escaping a creature's grapple.",
+    brewKeys: ['monster', 'item', 'baseitem'],
+    summary:
+      "An ability check against a DC: escaping a creature's grapple, or using a tool.",
     fields: [
       ...ACTIVITY_COMMON,
-      { path: 'name', type: 'string', description: '"Escape Check".' },
+      {
+        path: 'name',
+        type: 'string',
+        description:
+          '"Escape Check", or a tool\'s uses at one DC ("Mend a Net/Weave a Snare").',
+        from: 'entries ("Utilize:")',
+      },
       {
         path: 'check.ability',
         type: 'string',
-        description: 'Empty: either skill.',
+        description: "Empty for an escape (either skill); a tool's ability.",
+        from: 'entries ("Ability:")',
       },
       {
         path: 'check.associated',
         type: 'string[]',
-        description: '["acr", "ath"]: Acrobatics or Athletics.',
+        description:
+          '["acr", "ath"] for an escape: Acrobatics or Athletics; empty for a tool (its own proficiency).',
       },
       { path: 'check.dc.calculation', type: 'string', description: 'Empty.' },
       {
         path: 'check.dc.formula',
         type: 'string',
-        description: 'The escape DC.',
-        from: 'entries ("escape DC 13")',
+        description: 'The DC.',
+        from: 'entries ("escape DC 13", "Utilize: … (DC 15)")',
       },
     ],
   },
@@ -1674,7 +2424,68 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         type: 'array',
         description: 'Empty, or how its uses come back.',
       },
+      {
+        path: 'system.quantity',
+        type: 'number',
+        description: 'How many it carries, when it is gear.',
+        from: 'gear[].quantity',
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.compendiumSource',
+        type: 'string',
+        description:
+          "When the creature's gear has it (decision 38): the compendium weapon the bridge copies in its place.",
+        from: 'gear',
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.keep',
+        type: 'string[]',
+        description:
+          'What the copy keeps from the stat block: its name, text, attack and uses.',
+      },
       ACTIVITIES,
+    ],
+  },
+  {
+    id: 'gearItem',
+    label: 'Gear',
+    group: 'Embedded',
+    document: 'Item',
+    foundryType: 'equipment',
+    brewKeys: ['monster'],
+    summary:
+      "Something a creature carries that it doesn't attack with (armor, a shield, a tool), named after the world's compendium item (decision 38): the bridge writes that item onto the creature.",
+    fields: [
+      ITEM_COMMON[0],
+      {
+        path: 'name',
+        type: 'string',
+        description: "The compendium item's name.",
+        from: 'gear',
+      },
+      {
+        path: 'type',
+        type: 'string',
+        description: 'The compendium item\'s type: "equipment", "loot"…',
+      },
+      {
+        path: 'system.quantity',
+        type: 'number',
+        description: 'How many it carries.',
+        from: 'gear[].quantity',
+      },
+      { path: 'system.equipped', type: 'boolean', description: 'true.' },
+      {
+        path: 'flags.foundry-homebrew-bridge.compendiumSource',
+        type: 'string',
+        description: 'The compendium item the bridge copies.',
+        from: 'gear',
+      },
+      {
+        path: 'flags.foundry-homebrew-bridge.keep',
+        type: 'string[]',
+        description: "Empty: all of it is the compendium's.",
+      },
     ],
   },
   {
@@ -1685,18 +2496,19 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     foundryType: 'base',
     brewKeys: ['spell'],
     summary:
-      "A condition an activity applies to its targets. Not transferred to the item's owner.",
+      "A condition an activity applies to its targets, or an item's bonuses: transferred to whoever carries the item (+1 to AC), or applied by the activity that uses it up (a potion). Foundry 14's shape (decision 42).",
     fields: [
       {
         path: '_id',
         type: 'string',
-        description: "Stable: from its owner's id and the condition.",
+        description:
+          'Stable: from its owner\'s id and the condition (or "bonuses").',
       },
       {
         path: 'name',
         type: 'string',
-        description: "The condition's name.",
-        from: 'conditionInflict',
+        description: "The condition's name, or the item's.",
+        from: 'conditionInflict, name',
       },
       {
         path: 'img',
@@ -1709,8 +2521,48 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         description: 'The condition.',
         from: 'conditionInflict',
       },
-      { path: 'changes', type: 'array', description: 'Empty.' },
-      { path: 'transfer', type: 'boolean', description: 'false.' },
+      { path: 'type', type: 'string', description: '"base".' },
+      {
+        path: 'system.changes',
+        type: 'array',
+        description:
+          "What it changes on the actor: empty for a condition; an item's bonuses otherwise.",
+        from: 'bonusAc, bonusSavingThrow, bonusAbilityCheck, bonusSpellAttack, bonusSpellSaveDc, ability, resist, immune, vulnerable, conditionImmune, modifySpeed',
+      },
+      {
+        path: 'system.changes[].key',
+        type: 'string',
+        description:
+          'The actor field: "system.attributes.ac.bonus", "system.bonuses.abilities.save", "system.abilities.con.value", "system.traits.dr.value", "system.attributes.movement.fly"…',
+      },
+      {
+        path: 'system.changes[].value',
+        type: 'string',
+        description:
+          'The amount ("+1"), score ("19"), damage type ("cold") or formula ("@attributes.movement.walk").',
+      },
+      {
+        path: 'system.changes[].type',
+        type: 'string',
+        description:
+          '"add", "upgrade" (raise to at least: a score an item sets), "override" or "multiply".',
+      },
+      {
+        path: 'system.changes[].phase',
+        type: 'string',
+        description: '"initial", as the compendia write it.',
+      },
+      {
+        path: 'system.changes[].priority',
+        type: 'null',
+        description: "null: Foundry's order for the change type.",
+      },
+      {
+        path: 'transfer',
+        type: 'boolean',
+        description:
+          "true for an item's bonuses while carried; false for a condition and for what a used-up item applies.",
+      },
       { path: 'disabled', type: 'boolean', description: 'false.' },
     ],
   },
@@ -1802,11 +2654,26 @@ export function foundrySchemaExamples(): Map<string, unknown[]> {
     packs: {
       spell: 'world.sample-book-spells',
       class: 'world.sample-book-classes',
+      feat: 'world.sample-book-feats',
+      background: 'world.sample-book-backgrounds',
+      race: 'world.sample-book-species',
     },
     // One spell in the world's compendia, so a creature both links one
     // (a cast activity) and carries a copy of another (decision 38).
     world: {
       compendium: [
+        {
+          uuid: `Compendium.world.sample-gear.Item.${stableId('sample:cutlass')}`,
+          name: 'Cutlass',
+          type: 'weapon',
+          packageType: 'world',
+        },
+        {
+          uuid: `Compendium.world.sample-gear.Item.${stableId('sample:buckler')}`,
+          name: 'Buckler',
+          type: 'equipment',
+          packageType: 'world',
+        },
         {
           uuid: `Compendium.world.sample-book-spells.Item.${stableId('spell:SampleBook:Breaking Swell')}`,
           name: 'Breaking Swell',
@@ -1824,11 +2691,14 @@ export function foundrySchemaExamples(): Map<string, unknown[]> {
     for (const doc of pack.documents) {
       const d: Raw = doc.data;
       const system = (d.system ?? {}) as Raw;
-      const item = FOUNDRY_SCHEMA.find(
+      // A feat and a class feature are both dnd5e feats: the pack tells them apart.
+      const candidates = FOUNDRY_SCHEMA.filter(
         (t) =>
           (t.group === 'Items' || t.group === 'Actors') &&
           t.foundryType === d.type,
       );
+      const item =
+        candidates.find((t) => t.brewKeys.includes(pack.key)) ?? candidates[0];
       if (item) add(item.id, d);
       for (const a of Object.values(
         (system.advancement ?? {}) as Record<string, Raw>,
@@ -1852,7 +2722,9 @@ export function foundrySchemaExamples(): Map<string, unknown[]> {
             ? 'naturalWeapon'
             : i.type === 'spell'
               ? 'spell'
-              : 'monsterFeature',
+              : i.type === 'feat'
+                ? 'monsterFeature'
+                : 'gearItem',
           i,
         );
         const base = ((i.system as Raw).damage as Raw | undefined)?.base;

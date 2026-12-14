@@ -93,7 +93,7 @@ function structured(obj: Raw, kind: ProficiencyKind): ProficiencyGrants {
     if (key === 'choose') {
       const c = (value ?? {}) as Raw;
       const from = Array.isArray(c.from)
-        ? c.from.map((x) => itemName(String(x)))
+        ? c.from.map((x) => ANY_KEYS[String(x)] ?? itemName(String(x)))
         : [];
       if (typeof c.fromFilter === 'string') {
         const token = weaponFilter(c.fromFilter);

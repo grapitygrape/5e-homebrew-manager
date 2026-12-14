@@ -16,8 +16,7 @@
  *   Its spellcasting is a feature that casts linked spells, or carries
  *   copies (creature-spellcasting.ts).
  *
- * NOT YET
- *   Its gear as embedded items: a note says so.
+ *   Its gear links to the world's compendia (creature-gear.ts).
  */
 import type { Entity } from '../entity.ts';
 import {
@@ -30,6 +29,7 @@ import { readFeatures } from '../read/creature-feature.ts';
 import { featureItems } from './creature-items.ts';
 import { readSpellcasting } from '../read/creature-spellcasting.ts';
 import { spellcastingItems } from './creature-spellcasting.ts';
+import { gearItems } from './creature-gear.ts';
 import { stableId } from './ids.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { SKILLS } from './traits.ts';
@@ -211,8 +211,6 @@ export function creatureToFoundry(
   if (r.ac.value != null && r.ac.text && !r.ac.natural)
     notes.push(`its Armor Class (${r.ac.value}) comes from ${r.ac.text}`);
   if (r.hp.special) notes.push(`Hit Points: ${r.hp.special}`);
-  if (Array.isArray(rec.gear) && rec.gear.length)
-    notes.push("its gear isn't exported yet (its attacks are)");
   const source = {
     book: ctx.source.abbreviation || ctx.source.json,
     page: r.page != null ? String(r.page) : '',
@@ -233,6 +231,8 @@ export function creatureToFoundry(
     ctx,
   );
   notes.push(...casting.notes);
+  const gear = gearItems(id, r, [...features.items, ...casting.items], ctx);
+  notes.push(...gear.notes);
   const spells = Object.fromEntries(
     Object.entries(casting.actor.slots).map(([lv, n]) => [
       `spell${lv}`,
@@ -311,7 +311,7 @@ export function creatureToFoundry(
       width: TOKEN[size] ?? 1,
       height: TOKEN[size] ?? 1,
     },
-    items: [...features.items, ...casting.items],
+    items: gear.items,
     effects: [],
     flags: {
       [FLAG_SCOPE]: { source: r.source, name: r.name, exporter: 'monster@1' },

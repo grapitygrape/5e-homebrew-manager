@@ -20,7 +20,7 @@ import type { EmbedResolver } from '../core/embed.ts';
 import { filesFinder } from '../core/page-records.ts';
 import type { DiscordEmbed, DiscordOptions } from '../core/print/discord.ts';
 import type { MarkdownOptions } from '../core/print/markdown.ts';
-import type { Edition } from '../core/sources.ts';
+import { addBrewSources, type Edition } from '../core/sources.ts';
 import type { Entry } from '../core/types.ts';
 import { fileEmbeds } from '../embeds/index.ts';
 import {
@@ -118,6 +118,9 @@ export function resolveFile(
   // Read, never changed (the resolvers copy what they change), so a host
   // can cache them; not copied here, as site files are large.
   const others = [...dependencies, ...siteFiles] as Rec[];
+  // Source lines name a brew's books in full, so learn the names it gives.
+  for (const f of [doc, ...(dependencies as Rec[])])
+    addBrewSources((f?._meta as Rec | undefined)?.sources);
   const ctx: TypeContext = {
     style,
     edition,

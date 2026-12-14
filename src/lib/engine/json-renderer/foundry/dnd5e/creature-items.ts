@@ -27,7 +27,9 @@ import { slugify } from '../read/class.ts';
 import {
   activity,
   attackActivity,
+  damageActivity,
   damagePart,
+  healActivity,
   escapeActivity,
   saveActivity,
   utilityActivity,
@@ -121,9 +123,15 @@ export function featureItems(
     /** The saving throw it forces (after an attack: on a hit). */
     const save = (n: number): ActivityData => {
       const sv = f.save!;
+      // A trait's save happens when it says ("when it dies").
       const a = saveActivity(
         n,
-        base,
+        f.kind === 'trait'
+          ? {
+              ...base,
+              activation: { type: f.timing ?? 'special', value: null },
+            }
+          : base,
         sv.abilities,
         sv.onSave,
         sv.damage.map(part),
@@ -222,6 +230,22 @@ export function featureItems(
         challenge: { attack: null, save: null, override: false },
       };
       activities.push(consume(a));
+    } else if (f.damage?.length || f.heal) {
+      // Damage or healing that just happens: on a turn, or when it says.
+      const when = {
+        ...base,
+        activation:
+          f.kind === 'trait'
+            ? { type: f.timing ?? (f.heal ? 'special' : ''), value: null }
+            : activation,
+      };
+      activities.push(
+        consume(
+          f.heal
+            ? healActivity(0, when, part(f.heal))
+            : damageActivity(0, when, f.damage!.map(part)),
+        ),
+      );
     } else if (f.kind !== 'trait' || f.legendaryResistance) {
       const a = utilityActivity(0, {
         ...base,

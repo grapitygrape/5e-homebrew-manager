@@ -78,6 +78,15 @@ main#pagecontent {
     border: 0;
     background: none;
   }
+
+  /* Upstream's near-white icons assume its orange title bar, which the shell removes. */
+  .ve-hwin__top-border-icon {
+    color: var(--shell-color-text-muted);
+
+    &:is(:hover, :focus-visible) {
+      color: var(--shell-color-text);
+    }
+  }
 }
 
 /* ── Panels - Source Footer ──────────────────────────────────────────────── */
