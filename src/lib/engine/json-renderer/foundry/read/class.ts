@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/read/class.ts — what a class or subclass gives a character, level by level.
+ * src/foundry/read/class.ts — what a class or subclass gives a character, level by level.
  *
  * INTENT
  *   Every export format needs the same facts about a class: its hit die,
@@ -32,8 +33,8 @@
 import {
   unpackClassFeatureUid,
   unpackSubclassFeatureUid,
-} from '../../json-renderer/class/resolve.ts';
-import type { Entity } from '../../types.ts';
+} from '../../class/resolve.ts';
+import type { Entity } from '../entity.ts';
 import { readProficiencies, type ProficiencyReading } from './proficiency.ts';
 import type { Ability } from './spell.ts';
 import { untag } from './text.ts';

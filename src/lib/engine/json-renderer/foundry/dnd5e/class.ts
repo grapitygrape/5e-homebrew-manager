@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/foundry/class.ts — a file's classes, subclasses and their features as dnd5e items.
+ * src/foundry/dnd5e/class.ts — a file's classes, subclasses and their features as dnd5e items.
  *
  * INTENT
  *   A class in Foundry is one `class` item whose advancement levels a
@@ -26,8 +27,8 @@
  *   - Pure. Links need `ctx.packs.class`, the compendium's collection id,
  *     which the caller knows once it has opened the compendium.
  */
-import { resolveBrewClasses } from '../../json-renderer/class/resolve.ts';
-import type { Entity } from '../../types.ts';
+import { resolveBrewClasses } from '../../class/resolve.ts';
+import type { Entity } from '../entity.ts';
 import {
   readClass,
   readSubclass,

@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/foundry/reference.ts — the Foundry documents the exporter writes, field by field.
+ * src/foundry/dnd5e/reference.ts — the Foundry documents the exporter writes, field by field.
  *
  * INTENT
  *   The Schema Reference shows a homebrew type's JSON fields on one tab and

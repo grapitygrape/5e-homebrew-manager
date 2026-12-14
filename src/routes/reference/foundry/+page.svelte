@@ -2,7 +2,7 @@
   Schema Reference, Foundry tab — the dnd5e documents the Foundry export
   writes: each item type, and the advancement, activities and effects inside
   them, field by field, with the homebrew field each comes from. The data and
-  the examples are the exporter's own (engine/export/foundry/reference.ts):
+  the examples are the exporter's own (json-renderer/foundry/dnd5e/reference.ts):
   made-up sample records run through it, so they show what an export writes.
   The selected type is `?type=`, which the JSON tab reads too.
 -->
@@ -16,7 +16,7 @@
     FOUNDRY_SCHEMA,
     FOUNDRY_SCHEMA_GROUPS,
     foundrySchemaExamples,
-  } from '#lib/engine/export/index.ts';
+  } from '#lib/engine/json-renderer/foundry/index.ts';
   import ReferenceShell from '../ReferenceShell.svelte';
 
   const examples = foundrySchemaExamples();

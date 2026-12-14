@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/foundry/index.ts — a homebrew file as Foundry (dnd5e) documents.
+ * src/foundry/dnd5e/index.ts — a homebrew file as Foundry (dnd5e) documents.
  *
  * INTENT
  *   The Foundry exporter, one writer per site type. `FOUNDRY_TYPES` is the
@@ -20,9 +21,8 @@
  *   - `_copy` parents outside the file come in through `resolve`; without it a
  *     copy whose parent isn't in the file is reported as failed.
  */
-import { resolveCopy } from '../../merge/index.ts';
-import { getEntityKey } from '../../merge/copy.ts';
-import type { Entity } from '../../types.ts';
+import { copyFinder, resolveCopy, type Rec } from '../../core/copy.ts';
+import type { Entity } from '../entity.ts';
 import { CLASS_KEYS, classesToFoundry } from './class.ts';
 import { spellToFoundry } from './spell.ts';
 import type {
@@ -155,21 +155,17 @@ export function exportForFoundry(
       ? (brew[writer.key] as Entity[])
       : [];
     if (!list.length) continue;
-    const own = Object.fromEntries(
-      list.filter((e) => !e._copy).map((e) => [getEntityKey(e, writer.key), e]),
-    );
+    // A base in the file (itself copied first, as upstream does).
+    const own = copyFinder<Rec>({ [writer.key]: list as Rec[] });
     const documents: ExportedDocument[] = [];
     for (const raw of list) {
       const name = String(raw.name ?? '?');
       try {
         let entity = raw;
         if (raw._copy) {
-          const parent = getEntityKey(
-            raw._copy as Record<string, unknown>,
-            writer.key,
-          );
-          entity = own[parent]
-            ? resolveCopy(raw, own, writer.key)
+          const copy = raw._copy as { name?: string; source?: string };
+          entity = own(String(copy.name), String(copy.source), writer.key)
+            ? (resolveCopy(raw as Rec, own, { prop: writer.key }) as Entity)
             : (opts.resolve?.(raw, writer.key) ?? raw);
           if (entity._copy)
             throw new Error(

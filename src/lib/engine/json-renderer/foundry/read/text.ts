@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/read/text.ts — the plain sentences inside site entries.
+ * src/foundry/read/text.ts — the plain sentences inside site entries.
  *
  * INTENT
  *   The readers look for mechanics in an entity's prose ("takes {@damage 8d6}
@@ -13,7 +14,7 @@
  *   - `untag()` is the display text of a string: what a reader quotes back
  *     ("Hold Person") rather than the markup ("{@spell hold person}").
  */
-import { LINK_TAGS, splitLinkTag } from '../../tag-registry.ts';
+import { LINK_TAGS, splitLinkTag } from '../../core/tag-registry.ts';
 
 /** Every string in an entries tree, in reading order. Table cells and list items included. */
 export function strings(node: unknown): string[] {

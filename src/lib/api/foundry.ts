@@ -22,7 +22,7 @@ import {
   type CheckResponse,
 } from '#lib/services/foundry-check-service.ts';
 import { radioactive } from '#lib/state/radioactive.svelte.ts';
-import type { FoundryWorldInfo } from '#lib/engine/export/foundry/types.ts';
+import type { FoundryWorldInfo } from '#lib/engine/json-renderer/foundry/dnd5e/types.ts';
 import type {
   BridgeClientInfo,
   BridgeResult,

@@ -46,7 +46,7 @@
 
 import type { NeptuniumSettings } from './neptunium-settings.ts';
 import type { ListEntry, ListKind } from '../shop-list.ts';
-import type { FoundryWorldInfo } from '../export/foundry/types.ts';
+import type { FoundryWorldInfo } from '../json-renderer/foundry/dnd5e/types.ts';
 
 /** What a module can do beyond `query`, sent in the handshake as `features`. */
 export const BRIDGE_FEATURES = {
@@ -410,7 +410,7 @@ export interface PackOpenCommand {
 }
 
 /**
- * Write finished documents (engine/export/) into a pack `packOpen` returned.
+ * Write finished documents (json-renderer/foundry/, synced from 5etools-rebuild) into a pack `packOpen` returned.
  * A document whose id is already there replaces it.
  */
 export interface PackWriteCommand {

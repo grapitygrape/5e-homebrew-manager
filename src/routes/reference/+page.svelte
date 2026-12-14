@@ -20,7 +20,7 @@
   import TextInput from '#lib/ui/TextInput.svelte';
   import type { EntitySchema } from '#lib/engine/audit/index.ts';
   import { getTypeSchema, toEntitySchema } from '#lib/api/index.ts';
-  import { foundrySchemaFor } from '#lib/engine/export/index.ts';
+  import { foundrySchemaFor } from '#lib/engine/json-renderer/foundry/index.ts';
   import ReferenceShell from './ReferenceShell.svelte';
 
   let { data }: PageProps = $props();

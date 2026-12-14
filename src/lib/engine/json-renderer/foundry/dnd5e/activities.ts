@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/foundry/activities.ts — dnd5e activities, effects and damage parts.
+ * src/foundry/dnd5e/activities.ts — dnd5e activities, effects and damage parts.
  *
  * INTENT
  *   Every Foundry item that does something (a spell, a monster's attack, a

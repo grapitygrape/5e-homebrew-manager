@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/read/proficiency.ts — the proficiencies an entity grants, as data.
+ * src/foundry/read/proficiency.ts — the proficiencies an entity grants, as data.
  *
  * INTENT
  *   Classes, backgrounds, species and feats grant proficiencies the same few

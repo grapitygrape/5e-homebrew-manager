@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/read/spell.ts — what a site spell does, as data.
+ * src/foundry/read/spell.ts — what a site spell does, as data.
  *
  * INTENT
  *   Every export format needs the same facts about a spell: when it's cast,
@@ -20,7 +21,7 @@
  *   - Abilities, schools, units and template shapes use the short codes 5e
  *     tools and Foundry share (`dex`, `evo`, `ft`, `sphere`).
  */
-import type { Entity } from '../../types.ts';
+import type { Entity } from '../entity.ts';
 import {
   damageRolls,
   healingRoll,

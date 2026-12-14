@@ -11,9 +11,9 @@
  *   renderRecord(dreg, 'html', { href });       // the card
  *   renderRecord(dreg, 'discordEmbed');         // a Discord embed
  *
- * Records resolve from the file alone: a `_copy` of a record in another
- * file (the site's, a dependency's) is kept as written. Embeds answer from
- * the file's own records unless `embed` is given.
+ * A `_copy` finds its base in the file, then its dependencies, then the
+ * site files the host loaded (`siteDataPaths` names those it needs); one
+ * found nowhere is kept as written. Spells read as written.
  */
 import type { RenderOptions } from '../core/doc.ts';
 import type { EmbedResolver } from '../core/embed.ts';
@@ -115,7 +115,14 @@ export function resolveFile(
   // Read, never changed (the resolvers copy what they change), so a host
   // can cache them; not copied here, as site files are large.
   const others = [...dependencies, ...siteFiles] as Rec[];
-  const ctx: TypeContext = { style, edition, file: doc, itemData, others };
+  const ctx: TypeContext = {
+    style,
+    edition,
+    file: doc,
+    itemData,
+    others,
+    siteFiles: siteFiles as Rec[],
+  };
   const embed = fileEmbeds([doc, ...others], { style, itemData });
   const byType = new Map<object, Rec[]>();
   const records = (prop: string): Rec[] => {

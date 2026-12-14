@@ -12,7 +12,7 @@ This is how the app's goals (see the README) reach Foundry, for a DM's own
 homebrew and for a creator's published content. For creators, the cost
 isn't the first conversion. It's keeping the Foundry version working every
 time Foundry or dnd5e changes how it stores data. So the knowledge of
-dnd5e's shapes lives in one place, `export/foundry/`. When the system
+dnd5e's shapes lives in one place, the dnd5e writer (`foundry/dnd5e/`). When the system
 changes, that writer changes, and everyone exports again. Stable ids mean
 the new export replaces the old documents in place, so links into them
 keep working.
@@ -31,9 +31,10 @@ Manager                                                   Foundry world (bridge 
                                                            (system, spell properties, statuses)
     for each type's compendium:
       packOpen ────────────────────────────────────────►  write.js openPack()  (make or empty it)
-    engine/export  (pure, told each compendium's id so documents can link)
+    json-renderer/foundry  (pure, synced from 5etools-rebuild; told each
+                            compendium's id so documents can link)
       read/    site entry → what it does (format-agnostic)
-      foundry/ that reading → dnd5e document data
+      dnd5e/   that reading → dnd5e document data
     for each type's compendium:
       packWrite × batches of ≤25 docs / ~400 KB ───────►  write.js writePack() (create, keepId)
     ◄──────────────────────── written / replaced / refused per batch
@@ -55,10 +56,10 @@ export that should leave nothing from the last one behind.
 
 | Path | Role |
 | --- | --- |
-| `src/lib/engine/export/read/` | **Pure, format-agnostic.** `spell.ts` reads a spell: casting time, range and area (from the fields, then the printed text), targets, duration, components and price, attack or save, damage and healing rolls with slot or cantrip scaling, inflicted conditions. `class.ts` reads a class or subclass level by level (below). `proficiency.ts` reads a proficiency block (fixed names, choices, categories), for classes now and backgrounds, species and feats later. `dice.ts` reads rolls from text; `text.ts` holds the sentence and tag helpers. `notes` lists what a reader saw but couldn't turn into data. |
-| `src/lib/engine/export/foundry/` | **Pure.** The dnd5e writer. `index.ts` holds the type registry (`FOUNDRY_TYPES`), `exportForFoundry`, copy resolution and `writeBatches`. `spell.ts` turns a spell reading into an Item; `class.ts` turns a file's classes and subclasses into class, subclass and feature Items. `advancement.ts` builds dnd5e's advancement entries; `traits.ts` maps proficiency names to dnd5e's trait keys. `activities.ts` builds the shared activities, damage parts and condition effects; `html.ts` turns entries into a description in the official compendia's style; `ids.ts` makes the stable ids and compendium UUIDs; `compare.ts` scores documents against a reference compendium. |
+| `src/lib/engine/json-renderer/foundry/read/` (synced) | **Pure, format-agnostic.** `spell.ts` reads a spell: casting time, range and area (from the fields, then the printed text), targets, duration, components and price, attack or save, damage and healing rolls with slot or cantrip scaling, inflicted conditions. `class.ts` reads a class or subclass level by level (below). `proficiency.ts` reads a proficiency block (fixed names, choices, categories), for classes now and backgrounds, species and feats later. `dice.ts` reads rolls from text; `text.ts` holds the sentence and tag helpers. `notes` lists what a reader saw but couldn't turn into data. |
+| `src/lib/engine/json-renderer/foundry/dnd5e/` (synced) | **Pure.** The dnd5e writer. `index.ts` holds the type registry (`FOUNDRY_TYPES`), `exportForFoundry`, copy resolution and `writeBatches`. `spell.ts` turns a spell reading into an Item; `class.ts` turns a file's classes and subclasses into class, subclass and feature Items. `advancement.ts` builds dnd5e's advancement entries; `traits.ts` maps proficiency names to dnd5e's trait keys. `activities.ts` builds the shared activities, damage parts and condition effects; `html.ts` turns entries into a description in the official compendia's style; `ids.ts` makes the stable ids and compendium UUIDs; `compare.ts` scores documents against a reference compendium. |
 | `src/lib/foundry-export.ts` | The orchestration above. `ExportIo` is injectable, so the flow is tested against a fake world (`state/foundry-export.test.ts`). |
-| `src/lib/engine/export/foundry/reference.ts`, `reference-samples.ts` | **Pure.** The Foundry half of the Schema Reference: every document type the writers make (items, advancement, activities, damage parts, effects), each field with its type, what it holds and the homebrew field it comes from; examples are the made-up sample records exported. |
+| `src/lib/engine/json-renderer/foundry/dnd5e/reference.ts`, `reference-samples.ts` (synced) | **Pure.** The Foundry half of the Schema Reference: every document type the writers make (items, advancement, activities, damage parts, effects), each field with its type, what it holds and the homebrew field it comes from; examples are the made-up sample records exported. |
 | `src/routes/reference/` | The Schema Reference page: a **Homebrew JSON** tab and a **Foundry (dnd5e)** tab. `?type=` carries the type across, so switching tabs shows a homebrew type as the document it exports to and back. |
 | `src/lib/components/FoundryExportModal.svelte` | The dialog: the types the file holds (unsupported ones listed too), a compendium per type, an empty-first option, progress, and the result with what the exporter couldn't carry over. |
 | `foundry-homebrew-bridge/scripts/write.js`, `scripts/lib/write.js` | The writer in Foundry. `lib/write.js` is pure: pack names, and the replace/create/refuse plan. |
@@ -144,27 +145,15 @@ die), starting equipment and wealth, and art.
 Creatures are next. Spellcasting creatures embed spells, which is why spells
 came first.
 
-## Moving to the renderer's repo
+## Where it's built
 
-The export is to move into the renderer's repo as one of its outputs, beside
-HTML, Markdown and Discord (its plan: "Foundry conversion", F2). What moves is
-`src/lib/engine/export/` as it stands: the readers, the dnd5e writers, the
-schema reference with its samples, `compare.ts`, and their tests
-(`export-foundry-*.test.ts`), which run on made-up records and need nothing
-from the manager. The manager keeps the I/O (`lib/foundry-export.ts`, the
-bridge), the export dialog and the Reference page, and imports the synced
-copy where it imports `engine/export/index.ts` today.
-
-What it uses from the rest of the manager's engine, and what that becomes:
-
-- `engine/merge` (`_copy` resolution for spells): replaced by the renderer's
-  `resolveFile`, as the plan says.
-- `engine/tag-registry.ts` and the class resolver
-  (`json-renderer/class/resolve.ts`): already the renderer's code, re-exported
-  or synced here.
-- `engine/types.ts` (`Entity`, `Entry`): the renderer's own record types.
-
-What's covered at the move, and how it measures, is under Measuring below.
+The readers, the dnd5e writers, the schema reference and `compare.ts` are
+built and tested in 5etools-rebuild (`src/foundry/`), as one of the
+renderer's outputs beside HTML, Markdown and Discord, and synced here with
+the renderer into `src/lib/engine/json-renderer/foundry/` (`npm run sync`
+there). Don't edit the synced copy; change it in 5etools-rebuild and sync.
+The manager keeps the I/O (`lib/foundry-export.ts`, the bridge), the export
+dialog and the Reference page.
 
 ## Adding a format
 
@@ -180,17 +169,17 @@ components, each activity's rolls, saves and attack type, and conditions.
 Descriptions and art aren't compared, and neither is a material's price (we
 record it; the official packs leave it 0).
 
-Dump a reference compendium from Foundry's console (F12, as a GM):
-
-```js
-const docs = (await game.packs.get("dnd-players-handbook.spells").getDocuments()).map((d) => d.toObject());
-foundry.utils.saveDataToFile(JSON.stringify(docs), "application/json", "ref-spells.json");
-```
-
-Then score an export against it from the manager's folder (`--diffs out.json` writes every disagreement). Each compendium the export makes is scored with its own comparison: spells as below, and classes by their class data and every advancement by type and level, with granted features compared by the names they point at (`compareClasses`):
+Score an export from 5etools-rebuild's folder. It reads the reference
+compendia straight from the Foundry install (`FOUNDRY_DATA`, else
+`E:\Foundry v14\Data`), so nothing is dumped by hand; `npm run foundry:refs`
+lists the compendium ids. Each compendium the export makes is scored with its
+own comparison: spells as below, and classes by their class data and every
+advancement by type and level, with granted features compared by the names
+they point at (`compareClasses`). `--diffs out.json` writes every
+disagreement.
 
 ```powershell
-node --experimental-strip-types --no-warnings scripts/export-benchmark.ts path\to\brew.json path\to\ref-spells.json
+npm run foundry:compare -- path\to\brew.json --pack dnd5e.spells24
 ```
 
 First results, against the official compendia:

@@ -4,8 +4,9 @@
  * so a host can load just those and hand them to `resolveFile`
  * (`siteFiles`): the files its embedded records live in (a homebrew
  * creature that embeds an official one then shows it, as the site does
- * with its own data loaded), and the creature templates its copies apply
- * (upstream applies the site's, data/bestiary/template.json).
+ * with its own data loaded), those its `_copy`s name a base in, and the
+ * creature templates its copies apply (upstream applies the site's,
+ * data/bestiary/template.json).
  *
  *   const paths = siteDataPaths(file, (p) => readDataFile(p));
  *   const siteFiles = await Promise.all(paths.map(readDataFile));
@@ -125,8 +126,58 @@ const usesTemplates = (file: unknown) =>
     );
   });
 
+/** The tag whose files hold a `_copy` base, by the array the copy is in.
+ * Spells read as written (src/api/types.ts), so they need none. */
+const COPY_TAG: Record<string, string> = {
+  monster: 'creature',
+  item: 'item',
+  baseitem: 'item',
+  magicvariant: 'item',
+  itemGroup: 'item',
+  subrace: 'race',
+  optionalfeature: 'optfeature',
+  vehicleUpgrade: 'vehupgrade',
+  tableGroup: 'table',
+  legendaryGroup: 'legroup',
+  classFeature: 'subclass',
+  subclassFeature: 'subclass',
+  ...Object.fromEntries(
+    [
+      'feat',
+      'background',
+      'race',
+      'condition',
+      'disease',
+      'status',
+      'reward',
+      'object',
+      'vehicle',
+      'trap',
+      'hazard',
+      'deity',
+      'language',
+      'table',
+      'cult',
+      'boon',
+      'charoption',
+      'recipe',
+      'facility',
+      'deck',
+      'card',
+      'action',
+      'sense',
+      'skill',
+      'itemProperty',
+      'itemMastery',
+      'class',
+      'subclass',
+    ].map((t) => [t, t]),
+  ),
+};
+
 /** The site's data files the file needs: those its embedded records live
- * in, and the creature templates when its copies use them. */
+ * in, those its `_copy`s name a base in, and the creature templates when
+ * its copies use them. */
 export function siteDataPaths(
   file: unknown,
   readIndex: (path: string) => Rec | null | undefined,
@@ -137,9 +188,12 @@ export function siteDataPaths(
     if (!indexes.has(path)) indexes.set(path, readIndex(path));
     return indexes.get(path);
   };
-  for (const ref of embedRefs(file)) {
-    const prop = ref.prop ?? propOfTag(ref.tag);
-    const key = prop.endsWith('Fluff') ? prop : ref.tag;
+  /** The files a record of `key` (a tag, or an indexed fluff array) lives
+   * in. */
+  const add = (
+    key: string,
+    ref: { name?: unknown; source?: unknown; className?: unknown },
+  ) => {
     const indexed = INDEXED[key];
     if (indexed) {
       // A class by its name ("Death Knight" → "deathknight"), else by source.
@@ -151,20 +205,46 @@ export function siteDataPaths(
           : String(v).toLowerCase();
       const want = norm(
         indexed.byName
-          ? ref.tag === 'subclass'
-            ? (ref.keys?.className ?? '')
-            : ref.name
+          ? key === 'subclass'
+            ? (ref.className ?? '')
+            : (ref.name ?? '')
           : (ref.source ?? ''),
       );
       const hit = Object.entries(index(indexed.index) ?? {}).find(
         ([k]) => norm(k) === want,
       )?.[1];
       if (typeof hit === 'string') paths.add(indexed.dir + hit);
-      if (ref.tag === 'creature') paths.add('bestiary/legendarygroups.json');
-      continue;
+      if (key === 'creature') paths.add('bestiary/legendarygroups.json');
+      return;
     }
-    for (const f of FILES[ref.tag] ?? []) paths.add(f);
-    if (FLUFF_FILES[prop]) paths.add(FLUFF_FILES[prop]);
+    for (const f of FILES[key] ?? []) paths.add(f);
+  };
+  for (const ref of embedRefs(file)) {
+    const prop = ref.prop ?? propOfTag(ref.tag);
+    const key = prop.endsWith('Fluff') ? prop : ref.tag;
+    const named = { ...ref, className: ref.keys?.className };
+    if (INDEXED[key]) add(key, named);
+    else {
+      add(ref.tag, named);
+      if (FLUFF_FILES[prop]) paths.add(FLUFF_FILES[prop]);
+    }
+  }
+  // A copy whose base is in the file itself needs no site file.
+  const key = (r: Rec) =>
+    `${String(r.name).toLowerCase()}|${String(r.source).toLowerCase()}`;
+  const own = new Set(
+    Object.keys(COPY_TAG).flatMap((prop) => {
+      const list = (file as Rec | null)?.[prop];
+      return Array.isArray(list) ? list.map((r) => key(r as Rec)) : [];
+    }),
+  );
+  for (const [prop, tag] of Object.entries(COPY_TAG)) {
+    const list = (file as Rec | null)?.[prop];
+    if (!Array.isArray(list)) continue;
+    for (const rec of list) {
+      const copy = (rec as Rec | null)?._copy as Rec | undefined;
+      if (copy?.name && !own.has(key(copy))) add(tag, copy);
+    }
   }
   if (usesTemplates(file)) paths.add('bestiary/template.json');
   return [...paths];

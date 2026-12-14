@@ -67,7 +67,13 @@ export interface TypeContext {
   itemData?: item.ItemLookupData;
   /** Its dependencies and the site files the host loaded. */
   others?: Rec[];
+  /** The site files alone (`siteFiles`). */
+  siteFiles?: Rec[];
 }
+
+/** Where a `_copy` looks after the file: its dependencies, then the site
+ * files the host loaded (`siteDataPaths` names those its copies need). */
+const copyFrom = (ctx: TypeContext) => ({ dependencies: ctx.others ?? [] });
 
 /** One record's outputs, bound to its view. */
 export interface Outputs {
@@ -129,13 +135,17 @@ export interface TypeDef {
  * style alone. */
 function simple<D>(
   props: string[],
-  resolve: (file: never) => unknown[],
+  resolve: (file: never, opts: never) => unknown[],
   toView: (rec: never, o: { style: Style }) => D,
   out: Parameters<typeof outputs<D>>[1],
 ): TypeDef {
   return {
     props,
-    resolve: (ctx) => resolve(pickArrays(ctx.file, props) as never) as Rec[],
+    resolve: (ctx) =>
+      resolve(
+        pickArrays(ctx.file, props) as never,
+        copyFrom(ctx) as never,
+      ) as Rec[],
     view: (rec, ctx) =>
       outputs(toView(rec as never, { style: ctx.style }), out),
   };
@@ -163,7 +173,15 @@ const classCache = new WeakMap<Rec, ReturnType<typeof resolveBrewClasses>>();
 const classesOf = (ctx: TypeContext) => {
   let r = classCache.get(ctx.file);
   if (!r) {
-    r = resolveBrewClasses(pickArrays(ctx.file, CLASS_ARRAYS) as never);
+    // Only the files with classes: each dependency is resolved in turn.
+    const dependencies = (ctx.others ?? []).filter((f) =>
+      ['class', 'subclass', 'classFeature', 'subclassFeature'].some(
+        (p) => list(f, p).length,
+      ),
+    );
+    r = resolveBrewClasses(pickArrays(ctx.file, CLASS_ARRAYS) as never, {
+      dependencies: dependencies as never,
+    });
     classCache.set(ctx.file, r);
   }
   return r;
@@ -184,7 +202,7 @@ const creaturesOf = (ctx: TypeContext) => {
         ...list(ctx.file, prop),
         ...(ctx.others ?? []).flatMap((f) => list(f, prop)),
       ];
-    r = resolveBrewCreatures(arrays as never);
+    r = resolveBrewCreatures(arrays as never, copyFrom(ctx) as never);
     creatureCache.set(ctx.file, r);
   }
   return r;
@@ -229,7 +247,10 @@ export const TYPES: TypeDef[] = [
   {
     props: ['feat'],
     resolve: (ctx) =>
-      feat.resolveBrewFeats(pickArrays(ctx.file, ['feat']) as never) as Rec[],
+      feat.resolveBrewFeats(
+        pickArrays(ctx.file, ['feat']) as never,
+        copyFrom(ctx) as never,
+      ) as Rec[],
     view: (rec, ctx) =>
       outputs(
         feat.toFeatView(rec as never, {
@@ -261,6 +282,7 @@ export const TYPES: TypeDef[] = [
     resolve: (ctx) =>
       optfeature.resolveBrewOptionalfeatures(
         pickArrays(ctx.file, ['optionalfeature']) as never,
+        copyFrom(ctx) as never,
       ) as Rec[],
     view: (rec, ctx) =>
       outputs(
@@ -279,12 +301,33 @@ export const TYPES: TypeDef[] = [
   },
   // Races with their subraces merged in, as the site lists them, and each
   // subrace as its own race ("Elf (High)").
-  simple(['race', 'subrace'], race.resolveBrewRaces, race.toRaceView, {
-    html: race.raceToHtml,
-    markdown: race.raceToMarkdown,
-    embed: race.raceToDiscordEmbed,
-    text: race.raceToText,
-  }),
+  // A `_copy` finds a site race among the site's merged races, as
+  // upstream does, so the site's race files go in as `site`.
+  {
+    ...simple(['race', 'subrace'], race.resolveBrewRaces, race.toRaceView, {
+      html: race.raceToHtml,
+      markdown: race.raceToMarkdown,
+      embed: race.raceToDiscordEmbed,
+      text: race.raceToText,
+    }),
+    resolve: (ctx) => {
+      const arrays = pickArrays(ctx.file, ['race', 'subrace']) as never;
+      const siteFiles = ctx.siteFiles ?? [];
+      const dependencies = (ctx.others ?? []).filter(
+        (f) => !siteFiles.includes(f),
+      ) as never;
+      const site = {
+        race: siteFiles.flatMap((f) => list(f, 'race')),
+        subrace: siteFiles.flatMap((f) => list(f, 'subrace')),
+      } as never;
+      try {
+        return race.resolveBrewRaces(arrays, { site, dependencies }) as Rec[];
+      } catch {
+        // Site files that don't resolve alone: look in them as written.
+        return race.resolveBrewRaces(arrays, copyFrom(ctx) as never) as Rec[];
+      }
+    },
+  },
   {
     props: ['monster'],
     resolve: (ctx) =>
@@ -327,7 +370,7 @@ export const TYPES: TypeDef[] = [
           'itemGroup',
           ...ITEM_TABLES,
         ]) as item.BrewItemData,
-        { style: ctx.style },
+        { style: ctx.style, dependencies: (ctx.others ?? []) as never },
       ) as Rec[],
     view: (rec, ctx) => {
       const tables = pickArrays(ctx.file, ITEM_TABLES) as item.ItemLookupData;
@@ -423,6 +466,7 @@ export const TYPES: TypeDef[] = [
     resolve: (ctx) =>
       vehicle.resolveBrewVehicles(
         pickArrays(ctx.file, ['vehicle', 'vehicleUpgrade']) as never,
+        copyFrom(ctx) as never,
       ) as Rec[],
     view: (rec, ctx) =>
       outputs(
@@ -525,6 +569,7 @@ export const TYPES: TypeDef[] = [
     resolve: (ctx) =>
       deck.resolveBrewDecks(
         pickArrays(ctx.file, ['deck', 'card']) as never,
+        copyFrom(ctx) as never,
       ) as Rec[],
     view: (rec, ctx) =>
       outputs(deck.toDeckView(rec as never, { style: ctx.style }), {
@@ -537,7 +582,10 @@ export const TYPES: TypeDef[] = [
   {
     props: ['card'],
     resolve: (ctx) =>
-      deck.resolveBrewCards(pickArrays(ctx.file, ['card']) as never) as Rec[],
+      deck.resolveBrewCards(
+        pickArrays(ctx.file, ['card']) as never,
+        copyFrom(ctx) as never,
+      ) as Rec[],
     view: (rec, ctx) =>
       outputs(deck.toCardView(rec as never, { style: ctx.style }), {
         html: deck.cardToHtml,

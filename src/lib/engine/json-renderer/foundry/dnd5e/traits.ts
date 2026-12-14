@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/foundry/traits.ts — proficiency names as dnd5e trait keys.
+ * src/foundry/dnd5e/traits.ts — proficiency names as dnd5e trait keys.
  *
  * INTENT
  *   dnd5e's Trait advancement grants proficiencies by key: `skills:ath`,

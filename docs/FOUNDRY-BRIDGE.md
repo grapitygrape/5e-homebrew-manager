@@ -97,7 +97,7 @@ unrelated HTTP connections.
 | `src/lib/components/FoundryReportModal.svelte`                                  | The report UI.                                                                                                                     |
 | `foundry-homebrew-bridge/`                                                      | The Foundry module.                                                                                                                |
 | `src/lib/services/bridge-deploy.ts`                                             | Copies the module into Foundry's `Data/modules` from Settings.                                                                     |
-| `src/lib/engine/export/`, `src/lib/foundry-export.ts`                           | **Pure** exporters (homebrew → Foundry documents) and the Export to Foundry flow; see FOUNDRY-EXPORT.md.                          |
+| `src/lib/engine/json-renderer/foundry/` (synced), `src/lib/foundry-export.ts` | **Pure** exporters (homebrew → Foundry documents) and the Export to Foundry flow; see FOUNDRY-EXPORT.md.                          |
 | `foundry-homebrew-bridge/scripts/write.js`                                      | Writes exported documents into a world compendium (`worldInfo`, `packOpen`, `packWrite`).                                         |
 
 Every judgement lives in the pure engine modules; the bridge only searches and

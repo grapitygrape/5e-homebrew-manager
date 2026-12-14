@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/foundry/html.ts — site entries as a Foundry description.
+ * src/foundry/dnd5e/html.ts — site entries as a Foundry description.
  *
  * INTENT
  *   Foundry descriptions are HTML with dnd5e's own enrichers. Written the way
@@ -12,7 +13,7 @@
  *   - Pure string building; no DOM. Text is escaped before tags are expanded.
  *   - `inline()` is the tag half on its own, for one-line fields.
  */
-import { LINK_TAGS, splitLinkTag } from '../../tag-registry.ts';
+import { LINK_TAGS, splitLinkTag } from '../../core/tag-registry.ts';
 import { tagText } from '../read/text.ts';
 
 const INNER_TAG = /\{@([a-zA-Z][a-zA-Z0-9]*)(?: ([^{}]*))?\}/g;

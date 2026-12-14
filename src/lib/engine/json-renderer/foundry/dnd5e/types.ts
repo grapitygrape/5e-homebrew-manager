@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/foundry/types.ts — the Foundry exporter's inputs and outputs.
+ * src/foundry/dnd5e/types.ts — the Foundry exporter's inputs and outputs.
  */
 import type { SpellReading } from '../read/spell.ts';
 

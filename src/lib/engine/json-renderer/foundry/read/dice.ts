@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/read/dice.ts — damage and healing rolls in printed text.
+ * src/foundry/read/dice.ts — damage and healing rolls in printed text.
  *
  * INTENT
  *   "takes {@damage 8d6} fire damage", "4d6 fire damage plus 4d6 radiant

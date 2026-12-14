@@ -4,7 +4,7 @@
   Lists what the file holds: each type the exporter writes gets a checkbox and
   the compendium it goes to (editable); types it can't write yet are listed so
   nothing is silently skipped. Export builds the documents in the manager
-  (lib/foundry-export.ts → engine/export) and writes them through the bridge,
+  (lib/foundry-export.ts → json-renderer/foundry) and writes them through the bridge,
   with a progress bar; the result says what landed, what was replaced, what
   the world refused and what the exporter couldn't carry over.
 -->

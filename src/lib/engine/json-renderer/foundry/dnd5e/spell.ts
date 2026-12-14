@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/foundry/spell.ts — a site spell as a dnd5e spell item.
+ * src/foundry/dnd5e/spell.ts — a site spell as a dnd5e spell item.
  *
  * INTENT
  *   `readSpell` says what the spell does; this maps it to dnd5e's spell data:
@@ -13,7 +14,7 @@
  *     come in through `ctx.world`; a property the world doesn't know is left
  *     out rather than failing the whole document.
  */
-import type { Entity } from '../../types.ts';
+import type { Entity } from '../entity.ts';
 import { readSpell, type SpellReading } from '../read/spell.ts';
 import {
   attackActivity,

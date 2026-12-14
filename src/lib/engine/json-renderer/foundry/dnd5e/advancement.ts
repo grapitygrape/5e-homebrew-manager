@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/foundry/advancement.ts — dnd5e advancement entries.
+ * src/foundry/dnd5e/advancement.ts — dnd5e advancement entries.
  *
  * INTENT
  *   dnd5e levels a character through an item's `system.advancement`: hit

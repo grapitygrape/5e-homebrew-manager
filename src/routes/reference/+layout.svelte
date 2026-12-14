@@ -11,7 +11,7 @@
   import {
     FOUNDRY_SCHEMA,
     foundrySchemaFor,
-  } from '#lib/engine/export/index.ts';
+  } from '#lib/engine/json-renderer/foundry/index.ts';
 
   let { children } = $props();
 

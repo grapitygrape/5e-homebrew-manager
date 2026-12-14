@@ -132,6 +132,9 @@ export interface BrewResolveOptions extends ResolveOptions {
    * and theirs the file's base items, and `_copy` / `{#itemEntry}` can name
    * site records. */
   site?: SiteItemData;
+  /** Other files a `_copy` may name (its `_meta.dependencies`), looked in
+   * before the site. */
+  dependencies?: BrewItemData[];
 }
 
 /** Fields only `_preserve` copies, for item, itemGroup and magicvariant. */
@@ -194,15 +197,22 @@ export function resolveBrewItems(
   brew: BrewItemData,
   opts: BrewResolveOptions = {},
 ): ResolvedItem[] {
-  const { site } = opts;
+  const { site, dependencies = [] } = opts;
+  const from: BrewItemData[] = [
+    ...dependencies,
+    ...(site
+      ? [{ ...site.items, ...site.base, ...site.variants } as BrewItemData]
+      : []),
+  ];
   const siteFind =
-    site &&
-    copyFinder<ItemRecord>({
-      item: site.items.item,
-      itemGroup: site.items.itemGroup,
-      baseitem: site.base.baseitem,
-      magicvariant: site.variants.magicvariant,
-    });
+    from.length > 0
+      ? copyFinder<ItemRecord>({
+          item: from.flatMap((f) => f.item ?? []),
+          itemGroup: from.flatMap((f) => f.itemGroup ?? []),
+          baseitem: from.flatMap((f) => f.baseitem ?? []),
+          magicvariant: from.flatMap((f) => f.magicvariant ?? []),
+        })
+      : undefined;
   const lists = load(
     {
       baseitem: brew.baseitem,

@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/foundry/compare.ts — how close an exported document is to a reference.
+ * src/foundry/dnd5e/compare.ts — how close an exported document is to a reference.
  *
  * INTENT
  *   The exporter's quality bar is the official compendia, so it needs a

@@ -4,11 +4,11 @@
  * FLOW
  *   read the file → ask the world what it supports (worldInfo) → open or make
  *   each compendium (packOpen), so documents can link into it → build the
- *   documents (engine/export, pure) → write each compendium's documents in
+ *   documents (json-renderer/foundry, pure) → write each compendium's documents in
  *   batches (packWrite) so every command finishes well inside the bridge's
  *   timeout and progress can show.
  *
- * The conversion is entirely in engine/export; the bridge module only writes
+ * The conversion is entirely in json-renderer/foundry (synced from 5etools-rebuild); the bridge module only writes
  * what it's handed. Runs the same in the desktop webview and the web app: it
  * only uses lib/api calls.
  */
@@ -20,7 +20,7 @@ import {
   type OpenedPack,
   type PackWriteResult,
 } from '#lib/api/index.ts';
-import type { FoundryWorldInfo } from '#lib/engine/export/index.ts';
+import type { FoundryWorldInfo } from '#lib/engine/json-renderer/foundry/index.ts';
 import {
   brewRules,
   brewSource,
@@ -29,7 +29,7 @@ import {
   exportForFoundry,
   FOUNDRY_TYPES,
   writeBatches,
-} from '#lib/engine/export/index.ts';
+} from '#lib/engine/json-renderer/foundry/index.ts';
 
 export interface ExportChoice {
   key: string;

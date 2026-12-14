@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/foundry/reference-samples.ts — made-up records the Foundry reference exports as its examples.
+ * src/foundry/dnd5e/reference-samples.ts — made-up records the Foundry reference exports as its examples.
  *
  * INTENT
  *   The Schema Reference's Foundry tab shows each document type's fields

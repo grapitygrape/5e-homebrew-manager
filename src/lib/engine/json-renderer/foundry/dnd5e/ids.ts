@@ -1,5 +1,6 @@
+// Generated copy, edits will be replaced.
 /**
- * engine/export/foundry/ids.ts — stable Foundry document ids.
+ * src/foundry/dnd5e/ids.ts — stable Foundry document ids.
  *
  * INTENT
  *   Foundry ids are 16 letters and digits. Deriving them from what a document
