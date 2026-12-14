@@ -73,6 +73,17 @@ only if the world defines it. A condition effect is only made for a status
 the world has, and it uses the world's own icon. Anything left out is a
 note in the result, not a failed document.
 
+## Links to the world's compendia
+
+`worldInfo` also lists the spells and gear in the world's Item compendia
+(name, type, uuid, rules version, a spell's level; bridge 1.12.0). A
+creature's Spellcasting feature casts the spells found there, as dnd5e's own
+monsters do, and copies onto the creature only the ones missing. Its gear
+names the compendium item: on `packWrite` the bridge copies that item onto
+the actor (1.13.0), keeping the export's id and quantity, and for a weapon
+the stat block's name, text and attack. The dialog's "Copy spells onto each
+creature" copies every spell instead. Copies of gear wait on the item writer.
+
 ## Adding a type
 
 1. A reader in `read/<type>.ts`, if the type needs one. A creature reader
