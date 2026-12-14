@@ -4,7 +4,7 @@
  * pairs.
  */
 import { inlineText, type Inline, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { toCardDoc, toDeckDoc } from './doc.ts';
 import { cardToBlocks } from './embed.ts';
 import { cardToHtml, deckToHtml } from './html.ts';
@@ -15,14 +15,16 @@ const foot = (notes: Inline[][], sourceLine: string) =>
     .filter(Boolean)
     .join('\n');
 
-export function deckToText(view: DeckView): string {
+export function deckToText(view: DeckView, opts: TextOptions = {}): string {
   const doc = toDeckDoc(view);
   const cards = doc.cards.map(({ card, text }) =>
-    [textBlocks(card.face), textBlocks(text)].filter(Boolean).join('\n'),
+    [textBlocks(card.face, opts), textBlocks(text, opts)]
+      .filter(Boolean)
+      .join('\n'),
   );
   return [
     doc.name,
-    textBlocks(doc.body),
+    textBlocks(doc.body, opts),
     cards.length ? ['Cards', ...cards].join('\n\n') : '',
     foot(doc.sourceNotes, doc.sourceLine),
   ]
@@ -30,11 +32,11 @@ export function deckToText(view: DeckView): string {
     .join('\n\n');
 }
 
-export function cardToText(view: CardView): string {
+export function cardToText(view: CardView, opts: TextOptions = {}): string {
   const doc = toCardDoc(view);
   return [
     doc.name,
-    textBlocks(cardToBlocks(view)),
+    textBlocks(cardToBlocks(view), opts),
     foot(doc.sourceNotes, doc.sourceLine),
   ]
     .filter(Boolean)
@@ -47,12 +49,12 @@ export function deckToClipboard(
   view: DeckView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: deckToHtml(view, opts), text: deckToText(view) };
+  return { html: deckToHtml(view, opts), text: deckToText(view, opts) };
 }
 
 export function cardToClipboard(
   view: CardView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: cardToHtml(view, opts), text: cardToText(view) };
+  return { html: cardToHtml(view, opts), text: cardToText(view, opts) };
 }

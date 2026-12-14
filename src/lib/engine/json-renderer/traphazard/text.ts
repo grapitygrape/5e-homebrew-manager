@@ -4,12 +4,15 @@
  * text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { toTrapHazardDoc } from './doc.ts';
 import { trapHazardToHtml } from './html.ts';
 import type { TrapHazardView } from './view.ts';
 
-export function trapHazardToText(view: TrapHazardView): string {
+export function trapHazardToText(
+  view: TrapHazardView,
+  opts: TextOptions = {},
+): string {
   const doc = toTrapHazardDoc(view);
   const head = [doc.name, inlineText(doc.type)].filter(Boolean);
   const foot = [
@@ -18,7 +21,7 @@ export function trapHazardToText(view: TrapHazardView): string {
       : '',
     doc.sourceLine,
   ].filter(Boolean);
-  return [head.join('\n'), textBlocks(doc.body), foot.join('\n')]
+  return [head.join('\n'), textBlocks(doc.body, opts), foot.join('\n')]
     .filter(Boolean)
     .join('\n\n');
 }
@@ -31,6 +34,6 @@ export function trapHazardToClipboard(
 ): { html: string; text: string } {
   return {
     html: trapHazardToHtml(view, opts),
-    text: trapHazardToText(view),
+    text: trapHazardToText(view, opts),
   };
 }

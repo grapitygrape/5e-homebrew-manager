@@ -40,6 +40,9 @@ const brew = {
   monster: [{ name: 'Not yet' }],
 };
 
+/** The dnd5e Item types the fake world's system has. */
+const ITEM_TYPES = ['spell', 'class', 'subclass', 'feat'];
+
 /** A world with one compendium store, writing the way the bridge does. */
 function fakeWorld(spellProperties: string[]) {
   const packs = new Map<string, Map<string, Record<string, unknown>>>();
@@ -67,7 +70,7 @@ function fakeWorld(spellProperties: string[]) {
         documents: Record<string, unknown>[],
       ) => {
         const store = packs.get(pack)!;
-        const plan = planWrite(new Set(store.keys()), documents, ['spell']);
+        const plan = planWrite(new Set(store.keys()), documents, ITEM_TYPES);
         for (const d of [...plan.replace, ...plan.create]) store.set(d._id, d);
         writes.push(documents.length);
         return {
@@ -162,5 +165,74 @@ describe('Export to Foundry', () => {
       replaced: 0,
       written: 30,
     });
+  });
+
+  it('opens a compendium before building, so a class links to its features there', async () => {
+    const world = fakeWorld(['vocal']);
+    const classBrew = {
+      _meta: brew._meta,
+      class: [
+        {
+          name: 'Tidewarden',
+          source: 'TestBook',
+          hd: { number: 1, faces: 8 },
+          classFeatures: ['Undertow|Tidewarden|TestBook|1'],
+        },
+      ],
+      classFeature: [
+        {
+          name: 'Undertow',
+          source: 'TestBook',
+          className: 'Tidewarden',
+          classSource: 'TestBook',
+          level: 1,
+          entries: ['You pull a creature toward you.'],
+        },
+      ],
+    };
+    const io = { ...world.io, read: async () => structuredClone(classBrew) };
+    const plan = await planFoundryExport('c.json', io.read);
+    expect(plan.choices).toEqual([
+      {
+        key: 'class',
+        label: 'Classes',
+        count: 1,
+        supported: true,
+        packLabel: 'Test Book classes',
+      },
+    ]);
+    const out = await runFoundryExport(
+      {
+        file: 'c.json',
+        clientId: 'c',
+        packs: { class: 'My classes' },
+        clear: false,
+      },
+      io as never,
+    );
+    expect(out.packs[0]).toMatchObject({
+      documents: 2,
+      written: 2,
+      failed: [],
+    });
+    const stored = [...world.packs.get('My classes')!.values()] as {
+      _id: string;
+      type: string;
+      system: {
+        advancement?: Record<
+          string,
+          { type: string; configuration: { items?: { uuid: string }[] } }
+        >;
+      };
+    }[];
+    const cls = stored.find((d) => d.type === 'class')!;
+    const feat = stored.find((d) => d.type === 'feat')!;
+    const grant = Object.values(cls.system.advancement!).find(
+      (a) => a.type === 'ItemGrant',
+    )!;
+    // The fake world's pack id is its label.
+    expect(grant.configuration.items![0].uuid).toBe(
+      `Compendium.My classes.Item.${feat._id}`,
+    );
   });
 });

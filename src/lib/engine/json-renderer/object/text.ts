@@ -3,12 +3,12 @@
  * src/object/text.ts — an object as plain text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { toObjectDoc } from './doc.ts';
 import { objectToHtml } from './html.ts';
 import type { ObjectView } from './view.ts';
 
-export function objectToText(view: ObjectView): string {
+export function objectToText(view: ObjectView, opts: TextOptions = {}): string {
   const doc = toObjectDoc(view);
   const head = [doc.name, inlineText(doc.size)];
   const foot = [
@@ -20,7 +20,7 @@ export function objectToText(view: ObjectView): string {
   return [
     head.join('\n'),
     doc.attributes.map((a) => `${a.label}: ${inlineText(a.value)}`).join('\n'),
-    textBlocks(doc.body),
+    textBlocks(doc.body, opts),
     foot.join('\n'),
   ]
     .filter(Boolean)
@@ -33,5 +33,5 @@ export function objectToClipboard(
   view: ObjectView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: objectToHtml(view, opts), text: objectToText(view) };
+  return { html: objectToHtml(view, opts), text: objectToText(view, opts) };
 }

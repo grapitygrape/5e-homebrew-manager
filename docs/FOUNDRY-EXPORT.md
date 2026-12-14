@@ -29,11 +29,12 @@ Manager                                                   Foundry world (bridge 
     read the file
     worldInfo ─────────────────────────────────────────►  write.js worldInfo()
                                                            (system, spell properties, statuses)
-    engine/export  (pure)
+    for each type's compendium:
+      packOpen ────────────────────────────────────────►  write.js openPack()  (make or empty it)
+    engine/export  (pure, told each compendium's id so documents can link)
       read/    site entry → what it does (format-agnostic)
       foundry/ that reading → dnd5e document data
     for each type's compendium:
-      packOpen ────────────────────────────────────────►  write.js openPack()  (make or empty it)
       packWrite × batches of ≤25 docs / ~400 KB ───────►  write.js writePack() (create, keepId)
     ◄──────────────────────── written / replaced / refused per batch
   FoundryExportModal: progress, then the result
@@ -54,8 +55,8 @@ export that should leave nothing from the last one behind.
 
 | Path | Role |
 | --- | --- |
-| `src/lib/engine/export/read/` | **Pure, format-agnostic.** `spell.ts` reads a spell: casting time, range and area (from the fields, then the printed text), targets, duration, components and price, attack or save, damage and healing rolls with slot or cantrip scaling, inflicted conditions. `dice.ts` reads rolls from text; `text.ts` holds the sentence and tag helpers. `notes` lists what a reader saw but couldn't turn into data. |
-| `src/lib/engine/export/foundry/` | **Pure.** The dnd5e writer. `index.ts` holds the type registry (`FOUNDRY_TYPES`), `exportForFoundry`, copy resolution and `writeBatches`. `spell.ts` turns a spell reading into an Item. `activities.ts` builds the shared activities, damage parts and condition effects; `html.ts` turns entries into a description in the official compendia's style; `ids.ts` makes the stable ids; `compare.ts` scores documents against a reference compendium. |
+| `src/lib/engine/export/read/` | **Pure, format-agnostic.** `spell.ts` reads a spell: casting time, range and area (from the fields, then the printed text), targets, duration, components and price, attack or save, damage and healing rolls with slot or cantrip scaling, inflicted conditions. `class.ts` reads a class or subclass level by level (below). `proficiency.ts` reads a proficiency block (fixed names, choices, categories), for classes now and backgrounds, species and feats later. `dice.ts` reads rolls from text; `text.ts` holds the sentence and tag helpers. `notes` lists what a reader saw but couldn't turn into data. |
+| `src/lib/engine/export/foundry/` | **Pure.** The dnd5e writer. `index.ts` holds the type registry (`FOUNDRY_TYPES`), `exportForFoundry`, copy resolution and `writeBatches`. `spell.ts` turns a spell reading into an Item; `class.ts` turns a file's classes and subclasses into class, subclass and feature Items. `advancement.ts` builds dnd5e's advancement entries; `traits.ts` maps proficiency names to dnd5e's trait keys. `activities.ts` builds the shared activities, damage parts and condition effects; `html.ts` turns entries into a description in the official compendia's style; `ids.ts` makes the stable ids and compendium UUIDs; `compare.ts` scores documents against a reference compendium. |
 | `src/lib/foundry-export.ts` | The orchestration above. `ExportIo` is injectable, so the flow is tested against a fake world (`state/foundry-export.test.ts`). |
 | `src/lib/components/FoundryExportModal.svelte` | The dialog: the types the file holds (unsupported ones listed too), a compendium per type, an empty-first option, progress, and the result with what the exporter couldn't carry over. |
 | `foundry-homebrew-bridge/scripts/write.js`, `scripts/lib/write.js` | The writer in Foundry. `lib/write.js` is pure: pack names, and the replace/create/refuse plan. |
@@ -77,6 +78,61 @@ note in the result, not a failed document.
 3. One entry in `FOUNDRY_TYPES`: brew key, label, document class, writer.
    The dialog lists it, and the rest of the flow carries it unchanged.
 4. Tests beside `__tests__/export-foundry-spell.test.ts`.
+
+A family whose documents link to each other (a class and its features) is
+one entry with `writeAll` (the whole file at once) and `covers` (its other
+brew keys), so they share a compendium. Links are compendium UUIDs:
+`ctx.packs[key]` is the compendium's id, which the flow knows because it
+opens every compendium before it builds.
+
+## Classes
+
+A file's classes, subclasses, class features and subclass features export
+together into one compendium ("Test Book classes"), the way dnd5e's own
+compendia keep them. Each class is a `class` item whose advancement levels a
+character; each subclass is a `subclass` item; each feature is a `feat` item
+(type "Class Feature") the advancement grants by UUID.
+
+What a class carries over:
+
+| From the site record | dnd5e |
+| --- | --- |
+| `hd`, `primaryAbility` | hit die and a HitPoints advancement; primary ability (any one, or all) |
+| `proficiency`, `startingProficiencies` | Trait advancements at level 1 for a new character (`primary`): saves, skills, weapons, armor, tools, languages |
+| `multiclassing.proficienciesGained` | Trait advancements for a multiclass (`secondary`); a kind both grant the same is one advancement with no restriction |
+| `classTableGroups` columns, `cantripProgression`, `preparedSpellsProgression`, `spellsKnownProgression` | ScaleValue advancements (`@scale.<class>.<id>`): numbers, dice and distances, only the levels where they change. Cantrips and prepared spells are `cantrips-known` and `max-prepared`, as dnd5e's own classes name them |
+| `casterProgression`, `spellcastingAbility`, `preparedSpells` | spellcasting progression and ability; the prepared count from the scale, or the site's formula with `@classes.<class>.levels` and `@abilities.<ability>.mod` |
+| `classFeatures` | an ItemGrant per level. "Ability Score Improvement" and "Epic Boon" levels are AbilityScoreImprovement advancements; the first subclass level is a Subclass advancement; a feature listed again later (a use count going up) is granted once; a variant feature (`isClassFeatureVariant`) is an optional grant |
+
+A subclass gets its `classIdentifier` from its class's name, so a subclass
+for a class the file doesn't have (an official class) still finds its class
+in a world. Its opening feature is a container: the features it names are
+granted, and its own text is the subclass's description. Any other feature's
+`refClassFeature`/`refSubclassFeature` entries are options it describes, so
+they're written into its text; `refOptionalfeature` entries become a list of
+their names.
+
+Choices made in the exporter, and why:
+
+- **One compendium per file** for the whole family, like the official layout.
+  Features link inside it, so exporting again keeps every link.
+- **Rules follow the record.** `edition: "one"` is the 2024 rules, `"classic"`
+  the 2014 rules, otherwise the file's. A half caster that rounds up (the
+  site's `artificer` progression) is dnd5e's `half` under the 2024 rules and
+  `artificer` under the 2014 rules, which round `half` down.
+- **Identifiers are plain slugs** of the name (a subclass's short name), and a
+  table column's identifier is its label's slug.
+- **Ids are stable** from what a document is: `class:<source>:<name>`,
+  `subclass:<class source>:<class>:<source>:<short name>`, a feature's uid
+  parts; an advancement's from its owner's id, its purpose and level. A second
+  export replaces the first in place, and characters keep their choices.
+
+Not carried over yet, and noted in the export report: choices from other
+content (`optionalfeatureProgression`, `featProgression` other than Epic
+Boon, which dnd5e models as ItemChoice advancements), `additionalSpells`
+(always-prepared and expanded spells), features' own activities, uses and
+scale values (a feature that grants a proficiency, an expertise or a scaling
+die), starting equipment and wealth, and art.
 
 Creatures are next. Spellcasting creatures embed spells, which is why spells
 came first.
@@ -102,7 +158,7 @@ const docs = (await game.packs.get("dnd-players-handbook.spells").getDocuments()
 foundry.utils.saveDataToFile(JSON.stringify(docs), "application/json", "ref-spells.json");
 ```
 
-Then score an export against it from the manager's folder (`--diffs out.json` writes every disagreement):
+Then score an export against it from the manager's folder (`--diffs out.json` writes every disagreement). Each compendium the export makes is scored with its own comparison: spells as below, and classes by their class data and every advancement by type and level, with granted features compared by the names they point at (`compareClasses`):
 
 ```powershell
 node --experimental-strip-types --no-warnings scripts/export-benchmark.ts path\to\brew.json path\to\ref-spells.json
@@ -114,6 +170,14 @@ First results, against the official compendia:
 | --- | --- | --- | --- |
 | Site XPHB spells (391) | the 2024 core rules' own Foundry module | 91.0% | 95 |
 | A published adventure's spells (14), converted by the book converter | its publisher's Foundry module | 95.4% | 5 |
+| The site's SRD 5.2 classes (12 classes, 12 subclasses, their features) | dnd5e's own `classes24` compendium | 91.7% | 150 of 219 |
+
+Where the classes disagree: ItemChoice advancements (fighting styles,
+invocations, metamagic, which the exporter doesn't make yet), features' own
+advancements (a feature granting weapon masteries or expertise), subclass
+identifiers (the official ones are hand-picked, such as `path-berserker`),
+and a few features the site lists as their own items where dnd5e folds them
+into another.
 
 Where the remaining disagreements are, worst first, and what would close them:
 

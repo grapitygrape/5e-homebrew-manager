@@ -6,15 +6,18 @@
  *
  * <brew.json> is a homebrew file, or a site data file such as spells-xphb.json.
  * <reference.json> is a compendium's documents as `toObject()` data; FOUNDRY-EXPORT.md
- * has the console line that saves one. Prints the share of compared fields that
- * agree, how many documents are identical, and which fields disagree most.
+ * has the console line that saves one. For each compendium the export makes
+ * (spells, classes), prints the share of compared fields that agree, how many
+ * documents are identical, and which fields disagree most.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
   brewRules,
   brewSource,
+  compareClasses,
   compareSpells,
   exportForFoundry,
+  type CompareReport,
 } from '../src/lib/engine/export/index.ts';
 
 const args = process.argv.slice(2);
@@ -45,17 +48,33 @@ const exported = exportForFoundry(brew, {
   source: source.json ? source : { json: 'X', abbreviation: 'X', full: 'X' },
   rules: rules ?? brewRules(brew),
 });
-const ours = exported.packs.flatMap((p) => p.documents.map((d) => d.data));
-const report = compareSpells(ours, reference);
+/** How each compendium's documents are compared. */
+const COMPARE: Record<
+  string,
+  (
+    ours: Record<string, unknown>[],
+    ref: Record<string, unknown>[],
+  ) => CompareReport
+> = { spell: compareSpells, class: compareClasses };
 
-console.log(
-  `${(report.agreement * 100).toFixed(1)}% of fields agree · ${report.identical} of ${report.compared} documents identical` +
-    ` · ${report.onlyOurs.length} only ours · ${report.onlyReference.length} only in the reference`,
-);
-for (const [field, n] of report.byField)
-  console.log(`  ${field.padEnd(22)} ${n}`);
+const reports: Record<string, CompareReport> = {};
+for (const pack of exported.packs) {
+  const compare = COMPARE[pack.key];
+  if (!compare) continue;
+  const report = compare(
+    pack.documents.map((d) => d.data),
+    reference,
+  );
+  reports[pack.key] = report;
+  console.log(
+    `${pack.label}: ${(report.agreement * 100).toFixed(1)}% of fields agree · ${report.identical} of ${report.compared} documents identical` +
+      ` · ${report.onlyOurs.length} only ours · ${report.onlyReference.length} only in the reference`,
+  );
+  for (const [field, n] of report.byField)
+    console.log(`  ${field.padEnd(22)} ${n}`);
+}
 if (exported.failed.length)
   console.log(
     `Couldn't build: ${exported.failed.map((f) => f.name).join(', ')}`,
   );
-if (diffsPath) writeFileSync(diffsPath, JSON.stringify(report, null, 1));
+if (diffsPath) writeFileSync(diffsPath, JSON.stringify(reports, null, 1));

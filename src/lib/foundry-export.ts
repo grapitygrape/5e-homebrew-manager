@@ -2,10 +2,11 @@
  * lib/foundry-export.ts — export a homebrew file into a connected Foundry world.
  *
  * FLOW
- *   read the file → ask the world what it supports (worldInfo) → build the
- *   documents (engine/export, pure) → for each compendium: open or make it
- *   (packOpen), then write the documents in batches (packWrite) so every
- *   command finishes well inside the bridge's timeout and progress can show.
+ *   read the file → ask the world what it supports (worldInfo) → open or make
+ *   each compendium (packOpen), so documents can link into it → build the
+ *   documents (engine/export, pure) → write each compendium's documents in
+ *   batches (packWrite) so every command finishes well inside the bridge's
+ *   timeout and progress can show.
  *
  * The conversion is entirely in engine/export; the bridge module only writes
  * what it's handed. Runs the same in the desktop webview and the web app: it
@@ -26,6 +27,7 @@ import {
   defaultPackLabel,
   exportableTypes,
   exportForFoundry,
+  FOUNDRY_TYPES,
   writeBatches,
 } from '#lib/engine/export/index.ts';
 
@@ -127,31 +129,50 @@ export async function runFoundryExport(
   const brew = await io.read(req.file);
   progress('Asking the world what it supports');
   const world = await io.worldInfo(req.clientId);
+  // Open (or make) each compendium first: documents that link to each other
+  // need the compendium's id to build their links.
+  const opened = new Map<string, OpenedPack>();
+  for (const t of exportableTypes(brew)) {
+    const packLabel = req.packs[t.key];
+    const writer = FOUNDRY_TYPES.find((w) => w.key === t.key);
+    if (!t.supported || !packLabel || !writer) continue;
+    progress(`Opening ${packLabel}`);
+    opened.set(
+      t.key,
+      await io.openPack(
+        req.clientId,
+        packLabel,
+        writer.documentName,
+        req.clear,
+      ),
+    );
+  }
   progress('Building documents');
   const built = exportForFoundry(
     brew,
-    { source: brewSource(brew), rules: brewRules(brew), world },
-    { types: Object.keys(req.packs) },
+    {
+      source: brewSource(brew),
+      rules: brewRules(brew),
+      world,
+      packs: Object.fromEntries(
+        [...opened].map(([key, pack]) => [key, pack.pack]),
+      ),
+    },
+    { types: [...opened.keys()] },
   );
 
   const total = built.packs.reduce((n, p) => n + p.documents.length, 0);
   let done = 0;
   const packs: PackOutcome[] = [];
   for (const exported of built.packs) {
-    const packLabel = req.packs[exported.key];
-    progress(`Opening ${packLabel}`, done, total);
-    const opened = await io.openPack(
-      req.clientId,
-      packLabel,
-      exported.documentName,
-      req.clear,
-    );
+    const pack = opened.get(exported.key);
+    if (!pack) continue;
     const outcome: PackOutcome = {
       key: exported.key,
       label: exported.label,
-      packLabel: opened.label,
-      existed: opened.existed,
-      cleared: opened.cleared,
+      packLabel: pack.label,
+      existed: pack.existed,
+      cleared: pack.cleared,
       documents: exported.documents.length,
       written: 0,
       replaced: 0,
@@ -162,13 +183,13 @@ export async function runFoundryExport(
     };
     for (const batch of writeBatches(exported.documents)) {
       progress(
-        `Writing ${exported.label.toLowerCase()} into ${opened.label}`,
+        `Writing ${exported.label.toLowerCase()} into ${pack.label}`,
         done,
         total,
       );
       const result = await io.writePack(
         req.clientId,
-        opened.pack,
+        pack.pack,
         batch.map((d) => d.data),
       );
       outcome.written += result.written;

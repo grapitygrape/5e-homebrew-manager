@@ -11,6 +11,7 @@
   import {
     loadPreviewData,
     previewData,
+    siteFilesFor,
   } from '#lib/state/preview-data.svelte.ts';
   import { previewPrefs } from '#lib/state/preview-prefs.svelte.ts';
   import EmptyState from '#lib/ui/EmptyState.svelte';
@@ -42,6 +43,7 @@
       siteBase: siteLinks.publicBase,
       doc,
       itemData: previewData.items,
+      siteFiles: siteFilesFor(doc),
     }),
   );
 

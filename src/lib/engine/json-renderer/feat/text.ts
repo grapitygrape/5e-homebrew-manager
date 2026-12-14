@@ -3,12 +3,12 @@
  * src/feat/text.ts — a feat as plain text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { toFeatDoc } from './doc.ts';
 import { featToHtml } from './html.ts';
 import type { FeatView } from './view.ts';
 
-export function featToText(view: FeatView): string {
+export function featToText(view: FeatView, opts: TextOptions = {}): string {
   const doc = toFeatDoc(view);
   const head = [
     doc.name,
@@ -21,7 +21,7 @@ export function featToText(view: FeatView): string {
       : '',
     doc.sourceLine,
   ].filter(Boolean);
-  return [head.join('\n'), textBlocks(doc.body), foot.join('\n')]
+  return [head.join('\n'), textBlocks(doc.body, opts), foot.join('\n')]
     .filter(Boolean)
     .join('\n\n');
 }
@@ -32,5 +32,5 @@ export function featToClipboard(
   view: FeatView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: featToHtml(view, opts), text: featToText(view) };
+  return { html: featToHtml(view, opts), text: featToText(view, opts) };
 }

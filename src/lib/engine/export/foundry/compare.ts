@@ -145,8 +145,21 @@ const key = (d: Raw): string =>
     .replace(/[’']/g, "'");
 
 export function compareSpells(ours: Raw[], reference: Raw[]): CompareReport {
-  const refs = new Map(reference.map((d) => [key(d), d]));
-  const mine = new Map(ours.map((d) => [key(d), d]));
+  return compareAll(ours, reference, key, compareSpell);
+}
+
+/** Pair documents by `pairKey` and tally what `compareOne` finds. */
+function compareAll(
+  ours: Raw[],
+  reference: Raw[],
+  pairKey: (d: Raw) => string,
+  compareOne: (
+    ours: Raw,
+    ref: Raw,
+  ) => { diffs: Record<string, [string, string]>; checked: number },
+): CompareReport {
+  const refs = new Map(reference.map((d) => [pairKey(d), d]));
+  const mine = new Map(ours.map((d) => [pairKey(d), d]));
   const diffs: CompareReport['diffs'] = [];
   let identical = 0;
   let checked = 0;
@@ -155,7 +168,7 @@ export function compareSpells(ours: Raw[], reference: Raw[]): CompareReport {
   for (const [k, d] of mine) {
     const r = refs.get(k);
     if (!r) continue;
-    const { diffs: fields, checked: n } = compareSpell(d, r);
+    const { diffs: fields, checked: n } = compareOne(d, r);
     checked += n;
     disagree += Object.keys(fields).length;
     if (!Object.keys(fields).length) identical++;
@@ -171,4 +184,152 @@ export function compareSpells(ours: Raw[], reference: Raw[]): CompareReport {
     byField: [...tally.entries()].sort((x, y) => y[1] - x[1]),
     diffs,
   };
+}
+
+// --- Classes -----------------------------------------------------------------
+
+const advList = (d: Raw): Raw[] => {
+  const a = o(d.system).advancement;
+  return (Array.isArray(a) ? a : Object.values(o(a))).map(o);
+};
+
+/** A document's id from a compendium UUID (`Compendium.pack.Item.<id>`). */
+const uuidId = (uuid: unknown): string =>
+  String(uuid ?? '')
+    .split('.')
+    .pop() ?? '';
+
+/**
+ * One class, subclass or class feature against the reference: the class
+ * data, and every advancement by type and level. Granted items compare by the
+ * names they point at (`names` looks up a UUID's document in its own set).
+ */
+export function compareClassDoc(
+  ours: Raw,
+  ref: Raw,
+  names: { ours: Map<string, string>; ref: Map<string, string> },
+): { diffs: Record<string, [string, string]>; checked: number } {
+  const a = o(ours.system);
+  const b = o(ref.system);
+  const fields: Record<string, (s: Raw) => string> = {
+    identifier: (s) => norm(s.identifier),
+    classIdentifier: (s) => norm(s.classIdentifier),
+    'hd.denomination': (s) => norm(o(s.hd).denomination),
+    'primaryAbility.value': (s) => sortedList(o(s.primaryAbility).value),
+    'primaryAbility.all': (s) =>
+      o(s.primaryAbility).value ? norm(Boolean(o(s.primaryAbility).all)) : '',
+    'spellcasting.progression': (s) =>
+      norm(o(s.spellcasting).progression).replace(/^none$/, ''),
+    'spellcasting.ability': (s) => norm(o(s.spellcasting).ability),
+    'spellcasting.prepared': (s) =>
+      norm(Boolean(o(o(s.spellcasting).preparation).formula)),
+    'type.value': (s) => norm(o(s.type).value),
+    'prerequisites.level': (s) => norm(o(s.prerequisites).level),
+  };
+  const out: Record<string, [string, string]> = {};
+  let checked = 0;
+  for (const [k, f] of Object.entries(fields)) {
+    const x = f(a);
+    const y = f(b);
+    if (!x && !y) continue;
+    checked++;
+    if (x !== y) out[k] = [x, y];
+  }
+  // Advancements, as one comparable line per (type, level, what it does).
+  const lines = (d: Raw, lookup: Map<string, string>): Map<string, string> => {
+    const m = new Map<string, string>();
+    for (const adv of advList(d)) {
+      const c = o(adv.configuration);
+      const lvl = adv.level ?? '';
+      let k = `${adv.type}@${lvl}`;
+      let v = '';
+      switch (adv.type) {
+        case 'ItemGrant':
+          v = ((c.items as Raw[]) ?? [])
+            .map((i) => (lookup.get(uuidId(o(i).uuid)) ?? '?').toLowerCase())
+            .sort()
+            .join(', ');
+          break;
+        case 'Trait':
+          {
+            // What kind of trait: the first key's prefix ("skills", "weapon").
+            const first =
+              [
+                ...((c.grants as string[]) ?? []),
+                ...((c.choices as Raw[]) ?? []).flatMap(
+                  (ch) => (ch.pool as string[]) ?? [],
+                ),
+              ][0] ?? '';
+            k += `:${norm(adv.classRestriction)}:${first.split(':')[0]}`;
+          }
+          v = `${sortedList(c.grants)} | ${((c.choices as Raw[]) ?? [])
+            .map((ch) => `${ch.count}×${sortedList(ch.pool)}`)
+            .join(' ')}`;
+          break;
+        case 'ScaleValue':
+          k += `:${Object.entries(o(c.scale))
+            .map(
+              ([l, x]) =>
+                `${l}=${o(x).value ?? `${o(x).number ?? ''}d${o(x).faces ?? ''}`}`,
+            )
+            .join(',')}`;
+          v = norm(c.type === 'usage' ? 'number' : c.type);
+          break;
+        case 'AbilityScoreImprovement':
+          v = `${c.points}/${c.cap}`;
+          break;
+      }
+      // Two of the same type at a level (a class's own and its multiclass traits) keep apart.
+      while (m.has(k)) k += '+';
+      m.set(k, v);
+    }
+    return m;
+  };
+  const la = lines(ours, names.ours);
+  const lb = lines(ref, names.ref);
+  for (const k of new Set([...la.keys(), ...lb.keys()])) {
+    checked++;
+    const x = la.get(k);
+    const y = lb.get(k);
+    if (x !== y) out[`adv ${k}`] = [x ?? '(none)', y ?? '(none)'];
+  }
+  return { diffs: out, checked };
+}
+
+/**
+ * Classes, subclasses and their features against a reference compendium.
+ * Classes and subclasses pair by type and name; a feature by its name and the
+ * class or subclass whose advancement grants it.
+ */
+export function compareClasses(ours: Raw[], reference: Raw[]): CompareReport {
+  const kinds = new Set(['class', 'subclass', 'feat']);
+  const pairKeys = (docs: Raw[]) => {
+    const owner = new Map<string, string>();
+    for (const d of docs)
+      if (d.type === 'class' || d.type === 'subclass')
+        for (const adv of advList(d))
+          if (adv.type === 'ItemGrant')
+            for (const i of (o(adv.configuration).items as Raw[]) ?? [])
+              owner.set(uuidId(o(i).uuid), key(d));
+    return (d: Raw) =>
+      d.type === 'feat'
+        ? `feat:${key(d)}:${owner.get(String(d._id)) ?? norm(o(d.system).requirements)}`
+        : `${d.type}:${key(d)}`;
+  };
+  const names = {
+    ours: new Map(ours.map((d) => [String(d._id), String(d.name)])),
+    ref: new Map(reference.map((d) => [String(d._id), String(d.name)])),
+  };
+  const oursKey = pairKeys(ours);
+  const refKey = pairKeys(reference);
+  const tag = new Map<Raw, string>([
+    ...ours.map((d) => [d, oursKey(d)] as [Raw, string]),
+    ...reference.map((d) => [d, refKey(d)] as [Raw, string]),
+  ]);
+  return compareAll(
+    ours.filter((d) => kinds.has(String(d.type))),
+    reference.filter((d) => kinds.has(String(d.type))),
+    (d) => tag.get(d) ?? '',
+    (x, y) => compareClassDoc(x, y, names),
+  );
 }

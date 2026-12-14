@@ -23,7 +23,11 @@ export {
   FOUNDRY_TYPES,
   writeBatches,
 } from './foundry/index.ts';
-export { compareSpells } from './foundry/compare.ts';
+export { readClass, readSubclass } from './read/class.ts';
+export type { ClassReading, SubclassReading } from './read/class.ts';
+export { readProficiencies } from './read/proficiency.ts';
+export type { ProficiencyReading } from './read/proficiency.ts';
+export { compareClasses, compareSpells } from './foundry/compare.ts';
 export type { CompareReport } from './foundry/compare.ts';
 export type {
   ExportedDocument,

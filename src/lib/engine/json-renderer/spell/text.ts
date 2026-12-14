@@ -3,12 +3,12 @@
  * src/spell/text.ts — a spell as plain text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { toSpellDoc } from './doc.ts';
 import { spellToHtml } from './html.ts';
 import type { SpellView } from './view.ts';
 
-export function spellToText(view: SpellView): string {
+export function spellToText(view: SpellView, opts: TextOptions = {}): string {
   const doc = toSpellDoc(view);
   const head = [
     doc.name,
@@ -25,7 +25,7 @@ export function spellToText(view: SpellView): string {
       : '',
     doc.sourceLine,
   ].filter(Boolean);
-  return [head.join('\n'), textBlocks(doc.body), foot.join('\n')]
+  return [head.join('\n'), textBlocks(doc.body, opts), foot.join('\n')]
     .filter(Boolean)
     .join('\n\n');
 }
@@ -36,5 +36,5 @@ export function spellToClipboard(
   view: SpellView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: spellToHtml(view, opts), text: spellToText(view) };
+  return { html: spellToHtml(view, opts), text: spellToText(view, opts) };
 }

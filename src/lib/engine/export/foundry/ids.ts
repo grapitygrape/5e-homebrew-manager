@@ -33,3 +33,13 @@ export function stableId(key: string): string {
   }
   return out;
 }
+
+/** A compendium document's UUID, for links between exported documents. */
+export const compendiumUuid = (
+  pack: string | undefined,
+  id: string,
+  documentName = 'Item',
+): string => `Compendium.${pack || UNLINKED_PACK}.${documentName}.${id}`;
+
+/** Where a link points when the export wasn't told its compendium. */
+export const UNLINKED_PACK = 'world.unlinked';

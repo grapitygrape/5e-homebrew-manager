@@ -4,12 +4,15 @@
  * plain text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { toCharoptionDoc } from './doc.ts';
 import { charoptionToHtml } from './html.ts';
 import type { CharoptionView } from './view.ts';
 
-export function charoptionToText(view: CharoptionView): string {
+export function charoptionToText(
+  view: CharoptionView,
+  opts: TextOptions = {},
+): string {
   const doc = toCharoptionDoc(view);
   const head = [doc.name, inlineText(doc.prerequisite)].filter(Boolean);
   const foot = [
@@ -18,7 +21,7 @@ export function charoptionToText(view: CharoptionView): string {
       : '',
     doc.sourceLine,
   ].filter(Boolean);
-  return [head.join('\n'), textBlocks(doc.body), foot.join('\n')]
+  return [head.join('\n'), textBlocks(doc.body, opts), foot.join('\n')]
     .filter(Boolean)
     .join('\n\n');
 }
@@ -31,6 +34,6 @@ export function charoptionToClipboard(
 ): { html: string; text: string } {
   return {
     html: charoptionToHtml(view, opts),
-    text: charoptionToText(view),
+    text: charoptionToText(view, opts),
   };
 }

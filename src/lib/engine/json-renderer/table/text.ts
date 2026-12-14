@@ -3,12 +3,12 @@
  * src/table/text.ts — a table as plain text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { toTableDoc } from './doc.ts';
 import { tableToHtml } from './html.ts';
 import type { TableView } from './view.ts';
 
-export function tableToText(view: TableView): string {
+export function tableToText(view: TableView, opts: TextOptions = {}): string {
   const doc = toTableDoc(view);
   const head = [doc.name];
   const foot = [
@@ -19,7 +19,7 @@ export function tableToText(view: TableView): string {
   ].filter(Boolean);
   return [
     head.join('\n'),
-    textBlocks(doc.body),
+    textBlocks(doc.body, opts),
     doc.notes.map(inlineText).join('\n'),
     foot.join('\n'),
   ]
@@ -33,5 +33,5 @@ export function tableToClipboard(
   view: TableView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: tableToHtml(view, opts), text: tableToText(view) };
+  return { html: tableToHtml(view, opts), text: tableToText(view, opts) };
 }

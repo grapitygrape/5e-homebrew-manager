@@ -3,12 +3,15 @@
  * src/language/text.ts — a language as plain text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { toLanguageDoc } from './doc.ts';
 import { languageToHtml } from './html.ts';
 import type { LanguageView } from './view.ts';
 
-export function languageToText(view: LanguageView): string {
+export function languageToText(
+  view: LanguageView,
+  opts: TextOptions = {},
+): string {
   const doc = toLanguageDoc(view);
   const head = [doc.name, inlineText(doc.type)].filter(Boolean);
   const foot = [
@@ -20,7 +23,7 @@ export function languageToText(view: LanguageView): string {
   return [
     head.join('\n'),
     doc.attributes.map((a) => `${a.label}: ${inlineText(a.value)}`).join('\n'),
-    textBlocks(doc.body),
+    textBlocks(doc.body, opts),
     foot.join('\n'),
   ]
     .filter(Boolean)
@@ -33,5 +36,5 @@ export function languageToClipboard(
   view: LanguageView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: languageToHtml(view, opts), text: languageToText(view) };
+  return { html: languageToHtml(view, opts), text: languageToText(view, opts) };
 }

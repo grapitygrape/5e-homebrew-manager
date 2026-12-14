@@ -3,12 +3,12 @@
  * src/item/text.ts — an item as plain text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { toItemDoc } from './doc.ts';
 import { itemToHtml } from './html.ts';
 import type { ItemView } from './view.ts';
 
-export function itemToText(view: ItemView): string {
+export function itemToText(view: ItemView, opts: TextOptions = {}): string {
   const doc = toItemDoc(view);
   const head = [
     doc.name,
@@ -27,7 +27,7 @@ export function itemToText(view: ItemView): string {
       : '',
     doc.sourceLine,
   ].filter(Boolean);
-  return [head.join('\n'), textBlocks(doc.body), foot.join('\n')]
+  return [head.join('\n'), textBlocks(doc.body, opts), foot.join('\n')]
     .filter(Boolean)
     .join('\n\n');
 }
@@ -38,5 +38,5 @@ export function itemToClipboard(
   view: ItemView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: itemToHtml(view, opts), text: itemToText(view) };
+  return { html: itemToHtml(view, opts), text: itemToText(view, opts) };
 }

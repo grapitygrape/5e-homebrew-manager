@@ -10,7 +10,10 @@
  *     - official fluff, which the link index has no use for,
  *     - creature / legendary-group templates (data/bestiary/template.json +
  *       any homebrew `monsterTemplate` arrays),
- *     - the site tables the renderer's cards need (getPreviewData).
+ *     - the site tables the renderer's cards need (getPreviewData), with the
+ *       site's index files, so a preview can name the site data files its
+ *       file needs (json-renderer/api siteDataPaths),
+ *     - those site data files themselves (getPreviewSiteFiles).
  *   The brew corpus comes from brew-check-service's getBrewCorpus(). Every
  *   cache here is dropped by resetDataSource().
  */
@@ -31,6 +34,7 @@ import type {
 } from '#lib/engine/merge/index.ts';
 import type { Entity } from '#lib/engine/types.ts';
 import type { ItemLookupData } from '#lib/engine/preview.ts';
+import { SITE_INDEX_PATHS } from '#lib/engine/json-renderer/api/site.ts';
 
 type Doc = Record<string, unknown>;
 
@@ -110,6 +114,9 @@ export interface PreviewData {
   /** data/items-base.json's lookup tables: an item card names `type: "M"`
    * and `property: ["F"]` from these. */
   items: ItemLookupData;
+  /** The site's index files (bestiary, spells, classes) by path: a preview
+   * names the data files its file's embeds need from them. */
+  indexes: Record<string, Record<string, unknown>>;
 }
 
 const previewDataCache = cachedResource<PreviewData>(async () => {
@@ -118,6 +125,12 @@ const previewDataCache = cachedResource<PreviewData>(async () => {
     .catch(() => null);
   const pick = <K extends keyof ItemLookupData>(k: K) =>
     (Array.isArray(base?.[k]) ? base[k] : []) as ItemLookupData[K];
+  const ds = getDataSource();
+  const indexes: Record<string, Record<string, unknown>> = {};
+  for (const rel of SITE_INDEX_PATHS) {
+    const idx = await ds.readDataFile(rel).catch(() => null);
+    if (idx) indexes[rel] = idx;
+  }
   return {
     items: {
       itemProperty: pick('itemProperty'),
@@ -125,8 +138,36 @@ const previewDataCache = cachedResource<PreviewData>(async () => {
       itemMastery: pick('itemMastery'),
       itemTypeAdditionalEntries: pick('itemTypeAdditionalEntries'),
     },
+    indexes,
   };
 });
+
+/** Site data files by path, read once per data source. */
+const siteFiles = new Map<string, Promise<Record<string, unknown> | null>>();
+onDataSourceReset(() => siteFiles.clear());
+
+/**
+ * The site's data files at `paths` (relative to its data folder, as
+ * json-renderer/api siteDataPaths names them), for a preview's embeds and
+ * creature templates. A file that can't be read is null.
+ */
+export async function getPreviewSiteFiles(
+  paths: readonly string[],
+): Promise<Record<string, Record<string, unknown> | null>> {
+  const ds = getDataSource();
+  const out: Record<string, Record<string, unknown> | null> = {};
+  for (const rel of paths) {
+    // Only the site's own data paths: no climbing out of the data folder.
+    if (!/^[\w./-]+\.json$/.test(rel) || rel.includes('..')) continue;
+    let p = siteFiles.get(rel);
+    if (!p) {
+      p = ds.readDataFile(rel).catch(() => null);
+      siteFiles.set(rel, p);
+    }
+    out[rel] = await p;
+  }
+  return out;
+}
 
 /** The site tables for entity previews, read once per data source. */
 export const getPreviewData = (): Promise<PreviewData> =>

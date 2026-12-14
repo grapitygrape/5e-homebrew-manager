@@ -122,10 +122,17 @@ export function fileEmbeds(
     Object.fromEntries(
       tags.map((t) => [t, lazy(() => embed(each(files, resolve) as never, o))]),
     );
+  const templates = Object.fromEntries(
+    ['monsterTemplate', 'legendaryGroupTemplate'].map((p) => [
+      p,
+      arrays(files, p),
+    ]),
+  );
   const creatures = lazy(() => {
     const all = files.map((f) => {
       try {
-        return resolveBrewCreatures(f as never);
+        // Templates from any loaded file (the site's template.json).
+        return resolveBrewCreatures({ ...f, ...templates } as never);
       } catch {
         return null;
       }
@@ -156,13 +163,10 @@ export function fileEmbeds(
     );
   });
   const items = lazy(() =>
-    itemEmbed(
-      each(files, (f) => resolveBrewItems(f, { style })) as never[],
-      {
-        style,
-        lookups: itemLookups(itemData ?? {}, ...(files as ItemLookupData[])),
-      },
-    ),
+    itemEmbed(each(files, (f) => resolveBrewItems(f, { style })) as never[], {
+      style,
+      lookups: itemLookups(itemData ?? {}, ...(files as ItemLookupData[])),
+    }),
   );
   const fluff = lazy(() => {
     const props = new Set(

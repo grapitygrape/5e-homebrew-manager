@@ -276,10 +276,22 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
     '/api/preview-data': {
       get: {
         summary:
-          'Site tables entity previews read (item properties, types and masteries)',
+          'Site tables entity previews read (item properties, types and masteries; the site index files)',
         tags: ['Validation'],
         responses: {
           '200': jsonResponse('PreviewData'),
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/preview-site-files': {
+      post: {
+        summary:
+          "Site data files a preview needs (its file's embedded records, creature templates), by path",
+        tags: ['Validation'],
+        requestBody: jsonBody({ type: 'object' }),
+        responses: {
+          '200': jsonResponse('Record<relPath, file | null>'),
           ...errorResponses,
         },
       },

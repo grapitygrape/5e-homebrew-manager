@@ -3,12 +3,12 @@
  * src/race/text.ts — a race (species) as plain text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { raceBlocks, toRaceDoc } from './doc.ts';
 import { raceToHtml } from './html.ts';
 import type { RaceView } from './view.ts';
 
-export function raceToText(view: RaceView): string {
+export function raceToText(view: RaceView, opts: TextOptions = {}): string {
   const doc = toRaceDoc(view);
   const foot = [
     doc.sourceNotes.length
@@ -16,7 +16,7 @@ export function raceToText(view: RaceView): string {
       : '',
     doc.sourceLine,
   ].filter(Boolean);
-  return [doc.name, textBlocks(raceBlocks(doc)), foot.join('\n')]
+  return [doc.name, textBlocks(raceBlocks(doc), opts), foot.join('\n')]
     .filter(Boolean)
     .join('\n\n');
 }
@@ -27,5 +27,5 @@ export function raceToClipboard(
   view: RaceView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: raceToHtml(view, opts), text: raceToText(view) };
+  return { html: raceToHtml(view, opts), text: raceToText(view, opts) };
 }

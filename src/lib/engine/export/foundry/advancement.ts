@@ -1,0 +1,164 @@
+/**
+ * engine/export/foundry/advancement.ts — dnd5e advancement entries.
+ *
+ * INTENT
+ *   dnd5e levels a character through an item's `system.advancement`: hit
+ *   points, granted feature items, proficiencies, ability score improvements,
+ *   the subclass pick, and the numbers a class table tracks (ScaleValue,
+ *   read in formulas as `@scale.<item>.<identifier>`). These build each entry
+ *   in the shape dnd5e 6.x stores, the way the system's own compendia write
+ *   them.
+ *
+ * IDS
+ *   An advancement's `_id` comes from its owner's id and what it's for
+ *   (`advId(owner, "grant", 3)`), so a second export keeps the same ids and a
+ *   character that already advanced keeps its choices.
+ *
+ * REUSE NOTES
+ *   - Pure. `system.advancement` is a map keyed by `_id`; `advancementMap()`
+ *     makes one from a list.
+ */
+import type { ScaleReading } from '../read/class.ts';
+import { stableId } from './ids.ts';
+import type { TraitConfig } from './traits.ts';
+
+export type AdvancementData = Record<string, unknown> & {
+  _id: string;
+  type: string;
+};
+
+/** An advancement's stable id: its owner, what it's for, and its level. */
+export const advId = (ownerId: string, purpose: string, level?: number) =>
+  stableId(`${ownerId}:adv:${purpose}:${level ?? ''}`);
+
+const base = (
+  _id: string,
+  type: string,
+  configuration: Record<string, unknown>,
+  value: Record<string, unknown>,
+  extra: Record<string, unknown> = {},
+): AdvancementData => ({
+  _id,
+  type,
+  configuration,
+  value,
+  ...extra,
+  hint: '',
+  flags: {},
+});
+
+export const hitPoints = (ownerId: string): AdvancementData =>
+  base(advId(ownerId, 'hp'), 'HitPoints', {}, {});
+
+/** Items a level grants; an optional one is the player's to take or leave. */
+export function itemGrant(
+  ownerId: string,
+  level: number,
+  items: { uuid: string; optional?: boolean }[],
+  name = '',
+): AdvancementData {
+  return base(
+    advId(ownerId, 'grant', level),
+    'ItemGrant',
+    {
+      items: items.map((i) => ({
+        uuid: i.uuid,
+        optional: !!i.optional,
+        sort: 0,
+      })),
+      optional: false,
+      spell: null,
+      sorting: 'm',
+    },
+    {},
+    { level, name },
+  );
+}
+
+export function trait(
+  ownerId: string,
+  purpose: string,
+  level: number,
+  name: string,
+  config: TraitConfig,
+  classRestriction?: 'primary' | 'secondary',
+): AdvancementData {
+  return base(
+    advId(ownerId, `trait:${purpose}`, level),
+    'Trait',
+    {
+      mode: 'default',
+      allowReplacements: false,
+      grants: config.grants,
+      choices: config.choices,
+    },
+    { chosen: [] },
+    { level, name, ...(classRestriction && { classRestriction }) },
+  );
+}
+
+const NO_FIXED = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 };
+
+export function abilityScoreImprovement(
+  ownerId: string,
+  level: number,
+  name = '',
+): AdvancementData {
+  return base(
+    advId(ownerId, 'asi', level),
+    'AbilityScoreImprovement',
+    {
+      points: 2,
+      fixed: { ...NO_FIXED },
+      cap: 2,
+      locked: [],
+      recommendation: null,
+    },
+    { type: 'asi' },
+    { level, name },
+  );
+}
+
+export function subclass(
+  ownerId: string,
+  level: number,
+  name = '',
+): AdvancementData {
+  return base(
+    advId(ownerId, 'subclass', level),
+    'Subclass',
+    {},
+    { document: null, uuid: null },
+    { level, name },
+  );
+}
+
+/** A class table column as a ScaleValue: `@scale.<item>.<identifier>`. */
+export function scaleValue(ownerId: string, s: ScaleReading): AdvancementData {
+  const scale = Object.fromEntries(
+    Object.entries(s.values).map(([lvl, v]) => [
+      lvl,
+      typeof v === 'object'
+        ? { number: v.number, faces: v.faces, modifiers: [] }
+        : { value: v },
+    ]),
+  );
+  return base(
+    advId(ownerId, `scale:${s.identifier}`),
+    'ScaleValue',
+    {
+      identifier: s.identifier,
+      type: s.kind,
+      distance: { units: s.kind === 'distance' ? 'ft' : '' },
+      scale,
+    },
+    {},
+    { name: s.label },
+  );
+}
+
+/** A list of advancements as dnd5e stores them: keyed by `_id`. */
+export const advancementMap = (
+  list: AdvancementData[],
+): Record<string, AdvancementData> =>
+  Object.fromEntries(list.map((a) => [a._id, a]));

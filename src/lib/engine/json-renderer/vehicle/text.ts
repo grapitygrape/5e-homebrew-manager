@@ -3,7 +3,7 @@
  * src/vehicle/text.ts — a vehicle as plain text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { parseInline } from '../core/tags.ts';
 import { creatureToText } from '../creature/text.ts';
 import { objectToText } from '../object/text.ts';
@@ -11,9 +11,12 @@ import { toVehicleDoc } from './doc.ts';
 import { vehicleToHtml } from './html.ts';
 import type { VehicleView } from './view.ts';
 
-export function vehicleToText(view: VehicleView): string {
-  if (view.kind === 'creature') return creatureToText(view.creature);
-  if (view.kind === 'object') return objectToText(view.object);
+export function vehicleToText(
+  view: VehicleView,
+  opts: TextOptions = {},
+): string {
+  if (view.kind === 'creature') return creatureToText(view.creature, opts);
+  if (view.kind === 'object') return objectToText(view.object, opts);
   // Ability scores as one line ("STR 24 (+7) · DEX 4 (-3) · …"): a
   // table without its labels reads badly as text. Nothing comes between
   // them and the body when a vehicle has them (no summary table).
@@ -38,7 +41,7 @@ export function vehicleToText(view: VehicleView): string {
       .filter(Boolean)
       .join('\n'),
     abilities,
-    textBlocks(doc.body),
+    textBlocks(doc.body, opts),
     foot.join('\n'),
   ]
     .filter(Boolean)
@@ -51,5 +54,5 @@ export function vehicleToClipboard(
   view: VehicleView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: vehicleToHtml(view, opts), text: vehicleToText(view) };
+  return { html: vehicleToHtml(view, opts), text: vehicleToText(view, opts) };
 }

@@ -11,6 +11,7 @@ import {
 import {
   entityAt,
   getPreviewData as loadPreviewData,
+  getPreviewSiteFiles as loadPreviewSiteFiles,
   resolvePreview,
   type PreviewData,
   type ResolvedPreview,
@@ -66,6 +67,15 @@ export const resolveEntity = (opts: {
 
 export const getPreviewData = (): Promise<PreviewData> =>
   rpc(loadPreviewData, () => getJson<PreviewData>('/api/preview-data'));
+
+/** The site data files at `paths`, for a preview's embeds and templates. */
+export const getPreviewSiteFiles = (
+  paths: string[],
+): Promise<Record<string, Record<string, unknown> | null>> =>
+  rpc(
+    () => loadPreviewSiteFiles(paths),
+    () => postJson('/api/preview-site-files', { paths }),
+  );
 
 export const getCollisions = (refresh = false): Promise<CollisionReport> =>
   rpc(

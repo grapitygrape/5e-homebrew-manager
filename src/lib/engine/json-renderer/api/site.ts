@@ -1,0 +1,171 @@
+// Generated copy, edits will be replaced.
+/**
+ * src/api/site.ts — which of the site's data files a homebrew file needs,
+ * so a host can load just those and hand them to `resolveFile`
+ * (`siteFiles`): the files its embedded records live in (a homebrew
+ * creature that embeds an official one then shows it, as the site does
+ * with its own data loaded), and the creature templates its copies apply
+ * (upstream applies the site's, data/bestiary/template.json).
+ *
+ *   const paths = siteDataPaths(file, (p) => readDataFile(p));
+ *   const siteFiles = await Promise.all(paths.map(readDataFile));
+ *   resolveFile(file, { siteFiles })
+ *
+ * Paths are relative to the site's data folder ("bestiary/bestiary-mm.json").
+ * Records by source (creatures, spells, their fluff) and classes by name go
+ * through the site's index files, read with `readIndex`.
+ */
+import { embedFromEntry, propOfTag } from '../core/embed.ts';
+import type { EntryObject } from '../core/types.ts';
+
+type Rec = Record<string, unknown>;
+
+/** The site files each tag's records live in. */
+const FILES: Record<string, string[]> = {
+  item: ['items.json', 'items-base.json', 'magicvariants.json'],
+  feat: ['feats.json'],
+  background: ['backgrounds.json'],
+  race: ['races.json'],
+  optfeature: ['optionalfeatures.json'],
+  condition: ['conditionsdiseases.json'],
+  disease: ['conditionsdiseases.json'],
+  status: ['conditionsdiseases.json'],
+  reward: ['rewards.json'],
+  object: ['objects.json'],
+  vehicle: ['vehicles.json'],
+  vehupgrade: ['vehicles.json'],
+  trap: ['trapshazards.json'],
+  hazard: ['trapshazards.json'],
+  deity: ['deities.json'],
+  language: ['languages.json'],
+  table: ['tables.json', 'generated/gendata-tables.json'],
+  variantrule: ['variantrules.json', 'generated/gendata-variantrules.json'],
+  cult: ['cultsboons.json'],
+  boon: ['cultsboons.json'],
+  charoption: ['charcreationoptions.json'],
+  recipe: ['recipes.json'],
+  facility: ['bastions.json'],
+  deck: ['decks.json'],
+  card: ['decks.json'],
+  action: ['actions.json'],
+  sense: ['senses.json'],
+  skill: ['skills.json'],
+  itemProperty: ['items-base.json'],
+  itemMastery: ['items-base.json'],
+  legroup: ['bestiary/legendarygroups.json'],
+};
+
+/** Fluff files by fluff array, where one file holds them all. */
+const FLUFF_FILES: Record<string, string> = {
+  backgroundFluff: 'fluff-backgrounds.json',
+  facilityFluff: 'fluff-bastions.json',
+  charoptionFluff: 'fluff-charcreationoptions.json',
+  conditionFluff: 'fluff-conditionsdiseases.json',
+  diseaseFluff: 'fluff-conditionsdiseases.json',
+  featFluff: 'fluff-feats.json',
+  itemFluff: 'fluff-items.json',
+  languageFluff: 'fluff-languages.json',
+  objectFluff: 'fluff-objects.json',
+  optionalfeatureFluff: 'fluff-optionalfeatures.json',
+  raceFluff: 'fluff-races.json',
+  recipeFluff: 'fluff-recipes.json',
+  rewardFluff: 'fluff-rewards.json',
+  trapFluff: 'fluff-trapshazards.json',
+  hazardFluff: 'fluff-trapshazards.json',
+  vehicleFluff: 'fluff-vehicles.json',
+};
+
+/** Index files that map a source (or a class's name) to its file. */
+const INDEXED: Record<
+  string,
+  { index: string; dir: string; byName?: boolean }
+> = {
+  creature: { index: 'bestiary/index.json', dir: 'bestiary/' },
+  spell: { index: 'spells/index.json', dir: 'spells/' },
+  monsterFluff: { index: 'bestiary/fluff-index.json', dir: 'bestiary/' },
+  spellFluff: { index: 'spells/fluff-index.json', dir: 'spells/' },
+  class: { index: 'class/index.json', dir: 'class/', byName: true },
+  subclass: { index: 'class/index.json', dir: 'class/', byName: true },
+};
+
+/** The site's index files `siteDataPaths` may read. */
+export const SITE_INDEX_PATHS: readonly string[] = [
+  ...new Set(Object.values(INDEXED).map((i) => i.index)),
+];
+
+/** Every embedded record a file names (`statblock` entries), as tag, data
+ * array, name, source and the keys that pick it. */
+export function embedRefs(file: unknown) {
+  const out: ReturnType<typeof embedFromEntry>[] = [];
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (!v || typeof v !== 'object') return;
+    const o = v as Rec;
+    if (o.type === 'statblock') {
+      try {
+        out.push(embedFromEntry(o as EntryObject));
+      } catch {
+        // an entry too broken to name a record
+      }
+    }
+    Object.values(o).forEach(walk);
+  };
+  walk(file);
+  return out;
+}
+
+/** Whether a creature or legendary group in the file copies with
+ * `_templates`. */
+const usesTemplates = (file: unknown) =>
+  ['monster', 'legendaryGroup'].some((prop) => {
+    const list = (file as Rec | null)?.[prop];
+    return (
+      Array.isArray(list) &&
+      list.some((r) => !!((r as Rec)?._copy as Rec | undefined)?._templates)
+    );
+  });
+
+/** The site's data files the file needs: those its embedded records live
+ * in, and the creature templates when its copies use them. */
+export function siteDataPaths(
+  file: unknown,
+  readIndex: (path: string) => Rec | null | undefined,
+): string[] {
+  const paths = new Set<string>();
+  const indexes = new Map<string, Rec | null | undefined>();
+  const index = (path: string) => {
+    if (!indexes.has(path)) indexes.set(path, readIndex(path));
+    return indexes.get(path);
+  };
+  for (const ref of embedRefs(file)) {
+    const prop = ref.prop ?? propOfTag(ref.tag);
+    const key = prop.endsWith('Fluff') ? prop : ref.tag;
+    const indexed = INDEXED[key];
+    if (indexed) {
+      // A class by its name ("Death Knight" → "deathknight"), else by source.
+      const norm = (v: unknown) =>
+        indexed.byName
+          ? String(v)
+              .toLowerCase()
+              .replace(/[^a-z0-9]/g, '')
+          : String(v).toLowerCase();
+      const want = norm(
+        indexed.byName
+          ? ref.tag === 'subclass'
+            ? (ref.keys?.className ?? '')
+            : ref.name
+          : (ref.source ?? ''),
+      );
+      const hit = Object.entries(index(indexed.index) ?? {}).find(
+        ([k]) => norm(k) === want,
+      )?.[1];
+      if (typeof hit === 'string') paths.add(indexed.dir + hit);
+      if (ref.tag === 'creature') paths.add('bestiary/legendarygroups.json');
+      continue;
+    }
+    for (const f of FILES[ref.tag] ?? []) paths.add(f);
+    if (FLUFF_FILES[prop]) paths.add(FLUFF_FILES[prop]);
+  }
+  if (usesTemplates(file)) paths.add('bestiary/template.json');
+  return [...paths];
+}

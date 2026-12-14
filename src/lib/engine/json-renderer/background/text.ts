@@ -4,12 +4,15 @@
  * pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { toBackgroundDoc } from './doc.ts';
 import { backgroundToHtml } from './html.ts';
 import type { BackgroundView } from './view.ts';
 
-export function backgroundToText(view: BackgroundView): string {
+export function backgroundToText(
+  view: BackgroundView,
+  opts: TextOptions = {},
+): string {
   const doc = toBackgroundDoc(view);
   const head = [doc.name, inlineText(doc.prerequisite)].filter(Boolean);
   const foot = [
@@ -18,7 +21,7 @@ export function backgroundToText(view: BackgroundView): string {
       : '',
     doc.sourceLine,
   ].filter(Boolean);
-  return [head.join('\n'), textBlocks(doc.body), foot.join('\n')]
+  return [head.join('\n'), textBlocks(doc.body, opts), foot.join('\n')]
     .filter(Boolean)
     .join('\n\n');
 }
@@ -29,5 +32,8 @@ export function backgroundToClipboard(
   view: BackgroundView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: backgroundToHtml(view, opts), text: backgroundToText(view) };
+  return {
+    html: backgroundToHtml(view, opts),
+    text: backgroundToText(view, opts),
+  };
 }

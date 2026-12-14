@@ -25,7 +25,7 @@ import {
   mdUrl,
   type MarkdownOptions,
 } from './print/markdown.ts';
-import { textBlocks } from './print/text.ts';
+import { textBlocks, type TextOptions } from './print/text.ts';
 import { toRecordDoc, type RecordDoc } from './record.ts';
 import { parseInline } from './tags.ts';
 import type { Entry } from './types.ts';
@@ -127,11 +127,14 @@ export function simpleRecordToMarkdown(
     .join('\n\n');
 }
 
-export function simpleRecordToText(view: SimpleRecordView): string {
+export function simpleRecordToText(
+  view: SimpleRecordView,
+  opts: TextOptions = {},
+): string {
   const doc = toSimpleRecordDoc(view);
   return [
     doc.name,
-    textBlocks(doc.body),
+    textBlocks(doc.body, opts),
     [
       doc.sourceNotes.length
         ? `${doc.sourceNotes.map(inlineText).join('. ')}.`
@@ -172,6 +175,6 @@ export function simpleRecordToClipboard(
 ): { html: string; text: string } {
   return {
     html: simpleRecordToHtml(view, opts),
-    text: simpleRecordToText(view),
+    text: simpleRecordToText(view, opts),
   };
 }

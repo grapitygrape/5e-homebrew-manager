@@ -3,12 +3,15 @@
  * src/creature/text.ts — a creature as plain text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { docToBlocks, toCreatureDoc } from './doc.ts';
 import { creatureToHtml } from './html.ts';
 import type { CreatureView } from './view.ts';
 
-export function creatureToText(view: CreatureView): string {
+export function creatureToText(
+  view: CreatureView,
+  opts: TextOptions = {},
+): string {
   const doc = toCreatureDoc(view);
   const line = (l: {
     label: string;
@@ -28,9 +31,9 @@ export function creatureToText(view: CreatureView): string {
   return [
     [doc.name, inlineText(doc.sizeTypeAlignment)].filter(Boolean).join('\n'),
     doc.head.map(line).join('\n'),
-    textBlocks(middle),
+    textBlocks(middle, opts),
     doc.stats.map(line).join('\n'),
-    textBlocks(doc.body),
+    textBlocks(doc.body, opts),
     foot.join('\n'),
   ]
     .filter(Boolean)
@@ -43,5 +46,5 @@ export function creatureToClipboard(
   view: CreatureView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: creatureToHtml(view, opts), text: creatureToText(view) };
+  return { html: creatureToHtml(view, opts), text: creatureToText(view, opts) };
 }

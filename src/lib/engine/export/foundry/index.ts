@@ -11,7 +11,9 @@
  * FLOW
  *   brew → resolve `_copy` → each supported type's writer → `FoundryExport`
  *   (documents grouped by compendium) → `writeBatches()` splits them into
- *   bridge-sized commands.
+ *   bridge-sized commands. A family whose documents link to each other (a
+ *   class, its subclasses and their features) has one writer for the whole
+ *   file (`writeAll`) and one compendium; `covers` names its other brew keys.
  *
  * REUSE NOTES
  *   - Pure: the caller reads the file and talks to the bridge.
@@ -21,6 +23,7 @@
 import { resolveCopy } from '../../merge/index.ts';
 import { getEntityKey } from '../../merge/copy.ts';
 import type { Entity } from '../../types.ts';
+import { CLASS_KEYS, classesToFoundry } from './class.ts';
 import { spellToFoundry } from './spell.ts';
 import type {
   ExportedDocument,
@@ -43,8 +46,32 @@ export interface FoundryTypeWriter {
   /** Plural label: the compendium is "<book> <label>". */
   label: string;
   documentName: ExportedPack['documentName'];
-  write: (entity: Entity, ctx: FoundryExportContext) => ExportedDocument;
+  /** One entity at a time. */
+  write?: (entity: Entity, ctx: FoundryExportContext) => ExportedDocument;
+  /** The whole file at once, for a family whose documents link to each other. */
+  writeAll?: (
+    brew: Record<string, unknown>,
+    ctx: FoundryExportContext,
+  ) => { documents: ExportedDocument[]; failed: FoundryExport['failed'] };
+  /** Other brew keys whose entries go in this writer's compendium. */
+  covers?: string[];
+  /** The keys the dialog counts (default: all of them); features ride along with their class. */
+  counts?: string[];
 }
+
+const count = (brew: Record<string, unknown>, key: string): number =>
+  Array.isArray(brew[key]) ? (brew[key] as unknown[]).length : 0;
+
+/** How many entries of a writer's keys a file has. */
+const writerCount = (
+  brew: Record<string, unknown>,
+  t: FoundryTypeWriter,
+  keys = [t.key, ...(t.covers ?? [])],
+): number => keys.reduce((n, k) => n + count(brew, k), 0);
+
+/** Every brew key some writer handles. */
+const supportedKeys = (): Set<string> =>
+  new Set(FOUNDRY_TYPES.flatMap((t) => [t.key, ...(t.covers ?? [])]));
 
 /** Every site type the Foundry exporter writes, in the order they're written. */
 export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
@@ -53,6 +80,14 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     label: 'Spells',
     documentName: 'Item',
     write: spellToFoundry,
+  },
+  {
+    key: 'class',
+    label: 'Classes',
+    documentName: 'Item',
+    writeAll: classesToFoundry,
+    covers: CLASS_KEYS.filter((k) => k !== 'class'),
+    counts: ['class', 'subclass'],
   },
 ];
 
@@ -99,9 +134,23 @@ export function exportForFoundry(
 ): FoundryExport {
   const packs: ExportedPack[] = [];
   const failed: FoundryExport['failed'] = [];
-  const supported = new Set(FOUNDRY_TYPES.map((t) => t.key));
+  const supported = supportedKeys();
   for (const writer of FOUNDRY_TYPES) {
     if (opts.types && !opts.types.includes(writer.key)) continue;
+    if (writer.writeAll) {
+      if (!writerCount(brew, writer, writer.counts)) continue;
+      const out = writer.writeAll(brew, ctx);
+      failed.push(...out.failed);
+      packs.push({
+        key: writer.key,
+        label: writer.label,
+        documentName: writer.documentName,
+        documents: out.documents,
+      });
+      continue;
+    }
+    const write = writer.write;
+    if (!write) continue;
     const list = Array.isArray(brew[writer.key])
       ? (brew[writer.key] as Entity[])
       : [];
@@ -127,7 +176,7 @@ export function exportForFoundry(
               `copies ${String((raw._copy as Entity).name)}, which isn't in this file`,
             );
         }
-        documents.push(writer.write(entity, ctx));
+        documents.push(write(entity, ctx));
       } catch (err) {
         failed.push({
           key: writer.key,
@@ -177,15 +226,13 @@ export const defaultPackLabel = (
 export function exportableTypes(
   brew: Record<string, unknown>,
 ): { key: string; label: string; count: number; supported: boolean }[] {
-  const out = FOUNDRY_TYPES.filter(
-    (t) => Array.isArray(brew[t.key]) && (brew[t.key] as unknown[]).length,
-  ).map((t) => ({
+  const out = FOUNDRY_TYPES.filter((t) => writerCount(brew, t)).map((t) => ({
     key: t.key,
     label: t.label,
-    count: (brew[t.key] as unknown[]).length,
+    count: writerCount(brew, t, t.counts),
     supported: true,
   }));
-  const supported = new Set(FOUNDRY_TYPES.map((t) => t.key));
+  const supported = supportedKeys();
   for (const key of CONTENT_KEYS)
     if (
       !supported.has(key) &&

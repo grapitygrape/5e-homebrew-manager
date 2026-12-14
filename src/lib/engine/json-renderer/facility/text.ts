@@ -3,12 +3,15 @@
  * src/facility/text.ts — a facility as plain text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { toFacilityDoc } from './doc.ts';
 import { facilityToHtml } from './html.ts';
 import type { FacilityView } from './view.ts';
 
-export function facilityToText(view: FacilityView): string {
+export function facilityToText(
+  view: FacilityView,
+  opts: TextOptions = {},
+): string {
   const doc = toFacilityDoc(view);
   const head = [doc.name, doc.level].filter(Boolean);
   const foot = [
@@ -17,7 +20,7 @@ export function facilityToText(view: FacilityView): string {
       : '',
     doc.sourceLine,
   ].filter(Boolean);
-  return [head.join('\n'), textBlocks(doc.body), foot.join('\n')]
+  return [head.join('\n'), textBlocks(doc.body, opts), foot.join('\n')]
     .filter(Boolean)
     .join('\n\n');
 }
@@ -28,5 +31,5 @@ export function facilityToClipboard(
   view: FacilityView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: facilityToHtml(view, opts), text: facilityToText(view) };
+  return { html: facilityToHtml(view, opts), text: facilityToText(view, opts) };
 }

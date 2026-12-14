@@ -21,6 +21,13 @@ export interface FoundryExportContext {
   /** dnd5e's rules version for `system.source.rules`. */
   rules: '2014' | '2024';
   world?: FoundryWorldInfo;
+  /**
+   * Brew key → the collection id of the compendium its documents go to
+   * (`world.my-book-classes`). Documents that link to each other (a class's
+   * advancement granting its features) need it; without it a link points at
+   * `world.unlinked` and the document says so in its notes.
+   */
+  packs?: Record<string, string>;
   /** Art for a document, when the caller has some; dnd5e's default otherwise. */
   img?: { spell?: (r: SpellReading) => string | undefined };
 }

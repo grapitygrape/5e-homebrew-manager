@@ -180,8 +180,17 @@ export function applyCopy<T extends Rec>(
       name,
       source,
     }));
-    if (missing.length)
+    if (missing.length && opts.onMissing === 'throw')
       throw new Error(`${label}: can't find template ${missing.join(', ')}`);
+    // Homebrew keeps going without the templates it can't find (upstream
+    // stops loading the file).
+    for (const m of missing)
+      opts.audit?.note({
+        kind: 'template-missing',
+        record: auditRecord(out),
+        where: '_copy._templates',
+        detail: m,
+      });
   }
   const ownProps = new Set(Object.keys(out));
 

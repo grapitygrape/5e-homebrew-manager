@@ -3,12 +3,12 @@
  * src/recipe/text.ts — a recipe as plain text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { recipeBlocks, toRecipeDoc } from './doc.ts';
 import { recipeToHtml } from './html.ts';
 import type { RecipeView } from './view.ts';
 
-export function recipeToText(view: RecipeView): string {
+export function recipeToText(view: RecipeView, opts: TextOptions = {}): string {
   const doc = toRecipeDoc(view);
   const foot = [
     doc.sourceNotes.length
@@ -16,7 +16,7 @@ export function recipeToText(view: RecipeView): string {
       : '',
     doc.sourceLine,
   ].filter(Boolean);
-  return [doc.name, textBlocks(recipeBlocks(doc)), foot.join('\n')]
+  return [doc.name, textBlocks(recipeBlocks(doc), opts), foot.join('\n')]
     .filter(Boolean)
     .join('\n\n');
 }
@@ -27,5 +27,5 @@ export function recipeToClipboard(
   view: RecipeView,
   opts: RenderOptions = {},
 ): { html: string; text: string } {
-  return { html: recipeToHtml(view, opts), text: recipeToText(view) };
+  return { html: recipeToHtml(view, opts), text: recipeToText(view, opts) };
 }

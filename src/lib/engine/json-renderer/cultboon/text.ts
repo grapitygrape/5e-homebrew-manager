@@ -4,12 +4,15 @@
  * text, and the clipboard pair.
  */
 import { inlineText, type RenderOptions } from '../core/doc.ts';
-import { textBlocks } from '../core/print/text.ts';
+import { textBlocks, type TextOptions } from '../core/print/text.ts';
 import { toCultBoonDoc } from './doc.ts';
 import { cultBoonToHtml } from './html.ts';
 import type { CultBoonView } from './view.ts';
 
-export function cultBoonToText(view: CultBoonView): string {
+export function cultBoonToText(
+  view: CultBoonView,
+  opts: TextOptions = {},
+): string {
   const doc = toCultBoonDoc(view);
   const head = [doc.name];
   const foot = [
@@ -18,7 +21,7 @@ export function cultBoonToText(view: CultBoonView): string {
       : '',
     doc.sourceLine,
   ].filter(Boolean);
-  return [head.join('\n'), textBlocks(doc.body), foot.join('\n')]
+  return [head.join('\n'), textBlocks(doc.body, opts), foot.join('\n')]
     .filter(Boolean)
     .join('\n\n');
 }
@@ -31,6 +34,6 @@ export function cultBoonToClipboard(
 ): { html: string; text: string } {
   return {
     html: cultBoonToHtml(view, opts),
-    text: cultBoonToText(view),
+    text: cultBoonToText(view, opts),
   };
 }

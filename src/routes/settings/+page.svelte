@@ -357,11 +357,13 @@
             >foundry-homebrew-bridge</code
           >
           module into <code>Data/modules</code>. You can also install using the Manifest URL: <code>{bridgeManifestUrl}</code>
-          <a
+          <button
+            type="button"
+            class="copy-manifest"
             onclick={() => copyPath('bridgeManifest', bridgeManifestUrl)}
             >{copiedKey === 'bridgeManifest'
               ? 'Copied'
-              : 'Copy manifest URL'}</a
+              : 'Copy manifest URL'}</button
           >
         </p>
       </div>
@@ -653,6 +655,21 @@
   }
   .hint code {
     font-size: var(--hm-text-2xs);
+  }
+
+  /* ── Settings - Inline actions ────────────────────────────────────────── */
+  /* A button that reads as a link inside a hint, like the global `a`. */
+  .copy-manifest {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--gold-bright);
+    font: inherit;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--gold);
+    }
   }
   .store {
     margin: 1.25rem 0 0;

@@ -1,0 +1,270 @@
+/**
+ * engine/export/foundry/traits.ts — proficiency names as dnd5e trait keys.
+ *
+ * INTENT
+ *   dnd5e's Trait advancement grants proficiencies by key: `skills:ath`,
+ *   `armor:lgt`, `weapon:mar:rapier`, `tool:art:smith`, `languages:standard:common`.
+ *   A pool ends in `*` (`tool:music:*`). These tables turn a proficiency
+ *   reading's names into those keys; a name with no key is a note, not a
+ *   failure, so a world still gets everything else.
+ *
+ * REUSE NOTES
+ *   - The tables follow dnd5e's own config (CONFIG.DND5E.skills, weaponIds,
+ *     tools, languages) and the SRD's weapon and tool lists.
+ */
+import type {
+  ProficiencyGrants,
+  ProficiencyKind,
+} from '../read/proficiency.ts';
+
+const SKILLS: Record<string, string> = {
+  acrobatics: 'acr',
+  'animal handling': 'ani',
+  arcana: 'arc',
+  athletics: 'ath',
+  deception: 'dec',
+  history: 'his',
+  insight: 'ins',
+  intimidation: 'itm',
+  investigation: 'inv',
+  medicine: 'med',
+  nature: 'nat',
+  perception: 'prc',
+  performance: 'prf',
+  persuasion: 'per',
+  religion: 'rel',
+  'sleight of hand': 'slt',
+  stealth: 'ste',
+  survival: 'sur',
+};
+
+const ARMOR: Record<string, string> = {
+  light: 'lgt',
+  'light armor': 'lgt',
+  medium: 'med',
+  'medium armor': 'med',
+  heavy: 'hvy',
+  'heavy armor': 'hvy',
+  shield: 'shl',
+  shields: 'shl',
+};
+
+const SIMPLE = [
+  'club',
+  'dagger',
+  'greatclub',
+  'handaxe',
+  'javelin',
+  'light hammer',
+  'mace',
+  'quarterstaff',
+  'sickle',
+  'spear',
+  'dart',
+  'light crossbow',
+  'shortbow',
+  'sling',
+];
+const MARTIAL = [
+  'battleaxe',
+  'flail',
+  'glaive',
+  'greataxe',
+  'greatsword',
+  'halberd',
+  'lance',
+  'longsword',
+  'maul',
+  'morningstar',
+  'pike',
+  'rapier',
+  'scimitar',
+  'shortsword',
+  'trident',
+  'warhammer',
+  'war pick',
+  'whip',
+  'blowgun',
+  'hand crossbow',
+  'heavy crossbow',
+  'longbow',
+  'musket',
+  'pistol',
+];
+/** The SRD's weapon properties a proficiency filter can name. */
+const WEAPON_PROPERTIES: Record<string, string[]> = {
+  dagger: ['finesse', 'light'],
+  dart: ['finesse'],
+  handaxe: ['light'],
+  'light hammer': ['light'],
+  sickle: ['light'],
+  club: ['light'],
+  'hand crossbow': ['light'],
+  rapier: ['finesse'],
+  scimitar: ['finesse', 'light'],
+  shortsword: ['finesse', 'light'],
+  whip: ['finesse'],
+};
+const weaponId = (name: string) => name.replace(/[^a-z]/g, '');
+
+function weaponKey(name: string): string[] | null {
+  if (name === 'simple' || name === 'simple weapons') return ['weapon:sim'];
+  if (name === 'martial' || name === 'martial weapons') return ['weapon:mar'];
+  const filter = /^\*(simple|martial):(.+)$/.exec(name);
+  if (filter) {
+    const props = filter[2].split(';');
+    const list = filter[1] === 'simple' ? SIMPLE : MARTIAL;
+    const cat = filter[1] === 'simple' ? 'sim' : 'mar';
+    return list
+      .filter((w) => WEAPON_PROPERTIES[w]?.some((p) => props.includes(p)))
+      .map((w) => `weapon:${cat}:${weaponId(w)}`);
+  }
+  const single = name.replace(/s$/, '');
+  for (const n of [name, single]) {
+    if (SIMPLE.includes(n)) return [`weapon:sim:${weaponId(n)}`];
+    if (MARTIAL.includes(n)) return [`weapon:mar:${weaponId(n)}`];
+  }
+  return null;
+}
+
+const TOOLS: Record<string, string> = {
+  "alchemist's supplies": 'art:alchemist',
+  "brewer's supplies": 'art:brewer',
+  "calligrapher's supplies": 'art:calligrapher',
+  "carpenter's tools": 'art:carpenter',
+  "cartographer's tools": 'art:cartographer',
+  "cobbler's tools": 'art:cobbler',
+  "cook's utensils": 'art:cook',
+  "glassblower's tools": 'art:glassblower',
+  "jeweler's tools": 'art:jeweler',
+  "leatherworker's tools": 'art:leatherworker',
+  "mason's tools": 'art:mason',
+  "painter's supplies": 'art:painter',
+  "potter's tools": 'art:potter',
+  "smith's tools": 'art:smith',
+  "tinker's tools": 'art:tinker',
+  "weaver's tools": 'art:weaver',
+  "woodcarver's tools": 'art:woodcarver',
+  'disguise kit': 'disg',
+  'forgery kit': 'forg',
+  'herbalism kit': 'herb',
+  "navigator's tools": 'navg',
+  "poisoner's kit": 'pois',
+  "thieves' tools": 'thief',
+  'dice set': 'game:dice',
+  'dragonchess set': 'game:chess',
+  'playing card set': 'game:card',
+  bagpipes: 'music:bagpipes',
+  drum: 'music:drum',
+  dulcimer: 'music:dulcimer',
+  flute: 'music:flute',
+  horn: 'music:horn',
+  lute: 'music:lute',
+  lyre: 'music:lyre',
+  'pan flute': 'music:panflute',
+  shawm: 'music:shawm',
+  viol: 'music:viol',
+  'vehicles (land)': 'vehicle:land',
+  'vehicles (water)': 'vehicle:water',
+};
+
+const LANGUAGES: Record<string, string> = {
+  common: 'standard:common',
+  'common sign language': 'standard:sign',
+  draconic: 'standard:draconic',
+  dwarvish: 'standard:dwarvish',
+  elvish: 'standard:elvish',
+  giant: 'standard:giant',
+  gnomish: 'standard:gnomish',
+  goblin: 'standard:goblin',
+  halfling: 'standard:halfling',
+  orc: 'standard:orc',
+  abyssal: 'exotic:abyssal',
+  celestial: 'exotic:celestial',
+  'deep speech': 'exotic:deep',
+  druidic: 'exotic:druidic',
+  infernal: 'exotic:infernal',
+  primordial: 'exotic:primordial',
+  aquan: 'exotic:primordial:aquan',
+  auran: 'exotic:primordial:auran',
+  ignan: 'exotic:primordial:ignan',
+  terran: 'exotic:primordial:terran',
+  sylvan: 'exotic:sylvan',
+  "thieves' cant": 'exotic:cant',
+  undercommon: 'exotic:undercommon',
+};
+
+const POOLS: Record<ProficiencyKind, Record<string, string>> = {
+  skills: { '*any': 'skills:*' },
+  armor: {},
+  weapons: {
+    '*any': 'weapon:*',
+    simple: 'weapon:sim:*',
+    martial: 'weapon:mar:*',
+  },
+  tools: {
+    '*any': 'tool:*',
+    '*artisan': 'tool:art:*',
+    '*instrument': 'tool:music:*',
+    '*gaming': 'tool:game:*',
+  },
+  languages: {
+    '*any': 'languages:*',
+    '*standard': 'languages:standard:*',
+    '*exotic': 'languages:exotic:*',
+  },
+};
+
+/** One name as its trait keys, or null when dnd5e has no key for it. */
+export function traitKeys(
+  kind: ProficiencyKind,
+  name: string,
+): string[] | null {
+  switch (kind) {
+    case 'skills':
+      return SKILLS[name] ? [`skills:${SKILLS[name]}`] : null;
+    case 'armor':
+      return ARMOR[name] ? [`armor:${ARMOR[name]}`] : null;
+    case 'weapons':
+      return weaponKey(name);
+    case 'tools':
+      return TOOLS[name] ? [`tool:${TOOLS[name]}`] : null;
+    case 'languages':
+      return LANGUAGES[name] ? [`languages:${LANGUAGES[name]}`] : null;
+  }
+}
+
+export interface TraitConfig {
+  grants: string[];
+  choices: { count: number; pool: string[] }[];
+}
+
+/** A kind's grants as a Trait configuration; names with no key go to `notes`. */
+export function traitConfig(
+  kind: ProficiencyKind,
+  grants: ProficiencyGrants,
+  notes: string[],
+): TraitConfig {
+  const keys = (name: string, pool: boolean): string[] => {
+    const k =
+      (pool && POOLS[kind][name] ? [POOLS[kind][name]] : null) ??
+      traitKeys(kind, name);
+    if (!k) notes.push(`${kind}: "${name}" has no dnd5e key`);
+    return k ?? [];
+  };
+  // A choice from every skill is a choice from any skill.
+  const allSkills = Object.values(SKILLS).map((k) => `skills:${k}`);
+  const whole = (pool: string[]) =>
+    kind === 'skills' && allSkills.every((k) => pool.includes(k))
+      ? ['skills:*']
+      : pool;
+  return {
+    grants: [...new Set(grants.fixed.flatMap((n) => keys(n, false)))],
+    choices: grants.choose
+      .map((c) => ({
+        count: c.count,
+        pool: whole([...new Set(c.from.flatMap((n) => keys(n, true)))]),
+      }))
+      .filter((c) => c.pool.length),
+  };
+}
