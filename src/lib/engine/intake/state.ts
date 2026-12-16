@@ -542,7 +542,8 @@ export function parseIntakeState(text: string): {
   }
   if (typeof raw.callTokens === 'number' && raw.callTokens > 0) state.callTokens = raw.callTokens;
   if (raw.build !== undefined) {
-    if (isObj(raw.build) && typeof raw.build.stage === 'string') state.build = raw.build as unknown as BuildState;
+    const b = raw.build;
+    if (isObj(b) && typeof b.stage === 'string' && isObj(b.calls) && isObj(b.types) && isObj(b.source)) state.build = raw.build as unknown as BuildState;
     else problems.push(`a build section it can't read: ${JSON.stringify(raw.build).slice(0, 120)}`);
   }
   return { state, problems };

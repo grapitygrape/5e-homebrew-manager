@@ -219,7 +219,9 @@ export function runSummary(
   files: Pick<IntakeFiles, 'state' | 'calls' | 'replied'>,
   brew?: { records: number; gated: number; stale: number },
 ): RunSummary {
-  const { state, calls } = files;
+  const { state } = files;
+  // Build requests share the queue but aren't the intake's to count.
+  const calls = files.calls.filter((c) => !isBuildKind(c.kind));
   const byStatus = (s: IntakeRecordStatus) =>
     Object.values(state.records).filter((r) => r.status === s).length;
   const fromCalls = new Set(calls.flatMap((c) => c.records.map((r) => r.id)));

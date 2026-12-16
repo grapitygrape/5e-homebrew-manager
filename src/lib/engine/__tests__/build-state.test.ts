@@ -10,6 +10,7 @@ import {
   emptyIntakeState,
   intakeStateText,
   parseIntakeState,
+  runSummary,
   staleCalls,
   type IntakeCallMeta,
   type IntakeFiles,
@@ -79,6 +80,13 @@ describe('the build section of the intake state', () => {
     expect(state.build).toBeUndefined();
     expect(problems.join('\n')).toContain('build');
   });
+
+  it('drops a build section with a stage but no calls, types or source', () => {
+    const text = JSON.stringify({ version: 1, build: { stage: 'convert' }, records: [], calls: [] });
+    const { state, problems } = parseIntakeState(text);
+    expect(state.build).toBeUndefined();
+    expect(problems.join('\n')).toContain('build');
+  });
 });
 
 describe('the intake leaves build requests alone', () => {
@@ -105,6 +113,18 @@ describe('the intake leaves build requests alone', () => {
     });
     expect(buildReview(files([])).waiting).toEqual([]);
     expect(buildReview(files(['build-convert-1'])).unchecked).toEqual([]);
+  });
+
+  it('runSummary counts only the intake calls', () => {
+    const state = emptyIntakeState();
+    state.calls['spell-1'] = { id: 'spell-1', records: [], sentAt: 't', repliedAt: 't' };
+    const calls = [
+      callMeta('spell-1', 'spell', 'a'),
+      callMeta('build-sort-1', 'build-sort', 'b'),
+      callMeta('build-convert-1', 'build-convert', 'c'),
+    ];
+    const counts = runSummary({ state, calls, replied: ['spell-1', 'build-sort-1', 'build-convert-1'] });
+    expect(counts).toMatchObject({ calls: 1, replied: 1, checked: 1 });
   });
 
   it('checkIntakeReplies does not check a replied build call', async () => {

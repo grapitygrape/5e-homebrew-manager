@@ -29,6 +29,7 @@
   import { IntakePage } from '#lib/state/intake-page.svelte.ts';
   import { homeDir } from '@tauri-apps/api/path';
   import { runtime } from '#lib/state/runtime.svelte.ts';
+  import { isBuildKind } from '#lib/engine/build/index.ts';
   import { CALL_SIZE_PRESETS, fixBaseId } from '#lib/engine/intake/index.ts';
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
@@ -239,7 +240,7 @@
 
     {#if !page.review?.families.length}
       <EmptyState>
-        {page.files.calls.length
+        {page.files.calls.some((c) => !isBuildKind(c.kind))
           ? 'Nothing to review yet. Answer the requests, then Check replies.'
           : 'No run yet. Plan a run to start.'}
       </EmptyState>

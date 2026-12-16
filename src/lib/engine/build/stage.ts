@@ -27,7 +27,7 @@ export function nextStage(build: BuildState, facts: BuildFacts): BuildStage {
       return facts.intakeWaiting === 0 && facts.intakeUnchecked === 0 ? 'save' : 'foundry';
     case 'save':
       return build.savedAt ? 'done' : 'save';
-    default:
-      return build.stage;
+    case 'done':
+      return 'done';
   }
 }
