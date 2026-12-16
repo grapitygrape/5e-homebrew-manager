@@ -202,6 +202,33 @@ with the overlay applied, as Export to Foundry will in the app. Compare a
 few records with what the text says; report anything wrong to the user
 rather than re-answering silently.
 
+## Build a new source
+
+The same route builds a new brew file from pasted text or a book's markdown
+(the manager's Build New Source). Start it with op `build`; it needs no
+`file` argument, the new file is `source.file`:
+
+```sh
+node "<this skill's folder>/intake.mjs" build --data "<app data>" --json '{"markdown":"<text>","source":{"file":"<Author; Title>.json","json":"<ShortId>","abbreviation":"<ABBR>","full":"<Full title>","author":"<Author>","rules":"2014"},"callTokens":32000}'
+```
+
+`callTokens` is optional. For a long book, put the same JSON in a file and
+use curl: `-d @args.json`. A name that already exists in the homebrew
+folder is refused. The answer is the `status` of the new run, with
+`stage` (`sort`, `convert`, `land`, `foundry`, `save`, `done`).
+
+The loop: `status` → answer every `waiting` request (read its `prompt`,
+write its `reply`; a build request's `records` are the section headings
+it covers) → `check` → repeat until `stage` is `done`. `check` reads the
+build's replies, moves the run on, and in the `foundry` stage also checks
+the intake's replies, so the same loop covers the Prepare for Foundry
+calls that stage writes. A failed section is asked again once with the
+reason; the rest of the run lands whatever still fails.
+
+A sort request's answer is one fenced JSON object, `{"sections": {"s001": "<type>"}}`.
+A convert request's answer is one fenced JSON brew object, as the request
+itself says.
+
 ## Copy-paste instead of files
 
 Without an agent: the page's **Copy prompt** (or its menu: open Claude,

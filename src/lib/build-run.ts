@@ -194,6 +194,17 @@ function outlineFor(markdown: string, build: BuildState): OutlineSection[] {
   return outline;
 }
 
+/**
+ * Section id to heading, from the kept markdown's outline: what a request
+ * names its sections by, for the agent's status. The ids are the run's own.
+ */
+export async function buildHeadings(file: string, io: BuildIo = apiBuildIo): Promise<Record<string, string>> {
+  const build = (await io.state(file)).build;
+  if (!build) return {};
+  const { markdown } = await io.loadSource(file);
+  return Object.fromEntries(outlineFor(markdown, build).map((s) => [s.id, s.heading]));
+}
+
 /** Section id to its text, lines of `outlineText(markdown)`. */
 function sectionTexts(outline: OutlineSection[], lines: string[]): Record<string, string> {
   return Object.fromEntries(outline.map((s) => [s.id, lines.slice(s.start, s.end).join('\n')]));

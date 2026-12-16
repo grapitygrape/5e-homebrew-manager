@@ -6,11 +6,13 @@
  * proposals by family), and the staged decisions an accept, reject or redo
  * asks for.
  */
+import { isBuildKind, type BuildStage } from '../build/types.ts';
 import {
   ACCEPT_ALL_HELD,
   allowedDecisions,
   buildReview,
   runSummary,
+  type IntakeCallMeta,
   type IntakeFiles,
   type Review,
   type ReviewItem,
@@ -23,8 +25,10 @@ export interface AgentStatus {
   /** The brew's intake folder in the app data. */
   dir?: string;
   report?: string;
+  /** A Build New Source run's stage; unset on a file with no build. */
+  stage?: BuildStage;
   counts: ReturnType<typeof runSummary>;
-  /** Calls with no reply: answer each by writing `reply`. */
+  /** Calls with no reply: answer each by writing `reply`. A build request's `records` are its sections' headings. */
   waiting: { call: string; label: string; records: string[]; prompt: string; reply: string }[];
   /** Calls with a reply not checked yet. */
   unchecked: string[];
@@ -40,23 +44,42 @@ export interface AgentStatus {
 const isProposal = (i: ReviewItem) => i.status === 'proposed' && i.result.verdict === 'change';
 const isHeld = (i: ReviewItem) => i.result.flags.some((f) => ACCEPT_ALL_HELD.includes(f));
 
-/** The run's status, as an agent reads it. */
-export function agentStatus(file: string, files: IntakeFiles): AgentStatus {
+/** The build requests with no reply yet, and the ids of those with a reply not checked yet. */
+function buildQueue(files: IntakeFiles): { waiting: IntakeCallMeta[]; unchecked: string[] } {
+  const sent = files.state.build?.calls;
+  const replied = new Set(files.replied);
+  const open = files.calls.filter((c) => isBuildKind(c.kind) && sent?.[c.id]?.status === 'sent');
+  return { waiting: open.filter((c) => !replied.has(c.id)), unchecked: open.filter((c) => replied.has(c.id)).map((c) => c.id) };
+}
+
+/**
+ * The run's status, as an agent reads it. `headings`: section id to heading
+ * (the build's outline), to name what a build request asks about.
+ */
+export function agentStatus(file: string, files: IntakeFiles, headings: Record<string, string> = {}): AgentStatus {
   const review = buildReview(files);
+  const queue = buildQueue(files);
   const sep = files.dir?.includes('\\') ? '\\' : '/';
   const at = (...parts: string[]) => (files.dir ? [files.dir, ...parts].join(sep) : parts.join('/'));
+  const waitingOf = (c: IntakeCallMeta, records: string[]) => ({
+    call: c.id,
+    label: c.label,
+    records,
+    prompt: at('calls', `${c.id}.md`),
+    reply: at('replies', `${c.id}.json`),
+  });
   return {
     file,
     ...(files.dir ? { dir: files.dir, report: at('report.md') } : {}),
+    ...(files.state.build ? { stage: files.state.build.stage } : {}),
     counts: runSummary(files),
-    waiting: review.waiting.map((c) => ({
-      call: c.id,
-      label: c.label,
-      records: c.records.map((r) => r.key.name),
-      prompt: at('calls', `${c.id}.md`),
-      reply: at('replies', `${c.id}.json`),
-    })),
-    unchecked: review.unchecked.map((c) => c.id),
+    waiting: [
+      ...review.waiting.map((c) => waitingOf(c, c.records.map((r) => r.key.name))),
+      ...queue.waiting.map((c) =>
+        waitingOf(c, (files.state.build?.calls[c.id]?.sections ?? []).map((id) => headings[id] ?? id)),
+      ),
+    ],
+    unchecked: [...review.unchecked.map((c) => c.id), ...queue.unchecked],
     failed: Object.entries(files.state.records)
       .filter(([, r]) => r.status === 'invalid')
       .map(([id, r]) => ({ id, name: r.key.name, ...(r.call ? { call: r.call } : {}), reason: r.reason ?? '' })),

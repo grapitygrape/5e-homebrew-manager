@@ -23,7 +23,13 @@
  *   plan           { all?, callTokens? }: write the calls (and the deterministic
  *                  fixes); callTokens: tokens of records per call, kept as
  *                  the book's size
- *   check          { call?, again? }: check new replies; status after
+ *   check          { call?, again? }: check new replies; status after. On a
+ *                  file with a build in progress: the build's replies, the
+ *                  stage's next steps, and (in the Foundry stage) the intake's
+ *                  replies too
+ *   build          { markdown, source, callTokens? }: start a Build New
+ *                  Source run (no `file`: it is `source.file`); the status
+ *                  after, with its `stage` and the requests to answer
  *   accept         { records? | family? | all? }: accept proposals; a family
  *                  or all leaves out those that remove the creator's own
  *                  Foundry data (they need `records`)
@@ -35,6 +41,8 @@
 import { listHomebrewFiles, undoIntakeApply } from '#lib/api/index.ts';
 import { backendCall, listenEvent } from '#lib/api/transport.ts';
 import { agentStatus, buildReview, stagedFor } from '#lib/engine/intake/index.ts';
+import { advanceBuild, apiBuildIo, buildHeadings, checkBuildReplies, startBuild, type BuildIo } from '#lib/build-run.ts';
+import type { BuildSource } from '#lib/engine/build/index.ts';
 import {
   apiIntakeIo,
   applyIntakeStaged,
@@ -42,7 +50,6 @@ import {
   checkIntakeReplies,
   planIntakeRun,
   previewApplyToFile,
-  type IntakeIo,
 } from '#lib/intake-run.ts';
 import { errorText } from '#lib/util.ts';
 
@@ -57,15 +64,39 @@ const fileOf = (args: Args): string => {
   return file;
 };
 
+/** `build`'s file: the source's own; a `file` arg must say the same. */
+const buildFileOf = (args: Args): string => {
+  const source = args.source as { file?: unknown } | undefined;
+  const file = typeof source?.file === 'string' ? source.file.trim() : '';
+  if (!file) throw new Error('Say the new source: { "source": { "file": "<Author; Title>.json", "json", "abbreviation", "full", "author", "rules" } }.');
+  if (args.file !== undefined && args.file !== file) throw new Error(`"file" (${String(args.file)}) must be the source's own file name, source.file (${file}), or be left out.`);
+  return file;
+};
+
 /** One agent step, through `io` (lib/api by default). */
-export async function runIntakeAgentOp(op: string, args: Args = {}, io: IntakeIo = apiIntakeIo): Promise<unknown> {
+export async function runIntakeAgentOp(op: string, args: Args = {}, io: BuildIo = apiBuildIo): Promise<unknown> {
   if (op === 'files') {
     const { homebrew } = await listHomebrewFiles();
     return { folder: homebrew.path, files: homebrew.files.map((f) => ({ file: f.file, name: f.name, error: f.error })) };
   }
-  const file = fileOf(args);
-  const status = async () => agentStatus(file, await io.files(file));
+  const file = op === 'build' ? buildFileOf(args) : fileOf(args);
+  const status = async () => {
+    const files = await io.files(file);
+    // The outline is read only for build requests that still wait: a PDF's text can be large.
+    const waiting = Object.values(files.state.build?.calls ?? {}).some((c) => c.status === 'sent' && !files.replied.includes(c.id));
+    return agentStatus(file, files, waiting ? await buildHeadings(file, io) : {});
+  };
   switch (op) {
+    case 'build': {
+      const markdown = typeof args.markdown === 'string' ? args.markdown : '';
+      if (!markdown.trim()) throw new Error('Give the text to build from: { "markdown": "…", "source": {…} }.');
+      const callTokens = Number(args.callTokens ?? 0);
+      const started = await startBuild(
+        { markdown, source: args.source as BuildSource, ...(callTokens > 0 ? { callTokens } : {}) },
+        io,
+      );
+      return { ...started, ...(await status()) };
+    }
     case 'status':
       return status();
     case 'plan': {
@@ -74,12 +105,20 @@ export async function runIntakeAgentOp(op: string, args: Args = {}, io: IntakeIo
       return { outcome, ...(await status()) };
     }
     case 'check': {
-      const outcome = await checkIntakeReplies(file, {
-        io,
-        ...(typeof args.call === 'string' ? { call: args.call } : {}),
-        again: args.again === true,
-      });
-      return { outcome, ...(await status()) };
+      const intakeOpts = { io, ...(typeof args.call === 'string' ? { call: args.call } : {}), again: args.again === true };
+      if (!(await io.state(file)).build) return { outcome: await checkIntakeReplies(file, intakeOpts), ...(await status()) };
+      // A build: its own replies first, then the stage's next steps; in the
+      // Foundry stage the intake's replies are checked and the run moves on again.
+      const checked = await checkBuildReplies(file, io);
+      let run = await advanceBuild(file, io);
+      const did = [...run.did];
+      let intake;
+      if (run.stage === 'foundry') {
+        intake = await checkIntakeReplies(file, intakeOpts);
+        run = await advanceBuild(file, io);
+        did.push(...run.did);
+      }
+      return { outcome: { ...checked, stage: run.stage, did, ...(intake ? { intake } : {}) }, ...(await status()) };
     }
     case 'accept':
     case 'reject':
@@ -107,7 +146,7 @@ export async function runIntakeAgentOp(op: string, args: Args = {}, io: IntakeIo
       return { ...changes, ...(await applyToFile(file, preview, io)) };
     }
     default:
-      throw new Error(`Unknown op "${op}". Ops: files, status, plan, check, accept, reject, redo, undo, apply-to-file.`);
+      throw new Error(`Unknown op "${op}". Ops: files, status, plan, check, build, accept, reject, redo, undo, apply-to-file.`);
   }
 }
 
@@ -136,8 +175,9 @@ export function startIntakeAgent(): () => void {
         const value = await runIntakeAgentOp(req.op, args);
         await backendCall('intake_agent_reply', { id: req.id, ok: true, value: value ?? null });
         // An open Prepare for Foundry page reads its files again.
-        if (typeof args.file === 'string' && typeof window !== 'undefined')
-          window.dispatchEvent(new CustomEvent(INTAKE_CHANGED, { detail: { file: args.file } }));
+        const changed = typeof args.file === 'string' ? args.file : (args.source as { file?: unknown } | undefined)?.file;
+        if (typeof changed === 'string' && typeof window !== 'undefined')
+          window.dispatchEvent(new CustomEvent(INTAKE_CHANGED, { detail: { file: changed } }));
       } catch (e) {
         await backendCall('intake_agent_reply', { id: req.id, ok: false, error: errorText(e) }).catch(() => undefined);
       }

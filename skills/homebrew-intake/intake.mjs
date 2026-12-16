@@ -5,7 +5,7 @@
 //
 //   node intake.mjs <op> --data "<app data folder>" [--file "<Book>.json"] [options]
 //
-// ops: files, status, plan, check, accept, reject, redo, undo, apply-to-file
+// ops: files, status, plan, check, build, accept, reject, redo, undo, apply-to-file
 // options: --call <id>  --again  --all  --records <id,id>  --family <words>
 //          --note "<text>"  --dry-run  --call-tokens <n>  --json '<extra args as JSON>'
 //
