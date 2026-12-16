@@ -5,3 +5,5 @@
 export * from './types.ts';
 export * from './stage.ts';
 export * from './source.ts';
+export * from './outline.ts';
+export * from './sort.ts';
