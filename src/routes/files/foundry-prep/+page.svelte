@@ -25,8 +25,10 @@
   import StatusText from '#lib/ui/StatusText.svelte';
   import ProposalCard from '#lib/components/intake/ProposalCard.svelte';
   import WaitingCall from '#lib/components/intake/WaitingCall.svelte';
+  import AnswerRoute from '#lib/components/intake/AnswerRoute.svelte';
   import { IntakePage } from '#lib/state/intake-page.svelte.ts';
-  import { copyText } from '#lib/clipboard.ts';
+  import { homeDir } from '@tauri-apps/api/path';
+  import { runtime } from '#lib/state/runtime.svelte.ts';
   import { CALL_SIZE_PRESETS, fixBaseId } from '#lib/engine/intake/index.ts';
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
@@ -35,10 +37,12 @@
 
   const file = route.url.searchParams.get('file') ?? '';
   const page = new IntakePage(file);
-  let showHelp = $state(false);
+  // The desktop app installs the skill under the user's home folder.
+  let home = $state<string>();
 
   onMount(() => {
     if (file) page.open();
+    if (runtime.tauri) void homeDir().then((h) => (home = h)).catch(() => undefined);
     // A coding agent ran a step on this file (lib/intake-agent.ts): read the files again.
     const changed = (e: Event) => {
       if ((e as CustomEvent<{ file: string }>).detail?.file === file && !page.busy) void page.load();
@@ -149,9 +153,6 @@
           onclick={() => page.check()}
           >Check replies{unchecked ? ` (${unchecked})` : ''}</Button
         >
-        <Button variant="text" aria-expanded={showHelp} onclick={() => (showHelp = !showHelp)}
-          >How to answer with Claude Code</Button
-        >
       </div>
       <div class="prep-head-text">
         <p class="prep-file">{file || 'No file chosen'}</p>
@@ -194,23 +195,6 @@
     </div>
   {/if}
 
-  {#if showHelp}
-    <section class="prep-help" aria-label="How to answer with Claude Code">
-      <ol>
-        <li>
-          With the homebrew-intake skill installed, ask Claude Code:
-          <code>{skillMessage}</code>
-          <Button size="small" variant="text" onclick={() => copyText(skillMessage).catch(() => undefined)}>Copy</Button>
-          While the manager is open, it plans the run, answers each request, checks its answers and fixes what
-          fails by itself; this page updates as it goes.
-        </li>
-        <li>Review below and decide; Claude Code can accept for you only when you tell it what to accept.</li>
-      </ol>
-      {#if page.files?.dir}<p class="prep-muted">The requests and answers are in <code>{page.files.dir}</code>.</p>{/if}
-      <p class="prep-muted">No Claude Code? Copy each request below into a chat and paste the answer back.</p>
-    </section>
-  {/if}
-
   {#if !file}
     <EmptyState>Choose a file from Files, then Prepare for Foundry in its menu.</EmptyState>
   {:else if page.loadError}
@@ -218,6 +202,9 @@
   {:else if !page.files}
     <EmptyState>Reading…</EmptyState>
   {:else}
+    <AnswerRoute message={skillMessage} answered={s?.replied ?? 0} desktop={runtime.tauri} {home} />
+    {#if page.files.dir}<p class="prep-muted">The requests and answers are in <code>{page.files.dir}</code>.</p>{/if}
+    <p class="prep-muted">No Claude Code? Copy each request below into a chat and paste the answer back.</p>
     <dl class="prep-summary">
       {#each counts as c (c.label)}
         <div class="prep-count" class:prep-count-warn={c.warn} title={c.title}>
@@ -464,7 +451,7 @@
     font-size: var(--text-sm);
   }
 
-  /* ── Prep - Progress and Help ──────────────────────────────────────────── */
+  /* ── Prep - Progress ───────────────────────────────────────────────────── */
   .prep-progress {
     display: grid;
     gap: var(--space-1);
@@ -474,27 +461,6 @@
 
     & progress {
       inline-size: 100%;
-    }
-  }
-
-  .prep-help {
-    margin-block-end: var(--space-3);
-    padding-block: var(--space-2);
-    padding-inline: var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-panel);
-    font-size: var(--text-sm);
-
-    & ol {
-      display: grid;
-      gap: var(--space-1);
-      margin: 0;
-      padding-inline-start: var(--space-5);
-    }
-
-    & p {
-      margin-block: var(--space-2) 0;
     }
   }
 

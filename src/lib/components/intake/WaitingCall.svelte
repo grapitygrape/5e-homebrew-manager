@@ -3,10 +3,13 @@
   page: what it asks about, "Copy prompt" to paste it into a chat (and a
   "send to…" menu beside it: copy, or open Claude, ChatGPT or Gemini with the
   prompt, lib/intake-send.ts), and a box for the chat's whole answer, kept as
-  the request's reply and checked.
+  the request's reply and checked. The box also takes a dropped .json, .md or
+  .txt file. After a copy or send, the box gets focus and a line says what
+  happens next.
   The Claude Code skill answers the same requests without this box.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import Button from '#lib/ui/Button.svelte';
   import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
   import { SEND_PROVIDERS, type SendProvider } from '#lib/intake-send.ts';
@@ -35,10 +38,44 @@
   } = $props();
 
   let value = $state('');
+  let box = $state<HTMLElement>();
+  let prompted = $state(false);
+  let dropError = $state('');
+  let over = $state(false);
+
+  // The next step is pasting the reply, so put the cursor there.
+  async function afterPrompt() {
+    prompted = true;
+    await tick();
+    box?.querySelector('textarea')?.focus();
+  }
+  const copy = () => {
+    oncopy();
+    void afterPrompt();
+  };
+  const send = (provider: SendProvider) => {
+    onsend(provider);
+    void afterPrompt();
+  };
+
+  const REPLY_FILE = /\.(json|md|txt)$/i;
+  async function drop(e: DragEvent) {
+    e.preventDefault();
+    over = false;
+    const f = e.dataTransfer?.files?.[0];
+    if (!f) return;
+    if (!REPLY_FILE.test(f.name)) {
+      dropError = 'Drop a .json, .md or .txt file.';
+      return;
+    }
+    dropError = '';
+    // The same save as a paste.
+    onsave(await f.text());
+  }
 
   const names = $derived(call.records.map((r) => r.key.name));
   const sendItems: MenuItem[] = [
-    { label: 'Copy prompt', action: 'copy', icon: 'fa-copy', onselect: () => oncopy() },
+    { label: 'Copy prompt', action: 'copy', icon: 'fa-copy', onselect: copy },
     ...SEND_PROVIDERS.map((p, i) => ({
       label: `Open in ${p.label}`,
       action: `send-${p.id}`,
@@ -47,7 +84,7 @@
       title: p.prefill
         ? `A new ${p.label} chat with the prompt filled in (copied instead when it's too long for a link)`
         : `Copies the prompt and opens ${p.label} to paste it`,
-      onselect: () => onsend(p.id),
+      onselect: () => send(p.id),
     })),
   ];
 </script>
@@ -64,17 +101,35 @@
   <div class="waiting-call-body">
     <p class="waiting-call-names">{names.join(', ')}</p>
     <div class="waiting-call-actions">
-      <Button size="small" onclick={oncopy}>Copy prompt</Button>
+      <Button size="small" onclick={copy}>Copy prompt</Button>
       <Menu items={sendItems} label="Send the prompt to…" />
       <span class="waiting-call-hint">Paste it into a chat with Claude (or another capable model), then paste the whole answer here.</span>
     </div>
-    <TextareaInput
-      bind:value
-      mono
-      rows={4}
-      placeholder="Paste the answer here"
-      aria-label="Answer for {call.label}"
-    />
+    {#if prompted}
+      <StatusText as="p">Paste the reply here; it's checked as soon as it's saved.</StatusText>
+    {/if}
+    <div
+      bind:this={box}
+      class="waiting-call-drop"
+      class:waiting-call-drop-over={over}
+      data-action="drop-reply"
+      role="group"
+      ondragover={(e) => {
+        e.preventDefault();
+        over = true;
+      }}
+      ondragleave={() => (over = false)}
+      ondrop={drop}
+    >
+      <TextareaInput
+        bind:value
+        mono
+        rows={4}
+        placeholder="Paste the answer here, or drop a .json, .md or .txt file"
+        aria-label="Answer for {call.label}"
+      />
+    </div>
+    {#if dropError}<StatusText as="p" variant="error">{dropError}</StatusText>{/if}
     {#if error}<StatusText as="p" variant="error">{error}</StatusText>{/if}
     <div class="waiting-call-actions">
       <Button size="small" variant="primary" disabled={disabled || !value.trim()} onclick={() => onsave(value)}
@@ -118,6 +173,16 @@
     & p {
       margin: 0;
     }
+  }
+
+  .waiting-call-drop {
+    border-radius: var(--radius-sm);
+    outline: 2px dashed transparent;
+    outline-offset: 2px;
+  }
+
+  .waiting-call-drop-over {
+    outline-color: var(--gold);
   }
 
   .waiting-call-actions {
