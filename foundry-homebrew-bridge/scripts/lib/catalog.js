@@ -177,3 +177,81 @@ export function groupRows(rows, sources) {
     );
   return [...groups.values()];
 }
+
+/**
+ * The item types an export links to: spells, gear, feats (only feats proper,
+ * not class features), and the classes, subclasses, backgrounds and species
+ * a journal's tags name.
+ */
+const LINKED_ITEM_TYPES = new Set([
+  'spell',
+  'weapon',
+  'equipment',
+  'consumable',
+  'tool',
+  'loot',
+  'container',
+  'feat',
+  'class',
+  'subclass',
+  'background',
+  'race',
+]);
+
+/** The actor types an export links to: creatures. */
+const LINKED_ACTOR_TYPES = new Set(['npc']);
+
+/**
+ * @typedef {object} LinkSource One place the export can link into.
+ * @property {string} collection   "dnd5e.spells24", or "world:Item" for the world's items
+ * @property {string} packageType  "system", "module" or "world"
+ * @property {string} documentName "Item" or "Actor"
+ * @property {'compendium'|'world'|'actor'} origin where it is: a compendium,
+ *   an entry imported into the world's sidebar, or one of the world's actors
+ * @property {object[]} entries    index entries, or world documents' data
+ */
+
+/**
+ * The entries an export links to, for `worldInfo`'s `compendium` (the
+ * exporter's `CompendiumEntry`): uuid, name, type, dnd5e's subtype (an
+ * item's `system.type.value`, a creature's type), rules version, a spell's
+ * level, the package type, whether an item sits inside a container, and
+ * where it is (`origin`, left out for a compendium), and for a world actor
+ * whether it was copied from a compendium (`copied`). The exporter prefers a
+ * compendium's, then a world import's, then a world actor's, a copied one
+ * before one made in the world.
+ * @param {LinkSource[]} sources
+ */
+export function linkEntries(sources) {
+  const out = [];
+  for (const { collection, packageType, documentName, origin, entries } of sources ?? []) {
+    const isActor = documentName === 'Actor';
+    const types = isActor ? LINKED_ACTOR_TYPES : LINKED_ITEM_TYPES;
+    const world = String(collection ?? '').startsWith('world:');
+    for (const e of entries ?? []) {
+      if (!e?._id || !e.name || !types.has(e.type)) continue;
+      const subtype = valueOf(isActor ? at(e, 'system.details.type') : at(e, 'system.type'));
+      if (e.type === 'feat' && subtype !== 'feat') continue;
+      const source = at(e, 'system.source');
+      const rules = source && typeof source === 'object' ? text(source.rules) : '';
+      const level = at(e, 'system.level');
+      out.push({
+        uuid:
+          text(e.uuid) ||
+          (world ? `${documentName}.${e._id}` : `Compendium.${collection}.${documentName}.${e._id}`),
+        name: String(e.name),
+        type: String(e.type),
+        ...(subtype ? { subtype } : {}),
+        ...(rules ? { rules } : {}),
+        ...(!isActor && typeof level === 'number' ? { level } : {}),
+        packageType: String(packageType ?? ''),
+        // A pack's copy of its gear: links prefer the item on its own.
+        ...(at(e, 'system.container') ? { contained: true } : {}),
+        ...(origin && origin !== 'compendium' ? { origin } : {}),
+        // A world actor copied from a compendium wins over a hand-made one.
+        ...(origin === 'actor' && text(at(e, '_stats.compendiumSource')) ? { copied: true } : {}),
+      });
+    }
+  }
+  return out;
+}

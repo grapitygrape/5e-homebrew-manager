@@ -17,13 +17,18 @@
  *   every opened compendium says its bridge makes folders (`makesFolders`):
  *   an older bridge would leave documents pointing at folders it never made.
  *
- * The conversion is entirely in json-renderer/foundry (synced from 5etools-rebuild); the bridge module only writes
- * what it's handed. Runs the same in the desktop webview and the web app: it
- * only uses lib/api calls.
+ * LAYOUT (bridge 1.16.0)
+ *   Each compendium is found by the export it belongs to (the book's source
+ *   and the type's key), so its label is short ("Spells"). The book's folder
+ *   sits inside Settings → Foundry export's parent folder when one is set,
+ *   in the book's colour; spell levels get a gradient
+ *   (engine/foundry/export-layout.ts). A deck's cards always go with the
+ *   deck. Needs bridge 1.16.0 (`packLayout`).
  */
 import {
   getFoundryWorldInfo,
   getIntakeOverlay,
+  getSettings,
   getItemPrices,
   getPreviewData,
   getPreviewSiteFiles,
@@ -31,10 +36,17 @@ import {
   readHomebrewFile,
   writeFoundryPack,
   type OpenedPack,
+  type PackOpenOptions,
   type PackWriteResult,
 } from '#lib/api/index.ts';
 import type { FoundryWorldInfo } from '#lib/engine/json-renderer/foundry/index.ts';
 import type { PackFolderPlacement } from '#lib/engine/foundry/types.ts';
+import {
+  bookColor,
+  colorSpellFolders,
+  sidebarFolder,
+  siteImageUrl,
+} from '#lib/engine/foundry/export-layout.ts';
 import {
   priceDocument,
   type ItemPrice,
@@ -48,7 +60,6 @@ import { siteDataPaths } from '#lib/engine/json-renderer/api/site.ts';
 import {
   brewRules,
   brewSource,
-  defaultPackLabel,
   exportableTypes,
   exportForFoundry,
   FOUNDRY_TYPES,
@@ -73,11 +84,24 @@ export async function planFoundryExport(
   const source = brewSource(brew);
   return {
     title: source.full || source.json || file,
-    choices: exportableTypes(brew).map((t) => ({
-      ...t,
-      packLabel: defaultPackLabel(source, t.label),
-    })),
+    // A part of another type (a deck's cards) goes with it, not on its own.
+    choices: exportableTypes(brew)
+      .filter((t) => !partOfAnother(t.key))
+      .map((t) => ({ ...t, packLabel: t.label })),
   };
+}
+
+/** The type a writer's compendium is written with (a deck's cards: the deck). */
+const partOfAnother = (key: string): string | undefined =>
+  FOUNDRY_TYPES.find((w) => w.key === key)?.partOf;
+
+/** The compendia types `packs` asks for, with each one's parts (a deck's
+ * cards, under their own label) added. */
+export function withParts(packs: Record<string, string>): Record<string, string> {
+  const out = { ...packs };
+  for (const w of FOUNDRY_TYPES)
+    if (w.partOf && out[w.partOf] && !out[w.key]) out[w.key] = w.label;
+  return out;
 }
 
 export interface ExportProgress {
@@ -102,6 +126,8 @@ export interface PackOutcome {
   folder?: PackFolderPlacement;
   /** How many folders inside the compendium its documents were sorted into. */
   folders: number;
+  /** Foundry must reload to show it as the export asks (a book's table of contents). */
+  reload?: boolean;
 }
 
 export interface ExportOutcome {
@@ -125,6 +151,9 @@ export interface ExportRequest {
   /** A creature's spells and gear: links to the world's compendia (the
    * default, copying only what they lack), or copies on every creature. */
   references?: 'links' | 'copies';
+  /** Links may also land on the world's own items and actors (after its
+   * compendia's, then imports before actors). Default: compendia only. */
+  worldTargets?: boolean;
   onProgress?: (p: ExportProgress) => void;
 }
 
@@ -134,7 +163,13 @@ export interface ExportIo {
   /** The site data files the file's copies name a base in (and its
    * embeds and templates need). None: copies of site records fail. */
   siteFiles?: (brew: Record<string, unknown>) => Promise<unknown[]>;
-  worldInfo: (clientId: string) => Promise<FoundryWorldInfo>;
+  /** Settings → Foundry export, and where site images are served from.
+   * None: no parent folder, no colours, no site images. */
+  layout?: () => Promise<ExportLayout>;
+  worldInfo: (
+    clientId: string,
+    options?: { worldDocuments?: boolean },
+  ) => Promise<FoundryWorldInfo>;
   /** Lists > Prices, applied to the file before it's built, as a deploy
    * applies them for the site. None: the file's own prices. */
   prices?: () => Promise<{ rows: ItemPrice[]; rarity?: RarityPricing }>;
@@ -148,6 +183,7 @@ export interface ExportIo {
     documentName: 'Item' | 'Actor' | 'JournalEntry' | 'RollTable',
     clear: boolean,
     folder?: string[],
+    options?: PackOpenOptions,
   ) => Promise<OpenedPack>;
   writePack: (
     clientId: string,
@@ -157,19 +193,31 @@ export interface ExportIo {
   ) => Promise<PackWriteResult>;
 }
 
-/** The Compendium sidebar folder an export asks for, as names outermost
- * first: the request's, else the file's title. */
-export function sidebarFolder(
-  folder: ExportRequest['folder'],
-  title: string,
-): string[] {
-  const list =
-    folder === undefined
-      ? [title]
-      : Array.isArray(folder)
-        ? folder
-        : [folder ?? ''];
-  return list.map((n) => n.trim()).filter(Boolean);
+/** Settings → Foundry export, read for an export. */
+export interface ExportLayout {
+  /** The folder every book's folder goes in; '' for none. */
+  parentFolder: string;
+  /** Colour the book's folder and the spell levels. */
+  colors: boolean;
+  /** A site image's URL (a deck's card faces); none without a public site. */
+  siteImage?: (path: string) => string | undefined;
+}
+
+export { sidebarFolder };
+
+/** Settings → Foundry export and the site's image address. Unreadable:
+ * the defaults (no parent folder, colours on, no site images). */
+async function loadLayout(): Promise<ExportLayout> {
+  try {
+    const s = await getSettings();
+    return {
+      parentFolder: s.app.foundryParentFolder ?? '',
+      colors: s.app.foundryFolderColors ?? true,
+      siteImage: siteImageUrl(s.app.toolsUrl ?? '', s.repos?.siteImages),
+    };
+  } catch {
+    return { parentFolder: '', colors: true };
+  }
 }
 
 /** The site files `brew` needs (siteDataPaths), through the preview's
@@ -188,9 +236,11 @@ async function loadSiteFiles(
   }
 }
 
-const apiIo: ExportIo = {
+/** The default io, through lib/api; lib/foundry-module-export.ts reuses it. */
+export const apiIo: ExportIo = {
   read: readHomebrewFile,
   siteFiles: loadSiteFiles,
+  layout: loadLayout,
   prices: getItemPrices,
   // Looked up when called, so a test's partial mock of lib/api needn't name it.
   intake: (file) => getIntakeOverlay(file),
@@ -223,17 +273,25 @@ export async function runFoundryExport(
   progress('Loading the official records it copies');
   const siteFiles = (await io.siteFiles?.(brew)) ?? [];
   progress('Asking the world what it supports');
-  const world = await io.worldInfo(req.clientId);
+  const world = await io.worldInfo(req.clientId, {
+    worldDocuments: req.worldTargets ?? false,
+  });
   const source = brewSource(brew);
+  const layout: ExportLayout = (await io.layout?.().catch(() => null)) ?? {
+    parentFolder: '',
+    colors: false,
+  };
   const folder = sidebarFolder(
     req.folder,
     source.full || source.json || req.file,
+    layout.parentFolder,
   );
   // Open (or make) each compendium first: documents that link to each other
   // need the compendium's id to build their links.
   const opened = new Map<string, OpenedPack>();
+  const wanted = withParts(req.packs);
   for (const t of exportableTypes(brew)) {
-    const packLabel = req.packs[t.key];
+    const packLabel = wanted[t.key]?.trim();
     const writer = FOUNDRY_TYPES.find((w) => w.key === t.key);
     if (!t.supported || !packLabel || !writer) continue;
     progress(`Opening ${packLabel}`);
@@ -245,6 +303,13 @@ export async function runFoundryExport(
         writer.documentName,
         req.clear,
         folder,
+        {
+          source: source.json,
+          key: t.key,
+          ...(writer.pack?.flags && { flags: writer.pack.flags }),
+          ...(layout.colors &&
+            source.json && { color: bookColor(source.json) }),
+        },
       ),
     );
   }
@@ -259,6 +324,7 @@ export async function runFoundryExport(
       rules: brewRules(brew),
       world,
       references: req.references ?? 'links',
+      ...(layout.siteImage && { img: { site: layout.siteImage } }),
       packs: Object.fromEntries(
         [...opened].map(([key, pack]) => [key, pack.pack]),
       ),
@@ -287,9 +353,13 @@ export async function runFoundryExport(
         .map((d) => ({ name: d.name, notes: d.notes })),
       ...(pack.folder ? { folder: pack.folder } : {}),
       folders: exported.folders?.length ?? 0,
+      ...(pack.reload ? { reload: true } : {}),
     };
     // The compendium's folders go with its first batch, before any document in them.
-    let folders = exported.folders ?? [];
+    let folders =
+      exported.key === 'spell' && layout.colors
+        ? colorSpellFolders(exported.folders ?? [])
+        : (exported.folders ?? []);
     for (const batch of writeBatches(exported.documents)) {
       progress(
         `Writing ${exported.label.toLowerCase()} into ${pack.label}`,

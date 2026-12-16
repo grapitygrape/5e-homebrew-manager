@@ -396,10 +396,11 @@ export function tablesToFoundry(
         !!rec._isCopy,
       );
   }
+  // Named and qualified by the chapter's or section's entry, as one text.
   for (const plan of filePlans(brew))
     for (const c of plan.chapters)
-      for (const p of c.pages)
-        inside(p.entries, p.name, plan.source, undefined, false, c.name);
+      for (const e of c.entries)
+        inside(e.entries, e.name, plan.source, undefined, false, c.name);
   // The same table under the same name twice is written once.
   const once = new Set<string>();
   const unique = pending.filter((t) => {

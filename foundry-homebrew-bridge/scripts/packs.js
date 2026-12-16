@@ -1,0 +1,57 @@
+/**
+ * packs.js — find and make the compendia an export writes into.
+ *
+ * `findExportCompendium` is the one place a pack is looked up for an export:
+ * by id (a module's pack), else by the export it belongs to (book source and
+ * key, in the pack's metadata flags; lib/pack-layout.js `findExportPack`).
+ *
+ * A new compendium keeps its flags in the world's metadata, so dnd5e reads a
+ * book's `display` flag on the next load and opens it as a table of
+ * contents. The compendium's window is made when it is, so that takes a
+ * reload, which the export reports.
+ */
+
+import CONSTANTS from './constants.js';
+import { packSlug, freeName } from './lib/write.js';
+import { EXPORT_FLAG, exportIdentity, findExportPack } from './lib/pack-layout.js';
+
+const SCOPE = CONSTANTS.MODULE_ID;
+const compendiums = () => foundry.documents.collections.CompendiumCollection;
+
+/**
+ * Find the compendium an export writes into, or null.
+ * @param {{ id?: string, source?: string, key?: string }} want
+ * @returns {{ pack: CompendiumCollection, by: 'id'|'flag' } | null}
+ */
+export function findExportCompendium(want) {
+  const list = [...game.packs].map((p) => ({
+    id: p.collection,
+    packageType: p.metadata.packageType,
+    flag: p.metadata.flags?.[SCOPE]?.[EXPORT_FLAG] ?? null,
+  }));
+  const hit = findExportPack(list, want);
+  return hit ? { pack: game.packs.get(hit.id), by: hit.by } : null;
+}
+
+/**
+ * Make a world compendium for an export, marked as the export's and with
+ * the export's flags (a book's `dnd5e.display`).
+ * @param {{ label: string, documentName: string, source: string, key: string, flags?: object }} p
+ */
+export async function createExportCompendium({ label, documentName, source, key, flags }) {
+  const me = exportIdentity({ source, key });
+  const name = freeName(packSlug(`${me.source} ${me.key}`), (n) => game.packs.has(`world.${n}`));
+  return compendiums().createCompendium({
+    label,
+    name,
+    type: documentName,
+    flags: {
+      ...(flags ?? {}),
+      [SCOPE]: { ...(flags?.[SCOPE] ?? {}), [EXPORT_FLAG]: me },
+    },
+  });
+}
+
+/** Whether an export's flags make its compendium a book, which dnd5e sets up at load. */
+export const needsReload = (flags) =>
+  (flags?.display ?? flags?.dnd5e?.display) === 'table-of-contents';

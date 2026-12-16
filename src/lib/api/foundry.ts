@@ -257,12 +257,20 @@ export const readFromFoundry = async (
   return { name: result.name ?? '', documents: result.documents ?? [] };
 };
 
-/** What a world supports, for an export to build only what it can take. */
-export const getFoundryWorldInfo = async (clientId: string): Promise<FoundryWorldInfo> =>
+/** What a world supports, for an export to build only what it can take.
+ * With `worldDocuments`, its links may land on the world's own items and
+ * actors too, after its compendia's. */
+export const getFoundryWorldInfo = async (
+  clientId: string,
+  options: { worldDocuments?: boolean } = {},
+): Promise<FoundryWorldInfo> =>
   (
     await runBridgeCommand(
       clientId,
-      { action: 'worldInfo' },
+      {
+        action: 'worldInfo',
+        ...(options.worldDocuments ? { worldDocuments: true } : {}),
+      },
       'Foundry could not say what it supports.',
     )
   ).world ?? {};
@@ -277,19 +285,45 @@ export interface OpenedPack {
   makesFolders?: boolean;
   /** Where it sits in the Compendium sidebar, when a folder was asked for. */
   folder?: PackFolderPlacement;
+  /** The bridge found it by the export it belongs to and laid it out (module 1.16.0). */
+  layout?: boolean;
+  /** Foundry must reload to show it as asked (a book's table of contents). */
+  reload?: boolean;
 }
 
-/** The world compendium labelled `label`, made if missing; with `clear`, emptied first; with `folder`, put in that Compendium sidebar folder. */
+/** What the bridge (1.16.0) needs to find, make and lay out an export's
+ * compendium. */
+export interface PackOpenOptions {
+  /** The export it belongs to: the book's source and the type's key. */
+  source?: string;
+  key?: string;
+  /** Flags for the compendium (a book's `dnd5e.display`). */
+  flags?: Record<string, unknown>;
+  /** The book's sidebar folder colour, `#rrggbb`. */
+  color?: string;
+}
+
+/** The world compendium for an export (by `options`' source and key; a new
+ * one is labelled `label`), made if missing; with `clear`, emptied first; with
+ * `folder`, put in that Compendium sidebar folder. */
 export const openFoundryPack = async (
   clientId: string,
   label: string,
   documentName: 'Item' | 'Actor' | 'JournalEntry' | 'RollTable',
   clear: boolean,
   folder?: string[],
+  options: PackOpenOptions = {},
 ): Promise<OpenedPack> => {
   const result = await runBridgeCommand(
     clientId,
-    { action: 'packOpen', label, documentName, clear, ...(folder?.length ? { folder } : {}) },
+    {
+      action: 'packOpen',
+      label,
+      documentName,
+      clear,
+      ...(folder?.length ? { folder } : {}),
+      ...options,
+    },
     'Foundry could not open the compendium.',
   );
   return {
@@ -299,6 +333,8 @@ export const openFoundryPack = async (
     cleared: result.cleared ?? 0,
     makesFolders: result.makesFolders ?? false,
     ...(result.folder ? { folder: result.folder } : {}),
+    ...(result.layout ? { layout: true } : {}),
+    ...(result.reload ? { reload: true } : {}),
   };
 };
 

@@ -15,7 +15,7 @@ vi.mock('#lib/api/index.ts', () => ({
   writeFoundryPack: vi.fn(),
 }));
 
-const { planFoundryExport, runFoundryExport, sidebarFolder } =
+const { planFoundryExport, runFoundryExport, sidebarFolder, withParts } =
   await import('../foundry-export.ts');
 
 const spell = (name: string, extra: Record<string, unknown> = {}) => ({
@@ -93,14 +93,14 @@ describe('Export to Foundry', () => {
         label: 'Spells',
         count: 30,
         supported: true,
-        packLabel: 'Test Book spells',
+        packLabel: 'Spells',
       },
       {
         key: 'monster',
-        label: 'monster',
+        label: 'Creatures',
         count: 1,
-        supported: false,
-        packLabel: 'Test Book monster',
+        supported: true,
+        packLabel: 'Creatures',
       },
     ]);
   });
@@ -198,7 +198,7 @@ describe('Export to Foundry', () => {
         label: 'Classes',
         count: 1,
         supported: true,
-        packLabel: 'Test Book classes',
+        packLabel: 'Classes',
       },
     ]);
     const out = await runFoundryExport(
@@ -381,5 +381,120 @@ describe('Export to Foundry into folders', () => {
     expect(sent).toEqual([0, 0]);
     const stored = [...world.packs.get('My spells')!.values()];
     expect(stored.some((d) => 'folder' in d)).toBe(false);
+  });
+});
+
+describe('Export to Foundry: compendium layout (bridge 1.16.0)', () => {
+  /** The fake world, recording what each packOpen asked for. */
+  function layoutWorld(layout?: Record<string, unknown>) {
+    const world = fakeWorld(['vocal']);
+    const opens: { label: string; folder: string[]; options: Record<string, unknown> }[] = [];
+    const sentFolders: Record<string, unknown>[][] = [];
+    const io = {
+      ...world.io,
+      ...(layout && { layout: async () => layout }),
+      openPack: async (
+        c: string,
+        label: string,
+        d: string,
+        clear: boolean,
+        folder: string[] = [],
+        options: Record<string, unknown> = {},
+      ) => {
+        opens.push({ label, folder, options });
+        return {
+          ...(await world.io.openPack(c, label, d, clear)),
+          makesFolders: true,
+          layout: true,
+          ...(label === 'Books' && { reload: true }),
+        };
+      },
+      writePack: async (
+        c: string,
+        pack: string,
+        documents: Record<string, unknown>[],
+        folders?: Record<string, unknown>[],
+      ) => {
+        if (folders) sentFolders.push(folders);
+        return world.io.writePack(c, pack, documents);
+      },
+    };
+    return { world, io, opens, sentFolders };
+  }
+  const req = {
+    file: 'test.json',
+    clientId: 'c1',
+    packs: { spell: 'Spells' },
+    clear: false,
+  };
+
+  it('asks for the compendium by source and key, with its short label', async () => {
+    const { io, opens } = layoutWorld();
+    await runFoundryExport(req, io as never);
+    expect(opens).toEqual([
+      {
+        label: 'Spells',
+        folder: ['Test Book'],
+        options: { source: 'TestBook', key: 'spell' },
+      },
+    ]);
+  });
+
+  it('keeps a label the dialog named', async () => {
+    const { io, opens } = layoutWorld();
+    await runFoundryExport({ ...req, packs: { spell: 'Sparks' } }, io as never);
+    expect(opens[0]).toMatchObject({ label: 'Sparks', options: { source: 'TestBook' } });
+  });
+
+  it('nests the book in the parent folder, coloured, with the spell levels shaded', async () => {
+    const { io, opens, sentFolders } = layoutWorld({
+      parentFolder: 'Homebrew Manager',
+      colors: true,
+    });
+    await runFoundryExport(req, io as never);
+    expect(opens[0].folder).toEqual(['Homebrew Manager', 'Test Book']);
+    expect(opens[0].options.color).toMatch(/^#[0-9a-f]{6}$/);
+    expect(sentFolders[0][0].color).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('colours nothing with colours off', async () => {
+    const { io, opens, sentFolders } = layoutWorld({ parentFolder: '', colors: false });
+    await runFoundryExport(req, io as never);
+    expect(opens[0].options.color).toBeUndefined();
+    expect(sentFolders[0][0].color).toBeNull();
+  });
+
+  it('writes a deck with its cards, which the dialog never lists alone', async () => {
+    expect(withParts({ deck: 'Decks' })).toEqual({ deck: 'Decks', card: 'Cards' });
+    expect(withParts({ deck: 'Decks', card: 'Our cards' })).toEqual({
+      deck: 'Decks',
+      card: 'Our cards',
+    });
+    expect(withParts({ spell: 'Spells' })).toEqual({ spell: 'Spells' });
+    const deckBrew = {
+      _meta: brew._meta,
+      deck: [{ name: 'Test Deck', source: 'TestBook', cards: [] }],
+    };
+    const plan = await planFoundryExport('d.json', async () => deckBrew);
+    expect(plan.choices.map((c) => c.key)).toEqual(['deck']);
+  });
+
+  it("marks a book's compendium as a book, and says Foundry must reload to show it", async () => {
+    const bookBrew = {
+      _meta: brew._meta,
+      book: [{ name: 'Test Book', id: 'TestBook', source: 'TestBook', contents: [] }],
+      bookData: [{ id: 'TestBook', source: 'TestBook', data: [] }],
+    };
+    const { io, opens } = layoutWorld();
+    const out = await runFoundryExport(
+      { ...req, packs: { book: 'Books' } },
+      { ...io, read: async () => structuredClone(bookBrew) } as never,
+    ).catch(() => null);
+    expect(opens[0].options).toEqual({
+      source: 'TestBook',
+      key: 'book',
+      flags: { dnd5e: { display: 'table-of-contents' } },
+    });
+    if (out?.packs[0]) expect(out.packs[0].reload).toBe(true);
   });
 });

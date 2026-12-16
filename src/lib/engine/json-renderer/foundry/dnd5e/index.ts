@@ -44,10 +44,11 @@ import { optionalFeatureToFoundry } from './optionalfeature.ts';
 import { rollTablesInside, tablesToFoundry } from './table.ts';
 import { linkDescriptions } from './journal-links.ts';
 import { rulesToFoundry } from './journal-rules.ts';
-import { decksToFoundry } from './deck.ts';
+import { deckJournalsToFoundry, decksToFoundry, linkedDecks } from './deck.ts';
 import { booksToFoundry } from './journal.ts';
 import { readSideData } from '../read/side-data.ts';
 import {
+  addSubEntities,
   applySideDataToExport,
   ITEM_PROPS as ITEM_WRITER_PROPS,
 } from './side-data.ts';
@@ -94,6 +95,8 @@ export interface FoundryTypeWriter {
   ) => { documents: ExportedDocument[]; failed: FoundryExport['failed'] };
   /** Other brew keys whose entries go in this writer's compendium. */
   covers?: string[];
+  /** What its compendium says about itself (`ExportedPack`). */
+  pack?: Pick<ExportedPack, 'flags' | 'foldersInOrder'>;
   /** Which records `write` takes (default: all); the rest wait for a later writer. */
   accepts?: (entity: Entity) => boolean;
   /** The keys the dialog counts (default: all of them); features ride along with their class. */
@@ -101,6 +104,13 @@ export interface FoundryTypeWriter {
   /** What it writes from elsewhere in the file (roll tables inside items
    * and books): counted too, so a file without its own keys still exports. */
   inside?: (brew: Record<string, unknown>) => number;
+  /** Another writer's key this one is part of: `types` naming that key
+   * selects it too (a deck's card pages with the deck). */
+  partOf?: string;
+  /** What the exported text brings from elsewhere or links while this
+   * writer isn't selected (decks whose cards it tags): the writer runs
+   * for them, selected or not. */
+  linked?: (brew: Record<string, unknown>, files: ExportFiles) => number;
 }
 
 const count = (brew: Record<string, unknown>, key: string): number =>
@@ -117,6 +127,12 @@ const writerCount = (
 /** Every brew key some writer handles. */
 const supportedKeys = (): Set<string> =>
   new Set(FOUNDRY_TYPES.flatMap((t) => [t.key, ...(t.covers ?? [])]));
+
+/** A book's compendium: dnd5e shows it as a table of contents. */
+const BOOK_PACK: FoundryTypeWriter['pack'] = {
+  flags: { dnd5e: { display: 'table-of-contents' } },
+  foldersInOrder: true,
+};
 
 /** Every site type the Foundry exporter writes, in the order they're written. */
 export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
@@ -209,21 +225,37 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     covers: ['condition', 'disease', 'status'],
   },
   {
-    // A deck as a roll table, a result per card (`deck.ts`).
+    // A deck as a roll table, a result per card linking its page
+    // (`deck.ts`).
     key: 'deck',
     label: 'Decks',
     documentName: 'RollTable',
     writeAll: decksToFoundry,
+    linked: linkedDecks,
   },
   {
-    // A book as journal entries: one per chapter, a page per section; its
-    // links to itself go to the page and heading (`journal.ts`).
+    // A deck's cards as a journal entry, a page per card, which the deck's
+    // results link (`ctx.packs.card`); written with the decks.
+    key: 'card',
+    label: 'Cards',
+    documentName: 'JournalEntry',
+    writeAll: deckJournalsToFoundry,
+    counts: ['deck'],
+    partOf: 'deck',
+    linked: linkedDecks,
+  },
+  {
+    // A book as dnd5e's are: a folder per chapter, a chapter entry and an
+    // entry per section, a page per subsection, the compendium shown as a
+    // table of contents; its links to itself go to the page and heading
+    // (`journal.ts`).
     key: 'book',
     label: 'Books',
     documentName: 'JournalEntry',
     writeAll: booksToFoundry('book'),
     covers: ['bookData'],
     counts: ['book'],
+    pack: BOOK_PACK,
   },
   {
     key: 'adventure',
@@ -232,6 +264,7 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     writeAll: booksToFoundry('adventure'),
     covers: ['adventureData'],
     counts: ['adventure'],
+    pack: BOOK_PACK,
   },
 ];
 
@@ -271,6 +304,8 @@ export interface ExportFiles {
   dependencies?: unknown[];
   /** The site's data files it needs (`siteDataPaths`), loaded by the host. */
   siteFiles?: unknown[];
+  /** The brew keys of the writers `types` selects; all when unset. */
+  keys?: string[];
 }
 
 export interface ExportOptions extends ExportFiles {
@@ -297,9 +332,20 @@ export function exportForFoundry(
   const packs: ExportedPack[] = [];
   const failed: FoundryExport['failed'] = [];
   const supported = supportedKeys();
+  const selected = (w: FoundryTypeWriter) =>
+    !opts.types ||
+    opts.types.includes(w.key) ||
+    (!!w.partOf && opts.types.includes(w.partOf));
   const files: ExportFiles = {
     dependencies: opts.dependencies,
     siteFiles: opts.siteFiles,
+    ...(opts.types && {
+      keys: FOUNDRY_TYPES.filter(selected).flatMap((w) => [
+        w.key,
+        ...(w.covers ?? []),
+        ...(w.counts ?? []),
+      ]),
+    }),
   };
   let lib: ReturnType<typeof resolveFile> | undefined;
   // A creature's spells to copy: the file's (resolved), then the others'.
@@ -387,9 +433,11 @@ export function exportForFoundry(
   // passes (`opts.sideData`). The item writer asks it for an item's type.
   const sideIndex = readSideData(brew, opts.dependencies, opts.sideData);
   for (const writer of FOUNDRY_TYPES) {
-    if (opts.types && !opts.types.includes(writer.key)) continue;
+    // Decks the selected text links come with it (`linked`).
+    const linked = writer.linked?.(brew, files) ?? 0;
+    if (!selected(writer) && !linked) continue;
     if (writer.writeAll) {
-      if (!writerCount(brew, writer, writer.counts)) continue;
+      if (!writerCount(brew, writer, writer.counts) && !linked) continue;
       const out = writer.writeAll(brew, ctx, files);
       failed.push(...out.failed);
       packs.push({
@@ -397,6 +445,7 @@ export function exportForFoundry(
         label: writer.label,
         documentName: writer.documentName,
         documents: out.documents,
+        ...writer.pack,
       });
       continue;
     }
@@ -476,6 +525,9 @@ export function exportForFoundry(
       documents,
     });
   }
+  // Items the side data asks to import with a record (`subEntities`),
+  // written before the links and the merge so both reach them.
+  addSubEntities(packs, sideIndex, ctx);
   // Links in every document's text, as journals have them.
   linkDescriptions(packs, brew, ctx, files);
   // The file's Foundry side data, over what the writers wrote.

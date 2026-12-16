@@ -65,9 +65,17 @@ ones you pick.
 
 **Export to Foundry** in the manager (a homebrew file's ⋮ menu) builds Foundry
 documents from the file and writes them into world compendia here, one per
-type ("Test Book spells"). Exporting again replaces the earlier export's
-documents in place. The manager does the conversion; this module only writes
-what it's sent.
+type. Exporting again replaces the earlier export's documents in place. The
+manager does the conversion; this module only writes what it's sent.
+
+Since 1.16.0 a book's compendia sit in a Compendium folder named for the
+book, with short names ("Spells") in a fixed order: book, adventure, rules,
+classes, optional features, species, backgrounds, feats, spells, spell
+lists, items, creatures, tables, decks, cards. Each compendium is found
+again by the book and type it holds, not its name. A compendium you move to
+another folder stays there, and so does the book's folder; otherwise the
+book's folder follows the manager's parent folder setting. A new book's
+compendium opens as dnd5e's table of contents after a reload.
 
 ## Sending from the Site Browser
 

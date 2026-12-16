@@ -6,7 +6,10 @@
   and lists each proposal by family to accept, reject or ask again.
   Decisions are staged until Apply; Apply backs up first, and "Undo last
   apply" restores. Accepted results live in the app data and go into Export
-  to Foundry; the homebrew file is never changed.
+  to Foundry. The homebrew file changes only when the creator chooses "Write
+  into the file" (accepted 5etools fields, after a confirmation listing the
+  records and a backup in the app data). Each waiting request has "Copy
+  prompt" and a "send to…" menu (Claude, ChatGPT, Gemini).
   Logic: lib/state/intake-page.svelte.ts → lib/intake-run.ts, engine/intake/review.ts.
 -->
 <script lang="ts">
@@ -17,12 +20,17 @@
   import ViewHeader from '#lib/ui/ViewHeader.svelte';
   import Banner from '#lib/ui/Banner.svelte';
   import Button from '#lib/ui/Button.svelte';
+  import Modal from '#lib/ui/Modal.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import ProposalCard from '#lib/components/intake/ProposalCard.svelte';
   import WaitingCall from '#lib/components/intake/WaitingCall.svelte';
   import { IntakePage } from '#lib/state/intake-page.svelte.ts';
   import { copyText } from '#lib/clipboard.ts';
+  import { CALL_SIZE_PRESETS, fixBaseId } from '#lib/engine/intake/index.ts';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import { INTAKE_CHANGED } from '#lib/intake-agent.ts';
   import { formatNumber, plural } from '#lib/util.ts';
 
   const file = route.url.searchParams.get('file') ?? '';
@@ -31,6 +39,12 @@
 
   onMount(() => {
     if (file) page.open();
+    // A coding agent ran a step on this file (lib/intake-agent.ts): read the files again.
+    const changed = (e: Event) => {
+      if ((e as CustomEvent<{ file: string }>).detail?.file === file && !page.busy) void page.load();
+    };
+    window.addEventListener(INTAKE_CHANGED, changed);
+    return () => window.removeEventListener(INTAKE_CHANGED, changed);
   });
 
   beforeNavigate(({ cancel }) => {
@@ -65,7 +79,31 @@
     check: 'Checking answers…',
     apply: 'Applying…',
     undo: 'Undoing…',
+    'to-file': 'Working out the changes to the file…',
   };
+  const shown = (v: unknown) => (v === undefined ? '(none)' : JSON.stringify(v));
+
+  // Call size: a preset, or a number typed in.
+  const kTokens = (n: number) => `${Math.round(n / 1000)}k`;
+  const sizeChoice = $derived(CALL_SIZE_PRESETS.includes(page.callTokens) ? String(page.callTokens) : 'custom');
+  let customOpen = $state(false);
+  let customSize = $state('');
+  function chooseSize(v: string) {
+    if (v === 'custom') {
+      customOpen = true;
+      customSize = String(page.callTokens);
+      return;
+    }
+    customOpen = false;
+    void page.setCallSize(Number(v));
+  }
+  function setCustomSize() {
+    const n = Math.round(Number(customSize));
+    if (n >= 1000) {
+      customOpen = false;
+      void page.setCallSize(n);
+    }
+  }
 </script>
 
 <View width="wide">
@@ -77,6 +115,29 @@
           <input type="checkbox" bind:checked={page.everything} disabled={!!page.busy} />
           Every record
         </label>
+        <label class="prep-size" title="About how many tokens of records go in each request">
+          Call size
+          <SelectInput
+            value={customOpen ? 'custom' : sizeChoice}
+            disabled={!file || !!page.busy}
+            onchange={(e) => chooseSize((e.currentTarget as HTMLSelectElement).value)}
+          >
+            {#each CALL_SIZE_PRESETS as n (n)}<option value={String(n)}>{kTokens(n)} tokens</option>{/each}
+            <option value="custom">{sizeChoice === 'custom' ? `${kTokens(page.callTokens)} tokens (custom)` : 'Custom…'}</option>
+          </SelectInput>
+        </label>
+        {#if customOpen}
+          <TextInput
+            class="prep-size-custom"
+            type="number"
+            min="1000"
+            step="1000"
+            aria-label="Tokens of records per request"
+            bind:value={customSize}
+            onkeydown={(e) => e.key === 'Enter' && setCustomSize()}
+          />
+          <Button size="small" onclick={setCustomSize}>Set</Button>
+        {/if}
         <Button
           disabled={!file || !!page.busy}
           title="Find the records whose Foundry version misses something their text says, and write a request for each group"
@@ -94,12 +155,30 @@
       </div>
       <div class="prep-head-text">
         <p class="prep-file">{file || 'No file chosen'}</p>
+        {#if page.files}
+          <p class="prep-muted">
+            Requests hold up to about {kTokens(page.callTokens)} tokens of records ({page.callSizeFrom === 'book'
+              ? 'this book'
+              : page.callSizeFrom === 'app'
+                ? 'every book'
+                : 'the default'}). Bigger requests mean fewer prompts, but more to check in each answer.
+            {#if page.callSizeFrom === 'book'}
+              <Button size="small" variant="text" disabled={!!page.busy} onclick={() => page.setCallSize(page.callTokens, 'app')}
+                >Use for every book</Button
+              >
+              <Button size="small" variant="text" disabled={!!page.busy} onclick={() => page.setCallSize(null)}
+                >Back to {page.files.appCallTokens ? 'every book’s' : 'the default'}</Button
+              >
+            {/if}
+          </p>
+        {/if}
         <p>
           Some of a book's rules only exist as text, so its Foundry version is
           missing actions, saves, uses or conditions. This asks Claude to fill
-          them in from the text, and you decide what to keep. Your homebrew
-          file is never changed: accepted results are kept by the manager and
-          go into Export to Foundry.
+          them in from the text, and you decide what to keep. Accepted results
+          are kept by the manager and go into Export to Foundry; your homebrew
+          file changes only if you choose to write the accepted 5etools fixes
+          into it.
         </p>
       </div>
     </div>
@@ -118,14 +197,14 @@
   {#if showHelp}
     <section class="prep-help" aria-label="How to answer with Claude Code">
       <ol>
-        <li>Plan a run here. It writes one request per group of records.</li>
         <li>
-          Open Claude Code in the manager's folder and ask:
+          With the homebrew-intake skill installed, ask Claude Code:
           <code>{skillMessage}</code>
           <Button size="small" variant="text" onclick={() => copyText(skillMessage).catch(() => undefined)}>Copy</Button>
-          It answers each request with the homebrew-intake skill and checks its own answers.
+          While the manager is open, it plans the run, answers each request, checks its answers and fixes what
+          fails by itself; this page updates as it goes.
         </li>
-        <li>Come back and press Check replies, then review below.</li>
+        <li>Review below and decide; Claude Code can accept for you only when you tell it what to accept.</li>
       </ol>
       {#if page.files?.dir}<p class="prep-muted">The requests and answers are in <code>{page.files.dir}</code>.</p>{/if}
       <p class="prep-muted">No Claude Code? Copy each request below into a chat and paste the answer back.</p>
@@ -164,6 +243,7 @@
             error={page.pasteError[call.id]}
             disabled={!!page.busy}
             oncopy={() => page.copyPrompt(call.id)}
+            onsend={(provider) => page.sendPrompt(call.id, provider)}
             onsave={(text) => page.savePaste(call.id, text)}
           />
         {/each}
@@ -233,7 +313,7 @@
                 {item}
                 staged={page.staged[item.id]}
                 sample={page.bulk.sample.includes(item.id)}
-                text={page.texts?.get(item.id)}
+                text={page.texts?.get(item.id) ?? (item.key.fix ? page.texts?.get(fixBaseId(item.key)) : undefined)}
                 onstage={(d) => page.stage(item.id, d)}
                 onunstage={() => page.unstage(item.id)}
               />
@@ -254,6 +334,14 @@
         {/if}
       </span>
       <Button
+        disabled={!!page.busy || !page.toFileCount || !!page.stagedCount}
+        title={page.stagedCount
+          ? 'Apply your decisions first'
+          : "Write the accepted fixes' 5etools fields (proficiencies, a table's roll header…) into your homebrew file, after a backup. You'll see the changes first."}
+        onclick={page.previewToFile}
+        >Write into the file{page.toFileCount ? ` (${page.toFileCount})` : ''}…</Button
+      >
+      <Button
         disabled={!!page.busy || !page.files.canUndo}
         title="Put your decisions back as they were before the last apply"
         onclick={() => {
@@ -265,6 +353,61 @@
         >Apply{page.stagedCount ? ` ${page.stagedCount}` : ''}</Button
       >
     </footer>
+  {/if}
+
+  {#if page.toFile}
+    {@const plan = page.toFile.plan}
+    <Modal size="small" title="Write into your homebrew file?" onclose={() => page.cancelToFile()}>
+      {#snippet subtitle()}{file}{/snippet}
+      <div class="prep-to-file">
+        {#if plan.changed}
+          <p>
+            These {plan.records.length} {plural(plan.records.length, 'record')} change in the file. The file as it is now
+            is backed up in the app data first. Foundry data you accepted stays with the manager and still goes into
+            Export to Foundry.
+          </p>
+          <ul class="prep-to-file-list">
+            {#each plan.records as r (r.id)}
+              <li>
+                <strong>{r.key.name}</strong> <span class="prep-muted">{r.key.prop}</span>
+                <ul>
+                  {#each r.edits as e (e.field)}
+                    <li><code>{e.field}</code>: {shown(e.before)} → {shown(e.after)}</li>
+                  {/each}
+                </ul>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p>The file already has these changes. They'll be marked as written, so exports stop adding them.</p>
+        {/if}
+        {#if plan.skipped.length}
+          <StatusText as="p" variant="warning">
+            Left out: {plan.skipped.map((k) => `${k.id} (${k.reason})`).join('; ')}.
+          </StatusText>
+        {/if}
+        {#if !page.toFile.schema}
+          <StatusText as="p" variant="warning">
+            The schema check didn't run (the app doesn't have the brew schema), so the changes aren't checked against it.
+          </StatusText>
+        {/if}
+        {#if plan.reformatted}
+          <p class="prep-muted">The file's own layout differs from the app's, so other lines may be re-indented too.</p>
+        {/if}
+        {#if plan.diff.length}
+          <details>
+            <summary>The changes, line by line</summary>
+            <pre class="prep-to-file-diff">{plan.diff.join('\n')}</pre>
+          </details>
+        {/if}
+      </div>
+      {#snippet footer()}
+        <Button onclick={() => page.cancelToFile()}>Cancel</Button>
+        <Button variant="primary" disabled={!!page.busy} onclick={page.confirmToFile}
+          >{plan.changed ? `Write ${plan.records.length} ${plural(plan.records.length, 'record')}` : 'Mark as written'}</Button
+        >
+      {/snippet}
+    </Modal>
   {/if}
 </View>
 
@@ -294,11 +437,16 @@
   }
 
   .prep-everything,
-  .prep-kept {
+  .prep-kept,
+  .prep-size {
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
     font-size: var(--text-sm);
+  }
+
+  .prep-actions :global(.prep-size-custom) {
+    inline-size: 7rem;
   }
 
   .prep-head-text {
@@ -487,6 +635,40 @@
     & .prep-muted {
       margin-inline-end: auto;
     }
+  }
+
+  /* ── Prep - Write Into the File ────────────────────────────────────────── */
+  .prep-to-file {
+    display: grid;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+
+    & p {
+      margin: 0;
+    }
+  }
+
+  .prep-to-file-list {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding-inline-start: var(--space-5);
+
+    & ul {
+      margin: 0;
+      padding-inline-start: var(--space-4);
+    }
+  }
+
+  .prep-to-file-diff {
+    overflow: auto;
+    max-block-size: 20rem;
+    margin: 0;
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-app);
+    font-size: var(--text-xs);
   }
 
   /* ── Prep - States ─────────────────────────────────────────────────────── */

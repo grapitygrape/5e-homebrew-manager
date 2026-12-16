@@ -76,6 +76,10 @@ export const BRIDGE_FEATURES = {
   listCreatures: 'listCreatures',
   /** Writes documents the manager's exporters built into a world compendium (worldInfo, packOpen, packWrite; module 1.11.0; copying the compendium items an export names, 1.13.0; feats and contained items in the compendium list, 1.13.1; folders, 1.15.0, reported by packOpen's `makesFolders`). */
   packWrite: 'packWrite',
+  /** Finds an export's compendium by book source and type key, with a short label, laid out in the book's folder (packOpen's `source`/`key`; module 1.16.0). */
+  packLayout: 'packLayout',
+  /** Opens a module's compendium by id for "Export as module" (modulePackOpen; module 1.16.0). */
+  modulePacks: 'modulePacks',
   /** Lists every compendium and world item and actor for Browse Foundry (catalogPacks, catalogRows; module 1.14.0). */
   catalog: 'catalog',
   /** Reads a document back as list entries for Import from Foundry (module 1.9.0). */
@@ -196,7 +200,8 @@ export type FoundryCommand =
   | PackOpenCommand
   | PackWriteCommand
   | CatalogPacksCommand
-  | CatalogRowsCommand;
+  | CatalogRowsCommand
+  | ModulePackOpenCommand;
 
 /** A command as the caller writes it; the transport adds `requestId`. */
 export type FoundryCommandInput = FoundryCommand extends infer C
@@ -404,6 +409,9 @@ export interface ListSendCommand {
 export interface WorldInfoCommand {
   requestId: string;
   action: 'worldInfo';
+  /** Report the world's own items and actors as link targets too, after
+   * its compendia's (module 1.x: older modules ignore it). */
+  worldDocuments?: boolean;
 }
 
 /** The world compendium with this label, made if missing; with `clear`, emptied first. */
@@ -415,6 +423,13 @@ export interface PackOpenCommand {
   clear?: boolean;
   /** The Compendium sidebar folder to put it in, outermost first (module 1.15.0). */
   folder?: string[];
+  /** Module 1.16.0: the export it belongs to, which finds it (book source and type key). */
+  source?: string;
+  key?: string;
+  /** Module 1.16.0: flags for the compendium (a book's `dnd5e.display`). */
+  flags?: Record<string, unknown>;
+  /** Module 1.16.0: the book's sidebar folder colour. */
+  color?: string;
 }
 
 /**
@@ -428,6 +443,20 @@ export interface PackWriteCommand {
   documents: Record<string, unknown>[];
   /** Folders inside the pack to make first, parents first (module 1.15.0). */
   folders?: Record<string, unknown>[];
+}
+
+/**
+ * Open a module's compendium by its id (`<module>.<pack>`) for an export into
+ * a book's module ("Export as module", module 1.16.0): unlocked, emptied first
+ * with `clear`. Fails, saying what to do, until the module is enabled and the
+ * world reloaded.
+ */
+export interface ModulePackOpenCommand {
+  requestId: string;
+  action: 'modulePackOpen';
+  pack: string;
+  documentName: 'Item' | 'Actor' | 'JournalEntry' | 'RollTable';
+  clear?: boolean;
 }
 
 /** Browse Foundry: list every compendium and world directory the catalog shows. */
@@ -517,6 +546,8 @@ export interface PackFolderPlacement {
   moved: boolean;
   /** The folder it's in now; another one when the GM moved it there. */
   in: string | null;
+  /** The bridge's folder it left was empty and removed (module 1.16.0). */
+  removed?: boolean;
 }
 
 export interface BridgeResult {
@@ -564,6 +595,10 @@ export interface BridgeResult {
   /** A packOpen (module 1.15.0): the bridge makes folders, and the sidebar folder the pack is in. */
   makesFolders?: boolean;
   folder?: PackFolderPlacement;
+  /** A packOpen (module 1.16.0): found by export and laid out; Foundry must
+   * reload to show it as asked. */
+  layout?: boolean;
+  reload?: boolean;
   /** A packWrite: documents written, how many of them replaced ones already there. Refusals are in `failed`. */
   written?: number;
   replaced?: number;

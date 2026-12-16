@@ -7,8 +7,7 @@
  * name from its label, which documents replace ones already there, and a
  * check that a document is one the pack can hold.
  *
- * Also the world's compendium index the export links to, and the folders an
- * export goes in: the Compendium sidebar folder its compendia sit in, and
+ * Also the folders an export goes in: the Compendium sidebar folder its compendia sit in, and
  * the folders inside each compendium.
  *
  * Pure: no `game`, `ui` or `document`, so Vitest runs it directly.
@@ -29,48 +28,6 @@ export function freeName(base, taken) {
   let name = base;
   for (let n = 2; taken(name); n++) name = `${base}-${n}`;
   return name;
-}
-
-/** The item types an export links to: spells, gear, and feats (a
- * background's feat; only feats proper, not class features). */
-const LINKED_TYPES = new Set([
-  'spell',
-  'weapon',
-  'equipment',
-  'consumable',
-  'tool',
-  'loot',
-  'container',
-  'feat',
-]);
-
-/**
- * The items in the world's Item compendia, as the export links to them (a
- * creature's spells and gear, a background's feat): uuid, name, type, rules
- * version, a spell's level, whether the compendium is a system's, a
- * module's or the world's, and whether the item sits inside a container.
- * @param {{ collection: string, packageType: string, entries: object[] }[]} packs
- */
-export function compendiumEntries(packs) {
-  const out = [];
-  for (const { collection, packageType, entries } of packs ?? [])
-    for (const e of entries ?? []) {
-      if (!e?._id || !e.name || !LINKED_TYPES.has(e.type)) continue;
-      if (e.type === 'feat' && e.system?.type?.value !== 'feat') continue;
-      const rules = e.system?.source?.rules;
-      const level = e.system?.level;
-      out.push({
-        uuid: e.uuid ?? `Compendium.${collection}.Item.${e._id}`,
-        name: String(e.name),
-        type: String(e.type ?? ''),
-        ...(rules ? { rules: String(rules) } : {}),
-        ...(typeof level === 'number' ? { level } : {}),
-        packageType: String(packageType ?? ''),
-        // A pack's copy of its gear: links prefer the item on its own.
-        ...(e.system?.container ? { contained: true } : {}),
-      });
-    }
-  return out;
 }
 
 const SCOPE = 'foundry-homebrew-bridge';

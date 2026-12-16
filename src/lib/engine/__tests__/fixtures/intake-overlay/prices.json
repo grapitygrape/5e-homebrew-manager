@@ -1,0 +1,12 @@
+{
+  "prices": [
+    {
+      "name": "Lantern of Embers",
+      "source": [
+        "FixFolio"
+      ],
+      "cost": 75,
+      "max": 90
+    }
+  ]
+}

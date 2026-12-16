@@ -8,6 +8,8 @@ pub mod data_folder;
 pub mod deploy_scripts;
 pub mod foundry;
 pub mod image_sources;
+pub mod intake_agent;
+pub mod intake_overlay;
 pub mod item_prices;
 pub mod list_sync;
 pub mod migrations;

@@ -5,7 +5,6 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  compendiumEntries,
   dropMissingFolders,
   findSidebarFolder,
   folderKey,
@@ -61,80 +60,6 @@ describe('planWrite', () => {
       'No id',
       'Two',
       'Odd',
-    ]);
-  });
-});
-
-describe('compendiumEntries', () => {
-  it("lists the spells, gear and feats in the world's Item compendia, marking a container's copy", () => {
-    expect(
-      compendiumEntries([
-        {
-          collection: 'dnd5e.spells24',
-          packageType: 'system',
-          entries: [
-            {
-              _id: 'aaaaaaaaaaaaaaaa',
-              name: 'Fireball',
-              type: 'spell',
-              system: { source: { rules: '2024' }, level: 3 },
-            },
-            { _id: 'bbbbbbbbbbbbbbbb', name: 'Second Wind', type: 'feat' },
-            {
-              _id: 'eeeeeeeeeeeeeeee',
-              name: 'Alert',
-              type: 'feat',
-              system: { type: { value: 'feat' } },
-            },
-          ],
-        },
-        {
-          collection: 'world.gear',
-          packageType: 'world',
-          entries: [
-            {
-              _id: 'cccccccccccccccc',
-              uuid: 'Compendium.world.gear.Item.cccccccccccccccc',
-              name: 'Rope',
-              type: 'loot',
-            },
-            {
-              _id: 'ffffffffffffffff',
-              name: 'Rope',
-              type: 'loot',
-              system: { container: 'gggggggggggggggg' },
-            },
-          ],
-        },
-      ]),
-    ).toEqual([
-      {
-        uuid: 'Compendium.dnd5e.spells24.Item.aaaaaaaaaaaaaaaa',
-        name: 'Fireball',
-        type: 'spell',
-        rules: '2024',
-        level: 3,
-        packageType: 'system',
-      },
-      {
-        uuid: 'Compendium.dnd5e.spells24.Item.eeeeeeeeeeeeeeee',
-        name: 'Alert',
-        type: 'feat',
-        packageType: 'system',
-      },
-      {
-        uuid: 'Compendium.world.gear.Item.cccccccccccccccc',
-        name: 'Rope',
-        type: 'loot',
-        packageType: 'world',
-      },
-      {
-        uuid: 'Compendium.world.gear.Item.ffffffffffffffff',
-        name: 'Rope',
-        type: 'loot',
-        packageType: 'world',
-        contained: true,
-      },
     ]);
   });
 });

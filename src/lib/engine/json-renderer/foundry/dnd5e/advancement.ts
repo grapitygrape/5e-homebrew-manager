@@ -52,15 +52,17 @@ const base = (
 export const hitPoints = (ownerId: string): AdvancementData =>
   base(advId(ownerId, 'hp'), 'HitPoints', {}, {});
 
-/** Items a level grants; an optional one is the player's to take or leave. */
+/** Items a level grants; an optional one is the player's to take or leave.
+ * `purpose` keeps two grants at one level apart (its id). */
 export function itemGrant(
   ownerId: string,
   level: number,
   items: { uuid: string; optional?: boolean }[],
   name = '',
+  purpose = 'grant',
 ): AdvancementData {
   return base(
-    advId(ownerId, 'grant', level),
+    advId(ownerId, purpose, level),
     'ItemGrant',
     {
       items: items.map((i) => ({

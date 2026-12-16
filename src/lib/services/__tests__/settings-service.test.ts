@@ -227,6 +227,24 @@ describe('settings repos and deploy lists', () => {
     ]);
   });
 
+  it("reads the Foundry export's parent folder and colours, kept while Foundry is off", () => {
+    const on = settingsFromFields(
+      { foundryEnabled: 'on', foundryParentFolder: '  Homebrew Manager ' },
+      DEFAULT_APP_SETTINGS,
+    );
+    expect(on.app.foundryParentFolder).toBe('Homebrew Manager');
+    // An unticked checkbox sends nothing.
+    expect(on.app.foundryFolderColors).toBe(false);
+    const saved = {
+      ...DEFAULT_APP_SETTINGS,
+      foundryParentFolder: 'Kept',
+      foundryFolderColors: false,
+    };
+    const off = settingsFromFields({}, saved);
+    expect(off.app.foundryParentFolder).toBe('Kept');
+    expect(off.app.foundryFolderColors).toBe(false);
+  });
+
   it('leaves stored repos alone when the form has no repo fields', () => {
     expect(settingsFromFields({}, DEFAULT_APP_SETTINGS).sourceRepos).toBe(
       undefined,

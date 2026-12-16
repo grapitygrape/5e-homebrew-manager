@@ -79,6 +79,7 @@ fn main() {
       runtime::set_event_sink(Arc::new(move |event, payload| {
         if event == hm_core::site_browser::BLOCKLIST_EVENT
           || event == hm_core::site_browser::SHOPS_EVENT
+          || event == hm_core::intake_agent::REQUEST_EVENT
         {
           let _ = handle.emit_to("main", event, payload);
         } else {

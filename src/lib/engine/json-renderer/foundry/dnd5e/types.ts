@@ -5,13 +5,25 @@
 import type { Entity } from '../entity.ts';
 import type { SpellReading } from '../read/spell.ts';
 
-/** One item in one of the world's compendia, as the bridge reports it. */
+/** One item or actor the world has, as the bridge reports it. */
 export interface CompendiumEntry {
-  /** "Compendium.dnd5e.spells24.Item.<id>". */
+  /** "Compendium.dnd5e.spells24.Item.<id>", or "Item.<id>" for one in the
+   * world's sidebar. */
   uuid: string;
   name: string;
-  /** The item type: "spell", "weapon", "equipment"… */
+  /** The item type: "spell", "weapon", "equipment"…; an actor's: "npc". */
   type: string;
+  /** dnd5e's subtype (an item's `system.type.value`: a feat's "feat" or
+   * "class"; a creature's type), when the bridge reports it. */
+  subtype?: string;
+  /** Where it is, which decides what a link lands on when several match:
+   * a compendium (the default when absent: the source of truth), then an
+   * entry imported into the world's sidebar ("world"), then one of the
+   * world's actors ("actor"), which may hold overrides and fall behind. */
+  origin?: 'compendium' | 'world' | 'actor';
+  /** A world actor copied from a compendium (`_stats.compendiumSource`):
+   * among the world's actors it wins over one made in the world. */
+  copied?: boolean;
   /** dnd5e's rules version, "2014" or "2024", when the item says. */
   rules?: string;
   /** A spell's level. */
@@ -35,7 +47,9 @@ export interface FoundryWorldInfo {
   statusIcons?: Record<string, string>;
   /** The items in the world's Item compendia, for links to them: the spells
    * a creature casts, the gear it carries. Actors (type "npc"), when the
-   * bridge reports them, let a journal link a creature the file lacks. */
+   * bridge reports them, let a journal link a creature the file lacks. With
+   * the export's world option the world's own items and actors are here
+   * too, tagged by `origin`. */
   compendium?: CompendiumEntry[];
 }
 
@@ -75,7 +89,13 @@ export interface FoundryExportContext {
    * `_isCopy`); `exportForFoundry` sets it. */
   records?: (prop: string) => Entity[];
   /** Art for a document, when the caller has some; dnd5e's default otherwise. */
-  img?: { spell?: (r: SpellReading) => string | undefined };
+  img?: {
+    spell?: (r: SpellReading) => string | undefined;
+    /** A site image's URL from its path in the site's data
+     * ("decks/…/card.webp"), when the caller hosts the site's images (as
+     * `siteImageHref` does); a deck's card faces need it. */
+    site?: (path: string) => string | undefined;
+  };
   /** The dnd5e item type the record's side data asks for (`type`, the
    * import tool's field: "consumable"), which the item writer writes it
    * as. `exportForFoundry` sets it for each record. */
@@ -194,6 +214,14 @@ export interface ExportedPack {
   documents: ExportedDocument[];
   /** The folders its documents sit in, parents first (`folders.ts`). */
   folders?: PackFolder[];
+  /** Its folders keep the order their documents come in and sort what
+   * they hold by hand (`sorting: "m"`, each document's `sort`), as a
+   * book's chapters do; otherwise a folder's subfolders sort by name. */
+  foldersInOrder?: boolean;
+  /** Flags for the compendium itself, as a module's `packs[].flags` has
+   * them: a book's `{ dnd5e: { display: "table-of-contents" } }` makes
+   * dnd5e show it as a book. The bridge sets them on the compendium. */
+  flags?: Record<string, unknown>;
 }
 
 export interface FoundryExport {

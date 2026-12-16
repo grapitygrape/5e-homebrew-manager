@@ -1,5 +1,5 @@
 /** Tests for services/intake-service.ts — the intake files in app data. */
-import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -25,6 +25,7 @@ import {
   undoLastDecision,
   writeIntakeCheck,
   writeIntakePlan,
+  writeIntakeToFile,
   writeReply,
   type IntakeCallFile,
 } from '../intake-service.ts';
@@ -128,5 +129,27 @@ describe('intake-service', () => {
     expect(readFileSync(join(intakeDir('C.json'), 'report.md'), 'utf8')).toBe('# report');
     await saveDecision('C.json', emptyOverlay(), files.state);
     expect((await loadIntakeFiles('C.json')).canUndo).toBe(true);
+  });
+
+  it('undoes a write into the file: the file too, unless it was edited since', async () => {
+    const brew = join(root, 'D.json');
+    writeFileSync(brew, '{"before":true}\n');
+    await saveDecision('D.json', withAccepted(emptyOverlay(), [rec]), emptyIntakeState(), new Date('2026-12-15T01:00:00Z'));
+    const write = { expected: '{"before":true}\n', text: '{"after":true}\n', overlay: emptyOverlay(), state: emptyIntakeState() };
+    await writeIntakeToFile('D.json', brew, write, new Date('2026-12-15T02:00:00Z'));
+    expect(readFileSync(brew, 'utf8')).toBe('{"after":true}\n');
+    // Unchanged since the write: put back, with the intake files.
+    const undone = await undoLastDecision('D.json');
+    expect([undone.restored, undone.file?.restored, readFileSync(brew, 'utf8')]).toEqual(['2026-12-15T02-00-00-000Z', true, '{"before":true}\n']);
+    expect(Object.keys((await loadIntakeOverlay('D.json')).overlay.records)).toEqual([rec.id]);
+
+    // Edited since the write: left alone, and undo says where the copy is.
+    await writeIntakeToFile('D.json', brew, write, new Date('2026-12-15T03:00:00Z'));
+    writeFileSync(brew, '{"after":true,"edited":true}\n');
+    const kept = await undoLastDecision('D.json');
+    expect([kept.file?.restored, kept.file?.edited, readFileSync(brew, 'utf8')]).toEqual([false, true, '{"after":true,"edited":true}\n']);
+    expect(readFileSync(kept.file!.backup, 'utf8')).toBe('{"before":true}\n');
+    // The next undo goes one further back: the decision before.
+    expect((await undoLastDecision('D.json')).restored).toBe('2026-12-15T01-00-00-000Z');
   });
 });

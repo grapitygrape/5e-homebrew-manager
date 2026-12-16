@@ -44,6 +44,32 @@ export interface PlanOptions {
   redo?: ReadonlyMap<string, string>;
 }
 
+/** The call size when nothing sets one: tokens of records per call (a
+ * family's split point). 32k (2026-12-15): fewer calls, each reply
+ * still easy to check. */
+export const DEFAULT_CALL_TOKENS = 32000;
+/** The size the batch limits are scaled from: 8k tokens holds a batch of 8
+ * records in 4k tokens. */
+const BASE_CALL_TOKENS = 8000;
+/** What the Prepare for Foundry page offers (2026-12-15: 8k is small for some books). */
+export const CALL_SIZE_PRESETS: readonly number[] = [8000, 32000, 100000, 200000];
+
+/**
+ * The planner's limits for one call size, `callTokens` tokens of records
+ * per call: a family's call splits past it; a batch of independent records
+ * (spells, items…) takes half that many tokens, and records in proportion
+ * (8 per 8k). Unset: the default size.
+ */
+export function callSizeOptions(callTokens?: number): Required<Pick<PlanOptions, 'familyTokens' | 'batchTokens' | 'batchRecords'>> {
+  const size = callTokens && Number.isFinite(callTokens) && callTokens > 0 ? callTokens : DEFAULT_CALL_TOKENS;
+  const n = Math.max(1000, Math.round(size));
+  return {
+    familyTokens: n,
+    batchTokens: Math.round(n / 2),
+    batchRecords: Math.max(1, Math.round((8 * n) / BASE_CALL_TOKENS)),
+  };
+}
+
 /**
  * Calls for the gated records that are to be sent (`send`, from `planRun`).
  * `tokensOf` gives a record's bundle size.
@@ -55,9 +81,10 @@ export function planCalls(
   tokensOf: (recordId: string) => number,
   opts: PlanOptions = {},
 ): PlannedCall[] {
-  const batchRecords = opts.batchRecords ?? 8;
-  const batchTokens = opts.batchTokens ?? 4000;
-  const familyTokens = opts.familyTokens ?? 8000;
+  const size = callSizeOptions();
+  const batchRecords = opts.batchRecords ?? size.batchRecords;
+  const batchTokens = opts.batchTokens ?? size.batchTokens;
+  const familyTokens = opts.familyTokens ?? size.familyTokens;
   const calls: PlannedCall[] = [];
   const make = (kind: string, label: string, fams: string[], recs: PlannedRecord[]): PlannedCall => {
     const salt = [

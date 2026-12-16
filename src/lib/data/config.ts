@@ -189,6 +189,13 @@ export interface AppSettings {
   foundryEnabled: boolean;
   /** Foundry VTT installs, each with its data folder and one or more URLs. */
   foundryInstalls: FoundryInstall[];
+  /**
+   * Export to Foundry: a Compendium sidebar folder every book's folder goes
+   * in ("Homebrew Manager"). Empty: each book's folder at the top level.
+   */
+  foundryParentFolder: string;
+  /** Export to Foundry: colour each book's sidebar folder and the spell-level folders. */
+  foundryFolderColors: boolean;
   /** Folders that receive the whole site on deploy. */
   siteDeployFolders: string[];
   /** Folders that receive homebrew files on deploy (Foundry, a live site's homebrew/). */
@@ -204,6 +211,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   siteLocalOnly: false,
   foundryEnabled: true,
   foundryInstalls: [],
+  foundryParentFolder: '',
+  foundryFolderColors: true,
   siteDeployFolders: [],
   homebrewDeployFolders: [],
   shopBookSource: 'HBMShops',
@@ -305,6 +314,8 @@ export function loadAppSettings(
       parseUrlList(env.HBM_FOUNDRY_URLS ?? ''),
       env.HBM_FOUNDRY_DATA ?? '',
     ),
+    foundryParentFolder: DEFAULT_APP_SETTINGS.foundryParentFolder,
+    foundryFolderColors: DEFAULT_APP_SETTINGS.foundryFolderColors,
     siteDeployFolders: DEFAULT_APP_SETTINGS.siteDeployFolders,
     homebrewDeployFolders: nonEmpty([
       env.HBM_FOUNDRY_HOMEBREW,
@@ -361,6 +372,8 @@ export function resolveStoredAppSettings(
     foundryInstalls: stored.foundryInstalls
       ? cleanFoundryInstalls(stored.foundryInstalls)
       : (storedLegacyInstalls(stored, base) ?? base.foundryInstalls),
+    foundryParentFolder: stored.foundryParentFolder ?? base.foundryParentFolder,
+    foundryFolderColors: stored.foundryFolderColors ?? base.foundryFolderColors,
     siteDeployFolders:
       stored.siteDeployFolders ??
       legacySiteFolders(stored) ??

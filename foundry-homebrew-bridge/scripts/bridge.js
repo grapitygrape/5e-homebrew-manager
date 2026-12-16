@@ -39,6 +39,7 @@ import { storeBlocklist } from './blocklist.js';
 import { storeNeptuniumSettings } from './neptunium-settings.js';
 import { openPack, worldInfo, writePack } from './write.js';
 import { catalogPacks, catalogRows } from './catalog.js';
+import { openModulePack } from './module-pack.js';
 import { cleanName, renameImporter } from './lib/importer-name.js';
 import { parseRules } from './lib/replacements.js';
 import {
@@ -62,7 +63,7 @@ import {
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
-const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'packWrite', 'catalog'];
+const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'packWrite', 'packLayout', 'modulePacks', 'catalog'];
 
 const listeners = new Set();
 
@@ -455,9 +456,11 @@ async function handleCommand(conn, command) {
     } else if (command.action === 'listSend') {
       payload = { requestId: command.requestId, ok: true, ...(await runListSend(command)) };
     } else if (command.action === 'worldInfo') {
-      payload = { requestId: command.requestId, ok: true, world: await worldInfo() };
+      payload = { requestId: command.requestId, ok: true, world: await worldInfo(command) };
     } else if (command.action === 'packOpen') {
       payload = { requestId: command.requestId, ok: true, ...(await openPack(command)) };
+    } else if (command.action === 'modulePackOpen') {
+      payload = { requestId: command.requestId, ok: true, ...(await openModulePack(command)) };
     } else if (command.action === 'packWrite') {
       payload = { requestId: command.requestId, ok: true, ...(await writePack(command)) };
     } else if (command.action === 'catalogPacks') {

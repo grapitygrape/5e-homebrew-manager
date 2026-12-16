@@ -1,11 +1,15 @@
 <!--
   WaitingCall - a request with no answer yet, on the Prepare for Foundry
-  page: what it asks about, "Copy prompt" to paste it into a chat, and a box
-  for the chat's whole answer, kept as the request's reply and checked.
+  page: what it asks about, "Copy prompt" to paste it into a chat (and a
+  "send to…" menu beside it: copy, or open Claude, ChatGPT or Gemini with the
+  prompt, lib/intake-send.ts), and a box for the chat's whole answer, kept as
+  the request's reply and checked.
   The Claude Code skill answers the same requests without this box.
 -->
 <script lang="ts">
   import Button from '#lib/ui/Button.svelte';
+  import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
+  import { SEND_PROVIDERS, type SendProvider } from '#lib/intake-send.ts';
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
   import { plural } from '#lib/util.ts';
@@ -16,6 +20,7 @@
     error,
     disabled = false,
     oncopy,
+    onsend,
     onsave,
   }: {
     call: IntakeCallMeta;
@@ -23,6 +28,8 @@
     error?: string;
     disabled?: boolean;
     oncopy: () => void;
+    /** Open a chat provider with the prompt (filled in, or copied to paste). */
+    onsend: (provider: SendProvider) => void;
     /** Keep the pasted text as this request's answer. */
     onsave: (text: string) => void;
   } = $props();
@@ -30,6 +37,19 @@
   let value = $state('');
 
   const names = $derived(call.records.map((r) => r.key.name));
+  const sendItems: MenuItem[] = [
+    { label: 'Copy prompt', action: 'copy', icon: 'fa-copy', onselect: () => oncopy() },
+    ...SEND_PROVIDERS.map((p, i) => ({
+      label: `Open in ${p.label}`,
+      action: `send-${p.id}`,
+      icon: 'fa-arrow-up-right-from-square',
+      divider: i === 0,
+      title: p.prefill
+        ? `A new ${p.label} chat with the prompt filled in (copied instead when it's too long for a link)`
+        : `Copies the prompt and opens ${p.label} to paste it`,
+      onselect: () => onsend(p.id),
+    })),
+  ];
 </script>
 
 <details class="waiting-call">
@@ -45,7 +65,8 @@
     <p class="waiting-call-names">{names.join(', ')}</p>
     <div class="waiting-call-actions">
       <Button size="small" onclick={oncopy}>Copy prompt</Button>
-      <span class="waiting-call-hint">Paste it into a chat with Claude, then paste the whole answer here.</span>
+      <Menu items={sendItems} label="Send the prompt to…" />
+      <span class="waiting-call-hint">Paste it into a chat with Claude (or another capable model), then paste the whole answer here.</span>
     </div>
     <TextareaInput
       bind:value

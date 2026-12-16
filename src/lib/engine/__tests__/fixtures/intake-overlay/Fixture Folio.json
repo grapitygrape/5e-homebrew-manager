@@ -1,0 +1,178 @@
+{
+  "_meta": {
+    "sources": [
+      {
+        "json": "FixFolio",
+        "abbreviation": "FF",
+        "full": "Fixture Folio"
+      }
+    ]
+  },
+  "race": [
+    {
+      "name": "Glimmerkin",
+      "source": "FixFolio",
+      "size": [
+        "S"
+      ],
+      "speed": 30,
+      "foundrySystem": {
+        "note": "creator's own"
+      }
+    },
+    {
+      "name": "Glimmerkin",
+      "source": "OtherFolio",
+      "size": [
+        "M"
+      ],
+      "speed": 30
+    }
+  ],
+  "class": [
+    {
+      "name": "Lamplighter",
+      "source": "FixFolio",
+      "multiclassing": "not an object yet"
+    }
+  ],
+  "classFeature": [
+    {
+      "name": "Steady Flame",
+      "source": "FixFolio",
+      "className": "Lamplighter",
+      "classSource": "FixFolio",
+      "level": "3",
+      "entries": [
+        "Written with a string level."
+      ]
+    },
+    {
+      "name": "Steady Flame",
+      "source": "FixFolio",
+      "className": "Lamplighter",
+      "classSource": "FixFolio",
+      "level": 7,
+      "entries": [
+        "Another level.",
+        {
+          "type": "table",
+          "colLabels": [
+            "Roll (d6)",
+            "Outcome"
+          ],
+          "rows": [
+            [
+              "1",
+              "Sparks."
+            ]
+          ]
+        },
+        {
+          "type": "table",
+          "colLabels": [
+            "Roll (d8)",
+            "Outcome"
+          ],
+          "rows": [
+            [
+              "1",
+              "Smoke."
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "background": [
+    {
+      "name": "Wick Trimmer",
+      "source": "FixFolio",
+      "skillProficiencies": [
+        {
+          "perception": true
+        }
+      ]
+    }
+  ],
+  "item": [
+    {
+      "name": "Lantern of Embers",
+      "source": "FixFolio",
+      "rarity": "uncommon",
+      "value": 5000
+    }
+  ],
+  "monster": [
+    {
+      "name": "Ash Moth",
+      "source": "FixFolio",
+      "trait": [
+        {
+          "name": "Flutter",
+          "entries": [
+            "It flutters."
+          ]
+        }
+      ]
+    }
+  ],
+  "adventureData": [
+    {
+      "id": "FFA",
+      "source": "FixFolio",
+      "data": [
+        {
+          "type": "section",
+          "name": "The Wick Market",
+          "entries": [
+            {
+              "type": "table",
+              "colLabels": [
+                "Roll (d4)",
+                "Stall"
+              ],
+              "rows": [
+                [
+                  "1",
+                  "Candles."
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bookData": [
+    {
+      "id": "FFB",
+      "name": "Folio Notes",
+      "source": "FixFolio",
+      "data": [
+        {
+          "type": "table",
+          "colLabels": [
+            "Roll (d4)",
+            "Note"
+          ],
+          "rows": [
+            [
+              "1",
+              "Ink."
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "foundryRace": [
+    {
+      "name": "Glimmerkin",
+      "source": "FixFolio",
+      "system": {
+        "note": "creator's side data"
+      }
+    }
+  ]
+}

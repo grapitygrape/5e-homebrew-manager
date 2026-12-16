@@ -73,6 +73,8 @@ export interface IntakeFiles {
   overlay: IntakeOverlay;
   /** A backup exists for "Undo last apply". */
   canUndo: boolean;
+  /** The app's call size (`content/intake/settings.json`); the book's own is `state.callTokens`. */
+  appCallTokens?: number;
   /** The app data folder, and this brew's intake folder in it (for the agent's instructions). */
   dataRoot?: string;
   dir?: string;

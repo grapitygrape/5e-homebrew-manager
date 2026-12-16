@@ -46,6 +46,7 @@
   import { startFoundryBridge } from '#lib/state/foundry.svelte.ts';
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { startAppUpdates } from '#lib/state/app-update.svelte.ts';
+  import { startIntakeAgent } from '#lib/intake-agent.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
 
   let { children } = $props();
@@ -133,6 +134,7 @@
   onMount(() => {
     // Releases are checked in the desktop app and a container, not in dev.
     let stopUpdates: (() => void) | undefined;
+    let stopIntakeAgent: (() => void) | undefined;
     collapsed =
       document.documentElement.classList.contains('sidebar-collapsed');
     // The gist may name the Foundry importer; until it answers, the last name is shown.
@@ -149,6 +151,8 @@
       }
       if (runtime.tauri || caps.containerMode) {
         stopUpdates = startAppUpdates();
+        // A coding agent's intake steps run here (lib/intake-agent.ts).
+        stopIntakeAgent = startIntakeAgent();
         isSetupCompleted()
           .then((done) =>
             done || page.url.pathname === '/setup' ? null : goto('/setup'),
@@ -161,6 +165,7 @@
     return () => {
       stopProbe();
       stopUpdates?.();
+      stopIntakeAgent?.();
     };
   });
 

@@ -3,7 +3,8 @@
  * (services/intake-service.ts): the accepted overlay the Foundry export
  * applies, the run state, the calls, keeping a pasted reply, and what the
  * Prepare for Foundry page reads and writes (the run's files, a plan's
- * calls, checked replies, Apply and its undo).
+ * calls, checked replies, Apply and its undo, deterministic fixes, and
+ * "apply to file", which writes accepted native fields into the brew).
  *
  * Desktop runs the service in the webview through lib/fs; the web app goes
  * through /api/homebrew/files/[file]/intake.
@@ -18,11 +19,18 @@ import {
   readReplies,
   saveDecision,
   undoLastDecision,
+  retireCalls,
+  saveIntakeSettings,
+  setIntakeCallTokens,
   writeIntakeCheck,
+  writeIntakeFixes,
   writeIntakePlan,
+  writeIntakeToFile,
   writeReply,
+  type FileUndone,
   type IntakeCallFile,
 } from '#lib/services/intake-service.ts';
+import { workingBrewPath } from '#lib/services/homebrew-deploy.ts';
 import type {
   IntakeFiles,
   IntakeOverlay,
@@ -141,9 +149,63 @@ export const applyIntakeDecisions = (
     () => postJson<{ backup: string }>(intakeUrl(file), { op: 'apply', overlay, state }),
   );
 
-/** Undo the last Apply: the overlay and state from its backup. */
-export const undoIntakeApply = (file: string): Promise<{ restored: string | null }> =>
+/** Undo the last Apply: the overlay and state from its backup; after a write into the file, the file too if unchanged since. */
+export const undoIntakeApply = (file: string): Promise<{ restored: string | null; file?: FileUndone }> =>
   rpc(
     () => undoLastDecision(file),
-    () => postJson<{ restored: string | null }>(intakeUrl(file), { op: 'undo' }),
+    () => postJson<{ restored: string | null; file?: FileUndone }>(intakeUrl(file), { op: 'undo' }),
+  );
+
+/** Deterministic fixes (engine/intake/fixes.ts): their call, reply and result, and the state. */
+export const saveIntakeFixes = (
+  file: string,
+  fix: { meta: IntakeCallFile; callText: string; reply: string; result: IntakeResultFile },
+  state: IntakeState,
+): Promise<void> =>
+  rpc(
+    () => writeIntakeFixes(file, fix, state),
+    async () => {
+      await postJson(intakeUrl(file), { op: 'fixes', fix, state });
+    },
+  );
+
+/**
+ * "Apply to file": the brew's new text (accepted native fields written in)
+ * with the overlay and state marking them written; refused when the file
+ * isn't `expected` any more. Backs up the file, overlay and state first.
+ */
+export const writeIntakeIntoFile = (
+  file: string,
+  write: { expected: string; text: string; overlay: IntakeOverlay; state: IntakeState },
+): Promise<{ backup: string; path: string }> =>
+  rpc(
+    () => writeIntakeToFile(file, workingBrewPath(file), write),
+    () => postJson<{ backup: string; path: string }>(intakeUrl(file), { op: 'to-file', ...write }),
+  );
+
+/**
+ * The call size: this book's (kept in its state; null: use the app's)
+ * and/or the app's for every book (null: the default).
+ */
+export const saveIntakeCallSize = (
+  file: string,
+  size: { book?: number | null; app?: number | null },
+): Promise<void> =>
+  rpc(
+    async () => {
+      if (size.app !== undefined) await saveIntakeSettings(size.app ? { callTokens: size.app } : {});
+      if (size.book !== undefined) await setIntakeCallTokens(file, size.book);
+    },
+    async () => {
+      await postJson(intakeUrl(file), { op: 'call-size', ...size });
+    },
+  );
+
+/** Move calls a re-plan left behind to `calls/superseded/`. */
+export const retireIntakeCalls = (file: string, ids: string[]): Promise<void> =>
+  rpc(
+    () => retireCalls(file, ids),
+    async () => {
+      await postJson(intakeUrl(file), { op: 'retire', ids });
+    },
   );

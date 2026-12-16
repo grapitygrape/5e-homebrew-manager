@@ -5,10 +5,17 @@
  * INTENT
  *   dnd5e's monsters link to the system's own spells and gear (decision 38).
  *   The bridge reports every item in the world's Item compendia
- *   (`world.compendium`); this finds one by type and name, preferring the
- *   export's rules version, then an item on its own over a container's copy,
- *   then a system's compendium over a module's, then a module's over the
- *   world's.
+ *   (`world.compendium`); this finds one by type and name, preferring a
+ *   compendium's over one imported into the world's sidebar over one of the
+ *   world's actors (`origin`, 2026-12-15: compendia are the source of
+ *   truth, imports likely what's being worked on, actors hold overrides
+ *   and fall behind; a copy of a compendium's actor before one made in the
+ *   world, 2026-12-15), then the export's rules version, then an item on its
+ *   own over a container's copy, then a system's compendium over a
+ *   module's, then a module's over the world's.
+ *
+ *   A feat is only a general feat: an entry whose `subtype` says it's a
+ *   class or monster feature of the same name doesn't match.
  */
 import type { CompendiumEntry, FoundryExportContext } from './types.ts';
 
@@ -16,6 +23,9 @@ const norm = (s: string) =>
   s.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
 
 const RANK: Record<string, number> = { system: 0, module: 1, world: 2 };
+
+/** Where an entry is, best first; an entry that doesn't say is a compendium's. */
+const ORIGIN: Record<string, number> = { compendium: 0, world: 1, actor: 2 };
 
 const INDEX = new WeakMap<object, Map<string, CompendiumEntry[]>>();
 
@@ -55,12 +65,18 @@ export function findInCompendium(
       ? (map.get(`${type}|${norm(`arcane ${bare}`)}`) ??
         map.get(`${type}|${norm(`arcanist's ${bare}`)}`))
       : undefined);
-  if (!found?.length) return undefined;
+  const matches = found?.filter(
+    (e) => type !== 'feat' || !e.subtype || e.subtype === 'feat',
+  );
+  if (!matches?.length) return undefined;
   const score = (e: CompendiumEntry) =>
+    (ORIGIN[e.origin ?? 'compendium'] ?? 2) * 100 +
+    // Among the world's actors, a compendium's copy before a hand-made one.
+    (e.origin === 'actor' && !e.copied ? 50 : 0) +
     (e.rules && e.rules !== ctx.rules ? 10 : 0) +
     (e.contained ? 5 : 0) +
     (RANK[e.packageType ?? ''] ?? 3);
-  return [...found].sort((a, b) => score(a) - score(b))[0];
+  return [...matches].sort((a, b) => score(a) - score(b))[0];
 }
 
 /** The gear item types a creature can carry. */

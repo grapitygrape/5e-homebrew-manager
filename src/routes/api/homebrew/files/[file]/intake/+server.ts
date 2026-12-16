@@ -12,6 +12,11 @@
  *   POST { op: 'check', results, state, report } → { ok }        checked replies and state
  *   POST { op: 'apply', overlay, state }         → { backup }    Apply, after a backup
  *   POST { op: 'undo' }                          → { restored }  undo the last Apply
+ *   POST { op: 'call-size', book?, app? }        → { ok }        the call size (number, or null to clear)
+ *   POST { op: 'retire', ids }                   → { ok }        calls a re-plan left behind → calls/superseded/
+ *   POST { op: 'fixes', fix, state }             → { ok }        deterministic fixes' call files and state
+ *   POST { op: 'to-file', expected, text, overlay, state } → { backup, path }
+ *                                                "apply to file": accepted native fields into the brew
  */
 import { json } from '@sveltejs/kit';
 import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
@@ -24,10 +29,16 @@ import {
   readReplies,
   saveDecision,
   undoLastDecision,
+  retireCalls,
+  saveIntakeSettings,
+  setIntakeCallTokens,
   writeIntakeCheck,
+  writeIntakeFixes,
   writeIntakePlan,
+  writeIntakeToFile,
   writeReply,
 } from '#lib/services/intake-service.ts';
+import { workingBrewPath } from '#lib/services/homebrew-deploy.ts';
 import { ingestPastedReply } from '#lib/engine/intake/reply.ts';
 import type { IntakeOverlay, IntakeResultFile, IntakeState } from '#lib/engine/intake/index.ts';
 import type { IntakeCallFile } from '#lib/services/intake-service.ts';
@@ -90,6 +101,52 @@ export const POST = apiHandler(async ({ params, request }) => {
       return json(await saveDecision(file, body.overlay as unknown as IntakeOverlay, body.state));
     case 'undo':
       return json(await undoLastDecision(file));
+    case 'call-size': {
+      const num = (v: unknown) => (v === null ? null : typeof v === 'number' && v > 0 ? v : undefined);
+      const app = num(body.app);
+      const book = num(body.book);
+      if (app !== undefined) await saveIntakeSettings(app ? { callTokens: app } : {});
+      if (book !== undefined) await setIntakeCallTokens(file, book);
+      return json({ ok: true });
+    }
+    case 'retire':
+      if (!Array.isArray(body.ids)) throw badRequest('Expected { ids }.');
+      try {
+        await retireCalls(file, body.ids.map(String));
+      } catch (e) {
+        throw badRequest(errorText(e));
+      }
+      return json({ ok: true });
+    case 'fixes': {
+      const fix = body.fix;
+      if (!isObj(fix) || !isObj(fix.meta) || typeof fix.callText !== 'string' || typeof fix.reply !== 'string' || !isObj(fix.result) || !isState(body.state))
+        throw badRequest('Expected { fix: { meta, callText, reply, result }, state }.');
+      try {
+        await writeIntakeFixes(
+          file,
+          fix as unknown as Parameters<typeof writeIntakeFixes>[1],
+          body.state,
+        );
+      } catch (e) {
+        throw badRequest(errorText(e));
+      }
+      return json({ ok: true });
+    }
+    case 'to-file':
+      if (typeof body.expected !== 'string' || typeof body.text !== 'string' || !isObj(body.overlay) || !isState(body.state))
+        throw badRequest('Expected { expected, text, overlay, state }.');
+      try {
+        return json(
+          await writeIntakeToFile(file, workingBrewPath(file), {
+            expected: body.expected,
+            text: body.text,
+            overlay: body.overlay as unknown as IntakeOverlay,
+            state: body.state,
+          }),
+        );
+      } catch (e) {
+        throw badRequest(errorText(e));
+      }
     default:
       throw badRequest('Unknown op.');
   }

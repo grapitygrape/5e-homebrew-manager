@@ -45,12 +45,7 @@ export interface FoundryField {
 }
 
 export type FoundrySchemaGroup =
-  | 'Items'
-  | 'Actors'
-  | 'Documents'
-  | 'Advancement'
-  | 'Activities'
-  | 'Embedded';
+  'Items' | 'Actors' | 'Documents' | 'Advancement' | 'Activities' | 'Embedded';
 
 export interface FoundrySchemaType {
   /** Unique in this list: "spell", "advancement:ItemGrant", "activity:save". */
@@ -2785,9 +2780,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       "A creature's trait or action, on its actor: a trait does nothing by itself; an action forces a save or is a utility; a legendary action spends legendary actions.",
     fields: [
       ...ITEM_COMMON.filter(
-        (f) =>
-          !f.path.startsWith('flags.') &&
-          f.path !== 'img',
+        (f) => !f.path.startsWith('flags.') && f.path !== 'img',
       ),
       { path: 'system.type.value', type: 'string', description: '"monster".' },
       { path: 'system.type.subtype', type: 'string', description: 'Empty.' },
@@ -2847,9 +2840,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       "A creature's attack (one that isn't a spell), on its actor: the weapon's damage is the first roll on a hit, and its attack activity adds the rest.",
     fields: [
       ...ITEM_COMMON.filter(
-        (f) =>
-          !f.path.startsWith('flags.') &&
-          f.path !== 'img',
+        (f) => !f.path.startsWith('flags.') && f.path !== 'img',
       ),
       {
         path: 'system.type.value',
@@ -2868,7 +2859,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'system.magicalBonus',
         type: 'number',
         description:
-          'A carried weapon\'s: a "+3" weapon\'s bonus, taken off the stat block\'s attack and damage; else 0, so a linked magic weapon doesn\'t add its bonus again.',
+          "A carried weapon's: a \"+3\" weapon's bonus, taken off the stat block's attack and damage; else 0, so a linked magic weapon doesn't add its bonus again.",
         from: 'gear, attachedItems ("+3 rapier")',
       },
       {
@@ -3109,7 +3100,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     foundryType: 'base',
     brewKeys: ['table', 'tableGroup', 'deck'],
     summary:
-      'A roll table, as dnd5e\'s `tables` and `tables24` have them: the file\'s tables, each table of a group ("Group: Caption"), the roll tables inside its records and books (named by their caption, else their record), and its decks (a result per card).',
+      "A roll table, as dnd5e's `tables` and `tables24` have them: the file's tables, each table of a group (\"Group: Caption\"), the roll tables inside its records and books (named by their caption, else their record), and its decks (a result per card, linking the card's page).",
     fields: [
       {
         path: '_id',
@@ -3204,25 +3195,31 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'type',
         type: '"text" | "document"',
         description:
-          '"document" when the row is only a record (a spell, item, creature, feat…) the export\'s or the world\'s compendia have; "text" otherwise.',
+          '"document" when the row is only a record (a spell, item, creature, feat…) the export\'s or the world\'s compendia have, and for a card (its page); "text" otherwise.',
       },
       {
         path: 'name',
         type: 'string',
         description: "A document's name or a card's; empty for a text row.",
       },
-      { path: 'img', type: 'string', description: "dnd5e's dice." },
+      {
+        path: 'img',
+        type: 'string',
+        description:
+          "dnd5e's dice; a card's face when it has a URL (see the card's page).",
+      },
       {
         path: 'description',
         type: 'html',
         description:
-          "The row's cells after the roll, joined with \" | \" (as dnd5e joins them), with links to the file's own records, tables, rules and books; a card's text.",
-        from: 'rows[][1…], card entries',
+          'The row\'s cells after the roll, joined with " | " (as dnd5e joins them), with links to the file\'s own records, tables, rules and books; empty for a document row.',
+        from: 'rows[][1…]',
       },
       {
         path: 'documentUuid',
         type: 'string',
-        description: 'The compendium document a document row links to.',
+        description:
+          "The compendium document a document row links to; a card's page in its deck's journal entry (`Compendium.<pack>.JournalEntry.<id>.JournalEntryPage.<id>`).",
       },
       {
         path: 'range',
@@ -3256,28 +3253,29 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       'adventure',
       'adventureData',
       'spellList',
+      'card',
     ],
     summary:
-      "Spell lists: one entry, a spell list page per record that adds spells to a class's list (`additionalSpells` `expanded`). Rules and books, as dnd5e's `rules` and `content24` have them. Rules: one entry for each kind the file has (Conditions, Diseases, Statuses, Rules), a rule page per record. Books and adventures: one entry per chapter, a text page per section, smaller sections as headings inside the page; `{@book}`, `{@adventure}` and `{@area}` links become links to the page and heading.",
+      "A deck's cards: one entry per deck, named for it, a text page per card in deck order, which the deck's roll table results link. Spell lists: one entry, a spell list page per record that adds spells to a class's list (`additionalSpells` `expanded`). Rules and books, as dnd5e's `rules` and `content24` have them. Rules: one entry for each kind the file has (Conditions, Diseases, Statuses, Rules), a rule page per record. Books and adventures, as dnd5e's and the 2024 core rules' module have them: a folder per chapter holding the chapter's entry and an entry per top-level section, a text page per subsection, smaller sections as headings inside the page, flagged for dnd5e's table of contents (the compendium's own flag `dnd5e.display` is \"table-of-contents\"); `{@book}`, `{@adventure}` and `{@area}` links become links to the entry, page and heading.",
     fields: [
       {
         path: '_id',
         type: 'string',
         description:
-          "Stable: from the kind (rules), or the book's id and the chapter's place.",
+          "Stable: from the kind (rules), the book's id and the chapter's and section's places, or the deck's source and name.",
       },
       {
         path: 'name',
         type: 'string',
         description:
-          'The kind ("Conditions"), or the chapter\'s name ("Book: Chapter" when a file has several books).',
+          'The kind ("Conditions"), the chapter\'s name ("Book: Chapter" when a file has several books), or the section\'s.',
         from: 'contents[].name, data[].name',
       },
       {
         path: 'folder',
         type: 'string',
         description:
-          "When a file has several books: the id of the book's folder inside the compendium.",
+          "A book's entry: the id of its chapter's folder inside the compendium (inside the book's folder when a file has several books).",
       },
       {
         path: 'pages',
@@ -3289,7 +3287,8 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'sort',
         type: 'number',
-        description: "A chapter's place in its book.",
+        description:
+          "A book's entry: its place in its chapter's folder (the chapter's entry first).",
       },
       {
         path: 'flags.foundry-homebrew-bridge.kind',
@@ -3299,12 +3298,13 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'flags.foundry-homebrew-bridge.exporter',
         type: 'string',
-        description: '"rules@1", "book@1", "adventure@1" or "spell-lists@1".',
+        description:
+          '"rules@1", "book@2", "adventure@2", "spell-lists@1" or "deck-cards@1".',
       },
       {
         path: 'flags.foundry-homebrew-bridge.source',
         type: 'string',
-        description: "A book's source.",
+        description: "A book's or deck's source.",
         from: 'source',
       },
       {
@@ -3319,24 +3319,61 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         description: "The chapter's place in the book's `data`.",
       },
       {
+        path: 'flags.foundry-homebrew-bridge.section',
+        type: 'number',
+        description: "A section's entry: the section's place in its chapter.",
+      },
+      {
         path: 'flags.dnd5e.type',
         type: 'string',
-        description: '"chapter".',
+        description:
+          'For dnd5e\'s table of contents: "chapter" for a chapter\'s entry, "special" for a section\'s.',
+      },
+      {
+        path: 'flags.dnd5e.position',
+        type: 'number',
+        description:
+          "A chapter's place in the compendium's table of contents, from 1 (each book's chapters after the earlier books').",
+      },
+      {
+        path: 'flags.dnd5e.title',
+        type: 'string',
+        description:
+          'A chapter\'s name in the table of contents, numbered as the book\'s contents number it ("Ch. 1: …", "App. A: …").',
+        from: 'contents[].ordinal',
+      },
+      {
+        path: 'flags.dnd5e.showPages',
+        type: 'boolean',
+        description: 'true: the table of contents lists its pages.',
+      },
+      {
+        path: 'flags.dnd5e.append',
+        type: 'number',
+        description:
+          "A section's entry: its chapter's position, so the table of contents lists it under the chapter.",
+      },
+      {
+        path: 'flags.dnd5e.order',
+        type: 'number',
+        description:
+          "A section's entry: its place under the chapter, after the chapter's own pages (their `sort`).",
       },
       {
         path: 'flags.dnd5e.navigation',
         type: 'object',
-        description: 'Empty for a book of one chapter.',
+        description: 'Empty for a book of one entry.',
       },
       {
         path: 'flags.dnd5e.navigation.previous',
         type: 'string',
-        description: "The previous chapter's entry, for dnd5e's journal sheet.",
+        description:
+          "The entry before it in reading order, for dnd5e's journal sheet.",
       },
       {
         path: 'flags.dnd5e.navigation.next',
         type: 'string',
-        description: "The next chapter's entry.",
+        description: 'The entry after it.',
       },
     ],
   },
@@ -3354,27 +3391,29 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       'book',
       'adventure',
       'spellList',
+      'card',
     ],
     summary:
-      'A rule (a condition, disease, status or variant rule) as a "rule" page, so dnd5e\'s rule tooltips find it; a book\'s section as a "text" page; the spells a record adds to a class\'s list as a dnd5e "spells" page (dnd5e uses it once it\'s registered).',
+      'A card as a "text" page: its face (when it has a URL) over its text, as the site\'s card shows it. A rule (a condition, disease, status or variant rule) as a "rule" page, so dnd5e\'s rule tooltips find it; a book\'s subsection as a "text" page; the spells a record adds to a class\'s list as a dnd5e "spells" page (dnd5e uses it once it\'s registered).',
     fields: [
       {
         path: '_id',
         type: 'string',
         description:
-          "Stable: from the kind and the record's source and name, or the book, chapter and section.",
+          "Stable: from the kind and the record's source and name, the book, chapter, section and subsection, or the deck and the card.",
       },
       {
         path: 'name',
         type: 'string',
         description:
-          "The record's name, or the section's (text before a chapter's first section: the chapter's).",
+          "The record's name, or the subsection's (text before a section's first subsection: the section's; before a chapter's first section: the chapter's).",
         from: 'name',
       },
       {
         path: 'type',
         type: '"rule" | "text" | "spells"',
-        description: 'Rules are "rule", books "text", spell lists "spells".',
+        description:
+          'Rules are "rule", books and cards "text", spell lists "spells".',
       },
       {
         path: 'system.type',
@@ -3447,26 +3486,26 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'text.content',
         type: 'html',
         description:
-          "The text, as HTML in the official compendia's style; a book's smaller sections as <h2> and <h3> (Foundry anchors them by their text). Tags naming the file's own records (spells, items, creatures, feats, species, classes…) link into the export's compendium for that type; others into the world's compendia when they have them. Pictures and stat blocks shown in place are left out, noted.",
+          "The text, as HTML in the official compendia's style; a book's smaller sections as <h2> and <h3> (Foundry anchors them by their text). Tags naming the file's own records (spells, items, creatures, feats, species, classes…) link into the export's compendium for that type; others into the world's compendia when they have them. Pictures and stat blocks shown in place are left out, noted. A card's face is a picture before its text, when it has a URL (a web address, or a site path the caller hosts); else left out, noted.",
         from: 'entries',
       },
       { path: 'sort', type: 'number', description: 'Its place in the entry.' },
       {
         path: 'flags.foundry-homebrew-bridge.source',
         type: 'string',
-        description: "A rule's source.",
+        description: "A rule's or card's source.",
         from: 'source',
       },
       {
         path: 'flags.foundry-homebrew-bridge.name',
         type: 'string',
-        description: "A rule's name.",
+        description: "A rule's or card's name.",
         from: 'name',
       },
       {
         path: 'flags.foundry-homebrew-bridge.page',
         type: 'string',
-        description: "A rule's page, when it has one.",
+        description: "A rule's or card's page, when it has one.",
         from: 'page',
       },
     ],

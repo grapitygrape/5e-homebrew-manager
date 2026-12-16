@@ -25,6 +25,8 @@ const app = (over: Partial<AppSettings> = {}): AppSettings => ({
   siteLocalOnly: false,
   foundryEnabled: true,
   foundryInstalls: [],
+  foundryParentFolder: '',
+  foundryFolderColors: true,
   siteDeployFolders: [],
   homebrewDeployFolders: [],
   shopBookSource: 'HBMShops',

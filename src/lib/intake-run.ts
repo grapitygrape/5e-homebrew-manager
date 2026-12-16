@@ -1,8 +1,10 @@
 /**
  * lib/intake-run.ts — the Prepare for Foundry page's working steps on one
  * homebrew file (docs/intake/PIPELINE.md, RUNBOOK.md): read the brew the
- * way an export does, plan a run (write the call files), check the replies
- * that came back, apply the staged decisions, and count what Export to
+ * way an export does, plan a run (write the call files, and the
+ * deterministic fixes' call, answered at once), check the replies that came
+ * back, apply the staged decisions, "apply to file" (accepted native fields
+ * into the brew, after a look at the changes), and count what Export to
  * Foundry should warn about.
  *
  * The logic is the engine's (engine/intake/steps.ts, review.ts); this file
@@ -19,9 +21,13 @@ import {
   getPreviewSiteFiles,
   getSchemaMap,
   readHomebrewFile,
+  readHomebrewText,
   saveIntakeCheck,
+  saveIntakeFixes,
   saveIntakePlan,
+  retireIntakeCalls,
   applyIntakeDecisions,
+  writeIntakeIntoFile,
 } from '#lib/api/index.ts';
 import { createSchemaValidator } from '#lib/engine/audit/schema-validate.ts';
 import {
@@ -29,13 +35,21 @@ import {
   brewStatus,
   buildReview,
   checkStep,
+  DEFAULT_CALL_TOKENS,
+  FIX_KIND,
+  fixStep,
   markReplied,
+  planFileWrite,
   overlayExport,
   planStep,
   prepareIntake,
+  staleCalls,
+  withoutCalls,
   reportText,
   type Applied,
   type ExportLike,
+  type FileWritePlan,
+  type FixStep,
   type IntakeCallMeta,
   type IntakeContext,
   type IntakeFiles,
@@ -67,6 +81,17 @@ export interface IntakeIo {
   savePlan: (file: string, calls: { meta: IntakeCallMeta; prompt: string }[], state: IntakeState) => Promise<void>;
   saveCheck: (file: string, results: IntakeResultFile[], state: IntakeState, report: string) => Promise<void>;
   apply: (file: string, overlay: Applied['overlay'], state: IntakeState) => Promise<{ backup: string }>;
+  /** The brew's text exactly as on disk ("apply to file"). */
+  readText?: (file: string) => Promise<string>;
+  /** Move calls a re-plan left behind out of `calls/`. */
+  retire?: (file: string, ids: string[]) => Promise<void>;
+  /** Deterministic fixes' call files and the state. */
+  saveFixes?: (file: string, fix: Omit<FixStep, 'state'>, state: IntakeState) => Promise<void>;
+  /** "Apply to file": the brew's new text, overlay and state, after a backup. */
+  writeToFile?: (
+    file: string,
+    write: { expected: string; text: string; overlay: Applied['overlay']; state: IntakeState },
+  ) => Promise<{ backup: string; path: string }>;
 }
 
 /** The site files `brew` needs, through the preview's cached reads (as lib/foundry-export.ts). */
@@ -101,6 +126,10 @@ export const apiIntakeIo: IntakeIo = {
   savePlan: (file, calls, state) => saveIntakePlan(file, calls, state),
   saveCheck: (file, results, state, report) => saveIntakeCheck(file, results, state, report),
   apply: (file, overlay, state) => applyIntakeDecisions(file, overlay, state),
+  readText: (file) => readHomebrewText(file),
+  saveFixes: (file, fix, state) => saveIntakeFixes(file, fix, state),
+  retire: (file, ids) => retireIntakeCalls(file, ids),
+  writeToFile: (file, write) => writeIntakeIntoFile(file, write),
 };
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -125,23 +154,57 @@ export interface PlanOutcome {
   written: number;
   reused: number;
   gated: number;
+  /** Deterministic fixes proposed (no model; to review at once). */
+  fixes: number;
+  /** Unanswered calls of an earlier split, set aside. */
+  retired: number;
+  /** The call size the plan used (tokens of records per call). */
+  callTokens: number;
 }
 
 /** Plan a run: gate the records, write each call's prompt, mark them sent. `all`: check every record ("check everything"). */
 export async function planIntakeRun(
   file: string,
-  opts: { all?: boolean; ctx?: IntakeContext; io?: IntakeIo } = {},
+  opts: { all?: boolean; ctx?: IntakeContext; io?: IntakeIo; callTokens?: number } = {},
 ): Promise<PlanOutcome> {
   const io = opts.io ?? apiIntakeIo;
   const files = await io.files(file);
   const ctx = opts.ctx ?? (await readIntakeContext(file, io));
-  const step = planStep(ctx, files.state, {
+  // The call size: given now (kept as the book's from here on), the book's, the app's, the default.
+  const start = opts.callTokens ? { ...files.state, callTokens: opts.callTokens } : files.state;
+  const callTokens = start.callTokens ?? files.appCallTokens ?? DEFAULT_CALL_TOKENS;
+  const step = planStep(ctx, start, {
     now: nowIso(),
     existing: new Map(files.calls.map((c) => [c.id, c.createdAt])),
     all: opts.all,
+    callTokens,
+    answered: new Set(files.replied),
   });
-  await io.savePlan(file, step.calls, step.state);
-  return { calls: step.calls.length, written: step.written, reused: step.reused, gated: step.gated };
+  // Unanswered calls of an earlier split: out of the state, their files set aside.
+  const stale = staleCalls(files.calls, step.state, files.replied);
+  const planned = withoutCalls(step.state, stale);
+  await io.savePlan(file, step.calls, planned);
+  if (stale.length) await io.retire?.(file, stale);
+  // Deterministic fixes ride the same run: one call per kind, answered and checked at once.
+  const fixes = io.saveFixes
+    ? fixStep(ctx.brew, planned, {
+        now: nowIso(),
+        existing: new Map(files.calls.map((c) => [c.id, c.createdAt])),
+      })
+    : [];
+  for (const fix of fixes) {
+    const { state, ...callFiles } = fix;
+    await io.saveFixes!(file, callFiles, state);
+  }
+  return {
+    calls: step.calls.length,
+    written: step.written,
+    reused: step.reused,
+    gated: step.gated,
+    fixes: fixes.reduce((n, f) => n + f.meta.records.length, 0),
+    retired: stale.length,
+    callTokens,
+  };
 }
 
 export interface CheckOutcome {
@@ -173,6 +236,8 @@ export async function checkIntakeReplies(
   const replied = new Set(files.replied);
   const todo = files.calls.filter(
     (c) =>
+      // A fix call's reply is the manager's own, checked when it was made.
+      c.kind !== FIX_KIND &&
       replied.has(c.id) &&
       (opts.call
         ? c.id === opts.call
@@ -232,6 +297,58 @@ export async function applyIntakeStaged(
   if (!counts.accepted && !counts.rejected && !counts.redo) return { ...counts, backup: null };
   const { backup } = await io.apply(file, overlay, state);
   return { ...counts, backup };
+}
+
+export interface ToFilePreview {
+  plan: FileWritePlan;
+  /** The brew's text the plan was made from: the write is refused if the file isn't this any more. */
+  expected: string;
+  /** Whether the schema check ran (it needs the brew schema). */
+  schema: boolean;
+}
+
+/**
+ * "Apply to file", first step: what writing the accepted native fields into
+ * the brew would change (engine/intake/apply-file.ts), schema-checked.
+ * Nothing is written.
+ */
+export async function previewApplyToFile(
+  file: string,
+  opts: { ids?: string[]; io?: IntakeIo } = {},
+): Promise<ToFilePreview> {
+  const io = opts.io ?? apiIntakeIo;
+  if (!io.readText) throw new Error("This copy of the app can't write into the file.");
+  const [files, expected] = await Promise.all([io.files(file), io.readText(file)]);
+  const validate = (await io.validator?.().catch(() => null)) ?? null;
+  const plan = planFileWrite(expected, files.overlay, files.state, {
+    at: nowIso(),
+    ...(validate ? { validate } : {}),
+    ...(opts.ids ? { ids: opts.ids } : {}),
+  });
+  return { plan, expected, schema: !!validate };
+}
+
+/**
+ * "Apply to file", second step: write what the preview showed (after a
+ * backup of the file, overlay and state), or, when the file already has
+ * every edit, only mark them written in the overlay.
+ */
+export async function applyToFile(
+  file: string,
+  preview: ToFilePreview,
+  io: IntakeIo = apiIntakeIo,
+): Promise<{ written: number; marked: number; backup: string | null; path: string | null }> {
+  const { plan, expected } = preview;
+  if (plan.changed) {
+    if (!io.writeToFile) throw new Error("This copy of the app can't write into the file.");
+    const out = await io.writeToFile(file, { expected, text: plan.text, overlay: plan.overlay, state: plan.state });
+    return { written: plan.records.length, marked: plan.marked, ...out };
+  }
+  if (plan.marked) {
+    const { backup } = await io.apply(file, plan.overlay, plan.state);
+    return { written: 0, marked: plan.marked, backup, path: null };
+  }
+  return { written: 0, marked: 0, backup: null, path: null };
 }
 
 /** The brew against the run: records, what the gate picks, what's still open or out of date. */

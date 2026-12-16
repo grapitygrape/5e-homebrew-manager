@@ -74,6 +74,7 @@
     "@tauri-apps/api": "^2.5.0",
     "ajv": "^8.20.0",
     "codemirror": "^6.0.2",
-    "marked": "^18.0.5"
+    "marked": "^18.0.5",
+    "pdfjs-dist": "~6.2.108"
   }
 }

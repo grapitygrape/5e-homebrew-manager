@@ -14,13 +14,17 @@
  *
  * WHAT LINKS WHERE
  *   - `{@book}`, `{@adventure}`, `{@area}` to the file's own books: the
- *     page, and the heading's anchor when the target is a heading
- *     (journal-layout.ts).
+ *     page, and the heading's anchor when the target is a heading; a
+ *     chapter or section with no pages, its entry (journal-layout.ts).
  *   - `{@table}` (a roll table: one with no dice column isn't written),
  *     `{@deck}`, `{@variantrule}`, `{@condition}`,
  *     `{@disease}`, `{@status}` to the file's own records, in the export's
  *     compendia (`ctx.packs`, else `world.unlinked`, noted). Conditions
  *     the file doesn't define stay dnd5e's `&Reference`.
+ *   - `{@card}` to its page in the Cards compendium (`ctx.packs.card`),
+ *     when a deck the export writes holds it: the file's, or one a card
+ *     tag brings from a dependency or the site (`decksToWrite`); the deck
+ *     its set names, else the first that holds it (deck.ts).
  *   - `{@spell}`, `{@item}`, `{@creature}`, `{@feat}`, `{@background}`,
  *     `{@race}`, `{@optfeature}`, `{@class}` and `{@subclass}` to the
  *     file's own record, in the export's compendium for its type
@@ -29,8 +33,8 @@
  *   - Otherwise to the world's compendia (`world.compendium`), when they
  *     have it: spells, gear, species, backgrounds and classes by name and
  *     item type; a creature only when the world reports its Actor
- *     compendia too (type "npc"); the bridge reports only Items today, so
- *     a creature the file lacks stays text. Feats and optional features
+ *     compendia too (type "npc", reported by bridge 1.16 and later); with
+ *     an older bridge a creature the file lacks stays text. Feats and optional features
  *     share dnd5e's "feat" type with class features and monster features,
  *     so they link only to the file's own. Anything else stays text.
  *   - A record only in a dependency isn't in this export's compendia: it
@@ -57,6 +61,14 @@ import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import { backgroundId } from './background.ts';
 import { classId, subclassId } from './class.ts';
 import { creatureId } from './creature.ts';
+import { cardKey } from '../../deck/resolve.ts';
+import {
+  CARD_PACK_KEY,
+  cardPageId,
+  cardsAt,
+  deckEntryId,
+  decksToWrite,
+} from './deck.ts';
 import { featId } from './feat.ts';
 import { itemExported, itemId } from './item.ts';
 import { isGenericVariant, variantId } from './magic-variant.ts';
@@ -106,9 +118,12 @@ export const rulePageId = (
   name: string,
 ): string => stableId(`${kind}:${lower(source)}:${lower(name)}`);
 
-/** A journal page's UUID. */
-export const pageUuid = (pack: string | undefined, at: Landing): string =>
-  `${compendiumUuid(pack, at.entryId, 'JournalEntry')}.JournalEntryPage.${at.pageId}${at.anchor ? `#${at.anchor}` : ''}`;
+/** A journal page's UUID; the entry's when the landing has no page. */
+export const pageUuid = (pack: string | undefined, at: Landing): string => {
+  const entry = compendiumUuid(pack, at.entryId, 'JournalEntry');
+  if (!at.pageId) return entry;
+  return `${entry}.JournalEntryPage.${at.pageId}${at.anchor ? `#${at.anchor}` : ''}`;
+};
 
 /** The file's books and adventures, planned once. */
 const PLANS = new WeakMap<object, BookPlan[]>();
@@ -318,6 +333,22 @@ export function fileLinks(
   };
   const has = (prop: string, name: string, source: string) =>
     ctx.hasRecord?.(prop, name, source) ?? false;
+  // Each card the decks the export writes hold, at its page.
+  let cards: Map<string, Entity> | undefined;
+  const cardAt = (name: string, set: string, source: string) => {
+    cards ??= cardsAt(
+      decksToWrite(brew, files)
+        .map((d) => d.deck)
+        .filter((d) => !d._copy),
+    );
+    const deck = cards.get(cardKey(name, set, source));
+    if (!deck) return undefined;
+    const entryId = deckEntryId(str(deck.source), str(deck.name));
+    const card = (deck.cards as Entity[]).find(
+      (c) => cardKey(c.name, c.set, c.source) === cardKey(name, set, source),
+    )!;
+    return { entryId, pageId: cardPageId(entryId, card) };
+  };
   return {
     unlinked,
     resolve(tag, inner) {
@@ -390,6 +421,10 @@ export function fileLinks(
                 text,
               }
             : null;
+        case 'card': {
+          const at = cardAt(name, parts[1] || 'none', src);
+          return at ? { uuid: pageUuid(pack(CARD_PACK_KEY), at), text } : null;
+        }
         case 'variantrule':
         case 'condition':
         case 'disease':

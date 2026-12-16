@@ -1,0 +1,373 @@
+{
+  "version": 1,
+  "addedLater": {
+    "readers": "must ignore this"
+  },
+  "records": [
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "race",
+        "name": "GLIMMERKIN",
+        "source": "fixfolio"
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "darkvision",
+          "value": 60,
+          "quote": "q"
+        },
+        {
+          "field": "resist",
+          "value": [
+            "fire"
+          ],
+          "quote": "q"
+        }
+      ],
+      "side": {
+        "array": "foundryRace",
+        "entry": {
+          "name": "Glimmerkin",
+          "source": "FixFolio",
+          "activities": []
+        }
+      },
+      "removeSide": true,
+      "someNewOptionalField": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "classFeature",
+        "name": "Steady Flame",
+        "source": "FixFolio",
+        "className": "Lamplighter",
+        "classSource": "FixFolio",
+        "level": 3
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "resist",
+          "value": [
+            "cold"
+          ],
+          "quote": "q"
+        }
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "class",
+        "name": "Lamplighter",
+        "source": "FixFolio"
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "multiclassing.proficienciesGained",
+          "value": {
+            "armor": [
+              "light"
+            ]
+          },
+          "quote": "q"
+        }
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "background",
+        "name": "Wick Trimmer",
+        "source": "FixFolio"
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "skillProficiencies",
+          "value": [
+            {
+              "stealth": true
+            }
+          ],
+          "quote": "q"
+        }
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "item",
+        "name": "Lantern of Embers",
+        "source": "FixFolio"
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "value",
+          "value": 1234,
+          "quote": "q"
+        }
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "trait",
+        "name": "Flutter",
+        "source": "FixFolio",
+        "monsterName": "Ash Moth",
+        "monsterSource": "FixFolio"
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "bogus",
+          "value": 1,
+          "quote": "q"
+        }
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "race",
+        "name": "Vanished Folk",
+        "source": "FixFolio"
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "darkvision",
+          "value": 120,
+          "quote": "q"
+        }
+      ]
+    },
+    {
+      "key": {
+        "prop": "race"
+      },
+      "native": [
+        {
+          "field": "darkvision",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "race",
+        "name": "Glimmerkin",
+        "source": ""
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "speed",
+          "value": {
+            "walk": 30,
+            "climb": 30
+          },
+          "quote": "q"
+        }
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "background",
+        "name": "wick trimmer",
+        "source": "FIXFOLIO"
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "skillProficiencies",
+          "value": [
+            {
+              "insight": true
+            }
+          ],
+          "quote": "q"
+        },
+        {
+          "field": "toolProficiencies",
+          "value": [
+            {
+              "tinker's tools": true
+            }
+          ],
+          "quote": "q"
+        }
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "classFeature",
+        "name": "Steady Flame",
+        "source": "FixFolio",
+        "className": "Lamplighter",
+        "classSource": "FixFolio",
+        "level": 7,
+        "fix": "roll-header"
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "entries.1.colLabels.0",
+          "value": "d6",
+          "quote": "q",
+          "from": "Roll (d6)"
+        },
+        {
+          "field": "entries.2.colLabels.0",
+          "value": "d8",
+          "quote": "q",
+          "from": "Roll (d10)"
+        }
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "classFeature",
+        "name": "Steady Flame",
+        "source": "FixFolio",
+        "className": "Lamplighter",
+        "classSource": "FixFolio",
+        "level": 7
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "resist",
+          "value": [
+            "poison"
+          ],
+          "quote": "q",
+          "written": "2026-12-15T01:00:00.000Z"
+        },
+        {
+          "field": "immune",
+          "value": [
+            "fire"
+          ],
+          "quote": "q",
+          "from": null
+        }
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "adventureData",
+        "name": "ffa",
+        "source": "FixFolio",
+        "fix": "roll-header"
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "data.0.entries.0.colLabels.0",
+          "value": "d4",
+          "quote": "q",
+          "from": "Roll (d4)"
+        }
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "bookData",
+        "name": "FFB",
+        "source": "FixFolio",
+        "fix": "roll-header"
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "native": [
+        {
+          "field": "data.0.colLabels.0",
+          "value": "d4",
+          "quote": "q",
+          "from": "Roll (d4)"
+        }
+      ]
+    },
+    {
+      "id": "ignored-on-read",
+      "key": {
+        "prop": "race",
+        "name": "Glimmerkin",
+        "source": "OtherFolio"
+      },
+      "hash": "h0",
+      "call": "fixture-1",
+      "dnd5e": "5.0.0",
+      "acceptedAt": "2026-12-15T00:00:00.000Z",
+      "why": "fixture",
+      "removeSide": true
+    }
+  ]
+}

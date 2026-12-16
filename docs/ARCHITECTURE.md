@@ -111,6 +111,10 @@ thin wrappers over it.
   rebuilding `sw.js`, checking upstream script symbols, and mirroring/publishing.
 - **`item_prices.rs`** — applies item price overrides to served/deployed JSON
   (kept in sync with `src/lib/engine/item-prices.ts` via shared fixtures).
+- **`intake_overlay.rs`** — at Publish (and as the `:5050` preview serves brews), sets each deployed brew's accepted
+  LLM intake fields (`{data}/content/intake/<brew>/overlay.json`, native
+  5etools fields only) after its prices, as single-file deploy does (kept in
+  sync with `src/lib/engine/intake/overlay.ts` via `fixtures/intake-overlay`).
 - **`server.rs` & `site_browser.rs`** — embedded Axum servers for preview
   (`:5050`), live site (`:8080`), and the in-page GM toolbar bridge.
 - **`foundry.rs`** — embedded Foundry bridge Axum server (`:5051`) and bridge

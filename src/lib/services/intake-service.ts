@@ -7,14 +7,23 @@
  *   state.json            run state (engine/intake/state.ts)
  *   overlay.json          accepted results (engine/intake/overlay.ts): applied
  *                         to a copy of the brew at Foundry export and, for
- *                         native fields, at deploy. Never written into the
- *                         brew file, which is the creator's copy.
+ *                         native fields, at deploy. Not written into the
+ *                         brew file, the creator's copy, unless they choose
+ *                         "apply to file" (`writeIntakeToFile`).
  *   calls/<id>.md         a call's prompt, for the agent and copy-paste
  *   calls/<id>.json       what the call asked about (records, hashes, kind)
  *   replies/<id>.json     the reply, as it came back (written before any check)
  *   results/<id>.json     the reply, checked: per record verdict, errors,
  *                         the side data and native edits, before/after lines
  *   backups/<time>-*.json overlay and state before each accept or undo
+ *   backups/<time>-to-file/  the brew file, overlay and state before an
+ *                         "apply to file" wrote accepted native fields into
+ *                         the brew (the one write into the creator's file,
+ *                         their choice; its backup stays here, never in the
+ *                         homebrew folder; written.json: the file's path and
+ *                         the hash of what was written. "Undo" restores the
+ *                         overlay and state from it, and the file only if it
+ *                         is still what the write left)
  *   report.md             the last check's summary
  *
  * Every write is write-to-temp then rename, as `writeText` isn't atomic in
@@ -25,6 +34,11 @@ import { fs, path } from '#lib/fs/index.ts';
 import {
   callFileText,
   emptyIntakeState,
+  fileUndo,
+  latestUndo,
+  TO_FILE_SUFFIX,
+  writtenHash,
+  type WrittenRecord,
   emptyOverlay,
   intakeOverlayText,
   intakeStateText,
@@ -131,29 +145,120 @@ export async function saveDecision(
   return { backup };
 }
 
-/** Restore the overlay and state from the newest backup; the backup is set aside. */
-export async function undoLastDecision(brewFile: string): Promise<{ restored: string | null }> {
+/** What "Undo last apply" did to the homebrew file, when the last apply was a write into it. */
+export interface FileUndone {
+  /** The file was put back as it was before the write. */
+  restored: boolean;
+  /** It was edited since the write (or is gone), so it was left alone. */
+  edited: boolean;
+  path: string;
+  /** The write's backup of the file. */
+  backup: string;
+}
+
+/**
+ * Restore the newest backup; the backup is set aside, so the next undo goes
+ * one further back. After an accept or reject: the overlay and state. After
+ * a write into the homebrew file (2026-12-15): the overlay and state,
+ * and the file too, but only if it is still what the write left
+ * (`written.json`'s hash); otherwise it is left alone and `file.edited` says
+ * so, with the backup's path.
+ */
+export async function undoLastDecision(
+  brewFile: string,
+): Promise<{ restored: string | null; file?: FileUndone }> {
   const dir = path.join(intakeDir(brewFile), 'backups');
-  let names: string[] = [];
+  let last: ReturnType<typeof latestUndo>;
   try {
-    names = (await fs().readDir(dir)).filter((e) => e.isFile).map((e) => e.name);
+    last = latestUndo(await fs().readDir(dir));
   } catch {
     return { restored: null };
   }
-  const stamps = [...new Set(names.filter((n) => n.endsWith('-overlay.json')).map((n) => n.slice(0, -'-overlay.json'.length)))].sort();
-  const last = stamps.at(-1);
   if (!last) return { restored: null };
-  const overlay = await readOr(path.join(dir, `${last}-overlay.json`));
-  const state = await readOr(path.join(dir, `${last}-state.json`));
   const root = intakeDir(brewFile);
+  if (last.kind === 'decision') {
+    const overlay = await readOr(path.join(dir, `${last.stamp}-overlay.json`));
+    const state = await readOr(path.join(dir, `${last.stamp}-state.json`));
+    if (overlay != null) await writeAtomic(path.join(root, 'overlay.json'), overlay);
+    if (state != null) await writeAtomic(path.join(root, 'state.json'), state);
+    for (const kind of ['overlay', 'state'])
+      await fs()
+        .rename(path.join(dir, `${last.stamp}-${kind}.json`), path.join(dir, `${last.stamp}-${kind}.undone`))
+        .catch(() => undefined);
+    return { restored: last.stamp };
+  }
+  const folder = path.join(dir, last.name);
+  const overlay = await readOr(path.join(folder, 'overlay.json'));
+  const state = await readOr(path.join(folder, 'state.json'));
+  let file: FileUndone | undefined;
+  const record = await readOr(path.join(folder, 'written.json'));
+  if (record != null) {
+    const written = JSON.parse(record) as WrittenRecord;
+    const backup = path.join(folder, path.basename(written.path));
+    // Read whole (a BOM kept): the hash is of the text as written.
+    const before = await fs().readText(backup).catch(() => null);
+    const current = await fs().readText(written.path).catch(() => null);
+    const can = fileUndo(current, written);
+    if (can === 'restore' && before != null) {
+      await writeAtomic(written.path, before);
+      file = { restored: true, edited: false, path: written.path, backup };
+    } else file = { restored: false, edited: true, path: written.path, backup };
+  }
   if (overlay != null) await writeAtomic(path.join(root, 'overlay.json'), overlay);
   if (state != null) await writeAtomic(path.join(root, 'state.json'), state);
-  // Set aside, so the next undo goes one further back.
-  for (const kind of ['overlay', 'state'])
-    await fs()
-      .rename(path.join(dir, `${last}-${kind}.json`), path.join(dir, `${last}-${kind}.undone`))
-      .catch(() => undefined);
-  return { restored: last };
+  // Set aside; the file's copy stays in it, at the path undo reports.
+  const moved = await fs()
+    .rename(folder, `${folder}.undone`)
+    .then(() => true)
+    .catch(() => false);
+  if (file && moved) file.backup = path.join(`${folder}.undone`, path.basename(file.backup));
+  return { restored: last.stamp, ...(file ? { file } : {}) };
+}
+
+// ---- call size ----------------------------------------------------------------
+
+/** The app's intake settings, `content/intake/settings.json`: the call size for every book. */
+export interface IntakeSettings {
+  /** Tokens of records per call (engine/intake/plan.ts `callSizeOptions`). */
+  callTokens?: number;
+}
+
+export async function loadIntakeSettings(): Promise<IntakeSettings> {
+  const text = await readOr(path.join(intakeRoot(), 'settings.json'));
+  if (text == null) return {};
+  try {
+    const raw = JSON.parse(text) as IntakeSettings;
+    return typeof raw.callTokens === 'number' && raw.callTokens > 0 ? { callTokens: raw.callTokens } : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function saveIntakeSettings(settings: IntakeSettings): Promise<void> {
+  const out: IntakeSettings = settings.callTokens && settings.callTokens > 0 ? { callTokens: Math.round(settings.callTokens) } : {};
+  await writeAtomic(path.join(intakeRoot(), 'settings.json'), `${JSON.stringify(out, null, 2)}\n`);
+}
+
+/** This book's call size (kept in its state), or null to use the app's. */
+export async function setIntakeCallTokens(brewFile: string, callTokens: number | null): Promise<void> {
+  const { state } = await loadIntakeState(brewFile);
+  const { callTokens: _old, ...rest } = state;
+  await saveIntakeState(brewFile, callTokens && callTokens > 0 ? { ...rest, callTokens: Math.round(callTokens) } : rest);
+}
+
+/**
+ * Calls a re-plan left behind (engine/intake/steps.ts `staleCalls`): their
+ * files move to `calls/superseded/`, so they no longer list as requests.
+ */
+export async function retireCalls(brewFile: string, ids: readonly string[]): Promise<void> {
+  const dir = path.join(intakeDir(brewFile), 'calls');
+  if (!ids.length) return;
+  await fs().mkdir(path.join(dir, 'superseded'));
+  for (const id of ids)
+    for (const ext of ['.md', '.json'])
+      await fs()
+        .rename(path.join(dir, `${safeId(id)}${ext}`), path.join(dir, 'superseded', `${safeId(id)}${ext}`))
+        .catch(() => undefined);
 }
 
 // ---- calls, replies, results --------------------------------------------------------
@@ -257,9 +362,7 @@ async function idsIn(brewFile: string, folder: string): Promise<string[]> {
 /** Whether "undo" has a backup to restore. */
 export async function canUndoDecision(brewFile: string): Promise<boolean> {
   try {
-    return (await fs().readDir(path.join(intakeDir(brewFile), 'backups'))).some(
-      (e) => e.isFile && e.name.endsWith('-overlay.json'),
-    );
+    return latestUndo(await fs().readDir(path.join(intakeDir(brewFile), 'backups'))) != null;
   } catch {
     return false;
   }
@@ -276,6 +379,7 @@ export async function loadIntakeFiles(brewFile: string): Promise<IntakeFiles> {
       loadIntakeOverlay(brewFile),
       canUndoDecision(brewFile),
     ]);
+  const settings = await loadIntakeSettings();
   const dir = path.join(intakeDir(brewFile), 'results');
   const texts = await fs().readManyText(resultIds.map((id) => path.join(dir, `${id}.json`)));
   const results: Record<string, IntakeResultFile> = {};
@@ -295,6 +399,7 @@ export async function loadIntakeFiles(brewFile: string): Promise<IntakeFiles> {
     replied,
     overlay,
     canUndo,
+    ...(settings.callTokens ? { appCallTokens: settings.callTokens } : {}),
     dataRoot: configProvider().root(),
     dir: intakeDir(brewFile),
   };
@@ -319,6 +424,60 @@ export async function writeIntakePlan(
   for (const { meta, prompt } of calls)
     await writeCall(brewFile, meta, callFileText(meta, prompt, replyPath(brewFile, meta.id)));
   await saveIntakeState(brewFile, state);
+}
+
+/**
+ * Deterministic fixes (engine/intake/fixes.ts `fixStep`): their call's
+ * files, its reply and checked result, written at once, and the state.
+ */
+export async function writeIntakeFixes(
+  brewFile: string,
+  fix: { meta: IntakeCallFile; callText: string; reply: string; result: IntakeResultFile },
+  state: IntakeState,
+): Promise<void> {
+  const id = safeId(fix.meta.id);
+  await writeCall(brewFile, fix.meta, fix.callText);
+  await writeReply(brewFile, id, fix.reply);
+  await writeResult(brewFile, id, fix.result);
+  await saveIntakeState(brewFile, state);
+}
+
+/**
+ * "Apply to file": write accepted native fields into the brew
+ * (engine/intake/apply-file.ts `planFileWrite` made `text`), with the
+ * overlay and state that mark them written. The brew is checked to be as
+ * it was when the plan was made (`expected`), then the brew, overlay and
+ * state are backed up to `backups/<time>-to-file/` in the app data, never
+ * beside the brew.
+ */
+export async function writeIntakeToFile(
+  brewFile: string,
+  brewPath: string,
+  write: { expected: string; text: string; overlay: IntakeOverlay; state: IntakeState },
+  now: Date = new Date(),
+): Promise<{ backup: string; path: string }> {
+  let current: string;
+  try {
+    current = await fs().readText(brewPath);
+  } catch {
+    throw new Error(`Homebrew file not found: ${brewFile}`);
+  }
+  if (current !== write.expected)
+    throw new Error('The file changed since this was worked out. Look at the changes again, then apply.');
+  const dir = intakeDir(brewFile);
+  const backup = path.join(dir, 'backups', `${stamp(now)}${TO_FILE_SUFFIX}`);
+  const prevOverlay = await readOr(path.join(dir, 'overlay.json'));
+  const prevState = await readOr(path.join(dir, 'state.json'));
+  await writeAtomic(path.join(backup, path.basename(brewPath)), current);
+  await writeAtomic(path.join(backup, 'overlay.json'), prevOverlay ?? intakeOverlayText(emptyOverlay()));
+  await writeAtomic(path.join(backup, 'state.json'), prevState ?? intakeStateText(emptyIntakeState()));
+  // What undo checks before putting the file back: is it still what this write left?
+  const written: WrittenRecord = { path: brewPath, hash: writtenHash(write.text), at: now.toISOString() };
+  await writeAtomic(path.join(backup, 'written.json'), `${JSON.stringify(written, null, 2)}\n`);
+  await writeAtomic(brewPath, write.text);
+  await writeAtomic(path.join(dir, 'overlay.json'), intakeOverlayText(write.overlay));
+  await writeAtomic(path.join(dir, 'state.json'), intakeStateText(write.state));
+  return { backup, path: brewPath };
 }
 
 /** Checked replies (results files), the state with them recorded, and the report. */

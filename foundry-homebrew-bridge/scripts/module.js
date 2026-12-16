@@ -19,6 +19,7 @@ import { warmReplacements } from './replace.js';
 import { registerBanner } from './banner.js';
 import { registerCharacterScan } from './character-scan.js';
 import { registerSpellPages } from './list-send.js';
+import { registerExportedSpellLists, watchExportedSpellLists } from './spell-lists.js';
 
 Hooks.once('init', () => {
   registerSettings();
@@ -32,6 +33,9 @@ Hooks.once('ready', async () => {
   registerBanner();
   // Every client, so players see the bridge's spell lists too.
   registerSpellPages();
+  // And the spell lists an export wrote into a compendium.
+  watchExportedSpellLists();
+  registerExportedSpellLists();
 
   // The name index is built from data that changes underneath us — a new
   // compendium import, an item edited in the world. These hooks fire for

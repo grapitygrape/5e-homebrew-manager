@@ -6,7 +6,8 @@
  * INTENT
  *   The brew file is the creator's copy; the intake's accepted work lives
  *   in the manager's app data (`content/intake/<brew>/overlay.json`,
- *   intake-service.ts) and is never written into the file. Each accepted
+ *   intake-service.ts), not in the file (only "apply to file" writes its
+ *   native half there, at the creator's choice). Each accepted
  *   record holds:
  *   - `side`: one side-data entry in the import tool's shape
  *     (`foundrySpell`…), put in front of the brew's own entries, so it is
@@ -15,7 +16,11 @@
  *     of the copy (review accepted that, one record at a time);
  *   - `native`: 5etools field values set on the record in the copy (the
  *     exporter turns proficiencies, resistances and the like into
- *     advancement; the site gets them too at deploy);
+ *     advancement; the site gets them too at deploy). "Apply to file"
+ *     (apply-file.ts) can write them into the brew itself, at the creator's
+ *     choice: each edit written gets `written` and is no longer applied; an
+ *     edit with `from` (a deterministic fix, fixes.ts) applies only while
+ *     the record still holds that value;
  *   - `options`, `scales`: kept for review and for exporter work to come;
  *     scales also ride in `side` as ScaleValue advancement.
  *
@@ -29,7 +34,7 @@ import { isObj, type Obj } from '../../util.ts';
 import { SIDE_ARRAY } from './families.ts';
 import { sideEntryKeys, withSideData } from './reading.ts';
 import type { CheckedRecord, NativeEdit } from './reply.ts';
-import { setPath } from './reply.ts';
+import { getPath, setPath } from './reply.ts';
 import { recordKeyId, valueHash, type IntakeRecordKey } from './state.ts';
 
 export const INTAKE_OVERLAY_VERSION = 1;
@@ -101,17 +106,36 @@ export function withoutRecords(overlay: IntakeOverlay, ids: string[]): IntakeOve
 
 /** What `decide` stores as `applied`: a hash of what the overlay holds for the record. */
 export const appliedHash = (r: OverlayRecord): string =>
-  valueHash({ side: r.side ?? null, native: r.native ?? null, removeSide: !!r.removeSide });
+  valueHash({
+    side: r.side ?? null,
+    // Writing a native edit into the file ("apply to file") isn't a new decision.
+    native: r.native?.map(({ written: _w, ...n }) => n) ?? null,
+    removeSide: !!r.removeSide,
+  });
+
+/**
+ * Whether the overlay still sets a native edit on `rec`: not once "apply to
+ * file" wrote it into the brew, and, for an edit that names the value it
+ * replaces (`from`), only while that value is still there.
+ */
+export function nativeApplies(rec: Obj, n: NativeEdit): boolean {
+  if (n.written) return false;
+  return n.from === undefined || valueHash(getPath(rec, n.field) ?? null) === valueHash(n.from);
+}
 
 // ---- applying ------------------------------------------------------------------
 
 const lower = (v: unknown) => String(v ?? '').toLowerCase();
 
+/** Brew arrays whose records are named by `id`, not `name` (an adventure's or book's text). */
+export const ID_NAMED = new Set(['adventureData', 'bookData']);
+
 /** Whether a brew record (or side-data entry) is the one `key` names. */
 function sameRecord(key: IntakeRecordKey, rec: Obj): boolean {
   const keys = sideEntryKeys(key);
+  const named = ID_NAMED.has(key.prop) && rec.name === undefined ? { ...rec, name: rec.id } : rec;
   return Object.entries(keys).every(([k, v]) =>
-    typeof v === 'number' ? Number(rec[k]) === v : lower(rec[k]) === lower(v),
+    typeof v === 'number' ? Number(named[k]) === v : lower(named[k]) === lower(v),
   );
 }
 
@@ -164,8 +188,11 @@ export function applyIntakeOverlay(
       continue;
     }
     if (doNative && rec && r.native?.length) {
-      for (const n of r.native) setPath(rec, n.field, structuredClone(n.value));
-      report.native += r.native.length;
+      for (const n of r.native) {
+        if (!nativeApplies(rec, n)) continue;
+        setPath(rec, n.field, structuredClone(n.value));
+        report.native++;
+      }
     }
     if (doSide && r.removeSide) {
       if (rec)

@@ -9,12 +9,17 @@
  *   - `catalogRows`: one slice of one of them, as rows (lib/catalog.js).
  * A compendium's index is read once per `catalogPacks` and kept until the
  * next one, so the slices of a large compendium don't each fetch it again.
+ *
+ * Also what an export can link to (`linkTargets`, for `worldInfo`): the
+ * items and creatures in the world's compendia, and with `worldDocuments`
+ * the world's own items and actors too, each tagged with where it is.
  */
 
 import {
   CATALOG_DOCUMENTS,
   CATALOG_FIELDS,
   catalogRow,
+  linkEntries,
 } from './lib/catalog.js';
 
 /** The world's own directories the catalog lists, beside its compendiums. */
@@ -128,4 +133,66 @@ export async function catalogRows({ pack, offset = 0, limit = 1000 }) {
     rows: rows.slice(offset, offset + limit),
     total: rows.length,
   };
+}
+
+/** The index fields an export's links need, by document type. Each path
+ * stops at an object, as `CATALOG_FIELDS` explains. */
+const LINK_FIELDS = {
+  Item: ['system.source', 'system.level', 'system.type', 'system.container'],
+  Actor: ['system.source', 'system.details.type'],
+};
+
+/**
+ * What an export can link to, for `worldInfo`'s `compendium`: every item
+ * and creature in the world's Item and Actor compendia; with
+ * `worldDocuments`, also the items in the world's sidebar (origin "world")
+ * and its actors (origin "actor"). The exporter picks a compendium's first,
+ * then a world item's, then a world actor's (lib/catalog.js `linkEntries`).
+ * @param {{ worldDocuments?: boolean }} [options]
+ */
+export async function linkTargets({ worldDocuments = false } = {}) {
+  const sources = [];
+  for (const pack of game.packs) {
+    const fields = LINK_FIELDS[pack.documentName];
+    if (!fields) continue;
+    try {
+      const index = await pack.getIndex({ fields });
+      sources.push({
+        collection: pack.collection,
+        packageType: pack.metadata.packageType,
+        documentName: pack.documentName,
+        origin: 'compendium',
+        entries: [...index.values()],
+      });
+    } catch {
+      // A compendium that won't index is left out.
+    }
+  }
+  if (worldDocuments) {
+    const data = (d) => ({
+      _id: d.id,
+      uuid: d.uuid,
+      name: d.name,
+      type: d.type,
+      system: d.system,
+      _stats: { compendiumSource: d._stats?.compendiumSource ?? null },
+    });
+    sources.push(
+      {
+        collection: 'world:Item',
+        packageType: 'world',
+        documentName: 'Item',
+        origin: 'world',
+        entries: (game.items?.contents ?? []).map(data),
+      },
+      {
+        collection: 'world:Actor',
+        packageType: 'world',
+        documentName: 'Actor',
+        origin: 'actor',
+        entries: (game.actors?.contents ?? []).map(data),
+      },
+    );
+  }
+  return linkEntries(sources);
 }

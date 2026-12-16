@@ -1,3 +1,7 @@
+# Unreleased
+
+- Export to Foundry: each book's compendia sit in a folder named for it, with short names ("Spells") in a fixed order, a colour per book and shaded spell levels; a parent folder and the colours are in Settings. A deck's cards always go with it, and site card art shows. Bridge 1.16.0.
+
 # v0.13.0
 
 - A content renderer now lets you preview content within the homebrew parser

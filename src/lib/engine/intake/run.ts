@@ -102,12 +102,13 @@ export function planIntake(
   ctx: IntakeContext,
   state: IntakeState,
   gated: Map<string, GateResult[]>,
-  opts: PlanOptions = {},
+  opts: PlanOptions & { answered?: ReadonlySet<string> } = {},
 ): PlannedCall[] {
   const all = [...gated.values()].flat();
   const plan = planRun(
     state,
     all.map((g) => ({ key: g.record.key, hash: g.record.hash })),
+    opts.answered,
   );
   const send = new Set(plan.send.map((g) => recordKeyId(g.key)));
   const redo = new Map<string, string>();
@@ -115,10 +116,11 @@ export function planIntake(
   const reasons = new Map(all.map((g) => [g.record.id, g.reasons]));
   const size = (id: string) =>
     estimateTokens(recordBundle(1, promptRecord(ctx, id, reasons.get(id) ?? [], redo.get(id)), ctx.reading));
+  const { answered: _a, ...limits } = opts;
   return planCalls(ctx.families, gated, send, size, {
     salt: `${TEMPLATE_VERSION}|dnd5e ${ctx.refs.dnd5e}`,
     redo,
-    ...opts,
+    ...limits,
   });
 }
 

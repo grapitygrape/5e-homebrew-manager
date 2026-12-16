@@ -5,14 +5,17 @@
 //! `src/lib/engine/__tests__/fixtures/item-prices`, so change them together.
 //! Prepare prices the checkout's official data; the site deploy prices the
 //! homebrew copies in each deploy folder, never the homebrew authoring folder.
-//! The local server prices both as it serves them (`serve_priced`), so the
+//! The local server prices both as it serves them (`serve_finished`), so the
 //! preview follows the price list without a Prepare and the files stay as they are.
 //! A brew entry that `_copy`s an item of the same name is priced by that item's
 //! rows too: content replacement swaps official items for such copies.
 //! With the file's `rarity` pricing on, a magic item with no price and no row
 //! is priced by its rarity (`hbmPrice.rarity`), as `priceDocument` does.
+//! Publish then sets each deployed brew's intake overlay fields
+//! (`intake_overlay.rs`), after the prices, as per-file deploy does.
 
 use crate::config::IGNORED_HOMEBREW;
+use crate::intake_overlay::IntakeOverlay;
 use crate::modules::{read_module_file, resolve_source, DeployModule, ModuleEntry, ModuleFile};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -326,6 +329,26 @@ fn price_text(text: &str, table: &PriceTable) -> Result<Option<(String, usize)>,
   Ok(Some((serde_json::to_string(&doc).map_err(|e| e.to_string())?, count)))
 }
 
+/// A deployed brew's text with prices and then its intake overlay's native
+/// fields applied (`pricedText` in homebrew-deploy.ts), with how many items
+/// were priced and fields set. None when nothing changed.
+pub(crate) fn finish_text(
+  text: &str,
+  table: Option<&PriceTable>,
+  overlay: Option<&IntakeOverlay>,
+) -> Result<Option<(String, usize, usize)>, String> {
+  let mut doc: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
+  if !doc.is_object() {
+    return Ok(None);
+  }
+  let priced = table.map_or(0, |t| price_document(&mut doc, t));
+  let native = overlay.map_or(0, |o| o.apply_native(&mut doc));
+  if priced + native == 0 {
+    return Ok(None);
+  }
+  Ok(Some((serde_json::to_string(&doc).map_err(|e| e.to_string())?, priced, native)))
+}
+
 /// Price one JSON file in place. A file with nothing to price isn't rewritten.
 pub(crate) fn price_file(path: &Path, table: &PriceTable) -> Result<usize, String> {
   let text = fs::read_to_string(path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
@@ -424,39 +447,69 @@ fn cached_table(list: &Path) -> Result<Arc<PriceTable>, String> {
 }
 
 /// For the local server: the site file at `rel` (a decoded path under `root`)
-/// with prices applied, when it's one the module prices and something in it
-/// matches. None means serve the file as it is.
-pub(crate) fn serve_priced(root: &Path, rel: &str, list: &Path, targets: &[String]) -> Option<String> {
-  if !is_served_priced(rel, targets) {
+/// with prices from `list` (when given), then a brew's intake overlay (when
+/// given) applied, as Publish applies them. None means serve the file as it is.
+/// The caller decides which files the price list covers (`is_served_priced`).
+pub(crate) fn serve_finished(
+  root: &Path,
+  rel: &str,
+  list: Option<&Path>,
+  overlay: Option<&IntakeOverlay>,
+) -> Option<String> {
+  // An unreadable price list leaves the prices out, not the overlay.
+  let table = list.and_then(|l| cached_table(l).ok());
+  if table.is_none() && overlay.is_none() {
     return None;
   }
-  let table = cached_table(list).ok()?;
   let text = fs::read_to_string(root.join(rel)).ok()?;
   // A brew that isn't valid JSON goes out unchanged; the site reports it.
-  price_text(&text, &table).ok().flatten().map(|(out, _)| out)
+  finish_text(&text, table.as_deref(), overlay).ok().flatten().map(|(out, _, _)| out)
 }
 
-/// Price every brew in a folder. Returns (files changed, items priced) and one
-/// message per file that couldn't be read, so one bad brew doesn't stop the rest.
-pub(crate) fn price_homebrew_dir(dir: &Path, table: &PriceTable) -> (usize, usize, Vec<String>) {
-  let (mut files, mut items, mut errors) = (0, 0, Vec::new());
-  let Ok(entries) = fs::read_dir(dir) else { return (0, 0, errors) };
+/// What `finish_homebrew_dir` changed.
+#[derive(Debug, Default)]
+pub(crate) struct HomebrewDirReport {
+  pub(crate) files: usize,
+  pub(crate) items: usize,
+  /// Intake overlay fields set.
+  pub(crate) native: usize,
+  pub(crate) errors: Vec<String>,
+}
+
+/// Finish every deployed brew in a folder: prices (when there's a table), then
+/// the brew's intake overlay from `{data_dir}/content/intake` (when given and
+/// saved). A file nothing changes isn't rewritten; one bad brew doesn't stop the rest.
+pub(crate) fn finish_homebrew_dir(dir: &Path, table: Option<&PriceTable>, data_dir: Option<&Path>) -> HomebrewDirReport {
+  let mut report = HomebrewDirReport::default();
+  let table = table.filter(|t| !t.is_empty());
+  let Ok(entries) = fs::read_dir(dir) else { return report };
   for entry in entries.flatten() {
     let path = entry.path();
     let name = entry.file_name().to_string_lossy().to_string();
     if !path.is_file() || !name.ends_with(".json") || IGNORED_HOMEBREW.contains(&name.as_str()) {
       continue;
     }
-    match price_file(&path, table) {
-      Ok(0) => {}
-      Ok(n) => {
-        files += 1;
-        items += n;
-      }
-      Err(e) => errors.push(e),
+    let overlay = data_dir.and_then(|d| IntakeOverlay::load_for(d, &name));
+    if table.is_none() && overlay.is_none() {
+      continue;
+    }
+    let result = fs::read_to_string(&path)
+      .map_err(|e| format!("Couldn't read {}: {e}", path.display()))
+      .and_then(|text| finish_text(&text, table, overlay.as_ref()).map_err(|e| format!("{} isn't valid JSON: {e}", path.display())));
+    match result {
+      Ok(None) => {}
+      Ok(Some((out, items, native))) => match fs::write(&path, out) {
+        Ok(()) => {
+          report.files += 1;
+          report.items += items;
+          report.native += native;
+        }
+        Err(e) => report.errors.push(format!("Couldn't write {}: {e}", path.display())),
+      },
+      Err(e) => report.errors.push(e),
     }
   }
-  (files, items, errors)
+  report
 }
 
 #[cfg(test)]
@@ -528,7 +581,7 @@ mod tests {
   }
 
   #[test]
-  fn serve_priced_prices_brews_and_targets_without_touching_the_files() {
+  fn serve_finished_prices_brews_and_targets_without_touching_the_files() {
     let root = temp_dir("item-prices-serve");
     let list = root.join("item-prices.json");
     fs::write(&list, PRICES).unwrap();
@@ -539,7 +592,7 @@ mod tests {
       fs::write(root.join(rel), &brew).unwrap();
     }
     let targets = vec!["data/items.json".to_string()];
-    let served = |rel: &str| serve_priced(&root, rel, &list, &targets);
+    let served = |rel: &str| is_served_priced(rel, &targets).then(|| serve_finished(&root, rel, Some(&list), None)).flatten();
 
     let priced: Value = serde_json::from_str(&served("homebrew/A; B.json").unwrap()).unwrap();
     assert_eq!(priced["item"][0]["value"], json!(5000));
@@ -566,13 +619,13 @@ mod tests {
   }
 
   #[test]
-  fn price_homebrew_dir_skips_bookkeeping_and_reports_bad_files() {
+  fn finish_homebrew_dir_skips_bookkeeping_and_reports_bad_files() {
     let dir = temp_dir("item-prices-dir");
     fs::write(dir.join("a.json"), json!({"item": [{"name": "Potion of Healing", "source": "X", "value": 1}]}).to_string()).unwrap();
     fs::write(dir.join("index.json"), json!({"item": [{"name": "Potion of Healing"}]}).to_string()).unwrap();
     fs::write(dir.join("bad.json"), "{nope").unwrap();
-    let (files, items, errors) = price_homebrew_dir(&dir, &table());
-    assert_eq!((files, items, errors.len()), (1, 1, 1));
+    let report = finish_homebrew_dir(&dir, Some(&table()), None);
+    assert_eq!((report.files, report.items, report.native, report.errors.len()), (1, 1, 0, 1));
     let a: Value = serde_json::from_str(&fs::read_to_string(dir.join("a.json")).unwrap()).unwrap();
     assert_eq!(a["item"][0]["value"], json!(5000));
     assert!(fs::read_to_string(dir.join("index.json")).unwrap().contains("Potion"));

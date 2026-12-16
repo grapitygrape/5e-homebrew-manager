@@ -84,6 +84,24 @@ the actor (1.13.0), keeping the export's id and quantity, and for a weapon
 the stat block's name, text and attack. The dialog's "Copy spells onto each
 creature" copies every spell instead. Copies of gear wait on the item writer.
 
+The list (bridge `catalog.js` `linkTargets`) also has the creatures in the
+world's Actor compendia (type `npc`, so a journal's `{@creature}` reaches one
+the file lacks), the classes, subclasses, backgrounds and species a journal's
+tags name, and each entry's dnd5e subtype (an item's `system.type.value`, so
+a `{@feat}` never lands on a class feature of the same name). The dialog's
+"Link to this world's own items and actors too" (`ExportRequest.worldTargets`,
+`worldInfo`'s `worldDocuments`) adds the world's sidebar items (`origin:
+"world"`) and actors (`origin: "actor"`). When several match, the exporter
+(`links.ts` `findInCompendium`) picks a compendium's first (the source of
+truth), then a world item's, then a world actor's (they may hold overrides
+and fall behind; one copied from a compendium, `copied`, before one made in
+the world), and only then by rules version and package.
+
+Spell lists (a class's or subclass's spells, as dnd5e `spells` pages in a
+"Spell Lists" compendium) only work once dnd5e has registered them: the
+bridge registers every export's pages on each client's `ready`
+(`spell-lists.js`), and again when an export writes them.
+
 ## Folders
 
 An export's compendia go in one Compendium sidebar folder, named after the
@@ -101,6 +119,30 @@ into a folder of their own stays there. `packWrite` makes a compendium's
 folders before its documents (the first batch carries them). With an older
 bridge, which doesn't answer `makesFolders`, the export makes no folders.
 Why, and what's left to decide: [`intake/COMPENDIUM-FOLDERS.md`](./intake/COMPENDIUM-FOLDERS.md).
+
+## Export as module
+
+For a creator publishing a book: "Export as a module" in the dialog puts
+the book's compendia in a Foundry module of its own, whose pack ids
+(`<module>.<pack>`) are the same in every world, so links survive being
+shared. Route (b) in [`intake/COMPENDIUM-FOLDERS.md`](./intake/COMPENDIUM-FOLDERS.md)
+(decision 8): the manager writes only `module.json`, Foundry makes the
+declared packs empty when the GM enables the module and reloads, and the
+bridge writes into them live.
+
+| Path | Role |
+| --- | --- |
+| `src/lib/engine/foundry/module-json.ts` | **Pure.** `buildModuleJson(brew, { keys, existing })`: id from the source's `json`, packs with short labels and the export's flags, `packFolders` in the bridge's `PACK_ORDER`, and what a second export keeps from the first. |
+| `src/lib/services/foundry-module-export.ts` | Writes `<Data>/modules/<id>/module.json` in the install the world runs in; refuses a folder holding another module. `POST /api/foundry/module` on the web. |
+| `src/lib/foundry-module-export.ts` | `runModuleExport`: module.json, then the ordinary export with each type's compendium named by its module pack id and opened with `modulePackOpen`. |
+| `foundry-homebrew-bridge/scripts/module-pack.js` | `modulePackOpen` (bridge 1.16.0, feature `modulePacks`): opens a module's pack by id, unlocks it, empties it with `clear`; until the module is enabled and loaded it says what to do (`lib/module-pack.js`). |
+
+The dialog asks for the module's id (on the first module export only, then
+locked) and version (each time, semver). The first export writes
+module.json and stops with the bridge's message (enable the module, reload,
+export again). Tests:
+`src/lib/engine/__tests__/foundry-module-export.test.ts`,
+`src/lib/state/foundry-module-export.test.ts`.
 
 ## Adding a type
 

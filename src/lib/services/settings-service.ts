@@ -187,6 +187,13 @@ export function settingsFromFields(
     foundryInstalls: foundryEnabled
       ? installsFromFields(fields)
       : current.foundryInstalls,
+    // Hidden with Foundry off, like the installs: keep what's saved.
+    foundryParentFolder: foundryEnabled
+      ? field('foundryParentFolder').trim()
+      : current.foundryParentFolder,
+    foundryFolderColors: foundryEnabled
+      ? fields.foundryFolderColors !== undefined
+      : current.foundryFolderColors,
     siteDeployFolders: asList(fields.siteDeployFolders),
     homebrewDeployFolders: asList(fields.homebrewDeployFolders),
     // The Shop view is retired, so its fields are no longer on the form; keep

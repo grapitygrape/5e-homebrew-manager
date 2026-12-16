@@ -56,9 +56,18 @@ export type ReviewFlag =
   | 'warnings';
 
 export interface NativeEdit {
+  /** A dotted path in the record (`skillProficiencies`, `entries.2.colLabels.0`). */
   field: string;
   value: unknown;
   quote: string;
+  /**
+   * The value the edit replaces, when it must still be there for the edit to
+   * apply (a deterministic fix inside `entries`, whose place moves when the
+   * creator edits the record). Unset: applies whatever is there.
+   */
+  from?: unknown;
+  /** When "apply to file" wrote it into the brew (ISO time); the overlay no longer applies it. */
+  written?: string;
 }
 
 export interface CheckedRecord {
@@ -337,13 +346,17 @@ function namedEntries(v: unknown, out: Set<string> = new Set()): Set<string> {
   return out;
 }
 
-const getPath = (o: Obj, path: string): unknown =>
-  path.split('.').reduce<unknown>((at, k) => (isObj(at) ? at[k] : undefined), o);
+/** A dotted path's value; a number segment indexes an array (`entries.2.colLabels.0`). */
+export const getPath = (o: Obj, path: string): unknown =>
+  path
+    .split('.')
+    .reduce<unknown>((at, k) => (isObj(at) || Array.isArray(at) ? (at as Obj)[k] : undefined), o);
+/** Set a dotted path's value, making objects on the way; arrays on the way are kept and indexed. */
 export const setPath = (o: Obj, path: string, v: unknown): void => {
   const parts = path.split('.');
   let at = o;
   for (const k of parts.slice(0, -1)) {
-    if (!isObj(at[k])) at[k] = {};
+    if (!isObj(at[k]) && !Array.isArray(at[k])) at[k] = {};
     at = at[k] as Obj;
   }
   at[parts[parts.length - 1]] = v;

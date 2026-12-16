@@ -1,0 +1,211 @@
+{
+  "_comment": "Fixture Folio.json deployed with prices.json and overlay.json: priced first, then the overlay's native fields (homebrew-deploy.ts pricedText). Run by intake-overlay-deploy.test.ts and crates/hm-core/src/intake_overlay.rs.",
+  "priced": 1,
+  "native": 11,
+  "doc": {
+    "_meta": {
+      "sources": [
+        {
+          "json": "FixFolio",
+          "abbreviation": "FF",
+          "full": "Fixture Folio"
+        }
+      ]
+    },
+    "race": [
+      {
+        "name": "Glimmerkin",
+        "source": "FixFolio",
+        "size": [
+          "S"
+        ],
+        "speed": {
+          "walk": 30,
+          "climb": 30
+        },
+        "foundrySystem": {
+          "note": "creator's own"
+        },
+        "darkvision": 60,
+        "resist": [
+          "fire"
+        ]
+      },
+      {
+        "name": "Glimmerkin",
+        "source": "OtherFolio",
+        "size": [
+          "M"
+        ],
+        "speed": 30
+      }
+    ],
+    "class": [
+      {
+        "name": "Lamplighter",
+        "source": "FixFolio",
+        "multiclassing": {
+          "proficienciesGained": {
+            "armor": [
+              "light"
+            ]
+          }
+        }
+      }
+    ],
+    "classFeature": [
+      {
+        "name": "Steady Flame",
+        "source": "FixFolio",
+        "className": "Lamplighter",
+        "classSource": "FixFolio",
+        "level": "3",
+        "entries": [
+          "Written with a string level."
+        ],
+        "resist": [
+          "cold"
+        ]
+      },
+      {
+        "name": "Steady Flame",
+        "source": "FixFolio",
+        "className": "Lamplighter",
+        "classSource": "FixFolio",
+        "level": 7,
+        "entries": [
+          "Another level.",
+          {
+            "type": "table",
+            "colLabels": [
+              "d6",
+              "Outcome"
+            ],
+            "rows": [
+              [
+                "1",
+                "Sparks."
+              ]
+            ]
+          },
+          {
+            "type": "table",
+            "colLabels": [
+              "Roll (d8)",
+              "Outcome"
+            ],
+            "rows": [
+              [
+                "1",
+                "Smoke."
+              ]
+            ]
+          }
+        ],
+        "immune": [
+          "fire"
+        ]
+      }
+    ],
+    "background": [
+      {
+        "name": "Wick Trimmer",
+        "source": "FixFolio",
+        "skillProficiencies": [
+          {
+            "insight": true
+          }
+        ],
+        "toolProficiencies": [
+          {
+            "tinker's tools": true
+          }
+        ]
+      }
+    ],
+    "item": [
+      {
+        "name": "Lantern of Embers",
+        "source": "FixFolio",
+        "rarity": "uncommon",
+        "value": 1234,
+        "hbmPrice": {
+          "max": 9000,
+          "original": 5000
+        }
+      }
+    ],
+    "monster": [
+      {
+        "name": "Ash Moth",
+        "source": "FixFolio",
+        "trait": [
+          {
+            "name": "Flutter",
+            "entries": [
+              "It flutters."
+            ]
+          }
+        ]
+      }
+    ],
+    "adventureData": [
+      {
+        "id": "FFA",
+        "source": "FixFolio",
+        "data": [
+          {
+            "type": "section",
+            "name": "The Wick Market",
+            "entries": [
+              {
+                "type": "table",
+                "colLabels": [
+                  "d4",
+                  "Stall"
+                ],
+                "rows": [
+                  [
+                    "1",
+                    "Candles."
+                  ]
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "bookData": [
+      {
+        "id": "FFB",
+        "name": "Folio Notes",
+        "source": "FixFolio",
+        "data": [
+          {
+            "type": "table",
+            "colLabels": [
+              "Roll (d4)",
+              "Note"
+            ],
+            "rows": [
+              [
+                "1",
+                "Ink."
+              ]
+            ]
+          }
+        ]
+      }
+    ],
+    "foundryRace": [
+      {
+        "name": "Glimmerkin",
+        "source": "FixFolio",
+        "system": {
+          "note": "creator's side data"
+        }
+      }
+    ]
+  }
+}

@@ -22,6 +22,13 @@
     type ExportOutcome,
     type ExportProgress,
   } from '#lib/foundry-export.ts';
+  import type { ExportRequest } from '#lib/foundry-export.ts';
+  import {
+    moduleFieldProblem,
+    moduleFields,
+    runModuleExport,
+    type ModuleExportOutcome,
+  } from '#lib/foundry-module-export.ts';
   import { errorText, formatNumber, plural } from '#lib/util.ts';
   import type { IntakeGaps } from '#lib/engine/intake/review.ts';
   import Button from '#lib/ui/Button.svelte';
@@ -44,6 +51,18 @@
   let clear = $state(false);
   /** Copy a creature's spells onto it instead of linking the world's. */
   let copies = $state(false);
+  /** Export into a Foundry module of the book's own ("Export as module"). */
+  let asModule = $state(false);
+  /** The module's id (editable until its module.json exists) and version. */
+  let modId = $state('');
+  let modVersion = $state('');
+  let modIdLocked = $state(false);
+  let modTarget = $state<string | null>(null);
+  let modLoadError = $state('');
+  /** The world origin the module fields were read for. */
+  let modLoadedFor = '';
+  /** Links may land on the world's own items and actors too. */
+  let worldTargets = $state(false);
   /** Chosen in the picker when more than one world is connected. */
   let clientId = $state('');
   let loadError = $state('');
@@ -59,16 +78,52 @@
       (clients.length === 1 ? clients[0] : undefined),
   );
   const tooOld = $derived(
-    !!client && !(client.features ?? []).includes(BRIDGE_FEATURES.packWrite),
+    !!client &&
+      !(client.features ?? []).includes(BRIDGE_FEATURES.packLayout),
+  );
+  /** The world's bridge opens module compendia (module 1.16.0). */
+  const modulePacks = $derived(
+    !!client && (client.features ?? []).includes(BRIDGE_FEATURES.modulePacks),
+  );
+  const moduleInfo = $derived(
+    outcome && 'module' in outcome
+      ? (outcome as ModuleExportOutcome).module
+      : null,
   );
   const supported = $derived(choices.filter((c) => c.supported));
   const unsupported = $derived(choices.filter((c) => !c.supported));
   const chosen = $derived(
     supported.filter((c) => picked[c.key] && labels[c.key]?.trim()),
   );
-  const canExport = $derived(
-    !!client && !tooOld && chosen.length > 0 && !running,
+  const modProblem = $derived(
+    asModule && modulePacks
+      ? modLoadError || moduleFieldProblem(modId, modVersion)
+      : '',
   );
+  const canExport = $derived(
+    !!client && !tooOld && chosen.length > 0 && !running && !modProblem,
+  );
+
+  // The module's id and version, read once "Export as a module" is ticked.
+  $effect(() => {
+    if (!asModule || !modulePacks || !client) return;
+    const origin = client.origin;
+    if (modLoadedFor === origin) return;
+    modLoadedFor = origin;
+    modLoadError = '';
+    moduleFields(file, origin).then(
+      (f) => {
+        modId = f.id;
+        modIdLocked = f.idLocked;
+        modVersion = f.version;
+        modTarget = f.target;
+      },
+      (e) => {
+        modLoadError = errorText(e);
+        modLoadedFor = '';
+      },
+    );
+  });
   const percent = $derived(
     progress && progress.total
       ? Math.round((progress.done / progress.total) * 100)
@@ -108,7 +163,18 @@
     runError = '';
     outcome = null;
     try {
-      outcome = await runFoundryExport({
+      const origin = client.origin;
+      const exportTo =
+        asModule && modulePacks
+          ? (r: ExportRequest) =>
+              runModuleExport({
+                ...r,
+                origin,
+                moduleId: modId.trim(),
+                moduleVersion: modVersion.trim(),
+              })
+          : runFoundryExport;
+      outcome = await exportTo({
         file,
         clientId: client.clientId,
         packs: Object.fromEntries(
@@ -116,6 +182,7 @@
         ),
         clear,
         references: copies ? 'copies' : 'links',
+        worldTargets,
         onProgress: (p) => (progress = p),
       });
     } catch (e) {
@@ -193,7 +260,11 @@
             <label class="export-type-name">
               <input type="checkbox" bind:checked={picked[c.key]} />
               {c.label}
-              <span class="export-muted">({formatNumber(c.count)})</span>
+              <span class="export-muted"
+                >({formatNumber(c.count)}){c.key === 'deck'
+                  ? ' with their cards'
+                  : ''}</span
+              >
             </label>
             <TextInput
               bind:value={labels[c.key]}
@@ -204,6 +275,11 @@
         {:else}
           <p class="export-muted">Nothing in this file can be exported yet.</p>
         {/each}
+        <p class="export-muted">
+          The compendia go in a folder named for the book, in a fixed order,
+          and are found again on the next export. Parent folder and colours:
+          Settings, Foundry installs.
+        </p>
         {#if unsupported.length}
           <p class="export-muted">
             Not exported yet: {unsupported
@@ -220,6 +296,46 @@
               compendia, and only the ones they don't have are copied.</span
             >
           </label>
+        {/if}
+        <label class="export-clear">
+          <input type="checkbox" bind:checked={worldTargets} />
+          Link to this world's own items and actors too
+          <span class="export-muted"
+            >Links still go to a compendium first, then to an item in the
+            world's sidebar, then to one of the world's actors.</span
+          >
+        </label>
+        {#if modulePacks}
+          <label class="export-clear">
+            <input type="checkbox" bind:checked={asModule} />
+            Export as a module
+            <span class="export-muted"
+              >For a creator publishing the book: its compendia go in a Foundry
+              module of its own, which works in any world. The first export
+              writes the module's module.json into this install's modules
+              folder; enable the module in this world, let it reload, and
+              export again. The compendium names above aren't used.</span
+            >
+          </label>
+          {#if asModule}
+            <div class="export-type-row">
+              <span>Module id</span>
+              <TextInput
+                bind:value={modId}
+                aria-label="Module id"
+                disabled={modIdLocked}
+              />
+              <span>Version</span>
+              <TextInput bind:value={modVersion} aria-label="Module version" />
+            </div>
+            <p class="export-muted">
+              {#if modIdLocked}The id is fixed: the module is in {modTarget}, and
+                links into it use the id.{:else}The id names the module's folder
+                and every link into it, so it can't change after the first
+                export.{/if}
+            </p>
+            {#if modProblem}<p class="export-error">{modProblem}</p>{/if}
+          {/if}
         {/if}
         <label class="export-clear">
           <input type="checkbox" bind:checked={clear} />
@@ -247,6 +363,13 @@
 
     <!-- ── Result ────────────────────────────────────────────────── -->
     {#if outcome}
+      {#if moduleInfo}
+        <p class="export-muted">
+          Module <b>{moduleInfo.id}</b> {moduleInfo.version} in {moduleInfo.target}{moduleInfo.changed
+            ? '. Its module.json changed: reload any other world that uses it.'
+            : '.'}
+        </p>
+      {/if}
       {#each outcome.packs as p (p.key)}
         <section class="export-result">
           <h3>
@@ -257,7 +380,16 @@
             Wrote {formatNumber(p.written)} of {formatNumber(p.documents)}
             {#if p.replaced}· {formatNumber(p.replaced)} replaced the earlier export{/if}
             {#if p.cleared}· emptied {formatNumber(p.cleared)} first{/if}
+            {#if p.folder?.in}· in {p.folder.in}{#if !p.folder.moved && p.folder.in !== p.folder.path.at(-1)}
+                (kept where you put it){/if}{/if}
+            {#if p.folders}· {formatNumber(p.folders)}
+              {plural(p.folders, 'folder')} inside{/if}
           </p>
+          {#if p.reload}
+            <p class="export-muted">
+              Reload Foundry (F5) to open {p.packLabel} as a book.
+            </p>
+          {/if}
           {#if p.failed.length}
             <p class="export-error">
               {formatNumber(p.failed.length)}

@@ -4,32 +4,41 @@
  * journal entries and pages, and where each of its headings lands.
  *
  * INTENT
- *   dnd5e's own books are one journal entry per chapter, a page for each
- *   of the chapter's sections, and smaller headings inside a page's text
- *   (`content24`). This plans that split without printing anything, so the
- *   writers and the links between documents agree on every id: a
- *   `{@book …|chapter|header}` or `{@area}` link anywhere in the file
- *   becomes a link to the page, and to the heading's anchor inside it.
+ *   dnd5e's own books (its rules compendium, the 2024 core rules' module)
+ *   are a folder per chapter holding a chapter entry and an entry for
+ *   each of the chapter's major sections, a page for each of their
+ *   subsections, and smaller headings inside a page's text. This plans
+ *   that split without printing anything, so the writers and the links
+ *   between documents agree on every id: a `{@book …|chapter|header}` or
+ *   `{@area}` link anywhere in the file becomes a link to the entry or
+ *   page, and to the heading's anchor inside it.
  *
  * THE SPLIT (the seam: `planBook` is the only place that decides it)
- *   - Each item of the book's `data` (a chapter) is one journal entry.
- *   - Text before the chapter's first named section is a page named after
- *     the chapter. Each named section (`entries` or `section`) of the
- *     chapter is a page; anything unnamed after it stays on that page.
+ *   - Each item of the book's `data` (a chapter) is a chapter entry. Text
+ *     before its first named section is a page named after the chapter;
+ *     a chapter with none has no pages.
+ *   - Each named section (`entries` or `section`) of the chapter is an
+ *     entry of its own. Text before its first named subsection is a page
+ *     named after the section; each named subsection is a page.
+ *   - Anything unnamed after a section or subsection stays on the page
+ *     before it.
  *   - Inside a page, named sections are headings (<h2>, <h3>) down to
  *     `HEADING_LEVELS`; deeper ones are bold lead-ins, as everywhere else.
+ *   journal.ts writes the entries with dnd5e's table-of-contents flags.
  *
  * ANCHORS
  *   Foundry anchors a page's headings by their text, slugged
  *   ("Dire Straits" is `#dire-straits`); a second heading of the same
  *   text gets "-1". A link to a lead-in, or to anything else without a
- *   heading, goes to its page.
+ *   heading, goes to its page; a link to a section, to its entry's first
+ *   page.
  *
  * REUSE NOTES
- *   - Pure. Ids come from the book's id, the chapter's place and the
- *     page's place, so a second export writes over the first.
+ *   - Pure. Ids come from the book's id, the chapter's place, the
+ *     section's place and the page's place, so a second export writes
+ *     over the first.
  */
-import type { ResolvedBook } from '../../adventurebook/resolve.ts';
+import type { BookOrdinal, ResolvedBook } from '../../adventurebook/resolve.ts';
 import { cleanTitle, titleName } from '../../core/titles.ts';
 import { untag } from '../read/text.ts';
 import { stableId } from './ids.ts';
@@ -46,18 +55,37 @@ export interface PagePlan {
   entries: unknown[];
 }
 
-export interface ChapterPlan {
-  /** The journal entry's id. */
+/** One journal entry: the chapter's own, or one of its sections'. */
+export interface EntryPlan {
   id: string;
   name: string;
-  index: number;
+  /** `chapter`: the chapter's own entry, first in its chapter; `section`:
+   * a top-level section of it. */
+  kind: 'chapter' | 'section';
+  /** Its text as written: the chapter's before its first section, or the
+   * section's; with anything unnamed after it in the chapter. */
+  entries: unknown[];
   pages: PagePlan[];
 }
 
-/** Where a heading or entry landed: its page, and its anchor when it is
- * a heading of its own. */
+export interface ChapterPlan {
+  /** The chapter entry's id. */
+  id: string;
+  name: string;
+  index: number;
+  /** Its number in the book's contents ("Ch. 2", "App. A"). */
+  ordinal?: BookOrdinal;
+  /** The chapter's entry, then an entry per top-level section. */
+  entries: EntryPlan[];
+  /** Every page of its entries, in reading order. */
+  pages: PagePlan[];
+}
+
+/** Where a heading or entry landed: its entry, its page (none for an
+ * entry with no pages), and its anchor when it is a heading of its own. */
 export interface Landing {
   entryId: string;
+  /** The page's id; empty when the entry has no pages. */
   pageId: string;
   anchor?: string;
 }
@@ -82,7 +110,7 @@ export const slugify = (text: string): string =>
     .toLowerCase()
     .replace(/[^a-z0-9-]/g, '');
 
-/** A named section that can be a page or a heading. */
+/** A named section that can be an entry, a page or a heading. */
 export const isSection = (e: unknown): e is Obj & { name: string } => {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return false;
   const o = e as Obj;
@@ -117,52 +145,96 @@ export function planBook(book: ResolvedBook): BookPlan {
   const titles = new Map<number, { name: string; at: Landing }[]>();
   const areas = new Map<string, Landing>();
   const chapters = book.chapters.map((c): ChapterPlan => {
-    const entryId = stableId(`${key}:${c.index}`);
-    const pages: PagePlan[] = [];
-    const page = (name: string): PagePlan => {
-      const p: PagePlan = {
-        id: stableId(`${key}:${c.index}:${pages.length}`),
-        name,
-        entries: [],
-      };
-      pages.push(p);
-      return p;
-    };
+    const ckey = `${key}:${c.index}`;
     const list: { name: string; at: Landing }[] = [];
     titles.set(c.index, list);
     const top = c.entry as Obj;
     const name = c.name || String(top?.name ?? '') || `Chapter ${c.index + 1}`;
-    const chapterAt: Landing = { entryId, pageId: '' };
+    const chapter: EntryPlan = {
+      id: stableId(ckey),
+      name,
+      kind: 'chapter',
+      entries: [],
+      pages: [],
+    };
+    const entries = [chapter];
+    // Each entry's id key, for its pages' ids.
+    const keys = new Map<EntryPlan, string>([[chapter, ckey]]);
+    const page = (into: EntryPlan, title: string): PagePlan => {
+      const p: PagePlan = {
+        id: stableId(`${keys.get(into)}:${into.pages.length}`),
+        name: titleText(title) || title,
+        entries: [],
+      };
+      into.pages.push(p);
+      return p;
+    };
+    // Heading slugs used on each page, for Foundry's "-1" on a repeat.
+    const slugs = new Map<PagePlan, Map<string, number>>();
+    const chapterAt: Landing = { entryId: chapter.id, pageId: '' };
     const chapterTitle = top && typeof top === 'object' ? titleName(top) : null;
     if (chapterTitle)
       list.push({ name: cleanTitle(chapterTitle), at: chapterAt });
     if (typeof top?.id === 'string') areas.set(top.id, chapterAt);
+    // Unnamed text goes on the page before it, else a page named after
+    // the entry it's in.
+    let holder = chapter;
     let current: PagePlan | null = null;
-    // Heading slugs used on each page, for Foundry's "-1" on a repeat.
-    const slugs = new Map<PagePlan, Map<string, number>>();
+    const loose = (e: unknown) => {
+      current ??= page(holder, holder.name);
+      current.entries.push(e);
+      walk([e], 2, holder, current, true);
+    };
     for (const e of Array.isArray(top?.entries) ? top.entries : [top]) {
-      if (isSection(e)) {
-        current = page(titleText(e.name) || e.name);
-        current.entries.push(...kids(e));
-        const at: Landing = { entryId, pageId: current.id };
-        list.push({ name: cleanTitle(e.name), at });
-        if (typeof e.id === 'string') areas.set(e.id, at);
-        walk(kids(e), 2, current, true);
-      } else {
-        current ??= page(titleText(name) || name);
-        current.entries.push(e);
-        walk([e], 2, current, true);
+      if (!isSection(e)) {
+        holder.entries.push(e);
+        loose(e);
+        continue;
       }
+      // A top-level section is an entry; its sections are its pages.
+      holder = {
+        id: stableId(`${ckey}:s${entries.length}`),
+        name: titleText(e.name) || e.name,
+        kind: 'section',
+        entries: [...kids(e)],
+        pages: [],
+      };
+      keys.set(holder, `${ckey}:s${entries.length}`);
+      entries.push(holder);
+      current = null;
+      const sectionAt: Landing = { entryId: holder.id, pageId: '' };
+      list.push({ name: cleanTitle(e.name), at: sectionAt });
+      if (typeof e.id === 'string') areas.set(e.id, sectionAt);
+      for (const k of kids(e)) {
+        if (!isSection(k)) {
+          loose(k);
+          continue;
+        }
+        current = page(holder, k.name);
+        current.entries.push(...kids(k));
+        const at: Landing = { entryId: holder.id, pageId: current.id };
+        list.push({ name: cleanTitle(k.name), at });
+        if (typeof k.id === 'string') areas.set(k.id, at);
+        walk(kids(k), 2, holder, current, true);
+      }
+      sectionAt.pageId = holder.pages[0]?.id ?? '';
     }
-    if (!pages.length) page(titleText(name) || name);
-    chapterAt.pageId = pages[0].id;
-    return { id: entryId, name, index: c.index, pages };
+    chapterAt.pageId = chapter.pages[0]?.id ?? '';
+    return {
+      id: chapter.id,
+      name,
+      index: c.index,
+      ...(c.ordinal && { ordinal: c.ordinal }),
+      entries,
+      pages: entries.flatMap((x) => x.pages),
+    };
 
     /** Every title under a page. Sections reached only through sections
      * (and unnamed wrappers) are headings while `level` allows. */
     function walk(
       items: unknown[],
       level: number,
+      into: EntryPlan,
       p: PagePlan,
       headed: boolean,
     ): void {
@@ -172,7 +244,7 @@ export function planBook(book: ResolvedBook): BookPlan {
         if (!e || typeof e !== 'object') continue;
         const o = e as Obj;
         const title = titleName(o);
-        let at: Landing = { entryId, pageId: p.id };
+        let at: Landing = { entryId: into.id, pageId: p.id };
         const heading = headed && isSection(o) && level <= HEADING_LEVELS;
         if (heading) {
           const base = slugify(titleText(String(o.name)));
@@ -186,7 +258,7 @@ export function planBook(book: ResolvedBook): BookPlan {
         const still = headed && (heading || isWrapper(o));
         for (const k of ['entries', 'items']) {
           const v = o[k];
-          if (Array.isArray(v)) walk(v, deeper, p, still);
+          if (Array.isArray(v)) walk(v, deeper, into, p, still);
         }
       }
     }
@@ -202,8 +274,8 @@ export function planBook(book: ResolvedBook): BookPlan {
   };
 }
 
-/** Where a `{@book …|chapter|header|n}` link lands: the chapter's first
- * page, or the nth title of that name in it. */
+/** Where a `{@book …|chapter|header|n}` link lands: the chapter's entry,
+ * or the nth title of that name in the chapter. */
 export function landingOf(
   plan: BookPlan,
   chapter?: number,
@@ -212,7 +284,10 @@ export function landingOf(
 ): Landing | undefined {
   const c = plan.chapters.find((x) => x.index === (chapter ?? 0));
   if (!c) return undefined;
-  const first: Landing = { entryId: c.id, pageId: c.pages[0].id };
+  const first: Landing = {
+    entryId: c.id,
+    pageId: c.entries[0].pages[0]?.id ?? '',
+  };
   if (!header) return first;
   const want = cleanTitle(header);
   const hits = (plan.titles.get(c.index) ?? []).filter((t) => t.name === want);

@@ -4,24 +4,38 @@
  * entries.
  *
  * INTENT
- *   dnd5e's own books are journal entries (`content24`): one per chapter,
- *   a text page for each of its sections, the smaller headings inside a
- *   page. This writes a file's books (`book` with `bookData`) and
- *   adventures (`adventure` with `adventureData`) the same way, one
+ *   dnd5e's own books (`content24`, the 2024 core rules' module) are a
+ *   folder per chapter, holding a chapter entry and an entry per major
+ *   section, a text page per subsection, in a compendium dnd5e shows as a
+ *   table of contents. This writes a file's books (`book` with `bookData`)
+ *   and adventures (`adventure` with `adventureData`) the same way, one
  *   compendium each, as journal-layout.ts plans them; the book's links to
- *   itself become links to the page and heading (journal-links.ts).
+ *   itself become links to the entry, page and heading (journal-links.ts).
+ *
+ * THE TABLE OF CONTENTS
+ *   dnd5e builds it from each entry's `flags.dnd5e`: a chapter entry is
+ *   `type: "chapter"` with its `position` (1, 2 … across the compendium)
+ *   and `title` ("Ch. 1: …", from the book's contents); a section entry
+ *   is `type: "special"`, `append`ed to its chapter's position, `order`ed
+ *   after the chapter's own pages. Both list their pages (`showPages`)
+ *   and link to the entries before and after (`navigation`). The
+ *   compendium's own flag (`display: "table-of-contents"`) is on the
+ *   writer in index.ts, for the bridge to set.
  *
  * WHAT IT LEAVES OUT
  *   Pictures and maps (`image`, `gallery`) and stat blocks shown in place
  *   (`statblock`): the first need the files hosted somewhere, the second
- *   are the creatures' own documents. Each chapter notes how many.
+ *   are the creatures' own documents. Each entry notes how many.
  *
  * REUSE NOTES
- *   - Pure. A file with several books in one compendium names each
- *     chapter "Book: Chapter" and puts each book's chapters in a folder
- *     named after the book (`folders.ts` makes it).
+ *   - Pure. Each chapter's entries go in a folder named after it ("Ch. 1:
+ *     …" when the contents number it); a file with several books in one
+ *     compendium puts each book's chapter folders in a folder named after
+ *     the book and names each chapter entry "Book: Chapter"
+ *     (`folders.ts` makes the folders, in order).
  */
 import { BOOK_PROPS } from '../../adventurebook/resolve.ts';
+import { bookOrdinalAbv } from '../../core/book-ordinal.ts';
 import type { ExportFiles } from './index.ts';
 import {
   filePlans,
@@ -102,56 +116,97 @@ function leftOut(items: unknown): string[] {
   );
 }
 
-/** One book's chapters as journal entries. */
+/** A name not yet used among `used`, numbered after the first. */
+const unique = (name: string, used: Set<string>): string => {
+  let out = name;
+  for (let n = 2; used.has(out.toLowerCase()); n++) out = `${name} (${n})`;
+  used.add(out.toLowerCase());
+  return out;
+};
+
+/**
+ * One book's chapters as journal entries, in dnd5e's layout: a folder per
+ * chapter holding the chapter's entry (`flags.dnd5e.type` "chapter", its
+ * `position` in the compendium's table of contents) and an entry per
+ * section ("special", `append`ed to its chapter's place, `order`ed after
+ * the chapter's own pages). `position` is how many chapters the
+ * compendium's earlier books have.
+ */
 export function bookDocuments(
   plan: BookPlan,
   links: FileLinks,
-  opts: { prefix?: boolean; order?: number } = {},
+  opts: { prefix?: boolean; position?: number } = {},
 ): ExportedDocument[] {
-  const order = opts.order ?? 0;
-  return plan.chapters.map((c, i) => {
-    links.unlinked.clear();
-    const name = opts.prefix ? `${plan.name}: ${c.name}` : c.name;
-    const pages = c.pages.map((p, j) => ({
-      _id: p.id,
-      name: p.name,
-      type: 'text',
-      title: { show: true, level: 1 },
-      text: { format: 1, content: pageHtml(p.entries, links) },
-      sort: (j + 1) * 100000,
-    }));
-    const prev = plan.chapters[i - 1];
-    const next = plan.chapters[i + 1];
-    return {
-      name,
-      ...(opts.prefix && { folder: [plan.name] }),
-      data: {
-        _id: c.id,
+  const start = opts.position ?? 0;
+  // Every entry in reading order, for dnd5e's previous and next links.
+  const all = plan.chapters.flatMap((c) => c.entries);
+  const folders = new Set<string>();
+  return plan.chapters.flatMap((c, i) => {
+    const position = start + i + 1;
+    const numbered = c.ordinal
+      ? `${bookOrdinalAbv(c.ordinal)}${c.name}`
+      : undefined;
+    const folder = unique(numbered ?? c.name, folders);
+    const own = c.entries[0].pages.length;
+    return c.entries.map((e, k): ExportedDocument => {
+      links.unlinked.clear();
+      const chapter = e.kind === 'chapter';
+      const name = chapter && opts.prefix ? `${plan.name}: ${e.name}` : e.name;
+      const pages = e.pages.map((p, j) => ({
+        _id: p.id,
+        name: p.name,
+        type: 'text',
+        title: { show: true, level: 1 },
+        text: { format: 1, content: pageHtml(p.entries, links) },
+        sort: (j + 1) * 100000,
+      }));
+      const at = all.indexOf(e);
+      const navigation = {
+        ...(all[at - 1] && { previous: all[at - 1].id }),
+        ...(all[at + 1] && { next: all[at + 1].id }),
+      };
+      // The table of contents' name for a chapter ("Ch. 1: …").
+      const title =
+        numbered && (opts.prefix ? `${plan.name}: ${numbered}` : numbered);
+      return {
         name,
-        pages,
-        sort: (order * 1000 + i + 1) * 100000,
-        flags: {
-          [FLAG_SCOPE]: {
-            source: plan.source,
-            book: plan.id,
-            chapter: c.index,
-            exporter: `${plan.prop}@1`,
-          },
-          // dnd5e's journal sheet links a chapter to its neighbours.
-          dnd5e: {
-            type: 'chapter',
-            navigation: {
-              ...(prev && { previous: prev.id }),
-              ...(next && { next: next.id }),
+        folder: opts.prefix ? [plan.name, folder] : [folder],
+        data: {
+          _id: e.id,
+          name,
+          pages,
+          sort: (k + 1) * 100000,
+          flags: {
+            [FLAG_SCOPE]: {
+              source: plan.source,
+              book: plan.id,
+              chapter: c.index,
+              ...(!chapter && { section: k - 1 }),
+              exporter: `${plan.prop}@2`,
             },
+            dnd5e: chapter
+              ? {
+                  type: 'chapter',
+                  position,
+                  ...(title && { title }),
+                  showPages: true,
+                  navigation,
+                }
+              : {
+                  type: 'special',
+                  append: position,
+                  order: (own + k) * 100000,
+                  showPages: true,
+                  navigation,
+                },
           },
         },
-      },
-      notes: [
-        ...leftOut(c.pages.map((p) => p.entries)),
-        ...unlinkedNotes(links),
-      ],
-    };
+        notes: [
+          ...leftOut(e.pages.map((p) => p.entries)),
+          ...unlinkedNotes(links),
+        ],
+      };
+    });
   });
 }
 
@@ -175,12 +230,17 @@ export const booksToFoundry =
           name: String(text?.id ?? '?'),
           error: `no ${prop} entry in the file names this text's id`,
         });
-    const documents = plans.flatMap((plan, order) => {
+    // One table of contents for the compendium: each book's chapters
+    // after the earlier books'.
+    let position = 0;
+    const documents = plans.flatMap((plan) => {
       try {
-        return bookDocuments(plan, links, {
+        const docs = bookDocuments(plan, links, {
           prefix: plans.length > 1,
-          order,
+          position,
         });
+        position += plan.chapters.length;
+        return docs;
       } catch (err) {
         failed.push({
           key: prop,

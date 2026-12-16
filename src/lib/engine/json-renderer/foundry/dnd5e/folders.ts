@@ -13,8 +13,8 @@
  *
  * FLOW
  *   After the writers and the side data, `applyFolders` gives each document
- *   a folder path: the one its writer set (`ExportedDocument.folder`, a book
- *   when a file has several), else its compendium's layout, read from the
+ *   a folder path: the one its writer set (`ExportedDocument.folder`, a book's
+ *   chapter), else its compendium's layout, read from the
  *   record the document was written from (`origin`). Each path becomes
  *   Folder documents (`ExportedPack.folders`, parents first), and the
  *   document's `folder` is its folder's id. The bridge makes the folders
@@ -25,6 +25,9 @@
  *     key and the folder's path, so a second export keeps its folders, and
  *     two books' "Cantrips" folders stay apart when both are imported into
  *     a world (Foundry keeps a compendium folder's id on import).
+ *   - A book's compendium (`ExportedPack.foldersInOrder`) keeps its
+ *     folders in the order its documents come, a book's in reading
+ *     order, and sorts each folder's contents by hand (`sorting: "m"`).
  *   - Foundry nests folders inside a compendium at most three deep
  *     (`PACK_FOLDER_DEPTH`); a deeper path is cut there.
  *   - A layout only reads what a record states (a spell's level, a
@@ -258,7 +261,7 @@ export function applyFolders(
         name: path[path.length - 1],
         type: pack.documentName,
         folder: parent?._id ?? null,
-        sorting: 'a',
+        sorting: pack.foldersInOrder ? 'm' : 'a',
         sort: 0,
         color: null,
       };
@@ -281,9 +284,11 @@ export function applyFolders(
     const all = [...byPath.values()];
     const named = new Map(all.map((f) => [f._id, f]));
     for (const ids of children.values()) {
-      const sorted = ids
-        .map((id) => named.get(id)!)
-        .sort((a, b) => siblingOrder(a.name, b.name));
+      const listed = ids.map((id) => named.get(id)!);
+      // A book's folders stay in reading order (`foldersInOrder`).
+      const sorted = pack.foldersInOrder
+        ? listed
+        : listed.sort((a, b) => siblingOrder(a.name, b.name));
       sorted.forEach((f, i) => (f.sort = (i + 1) * 100_000));
     }
     // Parents come before their children (`folderFor` adds them first).

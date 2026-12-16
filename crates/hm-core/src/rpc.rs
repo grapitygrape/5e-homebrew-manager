@@ -55,6 +55,21 @@ fn parse_args<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, RpcError
 // --- camelCase argument structs ------------------------------------------------
 
 #[derive(Deserialize)]
+struct IntakeReadyArgs {
+  client: String,
+}
+
+#[derive(Deserialize)]
+struct IntakeReplyArgs {
+  id: String,
+  ok: bool,
+  #[serde(default)]
+  value: Value,
+  #[serde(default)]
+  error: Option<String>,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SaveConfigArgs {
   #[serde(default)]
@@ -259,6 +274,14 @@ pub async fn dispatch(cmd: &str, args: Value, runtime: RpcRuntime) -> Result<Val
     }
     "take_site_blocklist_rules" => ok_val(crate::site_browser::take_site_blocklist_rules()),
     "list_sync_key" => res_val(crate::list_sync::sync_key()),
+    "intake_agent_ready" => {
+      let args: IntakeReadyArgs = parse_args(args)?;
+      res_val(crate::intake_agent::ready(args.client))
+    }
+    "intake_agent_reply" => {
+      let args: IntakeReplyArgs = parse_args(args)?;
+      res_val(crate::intake_agent::reply(args.id, args.ok, args.value, args.error))
+    }
     "new_list_sync_key" => res_val(crate::list_sync::new_sync_key()),
 
     "git_version" => ok_val(crate::setup::git_version()),

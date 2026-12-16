@@ -17,23 +17,37 @@
  * Which documents replace, which are new and which are refused, which folders
  * to make, and whether a compendium moves into its folder, are in
  * lib/write.js, pure and tested.
+ *
+ * Layout (module 1.16.0): an export's compendia are found by the export
+ * they belong to, not their label (packs.js `findExportCompendium`), so new
+ * ones get short labels ("Spells"). In the book's sidebar folder (sorted by
+ * hand, in the book's colour) they keep a fixed order (lib/pack-layout.js
+ * `PACK_ORDER`).
  */
 
+import { linkTargets } from './catalog.js';
 import {
-  compendiumEntries,
+  createExportCompendium,
+  findExportCompendium,
+  needsReload,
+} from './packs.js';
+import {
+  findBookFolder,
+  hexColor,
+  moveBookFolder,
+  packSort,
+} from './lib/pack-layout.js';
+import {
   dropMissingFolders,
   findSidebarFolder,
   folderKey,
   folderPath,
-  freeName,
   linkedItem,
-  packSlug,
   placePack,
   planFolders,
   planWrite,
 } from './lib/write.js';
 
-const compendiums = () => foundry.documents.collections.CompendiumCollection;
 const folders = () => foundry.utils.getDocumentClass('Folder');
 const SCOPE = 'foundry-homebrew-bridge';
 
@@ -43,15 +57,25 @@ const keyOf = (folder) => folder?.flags?.[SCOPE]?.key;
 /**
  * Put a compendium in the Compendium sidebar folder at `path`, making the
  * folders that are missing. A compendium the GM moved elsewhere stays there
- * (lib/write.js `placePack`).
+ * (lib/write.js `placePack`). The last folder is the book's: sorted by hand
+ * so its compendia keep `PACK_ORDER` (each gets its `sort` when it's put
+ * there), in the book's `color` when the export sends one (and it has
+ * none). A folder the
+ * bridge made that the move left empty is removed. The book's folder is
+ * found by the book's `source` wherever it is, and moves under a new parent
+ * (Settings → parent folder) with its name, colour and contents, unless the
+ * GM put it elsewhere (lib/pack-layout.js `moveBookFolder`).
  * @param {CompendiumCollection} pack
  * @param {string[]} path folder names, outermost first
  * @param {boolean} isNew the compendium was just made
+ * @param {{ key?: string, color?: string|null, source?: string }} [layout] the export's key, the book folder's colour, and the book's source
  */
-async function placeInSidebar(pack, path, isNew) {
+async function placeInSidebar(pack, path, isNew, { key: packKey, color, source } = {}) {
   let parent = null;
   let created = 0;
+  const bookColor = hexColor(color);
   for (let i = 0; i < path.length; i++) {
+    const last = i === path.length - 1;
     const key = folderKey(path.slice(0, i + 1));
     const existing = game.folders
       .filter((f) => f.type === 'Compendium')
@@ -60,15 +84,46 @@ async function placeInSidebar(pack, path, isNew) {
         name: f.name,
         folder: f.folder?.id ?? null,
         key: keyOf(f),
+        book: f.flags?.[SCOPE]?.book,
       }));
-    let id = findSidebarFolder(existing, { name: path[i], parent, key });
+    let id = last ? findBookFolder(existing, source) : undefined;
+    if (id) {
+      // The book's own folder, wherever it is: under the parent asked for now,
+      // unless the GM put it somewhere else.
+      const f = game.folders.get(id);
+      const placedIn = f.flags?.[SCOPE]?.placedIn;
+      const current = f.folder?.id ?? null;
+      const move = moveBookFolder(
+        {
+          current,
+          placedIn,
+          placedInExists: placedIn ? Boolean(game.folders.get(placedIn)) : true,
+        },
+        parent,
+      );
+      const marks = {
+        ...(move && {
+          folder: parent,
+          [`flags.${SCOPE}.key`]: key,
+          [`flags.${SCOPE}.placedIn`]: parent,
+        }),
+        ...(bookColor && !f._source?.color && { color: bookColor }),
+      };
+      if (Object.keys(marks).length) await f.update(marks);
+    } else id = findSidebarFolder(existing, { name: path[i], parent, key });
     if (!id) {
       const made = await folders().create({
         name: path[i],
         type: 'Compendium',
         folder: parent,
-        sorting: 'a',
-        flags: { [SCOPE]: { key } },
+        sorting: last ? 'm' : 'a',
+        ...(last && bookColor && { color: bookColor }),
+        flags: {
+          [SCOPE]: {
+            key,
+            ...(last && { placedIn: parent, ...(source && { book: source }) }),
+          },
+        },
       });
       id = made.id;
       created++;
@@ -84,9 +139,24 @@ async function placeInSidebar(pack, path, isNew) {
     ours: Boolean(keyOf(here)),
     target: parent,
   });
-  if (moved) await pack.configure({ folder: parent });
+  const sort = packKey ? packSort(packKey) : undefined;
+  if (moved) await pack.configure({ folder: parent, ...(sort && { sort }) });
+  // The bridge's folder it left, if nothing else is in it now.
+  let removed = false;
+  if (moved && here && keyOf(here)) {
+    const packsIn = [...game.packs].some((p) => p.config?.folder === here.id);
+    const foldersIn = game.folders.some((f) => f.folder?.id === here.id);
+    if (!packsIn && !foldersIn) {
+      try {
+        await here.delete();
+        removed = true;
+      } catch {
+        // Left for the GM.
+      }
+    }
+  }
   const at = game.folders.get(pack.config?.folder ?? '');
-  return { path, created, moved, in: at?.name ?? null };
+  return { path, created, moved, in: at?.name ?? null, ...(removed && { removed: true }) };
 }
 
 /**
@@ -131,36 +201,14 @@ async function writeFolders(pack, wanted) {
   return { created, updated, failed };
 }
 
-/** Every item in the world's Item compendia, for links to them. */
-async function compendiumIndex() {
-  const packs = [];
-  for (const pack of game.packs) {
-    if (pack.documentName !== 'Item') continue;
-    try {
-      // The whole source, not `system.source.rules`: an old item whose
-      // source isn't an object would make the server's index throw.
-      const index = await pack.getIndex({
-        fields: [
-          'system.source',
-          'system.level',
-          'system.type.value',
-          'system.container',
-        ],
-      });
-      packs.push({
-        collection: pack.collection,
-        packageType: pack.metadata.packageType,
-        entries: [...index.values()],
-      });
-    } catch {
-      // A compendium that won't index is left out.
-    }
-  }
-  return compendiumEntries(packs);
-}
-
-/** What an exporter needs to know about this world before it builds documents. */
-export async function worldInfo() {
+/**
+ * What an exporter needs to know about this world before it builds
+ * documents. `compendium` is what its links can land on (catalog.js
+ * `linkTargets`); with `worldDocuments`, the world's own items and actors
+ * as well as its compendia's.
+ * @param {{ worldDocuments?: boolean }} [command]
+ */
+export async function worldInfo({ worldDocuments = false } = {}) {
   const statuses = CONFIG.statusEffects ?? [];
   return {
     system: game.system?.id ?? '',
@@ -171,22 +219,39 @@ export async function worldInfo() {
     statusIcons: Object.fromEntries(
       statuses.map((s) => [s.id, s.img ?? s.icon]).filter(([, img]) => img),
     ),
-    compendium: await compendiumIndex(),
+    compendium: await linkTargets({ worldDocuments }),
   };
 }
 
 /**
- * The world compendium labelled `label` for `documentName`, made if missing.
- * With `clear`, an existing one is emptied first, folders and all, for an
- * export that should leave nothing behind from the last one. With `folder`
- * (a name or a path of names), it goes in that Compendium sidebar folder.
- * `makesFolders` tells the manager this bridge makes folders.
- * @param {{ label: string, documentName: string, clear?: boolean, folder?: string|string[] }} command
+ * The compendium an export of one type writes into, made if missing.
+ *
+ * Found by `findExportCompendium` (packs.js): the pack `id` names, else the
+ * world compendium marked for this export (`source` and `key`). A new one is
+ * labelled `label`, marked for the export and given `flags` (a book's
+ * `dnd5e.display`, which dnd5e reads at load: `reload` says so). With
+ * `clear`, an existing one is emptied first, folders and all. With `folder`
+ * (a name or a path of names), it goes in that Compendium sidebar folder, in
+ * `PACK_ORDER` by `key`, the last folder (the book's) coloured `color`.
+ * `makesFolders` tells the manager this bridge makes folders, `layout` that
+ * it finds packs by export and lays them out (1.16.0).
+ * @param {{ label: string, documentName: string, clear?: boolean, folder?: string|string[], id?: string, source?: string, key?: string, flags?: object, color?: string }} command
  */
-export async function openPack({ label, documentName, clear = false, folder }) {
-  let pack = game.packs.find(
-    (p) => p.metadata.packageType === 'world' && p.metadata.label === label,
-  );
+export async function openPack({
+  label,
+  documentName,
+  clear = false,
+  folder,
+  id,
+  source,
+  key,
+  flags,
+  color,
+}) {
+  if (!id && !(String(source ?? '').trim() && String(key ?? '').trim()))
+    throw new Error('An export names its compendium by pack id, or by book source and type key.');
+  const found = findExportCompendium({ id, source, key });
+  let pack = found?.pack ?? null;
   if (pack && pack.documentName !== documentName) {
     throw new Error(
       game.i18n.format('HM-BRIDGE.err-pack-type', {
@@ -197,13 +262,16 @@ export async function openPack({ label, documentName, clear = false, folder }) {
     );
   }
   const existed = Boolean(pack);
+  let reload = false;
   if (!pack) {
-    const name = freeName(packSlug(label), (n) => game.packs.has(`world.${n}`));
-    pack = await compendiums().createCompendium({
+    pack = await createExportCompendium({
       label,
-      name,
-      type: documentName,
+      documentName,
+      source,
+      key,
+      flags,
     });
+    reload = needsReload(flags);
   }
   if (pack.locked) await pack.configure({ locked: false });
   let cleared = 0;
@@ -227,8 +295,13 @@ export async function openPack({ label, documentName, clear = false, folder }) {
     label: pack.metadata.label,
     existed,
     cleared,
+    ...(found && { foundBy: found.by }),
+    ...(reload && { reload: true }),
     makesFolders: true,
-    ...(path.length && { folder: await placeInSidebar(pack, path, !existed) }),
+    layout: true,
+    ...(path.length && {
+      folder: await placeInSidebar(pack, path, !existed, { key, color, source }),
+    }),
   };
 }
 

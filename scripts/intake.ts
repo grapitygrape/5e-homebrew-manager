@@ -16,20 +16,37 @@
  *             proposals that remove the creator's side data need --record
  *   reject    --record <id> [--reason "…"]
  *   redo      --record <id> --note "…" (asked again on the next plan)
- *   undo      restore overlay and state from before the last accept/reject
+ *   undo      restore overlay and state from before the last accept/reject;
+ *             after apply-to-file, the brew file too, if unchanged since
  *   status    counts by status and family, calls waiting for replies
  *   paste     --call <id>: print the call as one prompt to copy
  *   ingest    --call <id> --file <reply.txt>: keep a pasted reply
  *   export    --out <file.json>: export to Foundry documents with the overlay
  *             applied (what Export to Foundry would write), and a summary
+ *   apply-to-file  write accepted native fields (the 5etools half: proficiencies,
+ *             a table's roll header…) into the brew file itself, after a
+ *             backup in the app data (backups/<time>-to-file/); schema-checked
+ *             with --schema; marks them written in the overlay.
+ *             --dry-run prints the changes as a diff and writes nothing;
+ *             --record <id> for one overlay record
+ *
+ * `plan` also proposes deterministic fixes (engine/intake/fixes.ts: a
+ * table's "Roll (d100)" header → "d100"), as one call answered and checked
+ * at once, reviewed and accepted like the model's proposals.
  *
  * OPTIONS
  *   --site <folder>     the site's data folder, for records that _copy site records
  *   --schema <folder>   5etools-utils' schema/brew, for stage 3 (schema)
  *   --all-records       plan: "check everything" (every record with a document)
+ *   --call-tokens <n>   plan: about n tokens of records per call (default 32000, or
+ *                       the app's setting); kept as this book's size for later plans.
+ *                       Batches take half as many tokens and records in proportion;
+ *                       --batch-tokens <n> / --batch-records <n> set them directly.
+ *                       Unanswered calls of an earlier split go to calls/superseded/
  *   --dnd5e <version>   the reference data to use (default: the newest)
  *
- * The brew file is only read. Everything is written under --data.
+ * The brew file is only read, except by `apply-to-file`. Everything else is
+ * written under --data.
  */
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -54,6 +71,13 @@ import {
   promptForCall,
   callFileText,
   pastePrompt,
+  FIX_KIND,
+  fixStep,
+  planFileWrite,
+  callSizeOptions,
+  DEFAULT_CALL_TOKENS,
+  staleCalls,
+  withoutCalls,
   readExport,
   requestRedo,
   reviewFamilyOf,
@@ -89,6 +113,10 @@ import {
   saveIntakeState,
   undoLastDecision,
   writeCall,
+  writeIntakeFixes,
+  writeIntakeToFile,
+  loadIntakeSettings,
+  retireCalls,
   writeReply,
   writeReport,
   writeResult,
@@ -199,12 +227,25 @@ async function plan() {
   const t0 = performance.now();
   const brew = loadBrew();
   const ctx = context(brew);
-  const { state } = await loadIntakeState(brewFile);
+  const loaded = (await loadIntakeState(brewFile)).state;
+  // The call size: --call-tokens (kept as this book's), the book's, the app's, the default.
+  const given = Number(opt('call-tokens') ?? 0);
+  const state: IntakeState = given > 0 ? { ...loaded, callTokens: Math.round(given) } : loaded;
+  const callTokens = state.callTokens ?? (await loadIntakeSettings()).callTokens ?? DEFAULT_CALL_TOKENS;
+  const limits = {
+    ...callSizeOptions(callTokens),
+    ...(Number(opt('batch-tokens')) > 0 ? { batchTokens: Number(opt('batch-tokens')) } : {}),
+    ...(Number(opt('batch-records')) > 0 ? { batchRecords: Number(opt('batch-records')) } : {}),
+  };
   const all = flag('all-records') ? new Set(ctx.families.map((f) => f.id)) : undefined;
   const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo).map(([id]) => id));
   const gated = gateAll(ctx, { redo, ...(all ? { all } : {}) });
-  const calls = planIntake(ctx, state, gated);
-  const existing = new Map((await listCalls(brewFile)).map((c) => [c.id, c]));
+  const before = await listCalls(brewFile);
+  const existing = new Map(before.map((c) => [c.id, c]));
+  const replied: string[] = [];
+  for (const c of before) if ((await readReply(brewFile, c.id)) != null) replied.push(c.id);
+  // Records whose call has a reply not yet checked wait for the check.
+  const calls = planIntake(ctx, state, gated, { ...limits, answered: new Set(replied) });
   let next: IntakeState = state;
   let written = 0;
   let reused = 0;
@@ -227,19 +268,31 @@ async function plan() {
       call.records.map((r) => ({ key: r.key, hash: r.hash })),
     );
   }
-  await saveIntakeState(brewFile, next);
+  // Unanswered calls of an earlier split: out of the state, their files set aside.
+  const stale = staleCalls(before, next, replied);
+  next = withoutCalls(next, stale);
+  await retireCalls(brewFile, stale);
+  // Deterministic fixes: one call per kind, answered and checked at once.
+  const fixes = fixStep(brew, next, { now: now(), existing: new Map([...existing].map(([id, c]) => [id, c.createdAt])) });
+  for (const fix of fixes) {
+    const { state: fixed, ...files } = fix;
+    next = fixed;
+    await writeIntakeFixes(brewFile, files, next);
+  }
+  if (!fixes.length) await saveIntakeState(brewFile, next);
   const gatedCount = [...gated.values()].flat().length;
   console.log(`${brewFile}: ${ctx.families.length} families, ${ctx.record.size} records; the gate picked ${gatedCount}.`);
   const reasons = new Map<string, number>();
   for (const g of [...gated.values()].flat()) for (const r of g.reasons) reasons.set(r, (reasons.get(r) ?? 0) + 1);
   console.log(`  why: ${[...reasons].map(([r, n]) => `${r} ${n}`).join(', ')}`);
-  console.log(`${calls.length} calls to answer (${written} new, ${reused} already written):`);
+  console.log(`${calls.length} calls to answer (${written} new, ${reused} already written), up to ~${callTokens} tokens of records each${stale.length ? `; ${stale.length} unanswered calls of an earlier split set aside` : ''}:`);
   const fixed = (k: string) => estimateTokens(Object.values(fixedParts(k, ctx.refs)).join('\n\n'));
   for (const c of calls) console.log(`  ${c.id}  ${c.label}  (${c.records.length} records, ~${c.tokens} tokens of records)`);
   for (const [name, price] of Object.entries(PRICES)) {
     const e = estimateRun(calls, fixed, price, { tokensPerSecond: name.startsWith('Opus') ? 45 : 70 });
     console.log(`  ${name}: ~$${e.dollars} (${e.input} in, ${e.cached} cached, ${e.output} out), ~${e.minutes} min at 4 calls at a time`);
   }
+  for (const fix of fixes) console.log(`${fix.meta.records.length} deterministic fixes (${fix.meta.label}) to review, no model needed: ${fix.meta.id}`);
   console.log(`Prompts: ${path.join(intakeDir(brewFile), 'calls')}  (${Math.round(performance.now() - t0)} ms)`);
 }
 
@@ -264,6 +317,8 @@ async function check() {
   const totals = { change: 0, keep: 0, invalid: 0 };
   for (const c of calls) {
     if (only && c.id !== only) continue;
+    // A fix call's reply is the manager's own, checked when plan made it.
+    if (c.kind === FIX_KIND) continue;
     const text = await readReply(brewFile, c.id);
     if (text == null) continue;
     const prev = await readResult<ResultFile>(brewFile, c.id);
@@ -417,8 +472,10 @@ async function redo() {
 }
 
 async function undo() {
-  const { restored } = await undoLastDecision(brewFile);
+  const { restored, file } = await undoLastDecision(brewFile);
   console.log(restored ? `Restored the overlay and state from ${restored}.` : 'Nothing to undo.');
+  if (file?.restored) console.log(`Put ${file.path} back as it was before apply-to-file wrote into it.`);
+  else if (file) console.log(`${file.path} was edited after apply-to-file wrote into it, so it was left alone. The copy from before the write: ${file.backup}`);
 }
 
 async function status() {
@@ -487,6 +544,33 @@ async function exportCmd() {
   void familyOf;
 }
 
+async function applyToFile() {
+  const text = readFileSync(brewPath, 'utf8');
+  const { overlay } = await loadIntakeOverlay(brewFile);
+  const { state } = await loadIntakeState(brewFile);
+  const validate = schemaValidate();
+  const record = opt('record');
+  const plan = planFileWrite(text, overlay, state, { at: now(), ...(validate ? { validate } : {}), ...(record ? { ids: [record] } : {}) });
+  if (!validate) console.log('No --schema: the changes are not schema-checked.');
+  for (const r of plan.records)
+    console.log(`${r.key.name} (${r.key.prop}): ${r.edits.map((e) => `${e.field} ${JSON.stringify(e.before)} → ${JSON.stringify(e.after)}`).join('; ')}`);
+  for (const k of plan.skipped) console.log(`left out: ${k.id}: ${k.reason}`);
+  if (plan.already.length) console.log(`in the file already (marked written): ${plan.already.join(', ')}`);
+  if (plan.reformatted) console.log("note: writing the file back also changes its formatting (it isn't laid out as JSON.stringify writes it); the diff shows only the records.");
+  if (flag('dry-run')) {
+    if (plan.diff.length) console.log(`\n${plan.diff.join('\n')}`);
+    console.log(`\nDry run: ${plan.records.length} records would change; nothing written.`);
+    return;
+  }
+  if (plan.changed) {
+    const out = await writeIntakeToFile(brewFile, brewPath, { expected: text, text: plan.text, overlay: plan.overlay, state: plan.state });
+    console.log(`Wrote ${plan.records.length} records into ${out.path}. Backup: ${out.backup}`);
+  } else if (plan.marked) {
+    const { backup } = await saveDecision(brewFile, plan.overlay, plan.state);
+    console.log(`Nothing to write; marked ${plan.marked} edits written (backup ${backup}).`);
+  } else console.log('Nothing to write: no accepted native fields left to apply.');
+}
+
 const COMMANDS: Record<string, () => Promise<void>> = {
   plan,
   check,
@@ -498,6 +582,7 @@ const COMMANDS: Record<string, () => Promise<void>> = {
   paste,
   ingest,
   export: exportCmd,
+  'apply-to-file': applyToFile,
 };
 
 const run = COMMANDS[command ?? ''];

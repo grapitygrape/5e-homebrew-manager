@@ -23,11 +23,21 @@
  * RULES (the import tool's, unless marked)
  *   - `system`: merged over ours, side data winning. Dotted keys
  *     ("uses.max") are paths. Old-style uses (`per`, a recovery formula)
- *     become dnd5e 6's recovery list, as dnd5e migrates them. Fields dnd5e
- *     4 moved into activities (`actionType`, `damage.parts`, `save`…) stay,
- *     noted: dnd5e only reads them on an item with no activities. An old
- *     item-level `activation` goes on our activities instead, as dnd5e's
- *     migration moves it (ours).
+ *     become dnd5e 6's recovery list, as dnd5e migrates them. A weapon's
+ *     old `damage.parts` (`[["1d8 + @mod", "slashing"], …]`) become its
+ *     `damage.base` and `damage.versatile` (a string) its versatile damage,
+ *     as dnd5e 6's `WeaponData` migration reads them (not when the side
+ *     data gives `damage.base` itself), and the parts after the first go
+ *     on its attack, as dnd5e's migration puts them on the attack it makes
+ *     (2026-12-15: ours, since the item writer always writes a
+ *     base, which stops dnd5e's own migration). An old item-level
+ *     `activation`, `range` and `target` go on our activities, and
+ *     `ability`, `actionType` ("mwak"…), `critical` and `attack` on our
+ *     attack (`ability` on a check too), as dnd5e's migration puts them
+ *     on the activity it makes (ours; not when the side data's
+ *     activities replace ours). Other fields dnd5e 4 moved into
+ *     activities (`save`, `formula`…), and those none of ours takes,
+ *     stay, noted: dnd5e only reads them on an item with no activities.
  *   - `activities`: they are the document's activities, ours dropped (an
  *     empty list means none). With `_merge.activities` they're added to ours
  *     instead (ours: the import tool's last source, as its generated item
@@ -66,8 +76,20 @@
  *   - `type` (an item's dnd5e type, "consumable"): the item writer reads
  *     it before writing (`ctx.sideDataType`), so the item is that type with
  *     that type's fields; elsewhere it's noted.
+ *   - `subEntities` (more records to import with it: `{item: [...]}`,
+ *     5etools item records with their own inline side data): each is
+ *     written by the item writer into the export's Items compendium (made
+ *     when the file has no items of its own), where its side data applies
+ *     like any item's (`addSubEntities`, before the merge). A class or
+ *     subclass feature, an optional feature or a feat grants them: an
+ *     ItemGrant at the feature's level (0 for a feat or optional feature),
+ *     as dnd5e's 2024 feats grant theirs (2026-12-15); dnd5e applies
+ *     a granted feature's own advancement, so a class granting the feature
+ *     grants its items too. An item's (one item's other forms) are only
+ *     written; anything else's too, noted. An item the export already
+ *     writes (same name and source) is granted, not written twice.
  *   - Noted, not read: `entryData` (5etools fields for the import tool to
- *     read), `subEntities` (more records to import with it), `advice`,
+ *     read), `subEntities` on a creature's trait or action, `advice`,
  *     `chooseSystem`, `actorTokenMod`. Nothing to do:
  *     `ignoreSrdActivities`/`ignoreSrdEffects` (the import tool's own copy
  *     of the SRD's data, which the export doesn't make), `migrationVersion`.
@@ -91,7 +113,11 @@ import {
 } from '../read/side-data.ts';
 import { untag } from '../read/text.ts';
 import { slugify } from '../read/class.ts';
+import type { Entity } from '../entity.ts';
 import { activity, type ActivityType } from './activities.ts';
+import { itemGrant } from './advancement.ts';
+import { itemToFoundry } from './item.ts';
+import { recordContext } from './rules.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import { findInCompendium } from './links.ts';
 import { linkSpell } from './feature-spells.ts';
@@ -225,6 +251,181 @@ function migrateUses(uses: Raw): void {
       formula && (per === 'dawn' || per === 'dusk')
         ? [{ period: per, type: 'formula', formula }]
         : [{ period: per, type: 'recoverAll' }];
+}
+
+/** dnd5e's die sizes (`CONFIG.DND5E.dieSteps`). */
+const DIE_STEPS = [4, 6, 8, 10, 12, 20, 100];
+
+/**
+ * An old damage part (`[formula, type]`) in dnd5e 6's shape, as dnd5e's
+ * `BaseActivityData.transformDamagePartData` reads it: "NdM + B" as dice
+ * and a bonus, any other formula as a custom one. `scaling` is the item's
+ * old `scaling` (a weapon's base is read with none).
+ */
+export function damagePartData(
+  part: unknown,
+  scaling: { mode?: unknown; formula?: unknown } | null,
+): Raw {
+  const [formula, type] = (Array.isArray(part) ? part : []) as unknown[];
+  const f = typeof formula === 'string' ? formula : '';
+  const data = {
+    number: null as number | null,
+    denomination: null as number | null,
+    bonus: '',
+    types: type ? [String(type)] : [],
+    custom: { enabled: false, formula: '' },
+    scaling: {
+      mode: scaling?.mode !== 'none' ? 'whole' : '',
+      number: null as number | null,
+      formula: typeof scaling?.formula === 'string' ? scaling.formula : '',
+    },
+  };
+  const parsed = /^\s*(\d+)d(\d+)(?:\s*([+|-])\s*(@?[\w\d.-]+))?\s*$/i.exec(f);
+  if (parsed && DIE_STEPS.includes(Number(parsed[2]))) {
+    data.number = Number(parsed[1]);
+    data.denomination = Number(parsed[2]);
+    if (parsed[4]) data.bonus = parsed[3] === '-' ? `-${parsed[4]}` : parsed[4];
+  } else if (f) data.custom = { enabled: true, formula: f };
+  // A scaling die the size of the damage's scales by number.
+  const s = /^\s*(\d+)d(\d+)\s*$/i.exec(data.scaling.formula);
+  if (
+    (s && Number(s[2]) === data.denomination) ||
+    scaling?.mode === 'cantrip'
+  ) {
+    data.scaling.number = Number(s?.[1] || 1);
+    data.scaling.formula = '';
+  }
+  return data;
+}
+
+/**
+ * A weapon's old damage (`damage.parts`, a string `damage.versatile`) in
+ * dnd5e 6's shape, in place, as `WeaponData`'s migration reads it: the
+ * first part is the base (its "@mod" bonus dropped: the attack adds the
+ * modifier), a string versatile the versatile damage. Returns the parts
+ * after the first, for the weapon's attack (dnd5e puts them on the attack
+ * its migration makes).
+ */
+function migrateWeaponDamage(damage: Raw): unknown[] {
+  const parts = Array.isArray(damage.parts) ? [...damage.parts] : [];
+  delete damage.parts;
+  const none = { mode: 'none' };
+  if (parts[0]) {
+    const base = damagePartData(parts.shift(), none);
+    if (base.bonus === '@mod') base.bonus = '';
+    damage.base = base;
+  }
+  if (typeof damage.versatile === 'string') {
+    const v = damagePartData([damage.versatile, ''], none);
+    if (v.bonus === '@mod') v.bonus = '';
+    damage.versatile = v;
+  }
+  return parts;
+}
+
+/** dnd5e's area target types (`CONFIG.DND5E.areaTargetTypes`). */
+const AREA_TARGETS = [
+  'circle',
+  'cone',
+  'cube',
+  'cylinder',
+  'line',
+  'radius',
+  'ring',
+  'sphere',
+  'square',
+  'wall',
+];
+
+/**
+ * Old item fields on our activities, as dnd5e's migration puts them on the
+ * activity it makes (`createInitialActivity` and the activity types'
+ * `transformTypeData`): `ability` on an attack (`attack.ability`) or a
+ * check (`check.ability`); `actionType` ("mwak"…), `critical` and
+ * `attack` (bonus, flat) on an attack; `range` and `target` on each (a
+ * weapon's `range` is its own field). A field none of ours takes stays.
+ * Removes what it moved from `patch`; returns their names.
+ */
+function legacyToActivities(
+  patch: Raw,
+  acts: Raw[],
+  itemType: unknown,
+): string[] {
+  const moved: string[] = [];
+  const of = (t: string) => acts.filter((a) => a.type === t);
+  const obj = (o: Raw, k: string): Raw =>
+    (isObject(o[k]) ? o[k] : (o[k] = {})) as Raw;
+  const attacks = of('attack');
+  const take = (k: string, to: Raw[], put: (a: Raw) => void) => {
+    if (!(k in patch) || !to.length) return;
+    to.forEach(put);
+    delete patch[k];
+    moved.push(k);
+  };
+  const ability = patch.ability;
+  if (typeof ability === 'string' && itemType !== 'tool') {
+    take('ability', attacks, (a) => (obj(a, 'attack').ability = ability));
+    if ('ability' in patch)
+      take('ability', of('check'), (a) => (obj(a, 'check').ability = ability));
+  }
+  const action = String(patch.actionType ?? '');
+  if (/^[mr][ws]ak$/.test(action))
+    take('actionType', attacks, (a) => {
+      obj(a, 'attack').type = {
+        value: action.startsWith('m') ? 'melee' : 'ranged',
+        classification: action.endsWith('wak') ? 'weapon' : 'spell',
+      };
+    });
+  const crit = isObject(patch.critical) ? patch.critical : undefined;
+  if (crit)
+    take('critical', attacks, (a) => {
+      if (crit.threshold != null)
+        obj(obj(a, 'attack'), 'critical').threshold = crit.threshold;
+      if (crit.damage != null)
+        obj(obj(a, 'damage'), 'critical').bonus = String(crit.damage);
+    });
+  const atk = isObject(patch.attack) ? patch.attack : undefined;
+  if (atk)
+    take('attack', attacks, (a) => {
+      const at = obj(a, 'attack');
+      if (atk.bonus != null) at.bonus = String(atk.bonus);
+      if (typeof atk.flat === 'boolean') at.flat = atk.flat;
+    });
+  const range = isObject(patch.range) ? patch.range : undefined;
+  if (range && itemType !== 'weapon')
+    take('range', acts, (a) => {
+      a.range = {
+        ...(isObject(a.range) && { override: a.range.override }),
+        value: range.value ?? null,
+        units: range.units ?? '',
+        special: '',
+      };
+    });
+  const target = isObject(patch.target) ? patch.target : undefined;
+  if (target)
+    take('target', acts, (a) => {
+      const area = AREA_TARGETS.includes(String(target.type));
+      a.target = {
+        ...(isObject(a.target) && { override: a.target.override }),
+        template: {
+          count: '',
+          contiguous: false,
+          type: area ? String(target.type) : '',
+          size: area ? (target.value ?? '') : '',
+          width: area ? (target.width ?? '') : '',
+          height: '',
+          units: target.units ?? 'ft',
+        },
+        affects: {
+          count: area ? '' : (target.value ?? ''),
+          type: area ? '' : (target.type ?? ''),
+          choice: false,
+          special: '',
+        },
+        prompt: target.prompt ?? true,
+      };
+    });
+  return moved;
 }
 
 /** How the merge went for one document, for its note and the counts. */
@@ -627,9 +828,59 @@ export function applySideData(
       delete patch.activities;
     }
     if (isObject(patch.uses)) migrateUses(patch.uses);
-    const legacy = LEGACY_SYSTEM.filter((k) => k in patch);
-    if (isObject(patch.damage) && 'parts' in patch.damage)
-      legacy.push('damage.parts');
+    const legacy = LEGACY_SYSTEM.filter(
+      (k) =>
+        k in patch &&
+        // A spell's and a tool's own field.
+        !(k === 'ability' && (d.type === 'spell' || d.type === 'tool')),
+    );
+    // A weapon's old damage, as dnd5e's migration reads it.
+    const dmg = isObject(patch.damage) ? patch.damage : undefined;
+    if (
+      d.type === 'weapon' &&
+      dmg &&
+      !('base' in dmg) &&
+      (Array.isArray(dmg.parts) || typeof dmg.versatile === 'string')
+    ) {
+      const scaling = isObject(patch.scaling)
+        ? patch.scaling
+        : isObject(system.scaling)
+          ? system.scaling
+          : null;
+      const rest = migrateWeaponDamage(dmg);
+      out.applied.push('damage');
+      if (rest.length) {
+        // dnd5e puts them on the attack it makes; ours is that attack.
+        const attack = Object.values(
+          (isObject(system.activities) ? system.activities : {}) as Record<
+            string,
+            Raw
+          >,
+        ).find((a) => a.type === 'attack');
+        if (attack && !(sideActivities && !merge.activities)) {
+          const ad = (
+            isObject(attack.damage) ? attack.damage : (attack.damage = {})
+          ) as Raw;
+          ad.parts = [
+            ...(Array.isArray(ad.parts) ? ad.parts : []),
+            ...rest.map((p) => damagePartData(p, scaling)),
+          ];
+          ad.includeBase = true;
+        } else
+          notes.push(
+            `side data: ${plural(rest.length, 'damage part')} after the first (damage.parts) not read: ${sideActivities ? 'its side data gives the activities' : 'it has no attack to put them on'}`,
+          );
+      }
+    } else if (dmg && 'parts' in dmg)
+      legacy.push(
+        d.type === 'weapon'
+          ? 'damage.parts (beside a damage.base, which dnd5e reads instead)'
+          : 'damage.parts',
+      );
+    if (d.type === 'weapon' && typeof patch.versatile === 'string')
+      notes.push(
+        'side data: versatile is no dnd5e field (dnd5e 3 had damage.versatile); not read',
+      );
     if (d.type !== 'spell')
       for (const k of ['activation', 'target', 'duration'])
         if (k in patch) legacy.push(k);
@@ -658,6 +909,14 @@ export function applySideData(
       delete patch.activation;
       out.applied.push('activation');
     }
+    // The other old fields dnd5e's migration puts on the activity it makes
+    // go on ours too, where one of ours takes them; not when the side
+    // data's activities replace ours.
+    if (d.type !== 'spell' && !(sideActivities && !merge.activities))
+      for (const k of legacyToActivities(patch, ourActs, d.type)) {
+        if (legacy.includes(k)) legacy.splice(legacy.indexOf(k), 1);
+        out.applied.push(k);
+      }
     if (legacy.length)
       notes.push(
         `side data: ${legacy.join(', ')} ${legacy.length === 1 ? 'is a field' : 'are fields'} dnd5e 4 moved into activities; dnd5e reads ${legacy.length === 1 ? 'it' : 'them'} only on an item with no activities`,
@@ -871,9 +1130,14 @@ export function applySideData(
       );
   }
 
+  // A document's sub-items are written by `addSubEntities`; a creature's
+  // trait or action has no document of its own to write them beside.
+  if (side.subEntities != null && CREATURE_FEATURE_PROPS.includes(opts.prop))
+    notes.push(
+      "side data: subEntities (more records to import with it) isn't read on a creature's trait or action",
+    );
   for (const [k, what] of [
     ['entryData', '5etools fields for the import tool to read'],
-    ['subEntities', 'more records to import with it'],
     ['advice', 'advice for whoever imports it'],
     ['chooseSystem', 'choices of system data'],
     ['actorTokenMod', 'token changes on the actor'],
@@ -956,6 +1220,134 @@ function itemKind(item: Raw): string {
     : t === 'mythic'
       ? 'mythic'
       : 'action';
+}
+
+/** Record kinds whose sub-items they grant, by an ItemGrant at their level. */
+const GRANTING_PROPS: ReadonlySet<string> = new Set([
+  'classFeature',
+  'subclassFeature',
+  'optionalfeature',
+  'feat',
+]);
+
+/**
+ * Every document's side-data `subEntities` written: its items by the item
+ * writer into the Items compendium (made when there is none), each keeping
+ * its own side data for `applySideDataToExport` to apply, and granted by
+ * the feature they came with. Runs before the merge, so their side data
+ * and their text's links are handled as any item's.
+ */
+export function addSubEntities(
+  packs: ExportedPack[],
+  index: SideDataIndex,
+  ctx: FoundryExportContext,
+): void {
+  let itemPack = packs.find((p) => p.key === 'item');
+  const queue = packs.flatMap((p) => p.documents);
+  for (let n = 0; n < queue.length; n++) {
+    const doc = queue[n];
+    const origin = doc.origin;
+    if (!origin) continue;
+    const side = index.peek(origin.prop, origin.record, origin.also)?.data;
+    if (!side || side.isIgnored === true || !isObject(side.subEntities))
+      continue;
+    const subs = side.subEntities;
+    for (const k of Object.keys(subs))
+      if (k !== 'item')
+        doc.notes.push(
+          `side data: subEntities of kind "${k}" aren't read (only items)`,
+        );
+    const list = (Array.isArray(subs.item) ? subs.item : []).filter(isObject);
+    if (!list.length) continue;
+    if (!itemPack) {
+      // The item writer's compendium, as `FOUNDRY_TYPES` names it.
+      itemPack = {
+        key: 'item',
+        label: 'Items',
+        documentName: 'Item',
+        documents: [],
+      };
+      packs.push(itemPack);
+    }
+    const uuids: string[] = [];
+    for (const raw of list) {
+      const rec = clone(raw) as Entity;
+      const name = String(rec.name ?? '?');
+      if (rec._copy) {
+        doc.notes.push(
+          `side data: sub-item "${name}" copies another record, which subEntities can't; left out`,
+        );
+        continue;
+      }
+      // The item type its own side data asks for, as for any item.
+      const peeked = index.peek('item', rec)?.data;
+      const acts = peeked?.activities;
+      const withActs =
+        !!acts && typeof acts === 'object' && Object.keys(acts).length > 0;
+      let written: ExportedDocument;
+      try {
+        written = itemToFoundry(rec, {
+          ...recordContext(ctx, rec),
+          ...(typeof peeked?.type === 'string' && {
+            sideDataType: peeked.type,
+          }),
+          ...(withActs && { sideDataActivities: true }),
+        });
+      } catch (err) {
+        doc.notes.push(
+          `side data: sub-item "${name}" not written: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        continue;
+      }
+      const id = written.data._id;
+      if (!itemPack.documents.some((d) => d.data._id === id)) {
+        written.origin = { prop: 'item', record: rec };
+        written.notes.push(
+          `written from the side data of "${doc.name}" (subEntities)`,
+        );
+        itemPack.documents.push(written);
+        queue.push(written);
+      }
+      uuids.push(compendiumUuid(ctx.packs?.item, id));
+    }
+    if (!uuids.length) continue;
+    const what = plural(uuids.length, 'sub-item');
+    if (!GRANTING_PROPS.has(origin.prop)) {
+      doc.notes.push(
+        ITEM_PROPS.has(origin.prop)
+          ? `side data: ${what} (subEntities) written to the Items compendium beside it`
+          : `side data: ${what} (subEntities) written to the Items compendium, not granted (a ${origin.prop} doesn't grant them)`,
+      );
+      continue;
+    }
+    const level =
+      typeof origin.record.level === 'number' &&
+      (origin.prop === 'classFeature' || origin.prop === 'subclassFeature')
+        ? origin.record.level
+        : 0;
+    const system = (
+      isObject(doc.data.system) ? doc.data.system : (doc.data.system = {})
+    ) as Raw;
+    const adv = (
+      isObject(system.advancement) ? system.advancement : {}
+    ) as Record<string, Raw>;
+    const grant = itemGrant(
+      doc.data._id,
+      level,
+      uuids.map((uuid) => ({ uuid })),
+      doc.name,
+      'subEntities',
+    );
+    adv[grant._id] = grant;
+    system.advancement = adv;
+    doc.notes.push(
+      `side data: ${what} (subEntities) written to the Items compendium and granted at level ${level}`,
+    );
+    if (!ctx.packs?.item)
+      doc.notes.push(
+        `side data: the export's Items compendium isn't known, so the grant points at ${UNLINKED_PACK}`,
+      );
+  }
 }
 
 export interface SideDataExport {
@@ -1049,6 +1441,16 @@ export function applySideDataToExport(
           });
           continue;
         }
+        // Damage from side data answers the writer's "no damage roll".
+        const base = (
+          (data.system as Raw | undefined)?.damage as Raw | undefined
+        )?.base as Raw | undefined;
+        if (
+          data.type === 'weapon' &&
+          (base?.denomination ||
+            (isObject(base?.custom) && base.custom.enabled === true))
+        )
+          doc.notes = doc.notes.filter((n) => n !== 'no damage roll');
         doc.notes.push(...sideNote(found, res), ...res.notes);
       }
       // A creature's traits and actions, found on its actor by name.
@@ -1069,7 +1471,7 @@ export function applySideDataToExport(
     failed.push({
       key: e.key,
       name: String(e.entry.name ?? '?'),
-      error: `${e.file < 0 ? 'side data passed with the export: ' : ''}${unmatchedReason(e, prop, packs, ctx)}`,
+      error: `${e.file < 0 ? 'side data passed with the export: ' : ''}${unmatchedReason(e, prop, packs, ctx)}${isObject(e.entry.subEntities) ? "; the items it imports with it (subEntities) aren't written either" : ''}`,
     });
   }
   noteFeatTargets(packs);

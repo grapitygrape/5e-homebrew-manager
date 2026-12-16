@@ -379,6 +379,39 @@
       {#if bridgeLoadError}
         <StatusText as="p" variant="error">{bridgeLoadError}</StatusText>
       {/if}
+      <div class="src-row">
+        <label for="foundryParentFolder">Export to Foundry: parent folder</label>
+        <div class="field">
+          <TextInput
+            id="foundryParentFolder"
+            name="foundryParentFolder"
+            value={data.app.foundryParentFolder}
+            placeholder="Homebrew Manager"
+            spellcheck="false"
+            autocomplete="off"
+          />
+        </div>
+        <p class="hint">
+          Each exported book gets a folder of its own in Foundry's Compendium
+          sidebar. Name a folder here to put every book's folder inside it;
+          leave it empty to keep them at the top level.
+        </p>
+      </div>
+      <div class="src-row">
+        <label class="local-only-toggle">
+          <input
+            type="checkbox"
+            name="foundryFolderColors"
+            checked={data.app.foundryFolderColors}
+          />
+          Colour exported folders
+        </label>
+        <p class="hint">
+          Gives each book's folder a colour of its own, and the spell levels a
+          purple gradient. Unticked, the next export takes the spell levels'
+          colours off; a book's folder keeps any colour it already has.
+        </p>
+      </div>
       {/if}
     </Panel>
 

@@ -9,7 +9,7 @@
  */
 import type { ExportReading } from './reading.ts';
 import type { IntakeOverlay } from './overlay.ts';
-import type { PlannedCall } from './plan.ts';
+import { callSizeOptions, type PlannedCall } from './plan.ts';
 import type { CheckOptions } from './reply.ts';
 import { intakeGaps, type IntakeCallMeta, type IntakeGaps, type IntakeResultFile, type IntakeResultRecord } from './review.ts';
 import { checkCall, gateAll, planIntake, promptForCall, type IntakeContext } from './run.ts';
@@ -34,12 +34,24 @@ export interface PlanStep {
 export function planStep(
   ctx: IntakeContext,
   state: IntakeState,
-  opts: { now: string; existing?: ReadonlyMap<string, string>; all?: boolean; transport?: string },
+  opts: {
+    now: string;
+    existing?: ReadonlyMap<string, string>;
+    all?: boolean;
+    transport?: string;
+    /** Tokens of records per call (`callSizeOptions`); unset: the default. */
+    callTokens?: number;
+    /** Calls with a reply not checked yet: their records wait for the check. */
+    answered?: ReadonlySet<string>;
+  },
 ): PlanStep {
   const all = opts.all ? new Set(ctx.families.map((f) => f.id)) : undefined;
   const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo !== undefined).map(([id]) => id));
   const gated = gateAll(ctx, { redo, ...(all ? { all } : {}) });
-  const planned = planIntake(ctx, state, gated);
+  const planned = planIntake(ctx, state, gated, {
+    ...callSizeOptions(opts.callTokens),
+    ...(opts.answered ? { answered: opts.answered } : {}),
+  });
   let next = state;
   let written = 0;
   let reused = 0;
@@ -135,4 +147,29 @@ export function brewStatus(ctx: IntakeContext, state: IntakeState): { records: n
   const gated = [...gateAll(ctx, { redo }).values()].flat().map((g) => ({ key: g.record.key, hash: g.record.hash }));
   const hashes = new Map([...ctx.record].map(([id, r]) => [id, r.hash]));
   return { records: ctx.record.size, gaps: intakeGaps(state, gated, hashes) };
+}
+
+/**
+ * Calls a re-plan left behind: no reply, and none of their records sent in
+ * them any more (a new call size, or the records' text changed, split them
+ * again). Answered calls stay (their replies and results are the record of
+ * what was asked), and so do fix calls.
+ */
+export function staleCalls(
+  calls: readonly Pick<IntakeCallMeta, 'id' | 'kind' | 'records'>[],
+  state: IntakeState,
+  replied: Iterable<string>,
+): string[] {
+  const has = new Set(replied);
+  return calls
+    .filter((c) => c.kind !== 'fix' && !has.has(c.id) && !c.records.some((r) => state.records[r.id]?.call === c.id))
+    .map((c) => c.id);
+}
+
+/** The state without stale calls' entries. */
+export function withoutCalls(state: IntakeState, ids: readonly string[]): IntakeState {
+  if (!ids.length) return state;
+  const calls = { ...state.calls };
+  for (const id of ids) delete calls[id];
+  return { ...state, calls };
 }

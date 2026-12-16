@@ -1,6 +1,7 @@
 //! Publishing the prepared site to deploy folders (via robocopy on Windows and
 //! rsync on Linux/macOS), running user deploy scripts with the purge list,
-//! pricing deployed homebrew, and recording prepare/publish releases.
+//! pricing deployed homebrew (and setting its intake overlay fields), and
+//! recording prepare/publish releases.
 
 use crate::config::{load_dotenv_vars, slash_path, update_raw_config, ResolvedPaths};
 use crate::deploy_scripts::{script_path, scripts_dir, DeployScriptEntry};
@@ -621,22 +622,29 @@ fn run_deploy_scripts(
 }
 
 /// The checkout's homebrew/ is the user's own folder, so Prepare leaves it
-/// alone and the mirror copies it unpriced; price the deployed copies instead.
-/// A failure is only a warning: the site is up, just missing some prices.
+/// alone and the mirror copies it as it is; finish the deployed copies instead:
+/// prices first, then each brew's intake overlay (its accepted native fields),
+/// as per-file deploy does. A failure is only a warning: the site is up, just
+/// missing some prices or fixes.
 fn price_deployed_homebrew(paths: &ResolvedPaths, modules: &[DeployModule], logger: &mut Logger) {
-  let Some((source, _)) = item_prices::module_price_list(modules, &paths.data_dir) else { return };
-  let table = match item_prices::PriceTable::load(&source) {
-    Ok(t) if !t.is_empty() => t,
-    Ok(_) => return,
-    Err(e) => return logger.warn(format!("Item prices: {e}")),
-  };
+  let table = item_prices::module_price_list(modules, &paths.data_dir).and_then(|(source, _)| {
+    item_prices::PriceTable::load(&source).map_err(|e| logger.warn(format!("Item prices: {e}"))).ok()
+  });
+  let table = table.filter(|t| !t.is_empty());
+  let intake = Some(paths.data_dir.as_path()).filter(|d| !d.as_os_str().is_empty() && d.join("content/intake").is_dir());
+  if table.is_none() && intake.is_none() {
+    return;
+  }
   for folder in &paths.site_deploy_folders {
-    let (files, items, errors) = item_prices::price_homebrew_dir(&Path::new(folder).join("homebrew"), &table);
-    if files > 0 {
-      logger.info(format!("Priced {items} homebrew item(s) in {files} file(s) in {folder}"));
+    let report = item_prices::finish_homebrew_dir(&Path::new(folder).join("homebrew"), table.as_ref(), intake);
+    if report.items > 0 {
+      logger.info(format!("Priced {} homebrew item(s) in {folder}", report.items));
     }
-    for e in errors {
-      logger.warn(format!("Item prices: {e}"));
+    if report.native > 0 {
+      logger.info(format!("Set {} accepted intake field(s) on homebrew in {folder}", report.native));
+    }
+    for e in report.errors {
+      logger.warn(format!("Homebrew: {e}"));
     }
   }
 }

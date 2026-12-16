@@ -184,8 +184,9 @@ export function siteDataPaths(
   {
     castSpells = false,
   }: {
-    /** Also the spells its creatures cast and the items they carry (the
-     * Foundry export copies them when a world's compendia lack them). */
+    /** Also the spells its creatures cast, the items they carry and the
+     * decks of the cards its text tags (the Foundry export copies them when
+     * a world's compendia lack them, and writes the decks with it). */
     castSpells?: boolean;
   } = {},
 ): string[] {
@@ -282,6 +283,26 @@ export function siteDataPaths(
     )
   )
     add('item', {});
+  // A card the file doesn't define: the Foundry export writes its deck.
+  if (castSpells) {
+    const ownCards = new Set(
+      (((file as Rec | null)?.card as Rec[] | undefined) ?? []).map(
+        (c) =>
+          `${String(c?.name).toLowerCase()}|${String(c?.source).toLowerCase()}`,
+      ),
+    );
+    for (const m of JSON.stringify(file ?? null).matchAll(
+      /\{@card ([^}|]+)(?:\|[^}|]*)?(?:\|([^}|]+))?/g,
+    ))
+      if (
+        !ownCards.has(
+          `${m[1].trim().toLowerCase()}|${(m[2] ?? 'DMG').trim().toLowerCase()}`,
+        )
+      ) {
+        add('card', {});
+        break;
+      }
+  }
   if (usesTemplates(file)) paths.add('bestiary/template.json');
   return [...paths];
 }

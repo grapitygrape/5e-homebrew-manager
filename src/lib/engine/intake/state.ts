@@ -43,6 +43,12 @@ export interface IntakeRecordKey {
   /** A background's feature: the background it belongs to. */
   backgroundName?: string;
   backgroundSource?: string;
+  /**
+   * A deterministic fix's name (`roll-header`, engine/intake/fixes.ts): the
+   * fix is its own record in the run, beside the model's proposal for the
+   * same brew record. Not a side-data key.
+   */
+  fix?: string;
 }
 
 /**
@@ -93,6 +99,11 @@ export interface IntakeState {
   records: Record<string, IntakeRecordState>;
   /** By call id. */
   calls: Record<string, IntakeCallState>;
+  /**
+   * This book's call size: about this many tokens of records per call
+   * (plan.ts `callSizeOptions`), over the app's setting. Unset: the app's.
+   */
+  callTokens?: number;
 }
 
 export const emptyIntakeState = (): IntakeState => ({
@@ -118,6 +129,7 @@ const KEY_FIELDS = [
   'monsterSource',
   'backgroundName',
   'backgroundSource',
+  'fix',
 ] as const;
 
 /**
@@ -226,7 +238,12 @@ export interface RunPlan {
   stale: string[];
 }
 
-export function planRun(state: IntakeState, gated: GatedRecord[]): RunPlan {
+/**
+ * `answered`: calls with a reply on disk not checked yet; their records
+ * wait for the check rather than going out again (a re-plan at a new call
+ * size would otherwise split them into new calls and lose the reply).
+ */
+export function planRun(state: IntakeState, gated: GatedRecord[], answered?: ReadonlySet<string>): RunPlan {
   const plan: RunPlan = { send: [], review: [], done: [], stale: [] };
   for (const g of gated) {
     const id = recordKeyId(g.key);
@@ -255,7 +272,7 @@ export function planRun(state: IntakeState, gated: GatedRecord[]): RunPlan {
         break;
       case 'sent':
         // A reply that arrived but wasn't recorded is still found by its call id.
-        if (s.call && state.calls[s.call]?.repliedAt) plan.done.push(id);
+        if (s.call && (state.calls[s.call]?.repliedAt || answered?.has(s.call))) plan.done.push(id);
         else plan.send.push(g);
         break;
       default:
@@ -520,6 +537,7 @@ export function parseIntakeState(text: string): {
       if (typeof c[f] === 'string') call[f] = c[f] as string;
     state.calls[call.id] = call;
   }
+  if (typeof raw.callTokens === 'number' && raw.callTokens > 0) state.callTokens = raw.callTokens;
   return { state, problems };
 }
 
@@ -568,5 +586,5 @@ export function intakeStateText(state: IntakeState): string {
   const calls = Object.keys(state.calls)
     .sort()
     .map((id) => ordered(state.calls[id], CALL_ORDER));
-  return `${JSON.stringify({ version: state.version, records, calls }, null, 2)}\n`;
+  return `${JSON.stringify({ version: state.version, ...(state.callTokens ? { callTokens: state.callTokens } : {}), records, calls }, null, 2)}\n`;
 }

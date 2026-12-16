@@ -10,7 +10,7 @@
 //!   page before the first Publish.
 
 use crate::config::{read_raw_config, resolve_paths};
-use crate::{data_folder, item_prices, modules, site_browser};
+use crate::{data_folder, intake_overlay, item_prices, modules, site_browser};
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
@@ -109,7 +109,32 @@ fn is_cross_site(headers: &HeaderMap) -> bool {
 /// A list sync call carrying a key: the key, checked by the handler, stands in for Basic Auth,
 /// as a page on the live site has no preview credentials.
 fn is_keyed_list_sync(req: &Request) -> bool {
-  req.uri().path().starts_with("/_hm-site-browser/list_sync_") && req.headers().contains_key(SYNC_KEY_HEADER)
+  (req.uri().path().starts_with("/_hm-site-browser/list_sync_") && req.headers().contains_key(SYNC_KEY_HEADER))
+    // The intake agent's key, checked by its handler, likewise.
+    || (req.uri().path().starts_with("/_hm-intake/") && req.headers().contains_key(crate::intake_agent::KEY_HEADER))
+}
+
+/// `POST /_hm-intake/{op}`: an intake step for a coding agent, run by the app's window (`intake_agent.rs`).
+async fn handle_intake_agent(AxumPath(op): AxumPath<String>, headers: HeaderMap, body: Bytes) -> Response {
+  if is_cross_site(&headers) {
+    return (StatusCode::FORBIDDEN, "Not from a web page.").into_response();
+  }
+  let key = headers.get(crate::intake_agent::KEY_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
+  if !crate::intake_agent::check_key(key) {
+    return (StatusCode::FORBIDDEN, "That isn't this manager's intake key (content/intake/agent.json).").into_response();
+  }
+  let args: Value = if body.is_empty() {
+    Value::Null
+  } else {
+    match serde_json::from_slice(&body) {
+      Ok(v) => v,
+      Err(e) => return (StatusCode::BAD_REQUEST, format!("Invalid JSON: {e}")).into_response(),
+    }
+  };
+  match crate::intake_agent::request(op, args).await {
+    Ok(val) => (StatusCode::OK, Json(val)).into_response(),
+    Err(err) => (StatusCode::BAD_REQUEST, err).into_response(),
+  }
 }
 
 async fn enforce_preview_basic_auth(req: Request, next: Next) -> Response {
@@ -156,8 +181,10 @@ pub(crate) fn decode_path(path: &str) -> Option<String> {
   (!rel.split('/').any(|seg| seg == ".." || seg.contains('\\') || seg.contains(':'))).then_some(rel)
 }
 
-/// The served file with the current price list applied, read fresh so the
-/// preview follows Lists > Prices and the module's on/off switch.
+/// The served file with the current price list applied, then (for a brew)
+/// its accepted intake fixes, read fresh so the preview follows Lists > Prices,
+/// the module's on/off switch and the intake review, as Publish applies them.
+/// The overlay applies whether or not the item-prices module is on.
 fn priced_body(root: &Path, rel: &str) -> Option<String> {
   let dir = MODULES_DIR.get().cloned().unwrap_or_else(modules::modules_dir);
   priced_body_with(root, rel, &dir, read_raw_config, data_folder::data_dir)
@@ -171,15 +198,21 @@ fn priced_body_with(
   load_data_dir: impl FnOnce() -> PathBuf,
 ) -> Option<String> {
   let module_dir = modules_dir.join(item_prices::MODULE_ID);
-  let cached = item_prices::cached_module_def(&module_dir)?;
-  let (def, targets) = &*cached;
-  if !item_prices::is_served_priced(rel, targets) {
+  let cached = item_prices::cached_module_def(&module_dir);
+  let priced = cached.as_ref().filter(|c| item_prices::is_served_priced(rel, &c.1));
+  let brew = intake_overlay::served_brew(rel);
+  if priced.is_none() && brew.is_none() {
     return None;
   }
-  let config = load_config();
-  let module = modules::build_module(module_dir, item_prices::MODULE_ID.to_string(), def.clone(), &config);
-  let (list, _) = item_prices::module_price_list_for(&module, &load_data_dir())?;
-  item_prices::serve_priced(root, rel, &list, targets)
+  let data_dir = load_data_dir();
+  let list = priced.and_then(|cached| {
+    let (def, _) = &**cached;
+    let config = load_config();
+    let module = modules::build_module(module_dir, item_prices::MODULE_ID.to_string(), def.clone(), &config);
+    item_prices::module_price_list_for(&module, &data_dir).map(|(list, _)| list)
+  });
+  let overlay = brew.and_then(|b| intake_overlay::IntakeOverlay::load_for(&data_dir, b));
+  item_prices::serve_finished(root, rel, list.as_deref(), overlay.as_ref())
 }
 
 async fn price_items(State(root): State<PathBuf>, req: Request, next: Next) -> Response {
@@ -360,6 +393,7 @@ fn preview_router(root_dir: &Path) -> Router {
   Router::new()
     .route("/_hm-site-browser/site-browser.js", get(serve_site_browser_js))
     .route("/_hm-site-browser/{cmd}", post(handle_site_browser_cmd))
+    .route("/_hm-intake/{op}", post(handle_intake_agent))
     .fallback_service(ServeDir::new(root_dir))
     .layer(middleware::from_fn_with_state(root_dir.to_path_buf(), inject_site_browser))
     .layer(middleware::from_fn_with_state(root_dir.to_path_buf(), price_items))
@@ -431,6 +465,11 @@ pub async fn start_or_restart_local_server(port_override: Option<u16>) -> LocalS
   }
 
   status
+}
+
+/// The preview server's port (the intake agent's address).
+pub fn local_server_port() -> u16 {
+  state_handle().lock().map(|g| g.status.port).unwrap_or_else(|_| resolve_paths().local_server_port)
 }
 
 pub async fn get_local_server_status() -> Result<LocalServerStatus, String> {
@@ -896,5 +935,46 @@ mod tests {
     assert!(
       priced_body_with(&root, "data/items.json", &mods_dir, || disabled_cfg.clone(), || data_dir.clone()).is_none()
     );
+  }
+
+  #[test]
+  fn the_preview_shows_accepted_intake_fixes_with_prices_on_or_off() {
+    const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/lib/engine/__tests__/fixtures/intake-overlay");
+    let fixture = |name: &str| std::fs::read_to_string(format!("{FIXTURES}/{name}")).unwrap();
+    let root = temp_dir("preview-intake-overlay");
+    let data_dir = root.join("data-folder");
+    std::fs::create_dir_all(data_dir.join("content/intake/Fixture Folio")).unwrap();
+    std::fs::write(data_dir.join("content/item-prices.json"), fixture("prices.json")).unwrap();
+    std::fs::write(data_dir.join("content/intake/Fixture Folio/overlay.json"), fixture("overlay.json")).unwrap();
+    std::fs::create_dir_all(root.join("homebrew")).unwrap();
+    let brew = fixture("Fixture Folio.json");
+    std::fs::write(root.join("homebrew/Fixture Folio.json"), &brew).unwrap();
+    let expected: Value = serde_json::from_str(&fixture("expected.json")).unwrap();
+    let rel = "homebrew/Fixture Folio.json";
+    let mods_dir = modules::modules_dir();
+
+    // Prices on (the module's default), then the overlay: as Publish does.
+    let body = priced_body_with(&root, rel, &mods_dir, Map::new, || data_dir.clone()).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), expected["doc"]);
+
+    // Prices off, or no item-prices module at all: the fixes still show.
+    let off: Map<String, Value> =
+      serde_json::from_value(json!({"deploy": {"modules": {"item-prices": {"enabled": false}}}})).unwrap();
+    let no_modules = root.join("no-modules");
+    std::fs::create_dir_all(&no_modules).unwrap();
+    for body in [
+      priced_body_with(&root, rel, &mods_dir, || off.clone(), || data_dir.clone()).unwrap(),
+      priced_body_with(&root, rel, &no_modules, Map::new, || data_dir.clone()).unwrap(),
+    ] {
+      let doc: Value = serde_json::from_str(&body).unwrap();
+      assert_eq!(doc["race"][0]["darkvision"], json!(60));
+      assert_eq!(doc["item"][0]["value"], json!(1234));
+      assert!(doc["item"][0].get("hbmPrice").is_none());
+    }
+
+    // A brew with no overlay and prices off is served as it is.
+    std::fs::write(root.join("homebrew/Other.json"), &brew).unwrap();
+    assert!(priced_body_with(&root, "homebrew/Other.json", &no_modules, Map::new, || data_dir.clone()).is_none());
+    assert_eq!(std::fs::read_to_string(root.join(rel)).unwrap(), brew);
   }
 }
