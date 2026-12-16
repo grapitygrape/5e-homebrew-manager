@@ -17,6 +17,7 @@
  *     flags are highlighted only (decision 4). `ACCEPT_ALL_HELD` is the list.
  */
 import { isObj, type Obj } from '../../util.ts';
+import { isBuildKind } from '../build/types.ts';
 import { appliedHash, overlayRecord, withAccepted, type IntakeOverlay } from './overlay.ts';
 import { untag, type CheckedRecord, type ReviewFlag } from './reply.ts';
 import {
@@ -146,6 +147,8 @@ export function buildReview(files: Pick<IntakeFiles, 'state' | 'calls' | 'result
   const waiting: IntakeCallMeta[] = [];
   const unchecked: IntakeCallMeta[] = [];
   for (const call of calls) {
+    // Build requests share the queue; the build page reads them.
+    if (isBuildKind(call.kind)) continue;
     const own = call.records.filter((r) => state.records[r.id]?.call === call.id);
     if (!replied.has(call.id)) {
       if (own.some((r) => state.records[r.id]?.status === 'sent')) waiting.push(call);

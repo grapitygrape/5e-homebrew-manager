@@ -21,6 +21,7 @@
  *     files or calls a model.
  */
 import { isObj, type Obj } from '../../util.ts';
+import type { BuildState } from '../build/types.ts';
 
 export const INTAKE_STATE_VERSION = 1;
 
@@ -104,6 +105,8 @@ export interface IntakeState {
    * (plan.ts `callSizeOptions`), over the app's setting. Unset: the app's.
    */
   callTokens?: number;
+  /** "Build New Source": this brew is being built (engine/build). Kept as is. */
+  build?: BuildState;
 }
 
 export const emptyIntakeState = (): IntakeState => ({
@@ -538,6 +541,10 @@ export function parseIntakeState(text: string): {
     state.calls[call.id] = call;
   }
   if (typeof raw.callTokens === 'number' && raw.callTokens > 0) state.callTokens = raw.callTokens;
+  if (raw.build !== undefined) {
+    if (isObj(raw.build) && typeof raw.build.stage === 'string') state.build = raw.build as unknown as BuildState;
+    else problems.push(`a build section it can't read: ${JSON.stringify(raw.build).slice(0, 120)}`);
+  }
   return { state, problems };
 }
 
@@ -586,5 +593,5 @@ export function intakeStateText(state: IntakeState): string {
   const calls = Object.keys(state.calls)
     .sort()
     .map((id) => ordered(state.calls[id], CALL_ORDER));
-  return `${JSON.stringify({ version: state.version, ...(state.callTokens ? { callTokens: state.callTokens } : {}), records, calls }, null, 2)}\n`;
+  return `${JSON.stringify({ version: state.version, ...(state.callTokens ? { callTokens: state.callTokens } : {}), ...(state.build ? { build: state.build } : {}), records, calls }, null, 2)}\n`;
 }

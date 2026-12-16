@@ -30,6 +30,7 @@ import {
   writeIntakeIntoFile,
 } from '#lib/api/index.ts';
 import { createSchemaValidator } from '#lib/engine/audit/schema-validate.ts';
+import { isBuildKind } from '#lib/engine/build/index.ts';
 import {
   applyStaged,
   brewStatus,
@@ -238,6 +239,7 @@ export async function checkIntakeReplies(
     (c) =>
       // A fix call's reply is the manager's own, checked when it was made.
       c.kind !== FIX_KIND &&
+      !isBuildKind(c.kind) &&
       replied.has(c.id) &&
       (opts.call
         ? c.id === opts.call

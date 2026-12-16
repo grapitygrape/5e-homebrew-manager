@@ -7,6 +7,7 @@
  * do what scripts/intake.ts's `plan` and `check` do, so both write the same
  * files.
  */
+import { isBuildKind } from '../build/types.ts';
 import type { ExportReading } from './reading.ts';
 import type { IntakeOverlay } from './overlay.ts';
 import { callSizeOptions, type PlannedCall } from './plan.ts';
@@ -153,7 +154,7 @@ export function brewStatus(ctx: IntakeContext, state: IntakeState): { records: n
  * Calls a re-plan left behind: no reply, and none of their records sent in
  * them any more (a new call size, or the records' text changed, split them
  * again). Answered calls stay (their replies and results are the record of
- * what was asked), and so do fix calls.
+ * what was asked), and so do fix and build calls.
  */
 export function staleCalls(
   calls: readonly Pick<IntakeCallMeta, 'id' | 'kind' | 'records'>[],
@@ -162,7 +163,7 @@ export function staleCalls(
 ): string[] {
   const has = new Set(replied);
   return calls
-    .filter((c) => c.kind !== 'fix' && !has.has(c.id) && !c.records.some((r) => state.records[r.id]?.call === c.id))
+    .filter((c) => c.kind !== 'fix' && !isBuildKind(c.kind) && !has.has(c.id) && !c.records.some((r) => state.records[r.id]?.call === c.id))
     .map((c) => c.id);
 }
 
