@@ -19,6 +19,7 @@ import {
   getBuildSource,
   getGuide,
   getPreviewSiteFiles,
+  listBuilds,
   listHomebrewFiles,
   saveBuildResult,
   saveBuildSource,
@@ -46,6 +47,7 @@ import {
   type BuildCallState,
   type BuildConverted,
   type BuildFailure,
+  type BuildListing,
   type BuildResult,
   type BuildSource,
   type BuildSourceStored,
@@ -120,6 +122,8 @@ export interface BuildIo extends IntakeIo {
   saveText?(file: string, text: string): Promise<void>;
   /** Keep the brew's text in the run folder before a change; returns where. */
   backupText?(file: string, text: string): Promise<string>;
+  /** The runs in the app data, for the empty page to list. */
+  listBuilds?(): Promise<BuildListing[]>;
   /** Move a folder an earlier brew of this name left behind out of the way; returns where, or null when there was none. */
   setAside?(file: string): Promise<string | null>;
 }
@@ -175,6 +179,7 @@ export const apiBuildIo: BuildIo = {
   },
   backupText: (file, text) => saveChangeBackup(file, text),
   setAside: (file) => setAsideIntake(file),
+  listBuilds: () => listBuilds(),
   refs: () => refNamesFromSite(async (p) => (await getPreviewSiteFiles([p]))[p] ?? null),
   saveSnapshot: async (file) => {
     // The brew as Send to Foundry builds from it: prices, then the intake overlay.

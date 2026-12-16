@@ -80,6 +80,13 @@ export interface BuildState {
   savedAt?: string;
 }
 
+/** A run as the empty page lists it, to reopen by `?file=`. */
+export interface BuildListing {
+  file: string;
+  stage: BuildStage;
+  full?: string;
+}
+
 /** Build requests share the intake's queue; the intake skips these kinds. */
 export const isBuildKind = (kind: string): boolean => kind.startsWith('build-');
 

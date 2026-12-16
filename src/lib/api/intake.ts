@@ -13,6 +13,7 @@ import { getJson, postJson, putJson, rpc } from './transport';
 import {
   intakeOverlayFor,
   keepPastedReply,
+  listBuildRuns,
   listCalls,
   loadIntakeFiles,
   loadIntakeState,
@@ -43,7 +44,7 @@ import type {
   IntakeResultFile,
   IntakeState,
 } from '#lib/engine/intake/index.ts';
-import type { BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
+import type { BuildListing, BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
 
 export type { IntakeCallFile, IntakeFiles, IntakeOverlay, IntakeResultFile, IntakeState };
 
@@ -226,6 +227,13 @@ export const saveChangeBackup = (file: string, text: string): Promise<string> =>
   rpc(
     () => writeChangeBackup(file, text),
     async () => (await postJson<{ path: string }>(intakeUrl(file), { op: 'change-backup', text })).path,
+  );
+
+/** The Build New Source runs, unfinished first, to reopen from the empty page. */
+export const listBuilds = (): Promise<BuildListing[]> =>
+  rpc(
+    () => listBuildRuns(),
+    async () => (await getJson<{ builds: BuildListing[] }>('/api/homebrew/builds')).builds,
   );
 
 /** A new build on a name an older brew used: that brew's intake folder, moved aside; null when there was none. */

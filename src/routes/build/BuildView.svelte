@@ -24,7 +24,8 @@
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import { CALL_SIZE_PRESETS } from '#lib/engine/intake/index.ts';
   import { plural } from '#lib/util.ts';
-  import type { BuildPage, BuildBusy } from '#lib/state/build-page.svelte.ts';
+  import { STAGE_LABEL, type BuildPage, type BuildBusy } from '#lib/state/build-page.svelte.ts';
+  import type { BuildListing } from '#lib/engine/build/index.ts';
 
   let { page, home }: { page: BuildPage; home?: string } = $props();
 
@@ -70,6 +71,19 @@
   );
 </script>
 
+{#snippet runLinks(runs: BuildListing[])}
+  <ul class="build-runs">
+    {#each runs as r (r.file)}
+      <li>
+        <Link size="small" variant="text" data-action="open-run" href="/build?file={encodeURIComponent(r.file)}"
+          >{r.full ?? r.file}</Link
+        >
+        <span class="build-muted">{STAGE_LABEL[r.stage]} · {r.file}</span>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
 <View width="wide">
   <ViewHeader>
     <h1>Build New Source</h1>
@@ -86,6 +100,21 @@
   <div class="build-progress" role="status">{page.busy ? busyText[page.busy] : ''}</div>
   {#if page.loadError}
     <EmptyState variant="error">Couldn't read this run: {page.loadError}</EmptyState>
+  {/if}
+
+  <!-- ── Runs ──────────────────────────────────────────────────────────── -->
+  {#if page.shows('') && page.runs.length}
+    <section class="build-section" aria-labelledby="build-runs-title">
+      <h2 id="build-runs-title">Your runs</h2>
+      {#if page.openRuns.length}
+        <h3>Unfinished</h3>
+        {@render runLinks(page.openRuns)}
+      {/if}
+      {#if page.doneRuns.length}
+        <h3>Done</h3>
+        {@render runLinks(page.doneRuns)}
+      {/if}
+    </section>
   {/if}
 
   <!-- ── 1 Your content ─────────────────────────────────────────────────── -->
@@ -510,6 +539,22 @@
   .build-strip-active {
     border-color: var(--gold);
     color: var(--text-main);
+  }
+
+  /* ── Build - Run List ──────────────────────────────────────────────────── */
+  .build-runs {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    & li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2);
+    }
   }
 
   /* ── Build - Requests And Failures ─────────────────────────────────────── */

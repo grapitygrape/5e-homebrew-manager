@@ -10,7 +10,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from 'svelte/server';
 import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeFiles } from '#lib/engine/intake/index.ts';
-import { outlineOf, type BuildCallState, type BuildSource, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
+import { outlineOf, type BuildCallState, type BuildListing, type BuildSource, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
 import { ChangeStalledError, type BuildIo, type ChangeOutcome } from '#lib/build-run.ts';
 import { BuildPage } from '#lib/state/build-page.svelte.ts';
 import { NAV, visibleNav } from '#lib/nav.ts';
@@ -54,6 +54,8 @@ interface Disk {
   brew?: Record<string, unknown>;
   /** The kept input can't be read (input.md is missing). */
   noSource?: boolean;
+  /** The runs in the app data, as the empty page lists them. */
+  runs?: BuildListing[];
 }
 
 /** A run kept on disk, as far as the page reads it. */
@@ -84,6 +86,7 @@ function fakeIo(disk: Disk = {}): BuildIo {
   };
   return {
     list: async () => disk.existing ?? [],
+    listBuilds: async () => disk.runs ?? [],
     files: async () => structuredClone(files),
     state: async () => structuredClone(state),
     loadSource: async () => {
@@ -566,5 +569,59 @@ describe('a coding agent changes a file', () => {
     await page.open(SOURCE.file);
     await page.agentChanged('Other; Brew.json', 'build');
     expect(page.file).toBe(SOURCE.file);
+  });
+});
+
+describe('finding a run again', () => {
+  const RUNS: BuildListing[] = [
+    { file: 'A; Alpha.json', stage: 'foundry', full: 'Alpha' },
+    { file: 'A; Zeta.json', stage: 'convert', full: 'Zeta' },
+    { file: 'A; Done Book.json', stage: 'done', full: 'Done Book' },
+  ];
+
+  it('an empty page lists the runs, unfinished first with their stage, each a link to it', async () => {
+    const page = new BuildPage(fakeIo({ runs: RUNS }));
+    await page.load();
+    const body = html(page);
+    const links = actionTags(body, 'open-run');
+    expect(links).toHaveLength(3);
+    expect(links[0]).toContain('href="/build?file=A%3B%20Alpha.json"');
+    expect(links[2]).toContain('href="/build?file=A%3B%20Done%20Book.json"');
+    expect(body.indexOf('Zeta')).toBeLessThan(body.indexOf('Done Book'));
+    expect(body).toContain('Foundry');
+    expect(body).toContain('Converting');
+  });
+
+  it('a page with a run open does not list the others', async () => {
+    const page = new BuildPage(fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)], runs: RUNS }));
+    await page.open(SOURCE.file);
+    expect(hasAction(html(page), 'open-run')).toBe(false);
+  });
+
+  it('a started run puts its file in the address', async () => {
+    const page = new BuildPage(fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }));
+    page.input = MARKDOWN;
+    page.guess();
+    page.setField('author', 'Tester');
+    expect(page.address).toBe('');
+    run.startBuild.mockResolvedValueOnce({ file: SOURCE.file, stage: 'sort' });
+    await page.start();
+    expect(page.address).toBe(SOURCE.file);
+  });
+
+  it('a page shows only the run its address names; another address gets a fresh page', async () => {
+    const a = new BuildPage(fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }));
+    await a.open(SOURCE.file);
+    expect(a.shows(SOURCE.file)).toBe(true);
+    expect(a.shows('Other; Run.json')).toBe(false);
+    expect(a.shows('')).toBe(false);
+
+    // A fresh page whose guessed name matches a run's still opens that run from its link.
+    const fresh = new BuildPage(fakeIo());
+    fresh.input = MARKDOWN;
+    fresh.guess();
+    fresh.setField('author', 'Tester');
+    expect(fresh.shows('')).toBe(true);
+    expect(fresh.shows(SOURCE.file)).toBe(false);
   });
 });

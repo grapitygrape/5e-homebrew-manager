@@ -29,7 +29,9 @@ import {
   pickableRecords,
   pickedRecords,
   sourceProblems,
+  type BuildListing,
   type BuildSource,
+  type BuildStage,
   type BuildState,
   type PickableRecord,
 } from '#lib/engine/build/index.ts';
@@ -94,6 +96,16 @@ const STEPS: { key: StripStep['key']; label: string }[] = [
   { key: 'save', label: 'Saved' },
 ];
 
+/** A stage as the run list names it. */
+export const STAGE_LABEL: Record<BuildStage, string> = {
+  sort: 'Sorting',
+  convert: 'Converting',
+  land: 'Homebrew file',
+  foundry: 'Foundry',
+  save: 'Saving',
+  done: 'Done',
+};
+
 export class BuildPage {
   readonly io: BuildIo;
 
@@ -113,9 +125,11 @@ export class BuildPage {
   file = $state('');
   #fileEdited = false;
   /** A run was opened here (from the address or an agent's build). */
-  #opened = false;
+  #opened = $state(false);
   /** The brew files in the working folder, for "a source is built once". */
   existing = $state<string[]>([]);
+  /** The runs in the app data, listed on an empty page to reopen. */
+  runs = $state.raw<BuildListing[]>([]);
 
   // ---- the run, as read from disk ----
   files = $state.raw<IntakeFiles | null>(null);
@@ -137,6 +151,10 @@ export class BuildPage {
   pasteError = $state<Record<string, string>>({});
 
   build = $derived<BuildState | null>(this.files?.state.build ?? null);
+  /** The `?file=` the address should carry: the run's file once there is one, so it can be found again. */
+  address = $derived(this.build ? this.file : '');
+  openRuns = $derived(this.runs.filter((r) => r.stage !== 'done'));
+  doneRuns = $derived(this.runs.filter((r) => r.stage === 'done'));
   /** The brew's records by list, for picking. */
   pickable = $derived(this.brew ? pickableRecords(this.brew) : []);
   stage = $derived(this.build?.stage ?? null);
@@ -235,13 +253,25 @@ export class BuildPage {
 
   // ---- reading the run ----
 
-  /** The brew files in the working folder. */
+  /** The brew files in the working folder, and the runs to list. */
   async load(): Promise<void> {
     try {
       this.existing = await this.io.list();
     } catch (e) {
       this.loadError = errorText(e);
     }
+    // The list is a way back in, not needed to start a run: a failure leaves it empty.
+    this.runs = (await this.io.listBuilds?.().catch((): BuildListing[] => [])) ?? [];
+  }
+
+  /**
+   * Whether this page is the one for the address's `?file=` (empty: no run).
+   * A page that started or opened a run belongs to that run's address only;
+   * any other address gets a fresh page, so nothing of this run carries over.
+   */
+  shows(file: string): boolean {
+    const mine = this.#opened || !!this.build;
+    return file ? mine && this.file === file : !mine;
   }
 
   /** Read the run's files again. */

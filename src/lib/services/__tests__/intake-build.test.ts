@@ -11,9 +11,12 @@ import { setFs } from '#lib/fs/index.ts';
 import { nodeFsAdapter } from '#lib/server/node-fs.ts';
 import { configProvider, setConfigProvider, type ConfigProvider } from '#lib/services/config.ts';
 import { emptyIntakeState, emptyOverlay, withAccepted } from '#lib/engine/intake/index.ts';
+import type { BuildStage, BuildState } from '#lib/engine/build/index.ts';
 import {
   intakeDir,
   keepPastedReply,
+  listBuildRuns,
+  saveIntakeState,
   loadIntakeOverlay,
   saveDecision,
   setAsideIntakeFolder,
@@ -99,5 +102,27 @@ describe('build files in the intake folder', () => {
     expect(existsSync(intakeDir('Gone.json'))).toBe(false);
     expect((await loadIntakeOverlay('Gone.json')).exists).toBe(false);
     expect(readFileSync(join(moved!, 'overlay.json'), 'utf8')).toContain('Old Rod');
+  });
+
+  it('lists the runs: unfinished ones first with their stage, then done ones', async () => {
+    const run = (file: string, full: string, stage: BuildStage): BuildState => ({
+      stage,
+      source: { json: 'X', abbreviation: 'X', full, author: 'A', rules: '2014', file },
+      inputHash: 'h',
+      types: {},
+      calls: {},
+      failed: [],
+    });
+    await saveIntakeState('A; Done Book.json', { ...emptyIntakeState(), build: run('A; Done Book.json', 'Done Book', 'done') });
+    await saveIntakeState('A; Zeta.json', { ...emptyIntakeState(), build: run('A; Zeta.json', 'Zeta', 'convert') });
+    await saveIntakeState('A; Alpha.json', { ...emptyIntakeState(), build: run('A; Alpha.json', 'Alpha', 'foundry') });
+    // Prepare for Foundry on a brew that wasn't built: no build, not listed.
+    await saveIntakeState('Plain.json', emptyIntakeState());
+
+    expect(await listBuildRuns()).toEqual([
+      { file: 'A; Alpha.json', stage: 'foundry', full: 'Alpha' },
+      { file: 'A; Zeta.json', stage: 'convert', full: 'Zeta' },
+      { file: 'A; Done Book.json', stage: 'done', full: 'Done Book' },
+    ]);
   });
 });

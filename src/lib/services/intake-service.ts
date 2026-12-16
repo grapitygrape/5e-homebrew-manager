@@ -35,7 +35,7 @@
  * in the webview, the web app through /api/homebrew/files/[file]/intake.
  */
 import { fs, path } from '#lib/fs/index.ts';
-import { isBuildKind, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
+import { isBuildKind, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
   callFileText,
   emptyIntakeState,
@@ -421,6 +421,39 @@ export async function writeReport(brewFile: string, text: string): Promise<strin
   const file = path.join(intakeDir(brewFile), 'report.md');
   await writeAtomic(file, text);
   return file;
+}
+
+/**
+ * Every Build New Source run: the intake folders whose state has a `build`,
+ * unfinished ones first, then done ones, each by file name. A folder that
+ * isn't its brew's own (a copy, renamed) is skipped.
+ */
+export async function listBuildRuns(): Promise<BuildListing[]> {
+  const root = intakeRoot();
+  let dirs: string[];
+  try {
+    dirs = (await fs().readDir(root)).filter((e) => e.isDirectory).map((e) => e.name);
+  } catch {
+    return [];
+  }
+  const texts = await fs().readManyText(dirs.map((d) => path.join(root, d, 'state.json')));
+  const out: BuildListing[] = [];
+  texts.forEach((text, i) => {
+    if (text == null) return;
+    const build = parseIntakeState(text.replace(/^\uFEFF/, '')).state.build;
+    if (!build || typeof build.source.file !== 'string') return;
+    const own = (() => {
+      try {
+        return intakeFolderName(build.source.file) === dirs[i];
+      } catch {
+        return false;
+      }
+    })();
+    if (!own) return;
+    out.push({ file: build.source.file, stage: build.stage, ...(build.source.full ? { full: build.source.full } : {}) });
+  });
+  const done = (b: BuildListing): number => (b.stage === 'done' ? 1 : 0);
+  return out.sort((a, b) => done(a) - done(b) || a.file.localeCompare(b.file));
 }
 
 // ---- the review page ----------------------------------------------------------------
