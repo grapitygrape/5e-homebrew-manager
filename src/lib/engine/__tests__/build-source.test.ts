@@ -30,14 +30,26 @@ describe('guessSource', () => {
   it('uses the first line when there is no heading, and an empty author', () => {
     const s = guessSource('\n  Cinder and Salt  \nA few words.\n');
     expect(s.full).toBe('Cinder and Salt');
-    expect(s.author).toBe('');
+    expect(s.author).toBe('Homebrew');
     expect(s.json).toBe('CinderAndSalt');
     expect(s.file).toBe('Homebrew; Cinder and Salt.json');
   });
 
   it('ignores a "by" line far from the top', () => {
     const lines = ['# Book', ...Array.from({ length: 30 }, (_, i) => `Line ${i}`), 'by Someone'];
-    expect(guessSource(lines.join('\n')).author).toBe('');
+    expect(guessSource(lines.join('\n')).author).toBe('Homebrew');
+  });
+
+  it('does not take a title that starts with "By" for a byline', () => {
+    const s = guessSource('By the Light of the Moon\n\nA short tale.\n');
+    expect(s.full).toBe('By the Light of the Moon');
+    expect(s.author).toBe('Homebrew');
+    expect(guessSource('# By the Light of the Moon\n').author).toBe('Homebrew');
+  });
+
+  it('does not take an opening sentence that starts with "By" for a byline', () => {
+    expect(guessSource('# Book\n\nBy the time the party arrives, the door is shut.\n').author).toBe('Homebrew');
+    expect(guessSource('# Book\n\nBy the lake\n').author).toBe('Homebrew');
   });
 
   it('strips markdown emphasis from the byline', () => {
@@ -94,8 +106,12 @@ describe('sourceProblems', () => {
     expect(sourceProblems(source(), ['mira test; the lost vale.JSON'])).toHaveLength(1);
   });
 
+  it('finds no problem in a guess from text with no byline', () => {
+    expect(sourceProblems(guessSource('# Cinder and Salt\n\nText.\n'), [])).toEqual([]);
+  });
+
   it('reports empty fields and a bad json id', () => {
-    expect(sourceProblems(source({ full: ' ', author: '' }), [])).toHaveLength(2);
+    expect(sourceProblems(source({ full: ' ', author: '' }), [])).toHaveLength(1);
     expect(sourceProblems(source({ json: 'Lost Vale!' }), [])).toHaveLength(1);
   });
 });

@@ -13,6 +13,23 @@ const RULES_2024 = /Weapon Mastery|Initiative \+|Failure:/;
 
 const BYLINE = /^[\s>*_-]*by\s+(.+?)[\s*_]*$/i;
 
+/** The author when no byline is found. */
+const DEFAULT_AUTHOR = 'Homebrew';
+
+/** A name, not prose: capitalised, a few words, no sentence punctuation. */
+const looksLikeName = (s: string): boolean =>
+  /^\p{Lu}/u.test(s) && !/[,.;:!?]/.test(s) && s.split(/\s+/).length <= 6;
+
+/** The byline's name from the lines near the top, skipping the title line. */
+function findAuthor(filled: string[], title: string): string {
+  for (const line of filled.slice(0, BYLINE_WINDOW)) {
+    if (line.replace(/^#\s+/, '').trim() === title) continue;
+    const name = BYLINE.exec(line)?.[1];
+    if (name && looksLikeName(name)) return name;
+  }
+  return DEFAULT_AUTHOR;
+}
+
 const words = (s: string): string[] => s.split(/[^A-Za-z0-9]+/).filter(Boolean);
 
 const pascal = (s: string): string =>
@@ -47,11 +64,7 @@ export function guessSource(text: string): BuildSource {
   const filled = lines.filter(Boolean);
   const heading = lines.find((l) => /^#\s+\S/.test(l));
   const full = (heading ? heading.replace(/^#\s+/, '').replace(/\s+#+$/, '') : (filled[0] ?? '')).trim();
-  const author =
-    filled
-      .slice(0, BYLINE_WINDOW)
-      .map((l) => BYLINE.exec(l)?.[1])
-      .find(Boolean) ?? '';
+  const author = findAuthor(filled, full);
   const json = pascal(full);
   return {
     json,
@@ -70,7 +83,6 @@ export function sourceProblems(s: BuildSource, existing: readonly string[]): str
     ['Title', s.full],
     ['Abbreviation', s.abbreviation],
     ['Id', s.json],
-    ['Author', s.author],
     ['File name', s.file],
   ];
   for (const [label, value] of fields) {
