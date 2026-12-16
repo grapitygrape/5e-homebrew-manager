@@ -5,13 +5,13 @@
  * calls were written. Made-up book text; the real converter for stat blocks
  * and spells.
  */
-import { describe, it, expect, vi } from 'vitest';
-import { emptyIntakeState, emptyOverlay, type IntakeCallMeta } from '#lib/engine/intake/index.ts';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeState } from '#lib/engine/intake/index.ts';
 import type { BuildSource } from '#lib/engine/build/index.ts';
 import type { Obj } from '#lib/util.ts';
 
 const intakeRun = vi.hoisted(() => ({
-  planIntakeRun: vi.fn(async () => ({ calls: 0, written: 0, reused: 0, gated: 0, fixes: 0, retired: 0, callTokens: 32000 })),
+  planIntakeRun: vi.fn(async (_file: string, _opts?: unknown) => ({ calls: 0, written: 0, reused: 0, gated: 0, fixes: 0, retired: 0, callTokens: 32000 })),
   applyIntakeStaged: vi.fn(async () => ({ accepted: 0, rejected: 0, redo: 0, skipped: [], backup: null })),
   previewApplyToFile: vi.fn(async () => ({ plan: { changed: false, marked: 0 }, expected: '', schema: false })),
   applyToFile: vi.fn(async () => ({ written: 0, marked: 0, backup: null, path: null })),
@@ -141,6 +141,8 @@ function fakeIo(opts: { existing?: string[]; missingGuide?: string } = {}) {
     existing: opts.existing ?? [],
     saves: 0,
     guidesRead: [] as string[],
+    /** Throws from the next write that matches. */
+    failNext: {} as { saveSource?: Error; savePlan?: (state: IntakeState) => Error | undefined },
   };
   const io: BuildIo = {
     read: async () => ({}),
@@ -156,6 +158,11 @@ function fakeIo(opts: { existing?: string[]; missingGuide?: string } = {}) {
     state: async () => structuredClone(disk.state),
     replies: async (_f, ids) => Object.fromEntries(ids.map((id) => [id, disk.replies[id] ?? null])),
     savePlan: async (_f, calls, state) => {
+      const boom = disk.failNext.savePlan?.(state);
+      if (boom) {
+        disk.failNext.savePlan = undefined;
+        throw boom;
+      }
       disk.saves++;
       for (const c of calls) {
         disk.prompts[c.meta.id] = c.prompt;
@@ -170,6 +177,11 @@ function fakeIo(opts: { existing?: string[]; missingGuide?: string } = {}) {
       Object.values(doc).flat().some((r) => String((r as Obj)?.name).startsWith('Broken')) ? ['name: not allowed'] : [],
     list: async () => [...disk.existing, ...Object.keys(disk.created)],
     saveSource: async (_f, s) => {
+      if (disk.failNext.saveSource) {
+        const boom = disk.failNext.saveSource;
+        disk.failNext.saveSource = undefined;
+        throw boom;
+      }
       disk.source = structuredClone(s);
     },
     loadSource: async () => structuredClone(disk.source!),
@@ -180,6 +192,10 @@ function fakeIo(opts: { existing?: string[]; missingGuide?: string } = {}) {
     create: async (file, text) => {
       if (file in disk.created || disk.existing.includes(file)) throw new Error(`${file} exists`);
       disk.created[file] = text;
+    },
+    readText: async (file) => {
+      if (!(file in disk.created)) throw new Error('not found');
+      return disk.created[file];
     },
     guide: async (name) => {
       if (name === opts.missingGuide) throw new Error(`no guide ${name}`);
@@ -222,6 +238,10 @@ function answer(
 const kinds = (disk: Disk, kind: string) => disk.calls.filter((c) => c.kind === kind);
 
 describe('build run, through fake files', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('start refuses an existing file name', async () => {
     const { disk, io } = fakeIo({ existing: [SOURCE.file] });
     await expect(startBuild({ markdown: ITEMS, source: SOURCE }, io)).rejects.toThrow(/already exists/);
@@ -424,6 +444,93 @@ describe('build run, through fake files', () => {
     expect(disk.state.build?.failed.map((f) => [f.section, f.name])).toEqual([['s002', 'Broken Wand']]);
     const brew = JSON.parse(disk.created[SOURCE.file]) as { item: Obj[] };
     expect(brew.item.map((i) => i.name)).toEqual(['Shelf', 'Ember Wand']);
+  });
+
+  it('a failed save of the converted spells loses nothing: the next advance covers them', async () => {
+    const { disk, io } = fakeIo();
+    await startBuild({ markdown: SPELLS, source: SOURCE }, io);
+    answer(disk, { typeOf: (h) => (['Ashen Veil', 'Spark', 'Frost Nail'].includes(h) ? 'spell' : 'book') });
+    disk.failNext.saveSource = new Error('disk full');
+    await expect(checkBuildReplies(SOURCE.file, io)).rejects.toThrow('disk full');
+    expect(disk.source?.converted?.spell).toEqual([]);
+    expect(disk.state.build?.handled).toBeUndefined();
+
+    await advanceBuild(SOURCE.file, io);
+    const asked = kinds(disk, 'build-convert').flatMap((c) => disk.state.build!.calls[c.id].sections);
+    const covered = new Set([...asked, ...(disk.state.build?.handled ?? [])]);
+    for (const id of ['s001', 's002', 's003']) expect(covered.has(id)).toBe(true);
+    expect(disk.source?.converted?.spell).toHaveLength(3);
+  });
+
+  it('a stop between writing the brew and saving the state is finished by the next advance', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-16T10:00:00Z'));
+    const { disk, io } = fakeIo();
+    await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
+    answer(disk, { itemsOf: () => ['Ember Rod'] });
+    disk.failNext.savePlan = (state) => (state.build?.landedAt ? new Error('stopped') : undefined);
+    await expect(checkBuildReplies(SOURCE.file, io)).rejects.toThrow('stopped');
+    expect(Object.keys(disk.created)).toEqual([SOURCE.file]);
+    expect(disk.state.build?.landedAt).toBeUndefined();
+
+    // Later, the time has moved on; the brew must still be taken as the same one.
+    vi.setSystemTime(new Date('2026-12-16T10:05:00Z'));
+    const out = await advanceBuild(SOURCE.file, io);
+    expect(disk.state.build?.landedAt).toBeTruthy();
+    expect(out.stage).not.toBe('land');
+    expect(Object.keys(disk.created)).toEqual([SOURCE.file]);
+  });
+
+  it('the save stage writes into the file once, however often it is advanced', async () => {
+    const { disk, io } = fakeIo();
+    intakeRun.applyToFile.mockClear();
+    intakeRun.previewApplyToFile.mockResolvedValue({ plan: { changed: true, marked: 0 }, expected: '', schema: false } as never);
+    try {
+      await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
+      answer(disk, { itemsOf: () => ['Ember Rod'] });
+      await checkBuildReplies(SOURCE.file, io);
+      expect(disk.state.build?.stage).toBe('save');
+      await advanceBuild(SOURCE.file, io);
+      await advanceBuild(SOURCE.file, io);
+      expect(intakeRun.applyToFile).toHaveBeenCalledTimes(1);
+      expect(disk.state.build?.appliedAt).toBeTruthy();
+    } finally {
+      intakeRun.previewApplyToFile.mockResolvedValue({ plan: { changed: false, marked: 0 }, expected: '', schema: false } as never);
+    }
+  });
+
+  it('an asked-again request that comes back empty is no failure when its records were kept', async () => {
+    const { disk, io } = fakeIo();
+    await startBuild({ markdown: ITEMS, source: SOURCE, callTokens: 1 }, io);
+    answer(disk, { typeOf: () => 'item' });
+    await checkBuildReplies(SOURCE.file, io);
+    answer(disk, { itemsOf: () => ['Ember Rod'] });
+    await checkBuildReplies(SOURCE.file, io);
+    answer(disk, { itemsOf: () => [] }); // the asked-again requests say nothing new
+    await checkBuildReplies(SOURCE.file, io);
+
+    expect(disk.state.build?.failed).toEqual([]);
+    expect((JSON.parse(disk.created[SOURCE.file]) as { item: Obj[] }).item).toHaveLength(1);
+  });
+
+  it('sorts requests by section number, not by text', async () => {
+    const { disk, io } = fakeIo();
+    await startBuild({ markdown: ITEMS, source: SOURCE }, io);
+    answer(disk, { typeOf: () => 'item' });
+    await checkBuildReplies(SOURCE.file, io);
+    // Two checked requests whose ids sort the wrong way as text.
+    const base = { kind: 'build-convert', type: 'item', status: 'checked', attempts: 1 } as const;
+    disk.state.build = {
+      ...disk.state.build!,
+      calls: {
+        a: { ...base, id: 'a', sections: ['s1000'] },
+        b: { ...base, id: 'b', sections: ['s999'] },
+      },
+    };
+    disk.results.a = { records: { item: [{ name: 'Late', source: 'TestBook' }] }, failed: [] };
+    disk.results.b = { records: { item: [{ name: 'Early', source: 'TestBook' }] }, failed: [] };
+    await advanceBuild(SOURCE.file, io);
+    expect((JSON.parse(disk.created[SOURCE.file]) as { item: Obj[] }).item.map((i) => i.name)).toEqual(['Early', 'Late']);
   });
 
   it('the Foundry stage plans the intake on the landed file', async () => {

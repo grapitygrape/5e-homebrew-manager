@@ -346,10 +346,11 @@ async function enterConvert(
 
   const run = spellRun(outline, types);
   if (run) {
+    const refs = await io.refs();
+    const after = outline[outline.indexOf(run[run.length - 1]) + 1];
+    let spells: Obj[] | null = null;
     try {
-      const refs = await io.refs();
-      const after = outline[outline.indexOf(run[run.length - 1]) + 1];
-      const spells = convertBook({
+      spells = convertBook({
         markdown: src.markdown,
         refs,
         source: source.json,
@@ -358,13 +359,16 @@ async function enterConvert(
         sections: { spells: { start: run[0].heading, end: after?.heading ?? null } },
         ...(src.pdf ? { pdfText: src.pdf.pdfText, bookmarks: src.pdf.bookmarks, pageWords: src.pdf.pageWords } : {}),
       }).spell as unknown as Obj[];
+    } catch {
+      // The converter can't find the run's headings: the spells go to requests.
+    }
+    if (spells) {
+      converted = { ...converted, spell: spells };
+      // Saved before the sections count as handled: if this throws, nothing is lost.
+      await io.saveSource(file, { ...src, converted });
       // A section the converter made no spell of stays a request.
       const made = new Set(spells.map((s) => normName(String(s.name))));
       for (const s of run) if (made.has(normName(s.heading))) handled.add(s.id);
-      converted = { ...converted, spell: spells };
-      await io.saveSource(file, { ...src, converted });
-    } catch {
-      // The converter can't find the run's headings: the spells go to requests.
     }
   }
 
@@ -393,6 +397,10 @@ async function enterConvert(
 
 // ---- checking replies -----------------------------------------------------------
 
+/** Request order: by first section, numerically (s1000 after s999), then by attempt. */
+const byFirstSection = (a: BuildCallState, b: BuildCallState): number =>
+  a.sections[0].localeCompare(b.sections[0], undefined, { numeric: true }) || a.attempts - b.attempts;
+
 const failureNote = (failures: BuildFailure[]): string =>
   failures.map((f) => (f.name ? `${f.name}: ${f.reason}` : f.reason)).join(' | ').slice(0, 800);
 
@@ -416,7 +424,7 @@ export async function checkBuildReplies(
   const replied = new Set(files.replied);
   const todo = Object.values(build.calls)
     .filter((c) => c.status === 'sent' && replied.has(c.id))
-    .sort((a, b) => a.sections[0].localeCompare(b.sections[0]) || a.attempts - b.attempts);
+    .sort(byFirstSection);
   const out = { checked: 0, failed: 0 };
   if (!todo.length) return out;
 
@@ -465,7 +473,7 @@ export async function checkBuildReplies(
           const problems = failed.filter((f) => c.sections.includes(f.section)).map((f) => `${f.section}: ${f.reason}`);
           return {
             meta: { ...c.meta, id, label: `${c.meta.label} again` },
-            prompt: c.prompt.replace('\nOUTLINE\n', `\nTHE LAST ANSWER'S PROBLEMS (fix these)\n${problems.join('\n')}\n\nOUTLINE\n`),
+            prompt: `${c.prompt}\nTHE LAST ANSWER'S PROBLEMS (fix these in this answer)\n${problems.join('\n')}\n`,
             sections: c.sections,
           };
         });
@@ -478,7 +486,16 @@ export async function checkBuildReplies(
         { ...(validate ? { validate } : {}), taken, source: build.source },
       );
       // An asked-again request repeats what was kept the first time; that is no failure.
-      failed.push(...(call.attempts > 1 ? got.failed.filter((f) => !alreadyConverted(f)) : got.failed));
+      // Nor is an empty answer when the first one failed only because everything was kept.
+      const earlier = Object.values(build.calls)
+        .filter((c) => c.id !== call.id && c.kind === CONVERT_KIND && c.status !== 'sent' && c.attempts < call.attempts)
+        .flatMap((c) => kept[c.id]?.failed ?? []);
+      const keptAlready = call.sections.every((id) => {
+        const was = earlier.filter((f) => f.section === id);
+        return was.length > 0 && was.every(alreadyConverted);
+      });
+      const noRecords = (f: BuildFailure): boolean => keptAlready && f.reason.startsWith('the reply has no records');
+      failed.push(...(call.attempts > 1 ? got.failed.filter((f) => !alreadyConverted(f) && !noRecords(f)) : got.failed));
       for (const [prop, list] of Object.entries(got.records)) for (const r of list) taken.add(recordKey(prop, r));
       await io.saveBuildResult(file, call.id, { records: got.records, failed });
 
@@ -551,7 +568,7 @@ function landedBrew(
 
   const calls = Object.values(build.calls)
     .filter((c) => c.kind === CONVERT_KIND && results[c.id])
-    .sort((a, b) => a.sections[0].localeCompare(b.sections[0]) || a.attempts - b.attempts);
+    .sort(byFirstSection);
   for (const call of calls)
     for (const [prop, list] of Object.entries(results[call.id].records))
       for (const rec of list) {
@@ -578,12 +595,18 @@ function landedBrew(
 }
 
 /** Write the new brew from what was converted; a copy a stopped run already wrote is taken as written. */
-async function land(file: string, io: BuildIo, build: BuildState): Promise<string> {
+async function land(file: string, io: BuildIo, start: BuildState): Promise<string> {
+  let build = start;
   const src = await io.loadSource(file);
   const results = await io.buildResults(file, Object.keys(build.calls));
   const outline = outlineFor(src.markdown, build);
   const texts = sectionTexts(outline, outlineText(src.markdown).split('\n'));
-  const at = new Date();
+  // The time is kept before the file is written, so a re-run after a stop writes the same text.
+  if (!build.landingAt) {
+    build = { ...build, landingAt: nowIso() };
+    await saveBuild(file, io, build);
+  }
+  const at = new Date(build.landingAt!);
   const brew = landedBrew(build, src, results, texts, at);
   try {
     await io.create(build.source.file, brew.text);
@@ -591,28 +614,32 @@ async function land(file: string, io: BuildIo, build: BuildState): Promise<strin
     const have = await io.readText?.(build.source.file).catch(() => null);
     if (have !== brew.text) throw e;
   }
-  await saveBuild(file, io, { ...build, failed: [...build.failed, ...brew.failed], landedAt: at.toISOString() });
+  await saveBuild(file, io, { ...build, failed: [...build.failed, ...brew.failed], landedAt: build.landingAt });
   const n = build.failed.length + brew.failed.length;
   return `land: ${brew.records} record${brew.records === 1 ? '' : 's'}${n ? `, ${n} failed` : ''}`;
 }
 
 /**
  * Accept what the Foundry pass proposed (a new source: land everything, edit
- * after), write its 5etools half into the brew, then save the Foundry
- * version. Returns whether the run is finished.
+ * after), write its homebrew half into the brew, then save the Foundry
+ * version. The first two happen once (`appliedAt`), so calling again while
+ * the snapshot is missing writes nothing. Returns whether the run is finished.
  */
-async function finishSave(file: string, io: BuildIo, did: string[]): Promise<boolean> {
-  const files = await io.files(file);
-  const staged = stagedFor(buildReview(files), 'accept', { all: true });
-  const count = Object.keys(staged).length;
-  if (count) {
-    await applyIntakeStaged(file, staged, io);
-    did.push(`save: accepted ${count} proposal${count === 1 ? '' : 's'}`);
-  }
-  const preview = await previewApplyToFile(file, { io });
-  if (preview.plan.changed || preview.plan.marked) {
-    const written = await applyToFile(file, preview, io);
-    did.push(`save: wrote ${written.written} change${written.written === 1 ? '' : 's'} into the file`);
+async function finishSave(file: string, io: BuildIo, build: BuildState, did: string[]): Promise<boolean> {
+  if (!build.appliedAt) {
+    const files = await io.files(file);
+    const staged = stagedFor(buildReview(files), 'accept', { all: true });
+    const count = Object.keys(staged).length;
+    if (count) {
+      await applyIntakeStaged(file, staged, io);
+      did.push(`save: accepted ${count} proposal${count === 1 ? '' : 's'}`);
+    }
+    const preview = await previewApplyToFile(file, { io });
+    if (preview.plan.changed || preview.plan.marked) {
+      const written = await applyToFile(file, preview, io);
+      did.push(`save: wrote ${written.written} change${written.written === 1 ? '' : 's'} into the file`);
+    }
+    await saveBuild(file, io, { ...(await io.state(file)).build!, appliedAt: nowIso() });
   }
   // TODO(Task 9): the snapshot is `io.saveSnapshot`, wired in apiBuildIo there.
   // Until it exists the run waits here rather than claim a saved Foundry version.
@@ -662,7 +689,7 @@ export async function advanceBuild(
       did.push(await land(file, io, build));
       continue;
     }
-    if (build.stage === 'save' && !build.savedAt && (await finishSave(file, io, did))) continue;
+    if (build.stage === 'save' && !build.savedAt && (await finishSave(file, io, build, did))) continue;
     return { stage: build.stage, did };
   }
   throw new Error(`The build of ${file} did not settle.`);

@@ -70,8 +70,12 @@ export interface BuildState {
   handled?: string[];
   calls: Record<string, BuildCallState>;
   failed: BuildFailure[];
+  /** The time put in the new brew's dates, kept before the file is written so a re-run writes the same text. */
+  landingAt?: string;
   /** When the converted records were written into the new brew (ISO time). */
   landedAt?: string;
+  /** When the Foundry proposals were accepted and their file half written (ISO time). */
+  appliedAt?: string;
   /** When the Foundry version was saved (ISO time). */
   savedAt?: string;
 }
