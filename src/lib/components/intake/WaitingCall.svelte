@@ -62,6 +62,8 @@
   async function drop(e: DragEvent) {
     e.preventDefault();
     over = false;
+    // Not while a check or plan is running.
+    if (disabled) return;
     const f = e.dataTransfer?.files?.[0];
     if (!f) return;
     if (!REPLY_FILE.test(f.name)) {
@@ -69,8 +71,15 @@
       return;
     }
     dropError = '';
+    let text: string;
+    try {
+      text = await f.text();
+    } catch (err) {
+      dropError = `Couldn't read ${f.name}: ${err instanceof Error ? err.message : String(err)}`;
+      return;
+    }
     // The same save as a paste.
-    onsave(await f.text());
+    onsave(text);
   }
 
   const names = $derived(call.records.map((r) => r.key.name));
@@ -116,7 +125,7 @@
       role="group"
       ondragover={(e) => {
         e.preventDefault();
-        over = true;
+        over = !disabled;
       }}
       ondragleave={() => (over = false)}
       ondrop={drop}
