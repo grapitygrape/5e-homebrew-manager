@@ -4,7 +4,8 @@
  * brew-shaped reply checked record by record.
  */
 import { describe, it, expect } from 'vitest';
-import { BREW_PROP, GUIDES_FOR, checkConvertReply, convertCalls, CONVERT_KIND, CONVERT_TEMPLATE } from '../build/index.ts';
+import { BREW_PROP, GUIDES_FOR, checkConvertReply, convertCalls, recordKey, CONVERT_KIND, CONVERT_TEMPLATE } from '../build/index.ts';
+import { parseJsonReply } from '../intake/reply.ts';
 import type { OutlineSection } from '../build/outline.ts';
 import type { BuildSource, SectionType } from '../build/types.ts';
 import { estimateTokens } from '../intake/prompt.ts';
@@ -121,12 +122,51 @@ describe('convertCalls', () => {
   });
 });
 
+describe('convertCalls sizing and wording', () => {
+  it('keeps a call with PDF pages within the call size', () => {
+    const { sections, markdown } = book(3);
+    sections.forEach((s, n) => (s.page = n + 1));
+    const types: Record<string, SectionType> = { s000: 'spell', s001: 'spell', s002: 'spell' };
+    const pdfPages = { 1: 'one '.repeat(60), 2: 'two '.repeat(60), 3: 'three '.repeat(60) };
+    const base = { sections, types, markdown, pdfPages, source, guides: small };
+    const two = convertCalls({ ...base, types: { s000: 'spell', s001: 'spell' }, callTokens: 100000 })[0].meta.tokens;
+    const callTokens = two - 5;
+    const calls = convertCalls({ ...base, callTokens });
+    expect(calls.length).toBeGreaterThan(1);
+    for (const c of calls) expect(c.meta.tokens).toBeLessThanOrEqual(callTokens);
+    expect(calls.flatMap((c) => c.sections)).toEqual(['s000', 's001', 's002']);
+  });
+
+  it('a quote in the source name does not break the example', () => {
+    const { sections, markdown } = book(1);
+    const odd = { ...source, full: 'The "Lost" Vale', author: 'Mira "M" Test' };
+    const [call] = convertCalls({ sections, types: { s000: 'spell' }, markdown, source: odd, guides: small, callTokens: 100000 });
+    const example = call.prompt.split('\n').find((l) => l.startsWith('{"_meta"'))!;
+    const parsed = JSON.parse(example.replace(', "spell": [ ... ]}', '}')) as Obj;
+    expect(((parsed._meta as Obj).sources as Obj[])[0].full).toBe('The "Lost" Vale');
+  });
+
+  it('still reads right when the guide text is missing', () => {
+    const { sections, markdown } = book(1);
+    const [call] = convertCalls({ sections, types: { s000: 'spell' }, markdown, source, guides: {}, callTokens: 100000 });
+    expect(call.prompt).not.toMatch(/follow the guide/i);
+    expect(call.prompt).not.toContain('=== GUIDE');
+  });
+});
+
 describe('BREW_PROP', () => {
   it('names a brew prop for every type that has guides', () => {
     expect(Object.keys(BREW_PROP).sort()).toEqual(Object.keys(GUIDES_FOR).sort());
     expect(BREW_PROP.creature).toBe('monster');
     expect(BREW_PROP.race).toBe('race');
     expect(BREW_PROP.spell).toBe('spell');
+  });
+});
+
+describe('parseJsonReply', () => {
+  it('reads an unfenced reply with prose and a trailing comma', () => {
+    expect(parseJsonReply('Here: {"item": [{"name": "A"},],}')).toEqual({ value: { item: [{ name: 'A' }] } });
+    expect(parseJsonReply('no json').error).toBeDefined();
   });
 });
 
@@ -178,6 +218,37 @@ describe('checkConvertReply', () => {
     const out = checkConvertReply(text, call, { taken: new Set(), source });
     expect(out.records.item).toHaveLength(1);
     expect(out.failed).toEqual([]);
+  });
+
+  it('keeps repeated class features that differ by level', () => {
+    const asi = (level: number): Obj => ({ name: 'Ability Score Improvement', className: 'Warden', classSource: 'LostVale', level });
+    const feature = { sections: ['s000'], type: 'class' as SectionType };
+    const out = checkConvertReply(fenced({ classFeature: [asi(4), asi(8)] }), feature, { taken: new Set(), source });
+    expect(out.records.classFeature.map((r) => r.level)).toEqual([4, 8]);
+    expect(out.failed).toEqual([]);
+    // The same level twice is still a repeat, and the key is what the run keeps.
+    const again = checkConvertReply(fenced({ classFeature: [asi(4)] }), feature, {
+      taken: new Set([recordKey('classFeature', asi(4))]),
+      source,
+    });
+    expect(again.failed[0].reason).toMatch(/already converted/);
+    expect(recordKey('item', { name: 'Ring' })).toBe('item:ring');
+    expect(recordKey('subclassFeature', { name: 'Rage', className: 'Warden', subclassShortName: 'Ash', level: 3 })).toBe(
+      'subclassfeature:rage|warden|ash|3',
+    );
+  });
+
+  it('puts a record failure on the section whose text names it', () => {
+    const out = checkConvertReply(
+      fenced({ item: [ring, bad] }),
+      { sections: ['s001', 's002'], type: 'item', text: { s001: 'The Ring of Ash is warm.', s002: 'A cursed BAD RING lurks.' } },
+      { taken: new Set(), source, validate: (doc) => ((doc.item as Obj[])[0].name === 'Bad Ring' ? ['no rarity'] : []) },
+    );
+    expect(out.failed).toEqual([{ section: 's002', name: 'Bad Ring', reason: 'no rarity' }]);
+    const lost = checkConvertReply(fenced({ item: [bad] }), { sections: ['s001', 's002'], type: 'item', text: { s001: 'x', s002: 'y' } }, {
+      taken: new Set(), source, validate: () => ['no rarity'],
+    });
+    expect(lost.failed[0].section).toBe('s001');
   });
 
   it('fails every section of the call when the reply is not JSON', () => {

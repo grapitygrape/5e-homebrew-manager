@@ -97,7 +97,7 @@ function promptOf(
   return [
     `You are converting part of a 5e homebrew book, "${source.full}" (${source.rules} rules), into the homebrew format's JSON.`,
     '',
-    `The sections below are each a ${type}. Convert every record in them and leave nothing out. Follow the guide${guideFiles.length > 1 ? 's' : ''} exactly.`,
+    `The sections below are each a ${type}. Convert every record in them and leave nothing out.${guideFiles.length ? ` Follow the guide${guideFiles.length > 1 ? 's' : ''} below exactly.` : ''}`,
     '',
     ...guideFiles.flatMap((f) => [`=== GUIDE: ${f} ===`, guides[f].trim(), '=== END GUIDE ===', '']),
     'THE SOURCE (use it for _meta, and for the "source" of every record)',
@@ -111,11 +111,11 @@ function promptOf(
     ...(pages.length
       ? ['PDF PAGES (the printed pages of the same text, to check against where the sections above look wrong)', ...pages, '']
       : []),
-    `Reply with one brew object in a \`\`\`json fence and no other text. Put the records under "${prop}"; any other kind of record the guide names goes in its own list.`,
-    `Set "source": "${source.json}" on every record.`,
+    `Reply with one brew object in a \`\`\`json fence and no other text. Put the records under "${prop}"; any other kind of record (such as a class feature) goes in its own list.`,
+    `Set "source": ${JSON.stringify(source.json)} on every record.`,
     '',
     '```json',
-    `{"_meta": {"sources": [{"json": "${source.json}", "abbreviation": "${source.abbreviation}", "full": "${source.full}", "authors": ["${source.author}"]}]}, "${prop}": [ ... ]}`,
+    `{"_meta": ${JSON.stringify({ sources: [{ json: source.json, abbreviation: source.abbreviation, full: source.full, authors: [source.author] }] })}, "${prop}": [ ... ]}`,
     '```',
     '',
   ].join('\n');
@@ -130,8 +130,8 @@ export const convertPromptTokens = (
 
 /**
  * The convert requests. A call holds sections of one type, in document
- * order, while the fixed prompt (guides included), their text, their redo
- * notes and the PDF pages they span fit `callTokens`. A section that doesn't
+ * order, while the whole prompt (guides, their text, their redo notes and
+ * the PDF pages they span) stays within `callTokens`. A section that doesn't
  * fit is a call of its own, over the size if need be: none is dropped.
  */
 export function convertCalls(input: ConvertInput): ConvertCall[] {
@@ -147,7 +147,6 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
 
   const calls: ConvertCall[] = [];
   for (const [type, indexes] of byType) {
-    const budget = callTokens - convertPromptTokens(type, source, guides);
     const parts = indexes.map((i) => {
       const s = sections[i];
       const text = markdown.slice(s.start, s.end).join('\n');
@@ -156,36 +155,29 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
       return { s, text, block, pages };
     });
 
-    // Each page is counted once per call, by the first section that needs it.
-    const pageCost = (n: number): number => estimateTokens(pageBlock(n, pdfPages![n]));
+    // Sized by the real prompt of the group, so framing and page headers count.
+    // A call holds at least one section, over the size if it must.
+    const promptFor = (group: typeof parts): string =>
+      promptOf(
+        type,
+        source,
+        guides,
+        group.map((p) => p.block),
+        [...new Set(group.flatMap((p) => p.pages))].sort((x, y) => x - y).map((n) => pageBlock(n, pdfPages![n])),
+      );
     const groups: (typeof parts)[] = [];
     let cur: typeof parts = [];
-    let used = 0;
-    let usedPages = new Set<number>();
     for (const p of parts) {
-      const cost = (): number =>
-        estimateTokens(p.block) + p.pages.filter((n) => !usedPages.has(n)).reduce((t, n) => t + pageCost(n), 0);
-      if (cur.length && used + cost() > budget) {
+      if (cur.length && estimateTokens(promptFor([...cur, p])) > callTokens) {
         groups.push(cur);
         cur = [];
-        used = 0;
-        usedPages = new Set();
       }
-      used += cost();
-      p.pages.forEach((n) => usedPages.add(n));
       cur.push(p);
     }
     if (cur.length) groups.push(cur);
 
     for (const group of groups) {
-      const pageNumbers = [...new Set(group.flatMap((p) => p.pages))].sort((a, b) => a - b);
-      const prompt = promptOf(
-        type,
-        source,
-        guides,
-        group.map((p) => p.block),
-        pageNumbers.map((n) => pageBlock(n, pdfPages![n])),
-      );
+      const prompt = promptFor(group);
       const id = callId(
         CONVERT_KIND,
         group.map((p) => ({
@@ -218,6 +210,21 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
   return calls;
 }
 
+/**
+ * A record's identity in a run, lowercased: its prop and name, and for the
+ * features that repeat a name (a class's at each level) what tells them apart.
+ */
+export function recordKey(prop: string, rec: Obj): string {
+  const part = (k: string): string => String(rec[k] ?? '');
+  const tail =
+    prop === 'classFeature'
+      ? [part('name'), part('className'), part('level')]
+      : prop === 'subclassFeature'
+        ? [part('name'), part('className'), part('subclassShortName'), part('level')]
+        : [part('name')];
+  return `${prop}:${tail.join('|')}`.toLowerCase();
+}
+
 /** The `_meta` a one-record brew carries, so a schema check sees a whole file. */
 const metaOf = (source: BuildSource): Obj => ({
   sources: [
@@ -237,19 +244,19 @@ const metaOf = (source: BuildSource): Obj => ({
 /**
  * A reply, checked. It is a brew object (`{"spell": [...]}`); every list in
  * it is read, `_meta` is ignored. Each record is checked alone as a one-source
- * brew, and kept or failed on its own. A record whose `prop:name` is taken,
- * here or earlier in the run, fails as already converted. A failure names the
- * call's section when it has one, else all of them, as the reply doesn't say
- * which section a record came from.
+ * brew, and kept or failed on its own. A record whose `recordKey` is in
+ * `taken` (or repeats one earlier in the reply) fails as already converted.
+ * A record's failure names one section: the first in the call whose text
+ * (`call.text`) holds the record's name, else the call's first. A failure of
+ * the whole reply names every section of the call.
  */
 export function checkConvertReply(
   text: string,
-  call: { sections: string[]; type: SectionType },
+  call: { sections: string[]; type: SectionType; text?: Record<string, string> },
   opts: { validate?: (doc: Obj) => string[]; taken: ReadonlySet<string>; source: BuildSource },
 ): { records: Record<string, Obj[]>; failed: BuildFailure[] } {
   const records: Record<string, Obj[]> = {};
   const failed: BuildFailure[] = [];
-  const where = call.sections.join(', ');
   const failAll = (reason: string): void => {
     for (const section of call.sections) failed.push({ section, reason });
   };
@@ -265,6 +272,11 @@ export function checkConvertReply(
   }
 
   const taken = new Set([...opts.taken].map((k) => k.toLowerCase()));
+  const sectionOf = (name?: string): string => {
+    const n = name?.toLowerCase();
+    const hit = n ? call.sections.find((id) => call.text?.[id]?.toLowerCase().includes(n)) : undefined;
+    return hit ?? call.sections[0];
+  };
   const meta = metaOf(opts.source);
   let found = 0;
   for (const [prop, list] of Object.entries(value)) {
@@ -272,19 +284,19 @@ export function checkConvertReply(
     for (const item of list) {
       found++;
       if (!isObj(item) || typeof item.name !== 'string' || !item.name.trim()) {
-        failed.push({ section: where, reason: `a record under "${prop}" has no name` });
+        failed.push({ section: sectionOf(), reason: `a record under "${prop}" has no name` });
         continue;
       }
       const name = item.name;
-      const key = `${prop}:${name}`.toLowerCase();
+      const key = recordKey(prop, item);
       if (taken.has(key)) {
-        failed.push({ section: where, name, reason: `already converted: ${prop} "${name}"` });
+        failed.push({ section: sectionOf(name), name, reason: `already converted: ${prop} "${name}"` });
         continue;
       }
       const record: Obj = { ...item, source: opts.source.json };
       const problems = opts.validate?.({ _meta: meta, [prop]: [record] }) ?? [];
       if (problems.length) {
-        failed.push({ section: where, name, reason: problems.join('; ') });
+        failed.push({ section: sectionOf(name), name, reason: problems.join('; ') });
         continue;
       }
       taken.add(key);
