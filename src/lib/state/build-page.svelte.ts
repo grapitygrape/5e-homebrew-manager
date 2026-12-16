@@ -1,0 +1,323 @@
+/**
+ * lib/state/build-page.svelte.ts — the Build New Source page (routes/build):
+ * the pasted text, the source's details, the run's files as the page reads
+ * them (stage, waiting requests, failures) and the page's actions. Thin: the
+ * run is lib/build-run.ts (the same steps the agent route runs), the status
+ * is engine/intake/agent.ts; this keeps their results in runes.
+ *
+ * One action runs at a time: while `busy` is set every other action is
+ * refused, so a click can't start a second operation on the same run.
+ */
+import { getIntakeCallPrompt, openExternalTarget, savePastedIntakeReply } from '#lib/api/index.ts';
+import {
+  apiBuildIo,
+  buildHeadings,
+  checkBuild,
+  saveAgain,
+  startBuild,
+  type BuildIo,
+  type StartInput,
+} from '#lib/build-run.ts';
+import { brewFileName, guessSource, sourceProblems, type BuildSource, type BuildState } from '#lib/engine/build/index.ts';
+import {
+  agentStatus,
+  buildQueue,
+  DEFAULT_CALL_TOKENS,
+  pastePrompt,
+  promptFromCallFile,
+  runSummary,
+  type IntakeCallMeta,
+  type IntakeFiles,
+} from '#lib/engine/intake/index.ts';
+import { copyText } from '#lib/clipboard.ts';
+import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
+import { errorText, plural, type Obj } from '#lib/util.ts';
+
+export type BuildBusy = '' | 'load' | 'start' | 'check' | 'save-again';
+
+/** The details a creator can edit; the file name has its own rule. */
+export type SourceField = 'full' | 'abbreviation' | 'json' | 'author' | 'rules' | 'file';
+
+/** A request the run waits on: its meta, and what it asks about. */
+export interface WaitingRequest {
+  call: IntakeCallMeta;
+  names: string[];
+  /** A sort or convert request (sections), not an intake one (records). */
+  build: boolean;
+}
+
+export interface StripStep {
+  key: 'sort' | 'convert' | 'land' | 'foundry' | 'save';
+  label: string;
+  state: 'done' | 'active' | 'todo';
+  /** "4/9" while the step has requests. */
+  progress?: string;
+}
+
+const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
+
+/** How many creatures lack at least one ability score. */
+export function missingAbilityScores(brew: Obj): number {
+  const monsters = Array.isArray(brew.monster) ? (brew.monster as Obj[]) : [];
+  return monsters.filter((m) => ABILITIES.some((a) => typeof m[a] !== 'number')).length;
+}
+
+/** The brew's Foundry copy lives beside its intake folder: `content/foundry/<file>` for `content/intake/<file>`. */
+export function snapshotDirOf(intakeDir: string | undefined): string | undefined {
+  return intakeDir?.replace(/([\\/])intake([\\/][^\\/]+)$/, '$1foundry$2');
+}
+
+const STEPS: { key: StripStep['key']; label: string }[] = [
+  { key: 'sort', label: 'Sorting' },
+  { key: 'convert', label: 'Converting' },
+  { key: 'land', label: 'Homebrew file' },
+  { key: 'foundry', label: 'Foundry' },
+  { key: 'save', label: 'Saved' },
+];
+
+export class BuildPage {
+  readonly io: BuildIo;
+
+  // ---- the input and the source form ----
+  input = $state('');
+  /** The PDF the run checks against; the picker is off until the PDF reader is in. */
+  pdf = $state<StartInput['pdf'] | null>(null);
+  source = $state<BuildSource | null>(null);
+  /** Tokens of records per request; the run keeps it. */
+  callTokens = $state(DEFAULT_CALL_TOKENS);
+  /** The brew file's name: follows the author and title until the creator edits it. */
+  file = $state('');
+  #fileEdited = false;
+  /** The brew files in the working folder, for "a source is built once". */
+  existing = $state<string[]>([]);
+
+  // ---- the run, as read from disk ----
+  files = $state.raw<IntakeFiles | null>(null);
+  /** Section id to its heading, for the requests and failures that name sections. */
+  headings = $state.raw<Record<string, string>>({});
+  /** Landed creatures missing an ability score; set for a run with no PDF. */
+  missingScores = $state<number | null>(null);
+  loadError = $state('');
+
+  busy = $state<BuildBusy>('');
+  banner = $state<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
+  /** Why a pasted reply wasn't kept, by call id. */
+  pasteError = $state<Record<string, string>>({});
+
+  build = $derived<BuildState | null>(this.files?.state.build ?? null);
+  stage = $derived(this.build?.stage ?? null);
+  failed = $derived(this.build?.failed ?? []);
+  status = $derived(this.files && this.build ? agentStatus(this.file, this.files, this.headings) : null);
+  waiting = $derived.by<WaitingRequest[]>(() => {
+    const files = this.files;
+    if (!files || !this.status) return [];
+    const isBuild = new Set(buildQueue(files).waiting.map((c) => c.id));
+    return this.status.waiting.flatMap((w) => {
+      const call = files.calls.find((c) => c.id === w.call);
+      return call ? [{ call, names: w.records, build: isBuild.has(w.call) }] : [];
+    });
+  });
+  /** Replies kept and not checked yet. */
+  unchecked = $derived(this.status?.unchecked.length ?? 0);
+  /** What stops a run from starting; empty once it has started (the name is taken by then). */
+  problems = $derived(this.build || !this.source ? [] : sourceProblems({ ...this.source, file: this.file }, this.existing));
+  /** The run's own call size once it has one. */
+  runCallTokens = $derived(this.files?.state.callTokens ?? this.files?.appCallTokens ?? DEFAULT_CALL_TOKENS);
+  canStart = $derived(!this.busy && !this.build && !!this.input.trim() && !!this.source && this.problems.length === 0);
+  snapshotDir = $derived(snapshotDirOf(this.files?.dir));
+  strip = $derived.by<StripStep[]>(() => {
+    const build = this.build;
+    if (!build) return [];
+    const at = build.stage === 'done' ? STEPS.length : STEPS.findIndex((s) => s.key === build.stage);
+    const requests = (kind: 'build-sort' | 'build-convert') => {
+      const calls = Object.values(build.calls).filter((c) => c.kind === kind);
+      return calls.length ? `${calls.filter((c) => c.status !== 'sent').length}/${calls.length}` : undefined;
+    };
+    const intake = this.files ? runSummary(this.files) : null;
+    const progress: Partial<Record<StripStep['key'], string | undefined>> = {
+      sort: requests('build-sort'),
+      convert: requests('build-convert'),
+      foundry: intake?.calls ? `${intake.checked}/${intake.calls}` : undefined,
+    };
+    return STEPS.map((s, i) => ({
+      ...s,
+      state: i < at ? 'done' : i === at ? 'active' : 'todo',
+      ...(progress[s.key] ? { progress: progress[s.key] } : {}),
+    }));
+  });
+
+  constructor(io: BuildIo = apiBuildIo) {
+    this.io = io;
+  }
+
+  // ---- the source form ----
+
+  /** Read the pasted text for the source's details (the raw text: the run handles its own repair). */
+  guess(): void {
+    if (!this.input.trim()) return;
+    this.source = guessSource(this.input);
+    this.file = this.source.file;
+    this.#fileEdited = false;
+  }
+
+  /** A text opened from a file replaces the input and is read for details. */
+  loadText(text: string): void {
+    this.input = text;
+    this.guess();
+  }
+
+  setField(field: SourceField, value: string): void {
+    if (field === 'file') {
+      this.file = value;
+      this.#fileEdited = true;
+      return;
+    }
+    if (!this.source) return;
+    if (field === 'rules') this.source.rules = value === '2024' ? '2024' : '2014';
+    else this.source[field] = value;
+    if ((field === 'author' || field === 'full') && !this.#fileEdited) this.file = brewFileName(this.source);
+  }
+
+  // ---- reading the run ----
+
+  /** The brew files in the working folder. */
+  async load(): Promise<void> {
+    try {
+      this.existing = await this.io.list();
+    } catch (e) {
+      this.loadError = errorText(e);
+    }
+  }
+
+  /** Read the run's files again. */
+  async refresh(): Promise<void> {
+    try {
+      const files = await this.io.files(this.file);
+      const build = files.state.build ?? null;
+      // The outline is read only when something names a section.
+      const named = !!build && (buildQueue(files).waiting.length > 0 || build.failed.length > 0);
+      this.headings = named ? await buildHeadings(this.file, this.io) : {};
+      this.missingScores =
+        build?.landedAt && !build.pdf ? missingAbilityScores(await this.io.read(this.file).catch((): Obj => ({}))) : null;
+      this.files = files;
+      if (build) {
+        this.source = build.source;
+        this.callTokens = files.state.callTokens ?? files.appCallTokens ?? DEFAULT_CALL_TOKENS;
+      }
+      this.loadError = '';
+    } catch (e) {
+      this.loadError = errorText(e);
+    }
+  }
+
+  /** Open the page on a run (`?file=`): the folder's names, then the run's files. */
+  async open(file: string): Promise<void> {
+    this.file = file;
+    this.#fileEdited = true;
+    await this.load();
+    await this.refresh();
+  }
+
+  // ---- actions ----
+
+  async #run(kind: Exclude<BuildBusy, ''>, fn: () => Promise<void>): Promise<void> {
+    if (this.busy) return;
+    this.busy = kind;
+    this.banner = null;
+    try {
+      await fn();
+    } catch (e) {
+      this.banner = { tone: 'error', text: errorText(e) };
+    } finally {
+      this.busy = '';
+    }
+  }
+
+  start = (): Promise<void> =>
+    this.#run('start', async () => {
+      const source = this.source;
+      if (!source || !this.input.trim()) return;
+      await this.load();
+      const started = await startBuild(
+        {
+          markdown: this.input,
+          source: { ...source, file: this.file },
+          ...(this.pdf ? { pdf: this.pdf } : {}),
+          callTokens: this.callTokens,
+        },
+        this.io,
+      );
+      await this.load();
+      await this.refresh();
+      this.banner = { tone: 'ok', text: `Run started at the ${started.stage} stage.` };
+    });
+
+  /** The full check: replies kept, then the stage's next steps (the agent route's `check`). */
+  check = (call?: string): Promise<void> =>
+    this.#run('check', async () => {
+      const out = await checkBuild(this.file, call ? { call } : {}, this.io);
+      await this.refresh();
+      const note = out.did.length ? ` ${out.did.join('; ')}.` : '';
+      this.banner = out.checked
+        ? {
+            tone: out.failed ? 'warn' : 'ok',
+            text: `Checked ${out.checked} ${plural(out.checked, 'reply', 'replies')}${out.failed ? `, ${out.failed} failed` : ''}.${note}`,
+          }
+        : { tone: 'ok', text: `No new replies to check.${note}` };
+    });
+
+  saveAgain = (): Promise<void> =>
+    this.#run('save-again', async () => {
+      await saveAgain(this.file, this.io);
+      await this.refresh();
+      this.banner = { tone: 'ok', text: 'Saved the Foundry version again from the file as it is now.' };
+    });
+
+  /** Keep a pasted answer as the request's reply, then check. */
+  async savePaste(call: string, text: string): Promise<void> {
+    if (this.busy) return;
+    try {
+      await savePastedIntakeReply(this.file, call, text);
+    } catch (e) {
+      this.pasteError[call] = `Not kept: ${errorText(e)}`;
+      return;
+    }
+    delete this.pasteError[call];
+    await this.check(call);
+  }
+
+  // ---- copying a request out ----
+
+  async #prompt(call: string): Promise<string> {
+    const meta = this.files?.calls.find((c) => c.id === call);
+    const text = await getIntakeCallPrompt(this.file, call);
+    if (!meta || text == null) throw new Error("This request's file is missing.");
+    return pastePrompt(meta, promptFromCallFile(text));
+  }
+
+  async copyPrompt(call: string): Promise<void> {
+    try {
+      await copyText(await this.#prompt(call));
+      this.banner = { tone: 'ok', text: 'Copied. Paste it into a chat with Claude, then paste the whole answer into the box.' };
+    } catch (e) {
+      this.banner = { tone: 'error', text: errorText(e) };
+    }
+  }
+
+  async sendPrompt(call: string, provider: SendProvider): Promise<void> {
+    try {
+      const prompt = await this.#prompt(call);
+      const target = sendTarget(provider, prompt);
+      if (!target.prefilled) await copyText(prompt);
+      await openExternalTarget(target.url);
+      this.banner = {
+        tone: 'ok',
+        text: target.prefilled
+          ? `Opened ${target.label} with the prompt filled in. Send it, then paste the whole answer into the box.`
+          : `Prompt copied: paste it into the new ${target.label} chat, then paste the whole answer into the box.`,
+      };
+    } catch (e) {
+      this.banner = { tone: 'error', text: errorText(e) };
+    }
+  }
+}

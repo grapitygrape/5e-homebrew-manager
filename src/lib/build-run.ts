@@ -73,7 +73,15 @@ import {
 } from '#lib/engine/intake/index.ts';
 import type { Bookmark } from '#lib/engine/markdown/index.ts';
 import type { Obj } from '#lib/util.ts';
-import { apiIntakeIo, applyIntakeStaged, applyToFile, planIntakeRun, previewApplyToFile, type IntakeIo } from './intake-run.ts';
+import {
+  apiIntakeIo,
+  applyIntakeStaged,
+  applyToFile,
+  checkIntakeReplies,
+  planIntakeRun,
+  previewApplyToFile,
+  type IntakeIo,
+} from './intake-run.ts';
 
 export type { BuildResult };
 
@@ -720,6 +728,28 @@ export async function advanceBuild(
     return { stage: build.stage, did };
   }
   throw new Error(`The build of ${file} did not settle.`);
+}
+
+/**
+ * The full check, for the page's button and the agent's `check` op: the run's
+ * own replies first, then the stage's next steps; in the Foundry stage the
+ * intake's replies are checked too and the run moves on again.
+ */
+export async function checkBuild(
+  file: string,
+  opts: { call?: string; again?: boolean } = {},
+  io: BuildIo = apiBuildIo,
+): Promise<{ checked: number; failed: number; stage: BuildStage; did: string[]; intake?: Awaited<ReturnType<typeof checkIntakeReplies>> }> {
+  const checked = await checkBuildReplies(file, io);
+  let run = await advanceBuild(file, io);
+  const did = [...run.did];
+  let intake;
+  if (run.stage === 'foundry') {
+    intake = await checkIntakeReplies(file, { io, ...(opts.call ? { call: opts.call } : {}), again: opts.again === true });
+    run = await advanceBuild(file, io);
+    did.push(...run.did);
+  }
+  return { ...checked, stage: run.stage, did, ...(intake ? { intake } : {}) };
 }
 
 /**

@@ -47,51 +47,15 @@
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { startAppUpdates } from '#lib/state/app-update.svelte.ts';
   import { startIntakeAgent } from '#lib/intake-agent.ts';
+  import { NAV, visibleNav } from '#lib/nav.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
 
   let { children } = $props();
 
   const STORAGE_KEY = 'hbm-sidebar-collapsed';
 
-  // `divider` draws a rule above the item to start a new group.
-  const nav: {
-    href: string;
-    label: string;
-    icon: string;
-    divider?: boolean;
-  }[] = [
-    { href: '/', label: 'Dashboard', icon: 'fa-gauge-high' },
-    { href: '/deploy', label: 'Deploy Site', icon: 'fa-rocket-launch', divider: true },
-    { href: '/blocklist', label: 'Manage Sources & Content', icon: 'fa-books', divider: true  },
-    { href: '/files', label: 'Manage Homebrew Files', icon: 'fa-files' },
-    {
-      href: '/replacement',
-      label: 'Replace Content',
-      icon: 'fa-swap',
-    },
-    { href: '/lists', label: 'Lists, Shops, Tables', icon: 'fa-clipboard-list' },
-    { href: '/foundry', label: 'Browse Foundry', icon: 'fa-magnifying-glass' },
-    {
-      href: '/parser',
-      label: 'Homebrew File Builder',
-      icon: 'fa-brackets-curly',
-      divider: true,
-    },
-    { href: '/guides', label: 'Conversion Guides', icon: 'fa-book-open-cover' },
-    { href: '/reference', label: 'Schema Reference', icon: 'fa-list-tree' },
-    {
-      href: '/customize',
-      label: 'Customize Site',
-      icon: 'fa-palette',
-      divider: true,
-    },
-    {
-      href: '/sources',
-      label: 'Source Data Repos',
-      icon: 'fa-code-branch',
-    },
-    { href: '/settings', label: 'Settings', icon: 'fa-gear' },
-  ];
+  // The entries live in lib/nav.ts; dev-only ones show only in a dev build.
+  const nav = visibleNav(NAV, import.meta.env.DEV);
 
   let collapsed = $state(false);
 

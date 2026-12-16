@@ -41,7 +41,7 @@
 import { listHomebrewFiles, undoIntakeApply } from '#lib/api/index.ts';
 import { backendCall, listenEvent } from '#lib/api/transport.ts';
 import { agentStatus, buildQueue, buildReview, stagedFor } from '#lib/engine/intake/index.ts';
-import { advanceBuild, apiBuildIo, buildHeadings, checkBuildReplies, startBuild, type BuildIo } from '#lib/build-run.ts';
+import { apiBuildIo, buildHeadings, checkBuild, startBuild, type BuildIo } from '#lib/build-run.ts';
 import type { BuildSource } from '#lib/engine/build/index.ts';
 import {
   apiIntakeIo,
@@ -107,18 +107,9 @@ export async function runIntakeAgentOp(op: string, args: Args = {}, io: BuildIo 
     case 'check': {
       const intakeOpts = { io, ...(typeof args.call === 'string' ? { call: args.call } : {}), again: args.again === true };
       if (!(await io.state(file)).build) return { outcome: await checkIntakeReplies(file, intakeOpts), ...(await status()) };
-      // A build: its own replies first, then the stage's next steps; in the
-      // Foundry stage the intake's replies are checked and the run moves on again.
-      const checked = await checkBuildReplies(file, io);
-      let run = await advanceBuild(file, io);
-      const did = [...run.did];
-      let intake;
-      if (run.stage === 'foundry') {
-        intake = await checkIntakeReplies(file, intakeOpts);
-        run = await advanceBuild(file, io);
-        did.push(...run.did);
-      }
-      return { outcome: { ...checked, stage: run.stage, did, ...(intake ? { intake } : {}) }, ...(await status()) };
+      // A build: the same full check the page's button runs.
+      const outcome = await checkBuild(file, { ...(typeof args.call === 'string' ? { call: args.call } : {}), again: args.again === true }, io);
+      return { outcome, ...(await status()) };
     }
     case 'accept':
     case 'reject':

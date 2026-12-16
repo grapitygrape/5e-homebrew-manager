@@ -20,6 +20,8 @@
 
   let {
     call,
+    names: shownNames,
+    noun = 'record',
     error,
     disabled = false,
     oncopy,
@@ -27,6 +29,10 @@
     onsave,
   }: {
     call: IntakeCallMeta;
+    /** What the request asks about, when not the call's records (a build request's sections). */
+    names?: string[];
+    /** What `names` are called, for the count. */
+    noun?: string;
     /** Why the last paste wasn't kept. */
     error?: string;
     disabled?: boolean;
@@ -82,7 +88,7 @@
     onsave(text);
   }
 
-  const names = $derived(call.records.map((r) => r.key.name));
+  const names = $derived(shownNames ?? call.records.map((r) => r.key.name));
   const sendItems: MenuItem[] = [
     { label: 'Copy prompt', action: 'copy', icon: 'fa-copy', onselect: copy },
     ...SEND_PROVIDERS.map((p, i) => ({
@@ -102,7 +108,7 @@
   <summary>
     <span class="waiting-call-label">{call.label}</span>
     <span class="waiting-call-meta"
-      >{names.length} {plural(names.length, 'record')}{call.promptTokens
+      >{names.length} {plural(names.length, noun)}{call.promptTokens
         ? ` · about ${Math.round(call.promptTokens / 1000)}k tokens`
         : ''}</span
     >

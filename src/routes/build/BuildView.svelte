@@ -1,0 +1,515 @@
+<!--
+  BuildView - the Build New Source page's body, over a BuildPage (lib/state/
+  build-page.svelte.ts): your content, the source's details, the call size,
+  the run (stage strip, requests to answer, failures) and, once the run is
+  saved, what to do next. Kept apart from +page.svelte so a test can render
+  it over a state class with a fake io.
+-->
+<script lang="ts">
+  import View from '#lib/ui/View.svelte';
+  import ViewHeader from '#lib/ui/ViewHeader.svelte';
+  import Banner from '#lib/ui/Banner.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import Link from '#lib/ui/Link.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import TextInput from '#lib/ui/TextInput.svelte';
+  import TextareaInput from '#lib/ui/TextareaInput.svelte';
+  import AnswerRoute from '#lib/components/intake/AnswerRoute.svelte';
+  import WaitingCall from '#lib/components/intake/WaitingCall.svelte';
+  import { runtime } from '#lib/state/runtime.svelte.ts';
+  import { CALL_SIZE_PRESETS } from '#lib/engine/intake/index.ts';
+  import { plural } from '#lib/util.ts';
+  import type { BuildPage, BuildBusy } from '#lib/state/build-page.svelte.ts';
+
+  let { page, home }: { page: BuildPage; home?: string } = $props();
+
+  const busyText: Record<Exclude<BuildBusy, ''>, string> = {
+    load: 'Reading…',
+    start: 'Reading the text and writing the first requests…',
+    check: 'Checking replies…',
+    'save-again': 'Saving the Foundry version…',
+  };
+
+  let picker = $state<HTMLInputElement>();
+  // The input and the form are fixed once a run exists.
+  const locked = $derived(!!page.busy || !!page.build);
+  const message = $derived(
+    `Run the homebrew intake on "${page.file}"${page.files?.dataRoot ? `, app data "${page.files.dataRoot}"` : ''}.`,
+  );
+  const answered = $derived(page.files?.replied.length ?? 0);
+
+  async function openMarkdown(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const f = input.files?.[0];
+    if (!f) return;
+    page.loadText(await f.text());
+    input.value = '';
+  }
+
+  // Call size: a preset, or a number typed in.
+  const kTokens = (n: number) => `${Math.round(n / 1000)}k`;
+  let customOpen = $state(false);
+  let customSize = $state('');
+  const sizeChoice = $derived(
+    customOpen || !CALL_SIZE_PRESETS.includes(page.callTokens) ? 'custom' : String(page.callTokens),
+  );
+  function chooseSize(v: string) {
+    if (v === 'custom') {
+      customOpen = true;
+      customSize = String(page.callTokens);
+      return;
+    }
+    customOpen = false;
+    page.callTokens = Number(v);
+  }
+  function setCustomSize() {
+    const n = Math.round(Number(customSize));
+    if (n >= 1000) {
+      page.callTokens = n;
+      customOpen = false;
+    }
+  }
+</script>
+
+<View width="wide">
+  <ViewHeader>
+    <h1>Build New Source</h1>
+    <p>
+      Turn pasted text or a markdown book into a new homebrew file and its Foundry version. Claude Code, or a
+      chat, answers the requests; the manager checks what comes back and writes the file.
+    </p>
+  </ViewHeader>
+
+  {#if page.banner}
+    <Banner tone={page.banner.tone} text={page.banner.text} ondismiss={() => (page.banner = null)} />
+  {/if}
+  {#if page.busy}
+    <div class="build-progress" role="status">{busyText[page.busy]}</div>
+  {/if}
+  {#if page.loadError}
+    <EmptyState variant="error">Couldn't read this run: {page.loadError}</EmptyState>
+  {/if}
+
+  <!-- ── 1 Your content ─────────────────────────────────────────────────── -->
+  <section class="build-section" aria-labelledby="build-content-title">
+    <h2 id="build-content-title"><span class="build-step">1</span> Your content</h2>
+    <TextareaInput
+      mono
+      rows={8}
+      placeholder="Paste the text or markdown of the book here"
+      aria-label="Text or markdown to build from"
+      disabled={locked}
+      bind:value={page.input}
+      onblur={() => !page.source && page.guess()}
+    />
+    <div class="build-row">
+      <Button data-action="open-markdown" disabled={locked} onclick={() => picker?.click()}>Open .md</Button>
+      <input
+        bind:this={picker}
+        class="build-file-input"
+        type="file"
+        accept=".md,.markdown,.txt"
+        tabindex="-1"
+        aria-label="Open a markdown file"
+        onchange={openMarkdown}
+      />
+      <Button data-action="guess-source" disabled={locked || !page.input.trim()} onclick={() => page.guess()}
+        >Guess the details</Button
+      >
+      <Button data-action="pick-pdf" disabled title="PDF checks need the PDF reader (not installed)">Choose PDF…</Button>
+      <span class="build-muted">PDF checks need the PDF reader (not installed)</span>
+    </div>
+  </section>
+
+  <!-- ── 2 Source ───────────────────────────────────────────────────────── -->
+  <section class="build-section" aria-labelledby="build-source-title">
+    <h2 id="build-source-title"><span class="build-step">2</span> Source</h2>
+    {#if page.source}
+      {@const source = page.source}
+      <div class="build-form">
+        <label>
+          Title
+          <TextInput
+            value={source.full}
+            disabled={locked}
+            oninput={(e) => page.setField('full', e.currentTarget.value)}
+          />
+        </label>
+        <label>
+          Abbreviation
+          <TextInput
+            value={source.abbreviation}
+            disabled={locked}
+            oninput={(e) => page.setField('abbreviation', e.currentTarget.value)}
+          />
+        </label>
+        <label>
+          Id
+          <TextInput
+            value={source.json}
+            disabled={locked}
+            oninput={(e) => page.setField('json', e.currentTarget.value)}
+          />
+        </label>
+        <label>
+          Author
+          <TextInput
+            value={source.author}
+            disabled={locked}
+            oninput={(e) => page.setField('author', e.currentTarget.value)}
+          />
+        </label>
+        <fieldset class="build-rules" disabled={locked}>
+          <legend>Rules</legend>
+          <label>
+            <input
+              type="radio"
+              name="build-rules"
+              value="2024"
+              checked={source.rules === '2024'}
+              onchange={() => page.setField('rules', '2024')}
+            />
+            2024
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="build-rules"
+              value="2014"
+              checked={source.rules === '2014'}
+              onchange={() => page.setField('rules', '2014')}
+            />
+            2014
+          </label>
+        </fieldset>
+        <label class="build-form-wide">
+          File
+          <TextInput
+            value={page.file}
+            disabled={locked}
+            oninput={(e) => page.setField('file', e.currentTarget.value)}
+          />
+        </label>
+      </div>
+      {#each page.problems as p (p)}<StatusText as="p" variant="warning">{p}</StatusText>{/each}
+    {:else}
+      <p class="build-muted">Paste or open some text and the details are guessed from it for you to confirm.</p>
+    {/if}
+  </section>
+
+  <!-- ── Call size ──────────────────────────────────────────────────────── -->
+  <section class="build-section" aria-labelledby="build-size-title">
+    <h2 id="build-size-title">Call size</h2>
+    {#if page.build}
+      <p class="build-muted">
+        This run's requests hold up to about {kTokens(page.runCallTokens)} tokens of text each. It was set when the
+        run started.
+      </p>
+    {:else}
+      <div class="build-row">
+        <label class="build-size">
+          Tokens per request
+          <SelectInput
+            value={sizeChoice}
+            disabled={locked}
+            onchange={(e) => chooseSize((e.currentTarget as HTMLSelectElement).value)}
+          >
+            {#each CALL_SIZE_PRESETS as n (n)}<option value={String(n)}>{kTokens(n)} tokens</option>{/each}
+            <option value="custom"
+              >{sizeChoice === 'custom' && !customOpen ? `${kTokens(page.callTokens)} tokens (custom)` : 'Custom…'}</option
+            >
+          </SelectInput>
+        </label>
+        {#if customOpen}
+          <TextInput
+            class="build-size-custom"
+            type="number"
+            min="1000"
+            step="1000"
+            aria-label="Tokens of text per request"
+            bind:value={customSize}
+            onkeydown={(e) => e.key === 'Enter' && setCustomSize()}
+          />
+          <Button size="small" disabled={locked} onclick={setCustomSize}>Set</Button>
+        {/if}
+        <span class="build-muted">Bigger requests mean fewer prompts, but more to check in each answer.</span>
+      </div>
+    {/if}
+    {#if !page.build}
+      <div class="build-row">
+        <Button variant="primary" data-action="start-build" disabled={!page.canStart} onclick={page.start}
+          >Start run</Button
+        >
+      </div>
+    {/if}
+  </section>
+
+  <!-- ── 3 Run ──────────────────────────────────────────────────────────── -->
+  {#if page.build}
+    <section class="build-section" aria-labelledby="build-run-title">
+      <h2 id="build-run-title"><span class="build-step">3</span> Run</h2>
+      <AnswerRoute {message} {answered} desktop={runtime.tauri} {home} />
+      <ol class="build-strip" aria-label="Stages">
+        {#each page.strip as step (step.key)}
+          <li class="build-strip-step" class:build-strip-done={step.state === 'done'} class:build-strip-active={step.state === 'active'}>
+            {step.label}{step.state === 'done' ? ' ✓' : ''}{step.progress ? ` ${step.progress}` : ''}
+          </li>
+        {/each}
+      </ol>
+      <div class="build-row">
+        <Button
+          data-action="check-replies"
+          disabled={!!page.busy}
+          title="Check the answers that came back and carry the run on"
+          onclick={() => page.check()}>Check replies{page.unchecked ? ` (${page.unchecked})` : ''}</Button
+        >
+        {#if page.files?.dir}<span class="build-muted">The requests and answers are in <code>{page.files.dir}</code>.</span>{/if}
+      </div>
+
+      {#if page.waiting.length}
+        <div class="build-waiting">
+          <h3>
+            Waiting for an answer
+            <span class="build-muted">{page.waiting.length}</span>
+          </h3>
+          {#each page.waiting as w (w.call.id)}
+            <WaitingCall
+              call={w.call}
+              names={w.names}
+              noun={w.build ? 'section' : 'record'}
+              error={page.pasteError[w.call.id]}
+              disabled={!!page.busy}
+              oncopy={() => page.copyPrompt(w.call.id)}
+              onsend={(provider) => page.sendPrompt(w.call.id, provider)}
+              onsave={(text) => page.savePaste(w.call.id, text)}
+            />
+          {/each}
+        </div>
+      {/if}
+    </section>
+  {/if}
+
+  {#if page.failed.length}
+    <section class="build-section build-failures" aria-labelledby="build-failures-title">
+      <h2 id="build-failures-title">Left out ({page.failed.length})</h2>
+      <p class="build-muted">These didn't make it into the file. Everything else was kept.</p>
+      <ul>
+        {#each page.failed as f, i (i)}
+          {@const heading = page.headings[f.section] ?? f.section}
+          <li>
+            <strong>{heading}</strong>{f.name && f.name !== heading ? ` · ${f.name}` : ''}: {f.reason}
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  <!-- ── 4 Done ─────────────────────────────────────────────────────────── -->
+  {#if page.stage === 'done'}
+    <section class="build-section" aria-labelledby="build-done-title">
+      <h2 id="build-done-title"><span class="build-step">4</span> Done</h2>
+      <p>
+        <strong>Homebrew file</strong>: <code>{page.file}</code>
+        <Link size="small" href="/files">Open in Manage Homebrew Files</Link>
+        <Link size="small" href="/parser?file={encodeURIComponent(page.file)}">Open in Parser</Link>
+      </p>
+      <p>
+        <strong>Foundry version</strong> (saved):
+        {#if page.snapshotDir}<code>{page.snapshotDir}</code>{/if}
+        <Button
+          size="small"
+          data-action="save-again"
+          disabled={!!page.busy}
+          title="Save the Foundry version again from the file as it is now"
+          onclick={page.saveAgain}>Save again</Button
+        >
+      </p>
+      {#if page.missingScores !== null}
+        <StatusText as="p" variant="warning">
+          No PDF was given:
+          {#if page.missingScores}
+            {page.missingScores} {plural(page.missingScores, 'creature')} may be missing ability scores;
+          {/if}
+          tables weren't checked against the page.
+        </StatusText>
+      {/if}
+      <div class="build-slots">
+        <section class="build-slot" id="build-send-to-foundry" data-slot="send-to-foundry" aria-labelledby="build-send-title">
+          <h3 id="build-send-title">Send to Foundry</h3>
+          <p class="build-muted">Not available here yet.</p>
+        </section>
+        <section class="build-slot" id="build-make-changes" data-slot="make-changes" aria-labelledby="build-changes-title">
+          <h3 id="build-changes-title">Make changes</h3>
+          <p class="build-muted">Not available here yet.</p>
+        </section>
+      </div>
+    </section>
+  {/if}
+</View>
+
+<style>
+  /* ── Build - Layout ────────────────────────────────────────────────────── */
+  .build-section {
+    display: grid;
+    gap: var(--space-2);
+    margin-block-end: var(--space-5);
+
+    & h2,
+    & h3 {
+      margin: 0;
+      font-size: var(--text-lg);
+    }
+
+    & h3 {
+      font-size: var(--text-base);
+    }
+
+    & p {
+      margin: 0;
+    }
+  }
+
+  .build-step {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    margin-inline-end: var(--space-1);
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .build-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .build-muted {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .build-progress {
+    margin-block-end: var(--space-3);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .build-file-input {
+    display: none;
+  }
+
+  /* ── Build - Source Form ───────────────────────────────────────────────── */
+  .build-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: var(--space-3);
+
+    & label {
+      display: grid;
+      gap: var(--space-1);
+      font-size: var(--text-sm);
+    }
+  }
+
+  .build-form-wide {
+    grid-column: 1 / -1;
+  }
+
+  .build-rules {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    border: 0;
+
+    & legend {
+      padding: 0;
+      font-size: var(--text-sm);
+    }
+
+    & label {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+    }
+  }
+
+  .build-size {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .build-row :global(.build-size-custom) {
+    inline-size: 7rem;
+  }
+
+  /* ── Build - Stage Strip ───────────────────────────────────────────────── */
+  .build-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .build-strip-step {
+    padding-block: var(--space-1);
+    padding-inline: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-faint);
+    font-size: var(--text-sm);
+  }
+
+  .build-strip-done {
+    color: var(--text-main);
+  }
+
+  .build-strip-active {
+    border-color: var(--gold);
+    color: var(--text-main);
+  }
+
+  /* ── Build - Requests And Failures ─────────────────────────────────────── */
+  .build-waiting {
+    display: grid;
+    gap: var(--space-1);
+  }
+
+  .build-failures ul {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding-inline-start: var(--space-5);
+    font-size: var(--text-sm);
+  }
+
+  /* ── Build - Done ──────────────────────────────────────────────────────── */
+  .build-slots {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: var(--space-3);
+  }
+
+  .build-slot {
+    display: grid;
+    align-content: start;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-panel);
+  }
+</style>
