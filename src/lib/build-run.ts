@@ -25,6 +25,7 @@ import {
   saveChangeBackup,
   saveFoundrySnapshot,
   saveHomebrewFile,
+  setAsideIntake,
 } from '#lib/api/index.ts';
 import { mergeIntoBrew, parseModelReply } from '#lib/engine/audit/brew-merge.ts';
 import {
@@ -119,6 +120,8 @@ export interface BuildIo extends IntakeIo {
   saveText?(file: string, text: string): Promise<void>;
   /** Keep the brew's text in the run folder before a change; returns where. */
   backupText?(file: string, text: string): Promise<string>;
+  /** Move a folder an earlier brew of this name left behind out of the way; returns where, or null when there was none. */
+  setAside?(file: string): Promise<string | null>;
 }
 
 // ---- the PDF as a file ---------------------------------------------------------
@@ -171,6 +174,7 @@ export const apiBuildIo: BuildIo = {
     await saveHomebrewFile(file, text);
   },
   backupText: (file, text) => saveChangeBackup(file, text),
+  setAside: (file) => setAsideIntake(file),
   refs: () => refNamesFromSite(async (p) => (await getPreviewSiteFiles([p]))[p] ?? null),
   saveSnapshot: async (file) => {
     // The brew as Send to Foundry builds from it: prices, then the intake overlay.
@@ -299,6 +303,9 @@ export async function startBuild(
   const { markdown, source, pdf } = input;
   const problems = sourceProblems(source, await io.list());
   if (problems.length) throw new Error(problems.join(' '));
+  // Starting again would write a fresh state over the run's own.
+  if ((await io.state(source.file)).build)
+    throw new Error(`A run for ${source.file} already exists. Open it from the list on Build New Source.`);
 
   const refs = await io.refs();
   const edition = editionOf(source);
@@ -318,6 +325,9 @@ export async function startBuild(
     .map(([name]) => name);
   const outline = outlineOf(markdown, { creatureLines, spellLines: [] }, source.full);
 
+  // The brew doesn't exist (checked above), so anything in its folder is an
+  // older brew's: its overlay would be applied to this one.
+  await io.setAside?.(source.file);
   await io.saveSource(source.file, {
     markdown,
     ...(pdf ? { pdf: { pdfText: pdf.pdfText, pageWords: pdf.pageWords, bookmarks: pdf.bookmarks } } : {}),

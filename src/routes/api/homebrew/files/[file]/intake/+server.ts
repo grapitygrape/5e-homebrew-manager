@@ -22,6 +22,7 @@
  *   POST { op: 'build-result', call, result }    → { ok }        a build request's checked records
  *   POST { op: 'build-results', calls? }         → { results }   build results (these calls', or all)
  *   POST { op: 'change-backup', text }           → { path }      the brew's text, kept before a change
+ *   POST { op: 'set-aside' }                     → { path }      move a leftover folder aside (null: none)
  */
 import { json } from '@sveltejs/kit';
 import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
@@ -39,6 +40,7 @@ import {
   undoLastDecision,
   retireCalls,
   saveIntakeSettings,
+  setAsideIntakeFolder,
   setIntakeCallTokens,
   writeBuildSource,
   writeChangeBackup,
@@ -177,6 +179,12 @@ export const POST = apiHandler(async ({ params, request }) => {
       if (typeof body.text !== 'string') throw badRequest('Expected { text }.');
       try {
         return json({ path: await writeChangeBackup(file, body.text) });
+      } catch (e) {
+        throw badRequest(errorText(e));
+      }
+    case 'set-aside':
+      try {
+        return json({ path: await setAsideIntakeFolder(file) });
       } catch (e) {
         throw badRequest(errorText(e));
       }

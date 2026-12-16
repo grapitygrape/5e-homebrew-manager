@@ -3,15 +3,20 @@
  * folder (source/, results/ for build calls) and the paste-back of a build
  * reply, which is not shaped like an intake reply.
  */
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setFs } from '#lib/fs/index.ts';
 import { nodeFsAdapter } from '#lib/server/node-fs.ts';
 import { configProvider, setConfigProvider, type ConfigProvider } from '#lib/services/config.ts';
+import { emptyIntakeState, emptyOverlay, withAccepted } from '#lib/engine/intake/index.ts';
 import {
+  intakeDir,
   keepPastedReply,
+  loadIntakeOverlay,
+  saveDecision,
+  setAsideIntakeFolder,
   readBuildResults,
   readBuildSource,
   readReply,
@@ -83,5 +88,16 @@ describe('build files in the intake folder', () => {
     await writeResult('S.json', 'build-convert-1', { records: { item: [{ name: 'A' }] }, failed: [] });
     await writeResult('S.json', 'spell-1', { call: 'spell-1', checkedAt: 'x', errors: [], records: [] });
     expect(Object.keys(await readBuildResults('S.json', ['build-convert-1', 'build-convert-2']))).toEqual(['build-convert-1']);
+  });
+
+  it('sets a leftover folder aside whole, so a new run starts clean', async () => {
+    expect(await setAsideIntakeFolder('Gone.json')).toBeNull();
+    const rec = { id: 'item|old rod|old', key: { prop: 'item', name: 'Old Rod', source: 'Old' }, hash: 'h', call: 'c', dnd5e: '', acceptedAt: 't', why: 'x' };
+    await saveDecision('Gone.json', withAccepted(emptyOverlay(), [rec as never]), emptyIntakeState());
+    const moved = await setAsideIntakeFolder('Gone.json', new Date('2026-12-16T01:00:00Z'));
+    expect(moved).toBeTruthy();
+    expect(existsSync(intakeDir('Gone.json'))).toBe(false);
+    expect((await loadIntakeOverlay('Gone.json')).exists).toBe(false);
+    expect(readFileSync(join(moved!, 'overlay.json'), 'utf8')).toContain('Old Rod');
   });
 });

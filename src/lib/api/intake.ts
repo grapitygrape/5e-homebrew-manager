@@ -24,6 +24,7 @@ import {
   undoLastDecision,
   retireCalls,
   saveIntakeSettings,
+  setAsideIntakeFolder,
   setIntakeCallTokens,
   writeBuildSource,
   writeChangeBackup,
@@ -225,6 +226,13 @@ export const saveChangeBackup = (file: string, text: string): Promise<string> =>
   rpc(
     () => writeChangeBackup(file, text),
     async () => (await postJson<{ path: string }>(intakeUrl(file), { op: 'change-backup', text })).path,
+  );
+
+/** A new build on a name an older brew used: that brew's intake folder, moved aside; null when there was none. */
+export const setAsideIntake = (file: string): Promise<string | null> =>
+  rpc(
+    () => setAsideIntakeFolder(file),
+    async () => (await postJson<{ path: string | null }>(intakeUrl(file), { op: 'set-aside' })).path,
   );
 
 /** The input a build kept; an empty markdown when there is none. */

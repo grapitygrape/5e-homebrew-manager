@@ -6,7 +6,7 @@
  * and spells.
  */
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeState } from '#lib/engine/intake/index.ts';
+import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeResultFile, type IntakeState } from '#lib/engine/intake/index.ts';
 import type { BuildSource } from '#lib/engine/build/index.ts';
 import type { Obj } from '#lib/util.ts';
 
@@ -141,6 +141,11 @@ function fakeIo(opts: { existing?: string[]; missingGuide?: string } = {}) {
     existing: opts.existing ?? [],
     saves: 0,
     guidesRead: [] as string[],
+    overlay: emptyOverlay(),
+    /** Intake results by call id (the Foundry pass's checked replies). */
+    intakeResults: {} as Record<string, IntakeResultFile>,
+    /** Folders set aside before a run started (what they held). */
+    setAside: [] as { state: IntakeState; overlay: ReturnType<typeof emptyOverlay> }[],
     /** Throws from the next write that matches. */
     failNext: {} as { saveSource?: Error; savePlan?: (state: IntakeState) => Error | undefined },
   };
@@ -150,9 +155,9 @@ function fakeIo(opts: { existing?: string[]; missingGuide?: string } = {}) {
       state: structuredClone(disk.state),
       problems: [],
       calls: structuredClone(disk.calls),
-      results: {},
+      results: structuredClone(disk.intakeResults),
       replied: Object.keys(disk.replies),
-      overlay: emptyOverlay(),
+      overlay: structuredClone(disk.overlay),
       canUndo: false,
     }),
     state: async () => structuredClone(disk.state),
@@ -203,6 +208,12 @@ function fakeIo(opts: { existing?: string[]; missingGuide?: string } = {}) {
       return `GUIDE ${name}`;
     },
     refs: async () => ({ creatures: [], spells: [], items: [], conditions: [] }),
+    setAside: async () => {
+      disk.setAside.push({ state: disk.state, overlay: disk.overlay });
+      disk.state = emptyIntakeState();
+      disk.overlay = emptyOverlay();
+      return 'aside';
+    },
   };
   return { disk, io };
 }
@@ -248,6 +259,31 @@ describe('build run, through fake files', () => {
     expect(disk.source).toBeUndefined();
     expect(disk.calls).toEqual([]);
     expect(disk.state.build).toBeUndefined();
+  });
+
+  it('start refuses a file whose folder already holds a run, and leaves that run alone', async () => {
+    const { disk, io } = fakeIo();
+    await startBuild({ markdown: ITEMS, source: SOURCE }, io);
+    const before = structuredClone(disk.state);
+    const asides = disk.setAside.length;
+    await expect(startBuild({ markdown: 'Other text.', source: SOURCE }, io)).rejects.toThrow(
+      /A run for Tester; Test Book\.json already exists\. Open it from the list/,
+    );
+    expect(disk.state).toEqual(before);
+    expect(disk.setAside).toHaveLength(asides);
+  });
+
+  it('a new run does not take on what a deleted brew of the same name left in its folder', async () => {
+    const { disk, io } = fakeIo();
+    // Prepare for Foundry ran on an old brew of this name: an accepted overlay and a record.
+    const rec = { key: { prop: 'item', name: 'Old Rod', source: 'Old' }, hash: 'h', status: 'accepted', at: 't' } as const;
+    disk.state = { ...emptyIntakeState(), records: { 'item|old rod|old': rec } };
+    disk.overlay = { ...emptyOverlay(), records: { 'item|old rod|old': { id: 'item|old rod|old' } as never } };
+    await startBuild({ markdown: ITEMS, source: SOURCE }, io);
+    expect(disk.overlay.records).toEqual({});
+    expect(disk.state.records).toEqual({});
+    // Moved aside, not lost.
+    expect(Object.keys(disk.setAside[0].overlay.records)).toEqual(['item|old rod|old']);
   });
 
   it('free text skips the sort', async () => {

@@ -569,6 +569,21 @@ export async function writeChangeBackup(brewFile: string, text: string, now: Dat
   return target;
 }
 
+/**
+ * Move a brew's intake folder aside whole, to `<folder> (set aside <time>)`
+ * beside it, when it holds anything. For a new build on a name whose brew is
+ * gone: its overlay would otherwise be applied to the new one. Nothing is
+ * deleted (the fs layer has no remove). Returns the new path, or null.
+ */
+export async function setAsideIntakeFolder(brewFile: string, now: Date = new Date()): Promise<string | null> {
+  const dir = intakeDir(brewFile);
+  const entries = await fs().readDir(dir).catch(() => []);
+  if (!entries.length) return null;
+  const target = `${dir} (set aside ${stamp(now)})`;
+  await fs().rename(dir, target);
+  return target;
+}
+
 /** Checked replies (results files), the state with them recorded, and the report. */
 export async function writeIntakeCheck(
   brewFile: string,
