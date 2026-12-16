@@ -12,6 +12,7 @@
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
   import SendMenu from '#lib/components/intake/SendMenu.svelte';
+  import LastChange from './LastChange.svelte';
   import type { PickableRecord } from '#lib/engine/build/index.ts';
   import type { SendProvider } from '#lib/intake-send.ts';
   import { plural } from '#lib/util.ts';
@@ -65,7 +66,7 @@
       bind:value={note}
       rows={3}
       data-action="change-note"
-      placeholder="For example: make these very rare, or move all of them to the new source"
+      placeholder="For example: make these very rare, or add a charge to each"
       disabled={!!page.busy}
     />
   </label>
@@ -100,15 +101,7 @@
   </div>
 
   <!-- ── Result ──────────────────────────────────────────────────────── -->
-  {#if page.lastChange}
-    <div class="make-changes-result">
-      <p>
-        Changed {page.lastChange.changed.length}
-        {plural(page.lastChange.changed.length, 'record')}: {page.lastChange.changed.join(', ')}.
-      </p>
-      <p class="make-changes-muted">The file as it was is kept at <code>{page.lastChange.backup}</code>.</p>
-    </div>
-  {/if}
+  {#if page.lastChange}<LastChange change={page.lastChange} />{/if}
 </section>
 
 <style>
@@ -177,13 +170,5 @@
     align-items: center;
     gap: var(--space-1);
     font-size: var(--text-sm);
-  }
-
-  /* ── Make Changes - Result ─────────────────────────────────────────────── */
-  .make-changes-result {
-    display: grid;
-    gap: var(--space-1);
-    padding-block-start: var(--space-2);
-    border-block-start: 1px solid var(--border);
   }
 </style>

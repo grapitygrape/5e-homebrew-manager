@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from 'svelte/server';
 import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeFiles } from '#lib/engine/intake/index.ts';
 import { outlineOf, type BuildCallState, type BuildSource, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
-import type { BuildIo } from '#lib/build-run.ts';
+import { ChangeStalledError, type BuildIo, type ChangeOutcome } from '#lib/build-run.ts';
 import { BuildPage } from '#lib/state/build-page.svelte.ts';
 import { NAV, visibleNav } from '#lib/nav.ts';
 import { actionTag, actionTags, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
@@ -288,19 +288,79 @@ describe('make changes', () => {
     expect(page.banner?.text).toMatch(/still running/i);
   });
 
-  it('says what changed and where the old file is kept; a failed reply shows its reason', async () => {
+  const outcome = (over: Partial<ChangeOutcome> = {}): ChangeOutcome => ({
+    changed: ['item:Ember Rod', 'item:Ember Wand'],
+    replaced: ['item:Ember Rod'],
+    added: ['item:Ember Wand'],
+    warnings: ['item "Ember Wand" uses source "Other", which this file\'s _meta doesn\'t declare.'],
+    backup: 'C:\\Data\\backups\\change-1.json',
+    ...over,
+  });
+
+  it('says what was replaced and added, the warnings and where the old file is kept', async () => {
     const page = done();
     await page.open(SOURCE.file);
-    run.applyChange.mockResolvedValueOnce({ changed: ['item:Ember Rod'], backup: 'C:\\Data\\backups\\change-1.json' });
+    run.applyChange.mockResolvedValueOnce(outcome());
     expect(await page.applyChange('reply')).toBe(true);
-    expect(page.banner?.text).toContain('item:Ember Rod');
-    expect(page.banner?.text).toContain('change-1.json');
+    const text = page.banner?.text ?? '';
+    expect(text).toContain('Replaced 1 record: item:Ember Rod');
+    expect(text).toContain('Added 1 record: item:Ember Wand');
+    expect(text).toContain('change-1.json');
     expect(page.busy).toBe('');
+    const body = html(page);
+    expect(body).toContain('Replaced 1 record');
+    expect(body).toContain('Added 1 record');
+    expect(body).toContain("uses source");
+  });
+
+  it('claims the Foundry pass restarted only when the run is back at that stage', async () => {
+    const saved = done();
+    await saved.open(SOURCE.file);
+    run.applyChange.mockResolvedValueOnce(outcome());
+    await saved.applyChange('reply');
+    expect(saved.banner?.text).not.toMatch(/asked again/);
+
+    const waiting = new BuildPage(fakeIo({ stage: 'foundry', build: { landedAt: 't' }, brew: { item: [{ name: 'Ember Rod' }] } }));
+    await waiting.open(SOURCE.file);
+    run.applyChange.mockResolvedValueOnce(outcome());
+    await waiting.applyChange('reply');
+    expect(waiting.banner?.text).toMatch(/asked again/);
+  });
+
+  it('keeps the last change in view in the run section once the run is back at the Foundry stage', async () => {
+    const page = new BuildPage(fakeIo({ stage: 'foundry', build: { landedAt: 't' }, brew: { item: [{ name: 'Ember Rod' }] } }));
+    await page.open(SOURCE.file);
+    expect(html(page)).not.toContain('Last change');
+    run.applyChange.mockResolvedValueOnce(outcome());
+    await page.applyChange('reply');
+    const body = html(page);
+    expect(body).toContain('Last change');
+    expect(body).toContain('item:Ember Wand');
+    expect(body).toContain('change-1.json');
+  });
+
+  it('a failed reply shows its reason and clears the last change; a stalled one still shows what was done', async () => {
+    const page = done();
+    await page.open(SOURCE.file);
+    run.applyChange.mockResolvedValueOnce(outcome());
+    await page.applyChange('reply');
+    expect(page.lastChange).not.toBeNull();
 
     run.applyChange.mockRejectedValueOnce(new Error('The reply changes no records.'));
     expect(await page.applyChange('reply')).toBe(false);
     expect(page.changeError).toBe('The reply changes no records.');
+    expect(page.lastChange).toBeNull();
     expect(html(page)).toContain('The reply changes no records.');
+
+    // The file was written, then the Foundry pass could not restart: the page reads the run again.
+    const reads = vi.spyOn(page.io, 'files');
+    run.applyChange.mockRejectedValueOnce(new ChangeStalledError('The file was changed (the old one is kept at B), but it stopped.', outcome()));
+    expect(await page.applyChange('reply')).toBe(false);
+    expect(reads).toHaveBeenCalled();
+    expect(page.changeError).toMatch(/file was changed/);
+    expect(page.banner?.tone).toBe('error');
+    expect(page.banner?.text).toMatch(/file was changed/);
+    expect(page.lastChange?.replaced).toEqual(['item:Ember Rod']);
   });
 });
 

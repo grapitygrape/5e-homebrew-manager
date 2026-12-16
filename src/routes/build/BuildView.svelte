@@ -20,6 +20,7 @@
   import WaitingCall from '#lib/components/intake/WaitingCall.svelte';
   import SendToFoundry from '#lib/components/build/SendToFoundry.svelte';
   import MakeChanges from '#lib/components/build/MakeChanges.svelte';
+  import LastChange from '#lib/components/build/LastChange.svelte';
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import { CALL_SIZE_PRESETS } from '#lib/engine/intake/index.ts';
   import { plural } from '#lib/util.ts';
@@ -258,6 +259,9 @@
         >
         {#if page.files?.dir}<span class="build-muted">The requests and answers are in <code>{page.files.dir}</code>.</span>{/if}
       </div>
+
+      <!-- The Make changes card is in the Done section; until the run is there, the result stays here. -->
+      {#if page.lastChange && page.stage !== 'done'}<LastChange change={page.lastChange} />{/if}
 
       {#if page.waiting.length}
         <div class="build-waiting">

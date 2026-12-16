@@ -75,7 +75,7 @@ import {
   type IntakeState,
 } from '#lib/engine/intake/index.ts';
 import type { Bookmark } from '#lib/engine/markdown/index.ts';
-import type { Obj } from '#lib/util.ts';
+import { errorText, type Obj } from '#lib/util.ts';
 import {
   apiIntakeIo,
   applyIntakeStaged,
@@ -778,19 +778,41 @@ export async function saveAgain(file: string, io: BuildIo = apiBuildIo): Promise
   await saveBuild(file, io, { ...(await io.state(file)).build!, savedAt: nowIso() });
 }
 
+/** What a change did: the records it replaced and added (as `prop:name`), the merge's warnings, and the kept old file. */
+export interface ChangeOutcome {
+  /** Replaced, then added. */
+  changed: string[];
+  replaced: string[];
+  added: string[];
+  warnings: string[];
+  backup: string;
+}
+
+/** The file was changed, but the Foundry pass could not be restarted; `outcome` is what was done. */
+export class ChangeStalledError extends Error {
+  constructor(
+    message: string,
+    readonly outcome: ChangeOutcome,
+  ) {
+    super(message);
+    this.name = 'ChangeStalledError';
+  }
+}
+
 /**
  * Merge a model's reply into the finished brew, then send the run back to the
  * Foundry stage so the changed records' Foundry data is asked again, accepted
  * and saved. The brew's text is kept in the run folder first. A reply that
  * can't be read, or changes no record, throws before anything is written.
  * `appliedAt` and `savedAt` are cleared: the save stage would otherwise take
- * the old accept, apply and save as still done.
+ * the old accept, apply and save as still done. A failure after the file is
+ * written throws a `ChangeStalledError` that says so and carries the outcome.
  */
 export async function applyChange(
   file: string,
   reply: string,
   io: BuildIo = apiBuildIo,
-): Promise<{ changed: string[]; backup: string }> {
+): Promise<ChangeOutcome> {
   const build = (await io.state(file)).build;
   if (!build) throw new Error(`${file} has no build in progress.`);
   if (!build.landedAt) throw new Error(`${file} has no homebrew file yet to change.`);
@@ -800,17 +822,36 @@ export async function applyChange(
   const parsed = parseModelReply(reply);
   const raw = await io.readText(brewFile);
   const merged = mergeIntoBrew(raw, parsed);
-  const changed = [...merged.replaced, ...merged.added].map((e) => `${e.prop}:${e.name}`);
+  const label = (e: { prop: string; name: string }): string => `${e.prop}:${e.name}`;
+  const replaced = merged.replaced.map(label);
+  const added = merged.added.map(label);
+  const changed = [...replaced, ...added];
   if (!changed.length) throw new Error(`The reply changes no records.${merged.warnings.length ? ` ${merged.warnings.join(' ')}` : ''}`);
 
   const backup = await io.backupText(brewFile, raw);
   await io.saveText(brewFile, merged.text);
 
-  const next: BuildState = { ...build, stage: 'foundry' };
-  delete next.appliedAt;
-  delete next.savedAt;
-  await saveBuild(file, io, next);
-  await planIntakeRun(brewFile, { io });
-  await advanceBuild(file, io);
-  return { changed, backup };
+  const outcome: ChangeOutcome = { changed, replaced, added, warnings: merged.warnings, backup };
+  const stalled = (e: unknown, next: string): ChangeStalledError =>
+    new ChangeStalledError(
+      `The file was changed (the old one is kept at ${backup}), but the Foundry pass could not restart: ${errorText(e)} ${next}`,
+      outcome,
+    );
+
+  try {
+    const next: BuildState = { ...build, stage: 'foundry' };
+    delete next.appliedAt;
+    delete next.savedAt;
+    await saveBuild(file, io, next);
+    await planIntakeRun(brewFile, { io });
+  } catch (e) {
+    // Nothing asked yet: the same reply applied again plans the requests.
+    throw stalled(e, 'Apply the same reply again to try once more.');
+  }
+  try {
+    await advanceBuild(file, io);
+  } catch (e) {
+    throw stalled(e, 'Check replies will pick the run up from here.');
+  }
+  return outcome;
 }

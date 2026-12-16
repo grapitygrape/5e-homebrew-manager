@@ -127,6 +127,7 @@ describe('change prompt', () => {
     expect(prompt).toContain('VARIANT GUIDE');
     expect(prompt).toMatch(/changed records only/);
     expect(prompt).toMatch(/one fenced json block/);
+    expect(prompt).toMatch(/renamed or moved record is added as a new one/);
     expect(prompt).toContain('"source": "TestBook"');
   });
 
@@ -148,6 +149,8 @@ describe('applying a change', () => {
       io,
     );
     expect(out.changed).toEqual(['item:Ember Rod']);
+    expect(out.replaced).toEqual(['item:Ember Rod']);
+    expect(out.added).toEqual([]);
     const brew = JSON.parse(disk.text[SOURCE.file]) as { item: { name: string; rarity: string }[] };
     expect(brew.item.map((i) => [i.name, i.rarity])).toEqual([
       ['Ember Rod', 'very rare'],
@@ -158,10 +161,21 @@ describe('applying a change', () => {
     expect(disk.log).toEqual(['backup', 'save']);
   });
 
-  it('a reply that adds a record is listed as changed too', async () => {
+  it('a renamed record is added beside the old one, not reported as replaced', async () => {
+    const { disk, io } = fakeIo();
+    const out = await applyChange(SOURCE.file, fence({ item: [{ name: 'Ember Wand', source: 'TestBook', rarity: 'rare' }] }), io);
+    expect(out.added).toEqual(['item:Ember Wand']);
+    expect(out.replaced).toEqual([]);
+    expect(out.changed).toEqual(['item:Ember Wand']);
+    // The old one is still there.
+    const names = (JSON.parse(disk.text[SOURCE.file]) as { item: { name: string }[] }).item.map((i) => i.name);
+    expect(names).toEqual(['Ember Rod', 'Cinder Staff', 'Ember Wand']);
+  });
+
+  it('hands back the merge warnings', async () => {
     const { io } = fakeIo();
-    const out = await applyChange(SOURCE.file, fence({ item: [{ name: 'Ash Wand', source: 'TestBook' }] }), io);
-    expect(out.changed).toEqual(['item:Ash Wand']);
+    const out = await applyChange(SOURCE.file, fence({ item: [{ name: 'Ember Rod', source: 'OtherBook' }] }), io);
+    expect(out.warnings.join(' ')).toMatch(/OtherBook/);
   });
 
   it('a change sends the run back to the Foundry stage', async () => {
@@ -202,6 +216,23 @@ describe('applying a change', () => {
     // And advancing again does not save a third time.
     await advanceBuild(SOURCE.file, io);
     expect(saveSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failure after the file is written says so, with the backup, and leaves the run at the Foundry stage', async () => {
+    const { disk, io } = fakeIo();
+    intakeRun.planIntakeRun.mockRejectedValueOnce(new Error('site data unreadable'));
+    const err = await applyChange(SOURCE.file, fence({ item: [{ name: 'Ember Rod', source: 'TestBook', rarity: 'legendary' }] }), io).catch(
+      (e: Error) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    const text = (err as Error).message;
+    expect(text).toContain('site data unreadable');
+    expect(text).toContain('intake/Tester; Test Book.json/backups/change-0.json');
+    expect(text).toMatch(/file was changed/);
+    expect(disk.text[SOURCE.file]).toContain('legendary');
+    expect(disk.state.build?.stage).toBe('foundry');
+    // What was done is still on the error, for the page to show.
+    expect((err as { outcome?: { replaced: string[] } }).outcome?.replaced).toEqual(['item:Ember Rod']);
   });
 
   it('a reply that changes nothing, or is not JSON, throws and writes nothing', async () => {

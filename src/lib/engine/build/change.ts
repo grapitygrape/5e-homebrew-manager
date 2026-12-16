@@ -57,6 +57,7 @@ export function changePrompt(
     note.trim(),
     '',
     `Reply with the changed records only, as one fenced json block and no other text. Keep each record under its list, as above, with its "name" and "source" (${JSON.stringify(source.json)}) so it replaces the original. A new record goes under the list it belongs in.`,
+    'A record is identified by its name and source together, so a renamed or moved record is added as a new one, and the old one stays unless the creator deletes it.',
     '',
   ].join('\n');
 }

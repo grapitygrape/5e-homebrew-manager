@@ -11,12 +11,14 @@
 import { getIntakeCallPrompt, openExternalTarget, savePastedIntakeReply } from '#lib/api/index.ts';
 import {
   apiBuildIo,
+  ChangeStalledError,
   applyChange,
   buildHeadings,
   checkBuild,
   saveAgain,
   startBuild,
   type BuildIo,
+  type ChangeOutcome,
   type StartInput,
 } from '#lib/build-run.ts';
 import {
@@ -123,7 +125,7 @@ export class BuildPage {
   /** Why the last change reply wasn't applied. */
   changeError = $state('');
   /** What the last change did: the records and where the old file was kept. */
-  lastChange = $state.raw<{ changed: string[]; backup: string } | null>(null);
+  lastChange = $state.raw<ChangeOutcome | null>(null);
   loadError = $state('');
 
   busy = $state<BuildBusy>('');
@@ -423,20 +425,34 @@ export class BuildPage {
     let done = false;
     await this.#run('change', async () => {
       this.changeError = '';
-      let out: { changed: string[]; backup: string };
+      this.lastChange = null;
+      let out: ChangeOutcome;
       try {
         out = await applyChange(this.file, reply, this.io);
       } catch (e) {
         this.changeError = errorText(e);
+        // The file was written but the Foundry pass didn't restart: show what was done, and the run as it is.
+        if (e instanceof ChangeStalledError) {
+          this.lastChange = e.outcome;
+          await this.refresh();
+          // The card may be gone by now (the run left Done), so the error goes in the banner too.
+          this.banner = { tone: 'error', text: errorText(e) };
+        }
         return;
       }
       done = true;
       this.lastChange = out;
       await this.refresh();
-      const { changed, backup } = out;
+      const part = (verb: string, list: string[]) => (list.length ? [`${verb} ${list.length} ${plural(list.length, 'record')}: ${list.join(', ')}.`] : []);
       this.banner = {
-        tone: 'ok',
-        text: `Changed ${changed.length} ${plural(changed.length, 'record')}: ${changed.join(', ')}. The file as it was is kept at ${backup}. The Foundry data is being asked again.`,
+        tone: out.warnings.length ? 'warn' : 'ok',
+        text: [
+          ...part('Replaced', out.replaced),
+          ...part('Added', out.added),
+          ...out.warnings,
+          `The file as it was is kept at ${out.backup}.`,
+          ...(this.stage === 'done' ? [] : ['The Foundry data is being asked again.']),
+        ].join(' '),
       };
     });
     return done;
