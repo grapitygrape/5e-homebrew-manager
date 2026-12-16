@@ -308,7 +308,7 @@ export class BuildPage {
     }
   }
 
-  /** Read the chosen PDF; a file that can't be read leaves the page as it was, with the reason. */
+  /** Read the chosen PDF. A file that can't be read clears any PDF chosen before and shows the reason; the run can still start without one. */
   readPdf = (file: { name: string; arrayBuffer(): Promise<ArrayBuffer> }): Promise<void> =>
     this.#run('pdf', async () => {
       this.pdfError = '';

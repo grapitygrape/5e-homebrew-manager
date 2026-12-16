@@ -83,6 +83,63 @@ describe('readPdfFacts', () => {
   });
 });
 
+/** A pdf.js stand-in whose loading task records `destroy`; the document is one page of one word with long coordinates. */
+function fakePdfJs(open: 'ok' | 'fail' | 'empty') {
+  const destroy = vi.fn(async () => {});
+  const item = { str: open === 'empty' ? '' : 'Ember', transform: [1, 0, 0, 1, 10.123456, 700.987654], width: 33.333333, height: 12.5 };
+  const doc = {
+    numPages: 1,
+    getPage: async () => ({
+      getTextContent: async () => ({ items: [item] }),
+      getViewport: () => ({ height: 792 }),
+    }),
+    getOutline: async () => null,
+    getDestination: async () => null,
+    getPageIndex: async () => 0,
+  };
+  const pdfjs = {
+    getDocument: () => ({
+      promise: open === 'fail' ? Promise.reject(new Error('boom')) : Promise.resolve(doc),
+      destroy,
+    }),
+  } as unknown as PdfJsLike;
+  return { pdfjs, destroy };
+}
+
+const PDF_BYTES = new TextEncoder().encode('%PDF-1.4\n');
+
+describe('readPdfFacts cleanup', () => {
+  it('destroys the loading task once the facts are read', async () => {
+    const { pdfjs, destroy } = fakePdfJs('ok');
+    await readPdfFacts(PDF_BYTES, 'a.pdf', pdfjs);
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('destroys it when the document will not open', async () => {
+    const { pdfjs, destroy } = fakePdfJs('fail');
+    await expect(readPdfFacts(PDF_BYTES, 'a.pdf', pdfjs)).rejects.toThrow(/boom/);
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('destroys it when the document opens but has no text', async () => {
+    const { pdfjs, destroy } = fakePdfJs('empty');
+    await expect(readPdfFacts(PDF_BYTES, 'a.pdf', pdfjs)).rejects.toThrow(/no text/);
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('still reads with a pdf.js whose task has no destroy', async () => {
+    const { pdfjs } = fakePdfJs('ok');
+    const bare = { getDocument: (src: { data: Uint8Array }) => ({ promise: pdfjs.getDocument(src).promise }) } as PdfJsLike;
+    await expect(readPdfFacts(PDF_BYTES, 'a.pdf', bare)).resolves.toMatchObject({ pages: 1 });
+  });
+
+  it('keeps word coordinates to two decimals, so the saved file stays small', async () => {
+    const { pdfjs } = fakePdfJs('ok');
+    const facts = await readPdfFacts(PDF_BYTES, 'a.pdf', pdfjs);
+    expect(facts.pageWords?.(1)).toEqual([{ text: 'Ember', x0: 10.12, x1: 43.46, y0: 78.51, y1: 91.01 }]);
+  });
+});
+
 describe('toBase64', () => {
   it('matches the standard encoding for a file far past the call-stack limit', () => {
     const bytes = new Uint8Array(3_000_001);

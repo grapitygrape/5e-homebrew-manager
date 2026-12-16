@@ -44,6 +44,10 @@ export function toBase64(bytes: Uint8Array): string {
 const looksLikePdf = (bytes: Uint8Array): boolean =>
   new TextDecoder('latin1').decode(bytes.subarray(0, 1024)).includes('%PDF-');
 
+/** Two decimals is a hundredth of a point: enough for the converter, and it keeps a book's saved words file from growing to tens of MB. */
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+const roundWord = (w: PdfWord): PdfWord => ({ ...w, x0: round2(w.x0), y0: round2(w.y0), x1: round2(w.x1), y1: round2(w.y1) });
+
 /** What went wrong, in words for the creator. */
 function readError(e: unknown): Error {
   const name = e instanceof Error ? e.name : '';
@@ -61,13 +65,24 @@ export async function readPdfFacts(data: Uint8Array, name: string, pdfjs?: PdfJs
   if (!looksLikePdf(data)) throw new Error(`${name || "This file"} isn't a PDF.`);
   // Hashed first: pdf.js takes over the buffer, which leaves the bytes empty.
   const hash = textHash(toBase64(data));
+  // `openPdf` can't close what it opens, and each pdf.js document owns a worker holding a copy of the file: keep the tasks to destroy them.
+  const tasks: { destroy?: () => unknown }[] = [];
+  const reader = pdfjs ?? (await loadPdfJs());
+  const tracked: PdfJsLike = {
+    getDocument(src) {
+      const task = reader.getDocument(src);
+      // PdfJsLike types only `promise`; the real loading task also has `destroy`.
+      tasks.push(task as typeof task & { destroy?: () => unknown });
+      return task;
+    },
+  };
   try {
-    const source = await openPdf(pdfjs ?? (await loadPdfJs()), data);
+    const source = await openPdf(tracked, data);
     const text: string[] = [];
     const words: PdfWord[][] = [];
     for (let n = 1; n <= source.pageCount; n++) {
       text.push(await source.pageText(n));
-      words.push((await source.pageWords?.(n)) ?? []);
+      words.push(((await source.pageWords?.(n)) ?? []).map(roundWord));
     }
     if (!text.some((t) => t.trim())) throw new Error('it has no text to read (a scan?)');
     const bookmarks: Bookmark[] = await source.bookmarks();
@@ -81,5 +96,8 @@ export async function readPdfFacts(data: Uint8Array, name: string, pdfjs?: PdfJs
     };
   } catch (e) {
     throw readError(e);
+  } finally {
+    // The facts are plain data by now, so the document isn't needed. A failed destroy must not hide the result.
+    await Promise.allSettled(tasks.map(async (t) => t.destroy?.()));
   }
 }
