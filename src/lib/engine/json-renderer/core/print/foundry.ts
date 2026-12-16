@@ -5,12 +5,13 @@
  * Written the way dnd5e's own compendia write descriptions: plain elements,
  * no classes; a titled entry as a bold lead-in ("<strong>Using a
  * Higher-Level Spell Slot.</strong> …"); conditions as dnd5e's
- * `&Reference[…]` enricher (stored as `&amp;Reference`, as theirs are), so they show their rules on hover; spells in
- * italics; dice and every other reference as plain text (an exported
- * document's activities roll the dice). The Foundry export
+ * `&Reference[…]` enricher (stored as `&amp;Reference`, as theirs are), so they show their rules on hover, and a weapon
+ * mastery the same way (`&Reference[weaponMastery=slow]`); spells in italics; dice as dnd5e's roll enrichers, so
+ * they roll from the text too (`[[/damage 2d6 type=force]] damage`, `[[/r 1d4]]`; 2026-12-14); every other
+ * reference as plain text. The Foundry export
  * (src/foundry/dnd5e/) writes every description through this.
  */
-import type { Block, Inline, RefNode } from '../doc.ts';
+import type { Block, DiceNode, Inline, RefNode } from '../doc.ts';
 
 // Foundry stores descriptions as HTML: escape what HTML needs, no more.
 const escape = (s: string): string =>
@@ -29,9 +30,42 @@ const STYLE_TAGS = {
   note: 'em',
 } as const;
 
+const DAMAGE_TYPE =
+  /^ (acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder) damage\b/i;
+
 /** Inline nodes as description HTML. */
 export function foundryInline(nodes: Inline[]): string {
-  return nodes.map(inlineNode).join('');
+  let out = '';
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.kind !== 'dice') {
+      out += inlineNode(n);
+      continue;
+    }
+    // "{@damage 2d6} Force damage": the type goes in the enricher, which
+    // shows it, so the word isn't written twice.
+    const next = nodes[i + 1];
+    const type =
+      n.damage && next?.kind === 'text' ? DAMAGE_TYPE.exec(next.text) : null;
+    out += dice(n, type?.[1].toLowerCase());
+    if (type && next.kind === 'text') {
+      out += escape(next.text.slice(type[0].length - ' damage'.length));
+      i++;
+    }
+  }
+  return out;
+}
+
+/** A roll as dnd5e's enricher; its own label when the text shows more than the roll. */
+function dice(n: DiceNode, type?: string): string {
+  const roll = n.roll.trim();
+  const shown = plainText(n.children).trim();
+  // A bare die ("d4", a table's roll column) names the die; it isn't a roll.
+  if (/^d\d+$/i.test(roll)) return foundryInline(n.children);
+  const label = shown && shown !== roll ? `{${foundryInline(n.children)}}` : '';
+  return n.damage
+    ? `[[/damage ${escape(roll)}${type ? ` type=${type}` : ''}]]${label}`
+    : `[[/r ${escape(roll)}]]${label}`;
 }
 
 const plainText = (nodes: Inline[]): string =>
@@ -55,6 +89,8 @@ function ref(n: RefNode): string {
     }
     case 'spell':
       return `<em>${inner}</em>`;
+    case 'itemMastery':
+      return `&amp;Reference[weaponMastery=${escape(n.name.toLowerCase())}]`;
     default:
       return inner;
   }
@@ -69,6 +105,7 @@ function inlineNode(n: Inline): string {
     case 'ref':
       return ref(n);
     case 'dice':
+      return dice(n);
     case 'link':
     case 'tip':
     case 'color':

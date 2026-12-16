@@ -72,6 +72,19 @@ server config on Node in web mode (or in-webview on Tauri via
 `action: 'send'` over the same bridge. Worlds report their active enforcement
 toggles via `POST /api/foundry/state`.
 
+**Browse Foundry** (the `/foundry` page, module 1.14.0) uses the same channel
+to list everything the world has: `catalogPacks` names every Item, Actor,
+JournalEntry and RollTable compendium the GM can see, plus the world's own
+items and actors, with their sizes; `catalogRows` then returns one slice of one
+of them (1,000 rows, about 200 KB, four asked for at once), so no answer
+outgrows a POST or the 15-second command timeout. Rows come from compendium
+indexes (`pack.getIndex({ fields })`), so no document is loaded. One row per
+document is built by `scripts/lib/catalog.js`, which the manager imports too
+for grouping (one row per name and type, a button per place it's found). Each
+row's button opens it with `open`. Filtering is
+`src/lib/engine/foundry/catalog.ts`; the page's state is
+`src/lib/state/foundry-browser.svelte.ts`.
+
 **Export to Foundry** uses the same channel: `worldInfo`, `packOpen` and
 `packWrite` (module 1.11.0). The manager builds finished documents itself and
 the module only writes them into a compendium, in batches small enough for the
@@ -99,6 +112,8 @@ unrelated HTTP connections.
 | `src/lib/services/bridge-deploy.ts`                                             | Copies the module into Foundry's `Data/modules` from Settings.                                                                     |
 | `src/lib/engine/json-renderer/foundry/` (synced), `src/lib/foundry-export.ts` | **Pure** exporters (homebrew → Foundry documents) and the Export to Foundry flow; see FOUNDRY-EXPORT.md.                          |
 | `foundry-homebrew-bridge/scripts/write.js`                                      | Writes exported documents into a world compendium (`worldInfo`, `packOpen`, `packWrite`).                                         |
+| `foundry-homebrew-bridge/scripts/catalog.js`, `scripts/lib/catalog.js`          | Lists the world's compendiums and their rows for Browse Foundry (`catalogPacks`, `catalogRows`); `lib/` is pure and shared.      |
+| `src/lib/engine/foundry/catalog.ts`, `src/lib/state/foundry-browser.svelte.ts`, `src/routes/foundry/` | **Pure** filtering and filter choices; the page's state and loading; the Browse Foundry page.                            |
 
 Every judgement lives in the pure engine modules; the bridge only searches and
 inspects. That's what makes the interesting behaviour testable without a running

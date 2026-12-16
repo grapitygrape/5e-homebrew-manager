@@ -6,9 +6,15 @@
 import { describe, it, expect } from 'vitest';
 import {
   compendiumEntries,
+  dropMissingFolders,
+  findSidebarFolder,
+  folderKey,
+  folderPath,
   freeName,
   linkedItem,
   packSlug,
+  placePack,
+  planFolders,
   planWrite,
 } from '../../../../foundry-homebrew-bridge/scripts/lib/write.js';
 
@@ -193,5 +199,169 @@ describe('linkedItem', () => {
     expect(out.flags['foundry-homebrew-bridge']).toEqual({
       exporter: 'monster@1',
     });
+  });
+});
+
+describe('the sidebar folder', () => {
+  it('cleans the path an export asks for', () => {
+    expect(folderPath('  Tide Guide ')).toEqual(['Tide Guide']);
+    expect(folderPath(['Homebrew', '', ' Tide Guide'])).toEqual([
+      'Homebrew',
+      'Tide Guide',
+    ]);
+    expect(folderPath(['A', 'B', 'C', 'D', 'E'])).toEqual(['A', 'B', 'C', 'D']);
+    expect(folderPath(null)).toEqual([]);
+    expect(folderKey(['Homebrew', 'Tide Guide'])).toBe('homebrew/tide guide');
+  });
+
+  const folders = [
+    { id: 'mine', name: 'Tide Guide', folder: null },
+    {
+      id: 'made',
+      name: 'Renamed by the GM',
+      folder: 'mine',
+      key: 'reef atlas',
+    },
+    { id: 'nested', name: 'Tide Guide', folder: 'other' },
+  ];
+
+  it('finds the folder it made, even renamed or moved', () => {
+    expect(
+      findSidebarFolder(folders, {
+        name: 'Reef Atlas',
+        parent: null,
+        key: 'reef atlas',
+      }),
+    ).toBe('made');
+  });
+
+  it('else uses a folder of that name in the same place', () => {
+    expect(
+      findSidebarFolder(folders, {
+        name: 'tide guide',
+        parent: null,
+        key: 'tide guide',
+      }),
+    ).toBe('mine');
+    expect(
+      findSidebarFolder(folders, {
+        name: 'Tide Guide',
+        parent: 'nowhere',
+        key: 'x/tide guide',
+      }),
+    ).toBeUndefined();
+  });
+
+  it('places a compendium unless the GM put it somewhere', () => {
+    const at = { isNew: false, exists: true, ours: false, target: 'F' };
+    expect(placePack({ ...at, isNew: true, current: 'G' })).toBe(true);
+    expect(placePack({ ...at, current: undefined })).toBe(true);
+    expect(placePack({ ...at, current: 'F' })).toBe(false);
+    // Taken out of its folder, or put in one of the GM's own: stays.
+    expect(placePack({ ...at, current: null })).toBe(false);
+    expect(placePack({ ...at, current: 'G' })).toBe(false);
+    // Its folder was deleted, or it's in another folder the bridge made: moves.
+    expect(placePack({ ...at, current: 'G', exists: false })).toBe(true);
+    expect(placePack({ ...at, current: 'G', ours: true })).toBe(true);
+  });
+});
+
+describe('folders inside a compendium', () => {
+  const folder = (id: string, name: string, parent: string | null = null) => ({
+    _id: id,
+    name,
+    type: 'Item',
+    folder: parent,
+    sorting: 'a',
+    sort: 100000,
+    color: null,
+  });
+
+  it('makes new folders level by level, parents first', () => {
+    const plan = planFolders(
+      new Map(),
+      [
+        folder('AAAAAAAAAAAAAAAA', 'Wizard'),
+        folder('BBBBBBBBBBBBBBBB', 'Subclass Features', 'AAAAAAAAAAAAAAAA'),
+        folder('CCCCCCCCCCCCCCCC', 'Evoker', 'BBBBBBBBBBBBBBBB'),
+        folder('DDDDDDDDDDDDDDDD', 'Cleric'),
+      ],
+      'Item',
+    );
+    expect(
+      plan.create.map((level) =>
+        level.map((f) => (f as { name: string }).name),
+      ),
+    ).toEqual([['Wizard', 'Cleric'], ['Subclass Features'], ['Evoker']]);
+    expect(plan.update).toEqual([]);
+    expect(plan.refused).toEqual([]);
+  });
+
+  it('updates only what changed in folders already there', () => {
+    const existing = new Map<string, object>([
+      [
+        'AAAAAAAAAAAAAAAA',
+        { ...folder('AAAAAAAAAAAAAAAA', 'Renamed'), flags: {} },
+      ],
+      ['BBBBBBBBBBBBBBBB', folder('BBBBBBBBBBBBBBBB', 'Cantrips')],
+    ]);
+    const plan = planFolders(
+      existing,
+      [
+        folder('AAAAAAAAAAAAAAAA', 'Wizard'),
+        folder('BBBBBBBBBBBBBBBB', 'Cantrips'),
+      ],
+      'Item',
+    );
+    expect(plan.create).toEqual([]);
+    expect(plan.update).toEqual([{ _id: 'AAAAAAAAAAAAAAAA', name: 'Wizard' }]);
+  });
+
+  it('refuses a folder with no parent, too deep, of another type or with no id', () => {
+    const existing = new Map<string, object>([
+      ['AAAAAAAAAAAAAAAA', folder('AAAAAAAAAAAAAAAA', 'One')],
+      [
+        'BBBBBBBBBBBBBBBB',
+        folder('BBBBBBBBBBBBBBBB', 'Two', 'AAAAAAAAAAAAAAAA'),
+      ],
+      [
+        'CCCCCCCCCCCCCCCC',
+        folder('CCCCCCCCCCCCCCCC', 'Three', 'BBBBBBBBBBBBBBBB'),
+      ],
+    ]);
+    const plan = planFolders(
+      existing,
+      [
+        folder('DDDDDDDDDDDDDDDD', 'Orphan', 'ZZZZZZZZZZZZZZZZ'),
+        folder('EEEEEEEEEEEEEEEE', 'Four', 'CCCCCCCCCCCCCCCC'),
+        { ...folder('FFFFFFFFFFFFFFFF', 'Actors'), type: 'Actor' },
+        { name: 'No id' },
+      ],
+      'Item',
+    );
+    expect(plan.create).toEqual([]);
+    expect(plan.refused.map((r: { name: string }) => r.name)).toEqual([
+      'Orphan',
+      'Four',
+      'Actors',
+      'No id',
+    ]);
+  });
+
+  it("drops a document's folder when the compendium hasn't got it", () => {
+    const docs = dropMissingFolders(
+      [
+        { _id: 'AAAAAAAAAAAAAAAA', name: 'In', folder: 'FFFFFFFFFFFFFFFF' },
+        { _id: 'BBBBBBBBBBBBBBBB', name: 'Lost', folder: 'GGGGGGGGGGGGGGGG' },
+        { _id: 'CCCCCCCCCCCCCCCC', name: 'Loose' },
+      ],
+      new Set(['FFFFFFFFFFFFFFFF']),
+    );
+    expect(docs.map((d: { folder?: string }) => d.folder ?? null)).toEqual([
+      'FFFFFFFFFFFFFFFF',
+      null,
+      null,
+    ]);
+    expect('folder' in docs[1]).toBe(false);
   });
 });

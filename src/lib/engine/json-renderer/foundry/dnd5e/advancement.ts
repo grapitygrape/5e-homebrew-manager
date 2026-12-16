@@ -265,6 +265,31 @@ export function scaleValue(ownerId: string, s: ScaleReading): AdvancementData {
   );
 }
 
+/**
+ * Changes to items the character already has: each change's enchantment
+ * (an effect on the owner, by its `_id`) is copied onto every item with one
+ * of its identifiers ("feat:breath-weapon"), as dnd5e's 2024 dragon
+ * ancestors change Breath Weapon's damage type.
+ */
+export function modifyItem(
+  ownerId: string,
+  changes: { effectId: string; identifiers: string[] }[],
+  level = 0,
+): AdvancementData {
+  return base(
+    advId(ownerId, 'modify', level),
+    'ModifyItem',
+    {
+      changes: changes.map((c) => ({
+        _id: c.effectId,
+        identifiers: c.identifiers,
+      })),
+    },
+    { modified: [] },
+    { level, name: '' },
+  );
+}
+
 /** A list of advancements as dnd5e stores them: keyed by `_id`. */
 export const advancementMap = (
   list: AdvancementData[],

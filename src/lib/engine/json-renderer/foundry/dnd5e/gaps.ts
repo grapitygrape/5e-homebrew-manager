@@ -1,0 +1,857 @@
+// Generated copy, edits will be replaced.
+/**
+ * src/foundry/dnd5e/gaps.ts — what an exported document's text says that
+ * the document doesn't do, as structured gaps.
+ *
+ * INTENT
+ *   The exporter reads what a creator's data and wording state reliably;
+ *   what needs judgment goes to the manager's LLM intake pass. The intake
+ *   only sends a record to a model when something is missing (the gate,
+ *   the manager's `docs/intake/PIPELINE.md` section 4): this says what. Each
+ *   exported document gets `gaps` beside its `notes`, each with a kind the
+ *   gate can test (`GAP_KINDS`: model work, or the world's or dnd5e's).
+ *
+ * KINDS
+ *   Read from the finished document (after side data), its text being its
+ *   description:
+ *   - `prose-activity`: no activity, or only a utility with no roll, and no
+ *     effect, while the text has a roll, a save or DC, an action, bonus
+ *     action or reaction, healing, a limited use or an attack (the "strong"
+ *     gate). A creature's traits and actions are checked one by one.
+ *   - `category`: a loot item or container (dnd5e gives them no
+ *     activities) whose text has those, or whose side data has activities.
+ *   - `uses`: activities, but no uses anywhere, while the text limits them
+ *     ("once per", "twice", "until you finish a Long Rest").
+ *   - `duration`: activities and no effect, while the text says how long
+ *     something lasts ("for 1 minute", "until the end of your next turn").
+ *   - `condition`: the text puts a condition on someone ("has the
+ *     Frightened condition", "knocked prone") and no effect applies it.
+ *   - `advancement-prose`: a feature, trait, feat or background whose text
+ *     grants a proficiency, a resistance or immunity (each kind: damage
+ *     resistance, damage or condition immunity, vulnerability), a sense,
+ *     a language, a bonus to rolls, a wider critical range, a spell to
+ *     cast, or "one of the following" that no advancement, effect or
+ *     activity holds (a species trait's also count when the species holds
+ *     them). A spell's or item's text granting a resistance, immunity or
+ *     sense that no effect holds is one too.
+ *   - `damage-unread`: damage the text deals ("1d10 + your Strength
+ *     modifier Bludgeoning damage", "takes 200 Poison damage", "extra
+ *     Poison damage equal to your Intelligence modifier") that no
+ *     activity, weapon or effect rolls.
+ *   - `activity-mismatch`: an activity that does something other than its
+ *     text says: a save its text never forces ("when a target succeeds on
+ *     a saving throw against a spell you cast"), healing whose dice the
+ *     text gives back as something else ("regain 1d4 focus points"),
+ *     dice rolled once that the text gives per level ("1d8 force damage
+ *     per level of spell slot used").
+ *   A creature's own condition ("she has the Blinded condition") isn't one
+ *   it applies.
+ *   From the exporter's notes, each note one gap: `scaling` (higher-level
+ *   text beyond dice), `damage-unread` (damage the activity doesn't roll),
+ *   `hp-formula` (hit points by level), and the kinds that aren't model
+ *   work: `world` (the world's compendia, links), `dnd5e-limit` (dnd5e has
+ *   no place for it), `side-data` (what the file's side data did),
+ *   `exporter` (anything else).
+ *
+ * REUSE NOTES
+ *   - Pure. `documentGaps` takes the document and, for a species trait,
+ *     its species' document.
+ */
+import { DAMAGE_TYPES } from '../read/dice.ts';
+import { selfSubject } from '../read/creature-feature.ts';
+import { recordKey } from './side-data.ts';
+import type { ExportGap, ExportedPack, GapKind } from './types.ts';
+
+type Raw = Record<string, unknown>;
+
+/** Every gap kind, and whether it's work for the intake's model. */
+export const GAP_KINDS: Readonly<
+  Record<GapKind, { model: boolean; about: string }>
+> = {
+  'prose-activity': {
+    model: true,
+    about:
+      'No real activity and no effect, while the text has a roll, a save, an action, healing, a limited use or an attack.',
+  },
+  category: {
+    model: true,
+    about:
+      'A loot item or container whose text (or side data) has something to use: dnd5e gives those types no activities.',
+  },
+  uses: {
+    model: true,
+    about: 'Activities with no uses, while the text limits how often.',
+  },
+  duration: {
+    model: true,
+    about: 'Activities and no effect, while the text says how long it lasts.',
+  },
+  condition: {
+    model: true,
+    about: 'The text applies a condition no effect applies.',
+  },
+  'advancement-prose': {
+    model: true,
+    about:
+      'The text grants a proficiency, resistance or immunity, sense, language, bonus to rolls, critical range, spell or a choice of named options no advancement, effect or activity holds.',
+  },
+  scaling: {
+    model: true,
+    about: 'Higher-level text that changes more than the dice.',
+  },
+  'damage-unread': {
+    model: true,
+    about: 'Damage in the text that no activity rolls.',
+  },
+  'activity-mismatch': {
+    model: true,
+    about:
+      "An activity that does something other than its text says: a save the text never forces, healing that isn't hit points, dice the text gives per level rolled once.",
+  },
+  'hp-formula': {
+    model: true,
+    about: "Hit points stated by level or spell level (a companion's).",
+  },
+  world: {
+    model: false,
+    about:
+      "Needs the world's compendia or the export's own (a spell, an item, a link).",
+  },
+  'dnd5e-limit': {
+    model: false,
+    about: 'dnd5e has no place for it.',
+  },
+  'side-data': {
+    model: false,
+    about: "What the file's side data did, or couldn't do.",
+  },
+  exporter: { model: false, about: 'Anything else the export notes.' },
+};
+
+/** Kinds that are work for the intake's model. */
+export const MODEL_GAP_KINDS: ReadonlySet<GapKind> = new Set(
+  (Object.keys(GAP_KINDS) as GapKind[]).filter((k) => GAP_KINDS[k].model),
+);
+
+// --- Text ------------------------------------------------------------------
+
+/** A description's words: dnd5e's enrichers as the words they show, no
+ * markup. */
+export function descriptionText(html: unknown): string {
+  return (
+    String(html ?? '')
+      .replace(
+        /\[\[\/damage ([^\]\s]+)(?: type=(\w+))?[^\]]*\]\](?:\{([^}]*)\})?/g,
+        (
+          _,
+          roll: string,
+          type: string | undefined,
+          label: string | undefined,
+        ) => label ?? `${roll}${type ? ` ${type}` : ''}`,
+      )
+      .replace(
+        /\[\[\/\w+ ([^\]]*)\]\](?:\{([^}]*)\})?/g,
+        (_, roll: string, label: string | undefined) => label ?? roll,
+      )
+      .replace(
+        /&(?:amp;)?Reference\[([^\]\s]+)[^\]]*\](?:\{([^}]*)\})?/g,
+        (_, name: string, label: string | undefined) => label ?? name,
+      )
+      // A link: its label, else the last part of what it names.
+      .replace(
+        /@(?:UUID|Compendium)\[([^\]]*)\](?:\{([^}]*)\})?/g,
+        (_, target: string, label: string | undefined) =>
+          label ?? target.split('.').pop() ?? '',
+      )
+      .replace(/<\/(?:p|li|h\d|tr|div)>/g, ' ')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+}
+
+const sentencesOf = (text: string): string[] =>
+  text.split(/(?<=[.!?:])\s+(?=[A-Z0-9"'(])/).filter(Boolean);
+
+/** The first sentence `rx` finds something in, shortened for a quote. */
+function quoteFor(text: string, rx: RegExp): string | undefined {
+  const s = sentencesOf(text).find((x) => rx.test(x));
+  if (!s) return undefined;
+  return s.length > 300 ? `${s.slice(0, 297)}...` : s;
+}
+
+/** What calls for an activity, by what a reader would call it. */
+const MECHANICS: [string, RegExp][] = [
+  ['a roll', /\b\d+d\d+\b/i],
+  ['a save', /saving throw|\bDC\b/],
+  [
+    'an action',
+    /\bas an? (?:bonus )?action\b|\bas a reaction\b|\bmagic action\b/i,
+  ],
+  ['healing', /\bregains?\b[^.]*\bhit points\b|\btemporary hit points\b/i],
+  [
+    'a limited use',
+    /\bonce per\b|\b(?:one|two|three|\d+) times\b|\bper (?:long|short) rest\b|\bfinish a (?:long|short) rest\b/i,
+  ],
+  ['an attack', /\bmake an? (?:melee|ranged)(?: spell| weapon)? attack\b/i],
+];
+
+/** The text without the sentences about a save the creature (`self`)
+ * itself makes. */
+function othersSaves(text: string, self: string): string {
+  return sentencesOf(text)
+    .filter((s) => {
+      const m =
+        /\b(?:must\s+(?:succeed\s+on|make|attempt)|makes|succeeds\s+on|fails)\b/i.exec(
+          s,
+        );
+      return !(
+        m &&
+        /saving throw|\bDC\b/.test(s) &&
+        selfSubject(s.slice(0, m.index + m[0].length), self, m[0])
+      );
+    })
+    .join(' ');
+}
+
+/** A limit on how often (not "once per turn", which dnd5e doesn't count,
+ * nor "attacks four times"). */
+const LIMITED =
+  /\bonce (?:per|each|a) (?!turn\b)\w+|\btwice (?:per|a|each|before)\b|\btimes (?:per|a|each|before|between)\b|\bfinish a (?:long|short) rest\b|\buntil you finish\b|\bcan't (?:use|do) (?:it|this|so) again\b|\bcan be used (?:once|twice|\w+ times)\b|\brecharges?\b/i;
+
+const DURATION =
+  /\bfor (?:1|one|\d+|ten) (?:round|minute|hour|day)s?\b|\buntil the (?:start|end) of (?:your|its|their|the \w+'s) next turn\b/i;
+
+const CONDITIONS =
+  'blinded|charmed|deafened|frightened|grappled|incapacitated|invisible|paralyzed|petrified|poisoned|prone|restrained|stunned|unconscious';
+const APPLIES = new RegExp(
+  `\\b(?:has|have|gains?|is|are|be|becomes?|falls?)\\s+(?:the\\s+)?(${CONDITIONS})\\b|\\bknock(?:s|ed)?\\s+(?:\\w+\\s+){0,3}?(prone)\\b`,
+  'gi',
+);
+/** Words before a condition that mean it isn't applied ("can't be
+ * charmed", "until you … or have the Incapacitated condition", "ends if
+ * it is incapacitated", "a creature that is invisible"). */
+const NOT_APPLIED =
+  /(?:n't|\bnot|\bimmune|\bagainst|\bending)\W*(?:\w+\W+){0,2}$|\b(?:until|unless|while)\b[^.]*$|\bif\b[^,.;]*$|\bor\s+$|\b(?:that|who|which)\s+$/i;
+
+/** The conditions a text puts on someone, with the sentence; not those a
+ * creature (`self`) gets itself ("she has the Blinded condition"). */
+function appliedConditions(text: string, self = ''): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const s of sentencesOf(text))
+    for (const m of s.matchAll(APPLIES)) {
+      const before = s.slice(Math.max(0, (m.index ?? 0) - 80), m.index);
+      if (NOT_APPLIED.test(before)) continue;
+      if (self && selfSubject(s.slice(0, (m.index ?? 0) + m[0].length), self))
+        continue;
+      const c = (m[1] ?? m[2]).toLowerCase();
+      if (!out.has(c)) out.set(c, s);
+    }
+  return out;
+}
+
+// --- What the text does that the activities don't -----------------------------
+
+const TYPES = DAMAGE_TYPES.join('|');
+const TYPE_LIST = String.raw`(?:${TYPES})(?:(?:,\s*|,?\s+(?:or|and)\s+)(?:${TYPES}))*`;
+/** Damage the text deals: dice ("1d10 + your Strength modifier + your
+ * level Bludgeoning damage"), a flat amount ("takes 200 Poison damage"),
+ * or an amount by an ability ("extra Poison damage equal to your
+ * Intelligence modifier"). */
+const TEXT_DAMAGE: [kind: 'dice' | 'flat' | 'mod', rx: RegExp][] = [
+  [
+    'dice',
+    new RegExp(
+      String.raw`\b(\d+d\d+)\b(?:\s*(?:\+|plus)\s*[\w' ]{1,60}?)*\)?\s+${TYPE_LIST}\s+damage\b`,
+      'gi',
+    ),
+  ],
+  [
+    'flat',
+    new RegExp(
+      String.raw`\b(?:takes?|taking)\s+(\d+)\s+${TYPE_LIST}\s+damage\b`,
+      'gi',
+    ),
+  ],
+  [
+    'mod',
+    new RegExp(
+      String.raw`\b${TYPE_LIST}\s+damage equal to (?:twice |half )?(?:your|its) \w+ modifier\b`,
+      'gi',
+    ),
+  ],
+];
+
+const HIGHER =
+  /\b(?:slot|spell) levels? above\b|\bwhen you reach \d+(?:st|nd|rd|th) level\b|\bincreases? by\b|\bat higher levels\b/i;
+
+/** Every damage or healing formula a document rolls or adds: activities'
+ * parts, a weapon's own damage, effect values. */
+function rolledFormulas(d: Raw): string[] {
+  const out: string[] = [];
+  const part = (p: unknown) => {
+    const x = (p ?? {}) as Raw;
+    if (x.number && x.denomination) out.push(`${x.number}d${x.denomination}`);
+    else if (x.denomination && x.number == null)
+      out.push(`1d${x.denomination}`);
+    if (x.bonus) out.push(String(x.bonus));
+    const c = x.custom as Raw | undefined;
+    if (c?.enabled && c.formula) out.push(String(c.formula));
+  };
+  for (const a of activitiesOf(d)) {
+    for (const p of ((a.damage as Raw | undefined)?.parts as unknown[]) ?? [])
+      part(p);
+    if (a.healing) part(a.healing);
+    const roll = (a.roll as Raw | undefined)?.formula;
+    if (roll) out.push(String(roll));
+  }
+  const dmg = ((d.system as Raw | undefined)?.damage ?? {}) as Raw;
+  part(dmg.base);
+  part(dmg.versatile);
+  for (const e of effectsOf(d))
+    for (const c of (((e.system as Raw | undefined)?.changes ?? e.changes) as
+      Raw[] | undefined) ?? [])
+      out.push(String(c.value ?? ''), String(c.key ?? ''));
+  return out;
+}
+
+/** Damage the text deals that nothing in the document rolls, in words. */
+function unreadDamage(d: Raw, text: string): string | undefined {
+  // Damage already part of another attack, or a summoned creature's.
+  if (/\bincluded in (?:the|its|that) attacks?\b/i.test(text)) return;
+  const acts = activitiesOf(d);
+  if (acts.some((a) => a.type === 'summon' || a.type === 'transform')) return;
+  const rolled = rolledFormulas(d);
+  const has = (s: string) =>
+    rolled.some((f) =>
+      new RegExp(String.raw`(?:^|[^\d])${s}(?![\d])`, 'i').test(f),
+    );
+  // Not what higher levels add ("increases by 1d8 for each slot level
+  // above 4th", "when you reach 5th level (2d8)").
+  const said = sentencesOf(text)
+    .filter((s) => !HIGHER.test(s))
+    .join(' ');
+  for (const [kind, rx] of TEXT_DAMAGE)
+    for (const m of said.matchAll(rx)) {
+      if (kind === 'dice' && !has(m[1])) return m[0];
+      if (kind === 'flat' && !has(m[1])) return m[0];
+      if (
+        kind === 'mod' &&
+        !rolled.some((f) => /@(?:abilities|mod)\b|\bdamage\b/i.test(f))
+      )
+        return m[0];
+    }
+  return undefined;
+}
+
+/** A save the text forces on someone ("must succeed on", "DC 15", "a
+ * Dexterity Saving Throw:"). */
+const FORCES_SAVE =
+  /\b(?:must|to)\s+(?:make|succeed on|attempt|roll|repeat)\b[^.]*\bsav(?:e|ing throw)|\bmakes?\s+an?\s+(?:[\w,]+\s+){0,5}?sav(?:e|ing throw)\b|\bDC\s*\d+|\bsave DC\b|\bforc(?:e|es|ing)\s+(?:\w+\s+){0,4}?to make\b|\bon a (?:failed|successful)\s+(?:\w+\s+)?(?:save|saving throw|one)\b|\bfailed (?:save|saving throw)\b|\b(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) Saving Throw:/i;
+
+/** "per level of spell slot used", "for each frost token you hold": dice
+ * the text gives by a level (not "for each slot level above 1st", the
+ * higher-level scaling). */
+const perLevel = (dice: string) =>
+  new RegExp(
+    String.raw`\b${dice}\b[^.]{0,80}?\b(?:per|for each|for every)\s+(?:[\w-]+\s+){0,4}?levels?\b(?!\s+above)`,
+    'i',
+  );
+
+/** Activities that do something other than the text says, in words. */
+function mismatches(d: Raw, text: string): string[] {
+  const out: string[] = [];
+  const acts = activitiesOf(d);
+  // A save the text speaks of only as someone else's ("when a target
+  // succeeds on a saving throw against a spell you cast").
+  if (
+    acts.some((a) => a.type === 'save') &&
+    /\bsav(?:e|es|ing throws?)\b/i.test(text) &&
+    !FORCES_SAVE.test(text)
+  )
+    out.push('a save activity, while its text forces no saving throw');
+  for (const a of acts) {
+    if (a.type === 'heal') {
+      const h = (a.healing ?? {}) as Raw;
+      const dice =
+        h.number && h.denomination ? `${h.number}d${h.denomination}` : '';
+      const said = dice
+        ? sentencesOf(text).filter((s) =>
+            new RegExp(String.raw`\b${dice}\b`).test(s),
+          )
+        : [];
+      if (
+        said.length &&
+        !said.some((s) => /\bhit points?\b|\bhp\b|\bheal/i.test(s))
+      )
+        out.push(
+          `heals ${dice}, which its text gives back as something other than hit points`,
+        );
+    }
+    const consumption = (a.consumption ?? {}) as Raw;
+    if ((consumption.scaling as Raw | undefined)?.allowed) continue;
+    for (const p of ((a.damage as Raw | undefined)?.parts as Raw[]) ?? []) {
+      const sc = (p.scaling ?? {}) as Raw;
+      if (sc.mode || sc.formula || /@/.test(String(p.bonus ?? ''))) continue;
+      if (!p.number || !p.denomination) continue;
+      const dice = `${p.number}d${p.denomination}`;
+      if (perLevel(dice).test(text))
+        out.push(`rolls ${dice} once, while its text gives it per level`);
+    }
+  }
+  return [...new Set(out)];
+}
+
+const PROFICIENCY =
+  /\b(?:gain|gains|have|has) proficiency (?:in|with)\b|\byou(?:'re| are) proficient (?:in|with)\b|\btraining with\b/i;
+const DEFENSE =
+  /\byou\b[^.]*\b(?:resistance|immunity|vulnerability|resistant|immune|vulnerable) to\b/i;
+const LANGUAGE =
+  /\byou can (?:speak|read)\b[^.]*\blanguages?\b|\byou can speak, read, and write\b|\blearn (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:additional |extra |other )?languages?\b/i;
+/** What each kind of defense needs: "resistance to" a `dr`, "immune to …
+ * damage" a `di`, "immune to" a condition or disease a `ci`, "vulnerable"
+ * a `dv`. */
+const DEFENSE_KINDS: [key: string, rx: RegExp][] = [
+  ['dr', /\b(?:resistance|resistant) to\b/i],
+  ['di', /\b(?:immunity|immune) to\b[^.]*?\bdamage\b/i],
+  [
+    'ci',
+    new RegExp(
+      String.raw`\b(?:immunity|immune) to (?:being |the )?(?:${CONDITIONS}|diseases?|exhaustion)\b`,
+      'i',
+    ),
+  ],
+  ['dv', /\b(?:vulnerability|vulnerable) to\b/i],
+];
+const SENSE =
+  /\byou (?:have|gain)\b[^.]*\b(?:blindsight|darkvision|tremorsense|truesight)\b/i;
+const CRITICAL =
+  /\b(?:score|scores|scoring) a critical hit on a (?:roll of )?(?:1[5-9])\b|\bcritical hit range\b/i;
+const ROLL_BONUS =
+  /\badds? (?:your|its) \w+ modifier to (?:the |its |your )?(?:damage|attack)(?: rolls?)?\b/i;
+const CASTS_SPELL =
+  /\byou (?:can|may) (?:also )?cast (?!spells?\b|it\b|them\b|this\b|that\b|these\b|those\b|a\b|an\b|any\b|one\b|your\b|the spell\b|the chosen\b|each\b|cantrips?\b)[a-z][^.]*?\b(?:at[- ]will|once|twice|without (?:expending|using)|\w+ times)\b|\byou learn the (?:spell|cantrip) [a-z]|\byou (?:learn|know) the [a-z][\w' ]{2,40} (?:spell|cantrip)\b/i;
+
+const OPTIONS =
+  /\bchoose (?:one|two|three|four|five|\d+|a|an) (?:of|from) the following\b|\bgains? (?:one|two|three|\d+) of the following\b|\b(?:one|two|three) of the following (?:benefits|options|features|traits)\b/i;
+
+// --- Reading a document ----------------------------------------------------
+
+const objects = (v: unknown): Raw[] =>
+  Object.values(v && typeof v === 'object' ? (v as Raw) : {}).filter(
+    (x): x is Raw => !!x && typeof x === 'object',
+  );
+
+const activitiesOf = (d: Raw): Raw[] =>
+  objects((d.system as Raw | undefined)?.activities);
+
+const advancementOf = (d: Raw): Raw[] =>
+  objects((d.system as Raw | undefined)?.advancement);
+
+const effectsOf = (d: Raw): Raw[] =>
+  (Array.isArray(d.effects) ? d.effects : []).filter(
+    (x): x is Raw => !!x && typeof x === 'object',
+  );
+
+/** An activity that does something: any but a utility, or a utility that rolls. */
+const isReal = (a: Raw): boolean =>
+  a.type !== 'utility' ||
+  !!String(((a.roll as Raw | undefined)?.formula as string) ?? '').trim();
+
+const grantsItems = (d: Raw): boolean =>
+  advancementOf(d).some(
+    (a) => a.type === 'ItemGrant' || a.type === 'ItemChoice',
+  );
+
+/** The trait keys a document's Trait advancement grants or offers. */
+function traitKeys(d: Raw | undefined): string[] {
+  if (!d) return [];
+  return advancementOf(d)
+    .filter((a) => a.type === 'Trait')
+    .flatMap((a) => {
+      const c = (a.configuration ?? {}) as Raw;
+      const mode = String(c.mode ?? 'default');
+      const keys = [
+        ...((c.grants as string[] | undefined) ?? []),
+        ...((c.choices as Raw[] | undefined) ?? []).flatMap(
+          (x) => (x.pool as string[] | undefined) ?? [],
+        ),
+      ];
+      return mode === 'default' ? keys : [...keys, `mode:${mode}`];
+    });
+}
+
+/** Change keys of a document's effects. */
+const changeKeys = (d: Raw): string[] =>
+  effectsOf(d).flatMap((e) =>
+    (
+      (((e.system as Raw | undefined)?.changes ?? e.changes) as
+        Raw[] | undefined) ?? []
+    ).map((c) => String(c.key ?? '')),
+  );
+
+const statusesOf = (d: Raw): Set<string> =>
+  new Set(
+    effectsOf(d).flatMap((e) =>
+      Array.isArray(e.statuses) ? e.statuses.map(String) : [],
+    ),
+  );
+
+/** Item types that hold no activities of their own to judge. */
+const HOLDERS = new Set(['class', 'subclass', 'race', 'background']);
+const NO_ACTIVITIES = new Set(['loot', 'container']);
+
+/** One item's gaps (a document, or an item on a creature). */
+function itemGaps(
+  d: Raw,
+  opts: {
+    species?: Raw;
+    prefix?: string;
+    self?: string;
+    notedDamage?: boolean;
+  } = {},
+): ExportGap[] {
+  const out: ExportGap[] = [];
+  const type = String(d.type ?? '');
+  const system = (d.system ?? {}) as Raw;
+  const text = descriptionText((system.description as Raw | undefined)?.value);
+  if (!text) return out;
+  const pre = opts.prefix ?? '';
+  const acts = activitiesOf(d);
+  const effects = effectsOf(d);
+  const add = (kind: GapKind, what: string, rx?: RegExp, quote?: string) =>
+    out.push({
+      kind,
+      text: `${pre}${what}`,
+      ...((quote ?? (rx && quoteFor(text, rx)))
+        ? { quote: quote ?? quoteFor(text, rx!) }
+        : {}),
+    });
+  // A creature's own saves ("the barghest must succeed on a DC 15
+  // Constitution saving throw or be banished") are nothing it does.
+  const forced = opts.self ? othersSaves(text, opts.self) : text;
+  const found = MECHANICS.filter(([w, rx]) =>
+    rx.test(w === 'a save' ? forced : text),
+  );
+  const mechanics = found.map(([w]) => w);
+  const words = (list: string[]) =>
+    list.length > 1
+      ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`
+      : list[0];
+
+  if (NO_ACTIVITIES.has(type)) {
+    if (mechanics.length)
+      add(
+        'category',
+        `a ${type} item, which dnd5e gives no activities, while its text has ${words(mechanics)}`,
+        found[0][1],
+      );
+    return out;
+  }
+  if (HOLDERS.has(type)) {
+    if (type === 'race' || type === 'background')
+      out.push(...proseAdvancement(d, text, pre, opts.species));
+    return out;
+  }
+
+  const real = acts.some(isReal);
+  const bare = !real && !effects.length && !grantsItems(d) && mechanics.length;
+  if (bare)
+    add(
+      'prose-activity',
+      `${acts.length ? 'only a utility with no roll' : 'no activity'}, and no effect, while its text has ${words(mechanics)}`,
+      found[0][1],
+    );
+  // Damage the text deals that nothing rolls (a bare document's is part of
+  // its prose-activity gap).
+  // One damage-unread gap is enough (the exporter's note may have it).
+  const unread = bare || opts.notedDamage ? undefined : unreadDamage(d, text);
+  if (unread)
+    add(
+      'damage-unread',
+      `its text deals damage no activity rolls ("${unread}")`,
+      undefined,
+      quoteFor(text, new RegExp(unread.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))),
+    );
+  for (const m of mismatches(d, text)) add('activity-mismatch', m);
+  // A spell's or item's defenses and senses (a creature's are the actor's).
+  if (!pre && type !== 'feat') out.push(...proseEffects(d, text, pre));
+  if (type !== 'spell' && acts.length && !grantsItems(d)) {
+    const uses = (system.uses ?? {}) as Raw;
+    const hasUses =
+      !!String(uses.max ?? '').trim() ||
+      acts.some(
+        (a) =>
+          !!String(((a.uses as Raw | undefined)?.max as string) ?? '').trim() ||
+          (
+            ((a.consumption as Raw | undefined)?.targets as
+              unknown[] | undefined) ?? []
+          ).length > 0,
+      );
+    if (!hasUses && LIMITED.test(text))
+      add(
+        'uses',
+        'activities with no uses, while its text limits them',
+        LIMITED,
+      );
+  }
+  const have = statusesOf(d);
+  let conditions = 0;
+  for (const [c, s] of appliedConditions(text, opts.self))
+    if (!have.has(c)) {
+      add(
+        'condition',
+        `its text applies ${c} and no effect does`,
+        undefined,
+        s,
+      );
+      conditions++;
+    }
+  // How long a condition lasts is part of that condition's gap.
+  if (
+    type !== 'spell' &&
+    acts.length &&
+    !grantsItems(d) &&
+    !effects.length &&
+    !conditions &&
+    DURATION.test(text)
+  )
+    add(
+      'duration',
+      'activities and no effect, while its text says how long something lasts',
+      DURATION,
+    );
+  // A creature's traits and actions take no advancement.
+  if (type === 'feat' && !opts.prefix)
+    out.push(...proseAdvancement(d, text, pre, opts.species));
+  return out;
+}
+
+/** Whether a species document holds senses of its own. */
+const hasSenses = (d: Raw | undefined): boolean =>
+  Object.values(
+    (((d?.system as Raw | undefined)?.senses as Raw | undefined)?.ranges ??
+      {}) as Raw,
+  ).some((v) => v != null && v !== '' && v !== 0);
+
+/**
+ * The first defense a text grants ("you have resistance to necrotic
+ * damage", "you are immune to diseases") that neither a trait key nor an
+ * effect holds, as the regex that finds it; each kind checked on its own.
+ */
+function missingDefense(
+  text: string,
+  keys: string[],
+  changes: string[],
+): RegExp | undefined {
+  const own = sentencesOf(text)
+    .filter((s) => DEFENSE.test(s))
+    .join(' ');
+  if (!own) return undefined;
+  for (const [key, rx] of DEFENSE_KINDS) {
+    if (!rx.test(own)) continue;
+    const held =
+      keys.some((k) => k.startsWith(`${key}:`)) ||
+      changes.some((k) => k.startsWith(`system.traits.${key}`));
+    if (!held) return rx;
+  }
+  // Wording the kinds don't name ("immunity to poison"): any defense will do.
+  if (
+    !DEFENSE_KINDS.some(([, rx]) => rx.test(own)) &&
+    !keys.some((k) => /^(?:dr|di|dv|ci):/.test(k)) &&
+    !changes.some((k) => /^system\.traits\.(?:dr|di|dv|ci)\b/.test(k))
+  )
+    return DEFENSE;
+  return undefined;
+}
+
+/** A spell's or item's text granting a defense or sense that no effect
+ * holds. */
+function proseEffects(d: Raw, text: string, pre: string): ExportGap[] {
+  const out: ExportGap[] = [];
+  const changes = changeKeys(d);
+  const add = (what: string, rx: RegExp) => {
+    const quote = quoteFor(text, rx);
+    out.push({
+      kind: 'advancement-prose',
+      text: `${pre}${what}`,
+      ...(quote ? { quote } : {}),
+    });
+  };
+  const defense = missingDefense(text, [], changes);
+  if (defense)
+    add('its text grants a resistance or immunity no effect holds', defense);
+  if (SENSE.test(text) && !changes.some((k) => /\.senses\./.test(k)))
+    add('its text grants a sense no effect holds', SENSE);
+  return out;
+}
+
+/** Proficiencies, defenses, senses, languages, bonuses, spells and named
+ * options the text grants that no advancement, effect or activity holds. */
+function proseAdvancement(
+  d: Raw,
+  text: string,
+  pre: string,
+  species?: Raw,
+): ExportGap[] {
+  const out: ExportGap[] = [];
+  const keys = [...traitKeys(d), ...traitKeys(species)];
+  const changes = [...changeKeys(d), ...(species ? changeKeys(species) : [])];
+  const has = (rx: RegExp) => keys.some((k) => rx.test(k));
+  const add = (what: string, rx: RegExp) => {
+    const quote = quoteFor(text, rx);
+    out.push({
+      kind: 'advancement-prose',
+      text: `${pre}${what}`,
+      ...(quote ? { quote } : {}),
+    });
+  };
+  if (
+    PROFICIENCY.test(text) &&
+    !has(/^(?:skills|tool|weapon|armor|saves):|^mode:/)
+  )
+    add('its text grants a proficiency no advancement holds', PROFICIENCY);
+  const defense = missingDefense(text, keys, changes);
+  if (defense)
+    add(
+      'its text grants a resistance or immunity no advancement or effect holds',
+      defense,
+    );
+  if (LANGUAGE.test(text) && !has(/^languages:/))
+    add('its text grants a language no advancement holds', LANGUAGE);
+  if (
+    SENSE.test(text) &&
+    !changes.some((k) => /\.senses\./.test(k)) &&
+    !hasSenses(d) &&
+    !hasSenses(species)
+  )
+    add('its text grants a sense no effect holds', SENSE);
+  if (CRITICAL.test(text) && !changes.some((k) => /critical/i.test(k)))
+    add('its text widens the critical hit range and no effect does', CRITICAL);
+  if (
+    ROLL_BONUS.test(text) &&
+    !changes.some((k) => /\.bonuses\.|\.rolls\.(?:attack|damage)\b/.test(k)) &&
+    !activitiesOf(d).some((a) =>
+      /@(?:abilities|mod)\b/.test(JSON.stringify(a.damage ?? '')),
+    )
+  )
+    add('its text adds a bonus to rolls no effect holds', ROLL_BONUS);
+  if (
+    CASTS_SPELL.test(text) &&
+    !activitiesOf(d).some((a) => a.type === 'cast') &&
+    !grantsItems(d)
+  )
+    add(
+      'its text grants a spell no advancement grants and no activity casts',
+      CASTS_SPELL,
+    );
+  if (
+    OPTIONS.test(text) &&
+    !advancementOf(d).some((a) => a.type === 'ItemChoice')
+  )
+    add('its text offers named options no choice holds', OPTIONS);
+  return out;
+}
+
+// --- Notes -------------------------------------------------------------------
+
+/** The exporter's notes by kind, first match wins. */
+const NOTE_KINDS: [GapKind, RegExp][] = [
+  ['scaling', /higher-level text changes something other than its dice/],
+  [
+    'damage-unread',
+    /rolls more damage than its first damage sentence|^no damage roll$|its damage on a hit isn't read/,
+  ],
+  [
+    'hp-formula',
+    /^Hit Points: .*(?:\blevel\b|\btimes\b|×|\bper\b|\bfor each\b)/i,
+  ],
+  ['category', /^side data: activities on a (?:loot|container) item/],
+  ['side-data', /^(?:[^:]{1,80}: )?side data\b/],
+  [
+    'world',
+    /isn't in the world's compendia|world\.unlinked|point at no compendium|wasn't told its id|compendium isn't known|isn't in this export or the world's compendia|which this export doesn't write/,
+  ],
+  [
+    'dnd5e-limit',
+    /dnd5e (?:has no|can't|doesn't|narrows|gives|takes)|has no dnd5e|isn't a restriction dnd5e has|isn't listed|the largest is used|type is a choice|aren't carried over|isn't carried over|not exported yet/,
+  ],
+];
+
+/** A note's gap kind. */
+export function noteKind(note: string): GapKind {
+  return NOTE_KINDS.find(([, rx]) => rx.test(note))?.[0] ?? 'exporter';
+}
+
+/**
+ * A document's gaps: its notes, each as a gap of its kind, then what its
+ * text says that it doesn't do (for an actor, each of its items).
+ * `species`: a species trait's species, whose advancement counts as the
+ * trait's.
+ */
+export function documentGaps(
+  doc: { data: Raw; notes: string[] },
+  opts: { species?: Raw } = {},
+): ExportGap[] {
+  const out: ExportGap[] = doc.notes.map((n) => ({
+    kind: noteKind(n),
+    text: n,
+  }));
+  const d = doc.data;
+  // Damage the exporter already noted it didn't read needs no second gap.
+  const noted = out
+    .filter((g) => g.kind === 'damage-unread')
+    .map((g) => g.text);
+  if (Array.isArray(d.items) && (d.type === 'npc' || d.type === 'character'))
+    for (const item of d.items as Raw[]) {
+      const prefix = `${String(item.name)}: `;
+      out.push(
+        ...itemGaps(item, {
+          prefix,
+          self: String(d.name ?? ''),
+          notedDamage: noted.some((t) => t.startsWith(prefix)),
+        }),
+      );
+    }
+  else if (d.system && typeof d.type === 'string')
+    out.push(...itemGaps(d, { ...opts, notedDamage: noted.length > 0 }));
+  return out;
+}
+
+/**
+ * Every document of an export given its record key (from its origin) and
+ * its gaps. Runs last, after side data, so gaps describe what the world
+ * receives.
+ */
+export function addRecordsAndGaps(packs: ExportedPack[]): void {
+  // A species trait's species, by the species' name and source.
+  const key = (name: unknown, source: unknown) =>
+    `${String(name ?? '').toLowerCase()}|${String(source ?? '').toLowerCase()}`;
+  const species = new Map<string, Raw>();
+  for (const pack of packs)
+    for (const doc of pack.documents)
+      if (doc.origin?.prop === 'race')
+        species.set(
+          key(doc.origin.record.name, doc.origin.record.source),
+          doc.data,
+        );
+  for (const pack of packs)
+    for (const doc of pack.documents) {
+      const o = doc.origin;
+      // A writer may have set it (a roll table inside a record).
+      if (o) doc.record ??= recordKey(o);
+      const r = o?.record;
+      doc.gaps = documentGaps(doc, {
+        species:
+          o?.prop === 'raceFeature'
+            ? species.get(key(r?.raceName, r?.raceSource))
+            : undefined,
+      });
+    }
+}

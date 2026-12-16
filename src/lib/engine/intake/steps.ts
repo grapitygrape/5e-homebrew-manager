@@ -1,0 +1,138 @@
+/**
+ * engine/intake/steps.ts — a run's two working steps as pure functions:
+ * "plan" (gate the records, make the calls and their prompts, mark them
+ * sent) and "check" (one call's reply through stages 1-4, as a results
+ * file, plus the outcomes the state records), and the report the agent
+ * reads. The Prepare for Foundry page (lib/intake-run.ts) uses them; they
+ * do what scripts/intake.ts's `plan` and `check` do, so both write the same
+ * files.
+ */
+import type { ExportReading } from './reading.ts';
+import type { IntakeOverlay } from './overlay.ts';
+import type { PlannedCall } from './plan.ts';
+import type { CheckOptions } from './reply.ts';
+import { intakeGaps, type IntakeCallMeta, type IntakeGaps, type IntakeResultFile, type IntakeResultRecord } from './review.ts';
+import { checkCall, gateAll, planIntake, promptForCall, type IntakeContext } from './run.ts';
+import { markSent, type IntakeState, type ReplyOutcome } from './state.ts';
+import { TEMPLATE_VERSION } from './templates.ts';
+
+export interface PlanStep {
+  /** Each call's meta file and prompt. */
+  calls: { meta: IntakeCallMeta; prompt: string }[];
+  /** The state with every call's records marked sent. */
+  state: IntakeState;
+  /** Calls not written before. */
+  written: number;
+  /** Calls already on disk (same records, same id). */
+  reused: number;
+  /** Records the gate picked, and why. */
+  gated: number;
+  reasons: Record<string, number>;
+}
+
+/** Gate, plan the calls and build their prompts. `existing`: call id → when it was first written. */
+export function planStep(
+  ctx: IntakeContext,
+  state: IntakeState,
+  opts: { now: string; existing?: ReadonlyMap<string, string>; all?: boolean; transport?: string },
+): PlanStep {
+  const all = opts.all ? new Set(ctx.families.map((f) => f.id)) : undefined;
+  const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo !== undefined).map(([id]) => id));
+  const gated = gateAll(ctx, { redo, ...(all ? { all } : {}) });
+  const planned = planIntake(ctx, state, gated);
+  let next = state;
+  let written = 0;
+  let reused = 0;
+  const calls: PlanStep['calls'] = [];
+  for (const call of planned) {
+    const prompt = promptForCall(ctx, call, state);
+    const first = opts.existing?.get(call.id);
+    if (first) reused++;
+    else written++;
+    calls.push({
+      meta: {
+        ...call,
+        promptTokens: prompt.sizes.total as number,
+        dnd5e: ctx.refs.dnd5e,
+        template: TEMPLATE_VERSION,
+        createdAt: first ?? opts.now,
+      },
+      prompt: prompt.text,
+    });
+    next = markSent(
+      next,
+      { id: call.id, sentAt: opts.now, transport: opts.transport ?? 'agent' },
+      call.records.map((r) => ({ key: r.key, hash: r.hash })),
+    );
+  }
+  const reasons: Record<string, number> = {};
+  const picked = [...gated.values()].flat();
+  for (const g of picked) for (const r of g.reasons) reasons[r] = (reasons[r] ?? 0) + 1;
+  return { calls, state: next, written, reused, gated: picked.length, reasons };
+}
+
+/** A call's meta as the planner's call. */
+export const plannedCall = (c: IntakeCallMeta): PlannedCall => ({
+  id: c.id,
+  kind: c.kind,
+  label: c.label,
+  families: c.families,
+  records: c.records.map((r) => ({ ...r, reasons: r.reasons as PlannedCall['records'][number]['reasons'] })),
+  tokens: c.tokens,
+});
+
+/** One call's reply, checked: the results file and what the state records. */
+export function checkStep(
+  ctx: IntakeContext,
+  call: IntakeCallMeta,
+  replyText: string,
+  opts: CheckOptions & { now: string; base?: IntakeOverlay; before?: ExportReading },
+): { result: IntakeResultFile; outcomes: ReplyOutcome[] } {
+  const res = checkCall(ctx, plannedCall(call), replyText, opts);
+  const records: IntakeResultRecord[] = res.records.map((r) => {
+    const d = res.dry.get(r.id);
+    return { ...r, ...(d ? { before: d.before, after: d.after, sideNotes: d.notes } : {}) };
+  });
+  const outcomes: ReplyOutcome[] = res.records.map((r) => ({
+    id: r.id,
+    outcome: r.verdict,
+    ...(r.verdict === 'invalid' ? { reason: [...res.errors, ...r.errors].join('; ').slice(0, 500) } : {}),
+  }));
+  return { result: { call: call.id, checkedAt: opts.now, errors: res.errors, records }, outcomes };
+}
+
+/** `report.md`: each checked call's records with reasons, errors and before/after lines. */
+export function reportText(
+  brewFile: string,
+  checks: { call: IntakeCallMeta; result: IntakeResultFile }[],
+  now: string,
+): string {
+  const out: string[] = [`# Intake check: ${brewFile}`, '', `Checked ${now}.`, ''];
+  for (const { call, result } of checks) {
+    out.push(`## ${call.label} (${call.id})`, '');
+    for (const e of result.errors) out.push(`- call error: ${e}`);
+    for (const r of result.records) {
+      out.push(`### ${r.key.name} (${r.key.prop}): ${r.verdict}${r.flags.length ? ` [${r.flags.join(', ')}]` : ''}`);
+      if (r.why) out.push(r.why);
+      for (const e of r.errors) out.push(`- error: ${e}`);
+      for (const w of r.warnings) out.push(`- warning: ${w}`);
+      if (r.verdict === 'change') {
+        out.push('', '```', 'before:', ...(r.before ?? []), 'after:', ...(r.after ?? []), '```');
+        for (const x of r.native ?? []) out.push(`- native ${x.field} = ${JSON.stringify(x.value)} ("${x.quote}")`);
+        for (const x of r.options ?? []) out.push(`- options: ${JSON.stringify(x)}`);
+      }
+      for (const l of r.leftOut)
+        out.push(`- left out${l.assumed ? ' (assumed rule)' : ''}: "${String(l.quote ?? '').slice(0, 80)}" — ${String(l.reason ?? '')}`);
+      out.push('');
+    }
+  }
+  return out.join('\n');
+}
+
+/** The brew as it is now against the run: its records, what the gate picks, what's open or stale. */
+export function brewStatus(ctx: IntakeContext, state: IntakeState): { records: number; gaps: IntakeGaps } {
+  const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo !== undefined).map(([id]) => id));
+  const gated = [...gateAll(ctx, { redo }).values()].flat().map((g) => ({ key: g.record.key, hash: g.record.hash }));
+  const hashes = new Map([...ctx.record].map(([id, r]) => [id, r.hash]));
+  return { records: ctx.record.size, gaps: intakeGaps(state, gated, hashes) };
+}

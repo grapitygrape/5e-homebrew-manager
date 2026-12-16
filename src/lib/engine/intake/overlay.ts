@@ -1,0 +1,227 @@
+/**
+ * engine/intake/overlay.ts — accepted intake results, kept apart from the
+ * brew and applied to a copy of it at Foundry export (and, for native
+ * 5etools fields, at deploy), the way item prices are.
+ *
+ * INTENT
+ *   The brew file is the creator's copy; the intake's accepted work lives
+ *   in the manager's app data (`content/intake/<brew>/overlay.json`,
+ *   intake-service.ts) and is never written into the file. Each accepted
+ *   record holds:
+ *   - `side`: one side-data entry in the import tool's shape
+ *     (`foundrySpell`…), put in front of the brew's own entries, so it is
+ *     matched first and, with `_merge`, joins the converter's reading;
+ *   - `removeSide`: the creator's own side data for the record is left out
+ *     of the copy (review accepted that, one record at a time);
+ *   - `native`: 5etools field values set on the record in the copy (the
+ *     exporter turns proficiencies, resistances and the like into
+ *     advancement; the site gets them too at deploy);
+ *   - `options`, `scales`: kept for review and for exporter work to come;
+ *     scales also ride in `side` as ScaleValue advancement.
+ *
+ * REUSE NOTES
+ *   - Pure. `applyIntakeOverlay` never changes the brew it is given.
+ *   - Records are found as the exporter matches side data (`recordKeyId`
+ *     fields), so a renamed record's overlay simply stops applying; the
+ *     state lists it as an orphan.
+ */
+import { isObj, type Obj } from '../../util.ts';
+import { SIDE_ARRAY } from './families.ts';
+import { sideEntryKeys, withSideData } from './reading.ts';
+import type { CheckedRecord, NativeEdit } from './reply.ts';
+import { setPath } from './reply.ts';
+import { recordKeyId, valueHash, type IntakeRecordKey } from './state.ts';
+
+export const INTAKE_OVERLAY_VERSION = 1;
+
+export interface OverlayRecord {
+  id: string;
+  key: IntakeRecordKey;
+  /** `recordHash` of the record when it was accepted. */
+  hash: string;
+  /** The call its reply came from. */
+  call: string;
+  /** The dnd5e version the proposal was made for. */
+  dnd5e: string;
+  acceptedAt: string;
+  why: string;
+  side?: { array: string; entry: Obj };
+  removeSide?: boolean;
+  native?: NativeEdit[];
+  options?: Obj[];
+  scales?: Obj[];
+  leftOut?: Obj[];
+}
+
+export interface IntakeOverlay {
+  version: typeof INTAKE_OVERLAY_VERSION;
+  records: Record<string, OverlayRecord>;
+}
+
+export const emptyOverlay = (): IntakeOverlay => ({
+  version: INTAKE_OVERLAY_VERSION,
+  records: {},
+});
+
+/** An accepted proposal as an overlay record. */
+export function overlayRecord(
+  checked: CheckedRecord,
+  extra: { hash: string; call: string; dnd5e: string; at: string },
+): OverlayRecord {
+  return {
+    id: checked.id,
+    key: checked.key,
+    hash: extra.hash,
+    call: extra.call,
+    dnd5e: extra.dnd5e,
+    acceptedAt: extra.at,
+    why: checked.why,
+    ...(checked.side ? { side: structuredClone(checked.side) } : {}),
+    ...(checked.sideData === 'remove' ? { removeSide: true } : {}),
+    ...(checked.native?.length ? { native: structuredClone(checked.native) } : {}),
+    ...(checked.options?.length ? { options: structuredClone(checked.options) } : {}),
+    ...(checked.scales?.length ? { scales: structuredClone(checked.scales) } : {}),
+    ...(checked.leftOut.length ? { leftOut: structuredClone(checked.leftOut) } : {}),
+  };
+}
+
+/** The overlay with these records added (replacing earlier ones of the same id). */
+export function withAccepted(overlay: IntakeOverlay, recs: OverlayRecord[]): IntakeOverlay {
+  const records = { ...overlay.records };
+  for (const r of recs) records[r.id] = r;
+  return { ...overlay, records };
+}
+
+/** The overlay without these records. */
+export function withoutRecords(overlay: IntakeOverlay, ids: string[]): IntakeOverlay {
+  const records = { ...overlay.records };
+  for (const id of ids) delete records[id];
+  return { ...overlay, records };
+}
+
+/** What `decide` stores as `applied`: a hash of what the overlay holds for the record. */
+export const appliedHash = (r: OverlayRecord): string =>
+  valueHash({ side: r.side ?? null, native: r.native ?? null, removeSide: !!r.removeSide });
+
+// ---- applying ------------------------------------------------------------------
+
+const lower = (v: unknown) => String(v ?? '').toLowerCase();
+
+/** Whether a brew record (or side-data entry) is the one `key` names. */
+function sameRecord(key: IntakeRecordKey, rec: Obj): boolean {
+  const keys = sideEntryKeys(key);
+  return Object.entries(keys).every(([k, v]) =>
+    typeof v === 'number' ? Number(rec[k]) === v : lower(rec[k]) === lower(v),
+  );
+}
+
+/** Where a key's record sits in a brew: its top-level array, or inside its parent. */
+export function findRecord(brew: Obj, key: IntakeRecordKey): Obj | undefined {
+  const arr = Array.isArray(brew[key.prop]) ? (brew[key.prop] as unknown[]) : [];
+  return arr.find((r): r is Obj => isObj(r) && sameRecord(key, r));
+}
+
+/** Inline Foundry fields a record carries (`foundrySystem`…). */
+const INLINE = /^(foundry[A-Z]|_foundryMerge$)/;
+
+export interface ApplyOptions {
+  /** Side data (Foundry export). Default true. */
+  side?: boolean;
+  /** Native 5etools fields (export and deploy). Default true. */
+  native?: boolean;
+}
+
+export interface ApplyReport {
+  side: number;
+  /** The creator's side data left out: array entries and inline fields. */
+  removed: number;
+  native: number;
+  /** Overlay records whose record the brew no longer has. */
+  missing: string[];
+}
+
+/**
+ * A copy of `brew` with the overlay applied: the creator's side data for
+ * accepted "remove" records left out, native fields set, and the accepted
+ * side-data entries in front of the brew's own.
+ */
+export function applyIntakeOverlay(
+  brew: Obj,
+  overlay: IntakeOverlay,
+  opts: ApplyOptions = {},
+): { brew: Obj; report: ApplyReport } {
+  const report: ApplyReport = { side: 0, removed: 0, native: 0, missing: [] };
+  const records = Object.values(overlay.records);
+  if (!records.length) return { brew, report };
+  const doSide = opts.side !== false;
+  const doNative = opts.native !== false;
+  const out = structuredClone(brew);
+  for (const r of records) {
+    const top = !['trait', 'action', 'bonus', 'reaction', 'legendary', 'mythic', 'raceFeature', 'backgroundFeature'].includes(r.key.prop);
+    const rec = top ? findRecord(out, r.key) : undefined;
+    if (top && !rec) {
+      report.missing.push(r.id);
+      continue;
+    }
+    if (doNative && rec && r.native?.length) {
+      for (const n of r.native) setPath(rec, n.field, structuredClone(n.value));
+      report.native += r.native.length;
+    }
+    if (doSide && r.removeSide) {
+      if (rec)
+        for (const k of Object.keys(rec))
+          if (INLINE.test(k)) {
+            delete rec[k];
+            report.removed++;
+          }
+      const arrays = r.key.prop === 'baseitem' ? ['foundryBaseitem', 'foundryItem'] : [SIDE_ARRAY[r.key.prop]];
+      for (const [k, list] of Object.entries(out)) {
+        if (!arrays.includes(k) || !Array.isArray(list)) continue;
+        const kept = list.filter((e) => !(isObj(e) && sameRecord(r.key, e)));
+        report.removed += list.length - kept.length;
+        out[k] = kept;
+      }
+    }
+  }
+  if (!doSide) return { brew: out, report };
+  const arrays: Record<string, Obj[]> = {};
+  for (const r of records)
+    if (r.side) {
+      (arrays[r.side.array] ??= []).push(r.side.entry);
+      report.side++;
+    }
+  return { brew: withSideData(out, arrays), report };
+}
+
+// ---- the file ------------------------------------------------------------------
+
+/** Read an overlay file; unreadable records are dropped with a problem each. */
+export function parseIntakeOverlay(text: string): { overlay: IntakeOverlay; problems: string[] } {
+  const problems: string[] = [];
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (e) {
+    return { overlay: emptyOverlay(), problems: [`not JSON: ${(e as Error).message}`] };
+  }
+  if (!isObj(raw) || raw.version !== INTAKE_OVERLAY_VERSION)
+    return { overlay: emptyOverlay(), problems: ['not an intake overlay this app reads'] };
+  const overlay = emptyOverlay();
+  for (const r of Array.isArray(raw.records) ? raw.records : []) {
+    if (!isObj(r) || !isObj(r.key) || typeof r.key.prop !== 'string' || typeof r.key.name !== 'string') {
+      problems.push(`a record it can't read: ${JSON.stringify(r).slice(0, 120)}`);
+      continue;
+    }
+    const rec = r as unknown as OverlayRecord;
+    overlay.records[recordKeyId(rec.key)] = { ...rec, id: recordKeyId(rec.key) };
+  }
+  return { overlay, problems };
+}
+
+/** The file's text: records sorted by id, so the same overlay writes the same text. */
+export function intakeOverlayText(overlay: IntakeOverlay): string {
+  const records = Object.keys(overlay.records)
+    .sort()
+    .map((id) => overlay.records[id]);
+  return `${JSON.stringify({ version: overlay.version, records }, null, 2)}\n`;
+}

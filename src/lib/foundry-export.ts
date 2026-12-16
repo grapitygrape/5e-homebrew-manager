@@ -8,12 +8,22 @@
  *   batches (packWrite) so every command finishes well inside the bridge's
  *   timeout and progress can show.
  *
+ * FOLDERS
+ *   The compendia go in one Compendium sidebar folder (the file's title
+ *   unless the request names another), as the official modules put a book's
+ *   compendia in a folder of their own. Inside each compendium the exporter
+ *   sorts documents into folders (spells by level, a class's features under
+ *   the class); the first batch of each compendium carries them. Only when
+ *   every opened compendium says its bridge makes folders (`makesFolders`):
+ *   an older bridge would leave documents pointing at folders it never made.
+ *
  * The conversion is entirely in json-renderer/foundry (synced from 5etools-rebuild); the bridge module only writes
  * what it's handed. Runs the same in the desktop webview and the web app: it
  * only uses lib/api calls.
  */
 import {
   getFoundryWorldInfo,
+  getIntakeOverlay,
   getItemPrices,
   getPreviewData,
   getPreviewSiteFiles,
@@ -24,11 +34,16 @@ import {
   type PackWriteResult,
 } from '#lib/api/index.ts';
 import type { FoundryWorldInfo } from '#lib/engine/json-renderer/foundry/index.ts';
+import type { PackFolderPlacement } from '#lib/engine/foundry/types.ts';
 import {
   priceDocument,
   type ItemPrice,
   type RarityPricing,
 } from '#lib/engine/item-prices.ts';
+import {
+  applyIntakeOverlay,
+  type IntakeOverlay,
+} from '#lib/engine/intake/overlay.ts';
 import { siteDataPaths } from '#lib/engine/json-renderer/api/site.ts';
 import {
   brewRules,
@@ -83,6 +98,10 @@ export interface PackOutcome {
   failed: { name: string; error: string }[];
   /** What the exporter couldn't carry over, per document. */
   notes: { name: string; notes: string[] }[];
+  /** Where the compendium sits in the Compendium sidebar (bridge 1.15.0). */
+  folder?: PackFolderPlacement;
+  /** How many folders inside the compendium its documents were sorted into. */
+  folders: number;
 }
 
 export interface ExportOutcome {
@@ -100,6 +119,9 @@ export interface ExportRequest {
   packs: Record<string, string>;
   /** Empty each compendium before writing. */
   clear: boolean;
+  /** The Compendium sidebar folder the compendia go in: a name, or names
+   * outermost first. Default: the file's title; null or '' for none. */
+  folder?: string | string[] | null;
   /** A creature's spells and gear: links to the world's compendia (the
    * default, copying only what they lack), or copies on every creature. */
   references?: 'links' | 'copies';
@@ -116,17 +138,38 @@ export interface ExportIo {
   /** Lists > Prices, applied to the file before it's built, as a deploy
    * applies them for the site. None: the file's own prices. */
   prices?: () => Promise<{ rows: ItemPrice[]; rarity?: RarityPricing }>;
+  /** The LLM intake's accepted results for the file (app data,
+   * `content/intake/<brew>/overlay.json`), applied to the copy after the
+   * prices. None: the file as it is. */
+  intake?: (file: string) => Promise<IntakeOverlay | null>;
   openPack: (
     clientId: string,
     label: string,
     documentName: 'Item' | 'Actor' | 'JournalEntry' | 'RollTable',
     clear: boolean,
+    folder?: string[],
   ) => Promise<OpenedPack>;
   writePack: (
     clientId: string,
     pack: string,
     documents: Record<string, unknown>[],
+    folders?: Record<string, unknown>[],
   ) => Promise<PackWriteResult>;
+}
+
+/** The Compendium sidebar folder an export asks for, as names outermost
+ * first: the request's, else the file's title. */
+export function sidebarFolder(
+  folder: ExportRequest['folder'],
+  title: string,
+): string[] {
+  const list =
+    folder === undefined
+      ? [title]
+      : Array.isArray(folder)
+        ? folder
+        : [folder ?? ''];
+  return list.map((n) => n.trim()).filter(Boolean);
 }
 
 /** The site files `brew` needs (siteDataPaths), through the preview's
@@ -149,6 +192,8 @@ const apiIo: ExportIo = {
   read: readHomebrewFile,
   siteFiles: loadSiteFiles,
   prices: getItemPrices,
+  // Looked up when called, so a test's partial mock of lib/api needn't name it.
+  intake: (file) => getIntakeOverlay(file),
   worldInfo: getFoundryWorldInfo,
   openPack: openFoundryPack,
   writePack: writeFoundryPack,
@@ -167,12 +212,23 @@ export async function runFoundryExport(
   // leaves the file's own prices.
   const read = await io.read(req.file);
   const prices = await io.prices?.().catch(() => null);
-  const brew = prices ? structuredClone(read) : read;
-  if (prices) priceDocument(brew, prices.rows, prices.rarity);
+  const priced = prices ? structuredClone(read) : read;
+  if (prices) priceDocument(priced, prices.rows, prices.rarity);
+  // The intake's accepted results live in the app data, never in the file:
+  // their side data goes in front of the file's own and their native
+  // fields onto the records, on a copy (docs/intake/PIPELINE.md). An
+  // overlay that won't load leaves the file as it is.
+  const overlay = await io.intake?.(req.file).catch(() => null);
+  const brew = overlay ? applyIntakeOverlay(priced, overlay).brew : priced;
   progress('Loading the official records it copies');
   const siteFiles = (await io.siteFiles?.(brew)) ?? [];
   progress('Asking the world what it supports');
   const world = await io.worldInfo(req.clientId);
+  const source = brewSource(brew);
+  const folder = sidebarFolder(
+    req.folder,
+    source.full || source.json || req.file,
+  );
   // Open (or make) each compendium first: documents that link to each other
   // need the compendium's id to build their links.
   const opened = new Map<string, OpenedPack>();
@@ -188,14 +244,18 @@ export async function runFoundryExport(
         packLabel,
         writer.documentName,
         req.clear,
+        folder,
       ),
     );
   }
+  // Folders inside the compendia only when the bridge makes them.
+  const makesFolders =
+    opened.size > 0 && [...opened.values()].every((p) => p.makesFolders);
   progress('Building documents');
   const built = exportForFoundry(
     brew,
     {
-      source: brewSource(brew),
+      source,
       rules: brewRules(brew),
       world,
       references: req.references ?? 'links',
@@ -203,7 +263,7 @@ export async function runFoundryExport(
         [...opened].map(([key, pack]) => [key, pack.pack]),
       ),
     },
-    { types: [...opened.keys()], siteFiles },
+    { types: [...opened.keys()], siteFiles, folders: makesFolders },
   );
 
   const total = built.packs.reduce((n, p) => n + p.documents.length, 0);
@@ -225,7 +285,11 @@ export async function runFoundryExport(
       notes: exported.documents
         .filter((d) => d.notes.length)
         .map((d) => ({ name: d.name, notes: d.notes })),
+      ...(pack.folder ? { folder: pack.folder } : {}),
+      folders: exported.folders?.length ?? 0,
     };
+    // The compendium's folders go with its first batch, before any document in them.
+    let folders = exported.folders ?? [];
     for (const batch of writeBatches(exported.documents)) {
       progress(
         `Writing ${exported.label.toLowerCase()} into ${pack.label}`,
@@ -236,7 +300,11 @@ export async function runFoundryExport(
         req.clientId,
         pack.pack,
         batch.map((d) => d.data),
+        folders.length
+          ? (folders as unknown as Record<string, unknown>[])
+          : undefined,
       );
+      folders = [];
       outcome.written += result.written;
       outcome.replaced += result.replaced;
       outcome.failed.push(...result.failed);

@@ -63,6 +63,8 @@ export interface DiceNode {
   kind: 'dice';
   /** The roll as written ("8d6"); what shows is `children`. */
   roll: string;
+  /** From a damage tag ({@damage}, {@scaledamage}), not a plain roll. */
+  damage?: boolean;
   children: Inline[];
 }
 

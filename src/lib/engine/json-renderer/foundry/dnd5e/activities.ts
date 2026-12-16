@@ -27,12 +27,18 @@ export type ActivityType =
   | 'utility'
   | 'check'
   | 'cast'
-  | 'enchant';
+  | 'enchant'
+  // Only from a file's side data (`side-data.ts`).
+  | 'forward'
+  | 'summon'
+  | 'teleport'
+  | 'transform';
 
 export interface DamagePart {
-  /** Null for a flat amount (a bonus alone). */
+  /** Null, with the denomination, for a flat amount (a bonus alone):
+   * one shape everywhere (2026-12-15). */
   number: number | null;
-  denomination: number;
+  denomination: number | null;
   bonus: string;
   types: string[];
   custom: { enabled: boolean; formula: string };
@@ -50,8 +56,8 @@ export function damagePart(
   roll: Roll & { scaling?: Scaling | null },
 ): DamagePart {
   return {
-    number: roll.number,
-    denomination: roll.die,
+    number: roll.die ? roll.number : null,
+    denomination: roll.die || null,
     bonus: roll.bonus,
     types: roll.kind === 'healing' ? ['healing'] : roll.types,
     custom: { enabled: false, formula: '' },
@@ -82,6 +88,9 @@ export function activity(
     activation: {
       type: base.activation.type,
       value: base.activation.value,
+      ...(base.activation.condition && {
+        condition: base.activation.condition,
+      }),
       override: false,
     },
     consumption: {
@@ -127,7 +136,7 @@ export function saveActivity(
   n: number,
   base: ActivityBase,
   abilities: string[],
-  onSave: 'half' | 'none',
+  onSave: 'half' | 'none' | 'full',
   parts: DamagePart[],
   effectIds: string[],
 ): ActivityData {

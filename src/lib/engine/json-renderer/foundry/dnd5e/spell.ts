@@ -82,6 +82,15 @@ function healPart(roll: NonNullable<SpellReading['healing']>): DamagePart {
   return part as unknown as DamagePart;
 }
 
+/** A damage roll as a part; a flat amount ("200 Poison damage") as a bonus
+ * with no dice, as dnd5e writes one. */
+function damagePartOf(roll: SpellReading['damage'][number]): DamagePart {
+  const part = damagePart(roll);
+  return roll.die
+    ? part
+    : ({ ...part, number: null, denomination: null } as unknown as DamagePart);
+}
+
 function activities(
   r: SpellReading,
   id: string,
@@ -97,22 +106,39 @@ function activities(
         [...r.damage, ...(r.healing ? [r.healing] : [])].some((x) => x.scaling),
     },
   };
-  const parts = r.damage.map(damagePart);
+  const parts = r.damage.map(damagePartOf);
   const effectIds = effects.map((e) => e._id);
   const out: ActivityData[] = [];
-  if (r.attack)
+  if (r.attack && r.weapon) {
+    // A spell that makes a weapon: a weapon attack, at its range, with no
+    // weapon's damage to add.
+    const a = attackActivity(out.length, base, r.attack, 'weapon', parts);
+    const range = r.weapon.range;
+    out.push({
+      ...a,
+      attack: { ...(a.attack as object), ability: r.weapon.ability },
+      damage: { ...(a.damage as object), includeBase: false },
+      ...(range && {
+        range: {
+          override: true,
+          units: 'ft',
+          value: String(range.value),
+        },
+      }),
+    });
+  } else if (r.attack)
     out.push(attackActivity(out.length, base, r.attack, 'spell', parts));
   // With an attack, the save rolls what its own sentence does ("Hit or miss, … must succeed on a Dexterity saving
-  // throw or take 2d6 Cold damage"). With nothing to roll, onSave has no effect: it is what the official data
-  // writes, "none" in the 2014 compendium and "half" in the 2024 one.
-  const saveParts = r.attack ? r.saveDamage.map(damagePart) : parts;
+  // throw or take 2d6 Cold damage"). With nothing to roll, a save does nothing on a success: "none" (the 2024
+  // compendium writes "half" there, which reads as half damage; 2026-12-14).
+  const saveParts = r.attack ? r.saveDamage.map(damagePartOf) : parts;
   if (r.saves.length)
     out.push(
       saveActivity(
         out.length,
         base,
         r.firstSave.length ? r.firstSave : r.saves,
-        saveParts.length ? r.onSave : rules === '2014' ? 'none' : 'half',
+        saveParts.length ? r.onSave : 'none',
         saveParts,
         effectIds,
       ),
@@ -127,12 +153,16 @@ function activities(
   return out;
 }
 
+/** A spell's document id (a journal's `{@spell}` link finds it). */
+export const spellId = (source: string, name: string): string =>
+  stableId(`spell:${source}:${name}`);
+
 export function spellToFoundry(
   spell: Entity,
   ctx: FoundryExportContext,
 ): ExportedDocument {
   const r = readSpell(spell);
-  const id = stableId(`spell:${r.source}:${r.name}`);
+  const id = spellId(r.source, r.name);
   const notes = [...r.notes];
   const statuses = ctx.world?.statuses;
   const effects = r.conditions

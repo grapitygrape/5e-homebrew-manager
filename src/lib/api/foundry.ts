@@ -26,10 +26,13 @@ import type { FoundryWorldInfo } from '#lib/engine/json-renderer/foundry/dnd5e/t
 import type {
   BridgeClientInfo,
   BridgeResult,
+  CatalogRow,
+  CatalogSource,
   ListReadDoc,
   ListSendMode,
   ListSendPlan,
   ListTarget,
+  PackFolderPlacement,
   RefusedOrigin,
   ScanHit,
   ScanRule,
@@ -270,18 +273,23 @@ export interface OpenedPack {
   label: string;
   existed: boolean;
   cleared: number;
+  /** The bridge makes folders (module 1.15.0); an older one ignores them. */
+  makesFolders?: boolean;
+  /** Where it sits in the Compendium sidebar, when a folder was asked for. */
+  folder?: PackFolderPlacement;
 }
 
-/** The world compendium labelled `label`, made if missing; with `clear`, emptied first. */
+/** The world compendium labelled `label`, made if missing; with `clear`, emptied first; with `folder`, put in that Compendium sidebar folder. */
 export const openFoundryPack = async (
   clientId: string,
   label: string,
   documentName: 'Item' | 'Actor' | 'JournalEntry' | 'RollTable',
   clear: boolean,
+  folder?: string[],
 ): Promise<OpenedPack> => {
   const result = await runBridgeCommand(
     clientId,
-    { action: 'packOpen', label, documentName, clear },
+    { action: 'packOpen', label, documentName, clear, ...(folder?.length ? { folder } : {}) },
     'Foundry could not open the compendium.',
   );
   return {
@@ -289,6 +297,8 @@ export const openFoundryPack = async (
     label: result.label ?? label,
     existed: result.existed ?? false,
     cleared: result.cleared ?? 0,
+    makesFolders: result.makesFolders ?? false,
+    ...(result.folder ? { folder: result.folder } : {}),
   };
 };
 
@@ -296,18 +306,51 @@ export interface PackWriteResult {
   written: number;
   replaced: number;
   failed: { name: string; error: string }[];
+  /** Folders inside the pack made and updated (module 1.15.0). */
+  folders?: { created: number; updated: number };
 }
 
-/** Write a batch of exported documents into a pack `openFoundryPack` returned. */
+/** Write a batch of exported documents into a pack `openFoundryPack` returned; `folders` inside it are made first. */
 export const writeFoundryPack = async (
   clientId: string,
   pack: string,
   documents: Record<string, unknown>[],
+  folders?: Record<string, unknown>[],
 ): Promise<PackWriteResult> => {
   const result = await runBridgeCommand(
     clientId,
-    { action: 'packWrite', pack, documents },
+    { action: 'packWrite', pack, documents, ...(folders?.length ? { folders } : {}) },
     'Foundry could not write the documents.',
   );
-  return { written: result.written ?? 0, replaced: result.replaced ?? 0, failed: result.failed ?? [] };
+  return {
+    written: result.written ?? 0,
+    replaced: result.replaced ?? 0,
+    failed: result.failed ?? [],
+    ...(result.folders ? { folders: result.folders } : {}),
+  };
+};
+
+/** Browse Foundry: every compendium and world directory the world lists. */
+export const getFoundryCatalogPacks = async (clientId: string): Promise<CatalogSource[]> =>
+  (
+    await runBridgeCommand(
+      clientId,
+      { action: 'catalogPacks' },
+      'Foundry could not list its compendiums.',
+    )
+  ).packs ?? [];
+
+/** Browse Foundry: rows `offset` to `offset + limit` of one compendium or world directory. */
+export const getFoundryCatalogRows = async (
+  clientId: string,
+  pack: string,
+  offset: number,
+  limit: number,
+): Promise<{ rows: CatalogRow[]; total: number }> => {
+  const result = await runBridgeCommand(
+    clientId,
+    { action: 'catalogRows', pack, offset, limit },
+    'Foundry could not read that compendium.',
+  );
+  return { rows: result.rows ?? [], total: result.total ?? 0 };
 };

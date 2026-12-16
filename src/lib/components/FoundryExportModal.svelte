@@ -7,6 +7,9 @@
   (lib/foundry-export.ts → json-renderer/foundry) and writes them through the bridge,
   with a progress bar; the result says what landed, what was replaced, what
   the world refused and what the exporter couldn't carry over.
+  Once the dialog is up it counts the records the LLM intake would still
+  look at, and accepted results gone out of date, with a link to Prepare
+  for Foundry; it never blocks the export.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -20,6 +23,7 @@
     type ExportProgress,
   } from '#lib/foundry-export.ts';
   import { errorText, formatNumber, plural } from '#lib/util.ts';
+  import type { IntakeGaps } from '#lib/engine/intake/review.ts';
   import Button from '#lib/ui/Button.svelte';
   import Modal from '#lib/ui/Modal.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
@@ -47,6 +51,8 @@
   let progress = $state<ExportProgress | null>(null);
   let outcome = $state<ExportOutcome | null>(null);
   let runError = $state('');
+  /** The intake's open gaps and out-of-date results, once counted. */
+  let gaps = $state<IntakeGaps | null>(null);
 
   const client = $derived(
     clients.find((c) => c.clientId === clientId) ??
@@ -82,7 +88,18 @@
       );
     } catch (e) {
       loadError = errorText(e);
+      return;
     }
+    // Counting reads the file as the intake does (one more build), so it
+    // runs after the dialog is drawn; if it fails there's no warning.
+    setTimeout(async () => {
+      try {
+        const { intakeStatus } = await import('#lib/intake-run.ts');
+        gaps = (await intakeStatus(file)).gaps;
+      } catch {
+        gaps = null;
+      }
+    }, 0);
   });
 
   async function run() {
@@ -145,6 +162,21 @@
       <p class="export-error">
         The bridge module in this world is too old to take exports. Deploy it
         from Settings, then reload the world.
+      </p>
+    {/if}
+
+    <!-- ── Intake gaps ───────────────────────────────────────────── -->
+    {#if gaps && (gaps.open || gaps.stale)}
+      <p class="export-intake">
+        {#if gaps.open}{formatNumber(gaps.open)}
+          {plural(gaps.open, 'record still has', 'records still have')} gaps
+          Claude could fill from the text.{/if}
+        {#if gaps.stale}{formatNumber(gaps.stale)} accepted
+          {plural(gaps.stale, 'result is', 'results are')} out of date: the
+          record changed since.{/if}
+        <a href="/files/foundry-prep?file={encodeURIComponent(file)}" onclick={onclose}
+          >Prepare for Foundry</a
+        >
       </p>
     {/if}
 
@@ -340,5 +372,14 @@
   .export-error {
     margin: 0;
     color: var(--danger);
+  }
+  .export-intake {
+    margin: 0;
+    padding-block: 0.375rem;
+    padding-inline: 0.75rem;
+    border-inline-start: 0.1875rem solid var(--warn);
+    border-radius: var(--radius-sm);
+    background: color-mix(in oklch, var(--warn) 10%, transparent);
+    font-size: var(--text-sm);
   }
 </style>

@@ -27,6 +27,11 @@ import { configProvider } from './config';
 import { priceDocument } from '#lib/engine/item-prices.ts';
 import type { ItemPrice, RarityPricing } from '#lib/engine/item-prices.ts';
 import { loadItemPrices } from './item-prices-service';
+import { intakeOverlayFor } from './intake-service';
+import {
+  applyIntakeOverlay,
+  type IntakeOverlay,
+} from '#lib/engine/intake/overlay.ts';
 
 export interface DeployDestination {
   label: string;
@@ -152,6 +157,10 @@ export async function deployHomebrewFile(opts: {
   prices?: ItemPrice[];
   /** Pricing magic items with no price by rarity (`content/item-prices.json`). */
   rarity?: RarityPricing;
+  /** The LLM intake's accepted results for this file: their native 5etools
+   * fields go into the copies, never the source (side data is Foundry's,
+   * applied at Foundry export). */
+  intake?: IntakeOverlay | null;
 }): Promise<DeployResult> {
   const file = safeHomebrewFilename(opts.file);
   const src = path.join(opts.sourceDir, file);
@@ -161,8 +170,8 @@ export async function deployHomebrewFile(opts: {
     throw new Error(`Homebrew file not found: ${file}`);
   }
   const priced =
-    opts.prices?.length || opts.rarity?.enabled
-      ? await pricedText(src, opts.prices ?? [], opts.rarity)
+    opts.prices?.length || opts.rarity?.enabled || opts.intake
+      ? await pricedText(src, opts.prices ?? [], opts.rarity, opts.intake)
       : null;
   const copied: string[] = [];
   const errors: DeployResult['errors'] = [];
@@ -186,14 +195,16 @@ export async function deployHomebrewFile(opts: {
 }
 
 /**
- * The brew with prices applied, or null when nothing in it matches (then the
- * file is copied byte for byte). A brew that isn't valid JSON is copied as is:
- * pricing is never a reason to fail a deploy.
+ * The brew with prices and the intake's native fields applied, or null when
+ * nothing in it matches (then the file is copied byte for byte). A brew that
+ * isn't valid JSON is copied as is: pricing is never a reason to fail a
+ * deploy.
  */
 async function pricedText(
   src: string,
   prices: ItemPrice[],
   rarity?: RarityPricing,
+  intake?: IntakeOverlay | null,
 ): Promise<string | null> {
   let doc: unknown;
   try {
@@ -202,8 +213,17 @@ async function pricedText(
     return null;
   }
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return null;
-  if (!priceDocument(doc as Record<string, unknown>, prices, rarity))
-    return null;
+  let changed = priceDocument(doc as Record<string, unknown>, prices, rarity);
+  if (intake) {
+    const applied = applyIntakeOverlay(doc as Record<string, unknown>, intake, {
+      side: false,
+    });
+    if (applied.report.native) {
+      doc = applied.brew;
+      changed += applied.report.native;
+    }
+  }
+  if (!changed) return null;
   return JSON.stringify(doc, null, '\t') + '\n';
 }
 
@@ -269,7 +289,11 @@ async function deploySetup(): Promise<{
 
 /** Deploy one file from the working homebrew folder to Settings' destinations. */
 export async function deployFromHomebrew(file: string): Promise<DeployResult> {
-  return deployHomebrewFile({ ...(await deploySetup()), file });
+  return deployHomebrewFile({
+    ...(await deploySetup()),
+    file,
+    intake: await intakeOverlayFor(file),
+  });
 }
 
 export interface DeployAllResult {
@@ -296,6 +320,7 @@ export async function deployAllFromHomebrew(): Promise<DeployAllResult> {
       ...setup,
       file,
       indexFoundry: false,
+      intake: await intakeOverlayFor(file),
     });
     for (const e of result.errors) errors.push({ ...e, file });
   }

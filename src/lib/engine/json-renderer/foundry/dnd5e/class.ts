@@ -25,9 +25,15 @@
  *   class or subclass. A progression of optional features or feats is an
  *   ItemChoice restricted to dnd5e's subtype for them, offering the file's
  *   own (in the export's Optional Features and Feats compendia); "choose one
- *   of the following" features are an ItemChoice of exactly those. Under the
- *   2024 rules a choice its feature says can be replaced can be swapped at
- *   every later level, and an option is named "<feature>: <option>".
+ *   of the following" features are an ItemChoice of exactly those, and so
+ *   are "choose one of the following" optional features (an `options`
+ *   entry with a count) unless a progression already offers them; a feature
+ *   that only lists a progression's options ("… Options") isn't granted. A
+ *   progression's choice sits on the feature named for it, else the one
+ *   that links its optional features (`{@filter …|feature type=…}`). A
+ *   choice its feature says can be replaced can be swapped at every later
+ *   level (under either rules), and under the 2024 rules an option is named
+ *   "<feature>: <option>".
  *
  * SPELLS
  *   A class's or subclass's `additionalSpells` (domain and oath spells) are
@@ -35,10 +41,18 @@
  *   compendia (`featureSpellGrants`). Under the 2024 rules they sit on the
  *   feature named "… Spells", else on a feature of their level whose text
  *   names them ("You always have the Divine Smite spell prepared"), else on
- *   the class or subclass; under the 2014 rules on the class or subclass. A
- *   choice of spell lists or of spells, and expanded lists, are noted.
+ *   the class or subclass; under the 2014 rules on the class or subclass.
+ *   Spells the player picks ("two spells from any class's list") are an
+ *   ItemChoice of spells (`featureSpellChoices`): under the 2024 rules on
+ *   the feature named for them or of their level that offers spells,
+ *   replaceable when it says so. A choice of spell lists ("Arid Land",
+ *   "Polar Land") is a feature per list and an ItemChoice of one, on the
+ *   "… Spells" feature (2024) or the owner (2014), as dnd5e's Circle of the
+ *   Land. Expanded lists are noted.
  *
  * WHAT FEATURES DO
+ *   What a feature's own fields grant (`skillProficiencies`, `resist`…) as
+ *   Trait advancements at its level, its text read only for what they lack.
  *   Each feature's uses, activity and lasting effect from its text, as a
  *   feat's (`readFeatureText`, `featureData`); uses "shown in the Rages
  *   column" are the table's scale (`@scale.<class>.rages`).
@@ -52,6 +66,8 @@ import type { Entity } from '../entity.ts';
 import {
   readClass,
   readSubclass,
+  readDefaultEquipment,
+  readFeatureGrants,
   featureTraits,
   SAVE_PROFICIENCY,
   slugify,
@@ -83,13 +99,23 @@ import {
   readFeatureText,
   type FeatureTextReading,
 } from '../read/feature-text.ts';
-import { readAdditionalSpells } from '../read/additional-spells.ts';
+import {
+  readAdditionalSpells,
+  readAdditionalSpellSets,
+} from '../read/additional-spells.ts';
 import { featureData } from './feature-activities.ts';
-import { featureSpellGrants } from './feature-spells.ts';
+import {
+  featureSpellChoices,
+  textSpellChoices,
+  featureSpellGrants,
+  spellSetOptions,
+} from './feature-spells.ts';
 import {
   OPTIONAL_FEATURE_SUBTYPES,
   optionalFeatureId,
+  optionalFeatureToFoundry,
 } from './optionalfeature.ts';
+import { filesFinder } from '../../core/page-records.ts';
 import { FEAT_SUBTYPES, featId } from './feat.ts';
 import { compendiumUuid, stableId } from './ids.ts';
 import {
@@ -97,8 +123,9 @@ import {
   readStartingEquipment,
 } from '../read/equipment.ts';
 import { startingEquipment } from './equipment.ts';
+import { recordContext, recordRules } from './rules.ts';
 import { FLAG_SCOPE } from './spell.ts';
-import { traitConfig, type TraitConfig } from './traits.ts';
+import { SKILLS, traitConfig, type TraitConfig } from './traits.ts';
 import type {
   ExportedDocument,
   FoundryExport,
@@ -143,12 +170,6 @@ export function featureId(f: FeatureRef): string {
 
 // --- Shared pieces -----------------------------------------------------------
 
-const rulesOf = (
-  edition: string | undefined,
-  ctx: FoundryExportContext,
-): Rules =>
-  edition === 'one' ? '2024' : edition === 'classic' ? '2014' : ctx.rules;
-
 function source(ctx: FoundryExportContext, rules: Rules, page?: number) {
   return {
     book: ctx.source.abbreviation || ctx.source.json,
@@ -176,11 +197,43 @@ const flags = (exporter: string, r: { source?: unknown; name?: unknown }) => ({
 const progressionOf = (sc: Spellcasting, rules: Rules): string =>
   sc.roundUp && rules === '2014' ? 'artificer' : sc.progression;
 
-/** dnd5e's preparation formula from a reading: a scale or the site's own formula. */
-function preparation(sc: Spellcasting, identifier: string): string {
+/**
+ * A subclass's own spellcasting, or none when it only repeats its class's.
+ * dnd5e reads a subclass's spellcasting before its class's whenever its
+ * progression isn't "none", so a subclass that restates the class's
+ * progression without the class's preparation would leave the character
+ * nothing to prepare. A subclass of a class with another progression (a
+ * third caster of a class without spells) keeps its own; so does one whose
+ * class isn't known here.
+ */
+export function subclassSpellcasting(
+  own: Spellcasting,
+  ofClass: Spellcasting | undefined,
+  rules: Rules,
+): Spellcasting {
+  if (
+    own.progression !== 'none' &&
+    ofClass &&
+    !own.prepared &&
+    progressionOf(own, rules) === progressionOf(ofClass, rules)
+  )
+    return { progression: 'none', ability: '' };
+  return own;
+}
+
+/**
+ * dnd5e's preparation formula from a reading: a scale or the site's own
+ * formula. The scale is the item's own (`scaleOwner`: a subclass's
+ * "@scale.eldritch-knight.max-prepared"); levels are its class's.
+ */
+function preparation(
+  sc: Spellcasting,
+  scaleOwner: string,
+  identifier = scaleOwner,
+): string {
   const p = sc.prepared;
   if (!p) return '';
-  if ('scale' in p) return `@scale.${identifier}.${p.scale}`;
+  if ('scale' in p) return `@scale.${scaleOwner}.${p.scale}`;
   return p.formula
     .replace(/\blevel\b/g, `@classes.${identifier}.levels`)
     .replace(/\b(str|dex|con|int|wis|cha)_mod\b/g, '@abilities.$1.mod')
@@ -244,12 +297,88 @@ const mapStrings = (n: unknown, f: (s: string) => string): unknown =>
           )
         : n;
 
+/**
+ * What a feature's own fields grant (`skillProficiencies`, `resist`…) as
+ * Trait advancements at its level: one per kind, Expertise in dnd5e's
+ * expertise mode.
+ */
+function featureFieldTraits(
+  id: string,
+  name: string,
+  level: number,
+  g: ReturnType<typeof readFeatureGrants>,
+  notes: string[],
+): AdvancementData[] {
+  const out: AdvancementData[] = [];
+  const has = (c: TraitConfig) => c.grants.length + c.choices.length > 0;
+  for (const kind of [
+    'skills',
+    'weapons',
+    'armor',
+    'tools',
+    'languages',
+  ] as ProficiencyKind[]) {
+    const c = traitConfig(kind, g.proficiencies[kind], notes);
+    if (has(c)) out.push(trait(id, `field:${kind}`, level, name, c));
+  }
+  const saves: TraitConfig = {
+    grants: g.saves.fixed.map((a) => `saves:${a}`),
+    choices: g.saves.choose.map((c) => ({
+      count: c.count,
+      pool: c.from.map((a) => `saves:${a}`),
+    })),
+  };
+  if (has(saves)) out.push(trait(id, 'field:saves', level, name, saves));
+  const expertKeys = (n: string): string[] =>
+    n === '*skill'
+      ? ['skills:*']
+      : n === '*tool'
+        ? ['tool:*']
+        : SKILLS[n]
+          ? [`skills:${SKILLS[n]}`]
+          : traitConfig('tools', { fixed: [n], choose: [] }, notes).grants;
+  const expertise: TraitConfig = {
+    grants: g.expertise.fixed.flatMap(expertKeys),
+    choices: g.expertise.choose.map((c) => ({
+      count: c.count,
+      pool: c.from.flatMap(expertKeys),
+    })),
+  };
+  if (has(expertise)) {
+    const a = trait(id, 'field:expertise', level, name, expertise);
+    out.push({
+      ...a,
+      configuration: { ...(a.configuration as object), mode: 'expertise' },
+    });
+  }
+  if (has(g.defenses))
+    out.push(trait(id, 'field:defenses', level, name, g.defenses));
+  return out;
+}
+
+/** A feature's grants with nothing in them. */
+const NO_GRANTS = {
+  proficiencies: {
+    skills: { fixed: [], choose: [] },
+    weapons: { fixed: [], choose: [] },
+    armor: { fixed: [], choose: [] },
+    tools: { fixed: [], choose: [] },
+    languages: { fixed: [], choose: [] },
+    notes: [],
+  },
+  saves: { fixed: [], choose: [] },
+  expertise: { fixed: [], choose: [] },
+  defenses: { grants: [], choices: [] },
+  notes: [],
+} satisfies ReturnType<typeof readFeatureGrants>;
+
 /** The proficiencies a feature's text grants, as Trait advancements. */
 function featureTraitAdvancement(
   id: string,
   name: string,
   f: FeatureRef,
   fc: FeatureContext,
+  notes: string[],
 ): AdvancementData[] {
   const out: AdvancementData[] = [];
   const withMode = (a: AdvancementData, mode: string): AdvancementData => ({
@@ -257,8 +386,30 @@ function featureTraitAdvancement(
     configuration: { ...(a.configuration as object), mode },
   });
   const scales = fc.tables.flatMap((t) => t.scales);
+  const own = readFeatureGrants(f.record);
+  notes.push(...own.notes);
+  out.push(...featureFieldTraits(id, name, f.level, own, notes));
+  // Expertise listed again ("two more at level 9") is granted again.
+  for (const level of f.repeats ?? [])
+    out.push(
+      ...featureFieldTraits(
+        id,
+        name,
+        level,
+        { ...own, ...NO_GRANTS, expertise: own.expertise },
+        notes,
+      ),
+    );
+  const hasSaves = own.saves.fixed.length + own.saves.choose.length > 0;
+  const hasExpertise =
+    own.expertise.fixed.length + own.expertise.choose.length > 0;
   for (const t of featureTraits(f.record.entries, f.level, scales))
-    if (t.kind === 'saves') {
+    if (
+      (t.kind === 'saves' && hasSaves) ||
+      (t.kind === 'expertise' && hasExpertise)
+    )
+      continue;
+    else if (t.kind === 'saves') {
       const keys = t.abilities.map((a) => `saves:${a}`);
       out.push(
         trait(
@@ -341,9 +492,10 @@ function featureDoes(
 
 function featureDoc(f: FeatureRef, fc: FeatureContext): ExportedDocument {
   const r = f.record;
-  const name = fc.name ?? String(r.name ?? '?');
+  const name = fc.name ?? f.title ?? String(r.name ?? '?');
   const id = featureId(f);
   const does = featureDoes(id, name, f, fc);
+  const notes: string[] = [];
   const data = {
     _id: id,
     name,
@@ -361,25 +513,55 @@ function featureDoc(f: FeatureRef, fc: FeatureContext): ExportedDocument {
       type: { value: 'class', subtype: '' },
       requirements: fc.owner,
       prerequisites: { level: f.level, items: [], repeatable: false },
-      identifier: slugify(String(r.name ?? name)),
+      identifier: slugify(f.title ?? String(r.name ?? name)),
       properties: [],
       uses: does.uses,
       activities: does.activities,
       advancement: advancementMap([
-        ...featureTraitAdvancement(id, name, f, fc),
+        ...featureTraitAdvancement(id, name, f, fc, notes),
         ...(fc.advancement ?? []),
       ]),
     },
     effects: does.effects,
     flags: flags(`${f.kind}@1`, r),
   };
-  return { name, data, notes: [] };
+  return {
+    name,
+    data,
+    notes,
+    origin: { prop: f.kind, record: { ...r, level: f.level } },
+  };
 }
 
 /** The file's own optional features and feats, which a choice offers. */
 interface ChoicePools {
   optionalfeature: Entity[];
   feat: Entity[];
+  /** An optional feature a feature's options name from another file (a
+   * dependency, the site), copied into this compendium (`borrowed`). */
+  borrow?: (ref: { name: string; source: string }) => Entity | undefined;
+  /** Those copies' documents, by record. */
+  borrowed?: Map<Entity, ExportedDocument>;
+  /** The copies a choice offers: only those are written. */
+  used?: Set<Entity>;
+}
+
+/** The UUID a choice offers an optional feature by: the export's Optional
+ * Features compendium, or this one for a copy from another file. */
+function optionUuid(
+  r: Entity,
+  pools: ChoicePools,
+  ctx: FoundryExportContext,
+): string {
+  const copy = pools.borrowed?.get(r);
+  if (copy) {
+    pools.used?.add(r);
+    return compendiumUuid(ctx.packs?.[CLASS_PACK_KEY], copy.data._id);
+  }
+  return compendiumUuid(
+    ctx.packs?.optionalfeature,
+    optionalFeatureId(String(r.source), String(r.name)),
+  );
 }
 
 const singular = (s: string) => norm(s).replace(/s$/, '');
@@ -388,20 +570,136 @@ const norm = (s: unknown) =>
     .trim()
     .toLowerCase();
 
+/** Whether a feature's text links optional features of one of `types`
+ * ("{@filter Discovery Options|optionalfeatures|feature type=do}"). */
+function linksTypes(f: FeatureRef, types: string[]): boolean {
+  const want = new Set(types.map(norm));
+  const text = JSON.stringify(f.record.entries ?? []);
+  for (const m of text.matchAll(
+    /\{@filter [^}]*?\|optionalfeatures\|([^}]*)\}/gi,
+  )) {
+    const t = /feature ?type=([^|}]*)/i.exec(m[1])?.[1] ?? '';
+    if (t.split(';').some((x) => want.has(norm(x)))) return true;
+  }
+  return false;
+}
+
 /** The feature a choice belongs on: the one named for it at its first
- * level (or before), else one whose name holds it. */
+ * level (or before), else one that links its optional features ("You gain
+ * one Discovery … from the Discovery Options"), else one whose name holds
+ * it. */
 function choiceFeature(
   all: FeatureRef[],
-  name: string,
+  c: ChoiceReading,
   level: number,
 ): FeatureRef | undefined {
-  const want = singular(name);
+  const want = singular(c.name);
   const by = all.filter((f) => f.level <= level);
+  const linking =
+    c.kind === 'optionalfeature'
+      ? (by.find((f) => f.level === level && linksTypes(f, c.types)) ??
+        by.find((f) => linksTypes(f, c.types)))
+      : undefined;
   return (
     by.find((f) => singular(String(f.record.name)) === want) ??
+    linking ??
     by.find((f) => singular(String(f.record.name)).includes(want))
   );
 }
+
+/** One of the file's optional features a feature's options name. */
+function optionalRecord(
+  pools: ChoicePools,
+  ref: { name: string; source: string },
+): Entity | undefined {
+  return (
+    pools.optionalfeature.find(
+      (r) =>
+        norm(r.name) === norm(ref.name) &&
+        (!ref.source || norm(r.source) === norm(ref.source)),
+    ) ?? pools.borrow?.(ref)
+  );
+}
+
+const featureTypes = (r: Entity | undefined): string[] =>
+  Array.isArray(r?.featureType) ? (r.featureType as unknown[]).map(String) : [];
+
+/** The `options` entries of optional features anywhere in a feature, as
+ * refs ("Careful Spell|XPHB"). */
+function optionRefsIn(f: FeatureRef): { name: string; source: string }[] {
+  const out: { name: string; source: string }[] = [];
+  const walk = (n: unknown): void => {
+    if (Array.isArray(n)) n.forEach(walk);
+    else if (n && typeof n === 'object') {
+      const o = n as Record<string, unknown>;
+      if (
+        o.type === 'refOptionalfeature' &&
+        typeof o.optionalfeature === 'string'
+      ) {
+        const [name, source = ''] = o.optionalfeature.split('|');
+        out.push({ name: name.trim(), source: source.trim() });
+      } else walk(o.entries);
+    }
+  };
+  walk(f.record.entries);
+  return out;
+}
+
+/** The optional features a class or subclass chooses through progressions:
+ * their types, and the progressions' names ("Metamagic"). */
+interface Progressions {
+  types: Set<string>;
+  names: string[];
+}
+
+/**
+ * Whether a feature's options are a progression's list rather than a choice
+ * of their own: every optional feature they name is of a type the class or
+ * subclass already chooses, or, when the file doesn't hold them (a site
+ * class), the feature is named for the progression ("Metamagic Options").
+ */
+function optionsChosenElsewhere(
+  f: FeatureRef,
+  refs: { name: string; source: string }[],
+  pools: ChoicePools,
+  p: Progressions,
+): boolean {
+  if (!refs.length) return false;
+  const recs = refs.map((ref) => optionalRecord(pools, ref));
+  if (recs.every(Boolean))
+    return recs.every((r) => featureTypes(r).some((t) => p.types.has(norm(t))));
+  const name = singular(String(f.record.name));
+  return p.names.some((n) => name.includes(singular(n)));
+}
+
+/**
+ * A feature that only lists a progression's options ("Metamagic Options":
+ * a sentence and the options): dnd5e grants no item for it, the choice
+ * offers them.
+ */
+function onlyListsOptions(
+  f: FeatureRef,
+  pools: ChoicePools,
+  p: Progressions,
+): boolean {
+  // The feature named for the progression holds its choice ("Fighting
+  // Style", "Metamagic"), whatever its text.
+  const name = singular(String(f.record.name));
+  if (p.names.some((n) => singular(n) === name)) return false;
+  const entries = Array.isArray(f.record.entries) ? f.record.entries : [];
+  const isOptions = (e: unknown) =>
+    !!e && typeof e === 'object' && (e as Entity).type === 'options';
+  return (
+    entries.some(isOptions) &&
+    entries.every((e) => typeof e === 'string' || isOptions(e)) &&
+    optionsChosenElsewhere(f, optionRefsIn(f), pools, p)
+  );
+}
+
+/** Whether a feature's text lets the player swap what it chose ("replace
+ * it with another"). */
+const saysReplace = (f: FeatureRef): boolean =>
+  /\breplace\b/i.test(JSON.stringify(f.record.entries));
 
 /** One choice from other content as an ItemChoice. */
 function choiceAdvancement(
@@ -423,8 +721,8 @@ function choiceAdvancement(
           : Array.isArray(r.featureType)
             ? r.featureType
             : []
-      ).map(String);
-      return c.types.some((t) => has.includes(t));
+      ).map((x) => String(x).toLowerCase());
+      return c.types.some((t) => has.includes(t.toLowerCase()));
     },
   );
   const uuids = pool.map((r) =>
@@ -465,6 +763,9 @@ function ownerFeatures(o: {
   rules: Rules;
   ctx: FoundryExportContext;
   pools: ChoicePools;
+  /** The optional feature progressions of the owner (and a subclass's
+   * class). */
+  progressions: ChoiceReading[];
   notes: string[];
 }): {
   /** Level → the ItemGrant of that level's features. */
@@ -476,7 +777,22 @@ function ownerFeatures(o: {
   const { ownerId, rules, ctx, notes } = o;
   const pack = ctx.packs?.[CLASS_PACK_KEY];
   const on2024 = rules === '2024';
-  const all = o.levels.flatMap((l) => l.features);
+  const progs = o.progressions.filter((c) => c.kind === 'optionalfeature');
+  const progressions: Progressions = {
+    types: new Set(progs.flatMap((c) => c.types).map(norm)),
+    names: progs.map((c) => c.name),
+  };
+  // A feature that only lists a progression's options isn't an item.
+  const lists = new Set(
+    o.levels
+      .flatMap((l) => l.features)
+      .filter((f) => onlyListsOptions(f, o.pools, progressions)),
+  );
+  for (const f of lists)
+    notes.push(
+      `"${String(f.record.name)}" only lists the options of a choice, so it isn't granted`,
+    );
+  const all = o.levels.flatMap((l) => l.features).filter((f) => !lists.has(f));
   const attach = new Map<FeatureRef, AdvancementData[]>();
   const own: AdvancementData[] = [];
   const place = (f: FeatureRef | undefined, a: AdvancementData) => {
@@ -488,9 +804,10 @@ function ownerFeatures(o: {
 
   for (const c of o.choices) {
     const first = Math.min(...Object.keys(c.counts).map(Number));
-    const f = choiceFeature(all, c.name, first);
-    const replaceable =
-      on2024 && !!f && /\breplace\b/i.test(JSON.stringify(f.record.entries));
+    const f = choiceFeature(all, c, first);
+    // Replaceable when its feature says so, under either rules ("you can
+    // replace one of them with another").
+    const replaceable = !!f && saysReplace(f);
     place(f, choiceAdvancement(holder(f), c, replaceable, o.pools, ctx, notes));
   }
 
@@ -498,11 +815,45 @@ function ownerFeatures(o: {
   const blocks = Array.isArray(o.rec.additionalSpells)
     ? o.rec.additionalSpells
     : [];
-  if (blocks.length > 1)
-    notes.push(
-      `additionalSpells: a choice of ${blocks.length} spell lists isn't carried over`,
-    );
-  else if (blocks.length) {
+  const setDocs: ExportedDocument[] = [];
+  if (blocks.length > 1) {
+    // A choice of lists ("Arid Land", "Polar Land"): a feature per list.
+    const sets = readAdditionalSpellSets(o.rec);
+    const levels = sets
+      .flatMap((x) => [...x.spells, ...x.choices].map((sp) => sp.level))
+      .filter((l) => l > 0);
+    // Not before the owner's first feature (a subclass gained at 2).
+    const start = Math.min(...all.map((x) => x.level), 20);
+    const level = Math.max(levels.length ? Math.min(...levels) : start, start);
+    const at = all.filter((x) => x.level === level);
+    const f = on2024
+      ? (at.find((x) => /\bspells$/i.test(String(x.record.name))) ??
+        at.find((x) => /\bspells?\b/i.test(JSON.stringify(x.record.entries))))
+      : undefined;
+    const choiceName = f ? String(f.record.name) : `${o.ownerName} Spells`;
+    const options = spellSetOptions(holder(f), sets, ctx, {
+      name: `Choose ${choiceName}`,
+      level,
+      pack,
+      restriction: { type: 'class', subtype: '' },
+      inClass: true,
+      option: (_set, name, i) => ({
+        _id: stableId(`class-spells:${o.ownerId}:${i}`),
+        // Untyped and with no level of its own, as dnd5e's 2024 lands.
+        system: {
+          source: source(ctx, rules),
+          type: { value: '', subtype: '' },
+          requirements: o.ownerName,
+          prerequisites: { level: null, items: [], repeatable: false },
+          identifier: slugify(name),
+        },
+        flags: flags('class-spells@1', { source: o.rec.source, name }),
+      }),
+    });
+    notes.push(...options.notes);
+    place(f, options.choice);
+    setDocs.push(...options.documents);
+  } else if (blocks.length) {
     const reading = readAdditionalSpells(o.rec);
     notes.push(...reading.notes);
     const firstLevel = Math.min(
@@ -543,6 +894,41 @@ function ownerFeatures(o: {
       notes.push(...g.notes);
       for (const a of g.advancement) place(f, a);
     }
+    // Spells the player picks: on the feature named for them, else one of
+    // their level that offers spells.
+    if (reading.choices.length || reading.expanded) {
+      const level = Math.min(
+        ...reading.choices.map((c) => c.level || firstLevel),
+      );
+      const offers = (x: FeatureRef) =>
+        /\b(?:spells?|cantrips?)\b/i.test(JSON.stringify(x.record.entries));
+      // A filter part dnd5e can't hold ("subschool=hex") names the feature
+      // that links those spells ("{@filter Hexes|spells|…subschool=hex}").
+      const parts = reading.choices
+        .flatMap((c) => c.filter?.other ?? [])
+        .map(norm);
+      const linksSpells = (x: FeatureRef) =>
+        [
+          ...JSON.stringify(x.record.entries ?? []).matchAll(
+            /\{@filter [^}]*?\|spells\|([^}]*)\}/gi,
+          ),
+        ].some((m) => parts.some((p) => norm(m[1]).includes(p)));
+      const f = on2024
+        ? (reading.name &&
+            all.find((x) => norm(x.record.name) === norm(reading.name))) ||
+          (parts.length &&
+            all.find((x) => x.level === level && linksSpells(x))) ||
+          all.find((x) => x.level === level && offers(x))
+        : undefined;
+      const c = featureSpellChoices(holder(f), reading, ctx, {
+        name: f ? String(f.record.name) : (reading.name ?? o.ownerName),
+        inClass: true,
+        replaceable: !!f && saysReplace(f),
+        firstLevel,
+      });
+      notes.push(...c.notes);
+      for (const a of c.advancement) place(f, a);
+    }
   }
 
   const features: ExportedDocument[] = [];
@@ -553,9 +939,63 @@ function ownerFeatures(o: {
     tables: o.tables,
     ...extra,
   });
+  // Features of one name ("Grand Tincture (7th level)", "Additional
+  // Grand Tincture") share the first one's "cast it once without a slot".
+  const baseName = (f: FeatureRef) =>
+    norm(f.record.name)
+      .replace(/\s*\([^)]*\)\s*$/, '')
+      .replace(/^additional\s+/, '');
+  const freeCast = new Set(
+    all
+      .filter((f) =>
+        /\bonce without expending a spell slot\b/i.test(
+          JSON.stringify(f.record.entries ?? []),
+        ),
+      )
+      .map(baseName),
+  );
+  const dataChoosesSpells = /"choose"/.test(
+    JSON.stringify(o.rec.additionalSpells ?? []),
+  );
   const grants = new Map<number, AdvancementData>();
-  for (const { level, features: list } of o.levels) {
+  for (const { level, features: listed } of o.levels) {
+    const list = listed.filter((f) => !lists.has(f));
     const uuids = list.map((f) => {
+      // "Choose one of the following" optional features: a choice of
+      // exactly those, unless a progression already offers them.
+      const oo = f.optionalOptions;
+      if (oo && !optionsChosenElsewhere(f, oo.refs, o.pools, progressions)) {
+        const recs: Entity[] = [];
+        for (const ref of oo.refs) {
+          const r = optionalRecord(o.pools, ref);
+          if (r) recs.push(r);
+          else
+            notes.push(
+              `"${String(f.record.name)}": the optional feature "${ref.name}" isn't in the file or the files loaded with it, so its choice leaves it out`,
+            );
+        }
+        const subtype =
+          recs
+            .flatMap(featureTypes)
+            .map((t) => OPTIONAL_FEATURE_SUBTYPES[t])
+            .find(Boolean) ?? '';
+        if (recs.length)
+          place(
+            f,
+            itemChoiceByLevel(
+              holder(f),
+              `optional-options:${featureId(f)}`,
+              String(f.record.name),
+              {
+                counts: { [f.level]: oo.count },
+                uuids: recs.map((r) => optionUuid(r, o.pools, ctx)),
+                restriction: { type: 'class', subtype },
+                fixed: true,
+                replaceable: saysReplace(f),
+              },
+            ),
+          );
+      }
       if (f.options) {
         // "Choose one of the following": each option its own document.
         const pool = f.options.features.map((opt) => {
@@ -585,12 +1025,27 @@ function ownerFeatures(o: {
           ),
         );
       }
-      const doc = featureDoc(f, fc({ advancement: attach.get(f) }));
+      // "Choose one 6th-level spell from the X spell list", unless the
+      // data already offers spell choices.
+      const own = dataChoosesSpells
+        ? []
+        : textSpellChoices(
+            featureId(f),
+            JSON.stringify(f.record.entries ?? []),
+            f.level,
+            String(f.record.name),
+            freeCast.has(baseName(f)),
+          );
+      const doc = featureDoc(
+        f,
+        fc({ advancement: [...(attach.get(f) ?? []), ...own] }),
+      );
       features.push(doc);
       return { uuid: compendiumUuid(pack, doc.data._id), optional: f.optional };
     });
-    grants.set(level, itemGrant(ownerId, level, uuids));
+    if (uuids.length) grants.set(level, itemGrant(ownerId, level, uuids));
   }
+  features.push(...setDocs);
   return { grants, own, features };
 }
 
@@ -671,9 +1126,16 @@ function classEquipment(
   notes: string[],
 ) {
   const se = (rec.startingEquipment ?? {}) as Record<string, unknown>;
+  // A 2014 class may print its equipment only ("(a) a … or (b) …").
+  const printed = !Array.isArray(se.defaultData) && Array.isArray(se.default);
+  if (printed)
+    notes.push('starting equipment: read from its printed lines (`default`)');
   return startingEquipment(
     id,
-    readStartingEquipment(se.defaultData, notes),
+    readStartingEquipment(
+      printed ? readDefaultEquipment(se.default) : se.defaultData,
+      notes,
+    ),
     ctx,
     notes,
     readGoldAlternative(se.goldAlternative),
@@ -687,7 +1149,8 @@ function classDocs(
   pools: ChoicePools,
 ): ExportedDocument[] {
   const r = readClass(rec, merged.classFeature);
-  const rules = rulesOf(r.edition, ctx);
+  // The record's own edition, else the file's (`rules.ts`).
+  const rules = recordRules(rec, ctx.rules);
   const id = classId(r);
   const pack = ctx.packs?.[CLASS_PACK_KEY];
   const notes = [...r.notes];
@@ -696,6 +1159,13 @@ function classDocs(
       'feature links point at no compendium (export through the app to link them)',
     );
 
+  // A spell system dnd5e lacks (no slots: rituals, cantrips only, spell
+  // points): the ability and table scales are set, the rest is the
+  // creator's to code.
+  if (r.spellcasting.progression === 'none' && r.spellcasting.ability)
+    notes.push(
+      `spellcasting: dnd5e has no spell progression for how this class casts (a spellcasting ability, no slot progression). The class has its ability${r.scales.length ? ' and its table columns as scales' : ''} but no spell slots; its rules for casting stay in its text, for the creator to code (a module or world script)`,
+    );
   const levels = r.steps.flatMap((s) =>
     s.type === 'features' ? [{ level: s.level, features: s.features }] : [],
   );
@@ -709,6 +1179,7 @@ function classDocs(
     rules,
     ctx,
     pools,
+    progressions: r.choices,
     notes,
   });
   const adv: AdvancementData[] = [];
@@ -767,7 +1238,10 @@ function classDocs(
     effects: [],
     flags: flags('class@1', r),
   };
-  return [{ name: r.name, data, notes }, ...features];
+  return [
+    { name: r.name, data, notes, origin: { prop: 'class', record: rec } },
+    ...features,
+  ];
 }
 
 function subclassDocs(
@@ -776,15 +1250,23 @@ function subclassDocs(
   ctx: FoundryExportContext,
   pools: ChoicePools,
   classTables: Map<string, ScaleReading[]>,
+  classChoices: Map<string, ChoiceReading[]> = new Map(),
+  classCasting: Map<string, Spellcasting> = new Map(),
 ): ExportedDocument[] {
   const r: SubclassReading = readSubclass(rec, merged.subclassFeature);
-  const rules = rulesOf(
-    typeof rec.edition === 'string' ? rec.edition : undefined,
-    ctx,
-  );
+  const rules = recordRules(rec, ctx.rules);
   const id = subclassId(r);
   const pack = ctx.packs?.[CLASS_PACK_KEY];
   const notes = [...r.notes];
+  const casting = subclassSpellcasting(
+    r.spellcasting,
+    classCasting.get(`${r.classIdentifier}|${norm(r.classSource)}`),
+    rules,
+  );
+  if (casting !== r.spellcasting)
+    notes.push(
+      `spellcasting: the subclass repeats its class's (${r.spellcasting.progression}), so it's left to the class`,
+    );
   const { grants, own, features } = ownerFeatures({
     ownerId: id,
     ownerName: r.name,
@@ -802,6 +1284,11 @@ function subclassDocs(
     rules,
     ctx,
     pools,
+    progressions: [
+      ...r.choices,
+      ...(classChoices.get(`${r.classIdentifier}|${norm(r.classSource)}`) ??
+        []),
+    ],
     notes,
   });
   const adv: AdvancementData[] = [
@@ -822,10 +1309,10 @@ function subclassDocs(
       identifier: r.identifier,
       classIdentifier: r.classIdentifier,
       spellcasting: {
-        progression: progressionOf(r.spellcasting, rules),
-        ability: r.spellcasting.ability,
+        progression: progressionOf(casting, rules),
+        ability: casting.ability,
         preparation: {
-          formula: preparation(r.spellcasting, r.classIdentifier),
+          formula: preparation(casting, r.identifier, r.classIdentifier),
         },
       },
       advancement: advancementMap(adv),
@@ -833,7 +1320,10 @@ function subclassDocs(
     effects: [],
     flags: flags('subclass@1', r),
   };
-  return [{ name: r.name, data, notes }, ...features];
+  return [
+    { name: r.name, data, notes, origin: { prop: 'subclass', record: rec } },
+    ...features,
+  ];
 }
 
 /** The brew keys this writer's compendium holds. */
@@ -896,26 +1386,95 @@ export function classesToFoundry(
   // What the file offers its choices: its own optional features and feats.
   const classes = merged.class as Entity[];
   const subclasses = merged.subclass as Entity[];
-  const chooses = [...classes, ...subclasses].some(
-    (r) => r.optionalfeatureProgression || r.featProgression,
-  );
+  const chooses =
+    [...classes, ...subclasses].some(
+      (r) => r.optionalfeatureProgression || r.featProgression,
+    ) ||
+    JSON.stringify([
+      merged.classFeature ?? [],
+      merged.subclassFeature ?? [],
+    ]).includes('"refOptionalfeature"') ||
+    // A table column counting optional features ("Recipes Known").
+    JSON.stringify(
+      [...classes, ...subclasses].map((r) => [
+        r.classTableGroups,
+        r.subclassTableGroups,
+      ]),
+    ).includes('|optionalfeatures|');
   const lib = chooses
     ? resolveFile(brew, files as Parameters<typeof resolveFile>[1])
     : undefined;
+  // Optional features a feature's options name from a file this one builds
+  // on, or the site's, are copied into this compendium so the choice can
+  // offer them.
+  const others = [...(files.dependencies ?? []), ...(files.siteFiles ?? [])];
+  let findOther: ReturnType<typeof filesFinder> | undefined;
+  const borrowed = new Map<Entity, ExportedDocument>();
+  const byKey = new Map<string, Entity>();
   const pools: ChoicePools = {
     optionalfeature: (lib?.records('optionalfeature') ?? []) as Entity[],
     feat: (lib?.records('feat') ?? []) as Entity[],
+    borrowed,
+    used: new Set(),
+    borrow: (ref) => {
+      if (!others.length) return undefined;
+      // A ref without a source is the site's default for the tag.
+      const source = ref.source || 'PHB';
+      const k = `${norm(ref.name)}|${norm(source)}`;
+      if (byKey.has(k)) return byKey.get(k);
+      findOther ??= filesFinder('optionalfeature', others as object[]);
+      const hit = findOther(ref.name, source, 'optionalfeature');
+      if (!hit || hit._copy) return undefined;
+      const { __prop: _, ...rec } = hit as Entity;
+      const src = String(rec.source ?? '');
+      const doc = optionalFeatureToFoundry(rec, {
+        ...recordContext(ctx, rec),
+        source: { json: src, abbreviation: src, full: src },
+      });
+      doc.notes.push(
+        `copied from ${src}, a file this one builds on (or the site's), so a choice here can offer it`,
+      );
+      doc.origin ??= { prop: 'optionalfeature', record: rec };
+      byKey.set(k, rec);
+      borrowed.set(rec, doc);
+      return rec;
+    },
   };
   // A subclass's features may count on its class's table.
-  const classTables = new Map(
-    classes.map((c) => [
-      `${slugify(String(c.name))}|${norm(c.source)}`,
-      readClass(c, []).scales,
-    ]),
+  const classReadings = classes.map(
+    (c) =>
+      [
+        `${slugify(String(c.name))}|${norm(c.source)}`,
+        readClass(c, []),
+      ] as const,
   );
+  const classTables = new Map(classReadings.map(([k, r]) => [k, r.scales]));
+  const classChoices = new Map(classReadings.map(([k, r]) => [k, r.choices]));
+  // A subclass's spellcasting is compared with its class's: the file's, or
+  // one in the files loaded with it (a subclass of a site class).
+  const classCasting = new Map<string, Spellcasting>(
+    classReadings.map(([k, r]) => [k, r.spellcasting] as const),
+  );
+  for (const f of dependencies)
+    for (const c of ((f as Record<string, unknown>).class as Entity[]) ?? []) {
+      const k = `${slugify(String(c.name))}|${norm(c.source)}`;
+      if (!classCasting.has(k) && !c._copy)
+        classCasting.set(k, readClass(c, []).spellcasting);
+    }
   each('class', classes, (rec) => classDocs(rec, merged as never, ctx, pools));
   each('subclass', subclasses, (rec) =>
-    subclassDocs(rec, merged as never, ctx, pools, classTables),
+    subclassDocs(
+      rec,
+      merged as never,
+      ctx,
+      pools,
+      classTables,
+      classChoices,
+      classCasting,
+    ),
   );
-  return { documents: [...owners, ...features.values()], failed };
+  const copies = [...borrowed]
+    .filter(([r]) => pools.used?.has(r))
+    .map(([, d]) => d);
+  return { documents: [...owners, ...features.values(), ...copies], failed };
 }

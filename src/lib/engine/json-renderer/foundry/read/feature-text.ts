@@ -16,7 +16,8 @@
  *
  * WHAT IT READS
  *   - Activation: a reaction, a bonus action, or an action (the Magic
- *     action, an Attack action's attack), with the "When …" condition.
+ *     action, an Attack action's attack), with the "When …" condition
+ *     ("When you reach character level 5" is when it starts, not one).
  *   - Uses: "Once you use this …", "twice", "a number of times equal to
  *     your Proficiency Bonus" or "your Charisma modifier (minimum of
  *     once)", "You can't do so again until …", and the rest that restores
@@ -49,7 +50,8 @@ import { sentences, strings, untag } from './text.ts';
 export interface FeatureUses {
   /** "1", "2", "@prof", "max(1, @abilities.cha.mod)". */
   max: string;
-  /** "lr", "sr", and "initiative" when rolling it restores them too. */
+  /** "lr" (also "once per day"), "sr", and "initiative" when rolling it
+   * restores them too. */
   recovery: ('lr' | 'sr' | 'initiative')[];
   /** The uses are for casting a spell ("cast it once without a spell slot"). */
   casting: boolean;
@@ -116,9 +118,12 @@ const FLAGS: [RegExp, string, string?][] = [
 ];
 
 export interface FeatureTemplate {
-  type: 'cone' | 'line' | 'radius' | 'cube';
+  type: 'cone' | 'line' | 'radius' | 'cube' | 'cylinder';
   size: number;
+  /** A line's width ("that is 5 feet wide", "a 10-foot-wide Line"). */
   width?: number;
+  /** A cylinder's height ("10-foot-radius, 40-foot-high Cylinder"). */
+  height?: number;
 }
 
 export interface FeatureTextReading {
@@ -159,10 +164,16 @@ const abilitiesIn = (s: string): Ability[] =>
 const DAMAGE_TYPE_RX =
   'acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder';
 
+/** A "when" clause that only names the level a feature starts at. */
+const LEVEL_TRIGGER =
+  /^when(?:ever)? you reach (?:character level \d+|(?:character )?\d+(?:st|nd|rd|th) level|level \d+)\b/i;
+
 function readActivation(text: string): FeatureTextReading['activation'] {
   const t = text.toLowerCase();
-  const condition =
-    /\b(when(?:ever)? [^,.]{3,120}),/i.exec(text)?.[1]?.trim() ?? '';
+  const when = /\b(when(?:ever)? [^,.]{3,120}),/i.exec(text)?.[1]?.trim() ?? '';
+  // "When you reach character level 5" says when a feature starts, not
+  // what sets it off.
+  const condition = LEVEL_TRIGGER.test(when) ? '' : when;
   if (
     /\b(as a reaction|use your reaction|take a reaction|you can use a reaction)\b/.test(
       t,
@@ -188,32 +199,63 @@ function readActivation(text: string): FeatureTextReading['activation'] {
 function readUses(text: string): FeatureUses | undefined {
   const t = text.toLowerCase();
   const recovery: FeatureUses['recovery'] = [];
-  const rest =
-    /until you (?:[^.]*?)finish a (short (?:rest )?or long rest|long rest|short rest)|when you finish a (short (?:rest )?or long rest|long rest|short rest)/.exec(
-      t,
-    );
-  if (rest) {
-    const which = rest[1] ?? rest[2];
-    recovery.push(/short/.test(which) ? 'sr' : 'lr');
-  }
+  // The rest that brings every use back: "can't … again until you finish
+  // a Long Rest" or "regain all … when you finish", before a rest that
+  // only gives one back ("regain one expended use when you finish a Short
+  // Rest"), which a writer reads on its own.
+  const REST = '(short (?:rest )?or long rest|long rest|short rest)';
+  const rests = sentences(t).flatMap((sen) => {
+    let from = 0;
+    return [
+      ...sen.matchAll(
+        new RegExp(`(until|when) you (?:[^.]*?)finish an? ${REST}`, 'g'),
+      ),
+    ].map((m) => {
+      // The words since the last rest: "you regain one expended use when…".
+      const clause = sen.slice(from, m.index);
+      from = m.index + m[0].length;
+      return {
+        which: m[2],
+        rank:
+          m[1] === 'until'
+            ? 0
+            : /\bregain (?:one|1|a single|\w+ of)\b/.test(clause)
+              ? 2
+              : 1,
+      };
+    });
+  });
+  const rest = rests.sort((a, b) => a.rank - b.rank)[0];
+  // "Once per day", "a number of times per day equal to …": a Long Rest,
+  // as dnd5e's Arcane Recovery ("once per day when you finish a Short
+  // Rest") has it; a rest named beside it is when it's used.
+  const daily =
+    /\b(?:once|twice|\w+ times) (?:per|a|each) day\b|\bnumber of times (?:per|a|each) day\b/;
+  if (daily.test(t)) recovery.push('lr');
+  else if (rest) recovery.push(/short/.test(rest.which) ? 'sr' : 'lr');
   if (
     /until you roll initiative|when you roll initiative/.test(t) &&
     recovery.length
   )
     recovery.push('initiative');
   let max = '';
-  const ability = new RegExp(
-    `number of times equal to your (${ABILITY_RX}) modifier`,
-  ).exec(t);
-  if (/number of times equal to your proficiency bonus/.test(t)) max = '@prof';
+  // "a number of times (per day) equal to your …"
+  const TIMES = 'number of times(?: (?:per|a|each) day)? equal to';
+  const ability = new RegExp(`${TIMES} your (${ABILITY_RX}) modifier`).exec(t);
+  if (new RegExp(`${TIMES} your proficiency bonus`).test(t)) max = '@prof';
   else if (ability) max = `max(1, @abilities.${ABILITY[ability[1]]}.mod)`;
   else if (
-    /\bonce you use (?:this|it)\b|\buse (?:this|it) once\b|\bonce without\b|\byou can't (?:use (?:this|it)(?: \w+)?|do so) again\b/.test(
+    /\b(?:use (?:this|it)(?: \w+)?|it) twice\b|\btwice (?:per|a|each) day\b/.test(
+      t,
+    )
+  )
+    max = '2';
+  else if (
+    /\bonce you use (?:this|it)\b|\buse (?:this|it) once\b|\bonce without\b|\byou can't (?:use (?:this|it)(?: \w+)?|do so) again\b|\bonce (?:per|a|each) day\b/.test(
       t,
     )
   )
     max = '1';
-  else if (/\b(?:use (?:this|it)|it) twice\b/.test(t)) max = '2';
   if (!max || !recovery.length) return undefined;
   const casting = /\bcast\b/.test(t);
   return {
@@ -227,19 +269,33 @@ function readUses(text: string): FeatureUses | undefined {
   };
 }
 
+/**
+ * Whether the words before a saving throw make it one the feature forces on
+ * someone ("each creature must make", "you force a creature to make"), not
+ * one you make yourself ("an effect that allows you to make", "your total
+ * for a Strength saving throw") or a lasting change ("Advantage on").
+ */
+function forcedSave(before: string): boolean {
+  const s =
+    untag(before)
+      .split(/[.!?]\s/)
+      .pop() ?? '';
+  if (/advantage on [^.]*$/i.test(s)) return false;
+  return !/\b(?:allows? you to|you (?:can |must )?(?:make|succeed|fail)|you(?:'re| are) subjected|your (?:total|roll))\b[^.]*$/i.test(
+    s,
+  );
+}
+
 function readSave(text: string): FeatureSaveText | undefined {
-  const m = new RegExp(
-    `((?:(?:${ABILITY_RX})(?:,\\s*|,?\\s+or\\s+|\\s+and\\s+)?)+)\\s+saving throw`,
-    'i',
-  ).exec(text);
-  if (
-    !m ||
-    // "Advantage on Constitution saving throws": a lasting change, not a save.
-    /advantage on [^.]*$/i.test(
-      untag(text.slice(Math.max(0, m.index - 120), m.index)),
-    )
-  )
-    return undefined;
+  const m = [
+    ...text.matchAll(
+      new RegExp(
+        `((?:(?:${ABILITY_RX})(?:,\\s*|,?\\s+or\\s+|\\s+and\\s+)?)+)\\s+saving throw`,
+        'gi',
+      ),
+    ),
+  ].find((x) => forcedSave(text.slice(Math.max(0, x.index - 200), x.index)));
+  if (!m) return undefined;
   const abilities = [...new Set(abilitiesIn(m[1]))];
   // "DC 8 plus your Constitution modifier and Proficiency Bonus".
   const dcAbility = new RegExp(
@@ -268,22 +324,34 @@ function readSave(text: string): FeatureSaveText | undefined {
   };
 }
 
-const SHAPE = '(\\d+)-foot[- ](cone|line|cube|emanation|sphere|radius)';
+const SHAPE =
+  '(\\d+)-foot[- ](?:long,?\\s+\\d+-foot[- ]wide\\s+|radius,?\\s+\\d+-foot[- ](?:high|tall)\\s+)?(cone|line|cube|emanation|sphere|radius|cylinder)';
 
 function template(size: string, shape: string, text: string): FeatureTemplate {
   const s = shape.toLowerCase();
-  const width = /that is (\d+) feet wide/i.exec(text);
+  const width =
+    /that is (\d+) feet wide/i.exec(text) ??
+    /\b(\d+)(?:-foot| feet)[- ]wide\b/i.exec(text);
+  const height = /\b(\d+)(?:-foot| feet)[- ](?:high|tall)\b/i.exec(text);
   return {
     type:
       s === 'emanation' || s === 'sphere' || s === 'radius'
         ? 'radius'
-        : (s as 'cone' | 'line' | 'cube'),
+        : (s as 'cone' | 'line' | 'cube' | 'cylinder'),
     size: Number(size),
     ...(s === 'line' && width && { width: Number(width[1]) }),
+    ...(s === 'cylinder' && height && { height: Number(height[1]) }),
   };
 }
 
+/** "a 40-foot-tall Cylinder with a 10-foot radius". */
+const TALL_CYLINDER =
+  /(\d+)-foot[- ](?:high|tall)\s+cylinder\s+with an? (\d+)-foot[- ]radius/i;
+
 function readTemplate(text: string): FeatureTextReading['template'] {
+  const tall = TALL_CYLINDER.exec(text);
+  if (tall)
+    return { type: 'cylinder', size: Number(tall[2]), height: Number(tall[1]) };
   const m = new RegExp(SHAPE, 'i').exec(text);
   return m ? template(m[1], m[2], text) : undefined;
 }

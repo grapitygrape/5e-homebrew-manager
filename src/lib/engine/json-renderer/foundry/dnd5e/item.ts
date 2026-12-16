@@ -8,8 +8,12 @@
  *   type's data: price, weight, rarity, attunement, a weapon's damage,
  *   range, properties and mastery with an attack, armor's Armor Class,
  *   charges; the spells it casts (`item-spells.ts`) and the bonuses it gives
- *   as an active effect (`item-effects.ts`). Measured against the system's 2024 equipment compendium
- *   (`foundry:compare -- <items> --pack dnd5e.equipment24`).
+ *   as an active effect (`item-effects.ts`); a potion, trinket or food
+ *   that does nothing else gets a plain "Use" that uses it up. Measured against the system's 2024 equipment compendium
+ *   (`foundry:compare -- <items> --pack dnd5e.equipment24`). The file's
+ *   side data may ask for another type (`type`, `ctx.sideDataType`: gear
+ *   with an action as a consumable): the item is written as that type,
+ *   with that type's fields.
  *
  * REUSE NOTES
  *   - Pure. Fields dnd5e fills with defaults are left out.
@@ -89,6 +93,76 @@ function docType(r: ItemReading): [DocType, string] {
   return [type, value];
 }
 
+/** The item types a file's side data may ask for (`type`, the import
+ * tool's field: "consumable" for gear with an action). */
+const DOC_TYPES = new Set<string>([
+  'weapon',
+  'equipment',
+  'consumable',
+  'tool',
+  'container',
+  'loot',
+]);
+
+/**
+ * dnd5e's item type the side data asks for, and the `system.type.value`
+ * of that type nearest to what the item is (a potion stays a potion as a
+ * consumable; gear becomes a trinket), or undefined when it asks for none
+ * the export writes.
+ */
+function askedType(
+  r: ItemReading,
+  asked: string | undefined,
+): [DocType, string] | undefined {
+  if (!asked || !DOC_TYPES.has(asked)) return undefined;
+  const [own, value] = docType(r);
+  if (own === asked) return [own, value];
+  const to = asked as DocType;
+  const byCategory: Partial<
+    Record<DocType, Partial<Record<ItemCategory, string>>>
+  > = {
+    consumable: {
+      ammunition: 'ammo',
+      potion: 'potion',
+      scroll: 'scroll',
+      wand: 'wand',
+      rod: 'rod',
+      food: 'food',
+      poison: 'poison',
+    },
+    equipment: {
+      armor: ARMOR_TYPE[r.typeCode] ?? '',
+      shield: 'shield',
+      wand: 'wand',
+      rod: 'rod',
+      ring: 'ring',
+      wondrous: 'wondrous',
+    },
+    loot: {
+      gem: 'gem',
+      art: 'art',
+      treasure: 'treasure',
+      tradeGood: 'material',
+    },
+  };
+  const fallback: Record<DocType, string> = {
+    consumable: 'trinket',
+    equipment: r.magical ? 'wondrous' : 'trinket',
+    loot: 'gear',
+    tool: r.toolKind,
+    container: '',
+    weapon: '',
+  };
+  if (to === 'weapon') {
+    const category =
+      r.weapon?.category ||
+      (r.baseItem ? baseWeaponCategory(r.baseItem) : '') ||
+      'simple';
+    return [to, `${category}${r.weapon?.ranged ? 'R' : 'M'}`];
+  }
+  return [to, byCategory[to]?.[r.category] ?? fallback[to]];
+}
+
 const ARMOR_TYPE: Record<string, string> = {
   LA: 'light',
   MA: 'medium',
@@ -140,8 +214,9 @@ function price(cp: number | null): { value: number; denomination: string } {
 }
 
 const part = (d: Dice, types: string[]) => ({
-  number: d.number,
-  denomination: d.die,
+  // A flat amount: no dice, null as dnd5e's packs mostly store it.
+  number: d.die ? d.number : null,
+  denomination: d.die || null,
   bonus: d.bonus,
   types,
   custom: { enabled: false, formula: '' },
@@ -157,8 +232,10 @@ function properties(r: ItemReading, notes: string[]): string[] {
   }
   if (r.armor?.stealthDisadvantage) out.push('stealthDisadvantage');
   if (r.capacity?.weightless) out.push('weightlessContents');
-  // Wands and rods serve as a spellcasting focus (the 2024 rules).
-  if (r.focusable || r.category === 'wand' || r.category === 'rod')
+  // A spellcasting focus (its `scfType`, an orb, a holy symbol), and wands
+  // and rods, which serve as one (the 2024 rules): dnd5e's 2014 compendium
+  // marks them, and the maintainer wants the tag (2026-12-15).
+  if (r.focusable || r.focus || r.category === 'wand' || r.category === 'rod')
     out.push('foc');
   if (r.magical) out.push('mgc');
   return [...new Set(out)];
@@ -210,8 +287,21 @@ function baseItem(r: ItemReading, type: DocType): string {
   return '';
 }
 
+/** A weapon the record says nothing about as a weapon (its side data asks
+ * for one: `foundryType: "weapon"`). */
+const NO_WEAPON: NonNullable<ItemReading['weapon']> = {
+  category: '',
+  ranged: false,
+  damage: null,
+  versatile: null,
+  range: null,
+  properties: [],
+  mastery: [],
+  ammoType: '',
+};
+
 function weaponData(r: ItemReading, id: string, notes: string[]) {
-  const w = r.weapon!;
+  const w = r.weapon ?? NO_WEAPON;
   if (!w.damage) notes.push('no damage roll');
   const activities: ActivityData[] = [
     attackActivity(
@@ -306,6 +396,10 @@ function toolData(r: ItemReading, id: string) {
   };
 }
 
+/** The consumables dnd5e's compendia give a plain "Use" when they do
+ * nothing else. */
+const USED = ['potion', 'trinket', 'food'];
+
 /** A consumable's activities, each using it up. */
 function consumeActivities(
   id: string,
@@ -339,7 +433,7 @@ function bonusEffects(
 ): EffectData[] {
   const b = readItemBonuses(item);
   notes.push(...b.notes);
-  const changes = itemEffectChanges(b);
+  const changes = itemEffectChanges(b, notes);
   if (!changes.length) return [];
   const effect = itemEffect(id, r.name, changes, !b.used);
   if (!b.used) return [effect];
@@ -367,15 +461,20 @@ function bonusEffects(
   return [effect];
 }
 
+/** An item's document id (a journal's `{@item}` link finds it). */
+export const itemId = (source: string, name: string): string =>
+  stableId(`item:${source}:${name}`);
+
 export function itemToFoundry(
   item: Entity,
   ctx: FoundryExportContext,
 ): ExportedDocument {
   if (isGenericVariant(item)) return variantToFoundry(item, ctx);
   const r = readItem(item);
-  const id = stableId(`item:${r.source}:${r.name}`);
+  const id = itemId(r.source, r.name);
   const notes = [...r.notes];
-  const [type, value] = docType(r);
+  // The type the file's side data asks for (`type`), else what it is.
+  const [type, value] = askedType(r, ctx.sideDataType) ?? docType(r);
   const equippable = type !== 'loot';
   const system: Record<string, unknown> = {
     description: {
@@ -466,6 +565,25 @@ export function itemToFoundry(
     system.uses = spells.uses;
 
   const effects = bonusEffects(id, r, item, system, ctx, notes);
+  // A potion, trinket or food with nothing else to do is used up by a plain
+  // "Use", as dnd5e's own are; not when its side data gives it activities.
+  if (
+    type === 'consumable' &&
+    USED.includes(value) &&
+    !ctx.sideDataActivities &&
+    !Object.keys((system.activities ?? {}) as object).length
+  ) {
+    const use = utilityActivity(0, {
+      ownerId: id,
+      activation: {
+        // Drinking a potion is a bonus action under the 2024 rules.
+        type: ctx.rules === '2024' && value === 'potion' ? 'bonus' : 'action',
+        value: null,
+      },
+    });
+    use.name = 'Use';
+    system.activities = consumeActivities(id, [use]);
+  }
   return {
     name: r.name,
     data: {

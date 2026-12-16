@@ -7,7 +7,9 @@
  * name from its label, which documents replace ones already there, and a
  * check that a document is one the pack can hold.
  *
- * Also the world's compendium index the export links to.
+ * Also the world's compendium index the export links to, and the folders an
+ * export goes in: the Compendium sidebar folder its compendia sit in, and
+ * the folders inside each compendium.
  *
  * Pure: no `game`, `ui` or `document`, so Vitest runs it directly.
  */
@@ -151,4 +153,152 @@ export function planWrite(existing, documents, types) {
     }
   }
   return { replace, create, refused };
+}
+
+// ── Folders ──────────────────────────────────────────────────────────────
+
+/** How deep Foundry nests Compendium folders in the sidebar
+ * (`CONST.FOLDER_MAX_DEPTH`), and folders inside a compendium (one less). */
+export const SIDEBAR_FOLDER_DEPTH = 4;
+export const PACK_FOLDER_DEPTH = 3;
+
+/**
+ * The sidebar folder an export asked for, as a path of names: a name or a
+ * list of them, trimmed, empty ones dropped, at most four deep.
+ * @param {unknown} path
+ * @returns {string[]}
+ */
+export function folderPath(path) {
+  const list = Array.isArray(path) ? path : path == null ? [] : [path];
+  return list
+    .map((n) => String(n ?? '').trim())
+    .filter(Boolean)
+    .slice(0, SIDEBAR_FOLDER_DEPTH);
+}
+
+/** What a sidebar folder the bridge made is marked with (its flag): the path
+ * it was made for, so the next export finds it even after the GM renames or
+ * moves it. */
+export const folderKey = (path) =>
+  path.map((n) => String(n).trim().toLowerCase()).join('/');
+
+/**
+ * Which of the world's Compendium folders is the one at `name` under
+ * `parent`: the one the bridge made for this path (by its key, wherever it
+ * now is and whatever it's called), else one named `name` under `parent`.
+ * @param {{ id: string, name: string, folder?: string|null, key?: string }[]} folders
+ * @param {{ name: string, parent: string|null, key: string }} want
+ * @returns {string|undefined}
+ */
+export function findSidebarFolder(folders, { name, parent, key }) {
+  const same = (a, b) =>
+    String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+  return (
+    folders.find((f) => f.key && f.key === key) ??
+    folders.find((f) => (f.folder ?? null) === (parent ?? null) && same(f.name, name))
+  )?.id;
+}
+
+/**
+ * Whether an export puts its compendium in the folder it asked for. A new
+ * compendium, one never placed (`current` undefined), and one whose folder
+ * is gone are placed; one in a folder the bridge made moves, so a new name in
+ * the dialog takes it along. One the GM put in a folder of their own, or took
+ * out of its folder (`current` null), stays where they put it, as Foundry
+ * does for a module's `packFolders`.
+ * @param {{ isNew: boolean, current: string|null|undefined, exists: boolean, ours: boolean, target: string }} p
+ */
+export function placePack({ isNew, current, exists, ours, target }) {
+  if (current === target) return false;
+  if (isNew || current === undefined) return true;
+  if (current === null) return false;
+  return !exists || ours;
+}
+
+const FOLDER_FIELDS = ['name', 'folder', 'sorting', 'sort', 'color'];
+
+/**
+ * Which of an export's folders inside a compendium are new, which changed,
+ * and which can't be made. Folders keep the export's ids, so a second export
+ * finds its own; one the GM renamed is renamed back, as its documents are
+ * replaced.
+ * @param {Map<string, object>} existing the compendium's folders by id (`toObject()` data)
+ * @param {object[]} folders the export's, parents first
+ * @param {string} type the compendium's document type
+ * @returns {{ create: object[][], update: object[], refused: { name: string, error: string }[] }}
+ *   `create` by depth, outermost first, so each parent is made before its children
+ */
+export function planFolders(existing, folders, type) {
+  const create = [];
+  const update = [];
+  const refused = [];
+  const depthOf = new Map();
+  const existingDepth = (id) => {
+    let depth = 0;
+    const seen = new Set();
+    for (let at = id; at && existing.has(at) && !seen.has(at); depth++) {
+      seen.add(at);
+      at = existing.get(at)?.folder ?? null;
+    }
+    return depth;
+  };
+  for (const f of folders ?? []) {
+    const name = String(f?.name ?? '?');
+    if (!f || typeof f !== 'object' || !ID.test(String(f._id ?? ''))) {
+      refused.push({ name, error: 'has no 16-character id' });
+      continue;
+    }
+    if (f.type && f.type !== type) {
+      refused.push({ name, error: `is a folder for ${f.type}, in a compendium of ${type}` });
+      continue;
+    }
+    const parent = f.folder ?? null;
+    let depth;
+    if (parent === null) depth = 1;
+    else if (depthOf.has(parent)) depth = depthOf.get(parent) + 1;
+    else if (existing.has(parent)) depth = existingDepth(parent) + 1;
+    else {
+      refused.push({ name, error: 'its parent folder is missing' });
+      continue;
+    }
+    if (depth > PACK_FOLDER_DEPTH) {
+      refused.push({ name, error: `would be more than ${PACK_FOLDER_DEPTH} folders deep` });
+      continue;
+    }
+    depthOf.set(f._id, depth);
+    const data = {
+      _id: f._id,
+      name,
+      type,
+      folder: parent,
+      sorting: f.sorting === 'm' ? 'm' : 'a',
+      sort: Number.isFinite(f.sort) ? f.sort : 0,
+      color: f.color ?? null,
+    };
+    const have = existing.get(f._id);
+    if (!have) {
+      (create[depth - 1] ??= []).push(data);
+      continue;
+    }
+    const changes = Object.fromEntries(
+      FOLDER_FIELDS.filter((k) => (have[k] ?? null) !== data[k]).map((k) => [k, data[k]]),
+    );
+    if (Object.keys(changes).length) update.push({ _id: f._id, ...changes });
+  }
+  return { create: create.filter(Boolean), update, refused };
+}
+
+/**
+ * Documents whose folder isn't in the compendium, without it, so no document
+ * points at a folder the compendium lacks (a folder it refused, or an old
+ * bridge's export).
+ * @param {object[]} documents
+ * @param {Set<string>} folderIds the compendium's folders
+ */
+export function dropMissingFolders(documents, folderIds) {
+  return (documents ?? []).map((d) => {
+    if (!d || typeof d !== 'object' || !d.folder || folderIds.has(d.folder)) return d;
+    const { folder: _, ...rest } = d;
+    return rest;
+  });
 }

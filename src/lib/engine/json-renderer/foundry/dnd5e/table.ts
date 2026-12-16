@@ -9,23 +9,33 @@
  *   document the row names. This writes the file's tables (`table`), each
  *   table of a group (`tableGroup`, named "Group: Caption"), and the roll
  *   tables inside the file's records and books (an item's effects, an
- *   adventure's encounters), named by their caption, else their record's
- *   name.
+ *   adventure's encounters), named by their caption, else (`insideNames`)
+ *   the heading they sit under in a book, or "<record>: <result column>"
+ *   for one of several in a record ("Acolyte: Personality Trait"); a name
+ *   that repeats takes its page's name, then a counter. A record
+ *   copied from another (`_copy`) writes only the tables its base lacks.
  *
  * WHAT IT DOES
  *   - Rolls from the first column (read/table.ts): "01–04", "91–00",
  *     "13+". A table with no dice column isn't a roll table and is
  *     reported as not exported; one inside a record is passed over.
- *   - A row that is just a spell or item the world's compendia have is a
- *     document result; other rows are text, with links to the file's own
- *     tables, rules and books (journal-links.ts).
+ *   - A row that is just a record the export or the world's compendia
+ *     have (a spell, an item, a creature, a feat…) is a document result;
+ *     other rows are text, with links to the file's own records, tables,
+ *     rules and books (journal-links.ts).
  *
  * REUSE NOTES
  *   - Pure. Ids from the table's source and name (`tableId`), so links to
  *     a table from anywhere in the file find it.
  */
 import { resolveFile } from '../../api/index.ts';
-import { isRollTable, readRollTable, rollTablesIn } from '../read/table.ts';
+import {
+  isRollTable,
+  readRollTable,
+  rollTablesIn,
+  rollTablesWithHeadings,
+  type PlacedTable,
+} from '../read/table.ts';
 import { untag } from '../read/text.ts';
 import type { Entity } from '../entity.ts';
 import type { ExportFiles } from './index.ts';
@@ -43,6 +53,7 @@ import type {
   ExportedDocument,
   FoundryExport,
   FoundryExportContext,
+  RecordKey,
 } from './types.ts';
 
 type Obj = Record<string, unknown>;
@@ -76,8 +87,10 @@ const inline = (html: string) => {
   return m && !m[1].includes('<p>') ? m[1] : html;
 };
 
-// A cell that is only a spell or an item: a document result.
-const LONE_REF = /^\{@(spell|item) ([^{}]*)\}$/;
+// A cell that is only a record (a spell, an item, a creature…): a document
+// result.
+const LONE_REF =
+  /^\{@(spell|item|creature|feat|optfeature|background|race|class|subclass) ([^{}]*)\}$/;
 
 /** A roll table entry as a RollTable, or why it isn't one. */
 export function rollTableDocument(
@@ -161,15 +174,107 @@ export function rollTableDocument(
 const nameOf = (t: Obj): string =>
   untag(String(t.name ?? t.caption ?? '')).trim();
 
+/** Captions that name a set of tables, not one ("Suggested
+ * Characteristics" over a background's four). */
+const GENERIC_CAPTION = /^suggested characteristics$/i;
+
+/** A roll table inside a record or a book page, before it's named. */
+interface Inside {
+  placed: PlacedTable;
+  /** The record's or page's name. */
+  owner: string;
+  source: string;
+  /** The record it's in (none for a book page). */
+  from?: RecordKey;
+  /** How many roll tables its record or page has. */
+  siblings: number;
+  index: number;
+  /** A page's chapter, which a name its page shares is qualified by. */
+  chapter?: string;
+}
+
+/** A roll table's own name inside a record or page: its caption; else, in
+ * a book, the innermost heading it sits under; in a record with several,
+ * "<record>: <its result column>". */
+function insideName(t: Inside): string {
+  const { table, headings } = t.placed;
+  const raw = untag(String(table.caption ?? '')).trim();
+  if (raw && !GENERIC_CAPTION.test(raw)) return raw;
+  const inner = headings.filter((h) => h && h !== t.owner).at(-1) ?? '';
+  if (!t.from) return inner || t.owner;
+  if (t.siblings === 1) return t.owner;
+  const r = readRollTable(table);
+  const result =
+    isRollTable(r) && r.labels.length === 1 ? untag(r.labels[0]).trim() : '';
+  return `${t.owner}: ${result || inner || String(t.index + 1)}`;
+}
+
+/**
+ * The names of the roll tables inside a file's records and book pages
+ * (`insideName`). A book table whose name repeats in the file takes its
+ * page's name, else the heading around it, else its chapter's ("Castle
+ * Grounds: Random Encounters");
+ * a name still taken (`taken`, or given here) takes a counter.
+ */
+export function insideNames(
+  list: Inside[],
+  taken: (source: string, name: string) => boolean,
+): string[] {
+  const base = list.map(insideName);
+  const count = new Map<string, number>();
+  for (const [i, n] of base.entries()) {
+    const k = `${list[i].source}|${n}`.toLowerCase();
+    count.set(k, (count.get(k) ?? 0) + 1);
+  }
+  const given = new Set<string>();
+  const free = (source: string, n: string) =>
+    !taken(source, n) && !given.has(`${source}|${n}`.toLowerCase());
+  return list.map((t, i) => {
+    let name = base[i];
+    const repeats =
+      (count.get(`${t.source}|${name}`.toLowerCase()) ?? 0) > 1 ||
+      !free(t.source, name);
+    if (repeats && !t.from && !t.placed.table.caption) {
+      const heads = t.placed.headings.filter((h) => h && h !== name);
+      const outer =
+        t.owner !== name ? t.owner : (heads.at(-1) ?? t.chapter ?? '');
+      if (outer) name = `${outer}: ${name}`;
+    }
+    if (!free(t.source, name)) {
+      let n = 2;
+      while (!free(t.source, `${name} (${n})`)) n++;
+      name = `${name} (${n})`;
+    }
+    given.add(`${t.source}|${name}`.toLowerCase());
+    return name;
+  });
+}
+
 /** The file's roll tables: its tables and groups, then those inside its
  * records and books. */
+/**
+ * How many roll tables sit inside a file's records and books (a magic
+ * item's "d6 | Effect" table), so a file with no `table` array still gets
+ * a Tables compendium. Counts the records as written, before any `_copy`.
+ */
+export function rollTablesInside(brew: Obj): number {
+  let n = 0;
+  for (const prop of TABLE_HOLDERS)
+    for (const rec of (Array.isArray(brew[prop]) ? brew[prop] : []) as Obj[])
+      n += rollTablesIn([rec?.entries, rec?.additionalEntries]).length;
+  for (const prop of ['bookData', 'adventureData'])
+    for (const rec of (Array.isArray(brew[prop]) ? brew[prop] : []) as Obj[])
+      n += rollTablesIn(rec?.data).length;
+  return n;
+}
+
 export function tablesToFoundry(
   brew: Obj,
   ctx: FoundryExportContext,
   files: ExportFiles,
 ): { documents: ExportedDocument[]; failed: FoundryExport['failed'] } {
   const lib = resolveFile(brew, files);
-  const links = fileLinks(brew, ctx);
+  const links = fileLinks(brew, ctx, files);
   const documents: ExportedDocument[] = [];
   const failed: FoundryExport['failed'] = [];
   const taken = new Set<string>();
@@ -180,6 +285,8 @@ export function tablesToFoundry(
     key: string,
     page?: unknown,
     quiet = false,
+    /** The record it's in, for its record key (`ExportedDocument.record`). */
+    from?: RecordKey,
   ) => {
     if (taken.has(`${source}|${name}`.toLowerCase())) return;
     try {
@@ -194,6 +301,7 @@ export function tablesToFoundry(
         return;
       }
       taken.add(`${source}|${name}`.toLowerCase());
+      if (from) doc.record = from;
       documents.push(doc);
     } catch (err) {
       failed.push({
@@ -212,7 +320,11 @@ export function tablesToFoundry(
       });
       continue;
     }
-    add(rec, nameOf(rec), String(rec.source ?? ''), 'table', rec.page);
+    add(rec, nameOf(rec), String(rec.source ?? ''), 'table', rec.page, false, {
+      prop: 'table',
+      name: String(rec.name ?? ''),
+      source: String(rec.source ?? ''),
+    });
   }
   for (const group of lib.records('tableGroup') as Entity[]) {
     const tables = Array.isArray(group.tables) ? (group.tables as Obj[]) : [];
@@ -227,29 +339,80 @@ export function tablesToFoundry(
         String(group.source ?? ''),
         'tableGroup',
         group.page,
+        false,
+        {
+          prop: 'tableGroup',
+          name: String(group.name ?? ''),
+          source: String(group.source ?? ''),
+        },
       );
     });
   }
   // Roll tables inside records and books, quietly: a record's other
-  // tables are only text.
-  const inside = (entries: unknown, owner: string, source: string) => {
-    const found = rollTablesIn(entries);
-    found.forEach((t, i) => {
-      const caption = untag(String(t.caption ?? '')).trim();
-      let name = caption || owner;
-      if (!caption && found.length > 1) name = `${owner} (${i + 1})`;
-      add(t, name, source, 'table', undefined, true);
+  // tables are only text. A copied record's tables that its base (or any
+  // record before it) already has aren't written again.
+  const written = new Set<string>();
+  const pending: Inside[] = [];
+  const inside = (
+    entries: unknown,
+    owner: string,
+    source: string,
+    from?: RecordKey,
+    copy = false,
+    chapter?: string,
+  ) => {
+    const found = rollTablesWithHeadings(entries).filter(
+      (t) => !(copy && written.has(JSON.stringify(t.table))),
+    );
+    found.forEach((placed, index) => {
+      if (from) written.add(JSON.stringify(placed.table));
+      pending.push({
+        placed,
+        owner,
+        source,
+        from,
+        siblings: found.length,
+        index,
+        ...(chapter && { chapter }),
+      });
     });
   };
-  for (const prop of TABLE_HOLDERS)
-    for (const rec of lib.records(prop) as Entity[])
+  for (const prop of TABLE_HOLDERS) {
+    const recs = lib.records(prop) as Entity[];
+    for (const rec of [
+      ...recs.filter((r) => !r._isCopy),
+      ...recs.filter((r) => r._isCopy),
+    ])
       inside(
         [rec.entries, rec.additionalEntries],
         nameOf(rec),
         String(rec.source ?? ''),
+        // The record it's in.
+        {
+          prop,
+          name: String(rec.name ?? ''),
+          source: String(rec.source ?? ''),
+        },
+        !!rec._isCopy,
       );
+  }
   for (const plan of filePlans(brew))
     for (const c of plan.chapters)
-      for (const p of c.pages) inside(p.entries, p.name, plan.source);
+      for (const p of c.pages)
+        inside(p.entries, p.name, plan.source, undefined, false, c.name);
+  // The same table under the same name twice is written once.
+  const once = new Set<string>();
+  const unique = pending.filter((t) => {
+    const k = `${t.source}|${insideName(t)}|${JSON.stringify(t.placed.table)}`;
+    if (once.has(k.toLowerCase())) return false;
+    once.add(k.toLowerCase());
+    return true;
+  });
+  const names = insideNames(unique, (source, n) =>
+    taken.has(`${source}|${n}`.toLowerCase()),
+  );
+  unique.forEach((t, i) =>
+    add(t.placed.table, names[i], t.source, 'table', undefined, true, t.from),
+  );
   return { documents, failed };
 }

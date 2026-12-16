@@ -126,6 +126,16 @@ export interface SpellReading {
   };
   materials: { text: string; consumed: boolean; costGp: number };
   attack: 'melee' | 'ranged' | null;
+  /**
+   * A spell that makes something count as a weapon ("your hand counts as a
+   * Simple Ranged weapon with a range of 60/240 feet … On a hit, the weapon
+   * deals 2d6 Force damage"): a weapon attack, its range, and the ability
+   * when the text swaps in your spellcasting ability.
+   */
+  weapon?: {
+    range: { value: number; long: number | null } | null;
+    ability: 'spellcasting' | '';
+  };
   saves: Ability[];
   /** The abilities the first saving throw in the text names: the save its activity rolls. */
   firstSave: Ability[];
@@ -260,7 +270,8 @@ function readRange(spell: Raw): {
  * 60 feet long, 20 feet high, and 1 foot thick" in the printed text.
  */
 function areaFromText(text: string): SpellReading['area'] {
-  const t = untag(text);
+  // "a 40- foot radius": a hyphen the text breaks.
+  const t = untag(text).replace(/(\d+)-\s+(foot|feet)\b/gi, '$1-$2');
   let m =
     /\bwall\b[^.]*?\bup to (\d+) feet long, (\d+) feet (?:high|tall),? and (\d+) (?:foot|feet) thick/i.exec(
       t,
@@ -322,6 +333,12 @@ function areaFromText(text: string): SpellReading['area'] {
   return null;
 }
 
+/** A line's width in the text ("5 feet wide", "10-foot-wide"). */
+function lineWidth(text: string[]): number | null {
+  const m = /\b(\d+)(?: feet|-foot)[- ]wide\b/i.exec(untag(text.join(' ')));
+  return m ? Number(m[1]) : null;
+}
+
 function readDuration(spell: Raw): SpellReading['duration'] {
   const d = obj(arr(spell.duration)[0]);
   const concentration = d.concentration === true;
@@ -369,10 +386,23 @@ function readComponents(
     materials: {
       text: untag(text),
       consumed: mo.consume === true,
-      // Site prices in copper pieces.
-      costGp: typeof mo.cost === 'number' ? mo.cost / 100 : 0,
+      // Site prices in copper pieces; else the text's ("worth 250 gold").
+      costGp: typeof mo.cost === 'number' ? mo.cost / 100 : costInText(text),
     },
   };
+}
+
+/** Coins a material's text says it's worth ("worth at least 250 gold",
+ * "worth 1,000 gp"), in gold pieces; 0 when it names none. */
+function costInText(text: string): number {
+  const m =
+    /\bworth (?:at least )?([\d,]+)\s*(gp|gold|sp|silver|cp|copper|pp|platinum)\b/i.exec(
+      untag(text),
+    );
+  if (!m) return 0;
+  const n = Number(m[1].replace(/,/g, ''));
+  const per: Record<string, number> = { g: 1, s: 0.1, c: 0.01, p: 10 };
+  return n * (per[m[2][0].toLowerCase()] ?? 1);
 }
 
 /** Dice added per slot level, from "increases by {@scaledamage 8d6|3-9|1d6} for each slot level above 3rd". */
@@ -484,8 +514,8 @@ function readTarget(
 
 /**
  * The damage rolls of a sentence. A roll that names no type ("{@damage 3d8} damage of the chosen type") takes
- * the spell's `damageInflict`; "Fire damage equal to {@damage 3d6} plus your spellcasting ability modifier" is a roll
- * with `@mod` as its bonus. Two equal rolls offered as alternatives ("3d8 Radiant damage (if …) or 3d8 Necrotic
+ * the spell's `damageInflict`; "Fire damage equal to {@damage 3d6} (or {@dice}) plus your spellcasting ability modifier" is a roll
+ * with `@mod` as its bonus; "takes 200 Poison damage" is a flat amount. Two equal rolls offered as alternatives ("3d8 Radiant damage (if …) or 3d8 Necrotic
  * damage (if …)") are one roll of either type, as dnd5e writes a choice.
  */
 function spellDamage(sentence: string, inflict: DamageType[]): Roll[] {
@@ -494,7 +524,7 @@ function spellDamage(sentence: string, inflict: DamageType[]): Roll[] {
   if (!rolls.length)
     for (const m of sentence.matchAll(
       new RegExp(
-        String.raw`\b((?:(?:${DAMAGE_TYPES.join('|')})(?:,\s*|,?\s+or\s+)?)+)\s+damage equal to \{@damage ([^}|]+)[^}]*\}(\s*(?:\+|plus)\s*your spellcasting ability modifier)?`,
+        String.raw`\b((?:(?:${DAMAGE_TYPES.join('|')})(?:,\s*|,?\s+or\s+)?)+)\s+damage equal to \{@(?:damage|dice) ([^}|]+)[^}]*\}(\s*(?:\+|plus)\s*your spellcasting ability modifier)?`,
         'gi',
       ),
     )) {
@@ -517,6 +547,29 @@ function spellDamage(sentence: string, inflict: DamageType[]): Roll[] {
       const dice = parseDice(m[1]);
       if (dice) rolls.push({ ...dice, kind: 'damage', types: [...inflict] });
     }
+  // "the target takes 200 Poison damage": a flat amount, no dice.
+  if (!rolls.length)
+    for (const m of untag(sentence).matchAll(
+      new RegExp(
+        String.raw`\b(?:takes?|taking|deals?|dealing)\s+(\d+)\s+((?:(?:${DAMAGE_TYPES.join('|')})(?:,\s*|,?\s+or\s+)?)+)\s+damage\b`,
+        'gi',
+      ),
+    ))
+      rolls.push({
+        number: 0,
+        die: 0,
+        bonus: m[1],
+        kind: 'damage',
+        types: [
+          ...new Set(
+            [
+              ...m[2]
+                .toLowerCase()
+                .matchAll(new RegExp(DAMAGE_TYPES.join('|'), 'g')),
+            ].map((t) => t[0] as DamageType),
+          ),
+        ],
+      });
   // Between two equal dice tags, an "or" and no "and"/"plus" makes them one roll.
   const tags = [...sentence.matchAll(/\{@(?:damage|dice) ([^}|]+)[^}]*\}/g)];
   if (tags.length === rolls.length)
@@ -625,29 +678,42 @@ function flatScaling(higher: string[]): string | null {
   return null;
 }
 
+/** The higher-level sentence that adds a target per level ("target 1
+ * additional creature for each spell level above 2nd", "one additional
+ * humanoid"), with the level it counts from. */
+const moreTargets = (higher: string[]) =>
+  higher
+    .map(untag)
+    .map((s) =>
+      /\b(?:target|affect)s? (?:one|an|1) additional (?:[\w-]+ )?[\w-]+\b[^.]*?\bfor each (?:spell )?(?:slot )?level(?: above (\d+))?/i.exec(
+        s,
+      ),
+    )
+    .find(Boolean);
+
 /**
  * More targets with a higher slot: "target one additional creature for each slot level above 2" makes the count
- * a formula on the slot's level ("@item.level - 1" for one target at level 2), as dnd5e writes it.
+ * a formula on the slot's level ("@item.level - 1" for one target at level 2), as dnd5e writes it; on a spell
+ * of a lower level, never below its own count ("max(1, @item.level - 1)").
  */
 function targetCount(count: string, level: number, higher: string[]): string {
   const n = Number(count);
   if (!count || !Number.isInteger(n) || level < 1) return count;
   // The level it counts from is the one the text names ("above 2nd"), else the spell's.
-  const more = higher
-    .map(untag)
-    .map((s) =>
-      /\b(?:target|affect)s? (?:one|an) additional (?:\w+ )?(?:creature|target)\b[^.]*\bfor each (?:spell )?slot level(?: above (\d+))?/i.exec(
-        s,
-      ),
-    )
-    .find(Boolean);
+  const more = moreTargets(higher);
   if (!more) return count;
-  const d = n - (more[1] ? Number(more[1]) : level);
-  return d === 0
-    ? '@item.level'
-    : d < 0
-      ? `@item.level - ${-d}`
-      : `${d} + @item.level`;
+  const from = more[1] ? Number(more[1]) : level;
+  const d = n - from;
+  const f =
+    d === 0
+      ? '@item.level'
+      : d < 0
+        ? `@item.level - ${-d}`
+        : `${d} + @item.level`;
+  // Counted from above a higher level than the spell's own ("each slot
+  // level above 2nd" on a 1st-level spell): never fewer than its own count
+  // (2026-12-15; dnd5e's roll formulas take `max`).
+  return from > level ? `max(${n}, ${f})` : f;
 }
 
 /** The abilities named by the first sentence that asks for one of the spell's saves ("makes a Dexterity saving throw"). */
@@ -689,10 +755,52 @@ export function readSpell(entity: Entity): SpellReading {
     if (tagged) return tagged.has(a.shape);
     return !/no larger than|or smaller\b|feet of you\b/i.test(t);
   });
-  const area = shapedArea ?? (areaSentence ? areaFromText(areaSentence) : null);
+  const textArea = areaSentence ? areaFromText(areaSentence) : null;
+  // A line from the range ("Self (60-foot line)") is as wide as the text
+  // says ("5 feet wide"), else 5 feet, dnd5e's default.
+  const area =
+    shapedArea?.shape === 'line' && shapedArea.width == null
+      ? {
+          ...shapedArea,
+          width:
+            (textArea?.shape === 'line' && textArea.width) ||
+            lineWidth(text) ||
+            5,
+        }
+      : (shapedArea ?? textArea);
   const attackTag = arr(spell.spellAttack).map(String)[0];
+  const plain = untag(text.flatMap(sentences).join(' '));
+  const asWeapon =
+    !attackTag && /\bon a hit\b/i.test(plain)
+      ? /\bcounts? as an? (?:(?:simple|martial|magic(?:al)?) )*(melee|ranged) weapon\b/i.exec(
+          plain,
+        )
+      : null;
   const attack =
-    attackTag === 'M' ? 'melee' : attackTag === 'R' ? 'ranged' : null;
+    attackTag === 'M'
+      ? 'melee'
+      : attackTag === 'R'
+        ? 'ranged'
+        : asWeapon
+          ? (asWeapon[1].toLowerCase() as 'melee' | 'ranged')
+          : null;
+  const weaponRange = /\brange of (\d+)(?:\/(\d+))? feet/i.exec(plain);
+  const weapon = asWeapon
+    ? {
+        range: weaponRange
+          ? {
+              value: Number(weaponRange[1]),
+              long: weaponRange[2] ? Number(weaponRange[2]) : null,
+            }
+          : null,
+        ability:
+          /\b(?:use|uses) your spellcasting ability\b[^.]*\battack rolls?\b/i.test(
+            plain,
+          )
+            ? ('spellcasting' as const)
+            : ('' as const),
+      }
+    : undefined;
   const saves = [
     ...new Set(
       arr(spell.savingThrow)
@@ -737,7 +845,16 @@ export function readSpell(entity: Entity): SpellReading {
     notes.push(
       'rolls more damage than its first damage sentence; only that one is an activity',
     );
-  if (higherText.length && level > 0 && !slot.length && !healing?.scaling)
+  // More targets by slot level, when the count could take them.
+  const target = readTarget(text, { range, area, attack });
+  const count = targetCount(target.count, level, higherText);
+  if (
+    higherText.length &&
+    level > 0 &&
+    !slot.length &&
+    !healing?.scaling &&
+    !count.includes('@item.level')
+  )
     notes.push('its higher-level text changes something other than its dice');
 
   // A condition the spell imposes: "… or have the {@condition Paralyzed} condition", "is {@condition blinded}",
@@ -780,8 +897,6 @@ export function readSpell(entity: Entity): SpellReading {
     ),
   ];
 
-  const reading = { range, area, attack } as const;
-  const target = readTarget(text, reading);
   return {
     name: String(spell.name ?? ''),
     source: String(spell.source ?? ''),
@@ -791,13 +906,11 @@ export function readSpell(entity: Entity): SpellReading {
     activation: readActivation(spell),
     range,
     area,
-    target: {
-      ...target,
-      count: targetCount(target.count, level, higherText),
-    },
+    target: { ...target, count },
     duration: readDuration(spell),
     ...readComponents(spell),
     attack,
+    ...(weapon && { weapon }),
     saves,
     firstSave: firstSave(all, saves),
     onSave: all.some((s) =>

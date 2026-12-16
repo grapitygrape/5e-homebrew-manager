@@ -56,6 +56,10 @@ type Raw = Record<string, unknown>;
 type Target = 'weapon' | 'equipment' | 'consumable';
 
 /** Whether a record is a generic magic variant (resolved: it has `inherits`). */
+/** A generic variant's document id (a journal's `{@item}` link finds it). */
+export const variantId = (source: string, name: string): string =>
+  stableId(`magicvariant:${source}:${name}`);
+
 export const isGenericVariant = (rec: Entity): boolean =>
   !!rec.inherits && typeof rec.inherits === 'object';
 
@@ -283,7 +287,7 @@ export function variantToFoundry(
   const r = readItem({ ...v, type: undefined });
   const name = String(rec.name ?? '');
   const source = String(rec.source ?? r.source);
-  const id = stableId(`magicvariant:${source}:${name}`);
+  const id = variantId(source, name);
   const notes: string[] = [...r.notes];
   const target = restrictions(rec, notes);
   const description = renderEntry((rec.entries ?? []) as never, 'foundry');
@@ -291,7 +295,7 @@ export function variantToFoundry(
   // What it does for its wielder, beyond the item's own numbers: a rider.
   const bonuses = readItemBonuses({ ...v, bonusAc: undefined });
   notes.push(...bonuses.notes);
-  const riderChanges = itemEffectChanges(bonuses);
+  const riderChanges = itemEffectChanges(bonuses, notes);
   const riders: EffectData[] = riderChanges.length
     ? [
         {

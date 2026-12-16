@@ -1,0 +1,279 @@
+/**
+ * engine/intake/reading.ts — which exported document each record became,
+ * and the exporter's reading of it as the prompt shows it.
+ *
+ * INTENT
+ *   The gate, the prompt and the dry run all need "this record's document".
+ *   The exporter is to put a `record` key on each exported document
+ *   (PIPELINE.md section 4); until it does, this tags every record with a
+ *   marker in the file's own side-data shape (`markerSideData`): an entry
+ *   keyed like the record that only adds a flag. The exporter's side-data
+ *   merge matches it exactly as it will match the accepted proposal, and
+ *   copies the flag onto the document (or, for a creature's trait or
+ *   action, onto that item of the actor). A record whose marker lands
+ *   nowhere has no document of its own (folded into another, or a kind the
+ *   exporter doesn't write).
+ *
+ * REUSE NOTES
+ *   - Pure. `withSideData` works on a clone.
+ *   - When the exporter sets `ExportedDocument.record` (a `recordKeyId`
+ *     string or a key object), `readExport` uses it and the markers are only
+ *     a fallback for actors' items.
+ */
+import { isObj, type Obj } from '../../util.ts';
+import { recordKeyId, type IntakeRecordKey } from './state.ts';
+import type { IntakeFamily } from './families.ts';
+
+/** The flag scope the markers use. */
+export const INTAKE_FLAG = 'hbm-intake';
+
+const MATCH_FIELDS = [
+  'name',
+  'source',
+  'className',
+  'classSource',
+  'level',
+  'subclassShortName',
+  'subclassSource',
+  'raceName',
+  'raceSource',
+  'monsterName',
+  'monsterSource',
+  'backgroundName',
+  'backgroundSource',
+] as const;
+
+/** A side-data entry's keys for a record (everything in its key but `prop`). */
+export function sideEntryKeys(key: IntakeRecordKey): Obj {
+  const out: Obj = {};
+  for (const f of MATCH_FIELDS) if (key[f] !== undefined && key[f] !== '') out[f] = key[f];
+  return out;
+}
+
+/** One flag-only side-data entry per record, by array. */
+export function markerSideData(families: IntakeFamily[]): Record<string, Obj[]> {
+  const out: Record<string, Obj[]> = {};
+  for (const f of families)
+    for (const r of f.records) {
+      if (!r.sideKey) continue;
+      (out[r.sideKey] ??= []).push({
+        ...sideEntryKeys(r.key),
+        flags: { [INTAKE_FLAG]: { record: r.id } },
+        _merge: { flags: true },
+      });
+    }
+  return out;
+}
+
+/**
+ * A clone of `brew` with side-data entries put in front of its own (so they
+ * are matched first). Today's stand-in for the exporter's coming option to
+ * take extra side-data arrays.
+ */
+export function withSideData(brew: Obj, ...extra: Record<string, Obj[]>[]): Obj {
+  const out = structuredClone(brew);
+  for (const arrays of [...extra].reverse())
+    for (const [key, entries] of Object.entries(arrays)) {
+      if (!entries.length) continue;
+      const have = Array.isArray(out[key]) ? (out[key] as unknown[]) : [];
+      out[key] = [...structuredClone(entries), ...have];
+    }
+  return out;
+}
+
+/** An exported document, as `exportForFoundry` returns it. */
+export interface ExportedDoc {
+  name: string;
+  data: Obj & { _id: string };
+  notes: string[];
+  /** Structured gaps, once the exporter writes them. */
+  gaps?: { kind: string; text: string }[];
+  /** The record it came from, once the exporter writes it. */
+  record?: string | IntakeRecordKey;
+}
+
+export interface ExportLike {
+  packs: { key: string; documents: ExportedDoc[] }[];
+  failed: { key: string; name: string; error: string }[];
+}
+
+/** One record's document: the item (or an actor's item), its notes. */
+export interface RecordDoc {
+  /** The pack it's in (`spell`, `class`, `monster`…). */
+  pack: string;
+  /** The document's data; for a creature's part, the item on the actor. */
+  data: Obj;
+  notes: string[];
+  gaps?: { kind: string; text: string }[];
+  /** For a creature's part: the actor. */
+  actor?: Obj;
+}
+
+export interface ExportReading {
+  byRecord: Map<string, RecordDoc>;
+  /** Every document and embedded item by id, for names in advancement. */
+  names: Map<string, string>;
+}
+
+const flagOf = (data: unknown): string | undefined => {
+  if (!isObj(data) || !isObj(data.flags)) return undefined;
+  const f = data.flags[INTAKE_FLAG];
+  return isObj(f) && typeof f.record === 'string' ? f.record : undefined;
+};
+
+/** Notes the markers caused ("side data (…): flags"), dropped; others kept. */
+function cleanNotes(notes: string[]): string[] {
+  const out: string[] = [];
+  for (const n of notes) {
+    const m = /^(.*?side data \([^)]*\): )(.*)$/.exec(n);
+    if (!m) {
+      out.push(n);
+      continue;
+    }
+    const rest = m[2]
+      .split(', ')
+      .filter((x) => x !== 'flags')
+      .join(', ');
+    if (rest) out.push(m[1] + rest);
+  }
+  return out;
+}
+
+/** Strip the markers' flag from a document (and its items), in place. */
+export function stripMarkers(data: Obj): void {
+  if (isObj(data.flags)) {
+    delete data.flags[INTAKE_FLAG];
+    if (!Object.keys(data.flags).length) delete data.flags;
+  }
+  for (const i of Array.isArray(data.items) ? data.items : []) if (isObj(i)) stripMarkers(i);
+}
+
+/** Which record each document came from, and what the exporter made of it. */
+export function readExport(exp: ExportLike): ExportReading {
+  const byRecord = new Map<string, RecordDoc>();
+  const names = new Map<string, string>();
+  for (const pack of exp.packs)
+    for (const doc of pack.documents) {
+      const data = doc.data;
+      names.set(String(data._id), doc.name);
+      // The marker first (it is keyed exactly as the families are), then
+      // the exporter's own record key.
+      const own =
+        flagOf(data) ??
+        (typeof doc.record === 'string'
+          ? doc.record
+          : isObj(doc.record)
+            ? recordKeyId(doc.record as IntakeRecordKey)
+            : undefined);
+      const notes = cleanNotes(doc.notes);
+      if (own && !byRecord.has(own))
+        byRecord.set(own, { pack: pack.key, data, notes, gaps: doc.gaps });
+      for (const item of Array.isArray(data.items) ? data.items : []) {
+        if (!isObj(item)) continue;
+        names.set(String(item._id), String(item.name));
+        const id = flagOf(item);
+        if (!id || byRecord.has(id)) continue;
+        const prefix = `${String(item.name)}: `;
+        byRecord.set(id, {
+          pack: pack.key,
+          data: item,
+          actor: data,
+          notes: notes.filter((n) => n.startsWith(prefix)).map((n) => n.slice(prefix.length)),
+          gaps: doc.gaps?.filter((g) => g.text.startsWith(prefix)),
+        });
+      }
+    }
+  return { byRecord, names };
+}
+
+// ---- the reading the prompt shows --------------------------------------------
+
+/** dnd5e's defaults, which a reading leaves out. */
+const DEFAULTS: [string, unknown][] = [
+  ['spellSlot', true],
+  ['units', 'inst'],
+  ['units', 'ft'],
+  ['prompt', true],
+  ['visible', true],
+  ['phase', 'initial'],
+  ['override', false],
+  ['choice', false],
+  ['contiguous', false],
+  ['concentration', false],
+  ['allowed', false],
+  ['flat', false],
+  ['enabled', false],
+  ['spent', 0],
+  ['magical', true],
+  ['includeBase', false],
+];
+const SKIP = new Set(['sort', 'chatFlavor', 'img', 'description', 'flags', '_stats', 'visibility']);
+const empty = (v: unknown) =>
+  v === '' || v === null || v === undefined ||
+  (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(v).length);
+
+/** A value without dnd5e's defaults and empty fields. */
+export function pruneDefaults(v: unknown, keep: ReadonlySet<string> = new Set()): unknown {
+  if (Array.isArray(v)) return v.map((x) => pruneDefaults(x, keep)).filter((x) => !empty(x));
+  if (!isObj(v)) return v;
+  const out: Obj = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (SKIP.has(k) && !keep.has(k)) continue;
+    if (!keep.has(k) && DEFAULTS.some(([dk, dv]) => dk === k && dv === x)) continue;
+    const y = pruneDefaults(x, keep);
+    if (empty(y) && !(k === 'parts' && Array.isArray(y))) continue;
+    out[k] = y;
+  }
+  return out;
+}
+
+/** The exporter's reading of a document, compact: activities with their
+ * ids, effects, uses, advancement by item name. */
+export function readingOf(doc: RecordDoc, names: Map<string, string>): Obj {
+  const d = doc.data;
+  const s = isObj(d.system) ? d.system : {};
+  const out: Obj = { type: d.type };
+  if (isObj(s.type)) {
+    const t = pruneDefaults(s.type);
+    if (!empty(t)) out.subtype = t;
+  }
+  for (const k of ['uses', 'activation', 'range', 'target', 'duration', 'properties', 'identifier']) {
+    const v = pruneDefaults(s[k]);
+    if (!empty(v)) out[k] = v;
+  }
+  const acts: Obj[] = [];
+  for (const a of Object.values(isObj(s.activities) ? s.activities : {})) {
+    if (!isObj(a)) continue;
+    const { _id, ...rest } = pruneDefaults(a) as Obj;
+    acts.push({ id: a._id, ...rest });
+  }
+  out.activities = acts;
+  const effects = Array.isArray(d.effects) ? d.effects.filter(isObj) : [];
+  if (effects.length)
+    out.effects = effects.map((e) =>
+      pruneDefaults({
+        id: e._id,
+        name: e.name,
+        statuses: e.statuses,
+        changes: isObj(e.system) ? e.system.changes : e.changes,
+        duration: e.duration,
+        transfer: e.transfer,
+      }),
+    );
+  const adv = isObj(s.advancement) ? Object.values(s.advancement) : Array.isArray(s.advancement) ? s.advancement : [];
+  if (adv.length)
+    out.advancement = adv.filter(isObj).map((a) => advancementLine(a, names));
+  return out;
+}
+
+function advancementLine(a: Obj, names: Map<string, string>): string {
+  const c = isObj(a.configuration) ? a.configuration : {};
+  const items = [...(Array.isArray(c.items) ? c.items : []), ...(Array.isArray(c.pool) ? c.pool : [])];
+  const uuids = items.filter(isObj).map((x) => String(x.uuid ?? ''));
+  const what = uuids.length
+    ? uuids.map((u) => names.get(u.split('.').pop() ?? '') ?? u.split('.').slice(-1)[0]).join(', ')
+    : JSON.stringify(pruneDefaults(c)).slice(0, 200);
+  const level = a.level !== undefined ? ` @${String(a.level)}` : '';
+  const title = typeof a.title === 'string' && a.title ? ` ${a.title}` : '';
+  return `${String(a.type)}${level}${title}: ${what}`;
+}

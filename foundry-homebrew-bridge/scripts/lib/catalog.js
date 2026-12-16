@@ -1,0 +1,179 @@
+/**
+ * lib/catalog.js — one row per Foundry document, for browsing what a world has.
+ *
+ * WHAT IT'S FOR
+ *   Foundry's own compendium browser lists one compendium at a time, or every
+ *   compendium with few filters. The manager's Browse Foundry page (and later a
+ *   browser inside Foundry) shows everything the world has as one list. Each
+ *   compendium entry, or each item or actor in the world, becomes a small flat
+ *   row: what it is, its level or CR, rarity, school, where it comes from, and
+ *   its UUID so it can be opened.
+ *
+ * PURE
+ *   No `game`, `ui` or `document`: the manager imports this file too (its
+ *   tests and its grouping), so there's one implementation. `catalog.js` does
+ *   the reading in Foundry and hands each index entry to `catalogRow`.
+ */
+
+/** The document types the catalog lists, in the order it shows them. */
+export const CATALOG_DOCUMENTS = ['Item', 'Actor', 'JournalEntry', 'RollTable'];
+
+/**
+ * The index fields each document type needs, beyond the `name`, `type` and
+ * `img` Foundry always indexes. Index fields are cheap: no document is loaded.
+ *
+ * Each path stops at a value whose parent is always an object. Foundry's
+ * server throws on a path through a plain value (a vehicle's
+ * `system.details.type` is "air"; some modules' `system.source` is a string),
+ * and that fails the whole compendium, so `system.source.book` is asked for
+ * as `system.source` and read here, whatever shape it has.
+ */
+export const CATALOG_FIELDS = {
+  Item: [
+    'system.type',
+    'system.level',
+    'system.school',
+    'system.rarity',
+    'system.source',
+  ],
+  Actor: [
+    'system.details.cr',
+    'system.details.level',
+    'system.details.type',
+    'system.traits.size',
+    'system.source',
+  ],
+  JournalEntry: [],
+  RollTable: [],
+};
+
+/** The value at a dotted path, or undefined. */
+function at(obj, path) {
+  let v = obj;
+  for (const key of path.split('.')) {
+    if (v == null || typeof v !== 'object') return undefined;
+    v = v[key];
+  }
+  return v;
+}
+
+const text = (v) => (typeof v === 'string' ? v.trim() : '');
+
+/** A field that's an object with `value` in dnd5e's data, or a plain string in older data. */
+const valueOf = (v) => text(v && typeof v === 'object' ? v.value : v);
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+
+/**
+ * @typedef {object} CatalogSource Where a row comes from: a compendium, or
+ *   one of the world's own directories.
+ * @property {string} collection  "dnd5e.spells24", or "world:Item" for the world's items
+ * @property {string} label       the compendium's label ("Spells (2024)")
+ * @property {string} documentName "Item", "Actor", "JournalEntry", "RollTable"
+ * @property {string} packageId   "dnd5e", a module's id, or the world's id
+ * @property {string} packageTitle the package's title, for display
+ * @property {string} packageType "system", "module" or "world"
+ */
+
+/**
+ * @typedef {object} CatalogRow
+ * @property {string} uuid
+ * @property {string} name
+ * @property {string} doc   the document type ("Item", "Actor"…)
+ * @property {string} type  the document's own type ("spell", "weapon", "npc"…)
+ * @property {string} [sub] its subtype: a weapon's category, a feature's kind, a creature's type
+ * @property {number} [level] a spell's level, or a character's level
+ * @property {number} [cr]  a creature's challenge rating
+ * @property {string} [school] a spell's school ("evo")
+ * @property {string} [rarity] an item's rarity ("rare")
+ * @property {string} [size] a creature's size ("med")
+ * @property {string} [book] the book the document names, if any
+ * @property {string} [rules] "2014" or "2024", if the document says
+ * @property {string} [img]
+ * @property {string} source the collection it's in (CatalogSource.collection)
+ */
+
+/**
+ * One row for an index entry (or a world document's data) in `source`.
+ * Empty fields are left out, so 20,000 rows stay small on the wire.
+ * @param {Record<string, any>} entry
+ * @param {CatalogSource} source
+ * @returns {CatalogRow}
+ */
+export function catalogRow(entry, source) {
+  const doc = source.documentName;
+  const id = text(entry._id);
+  const row = {
+    uuid:
+      text(entry.uuid) ||
+      (source.collection.startsWith('world:')
+        ? `${doc}.${id}`
+        : `Compendium.${source.collection}.${doc}.${id}`),
+    name: text(entry.name),
+    doc,
+    type: text(entry.type),
+    source: source.collection,
+  };
+  const set = (key, value) => {
+    if (value !== undefined && value !== '') row[key] = value;
+  };
+  if (doc === 'Item') {
+    set('sub', valueOf(at(entry, 'system.type')));
+    set('level', num(at(entry, 'system.level')));
+    set('school', text(at(entry, 'system.school')));
+    set('rarity', text(at(entry, 'system.rarity')));
+  } else if (doc === 'Actor') {
+    set('sub', valueOf(at(entry, 'system.details.type')));
+    set('cr', num(at(entry, 'system.details.cr')));
+    set('level', num(at(entry, 'system.details.level')));
+    set('size', text(at(entry, 'system.traits.size')));
+  }
+  // dnd5e's source is an object; some modules' is the book's name as a string.
+  const origin = at(entry, 'system.source');
+  if (origin && typeof origin === 'object') {
+    set('book', text(origin.book));
+    set('rules', text(origin.rules));
+  } else set('book', text(origin));
+  set('img', text(entry.img));
+  return row;
+}
+
+/** A name as rows are grouped by it: case, apostrophes and spacing ignored. */
+export const groupName = (name) =>
+  String(name ?? '')
+    .toLowerCase()
+    .replace(/[’']/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * Rows that are the same thing in different places (a 2014 and a 2024
+ * version, a module's copy of a system item) share a key: name, document type
+ * and the document's own type.
+ */
+export const groupKey = (row) => `${row.doc}|${row.type}|${groupName(row.name)}`;
+
+/**
+ * The rows grouped by `groupKey`, each group's rows newest rules first, then
+ * a system's compendium before a module's before the world's. Groups keep the
+ * order their first row came in.
+ * @param {CatalogRow[]} rows
+ * @param {Record<string, { packageType: string }>} sources by collection
+ * @returns {{ key: string, rows: CatalogRow[] }[]}
+ */
+export function groupRows(rows, sources) {
+  const RANK = { system: 0, module: 1, world: 2 };
+  const groups = new Map();
+  for (const row of rows) {
+    const key = groupKey(row);
+    const group = groups.get(key);
+    if (group) group.rows.push(row);
+    else groups.set(key, { key, rows: [row] });
+  }
+  const rank = (row) => RANK[sources[row.source]?.packageType] ?? 3;
+  for (const group of groups.values())
+    group.rows.sort(
+      (a, b) =>
+        (b.rules ?? '').localeCompare(a.rules ?? '') || rank(a) - rank(b),
+    );
+  return [...groups.values()];
+}

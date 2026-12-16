@@ -1,0 +1,132 @@
+/** Tests for services/intake-service.ts — the intake files in app data. */
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setFs } from '#lib/fs/index.ts';
+import { nodeFsAdapter } from '#lib/server/node-fs.ts';
+import { configProvider, setConfigProvider, type ConfigProvider } from '#lib/services/config.ts';
+import {
+  emptyIntakeState,
+  emptyOverlay,
+  withAccepted,
+  type OverlayRecord,
+} from '#lib/engine/intake/index.ts';
+import {
+  intakeDir,
+  intakeFolderName,
+  intakeOverlayFor,
+  loadIntakeFiles,
+  loadIntakeOverlay,
+  readCallPrompt,
+  readReplies,
+  readReply,
+  saveDecision,
+  undoLastDecision,
+  writeIntakeCheck,
+  writeIntakePlan,
+  writeReply,
+  type IntakeCallFile,
+} from '../intake-service.ts';
+
+const root = mkdtempSync(join(tmpdir(), 'hbm-intake-'));
+let previous: ConfigProvider | null = null;
+
+beforeAll(() => {
+  setFs(nodeFsAdapter);
+  try {
+    previous = configProvider();
+  } catch {
+    previous = null;
+  }
+  setConfigProvider({ root: () => root } as unknown as ConfigProvider);
+});
+afterAll(() => {
+  if (previous) setConfigProvider(previous);
+});
+
+const rec: OverlayRecord = {
+  id: 'spell|ember lash|testbrew',
+  key: { prop: 'spell', name: 'Ember Lash', source: 'TestBrew' },
+  hash: 'h',
+  call: 'spell-0000',
+  dnd5e: '6.1.2',
+  acceptedAt: '2026-12-14T00:00:00Z',
+  why: 'x',
+  side: { array: 'foundrySpell', entry: { name: 'Ember Lash', source: 'TestBrew', activities: [] } },
+};
+
+describe('intake-service', () => {
+  it('keeps a brew\'s files under content/intake/<brew name>', () => {
+    expect(intakeFolderName('Test Brew; Book.json')).toBe('Test Brew; Book');
+    expect(intakeDir('Test Brew; Book.json')).toBe(join(root, 'content', 'intake', 'Test Brew; Book'));
+    expect(() => intakeFolderName('..')).toThrow();
+  });
+
+  it('writes replies whole and reads them back', async () => {
+    await writeReply('B.json', 'spell-0000', 'reply');
+    expect(await readReply('B.json', 'spell-0000')).toBe('reply');
+    expect(readdirSync(join(intakeDir('B.json'), 'replies')).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+    let refused = false;
+    try {
+      await writeReply('B.json', '../x', 'r');
+    } catch {
+      refused = true;
+    }
+    expect(refused).toBe(true);
+  });
+
+  it('backs up before each decision and undoes the last one', async () => {
+    expect(await intakeOverlayFor('B.json')).toBeNull();
+    await saveDecision('B.json', withAccepted(emptyOverlay(), [rec]), emptyIntakeState(), new Date('2026-12-14T01:00:00Z'));
+    expect(Object.keys((await intakeOverlayFor('B.json'))!.records)).toEqual([rec.id]);
+    await saveDecision('B.json', emptyOverlay(), emptyIntakeState(), new Date('2026-12-14T02:00:00Z'));
+    expect(await intakeOverlayFor('B.json')).toBeNull();
+    const { restored } = await undoLastDecision('B.json');
+    expect(restored).toBe('2026-12-14T02-00-00-000Z');
+    expect(Object.keys((await loadIntakeOverlay('B.json')).overlay.records)).toEqual([rec.id]);
+    expect(readFileSync(join(intakeDir('B.json'), 'overlay.json'), 'utf8')).toContain('"Ember Lash"');
+  });
+
+  it("reads back what the review page needs: a plan's calls, replies, checked results, whether undo can run", async () => {
+    const meta: IntakeCallFile = {
+      id: 'spell-1111',
+      kind: 'spell',
+      label: 'spell batch: Ember Lash',
+      families: ['spell:spell|ember lash|testbrew'],
+      records: [{ id: rec.id, key: rec.key, hash: 'h', reasons: ['gap'], gaps: [] }],
+      tokens: 10,
+      dnd5e: '6.1.2',
+      template: 't',
+      createdAt: '2026-12-15T00:00:00Z',
+    };
+    const state = {
+      ...emptyIntakeState(),
+      records: { [rec.id]: { key: rec.key, hash: 'h', status: 'sent' as const, call: meta.id, at: 'now' } },
+    };
+    await writeIntakePlan('C.json', [{ meta, prompt: 'RULES\nAnswer.' }], state);
+    const prompt = await readCallPrompt('C.json', meta.id);
+    expect(prompt).toContain('RULES\nAnswer.');
+    expect(prompt).toContain(join(intakeDir('C.json'), 'replies', 'spell-1111.json'));
+    let files = await loadIntakeFiles('C.json');
+    expect(files.calls.map((c) => c.id)).toEqual([meta.id]);
+    expect(files.replied).toEqual([]);
+    expect(files.canUndo).toBe(false);
+    expect(files.dir).toBe(intakeDir('C.json'));
+    await writeReply('C.json', meta.id, 'reply');
+    expect(await readReplies('C.json', [meta.id, 'spell-none'])).toEqual({ [meta.id]: 'reply', 'spell-none': null });
+    await writeIntakeCheck(
+      'C.json',
+      [{ call: meta.id, checkedAt: 'now', errors: [], records: [] }],
+      { ...state, calls: { [meta.id]: { id: meta.id, records: [rec.id], sentAt: 'now', repliedAt: 'now' } } },
+      '# report',
+    );
+    files = await loadIntakeFiles('C.json');
+    expect(files.replied).toEqual([meta.id]);
+    expect(Object.keys(files.results)).toEqual([meta.id]);
+    expect(files.state.calls[meta.id].repliedAt).toBe('now');
+    expect(readFileSync(join(intakeDir('C.json'), 'report.md'), 'utf8')).toBe('# report');
+    await saveDecision('C.json', emptyOverlay(), files.state);
+    expect((await loadIntakeFiles('C.json')).canUndo).toBe(true);
+  });
+});

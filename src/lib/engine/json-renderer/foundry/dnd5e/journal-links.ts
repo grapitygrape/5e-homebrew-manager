@@ -16,22 +16,54 @@
  *   - `{@book}`, `{@adventure}`, `{@area}` to the file's own books: the
  *     page, and the heading's anchor when the target is a heading
  *     (journal-layout.ts).
- *   - `{@table}`, `{@deck}`, `{@variantrule}`, `{@condition}`,
+ *   - `{@table}` (a roll table: one with no dice column isn't written),
+ *     `{@deck}`, `{@variantrule}`, `{@condition}`,
  *     `{@disease}`, `{@status}` to the file's own records, in the export's
  *     compendia (`ctx.packs`, else `world.unlinked`, noted). Conditions
  *     the file doesn't define stay dnd5e's `&Reference`.
- *   - `{@spell}` and `{@item}` to the world's compendia
- *     (`world.compendium`), when they have it. Anything else stays text.
+ *   - `{@spell}`, `{@item}`, `{@creature}`, `{@feat}`, `{@background}`,
+ *     `{@race}`, `{@optfeature}`, `{@class}` and `{@subclass}` to the
+ *     file's own record, in the export's compendium for its type
+ *     (`ctx.packs.spell`, `.monster`…, else `world.unlinked`, noted), by
+ *     the id that type's writer gives it (`ownRecordLink`).
+ *   - Otherwise to the world's compendia (`world.compendium`), when they
+ *     have it: spells, gear, species, backgrounds and classes by name and
+ *     item type; a creature only when the world reports its Actor
+ *     compendia too (type "npc"); the bridge reports only Items today, so
+ *     a creature the file lacks stays text. Feats and optional features
+ *     share dnd5e's "feat" type with class features and monster features,
+ *     so they link only to the file's own. Anything else stays text.
+ *   - A record only in a dependency isn't in this export's compendia: it
+ *     links through the world's compendia, where its own export put it.
+ *
+ * OTHER DOCUMENTS
+ *   Spells, items, creatures, classes and the rest print their text with
+ *   the plain renderer. `linkDescriptions` then swaps in the same links
+ *   there: each string of a document's record that holds a tag is printed
+ *   both ways, and the plain print in the document's descriptions becomes
+ *   the linked one.
  *
  * REUSE NOTES
  *   - Pure. Ids come from here (`tableId`, `rulePageId`, …), so a writer
  *     and a link to its documents agree.
  */
-import { renderEntry } from '../../api/index.ts';
+import { renderEntry, resolveFile } from '../../api/index.ts';
 import { resolveBooks, type BookFile } from '../../adventurebook/resolve.ts';
 import { LINK_TAGS, splitLinkTag } from '../../core/tag-registry.ts';
+import { isRollTable, readRollTable } from '../read/table.ts';
 import { untag } from '../read/text.ts';
+import type { Entity } from '../entity.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
+import { backgroundId } from './background.ts';
+import { classId, subclassId } from './class.ts';
+import { creatureId } from './creature.ts';
+import { featId } from './feat.ts';
+import { itemExported, itemId } from './item.ts';
+import { isGenericVariant, variantId } from './magic-variant.ts';
+import { optionalFeatureId } from './optionalfeature.ts';
+import { lineageId, raceId, speciesName } from './race.ts';
+import { spellId } from './spell.ts';
+import type { ExportFiles } from './index.ts';
 import {
   landingOf,
   planBook,
@@ -39,7 +71,7 @@ import {
   type Landing,
 } from './journal-layout.ts';
 import { findGear, findInCompendium } from './links.ts';
-import type { FoundryExportContext } from './types.ts';
+import type { ExportedPack, FoundryExportContext } from './types.ts';
 
 type Obj = Record<string, unknown>;
 
@@ -89,6 +121,180 @@ export function filePlans(brew: Obj): BookPlan[] {
   return plans;
 }
 
+/** A link into one of the export's own compendia: its brew key in
+ * `ctx.packs`, the document's id and kind. */
+export interface OwnTarget {
+  key: string;
+  id: string;
+  documentName: 'Item' | 'Actor';
+}
+
+/** The file's records by prop, resolved as the writers get them, keyed by
+ * lower-case name and source. A record still holding `_copy` isn't
+ * written, so it isn't here. */
+export type FileRecords = (prop: string) => Map<string, Entity>;
+const RECORDS = new WeakMap<
+  object,
+  { files?: ExportFiles; get: FileRecords }
+>();
+export function fileRecords(brew: Obj, files?: ExportFiles): FileRecords {
+  const held = RECORDS.get(brew);
+  if (held && held.files === files) return held.get;
+  let lib: ReturnType<typeof resolveFile> | undefined;
+  const byProp = new Map<string, Map<string, Entity>>();
+  const get: FileRecords = (prop) => {
+    let map = byProp.get(prop);
+    if (!map) {
+      map = new Map();
+      lib ??= resolveFile(brew, files);
+      for (const rec of lib.records(prop) as Entity[]) {
+        const k = `${lower(rec.name)}|${lower(rec.source)}`;
+        if (!rec._copy && !map.has(k)) map.set(k, rec);
+      }
+      byProp.set(prop, map);
+    }
+    return map;
+  };
+  RECORDS.set(brew, { files, get });
+  return get;
+}
+
+const str = (v: unknown) => String(v ?? '');
+
+/**
+ * The document that the file's own record a tag names is written as, by
+ * the id its type's writer gives it, or null when the file writes none.
+ * `name` and `source` as `splitLinkTag` reads them; `parts` the tag's
+ * pipe-separated parts.
+ */
+export function ownRecordLink(
+  records: FileRecords,
+  tag: string,
+  name: string,
+  source: string,
+  parts: string[],
+): OwnTarget | null {
+  const find = (prop: string, n = name, s = source) =>
+    records(prop).get(`${lower(n)}|${lower(s)}`);
+  const item = (key: string, id: string): OwnTarget => ({
+    key,
+    id,
+    documentName: 'Item',
+  });
+  switch (tag) {
+    case 'spell': {
+      const r = find('spell');
+      return r ? item('spell', spellId(str(r.source), str(r.name))) : null;
+    }
+    case 'item': {
+      for (const prop of ['item', 'baseitem', 'magicvariant']) {
+        const r = find(prop);
+        if (!r) continue;
+        if (!itemExported(r)) return null;
+        const [s, n] = [str(r.source), str(r.name)];
+        return item(
+          'item',
+          isGenericVariant(r) ? variantId(s, n) : itemId(s, n),
+        );
+      }
+      return null;
+    }
+    case 'creature': {
+      const r = find('monster');
+      return r
+        ? {
+            key: 'monster',
+            id: creatureId(str(r.source), str(r.name)),
+            documentName: 'Actor',
+          }
+        : null;
+    }
+    case 'feat': {
+      const r = find('feat');
+      return r ? item('feat', featId(str(r.source), str(r.name))) : null;
+    }
+    case 'optfeature': {
+      const r = find('optionalfeature');
+      return r
+        ? item('optionalfeature', optionalFeatureId(str(r.source), str(r.name)))
+        : null;
+    }
+    case 'background': {
+      const r = find('background');
+      return r
+        ? item('background', backgroundId(str(r.source), str(r.name)))
+        : null;
+    }
+    case 'race': {
+      const r = find('race');
+      // A race with subraces is the site's overview of them: not written.
+      if (!r || r._isBaseRace === true) return null;
+      // A version of a species the file writes is a lineage of it.
+      if (typeof r._versionBase_name === 'string') {
+        const base = find(
+          'race',
+          r._versionBase_name,
+          str(r._versionBase_source ?? r.source),
+        );
+        if (base && base._isBaseRace !== true)
+          return item('race', lineageId(str(base.source), str(r.name)));
+      }
+      return item(
+        'race',
+        raceId({ source: str(r.source), name: speciesName(r) }),
+      );
+    }
+    case 'class':
+    case 'subclass': {
+      // {@class Name|Source|Display|Subclass|SubclassSource};
+      // {@subclass ShortName|Class|ClassSource|Source|Display}.
+      const [cName, cSource, scName, scSource] =
+        tag === 'class'
+          ? [name, source, parts[3], parts[4] || source]
+          : [parts[1] ?? '', parts[2] || 'PHB', name, source];
+      if (scName) {
+        const sc = [...records('subclass').values()].find(
+          (r) =>
+            lower(r.shortName || r.name) === lower(scName) &&
+            lower(r.source) === lower(scSource) &&
+            lower(r.className) === lower(cName) &&
+            lower(r.classSource) === lower(cSource),
+        );
+        if (sc)
+          return item(
+            'class',
+            subclassId({
+              classSource: str(sc.classSource),
+              className: str(sc.className),
+              source: str(sc.source),
+              shortName: str(sc.shortName || sc.name),
+            }),
+          );
+        if (tag === 'subclass') return null;
+      }
+      const r = find('class', cName, cSource);
+      return r
+        ? item('class', classId({ source: str(r.source), name: str(r.name) }))
+        : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** The dnd5e document type each tag looks for in the world's compendia
+ * when the file lacks the record (by name). A creature looks for an "npc"
+ * actor, which the bridge doesn't report yet. Feats and optional features
+ * share dnd5e's "feat" type with class and monster features, so they link
+ * only to the file's own. Gear (`{@item}`) goes through `findGear`. */
+const WORLD_TYPE: Record<string, string> = {
+  spell: 'spell',
+  creature: 'npc',
+  background: 'background',
+  race: 'race',
+  subclass: 'subclass',
+};
+
 export interface FileLinks {
   /** A tag's `@UUID` target and display text, or null for plain text. */
   resolve(tag: string, inner: string): { uuid: string; text: string } | null;
@@ -96,9 +302,15 @@ export interface FileLinks {
   unlinked: Set<string>;
 }
 
-/** Links for a file's own records, its books and the world's compendia. */
-export function fileLinks(brew: Obj, ctx: FoundryExportContext): FileLinks {
+/** Links for a file's own records, its books and the world's compendia.
+ * `files` are the files its records resolve with (`exportForFoundry`'s). */
+export function fileLinks(
+  brew: Obj,
+  ctx: FoundryExportContext,
+  files?: ExportFiles,
+): FileLinks {
   const unlinked = new Set<string>();
+  const records = fileRecords(brew, files);
   const pack = (key: string) => {
     const p = ctx.packs?.[key];
     if (!p) unlinked.add(key);
@@ -146,9 +358,17 @@ export function fileLinks(brew: Obj, ctx: FoundryExportContext): FileLinks {
       );
       const src = source ?? effectiveDefault ?? '';
       const text = untag(display);
+      const own = ownRecordLink(records, tag, name, src, parts);
+      if (own)
+        return {
+          uuid: compendiumUuid(pack(own.key), own.id, own.documentName),
+          text,
+        };
       switch (tag) {
-        case 'table':
-          return has('table', name, src)
+        case 'table': {
+          // A table with no dice column isn't written: no link.
+          const t = records('table').get(`${lower(name)}|${lower(src)}`);
+          return t && isRollTable(readRollTable(t))
             ? {
                 uuid: compendiumUuid(
                   pack('table'),
@@ -158,6 +378,7 @@ export function fileLinks(brew: Obj, ctx: FoundryExportContext): FileLinks {
                 text,
               }
             : null;
+        }
         case 'deck':
           return has('deck', name, src)
             ? {
@@ -180,16 +401,26 @@ export function fileLinks(brew: Obj, ctx: FoundryExportContext): FileLinks {
           };
           return { uuid: pageUuid(pack(RULES_PACK_KEY), at), text };
         }
-        case 'spell': {
-          const hit = findInCompendium(ctx, 'spell', name);
-          return hit ? { uuid: hit.uuid, text } : null;
-        }
         case 'item': {
           const hit = findGear(ctx, name);
           return hit ? { uuid: hit.uuid, text } : null;
         }
-        default:
-          return null;
+        case 'class': {
+          // A class tag naming a subclass shows the subclass: link it, by
+          // the name shown ("Fiend Patron"), else its short name; one the
+          // world lacks goes to its class, as the site's link does.
+          const hit =
+            (parts[3] &&
+              (findInCompendium(ctx, 'subclass', text) ??
+                findInCompendium(ctx, 'subclass', parts[3]))) ||
+            findInCompendium(ctx, 'class', name);
+          return hit ? { uuid: hit.uuid, text } : null;
+        }
+        default: {
+          const type = WORLD_TYPE[tag];
+          const hit = type && findInCompendium(ctx, type, name);
+          return hit ? { uuid: hit.uuid, text } : null;
+        }
       }
     },
   };
@@ -238,3 +469,76 @@ export const unlinkedNotes = (links: FileLinks): string[] =>
     (key) =>
       `links to the export's ${key} compendium point at ${UNLINKED_PACK}: the export wasn't told its id`,
   );
+
+/** One paragraph's inside, without its <p>. */
+const inner = (html: string) => {
+  const m = /^<p>([\s\S]*)<\/p>$/.exec(html);
+  return m && !m[1].includes('<p>') ? m[1] : html;
+};
+
+/** Record keys whose strings aren't text. */
+const NOT_TEXT = new Set(['type', 'id', 'source', 'name', 'page', 'srd']);
+
+/**
+ * The descriptions of an export's Item and Actor documents with the links a
+ * journal page gets (`linkedHtml`): `{@adventure}`, `{@creature}`,
+ * `{@spell}`… to the file's own documents and the world's compendia. Each
+ * string of a pack's records (`origin.record`) that holds a tag is printed
+ * plain and linked; the plain print is replaced in the pack's descriptions
+ * (an item's, an actor's biography and its items'). A short print is
+ * replaced only as a whole element's text. Links to `world.unlinked` are
+ * left as text. Call it before `origin` is dropped.
+ */
+export function linkDescriptions(
+  packs: ExportedPack[],
+  brew: Obj,
+  ctx: FoundryExportContext,
+  files?: ExportFiles,
+): void {
+  let links: FileLinks | undefined;
+  for (const pack of packs) {
+    if (pack.documentName !== 'Item' && pack.documentName !== 'Actor') continue;
+    const swaps = new Map<string, string>();
+    const collect = (n: unknown): void => {
+      if (typeof n === 'string') {
+        if (!n.includes('{@') || swaps.has(n)) return;
+        links ??= fileLinks(brew, ctx, files);
+        const plain = inner(renderEntry(n, 'foundry'));
+        const linked = inner(linkedHtml(n, links));
+        if (plain !== linked && !linked.includes(UNLINKED_PACK))
+          swaps.set(plain, linked);
+      } else if (Array.isArray(n)) n.forEach(collect);
+      else if (n && typeof n === 'object')
+        for (const [k, v] of Object.entries(n))
+          if (!NOT_TEXT.has(k)) collect(v);
+    };
+    for (const doc of pack.documents) collect(doc.origin?.record);
+    const plains = [...swaps.keys()].filter((p) => p.trim());
+    if (!plains.length) continue;
+    // One pass, longest first, so a link is never made inside another.
+    const rx = new RegExp(
+      plains
+        .sort((a, b) => b.length - a.length)
+        .map((p) => {
+          const e = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          return p.length >= 20 ? e : `(?<=>)${e}(?=<)`;
+        })
+        .join('|'),
+      'g',
+    );
+    const link = (html: string): string =>
+      html.replace(rx, (m) => swaps.get(m) ?? m);
+    const at = (holder: unknown, key: string) => {
+      const o = holder as Record<string, Record<string, unknown>> | undefined;
+      const d = o?.[key];
+      if (d && typeof d.value === 'string') d.value = link(d.value);
+    };
+    for (const doc of pack.documents) {
+      const sys = doc.data.system as Record<string, unknown> | undefined;
+      at(sys, 'description');
+      at(sys?.details, 'biography');
+      for (const item of (doc.data.items as Obj[] | undefined) ?? [])
+        at(item.system, 'description');
+    }
+  }
+}

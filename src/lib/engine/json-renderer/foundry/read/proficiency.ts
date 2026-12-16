@@ -23,7 +23,9 @@
  * REUSE NOTES
  *   - Pure. Several alternatives ("an artisan's tool or a musical instrument")
  *     become one choice from both pools when each is a single choice of the
- *     same count; otherwise the first is read and the rest are noted.
+ *     same count, and one choice of a name when each is a single name
+ *     ("Draconic or Elvish"); otherwise the first is read and the rest are
+ *     noted.
  */
 import { untag } from './text.ts';
 
@@ -130,6 +132,12 @@ function alternatives(
     return {
       fixed: [],
       choose: [{ count, from: read.flatMap((r) => r.choose[0].from) }],
+    };
+  // "Draconic or Elvish" (one name in each alternative): a choice of one.
+  if (read.every((r) => r.fixed.length === 1 && !r.choose.length))
+    return {
+      fixed: [],
+      choose: [{ count: 1, from: [...new Set(read.map((r) => r.fixed[0]))] }],
     };
   notes.push(`${kind}: only the first of ${read.length} alternatives was read`);
   return read[0];

@@ -34,7 +34,8 @@ export interface FoundryWorldInfo {
   /** Status id → its icon, so a condition effect shows the world's own icon. */
   statusIcons?: Record<string, string>;
   /** The items in the world's Item compendia, for links to them: the spells
-   * a creature casts, the gear it carries. */
+   * a creature casts, the gear it carries. Actors (type "npc"), when the
+   * bridge reports them, let a journal link a creature the file lacks. */
   compendium?: CompendiumEntry[];
 }
 
@@ -63,12 +64,75 @@ export interface FoundryExportContext {
   /** An item's or base item's record by name and source, for a creature's
    * gear when copying (`exportForFoundry` sets it like `findSpell`). */
   findItem?: (name: string, source: string) => Entity | undefined;
+  /** A creature's legendary group by name and source (`exportForFoundry`
+   * sets it from the file and the files loaded with it). */
+  findLegendaryGroup?: (name: string, source: string) => Entity | undefined;
   /** Whether the exported file (or a file loaded with it) has this record,
    * so a link to it points at the export's own compendium
    * (`exportForFoundry` sets it). */
   hasRecord?: (prop: string, name: string, source: string) => boolean;
+  /** The exported file's records of a prop, `_copy` applied (a copy keeps
+   * `_isCopy`); `exportForFoundry` sets it. */
+  records?: (prop: string) => Entity[];
   /** Art for a document, when the caller has some; dnd5e's default otherwise. */
   img?: { spell?: (r: SpellReading) => string | undefined };
+  /** The dnd5e item type the record's side data asks for (`type`, the
+   * import tool's field: "consumable"), which the item writer writes it
+   * as. `exportForFoundry` sets it for each record. */
+  sideDataType?: string;
+  /** Whether the record's side data gives it activities, so the item
+   * writer adds no "Use" of its own beside them. Set with `sideDataType`. */
+  sideDataActivities?: boolean;
+}
+
+/**
+ * Which source record a document was written from, keyed as the file's
+ * side data names records (`read/side-data.ts` `matchKeys`): name and
+ * source, plus the class, subclass and level for a class or subclass
+ * feature, the species for a species trait, the background for a
+ * background's feature. Serialisable, and the same on every export of the
+ * same record, so the manager's intake keeps its state and side data by it.
+ */
+export interface RecordKey {
+  /** The record's array: "spell", "classFeature", "raceFeature"… */
+  prop: string;
+  name: string;
+  source: string;
+  className?: string;
+  classSource?: string;
+  level?: number;
+  subclassShortName?: string;
+  subclassSource?: string;
+  raceName?: string;
+  raceSource?: string;
+  backgroundName?: string;
+  backgroundSource?: string;
+}
+
+/** The kinds of gap (`gaps.ts` `GAP_KINDS` says which are the model's work). */
+export type GapKind =
+  | 'prose-activity'
+  | 'category'
+  | 'uses'
+  | 'duration'
+  | 'condition'
+  | 'advancement-prose'
+  | 'scaling'
+  | 'damage-unread'
+  | 'activity-mismatch'
+  | 'hp-formula'
+  | 'world'
+  | 'dnd5e-limit'
+  | 'side-data'
+  | 'exporter';
+
+/** Something a document's record says that the document doesn't carry. */
+export interface ExportGap {
+  kind: GapKind;
+  /** What's missing, in words ("Bite: no activity, …" on a creature). */
+  text: string;
+  /** The sentence of the description that says it. */
+  quote?: string;
 }
 
 /** One document, ready for the bridge to write. */
@@ -78,6 +142,46 @@ export interface ExportedDocument {
   data: Record<string, unknown> & { _id: string };
   /** What the exporter couldn't carry over, for the report. */
   notes: string[];
+  /**
+   * The record it was written from, for the file's side data
+   * (`dnd5e/side-data.ts`): its kind ("spell", "classFeature",
+   * "raceFeature"…) and the record, or the keys that name it. `also`: other
+   * names it goes by (a subrace's trait under its base race).
+   * `exportForFoundry` removes it once the side data is merged.
+   */
+  origin?: { prop: string; record: Entity; also?: Entity[] };
+  /** The record it was written from (`exportForFoundry` sets it from
+   * `origin`); missing on documents that aren't one record's (a book's
+   * chapter, a table group). */
+  record?: RecordKey;
+  /** What its record says that it doesn't carry, structured for the
+   * intake's gate (`gaps.ts`); `exportForFoundry` sets it on every
+   * document, its notes among them. */
+  gaps?: ExportGap[];
+  /**
+   * Its folder inside the compendium, outermost first ("Wizard", "Class
+   * Features"). A writer may set it (a book when the file has several);
+   * otherwise `folders.ts` sets it from the compendium's layout, and
+   * `data.folder` to the folder's id.
+   */
+  folder?: string[];
+}
+
+/** A Folder document inside a compendium (`folders.ts`), made by the bridge
+ * before the documents in it. */
+export interface PackFolder {
+  /** Stable: the file's source, the compendium's key and the path. */
+  _id: string;
+  name: string;
+  /** The compendium's document type: a folder holds only that. */
+  type: 'Item' | 'Actor' | 'JournalEntry' | 'RollTable';
+  /** The parent folder's id, or null at the compendium's top level. */
+  folder: string | null;
+  /** "a": its contents by name. */
+  sorting: 'a' | 'm';
+  /** Its place among its siblings. */
+  sort: number;
+  color: string | null;
 }
 
 /** One compendium's worth of documents. */
@@ -88,6 +192,8 @@ export interface ExportedPack {
   label: string;
   documentName: 'Item' | 'Actor' | 'JournalEntry' | 'RollTable';
   documents: ExportedDocument[];
+  /** The folders its documents sit in, parents first (`folders.ts`). */
+  folders?: PackFolder[];
 }
 
 export interface FoundryExport {

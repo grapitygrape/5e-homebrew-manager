@@ -1,0 +1,261 @@
+/**
+ * engine/intake/prompt.ts — one call's prompt (docs/intake/PROMPTS.md
+ * section 7): rules, shapes, enums, the kind's guide, examples, CONTEXT,
+ * RECORDS, in that order. Everything before CONTEXT is fixed for a kind and
+ * a dnd5e version, so a provider's prompt cache keeps it.
+ *
+ * REUSE NOTES
+ *   - Pure. The reference data (`IntakeReference`, from
+ *     json-renderer/foundry/intake) is passed in, never fetched.
+ *   - `callFileText` is the file an agent reads (the skill), `pastePrompt`
+ *     the text a creator copies into a chat; both carry the same prompt.
+ */
+import { isObj, type Obj } from '../../util.ts';
+import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
+import type { IntakeFamily, IntakeRecord } from './families.ts';
+import { MODEL_GAP_KINDS, type GateReason } from './gate.ts';
+import { readingOf, type ExportReading, type RecordDoc } from './reading.ts';
+import { EXAMPLE_KIND, kindGuide, RULES, SHAPES } from './templates.ts';
+
+/** Rough tokens: JSON-heavy text runs ~3.3 characters a token, prose ~4. */
+export function estimateTokens(s: string): number {
+  const marks = (s.match(/[{}[\]":,]/g) ?? []).length;
+  return Math.round(s.length / (marks > s.length * 0.08 ? 3.3 : 4));
+}
+
+const fill = (s: string, refs: IntakeReference) =>
+  s
+    .replaceAll('{{DND5E_VERSION}}', refs.dnd5e)
+    .replaceAll('{{FOUNDRY_VERSION}}', refs.foundry);
+
+/** The ENUMS and KEYS block, from the reference data. */
+export function enumBlock(refs: IntakeReference): string {
+  const e = refs.enums;
+  const statuses = e.statuses.filter((s) =>
+    ['coverHalf', 'coverThreeQuarters', 'dodging', 'ethereal', 'hiding', 'marked', 'flying', 'sleeping'].includes(s),
+  );
+  return [
+    'ENUMS',
+    `ability: ${e.abilities.slice(0, 6).join(' ')}`,
+    `skill: ${e.skills.join(' ')}; tool: ${e.toolTypes.join(' ')} (or a tool's own key)`,
+    `activation: ${e.activation.join(' ')}`,
+    `consumption: ${e.consumption.join(' ')}`,
+    `recovery: ${e.recovery.join(' ')} recharge (formula = lowest roll, "5")`,
+    `damage: ${e.damage.join(' ')}; healing: ${e.healing.join(' ')}`,
+    `status: ${[...e.conditions, ...statuses].join(' ')}`,
+    `target: ${e.targets.join(' ')}; area: ${e.areas.join(' ')}`,
+    `item subtype: consumable ${e.consumableTypes.join(' ')}; loot ${e.lootTypes.join(' ')}; equipment ${[...e.armor, ...e.miscEquipment].join(' ')}; weapon ${e.weaponTypes.join(' ')}`,
+    `property: ${e.properties.join(' ')}`,
+    `weapon mastery: ${e.masteries.join(' ')}`,
+    `creature type: ${e.creatureTypes.join(' ')}; size: ${e.sizes.join(' ')}`,
+    `KEYS (an effect change on the actor; <abl> ability, <skl> skill, <move> ${e.movement.filter((m) => m !== 'jump').join('|')}, <sense> ${e.senses.join('|')}, <atk> mwak|rwak|msak|rsak): ${refs.keys.join(' ')}`,
+    '  roll.mode keys take 1 (advantage) or -1 (disadvantage) with mode "add"; traits.dr/di/dv.value take a damage type, traits.ci.value a status, with mode "add".',
+  ].join('\n');
+}
+
+/** The part of a prompt that is the same for every call of a kind. */
+export function fixedParts(kind: string, refs: IntakeReference): Record<string, string> {
+  const examples = refs.examples[EXAMPLE_KIND[kind] ?? 'feature'] ?? [];
+  return {
+    rules: fill(RULES, refs),
+    shapes: fill(SHAPES, refs),
+    enums: enumBlock(refs),
+    kind: fill(kindGuide(kind), refs),
+    examples: `EXAMPLES (dnd5e's own 2024 documents, defaults left out)\n${examples
+      .map((x) => JSON.stringify(x))
+      .join('\n')}`,
+  };
+}
+
+// ---- CONTEXT -----------------------------------------------------------------
+
+/** The `@scale.<owner>.<id>` names a class or subclass document defines. */
+export function scaleNames(doc: RecordDoc | undefined): string[] {
+  return scaleValues(doc).map((s) => s.split(' ')[0]);
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const mod = (n: unknown) => {
+  const m = Math.floor((Number(n) - 10) / 2);
+  return Number.isFinite(m) ? (m >= 0 ? `+${m}` : String(m)) : '?';
+};
+
+/** `@scale.<owner>.<id>` for each ScaleValue on a class or subclass document. */
+function scaleValues(doc: RecordDoc | undefined): string[] {
+  const s = doc && isObj(doc.data.system) ? doc.data.system : undefined;
+  if (!s) return [];
+  const owner = str(s.identifier);
+  const adv = isObj(s.advancement) ? Object.values(s.advancement) : [];
+  return adv
+    .filter((a): a is Obj => isObj(a) && a.type === 'ScaleValue')
+    .map((a) => {
+      const c = isObj(a.configuration) ? a.configuration : {};
+      const scale = isObj(c.scale)
+        ? Object.entries(c.scale)
+            .map(([lvl, v]) => {
+              const x = isObj(v) ? (v.value ?? (v.number ? `${String(v.number)}d${String(v.faces)}` : '')) : v;
+              return `${lvl}:${String(x)}`;
+            })
+            .join(' ')
+        : '';
+      return `@scale.${owner}.${str(c.identifier)} (${str(c.type)}${scale ? `; ${scale}` : ''})`;
+    });
+}
+
+/** The CONTEXT block for a call's families. */
+export function familyContext(
+  family: IntakeFamily,
+  brew: Obj,
+  reading: ExportReading,
+): string {
+  const lines: string[] = [];
+  const parent = family.records.find((r) => r.parent);
+  const parentDoc = parent ? reading.byRecord.get(parent.id) : undefined;
+  if (family.id.startsWith('class:') || family.id.startsWith('subclass:')) {
+    const m = family.meta;
+    const cls = (Array.isArray(brew.class) ? brew.class : []).find(
+      (c): c is Obj => isObj(c) && str(c.name) === m.className && str(c.source) === m.classSource,
+    );
+    const classDoc = [...reading.byRecord.values()].find(
+      (d) => d.data.type === 'class' && isObj(d.data.system) && cls && d.data.name === cls.name,
+    );
+    const classId = classDoc && isObj(classDoc.data.system) ? str(classDoc.data.system.identifier) : '';
+    lines.push(
+      `class: ${m.className ?? '?'} (identifier "${classId || (m.className ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}"${cls ? `, spellcasting ability ${str(cls.spellcastingAbility) || 'none'}` : ', a class from another book'})`,
+    );
+    const classScales = scaleValues(classDoc);
+    if (classScales.length) lines.push(`class scale values: ${classScales.join('; ')}`);
+    if (family.id.startsWith('subclass:')) {
+      const sid = parentDoc && isObj(parentDoc.data.system) ? str(parentDoc.data.system.identifier) : '';
+      lines.push(`subclass: ${parent?.key.name ?? '?'} (identifier "${sid}")`);
+      const subScales = scaleValues(parentDoc);
+      if (subScales.length) lines.push(`subclass scale values: ${subScales.join('; ')}`);
+    }
+    const feats = family.records
+      .filter((r) => !r.parent)
+      .map((r) => `${r.key.name} (level ${String(r.key.level ?? '?')})`);
+    lines.push(`its features: ${feats.join('; ')}`);
+  } else if (family.kind === 'species') {
+    const traits = family.records.filter((r) => !r.parent).map((r) => r.key.name);
+    lines.push(`species: ${family.meta.raceName ?? '?'}; traits and lineages (each its own item): ${traits.join(', ')}`);
+    if (parentDoc) {
+      const r = readingOf(parentDoc, reading.names);
+      if (Array.isArray(r.advancement)) lines.push(`its advancement: ${(r.advancement as string[]).join(' | ')}`);
+    }
+  } else if (family.kind === 'creature') {
+    const t = parent?.text ?? {};
+    const abl = ['str', 'dex', 'con', 'int', 'wis', 'cha'].map((a) => `${a} ${mod(t[a])}`).join(', ');
+    const cr = isObj(t.cr) ? str(t.cr.cr) : str(t.cr);
+    lines.push(`creature: ${family.meta.monsterName} (CR ${cr || '?'}; ${abl})`);
+    const stat: Obj = {};
+    for (const k of ['size', 'type', 'ac', 'hp', 'speed', 'save', 'skill', 'senses', 'immune', 'resist', 'conditionImmune', 'spellcasting'])
+      if (t[k] !== undefined) stat[k] = t[k];
+    lines.push(`statblock: ${JSON.stringify(stat)}`);
+    lines.push(`its traits and actions: ${family.records.filter((r) => !r.parent).map((r) => `${r.key.name} (${r.key.prop})`).join('; ')}`);
+  } else if (family.kind === 'item') {
+    const conds = (Array.isArray(brew.condition) ? brew.condition : []).filter(isObj).map((c) => str(c.name));
+    if (conds.length)
+      lines.push(`The file defines its own conditions (not dnd5e statuses; an effect may carry the name, without a status): ${conds.join(', ')}`);
+  }
+  return lines.length ? `CONTEXT\n${lines.join('\n')}` : '';
+}
+
+// ---- RECORDS -----------------------------------------------------------------
+
+const REASON_WORDS: Record<GateReason, string> = {
+  gap: 'the converter reports a gap',
+  'no-activity': 'no real activity, but the text has mechanics',
+  'side-data': "it has the creator's side data",
+  redo: 'the creator asked again',
+  all: 'the creator asked to check everything',
+  parent: 'its traits are asked about; propose native fields here only',
+};
+
+export interface PromptRecord {
+  record: IntakeRecord;
+  reasons: GateReason[];
+  /** The creator's existing side data for it, combined, when it has some. */
+  side?: Obj;
+  redo?: string;
+}
+
+/** One record's part of the prompt. */
+export function recordBundle(
+  n: number,
+  p: PromptRecord,
+  reading: ExportReading,
+): string {
+  const doc = reading.byRecord.get(p.record.id);
+  const lines = [
+    `RECORD ${n}`,
+    `key: ${JSON.stringify(p.record.key)}`,
+    `picked because: ${p.reasons.map((r) => REASON_WORDS[r]).join('; ')}`,
+    `text: ${JSON.stringify(p.record.text)}`,
+    doc
+      ? `converter's reading: ${JSON.stringify(readingOf(doc, reading.names))}`
+      : "converter's reading: none (the converter wrote no document of its own for this record)",
+  ];
+  if (doc?.notes.length) lines.push(`converter's notes: ${JSON.stringify(doc.notes)}`);
+  const gaps = doc?.gaps?.filter((g) => MODEL_GAP_KINDS.has(g.kind)) ?? [];
+  if (gaps.length)
+    lines.push(`converter's gaps: ${JSON.stringify(gaps.map((g) => `${g.kind}: ${g.text}`))}`);
+  if (p.side)
+    lines.push(
+      `creator's existing side data (the import tool's; it replaces the converter's activities): ${JSON.stringify(p.side)}`,
+      '  Say in "why" whether it should stay, and set "sideData": "keep" or "remove" on this record.',
+    );
+  if (p.redo) lines.push(`the creator's note for this record: ${p.redo}`);
+  return lines.join('\n');
+}
+
+export interface BuiltPrompt {
+  text: string;
+  /** Estimated tokens per part, and per record. */
+  sizes: Record<string, number | number[]>;
+}
+
+/** A whole call's prompt. */
+export function buildPrompt(
+  kind: string,
+  context: string,
+  records: PromptRecord[],
+  reading: ExportReading,
+  refs: IntakeReference,
+): BuiltPrompt {
+  const parts = fixedParts(kind, refs);
+  const bundles = records.map((r, i) => recordBundle(i + 1, r, reading));
+  const all: Record<string, string> = {
+    ...parts,
+    ...(context ? { context } : {}),
+    records: `RECORDS\n\n${bundles.join('\n\n')}`,
+  };
+  const text = Object.values(all).join('\n\n');
+  const sizes: Record<string, number | number[]> = {};
+  for (const [k, v] of Object.entries(all)) sizes[k] = estimateTokens(v);
+  sizes.perRecord = bundles.map(estimateTokens);
+  sizes.total = estimateTokens(text);
+  return { text, sizes };
+}
+
+/** What an agent's call file says around the prompt. */
+export function callFileText(
+  call: { id: string; label: string; records: { id: string }[] },
+  prompt: string,
+  replyPath: string,
+): string {
+  return [
+    `<!-- intake call ${call.id}: ${call.label}; ${call.records.length} record(s). -->`,
+    `<!-- Write the reply (the fenced JSON object below asks for) to: ${replyPath} -->`,
+    '',
+    prompt,
+    '',
+  ].join('\n');
+}
+
+/**
+ * One call as a single block of text to paste into a chat (the copy-paste
+ * transport). The reply pasted back goes through `ingestPastedReply`.
+ */
+export function pastePrompt(call: { id: string; label: string }, prompt: string): string {
+  return `${prompt}\n\n(Call ${call.id}: ${call.label}. Answer with the JSON fence only.)\n`;
+}

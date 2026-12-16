@@ -18,7 +18,8 @@
  *
  * REUSE NOTES
  *   - Pure. A file with several books in one compendium names each
- *     chapter "Book: Chapter", since a compendium has no book folders yet.
+ *     chapter "Book: Chapter" and puts each book's chapters in a folder
+ *     named after the book (`folders.ts` makes it).
  */
 import { BOOK_PROPS } from '../../adventurebook/resolve.ts';
 import type { ExportFiles } from './index.ts';
@@ -123,6 +124,7 @@ export function bookDocuments(
     const next = plan.chapters[i + 1];
     return {
       name,
+      ...(opts.prefix && { folder: [plan.name] }),
       data: {
         _id: c.id,
         name,
@@ -159,9 +161,9 @@ export const booksToFoundry =
   (
     brew: Record<string, unknown>,
     ctx: FoundryExportContext,
-    _files: ExportFiles,
+    files: ExportFiles,
   ): { documents: ExportedDocument[]; failed: FoundryExport['failed'] } => {
-    const links = fileLinks(brew, ctx);
+    const links = fileLinks(brew, ctx, files);
     const plans = filePlans(brew).filter((p) => p.prop === prop);
     const failed: FoundryExport['failed'] = [];
     // A text no index entry names isn't a book the site would show.

@@ -8,8 +8,12 @@
  *   effect that transfers to the actor: "+1 to AC and saving throws",
  *   "your Strength is 19", "resistance to fire", "a flying speed of 60
  *   feet". This maps an item's bonuses (`read/item-bonuses.ts`) to the
- *   changes such an effect holds, with the keys and change types dnd5e's
- *   own compendium uses.
+ *   changes such an effect holds, with dnd5e 6's keys
+ *   (`system.rolls.attack.msak.bonus`, `system.attributes.movement.speeds.fly`)
+ *   and the change types dnd5e's own compendium uses. Its compendium still
+ *   stores the pre-6 keys (`system.bonuses.msak.attack`), which dnd5e
+ *   renames only while applying them (`SHIM_FIELDS`, `side-data.ts`
+ *   `shimKey`), so a sheet or another reader would show the old key.
  *
  * REUSE NOTES
  *   - Pure. `itemEffect` wraps the changes in an effect document in
@@ -17,6 +21,8 @@
  *     with a `type` and a `phase`, as the reference compendia store them.
  *   - `type` is the change's kind: add, upgrade (raise to at least),
  *     override, multiply.
+ *   - Condition immunities use dnd5e's keys (`conditionKey`: 5etools'
+ *     "disease" is `diseased`); one dnd5e lacks is noted, not written.
  */
 import type { ItemBonuses, SpeedMode } from '../read/item-bonuses.ts';
 import type { EffectData } from './activities.ts';
@@ -29,21 +35,67 @@ export interface EffectChange {
 }
 
 const SPEEDS: SpeedMode[] = ['walk', 'burrow', 'climb', 'fly', 'swim'];
+
+/** dnd5e's condition keys (CONFIG.DND5E.conditionTypes). */
+const CONDITION_KEYS = new Set([
+  'bleeding',
+  'blinded',
+  'burning',
+  'charmed',
+  'cursed',
+  'dehydration',
+  'deafened',
+  'diseased',
+  'exhaustion',
+  'falling',
+  'frightened',
+  'grappled',
+  'incapacitated',
+  'invisible',
+  'malnutrition',
+  'paralyzed',
+  'petrified',
+  'poisoned',
+  'prone',
+  'restrained',
+  'silenced',
+  'stunned',
+  'suffocation',
+  'surprised',
+  'transformed',
+  'unconscious',
+]);
+
+/** 5etools' names where dnd5e's key differs. */
+const CONDITION_ALIAS: Record<string, string> = { disease: 'diseased' };
+
+/**
+ * A condition's dnd5e key ("disease" is `diseased`), or '' when dnd5e has
+ * none.
+ */
+export function conditionKey(name: string): string {
+  const n = name.toLowerCase().trim();
+  const key = CONDITION_ALIAS[n] ?? n;
+  return CONDITION_KEYS.has(key) ? key : '';
+}
 const signed = (n: number) => (n < 0 ? String(n) : `+${n}`);
 
 /** The changes an effect on the item makes to whoever carries it. */
-export function itemEffectChanges(b: ItemBonuses): EffectChange[] {
+export function itemEffectChanges(
+  b: ItemBonuses,
+  notes: string[] = [],
+): EffectChange[] {
   const out: EffectChange[] = [];
   const add = (key: string, value: string, type: EffectChange['type']) =>
     out.push({ key, value, type });
   if (b.ac != null) add('system.attributes.ac.bonus', signed(b.ac), 'add');
   if (b.save != null)
-    add('system.bonuses.abilities.save', signed(b.save), 'add');
+    add('system.rolls.ability.save.bonus', signed(b.save), 'add');
   if (b.check != null)
-    add('system.bonuses.abilities.check', signed(b.check), 'add');
+    add('system.rolls.ability.check.bonus', signed(b.check), 'add');
   if (b.spellAttack != null)
     for (const k of ['msak', 'rsak'])
-      add(`system.bonuses.${k}.attack`, signed(b.spellAttack), 'add');
+      add(`system.rolls.attack.${k}.bonus`, signed(b.spellAttack), 'add');
   if (b.spellDc != null)
     add('system.bonuses.spell.dc', signed(b.spellDc), 'add');
   for (const [a, v] of Object.entries(b.abilitySet))
@@ -54,10 +106,14 @@ export function itemEffectChanges(b: ItemBonuses): EffectChange[] {
     [b.resist, 'dr'],
     [b.immune, 'di'],
     [b.vulnerable, 'dv'],
-    [b.conditionImmune, 'ci'],
   ] as const)
     for (const v of list) add(`system.traits.${key}.value`, v, 'add');
-  const speed = (m: string) => `system.attributes.movement.${m}`;
+  for (const v of b.conditionImmune) {
+    const k = conditionKey(v);
+    if (k) add('system.traits.ci.value', k, 'add');
+    else notes.push(`condition immunity "${v}" has no dnd5e key`);
+  }
+  const speed = (m: string) => `system.attributes.movement.speeds.${m}`;
   for (const [m, v] of Object.entries(b.speedSet))
     add(speed(m), String(v), 'upgrade');
   for (const [m, v] of Object.entries(b.speedEqual))

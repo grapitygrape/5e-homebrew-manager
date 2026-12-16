@@ -1,0 +1,490 @@
+/**
+ * engine/intake/families.ts — a brew's records, grouped the way the intake
+ * pass asks a model about them (docs/intake/PROMPTS.md section 4).
+ *
+ * INTENT
+ *   A **family** is what one call can see at once: a class with its
+ *   features, one subclass with its features, a species with its traits and
+ *   lineages, one creature with its traits and actions, one background with
+ *   its feature. Spells, items, feats and optional features are families of
+ *   one record each that the planner batches (`batchable`).
+ *
+ *   Each **record** is named as the exporter matches side data to it
+ *   (`IntakeRecordKey`, `recordKeyId`), carries the side-data array it would
+ *   be written to, its hash (`recordHash` of the record as the creator wrote
+ *   it, so a `_copy` hashes as written), and the text the prompt shows (the
+ *   resolved record, so a copy shows what it copies).
+ *
+ * REUSE NOTES
+ *   - Pure. The caller resolves the file (`resolveFile`, with its site files)
+ *     and passes the resolved records in; nothing here reads files.
+ *   - The class and subclass records themselves are context, not records the
+ *     gate sends (their advancements are the exporter's work), except a class
+ *     whose multiclassing is only prose (ADVANCEMENT-CLASSES.md section 3).
+ */
+import { isObj, type Obj } from '../../util.ts';
+import {
+  recordHash,
+  recordKeyId,
+  valueHash,
+  type IntakeRecordKey,
+} from './state.ts';
+
+/** Which prompt template a family uses. */
+export type IntakeKind =
+  | 'spell'
+  | 'item'
+  | 'creature'
+  | 'feature'
+  | 'species'
+  | 'background'
+  | 'feat';
+
+export interface IntakeRecord {
+  id: string;
+  key: IntakeRecordKey;
+  hash: string;
+  /** The side-data array an accepted change is written to. */
+  sideKey: string;
+  /** What the prompt shows as the record's text (trimmed, resolved). */
+  text: Obj;
+  /** The family's own record (a class, a subclass, a species, a creature):
+   * sent as context, and as a record only when the gate says so. */
+  parent?: boolean;
+  /** The record's own Foundry fields (`foundrySystem`…), as written. */
+  inline?: Obj;
+}
+
+export interface IntakeFamily {
+  id: string;
+  kind: IntakeKind;
+  /** "Apothecary (class)", "Spells". */
+  label: string;
+  records: IntakeRecord[];
+  /** Independent records the planner may put in one call with others of the kind. */
+  batchable: boolean;
+  /** What the prompt's CONTEXT is built from. */
+  meta: {
+    className?: string;
+    classSource?: string;
+    subclassShortName?: string;
+    subclassSource?: string;
+    raceName?: string;
+    monsterName?: string;
+    monsterSource?: string;
+  };
+}
+
+/** Side-data arrays by record prop (the exporter's `SIDE_KEYS`, first array). */
+export const SIDE_ARRAY: Readonly<Record<string, string>> = {
+  spell: 'foundrySpell',
+  item: 'foundryItem',
+  baseitem: 'foundryBaseitem',
+  magicvariant: 'foundryMagicvariant',
+  monster: 'foundryMonster',
+  trait: 'foundryMonsterTrait',
+  action: 'foundryMonsterAction',
+  bonus: 'foundryMonsterBonus',
+  reaction: 'foundryMonsterReaction',
+  legendary: 'foundryMonsterLegendary',
+  mythic: 'foundryMonsterMythic',
+  class: 'foundryClass',
+  subclass: 'foundrySubclass',
+  classFeature: 'foundryClassFeature',
+  subclassFeature: 'foundrySubclassFeature',
+  feat: 'foundryFeat',
+  optionalfeature: 'foundryOptionalfeature',
+  race: 'foundryRace',
+  raceFeature: 'foundryRaceFeature',
+  background: 'foundryBackground',
+  backgroundFeature: 'foundryBackgroundFeature',
+};
+
+/** A creature's lists whose entries become items on its actor. */
+export const CREATURE_PARTS = [
+  'trait',
+  'action',
+  'bonus',
+  'reaction',
+  'legendary',
+  'mythic',
+] as const;
+
+/** Keys that are noise in a prompt: page numbers, reprint links, class
+ * lists, fluff flags, the record's own Foundry fields (shown apart). */
+const NOISE = new Set([
+  'page',
+  'otherSources',
+  'additionalSources',
+  'reprintedAs',
+  'srd',
+  'srd52',
+  'basicRules',
+  'basicRules2024',
+  'hasFluff',
+  'hasFluffImages',
+  'fluff',
+  'classes',
+  'subschools',
+  'tokenHref',
+  'tokenCustom',
+  'tokenCredit',
+  'soundClip',
+  'altArt',
+  'isNpc',
+  'familiar',
+  'languageTags',
+  'senseTags',
+  'traitTags',
+  'actionTags',
+  'damageTags',
+  'damageTagsSpell',
+  'miscTags',
+  'spellcastingTags',
+  'conditionInflictSpell',
+  'savingThrowForcedSpell',
+  'attachedItems',
+  '_versions',
+  '_copy',
+  '_isInherited',
+  '__prop',
+]);
+
+/** A record as the prompt shows it: the noise and its Foundry fields left out. */
+export function promptText(rec: Obj): Obj {
+  const out: Obj = {};
+  for (const [k, v] of Object.entries(rec))
+    if (!NOISE.has(k) && !k.startsWith('foundry') && k !== '_foundryMerge')
+      out[k] = v;
+  return out;
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const lower = (v: unknown) => String(v ?? '').toLowerCase();
+const list = (brew: Obj, prop: string): Obj[] =>
+  Array.isArray(brew[prop]) ? (brew[prop] as unknown[]).filter(isObj) : [];
+
+/** The resolved records, by prop: what `resolveFile(brew).records(prop)` gives. */
+export type ResolvedRecords = (prop: string) => Obj[];
+
+function makeRecord(
+  key: IntakeRecordKey,
+  raw: Obj,
+  shown: Obj,
+  extra: Partial<IntakeRecord> = {},
+): IntakeRecord {
+  const inline: Obj = {};
+  for (const [k, v] of Object.entries(raw))
+    if (k.startsWith('foundry') || k === '_foundryMerge') inline[k] = v;
+  return {
+    id: recordKeyId(key),
+    key,
+    hash: recordHash(raw),
+    sideKey: SIDE_ARRAY[key.prop] ?? '',
+    text: promptText(shown),
+    ...(Object.keys(inline).length ? { inline } : {}),
+    ...extra,
+  };
+}
+
+/** The resolved copy of a brew record (same name and source), else itself. */
+function resolvedOf(resolved: ResolvedRecords | undefined, prop: string, rec: Obj): Obj {
+  if (!resolved) return rec;
+  return (
+    resolved(prop).find(
+      (r) => lower(r.name) === lower(rec.name) && lower(r.source) === lower(rec.source),
+    ) ?? rec
+  );
+}
+
+/** One record per family, for the kinds the planner batches. */
+function single(
+  brew: Obj,
+  props: string[],
+  kind: IntakeKind,
+  label: string,
+  resolved?: ResolvedRecords,
+): IntakeFamily[] {
+  const out: IntakeFamily[] = [];
+  for (const prop of props)
+    for (const rec of list(brew, prop)) {
+      const key: IntakeRecordKey = { prop, name: str(rec.name), source: str(rec.source) };
+      if (!key.name) continue;
+      const r = makeRecord(key, rec, resolvedOf(resolved, prop, rec));
+      out.push({
+        id: `${kind}:${r.id}`,
+        kind,
+        label: `${key.name} (${label})`,
+        records: [r],
+        batchable: true,
+        meta: {},
+      });
+    }
+  return out;
+}
+
+function classFamilies(brew: Obj): IntakeFamily[] {
+  const out: IntakeFamily[] = [];
+  const features = list(brew, 'classFeature');
+  for (const cls of list(brew, 'class')) {
+    const name = str(cls.name);
+    const source = str(cls.source);
+    const records: IntakeRecord[] = [
+      makeRecord({ prop: 'class', name, source }, cls, cls, { parent: true }),
+    ];
+    for (const f of features) {
+      if (lower(f.className) !== lower(name) || lower(f.classSource) !== lower(source)) continue;
+      records.push(
+        makeRecord(
+          {
+            prop: 'classFeature',
+            name: str(f.name),
+            source: str(f.source),
+            className: name,
+            classSource: source,
+            level: Number(f.level),
+          },
+          f,
+          f,
+        ),
+      );
+    }
+    out.push({
+      id: `class:${lower(name)}|${lower(source)}`,
+      kind: 'feature',
+      label: `${name} (class)`,
+      records,
+      batchable: false,
+      meta: { className: name, classSource: source },
+    });
+  }
+  // Features of a class the file doesn't have (a subclass for a site class
+  // re-listing class features) stay out: the class is the site's.
+  const subFeatures = list(brew, 'subclassFeature');
+  for (const sc of list(brew, 'subclass')) {
+    const meta = {
+      className: str(sc.className),
+      classSource: str(sc.classSource),
+      subclassShortName: str(sc.shortName),
+      subclassSource: str(sc.source),
+    };
+    const records: IntakeRecord[] = [
+      makeRecord(
+        {
+          prop: 'subclass',
+          name: str(sc.name),
+          source: meta.subclassSource,
+          className: meta.className,
+          classSource: meta.classSource,
+        },
+        sc,
+        { ...sc, subclassFeatures: undefined },
+        { parent: true },
+      ),
+    ];
+    for (const f of subFeatures) {
+      if (
+        lower(f.className) !== lower(meta.className) ||
+        lower(f.classSource) !== lower(meta.classSource) ||
+        lower(f.subclassShortName) !== lower(meta.subclassShortName) ||
+        lower(f.subclassSource) !== lower(meta.subclassSource)
+      )
+        continue;
+      records.push(
+        makeRecord(
+          {
+            prop: 'subclassFeature',
+            name: str(f.name),
+            source: str(f.source),
+            className: meta.className,
+            classSource: meta.classSource,
+            subclassShortName: meta.subclassShortName,
+            subclassSource: meta.subclassSource,
+            level: Number(f.level),
+          },
+          f,
+          f,
+        ),
+      );
+    }
+    out.push({
+      id: `subclass:${lower(meta.className)}|${lower(meta.subclassShortName)}|${lower(meta.subclassSource)}`,
+      kind: 'feature',
+      label: `${str(sc.name)} (${meta.className} subclass)`,
+      records,
+      batchable: false,
+      meta,
+    });
+  }
+  return out;
+}
+
+/** A species' named trait entries, and its lineages (`_versions`). */
+function speciesFamilies(brew: Obj): IntakeFamily[] {
+  const out: IntakeFamily[] = [];
+  for (const race of list(brew, 'race')) {
+    const name = str(race.name);
+    const source = str(race.source);
+    const trait = (n: string): IntakeRecordKey => ({
+      prop: 'raceFeature',
+      name: n,
+      source,
+      raceName: name,
+      raceSource: source,
+    });
+    const shown: Obj = {
+      ...race,
+      entries: (Array.isArray(race.entries) ? race.entries : []).map((e) =>
+        isObj(e) && e.name ? `(trait: ${str(e.name)}, below)` : e,
+      ),
+    };
+    const records: IntakeRecord[] = [
+      makeRecord({ prop: 'race', name, source }, race, shown, { parent: true }),
+    ];
+    for (const e of Array.isArray(race.entries) ? race.entries : [])
+      if (isObj(e) && typeof e.name === 'string' && e.name)
+        records.push(makeRecord(trait(e.name), e, e));
+    for (const v of Array.isArray(race._versions) ? race._versions : []) {
+      if (!isObj(v) || typeof v.name !== 'string') continue;
+      // "Elf; Drow Lineage" → the lineage document is named "Drow".
+      const lineage = v.name.split('; ')[1]?.replace(/\s+Lineage$/i, '') ?? v.name;
+      records.push(makeRecord(trait(lineage), v, { name: lineage, ...promptText(v) }));
+    }
+    out.push({
+      id: `species:${lower(name)}|${lower(source)}`,
+      kind: 'species',
+      label: `${name} (species)`,
+      records,
+      batchable: false,
+      meta: { raceName: name },
+    });
+  }
+  return out;
+}
+
+/** A background, and its "Feature: …" entry as the exporter writes it. */
+function backgroundFamilies(brew: Obj): IntakeFamily[] {
+  const out: IntakeFamily[] = [];
+  for (const bg of list(brew, 'background')) {
+    const name = str(bg.name);
+    const source = str(bg.source);
+    // The background's own record goes along with its feature (gate.ts);
+    // its text holds the feature's, so on its own it would always look bare.
+    const records: IntakeRecord[] = [
+      makeRecord({ prop: 'background', name, source }, bg, bg, { parent: true }),
+    ];
+    const walk = (v: unknown): void => {
+      if (Array.isArray(v)) return v.forEach(walk);
+      if (!isObj(v)) return;
+      if (typeof v.name === 'string' && /^Feature:/i.test(v.name)) {
+        records.push(
+          makeRecord(
+            {
+              // The exporter names the feature without "Feature: ".
+              prop: 'backgroundFeature',
+              name: v.name.replace(/^Feature:\s*/i, ''),
+              source,
+              backgroundName: name,
+              backgroundSource: source,
+            },
+            v,
+            v,
+          ),
+        );
+        return;
+      }
+      walk(v.entries);
+    };
+    walk(bg.entries);
+    out.push({
+      id: `background:${lower(name)}|${lower(source)}`,
+      kind: 'background',
+      label: `${name} (background)`,
+      records,
+      batchable: true,
+      meta: {},
+    });
+  }
+  return out;
+}
+
+/** One family per creature: its traits and actions are the records. */
+function creatureFamilies(brew: Obj, resolved?: ResolvedRecords): IntakeFamily[] {
+  const out: IntakeFamily[] = [];
+  for (const raw of list(brew, 'monster')) {
+    const mon = resolvedOf(resolved, 'monster', raw);
+    const name = str(raw.name);
+    const source = str(raw.source);
+    if (!name) continue;
+    const records: IntakeRecord[] = [
+      makeRecord({ prop: 'monster', name, source }, raw, summaryOf(mon), {
+        parent: true,
+      }),
+    ];
+    for (const part of CREATURE_PARTS)
+      for (const e of Array.isArray(mon[part]) ? (mon[part] as unknown[]) : []) {
+        if (!isObj(e) || typeof e.name !== 'string' || !e.name) continue;
+        const key: IntakeRecordKey = {
+          prop: part,
+          name: e.name,
+          source,
+          monsterName: name,
+          monsterSource: source,
+        };
+        // A copy's parts hash with the creature as written, so an edit to
+        // the copy's `_mod` reads as an edit to every part.
+        const r = makeRecord(key, e, e);
+        if (raw._copy) r.hash = valueHash([r.hash, recordHash(raw)]);
+        records.push(r);
+      }
+    out.push({
+      id: `creature:${lower(name)}|${lower(source)}`,
+      kind: 'creature',
+      label: `${name} (creature)`,
+      records,
+      batchable: false,
+      meta: { monsterName: name, monsterSource: source },
+    });
+  }
+  return out;
+}
+
+/** A creature's statblock without its traits and actions (they're records). */
+function summaryOf(mon: Obj): Obj {
+  const out: Obj = {};
+  for (const [k, v] of Object.entries(mon))
+    if (!(CREATURE_PARTS as readonly string[]).includes(k) && k !== 'fluff') out[k] = v;
+  return out;
+}
+
+/**
+ * Every family in a brew. `resolved` gives the records with `_copy`
+ * applied (`resolveFile(brew, files).records`); without it, records are
+ * shown as written.
+ */
+export function brewFamilies(brew: Obj, resolved?: ResolvedRecords): IntakeFamily[] {
+  return [
+    ...speciesFamilies(brew),
+    ...classFamilies(brew),
+    ...single(brew, ['feat'], 'feat', 'feat', resolved),
+    ...backgroundFamilies(brew),
+    ...single(brew, ['optionalfeature'], 'feat', 'optional feature', resolved),
+    ...single(brew, ['spell'], 'spell', 'spell', resolved),
+    ...single(brew, ['item', 'baseitem', 'magicvariant'], 'item', 'item', resolved),
+    ...creatureFamilies(brew, resolved),
+  ];
+}
+
+/** Every record of every family, by id. */
+export function recordsById(families: IntakeFamily[]): Map<string, IntakeRecord> {
+  const out = new Map<string, IntakeRecord>();
+  for (const f of families) for (const r of f.records) out.set(r.id, r);
+  return out;
+}
+
+/** The family a record belongs to, by record id. */
+export function familyOf(families: IntakeFamily[]): Map<string, IntakeFamily> {
+  const out = new Map<string, IntakeFamily>();
+  for (const f of families) for (const r of f.records) out.set(r.id, f);
+  return out;
+}

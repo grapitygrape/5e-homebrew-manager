@@ -20,7 +20,7 @@ import { toTitleCase } from '../../core/case.ts';
 import { crToNumber, crToPb, CR_UNKNOWN } from '../../core/number.ts';
 import type { Entity } from '../entity.ts';
 import type { Ability } from './spell.ts';
-import { untag } from './text.ts';
+import { strings, untag } from './text.ts';
 
 export const ABILITIES: Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 
@@ -77,9 +77,15 @@ export interface CreatureReading {
   languages: string[];
   /** Telepathy range in feet (or miles, with `units`). */
   telepathy?: { value: number; units: 'ft' | 'mi' };
+  /** Languages it understands but can't speak (also in the notes). */
+  understands: string[];
   /** Anything else its languages line says, as printed. */
   languageNotes: string[];
-  /** What it carries ("gear"): each item's name, source and how many. */
+  /**
+   * What it carries: `gear` (2024), else `attachedItems` (the items its
+   * attacks use, 2014), the armor its Armor Class names and the items a
+   * "Special Equipment" trait tags; each item's name, source and how many.
+   */
   gear: { name: string; source: string; quantity: number }[];
   /** Legendary actions a round (0 for none). */
   legendaryActions: number;
@@ -238,13 +244,34 @@ function readConditionImmune(
 }
 
 const TELEPATHY = /^telepathy\s+(\d+)\s*(ft|feet|mile|miles|mi)\.?(.*)$/i;
+const LANGUAGE = /^[A-Z][\w' ]*(?: \([A-Z][\w, ]*\))?$/;
+/** "understands Common and Elvish (plus one other language) but can't speak (them)". */
+const UNDERSTANDS =
+  /^understands (.+?)(?: plus [^,]+?)?(?: but (?:can't|can’t|cannot|doesn't|does not) speak(?: it| them)?)?$/i;
+/** A language's name alone: "Deep Speech". */
+const NAME = /^[A-Z][\w']*(?: [A-Z][\w']*)?$/;
+/** "Common (can't speak in bear form)": a language with a note. */
+const WITH_NOTE = /^([A-Z][\w' ]*) \(([a-z][^)]*)\)$/;
 
 function readLanguages(list: unknown) {
   const languages: string[] = [];
   const languageNotes: string[] = [];
+  const understands: string[] = [];
   let telepathy: CreatureReading['telepathy'];
+  // One "understands …, …, and … but can't speak" split at its commas
+  // (["understands Celestial", "Common", "and Sylvan but can't speak"]).
+  const parts: string[] = [];
+  let open = false;
   for (const raw of Array.isArray(list) ? list : []) {
-    for (const part of untag(String(raw)).split(';')) {
+    const s = untag(String(raw));
+    if (open) parts[parts.length - 1] += `, ${s}`;
+    else parts.push(s);
+    const last = parts.at(-1)!.split(';').at(-1)!.trim();
+    open = /^understands\b/i.test(last) && !/\bspeak/i.test(last);
+  }
+  if (open) parts.push(...parts.pop()!.split(', '));
+  for (const raw of parts) {
+    for (const part of raw.split(';')) {
       const s = part.trim();
       if (!s) continue;
       const t = TELEPATHY.exec(s);
@@ -254,12 +281,87 @@ function readLanguages(list: unknown) {
           units: /^f/i.test(t[2]) ? 'ft' : 'mi',
         };
         if (t[3].trim()) languageNotes.push(s);
-      } else if (/^[A-Z][\w' ]*(?: \([A-Z][\w, ]*\))?$/.test(s) || s === 'all')
-        languages.push(s);
-      else languageNotes.push(s);
+      } else if (LANGUAGE.test(s) || s === 'all') languages.push(s);
+      else {
+        // It understands them but can't speak them, or speaks one only in
+        // some form: the languages, with the line kept as printed.
+        const u = UNDERSTANDS.exec(s);
+        const names = u ? u[1].split(/,\s*(?:and\s+)?|\s+and\s+/) : [];
+        const n = WITH_NOTE.exec(s);
+        if (names.length && names.every((x) => NAME.test(x.trim())))
+          understands.push(...names.map((x) => x.trim()));
+        else if (n) languages.push(n[1]);
+        languageNotes.push(s);
+      }
     }
   }
-  return { languages, languageNotes, telepathy };
+  return { languages, understands, languageNotes, telepathy };
+}
+
+/**
+ * Hit Points: the average and formula, or what `special` says. "95 (7d12 +
+ * 49) plus 95 (7d12 + 49) per player character" (a boss that scales with
+ * the party) is 95 and its formula for one; `special` keeps the rest.
+ */
+function readHp(hp: Record<string, unknown>): CreatureReading['hp'] {
+  const special = hp.special != null ? untag(String(hp.special)) : '';
+  const scaled =
+    /^\s*(\d+)\s*\((\d+d\d+(?:\s*[+-]\s*\d+)?)\)\s+plus\b[^.]*\bper\b/i.exec(
+      special,
+    );
+  if (hp.average == null && scaled)
+    return {
+      average: Number(scaled[1]),
+      formula: scaled[2],
+      special,
+    };
+  return {
+    average: num(hp.average),
+    formula: String(hp.formula ?? ''),
+    special,
+  };
+}
+
+/** `{@item name|source|text}` tags: each item's name and source. */
+const ITEM_TAG = /\{@item ([^}|]+)(?:\|([^}|]*))?[^}]*\}/gi;
+
+/** What a creature carries (see `CreatureReading.gear`), each item once. */
+function readGear(rec: Entity): CreatureReading['gear'] {
+  const out: CreatureReading['gear'] = [];
+  const add = (name: string, source: string, quantity = 1) => {
+    const n = name.trim();
+    if (!n || out.some((g) => g.name.toLowerCase() === n.toLowerCase())) return;
+    out.push({ name: n, source: source.trim(), quantity });
+  };
+  const ref = (g: unknown) =>
+    typeof g === 'string'
+      ? g
+      : String((g as Record<string, unknown> | null)?.item ?? '');
+  for (const g of Array.isArray(rec.gear) ? rec.gear : []) {
+    const [name, source] = ref(g).split('|');
+    const q =
+      typeof g === 'object' && g
+        ? num((g as Record<string, unknown>).quantity)
+        : null;
+    add(name ?? '', source || 'PHB', q ?? 1);
+  }
+  for (const g of Array.isArray(rec.attachedItems) ? rec.attachedItems : []) {
+    const [name, source] = ref(g).split('|');
+    add(name ?? '', source || 'DMG');
+  }
+  // "{@item chain mail|phb}, {@item shield|phb}" in its Armor Class.
+  for (const ac of [rec.ac ?? []].flat())
+    for (const f of ((ac as Record<string, unknown>)?.from as unknown[]) ?? [])
+      for (const m of String(f).matchAll(ITEM_TAG)) add(m[1], m[2] || 'DMG');
+  // "She wears an {@item amulet of …} and wields a {@item +3 rapier}."
+  for (const t of Array.isArray(rec.trait) ? rec.trait : []) {
+    const o = (t ?? {}) as Record<string, unknown>;
+    if (!/^(?:special )?equipment$/i.test(String(o.name ?? '').trim()))
+      continue;
+    for (const s of strings(o.entries ?? []))
+      for (const m of s.matchAll(ITEM_TAG)) add(m[1], m[2] || 'DMG');
+  }
+  return out;
 }
 
 /** A creature's statistics. */
@@ -300,7 +402,9 @@ export function readCreature(rec: Entity): CreatureReading {
     name: String(rec.name ?? ''),
     source: String(rec.source ?? ''),
     ...(typeof rec.page === 'number' && { page: rec.page }),
-    size: ((rec.size as string[]) ?? []).filter((s) => typeof s === 'string'),
+    // A size may be one string where the schema wants a list (a version's
+    // `size: "T"`); upstream's renderer reads both.
+    size: [rec.size ?? []].flat().filter((s) => typeof s === 'string'),
     type: readType(rec.type),
     alignment: align?.length ? toTitleCase(alignmentListToFull(align)) : '',
     cr,
@@ -310,11 +414,7 @@ export function readCreature(rec: Entity): CreatureReading {
     skills,
     initiativeProficiency,
     ac: readAc(rec.ac),
-    hp: {
-      average: num(hp.average),
-      formula: String(hp.formula ?? ''),
-      special: hp.special != null ? untag(String(hp.special)) : '',
-    },
+    hp: readHp(hp),
     speed: readSpeed(rec.speed, notes),
     senses: readSenses(rec.senses),
     immune: readDamage(rec.immune, 'immune'),
@@ -322,25 +422,7 @@ export function readCreature(rec: Entity): CreatureReading {
     vulnerable: readDamage(rec.vulnerable, 'vulnerable'),
     conditionImmune: readConditionImmune(rec.conditionImmune),
     ...readLanguages(rec.languages),
-    gear: (Array.isArray(rec.gear) ? rec.gear : []).flatMap((g) => {
-      const ref =
-        typeof g === 'string'
-          ? g
-          : String((g as Record<string, unknown> | null)?.item ?? '');
-      const [name, source] = ref.split('|');
-      if (!name?.trim()) return [];
-      const q =
-        typeof g === 'object' && g
-          ? num((g as Record<string, unknown>).quantity)
-          : null;
-      return [
-        {
-          name: name.trim(),
-          source: (source || 'PHB').trim(),
-          quantity: q ?? 1,
-        },
-      ];
-    }),
+    gear: readGear(rec),
     legendaryActions: Array.isArray(rec.legendary)
       ? (num(rec.legendaryActions) ?? 3)
       : 0,

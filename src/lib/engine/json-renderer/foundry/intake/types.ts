@@ -1,0 +1,56 @@
+// Generated copy, edits will be replaced.
+/**
+ * src/foundry/intake/types.ts — the shape of a dnd5e reference file
+ * (`dnd5e-<version>.ts`, written by scripts/intake-reference.ts).
+ *
+ * The manager's LLM intake pass builds its prompts and checks its replies
+ * from one of these: what dnd5e calls things in the version the export
+ * targets. Pure data.
+ */
+
+export interface IntakeReference {
+  /** dnd5e's version ("6.1.2"). */
+  dnd5e: string;
+  /** Foundry's major version it was verified on ("14"). */
+  foundry: string;
+  /** dnd5e's CONFIG keys, by what the prompt calls them. */
+  enums: {
+    abilities: string[];
+    skills: string[];
+    activation: string[];
+    consumption: string[];
+    recovery: string[];
+    damage: string[];
+    healing: string[];
+    conditions: string[];
+    statuses: string[];
+    consumableTypes: string[];
+    lootTypes: string[];
+    featureTypes: string[];
+    masteries: string[];
+    properties: string[];
+    miscEquipment: string[];
+    armor: string[];
+    weaponTypes: string[];
+    toolTypes: string[];
+    movement: string[];
+    senses: string[];
+    targets: string[];
+    areas: string[];
+    rangeTypes: string[];
+    creatureTypes: string[];
+    sizes: string[];
+  };
+  /** `ActiveEffect5e.SHIM_FIELDS`: an old change key → the one dnd5e reads now. */
+  shim: Record<string, string>;
+  /**
+   * Effect change keys dnd5e's own content uses on actors, current names,
+   * generalised: `<abl>` an ability, `<skl>` a skill, `<move>` a movement
+   * type, `<sense>` a sense, `<atk>` mwak | rwak | msak | rsak. Most used
+   * first.
+   */
+  keys: string[];
+  /** Per prompt kind (`spell`, `item`, `feature`, `species`, `creature`):
+   * dnd5e documents pruned to what the prompt shows. */
+  examples: Record<string, Record<string, unknown>[]>;
+}

@@ -11,13 +11,27 @@
  *   Challenge Rating, and legendary actions. What doesn't map to a key is
  *   kept as the record prints it, in the matching `custom` field.
  *
+ *   Under the 2014 rules (`ctx.rules`) it follows dnd5e's 2014 monster
+ *   compendium where the two differ: a "Legendary Actions" trait, lair
+ *   actions on initiative count 20, and the languages it only understands
+ *   left to the note.
+ *
  *   Its traits and actions are embedded items (creature-items.ts).
  *
  *   Its spellcasting is a feature that casts linked spells, or carries
  *   copies (creature-spellcasting.ts).
  *
  *   Its gear links to the world's compendia (creature-gear.ts).
+ *
+ *   Its legendary group's lair actions are features activated "lair", with
+ *   the text around them as a "Lair Actions" feature and the regional
+ *   effects in the biography. A boss whose Hit Points are "N (formula) plus
+ *   N per player character" gets N (noted); its epic actions are legendary
+ *   actions with one legendary action a round written (one player
+ *   character, as its Hit Points), noted to be set to the party size.
  */
+import { renderEntry } from '../../api/index.ts';
+import { legendaryIntro, type CreatureData } from '../../creature/format.ts';
 import type { Entity } from '../entity.ts';
 import {
   ABILITIES,
@@ -25,11 +39,12 @@ import {
   type CreatureReading,
 } from '../read/creature.ts';
 import { slugify } from '../read/class.ts';
-import { readFeatures } from '../read/creature-feature.ts';
+import { readFeatures, readLairActions } from '../read/creature-feature.ts';
 import { featureItems } from './creature-items.ts';
 import { readSpellcasting } from '../read/creature-spellcasting.ts';
 import { spellcastingItems } from './creature-spellcasting.ts';
 import { gearItems } from './creature-gear.ts';
+import { conditionKey } from './item-effects.ts';
 import { stableId } from './ids.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { SKILLS } from './traits.ts';
@@ -131,12 +146,16 @@ function typeData(r: CreatureReading, notes: string[]) {
   return out;
 }
 
+/** A creature's actor id (a journal's `{@creature}` link finds it). */
+export const creatureId = (source: string, name: string): string =>
+  stableId(`monster:${source}:${name}`);
+
 export function creatureToFoundry(
   rec: Entity,
   ctx: FoundryExportContext,
 ): ExportedDocument {
   const r = readCreature(rec);
-  const id = stableId(`monster:${r.source}:${r.name}`);
+  const id = creatureId(r.source, r.name);
   const notes = [...r.notes];
   if (r.size.length > 1)
     notes.push(`it can be ${r.size.join(' or ')}: the largest is used`);
@@ -150,12 +169,17 @@ export function creatureToFoundry(
   const abilities = Object.fromEntries(
     ABILITIES.map((a) => {
       const save = r.saves[a];
-      const extra = save == null ? 0 : save - (mod(r.abilities[a]) + r.pb);
+      // A save no better than the ability's modifier isn't proficient: some
+      // creators list every save, the modifier alone where there's no
+      // proficiency.
+      const proficient = save != null && save > mod(r.abilities[a]) ? 1 : 0;
+      const extra =
+        save == null ? 0 : save - (mod(r.abilities[a]) + proficient * r.pb);
       return [
         a,
         {
           value: r.abilities[a],
-          proficient: save == null ? 0 : 1,
+          proficient,
           ...(extra && { bonuses: { check: '', save: signed(extra) } }),
         },
       ];
@@ -182,7 +206,13 @@ export function creatureToFoundry(
 
   const langs: string[] = [];
   const langCustom = [...r.languageNotes];
-  for (const name of r.languages) {
+  // dnd5e's 2024 compendium lists the languages a creature understands but
+  // can't speak; its 2014 one leaves them to the note.
+  const known = [
+    ...r.languages,
+    ...(ctx.rules === '2014' ? [] : r.understands),
+  ];
+  for (const name of known) {
     const keys = languageKeys(name);
     if (keys.every(Boolean)) langs.push(...keys);
     else langCustom.unshift(name);
@@ -210,7 +240,12 @@ export function creatureToFoundry(
       : { calc: r.ac.natural ? 'natural' : 'flat', flat: r.ac.value };
   if (r.ac.value != null && r.ac.text && !r.ac.natural)
     notes.push(`its Armor Class (${r.ac.value}) comes from ${r.ac.text}`);
-  if (r.hp.special) notes.push(`Hit Points: ${r.hp.special}`);
+  if (r.hp.special)
+    notes.push(
+      r.hp.average != null && rec.hp && (rec.hp as Entity).average == null
+        ? `Hit Points: ${r.hp.special} (${r.hp.average} is written, for one)`
+        : `Hit Points: ${r.hp.special}`,
+    );
   const source = {
     book: ctx.source.abbreviation || ctx.source.json,
     page: r.page != null ? String(r.page) : '',
@@ -219,8 +254,19 @@ export function creatureToFoundry(
     revision: 1,
     license: '',
   };
-  const features = featureItems(id, r, readFeatures(rec), source, ctx);
+  const group = legendaryGroup(rec, ctx);
+  const lair = readLairActions(group, r.name);
+  const read = readFeatures(rec);
+  const features = featureItems(id, r, [...read, ...lair.actions], source, ctx);
   notes.push(...features.notes);
+  // Epic actions (a boss that acts at the end of each player character's
+  // turn) are used as legendary actions: one a turn, so as many a round as
+  // there are player characters. Written for one, as its Hit Points are.
+  const epic = read.some((f) => f.epic === 'action');
+  if (epic)
+    notes.push(
+      'its epic actions are legendary actions: it has one for each player character (1 is written; set Legendary Actions to the party size)',
+    );
   const casting = spellcastingItems(
     id,
     r,
@@ -231,7 +277,17 @@ export function creatureToFoundry(
     ctx,
   );
   notes.push(...casting.notes);
-  const gear = gearItems(id, r, [...features.items, ...casting.items], ctx);
+  const gear = gearItems(
+    id,
+    r,
+    [
+      ...features.items,
+      ...legendaryItem(id, rec, r, source, ctx),
+      ...lairItem(id, lair.intro, source),
+      ...casting.items,
+    ],
+    ctx,
+  );
   notes.push(...gear.notes);
   const spells = Object.fromEntries(
     Object.entries(casting.actor.slots).map(([lv, n]) => [
@@ -276,16 +332,27 @@ export function creatureToFoundry(
         alignment: r.alignment,
         cr: r.cr,
         type: typeData(r, notes),
-        biography: { value: '', public: '' },
+        // A lair's regional effects, which no item holds.
+        biography: {
+          value: Array.isArray(group?.regionalEffects)
+            ? `<h2>Regional Effects</h2>${renderEntry(group.regionalEffects as never, 'foundry')}`
+            : '',
+          public: '',
+        },
       },
       traits: {
         size,
         di: damage(r.immune),
         dr: damage(r.resist),
         dv: damage(r.vulnerable),
+        // dnd5e's keys ("disease" is `diseased`); one it lacks is kept in
+        // the custom note.
         ci: {
-          value: r.conditionImmune.conditions,
-          custom: r.conditionImmune.custom.join('; '),
+          value: r.conditionImmune.conditions.map(conditionKey).filter(Boolean),
+          custom: [
+            ...r.conditionImmune.conditions.filter((c) => !conditionKey(c)),
+            ...r.conditionImmune.custom,
+          ].join('; '),
         },
         languages: {
           value: [...new Set(langs)],
@@ -301,8 +368,12 @@ export function creatureToFoundry(
         },
       },
       resources: {
-        legact: { max: r.legendaryActions, spent: 0 },
+        legact: {
+          max: r.legendaryActions || (epic ? 1 : 0),
+          spent: 0,
+        },
         legres: { max: features.legendaryResistance, spent: 0 },
+        lair: lairOf(rec, group, ctx),
       },
       source,
     },
@@ -318,6 +389,107 @@ export function creatureToFoundry(
     },
   };
   return { name: r.name, data, notes };
+}
+
+/**
+ * Whether it has a lair: its legendary group has lair actions, or it has
+ * more legendary actions in its lair. Under the 2014 rules lair actions
+ * happen on initiative count 20, which is how dnd5e's sheet shows them;
+ * the 2024 sheet goes by `value`.
+ */
+function lairOf(
+  rec: Entity,
+  group: Entity | undefined,
+  ctx: FoundryExportContext,
+) {
+  const actions =
+    Array.isArray(group?.lairActions) && group.lairActions.length > 0;
+  const value = actions || rec.legendaryActionsLair != null;
+  return {
+    value,
+    initiative: value && actions && ctx.rules === '2014' ? 20 : null,
+    inside: false,
+  };
+}
+
+/** The creature's legendary group (its lair actions and regional effects). */
+function legendaryGroup(
+  rec: Entity,
+  ctx: FoundryExportContext,
+): Entity | undefined {
+  const ref = (rec.legendaryGroup ?? {}) as { name?: string; source?: string };
+  return ref.name && ref.source
+    ? ctx.findLegendaryGroup?.(ref.name, ref.source)
+    : undefined;
+}
+
+/**
+ * A "Lair Actions" feature holding the text around a lair's actions (when
+ * they happen, what can't be repeated); each action is a feature of its own
+ * with activation "lair", which dnd5e's sheet lists under Lair Actions.
+ */
+function lairItem(
+  actorId: string,
+  intro: unknown[],
+  source: Record<string, unknown>,
+): Record<string, unknown>[] {
+  if (!intro.length) return [];
+  return [
+    {
+      _id: stableId(`${actorId}:item:lair-actions`),
+      name: 'Lair Actions',
+      type: 'feat',
+      system: {
+        description: {
+          value: renderEntry(intro as never, 'foundry'),
+          chat: '',
+        },
+        identifier: 'lair-actions',
+        source,
+        uses: { max: '', spent: 0, recovery: [] },
+        activities: {},
+        type: { value: 'monster', subtype: '' },
+        properties: ['trait'],
+      },
+    },
+  ];
+}
+
+/**
+ * Under the 2014 rules, dnd5e's monster compendium gives a creature with
+ * legendary actions a "Legendary Actions" trait holding the stat block's
+ * introduction to them; the 2024 one doesn't.
+ */
+function legendaryItem(
+  actorId: string,
+  rec: Entity,
+  r: CreatureReading,
+  source: Record<string, unknown>,
+  ctx: FoundryExportContext,
+): Record<string, unknown>[] {
+  if (ctx.rules !== '2014' || !r.legendaryActions) return [];
+  return [
+    {
+      _id: stableId(`${actorId}:item:legendary-actions`),
+      name: 'Legendary Actions',
+      type: 'feat',
+      system: {
+        description: {
+          value: renderEntry(
+            legendaryIntro(rec as unknown as CreatureData, 'classic'),
+            'foundry',
+          ),
+          chat: '',
+        },
+        identifier: 'legendary-actions',
+        source,
+        uses: { max: '', spent: 0, recovery: [] },
+        activities: {},
+        type: { value: 'monster', subtype: '' },
+        properties: ['trait'],
+      },
+    },
+  ];
 }
 
 /** Each skill key's ability (CONFIG.DND5E.skills). */

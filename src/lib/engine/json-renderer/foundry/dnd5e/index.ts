@@ -16,6 +16,11 @@
  *   bridge-sized commands. A family whose documents link to each other (a
  *   class, its subclasses and their features) has one writer for the whole
  *   file (`writeAll`) and one compendium; `covers` names its other brew keys.
+ *   Last, the file's Foundry side data (`foundrySpell`, `foundrySystem`…)
+ *   is merged into the documents it names (`side-data.ts`), with any the
+ *   caller passes (`sideData`, the manager's intake results) over it, and
+ *   each document gets its record key and gaps (`gaps.ts`). Each record's
+ *   documents follow its own rules, else the file's (`rules.ts`).
  *
  * REUSE NOTES
  *   - Pure: the caller reads the file and talks to the bridge.
@@ -28,6 +33,7 @@ import type { CopyFinder, Rec } from '../../core/copy.ts';
 import { filesFinder } from '../../core/page-records.ts';
 import type { Entity } from '../entity.ts';
 import { CLASS_KEYS, classesToFoundry } from './class.ts';
+import { expandedListCount, spellListsToFoundry } from './feature-spells.ts';
 import { spellToFoundry } from './spell.ts';
 import { creatureToFoundry } from './creature.ts';
 import { itemExported, itemToFoundry } from './item.ts';
@@ -35,10 +41,19 @@ import { featToFoundry } from './feat.ts';
 import { backgroundToFoundry } from './background.ts';
 import { racesToFoundry } from './race.ts';
 import { optionalFeatureToFoundry } from './optionalfeature.ts';
-import { tablesToFoundry } from './table.ts';
+import { rollTablesInside, tablesToFoundry } from './table.ts';
+import { linkDescriptions } from './journal-links.ts';
 import { rulesToFoundry } from './journal-rules.ts';
 import { decksToFoundry } from './deck.ts';
 import { booksToFoundry } from './journal.ts';
+import { readSideData } from '../read/side-data.ts';
+import {
+  applySideDataToExport,
+  ITEM_PROPS as ITEM_WRITER_PROPS,
+} from './side-data.ts';
+import { applyFolders } from './folders.ts';
+import { recordContext } from './rules.ts';
+import { addRecordsAndGaps } from './gaps.ts';
 import type {
   ExportedDocument,
   ExportedPack,
@@ -49,10 +64,15 @@ import type {
 export type {
   ExportedDocument,
   ExportedPack,
+  ExportGap,
   FoundryExport,
   FoundryExportContext,
   FoundryWorldInfo,
+  GapKind,
+  PackFolder,
+  RecordKey,
 } from './types.ts';
+export { GAP_KINDS, MODEL_GAP_KINDS } from './gaps.ts';
 
 export interface FoundryTypeWriter {
   /** The brew array key. */
@@ -78,6 +98,9 @@ export interface FoundryTypeWriter {
   accepts?: (entity: Entity) => boolean;
   /** The keys the dialog counts (default: all of them); features ride along with their class. */
   counts?: string[];
+  /** What it writes from elsewhere in the file (roll tables inside items
+   * and books): counted too, so a file without its own keys still exports. */
+  inside?: (brew: Record<string, unknown>) => number;
 }
 
 const count = (brew: Record<string, unknown>, key: string): number =>
@@ -88,7 +111,8 @@ const writerCount = (
   brew: Record<string, unknown>,
   t: FoundryTypeWriter,
   keys = [t.key, ...(t.covers ?? [])],
-): number => keys.reduce((n, k) => n + count(brew, k), 0);
+): number =>
+  keys.reduce((n, k) => n + count(brew, k), 0) + (t.inside?.(brew) ?? 0);
 
 /** Every brew key some writer handles. */
 const supportedKeys = (): Set<string> =>
@@ -109,6 +133,16 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     writeAll: classesToFoundry,
     covers: CLASS_KEYS.filter((k) => k !== 'class'),
     counts: ['class', 'subclass'],
+  },
+  {
+    // Spells a subclass (or species, feat…) adds to a class's list, as
+    // dnd5e spell list pages.
+    key: 'spellList',
+    label: 'Spell Lists',
+    documentName: 'JournalEntry',
+    writeAll: spellListsToFoundry,
+    counts: [],
+    inside: expandedListCount,
   },
   {
     key: 'monster',
@@ -163,6 +197,7 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     documentName: 'RollTable',
     writeAll: tablesToFoundry,
     covers: ['tableGroup'],
+    inside: rollTablesInside,
   },
   {
     // Conditions, diseases, statuses and variant rules: a journal entry for
@@ -241,6 +276,17 @@ export interface ExportFiles {
 export interface ExportOptions extends ExportFiles {
   /** Only these brew keys (default: every supported one the file has). */
   types?: string[];
+  /** Sort documents into folders inside each compendium (`folders.ts`;
+   * default true). Off for a bridge that can't make folders. */
+  folders?: boolean;
+  /**
+   * Side data from outside the file, each an object holding `foundry*`
+   * arrays as a file does (`{ foundryClassFeature: [...] }`): the
+   * manager's accepted intake results, which it keeps in its own data.
+   * Applied over the file's own side data (`read/side-data.ts`); entries
+   * that match nothing are reported in `failed` like the file's.
+   */
+  sideData?: unknown[];
 }
 
 export function exportForFoundry(
@@ -261,6 +307,7 @@ export function exportForFoundry(
   // A creature's gear to copy, the same way: items, then base items.
   const ITEM_PROPS = ['item', 'baseitem'];
   let otherItems: CopyFinder<Rec>[] | undefined;
+  let groups: CopyFinder<Rec> | undefined;
   const ctx: FoundryExportContext = {
     findItem: (name, source) => {
       lib ??= resolveFile(brew, files);
@@ -292,10 +339,12 @@ export function exportForFoundry(
       return undefined;
     },
     findSpell: (name, source) => {
-      const own = (lib ??= resolveFile(brew, files)).find('spell', {
-        name,
-        source,
-      });
+      // Refs are lower case ("fireball|xphb"), as for items.
+      const is = (v: unknown, w: string) =>
+        String(v).toLowerCase() === w.toLowerCase();
+      const own = (lib ??= resolveFile(brew, files))
+        .records('spell')
+        .find((r) => is(r.name, name) && is(r.source, source));
       if (own) {
         const { __prop: _, ...rec } = own as Entity;
         return rec;
@@ -309,6 +358,18 @@ export function exportForFoundry(
       const { __prop: _, ...rec } = hit as Entity;
       return rec;
     },
+    // A creature's legendary group: the file's, then the others'.
+    findLegendaryGroup: (name, source) => {
+      groups ??= filesFinder('legendaryGroup', [
+        brew,
+        ...(files.dependencies ?? []),
+        ...(files.siteFiles ?? []),
+      ] as object[]);
+      const hit = groups(name, source, 'legendaryGroup');
+      if (!hit) return undefined;
+      const { __prop: _, ...rec } = hit as Entity;
+      return rec;
+    },
     // Refs are case-insensitive ("alert|xphb").
     hasRecord: (prop, name, source) =>
       (lib ??= resolveFile(brew, files))
@@ -318,8 +379,13 @@ export function exportForFoundry(
             String(r.name).toLowerCase() === name.toLowerCase() &&
             String(r.source).toLowerCase() === source.toLowerCase(),
         ),
+    records: (prop) =>
+      (lib ??= resolveFile(brew, files)).records(prop) as Entity[],
     ...context,
   };
+  // The side data: the file's, its dependencies', and what the caller
+  // passes (`opts.sideData`). The item writer asks it for an item's type.
+  const sideIndex = readSideData(brew, opts.dependencies, opts.sideData);
   for (const writer of FOUNDRY_TYPES) {
     if (opts.types && !opts.types.includes(writer.key)) continue;
     if (writer.writeAll) {
@@ -344,6 +410,9 @@ export function exportForFoundry(
       .filter((r) => writer.accepts?.(r as Entity) ?? true);
     if (!list.length) continue;
     const documents: ExportedDocument[] = [];
+    // Two records with the same name and source make the same document:
+    // the first is written, the second reported (the world would refuse it).
+    const seen = new Set<string>();
     for (const rec of list) {
       const { __prop: _, ...entity } = rec as Entity;
       const name = String(entity.name ?? '?');
@@ -352,7 +421,46 @@ export function exportForFoundry(
           throw new Error(
             `copies ${String(entity._copy.name)}, which isn't in this file or the files loaded with it`,
           );
-        documents.push(...[write(entity, ctx)].flat());
+        // The record's own rules (`rules.ts`), and the item type its side
+        // data asks for.
+        const prop = String(rec.__prop ?? writer.key);
+        const peeked = ITEM_WRITER_PROPS.has(prop)
+          ? sideIndex.peek(prop, entity)?.data
+          : undefined;
+        const asked = peeked?.type;
+        const acts = peeked?.activities;
+        const withActs =
+          !!acts && typeof acts === 'object' && Object.keys(acts).length > 0;
+        const own = recordContext(ctx, entity);
+        const docs = [
+          write(entity, {
+            ...own,
+            ...(typeof asked === 'string' && { sideDataType: asked }),
+            ...(withActs && { sideDataActivities: true }),
+          }),
+        ].flat();
+        // The record's own document comes first (a background's feature
+        // after it says its own origin).
+        if (docs[0])
+          docs[0].origin ??= {
+            prop: String(rec.__prop ?? writer.key),
+            record: entity,
+          };
+        const first = docs[0] && String(docs[0].data._id ?? '');
+        if (first && seen.has(first)) {
+          failed.push({
+            key: writer.key,
+            name,
+            error: `the file has this record twice (${name}, ${String(entity.source ?? '')}); only the first is written`,
+          });
+          continue;
+        }
+        for (const d of docs) {
+          const id = String(d.data._id ?? '');
+          if (id && seen.has(id)) continue;
+          if (id) seen.add(id);
+          documents.push(d);
+        }
       } catch (err) {
         failed.push({
           key: writer.key,
@@ -368,6 +476,19 @@ export function exportForFoundry(
       documents,
     });
   }
+  // Links in every document's text, as journals have them.
+  linkDescriptions(packs, brew, ctx, files);
+  // The file's Foundry side data, over what the writers wrote.
+  const side = applySideDataToExport(packs, sideIndex, ctx);
+  failed.push(...side.failed);
+  // Folders inside each compendium, from the records the documents came
+  // from (their origins).
+  if (opts.folders !== false)
+    applyFolders(packs, { source: context.source.json, meta: brew._meta });
+  // Each document's record key and gaps (`gaps.ts`), for the intake.
+  addRecordsAndGaps(packs);
+  // Origins are for those steps only: `record` is their serialisable key.
+  for (const pack of packs) for (const doc of pack.documents) delete doc.origin;
   const unsupported = CONTENT_KEYS.filter(
     (k) =>
       !supported.has(k) &&
@@ -377,6 +498,7 @@ export function exportForFoundry(
     key,
     count: (brew[key] as unknown[]).length,
   }));
+  unsupported.push(...side.unsupported);
   return { packs, unsupported, failed };
 }
 

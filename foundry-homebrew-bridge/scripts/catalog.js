@@ -1,0 +1,131 @@
+/**
+ * catalog.js — list everything this world has, for the manager's Browse
+ * Foundry page.
+ *
+ * Two commands, so no answer is too big for one POST or too slow for the
+ * manager's command timeout:
+ *   - `catalogPacks`: every compendium (and the world's own item and actor
+ *     directories) the catalog lists, with how many documents each holds.
+ *   - `catalogRows`: one slice of one of them, as rows (lib/catalog.js).
+ * A compendium's index is read once per `catalogPacks` and kept until the
+ * next one, so the slices of a large compendium don't each fetch it again.
+ */
+
+import {
+  CATALOG_DOCUMENTS,
+  CATALOG_FIELDS,
+  catalogRow,
+} from './lib/catalog.js';
+
+/** The world's own directories the catalog lists, beside its compendiums. */
+const WORLD_DIRECTORIES = {
+  'world:Item': {
+    documentName: 'Item',
+    label: 'World items',
+    collection: () => game.items,
+  },
+  'world:Actor': {
+    documentName: 'Actor',
+    label: 'World actors',
+    collection: () => game.actors,
+  },
+};
+
+/** Rows read since the last `catalogPacks`, by collection. */
+let cache = new Map();
+
+const packageTitle = (type, id) =>
+  (type === 'system'
+    ? game.system?.id === id && game.system.title
+    : type === 'world'
+      ? game.world?.id === id && game.world.title
+      : game.modules.get(id)?.title) || id;
+
+/** @returns {import('./lib/catalog.js').CatalogSource & { count: number }} */
+function packSource(pack) {
+  const { packageType, packageName } = pack.metadata;
+  return {
+    collection: pack.collection,
+    label: pack.metadata.label ?? pack.title ?? pack.collection,
+    documentName: pack.documentName,
+    packageId: packageName,
+    packageTitle: packageTitle(packageType, packageName),
+    packageType,
+    count: pack.index.size,
+  };
+}
+
+/** Every compendium and world directory the catalog lists. */
+export function catalogPacks() {
+  cache = new Map();
+  const sources = [];
+  for (const [collection, dir] of Object.entries(WORLD_DIRECTORIES)) {
+    const docs = dir.collection();
+    if (!docs?.size) continue;
+    sources.push({
+      collection,
+      label: dir.label,
+      documentName: dir.documentName,
+      packageId: game.world.id,
+      packageTitle: game.world.title,
+      packageType: 'world',
+      count: docs.size,
+    });
+  }
+  for (const pack of game.packs) {
+    if (!CATALOG_DOCUMENTS.includes(pack.documentName) || !pack.visible) continue;
+    sources.push(packSource(pack));
+  }
+  return { packs: sources };
+}
+
+async function rowsOf(collection) {
+  const cached = cache.get(collection);
+  if (cached) return cached;
+  let rows;
+  const dir = WORLD_DIRECTORIES[collection];
+  if (dir) {
+    const source = { collection, documentName: dir.documentName };
+    rows = dir
+      .collection()
+      .contents.map((d) =>
+        catalogRow({ ...d.toObject(false), uuid: d.uuid }, source),
+      );
+  } else {
+    const pack = game.packs.get(collection);
+    if (!pack) throw new Error(`No compendium "${collection}".`);
+    const index = await indexOf(pack);
+    const source = packSource(pack);
+    rows = [...index.values()].map((e) => catalogRow(e, source));
+  }
+  cache.set(collection, rows);
+  return rows;
+}
+
+/**
+ * A compendium's index with the catalog's fields. If the server can't build
+ * it (a document whose data the fields don't fit), the plain index instead:
+ * the rows lose their level, rarity and so on, but the compendium is listed.
+ */
+async function indexOf(pack) {
+  try {
+    return await pack.getIndex({
+      fields: CATALOG_FIELDS[pack.documentName] ?? [],
+    });
+  } catch (err) {
+    console.warn(
+      `Homebrew Manager Bridge | ${pack.collection}: listed without details:`,
+      err,
+    );
+    return pack.getIndex();
+  }
+}
+
+/** One slice of one compendium's (or world directory's) rows. */
+export async function catalogRows({ pack, offset = 0, limit = 1000 }) {
+  const rows = await rowsOf(String(pack ?? ''));
+  return {
+    rows: rows.slice(offset, offset + limit),
+    total: rows.length,
+  };
+}

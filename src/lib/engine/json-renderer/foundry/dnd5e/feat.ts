@@ -16,10 +16,14 @@
  *
  * SPELLS
  *   Each spell it names (`additionalSpells`) is a cast activity linked to
- *   the world's compendia (`feature-spells.ts`); a choice of spell is noted.
+ *   the world's compendia (`feature-spells.ts`); each spell the player
+ *   picks is an ItemChoice of spells, with its uses. Sets that differ only
+ *   in their class list are one choice from every list (Magic Initiate, as
+ *   dnd5e writes it); other choices of sets are noted.
  *
- * NOT YET
- *   Saving throw proficiencies and expertise: noted.
+ * SAVES AND EXPERTISE
+ *   Saving throw proficiencies are a Trait ("saves:con", a choice of any
+ *   "saves:*"); Expertise a Trait in dnd5e's "expertise" mode.
  *
  * REUSE NOTES
  *   - Pure. Descriptions are printed by the renderer (`renderEntry`).
@@ -32,8 +36,15 @@ import {
   readFeatureText,
 } from '../read/feature-text.ts';
 import { featureData } from './feature-activities.ts';
-import { featureSpellActivities } from './feature-spells.ts';
-import { readAdditionalSpells } from '../read/additional-spells.ts';
+import {
+  featureSpellActivities,
+  featureSpellChoices,
+} from './feature-spells.ts';
+import {
+  mergeSpellSets,
+  readAdditionalSpells,
+  readAdditionalSpellSets,
+} from '../read/additional-spells.ts';
 import { renderEntry } from '../../api/index.ts';
 import {
   abilityImprovement,
@@ -106,6 +117,39 @@ function traitAdvancement(
     if (choices.length)
       out.push(trait(id, 'mixed', 0, '', { grants: [], choices }));
   }
+  // Saving throws, as dnd5e's 2024 Resilient grants them ("saves:*").
+  const saves = r.saves;
+  if (saves && (saves.fixed.length || saves.choose.length))
+    out.push(
+      trait(id, 'saves', 0, '', {
+        grants: saves.fixed.map((a) => `saves:${a}`),
+        choices: saves.choose.map((c) => ({
+          count: c.count,
+          pool:
+            !c.from.length || c.from.length === 6
+              ? ['saves:*']
+              : c.from.map((a) => `saves:${a}`),
+        })),
+      }),
+    );
+  // Expertise: dnd5e's "expertise" mode, which only raises a skill the
+  // character is proficient in (its 2024 Skill Expert).
+  const ex = r.expertise;
+  if (ex && (ex.fixed.length || ex.anyProficient)) {
+    const grants = ex.fixed.flatMap((name) => {
+      const k = traitKeys('skills', name);
+      if (!k) notes.push(`expertise: "${name}" has no dnd5e key`);
+      return k ?? [];
+    });
+    const t = trait(id, 'expertise', 0, '', {
+      grants,
+      choices: ex.anyProficient
+        ? [{ count: ex.anyProficient, pool: ['skills:*'] }]
+        : [],
+    });
+    (t.configuration as Record<string, unknown>).mode = 'expertise';
+    if (grants.length || ex.anyProficient) out.push(t);
+  }
   return out;
 }
 
@@ -130,7 +174,8 @@ export function featDocument(
 ): ExportedDocument {
   const { id } = opts;
   const text = readFeatureText(rec.entries ?? []);
-  const spells = readAdditionalSpells(rec);
+  const spells =
+    mergeSpellSets(readAdditionalSpellSets(rec)) ?? readAdditionalSpells(rec);
   notes.push(...spells.notes);
   // "Cast it once without a spell slot" with no spell named (one chosen
   // later): the uses belong to a cast activity there's no spell for.
@@ -150,6 +195,8 @@ export function featDocument(
     !!uses?.slot,
   );
   notes.push(...casts.notes);
+  const chosen = featureSpellChoices(id, spells, ctx, { name: r.name });
+  notes.push(...chosen.notes);
   if (casts.activities.length) {
     // Casting is what it's used for: a bare utility activity adds nothing.
     for (const [k, a] of Object.entries(does.activities))
@@ -192,6 +239,7 @@ export function featDocument(
       advancement: advancementMap([
         ...(r.ability ? [abilityImprovement(id, r.ability)] : []),
         ...traitAdvancement(id, r, notes),
+        ...chosen.advancement,
       ]),
       identifier: slug(r.name),
     },

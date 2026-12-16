@@ -73,7 +73,7 @@ export function featureChanges(changes: FeatureChange[]): EffectChange[] {
         break;
       case 'attackBonus':
         out.push({
-          key: `system.bonuses.${c.weapons === 'ranged' ? 'rwak' : 'mwak'}.attack`,
+          key: `system.rolls.attack.${c.weapons === 'ranged' ? 'rwak' : 'mwak'}.bonus`,
           value: `+${c.amount}`,
           type: 'add',
         });
@@ -282,4 +282,5 @@ const templateData = (t: FeatureTemplate) => ({
   type: t.type,
   size: String(t.size),
   ...(t.width != null && { width: String(t.width) }),
+  ...(t.height != null && { height: String(t.height) }),
 });

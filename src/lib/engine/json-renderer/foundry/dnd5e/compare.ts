@@ -11,13 +11,18 @@
  *   where the exporter is weakest. Descriptions and art aren't compared.
  *
  * REUSE NOTES
- *   - Pure; takes `toObject()` data from both sides.
+ *   - Pure; takes `toObject()` data from both sides. Effect keys dnd5e 6
+ *     renamed compare by their new name (`shimKey`, side-data.ts).
  *   - Values are normalised before comparing ("60" and 60 agree; an empty
  *     string and null agree), so only real differences count.
  */
+import { shimKey } from './side-data.ts';
 
 type Raw = Record<string, unknown>;
 const o = (v: unknown): Raw => (v && typeof v === 'object' ? (v as Raw) : {});
+/** A list field, also when a pack stored it as an object keyed "0", "1"… */
+const list = (v: unknown): Raw[] =>
+  Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : [];
 
 /** A container's capacity in dnd5e 6's shape (`weight`, `volume`,
  * `count`) or the older one (`type` and `value`), as "weight:30". */
@@ -47,7 +52,34 @@ function part(p: unknown): string {
   if (o(x.custom).enabled) return `custom ${norm(o(x.custom).formula)}`;
   const sc = o(x.scaling);
   const scaling = sc.mode ? ` +${sc.number ?? 1}/${sc.mode}` : '';
-  return `${x.number ?? ''}d${x.denomination ?? ''}${x.bonus ? `+${norm(x.bonus)}` : ''} ${sortedList(x.types)}${scaling}`;
+  // A flat amount's missing die is 0 or null in the packs; dnd5e reads both
+  // as none.
+  return `${x.number || ''}d${x.denomination || ''}${x.bonus ? `+${norm(x.bonus)}` : ''} ${sortedList(x.types)}${scaling}`;
+}
+
+/** What dnd5e makes of a weapon's blank attack type, by weapon type
+ * (`DND5E.weaponTypeMap`). */
+const WEAPON_ATTACK: Record<string, string> = {
+  simpleM: 'melee',
+  martialM: 'melee',
+  simpleR: 'ranged',
+  martialR: 'ranged',
+  siege: 'ranged',
+};
+
+/**
+ * An attack's type as it plays: dnd5e fills a blank one when it prepares
+ * the activity (from a weapon's type, else melee), so a blank and that
+ * value are the same attack. The official packs write either.
+ */
+function attackKind(a: Raw, item?: Raw): string {
+  const set = norm(o(o(a.attack).type).value);
+  if (set) return set;
+  const weapon =
+    item?.type === 'weapon'
+      ? WEAPON_ATTACK[String(o(o(item.system).type).value)]
+      : undefined;
+  return weapon ?? 'melee';
 }
 
 /** One activity as the things that make it play the same. */
@@ -60,7 +92,7 @@ function activityKey(a: Raw): Record<string, string> {
     out.save = sortedList(o(a.save).ability);
     out.onSave = norm(o(a.damage).onSave);
   }
-  if (a.type === 'attack') out.attack = norm(o(o(o(a.attack).type)).value);
+  if (a.type === 'attack') out.attack = attackKind(a);
   if (a.type === 'heal') out.healing = part(a.healing);
   return out;
 }
@@ -133,11 +165,7 @@ export function compareSpell(
       }
   }
   const statuses = (d: Raw) =>
-    sortedList(
-      ((d.effects as Raw[]) ?? []).flatMap(
-        (e) => (e.statuses as string[]) ?? [],
-      ),
-    );
+    sortedList(list(d.effects).flatMap((e) => (e.statuses as string[]) ?? []));
   if (statuses(ours) !== statuses(ref))
     out.conditions = [statuses(ours), statuses(ref)];
   return { diffs: out, checked };
@@ -252,7 +280,7 @@ export function compareClassDoc(
       ours.type === 'feat' ? norm(o(s.uses).max).replace(/\s+/g, '') : '',
     'uses.recovery': (s) =>
       ours.type === 'feat'
-        ? sortedList(((o(s.uses).recovery as Raw[]) ?? []).map((r) => r.period))
+        ? sortedList(list(o(s.uses).recovery).map((r) => r.period))
         : '',
     activities: (s) =>
       ours.type === 'feat'
@@ -284,7 +312,7 @@ export function compareClassDoc(
       let v = '';
       switch (adv.type) {
         case 'ItemGrant':
-          v = ((c.items as Raw[]) ?? [])
+          v = list(c.items)
             .map((i) => (lookup.get(uuidId(o(i).uuid)) ?? '?').toLowerCase())
             .sort()
             .join(', ');
@@ -295,13 +323,11 @@ export function compareClassDoc(
             const first =
               [
                 ...((c.grants as string[]) ?? []),
-                ...((c.choices as Raw[]) ?? []).flatMap(
-                  (ch) => (ch.pool as string[]) ?? [],
-                ),
+                ...list(c.choices).flatMap((ch) => (ch.pool as string[]) ?? []),
               ][0] ?? '';
             k += `:${norm(adv.classRestriction)}:${first.split(':')[0]}`;
           }
-          v = `${sortedList(c.grants)} | ${((c.choices as Raw[]) ?? [])
+          v = `${sortedList(c.grants)} | ${list(c.choices)
             .map((ch) => `${ch.count}×${sortedList(ch.pool)}`)
             .join(' ')}`;
           break;
@@ -359,14 +385,14 @@ export function compareClasses(ours: Raw[], reference: Raw[]): CompareReport {
       if (d.type === 'class' || d.type === 'subclass')
         for (const adv of advList(d))
           if (adv.type === 'ItemGrant')
-            for (const i of (o(adv.configuration).items as Raw[]) ?? [])
+            for (const i of list(o(adv.configuration).items))
               owner.set(uuidId(o(i).uuid), key(d));
     // An option a choice offers belongs to the class, subclass or feature
     // whose choice it is.
     for (const d of docs)
       for (const adv of advList(d))
         if (adv.type === 'ItemChoice')
-          for (const i of (o(adv.configuration).pool as Raw[]) ?? [])
+          for (const i of list(o(adv.configuration).pool))
             if (!owner.has(uuidId(o(i).uuid)))
               owner.set(uuidId(o(i).uuid), key(d));
     return (d: Raw) =>
@@ -404,8 +430,9 @@ const num = (v: unknown): string =>
  * ability with its save proficiency; each skill either side is proficient
  * in; Armor Class (unless the reference works it out from armor items),
  * Hit Points and their formula; speeds and hover; senses; damage and
- * condition immunities; languages and telepathy; initiative and legendary
- * actions.
+ * condition immunities; languages and telepathy; initiative, legendary
+ * actions and the lair. Older documents (most of the 2014 pack) are read as
+ * dnd5e migrates them.
  */
 export function compareCreature(
   ours: Raw,
@@ -453,19 +480,37 @@ export function compareCreature(
   same('hp.formula', 'attributes.hp.formula', (v) =>
     norm(v).replace(/\s+/g, ''),
   );
-  for (const m of MOVES) same(`speed.${m}`, `attributes.movement.${m}`, num);
+  // No speed and a speed of 0 move the same.
+  for (const m of MOVES)
+    same(`speed.${m}`, `attributes.movement.${m}`, (v) =>
+      num(v) === '0' ? '' : num(v),
+    );
   same('hover', 'attributes.movement.hover', (v) => String(!!v));
-  for (const x of SENSES)
-    same(`senses.${x}`, `attributes.senses.ranges.${x}`, num);
+  // Documents stored before dnd5e 5 (most of the 2014 pack) keep senses
+  // beside `ranges` and telepathy in the custom languages; dnd5e moves
+  // them on load.
+  const legacy = (x: Raw) => o(o(x.attributes).senses);
+  for (const x of SENSES) {
+    const [a, b] = s.map((y) => o(legacy(y).ranges)[x] ?? legacy(y)[x]);
+    const f = (v: unknown) => (num(v) === '0' ? '' : num(v));
+    check(`senses.${x}`, f(a), f(b));
+  }
   for (const t of ['di', 'dr', 'dv', 'ci'])
     same(t, `traits.${t}.value`, sortedList);
   same('languages', 'traits.languages.value', sortedList);
-  same('telepathy', 'traits.languages.communication.telepathy.value', num);
+  const [ta, tb] = s.map((x) => {
+    const l = o(o(x.traits).languages);
+    const v = o(o(l.communication).telepathy).value;
+    return v ?? /telepathy (\d+)/i.exec(String(l.custom ?? ''))?.[1];
+  });
+  check('telepathy', num(ta), num(tb));
   same('initiative', 'attributes.init.bonus', (v) =>
-    norm(v).replace(/\s+/g, ''),
+    norm(v).replace(/\s+/g, '').replace(/^0$/, ''),
   );
   same('legendary', 'resources.legact.max', (v) => num(v ?? 0));
   same('legendaryResistance', 'resources.legres.max', (v) => num(v ?? 0));
+  same('lair', 'resources.lair.value', (v) => String(!!v));
+  same('lair.initiative', 'resources.lair.initiative', num);
 
   // Its traits and actions, by name: what kind of item, what it does.
   const features = (d: Raw) =>
@@ -545,7 +590,7 @@ function featureKey(i: Raw): Record<string, string> {
       .sort()
       .join(', ');
   const attack = acts.find((a) => a.type === 'attack');
-  if (attack) out.attack = norm(o(o(attack.attack).type).value);
+  if (attack) out.attack = attackKind(attack, i);
   const uses = o(sys.uses);
   const rec = (Array.isArray(uses.recovery) ? uses.recovery : []).map(o)[0];
   if (uses.max || rec)
@@ -703,6 +748,40 @@ const asiKey = (s: Raw): string =>
     .join('|');
 
 /** Every Trait's grants, or its choices, across advancements (how they're split varies). */
+/** Spells granted or chosen: each spell ItemGrant by level, how many and
+ * their uses; each spell ItemChoice by its counts, level, lists, schools
+ * and uses. Empty when neither side has any. */
+const spellAdvKey = (s: Raw): string => {
+  const uses = (c: Raw) => {
+    const u = o(o(c.spell).uses);
+    return `${norm(u.max)}/${norm(u.per)}`;
+  };
+  // A grant of spells: its items are in a spell compendium (dnd5e's 2014
+  // compendium gives every grant a spell configuration).
+  const spellItems = (c: Raw) =>
+    list(c.items).filter((i) =>
+      /^Compendium\.[^.]+\.[^.]*spells[^.]*\./i.test(String(o(i).uuid)),
+    );
+  const grants = advancementOf(s, 'ItemGrant')
+    .filter((a) => spellItems(o(a.configuration)).length)
+    .map((a) => {
+      const c = o(a.configuration);
+      return `grant@${norm(a.level)}:${spellItems(c).length}:${uses(c)}`;
+    });
+  const choices = advancementOf(s, 'ItemChoice')
+    .filter((a) => o(a.configuration).type === 'spell')
+    .map((a) => {
+      const c = o(a.configuration);
+      const r = o(c.restriction);
+      const counts = Object.entries(o(c.choices))
+        .filter(([, x]) => o(x).count)
+        .map(([l, x]) => `${l}:${o(x).count}`)
+        .join(',');
+      return `choice@${counts}:${norm(r.level)}:${sortedList(r.list)}:${sortedList(r.school)}:${uses(c)}`;
+    });
+  return [...grants, ...choices].sort().join(' ');
+};
+
 const traitKey = (s: Raw, part: 'grants' | 'choices'): string =>
   advancementOf(s, 'Trait')
     .flatMap((a) => {
@@ -718,15 +797,19 @@ const traitKey = (s: Raw, part: 'grants' | 'choices'): string =>
 
 /** What an item's effects change, as "key=value" (conditions by status). */
 const effectsKey = (d: Raw): string =>
-  ((d.effects as Raw[]) ?? [])
+  list(d.effects)
     .flatMap((e) => {
       const changes = (o(e.system).changes ?? e.changes ?? []) as Raw[];
-      // dnd5e 6 nests senses and speeds ("senses.ranges.darkvision");
-      // older documents don't. "+2" and 2 are the same change.
-      return changes.map(
-        (c) =>
-          `${norm(c.key).replace('.senses.ranges.', '.senses.').replace('.movement.speeds.', '.movement.')}=${norm(c.value).replace(/^\+/, '')}`,
-      );
+      // A key dnd5e 6 renamed is read by its new name, as dnd5e applies it
+      // (`system.bonuses.msak.attack` is `system.rolls.attack.msak.bonus`);
+      // senses and speeds then compare without dnd5e 6's nesting
+      // ("senses.ranges.darkvision"). "+2" and 2 are the same change.
+      return changes.map((c) => {
+        const key = norm(shimKey(String(c.key ?? ''))?.key ?? c.key)
+          .replace('.senses.ranges.', '.senses.')
+          .replace('.movement.speeds.', '.movement.');
+        return `${key}=${norm(c.value).replace(/^\+/, '')}`;
+      });
     })
     .sort()
     .join(',');
@@ -764,13 +847,14 @@ export function compareFeat(ours: Raw, ref: Raw) {
     'prerequisites.repeatable': (_, s) =>
       String(!!o(s.prerequisites).repeatable),
     'prerequisites.items': (_, s) => sortedList(o(s.prerequisites).items),
-    requirements: (_, s) => norm(s.requirements),
+    requirements: (_, s) => requirementsKey(s.requirements),
     'advancement.asi': (_, s) => asiKey(s),
     'advancement.trait.grants': (_, s) => traitKey(s, 'grants'),
     'advancement.trait.choices': (_, s) => traitKey(s, 'choices'),
     'uses.max': (_, s) => norm(o(s.uses).max),
     activities: (_, s) => activityTypes(s),
     effects: (d) => effectsKey(d),
+    'advancement.spells': (_, s) => spellAdvKey(s),
   });
 }
 
@@ -783,9 +867,17 @@ export function compareFeats(ours: Raw[], reference: Raw[]): CompareReport {
   );
 }
 
+/** A feat's requirements without a class's level ("Warlock 5, Pact of the
+ * Blade" is "warlock, pact of the blade"): the level is the prerequisite
+ * level, compared on its own, and the export names only the class. */
+const CLASS_LEVEL =
+  /\b(artificer|barbarian|bard|cleric|druid|fighter|monk|paladin|ranger|rogue|sorcerer|warlock|wizard) \d+\b/g;
+const requirementsKey = (v: unknown): string =>
+  norm(v).replace(CLASS_LEVEL, '$1');
+
 /** A starting equipment entry list without its groups, as "type:count:key". */
 const equipmentKey = (s: Raw): string =>
-  ((s.startingEquipment as Raw[]) ?? [])
+  list(s.startingEquipment)
     .filter((e) => e.type !== 'AND' && e.type !== 'OR')
     // A linked item by its id: the same item may sit in the system's
     // compendium or a module's.
@@ -809,7 +901,7 @@ const namesById = (docs: Raw[]) =>
 const grantsKey = (s: Raw, byId = new Map<string, string>()): string =>
   advancementOf(s, 'ItemGrant')
     .flatMap((a) =>
-      ((o(a.configuration).items as Raw[]) ?? []).map((i) => {
+      list(o(a.configuration).items).map((i) => {
         const uuid = String(o(i).uuid);
         // "Compendium.dnd5e.spells.Item.<id>" is "Compendium.dnd5e.spells.<id>".
         return (
@@ -887,6 +979,15 @@ export function compareRaces(ours: Raw[], reference: Raw[]): CompareReport {
     'advancement.asi': (s) => asiKey(s),
     'advancement.trait.grants': (s) => traitKey(s, 'grants'),
     'advancement.trait.choices': (s) => traitKey(s, 'choices'),
+    'advancement.spells': (s) => spellAdvKey(s),
+    // The character levels it grants items at ("0,5": Draconic Flight
+    // comes at 5).
+    'advancement.grantLevels': (s) =>
+      sortedList([
+        ...new Set(
+          advancementOf(s, 'ItemGrant').map((a) => Number(a.level ?? 0)),
+        ),
+      ]),
   };
   // The site names a subrace "Dwarf (Hill)"; dnd5e's 2014 compendium "Hill Dwarf".
   const pairKey = (d: Raw) =>
@@ -920,16 +1021,17 @@ export function compareRaces(ours: Raw[], reference: Raw[]): CompareReport {
  * words, tags dropped, quotes and dashes plain. */
 const plainHtml = (v: unknown): string =>
   String(v ?? '')
-    .replace(/&amp;Reference\[([^\]\s]+)[^\]]*\](?:\{([^}]*)\})?/g, (_, n, t) =>
-      t ?? n,
+    .replace(
+      /&amp;Reference\[([^\]\s]+)[^\]]*\](?:\{([^}]*)\})?/g,
+      (_, n, t) => t ?? n,
     )
     .replace(/@UUID\[[^\]]*\](?:\{([^}]*)\})?/g, '$1')
-    .replace(
-      /\[\[\/damage ([^\]\s]+)(?: type=(\w+))?[^\]]*\]\]/g,
-      (_, r, t) => (t ? `${r} ${t}` : r),
+    .replace(/\[\[\/damage ([^\]\s]+)(?: type=(\w+))?[^\]]*\]\]/g, (_, r, t) =>
+      t ? `${r} ${t}` : r,
     )
-    .replace(/\[\[\/\w+ ([^\]\s#]+)[^\]]*\]\](?:\{([^}]*)\})?/g, (_, r, t) =>
-      t ?? r,
+    .replace(
+      /\[\[\/\w+ ([^\]\s#]+)[^\]]*\]\](?:\{([^}]*)\})?/g,
+      (_, r, t) => t ?? r,
     )
     .replace(/<\/?(?:p|li|ul|ol|table|tr|td|th|br|h\d)\b[^>]*>/g, ' ')
     .replace(/<[^>]+>/g, '')

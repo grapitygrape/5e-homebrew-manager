@@ -20,7 +20,9 @@
  *     (an optional feature's).
  *   - `ability` through `readAbilityImprovement` (`./ability.ts`).
  *   - Proficiencies through `readProficiencies`; `skillToolLanguageProficiencies`
- *     (one choice across skills, tools and languages) as mixed choices.
+ *     (one choice across skills, tools and languages) as mixed choices;
+ *     `savingThrowProficiencies` and `expertise` (skills by name, or "any
+ *     skill you're proficient in").
  *
  * REUSE NOTES
  *   - Pure. What it can't read goes to `notes`.
@@ -63,7 +65,54 @@ export interface FeatReading {
   ability: AbilityImprovementReading | null;
   proficiencies: ProficiencyReading;
   mixed: MixedChoice[];
+  /** Saving throws it grants ("con"), and choices of them. */
+  saves?: { fixed: string[]; choose: { count: number; from: string[] }[] };
+  /** Skills it gives Expertise in: by name, and how many of the skills
+   * the character is proficient in (`anyProficientSkill`). */
+  expertise?: { fixed: string[]; anyProficient: number };
   notes: string[];
+}
+
+const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+
+/** The first alternative of a list field, noting the rest. */
+function firstOf(rec: Entity, key: string, notes: string[]): Raw {
+  const list = (Array.isArray(rec[key]) ? rec[key] : []) as Raw[];
+  if (list.length > 1)
+    notes.push(`${key}: only the first of ${list.length} alternatives is read`);
+  return list[0] ?? {};
+}
+
+/** `savingThrowProficiencies`: `{ con: true }`, `{ choose: { from } }`. */
+function readSaves(rec: Entity, notes: string[]): FeatReading['saves'] {
+  const out: NonNullable<FeatReading['saves']> = { fixed: [], choose: [] };
+  for (const [k, v] of Object.entries(
+    firstOf(rec, 'savingThrowProficiencies', notes),
+  )) {
+    const c = v as Raw | undefined;
+    if (ABILITIES.includes(k) && v === true) out.fixed.push(k);
+    else if (k === 'choose' && Array.isArray(c?.from))
+      out.choose.push({
+        count: typeof c.count === 'number' ? c.count : 1,
+        from: (c.from as unknown[]).filter((a): a is string =>
+          ABILITIES.includes(String(a)),
+        ),
+      });
+    else notes.push(`savingThrowProficiencies: "${k}" isn't read`);
+  }
+  return out;
+}
+
+/** `expertise`: `{ anyProficientSkill: 1 }`, `{ stealth: true }`. */
+function readExpertise(rec: Entity, notes: string[]): FeatReading['expertise'] {
+  const out = { fixed: [] as string[], anyProficient: 0 };
+  for (const [k, v] of Object.entries(firstOf(rec, 'expertise', notes))) {
+    if (k === 'anyProficientSkill' && typeof v === 'number')
+      out.anyProficient += v;
+    else if (v === true) out.fixed.push(k);
+    else notes.push(`expertise: "${k}" isn't read`);
+  }
+  return out;
 }
 
 /** The keys every alternative has with the same value. */
@@ -185,8 +234,6 @@ export function readFeat(
     toolProficiencies: rec.toolProficiencies,
     languageProficiencies: rec.languageProficiencies,
   });
-  for (const k of ['savingThrowProficiencies', 'expertise'])
-    if (rec[k] != null) notes.push(`${k}: not exported yet`);
   return {
     name: String(rec.name ?? ''),
     source: String(rec.source ?? ''),
@@ -197,6 +244,10 @@ export function readFeat(
     ability: readAbilityImprovement(rec.ability, notes),
     proficiencies,
     mixed: readMixed(rec, notes),
+    ...(rec.savingThrowProficiencies != null && {
+      saves: readSaves(rec, notes),
+    }),
+    ...(rec.expertise != null && { expertise: readExpertise(rec, notes) }),
     notes: [...notes, ...proficiencies.notes],
   };
 }

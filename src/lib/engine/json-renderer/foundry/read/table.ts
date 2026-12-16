@@ -158,18 +158,34 @@ export const isRollTable = (
 /** Every roll table inside some entries, in reading order, with the
  * caption each has (if any). */
 export function rollTablesIn(entries: unknown): Obj[] {
-  const out: Obj[] = [];
-  const walk = (n: unknown): void => {
-    if (Array.isArray(n)) return n.forEach(walk);
+  return rollTablesWithHeadings(entries).map((t) => t.table);
+}
+
+/** A roll table and the names of the entries around it, outermost first
+ * ("Chapter 5", "Random Encounters", "Odd Finds"). */
+export interface PlacedTable {
+  table: Obj;
+  headings: string[];
+}
+
+/** Every roll table inside some entries, in reading order, with the
+ * headings it sits under. */
+export function rollTablesWithHeadings(entries: unknown): PlacedTable[] {
+  const out: PlacedTable[] = [];
+  const walk = (n: unknown, headings: string[]): void => {
+    if (Array.isArray(n)) return n.forEach((x) => walk(x, headings));
     if (!n || typeof n !== 'object') return;
     const o = n as Obj;
     if (o.type === 'table') {
-      if (isRollTable(readRollTable(o))) out.push(o);
+      if (isRollTable(readRollTable(o))) out.push({ table: o, headings });
       return;
     }
-    if (o.type === 'tableGroup') return walk(o.tables);
-    for (const k of ['entries', 'items', 'entry']) if (k in o) walk(o[k]);
+    const name = typeof o.name === 'string' ? untag(o.name).trim() : '';
+    const inner = name && o.type !== 'item' ? [...headings, name] : headings;
+    if (o.type === 'tableGroup') return walk(o.tables, inner);
+    for (const k of ['entries', 'items', 'entry'])
+      if (k in o) walk(o[k], inner);
   };
-  walk(entries);
+  walk(entries, []);
   return out;
 }

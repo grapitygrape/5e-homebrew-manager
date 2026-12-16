@@ -105,7 +105,7 @@ export function decksToFoundry(
   ctx: FoundryExportContext,
   files: ExportFiles,
 ): { documents: ExportedDocument[]; failed: FoundryExport['failed'] } {
-  const links = fileLinks(brew, ctx);
+  const links = fileLinks(brew, ctx, files);
   const documents: ExportedDocument[] = [];
   const failed: FoundryExport['failed'] = [];
   for (const deck of resolveFile(brew, files).records('deck') as Entity[]) {

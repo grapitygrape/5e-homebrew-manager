@@ -15,7 +15,7 @@
  *     walking speed); `darkvision` and `blindsight` in feet.
  *   - `creatureTypes` (the first; "humanoid" when none).
  *   - `ability` through `readAbilityImprovement`, proficiencies through
- *     `readProficiencies`.
+ *     `readProficiencies`, `feats` through `readFeatGrants`.
  *   - `resist`, `immune`, `vulnerable` and `conditionImmune` as trait keys
  *     (`dr:poison`), a choice ("one of acid, cold…") as a choice.
  *   - Traits: every named entry, except the ones the fields above already
@@ -33,6 +33,7 @@ import {
   type AbilityImprovementReading,
 } from './ability.ts';
 import { readProficiencies, type ProficiencyReading } from './proficiency.ts';
+import { readFeatGrants, type FeatChoice, type FeatRef } from './background.ts';
 
 type Raw = Record<string, unknown>;
 
@@ -60,6 +61,10 @@ export interface RaceReading {
    * immunities as trait keys: `dr:poison`, or a choice of one. */
   defenses: { grants: string[]; choices: { count: number; pool: string[] }[] };
   traits: RaceTrait[];
+  /** Feats it grants, and feats the player picks ("an Origin feat of
+   * your choice"). */
+  feats: FeatRef[];
+  featChoices: FeatChoice[];
   /** Text before the first trait ("Your elf character has…"). */
   intro: Entry[];
   notes: string[];
@@ -164,8 +169,9 @@ export function readRace(rec: Entity): RaceReading {
     toolProficiencies: rec.toolProficiencies,
     languageProficiencies: rec.languageProficiencies,
   });
-  for (const k of ['additionalSpells', 'feats'])
-    if (rec[k] != null) notes.push(`${k}: not exported yet`);
+  if (rec.additionalSpells != null)
+    notes.push('additionalSpells: not exported yet');
+  const feats = readFeatGrants(rec, notes);
 
   const sizes = (Array.isArray(rec.size) ? rec.size : []).flatMap((s) => {
     const key = SIZES[String(s)];
@@ -211,6 +217,8 @@ export function readRace(rec: Entity): RaceReading {
     proficiencies,
     defenses: readDefenses(rec, notes),
     traits,
+    feats: feats.feats,
+    featChoices: feats.choices,
     intro,
     notes: [...notes, ...proficiencies.notes],
   };

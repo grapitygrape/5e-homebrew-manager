@@ -84,6 +84,24 @@ the actor (1.13.0), keeping the export's id and quantity, and for a weapon
 the stat block's name, text and attack. The dialog's "Copy spells onto each
 creature" copies every spell instead. Copies of gear wait on the item writer.
 
+## Folders
+
+An export's compendia go in one Compendium sidebar folder, named after the
+file's title unless the request names another (`ExportRequest.folder`), as
+the official modules put a book's compendia in a folder of their own.
+Inside each compendium the exporter sorts documents into folders the way
+dnd5e's 2024 compendia do (`foundry/dnd5e/folders.ts`): spells by level,
+creatures by type, a class with its subclasses and their features, a
+species' traits under "Traits", feats by category, optional features by
+type. Folder ids are stable, like document ids.
+
+The bridge (1.15.0) makes the sidebar folder on `packOpen` and finds it
+again by a flag after the GM renames or moves it; a compendium the GM moved
+into a folder of their own stays there. `packWrite` makes a compendium's
+folders before its documents (the first batch carries them). With an older
+bridge, which doesn't answer `makesFolders`, the export makes no folders.
+Why, and what's left to decide: [`intake/COMPENDIUM-FOLDERS.md`](./intake/COMPENDIUM-FOLDERS.md).
+
 ## Adding a type
 
 1. A reader in `read/<type>.ts`, if the type needs one. A creature reader

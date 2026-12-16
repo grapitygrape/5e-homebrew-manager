@@ -39,6 +39,8 @@
  *      connected world (state/foundry.svelte.ts)
  *  12. Lists page → listTargets / listSend commands (docs/LISTS-PLAN.md)
  *      the pure rules are foundry-homebrew-bridge/scripts/lib/list-send.js
+ *  13. Browse Foundry → catalogPacks, then catalogRows per slice
+ *      the rows are foundry-homebrew-bridge/scripts/lib/catalog.js
  *
  *   A refused stream gets a readable 403 (CORS headers included), so the
  *   module can tell "not allowed" from "not running".
@@ -72,8 +74,10 @@ export const BRIDGE_FEATURES = {
   /** Sends spells lists and creatures lists, and the site browser sends to NPCs and vehicles (module 1.8.0). */
   listSpells: 'listSpells',
   listCreatures: 'listCreatures',
-  /** Writes documents the manager's exporters built into a world compendium (worldInfo, packOpen, packWrite; module 1.11.0; copying the compendium items an export names, 1.13.0; feats and contained items in the compendium list, 1.13.1). */
+  /** Writes documents the manager's exporters built into a world compendium (worldInfo, packOpen, packWrite; module 1.11.0; copying the compendium items an export names, 1.13.0; feats and contained items in the compendium list, 1.13.1; folders, 1.15.0, reported by packOpen's `makesFolders`). */
   packWrite: 'packWrite',
+  /** Lists every compendium and world item and actor for Browse Foundry (catalogPacks, catalogRows; module 1.14.0). */
+  catalog: 'catalog',
   /** Reads a document back as list entries for Import from Foundry (module 1.9.0). */
   listRead: 'listRead',
   /** Sends a spells list to a dnd5e spell list page, new or existing (module 1.9.0). */
@@ -190,7 +194,9 @@ export type FoundryCommand =
   | ListReadCommand
   | WorldInfoCommand
   | PackOpenCommand
-  | PackWriteCommand;
+  | PackWriteCommand
+  | CatalogPacksCommand
+  | CatalogRowsCommand;
 
 /** A command as the caller writes it; the transport adds `requestId`. */
 export type FoundryCommandInput = FoundryCommand extends infer C
@@ -407,6 +413,8 @@ export interface PackOpenCommand {
   label: string;
   documentName: 'Item' | 'Actor' | 'JournalEntry' | 'RollTable';
   clear?: boolean;
+  /** The Compendium sidebar folder to put it in, outermost first (module 1.15.0). */
+  folder?: string[];
 }
 
 /**
@@ -418,6 +426,23 @@ export interface PackWriteCommand {
   action: 'packWrite';
   pack: string;
   documents: Record<string, unknown>[];
+  /** Folders inside the pack to make first, parents first (module 1.15.0). */
+  folders?: Record<string, unknown>[];
+}
+
+/** Browse Foundry: list every compendium and world directory the catalog shows. */
+export interface CatalogPacksCommand {
+  requestId: string;
+  action: 'catalogPacks';
+}
+
+/** Browse Foundry: one slice of one of them, as rows. */
+export interface CatalogRowsCommand {
+  requestId: string;
+  action: 'catalogRows';
+  pack: string;
+  offset: number;
+  limit: number;
 }
 
 /** How an added entry arrives: as itself, as a spell scroll, or as a merchant's service. */
@@ -482,6 +507,18 @@ export interface ScanHit {
 }
 
 /** What the bridge POSTs back. */
+/** Where packOpen put a compendium in the Compendium sidebar. */
+export interface PackFolderPlacement {
+  /** The folder path the export asked for. */
+  path: string[];
+  /** Folders it had to make. */
+  created: number;
+  /** It was put in that folder now (new, never placed, or in a folder the bridge made). */
+  moved: boolean;
+  /** The folder it's in now; another one when the GM moved it there. */
+  in: string | null;
+}
+
 export interface BridgeResult {
   clientId: string;
   requestId: string;
@@ -524,9 +561,19 @@ export interface BridgeResult {
   label?: string;
   existed?: boolean;
   cleared?: number;
+  /** A packOpen (module 1.15.0): the bridge makes folders, and the sidebar folder the pack is in. */
+  makesFolders?: boolean;
+  folder?: PackFolderPlacement;
   /** A packWrite: documents written, how many of them replaced ones already there. Refusals are in `failed`. */
   written?: number;
   replaced?: number;
+  /** A packWrite (module 1.15.0): folders inside the pack made and updated. */
+  folders?: { created: number; updated: number };
+  /** A catalogPacks: every compendium and world directory the catalog lists. */
+  packs?: CatalogSource[];
+  /** A catalogRows: one slice of one of them, and how many rows it has in all. */
+  rows?: CatalogRow[];
+  total?: number;
 }
 
 /**
@@ -619,4 +666,52 @@ export interface FoundryReport {
   searched: { packs: number; documents: number };
   summary: ReportSummary;
   rows: ReportRow[];
+}
+
+/**
+ * Browse Foundry (module 1.14.0): where a catalog row comes from, a compendium
+ * or one of the world's own directories (`world:Item`, `world:Actor`). Built in
+ * foundry-homebrew-bridge/scripts/catalog.js; rows by scripts/lib/catalog.js.
+ */
+export interface CatalogSource {
+  /** "dnd5e.spells24", or "world:Item". */
+  collection: string;
+  label: string;
+  documentName: string;
+  packageId: string;
+  packageTitle: string;
+  packageType: string;
+  /** How many documents it holds. */
+  count: number;
+}
+
+/** One document in the catalog: what it is, where it's from, how to open it. */
+export interface CatalogRow {
+  uuid: string;
+  name: string;
+  /** Document type: "Item", "Actor", "JournalEntry", "RollTable". */
+  doc: string;
+  /** The document's own type: "spell", "weapon", "npc"… */
+  type: string;
+  /** Its subtype: a weapon's category, a feature's kind, a creature's type. */
+  sub?: string;
+  /** A spell's level, or a character's level. */
+  level?: number;
+  /** A creature's challenge rating. */
+  cr?: number;
+  school?: string;
+  rarity?: string;
+  size?: string;
+  book?: string;
+  /** "2014" or "2024", when the document says. */
+  rules?: string;
+  img?: string;
+  /** The collection it's in (CatalogSource.collection). */
+  source: string;
+}
+
+/** Rows that are the same thing in different places, the preferred one first. */
+export interface CatalogGroup {
+  key: string;
+  rows: CatalogRow[];
 }

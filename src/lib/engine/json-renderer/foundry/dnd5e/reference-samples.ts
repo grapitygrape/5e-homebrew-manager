@@ -236,8 +236,15 @@ export const SAMPLE_SUBCLASS = {
   subclassFeatures: [
     'Keeper of the Deep|Tidewarden|SampleBook|Deep|SampleBook|3',
   ],
-  // Always prepared, linked to the world's compendia.
-  additionalSpells: [{ prepared: { 3: ['breaking swell|samplebook'] } }],
+  // Always prepared, linked to the world's compendia; a cantrip to choose;
+  // a spell added to the class's list.
+  additionalSpells: [
+    {
+      prepared: { 3: ['breaking swell|samplebook'] },
+      known: { 3: [{ choose: 'level=0|class=Tidewarden' }] },
+      expanded: { s1: ['breaking swell|samplebook', 'undertow|samplebook'] },
+    },
+  ],
 };
 
 export const SAMPLE_SUBCLASS_FEATURES = [
@@ -680,6 +687,75 @@ export const SAMPLE_RACES = [
   },
 ];
 
+/** A species whose lineages each change its breath's damage type (a
+ * ModifyItem) and that offers a choice of gifts in so many words. */
+const GALE_BREATH = (type: string) =>
+  `As a {@variantrule Bonus Action|XPHB}, you exhale a gust in a 15-foot {@variantrule Cone [Area of Effect]|XPHB|Cone}. Each creature there must make a Dexterity saving throw ({@dc 8} plus your Constitution modifier and {@variantrule Proficiency|XPHB|Proficiency Bonus}), taking {@damage 1d8} ${type} on a failed save, or half as much on a success.`;
+
+SAMPLE_RACES.push({
+  name: 'Gale-kin',
+  source: SOURCE,
+  page: 12,
+  edition: 'one',
+  size: ['M'],
+  speed: 30,
+  creatureTypes: ['humanoid'],
+  entries: [
+    'Gale-kin are born in the high passes.',
+    {
+      type: 'entries',
+      name: 'Gale Ancestry',
+      entries: ['Choose the wind your line descends from.'],
+    },
+    {
+      type: 'entries',
+      name: 'Gust Breath',
+      entries: [GALE_BREATH("damage of your ancestry's type")],
+    },
+    {
+      type: 'entries',
+      name: 'Pass Gifts',
+      entries: [
+        'Choose one of the following gifts:',
+        {
+          type: 'list',
+          style: 'list-hang-notitle',
+          items: [
+            {
+              type: 'item',
+              name: 'Sure Step.',
+              entries: ['You ignore difficult terrain made of snow.'],
+            },
+            {
+              type: 'item',
+              name: 'Thin Air.',
+              entries: ['You can hold your breath for 1 hour.'],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  _versions: ['Cold', 'Thunder'].map((type) => ({
+    name: `Gale-kin; ${type} Wind`,
+    source: SOURCE,
+    _mod: {
+      entries: [
+        { mode: 'removeArr', names: 'Gale Ancestry' },
+        {
+          mode: 'replaceArr',
+          replace: 'Gust Breath',
+          items: {
+            type: 'entries',
+            name: 'Gust Breath',
+            entries: [GALE_BREATH(`${type} damage`)],
+          },
+        },
+      ],
+    },
+  })),
+} as never);
+
 export const SAMPLE_SUBRACES = [
   {
     name: 'Reef',
@@ -867,6 +943,52 @@ export const SAMPLE_BOOK_DATA = {
 };
 
 /** Every sample as one homebrew file. */
+/**
+ * Side data, as a creator writes it for the import tool (`side-data.ts`
+ * merges it): a summon the spell's text can't say, added to its own
+ * activities, and a feature's uses and lasting effect in the old shape.
+ */
+export const SAMPLE_SIDE_DATA = {
+  foundrySpell: [
+    {
+      name: 'Salt Ward',
+      source: SOURCE,
+      _merge: { activities: true },
+      activities: [
+        {
+          type: 'summon',
+          name: 'Call a Warden',
+          profiles: [{ uuid: '@creature[Reef Warden|SampleBook]', count: 1 }],
+          match: { proficiency: true },
+        },
+      ],
+    },
+  ],
+  foundryClassFeature: [
+    {
+      name: 'Shoreguard',
+      source: SOURCE,
+      className: 'Tidewarden',
+      classSource: SOURCE,
+      level: 1,
+      system: { 'uses.max': '@prof', 'uses.per': 'lr' },
+      effects: [
+        {
+          name: 'Shore Footing',
+          transfer: true,
+          changes: [
+            {
+              key: 'system.attributes.movement.swim',
+              mode: 4,
+              value: '@attributes.movement.walk',
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 export const SAMPLE_BREW = {
   _meta: SAMPLE_META,
   baseitem: SAMPLE_BASE_ITEMS,
@@ -896,4 +1018,5 @@ export const SAMPLE_BREW = {
   card: SAMPLE_CARDS,
   book: [SAMPLE_BOOK],
   bookData: [SAMPLE_BOOK_DATA],
+  ...SAMPLE_SIDE_DATA,
 };

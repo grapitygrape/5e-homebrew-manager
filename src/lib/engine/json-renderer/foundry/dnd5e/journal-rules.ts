@@ -79,7 +79,7 @@ export function rulesToFoundry(
   files: ExportFiles,
 ): { documents: ExportedDocument[]; failed: FoundryExport['failed'] } {
   const lib = resolveFile(brew, files);
-  const links = fileLinks(brew, ctx);
+  const links = fileLinks(brew, ctx, files);
   const documents: ExportedDocument[] = [];
   const failed: FoundryExport['failed'] = [];
   for (const kind of RULE_KINDS) {

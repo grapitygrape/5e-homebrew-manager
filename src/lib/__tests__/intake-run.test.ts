@@ -1,0 +1,151 @@
+/**
+ * lib/intake-run.ts — the Prepare for Foundry page's steps end to end with
+ * fake files: plan writes the calls and marks them sent, a pasted reply is
+ * checked into a result and a proposal, Apply writes the accepted proposal
+ * into the overlay as the files are on disk now, and the status counts what
+ * is open. Made-up records; the synced exporter.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import {
+  emptyIntakeState,
+  emptyOverlay,
+  ingestPastedReply,
+  type IntakeCallMeta,
+  type IntakeFiles,
+  type IntakeResultFile,
+} from '#lib/engine/intake/index.ts';
+
+vi.mock('#lib/api/index.ts', () => ({
+  applyIntakeDecisions: vi.fn(),
+  getIntakeFiles: vi.fn(),
+  getIntakeReplies: vi.fn(),
+  getIntakeRun: vi.fn(),
+  getPreviewData: vi.fn(),
+  getPreviewSiteFiles: vi.fn(),
+  getSchemaMap: vi.fn(),
+  readHomebrewFile: vi.fn(),
+  saveIntakeCheck: vi.fn(),
+  saveIntakePlan: vi.fn(),
+}));
+
+const { applyIntakeStaged, checkIntakeReplies, intakeStatus, planIntakeRun, readIntakeContext } =
+  await import('../intake-run.ts');
+type IntakeIo = import('../intake-run.ts').IntakeIo;
+
+const brew = {
+  _meta: { sources: [{ json: 'TestBrew', abbreviation: 'TB', full: 'Test Brew' }] },
+  spell: [
+    {
+      name: 'Ember Lash',
+      source: 'TestBrew',
+      level: 1,
+      school: 'V',
+      time: [{ number: 1, unit: 'action' }],
+      range: { type: 'point', distance: { type: 'feet', amount: 30 } },
+      components: { v: true, s: true },
+      duration: [{ type: 'instant' }],
+      entries: [
+        'A whip of fire lashes one creature you can see within range. The target must make a Dexterity saving throw. It takes {@damage 2d6} fire damage on a failed save, or half as much on a successful one.',
+      ],
+    },
+  ],
+};
+
+/** The app data folder, in memory, as intake-service.ts keeps it. */
+function fakeIo() {
+  const disk = {
+    state: emptyIntakeState(),
+    overlay: emptyOverlay(),
+    calls: [] as IntakeCallMeta[],
+    prompts: {} as Record<string, string>,
+    replies: {} as Record<string, string>,
+    results: {} as Record<string, IntakeResultFile>,
+    report: '',
+    backups: 0,
+  };
+  const io: IntakeIo = {
+    read: async () => structuredClone(brew),
+    files: async (): Promise<IntakeFiles> => ({
+      state: structuredClone(disk.state),
+      problems: [],
+      calls: structuredClone(disk.calls),
+      results: structuredClone(disk.results),
+      replied: Object.keys(disk.replies),
+      overlay: structuredClone(disk.overlay),
+      canUndo: disk.backups > 0,
+    }),
+    state: async () => structuredClone(disk.state),
+    replies: async (_f, ids) => Object.fromEntries(ids.map((id) => [id, disk.replies[id] ?? null])),
+    savePlan: async (_f, calls, state) => {
+      for (const c of calls) {
+        disk.prompts[c.meta.id] = c.prompt;
+        disk.calls = [...disk.calls.filter((x) => x.id !== c.meta.id), c.meta];
+      }
+      disk.state = state;
+    },
+    saveCheck: async (_f, results, state, report) => {
+      for (const r of results) disk.results[r.call] = r;
+      disk.state = state;
+      disk.report = report;
+    },
+    apply: async (_f, overlay, state) => {
+      disk.backups++;
+      disk.overlay = overlay;
+      disk.state = state;
+      return { backup: `b${disk.backups}` };
+    },
+  };
+  return { disk, io };
+}
+
+describe('intake run, through fake files', () => {
+  it('plans, checks a pasted reply, applies an accept, and counts what is left', async () => {
+    const { disk, io } = fakeIo();
+    const ctx = await readIntakeContext('Test.json', io);
+
+    const plan = await planIntakeRun('Test.json', { all: true, ctx, io });
+    expect(plan.calls).toBeGreaterThan(0);
+    expect(plan.written).toBe(plan.calls);
+    const call = disk.calls.find((c) => c.kind === 'spell')!;
+    expect(disk.prompts[call.id]).toContain('Ember Lash');
+    expect(disk.state.records['spell|ember lash|testbrew'].status).toBe('sent');
+
+    // Nothing to check before a reply comes back.
+    expect((await checkIntakeReplies('Test.json', { ctx, io })).checked).toBe(0);
+
+    const pasted = ingestPastedReply(
+      `Here it is:\n\`\`\`json\n${JSON.stringify({
+        records: [
+          {
+            key: { prop: 'spell', name: 'Ember Lash', source: 'TestBrew' },
+            verdict: 'change',
+            why: 'The lash leaves the target burning.',
+            effects: [{ quote: 'A whip of fire lashes one creature', foundryId: 'lashed', name: 'Lashed', statuses: ['burning'], duration: { value: 1, units: 'rounds' } }],
+          },
+        ],
+      })}\n\`\`\``,
+    );
+    disk.replies[call.id] = pasted.text!;
+    const progress: [number, number][] = [];
+    const checked = await checkIntakeReplies('Test.json', { ctx, io, onProgress: (d, t) => progress.push([d, t]) });
+    expect(checked).toMatchObject({ checked: 1, change: 1, invalid: 0, schema: false });
+    expect(progress.at(-1)).toEqual([1, 1]);
+    expect(disk.results[call.id].records[0].after?.join('\n')).toContain('effect "Lashed"');
+    expect(disk.state.records['spell|ember lash|testbrew'].status).toBe('proposed');
+    expect(disk.report).toContain('Ember Lash');
+
+    const applied = await applyIntakeStaged('Test.json', { 'spell|ember lash|testbrew': { decision: 'accept' } }, io);
+    expect(applied).toMatchObject({ accepted: 1, rejected: 0, redo: 0, backup: 'b1' });
+    expect(disk.overlay.records['spell|ember lash|testbrew'].side?.array).toBe('foundrySpell');
+    expect(disk.state.records['spell|ember lash|testbrew'].status).toBe('accepted');
+
+    // Nothing staged that still fits: nothing written.
+    const again = await applyIntakeStaged('Test.json', { 'spell|ember lash|testbrew': { decision: 'accept' } }, io);
+    expect(again.backup).toBe(null);
+    expect(disk.backups).toBe(1);
+
+    const status = await intakeStatus('Test.json', { ctx, io });
+    expect(status.records).toBe(ctx.record.size);
+    expect(status.gaps.stale).toBe(0);
+  });
+});

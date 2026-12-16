@@ -1,0 +1,508 @@
+/**
+ * scripts/intake.ts — the LLM intake pass on one brew, from a shell, with
+ * no UI (docs/intake/RUNBOOK.md). The Claude Code skill
+ * (.claude/skills/homebrew-intake) drives it; a person can too.
+ *
+ *   node --experimental-strip-types scripts/intake.ts <command> --brew <file.json> --data <app data folder> [options]
+ *
+ * COMMANDS
+ *   plan      gate the brew's records, write a prompt per call:
+ *             content/intake/<brew>/calls/<id>.md (+ .json)
+ *   check     check every reply in replies/<id>.json (stages 1-4), write
+ *             results/<id>.json and report.md, update the state
+ *   accept    accept checked proposals into overlay.json:
+ *             --record <id> | --family <family id or label words> | --all;
+ *             a family or --all first shows a spot check and needs --yes;
+ *             proposals that remove the creator's side data need --record
+ *   reject    --record <id> [--reason "…"]
+ *   redo      --record <id> --note "…" (asked again on the next plan)
+ *   undo      restore overlay and state from before the last accept/reject
+ *   status    counts by status and family, calls waiting for replies
+ *   paste     --call <id>: print the call as one prompt to copy
+ *   ingest    --call <id> --file <reply.txt>: keep a pasted reply
+ *   export    --out <file.json>: export to Foundry documents with the overlay
+ *             applied (what Export to Foundry would write), and a summary
+ *
+ * OPTIONS
+ *   --site <folder>     the site's data folder, for records that _copy site records
+ *   --schema <folder>   5etools-utils' schema/brew, for stage 3 (schema)
+ *   --all-records       plan: "check everything" (every record with a document)
+ *   --dnd5e <version>   the reference data to use (default: the newest)
+ *
+ * The brew file is only read. Everything is written under --data.
+ */
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { setFs } from '#lib/fs/index.ts';
+import { nodeFsAdapter } from '#lib/server/node-fs.ts';
+import { setConfigProvider, type ConfigProvider } from '#lib/services/config.ts';
+import {
+  appliedHash,
+  applyIntakeOverlay,
+  checkCall,
+  decide,
+  estimateRun,
+  fixedParts,
+  estimateTokens,
+  familyOf,
+  gateAll,
+  markReplied,
+  markSent,
+  overlayRecord,
+  planIntake,
+  prepareIntake,
+  promptForCall,
+  callFileText,
+  pastePrompt,
+  readExport,
+  requestRedo,
+  reviewFamilyOf,
+  stripMarkers,
+  TEMPLATE_VERSION,
+  withAccepted,
+  type CallCheck,
+  type CheckedRecord,
+  type IntakeContext,
+  type IntakeState,
+  type PlannedCall,
+} from '#lib/engine/intake/index.ts';
+import { ingestPastedReply } from '#lib/engine/intake/reply.ts';
+import { intakeReference } from '#lib/engine/json-renderer/foundry/intake/index.ts';
+import {
+  brewRules,
+  brewSource,
+  exportForFoundry,
+} from '#lib/engine/json-renderer/foundry/index.ts';
+import { resolveFile } from '#lib/engine/json-renderer/api/index.ts';
+import { siteDataPaths } from '#lib/engine/json-renderer/api/site.ts';
+import { createSchemaValidator } from '#lib/engine/audit/schema-validate.ts';
+import {
+  callPromptPath,
+  intakeDir,
+  listCalls,
+  loadIntakeOverlay,
+  loadIntakeState,
+  readReply,
+  readResult,
+  replyPath,
+  saveDecision,
+  saveIntakeState,
+  undoLastDecision,
+  writeCall,
+  writeReply,
+  writeReport,
+  writeResult,
+  type IntakeCallFile,
+} from '#lib/services/intake-service.ts';
+
+type Obj = Record<string, unknown>;
+
+// ---- arguments -----------------------------------------------------------------
+
+const argv = process.argv.slice(2);
+const command = argv[0];
+const opt = (name: string): string | undefined => {
+  const i = argv.indexOf(`--${name}`);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+const flag = (name: string) => argv.includes(`--${name}`);
+const need = (name: string): string => {
+  const v = opt(name);
+  if (!v) {
+    console.error(`--${name} is required`);
+    process.exit(2);
+  }
+  return v;
+};
+
+const brewPath = path.resolve(need('brew'));
+const dataRoot = path.resolve(need('data'));
+const brewFile = path.basename(brewPath);
+
+setFs(nodeFsAdapter);
+const provider = {
+  root: () => dataRoot,
+  storePath: () => path.join(dataRoot, 'hbm-config.json'),
+} as unknown as ConfigProvider;
+setConfigProvider(provider);
+
+const now = () => new Date().toISOString();
+
+// ---- reading the brew --------------------------------------------------------
+
+function loadBrew(): Obj {
+  return JSON.parse(readFileSync(brewPath, 'utf8').replace(/^﻿/, '')) as Obj;
+}
+
+function siteFiles(brew: Obj): unknown[] {
+  const site = opt('site');
+  if (!site) return [];
+  const read = (p: string): Obj | null => {
+    try {
+      return JSON.parse(readFileSync(path.join(site, p), 'utf8')) as Obj;
+    } catch {
+      return null;
+    }
+  };
+  return siteDataPaths(brew, read, { castSpells: true }).map(read).filter(Boolean);
+}
+
+function context(brew: Obj): IntakeContext {
+  const files = siteFiles(brew);
+  const exporter = (b: Obj) =>
+    exportForFoundry(
+      b,
+      { source: brewSource(b), rules: brewRules(b), packs: {} },
+      { siteFiles: files, folders: false },
+    ) as unknown as ReturnType<Parameters<typeof prepareIntake>[1]['exporter']>;
+  const lib = resolveFile(brew, { siteFiles: files });
+  return prepareIntake(brew, {
+    resolved: (prop) => lib.records(prop) as Obj[],
+    exporter,
+    refs: intakeReference(opt('dnd5e')),
+  });
+}
+
+function schemaValidate(): ((doc: Obj) => string[]) | undefined {
+  const dir = opt('schema');
+  if (!dir) return undefined;
+  const map: Record<string, Obj> = {};
+  const walk = (d: string, rel = '') => {
+    for (const f of readdirSync(d)) {
+      const p = path.join(d, f);
+      if (statSync(p).isDirectory()) walk(p, `${rel}${f}/`);
+      else if (f.endsWith('.json')) map[`${rel}${f}`] = JSON.parse(readFileSync(p, 'utf8')) as Obj;
+    }
+  };
+  walk(dir);
+  const v = createSchemaValidator(map as never);
+  return (doc) => v.validate(doc, 'brew').map((i) => `${i.pointer}: ${i.message}`);
+}
+
+const callOf = (c: IntakeCallFile): PlannedCall => ({
+  id: c.id,
+  kind: c.kind,
+  label: c.label,
+  families: c.families,
+  records: c.records as unknown as PlannedCall['records'],
+  tokens: c.tokens,
+});
+
+// ---- commands ------------------------------------------------------------------
+
+const PRICES = {
+  'Opus 5.5': { input: 4, cached: 0.2, output: 20 },
+  'Sonnet 5.5': { input: 2, cached: 0.1, output: 10 },
+};
+
+async function plan() {
+  const t0 = performance.now();
+  const brew = loadBrew();
+  const ctx = context(brew);
+  const { state } = await loadIntakeState(brewFile);
+  const all = flag('all-records') ? new Set(ctx.families.map((f) => f.id)) : undefined;
+  const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo).map(([id]) => id));
+  const gated = gateAll(ctx, { redo, ...(all ? { all } : {}) });
+  const calls = planIntake(ctx, state, gated);
+  const existing = new Map((await listCalls(brewFile)).map((c) => [c.id, c]));
+  let next: IntakeState = state;
+  let written = 0;
+  let reused = 0;
+  for (const call of calls) {
+    const prompt = promptForCall(ctx, call, state);
+    const meta: IntakeCallFile = {
+      ...call,
+      records: call.records as unknown as IntakeCallFile['records'],
+      promptTokens: prompt.sizes.total as number,
+      dnd5e: ctx.refs.dnd5e,
+      template: TEMPLATE_VERSION,
+      createdAt: existing.get(call.id)?.createdAt ?? now(),
+    };
+    if (existing.has(call.id)) reused++;
+    else written++;
+    await writeCall(brewFile, meta, callFileText(call, prompt.text, replyPath(brewFile, call.id)));
+    next = markSent(
+      next,
+      { id: call.id, sentAt: now(), transport: 'agent' },
+      call.records.map((r) => ({ key: r.key, hash: r.hash })),
+    );
+  }
+  await saveIntakeState(brewFile, next);
+  const gatedCount = [...gated.values()].flat().length;
+  console.log(`${brewFile}: ${ctx.families.length} families, ${ctx.record.size} records; the gate picked ${gatedCount}.`);
+  const reasons = new Map<string, number>();
+  for (const g of [...gated.values()].flat()) for (const r of g.reasons) reasons.set(r, (reasons.get(r) ?? 0) + 1);
+  console.log(`  why: ${[...reasons].map(([r, n]) => `${r} ${n}`).join(', ')}`);
+  console.log(`${calls.length} calls to answer (${written} new, ${reused} already written):`);
+  const fixed = (k: string) => estimateTokens(Object.values(fixedParts(k, ctx.refs)).join('\n\n'));
+  for (const c of calls) console.log(`  ${c.id}  ${c.label}  (${c.records.length} records, ~${c.tokens} tokens of records)`);
+  for (const [name, price] of Object.entries(PRICES)) {
+    const e = estimateRun(calls, fixed, price, { tokensPerSecond: name.startsWith('Opus') ? 45 : 70 });
+    console.log(`  ${name}: ~$${e.dollars} (${e.input} in, ${e.cached} cached, ${e.output} out), ~${e.minutes} min at 4 calls at a time`);
+  }
+  console.log(`Prompts: ${path.join(intakeDir(brewFile), 'calls')}  (${Math.round(performance.now() - t0)} ms)`);
+}
+
+interface ResultFile {
+  call: string;
+  checkedAt: string;
+  errors: string[];
+  records: (CheckedRecord & { before?: string[]; after?: string[]; sideNotes?: string[] })[];
+}
+
+async function check() {
+  const brew = loadBrew();
+  const ctx = context(brew);
+  const { state } = await loadIntakeState(brewFile);
+  const { overlay } = await loadIntakeOverlay(brewFile);
+  const validate = schemaValidate();
+  const calls = await listCalls(brewFile);
+  const only = opt('call');
+  let next = state;
+  const report: string[] = [`# Intake check: ${brewFile}`, '', `Checked ${now()}.`, ''];
+  let n = 0;
+  const totals = { change: 0, keep: 0, invalid: 0 };
+  for (const c of calls) {
+    if (only && c.id !== only) continue;
+    const text = await readReply(brewFile, c.id);
+    if (text == null) continue;
+    const prev = await readResult<ResultFile>(brewFile, c.id);
+    if (prev && !flag('again') && !only && state.calls[c.id]?.repliedAt) continue;
+    n++;
+    const call = callOf(c);
+    const res: CallCheck = checkCall(ctx, call, text, { validate, base: overlay });
+    const records = res.records.map((r) => {
+      const d = res.dry.get(r.id);
+      return { ...r, ...(d ? { before: d.before, after: d.after, sideNotes: d.notes } : {}) };
+    });
+    await writeResult(brewFile, c.id, { call: c.id, checkedAt: now(), errors: res.errors, records } satisfies ResultFile);
+    next = markReplied(
+      next,
+      c.id,
+      res.records.map((r) => ({
+        id: r.id,
+        outcome: r.verdict,
+        ...(r.verdict === 'invalid' ? { reason: [...res.errors, ...r.errors].join('; ').slice(0, 500) } : {}),
+      })),
+      now(),
+    );
+    report.push(`## ${c.label} (${c.id})`, '');
+    for (const e of res.errors) report.push(`- call error: ${e}`);
+    for (const r of records) {
+      totals[r.verdict]++;
+      report.push(`### ${r.key.name} (${r.key.prop}): ${r.verdict}${r.flags.length ? ` [${r.flags.join(', ')}]` : ''}`);
+      if (r.why) report.push(`${r.why}`);
+      for (const e of r.errors) report.push(`- error: ${e}`);
+      for (const w of r.warnings) report.push(`- warning: ${w}`);
+      if (r.verdict === 'change') {
+        report.push('', '```', 'before:', ...(r.before ?? []), 'after:', ...(r.after ?? []), '```');
+        for (const x of r.native ?? []) report.push(`- native ${x.field} = ${JSON.stringify(x.value)} ("${x.quote}")`);
+        for (const x of r.options ?? []) report.push(`- options: ${JSON.stringify(x)}`);
+      }
+      for (const l of r.leftOut) report.push(`- left out${l.assumed ? ' (assumed rule)' : ''}: "${String(l.quote ?? '').slice(0, 80)}" — ${String(l.reason ?? '')}`);
+      report.push('');
+    }
+    console.log(`${c.id}: ${records.map((r) => `${r.key.name}=${r.verdict}${r.errors.length ? `(${r.errors.length} errors)` : ''}`).join(', ')}${res.errors.length ? ` | call errors: ${res.errors.join('; ')}` : ''}`);
+  }
+  await saveIntakeState(brewFile, next);
+  const file = await writeReport(brewFile, report.join('\n'));
+  const waiting = calls.filter((c) => !state.calls[c.id]?.repliedAt).length;
+  console.log(`Checked ${n} replies: ${totals.change} changes, ${totals.keep} keeps, ${totals.invalid} invalid. Report: ${file}`);
+  if (!n) console.log(`No new replies (${waiting} calls without a checked reply). Use --again to re-check all.`);
+}
+
+/** Every checked proposal waiting on a decision, with its result. */
+async function proposals(state: IntakeState) {
+  const calls = await listCalls(brewFile);
+  const out: { rec: CheckedRecord; call: IntakeCallFile; family: string }[] = [];
+  for (const c of calls) {
+    const res = await readResult<ResultFile>(brewFile, c.id);
+    if (!res) continue;
+    for (const r of res.records) {
+      const s = state.records[r.id];
+      if (s?.status === 'proposed' && s.call === c.id && r.verdict === 'change')
+        out.push({ rec: r, call: c, family: c.families.length === 1 ? c.families[0] : c.kind });
+    }
+  }
+  return out;
+}
+
+/** The spot check before accepting a family: the proposals with the most to check first. */
+function spotCheck(list: { rec: CheckedRecord }[], n = 3) {
+  const weight = (r: CheckedRecord) =>
+    (r.proposed.activities?.length ?? 0) + (r.proposed.effects?.length ?? 0) + (r.native?.length ?? 0) + 3 * r.warnings.length + 2 * r.flags.length;
+  return [...list].sort((a, b) => weight(b.rec) - weight(a.rec)).slice(0, n);
+}
+
+async function accept() {
+  const { state } = await loadIntakeState(brewFile);
+  const { overlay } = await loadIntakeOverlay(brewFile);
+  const brew = loadBrew();
+  const ctx = context(brew);
+  const ref = ctx.refs.dnd5e;
+  const all = await proposals(state);
+  const record = opt('record');
+  const family = opt('family');
+  let picked = all;
+  if (record) picked = all.filter((p) => p.rec.id === record);
+  else if (family) {
+    // The family as the review page groups it: a creature's (or class's) own
+    // family, or the kind for a batch ("Items", "kind:item"). Matching words
+    // against every family in a batch call picked other kinds' records too
+    // ("spell" took an item batch holding "Spellpiercing Wand").
+    const want = family.toLowerCase();
+    picked = all.filter((p) => {
+      const f = reviewFamilyOf(p.call);
+      return f.id.toLowerCase() === want || f.id.toLowerCase() === `kind:${want}` || f.label.toLowerCase().includes(want);
+    });
+  } else if (!flag('all')) {
+    console.error('Say what to accept: --record <id>, --family <family>, or --all.');
+    process.exit(2);
+  }
+  if (!picked.length) {
+    console.log('Nothing to accept there (no checked proposals waiting).');
+    return;
+  }
+  if (!record) {
+    // Accept-all leaves out what review must see one at a time.
+    const held = picked.filter((p) => p.rec.flags.includes('removes-side-data'));
+    picked = picked.filter((p) => !p.rec.flags.includes('removes-side-data'));
+    for (const h of held) console.log(`held for review (removes the creator's side data): ${h.rec.id}`);
+    if (!flag('yes')) {
+      console.log(`Spot check before accepting ${picked.length} proposals:`);
+      for (const s of spotCheck(picked)) {
+        const r = s.rec as CheckedRecord & { before?: string[]; after?: string[] };
+        console.log(`\n  ${r.key.name} (${r.id})${r.flags.length ? ` [${r.flags.join(', ')}]` : ''}\n  why: ${r.why}`);
+        console.log(`  before:\n    ${(r.before ?? []).join('\n    ')}\n  after:\n    ${(r.after ?? []).join('\n    ')}`);
+        for (const q of r.quotes) console.log(`  quote (${q.what}): "${q.quote.slice(0, 100)}"`);
+      }
+      console.log('\nRun again with --yes to accept them.');
+      return;
+    }
+  }
+  const at = now();
+  const recs = picked.map((p) =>
+    overlayRecord(p.rec, { hash: ctx.record.get(p.rec.id)?.hash ?? state.records[p.rec.id]?.hash ?? '', call: p.call.id, dnd5e: ref, at }),
+  );
+  let next = state;
+  for (const r of recs) next = decide(next, r.id, 'accepted', at, { applied: appliedHash(r) });
+  const { backup } = await saveDecision(brewFile, withAccepted(overlay, recs), next);
+  const highlighted = picked.filter((p) => p.rec.flags.some((f) => f !== 'removes-side-data'));
+  console.log(`Accepted ${recs.length} (backup ${backup}).${highlighted.length ? ` Highlighted for a look: ${highlighted.map((h) => `${h.rec.key.name} [${h.rec.flags.join(', ')}]`).join('; ')}` : ''}`);
+}
+
+async function reject() {
+  const id = need('record');
+  const { state } = await loadIntakeState(brewFile);
+  const { overlay } = await loadIntakeOverlay(brewFile);
+  const next = decide(state, id, 'rejected', now(), { reason: opt('reason') });
+  if (next === state) {
+    console.error(`${id} isn't a proposal or an invalid reply waiting on a decision.`);
+    process.exit(1);
+  }
+  await saveDecision(brewFile, overlay, next);
+  console.log(`Rejected ${id}.`);
+}
+
+async function redo() {
+  const id = need('record');
+  const { state } = await loadIntakeState(brewFile);
+  const next = requestRedo(state, id, need('note'), now());
+  if (next === state) {
+    console.error(`${id} isn't in the run state.`);
+    process.exit(1);
+  }
+  await saveIntakeState(brewFile, next);
+  console.log(`${id} will be asked again on the next plan.`);
+}
+
+async function undo() {
+  const { restored } = await undoLastDecision(brewFile);
+  console.log(restored ? `Restored the overlay and state from ${restored}.` : 'Nothing to undo.');
+}
+
+async function status() {
+  const { state, problems } = await loadIntakeState(brewFile);
+  const { overlay } = await loadIntakeOverlay(brewFile);
+  for (const p of problems) console.log(`state problem: ${p}`);
+  const counts = new Map<string, number>();
+  for (const r of Object.values(state.records)) counts.set(r.status, (counts.get(r.status) ?? 0) + 1);
+  console.log(`${brewFile}: ${[...counts].map(([s, n]) => `${s} ${n}`).join(', ') || 'nothing yet'}; overlay holds ${Object.keys(overlay.records).length} records.`);
+  const calls = await listCalls(brewFile);
+  const waiting: string[] = [];
+  const unchecked: string[] = [];
+  for (const c of calls) {
+    const has = (await readReply(brewFile, c.id)) != null;
+    if (!has && c.records.some((r) => state.records[r.id]?.status === 'sent' && state.records[r.id]?.call === c.id)) waiting.push(c.id);
+    else if (has && !state.calls[c.id]?.repliedAt) unchecked.push(c.id);
+  }
+  console.log(`calls: ${calls.length}; waiting for a reply: ${waiting.length}; replied, not checked: ${unchecked.length}`);
+  for (const w of waiting) console.log(`  reply needed: ${callPromptPath(brewFile, w)} → ${replyPath(brewFile, w)}`);
+  const invalid = Object.entries(state.records).filter(([, r]) => r.status === 'invalid');
+  for (const [id, r] of invalid) console.log(`  invalid: ${id} (call ${r.call}): ${r.reason ?? ''}`);
+  const byFam = new Map<string, number>();
+  for (const p of await proposals(state)) byFam.set(p.family, (byFam.get(p.family) ?? 0) + 1);
+  for (const [f, n] of byFam) console.log(`  to review: ${f}: ${n}`);
+}
+
+async function paste() {
+  const id = need('call');
+  const calls = await listCalls(brewFile);
+  const c = calls.find((x) => x.id === id);
+  if (!c) throw new Error(`no call ${id}`);
+  const text = (await readReply(brewFile, id)) ?? '';
+  void text;
+  const brew = loadBrew();
+  const ctx = context(brew);
+  const { state } = await loadIntakeState(brewFile);
+  const prompt = promptForCall(ctx, callOf(c), state);
+  process.stdout.write(pastePrompt(c, prompt.text));
+}
+
+async function ingest() {
+  const id = need('call');
+  const got = ingestPastedReply(readFileSync(need('file'), 'utf8'));
+  if (!got.text) {
+    console.error(`Not kept: ${got.error}`);
+    process.exit(1);
+  }
+  console.log(`Kept: ${await writeReply(brewFile, id, got.text)}. Run check next.`);
+}
+
+async function exportCmd() {
+  const brew = loadBrew();
+  const { overlay } = await loadIntakeOverlay(brewFile);
+  const files = siteFiles(brew);
+  const applied = applyIntakeOverlay(brew, overlay);
+  const t = performance.now();
+  const exp = exportForFoundry(applied.brew, { source: brewSource(brew), rules: brewRules(brew), packs: {} }, { siteFiles: files });
+  const ms = Math.round(performance.now() - t);
+  for (const p of exp.packs) for (const d of p.documents) stripMarkers(d.data as Obj);
+  const out = opt('out');
+  if (out) writeFileSync(out, JSON.stringify(exp));
+  const r = applied.report;
+  console.log(`Exported with the overlay: ${r.side} side-data entries, ${r.native} native fields, ${r.removed} of the creator's side-data entries left out${r.missing.length ? `, ${r.missing.length} overlay records no longer in the brew` : ''}. ${exp.packs.reduce((n, p) => n + p.documents.length, 0)} documents in ${ms} ms; ${exp.failed.length} failed.`);
+  for (const f of exp.failed) console.log(`  failed: ${f.key} ${f.name}: ${f.error}`);
+  void readExport;
+  void familyOf;
+}
+
+const COMMANDS: Record<string, () => Promise<void>> = {
+  plan,
+  check,
+  accept,
+  reject,
+  redo,
+  undo,
+  status,
+  paste,
+  ingest,
+  export: exportCmd,
+};
+
+const run = COMMANDS[command ?? ''];
+if (!run) {
+  console.error(`Commands: ${Object.keys(COMMANDS).join(', ')}`);
+  process.exit(2);
+}
+await run();

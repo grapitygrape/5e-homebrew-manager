@@ -257,6 +257,22 @@ const POOLS: Record<ProficiencyKind, Record<string, string>> = {
   },
 };
 
+/** Generic names that are a pick from a pool ("artisan's tools": any one
+ * artisan's tool), as `POOLS` tokens. */
+const GENERIC: Partial<Record<ProficiencyKind, Record<string, string>>> = {
+  tools: {
+    "artisan's tools": '*artisan',
+    "artisan's tool": '*artisan',
+    'artisan tools': '*artisan',
+    'musical instrument': '*instrument',
+    'musical instruments': '*instrument',
+    'gaming set': '*gaming',
+    'gaming sets': '*gaming',
+    'any tool': '*any',
+    tool: '*any',
+  },
+};
+
 /** One name as its trait keys, or null when dnd5e has no key for it. */
 export function traitKeys(
   kind: ProficiencyKind,
@@ -300,9 +316,15 @@ export function traitConfig(
     kind === 'skills' && allSkills.every((k) => pool.includes(k))
       ? ['skills:*']
       : pool;
+  // A generic name granted outright ("artisan's tools") is a pick of one.
+  const generic = GENERIC[kind] ?? {};
+  const fixed = grants.fixed.filter((n) => !generic[n]);
+  const picks = grants.fixed
+    .filter((n) => generic[n])
+    .map((n) => ({ count: 1, from: [generic[n]] }));
   return {
-    grants: [...new Set(grants.fixed.flatMap((n) => keys(n, false)))],
-    choices: grants.choose
+    grants: [...new Set(fixed.flatMap((n) => keys(n, false)))],
+    choices: [...grants.choose, ...picks]
       .map((c) => ({
         count: c.count,
         pool: whole([...new Set(c.from.flatMap((n) => keys(n, true)))]),

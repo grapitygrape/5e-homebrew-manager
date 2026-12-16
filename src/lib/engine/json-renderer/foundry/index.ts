@@ -23,6 +23,8 @@ export {
   exportableTypes,
   exportForFoundry,
   FOUNDRY_TYPES,
+  GAP_KINDS,
+  MODEL_GAP_KINDS,
   writeBatches,
 } from './dnd5e/index.ts';
 export { readClass, readSubclass } from './read/class.ts';
@@ -57,7 +59,11 @@ export type { CompareReport } from './dnd5e/compare.ts';
 export type {
   ExportedDocument,
   ExportedPack,
+  ExportGap,
+  ExportOptions,
   FoundryExport,
   FoundryExportContext,
   FoundryWorldInfo,
+  GapKind,
+  RecordKey,
 } from './dnd5e/index.ts';

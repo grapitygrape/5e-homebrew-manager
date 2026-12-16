@@ -69,6 +69,7 @@
       icon: 'fa-swap',
     },
     { href: '/lists', label: 'Lists, Shops, Tables', icon: 'fa-clipboard-list' },
+    { href: '/foundry', label: 'Browse Foundry', icon: 'fa-magnifying-glass' },
     {
       href: '/parser',
       label: 'Homebrew File Builder',

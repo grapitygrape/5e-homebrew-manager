@@ -260,6 +260,7 @@ function tagNodes(tag: string, parts: string[]): Inline[] {
         {
           kind: 'dice',
           roll: first,
+          ...(tag === 'damage' && { damage: true }),
           children: parseInline(diceDisplay(first, parts[1], true)),
         },
       ];
@@ -267,7 +268,14 @@ function tagNodes(tag: string, parts: string[]): Inline[] {
     case 'scaledamage': {
       // {@scaledice base|levels|increment}: what shows, and rolls, is the increment.
       const step = parts[parts.length - 1] || first;
-      return [{ kind: 'dice', roll: step, children: parseInline(step) }];
+      return [
+        {
+          kind: 'dice',
+          roll: step,
+          ...(tag === 'scaledamage' && { damage: true }),
+          children: parseInline(step),
+        },
+      ];
     }
     case 'hit':
     case 'd20':

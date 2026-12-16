@@ -45,9 +45,16 @@ export function findInCompendium(
   const map = index(entries);
   // The SRD names some spells without their inventor ("X's Acid Arrow" is
   // "Acid Arrow" there).
+  // A few take "Arcane" or "Arcanist's" in its place ("X's Hand" is
+  // "Arcane Hand").
+  const bare = name.replace(/^[^\s']+['’]s\s+/, '');
   const found =
     map.get(`${type}|${norm(name)}`) ??
-    map.get(`${type}|${norm(name.replace(/^[^\s']+['’]s\s+/, ''))}`);
+    map.get(`${type}|${norm(bare)}`) ??
+    (bare !== name
+      ? (map.get(`${type}|${norm(`arcane ${bare}`)}`) ??
+        map.get(`${type}|${norm(`arcanist's ${bare}`)}`))
+      : undefined);
   if (!found?.length) return undefined;
   const score = (e: CompendiumEntry) =>
     (e.rules && e.rules !== ctx.rules ? 10 : 0) +

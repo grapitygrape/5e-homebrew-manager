@@ -15,7 +15,7 @@ vi.mock('#lib/api/index.ts', () => ({
   writeFoundryPack: vi.fn(),
 }));
 
-const { planFoundryExport, runFoundryExport } =
+const { planFoundryExport, runFoundryExport, sidebarFolder } =
   await import('../foundry-export.ts');
 
 const spell = (name: string, extra: Record<string, unknown> = {}) => ({
@@ -292,5 +292,94 @@ describe('Export to Foundry with Lists > Prices', () => {
         system: { price: { value: 4000, denomination: 'gp' } },
       },
     ]);
+  });
+});
+
+describe('Export to Foundry into folders', () => {
+  /** The fake world, with a bridge that makes folders (or an older one). */
+  function foldersWorld(makesFolders: boolean) {
+    const world = fakeWorld(['vocal']);
+    const asked: string[][] = [];
+    const sent: number[] = [];
+    const io = {
+      ...world.io,
+      openPack: async (
+        c: string,
+        label: string,
+        d: string,
+        clear: boolean,
+        folder: string[] = [],
+      ) => {
+        asked.push(folder);
+        const opened = await world.io.openPack(c, label, d, clear);
+        if (!makesFolders) return opened;
+        return {
+          ...opened,
+          makesFolders: true,
+          ...(folder.length && {
+            folder: {
+              path: folder,
+              created: 1,
+              moved: true,
+              in: folder.at(-1),
+            },
+          }),
+        };
+      },
+      writePack: async (
+        c: string,
+        pack: string,
+        documents: Record<string, unknown>[],
+        folders?: Record<string, unknown>[],
+      ) => {
+        sent.push(folders?.length ?? 0);
+        return world.io.writePack(c, pack, documents);
+      },
+    };
+    return { world, io, asked, sent };
+  }
+  const req = {
+    file: 'test.json',
+    clientId: 'c1',
+    packs: { spell: 'My spells' },
+    clear: false,
+  };
+
+  it("asks for the file's title as the sidebar folder, or the one named, or none", () => {
+    expect(sidebarFolder(undefined, 'Test Book')).toEqual(['Test Book']);
+    expect(sidebarFolder(' Homebrew ', 'Test Book')).toEqual(['Homebrew']);
+    expect(sidebarFolder(['Homebrew', 'Test Book'], 'x')).toEqual([
+      'Homebrew',
+      'Test Book',
+    ]);
+    expect(sidebarFolder(null, 'Test Book')).toEqual([]);
+    expect(sidebarFolder('', 'Test Book')).toEqual([]);
+  });
+
+  it('puts the compendia in the folder and sends their folders with the first batch', async () => {
+    const { world, io, asked, sent } = foldersWorld(true);
+    const out = await runFoundryExport(req, io as never);
+    expect(asked).toEqual([['Test Book']]);
+    expect(out.packs[0]).toMatchObject({
+      folder: { path: ['Test Book'], moved: true },
+      // Every spell is 1st level.
+      folders: 1,
+    });
+    expect(sent).toEqual([1, 0]);
+    const stored = [...world.packs.get('My spells')!.values()];
+    expect(stored.every((d) => typeof d.folder === 'string')).toBe(true);
+  });
+
+  it('sorts nothing into folders for a bridge that cannot make them', async () => {
+    const { world, io, sent } = foldersWorld(false);
+    const out = await runFoundryExport(
+      { ...req, folder: ['Homebrew', 'Mine'] },
+      io as never,
+    );
+    expect(out.packs[0]).toMatchObject({ folders: 0 });
+    expect(out.packs[0].folder).toBeUndefined();
+    expect(sent).toEqual([0, 0]);
+    const stored = [...world.packs.get('My spells')!.values()];
+    expect(stored.some((d) => 'folder' in d)).toBe(false);
   });
 });

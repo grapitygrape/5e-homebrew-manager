@@ -13,13 +13,16 @@
  *   - Pure. The item writer (`item.ts`) calls `itemSpellActivities` and adds
  *     what it returns: the activities, and `uses` for an item that has no
  *     charges of its own but whose spells share uses ("1/day").
- *   - A cast activity has to name a spell document, so a spell no compendium
- *     has (or every spell, when the export copies instead of linking) is
- *     left out and listed in `notes`.
+ *   - A cast activity has to name a spell document: the world's compendium
+ *     spell, else the file's own spell in the export's Spells compendium
+ *     (`linkSpell`, as features do). A spell neither has (or every spell,
+ *     when the export copies instead of linking) is left out and listed in
+ *     `notes`.
  */
 import type { ItemSpell, ItemSpellsReading } from '../read/item-spells.ts';
 import { activity, type ActivityData } from './activities.ts';
-import { findInCompendium, linksOn } from './links.ts';
+import { linkSpell } from './feature-spells.ts';
+import { linksOn } from './links.ts';
 import type { FoundryExportContext } from './types.ts';
 
 /** The components an item's caster does without. */
@@ -86,7 +89,9 @@ export function itemSpellActivities(
     return out;
   }
   for (const s of reading.spells) {
-    const linked = findInCompendium(ctx, 'spell', s.name);
+    // The world's compendia first, else the export's own Spells compendium
+    // when the file holds the spell (a homebrew staff's own spells).
+    const linked = linkSpell(ctx, s);
     if (!linked) {
       notes.push(`${s.name} isn't in the world's compendia`);
       continue;

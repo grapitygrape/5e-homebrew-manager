@@ -426,7 +426,12 @@ export function readItem(rec: Entity): ItemReading {
         }
       : null,
     focus: String(rec.scfType ?? ''),
-    focusable: Boolean(rec.focus),
+    // "You can use this wand as a spellcasting focus."
+    focusable:
+      Boolean(rec.focus) ||
+      /\byou can use (?:it|this \w+|the \w+) as an? spellcasting focus\b/i.test(
+        untag(strings(Array.isArray(rec.entries) ? rec.entries : []).join(' ')),
+      ),
     staff: Boolean(rec.staff),
     ammoKind: cat === 'ammunition' ? ammoKind(rec) : '',
     charges,

@@ -20,10 +20,19 @@
  *   its text as named entries. A feature named "Ability Score
  *   Improvement" or "Epic Boon" is an ability score level, not an item; the
  *   class's subclass feature levels after the first come from the subclass.
- *   A feature listed again at a later level (a use count going up) is granted
- *   once. A variant feature (`isClassFeatureVariant`) is granted as optional.
+ *   A feature listed again at a later level is granted once when it says the
+ *   same (numbers aside) or the first listing names that level ("at levels
+ *   9, 13, and 17"); one with text of its own is a feature of its own,
+ *   "<name> (2)", as dnd5e names one. A variant feature
+ *   (`isClassFeatureVariant`) is granted as optional.
  *   Refs inside an `options` entry ("choose one of the following") are a
  *   choice: each is a feature of its own, read into `options`, not text.
+ *   An `options` entry with a `count` of optional features
+ *   (`refOptionalfeature`) is read into `optionalOptions`.
+ *
+ * WHAT A FEATURE'S FIELDS GRANT
+ *   `readFeatureGrants`: proficiencies, saving throws, Expertise and
+ *   resistances or immunities a feature record states in its own fields.
  *
  * CHOICES FROM OTHER CONTENT
  *   `optionalfeatureProgression` (invocations, fighting styles, metamagic:
@@ -44,7 +53,11 @@ import {
   unpackSubclassFeatureUid,
 } from '../../class/resolve.ts';
 import type { Entity } from '../entity.ts';
-import { readProficiencies, type ProficiencyReading } from './proficiency.ts';
+import {
+  readProficiencies,
+  type ProficiencyGrants,
+  type ProficiencyReading,
+} from './proficiency.ts';
 import type { Ability } from './spell.ts';
 import { untag } from './text.ts';
 
@@ -68,7 +81,8 @@ export interface ScaleReading {
   label: string;
   /** A short id for formulas: "cantrips-known", "rage-damage". */
   identifier: string;
-  kind: 'number' | 'dice' | 'distance' | 'string';
+  /** `cr`: a challenge rating column ("CR Total": 1/4, 1/2, 1). */
+  kind: 'number' | 'dice' | 'distance' | 'string' | 'cr';
   /** Level → value, only the levels where it changes. */
   values: Record<
     number,
@@ -89,6 +103,18 @@ export interface FeatureRef {
   options?: { count: number; features: FeatureRef[] };
   /** Later levels it's listed at again (Expertise at 1 and 6). */
   repeats?: number[];
+  /** Its document's name when it isn't the record's: a later listing with
+   * text of its own is "<name> (2)", as dnd5e names one. */
+  title?: string;
+  /** "Choose one of the following" optional features (`options` of
+   * `refOptionalfeature` with a `count`): the player picks `count`. */
+  optionalOptions?: OptionalOptions;
+}
+
+/** A feature's choice of optional features, by name and source. */
+export interface OptionalOptions {
+  count: number;
+  refs: { name: string; source: string }[];
 }
 
 /** A choice from other content, as a class or subclass gains it. */
@@ -169,9 +195,12 @@ const PROGRESSION: Record<string, CasterProgression> = {
 function spellcasting(rec: Entity, scales: ScaleReading[]): Spellcasting {
   const progression = PROGRESSION[String(rec.casterProgression ?? '')];
   const ability = String(rec.spellcastingAbility ?? '');
-  if (!progression) return { progression: 'none', ability: '' };
+  // A caster without slots (cantrips only, rituals, spells cast another
+  // way) still has the ability and prepared count its record states.
+  if (!progression && !ABILITIES.has(ability))
+    return { progression: 'none', ability: '' };
   const out: Spellcasting = {
-    progression,
+    progression: progression ?? 'none',
     ability: ABILITIES.has(ability) ? (ability as Ability) : '',
     ...(rec.casterProgression === 'artificer' && { roundUp: true }),
   };
@@ -244,9 +273,30 @@ function fromArray(
   values: unknown[],
 ): ScaleReading | null {
   const read = values.map(cellValue);
-  const kinds = new Set(read.filter((r) => r.value != null).map((r) => r.kind));
+  // The 0s before a column starts counting ("0" before "1d8") aren't its kind.
+  const start = read.findIndex((r) => r.value != null && r.value !== 0);
+  const kinds = new Set(
+    read
+      .slice(Math.max(start, 0))
+      .filter((r) => r.value != null)
+      .map((r) => r.kind),
+  );
   if (!kinds.size) return null;
-  const kind = kinds.size === 1 ? [...kinds][0] : 'string';
+  let kind = kinds.size === 1 ? [...kinds][0] : 'string';
+  // A challenge rating column: "1/4", "1/2", "1" as numbers.
+  const fraction = (v: unknown) => {
+    const m = /^(\d+)(?:\/(\d+))?$/.exec(String(v).trim());
+    return m ? Number(m[1]) / Number(m[2] ?? 1) : NaN;
+  };
+  if (
+    /\bCR\b/.test(label) &&
+    read.every((r) => r.value == null || !Number.isNaN(fraction(r.value)))
+  ) {
+    kind = 'cr';
+    read.forEach((r) => {
+      if (r.value != null) r.value = fraction(r.value);
+    });
+  }
   const out: ScaleReading['values'] = {};
   let last = '';
   let started = false;
@@ -330,6 +380,170 @@ function scales(rec: Entity, groupsKey: string): ScaleReading[] {
       ),
     );
   return out;
+}
+
+// --- Spell slots -------------------------------------------------------------
+
+/** dnd5e's slots by caster level (index 0: level 1), its spell slot table. */
+const FULL_SLOTS: number[][] = [
+  [2],
+  [3],
+  [4, 2],
+  [4, 3],
+  [4, 3, 2],
+  [4, 3, 3],
+  [4, 3, 3, 1],
+  [4, 3, 3, 2],
+  [4, 3, 3, 3, 1],
+  [4, 3, 3, 3, 2],
+  [4, 3, 3, 3, 2, 1],
+  [4, 3, 3, 3, 2, 1],
+  [4, 3, 3, 3, 2, 1, 1],
+  [4, 3, 3, 3, 2, 1, 1],
+  [4, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 2, 1, 1, 1, 1],
+  [4, 3, 3, 3, 3, 1, 1, 1, 1],
+  [4, 3, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 3, 2, 2, 1, 1],
+];
+
+/** dnd5e's pact magic: from a class level on, so many slots of a level. */
+const PACT: [level: number, slots: number, slotLevel: number][] = [
+  [1, 1, 1],
+  [2, 2, 1],
+  [3, 2, 2],
+  [5, 2, 3],
+  [7, 2, 4],
+  [9, 2, 5],
+  [11, 3, 5],
+  [17, 4, 5],
+];
+
+const ordinal = (s: string) => ['1st', '2nd', '3rd'][Number(s) - 1] ?? `${s}th`;
+
+/** A level's slots in words: "3 slots of 3rd level", "4/3/2". */
+type SlotRow = number[] | { slots: number; level: number };
+const slotWords = (r: SlotRow | undefined): string =>
+  !r
+    ? 'none'
+    : Array.isArray(r)
+      ? r.length
+        ? r.join('/')
+        : 'none'
+      : `${r.slots} slot${r.slots === 1 ? '' : 's'} of ${ordinal(String(r.level))} level`;
+
+/** What dnd5e's progression gives at a class level, by each rounding it
+ * may use (a half or third caster's slots start at 1st or 2nd level,
+ * depending on the rules and the class). */
+function dnd5eSlots(p: CasterProgression, level: number): SlotRow[] {
+  if (p === 'pact') {
+    const row = [...PACT].reverse().find(([l]) => l <= level);
+    return [row ? { slots: row[1], level: row[2] } : { slots: 0, level: 0 }];
+  }
+  const div = p === 'full' ? 1 : p === 'half' ? 2 : p === 'third' ? 3 : 0;
+  if (!div) return [];
+  const levels = new Set([Math.floor(level / div), Math.ceil(level / div)]);
+  return [...levels].map((l) => (l > 0 ? FULL_SLOTS[l - 1] : []));
+}
+
+/** The class table's slots by level: "Spell Slots" and "Slot Level"
+ * columns (pact-style), or a spell progression's columns (1st…9th). */
+function tableSlots(
+  rec: Entity,
+): { rows: SlotRow[]; columns: { label: string; i: number }[] } | null {
+  const groups = Array.isArray(rec.classTableGroups)
+    ? (rec.classTableGroups as Record<string, unknown>[])
+    : [];
+  for (const g of groups) {
+    const labels = ((g.colLabels as unknown[]) ?? []).map((c) =>
+      untag(String(c)).trim().toLowerCase(),
+    );
+    if (Array.isArray(g.rowsSpellProgression)) {
+      const rows = (g.rowsSpellProgression as unknown[][]).map((r) => {
+        const out = (r ?? []).map((x) => Number(untag(String(x))) || 0);
+        while (out.length && !out[out.length - 1]) out.pop();
+        return out;
+      });
+      return {
+        rows,
+        columns: labels.map((label, i) => ({ label, i })),
+      };
+    }
+    const slots = labels.indexOf('spell slots');
+    const level = labels.indexOf('slot level');
+    if (slots >= 0 && level >= 0 && Array.isArray(g.rows)) {
+      const rows = (g.rows as unknown[][]).map((r) => ({
+        slots: Number(untag(String(r?.[slots] ?? ''))) || 0,
+        level: Number(/\d+/.exec(untag(String(r?.[level] ?? '')))?.[0] ?? 0),
+      }));
+      return {
+        rows,
+        columns: [
+          { label: 'Spell Slots', i: slots },
+          { label: 'Slot Level', i: level },
+        ],
+      };
+    }
+  }
+  return null;
+}
+
+const sameSlots = (a: SlotRow, b: SlotRow): boolean =>
+  JSON.stringify(Array.isArray(a) ? a : [a.slots, a.level]) ===
+  JSON.stringify(Array.isArray(b) ? b : [b.slots, b.level]);
+
+/**
+ * When the class's own table of spell slots isn't what dnd5e's progression
+ * gives (a pact caster with 3 slots at 5th level, where dnd5e gives 2): a
+ * note, and the table's slot columns as scales, so what it says isn't
+ * lost. Null when they agree, or the table has no slot columns.
+ */
+function slotMismatch(
+  rec: Entity,
+  progression: CasterProgression,
+): { note: string; scales: ScaleReading[] } | null {
+  if (progression === 'none') return null;
+  const table = tableSlots(rec);
+  if (!table) return null;
+  const pact = !Array.isArray(table.rows[0]);
+  const differ: string[] = [];
+  table.rows.forEach((row, i) => {
+    const want = dnd5eSlots(progression, i + 1);
+    if (!want.length || want.some((w) => sameSlots(w, row))) return;
+    differ.push(
+      `level ${i + 1}: the table ${slotWords(row)}, dnd5e ${slotWords(want[0])}`,
+    );
+  });
+  if (!differ.length) return null;
+  const scales: ScaleReading[] = [];
+  if (pact) {
+    const rows = table.rows as { slots: number; level: number }[];
+    const slots = fromArray(
+      'Spell Slots',
+      'spell-slots',
+      rows.map((r) => r.slots),
+    );
+    const level = fromArray(
+      'Slot Level',
+      'slot-level',
+      rows.map((r) => r.level),
+    );
+    if (slots) scales.push(slots);
+    if (level) scales.push(level);
+  } else
+    for (let l = 1; l <= 9; l++) {
+      const s = fromArray(
+        `${ordinal(String(l))}-Level Slots`,
+        `slots-${l}`,
+        (table.rows as number[][]).map((r) => r[l - 1] ?? 0),
+      );
+      if (s) scales.push(s);
+    }
+  return {
+    note: `spellcasting: the class's own table of spell slots isn't dnd5e's "${progression}" progression (${differ.slice(0, 3).join('; ')}${differ.length > 3 ? `; ${differ.length - 3} more levels` : ''}). dnd5e can't take a class's own slot table, so the class uses dnd5e's and its slot columns are kept as scale values`,
+    scales,
+  };
 }
 
 // --- Features ----------------------------------------------------------------
@@ -561,6 +775,50 @@ function readChoices(rec: Entity, notes: string[]): ChoiceReading[] {
         );
       out.push({ name: String(p.name ?? ''), kind, types, counts });
     }
+  // A table column that counts optional features of a type ("{@filter
+  // Recipes Known|optionalfeatures|…|Feature Type=TC:R}") is their choice,
+  // when no progression offers that type.
+  for (const g of [
+    ...list('classTableGroups'),
+    ...list('subclassTableGroups'),
+  ]) {
+    if (!Array.isArray(g.rows)) continue;
+    ((g.colLabels as unknown[]) ?? []).forEach((col, i) => {
+      const m =
+        /\{@filter ([^|}]*)\|optionalfeatures\|[^}]*?feature ?type=([^|}]+)/i.exec(
+          String(col),
+        );
+      // A column of levels, maximums or dice isn't a count of picks.
+      if (
+        !m ||
+        /\b(?:level|max(?:imum)?|dc|bonus|damage|dice|die)\b/i.test(m[1])
+      )
+        return;
+      // Feature types are upper case ("EI"); a filter may write them lower.
+      const types = m[2]
+        .split(';')
+        .map((t) => t.trim().toUpperCase())
+        .filter(Boolean);
+      const lower = types.map((t) => t.toLowerCase());
+      if (out.some((c) => c.types.some((t) => lower.includes(t.toLowerCase()))))
+        return;
+      const counts = increments(
+        (g.rows as unknown[][]).map((r) => {
+          const v = r?.[i];
+          return typeof v === 'number'
+            ? v
+            : Number(untag(String(v ?? ''))) || 0;
+        }),
+      );
+      if (Object.keys(counts).length)
+        out.push({
+          name: untag(m[1]).trim() || untag(String(col)).trim(),
+          kind: 'optionalfeature',
+          types,
+          counts,
+        });
+    });
+  }
   return out;
 }
 
@@ -705,6 +963,65 @@ export function featureTraits(
   return out;
 }
 
+/** A feature's text as words, numbers aside ("at 7th level, two more"
+ * and "at 10th level, two more" say the same), for comparing listings. */
+const wordsOf = (r: Entity): string =>
+  untag(JSON.stringify(r.entries ?? []))
+    .replace(/\d+(?:st|nd|rd|th)?/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+/**
+ * Whether a later listing of a feature ("Improved Brutal Strike" at 13 and
+ * at 17) says something the first doesn't: its text differs, and the
+ * first's text doesn't name that level ("at levels 9, 13, and 17"), which
+ * makes the later one a restatement.
+ */
+function ownText(first: Entity, later: Entity, level: number): boolean {
+  const a = wordsOf(first);
+  const b = wordsOf(later);
+  if (!b || b === '[]' || a === b) return false;
+  return !new RegExp(`\\b${level}(?:st|nd|rd|th)?\\b`).test(
+    untag(JSON.stringify(first.entries ?? [])),
+  );
+}
+
+/**
+ * A feature's "choose one of the following" of optional features: an
+ * `options` entry with a `count`, holding `refOptionalfeature` entries. One
+ * without a count is left as text: it may list options the player has
+ * already, or all of which the feature gives.
+ */
+export function optionalOptionsOf(record: Entity): OptionalOptions | undefined {
+  let out: OptionalOptions | undefined;
+  const walk = (n: unknown): void => {
+    if (out) return;
+    if (Array.isArray(n)) n.forEach(walk);
+    else if (n && typeof n === 'object') {
+      const o = n as Record<string, unknown>;
+      if (o.type === 'options' && typeof o.count === 'number') {
+        const refs = ((Array.isArray(o.entries) ? o.entries : []) as unknown[])
+          .map((e) => e as Record<string, unknown>)
+          .filter(
+            (e) =>
+              e?.type === 'refOptionalfeature' &&
+              typeof e.optionalfeature === 'string',
+          )
+          .map((e) => {
+            const [name, source = ''] = String(e.optionalfeature).split('|');
+            return { name: name.trim(), source: source.trim() };
+          });
+        if (refs.length) out = { count: o.count, refs };
+        return;
+      }
+      walk(o.entries);
+    }
+  };
+  walk(record.entries);
+  return out;
+}
+
 /** A feature ref with the options its own text offers, if any. */
 function withOptions(
   ref: FeatureRef,
@@ -713,7 +1030,12 @@ function withOptions(
   notes: string[],
 ): FeatureRef {
   const options = optionsOf(record, find, ref.kind, notes);
-  return options ? { ...ref, options } : ref;
+  const optionalOptions = optionalOptionsOf(record);
+  return {
+    ...ref,
+    ...(options && { options }),
+    ...(optionalOptions && { optionalOptions }),
+  };
 }
 
 export function readClass(rec: Entity, classFeatures: Entity[]): ClassReading {
@@ -723,6 +1045,17 @@ export function readClass(rec: Entity, classFeatures: Entity[]): ClassReading {
   const choices = readChoices(rec, notes);
   const find = featureIndex(classFeatures, 'classFeature');
   const tableScales = scales(rec, 'classTableGroups');
+  // A slot table dnd5e's progression doesn't match: noted, kept as scales.
+  const slots = slotMismatch(
+    rec,
+    PROGRESSION[String(rec.casterProgression ?? '')] ?? 'none',
+  );
+  if (slots) {
+    notes.push(slots.note);
+    for (const s of slots.scales)
+      if (!tableScales.some((x) => x.identifier === s.identifier))
+        tableScales.push(s);
+  }
   const steps: LevelStep[] = [];
   const granted = new Set<string>();
   let subclassTaken = false;
@@ -753,15 +1086,22 @@ export function readClass(rec: Entity, classFeatures: Entity[]): ClassReading {
       notes.push(`feature "${u.name}" (level ${u.level}) isn't in the file`);
       continue;
     }
-    const earlier = [...byLevel.values()]
+    const same = [...byLevel.values()]
       .flat()
-      .find((f) => norm(f.record.name) === norm(record.name));
+      .filter((f) => norm(f.record.name) === norm(record.name));
+    const earlier = same.find((f) => !f.title);
+    let title: string | undefined;
     if (earlier) {
-      if (u.level > earlier.level)
-        earlier.repeats = [...(earlier.repeats ?? []), u.level];
-      continue;
-    }
-    if (granted.has(norm(record.name))) continue;
+      if (
+        u.level <= earlier.level ||
+        !ownText(earlier.record, record, u.level)
+      ) {
+        if (u.level > earlier.level)
+          earlier.repeats = [...(earlier.repeats ?? []), u.level];
+        continue;
+      }
+      title = `${String(record.name)} (${same.length + 1})`;
+    } else if (granted.has(norm(record.name))) continue;
     granted.add(norm(record.name));
     byLevel.set(u.level, [
       ...(byLevel.get(u.level) ?? []),
@@ -771,6 +1111,7 @@ export function readClass(rec: Entity, classFeatures: Entity[]): ClassReading {
           record: inlineRefs(record, find, 'classFeature'),
           kind: 'classFeature',
           ...(record.isClassFeatureVariant === true && { optional: true }),
+          ...(title && { title }),
         },
         record,
         find,
@@ -791,8 +1132,11 @@ export function readClass(rec: Entity, classFeatures: Entity[]): ClassReading {
   const hd = rec.hd as { faces?: number } | undefined;
   const mc = (rec.multiclassing as Record<string, unknown> | undefined)
     ?.proficienciesGained;
-  const proficiencies = readProficiencies(rec.startingProficiencies);
-  const multiclass = mc ? readProficiencies(mc) : null;
+  const proficiencies = withToolProse(
+    readProficiencies(rec.startingProficiencies),
+    rec.startingProficiencies,
+  );
+  const multiclass = mc ? withToolProse(readProficiencies(mc), mc) : null;
   notes.push(
     ...proficiencies.notes,
     ...(multiclass?.notes ?? []).map((n) => `multiclass ${n}`),
@@ -858,9 +1202,22 @@ export function readSubclass(
           .filter((r): r is Entity => !!r)
       : [record];
     for (const f of list) {
-      if (granted.has(norm(f.name))) continue;
-      granted.add(norm(f.name));
       const level = Number(f.level ?? u.level);
+      let title: string | undefined;
+      if (granted.has(norm(f.name))) {
+        const same = [...byLevel.values()]
+          .flat()
+          .filter((x) => norm(x.record.name) === norm(f.name));
+        const earlier = same.find((x) => !x.title);
+        if (
+          !earlier ||
+          level <= earlier.level ||
+          !ownText(earlier.record, f, level)
+        )
+          continue;
+        title = `${String(f.name)} (${same.length + 1})`;
+      }
+      granted.add(norm(f.name));
       byLevel.set(level, [
         ...(byLevel.get(level) ?? []),
         withOptions(
@@ -869,6 +1226,7 @@ export function readSubclass(
             record: inlineRefs(f, find, 'subclassFeature'),
             kind: 'subclassFeature',
             ...(f.isClassFeatureVariant === true && { optional: true }),
+            ...(title && { title }),
           },
           f,
           find,
@@ -897,4 +1255,315 @@ export function readSubclass(
     choices,
     notes,
   };
+}
+
+// --- Tools in prose ----------------------------------------------------------
+
+/** Words for a pick from a kind of tool, as `readProficiencies`' tokens. */
+const TOOL_KINDS: [RegExp, string][] = [
+  [/\bartisan'?s? (?:tools?|kits?|supplies)\b/, '*artisan'],
+  [/\b(?:musical )?instruments?\b/, '*instrument'],
+  [/\bgaming sets?\b/, '*gaming'],
+  [
+    /^(?:(?:any|one|two|three|an?|other|another) )*(?:tools?|tool proficienc(?:y|ies)|kits?)(?: of your choice)?$/,
+    '*any',
+  ],
+];
+const COUNTS: Record<string, number> = {
+  a: 1,
+  an: 1,
+  one: 1,
+  any: 1,
+  another: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+};
+const CHOICE_WORDS =
+  /\b(?:of your choice|your choice of|choose|any|one|two|three|four|type of|set of|sets of|types of|from the following|another|either)\b/;
+
+/** A tool's name or kind: "*artisan", or the name ("herbalism kit"). */
+function toolToken(text: string): string {
+  const t = text
+    .replace(
+      /\b(?:any|one|two|three|four|an?|other|another|type of|types of|set of|sets of|of your choice|your choice of|choose|either|plus)\b/g,
+      ' ',
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+  for (const [rx, token] of TOOL_KINDS)
+    if (rx.test(text) || rx.test(t)) return token;
+  return t;
+}
+
+/**
+ * A printed tool sentence as grants: "any one tool proficiency" (a pick
+ * from any tool), "one type of artisan's tools of your choice", "your
+ * choice of the following: poisoner's kit, herbalism kit, or alchemist's
+ * supplies", "disguise kit and one musical instrument". Null for what it
+ * can't read.
+ */
+export function readToolProse(text: string): ProficiencyGrants | null {
+  const t = untag(text)
+    .toLowerCase()
+    .replace(/’/g, "'")
+    .replace(/[.;]+$/, '')
+    .replace(
+      /,? (?:in which you gain expertise|and gain expertise with it)\b.*$/,
+      '',
+    )
+    .replace(/^plus\s+/, '')
+    .replace(/\(\w\)\s*/g, '')
+    .trim();
+  const out: ProficiencyGrants = { fixed: [], choose: [] };
+  const countIn = (s: string) => {
+    const m = /\b(two|three|four|\d+)\b/.exec(s);
+    return m ? (COUNTS[m[1]] ?? (Number(m[1]) || 1)) : 1;
+  };
+  // "… of your choice from the following: A, B, or C", "one of: A, B".
+  // "A, B, or C" is a choice of one of them.
+  const list =
+    /^(.*?)(?:from the following|one of|from)\s*[:,]\s*(.+)$/.exec(t) ??
+    /^(.*?\byour choice of)\s+(.+\bor\b.+)$/.exec(t) ??
+    /^()(.+,\s*or\s+.+)$/.exec(t);
+  const parts = list
+    ? [{ head: list[1], alts: list[2].split(/,\s*(?:or\s+|and\s+)?|\s+or\s+/) }]
+    : t
+        .split(/,\s*(?:and\s+)?|\s+and\s+/)
+        .map((p) => ({ head: p, alts: p.split(/\s+or\s+/) }));
+  for (const { head, alts } of parts) {
+    const tokens = [...new Set(alts.map(toolToken).filter(Boolean))];
+    if (!tokens.length) return null;
+    const chosen =
+      list || alts.length > 1 || tokens.some((x) => x.startsWith('*'));
+    if (!chosen) {
+      if (CHOICE_WORDS.test(head)) return null;
+      out.fixed.push(tokens[0]);
+    } else
+      out.choose.push({ count: countIn(list ? head : alts[0]), from: tokens });
+  }
+  return out;
+}
+
+/** A class's tool proficiencies with its printed sentences read
+ * (`readToolProse`), when the block has no structured `toolProficiencies`.
+ * A sentence still unread stays noted. */
+function withToolProse(
+  r: ProficiencyReading,
+  block: unknown,
+): ProficiencyReading {
+  const b = (block ?? {}) as Record<string, unknown>;
+  if (Array.isArray(b.toolProficiencies) || !Array.isArray(b.tools)) return r;
+  const tools: ProficiencyGrants = { fixed: [], choose: [] };
+  const notes = r.notes.filter((n) => !n.startsWith('tools:'));
+  for (const item of b.tools) {
+    if (typeof item !== 'string') continue;
+    const read = readToolProse(item);
+    if (read) {
+      tools.fixed.push(...read.fixed);
+      tools.choose.push(...read.choose);
+    } else notes.push(`tools: "${untag(item)}" isn't read`);
+  }
+  return { ...r, tools, notes };
+}
+
+// --- Starting equipment in prose ------------------------------------------
+
+const QTY: Record<string, number> = { two: 2, three: 3, four: 4, five: 5 };
+
+/** A kind of weapon or armor in words ("any simple weapon", "a martial
+ * melee weapon", a `{@filter …|items|type=simple weapon}`), as the site's
+ * `equipmentType`. */
+function equipmentKind(text: string): string | undefined {
+  const m =
+    /\b(simple|martial)(?: (melee|ranged))? weapons?\b/.exec(text) ??
+    /type=(simple|martial)(?: (melee|ranged))? weapon/.exec(text);
+  if (m) {
+    const cap = (w: string) => w[0].toUpperCase() + w.slice(1);
+    return `weapon${cap(m[1])}${m[2] ? cap(m[2]) : ''}`;
+  }
+  const armor = /^(light|medium|heavy) armor$/.exec(text);
+  if (armor) return `armor${armor[1][0].toUpperCase()}${armor[1].slice(1)}`;
+  if (/^(?:artisan'?s? tools?)$/.test(text)) return 'toolArtisan';
+  if (/^(?:musical instruments?)$/.test(text)) return 'instrumentMusical';
+  if (/^(?:gaming sets?)$/.test(text)) return 'setGaming';
+  return undefined;
+}
+
+/** One piece of a printed equipment line ("two {@item dagger|phb|daggers}",
+ * "any simple weapon", "10 gp") as a `defaultData` entry. */
+function equipmentPiece(piece: string): unknown {
+  let t = piece
+    .replace(/^\s*(?:or|and)\s+/i, '')
+    .replace(/\s*of your choice\s*$/i, '')
+    .trim();
+  const q = /^(a|an|one|any|two|three|four|five|\d+)\s+(?:set of\s+)?/i.exec(t);
+  const word = q?.[1].toLowerCase() ?? '';
+  const quantity = QTY[word] ?? (/^\d+$/.test(word) ? Number(word) : 1);
+  if (q && !/^\d+$/.test(word)) t = t.slice(q[0].length);
+  const coin = /^(\d+)\s*(gp|sp|cp)$/i.exec(untag(piece).trim());
+  if (coin)
+    return {
+      value:
+        Number(coin[1]) *
+        ({ gp: 100, sp: 10, cp: 1 } as Record<string, number>)[
+          coin[2].toLowerCase()
+        ],
+    };
+  const item = /^\{@item ([^|}]+)(?:\|([^|}]*))?[^}]*\}$/i.exec(t);
+  if (item)
+    return {
+      item: `${item[1].trim().toLowerCase()}${item[2] ? `|${item[2].trim()}` : ''}`,
+      ...(quantity > 1 && { quantity }),
+    };
+  const kind = equipmentKind(
+    (/^\{@filter [^}]*\}$/.test(t) ? t : untag(t)).toLowerCase(),
+  );
+  if (kind) return { equipmentType: kind, ...(quantity > 1 && { quantity }) };
+  return { special: untag(piece).trim() };
+}
+
+/**
+ * A 2014 class's printed starting equipment (`startingEquipment.default`,
+ * when it has no `defaultData`) in the `defaultData` shape: a line per
+ * group, "(a) X or (b) Y" a choice, "X, Y, and Z" all of them; tagged
+ * items as items, "any simple weapon" as a kind, coin as coin, other words
+ * as words.
+ */
+export function readDefaultEquipment(lines: unknown): unknown[] {
+  if (!Array.isArray(lines)) return [];
+  const out: unknown[] = [];
+  for (const raw of lines) {
+    if (typeof raw !== 'string') continue;
+    // A tag holds no separators: hide them while splitting.
+    const tags: string[] = [];
+    const line = raw
+      .replace(/\$(?=\{@)/g, '')
+      .replace(/\{@[^{}]*\}/g, (m) => `\u0000${tags.push(m) - 1}\u0000`)
+      .replace(/[.;]\s*$/, '');
+    const back = (x: string) =>
+      x.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => tags[Number(i)]);
+    const options = line
+      .split(/\(\s*[a-z]\s*\)/i)
+      .map((x) =>
+        x.replace(/^[\s,]*(?:or\b)?|[\s,]*(?:or)?[\s,]*$/gi, '').trim(),
+      )
+      .filter(Boolean);
+    const marked = /\(\s*[a-z]\s*\)/i.test(line);
+    const alts = marked ? options : [line];
+    const pieces = (x: string) =>
+      x
+        .split(/,\s*(?:and\s+)?|\s+and\s+/)
+        .map((p) => p.trim())
+        .filter(Boolean)
+        .map((p) => equipmentPiece(back(p)));
+    if (alts.length > 1)
+      out.push(
+        Object.fromEntries(
+          alts.map((x, i) => [String.fromCharCode(97 + i), pieces(x)]),
+        ),
+      );
+    else out.push({ _: pieces(alts[0] ?? '') });
+  }
+  return out;
+}
+
+// --- What a feature's own fields grant ------------------------------------
+
+/**
+ * What a class or subclass feature's structured fields grant, the way a
+ * feat's or background's do: proficiencies (`skillProficiencies`,
+ * `toolProficiencies`, `weaponProficiencies`, `armorProficiencies`,
+ * `languageProficiencies`), saving throws (`savingThrowProficiencies`),
+ * Expertise (`expertise`: skills and tools by name, or `anyProficientSkill`),
+ * and resistances and immunities (`resist`, `immune`, `vulnerable`,
+ * `conditionImmune`) as dnd5e trait keys. A conditional entry ("while
+ * raging") is noted, not granted.
+ */
+export interface FeatureGrants {
+  proficiencies: ProficiencyReading;
+  saves: { fixed: Ability[]; choose: { count: number; from: Ability[] }[] };
+  /** Skill and tool names; `*skill` and `*tool` are any proficient one. */
+  expertise: { fixed: string[]; choose: { count: number; from: string[] }[] };
+  /** Trait keys: "dr:fire", "ci:poisoned". */
+  defenses: { grants: string[]; choices: { count: number; pool: string[] }[] };
+  notes: string[];
+}
+
+/** 5etools' condition names that dnd5e spells another way. */
+const CONDITION_KEYS: Record<string, string> = { disease: 'diseased' };
+
+export function readFeatureGrants(rec: Entity): FeatureGrants {
+  const notes: string[] = [];
+  const list = (k: string): unknown[] =>
+    Array.isArray(rec[k]) ? (rec[k] as unknown[]) : [];
+  const proficiencies = readProficiencies({
+    skills: rec.skillProficiencies,
+    armorProficiencies: rec.armorProficiencies,
+    weaponProficiencies: rec.weaponProficiencies,
+    toolProficiencies: rec.toolProficiencies,
+    languageProficiencies: rec.languageProficiencies,
+  });
+  notes.push(...proficiencies.notes);
+
+  const saves: FeatureGrants['saves'] = { fixed: [], choose: [] };
+  for (const o of list('savingThrowProficiencies')) {
+    if (!o || typeof o !== 'object') continue;
+    for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+      if (ABILITIES.has(k) && v === true) saves.fixed.push(k as Ability);
+      else if (k === 'choose' && v && typeof v === 'object') {
+        const c = v as Record<string, unknown>;
+        const from = (Array.isArray(c.from) ? c.from : [])
+          .map(String)
+          .filter((a) => ABILITIES.has(a)) as Ability[];
+        if (from.length)
+          saves.choose.push({ count: Number(c.count) || 1, from });
+      }
+    }
+  }
+
+  const expertise: FeatureGrants['expertise'] = { fixed: [], choose: [] };
+  for (const o of list('expertise')) {
+    if (!o || typeof o !== 'object') continue;
+    for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+      if (k === 'anyProficientSkill' || k === 'anyProficientTool')
+        expertise.choose.push({
+          count: Number(v) || 1,
+          from: [k === 'anyProficientSkill' ? '*skill' : '*tool'],
+        });
+      else if (v === true) expertise.fixed.push(k.toLowerCase());
+    }
+  }
+
+  const defenses: FeatureGrants['defenses'] = { grants: [], choices: [] };
+  for (const [field, prefix] of [
+    ['resist', 'dr'],
+    ['immune', 'di'],
+    ['vulnerable', 'dv'],
+    ['conditionImmune', 'ci'],
+  ] as const) {
+    const key = (x: unknown) => {
+      const name = String(x).toLowerCase();
+      return `${prefix}:${(prefix === 'ci' && CONDITION_KEYS[name]) || name}`;
+    };
+    for (const v of list(field)) {
+      if (typeof v === 'string') defenses.grants.push(key(v));
+      else if (
+        v &&
+        typeof v === 'object' &&
+        Array.isArray(((v as Record<string, unknown>).choose as Entity)?.from)
+      ) {
+        const c = (v as Record<string, unknown>).choose as Record<
+          string,
+          unknown
+        >;
+        defenses.choices.push({
+          count: Number(c.count) || 1,
+          pool: (c.from as unknown[]).map(key),
+        });
+      } else
+        notes.push(`${field}: a conditional or special entry isn't granted`);
+    }
+  }
+  return { proficiencies, saves, expertise, defenses, notes };
 }

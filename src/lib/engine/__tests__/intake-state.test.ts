@@ -1,0 +1,308 @@
+/** Tests for engine/intake/state.ts — the intake pass's run state for a brew. */
+import { describe, it, expect } from 'vitest';
+import {
+  callId,
+  decide,
+  emptyIntakeState,
+  intakeStateText,
+  markQueued,
+  markReplied,
+  markSent,
+  orphanRecords,
+  parseIntakeState,
+  planRun,
+  recordHash,
+  recordKeyId,
+  requestRedo,
+  type GatedRecord,
+  type IntakeState,
+} from '../intake/state.ts';
+
+const ember = {
+  name: 'Ember Lash',
+  source: 'TestBrew',
+  level: 1,
+  school: 'V',
+  entries: [
+    'A whip of fire. Make a melee spell attack; on a hit, 2d6 Fire damage.',
+  ],
+  page: 12,
+};
+const emberKey = { prop: 'spell', name: 'Ember Lash', source: 'TestBrew' };
+const ward = {
+  name: 'Warding Hum',
+  source: 'TestBrew',
+  className: 'Tinker',
+  classSource: 'TestBrew',
+  level: 3,
+  entries: [
+    'As a Reaction, you gain Resistance to Thunder damage until the start of your next turn.',
+  ],
+};
+const wardKey = {
+  prop: 'classFeature',
+  name: 'Warding Hum',
+  source: 'TestBrew',
+  className: 'Tinker',
+  classSource: 'TestBrew',
+  level: 3,
+};
+const T0 = '2026-12-14T10:00:00Z';
+const T1 = '2026-12-14T10:01:00Z';
+const T2 = '2026-12-14T10:02:00Z';
+
+const gated = (
+  key: typeof emberKey,
+  rec: Record<string, unknown>,
+): GatedRecord => ({
+  key,
+  hash: recordHash(rec),
+});
+
+/** Ember sent and answered with a change, Ward sent and kept. */
+function answered(): IntakeState {
+  const recs = [gated(emberKey, ember), gated(wardKey, ward)];
+  let s = markQueued(emptyIntakeState(), recs, T0);
+  s = markSent(s, { id: 'c1', sentAt: T0, transport: 'api', model: 'm' }, recs);
+  return markReplied(
+    s,
+    'c1',
+    [
+      { id: recordKeyId(emberKey), outcome: 'change' },
+      { id: recordKeyId(wardKey), outcome: 'keep' },
+    ],
+    T1,
+  );
+}
+
+describe('intake state: identity and fingerprints', () => {
+  it('hashes the same content in any key order, without page numbers or inline foundry fields', () => {
+    const reordered = {
+      entries: ember.entries,
+      school: 'V',
+      level: 1,
+      source: 'TestBrew',
+      name: 'Ember Lash',
+    };
+    expect(recordHash(reordered)).toBe(recordHash(ember));
+    expect(
+      recordHash({ ...ember, page: 99, foundrySystem: { uses: { max: '1' } } }),
+    ).toBe(recordHash(ember));
+    expect(
+      recordHash({ ...ember, entries: ['A whip of fire. 3d6 Fire damage.'] }),
+    ).not.toBe(recordHash(ember));
+  });
+
+  it('names features of different classes and levels apart, ignoring case', () => {
+    expect(recordKeyId(wardKey)).toBe(
+      'classfeature|warding hum|testbrew|tinker|testbrew|3',
+    );
+    expect(recordKeyId({ ...wardKey, level: 7 })).not.toBe(
+      recordKeyId(wardKey),
+    );
+    expect(recordKeyId({ ...emberKey, name: 'EMBER LASH' })).toBe(
+      recordKeyId(emberKey),
+    );
+  });
+
+  it('gives a call the same id for the same records in any order, and fits a batch custom_id', () => {
+    const a = { id: recordKeyId(emberKey), hash: 'aaaa' };
+    const b = { id: recordKeyId(wardKey), hash: 'bbbb' };
+    const id = callId('Class features', [a, b], 'v1');
+    expect(callId('Class features', [b, a], 'v1')).toBe(id);
+    expect(
+      callId('Class features', [a, { ...b, hash: 'cccc' }], 'v1'),
+    ).not.toBe(id);
+    expect(callId('Class features', [a, b], 'v2')).not.toBe(id);
+    expect(id).toMatch(/^class-features-[0-9a-f]{16}$/);
+    expect(/^[a-zA-Z0-9_-]{1,64}$/.test(id)).toBe(true);
+  });
+});
+
+describe('intake state: planning a run', () => {
+  it('sends records it has never seen', () => {
+    const plan = planRun(emptyIntakeState(), [gated(emberKey, ember)]);
+    expect(plan.send.map((g) => g.key.name)).toEqual(['Ember Lash']);
+  });
+
+  it('after a reply, waits on proposals and is done with kept records', () => {
+    const plan = planRun(answered(), [
+      gated(emberKey, ember),
+      gated(wardKey, ward),
+    ]);
+    expect(plan.send).toEqual([]);
+    expect(plan.review).toEqual([recordKeyId(emberKey)]);
+    expect(plan.done).toEqual([recordKeyId(wardKey)]);
+  });
+
+  it('sends again what went out in a call that never got a reply', () => {
+    const recs = [gated(emberKey, ember)];
+    const s = markSent(
+      markQueued(emptyIntakeState(), recs, T0),
+      { id: 'c1', sentAt: T0 },
+      recs,
+    );
+    expect(planRun(s, recs).send).toHaveLength(1);
+  });
+
+  it("doesn't ask again about a rejected record until its text changes", () => {
+    const s = decide(answered(), recordKeyId(emberKey), 'rejected', T2, {
+      reason: 'wrong range',
+    });
+    expect(s.records[recordKeyId(emberKey)]).toMatchObject({
+      status: 'rejected',
+      reason: 'wrong range',
+    });
+    expect(planRun(s, [gated(emberKey, ember)]).send).toEqual([]);
+    const edited = { ...ember, entries: ['A whip of fire. 3d6 Fire damage.'] };
+    expect(planRun(s, [gated(emberKey, edited)]).send).toHaveLength(1);
+  });
+
+  it('marks an accepted record stale when its text changes, and sends it again', () => {
+    const s = decide(answered(), recordKeyId(emberKey), 'accepted', T2, {
+      applied: 'f00d',
+    });
+    expect(s.records[recordKeyId(emberKey)].applied).toBe('f00d');
+    const edited = { ...ember, entries: ['A whip of fire. 3d6 Fire damage.'] };
+    const plan = planRun(s, [gated(emberKey, edited)]);
+    expect(plan.stale).toEqual([recordKeyId(emberKey)]);
+    expect(plan.send).toHaveLength(1);
+    // Queuing it again keeps the hash of what was written, to tell hand edits.
+    const q = markQueued(s, plan.send, T2);
+    expect(q.records[recordKeyId(emberKey)]).toMatchObject({
+      status: 'queued',
+      applied: 'f00d',
+    });
+  });
+
+  it('sends a record the creator asked about again, keeping the note through a lost call', () => {
+    const s = requestRedo(
+      answered(),
+      recordKeyId(wardKey),
+      'It only works while concentrating.',
+      T2,
+    );
+    const plan = planRun(s, [gated(wardKey, ward)]);
+    expect(plan.send).toHaveLength(1);
+    const sent = markSent(s, { id: 'c2', sentAt: T2 }, plan.send);
+    expect(sent.records[recordKeyId(wardKey)].redo).toBe(
+      'It only works while concentrating.',
+    );
+    const replied = markReplied(
+      sent,
+      'c2',
+      [{ id: recordKeyId(wardKey), outcome: 'change' }],
+      T2,
+    );
+    expect(replied.records[recordKeyId(wardKey)]).toMatchObject({
+      status: 'proposed',
+    });
+    expect(replied.records[recordKeyId(wardKey)].redo).toBeUndefined();
+  });
+
+  it('lists records the brew no longer has', () => {
+    expect(orphanRecords(answered(), [recordKeyId(wardKey)])).toEqual([
+      recordKeyId(emberKey),
+    ]);
+  });
+});
+
+describe('intake state: replies and decisions', () => {
+  it('marks a record the reply left out as invalid', () => {
+    const recs = [gated(emberKey, ember), gated(wardKey, ward)];
+    let s = markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, recs);
+    s = markReplied(
+      s,
+      'c1',
+      [
+        {
+          id: recordKeyId(emberKey),
+          outcome: 'invalid',
+          reason: 'quote not in the text',
+        },
+      ],
+      T1,
+    );
+    expect(s.records[recordKeyId(emberKey)]).toMatchObject({
+      status: 'invalid',
+      reason: 'quote not in the text',
+    });
+    expect(s.records[recordKeyId(wardKey)]).toMatchObject({
+      status: 'invalid',
+      reason: 'the reply left it out',
+    });
+    expect(s.calls.c1.repliedAt).toBe(T1);
+    expect(planRun(s, recs).send).toHaveLength(2);
+  });
+
+  it("leaves a record alone when a late reply comes for a call it's no longer in", () => {
+    const recs = [gated(emberKey, ember)];
+    let s = markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, recs);
+    s = markSent(s, { id: 'c2', sentAt: T1 }, recs);
+    s = markReplied(
+      s,
+      'c1',
+      [{ id: recordKeyId(emberKey), outcome: 'keep' }],
+      T2,
+    );
+    expect(s.records[recordKeyId(emberKey)]).toMatchObject({
+      status: 'sent',
+      call: 'c2',
+    });
+  });
+
+  it('accepts only proposals; an invalid reply can only be rejected', () => {
+    const s = answered();
+    expect(decide(s, recordKeyId(wardKey), 'accepted', T2)).toBe(s); // kept: nothing to accept
+    let bad = markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, [
+      gated(emberKey, ember),
+    ]);
+    bad = markReplied(bad, 'c1', [], T1);
+    expect(decide(bad, recordKeyId(emberKey), 'accepted', T2)).toBe(bad);
+    expect(
+      decide(bad, recordKeyId(emberKey), 'rejected', T2).records[
+        recordKeyId(emberKey)
+      ].status,
+    ).toBe('rejected');
+  });
+});
+
+describe('intake state: the file', () => {
+  it('round-trips, with records and calls sorted', () => {
+    const s = decide(answered(), recordKeyId(emberKey), 'accepted', T2, {
+      applied: 'f00d',
+    });
+    const text = intakeStateText(s);
+    const back = parseIntakeState(text);
+    expect(back.problems).toEqual([]);
+    expect(back.state).toEqual(s);
+    expect(intakeStateText(back.state)).toBe(text);
+    const ids = JSON.parse(text).records.map(
+      (r: { key: { name: string } }) => r.key.name,
+    );
+    expect(ids).toEqual(['Warding Hum', 'Ember Lash']); // classfeature|… sorts before spell|…
+  });
+
+  it('drops entries it cannot read, with a problem each, and keeps the rest', () => {
+    const good = JSON.parse(intakeStateText(answered()));
+    good.records.push({
+      key: { name: 'No prop' },
+      hash: 'x',
+      status: 'kept',
+      at: T0,
+    });
+    good.records.push({ key: emberKey, hash: 'x', status: 'maybe', at: T0 });
+    const { state, problems } = parseIntakeState(JSON.stringify(good));
+    expect(problems).toHaveLength(2);
+    expect(Object.keys(state.records)).toHaveLength(2);
+  });
+
+  it('reads another version, or not-JSON, as empty with a problem', () => {
+    expect(parseIntakeState('{"version":2,"records":[]}').problems[0]).toMatch(
+      'version 2',
+    );
+    const bad = parseIntakeState('{');
+    expect(bad.problems[0]).toMatch('not JSON');
+    expect(bad.state).toEqual(emptyIntakeState());
+  });
+});
