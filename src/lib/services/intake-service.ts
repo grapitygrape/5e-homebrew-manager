@@ -165,12 +165,30 @@ export interface FileUndone {
 }
 
 /**
+ * A state backup with the current `build` in it. Undo takes back decisions
+ * and writes into the file, not a Build New Source run's progress: rolling
+ * that back would send a finished run to an old stage. Left as it is when
+ * either text can't be read as JSON, or there is no build now.
+ */
+function withCurrentBuild(backup: string, current: string | null): string {
+  if (current == null) return backup;
+  try {
+    const now: unknown = JSON.parse(current);
+    const was: unknown = JSON.parse(backup);
+    if (!isObj(now) || !isObj(was) || now.build === undefined) return backup;
+    return `${JSON.stringify({ ...was, build: now.build }, null, 2)}\n`;
+  } catch {
+    return backup;
+  }
+}
+
+/**
  * Restore the newest backup; the backup is set aside, so the next undo goes
  * one further back. After an accept or reject: the overlay and state. After
  * a write into the homebrew file (2026-12-15): the overlay and state,
  * and the file too, but only if it is still what the write left
  * (`written.json`'s hash); otherwise it is left alone and `file.edited` says
- * so, with the backup's path.
+ * so, with the backup's path. A build in the state stays as it is now.
  */
 export async function undoLastDecision(
   brewFile: string,
@@ -184,9 +202,11 @@ export async function undoLastDecision(
   }
   if (!last) return { restored: null };
   const root = intakeDir(brewFile);
+  const current = await readOr(path.join(root, 'state.json'));
   if (last.kind === 'decision') {
     const overlay = await readOr(path.join(dir, `${last.stamp}-overlay.json`));
-    const state = await readOr(path.join(dir, `${last.stamp}-state.json`));
+    const saved = await readOr(path.join(dir, `${last.stamp}-state.json`));
+    const state = saved == null ? null : withCurrentBuild(saved, current);
     if (overlay != null) await writeAtomic(path.join(root, 'overlay.json'), overlay);
     if (state != null) await writeAtomic(path.join(root, 'state.json'), state);
     for (const kind of ['overlay', 'state'])
@@ -197,7 +217,8 @@ export async function undoLastDecision(
   }
   const folder = path.join(dir, last.name);
   const overlay = await readOr(path.join(folder, 'overlay.json'));
-  const state = await readOr(path.join(folder, 'state.json'));
+  const saved = await readOr(path.join(folder, 'state.json'));
+  const state = saved == null ? null : withCurrentBuild(saved, current);
   let file: FileUndone | undefined;
   const record = await readOr(path.join(folder, 'written.json'));
   if (record != null) {

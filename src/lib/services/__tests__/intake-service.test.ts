@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setFs } from '#lib/fs/index.ts';
 import { nodeFsAdapter } from '#lib/server/node-fs.ts';
 import { configProvider, setConfigProvider, type ConfigProvider } from '#lib/services/config.ts';
+import type { BuildState } from '#lib/engine/build/index.ts';
 import {
   emptyIntakeState,
   emptyOverlay,
@@ -18,6 +19,8 @@ import {
   intakeOverlayFor,
   loadIntakeFiles,
   loadIntakeOverlay,
+  loadIntakeState,
+  saveIntakeState,
   readCallPrompt,
   readReplies,
   readReply,
@@ -151,5 +154,36 @@ describe('intake-service', () => {
     expect(readFileSync(kept.file!.backup, 'utf8')).toBe('{"before":true}\n');
     // The next undo goes one further back: the decision before.
     expect((await undoLastDecision('D.json')).restored).toBe('2026-12-15T01-00-00-000Z');
+  });
+
+  it('undo after a build is done keeps the build where it is, and restores the rest', async () => {
+    const brew = join(root, 'E.json');
+    const build = (over: Partial<BuildState>): BuildState => ({
+      stage: 'foundry',
+      source: { json: 'E', abbreviation: 'E', full: 'E', author: 'A', rules: '2014', file: 'E.json' },
+      inputHash: 'h',
+      types: {},
+      calls: {},
+      failed: [],
+      landedAt: 't0',
+      ...over,
+    });
+    writeFileSync(brew, '{"before":true}\n');
+    // The run's own accept, then its write into the file, then the save.
+    await saveDecision('E.json', withAccepted(emptyOverlay(), [rec]), { ...emptyIntakeState(), build: build({}) }, new Date('2026-12-16T01:00:00Z'));
+    const write = { expected: '{"before":true}\n', text: '{"after":true}\n', overlay: emptyOverlay(), state: { ...emptyIntakeState(), build: build({ stage: 'save' }) } };
+    await writeIntakeToFile('E.json', brew, write, new Date('2026-12-16T02:00:00Z'));
+    const done = build({ stage: 'done', appliedAt: 't2', savedAt: 't3' });
+    await saveIntakeState('E.json', { ...emptyIntakeState(), build: done });
+
+    const undone = await undoLastDecision('E.json');
+    expect(undone.file?.restored).toBe(true);
+    expect(readFileSync(brew, 'utf8')).toBe('{"before":true}\n');
+    expect(Object.keys((await loadIntakeOverlay('E.json')).overlay.records)).toEqual([rec.id]);
+    expect((await loadIntakeState('E.json')).state.build).toEqual(done);
+
+    // And an undo of a plain accept keeps it too.
+    await undoLastDecision('E.json');
+    expect((await loadIntakeState('E.json')).state.build).toEqual(done);
   });
 });
