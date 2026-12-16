@@ -222,7 +222,7 @@ async function loadLayout(): Promise<ExportLayout> {
 
 /** The site files `brew` needs (siteDataPaths), through the preview's
  * cached reads. Offline or with no site checkout, none. */
-async function loadSiteFiles(
+export async function loadSiteFiles(
   brew: Record<string, unknown>,
 ): Promise<unknown[]> {
   try {

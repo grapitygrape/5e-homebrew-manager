@@ -18,10 +18,13 @@ import {
   getBuildResults,
   getBuildSource,
   getGuide,
+  getIntakeOverlay,
   getPreviewSiteFiles,
   listHomebrewFiles,
+  readHomebrewFile,
   saveBuildResult,
   saveBuildSource,
+  saveFoundrySnapshot,
 } from '#lib/api/index.ts';
 import {
   BREW_PROP,
@@ -50,6 +53,7 @@ import {
   type PdfStored,
   type SectionType,
 } from '#lib/engine/build/index.ts';
+import { snapshotFiles } from '#lib/engine/build/snapshot.ts';
 import {
   Tagger,
   StatblockReader,
@@ -69,6 +73,7 @@ import {
   type IntakeFiles,
   type IntakeState,
 } from '#lib/engine/intake/index.ts';
+import { applyIntakeOverlay } from '#lib/engine/intake/overlay.ts';
 import type { Bookmark } from '#lib/engine/markdown/index.ts';
 import type { Obj } from '#lib/util.ts';
 import { apiIntakeIo, applyIntakeStaged, applyToFile, planIntakeRun, previewApplyToFile, type IntakeIo } from './intake-run.ts';
@@ -151,11 +156,24 @@ export const apiBuildIo: BuildIo = {
   },
   guide: (name) => getGuide(name),
   refs: () => refNamesFromSite(async (p) => (await getPreviewSiteFiles([p]))[p] ?? null),
+  saveSnapshot: async (file) => {
+    const brew = await readHomebrewFile(file);
+    const overlay = await getIntakeOverlay(file);
+    // The site files the copies need are found on the brew as the export sees it.
+    // Imported here, not at the top: foundry-export builds its default io from lib/api when loaded.
+    const { loadSiteFiles } = await import('./foundry-export.ts');
+    const siteFiles = await loadSiteFiles(overlay ? applyIntakeOverlay(brew, overlay).brew : brew);
+    await saveFoundrySnapshot(file, snapshotFiles(brew, overlay, { siteFiles, at: nowIso(), exporter: exporterName() }));
+  },
 };
 
 // ---- helpers -------------------------------------------------------------------
 
 const nowIso = (): string => new Date().toISOString();
+
+/** What the snapshot's manifest says made it: the app and its version. */
+const exporterName = (): string =>
+  `5e Homebrew Manager ${typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''}`.trim();
 
 /** The call size: the book's, the app's, the default (as planIntakeRun reads it). */
 const callTokensOf = (files: Pick<IntakeFiles, 'state' | 'appCallTokens'>): number =>
@@ -641,8 +659,7 @@ async function finishSave(file: string, io: BuildIo, build: BuildState, did: str
     }
     await saveBuild(file, io, { ...(await io.state(file)).build!, appliedAt: nowIso() });
   }
-  // TODO(Task 9): the snapshot is `io.saveSnapshot`, wired in apiBuildIo there.
-  // Until it exists the run waits here rather than claim a saved Foundry version.
+  // Without a way to save, the run waits here rather than claim a saved Foundry version.
   if (!io.saveSnapshot) return false;
   await io.saveSnapshot(file);
   await saveBuild(file, io, { ...(await io.state(file)).build!, savedAt: nowIso() });
@@ -693,4 +710,19 @@ export async function advanceBuild(
     return { stage: build.stage, did };
   }
   throw new Error(`The build of ${file} did not settle.`);
+}
+
+/**
+ * Save the Foundry version again from the brew as it is now (the page calls
+ * it after edits), whether or not the run saved it before. Only a run that
+ * has its brew final (the proposals written into it) can: before that the
+ * run's own save step does it.
+ */
+export async function saveAgain(file: string, io: BuildIo = apiBuildIo): Promise<void> {
+  const build = (await io.state(file)).build;
+  if (!build) throw new Error(`${file} has no build in progress.`);
+  if (!build.appliedAt) throw new Error(`${file} is not at its save step yet.`);
+  if (!io.saveSnapshot) throw new Error('This run cannot save the Foundry version.');
+  await io.saveSnapshot(file);
+  await saveBuild(file, io, { ...build, savedAt: nowIso() });
 }

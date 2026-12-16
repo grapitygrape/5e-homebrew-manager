@@ -28,7 +28,7 @@ vi.mock('#lib/api/index.ts', () => ({
   getBuildResults: vi.fn(),
 }));
 
-const { startBuild, advanceBuild, checkBuildReplies } = await import('../build-run.ts');
+const { startBuild, advanceBuild, checkBuildReplies, saveAgain } = await import('../build-run.ts');
 type BuildIo = import('../build-run.ts').BuildIo;
 type BuildResult = import('../build-run.ts').BuildResult;
 type BuildSourceFiles = import('../build-run.ts').BuildSourceFiles;
@@ -543,7 +543,38 @@ describe('build run, through fake files', () => {
     expect(Object.keys(disk.created)).toEqual([SOURCE.file]);
     expect(intakeRun.planIntakeRun).toHaveBeenCalledTimes(1);
     expect(intakeRun.planIntakeRun).toHaveBeenCalledWith(SOURCE.file, expect.objectContaining({ io }));
-    // Nothing waits on a model, and there is no snapshot step yet, so the run stops at "save".
+    // Nothing waits on a model, and this io has no way to save the Foundry version, so it waits at "save".
     expect(disk.state.build?.stage).toBe('save');
+  });
+
+  it('the save stage saves the Foundry version once, however often it is advanced', async () => {
+    const { disk, io } = fakeIo();
+    const saveSnapshot = vi.fn(async () => undefined);
+    io.saveSnapshot = saveSnapshot;
+    await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
+    answer(disk, { itemsOf: () => ['Ember Rod'] });
+    await checkBuildReplies(SOURCE.file, io);
+    expect(disk.state.build?.stage).toBe('done');
+    expect(disk.state.build?.savedAt).toBeTruthy();
+
+    const again = await advanceBuild(SOURCE.file, io);
+    expect(again.stage).toBe('done');
+    expect(saveSnapshot).toHaveBeenCalledTimes(1);
+    expect(saveSnapshot).toHaveBeenCalledWith(SOURCE.file);
+  });
+
+  it('save again writes the Foundry version again, after the run is done', async () => {
+    const { disk, io } = fakeIo();
+    const saveSnapshot = vi.fn(async () => undefined);
+    io.saveSnapshot = saveSnapshot;
+    await expect(saveAgain(SOURCE.file, io)).rejects.toThrow(/no build/);
+    await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
+    await expect(saveAgain(SOURCE.file, io)).rejects.toThrow(/not at its save step/);
+    answer(disk, { itemsOf: () => ['Ember Rod'] });
+    await checkBuildReplies(SOURCE.file, io);
+
+    await saveAgain(SOURCE.file, io);
+    expect(saveSnapshot).toHaveBeenCalledTimes(2);
+    expect(disk.state.build?.stage).toBe('done');
   });
 });
