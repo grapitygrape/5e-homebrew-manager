@@ -46,10 +46,11 @@ If it says the manager isn't open, ask the user to open it.
 | `files` | the homebrew files the app lists (use the `file` name exactly) |
 | `status` | counts; `waiting` calls with their `prompt` and `reply` paths; `unchecked` replies; `failed` records with reasons; `review`: proposals by family (ids, and `held` ones); `report` path |
 | `plan` | gates the records and writes the calls (`--all` asks about every record; `--call-tokens <n>`: about n tokens of records per call, kept as the book's size, see below). Also writes deterministic fixes (table roll headers), which need no answer |
-| `check` | checks new replies (`--call <id>` one call again, `--again` all); answers with the outcome and the status |
+| `check` | checks new replies (`--call <id>` one call again, `--again` all); answers with the outcome and the status. On a file with a build in progress it also moves the build forward (see "Build a new source") |
 | `accept` | `--records <id,id>`, `--family "<words>"` or `--all`; a family or all leaves out `held` proposals (they need `--records`) |
 | `reject`, `redo` | `--records <id,…>` [`--note "…"`] |
 | `undo` | the last accept/reject/redo, or the last `apply-to-file` (the homebrew file is put back too unless it was edited since; then the answer's `file.backup` is the copy from before) |
+| `build` | starts a Build New Source run: `--json '{"markdown":…,"source":{…}}'`, no `--file` (see "Build a new source"); answers with the status, whose `stage` and `buildFailed` follow the run |
 | `apply-to-file` | `--dry-run` shows what writing the accepted native fields into the homebrew file would change; without it, writes (after a backup) |
 
 No Node? The same with curl: `curl -s -X POST "<url>/<op>" -H "x-hbm-intake-key: <key>" -H "content-type: application/json" -d '{"file":"<Book>.json"}'`, with `url` and `key` from agent.json.
@@ -212,9 +213,13 @@ The same route builds a new brew file from pasted text or a book's markdown
 node "<this skill's folder>/intake.mjs" build --data "<app data>" --json '{"markdown":"<text>","source":{"file":"<Author; Title>.json","json":"<ShortId>","abbreviation":"<ABBR>","full":"<Full title>","author":"<Author>","rules":"2014"},"callTokens":32000}'
 ```
 
-`callTokens` is optional. For a long book, put the same JSON in a file and
-use curl: `-d @args.json`. A name that already exists in the homebrew
-folder is refused. The answer is the `status` of the new run, with
+`callTokens` is optional. The relay rejects bodies over about 2 MB, and
+`--json` through the command line tops out near 32K characters on Windows.
+Above 32K characters (and up to the 2 MB limit), put the same JSON in a
+file and use the curl route from "Running the steps" (it needs the `x-hbm-intake-key` header, from
+agent.json, or the relay answers 403):
+`curl -s -X POST "<url>/build" -H "x-hbm-intake-key: <key>" -H "content-type: application/json" -d @args.json`.
+A name that already exists in the homebrew folder is refused. The answer is the `status` of the new run, with
 `stage` (`sort`, `convert`, `land`, `foundry`, `save`, `done`).
 
 The loop: `status` → answer every `waiting` request (read its `prompt`,
@@ -224,6 +229,9 @@ build's replies, moves the run on, and in the `foundry` stage also checks
 the intake's replies, so the same loop covers the Prepare for Foundry
 calls that stage writes. A failed section is asked again once with the
 reason; the rest of the run lands whatever still fails.
+
+When `stage` is `done`, tell the user what the run dropped: if the status
+has `buildFailed`, report each entry (section, name, reason).
 
 A sort request's answer is one fenced JSON object, `{"sections": {"s001": "<type>"}}`.
 A convert request's answer is one fenced JSON brew object, as the request

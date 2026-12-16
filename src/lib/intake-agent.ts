@@ -40,7 +40,7 @@
  */
 import { listHomebrewFiles, undoIntakeApply } from '#lib/api/index.ts';
 import { backendCall, listenEvent } from '#lib/api/transport.ts';
-import { agentStatus, buildReview, stagedFor } from '#lib/engine/intake/index.ts';
+import { agentStatus, buildQueue, buildReview, stagedFor } from '#lib/engine/intake/index.ts';
 import { advanceBuild, apiBuildIo, buildHeadings, checkBuildReplies, startBuild, type BuildIo } from '#lib/build-run.ts';
 import type { BuildSource } from '#lib/engine/build/index.ts';
 import {
@@ -83,7 +83,7 @@ export async function runIntakeAgentOp(op: string, args: Args = {}, io: BuildIo 
   const status = async () => {
     const files = await io.files(file);
     // The outline is read only for build requests that still wait: a PDF's text can be large.
-    const waiting = Object.values(files.state.build?.calls ?? {}).some((c) => c.status === 'sent' && !files.replied.includes(c.id));
+    const waiting = buildQueue(files).waiting.length > 0;
     return agentStatus(file, files, waiting ? await buildHeadings(file, io) : {});
   };
   switch (op) {

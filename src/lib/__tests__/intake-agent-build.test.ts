@@ -156,6 +156,18 @@ describe('the agent route, on a build', () => {
     expect(after.unchecked).toEqual([sort.id]);
   });
 
+  it('status lists the sections the build dropped, and nothing when none', async () => {
+    const { disk, io } = fakeIo();
+    await runIntakeAgentOp('build', args(), io);
+    const clean = (await runIntakeAgentOp('status', { file: SOURCE.file }, io)) as AgentStatus;
+    expect(clean).not.toHaveProperty('buildFailed');
+
+    const dropped = { section: 's002', name: 'Cinder Staff', reason: 'no rarity' };
+    disk.state.build = { ...disk.state.build!, failed: [dropped, { section: 's001', reason: 'not an item' }] };
+    const out = (await runIntakeAgentOp('status', { file: SOURCE.file }, io)) as AgentStatus;
+    expect(out.buildFailed).toEqual([dropped, { section: 's001', reason: 'not an item' }]);
+  });
+
   it('check moves a finished sort on to convert', async () => {
     const { disk, io } = fakeIo();
     await runIntakeAgentOp('build', args(), io);

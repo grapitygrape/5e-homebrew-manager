@@ -27,6 +27,8 @@ export interface AgentStatus {
   report?: string;
   /** A Build New Source run's stage; unset on a file with no build. */
   stage?: BuildStage;
+  /** Sections and records a build dropped (failed twice, or a duplicate); unset when none. */
+  buildFailed?: { section: string; name?: string; reason: string }[];
   counts: ReturnType<typeof runSummary>;
   /** Calls with no reply: answer each by writing `reply`. A build request's `records` are its sections' headings. */
   waiting: { call: string; label: string; records: string[]; prompt: string; reply: string }[];
@@ -45,7 +47,7 @@ const isProposal = (i: ReviewItem) => i.status === 'proposed' && i.result.verdic
 const isHeld = (i: ReviewItem) => i.result.flags.some((f) => ACCEPT_ALL_HELD.includes(f));
 
 /** The build requests with no reply yet, and the ids of those with a reply not checked yet. */
-function buildQueue(files: IntakeFiles): { waiting: IntakeCallMeta[]; unchecked: string[] } {
+export function buildQueue(files: IntakeFiles): { waiting: IntakeCallMeta[]; unchecked: string[] } {
   const sent = files.state.build?.calls;
   const replied = new Set(files.replied);
   const open = files.calls.filter((c) => isBuildKind(c.kind) && sent?.[c.id]?.status === 'sent');
@@ -72,6 +74,7 @@ export function agentStatus(file: string, files: IntakeFiles, headings: Record<s
     file,
     ...(files.dir ? { dir: files.dir, report: at('report.md') } : {}),
     ...(files.state.build ? { stage: files.state.build.stage } : {}),
+    ...(files.state.build?.failed.length ? { buildFailed: files.state.build.failed } : {}),
     counts: runSummary(files),
     waiting: [
       ...review.waiting.map((c) => waitingOf(c, c.records.map((r) => r.key.name))),
