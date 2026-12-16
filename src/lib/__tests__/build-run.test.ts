@@ -10,7 +10,11 @@ import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeResultF
 import type { BuildSource } from '#lib/engine/build/index.ts';
 import type { Obj } from '#lib/util.ts';
 
+const held = vi.hoisted(() => ({ checkIntake: null as null | ((file: string, opts: { call?: string; again?: boolean }) => Promise<unknown>) }));
 const intakeRun = vi.hoisted(() => ({
+  checkIntakeReplies: vi.fn(async (file: string, opts: { call?: string; again?: boolean }) =>
+    held.checkIntake ? held.checkIntake(file, opts) : { checked: 0, change: 0, keep: 0, invalid: 0, schema: false },
+  ),
   planIntakeRun: vi.fn(async (_file: string, _opts?: unknown) => ({ calls: 0, written: 0, reused: 0, gated: 0, fixes: 0, retired: 0, callTokens: 32000 })),
   applyIntakeStaged: vi.fn(async () => ({ accepted: 0, rejected: 0, redo: 0, skipped: [], backup: null })),
   previewApplyToFile: vi.fn(async () => ({ plan: { changed: false, marked: 0 }, expected: '', schema: false })),
@@ -28,7 +32,7 @@ vi.mock('#lib/api/index.ts', () => ({
   getBuildResults: vi.fn(),
 }));
 
-const { startBuild, advanceBuild, checkBuildReplies, saveAgain } = await import('../build-run.ts');
+const { startBuild, advanceBuild, checkBuild, checkBuildReplies, saveAgain } = await import('../build-run.ts');
 type BuildIo = import('../build-run.ts').BuildIo;
 type BuildResult = import('../build-run.ts').BuildResult;
 type BuildSourceFiles = import('../build-run.ts').BuildSourceFiles;
@@ -248,9 +252,49 @@ function answer(
 
 const kinds = (disk: Disk, kind: string) => disk.calls.filter((c) => c.kind === kind);
 
+/** The Foundry pass asks about one record of the built brew: a call waits on a reply. */
+function askFoundry(disk: Disk, id: string, name: string): void {
+  const rec = `item|${name.toLowerCase()}|testbook`;
+  const key = { prop: 'item', name, source: 'TestBook' };
+  disk.calls.push({
+    id,
+    kind: 'item',
+    label: `item batch: ${name}`,
+    families: [rec],
+    records: [{ id: rec, key, hash: 'h', reasons: [], gaps: [] }],
+    tokens: 10,
+    dnd5e: '',
+    template: 't',
+    createdAt: 't0',
+  } as IntakeCallMeta);
+  disk.state.calls[id] = { id, records: [rec], sentAt: 't0' };
+  disk.state.records[rec] = { key, hash: 'h', status: 'sent', call: id, at: 't0' };
+}
+
+/** The intake's check, by what each reply says: "BAD: <reason>" fails its records. */
+const intakeChecker =
+  (disk: Disk) =>
+  async (_file: string, opts: { call?: string; again?: boolean }) => {
+    let checked = 0;
+    let invalid = 0;
+    for (const c of disk.calls) {
+      if (c.kind.startsWith('build-') || !(c.id in disk.replies)) continue;
+      if (opts.call ? c.id !== opts.call : !opts.again && disk.state.calls[c.id]?.repliedAt) continue;
+      const bad = /BAD: (.*)/.exec(disk.replies[c.id])?.[1];
+      disk.state.calls[c.id] = { ...disk.state.calls[c.id], repliedAt: 't1' };
+      disk.intakeResults[c.id] = { call: c.id, checkedAt: 't1', errors: [], records: [] } as unknown as IntakeResultFile;
+      for (const r of c.records)
+        disk.state.records[r.id] = { ...disk.state.records[r.id], status: bad ? 'invalid' : 'kept', ...(bad ? { reason: bad } : {}) };
+      checked++;
+      if (bad) invalid++;
+    }
+    return { checked, change: 0, keep: checked - invalid, invalid, schema: false };
+  };
+
 describe('build run, through fake files', () => {
   afterEach(() => {
     vi.useRealTimers();
+    held.checkIntake = null;
   });
 
   it('start refuses an existing file name', async () => {
@@ -632,5 +676,48 @@ describe('build run, through fake files', () => {
     await saveAgain(SOURCE.file, io);
     expect(disk.state.build?.failed.map((f) => f.reason)).toEqual(['recorded meanwhile']);
     expect(disk.state.build?.savedAt).toBeTruthy();
+  });
+
+  it('a Foundry request made after the run is done sends it back to that stage, and its check saves again', async () => {
+    const { disk, io } = fakeIo();
+    const saveSnapshot = vi.fn(async () => undefined);
+    io.saveSnapshot = saveSnapshot;
+    held.checkIntake = intakeChecker(disk);
+    await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
+    answer(disk, { itemsOf: () => ['Ember Rod'] });
+    await checkBuild(SOURCE.file, {}, io);
+    expect(disk.state.build?.stage).toBe('done');
+    expect(saveSnapshot).toHaveBeenCalledTimes(1);
+
+    // Prepare for Foundry asks about a record of the built brew again.
+    askFoundry(disk, 'item-2', 'Ember Rod');
+    await advanceBuild(SOURCE.file, io);
+    expect(disk.state.build?.stage).toBe('foundry');
+    expect(disk.state.build?.appliedAt).toBeUndefined();
+    expect(disk.state.build?.savedAt).toBeUndefined();
+
+    disk.replies['item-2'] = fence({ records: [] });
+    await checkBuild(SOURCE.file, {}, io);
+    expect(disk.state.calls['item-2'].repliedAt).toBe('t1');
+    expect(disk.state.build?.stage).toBe('done');
+    expect(saveSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('a Foundry reply that came in after the run was done is checked by the next check', async () => {
+    const { disk, io } = fakeIo();
+    const saveSnapshot = vi.fn(async () => undefined);
+    io.saveSnapshot = saveSnapshot;
+    held.checkIntake = intakeChecker(disk);
+    await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
+    answer(disk, { itemsOf: () => ['Ember Rod'] });
+    await checkBuild(SOURCE.file, {}, io);
+    // Asked and answered while nobody checked.
+    askFoundry(disk, 'item-2', 'Ember Rod');
+    disk.replies['item-2'] = fence({ records: [] });
+
+    const out = await checkBuild(SOURCE.file, {}, io);
+    expect(out.intake).toMatchObject({ checked: 1 });
+    expect(out.stage).toBe('done');
+    expect(saveSnapshot).toHaveBeenCalledTimes(2);
   });
 });

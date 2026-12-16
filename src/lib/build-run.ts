@@ -53,6 +53,7 @@ import {
   type BuildSourceStored,
   type BuildStage,
   type BuildState,
+  isBuildKind,
   type OutlineSection,
   type PdfStored,
   type SectionType,
@@ -711,10 +712,19 @@ async function finishSave(file: string, io: BuildIo, build: BuildState, did: str
   return true;
 }
 
+/** Back to the Foundry stage: the accept, the write into the file and the save are to do again. */
+async function reopenFoundry(file: string, io: BuildIo): Promise<void> {
+  const next: BuildState = { ...(await io.state(file)).build!, stage: 'foundry' };
+  delete next.appliedAt;
+  delete next.savedAt;
+  await saveBuild(file, io, next);
+}
+
 /**
  * Move the run along: each stage's entry work runs once, in order, until a
  * stage waits on replies. Safe to call again at any point: a stage done does
- * nothing the second time.
+ * nothing the second time. A saved run whose intake has requests or replies
+ * open again goes back to the Foundry stage.
  */
 export async function advanceBuild(
   file: string,
@@ -726,7 +736,7 @@ export async function advanceBuild(
     const build = files.state.build;
     if (!build) throw new Error(`${file} has no build in progress.`);
     const facts = { intakeWaiting: 0, intakeUnchecked: 0 };
-    if (build.stage === 'foundry') {
+    if (build.landedAt) {
       const review = buildReview(files);
       facts.intakeWaiting = review.waiting.length;
       facts.intakeUnchecked = review.unchecked.length;
@@ -734,6 +744,11 @@ export async function advanceBuild(
     const next = nextStage(build, facts);
 
     if (next !== build.stage) {
+      if (next === 'foundry' && (build.stage === 'save' || build.stage === 'done')) {
+        await reopenFoundry(file, io);
+        did.push('foundry: the intake has requests open again');
+        continue;
+      }
       if (next === 'convert') {
         const src = await io.loadSource(file);
         did.push(await enterConvert(file, io, files.state, outlineFor(src.markdown, build), callTokensOf(files)));
@@ -758,8 +773,11 @@ export async function advanceBuild(
 
 /**
  * The full check, for the page's button and the agent's `check` op: the run's
- * own replies first, then the stage's next steps; in the Foundry stage the
- * intake's replies are checked too and the run moves on again.
+ * own replies first, then the stage's next steps; then, whatever the stage,
+ * the intake's replies not checked yet (or the call asked for, or all again),
+ * and the run moves on again. Checking after the save sends the run back
+ * through accept, write and save. A record whose reply fails stays listed
+ * (status `failed`) and doesn't hold the run: it isn't asked again by itself.
  */
 export async function checkBuild(
   file: string,
@@ -770,8 +788,12 @@ export async function checkBuild(
   let run = await advanceBuild(file, io);
   const did = [...run.did];
   let intake;
-  if (run.stage === 'foundry') {
+  const files = await io.files(file);
+  const named = !!opts.call && files.calls.some((c) => c.id === opts.call && !isBuildKind(c.kind));
+  if (buildReview(files).unchecked.length || named || opts.again) {
     intake = await checkIntakeReplies(file, { io, ...(opts.call ? { call: opts.call } : {}), again: opts.again === true });
+    // A call checked again after the save changes what there is to accept.
+    if (intake.checked && (run.stage === 'save' || run.stage === 'done')) await reopenFoundry(file, io);
     run = await advanceBuild(file, io);
     did.push(...run.did);
   }
@@ -853,15 +875,20 @@ export async function applyChange(
       outcome,
     );
 
+  // Planned before the stage moves: a run marked `foundry` with nothing
+  // asked would go straight on to save the old answers.
+  let planned: number;
   try {
-    const next: BuildState = { ...build, stage: 'foundry' };
-    delete next.appliedAt;
-    delete next.savedAt;
-    await saveBuild(file, io, next);
-    await planIntakeRun(brewFile, { io });
+    planned = (await planIntakeRun(brewFile, { io })).calls;
   } catch (e) {
-    // Nothing asked yet: the same reply applied again plans the requests.
+    // Nothing asked, the run is where it was: the same reply applied again plans the requests.
     throw stalled(e, 'Apply the same reply again to try once more.');
+  }
+  try {
+    await reopenFoundry(file, io);
+  } catch (e) {
+    // Requests that wait send the run back to the Foundry stage on the next check.
+    throw stalled(e, planned ? 'Check replies will pick the run up from here.' : 'Apply the same reply again to try once more.');
   }
   try {
     await advanceBuild(file, io);

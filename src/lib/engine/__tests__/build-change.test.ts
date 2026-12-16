@@ -10,6 +10,7 @@ import type { BuildSource, BuildState } from '#lib/engine/build/index.ts';
 import { changePrompt, guidesForProps } from '#lib/engine/build/change.ts';
 
 const intakeRun = vi.hoisted(() => ({
+  checkIntakeReplies: vi.fn(async () => ({ checked: 0, change: 0, keep: 0, invalid: 0, schema: false })),
   planIntakeRun: vi.fn(async (_file: string, _opts?: unknown) => ({ calls: 0, written: 0, reused: 0, gated: 0, fixes: 0, retired: 0, callTokens: 32000 })),
   applyIntakeStaged: vi.fn(async () => ({ accepted: 0, rejected: 0, redo: 0, skipped: [], backup: null })),
   previewApplyToFile: vi.fn(async () => ({ plan: { changed: false, marked: 0 }, expected: '', schema: false })),
@@ -29,7 +30,7 @@ vi.mock('#lib/api/index.ts', () => ({
   saveChangeBackup: vi.fn(),
 }));
 
-const { applyChange, advanceBuild } = await import('#lib/build-run.ts');
+const { applyChange, advanceBuild, checkBuild } = await import('#lib/build-run.ts');
 type BuildIo = import('#lib/build-run.ts').BuildIo;
 
 const SOURCE: BuildSource = {
@@ -86,7 +87,7 @@ function fakeIo() {
       problems: [],
       calls: structuredClone(disk.calls),
       results: {},
-      replied: [],
+      replied: [] as string[],
       overlay: emptyOverlay(),
       canUndo: false,
     }),
@@ -218,7 +219,7 @@ describe('applying a change', () => {
     expect(saveSnapshot).toHaveBeenCalledTimes(1);
   });
 
-  it('a failure after the file is written says so, with the backup, and leaves the run at the Foundry stage', async () => {
+  it('a planning failure after the file is written says so, with the backup, and leaves the run where it was', async () => {
     const { disk, io } = fakeIo();
     intakeRun.planIntakeRun.mockRejectedValueOnce(new Error('site data unreadable'));
     const err = await applyChange(SOURCE.file, fence({ item: [{ name: 'Ember Rod', source: 'TestBook', rarity: 'legendary' }] }), io).catch(
@@ -229,10 +230,60 @@ describe('applying a change', () => {
     expect(text).toContain('site data unreadable');
     expect(text).toContain('intake/Tester; Test Book.json/backups/change-0.json');
     expect(text).toMatch(/file was changed/);
+    expect(text).toMatch(/Apply the same reply again/);
     expect(disk.text[SOURCE.file]).toContain('legendary');
-    expect(disk.state.build?.stage).toBe('foundry');
+    // Nothing was asked, so the run doesn't claim a Foundry stage it can't finish properly.
+    expect(disk.state.build?.stage).toBe('done');
     // What was done is still on the error, for the page to show.
     expect((err as { outcome?: { replaced: string[] } }).outcome?.replaced).toEqual(['item:Ember Rod']);
+  });
+
+  it('after a failed planning, a check does not save the Foundry version without asking again; applying again does', async () => {
+    const { disk, io, saveSnapshot } = fakeIo();
+    saveSnapshot.mockClear();
+    const reply = fence({ item: [{ name: 'Ember Rod', source: 'TestBook', rarity: 'legendary' }] });
+    intakeRun.planIntakeRun.mockRejectedValueOnce(new Error('site data unreadable'));
+    await expect(applyChange(SOURCE.file, reply, io)).rejects.toThrow(/could not restart/);
+    await checkBuild(SOURCE.file, {}, io);
+    expect(saveSnapshot).not.toHaveBeenCalled();
+
+    // Applied again: the planner asks about the changed record, and the run waits for it.
+    intakeRun.planIntakeRun.mockImplementationOnce(async () => {
+      disk.calls = [{ id: 'foundry-1', kind: 'item', label: 'Items', families: [], records: [{ id: 'r1', key: {}, hash: 'x', reasons: [], gaps: [] }] } as unknown as IntakeCallMeta];
+      disk.state = { ...disk.state, records: { r1: { key: {}, hash: 'x', status: 'sent', call: 'foundry-1', at: 'now' } } } as unknown as IntakeState;
+      return { calls: 1, written: 1, reused: 0, gated: 1, fixes: 0, retired: 0, callTokens: 32000 };
+    });
+    await applyChange(SOURCE.file, reply, io);
+    expect(disk.state.build?.stage).toBe('foundry');
+    expect(disk.state.build?.savedAt).toBeUndefined();
+    expect(saveSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('requests planned before the stage could be saved still send the run back to the Foundry stage', async () => {
+    const { disk, io, saveSnapshot } = fakeIo();
+    saveSnapshot.mockClear();
+    intakeRun.planIntakeRun.mockImplementationOnce(async () => {
+      disk.calls = [{ id: 'foundry-1', kind: 'item', label: 'Items', families: [], records: [{ id: 'r1', key: {}, hash: 'x', reasons: [], gaps: [] }] } as unknown as IntakeCallMeta];
+      disk.state = { ...disk.state, records: { r1: { key: {}, hash: 'x', status: 'sent', call: 'foundry-1', at: 'now' } } } as unknown as IntakeState;
+      return { calls: 1, written: 1, reused: 0, gated: 1, fixes: 0, retired: 0, callTokens: 32000 };
+    });
+    // The write of the stage fails once, after the plan.
+    const savePlan = io.savePlan;
+    let failed = false;
+    io.savePlan = async (f, calls, state) => {
+      if (!failed && state.build?.stage === 'foundry') {
+        failed = true;
+        throw new Error('disk full');
+      }
+      return savePlan(f, calls, state);
+    };
+    await expect(applyChange(SOURCE.file, fence({ item: [{ name: 'Ember Rod', source: 'TestBook', rarity: 'legendary' }] }), io)).rejects.toThrow(
+      /Check replies will pick the run up/,
+    );
+    expect(disk.state.build?.stage).toBe('done');
+    await checkBuild(SOURCE.file, {}, io);
+    expect(disk.state.build?.stage).toBe('foundry');
+    expect(saveSnapshot).not.toHaveBeenCalled();
   });
 
   it('a reply that changes nothing, or is not JSON, throws and writes nothing', async () => {

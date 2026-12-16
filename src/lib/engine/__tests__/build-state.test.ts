@@ -184,6 +184,9 @@ describe('nextStage', () => {
     ['save stays until saved', build({ stage: 'save' }), idle, 'save'],
     ['save moves on once saved', build({ stage: 'save', savedAt: 't' }), idle, 'done'],
     ['done stays done', build({ stage: 'done', savedAt: 't' }), idle, 'done'],
+    ['done goes back to foundry when the intake asks again', build({ stage: 'done', savedAt: 't' }), { intakeWaiting: 1, intakeUnchecked: 0 }, 'foundry'],
+    ['done goes back to foundry for a reply not checked', build({ stage: 'done', savedAt: 't' }), { intakeWaiting: 0, intakeUnchecked: 1 }, 'foundry'],
+    ['save goes back to foundry when the intake asks again', build({ stage: 'save', appliedAt: 't' }), { intakeWaiting: 1, intakeUnchecked: 0 }, 'foundry'],
   ];
   it.each(cases)('%s', (_name, b, facts, expected) => {
     expect(nextStage(b, facts)).toBe(expected);

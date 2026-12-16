@@ -353,18 +353,31 @@
     </section>
   {/if}
 
-  {#if page.failed.length}
+  {#if page.leftOut}
     <section class="build-section build-failures" aria-labelledby="build-failures-title">
-      <h2 id="build-failures-title">Left out ({page.failed.length})</h2>
-      <p class="build-muted">These didn't make it into the file. Everything else was kept.</p>
-      <ul>
-        {#each page.failed as f, i (i)}
-          {@const heading = page.headings[f.section] ?? f.section}
-          <li>
-            <strong>{heading}</strong>{f.name && f.name !== heading ? ` · ${f.name}` : ''}: {f.reason}
-          </li>
-        {/each}
-      </ul>
+      <h2 id="build-failures-title">Left out ({page.leftOut})</h2>
+      {#if page.failed.length}
+        <p class="build-muted">These didn't make it into the file. Everything else was kept.</p>
+        <ul>
+          {#each page.failed as f, i (i)}
+            {@const heading = page.headings[f.section] ?? f.section}
+            <li>
+              <strong>{heading}</strong>{f.name && f.name !== heading ? ` · ${f.name}` : ''}: {f.reason}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if page.foundryFailed.length}
+        <p class="build-muted">
+          These are in the file, but their Foundry answer failed the checks, so they go to Foundry without it.
+          Prepare for Foundry can ask again.
+        </p>
+        <ul>
+          {#each page.foundryFailed as f (f.id)}
+            <li><strong>{f.name}</strong>: {f.reason}</li>
+          {/each}
+        </ul>
+      {/if}
     </section>
   {/if}
 

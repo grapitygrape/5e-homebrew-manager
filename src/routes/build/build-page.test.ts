@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from 'svelte/server';
-import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeFiles } from '#lib/engine/intake/index.ts';
+import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeFiles, type IntakeState } from '#lib/engine/intake/index.ts';
 import { outlineOf, type BuildCallState, type BuildListing, type BuildSource, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
 import { ChangeStalledError, type BuildIo, type ChangeOutcome } from '#lib/build-run.ts';
 import { BuildPage } from '#lib/state/build-page.svelte.ts';
@@ -56,6 +56,8 @@ interface Disk {
   noSource?: boolean;
   /** The runs in the app data, as the empty page lists them. */
   runs?: BuildListing[];
+  /** Intake records, by id (the Foundry pass's). */
+  records?: IntakeState['records'];
 }
 
 /** A run kept on disk, as far as the page reads it. */
@@ -72,7 +74,7 @@ function fakeIo(disk: Disk = {}): BuildIo {
         ...disk.build,
       }
     : undefined;
-  const state = { ...emptyIntakeState(), ...(build ? { build } : {}) };
+  const state = { ...emptyIntakeState(), ...(disk.records ? { records: disk.records } : {}), ...(build ? { build } : {}) };
   const files: IntakeFiles = {
     state,
     problems: [],
@@ -321,6 +323,32 @@ describe('a run waiting on requests', () => {
 });
 
 describe('a finished run', () => {
+  it('lists the records whose Foundry answer failed beside what the build left out', async () => {
+    const page = new BuildPage(
+      fakeIo({
+        stage: 'done',
+        build: { landedAt: 't', appliedAt: 't', savedAt: 't', failed: [{ section: SECTIONS[2], name: 'Cinder Staff', reason: 'no rarity' }] },
+        records: {
+          'item|ember rod|emberrods': {
+            key: { prop: 'item', name: 'Ember Rod', source: 'EmberRods' },
+            hash: 'h',
+            status: 'invalid',
+            call: 'item-1',
+            reason: "quote not in the record's text",
+            at: 't',
+          },
+        },
+      }),
+    );
+    await page.open(SOURCE.file);
+    const body = html(page);
+    const left = body.slice(body.indexOf('Left out'));
+    expect(left).toMatch(/Left out \(2\)/);
+    expect(left).toContain('no rarity');
+    expect(left).toContain('Ember Rod');
+    expect(left).toContain('quote not in the record');
+  });
+
   it('without a PDF says what was not checked, and offers save again', async () => {
     const page = new BuildPage(
       fakeIo({

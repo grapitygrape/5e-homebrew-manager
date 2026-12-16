@@ -225,13 +225,21 @@ A name that already exists in the homebrew folder is refused. The answer is the 
 The loop: `status` → answer every `waiting` request (read its `prompt`,
 write its `reply`; a build request's `records` are the section headings
 it covers) → `check` → repeat until `stage` is `done`. `check` reads the
-build's replies, moves the run on, and in the `foundry` stage also checks
-the intake's replies, so the same loop covers the Prepare for Foundry
-calls that stage writes. A failed section is asked again once with the
-reason; the rest of the run lands whatever still fails.
+build's replies, moves the run on, and also checks the intake's replies at
+any stage, so the same loop covers the Prepare for Foundry calls the
+`foundry` stage writes. A failed section is asked again once with the
+reason; the rest of the run lands whatever still fails. The Foundry
+proposals are accepted for you on a build. A Foundry record whose reply
+fails the checks is not asked again by itself and doesn't hold the run:
+it is listed in `failed`, and you may fix its reply and `check --call <id>`
+as in section 3, even after `done`. A run that is `done` goes back to
+`foundry` when the intake has a request or reply open again, and the next
+`check` accepts, writes and saves again.
 
-When `stage` is `done`, tell the user what the run dropped: if the status
-has `buildFailed`, report each entry (section, name, reason).
+When `stage` is `done`, tell the user what the run left out: each
+`buildFailed` entry (section, name, reason), and each `failed` record
+(name, reason), which is in the file but went to Foundry without that
+data.
 
 A sort request's answer is one fenced JSON object, `{"sections": {"s001": "<type>"}}`.
 A convert request's answer is one fenced JSON brew object, as the request

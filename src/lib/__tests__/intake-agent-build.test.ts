@@ -253,4 +253,81 @@ describe('the agent route, on a build', () => {
     const { io } = fakeIo();
     await expect(runIntakeAgentOp('nope', { file: 'x.json' }, io)).rejects.toThrow(/build/);
   });
+
+  /** A run taken to done, with one Foundry request (item-1) answered and checked on the way. */
+  async function finished(): Promise<{ disk: Disk; io: BuildIo; saveSnapshot: ReturnType<typeof vi.fn> }> {
+    const { disk, io } = fakeIo();
+    const saveSnapshot = vi.fn(async () => undefined);
+    io.saveSnapshot = saveSnapshot;
+    intakeRun.planIntakeRun.mockImplementationOnce(async () => {
+      ask(disk, 'item-1');
+      return { calls: 1 };
+    });
+    held.checkIntake = async (_file, opts) => checkByContent(disk, opts as { call?: string; again?: boolean });
+    await runIntakeAgentOp('build', args({ markdown: ONE }), io);
+    answerBuild(disk, () => 'item');
+    await runIntakeAgentOp('check', { file: SOURCE.file }, io);
+    disk.replies['item-1'] = fence({ records: [] });
+    const done = (await runIntakeAgentOp('check', { file: SOURCE.file }, io)) as AgentStatus;
+    expect(done.stage).toBe('done');
+    return { disk, io, saveSnapshot };
+  }
+
+  it('a Foundry reply that fails after the run is done is checked, listed in status, and does not hold the run', async () => {
+    const { disk, io, saveSnapshot } = await finished();
+    ask(disk, 'item-2');
+    disk.replies['item-2'] = 'BAD: quote not in the record\'s text';
+    const out = (await runIntakeAgentOp('check', { file: SOURCE.file }, io)) as AgentStatus;
+    expect(out.failed).toEqual([{ id: 'item|ember rod|testbook', name: 'Ember Rod', call: 'item-2', reason: "quote not in the record's text" }]);
+    expect(out.stage).toBe('done');
+    expect(out.waiting).toEqual([]);
+    expect(saveSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('check --call after the run is done checks that call again and saves again', async () => {
+    const { io, saveSnapshot } = await finished();
+    intakeRun.checkIntakeReplies.mockClear();
+    const out = (await runIntakeAgentOp('check', { file: SOURCE.file, call: 'item-1' }, io)) as AgentStatus & { outcome: { intake?: { checked: number } } };
+    expect(intakeRun.checkIntakeReplies).toHaveBeenCalledWith(SOURCE.file, expect.objectContaining({ call: 'item-1' }));
+    expect(out.outcome.intake).toMatchObject({ checked: 1 });
+    expect(out.stage).toBe('done');
+    expect(saveSnapshot).toHaveBeenCalledTimes(2);
+  });
 });
+
+/** A Foundry request about Ember Rod, waiting on a reply. */
+function ask(disk: Disk, id: string): void {
+  const rec = 'item|ember rod|testbook';
+  const key = { prop: 'item', name: 'Ember Rod', source: 'TestBook' };
+  disk.calls.push({
+    id,
+    kind: 'item',
+    label: 'item batch: Ember Rod',
+    families: [rec],
+    records: [{ id: rec, key, hash: 'h', reasons: [], gaps: [] }],
+    tokens: 10,
+    dnd5e: '',
+    template: 't',
+    createdAt: 't0',
+  });
+  disk.state.calls[id] = { id, records: [rec], sentAt: 't0' };
+  disk.state.records[rec] = { key, hash: 'h', status: 'sent', call: id, at: 't0' };
+}
+
+/** The intake's check, by what each reply says: "BAD: <reason>" fails its records. */
+function checkByContent(disk: Disk, opts: { call?: string; again?: boolean }) {
+  let checked = 0;
+  let invalid = 0;
+  for (const c of disk.calls) {
+    if (c.kind.startsWith('build-') || !(c.id in disk.replies)) continue;
+    if (opts.call ? c.id !== opts.call : !opts.again && disk.state.calls[c.id]?.repliedAt) continue;
+    const bad = /BAD: (.*)/.exec(disk.replies[c.id])?.[1];
+    disk.state.calls[c.id] = { ...disk.state.calls[c.id], repliedAt: 't1' };
+    disk.results[c.id] = { call: c.id, checkedAt: 't1', errors: [], records: [] };
+    for (const r of c.records)
+      disk.state.records[r.id] = { ...disk.state.records[r.id], status: bad ? 'invalid' : 'kept', ...(bad ? { reason: bad } : {}) };
+    checked++;
+    if (bad) invalid++;
+  }
+  return { checked, change: 0, keep: checked - invalid, invalid, schema: false };
+}

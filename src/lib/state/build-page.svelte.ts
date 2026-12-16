@@ -160,6 +160,10 @@ export class BuildPage {
   stage = $derived(this.build?.stage ?? null);
   failed = $derived(this.build?.failed ?? []);
   status = $derived(this.files && this.build ? agentStatus(this.file, this.files, this.headings) : null);
+  /** Records whose Foundry answer failed the checks: in the file, without that data. Not asked again by themselves. */
+  foundryFailed = $derived(this.status?.failed ?? []);
+  /** Everything Left out lists. */
+  leftOut = $derived(this.failed.length + this.foundryFailed.length);
   waiting = $derived.by<WaitingRequest[]>(() => {
     const files = this.files;
     if (!files || !this.status) return [];

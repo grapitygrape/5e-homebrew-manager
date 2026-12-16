@@ -5,7 +5,7 @@
  */
 import type { BuildStage, BuildState } from './types.ts';
 
-/** What the Foundry stage's intake run still has open (from `buildReview`). */
+/** What the brew's intake run still has open (from `buildReview`). */
 export interface BuildFacts {
   intakeWaiting: number;
   intakeUnchecked: number;
@@ -14,8 +14,14 @@ export interface BuildFacts {
 const anySent = (build: BuildState, kind: 'build-sort' | 'build-convert'): boolean =>
   Object.values(build.calls).some((c) => c.kind === kind && c.status === 'sent');
 
-/** The stage the build is in now: its own, or the next one if its work is done. */
+/**
+ * The stage the build is in now: its own, or the next one if its work is
+ * done. A saved run goes back to `foundry` when the intake has a request or
+ * a reply open again (a re-ask, Prepare for Foundry's own plan), so what
+ * comes back is accepted, written and saved like the rest.
+ */
 export function nextStage(build: BuildState, facts: BuildFacts): BuildStage {
+  const intakeOpen = facts.intakeWaiting > 0 || facts.intakeUnchecked > 0;
   switch (build.stage) {
     case 'sort':
       return anySent(build, 'build-sort') ? 'sort' : 'convert';
@@ -24,10 +30,10 @@ export function nextStage(build: BuildState, facts: BuildFacts): BuildStage {
     case 'land':
       return build.landedAt ? 'foundry' : 'land';
     case 'foundry':
-      return facts.intakeWaiting === 0 && facts.intakeUnchecked === 0 ? 'save' : 'foundry';
+      return intakeOpen ? 'foundry' : 'save';
     case 'save':
-      return build.savedAt ? 'done' : 'save';
+      return intakeOpen ? 'foundry' : build.savedAt ? 'done' : 'save';
     case 'done':
-      return 'done';
+      return intakeOpen ? 'foundry' : 'done';
   }
 }
