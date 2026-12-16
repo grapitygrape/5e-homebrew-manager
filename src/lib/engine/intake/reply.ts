@@ -100,15 +100,15 @@ export interface CheckOptions {
 
 // ---- parse ---------------------------------------------------------------
 
-/** A reply's JSON: the fenced object, or the whole text if it is JSON. */
-export function parseReplyText(text: string): { reply?: Obj; error?: string } {
+/**
+ * A reply's JSON, whatever its shape: the fenced block, or the whole text if
+ * it is JSON. `viaBraces` is set when only the outermost braces parsed.
+ */
+function readJson(text: string): { value?: unknown; viaBraces?: true; error?: string } {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
   const body = fenced ? fenced[1] : text;
   try {
-    const v = JSON.parse(body.trim()) as unknown;
-    if (isObj(v) && Array.isArray(v.records)) return { reply: v };
-    if (Array.isArray(v)) return { reply: { records: v } };
-    return { error: 'the reply has no "records" list' };
+    return { value: JSON.parse(body.trim()) as unknown };
   } catch {
     // Prose around an unfenced object, or a trailing comma: the outermost
     // braces, commas before a closing bracket dropped.
@@ -116,13 +116,31 @@ export function parseReplyText(text: string): { reply?: Obj; error?: string } {
     const b = body.lastIndexOf('}');
     if (a >= 0 && b > a)
       try {
-        const v = JSON.parse(body.slice(a, b + 1).replace(/,\s*([}\]])/g, '$1')) as unknown;
-        if (isObj(v) && Array.isArray(v.records)) return { reply: v };
+        return { value: JSON.parse(body.slice(a, b + 1).replace(/,\s*([}\]])/g, '$1')) as unknown, viaBraces: true };
       } catch {
         /* fall through */
       }
     return { error: 'the reply is not a JSON object in a ```json fence' };
   }
+}
+
+/** A reply's JSON value, of any shape (the caller checks what it holds). */
+export function parseJsonReply(text: string): { value?: unknown; error?: string } {
+  const { value, error } = readJson(text);
+  return error ? { error } : { value };
+}
+
+/** A reply's JSON: the fenced object, or the whole text if it is JSON. */
+export function parseReplyText(text: string): { reply?: Obj; error?: string } {
+  const { value: v, viaBraces, error } = readJson(text);
+  if (error) return { error };
+  if (viaBraces)
+    return isObj(v) && Array.isArray(v.records)
+      ? { reply: v }
+      : { error: 'the reply is not a JSON object in a ```json fence' };
+  if (isObj(v) && Array.isArray(v.records)) return { reply: v };
+  if (Array.isArray(v)) return { reply: { records: v } };
+  return { error: 'the reply has no "records" list' };
 }
 
 /** A pasted reply, as the text to keep in the call's reply file; or why not. */

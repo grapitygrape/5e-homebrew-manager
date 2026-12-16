@@ -7,3 +7,5 @@ export * from './stage.ts';
 export * from './source.ts';
 export * from './outline.ts';
 export * from './sort.ts';
+export * from './guides.ts';
+export * from './convert-calls.ts';
