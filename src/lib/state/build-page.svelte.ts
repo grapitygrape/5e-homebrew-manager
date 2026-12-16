@@ -43,11 +43,12 @@ import {
   type IntakeCallMeta,
   type IntakeFiles,
 } from '#lib/engine/intake/index.ts';
+import { readPdfFacts, type PdfRead } from '#lib/build-pdf.ts';
 import { copyText } from '#lib/clipboard.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import { errorText, plural, type Obj } from '#lib/util.ts';
 
-export type BuildBusy = '' | 'load' | 'start' | 'check' | 'save-again' | 'change';
+export type BuildBusy = '' | 'load' | 'start' | 'pdf' | 'check' | 'save-again' | 'change';
 
 /** The details a creator can edit; the file name has its own rule. */
 export type SourceField = 'full' | 'abbreviation' | 'json' | 'author' | 'rules' | 'file';
@@ -98,8 +99,10 @@ export class BuildPage {
 
   // ---- the input and the source form ----
   input = $state('');
-  /** The PDF the run checks against; the picker is off until the PDF reader is in. */
-  pdf = $state<StartInput['pdf'] | null>(null);
+  /** The PDF the run checks against, once read. Raw: its words are thousands of objects the page never looks into. */
+  pdf = $state.raw<(NonNullable<StartInput['pdf']> & Pick<PdfRead, 'pages'>) | null>(null);
+  /** Why the chosen file couldn't be read; the run can still start without a PDF. */
+  pdfError = $state('');
   source = $state<BuildSource | null>(null);
   /** Tokens of records per request; the run keeps it. */
   callTokens = $state(DEFAULT_CALL_TOKENS);
@@ -303,6 +306,24 @@ export class BuildPage {
     } finally {
       this.busy = '';
     }
+  }
+
+  /** Read the chosen PDF; a file that can't be read leaves the page as it was, with the reason. */
+  readPdf = (file: { name: string; arrayBuffer(): Promise<ArrayBuffer> }): Promise<void> =>
+    this.#run('pdf', async () => {
+      this.pdfError = '';
+      try {
+        this.pdf = await readPdfFacts(new Uint8Array(await file.arrayBuffer()), file.name);
+      } catch (e) {
+        this.pdf = null;
+        this.pdfError = errorText(e);
+      }
+    });
+
+  removePdf(): void {
+    if (this.busy) return;
+    this.pdf = null;
+    this.pdfError = '';
   }
 
   start = (): Promise<void> =>

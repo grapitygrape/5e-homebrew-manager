@@ -31,12 +31,14 @@
   const busyText: Record<Exclude<BuildBusy, ''>, string> = {
     load: 'Reading…',
     start: 'Reading the text and writing the first requests…',
+    pdf: 'Reading the PDF…',
     check: 'Checking replies…',
     'save-again': 'Saving the Foundry version…',
     change: 'Applying the change…',
   };
 
   let picker = $state<HTMLInputElement>();
+  let pdfPicker = $state<HTMLInputElement>();
   // The input and the form are fixed once a run exists.
   const locked = $derived(!!page.busy || !!page.build);
   const message = $derived(
@@ -50,6 +52,15 @@
     if (!f) return;
     page.loadText(await f.text());
     input.value = '';
+  }
+
+  async function openPdf(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const f = input.files?.[0];
+    // Cleared at once so choosing the same file again still fires.
+    const file = f ? { name: f.name, arrayBuffer: () => f.arrayBuffer() } : null;
+    input.value = '';
+    if (file) await page.readPdf(file);
   }
 
   // Call size: a preset, or a number typed in.
@@ -103,9 +114,36 @@
       <Button data-action="guess-source" disabled={locked || !page.input.trim()} onclick={() => page.guess()}
         >Guess the details</Button
       >
-      <Button data-action="pick-pdf" disabled title="PDF checks need the PDF reader (not installed)">Choose PDF…</Button>
-      <span class="build-muted">PDF checks need the PDF reader (not installed)</span>
+      {#if page.build}
+        <span class="build-muted"
+          >{page.build.pdf ? `PDF: ${page.build.pdf.name}` : 'This run has no PDF.'}</span
+        >
+      {:else}
+        <Button data-action="pick-pdf" disabled={locked} onclick={() => pdfPicker?.click()}>Choose PDF…</Button>
+        <input
+          bind:this={pdfPicker}
+          class="build-file-input"
+          type="file"
+          accept=".pdf,application/pdf"
+          tabindex="-1"
+          aria-label="Choose the book's PDF"
+          onchange={openPdf}
+        />
+        {#if page.pdf}
+          <span data-field="pdf-name"
+            >{page.pdf.name} · {page.pdf.pages} {plural(page.pdf.pages, 'page')}</span
+          >
+          <Button data-action="remove-pdf" size="small" disabled={locked} onclick={() => page.removePdf()}
+            >Remove PDF</Button
+          >
+        {:else}
+          <span class="build-muted"
+            >Optional. With the PDF, tables and stat blocks the text garbles are checked against its pages.</span
+          >
+        {/if}
+      {/if}
     </div>
+    {#if page.pdfError}<StatusText as="p" variant="error" role="alert">{page.pdfError}</StatusText>{/if}
   </section>
 
   <!-- ── 2 Source ───────────────────────────────────────────────────────── -->

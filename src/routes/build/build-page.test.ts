@@ -3,8 +3,9 @@
  * fake io (no app data, no network). Pins: the page is hidden from the nav
  * outside dev, a run can't start while the source has problems, a run's
  * waiting requests show with paste boxes (and reopening one resumes it), the
- * file name follows the source until the creator edits it, and a finished run
- * without a PDF says what wasn't checked.
+ * file name follows the source until the creator edits it, a chosen PDF shows
+ * and goes into the run (an unreadable one says why and doesn't stop a run),
+ * and a finished run without a PDF says what wasn't checked.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from 'svelte/server';
@@ -17,6 +18,8 @@ import { actionTag, actionTags, hasAction, isDisabled } from '#lib/__tests__/act
 import BuildView from './BuildView.svelte';
 
 // The run's steps are the real ones unless a test swaps one to watch what the page passes.
+const pdfRead = vi.hoisted(() => ({ readPdfFacts: vi.fn() }));
+vi.mock('#lib/build-pdf.ts', () => pdfRead);
 const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn(), applyChange: vi.fn() }));
 vi.mock('#lib/build-run.ts', async (orig) => {
   const actual = await orig<typeof import('#lib/build-run.ts')>();
@@ -92,6 +95,7 @@ function fakeIo(disk: Disk = {}): BuildIo {
 }
 
 beforeEach(() => {
+  pdfRead.readPdfFacts.mockReset();
   run.startBuild.mockClear();
   run.checkBuild.mockClear();
   run.applyChange.mockClear();
@@ -138,6 +142,94 @@ describe('start', () => {
     await page.load();
     expect(hasAction(html(page), 'start-build')).toBe(true);
     expect(isDisabled(actionTag(html(page), 'start-build'))).toBe(true);
+  });
+});
+
+const PDF_FILE = { name: 'Ember Rods.pdf', arrayBuffer: async () => new ArrayBuffer(8) };
+const PDF_FACTS = { name: 'Ember Rods.pdf', hash: 'abc', pages: 12, pdfText: 'one\ftwo', bookmarks: [] };
+
+async function ready(): Promise<BuildPage> {
+  const page = new BuildPage(fakeIo());
+  await page.load();
+  page.input = MARKDOWN;
+  page.guess();
+  return page;
+}
+
+describe('the PDF', () => {
+  it('can be chosen, shows its name and page count, and can be removed', async () => {
+    pdfRead.readPdfFacts.mockResolvedValueOnce(PDF_FACTS);
+    const page = await ready();
+    expect(isDisabled(actionTag(html(page), 'pick-pdf'))).toBe(false);
+    expect(hasAction(html(page), 'remove-pdf')).toBe(false);
+
+    await page.readPdf(PDF_FILE);
+    expect(pdfRead.readPdfFacts).toHaveBeenCalledWith(expect.any(Uint8Array), 'Ember Rods.pdf');
+    expect(html(page)).toContain('Ember Rods.pdf · 12 pages');
+    expect(hasAction(html(page), 'remove-pdf')).toBe(true);
+
+    page.removePdf();
+    expect(html(page)).not.toContain('Ember Rods.pdf');
+    expect(hasAction(html(page), 'remove-pdf')).toBe(false);
+  });
+
+  it('says why a file could not be read, and the run can still start without it', async () => {
+    pdfRead.readPdfFacts.mockRejectedValueOnce(new Error("notes.pdf isn't a PDF."));
+    const page = await ready();
+    await page.readPdf({ ...PDF_FILE, name: 'notes.pdf' });
+    expect(page.pdf).toBeNull();
+    expect(html(page)).toContain("isn't a PDF.");
+    expect(page.canStart).toBe(true);
+    // A second, good choice clears the message.
+    pdfRead.readPdfFacts.mockResolvedValueOnce(PDF_FACTS);
+    await page.readPdf(PDF_FILE);
+    expect(page.pdfError).toBe('');
+  });
+
+  it('turns the picker and Start off while it is being read', async () => {
+    const page = await ready();
+    expect(isDisabled(actionTag(html(page), 'start-build'))).toBe(false);
+    let finish!: () => void;
+    pdfRead.readPdfFacts.mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(PDF_FACTS))));
+    const reading = page.readPdf(PDF_FILE);
+    expect(page.busy).toBe('pdf');
+    const body = html(page);
+    expect(isDisabled(actionTag(body, 'pick-pdf'))).toBe(true);
+    expect(isDisabled(actionTag(body, 'start-build'))).toBe(true);
+    expect(body).toContain('Reading the PDF');
+    finish();
+    await reading;
+    expect(page.busy).toBe('');
+  });
+
+  it('goes into the run', async () => {
+    pdfRead.readPdfFacts.mockResolvedValueOnce(PDF_FACTS);
+    run.startBuild.mockResolvedValueOnce({ file: SOURCE.file, stage: 'sort' });
+    const page = await ready();
+    await page.readPdf(PDF_FILE);
+    await page.start();
+    expect(run.startBuild.mock.calls[0][0].pdf).toMatchObject({ name: 'Ember Rods.pdf', hash: 'abc', pdfText: 'one\ftwo' });
+  });
+
+  it('is left out of the run when none was chosen', async () => {
+    run.startBuild.mockResolvedValueOnce({ file: SOURCE.file, stage: 'sort' });
+    const page = await ready();
+    await page.start();
+    expect(run.startBuild.mock.calls[0][0]).not.toHaveProperty('pdf');
+  });
+
+  it('a finished run that had one does not say it was missing', async () => {
+    const page = new BuildPage(
+      fakeIo({
+        stage: 'done',
+        build: { landedAt: 't', appliedAt: 't', savedAt: 't', pdf: { name: 'Ember Rods.pdf', hash: 'abc' } },
+        brew: { monster: [{ name: 'Bare' }] },
+      }),
+    );
+    await page.open(SOURCE.file);
+    const body = html(page);
+    expect(body).not.toContain('No PDF was given');
+    expect(body).toContain('PDF: Ember Rods.pdf');
   });
 });
 
