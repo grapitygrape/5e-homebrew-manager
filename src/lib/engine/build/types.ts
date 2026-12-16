@@ -5,6 +5,8 @@
  * the intake state's `build` section, so one request queue serves both.
  * Pure types.
  */
+import type { Obj } from '../../util.ts';
+import type { Bookmark, PdfWord } from '../markdown/index.ts';
 
 /** What a section of the input is, once sorted. `skip`: nothing to convert. */
 export type SectionType =
@@ -62,6 +64,10 @@ export interface BuildState {
   pdf?: { name: string; hash: string };
   /** Section id to its sorted type. */
   types: Record<string, SectionType>;
+  /** Sections holding a stat block the converter found when the run started. */
+  found?: string[];
+  /** Sections the converter handles (stat blocks, one spell run): no request for them. */
+  handled?: string[];
   calls: Record<string, BuildCallState>;
   failed: BuildFailure[];
   /** When the converted records were written into the new brew (ISO time). */
@@ -72,3 +78,30 @@ export interface BuildState {
 
 /** Build requests share the intake's queue; the intake skips these kinds. */
 export const isBuildKind = (kind: string): boolean => kind.startsWith('build-');
+
+/** What a PDF gives the run, as it is kept in `source/pdf.json` (words by page number). */
+export interface PdfStored {
+  /** The pages' text, separated by form feeds. */
+  pdfText: string;
+  pageWords?: Record<number, PdfWord[]>;
+  bookmarks?: Bookmark[];
+}
+
+/** The converter's records, kept in `source/converted.json`. */
+export interface BuildConverted {
+  monster: Obj[];
+  spell: Obj[];
+}
+
+/** What the run keeps of the input (`source/`). */
+export interface BuildSourceStored {
+  markdown: string;
+  pdf?: PdfStored;
+  converted?: BuildConverted;
+}
+
+/** A checked convert request: its records by brew list, and what failed (`results/<id>.json`). */
+export interface BuildResult {
+  records: Record<string, Obj[]>;
+  failed: BuildFailure[];
+}

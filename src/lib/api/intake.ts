@@ -12,9 +12,12 @@
 import { getJson, postJson, putJson, rpc } from './transport';
 import {
   intakeOverlayFor,
+  keepPastedReply,
   listCalls,
   loadIntakeFiles,
   loadIntakeState,
+  readBuildResults,
+  readBuildSource,
   readCallPrompt,
   readReplies,
   saveDecision,
@@ -22,11 +25,12 @@ import {
   retireCalls,
   saveIntakeSettings,
   setIntakeCallTokens,
+  writeBuildSource,
   writeIntakeCheck,
   writeIntakeFixes,
   writeIntakePlan,
   writeIntakeToFile,
-  writeReply,
+  writeResult,
   type FileUndone,
   type IntakeCallFile,
 } from '#lib/services/intake-service.ts';
@@ -37,7 +41,7 @@ import type {
   IntakeResultFile,
   IntakeState,
 } from '#lib/engine/intake/index.ts';
-import { ingestPastedReply } from '#lib/engine/intake/reply.ts';
+import type { BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
 
 export type { IntakeCallFile, IntakeFiles, IntakeOverlay, IntakeResultFile, IntakeState };
 
@@ -62,8 +66,8 @@ export const getIntakeRun = (
 
 /**
  * Keep a reply pasted for one call (the copy-paste transport). The text is
- * checked for a readable JSON reply first; the checks proper run with the
- * others.
+ * checked for a readable JSON reply first (a build request's: any JSON
+ * object); the checks proper run with the others.
  */
 export const savePastedIntakeReply = (
   file: string,
@@ -71,11 +75,7 @@ export const savePastedIntakeReply = (
   text: string,
 ): Promise<{ path: string }> =>
   rpc(
-    async () => {
-      const got = ingestPastedReply(text);
-      if (!got.text) throw new Error(got.error ?? 'Not a reply');
-      return { path: await writeReply(file, call, got.text) };
-    },
+    () => keepPastedReply(file, call, text),
     () => putJson<{ path: string }>(intakeUrl(file), { call, text }),
   );
 
@@ -208,4 +208,37 @@ export const retireIntakeCalls = (file: string, ids: string[]): Promise<void> =>
     async () => {
       await postJson(intakeUrl(file), { op: 'retire', ids });
     },
+  );
+
+/** "Build New Source": keep the input, the PDF's facts and the converter's records (`source/`). */
+export const saveBuildSource = (file: string, source: BuildSourceStored): Promise<void> =>
+  rpc(
+    () => writeBuildSource(file, source),
+    async () => {
+      await postJson(intakeUrl(file), { op: 'build-source', source });
+    },
+  );
+
+/** The input a build kept; an empty markdown when there is none. */
+export const getBuildSource = (file: string): Promise<BuildSourceStored> =>
+  rpc(
+    () => readBuildSource(file),
+    async () => (await getJson<{ source: BuildSourceStored }>(`${intakeUrl(file)}?source=1`)).source,
+  );
+
+/** A build request's checked records and failures (`results/<call>.json`). */
+export const saveBuildResult = (file: string, call: string, result: BuildResult): Promise<void> =>
+  rpc(
+    () => writeResult(file, call, result),
+    async () => {
+      await postJson(intakeUrl(file), { op: 'build-result', call, result });
+    },
+  );
+
+/** The build results of these calls (all of the folder's when unset). */
+export const getBuildResults = (file: string, calls?: string[]): Promise<Record<string, BuildResult>> =>
+  rpc(
+    () => readBuildResults(file, calls),
+    async () =>
+      (await postJson<{ results: Record<string, BuildResult> }>(intakeUrl(file), { op: 'build-results', calls })).results,
   );

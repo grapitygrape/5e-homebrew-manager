@@ -17,14 +17,21 @@
  *   POST { op: 'fixes', fix, state }             → { ok }        deterministic fixes' call files and state
  *   POST { op: 'to-file', expected, text, overlay, state } → { backup, path }
  *                                                "apply to file": accepted native fields into the brew
+ *   GET ?source=1       → { source }             a build's kept input (source/)
+ *   POST { op: 'build-source', source }          → { ok }        keep a build's input
+ *   POST { op: 'build-result', call, result }    → { ok }        a build request's checked records
+ *   POST { op: 'build-results', calls? }         → { results }   build results (these calls', or all)
  */
 import { json } from '@sveltejs/kit';
 import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
 import {
   intakeOverlayFor,
+  keepPastedReply,
   listCalls,
   loadIntakeFiles,
   loadIntakeState,
+  readBuildResults,
+  readBuildSource,
   readCallPrompt,
   readReplies,
   saveDecision,
@@ -32,14 +39,15 @@ import {
   retireCalls,
   saveIntakeSettings,
   setIntakeCallTokens,
+  writeBuildSource,
   writeIntakeCheck,
   writeIntakeFixes,
   writeIntakePlan,
   writeIntakeToFile,
-  writeReply,
+  writeResult,
 } from '#lib/services/intake-service.ts';
 import { workingBrewPath } from '#lib/services/homebrew-deploy.ts';
-import { ingestPastedReply } from '#lib/engine/intake/reply.ts';
+import type { BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
 import type { IntakeOverlay, IntakeResultFile, IntakeState } from '#lib/engine/intake/index.ts';
 import type { IntakeCallFile } from '#lib/services/intake-service.ts';
 import { errorText, isObj } from '#lib/util.ts';
@@ -55,6 +63,7 @@ export const GET = apiHandler(async ({ params, url }) => {
       throw badRequest(errorText(e));
     }
   }
+  if (url.searchParams.get('source')) return json({ source: await readBuildSource(file) });
   if (url.searchParams.get('run'))
     return json({ state: (await loadIntakeState(file)).state, calls: await listCalls(file) });
   return json({ overlay: await intakeOverlayFor(file) });
@@ -64,10 +73,8 @@ export const PUT = apiHandler(async ({ params, request }) => {
   const body = await parseJsonObject(request);
   if (typeof body.call !== 'string' || typeof body.text !== 'string')
     throw badRequest('Expected { call, text }.');
-  const got = ingestPastedReply(body.text);
-  if (!got.text) throw badRequest(got.error ?? 'Not a reply');
   try {
-    return json({ path: await writeReply(params.file ?? '', body.call, got.text) });
+    return json(await keepPastedReply(params.file ?? '', body.call, body.text));
   } catch (e) {
     throw badRequest(errorText(e));
   }
@@ -144,6 +151,31 @@ export const POST = apiHandler(async ({ params, request }) => {
             state: body.state,
           }),
         );
+      } catch (e) {
+        throw badRequest(errorText(e));
+      }
+    case 'build-source':
+      if (!isObj(body.source) || typeof body.source.markdown !== 'string') throw badRequest('Expected { source: { markdown } }.');
+      try {
+        await writeBuildSource(file, body.source as unknown as BuildSourceStored);
+      } catch (e) {
+        throw badRequest(errorText(e));
+      }
+      return json({ ok: true });
+    case 'build-result':
+      if (typeof body.call !== 'string' || !isObj(body.result) || !isObj(body.result.records) || !Array.isArray(body.result.failed))
+        throw badRequest('Expected { call, result: { records, failed } }.');
+      try {
+        await writeResult(file, body.call, body.result as unknown as BuildResult);
+      } catch (e) {
+        throw badRequest(errorText(e));
+      }
+      return json({ ok: true });
+    case 'build-results':
+      try {
+        return json({
+          results: await readBuildResults(file, Array.isArray(body.calls) ? body.calls.map(String) : undefined),
+        });
       } catch (e) {
         throw badRequest(errorText(e));
       }

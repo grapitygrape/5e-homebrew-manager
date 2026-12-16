@@ -25,12 +25,17 @@
  *                         overlay and state from it, and the file only if it
  *                         is still what the write left)
  *   report.md             the last check's summary
+ *   source/               "Build New Source": input.md (the pasted markdown),
+ *                         pdf.json (page text, words, bookmarks) and
+ *                         converted.json (what the converter made)
+ *   results/<id>.json     for a build call: its checked records and failures
  *
  * Every write is write-to-temp then rename, as `writeText` isn't atomic in
  * either runtime. Runs in both runtimes through lib/fs; the desktop calls it
  * in the webview, the web app through /api/homebrew/files/[file]/intake.
  */
 import { fs, path } from '#lib/fs/index.ts';
+import { isBuildKind, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
   callFileText,
   emptyIntakeState,
@@ -40,16 +45,19 @@ import {
   writtenHash,
   type WrittenRecord,
   emptyOverlay,
+  ingestPastedReply,
   intakeOverlayText,
   intakeStateText,
   parseIntakeOverlay,
   parseIntakeState,
+  parseJsonReply,
   type IntakeCallMeta,
   type IntakeFiles,
   type IntakeOverlay,
   type IntakeResultFile,
   type IntakeState,
 } from '#lib/engine/intake/index.ts';
+import { isObj } from '#lib/util.ts';
 import { configProvider } from './config.ts';
 
 const RELATIVE = path.join('content', 'intake');
@@ -323,6 +331,34 @@ export async function writeReply(brewFile: string, id: string, text: string): Pr
   return file;
 }
 
+/** A call's meta file, or null when there is none (or it can't be read). */
+async function readCallMeta(brewFile: string, id: string): Promise<IntakeCallFile | null> {
+  const text = await readOr(path.join(intakeDir(brewFile), 'calls', `${safeId(id)}.json`));
+  if (text == null) return null;
+  try {
+    return JSON.parse(text) as IntakeCallFile;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keep a reply pasted for one call. A build request's reply isn't an intake
+ * reply (no `records` list): any JSON object is kept, and the build's own
+ * checks read it. Every other call keeps the intake's rules.
+ */
+export async function keepPastedReply(brewFile: string, id: string, text: string): Promise<{ path: string }> {
+  const meta = await readCallMeta(brewFile, id);
+  if (meta && isBuildKind(meta.kind)) {
+    const { value, error } = parseJsonReply(text);
+    if (!isObj(value)) throw new Error(error ?? 'Not a reply: expected a JSON object');
+    return { path: await writeReply(brewFile, id, `\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n`) };
+  }
+  const got = ingestPastedReply(text);
+  if (!got.text) throw new Error(got.error ?? 'Not a reply');
+  return { path: await writeReply(brewFile, id, got.text) };
+}
+
 export async function writeResult(brewFile: string, id: string, result: unknown): Promise<void> {
   await writeAtomic(
     path.join(intakeDir(brewFile), 'results', `${safeId(id)}.json`),
@@ -338,6 +374,47 @@ export async function readResult<T = unknown>(brewFile: string, id: string): Pro
   } catch {
     return null;
   }
+}
+
+// ---- a build's source and results --------------------------------------------------
+
+const sourceFile = (brewFile: string, name: string): string => path.join(intakeDir(brewFile), 'source', name);
+
+/** Keep what the run needs of the input: the markdown, the PDF's facts, the converter's records. */
+export async function writeBuildSource(brewFile: string, source: BuildSourceStored): Promise<void> {
+  await writeAtomic(sourceFile(brewFile, 'input.md'), source.markdown);
+  if (source.pdf) await writeAtomic(sourceFile(brewFile, 'pdf.json'), `${JSON.stringify(source.pdf)}\n`);
+  if (source.converted) await writeAtomic(sourceFile(brewFile, 'converted.json'), `${JSON.stringify(source.converted, null, 2)}\n`);
+}
+
+/** The kept input; an empty markdown when the run has none. */
+export async function readBuildSource(brewFile: string): Promise<BuildSourceStored> {
+  const markdown = (await readOr(sourceFile(brewFile, 'input.md'))) ?? '';
+  const json = async <T>(name: string): Promise<T | undefined> => {
+    const text = await readOr(sourceFile(brewFile, name));
+    if (text == null) return undefined;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      return undefined;
+    }
+  };
+  const pdf = await json<NonNullable<BuildSourceStored['pdf']>>('pdf.json');
+  const converted = await json<NonNullable<BuildSourceStored['converted']>>('converted.json');
+  return { markdown, ...(pdf ? { pdf } : {}), ...(converted ? { converted } : {}) };
+}
+
+const isBuildResult = (v: unknown): v is BuildResult =>
+  isObj(v) && isObj(v.records) && !Array.isArray(v.records) && Array.isArray(v.failed);
+
+/** The build results of these calls (all of the folder's when `ids` is unset); an intake result isn't one. */
+export async function readBuildResults(brewFile: string, ids?: string[]): Promise<Record<string, BuildResult>> {
+  const out: Record<string, BuildResult> = {};
+  for (const id of ids ?? (await idsIn(brewFile, 'results'))) {
+    const r = await readResult(brewFile, id);
+    if (isBuildResult(r)) out[id] = r;
+  }
+  return out;
 }
 
 export async function writeReport(brewFile: string, text: string): Promise<string> {
