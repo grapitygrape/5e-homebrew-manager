@@ -25,11 +25,8 @@
     if (runtime.tauri) void homeDir().then((h) => (home = h)).catch(() => undefined);
     // A coding agent ran a step on this run (lib/intake-agent.ts): read its files again.
     const changed = (e: Event) => {
-      const at = (e as CustomEvent<{ file: string }>).detail?.file;
-      if (at && !page.busy && (at === page.file || (!page.file && !file))) {
-        if (!page.file) page.file = at;
-        void page.refresh();
-      }
+      const { file: at, op } = (e as CustomEvent<{ file?: string; op?: string }>).detail ?? {};
+      if (at) void page.agentChanged(at, op ?? '');
     };
     window.addEventListener(INTAKE_CHANGED, changed);
     return () => window.removeEventListener(INTAKE_CHANGED, changed);

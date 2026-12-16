@@ -59,13 +59,17 @@ const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
 /** How many creatures lack at least one ability score. */
 export function missingAbilityScores(brew: Obj): number {
   const monsters = Array.isArray(brew.monster) ? (brew.monster as Obj[]) : [];
-  return monsters.filter((m) => ABILITIES.some((a) => typeof m[a] !== 'number')).length;
+  // A copy takes its scores from the creature it copies.
+  return monsters.filter((m) => !m._copy && ABILITIES.some((a) => typeof m[a] !== 'number')).length;
 }
 
 /** The brew's Foundry copy lives beside its intake folder: `content/foundry/<file>` for `content/intake/<file>`. */
 export function snapshotDirOf(intakeDir: string | undefined): string | undefined {
   return intakeDir?.replace(/([\\/])intake([\\/][^\\/]+)$/, '$1foundry$2');
 }
+
+/** A typed call size: a whole number of tokens, at least a thousand. */
+const validSize = (text: string): boolean => text.trim() !== '' && Number.isInteger(Number(text)) && Number(text) >= 1000;
 
 const STEPS: { key: StripStep['key']; label: string }[] = [
   { key: 'sort', label: 'Sorting' },
@@ -85,9 +89,14 @@ export class BuildPage {
   source = $state<BuildSource | null>(null);
   /** Tokens of records per request; the run keeps it. */
   callTokens = $state(DEFAULT_CALL_TOKENS);
+  /** The size field is on "Custom", with this text typed in. */
+  custom = $state(false);
+  customText = $state('');
   /** The brew file's name: follows the author and title until the creator edits it. */
   file = $state('');
   #fileEdited = false;
+  /** A run was opened here (from the address or an agent's build). */
+  #opened = false;
   /** The brew files in the working folder, for "a source is built once". */
   existing = $state<string[]>([]);
 
@@ -123,7 +132,11 @@ export class BuildPage {
   problems = $derived(this.build || !this.source ? [] : sourceProblems({ ...this.source, file: this.file }, this.existing));
   /** The run's own call size once it has one. */
   runCallTokens = $derived(this.files?.state.callTokens ?? this.files?.appCallTokens ?? DEFAULT_CALL_TOKENS);
-  canStart = $derived(!this.busy && !this.build && !!this.input.trim() && !!this.source && this.problems.length === 0);
+  /** Why the typed custom size can't be used; empty when it's fine or not in use. */
+  sizeProblem = $derived(this.custom && !validSize(this.customText) ? 'Enter a whole number of at least 1000 tokens.' : '');
+  canStart = $derived(
+    !this.busy && !this.build && !!this.input.trim() && !!this.source && this.problems.length === 0 && !this.sizeProblem,
+  );
   snapshotDir = $derived(snapshotDirOf(this.files?.dir));
   strip = $derived.by<StripStep[]>(() => {
     const build = this.build;
@@ -178,6 +191,23 @@ export class BuildPage {
     if ((field === 'author' || field === 'full') && !this.#fileEdited) this.file = brewFileName(this.source);
   }
 
+  /** The size field's choice: a preset's number, or "custom". */
+  chooseSize(v: string): void {
+    if (v === 'custom') {
+      this.custom = true;
+      this.customText = String(this.callTokens);
+      return;
+    }
+    this.custom = false;
+    this.callTokens = Number(v);
+  }
+
+  /** A typed size is in use as soon as it's valid. */
+  setCustomText(text: string): void {
+    this.customText = text;
+    if (validSize(text)) this.callTokens = Number(text);
+  }
+
   // ---- reading the run ----
 
   /** The brew files in the working folder. */
@@ -194,9 +224,10 @@ export class BuildPage {
     try {
       const files = await this.io.files(this.file);
       const build = files.state.build ?? null;
-      // The outline is read only when something names a section.
+      // The outline is read only when something names a section. Headings are
+      // cosmetic: if the kept input can't be read, sections show by id.
       const named = !!build && (buildQueue(files).waiting.length > 0 || build.failed.length > 0);
-      this.headings = named ? await buildHeadings(this.file, this.io) : {};
+      this.headings = named ? await buildHeadings(this.file, this.io).catch((): Record<string, string> => ({})) : {};
       this.missingScores =
         build?.landedAt && !build.pdf ? missingAbilityScores(await this.io.read(this.file).catch((): Obj => ({}))) : null;
       this.files = files;
@@ -214,14 +245,32 @@ export class BuildPage {
   async open(file: string): Promise<void> {
     this.file = file;
     this.#fileEdited = true;
+    this.#opened = true;
     await this.load();
     await this.refresh();
+  }
+
+  /**
+   * A coding agent ran a step (lib/intake-agent.ts). A fresh page takes up a
+   * build the agent starts; otherwise only this run's own file is read again.
+   */
+  async agentChanged(file: string, op: string): Promise<void> {
+    if (this.busy) return;
+    if (!this.#opened && !this.build) {
+      if (op !== 'build' || this.input.trim()) return;
+      await this.open(file);
+      return;
+    }
+    if (file === this.file) await this.refresh();
   }
 
   // ---- actions ----
 
   async #run(kind: Exclude<BuildBusy, ''>, fn: () => Promise<void>): Promise<void> {
-    if (this.busy) return;
+    if (this.busy) {
+      this.banner = { tone: 'warn', text: 'Another step is still running. Try again when it finishes.' };
+      return;
+    }
     this.busy = kind;
     this.banner = null;
     try {
@@ -253,18 +302,19 @@ export class BuildPage {
     });
 
   /** The full check: replies kept, then the stage's next steps (the agent route's `check`). */
-  check = (call?: string): Promise<void> =>
-    this.#run('check', async () => {
-      const out = await checkBuild(this.file, call ? { call } : {}, this.io);
-      await this.refresh();
-      const note = out.did.length ? ` ${out.did.join('; ')}.` : '';
-      this.banner = out.checked
-        ? {
-            tone: out.failed ? 'warn' : 'ok',
-            text: `Checked ${out.checked} ${plural(out.checked, 'reply', 'replies')}${out.failed ? `, ${out.failed} failed` : ''}.${note}`,
-          }
-        : { tone: 'ok', text: `No new replies to check.${note}` };
-    });
+  check = (call?: string): Promise<void> => this.#run('check', () => this.#check(call));
+
+  async #check(call?: string): Promise<void> {
+    const out = await checkBuild(this.file, call ? { call } : {}, this.io);
+    await this.refresh();
+    const note = out.did.length ? ` ${out.did.join('; ')}.` : '';
+    this.banner = out.checked
+      ? {
+          tone: out.failed ? 'warn' : 'ok',
+          text: `Checked ${out.checked} ${plural(out.checked, 'reply', 'replies')}${out.failed ? `, ${out.failed} failed` : ''}.${note}`,
+        }
+      : { tone: 'ok', text: `No new replies to check.${note}` };
+  }
 
   saveAgain = (): Promise<void> =>
     this.#run('save-again', async () => {
@@ -274,17 +324,17 @@ export class BuildPage {
     });
 
   /** Keep a pasted answer as the request's reply, then check. */
-  async savePaste(call: string, text: string): Promise<void> {
-    if (this.busy) return;
-    try {
-      await savePastedIntakeReply(this.file, call, text);
-    } catch (e) {
-      this.pasteError[call] = `Not kept: ${errorText(e)}`;
-      return;
-    }
-    delete this.pasteError[call];
-    await this.check(call);
-  }
+  savePaste = (call: string, text: string): Promise<void> =>
+    this.#run('check', async () => {
+      try {
+        await savePastedIntakeReply(this.file, call, text);
+      } catch (e) {
+        this.pasteError[call] = `Not kept: ${errorText(e)}`;
+        return;
+      }
+      delete this.pasteError[call];
+      await this.#check(call);
+    });
 
   // ---- copying a request out ----
 

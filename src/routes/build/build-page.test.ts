@@ -6,7 +6,7 @@
  * file name follows the source until the creator edits it, and a finished run
  * without a PDF says what wasn't checked.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from 'svelte/server';
 import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeFiles } from '#lib/engine/intake/index.ts';
 import { outlineOf, type BuildCallState, type BuildSource, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
@@ -15,6 +15,15 @@ import { BuildPage } from '#lib/state/build-page.svelte.ts';
 import { NAV, visibleNav } from '#lib/nav.ts';
 import { actionTag, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 import BuildView from './BuildView.svelte';
+
+// The run's steps are the real ones unless a test swaps one to watch what the page passes.
+const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn() }));
+vi.mock('#lib/build-run.ts', async (orig) => {
+  const actual = await orig<typeof import('#lib/build-run.ts')>();
+  run.startBuild.mockImplementation(actual.startBuild);
+  run.checkBuild.mockImplementation(actual.checkBuild);
+  return { ...actual, startBuild: run.startBuild, checkBuild: run.checkBuild };
+});
 
 const MARKDOWN = ['# Ember Rods', '', 'Rods of the deep.', '', '## Ember Rod', '', 'A rod.', '', '## Cinder Staff', '', 'A staff.'].join('\n');
 const SOURCE: BuildSource = {
@@ -39,6 +48,8 @@ interface Disk {
   replied?: string[];
   build?: Partial<BuildState>;
   brew?: Record<string, unknown>;
+  /** The kept input can't be read (input.md is missing). */
+  noSource?: boolean;
 }
 
 /** A run kept on disk, as far as the page reads it. */
@@ -71,10 +82,18 @@ function fakeIo(disk: Disk = {}): BuildIo {
     list: async () => disk.existing ?? [],
     files: async () => structuredClone(files),
     state: async () => structuredClone(state),
-    loadSource: async () => ({ markdown: MARKDOWN }),
+    loadSource: async () => {
+      if (disk.noSource) throw new Error('input.md is missing');
+      return { markdown: MARKDOWN };
+    },
     read: async () => disk.brew ?? {},
   } as unknown as BuildIo;
 }
+
+beforeEach(() => {
+  run.startBuild.mockClear();
+  run.checkBuild.mockClear();
+});
 
 const sent = (id: string, kind: BuildCallState['kind'], sections: string[]): BuildCallState => ({
   id,
@@ -103,6 +122,7 @@ describe('start', () => {
     // The guess names a file that already exists: a source is built once.
     expect(page.file).toBe(SOURCE.file);
     expect(isDisabled(actionTag(html(page), 'start-build'))).toBe(true);
+    expect(html(page)).toContain('already exists');
 
     const fresh = new BuildPage(fakeIo());
     await fresh.load();
@@ -152,6 +172,8 @@ describe('a run waiting on requests', () => {
     expect(body.match(/data-action="drop-reply"/g)).toHaveLength(2);
     expect(body).toContain('Request sort-1');
     expect(isDisabled(actionTag(body, 'check-replies'))).toBe(false);
+    // The stage the run is at is marked for assistive tech.
+    expect(body).toMatch(/aria-current="step"[^>]*>Sorting/);
   });
 
   it('resumes from the stored state: a convert stage lists only the unanswered requests', async () => {
@@ -212,6 +234,7 @@ describe('a finished run', () => {
             { name: 'Whole', str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
             { name: 'No Wis', str: 10, dex: 10, con: 10, int: 10, cha: 10 },
             { name: 'Bare' },
+            { name: 'Copy', _copy: { name: 'Whole', source: 'X' } },
           ],
         },
       }),
@@ -224,5 +247,118 @@ describe('a finished run', () => {
     expect(body).toContain('Send to Foundry');
     expect(body).toContain('Make changes');
     expect(body).toContain('C:\\Data\\content\\foundry\\Tester; Ember Rods.json');
+  });
+});
+
+describe('headings are cosmetic', () => {
+  it('still shows the failures and waiting requests when the kept input can not be read', async () => {
+    const page = new BuildPage(
+      fakeIo({
+        stage: 'convert',
+        noSource: true,
+        calls: [sent('conv-1', 'build-convert', [SECTIONS[1]])],
+        build: { failed: [{ section: SECTIONS[2], reason: 'no records in the reply' }] },
+      }),
+    );
+    await page.open(SOURCE.file);
+    const body = html(page);
+    expect(page.loadError).toBe('');
+    expect(body).toContain('no records in the reply');
+    expect(body.match(/data-action="drop-reply"/g)).toHaveLength(1);
+    // Without headings a section shows by its id.
+    expect(body).toContain(SECTIONS[2]);
+  });
+});
+
+describe('call size', () => {
+  it('a typed custom size is used by Start without pressing Set', async () => {
+    const page = new BuildPage(fakeIo());
+    page.input = MARKDOWN;
+    page.guess();
+    page.chooseSize('custom');
+    page.setCustomText('64000');
+    run.startBuild.mockResolvedValueOnce({ file: page.file, stage: 'sort' });
+    await page.start();
+    expect(run.startBuild).toHaveBeenCalledTimes(1);
+    expect(run.startBuild.mock.calls[0][0]).toMatchObject({ callTokens: 64000 });
+  });
+
+  it('an invalid custom size says so and blocks Start', async () => {
+    const page = new BuildPage(fakeIo());
+    page.input = MARKDOWN;
+    page.guess();
+    page.chooseSize('custom');
+    for (const bad of ['999', 'abc', '']) {
+      page.setCustomText(bad);
+      const body = html(page);
+      expect(body).toContain('at least 1000');
+      expect(isDisabled(actionTag(body, 'start-build'))).toBe(true);
+    }
+    page.setCustomText('5000');
+    expect(isDisabled(actionTag(html(page), 'start-build'))).toBe(false);
+  });
+});
+
+describe('one operation at a time', () => {
+  it('a second check while one runs does not start, and says so', async () => {
+    let release!: () => void;
+    run.checkBuild.mockImplementation(() => new Promise((r) => (release = () => r({ checked: 0, failed: 0, stage: 'sort', did: [] }))));
+    const page = new BuildPage(fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }));
+    await page.open(SOURCE.file);
+    const first = page.check();
+    const second = page.check();
+    await second;
+    expect(run.checkBuild).toHaveBeenCalledTimes(1);
+    expect(page.banner?.text).toMatch(/still running|in progress/i);
+    release();
+    await first;
+    expect(page.busy).toBe('');
+  });
+
+  it('a paste is saved and checked inside one operation', async () => {
+    run.checkBuild.mockResolvedValue({ checked: 1, failed: 0, stage: 'sort', did: [] });
+    const page = new BuildPage(fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }));
+    await page.open(SOURCE.file);
+    page.busy = 'check';
+    await page.savePaste('sort-1', '{}');
+    expect(run.checkBuild).not.toHaveBeenCalled();
+    expect(page.banner?.text).toMatch(/still running|in progress/i);
+  });
+});
+
+describe('start on a name that exists', () => {
+  it('shows the error as a banner', async () => {
+    const page = new BuildPage(fakeIo({ existing: [SOURCE.file] }));
+    page.input = MARKDOWN;
+    page.guess();
+    page.setField('author', 'Tester');
+    await page.start();
+    expect(page.busy).toBe('');
+    expect(html(page)).toContain('already exists');
+    expect(page.banner?.tone).toBe('error');
+  });
+});
+
+describe('a coding agent changes a file', () => {
+  it('another brew\'s step does not take over a fresh page', async () => {
+    const page = new BuildPage(fakeIo());
+    await page.agentChanged('Other; Brew.json', 'check');
+    expect(page.file).toBe('');
+    await page.agentChanged('Other; Brew.json', 'plan');
+    expect(page.file).toBe('');
+  });
+
+  it('a build the agent starts is adopted by a fresh page', async () => {
+    const page = new BuildPage(fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }));
+    await page.agentChanged(SOURCE.file, 'build');
+    expect(page.file).toBe(SOURCE.file);
+    expect(page.stage).toBe('sort');
+  });
+
+  it('a page with a run open follows only its own file', async () => {
+    const page = new BuildPage(fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }));
+    await page.open(SOURCE.file);
+    await page.agentChanged('Other; Brew.json', 'build');
+    expect(page.file).toBe(SOURCE.file);
   });
 });

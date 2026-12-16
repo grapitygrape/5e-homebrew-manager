@@ -1,6 +1,6 @@
 <!--
-  WaitingCall - a request with no answer yet, on the Prepare for Foundry
-  page: what it asks about, "Copy prompt" to paste it into a chat (and a
+  WaitingCall - a request with no answer yet, on the Prepare for Foundry and
+  Build New Source pages: what it asks about, "Copy prompt" to paste it into a chat (and a
   "send to…" menu beside it: copy, or open Claude, ChatGPT or Gemini with the
   prompt, lib/intake-send.ts), and a box for the chat's whole answer, kept as
   the request's reply and checked. The box also takes a dropped .json, .md or

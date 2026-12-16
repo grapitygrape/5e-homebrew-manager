@@ -50,27 +50,9 @@
 
   // Call size: a preset, or a number typed in.
   const kTokens = (n: number) => `${Math.round(n / 1000)}k`;
-  let customOpen = $state(false);
-  let customSize = $state('');
   const sizeChoice = $derived(
-    customOpen || !CALL_SIZE_PRESETS.includes(page.callTokens) ? 'custom' : String(page.callTokens),
+    page.custom || !CALL_SIZE_PRESETS.includes(page.callTokens) ? 'custom' : String(page.callTokens),
   );
-  function chooseSize(v: string) {
-    if (v === 'custom') {
-      customOpen = true;
-      customSize = String(page.callTokens);
-      return;
-    }
-    customOpen = false;
-    page.callTokens = Number(v);
-  }
-  function setCustomSize() {
-    const n = Math.round(Number(customSize));
-    if (n >= 1000) {
-      page.callTokens = n;
-      customOpen = false;
-    }
-  }
 </script>
 
 <View width="wide">
@@ -85,9 +67,8 @@
   {#if page.banner}
     <Banner tone={page.banner.tone} text={page.banner.text} ondismiss={() => (page.banner = null)} />
   {/if}
-  {#if page.busy}
-    <div class="build-progress" role="status">{busyText[page.busy]}</div>
-  {/if}
+  <!-- Always drawn, so a screen reader hears the text when it is filled in. -->
+  <div class="build-progress" role="status">{page.busy ? busyText[page.busy] : ''}</div>
   {#if page.loadError}
     <EmptyState variant="error">Couldn't read this run: {page.loadError}</EmptyState>
   {/if}
@@ -214,28 +195,30 @@
           <SelectInput
             value={sizeChoice}
             disabled={locked}
-            onchange={(e) => chooseSize((e.currentTarget as HTMLSelectElement).value)}
+            onchange={(e) => page.chooseSize((e.currentTarget as HTMLSelectElement).value)}
           >
             {#each CALL_SIZE_PRESETS as n (n)}<option value={String(n)}>{kTokens(n)} tokens</option>{/each}
             <option value="custom"
-              >{sizeChoice === 'custom' && !customOpen ? `${kTokens(page.callTokens)} tokens (custom)` : 'Custom…'}</option
+              >{sizeChoice === 'custom' ? `${kTokens(page.callTokens)} tokens (custom)` : 'Custom…'}</option
             >
           </SelectInput>
         </label>
-        {#if customOpen}
+        {#if page.custom}
           <TextInput
             class="build-size-custom"
             type="number"
             min="1000"
             step="1000"
             aria-label="Tokens of text per request"
-            bind:value={customSize}
-            onkeydown={(e) => e.key === 'Enter' && setCustomSize()}
+            aria-invalid={page.sizeProblem ? 'true' : undefined}
+            disabled={locked}
+            value={page.customText}
+            oninput={(e) => page.setCustomText(e.currentTarget.value)}
           />
-          <Button size="small" disabled={locked} onclick={setCustomSize}>Set</Button>
         {/if}
         <span class="build-muted">Bigger requests mean fewer prompts, but more to check in each answer.</span>
       </div>
+      {#if page.sizeProblem}<StatusText as="p" variant="warning">{page.sizeProblem}</StatusText>{/if}
     {/if}
     {#if !page.build}
       <div class="build-row">
@@ -253,7 +236,12 @@
       <AnswerRoute {message} {answered} desktop={runtime.tauri} {home} />
       <ol class="build-strip" aria-label="Stages">
         {#each page.strip as step (step.key)}
-          <li class="build-strip-step" class:build-strip-done={step.state === 'done'} class:build-strip-active={step.state === 'active'}>
+          <li
+            class="build-strip-step"
+            class:build-strip-done={step.state === 'done'}
+            class:build-strip-active={step.state === 'active'}
+            aria-current={step.state === 'active' ? 'step' : undefined}
+          >
             {step.label}{step.state === 'done' ? ' ✓' : ''}{step.progress ? ` ${step.progress}` : ''}
           </li>
         {/each}
@@ -396,9 +384,12 @@
   }
 
   .build-progress {
-    margin-block-end: var(--space-3);
     color: var(--text-muted);
     font-size: var(--text-sm);
+
+    &:not(:empty) {
+      margin-block-end: var(--space-3);
+    }
   }
 
   .build-file-input {

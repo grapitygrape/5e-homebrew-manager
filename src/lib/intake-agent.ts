@@ -55,7 +55,7 @@ import { errorText } from '#lib/util.ts';
 
 type Args = Record<string, unknown>;
 
-/** The window event an agent step fires after it changed a file's intake (`detail.file`). */
+/** The window event an agent step fires after it changed a file's intake (`detail.file`, and the `op` that ran). */
 export const INTAKE_CHANGED = 'hbm-intake-changed';
 
 const fileOf = (args: Args): string => {
@@ -168,7 +168,7 @@ export function startIntakeAgent(): () => void {
         // An open Prepare for Foundry page reads its files again.
         const changed = typeof args.file === 'string' ? args.file : (args.source as { file?: unknown } | undefined)?.file;
         if (typeof changed === 'string' && typeof window !== 'undefined')
-          window.dispatchEvent(new CustomEvent(INTAKE_CHANGED, { detail: { file: changed } }));
+          window.dispatchEvent(new CustomEvent(INTAKE_CHANGED, { detail: { file: changed, op: req.op } }));
       } catch (e) {
         await backendCall('intake_agent_reply', { id: req.id, ok: false, error: errorText(e) }).catch(() => undefined);
       }
