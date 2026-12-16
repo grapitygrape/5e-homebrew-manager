@@ -1,0 +1,101 @@
+/**
+ * Tests for engine/build/source: guessing a new source's details from the
+ * pasted input, naming its brew file, and refusing a bad or repeated one.
+ */
+import { describe, it, expect } from 'vitest';
+import { brewFileName, guessSource, sourceProblems } from '../build/source.ts';
+import type { BuildSource } from '../build/types.ts';
+
+const source = (over: Partial<BuildSource> = {}): BuildSource => ({
+  json: 'LostVale',
+  abbreviation: 'LV',
+  full: 'The Lost Vale',
+  author: 'Mira Test',
+  rules: '2014',
+  file: 'Mira Test; The Lost Vale.json',
+  ...over,
+});
+
+describe('guessSource', () => {
+  it('takes the title from the first heading and the author from a byline', () => {
+    const s = guessSource('Some preamble\n\n# The Lost Vale: Tales\n\nby Mira Test\n\n## Chapter 1\n');
+    expect(s.full).toBe('The Lost Vale: Tales');
+    expect(s.author).toBe('Mira Test');
+    expect(s.json).toBe('TheLostValeTales');
+    expect(s.abbreviation).toBe('TLVT');
+    expect(s.file).toBe('Mira Test; The Lost Vale Tales.json');
+    expect(s.rules).toBe('2014');
+  });
+
+  it('uses the first line when there is no heading, and an empty author', () => {
+    const s = guessSource('\n  Cinder and Salt  \nA few words.\n');
+    expect(s.full).toBe('Cinder and Salt');
+    expect(s.author).toBe('');
+    expect(s.json).toBe('CinderAndSalt');
+    expect(s.file).toBe('Homebrew; Cinder and Salt.json');
+  });
+
+  it('ignores a "by" line far from the top', () => {
+    const lines = ['# Book', ...Array.from({ length: 30 }, (_, i) => `Line ${i}`), 'by Someone'];
+    expect(guessSource(lines.join('\n')).author).toBe('');
+  });
+
+  it('strips markdown emphasis from the byline', () => {
+    expect(guessSource('# Book\n*By Mira Test*\n').author).toBe('Mira Test');
+  });
+
+  it.each(['Weapon Mastery: Nick', 'Initiative +3', '**Failure:** Prone.'])(
+    'marks 2024 rules from "%s"',
+    (marker) => {
+      expect(guessSource(`# Book\n\n${marker}\n`).rules).toBe('2024');
+    },
+  );
+
+  it('gives an abbreviation of at least two letters', () => {
+    expect(guessSource('# Embers').abbreviation).toHaveLength(2);
+    expect(guessSource('# the old road').abbreviation).toBe('TOR');
+  });
+
+  it('gives empty details for empty input', () => {
+    const s = guessSource('  \n');
+    expect(s.full).toBe('');
+    expect(s.json).toBe('');
+  });
+});
+
+describe('brewFileName', () => {
+  it('removes characters Windows file names cannot hold', () => {
+    const name = brewFileName({ author: 'A/B', full: 'X: Y' });
+    expect(name).not.toMatch(/[/:]/);
+    expect(name).toBe('AB; X Y.json');
+  });
+
+  it('falls back to Homebrew for an empty author', () => {
+    expect(brewFileName({ author: '', full: 'Tome' })).toBe('Homebrew; Tome.json');
+    expect(brewFileName({ author: '?*', full: 'Tome' })).toBe('Homebrew; Tome.json');
+  });
+
+  it('drops control characters and trailing dots and spaces', () => {
+    expect(brewFileName({ author: 'Me', full: 'Tome\t\u0001 ...' })).toBe('Me; Tome.json');
+  });
+});
+
+describe('sourceProblems', () => {
+  it('passes a good, new source', () => {
+    expect(sourceProblems(source(), ['Other; Book.json'])).toEqual([]);
+  });
+
+  it('reports an existing file', () => {
+    const problems = sourceProblems(source(), ['Mira Test; The Lost Vale.json']);
+    expect(problems.join(' ')).toContain('already exists; a source is built once');
+  });
+
+  it('matches an existing file regardless of case', () => {
+    expect(sourceProblems(source(), ['mira test; the lost vale.JSON'])).toHaveLength(1);
+  });
+
+  it('reports empty fields and a bad json id', () => {
+    expect(sourceProblems(source({ full: ' ', author: '' }), [])).toHaveLength(2);
+    expect(sourceProblems(source({ json: 'Lost Vale!' }), [])).toHaveLength(1);
+  });
+});

@@ -4,3 +4,4 @@
  */
 export * from './types.ts';
 export * from './stage.ts';
+export * from './source.ts';
