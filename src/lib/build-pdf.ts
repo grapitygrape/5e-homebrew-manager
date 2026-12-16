@@ -59,15 +59,19 @@ function readError(e: unknown): Error {
 
 /**
  * Read a PDF's page text, words and bookmarks. `pdfjs` is for tests, which
- * pass the Node build; the app loads the browser one.
+ * pass the Node build; the app loads the browser one (`load` lets them swap that step).
  */
-export async function readPdfFacts(data: Uint8Array, name: string, pdfjs?: PdfJsLike): Promise<PdfRead> {
+export async function readPdfFacts(
+  data: Uint8Array,
+  name: string,
+  pdfjs?: PdfJsLike,
+  load: () => Promise<PdfJsLike> = loadPdfJs,
+): Promise<PdfRead> {
   if (!looksLikePdf(data)) throw new Error(`${name || "This file"} isn't a PDF.`);
   // Hashed first: pdf.js takes over the buffer, which leaves the bytes empty.
   const hash = textHash(toBase64(data));
   // `openPdf` can't close what it opens, and each pdf.js document owns a worker holding a copy of the file: keep the tasks to destroy them.
   const tasks: { destroy?: () => unknown }[] = [];
-  const reader = pdfjs ?? (await loadPdfJs());
   const tracked: PdfJsLike = {
     getDocument(src) {
       const task = reader.getDocument(src);
@@ -76,7 +80,10 @@ export async function readPdfFacts(data: Uint8Array, name: string, pdfjs?: PdfJs
       return task;
     },
   };
+  let reader!: PdfJsLike;
   try {
+    // Inside the try: a pdf.js that won't load (an old webview) reads as a read failure too.
+    reader = pdfjs ?? (await load());
     const source = await openPdf(tracked, data);
     const text: string[] = [];
     const words: PdfWord[][] = [];

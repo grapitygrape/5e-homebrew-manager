@@ -133,6 +133,21 @@ describe('readPdfFacts cleanup', () => {
     await expect(readPdfFacts(PDF_BYTES, 'a.pdf', bare)).resolves.toMatchObject({ pages: 1 });
   });
 
+  it('does not let a destroy that throws replace the facts', async () => {
+    const { pdfjs, destroy } = fakePdfJs('ok');
+    destroy.mockRejectedValueOnce(new Error('worker already gone'));
+    await expect(readPdfFacts(PDF_BYTES, 'a.pdf', pdfjs)).resolves.toMatchObject({ pages: 1 });
+  });
+
+  it('words a failed pdf.js load like any other read failure', async () => {
+    const load = async () => {
+      throw new Error('Promise.withResolvers is not a function');
+    };
+    await expect(readPdfFacts(PDF_BYTES, 'a.pdf', undefined, load)).rejects.toThrow(
+      "The PDF couldn't be read: Promise.withResolvers is not a function",
+    );
+  });
+
   it('keeps word coordinates to two decimals, so the saved file stays small', async () => {
     const { pdfjs } = fakePdfJs('ok');
     const facts = await readPdfFacts(PDF_BYTES, 'a.pdf', pdfjs);
