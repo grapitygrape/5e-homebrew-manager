@@ -5,7 +5,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { outlineOf, type OutlineSection } from '../build/outline.ts';
-import { checkSortReply, sortCalls } from '../build/sort.ts';
+import { estimateTokens } from '../intake/prompt.ts';
+import { checkSortReply, sortCalls, sortPromptTokens } from '../build/sort.ts';
 import type { BuildSource } from '../build/types.ts';
 
 const source: BuildSource = {
@@ -124,11 +125,35 @@ describe('sortCalls', () => {
       section(4),
       section(5),
     ];
-    const calls = sortCalls(outline, 4 * 60, source);
+    const calls = sortCalls(outline, sortPromptTokens(source) + 4 * 60, source);
     expect(calls.map((c) => c.sections)).toEqual([
       ['s000', 's001', 's002'],
       ['s003', 's004', 's005'],
     ]);
+  });
+
+  it('keeps every call within the call size with realistic leads', () => {
+    const lead = `${'a'.repeat(119)}\n${'b'.repeat(119)}`;
+    const outline = Array.from({ length: 300 }, (_, i) => section(i, { lead, page: 100 + i }));
+    const calls = sortCalls(outline, 8000, source);
+    expect(calls.length).toBeGreaterThan(1);
+    expect(calls.flatMap((c) => c.sections)).toHaveLength(300);
+    for (const c of calls) {
+      expect(estimateTokens(c.prompt)).toBeLessThanOrEqual(8000);
+      expect(c.meta.tokens).toBeLessThanOrEqual(8000);
+    }
+  });
+
+  it('does not count the preamble as a chapter title', () => {
+    const outline = [
+      section(0, { level: 1, preamble: true }),
+      section(1),
+      section(2, { level: 3 }),
+      section(3),
+      section(4, { level: 3 }),
+    ];
+    const calls = sortCalls(outline, sortPromptTokens(source) + 2 * 60 + 10, source);
+    expect(calls.map((c) => c.sections)).toEqual([['s000'], ['s001', 's002'], ['s003', 's004']]);
   });
 
   it('makes one call when the outline fits, none for a single section', () => {

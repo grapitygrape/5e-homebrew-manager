@@ -19,6 +19,8 @@ export interface OutlineSection {
   end: number;
   /** Characters / 4. */
   tokens: number;
+  /** The text before the first heading, titled with the source's name; not a chapter. */
+  preamble?: true;
   /** A statblock or a spell was found in the section's lines. */
   found?: 'creature' | 'spell';
 }
@@ -44,8 +46,8 @@ const sectionId = (n: number): string => `s${String(n).padStart(3, '0')}`;
 /**
  * One section per heading. Text before the first heading is its own section
  * titled `name` (the source's name); text with no headings is one section.
- * `found` holds line numbers (in `outlineText`) of detected statblocks and
- * spells; a section holding one is marked, a creature winning over a spell.
+ * Takes the RAW paste: `found` holds line numbers in `outlineText(raw)` of
+ * the same paste (not the raw lines) of detected statblocks and spells; a section holding one is marked, a creature winning over a spell.
  */
 export function outlineOf(
   markdown: string,
@@ -93,6 +95,7 @@ export function outlineOf(
       end,
       tokens: Math.ceil(lines.slice(start, end).join('\n').length / 4),
     };
+    if (!h.real) section.preamble = true;
     if (pages.source !== 'none') section.page = pages.pages[start];
     if (inRange(found?.creatureLines, start, end)) section.found = 'creature';
     else if (inRange(found?.spellLines, start, end)) section.found = 'spell';

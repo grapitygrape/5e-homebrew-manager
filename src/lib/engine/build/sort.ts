@@ -14,7 +14,7 @@ import type { BuildSource, SectionType } from './types.ts';
 export const SORT_KIND = 'build-sort';
 export const SORT_TEMPLATE = 'build-sort-1';
 
-/** What one outline line costs, for sizing a call. */
+/** The least one outline line is counted at, for sizing a call. */
 const OUTLINE_TOKENS_PER_SECTION = 60;
 
 /** One line per type, as the prompt states them. */
@@ -36,6 +36,10 @@ const TYPE_LINES: Readonly<Record<SectionType, string>> = {
 export const SECTION_TYPES = Object.keys(TYPE_LINES) as SectionType[];
 
 const SORT_TYPES: ReadonlySet<string> = new Set(SECTION_TYPES);
+
+/** The prompt's fixed text, before any outline line (what a call's size starts from). */
+export const sortPromptTokens = (source: BuildSource): number =>
+  estimateTokens(promptOf([], source));
 
 export interface SortCall {
   meta: IntakeCallMeta;
@@ -84,8 +88,9 @@ function promptOf(sections: OutlineSection[], source: BuildSource): string {
 }
 
 /**
- * The sort requests. One outline section is about 60 tokens; past `callTokens`
- * the outline is cut at top-level headings (the shallowest level in it), whole
+ * The sort requests. Each outline line is counted at its estimated tokens (60
+ * at least) and the fixed prompt text comes off `callTokens`; past that the
+ * outline is cut at top-level headings (the shallowest real heading), whole
  * chapters together, and a chapter too big for one call is cut by section.
  * A single section isn't sorted here; its convert request asks the type.
  */
@@ -96,32 +101,46 @@ export function sortCalls(
   opts: { now?: string; dnd5e?: string } = {},
 ): SortCall[] {
   if (outline.length <= 1) return [];
-  const perCall = Math.max(1, Math.floor(callTokens / OUTLINE_TOKENS_PER_SECTION));
+  // Size by what each outline line really costs, after the fixed prompt text.
+  const budget = callTokens - sortPromptTokens(source);
+  const cost = (s: OutlineSection): number =>
+    Math.max(OUTLINE_TOKENS_PER_SECTION, estimateTokens(outlineLine(s)) + 1); // +1: the line break
 
-  const top = Math.min(...outline.map((s) => s.level));
+  // The preamble is not a chapter title: only real headings set the top level.
+  const top = Math.min(...outline.filter((s) => !s.preamble).map((s) => s.level), 6);
   const chapters: OutlineSection[][] = [];
   for (const s of outline) {
-    if (!chapters.length || s.level === top) chapters.push([]);
+    if (!chapters.length || (!s.preamble && s.level === top)) chapters.push([]);
     chapters[chapters.length - 1].push(s);
   }
 
-  // Whole chapters into a call while they fit; one that can't fit is cut by section.
+  // Whole chapters into a call while they fit; one that can't fit is cut by
+  // section. A call always holds at least one section.
   const groups: OutlineSection[][] = [];
   let cur: OutlineSection[] = [];
+  let used = 0;
   const flush = (): void => {
     if (cur.length) groups.push(cur);
     cur = [];
+    used = 0;
   };
   for (const ch of chapters) {
-    if (cur.length + ch.length <= perCall) {
+    const size = ch.reduce((n, s) => n + cost(s), 0);
+    if (used + size <= budget) {
       cur.push(...ch);
+      used += size;
       continue;
     }
     flush();
-    for (let i = 0; i < ch.length; i += perCall) {
-      const part = ch.slice(i, i + perCall);
-      if (part.length === perCall || i + perCall < ch.length) groups.push(part);
-      else cur = part;
+    if (size <= budget) {
+      cur = [...ch];
+      used = size;
+      continue;
+    }
+    for (const sec of ch) {
+      if (cur.length && used + cost(sec) > budget) flush();
+      cur.push(sec);
+      used += cost(sec);
     }
   }
   flush();
@@ -132,6 +151,7 @@ export function sortCalls(
     const id = callId(
       SORT_KIND,
       group.map((s) => ({ id: s.id, hash: textHash(s.heading + s.lead) })),
+      SORT_TEMPLATE,
     );
     const label =
       groups.length > 1 ? `Sort sections, part ${n + 1} of ${groups.length}` : 'Sort sections';
