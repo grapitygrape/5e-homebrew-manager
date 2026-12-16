@@ -18,10 +18,8 @@ import {
   getBuildResults,
   getBuildSource,
   getGuide,
-  getIntakeOverlay,
   getPreviewSiteFiles,
   listHomebrewFiles,
-  readHomebrewFile,
   saveBuildResult,
   saveBuildSource,
   saveFoundrySnapshot,
@@ -73,7 +71,6 @@ import {
   type IntakeFiles,
   type IntakeState,
 } from '#lib/engine/intake/index.ts';
-import { applyIntakeOverlay } from '#lib/engine/intake/overlay.ts';
 import type { Bookmark } from '#lib/engine/markdown/index.ts';
 import type { Obj } from '#lib/util.ts';
 import { apiIntakeIo, applyIntakeStaged, applyToFile, planIntakeRun, previewApplyToFile, type IntakeIo } from './intake-run.ts';
@@ -157,13 +154,15 @@ export const apiBuildIo: BuildIo = {
   guide: (name) => getGuide(name),
   refs: () => refNamesFromSite(async (p) => (await getPreviewSiteFiles([p]))[p] ?? null),
   saveSnapshot: async (file) => {
-    const brew = await readHomebrewFile(file);
-    const overlay = await getIntakeOverlay(file);
-    // The site files the copies need are found on the brew as the export sees it.
+    // The brew as Send to Foundry builds from it: prices, then the intake overlay.
     // Imported here, not at the top: foundry-export builds its default io from lib/api when loaded.
-    const { loadSiteFiles } = await import('./foundry-export.ts');
-    const siteFiles = await loadSiteFiles(overlay ? applyIntakeOverlay(brew, overlay).brew : brew);
-    await saveFoundrySnapshot(file, snapshotFiles(brew, overlay, { siteFiles, at: nowIso(), exporter: exporterName() }));
+    const { apiIo, brewAsExported, loadSiteFilesChecked } = await import('./foundry-export.ts');
+    const brew = await brewAsExported(file, apiIo);
+    const { files: siteFiles, complete } = await loadSiteFilesChecked(brew);
+    await saveFoundrySnapshot(
+      file,
+      snapshotFiles(brew, null, { siteFiles, siteDataMissing: !complete, at: nowIso(), exporter: exporterName() }),
+    );
   },
 };
 
@@ -724,5 +723,5 @@ export async function saveAgain(file: string, io: BuildIo = apiBuildIo): Promise
   if (!build.appliedAt) throw new Error(`${file} is not at its save step yet.`);
   if (!io.saveSnapshot) throw new Error('This run cannot save the Foundry version.');
   await io.saveSnapshot(file);
-  await saveBuild(file, io, { ...build, savedAt: nowIso() });
+  await saveBuild(file, io, { ...(await io.state(file)).build!, savedAt: nowIso() });
 }

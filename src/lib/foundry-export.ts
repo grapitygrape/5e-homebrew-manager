@@ -104,6 +104,29 @@ export function withParts(packs: Record<string, string>): Record<string, string>
   return out;
 }
 
+/**
+ * The brew as an export builds from it: the file, then the DM's prices (and
+ * rarity pricing), as they reach the site, then the intake's accepted
+ * results. Both are applied on a copy: the read may be cached. A price list
+ * or an overlay that won't load leaves the file as it is. A saved Foundry
+ * version uses it too, so it matches what Send to Foundry sends.
+ *
+ * The intake's results live in the app data, never in the file: their side
+ * data goes in front of the file's own and their native fields onto the
+ * records (docs/intake/PIPELINE.md).
+ */
+export async function brewAsExported(
+  file: string,
+  io: Pick<ExportIo, 'read' | 'prices' | 'intake'>,
+): Promise<Record<string, unknown>> {
+  const read = await io.read(file);
+  const prices = await io.prices?.().catch(() => null);
+  const priced = prices ? structuredClone(read) : read;
+  if (prices) priceDocument(priced, prices.rows, prices.rarity);
+  const overlay = await io.intake?.(file).catch(() => null);
+  return overlay ? applyIntakeOverlay(priced, overlay).brew : priced;
+}
+
 export interface ExportProgress {
   step: string;
   done: number;
@@ -225,14 +248,29 @@ async function loadLayout(): Promise<ExportLayout> {
 export async function loadSiteFiles(
   brew: Record<string, unknown>,
 ): Promise<unknown[]> {
+  return (await loadSiteFilesChecked(brew)).files;
+}
+
+/** `loadSiteFiles`, and whether it got every file the brew needs. A brew
+ * that needs none is complete with none. */
+export async function loadSiteFilesChecked(
+  brew: Record<string, unknown>,
+): Promise<{ files: unknown[]; complete: boolean }> {
   try {
     const { indexes = {} } = await getPreviewData();
     const paths = siteDataPaths(brew, (p) => indexes[p], { castSpells: true });
-    if (!paths.length) return [];
+    if (!paths.length) return { files: [], complete: true };
     const got = await getPreviewSiteFiles(paths);
-    return paths.map((p) => got[p]).filter((f) => !!f);
+    const files = paths.map((p) => got[p]).filter((f) => !!f);
+    return { files, complete: files.length === paths.length };
   } catch {
-    return [];
+    // Without the indexes, ask what the brew needs without them.
+    try {
+      const needs = siteDataPaths(brew, () => undefined, { castSpells: true });
+      return { files: [], complete: !needs.length };
+    } catch {
+      return { files: [], complete: true };
+    }
   }
 }
 
@@ -257,19 +295,7 @@ export async function runFoundryExport(
   const progress = (step: string, done = 0, total = 0) =>
     req.onProgress?.({ step, done, total });
   progress('Reading the file');
-  // The DM's prices (and rarity pricing) reach Foundry as they reach the
-  // site, on a copy: the read may be cached. A price list that won't load
-  // leaves the file's own prices.
-  const read = await io.read(req.file);
-  const prices = await io.prices?.().catch(() => null);
-  const priced = prices ? structuredClone(read) : read;
-  if (prices) priceDocument(priced, prices.rows, prices.rarity);
-  // The intake's accepted results live in the app data, never in the file:
-  // their side data goes in front of the file's own and their native
-  // fields onto the records, on a copy (docs/intake/PIPELINE.md). An
-  // overlay that won't load leaves the file as it is.
-  const overlay = await io.intake?.(req.file).catch(() => null);
-  const brew = overlay ? applyIntakeOverlay(priced, overlay).brew : priced;
+  const brew = await brewAsExported(req.file, io);
   progress('Loading the official records it copies');
   const siteFiles = (await io.siteFiles?.(brew)) ?? [];
   progress('Asking the world what it supports');

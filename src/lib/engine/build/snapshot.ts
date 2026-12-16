@@ -24,6 +24,8 @@ import type { Obj } from '#lib/util.ts';
 export interface SnapshotOptions {
   /** The site data files the brew's copies name a base in. */
   siteFiles?: unknown[];
+  /** The site files the brew needs could not all be read: copies of official records may be missing. */
+  siteDataMissing?: boolean;
   /** When it was made (ISO time). */
   at: string;
   /** What made it: "5e Homebrew Manager 1.2.3". */
@@ -78,6 +80,7 @@ export function snapshotFiles(brew: Obj, overlay: IntakeOverlay | null, opts: Sn
     packs.push({ key: pack.key, id: ids[pack.key] ?? '', count: pack.documents.length });
     for (const d of pack.documents) for (const n of d.notes) notes.push(`${d.name}: ${n}`);
   }
+  if (opts.siteDataMissing) notes.push("The site data could not be read, so copies of official records may be missing or incomplete.");
   for (const f of built.failed) notes.push(`${f.name}: not exported (${f.error})`);
   for (const u of built.unsupported) notes.push(`${u.key}: ${u.count} entr${u.count === 1 ? 'y' : 'ies'} the exporter can't write yet`);
 

@@ -84,4 +84,12 @@ describe('the Foundry snapshot', () => {
     expect(level(snapshotFiles(brew(), null, OPTS))).toBe(1);
     expect(level(snapshotFiles(brew(), overlay, OPTS))).toBe(3);
   });
+
+  it("says when the site data a copy needs could not be read", () => {
+    const notes = (files: { name: string; text: string }[]) => (parse(files, 'manifest.json') as { notes: string[] }).notes;
+    expect(notes(snapshotFiles(brew(), null, OPTS))).toEqual([]);
+    const missing = notes(snapshotFiles(brew(), null, { ...OPTS, siteDataMissing: true }));
+    expect(missing).toHaveLength(1);
+    expect(missing[0]).toMatch(/site data could not be read/);
+  });
 });

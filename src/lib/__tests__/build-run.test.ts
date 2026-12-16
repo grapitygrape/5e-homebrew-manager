@@ -561,6 +561,12 @@ describe('build run, through fake files', () => {
     expect(again.stage).toBe('done');
     expect(saveSnapshot).toHaveBeenCalledTimes(1);
     expect(saveSnapshot).toHaveBeenCalledWith(SOURCE.file);
+
+    // A run stopped before it recorded "done": saved, but still at the save step.
+    disk.state.build = { ...disk.state.build!, stage: 'save' };
+    await advanceBuild(SOURCE.file, io);
+    expect(saveSnapshot).toHaveBeenCalledTimes(1);
+    expect(disk.state.build?.stage).toBe('done');
   });
 
   it('save again writes the Foundry version again, after the run is done', async () => {
@@ -576,5 +582,19 @@ describe('build run, through fake files', () => {
     await saveAgain(SOURCE.file, io);
     expect(saveSnapshot).toHaveBeenCalledTimes(2);
     expect(disk.state.build?.stage).toBe('done');
+  });
+
+  it('save again keeps what the run recorded while the snapshot was being written', async () => {
+    const { disk, io } = fakeIo();
+    await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
+    answer(disk, { itemsOf: () => ['Ember Rod'] });
+    io.saveSnapshot = async () => undefined;
+    await checkBuildReplies(SOURCE.file, io);
+    io.saveSnapshot = async () => {
+      disk.state.build = { ...disk.state.build!, failed: [{ section: 's001', reason: 'recorded meanwhile' }] };
+    };
+    await saveAgain(SOURCE.file, io);
+    expect(disk.state.build?.failed.map((f) => f.reason)).toEqual(['recorded meanwhile']);
+    expect(disk.state.build?.savedAt).toBeTruthy();
   });
 });
