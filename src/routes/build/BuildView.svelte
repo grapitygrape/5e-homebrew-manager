@@ -18,6 +18,7 @@
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
   import AnswerRoute from '#lib/components/intake/AnswerRoute.svelte';
   import WaitingCall from '#lib/components/intake/WaitingCall.svelte';
+  import SendToFoundry from '#lib/components/build/SendToFoundry.svelte';
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import { CALL_SIZE_PRESETS } from '#lib/engine/intake/index.ts';
   import { plural } from '#lib/util.ts';
@@ -324,10 +325,7 @@
         </StatusText>
       {/if}
       <div class="build-slots">
-        <section class="build-slot" id="build-send-to-foundry" data-slot="send-to-foundry" aria-labelledby="build-send-title">
-          <h3 id="build-send-title">Send to Foundry</h3>
-          <p class="build-muted">Not available here yet.</p>
-        </section>
+        <SendToFoundry file={page.file} />
         <section class="build-slot" id="build-make-changes" data-slot="make-changes" aria-labelledby="build-changes-title">
           <h3 id="build-changes-title">Make changes</h3>
           <p class="build-muted">Not available here yet.</p>
