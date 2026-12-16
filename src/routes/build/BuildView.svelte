@@ -19,6 +19,7 @@
   import AnswerRoute from '#lib/components/intake/AnswerRoute.svelte';
   import WaitingCall from '#lib/components/intake/WaitingCall.svelte';
   import SendToFoundry from '#lib/components/build/SendToFoundry.svelte';
+  import MakeChanges from '#lib/components/build/MakeChanges.svelte';
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import { CALL_SIZE_PRESETS } from '#lib/engine/intake/index.ts';
   import { plural } from '#lib/util.ts';
@@ -31,6 +32,7 @@
     start: 'Reading the text and writing the first requests…',
     check: 'Checking replies…',
     'save-again': 'Saving the Foundry version…',
+    change: 'Applying the change…',
   };
 
   let picker = $state<HTMLInputElement>();
@@ -326,10 +328,7 @@
       {/if}
       <div class="build-slots">
         <SendToFoundry file={page.file} />
-        <section class="build-slot" id="build-make-changes" data-slot="make-changes" aria-labelledby="build-changes-title">
-          <h3 id="build-changes-title">Make changes</h3>
-          <p class="build-muted">Not available here yet.</p>
-        </section>
+        <MakeChanges {page} />
       </div>
     </section>
   {/if}
@@ -490,15 +489,5 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
     gap: var(--space-3);
-  }
-
-  .build-slot {
-    display: grid;
-    align-content: start;
-    gap: var(--space-1);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-panel);
   }
 </style>

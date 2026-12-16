@@ -9,3 +9,4 @@ export * from './outline.ts';
 export * from './sort.ts';
 export * from './guides.ts';
 export * from './convert-calls.ts';
+export * from './change.ts';

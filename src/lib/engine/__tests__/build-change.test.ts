@@ -1,0 +1,221 @@
+/**
+ * "Make changes" after a Build New Source run: the prompt for the picked
+ * records, and applying the model's reply to the finished brew. The fake io
+ * keeps the brew's text and the run's state in memory; what it answers is
+ * keyed by file name and content, never by call order.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeState } from '#lib/engine/intake/index.ts';
+import type { BuildSource, BuildState } from '#lib/engine/build/index.ts';
+import { changePrompt, guidesForProps } from '#lib/engine/build/change.ts';
+
+const intakeRun = vi.hoisted(() => ({
+  planIntakeRun: vi.fn(async (_file: string, _opts?: unknown) => ({ calls: 0, written: 0, reused: 0, gated: 0, fixes: 0, retired: 0, callTokens: 32000 })),
+  applyIntakeStaged: vi.fn(async () => ({ accepted: 0, rejected: 0, redo: 0, skipped: [], backup: null })),
+  previewApplyToFile: vi.fn(async () => ({ plan: { changed: false, marked: 0 }, expected: '', schema: false })),
+  applyToFile: vi.fn(async () => ({ written: 0, marked: 0, backup: null, path: null })),
+}));
+vi.mock('#lib/intake-run.ts', () => ({ ...intakeRun, apiIntakeIo: {} }));
+vi.mock('#lib/api/index.ts', () => ({
+  createHomebrewFile: vi.fn(),
+  listHomebrewFiles: vi.fn(),
+  getGuide: vi.fn(),
+  getPreviewSiteFiles: vi.fn(),
+  getBuildSource: vi.fn(),
+  saveBuildSource: vi.fn(),
+  saveBuildResult: vi.fn(),
+  getBuildResults: vi.fn(),
+  saveHomebrewFile: vi.fn(),
+  saveChangeBackup: vi.fn(),
+}));
+
+const { applyChange, advanceBuild } = await import('#lib/build-run.ts');
+type BuildIo = import('#lib/build-run.ts').BuildIo;
+
+const SOURCE: BuildSource = {
+  json: 'TestBook',
+  abbreviation: 'TB',
+  full: 'Test Book',
+  author: 'Tester',
+  rules: '2014',
+  file: 'Tester; Test Book.json',
+};
+
+const BREW = `${JSON.stringify(
+  {
+    _meta: { sources: [{ json: 'TestBook', abbreviation: 'TB', full: 'Test Book', authors: ['Tester'], version: '1.0.0' }] },
+    item: [
+      { name: 'Ember Rod', source: 'TestBook', rarity: 'rare' },
+      { name: 'Cinder Staff', source: 'TestBook', rarity: 'uncommon' },
+    ],
+  },
+  null,
+  '\t',
+)}\n`;
+
+const fence = (v: unknown): string => `Here you go.\n\`\`\`json\n${JSON.stringify(v)}\n\`\`\`\n`;
+
+/** A run that finished: landed, proposals written, Foundry version saved. */
+function fakeIo() {
+  const build: BuildState = {
+    stage: 'done',
+    source: SOURCE,
+    inputHash: 'h',
+    types: {},
+    calls: {},
+    failed: [],
+    landingAt: '2026-12-16T10:00:00.000Z',
+    landedAt: '2026-12-16T10:00:00.000Z',
+    appliedAt: '2026-12-16T10:05:00.000Z',
+    savedAt: '2026-12-16T10:06:00.000Z',
+  };
+  const disk = {
+    state: { ...emptyIntakeState(), build } as IntakeState,
+    calls: [] as IntakeCallMeta[],
+    /** Brew texts by file name. */
+    text: { [SOURCE.file]: BREW } as Record<string, string>,
+    /** Backups by the path the io returned. */
+    backups: {} as Record<string, string>,
+    /** What happened, in order. */
+    log: [] as string[],
+  };
+  const saveSnapshot = vi.fn(async (_file: string) => undefined);
+  const io = {
+    files: async () => ({
+      state: structuredClone(disk.state),
+      problems: [],
+      calls: structuredClone(disk.calls),
+      results: {},
+      replied: [],
+      overlay: emptyOverlay(),
+      canUndo: false,
+    }),
+    state: async () => structuredClone(disk.state),
+    savePlan: async (_f: string, _calls: unknown, state: IntakeState) => {
+      disk.state = structuredClone(state);
+    },
+    readText: async (file: string) => {
+      if (!(file in disk.text)) throw new Error('not found');
+      return disk.text[file];
+    },
+    saveText: async (file: string, text: string) => {
+      disk.log.push('save');
+      disk.text[file] = text;
+    },
+    backupText: async (file: string, text: string) => {
+      disk.log.push('backup');
+      const path = `intake/${file}/backups/change-0.json`;
+      disk.backups[path] = text;
+      return path;
+    },
+    saveSnapshot,
+  } as unknown as BuildIo;
+  return { disk, io, saveSnapshot };
+}
+
+describe('change prompt', () => {
+  it('carries the records and the note', () => {
+    const prompt = changePrompt(
+      { item: [{ name: 'Ember Rod', source: 'TestBook', rarity: 'rare' }] },
+      'Make it very rare and add a charge.',
+      SOURCE,
+      { 'item-conversion.md': 'ITEM GUIDE', 'magicvariant-conversion.md': 'VARIANT GUIDE' },
+    );
+    expect(prompt).toContain('"Ember Rod"');
+    expect(prompt).toContain('Make it very rare and add a charge.');
+    expect(prompt).toContain('ITEM GUIDE');
+    expect(prompt).toContain('VARIANT GUIDE');
+    expect(prompt).toMatch(/changed records only/);
+    expect(prompt).toMatch(/one fenced json block/);
+    expect(prompt).toContain('"source": "TestBook"');
+  });
+
+  it('names the guide of every picked type once', () => {
+    expect(guidesForProps(['monster', 'item', 'monster'])).toEqual([
+      'monster-conversion.md',
+      'item-conversion.md',
+      'magicvariant-conversion.md',
+    ]);
+  });
+});
+
+describe('applying a change', () => {
+  it('a change reply replaces the named record and leaves the rest', async () => {
+    const { disk, io } = fakeIo();
+    const out = await applyChange(
+      SOURCE.file,
+      fence({ item: [{ name: 'Ember Rod', source: 'TestBook', rarity: 'very rare' }] }),
+      io,
+    );
+    expect(out.changed).toEqual(['item:Ember Rod']);
+    const brew = JSON.parse(disk.text[SOURCE.file]) as { item: { name: string; rarity: string }[] };
+    expect(brew.item.map((i) => [i.name, i.rarity])).toEqual([
+      ['Ember Rod', 'very rare'],
+      ['Cinder Staff', 'uncommon'],
+    ]);
+    // The backup holds the brew as it was, and was made before the brew changed.
+    expect(disk.backups[out.backup]).toBe(BREW);
+    expect(disk.log).toEqual(['backup', 'save']);
+  });
+
+  it('a reply that adds a record is listed as changed too', async () => {
+    const { io } = fakeIo();
+    const out = await applyChange(SOURCE.file, fence({ item: [{ name: 'Ash Wand', source: 'TestBook' }] }), io);
+    expect(out.changed).toEqual(['item:Ash Wand']);
+  });
+
+  it('a change sends the run back to the Foundry stage', async () => {
+    const { disk, io } = fakeIo();
+    // The planner asks about the changed record: one request waits on a reply.
+    let brewAtPlan = '';
+    intakeRun.planIntakeRun.mockImplementationOnce(async (file: string) => {
+      brewAtPlan = disk.text[file];
+      disk.calls = [{ id: 'foundry-1', kind: 'foundry', label: 'Items', families: [], records: [{ id: 'r1', key: {}, hash: 'x', reasons: [], gaps: [] }] } as unknown as IntakeCallMeta];
+      disk.state = {
+        ...disk.state,
+        records: { r1: { key: {}, hash: 'x', status: 'sent', call: 'foundry-1', at: 'now' } },
+      } as unknown as IntakeState;
+      return { calls: 1, written: 1, reused: 0, gated: 1, fixes: 0, retired: 0, callTokens: 32000 };
+    });
+    await applyChange(SOURCE.file, fence({ item: [{ name: 'Ember Rod', source: 'TestBook', rarity: 'legendary' }] }), io);
+
+    const build = disk.state.build!;
+    expect(build.stage).toBe('foundry');
+    expect(build.landedAt).toBe('2026-12-16T10:00:00.000Z');
+    expect(build.appliedAt).toBeUndefined();
+    expect(build.savedAt).toBeUndefined();
+    // The planner read the brew with the change in it, and its request is waiting.
+    expect(brewAtPlan).toContain('legendary');
+    expect(disk.calls.map((c) => c.id)).toEqual(['foundry-1']);
+  });
+
+  it('re-applies and re-saves the Foundry version when no request waits', async () => {
+    const { disk, io, saveSnapshot } = fakeIo();
+    saveSnapshot.mockClear();
+    await applyChange(SOURCE.file, fence({ item: [{ name: 'Ember Rod', source: 'TestBook', rarity: 'legendary' }] }), io);
+    // Nothing waits on a model, so the run goes through its save step again.
+    expect(saveSnapshot).toHaveBeenCalledTimes(1);
+    expect(saveSnapshot).toHaveBeenCalledWith(SOURCE.file);
+    expect(disk.state.build?.stage).toBe('done');
+    expect(disk.state.build?.appliedAt).toBeTruthy();
+    expect(disk.state.build?.appliedAt).not.toBe('2026-12-16T10:05:00.000Z');
+    // And advancing again does not save a third time.
+    await advanceBuild(SOURCE.file, io);
+    expect(saveSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reply that changes nothing, or is not JSON, throws and writes nothing', async () => {
+    const { disk, io } = fakeIo();
+    // "table" is not a list in this brew, so the merge skips the reply's entry.
+    disk.text[SOURCE.file] = BREW.replace('"item"', '"table": "oops",\n\t"item"');
+    const before = disk.text[SOURCE.file];
+    const stateBefore = structuredClone(disk.state);
+    await expect(applyChange(SOURCE.file, 'sorry, I cannot', io)).rejects.toThrow(/isn't valid JSON/);
+    await expect(applyChange(SOURCE.file, fence({ table: [{ name: 'Loot', source: 'TestBook' }] }), io)).rejects.toThrow(
+      /changes no records/,
+    );
+    expect(disk.log).toEqual([]);
+    expect(disk.text[SOURCE.file]).toBe(before);
+    expect(disk.state).toEqual(stateBefore);
+  });
+});

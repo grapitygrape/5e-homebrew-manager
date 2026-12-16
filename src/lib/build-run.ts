@@ -22,8 +22,11 @@ import {
   listHomebrewFiles,
   saveBuildResult,
   saveBuildSource,
+  saveChangeBackup,
   saveFoundrySnapshot,
+  saveHomebrewFile,
 } from '#lib/api/index.ts';
+import { mergeIntoBrew, parseModelReply } from '#lib/engine/audit/brew-merge.ts';
 import {
   BREW_PROP,
   CONVERT_KIND,
@@ -112,6 +115,10 @@ export interface BuildIo extends IntakeIo {
   refs(): Promise<RefNames>;
   /** Save the Foundry version of the finished brew. */
   saveSnapshot?(file: string): Promise<void>;
+  /** Write the brew's text whole ("make changes"). */
+  saveText?(file: string, text: string): Promise<void>;
+  /** Keep the brew's text in the run folder before a change; returns where. */
+  backupText?(file: string, text: string): Promise<string>;
 }
 
 // ---- the PDF as a file ---------------------------------------------------------
@@ -160,6 +167,10 @@ export const apiBuildIo: BuildIo = {
     await createHomebrewFile(file, text);
   },
   guide: (name) => getGuide(name),
+  saveText: async (file, text) => {
+    await saveHomebrewFile(file, text);
+  },
+  backupText: (file, text) => saveChangeBackup(file, text),
   refs: () => refNamesFromSite(async (p) => (await getPreviewSiteFiles([p]))[p] ?? null),
   saveSnapshot: async (file) => {
     // The brew as Send to Foundry builds from it: prices, then the intake overlay.
@@ -765,4 +776,41 @@ export async function saveAgain(file: string, io: BuildIo = apiBuildIo): Promise
   if (!io.saveSnapshot) throw new Error('This run cannot save the Foundry version.');
   await io.saveSnapshot(file);
   await saveBuild(file, io, { ...(await io.state(file)).build!, savedAt: nowIso() });
+}
+
+/**
+ * Merge a model's reply into the finished brew, then send the run back to the
+ * Foundry stage so the changed records' Foundry data is asked again, accepted
+ * and saved. The brew's text is kept in the run folder first. A reply that
+ * can't be read, or changes no record, throws before anything is written.
+ * `appliedAt` and `savedAt` are cleared: the save stage would otherwise take
+ * the old accept, apply and save as still done.
+ */
+export async function applyChange(
+  file: string,
+  reply: string,
+  io: BuildIo = apiBuildIo,
+): Promise<{ changed: string[]; backup: string }> {
+  const build = (await io.state(file)).build;
+  if (!build) throw new Error(`${file} has no build in progress.`);
+  if (!build.landedAt) throw new Error(`${file} has no homebrew file yet to change.`);
+  if (!io.readText || !io.saveText || !io.backupText) throw new Error('This run cannot change the file.');
+  const brewFile = build.source.file;
+
+  const parsed = parseModelReply(reply);
+  const raw = await io.readText(brewFile);
+  const merged = mergeIntoBrew(raw, parsed);
+  const changed = [...merged.replaced, ...merged.added].map((e) => `${e.prop}:${e.name}`);
+  if (!changed.length) throw new Error(`The reply changes no records.${merged.warnings.length ? ` ${merged.warnings.join(' ')}` : ''}`);
+
+  const backup = await io.backupText(brewFile, raw);
+  await io.saveText(brewFile, merged.text);
+
+  const next: BuildState = { ...build, stage: 'foundry' };
+  delete next.appliedAt;
+  delete next.savedAt;
+  await saveBuild(file, io, next);
+  await planIntakeRun(brewFile, { io });
+  await advanceBuild(file, io);
+  return { changed, backup };
 }

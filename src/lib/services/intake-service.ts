@@ -557,6 +557,18 @@ export async function writeIntakeToFile(
   return { backup, path: brewPath };
 }
 
+/**
+ * Keep the brew's text before a "make changes" merge, as
+ * `backups/change-<time>.json` in the run folder. The name has neither the
+ * `-overlay.json` ending nor the `-to-file` one, so Undo never mistakes it
+ * for its own. Returns the path.
+ */
+export async function writeChangeBackup(brewFile: string, text: string, now: Date = new Date()): Promise<string> {
+  const target = path.join(intakeDir(brewFile), 'backups', `change-${stamp(now)}.json`);
+  await writeAtomic(target, text);
+  return target;
+}
+
 /** Checked replies (results files), the state with them recorded, and the report. */
 export async function writeIntakeCheck(
   brewFile: string,

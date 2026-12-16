@@ -11,6 +11,7 @@
 import { getIntakeCallPrompt, openExternalTarget, savePastedIntakeReply } from '#lib/api/index.ts';
 import {
   apiBuildIo,
+  applyChange,
   buildHeadings,
   checkBuild,
   saveAgain,
@@ -18,7 +19,18 @@ import {
   type BuildIo,
   type StartInput,
 } from '#lib/build-run.ts';
-import { brewFileName, guessSource, sourceProblems, type BuildSource, type BuildState } from '#lib/engine/build/index.ts';
+import {
+  brewFileName,
+  changePrompt,
+  guessSource,
+  guidesForProps,
+  pickableRecords,
+  pickedRecords,
+  sourceProblems,
+  type BuildSource,
+  type BuildState,
+  type PickableRecord,
+} from '#lib/engine/build/index.ts';
 import {
   agentStatus,
   buildQueue,
@@ -33,7 +45,7 @@ import { copyText } from '#lib/clipboard.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import { errorText, plural, type Obj } from '#lib/util.ts';
 
-export type BuildBusy = '' | 'load' | 'start' | 'check' | 'save-again';
+export type BuildBusy = '' | 'load' | 'start' | 'check' | 'save-again' | 'change';
 
 /** The details a creator can edit; the file name has its own rule. */
 export type SourceField = 'full' | 'abbreviation' | 'json' | 'author' | 'rules' | 'file';
@@ -106,6 +118,12 @@ export class BuildPage {
   headings = $state.raw<Record<string, string>>({});
   /** Landed creatures missing an ability score; set for a run with no PDF. */
   missingScores = $state<number | null>(null);
+  /** The landed brew, to pick records from for a change. */
+  brew = $state.raw<Obj | null>(null);
+  /** Why the last change reply wasn't applied. */
+  changeError = $state('');
+  /** What the last change did: the records and where the old file was kept. */
+  lastChange = $state.raw<{ changed: string[]; backup: string } | null>(null);
   loadError = $state('');
 
   busy = $state<BuildBusy>('');
@@ -114,6 +132,8 @@ export class BuildPage {
   pasteError = $state<Record<string, string>>({});
 
   build = $derived<BuildState | null>(this.files?.state.build ?? null);
+  /** The brew's records by list, for picking. */
+  pickable = $derived(this.brew ? pickableRecords(this.brew) : []);
   stage = $derived(this.build?.stage ?? null);
   failed = $derived(this.build?.failed ?? []);
   status = $derived(this.files && this.build ? agentStatus(this.file, this.files, this.headings) : null);
@@ -228,8 +248,9 @@ export class BuildPage {
       // cosmetic: if the kept input can't be read, sections show by id.
       const named = !!build && (buildQueue(files).waiting.length > 0 || build.failed.length > 0);
       this.headings = named ? await buildHeadings(this.file, this.io).catch((): Record<string, string> => ({})) : {};
-      this.missingScores =
-        build?.landedAt && !build.pdf ? missingAbilityScores(await this.io.read(this.file).catch((): Obj => ({}))) : null;
+      const brew = build?.landedAt ? await this.io.read(this.file).catch((): Obj | null => null) : null;
+      this.missingScores = build?.landedAt && !build.pdf ? missingAbilityScores(brew ?? {}) : null;
+      this.brew = brew;
       this.files = files;
       if (build) {
         this.source = build.source;
@@ -346,17 +367,25 @@ export class BuildPage {
   }
 
   async copyPrompt(call: string): Promise<void> {
+    await this.#copy(() => this.#prompt(call));
+  }
+
+  async sendPrompt(call: string, provider: SendProvider): Promise<void> {
+    await this.#send(() => this.#prompt(call), provider);
+  }
+
+  async #copy(prompt: () => Promise<string>): Promise<void> {
     try {
-      await copyText(await this.#prompt(call));
+      await copyText(await prompt());
       this.banner = { tone: 'ok', text: 'Copied. Paste it into a chat with Claude, then paste the whole answer into the box.' };
     } catch (e) {
       this.banner = { tone: 'error', text: errorText(e) };
     }
   }
 
-  async sendPrompt(call: string, provider: SendProvider): Promise<void> {
+  async #send(getPrompt: () => Promise<string>, provider: SendProvider): Promise<void> {
     try {
-      const prompt = await this.#prompt(call);
+      const prompt = await getPrompt();
       const target = sendTarget(provider, prompt);
       if (!target.prefilled) await copyText(prompt);
       await openExternalTarget(target.url);
@@ -370,4 +399,46 @@ export class BuildPage {
       this.banner = { tone: 'error', text: errorText(e) };
     }
   }
+
+  // ---- changing records after the run ----
+
+  /** The prompt asking for `note` on the picked records, with the guides of their types. */
+  async #changePrompt(picked: PickableRecord[], note: string): Promise<string> {
+    const build = this.build;
+    const brew = this.brew;
+    if (!build || !brew) throw new Error('The homebrew file has not been read yet.');
+    const records = pickedRecords(brew, picked);
+    const guides: Record<string, string> = {};
+    for (const name of guidesForProps(Object.keys(records))) guides[name] = await this.io.guide(name);
+    return changePrompt(records, note, build.source, guides);
+  }
+
+  copyChange = (picked: PickableRecord[], note: string): Promise<void> => this.#copy(() => this.#changePrompt(picked, note));
+
+  sendChange = (picked: PickableRecord[], note: string, provider: SendProvider): Promise<void> =>
+    this.#send(() => this.#changePrompt(picked, note), provider);
+
+  /** Merge a pasted reply into the file; the run goes back to the Foundry stage. True when it was applied. */
+  applyChange = async (reply: string): Promise<boolean> => {
+    let done = false;
+    await this.#run('change', async () => {
+      this.changeError = '';
+      let out: { changed: string[]; backup: string };
+      try {
+        out = await applyChange(this.file, reply, this.io);
+      } catch (e) {
+        this.changeError = errorText(e);
+        return;
+      }
+      done = true;
+      this.lastChange = out;
+      await this.refresh();
+      const { changed, backup } = out;
+      this.banner = {
+        tone: 'ok',
+        text: `Changed ${changed.length} ${plural(changed.length, 'record')}: ${changed.join(', ')}. The file as it was is kept at ${backup}. The Foundry data is being asked again.`,
+      };
+    });
+    return done;
+  };
 }

@@ -21,6 +21,7 @@
  *   POST { op: 'build-source', source }          → { ok }        keep a build's input
  *   POST { op: 'build-result', call, result }    → { ok }        a build request's checked records
  *   POST { op: 'build-results', calls? }         → { results }   build results (these calls', or all)
+ *   POST { op: 'change-backup', text }           → { path }      the brew's text, kept before a change
  */
 import { json } from '@sveltejs/kit';
 import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
@@ -40,6 +41,7 @@ import {
   saveIntakeSettings,
   setIntakeCallTokens,
   writeBuildSource,
+  writeChangeBackup,
   writeIntakeCheck,
   writeIntakeFixes,
   writeIntakePlan,
@@ -171,6 +173,13 @@ export const POST = apiHandler(async ({ params, request }) => {
         throw badRequest(errorText(e));
       }
       return json({ ok: true });
+    case 'change-backup':
+      if (typeof body.text !== 'string') throw badRequest('Expected { text }.');
+      try {
+        return json({ path: await writeChangeBackup(file, body.text) });
+      } catch (e) {
+        throw badRequest(errorText(e));
+      }
     case 'build-results':
       try {
         return json({

@@ -13,16 +13,17 @@ import { outlineOf, type BuildCallState, type BuildSource, type BuildStage, type
 import type { BuildIo } from '#lib/build-run.ts';
 import { BuildPage } from '#lib/state/build-page.svelte.ts';
 import { NAV, visibleNav } from '#lib/nav.ts';
-import { actionTag, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
+import { actionTag, actionTags, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 import BuildView from './BuildView.svelte';
 
 // The run's steps are the real ones unless a test swaps one to watch what the page passes.
-const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn() }));
+const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn(), applyChange: vi.fn() }));
 vi.mock('#lib/build-run.ts', async (orig) => {
   const actual = await orig<typeof import('#lib/build-run.ts')>();
   run.startBuild.mockImplementation(actual.startBuild);
   run.checkBuild.mockImplementation(actual.checkBuild);
-  return { ...actual, startBuild: run.startBuild, checkBuild: run.checkBuild };
+  run.applyChange.mockImplementation(actual.applyChange);
+  return { ...actual, startBuild: run.startBuild, checkBuild: run.checkBuild, applyChange: run.applyChange };
 });
 
 const MARKDOWN = ['# Ember Rods', '', 'Rods of the deep.', '', '## Ember Rod', '', 'A rod.', '', '## Cinder Staff', '', 'A staff.'].join('\n');
@@ -93,6 +94,7 @@ function fakeIo(disk: Disk = {}): BuildIo {
 beforeEach(() => {
   run.startBuild.mockClear();
   run.checkBuild.mockClear();
+  run.applyChange.mockClear();
 });
 
 const sent = (id: string, kind: BuildCallState['kind'], sections: string[]): BuildCallState => ({
@@ -247,6 +249,58 @@ describe('a finished run', () => {
     expect(body).toContain('Send to Foundry');
     expect(body).toContain('Make changes');
     expect(body).toContain('C:\\Data\\content\\foundry\\Tester; Ember Rods.json');
+  });
+});
+
+describe('make changes', () => {
+  const done = (): BuildPage =>
+    new BuildPage(
+      fakeIo({
+        stage: 'done',
+        build: { landedAt: 't', appliedAt: 't', savedAt: 't' },
+        brew: {
+          _meta: { sources: [] },
+          item: [{ name: 'Ember Rod' }, { name: 'Cinder Staff' }],
+          monster: [{ name: 'Mire Hulk' }],
+        },
+      }),
+    );
+
+  it('lists the records to pick, and the prompt can not go out until something is picked', async () => {
+    const page = done();
+    await page.open(SOURCE.file);
+    const body = html(page);
+    expect(page.pickable.map((g) => [g.prop, g.records.map((r) => r.name)])).toEqual([
+      ['item', ['Ember Rod', 'Cinder Staff']],
+      ['monster', ['Mire Hulk']],
+    ]);
+    expect(actionTags(body, 'pick-record')).toHaveLength(3);
+    expect(hasAction(body, 'apply-change')).toBe(true);
+    for (const action of ['copy-prompt', 'copy', 'send-claude']) expect(isDisabled(actionTag(body, action))).toBe(true);
+  });
+
+  it('a change while another step runs is refused', async () => {
+    const page = done();
+    await page.open(SOURCE.file);
+    page.busy = 'check';
+    expect(await page.applyChange('{}')).toBe(false);
+    expect(run.applyChange).not.toHaveBeenCalled();
+    expect(page.banner?.text).toMatch(/still running/i);
+  });
+
+  it('says what changed and where the old file is kept; a failed reply shows its reason', async () => {
+    const page = done();
+    await page.open(SOURCE.file);
+    run.applyChange.mockResolvedValueOnce({ changed: ['item:Ember Rod'], backup: 'C:\\Data\\backups\\change-1.json' });
+    expect(await page.applyChange('reply')).toBe(true);
+    expect(page.banner?.text).toContain('item:Ember Rod');
+    expect(page.banner?.text).toContain('change-1.json');
+    expect(page.busy).toBe('');
+
+    run.applyChange.mockRejectedValueOnce(new Error('The reply changes no records.'));
+    expect(await page.applyChange('reply')).toBe(false);
+    expect(page.changeError).toBe('The reply changes no records.');
+    expect(html(page)).toContain('The reply changes no records.');
   });
 });
 

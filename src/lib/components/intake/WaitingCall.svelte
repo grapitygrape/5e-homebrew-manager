@@ -11,8 +11,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Button from '#lib/ui/Button.svelte';
-  import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
-  import { SEND_PROVIDERS, type SendProvider } from '#lib/intake-send.ts';
+  import SendMenu from './SendMenu.svelte';
+  import type { SendProvider } from '#lib/intake-send.ts';
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
   import { plural } from '#lib/util.ts';
@@ -89,19 +89,6 @@
   }
 
   const names = $derived(shownNames ?? call.records.map((r) => r.key.name));
-  const sendItems: MenuItem[] = [
-    { label: 'Copy prompt', action: 'copy', icon: 'fa-copy', onselect: copy },
-    ...SEND_PROVIDERS.map((p, i) => ({
-      label: `Open in ${p.label}`,
-      action: `send-${p.id}`,
-      icon: 'fa-arrow-up-right-from-square',
-      divider: i === 0,
-      title: p.prefill
-        ? `A new ${p.label} chat with the prompt filled in (copied instead when it's too long for a link)`
-        : `Copies the prompt and opens ${p.label} to paste it`,
-      onselect: () => send(p.id),
-    })),
-  ];
 </script>
 
 <details class="waiting-call">
@@ -116,8 +103,7 @@
   <div class="waiting-call-body">
     <p class="waiting-call-names">{names.join(', ')}</p>
     <div class="waiting-call-actions">
-      <Button size="small" onclick={copy}>Copy prompt</Button>
-      <Menu items={sendItems} label="Send the prompt to…" />
+      <SendMenu oncopy={copy} onsend={send} />
       <span class="waiting-call-hint">Paste it into a chat with Claude (or another capable model), then paste the whole answer here.</span>
     </div>
     {#if prompted}

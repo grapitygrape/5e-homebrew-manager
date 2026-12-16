@@ -26,6 +26,7 @@ import {
   saveIntakeSettings,
   setIntakeCallTokens,
   writeBuildSource,
+  writeChangeBackup,
   writeIntakeCheck,
   writeIntakeFixes,
   writeIntakePlan,
@@ -217,6 +218,13 @@ export const saveBuildSource = (file: string, source: BuildSourceStored): Promis
     async () => {
       await postJson(intakeUrl(file), { op: 'build-source', source });
     },
+  );
+
+/** The brew's text as it is, kept before a change is merged in; returns where it went. */
+export const saveChangeBackup = (file: string, text: string): Promise<string> =>
+  rpc(
+    () => writeChangeBackup(file, text),
+    async () => (await postJson<{ path: string }>(intakeUrl(file), { op: 'change-backup', text })).path,
   );
 
 /** The input a build kept; an empty markdown when there is none. */
