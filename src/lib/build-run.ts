@@ -1,0 +1,669 @@
+/**
+ * lib/build-run.ts — "Build New Source": the run's working steps on one new
+ * brew file (docs/superpowers/specs/2026-12-15-build-new-source-design.md,
+ * stages 1-4). `startBuild` keeps the input, lets the converter take the stat
+ * blocks and writes the first requests; `checkBuildReplies` reads the replies
+ * that came back (re-asking a failed section once); `advanceBuild` moves the
+ * run along: sort, convert, land the brew file, then the Foundry pass.
+ *
+ * The requests are intake calls of kind `build-sort` and `build-convert`, so
+ * they share the queue, the files and the agent steps of Prepare for Foundry
+ * (lib/intake-run.ts). Everything is kept in the intake folder as it goes, so
+ * a run that stops, or an io that throws, resumes from what was saved: the
+ * errors are not swallowed. The logic is the engine's (engine/build); this
+ * file only reads and writes through `BuildIo`, like lib/intake-run.ts.
+ */
+import {
+  createHomebrewFile,
+  getBuildResults,
+  getBuildSource,
+  getGuide,
+  getPreviewSiteFiles,
+  listHomebrewFiles,
+  saveBuildResult,
+  saveBuildSource,
+} from '#lib/api/index.ts';
+import {
+  BREW_PROP,
+  CONVERT_KIND,
+  GUIDES_FOR,
+  SORT_KIND,
+  SORT_TEMPLATE,
+  checkConvertReply,
+  checkSortReply,
+  convertCalls,
+  nextStage,
+  outlineOf,
+  outlineText,
+  recordKey,
+  sortCalls,
+  sourceProblems,
+  type BuildCallState,
+  type BuildConverted,
+  type BuildFailure,
+  type BuildResult,
+  type BuildSource,
+  type BuildSourceStored,
+  type BuildStage,
+  type BuildState,
+  type OutlineSection,
+  type PdfStored,
+  type SectionType,
+} from '#lib/engine/build/index.ts';
+import {
+  Tagger,
+  StatblockReader,
+  convertBook,
+  refNamesFromSite,
+  type RefNames,
+  type WordsOf,
+} from '#lib/engine/convert/index.ts';
+import {
+  DEFAULT_CALL_TOKENS,
+  buildReview,
+  callId,
+  emptyIntakeState,
+  stagedFor,
+  textHash,
+  type IntakeCallMeta,
+  type IntakeFiles,
+  type IntakeState,
+} from '#lib/engine/intake/index.ts';
+import type { Bookmark } from '#lib/engine/markdown/index.ts';
+import type { Obj } from '#lib/util.ts';
+import { apiIntakeIo, applyIntakeStaged, applyToFile, planIntakeRun, previewApplyToFile, type IntakeIo } from './intake-run.ts';
+
+export type { BuildResult };
+
+/** What a run keeps of its PDF: the text of every page, the words by page, the bookmarks. */
+export type PdfFacts = { pdfText: string; pageWords?: WordsOf; bookmarks?: Bookmark[] };
+
+/** The kept input, as the run uses it. */
+export interface BuildSourceFiles {
+  markdown: string;
+  pdf?: PdfFacts;
+  converted?: BuildConverted;
+}
+
+/** What a build reads and writes through; lib/api by default, a fake in tests. */
+export interface BuildIo extends IntakeIo {
+  /** The brew file names in the working homebrew folder. */
+  list(): Promise<string[]>;
+  saveSource(file: string, s: BuildSourceFiles): Promise<void>;
+  loadSource(file: string): Promise<BuildSourceFiles>;
+  saveBuildResult(file: string, call: string, r: BuildResult): Promise<void>;
+  /** The checked results of these calls (all of the folder's when unset). */
+  buildResults(file: string, calls?: string[]): Promise<Record<string, BuildResult>>;
+  /** Write the new brew; refuses a name that exists. */
+  create(file: string, text: string): Promise<void>;
+  /** A conversion guide's text by file name. */
+  guide(name: string): Promise<string>;
+  /** The names the converter links text to. */
+  refs(): Promise<RefNames>;
+  /** Save the Foundry version of the finished brew. */
+  saveSnapshot?(file: string): Promise<void>;
+}
+
+// ---- the PDF as a file ---------------------------------------------------------
+
+/** The PDF's facts as JSON: the words function becomes words by page number. */
+export function packPdf(pdf: PdfFacts): PdfStored {
+  const out: PdfStored = { pdfText: pdf.pdfText };
+  if (pdf.bookmarks) out.bookmarks = pdf.bookmarks;
+  if (pdf.pageWords) {
+    const pages = pdf.pdfText.split('\f').length;
+    const words: NonNullable<PdfStored['pageWords']> = {};
+    for (let n = 1; n <= pages; n++) {
+      const w = pdf.pageWords(n);
+      if (w) words[n] = w;
+    }
+    out.pageWords = words;
+  }
+  return out;
+}
+
+export function unpackPdf(stored: PdfStored): PdfFacts {
+  const words = stored.pageWords;
+  return {
+    pdfText: stored.pdfText,
+    ...(stored.bookmarks ? { bookmarks: stored.bookmarks } : {}),
+    ...(words ? { pageWords: (n: number) => words[n] } : {}),
+  };
+}
+
+export const apiBuildIo: BuildIo = {
+  ...apiIntakeIo,
+  list: async () => (await listHomebrewFiles()).homebrew.files.map((f) => f.file),
+  saveSource: (file, s) =>
+    saveBuildSource(file, {
+      markdown: s.markdown,
+      ...(s.pdf ? { pdf: packPdf(s.pdf) } : {}),
+      ...(s.converted ? { converted: s.converted } : {}),
+    } satisfies BuildSourceStored),
+  loadSource: async (file) => {
+    const { markdown, pdf, converted } = await getBuildSource(file);
+    return { markdown, ...(pdf ? { pdf: unpackPdf(pdf) } : {}), ...(converted ? { converted } : {}) };
+  },
+  saveBuildResult: (file, call, r) => saveBuildResult(file, call, r),
+  buildResults: (file, calls) => getBuildResults(file, calls),
+  create: async (file, text) => {
+    await createHomebrewFile(file, text);
+  },
+  guide: (name) => getGuide(name),
+  refs: () => refNamesFromSite(async (p) => (await getPreviewSiteFiles([p]))[p] ?? null),
+};
+
+// ---- helpers -------------------------------------------------------------------
+
+const nowIso = (): string => new Date().toISOString();
+
+/** The call size: the book's, the app's, the default (as planIntakeRun reads it). */
+const callTokensOf = (files: Pick<IntakeFiles, 'state' | 'appCallTokens'>): number =>
+  files.state.callTokens ?? files.appCallTokens ?? DEFAULT_CALL_TOKENS;
+
+const editionOf = (source: BuildSource): 'one' | 'classic' => (source.rules === '2024' ? 'one' : 'classic');
+
+/** The PDF's text by page number (1-based). */
+function pdfPagesOf(pdf: PdfFacts | undefined): Record<number, string> | undefined {
+  if (!pdf?.pdfText) return undefined;
+  return Object.fromEntries(pdf.pdfText.split('\f').map((text, i) => [i + 1, text]));
+}
+
+/** The outline of the kept markdown, with the stat blocks the run found at the start marked. */
+function outlineFor(markdown: string, build: BuildState): OutlineSection[] {
+  const outline = outlineOf(markdown, undefined, build.source.full);
+  const found = new Set(build.found);
+  for (const s of outline) if (found.has(s.id)) s.found = 'creature';
+  return outline;
+}
+
+/** Section id to its text, lines of `outlineText(markdown)`. */
+function sectionTexts(outline: OutlineSection[], lines: string[]): Record<string, string> {
+  return Object.fromEntries(outline.map((s) => [s.id, lines.slice(s.start, s.end).join('\n')]));
+}
+
+/** The section of `ids` whose text holds `name`, else the first. */
+function sectionOfName(ids: string[], texts: Record<string, string>, name?: string): string {
+  const n = name?.toLowerCase();
+  return (n ? ids.find((id) => texts[id]?.toLowerCase().includes(n)) : undefined) ?? ids[0];
+}
+
+/** The state as it is now with `build` in place of its own; the calls' files are written with it. */
+async function saveBuild(
+  file: string,
+  io: BuildIo,
+  build: BuildState,
+  calls: { meta: IntakeCallMeta; prompt: string }[] = [],
+): Promise<void> {
+  const state: IntakeState = { ...(await io.state(file)), build };
+  await io.savePlan(file, calls, state);
+}
+
+async function readGuides(types: Iterable<SectionType>, io: BuildIo): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const t of types) {
+    if (t === 'skip') continue;
+    for (const name of GUIDES_FOR[t])
+      if (!(name in out)) out[name] = await io.guide(name);
+  }
+  return out;
+}
+
+const callState = (
+  c: { meta: IntakeCallMeta; sections: string[]; type?: SectionType },
+  attempts: number,
+  reason?: string,
+): BuildCallState => ({
+  id: c.meta.id,
+  kind: c.meta.kind as BuildCallState['kind'],
+  sections: c.sections,
+  ...(c.type ? { type: c.type } : {}),
+  status: 'sent',
+  attempts,
+  ...(reason ? { reason } : {}),
+});
+
+/** The converter's own records: stat blocks and spells. */
+const convertedLists = (c: BuildConverted | undefined): [string, Obj[]][] => [
+  ['monster', c?.monster ?? []],
+  ['spell', c?.spell ?? []],
+];
+
+// ---- start ---------------------------------------------------------------------
+
+export interface StartInput {
+  markdown: string;
+  source: BuildSource;
+  pdf?: PdfFacts & { name: string; hash: string };
+  /** The call size for this run; unset: the app's. */
+  callTokens?: number;
+}
+
+/**
+ * Start a build: refuse a name that exists, keep the input, let the converter
+ * read the stat blocks, and write the first requests: the sort's, or, for one
+ * section, its convert request (typed from what the converter found, else as
+ * book text).
+ */
+export async function startBuild(
+  input: StartInput,
+  io: BuildIo = apiBuildIo,
+): Promise<{ file: string; stage: BuildStage }> {
+  const { markdown, source, pdf } = input;
+  const problems = sourceProblems(source, await io.list());
+  if (problems.length) throw new Error(problems.join(' '));
+
+  const refs = await io.refs();
+  const edition = editionOf(source);
+  const converted = convertBook({
+    markdown,
+    refs,
+    source: source.json,
+    edition,
+    sections: {},
+    ...(pdf ? { pdfText: pdf.pdfText, bookmarks: pdf.bookmarks, pageWords: pdf.pageWords } : {}),
+  });
+  // The converter doesn't say where its stat blocks are: find them in the
+  // outline's own lines, which the outline's section ranges index.
+  const lines = outlineText(markdown).split('\n');
+  const creatureLines = new StatblockReader(new Tagger({ refs, edition, localSource: source.json }))
+    .findStatblocks(lines)
+    .map(([name]) => name);
+  const outline = outlineOf(markdown, { creatureLines, spellLines: [] }, source.full);
+
+  await io.saveSource(source.file, {
+    markdown,
+    ...(pdf ? { pdf: { pdfText: pdf.pdfText, pageWords: pdf.pageWords, bookmarks: pdf.bookmarks } } : {}),
+    converted: { monster: converted.monster as unknown as Obj[], spell: [] },
+  });
+
+  const build: BuildState = {
+    stage: 'sort',
+    source,
+    inputHash: textHash(markdown),
+    ...(pdf ? { pdf: { name: pdf.name, hash: pdf.hash } } : {}),
+    types: {},
+    calls: {},
+    failed: [],
+    found: outline.filter((s) => s.found === 'creature').map((s) => s.id),
+  };
+  const state: IntakeState = {
+    ...emptyIntakeState(),
+    ...(input.callTokens ? { callTokens: input.callTokens } : {}),
+    build,
+  };
+  const callTokens = input.callTokens ?? DEFAULT_CALL_TOKENS;
+
+  if (outline.length <= 1) {
+    // One section needs no sort: its type is what the converter found, else book text.
+    build.types = Object.fromEntries(outline.map((s) => [s.id, s.found === 'creature' ? 'creature' : 'book'] as const));
+    await enterConvert(source.file, io, state, outline, callTokens);
+    return { file: source.file, stage: 'convert' };
+  }
+
+  const calls = sortCalls(outline, callTokens, source, { now: nowIso() });
+  for (const c of calls) build.calls[c.meta.id] = callState(c, 1);
+  await io.savePlan(source.file, calls.map((c) => ({ meta: c.meta, prompt: c.prompt })), state);
+  return { file: source.file, stage: 'sort' };
+}
+
+// ---- entering the convert stage -------------------------------------------------
+
+/** The one contiguous run of spell sections, or null when there are none or several runs. */
+function spellRun(outline: OutlineSection[], types: Record<string, SectionType>): OutlineSection[] | null {
+  const runs: OutlineSection[][] = [];
+  let prev = -2;
+  outline.forEach((s, i) => {
+    if (types[s.id] !== 'spell') return;
+    if (i === prev + 1) runs[runs.length - 1].push(s);
+    else runs.push([s]);
+    prev = i;
+  });
+  return runs.length === 1 ? runs[0] : null;
+}
+
+const normName = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * The sorted run's convert requests: the converter takes the stat blocks it
+ * found and, when the sort named exactly one run of spells, that run;
+ * everything else sorted (but `skip`) becomes requests. Saved with the state
+ * in one write, so a stop before it re-enters here.
+ */
+async function enterConvert(
+  file: string,
+  io: BuildIo,
+  state: IntakeState,
+  outline: OutlineSection[],
+  callTokens: number,
+): Promise<string> {
+  const build = state.build!;
+  const { source, types } = build;
+  const src = await io.loadSource(file);
+
+  const handled = new Set(build.found?.filter((id) => types[id] === 'creature'));
+  let converted = src.converted ?? { monster: [], spell: [] };
+
+  const run = spellRun(outline, types);
+  if (run) {
+    try {
+      const refs = await io.refs();
+      const after = outline[outline.indexOf(run[run.length - 1]) + 1];
+      const spells = convertBook({
+        markdown: src.markdown,
+        refs,
+        source: source.json,
+        edition: editionOf(source),
+        creatures: false,
+        sections: { spells: { start: run[0].heading, end: after?.heading ?? null } },
+        ...(src.pdf ? { pdfText: src.pdf.pdfText, bookmarks: src.pdf.bookmarks, pageWords: src.pdf.pageWords } : {}),
+      }).spell as unknown as Obj[];
+      // A section the converter made no spell of stays a request.
+      const made = new Set(spells.map((s) => normName(String(s.name))));
+      for (const s of run) if (made.has(normName(s.heading))) handled.add(s.id);
+      converted = { ...converted, spell: spells };
+      await io.saveSource(file, { ...src, converted });
+    } catch {
+      // The converter can't find the run's headings: the spells go to requests.
+    }
+  }
+
+  const todo = Object.fromEntries(Object.entries(types).filter(([id]) => !handled.has(id)));
+  const guides = await readGuides(new Set(Object.values(todo)), io);
+  const calls = convertCalls({
+    sections: outline,
+    types: todo,
+    markdown: outlineText(src.markdown).split('\n'),
+    pdfPages: pdfPagesOf(src.pdf),
+    source,
+    guides,
+    callTokens,
+    now: nowIso(),
+  });
+
+  const next: BuildState = {
+    ...build,
+    stage: 'convert',
+    handled: [...handled],
+    calls: { ...build.calls, ...Object.fromEntries(calls.map((c) => [c.meta.id, callState(c, 1)])) },
+  };
+  await io.savePlan(file, calls.map((c) => ({ meta: c.meta, prompt: c.prompt })), { ...state, build: next });
+  return `convert: ${calls.length} request${calls.length === 1 ? '' : 's'}${handled.size ? `, ${handled.size} section${handled.size === 1 ? '' : 's'} by the converter` : ''}`;
+}
+
+// ---- checking replies -----------------------------------------------------------
+
+const failureNote = (failures: BuildFailure[]): string =>
+  failures.map((f) => (f.name ? `${f.name}: ${f.reason}` : f.reason)).join(' | ').slice(0, 800);
+
+/** A failure of an asked-again request that only says a record is already kept. */
+const alreadyConverted = (f: BuildFailure): boolean => f.reason.startsWith('already converted');
+
+/**
+ * Check the replies of build requests that came back and aren't checked yet.
+ * A sort reply's types are kept; a convert reply's records are kept per
+ * request (`results/<id>.json`). A section that failed is asked again once,
+ * alone, with the reason; if it fails again it goes to `build.failed`. Then
+ * the run moves on as far as it can.
+ */
+export async function checkBuildReplies(
+  file: string,
+  io: BuildIo = apiBuildIo,
+): Promise<{ checked: number; failed: number }> {
+  const files = await io.files(file);
+  let build = files.state.build;
+  if (!build) throw new Error(`${file} has no build in progress.`);
+  const replied = new Set(files.replied);
+  const todo = Object.values(build.calls)
+    .filter((c) => c.status === 'sent' && replied.has(c.id))
+    .sort((a, b) => a.sections[0].localeCompare(b.sections[0]) || a.attempts - b.attempts);
+  const out = { checked: 0, failed: 0 };
+  if (!todo.length) return out;
+
+  const src = await io.loadSource(file);
+  const outline = outlineFor(src.markdown, build);
+  const byId = new Map(outline.map((s) => [s.id, s]));
+  const texts = sectionTexts(outline, outlineText(src.markdown).split('\n'));
+  const callTokens = callTokensOf(files);
+  const replies = await io.replies(file, todo.map((c) => c.id));
+  const validate = (await io.validator?.().catch(() => null)) ?? undefined;
+  const kept = await io.buildResults(file, Object.keys(build.calls));
+
+  // Names already converted: the converter's, and every request checked so far.
+  const taken = new Set<string>();
+  for (const [prop, list] of convertedLists(src.converted)) for (const r of list) taken.add(recordKey(prop, r));
+  for (const c of Object.values(build.calls))
+    if (c.status !== 'sent')
+      for (const [prop, list] of Object.entries(kept[c.id]?.records ?? {})) for (const r of list) taken.add(recordKey(prop, r));
+
+  for (const call of todo) {
+    const text = replies[call.id];
+    if (text == null) continue;
+    const now = nowIso();
+    out.checked++;
+    const types: Record<string, SectionType> = { ...build.types };
+    const failed: BuildFailure[] = [];
+    let again: { meta: IntakeCallMeta; prompt: string; sections: string[]; type?: SectionType }[] = [];
+
+    if (call.kind === 'build-sort') {
+      const sections = call.sections.map((id) => byId.get(id)).filter((s): s is OutlineSection => !!s);
+      const got = checkSortReply(text, sections);
+      Object.assign(types, got.types);
+      for (const s of sections)
+        if (!(s.id in got.types)) {
+          const own = got.errors.filter((e) => e.startsWith(`${s.id} `));
+          failed.push({ section: s.id, name: s.heading, reason: (own.length ? own : got.errors).join('; ') });
+        }
+      if (failed.length && call.attempts < 2) {
+        const left = failed.map((f) => byId.get(f.section)!);
+        again = sortCalls(left, callTokens, build.source, { now, force: true }).map((c) => {
+          const id = callId(
+            SORT_KIND,
+            c.sections.map((sid) => ({ id: sid, hash: textHash(`${byId.get(sid)!.heading}${byId.get(sid)!.lead}`) })),
+            `${SORT_TEMPLATE}#${call.attempts + 1}`,
+          );
+          const problems = failed.filter((f) => c.sections.includes(f.section)).map((f) => `${f.section}: ${f.reason}`);
+          return {
+            meta: { ...c.meta, id, label: `${c.meta.label} again` },
+            prompt: c.prompt.replace('\nOUTLINE\n', `\nTHE LAST ANSWER'S PROBLEMS (fix these)\n${problems.join('\n')}\n\nOUTLINE\n`),
+            sections: c.sections,
+          };
+        });
+      }
+    } else {
+      const type = call.type ?? 'book';
+      const got = checkConvertReply(
+        text,
+        { sections: call.sections, type, text: Object.fromEntries(call.sections.map((id) => [id, texts[id] ?? ''])) },
+        { ...(validate ? { validate } : {}), taken, source: build.source },
+      );
+      // An asked-again request repeats what was kept the first time; that is no failure.
+      failed.push(...(call.attempts > 1 ? got.failed.filter((f) => !alreadyConverted(f)) : got.failed));
+      for (const [prop, list] of Object.entries(got.records)) for (const r of list) taken.add(recordKey(prop, r));
+      await io.saveBuildResult(file, call.id, { records: got.records, failed });
+
+      if (failed.length && call.attempts < 2) {
+        const left = [...new Set(failed.map((f) => f.section))];
+        const redo = Object.fromEntries(left.map((id) => [id, failureNote(failed.filter((f) => f.section === id))]));
+        const guides = await readGuides([type], io);
+        again = convertCalls({
+          sections: outline,
+          types: Object.fromEntries(left.map((id) => [id, type])),
+          markdown: outlineText(src.markdown).split('\n'),
+          pdfPages: pdfPagesOf(src.pdf),
+          source: build.source,
+          guides,
+          callTokens,
+          redo,
+          now,
+        });
+      }
+    }
+
+    out.failed += failed.length;
+    const final = failed.length > 0 && call.attempts >= 2;
+    build = {
+      ...build,
+      types,
+      failed: final ? [...build.failed, ...failed] : build.failed,
+      calls: {
+        ...build.calls,
+        [call.id]: {
+          ...call,
+          status: final ? 'invalid' : 'checked',
+          ...(failed.length ? { reason: failureNote(failed) } : {}),
+        },
+        ...Object.fromEntries(
+          again.map((c) => [c.meta.id, callState(c, call.attempts + 1, failureNote(failed.filter((f) => c.sections.includes(f.section))))]),
+        ),
+      },
+    };
+    await saveBuild(file, io, build, again.map((c) => ({ meta: c.meta, prompt: c.prompt })));
+  }
+
+  await advanceBuild(file, io);
+  return out;
+}
+
+// ---- advancing ------------------------------------------------------------------
+
+/** The brew file's text: the converter's records first, then each checked request's, in document order. */
+function landedBrew(
+  build: BuildState,
+  src: BuildSourceFiles,
+  results: Record<string, BuildResult>,
+  texts: Record<string, string>,
+  at: Date,
+): { text: string; failed: BuildFailure[]; records: number } {
+  const { source } = build;
+  const lists: Record<string, Obj[]> = {};
+  const seen = new Set<string>();
+  const failed: BuildFailure[] = [];
+  let records = 0;
+  const add = (prop: string, rec: Obj): void => {
+    (lists[prop] ??= []).push(rec);
+    seen.add(recordKey(prop, rec));
+    records++;
+  };
+
+  // The converter's own records go in as made.
+  for (const [prop, list] of convertedLists(src.converted)) for (const rec of list) add(prop, rec);
+
+  const calls = Object.values(build.calls)
+    .filter((c) => c.kind === CONVERT_KIND && results[c.id])
+    .sort((a, b) => a.sections[0].localeCompare(b.sections[0]) || a.attempts - b.attempts);
+  for (const call of calls)
+    for (const [prop, list] of Object.entries(results[call.id].records))
+      for (const rec of list) {
+        if (!seen.has(recordKey(prop, rec))) add(prop, rec);
+        else {
+          const name = typeof rec.name === 'string' ? rec.name : undefined;
+          failed.push({ section: sectionOfName(call.sections, texts, name), ...(name ? { name } : {}), reason: 'duplicate of an earlier record' });
+        }
+      }
+
+  const secs = Math.floor(at.getTime() / 1000);
+  const brew = {
+    _meta: {
+      sources: [
+        { json: source.json, abbreviation: source.abbreviation, full: source.full, authors: [source.author], version: '1.0.0' },
+      ],
+      dateAdded: secs,
+      dateLastModified: secs,
+      edition: editionOf(source),
+    },
+    ...lists,
+  };
+  return { text: `${JSON.stringify(brew, null, '\t')}\n`, failed, records };
+}
+
+/** Write the new brew from what was converted; a copy a stopped run already wrote is taken as written. */
+async function land(file: string, io: BuildIo, build: BuildState): Promise<string> {
+  const src = await io.loadSource(file);
+  const results = await io.buildResults(file, Object.keys(build.calls));
+  const outline = outlineFor(src.markdown, build);
+  const texts = sectionTexts(outline, outlineText(src.markdown).split('\n'));
+  const at = new Date();
+  const brew = landedBrew(build, src, results, texts, at);
+  try {
+    await io.create(build.source.file, brew.text);
+  } catch (e) {
+    const have = await io.readText?.(build.source.file).catch(() => null);
+    if (have !== brew.text) throw e;
+  }
+  await saveBuild(file, io, { ...build, failed: [...build.failed, ...brew.failed], landedAt: at.toISOString() });
+  const n = build.failed.length + brew.failed.length;
+  return `land: ${brew.records} record${brew.records === 1 ? '' : 's'}${n ? `, ${n} failed` : ''}`;
+}
+
+/**
+ * Accept what the Foundry pass proposed (a new source: land everything, edit
+ * after), write its 5etools half into the brew, then save the Foundry
+ * version. Returns whether the run is finished.
+ */
+async function finishSave(file: string, io: BuildIo, did: string[]): Promise<boolean> {
+  const files = await io.files(file);
+  const staged = stagedFor(buildReview(files), 'accept', { all: true });
+  const count = Object.keys(staged).length;
+  if (count) {
+    await applyIntakeStaged(file, staged, io);
+    did.push(`save: accepted ${count} proposal${count === 1 ? '' : 's'}`);
+  }
+  const preview = await previewApplyToFile(file, { io });
+  if (preview.plan.changed || preview.plan.marked) {
+    const written = await applyToFile(file, preview, io);
+    did.push(`save: wrote ${written.written} change${written.written === 1 ? '' : 's'} into the file`);
+  }
+  // TODO(Task 9): the snapshot is `io.saveSnapshot`, wired in apiBuildIo there.
+  // Until it exists the run waits here rather than claim a saved Foundry version.
+  if (!io.saveSnapshot) return false;
+  await io.saveSnapshot(file);
+  await saveBuild(file, io, { ...(await io.state(file)).build!, savedAt: nowIso() });
+  did.push('save: saved the Foundry version');
+  return true;
+}
+
+/**
+ * Move the run along: each stage's entry work runs once, in order, until a
+ * stage waits on replies. Safe to call again at any point: a stage done does
+ * nothing the second time.
+ */
+export async function advanceBuild(
+  file: string,
+  io: BuildIo = apiBuildIo,
+): Promise<{ stage: BuildStage; did: string[] }> {
+  const did: string[] = [];
+  for (let guard = 0; guard < 12; guard++) {
+    const files = await io.files(file);
+    const build = files.state.build;
+    if (!build) throw new Error(`${file} has no build in progress.`);
+    const facts = { intakeWaiting: 0, intakeUnchecked: 0 };
+    if (build.stage === 'foundry') {
+      const review = buildReview(files);
+      facts.intakeWaiting = review.waiting.length;
+      facts.intakeUnchecked = review.unchecked.length;
+    }
+    const next = nextStage(build, facts);
+
+    if (next !== build.stage) {
+      if (next === 'convert') {
+        const src = await io.loadSource(file);
+        did.push(await enterConvert(file, io, files.state, outlineFor(src.markdown, build), callTokensOf(files)));
+        continue;
+      }
+      if (next === 'foundry') {
+        const plan = await planIntakeRun(build.source.file, { io });
+        did.push(`foundry: ${plan.calls} request${plan.calls === 1 ? '' : 's'} planned`);
+      }
+      await saveBuild(file, io, { ...(await io.state(file)).build!, stage: next });
+      continue;
+    }
+    if (build.stage === 'land' && !build.landedAt) {
+      did.push(await land(file, io, build));
+      continue;
+    }
+    if (build.stage === 'save' && !build.savedAt && (await finishSave(file, io, did))) continue;
+    return { stage: build.stage, did };
+  }
+  throw new Error(`The build of ${file} did not settle.`);
+}
