@@ -19,6 +19,7 @@ import {
   getBuildSource,
   getGuide,
   getPreviewSiteFiles,
+  getSettings,
   listBuilds,
   listHomebrewFiles,
   saveBuildResult,
@@ -145,6 +146,8 @@ export interface BuildIo extends IntakeIo {
   listBuilds?(): Promise<BuildListing[]>;
   /** Move a folder an earlier brew of this name left behind out of the way; returns where, or null when there was none. */
   setAside?(file: string): Promise<string | null>;
+  /** Who the brew credits as its converters (Settings); none when absent or empty. */
+  convertedBy?(): Promise<string[]>;
 }
 
 // ---- the PDF as a file ---------------------------------------------------------
@@ -199,6 +202,7 @@ export const apiBuildIo: BuildIo = {
   backupText: (file, text) => saveChangeBackup(file, text),
   setAside: (file) => setAsideIntake(file),
   listBuilds: () => listBuilds(),
+  convertedBy: async () => (await getSettings()).app.convertedBy ?? [],
   refs: () => refNamesFromSite(async (p) => (await getPreviewSiteFiles([p]))[p] ?? null),
   siteBases: async () => {
     const files = await getPreviewSiteFiles(['items-base.json', 'items.json', 'bestiary/bestiary-mm.json', 'bestiary/bestiary-xmm.json']);
@@ -890,6 +894,7 @@ function landedBrew(
   outline: OutlineSection[],
   texts: Record<string, string>,
   at: Date,
+  convertedBy: string[] = [],
 ): { text: string; failed: BuildFailure[]; records: number } {
   const { source } = build;
   const lists: Record<string, Obj[]> = {};
@@ -952,7 +957,14 @@ function landedBrew(
   const brew = {
     _meta: {
       sources: [
-        { json: source.json, abbreviation: source.abbreviation, full: source.full, authors: [source.author], version: '1.0.0' },
+        {
+          json: source.json,
+          abbreviation: source.abbreviation,
+          full: source.full,
+          authors: [source.author],
+          ...(convertedBy.length ? { convertedBy } : {}),
+          version: '1.0.0',
+        },
       ],
       dateAdded: secs,
       dateLastModified: secs,
@@ -989,7 +1001,8 @@ async function land(file: string, io: BuildIo, start: BuildState): Promise<strin
     await saveBuild(file, io, build);
   }
   const at = new Date(build.landingAt!);
-  const brew = landedBrew(build, src, results, outline, texts, at);
+  const convertedBy = (await io.convertedBy?.().catch(() => [])) ?? [];
+  const brew = landedBrew(build, src, results, outline, texts, at, convertedBy);
   try {
     await io.create(build.source.file, brew.text);
   } catch (e) {

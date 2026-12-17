@@ -41,7 +41,7 @@ describe('checkBookConfig', () => {
         full: 'The Sunken Abbey',
         edition: 'classic',
         version: '1.0.0',
-        convertedBy: ['homebrew toolkit'],
+        convertedBy: [],
       },
       inputs: {
         outline: 'outline.json',
@@ -55,7 +55,7 @@ describe('checkBookConfig', () => {
       sections: { frontMatter: true },
       modifications: { namedNpcs: true },
       foundry: {
-        label: 'The Sunken Abbey (XYZ)',
+        label: 'The Sunken Abbey',
         slug: 'sunken-abbey-xyz',
         creaturePacks: ['dnd5e.monsters'],
       },

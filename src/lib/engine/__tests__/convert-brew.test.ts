@@ -62,7 +62,6 @@ describe('assembleBrew', () => {
           full: 'The Old Mill',
           version: '1.0.0',
           authors: ['Grist Press'],
-          convertedBy: ['homebrew toolkit'],
         },
       ],
       dateAdded: clock.now,

@@ -200,6 +200,10 @@ export function settingsFromFields(
     // whatever is stored rather than resetting to defaults on every save.
     shopBookSource: current.shopBookSource,
     shopBookName: current.shopBookName,
+    convertedBy: field('convertedBy')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
   };
   return { cfg, app, sourceRepos: reposFromFields(fields) };
 }

@@ -204,6 +204,12 @@ export interface AppSettings {
   shopBookSource: string;
   /** Title of the exported shop book, shown in the site nav. */
   shopBookName: string;
+  /**
+   * Who a book converted with Build New Source credits as its converters
+   * (`_meta.sources[].convertedBy`). Empty: no one, the file names only its
+   * authors.
+   */
+  convertedBy: string[];
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -217,6 +223,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   homebrewDeployFolders: [],
   shopBookSource: 'HBMShops',
   shopBookName: 'Shops',
+  convertedBy: [],
 };
 
 /** Split a comma- or newline-separated URL list into trimmed, non-empty entries. */
@@ -324,6 +331,7 @@ export function loadAppSettings(
     shopBookSource:
       env.HBM_SHOP_BOOK_SOURCE ?? DEFAULT_APP_SETTINGS.shopBookSource,
     shopBookName: env.HBM_SHOP_BOOK_NAME ?? DEFAULT_APP_SETTINGS.shopBookName,
+    convertedBy: DEFAULT_APP_SETTINGS.convertedBy,
   };
 }
 
@@ -384,6 +392,7 @@ export function resolveStoredAppSettings(
       base.homebrewDeployFolders,
     shopBookSource: stored.shopBookSource ?? base.shopBookSource,
     shopBookName: stored.shopBookName ?? base.shopBookName,
+    convertedBy: stored.convertedBy ?? base.convertedBy,
   };
 }
 

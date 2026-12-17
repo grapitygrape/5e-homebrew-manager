@@ -45,7 +45,7 @@ export const BOOK_CONFIG_FIELDS: readonly ConfigField[] = [
   ['book.level', null, 'Adventure level range {"start": 1, "end": 13} (adventures only).'],
   ['book.edition', 'classic', '"classic" (2014 rules) or "one" (2024 rules).'],
   ['book.version', '1.0.0', 'Brew version.'],
-  ['book.convertedBy', ['homebrew toolkit'], 'Converter credit.'],
+  ['book.convertedBy', [], 'Converter credit; empty names no one.'],
   ['inputs.pdf', REQUIRED, 'The book PDF.'],
   ['inputs.markdown', REQUIRED, 'The markdown export (the raw one, before any hand edits).'],
   ['inputs.meta', null, "marker's <Book>_meta.json; gives page numbers when the markdown has no page markers."],
@@ -80,7 +80,7 @@ export const BOOK_CONFIG_FIELDS: readonly ConfigField[] = [
   ['checks.validate', true, 'Schema-validate the brew.'],
   ['checks.site', null, 'The site checkout ("../5e"): runs its tag tests on the brew.'],
   ['foundry.enabled', false, 'Write the Foundry files.'],
-  ['foundry.label', null, 'Compendium label prefix in Foundry; default: "<title> (XYZ)".'],
+  ['foundry.label', null, 'Compendium label prefix in Foundry; default: the title.'],
   ['foundry.slug', null, 'File name stem for the Foundry files; default: from the source id.'],
   ['foundry.moduleDir', null, 'Foundry module folder to copy the files into.'],
   ['foundry.creaturePacks', ['dnd5e.monsters'], "Packs that creature links fall back to after the book's own."],
@@ -446,8 +446,7 @@ export function checkBookConfig(raw: unknown): ConfigCheck {
       ) as string;
       setKey(config, 'output.file', `${who}; ${title}.json`);
     }
-    if (!val('foundry.label'))
-      setKey(config, 'foundry.label', `${title} (XYZ)`);
+    if (!val('foundry.label')) setKey(config, 'foundry.label', title);
   }
   const pdf = val('inputs.pdf');
   if (typeof pdf === 'string' && pdf && !val('inputs.pdfText'))

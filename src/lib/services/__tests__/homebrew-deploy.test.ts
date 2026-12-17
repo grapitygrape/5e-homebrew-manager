@@ -31,6 +31,7 @@ const app = (over: Partial<AppSettings> = {}): AppSettings => ({
   homebrewDeployFolders: [],
   shopBookSource: 'HBMShops',
   shopBookName: 'Shops',
+  convertedBy: [],
   ...over,
 });
 

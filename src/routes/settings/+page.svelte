@@ -328,6 +328,28 @@
     </Panel>
 
     <Panel>
+      <div class="settings-card-head"><h2>Converting books</h2></div>
+
+      <div class="src-row">
+        <label for="convertedBy">Converted by</label>
+        <div class="field">
+          <TextInput
+            id="convertedBy"
+            name="convertedBy"
+            value={data.app.convertedBy.join(', ')}
+            placeholder="Your name"
+            autocomplete="off"
+          />
+        </div>
+        <p class="hint">
+          Names a book made with Build New Source credits as its converters,
+          separated by commas. Leave it empty to credit only the book's
+          authors.
+        </p>
+      </div>
+    </Panel>
+
+    <Panel>
       <div class="settings-card-head" id="foundry-installs">
         <h2>Foundry installs</h2>
       </div>

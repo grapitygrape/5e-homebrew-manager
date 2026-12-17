@@ -301,7 +301,7 @@ describe('draftBookConfig', () => {
     expect(config.checks).toEqual({ validate: true, site: null });
     expect(config.foundry).toEqual({
       enabled: true,
-      label: 'Tome of Tides (XYZ)',
+      label: 'Tome of Tides',
       moduleDir: null,
     });
   });

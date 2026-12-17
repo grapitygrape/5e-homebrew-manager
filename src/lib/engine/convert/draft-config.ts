@@ -60,7 +60,7 @@ export interface DraftInput {
   dataFound?: boolean;
   /** The site checkout for its schema and tag tests, when found; null when not. */
   site?: string | null;
-  /** Appended to the title for the Foundry module's label. Default " (XYZ)". */
+  /** Appended to the title for the Foundry module's label, e.g. " (2nd printing)". Default none. */
   labelSuffix?: string;
 }
 
@@ -765,7 +765,7 @@ export function draftBookConfig(input: DraftInput): DraftResult {
   const site = input.site ?? null;
   if (site == null)
     note('checks.site', 'the site checkout ("../5e") for its tag tests');
-  const labelSuffix = input.labelSuffix ?? ' (XYZ)';
+  const labelSuffix = input.labelSuffix ?? '';
   note('foundry.label', "the Foundry module's name");
   note(
     'foundry.moduleDir',

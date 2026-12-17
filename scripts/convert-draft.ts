@@ -38,12 +38,13 @@ const outlinePath = opt('--outline');
 const pdfMetaPath = opt('--pdfmeta');
 const pdfPath = opt('--pdf');
 const dataOpt = opt('--data');
+const labelSuffix = opt('--label-suffix');
 const outPath = opt('--out');
 const againstPath = opt('--against');
 const [mdArg] = args;
 if (!mdArg || !pdfTextPath || !outlinePath) {
   console.error(
-    'usage: convert-draft.ts <book.md> --pdftext <text.txt> --outline <outline.json> [--pdfmeta meta.json] [--pdf book.pdf] [--data dir] [--out book.json] [--against book.json]',
+    'usage: convert-draft.ts <book.md> --pdftext <text.txt> --outline <outline.json> [--pdfmeta meta.json] [--pdf book.pdf] [--data dir] [--label-suffix " (mine)"] [--out book.json] [--against book.json]',
   );
   process.exit(2);
 }
@@ -79,6 +80,7 @@ const { config, notes } = draftBookConfig({
     ? (JSON.parse(readFileSync(pdfMetaPath, 'utf8')) as PdfInfo)
     : undefined,
   fileName,
+  ...(labelSuffix != null ? { labelSuffix } : {}),
   paths: {
     pdf: pdfPath ? rel(pdfPath) : null,
     markdown: rel(md),

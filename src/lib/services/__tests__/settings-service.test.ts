@@ -206,6 +206,14 @@ describe('settings repos and deploy lists', () => {
     expect(off.app.siteLocalOnly).toBe(false);
   });
 
+  it('reads the converter credit as a list of names', () => {
+    const { app } = settingsFromFields(
+      { convertedBy: ' Ana Reyes, , Bo ' },
+      DEFAULT_APP_SETTINGS,
+    );
+    expect(app.convertedBy).toEqual(['Ana Reyes', 'Bo']);
+  });
+
   it('keeps the saved Foundry installs when Foundry is turned off', () => {
     const saved = [{ urls: ['http://localhost:30000'], dataPath: 'C:/fvtt' }];
     const current = { ...DEFAULT_APP_SETTINGS, foundryInstalls: saved };

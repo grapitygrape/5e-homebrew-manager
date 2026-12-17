@@ -557,6 +557,25 @@ describe('build run, through fake files', () => {
     expect(disk.state.build?.landedAt).toBeTruthy();
   });
 
+  it('credits the converters Settings names', async () => {
+    const { disk, io } = fakeIo();
+    io.convertedBy = async () => ['Ana Reyes'];
+    await startBuild({ markdown: ITEMS, source: SOURCE }, io);
+    const base = { kind: 'build-convert', type: 'item', status: 'checked', attempts: 1 } as const;
+    disk.state.build = {
+      ...disk.state.build!,
+      stage: 'convert',
+      types: { s000: 'book', s001: 'item', s002: 'item' },
+      calls: { 'build-convert-a': { ...base, id: 'build-convert-a', sections: ['s001'] } },
+    };
+    disk.results['build-convert-a'] = { records: { item: [{ name: 'Ember Rod', source: 'TestBook' }] }, failed: [] };
+
+    await advanceBuild(SOURCE.file, io);
+
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { _meta: { sources: Obj[] } };
+    expect(brew._meta.sources[0].convertedBy).toEqual(['Ana Reyes']);
+  });
+
   it('a name another request already converted is kept once, and not listed as a failure', async () => {
     const { disk, io } = fakeIo();
     // A call size of 1 token: every section is its own request.
@@ -595,6 +614,7 @@ describe('build run, through fake files', () => {
     const brew = JSON.parse(disk.created[SOURCE.file]) as { _meta: { sources: Obj[] }; item: Obj[] };
     expect(brew.item.map((i) => i.name)).toEqual(['Ember Rod']);
     expect(brew._meta.sources).toEqual([expect.objectContaining({ json: 'TestBook', full: 'Test Book' })]);
+    expect(brew._meta.sources[0]).not.toHaveProperty('convertedBy');
     expect(disk.state.build?.failed).toEqual([
       { section: 's000', name: 'Broken', reason: expect.stringContaining('name: not allowed') },
     ]);

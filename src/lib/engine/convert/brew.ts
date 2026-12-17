@@ -15,8 +15,6 @@ import type { BookSection, ContentsEntry } from './chapters.ts';
 export const BREW_SCHEMA =
   'https://raw.githubusercontent.com/TheGiddyLimit/5etools-utils/master/schema/brew-fast/homebrew.json';
 
-/** The toolkit's default converter credit (bookconfig.py `book.convertedBy`). */
-export const DEFAULT_CONVERTED_BY = ['homebrew toolkit'];
 
 /** The book config's `book` settings the file is built from (bookconfig.py's names and defaults). */
 export interface BrewBookInfo {
@@ -98,8 +96,9 @@ export function assembleBrew(
     full: info.full || info.title,
     version: info.version ?? '1.0.0',
     authors,
-    convertedBy: info.convertedBy ?? DEFAULT_CONVERTED_BY,
   };
+  // No default: a file credits only who the config names.
+  if (info.convertedBy?.length) src.convertedBy = info.convertedBy;
   if (info.url) src.url = info.url;
   if (info.color) src.color = info.color;
   const brew: Record<string, unknown> = {
