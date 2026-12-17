@@ -107,9 +107,7 @@ describe('convertBook: records the export got wrong around', () => {
       '',
       '*Level 3 Abjuration (Cleric, Wizard)*',
       '',
-      '**Casting Time:** 1 hour',
-      '',
-      '**Range:** Touch',
+      '**Casting Time:** 1 hour **Range**: Touch',
       '',
       '**Components:** V, S',
       '',
@@ -127,12 +125,14 @@ describe('convertBook: records the export got wrong around', () => {
     expect(r.report.needs.filter((n) => /not read/.test(n))).toEqual([]);
   });
 
-  it("reads a 2024 spell's level line, with its classes", () => {
+  it("reads a 2024 spell's level line, with its classes, and fields run together, one with its colon after the bold", () => {
     expect(r.spell).toEqual([
       expect.objectContaining({
         name: 'Purge Contamination',
         level: 3,
         school: 'A',
+        time: [{ number: 1, unit: 'hour' }],
+        range: { type: 'point', distance: { type: 'touch' } },
         classes: {
           fromClassList: [
             { name: 'Cleric', source: 'PHB' },

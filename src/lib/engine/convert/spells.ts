@@ -120,6 +120,12 @@ const CONDITIONS = [
   'unconscious',
 ];
 
+/** A spell's labelled field; the colon inside the bold or after it ("**Range**: 120 feet"). */
+const FIELD_LINE =
+  /^\*\*(Casting Time|Range|Components|Duration)(?::\*\*|\*\*\s*:)\s*(.*)$/;
+const FIELD_START =
+  /^\*\*(?:Casting Time|Range|Components|Duration)(?::\*\*|\*\*\s*:)/;
+
 /** A site spell (the fields this converter writes). */
 export interface SpellJson {
   name: string;
@@ -374,6 +380,14 @@ export function parseSpells(
         lines[lines.length - 1] = `${last} ${s}`;
       else lines.push(s);
     });
+    // Fields run together on one line ("... damage **Range:** Self") are split.
+    for (let k = lines.length - 1; k >= 0; k--) {
+      const parts = lines[k].split(
+        /\s+(?=\*\*(?:Casting Time|Range|Components|Duration)(?::\*\*|\*\*\s*:))/,
+      );
+      if (parts.length > 1 && FIELD_START.test(parts[0]))
+        lines.splice(k, 1, ...parts);
+    }
 
     const fields: Record<string, string> = {};
     const body: string[] = [];
@@ -381,8 +395,7 @@ export function parseSpells(
     let classes: string[] = m.classes;
     const extra: unknown[] = [];
     for (const s of lines) {
-      const fm =
-        /^\*\*(Casting Time|Range|Components|Duration):\*\*\s*(.*)$/.exec(s);
+      const fm = FIELD_LINE.exec(s);
       if (fm) {
         fields[fm[1]] = fm[2].trim();
         continue;

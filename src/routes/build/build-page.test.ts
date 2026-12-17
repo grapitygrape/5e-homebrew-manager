@@ -13,7 +13,7 @@ import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeFiles, 
 import { outlineOf, type BuildCallState, type BuildListing, type BuildSource, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
 import { ChangeStalledError, type BuildIo, type ChangeOutcome } from '#lib/build-run.ts';
 import { BuildPage } from '#lib/state/build-page.svelte.ts';
-import { NAV, visibleNav } from '#lib/nav.ts';
+import { NAV } from '#lib/nav.ts';
 import { actionTag, actionTags, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 import BuildView from './BuildView.svelte';
 
@@ -115,11 +115,9 @@ const sent = (id: string, kind: BuildCallState['kind'], sections: string[]): Bui
 });
 
 describe('nav', () => {
-  it('hides the page outside dev', () => {
-    expect(visibleNav(NAV, false).some((i) => i.href === '/build')).toBe(false);
-    const dev = visibleNav(NAV, true).map((i) => i.href);
-    expect(dev).toContain('/build');
-    expect(dev.indexOf('/build')).toBe(dev.indexOf('/parser') + 1);
+  it('lists the page after the file builder', () => {
+    const hrefs = NAV.map((i) => i.href);
+    expect(hrefs.indexOf('/build')).toBe(hrefs.indexOf('/parser') + 1);
   });
 });
 

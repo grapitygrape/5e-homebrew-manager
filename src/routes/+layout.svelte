@@ -47,15 +47,15 @@
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { startAppUpdates } from '#lib/state/app-update.svelte.ts';
   import { startIntakeAgent } from '#lib/intake-agent.ts';
-  import { NAV, visibleNav } from '#lib/nav.ts';
+  import { NAV } from '#lib/nav.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
 
   let { children } = $props();
 
   const STORAGE_KEY = 'hbm-sidebar-collapsed';
 
-  // The entries live in lib/nav.ts; dev-only ones show only in a dev build.
-  const nav = visibleNav(NAV, import.meta.env.DEV);
+  // The entries live in lib/nav.ts.
+  const nav = NAV;
 
   let collapsed = $state(false);
 

@@ -384,6 +384,30 @@ describe('build run, through fake files', () => {
     expect(brew.spell.map((s) => s.name)).toEqual(['Ashen Veil', 'Spark', 'Frost Nail']);
   });
 
+  it('a section grouping spells the converter read whole is not asked', async () => {
+    const { disk, io } = fakeIo();
+    // "## Ash Spells" holds the spells under headings the outline doesn't split at.
+    const grouped = SPELLS.replace(/^## /gm, '##### ').replace('Spells and rules.', 'Spells and rules.\n\n## Ash Spells');
+    await startBuild({ markdown: grouped, source: SOURCE }, io);
+    answer(disk, { typeOf: (h) => (h === 'Ash Spells' ? 'spell' : 'book') });
+    await checkBuildReplies(SOURCE.file, io);
+
+    expect(kinds(disk, 'build-convert')).toEqual([]);
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { spell: Obj[] };
+    expect(brew.spell.map((s) => s.name)).toEqual(['Ashen Veil', 'Spark', 'Frost Nail']);
+  });
+
+  it('a stat block named at the end of a prose line is left to the converter', async () => {
+    const { disk, io } = fakeIo();
+    // The PDF ran the name into the paragraph above: the converter splits it off, the outline's finder doesn't.
+    const glued = HULK.replace('## Mire Hulk\n\n', '## Mire Hulks\n\nThey wallow where the river dies. Mire Hulk\n');
+    await startBuild({ markdown: glued, source: SOURCE }, io);
+    expect(disk.source?.converted?.monster.map((m) => m.name)).toEqual(['Mire Hulk']);
+    answer(disk, { typeOf: (h) => (h === 'Mire Hulks' ? 'creature' : 'book') });
+    await checkBuildReplies(SOURCE.file, io);
+    expect(kinds(disk, 'build-convert')).toEqual([]);
+  });
+
   it('a stat block is left to the converter and shown to the sort', async () => {
     const { disk, io } = fakeIo();
     await startBuild({ markdown: HULK, source: SOURCE }, io);

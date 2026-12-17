@@ -577,13 +577,30 @@ async function enterConvert(
     }
   }
 
-  // A spell, item or background section is done when the converter made a record of its name.
+  // A spell, item or background section is done when the converter made a record of its name, or, for a
+  // section grouping several ("1st-Level Spells"), one named by a heading in it for each record line it holds.
   for (const s of outline) {
-    const props = types[s.id] === 'creature' ? undefined : TYPE_PROPS[types[s.id]];
-    if (props && madeOf(props).has(normName(s.heading))) handled.add(s.id);
+    const type = types[s.id];
+    const props = type === 'creature' ? undefined : TYPE_PROPS[type];
+    if (!props) continue;
+    const made = madeOf(props);
+    if (made.has(normName(s.heading))) {
+      handled.add(s.id);
+      continue;
+    }
+    const kind = type as 'spell' | 'item' | 'background';
+    const inside = lines
+      .slice(s.start + 1, s.end)
+      .filter((l) => /^#+\s/.test(l.trim()))
+      .map((l) => l.trim().replace(/^#+\s*/, '').replace(/\*/g, '').trim())
+      .filter((h) => made.has(normName(h)));
+    const tells = tellTaleLines(lines, s.start, s.end)[kind].length;
+    if (inside.length && inside.length >= tells) handled.add(s.id);
+    else if (inside.length) note(s.id, `Converted already, leave out: ${inside.join(', ')}`);
   }
 
-  const creatureIds = new Set(build.found?.filter((id) => types[id] === 'creature'));
+  // Every section sorted as a creature: the converter reads stat blocks the outline's finder misses (a name at the end of prose).
+  const creatureIds = new Set(Object.keys(types).filter((id) => types[id] === 'creature'));
   const nameLines = creatureIds.size || converted.rejected?.length ? statblockNameLines(lines, (await converterData(io, source)).refs, source) : [];
   if (creatureIds.size) {
     // A creature section is done when a creature was made for each "Hit Points" line in it.
@@ -596,13 +613,25 @@ async function enterConvert(
       const n = normName(line.replace(/<[^>]+>/g, ''));
       return names.find((m) => n.startsWith(m.key))?.name;
     };
+    /** A creature made from a name at the end of the line above a size line ("... aquatic creature. Deep Knight"). */
+    const madeAtEnd = (l: number): string | undefined => {
+      let k = l + 1;
+      while (k < lines.length && !lines[k].trim()) k++;
+      if (!/^\W*(tiny|small|medium|large|huge|gargantuan)\b/i.test(lines[k] ?? '')) return undefined;
+      const n = normName(lines[l].replace(/<[^>]+>/g, ''));
+      return names.find((m) => n.endsWith(m.key))?.name;
+    };
     for (const s of outline) {
       if (!creatureIds.has(s.id)) continue;
-      const made = nameLines
-        .filter((l) => l >= s.start && l < s.end)
-        .map((l) => madeAt(lines[l]))
-        .filter((n): n is string => !!n);
-      if (made.length >= tellTaleLines(lines, s.start, s.end).creature.length) handled.add(s.id);
+      const found = new Set(nameLines.filter((l) => l >= s.start && l < s.end));
+      const made = [
+        ...new Set(
+          Array.from({ length: s.end - s.start }, (_, i) => s.start + i)
+            .map((l) => (found.has(l) ? madeAt(lines[l]) : madeAtEnd(l)))
+            .filter((n): n is string => !!n),
+        ),
+      ];
+      if (made.length && made.length >= tellTaleLines(lines, s.start, s.end).creature.length) handled.add(s.id);
       else if (made.length) note(s.id, `Converted already, leave out: ${made.join(', ')}`);
     }
   }
