@@ -152,6 +152,27 @@ describe('convertBook: spells', () => {
     );
   });
 
+  it("links class lists to the edition's books, the artificer to its own", () => {
+    const classes = (edition: 'classic' | 'one') =>
+      convertBook({
+        markdown: BOOK.replace('sorcerer, warlock', 'artificer, warlock'),
+        refs: REFS,
+        source: 'TestBook',
+        edition,
+        sections: { spells: { start: 'Spells', end: 'Appendix' } },
+      }).spell[0].classes?.fromClassList.map((c) => `${c.name}|${c.source}`);
+    expect(classes('classic')).toEqual([
+      'Artificer|TCE',
+      'Warlock|PHB',
+      'Wizard|PHB',
+    ]);
+    expect(classes('one')).toEqual([
+      'Artificer|EFA',
+      'Warlock|XPHB',
+      'Wizard|XPHB',
+    ]);
+  });
+
   it('reads the importer metadata from the text', () => {
     expect(veil).toMatchObject({
       savingThrow: ['constitution'],

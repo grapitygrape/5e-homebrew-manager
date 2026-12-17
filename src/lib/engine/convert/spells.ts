@@ -14,6 +14,7 @@
  */
 import { isHeading, isQuoteOrAttribution, stripMd } from './lines.ts';
 import { mdTable, tableEntry } from './table.ts';
+import type { Edition } from './refs.ts';
 import type { Tagger } from './tagger.ts';
 
 export const SCHOOLS: Record<string, string> = {
@@ -323,6 +324,8 @@ export function spellTags(sp: SpellJson): void {
 
 export interface ParseSpellsOptions {
   source: string;
+  /** A 2024 book ('one') links its class lists to the 2024 classes. */
+  edition?: Edition;
   /** The printed page of a line. */
   pageOf: (line: number) => number;
   tagger: Tagger;
@@ -332,6 +335,12 @@ export interface ParseSpellsOptions {
   pdfText?: string;
   /** Problems for the report. */
   warn?: string[];
+}
+
+/** The book a class's spell list links to: the artificer has its own. */
+function classSource(cls: string, edition: Edition = 'classic'): string {
+  if (cls === 'artificer') return edition === 'one' ? 'EFA' : 'TCE';
+  return edition === 'one' ? 'XPHB' : 'PHB';
 }
 
 export interface ParsedSpells {
@@ -529,7 +538,7 @@ export function parseSpells(
       sp.classes = {
         fromClassList: cls.map((c) => ({
           name: c[0].toUpperCase() + c.slice(1),
-          source: 'PHB',
+          source: classSource(c, opts.edition),
         })),
       };
     }

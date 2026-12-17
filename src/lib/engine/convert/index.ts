@@ -385,6 +385,7 @@ export function convertBook(input: ConvertInput): ConvertResult {
     const [a, b] = spellRange;
     ({ spells: spell, spans: spellSpans } = parseSpells(L, a, b, {
       source: input.source,
+      edition: input.edition,
       pageOf,
       tagger,
       pdfText: input.pdfText,
