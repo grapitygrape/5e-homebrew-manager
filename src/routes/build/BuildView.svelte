@@ -418,6 +418,18 @@
     </section>
   {/if}
 
+  {#if page.converterNotes.length}
+    <section class="build-section build-failures" aria-labelledby="build-converter-notes-title">
+      <h2 id="build-converter-notes-title">The converter's notes ({page.converterNotes.length})</h2>
+      <p class="build-muted">What the converter couldn't read for sure when the run started. Check these in the file.</p>
+      <ul>
+        {#each page.converterNotes as n, i (i)}
+          <li>{n}</li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
   <!-- ── 4 Done ─────────────────────────────────────────────────────────── -->
   {#if page.stage === 'done'}
     <section class="build-section" aria-labelledby="build-done-title">

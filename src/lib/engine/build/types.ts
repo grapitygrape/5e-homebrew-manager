@@ -67,6 +67,8 @@ export interface BuildState {
   types: Record<string, SectionType>;
   /** Sections holding a stat block the converter found when the run started. */
   found?: string[];
+  /** What the converter says needs a person (its needs, then its warnings), from the start of the run. */
+  converterNotes?: string[];
   /** Sections the converter handles (stat blocks, one spell run): no request for them. */
   handled?: string[];
   calls: Record<string, BuildCallState>;
@@ -103,15 +105,20 @@ export interface PdfStored {
   bookmarks?: Bookmark[];
 }
 
-/** The converter's records, kept in `source/converted.json`. */
+/** The converter's records, kept in `source/converted.json`. Lists other than `monster` and `spell` are unset in a run started before they were kept. */
 export interface BuildConverted {
   monster: Obj[];
   spell: Obj[];
-  /** The book text the converter read, a section per chapter, and its contents (unset in a run started before they were kept). */
+  monsterFluff?: Obj[];
+  item?: Obj[];
+  magicvariant?: Obj[];
+  background?: Obj[];
+  backgroundFluff?: Obj[];
+  /** The book text the converter read, a section per chapter, and its contents. */
   book?: Obj[];
   contents?: Obj[];
-  /** Records the book text embeds that no request may make (spells, items, backgrounds), by brew list: landed when the brew has none of that name. */
-  embedded?: Record<string, Obj[]>;
+  /** The converter's records that failed the schema check, taken out of the lists: set once they were checked. */
+  rejected?: { prop: string; name: string; reason: string }[];
 }
 
 /** What the run keeps of the input (`source/`). */

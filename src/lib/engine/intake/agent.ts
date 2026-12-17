@@ -30,6 +30,8 @@ export interface AgentStatus {
   stage?: BuildStage;
   /** Sections and records a build dropped (failed twice, or a duplicate); unset when none. */
   buildFailed?: { section: string; name?: string; reason: string }[];
+  /** What the converter said needs a person when the build started; unset when nothing. */
+  converterNotes?: string[];
   /** A landed build's share of the input's words in the brew (percent), from the markdown and the PDF. */
   kept?: { markdown: number; pdf?: number };
   /** The build lost too much to finish by itself: it waits for the creator to accept the loss on the page. */
@@ -82,6 +84,7 @@ export function agentStatus(file: string, files: IntakeFiles, headings: Record<s
     ...(files.dir ? { dir: files.dir, report: at('report.md') } : {}),
     ...(files.state.build ? { stage: files.state.build.stage } : {}),
     ...(files.state.build?.failed.length ? { buildFailed: files.state.build.failed } : {}),
+    ...(files.state.build?.converterNotes?.length ? { converterNotes: files.state.build.converterNotes } : {}),
     ...(cover ? { kept: { markdown: round(cover.markdown.percent), ...(cover.pdf ? { pdf: round(cover.pdf.percent) } : {}) } } : {}),
     ...(files.state.build && lossWaiting(files.state.build) ? { lossToAccept: true as const } : {}),
     counts: runSummary(files),

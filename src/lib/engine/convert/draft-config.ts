@@ -550,8 +550,12 @@ export function draftBookConfig(input: DraftInput): DraftResult {
     .map(([g]) => g);
   const adventure = guessType(text, lines) === 'adventure';
   const sections: BookConfig['sections'] = {};
+  // Without bookmarks the markdown's headings stand in for them.
+  const marks: OutlineEntry[] = outline.length
+    ? outline
+    : heads.map(([, level, t]) => ({ title: t, page: 0, depth: level - 1 }));
   for (const [key, rx, proof, min] of SECTION_GUESSES) {
-    const s = findSection(outline, heads, lines, rx, proof, min);
+    const s = findSection(marks, heads, lines, rx, proof, min);
     if (s) (sections as Record<string, DraftSection>)[key] = s;
   }
   const end = heads.find(([, , t]) =>

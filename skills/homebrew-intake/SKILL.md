@@ -222,9 +222,12 @@ agent.json, or the relay answers 403):
 A name that already exists in the homebrew folder is refused. The answer is the `status` of the new run, with
 `stage` (`sort`, `convert`, `land`, `foundry`, `save`, `done`).
 
-The converter reads the stat blocks and the book text itself. A book
-section whose text its chapters already hold gets no request, so a paste
-it reads whole lands at once. A book request's reply is the guide's
+The converter reads the stat blocks, spells, items, backgrounds and the
+book text itself, with sections it guesses from the headings. A section
+it made a record for, or whose text its chapters already hold, gets no
+request, so a paste it reads whole lands at once. Its records are checked
+against the schema like yours; a section whose record failed is asked
+with the reason in its block. A book request's reply is the guide's
 `book` and `bookData`, under the book's id: its sections join the run's
 one `bookData` where they stand in the book, and the run writes the one
 `book` record itself.
@@ -253,7 +256,8 @@ they can accept the loss there.
 When `stage` is `done`, tell the user what the run left out: each
 `buildFailed` entry (section, name, reason), and each `failed` record
 (name, reason), which is in the file but went to Foundry without that
-data.
+data. Pass on `converterNotes` too: what the converter couldn't read for
+sure, for the user to check in the file.
 
 A sort request's answer is one fenced JSON object, `{"sections": {"s001": "<type>"}}`.
 A convert request's answer is one fenced JSON brew object, as the request

@@ -310,13 +310,19 @@ the config. Build New Source measures each run the same way when its brew
 lands and after each change, and holds a run below 85% at its save step until
 the creator accepts.
 
-Build New Source takes its book text from the converter too: the `book` and
-`bookData` it lands are the converter's chapters and contents. A section the
+Build New Source starts by drafting a config from the book (`draftBookConfig`;
+without PDF bookmarks the markdown's headings stand in for them when it looks
+for the spells, items and backgrounds sections), converts with it, and keeps
+every list. Each record is checked against the schema as a model's record is;
+one that fails is taken out and its section asked with the reason. A section
+sorted as spell, item or background is done when the converter made a record
+of its heading's name. The converter's needs and warnings are shown with the
+failed list. The `book` and `bookData` it lands are the converter's chapters
+and contents. A section the
 sort calls book text goes to the model only when the converter's book, rendered
 with the records it embeds, holds less than 85% of its words. The model's
 sections go into the one `bookData` where their outline section stands. A
-spell or item the book embeds that no request made lands as the converter read
-it. A section sorted as creature, with a stat block the converter found, is
+section sorted as creature, with a stat block the converter found, is
 done only when it made a creature for each "Hit Points" line in the section.
 Otherwise the section goes to the model, with a note naming the creatures
 already made, and a reply that repeats one of those is no failure.

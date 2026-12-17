@@ -37,6 +37,7 @@ import {
   SORT_TEMPLATE,
   checkConvertReply,
   checkSortReply,
+  recordProblems,
   convertCalls,
   nextStage,
   outlineOf,
@@ -67,6 +68,7 @@ import {
   bookContents,
   bookCoverage,
   convertBook,
+  draftBookConfig,
   keptShares,
   listedCoverage,
   tellTaleLines,
@@ -290,21 +292,20 @@ const callState = (
   ...(reason ? { reason } : {}),
 });
 
-/** The converter's own records: stat blocks and spells. */
-const convertedLists = (c: BuildConverted | undefined): [string, Obj[]][] => [
-  ['monster', c?.monster ?? []],
-  ['spell', c?.spell ?? []],
-];
+/** The brew lists the converter fills, in the order they land. */
+const CONVERTED_PROPS = ['monster', 'monsterFluff', 'spell', 'item', 'magicvariant', 'background', 'backgroundFluff'] as const;
 
-/** What the converter's book text embeds besides stat blocks, by brew list. */
-function embeddedOf(c: ConvertResult): Record<string, Obj[]> {
-  const lists: [string, unknown[]][] = [
-    ['spell', c.spell],
-    ['item', c.item],
-    ['magicvariant', c.magicvariant],
-  ];
-  return Object.fromEntries(lists.filter(([, l]) => l.length).map(([k, l]) => [k, l as Obj[]]));
-}
+/** The converter's own records, by brew list. */
+const convertedLists = (c: BuildConverted | undefined): [string, Obj[]][] =>
+  CONVERTED_PROPS.map((p) => [p, c?.[p] ?? []]);
+
+/** The brew lists a section of each type makes, for telling whether the converter made it. */
+const TYPE_PROPS: Partial<Record<SectionType, string[]>> = {
+  spell: ['spell'],
+  item: ['item', 'magicvariant'],
+  background: ['background'],
+  creature: ['monster'],
+};
 
 /** The line (in `outlineText(markdown)`'s lines) of each stat block's name the converter's reader finds. */
 const statblockNameLines = (lines: string[], refs: RefNames, source: BuildSource): number[] =>
@@ -321,8 +322,7 @@ const statblockNameLines = (lines: string[], refs: RefNames, source: BuildSource
  */
 function bookTextOf(converted: BuildConverted, source: string): string {
   const data = JSON.parse(JSON.stringify(converted.book ?? [], (k, v: unknown) => (k === 'page' ? undefined : v))) as Obj[];
-  const records: Record<string, Obj[]> = { ...converted.embedded };
-  for (const [prop, list] of convertedLists(converted)) records[prop] = [...(records[prop] ?? []), ...list];
+  const records = Object.fromEntries(convertedLists(converted));
   return renderFile(
     {
       _meta: { sources: [{ json: source, abbreviation: source, full: source, authors: [], version: '1.0.0' }] },
@@ -364,16 +364,29 @@ export async function startBuild(
 
   const refs = await io.refs();
   const edition = editionOf(source);
-  const converted = convertBook({
+  // The converter reads what it can with a config drafted from the book: its spells, items and backgrounds sections.
+  const { config } = draftBookConfig({
+    markdown,
+    pdfText: pdf?.pdfText ?? '',
+    outline: (pdf?.bookmarks ?? []).flatMap((b) => (b.page == null ? [] : [{ title: b.title, page: b.page, depth: b.level - 1 }])),
+    fileName: source.full,
+  });
+  const base = {
     markdown,
     refs,
     source: source.json,
     edition,
-    sections: {},
     ...(pdf ? { pdfText: pdf.pdfText, bookmarks: pdf.bookmarks, pageWords: pdf.pageWords } : {}),
-  });
-  // The converter doesn't say where its stat blocks are: find them in the
-  // outline's own lines, which the outline's section ranges index.
+  };
+  const notes: string[] = [];
+  let converted: ConvertResult;
+  try {
+    converted = convertBook({ ...base, sections: config.sections });
+  } catch (e) {
+    notes.push(`The drafted sections didn't work (${errorText(e)}), so the book was read without them.`);
+    converted = convertBook({ ...base, sections: {} });
+  }
+  notes.push(...converted.report.needs, ...converted.warnings);
   const creatureLines = statblockNameLines(outlineText(markdown).split('\n'), refs, source);
   const outline = outlineOf(markdown, { creatureLines, spellLines: [] }, source.full);
 
@@ -384,11 +397,9 @@ export async function startBuild(
     markdown,
     ...(pdf ? { pdf: { pdfText: pdf.pdfText, pageWords: pdf.pageWords, bookmarks: pdf.bookmarks } } : {}),
     converted: {
-      monster: converted.monster as unknown as Obj[],
-      spell: [],
+      ...(Object.fromEntries(CONVERTED_PROPS.map((p) => [p, converted[p] as unknown as Obj[]])) as Pick<BuildConverted, 'monster' | 'spell'>),
       book: converted.book as unknown as Obj[],
       contents: converted.contents as unknown as Obj[],
-      embedded: embeddedOf(converted),
     },
   });
 
@@ -401,6 +412,7 @@ export async function startBuild(
     calls: {},
     failed: [],
     found: outline.filter((s) => s.found === 'creature').map((s) => s.id),
+    ...(notes.length ? { converterNotes: notes.slice(0, 200) } : {}),
   };
   const state: IntakeState = {
     ...emptyIntakeState(),
@@ -460,9 +472,74 @@ async function enterConvert(
 
   let converted = src.converted ?? { monster: [], spell: [] };
   const lines = outlineText(src.markdown).split('\n');
+  const validate = (await io.validator?.().catch(() => null)) ?? undefined;
+  /** The records of `list` that pass the schema check, and why the others don't. */
+  const checked = (prop: string, list: Obj[]): { keep: Obj[]; rejected: NonNullable<BuildConverted['rejected']> } => {
+    const keep: Obj[] = [];
+    const rejected: NonNullable<BuildConverted['rejected']> = [];
+    for (const r of list) {
+      const problems = validate ? recordProblems(validate, source, prop, r) : [];
+      if (problems.length) rejected.push({ prop, name: String(r.name ?? ''), reason: problems.join('; ') });
+      else keep.push(r);
+    }
+    return { keep, rejected };
+  };
+
+  // The converter's records are checked as a request's are, once; one that fails is taken out, and its section asked.
+  // Saved before any section counts as handled: if this throws, nothing is lost.
+  if (validate && !converted.rejected) {
+    const next: BuildConverted = { ...converted, rejected: [] };
+    for (const [prop, list] of convertedLists(converted)) {
+      const { keep, rejected } = checked(prop, list);
+      (next as unknown as Record<string, Obj[]>)[prop] = keep;
+      next.rejected!.push(...rejected);
+    }
+    converted = next;
+    await io.saveSource(file, { ...src, converted });
+  }
+
   const handled = new Set<string>();
-  const notes: Record<string, string> = {};
+  const notes: Record<string, string[]> = {};
+  const note = (id: string, text: string): void => {
+    (notes[id] ??= []).push(text);
+  };
+  const madeOf = (props: string[]): Set<string> =>
+    new Set(props.flatMap((p) => ((converted as unknown as Record<string, Obj[] | undefined>)[p] ?? []).map((r) => normName(String(r.name)))));
+
+  const run = spellRun(outline, types);
+  if (run && run.some((s) => !madeOf(['spell']).has(normName(s.heading)))) {
+    // The sort named a run of spells the converter didn't read whole: read it as a spells section.
+    const after = outline[outline.indexOf(run[run.length - 1]) + 1];
+    let spells: Obj[] | null = null;
+    try {
+      spells = convertBook({
+        markdown: src.markdown,
+        refs: await io.refs(),
+        source: source.json,
+        edition: editionOf(source),
+        creatures: false,
+        sections: { spells: { start: run[0].heading, end: after?.heading ?? null } },
+        ...(src.pdf ? { pdfText: src.pdf.pdfText, bookmarks: src.pdf.bookmarks, pageWords: src.pdf.pageWords } : {}),
+      }).spell as unknown as Obj[];
+    } catch {
+      // The converter can't find the run's headings: the spells go to requests.
+    }
+    if (spells) {
+      const have = madeOf(['spell']);
+      const { keep, rejected } = checked('spell', spells.filter((x) => !have.has(normName(String(x.name)))));
+      converted = { ...converted, spell: [...converted.spell, ...keep], rejected: [...(converted.rejected ?? []), ...rejected] };
+      await io.saveSource(file, { ...src, converted });
+    }
+  }
+
+  // A spell, item or background section is done when the converter made a record of its name.
+  for (const s of outline) {
+    const props = types[s.id] === 'creature' ? undefined : TYPE_PROPS[types[s.id]];
+    if (props && madeOf(props).has(normName(s.heading))) handled.add(s.id);
+  }
+
   const creatureIds = new Set(build.found?.filter((id) => types[id] === 'creature'));
+  const nameLines = creatureIds.size || converted.rejected?.length ? statblockNameLines(lines, await io.refs(), source) : [];
   if (creatureIds.size) {
     // A creature section is done when a creature was made for each "Hit Points" line in it.
     // Longest first: a name line is the creature's whose name it starts with ("**Putto** *Small celestial*").
@@ -474,7 +551,6 @@ async function enterConvert(
       const n = normName(line.replace(/<[^>]+>/g, ''));
       return names.find((m) => n.startsWith(m.key))?.name;
     };
-    const nameLines = statblockNameLines(lines, await io.refs(), source);
     for (const s of outline) {
       if (!creatureIds.has(s.id)) continue;
       const made = nameLines
@@ -482,36 +558,23 @@ async function enterConvert(
         .map((l) => madeAt(lines[l]))
         .filter((n): n is string => !!n);
       if (made.length >= tellTaleLines(lines, s.start, s.end).creature.length) handled.add(s.id);
-      else if (made.length) notes[s.id] = `Converted already, leave out: ${made.join(', ')}`;
+      else if (made.length) note(s.id, `Converted already, leave out: ${made.join(', ')}`);
     }
   }
 
-  const run = spellRun(outline, types);
-  if (run) {
-    const refs = await io.refs();
-    const after = outline[outline.indexOf(run[run.length - 1]) + 1];
-    let spells: Obj[] | null = null;
-    try {
-      spells = convertBook({
-        markdown: src.markdown,
-        refs,
-        source: source.json,
-        edition: editionOf(source),
-        creatures: false,
-        sections: { spells: { start: run[0].heading, end: after?.heading ?? null } },
-        ...(src.pdf ? { pdfText: src.pdf.pdfText, bookmarks: src.pdf.bookmarks, pageWords: src.pdf.pageWords } : {}),
-      }).spell as unknown as Obj[];
-    } catch {
-      // The converter can't find the run's headings: the spells go to requests.
-    }
-    if (spells) {
-      converted = { ...converted, spell: spells };
-      // Saved before the sections count as handled: if this throws, nothing is lost.
-      await io.saveSource(file, { ...src, converted });
-      // A section the converter made no spell of stays a request.
-      const made = new Set(spells.map((s) => normName(String(s.name))));
-      for (const s of run) if (made.has(normName(s.heading))) handled.add(s.id);
-    }
+  // A record that failed the check goes back to its section (named by its heading, or its stat block's name line)
+  // when that section makes its kind; otherwise it is listed as failed.
+  const rejectFailed: BuildFailure[] = [];
+  for (const r of converted.rejected ?? []) {
+    const key = normName(r.name);
+    const at =
+      outline.find((s) => key && normName(s.heading).startsWith(key)) ??
+      outline.find((s) => nameLines.some((l) => l >= s.start && l < s.end && normName(lines[l].replace(/<[^>]+>/g, '')).startsWith(key)));
+    const why = `the converter's ${r.prop} failed the schema check: ${r.reason}`;
+    if (at && TYPE_PROPS[types[at.id]]?.includes(r.prop)) {
+      handled.delete(at.id);
+      note(at.id, `The converter's ${r.prop} "${r.name}" failed the schema check (${r.reason}): convert it.`);
+    } else rejectFailed.push({ section: at?.id ?? outline[0]?.id ?? '', name: r.name, reason: why });
   }
 
   // A book section whose text the converter's book holds needs no request.
@@ -534,7 +597,7 @@ async function enterConvert(
     source,
     guides,
     callTokens,
-    notes,
+    notes: Object.fromEntries(Object.entries(notes).map(([id, n]) => [id, n.join('\n')])),
     now: nowIso(),
   });
 
@@ -542,6 +605,7 @@ async function enterConvert(
     ...build,
     stage: 'convert',
     handled: [...handled],
+    failed: [...build.failed, ...rejectFailed],
     calls: { ...build.calls, ...Object.fromEntries(calls.map((c) => [c.meta.id, callState(c, 1)])) },
   };
   await io.savePlan(file, calls.map((c) => ({ meta: c.meta, prompt: c.prompt })), { ...state, build: next });
@@ -748,25 +812,6 @@ function mergedBook(
   return { data: placed.map((p) => p.sec), contents: placed.map((p) => p.entry) };
 }
 
-/** The brew list a book text's embed (`{"type": "statblock", "tag": ...}`) names. */
-const EMBED_PROPS: Record<string, string[]> = {
-  creature: ['monster'],
-  spell: ['spell'],
-  item: ['item', 'magicvariant'],
-  background: ['background'],
-};
-
-/** Every stat block embed in `entries`, at any depth. */
-function embedsIn(entries: unknown, out: { tag: string; name: string }[] = []): { tag: string; name: string }[] {
-  if (Array.isArray(entries)) for (const e of entries) embedsIn(e, out);
-  else if (entries && typeof entries === 'object') {
-    const e = entries as Obj;
-    if (e.type === 'statblock' && typeof e.name === 'string') out.push({ tag: String(e.tag ?? 'creature'), name: e.name });
-    for (const v of Object.values(e)) if (v && typeof v === 'object') embedsIn(v, out);
-  }
-  return out;
-}
-
 /** The brew file's text: the converter's records first, then each checked request's, in document order; then the one book text. */
 function landedBrew(
   build: BuildState,
@@ -821,18 +866,6 @@ function landedBrew(
   const book = mergedBook(src.converted, outline, pieces);
   let head: Obj = {};
   if (book.data.length) {
-    // What the book text embeds and no request made: the converter's own record.
-    for (const { tag, name } of embedsIn(book.data)) {
-      const props = EMBED_PROPS[tag] ?? [];
-      if (props.some((p) => seen.has(recordKey(p, { name })))) continue;
-      for (const p of props) {
-        const rec = src.converted?.embedded?.[p]?.find((r) => recordKey(p, r) === recordKey(p, { name }));
-        if (rec) {
-          add(p, rec);
-          break;
-        }
-      }
-    }
     const { brew } = assembleBrew(
       { book: book.data as unknown as BookSection[], contents: book.contents as never },
       {

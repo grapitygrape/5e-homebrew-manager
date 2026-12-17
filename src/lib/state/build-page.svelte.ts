@@ -161,6 +161,8 @@ export class BuildPage {
   pickable = $derived(this.brew ? pickableRecords(this.brew) : []);
   stage = $derived(this.build?.stage ?? null);
   failed = $derived(this.build?.failed ?? []);
+  /** What the converter said needs a person when the run started (its needs and warnings). */
+  converterNotes = $derived(this.build?.converterNotes ?? []);
   /** How much of the input reached the brew, once it has landed. */
   coverage = $derived(this.build?.coverage ?? null);
   /** The run waits for the creator to accept what the brew lost. */

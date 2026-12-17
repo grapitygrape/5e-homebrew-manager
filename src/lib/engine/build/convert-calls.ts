@@ -232,6 +232,10 @@ export function recordKey(prop: string, rec: Obj): string {
   return `${prop}:${tail.join('|')}`.toLowerCase();
 }
 
+/** What a schema check says of one record, checked alone as a one-source brew; empty when it passes. */
+export const recordProblems = (validate: (doc: Obj) => string[], source: BuildSource, prop: string, record: Obj): string[] =>
+  validate({ _meta: metaOf(source), [prop]: [record] });
+
 /** The `_meta` a one-record brew carries, so a schema check sees a whole file. */
 const metaOf = (source: BuildSource): Obj => ({
   sources: [
@@ -286,7 +290,6 @@ export function checkConvertReply(
     const hit = n ? call.sections.find((id) => call.text?.[id]?.toLowerCase().includes(n)) : undefined;
     return hit ?? call.sections[0];
   };
-  const meta = metaOf(opts.source);
   let found = 0;
   for (const [prop, list] of Object.entries(value)) {
     if (prop === '_meta' || !Array.isArray(list)) continue;
@@ -294,7 +297,7 @@ export function checkConvertReply(
       found++;
       if (ID_PROPS.has(prop) && isObj(item)) {
         const record: Obj = { ...item, source: opts.source.json };
-        const problems = opts.validate?.({ _meta: meta, [prop]: [record] }) ?? [];
+        const problems = opts.validate ? recordProblems(opts.validate, opts.source, prop, record) : [];
         if (problems.length) failed.push({ section: sectionOf(), reason: `${prop}: ${problems.join('; ')}` });
         else (records[prop] ??= []).push(record);
         continue;
@@ -310,7 +313,7 @@ export function checkConvertReply(
         continue;
       }
       const record: Obj = { ...item, source: opts.source.json };
-      const problems = opts.validate?.({ _meta: meta, [prop]: [record] }) ?? [];
+      const problems = opts.validate ? recordProblems(opts.validate, opts.source, prop, record) : [];
       if (problems.length) {
         failed.push({ section: sectionOf(name), name, reason: problems.join('; ') });
         continue;

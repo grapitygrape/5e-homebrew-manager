@@ -416,6 +416,36 @@ describe('build run, through fake files', () => {
     expect(JSON.stringify(brew.bookData)).toContain('The mire swallows boots');
   });
 
+  it('items and a background the converter reads make no request; a creature that fails the schema is asked, not landed', async () => {
+    const { disk, io } = fakeIo();
+    const book = [
+      '# Treasures', '', 'Things found in the deep.', '',
+      '## Ember Rod', '', '*Wand, rare (requires attunement)*', '', 'This rod glows with a dull red light when its bearer is angry.', '',
+      '## Cinder Staff', '', '*Staff, uncommon*', '', 'A staff of packed ash that never crumbles.', '',
+      '# Backgrounds', '', 'Who you were before.', '',
+      '## Ash Walker', '', 'You crossed the burning plains and lived.', '',
+      '**Skill Proficiencies:** Survival, Stealth', '', '**Languages:** One of your choice', '', '**Equipment:** A cloak of ash and a pouch containing 10 gp', '',
+      // The fake schema refuses names starting "Broken".
+      HULK.replace('Mire Hulk', 'Broken Hulk'),
+    ].join('\n');
+    await startBuild({ markdown: book, source: SOURCE }, io);
+    const typeOf: Record<string, string> = { 'Ember Rod': 'item', 'Cinder Staff': 'item', 'Ash Walker': 'background', 'Broken Hulk': 'creature' };
+    answer(disk, { typeOf: (h) => typeOf[h] ?? 'book' });
+    await checkBuildReplies(SOURCE.file, io);
+
+    const [ask, ...more] = kinds(disk, 'build-convert');
+    expect(more).toEqual([]);
+    expect(disk.state.build!.calls[ask.id].type).toBe('creature');
+    expect(disk.prompts[ask.id]).toContain(`The converter's monster "Broken Hulk" failed the schema check (name: not allowed): convert it.`);
+    disk.replies[ask.id] = fence({ monster: [{ name: 'Mended Hulk' }] });
+    await checkBuildReplies(SOURCE.file, io);
+
+    const brew = JSON.parse(disk.created[SOURCE.file]) as Record<string, Obj[]>;
+    expect(brew.item.map((i) => i.name)).toEqual(['Ember Rod', 'Cinder Staff']);
+    expect(brew.background.map((b) => b.name)).toEqual(['Ash Walker']);
+    expect(brew.monster.map((m) => m.name)).toEqual(['Mended Hulk']);
+  });
+
   it('checking the last sort reply writes the convert calls', async () => {
     const { disk, io } = fakeIo();
     await startBuild({ markdown: ITEMS, source: SOURCE }, io);
@@ -616,13 +646,13 @@ describe('build run, through fake files', () => {
     expect(brew.bookData[0].data.map((s) => s.name)).toEqual(['Coast', 'Hills', 'Ridge']);
   });
 
-  it('a failed save of the converted spells loses nothing: the next advance covers them', async () => {
+  it('a failed save of the checked converter records loses nothing: the next advance covers them', async () => {
     const { disk, io } = fakeIo();
     await startBuild({ markdown: SPELLS, source: SOURCE }, io);
     answer(disk, { typeOf: (h) => (['Ashen Veil', 'Spark', 'Frost Nail'].includes(h) ? 'spell' : 'book') });
     disk.failNext.saveSource = new Error('disk full');
     await expect(checkBuildReplies(SOURCE.file, io)).rejects.toThrow('disk full');
-    expect(disk.source?.converted?.spell).toEqual([]);
+    expect(disk.source?.converted?.rejected).toBeUndefined();
     expect(disk.state.build?.handled).toBeUndefined();
 
     await advanceBuild(SOURCE.file, io);
