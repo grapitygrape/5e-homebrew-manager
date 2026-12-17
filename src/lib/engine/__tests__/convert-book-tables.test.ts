@@ -179,7 +179,7 @@ describe('rollTableEntry', () => {
       rows: [{ lo: 97, hi: 100, name: '', text: 'Rain.' }],
     });
     expect(plain.rows[0][0]).toBe('97-00');
-    expect(plain.colLabels[0]).toBe('d100');
+    expect(plain.colLabels?.[0]).toBe('d100');
   });
 });
 

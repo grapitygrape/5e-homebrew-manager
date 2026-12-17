@@ -524,7 +524,9 @@ Book A's Python brew predates its config's page offset fix (every page 2
 higher), so its run above uses the brew's offset. Reading the bestiary's PDF
 through pdf.js instead of the toolkit's pdftotext text changes one creature:
 a cut-off spell list is completed with the words of the heading after it
-(to fix in 5e-markdown's cut-off cell repair).
+(fixed 2026-12-17: the completion of cut-off stat block entries,
+`completeFromPdf`, didn't see the next section's heading in pdf.js's small
+capitals; below).
 
 Book text, creature descriptions and `hasFluff` (C5b, same night; built,
 its check waits on a fresh Python run):
@@ -577,10 +579,11 @@ difference left is one of these (the deliberate ones are in the list below):
   and linked to the book's item (fixed, below).
 - A stat block read as a creature where the Python left text (C 1 section),
   the one-word NPC (B 1) and the NPC title (A 1): listed below and above.
-- Both wrong, left for later: a two-column labelled table (a timeline:
-  label, text, label, text) that marker interleaved (A 1 section). Neither
-  reads it as printed; the PDF's words would, through a reader for labelled
-  tables like the roll tables'. And one item's bookmark whose heading marker
+- Both wrong before, the TS fixed 2026-12-17 (third night run): a labelled
+  table printed in two column pairs (a timeline: label, text, label, text),
+  which marker interleaved and cut to each entry's first line (A 1 section).
+  It now reads as printed, one 2-column table of every entry in order, with
+  no column labels (below). And one item's bookmark whose heading marker
   lost lands beside a neighbouring item in both (B 1 section).
 
 Creature descriptions (B): 150 of 168 are the Python's once the stat block
@@ -619,7 +622,159 @@ shared validator is `loadSchemaValidator()` (`lib/schema-validator-client.ts`).
 On the three books' TS files (2026-12-16, against 5etools-utils' brew
 schemas) it finds no issue.
 
+Every type again after the decisions built on 2026-12-16 (2026-12-17 night
+run; words, page sizes and, for book A, bookmarks and text from
+`convert:pdf`; book A at the brew's page offset; the bestiary with the
+source, edition and authors its brew was made with). This is the baseline
+the next nights compare with:
+
+| Book | Creatures | Descriptions | Spells | Items | Magic variants | Backgrounds | Book sections |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A 2014 adventure | 55 of 67 | 21 of 24, 5 only in TS | 13 of 14 | 21 of 23 | 4 of 4 | 8 of 10 (descriptions 10 of 10) | 2 of 17; 1 of 17 after the second run's dice change (below) |
+| A 2024 bestiary | 182 of 222, 1 only in TS (186 with pdf.js's text, second run; after its dice change 171, 175 with pdf.js's text: below) | 11 of 168, 31 only in TS | 1 only in TS | 38 of 43, 1 only in TS; after the second run's type-line fixes 21 of 43, 3 missing in TS (now magic variants), 1 only in TS (below) | 3 of 4; after the fixes 1 of 4, 3 only in TS (below) | none | 2 of 18 |
+| A short 2014 adventure | 6 of 7, 1 only in TS | 2 of 3, 2 only in TS | 2 of 3 | 1 of 1 | none | none | 2 of 4, 1 only in TS |
+
+Every difference is listed below or above: spell links that show the book's
+words (decisions 58 and 66), `hasFluff` and descriptions from a creature's
+own subsections (decisions 54, 63 and 65), spells named in one italic run,
+the NPC title, the 6 pages, blank paragraphs, the spell range and the
+records the TS reads that the Python run missed (below). With the change-list
+boxes its draft suggests (decision 69), the bestiary also gets its two
+creatures written as changes to another; its hand-checked config predates
+them. Found and fixed the same night: a run-in heading with nothing after it
+(a spell's italic "When you cast this spell, …" line) was dropped with its
+text, since blank paragraphs were dropped (book C, 1 spell); and a bookmark
+whose page lost its text in the markdown, its stat block on the next page,
+started its section at the stat block, so its description fell into the
+section before (5e-markdown `insertMissingHeadings`; bestiary, 2 sections:
+one creature gets its description back). Also fixed: two creatures on one
+page that marker set in the other order from the outline's; the second
+bookmark's search for its description started after the first's line, below
+its own stat block, so it found none (bestiary: one more description, with
+the PDF's text read by pdf.js, as Build New Source reads it; the toolkit's
+pdftotext text puts that page's lines in another order). With pdf.js text the
+bestiary's creatures are 186 of 222 (182 with pdftotext's): a spell list a
+break cut off (no full stop) was completed from pdf.js's text with the next
+section's heading and the first entry's name ("… Light Bonus acTions Lamp
+Step.", made up). pdf.js reads a heading set in small capitals in odd letter
+cases and puts no blank line before it, and the check for a section heading
+in the added words matched only "Actions" as printed. It now ignores letter
+case, except that a heading word written all in lowercase is still prose
+(`convert/repair.ts` `completeFromPdf`; fixed 2026-12-17, second night run,
+tests in `convert-repair.test.ts`; the other books and the bestiary with
+pdftotext's text are unchanged).
+And with pdf.js's text an item whose heading, type line and description
+marker lost (its rules text kept, on the same page as the item before) got
+its heading straight under the item before's heading, so the item before was
+named after it and lost: its first kept line ("You gain a +1 bonus to attack
+and damage rolls made with", made up) is printed word for word on other
+pages, and such a line was taken for a running header. A long line of prose
+other pages repeat now places the heading when nothing else did, on the
+title's own page only (5e-markdown `insertMissingHeadings`; same night). The
+bestiary's item before is now itself, without the lost item's text, which the
+Python run put into it (listed below); the lost item has its own section in
+the book text but no item record, as its type line is gone. Items stay 38 of
+43; the other books and pdftotext's text are unchanged.
+And a bookmark anchored at a heading of its title on a later page (a map's
+label) after its own children's headings, or not anchored because that label
+was out of reach and counted as "already there": its heading now goes at its
+page's first line, with the page's opening quote, before its first child; the
+label stays (5e-markdown `insertMissingHeadings`; the 2014 adventure: 4
+locations, one of which was missing from the contents). Placing the page's
+opening with the page text first for bookmarks with children moved the
+opening paragraphs and quotes of 19 chapters and locations of the 2014
+adventure out of the section before into their own, as their pages print
+them; its book sections identical to the brew go 4 → 2 of 17 (the brew had
+two chapter openings in the chapter before).
+
 Where the TS code deliberately differs from the Python:
+- Blank paragraphs and list items (a page marker or picture line that left
+  nothing) are dropped, where the Python kept `""` entries (bestiary: 5
+  items, 1 magic variant). A named block with nothing after its name keeps
+  its blank body, as the Python does, so its name stays.
+- Attunement printed with capitals, "(Requires Attunement)" or "(Requires
+  Attunement by a Monk)", as 2024 books print it: `reqAttune` is `true` or
+  "by a Monk", where the Python kept the parenthesis ("(Requires Attunement",
+  which the page then shows), and a class or spellcaster named there is tagged
+  in `reqAttuneTags` whatever its case. The classes tagged now include those
+  without spells (barbarian, fighter, monk, rogue), as the site's own items
+  tag them; the Python listed only spellcasting classes. Bestiary: 17 items
+  and 2 magic variants (`reqAttune`), 5 of them also `reqAttuneTags`; its
+  brew still passes the schema (`brew:validate`, 0 of 467 records). Fixed
+  2026-12-17 (second night run), `convert/items.ts`, test in
+  `convert-items.test.ts`.
+- Type lines the Python read as "not mapped" and made wondrous items:
+  "Armor (any)" and "Weapon (any)" are magic variants of any armor or any
+  weapon, as "Weapon (any sword)" already was; "Wonderous Item" is a wondrous
+  item without the warning; "Weapons (shortsword)" takes the shortsword as its
+  base item. A variant keeps its attunement tags (`inherits.reqAttuneTags`, as
+  the site's variants do). Bestiary: 3 items are magic variants instead, 1
+  item gets its base item. Left as they were (wondrous, with the warning),
+  waiting on decision 84: a type line naming a kind of base item without
+  "any" ("Armor (light)") or two base items ("Weapon (mace or flail)",
+  made up). Fixed 2026-12-17 (second night run), `convert/items.ts`, tests in
+  `convert-items.test.ts`; the three brews pass the schema (0 of 645 records).
+- A stat block just before a group's heading named for it in the plural
+  (the "Bog Imp" block, then "# Bog Imps" over its kin, made up) opens that
+  group's section, as a block before its own name's heading already did;
+  it was left at the end of the section before, whose creature then had no
+  description (two blocks in one section). Found on book D (below); A, B and
+  C unchanged. `convert/book.ts` `buildChapter`, test in
+  `convert-chapters.test.ts`.
+- Dice that restore hit points ("regains 10 (3d6) hit points", "5 (1d10)
+  Temporary Hit Points") or count things ("6 (2d6) days", "3 (1d6) bog
+  imps", "7 (2d6) gold pieces") are tagged `{@dice}`, as the site's own data
+  tags them (48 of 49 hit-point rolls in its 2014 bestiaries); the Python
+  tagged every "N (XdY)" `{@damage}`. "N (XdY)" stays damage before a damage
+  type, "damage", or a joining word ("plus", "and", "to"…). Hit points:
+  bestiary 18 places (10 creatures), the 2014 adventure 1, the short
+  adventure 2; counts: the 2014 adventure 40 (book sections 2 → 1 of 17
+  identical), bestiary 3 (1 creature), short adventure 2, book D 5. Every
+  change checked by hand to be a count or a hit-point roll. Bestiary
+  creatures with pdf.js's text 186 → 175 of 222 (pdftotext 182 → 171).
+  `convert/tagger.ts`, tests in `convert-book.test.ts` (2026-12-17, second
+  night run).
+- An item whose own heading and type line marker lost, its rules text kept
+  after the item before on the same page: with pdf.js's text the TS gives it
+  its own section and leaves the item before as printed; the Python run (with
+  pdftotext's text, which lists that page's titles apart from its text) kept
+  the lost item's text, and a weapon bonus read from it, in the item before
+  (bestiary, 1 item).
+- "**Range**: 120 feet", the colon outside the bold, is read as the range;
+  the Python left the range special and the line as an entry (book C, 1
+  spell).
+- Records the Python run missed: a bestiary creature whose stat block it
+  didn't read (its heading in the PDF's outline), a book spell and an item
+  printed outside the config's spell and item sections.
+- Table cells cut inside a hyphenated word, where marker leaves a U+0002
+  control character for the hyphen ("If you are re\u0002", made up), are
+  completed from the PDF's text and the word joined ("reduced to 0 hit points
+  …"); a word marker split over a cell's two lines ("voic\u0002 es") is
+  joined without the PDF. When the line after the hyphen is another column's
+  (the joined word appears nowhere else in the PDF and its second half does),
+  or the cell isn't found in the PDF text, the cell keeps the hyphen the book
+  prints. The Python kept the control character, which the page shows as a
+  box or nothing, and the cut-off text. Bestiary 13 cells in its roll tables
+  (12 now whole with pdf.js's text, 11 with pdftotext's, whose column order
+  breaks one; the last keeps "crea-": its key has a space before a full stop
+  the PDF doesn't), the 2014 adventure 1. 5e-markdown `recoverTruncatedCells`
+  and `joinBreakHyphens`, tests in its `repairs.test.ts`.
+- A table cell's next line that marker set as a row of its own, its label
+  cells empty ("| | the old mill washes away. |" under "| Year 12 | The river
+  floods the lower town and the |", made up), is joined to the row above when
+  the PDF text runs on from one to the other and the line continues a
+  sentence (lower case, after a word or comma); then the cell is completed as
+  usual. A table whose header row is completed that way (it ran on as a
+  sentence in the PDF, so the book printed no column labels and marker made
+  the first row the header) gets an empty header, and the TS table has no
+  `colLabels`; an empty header over numbered rows still gets its die header.
+  The Python made the first entry the column labels and kept the half rows.
+  The 2014 adventure's timeline: 30 entries as printed, where the TS had 29
+  rows and a label row and the Python 4 columns of first lines. 5e-markdown
+  `recoverTruncatedCells`; manager `convert/table.ts` (`mdTable` no longer
+  takes "| | |" for a separator), tests in `convert-book.test.ts`. Numbers on
+  A, B and C unchanged (both differ from the brews already); the three brews
+  pass the schema (0 of 645 records).
 
 - A line that starts with a page marker is on that marker's page. Python gave
   it the previous page, so a creature whose heading opens a page got the page
@@ -858,17 +1013,74 @@ box and recipe code removed (50), the config check and the finished brew's
 schema check as engine functions (52). The port plan's order now
 (`docs/superpowers/plans/2026-12-16-converter-port.md`): the book text's remaining section differences judged against
 the book itself, not a fresh Python run (C5b).
-C5b's check is done (above); open: the two-column labelled table both read
-wrong (a reader for it from the PDF's words). Decisions 54 and 63-66 are built (sections
+C5b's check is done (above); the two-column labelled table both read
+wrong is read as printed (2026-12-17, third night run). Decisions 54 and 63-66 are built (sections
 by the bookmark's line and nested at the third level, a section per
 bookmarked stat block, chapters from chapter-like headings without a PDF,
 British spellings in spell links), and 69, 71 and 72 (creatures written as
 changes to another, depth 3 by the bookmarks, the draft's depth 1 for
 headings at one level). A notes app's
 copy of 5e-markdown is behind (headings, cell repair, split
-italics) until it is synced. Also: the cut-off cell repair reading pdf.js text runs
-past a sentence into the next heading once on the 2024 bestiary
-(5e-markdown). Then the intake view (`/files/import`): markdown and optional
+italics) until it is synced. (The completion that ran past a sentence into
+the next heading with pdf.js text was `completeFromPdf` and is fixed,
+2026-12-17.) Then the intake view (`/files/import`): markdown and optional
 PDF → config form (showing `checkBookConfig`'s errors and warnings per
 field) → convert → report → `checkBuiltBrew` on the finished file → brew in
 the working folder.
+
+Both outputs, end to end (2026-12-17, second night run): the bestiary's TS
+brew (pdf.js text, as Build New Source reads it) exported to Foundry by the
+renderer's exporter and compared with the publisher's own Foundry module of
+the same book (`foundry:compare --pack <module>.monsters --pack
+<module>.items --rules 2024`), beside the Python run's brew through the same
+exporter:
+
+| Brew | Creatures: fields agree, identical | Items: fields agree, identical |
+| --- | --- | --- |
+| Python run | 93.9%, 7 of 219 | 72.2%, 0 of 47 |
+| TS | 93.9%, 7 of 220 | 74.0%, 0 of 48 |
+
+The item gain is tonight's type-line fixes (item type 8 → 4 documents
+differing, properties 5 → 3, base type 3 → 1). The 7 attunement differences
+left are items the book prints as requiring attunement and the module
+doesn't mark.
+
+A book with no hand-checked config and no Python run (2026-12-17, second
+night run), as a creator would bring it: book D, a short 2014 adventure (48
+pages, 66 bookmarks). `convert:pdf`, then `convert:draft` (14 notes, the
+config check 0 errors), then the converter on the draft as written: every
+stat block read (11 of 11), every spell (10 of 10), descriptions for 5
+creatures, the brew passes the schema (0 of 28 records) and the renderer's
+audit has nothing to say about it. Found: the group heading above (fixed);
+a contents entry whose words marker ran together ("theEmpress"), the
+bookmark spelling them apart (1 case in the four books: left, clean-markdown
+rule); a creature's section that ends with a page of general rules the
+reading order put before the next group's heading, which its description
+then includes (layout; left). The draft guessed "book" for an adventure (its
+note asks the creator).
+
+Book E, a 16-page homebrew supplement made with an online layout tool (no
+bookmarks, no stat blocks, mostly roll tables), went through the same path:
+the draft suggested a creature written as changes to another (decision 69)
+for a design note that starts "Add more variety to the …" and mentions a
+"skill challenge" forty words on; the converter then reported a base
+creature it couldn't find. A change list now names a statistic in its own
+first clause ("Replace the Giant Rat's Pack Tactics trait with …"); the
+bestiary's two change lists are still found (`convert/draft-config.ts`
+`suggestBoxes`, test in `convert-draft.test.ts`). Its title came out with
+every letter doubled, as the PDF's own text has it (the tool draws the title
+twice): left, the creator's own markdown wouldn't have it.
+
+Open since the 2026-12-17 baseline (above), both converters wrong: a
+bestiary heading that marker started with the end of the paragraph before
+(a word hyphenated across the break: "guard-" then "# ians of the marsh.
+Mire Knight", made up) names a creature after the
+whole line; one case in the six marker books on hand, so left under the
+clean-markdown rule (decision 70) unless more turn up. And the same section's
+description and stat block that marker set out of order (a known case).
+Also open (2026-12-17, second run), both converters: a bestiary creature
+whose stat block's name, type line and AC/HP line marker lost over a picture
+(its ability table and the rest kept) isn't read; the PDF's text has the
+lost lines, so they could be restored from it. One case in the six marker
+books (one more creature's whole stat block is page art), so left for now;
+the comparison with the publisher's Foundry module lists both as missing.

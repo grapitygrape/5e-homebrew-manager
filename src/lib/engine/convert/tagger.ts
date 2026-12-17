@@ -22,6 +22,10 @@ import {
 import { closeMatches } from './similar.ts';
 import { americanSpelling, spellKey } from './refs.ts';
 
+/** A word after "N (XdY)" that keeps it damage: a damage type, "damage", or a word that joins more of it ("plus", "and"). */
+const NOT_A_COUNT =
+  /^(?:acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder|damage|extra|additional|points?|plus|and|or|to|of|in|on|at|for|if|when|while|this|that|which|the|a|an)$/i;
+
 const DAMAGE_TYPES =
   'acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder';
 const ABIL = 'Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma';
@@ -331,10 +335,12 @@ export class Tagger {
     );
     if (t.includes('{@atk'))
       t = t.replace(/\{@i\s*Hit:?\s*\}:?\s*|\bHit:\s*/g, '{@h}');
-    // "11 (2d6 + 4)"
+    // "11 (2d6 + 4)" is damage; dice that restore hit points or count things are dice, as the site
+    // tags them ("regains 10 ({@dice 3d6}) hit points", "3 ({@dice 1d6}) goblins", "6 ({@dice 2d6}) days")
     t = t.replace(
-      /(\d+)\s*\((\d+d\d+(?:\s*[+-]\s*\d+)?)\)/g,
-      (_m, n: string, d: string) => `${n} ({@damage ${dice(d)}})`,
+      /(\d+)\s*\((\d+d\d+(?:\s*[+-]\s*\d+)?)\)(?=(?:\s+(?:[*_]+|\{@[bi] )?([A-Za-z]+))?)/g,
+      (_m, n: string, d: string, next?: string) =>
+        `${n} ({@${next && !NOT_A_COUNT.test(next) ? 'dice' : 'damage'} ${dice(d)}})`,
     );
     // Bare dice before "<type> damage" (or "damage"): "takes 10d6 lightning damage"
     t = t.replace(

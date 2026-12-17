@@ -353,6 +353,19 @@ function plain(s: string): string {
 }
 
 /**
+ * Whether completed text ran into a stat block section's heading ("Actions",
+ * "Bonus Actions", "Traits"…). pdf.js reads a heading set in small capitals
+ * in odd letter cases ("Bonus acTions"), so the letters are compared without
+ * case; a heading word written all in lowercase ("can't take reactions") is
+ * prose, as it was for the toolkit.
+ */
+function namesSection(text: string): boolean {
+  for (const m of text.matchAll(/\b(?:actions|reactions|traits)\b/gi))
+    if (m[0] !== m[0].toLowerCase()) return true;
+  return false;
+}
+
+/**
  * An entry that stops mid-sentence ("… range 30/120 ft.,") lost its tail at a
  * break. The cut-off text is found in the PDF text (once only) and the words
  * up to the end of the sentence appended. `pdfText` separates pages with form
@@ -395,12 +408,7 @@ export function completeFromPdf(
       const m = /^(.*?[.!?])(?:\s|$)(?!Hit:|Miss:)/.exec(rest); // an attack runs on through "one target. Hit: ..."
       if (!m) return;
       const add = m[1].trim();
-      if (
-        /\b(?:Actions|Reactions|Bonus Actions|Legendary Actions|Traits)\b/.test(
-          add,
-        ) ||
-        names.has(rstrip(add, '.').toLowerCase())
-      ) {
+      if (namesSection(add) || names.has(rstrip(add, '.').toLowerCase())) {
         // ran on into the next section, or the next entry's name
         log.push(
           `${who}: cut off mid-sentence; the PDF text runs on into the next section: "...${key.slice(-40)}"`,

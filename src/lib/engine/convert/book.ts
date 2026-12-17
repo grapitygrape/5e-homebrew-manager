@@ -262,6 +262,16 @@ export interface ChapterContext {
  * for `l1` titles; inside them level 2 at `l2Lines`), every other heading an
  * entry under the nearest of those, empty subsections dropped.
  */
+/** Whether a heading names a stat block: the same name, or its plural by -s, -es or -ies (`norm` keys). */
+function namesBlock(heading: string, block: string): boolean {
+  return (
+    heading === block ||
+    heading === `${block}s` ||
+    heading === `${block}es` ||
+    (block.endsWith('y') && heading === `${block.slice(0, -1)}ies`)
+  );
+}
+
 export function buildChapter(
   name: string,
   blocks: Block[],
@@ -305,12 +315,13 @@ export function buildChapter(
           .replaceAll('Lair :', 'Lair:');
       // A stat block of this name just before its section's (or subsection's) heading (the markdown
       // put the block first) opens it: it is on that section's page, not the end of the one before.
+      // So does one before a group's heading named for it in the plural ("Bog Imps" after the bog imp).
       const prev = target();
       const last = prev[prev.length - 1];
       const own =
         isObj(last) &&
         last.type === 'statblock' &&
-        norm(String(last.name)) === n
+        namesBlock(n, norm(String(last.name)))
           ? [prev.pop()]
           : [];
       // the toolkit's rule (headings by title): a lair heading opens a level-1 subsection; by
@@ -434,7 +445,7 @@ export function buildChapter(
         if (continuesTable(prev, te)) {
           (prev as TableEntry).rows.push(...te.rows);
           warn.push(
-            `joined a dice table continued after a page break: ${JSON.stringify(te.colLabels.slice(0, 2))}`,
+            `joined a dice table continued after a page break: ${JSON.stringify((te.colLabels ?? []).slice(0, 2))}`,
           );
         } else t.push(te);
       }

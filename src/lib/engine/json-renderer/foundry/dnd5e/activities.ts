@@ -75,8 +75,29 @@ export interface ActivityBase {
   spell?: { scaling: boolean };
 }
 
-/** The fields every activity shares. `n` numbers activities within one document. */
+/**
+ * Base activity fields an activity type's own dnd5e schema deletes, so dnd5e
+ * drops them (BaseCastActivityData, BaseForwardActivityData in dnd5e 6.1.2).
+ */
+export const ACTIVITY_REMOVED: Readonly<
+  Partial<Record<ActivityType, readonly string[]>>
+> = {
+  cast: ['effects'],
+  forward: ['duration', 'effects', 'range', 'target'],
+};
+
+/** The fields an activity of its type has. `n` numbers activities within one document. */
 export function activity(
+  type: ActivityType,
+  n: number,
+  base: ActivityBase,
+): ActivityData {
+  const a = template(type, n, base);
+  for (const k of ACTIVITY_REMOVED[type] ?? []) delete a[k];
+  return a;
+}
+
+function template(
   type: ActivityType,
   n: number,
   base: ActivityBase,

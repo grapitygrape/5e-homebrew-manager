@@ -133,6 +133,10 @@ export interface InsertHeadingsOptions {
 const SIZE_TYPE =
   /^\W*(swarm of )?(tiny|small|medium|large|huge|gargantuan)\b/i;
 
+/** A line that starts with a page marker: marker's span or picture name (`page-35`, `_page_35_` is page 36). */
+const LEADING_MARKER =
+  /^\s*(?:#{1,6}\s*)?(?:<span id="page-(\d+)|!\[[^\]]*\]\(_page_(\d+)_)/;
+
 const escapeRx = (s: string): string =>
   s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -159,11 +163,20 @@ const isQuoteLine = (l: string): boolean => {
  * line), that line becomes the heading. Otherwise, as without the page text:
  * before a paragraph that starts with the title, else before the first
  * heading on the page, else before the page's first paragraph found by its
- * text. A heading never goes before the line of the bookmark before it.
+ * text. A heading never goes before the line of the bookmark before it, nor
+ * after the line of its first child (a bookmark after it with a deeper level).
+ *
+ * A bookmark found at a heading on a later page than its own, past one of its
+ * children's headings (its title as a map label), counts as missing: it gets a
+ * heading of its own, and the label stays. For a bookmark with children the
+ * page text is tried before the line pages, since marker often sets a page's
+ * opening quote and paragraph with the page before's lines.
  *
  * A bookmark found at a stat block's name whose page prints the title over
  * prose that the markdown has before the block (the title was art) gets a
- * heading before that prose too, so its section holds the description.
+ * heading before that prose too, so its section holds the description. When
+ * marker lost that page's text (only its picture is left) and the block is on
+ * a later page, the heading goes at the page's first line instead.
  */
 export function insertMissingHeadings(
   lines: string[],
@@ -238,8 +251,11 @@ export function insertMissingHeadings(
       }
       if (cand.length < 24 || headingOnly?.(cand)) continue;
       const words = (normWs(cand).match(/[A-Za-z0-9]+/g) ?? []).map(escapeRx);
-      for (const start of [0, 1]) {
-        const w = words.slice(start, start + 5);
+      const tries = [words, words.slice(1)];
+      // a drop cap the page text sets apart ("A longside") is one word in the markdown ("Alongside"): from the word after
+      if (/^[A-Z]$/.test(words[0] ?? '')) tries.push(words.slice(2));
+      for (const ws of tries) {
+        const w = ws.slice(0, 5);
         if (w.length < 3) continue;
         const rx = new RegExp(
           `^[^\\n#|][^\\n]{0,50}?\\b${w.join('[^\\n]{1,14}?')}`,
@@ -266,11 +282,12 @@ export function insertMissingHeadings(
 
   /**
    * The bookmark's title as a line of its page's text (or the next page's,
-   * when the bookmark points at a page of art): the lines printed after it.
+   * when the bookmark points at a page of art): the lines printed after it,
+   * and those printed before it.
    */
   const afterTitle = (
     b: Bookmark,
-  ): { page: number; after: string[] } | null => {
+  ): { page: number; after: string[]; before: string[] } | null => {
     const key = titleKey(b.title);
     if (!key || b.page == null || !opts.pageTexts) return null;
     for (const page of [b.page, b.page + 1]) {
@@ -278,7 +295,8 @@ export function insertMissingHeadings(
         .split('\n')
         .map((l) => l.trim());
       const ti = tl.findIndex((l) => titleKey(l) === key);
-      if (ti >= 0) return { page, after: tl.slice(ti + 1) };
+      if (ti >= 0)
+        return { page, after: tl.slice(ti + 1), before: tl.slice(0, ti) };
     }
     return null;
   };
@@ -309,13 +327,27 @@ export function insertMissingHeadings(
     const near = (i: number, window: number) =>
       first || !P || Math.abs(P[i] - t.page) <= window;
     // a line repeated on other pages (a running header, or a name a stat block repeats) only matches a heading
-    const at = findLine(
+    let at = findLine(
       cands,
       lo,
       near,
       (l) => isRunningHeader(l, b.title, repeated),
       hi,
     );
+    // A line of prose that other pages repeat word for word ("You gain a +1 bonus to attack and
+    // damage rolls made with") is common wording, not a running header. When marker lost the
+    // lines printed before it and nothing else was found, it places the heading, on the title's
+    // own page only.
+    if (at < 0 && !first && repeated) {
+      const prose = cands.filter(
+        (l) =>
+          repeated.has(normWs(l).toLowerCase()) &&
+          !isRunningHeader(l, b.title) &&
+          (l.match(/[A-Za-z]+/g) ?? []).length >= 6,
+      );
+      if (prose.length)
+        at = findLine(prose, lo, (i) => !P || P[i] === t.page, undefined, hi);
+    }
     if (first && at >= 0 && (/^#{1,6}\s/.test(L[at]) || isBullet(L[at])))
       return -1;
     return at;
@@ -347,13 +379,55 @@ export function insertMissingHeadings(
     return -1;
   };
 
+  /** The first line among the k-th bookmark's children (the bookmarks after it with a deeper level) that have one. */
+  const firstChild = (k: number): number | undefined => {
+    let hi: number | undefined;
+    for (
+      let j = k + 1;
+      j < anchored.length && anchored[j].level > anchored[k].level;
+      j++
+    ) {
+      const w = where[j];
+      if (w != null && (hi == null || w < hi)) hi = w;
+    }
+    return hi;
+  };
+
   for (const [k, b] of anchored.entries()) {
-    if (b.line != null) continue;
+    // Its heading goes before its children's: "Old Mill" never after its "Overview".
+    const child = firstChild(k);
+    // A bookmark found at a heading on a later page than its own, after one of its children's
+    // headings: a map label of its title ("Old Mill" over the map, past its "Overview"), not
+    // its section's start. It gets a heading of its own; the label stays.
+    const label =
+      b.line != null &&
+      child != null &&
+      where[k] != null &&
+      where[k]! > child &&
+      P != null &&
+      b.page != null &&
+      P[where[k]!] > b.page;
+    if (b.line != null && !label) continue;
+    // (a heading may go just before the child's: the bound is the line after it)
+    const hi = child != null ? child + 1 : Infinity;
     const lo = lowerBound(k);
-    const t = afterTitle(b);
+    let t = afterTitle(b);
+    // the page text gives the title just before its first child's ("Old Mill", "Overview"), its
+    // opening quote and paragraph before both: the title is art set out of order, not where the
+    // section starts (the page's first lines are). A child's title repeats on other pages:
+    // only page numbers and the like are skipped.
+    const next = anchored[k + 1];
+    if (
+      t &&
+      child != null &&
+      next.level > b.level &&
+      titleKey(t.after.find((l) => l && !isRunningHeader(l, b.title)) ?? '') ===
+        titleKey(next.title)
+    )
+      t = null;
     // 0. The title printed as text on its page: before the paragraph printed after it.
     if (t) {
-      const at = byPageText(b, t, lo);
+      const at = byPageText(b, t, lo, hi);
       if (at >= 0) {
         const key = titleKey(b.title);
         const before = prevLine(at);
@@ -378,11 +452,22 @@ export function insertMissingHeadings(
         continue;
       }
     }
-    if (existing.has(colonKey(normWs(b.title).toLowerCase()))) continue;
+    // a heading of the title elsewhere may be its own, its line page off; not one past its children
+    const key = titleKey(b.title);
+    if (
+      existing.has(colonKey(normWs(b.title).toLowerCase())) &&
+      (child == null ||
+        L.some(
+          (l, i) =>
+            i > lo && i < child && /^#{1,6}\s/.test(l) && titleKey(l) === key,
+        ))
+    )
+      continue;
     // 1. A paragraph that starts with the title: "Ashford Manor stands in …"
     const fused = new RegExp(`^${escapeRx(b.title)}\\s+[a-z]`);
     const f = L.findIndex(
-      (l, i) => i > lo && fused.test(l) && (i === 0 || !L[i - 1].trim()),
+      (l, i) =>
+        i > lo && i < hi && fused.test(l) && (i === 0 || !L[i - 1].trim()),
     );
     if (f >= 0) {
       insert(k, f, b, 'before the paragraph that starts with it');
@@ -390,28 +475,45 @@ export function insertMissingHeadings(
     }
     if (b.page == null) continue;
     // 2. Line pages known: before the first heading on the page, else its first line.
-    if (P) {
+    const byLines = (): boolean => {
+      if (!P) return false;
       let at = L.findIndex(
-        (l, i) => i > lo && P[i] === b.page && l.startsWith('#'),
+        (l, i) => i > lo && i < hi && P[i] === b.page && l.startsWith('#'),
       );
-      if (at < 0) at = P.findIndex((p, i) => i > lo && p === b.page);
-      if (at >= 0) {
-        insert(k, at, b, `p. ${b.page}`);
-        continue;
-      }
-    }
-    // 3. Page text known: before the first of the page's paragraphs found in the markdown.
-    const pageText = opts.pageTexts?.[b.page - 1];
-    if (!pageText) continue;
-    const cands = pageText
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(
-        (l) => l && !isRunningHeader(l, b.title, repeated) && l.length >= 24,
-      )
-      .slice(0, 6);
-    const at = findLine(cands, lo, () => true);
-    if (at >= 0) insert(k, at, b, `p. ${b.page}`);
+      if (at < 0) at = P.findIndex((p, i) => i > lo && i < hi && p === b.page);
+      if (at < 0) return false;
+      insert(k, at, b, `p. ${b.page}`);
+      return true;
+    };
+    // 3. Page text known: before the first of the page's paragraphs found in the markdown
+    // (for a heading kept before its children, the next page's when its own is art).
+    const byText = (): boolean => {
+      const paragraphs = (page: number) =>
+        (opts.pageTexts?.[page - 1] ?? '')
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(
+            (l) =>
+              l && !isRunningHeader(l, b.title, repeated) && l.length >= 24,
+          )
+          .slice(0, 6);
+      let page = b.page!;
+      let cands = paragraphs(page);
+      if (!cands.length && child != null) cands = paragraphs(++page);
+      if (!cands.length) return false;
+      let at = findLine(cands, lo, () => true, undefined, hi);
+      if (at < 0) return false;
+      // before its children, the page's opening quote goes under the heading too (one with "..." isn't a candidate)
+      if (child != null)
+        at = withQuotes(at, opts.pageTexts![page - 1].split('\n'), lo);
+      insert(k, at, b, `p. ${page}`, child != null ? page : undefined);
+      return true;
+    };
+    // Before its children, the page text goes first: the line pages there are often the page
+    // before's (marker set the page's opening lines, a quote and the first paragraph, ahead of its
+    // first heading), and the first heading on the page is the child's.
+    if (child != null) byText() || byLines();
+    else byLines() || byText();
   }
 
   // A bookmark's heading that marker set after its section, with nothing under it before the next
@@ -447,6 +549,49 @@ export function insertMissingHeadings(
     details.push(`${line} (p. ${t.page}, moved up to its first paragraph)`);
   }
 
+  /** A line's page: the one its leading page marker names, else its line page (which can carry the page before on to a marker line). */
+  const pageAt = (i: number): number | undefined => {
+    const m = LEADING_MARKER.exec(L[i]);
+    return m ? Number(m[1] ?? m[2]) + 1 : P?.[i];
+  };
+  /**
+   * Where the k-th bookmark's section starts when its title's page lost its text in the markdown
+   * (its description gone, its picture left) and its heading `h` is on a later page: the first
+   * line of the title's page after the bookmark before, past any lines the page prints before
+   * the title (the section before running on). "Mire Beast" on page 4, its block on page 5:
+   * before page 4's picture, not at the block. -1 when the heading is on the title's page, the
+   * bookmark before is on that page too (where its section ends can't be told), the page has no
+   * line there, or another bookmark's heading is in between (its section, not this one's).
+   */
+  const pageStart = (
+    k: number,
+    b: Bookmark,
+    t: { page: number; before: string[] },
+    lo: number,
+    h: number,
+  ): number => {
+    if (!P || !(P[h] > t.page)) return -1;
+    let j = k - 1;
+    while (j >= 0 && where[j] == null) j--;
+    if (j >= 0 && !((anchored[j].page ?? t.page) < t.page)) return -1;
+    let s = lo + 1;
+    while (s < h && (!L[s].trim() || (pageAt(s) ?? 0) < t.page)) s++;
+    if (s >= h || pageAt(s) !== t.page) return -1;
+    if (where.some((w) => w != null && w >= s && w < h)) return -1;
+    // the lines the page prints before the title stay in the section before
+    const body = titleKey(
+      t.before
+        .filter((l) => l && !isRunningHeader(l, b.title, repeated))
+        .join(' '),
+    );
+    let at = s;
+    for (let i = s; i < h; i++) {
+      const key = textKey(L[i]);
+      if (key.length >= 12 && body.includes(key)) at = nextLine(i);
+    }
+    return at < h ? at : -1;
+  };
+
   // A bookmark found at a stat block's name (the next line a creature's size and type) when
   // its page prints the title over prose the markdown has before the block (the title set as
   // art): a heading of the title before that prose, so the creature's section holds its
@@ -459,8 +604,28 @@ export function insertMissingHeadings(
     const t = afterTitle(b);
     // the title the page prints over the block itself (its name, then its size and type): no description before it
     if (!t || SIZE_TYPE.test(t.after.find((l) => l.trim()) ?? '')) continue;
-    const lo = lowerBound(k);
-    const at = byPageText(b, t, lo, h, true);
+    // two bookmarks on one page that marker set in the other order ("Hollow
+    // Knight" then "Fen Witch" in the outline, the witch first in the markdown):
+    // the search starts after the nearest earlier bookmark set before the block
+    let lo = lowerBound(k);
+    if (lo >= h) {
+      lo = -1;
+      for (let j = k - 1; j >= 0; j--) {
+        const w = where[j];
+        if (w == null || w >= h) continue;
+        const pb = anchored[j].page;
+        if (pb == null || b.page == null || pb <= b.page) lo = w;
+        break;
+      }
+    }
+    let at = byPageText(b, t, lo, h, true);
+    const described = at >= 0;
+    let how = `p. ${t.page}, before its description (the stat block's name was its only heading)`;
+    if (!described) {
+      // the description isn't in the markdown: the title's page lost its text
+      at = pageStart(k, b, t, lo, h);
+      how = `p. ${t.page}, at its page's first line (the page's text is missing, the stat block's name was its only heading)`;
+    }
     if (at < 0 || SIZE_TYPE.test(stripInline(L[at]))) continue;
     const key = titleKey(b.title);
     let had = false;
@@ -470,13 +635,7 @@ export function insertMissingHeadings(
         break;
       }
     if (had) continue;
-    insert(
-      k,
-      withQuotes(at, t.after, lo),
-      b,
-      `p. ${t.page}, before its description (the stat block's name was its only heading)`,
-      t.page,
-    );
+    insert(k, described ? withQuotes(at, t.after, lo) : at, b, how, t.page);
   }
   opts.log?.add(
     'bookmark-headings',

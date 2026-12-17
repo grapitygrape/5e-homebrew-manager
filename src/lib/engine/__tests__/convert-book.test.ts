@@ -233,6 +233,26 @@ describe('Tagger', () => {
     );
   });
 
+  it('tags dice that count things as dice, not damage', () => {
+    expect(
+      t.convert(
+        'After 6 (2d6) days, 3 (1d6) **bog imps** and 10 (3d6) villagers arrive with 7 (2d6) gold pieces. A bite deals 4 (1d8) Piercing damage plus 3 (1d6) and more.',
+      ),
+    ).toBe(
+      'After 6 ({@dice 2d6}) days, 3 ({@dice 1d6}) {@b bog imps} and 10 ({@dice 3d6}) villagers arrive with 7 ({@dice 2d6}) gold pieces. A bite deals 4 ({@damage 1d8}) Piercing damage plus 3 ({@damage 1d6}) and more.',
+    );
+  });
+
+  it('tags dice that restore hit points as dice, not damage, as the site does', () => {
+    expect(
+      t.convert(
+        'It regains 10 (3d6) hit points and gains 5 (1d10) Temporary Hit Points. It takes 7 (2d6) fire damage.',
+      ),
+    ).toBe(
+      'It regains 10 ({@dice 3d6}) hit points and gains 5 ({@dice 1d10}) Temporary Hit Points. It takes 7 ({@damage 2d6}) fire damage.',
+    );
+  });
+
   it('tags 2024 stat block wording in a 2024 book', () => {
     const one = new Tagger({ refs: REFS, edition: 'one' });
     expect(
@@ -453,6 +473,38 @@ describe('tables', () => {
       ['1-3', 'The rats swarm over the cellar.'],
       ['4-6', 'Quiet.'],
     ]);
+  });
+
+  it('an empty header row: no column labels, or a die header over numbered rows', () => {
+    const timeline = tableEntry(
+      mdTable([
+        '| | |',
+        '|---|---|',
+        '| Year 12 | The river floods. |',
+        '| Year 40 | A bridge opens. |',
+      ]),
+      t,
+    );
+    expect(timeline).toEqual({
+      type: 'table',
+      rows: [
+        ['Year 12', 'The river floods.'],
+        ['Year 40', 'A bridge opens.'],
+      ],
+    });
+    expect(
+      tableEntry(
+        mdTable([
+          '| | |',
+          '|---|---|',
+          '| 1 | Rats |',
+          '| 2 | Bats |',
+          '| 3 | Cats |',
+          '| 4 | Owls |',
+        ]),
+        t,
+      )?.colLabels,
+    ).toEqual(['d4', '']);
   });
 });
 

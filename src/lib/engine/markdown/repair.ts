@@ -37,6 +37,7 @@ import { stripMapNumbers } from './repairs/maps.ts';
 import { statblockLayout } from './repairs/statblocks.ts';
 import {
   collapseStaggeredTables,
+  joinBreakHyphens,
   joinSplitRollTables,
   recoverTruncatedCells,
 } from './repairs/tables.ts';
@@ -71,6 +72,7 @@ export function repairMarkdown(
   t = dotBullets(t, log);
   t = joinSplitListItems(t, log);
   t = stripMapNumbers(t, log);
+  t = joinBreakHyphens(t, log);
   t = collapseStaggeredTables(t, log);
   t = statblockFieldHeadings(t, log);
   t = splitBoldLabels(t, log);

@@ -211,6 +211,10 @@ describe('creatures built from others', () => {
       '## Rat Stew',
       '',
       'Add these last ingredients to the stew and let them cook for five minutes.',
+      // A design note: a statistic's word ("skill") only after the first clause.
+      '## Design Notes',
+      '',
+      'Add more variety to the encounters, and now and then a quick skill challenge instead of a fight.',
     ];
     expect(suggestBoxes(md, headingTexts(md))).toEqual([
       {

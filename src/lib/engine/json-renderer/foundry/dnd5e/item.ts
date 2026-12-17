@@ -32,12 +32,14 @@ import { readItem, type ItemCategory, type ItemReading } from '../read/item.ts';
 import { readItemBonuses } from '../read/item-bonuses.ts';
 import { readItemSpells } from '../read/item-spells.ts';
 import {
+  ACTIVITY_REMOVED,
   activity,
   attackActivity,
   damagePart,
   healActivity,
   utilityActivity,
   type ActivityData,
+  type ActivityType,
   type EffectData,
 } from './activities.ts';
 import { itemEffect, itemEffectChanges } from './item-effects.ts';
@@ -440,11 +442,14 @@ function bonusEffects(
   const effect = itemEffect(id, r.name, changes, !b.used);
   if (!b.used) return [effect];
   const acts = (system.activities ?? {}) as Record<string, ActivityData>;
-  const first = Object.values(acts)[0];
+  // A cast activity can't apply an effect (dnd5e's cast schema has no `effects`).
+  const first = Object.values(acts).find(
+    (a) => !ACTIVITY_REMOVED[a.type as ActivityType]?.includes('effects'),
+  );
   if (first) first.effects = [{ _id: effect._id }];
   else {
     const use = utilityActivity(
-      0,
+      Object.keys(acts).length,
       {
         ownerId: id,
         activation: {
@@ -458,7 +463,7 @@ function bonusEffects(
       },
       [effect._id],
     );
-    system.activities = consumeActivities(id, [use]);
+    system.activities = { ...acts, ...consumeActivities(id, [use]) };
   }
   return [effect];
 }
@@ -508,9 +513,13 @@ export function itemToFoundry(
         : type === 'loot'
           ? { value }
           : { value, baseItem: baseItem(r, type) };
+  // dnd5e's containers have no uses or activities (ContainerData has no ActivitiesTemplate).
+  const usable = type !== 'container';
   if (equippable) {
     system.attunement = r.attunement;
-    system.uses = itemUses(r, type, notes);
+    if (usable) system.uses = itemUses(r, type, notes);
+    else if (r.charges != null || r.uses != null)
+      notes.push("its charges are left out: dnd5e's containers have no uses");
   }
   if (r.attunementBy)
     notes.push(
@@ -558,12 +567,16 @@ export function itemToFoundry(
     r.charges != null,
   );
   notes.push(...spells.notes);
-  if (spells.activities.length)
+  if (spells.activities.length && !usable)
+    notes.push(
+      "the spells it casts are left out: dnd5e's containers have no activities",
+    );
+  else if (spells.activities.length)
     system.activities = {
       ...own,
       ...Object.fromEntries(spells.activities.map((a) => [a._id, a])),
     };
-  if (spells.uses && equippable && type !== 'consumable')
+  if (spells.uses && equippable && usable && type !== 'consumable')
     system.uses = spells.uses;
 
   const effects = bonusEffects(id, r, item, system, ctx, notes);

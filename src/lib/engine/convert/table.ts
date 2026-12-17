@@ -12,7 +12,8 @@ import type { Tagger } from './tagger.ts';
 export interface TableEntry {
   type: 'table';
   caption?: string;
-  colLabels: string[];
+  /** Left out when every label is empty: a table the book prints without column labels. */
+  colLabels?: string[];
   colStyles?: string[];
   rows: string[][];
 }
@@ -33,7 +34,9 @@ export function mdTable(lines: string[]): string[][] | null {
   const rows: string[][] = [];
   for (const l of lines) {
     const bare = l.replace(/\|/g, '').trim();
+    // a separator has dashes; "| | |" is an empty header row (a table the book prints without labels)
     if (
+      bare.includes('-') &&
       /^\|?\s*:?-{3,}/.test(`${bare}---`) &&
       [...bare].every((c) => '-: '.includes(c))
     )
@@ -67,6 +70,12 @@ export function tableEntry(
   warn?: string[],
 ): TableEntry | null {
   if (!rowsIn || rowsIn.length < 2) return null;
+  // An empty header row over numbered rows: a headerless roll table (its die header is made below).
+  const isRoll = (r: string[]) =>
+    !r.length || !r.some(Boolean) || ROLL.test((r[0] ?? '').trim());
+  if (rowsIn[0].every((c) => !c.trim()) && rowsIn.slice(1).every(isRoll))
+    rowsIn = rowsIn.slice(1);
+  if (rowsIn.length < 2) return null;
   const conv = (s: string) => tagger.convert(cleanInline(s));
   let head = rowsIn[0];
   let body = rowsIn.slice(1);
@@ -211,5 +220,7 @@ export function tableEntry(
       }
     }
   }
+  // An empty header row ("| | |"): the book prints no column labels.
+  if (t.colLabels?.every((c) => !c)) delete t.colLabels;
   return t;
 }

@@ -209,6 +209,135 @@ describe('convertBook: items', () => {
   });
 });
 
+describe('convertBook: attunement as a 2024 book prints it', () => {
+  // "Requires Attunement" capitalized: the parenthesis was kept in reqAttune
+  // ("(Requires Attunement") and no class or spellcaster tag was read; a
+  // class without spells (monk) was never tagged.
+  const r = convertBook({
+    markdown: [
+      '## Magic Items',
+      '',
+      '### Frost Ward',
+      '',
+      '*Armor (any), Rare (Requires Attunement)*',
+      '',
+      'While wearing this armor, you have Resistance to Cold damage.',
+      '',
+      '### Seer Lens',
+      '',
+      '*Wondrous Item, Uncommon (Requires Attunement by a Wizard)*',
+      '',
+      'While wearing this lens, you can read any writing.',
+      '',
+      '### Still Wraps',
+      '',
+      '*Wondrous Item, Rare (Requires Attunement by a Monk)*',
+      '',
+      'While wearing these wraps, your Speed increases by 10 feet.',
+      '',
+      '### Hollow Rod',
+      '',
+      '*Rod, Rare (Requires Attunement by a Spellcaster)*',
+      '',
+      'While holding this rod, your spell save DC increases by 1.',
+      '',
+      '## Appendix',
+    ].join('\n'),
+    refs: REFS,
+    source: 'TestBook',
+    edition: 'one',
+    sections: { items: { start: 'Magic Items', end: 'Appendix' } },
+    baseItems: BASE,
+  });
+  const byName = Object.fromEntries(r.item.map((i) => [i.name, i]));
+
+  it('reads "Requires Attunement" in any letter case', () => {
+    // "Armor (any)": a magic variant
+    expect(r.magicvariant[0]).toMatchObject({
+      name: 'Frost Ward',
+      inherits: { reqAttune: true },
+    });
+    expect(byName['Seer Lens']).toMatchObject({
+      reqAttune: 'by a Wizard',
+      reqAttuneTags: [{ class: 'wizard' }],
+    });
+    expect(byName['Still Wraps']).toMatchObject({
+      reqAttune: 'by a Monk',
+      reqAttuneTags: [{ class: 'monk' }],
+    });
+    expect(byName['Hollow Rod']).toMatchObject({
+      reqAttune: 'by a Spellcaster',
+      reqAttuneTags: [{ spellcasting: true }],
+    });
+  });
+});
+
+describe('convertBook: type lines read as printed', () => {
+  // "(any)" alone, a misspelt "Wonderous", a plural "Weapons": each was "not
+  // mapped" and became a wondrous item.
+  const r = convertBook({
+    markdown: [
+      '## Magic Items',
+      '',
+      '### Rime Plate',
+      '',
+      '*Armor (any), Rare*',
+      '',
+      'While wearing this armor, you have Resistance to Cold damage.',
+      '',
+      '### Keen Edge',
+      '',
+      '*Weapon (any), Uncommon (Requires Attunement by a Ranger)*',
+      '',
+      'You gain a +1 bonus to attack and damage rolls made with this magic weapon.',
+      '',
+      '### Gale Cape',
+      '',
+      '*Wonderous Item, Uncommon*',
+      '',
+      'While wearing this cape, you can cast *light*.',
+      '',
+      '### Twin Fang',
+      '',
+      '*Weapons (longsword), Rare*',
+      '',
+      'You gain a +2 bonus to attack and damage rolls made with this magic weapon.',
+      '',
+      '## Appendix',
+    ].join('\n'),
+    refs: REFS,
+    source: 'TestBook',
+    sections: { items: { start: 'Magic Items', end: 'Appendix' } },
+    baseItems: BASE,
+  });
+  const byName = Object.fromEntries(r.item.map((i) => [i.name, i]));
+
+  it('"Armor (any)" and "Weapon (any)" are magic variants of any armor or weapon', () => {
+    expect(r.magicvariant.map((v) => [v.name, v.requires])).toEqual([
+      ['Rime Plate', [{ armor: true }]],
+      ['Keen Edge', [{ weapon: true }]],
+    ]);
+  });
+
+  it("keeps a variant's attunement tags", () => {
+    expect(r.magicvariant[1].inherits).toMatchObject({
+      reqAttune: 'by a Ranger',
+      reqAttuneTags: [{ class: 'ranger' }],
+    });
+  });
+
+  it('reads "Wonderous" as wondrous and "Weapons (longsword)" as its base item', () => {
+    expect(r.item.map((i) => i.name)).toEqual(['Gale Cape', 'Twin Fang']);
+    expect(byName['Gale Cape'].wondrous).toBe(true);
+    expect(byName['Twin Fang']).toMatchObject({
+      baseItem: 'longsword|phb',
+      type: 'M',
+      bonusWeapon: '+2',
+    });
+    expect(JSON.stringify(r.report)).not.toMatch(/not mapped/);
+  });
+});
+
 describe('itemNumbers', () => {
   const spells = new Map<string, [string, string]>([
     ['light', ['Light', 'PHB']],

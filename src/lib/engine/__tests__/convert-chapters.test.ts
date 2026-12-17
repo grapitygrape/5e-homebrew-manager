@@ -253,6 +253,48 @@ describe('creature text around a stat block', () => {
     ]);
   });
 
+  it("a stat block just before a group's heading named for it in the plural opens that group", () => {
+    // "Bog Imps" groups the bog imp and its kin; the page's reading order put the first block first
+    const L = [
+      '# Fen Witch',
+      '',
+      'A fen witch brews storms in a cauldron.',
+      '',
+      '# Bog Imp',
+      '',
+      'Tiny Fey',
+      '',
+      '**AC** 13',
+      '',
+      '# Bog Imps',
+      '',
+      'Imps of the bog, and the larger things they serve.',
+    ];
+    const skip = embedSpans({
+      creatures: [{ start: 4, end: 10, name: 'Bog Imp' }],
+    });
+    const sec = buildChapter('Fey', tokenize(L, 0, L.length, skip), {
+      tagger: tagger(),
+      source: 'TB',
+      l1: new Set(['fenwitch', 'bogimps']),
+    });
+    expect(sec.entries).toEqual([
+      {
+        type: 'entries',
+        name: 'Fen Witch',
+        entries: ['A fen witch brews storms in a cauldron.'],
+      },
+      {
+        type: 'entries',
+        name: 'Bog Imps',
+        entries: [
+          sb('Bog Imp'),
+          'Imps of the bog, and the larger things they serve.',
+        ],
+      },
+    ]);
+  });
+
   it("leaves a stat block out of its creature's description at any depth", () => {
     const f = monsterFluff(
       [
@@ -310,6 +352,25 @@ describe('pruneEmpty', () => {
     ]);
   });
 
+  it('keeps a named block whose body is blank: its name is the text', () => {
+    // a spell's italic line read as a run-in heading with nothing after it
+    const spell = {
+      entries: [
+        {
+          type: 'entries',
+          name: 'When you cast this spell, you gain 1 Fatigue Point',
+          entries: [''],
+        },
+        'Motes of light fly from your hand.',
+      ],
+    };
+    expect(pruneEmpty(structuredClone(spell))).toEqual(spell);
+    // a nameless one is still dropped
+    expect(pruneEmpty([{ type: 'entries', entries: [''] }, 'x'])).toEqual([
+      'x',
+    ]);
+  });
+
   it('drops blank paragraphs and list items but keeps empty table cells', () => {
     expect(
       pruneEmpty([
@@ -336,6 +397,7 @@ describe('pruneEmpty', () => {
         type: 'section',
         entries: [
           'The marsh is wet.',
+          { type: 'entries', name: 'Mire', entries: [''] },
           { type: 'list', items: ['reeds'] },
           {
             type: 'table',

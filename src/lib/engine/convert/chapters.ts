@@ -871,11 +871,24 @@ export function pruneEmpty<T>(e: T): T {
   if (isObj(e))
     for (const [k, v] of Object.entries(e)) {
       // A blank paragraph (a page marker or image line left nothing) renders as
-      // an empty paragraph; table rows keep their empty cells.
-      const w =
+      // an empty paragraph; table rows keep their empty cells. A named block
+      // whose body is only blank keeps it: its name is the book's text (a
+      // spell's italic "When you cast this spell, …" line), and with no
+      // entries at all the block would be dropped below.
+      const kept =
         (k === 'entries' || k === 'items') && Array.isArray(v)
           ? v.filter((x) => !(typeof x === 'string' && !x.trim()))
           : v;
+      const w =
+        Array.isArray(kept) &&
+        !kept.length &&
+        Array.isArray(v) &&
+        v.length &&
+        k === 'entries' &&
+        typeof (e as Obj).name === 'string' &&
+        String((e as Obj).name).trim()
+          ? v
+          : kept;
       if (w && typeof w === 'object') (e as Obj)[k] = pruneEmpty(w);
     }
   return e;

@@ -143,6 +143,7 @@ import { untag } from '../read/text.ts';
 import { slugify } from '../read/class.ts';
 import type { Entity } from '../entity.ts';
 import {
+  ACTIVITY_REMOVED,
   activity,
   attackActivity,
   damageActivity,
@@ -1373,7 +1374,12 @@ function sideActivity(
   });
   // Fields no dnd5e activity of its type has (a misspelling, a module's):
   // noted, and kept for a module that adds them.
-  const own = [...ACTIVITY_COMMON, ...(ACTIVITY_FIELDS[type] ?? [])];
+  const removed: readonly string[] =
+    ACTIVITY_REMOVED[type as ActivityType] ?? [];
+  const own = [
+    ...ACTIVITY_COMMON.filter((k) => !removed.includes(k)),
+    ...(ACTIVITY_FIELDS[type] ?? []),
+  ];
   const unknown = Object.keys(a).filter((k) => !own.includes(k));
   if (unknown.length)
     notes.push(

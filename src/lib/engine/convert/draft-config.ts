@@ -456,7 +456,9 @@ export function suggestBoxes(
     const plainLine = stripMd(l);
     if (
       CHANGE_LIST.test(plainLine) &&
-      STAT_WORDS.test(plainLine) &&
+      // a statistic named in the change's own clause ("Replace the Giant Rat's Pack Tactics trait
+      // with …"), not later in a sentence about something else ("Add more variety to …, and a skill …")
+      STAT_WORDS.test(plainLine.split(/[,:;.]\s/)[0]) &&
       !/statistics (?:of|for)/i.test(plainLine)
     ) {
       const above = heads.filter(

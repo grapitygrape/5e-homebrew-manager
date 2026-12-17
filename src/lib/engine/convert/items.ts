@@ -75,13 +75,18 @@ const ANY: Record<string, Obj[]> = {
   'heavy armor': [{ type: 'HA' }],
   'medium or heavy': [{ type: 'MA' }, { type: 'HA' }],
 };
+/** Classes an attunement line names, for reqAttuneTags (the toolkit's list had only the spellcasting ones). */
 const CLASSES = [
   'artificer',
+  'barbarian',
   'bard',
   'cleric',
   'druid',
+  'fighter',
+  'monk',
   'paladin',
   'ranger',
+  'rogue',
   'sorcerer',
   'warlock',
   'wizard',
@@ -256,28 +261,39 @@ export function parseItems(
       warn,
     });
     const text = lines.map((l) => l.trim()).join(' ');
-    const kind = g.kind.trim().toLowerCase().replaceAll('armour', 'armor');
+    const kind = g.kind
+      .trim()
+      .toLowerCase()
+      .replaceAll('armour', 'armor')
+      // as some books print it: "Wonderous Item", "Weapons (shortsword)"
+      .replace(/^wonderous\b/, 'wondrous')
+      .replace(/^(weapon|armor)s\b/, '$1');
     const rarity = g.rarity.toLowerCase().replaceAll('rarity varies', 'varies');
     const it: ItemJson = { name: nm, source, page: opts.pageOf(i), rarity };
     if (g.att) {
-      const a2 = g.att.replace(/^\(requires attunement\s*|\)$/g, '').trim();
+      // a 2024 book capitalizes it ("Requires Attunement by a Wizard"): the words after it stay as printed
+      const a2 = g.att.replace(/^\(requires attunement\s*|\)$/gi, '').trim();
       it.reqAttune = a2 || true;
-      if (/spellcaster/.test(a2)) it.reqAttuneTags = [{ spellcasting: true }];
+      if (/spellcaster/i.test(a2)) it.reqAttuneTags = [{ spellcasting: true }];
       else {
-        const cl = CLASSES.filter((c) => new RegExp(`\\b${c}\\b`).test(a2));
+        const cl = CLASSES.filter((c) =>
+          new RegExp(`\\b${c}\\b`, 'i').test(a2),
+        );
         if (cl.length) it.reqAttuneTags = cl.map((c) => ({ class: c }));
       }
     }
-    const ANY_RE = /^(weapon|armor)\s*\(any ([^)]*)\)$/;
+    // "Weapon (any sword)"; "Armor (any)" alone is any armor, "Weapon (any)" any weapon
+    const ANY_RE = /^(weapon|armor)\s*\(any(?: ([^)]*))?\)$/;
     const anym =
       ANY_RE.exec(kind) ??
       (/^(weapon|armor)$/.test(kind) && g.any
         ? ANY_RE.exec(`${kind} ${g.any}`)
         : null);
     if (anym) {
-      let req = ANY[anym[2].trim()];
+      const what = (anym[2] ?? anym[1]).trim();
+      let req = ANY[what];
       if (!req) {
-        warn.push(`${nm}: no requires mapping for "any ${anym[2]}"`);
+        warn.push(`${nm}: no requires mapping for "any ${what}"`);
         req = anym[1] === 'weapon' ? [{ weapon: true }] : [{ armor: true }];
       }
       const inh: Obj = {
@@ -288,6 +304,8 @@ export function parseItems(
         entries,
       };
       if ('reqAttune' in it) inh.reqAttune = it.reqAttune;
+      // (the toolkit dropped the tags here; the site's variants keep them, as Holy Avenger's paladin)
+      if (it.reqAttuneTags) inh.reqAttuneTags = it.reqAttuneTags;
       itemNumbers(inh, text, spells);
       magicvariants.push({
         name: nm,

@@ -7,7 +7,9 @@
  * - A roll table broken by a page break comes out as two tables, the second
  *   repeating the header (or with none).
  * - A long cell is cut at the end of its first line; the PDF's text layer
- *   still has the rest.
+ *   still has the rest. When the cut falls in a hyphenated word, marker
+ *   leaves a U+0002 where the hyphen was ("excommu\u0002").
+ * - A cell's next line set as a row of its own, its label cells empty.
  */
 import type { RepairLog } from '../log.ts';
 import { normQuotes, normWs, stripInline } from '../text.ts';
@@ -138,6 +140,20 @@ export function joinSplitRollTables(md: string, log?: RepairLog): string {
   return lines.join('\n');
 }
 
+/** marker's mark for a word hyphenated at the end of a line ("voic\u0002 es"). */
+const BREAK = '\u0002';
+
+/** A word marker split at a line-end hyphen, joined ("voic\u0002 es" → "voices"); needs no PDF. */
+export function joinBreakHyphens(md: string, log?: RepairLog): string {
+  let n = 0;
+  const out = md.replace(/\u0002[ \t]+(?=\p{Ll})/gu, () => {
+    n++;
+    return '';
+  });
+  log?.add('break-hyphens', 'words split at a line-end hyphen joined', n);
+  return out;
+}
+
 /** Text as the PDF-text search compares it: soft hyphens gone, plain quotes and dashes, single spaces. */
 const flatText = (t: string): string =>
   t
@@ -161,6 +177,13 @@ const plainCell = (c: string): string =>
  * next row bounds it: "Speed is 0 until" goes on) or a "Title (1d6)" heading
  * ends it. In a dN table, one missing row between two rows is
  * recovered from the text between them.
+ *
+ * A cell cut inside a hyphenated word ("excommu" and marker's U+0002) is
+ * completed the same way, the word joined. A row whose label cells are
+ * empty and whose other cells each go on, in the PDF text, where the cell
+ * above stops is that cell's next line: it is joined to the row above. A
+ * header row that gets completed this way was the table's first row (column
+ * labels don't run on as sentences): it becomes a row under an empty header.
  */
 export function recoverTruncatedCells(
   md: string,
@@ -174,6 +197,7 @@ export function recoverTruncatedCells(
   const details: string[] = [];
   let cells = 0;
   let rowsAdded = 0;
+  let headed = 0;
   for (let i = 0; i < lines.length;) {
     if (!isRow(lines[i])) {
       i++;
@@ -186,6 +210,8 @@ export function recoverTruncatedCells(
     const sep = block.length > 1 && isSeparator(block[1]) ? 1 : -1;
     // Data rows: everything but the separator. The header row counts as a row too (marker often makes the first data row the header).
     const rows = block.filter((_, k) => k !== sep);
+    let touched = false;
+    let headIsRow = false;
 
     // A dN table with one row missing between two rows.
     if (/^d\d+$/.test(head[0])) {
@@ -227,15 +253,57 @@ export function recoverTruncatedCells(
       }
     }
 
+    // A cell's next line set as a row of its own (label cells empty): joined to the row above.
+    const goesOn = (up: string | undefined, c: string): boolean => {
+      // the cell above stops mid-sentence (a word, a comma) and this one goes on in lower case
+      if (!up || !/[\p{L},;\u0002]$/u.test(up.trimEnd())) return false;
+      if (!/^\p{Ll}/u.test(plainCell(c).trim())) return false;
+      const broken = up.endsWith(BREAK);
+      const key = plainCell(broken ? up.slice(0, -1) : up)
+        .slice(-40)
+        .trim();
+      const start = plainCell(c).slice(0, 30).trim();
+      if (key.length < 10 || !start) return false;
+      return broken
+        ? flat.includes(`${key}- ${start}`) || flat.includes(`${key}-${start}`)
+        : flat.includes(`${key} ${start}`);
+    };
+    for (let ri = rows.length - 1; ri >= 1; ri--) {
+      const r = rows[ri];
+      const up = rows[ri - 1];
+      if (r[0] || !r.some(Boolean)) continue;
+      const filled = r.flatMap((c, k) => (c ? [k] : []));
+      if (!filled.every((k) => goesOn(up[k], r[k]))) continue;
+      for (const k of filled)
+        up[k] = up[k].endsWith(BREAK)
+          ? `${up[k].slice(0, -1)}${r[k]}`
+          : `${up[k].trimEnd()} ${r[k]}`;
+      rows.splice(ri, 1);
+      touched = true;
+      if (ri === 1 && sep >= 0) headIsRow = true;
+      if (details.length < 25)
+        details.push(`next line joined: "${r[filled[0]].slice(0, 50)}"`);
+    }
+
     const ncol = Math.max(...rows.map((r) => r.length));
     for (let ci = 0; ci < ncol; ci++) {
       rows.forEach((r, ri) => {
         const c = r[ci];
-        if (!c || c.length < minLen || /[.!?:)"”]\s*$/.test(c)) return;
-        const key = plainCell(c).slice(-60).trim();
+        if (!c) return;
+        const broken = c.endsWith(BREAK);
+        const base = broken ? c.slice(0, -1) : c;
+        const unbreak = () => {
+          if (!broken) return;
+          r[ci] = `${base}-`; // no PDF text for it: the hyphen the book prints
+          touched = true;
+        };
+        if (base.length < minLen || /[.!?:)"”]\s*$/.test(base))
+          return unbreak();
+        const key = plainCell(base).slice(-60).trim();
         const p = flat.indexOf(key);
-        if (p < 0 || flat.indexOf(key, p + 1) >= 0) return;
-        const after = flat.slice(p + key.length, p + key.length + maxAdd);
+        if (p < 0 || flat.indexOf(key, p + 1) >= 0) return unbreak();
+        let after = flat.slice(p + key.length, p + key.length + maxAdd);
+        if (broken) after = after.replace(/^-\s*/, '');
         let next: string | null = null;
         const below = rows[ri + 1]?.[ci];
         if (below) {
@@ -271,16 +339,37 @@ export function recoverTruncatedCells(
           if (stop) next = ` ${next}`.slice(0, stop.index);
         }
         const add = next?.trim();
-        if (!add) return;
-        r[ci] = `${c.trimEnd()} ${add}`;
+        if (!add) return unbreak();
+        if (broken) {
+          // The line after the hyphen may be another column's (pdftotext's reading order): the joined word
+          // must be one the PDF prints whole elsewhere, or its second half no word of its own (it shows up
+          // once on its own, after this hyphen).
+          const tail = /\p{L}+$/u.exec(base)?.[0] ?? '';
+          const head = /^\p{L}+/u.exec(add)?.[0] ?? '';
+          const printed = (w: string) =>
+            flat.match(new RegExp(`(?<!\\p{L})${w}(?!\\p{L})`, 'gu'))?.length ??
+            0;
+          if (!head || (printed(head) > 1 && !printed(tail + head)))
+            return unbreak();
+        }
+        r[ci] = broken ? `${base}${add}` : `${c.trimEnd()} ${add}`;
         cells++;
+        touched = true;
+        if (ri === 0 && sep >= 0) headIsRow = true;
         if (details.length < 25)
           details.push(`"…${c.slice(-30)}" + "${add.slice(0, 70)}"`);
       });
     }
-    if (!cells && !rowsAdded) continue;
+    if (!touched && !rowsAdded) continue;
     const out = rows.map((r) => `| ${r.join(' | ')} |`);
     if (sep >= 0) out.splice(1, 0, lines[start + 1]);
+    // A header that ran on as a sentence was the first row: an empty header above it.
+    if (headIsRow) {
+      out.unshift(`|${' |'.repeat(rows[0].length)}`);
+      headed++;
+      // the separator now sits between the empty header and the old first row
+      out.splice(1, 2, out[2], out[1]);
+    }
     // Rewrite the block only where something changed, so untouched tables keep their spacing.
     const before = lines.slice(start, i);
     const changed =
@@ -298,6 +387,11 @@ export function recoverTruncatedCells(
     'table cells cut short completed from the PDF text',
     cells,
     details,
+  );
+  log?.add(
+    'header-rows',
+    'a header row that runs on as a sentence made the first row',
+    headed,
   );
   log?.add(
     'missing-rows',
