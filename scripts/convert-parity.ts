@@ -22,6 +22,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   PARITY_TYPES,
   bookmarksFromOutline,
@@ -90,12 +91,10 @@ const base = dirname(resolve(cfgPath));
 const at = (p?: string) =>
   p ? (isAbsolute(p) ? p : join(base, p)) : undefined;
 const read = (p?: string) => (p ? readFileSync(at(p)!, 'utf8') : undefined);
+// fileURLToPath, not URL.pathname: on Windows the pathname keeps a leading slash before the drive
 const refsPath =
   process.env.REFNAMES ??
-  join(
-    dirname(new URL(import.meta.url).pathname),
-    '../tools/conversion/refnames.json',
-  );
+  fileURLToPath(new URL('../tools/conversion/refnames.json', import.meta.url));
 
 // --pdftext and --bookmarks stand in for the config's PDF text and outline.
 const outline: OutlineEntry[] = bookmarksPath

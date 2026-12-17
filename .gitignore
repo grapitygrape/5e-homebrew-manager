@@ -23,6 +23,8 @@ coverage/
 hbm-config.json
 release.config.json
 audit.json
+# Link names built from your own site data by tools/conversion/make_refnames.py
+tools/conversion/refnames.json
 *.tmp.json
 /homebrew/
 /data-sources/
