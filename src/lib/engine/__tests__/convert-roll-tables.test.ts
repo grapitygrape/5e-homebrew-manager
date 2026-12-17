@@ -14,6 +14,7 @@ import {
   joinTouching,
   mergeRanges,
   pageWidthOf,
+  rollTableEntry,
   rollTables,
   splitTitle,
   textDnTables,
@@ -119,6 +120,39 @@ const OMENS = [
   ),
 ];
 
+// Page 4: a one-column page with a table in three columns (roll, name, description) under a bold
+// header row. Names are centred and some take two lines; descriptions run past the page's middle.
+const ENCOUNTERS = [
+  ...line('**d4** **Encounter** **Description**', 55, 120),
+  word('1', 57, 140),
+  ...line('**Unlikely** **Allies**', 66, 140),
+  ...line(
+    'The party is pursued by a monster they clearly cannot defeat, such as the Lord',
+    141,
+    140,
+  ),
+  ...line('of the Feast. Can they escape?', 141, 152),
+  word('2', 57, 170),
+  ...line('**Delirium**', 87, 170),
+  ...line('**Mimic**', 92, 182),
+  ...line(
+    'A chunk of Delirium on a wall is a mimic with a toothy grin.',
+    141,
+    170,
+  ),
+  word('3', 57, 200),
+  ...line('**The** **Well**', 88, 200),
+  ...line('A shard is fused to a brick at the bottom of a well.', 141, 200),
+  word('4', 57, 218),
+  ...line('**Madman**', 87, 218),
+  ...line(
+    'A gibbering madman holds a fragment. Will he hand it over, or shriek and draw',
+    141,
+    218,
+  ),
+  ...line('monsters? Nobody knows.', 141, 230),
+];
+
 describe('rollTables', () => {
   it('reads a titled table with each row’s bold lead-in as its name', () => {
     const [t] = rollTables(pagesOf({ 1: TRINKETS }), [1]);
@@ -171,6 +205,29 @@ describe('rollTables', () => {
       [3, 4, 'The milk sours.'],
       [5, 6, 'A bell rings.'],
       [7, 8, 'Nothing at all.'],
+    ]);
+  });
+
+  it('reads a table with its own name column on a one-column page', () => {
+    const [t] = rollTables(pagesOf({ 4: ENCOUNTERS }), [4]);
+    expect(t.rows.map((r) => [r.name, r.text])).toEqual([
+      [
+        'Unlikely Allies',
+        'The party is pursued by a monster they clearly cannot defeat, such as the Lord of the Feast. Can they escape?',
+      ],
+      [
+        'Delirium Mimic',
+        'A chunk of Delirium on a wall is a mimic with a toothy grin.',
+      ],
+      ['The Well', 'A shard is fused to a brick at the bottom of a well.'],
+      [
+        'Madman',
+        'A gibbering madman holds a fragment. Will he hand it over, or shriek and draw monsters? Nobody knows.',
+      ],
+    ]);
+    expect(rollTableEntry(t).colLabels).toEqual([
+      'd4',
+      'Encounter Description',
     ]);
   });
 

@@ -65,7 +65,8 @@ hand, or from any other source that follows the format in 5e-markdown's
    words sit (`roll-tables.ts` `rollTables`: "Title (1d20)" tables, ranges and
    d100 tables numbered from "00", two roll columns side by side, a table
    continued in the other page column, untitled runs 1..N under a bold
-   heading, a row's bold lead-in as its name), returned as `rollTables` with
+   heading, a row's bold lead-in or the table's own name column as its name,
+   rows that cross the middle of a one-column page), returned as `rollTables` with
    the dN tables as `dnTables`. A table whose rows are printed into the page
    art is a `needs` line (there's no OCR).
 10. The tables in the book text (`book-tables.ts`): a "Title (1dN)" heading's
@@ -398,8 +399,8 @@ Accepted on 2026-12-17:
 | B | 2024 bestiary | 97.5% / 95.8% | 471 | 0 | 1 | 569 | 468 |
 | C | short 2014 adventure | 98.7% / 97.9% | 19 | 0 | 1 | 35 | 8 |
 | D | short 2014 adventure | 98.5% / 97.3% | 28 | 0 | 1 | 58 | 51 |
-| E | 16-page supplement, mostly roll tables | 93.6% / 88.9% | 2 | 0 | 1 | 57 | 0 |
-| F | 2014 bestiary, translated | 97.0% / 95.0% | 194 | 6 | 4 | 199 | 167 |
+| E | 16-page supplement, mostly roll tables | 98.2% / 96.1% | 2 | 0 | 1 | 57 | 0 |
+| F | 2014 bestiary, translated | 97.1% / 95.1% | 194 | 6 | 4 | 199 | 167 |
 | G | a class chapter (30 pages) | 99.5% / 98.9% | 2 | 0 | 0 | 178 | 0 |
 | H | species, backgrounds, feats and spells (33 pages) | 98.3% / 98.2% | 103 | 0 | 2 | 164 | 52 |
 

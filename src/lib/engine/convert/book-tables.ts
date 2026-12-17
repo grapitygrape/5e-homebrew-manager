@@ -199,7 +199,10 @@ export function rollTableEntry(
     type: 'table',
     colLabels: [
       t.zero ? '{@dice 1d100-1|d100}' : `d${t.die}`,
-      t.head.replace(/\s*\((?:1)?d\d+\)$/, ''),
+      // "Title (d20)", or a header row "d20 Encounter": the die is the first column's
+      t.head
+        .replace(/\s*\((?:1)?d\d+\)$/, '')
+        .replace(new RegExp(`^d${t.die}\\s+(?=\\S)`), ''),
     ],
     colStyles: [`col-${w} text-center`, `col-${12 - w}`],
     rows,

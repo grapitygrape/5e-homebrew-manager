@@ -475,6 +475,27 @@ export function rollSequence(
   return { seq, gaps };
 }
 
+/**
+ * Where a table's own next column starts: a gap wider than words have, that
+ * ends at the same place on several rows' first lines ("Madman" … "A gibbering
+ * madman"). Null when the rows' text runs on in one block.
+ */
+function tableColumn(rowLines: Line[], rows: number): number | null {
+  const starts: number[] = [];
+  for (const ln of rowLines) {
+    const ws = [...ln.words].sort((a, b) => a.x0 - b.x0);
+    const at = new Set<number>();
+    for (let k = 1; k < ws.length; k++)
+      if (ws[k].x0 - ws[k - 1].x1 > 14) at.add(pyRound(ws[k].x0));
+    starts.push(...at);
+  }
+  const need = Math.max(3, Math.ceil(rows * 0.3));
+  const cols = [...new Set(starts)]
+    .filter((x) => starts.filter((s) => Math.abs(s - x) <= 2).length >= need)
+    .sort((a, b) => a - b);
+  return cols.length ? cols[0] : null;
+}
+
 /** The rows' text for a sequence of roll numbers (pdfgeom._roll_rows, without OCR). */
 function rollRows(
   pno: number,
@@ -516,9 +537,19 @@ function rollRows(
           top(w) <= lastTop + 20,
       )
       .map((w) => w.x0);
+    // the rows' own lines crossing the page's middle: one column of text there, not two
+    const oneColumn =
+      words.filter(
+        (x) =>
+          x.x0 < mid - 2 &&
+          x.x1 > mid + 2 &&
+          top(first) - 2 <= top(x) &&
+          top(x) <= lastTop + 2 &&
+          Math.abs(size(x) - size(first)) <= 1.1,
+      ).length >= 2;
     let xRight = rightCols.length
       ? Math.min(...rightCols) - 2
-      : (first.x0 < mid ? mid : width) - 4;
+      : (first.x0 < mid && !oneColumn ? mid : width) - 4;
     if (xRight - xLeft < 60 && first.x0 < mid && !rightCols.length)
       xRight = width - 30;
     const y0 = top(first) - 30;
@@ -565,17 +596,27 @@ function rollRows(
           Math.abs(upperMedian(ln.words.map(size)) - rs) <= 0.3,
       );
     }
+    // a table with a name column: the description column's start (lines that start there are its rows' too)
+    const col = tableColumn(
+      lines.filter((ln) =>
+        r.items.some(([, , w]) => Math.abs(ln.top - top(w)) < 3),
+      ),
+      r.items.length,
+    );
+    const atCol = (x: PdfWord) => col != null && Math.abs(x.x0 - col) <= 2;
     // a row's words run together; a word far to the right is another text block (a sidebar, the next column)
     for (const ln of lines) {
       const ws = [...ln.words].sort((a, b) => a.x0 - b.x0);
       const keep = [ws[0]];
       for (const x of ws.slice(1)) {
-        if (x.x0 - keep.at(-1)!.x1 > 14) break;
+        if (x.x0 - keep.at(-1)!.x1 > 14 && !atCol(x)) break;
         keep.push(x);
       }
       ln.words = keep;
     }
-    lines = lines.filter((ln) => ln.words[0].x0 < xLeft + 40);
+    lines = lines.filter(
+      (ln) => ln.words[0].x0 < xLeft + 40 || atCol(ln.words[0]),
+    );
     // The toolkit reads such a run by OCR from the page art; here it is left as it is and reported.
     if (lines.length < r.items.length * 0.6) art = true;
     const tops = r.items.map(([, , w]) => top(w));
@@ -620,7 +661,12 @@ function rollRows(
     const texts: PdfWord[][] = tops.map(() => []);
     for (const ln of lines)
       texts[bounds.filter((b) => ln.top > b).length].push(...ln.words);
-    r.items.forEach(([lo, hi], k) => rows.push(rowOf(lo, hi, texts[k])));
+    r.items.forEach(([lo, hi], k) => {
+      // the name column's words, on every line of the row, come first and are the name
+      const named = col == null ? [] : texts[k].filter((x) => x.x0 < col - 2);
+      const rest = texts[k].filter((x) => !named.includes(x));
+      rows.push(rowOf(lo, hi, [...named, ...rest], new Set(named)));
+    });
   }
   rows.sort((a, b) => a.lo - b.lo);
   const tb: RollTable = { page: pno, head, die, zero, rows, gaps: [] };
@@ -629,13 +675,18 @@ function rollRows(
 }
 
 /** A row's words as its name (the bold lead-in) and its text, emphasis kept as markdown. */
-function rowOf(lo: number, hi: number, ws: PdfWord[]): RollRow {
+function rowOf(
+  lo: number,
+  hi: number,
+  ws: PdfWord[],
+  names: Set<PdfWord> = new Set(),
+): RollRow {
   const name: string[] = [];
   const bodyWords: [string, string][] = [];
   let inName = true;
   for (const w of ws) {
     const f = w.font ?? '';
-    if (inName && f.includes('Bold')) {
+    if (inName && (f.includes('Bold') || names.has(w))) {
       name.push(w.text);
       continue;
     }
