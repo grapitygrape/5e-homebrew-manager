@@ -154,6 +154,35 @@ describe('monsterFluff', () => {
       { name: 'Swamp Ogre', source: 'TB', entries: ['It smells of peat.'] },
     ]);
   });
+  it("doesn't count a built creature's block in the section of the creature it copies", () => {
+    // a short block of changes under the bog imp's own (its Actions heading
+    // beside its name, as a bookmarked book's sections set them)
+    const data = [
+      sec('Chapter 1', [
+        {
+          type: 'entries',
+          name: 'Bog Imp',
+          entries: [
+            'Bog imps lurk in reeds.',
+            sb('Bog Imp'),
+            { type: 'entries', name: 'Elder Imp', entries: [] },
+            {
+              type: 'entries',
+              name: 'Actions',
+              entries: ['Claw. It hits harder.', sb('Elder Imp')],
+            },
+          ],
+        },
+      ]),
+    ];
+    const f = monsterFluff(data, {
+      own: new Set(['Bog Imp']),
+      modLog: [{ name: 'Elder Imp', left: [] }],
+      source: 'TB',
+      tagger: tagger(),
+    });
+    expect(f.map((x) => x.name)).toEqual(['Bog Imp']);
+  });
 });
 
 describe('creature text around a stat block', () => {

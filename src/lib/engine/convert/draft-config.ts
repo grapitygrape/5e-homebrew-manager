@@ -170,6 +170,12 @@ export const pyEscape = (s: string): string =>
 /** `re.escape(t)` with its escaped spaces put back, as the toolkit writes a heading pattern. */
 const escapeHeading = (t: string) => pyEscape(t).split('\\ ').join(' ');
 
+/** A pattern for a heading's own line, its markup kept ("### **Gravehound**"): the converter matches the line as written. */
+const headingStart = (line: string): string => {
+  const [, hashes, rest] = /^(#*\s*)(.*)$/.exec(line.trim())!;
+  return '^' + hashes + escapeHeading(rest);
+};
+
 const countMatches = (text: string, rx: RegExp): number =>
   [...text.matchAll(rx)].length;
 
@@ -436,7 +442,7 @@ function footnoteBox(lines: string[], i: number): DraftBox | null {
     while (k < ws.length && !unique(ws.slice(0, k).join(' '))) k++;
     return {
       name: t.replace(/\\?\*$/, '').trim(),
-      start: '^' + escapeHeading(raw),
+      start: headingStart(raw),
       stop: '^' + escapeHeading(ws.slice(0, k).join(' ')),
       base: bm[1].trim().replace(/\b\p{Ll}/gu, (c) => c.toUpperCase()),
     };
@@ -506,9 +512,9 @@ export function suggestBoxes(
     let box: DraftBox;
     let name: string;
     if (above.length) {
-      const [, level, t] = above[above.length - 1];
+      const [hi, , t] = above[above.length - 1];
       name = t.replace(/^Variant:\s*/, '');
-      box = { name, start: '^' + '#'.repeat(level) + ' ' + escapeHeading(t) };
+      box = { name, start: headingStart(lines[hi]) };
     } else {
       const plain = l.replace(/[*_]/g, '');
       const m = nameRx.exec(plain);

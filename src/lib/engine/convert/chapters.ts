@@ -775,7 +775,9 @@ function withoutStatblocks(xs: unknown[]): unknown[] {
  * subsections, the first of them named after a creature it holds, or
  * "Variant: <creature>" (a creature with a variant under it), gives that
  * creature its text up to that subsection. A creature built from another
- * takes its box's prose sentences. The first found wins.
+ * takes its box's prose sentences, so its stat block doesn't count in the
+ * section it sits in (a short block of changes under the creature it
+ * copies). The first found wins.
  */
 export function monsterFluff(
   data: BookSection[],
@@ -788,6 +790,15 @@ export function monsterFluff(
 ): { name: string; source: string; entries: unknown[] }[] {
   const fluff: { name: string; source: string; entries: unknown[] }[] = [];
   const has = (n: string) => fluff.some((f) => f.name === n);
+  // a change list's creature is one of `own`: its section's text is its description
+  const boxed = new Set(
+    opts.modLog.map((m) => m.name).filter((n) => !opts.own.has(n)),
+  );
+  const isBlock = (y: unknown): y is Obj =>
+    isObj(y) &&
+    y.type === 'statblock' &&
+    y.tag === 'creature' &&
+    !boxed.has(String(y.name));
   const walk = (e: unknown, fn: (e: Obj) => void) => {
     if (!isObj(e)) return;
     fn(e);
@@ -797,12 +808,9 @@ export function monsterFluff(
     if (!isObj(x) || x.type !== 'entries') return;
     const sbs: string[] = [];
     walk(x, (e) => {
-      if (e.type === 'statblock' && e.tag === 'creature')
-        sbs.push(String(e.name));
+      if (isBlock(e)) sbs.push(String(e.name));
     });
     const kids = (x.entries as unknown[] | undefined) ?? [];
-    const isBlock = (y: unknown) =>
-      isObj(y) && y.type === 'statblock' && y.tag === 'creature';
     const direct = kids.filter(isBlock).map((y) => String((y as Obj).name));
     if (sbs.length === 1 && !has(sbs[0])) {
       const ent = withoutStatblocks(kids);

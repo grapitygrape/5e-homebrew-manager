@@ -399,8 +399,8 @@ Accepted on 2026-12-17:
 | B | 2024 bestiary | 97.5% / 95.8% | 471 | 0 | 1 | 569 | 468 |
 | C | short 2014 adventure | 98.7% / 97.9% | 19 | 0 | 1 | 35 | 8 |
 | D | short 2014 adventure | 98.5% / 97.3% | 28 | 0 | 1 | 58 | 51 |
-| E | 16-page supplement, mostly roll tables | 98.2% / 96.1% | 2 | 0 | 1 | 57 | 0 |
-| F | 2014 bestiary, translated | 97.1% / 95.1% | 194 | 6 | 4 | 199 | 167 |
+| E | 16-page supplement, mostly roll tables | 98.2% / 96.1% | 2 | 0 | 0 | 57 | 0 |
+| F | 2014 bestiary, translated | 97.1% / 95.1% | 195 | 6 | 3 | 200 | 167 |
 | G | a class chapter (30 pages) | 99.5% / 98.9% | 2 | 0 | 0 | 178 | 0 |
 | H | species, backgrounds, feats and spells (33 pages) | 98.3% / 98.2% | 103 | 0 | 2 | 164 | 52 |
 

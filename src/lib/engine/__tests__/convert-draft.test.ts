@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   camel,
+  convertBook,
   draftBookConfig,
   draftTitle,
   findSection,
@@ -182,6 +183,25 @@ describe('creatures built from others', () => {
       },
       { name: 'Mara Holt', start: '^### Mara Holt' },
     ]);
+  });
+  it('starts a box under a bold heading where the converter finds it', () => {
+    const md = [
+      '# Chapter 1: Beasts',
+      '### **Gravehound**',
+      'A gravehound uses the statistics of a mastiff, with the following changes:',
+      '- It has 20 hit points.',
+    ];
+    const boxes = suggestBoxes(md, headingTexts(md));
+    expect(boxes.map((b) => b.name)).toEqual(['Gravehound']);
+    const r = convertBook({
+      markdown: md.join('\n'),
+      refs: { creatures: [], spells: [], items: [], conditions: [] },
+      source: 'Test',
+      sections: {},
+      modifications: { boxes },
+    });
+    // before, "start pattern '^### Gravehound' not found"
+    expect(r.report.needs).toEqual([]);
   });
   it('suggests a variant group with two headings under it', () => {
     expect(suggestVariantSets(headingTexts(MD))).toEqual([
