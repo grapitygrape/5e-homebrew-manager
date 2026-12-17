@@ -1,7 +1,8 @@
 /**
  * The bundled SRD data (convert/srd.ts, written by `npm run srd:data`) and
- * the report of links it can't resolve: what a creator with no site data
- * gets (roadmap SETUP-1).
+ * the report of links the converter can't resolve: what a creator with no
+ * site data gets (roadmap SETUP-1). Also a stat block section heading the
+ * export glued to the spell list, which read as a misspelt spell.
  */
 import { describe, expect, it } from 'vitest';
 import { convertBook, loadSrd } from '../convert/index.ts';
@@ -54,5 +55,71 @@ describe('converting with the bundled SRD data', () => {
     expect(r.report.sections.get('Links not resolved')).toEqual([
       `spell 'toll the dead' in a stat block's spellcasting`,
     ]);
+  });
+});
+
+const NO_REFS = { creatures: [], spells: [], items: [], conditions: [] };
+
+describe('links not resolved', () => {
+  it("leaves out the book's own spells, which the end of the conversion links", () => {
+    const markdown = [
+      '# Bestiary',
+      '',
+      CASTER.replace('*toll the dead*', '*ember lash*'),
+      '',
+      '# Spells',
+      '',
+      '## Ember Lash',
+      '',
+      '*Evocation cantrip*',
+      '',
+      '**Casting Time:** 1 action',
+      '',
+      '**Range:** 30 feet',
+      '',
+      '**Components:** V, S',
+      '',
+      '**Duration:** Instantaneous',
+      '',
+      'A lash of embers strikes a creature you can see.',
+    ].join('\n');
+    const r = convertBook({
+      markdown,
+      refs: { ...NO_REFS, spells: [['Fireball', 'PHB']] },
+      source: 'TestBook',
+      edition: 'classic',
+      sections: { spells: { start: 'Spells', end: null } },
+    });
+    expect(JSON.stringify(r.monster)).toContain('{@spell ember lash|TestBook}');
+    expect(r.report.sections.get('Links not resolved')).toBeUndefined();
+  });
+});
+
+describe("a stat block's section heading glued to its spell list", () => {
+  it('is split off, so the spell links and the section is read', () => {
+    const markdown = [
+      CASTER.replace('*fireball*', '*fireball*  Reactions'),
+      '',
+      '**Parry.** The mage adds 2 to its AC against one melee attack.',
+    ].join('\n');
+    const r = convertBook({
+      markdown,
+      refs: {
+        ...NO_REFS,
+        spells: [
+          ['Fireball', 'PHB'],
+          ['Toll the Dead', 'XGE'],
+        ],
+      },
+      source: 'TestBook',
+      edition: 'classic',
+      sections: {},
+    });
+    const [mage] = r.monster as unknown as {
+      reaction?: { name: string }[];
+      spellcasting: unknown;
+    }[];
+    expect(mage.reaction?.map((x) => x.name)).toEqual(['Parry']);
+    expect(JSON.stringify(mage.spellcasting)).toContain('{@spell fireball}');
   });
 });

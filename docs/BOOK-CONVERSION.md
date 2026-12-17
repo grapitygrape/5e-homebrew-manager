@@ -231,7 +231,9 @@ on purpose and lists what then doesn't resolve.
 
 The report's "Links not resolved" section lists the names the text marks as
 a link that no reference data holds: a stat block's spells, and creature
-names printed with a book's code. Base creatures a box can't find are needs.
+names printed with a book's code. A name still plain in the finished records
+counts; the book's own spells, which the last retag links once they're read,
+don't. Base creatures a box can't find are needs.
 Italic names in prose that no list holds stay italic without being listed:
 the text can't tell those from emphasis.
 

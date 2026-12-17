@@ -206,6 +206,11 @@ describe('creatures built from others', () => {
       '#### Traits',
       '',
       'Some rats use the game statistics of a giant rat.',
+      '',
+      // A recipe's step reads like a change ("add … to the …") but names no creature's statistics.
+      '## Rat Stew',
+      '',
+      'Add these last ingredients to the stew and let them cook for five minutes.',
     ];
     expect(suggestBoxes(md, headingTexts(md))).toEqual([
       {

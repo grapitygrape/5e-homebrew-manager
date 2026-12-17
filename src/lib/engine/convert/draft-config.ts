@@ -396,6 +396,10 @@ export const isChangeListBox = (b: { start: string }): boolean =>
  * decision 69) is a box too: named for the heading, starting at the change
  * sentence (as much of it as tells it from the others).
  */
+/** What a change list changes: a creature's own ("the veteran's"), or a part of a stat block. */
+const STAT_WORDS =
+  /['’]s\s|\b(?:actions?|traits?|reactions?|multiattack|attacks?|armou?r class|hit points|speed|statistics|stat block|spells?|spellcasting|resistances?|immunit(?:y|ies)|senses|languages|skills?|saving throws?)\b/i;
+
 export function suggestBoxes(
   lines: string[],
   heads: HeadingText[],
@@ -408,6 +412,7 @@ export function suggestBoxes(
     const plainLine = stripMd(l);
     if (
       CHANGE_LIST.test(plainLine) &&
+      STAT_WORDS.test(plainLine) &&
       !/statistics (?:of|for)/i.test(plainLine)
     ) {
       const above = heads.filter(

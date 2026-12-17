@@ -517,14 +517,26 @@ export class Tagger {
 
 /**
  * The tagger's unresolved names as report lines, each once, with a count when
- * it repeats. Loose matches ("fuzzy:") are left out: they did resolve.
+ * it repeats. Loose matches ("fuzzy:") are left out: they did resolve. So is
+ * a name `output` (the finished records as JSON) no longer holds as plain
+ * `{@i …}` or `{@b …}`: the retag at the end linked it once the book's own
+ * spells were known.
  */
-export function unresolvedLines(unresolved: string[]): string[] {
+export function unresolvedLines(
+  unresolved: string[],
+  output?: string,
+): string[] {
   const counts = new Map<string, number>();
+  const plain = (name: string): boolean =>
+    output == null ||
+    output.includes(`{@i ${name}}`) ||
+    output.includes(`{@b ${name}}`);
   for (const u of unresolved) {
     if (u.startsWith('fuzzy:')) continue;
     const spell = /^spell:(.*)$/.exec(u);
     const marked = /^(.*)\[([^\]]+?)(?:->[^\]]*)?\]$/.exec(u);
+    const name = spell ? spell[1] : marked ? marked[1] : null;
+    if (name != null && !plain(name)) continue;
     const line = spell
       ? `spell '${spell[1]}' in a stat block's spellcasting`
       : marked

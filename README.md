@@ -323,3 +323,5 @@ Building from source, running locally, maintaining upstream site updates, CI/CD,
 ## License
 
 [MIT](LICENSE). Bundled third-party files keep their own licenses: the upstream site code patched by the customizer ([`customizer/UPSTREAM-LICENSE.md`](customizer/UPSTREAM-LICENSE.md)), Nodesto Caps Condensed ([CC BY-SA 4.0](deploy-modules/_shared/nodesto/README.md)), and Font Awesome ([`static/vendor/fontawesome/LICENSE.txt`](static/vendor/fontawesome/LICENSE.txt)).
+
+The book converter bundles SRD data ([`src/lib/engine/convert/srd-data.json`](src/lib/engine/convert/srd-data.json)) for books converted with no site data. This work includes material taken from the System Reference Document 5.1 ("SRD 5.1") and the System Reference Document 5.2 ("SRD 5.2") by Wizards of the Coast LLC, available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 and SRD 5.2 are licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.

@@ -14,12 +14,53 @@
  *    entry that rolls them, as a list.
  * 5. A spellcasting header that swallowed its spell list: the list moves out.
  * 6. An entry that stops mid-sentence, completed from the PDF text.
+ *
+ * And one on the markdown's lines (`splitGluedSections`), before any stat
+ * block is read: a stat block's section heading the export glued to the end
+ * of the spell list above it ("*sleep*  Reactions").
  */
 import { rstrip, strip } from './py.ts';
 import type { Monster } from './statblock.ts';
 import type { Tagger } from './tagger.ts';
 
 type Log = [who: string, what: string][];
+
+const SECTION_NAMES =
+  '(?:Bonus Actions|Reactions|Legendary Actions|Lair Actions|Mythic Actions|Actions)';
+const GLUED = new RegExp(`^(.*\\*)\\s+(${SECTION_NAMES})\\s*$`);
+const SECTION_HEAD = new RegExp(`^(#+)\\s*\\**${SECTION_NAMES}\\**\\s*$`);
+
+/**
+ * A line ending in an italic name and then a stat block section's name
+ * ("…, *finger of death*  Reactions") split into the line and that section's
+ * heading, at the level of the section heading above it (default ####).
+ * Returns the lines and the names split off.
+ */
+export function splitGluedSections(lines: string[]): {
+  lines: string[];
+  split: string[];
+} {
+  const out: string[] = [];
+  const split: string[] = [];
+  for (const line of lines) {
+    const m = line.trimStart().startsWith('#') ? null : GLUED.exec(line);
+    if (!m) {
+      out.push(line);
+      continue;
+    }
+    let level = '####';
+    for (let j = out.length - 1; j >= Math.max(0, out.length - 80); j--) {
+      const h = SECTION_HEAD.exec(out[j].trim());
+      if (h) {
+        level = h[1];
+        break;
+      }
+    }
+    out.push(m[1], '', `${level} ${m[2]}`);
+    split.push(m[2]);
+  }
+  return { lines: out, split };
+}
 type Json = unknown;
 
 const HYPH = /\b([A-Za-z]{2,})-([a-z]{2,})\b/g;

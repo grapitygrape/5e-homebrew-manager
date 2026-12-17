@@ -42,7 +42,7 @@ import {
   type ModLogEntry,
   type VariantSet,
 } from './modifications.ts';
-import { completeFromPdf } from './repair.ts';
+import { completeFromPdf, splitGluedSections } from './repair.ts';
 import {
   bookContents,
   buildBookText,
@@ -239,7 +239,15 @@ export function convertBook(input: ConvertInput): ConvertResult {
     profile: 'convert',
   });
   let text = applyFixes(markdown, input.fixes, warnings, log);
-  /** The markdown as the Python toolkit's stages read it (its `txt`). */
+  const glued = splitGluedSections(text.split('\n'));
+  log.add(
+    'stat-block-sections',
+    'stat block section headings split from the spell list before them',
+    glued.split.length,
+    glued.split,
+  );
+  text = glued.lines.join('\n');
+  /** The markdown as the Python toolkit's stages read it (its `txt`), with the stat block headings split off. */
   const fixedText = text;
   if (input.pdfText) text = recoverTruncatedCells(text, input.pdfText, log);
   let L = text.split('\n');
@@ -662,7 +670,21 @@ export function convertBook(input: ConvertInput): ConvertResult {
   ])
     pruneEmpty(x);
   // Names the text marks as a link that no reference data holds: plain text in the brew.
-  report.section('Links not resolved', unresolvedLines(tagger.unresolved));
+  report.section(
+    'Links not resolved',
+    unresolvedLines(
+      tagger.unresolved,
+      JSON.stringify([
+        monster,
+        spell,
+        item,
+        magicvariant,
+        background,
+        fluff,
+        book,
+      ]),
+    ),
+  );
   return {
     monster,
     spell,
