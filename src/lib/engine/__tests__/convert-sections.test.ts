@@ -260,6 +260,18 @@ describe('a book without bookmarks', () => {
     });
   });
 
+  it('names a section without the escaped footnote mark on its heading', () => {
+    const r = convertBook({
+      markdown: lines('# Beasts', '### **Giant Noggin\\***', 'Text.').join(
+        '\n',
+      ),
+      refs: REFS,
+      source: 'TB',
+      sections: {},
+    });
+    expect(shape(r.book.at(-1)!.entries)).toEqual([{ 'Giant Noggin': ['¶'] }]);
+  });
+
   it('previews the contents at a depth', () => {
     const at = (d: number) =>
       contentsAtDepth(MD, null, d).map(

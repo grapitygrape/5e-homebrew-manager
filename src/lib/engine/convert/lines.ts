@@ -10,7 +10,8 @@ export function stripMd(s: string): string {
     .replace(/^\s*>\s*/, '')
     .replace(/\|/g, ' ')
     .replace(/\*\*/g, '')
-    .replace(/\*/g, '')
+    // an escaped asterisk ("Giant Noggin\*", a footnote mark) with its backslash
+    .replace(/\\?\*/g, '')
     .replace(/-{3,}/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
