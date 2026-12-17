@@ -48,9 +48,12 @@ import {
   buildBookText,
   chapterList,
   embedSpans,
+  isTitleBookmark,
+  liftRootBookmark,
   markdownOutline,
   monsterFluff,
   pruneEmpty,
+  unchaptered,
   type BookSection,
   type ContentsEntry,
   type OutlineAnchor,
@@ -231,17 +234,35 @@ export function convertBook(input: ConvertInput): ConvertResult {
   let L = text.split('\n');
   let { pages } = linePages(L, input.meta);
   let outline: OutlineAnchor[] = [];
-  if (input.bookmarks?.length) {
+  const chapterNotes: string[] = [];
+  let bookmarks = input.bookmarks?.length ? input.bookmarks : undefined;
+  if (bookmarks) {
+    let anchors = anchorBookmarks(L, bookmarks, pages);
+    // a lone top-level bookmark that is the book's title would make the book one chapter
+    let tocLine: number | null = null;
+    if (input.sections.tableOfContents)
+      try {
+        tocLine = findHeading(L, input.sections.tableOfContents);
+      } catch {
+        // reported with the book text
+      }
+    while (isTitleBookmark(anchors, tocLine)) {
+      chapterNotes.push(
+        `the PDF's one top-level bookmark '${bookmarks.find((b) => b.level === 1)?.title}' is the book's title: the bookmarks under it are the chapters`,
+      );
+      bookmarks = liftRootBookmark(bookmarks);
+      anchors = anchorBookmarks(L, bookmarks, pages);
+    }
     const added = insertMissingHeadings(
       L,
-      anchorBookmarks(L, input.bookmarks, pages),
+      anchors,
       // the page text places a heading by the paragraph printed after its title
       { pages, log, pageTexts: input.pdfText?.split('\f') },
     );
     L = added.lines;
     pages = added.pages!;
     // anchored again over the lines with the added headings: the chapters
-    outline = anchorBookmarks(L, input.bookmarks, pages);
+    outline = anchorBookmarks(L, bookmarks, pages);
   }
   const offset = input.pageOffset ?? 0;
   const pageOf = (i: number) => Math.max(1, pages[i] + offset);
@@ -461,46 +482,58 @@ export function convertBook(input: ConvertInput): ConvertResult {
     backgrounds: bgSpans,
     built: mods.spans,
   });
-  if (!input.bookmarks?.length) {
-    // no bookmarks (no PDF): chapters from the markdown's own headings
+  // bookmarks none of whose top level is a heading here can't place a chapter: the markdown's headings do instead
+  const byBookmarks =
+    !!bookmarks &&
+    outline.some((o) => o.level === 1 && o.line != null && o.line < endLine);
+  if (!byBookmarks) {
     const md = markdownOutline(L, {
       chapterLevel: input.sections.chapterLevel,
       skip,
     });
     outline = md.outline;
-    report.section('Book text: chapters', [
+    const why = bookmarks
+      ? `none of the PDF's ${bookmarks.filter((b) => b.level === 1).length} top-level bookmarks is a heading in the markdown`
+      : 'no PDF bookmarks';
+    chapterNotes.push(
       md.rule === 'named'
-        ? `no PDF bookmarks: ${md.chapters} chapters at the headings that read as chapters ("Chapter 1", "Part II", "Appendix A")`
+        ? `${why}: ${md.chapters} chapters at the headings that read as chapters ("Chapter 1", "Part II", "Appendix A")`
         : md.rule === 'level'
-          ? `no PDF bookmarks: ${md.chapters} chapters at the level-${md.chapterLevel} headings`
-          : 'no PDF bookmarks and no heading level repeats: the book is one section',
-    ]);
+          ? `${why}: ${md.chapters} chapters at the level-${md.chapterLevel} headings`
+          : `${why}, and no heading level repeats: the book is one section`,
+    );
   }
+  if (chapterNotes.length) report.section('Book text: chapters', chapterNotes);
   // with a PDF, the contents below a section's top level are the third-level bookmarks' subsections (decision 71)
-  const subsections = input.bookmarks?.length
-    ? new WeakSet<object>()
-    : undefined;
-  const book = buildBookText(
-    L,
-    chapterList(outline, endLine, {
-      frontMatter: input.sections.frontMatter !== false,
-      tableOfContents: toc,
-    }),
-    {
-      outline,
-      skip,
-      pageOf,
-      tagger,
-      source: input.source,
-      intro:
-        bgStart != null ? { at: bgStart, entries: backgroundIntro } : undefined,
-      warn: bookWarn,
-      pdfTables: pdfDn,
-      pageShift: offset,
-      tableLog,
-      subsections,
-    },
-  );
+  const subsections = byBookmarks ? new WeakSet<object>() : undefined;
+  const chapters = chapterList(outline, endLine, {
+    frontMatter: input.sections.frontMatter !== false,
+    tableOfContents: toc,
+  });
+  // text in no chapter is dropped from the book: say where
+  for (const r of unchaptered(L, chapters, endLine, {
+    tableOfContents: toc,
+    from: input.sections.frontMatter === false ? (chapters[0]?.start ?? 0) : 0,
+  })) {
+    const [a, b] = [pageOf(r.start), pageOf(r.end - 1)];
+    report.need(
+      `${r.words} words on page${a === b ? ` ${a}` : `s ${a}-${b}`} are in no chapter and left out of the book text ("${r.first} …"): check the chapters (the PDF's bookmarks, or sections.chapterLevel)`,
+    );
+  }
+  const book = buildBookText(L, chapters, {
+    outline,
+    skip,
+    pageOf,
+    tagger,
+    source: input.source,
+    intro:
+      bgStart != null ? { at: bgStart, entries: backgroundIntro } : undefined,
+    warn: bookWarn,
+    pdfTables: pdfDn,
+    pageShift: offset,
+    tableLog,
+    subsections,
+  });
   // Every roll table on the PDF's pages, read from the page layout, put where it belongs in the book text.
   const rolls =
     input.pageWords && input.rollTables !== false

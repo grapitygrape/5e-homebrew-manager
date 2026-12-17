@@ -492,3 +492,80 @@ describe('convertBook: headings from bookmarks with the page text', () => {
     ]);
   });
 });
+
+describe('convertBook: chapters when the bookmarks need help (SAFE-1)', () => {
+  const BOOK = [
+    '# The Book',
+    '',
+    'By the author.',
+    '',
+    '# Contents',
+    '',
+    'Chapter 1: Marsh 3',
+    '',
+    'Chapter 2: Hills 9',
+    '',
+    '# Foreword',
+    '',
+    'A word before the marsh.',
+    '',
+    '# Chapter 1: Marsh',
+    '',
+    'The marsh is wet.',
+    '',
+    '# Chapter 2: Hills',
+    '',
+    'The hills are dry.',
+  ].join('\n');
+  const convert = (
+    bookmarks: { title: string; level: number }[],
+    page: number | null = 1,
+  ) =>
+    convertBook({
+      markdown: BOOK,
+      refs: REFS,
+      source: 'TestBook',
+      bookmarks: bookmarks.map((b) => ({ ...b, page })),
+      sections: { tableOfContents: 'Contents' },
+    });
+  const lost = (needs: string[]) =>
+    needs.filter((n) => /in no chapter/.test(n));
+
+  it('drops a lone top-level bookmark (the title) and keeps the chapters under it', () => {
+    const r = convert([
+      { title: 'Fantasy Book', level: 1 },
+      { title: 'Foreword', level: 2 },
+      { title: 'Chapter 1: Marsh', level: 2 },
+      { title: 'Chapter 2: Hills', level: 2 },
+    ]);
+    expect(r.book.map((s) => s.name)).toEqual([
+      'Front Matter',
+      'Foreword',
+      'Chapter 1: Marsh',
+      'Chapter 2: Hills',
+    ]);
+    expect(lost(r.report.needs)).toEqual([]);
+  });
+
+  it('takes the chapters from the headings when no top-level bookmark can be placed', () => {
+    // no page to place a missing heading on
+    const r = convert(
+      [
+        { title: 'Erster Teil', level: 1 },
+        { title: 'Zweiter Teil', level: 1 },
+      ],
+      null,
+    );
+    expect(r.book.map((s) => s.name)).toContain('Chapter 2: Hills');
+  });
+
+  it('says where text in no chapter is, leaving out the table of contents', () => {
+    const r = convert([
+      { title: 'Chapter 1: Marsh', level: 1 },
+      { title: 'Chapter 2: Hills', level: 1 },
+    ]);
+    expect(lost(r.report.needs)).toEqual([
+      '6 words on page 1 are in no chapter and left out of the book text ("Foreword A word before the marsh …"): check the chapters (the PDF\'s bookmarks, or sections.chapterLevel)',
+    ]);
+  });
+});

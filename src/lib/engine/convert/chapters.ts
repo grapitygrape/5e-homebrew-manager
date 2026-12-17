@@ -60,6 +60,91 @@ export function chapterList(
   });
 }
 
+/**
+ * Whether the PDF's one top-level bookmark is the book's title, with the
+ * whole book under it, rather than a chapter: it has bookmarks below it, and
+ * it isn't a heading in the markdown or is one before the table of contents
+ * (the cover's title).
+ */
+export function isTitleBookmark(
+  anchors: OutlineAnchor[],
+  tableOfContents: number | null,
+): boolean {
+  const top = anchors.filter((a) => a.level === 1);
+  if (top.length !== 1 || !anchors.some((a) => a.level > 1)) return false;
+  const line = top[0].line;
+  return line == null || (tableOfContents != null && line < tableOfContents);
+}
+
+/** The bookmarks without the top-level one, the rest a level up (`isTitleBookmark`). */
+export const liftRootBookmark = <B extends { level: number }>(
+  marks: B[],
+): B[] =>
+  marks.filter((b) => b.level > 1).map((b) => ({ ...b, level: b.level - 1 }));
+
+/** A run of lines no chapter holds (`unchaptered`). */
+export interface LostRun {
+  start: number;
+  /** The line after the run. */
+  end: number;
+  words: number;
+  /** The run's first words. */
+  first: string;
+}
+
+/** Words a reader would see on a line: no image, HTML tag or markup. */
+const lineWords = (l: string): string[] =>
+  l
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? [];
+
+/**
+ * The runs of lines before `endLine` that no chapter holds and that have
+ * words on them: text the book would lose without saying so. The table of
+ * contents is meant to go, from its heading to the next heading at its level
+ * or above; so are the lines before `from` (the front matter a config left
+ * out).
+ */
+export function unchaptered(
+  L: string[],
+  chapters: Chapter[],
+  endLine: number,
+  opts: { tableOfContents?: number | null; from?: number } = {},
+): LostRun[] {
+  const kept = new Uint8Array(endLine);
+  const keep = (a: number, b: number) => {
+    for (let i = Math.max(0, a); i < Math.min(b, endLine); i++) kept[i] = 1;
+  };
+  for (const c of chapters) keep(c.start, c.end);
+  keep(0, opts.from ?? 0);
+  const toc = opts.tableOfContents;
+  if (toc != null) {
+    const heads = markdownHeadings(L);
+    const own = heads.find((h) => h.line === toc)?.level ?? 1;
+    keep(
+      toc,
+      heads.find((h) => h.line > toc && h.level <= own)?.line ?? endLine,
+    );
+  }
+  const runs: LostRun[] = [];
+  let run: LostRun | null = null;
+  for (let i = 0; i <= endLine; i++) {
+    if (i < endLine && !kept[i]) {
+      const w = lineWords(L[i]);
+      run ??= { start: i, end: i + 1, words: 0, first: '' };
+      run.end = i + 1;
+      run.words += w.length;
+      if (run.first.split(' ').length < 8)
+        run.first = [run.first, ...w].filter(Boolean).slice(0, 8).join(' ');
+      continue;
+    }
+    if (run?.words) runs.push(run);
+    run = null;
+  }
+  return runs;
+}
+
 /** A heading of the markdown as the book text reads it: its line, level (count of #) and plain text. */
 export interface MdHeading {
   line: number;
