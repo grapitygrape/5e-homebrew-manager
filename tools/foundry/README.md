@@ -8,9 +8,8 @@ Background and measurements: `docs/conversion-review/2026-12-foundry-creatures-a
 
 | File | What it does |
 | --- | --- |
-| `neptunium.js` | Defines `globalThis.HbmNeptunium`: Neptunium's module id, its API, flags and import hook. The other tools read the id from it, so load it first (`HbmPipeline` does). |
+| `neptunium.js` | Defines `globalThis.HbmNeptunium`: Neptunium's module id, its API, flags and import hook. The other tools read the id from it, so load it first. |
 | `prepare_brew.py` | Resolves `_copy` creatures and attaches fluff, so Neptunium gets whole creatures and writes biographies. `--base <5e/data/bestiary/bestiary-mm.json>` resolves copies of SRD creatures too (an adventure's NPCs and variants are mostly copies). 2024 stat block tags are rewritten in the wording the Foundry tools read (`classic_tags()`: `{@atkr m}` → `{@atk m}`, `{@actSave int} {@dc 25}` → `{@dc 25} Intelligence saving throw`, `{@actSaveFail}` → *Failure:*), so a 2024 book gets the same activities, effects and enrichers as a 2014 one. |
-| `pipeline.js` | Defines `globalThis.HbmPipeline`: `run(configUrl, { replace? })` builds every compendium of a converted book in one call, from the `<slug>-pipeline.json` that the retired Python toolkit's `convert_book.py` wrote (spells, items, creatures, backgrounds, roll tables, journal), audits, saves summaries and removes the brew from Neptunium again. `start(...)` does it in the background (`HbmPipeline.state`). |
 | `foundry_entities.py` | Prepares everything that isn't a creature: the book's items plus **every magic variant expanded per base item** ("Flametongue (Longsword)"), variant backgrounds resolved, and **every dN table as a roll table** (names from the caption, column or section; an encounter-name row gets the encounter's description from the book). `python foundry_entities.py <brew> <out.json> --data <5e/data>` |
 | `entity-import.js` | Defines `globalThis.HbmEntities`: imports spells, items and backgrounds with Neptunium, and creates roll tables directly with every result rendered as live links and rolls. Backgrounds get the Trait advancements Neptunium leaves out (skills, languages, tools, with choices) and their feature as a granted feat. |
 | `journal-import.js` | Defines `globalThis.HbmJournal`: imports the book text as journals (one entry per chapter, one page per section), every tag a live link or roll, "Roll on this table" links above tables that are roll tables, the first plain mention of each of the book's creatures on a page linked, and backgrounds, items and spells placed in a chapter printed in full. `summary(pack)` gives comparable numbers. |
@@ -80,7 +79,7 @@ Per creature, in this order (each step is idempotent):
 
 ## Order
 
-`HbmPipeline.run` does this for you; the order matters only when you run the steps by hand.
+Run the steps in this order.
 
 1. `python prepare_brew.py brew.json full.json --base ../5e/data/bestiary/bestiary-mm.json`.
 2. Load the full brew in Neptunium (`BrewUtil2.pAddBrewFromUrl`), then `HbmEntities.importAll` for the book's spells and items, and `HbmRefine.refineItemPack` on the item pack.

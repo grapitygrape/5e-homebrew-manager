@@ -6,17 +6,6 @@ This guide takes a converted site bestiary (made with the other guides) to a Fou
 - **Evidence and measurements:** the numbers below come from two test books: one measured against hand-built compendia, one against its publisher's own Foundry module.
 - **Tested on:** Foundry 14.370, dnd5e 6.1.2, Neptunium 3.20.7.
 
-## One call
-
-If the book was converted with the retired Python toolkit's `convert_book.py` (with `foundry.enabled`), which wrote `<slug>-pipeline.json`, the whole pipeline below is one call in the GM's browser console:
-
-```js
-eval(await fetch("/modules/hbm-creature-proto/pipeline.js").then(r => r.text()));
-await HbmPipeline.run("/modules/hbm-creature-proto/<slug>-pipeline.json");        // { replace: true } to rebuild
-```
-
-`HbmPipeline` loads the tools, loads the brew into Neptunium, runs steps 1b–6b in order (skipping what the book doesn't have), saves the summaries `convert_book.py --compare` read, removes the brew from Neptunium, and returns the compendia, the timings and any audit issues. The rest of this guide is what each step does and how to run one by hand.
-
 ## The pipeline
 
 | # | Step | Where | Required |
@@ -65,8 +54,6 @@ const more = await HbmEntities.importAll({ entities: { background: entities.back
 await HbmJournal.importBook({ brew: fullBrew, packLabel: "My Book (journal)", creaturePacks: [cp, "dnd5e.monsters"], spellPacks: [ent.spells.pack, "dnd5e.spells"],
   itemPacks: [ent.items.pack, "dnd5e.items"], tablePacks: [more.tables.pack], backgroundPacks: [more.backgrounds.pack] });
 ```
-
-`pipeline.js` (`HbmPipeline.run`) is this whole sequence for any book, driven by the `<slug>-pipeline.json` that the retired `convert_book.py` wrote.
 
 **Compendium documents from `pack.getDocuments()` are not the cached instances.** An `update()` on one is saved but does not show on the object you hold; re-read with `pack.getDocument(id)` before the next step looks at it (`refineItemPack` does). Embedded items on an actor are fine: their updates change the parent you hold.
 
@@ -198,7 +185,7 @@ const off = HbmSideData.enableAutoApply({ brew, side: file });   // off() to sto
 
 ## What a publisher's module taught us
 
-The publisher's Foundry module ships the same 64 creatures (plus the SRD ones its encounters use), the 14 spells and the book's items. Measured with `compare_actors.py` / `compare_items.py` after the full pipeline (numbers: ours matching theirs):
+The publisher's Foundry module ships the same 64 creatures (plus the SRD ones its encounters use), the 14 spells and the book's items. Measured with `compare_actors.py` / `compare_items.py` after every step above (numbers: ours matching theirs):
 
 | Field | Match |
 | --- | --- |

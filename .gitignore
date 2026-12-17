@@ -24,6 +24,7 @@ hbm-config.json
 release.config.json
 audit.json
 *.tmp.json
+__pycache__/
 # The test books convert:check --all reads (your own books), and their accepted results
 /test-books/
 /homebrew/

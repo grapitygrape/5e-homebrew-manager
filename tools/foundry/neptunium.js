@@ -1,6 +1,5 @@
 // Neptunium's module id, shared by the other tools. The id also names Neptunium's document flags (`flags.<id>`) and
-// hooks (`<id>.importComplete`), so they are all built from it here. Load this file before the others;
-// HbmPipeline does.
+// hooks (`<id>.importComplete`), so they are all built from it here. Load this file before the others.
 globalThis.HbmNeptunium = (() => {
   const id = "plutonium";
   /** Neptunium's public API, or an error when it isn't active. */
