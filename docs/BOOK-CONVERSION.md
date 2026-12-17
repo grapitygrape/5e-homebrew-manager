@@ -310,6 +310,13 @@ the config. Build New Source measures each run the same way when its brew
 lands and after each change, and holds a run below 85% at its save step until
 the creator accepts.
 
+The converter also counts what the book says it has (`convert/expected.ts`):
+"Casting Time" lines for spells, "Hit Points" (or "HP") with a number for
+creatures, a short item-kind-and-rarity line for magic items, "Skill
+Proficiencies" for backgrounds. A line no record of its kind holds is a need
+with its pages. Spells and magic items the config names no section for are
+read from the heading above their first such line to the end of the book.
+
 ## Checking against the Python toolkit
 
 ```powershell

@@ -59,7 +59,15 @@ import {
   type OutlineAnchor,
 } from './chapters.ts';
 import type { WordsOf } from './geometry.ts';
-import { findHeading } from './lines.ts';
+import {
+  TELL_TALES,
+  foundRange,
+  pageList,
+  tellTaleLines,
+  unread,
+  type CountedKind,
+} from './expected.ts';
+import { findHeading, stripMd } from './lines.ts';
 import type { Edition, RefNames } from './refs.ts';
 import { Report } from './report.ts';
 import { parseSpells, type SpellJson } from './spells.ts';
@@ -83,6 +91,7 @@ export * from './chapters.ts';
 export * from './config-check.ts';
 export * from './coverage.ts';
 export * from './draft-config.ts';
+export * from './expected.ts';
 export * from './gear.ts';
 export * from './geometry.ts';
 export * from './items.ts';
@@ -319,10 +328,34 @@ export function convertBook(input: ConvertInput): ConvertResult {
     report,
   });
 
+  // What the source says it has (SAFE-3): spells and items the config names no section for are read where their lines are.
+  let bookEndLine = L.length;
+  if (input.sections.bookEnd)
+    try {
+      bookEndLine = findHeading(L, input.sections.bookEnd);
+    } catch {
+      // reported with the book text
+    }
+  const told = tellTaleLines(L, 0, bookEndLine);
+  const foundNotes: string[] = [];
+  const sectionOr = (
+    sec: SectionRange | undefined,
+    kind: CountedKind,
+  ): [number, number] | null => {
+    if (sec) return range(sec);
+    const r = foundRange(L, told[kind], bookEndLine);
+    if (r)
+      foundNotes.push(
+        `${TELL_TALES[kind].noun}s: the config names no section; read from '${stripMd(L[r[0]])}' (page ${pageOf(r[0])}), the first with a '${TELL_TALES[kind].label}' line, to the end of the book`,
+      );
+    return r;
+  };
+
   let spell: SpellJson[] = [];
   let spellSpans = new Map<number, [number, string]>();
-  if (input.sections.spells) {
-    const [a, b] = range(input.sections.spells);
+  const spellRange = sectionOr(input.sections.spells, 'spell');
+  if (spellRange) {
+    const [a, b] = spellRange;
     ({ spells: spell, spans: spellSpans } = parseSpells(L, a, b, {
       source: input.source,
       pageOf,
@@ -340,8 +373,9 @@ export function convertBook(input: ConvertInput): ConvertResult {
   let item: ItemJson[] = [];
   let magicvariant: MagicVariantJson[] = [];
   let itemSpans = new Map<number, [number, string]>();
-  if (input.sections.items) {
-    const [a, b] = range(input.sections.items);
+  const itemRange = sectionOr(input.sections.items, 'item');
+  if (itemRange) {
+    const [a, b] = itemRange;
     const warn: string[] = [];
     ({
       items: item,
@@ -459,6 +493,28 @@ export function convertBook(input: ConvertInput): ConvertResult {
         report.need(
           `background named '${x.name}' (page ${x.page}): the markdown probably lost the background's heading; add it with a cleanup.fixes entry`,
         );
+  }
+
+  // A tell-tale line no record of its kind holds: a record the book has that wasn't read.
+  report.section('Records the book has', foundNotes);
+  const spansOf = (m: Map<number, [number, string]>): [number, number][] =>
+    [...m].map(([s, [e]]) => [s, e]);
+  const readSpans: Record<CountedKind, [number, number][]> = {
+    spell: spansOf(spellSpans),
+    item: spansOf(itemSpans),
+    background: spansOf(bgSpans),
+    creature: creatureSpans.map((c) => [c.start, c.end]),
+  };
+  for (const kind of Object.keys(TELL_TALES) as CountedKind[]) {
+    const left = unread(told[kind], readSpans[kind]);
+    if (!left.length) continue;
+    const { label, noun } = TELL_TALES[kind];
+    const pages = pageList(left.map(pageOf));
+    report.need(
+      left.length === 1
+        ? `1 ${noun} not read: the '${label}' line on page ${pages} is in no ${noun}, so it stays plain book text`
+        : `${left.length} ${noun}s not read: '${label}' lines on pages ${pages} are in no ${noun}, so they stay plain book text`,
+    );
   }
 
   // The book text: chapters from the anchored outline, entities embedded where their text was.
