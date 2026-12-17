@@ -26,6 +26,11 @@ export interface OutlineSection {
 }
 
 const HEADING = /^(#{1,4})\s+(.*?)\s*#*\s*$/;
+/**
+ * A record's own line an export marked as a heading: a bold label ("**Classes:** Inventor"), a prerequisite or a
+ * spell's level line in italics. It belongs to the section above, so it starts none.
+ */
+const OWN_LINE = /^(?:\*\*[A-Z][\w ]*(?::\*\*|\*\*\s*:)|\*(?:prerequisites?:|\d+(?:st|nd|rd|th)[- ]level\b|level \d|[a-z]+ cantrip\b))/i;
 const FENCE = /^\s*(```|~~~)/;
 const SPAN = /<span\b[^>]*><\/span>/g;
 /** A lead line is for recognising the section, not reading it. */
@@ -63,7 +68,7 @@ export function outlineOf(
     if (FENCE.test(line)) fenced = !fenced;
     if (fenced) return;
     const m = HEADING.exec(line);
-    if (m) heads.push({ line: i, level: m[1].length, heading: clean(m[2]), real: true });
+    if (m && !OWN_LINE.test(clean(m[2]))) heads.push({ line: i, level: m[1].length, heading: clean(m[2]), real: true });
   });
 
   // Text before the first heading counts only when it says something.

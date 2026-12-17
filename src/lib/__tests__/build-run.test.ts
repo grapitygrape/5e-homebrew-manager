@@ -384,6 +384,33 @@ describe('build run, through fake files', () => {
     expect(brew.spell.map((s) => s.name)).toEqual(['Ashen Veil', 'Spark', 'Frost Nail']);
   });
 
+  it('each run of spells goes to the converter', async () => {
+    const { disk, io } = fakeIo();
+    // A chapter heading between the spells (a summon's stat block, say) ends the drafted spells section.
+    const split = SPELLS.replace('# Embers of the Deep', '# Spells').replace('## Frost Nail', '# Summons\n\nA spirit answers.\n\n## Frost Nail');
+    await startBuild({ markdown: split, source: SOURCE }, io);
+    answer(disk, { typeOf: (h) => (['Ashen Veil', 'Spark', 'Frost Nail'].includes(h) ? 'spell' : 'book') });
+    await checkBuildReplies(SOURCE.file, io);
+
+    expect(kinds(disk, 'build-convert')).toEqual([]);
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { spell: Obj[] };
+    expect(brew.spell.map((s) => s.name).sort()).toEqual(['Ashen Veil', 'Frost Nail', 'Spark']);
+  });
+
+  it("a record's own section after it, with no record line, is not asked", async () => {
+    const { disk, io } = fakeIo();
+    // "Feature: Ash Sight" is the end of the background above it, under its own heading.
+    const book = [
+      '# Backgrounds', '', '## Ash Walker', '', 'You crossed the burning plains.', '',
+      '**Skill Proficiencies:** Survival, Stealth', '', '**Equipment:** A cloak of ash', '',
+      '## Feature: Ash Sight', '', 'You can see through smoke.',
+    ].join('\n');
+    await startBuild({ markdown: book, source: SOURCE }, io);
+    answer(disk, { typeOf: (h) => (h === 'Backgrounds' ? 'book' : 'background') });
+    await checkBuildReplies(SOURCE.file, io);
+    expect(kinds(disk, 'build-convert')).toEqual([]);
+  });
+
   it('a section grouping spells the converter read whole is not asked', async () => {
     const { disk, io } = fakeIo();
     // "## Ash Spells" holds the spells under headings the outline doesn't split at.
@@ -598,6 +625,34 @@ describe('build run, through fake files', () => {
 
     const brew = JSON.parse(disk.created[SOURCE.file]) as { _meta: { sources: Obj[] } };
     expect(brew._meta.sources[0].convertedBy).toEqual(['Ana Reyes']);
+  });
+
+  it('joins a subclass a size limit split across two requests', async () => {
+    const { disk, io } = fakeIo();
+    await startBuild({ markdown: ITEMS, source: SOURCE }, io);
+    // Each request came back with its part of one subclass.
+    const base = { kind: 'build-convert', type: 'subclass', status: 'checked', attempts: 1 } as const;
+    disk.state.build = {
+      ...disk.state.build!,
+      stage: 'convert',
+      types: { s000: 'book', s001: 'subclass', s002: 'subclass' },
+      calls: {
+        'build-convert-a': { ...base, id: 'build-convert-a', sections: ['s001'] },
+        'build-convert-b': { ...base, id: 'build-convert-b', sections: ['s002'] },
+      },
+    };
+    const part = (feature: string) => ({
+      subclass: [{ name: 'Path of Ash', shortName: 'Ash', className: 'Barbarian', classSource: 'PHB', subclassFeatures: [`${feature}|Barbarian|PHB|Ash|TestBook|3`] }],
+    });
+    disk.results['build-convert-a'] = { records: part('Ember Rage'), failed: [] };
+    disk.results['build-convert-b'] = { records: part('Cinder Step'), failed: [] };
+
+    await advanceBuild(SOURCE.file, io);
+
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { subclass: Obj[] };
+    expect(brew.subclass).toHaveLength(1);
+    expect(brew.subclass[0].subclassFeatures).toEqual(['Ember Rage|Barbarian|PHB|Ash|TestBook|3', 'Cinder Step|Barbarian|PHB|Ash|TestBook|3']);
+    expect(disk.state.build?.failed).toEqual([]);
   });
 
   it('a name another request already converted is kept once, and not listed as a failure', async () => {

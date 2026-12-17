@@ -92,6 +92,27 @@ describe('outlineOf', () => {
     expect(by.Book.found).toBeUndefined();
   });
 
+  it("leaves a record's own lines an export made headings in the section above", () => {
+    const md = [
+      '# Feats',
+      '',
+      '## Mental Adaptability',
+      '',
+      '### *Prerequisite: Inventor*',
+      '',
+      'You think outside the box.',
+      '',
+      '## Dispel Construct',
+      '',
+      '*3rd-level abjuration*',
+      '',
+      '## **Classes:** Inventor',
+      '',
+      '**Casting Time:** 1 action',
+    ].join('\n');
+    expect(outlineOf(md).map((s) => s.heading)).toEqual(['Feats', 'Mental Adaptability', 'Dispel Construct']);
+  });
+
   it('is one section for plain text', () => {
     const out = outlineOf('Just a paragraph.\n\nAnd another one.', undefined, 'My Paste');
     expect(out).toHaveLength(1);

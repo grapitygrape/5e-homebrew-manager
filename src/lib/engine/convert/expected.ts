@@ -33,7 +33,7 @@ export const TELL_TALES: Record<
     noun: 'magic item',
   },
   background: {
-    re: /^skill proficienc(?:y|ies)\s*:/i,
+    re: /^(?:[-*+•·]\s*)*skill proficienc(?:y|ies)\s*:/i,
     label: 'Skill Proficiencies',
     noun: 'background',
   },

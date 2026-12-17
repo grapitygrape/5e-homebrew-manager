@@ -43,6 +43,8 @@ import {
   nextStage,
   outlineOf,
   outlineText,
+  mergeParts,
+  PART_PROPS,
   recordKey,
   sortCalls,
   sourceProblems,
@@ -482,8 +484,8 @@ export async function startBuild(
 
 // ---- entering the convert stage -------------------------------------------------
 
-/** The one contiguous run of spell sections, or null when there are none or several runs. */
-function spellRun(outline: OutlineSection[], types: Record<string, SectionType>): OutlineSection[] | null {
+/** Each contiguous run of spell sections. */
+function spellRuns(outline: OutlineSection[], types: Record<string, SectionType>): OutlineSection[][] {
   const runs: OutlineSection[][] = [];
   let prev = -2;
   outline.forEach((s, i) => {
@@ -492,14 +494,14 @@ function spellRun(outline: OutlineSection[], types: Record<string, SectionType>)
     else runs.push([s]);
     prev = i;
   });
-  return runs.length === 1 ? runs[0] : null;
+  return runs;
 }
 
 const normName = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /**
  * The sorted run's convert requests: the converter takes the stat blocks it
- * found and, when the sort named exactly one run of spells, that run;
+ * found and each run of spells the sort named;
  * everything else sorted (but `skip`) becomes requests. Saved with the state
  * in one write, so a stop before it re-enters here.
  */
@@ -550,8 +552,8 @@ async function enterConvert(
   const madeOf = (props: string[]): Set<string> =>
     new Set(props.flatMap((p) => ((converted as unknown as Record<string, Obj[] | undefined>)[p] ?? []).map((r) => normName(String(r.name)))));
 
-  const run = spellRun(outline, types);
-  if (run && run.some((s) => !madeOf(['spell']).has(normName(s.heading)))) {
+  for (const run of spellRuns(outline, types)) {
+    if (run.every((s) => madeOf(['spell']).has(normName(s.heading)))) continue;
     // The sort named a run of spells the converter didn't read whole: read it as a spells section.
     const after = outline[outline.indexOf(run[run.length - 1]) + 1];
     let spells: Obj[] | null = null;
@@ -597,6 +599,12 @@ async function enterConvert(
     const tells = tellTaleLines(lines, s.start, s.end)[kind].length;
     if (inside.length && inside.length >= tells) handled.add(s.id);
     else if (inside.length) note(s.id, `Converted already, leave out: ${inside.join(', ')}`);
+    else if (!tells) {
+      // No record line of its own ("Feature: Herblore" after its background): the converter reads a record up to
+      // the next record line, so this is the end of the one above when that one is done.
+      const prev = outline[outline.indexOf(s) - 1];
+      if (prev && types[prev.id] === type && handled.has(prev.id)) handled.add(s.id);
+    }
   }
 
   // Every section sorted as a creature: the converter reads stat blocks the outline's finder misses (a name at the end of prose).
@@ -959,7 +967,11 @@ function landedBrew(
       }
       for (const rec of list) {
         if (!seen.has(recordKey(prop, rec))) add(prop, rec);
-        else {
+        else if (PART_PROPS.has(prop)) {
+          // The next part of a class or subclass a size limit split across requests.
+          const first = lists[prop]?.find((r) => recordKey(prop, r) === recordKey(prop, rec));
+          if (first) mergeParts(first, rec);
+        } else {
           const name = typeof rec.name === 'string' ? rec.name : undefined;
           failed.push({ section: sectionOfName(call.sections, texts, name), ...(name ? { name } : {}), reason: 'duplicate of an earlier record' });
         }

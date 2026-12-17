@@ -143,6 +143,62 @@ describe('convertBook: records the export got wrong around', () => {
     ]);
   });
 
+  it("reads a spell whose class line an export made a heading, naming only the book's own class", () => {
+    const { spell } = convertBook({
+      markdown: [
+        '# Spells',
+        '',
+        '##### Bond Item',
+        '',
+        '*1st-level conjuration*',
+        '',
+        '## **Classes:** Inventor **Casting Time:** 1 minute **Range:** Touch **Components:** V, S **Duration:** 8 hours',
+        '',
+        'You bond with an item.',
+      ].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { spells: { start: 'Spells', end: null } },
+    });
+    expect(spell).toHaveLength(1);
+    expect(spell[0]).toMatchObject({
+      name: 'Bond Item',
+      time: [{ number: 1, unit: 'minute' }],
+      range: { type: 'point', distance: { type: 'touch' } },
+      duration: [{ type: 'timed', duration: { type: 'hour', amount: 8 } }],
+    });
+    // Not an empty list, which the schema refuses.
+    expect(spell[0]).not.toHaveProperty('classes');
+  });
+
+  it('reads a psionic spell', () => {
+    const { spell } = convertBook({
+      markdown: [
+        '# Spells',
+        '',
+        '##### Mind Spike',
+        '',
+        '*2nd-level psionic*',
+        '',
+        '**Casting Time:** 1 action',
+        '',
+        '**Range:** 60 feet',
+        '',
+        '**Components:** V',
+        '',
+        '**Duration:** Instantaneous',
+        '',
+        'A spike of thought.',
+      ].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { spells: { start: 'Spells', end: null } },
+    });
+    expect(spell).toEqual([
+      expect.objectContaining({ name: 'Mind Spike', level: 2, school: 'P' }),
+    ]);
+  });
+
   it('reads a magic item printed outside the items section', () => {
     const items = convertBook({
       markdown: [

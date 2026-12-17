@@ -116,6 +116,35 @@ describe('convertBook: backgrounds', () => {
     ]);
   });
 
+  it('reads proficiency lines exported as bulleted list items', () => {
+    const bulleted = convertBook({
+      markdown: [
+        '# Backgrounds',
+        '',
+        '## Apothecary',
+        '',
+        'You were a mixer of potions.',
+        '',
+        '- **• Skill Proficiencies:** Medicine, Nature',
+        "- **• Tool Proficiencies:** Alchemist's supplies, herbalism kit",
+        '- **• Equipment:** A set of common clothes',
+        '',
+        '## Feature: Herblore',
+        '',
+        'You know what potions are made of.',
+      ].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { backgrounds: { start: 'Backgrounds', end: null } },
+    });
+    expect(bulleted.background).toEqual([
+      expect.objectContaining({
+        name: 'Apothecary',
+        skillProficiencies: [{ medicine: true, nature: true }],
+      }),
+    ]);
+  });
+
   it('makes a variant a copy with its own description', () => {
     expect(r.background[1]).toEqual({
       name: 'Variant Lamplighter (Ember Keeper)',

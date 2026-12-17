@@ -41,6 +41,13 @@ const book = (count: number): { sections: OutlineSection[]; markdown: string[] }
 const small = { 'spell-conversion.md': 'Spell guide.', 'item-conversion.md': 'Item guide.', 'magicvariant-conversion.md': 'Variant guide.' };
 
 describe('convertCalls', () => {
+  it('asks book text for "bookData", the list the run reads it from', () => {
+    const { sections, markdown } = book(1);
+    const [call] = convertCalls({ sections, types: { s000: 'book' }, markdown, source, guides: small, callTokens: 100000 });
+    expect(call.prompt).toContain('Put the records under "bookData"');
+    expect(call.prompt).not.toContain('Put the records under "book";');
+  });
+
   it('batches by type within the call size', () => {
     const { sections, markdown } = book(6);
     const types: Record<string, SectionType> = {
@@ -227,6 +234,16 @@ describe('checkConvertReply', () => {
     });
     expect(again.records.item ?? []).toEqual([]);
     expect(again.failed[0]).toMatchObject({ name: 'Ring of Ash', reason: expect.stringMatching(/already converted/) });
+  });
+
+  it("takes a subclass another request made as its next part, not a repeat", () => {
+    const part = { name: 'Path of Ash', shortName: 'Ash', className: 'Barbarian', classSource: 'PHB', subclassFeatures: ['Cinder Step|Barbarian|PHB|Ash|LostVale|6'] };
+    const out = checkConvertReply(fenced({ subclass: [part] }), { sections: ['s000'], type: 'subclass' }, {
+      taken: new Set([recordKey('subclass', part)]),
+      source,
+    });
+    expect(out.records.subclass).toHaveLength(1);
+    expect(out.failed).toEqual([]);
   });
 
   it('prose around the fenced reply is fine', () => {

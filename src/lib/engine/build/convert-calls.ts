@@ -99,6 +99,10 @@ function promptOf(
   pages: string[],
 ): string {
   const prop = BREW_PROP[type];
+  // Book text is read from "bookData" (the run writes its own "book" head), so the reply asks for that list.
+  const list = type === 'book' ? 'bookData' : prop;
+  const sample =
+    type === 'book' ? `[{"id": ${JSON.stringify(source.json)}, "source": ${JSON.stringify(source.json)}, "data": [ ... ]}]` : '[ ... ]';
   const guideFiles = GUIDES_FOR[type].filter((f) => guides[f] !== undefined);
   return [
     `You are converting part of a 5e homebrew book, "${source.full}" (${source.rules} rules), into the homebrew format's JSON.`,
@@ -117,11 +121,11 @@ function promptOf(
     ...(pages.length
       ? ['PDF PAGES (the printed pages of the same text, to check against where the sections above look wrong)', ...pages, '']
       : []),
-    `Reply with one brew object in a \`\`\`json fence and no other text. Put the records under "${prop}"; any other kind of record (such as a class feature) goes in its own list.`,
+    `Reply with one brew object in a \`\`\`json fence and no other text. Put the records under "${list}"; any other kind of record (such as a class feature) goes in its own list.`,
     `Set "source": ${JSON.stringify(source.json)} on every record.`,
     '',
     '```json',
-    `{"_meta": ${JSON.stringify({ sources: [{ json: source.json, abbreviation: source.abbreviation, full: source.full, authors: [source.author] }] })}, "${prop}": [ ... ]}`,
+    `{"_meta": ${JSON.stringify({ sources: [{ json: source.json, abbreviation: source.abbreviation, full: source.full, authors: [source.author] }] })}, "${list}": ${sample}}`,
     '```',
     '',
   ].join('\n');
@@ -225,6 +229,25 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
  * A record's identity in a run, lowercased: its prop and name, and for the
  * features that repeat a name (a class's at each level) what tells them apart.
  */
+/**
+ * Records a size limit can split across requests (a subclass's features run over several sections): a repeat
+ * is the same record's next part, merged at landing (`mergeParts`), not a duplicate.
+ */
+export const PART_PROPS: ReadonlySet<string> = new Set(['class', 'subclass']);
+
+/** The feature lists a class or subclass record's parts add up. */
+const PART_LISTS = ['classFeatures', 'subclassFeatures'];
+
+/** `part`'s features added to `into`'s, each once, in order. */
+export function mergeParts(into: Obj, part: Obj): void {
+  for (const k of PART_LISTS) {
+    if (!Array.isArray(part[k])) continue;
+    const have = Array.isArray(into[k]) ? (into[k] as unknown[]) : [];
+    const seen = new Set(have.map((x) => JSON.stringify(x)));
+    into[k] = [...have, ...(part[k] as unknown[]).filter((x) => !seen.has(JSON.stringify(x)))];
+  }
+}
+
 export function recordKey(prop: string, rec: Obj): string {
   const part = (k: string): string => String(rec[k] ?? '');
   const tail =
@@ -260,7 +283,8 @@ const metaOf = (source: BuildSource): Obj => ({
  * A reply, checked. It is a brew object (`{"spell": [...]}`); every list in
  * it is read, `_meta` is ignored. Each record is checked alone as a one-source
  * brew, and kept or failed on its own. A record whose `recordKey` is in
- * `taken` (or repeats one earlier in the reply) fails as already converted.
+ * `taken` (or repeats one earlier in the reply) fails as already converted, except a class or subclass
+ * (`PART_PROPS`): that is its next part.
  * A record's failure names one section: the first in the call whose text
  * (`call.text`) holds the record's name, else the call's first. A failure of
  * the whole reply names every section of the call. Book text (`book`,
@@ -312,7 +336,7 @@ export function checkConvertReply(
       }
       const name = item.name;
       const key = recordKey(prop, item);
-      if (taken.has(key)) {
+      if (taken.has(key) && !PART_PROPS.has(prop)) {
         failed.push({ section: sectionOf(name), name, reason: `already converted: ${prop} "${name}"` });
         continue;
       }

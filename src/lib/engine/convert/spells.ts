@@ -25,6 +25,7 @@ export const SCHOOLS: Record<string, string> = {
   illusion: 'I',
   necromancy: 'N',
   transmutation: 'T',
+  psionic: 'P',
 };
 const SCHOOL = Object.keys(SCHOOLS).join('|');
 const LEVEL_RE = new RegExp(
@@ -123,8 +124,8 @@ const CONDITIONS = [
 /** A spell's labelled field; the colon inside the bold or after it ("**Range**: 120 feet"). */
 const FIELD_LINE =
   /^\*\*(Casting Time|Range|Components|Duration)(?::\*\*|\*\*\s*:)\s*(.*)$/;
-const FIELD_START =
-  /^\*\*(?:Casting Time|Range|Components|Duration)(?::\*\*|\*\*\s*:)/;
+/** A bold label: a spell field, or its class list ("**Classes:** Bard"). */
+const LABEL_START = /^\*\*[A-Z][\w ]*(?::\*\*|\*\*\s*:)/;
 
 /** A site spell (the fields this converter writes). */
 export interface SpellJson {
@@ -350,8 +351,14 @@ export function parseSpells(
   const warn = opts.warn ?? [];
   const spells: SpellJson[] = [];
   const spans = new Map<number, [number, string]>();
+  // A spell's own lines an export marked as headings ("## **Classes:** Inventor") don't start a spell.
+  const unhead = (s: string): string => s.trim().replace(/^#+\s*/, '');
+  const ownLine = (s: string): boolean =>
+    isHeading(s) &&
+    (LABEL_START.test(unhead(s)) || readLevelLine(unhead(s)) != null);
   const heads: number[] = [];
-  for (let i = a; i < b; i++) if (isHeading(L[i])) heads.push(i);
+  for (let i = a; i < b; i++)
+    if (isHeading(L[i]) && !ownLine(L[i])) heads.push(i);
 
   heads.forEach((i, hi) => {
     let j: number | null = null;
@@ -361,14 +368,16 @@ export function parseSpells(
         break;
       }
     }
-    const m = j ? readLevelLine(L[j].trim()) : null;
+    const m = j ? readLevelLine(unhead(L[j])) : null;
     if (!m || j == null) return;
     const name = stripMd(L[i]).trim();
     const { level, sub, school, ritual } = m;
     const end = hi + 1 < heads.length ? heads[hi + 1] : b;
 
     // Values broken across lines (an unbalanced parenthesis) are joined.
-    const raw = L.slice(j + 1, end).map((s) => s.trim());
+    const raw = L.slice(j + 1, end).map((s) =>
+      ownLine(s) ? unhead(s) : s.trim(),
+    );
     const lines: string[] = [];
     raw.forEach((s, k) => {
       if (!s || isQuoteOrAttribution(raw, k)) return;
@@ -385,7 +394,7 @@ export function parseSpells(
       const parts = lines[k].split(
         /\s+(?=\*\*(?:Casting Time|Range|Components|Duration)(?::\*\*|\*\*\s*:))/,
       );
-      if (parts.length > 1 && FIELD_START.test(parts[0]))
+      if (parts.length > 1 && LABEL_START.test(parts[0]))
         lines.splice(k, 1, ...parts);
     }
 
@@ -512,15 +521,16 @@ export function parseSpells(
         }
       }
     }
-    const cls = opts.classOverride?.[name] ?? classes;
+    // Only official classes: a list naming only the book's own (an "Inventor") is left out, not written empty.
+    const cls = (opts.classOverride?.[name] ?? classes).filter((c) =>
+      SPELL_CLASSES.includes(c),
+    );
     if (cls.length) {
       sp.classes = {
-        fromClassList: cls
-          .filter((c) => SPELL_CLASSES.includes(c))
-          .map((c) => ({
-            name: c[0].toUpperCase() + c.slice(1),
-            source: 'PHB',
-          })),
+        fromClassList: cls.map((c) => ({
+          name: c[0].toUpperCase() + c.slice(1),
+          source: 'PHB',
+        })),
       };
     }
     for (const k of ['Casting Time', 'Range', 'Components', 'Duration'])

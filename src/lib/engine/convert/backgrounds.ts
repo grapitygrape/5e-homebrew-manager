@@ -92,6 +92,10 @@ const FIELDS = [
 const ORDER = ['defining event', 'personality trait', 'ideal', 'bond', 'flaw'];
 const TABLE_STYLES = ['col-1 text-center', 'col-11'];
 
+/** A list marker or bullet before a label ("- **• Skill Proficiencies:**"). */
+const BULLET = /^(?:[-*+•·]\s*)+/;
+const unbullet = (s: string) => stripMd(s).trim().replace(BULLET, '');
+
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const word = (w: string) => new RegExp(`\\b${esc(w)}\\b`);
 
@@ -229,7 +233,7 @@ export function parseBackgrounds(
 
   const starts: [number, number][] = [];
   for (let i = a; i < b; i++) {
-    if (!/^\**Skill Proficienc/.test(stripMd(L[i]).trim())) continue;
+    if (!/^\**Skill Proficienc/.test(unbullet(L[i]))) continue;
     let j = i - 1;
     while (
       j > a &&
@@ -257,7 +261,7 @@ export function parseBackgrounds(
     // the proficiency block: label lines, values may wrap onto the next line
     const flat = L.slice(sk, firstHead)
       .filter((l) => l.trim())
-      .map((l) => stripMd(l).trim())
+      .map(unbullet)
       .join(' ');
     const fields: Record<string, string> = {};
     for (const fm of flat.matchAll(
