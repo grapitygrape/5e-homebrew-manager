@@ -11,7 +11,9 @@
  * worth reading, longest first. --words and --pagesizes default to
  * convert:pdf's pdfjs-words.json and pdfjs-pages.json beside the config, when
  * they are there. --brew writes the converted file. Exits 1 when either
- * measure is below the level a creator has to accept.
+ * measure is below the level a creator has to accept. --srd leaves the site
+ * data out (the bundled SRD stands in, as for a creator with no site) and
+ * lists the links and base creatures that then don't resolve.
  */
 import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -22,6 +24,7 @@ import {
   coverageVerdict,
   lossToAccept,
   passageLine,
+  SRD_NOTE,
   type Coverage,
 } from '../src/lib/engine/convert/index.ts';
 import { renderFile } from '../src/lib/engine/json-renderer/api/index.ts';
@@ -39,20 +42,24 @@ const beside = (cfg: string, name: string) => {
 let wordsPath = opt('--words');
 let pageSizesPath = opt('--pagesizes');
 const brewPath = opt('--brew');
+const srdOnly = args.includes('--srd');
+if (srdOnly) args.splice(args.indexOf('--srd'), 1);
 const [cfgPath] = args;
 if (!cfgPath) {
   console.error(
-    'usage: convert-check.ts <book.json> [--words words.json] [--pagesizes pages.json] [--brew out.json]',
+    'usage: convert-check.ts <book.json> [--words words.json] [--pagesizes pages.json] [--brew out.json] [--srd]',
   );
   process.exit(2);
 }
 wordsPath ??= beside(cfgPath, 'pdfjs-words.json');
 pageSizesPath ??= beside(cfgPath, 'pdfjs-pages.json');
 
-const { cfg, input } = readBookInput(cfgPath, {
+const { cfg, input, srd } = readBookInput(cfgPath, {
   words: wordsPath,
   pageSizes: pageSizesPath,
+  srd: srdOnly,
 });
+if (srd) console.log(SRD_NOTE);
 const result = convertBook(input);
 const { brew } = assembleBrew(result, cfg.book, {
   now: Math.floor(Date.now() / 1000),
@@ -92,4 +99,14 @@ if (result.report.needs.length)
   console.log(
     `needs: ${result.report.needs.length} (convert:parity lists them)`,
   );
+if (srd) {
+  // What the SRD didn't cover: links left as plain text, and creatures with no base to copy.
+  const links = result.report.sections.get('Links not resolved') ?? [];
+  const bases = result.report.needs.filter((n) => /base creature/.test(n));
+  console.log(`links not resolved: ${links.length}`);
+  for (const l of links.slice(0, 25)) console.log(`  ${l}`);
+  if (links.length > 25) console.log(`  … and ${links.length - 25} more`);
+  console.log(`base creatures not found: ${bases.length}`);
+  for (const b of bases) console.log(`  ${b}`);
+}
 process.exit(lossToAccept(cover) ? 1 : 0);

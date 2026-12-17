@@ -338,6 +338,12 @@ describe('build run, through fake files', () => {
     expect(Object.keys(disk.setAside[0].overlay.records)).toEqual(['item|old rod|old']);
   });
 
+  it('a run with no site data says the SRD stood in for it', async () => {
+    const { disk, io } = fakeIo(); // its site names are empty
+    await startBuild({ markdown: ITEMS, source: SOURCE }, io);
+    expect(disk.state.build?.converterNotes?.[0]).toMatch(/^No site data is set up: links, base items and base creatures come from the bundled SRD/);
+  });
+
   it('free text skips the sort', async () => {
     const { disk, io } = fakeIo({ noBook: true });
     const out = await startBuild({ markdown: 'Rod of Embers. A wand that glows when struck.', source: SOURCE }, io);

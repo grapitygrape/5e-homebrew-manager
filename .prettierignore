@@ -12,3 +12,5 @@ src/lib/engine/json-renderer
 # Generated injected script bundles; edit src/lib/{site-browser,renderer-supersede}/
 src-tauri/src/site-browser.js
 deploy-modules/content-replacement/renderer-supersede.js
+# Generated SRD data; npm run srd:data
+src/lib/engine/convert/srd-data.json

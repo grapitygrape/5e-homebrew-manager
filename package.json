@@ -47,6 +47,7 @@
     "convert:parity": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/convert-parity.ts",
     "convert:pdf": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/convert-pdf.ts",
     "convert:draft": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/convert-draft.ts",
+    "srd:data": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/srd-data.ts",
     "verify:customizer": "npm --prefix customizer run lint:css && npm --prefix customizer test",
     "verify": "npm run scripts:bundle -- --check && npm run check && npm test && npm run mimic:check && npm run renderer:check && npm run markdown:check && npm run audit -- --quiet --if-configured && npm run guides:enums -- --if-configured"
   },

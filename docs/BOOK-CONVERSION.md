@@ -216,6 +216,25 @@ names (`RefNames`, from the site data through `refNamesFromSite`, or
 `tools/conversion/refnames.json`), the edition (a 2024 book links to
 XPHB/XMM/XDMG first), and the book's own creatures as they are found.
 
+### With no site data
+
+A creator has no site checkout, so the converter falls back to
+`convert/srd-data.json`: the SRD 5.1 and 5.2 names, base items, base
+creatures and items (name and source only, all the gear reader needs), with
+the CC-BY-4.0 attribution (`SRD_ATTRIBUTION` in `convert/srd.ts`).
+`npm run srd:data -- <site data folder>` writes it from the entries the site
+marks `srd` and `srd52`; don't edit it by hand. Build New Source uses it when
+the site gives no names, and says so first in the converter's notes. The
+scripts use it when there's no refnames.json or the config has no
+`inputs.data`; `convert:check -- <book.json> --srd` leaves the site data out
+on purpose and lists what then doesn't resolve.
+
+The report's "Links not resolved" section lists the names the text marks as
+a link that no reference data holds: a stat block's spells, and creature
+names printed with a book's code. Base creatures a box can't find are needs.
+Italic names in prose that no list holds stay italic without being listed:
+the text can't tell those from emphasis.
+
 ## Drafting a book's config
 
 Before converting, the creator needs a config: the book's title and source

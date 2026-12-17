@@ -72,7 +72,7 @@ import type { Edition, RefNames } from './refs.ts';
 import { Report } from './report.ts';
 import { parseSpells, type SpellJson } from './spells.ts';
 import { StatblockReader, type Monster } from './statblock.ts';
-import { Tagger } from './tagger.ts';
+import { Tagger, unresolvedLines } from './tagger.ts';
 import { placeRollTables } from './book-tables.ts';
 import {
   dnTables,
@@ -105,6 +105,7 @@ export * from './roll-tables.ts';
 export * from './report.ts';
 export * from './similar.ts';
 export * from './spells.ts';
+export * from './srd.ts';
 export * from './statblock.ts';
 export * from './table.ts';
 export * from './tagger.ts';
@@ -660,6 +661,8 @@ export function convertBook(input: ConvertInput): ConvertResult {
     book,
   ])
     pruneEmpty(x);
+  // Names the text marks as a link that no reference data holds: plain text in the brew.
+  report.section('Links not resolved', unresolvedLines(tagger.unresolved));
   return {
     monster,
     spell,

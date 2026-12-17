@@ -71,6 +71,10 @@ import {
   draftBookConfig,
   keptShares,
   listedCoverage,
+  loadSrd,
+  noSiteNames,
+  SRD_NOTE,
+  type ConverterData,
   tellTaleLines,
   type BookSection,
   type ConvertResult,
@@ -127,8 +131,10 @@ export interface BuildIo extends IntakeIo {
   create(file: string, text: string): Promise<void>;
   /** A conversion guide's text by file name. */
   guide(name: string): Promise<string>;
-  /** The names the converter links text to. */
+  /** The names the converter links text to, from the site (none when no site data is set up). */
   refs(): Promise<RefNames>;
+  /** The site's base items, items and 2014 and 2024 bestiaries, for the converter; unset or null with no site data. */
+  siteBases?(): Promise<Pick<ConverterData, 'baseItems' | 'baseCreatures' | 'siteItems'> | null>;
   /** Save the Foundry version of the finished brew. */
   saveSnapshot?(file: string): Promise<void>;
   /** Write the brew's text whole ("make changes"). */
@@ -194,6 +200,17 @@ export const apiBuildIo: BuildIo = {
   setAside: (file) => setAsideIntake(file),
   listBuilds: () => listBuilds(),
   refs: () => refNamesFromSite(async (p) => (await getPreviewSiteFiles([p]))[p] ?? null),
+  siteBases: async () => {
+    const files = await getPreviewSiteFiles(['items-base.json', 'items.json', 'bestiary/bestiary-mm.json', 'bestiary/bestiary-xmm.json']);
+    const list = (p: string, key: string): Obj[] => ((files[p] as Obj | undefined)?.[key] as Obj[] | undefined) ?? [];
+    const baseItems = list('items-base.json', 'baseitem');
+    if (!baseItems.length) return null;
+    return {
+      baseItems: baseItems as ConverterData['baseItems'],
+      siteItems: list('items.json', 'item') as ConverterData['siteItems'],
+      baseCreatures: [...list('bestiary/bestiary-mm.json', 'monster'), ...list('bestiary/bestiary-xmm.json', 'monster')] as ConverterData['baseCreatures'],
+    };
+  },
   saveSnapshot: async (file) => {
     // The brew as Send to Foundry builds from it: prices, then the intake overlay.
     // Imported here, not at the top: foundry-export builds its default io from lib/api when loaded.
@@ -307,6 +324,21 @@ const TYPE_PROPS: Partial<Record<SectionType, string[]>> = {
   creature: ['monster'],
 };
 
+/**
+ * What the converter takes from site data: the site's, or with no site data
+ * set up the bundled SRD's (`srd` set). A 2024 book's base creatures come
+ * 2024 first, as the first of a name is the one a box copies.
+ */
+async function converterData(io: BuildIo, source: BuildSource): Promise<ConverterData> {
+  const refs = await io.refs();
+  const site = noSiteNames(refs) ? null : await io.siteBases?.();
+  const data = site ? { refs, ...site, srd: false } : { ...(await loadSrd()), srd: true };
+  const newer = (m: ConverterData['baseCreatures'][number]): boolean => (m as unknown as Obj).source === 'XMM';
+  const baseCreatures =
+    source.rules === '2024' ? [...data.baseCreatures.filter(newer), ...data.baseCreatures.filter((m) => !newer(m))] : data.baseCreatures;
+  return { refs: data.refs, baseItems: data.baseItems, siteItems: data.siteItems, baseCreatures, srd: data.srd };
+}
+
 /** The line (in `outlineText(markdown)`'s lines) of each stat block's name the converter's reader finds. */
 const statblockNameLines = (lines: string[], refs: RefNames, source: BuildSource): number[] =>
   new StatblockReader(new Tagger({ refs, edition: editionOf(source), localSource: source.json }))
@@ -362,7 +394,8 @@ export async function startBuild(
   if ((await io.state(source.file)).build)
     throw new Error(`A run for ${source.file} already exists. Open it from the list on Build New Source.`);
 
-  const refs = await io.refs();
+  const data = await converterData(io, source);
+  const { refs } = data;
   const edition = editionOf(source);
   // The converter reads what it can with a config drafted from the book: its spells, items and backgrounds sections.
   const { config } = draftBookConfig({
@@ -374,11 +407,14 @@ export async function startBuild(
   const base = {
     markdown,
     refs,
+    baseItems: data.baseItems,
+    siteItems: data.siteItems,
+    baseCreatures: data.baseCreatures,
     source: source.json,
     edition,
     ...(pdf ? { pdfText: pdf.pdfText, bookmarks: pdf.bookmarks, pageWords: pdf.pageWords } : {}),
   };
-  const notes: string[] = [];
+  const notes: string[] = data.srd ? [SRD_NOTE] : [];
   let converted: ConvertResult;
   try {
     converted = convertBook({ ...base, sections: config.sections });
@@ -514,7 +550,7 @@ async function enterConvert(
     try {
       spells = convertBook({
         markdown: src.markdown,
-        refs: await io.refs(),
+        refs: (await converterData(io, source)).refs,
         source: source.json,
         edition: editionOf(source),
         creatures: false,
@@ -539,7 +575,7 @@ async function enterConvert(
   }
 
   const creatureIds = new Set(build.found?.filter((id) => types[id] === 'creature'));
-  const nameLines = creatureIds.size || converted.rejected?.length ? statblockNameLines(lines, await io.refs(), source) : [];
+  const nameLines = creatureIds.size || converted.rejected?.length ? statblockNameLines(lines, (await converterData(io, source)).refs, source) : [];
   if (creatureIds.size) {
     // A creature section is done when a creature was made for each "Hit Points" line in it.
     // Longest first: a name line is the creature's whose name it starts with ("**Putto** *Small celestial*").

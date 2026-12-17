@@ -514,3 +514,23 @@ export class Tagger {
     return n;
   }
 }
+
+/**
+ * The tagger's unresolved names as report lines, each once, with a count when
+ * it repeats. Loose matches ("fuzzy:") are left out: they did resolve.
+ */
+export function unresolvedLines(unresolved: string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const u of unresolved) {
+    if (u.startsWith('fuzzy:')) continue;
+    const spell = /^spell:(.*)$/.exec(u);
+    const marked = /^(.*)\[([^\]]+?)(?:->[^\]]*)?\]$/.exec(u);
+    const line = spell
+      ? `spell '${spell[1]}' in a stat block's spellcasting`
+      : marked
+        ? `'${marked[1]}', marked ${marked[2]}`
+        : u;
+    counts.set(line, (counts.get(line) ?? 0) + 1);
+  }
+  return [...counts].map(([l, n]) => (n > 1 ? `${l} (${n} times)` : l));
+}
