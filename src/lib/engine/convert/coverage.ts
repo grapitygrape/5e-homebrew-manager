@@ -126,20 +126,55 @@ function sourceWords(
   return out;
 }
 
-/** How much of `source` reached `output` (the brew rendered as text), and the passages that didn't. */
-export function coverage(source: SourcePart[], output: string): Coverage {
-  const src = sourceWords(source);
+/** The output's words in runs of five, lower-cased, and all of them joined. */
+interface OutputRuns {
+  runs: Set<string>;
+  all: string;
+}
+
+function outputRuns(output: string): OutputRuns {
   const out = words(output).map((w) => w.toLowerCase());
   const runs = new Set<string>();
   for (let i = 0; i + RUN <= out.length; i++)
     runs.add(out.slice(i, i + RUN).join(' '));
-  const low = src.map((w) => w.word.toLowerCase());
+  return { runs, all: out.join(' ') };
+}
+
+/** Which of the source's words are in the output: 1 kept, 0 lost. */
+function keptWords(src: string[], out: OutputRuns): Uint8Array {
+  const low = src.map((w) => w.toLowerCase());
   const kept = new Uint8Array(src.length);
   for (let i = 0; i + RUN <= low.length; i++)
-    if (runs.has(low.slice(i, i + RUN).join(' '))) kept.fill(1, i, i + RUN);
+    if (out.runs.has(low.slice(i, i + RUN).join(' '))) kept.fill(1, i, i + RUN);
   // a source too short for a run of five: kept when its words are all there
-  if (src.length && src.length < RUN && out.join(' ').includes(low.join(' ')))
+  if (src.length && src.length < RUN && out.all.includes(low.join(' ')))
     kept.fill(1);
+  return kept;
+}
+
+/**
+ * For each text, the share of its words (0 to 100) found in `output`: which
+ * parts of a source a rendered text already holds. A text with no words to
+ * compare counts as held.
+ */
+export function keptShares(texts: string[], output: string): number[] {
+  const out = outputRuns(output);
+  return texts.map((t) => {
+    const src = sourceWords([{ text: t }]).map((w) => w.word);
+    const kept = keptWords(src, out);
+    return src.length
+      ? (100 * kept.reduce((n, k) => n + k, 0)) / src.length
+      : 100;
+  });
+}
+
+/** How much of `source` reached `output` (the brew rendered as text), and the passages that didn't. */
+export function coverage(source: SourcePart[], output: string): Coverage {
+  const src = sourceWords(source);
+  const kept = keptWords(
+    src.map((w) => w.word),
+    outputRuns(output),
+  );
 
   const passages: (LostPassage & { end: number })[] = [];
   for (let i = 0; i < src.length; i++) {

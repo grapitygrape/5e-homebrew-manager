@@ -28,7 +28,7 @@ import {
   saveHomebrewFile,
   setAsideIntake,
 } from '#lib/api/index.ts';
-import { mergeIntoBrew, parseModelReply } from '#lib/engine/audit/brew-merge.ts';
+import { ID_PROPS, mergeIntoBrew, parseModelReply } from '#lib/engine/audit/brew-merge.ts';
 import {
   BREW_PROP,
   CONVERT_KIND,
@@ -60,11 +60,17 @@ import {
 } from '#lib/engine/build/index.ts';
 import { snapshotFiles } from '#lib/engine/build/snapshot.ts';
 import {
+  COVERAGE_ACCEPT,
   Tagger,
   StatblockReader,
+  assembleBrew,
+  bookContents,
   bookCoverage,
   convertBook,
+  keptShares,
   listedCoverage,
+  type BookSection,
+  type ConvertResult,
   refNamesFromSite,
   type RefNames,
   type WordsOf,
@@ -289,6 +295,38 @@ const convertedLists = (c: BuildConverted | undefined): [string, Obj[]][] => [
   ['spell', c?.spell ?? []],
 ];
 
+/** What the converter's book text embeds besides stat blocks, by brew list. */
+function embeddedOf(c: ConvertResult): Record<string, Obj[]> {
+  const lists: [string, unknown[]][] = [
+    ['spell', c.spell],
+    ['item', c.item],
+    ['magicvariant', c.magicvariant],
+  ];
+  return Object.fromEntries(lists.filter(([, l]) => l.length).map(([k, l]) => [k, l as Obj[]]));
+}
+
+/**
+ * The converter's book text as the renderer writes it, to tell which book
+ * sections it already holds: with the book's head and contents (it renders
+ * nothing without them) and the records it embeds (a stat block's "Actions"
+ * section is held by its embed). Without pages: "Heading p12" splits a short
+ * section's words from its heading's.
+ */
+function bookTextOf(converted: BuildConverted, source: string): string {
+  const data = JSON.parse(JSON.stringify(converted.book ?? [], (k, v: unknown) => (k === 'page' ? undefined : v))) as Obj[];
+  const records: Record<string, Obj[]> = { ...converted.embedded };
+  for (const [prop, list] of convertedLists(converted)) records[prop] = [...(records[prop] ?? []), ...list];
+  return renderFile(
+    {
+      _meta: { sources: [{ json: source, abbreviation: source, full: source, authors: [], version: '1.0.0' }] },
+      book: [{ name: source, id: source, source, contents: data.map((s) => ({ name: String(s.name ?? '') })) }],
+      bookData: [{ id: source, source, data }],
+      ...records,
+    },
+    'text',
+  );
+}
+
 // ---- start ---------------------------------------------------------------------
 
 export interface StartInput {
@@ -301,9 +339,10 @@ export interface StartInput {
 
 /**
  * Start a build: refuse a name that exists, keep the input, let the converter
- * read the stat blocks, and write the first requests: the sort's, or, for one
- * section, its convert request (typed from what the converter found, else as
- * book text).
+ * read the stat blocks and the book text, and write the first requests: the
+ * sort's, or, for one section, its convert request (typed from what the
+ * converter found, else as book text) unless the converter holds it all, when
+ * the run lands at once.
  */
 export async function startBuild(
   input: StartInput,
@@ -340,7 +379,13 @@ export async function startBuild(
   await io.saveSource(source.file, {
     markdown,
     ...(pdf ? { pdf: { pdfText: pdf.pdfText, pageWords: pdf.pageWords, bookmarks: pdf.bookmarks } } : {}),
-    converted: { monster: converted.monster as unknown as Obj[], spell: [] },
+    converted: {
+      monster: converted.monster as unknown as Obj[],
+      spell: [],
+      book: converted.book as unknown as Obj[],
+      contents: converted.contents as unknown as Obj[],
+      embedded: embeddedOf(converted),
+    },
   });
 
   const build: BuildState = {
@@ -364,7 +409,9 @@ export async function startBuild(
     // One section needs no sort: its type is what the converter found, else book text.
     build.types = Object.fromEntries(outline.map((s) => [s.id, s.found === 'creature' ? 'creature' : 'book'] as const));
     await enterConvert(source.file, io, state, outline, callTokens);
-    return { file: source.file, stage: 'convert' };
+    // The converter may have taken it all: then nothing waits on a reply and the run lands now.
+    const { stage } = await advanceBuild(source.file, io);
+    return { file: source.file, stage };
   }
 
   const calls = sortCalls(outline, callTokens, source, { now: nowIso() });
@@ -436,6 +483,16 @@ async function enterConvert(
       const made = new Set(spells.map((s) => normName(String(s.name))));
       for (const s of run) if (made.has(normName(s.heading))) handled.add(s.id);
     }
+  }
+
+  // A book section whose text the converter's book holds needs no request.
+  const bookIds = Object.keys(types).filter((id) => types[id] === 'book' && !handled.has(id));
+  if (bookIds.length && converted.book?.length) {
+    const texts = sectionTexts(outline, outlineText(src.markdown).split('\n'));
+    const shares = keptShares(bookIds.map((id) => texts[id] ?? ''), bookTextOf(converted, source.json));
+    bookIds.forEach((id, i) => {
+      if (shares[i] >= COVERAGE_ACCEPT) handled.add(id);
+    });
   }
 
   const todo = Object.fromEntries(Object.entries(types).filter(([id]) => !handled.has(id)));
@@ -610,16 +667,82 @@ export async function checkBuildReplies(
 
 // ---- advancing ------------------------------------------------------------------
 
-/** The brew file's text: the converter's records first, then each checked request's, in document order. */
+/** A text section a request wrote, placed by the outline section its request starts at. */
+interface BookPiece {
+  pos: number;
+  sec: Obj;
+  /** Its contents entry's name when the section has none. */
+  heading: string;
+}
+
+/**
+ * The run's one book text: the converter's chapters, with the sections the
+ * requests wrote put in where their own outline section stands. A chapter
+ * stands at the outline section of its name, else just after the one before.
+ */
+function mergedBook(
+  converted: BuildConverted | undefined,
+  outline: OutlineSection[],
+  pieces: BookPiece[],
+): { data: Obj[]; contents: Obj[] } {
+  const chapters = converted?.book ?? [];
+  const contents = converted?.contents ?? [];
+  const placed: { pos: number; sec: Obj; entry: Obj }[] = [];
+  let at = 0;
+  chapters.forEach((sec, i) => {
+    // A chapter with no text: the "Front Matter" of a book that opens on a heading.
+    if (Array.isArray(sec.entries) && !sec.entries.length) return;
+    const n = normName(String(sec.name ?? ''));
+    const hit = outline.findIndex((s, j) => j >= at && normName(s.heading) === n);
+    if (hit >= 0) at = hit;
+    placed.push({ pos: at, sec, entry: contents[i] ?? { name: String(sec.name ?? '') } });
+  });
+  const seen = new Set(chapters.map((s) => JSON.stringify(s)));
+  for (const p of pieces) {
+    // An asked-again request can repeat a section the first answer gave.
+    const key = JSON.stringify(p.sec);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const entry = bookContents([p.sec as unknown as BookSection])[0] as unknown as Obj;
+    placed.push({ pos: p.pos, sec: p.sec, entry: { ...entry, name: typeof p.sec.name === 'string' ? p.sec.name : p.heading } });
+  }
+  // Stable: at one place the converter's chapter comes first.
+  placed.sort((a, b) => a.pos - b.pos);
+  return { data: placed.map((p) => p.sec), contents: placed.map((p) => p.entry) };
+}
+
+/** The brew list a book text's embed (`{"type": "statblock", "tag": ...}`) names. */
+const EMBED_PROPS: Record<string, string[]> = {
+  creature: ['monster'],
+  spell: ['spell'],
+  item: ['item', 'magicvariant'],
+  background: ['background'],
+};
+
+/** Every stat block embed in `entries`, at any depth. */
+function embedsIn(entries: unknown, out: { tag: string; name: string }[] = []): { tag: string; name: string }[] {
+  if (Array.isArray(entries)) for (const e of entries) embedsIn(e, out);
+  else if (entries && typeof entries === 'object') {
+    const e = entries as Obj;
+    if (e.type === 'statblock' && typeof e.name === 'string') out.push({ tag: String(e.tag ?? 'creature'), name: e.name });
+    for (const v of Object.values(e)) if (v && typeof v === 'object') embedsIn(v, out);
+  }
+  return out;
+}
+
+/** The brew file's text: the converter's records first, then each checked request's, in document order; then the one book text. */
 function landedBrew(
   build: BuildState,
   src: BuildSourceFiles,
   results: Record<string, BuildResult>,
+  outline: OutlineSection[],
   texts: Record<string, string>,
   at: Date,
 ): { text: string; failed: BuildFailure[]; records: number } {
   const { source } = build;
   const lists: Record<string, Obj[]> = {};
+  const pieces: BookPiece[] = [];
+  const posOf = new Map(outline.map((s, i) => [s.id, i]));
   const seen = new Set<string>();
   const failed: BuildFailure[] = [];
   let records = 0;
@@ -636,7 +759,18 @@ function landedBrew(
     .filter((c) => c.kind === CONVERT_KIND && results[c.id])
     .sort(byFirstSection);
   for (const call of calls)
-    for (const [prop, list] of Object.entries(results[call.id].records))
+    for (const [prop, list] of Object.entries(results[call.id].records)) {
+      if (ID_PROPS.has(prop)) {
+        // The run writes its own book head; a request's text sections join its one book.
+        if (prop === 'bookData' || prop === 'adventureData') {
+          const first = outline[posOf.get(call.sections[0]) ?? -1];
+          for (const rec of list)
+            for (const sec of Array.isArray(rec.data) ? rec.data : [])
+              if (sec && typeof sec === 'object')
+                pieces.push({ pos: posOf.get(call.sections[0]) ?? outline.length, sec: sec as Obj, heading: first?.heading ?? source.full });
+        }
+        continue;
+      }
       for (const rec of list) {
         if (!seen.has(recordKey(prop, rec))) add(prop, rec);
         else {
@@ -644,8 +778,37 @@ function landedBrew(
           failed.push({ section: sectionOfName(call.sections, texts, name), ...(name ? { name } : {}), reason: 'duplicate of an earlier record' });
         }
       }
+    }
 
   const secs = Math.floor(at.getTime() / 1000);
+  const book = mergedBook(src.converted, outline, pieces);
+  let head: Obj = {};
+  if (book.data.length) {
+    // What the book text embeds and no request made: the converter's own record.
+    for (const { tag, name } of embedsIn(book.data)) {
+      const props = EMBED_PROPS[tag] ?? [];
+      if (props.some((p) => seen.has(recordKey(p, { name })))) continue;
+      for (const p of props) {
+        const rec = src.converted?.embedded?.[p]?.find((r) => recordKey(p, r) === recordKey(p, { name }));
+        if (rec) {
+          add(p, rec);
+          break;
+        }
+      }
+    }
+    const { brew } = assembleBrew(
+      { book: book.data as unknown as BookSection[], contents: book.contents as never },
+      {
+        title: source.full,
+        source: source.json,
+        abbreviation: source.abbreviation,
+        authors: [source.author],
+        edition: editionOf(source),
+      },
+      { now: secs, today: at.toISOString().slice(0, 10) },
+    );
+    head = { book: brew.book, bookData: brew.bookData };
+  }
   const brew = {
     _meta: {
       sources: [
@@ -655,6 +818,7 @@ function landedBrew(
       dateLastModified: secs,
       edition: editionOf(source),
     },
+    ...head,
     ...lists,
   };
   return { text: `${JSON.stringify(brew, null, '\t')}\n`, failed, records };
@@ -685,7 +849,7 @@ async function land(file: string, io: BuildIo, start: BuildState): Promise<strin
     await saveBuild(file, io, build);
   }
   const at = new Date(build.landingAt!);
-  const brew = landedBrew(build, src, results, texts, at);
+  const brew = landedBrew(build, src, results, outline, texts, at);
   try {
     await io.create(build.source.file, brew.text);
   } catch (e) {

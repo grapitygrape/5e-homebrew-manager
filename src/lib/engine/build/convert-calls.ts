@@ -7,6 +7,7 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import { estimateTokens } from '../intake/prompt.ts';
+import { ID_PROPS } from '../audit/brew-merge.ts';
 import { parseJsonReply } from '../intake/reply.ts';
 import type { IntakeCallMeta } from '../intake/review.ts';
 import { callId, textHash } from '../intake/state.ts';
@@ -248,7 +249,9 @@ const metaOf = (source: BuildSource): Obj => ({
  * `taken` (or repeats one earlier in the reply) fails as already converted.
  * A record's failure names one section: the first in the call whose text
  * (`call.text`) holds the record's name, else the call's first. A failure of
- * the whole reply names every section of the call.
+ * the whole reply names every section of the call. Book text (`book`,
+ * `bookData` and their adventure twins) is known by its id, not a name, and
+ * is never taken: every request's text goes into the run's one book.
  */
 export function checkConvertReply(
   text: string,
@@ -283,6 +286,13 @@ export function checkConvertReply(
     if (prop === '_meta' || !Array.isArray(list)) continue;
     for (const item of list) {
       found++;
+      if (ID_PROPS.has(prop) && isObj(item)) {
+        const record: Obj = { ...item, source: opts.source.json };
+        const problems = opts.validate?.({ _meta: meta, [prop]: [record] }) ?? [];
+        if (problems.length) failed.push({ section: sectionOf(), reason: `${prop}: ${problems.join('; ')}` });
+        else (records[prop] ??= []).push(record);
+        continue;
+      }
       if (!isObj(item) || typeof item.name !== 'string' || !item.name.trim()) {
         failed.push({ section: sectionOf(), reason: `a record under "${prop}" has no name` });
         continue;

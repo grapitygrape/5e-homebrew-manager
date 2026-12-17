@@ -107,6 +107,11 @@ export interface PdfStored {
 export interface BuildConverted {
   monster: Obj[];
   spell: Obj[];
+  /** The book text the converter read, a section per chapter, and its contents (unset in a run started before they were kept). */
+  book?: Obj[];
+  contents?: Obj[];
+  /** Records the book text embeds that no request may make (spells, items, backgrounds), by brew list: landed when the brew has none of that name. */
+  embedded?: Record<string, Obj[]>;
 }
 
 /** What the run keeps of the input (`source/`). */

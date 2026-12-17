@@ -33,7 +33,12 @@ import { UNKNOWN_SOURCE } from './convert-prompt.ts';
 import { isObj, nonBlank, type Obj } from '../../util.ts';
 
 // Book-like entries are keyed by id, as on the site.
-const ID_PROPS = new Set(['book', 'bookData', 'adventure', 'adventureData']);
+export const ID_PROPS: ReadonlySet<string> = new Set([
+  'book',
+  'bookData',
+  'adventure',
+  'adventureData',
+]);
 
 /** Which existing entry a reply entry replaces; null when it can't say. */
 function mergeKey(prop: string, e: Obj): string | null {

@@ -132,8 +132,12 @@ const HULK = [
   'Notes on the hulk.',
 ].join('\n');
 
-/** The app data folder and the homebrew folder, in memory. */
-function fakeIo(opts: { existing?: string[]; missingGuide?: string } = {}) {
+/**
+ * The app data folder and the homebrew folder, in memory. `noBook` keeps the
+ * source without the converter's book text, as a run started before it was
+ * kept: every book section is a request, which a test can answer.
+ */
+function fakeIo(opts: { existing?: string[]; missingGuide?: string; noBook?: boolean } = {}) {
   const disk = {
     state: emptyIntakeState(),
     calls: [] as IntakeCallMeta[],
@@ -192,6 +196,10 @@ function fakeIo(opts: { existing?: string[]; missingGuide?: string } = {}) {
         throw boom;
       }
       disk.source = structuredClone(s);
+      if (opts.noBook && disk.source.converted) {
+        delete disk.source.converted.book;
+        delete disk.source.converted.contents;
+      }
     },
     loadSource: async () => structuredClone(disk.source!),
     saveBuildResult: async (_f, call, r) => {
@@ -331,7 +339,7 @@ describe('build run, through fake files', () => {
   });
 
   it('free text skips the sort', async () => {
-    const { disk, io } = fakeIo();
+    const { disk, io } = fakeIo({ noBook: true });
     const out = await startBuild({ markdown: 'Rod of Embers. A wand that glows when struck.', source: SOURCE }, io);
     expect(out).toEqual({ file: SOURCE.file, stage: 'convert' });
     expect(disk.state.build?.stage).toBe('convert');
@@ -342,8 +350,16 @@ describe('build run, through fake files', () => {
     expect(disk.prompts[convert[0].id]).toContain('GUIDE bookdata-conversion.md');
   });
 
+  it('a paste the converter holds lands at once', async () => {
+    const { disk, io } = fakeIo();
+    const out = await startBuild({ markdown: 'Rod of Embers. A wand that glows when struck.', source: SOURCE }, io);
+    expect(out.stage).not.toBe('convert');
+    expect(kinds(disk, 'build-convert')).toEqual([]);
+    expect(disk.created[SOURCE.file]).toContain('A wand that glows when struck.');
+  });
+
   it('a guide that will not read stops the run', async () => {
-    const { io } = fakeIo({ missingGuide: 'bookdata-conversion.md' });
+    const { io } = fakeIo({ missingGuide: 'bookdata-conversion.md', noBook: true });
     await expect(startBuild({ markdown: 'Rod of Embers. A wand.', source: SOURCE }, io)).rejects.toThrow(/no guide/);
   });
 
@@ -355,11 +371,11 @@ describe('build run, through fake files', () => {
     await checkBuildReplies(SOURCE.file, io);
 
     expect(disk.source?.converted?.spell.map((s) => s.name)).toEqual(['Ashen Veil', 'Spark', 'Frost Nail']);
-    const asked = kinds(disk, 'build-convert').flatMap((c) => disk.state.build!.calls[c.id].sections);
-    expect(asked).toHaveLength(2);
-    expect(disk.state.build?.handled?.length).toBe(3);
-    for (const id of disk.state.build!.handled!) expect(asked).not.toContain(id);
-    for (const c of kinds(disk, 'build-convert')) expect(disk.prompts[c.id]).not.toContain('Ashen Veil');
+    // The book text around the spells is the converter's too: nothing is asked.
+    expect(kinds(disk, 'build-convert')).toEqual([]);
+    expect(disk.state.build?.handled).toHaveLength(5);
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { spell: Obj[] };
+    expect(brew.spell.map((s) => s.name)).toEqual(['Ashen Veil', 'Spark', 'Frost Nail']);
   });
 
   it('a stat block is left to the converter and shown to the sort', async () => {
@@ -372,10 +388,9 @@ describe('build run, through fake files', () => {
 
     answer(disk, { typeOf: (h) => (h === 'Mire Hulk' ? 'creature' : 'book') });
     await checkBuildReplies(SOURCE.file, io);
-    const asked = kinds(disk, 'build-convert').flatMap((c) => disk.state.build!.calls[c.id].sections);
-    expect(disk.state.build?.handled).toHaveLength(1);
-    expect(asked).toHaveLength(2);
-    expect(asked).not.toContain(disk.state.build!.handled![0]);
+    // The stat block and the book text around it are the converter's: nothing is asked.
+    expect(kinds(disk, 'build-convert')).toEqual([]);
+    expect(disk.state.build?.handled).toHaveLength(3);
   });
 
   it('checking the last sort reply writes the convert calls', async () => {
@@ -391,8 +406,9 @@ describe('build run, through fake files', () => {
     const byType = Object.fromEntries(
       kinds(disk, 'build-convert').map((c) => [disk.state.build!.calls[c.id].type, disk.state.build!.calls[c.id].sections.length]),
     );
-    expect(byType).toEqual({ book: 1, item: 2 });
-    expect(disk.guidesRead).toEqual(expect.arrayContaining(['item-conversion.md', 'bookdata-conversion.md']));
+    // The chapter's own text is the converter's book text: only the items are asked.
+    expect(byType).toEqual({ item: 2 });
+    expect(disk.guidesRead).toEqual(['item-conversion.md', 'magicvariant-conversion.md']);
   });
 
   it('a sort reply that leaves a section out is asked again for that section', async () => {
@@ -418,7 +434,7 @@ describe('build run, through fake files', () => {
   });
 
   it('resumes at the stored stage', async () => {
-    const { disk, io } = fakeIo();
+    const { disk, io } = fakeIo({ noBook: true });
     await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
     answer(disk, { itemsOf: (h) => [h] }); // a reply is waiting, unchecked
     const saves = disk.saves;
@@ -482,7 +498,7 @@ describe('build run, through fake files', () => {
   });
 
   it('lands the good records when a call failed twice', async () => {
-    const { disk, io } = fakeIo();
+    const { disk, io } = fakeIo({ noBook: true });
     await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
     answer(disk, { itemsOf: () => ['Ember Rod', 'Broken'] });
     const first = await checkBuildReplies(SOURCE.file, io);
@@ -526,6 +542,57 @@ describe('build run, through fake files', () => {
     expect(brew.item.map((i) => i.name)).toEqual(['Shelf', 'Ember Wand']);
   });
 
+  it('two text chapters land as one book and one bookData, with no request for them', async () => {
+    const { disk, io } = fakeIo();
+    const book = [
+      '# The Ember Coast',
+      '',
+      'Black sand runs for miles under a sky the colour of old iron.',
+      '',
+      '# The Ash Hills',
+      '',
+      'Grey slopes climb toward a ridge where nothing grows but thorn.',
+    ].join('\n');
+    await startBuild({ markdown: book, source: SOURCE }, io);
+    answer(disk, { typeOf: () => 'book' });
+    await checkBuildReplies(SOURCE.file, io);
+
+    expect(kinds(disk, 'build-convert')).toEqual([]);
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { book: Obj[]; bookData: { data: Obj[] }[] };
+    const chapters = ['The Ember Coast', 'The Ash Hills'];
+    expect(brew.book).toHaveLength(1);
+    expect(brew.book[0]).toMatchObject({ id: 'TestBook', source: 'TestBook', name: 'Test Book' });
+    expect((brew.book[0].contents as Obj[]).map((c) => c.name)).toEqual(chapters);
+    expect(brew.bookData).toHaveLength(1);
+    expect(brew.bookData[0].data.map((s) => s.name)).toEqual(chapters);
+    expect(JSON.stringify(brew.bookData[0].data)).toMatch(/Black sand runs.*Grey slopes climb/);
+  });
+
+  it('book text from several requests joins the one bookData, in document order', async () => {
+    const { disk, io } = fakeIo({ noBook: true });
+    const book = ['# Coast', '', 'Black sand for miles.', '', '# Hills', '', 'Grey slopes and thorn.', '', '# Ridge', '', 'Nothing grows.'].join('\n');
+    // A call size of 1 token: every section is its own request.
+    await startBuild({ markdown: book, source: SOURCE, callTokens: 1 }, io);
+    answer(disk, { typeOf: () => 'book' });
+    await checkBuildReplies(SOURCE.file, io);
+    // Each reply has the book's head and its text, under the book's one id.
+    for (const call of kinds(disk, 'build-convert').reverse()) {
+      const heading = /^=== SECTION s\d{3}: (.*) ===$/m.exec(disk.prompts[call.id])![1];
+      disk.replies[call.id] = fence({
+        book: [{ name: 'Test Book', id: 'TestBook', source: 'TestBook', contents: [{ name: heading }] }],
+        bookData: [{ id: 'TestBook', source: 'TestBook', data: [{ type: 'section', name: heading, entries: [`About the ${heading}.`] }] }],
+      });
+    }
+    await checkBuildReplies(SOURCE.file, io);
+
+    expect(disk.state.build?.failed).toEqual([]);
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { book: Obj[]; bookData: { data: Obj[] }[] };
+    expect(brew.book).toHaveLength(1);
+    expect((brew.book[0].contents as Obj[]).map((c) => c.name)).toEqual(['Coast', 'Hills', 'Ridge']);
+    expect(brew.bookData).toHaveLength(1);
+    expect(brew.bookData[0].data.map((s) => s.name)).toEqual(['Coast', 'Hills', 'Ridge']);
+  });
+
   it('a failed save of the converted spells loses nothing: the next advance covers them', async () => {
     const { disk, io } = fakeIo();
     await startBuild({ markdown: SPELLS, source: SOURCE }, io);
@@ -545,7 +612,7 @@ describe('build run, through fake files', () => {
   it('a stop between writing the brew and saving the state is finished by the next advance', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-16T10:00:00Z'));
-    const { disk, io } = fakeIo();
+    const { disk, io } = fakeIo({ noBook: true });
     await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
     answer(disk, { itemsOf: () => ['Ember Rod'] });
     disk.failNext.savePlan = (state) => (state.build?.landedAt ? new Error('stopped') : undefined);
@@ -562,7 +629,7 @@ describe('build run, through fake files', () => {
   });
 
   it('the save stage writes into the file once, however often it is advanced', async () => {
-    const { disk, io } = fakeIo();
+    const { disk, io } = fakeIo({ noBook: true });
     intakeRun.applyToFile.mockClear();
     intakeRun.previewApplyToFile.mockResolvedValue({ plan: { changed: true, marked: 0 }, expected: '', schema: false } as never);
     try {
@@ -614,7 +681,7 @@ describe('build run, through fake files', () => {
   });
 
   it('the Foundry stage plans the intake on the landed file', async () => {
-    const { disk, io } = fakeIo();
+    const { disk, io } = fakeIo({ noBook: true });
     intakeRun.planIntakeRun.mockClear();
     await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
     answer(disk, { itemsOf: () => ['Ember Rod'] });
@@ -628,7 +695,7 @@ describe('build run, through fake files', () => {
   });
 
   it('the save stage saves the Foundry version once, however often it is advanced', async () => {
-    const { disk, io } = fakeIo();
+    const { disk, io } = fakeIo({ noBook: true });
     const saveSnapshot = vi.fn(async () => undefined);
     io.saveSnapshot = saveSnapshot;
     await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
@@ -650,7 +717,7 @@ describe('build run, through fake files', () => {
   });
 
   it('a brew that lost most of a long text waits at save until the loss is accepted', async () => {
-    const { disk, io } = fakeIo();
+    const { disk, io } = fakeIo({ noBook: true });
     io.saveSnapshot = async () => undefined;
     // Lore the reply leaves out: far more than the record it gives back.
     const lore = Array.from({ length: 30 }, (_, i) => `Chronicle ${i} tells how the embers of the deep were carried north by pilgrims.`);
@@ -667,7 +734,7 @@ describe('build run, through fake files', () => {
   });
 
   it('save again writes the Foundry version again, after the run is done', async () => {
-    const { disk, io } = fakeIo();
+    const { disk, io } = fakeIo({ noBook: true });
     const saveSnapshot = vi.fn(async () => undefined);
     io.saveSnapshot = saveSnapshot;
     await expect(saveAgain(SOURCE.file, io)).rejects.toThrow(/no build/);
@@ -682,7 +749,7 @@ describe('build run, through fake files', () => {
   });
 
   it('save again keeps what the run recorded while the snapshot was being written', async () => {
-    const { disk, io } = fakeIo();
+    const { disk, io } = fakeIo({ noBook: true });
     await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
     answer(disk, { itemsOf: () => ['Ember Rod'] });
     io.saveSnapshot = async () => undefined;
@@ -696,7 +763,7 @@ describe('build run, through fake files', () => {
   });
 
   it('a Foundry request made after the run is done sends it back to that stage, and its check saves again', async () => {
-    const { disk, io } = fakeIo();
+    const { disk, io } = fakeIo({ noBook: true });
     const saveSnapshot = vi.fn(async () => undefined);
     io.saveSnapshot = saveSnapshot;
     held.checkIntake = intakeChecker(disk);
@@ -721,7 +788,7 @@ describe('build run, through fake files', () => {
   });
 
   it('a Foundry reply that came in after the run was done is checked by the next check', async () => {
-    const { disk, io } = fakeIo();
+    const { disk, io } = fakeIo({ noBook: true });
     const saveSnapshot = vi.fn(async () => undefined);
     io.saveSnapshot = saveSnapshot;
     held.checkIntake = intakeChecker(disk);

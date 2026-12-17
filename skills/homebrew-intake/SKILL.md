@@ -222,6 +222,13 @@ agent.json, or the relay answers 403):
 A name that already exists in the homebrew folder is refused. The answer is the `status` of the new run, with
 `stage` (`sort`, `convert`, `land`, `foundry`, `save`, `done`).
 
+The converter reads the stat blocks and the book text itself. A book
+section whose text its chapters already hold gets no request, so a paste
+it reads whole lands at once. A book request's reply is the guide's
+`book` and `bookData`, under the book's id: its sections join the run's
+one `bookData` where they stand in the book, and the run writes the one
+`book` record itself.
+
 The loop: `status` → answer every `waiting` request (read its `prompt`,
 write its `reply`; a build request's `records` are the section headings
 it covers) → `check` → repeat until `stage` is `done`. `check` reads the

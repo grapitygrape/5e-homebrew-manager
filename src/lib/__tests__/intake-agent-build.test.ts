@@ -176,9 +176,10 @@ describe('the agent route, on a build', () => {
     const out = (await runIntakeAgentOp('check', { file: SOURCE.file }, io)) as AgentStatus & { outcome: { checked: number } };
     expect(out.stage).toBe('convert');
     expect(out.outcome).toMatchObject({ checked: 1, stage: 'convert' });
-    // The convert requests are waiting now, named by their sections' headings.
+    // The convert requests are waiting now, named by their sections' headings
+    // (the chapter's own text is the converter's: no request for it).
     const byHeadings = out.waiting.map((w) => w.records.join('+')).sort();
-    expect(byHeadings).toEqual(['Ember Rod+Cinder Staff', 'Ember Rods']);
+    expect(byHeadings).toEqual(['Ember Rod+Cinder Staff']);
     expect(out.unchecked).toEqual([]);
   });
 

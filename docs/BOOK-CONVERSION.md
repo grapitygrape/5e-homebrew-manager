@@ -310,6 +310,14 @@ the config. Build New Source measures each run the same way when its brew
 lands and after each change, and holds a run below 85% at its save step until
 the creator accepts.
 
+Build New Source takes its book text from the converter too: the `book` and
+`bookData` it lands are the converter's chapters and contents. A section the
+sort calls book text goes to the model only when the converter's book, rendered
+with the records it embeds, holds less than 85% of its words. The model's
+sections go into the one `bookData` where their outline section stands. A
+spell or item the book embeds that no request made lands as the converter read
+it.
+
 The converter also counts what the book says it has (`convert/expected.ts`):
 "Casting Time" lines for spells, "Hit Points" (or "HP") with a number for
 creatures, a short item-kind-and-rarity line for magic items, "Skill
