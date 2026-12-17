@@ -2,7 +2,15 @@
  * The runtime store asks the server what it can do once, and hands the
  * answer to views that wait on it. The desktop app never asks.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeAll,
+  beforeEach,
+  afterEach,
+} from 'vitest';
 import type { RuntimeCapabilities } from '#lib/api/index.ts';
 
 const getCapabilities = vi.fn<() => Promise<RuntimeCapabilities>>();
@@ -40,6 +48,13 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
+
+// The first import compiles the store and the whole api module, which under a
+// full parallel run can take longer than one test's timeout. Each test still
+// gets a fresh copy (freshRuntime); this only pays the compile up front.
+beforeAll(async () => {
+  await import('./runtime.svelte.ts');
+}, 30_000);
 
 beforeEach(() => {
   getCapabilities.mockReset();
