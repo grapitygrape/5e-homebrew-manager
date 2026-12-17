@@ -69,6 +69,7 @@ import {
   convertBook,
   keptShares,
   listedCoverage,
+  tellTaleLines,
   type BookSection,
   type ConvertResult,
   refNamesFromSite,
@@ -305,6 +306,12 @@ function embeddedOf(c: ConvertResult): Record<string, Obj[]> {
   return Object.fromEntries(lists.filter(([, l]) => l.length).map(([k, l]) => [k, l as Obj[]]));
 }
 
+/** The line (in `outlineText(markdown)`'s lines) of each stat block's name the converter's reader finds. */
+const statblockNameLines = (lines: string[], refs: RefNames, source: BuildSource): number[] =>
+  new StatblockReader(new Tagger({ refs, edition: editionOf(source), localSource: source.json }))
+    .findStatblocks(lines)
+    .map(([name]) => name);
+
 /**
  * The converter's book text as the renderer writes it, to tell which book
  * sections it already holds: with the book's head and contents (it renders
@@ -367,10 +374,7 @@ export async function startBuild(
   });
   // The converter doesn't say where its stat blocks are: find them in the
   // outline's own lines, which the outline's section ranges index.
-  const lines = outlineText(markdown).split('\n');
-  const creatureLines = new StatblockReader(new Tagger({ refs, edition, localSource: source.json }))
-    .findStatblocks(lines)
-    .map(([name]) => name);
+  const creatureLines = statblockNameLines(outlineText(markdown).split('\n'), refs, source);
   const outline = outlineOf(markdown, { creatureLines, spellLines: [] }, source.full);
 
   // The brew doesn't exist (checked above), so anything in its folder is an
@@ -454,8 +458,33 @@ async function enterConvert(
   const { source, types } = build;
   const src = await io.loadSource(file);
 
-  const handled = new Set(build.found?.filter((id) => types[id] === 'creature'));
   let converted = src.converted ?? { monster: [], spell: [] };
+  const lines = outlineText(src.markdown).split('\n');
+  const handled = new Set<string>();
+  const notes: Record<string, string> = {};
+  const creatureIds = new Set(build.found?.filter((id) => types[id] === 'creature'));
+  if (creatureIds.size) {
+    // A creature section is done when a creature was made for each "Hit Points" line in it.
+    // Longest first: a name line is the creature's whose name it starts with ("**Putto** *Small celestial*").
+    const names = converted.monster
+      .map((m) => ({ key: normName(String(m.name)), name: String(m.name) }))
+      .filter((m) => m.key)
+      .sort((a, b) => b.key.length - a.key.length);
+    const madeAt = (line: string): string | undefined => {
+      const n = normName(line.replace(/<[^>]+>/g, ''));
+      return names.find((m) => n.startsWith(m.key))?.name;
+    };
+    const nameLines = statblockNameLines(lines, await io.refs(), source);
+    for (const s of outline) {
+      if (!creatureIds.has(s.id)) continue;
+      const made = nameLines
+        .filter((l) => l >= s.start && l < s.end)
+        .map((l) => madeAt(lines[l]))
+        .filter((n): n is string => !!n);
+      if (made.length >= tellTaleLines(lines, s.start, s.end).creature.length) handled.add(s.id);
+      else if (made.length) notes[s.id] = `Converted already, leave out: ${made.join(', ')}`;
+    }
+  }
 
   const run = spellRun(outline, types);
   if (run) {
@@ -488,7 +517,7 @@ async function enterConvert(
   // A book section whose text the converter's book holds needs no request.
   const bookIds = Object.keys(types).filter((id) => types[id] === 'book' && !handled.has(id));
   if (bookIds.length && converted.book?.length) {
-    const texts = sectionTexts(outline, outlineText(src.markdown).split('\n'));
+    const texts = sectionTexts(outline, lines);
     const shares = keptShares(bookIds.map((id) => texts[id] ?? ''), bookTextOf(converted, source.json));
     bookIds.forEach((id, i) => {
       if (shares[i] >= COVERAGE_ACCEPT) handled.add(id);
@@ -500,11 +529,12 @@ async function enterConvert(
   const calls = convertCalls({
     sections: outline,
     types: todo,
-    markdown: outlineText(src.markdown).split('\n'),
+    markdown: lines,
     pdfPages: pdfPagesOf(src.pdf),
     source,
     guides,
     callTokens,
+    notes,
     now: nowIso(),
   });
 
@@ -563,6 +593,9 @@ export async function checkBuildReplies(
   // Names already converted: the converter's, and every request checked so far.
   const taken = new Set<string>();
   for (const [prop, list] of convertedLists(src.converted)) for (const r of list) taken.add(recordKey(prop, r));
+  // A reply that repeats a record the converter made (a request names them) loses nothing: no failure.
+  const converterMade = (f: BuildFailure): boolean =>
+    alreadyConverted(f) && !!f.name && convertedLists(src.converted).some(([prop, list]) => list.some((r) => recordKey(prop, r) === recordKey(prop, { name: f.name })));
   for (const c of Object.values(build.calls))
     if (c.status !== 'sent')
       for (const [prop, list] of Object.entries(kept[c.id]?.records ?? {})) for (const r of list) taken.add(recordKey(prop, r));
@@ -618,7 +651,11 @@ export async function checkBuildReplies(
         return was.length > 0 && was.every(alreadyConverted);
       });
       const noRecords = (f: BuildFailure): boolean => keptAlready && f.reason.startsWith('the reply has no records');
-      failed.push(...(call.attempts > 1 ? got.failed.filter((f) => !alreadyConverted(f) && !noRecords(f)) : got.failed));
+      failed.push(
+        ...(call.attempts > 1 ? got.failed.filter((f) => !alreadyConverted(f) && !noRecords(f)) : got.failed).filter(
+          (f) => !converterMade(f),
+        ),
+      );
       for (const [prop, list] of Object.entries(got.records)) for (const r of list) taken.add(recordKey(prop, r));
       await io.saveBuildResult(file, call.id, { records: got.records, failed });
 

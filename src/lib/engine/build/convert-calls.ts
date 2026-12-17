@@ -57,6 +57,8 @@ export interface ConvertInput {
   callTokens: number;
   /** Section id to why its last attempt failed. */
   redo?: Record<string, string>;
+  /** Section id to a line for the model about it (what is converted already). */
+  notes?: Record<string, string>;
   now?: string;
   dnd5e?: string;
 }
@@ -74,9 +76,10 @@ function pagesOf(sections: OutlineSection[], i: number): number[] {
 }
 
 /** One section as the prompt shows it. */
-function sectionBlock(s: OutlineSection, text: string, redo: string | undefined): string {
+function sectionBlock(s: OutlineSection, text: string, redo: string | undefined, note: string | undefined): string {
   return [
     `=== SECTION ${s.id}: ${s.heading} ===`,
+    ...(note ? [note] : []),
     ...(redo ? [`Fix this from the last attempt: ${redo}`] : []),
     text,
     '=== END SECTION ===',
@@ -151,7 +154,7 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
     const parts = indexes.map((i) => {
       const s = sections[i];
       const text = markdown.slice(s.start, s.end).join('\n');
-      const block = sectionBlock(s, text, input.redo?.[s.id]);
+      const block = sectionBlock(s, text, input.redo?.[s.id], input.notes?.[s.id]);
       const pages = pagesOf(sections, i).filter((n) => pdfPages?.[n]?.trim());
       return { s, text, block, pages };
     });
@@ -183,7 +186,10 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
         CONVERT_KIND,
         group.map((p) => ({
           id: p.s.id,
-          hash: textHash(`${type}\n${input.redo?.[p.s.id] ?? ''}\n${p.s.heading}\n${p.text}`),
+          // A note joins the hash only when there is one, so other sections keep their ids.
+          hash: textHash(
+            `${type}\n${input.redo?.[p.s.id] ?? ''}\n${input.notes?.[p.s.id] ? `${input.notes[p.s.id]}\n` : ''}${p.s.heading}\n${p.text}`,
+          ),
         })),
         CONVERT_TEMPLATE,
       );

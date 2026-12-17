@@ -393,6 +393,29 @@ describe('build run, through fake files', () => {
     expect(disk.state.build?.handled).toHaveLength(3);
   });
 
+  it('a section with a stat block the converter could not read is asked, naming the creature it made', async () => {
+    const { disk, io } = fakeIo();
+    // Two stat blocks in one section; the second has no Armor Class line, so the converter skips it.
+    const wight = ['**Bog Wight**', '', '*Medium undead, neutral evil*', '', '**Hit Points** 22 (5d8)', '', '**Speed** 30 ft.', '', '**Challenge** 1 (200 XP)'];
+    const mire = HULK.replace('## Mire Hulk', '## The Mire\n\nThe mire swallows boots and the boys inside them.\n\n**Mire Hulk**').replace('## Field Notes', [...wight, '', '## Field Notes'].join('\n'));
+    await startBuild({ markdown: mire, source: SOURCE }, io);
+    answer(disk, { typeOf: (h) => (h === 'The Mire' ? 'creature' : 'book') });
+    await checkBuildReplies(SOURCE.file, io);
+
+    const [ask] = kinds(disk, 'build-convert');
+    expect(disk.state.build!.calls[ask.id]).toMatchObject({ type: 'creature', sections: ['s001'] });
+    expect(disk.prompts[ask.id]).toContain('Converted already, leave out: Mire Hulk');
+    // The reply repeats the creature the converter made: that is no failure.
+    disk.replies[ask.id] = fence({ monster: [{ name: 'Mire Hulk' }, { name: 'Bog Wight' }] });
+    await checkBuildReplies(SOURCE.file, io);
+
+    expect(disk.state.build?.failed).toEqual([]);
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { monster: Obj[]; bookData: Obj[] };
+    expect(brew.monster.map((m) => m.name)).toEqual(['Mire Hulk', 'Bog Wight']);
+    // The section's other text is the book text's.
+    expect(JSON.stringify(brew.bookData)).toContain('The mire swallows boots');
+  });
+
   it('checking the last sort reply writes the convert calls', async () => {
     const { disk, io } = fakeIo();
     await startBuild({ markdown: ITEMS, source: SOURCE }, io);

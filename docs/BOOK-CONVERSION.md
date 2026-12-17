@@ -316,7 +316,10 @@ sort calls book text goes to the model only when the converter's book, rendered
 with the records it embeds, holds less than 85% of its words. The model's
 sections go into the one `bookData` where their outline section stands. A
 spell or item the book embeds that no request made lands as the converter read
-it.
+it. A section sorted as creature, with a stat block the converter found, is
+done only when it made a creature for each "Hit Points" line in the section.
+Otherwise the section goes to the model, with a note naming the creatures
+already made, and a reply that repeats one of those is no failure.
 
 The converter also counts what the book says it has (`convert/expected.ts`):
 "Casting Time" lines for spells, "Hit Points" (or "HP") with a number for
