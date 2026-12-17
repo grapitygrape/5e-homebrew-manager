@@ -55,6 +55,8 @@ export interface MetaHeading {
   title: string;
   /** 0-based PDF page, as marker writes it. */
   page_id: number;
+  /** The heading's level, when marker gives one (its exports so far leave it null). */
+  heading_level?: number | null;
 }
 
 /**

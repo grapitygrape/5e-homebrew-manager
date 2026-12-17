@@ -27,7 +27,7 @@ import { configProvider } from './config';
 import { priceDocument } from '#lib/engine/item-prices.ts';
 import type { ItemPrice, RarityPricing } from '#lib/engine/item-prices.ts';
 import { loadItemPrices } from './item-prices-service';
-import { intakeOverlayFor } from './intake-service';
+import { loadIntakeOverlay } from './intake-service';
 import {
   applyIntakeOverlay,
   type IntakeOverlay,
@@ -287,12 +287,19 @@ async function deploySetup(): Promise<{
   };
 }
 
+/** The intake's accepted results; a deploy goes on without ones it can't read. */
+const overlayForDeploy = (file: string) =>
+  loadIntakeOverlay(file).then(
+    (r) => r.overlay,
+    () => null,
+  );
+
 /** Deploy one file from the working homebrew folder to Settings' destinations. */
 export async function deployFromHomebrew(file: string): Promise<DeployResult> {
   return deployHomebrewFile({
     ...(await deploySetup()),
     file,
-    intake: await intakeOverlayFor(file),
+    intake: await overlayForDeploy(file),
   });
 }
 
@@ -320,7 +327,7 @@ export async function deployAllFromHomebrew(): Promise<DeployAllResult> {
       ...setup,
       file,
       indexFoundry: false,
-      intake: await intakeOverlayFor(file),
+      intake: await overlayForDeploy(file),
     });
     for (const e of result.errors) errors.push({ ...e, file });
   }

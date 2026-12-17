@@ -13,7 +13,7 @@
  * Only the few pdf.js calls used here are typed, so a pdf.js upgrade that keeps
  * them needs no change.
  */
-import type { Bookmark, PdfSource, PdfWord } from './types.ts';
+import type { Bookmark, PageSize, PdfSource, PdfWord } from './types.ts';
 import { withPageRanges } from './types.ts';
 
 interface TextItem {
@@ -22,6 +22,8 @@ interface TextItem {
   width: number;
   height: number;
   hasEOL?: boolean;
+  /** pdf.js's id for the item's font ("g_d0_f3"), resolved to the PDF's font name through `commonObjs`. */
+  fontName?: string;
 }
 interface OutlineNode {
   title: string;
@@ -30,7 +32,11 @@ interface OutlineNode {
 }
 interface PdfJsPage {
   getTextContent(): Promise<{ items: (TextItem | { type: string })[] }>;
-  getViewport(o: { scale: number }): { height: number };
+  /** The page's box at `scale`, turned by the page's own rotation (/Rotate) when none is given. */
+  getViewport(o: { scale: number }): { width: number; height: number };
+  /** Loads the page's fonts into `commonObjs` (text content alone doesn't). */
+  getOperatorList?(): Promise<unknown>;
+  commonObjs?: { has(id: string): boolean; get(id: string): unknown };
 }
 interface PdfJsDocument {
   numPages: number;
@@ -54,6 +60,33 @@ function itemsToText(items: TextItem[]): string {
     if (it.hasEOL) out += '\n';
   }
   return out.replace(/[ \t]+\n/g, '\n').trim();
+}
+
+/**
+ * The PDF's names of the fonts the items use (pdf.js id → "ABCDEF+Garamond-Bold").
+ * pdf.js loads a page's fonts into `commonObjs` only when it builds the page's
+ * operator list, so this asks for it; a reader without either gives no names.
+ * (In a browser this also registers the fonts with the document, as rendering
+ * would; `disableFontFace` in getDocument's options turns that off.)
+ */
+async function fontNames(
+  pg: PdfJsPage,
+  its: TextItem[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const ids = new Set(its.map((i) => i.fontName).filter((f) => f != null));
+  if (!ids.size || !pg.getOperatorList || !pg.commonObjs) return out;
+  try {
+    await pg.getOperatorList();
+  } catch {
+    return out;
+  }
+  for (const id of ids) {
+    if (!pg.commonObjs.has(id)) continue;
+    const name = (pg.commonObjs.get(id) as { name?: unknown } | null)?.name;
+    if (typeof name === 'string' && name) out.set(id, name);
+  }
+  return out;
 }
 
 export async function openPdf(
@@ -87,24 +120,37 @@ export async function openPdf(
       return itemsToText(await items(n));
     },
     async pageWords(n): Promise<PdfWord[]> {
-      const h = (await page(n)).getViewport({ scale: 1 }).height;
+      const pg = await page(n);
+      const h = pg.getViewport({ scale: 1 }).height;
+      const its = await items(n);
+      const font = await fontNames(pg, its);
       const out: PdfWord[] = [];
-      for (const it of await items(n)) {
+      for (const it of its) {
         // An item is a run of text in one font; split it into words by spreading its width evenly over its characters.
         const [, , , , x, y] = it.transform;
         const per = it.str.length ? it.width / it.str.length : 0;
+        const size = Math.round(it.height * 100) / 100;
+        const f = it.fontName ? font.get(it.fontName) : undefined;
         for (const m of it.str.matchAll(/\S+/g)) {
           const x0 = x + per * m.index!;
-          out.push({
+          const w: PdfWord = {
             text: m[0],
             x0,
             x1: x0 + per * m[0].length,
             y0: h - y - it.height,
             y1: h - y,
-          });
+            size,
+          };
+          if (f) w.font = f;
+          out.push(w);
         }
       }
       return out;
+    },
+    async pageSize(n): Promise<PageSize> {
+      // Scale 1 is the page in points; pdf.js applies the page's rotation.
+      const { width, height } = (await page(n)).getViewport({ scale: 1 });
+      return { width, height };
     },
     async bookmarks(): Promise<Bookmark[]> {
       const flat: Bookmark[] = [];

@@ -139,12 +139,47 @@ export async function refNamesFromSite(
 const inventorNames = new WeakMap<NameTable, Map<string, string>>();
 
 /**
+ * A name in British spelling as the site (American) spells it, word by word:
+ * -our → -or ("armour"), -ise/-ised/-ising/-isation → -ize…, -yse → -yze,
+ * -tre → -ter ("centre"), defence/offence/licence → -se, grey → gray. Only
+ * for looking a name up: a word that isn't British comes out wrong
+ * ("four" → "for"), so a caller uses it only when the name as printed isn't
+ * found.
+ */
+export function americanSpelling(name: string): string {
+  return name.replace(/\p{L}+/gu, (w) => {
+    const lw = w.toLowerCase();
+    const am =
+      lw === 'grey'
+        ? 'gray'
+        : /^(defen|offen|licen|preten)ce$/.test(lw)
+          ? `${lw.slice(0, -2)}se`
+          : lw
+              .replace(/(?<=\p{L}{2})our$/u, 'or')
+              .replace(/(?<=\p{L}{2})is(e|es|ed|ing|ation|ations)$/u, 'iz$1')
+              .replace(/(?<=\p{L}{2})ys(e|es|ed|ing)$/u, 'yz$1')
+              .replace(/(?<=\p{L}{2})tre(s?)$/u, 'ter$1');
+    return am === lw ? w : w === lw ? am : w[0] + am.slice(1);
+  });
+}
+
+/**
  * The key of a spell in `index`: `name` itself, or the spell the site names after
  * its inventor ("<name>'s acid arrow") when `name` is the name without it, as the
  * SRD prints it; the SRD also adds "arcane" to a few ("arcane hand" for
- * "<name>'s hand"). `name` is lowercase.
+ * "<name>'s hand"). A name in British spelling ("mage armour") finds the
+ * site's ("mage armor", `americanSpelling`). `name` is lowercase.
  */
 export function spellKey(index: RefIndex, name: string): string {
+  const key = spellKeyAsSpelled(index, name);
+  if (index.spells.has(key)) return key;
+  const am = americanSpelling(name);
+  if (am === name) return key;
+  const k = spellKeyAsSpelled(index, am);
+  return index.spells.has(k) ? k : key;
+}
+
+function spellKeyAsSpelled(index: RefIndex, name: string): string {
   if (index.spells.has(name)) return name;
   let bare = inventorNames.get(index.spells);
   if (!bare) {

@@ -15,6 +15,7 @@ import {
   placePack,
   planFolders,
   planWrite,
+  writeDocuments,
 } from '../../../../foundry-homebrew-bridge/scripts/lib/write.js';
 
 describe('pack names', () => {
@@ -61,6 +62,68 @@ describe('planWrite', () => {
       'Two',
       'Odd',
     ]);
+  });
+});
+
+describe('writeDocuments', () => {
+  type Doc = { _id: string; name: string; bad?: 'skips' | 'throws' };
+  const OLD = 'AAAAAAAAAAAAAAAA';
+  const NEW = 'BBBBBBBBBBBBBBBB';
+
+  /** A compendium that refuses documents both ways Foundry does: an invalid
+   * one is skipped without an error, or the whole batch fails. */
+  function compendium(...docs: Doc[]) {
+    const store = new Map(docs.map((d) => [d._id, d]));
+    return {
+      store,
+      load: async (ids: string[]) =>
+        ids.map((id) => store.get(id)).filter((d): d is Doc => !!d),
+      remove: async (ids: string[]) => ids.forEach((id) => store.delete(id)),
+      create: async (batch: Doc[]) => {
+        if (batch.some((d) => d.bad === 'throws')) throw new Error('too long');
+        const taken = batch.filter((d) => !d.bad);
+        for (const d of taken) store.set(d._id, d);
+        return taken.map((d) => d._id);
+      },
+    };
+  }
+  const write = (pack: ReturnType<typeof compendium>, docs: Doc[]) =>
+    writeDocuments(planWrite(new Set(pack.store.keys()), docs), pack);
+
+  it.each(['skips', 'throws'] as const)(
+    'keeps the old document when Foundry %s its replacement',
+    async (bad) => {
+      const pack = compendium({ _id: OLD, name: 'Edited by the GM' });
+      const out = await write(pack, [
+        { _id: OLD, name: 'Broken', bad },
+        { _id: NEW, name: 'Fine' },
+      ]);
+      expect(pack.store.get(OLD)?.name).toBe('Edited by the GM');
+      expect(pack.store.get(NEW)?.name).toBe('Fine');
+      expect(out).toMatchObject({ written: 1, replaced: 0 });
+      expect(out.failed).toEqual([
+        { name: 'Broken', error: expect.stringMatching(/earlier one was kept/) },
+      ]);
+    },
+  );
+
+  it('reports a new document Foundry skips', async () => {
+    const out = await write(compendium(), [
+      { _id: NEW, name: 'Broken', bad: 'skips' },
+    ]);
+    expect(out.written).toBe(0);
+    expect(out.failed.map((f: { name: string }) => f.name)).toEqual(['Broken']);
+  });
+
+  it('deletes nothing when the old documents cannot be read first', async () => {
+    const pack = compendium({ _id: OLD, name: 'Old' });
+    pack.load = async () => {
+      throw new Error('offline');
+    };
+    await expect(write(pack, [{ _id: OLD, name: 'New' }])).rejects.toThrow(
+      'offline',
+    );
+    expect(pack.store.get(OLD)?.name).toBe('Old');
   });
 });
 

@@ -51,7 +51,7 @@ export type { IntakeCallFile, IntakeFiles, IntakeOverlay, IntakeResultFile, Inta
 const intakeUrl = (file: string) =>
   `/api/homebrew/files/${encodeURIComponent(file)}/intake`;
 
-/** The accepted results a Foundry export applies, or null when there are none. */
+/** The accepted results a Foundry export applies, or null when there are none. Throws when they can't be read. */
 export const getIntakeOverlay = (file: string): Promise<IntakeOverlay | null> =>
   rpc(
     () => intakeOverlayFor(file),

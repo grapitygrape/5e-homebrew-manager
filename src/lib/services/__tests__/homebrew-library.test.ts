@@ -101,8 +101,8 @@ describe('addFromRepo', () => {
     for (const dir of [live, deployed]) {
       expect(await exists(path.join(dir, BREW))).toBe(true);
       expect(await toImport(dir)).toEqual([
-        BREW,
         'Gearwright; A.json',
+        BREW,
         'lowmoss; B.json',
       ]);
     }

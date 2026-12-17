@@ -543,7 +543,14 @@ export function parseIntakeState(text: string): {
   if (typeof raw.callTokens === 'number' && raw.callTokens > 0) state.callTokens = raw.callTokens;
   if (raw.build !== undefined) {
     const b = raw.build;
-    if (isObj(b) && typeof b.stage === 'string' && isObj(b.calls) && isObj(b.types) && isObj(b.source)) state.build = raw.build as unknown as BuildState;
+    // A hand-edited file may lack the lists: empty ones, so nothing reading them throws.
+    if (isObj(b) && typeof b.stage === 'string' && isObj(b.source))
+      state.build = {
+        ...b,
+        calls: isObj(b.calls) ? b.calls : {},
+        types: isObj(b.types) ? b.types : {},
+        failed: Array.isArray(b.failed) ? b.failed : [],
+      } as unknown as BuildState;
     else problems.push(`a build section it can't read: ${JSON.stringify(raw.build).slice(0, 120)}`);
   }
   return { state, problems };

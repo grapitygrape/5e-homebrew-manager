@@ -186,7 +186,7 @@ export const apiBuildIo: BuildIo = {
     // The brew as Send to Foundry builds from it: prices, then the intake overlay.
     // Imported here, not at the top: foundry-export builds its default io from lib/api when loaded.
     const { apiIo, brewAsExported, loadSiteFilesChecked } = await import('./foundry-export.ts');
-    const brew = await brewAsExported(file, apiIo);
+    const { brew } = await brewAsExported(file, apiIo);
     const { files: siteFiles, complete } = await loadSiteFilesChecked(brew);
     await saveFoundrySnapshot(
       file,

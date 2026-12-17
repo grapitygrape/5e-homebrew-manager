@@ -46,6 +46,7 @@ import {
   placePack,
   planFolders,
   planWrite,
+  writeDocuments,
 } from './lib/write.js';
 
 const folders = () => foundry.utils.getDocumentClass('Folder');
@@ -362,36 +363,26 @@ export async function writePack({
   const cls = pack.documentClass;
   const index = await pack.getIndex();
   const plan = planWrite(new Set(index.keys()), documents, cls.TYPES);
-  const failed = [...made.failed, ...plan.refused];
-  if (plan.replace.length)
-    await cls.deleteDocuments(
-      plan.replace.map((d) => d._id),
-      { pack: id },
-    );
-  const all = [...plan.replace, ...plan.create];
-  let written = 0;
-  try {
-    written = (await cls.createDocuments(all, { pack: id, keepId: true }))
-      .length;
-  } catch {
-    // One document the world won't take fails the whole batch: write them singly to find it.
-    for (const doc of all) {
+  const result = await writeDocuments(plan, {
+    load: async (ids) =>
+      (await pack.getDocuments({ _id__in: ids })).map((d) => d.toObject()),
+    remove: (ids) => cls.deleteDocuments(ids, { pack: id }),
+    create: async (docs) =>
+      (await cls.createDocuments(docs, { pack: id, keepId: true })).map(
+        (d) => d.id,
+      ),
+    problem: (doc) => {
       try {
-        written += (
-          await cls.createDocuments([doc], { pack: id, keepId: true })
-        ).length;
+        new cls(foundry.utils.deepClone(doc), { pack: id });
       } catch (err) {
-        failed.push({
-          name: String(doc.name ?? '?'),
-          error: err?.message ?? String(err),
-        });
+        return err?.message ?? String(err);
       }
-    }
-  }
+    },
+  });
   return {
-    written,
-    replaced: plan.replace.length,
-    failed,
+    written: result.written,
+    replaced: result.replaced,
+    failed: [...made.failed, ...plan.refused, ...result.failed],
     folders: { created: made.created, updated: made.updated },
   };
 }

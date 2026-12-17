@@ -3,7 +3,7 @@
  * homebrew file.
  *
  * The TypeScript port of tools/conversion (the Python toolkit), one entity
- * type at a time: spells and creatures so far. The Python toolkit stays the reference until
+ * type at a time: creatures (with those built from other creatures and their gear), spells, magic items and variants, and backgrounds so far. The Python toolkit stays the reference until
  * each type here reproduces its output on the test books; `scripts/convert-parity.ts`
  * compares the two.
  *
@@ -20,7 +20,41 @@ import {
   type Bookmark,
   type MetaHeading,
 } from '../markdown/index.ts';
-import { parseCreatures } from './creatures.ts';
+import {
+  hoistPrecedingText,
+  parseBackgrounds,
+  type BackgroundJson,
+  type FluffJson,
+} from './backgrounds.ts';
+import { parseCreatures, type CreatureSpan } from './creatures.ts';
+import { readGear, type GearItem } from './gear.ts';
+import {
+  baseItemIndex,
+  parseItems,
+  type BaseItem,
+  type ItemJson,
+  type MagicVariantJson,
+} from './items.ts';
+import {
+  buildModifications,
+  periodAfterFt,
+  type ModBox,
+  type ModLogEntry,
+  type VariantSet,
+} from './modifications.ts';
+import { completeFromPdf } from './repair.ts';
+import {
+  bookContents,
+  buildBookText,
+  chapterList,
+  embedSpans,
+  markdownOutline,
+  monsterFluff,
+  pruneEmpty,
+  type BookSection,
+  type ContentsEntry,
+  type OutlineAnchor,
+} from './chapters.ts';
 import type { WordsOf } from './geometry.ts';
 import { findHeading } from './lines.ts';
 import type { Edition, RefNames } from './refs.ts';
@@ -28,12 +62,33 @@ import { Report } from './report.ts';
 import { parseSpells, type SpellJson } from './spells.ts';
 import { StatblockReader, type Monster } from './statblock.ts';
 import { Tagger } from './tagger.ts';
+import { placeRollTables } from './book-tables.ts';
+import {
+  dnTables,
+  rollTables,
+  type PageDnTable,
+  type PageSizeOf,
+  type RollTable,
+} from './roll-tables.ts';
 
 export * from './creatures.ts';
+export * from './backgrounds.ts';
+export * from './brew.ts';
+export * from './book.ts';
+export * from './book-tables.ts';
+export * from './chapters.ts';
+export * from './config-check.ts';
+export * from './draft-config.ts';
+export * from './gear.ts';
 export * from './geometry.ts';
+export * from './items.ts';
 export * from './lines.ts';
+export * from './modifications.ts';
+export * from './outline.ts';
+export * from './parity.ts';
 export * from './refs.ts';
 export * from './repair.ts';
+export * from './roll-tables.ts';
 export * from './report.ts';
 export * from './similar.ts';
 export * from './spells.ts';
@@ -63,16 +118,82 @@ export interface ConvertInput {
   edition?: Edition;
   /** Printed page = PDF page + pageOffset. */
   pageOffset?: number;
-  sections: { spells?: SectionRange; bookEnd?: string };
+  sections: {
+    spells?: SectionRange;
+    items?: SectionRange;
+    backgrounds?: SectionRange;
+    bookEnd?: string;
+    /** The lines before the first chapter as a "Front Matter" section (default true). */
+    frontMatter?: boolean;
+    /** Heading of the book's own table of contents: the front matter stops there. */
+    tableOfContents?: string | null;
+    /**
+     * Without bookmarks, the heading level (count of #) of a chapter; default:
+     * the headings that read as chapters ("Chapter 1", "Appendix A") when
+     * there are two, else the highest level that appears more than once
+     * (`markdownOutline`).
+     */
+    chapterLevel?: number | null;
+    /** How many levels deep the contents go, with or without bookmarks: 1 chapters only, 2 their top-level sections (default), 3 also the subsections in those. */
+    indexDepth?: number | null;
+  };
+  /** The site's base items (items-base.json `baseitem`): a magic weapon or armor takes its base's statistics. */
+  baseItems?: BaseItem[];
+  /** The site's magic and mundane items (items.json `item`): with `baseItems`, what a creature's gear may name. */
+  siteItems?: GearItem[];
+  /**
+   * The site bestiaries' creatures that "uses the game statistics of a …"
+   * boxes and one-sentence NPCs may copy: the `monster` records of the
+   * config's `bases` files, in order.
+   */
+  baseCreatures?: Monster[];
+  /** Creatures built from other creatures (the config's `modifications`). */
+  modifications?: {
+    /** Heading of the chapter that holds the boxes marked `inSection`. */
+    section?: string | null;
+    boxes?: ModBox[];
+    /** One-sentence NPCs ("Mara Holt is a human bandit.") as copies (default true). */
+    namedNpcs?: boolean;
+  };
+  /** Groups of variants under one heading, each a copy of one creature. */
+  variantSets?: VariantSet[];
+  /** Read what creatures wear, wield or carry into the site `gear` (default true). */
+  gear?: boolean;
   /** Read the book's stat blocks (default true). */
   creatures?: boolean;
   /** Book-specific text fixes: [find, replace, expected count or null, why]. */
   fixes?: [string, string, number | null, string][];
+  /** The PDF's page count, for the tables read from `pageWords` (default: the pages of `pdfText`). */
+  pdfPageCount?: number;
+  /** Each PDF page's size (5e-markdown's `pageSize`), for the tables read from `pageWords`: the gutter between two columns is at half the width. */
+  pageSizes?: PageSizeOf;
+  /** The page width in points, or each page's, for a page with no size in `pageSizes` (default 612, US Letter). */
+  pageWidth?: number | ((page: number) => number | undefined);
+  /** Read every roll table from the PDF's page layout (default true; needs `pageWords`). */
+  rollTables?: boolean;
 }
 
 export interface ConvertResult {
   monster: Monster[];
   spell: SpellJson[];
+  item: ItemJson[];
+  magicvariant: MagicVariantJson[];
+  background: BackgroundJson[];
+  backgroundFluff: FluffJson[];
+  /** Paragraphs the markdown put inside the backgrounds that the PDF prints before them: the start of their chapter (book text). */
+  backgroundIntro: unknown[];
+  /** Each creature built from another, its base, and the box's sentences that didn't become data (its description, monsterFluff). */
+  modProse: ModLogEntry[];
+  /** Creature descriptions read from the book text and the modification boxes' prose. */
+  monsterFluff: FluffJson[];
+  /** The book text: one section per chapter (the brew's bookData/adventureData `data`). */
+  book: BookSection[];
+  /** The table of contents for the book/adventure index record (its `contents`). */
+  contents: ContentsEntry[];
+  /** dN tables read from the PDF's page layout ("d8 Personality Trait", "Lucky Charm (1d8)"): the backgrounds' tables. */
+  dnTables: PageDnTable[];
+  /** Roll tables read from the PDF's page layout ("Title (1d20)", d100 tables in two roll columns, untitled runs 1..N). */
+  rollTables: RollTable[];
   report: Report;
   /** The markdown after repairs and fixes, as the converter read it. */
   markdown: string;
@@ -104,17 +225,23 @@ export function convertBook(input: ConvertInput): ConvertResult {
     profile: 'convert',
   });
   let text = applyFixes(markdown, input.fixes, warnings, log);
+  /** The markdown as the Python toolkit's stages read it (its `txt`). */
+  const fixedText = text;
   if (input.pdfText) text = recoverTruncatedCells(text, input.pdfText, log);
   let L = text.split('\n');
   let { pages } = linePages(L, input.meta);
+  let outline: OutlineAnchor[] = [];
   if (input.bookmarks?.length) {
     const added = insertMissingHeadings(
       L,
       anchorBookmarks(L, input.bookmarks, pages),
-      { pages, log },
+      // the page text places a heading by the paragraph printed after its title
+      { pages, log, pageTexts: input.pdfText?.split('\f') },
     );
     L = added.lines;
     pages = added.pages!;
+    // anchored again over the lines with the added headings: the chapters
+    outline = anchorBookmarks(L, input.bookmarks, pages);
   }
   const offset = input.pageOffset ?? 0;
   const pageOf = (i: number) => Math.max(1, pages[i] + offset);
@@ -136,42 +263,327 @@ export function convertBook(input: ConvertInput): ConvertResult {
   };
 
   const report = new Report();
+  const reader = new StatblockReader(tagger);
   let monster: Monster[] = [];
+  let creatureSpans: CreatureSpan[] = [];
   if (input.creatures !== false) {
-    monster = parseCreatures({
+    ({ monsters: monster, spans: creatureSpans } = parseCreatures({
       L,
       source: input.source,
       pages: L.map((_, i) => pageOf(i)),
       pdfPages: pages,
       tagger,
-      reader: new StatblockReader(tagger),
+      reader,
       report,
       pdfText: input.pdfText,
       words: input.pageWords,
       corpus: L.join('\n'),
-    }).monsters;
+    }));
   }
 
+  // Creatures built from other creatures: boxes, one-sentence NPCs, variant sets.
+  const mods = buildModifications({
+    L,
+    monsters: monster,
+    baseCreatures: input.baseCreatures ?? [],
+    source: input.source,
+    pageOf,
+    boxes: input.modifications?.boxes,
+    section: input.modifications?.section,
+    namedNpcs: input.modifications?.namedNpcs,
+    variantSets: input.variantSets,
+    tagger,
+    reader,
+    report,
+  });
+
   let spell: SpellJson[] = [];
+  let spellSpans = new Map<number, [number, string]>();
   if (input.sections.spells) {
     const [a, b] = range(input.sections.spells);
-    spell = parseSpells(L, a, b, {
+    ({ spells: spell, spans: spellSpans } = parseSpells(L, a, b, {
       source: input.source,
       pageOf,
       tagger,
       pdfText: input.pdfText,
       warn: warnings,
-    }).spells;
+    }));
     tagger.addNames(
       'spells',
       spell.map((s) => s.name),
       input.source,
     );
   }
-  tagger.retag([monster, spell]);
+
+  let item: ItemJson[] = [];
+  let magicvariant: MagicVariantJson[] = [];
+  let itemSpans = new Map<number, [number, string]>();
+  if (input.sections.items) {
+    const [a, b] = range(input.sections.items);
+    const warn: string[] = [];
+    ({
+      items: item,
+      magicvariants: magicvariant,
+      spans: itemSpans,
+    } = parseItems(L, a, b, {
+      source: input.source,
+      pageOf,
+      tagger,
+      baseItems: baseItemIndex(input.baseItems ?? []),
+      warn,
+    }));
+    // Text a break cut off, completed from the PDF: the items, the variants (named, sharing their entries) and the spells.
+    const ents = [
+      ...item,
+      ...magicvariant.map((v) => ({ ...v.inherits, name: v.name })),
+      ...spell,
+    ];
+    const fixed = input.pdfText
+      ? completeFromPdf(
+          ents as unknown as Monster[],
+          input.pdfText,
+          tagger,
+          // name → PDF page (the Python's dict: a variant's page wins over a spell of the same name)
+          new Map(
+            [
+              ...item,
+              ...spell,
+              ...ents.slice(item.length, -spell.length || undefined),
+            ].map((e) => [
+              e.name as string,
+              (e as unknown as { page: number }).page - offset,
+            ]),
+          ),
+        )
+      : [];
+    report.section('Item parser notes and repairs', [...warn, ...fixed]);
+  }
+  // What creatures wear, wield or carry: the 2024 Gear line, Special Equipment, named NPCs and boxes.
+  if (input.gear !== false)
+    readGear({
+      monsters: monster,
+      modMonsters: mods.monsters,
+      named: mods.named,
+      boxes: mods.boxText,
+      bases: mods.bases,
+      L,
+      text: fixedText,
+      items: item,
+      siteItems: input.siteItems ?? [],
+      baseItems: input.baseItems ?? [],
+      source: input.source,
+      edition: input.edition,
+      report,
+    });
+  // the Gear line is read (or, gear off, dropped: the items stay in the book text)
+  for (const m of monster) delete m._gearText;
+  // Every creature the book defines links from the text, those built from others included.
+  for (const m of mods.monsters) {
+    const k = String(m.name).toLowerCase();
+    if (!tagger.localNames.has(k)) tagger.localNames.set(k, String(m.name));
+  }
+
+  let background: BackgroundJson[] = [];
+  let backgroundFluff: FluffJson[] = [];
+  let backgroundIntro: unknown[] = [];
+  // The PDF's dN tables, read from where the words sit: the backgrounds' characteristics tables.
+  const pdfPages = Array.from(
+    {
+      length:
+        input.pdfPageCount ??
+        (input.pdfText ? input.pdfText.split('\f').length : 0),
+    },
+    (_, i) => i + 1,
+  );
+  const pdfDn = input.pageWords
+    ? dnTables(input.pageWords, pdfPages, {
+        titled: true,
+        pageWidth: input.pageWidth,
+        pageSizes: input.pageSizes,
+      }).map((t) => ({ ...t, head: t.head.replaceAll('’', "'") }))
+    : [];
+  let bgSpans = new Map<number, [number, string]>();
+  let bgStart: number | null = null;
+  if (input.sections.backgrounds) {
+    const [a, b] = range(input.sections.backgrounds);
+    bgStart = a;
+    const warn: string[] = [];
+    ({
+      backgrounds: background,
+      fluff: backgroundFluff,
+      spans: bgSpans,
+    } = parseBackgrounds(L, a, b, {
+      source: input.source,
+      pageOf,
+      tagger,
+      pageOffset: offset,
+      pdfTables: pdfDn,
+      warn,
+    }));
+    if (input.pdfText)
+      backgroundIntro = hoistPrecedingText(
+        background.filter((x) => !('_copy' in x)),
+        input.pdfText,
+        warn,
+      );
+    report.section('Backgrounds', warn);
+    for (const x of background)
+      // a section title as a name: the markdown dropped the background's own heading
+      if (
+        /^(suggested characteristics|personality traits?|ideals?|bonds?|flaws?|feature\b|variant\b(?!.*\())/i.test(
+          x.name,
+        )
+      )
+        report.need(
+          `background named '${x.name}' (page ${x.page}): the markdown probably lost the background's heading; add it with a cleanup.fixes entry`,
+        );
+  }
+
+  // The book text: chapters from the anchored outline, entities embedded where their text was.
+  const endLine = input.sections.bookEnd
+    ? findHeading(L, input.sections.bookEnd)
+    : L.length;
+  let toc: number | null = null;
+  if (input.sections.tableOfContents)
+    try {
+      toc = findHeading(L, input.sections.tableOfContents);
+    } catch {
+      report.need(
+        `sections.tableOfContents '${input.sections.tableOfContents}' is not a heading`,
+      );
+    }
+  const bookWarn: string[] = [];
+  const tableLog: string[] = [];
+  const skip = embedSpans({
+    creatures: creatureSpans,
+    spells: spellSpans,
+    items: itemSpans,
+    backgrounds: bgSpans,
+    built: mods.spans,
+  });
+  if (!input.bookmarks?.length) {
+    // no bookmarks (no PDF): chapters from the markdown's own headings
+    const md = markdownOutline(L, {
+      chapterLevel: input.sections.chapterLevel,
+      skip,
+    });
+    outline = md.outline;
+    report.section('Book text: chapters', [
+      md.rule === 'named'
+        ? `no PDF bookmarks: ${md.chapters} chapters at the headings that read as chapters ("Chapter 1", "Part II", "Appendix A")`
+        : md.rule === 'level'
+          ? `no PDF bookmarks: ${md.chapters} chapters at the level-${md.chapterLevel} headings`
+          : 'no PDF bookmarks and no heading level repeats: the book is one section',
+    ]);
+  }
+  // with a PDF, the contents below a section's top level are the third-level bookmarks' subsections (decision 71)
+  const subsections = input.bookmarks?.length
+    ? new WeakSet<object>()
+    : undefined;
+  const book = buildBookText(
+    L,
+    chapterList(outline, endLine, {
+      frontMatter: input.sections.frontMatter !== false,
+      tableOfContents: toc,
+    }),
+    {
+      outline,
+      skip,
+      pageOf,
+      tagger,
+      source: input.source,
+      intro:
+        bgStart != null ? { at: bgStart, entries: backgroundIntro } : undefined,
+      warn: bookWarn,
+      pdfTables: pdfDn,
+      pageShift: offset,
+      tableLog,
+      subsections,
+    },
+  );
+  // Every roll table on the PDF's pages, read from the page layout, put where it belongs in the book text.
+  const rolls =
+    input.pageWords && input.rollTables !== false
+      ? rollTables(input.pageWords, pdfPages, {
+          pageWidth: input.pageWidth,
+          pageSizes: input.pageSizes,
+        })
+      : [];
+  const rollLog: string[] = [];
+  placeRollTables(book, rolls, {
+    convert: (x) => tagger.convert(x),
+    log: rollLog,
+    elsewhere: [...background, ...item, ...spell],
+  });
+  report.section('Book text: tables', tableLog);
+  report.section('Roll tables', rollLog);
+  for (const x of rollLog) if (/no place found/.test(x)) report.need(x);
+  for (const t of rolls.filter((t) => t.art))
+    report.need(
+      `roll table ${t.head} (d${t.die}, p${t.page}): its rows are printed into the page art, which the converter doesn't read (the toolkit used OCR): type them in`,
+    );
+  const contents = bookContents(book, input.sections.indexDepth ?? 2, {
+    bookmarked: subsections,
+  });
+  report.section('Book text: builder warnings', bookWarn.slice(0, 200));
+  const fluff = monsterFluff(book, {
+    // a change list's creature is described by its section's text, as a stat block's is
+    own: new Set([...monster.map((m) => String(m.name)), ...mods.changeLists]),
+    modLog: mods.log,
+    source: input.source,
+    tagger,
+  });
+
+  monster = [...monster, ...mods.monsters];
+  for (const f of fluff) {
+    const m = monster.find((x) => x.name === f.name);
+    if (m) m.hasFluff = true;
+  }
+  periodAfterFt(monster);
+  // The book's own items, for italic item names anywhere in the text.
+  tagger.addNames(
+    'items',
+    item.map((i) => i.name),
+    input.source,
+  );
+  tagger.retag([
+    monster,
+    spell,
+    item,
+    magicvariant,
+    background,
+    backgroundFluff,
+    backgroundIntro,
+    fluff,
+    book,
+    contents,
+  ]);
+  // {"type": "entries"} with no entries, anywhere: the site rejects them
+  for (const x of [
+    monster,
+    spell,
+    item,
+    magicvariant,
+    background,
+    backgroundFluff,
+    fluff,
+    book,
+  ])
+    pruneEmpty(x);
   return {
     monster,
     spell,
+    item,
+    magicvariant,
+    background,
+    backgroundFluff,
+    backgroundIntro,
+    modProse: mods.log,
+    monsterFluff: fluff,
+    book,
+    contents,
+    dnTables: pdfDn,
+    rollTables: rolls,
     report,
     markdown: L.join('\n'),
     repairs: log,

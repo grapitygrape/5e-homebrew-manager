@@ -155,9 +155,11 @@ const plainCell = (c: string): string =>
  * marker cuts a long cell to the width of the markdown column ("The target
  * takes 20d6 psychic damage on a failed save, or half as"). A cell that stops
  * mid-sentence is found in the PDF text (its last 60 characters, found once)
- * and extended up to where the next row's cell starts, or to the end of the
- * sentence for the last row; a bare row number or a "Title (1d6)" heading
- * always ends it. In a dN table, one missing row between two rows is
+ * and extended up to where the next row's cell starts (or any of that row's
+ * other cells: a label row isn't extended with the first row), or to the end
+ * of the sentence for the last row; a bare number (after a sentence, when the
+ * next row bounds it: "Speed is 0 until" goes on) or a "Title (1d6)" heading
+ * ends it. In a dN table, one missing row between two rows is
  * recovered from the text between them.
  */
 export function recoverTruncatedCells(
@@ -241,15 +243,31 @@ export function recoverTruncatedCells(
           const q = nk ? after.indexOf(nk) : -1;
           if (q >= 0) {
             next = after.slice(0, q);
+            // the next row's other cells end it too (a label row's "Common" under it, a row's name)
+            for (const [cj, other] of (rows[ri + 1] ?? []).entries()) {
+              const ok = cj === ci ? '' : plainCell(other).slice(0, 30).trim();
+              if (ok.length < 3) continue;
+              const m = next.indexOf(ok);
+              if (m >= 0 && (m === 0 || /\s/.test(next[m - 1])))
+                next = next.slice(0, m);
+            }
             if (/\s\d+(?:[-–]\d+)?\s*$/.test(next))
               next = next.replace(/\s+\S{1,6}\s*$/, ''); // the next row's number
+            // words after the last full sentence are the next row's (a label marker lost)
+            const last = /^(.*[.!?]["”']?)\s+[^.!?]*$/s.exec(next.trim());
+            if (last) next = last[1];
           }
         }
+        // Up to the next row: only a bare number after a sentence ends it (a row or page number), not one
+        // inside it ("Speed is 0 until"). Up to the end of the sentence: any bare number (a page footer).
+        const bounded = next != null;
         if (next == null) next = /^(.*?[.!?])(?:\s|$)/.exec(after)?.[1] ?? null;
         if (next) {
-          const stop = /\s\d{1,3}\s|\s[A-Z][\w'’ ]{1,40} \((?:1)?d\d+\)/.exec(
-            ` ${next} `,
-          );
+          const stop = (
+            bounded
+              ? /(?<=[.!?]["”']?)\s\d{1,3}\s|\s[A-Z][\w'’ ]{1,40} \((?:1)?d\d+\)/
+              : /\s\d{1,3}\s|\s[A-Z][\w'’ ]{1,40} \((?:1)?d\d+\)/
+          ).exec(` ${next} `);
           if (stop) next = ` ${next}`.slice(0, stop.index);
         }
         const add = next?.trim();

@@ -12,6 +12,11 @@
  *
  * `repairWithPdf` adds the fixes that need the PDF: cut-off table cells and
  * headings from bookmarks.
+ *
+ * Either profile restores heading levels (`relevelHeadings`) when the caller
+ * passes the evidence for them in `headingLevels`: the PDF's words (and
+ * bookmarks), or marker's `_meta.json` levels. The manager's converter does;
+ * without it the output is as before.
  */
 import { RepairLog } from './log.ts';
 import {
@@ -23,6 +28,7 @@ import {
 import {
   americanLabels,
   dropCaps,
+  joinSplitItalics,
   spellLabelLines,
   splitBoldLabels,
   statblockFieldHeadings,
@@ -34,6 +40,7 @@ import {
   joinSplitRollTables,
   recoverTruncatedCells,
 } from './repairs/tables.ts';
+import { relevelHeadings, type HeadingLevelInput } from './repairs/levels.ts';
 import { anchorBookmarks, insertMissingHeadings } from './headings.ts';
 import { pagesFromMarkers } from './pages.ts';
 import type { Bookmark } from './pdf/types.ts';
@@ -44,6 +51,11 @@ export interface RepairOptions {
   profile?: RepairProfile;
   /** Dingbat letters used as bullets; detected from the text when not given. */
   glyphs?: string[];
+  /**
+   * Restore heading levels from the PDF's words and bookmarks, or marker's
+   * `_meta.json` levels (`relevelHeadings`); left out, levels stay as written.
+   */
+  headingLevels?: HeadingLevelInput;
   log?: RepairLog;
 }
 
@@ -63,12 +75,14 @@ export function repairMarkdown(
   t = statblockFieldHeadings(t, log);
   t = splitBoldLabels(t, log);
   t = dropCaps(t, log);
+  t = joinSplitItalics(t, log);
   if (convert) {
     t = americanLabels(t, log);
     t = spellLabelLines(t, log);
     t = statblockLayout(t, log);
     t = joinSplitRollTables(t, log);
   }
+  if (opts.headingLevels) t = relevelHeadings(t, opts.headingLevels, log);
   return { markdown: t, log };
 }
 

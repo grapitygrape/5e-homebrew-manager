@@ -116,6 +116,8 @@ export {
   ENTRY_ROOT,
 } from './schema-validate.ts';
 export type { SchemaValidator, DocumentKind } from './schema-validate.ts';
+export { checkBuiltBrew } from './brew-check.ts';
+export type { BrewCheck, BrewRecordIssues } from './brew-check.ts';
 export { issueLocation, formatPath, pointerLabel } from './schema-messages.ts';
 export type { SchemaIssue } from './schema-messages.ts';
 export { createSchemaIndex, locId } from './schema-shape.ts';

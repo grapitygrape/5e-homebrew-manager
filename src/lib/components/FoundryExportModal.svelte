@@ -425,6 +425,15 @@
             </li>{/each}
         </ul>
       {/if}
+      {#if outcome.intakeMissing?.length}
+        <p class="export-error">
+          Prepare for Foundry results left out, because the file no longer has
+          their entry (renamed or removed):
+        </p>
+        <ul>
+          {#each outcome.intakeMissing as id (id)}<li>{id}</li>{/each}
+        </ul>
+      {/if}
       <p class="export-muted">
         Took {(outcome.elapsedMs / 1000).toFixed(1)} s.
       </p>

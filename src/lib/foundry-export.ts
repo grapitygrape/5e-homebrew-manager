@@ -118,13 +118,15 @@ export function withParts(packs: Record<string, string>): Record<string, string>
 export async function brewAsExported(
   file: string,
   io: Pick<ExportIo, 'read' | 'prices' | 'intake'>,
-): Promise<Record<string, unknown>> {
+): Promise<{ brew: Record<string, unknown>; intakeMissing: string[] }> {
   const read = await io.read(file);
   const prices = await io.prices?.().catch(() => null);
   const priced = prices ? structuredClone(read) : read;
   if (prices) priceDocument(priced, prices.rows, prices.rarity);
-  const overlay = await io.intake?.(file).catch(() => null);
-  return overlay ? applyIntakeOverlay(priced, overlay).brew : priced;
+  const overlay = await io.intake?.(file);
+  if (!overlay) return { brew: priced, intakeMissing: [] };
+  const { brew, report } = applyIntakeOverlay(priced, overlay);
+  return { brew, intakeMissing: report.missing };
 }
 
 export interface ExportProgress {
@@ -158,6 +160,8 @@ export interface ExportOutcome {
   packs: PackOutcome[];
   /** Entries the exporter couldn't build at all. */
   failed: { key: string; name: string; error: string }[];
+  /** Accepted intake results whose record the file no longer has. */
+  intakeMissing?: string[];
   elapsedMs: number;
 }
 
@@ -166,7 +170,7 @@ export interface ExportRequest {
   clientId: string;
   /** Brew key → compendium label, for each type to export. */
   packs: Record<string, string>;
-  /** Empty each compendium before writing. */
+  /** Empty each compendium before writing to it, once its documents are built. */
   clear: boolean;
   /** The Compendium sidebar folder the compendia go in: a name, or names
    * outermost first. Default: the file's title; null or '' for none. */
@@ -295,7 +299,7 @@ export async function runFoundryExport(
   const progress = (step: string, done = 0, total = 0) =>
     req.onProgress?.({ step, done, total });
   progress('Reading the file');
-  const brew = await brewAsExported(req.file, io);
+  const { brew, intakeMissing } = await brewAsExported(req.file, io);
   progress('Loading the official records it copies');
   const siteFiles = (await io.siteFiles?.(brew)) ?? [];
   progress('Asking the world what it supports');
@@ -315,19 +319,20 @@ export async function runFoundryExport(
   // Open (or make) each compendium first: documents that link to each other
   // need the compendium's id to build their links.
   const opened = new Map<string, OpenedPack>();
+  // Opens a type's compendium again, emptied, when its documents are ready.
+  const emptied = new Map<string, () => Promise<OpenedPack>>();
   const wanted = withParts(req.packs);
   for (const t of exportableTypes(brew)) {
     const packLabel = wanted[t.key]?.trim();
     const writer = FOUNDRY_TYPES.find((w) => w.key === t.key);
     if (!t.supported || !packLabel || !writer) continue;
     progress(`Opening ${packLabel}`);
-    opened.set(
-      t.key,
-      await io.openPack(
+    const open = (clear: boolean) =>
+      io.openPack(
         req.clientId,
         packLabel,
         writer.documentName,
-        req.clear,
+        clear,
         folder,
         {
           source: source.json,
@@ -336,8 +341,10 @@ export async function runFoundryExport(
           ...(layout.colors &&
             source.json && { color: bookColor(source.json) }),
         },
-      ),
-    );
+      );
+    const pack = await open(false);
+    opened.set(t.key, pack);
+    if (req.clear && pack.existed) emptied.set(t.key, () => open(true));
   }
   // Folders inside the compendia only when the bridge makes them.
   const makesFolders =
@@ -364,12 +371,16 @@ export async function runFoundryExport(
   for (const exported of built.packs) {
     const pack = opened.get(exported.key);
     if (!pack) continue;
+    // Not when nothing could be built: that would only lose what's there.
+    const cleared = exported.documents.length
+      ? ((await emptied.get(exported.key)?.())?.cleared ?? 0)
+      : 0;
     const outcome: PackOutcome = {
       key: exported.key,
       label: exported.label,
       packLabel: pack.label,
       existed: pack.existed,
-      cleared: pack.cleared,
+      cleared,
       documents: exported.documents.length,
       written: 0,
       replaced: 0,
@@ -413,6 +424,7 @@ export async function runFoundryExport(
     file: req.file,
     packs,
     failed: built.failed,
+    ...(intakeMissing.length && { intakeMissing }),
     elapsedMs: Math.round(performance.now() - started),
   };
 }

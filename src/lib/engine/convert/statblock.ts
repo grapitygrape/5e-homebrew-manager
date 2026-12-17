@@ -26,7 +26,7 @@ import {
 import { stripMd } from './lines.ts';
 import { closeMatches } from './similar.ts';
 import { spellKey } from './refs.ts';
-import { diceText, Tagger } from './tagger.ts';
+import { diceText, spellLink, Tagger } from './tagger.ts';
 
 export const SIZES: Record<string, string> = {
   tiny: 'T',
@@ -436,7 +436,12 @@ export class StatblockReader {
         : mw[3].toLowerCase();
       return [
         Number(mw[1]),
-        { ac: Number(mw[2]), condition: `with {@spell ${sp}}`, braces: true },
+        {
+          ac: Number(mw[2]),
+          // "mage armour": the book's words (decision 66)
+          condition: `with ${spellLink(sp, '', mw[3])}`,
+          braces: true,
+        },
       ];
     }
     const m = /^(\d+)\s*(?:\((.*)\))?\s*(.*)$/.exec(s);
@@ -448,7 +453,9 @@ export class StatblockReader {
       const from: string[] = [];
       for (let f of frm.split(',').map((x) => x.trim())) {
         f = NOT_ITEMS[f.toLowerCase()] ?? f;
-        f = f.replace(/\bmage armour\b/gi, '{@spell mage armor}');
+        f = f.replace(/\bmage armour\b/gi, (w) =>
+          spellLink('mage armor', '', w),
+        );
         const low = ARMOR_ALIAS[f.toLowerCase()] ?? f.toLowerCase();
         const pm = /^([+]\d) (.+)$/.exec(low);
         if (pm && items.has(ARMOR_ALIAS[pm[2]] ?? pm[2])) {
@@ -1045,15 +1052,20 @@ export class StatblockReader {
       const nm = strip((m ? m[1] : p).trim(), '*');
       const extra = m && m[2] ? ` ${m[2]}` : '';
       const bare = strip(nm.toLowerCase(), '\\* ');
-      const armor = bare.split('armour').join('armor'); // British spellings
-      // the SRD's name for a spell the site names after its inventor finds it through spellKey
-      const key = spellKey(this.tagger.index, SPELL_ALIAS[armor] ?? armor);
+      // the SRD's name for a spell the site names after its inventor, and a British
+      // spelling ("mage armour"), find it through spellKey
+      const alias = SPELL_ALIAS[bare] ?? bare;
+      const key = spellKey(this.tagger.index, alias);
       const hit = spells.get(key);
       if (hit)
         out.push(
-          (hit[1] === 'PHB'
-            ? `{@spell ${key}}`
-            : `{@spell ${key}|${hit[1].toLowerCase()}}`) + extra,
+          spellLink(
+            key,
+            hit[1] === 'PHB' ? '' : hit[1].toLowerCase(),
+            // the book's words, when the site names the spell after its inventor or the book
+            // spells it the British way; a misprint shows the corrected name (decision 66)
+            key === alias || alias !== bare ? undefined : nm,
+          ) + extra,
         );
       else {
         this.tagger.unresolved.push(`spell:${nm}`);

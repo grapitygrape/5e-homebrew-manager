@@ -20,7 +20,7 @@ import {
   type RefNames,
 } from './refs.ts';
 import { closeMatches } from './similar.ts';
-import { spellKey } from './refs.ts';
+import { americanSpelling, spellKey } from './refs.ts';
 
 const DAMAGE_TYPES =
   'acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder';
@@ -45,6 +45,21 @@ const dice = (s: string): string =>
   s.replace(/[−–]/g, '-').replace(/\s+/g, ' ').trim();
 /** Dice as the site writes them: "2d6 − 1" → "2d6 - 1". */
 export const diceText = dice;
+
+/**
+ * A spell link: the site's name (`key`, lowercase) and its source as the tag
+ * writes it ('' for the default, PHB). When the book prints the spell in
+ * other words than the site's name, case aside ("acid arrow" for a spell the
+ * site names after its inventor, "mage armour" in British spelling), the
+ * book's words are the display text (decisions 58 and 66):
+ * `{@spell <site name>|<source>|<book's words>}`. A misprint the converter
+ * corrects is passed as the site's name, without `words`.
+ */
+export function spellLink(key: string, source: string, words?: string): string {
+  if (words && words.toLowerCase() !== key)
+    return `{@spell ${key}|${source}|${words}}`;
+  return source ? `{@spell ${key}|${source}}` : `{@spell ${key}}`;
+}
 
 export interface TaggerOptions {
   refs: RefNames;
@@ -128,9 +143,11 @@ export class Tagger {
     const hit = this.index.spells.get(k);
     if (!hit) return null;
     const s = hit[1];
-    return s === 'PHB'
-      ? `{@spell ${k}}`
-      : `{@spell ${k}|${isUpper(s) ? s.toLowerCase() : s}}`;
+    return spellLink(
+      k,
+      s === 'PHB' ? '' : isUpper(s) ? s.toLowerCase() : s,
+      xs,
+    );
   }
 
   /** Markdown emphasis to tags: bold creatures, italic spells and items, the rest {@b}/{@i}. */
@@ -171,7 +188,13 @@ export class Tagger {
         const tags = parts.map((p) => this.spellTag(p));
         if (tags.every(Boolean)) return tags.join(', ');
       }
-      if (this.index.spells.has(xs.toLowerCase())) return this.spellTag(xs)!;
+      // a spell's name, or its name in British spelling ("mage armour", decision 66)
+      const low = xs.toLowerCase();
+      if (
+        this.index.spells.has(low) ||
+        this.index.spells.has(americanSpelling(low))
+      )
+        return this.spellTag(xs)!;
       const item = this.index.items.get(xs.toLowerCase());
       if (item) return `{@item ${xs.toLowerCase()}|${item[1].toLowerCase()}}`;
       return `{@i ${x}}`;
@@ -432,9 +455,12 @@ export class Tagger {
   retag(obj: unknown): number {
     let n = 0;
     const { spells, items } = this.index;
-    const spell = (k: string) => {
-      const src = spells.get(k)![1];
-      return src === 'PHB' ? `{@spell ${k}}` : `{@spell ${k}|${src}}`;
+    /** The spell `k`, or the one it names in British spelling, with the book's words when they differ (decision 66); null for neither. */
+    const spell = (k: string, words: string) => {
+      const key = spells.has(k) ? k : americanSpelling(k);
+      const hit = spells.get(key);
+      if (!hit) return null;
+      return spellLink(key, hit[1] === 'PHB' ? '' : hit[1], words);
     };
     const item = (k: string) =>
       [k, k.replace(/^(\w+?)s\b/, '$1'), k.replace(/^(\w+?)es\b/, '$1')].find(
@@ -445,18 +471,26 @@ export class Tagger {
       s.replace(/\{@i ([^}|]+)\}/g, (m, rawIn: string) => {
         const raw = rawIn.trim();
         const k = rstrip(raw.toLowerCase(), '*\\ ');
-        if (spells.has(k)) {
+        const one = spell(k, rstrip(raw, '*\\ '));
+        if (one) {
           n++;
-          return spell(k);
+          return one;
         }
         const parts = k
           .split(SEP)
           .map((x) => x.trim())
           .filter(Boolean);
-        if (parts.length > 1 && parts.every((x) => spells.has(x))) {
+        const printed = raw
+          .split(SEP)
+          .map((x) => rstrip(x.trim(), '*\\ '))
+          .filter(Boolean);
+        const tags = parts.map((x, i) =>
+          spell(x, printed.length === parts.length ? printed[i] : x),
+        );
+        if (parts.length > 1 && tags.every(Boolean)) {
           n++;
           const seps = raw.match(new RegExp(SEP.source, 'g')) ?? [];
-          return parts.map((x, i) => spell(x) + (seps[i] ?? '')).join('');
+          return tags.map((t, i) => t + (seps[i] ?? '')).join('');
         }
         const it = item(k);
         if (it) {

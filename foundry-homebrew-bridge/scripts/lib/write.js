@@ -49,8 +49,9 @@ function setPath(o, path, value) {
  * equipped state, and the fields the export's `keep` lists (a weapon keeps
  * the stat block's name, text, attack and uses). With no compendium item
  * (`source` null: it's gone from the world), the export's own item, unlinked.
- * @param {object} item the exported item
- * @param {object | null} source the compendium item's `toObject()` data
+ * @param {Record<string, any>} item the exported item
+ * @param {Record<string, any> | null} source the compendium item's `toObject()` data
+ * @returns {Record<string, any>}
  */
 export function linkedItem(item, source) {
   const link = item?.flags?.[SCOPE];
@@ -110,6 +111,61 @@ export function planWrite(existing, documents, types) {
     }
   }
   return { replace, create, refused };
+}
+
+/**
+ * Write a plan's documents. A replacement can only be made once the old
+ * document is deleted, so the old ones are read first and put back where the
+ * new one isn't accepted. Foundry skips an invalid document without an error,
+ * so what was made is compared with what was asked for.
+ * @param {{ replace: any[], create: any[] }} plan from `planWrite`
+ * @param {object} pack the compendium
+ * @param {(ids: string[]) => Promise<any[]>} pack.load the documents' data
+ * @param {(ids: string[]) => Promise<unknown>} pack.remove
+ * @param {(docs: any[]) => Promise<string[]>} pack.create the ids it made
+ * @param {(doc: any) => string | undefined} [pack.problem] why Foundry won't take a document
+ */
+export async function writeDocuments(plan, { load, remove, create, problem }) {
+  const ids = plan.replace.map((d) => d._id);
+  const before = new Map();
+  if (ids.length) {
+    for (const old of await load(ids)) before.set(old._id, old);
+    await remove(ids);
+  }
+  const all = [...plan.replace, ...plan.create];
+  const made = new Set();
+  const errors = new Map();
+  const write = async (docs) => {
+    for (const id of await create(docs)) made.add(id);
+  };
+  try {
+    if (all.length) await write(all);
+  } catch {
+    // One document can fail the whole batch: write them singly to find it.
+    for (const doc of all)
+      await write([doc]).catch((err) =>
+        errors.set(doc._id, err?.message ?? String(err)),
+      );
+  }
+  const failed = [];
+  for (const doc of all) {
+    if (made.has(doc._id)) continue;
+    let error =
+      errors.get(doc._id) ?? problem?.(doc) ?? "Foundry didn't accept it";
+    const old = before.get(doc._id);
+    if (old) {
+      const back = await create([old]).catch(() => []);
+      error += back.length
+        ? ' (the earlier one was kept)'
+        : " (the earlier one couldn't be put back)";
+    }
+    failed.push({ name: String(doc.name ?? '?'), error });
+  }
+  return {
+    written: made.size,
+    replaced: ids.filter((id) => made.has(id)).length,
+    failed,
+  };
 }
 
 // ── Folders ──────────────────────────────────────────────────────────────

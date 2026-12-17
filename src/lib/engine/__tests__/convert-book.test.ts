@@ -6,7 +6,9 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+  StatblockReader,
   Tagger,
+  americanSpelling,
   closeMatches,
   convertBook,
   mdTable,
@@ -285,6 +287,120 @@ describe('Tagger', () => {
       'Fire Breath {@recharge 5}',
     );
     expect(Tagger.recharge('Roar (Recharge 6)')).toBe('Roar {@recharge}');
+  });
+});
+
+describe('spell links keep the book’s words', () => {
+  // The site names some spells after their inventors; the SRD prints them without ("acid arrow", "arcane hand"). Made-up inventors.
+  const refs: RefNames = {
+    ...REFS,
+    spells: [
+      ...REFS.spells,
+      ["Zorlan's Acid Arrow", 'PHB'],
+      ["Irvo's Hand", 'TSG'],
+    ],
+  };
+  const t = new Tagger({ refs });
+
+  it('shows the book’s words when the site names the spell differently', () => {
+    expect(t.convert('cast *acid arrow, Arcane Hand, fireball*')).toBe(
+      "cast {@spell zorlan's acid arrow||acid arrow}, {@spell irvo's hand|tsg|Arcane Hand}, {@spell fireball}",
+    );
+  });
+
+  it('adds nothing when only the case differs', () => {
+    expect(t.convert('*Fireball, Light*')).toBe(
+      '{@spell fireball}, {@spell light}',
+    );
+    expect(t.convert("*Zorlan's Acid Arrow, light*")).toBe(
+      "{@spell zorlan's acid arrow}, {@spell light}",
+    );
+  });
+
+  it('does the same in a stat block’s spell list', () => {
+    const reader = new StatblockReader(t);
+    expect(
+      reader.parseSpellList('1st level (4 slots): *acid arrow*, *light*'),
+    ).toEqual([
+      '1st level (4 slots)',
+      ["{@spell zorlan's acid arrow||acid arrow}", '{@spell light}'],
+    ]);
+    expect(
+      reader.parseSpellList('3/day each: *arcane hand* (self only)'),
+    ).toEqual([
+      '3/day each',
+      ["{@spell irvo's hand|tsg|arcane hand} (self only)"],
+    ]);
+  });
+});
+
+describe('spell names in British spelling, or misprinted (decision 66)', () => {
+  const refs: RefNames = {
+    ...REFS,
+    spells: [
+      ...REFS.spells,
+      ['Mage Armor', 'PHB'],
+      ['Mage Hand', 'PHB'],
+      ['Color Spray', 'PHB'],
+    ],
+  };
+  const t = new Tagger({ refs });
+
+  it('spells a British name the American way, word by word', () => {
+    expect(americanSpelling('mage armour')).toBe('mage armor');
+    expect(americanSpelling('Colour Spray')).toBe('Color Spray');
+    expect(americanSpelling('the centre of the grey defence')).toBe(
+      'the center of the gray defense',
+    );
+    expect(americanSpelling('paralysed, organised')).toBe(
+      'paralyzed, organized',
+    );
+    expect(americanSpelling('fireball')).toBe('fireball');
+  });
+
+  it('links a British spelling to the site’s spell with the book’s words', () => {
+    expect(t.convert('cast *mage armour* first')).toBe(
+      'cast {@spell mage armor||mage armour} first',
+    );
+    expect(t.convert('*Colour Spray, light*')).toBe(
+      '{@spell color spray||Colour Spray}, {@spell light}',
+    );
+    // after everything is parsed, italic runs of spells are linked again the same way
+    const later = {
+      entries: ['{@i mage armour}', '{@i fireball and mage armour}'],
+    };
+    t.retag(later);
+    expect(later.entries).toEqual([
+      '{@spell mage armor||mage armour}',
+      '{@spell fireball} and {@spell mage armor||mage armour}',
+    ]);
+  });
+
+  it('a stat block keeps the book’s British words, and shows the corrected name for a misprint', () => {
+    const reader = new StatblockReader(t);
+    expect(
+      reader.parseSpellList(
+        '1st level (4 slots): mage armour, magic hand, light',
+      ),
+    ).toEqual([
+      '1st level (4 slots)',
+      [
+        '{@spell mage armor||mage armour}',
+        '{@spell mage hand}',
+        '{@spell light}',
+      ],
+    ]);
+    expect(reader.parseAc('12 (15 with mage armour)', 'X')).toEqual([
+      12,
+      {
+        ac: 15,
+        condition: 'with {@spell mage armor||mage armour}',
+        braces: true,
+      },
+    ]);
+    expect(reader.parseAc('12 (15 with mage armor)', 'X')[1]).toMatchObject({
+      condition: 'with {@spell mage armor}',
+    });
   });
 });
 

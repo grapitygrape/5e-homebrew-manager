@@ -31,6 +31,46 @@ export interface CreatureSpan {
   hdr: number;
   end: number;
   why: string;
+  /**
+   * Where the stat block itself starts, when the creature's heading is followed by its description
+   * and lore sections before the block (a 2024 book whose block lost its own name line): the book
+   * text keeps those lines and embeds the block under the heading.
+   */
+  lore?: number;
+}
+
+/**
+ * The first line of the stat block whose AC line is `ac`: back over its type line, images, page
+ * markers, an italic line and blank lines. null when that reaches the heading at line `name`, or
+ * there is no prose between the two.
+ */
+export function loreStart(
+  L: string[],
+  name: number,
+  ac: number,
+): number | null {
+  const plain = (l: string) =>
+    l.replace(/<span id="[^"]*"><\/span>/g, '').trim();
+  let t = ac;
+  while (t - 1 > name) {
+    const s = plain(L[t - 1]);
+    const st = stripMd(s);
+    if (
+      !s ||
+      s.startsWith('![') ||
+      /^\*[^*]+\*$/.test(s) ||
+      /^(swarm of )?(tiny|small|medium|large|huge|gargantuan)\b/i.test(st)
+    )
+      t--;
+    else break;
+  }
+  if (t - 1 <= name) return null;
+  // prose between the heading and the block: a paragraph, not only headings
+  const prose = L.slice(name + 1, t).some((l) => {
+    const s = plain(l);
+    return s.length >= 60 && !s.startsWith('#') && !s.startsWith('|');
+  });
+  return prose ? t : null;
 }
 
 export interface CreatureInput {
@@ -90,7 +130,15 @@ export function parseCreatures(input: CreatureInput): {
     }
     mon.page = input.pages[n];
     monsters.push(mon);
-    spans.push({ name: nm, start: n, hdr: a, end, why });
+    const lore = loreStart(L, n, a);
+    spans.push({
+      name: nm,
+      start: n,
+      hdr: a,
+      end,
+      why,
+      ...(lore != null && { lore }),
+    });
   });
 
   // Two stat blocks with one name: a two-column page can put the next creature's heading between a creature's own

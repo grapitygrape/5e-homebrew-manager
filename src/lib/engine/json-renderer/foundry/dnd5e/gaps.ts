@@ -48,10 +48,12 @@
  *   it applies.
  *   From the exporter's notes, each note one gap: `scaling` (higher-level
  *   text beyond dice), `damage-unread` (damage the activity doesn't roll),
- *   `hp-formula` (hit points by level), and the kinds that aren't model
- *   work: `world` (the world's compendia, links), `dnd5e-limit` (dnd5e has
- *   no place for it), `side-data` (what the file's side data did),
- *   `exporter` (anything else).
+ *   `hp-formula` (hit points by level), `activity-config` (an enchant or
+ *   summon made from an old action type with nothing in the data to fill
+ *   it: what it enchants or summons is only in its text), and the kinds
+ *   that aren't model work: `world` (the world's compendia, links),
+ *   `dnd5e-limit` (dnd5e has no place for it), `side-data` (what the
+ *   file's side data did), `exporter` (anything else).
  *
  * REUSE NOTES
  *   - Pure. `documentGaps` takes the document and, for a species trait,
@@ -111,6 +113,11 @@ export const GAP_KINDS: Readonly<
   'hp-formula': {
     model: true,
     about: "Hit points stated by level or spell level (a companion's).",
+  },
+  'activity-config': {
+    model: true,
+    about:
+      'An enchant or summon activity made from an old action type, whose enchantment or creatures only its text gives.',
   },
   world: {
     model: false,
@@ -773,6 +780,10 @@ const NOTE_KINDS: [GapKind, RegExp][] = [
     /^Hit Points: .*(?:\blevel\b|\btimes\b|×|\bper\b|\bfor each\b)/i,
   ],
   ['category', /^side data: activities on a (?:loot|container) item/],
+  [
+    'activity-config',
+    /activity made from the old action type .*only in its text/,
+  ],
   ['side-data', /^(?:[^:]{1,80}: )?side data\b/],
   [
     'world',

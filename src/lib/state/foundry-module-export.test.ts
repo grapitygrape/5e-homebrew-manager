@@ -8,6 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('#lib/api/index.ts', () => ({
   getFoundryWorldInfo: vi.fn(),
+  getItemPrices: vi.fn(),
   openFoundryPack: vi.fn(),
   readHomebrewFile: vi.fn(),
   writeFoundryPack: vi.fn(),

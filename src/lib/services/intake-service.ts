@@ -120,14 +120,21 @@ export async function loadIntakeOverlay(
     : { ...parseIntakeOverlay(text), exists: true };
 }
 
-/** The overlay a Foundry export or deploy applies, or null when there is none. */
+/**
+ * The overlay a Foundry export applies, or null when there is none.
+ * Throws when there is one it can't read whole: an export without the
+ * accepted results would replace the documents that have them.
+ */
 export async function intakeOverlayFor(brewFile: string): Promise<IntakeOverlay | null> {
-  try {
-    const { overlay, exists } = await loadIntakeOverlay(brewFile);
-    return exists && Object.keys(overlay.records).length ? overlay : null;
-  } catch {
-    return null;
+  const dir = intakeDir(brewFile);
+  const { overlay, exists, problems } = await loadIntakeOverlay(brewFile);
+  if (!exists) {
+    const entries = await fs().readDir(dir).catch(() => []);
+    if (entries.some((e) => e.name === 'overlay.json')) problems.push("it couldn't be opened");
   }
+  if (problems.length)
+    throw new Error(`The accepted Prepare for Foundry results can't be read. ${path.join(dir, 'overlay.json')}: ${problems.join('; ')}`);
+  return Object.keys(overlay.records).length ? overlay : null;
 }
 
 const stamp = (now: Date) => now.toISOString().replace(/[:.]/g, '-');

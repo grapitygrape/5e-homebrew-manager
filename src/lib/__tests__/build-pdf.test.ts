@@ -151,7 +151,7 @@ describe('readPdfFacts cleanup', () => {
   it('keeps word coordinates to two decimals, so the saved file stays small', async () => {
     const { pdfjs } = fakePdfJs('ok');
     const facts = await readPdfFacts(PDF_BYTES, 'a.pdf', pdfjs);
-    expect(facts.pageWords?.(1)).toEqual([{ text: 'Ember', x0: 10.12, x1: 43.46, y0: 78.51, y1: 91.01 }]);
+    expect(facts.pageWords?.(1)).toEqual([{ text: 'Ember', x0: 10.12, x1: 43.46, y0: 78.51, y1: 91.01, size: 12.5 }]);
   });
 });
 

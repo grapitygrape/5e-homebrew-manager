@@ -1,7 +1,7 @@
 /** Tests for services/intake-service.ts — the intake files in app data. */
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setFs } from '#lib/fs/index.ts';
 import { nodeFsAdapter } from '#lib/server/node-fs.ts';
@@ -63,7 +63,7 @@ const rec: OverlayRecord = {
 describe('intake-service', () => {
   it('keeps a brew\'s files under content/intake/<brew name>', () => {
     expect(intakeFolderName('Test Brew; Book.json')).toBe('Test Brew; Book');
-    expect(intakeDir('Test Brew; Book.json')).toBe(join(root, 'content', 'intake', 'Test Brew; Book'));
+    expect(normalize(intakeDir('Test Brew; Book.json'))).toBe(join(root, 'content', 'intake', 'Test Brew; Book'));
     expect(() => intakeFolderName('..')).toThrow();
   });
 
@@ -78,6 +78,18 @@ describe('intake-service', () => {
       refused = true;
     }
     expect(refused).toBe(true);
+  });
+
+  it('gives an export the accepted results, and refuses a damaged file', async () => {
+    expect(await intakeOverlayFor('Damaged.json')).toBeNull();
+    await saveDecision('Damaged.json', withAccepted(emptyOverlay(), [rec]), emptyIntakeState());
+    expect(Object.keys((await intakeOverlayFor('Damaged.json'))!.records)).toEqual([rec.id]);
+    const file = join(intakeDir('Damaged.json'), 'overlay.json');
+    const whole = readFileSync(file, 'utf8');
+    for (const text of [whole.slice(0, 40), whole.replace('"prop"', '"porp"')]) {
+      writeFileSync(file, text);
+      await expect(intakeOverlayFor('Damaged.json')).rejects.toThrow(/overlay\.json/);
+    }
   });
 
   it('backs up before each decision and undoes the last one', async () => {
@@ -111,7 +123,7 @@ describe('intake-service', () => {
     await writeIntakePlan('C.json', [{ meta, prompt: 'RULES\nAnswer.' }], state);
     const prompt = await readCallPrompt('C.json', meta.id);
     expect(prompt).toContain('RULES\nAnswer.');
-    expect(prompt).toContain(join(intakeDir('C.json'), 'replies', 'spell-1111.json'));
+    expect(prompt).toContain(`${intakeDir('C.json')}/replies/spell-1111.json`);
     let files = await loadIntakeFiles('C.json');
     expect(files.calls.map((c) => c.id)).toEqual([meta.id]);
     expect(files.replied).toEqual([]);

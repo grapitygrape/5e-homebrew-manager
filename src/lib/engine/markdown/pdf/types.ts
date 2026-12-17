@@ -27,6 +27,26 @@ export interface PdfWord {
   y0: number;
   x1: number;
   y1: number;
+  /**
+   * The type size in points, when the reader knows it: a table's title is set
+   * larger than its rows, so a reader of the page layout tells them apart.
+   */
+  size?: number;
+  /**
+   * The font's name as the PDF names it ("ABCDEF+Garamond-Bold"), when the
+   * reader knows it: "Bold" or "Italic" in it marks a bold or italic word.
+   */
+  font?: string;
+}
+
+/**
+ * A page's size in PDF points (72 to the inch), as the page is shown: a page
+ * the PDF turns a quarter has its width and height swapped. US Letter is
+ * 612 × 792.
+ */
+export interface PageSize {
+  width: number;
+  height: number;
 }
 
 export interface PdfSource {
@@ -37,6 +57,11 @@ export interface PdfSource {
   bookmarks(): Promise<Bookmark[]>;
   /** The page's words with positions, if the reader can give them. */
   pageWords?(page: number): Promise<PdfWord[]>;
+  /**
+   * The page's size, if the reader can give it: a reader of the page layout
+   * finds the gutter between two columns from the width.
+   */
+  pageSize?(page: number): Promise<PageSize>;
 }
 
 /** Fill in each bookmark's end page from the bookmarks after it. */

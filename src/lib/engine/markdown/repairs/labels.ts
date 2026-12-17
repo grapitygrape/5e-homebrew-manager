@@ -6,7 +6,8 @@
  * fonts, and gets a few things wrong in the same way across books: a stat
  * block field becomes a heading, a label's bold covers only the colon or
  * splits a word, and a drop cap either fuses with its word ("Asmall") or
- * stands alone as a one-letter paragraph.
+ * stands alone as a one-letter paragraph. An italic name with an accented
+ * letter is split around it ("*Westem*ä*r*").
  */
 import type { RepairLog } from '../log.ts';
 import { replaceCount } from '../text.ts';
@@ -105,6 +106,25 @@ export function dropCaps(md: string, log?: RepairLog): string {
     'drop-caps',
     'drop caps fused with their word or left as a lone letter',
     n + k,
+  );
+  return out;
+}
+
+/**
+ * "*Crown of Ostm*ä*r*": marker ends an italic run at a letter outside ASCII
+ * (the font sets it apart) and starts a new one after it. The runs are one
+ * name again: "*Crown of Ostmär*".
+ */
+export function joinSplitItalics(md: string, log?: RepairLog): string {
+  const [out, n] = replaceCount(
+    md,
+    /(?<!\*)\*([^*\n]+?)\*(\p{L}*[^\x00-\x7F]\p{L}*)\*([^*\s][^*\n]*?)\*(?!\*)/gu,
+    '*$1$2$3*',
+  );
+  log?.add(
+    'split-italics',
+    'italic names split around an accented letter joined',
+    n,
   );
   return out;
 }

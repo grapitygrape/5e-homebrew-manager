@@ -20,10 +20,20 @@
  *   - Each named section (`entries` or `section`) of the chapter is an
  *     entry of its own. Text before its first named subsection is a page
  *     named after the section; each named subsection is a page.
+ *   - A group of creatures (a section at least half of whose subsections,
+ *     and two or more, show a creature's stat block: a creature family,
+ *     each member with its own subsections, decision 64) is one page
+ *     instead, named after it: its members and their subsections are
+ *     headings on it, each reachable by its anchor, as dnd5e's own
+ *     bestiary pages a family. A long section with a creature here and
+ *     there (a faction's, a location's) keeps a page per subsection.
  *   - Anything unnamed after a section or subsection stays on the page
  *     before it.
  *   - Inside a page, named sections are headings (<h2>, <h3>) down to
  *     `HEADING_LEVELS`; deeper ones are bold lead-ins, as everywhere else.
+ *     A group's page goes one level further (`GROUP_HEADING_LEVELS`,
+ *     decision 75): its members are <h2>, their subsections <h3>, and the
+ *     next level <h4>, so Foundry's page contents list it.
  *   journal.ts writes the entries with dnd5e's table-of-contents flags.
  *
  * ANCHORS
@@ -48,11 +58,19 @@ type Obj = Record<string, unknown>;
 /** Section levels inside a page that print as headings (<h2>, <h3>). */
 export const HEADING_LEVELS = 3;
 
+/** The same on a group's page: members, their subsections and the level
+ * below them (<h2>, <h3>, <h4>; decision 75). */
+export const GROUP_HEADING_LEVELS = 4;
+
 export interface PagePlan {
   id: string;
   name: string;
   /** The page's entries, as written. */
   entries: unknown[];
+  /** The deepest heading level on the page (`HEADING_LEVELS`, or
+   * `GROUP_HEADING_LEVELS` on a group's page); deeper sections are bold
+   * lead-ins. */
+  levels: number;
 }
 
 /** One journal entry: the chapter's own, or one of its sections'. */
@@ -134,6 +152,35 @@ export const kids = (e: unknown): unknown[] =>
     ? ((e as Obj).entries as unknown[])
     : [];
 
+/** A creature's stat block shown in place (`statblock`, tag `creature`). */
+export const isCreatureBlock = (e: unknown): e is Obj & { name: string } => {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return false;
+  const o = e as Obj;
+  return (
+    o.type === 'statblock' &&
+    (o.tag === 'creature' || (o.tag == null && o.prop === 'monster')) &&
+    typeof o.name === 'string' &&
+    !!o.name.trim()
+  );
+};
+
+/** Whether entries show a creature's stat block, at any depth. */
+const showsCreature = (n: unknown): boolean =>
+  Array.isArray(n)
+    ? n.some(showsCreature)
+    : isCreatureBlock(n) ||
+      (!!n &&
+        typeof n === 'object' &&
+        ['entries', 'items'].some((k) => showsCreature((n as Obj)[k])));
+
+/** A group of creatures: a section at least half of whose subsections,
+ * and two or more, show a creature's stat block. Written as one page. */
+export const isGroup = (e: unknown): boolean => {
+  const subs = kids(e).filter(isSection);
+  const shown = subs.filter((k) => showsCreature(kids(k))).length;
+  return shown > 1 && shown * 2 >= subs.length;
+};
+
 /** The plain text of a title ("{@i Lost} Things" is "Lost Things"). */
 export const titleText = (name: string): string => untag(name).trim();
 
@@ -160,11 +207,16 @@ export function planBook(book: ResolvedBook): BookPlan {
     const entries = [chapter];
     // Each entry's id key, for its pages' ids.
     const keys = new Map<EntryPlan, string>([[chapter, ckey]]);
-    const page = (into: EntryPlan, title: string): PagePlan => {
+    const page = (
+      into: EntryPlan,
+      title: string,
+      levels = HEADING_LEVELS,
+    ): PagePlan => {
       const p: PagePlan = {
         id: stableId(`${keys.get(into)}:${into.pages.length}`),
         name: titleText(title) || title,
         entries: [],
+        levels,
       };
       into.pages.push(p);
       return p;
@@ -205,18 +257,24 @@ export function planBook(book: ResolvedBook): BookPlan {
       const sectionAt: Landing = { entryId: holder.id, pageId: '' };
       list.push({ name: cleanTitle(e.name), at: sectionAt });
       if (typeof e.id === 'string') areas.set(e.id, sectionAt);
-      for (const k of kids(e)) {
-        if (!isSection(k)) {
-          loose(k);
-          continue;
+      if (isGroup(e)) {
+        // One page; its members are headings on it.
+        current = page(holder, e.name, GROUP_HEADING_LEVELS);
+        current.entries.push(...kids(e));
+        walk(kids(e), 2, holder, current, true);
+      } else
+        for (const k of kids(e)) {
+          if (!isSection(k)) {
+            loose(k);
+            continue;
+          }
+          current = page(holder, k.name);
+          current.entries.push(...kids(k));
+          const at: Landing = { entryId: holder.id, pageId: current.id };
+          list.push({ name: cleanTitle(k.name), at });
+          if (typeof k.id === 'string') areas.set(k.id, at);
+          walk(kids(k), 2, holder, current, true);
         }
-        current = page(holder, k.name);
-        current.entries.push(...kids(k));
-        const at: Landing = { entryId: holder.id, pageId: current.id };
-        list.push({ name: cleanTitle(k.name), at });
-        if (typeof k.id === 'string') areas.set(k.id, at);
-        walk(kids(k), 2, holder, current, true);
-      }
       sectionAt.pageId = holder.pages[0]?.id ?? '';
     }
     chapterAt.pageId = chapter.pages[0]?.id ?? '';
@@ -230,7 +288,7 @@ export function planBook(book: ResolvedBook): BookPlan {
     };
 
     /** Every title under a page. Sections reached only through sections
-     * (and unnamed wrappers) are headings while `level` allows. */
+     * (and unnamed wrappers) are headings down to the page's `levels`. */
     function walk(
       items: unknown[],
       level: number,
@@ -245,7 +303,7 @@ export function planBook(book: ResolvedBook): BookPlan {
         const o = e as Obj;
         const title = titleName(o);
         let at: Landing = { entryId: into.id, pageId: p.id };
-        const heading = headed && isSection(o) && level <= HEADING_LEVELS;
+        const heading = headed && isSection(o) && level <= p.levels;
         if (heading) {
           const base = slugify(titleText(String(o.name)));
           const n = seen.get(base) ?? 0;

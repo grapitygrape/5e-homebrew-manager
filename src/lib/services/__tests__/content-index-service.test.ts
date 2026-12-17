@@ -252,7 +252,7 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
     expect(dwarfKids.map((c) => `${c.prop}:${c.name}:${c.source}`)).toEqual([
       // The standalone `subrace` record is the same thing as the merged race
       // variant; listing it too would add two rules per subrace.
-      'race:Dwarf (Deepstone):TSM',
+      'race:Dwarf (Duergar):TSM',
     ]);
 
     const humanKids = await listBlocklistChildren(
@@ -320,7 +320,7 @@ describe('listBlocklistChildren & listAllowedWithBlockedParents', () => {
       ),
     ).toEqual([
       'subclass:Maverick:HB<-Tinker',
-      'race:Dwarf (Deepstone):TSM<-Dwarf',
+      'race:Dwarf (Duergar):TSM<-Dwarf',
     ]);
   });
 

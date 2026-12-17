@@ -81,7 +81,18 @@ describe('the build section of the intake state', () => {
     expect(problems.join('\n')).toContain('build');
   });
 
-  it('drops a build section with a stage but no calls, types or source', () => {
+  it('reads a hand-edited build section with no failed list, calls or types as empty ones', () => {
+    const { source } = build();
+    const text = JSON.stringify({ version: 1, build: { stage: 'done', source, inputHash: 'h' }, records: [], calls: [] });
+    const { state, problems } = parseIntakeState(text);
+    expect(problems).toEqual([]);
+    expect(state.build).toMatchObject({ stage: 'done', calls: {}, types: {}, failed: [] });
+    // And a failed entry that isn't a list.
+    const odd = parseIntakeState(JSON.stringify({ version: 1, build: { ...build(), failed: 'oops' }, records: [], calls: [] }));
+    expect(odd.state.build?.failed).toEqual([]);
+  });
+
+  it('drops a build section with a stage but no source', () => {
     const text = JSON.stringify({ version: 1, build: { stage: 'convert' }, records: [], calls: [] });
     const { state, problems } = parseIntakeState(text);
     expect(state.build).toBeUndefined();

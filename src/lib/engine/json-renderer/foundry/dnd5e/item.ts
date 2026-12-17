@@ -13,7 +13,9 @@
  *   (`foundry:compare -- <items> --pack dnd5e.equipment24`). The file's
  *   side data may ask for another type (`type`, `ctx.sideDataType`: gear
  *   with an action as a consumable): the item is written as that type,
- *   with that type's fields.
+ *   with that type's fields. Loot that has activities (dnd5e gives loot
+ *   none) is a consumable when using it spends it, else equipment
+ *   (`retypeLoot`, decision 53).
  *
  * REUSE NOTES
  *   - Pure. Fields dnd5e fills with defaults are left out.
@@ -584,18 +586,80 @@ export function itemToFoundry(
     use.name = 'Use';
     system.activities = consumeActivities(id, [use]);
   }
-  return {
+  const data = {
+    _id: id,
     name: r.name,
-    data: {
-      _id: id,
-      name: r.name,
-      type,
-      system,
-      effects,
-      flags: {
-        [FLAG_SCOPE]: { source: r.source, name: r.name, exporter: 'item@1' },
-      },
+    type,
+    system,
+    effects,
+    flags: {
+      [FLAG_SCOPE]: { source: r.source, name: r.name, exporter: 'item@1' },
     },
-    notes,
   };
+  const retyped = retypeLoot(data, r);
+  if (retyped) notes.push(retyped);
+  return { name: r.name, data, notes };
+}
+
+/** Whether an activity spends the item's own uses. */
+function spendsOwnUses(a: ActivityData): boolean {
+  const targets = (a.consumption as { targets?: unknown[] } | undefined)
+    ?.targets;
+  return (Array.isArray(targets) ? targets : []).some((t) => {
+    const x = (t ?? {}) as Record<string, unknown>;
+    if (x.type !== 'itemUses' || x.target) return false;
+    const v = String(x.value ?? '1').trim();
+    return !v.startsWith('-') && v !== '0';
+  });
+}
+
+/**
+ * dnd5e gives loot no activities (decision 53): an item that would be loot
+ * but has one (from its side data, or the spells it casts) is written as
+ * a consumable when using it spends it, else as equipment; a trinket
+ * either way. Spent: an activity spends the item's own uses, it has one
+ * use or is destroyed when its uses run out (side data), or 5etools marks
+ * it consumed. As a consumable it isn't destroyed when its uses run out
+ * unless its side data says so (decision 61). What its prose says isn't
+ * read (the intake's to judge).
+ * In place; returns the note, or undefined when it stays as it is.
+ */
+export function retypeLoot(
+  data: { type: string; system: Record<string, unknown> },
+  r: ItemReading,
+): string | undefined {
+  if (data.type !== 'loot') return undefined;
+  const system = data.system;
+  const acts = Object.values(
+    (system.activities ?? {}) as Record<string, ActivityData>,
+  );
+  if (!acts.length) return undefined;
+  const uses =
+    system.uses && typeof system.uses === 'object'
+      ? (system.uses as Record<string, unknown>)
+      : undefined;
+  const used =
+    r.consumable ||
+    acts.some((a) => spendsOwnUses(a)) ||
+    uses?.autoDestroy === true ||
+    String(uses?.max ?? '') === '1';
+  const type: DocType = used ? 'consumable' : 'equipment';
+  data.type = type;
+  system.type =
+    type === 'consumable'
+      ? { value: 'trinket', subtype: '' }
+      : { value: 'trinket', baseItem: '' };
+  system.attunement = r.attunement;
+  // Its own uses (side data's over ours). Gear that was loot isn't
+  // destroyed when its uses run out (caltrops are picked back up), unless
+  // its side data says so (decision 61).
+  const merged: Record<string, unknown> = {
+    ...itemUses(r, type, []),
+    ...(uses ?? {}),
+  };
+  if (type === 'consumable') merged.autoDestroy = uses?.autoDestroy === true;
+  system.uses = merged;
+  return used
+    ? 'written as a consumable (trinket), not loot: dnd5e gives loot no activities, and using it spends it'
+    : 'written as equipment (trinket), not loot: dnd5e gives loot no activities';
 }

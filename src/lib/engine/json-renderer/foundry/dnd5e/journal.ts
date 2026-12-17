@@ -22,10 +22,24 @@
  *   compendium's own flag (`display: "table-of-contents"`) is on the
  *   writer in index.ts, for the bridge to set.
  *
+ * STAT BLOCKS
+ *   A stat block shown in place (`statblock`) of a creature, an item or a
+ *   background is embedded where it stood, as dnd5e's own journals embed
+ *   them (`@Embed`, decisions 65, 76 and 77): the document a tag of its
+ *   kind links to, the export's own, else the world's. A creature is its
+ *   NPC stat block, its name linking to the actor (`caption=false
+ *   cite=true statblock`, as the 2024 core books write it); an item or a
+ *   background is its description under its name linking to the item
+ *   (`caption=false`, as they write a background's; their magic item
+ *   lists drop the name too, `cite=false`, only because a heading linking
+ *   the item stands above each). So each section a bookmark opens at a
+ *   stat block shows it.
+ *
  * WHAT IT LEAVES OUT
- *   Pictures and maps (`image`, `gallery`) and stat blocks shown in place
- *   (`statblock`): the first need the files hosted somewhere, the second
- *   are the creatures' own documents. Each entry notes how many.
+ *   Pictures and maps (`image`, `gallery`), other stat blocks shown in
+ *   place (spells, records carried inline…) and one that links nowhere:
+ *   the first need the files hosted somewhere, the rest are their records'
+ *   own documents. Each entry notes how many.
  *
  * REUSE NOTES
  *   - Pure. Each chapter's entries go in a folder named after it ("Ch. 1:
@@ -36,6 +50,8 @@
  */
 import { BOOK_PROPS } from '../../adventurebook/resolve.ts';
 import { bookOrdinalAbv } from '../../core/book-ordinal.ts';
+import { embedFromEntry } from '../../core/embed.ts';
+import type { EntryObject } from '../../core/types.ts';
 import type { ExportFiles } from './index.ts';
 import {
   filePlans,
@@ -62,13 +78,14 @@ import type {
 const escape = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** A page's entries as HTML: sections as headings down to
- * `HEADING_LEVELS`, the rest printed by the renderer. Mirrors
- * `planBook`'s walk, so anchors match. */
+/** A page's entries as HTML: sections as headings down to `levels` (the
+ * page's, `HEADING_LEVELS` by default), the rest printed by the renderer.
+ * Mirrors `planBook`'s walk, so anchors match. */
 export function pageHtml(
   items: unknown[],
   links: FileLinks,
   level = 2,
+  levels = HEADING_LEVELS,
 ): string {
   let html = '';
   let run: unknown[] = [];
@@ -77,17 +94,64 @@ export function pageHtml(
     run = [];
   };
   for (const e of items) {
-    if (isSection(e) && level <= HEADING_LEVELS) {
+    if (isSection(e) && level <= levels) {
       flush();
       html += `<h${level}>${escape(titleText(e.name))}</h${level}>`;
-      html += pageHtml(kids(e), links, level + 1);
+      html += pageHtml(kids(e), links, level + 1, levels);
     } else if (isWrapper(e)) {
       flush();
-      html += pageHtml(kids(e), links, level);
+      html += pageHtml(kids(e), links, level, levels);
     } else run.push(e);
   }
   flush();
   return html;
+}
+
+type Obj = Record<string, unknown>;
+
+/** How dnd5e's journals embed a stat block, by the tag of its kind:
+ * `@Embed`'s options after the UUID. A kind not here stays left out. */
+export const EMBED_OPTIONS: Record<string, string> = {
+  creature: 'caption=false cite=true statblock',
+  item: 'caption=false',
+  background: 'caption=false',
+};
+
+/** A stat block shown in place (`statblock`) of a kind `EMBED_OPTIONS`
+ * names, as its tag and the tag's inside ("Name|Source"), or null. */
+function embeddable(e: unknown): { tag: string; inner: string } | null {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+  const o = e as EntryObject;
+  if (o.type !== 'statblock') return null;
+  const { tag, name, source } = embedFromEntry(o);
+  if (!(tag in EMBED_OPTIONS) || !name.trim()) return null;
+  return { tag, inner: `${name}|${source ?? ''}` };
+}
+
+/**
+ * Entries with each stat block shown in place embedded as dnd5e's
+ * journals embed it (`@Embed[uuid options]`, `EMBED_OPTIONS`), where
+ * `links` finds the document a tag of its kind links to; a block that
+ * links nowhere, or of a kind not embedded, stays, to be left out and
+ * noted (decisions 65, 76, 77).
+ */
+export function embedStatblocks(items: unknown[], links: FileLinks): unknown[] {
+  const map = (n: unknown): unknown => {
+    const block = embeddable(n);
+    if (block) {
+      const hit = links.resolve(block.tag, block.inner);
+      return hit ? `@Embed[${hit.uuid} ${EMBED_OPTIONS[block.tag]}]` : n;
+    }
+    if (Array.isArray(n)) return n.map(map);
+    if (!n || typeof n !== 'object') return n;
+    const o = n as Obj;
+    let out: Obj | undefined;
+    for (const k of ['entries', 'items'])
+      if (Array.isArray(o[k]))
+        (out ??= { ...o })[k] = (o[k] as unknown[]).map(map);
+    return out ?? n;
+  };
+  return items.map(map);
 }
 
 const LEFT_OUT: Record<string, [string, string]> = {
@@ -152,12 +216,16 @@ export function bookDocuments(
       links.unlinked.clear();
       const chapter = e.kind === 'chapter';
       const name = chapter && opts.prefix ? `${plan.name}: ${e.name}` : e.name;
+      const shown = e.pages.map((p) => embedStatblocks(p.entries, links));
       const pages = e.pages.map((p, j) => ({
         _id: p.id,
         name: p.name,
         type: 'text',
         title: { show: true, level: 1 },
-        text: { format: 1, content: pageHtml(p.entries, links) },
+        text: {
+          format: 1,
+          content: pageHtml(shown[j], links, 2, p.levels),
+        },
         sort: (j + 1) * 100000,
       }));
       const at = all.indexOf(e);
@@ -201,10 +269,7 @@ export function bookDocuments(
                 },
           },
         },
-        notes: [
-          ...leftOut(e.pages.map((p) => p.entries)),
-          ...unlinkedNotes(links),
-        ],
+        notes: [...leftOut(shown), ...unlinkedNotes(links)],
       };
     });
   });

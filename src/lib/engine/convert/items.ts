@@ -1,0 +1,352 @@
+/**
+ * convert/items.ts — the book's magic items.
+ *
+ * A port of entities.py's parse_items, _item_numbers and load_base_items. An
+ * item is a heading followed by an italic type line ("*Weapon (longsword),
+ * rare (requires attunement)*"). The type line gives the rarity, attunement
+ * and the base item, whose statistics (damage, properties, armor class,
+ * weight) come from the site's items-base.json; "Weapon (any sword)" makes a
+ * magic variant that applies to every matching base item. The text gives the
+ * numbers a host can use: attack and spell bonuses, charges and their
+ * recharge, resistances, and the spells the item casts by how often.
+ */
+import { entriesFrom } from './book.ts';
+import { isHeading, isQuoteOrAttribution, stripMd } from './lines.ts';
+import { StatblockReader } from './statblock.ts';
+import type { Tagger } from './tagger.ts';
+
+type Obj = Record<string, unknown>;
+
+/** A record of the site's items-base.json (only the fields copied here are read). */
+export type BaseItem = Obj & { name: string; source: string; type?: string };
+
+export interface ItemJson extends Obj {
+  name: string;
+  source: string;
+  page: number;
+  rarity: string;
+  entries?: unknown[];
+}
+
+export interface MagicVariantJson extends Obj {
+  name: string;
+  type: string;
+  requires: Obj[];
+  inherits: Obj;
+}
+
+const RARITY =
+  '(common|uncommon|rare|very rare|legendary|artifact|varies|rarity varies|unknown(?: \\(magic\\))?)';
+const TYPE_LINE = new RegExp(
+  `^\\*\\s*(?<kind>[A-Za-z][A-Za-z ,]*?(?:\\s*\\([^)]*\\))?)\\s*,\\s*(?<rarity>${RARITY})\\s*(?<att>\\(requires attunement[^)]*\\))?\\s*\\*\\s*$`,
+  'i',
+);
+const TYPE_LINE_ALT = new RegExp(
+  `^\\*\\s*(?<rarity>${RARITY}) (?<kind>weapon|armou?r|wondrous item|ring|rod|staff|wand)\\s*(?<any>\\([^)]*\\))?\\s*(?<att>\\(requires attunement[^)]*\\))?\\s*\\*\\s*$`,
+  'i',
+);
+/** Item kinds that aren't a base item: their type, and for a shield or staff the base item. */
+const KIND: Record<string, Obj> = {
+  potion: { type: 'P' },
+  ring: { type: 'RG|DMG' },
+  rod: { type: 'RD|DMG' },
+  wand: { type: 'WD|DMG' },
+  scroll: { type: 'SC|DMG' },
+  'wondrous item': { wondrous: true },
+  shield: { type: 'S', baseItem: 'shield|phb' },
+  staff: { type: 'M', staff: true, baseItem: 'quarterstaff|phb' },
+};
+/** "Weapon (any sword)" → the magic variant's `requires`. */
+const ANY: Record<string, Obj[]> = {
+  sword: [{ sword: true }],
+  axe: [{ axe: true }],
+  bow: [{ bow: true }],
+  crossbow: [{ crossbow: true }],
+  'bow or crossbow': [{ bow: true }, { crossbow: true }],
+  'arrow or bolt': [{ arrow: true }, { bolt: true }],
+  arrow: [{ arrow: true }],
+  ammunition: [{ type: 'A' }, { type: 'AF|DMG' }],
+  'melee bludgeoning weapon': [{ type: 'M', dmgType: 'B' }],
+  'melee weapon': [{ type: 'M' }],
+  weapon: [{ weapon: true }],
+  'simple weapon': [{ weaponCategory: 'simple' }],
+  'martial weapon': [{ weaponCategory: 'martial' }],
+  armor: [{ armor: true }],
+  'heavy armor': [{ type: 'HA' }],
+  'medium or heavy': [{ type: 'MA' }, { type: 'HA' }],
+};
+const CLASSES = [
+  'artificer',
+  'bard',
+  'cleric',
+  'druid',
+  'paladin',
+  'ranger',
+  'sorcerer',
+  'warlock',
+  'wizard',
+];
+/** Short base item names a type line uses. */
+const BASE_ALIAS: Record<string, string> = {
+  plate: 'plate armor',
+  leather: 'leather armor',
+  splint: 'splint armor',
+  chainmail: 'chain mail',
+};
+
+/** The 2014 base items by lowercase name (the Python toolkit's base: PHB versions only). */
+export function baseItemIndex(baseitem: BaseItem[]): Map<string, BaseItem> {
+  const out = new Map<string, BaseItem>();
+  for (const b of baseitem)
+    if (b.source === 'PHB') out.set(b.name.toLowerCase(), b);
+  return out;
+}
+
+/** The numbers an item's text states, set on `it`. `spells` is the tagger's spell names (lowercase → [name, source]). */
+export function itemNumbers(
+  it: Obj,
+  text: string,
+  spells: Map<string, [string, string]>,
+): void {
+  let m = /\+(\d) bonus to attack and damage rolls/.exec(text);
+  if (m) it.bonusWeapon = `+${m[1]}`;
+  m = /\+(\d) bonus to spell attack rolls/.exec(text);
+  if (m) it.bonusSpellAttack = `+${m[1]}`;
+  m =
+    /\+(\d) bonus to (?:your )?(?:spell )?save DCs?|\+(\d) bonus to (?:the )?saving throw DCs? of (?:your )?spells|\+(\d) bonus to spell attack rolls and (?:to )?(?:your )?spell save DC/.exec(
+      text,
+    );
+  if (m) it.bonusSpellSaveDc = `+${m[1] ?? m[2] ?? m[3]}`;
+  m =
+    /\b(?:has|holds) (\d+) charges|can have a maximum of (\d+) charges|can hold up to (\d+) charges/.exec(
+      text,
+    );
+  if (m) {
+    it.charges = Number(m.slice(1).find((g) => g));
+    if (
+      /daily at dawn|each day at dawn|at dawn/.test(text) &&
+      !/charges are lost|loses? all (?:of )?its charges/.test(text)
+    ) {
+      it.recharge = 'dawn';
+      const rm = /regains? (\d+d\d+(?: ?\+ ?\d+)?) expended charges/.exec(text);
+      if (rm) it.rechargeAmount = `{@dice ${rm[1].replaceAll(' ', '')}}`;
+    }
+  }
+  m = /resistance to ([a-z ,]+?) damage/.exec(text);
+  if (m && text.toLowerCase().includes('you have resistance'))
+    it.resist = StatblockReader.splitList(m[1]);
+  m = /immune to ([a-z ,]+?)(?: and the ([a-z]+) condition)/.exec(text);
+  if (m)
+    it.conditionImmune = [
+      ...(m[1].includes('disease') ? ['disease'] : []),
+      m[2],
+    ];
+
+  // The spells the item casts, by how often (a host turns attachedSpells into cast activities).
+  const key = (s: string) => {
+    const hit = spells.get(s.trim().toLowerCase());
+    if (!hit) return null;
+    const [n, src] = hit;
+    return n.toLowerCase() + (src === 'PHB' ? '' : `|${src.toLowerCase()}`);
+  };
+  const att: {
+    will?: string[];
+    other?: string[];
+    charges?: Record<string, string[]>;
+    daily?: Record<string, string[]>;
+  } = {};
+  const push = (group: 'charges' | 'daily', k: string, v: string) =>
+    ((att[group] ??= {})[k] ??= []).push(v);
+  for (const sent of text.split(/(?<=[.!?])\s+(?=[A-Z*])/)) {
+    if (!/\bcast/.test(sent)) continue;
+    const will = /at will/i.test(sent);
+    const day =
+      /(?:once|1\/day) (?:per|each) day|once per day|once each day|\bdaily\b/i.test(
+        sent,
+      );
+    const three = /(?:three|3) times (?:per|each) day/i.test(sent);
+    const expend = /expend (\d+) charges?/.exec(sent);
+    for (const sm of sent.matchAll(
+      /\*([a-z][a-z '/,-]+?)[.,;]?\*\s*(?:\((\d+) charges?\))?/g,
+    )) {
+      // "create food and water" is one spell; "haste and slow" two
+      const parts: string[] = [];
+      for (const x of sm[1].split(/,\s*(?:or |and )?/))
+        parts.push(...(key(x) ? [x] : x.split(/\s+or\s+|\s+and\s+/)));
+      for (const x of parts) {
+        const k = key(x);
+        if (!k) continue;
+        if (sm[2]) push('charges', sm[2], k);
+        else if (will) (att.will ??= []).push(k);
+        else if (expend) push('charges', expend[1], k);
+        else if (three) push('daily', '3e', k);
+        else if (day) push('daily', '1e', k);
+        else (att.other ??= []).push(k);
+      }
+    }
+  }
+  const keys = Object.keys(att);
+  if (keys.length === 1 && keys[0] === 'other')
+    it.attachedSpells = [...new Set(att.other)].sort();
+  else if (keys.length) it.attachedSpells = att;
+}
+
+export interface ParseItemsOptions {
+  source: string;
+  pageOf: (line: number) => number;
+  tagger: Tagger;
+  /** baseItemIndex of the site's items-base.json; without it base items get no statistics. */
+  baseItems?: Map<string, BaseItem>;
+  /** Notes for the report. */
+  warn?: string[];
+}
+
+export interface ParsedItems {
+  items: ItemJson[];
+  magicvariants: MagicVariantJson[];
+  /** Heading line → [end line, item name], so the book text can embed the item. */
+  spans: Map<number, [number, string]>;
+}
+
+/** Magic items between lines a and b. */
+export function parseItems(
+  L: string[],
+  a: number,
+  b: number,
+  opts: ParseItemsOptions,
+): ParsedItems {
+  const { source, tagger } = opts;
+  const baseItems = opts.baseItems ?? new Map<string, BaseItem>();
+  const warn = opts.warn ?? [];
+  const spells = tagger.index.spells as Map<string, [string, string]>;
+  const items: ItemJson[] = [];
+  const magicvariants: MagicVariantJson[] = [];
+  const spans = new Map<number, [number, string]>();
+  const heads: number[] = [];
+  for (let i = a; i < b; i++) if (isHeading(L[i])) heads.push(i);
+  const captions = new Set(
+    heads.map((h) => stripMd(L[h]).trim().toLowerCase()),
+  );
+
+  heads.forEach((i, hi) => {
+    let j: number | null = null;
+    for (let k = i + 1; k < Math.min(i + 4, b); k++)
+      if (L[k].trim()) {
+        j = k;
+        break;
+      }
+    const tl = j ? L[j].trim() : '';
+    const m = TYPE_LINE.exec(tl) ?? TYPE_LINE_ALT.exec(tl);
+    if (!m || j == null) return;
+    const g = m.groups!;
+    const nm = stripMd(L[i]).trim();
+    const end = hi + 1 < heads.length ? heads[hi + 1] : b;
+    // image captions repeating another item's name are left out, as are sidebar quotes
+    const lines: string[] = [];
+    for (let k = j + 1; k < end; k++)
+      if (
+        !isQuoteOrAttribution(L, k) &&
+        !captions.has(stripMd(L[k]).trim().toLowerCase())
+      )
+        lines.push(L[k]);
+    const entries = entriesFrom(lines, 0, lines.length, {
+      name: nm,
+      tagger,
+      source,
+      warn,
+    });
+    const text = lines.map((l) => l.trim()).join(' ');
+    const kind = g.kind.trim().toLowerCase().replaceAll('armour', 'armor');
+    const rarity = g.rarity.toLowerCase().replaceAll('rarity varies', 'varies');
+    const it: ItemJson = { name: nm, source, page: opts.pageOf(i), rarity };
+    if (g.att) {
+      const a2 = g.att.replace(/^\(requires attunement\s*|\)$/g, '').trim();
+      it.reqAttune = a2 || true;
+      if (/spellcaster/.test(a2)) it.reqAttuneTags = [{ spellcasting: true }];
+      else {
+        const cl = CLASSES.filter((c) => new RegExp(`\\b${c}\\b`).test(a2));
+        if (cl.length) it.reqAttuneTags = cl.map((c) => ({ class: c }));
+      }
+    }
+    const ANY_RE = /^(weapon|armor)\s*\(any ([^)]*)\)$/;
+    const anym =
+      ANY_RE.exec(kind) ??
+      (/^(weapon|armor)$/.test(kind) && g.any
+        ? ANY_RE.exec(`${kind} ${g.any}`)
+        : null);
+    if (anym) {
+      let req = ANY[anym[2].trim()];
+      if (!req) {
+        warn.push(`${nm}: no requires mapping for "any ${anym[2]}"`);
+        req = anym[1] === 'weapon' ? [{ weapon: true }] : [{ armor: true }];
+      }
+      const inh: Obj = {
+        namePrefix: `${nm} `,
+        source,
+        page: it.page,
+        rarity,
+        entries,
+      };
+      if ('reqAttune' in it) inh.reqAttune = it.reqAttune;
+      itemNumbers(inh, text, spells);
+      magicvariants.push({
+        name: nm,
+        type: 'GV|DMG',
+        requires: req,
+        inherits: inh,
+      });
+      spans.set(i, [end, nm]);
+      return;
+    }
+    const basem = /^(weapon|armor)\s*\(([^)]*)\)$/.exec(kind);
+    let bname = (basem ? basem[2] : kind).trim();
+    bname = BASE_ALIAS[bname] ?? bname;
+    if (
+      kind === 'potion' ||
+      (/\b(consume|ingest|drink)/.test(text) &&
+        kind === 'wondrous item' &&
+        /pouch|vial|dose/.test(text))
+    )
+      it.miscTags = ['CNS'];
+    if (kind in KIND) {
+      Object.assign(it, KIND[kind]);
+      const bi = baseItems.get(String(it.baseItem ?? '').split('|')[0]);
+      for (const k of [
+        'weaponCategory',
+        'dmg1',
+        'dmg2',
+        'dmgType',
+        'property',
+        'ac',
+        'weight',
+      ])
+        if (bi && k in bi) it[k] = bi[k];
+    } else if (baseItems.has(bname)) {
+      const bi = baseItems.get(bname)!;
+      it.baseItem = `${bi.name.toLowerCase()}|phb`;
+      it.type = bi.type;
+      // (no weapon/armor flags: the schema allows them only on generic items without a type)
+      for (const k of [
+        'weaponCategory',
+        'dmg1',
+        'dmg2',
+        'dmgType',
+        'property',
+        'range',
+        'ac',
+        'strength',
+        'stealth',
+        'weight',
+      ])
+        if (k in bi) it[k] = bi[k];
+    } else {
+      warn.push(`${nm}: item kind "${kind}" not mapped`);
+      it.wondrous = true;
+    }
+    itemNumbers(it, text, spells);
+    it.entries = entries;
+    items.push(it);
+    spans.set(i, [end, nm]);
+  });
+  return { items, magicvariants, spans };
+}

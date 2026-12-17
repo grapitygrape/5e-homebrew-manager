@@ -141,6 +141,7 @@ export type GapKind =
   | 'damage-unread'
   | 'activity-mismatch'
   | 'hp-formula'
+  | 'activity-config'
   | 'world'
   | 'dnd5e-limit'
   | 'side-data'

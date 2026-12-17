@@ -30,14 +30,41 @@
  *     data gives `damage.base` itself), and the parts after the first go
  *     on its attack, as dnd5e's migration puts them on the attack it makes
  *     (2026-12-15: ours, since the item writer always writes a
- *     base, which stops dnd5e's own migration). An old item-level
- *     `activation`, `range` and `target` go on our activities, and
- *     `ability`, `actionType` ("mwak"…), `critical` and `attack` on our
- *     attack (`ability` on a check too), as dnd5e's migration puts them
- *     on the activity it makes (ours; not when the side data's
- *     activities replace ours). Other fields dnd5e 4 moved into
- *     activities (`save`, `formula`…), and those none of ours takes,
- *     stay, noted: dnd5e only reads them on an item with no activities.
+ *     base, which stops dnd5e's own migration). The other dnd5e 3
+ *     fields dnd5e 4 moved into activities go on a feat's, spell's or
+ *     item's activities as dnd5e's migration puts them on the activity it
+ *     makes (decision 53, ours), once the side data's own activities are
+ *     in: an item-level `activation`, `range`, `target` and
+ *     `duration` on each (a spell keeps its own, its old `target` and
+ *     `activation.cost` in dnd5e 4's shape); `ability`, `actionType`
+ *     ("mwak"…), `critical` and `attack` on an attack (`ability` on a
+ *     check or a summon too); `summons` on a summon; `damage.parts`
+ *     (with the old `scaling`) on the
+ *     activity of the old action type, `save` on a save, `formula` on a
+ *     utility, `consume` and `chatFlavor` on the activity of its action
+ *     type. A side-data activity wins wherever it sets something: the
+ *     old fields only fill what it leaves empty (decision 60). Where no
+ *     activity is that activity one is made, as dnd5e makes it
+ *     (`legacyShells`; not when the side data's activities replace ours):
+ *     with no activities, one of the old action type (a utility for an
+ *     activation alone); a save for a save ability, a damage activity for
+ *     an old `damage.versatile`, a utility for a `formula`. An enchant
+ *     applies the document's enchantment effects, a summon the creatures
+ *     its record names by tag or that name it (`summonedBySpell`), and
+ *     on a class's only summoning feature the class's only summoned
+ *     creature (`summonedByClass`, decision 67); nothing to fill them
+ *     with is noted for the intake (decision 62).
+ *     Old uses lose `value` (a document starts full) and `prompt`
+ *     (noted). An old field left empty (`null`) is dropped. What no
+ *     activity takes is left out and noted, also on a document with no
+ *     activities: it isn't kept for dnd5e's own migration (decision 60:
+ *     old Foundry versions aren't supported). A `system` field the
+ *     document's type doesn't have in dnd5e 6 (a misspelling: "conusme")
+ *     is left out and noted, with the field it likely meant; an
+ *     activity's is noted and kept (a module may add it). A dnd5e field
+ *     written as a flag (`foundryFlags` "activation.type") is read as
+ *     system data (under it), noted (decision 59); on a document whose
+ *     fields aren't known here (an actor) it stays a flag, noted.
  *   - `activities`: they are the document's activities, ours dropped (an
  *     empty list means none). With `_merge.activities` they're added to ours
  *     instead (ours: the import tool's last source, as its generated item
@@ -48,8 +75,9 @@
  *     its place), dnd5e's defaults where it leaves them out (`activity()`),
  *     its `description`/`descriptionEntries` as HTML, and links to effects,
  *     activities, summoned creatures and spells resolved.
- *     On a loot or container item, which dnd5e gives no activities, they
- *     are noted: Foundry drops them (ours).
+ *     On a container, which dnd5e gives no activities, they are noted:
+ *     Foundry drops them (ours). A loot item that has activities is
+ *     written as a consumable or equipment (`retypeLoot`, decision 53).
  *   - `effects`: in Foundry 14's shape (decision 42): `changes` with a
  *     `mode` become `system.changes` with a `type` (0 custom, 1 multiply,
  *     2 add, 3 downgrade, 4 upgrade, 5 override; a name in any case) and
@@ -114,9 +142,19 @@ import {
 import { untag } from '../read/text.ts';
 import { slugify } from '../read/class.ts';
 import type { Entity } from '../entity.ts';
-import { activity, type ActivityType } from './activities.ts';
+import {
+  activity,
+  attackActivity,
+  damageActivity,
+  healActivity,
+  saveActivity,
+  utilityActivity,
+  type ActivityType,
+  type DamagePart,
+} from './activities.ts';
 import { itemGrant } from './advancement.ts';
-import { itemToFoundry } from './item.ts';
+import { itemToFoundry, retypeLoot } from './item.ts';
+import { readItem } from '../read/item.ts';
 import { recordContext } from './rules.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import { findInCompendium } from './links.ts';
@@ -135,6 +173,10 @@ const isObject = (v: unknown): v is Raw =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/** `o[k]` as an object, made one when it isn't. */
+const obj = (o: Raw, k: string): Raw =>
+  (isObject(o[k]) ? o[k] : (o[k] = {})) as Raw;
 
 /** Dotted keys as paths: `{ "uses.max": 2 }` is `{ uses: { max: 2 } }`. */
 
@@ -223,6 +265,21 @@ export function changeType(mode: unknown): string {
   return [...CHANGE_TYPES, 'subtract'].includes(s) ? s : 'custom';
 }
 
+/** Old activity fields that are a type's own (a spell's activation). */
+const OWN_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  spell: ['activation', 'range', 'target', 'duration', 'ability'],
+  tool: ['ability', 'chatFlavor'],
+  weapon: ['range', 'damage'],
+  consumable: ['damage'],
+};
+
+/** An old field with nothing in it: null, "", or only such values. */
+const emptyOld = (v: unknown): boolean =>
+  v == null ||
+  v === '' ||
+  (Array.isArray(v) && !v.length) ||
+  (isObject(v) && Object.values(v).every(emptyOld));
+
 /** Fields dnd5e 4 moved from an item into its activities. */
 const LEGACY_SYSTEM = [
   'actionType',
@@ -234,12 +291,54 @@ const LEGACY_SYSTEM = [
   'attackBonus',
   'chatFlavor',
   'scaling',
+  'summons',
 ];
 
-/** Old-style uses (`per`, a recovery formula) as dnd5e 6's, as dnd5e's own
- * migration reads them. */
-function migrateUses(uses: Raw): void {
-  if (Array.isArray(uses.recovery)) return;
+/** Every old (dnd5e 3) item-level field dnd5e 4 moved into activities. */
+const OLD_SYSTEM = [
+  ...LEGACY_SYSTEM,
+  'activation',
+  'range',
+  'target',
+  'duration',
+  'damage',
+];
+
+/** What a value sets: its parts that aren't empty (null, "", []), for the
+ * creator's activity to win only where it says something. */
+function setValues(v: Raw): Raw {
+  const out: Raw = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (x == null || x === '' || (Array.isArray(x) && !x.length)) continue;
+    if (isObject(x)) {
+      const inner = setValues(x);
+      if (Object.keys(inner).length) out[k] = inner;
+    } else out[k] = x;
+  }
+  return out;
+}
+
+/** Old-style uses (`per`, a recovery formula, `value`, `prompt`) as dnd5e
+ * 6's, as dnd5e's own migration reads them. dnd5e 3's uses left (`value`)
+ * aren't kept: a document starts with all its uses (dnd5e 4 counts
+ * `spent`). `prompt` (asking before a use is spent) has no dnd5e 4 field:
+ * noted. A period beside a new-style recovery list is dropped, unless
+ * the list is empty (ours: then the period is its recovery). */
+function migrateUses(uses: Raw, notes: string[]): void {
+  delete uses.value;
+  if ('prompt' in uses) {
+    delete uses.prompt;
+    notes.push(
+      "side data: uses.prompt (dnd5e 3's asking before a use is spent) has no dnd5e 4 field; left out",
+    );
+  }
+  if (Array.isArray(uses.recovery)) {
+    if (uses.recovery.length || !uses.per) {
+      delete uses.per;
+      return;
+    }
+    delete uses.recovery;
+  }
   const per = typeof uses.per === 'string' ? uses.per : '';
   const formula = typeof uses.recovery === 'string' ? uses.recovery : '';
   delete uses.per;
@@ -337,24 +436,374 @@ const AREA_TARGETS = [
   'wall',
 ];
 
+/** dnd5e's individual target types (`CONFIG.DND5E.individualTargetTypes`). */
+const INDIVIDUAL_TARGETS = [
+  'self',
+  'ally',
+  'enemy',
+  'creature',
+  'object',
+  'space',
+  'creatureOrObject',
+  'any',
+  'willing',
+];
+
+/** The activity dnd5e's migration makes for an old `actionType`
+ * (`ActivitiesTemplate.#createInitialActivity`); any other makes a
+ * utility, or a damage activity when the item has damage. */
+const ACTION_ACTIVITY: Readonly<Record<string, string>> = {
+  mwak: 'attack',
+  rwak: 'attack',
+  msak: 'attack',
+  rsak: 'attack',
+  abil: 'check',
+  save: 'save',
+  ench: 'enchant',
+  summ: 'summon',
+  heal: 'heal',
+};
+
+/** The item types dnd5e gives activities (its `ActivitiesTemplate`). */
+const WITH_ACTIVITIES: ReadonlySet<string> = new Set([
+  'feat',
+  'spell',
+  'weapon',
+  'equipment',
+  'consumable',
+  'tool',
+]);
+
+/** Activity types that roll damage parts. */
+const DAMAGE_TAKERS = ['attack', 'save', 'damage'];
+
+/** An old consumption's type as a dnd5e 4 consumption target's. */
+const CONSUME_TYPES: Readonly<Record<string, string>> = {
+  attribute: 'attribute',
+  hitDice: 'hitDice',
+  material: 'material',
+  charges: 'itemUses',
+};
+
+/** The old (dnd5e 3) fields of a side-data `system` patch that make or
+ * fill activities, read once. */
+interface OldFields {
+  action: string;
+  /** Damage parts that go on an activity (a weapon's and ammunition's
+   * are their own damage). */
+  parts: unknown[][];
+  versatile: string;
+  save: Raw | undefined;
+  saveAbility: string;
+  formula: string;
+  scaling: Raw | null;
+  /** A non-spell's old activation type (a spell keeps its activation). */
+  activationType: string;
+}
+
+function oldFields(patch: Raw, system: Raw, itemType: unknown): OldFields {
+  const dmg = isObject(patch.damage) ? patch.damage : undefined;
+  const typeValue = (isObject(system.type) ? system.type.value : '') ?? '';
+  const ownDamage =
+    itemType === 'weapon' ||
+    (itemType === 'consumable' && typeValue === 'ammo');
+  const save = isObject(patch.save) ? patch.save : undefined;
+  const act = isObject(patch.activation) ? patch.activation : undefined;
+  return {
+    action: typeof patch.actionType === 'string' ? patch.actionType : '',
+    parts:
+      !ownDamage && Array.isArray(dmg?.parts)
+        ? (dmg.parts as unknown[]).filter(
+            (p): p is unknown[] => Array.isArray(p) && !!p[0],
+          )
+        : [],
+    versatile:
+      !ownDamage && typeof dmg?.versatile === 'string'
+        ? dmg.versatile.trim()
+        : '',
+    save,
+    saveAbility: typeof save?.ability === 'string' ? save.ability : '',
+    formula: typeof patch.formula === 'string' ? patch.formula.trim() : '',
+    scaling: isObject(patch.scaling)
+      ? patch.scaling
+      : isObject(system.scaling)
+        ? system.scaling
+        : null,
+    activationType:
+      itemType !== 'spell' && typeof act?.type === 'string' ? act.type : '',
+  };
+}
+
+/** The activity type the old item was, as dnd5e's migration picks it: its
+ * action type's; with none, damage goes on the first activity that rolls
+ * damage, else a damage activity. A tool's is a check. */
+function primaryType(old: OldFields, acts: Raw[], itemType: unknown): string {
+  if (itemType === 'tool') return 'check';
+  const t = ACTION_ACTIVITY[old.action] ?? 'utility';
+  if (t !== 'utility' || !old.parts.length) return t;
+  return String(
+    acts.find((a) => DAMAGE_TAKERS.includes(String(a.type)))?.type ?? 'damage',
+  );
+}
+
 /**
- * Old item fields on our activities, as dnd5e's migration puts them on the
- * activity it makes (`createInitialActivity` and the activity types'
- * `transformTypeData`): `ability` on an attack (`attack.ability`) or a
- * check (`check.ability`); `actionType` ("mwak"…), `critical` and
- * `attack` (bonus, flat) on an attack; `range` and `target` on each (a
- * weapon's `range` is its own field). A field none of ours takes stays.
- * Removes what it moved from `patch`; returns their names.
+ * The activities dnd5e's own migration would make from an old item's
+ * fields (`ActivitiesTemplate.#createInitialActivity`), where none of ours
+ * is one: with no activities, one of its action type's (a utility when
+ * it has only an activation); with ours, one of its action type's when
+ * none of ours is; a save for a save ability, a damage activity for an
+ * old versatile damage, a utility for a formula, when none of ours takes
+ * them. An enchant or summon is made empty here, filled from data once the
+ * document's effects are in (`madeEnchantsAndSummons`, decision 62). Each
+ * spends the item's uses when it has some, as dnd5e's do. Added to `system.activities`; returned. The fields
+ * themselves go on by `legacyToActivities`.
+ */
+function legacyShells(
+  patch: Raw,
+  system: Raw,
+  d: Raw & { _id: string },
+): Raw[] {
+  if (!WITH_ACTIVITIES.has(String(d.type))) return [];
+  const old = oldFields(patch, system, d.type);
+  const own = isObject(system.activities)
+    ? (system.activities as Record<string, Raw>)
+    : {};
+  const acts = Object.values(own);
+  const made: Raw[] = [];
+  const has = (t: string) => [...acts, ...made].some((a) => a.type === t);
+  const isSpell = d.type === 'spell';
+  const base = {
+    ownerId: d._id,
+    activation: { type: '', value: null },
+    ...(isSpell && { spell: { scaling: false } }),
+  };
+  const add = (a: Raw) => {
+    a._id = stableId(`${d._id}:side:legacy:${made.length}`);
+    a.sort = (acts.length + made.length) * 100000;
+    made.push(a);
+  };
+  const onSave = isSpell && system.level === 0 ? 'none' : 'half';
+  const primary = primaryType(old, acts, d.type);
+  const wanted = acts.length
+    ? (!!old.action || old.parts.length > 0) && primary !== 'utility'
+    : !!old.action || !!old.activationType;
+  if (wanted && !has(primary)) {
+    if (primary === 'attack') add(attackActivity(0, base, '', '', []));
+    else if (primary === 'save')
+      add(saveActivity(0, base, [old.saveAbility || 'str'], onSave, [], []));
+    else if (primary === 'damage') add(damageActivity(0, base, []));
+    else if (primary === 'heal')
+      add(
+        healActivity(
+          0,
+          base,
+          damagePartData(['', ''], old.scaling) as unknown as DamagePart,
+        ),
+      );
+    else if (primary === 'utility') add(utilityActivity(0, base));
+    else if (primary === 'enchant') {
+      // dnd5e 3's enchantment settings, as `EnchantActivityData` reads them.
+      const old = isObject(patch.enchantment) ? patch.enchantment : {};
+      const r = isObject(old.restrictions) ? old.restrictions : {};
+      add({
+        ...activity('enchant', 0, base),
+        enchant: { self: false },
+        restrictions: {
+          allowMagical: r.allowMagical === true,
+          categories: Array.isArray(r.categories) ? r.categories : [],
+          properties: Array.isArray(r.properties) ? r.properties : [],
+          type: typeof r.type === 'string' ? r.type : '',
+        },
+        ...(typeof old.classIdentifier === 'string' &&
+          old.classIdentifier && {
+            visibility: { identifier: old.classIdentifier },
+          }),
+      });
+    } else if (primary === 'summon')
+      add({
+        ...activity('summon', 0, base),
+        bonuses: {
+          ac: '',
+          hd: '',
+          hp: '',
+          attackDamage: '',
+          saveDamage: '',
+          healing: '',
+        },
+        creatureSizes: [],
+        creatureTypes: [],
+        match: {
+          ability: '',
+          attacks: false,
+          disposition: true,
+          proficiency: false,
+          saves: false,
+        },
+        profiles: [],
+        summon: { mode: '', prompt: true },
+        tempHP: '',
+      });
+    else if (primary === 'check')
+      add({
+        ...activity('check', 0, base),
+        check: {
+          ability:
+            typeof patch.ability === 'string' && !isSpell
+              ? patch.ability
+              : 'str',
+          associated: [],
+          dc: { calculation: '', formula: '' },
+        },
+      });
+  }
+  if (old.saveAbility && !has('save'))
+    add(saveActivity(0, base, [old.saveAbility], onSave, [], []));
+  if (old.versatile) {
+    const v = damageActivity(0, base, [
+      damagePartData([old.versatile, ''], old.scaling) as unknown as DamagePart,
+    ]);
+    v.name = 'Versatile';
+    add(v);
+  }
+  if (old.formula && !has('utility')) add(utilityActivity(0, base));
+  if (!made.length) return made;
+  // dnd5e's made activities spend the item's own uses when it has some.
+  const uses = isObject(patch.uses)
+    ? patch.uses
+    : isObject(system.uses)
+      ? system.uses
+      : {};
+  if (uses.max && !isObject(patch.consume))
+    for (const a of made)
+      (a.consumption as Raw).targets = [
+        {
+          type: 'itemUses',
+          target: '',
+          value: '1',
+          scaling: { mode: '', formula: '' },
+        },
+      ];
+  system.activities = {
+    ...own,
+    ...Object.fromEntries(made.map((a) => [a._id, a])),
+  };
+  return made;
+}
+
+/** A summon profile in dnd5e 6's shape, its id stable from the
+ * activity's and its place. */
+function summonProfile(a: Raw, i: number, p: Raw = {}): Raw {
+  const level = isObject(p.level) ? p.level : {};
+  return {
+    _id: typeof p._id === 'string' ? p._id : stableId(`${a._id}:profile:${i}`),
+    count: p.count == null ? '' : String(p.count),
+    cr: p.cr == null ? '' : String(p.cr),
+    level: { min: level.min ?? null, max: level.max ?? null },
+    name: typeof p.name === 'string' ? p.name : '',
+    types: Array.isArray(p.types) ? p.types : [],
+    uuid: p.uuid ?? null,
+  };
+}
+
+/** The creatures a record names by tag (`{@creature Name|Source}`), as
+ * tags a summon links ("@creature[Name|Source]"), in order, once each. */
+export function creatureTags(record: Raw): string[] {
+  const text = JSON.stringify([record.entries, record.entriesHigherLevel]);
+  const out = new Map<string, string>();
+  for (const m of text.matchAll(/\{@creature ([^|}]+)(?:\|([^|}]*))?/g)) {
+    const name = m[1].trim();
+    const source = (m[2] ?? '').trim();
+    const key = `${name}|${source}`.toLowerCase();
+    if (name && !out.has(key)) out.set(key, `@creature[${name}|${source}]`);
+  }
+  return [...out.values()];
+}
+
+const EMPTY_SUMMON =
+  'summon activity made from the old action type ("summ"): what it summons is only in its text';
+
+/**
+ * The enchant and summon activities an old action type made, filled from
+ * data as dnd5e's migration would (decision 62): an enchant applies the
+ * document's enchantment effects (`EnchantActivityData.transformEffectsData`:
+ * an effect of type "enchantment", its `flags.dnd5e.enchantment` the
+ * levels it applies at); a summon with no profiles from old fields
+ * summons the creatures its record names by tag or that name it
+ * (`summonedBySpell`), linked as any summon's. What only the text says
+ * is noted, for the intake (the `activity-config` gap).
+ */
+function madeEnchantsAndSummons(
+  d: Raw,
+  made: Raw[],
+  opts: SideDataOptions,
+  notes: string[],
+): void {
+  for (const a of made) {
+    if (a.type === 'enchant') {
+      const effects = (Array.isArray(d.effects) ? d.effects : []).filter(
+        (e): e is Raw =>
+          isObject(e) &&
+          (e.type === 'enchantment' ||
+            (isObject(e.flags) &&
+              isObject(e.flags.dnd5e) &&
+              e.flags.dnd5e.type === 'enchantment')),
+      );
+      a.effects = effects.map((e) => {
+        const dnd5e =
+          isObject(e.flags) && isObject(e.flags.dnd5e) ? e.flags.dnd5e : {};
+        const ench = isObject(dnd5e.enchantment) ? dnd5e.enchantment : {};
+        delete dnd5e.enchantment;
+        return { _id: e._id, ...clone(ench) };
+      });
+      if (!effects.length)
+        notes.push(
+          'enchant activity made from the old action type ("ench"): the enchantment it applies is only in its text',
+        );
+    }
+    if (a.type === 'summon') {
+      const have = Array.isArray(a.profiles) ? a.profiles : [];
+      if (!have.length) {
+        const tags = opts.summons?.() ?? [];
+        a.profiles = tags
+          .flatMap((tag) => {
+            const uuid = opts.resolve?.(tag, notes);
+            return uuid ? [{ uuid }] : [];
+          })
+          .map((p, i) => summonProfile(a, i, p));
+      }
+      if (!(a.profiles as unknown[]).length) notes.push(EMPTY_SUMMON);
+      opts.madeSummon?.(a);
+    }
+  }
+}
+
+/**
+ * Old item fields on our activities (and those `legacyShells` made), as
+ * dnd5e's migration puts them on the activity it makes
+ * (`createInitialActivity` and the activity types' `transformTypeData`):
+ * `ability` on an attack (`attack.ability`) or a check (`check.ability`);
+ * `actionType` ("mwak"…), `critical` and `attack` (bonus, flat) on an
+ * attack; damage parts (`damage.parts`, read with the old `scaling`) on
+ * the activity of its action type (a heal's first part as its healing);
+ * `save` on a save, `formula` on a utility; `consume` and `chatFlavor`
+ * on the activity of its action type and the ones made; `range`,
+ * `target` and `duration` on each (a weapon's `range` and a spell's
+ * `range`, `target`, `duration` and `ability` are their own fields).
+ * Side data wins over what ours read from the text. A field none takes
+ * stays. Removes what it moved from `patch`; returns their names.
  */
 function legacyToActivities(
   patch: Raw,
   acts: Raw[],
   itemType: unknown,
+  system: Raw,
+  made: Raw[],
+  notes: string[],
+  opts: SideDataOptions,
 ): string[] {
   const moved: string[] = [];
+  const isSpell = itemType === 'spell';
   const of = (t: string) => acts.filter((a) => a.type === t);
-  const obj = (o: Raw, k: string): Raw =>
-    (isObject(o[k]) ? o[k] : (o[k] = {})) as Raw;
   const attacks = of('attack');
   const take = (k: string, to: Raw[], put: (a: Raw) => void) => {
     if (!(k in patch) || !to.length) return;
@@ -362,13 +811,42 @@ function legacyToActivities(
     delete patch[k];
     moved.push(k);
   };
+  const old = oldFields(patch, system, itemType);
   const ability = patch.ability;
-  if (typeof ability === 'string' && itemType !== 'tool') {
+  if (typeof ability === 'string' && itemType !== 'tool' && !isSpell) {
     take('ability', attacks, (a) => (obj(a, 'attack').ability = ability));
     if ('ability' in patch)
       take('ability', of('check'), (a) => (obj(a, 'check').ability = ability));
+    // A summon's creatures use it (dnd5e's `match.ability`).
+    if ('ability' in patch)
+      take('ability', of('summon'), (a) => (obj(a, 'match').ability = ability));
   }
-  const action = String(patch.actionType ?? '');
+  // dnd5e 3's summon settings, as `SummonActivityData` reads them.
+  const summons = isObject(patch.summons) ? patch.summons : undefined;
+  if (summons)
+    take('summons', of('summon'), (a) => {
+      for (const k of ['bonuses', 'match'])
+        if (isObject(summons[k])) deepMerge(obj(a, k), summons[k]);
+      for (const k of ['creatureSizes', 'creatureTypes'])
+        if (Array.isArray(summons[k])) a[k] = clone(summons[k]);
+      if (Array.isArray(summons.profiles))
+        a.profiles = summons.profiles.filter(isObject).map((p, i) => {
+          const uuid =
+            typeof p.uuid === 'string' && p.uuid.startsWith('@')
+              ? (opts.resolve?.(p.uuid, notes) ?? null)
+              : (p.uuid ?? null);
+          return summonProfile(a, i, { ...clone(p), uuid });
+        });
+      const s = obj(a, 'summon');
+      if (typeof summons.mode === 'string') s.mode = summons.mode;
+      if (typeof summons.prompt === 'boolean') s.prompt = summons.prompt;
+      if (
+        typeof summons.classIdentifier === 'string' &&
+        summons.classIdentifier
+      )
+        obj(a, 'visibility').identifier = summons.classIdentifier;
+    });
+  const action = old.action;
   if (/^[mr][ws]ak$/.test(action))
     take('actionType', attacks, (a) => {
       obj(a, 'attack').type = {
@@ -392,7 +870,7 @@ function legacyToActivities(
       if (typeof atk.flat === 'boolean') at.flat = atk.flat;
     });
   const range = isObject(patch.range) ? patch.range : undefined;
-  if (range && itemType !== 'weapon')
+  if (range && itemType !== 'weapon' && !isSpell)
     take('range', acts, (a) => {
       a.range = {
         ...(isObject(a.range) && { override: a.range.override }),
@@ -402,7 +880,7 @@ function legacyToActivities(
       };
     });
   const target = isObject(patch.target) ? patch.target : undefined;
-  if (target)
+  if (target && !isSpell)
     take('target', acts, (a) => {
       const area = AREA_TARGETS.includes(String(target.type));
       a.target = {
@@ -425,7 +903,339 @@ function legacyToActivities(
         prompt: target.prompt ?? true,
       };
     });
+  const duration = isObject(patch.duration) ? patch.duration : undefined;
+  if (duration && !isSpell)
+    take('duration', acts, (a) => {
+      a.duration = {
+        ...(isObject(a.duration) ? a.duration : {}),
+        value: duration.value ?? null,
+        units: duration.units || 'inst',
+        special: '',
+      };
+    });
+
+  // The activity of the old item's action type.
+  const primary = primaryType(old, acts, itemType);
+  const main = of(primary)[0];
+  const dmg = isObject(patch.damage) ? patch.damage : undefined;
+  let rolled = false;
+  if (old.parts.length && main && DAMAGE_TAKERS.includes(primary)) {
+    obj(main, 'damage').parts = old.parts.map((p) =>
+      damagePartData(p, old.scaling),
+    );
+    if (primary === 'attack') obj(main, 'damage').includeBase = true;
+    rolled = true;
+  } else if (old.parts.length && main && primary === 'heal') {
+    main.healing = damagePartData(old.parts[0], old.scaling);
+    if (old.parts.length > 1)
+      notes.push(
+        `side data: ${plural(old.parts.length - 1, 'damage part')} after the first (damage.parts) not read: a heal rolls one`,
+      );
+    rolled = true;
+  }
+  if (rolled && dmg) {
+    delete dmg.parts;
+    moved.push('damage.parts');
+  }
+  if (old.versatile && dmg && made.some((a) => a.name === 'Versatile')) {
+    delete dmg.versatile;
+    moved.push('damage.versatile');
+    rolled = true;
+  } else if (dmg && !old.versatile && itemType !== 'weapon')
+    delete dmg.versatile;
+  // An activity holder's damage is its activities' (dnd5e keeps no other
+  // but a weapon's and a consumable's own).
+  if (
+    dmg &&
+    WITH_ACTIVITIES.has(String(itemType)) &&
+    !Object.keys(dmg).some((k) => k !== 'bonus') &&
+    itemType !== 'weapon' &&
+    itemType !== 'consumable'
+  )
+    delete patch.damage;
+  if (old.action && 'actionType' in patch) {
+    if (main || (primary === 'utility' && acts.length)) {
+      delete patch.actionType;
+      moved.push('actionType');
+    }
+  }
+  // The old scaling was read with the damage; alone it says nothing.
+  const scaling = isObject(patch.scaling) ? patch.scaling : undefined;
+  if (
+    scaling &&
+    (rolled || ((!scaling.mode || scaling.mode === 'none') && !scaling.formula))
+  ) {
+    delete patch.scaling;
+    moved.push('scaling');
+  }
+  const save = old.save;
+  const saveAct = of('save')[0];
+  if (save && (saveAct || (!old.saveAbility && save.dc == null))) {
+    if (saveAct) {
+      const s = obj(saveAct, 'save');
+      if (old.saveAbility) s.ability = [old.saveAbility];
+      if (save.dc != null || typeof save.scaling === 'string') {
+        let calculation = String(save.scaling ?? '');
+        if (calculation === 'flat') calculation = '';
+        else if (calculation === 'spell') calculation = 'spellcasting';
+        s.dc = {
+          ...(isObject(s.dc) ? s.dc : {}),
+          calculation,
+          formula: save.dc == null ? '' : String(save.dc),
+        };
+      }
+    }
+    delete patch.save;
+    moved.push('save');
+  }
+  if (typeof patch.formula === 'string') {
+    const utility = of('utility')[0];
+    if (utility || !old.formula) {
+      if (utility && old.formula)
+        utility.roll = {
+          ...(isObject(utility.roll) ? utility.roll : {}),
+          formula: old.formula,
+        };
+      delete patch.formula;
+      moved.push('formula');
+    }
+  }
+  // The old consumption, on the activity of its action type and the made.
+  const takers = [...new Set([...(main ? [main] : []), ...made])];
+  const consume = isObject(patch.consume) ? patch.consume : undefined;
+  if (consume) {
+    const type = CONSUME_TYPES[String(consume.type ?? '')];
+    if (!consume.type) {
+      delete patch.consume;
+      moved.push('consume');
+    } else if (type === 'itemUses' && consume.target)
+      notes.push(
+        "side data: consume (another item's charges, by its id in the creator's world) not read: an activity's consumption names the feature whose uses it spends",
+      );
+    else if (type && takers.length) {
+      for (const a of takers) {
+        const c = obj(a, 'consumption');
+        c.targets = [
+          {
+            type,
+            target: String(consume.target ?? ''),
+            value: String(consume.amount ?? '1'),
+            scaling: { mode: consume.scale ? 'amount' : '', formula: '' },
+          },
+        ];
+        obj(c, 'scaling').allowed = !!consume.scale;
+      }
+      delete patch.consume;
+      moved.push('consume');
+    }
+  }
+  if (typeof patch.chatFlavor === 'string' && acts.length) {
+    const flavor = patch.chatFlavor;
+    if (flavor)
+      for (const a of takers.length ? takers : acts)
+        obj(a, 'description').chatFlavor = flavor;
+    delete patch.chatFlavor;
+    moved.push('chatFlavor');
+  }
   return moved;
+}
+
+/** An old spell target (`{value, units, type, width}`) in dnd5e 4's
+ * shape, in place, as `SpellData`'s migration reads it. */
+function migrateSpellTarget(target: Raw): void {
+  if (!['type', 'value', 'units', 'width'].some((k) => k in target)) return;
+  const affects = obj(target, 'affects');
+  const template = obj(target, 'template');
+  if ('units' in target) template.units = target.units;
+  if ('width' in target) template.width = target.width;
+  const type = String(target.type ?? template.type ?? affects.type ?? '');
+  if (AREA_TARGETS.includes(type)) {
+    if ('type' in target) template.type = type;
+    if ('value' in target) template.size = target.value;
+  } else if (INDIVIDUAL_TARGETS.includes(type)) {
+    if ('type' in target) affects.type = type;
+    if ('value' in target) affects.count = target.value;
+  }
+  for (const k of ['type', 'value', 'units', 'width']) delete target[k];
+}
+
+/**
+ * Each item type's `system` fields in dnd5e 6.1.2's data models, with the
+ * old ones its own migration still reads (a weapon's `weaponType`, a
+ * spell's `preparation`…). A side-data field outside them is one Foundry
+ * drops.
+ */
+const SYSTEM_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = (() => {
+  const item = ['description', 'identifier', 'source'];
+  const acts = ['activities', 'uses', 'recharge'];
+  const physical = [
+    'container',
+    'quantity',
+    'weight',
+    'price',
+    'rarities',
+    'rarity',
+    'identified',
+    'unidentified',
+  ];
+  const equip = ['attunement', 'attuned', 'equipped'];
+  const typed = ['type', 'baseItem'];
+  const mount = ['cover', 'crew', 'hp', 'speed'];
+  const set = (...l: string[][]) => new Set(l.flat());
+  return {
+    feat: set(item, acts, [
+      'advancement',
+      'cover',
+      'crewed',
+      'enchant',
+      'enchantment',
+      'prerequisites',
+      'properties',
+      'requirements',
+      'type',
+    ]),
+    spell: set(item, acts, [
+      'ability',
+      'activation',
+      'duration',
+      'level',
+      'materials',
+      'method',
+      'prepared',
+      'preparation',
+      'components',
+      'properties',
+      'range',
+      'school',
+      'sourceItem',
+      'target',
+    ]),
+    weapon: set(item, acts, physical, equip, mount, typed, [
+      'ammunition',
+      'armor',
+      'damage',
+      'magicalBonus',
+      'mastery',
+      'properties',
+      'proficient',
+      'range',
+      'weaponType',
+    ]),
+    equipment: set(item, acts, physical, equip, mount, typed, [
+      'armor',
+      'proficient',
+      'properties',
+      'strength',
+      'stealth',
+    ]),
+    consumable: set(item, acts, physical, equip, typed, [
+      'damage',
+      'magicalBonus',
+      'properties',
+      'consumableType',
+    ]),
+    tool: set(item, acts, physical, equip, typed, [
+      'ability',
+      'bonus',
+      'chatFlavor',
+      'proficient',
+      'properties',
+      'toolType',
+    ]),
+    loot: set(item, physical, typed, ['properties']),
+    container: set(item, physical, equip, [
+      'capacity',
+      'properties',
+      'currency',
+    ]),
+  };
+})();
+
+/** The fields every dnd5e 6.1.2 activity has. */
+const ACTIVITY_COMMON = [
+  '_id',
+  'type',
+  'name',
+  'img',
+  'sort',
+  'activation',
+  'behaviors',
+  'consumption',
+  'description',
+  'duration',
+  'effects',
+  'flags',
+  'range',
+  'target',
+  'uses',
+  'visibility',
+];
+
+/** Each activity type's own fields in dnd5e 6.1.2. */
+const ACTIVITY_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  attack: ['attack', 'damage'],
+  cast: ['spell'],
+  check: ['check'],
+  damage: ['damage'],
+  enchant: ['effects', 'enchant', 'restrictions'],
+  forward: ['activity'],
+  heal: ['healing'],
+  save: ['damage', 'effects', 'save'],
+  summon: [
+    'bonuses',
+    'creatureSizes',
+    'creatureTypes',
+    'flat',
+    'match',
+    'profiles',
+    'summon',
+    'tempHP',
+  ],
+  teleport: ['teleport'],
+  transform: ['profiles', 'settings', 'transform'],
+  utility: ['roll'],
+};
+
+/** Edit distance, for "did you mean". */
+function distance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cur = row[j];
+      row[j] = Math.min(
+        row[j] + 1,
+        row[j - 1] + 1,
+        prev + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+      prev = cur;
+    }
+  }
+  return row[b.length];
+}
+
+/** Keys as a note lists them, each with the known field it's likely a
+ * misspelling of: "conusme (consume?), damages (damage?)". */
+function keyList(keys: string[], known: Iterable<string>): string {
+  const near = (key: string) => {
+    let best: string | undefined;
+    let bestD = 3;
+    for (const k of known) {
+      const dist = distance(key.toLowerCase(), k.toLowerCase());
+      if (dist < bestD && dist > 0 && Math.min(k.length, key.length) > 3) {
+        best = k;
+        bestD = dist;
+      }
+    }
+    return best;
+  };
+  return keys
+    .map((k) => {
+      const n = near(k);
+      return n ? `${k} (${n}?)` : k;
+    })
+    .join(', ');
 }
 
 /** How the merge went for one document, for its note and the counts. */
@@ -447,6 +1257,12 @@ export interface SideDataOptions {
   prop: string;
   /** A tag in a summon or cast ("@creature[Shade|SampleBook]") as a UUID. */
   resolve?: (tag: string, notes: string[]) => string | undefined;
+  /** The creatures the record names or that name it, as tags, for a
+   * summon an old action type makes (`madeEnchantsAndSummons`). */
+  summons?: () => string[];
+  /** Told of each summon an old action type made (decision 62), once its
+   * profiles are filled. */
+  madeSummon?: (activity: Raw) => void;
 }
 
 const descriptionHtml = (v: unknown): string =>
@@ -463,6 +1279,7 @@ function sideActivity(
   d: Raw,
   opts: SideDataOptions,
   notes: string[],
+  asWritten?: Map<string, Raw>,
 ): Raw | null {
   const a = expandPaths(clone(raw)) as Raw;
   const type = String(a.type ?? '');
@@ -554,6 +1371,15 @@ function sideActivity(
     activation: { type: 'action', value: null },
     ...(d.type === 'spell' && { spell: { scaling: false } }),
   });
+  // Fields no dnd5e activity of its type has (a misspelling, a module's):
+  // noted, and kept for a module that adds them.
+  const own = [...ACTIVITY_COMMON, ...(ACTIVITY_FIELDS[type] ?? [])];
+  const unknown = Object.keys(a).filter((k) => !own.includes(k));
+  if (unknown.length)
+    notes.push(
+      `side data: activity "${String(a.name || type)}": ${keyList(unknown, own)} ${unknown.length === 1 ? "isn't a field" : "aren't fields"} of a dnd5e ${type} activity; Foundry keeps ${unknown.length === 1 ? 'it' : 'them'} only with a module that adds ${unknown.length === 1 ? 'it' : 'them'}`,
+    );
+  asWritten?.set(id, clone({ ...a, _id: id }));
   return deepMerge(base, { ...a, _id: id });
 }
 
@@ -813,9 +1639,39 @@ export function applySideData(
   let sideActivities = Array.isArray(side.activities)
     ? side.activities
     : undefined;
+  // The side data's activities with only what the creator set (before
+  // dnd5e's defaults), by id: they win over old fields (decision 60).
+  const theirOwn = new Map<string, Raw>();
 
-  if (isObject(side.system)) {
-    const patch = expandPaths(clone(side.system)) as Raw;
+  // dnd5e fields a creator wrote as flags (`foundryFlags` "activation.type"):
+  // read as system data, so they reach the activities like any (decision
+  // 59, ours); system data written as such wins over them.
+  const known = SYSTEM_FIELDS[String(d.type)];
+  const sideFlags = isObject(side.flags)
+    ? (expandPaths(side.flags) as Raw)
+    : undefined;
+  let flagSystem: Raw | undefined;
+  if (sideFlags && known) {
+    const moved = Object.keys(sideFlags).filter(
+      (k) => known.has(k) || OLD_SYSTEM.includes(k),
+    );
+    if (moved.length) {
+      flagSystem = {};
+      for (const k of moved) {
+        flagSystem[k] = sideFlags[k];
+        delete sideFlags[k];
+      }
+      notes.push(
+        `side data: flags ${moved.join(', ')} ${moved.length === 1 ? 'is a dnd5e field' : 'are dnd5e fields'} written as ${moved.length === 1 ? 'a flag' : 'flags'} (foundryFlags, not foundrySystem); read as system data`,
+      );
+    }
+  }
+
+  // The old fields' work, done once the side data's activities are in.
+  let finishOld: (() => Raw[]) | undefined;
+  if (isObject(side.system) || flagSystem) {
+    const written = expandPaths(clone(side.system ?? {})) as Raw;
+    const patch = flagSystem ? deepMerge(clone(flagSystem), written) : written;
     // Activities in `system` count as the activities (the import tool's
     // array form), unless the entry has its own.
     if (patch.activities !== undefined) {
@@ -827,50 +1683,44 @@ export function applySideData(
       sideActivities ??= list;
       delete patch.activities;
     }
-    if (isObject(patch.uses)) migrateUses(patch.uses);
+    if (isObject(patch.uses)) migrateUses(patch.uses, notes);
+    // Old fields left empty (`"activation.type": null`) say nothing.
+    const own = OWN_FIELDS[String(d.type)] ?? [];
+    for (const k of OLD_SYSTEM)
+      if (k in patch && !own.includes(k) && emptyOld(patch[k])) delete patch[k];
+    // A spell's own old fields, as dnd5e's `SpellData` migration reads them.
+    if (d.type === 'spell') {
+      if (isObject(patch.target)) migrateSpellTarget(patch.target);
+      const act = isObject(patch.activation) ? patch.activation : undefined;
+      if (act && 'cost' in act) {
+        if (act.cost != null && act.cost !== '' && !('value' in act))
+          act.value = act.cost;
+        delete act.cost;
+      }
+    }
     const legacy = LEGACY_SYSTEM.filter(
       (k) =>
         k in patch &&
         // A spell's and a tool's own field.
         !(k === 'ability' && (d.type === 'spell' || d.type === 'tool')),
     );
-    // A weapon's old damage, as dnd5e's migration reads it.
+    // A weapon's old damage, as dnd5e's migration reads it; the parts after
+    // the first go on its attack once the activities are in.
     const dmg = isObject(patch.damage) ? patch.damage : undefined;
+    let rest: unknown[] = [];
+    const weaponScaling = isObject(patch.scaling)
+      ? patch.scaling
+      : isObject(system.scaling)
+        ? system.scaling
+        : null;
     if (
       d.type === 'weapon' &&
       dmg &&
       !('base' in dmg) &&
       (Array.isArray(dmg.parts) || typeof dmg.versatile === 'string')
     ) {
-      const scaling = isObject(patch.scaling)
-        ? patch.scaling
-        : isObject(system.scaling)
-          ? system.scaling
-          : null;
-      const rest = migrateWeaponDamage(dmg);
+      rest = migrateWeaponDamage(dmg);
       out.applied.push('damage');
-      if (rest.length) {
-        // dnd5e puts them on the attack it makes; ours is that attack.
-        const attack = Object.values(
-          (isObject(system.activities) ? system.activities : {}) as Record<
-            string,
-            Raw
-          >,
-        ).find((a) => a.type === 'attack');
-        if (attack && !(sideActivities && !merge.activities)) {
-          const ad = (
-            isObject(attack.damage) ? attack.damage : (attack.damage = {})
-          ) as Raw;
-          ad.parts = [
-            ...(Array.isArray(ad.parts) ? ad.parts : []),
-            ...rest.map((p) => damagePartData(p, scaling)),
-          ];
-          ad.includeBase = true;
-        } else
-          notes.push(
-            `side data: ${plural(rest.length, 'damage part')} after the first (damage.parts) not read: ${sideActivities ? 'its side data gives the activities' : 'it has no attack to put them on'}`,
-          );
-      }
     } else if (dmg && 'parts' in dmg)
       legacy.push(
         d.type === 'weapon'
@@ -882,50 +1732,146 @@ export function applySideData(
         'side data: versatile is no dnd5e field (dnd5e 3 had damage.versatile); not read',
       );
     if (d.type !== 'spell')
-      for (const k of ['activation', 'target', 'duration'])
-        if (k in patch) legacy.push(k);
-    // An old-style activation goes on our activities, as dnd5e's own
-    // migration puts it on the activity it makes (ours: the import tool
-    // doesn't).
-    const old = isObject(patch.activation) ? patch.activation : undefined;
-    const ourActs = Object.values(
-      (isObject(system.activities) ? system.activities : {}) as Record<
-        string,
-        Raw
-      >,
-    );
-    if (old && d.type !== 'spell' && !sideActivities && ourActs.length) {
-      for (const a of ourActs)
-        a.activation = {
-          ...(isObject(a.activation) ? a.activation : {}),
-          ...(typeof old.type === 'string' && { type: old.type }),
-          ...(typeof old.cost === 'number' && { value: old.cost }),
-          ...(typeof old.value === 'number' && { value: old.value }),
-          ...(typeof old.condition === 'string' && {
-            condition: old.condition,
-          }),
-        };
-      legacy.splice(legacy.indexOf('activation'), 1);
-      delete patch.activation;
-      out.applied.push('activation');
-    }
-    // The other old fields dnd5e's migration puts on the activity it makes
-    // go on ours too, where one of ours takes them; not when the side
-    // data's activities replace ours.
-    if (d.type !== 'spell' && !(sideActivities && !merge.activities))
-      for (const k of legacyToActivities(patch, ourActs, d.type)) {
+      for (const k of ['activation', 'target', 'duration', 'range'])
+        if (k in patch && !(k === 'range' && d.type === 'weapon'))
+          legacy.push(k);
+    finishOld = () => {
+      // Old fields make the activities dnd5e's own migration would have
+      // made, where none is one; not when the side data's activities
+      // replace ours (the creator's list is the list).
+      const replacing = !!sideActivities && !merge.activities;
+      const made = replacing ? [] : legacyShells(patch, system, d);
+      if (made.length)
+        out.applied.push(
+          `${plural(made.length, 'activity', 'activities')} from old fields`,
+        );
+      const allActs = Object.values(
+        (isObject(system.activities) ? system.activities : {}) as Record<
+          string,
+          Raw
+        >,
+      );
+      // The parts after a weapon's first go on its attack, as dnd5e puts
+      // them on the attack its migration makes.
+      if (rest.length) {
+        const attack = allActs.find((a) => a.type === 'attack');
+        const ownParts = attack && theirOwn.get(String(attack._id))?.damage;
+        if (
+          attack &&
+          !(
+            isObject(ownParts) &&
+            Array.isArray(ownParts.parts) &&
+            ownParts.parts.length
+          )
+        ) {
+          const ad = obj(attack, 'damage');
+          ad.parts = [
+            ...(Array.isArray(ad.parts) ? ad.parts : []),
+            ...rest.map((p) => damagePartData(p, weaponScaling)),
+          ];
+          ad.includeBase = true;
+        } else
+          notes.push(
+            `side data: ${plural(rest.length, 'damage part')} after the first (damage.parts) not read: ${attack ? "its side data's attack gives its own" : 'it has no attack to put them on'}`,
+          );
+      }
+      // An old-style activation goes on the activities, as dnd5e's own
+      // migration puts it on the activity it makes (ours: the import tool
+      // doesn't); the creator's activities keep what they set.
+      const old = isObject(patch.activation) ? patch.activation : undefined;
+      const num = (v: unknown) =>
+        typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v))
+          ? Number(v)
+          : undefined;
+      if (old && d.type !== 'spell' && allActs.length) {
+        const value = num(old.value) ?? num(old.cost);
+        for (const a of allActs)
+          a.activation = {
+            ...(isObject(a.activation) ? a.activation : {}),
+            ...(typeof old.type === 'string' && {
+              type: old.type === 'none' ? '' : old.type,
+            }),
+            ...(value !== undefined && { value }),
+            ...(typeof old.condition === 'string' && {
+              condition: old.condition,
+            }),
+          };
+        legacy.splice(legacy.indexOf('activation'), 1);
+        delete patch.activation;
+        out.applied.push('activation');
+      }
+      // The other old fields dnd5e's migration puts on the activity it
+      // makes go on the activities (and the ones made), where one takes
+      // them.
+      for (const k of legacyToActivities(
+        patch,
+        allActs,
+        d.type,
+        system,
+        made,
+        notes,
+        opts,
+      )) {
         if (legacy.includes(k)) legacy.splice(legacy.indexOf(k), 1);
         out.applied.push(k);
       }
-    if (legacy.length)
-      notes.push(
-        `side data: ${legacy.join(', ')} ${legacy.length === 1 ? 'is a field' : 'are fields'} dnd5e 4 moved into activities; dnd5e reads ${legacy.length === 1 ? 'it' : 'them'} only on an item with no activities`,
-      );
-    if (Object.keys(patch).length) {
-      deepMerge(system, patch);
-      out.applied.push('system');
-    }
+      // The creator's activities win wherever they set something: the old
+      // fields only fill what they leave empty (decision 60).
+      for (const a of allActs) {
+        const own = theirOwn.get(String(a._id));
+        // (Its place among the activities is already set.)
+        const { sort: _sort, ...set } = own ? setValues(own) : {};
+        if (own) deepMerge(a, set);
+      }
+      // What no activity took is left out: dnd5e 4+ never reads it beside
+      // activities, and old Foundry versions aren't supported, so it isn't
+      // kept for dnd5e's own migration either (decision 60).
+      if (legacy.length) {
+        for (const k of legacy) {
+          const [top, sub] = k.split(' ')[0].split('.');
+          const v = patch[top];
+          if (sub && isObject(v)) {
+            delete v[sub];
+            if (emptyOld(v)) delete patch[top];
+          } else delete patch[top];
+        }
+        const them = legacy.length === 1 ? 'it' : 'them';
+        notes.push(
+          `side data: ${legacy.join(', ')} ${legacy.length === 1 ? 'is a field' : 'are fields'} dnd5e 4 moved into activities; ${
+            allActs.length
+              ? `dnd5e reads ${them} only on an item with no activities, and this one has some: left out`
+              : `no activity takes ${them}: left out, not kept for dnd5e's own migration`
+          }`,
+        );
+      }
+      // Fields the document's type doesn't have in dnd5e (a misspelling,
+      // another type's field): Foundry drops them, so they're left out.
+      if (known) {
+        const noted = new Set(legacy.map((k) => k.split(/[ .]/)[0]));
+        if (d.type === 'weapon') noted.add('versatile');
+        // Loot that has activities is written as a consumable or equipment
+        // (`retypeLoot`), which keep its uses.
+        if (d.type === 'loot' && allActs.length)
+          for (const k of ['uses', 'recharge']) noted.add(k);
+        const unknown = Object.keys(patch).filter(
+          (k) => !known.has(k) && !noted.has(k),
+        );
+        if (unknown.length) {
+          for (const k of unknown) delete patch[k];
+          notes.push(
+            `side data: system ${keyList(unknown, [...known, ...LEGACY_SYSTEM, 'damage'])} ${unknown.length === 1 ? "isn't a field" : "aren't fields"} of a dnd5e ${String(d.type)}; left out, as Foundry drops ${unknown.length === 1 ? 'it' : 'them'}`,
+          );
+        }
+      }
+      if (Object.keys(patch).length) {
+        deepMerge(system, patch);
+        out.applied.push('system');
+      }
+      return made;
+    };
   }
+  // Where the old fields' applied list and notes go, as before.
+  const oldAt = { applied: out.applied.length, notes: notes.length };
 
   if (typeof side.identifier === 'string') {
     if (opts.prop === 'class' || opts.prop === 'subclass')
@@ -947,7 +1893,7 @@ export function applySideData(
   if (sideActivities) {
     const theirs = sideActivities
       .filter(isObject)
-      .map((a, i) => sideActivity(a, d._id, i, d, opts, notes))
+      .map((a, i) => sideActivity(a, d._id, i, d, opts, notes, theirOwn))
       .filter((a): a is Raw => !!a);
     const result: Record<string, Raw> = {};
     for (const a of theirs) theirIds.add(a._id as string);
@@ -981,8 +1927,9 @@ export function applySideData(
       if (theirs.includes(a)) a.sort = n * 100000;
     });
     system.activities = result;
-    // dnd5e gives loot and containers no activities: Foundry drops them.
-    if (theirs.length && (d.type === 'loot' || d.type === 'container'))
+    // dnd5e gives containers no activities: Foundry drops them. (A loot
+    // item with activities is written as another type: `retypeLoot`.)
+    if (theirs.length && d.type === 'container')
       notes.push(
         `side data: activities on a ${d.type} item, which dnd5e gives none; Foundry drops them`,
       );
@@ -991,6 +1938,14 @@ export function applySideData(
         ? `${plural(theirs.length, 'activity', 'activities')} added${out.activities.replaced ? ` (${out.activities.replaced} replacing ours)` : ''}`
         : `${plural(theirs.length, 'activity', 'activities')} in place of ours (${Object.keys(ours).length})`,
     );
+  }
+  // The old fields, on the activities as they now are.
+  let made: Raw[] = [];
+  if (finishOld) {
+    const at = { applied: out.applied.length, notes: notes.length };
+    made = finishOld();
+    out.applied.splice(oldAt.applied, 0, ...out.applied.splice(at.applied));
+    notes.splice(oldAt.notes, 0, ...notes.splice(at.notes));
   }
 
   // Effects.
@@ -1049,6 +2004,8 @@ export function applySideData(
         });
   }
 
+  if (made.length) madeEnchantsAndSummons(d, made, opts, notes);
+
   if (typeof side.img === 'string' && side.img) {
     d.img = side.img;
     out.applied.push('img');
@@ -1091,12 +2048,19 @@ export function applySideData(
     );
   }
 
-  if (isObject(side.flags)) {
-    d.flags = deepMerge(
-      isObject(d.flags) ? d.flags : {},
-      expandPaths(side.flags) as Raw,
-    );
+  // The flags left once dnd5e fields written as flags were read as system.
+  if (sideFlags && Object.keys(sideFlags).length) {
+    const flags = sideFlags;
+    d.flags = deepMerge(isObject(d.flags) ? d.flags : {}, flags);
     out.applied.push('flags');
+    // A dnd5e field written as a flag on a document whose dnd5e fields
+    // aren't known here (an actor's): kept as the side data says, but
+    // dnd5e reads none.
+    const misplaced = Object.keys(flags).filter((k) => OLD_SYSTEM.includes(k));
+    if (misplaced.length)
+      notes.push(
+        `side data: flags ${misplaced.join(', ')} ${misplaced.length === 1 ? 'is a dnd5e field' : 'are dnd5e fields'} written as ${misplaced.length === 1 ? 'a flag' : 'flags'} (foundryFlags, not foundrySystem); dnd5e doesn't read ${misplaced.length === 1 ? 'it' : 'them'} there`,
+      );
   }
 
   if (isObject(side.prototypeToken)) {
@@ -1372,12 +2336,32 @@ export function applySideDataToExport(
   const failed: FoundryExport['failed'] = [];
   // The export's own documents by record, for summons and casts by tag.
   const docs = new Map<string, ExportedDocument>();
+  // The export's creatures by the spell that summons them (5etools'
+  // `summonedBySpell`, "Name|Source"), as tags.
+  const summonedBy = new Map<string, string[]>();
   for (const pack of packs)
     for (const doc of pack.documents)
       if (doc.origin) {
         const r = doc.origin.record;
         docs.set(key3(doc.origin.prop, r.name, r.source), doc);
+        if (
+          doc.origin.prop === 'monster' &&
+          typeof r.summonedBySpell === 'string'
+        ) {
+          const [name, source = ''] = r.summonedBySpell.split('|');
+          const k = key3('spell', name.trim(), source.trim());
+          const list = summonedBy.get(k) ?? [];
+          list.push(`@creature[${String(r.name)}|${String(r.source ?? '')}]`);
+          summonedBy.set(k, list);
+        }
       }
+  const summonsOf = (prop: string, r: Raw) => () => {
+    const tags = creatureTags(r);
+    const seen = new Set(tags.map((t) => t.toLowerCase()));
+    for (const t of summonedBy.get(key3(prop, r.name, r.source)) ?? [])
+      if (!seen.has(t.toLowerCase())) tags.push(t);
+    return tags;
+  };
   const resolve = (tag: string, notes: string[]): string | undefined => {
     const m = /^@(\w+)\[([^|\]]+)(?:\|([^|\]]*))?/.exec(tag);
     if (!m) return undefined;
@@ -1407,6 +2391,8 @@ export function applySideDataToExport(
   };
 
   const ignored = new Map<ExportedPack, Set<string>>();
+  // Summons the old action type made, with their documents.
+  const made = new Map<Raw, ExportedDocument>();
   for (const pack of packs)
     for (const doc of pack.documents) {
       const origin = doc.origin;
@@ -1422,6 +2408,8 @@ export function applySideDataToExport(
             ctx,
             prop: origin.prop,
             resolve,
+            summons: summonsOf(origin.prop, origin.record),
+            madeSummon: (a) => made.set(a, doc),
           });
         } catch (err) {
           doc.notes.push(
@@ -1452,6 +2440,14 @@ export function applySideDataToExport(
         )
           doc.notes = doc.notes.filter((n) => n !== 'no damage roll');
         doc.notes.push(...sideNote(found, res), ...res.notes);
+        // Loot that now does something is written as another type.
+        if (data.type === 'loot' && ITEM_PROPS.has(origin.prop)) {
+          const note = retypeLoot(
+            data as unknown as { type: string; system: Raw },
+            readItem(origin.record),
+          );
+          if (note) doc.notes.push(note);
+        }
       }
       // A creature's traits and actions, found on its actor by name.
       if (origin.prop === 'monster') creatureItems(doc, ctx, index, resolve);
@@ -1462,6 +2458,8 @@ export function applySideDataToExport(
     pack.documents = pack.documents.filter((d) => !ids.has(d.data._id));
     for (const doc of pack.documents) dropGrants(doc, ids);
   }
+
+  summonsByClass(packs, made, resolve);
 
   // Side data that matched nothing in a pack the export wrote.
   const written = new Set(packs.map((p) => p.key));
@@ -1476,6 +2474,73 @@ export function applySideDataToExport(
   }
   noteFeatTargets(packs);
   return { failed, unsupported: index.unsupported() };
+}
+
+/**
+ * A class's only summoned creature (5etools' `summonedByClass`, "Class|
+ * Source") on its only summoning feature (decision 67): when the class's
+ * features (and its subclasses') hold exactly one summon activity, one an
+ * old action type made (decision 62), and exactly one of the export's
+ * creatures names the class, that creature is one of its profiles. The
+ * field names no feature, so any other case is left as it is.
+ */
+function summonsByClass(
+  packs: ExportedPack[],
+  made: Map<Raw, ExportedDocument>,
+  resolve: (tag: string, notes: string[]) => string | undefined,
+): void {
+  const low = (v: unknown) =>
+    String(v ?? '')
+      .trim()
+      .toLowerCase();
+  // A class named without its source is the PHB's, as `{@class}` reads it.
+  const classKey = (name: unknown, source: unknown) =>
+    `${low(name)}|${low(source) || 'phb'}`;
+  // Each class's creatures: tag → name.
+  const creatures = new Map<string, Map<string, string>>();
+  const summons = new Map<string, Raw[]>();
+  for (const pack of packs)
+    for (const doc of pack.documents) {
+      const o = doc.origin;
+      if (!o) continue;
+      const r = o.record;
+      if (o.prop === 'monster' && typeof r.summonedByClass === 'string') {
+        const [name, source] = r.summonedByClass.split('|');
+        const k = classKey(name, source);
+        const map = creatures.get(k) ?? new Map<string, string>();
+        map.set(
+          `@creature[${String(r.name)}|${String(r.source ?? '')}]`,
+          String(r.name),
+        );
+        creatures.set(k, map);
+      }
+      if (
+        (o.prop === 'classFeature' || o.prop === 'subclassFeature') &&
+        typeof r.className === 'string'
+      ) {
+        const k = classKey(r.className, r.classSource);
+        const acts = (doc.data.system as Raw | undefined)?.activities;
+        for (const a of Object.values(isObject(acts) ? acts : {}))
+          if (isObject(a) && a.type === 'summon')
+            summons.set(k, [...(summons.get(k) ?? []), a]);
+      }
+    }
+  for (const [k, acts] of summons) {
+    const tags = [...(creatures.get(k) ?? new Map<string, string>())];
+    const doc = made.get(acts[0]);
+    if (acts.length !== 1 || tags.length !== 1 || !doc) continue;
+    const a = acts[0];
+    const [tag, name] = tags[0];
+    const uuid = resolve(tag, doc.notes);
+    if (!uuid) continue;
+    const profiles = (Array.isArray(a.profiles) ? a.profiles : []) as Raw[];
+    if (profiles.some((p) => p.uuid === uuid)) continue;
+    a.profiles = [...profiles, summonProfile(a, profiles.length, { uuid })];
+    doc.notes = doc.notes.filter((n) => n !== EMPTY_SUMMON);
+    doc.notes.push(
+      `side data: the summon made from the old action type summons ${name}, the one creature its class summons (summonedByClass), on the class's one summoning feature`,
+    );
+  }
 }
 
 /**
@@ -1559,7 +2624,12 @@ function creatureItems(
       const copy = clone(item);
       let res: SideDataResult;
       try {
-        res = applySideData(copy, found.data, { ctx, prop, resolve });
+        res = applySideData(copy, found.data, {
+          ctx,
+          prop,
+          resolve,
+          summons: () => creatureTags(e),
+        });
       } catch (err) {
         doc.notes.push(
           `${String(item.name)}: side data not applied: ${err instanceof Error ? err.message : String(err)}`,

@@ -10,6 +10,7 @@ import { planWrite } from '../../../foundry-homebrew-bridge/scripts/lib/write.js
 
 vi.mock('#lib/api/index.ts', () => ({
   getFoundryWorldInfo: vi.fn(),
+  getItemPrices: vi.fn(),
   openFoundryPack: vi.fn(),
   readHomebrewFile: vi.fn(),
   writeFoundryPack: vi.fn(),
@@ -167,6 +168,41 @@ describe('Export to Foundry', () => {
     });
   });
 
+  describe('emptying a compendium', () => {
+    const req = {
+      file: 'f',
+      clientId: 'c',
+      packs: { spell: 'P' },
+      clear: true,
+    };
+
+    it('leaves it as it was when the build fails', async () => {
+      const world = fakeWorld(['vocal']);
+      await runFoundryExport(req, world.io as never);
+      const onProgress = (p: { step: string }) => {
+        if (p.step === 'Building documents') throw new Error('build failed');
+      };
+      await expect(
+        runFoundryExport({ ...req, onProgress }, world.io as never),
+      ).rejects.toThrow('build failed');
+      expect(world.packs.get('P')!.size).toBe(30);
+    });
+
+    it('leaves it as it was when none of its entries could be built', async () => {
+      const world = fakeWorld(['vocal']);
+      await runFoundryExport(req, world.io as never);
+      const lost = { name: 'Lost', source: 'TestBook' };
+      const copy = { ...lost, _copy: { name: 'Gone', source: 'Nowhere' } };
+      const out = await runFoundryExport(req, {
+        ...world.io,
+        read: async () => ({ _meta: brew._meta, spell: [copy] }),
+      } as never);
+      expect(out.failed.map((f) => f.name)).toEqual(['Lost']);
+      expect(out.packs[0]).toMatchObject({ cleared: 0, written: 0 });
+      expect(world.packs.get('P')!.size).toBe(30);
+    });
+  });
+
   it('opens a compendium before building, so a class links to its features there', async () => {
     const world = fakeWorld(['vocal']);
     const classBrew = {
@@ -234,6 +270,31 @@ describe('Export to Foundry', () => {
     expect(grant.configuration.items![0].uuid).toBe(
       `Compendium.My classes.Item.${feat._id}`,
     );
+  });
+});
+
+describe('Export to Foundry with accepted intake results', () => {
+  const req = { file: 'f', clientId: 'c', packs: { spell: 'P' }, clear: false };
+
+  it('stops before touching the world when they cannot be read', async () => {
+    const world = fakeWorld(['vocal']);
+    const intake = async () => {
+      throw new Error('overlay.json: not JSON');
+    };
+    await expect(
+      runFoundryExport(req, { ...world.io, intake } as never),
+    ).rejects.toThrow('overlay.json: not JSON');
+    expect(world.packs.size).toBe(0);
+  });
+
+  it('names the ones whose record the file no longer has', async () => {
+    const world = fakeWorld(['vocal']);
+    const id = 'spell|renamed since|testbook';
+    const key = { prop: 'spell', name: 'Renamed Since', source: 'TestBook' };
+    const intake = async () => ({ version: 1, records: { [id]: { id, key } } });
+    const out = await runFoundryExport(req, { ...world.io, intake } as never);
+    expect(out.intakeMissing).toEqual([id]);
+    expect(out.packs[0].written).toBe(30);
   });
 });
 
