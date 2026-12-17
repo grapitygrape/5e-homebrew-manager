@@ -3,8 +3,7 @@
  * chapters from the anchored outline, stat blocks and other entities
  * embedded where their text was, the table of contents, creature
  * descriptions read from the text, empty subsections pruned. The text is
- * made up; the real-book comparison with the Python toolkit is
- * scripts/convert-parity.ts.
+ * made up; the real books are checked by `convert:check -- --all`.
  */
 import { describe, it, expect } from 'vitest';
 import {

@@ -1,14 +1,13 @@
 /**
- * book-input.ts — a book config (tools/conversion's book.json) read into the
+ * book-input.ts — a book config (convert:draft's book.json) read into the
  * converter's input, for the scripts that run the converter on a real book
- * (convert-parity.ts, convert-check.ts).
+ * (convert-check.ts).
  *
- * The config is checked first; its errors stop the run (exit 2). Its inputs
+ * The config is checked first: its errors are thrown, its warnings returned. Its inputs
  * (markdown, meta, outline, pdfText, the site data) are read from disk,
- * relative to the config's folder; the names to link from
- * tools/conversion/refnames.json (make_refnames.py writes it), or $REFNAMES.
- * With no names file, no `inputs.data`, or `srd` set, the bundled SRD data
- * (convert/srd-data.json) stands in for the site's.
+ * relative to the config's folder; the names to link from that site data
+ * folder, as Build New Source reads them. With no `inputs.data`, or `srd`
+ * set, the bundled SRD data (convert/srd-data.json) stands in for the site's.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -18,9 +17,9 @@ import {
   checkBookConfig,
   type ConvertInput,
   type OutlineEntry,
-  type RefNames,
   type SrdData,
 } from '../../src/lib/engine/convert/index.ts';
+import { refNamesFromSite } from '../../src/lib/engine/convert/refs.ts';
 import type { PageSize, PdfWord } from '../../src/lib/engine/markdown/index.ts';
 
 /** Files that stand in for the config's own, or add to it. */
@@ -55,31 +54,28 @@ const stripComments = (t: string) =>
   );
 
 /** The config at `cfgPath` (checked) and the converter's input from it. */
-export function readBookInput(
+export async function readBookInput(
   cfgPath: string,
   files: BookInputFiles = {},
-): { cfg: Record<string, any>; input: ConvertInput; srd: boolean } {
+): Promise<{
+  cfg: Record<string, any>;
+  input: ConvertInput;
+  srd: boolean;
+  warnings: string[];
+}> {
   const cfg = JSON.parse(stripComments(readFileSync(cfgPath, 'utf8')));
-  // The config check (bookconfig.py's): a bad config prints what is wrong and stops.
   const { errors, warnings } = checkBookConfig(cfg);
-  for (const w of warnings)
-    console.error(`config warning: ${w.field}: ${w.text}`);
-  for (const e of errors) console.error(`config error: ${e.field}: ${e.text}`);
-  if (errors.length) process.exit(2);
+  if (errors.length)
+    throw new Error(
+      errors.map((e) => `config error: ${e.field}: ${e.text}`).join('\n'),
+    );
 
   const base = dirname(resolve(cfgPath));
   const at = (p?: string) =>
     p ? (isAbsolute(p) ? p : join(base, p)) : undefined;
   const read = (p?: string) => (p ? readFileSync(at(p)!, 'utf8') : undefined);
-  // fileURLToPath, not URL.pathname: on Windows the pathname keeps a leading slash before the drive
-  const refsPath =
-    process.env.REFNAMES ??
-    fileURLToPath(
-      new URL('../../tools/conversion/refnames.json', import.meta.url),
-    );
   const data = files.srd ? null : (cfg.inputs.data as string | null);
-  const srdRefs = files.srd || !existsSync(refsPath);
-  const srd = srdRefs || !data ? srdData() : null;
+  const srd = data ? null : srdData();
 
   const outline: OutlineEntry[] = files.bookmarks
     ? JSON.parse(readFileSync(files.bookmarks, 'utf8'))
@@ -109,9 +105,12 @@ export function readBookInput(
       : read(cfg.inputs.pdfText),
     pageWords: words ? (p) => words[String(p)] : undefined,
     pageSizes: pageSizes ? (p) => pageSizes[String(p)] : undefined,
-    refs: srdRefs
-      ? srd!.refs
-      : (JSON.parse(readFileSync(refsPath, 'utf8')) as RefNames),
+    refs: data
+      ? await refNamesFromSite(async (p) => {
+          const f = join(at(data)!, p);
+          return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
+        })
+      : srd!.refs,
     source: cfg.book.source,
     edition: cfg.book.edition === 'one' ? 'one' : 'classic',
     pageOffset: cfg.pageOffset ?? 0,
@@ -155,5 +154,10 @@ export function readBookInput(
       : undefined,
     rollTables: cfg.rollTables?.enabled ?? undefined,
   };
-  return { cfg, input, srd: !!srd };
+  return {
+    cfg,
+    input,
+    srd: !!srd,
+    warnings: warnings.map((w) => `config warning: ${w.field}: ${w.text}`),
+  };
 }

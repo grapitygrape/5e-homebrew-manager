@@ -2,7 +2,7 @@
  * Backgrounds (engine/convert/backgrounds.ts). The backgrounds are made up;
  * their layout is what marker exports for real books (a heading, a
  * description, the proficiency lines, sections and "(dN)" tables). The
- * real-book comparison with the Python toolkit is scripts/convert-parity.ts.
+ * real books are checked by `convert:check -- --all`.
  */
 import { describe, it, expect } from 'vitest';
 import {

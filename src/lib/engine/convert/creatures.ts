@@ -1,7 +1,7 @@
 /**
  * convert/creatures.ts — every stat block in the book, read and checked.
  *
- * The creature stage of tools/conversion/convert_book.py:
+ * The creature stage of the Python toolkit's convert_book.py (retired):
  * 1. find the stat blocks and read them (statblock.ts); the book's creature
  *    names become link targets for the rest of the text;
  * 2. a book's condition resistances (no site field) become the first trait;

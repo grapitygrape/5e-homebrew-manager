@@ -1,4 +1,4 @@
-// One call builds every Foundry compendium for a converted book, from the files convert_book.py writes.
+// One call builds every Foundry compendium for a converted book, from the files the retired Python toolkit's convert_book.py wrote.
 //
 //   eval(await fetch("/modules/hbm-creature-proto/pipeline.js").then(r => r.text()));
 //   await HbmPipeline.run("/modules/hbm-creature-proto/<slug>-pipeline.json");             // first build

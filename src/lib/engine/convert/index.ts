@@ -2,10 +2,10 @@
  * engine/convert — book markdown (and, when there is one, its PDF) to a
  * homebrew file.
  *
- * The TypeScript port of tools/conversion (the Python toolkit), one entity
- * type at a time: creatures (with those built from other creatures and their gear), spells, magic items and variants, and backgrounds so far. The Python toolkit stays the reference until
- * each type here reproduces its output on the test books; `scripts/convert-parity.ts`
- * compares the two.
+ * Ported from a Python toolkit (since retired): creatures (with those built
+ * from other creatures and their gear), spells, magic items and variants,
+ * backgrounds, roll tables and the book text. `npm run convert:check -- --all`
+ * measures it on the test books.
  *
  * The markdown repairs, page mapping and PDF reading come from 5e-markdown
  * (synced into ../markdown), the code a notes app uses for the same files.
@@ -103,7 +103,6 @@ export * from './items.ts';
 export * from './lines.ts';
 export * from './modifications.ts';
 export * from './outline.ts';
-export * from './parity.ts';
 export * from './refs.ts';
 export * from './repair.ts';
 export * from './roll-tables.ts';
@@ -131,7 +130,7 @@ export interface ConvertInput {
   pdfText?: string;
   /** The PDF's words by page (1-based), for values read from the page layout (ability scores). */
   pageWords?: WordsOf;
-  /** Names to link to (refnames.json from the site data). */
+  /** Names to link to (refNamesFromSite, or the bundled SRD's). */
   refs: RefNames;
   source: string;
   edition?: Edition;

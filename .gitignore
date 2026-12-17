@@ -23,9 +23,9 @@ coverage/
 hbm-config.json
 release.config.json
 audit.json
-# Link names built from your own site data by tools/conversion/make_refnames.py
-tools/conversion/refnames.json
 *.tmp.json
+# The test books convert:check --all reads (your own books), and their accepted results
+/test-books/
 /homebrew/
 /data-sources/
 # A local Tools source checkout: upstream content, never committed

@@ -1,7 +1,7 @@
 /**
  * convert/repair.ts — fixes for entities a column or page break cut apart.
  *
- * A port of tools/conversion/repair.py (repair_monsters, complete_from_pdf).
+ * A port of the Python toolkit's repair.py (repair_monsters, complete_from_pdf).
  * The markdown-level repairs live in 5e-markdown; these work on the parsed
  * entities, where the structure shows what was cut:
  *

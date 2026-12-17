@@ -13,7 +13,7 @@
  * it writes, whose `// CHECK` comments are the notes here). The files are read
  * by the caller: the markdown, the PDF's text (pages split by form feeds), its
  * bookmarks and its document information. Reading the PDF, finding the
- * markdown export and building refnames.json are not part of this file.
+ * markdown export and reading the site's link names are not part of this file.
  */
 import {
   contentsAtDepth,
@@ -83,7 +83,7 @@ export interface DraftVariantSet {
   stop: string;
 }
 
-/** The config `convert_book.py` (and `scripts/convert-parity.ts`) reads, as the draft fills it. */
+/** The config the converter reads (scripts/lib/book-input.ts, Build New Source), as the draft fills it. */
 export interface BookConfig {
   book: {
     title: string;

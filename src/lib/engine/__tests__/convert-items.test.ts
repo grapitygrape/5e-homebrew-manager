@@ -2,8 +2,7 @@
  * Magic items and magic variants (engine/convert/items.ts) and the block
  * builder their bodies go through (book.ts). The items are made up; their
  * layout is what marker exports for real books (a heading, an italic type
- * line, paragraphs and lists). The real-book comparison with the Python
- * toolkit is scripts/convert-parity.ts.
+ * line, paragraphs and lists). The real books are checked by `convert:check -- --all`.
  */
 import { describe, it, expect } from 'vitest';
 import {

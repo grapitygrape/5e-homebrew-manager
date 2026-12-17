@@ -4,7 +4,7 @@
  * roll table read from the page put where it belongs. The tables and text
  * are made up; their shapes are what marker makes of real roll tables (rows
  * run together, a header row that is really row 1, a cut-off cell). The
- * real-book check is scripts/convert-parity.ts (`--only book`).
+ * real books are checked by `convert:check -- --all`.
  */
 import { describe, it, expect } from 'vitest';
 import {

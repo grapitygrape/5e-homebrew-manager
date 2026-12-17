@@ -2,7 +2,7 @@
  * convert/tagger.ts — book text to site text: markdown emphasis and
  * {@tag}s.
  *
- * A port of tools/conversion/tagger.py. Bold creature names become
+ * A port of the Python toolkit's tagger.py. Bold creature names become
  * {@creature}, italic spell and item names {@spell}/{@item}, dice {@damage} or
  * {@dice}, "DC 15" {@dc 15}, condition words {@condition}, attack lead-ins
  * {@atk}/{@hit} (2014) or {@atkr}/{@actSave} (2024). What isn't a known name

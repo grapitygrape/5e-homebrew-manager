@@ -1,21 +1,20 @@
 /**
  * convert-pdf.ts — read a book's PDF the way the app does and write the files
- * the parity script takes in place of the Python toolkit's.
+ * convert:check and convert:draft read beside a book config.
  *
  *   node --experimental-strip-types scripts/convert-pdf.ts <book.pdf> [--out dir] [--pages 1-40]
  *
- * Writes, in --out (default: the current folder), never overwriting the
- * toolkit's own outline.json or <pdf>.txt:
+ * Writes, in --out (default: the current folder):
  *   pdfjs-words.json    the words, where they sit, their type size and font name, by page
- *                       (convert:parity --words)
+ *                       (convert:check --words)
  *   pdfjs-pages.json    each page's width and height in points, by page ({"1": {width, height}})
- *                       (convert:parity --pagesizes)
- *   pdfjs-outline.json  the bookmarks, as outline.json lines    (convert:parity --bookmarks)
- *   pdfjs-text.txt      each page's text, pages split by "\f"   (convert:parity --pdftext)
+ *                       (convert:check --pagesizes)
+ *   pdfjs-outline.json  the bookmarks, as outline.json lines    (the config's inputs.outline)
+ *   pdfjs-text.txt      each page's text, pages split by "\f"   (the config's inputs.pdfText)
  *   pdfjs-meta.json     the document's title, author and creation date
  *                       (the raw "D:YYYYMMDD…" string)               (convert:draft --pdfmeta)
  * All of them come from 5e-markdown's openPdf on pdf.js, the reader Build New
- * Source uses, so a parity run with them checks the app's PDF reading as well
+ * Source uses, so a check run with them checks the app's PDF reading as well
  * as the converter. --pages limits the words and text to a range (pages
  * outside it are written empty, so page numbers stay true); every page's size
  * is written.

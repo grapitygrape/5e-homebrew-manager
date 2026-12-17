@@ -2,8 +2,7 @@
  * Book text blocks and entries (engine/convert/book.ts, C5a of the port
  * plan): `conv`, and a labelled location box kept as an ordinary paragraph
  * (decision 50: book.py's `kingdom_box` and `recipe_entries` aren't ported).
- * The text is made up or SRD; the real-book comparison with the Python toolkit is
- * scripts/convert-parity.ts.
+ * The text is made up or SRD; the real books are checked by `convert:check -- --all`.
  */
 import { describe, it, expect } from 'vitest';
 import {

@@ -1,7 +1,7 @@
 /**
  * convert/statblock.ts — stat blocks in book markdown → site monsters.
  *
- * A port of tools/conversion/statblock.py. Both layouts:
+ * A port of the Python toolkit's statblock.py. Both layouts:
  * - 2014: name, italic type line, Armor Class / Hit Points / Speed, the STR..CHA
  *   table, labelled fields up to Challenge (and Proficiency Bonus), then traits
  *   and action sections.

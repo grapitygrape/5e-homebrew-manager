@@ -8,14 +8,14 @@ This guide takes a converted site bestiary (made with the other guides) to a Fou
 
 ## One call
 
-If the book was converted with `convert_book.py` (with `foundry.enabled`), the whole pipeline below is one call in the GM's browser console:
+If the book was converted with the retired Python toolkit's `convert_book.py` (with `foundry.enabled`), which wrote `<slug>-pipeline.json`, the whole pipeline below is one call in the GM's browser console:
 
 ```js
 eval(await fetch("/modules/hbm-creature-proto/pipeline.js").then(r => r.text()));
 await HbmPipeline.run("/modules/hbm-creature-proto/<slug>-pipeline.json");        // { replace: true } to rebuild
 ```
 
-`HbmPipeline` loads the tools, loads the brew into Neptunium, runs steps 1b–6b in order (skipping what the book doesn't have), saves the summaries `convert_book.py --compare` reads, removes the brew from Neptunium, and returns the compendia, the timings and any audit issues. The rest of this guide is what each step does and how to run one by hand.
+`HbmPipeline` loads the tools, loads the brew into Neptunium, runs steps 1b–6b in order (skipping what the book doesn't have), saves the summaries `convert_book.py --compare` read, removes the brew from Neptunium, and returns the compendia, the timings and any audit issues. The rest of this guide is what each step does and how to run one by hand.
 
 ## The pipeline
 
@@ -66,13 +66,13 @@ await HbmJournal.importBook({ brew: fullBrew, packLabel: "My Book (journal)", cr
   itemPacks: [ent.items.pack, "dnd5e.items"], tablePacks: [more.tables.pack], backgroundPacks: [more.backgrounds.pack] });
 ```
 
-`pipeline.js` (`HbmPipeline.run`) is this whole sequence for any book, driven by the `<slug>-pipeline.json` that `convert_book.py` writes.
+`pipeline.js` (`HbmPipeline.run`) is this whole sequence for any book, driven by the `<slug>-pipeline.json` that the retired `convert_book.py` wrote.
 
 **Compendium documents from `pack.getDocuments()` are not the cached instances.** An `update()` on one is saved but does not show on the object you hold; re-read with `pack.getDocument(id)` before the next step looks at it (`refineItemPack` does). Embedded items on an actor are fine: their updates change the parent you hold.
 
 **Loading the brew in Neptunium is not enough for spells on creatures.** Neptunium 3.20.7 imported none of a creature's book spells (`{@spell <book spell>|<source>}`) even with the brew loaded; the spell pass creates them from the book's spell pack instead. Import the spells first.
 
-**Treat an audit failure as a conversion defect first.** In this book, about one Foundry issue in four was the markdown's fault. Fix it in the converter (`tools/conversion/repair.py` came from exactly this), rebuild the brew and run again.
+**Treat an audit failure as a conversion defect first.** In this book, about one Foundry issue in four was the markdown's fault. Fix it in the converter (`src/lib/engine/convert/repair.ts` came from exactly this), rebuild the brew and run again.
 
 ### What the printed text promises, and where Foundry keeps it
 
@@ -163,7 +163,7 @@ The items Neptunium makes for list options are folded by `HbmRefine.mergeOptions
 
 | Check | Result |
 | --- | --- |
-| Schema validation (`tools/conversion/validate.mjs`), both forms | VALID |
+| Schema validation, both forms | VALID |
 | Merge run twice | idempotent |
 | `split` | returns the same entries |
 | Original brew file | left unchanged |

@@ -3,7 +3,7 @@
  * carries, read from its prose into site `gear` uids, and a copy's AC from
  * the armour it puts on. The items are cut-down SRD records (the 2024 ones
  * invented copies); the NPCs and the book around them are made up. The
- * real-book comparison with the Python toolkit is scripts/convert-parity.ts.
+ * real books are checked by `convert:check -- --all`.
  */
 import { describe, it, expect } from 'vitest';
 import {

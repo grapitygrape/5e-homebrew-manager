@@ -2,8 +2,7 @@
  * Creatures built from other creatures (engine/convert/modifications.ts):
  * "uses the game statistics of a …" boxes, one-sentence NPCs and variant
  * sets. The base creatures are cut-down SRD records; the NPCs, their boxes and
- * the book around them are made up. The real-book comparison with the Python
- * toolkit is scripts/convert-parity.ts.
+ * the book around them are made up. The real books are checked by `convert:check -- --all`.
  */
 import { describe, it, expect } from 'vitest';
 import {

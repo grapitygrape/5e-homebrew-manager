@@ -1,7 +1,7 @@
 /**
  * convert/gear.ts — what a creature wears, wields or carries, as site `gear`.
  *
- * A port of tools/conversion/modifications.py `load_item_index`,
+ * A port of the Python toolkit's modifications.py `load_item_index`,
  * `gear_from_text` and `armor_class_from_gear`, and convert_book.py's "gear"
  * stage. The phrases after "wields", "wears", "carries" and "holds" are read
  * against an index of item names: the book's own items first, then the core

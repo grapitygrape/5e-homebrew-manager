@@ -4,14 +4,13 @@
  *   node --experimental-strip-types scripts/convert-draft.ts <book.md> --pdftext <text.txt> --outline <outline.json>
  *        [--pdfmeta meta.json] [--pdf book.pdf] [--data ../5e/data] [--out book.json] [--against book.json]
  *
- * The TS port of the toolkit's init_book.py guesses (convert/draft-config.ts) on files already read from the
- * PDF: its text (pages split by form feeds) and bookmarks (outline.json lines), as the toolkit's pdftotext and
- * make_outline.py or `npm run convert:pdf` write them, and its document information ({title, author,
+ * The draft's guesses (convert/draft-config.ts) on files already read from the
+ * PDF: its text (pages split by form feeds) and bookmarks (outline.json lines), as `npm run convert:pdf` writes them, and its document information ({title, author,
  * creationDate}: convert:pdf's pdfjs-meta.json). Given a markdown file it uses the raw export beside it
- * (<Book>.raw.md) when there is one, and the folder's *_meta.json, as init_book.py does. Paths in the draft are
+ * (<Book>.raw.md) when there is one, and the folder's *_meta.json. Paths in the draft are
  * relative to --out's folder (default: the current folder). Prints the notes (the guesses to check), and
  * writes the draft to --out as JSON. --against compares the draft with another config (a hand-checked book.json,
- * or init_book.py's draft from the same inputs), field by field: same, differs with a note, differs without one.
+ * or another draft), field by field: same, differs with a note, differs without one.
  * A setting either config leaves out counts as its default (BOOK_CONFIG_DEFAULTS); a setting only the other config
  * has and the draft never makes (a book's colour, the output file) is counted apart, and so are paths (`inputs`,
  * `checks.site`: where the files are on this machine). Both configs go through the config check
@@ -49,7 +48,7 @@ if (!mdArg || !pdfTextPath || !outlinePath) {
   process.exit(2);
 }
 
-// The raw export beside the cleaned one, and the folder's marker _meta.json (init_book.py find_markdown).
+// The raw export beside the cleaned one, and the folder's marker _meta.json.
 const mdIn = resolve(mdArg);
 const raw = mdIn.endsWith('.raw.md') ? mdIn : mdIn.slice(0, -3) + '.raw.md';
 const md = existsSync(raw) ? raw : mdIn;

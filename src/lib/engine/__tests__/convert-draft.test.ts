@@ -1,9 +1,8 @@
 /**
- * Drafting a book config (engine/convert/draft-config.ts): the guesses the
- * toolkit's init_book.py makes from a book's markdown, PDF text and bookmarks,
- * and a note on each for the creator to confirm. The books here are made up
- * (the creatures they build on are SRD ones); the real-book comparison with
- * init_book.py is scripts/convert-draft.ts.
+ * Drafting a book config (engine/convert/draft-config.ts): the guesses made
+ * from a book's markdown, PDF text and bookmarks, and a note on each for the
+ * creator to confirm. The books here are made up (the creatures they build on
+ * are SRD ones); scripts/convert-draft.ts drafts a real book's.
  */
 import { describe, it, expect } from 'vitest';
 import {

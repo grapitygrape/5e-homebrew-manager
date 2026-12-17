@@ -1,8 +1,8 @@
 /**
  * The book converter (engine/convert): book markdown → site spells and
  * creatures, and the tagger their text runs through. The spells here are made
- * up; their layout is what marker exports for real books. The real-book
- * comparison with the Python toolkit is scripts/convert-parity.ts.
+ * up; their layout is what marker exports for real books. The real books are checked by
+ * `convert:check -- --all`.
  */
 import { describe, it, expect } from 'vitest';
 import {

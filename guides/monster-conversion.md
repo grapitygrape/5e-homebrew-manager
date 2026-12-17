@@ -22,7 +22,7 @@ A **monster** entry is a full **stat block** — everything from a rat to a demo
 
 The schema **requires <code>name</code>, <code>source</code>, <code>size</code> and <code>type</code>** on any creature without <code>_copy</code> (a <code>_copy</code> entry needs only <code>name</code>, <code>source</code> and <code>_copy</code>). A usable stat block also needs <code>alignment</code>, ability scores, <code>ac</code>, <code>hp</code> and <code>cr</code>. If the source text has lost the size/type/alignment line, take it from the PDF. Never omit <code>type</code>: the whole file fails to load. Feature sections are arrays of <code>{ name, entries }</code> objects; the <code>entries</code> use the standard entry format with <code>{@…}</code> inline tags.
 
-> The tables below list only the **top-level** properties of a creature. The structure _inside_ rich fields (an <code>action</code>'s <code>entries</code>, an <code>ac</code> object's <code>from</code>, a <code>spellcasting</code> block) is validated separately and follows the shapes shown in [Worked Examples](#worked-examples-classic--2014-stat-blocks). Converting a whole book? Start with the [PDF book conversion playbook](pdf-book-conversion-playbook.md).
+> The tables below list only the **top-level** properties of a creature. The structure _inside_ rich fields (an <code>action</code>'s <code>entries</code>, an <code>ac</code> object's <code>from</code>, a <code>spellcasting</code> block) is validated separately and follows the shapes shown in [Worked Examples](#worked-examples-classic--2014-stat-blocks). Converting a whole book? Use the manager's Build New Source.
 
 ---
 
@@ -490,9 +490,9 @@ There is no free-form section key. A heading such as "Unique Powers (choose thre
 
 ### Pre-flight checks before you hand over a file
 
-1. Schema: run the offline validator (`tools/conversion/validate.mjs`). Errors inside `monster` report as `must have required property '_copy'` / `must match a schema in anyOf`. The **first** line names the real cause. Fix it and re-run, because only one error per entity is shown.
-2. Links: run `test/test-homebrew-tags.js` from the site checkout (see the playbook). `LinkCheck` must report no `Missing link`. If **every** link in the file is missing, an entity failed to load (a bad `_copy`/`_mod`, or an unresolvable `dependencies` entry), not each tag.
-3. Numbers: compare AC/HP/CR and ability scores against the PDF text (`tools/conversion/pdfcheck.py`). Misprints in the source are common. Keep the printed value and list it in your report.
+1. Schema: validate the file (the manager's Validate page, or the converting skill's `validate.mjs`). Errors inside `monster` report as `must have required property '_copy'` / `must match a schema in anyOf`. The **first** line names the real cause. Fix it and re-run, because only one error per entity is shown.
+2. Links: run `test/test-homebrew-tags.js` from the site checkout (the converting skill's `verify-tags.mjs` runs it). `LinkCheck` must report no `Missing link`. If **every** link in the file is missing, an entity failed to load (a bad `_copy`/`_mod`, or an unresolvable `dependencies` entry), not each tag.
+3. Numbers: compare AC/HP/CR and ability scores against the PDF text. Misprints in the source are common. Keep the printed value and list it in your report.
 
 
 ---

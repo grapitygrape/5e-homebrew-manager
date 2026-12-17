@@ -13,7 +13,7 @@
 
 export type Edition = 'classic' | 'one';
 
-/** [name, source] pairs by kind, as tools/conversion/make_refnames.py writes refnames.json. */
+/** [name, source] pairs by kind. */
 export interface RefNames {
   creatures: [string, string][];
   spells: [string, string][];
@@ -92,8 +92,7 @@ const CONDITIONS_2014 = [
 ];
 
 /**
- * RefNames from a site checkout's data folder, as make_refnames.py
- * builds refnames.json: the 2014 books (PHB, MM, DMG; XGE/TCE spells) and the
+ * RefNames from a site checkout's data folder: the 2014 books (PHB, MM, DMG; XGE/TCE spells) and the
  * 2024 books (XPHB, XMM, XDMG). `readJson` reads a path under data/ and
  * returns null for a file the checkout doesn't have.
  */

@@ -1,17 +1,10 @@
 /**
  * The finished brew file (engine/convert/brew.ts): `_meta`, the book's or
- * adventure's index and text records, and the entity arrays, as the toolkit's
- * convert_book.py assembles them. The books here are made up; the real-book
- * comparison is `convert:parity --only head`.
+ * adventure's index and text records, and the entity arrays. The books here
+ * are made up; the real books are `convert:check -- --all`.
  */
 import { describe, it, expect } from 'vitest';
-import {
-  BREW_SCHEMA,
-  assembleBrew,
-  headRecords,
-  parseOnly,
-  pythonRecords,
-} from '../convert/index.ts';
+import { BREW_SCHEMA, assembleBrew } from '../convert/index.ts';
 
 const clock = { now: 1_700_000_000, today: '2026-01-02' };
 const section = {
@@ -144,26 +137,5 @@ describe('assembleBrew', () => {
     expect(notes).toEqual(['book.published not set: 2026-01-02 (today) used']);
     expect(needs).toHaveLength(1);
     expect(needs[0]).toMatch(/book\.level is not set/);
-  });
-});
-
-describe('head parity records', () => {
-  it('compares _meta without its dates, and the index record', () => {
-    const { brew } = assembleBrew(
-      parts,
-      {
-        title: 'The Old Mill',
-        source: 'MillXYZ',
-        abbreviation: 'OM',
-        published: '2025-05-05',
-      },
-      clock,
-    );
-    const recs = headRecords(brew);
-    expect(recs.map((r) => r.name)).toEqual(['_meta', 'The Old Mill']);
-    expect(recs[0]).not.toHaveProperty('dateAdded');
-    expect(recs[0]).not.toHaveProperty('dateLastModified');
-    expect(pythonRecords(brew, 'head')).toEqual(recs);
-    expect(parseOnly('meta')).toEqual(['head']);
   });
 });

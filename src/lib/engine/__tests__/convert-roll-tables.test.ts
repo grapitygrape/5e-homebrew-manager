@@ -3,8 +3,7 @@
  * The pages are made up: words placed where a two-column book prints a roll
  * table (a larger title, row numbers in their own column, bold lead-ins), in
  * the shape 5e-markdown's pdf.js reader gives them (positions in points from
- * the top-left, type size, the PDF's font name). The real-book comparison
- * with the Python toolkit is scripts/convert-parity.ts (`--only table`).
+ * the top-left, type size, the PDF's font name). The real books are checked by `convert:check -- --all`.
  */
 import { describe, it, expect } from 'vitest';
 import {

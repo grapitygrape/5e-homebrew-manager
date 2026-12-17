@@ -1,7 +1,7 @@
 /**
  * convert/modifications.ts — creatures built from other creatures.
  *
- * A port of tools/conversion/modifications.py (and convert_book.py's
+ * A port of the Python toolkit's modifications.py (and convert_book.py's
  * "modification boxes" stage). Adventures describe many NPCs and variants as
  * a change list on another creature:
  *
