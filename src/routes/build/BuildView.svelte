@@ -23,6 +23,7 @@
   import LastChange from '#lib/components/build/LastChange.svelte';
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import { CALL_SIZE_PRESETS } from '#lib/engine/intake/index.ts';
+  import { passageLine, type Coverage } from '#lib/engine/convert/index.ts';
   import { plural } from '#lib/util.ts';
   import { STAGE_LABEL, type BuildPage, type BuildBusy } from '#lib/state/build-page.svelte.ts';
   import type { BuildListing } from '#lib/engine/build/index.ts';
@@ -36,6 +37,7 @@
     check: 'Checking replies…',
     'save-again': 'Saving the Foundry version…',
     change: 'Applying the change…',
+    'accept-loss': 'Accepting the loss…',
   };
 
   let picker = $state<HTMLInputElement>();
@@ -66,6 +68,8 @@
 
   // Call size: a preset, or a number typed in.
   const kTokens = (n: number) => `${Math.round(n / 1000)}k`;
+  const percent = (c: Coverage) => `${c.percent.toFixed(1)}%`;
+
   const sizeChoice = $derived(
     page.custom || !CALL_SIZE_PRESETS.includes(page.callTokens) ? 'custom' : String(page.callTokens),
   );
@@ -349,6 +353,39 @@
             />
           {/each}
         </div>
+      {/if}
+    </section>
+  {/if}
+
+  {#if page.coverage}
+    {@const c = page.coverage}
+    <section class="build-section build-failures" aria-labelledby="build-coverage-title">
+      <h2 id="build-coverage-title">Text kept</h2>
+      <p>
+        {percent(c.markdown)} of your text's words are in the file{#if c.pdf}, and {percent(c.pdf)} of the PDF's{/if}.
+      </p>
+      {#if c.markdown.passages.length}
+        <p class="build-muted">Missing from the file, longest first:</p>
+        <ul>
+          {#each c.markdown.passages as p, i (i)}<li>{passageLine(p)}</li>{/each}
+        </ul>
+      {/if}
+      {#if c.pdf?.passages.length}
+        <p class="build-muted">In the PDF but not in the file (your text may have lost these too), longest first:</p>
+        <ul>
+          {#each c.pdf.passages as p, i (i)}<li>{passageLine(p)}</li>{/each}
+        </ul>
+      {/if}
+      {#if page.lossWaiting}
+        <StatusText as="p" variant="warning">
+          Too much is missing for the run to finish by itself. Check what's listed; if the file can do without it,
+          accept the loss.
+        </StatusText>
+        <div class="build-row">
+          <Button data-action="accept-loss" disabled={!!page.busy} onclick={page.acceptLoss}>Accept the loss</Button>
+        </div>
+      {:else if page.build?.lossAcceptedAt}
+        <p class="build-muted">You accepted the loss.</p>
       {/if}
     </section>
   {/if}

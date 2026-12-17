@@ -236,6 +236,13 @@ as in section 3, even after `done`. A run that is `done` goes back to
 `foundry` when the intake has a request or reply open again, and the next
 `check` accepts, writes and saves again.
 
+Once the file lands, the status has `kept`: the percentage of the input's
+words in the file (`markdown`, and `pdf` when a PDF was given). When
+`lossToAccept` is set, the file lost too much for the run to finish by
+itself: it stays at `save` however often you `check`. Stop looping and
+tell the user the `kept` numbers; the page lists what is missing, and only
+they can accept the loss there.
+
 When `stage` is `done`, tell the user what the run left out: each
 `buildFailed` entry (section, name, reason), and each `failed` record
 (name, reason), which is in the file but went to Foundry without that

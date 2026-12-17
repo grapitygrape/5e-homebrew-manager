@@ -62,7 +62,9 @@ import { snapshotFiles } from '#lib/engine/build/snapshot.ts';
 import {
   Tagger,
   StatblockReader,
+  bookCoverage,
   convertBook,
+  listedCoverage,
   refNamesFromSite,
   type RefNames,
   type WordsOf,
@@ -78,6 +80,7 @@ import {
   type IntakeFiles,
   type IntakeState,
 } from '#lib/engine/intake/index.ts';
+import { renderFile } from '#lib/engine/json-renderer/api/index.ts';
 import type { Bookmark } from '#lib/engine/markdown/index.ts';
 import { errorText, type Obj } from '#lib/util.ts';
 import {
@@ -657,6 +660,18 @@ function landedBrew(
   return { text: `${JSON.stringify(brew, null, '\t')}\n`, failed, records };
 }
 
+/**
+ * How much of the input `brewText` holds (convert/coverage.ts): against the
+ * markdown, and the PDF's text when there is one. The fluff is rendered with
+ * its records: creature descriptions are the book's text too. Pages are PDF
+ * pages (a run has no page offset).
+ */
+function measure(src: BuildSourceFiles, brewText: string): BuildState['coverage'] {
+  const output = renderFile(JSON.parse(brewText), 'text', { fluff: true });
+  const c = bookCoverage({ markdown: src.markdown, pdfText: src.pdf?.pdfText }, output);
+  return { markdown: listedCoverage(c.markdown), ...(c.pdf ? { pdf: listedCoverage(c.pdf) } : {}) };
+}
+
 /** Write the new brew from what was converted; a copy a stopped run already wrote is taken as written. */
 async function land(file: string, io: BuildIo, start: BuildState): Promise<string> {
   let build = start;
@@ -677,9 +692,11 @@ async function land(file: string, io: BuildIo, start: BuildState): Promise<strin
     const have = await io.readText?.(build.source.file).catch(() => null);
     if (have !== brew.text) throw e;
   }
-  await saveBuild(file, io, { ...build, failed: [...build.failed, ...brew.failed], landedAt: build.landingAt });
+  const coverage = measure(src, brew.text);
+  await saveBuild(file, io, { ...build, failed: [...build.failed, ...brew.failed], landedAt: build.landingAt, coverage });
   const n = build.failed.length + brew.failed.length;
-  return `land: ${brew.records} record${brew.records === 1 ? '' : 's'}${n ? `, ${n} failed` : ''}`;
+  const kept = coverage ? `, ${coverage.markdown.percent.toFixed(1)}% of the text kept` : '';
+  return `land: ${brew.records} record${brew.records === 1 ? '' : 's'}${n ? `, ${n} failed` : ''}${kept}`;
 }
 
 /**
@@ -712,9 +729,9 @@ async function finishSave(file: string, io: BuildIo, build: BuildState, did: str
   return true;
 }
 
-/** Back to the Foundry stage: the accept, the write into the file and the save are to do again. */
-async function reopenFoundry(file: string, io: BuildIo): Promise<void> {
-  const next: BuildState = { ...(await io.state(file)).build!, stage: 'foundry' };
+/** Back to the Foundry stage: the accept, the write into the file and the save are to do again. A changed file's coverage comes with it. */
+async function reopenFoundry(file: string, io: BuildIo, coverage?: BuildState['coverage']): Promise<void> {
+  const next: BuildState = { ...(await io.state(file)).build!, stage: 'foundry', ...(coverage ? { coverage } : {}) };
   delete next.appliedAt;
   delete next.savedAt;
   await saveBuild(file, io, next);
@@ -806,6 +823,14 @@ export async function checkBuild(
  * has its brew final (the proposals written into it) can: before that the
  * run's own save step does it.
  */
+/** The creator accepts what the brew lost (`lossWaiting`): the run can finish. */
+export async function acceptLoss(file: string, io: BuildIo = apiBuildIo): Promise<{ stage: BuildStage; did: string[] }> {
+  const build = (await io.state(file)).build;
+  if (!build?.coverage) throw new Error(`${file} has no measured brew to accept a loss on.`);
+  await saveBuild(file, io, { ...build, lossAcceptedAt: nowIso() });
+  return advanceBuild(file, io);
+}
+
 export async function saveAgain(file: string, io: BuildIo = apiBuildIo): Promise<void> {
   const build = (await io.state(file)).build;
   if (!build) throw new Error(`${file} has no build in progress.`);
@@ -865,6 +890,8 @@ export async function applyChange(
   const changed = [...replaced, ...added];
   if (!changed.length) throw new Error(`The reply changes no records.${merged.warnings.length ? ` ${merged.warnings.join(' ')}` : ''}`);
 
+  // measured before anything is written: a failure here leaves the file as it was
+  const coverage = measure(await io.loadSource(file), merged.text);
   const backup = await io.backupText(brewFile, raw);
   await io.saveText(brewFile, merged.text);
 
@@ -885,7 +912,7 @@ export async function applyChange(
     throw stalled(e, 'Apply the same reply again to try once more.');
   }
   try {
-    await reopenFoundry(file, io);
+    await reopenFoundry(file, io, coverage);
   } catch (e) {
     // Requests that wait send the run back to the Foundry stage on the next check.
     throw stalled(e, planned ? 'Check replies will pick the run up from here.' : 'Apply the same reply again to try once more.');

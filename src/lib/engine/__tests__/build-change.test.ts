@@ -95,6 +95,8 @@ function fakeIo() {
     savePlan: async (_f: string, _calls: unknown, state: IntakeState) => {
       disk.state = structuredClone(state);
     },
+    // the run's kept input, for measuring the changed file
+    loadSource: async () => ({ markdown: '' }),
     readText: async (file: string) => {
       if (!(file in disk.text)) throw new Error('not found');
       return disk.text[file];

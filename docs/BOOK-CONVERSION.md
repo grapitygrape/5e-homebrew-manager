@@ -290,6 +290,26 @@ and of the `--against` config. The three test books' hand-checked configs
 pass with no errors and no warnings, and so do the TS drafts of all three;
 the derived settings equal the toolkit's own `Book` on all three.
 
+## Checking what a run kept
+
+```powershell
+npm run convert:check -- path\to\book.json
+```
+
+Converts the book, renders the brew as text (fluff included) and measures it
+twice with `convert/coverage.ts`: against the markdown (what the converter
+lost) and against the PDF text (what the markdown lost as well). Words are
+compared in runs of five. Contents and index lines, page numbers, running
+headers, image names, the 2014 legendary actions boilerplate and everything
+from `sections.bookEnd` on don't count. At 95% and up a run is fine; below
+that the lost passages of 10 words or more are listed, longest first, with
+their pages; below 85% (on a source of 200 words or more) a creator has to
+accept the loss, and the script exits 1. A passage over 100 words is always
+listed. `--words` and `--pagesizes` default to `convert:pdf`'s files beside
+the config. Build New Source measures each run the same way when its brew
+lands and after each change, and holds a run below 85% at its save step until
+the creator accepts.
+
 ## Checking against the Python toolkit
 
 ```powershell

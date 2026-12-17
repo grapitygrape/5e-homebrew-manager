@@ -12,6 +12,7 @@ import { getIntakeCallPrompt, openExternalTarget, savePastedIntakeReply } from '
 import {
   apiBuildIo,
   ChangeStalledError,
+  acceptLoss,
   applyChange,
   buildHeadings,
   checkBuild,
@@ -26,6 +27,7 @@ import {
   changePrompt,
   guessSource,
   guidesForProps,
+  lossWaiting,
   pickableRecords,
   pickedRecords,
   sourceProblems,
@@ -50,7 +52,7 @@ import { copyText } from '#lib/clipboard.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import { errorText, plural, type Obj } from '#lib/util.ts';
 
-export type BuildBusy = '' | 'load' | 'start' | 'pdf' | 'check' | 'save-again' | 'change';
+export type BuildBusy = '' | 'load' | 'start' | 'pdf' | 'check' | 'save-again' | 'change' | 'accept-loss';
 
 /** The details a creator can edit; the file name has its own rule. */
 export type SourceField = 'full' | 'abbreviation' | 'json' | 'author' | 'rules' | 'file';
@@ -159,6 +161,10 @@ export class BuildPage {
   pickable = $derived(this.brew ? pickableRecords(this.brew) : []);
   stage = $derived(this.build?.stage ?? null);
   failed = $derived(this.build?.failed ?? []);
+  /** How much of the input reached the brew, once it has landed. */
+  coverage = $derived(this.build?.coverage ?? null);
+  /** The run waits for the creator to accept what the brew lost. */
+  lossWaiting = $derived(!!this.build && lossWaiting(this.build));
   status = $derived(this.files && this.build ? agentStatus(this.file, this.files, this.headings) : null);
   /** Records whose Foundry answer failed the checks: in the file, without that data. Not asked again by themselves. */
   foundryFailed = $derived(this.status?.failed ?? []);
@@ -399,6 +405,14 @@ export class BuildPage {
       await saveAgain(this.file, this.io);
       await this.refresh();
       this.banner = { tone: 'ok', text: 'Saved the Foundry version again from the file as it is now.' };
+    });
+
+  /** Accept what the brew lost; the run can finish. */
+  acceptLoss = (): Promise<void> =>
+    this.#run('accept-loss', async () => {
+      const out = await acceptLoss(this.file, this.io);
+      await this.refresh();
+      this.banner = { tone: 'ok', text: `Loss accepted.${out.did.length ? ` ${out.did.join('; ')}.` : ''}` };
     });
 
   /** Keep a pasted answer as the request's reply, then check. */

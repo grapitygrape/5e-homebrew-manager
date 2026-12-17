@@ -32,7 +32,7 @@ vi.mock('#lib/api/index.ts', () => ({
   getBuildResults: vi.fn(),
 }));
 
-const { startBuild, advanceBuild, checkBuild, checkBuildReplies, saveAgain } = await import('../build-run.ts');
+const { startBuild, advanceBuild, checkBuild, checkBuildReplies, saveAgain, acceptLoss } = await import('../build-run.ts');
 type BuildIo = import('../build-run.ts').BuildIo;
 type BuildResult = import('../build-run.ts').BuildResult;
 type BuildSourceFiles = import('../build-run.ts').BuildSourceFiles;
@@ -646,6 +646,23 @@ describe('build run, through fake files', () => {
     disk.state.build = { ...disk.state.build!, stage: 'save' };
     await advanceBuild(SOURCE.file, io);
     expect(saveSnapshot).toHaveBeenCalledTimes(1);
+    expect(disk.state.build?.stage).toBe('done');
+  });
+
+  it('a brew that lost most of a long text waits at save until the loss is accepted', async () => {
+    const { disk, io } = fakeIo();
+    io.saveSnapshot = async () => undefined;
+    // Lore the reply leaves out: far more than the record it gives back.
+    const lore = Array.from({ length: 30 }, (_, i) => `Chronicle ${i} tells how the embers of the deep were carried north by pilgrims.`);
+    await startBuild({ markdown: ['# Rod of Embers', '', 'A wand that glows.', '', ...lore].join('\n'), source: SOURCE }, io);
+    answer(disk, { itemsOf: () => ['Ember Rod'] });
+    await checkBuildReplies(SOURCE.file, io);
+
+    expect(disk.state.build?.savedAt).toBeTruthy();
+    expect(disk.state.build?.stage).toBe('save');
+    expect(disk.state.build?.coverage?.markdown.passages[0]).toMatchObject({ first: expect.stringMatching(/^Rod of Embers A wand/) });
+
+    await acceptLoss(SOURCE.file, io);
     expect(disk.state.build?.stage).toBe('done');
   });
 

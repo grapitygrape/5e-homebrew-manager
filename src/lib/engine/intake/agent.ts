@@ -6,6 +6,7 @@
  * proposals by family), and the staged decisions an accept, reject or redo
  * asks for.
  */
+import { lossWaiting } from '../build/stage.ts';
 import { isBuildKind, type BuildStage } from '../build/types.ts';
 import {
   ACCEPT_ALL_HELD,
@@ -29,6 +30,10 @@ export interface AgentStatus {
   stage?: BuildStage;
   /** Sections and records a build dropped (failed twice, or a duplicate); unset when none. */
   buildFailed?: { section: string; name?: string; reason: string }[];
+  /** A landed build's share of the input's words in the brew (percent), from the markdown and the PDF. */
+  kept?: { markdown: number; pdf?: number };
+  /** The build lost too much to finish by itself: it waits for the creator to accept the loss on the page. */
+  lossToAccept?: true;
   counts: ReturnType<typeof runSummary>;
   /** Calls with no reply: answer each by writing `reply`. A build request's `records` are its sections' headings. */
   waiting: { call: string; label: string; records: string[]; prompt: string; reply: string }[];
@@ -62,6 +67,8 @@ export function agentStatus(file: string, files: IntakeFiles, headings: Record<s
   const review = buildReview(files);
   const queue = buildQueue(files);
   const sep = files.dir?.includes('\\') ? '\\' : '/';
+  const cover = files.state.build?.coverage;
+  const round = (n: number) => Math.round(n * 10) / 10;
   const at = (...parts: string[]) => (files.dir ? [files.dir, ...parts].join(sep) : parts.join('/'));
   const waitingOf = (c: IntakeCallMeta, records: string[]) => ({
     call: c.id,
@@ -75,6 +82,8 @@ export function agentStatus(file: string, files: IntakeFiles, headings: Record<s
     ...(files.dir ? { dir: files.dir, report: at('report.md') } : {}),
     ...(files.state.build ? { stage: files.state.build.stage } : {}),
     ...(files.state.build?.failed.length ? { buildFailed: files.state.build.failed } : {}),
+    ...(cover ? { kept: { markdown: round(cover.markdown.percent), ...(cover.pdf ? { pdf: round(cover.pdf.percent) } : {}) } } : {}),
+    ...(files.state.build && lossWaiting(files.state.build) ? { lossToAccept: true as const } : {}),
     counts: runSummary(files),
     waiting: [
       ...review.waiting.map((c) => waitingOf(c, c.records.map((r) => r.key.name))),

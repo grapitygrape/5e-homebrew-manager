@@ -81,6 +81,7 @@ export * from './book.ts';
 export * from './book-tables.ts';
 export * from './chapters.ts';
 export * from './config-check.ts';
+export * from './coverage.ts';
 export * from './draft-config.ts';
 export * from './gear.ts';
 export * from './geometry.ts';

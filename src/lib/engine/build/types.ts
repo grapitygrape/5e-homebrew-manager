@@ -6,6 +6,7 @@
  * Pure types.
  */
 import type { Obj } from '../../util.ts';
+import type { BookCoverage } from '../convert/coverage.ts';
 import type { Bookmark, PdfWord } from '../markdown/index.ts';
 
 /** What a section of the input is, once sorted. `skip`: nothing to convert. */
@@ -74,6 +75,10 @@ export interface BuildState {
   landingAt?: string;
   /** When the converted records were written into the new brew (ISO time). */
   landedAt?: string;
+  /** How much of the input reached the brew, measured when it landed and after each change (only the passages worth listing kept). */
+  coverage?: BookCoverage;
+  /** When the creator accepted a loss too big to pass by itself (ISO time); the run isn't done until then. */
+  lossAcceptedAt?: string;
   /** When the Foundry proposals were accepted and their file half written (ISO time). */
   appliedAt?: string;
   /** When the Foundry version was saved (ISO time). */
