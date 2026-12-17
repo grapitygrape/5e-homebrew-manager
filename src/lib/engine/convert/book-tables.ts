@@ -249,6 +249,67 @@ function cellObjs(sec: Obj): Obj[] {
 const KIDS = ['entries', 'items', 'data'] as const;
 
 /**
+ * Rows the page layout read short (a column cut a line in two), put back
+ * from the markdown paragraphs the table replaces (rows run together): each
+ * row's text there runs from its first words to the next row's. Kept when it
+ * has more words and holds every word of the PDF's row. A markdown table's
+ * cells aren't used: joined, they mix the columns. Returns how many rows were
+ * kept.
+ */
+export function fullerRows(
+  neu: TableEntry,
+  t: RollTable,
+  replaced: string[],
+): number {
+  const joined = replaced.join(' ');
+  const sep = '[^\\p{L}\\p{N}]+';
+  const startOf = (r: RollTable['rows'][number], from: number) => {
+    const ws = plain(r.name || r.text)
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 4);
+    if (!ws.length) return -1;
+    const re = new RegExp(
+      ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(sep),
+      'giu',
+    );
+    re.lastIndex = from;
+    return re.exec(joined)?.index ?? -1;
+  };
+  const starts: number[] = [];
+  let from = 0;
+  for (const r of t.rows) {
+    const s = startOf(r, from);
+    starts.push(s);
+    if (s >= 0) from = s + 1;
+  }
+  let kept = 0;
+  t.rows.forEach((r, k) => {
+    const s = starts[k];
+    if (s < 0) return;
+    // back to the start of a tag the row opens with ("{@b Name.}")
+    const open = /\{@\w+ $/.exec(joined.slice(Math.max(0, s - 12), s));
+    const a = open ? s - open[0].length : s;
+    const next = starts.slice(k + 1).find((x) => x > s);
+    const seg = joined
+      .slice(a, next ?? joined.length)
+      .replace(/\s*\b\d+(?:\s*[-–]\s*\d+)?\s*(?:\{@\w+\s*)?$/, '')
+      .trim();
+    const pdfWords = plain(rowText(r)).split(' ').filter(Boolean);
+    const mdWords = plain(seg).split(' ').filter(Boolean);
+    const have = new Set(mdWords);
+    if (
+      mdWords.length > pdfWords.length &&
+      pdfWords.every((w) => have.has(w))
+    ) {
+      neu.rows[k][1] = seg;
+      kept++;
+    }
+  });
+  return kept;
+}
+
+/**
  * Put every roll table read from the page layout into the book text,
  * replacing what the markdown made of it: a table whose header row is really
  * row 1, a two-roll-column table flattened side by side, rows run together
@@ -365,6 +426,7 @@ export function placeRollTables(
     let inSection = true;
     const removedAt: [unknown[], number][] = [];
     const removed: string[] = [];
+    const removedText: string[] = [];
     const prune = (lst: unknown[]) => {
       let i = 0;
       while (i < lst.length) {
@@ -417,6 +479,7 @@ export function placeRollTables(
         ) {
           removedAt.push([lst, i]);
           removed.push(joined.slice(0, 90));
+          if (typeof x === 'string') removedText.push(x);
           lst.splice(i, 1);
           continue;
         }
@@ -430,6 +493,7 @@ export function placeRollTables(
     const inside = removedAt.length;
     inSection = !secs.length;
     prune(data);
+    const fuller = fullerRows(neu, t, removedText);
     let where: string;
     if (inside || (removedAt.length && !secs.length)) {
       // where the section's own copy was
@@ -495,6 +559,8 @@ export function placeRollTables(
     }
     if (t.art) where += ', its rows are page art (in the needs)';
     if (t.gaps.length) where += `, rows [${t.gaps.join(', ')}] not printed`;
+    if (fuller)
+      where += `, ${fuller} row(s) kept from the markdown (the page layout read them short)`;
     log.push(`roll table ${t.head} (d${t.die}, p${t.page}): ${where}`);
     placed.push(t);
   }

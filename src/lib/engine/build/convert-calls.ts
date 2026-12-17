@@ -51,6 +51,8 @@ export interface ConvertInput {
   markdown: string[];
   /** The PDF's text by page number. */
   pdfPages?: Record<number, string>;
+  /** Printed page = PDF page + pageOffset: the prompt labels the PDF's pages with their printed numbers. */
+  pageOffset?: number;
   source: BuildSource;
   /** Guide text by file name. */
   guides: Record<string, string>;
@@ -167,7 +169,9 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
         source,
         guides,
         group.map((p) => p.block),
-        [...new Set(group.flatMap((p) => p.pages))].sort((x, y) => x - y).map((n) => pageBlock(n, pdfPages![n])),
+        [...new Set(group.flatMap((p) => p.pages))]
+          .sort((x, y) => x - y)
+          .map((n) => pageBlock(n + (input.pageOffset ?? 0), pdfPages![n])),
       );
     const groups: (typeof parts)[] = [];
     let cur: typeof parts = [];

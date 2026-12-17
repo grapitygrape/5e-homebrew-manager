@@ -119,6 +119,8 @@ export interface BuildConverted {
   contents?: Obj[];
   /** The converter's records that failed the schema check, taken out of the lists: set once they were checked. */
   rejected?: { prop: string; name: string; reason: string }[];
+  /** Printed page = PDF page + pageOffset, drafted from the page numbers the PDF prints: the records' pages (unset: 0). */
+  pageOffset?: number;
 }
 
 /** What the run keeps of the input (`source/`). */

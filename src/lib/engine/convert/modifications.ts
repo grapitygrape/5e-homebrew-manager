@@ -138,7 +138,7 @@ export function findBase(text: string, idx: BaseIndex): Monster | null {
 }
 
 export type ModBlock =
-  | { kind: 'entry'; name: string; body: string[] }
+  | { kind: 'entry'; name: string; body: string[]; section?: string }
   | { kind: 'field'; label: string; value: string }
   | { kind: 'para'; text: string }
   | { kind: 'spells'; line: string };
@@ -146,19 +146,56 @@ export type ModBlock =
 const ENTRY =
   /^(?:[-*]\s+)?(?:\*\*\*|\*\*|\*)\s*([A-Z][^*]{1,70}?)\s*(?:\*\*\*|\*\*|\*)?\s*\.?\s*(?:\*\*\*|\*\*|\*)\.?\s*(.*)$/;
 const FIELD =
-  /^(?:-\s+)?(Senses|Damage Resistances|Damage Immunities|Damage Vulnerabilities|Condition Immunities|Languages|Skills|Saving Throws|Speed)\s+(.*)$/;
+  /^(?:-\s+)?(Senses|Damage Resistances|Damage Immunities|Damage Vulnerabilities|Condition Immunities|Languages|Skills|Saving Throws|Speed|Armor Class|Hit Points|Challenge)\s+(.*)$/;
+/** "STR and CON 16 (+3)": the scores a short stat block of changes sets. */
+const SCORES =
+  /^((?:STR|DEX|CON|INT|WIS|CHA)(?:\s*(?:,|and|&)\s*(?:STR|DEX|CON|INT|WIS|CHA))*)\s+(\d+)\s*\(/;
+const SIZE_LINE =
+  /^(?:swarm of )?(?:tiny|small|medium|large|huge|gargantuan)\b/i;
+/** A stat block section in a box, as a heading or a line of its own. */
+const BOX_SECTION =
+  /^(?:#+\s*)?\**(Actions|Bonus Actions|Reactions|Legendary Actions)\**:?$/i;
+const SECTION_PROP: Record<string, string> = {
+  actions: 'action',
+  'bonus actions': 'bonus',
+  reactions: 'reaction',
+  'legendary actions': 'legendary',
+};
 
-/** A box's lines as named entries ("*Breach.* ..."), stat fields ("- Senses ..."), spell list lines and paragraphs. */
+/**
+ * A box's lines as named entries ("*Breach.* ..."), stat fields ("- Senses
+ * ...", "**Hit Points** 69 (8d10 + 24)"), spell list lines and paragraphs.
+ * An entry after a section ("Bonus Actions") carries the section's property.
+ */
 export function splitBlocks(lines: string[]): ModBlock[] {
   const out: ModBlock[] = [];
+  let section: string | undefined;
   for (const raw of lines) {
     const l = raw.trim();
+    const sec = BOX_SECTION.exec(l);
+    if (sec) {
+      section = SECTION_PROP[sec[1].toLowerCase()];
+      continue;
+    }
     if (!l || /^["“>!]/.test(l) || /^#+\s/.test(l) || /^[—–] ?[A-Z]/.test(l))
       continue;
+    // a bold label with no period is a field ("**Speed** 25 ft."); "**Bite.**" is an entry
+    const label = /^\*\*[A-Z][A-Za-z ]+\*\*\s/.test(l);
     const fm =
-      l.startsWith('*') || l.startsWith('- *') ? null : FIELD.exec(stripMd(l));
+      (l.startsWith('*') && !label) || l.startsWith('- *')
+        ? null
+        : FIELD.exec(stripMd(l));
     if (fm) {
       out.push({ kind: 'field', label: fm[1], value: fm[2].trim() });
+      continue;
+    }
+    const sm = label ? SCORES.exec(stripMd(l)) : null;
+    if (sm) {
+      out.push({ kind: 'field', label: sm[1], value: sm[2] });
+      continue;
+    }
+    if (/^\*[^*]+\*$/.test(l) && SIZE_LINE.test(stripMd(l))) {
+      out.push({ kind: 'field', label: 'Type', value: stripMd(l).trim() });
       continue;
     }
     if (SPELL_LINE.test(l)) {
@@ -173,6 +210,7 @@ export function splitBlocks(lines: string[]): ModBlock[] {
         kind: 'entry',
         name: em[1].trim().replace(/\.+$/, ''),
         body: rest ? [rest] : [],
+        ...(section ? { section } : {}),
       });
       continue;
     }
@@ -464,8 +502,27 @@ export function draftCopy(
   // fields from list lines ("- Senses truesight 120 ft.")
   for (const b of blocks) {
     if (b.kind !== 'field') continue;
+    if (b.label === 'Type') {
+      const t = reader.parseTypeLine(b.value, name);
+      for (const k of ['size', 'type', 'alignment'])
+        if (k in t && JSON.stringify(t[k]) !== JSON.stringify(base[k]))
+          mon[k] = t[k];
+      continue;
+    }
+    if (/^[A-Z]{3}\b/.test(b.label)) {
+      for (const ab of b.label.match(/STR|DEX|CON|INT|WIS|CHA/g) ?? [])
+        mon[ab.toLowerCase()] = Number(b.value);
+      continue;
+    }
     // parseHeader reads the first line as the name line
     const hdr = reader.parseHeader([name, `**${b.label}** ${b.value}`], name);
+    const own = (
+      { 'Armor Class': 'ac', 'Hit Points': 'hp', Challenge: 'cr' } as Record<
+        string,
+        string
+      >
+    )[b.label];
+    if (own && own in hdr) mon[own] = hdr[own];
     for (const [k, v] of Object.entries(hdr)) {
       if (k === 'senses') senses().items.push(...(v as string[]));
       else if (
@@ -485,8 +542,10 @@ export function draftCopy(
   }
 
   // entries
-  let fresh: [string, string[]][] = blocks.flatMap((b) =>
-    b.kind === 'entry' ? [[b.name, b.body] as [string, string[]]] : [],
+  let fresh: [string, string[], string | undefined][] = blocks.flatMap((b) =>
+    b.kind === 'entry'
+      ? [[b.name, b.body, b.section] as [string, string[], string | undefined]]
+      : [],
   );
   const spellEntry = fresh.find((e) =>
     e[0].toLowerCase().includes('spellcasting'),
@@ -534,7 +593,7 @@ export function draftCopy(
       )
       .replace(/[\s*]*\bHit\b[\s*]*:[\s*]*/g, ' *Hit:* ')
       .replaceAll('  ', ' ');
-  for (const [nm, body0] of fresh) {
+  for (const [nm, body0, section] of fresh) {
     let body = body0;
     const isAttack =
       /(Melee|Ranged) (Weapon|Spell) Attack/.test(body.join(' ')) ||
@@ -566,6 +625,25 @@ export function draftCopy(
         fresh.find((e) => words(e[0].toLowerCase()).some((w) => tw.has(w))) ??
         fresh[0];
       if (pick[0] === nm) rep = replaceTargets[0];
+    }
+    if (section && rep === undefined) {
+      // a short stat block of changes: an entry the base has is replaced in place, a new one goes in its section
+      const has = whichProp(base, bare);
+      const old = has
+        ? arr(base[has]).find((e) =>
+            String(e.name ?? '')
+              .toLowerCase()
+              .startsWith(bare),
+          )
+        : undefined;
+      if (has && old)
+        push(has, {
+          mode: 'replaceArr',
+          replace: String(old.name),
+          items: entry,
+        });
+      else push(section, { mode: 'appendArr', items: entry });
+      continue;
     }
     const prop = rep ? whichProp(base, rep) : null;
     if (rep && prop) {
@@ -1144,6 +1222,8 @@ export interface ModificationsResult {
   named: [number, Monster][];
   /** Each box that was found: the creature's name and the box's whole lines, sentence boxes included (for the gear stage). */
   boxText: { name: string; lines: string[] }[];
+  /** The lines [start, end) of each box that made a creature: a short stat block of changes there is read. */
+  boxLines: [number, number][];
   /** The creatures copies are built from, by lowercase name: the site's, then the book's own. */
   bases: BaseIndex;
 }
@@ -1181,8 +1261,9 @@ export function buildModifications(
     const s = L.findIndex((l, i) => i >= startAt && start.test(l));
     if (s < 0) return null;
     const stop = new RegExp(b.stop ?? '^#');
-    const e = L.findIndex((l, i) => i > s && stop.test(l));
-    if (e < 0) return null;
+    // with no stop after it, the box runs to the end of the text
+    const found = L.findIndex((l, i) => i > s && stop.test(l));
+    const e = found < 0 ? L.length : found;
     const whole = L.slice(s, e);
     const lines = b.sentence
       ? [new RegExp(`${b.start}.*`).exec(whole[0])![0]]
@@ -1191,6 +1272,7 @@ export function buildModifications(
   };
 
   const monsters: Monster[] = [];
+  const boxLines: [number, number][] = [];
   const log: ModLogEntry[] = [];
   const spans: { line: number; name: string; end?: number }[] = [];
   const changeLists: string[] = [];
@@ -1226,6 +1308,7 @@ export function buildModifications(
     }
     const [mon, left] = draftChangeList(b.name, lines, base, ctx, pageOf(at));
     monsters.push(mon);
+    boxLines.push([s, end]);
     changeLists.push(b.name);
     // the creature's own heading right above the changes goes with them, as a stat block's name does
     let from = at;
@@ -1258,6 +1341,7 @@ export function buildModifications(
     );
     if (mon) {
       monsters.push(mon);
+      boxLines.push([s, s + whole.length]);
       spans.push({ line: s + lines.length, name: b.name });
     }
     log.push({
@@ -1332,7 +1416,16 @@ export function buildModifications(
           : ''),
     ),
   );
-  return { monsters, log, spans, changeLists, named, boxText, bases: idx };
+  return {
+    monsters,
+    log,
+    spans,
+    changeLists,
+    named,
+    boxText,
+    boxLines,
+    bases: idx,
+  };
 }
 
 /** The toolkit's last pass over every creature: a sense or language ending "ft" gets its period. */

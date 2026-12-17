@@ -26,6 +26,12 @@ hand, or from any other source that follows the format in 5e-markdown's
    bullets, map numbers, side-by-side and page-split roll tables, stat block
    and spell labels, glued entries.
 2. Book fixes from the config (`[find, replace, expected count, why]`).
+   Then what an export got wrong around a stat block (`repair.ts`): a field
+   line marked as a heading ("#### **AC** 17") made a plain line, a
+   creature's name left at the end of the prose line above its type line
+   ("… an aquatic creature. Deep Knight") put on a heading of its own, and a
+   section heading glued to the spell list above it ("*sleep* Reactions")
+   split off.
 3. With the PDF text: table cells marker cut short, and dN rows it dropped.
 4. Line pages from the page markers, checked against marker's `_meta.json`.
 5. With the PDF bookmarks: headings anchored, and the ones marker missed
@@ -42,7 +48,9 @@ hand, or from any other source that follows the format in 5e-markdown's
    attunement and the base item, whose statistics come from the site's
    `items-base.json` passed as `baseItems`; "Weapon (any sword)" becomes a
    magic variant; bonuses, charges, resistances and the spells an item casts
-   are read from its text). An item's body goes through `book.ts`, the block
+   are read from its text). A spell's level line is 2014's ("*3rd-level
+   abjuration*") or 2024's ("*Level 3 Abjuration (Cleric, Wizard)*", which
+   also gives its classes). An item's body goes through `book.ts`, the block
    builder book text will use. Text a break cut off in items and spells is
    completed from the PDF text. Then backgrounds (`backgrounds.ts`): skill,
    tool and language proficiencies as data, "(dN)" characteristics tables,
@@ -69,8 +77,11 @@ hand, or from any other source that follows the format in 5e-markdown's
    `buildBookText`); then every roll table goes into the section named after
    it, or after the paragraph that introduces it, in place of what the
    markdown made of it (`placeRollTables`; a table a background, item or
-   spell holds is left to it). The report's "Book text: tables" and "Roll
-   tables" sections say where each went.
+   spell holds is left to it). A row the page layout read short (a column
+   cut its line) keeps the markdown's text when the paragraph the table
+   replaces holds every word of the row and more; a markdown table's cells
+   aren't used, since joined they mix the columns. The report's "Book text:
+   tables" and "Roll tables" sections say where each went.
 
 `assembleBrew(result, config.book, { now, today })` (`brew.ts`) then makes the
 homebrew file: `_meta`, the book's or adventure's index record and its text,
@@ -333,8 +344,11 @@ the creator accepts.
 
 Build New Source starts by drafting a config from the book (`draftBookConfig`;
 without PDF bookmarks the markdown's headings stand in for them when it looks
-for the spells, items and backgrounds sections), converts with it, and keeps
-every list. Each record is checked against the schema as a model's record is;
+for the spells, items and backgrounds sections), converts with it (its
+sections, its boxes and its page offset), and keeps every list. Records,
+prompts and lost passages all give printed pages: the prompt labels each PDF
+page with its printed number, and the offset is kept with the converter's
+records (`converted.pageOffset`). Each record is checked against the schema as a model's record is;
 one that fails is taken out and its section asked with the reason. A section
 sorted as spell, item or background is done when the converter made a record
 of its heading's name. The converter's needs and warnings are shown with the
@@ -342,7 +356,10 @@ failed list. The `book` and `bookData` it lands are the converter's chapters
 and contents. A section the
 sort calls book text goes to the model only when the converter's book, rendered
 with the records it embeds, holds less than 85% of its words. The model's
-sections go into the one `bookData` where their outline section stands. A
+sections go into the one `bookData` where their outline section stands, in
+place of the converter's copy (the chapter of the same name, else the first
+section of that name in the chapter it falls in), so a section the converter
+held only in part doesn't land twice. A
 section sorted as creature, with a stat block the converter found, is
 done only when it made a creature for each "Hit Points" line in the section.
 Otherwise the section goes to the model, with a note naming the creatures
@@ -353,7 +370,20 @@ The converter also counts what the book says it has (`convert/expected.ts`):
 creatures, a short item-kind-and-rarity line for magic items, "Skill
 Proficiencies" for backgrounds. A line no record of its kind holds is a need
 with its pages. Spells and magic items the config names no section for are
-read from the heading above their first such line to the end of the book.
+read from the heading above their first such line to the end of the book. A
+magic item outside a named items section is read on its own, from the heading
+above its line to the next heading, unless the section already has one of
+that name.
+
+The drafted config's boxes (`suggestBoxes`) include a creature whose stat
+block holds only what changes: a heading marked with an asterisk, and a note
+below it, "Use the statistics of the noggin, with these modifications." The
+box runs from the heading to the first line that isn't part of the stat
+block, with that creature as its base. Its type line, fields, scores ("STR
+and CON 16 (+3)") and entries become the copy's changes: an entry the base
+has is replaced where it is, a new one goes in the section it's printed
+under. A box's lines count as a creature read. A box with no heading after
+it runs to the end of the text.
 
 ## Checking against the Python toolkit
 

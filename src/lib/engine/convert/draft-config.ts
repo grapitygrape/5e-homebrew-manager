@@ -72,6 +72,8 @@ export interface DraftSection {
 export interface DraftBox {
   name: string;
   start: string;
+  stop?: string;
+  base?: string;
   sentence?: true;
 }
 
@@ -400,6 +402,48 @@ export const isChangeListBox = (b: { start: string }): boolean =>
 const STAT_WORDS =
   /['’]s\s|\b(?:actions?|traits?|reactions?|multiattack|attacks?|armou?r class|hit points|speed|statistics|stat block|spells?|spellcasting|resistances?|immunit(?:y|ies)|senses|languages|skills?|saving throws?)\b/i;
 
+/** Lines a short stat block of changes is made of: its type line, fields, sections, entries and pictures. */
+const SHORT_BLOCK_LINE =
+  /^$|^!\[|^\*[^*]+\*$|^\*\*[A-Z][A-Za-z ]+\*\*\s|^(?:#+\s*)?\**(?:Actions|Bonus Actions|Reactions|Legendary Actions)\**:?$|^\*{2,3}[^*]+(?:\*{2,3}\s*\.|\.\*{2,3})/i;
+
+/**
+ * "* Use the statistics of the noggin, with these modifications.": a note
+ * under a heading marked with an asterisk, whose stat block holds only what
+ * changes. The box runs from that heading to the first line that isn't part
+ * of the stat block.
+ */
+function footnoteBox(lines: string[], i: number): DraftBox | null {
+  if (!/^(?:<sup>\s*\\?\*+\s*<\/sup>|\\?\*(?!\*))/.test(lines[i].trim()))
+    return null;
+  const bm = /statistics of (?:an? |the )?\**([^*,.]+?)\**\s*,/i.exec(lines[i]);
+  if (!bm) return null;
+  for (let h = i - 1; h >= Math.max(0, i - 60); h--) {
+    const raw = lines[h].trim();
+    if (!raw.startsWith('#')) continue;
+    const t = raw
+      .replace(/<[^>]+>/g, '')
+      .replace(/^#+\s*/, '')
+      .replace(/^\*\*|\*\*$/g, '')
+      .trim();
+    if (!/\\?\*$/.test(t)) continue;
+    let e = h + 1;
+    while (e < i && SHORT_BLOCK_LINE.test(lines[e].trim())) e++;
+    const ws = lines[e].trim().split(' ');
+    let k = Math.min(6, ws.length);
+    const unique = (p: string) =>
+      lines.filter((x, j) => j !== e && x.trimStart().startsWith(p)).length ===
+      0;
+    while (k < ws.length && !unique(ws.slice(0, k).join(' '))) k++;
+    return {
+      name: t.replace(/\\?\*$/, '').trim(),
+      start: '^' + escapeHeading(raw),
+      stop: '^' + escapeHeading(ws.slice(0, k).join(' ')),
+      base: bm[1].trim().replace(/\b\p{Ll}/gu, (c) => c.toUpperCase()),
+    };
+  }
+  return null;
+}
+
 export function suggestBoxes(
   lines: string[],
   heads: HeadingText[],
@@ -441,6 +485,14 @@ export function suggestBoxes(
         /with (?:the following|these) (?:changes|modifications)/i.test(l))
     ))
       return;
+    const foot = footnoteBox(lines, i);
+    if (foot) {
+      if (!seen.has(foot.name)) {
+        seen.add(foot.name);
+        boxes.push(foot);
+      }
+      return;
+    }
     // A box under its own creature heading (level 3 or deeper; a chapter heading names no creature).
     const above = heads.filter(
       ([hi, level, t]) =>

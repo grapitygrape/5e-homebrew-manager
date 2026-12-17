@@ -220,6 +220,27 @@ describe('placeRollTables', () => {
     expect(log[0]).toMatch(/^roll table Weather \(d4, p7\): replaced /);
   });
 
+  it('keeps a row the page layout read short as the markdown has it', () => {
+    const data = [
+      {
+        type: 'entries',
+        name: 'Weather (1d4)',
+        entries: [
+          '1 It pours all day long. 2 Thick fog rolls in. 3 Deep snow covers the road all the way to the pass. 4 The sun shines bright.',
+        ],
+      },
+    ];
+    const log: string[] = [];
+    // A column cut the third row's line in two: the page layout kept only its start.
+    const short = WEATHER.map((t, k) =>
+      k === 2 ? 'Deep snow covers the road' : t,
+    );
+    placeRollTables(data, [roll('Weather', 4, short)], { log });
+    const table = data[0].entries[0] as unknown as { rows: string[][] };
+    expect(table.rows.map((r) => r[1])).toEqual(WEATHER);
+    expect(log[0]).toMatch(/1 row\(s\) kept from the markdown/);
+  });
+
   it('puts a table with no section of its own after the paragraph that introduces it, captioned', () => {
     const data = [
       {

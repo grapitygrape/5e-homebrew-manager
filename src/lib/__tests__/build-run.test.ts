@@ -399,6 +399,23 @@ describe('build run, through fake files', () => {
     expect(disk.state.build?.handled).toHaveLength(3);
   });
 
+  it('a creature built from another\'s statistics is the converter\'s, copying its base', async () => {
+    const { disk, io } = fakeIo();
+    const book = [
+      '# The Ember Coast',
+      '',
+      'Black sand runs for miles under a sky the colour of old iron.',
+      '',
+      '### Captain Vale',
+      '',
+      'Captain Vale uses the game statistics of a veteran, with the following changes. She has 52 hit points.',
+    ].join('\n');
+    await startBuild({ markdown: book, source: SOURCE }, io);
+    expect(disk.source?.converted?.monster).toEqual([
+      expect.objectContaining({ name: 'Captain Vale', _copy: expect.objectContaining({ name: 'Veteran' }) }),
+    ]);
+  });
+
   it('a section with a stat block the converter could not read is asked, naming the creature it made', async () => {
     const { disk, io } = fakeIo();
     // Two stat blocks in one section; the second has no Armor Class line, so the converter skips it.
@@ -625,6 +642,43 @@ describe('build run, through fake files', () => {
     expect(brew.bookData).toHaveLength(1);
     expect(brew.bookData[0].data.map((s) => s.name)).toEqual(chapters);
     expect(JSON.stringify(brew.bookData[0].data)).toMatch(/Black sand runs.*Grey slopes climb/);
+  });
+
+  it("a section the converter held only in part is asked, and the reply replaces the converter's copy", async () => {
+    const { disk, io } = fakeIo();
+    const book = [
+      '# The Ember Coast',
+      '',
+      'Black sand runs for miles under a sky the colour of old iron.',
+      '',
+      '## Wrecks',
+      '',
+      'Three hulls lie on their sides above the tide line, their ribs bleached white by the salt wind.',
+    ].join('\n');
+    await startBuild({ markdown: book, source: SOURCE }, io);
+    // The converter kept only a scrap of the subsection, as with a roll table it misread.
+    const wrecks = (disk.source!.converted!.book![0].entries as Obj[]).find((e) => e.name === 'Wrecks')!;
+    wrecks.entries = ['Three hulls.'];
+    answer(disk, { typeOf: () => 'book' });
+    await checkBuildReplies(SOURCE.file, io);
+
+    const [call] = kinds(disk, 'build-convert');
+    expect(disk.prompts[call.id]).toMatch(/=== SECTION s\d{3}: Wrecks ===/);
+    disk.replies[call.id] = fence({
+      bookData: [
+        {
+          id: 'TestBook',
+          source: 'TestBook',
+          data: [{ type: 'entries', name: 'Wrecks', entries: ['Three hulls lie on their sides above the tide line, their ribs bleached white by the salt wind.'] }],
+        },
+      ],
+    });
+    await checkBuildReplies(SOURCE.file, io);
+
+    const text = JSON.stringify((JSON.parse(disk.created[SOURCE.file]) as { bookData: unknown }).bookData);
+    expect(text.match(/"name":"Wrecks"/g)).toHaveLength(1);
+    expect(text).not.toContain('Three hulls.');
+    expect(text).toContain('Black sand runs');
   });
 
   it('book text from several requests joins the one bookData, in document order', async () => {

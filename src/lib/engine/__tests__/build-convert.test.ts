@@ -96,6 +96,22 @@ describe('convertCalls', () => {
     expect(call.meta.tokens).toBeGreaterThan(bare[0].meta.tokens);
   });
 
+  it("labels the PDF's pages with their printed numbers", () => {
+    const { sections, markdown } = book(1);
+    sections[0].page = 3;
+    const [call] = convertCalls({
+      sections,
+      types: { s000: 'spell' },
+      markdown,
+      pdfPages: { 3: 'TEXT-THREE' },
+      pageOffset: -2,
+      source,
+      guides: small,
+      callTokens: 100000,
+    });
+    expect(call.prompt).toContain('--- page 1 ---\nTEXT-THREE');
+  });
+
   it('tells the model why the last attempt failed', () => {
     const { sections, markdown } = book(2);
     const types: Record<string, SectionType> = { s000: 'spell', s001: 'spell' };

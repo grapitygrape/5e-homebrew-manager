@@ -2,6 +2,9 @@
  * What the source says it has (engine/convert/expected.ts, roadmap SAFE-3):
  * a spell the config names no section for is read where its Casting Time
  * line is, and a stat block the reader can't read is a need with its page.
+ * Then the misses SAFE-3 found in real books, each made up here: an AC line
+ * marked as a heading, a creature's name at the end of a prose line, a 2024
+ * spell's level line, and a magic item outside the items section.
  */
 import { describe, it, expect } from 'vitest';
 import { convertBook, type RefNames } from '../convert/index.ts';
@@ -51,5 +54,124 @@ describe('convertBook: records the book has', () => {
     expect(r.report.needs.filter((n) => /not read/.test(n))).toEqual([
       "1 creature not read: the 'Hit Points' line on page 2 is in no creature, so it stays plain book text",
     ]);
+  });
+});
+
+describe('convertBook: records the export got wrong around', () => {
+  const r = convertBook({
+    markdown: [
+      '# Chapter 1: The Coast',
+      '',
+      '## Striga',
+      '',
+      'Large Undead, Chaotic Evil',
+      '',
+      '#### **AC** 17 **Initiative** +6 (16)',
+      '',
+      '**HP** 57 (6d10 + 24) **Speed** 40 ft., Fly 60 ft.',
+      '',
+      '| | | MOD | SAVE | | | MOD | SAVE | | | MOD | SAVE |',
+      '|---|---|---|---|---|---|---|---|---|---|---|---|',
+      '| STR | 23 | +6 | +6 | DEX | 15 | +2 | +6 | CON | 16 | +3 | +7 |',
+      '| INT | 6 | -2 | -2 | WIS | 17 | +3 | +7 | CHA | 13 | +1 | +1 |',
+      '',
+      '**Senses** Passive Perception 13 **Languages** Common **CR** 11 (XP 7,200; PB +4)',
+      '',
+      '## Actions',
+      '',
+      '**Claw.** *Melee Attack Roll:* +10, reach 5 ft. *Hit:* 13 (2d6 + 6) Slashing damage.',
+      '',
+      '# Deep Dregs',
+      '',
+      'Mortals changed by the tide. Deep Knight',
+      '',
+      'Large aberration (chaotic evil)',
+      '',
+      '**Armor Class** 18 (natural armor)',
+      '',
+      '**Hit Points** 59 (7d10 + 21)',
+      '',
+      '**Speed** 20 ft., swim 60 ft.',
+      '',
+      '| STR | DEX | CON | INT | WIS | CHA |',
+      '|---|---|---|---|---|---|',
+      '| 18 (+4) | 15 (+2) | 17 (+3) | 12 (+1) | 15 (+2) | 12 (+1) |',
+      '',
+      '**Challenge** 3 (700 XP)',
+      '',
+      '***Bite.*** *Melee Weapon Attack:* +6 to hit, reach 5 ft., one target. *Hit:* 8 (1d8 + 4) piercing damage.',
+      '',
+      '# New Spell',
+      '',
+      '## Purge Contamination',
+      '',
+      '*Level 3 Abjuration (Cleric, Wizard)*',
+      '',
+      '**Casting Time:** 1 hour',
+      '',
+      '**Range:** Touch',
+      '',
+      '**Components:** V, S',
+      '',
+      '**Duration:** Instantaneous',
+      '',
+      'You expel the contamination from a creature.',
+    ].join('\n'),
+    refs: REFS,
+    source: 'TestBook',
+    sections: {},
+  });
+
+  it('reads a 2024 stat block whose AC line is a heading, and a name at the end of the prose line above', () => {
+    expect(r.monster.map((m) => m.name)).toEqual(['Striga', 'Deep Knight']);
+    expect(r.report.needs.filter((n) => /not read/.test(n))).toEqual([]);
+  });
+
+  it("reads a 2024 spell's level line, with its classes", () => {
+    expect(r.spell).toEqual([
+      expect.objectContaining({
+        name: 'Purge Contamination',
+        level: 3,
+        school: 'A',
+        classes: {
+          fromClassList: [
+            { name: 'Cleric', source: 'PHB' },
+            { name: 'Wizard', source: 'PHB' },
+          ],
+        },
+      }),
+    ]);
+  });
+
+  it('reads a magic item printed outside the items section', () => {
+    const items = convertBook({
+      markdown: [
+        '# Treasure',
+        '',
+        '## Ember Wand',
+        '',
+        '*Wand, uncommon*',
+        '',
+        'Sparks fly from its tip.',
+        '',
+        '# The Lair',
+        '',
+        'The moth guards its hoard.',
+        '',
+        '## Fractal Key',
+        '',
+        '*Wondrous Item, Rare*',
+        '',
+        'This bone key opens a gate to the Ethereal Plane.',
+      ].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { items: { start: 'Treasure', end: 'The Lair' } },
+    });
+    expect(items.item.map((i) => i.name)).toEqual([
+      'Ember Wand',
+      'Fractal Key',
+    ]);
+    expect(items.report.needs.filter((n) => /not read/.test(n))).toEqual([]);
   });
 });

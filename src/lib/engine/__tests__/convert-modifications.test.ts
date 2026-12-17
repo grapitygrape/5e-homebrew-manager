@@ -12,6 +12,7 @@ import {
   convertBook,
   copyHp,
   draftChangeList,
+  draftBookConfig,
   draftCopy,
   findBase,
   findNamedNpcs,
@@ -263,6 +264,81 @@ describe('modification boxes', () => {
         },
       },
     ]);
+  });
+
+  it('reads a short stat block of changes, boxed from the note that names its base', () => {
+    const markdown = [
+      '# The Gate',
+      '',
+      '### **Giant Guard\\***',
+      '',
+      '*Large humanoid (any race), any alignment*',
+      '',
+      '**Hit Points** 30 (4d10 + 8)',
+      '',
+      '**Speed** 25 ft.',
+      '',
+      '**STR and CON** 16 (+3)',
+      '',
+      '**Challenge** 1 (200 XP)',
+      '',
+      '##### Actions',
+      '',
+      '**Spear**. *Melee Weapon Attack:* +5 to hit, reach 5 ft., one target. *Hit:* 7 (1d8 + 3) piercing damage.',
+      '',
+      'Bonus Actions',
+      '',
+      '**Shove (Recharge 5-6)**. The guard pushes a creature up to 10 feet away.',
+      '',
+      'The guard post stands empty at night.',
+      '',
+      '<sup>\\*</sup> Use the statistics of the **guard**, with these modifications.',
+    ].join('\n');
+    const { config } = draftBookConfig({
+      markdown,
+      pdfText: '',
+      outline: [],
+      fileName: 'Gate',
+    });
+    expect(config.modifications.boxes).toEqual([
+      expect.objectContaining({ name: 'Giant Guard', base: 'Guard' }),
+    ]);
+    const r = convertBook({
+      markdown,
+      refs: REFS,
+      source: 'TST',
+      sections: {},
+      baseCreatures: BASES,
+      modifications: config.modifications,
+    });
+    expect(r.monster).toEqual([
+      expect.objectContaining({
+        name: 'Giant Guard',
+        size: ['L'],
+        hp: { average: 30, formula: '4d10 + 8' },
+        speed: { walk: 25 },
+        str: 16,
+        con: 16,
+        cr: '1',
+        _copy: expect.objectContaining({
+          name: 'Guard',
+          _mod: expect.objectContaining({
+            action: expect.objectContaining({
+              mode: 'replaceArr',
+              replace: 'Spear',
+            }),
+            bonus: {
+              mode: 'appendArr',
+              items: expect.objectContaining({
+                name: 'Shove {@recharge 5}',
+              }),
+            },
+          }),
+        }),
+      }),
+    ]);
+    // its Hit Points line is the box's, not a creature left unread
+    expect(r.report.needs.filter((n) => /not read/.test(n))).toEqual([]);
   });
 
   it('says when no base creature is named', () => {

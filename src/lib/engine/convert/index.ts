@@ -42,7 +42,12 @@ import {
   type ModLogEntry,
   type VariantSet,
 } from './modifications.ts';
-import { completeFromPdf, splitGluedSections } from './repair.ts';
+import {
+  completeFromPdf,
+  splitGluedSections,
+  splitTrailingNames,
+  unheadStatFields,
+} from './repair.ts';
 import {
   bookContents,
   buildBookText,
@@ -67,7 +72,7 @@ import {
   unread,
   type CountedKind,
 } from './expected.ts';
-import { findHeading, stripMd } from './lines.ts';
+import { findHeading, isHeading, stripMd } from './lines.ts';
 import type { Edition, RefNames } from './refs.ts';
 import { Report } from './report.ts';
 import { parseSpells, type SpellJson } from './spells.ts';
@@ -239,7 +244,21 @@ export function convertBook(input: ConvertInput): ConvertResult {
     profile: 'convert',
   });
   let text = applyFixes(markdown, input.fixes, warnings, log);
-  const glued = splitGluedSections(text.split('\n'));
+  const headed = unheadStatFields(text.split('\n'));
+  log.add(
+    'stat-block-fields',
+    'stat block field lines marked as headings made plain lines',
+    headed.fixed.length,
+    headed.fixed,
+  );
+  const named = splitTrailingNames(headed.lines);
+  log.add(
+    'stat-block-names',
+    'stat block names split from the end of the prose line above',
+    named.split.length,
+    named.split,
+  );
+  const glued = splitGluedSections(named.lines);
   log.add(
     'stat-block-sections',
     'stat block section headings split from the spell list before them',
@@ -386,17 +405,37 @@ export function convertBook(input: ConvertInput): ConvertResult {
   if (itemRange) {
     const [a, b] = itemRange;
     const warn: string[] = [];
-    ({
-      items: item,
-      magicvariants: magicvariant,
-      spans: itemSpans,
-    } = parseItems(L, a, b, {
+    const itemOpts = {
       source: input.source,
       pageOf,
       tagger,
       baseItems: baseItemIndex(input.baseItems ?? []),
       warn,
-    }));
+    };
+    ({
+      items: item,
+      magicvariants: magicvariant,
+      spans: itemSpans,
+    } = parseItems(L, a, b, itemOpts));
+    // An item the book prints away from its items section (a reward in an encounter): read on its own, heading to heading.
+    if (input.sections.items)
+      for (const t of told.item) {
+        if (t >= a && t < b) continue;
+        let h = t;
+        while (h > 0 && !isHeading(L[h])) h--;
+        let e = t + 1;
+        while (e < bookEndLine && !isHeading(L[e])) e++;
+        if (itemSpans.has(h)) continue;
+        const one = parseItems(L, h, e, itemOpts);
+        const have = new Set(item.map((x) => x.name.toLowerCase()));
+        const got = one.items.filter((x) => !have.has(x.name.toLowerCase()));
+        if (!got.length) continue;
+        item.push(...got);
+        for (const [k, v] of one.spans) itemSpans.set(k, v);
+        foundNotes.push(
+          `magic items: ${got.map((x) => `'${x.name}'`).join(', ')} (page ${pageOf(h)}) read outside the items section`,
+        );
+      }
     // Text a break cut off, completed from the PDF: the items, the variants (named, sharing their entries) and the spells.
     const ents = [
       ...item,
@@ -512,7 +551,10 @@ export function convertBook(input: ConvertInput): ConvertResult {
     spell: spansOf(spellSpans),
     item: spansOf(itemSpans),
     background: spansOf(bgSpans),
-    creature: creatureSpans.map((c) => [c.start, c.end]),
+    creature: [
+      ...creatureSpans.map((c): [number, number] => [c.start, c.end]),
+      ...mods.boxLines,
+    ],
   };
   for (const kind of Object.keys(TELL_TALES) as CountedKind[]) {
     const left = unread(told[kind], readSpans[kind]);

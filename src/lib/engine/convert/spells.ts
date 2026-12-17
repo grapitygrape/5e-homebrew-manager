@@ -31,6 +31,43 @@ const LEVEL_RE = new RegExp(
   `^\\*(\\d)(?:st|nd|rd|th)[- ]level ((?:[a-z]+ )*?)(${SCHOOL})( \\(ritual\\))?\\*\\s*$|^\\*(${SCHOOL}) cantrip\\*\\s*$`,
   'i',
 );
+/** The 2024 level line: "*Level 3 Abjuration (Bard, Cleric)*", "*Evocation Cantrip (Wizard)*". */
+const LEVEL_2024_RE = new RegExp(
+  `^\\*(?:Level (\\d) (${SCHOOL})|(${SCHOOL}) Cantrip)\\s*(?:\\(([^)]*)\\))?\\*\\s*$`,
+  'i',
+);
+
+/** A spell's level line: its level, subschool, school, ritual tag and (2024) classes. */
+function readLevelLine(s: string): {
+  level: number;
+  sub: string;
+  school: string;
+  ritual?: string;
+  classes: string[];
+} | null {
+  const m = LEVEL_RE.exec(s);
+  if (m)
+    return m[1]
+      ? {
+          level: Number(m[1]),
+          sub: m[2].trim(),
+          school: m[3].toLowerCase(),
+          ritual: m[4],
+          classes: [],
+        }
+      : { level: 0, sub: '', school: m[5].toLowerCase(), classes: [] };
+  const n = LEVEL_2024_RE.exec(s);
+  if (!n) return null;
+  return {
+    level: n[1] ? Number(n[1]) : 0,
+    sub: '',
+    school: (n[2] ?? n[3]).toLowerCase(),
+    classes: (n[4] ?? '')
+      .split(/,| and /)
+      .map((c) => c.trim().toLowerCase())
+      .filter(Boolean),
+  };
+}
 export const SPELL_CLASSES = [
   'artificer',
   'bard',
@@ -318,12 +355,10 @@ export function parseSpells(
         break;
       }
     }
-    const m = j ? LEVEL_RE.exec(L[j].trim()) : null;
+    const m = j ? readLevelLine(L[j].trim()) : null;
     if (!m || j == null) return;
     const name = stripMd(L[i]).trim();
-    const [level, sub, school, ritual] = m[1]
-      ? [Number(m[1]), m[2].trim(), m[3].toLowerCase(), m[4]]
-      : [0, '', m[5].toLowerCase(), undefined];
+    const { level, sub, school, ritual } = m;
     const end = hi + 1 < heads.length ? heads[hi + 1] : b;
 
     // Values broken across lines (an unbalanced parenthesis) are joined.
@@ -343,7 +378,7 @@ export function parseSpells(
     const fields: Record<string, string> = {};
     const body: string[] = [];
     const higher: string[] = [];
-    let classes: string[] = [];
+    let classes: string[] = m.classes;
     const extra: unknown[] = [];
     for (const s of lines) {
       const fm =

@@ -397,7 +397,8 @@ export async function startBuild(
   const data = await converterData(io, source);
   const { refs } = data;
   const edition = editionOf(source);
-  // The converter reads what it can with a config drafted from the book: its spells, items and backgrounds sections.
+  // The converter reads what it can with a config drafted from the book: its spells, items and backgrounds sections,
+  // the creatures built from others (their bases are the site's or the SRD's) and the printed page numbers.
   const { config } = draftBookConfig({
     markdown,
     pdfText: pdf?.pdfText ?? '',
@@ -412,6 +413,8 @@ export async function startBuild(
     baseCreatures: data.baseCreatures,
     source: source.json,
     edition,
+    modifications: config.modifications,
+    pageOffset: config.pageOffset,
     ...(pdf ? { pdfText: pdf.pdfText, bookmarks: pdf.bookmarks, pageWords: pdf.pageWords } : {}),
   };
   const notes: string[] = data.srd ? [SRD_NOTE] : [];
@@ -436,6 +439,7 @@ export async function startBuild(
       ...(Object.fromEntries(CONVERTED_PROPS.map((p) => [p, converted[p] as unknown as Obj[]])) as Pick<BuildConverted, 'monster' | 'spell'>),
       book: converted.book as unknown as Obj[],
       contents: converted.contents as unknown as Obj[],
+      ...(config.pageOffset ? { pageOffset: config.pageOffset } : {}),
     },
   });
 
@@ -554,6 +558,7 @@ async function enterConvert(
         source: source.json,
         edition: editionOf(source),
         creatures: false,
+        pageOffset: converted.pageOffset,
         sections: { spells: { start: run[0].heading, end: after?.heading ?? null } },
         ...(src.pdf ? { pdfText: src.pdf.pdfText, bookmarks: src.pdf.bookmarks, pageWords: src.pdf.pageWords } : {}),
       }).spell as unknown as Obj[];
@@ -630,6 +635,7 @@ async function enterConvert(
     types: todo,
     markdown: lines,
     pdfPages: pdfPagesOf(src.pdf),
+    pageOffset: src.converted?.pageOffset,
     source,
     guides,
     callTokens,
@@ -768,6 +774,7 @@ export async function checkBuildReplies(
           types: Object.fromEntries(left.map((id) => [id, type])),
           markdown: outlineText(src.markdown).split('\n'),
           pdfPages: pdfPagesOf(src.pdf),
+          pageOffset: src.converted?.pageOffset,
           source: build.source,
           guides,
           callTokens,
@@ -816,13 +823,16 @@ interface BookPiece {
  * The run's one book text: the converter's chapters, with the sections the
  * requests wrote put in where their own outline section stands. A chapter
  * stands at the outline section of its name, else just after the one before.
+ * A request's section replaces the converter's copy of it (a section the
+ * converter held only in part is asked again): the chapter of its name, else
+ * the first section of its name in the chapter it falls in.
  */
 function mergedBook(
   converted: BuildConverted | undefined,
   outline: OutlineSection[],
   pieces: BookPiece[],
 ): { data: Obj[]; contents: Obj[] } {
-  const chapters = converted?.book ?? [];
+  const chapters = structuredClone(converted?.book ?? []);
   const contents = converted?.contents ?? [];
   const placed: { pos: number; sec: Obj; entry: Obj }[] = [];
   let at = 0;
@@ -835,11 +845,35 @@ function mergedBook(
     placed.push({ pos: at, sec, entry: contents[i] ?? { name: String(sec.name ?? '') } });
   });
   const seen = new Set(chapters.map((s) => JSON.stringify(s)));
+  const own = [...placed];
+  const dropCopy = (p: BookPiece): void => {
+    const name = normName(typeof p.sec.name === 'string' ? p.sec.name : p.heading);
+    const host = own.filter((c) => c.pos <= p.pos).at(-1);
+    if (!name || !host || !placed.includes(host)) return;
+    if (normName(String(host.sec.name ?? '')) === name) {
+      placed.splice(placed.indexOf(host), 1);
+      return;
+    }
+    const drop = (list: unknown): boolean => {
+      if (!Array.isArray(list)) return false;
+      for (const [i, x] of list.entries()) {
+        if (!x || typeof x !== 'object') continue;
+        if (normName(String((x as Obj).name ?? '')) === name) {
+          list.splice(i, 1);
+          return true;
+        }
+        if (drop((x as Obj).entries)) return true;
+      }
+      return false;
+    };
+    drop(host.sec.entries);
+  };
   for (const p of pieces) {
     // An asked-again request can repeat a section the first answer gave.
     const key = JSON.stringify(p.sec);
     if (seen.has(key)) continue;
     seen.add(key);
+    dropCopy(p);
     const entry = bookContents([p.sec as unknown as BookSection])[0] as unknown as Obj;
     placed.push({ pos: p.pos, sec: p.sec, entry: { ...entry, name: typeof p.sec.name === 'string' ? p.sec.name : p.heading } });
   }
@@ -933,12 +967,12 @@ function landedBrew(
 /**
  * How much of the input `brewText` holds (convert/coverage.ts): against the
  * markdown, and the PDF's text when there is one. The fluff is rendered with
- * its records: creature descriptions are the book's text too. Pages are PDF
- * pages (a run has no page offset).
+ * its records: creature descriptions are the book's text too. Pages are
+ * printed pages, as the records' are.
  */
 function measure(src: BuildSourceFiles, brewText: string): BuildState['coverage'] {
   const output = renderFile(JSON.parse(brewText), 'text', { fluff: true });
-  const c = bookCoverage({ markdown: src.markdown, pdfText: src.pdf?.pdfText }, output);
+  const c = bookCoverage({ markdown: src.markdown, pdfText: src.pdf?.pdfText, pageOffset: src.converted?.pageOffset }, output);
   return { markdown: listedCoverage(c.markdown), ...(c.pdf ? { pdf: listedCoverage(c.pdf) } : {}) };
 }
 

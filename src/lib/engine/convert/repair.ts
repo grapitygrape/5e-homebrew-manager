@@ -15,9 +15,13 @@
  * 5. A spellcasting header that swallowed its spell list: the list moves out.
  * 6. An entry that stops mid-sentence, completed from the PDF text.
  *
- * And one on the markdown's lines (`splitGluedSections`), before any stat
- * block is read: a stat block's section heading the export glued to the end
- * of the spell list above it ("*sleep*  Reactions").
+ * And three on the markdown's lines, before any stat block is read, for what
+ * an export got wrong around a stat block:
+ * - `splitGluedSections`: a section heading glued to the end of the spell
+ *   list above it ("*sleep*  Reactions").
+ * - `unheadStatFields`: a field line marked as a heading ("#### **AC** 17").
+ * - `splitTrailingNames`: a creature's name put at the end of the prose line
+ *   above its type line ("… an aquatic creature. Deep Knight").
  */
 import { rstrip, strip } from './py.ts';
 import type { Monster } from './statblock.ts';
@@ -57,6 +61,84 @@ export function splitGluedSections(lines: string[]): {
       }
     }
     out.push(m[1], '', `${level} ${m[2]}`);
+    split.push(m[2]);
+  }
+  return { lines: out, split };
+}
+/** A stat block's field line an export marked as a heading. */
+const HEADED_FIELD =
+  /^#+\s*(\*\*(?:AC|Armor Class|HP|Hit Points|Speed|Skills|Senses|Saving Throws|Languages|Challenge|Damage (?:Resistances|Immunities|Vulnerabilities)|Condition Immunities)\*\*\s*\S.*)$/;
+
+/** Field lines marked as headings, made plain lines again. Returns the lines and the ones fixed. */
+export function unheadStatFields(lines: string[]): {
+  lines: string[];
+  fixed: string[];
+} {
+  const fixed: string[] = [];
+  const out = lines.map((line) => {
+    const m = HEADED_FIELD.exec(line.trim());
+    if (!m) return line;
+    fixed.push(m[1].replace(/\*/g, '').slice(0, 40));
+    return m[1];
+  });
+  return { lines: out, fixed };
+}
+
+const SIZE_LINE =
+  /^[*_]*(?:swarm of )?(?:tiny|small|medium|large|huge|gargantuan)\b[^.]*?[*_]*$/i;
+const AC_LINE = /\b(?:Armor Class|AC)\**\s*\d/;
+const TRAILING_NAME =
+  /^(.*[.!?]["”’)]?)\s+((?:\p{Lu}[\p{L}'’-]+ ){0,3}\p{Lu}[\p{L}'’-]+)\s*$/u;
+
+/** The next `n` non-blank lines from `i`, with their indexes. */
+function nextLines(lines: string[], i: number, n: number): [number, string][] {
+  const out: [number, string][] = [];
+  for (let j = i; j < lines.length && out.length < n; j++)
+    if (lines[j].trim()) out.push([j, lines[j].trim()]);
+  return out;
+}
+
+/**
+ * A prose line ending in a name, followed by a type line and an Armor Class
+ * line, split into the prose and the name as a heading: at the level of the
+ * last heading above that names a stat block, else one below the nearest
+ * heading. Returns the lines and the names split off.
+ */
+export function splitTrailingNames(lines: string[]): {
+  lines: string[];
+  split: string[];
+} {
+  const out: string[] = [];
+  const split: string[] = [];
+  const statName = (j: number) => {
+    const next = nextLines(out, j + 1, 1)[0];
+    return next != null && SIZE_LINE.test(next[1]);
+  };
+  for (const [i, line] of lines.entries()) {
+    const m = line.trimStart().startsWith('#')
+      ? null
+      : TRAILING_NAME.exec(line.trim());
+    const [type, ...after] = m ? nextLines(lines, i + 1, 4) : [];
+    if (
+      !m ||
+      !type ||
+      !SIZE_LINE.test(type[1]) ||
+      !after.some(([, l]) => AC_LINE.test(l))
+    ) {
+      out.push(line);
+      continue;
+    }
+    let level = '';
+    for (let j = out.length - 1; j >= Math.max(0, out.length - 400); j--) {
+      const h = /^(#+)\s/.exec(out[j].trim());
+      if (!h) continue;
+      if (statName(j)) {
+        level = h[1];
+        break;
+      }
+      level ||= '#'.repeat(Math.min(6, h[1].length + 1));
+    }
+    out.push(m[1], '', `${level || '####'} ${m[2]}`);
     split.push(m[2]);
   }
   return { lines: out, split };
