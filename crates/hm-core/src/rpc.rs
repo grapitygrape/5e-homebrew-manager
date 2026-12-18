@@ -55,6 +55,11 @@ fn parse_args<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, RpcError
 // --- camelCase argument structs ------------------------------------------------
 
 #[derive(Deserialize)]
+struct AgentAnswerArgs {
+  prompt: String,
+}
+
+#[derive(Deserialize)]
 struct IntakeReadyArgs {
   client: String,
 }
@@ -300,6 +305,18 @@ pub async fn dispatch(cmd: &str, args: Value, runtime: RpcRuntime) -> Result<Val
       res_val(crate::published_guides::fetch_published_guides_manifest().await)
     }
     "get_bundled_bridge_dir" => ok_val(crate::setup::get_bundled_bridge_dir()),
+
+    // Starts a program: only the desktop app, never a request from the web build.
+    "agent_answer" => match runtime {
+      RpcRuntime::Desktop => {
+        let args: AgentAnswerArgs = parse_args(args)?;
+        res_val(crate::acp_agent::answer(args.prompt).await)
+      }
+      RpcRuntime::Headless => Err(RpcError {
+        kind: RpcErrorKind::BadRequest,
+        message: "Answering with your agent works in the desktop app only.".into(),
+      }),
+    },
 
     "check_app_update" => match runtime {
       RpcRuntime::Desktop => {
