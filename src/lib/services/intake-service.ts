@@ -58,6 +58,7 @@ import {
   type IntakeState,
 } from '#lib/engine/intake/index.ts';
 import { isObj } from '#lib/util.ts';
+import { readAgentChoice, type AgentChoice } from '#lib/agent-answer.ts';
 import { configProvider } from './config.ts';
 
 const RELATIVE = path.join('content', 'intake');
@@ -251,27 +252,47 @@ export async function undoLastDecision(
   return { restored: last.stamp, ...(file ? { file } : {}) };
 }
 
-// ---- call size ----------------------------------------------------------------
+// ---- the app's settings: call size, agent -------------------------------------
 
-/** The app's intake settings, `content/intake/settings.json`: the call size for every book. */
+/**
+ * The app's intake settings, `content/intake/settings.json`: the call size
+ * for every book, and the agent that answers requests (read by the desktop
+ * app's Rust side too, crates/hm-core/src/acp_agent.rs).
+ */
 export interface IntakeSettings {
   /** Tokens of records per call (engine/intake/plan.ts `callSizeOptions`). */
   callTokens?: number;
+  agent?: AgentChoice;
 }
 
 export async function loadIntakeSettings(): Promise<IntakeSettings> {
   const text = await readOr(path.join(intakeRoot(), 'settings.json'));
   if (text == null) return {};
+  let raw: { callTokens?: unknown; agent?: unknown };
   try {
-    const raw = JSON.parse(text) as IntakeSettings;
-    return typeof raw.callTokens === 'number' && raw.callTokens > 0 ? { callTokens: raw.callTokens } : {};
+    raw = JSON.parse(text) as typeof raw;
   } catch {
     return {};
   }
+  const agent = readAgentChoice(raw.agent);
+  return {
+    ...(typeof raw.callTokens === 'number' && raw.callTokens > 0 ? { callTokens: raw.callTokens } : {}),
+    ...(agent ? { agent } : {}),
+  };
 }
 
-export async function saveIntakeSettings(settings: IntakeSettings): Promise<void> {
-  const out: IntakeSettings = settings.callTokens && settings.callTokens > 0 ? { callTokens: Math.round(settings.callTokens) } : {};
+/** Set the settings given (null clears one); the others stay as saved. */
+export async function saveIntakeSettings(change: { callTokens?: number | null; agent?: AgentChoice | null }): Promise<void> {
+  const out = await loadIntakeSettings();
+  if (change.callTokens !== undefined) {
+    if (change.callTokens && change.callTokens > 0) out.callTokens = Math.round(change.callTokens);
+    else delete out.callTokens;
+  }
+  if (change.agent !== undefined) {
+    const agent = readAgentChoice(change.agent);
+    if (agent) out.agent = agent;
+    else delete out.agent;
+  }
   await writeAtomic(path.join(intakeRoot(), 'settings.json'), `${JSON.stringify(out, null, 2)}\n`);
 }
 

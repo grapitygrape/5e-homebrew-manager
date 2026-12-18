@@ -14,10 +14,12 @@
  * file only reads and writes through `BuildIo`, like lib/intake-run.ts.
  */
 import {
+  askAgent,
   createHomebrewFile,
   getBuildResults,
   getBuildSource,
   getGuide,
+  getIntakeAgent,
   getPreviewSiteFiles,
   getSettings,
   listBuilds,
@@ -28,7 +30,9 @@ import {
   saveFoundrySnapshot,
   saveHomebrewFile,
   setAsideIntake,
+  setIntakeAgent,
 } from '#lib/api/index.ts';
+import type { AgentAnswer, AgentChoice } from '#lib/agent-answer.ts';
 import { ID_PROPS, mergeIntoBrew, parseModelReply } from '#lib/engine/audit/brew-merge.ts';
 import {
   BREW_PROP,
@@ -150,6 +154,11 @@ export interface BuildIo extends IntakeIo {
   setAside?(file: string): Promise<string | null>;
   /** Who the brew credits as its converters (Settings); none when absent or empty. */
   convertedBy?(): Promise<string[]>;
+  /** The agent saved to answer requests (lib/agent-answer.ts); null when none is picked. */
+  agent?(): Promise<AgentChoice | null>;
+  setAgent?(agent: AgentChoice | null): Promise<void>;
+  /** Answer a prompt with the saved agent. */
+  askAgent?(prompt: string): Promise<AgentAnswer>;
 }
 
 // ---- the PDF as a file ---------------------------------------------------------
@@ -205,6 +214,9 @@ export const apiBuildIo: BuildIo = {
   setAside: (file) => setAsideIntake(file),
   listBuilds: () => listBuilds(),
   convertedBy: async () => (await getSettings()).app.convertedBy ?? [],
+  agent: () => getIntakeAgent(),
+  setAgent: (agent) => setIntakeAgent(agent),
+  askAgent: (prompt) => askAgent(prompt),
   refs: () => refNamesFromSite(async (p) => (await getPreviewSiteFiles([p]))[p] ?? null),
   siteBases: async () => {
     const files = await getPreviewSiteFiles(['items-base.json', 'items.json', 'bestiary/bestiary-mm.json', 'bestiary/bestiary-xmm.json']);

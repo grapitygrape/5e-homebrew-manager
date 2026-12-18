@@ -9,13 +9,14 @@
  * Desktop runs the service in the webview through lib/fs; the web app goes
  * through /api/homebrew/files/[file]/intake.
  */
-import { getJson, postJson, putJson, rpc } from './transport';
+import { backendCall, getJson, postJson, putJson, rpc } from './transport';
 import {
   intakeOverlayFor,
   keepPastedReply,
   listBuildRuns,
   listCalls,
   loadIntakeFiles,
+  loadIntakeSettings,
   loadIntakeState,
   readBuildResults,
   readBuildSource,
@@ -38,6 +39,7 @@ import {
   type IntakeCallFile,
 } from '#lib/services/intake-service.ts';
 import { workingBrewPath } from '#lib/services/homebrew-deploy.ts';
+import type { AgentAnswer, AgentChoice } from '#lib/agent-answer.ts';
 import type {
   IntakeFiles,
   IntakeOverlay,
@@ -196,7 +198,7 @@ export const saveIntakeCallSize = (
 ): Promise<void> =>
   rpc(
     async () => {
-      if (size.app !== undefined) await saveIntakeSettings(size.app ? { callTokens: size.app } : {});
+      if (size.app !== undefined) await saveIntakeSettings({ callTokens: size.app });
       if (size.book !== undefined) await setIntakeCallTokens(file, size.book);
     },
     async () => {
@@ -266,3 +268,25 @@ export const getBuildResults = (file: string, calls?: string[]): Promise<Record<
     async () =>
       (await postJson<{ results: Record<string, BuildResult> }>(intakeUrl(file), { op: 'build-results', calls })).results,
   );
+
+// ---- answering with the creator's agent (desktop only) -------------------------
+
+const DESKTOP_ONLY = 'Answering with your agent works in the desktop app only.';
+
+/** The agent saved to answer requests; none in the web app, which can't start one. */
+export const getIntakeAgent = (): Promise<AgentChoice | null> =>
+  rpc(
+    async () => (await loadIntakeSettings()).agent ?? null,
+    async () => null,
+  );
+
+export const setIntakeAgent = (agent: AgentChoice | null): Promise<void> =>
+  rpc(
+    () => saveIntakeSettings({ agent }),
+    async () => {
+      throw new Error(DESKTOP_ONLY);
+    },
+  );
+
+/** Answer one prompt with the saved agent; the desktop app starts it (crates/hm-core/src/acp_agent.rs). */
+export const askAgent = (prompt: string): Promise<AgentAnswer> => backendCall<AgentAnswer>('agent_answer', { prompt });

@@ -5,7 +5,8 @@
  * waiting requests show with paste boxes (and reopening one resumes it), the
  * file name follows the source until the creator edits it, a chosen PDF shows
  * and goes into the run (an unreadable one says why and doesn't stop a run),
- * and a finished run without a PDF says what wasn't checked.
+ * a finished run without a PDF says what wasn't checked, and on the desktop
+ * the creator's agent answers the waiting requests.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from 'svelte/server';
@@ -20,6 +21,9 @@ import BuildView from './BuildView.svelte';
 // The run's steps are the real ones unless a test swaps one to watch what the page passes.
 const pdfRead = vi.hoisted(() => ({ readPdfFacts: vi.fn() }));
 vi.mock('#lib/build-pdf.ts', () => pdfRead);
+// A request's prompt and keeping a reply, for the agent; the rest of the api is the real one.
+const api = vi.hoisted(() => ({ getIntakeCallPrompt: vi.fn(), savePastedIntakeReply: vi.fn() }));
+vi.mock('#lib/api/index.ts', async (orig) => ({ ...(await orig<typeof import('#lib/api/index.ts')>()), ...api }));
 const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn(), applyChange: vi.fn() }));
 vi.mock('#lib/build-run.ts', async (orig) => {
   const actual = await orig<typeof import('#lib/build-run.ts')>();
@@ -40,7 +44,8 @@ const SOURCE: BuildSource = {
 };
 const SECTIONS = outlineOf(MARKDOWN, undefined, SOURCE.full).map((s) => s.id);
 
-const html = (page: BuildPage): string => render(BuildView, { props: { page } }).body.replace(/<!--[\s\S]*?-->/g, '');
+const html = (page: BuildPage, desktop = false): string =>
+  render(BuildView, { props: { page, desktop } }).body.replace(/<!--[\s\S]*?-->/g, '');
 
 const callMeta = (id: string, kind: string, label: string): IntakeCallMeta =>
   ({ id, kind, label, families: [], records: [], tokens: 100, promptTokens: 100 }) as unknown as IntakeCallMeta;
@@ -649,5 +654,49 @@ describe('finding a run again', () => {
     fresh.setField('author', 'Tester');
     expect(fresh.shows('')).toBe(true);
     expect(fresh.shows(SOURCE.file)).toBe(false);
+  });
+});
+
+describe('answering with the agent', () => {
+  it('is offered on the desktop once an agent is picked, and picking one saves it', async () => {
+    const setAgent = vi.fn(async () => undefined);
+    const io = { ...fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }), setAgent, askAgent: vi.fn() };
+    const page = new BuildPage(io as BuildIo);
+    await page.open(SOURCE.file);
+    expect(hasAction(html(page, true), 'answer-with-agent')).toBe(false);
+    await page.chooseAgent('gemini');
+    expect(setAgent).toHaveBeenCalledWith({ id: 'gemini' });
+    const body = html(page, true);
+    expect(isDisabled(actionTag(body, 'answer-with-agent'))).toBe(false);
+    expect(body).toMatch(/Answer 1 request\s+with Gemini CLI/);
+    // The web app can't start a program.
+    expect(hasAction(html(page), 'answer-with-agent')).toBe(false);
+  });
+
+  it('keeps and checks each finished answer; an unfinished one says why on its request', async () => {
+    api.getIntakeCallPrompt.mockImplementation(async (_file: string, call: string) => `Sort these (${call}).`);
+    api.savePastedIntakeReply.mockResolvedValue(undefined);
+    run.checkBuild.mockResolvedValue({ checked: 1, failed: 0, stage: 'sort', did: [] });
+    const askAgent = vi.fn(async (prompt: string) =>
+      prompt.includes('(sort-1)')
+        ? { text: '```json\n{"sections": {}}\n```', stopReason: 'end_turn' }
+        : { text: '', stopReason: 'refusal' },
+    );
+    const io = {
+      ...fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS), sent('sort-2', 'build-sort', SECTIONS)] }),
+      agent: async () => ({ id: 'claude-acp' as const }),
+      askAgent,
+    };
+    const page = new BuildPage(io as BuildIo);
+    await page.open(SOURCE.file);
+    await page.answerWithAgent();
+    expect(askAgent).toHaveBeenCalledTimes(2);
+    expect(askAgent.mock.calls[0][0]).toMatch(/one fenced json block[\s\S]*Sort these \(sort-1\)/);
+    expect(api.savePastedIntakeReply).toHaveBeenCalledTimes(1);
+    expect(api.savePastedIntakeReply).toHaveBeenCalledWith(SOURCE.file, 'sort-1', '```json\n{"sections": {}}\n```');
+    expect(run.checkBuild).toHaveBeenCalledWith(SOURCE.file, { call: 'sort-1' }, io);
+    expect(page.pasteError['sort-2']).toMatch(/refusal/);
+    expect(page.banner).toEqual({ tone: 'warn', text: expect.stringMatching(/^Claude answered 1 request\. 1 answer not kept/) });
+    expect(page.busy).toBe('');
   });
 });

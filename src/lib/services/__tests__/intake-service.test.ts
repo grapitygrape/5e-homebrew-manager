@@ -18,6 +18,7 @@ import {
   intakeFolderName,
   intakeOverlayFor,
   loadIntakeFiles,
+  loadIntakeSettings,
   loadIntakeOverlay,
   loadIntakeState,
   saveIntakeState,
@@ -25,6 +26,7 @@ import {
   readReplies,
   readReply,
   saveDecision,
+  saveIntakeSettings,
   undoLastDecision,
   writeIntakeCheck,
   writeIntakePlan,
@@ -197,5 +199,18 @@ describe('intake-service', () => {
     // And an undo of a plain accept keeps it too.
     await undoLastDecision('E.json');
     expect((await loadIntakeState('E.json')).state.build).toEqual(done);
+  });
+});
+
+describe('the app\'s intake settings', () => {
+  it('keep the agent when the call size changes, and the call size when the agent does', async () => {
+    await saveIntakeSettings({ agent: { id: 'custom', command: 'my-agent --acp' } });
+    await saveIntakeSettings({ callTokens: 40000 });
+    expect(await loadIntakeSettings()).toEqual({ callTokens: 40000, agent: { id: 'custom', command: 'my-agent --acp' } });
+    await saveIntakeSettings({ agent: { id: 'gemini' } });
+    await saveIntakeSettings({ callTokens: null });
+    expect(await loadIntakeSettings()).toEqual({ agent: { id: 'gemini' } });
+    // The Rust side reads the same file.
+    expect(JSON.parse(readFileSync(join(root, 'content', 'intake', 'settings.json'), 'utf8')).agent).toEqual({ id: 'gemini' });
   });
 });

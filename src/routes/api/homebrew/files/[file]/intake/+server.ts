@@ -116,7 +116,7 @@ export const POST = apiHandler(async ({ params, request }) => {
       const num = (v: unknown) => (v === null ? null : typeof v === 'number' && v > 0 ? v : undefined);
       const app = num(body.app);
       const book = num(body.book);
-      if (app !== undefined) await saveIntakeSettings(app ? { callTokens: app } : {});
+      if (app !== undefined) await saveIntakeSettings({ callTokens: app });
       if (book !== undefined) await setIntakeCallTokens(file, book);
       return json({ ok: true });
     }

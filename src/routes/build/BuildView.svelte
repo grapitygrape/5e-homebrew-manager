@@ -1,7 +1,8 @@
 <!--
   BuildView - the Build New Source page's body, over a BuildPage (lib/state/
   build-page.svelte.ts): your content, the source's details, the call size,
-  the run (stage strip, requests to answer, failures) and, once the run is
+  the run (stage strip, the agent that answers on the desktop, requests to
+  answer, failures) and, once the run is
   saved, what to do next. Kept apart from +page.svelte so a test can render
   it over a state class with a fake io.
 -->
@@ -27,8 +28,18 @@
   import { plural } from '#lib/util.ts';
   import { STAGE_LABEL, type BuildPage, type BuildBusy } from '#lib/state/build-page.svelte.ts';
   import type { BuildListing } from '#lib/engine/build/index.ts';
+  import { AGENTS, agentLabel, type AgentId } from '#lib/agent-answer.ts';
 
-  let { page, home }: { page: BuildPage; home?: string } = $props();
+  let {
+    page,
+    home,
+    desktop = runtime.tauri,
+  }: {
+    page: BuildPage;
+    home?: string;
+    /** Only the desktop app can start the creator's agent. */
+    desktop?: boolean;
+  } = $props();
 
   const busyText: Record<Exclude<BuildBusy, ''>, string> = {
     load: 'Reading…',
@@ -38,6 +49,7 @@
     'save-again': 'Saving the Foundry version…',
     change: 'Applying the change…',
     'accept-loss': 'Accepting the loss…',
+    agent: 'Your agent is answering the requests…',
   };
 
   let picker = $state<HTMLInputElement>();
@@ -308,7 +320,7 @@
   {#if page.build}
     <section class="build-section" aria-labelledby="build-run-title">
       <h2 id="build-run-title"><span class="build-step">3</span> Run</h2>
-      <AnswerRoute {message} {answered} desktop={runtime.tauri} {home} />
+      <AnswerRoute {message} {answered} {desktop} {home} />
       <ol class="build-strip" aria-label="Stages">
         {#each page.strip as step (step.key)}
           <li
@@ -330,6 +342,45 @@
         >
         {#if page.files?.dir}<span class="build-muted">The requests and answers are in <code>{page.files.dir}</code>.</span>{/if}
       </div>
+
+      {#if desktop}
+        <div class="build-row build-agent">
+          <label class="build-agent-pick">
+            Answer with
+            <SelectInput
+              value={page.agent?.id ?? ''}
+              disabled={!!page.busy}
+              onchange={(e) => page.chooseAgent((e.currentTarget as HTMLSelectElement).value as AgentId | '')}
+            >
+              <option value="">Pick your agent…</option>
+              {#each AGENTS as a (a.id)}<option value={a.id}>{a.label}</option>{/each}
+            </SelectInput>
+          </label>
+          {#if page.agent?.id === 'custom'}
+            <TextInput
+              class="build-agent-command"
+              aria-label="The command that starts your agent"
+              placeholder="my-agent --acp"
+              disabled={!!page.busy}
+              value={page.agent.command ?? ''}
+              onchange={(e) => page.setAgentCommand(e.currentTarget.value)}
+            />
+          {/if}
+          {#if page.busy === 'agent'}
+            <Button data-action="stop-agent" disabled={page.stopping} onclick={() => page.stopAgent()}
+              >{page.stopping ? 'Stopping…' : 'Stop'}</Button
+            >
+          {:else if page.agent}
+            <Button variant="primary" data-action="answer-with-agent" disabled={!page.canAnswer} onclick={page.answerWithAgent}
+              >Answer {page.waiting.length} {plural(page.waiting.length, 'request')} with {agentLabel(page.agent)}</Button
+            >
+          {/if}
+        </div>
+        <p class="build-muted">
+          Your coding agent answers on your own sign-in and plan, a few requests at a time, and the run carries on as
+          each answer is checked. It sees only the request: it gets no files and may not run anything.
+        </p>
+      {/if}
 
       <!-- The Make changes card is in the Done section; until the run is there, the result stays here. -->
       {#if page.lastChange && page.stage !== 'done'}<LastChange change={page.lastChange} />{/if}
@@ -573,6 +624,18 @@
 
   .build-row :global(.build-size-custom) {
     inline-size: 7rem;
+  }
+
+  /* ── Build - Agent ─────────────────────────────────────────────────────── */
+  .build-agent-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .build-agent :global(.build-agent-command) {
+    inline-size: 16rem;
   }
 
   /* ── Build - Stage Strip ───────────────────────────────────────────────── */

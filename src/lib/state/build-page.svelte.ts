@@ -48,11 +48,12 @@ import {
   type IntakeFiles,
 } from '#lib/engine/intake/index.ts';
 import { readPdfFacts, type PdfRead } from '#lib/build-pdf.ts';
+import { agentLabel, answerWaiting, type AgentChoice, type AgentId } from '#lib/agent-answer.ts';
 import { copyText } from '#lib/clipboard.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import { errorText, plural, type Obj } from '#lib/util.ts';
 
-export type BuildBusy = '' | 'load' | 'start' | 'pdf' | 'check' | 'save-again' | 'change' | 'accept-loss';
+export type BuildBusy = '' | 'load' | 'start' | 'pdf' | 'check' | 'save-again' | 'change' | 'accept-loss' | 'agent';
 
 /** The details a creator can edit; the file name has its own rule. */
 export type SourceField = 'full' | 'abbreviation' | 'json' | 'author' | 'rules' | 'file';
@@ -148,6 +149,11 @@ export class BuildPage {
   loadError = $state('');
 
   busy = $state<BuildBusy>('');
+  /** The agent that answers requests (desktop only), as saved; null until one is picked. */
+  agent = $state.raw<AgentChoice | null>(null);
+  /** Stop was pressed while the agent answers: the answers under way still finish. */
+  stopping = $state(false);
+  #stop = false;
   banner = $state<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
   /** Why a pasted reply wasn't kept, by call id. */
   pasteError = $state<Record<string, string>>({});
@@ -181,6 +187,13 @@ export class BuildPage {
       return call ? [{ call, names: w.records, build: isBuild.has(w.call) }] : [];
     });
   });
+  /** The agent can be asked: one is picked (a custom one has its command), and requests wait. */
+  canAnswer = $derived(
+    !this.busy &&
+      !!this.agent &&
+      (this.agent.id !== 'custom' || !!this.agent.command?.trim()) &&
+      this.waiting.length > 0,
+  );
   /** Replies kept and not checked yet. */
   unchecked = $derived(this.status?.unchecked.length ?? 0);
   /** What stops a run from starting; empty once it has started (the name is taken by then). */
@@ -274,6 +287,7 @@ export class BuildPage {
     }
     // The list is a way back in, not needed to start a run: a failure leaves it empty.
     this.runs = (await this.io.listBuilds?.().catch((): BuildListing[] => [])) ?? [];
+    this.agent = (await this.io.agent?.().catch(() => null)) ?? null;
   }
 
   /**
@@ -429,6 +443,74 @@ export class BuildPage {
       delete this.pasteError[call];
       await this.#check(call);
     });
+
+  // ---- answering with the creator's agent ----
+
+  /** Pick the agent ('' for none); a custom one keeps the command typed before. */
+  async chooseAgent(id: AgentId | ''): Promise<void> {
+    const next: AgentChoice | null = !id ? null : id === 'custom' ? { id, command: this.agent?.command ?? '' } : { id };
+    await this.#saveAgent(next);
+  }
+
+  /** The command that starts a custom agent. */
+  async setAgentCommand(command: string): Promise<void> {
+    if (this.agent?.id !== 'custom' || command === this.agent.command) return;
+    await this.#saveAgent({ id: 'custom', command });
+  }
+
+  async #saveAgent(agent: AgentChoice | null): Promise<void> {
+    try {
+      await this.io.setAgent?.(agent);
+      this.agent = agent;
+    } catch (e) {
+      this.banner = { tone: 'error', text: `The agent wasn't saved: ${errorText(e)}` };
+    }
+  }
+
+  /**
+   * Ask the agent for every waiting request, a few at a time, keeping and
+   * checking each answer as it comes; the next stage's requests follow, so
+   * one press can carry a run from sorting to Foundry.
+   */
+  answerWithAgent = (): Promise<void> =>
+    this.#run('agent', async () => {
+      const ask = this.io.askAgent;
+      const agent = this.agent;
+      if (!ask || !agent) return;
+      this.#stop = false;
+      const name = agentLabel(agent);
+      const out = await answerWaiting({
+        waiting: () => this.waiting.map((w) => w.call.id),
+        prompt: (call) => this.#prompt(call),
+        ask,
+        keep: async (call, text) => {
+          await savePastedIntakeReply(this.file, call, text);
+          delete this.pasteError[call];
+          await this.#check(call);
+        },
+        stopped: () => this.#stop,
+      }).finally(() => {
+        this.stopping = false;
+      });
+      for (const [call, why] of Object.entries(out.notKept)) this.pasteError[call] = `${name}'s answer wasn't kept: ${why}`;
+      const missed = Object.keys(out.notKept).length;
+      const n = out.answered.length;
+      this.banner = {
+        tone: out.stoppedBy ? 'error' : missed ? 'warn' : 'ok',
+        text: [
+          `${name} answered ${n} ${plural(n, 'request')}.`,
+          ...(missed ? [`${missed} ${plural(missed, 'answer')} not kept; each request says why.`] : []),
+          ...(out.stoppedBy ? [`It stopped: ${out.stoppedBy}`] : this.#stop ? ['Stopped.'] : []),
+        ].join(' '),
+      };
+    });
+
+  /** Start no more requests; the ones under way finish. */
+  stopAgent(): void {
+    if (this.busy !== 'agent') return;
+    this.#stop = true;
+    this.stopping = true;
+  }
 
   // ---- copying a request out ----
 
