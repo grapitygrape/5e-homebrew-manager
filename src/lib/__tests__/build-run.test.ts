@@ -490,6 +490,30 @@ describe('build run, through fake files', () => {
     expect(JSON.stringify(brew.bookData)).toContain('The mire swallows boots');
   });
 
+  it("a paste with no page spans takes its sections' pages from the PDF's text", async () => {
+    const { disk, io } = fakeIo();
+    const markdown = [
+      '# Feats', '', 'Talents a hero can learn over a long career.', '',
+      '## Iron Will', '', 'Your mind has been tempered by long years of hardship.', '',
+      '## Quick Step', '', 'You move faster than anyone expects in a crowded room.',
+    ].join('\n');
+    const pdfText = [
+      'Feats\nTalents a hero can learn over a long career.',
+      'Iron Will\nYour mind has been tempered by long years of hardship.',
+      'Quick Step\nYou move faster than anyone expects in a crowded room.',
+    ].join('\f');
+    await startBuild({ markdown, source: SOURCE, pdf: { pdfText, name: 'Feats.pdf', hash: 'h' } }, io);
+
+    const sort = disk.prompts[kinds(disk, 'build-sort')[0].id];
+    expect(sort).toContain('| level 2, page 2 | Iron Will');
+    expect(sort).toContain('| level 2, page 3 | Quick Step');
+    answer(disk, { typeOf: (h) => (h === 'Feats' ? 'book' : 'feat') });
+    await checkBuildReplies(SOURCE.file, io);
+    // The request carries the PDF's own pages of its sections.
+    const ask = disk.prompts[kinds(disk, 'build-convert').find((c) => disk.prompts[c.id].includes('Quick Step'))!.id];
+    expect(ask).toContain('--- page 3 ---');
+  });
+
   it('a creature section names the spell the converter read in it', async () => {
     const { disk, io } = fakeIo();
     // A summon spell and its creature, sorted as one creature section; the stat block has no Armor Class line.

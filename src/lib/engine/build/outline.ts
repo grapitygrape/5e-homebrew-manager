@@ -53,14 +53,16 @@ const sectionId = (n: number): string => `s${String(n).padStart(3, '0')}`;
  * titled `name` (the source's name); text with no headings is one section.
  * Takes the RAW paste: `found` holds line numbers in `outlineText(raw)` of
  * the same paste (not the raw lines) of detected statblocks and spells; a section holding one is marked, a creature winning over a spell.
+ * `pdfText` (pages split by form feeds) places the lines on pages when the paste has no page spans.
  */
 export function outlineOf(
   markdown: string,
   found?: { creatureLines: number[]; spellLines: number[] },
   name = 'Untitled',
+  pdfText?: string,
 ): OutlineSection[] {
   const lines = outlineText(markdown).split('\n');
-  const pages = linePages(lines);
+  const pages = linePages(lines, undefined, pdfText?.split('\f'));
 
   const heads: { line: number; level: number; heading: string; real: boolean }[] = [];
   let fenced = false;

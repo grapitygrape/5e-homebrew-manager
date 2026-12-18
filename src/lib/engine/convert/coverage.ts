@@ -277,7 +277,7 @@ export function bookCoverage(
 ): BookCoverage {
   const shift = (p: number) => Math.max(1, p + (book.pageOffset ?? 0));
   const L = book.markdown.replace(/\r\n/g, '\n').split('\n');
-  const { pages, source } = linePages(L, book.meta);
+  const { pages, source } = linePages(L, book.meta, book.pdfText?.split('\f'));
   let end = L.length;
   if (book.bookEnd)
     try {

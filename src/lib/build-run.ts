@@ -251,8 +251,8 @@ function pdfPagesOf(pdf: PdfFacts | undefined): Record<number, string> | undefin
 }
 
 /** The outline of the kept markdown, with the stat blocks the run found at the start marked. */
-function outlineFor(markdown: string, build: BuildState): OutlineSection[] {
-  const outline = outlineOf(markdown, undefined, build.source.full);
+function outlineFor(src: { markdown: string; pdf?: { pdfText?: string } }, build: BuildState): OutlineSection[] {
+  const outline = outlineOf(src.markdown, undefined, build.source.full, src.pdf?.pdfText);
   const found = new Set(build.found);
   for (const s of outline) if (found.has(s.id)) s.found = 'creature';
   return outline;
@@ -265,8 +265,7 @@ function outlineFor(markdown: string, build: BuildState): OutlineSection[] {
 export async function buildHeadings(file: string, io: BuildIo = apiBuildIo): Promise<Record<string, string>> {
   const build = (await io.state(file)).build;
   if (!build) return {};
-  const { markdown } = await io.loadSource(file);
-  return Object.fromEntries(outlineFor(markdown, build).map((s) => [s.id, s.heading]));
+  return Object.fromEntries(outlineFor(await io.loadSource(file), build).map((s) => [s.id, s.heading]));
 }
 
 /** Section id to its text, lines of `outlineText(markdown)`. */
@@ -433,7 +432,7 @@ export async function startBuild(
   }
   notes.push(...converted.report.needs, ...converted.warnings);
   const creatureLines = statblockNameLines(outlineText(markdown).split('\n'), refs, source);
-  const outline = outlineOf(markdown, { creatureLines, spellLines: [] }, source.full);
+  const outline = outlineOf(markdown, { creatureLines, spellLines: [] }, source.full, pdf?.pdfText);
 
   // The brew doesn't exist (checked above), so anything in its folder is an
   // older brew's: its overlay would be applied to this one.
@@ -751,7 +750,7 @@ export async function checkBuildReplies(
   if (!todo.length) return out;
 
   const src = await io.loadSource(file);
-  const outline = outlineFor(src.markdown, build);
+  const outline = outlineFor(src, build);
   const byId = new Map(outline.map((s) => [s.id, s]));
   const texts = sectionTexts(outline, outlineText(src.markdown).split('\n'));
   const callTokens = callTokensOf(files);
@@ -1056,7 +1055,7 @@ async function land(file: string, io: BuildIo, start: BuildState): Promise<strin
   let build = start;
   const src = await io.loadSource(file);
   const results = await io.buildResults(file, Object.keys(build.calls));
-  const outline = outlineFor(src.markdown, build);
+  const outline = outlineFor(src, build);
   const texts = sectionTexts(outline, outlineText(src.markdown).split('\n'));
   // The time is kept before the file is written, so a re-run after a stop writes the same text.
   if (!build.landingAt) {
@@ -1148,7 +1147,7 @@ export async function advanceBuild(
       }
       if (next === 'convert') {
         const src = await io.loadSource(file);
-        did.push(await enterConvert(file, io, files.state, outlineFor(src.markdown, build), callTokensOf(files)));
+        did.push(await enterConvert(file, io, files.state, outlineFor(src, build), callTokensOf(files)));
         continue;
       }
       if (next === 'foundry') {

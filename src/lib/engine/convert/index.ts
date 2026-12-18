@@ -269,7 +269,7 @@ export function convertBook(input: ConvertInput): ConvertResult {
   const fixedText = text;
   if (input.pdfText) text = recoverTruncatedCells(text, input.pdfText, log);
   let L = text.split('\n');
-  let { pages } = linePages(L, input.meta);
+  let { pages } = linePages(L, input.meta, input.pdfText?.split('\f'));
   let outline: OutlineAnchor[] = [];
   const chapterNotes: string[] = [];
   let bookmarks = input.bookmarks?.length ? input.bookmarks : undefined;
