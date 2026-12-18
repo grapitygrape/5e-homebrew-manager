@@ -8,6 +8,8 @@
 //! (`"agent": {"id": "claude-acp"}`, or `{"id": "custom", "command": "…"}`),
 //! never one named by the caller: a request from the web build must not be
 //! able to start a program, so `rpc.rs` refuses this outside the desktop app.
+//! Saved as `{"id": "api", …}`, the request goes to an API instead
+//! (model_api.rs), the backup for a creator with no agent.
 //!
 //! The agent gets no file system or terminal from us and every permission it
 //! asks for is refused: a request holds all it needs, and the answer is the
@@ -55,13 +57,14 @@ fn intake_dir() -> PathBuf {
   resolve_paths().data_dir.join("content").join("intake")
 }
 
-/// The agent the creator picked, from `content/intake/settings.json`.
-pub fn saved_agent() -> Result<AgentSetting, String> {
+/// The agent the creator picked, from `content/intake/settings.json`, and the setting as saved.
+pub fn saved_agent() -> Result<(AgentSetting, Value), String> {
   let none = || "Pick the agent to answer with first.".to_string();
   let text = std::fs::read_to_string(intake_dir().join("settings.json")).map_err(|_| none())?;
   let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| none())?;
-  let agent: AgentSetting = serde_json::from_value(v.get("agent").cloned().ok_or_else(none)?).map_err(|_| none())?;
-  Ok(agent)
+  let saved = v.get("agent").cloned().ok_or_else(none)?;
+  let agent: AgentSetting = serde_json::from_value(saved.clone()).map_err(|_| none())?;
+  Ok((agent, saved))
 }
 
 /// A command line run by the system's shell (a custom agent is whatever the creator typed).
@@ -98,12 +101,15 @@ fn command_for(agent: &AgentSetting) -> Result<(Command, String), String> {
   Ok((shell(&line), name.to_string()))
 }
 
-/// Answer `prompt` with the saved agent.
+/// Answer `prompt` with the saved agent, or the saved API.
 pub async fn answer(prompt: String) -> Result<AgentAnswer, String> {
-  let agent = saved_agent()?;
+  let (agent, saved) = saved_agent()?;
   // An empty folder of its own: the agent has nothing to look at but the request.
   let cwd = intake_dir().join("agent-work");
   std::fs::create_dir_all(&cwd).map_err(|e| format!("Couldn't make {}: {e}", cwd.display()))?;
+  if agent.id == "api" {
+    return crate::model_api::answer(crate::model_api::ApiSetting::from_saved(&saved)?, cwd, prompt).await;
+  }
   tokio::task::spawn_blocking(move || run(&agent, cwd, &prompt))
     .await
     .map_err(|e| e.to_string())?

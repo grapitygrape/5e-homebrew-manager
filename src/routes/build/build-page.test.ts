@@ -699,4 +699,35 @@ describe('answering with the agent', () => {
     expect(page.banner).toEqual({ tone: 'warn', text: expect.stringMatching(/^Claude answered 1 request\. 1 answer not kept/) });
     expect(page.busy).toBe('');
   });
+
+  it('an API asks only as many at once as the creator set, and needs its URL and model first', async () => {
+    api.getIntakeCallPrompt.mockImplementation(async (_file: string, call: string) => `Sort these (${call}).`);
+    api.savePastedIntakeReply.mockResolvedValue(undefined);
+    run.checkBuild.mockResolvedValue({ checked: 1, failed: 0, stage: 'sort', did: [] });
+    let asking = 0;
+    let most = 0;
+    const askAgent = vi.fn(async () => {
+      most = Math.max(most, ++asking);
+      await new Promise((r) => setTimeout(r, 0));
+      asking--;
+      return { text: '```json\n{}\n```', stopReason: 'end_turn' };
+    });
+    const io = {
+      ...fakeIo({ stage: 'sort', calls: ['sort-1', 'sort-2', 'sort-3'].map((id) => sent(id, 'build-sort', SECTIONS)) }),
+      agent: async () => ({ id: 'api' as const, baseUrl: 'http://localhost:1234/v1' }),
+      setAgent: vi.fn(async () => undefined),
+      askAgent,
+    };
+    const page = new BuildPage(io as BuildIo);
+    await page.open(SOURCE.file);
+    expect(page.canAnswer).toBe(false);
+    expect(html(page, true)).toContain('model to ask');
+    await page.setAgentField('model', ' local-model ');
+    expect(io.setAgent).toHaveBeenLastCalledWith({ id: 'api', baseUrl: 'http://localhost:1234/v1', model: 'local-model' });
+    expect(page.canAnswer).toBe(true);
+    await page.answerWithAgent();
+    expect(askAgent).toHaveBeenCalledTimes(3);
+    expect(most).toBe(1);
+    expect(page.banner?.text).toMatch(/^local-model answered 3 requests\./);
+  });
 });

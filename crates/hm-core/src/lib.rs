@@ -14,6 +14,7 @@ pub mod intake_overlay;
 pub mod item_prices;
 pub mod list_sync;
 pub mod migrations;
+pub mod model_api;
 pub mod modules;
 pub mod new_sources;
 pub mod patch_ops;

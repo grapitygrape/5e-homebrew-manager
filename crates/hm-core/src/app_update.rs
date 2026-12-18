@@ -149,7 +149,7 @@ fn app_dir() -> Result<PathBuf, String> {
   exe.parent().map(Path::to_path_buf).ok_or_else(|| "The app's exe has no folder.".into())
 }
 
-fn system_tool(name: &str) -> PathBuf {
+pub(crate) fn system_tool(name: &str) -> PathBuf {
   // System32's, not Git's: Git's tar can't read a zip.
   match std::env::var_os("SystemRoot") {
     Some(root) if cfg!(windows) => PathBuf::from(root).join("System32").join(name),
@@ -179,7 +179,7 @@ fn curl(args: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
 }
 
 /// The body and HTTP status, split off the end `-w` writes it to.
-fn split_status(out: &[u8]) -> (&[u8], u16) {
+pub(crate) fn split_status(out: &[u8]) -> (&[u8], u16) {
   let cut = out.iter().rposition(|&b| b == b'\n').unwrap_or(0);
   let code = String::from_utf8_lossy(&out[cut..]).trim().parse().unwrap_or(0);
   (&out[..cut], code)

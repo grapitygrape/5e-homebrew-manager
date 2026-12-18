@@ -28,7 +28,7 @@
   import { plural } from '#lib/util.ts';
   import { STAGE_LABEL, type BuildPage, type BuildBusy } from '#lib/state/build-page.svelte.ts';
   import type { BuildListing } from '#lib/engine/build/index.ts';
-  import { AGENTS, agentLabel, type AgentId } from '#lib/agent-answer.ts';
+  import { AGENTS, MAX_AT_ONCE, agentLabel, agentMissing, type AgentId } from '#lib/agent-answer.ts';
 
   let {
     page,
@@ -363,8 +363,37 @@
               placeholder="my-agent --acp"
               disabled={!!page.busy}
               value={page.agent.command ?? ''}
-              onchange={(e) => page.setAgentCommand(e.currentTarget.value)}
+              onchange={(e) => page.setAgentField('command', e.currentTarget.value)}
             />
+          {:else if page.agent?.id === 'api'}
+            <TextInput
+              class="build-agent-url"
+              aria-label="The API's base URL"
+              placeholder="https://api.openai.com/v1"
+              disabled={!!page.busy}
+              value={page.agent.baseUrl ?? ''}
+              onchange={(e) => page.setAgentField('baseUrl', e.currentTarget.value)}
+            />
+            <TextInput
+              class="build-agent-model"
+              aria-label="The model to ask"
+              placeholder="Model"
+              disabled={!!page.busy}
+              value={page.agent.model ?? ''}
+              onchange={(e) => page.setAgentField('model', e.currentTarget.value)}
+            />
+            <label class="build-agent-pick">
+              At once
+              <TextInput
+                class="build-agent-at-once"
+                type="number"
+                min="1"
+                max={String(MAX_AT_ONCE)}
+                disabled={!!page.busy}
+                value={String(page.agent.concurrency ?? 1)}
+                onchange={(e) => page.setAgentField('concurrency', e.currentTarget.value)}
+              />
+            </label>
           {/if}
           {#if page.busy === 'agent'}
             <Button data-action="stop-agent" disabled={page.stopping} onclick={() => page.stopAgent()}
@@ -376,9 +405,16 @@
             >
           {/if}
         </div>
+        {#if page.agent && agentMissing(page.agent)}<StatusText as="p" variant="warning">{agentMissing(page.agent)}</StatusText>{/if}
         <p class="build-muted">
-          Your coding agent answers on your own sign-in and plan, a few requests at a time, and the run carries on as
-          each answer is checked. It sees only the request: it gets no files and may not run anything.
+          {#if page.agent?.id === 'api'}
+            The backup to an agent: any provider with an OpenAI-compatible API, or a model server on this computer. The
+            key comes from <code>HBM_API_KEY</code> (or the provider's own, such as <code>OPENAI_API_KEY</code>) in your
+            environment or the data folder's <code>.env</code>; the app never saves it.
+          {:else}
+            Your coding agent answers on your own sign-in and plan, a few requests at a time, and the run carries on as
+            each answer is checked. It sees only the request: it gets no files and may not run anything.
+          {/if}
         </p>
       {/if}
 
@@ -634,8 +670,16 @@
     font-size: var(--text-sm);
   }
 
-  .build-agent :global(.build-agent-command) {
+  .build-agent :global(:where(.build-agent-command, .build-agent-url)) {
     inline-size: 16rem;
+  }
+
+  .build-agent :global(.build-agent-model) {
+    inline-size: 12rem;
+  }
+
+  .build-agent :global(.build-agent-at-once) {
+    inline-size: 4rem;
   }
 
   /* ── Build - Stage Strip ───────────────────────────────────────────────── */

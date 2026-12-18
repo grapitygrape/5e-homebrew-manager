@@ -48,7 +48,7 @@ import {
   type IntakeFiles,
 } from '#lib/engine/intake/index.ts';
 import { readPdfFacts, type PdfRead } from '#lib/build-pdf.ts';
-import { agentLabel, answerWaiting, type AgentChoice, type AgentId } from '#lib/agent-answer.ts';
+import { agentLabel, agentMissing, answerWaiting, atOnceFor, readAgentChoice, type AgentChoice, type AgentId } from '#lib/agent-answer.ts';
 import { copyText } from '#lib/clipboard.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import { errorText, plural, type Obj } from '#lib/util.ts';
@@ -187,13 +187,8 @@ export class BuildPage {
       return call ? [{ call, names: w.records, build: isBuild.has(w.call) }] : [];
     });
   });
-  /** The agent can be asked: one is picked (a custom one has its command), and requests wait. */
-  canAnswer = $derived(
-    !this.busy &&
-      !!this.agent &&
-      (this.agent.id !== 'custom' || !!this.agent.command?.trim()) &&
-      this.waiting.length > 0,
-  );
+  /** The agent can be asked: one is picked with what it needs, and requests wait. */
+  canAnswer = $derived(!this.busy && !!this.agent && !agentMissing(this.agent) && this.waiting.length > 0);
   /** Replies kept and not checked yet. */
   unchecked = $derived(this.status?.unchecked.length ?? 0);
   /** What stops a run from starting; empty once it has started (the name is taken by then). */
@@ -446,16 +441,17 @@ export class BuildPage {
 
   // ---- answering with the creator's agent ----
 
-  /** Pick the agent ('' for none); a custom one keeps the command typed before. */
+  /** Pick the agent ('' for none); what was typed for the others is kept. */
   async chooseAgent(id: AgentId | ''): Promise<void> {
-    const next: AgentChoice | null = !id ? null : id === 'custom' ? { id, command: this.agent?.command ?? '' } : { id };
-    await this.#saveAgent(next);
+    await this.#saveAgent(id ? { ...this.agent, id } : null);
   }
 
-  /** The command that starts a custom agent. */
-  async setAgentCommand(command: string): Promise<void> {
-    if (this.agent?.id !== 'custom' || command === this.agent.command) return;
-    await this.#saveAgent({ id: 'custom', command });
+  /** A custom agent's command, or the API's base URL, model or how many at once. */
+  async setAgentField(field: 'command' | 'baseUrl' | 'model' | 'concurrency', value: string): Promise<void> {
+    if (!this.agent) return;
+    const next = readAgentChoice({ ...this.agent, [field]: field === 'concurrency' ? Number(value) : value.trim() });
+    if (!next || JSON.stringify(next) === JSON.stringify(this.agent)) return;
+    await this.#saveAgent(next);
   }
 
   async #saveAgent(agent: AgentChoice | null): Promise<void> {
@@ -489,6 +485,7 @@ export class BuildPage {
           await this.#check(call);
         },
         stopped: () => this.#stop,
+        atOnce: atOnceFor(agent),
       }).finally(() => {
         this.stopping = false;
       });

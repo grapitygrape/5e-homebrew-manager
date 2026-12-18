@@ -6,17 +6,29 @@
  * (crates/hm-core/src/acp_agent.rs); this side holds the agents to pick
  * from (the same ids), the note that goes before each request, and the loop
  * that asks for every waiting request, a few at a time, keeping each answer
- * as the request's reply.
+ * as the request's reply. The backup for a creator with no agent is an
+ * OpenAI-compatible API they enter, any provider (crates/hm-core/src/
+ * model_api.rs); its key stays in their environment.
  */
 import { errorText } from './util.ts';
 
-export type AgentId = 'claude-acp' | 'gemini' | 'codex-acp' | 'custom';
+export type AgentId = 'claude-acp' | 'gemini' | 'codex-acp' | 'custom' | 'api';
 
-/** The agent saved in the intake settings: one from the ACP registry, or a typed command. */
+/**
+ * The agent saved in the intake settings: one from the ACP registry, a typed
+ * command, or an API. What was typed for the others is kept, so switching
+ * back finds it.
+ */
 export interface AgentChoice {
   id: AgentId;
   /** For `custom`: the command line that starts an ACP agent. */
   command?: string;
+  /** For `api`: the OpenAI-compatible base URL, e.g. `https://api.openai.com/v1`. */
+  baseUrl?: string;
+  /** For `api`: the model to ask, as the provider names it. */
+  model?: string;
+  /** For `api`: requests sent at once (a local server may take only one). */
+  concurrency?: number;
 }
 
 /** What the agent wrote back, and ACP's stop reason (`end_turn` when it finished). */
@@ -30,22 +42,40 @@ export const AGENTS: readonly { id: AgentId; label: string }[] = [
   { id: 'gemini', label: 'Gemini CLI' },
   { id: 'codex-acp', label: 'Codex' },
   { id: 'custom', label: 'Another agent' },
+  { id: 'api', label: 'An API (backup)' },
 ];
 
 export const agentLabel = (a: AgentChoice): string =>
-  a.id === 'custom' ? a.command?.trim() || 'your agent' : (AGENTS.find((x) => x.id === a.id)?.label ?? a.id);
+  a.id === 'custom'
+    ? a.command?.trim() || 'your agent'
+    : a.id === 'api'
+      ? a.model?.trim() || 'the API'
+      : (AGENTS.find((x) => x.id === a.id)?.label ?? a.id);
+
+/** What the choice still needs before it can answer; empty when ready. */
+export function agentMissing(a: AgentChoice): string {
+  if (a.id === 'custom' && !a.command?.trim()) return 'Enter the command that starts your agent.';
+  if (a.id === 'api' && (!a.baseUrl?.trim() || !a.model?.trim())) return "Enter the API's base URL and the model to ask.";
+  return '';
+}
+
+export const MAX_AT_ONCE = 8;
 
 /** A saved choice as read from the settings file; anything else is no choice. */
 export function readAgentChoice(raw: unknown): AgentChoice | null {
   if (!raw || typeof raw !== 'object') return null;
-  const { id, command } = raw as { id?: unknown; command?: unknown };
-  if (!AGENTS.some((a) => a.id === id)) return null;
-  if (id === 'custom') return { id, command: typeof command === 'string' ? command : '' };
-  return { id: id as AgentId };
+  const r = raw as Record<string, unknown>;
+  if (!AGENTS.some((a) => a.id === r.id)) return null;
+  const out: AgentChoice = { id: r.id as AgentId };
+  for (const k of ['command', 'baseUrl', 'model'] as const) if (typeof r[k] === 'string') out[k] = r[k];
+  const n = r.concurrency;
+  if (typeof n === 'number' && Number.isInteger(n) && n >= 1) out.concurrency = Math.min(n, MAX_AT_ONCE);
+  return out;
 }
 
-/** Requests asked at once: each is an agent process of its own. */
+/** Requests asked at once: each agent request is a process of its own; an API takes what the creator set. */
 export const AGENT_AT_ONCE = 3;
+export const atOnceFor = (a: AgentChoice): number => (a.id === 'api' ? (a.concurrency ?? 1) : AGENT_AT_ONCE);
 
 /** The agent works in an empty folder with every permission refused; the request holds all it needs. */
 const PREFACE = [

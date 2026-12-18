@@ -71,9 +71,14 @@ describe('answerWaiting', () => {
 });
 
 describe('readAgentChoice', () => {
-  it('takes a known agent or a custom command, and nothing else', () => {
-    expect(readAgentChoice({ id: 'gemini', command: 'ignored' })).toEqual({ id: 'gemini' });
-    expect(readAgentChoice({ id: 'custom', command: 'my-agent --acp' })).toEqual({ id: 'custom', command: 'my-agent --acp' });
+  it('takes a known agent with what was typed for the others, and nothing else', () => {
+    expect(readAgentChoice({ id: 'gemini', model: 'm', key: 'sk-never-saved' })).toEqual({ id: 'gemini', model: 'm' });
+    expect(readAgentChoice({ id: 'api', baseUrl: 'http://localhost:1234/v1', model: 'local', concurrency: 40 })).toEqual({
+      id: 'api',
+      baseUrl: 'http://localhost:1234/v1',
+      model: 'local',
+      concurrency: 8,
+    });
     expect(readAgentChoice({ id: 'rm -rf' })).toBeNull();
     expect(readAgentChoice('claude-acp')).toBeNull();
   });
