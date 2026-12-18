@@ -223,6 +223,15 @@ describe('checkSortReply', () => {
     expect(r.types).toEqual({ s000: 'book', s002: 'item' });
   });
 
+  it('reads where a class or subclass starts, ignoring ids that are neither', () => {
+    const r = checkSortReply(
+      fence({ sections: { s000: 'book', s001: 'subclass', s002: 'subclass' }, starts: ['s001', 's000', 's009', 's001'] }),
+      sections,
+    );
+    expect(r.starts).toEqual(['s001']);
+    expect(checkSortReply(fence({ sections: { s000: 'book', s001: 'class', s002: 'class' } }), sections).starts).toEqual([]);
+  });
+
   it('says so when the reply is not the expected JSON', () => {
     expect(checkSortReply('no idea', sections).errors).toHaveLength(1);
     expect(checkSortReply(fence({ records: [] }), sections).errors[0]).toContain('"sections"');

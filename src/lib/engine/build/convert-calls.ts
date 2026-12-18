@@ -61,6 +61,8 @@ export interface ConvertInput {
   redo?: Record<string, string>;
   /** Section id to a line for the model about it (what is converted already). */
   notes?: Record<string, string>;
+  /** Class and subclass sections where one begins (the sort's `starts`). */
+  starts?: readonly string[];
   now?: string;
   dnd5e?: string;
 }
@@ -142,7 +144,9 @@ export const convertPromptTokens = (
  * The convert requests. A call holds sections of one type, in document
  * order, while the whole prompt (guides, their text, their redo notes and
  * the PDF pages they span) stays within `callTokens`. A section that doesn't
- * fit is a call of its own, over the size if need be: none is dropped.
+ * fit is a call of its own, over the size if need be: none is dropped. A
+ * class or subclass (from one of `starts` to the next) goes whole into a
+ * call; only one too big for a call by itself is cut between its sections.
  */
 export function convertCalls(input: ConvertInput): ConvertCall[] {
   const { sections, types, markdown, pdfPages, source, guides, callTokens } = input;
@@ -177,14 +181,36 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
           .sort((x, y) => x - y)
           .map((n) => pageBlock(n + (input.pageOffset ?? 0), pdfPages![n])),
       );
+    const fits = (group: typeof parts): boolean => estimateTokens(promptFor(group)) <= callTokens;
+    // A class or subclass and its features are one unit; without the sort's starts each section is.
+    const starts = new Set(input.starts ?? []);
+    const byRecord = (type === 'class' || type === 'subclass') && parts.some((p) => starts.has(p.s.id));
+    const units: (typeof parts)[] = [];
+    for (const p of parts) {
+      if (!units.length || !byRecord || starts.has(p.s.id)) units.push([p]);
+      else units[units.length - 1].push(p);
+    }
     const groups: (typeof parts)[] = [];
     let cur: typeof parts = [];
-    for (const p of parts) {
-      if (cur.length && estimateTokens(promptFor([...cur, p])) > callTokens) {
+    for (const unit of units) {
+      if (cur.length && !fits([...cur, ...unit])) {
         groups.push(cur);
         cur = [];
       }
-      cur.push(p);
+      if (cur.length || fits(unit)) {
+        cur.push(...unit);
+        continue;
+      }
+      // Too big for a call by itself: cut between its sections, and the next unit starts a call of its own.
+      for (const p of unit) {
+        if (cur.length && !fits([...cur, p])) {
+          groups.push(cur);
+          cur = [];
+        }
+        cur.push(p);
+      }
+      groups.push(cur);
+      cur = [];
     }
     if (cur.length) groups.push(cur);
 

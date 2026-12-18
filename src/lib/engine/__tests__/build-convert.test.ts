@@ -77,6 +77,21 @@ describe('convertCalls', () => {
     expect(spells.every((c) => c.meta.tokens <= callTokens)).toBe(true);
   });
 
+  it("splits subclasses between records, not inside one; one too big alone is cut by section", () => {
+    const { sections, markdown } = book(7);
+    const types: Record<string, SectionType> = Object.fromEntries(sections.map((s) => [s.id, 'subclass']));
+    const guides = { 'subclass-conversion.md': 'Subclass guide.' };
+    const sized = (n: number): number =>
+      convertCalls({ sections: sections.slice(0, n), types, markdown, source, guides, callTokens: 100000 })[0].meta.tokens;
+    // Room for four sections: two subclasses of three each go one to a call, not four and two.
+    const callTokens = sized(4) + 5;
+    const calls = convertCalls({ sections: sections.slice(0, 6), types, markdown, source, guides, callTokens, starts: ['s000', 's003'] });
+    expect(calls.map((c) => c.sections)).toEqual([['s000', 's001', 's002'], ['s003', 's004', 's005']]);
+    // A subclass of five sections can't fit: cut by section, and the next one starts its own call.
+    const big = convertCalls({ sections, types, markdown, source, guides, callTokens, starts: ['s000', 's005'] });
+    expect(big.map((c) => c.sections)).toEqual([['s000', 's001', 's002', 's003'], ['s004'], ['s005', 's006']]);
+  });
+
   it('a guide that fills the call still gets one section per call', () => {
     const { sections, markdown } = book(3);
     const types: Record<string, SectionType> = { s000: 'spell', s001: 'spell', s002: 'spell' };

@@ -490,6 +490,24 @@ describe('build run, through fake files', () => {
     expect(JSON.stringify(brew.bookData)).toContain('The mire swallows boots');
   });
 
+  it('keeps where the sort says each subclass starts, for splitting its requests', async () => {
+    const { disk, io } = fakeIo();
+    const markdown = [
+      '# Subclasses', '', 'Paths for the warden.', '',
+      '## Path of Thorns', '', 'Wardens who grow armor of bark.', '', '### Barkskin', '', 'At 3rd level your skin hardens.', '',
+      '## Path of Ash', '', 'Wardens who walk through fire.', '', '### Cinder Step', '', 'At 3rd level you step through flame.',
+    ].join('\n');
+    await startBuild({ markdown, source: SOURCE }, io);
+    const [sort] = kinds(disk, 'build-sort');
+    const ids = [...disk.prompts[sort.id].matchAll(/^(s\d{3}) \|/gm)].map((m) => m[1]);
+    disk.replies[sort.id] = fence({
+      sections: Object.fromEntries(ids.map((id, i) => [id, i ? 'subclass' : 'book'])),
+      starts: [ids[1], ids[3]],
+    });
+    await checkBuildReplies(SOURCE.file, io);
+    expect(disk.state.build?.starts).toEqual([ids[1], ids[3]]);
+  });
+
   it("a paste with no page spans takes its sections' pages from the PDF's text", async () => {
     const { disk, io } = fakeIo();
     const markdown = [

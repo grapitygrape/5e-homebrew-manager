@@ -65,6 +65,8 @@ export interface BuildState {
   pdf?: { name: string; hash: string };
   /** Section id to its sorted type. */
   types: Record<string, SectionType>;
+  /** The class and subclass sections where one begins, as the sort said: requests split there, not inside one. */
+  starts?: string[];
   /** Sections holding a stat block the converter found when the run started. */
   found?: string[];
   /** What the converter says needs a person (its needs, then its warnings), from the start of the run. */

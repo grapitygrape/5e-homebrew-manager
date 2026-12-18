@@ -74,6 +74,8 @@ function promptOf(sections: OutlineSection[], source: BuildSource): string {
     ...SECTION_TYPES.map((t) => `- ${t}: ${TYPE_LINES[t]}`),
     '',
     'A heading that only groups the sections below it (a chapter title with a line of text) is "book".',
+    'A class or subclass usually runs over several sections (its features, its table): type them all "class" or "subclass",',
+    'and list in "starts" the id of each section where a new class or subclass begins (the one with its name).',
     '',
     'OUTLINE',
     ...sections.map(outlineLine),
@@ -81,7 +83,7 @@ function promptOf(sections: OutlineSection[], source: BuildSource): string {
     'Reply with this JSON only, in a ```json fence, with every section id above once and no other text:',
     '',
     '```json',
-    `{"sections": {${example}, ...}}`,
+    `{"sections": {${example}, ...}, "starts": []}`,
     '```',
     '',
   ].join('\n');
@@ -195,21 +197,23 @@ function parseSortReply(text: string): Obj | undefined {
 }
 
 /**
- * The reply `{"sections": {"s001": "spell", ...}}` against the sections the
- * call asked about. Types that pass are kept; every missing id, unknown id
- * and type outside `SectionType` is an error, so the request can be redone.
+ * The reply `{"sections": {"s001": "spell", ...}, "starts": ["s004"]}` against
+ * the sections the call asked about. Types that pass are kept; every missing
+ * id, unknown id and type outside `SectionType` is an error, so the request
+ * can be redone. `starts` (where a class or subclass begins) is optional: an
+ * id that isn't one of the request's class or subclass sections is ignored.
  */
 export function checkSortReply(
   text: string,
   sections: OutlineSection[],
-): { types: Record<string, SectionType>; errors: string[] } {
+): { types: Record<string, SectionType>; starts: string[]; errors: string[] } {
   const types: Record<string, SectionType> = {};
   const errors: string[] = [];
   const reply = parseSortReply(text);
-  if (!reply) return { types, errors: ['the reply is not a JSON object in a ```json fence'] };
+  if (!reply) return { types, starts: [], errors: ['the reply is not a JSON object in a ```json fence'] };
   const given = reply.sections;
   if (!isObj(given))
-    return { types, errors: ['the reply has no "sections" object (the shape is {"sections": {"s001": "spell"}})'] };
+    return { types, starts: [], errors: ['the reply has no "sections" object (the shape is {"sections": {"s001": "spell"}})'] };
 
   const asked = new Map(sections.map((s) => [s.id, s]));
   for (const [id, type] of Object.entries(given)) {
@@ -220,5 +224,8 @@ export function checkSortReply(
   }
   for (const s of sections)
     if (!(s.id in given)) errors.push(`${s.id} ("${s.heading}") has no type in the reply`);
-  return { types, errors };
+  const starts = (Array.isArray(reply.starts) ? reply.starts : []).filter(
+    (id): id is string => typeof id === 'string' && (types[id] === 'class' || types[id] === 'subclass'),
+  );
+  return { types, starts: [...new Set(starts)], errors };
 }

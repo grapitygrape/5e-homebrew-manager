@@ -695,6 +695,7 @@ async function enterConvert(
   const calls = convertCalls({
     sections: outline,
     types: todo,
+    starts: build.starts,
     markdown: lines,
     pdfPages: pdfPagesOf(src.pdf),
     pageOffset: src.converted?.pageOffset,
@@ -774,6 +775,7 @@ export async function checkBuildReplies(
     const now = nowIso();
     out.checked++;
     const types: Record<string, SectionType> = { ...build.types };
+    let starts: string[] | undefined = build.starts;
     const failed: BuildFailure[] = [];
     let again: { meta: IntakeCallMeta; prompt: string; sections: string[]; type?: SectionType }[] = [];
 
@@ -781,6 +783,10 @@ export async function checkBuildReplies(
       const sections = call.sections.map((id) => byId.get(id)).filter((s): s is OutlineSection => !!s);
       const got = checkSortReply(text, sections);
       Object.assign(types, got.types);
+      // This request's sections take the starts its reply gives; the others' stay.
+      const asked = new Set(call.sections);
+      const others: string[] = (starts ?? []).filter((id) => !asked.has(id));
+      if (others.length || got.starts.length) starts = [...others, ...got.starts];
       for (const s of sections)
         if (!(s.id in got.types)) {
           const own = got.errors.filter((e) => e.startsWith(`${s.id} `));
@@ -834,6 +840,7 @@ export async function checkBuildReplies(
         again = convertCalls({
           sections: outline,
           types: Object.fromEntries(left.map((id) => [id, type])),
+          starts: build.starts,
           markdown: outlineText(src.markdown).split('\n'),
           pdfPages: pdfPagesOf(src.pdf),
           pageOffset: src.converted?.pageOffset,
@@ -851,6 +858,7 @@ export async function checkBuildReplies(
     build = {
       ...build,
       types,
+      ...(starts ? { starts } : {}),
       failed: final ? [...build.failed, ...failed] : build.failed,
       calls: {
         ...build.calls,
