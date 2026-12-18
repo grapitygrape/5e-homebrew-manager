@@ -803,6 +803,12 @@ export class StatblockReader {
   /** "**Name.** text" → [name, text], or null when the line doesn't start an entry. */
   static entryStart(line: string): [string, string] | null {
     const s = line.trim();
+    // an export that lost the bold: "*Multiattack.* The ooze ...", "*Tentacle. Melee Weapon Attack:* your ..."
+    const it =
+      /^\*(?![*\s])([A-Z][^*.]{0,59}?)\.(?:\s+([^*]+?))?\*(?!\*)\s+(\S.*)$/.exec(
+        s,
+      );
+    if (it) return [it[1].trim(), it[2] ? `*${it[2]}* ${it[3]}` : it[3]];
     if (!(
       s.startsWith('**') ||
       s.startsWith('- **') ||
@@ -915,18 +921,19 @@ export class StatblockReader {
         this.warn.push(`AC at line ${i + 1} with no name line`);
         continue;
       }
-      // header end: the Challenge line (+PB on a following line)
+      // header end: the Challenge line (+PB on a following line); a summon's is "—"
+      const lim = Math.min(L.length, i + 45);
       let k = i;
       while (
-        k < Math.min(L.length, i + 45) &&
-        !/Challenge\**\s*\**\s*[\d½¼⅛]/.test(L[k]) &&
+        k < lim &&
+        !/Challenge\**\s*\**\s*(?:[\d½¼⅛]|[—–-]\s*(?:\*|$))/.test(L[k]) &&
         !/^\|\s*Challenge/.test(L[k]) &&
         !(newStyle && NEW_CR.test(L[k]))
       )
         k++;
-      if (k >= i + 45 && newStyle) {
+      if (k >= lim && newStyle) {
         // no CR printed: the header ends before the first section heading
-        const k2 = range(i, Math.min(L.length, i + 45)).find((x) =>
+        const k2 = range(i, lim).find((x) =>
           /^#+\s*\**(Traits|Actions|Bonus Actions|Reactions|Legendary Actions)\b/.test(
             L[x].trim(),
           ),
@@ -937,13 +944,13 @@ export class StatblockReader {
         }
       }
       if (
-        k >= i + 45 &&
+        k >= lim &&
         !newStyle &&
         L.slice(i, i + 14).filter((x) => /Hit Points|Speed/.test(x)).length >= 2
       ) {
         // the Challenge line (and often the ability table) lost from the markdown: the header ends before the
         // first entry or section; the converter reads the CR and the scores from the PDF
-        const k2 = range(i + 1, Math.min(L.length, i + 45)).find(
+        const k2 = range(i + 1, lim).find(
           (x) =>
             /^#+\s*\**(Actions|Reactions|Bonus Actions|Legendary Actions)\b/.test(
               L[x].trim(),
@@ -959,7 +966,7 @@ export class StatblockReader {
           k = k2 - 1;
         }
       }
-      if (k >= i + 45) {
+      if (k >= lim) {
         this.warn.push(`line ${i + 1}: no Challenge line`);
         continue;
       }

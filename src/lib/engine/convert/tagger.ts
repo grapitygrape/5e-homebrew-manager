@@ -330,8 +330,10 @@ export class Tagger {
       'Melee or Ranged Spell Attack': 'ms,rs',
     };
     t = t.replace(
-      /(?:\{@i\s*)?(Melee or Ranged Weapon Attack|Melee Weapon Attack|Ranged Weapon Attack|Melee or Ranged Spell Attack|Melee Spell Attack|Ranged Spell Attack):?\}?:?\s*\+?\s*(\d+)\s*to hit/g,
-      (_m, k: string, n: string) => `{@atk ${atk[k]}} {@hit ${n}} to hit`,
+      /(?:\{@i\s*)?(Melee or Ranged Weapon Attack|Melee Weapon Attack|Ranged Weapon Attack|Melee or Ranged Spell Attack|Melee Spell Attack|Ranged Spell Attack):?\}?:?\s*(?:\+?\s*(\d+)|(your spell attack modifier))\s*to hit/g,
+      // a summon's: "your spell attack modifier to hit", as the site writes it
+      (_m, k: string, n: string | undefined) =>
+        `{@atk ${atk[k]}} ${n ? `{@hit ${n}}` : '{@hitYourSpellAttack}'} to hit`,
     );
     if (t.includes('{@atk'))
       t = t.replace(/\{@i\s*Hit:?\s*\}:?\s*|\bHit:\s*/g, '{@h}');

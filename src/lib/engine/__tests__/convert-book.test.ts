@@ -705,4 +705,64 @@ describe('convertBook: creatures', () => {
       '{@atkr m} {@hit 4}',
     );
   });
+
+  it("reads a summon's stat block: no challenge rating, fields run together, entry names in italics", () => {
+    // As marker exports a summon spell's creature; it ends the text, so the reader has few lines left.
+    const md = [
+      '# Spirits',
+      '',
+      '## **Ooze Spirit**',
+      '',
+      '*Small ooze, unaligned*',
+      '',
+      '**Armor Class** 6 + the level of the spell (natural armor) **Hit Points** 5 + 10 for each spell level above 1st **Speed** 10 ft.',
+      '',
+      '**STR DEX CON INT WIS CHA** 12 (+1) 6 (−2) 12 (+1) 1 (−5) 1 (−5) 1 (−5)',
+      '',
+      '**Languages** understands the languages you speak **Challenge** — **Proficiency Bonus** equals your bonus',
+      '',
+      '##### **Actions**',
+      '',
+      "*Multiattack.* The ooze makes a number of attacks equal to half this spell's level (rounded down).",
+      '',
+      "*Pseudopod. Melee Weapon Attack:* your spell attack modifier to hit, reach 5 ft., one target. *Hit:* 1d4 + 3 + the spell's level acid damage.",
+    ].join('\n');
+    const [ooze] = convertBook({
+      markdown: md,
+      refs: REFS,
+      source: 'TestBook',
+      sections: {},
+    }).monster;
+    expect(ooze).toMatchObject({
+      name: 'Ooze Spirit',
+      ac: [{ ac: 6, condition: '+ the level of the spell (natural armor)' }],
+      hp: { special: '5 + 10 for each spell level above 1st' },
+      speed: { walk: 10 },
+    });
+    const actions = ooze.action as { name: string; entries: string[] }[];
+    expect(actions.map((a) => a.name)).toEqual(['Multiattack', 'Pseudopod']);
+    expect(actions[1].entries[0]).toMatch(
+      /^\{@atk mw\} \{@hitYourSpellAttack\} to hit, reach 5 ft\., one target\. \{@h\}/,
+    );
+  });
+
+  it('skips a stat block with no Challenge line near the end of the text', () => {
+    const md = [
+      '## Bog Wight',
+      '',
+      '*Medium undead, neutral evil*',
+      '',
+      '**Armor Class** 12',
+      '',
+      '**Hit Points** 22 (5d8)',
+    ].join('\n');
+    expect(
+      convertBook({
+        markdown: md,
+        refs: REFS,
+        source: 'TestBook',
+        sections: {},
+      }).monster,
+    ).toEqual([]);
+  });
 });

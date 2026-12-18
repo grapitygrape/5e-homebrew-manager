@@ -398,11 +398,11 @@ Accepted on 2026-12-17:
 | A | 2014 adventure | 99.1% / 97.6% | 128 | 0 | 1 | 286 | 80 |
 | B | 2024 bestiary | 97.5% / 95.8% | 471 | 0 | 1 | 569 | 468 |
 | C | short 2014 adventure | 98.7% / 97.9% | 19 | 0 | 1 | 35 | 8 |
-| D | short 2014 adventure | 98.5% / 97.3% | 28 | 0 | 1 | 58 | 51 |
+| D | short 2014 adventure | 98.5% / 97.3% | 28 | 0 | 1 | 58 | 50 |
 | E | 16-page supplement, mostly roll tables | 98.2% / 96.1% | 2 | 0 | 0 | 57 | 0 |
 | F | 2014 bestiary, translated | 97.1% / 95.1% | 195 | 6 | 3 | 200 | 167 |
 | G | a class chapter (30 pages) | 99.5% / 98.9% | 2 | 0 | 0 | 178 | 0 |
-| H | species, backgrounds, feats and spells (33 pages) | 98.3% / 98.2% | 103 | 0 | 2 | 164 | 52 |
+| H | species, backgrounds, feats and spells (33 pages) | 98.1% / 98.0% | 105 | 0 | 2 | 166 | 57 |
 
 F's schema issues are three creatures whose type line the book left
 untranslated or gives no size ("Great dragon"); the converter lists them as
@@ -410,6 +410,9 @@ a need. G's class and subclasses are model work in Build New Source (the
 converter makes no class records), so its records are the book and its
 text. A deliberate break, backgrounds no longer read, fails the run: A and H
 report their background records gone (10 → 0, 3 → 0) and a need more.
+H's kept share fell 0.2% when its second summon was read as a creature:
+a stat block's labels ("STR DEX CON") count as lost once it isn't book
+text.
 
 The bestiary's brew, exported to Foundry and compared with the publisher's
 own module of the book (`foundry:compare`, 2026-12-17): creatures 93.9% of
