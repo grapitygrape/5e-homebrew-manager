@@ -490,6 +490,27 @@ describe('build run, through fake files', () => {
     expect(JSON.stringify(brew.bookData)).toContain('The mire swallows boots');
   });
 
+  it('a creature section names the spell the converter read in it', async () => {
+    const { disk, io } = fakeIo();
+    // A summon spell and its creature, sorted as one creature section; the stat block has no Armor Class line.
+    const summon = SPELLS.replace('## Rules of the Deep', [
+      '## Summon Ember Spirit', '', '*3rd-level conjuration*', '', '**Casting Time:** 1 action', '', '**Range:** 90 feet', '',
+      '**Components:** V, S', '', '**Duration:** Concentration, up to 1 hour', '', 'You call forth an ember spirit.', '',
+      '**Ember Spirit**', '', '*Medium elemental, unaligned*', '', '**Hit Points** 30 + 10 for each spell level above 3rd', '',
+      '**Speed** 30 ft.', '', '## Rules of the Deep',
+    ].join('\n'));
+    await startBuild({ markdown: summon, source: SOURCE }, io);
+    answer(disk, {
+      typeOf: (h) => (h === 'Summon Ember Spirit' ? 'creature' : ['Ashen Veil', 'Spark', 'Frost Nail'].includes(h) ? 'spell' : 'book'),
+    });
+    await checkBuildReplies(SOURCE.file, io);
+
+    expect(disk.source?.converted?.spell.map((s) => s.name)).toContain('Summon Ember Spirit');
+    const [ask] = kinds(disk, 'build-convert');
+    expect(disk.state.build!.calls[ask.id]).toMatchObject({ type: 'creature' });
+    expect(disk.prompts[ask.id]).toContain('Converted already, leave out: Summon Ember Spirit');
+  });
+
   it('items and a background the converter reads make no request; a creature that fails the schema is asked, not landed', async () => {
     const { disk, io } = fakeIo();
     const book = [

@@ -598,8 +598,7 @@ async function enterConvert(
       .filter((h) => made.has(normName(h)));
     const tells = tellTaleLines(lines, s.start, s.end)[kind].length;
     if (inside.length && inside.length >= tells) handled.add(s.id);
-    else if (inside.length) note(s.id, `Converted already, leave out: ${inside.join(', ')}`);
-    else if (!tells) {
+    else if (!inside.length && !tells) {
       // No record line of its own ("Feature: Herblore" after its background): the converter reads a record up to
       // the next record line, so this is the end of the one above when that one is done.
       const prev = outline[outline.indexOf(s) - 1];
@@ -609,39 +608,41 @@ async function enterConvert(
 
   // Every section sorted as a creature: the converter reads stat blocks the outline's finder misses (a name at the end of prose).
   const creatureIds = new Set(Object.keys(types).filter((id) => types[id] === 'creature'));
-  const nameLines = creatureIds.size || converted.rejected?.length ? statblockNameLines(lines, (await converterData(io, source)).refs, source) : [];
-  if (creatureIds.size) {
-    // A creature section is done when a creature was made for each "Hit Points" line in it.
-    // Longest first: a name line is the creature's whose name it starts with ("**Putto** *Small celestial*").
-    const names = converted.monster
-      .map((m) => ({ key: normName(String(m.name)), name: String(m.name) }))
-      .filter((m) => m.key)
-      .sort((a, b) => b.key.length - a.key.length);
-    const madeAt = (line: string): string | undefined => {
-      const n = normName(line.replace(/<[^>]+>/g, ''));
-      return names.find((m) => n.startsWith(m.key))?.name;
-    };
-    /** A creature made from a name at the end of the line above a size line ("... aquatic creature. Deep Knight"). */
-    const madeAtEnd = (l: number): string | undefined => {
-      let k = l + 1;
-      while (k < lines.length && !lines[k].trim()) k++;
-      if (!/^\W*(tiny|small|medium|large|huge|gargantuan)\b/i.test(lines[k] ?? '')) return undefined;
-      const n = normName(lines[l].replace(/<[^>]+>/g, ''));
-      return names.find((m) => n.endsWith(m.key))?.name;
-    };
-    for (const s of outline) {
-      if (!creatureIds.has(s.id)) continue;
-      const found = new Set(nameLines.filter((l) => l >= s.start && l < s.end));
-      const made = [
-        ...new Set(
-          Array.from({ length: s.end - s.start }, (_, i) => s.start + i)
-            .map((l) => (found.has(l) ? madeAt(lines[l]) : madeAtEnd(l)))
-            .filter((n): n is string => !!n),
-        ),
-      ];
-      if (made.length && made.length >= tellTaleLines(lines, s.start, s.end).creature.length) handled.add(s.id);
-      else if (made.length) note(s.id, `Converted already, leave out: ${made.join(', ')}`);
-    }
+  const nameLines =
+    creatureIds.size || converted.rejected?.length || converted.monster.length ? statblockNameLines(lines, (await converterData(io, source)).refs, source) : [];
+  // Longest first: a name line is the creature's whose name it starts with ("**Putto** *Small celestial*").
+  const names = converted.monster
+    .map((m) => ({ key: normName(String(m.name)), name: String(m.name) }))
+    .filter((m) => m.key)
+    .sort((a, b) => b.key.length - a.key.length);
+  const madeAt = (line: string): string | undefined => {
+    const n = normName(line.replace(/<[^>]+>/g, ''));
+    return names.find((m) => n.startsWith(m.key))?.name;
+  };
+  /** A creature made from a name at the end of the line above a size line ("... aquatic creature. Deep Knight"). */
+  const madeAtEnd = (l: number): string | undefined => {
+    let k = l + 1;
+    while (k < lines.length && !lines[k].trim()) k++;
+    if (!/^\W*(tiny|small|medium|large|huge|gargantuan)\b/i.test(lines[k] ?? '')) return undefined;
+    const n = normName(lines[l].replace(/<[^>]+>/g, ''));
+    return names.find((m) => n.endsWith(m.key))?.name;
+  };
+  /** The creatures the converter made from the stat blocks in a section. */
+  const creaturesIn = (s: OutlineSection): string[] => {
+    const found = new Set(nameLines.filter((l) => l >= s.start && l < s.end));
+    return [
+      ...new Set(
+        Array.from({ length: s.end - s.start }, (_, i) => s.start + i)
+          .map((l) => (found.has(l) ? madeAt(lines[l]) : madeAtEnd(l)))
+          .filter((n): n is string => !!n),
+      ),
+    ];
+  };
+  // A creature section is done when a creature was made for each "Hit Points" line in it.
+  for (const s of outline) {
+    if (!creatureIds.has(s.id)) continue;
+    const made = creaturesIn(s);
+    if (made.length && made.length >= tellTaleLines(lines, s.start, s.end).creature.length) handled.add(s.id);
   }
 
   // A record that failed the check goes back to its section (named by its heading, or its stat block's name line)
@@ -657,6 +658,27 @@ async function enterConvert(
       handled.delete(at.id);
       note(at.id, `The converter's ${r.prop} "${r.name}" failed the schema check (${r.reason}): convert it.`);
     } else rejectFailed.push({ section: at?.id ?? outline[0]?.id ?? '', name: r.name, reason: why });
+  }
+
+  // A request names what the converter made in its sections, of every kind: a summon spell sorted with its
+  // creature holds the spell too, and a model converting every record would send it again.
+  const madeNames = new Map(
+    convertedLists(converted)
+      .filter(([p]) => !p.endsWith('Fluff'))
+      .flatMap(([, list]) => list.map((r) => [normName(String(r.name)), String(r.name)] as const)),
+  );
+  for (const s of outline) {
+    const type = types[s.id];
+    if (handled.has(s.id) || !type || type === 'book' || type === 'skip') continue;
+    const headings = [
+      s.heading,
+      ...lines
+        .slice(s.start + 1, s.end)
+        .filter((l) => /^#+\s/.test(l.trim()))
+        .map((l) => l.trim().replace(/^#+\s*/, '').replace(/\*/g, '').trim()),
+    ];
+    const made = [...new Set([...headings.map((h) => madeNames.get(normName(h))).filter((n): n is string => !!n), ...creaturesIn(s)])];
+    if (made.length) note(s.id, `Converted already, leave out: ${made.join(', ')}`);
   }
 
   // A book section whose text the converter's book holds needs no request.
