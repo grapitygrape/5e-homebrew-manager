@@ -218,7 +218,7 @@
       {:else if page.agent && page.canAnswer}
         <!-- Only after Stop, or once an API or custom agent has what it needs: picking one is the go-ahead. -->
         <Button variant="primary" data-action="resume-agent" onclick={page.resumeAgent}
-          >{page.build.agentRun === 'stopped' ? 'Resume' : 'Start answering'}</Button
+          >{page.build.agentRun === 'stopped' ? 'Resume' : `Answer the ${page.waiting.length} waiting`}</Button
         >
       {/if}
     {/if}
@@ -841,8 +841,9 @@
         </ul>
       {/if}
 
-      {#if page.lastChange && page.stage !== 'done'}<LastChange change={page.lastChange} />{/if}
-      {#if page.stage === 'done'}<MakeChanges {page} picker={agentPicker} />{/if}
+      <!-- Once the file is written: a change sends the run back to Foundry, and more can be asked meanwhile.
+           The agent picker is Convert's while that step is open, so the page has one. -->
+      {#if landed}<MakeChanges {page} picker={page.step === 2 ? undefined : agentPicker} />{/if}
 
       <p class="build-muted build-another">
         <Link size="small" variant="text" href="/build">Build another book</Link>

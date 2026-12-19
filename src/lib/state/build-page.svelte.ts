@@ -81,6 +81,13 @@ export type BuildBusy =
   | 'accept-loss'
   | 'agent';
 
+/** A change waiting its turn: its records by list and name, and what to change. */
+export interface QueuedChange {
+  id: number;
+  records: { prop: string; name: string }[];
+  note: string;
+}
+
 /** What the page is doing, for the progress line and for controls that wait on it. */
 export const BUSY_TEXT: Record<Exclude<BuildBusy, ''>, string> = {
   load: 'Reading…',
@@ -88,7 +95,7 @@ export const BUSY_TEXT: Record<Exclude<BuildBusy, ''>, string> = {
   pdf: 'Reading the PDF…',
   check: 'Checking replies…',
   'save-again': 'Saving the Foundry version…',
-  'ask-change': 'Your agent is making the change…',
+  'ask-change': 'Your agent is making a change…',
   change: 'Applying the change…',
   'accept-loss': 'Accepting the loss…',
   agent: 'Your agent is answering the requests…',
@@ -194,6 +201,14 @@ export class BuildPage {
   changeError = $state('');
   /** What the last change did: the records and where the old file was kept. */
   lastChange = $state.raw<ChangeOutcome | null>(null);
+  /** Changes asked for and not started yet, in order. */
+  changeQueue = $state.raw<QueuedChange[]>([]);
+  /** The change the agent is making now. */
+  changing = $state.raw<QueuedChange | null>(null);
+  #changeId = 0;
+  #draining: Promise<void> | null = null;
+  /** Waiting for the page to be free (a change waits out the step under way). */
+  #whenIdle: (() => void)[] = [];
   loadError = $state('');
 
   busy = $state<BuildBusy>('');
@@ -501,6 +516,7 @@ export class BuildPage {
       this.banner = { tone: 'error', text: errorText(e) };
     } finally {
       this.busy = '';
+      for (const done of this.#whenIdle.splice(0)) done();
     }
   }
 
@@ -694,7 +710,8 @@ export class BuildPage {
           await recordAnsweredBy(this.file, call, used, this.io).catch(() => undefined);
           await this.#check(call);
         },
-        stopped: () => this.#stop,
+        // Stop, or a change asked for: it goes before the requests not yet started.
+        stopped: () => this.#stop || this.changeQueue.length > 0,
         atOnce: atOnceFor(agent),
       }).finally(() => {
         this.stopping = false;
@@ -807,39 +824,99 @@ export class BuildPage {
     return this.desktop && !!this.io.askAgent && !!this.agent && !agentMissing(this.agent);
   }
 
-  /** Ask the picked agent for `note` on the picked records, then merge its answer. True when it was applied. */
-  makeChange = async (picked: PickableRecord[], note: string): Promise<boolean> => {
-    const ask = this.io.askAgent;
-    const agent = this.agent;
-    if (!this.canChange || !ask || !agent) return false;
-    let reply: string | null = null;
-    await this.#run('ask-change', async () => {
-      this.changeError = '';
-      this.lastChange = null;
-      const prompt = await this.#changePrompt(picked, note);
-      try {
-        const answer = await ask(prompt);
-        if (answer.stopReason !== 'end_turn')
-          this.changeError = `${agentLabel(agent)} stopped before it finished (${answer.stopReason}). Nothing was changed.`;
-        else reply = answer.text;
-      } catch (e) {
-        this.changeError = `${agentLabel(agent)} couldn't answer: ${errorText(e)}. Nothing was changed.`;
-      }
-    });
-    return reply == null ? false : this.applyChange(reply);
+  /**
+   * Add a change to the queue; the agent makes them in turn. One asked for
+   * while the agent answers requests goes first: the requests under way
+   * finish, then the changes, then the Foundry requests they bring, once.
+   * Resolves when the queue is empty.
+   */
+  queueChange = (picked: PickableRecord[], note: string): Promise<void> => {
+    if (!this.canChange || !picked.length || !note.trim()) return Promise.resolve();
+    // By list and name: a change can add records, so a place in a list may not hold.
+    const records = picked.map(({ prop, name }) => ({ prop, name }));
+    this.changeQueue = [...this.changeQueue, { id: ++this.#changeId, records, note: note.trim() }];
+    return this.#drain();
   };
 
-  /** Merge the agent's reply into the file; the run goes back to the Foundry stage. True when it was applied. */
-  applyChange = async (reply: string): Promise<boolean> => {
-    let done = false;
-    await this.#run('change', async () => {
+  /** Take a change off the queue before it starts. */
+  unqueueChange(id: number): void {
+    this.changeQueue = this.changeQueue.filter((c) => c.id !== id);
+  }
+
+  #drain(): Promise<void> {
+    this.#draining ??= (async () => {
       this.changeError = '';
-      this.lastChange = null;
+      const failures: string[] = [];
+      let made = 0;
+      try {
+        while (this.changeQueue.length) {
+          // Whatever runs (the agent's requests, a check) finishes first.
+          if (this.busy) {
+            await new Promise<void>((done) => this.#whenIdle.push(done));
+            continue;
+          }
+          const [next, ...rest] = this.changeQueue;
+          this.changeQueue = rest;
+          this.changing = next;
+          const failed = await this.#makeOne(next);
+          if (failed) failures.push(`"${next.note}": ${failed}`);
+          else made++;
+          this.changeError = failures.join('\n');
+        }
+      } finally {
+        this.changing = null;
+        this.#draining = null;
+      }
+      // The changed records' Foundry requests: the agent answers them, as it made the changes.
+      if (made) await this.#goAhead();
+    })();
+    return this.#draining;
+  }
+
+  /** Ask the agent for one change and merge its answer. Why it didn't go through, else ''. */
+  async #makeOne(change: QueuedChange): Promise<string> {
+    const ask = this.io.askAgent;
+    const agent = this.agent;
+    if (!this.canChange || !ask || !agent) return 'No agent is picked to make it.';
+    const picked = change.records.flatMap((r) => {
+      const hit = this.pickable.find((g) => g.prop === r.prop)?.records.find((x) => x.name === r.name);
+      return hit ? [hit] : [];
+    });
+    if (!picked.length) return 'Its records are no longer in the file.';
+    let reply: string | null = null;
+    let why = '';
+    await this.#run('ask-change', async () => {
+      const prompt = await this.#changePrompt(picked, change.note);
+      try {
+        const answer = await ask(prompt);
+        if (answer.stopReason === 'end_turn') reply = answer.text;
+        else why = `${agentLabel(agent)} stopped before it finished (${answer.stopReason}). Nothing was changed.`;
+      } catch (e) {
+        why = `${agentLabel(agent)} couldn't answer: ${errorText(e)}. Nothing was changed.`;
+      }
+    });
+    if (reply == null) return why || (this.banner?.text ?? 'It could not be asked.');
+    const out = await this.#applyReply(reply);
+    return out.ok ? '' : out.error;
+  }
+
+  /** Merge a reply into the file; the run goes back to the Foundry stage. True when it was applied. */
+  applyChange = async (reply: string): Promise<boolean> => {
+    this.lastChange = null;
+    const out = await this.#applyReply(reply);
+    this.changeError = out.ok ? '' : out.error;
+    if (out.ok) await this.#carryOn();
+    return out.ok;
+  };
+
+  async #applyReply(reply: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    let result: { ok: true } | { ok: false; error: string } = { ok: false, error: '' };
+    await this.#run('change', async () => {
       let out: ChangeOutcome;
       try {
         out = await applyChange(this.file, reply, this.io);
       } catch (e) {
-        this.changeError = errorText(e);
+        result = { ok: false, error: errorText(e) };
         // The file was written but the Foundry pass didn't restart: show what was done, and the run as it is.
         if (e instanceof ChangeStalledError) {
           this.lastChange = e.outcome;
@@ -849,7 +926,7 @@ export class BuildPage {
         }
         return;
       }
-      done = true;
+      result = { ok: true };
       this.lastChange = out;
       await this.refresh();
       const part = (verb: string, list: string[]) => (list.length ? [`${verb} ${list.length} ${plural(list.length, 'record')}: ${list.join(', ')}.`] : []);
@@ -864,7 +941,8 @@ export class BuildPage {
         ].join(' '),
       };
     });
-    if (done) await this.#carryOn();
-    return done;
-  };
+    // Refused because another step runs: the banner says so.
+    if (!result.ok && !result.error) result = { ok: false, error: this.banner?.text ?? 'Another step is still running.' };
+    return result;
+  }
 }

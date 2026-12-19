@@ -449,12 +449,19 @@ describe('make changes', () => {
     expect(isDisabled(actionTag(body, 'make-change'))).toBe(true);
   });
 
-  it('says what it is waiting for while another step runs', async () => {
-    const page = done();
+  it('a change asked for while another step runs waits in the queue, and says for what', async () => {
+    const askAgent = vi.fn();
+    const page = withAgent(askAgent);
     await page.open(SOURCE.file);
-    expect(html(page)).not.toContain('data-slot="changes-waiting"');
-    page.busy = 'agent';
-    expect(html(page)).toMatch(/data-slot="changes-waiting"[^>]*>Waiting until this is done: Your agent is answering/);
+    page.busy = 'check';
+    void page.queueChange([emberRod(page)], 'make it very rare');
+    const body = html(page, true);
+    expect(body).toMatch(/data-slot="changes-waiting"[^>]*>\s*These start once this is done: Checking replies/);
+    expect(body).toMatch(/data-slot="queued-change"[\s\S]*Ember Rod: make it very rare/);
+    expect(hasAction(body, 'unqueue-change')).toBe(true);
+    // Still open for the next one.
+    expect(body).toMatch(/data-action="make-change"[^>]*>\s*Add to the queue/);
+    expect(askAgent).not.toHaveBeenCalled();
   });
 
   it("previews a record the converter's notes name; notes about book text stay plain", async () => {
@@ -504,7 +511,8 @@ describe('make changes', () => {
     // The picker is in the card: Convert, where it was, is closed by now.
     expect(hasAction(html(page).split('id="build-make-changes"')[1], 'agent-pick')).toBe(true);
     run.applyChange.mockResolvedValueOnce(outcome());
-    expect(await page.makeChange([emberRod(page)], 'make it very rare')).toBe(true);
+    await page.queueChange([emberRod(page)], 'make it very rare');
+    expect(page.changeError).toBe('');
     const prompt = askAgent.mock.calls[0][0];
     expect(prompt).toContain('make it very rare');
     expect(prompt).toContain('"Ember Rod"');
@@ -516,15 +524,15 @@ describe('make changes', () => {
   it("changes nothing when the agent stops early or fails, and says why", async () => {
     const cut = withAgent(async () => ({ text: '```json\n{"item": [', stopReason: 'max_tokens' }));
     await cut.open(SOURCE.file);
-    expect(await cut.makeChange([emberRod(cut)], 'more')).toBe(false);
-    expect(cut.changeError).toMatch(/Claude stopped before it finished \(max_tokens\)\. Nothing was changed/);
+    await cut.queueChange([emberRod(cut)], 'more');
+    expect(cut.changeError).toMatch(/^"more": Claude stopped before it finished \(max_tokens\)\. Nothing was changed/);
 
     const down = withAgent(async () => {
       throw new Error('not signed in');
     });
     await down.open(SOURCE.file);
-    expect(await down.makeChange([emberRod(down)], 'more')).toBe(false);
-    expect(down.changeError).toMatch(/Claude couldn't answer: not signed in/);
+    await down.queueChange([emberRod(down)], 'more');
+    expect(down.changeError).toMatch(/^"more": Claude couldn't answer: not signed in/);
     expect(run.applyChange).not.toHaveBeenCalled();
     expect(down.busy).toBe('');
   });
@@ -534,8 +542,66 @@ describe('make changes', () => {
     const page = withAgent(askAgent, false);
     await page.open(SOURCE.file);
     expect(page.canChange).toBe(false);
-    expect(await page.makeChange([emberRod(page)], 'more')).toBe(false);
+    await page.queueChange([emberRod(page)], 'more');
     expect(askAgent).not.toHaveBeenCalled();
+  });
+
+  it('queued changes are made in turn, one failing does not stop the next, then the agent answers Foundry', async () => {
+    const reply = '```json\n{"item": []}\n```';
+    const askAgent = vi.fn(async (prompt: string) =>
+      prompt.includes('first')
+        ? { text: '', stopReason: 'refusal' }
+        : { text: reply, stopReason: 'end_turn' },
+    );
+    const page = withAgent(askAgent);
+    await page.open(SOURCE.file);
+    run.applyChange.mockResolvedValueOnce(outcome()).mockResolvedValueOnce(outcome());
+    const first = page.queueChange([emberRod(page)], 'first');
+    const second = page.queueChange([emberRod(page)], 'second');
+    const third = page.queueChange([emberRod(page)], 'third');
+    await Promise.all([first, second, third]);
+    expect(askAgent.mock.calls.map(([p]) => /first|second|third/.exec(p)?.[0])).toEqual(['first', 'second', 'third']);
+    expect(run.applyChange).toHaveBeenCalledTimes(2);
+    expect(page.changeError).toMatch(/^"first": Claude stopped before it finished \(refusal\)/);
+    expect(page.changeQueue).toEqual([]);
+    // Making changes is the go-ahead for the Foundry requests they bring.
+    expect((await page.io.state(SOURCE.file)).build?.agentRun).toBe('on');
+  });
+
+  it('a change asked for while the agent answers goes before the requests not yet started', async () => {
+    agentApi();
+    let page!: BuildPage;
+    let queued = false;
+    const asked: string[] = [];
+    const askAgent = vi.fn(async (prompt: string) => {
+      asked.push(prompt.includes('You are changing records') ? 'change' : 'request');
+      if (!queued) {
+        queued = true;
+        void page.queueChange([emberRod(page)], 'make it very rare');
+      }
+      return prompt.includes('You are changing records') ? { text: '```json\n{"item": []}\n```', stopReason: 'end_turn' } : answer;
+    });
+    const io = {
+      ...fakeIo({
+        stage: 'sort',
+        build: { landedAt: 't' },
+        calls: ['sort-1', 'sort-2', 'sort-3', 'sort-4'].map((id) => sent(id, 'build-sort', SECTIONS)),
+        brew: { item: [{ name: 'Ember Rod' }] },
+      }),
+      agent: async () => ({ id: 'claude-acp' as const }),
+      askAgent,
+      guide: async () => '',
+    };
+    page = new BuildPage(io as BuildIo);
+    page.desktop = true;
+    await page.open(SOURCE.file);
+    run.applyChange.mockResolvedValueOnce(outcome());
+    await page.resumeAgent();
+    await vi.waitFor(() => expect(asked).toContain('change'));
+    // The three asked at once finish, the change goes next, and the agent carries on after it.
+    expect(asked.slice(0, 4)).toEqual(['request', 'request', 'request', 'change']);
+    await vi.waitFor(() => expect(asked.length).toBeGreaterThan(4));
+    expect((await io.state(SOURCE.file)).build?.agentRun).toBe('on');
   });
 
   it('says what was replaced and added, the warnings and where the old file is kept', async () => {
@@ -946,7 +1012,7 @@ describe('answering with the agent', () => {
     expect(io.setAgent).toHaveBeenLastCalledWith({ id: 'api', baseUrl: 'http://localhost:1234/v1', model: 'local-model' });
     expect(page.canAnswer).toBe(true);
     // Filling in the API is no go-ahead by itself: it says so with a button.
-    expect(html(page, true)).toMatch(/data-action="resume-agent"[^>]*>\s*Start answering/);
+    expect(html(page, true)).toMatch(/data-action="resume-agent"[^>]*>\s*Answer the 3 waiting/);
     await page.resumeAgent();
     expect(askAgent).toHaveBeenCalledTimes(3);
     expect(most).toBe(1);

@@ -1,14 +1,15 @@
 <!--
-  MakeChanges - the Done section's "Make changes" card on Build New Source.
+  MakeChanges - the "Make changes" card on Build New Source, once the file is
+  written.
 
   Pick records (by type, then name), say what to change, and the creator's
   agent makes it. Its answer is merged into the brew, which is kept first, and
   the run goes back to the Foundry stage so the changed records' Foundry data
   is asked again. The agent is the run's own, picked here with the page's
-  picker (`picker`), as Convert is closed by now. The steps are the page's
-  (lib/state/build-page.svelte.ts), so a change can't overlap another one;
-  while one runs the card says what it is waiting for. Hover a record's name to
-  see what the run made of it before asking for a change.
+  picker (`picker`), as Convert is closed by now. Changes queue: the creator
+  can keep adding them while one is made or the agent answers requests, and
+  the page (lib/state/build-page.svelte.ts) makes them in turn. Hover a
+  record's name to see what the run made of it before asking for a change.
 -->
 <script lang="ts">
   import Button from '#lib/ui/Button.svelte';
@@ -17,9 +18,10 @@
   import RecordPeek from '#lib/components/preview/RecordPeek.svelte';
   import LastChange from './LastChange.svelte';
   import { isBookProp, type PickableRecord } from '#lib/engine/build/index.ts';
+  import StepList from '#lib/ui/StepList.svelte';
+  import StepStatus from '#lib/components/deploy/StepStatus.svelte';
   import { plural } from '#lib/util.ts';
-  import { BUSY_TEXT, type BuildPage } from '#lib/state/build-page.svelte.ts';
-
+  import { BUSY_TEXT, type BuildPage, type QueuedChange } from '#lib/state/build-page.svelte.ts';
   import type { Snippet } from 'svelte';
 
   let { page, picker }: { page: BuildPage; picker?: Snippet } = $props();
@@ -31,20 +33,25 @@
   const chosen = $derived(page.pickable.flatMap((g) => g.records).filter((r) => picked[keyOf(r)]));
   const ready = $derived(chosen.length > 0 && note.trim() !== '');
 
-  async function make() {
-    if (await page.makeChange(chosen, note)) {
-      picked = {};
-      note = '';
-    }
+  /** Queued, so the boxes clear for the next one at once. */
+  function add() {
+    void page.queueChange(chosen, note);
+    picked = {};
+    note = '';
   }
+
+  const changeLine = (c: QueuedChange): string => `${c.records.map((r) => r.name).join(', ')}: ${c.note}`;
+  // Something else holds the page; changes start once it's done.
+  const waitingOn = $derived(page.busy && page.busy !== 'ask-change' && page.busy !== 'change' ? page.busy : '');
 </script>
 
 <section class="make-changes" id="build-make-changes" data-slot="make-changes" aria-labelledby="build-changes-title">
   <h3 id="build-changes-title">Make changes</h3>
-  {#if page.busy}
-    <p class="make-changes-muted" data-slot="changes-waiting">Waiting until this is done: {BUSY_TEXT[page.busy]}</p>
-  {:else if page.pickable.length}
-    <p class="make-changes-muted">Hover a name to see the record; Shift+click keeps it open.</p>
+  {#if page.pickable.length}
+    <p class="make-changes-muted">
+      Hover a name to see the record; Shift+click keeps it open. Add as many changes as you like: your agent makes them
+      in turn, then answers the Foundry requests they bring.
+    </p>
   {/if}
 
   <!-- ── Records ─────────────────────────────────────────────────────── -->
@@ -57,7 +64,7 @@
           <legend>{group.prop} <span class="make-changes-muted">{group.records.length}</span></legend>
           {#each group.records as r (keyOf(r))}
             <label class="make-changes-record">
-              <input type="checkbox" data-action="pick-record" bind:checked={picked[keyOf(r)]} disabled={!!page.busy} />
+              <input type="checkbox" data-action="pick-record" bind:checked={picked[keyOf(r)]} />
               {#if page.brew && !isBookProp(r.prop)}
                 <RecordPeek type={r.prop} entity={(page.brew[r.prop] as unknown[])[r.index]} doc={page.brew} label={r.name} />
               {:else}{r.name}{/if}
@@ -76,19 +83,20 @@
       rows={3}
       data-action="change-note"
       placeholder="For example: make these very rare, or add a charge to each"
-      disabled={!!page.busy}
     />
   </label>
 
   <!-- ── Who makes it ────────────────────────────────────────────────── -->
-  {#if page.desktop}
-    {@render picker?.()}
+  {#if page.desktop && picker}
+    {@render picker()}
+  {:else if page.desktop}
+    <p class="make-changes-muted">Made by the agent picked under Convert.</p>
   {:else}
     <p class="make-changes-muted">Changes are made by your agent, which only the desktop app can start.</p>
   {/if}
   <div class="make-changes-row">
-    <Button variant="primary" data-action="make-change" disabled={!ready || !page.canChange || !!page.busy} onclick={make}
-      >{page.busy === 'ask-change' ? 'Making the change…' : 'Make the change'}</Button
+    <Button variant="primary" data-action="make-change" disabled={!ready || !page.canChange} onclick={add}
+      >{page.changing || page.busy ? 'Add to the queue' : 'Make the change'}</Button
     >
     <span class="make-changes-muted">
       {#if !chosen.length}Pick at least one record and say what to change.
@@ -96,7 +104,35 @@
       {:else}{chosen.length} {plural(chosen.length, 'record')} picked.{/if}
     </span>
   </div>
-  {#if page.changeError}<StatusText as="p" variant="error">{page.changeError}</StatusText>{/if}
+
+  <!-- ── The queue ───────────────────────────────────────────────────── -->
+  {#if page.changing || page.changeQueue.length}
+    {#if waitingOn}
+      <p class="make-changes-muted" data-slot="changes-waiting">
+        {waitingOn === 'agent'
+          ? 'Your agent finishes the requests under way, then makes these.'
+          : `These start once this is done: ${BUSY_TEXT[waitingOn]}`}
+      </p>
+    {/if}
+    <StepList aria-label="Changes">
+      {#if page.changing}
+        <li><StepStatus state="running" label="Making it" />{changeLine(page.changing)}</li>
+      {/if}
+      {#each page.changeQueue as c (c.id)}
+        <li data-slot="queued-change">
+          <StepStatus state="pending" label="Queued" />{changeLine(c)}
+          <Button variant="text" size="small" data-action="unqueue-change" onclick={() => page.unqueueChange(c.id)}
+            >Remove</Button
+          >
+        </li>
+      {/each}
+    </StepList>
+  {/if}
+  {#if page.changeError}
+    <StatusText as="p" variant="error">
+      {#each page.changeError.split('\n') as line, i (i)}{#if i}<br />{/if}{line}{/each}
+    </StatusText>
+  {/if}
 
   <!-- ── Result ──────────────────────────────────────────────────────── -->
   {#if page.lastChange}<LastChange change={page.lastChange} />{/if}
