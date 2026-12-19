@@ -102,7 +102,12 @@ export function rowNotes(input: RowNotesInput): { byRow: Map<string, RowNote[]>;
 
   for (const f of input.foundryFailed ?? []) {
     const r = recordNamed(brew, f.name);
-    if (r) add(r.prop, r.name, { text: `its Foundry data failed the checks: ${f.reason}`, tone: 'issue', from: 'foundry' });
+    // Each part of the reason starts with the record's name, which the row already shows.
+    const reason = f.reason
+      .split('; ')
+      .map((part) => (part.startsWith(`${f.name} `) ? part.slice(f.name.length + 1) : part))
+      .join('; ');
+    if (r) add(r.prop, r.name, { text: `Foundry data failed the checks: ${reason}`, tone: 'issue', from: 'foundry' });
   }
   return { byRow, loose };
 }

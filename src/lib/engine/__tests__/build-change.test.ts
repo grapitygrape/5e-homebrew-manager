@@ -120,7 +120,8 @@ describe('change prompt', () => {
   it('carries the records and the note', () => {
     const prompt = changePrompt(
       { item: [{ name: 'Ember Rod', source: 'TestBook', rarity: 'rare' }] },
-      'Make it very rare and add a charge.',
+      [{ prop: 'item', name: 'Ember Rod', note: 'Make it very rare and add a charge.' }],
+      '',
       SOURCE,
       { 'item-conversion.md': 'ITEM GUIDE', 'magicvariant-conversion.md': 'VARIANT GUIDE' },
     );

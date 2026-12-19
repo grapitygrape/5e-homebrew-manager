@@ -459,10 +459,10 @@ describe('make changes', () => {
     const page = withAgent(askAgent);
     await page.open(SOURCE.file);
     page.busy = 'check';
-    void page.queueChange([emberRod(page)], 'make it very rare');
+    void page.queueChange([{ record: emberRod(page), note: 'make it very rare' }], '');
     const body = html(page, true);
     expect(body).toMatch(/data-slot="changes-waiting"[^>]*>\s*These start once this is done: Checking replies/);
-    expect(body).toMatch(/data-slot="queued-change"[\s\S]*Ember Rod: make it very rare/);
+    expect(body).toMatch(/data-slot="queued-change"[\s\S]*Ember Rod \(make it very rare\)/);
     expect(hasAction(body, 'unqueue-change')).toBe(true);
     expect(askAgent).not.toHaveBeenCalled();
   });
@@ -518,8 +518,10 @@ describe('make changes', () => {
       await base.savePlan(SOURCE.file, [], { ...state, build: { ...state.build!, changed: ['monster:Mire Hulk'] } });
       return outcome({ changed: ['monster:Mire Hulk'], replaced: ['monster:Mire Hulk'], added: [] });
     });
-    await page.queueChange([page.pickable.find((g) => g.prop === 'monster')!.records[0]], 'take the scores from the page');
-    expect(askAgent.mock.calls[0][0]).toMatch(/KNOWN PROBLEMS[^\n]*\n- monster "Mire Hulk": no ability scores\n- monster "Mire Hulk": ability scores differ/);
+    await page.queueChange([{ record: page.pickable.find((g) => g.prop === 'monster')!.records[0], note: 'take the scores from the page' }], '');
+    expect(askAgent.mock.calls[0][0]).toMatch(
+      /WHAT TO CHANGE IN EACH RECORD\r?\n- monster "Mire Hulk": take the scores from the page\r?\n {2}Known problems[^:]*: no ability scores; ability scores differ/,
+    );
 
     // The check is gone with the fix; the converter's note stays, marked as changed since.
     expect(page.notesOf('monster', 'Mire Hulk')).toEqual([{ text: differ, tone: 'issue', from: 'converter', changed: true }]);
@@ -545,17 +547,27 @@ describe('make changes', () => {
     ...over,
   });
 
-  it('the agent gets the picked records and the note, and its answer is applied', async () => {
+  it('the agent gets each picked record with its own change, the change for all, and its answer is applied', async () => {
     const reply = '```json\n{"item": [{"name": "Ember Rod", "rarity": "very rare"}]}\n```';
     const askAgent = vi.fn(async (_prompt: string) => ({ text: reply, stopReason: 'end_turn' }));
     const page = withAgent(askAgent);
     await page.open(SOURCE.file);
     run.applyChange.mockResolvedValueOnce(outcome());
-    await page.queueChange([emberRod(page)], 'make it very rare');
+    const staff = page.pickable.find((g) => g.prop === 'item')!.records[1];
+    await page.queueChange(
+      [
+        { record: emberRod(page), note: 'make it very rare' },
+        { record: staff, note: '' },
+      ],
+      'add a charge to each',
+    );
     expect(page.changeError).toBe('');
     const prompt = askAgent.mock.calls[0][0];
-    expect(prompt).toContain('make it very rare');
-    expect(prompt).toContain('"Ember Rod"');
+    expect(prompt).toMatch(/WHAT TO CHANGE IN EACH RECORD\n- item "Ember Rod": make it very rare\n\n/);
+    expect(prompt).toMatch(/WHAT TO CHANGE IN ALL OF THEM\nadd a charge to each\n/);
+    // The staff has no change of its own, but it is in the records the change for all applies to.
+    expect(prompt).toContain('"Cinder Staff"');
+    expect(prompt).not.toMatch(/- item "Cinder Staff"/);
     expect(prompt).not.toContain('Mire Hulk');
     expect(run.applyChange).toHaveBeenCalledWith(SOURCE.file, reply, expect.anything());
     expect(page.banner?.text).toContain('Replaced 1 record');
@@ -564,15 +576,15 @@ describe('make changes', () => {
   it("changes nothing when the agent stops early or fails, and says why", async () => {
     const cut = withAgent(async () => ({ text: '```json\n{"item": [', stopReason: 'max_tokens' }));
     await cut.open(SOURCE.file);
-    await cut.queueChange([emberRod(cut)], 'more');
-    expect(cut.changeError).toMatch(/^"more": Claude stopped before it finished \(max_tokens\)\. Nothing was changed/);
+    await cut.queueChange([{ record: emberRod(cut), note: 'more' }], '');
+    expect(cut.changeError).toMatch(/^Ember Rod \(more\): Claude stopped before it finished \(max_tokens\)\. Nothing was changed/);
 
     const down = withAgent(async () => {
       throw new Error('not signed in');
     });
     await down.open(SOURCE.file);
-    await down.queueChange([emberRod(down)], 'more');
-    expect(down.changeError).toMatch(/^"more": Claude couldn't answer: not signed in/);
+    await down.queueChange([{ record: emberRod(down), note: 'more' }], '');
+    expect(down.changeError).toMatch(/^Ember Rod \(more\): Claude couldn't answer: not signed in/);
     expect(run.applyChange).not.toHaveBeenCalled();
     expect(down.busy).toBe('');
   });
@@ -582,7 +594,7 @@ describe('make changes', () => {
     const page = withAgent(askAgent, false);
     await page.open(SOURCE.file);
     expect(page.canChange).toBe(false);
-    await page.queueChange([emberRod(page)], 'more');
+    await page.queueChange([{ record: emberRod(page), note: 'more' }], '');
     expect(askAgent).not.toHaveBeenCalled();
   });
 
@@ -596,13 +608,13 @@ describe('make changes', () => {
     const page = withAgent(askAgent);
     await page.open(SOURCE.file);
     run.applyChange.mockResolvedValueOnce(outcome()).mockResolvedValueOnce(outcome());
-    const first = page.queueChange([emberRod(page)], 'first');
-    const second = page.queueChange([emberRod(page)], 'second');
-    const third = page.queueChange([emberRod(page)], 'third');
+    const first = page.queueChange([{ record: emberRod(page), note: 'first' }], '');
+    const second = page.queueChange([{ record: emberRod(page), note: 'second' }], '');
+    const third = page.queueChange([{ record: emberRod(page), note: 'third' }], '');
     await Promise.all([first, second, third]);
     expect(askAgent.mock.calls.map(([p]) => /first|second|third/.exec(p)?.[0])).toEqual(['first', 'second', 'third']);
     expect(run.applyChange).toHaveBeenCalledTimes(2);
-    expect(page.changeError).toMatch(/^"first": Claude stopped before it finished \(refusal\)/);
+    expect(page.changeError).toMatch(/^Ember Rod \(first\): Claude stopped before it finished \(refusal\)/);
     expect(page.changeQueue).toEqual([]);
     // Making changes is the go-ahead for the Foundry requests they bring.
     expect((await page.io.state(SOURCE.file)).build?.agentRun).toBe('on');
@@ -617,7 +629,7 @@ describe('make changes', () => {
       asked.push(prompt.includes('You are changing records') ? 'change' : 'request');
       if (!queued) {
         queued = true;
-        void page.queueChange([emberRod(page)], 'make it very rare');
+        void page.queueChange([{ record: emberRod(page), note: 'make it very rare' }], '');
       }
       return prompt.includes('You are changing records') ? { text: '```json\n{"item": []}\n```', stopReason: 'end_turn' } : answer;
     });

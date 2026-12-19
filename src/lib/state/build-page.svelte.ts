@@ -90,9 +90,18 @@ export type BuildBusy =
 /** A change waiting its turn: its records by list and name, and what to change. */
 export interface QueuedChange {
   id: number;
-  records: { prop: string; name: string }[];
+  /** Each record, with what to change in it ('' when only the change for all applies). */
+  records: { prop: string; name: string; note: string }[];
+  /** What to change in all of them. */
   note: string;
 }
+
+/** A queued change in a line: each record with the start of its own change, then the change for all. */
+export const changeLabel = (c: QueuedChange): string => {
+  const short = (t: string) => (t.length > 40 ? `${t.slice(0, 39)}…` : t);
+  const each = c.records.map((r) => (r.note ? `${r.name} (${short(r.note)})` : r.name)).join(', ');
+  return c.note ? `${each}; all: ${short(c.note)}` : each;
+};
 
 /** What the page is doing, for the progress line and for controls that wait on it. */
 export const BUSY_TEXT: Record<Exclude<BuildBusy, ''>, string> = {
@@ -836,19 +845,25 @@ export class BuildPage {
 
   // ---- changing records after the run ----
 
-  /** The prompt asking for `note` on the picked records, with the guides of their types. */
-  async #changePrompt(picked: PickableRecord[], note: string): Promise<string> {
+  /** The prompt asking for each picked record's change and the one for all, with the guides of their types. */
+  async #changePrompt(picked: { record: PickableRecord; note: string }[], all: string): Promise<string> {
     const build = this.build;
     const brew = this.brew;
     if (!build || !brew) throw new Error('The homebrew file has not been read yet.');
-    const records = pickedRecords(brew, picked);
+    const records = pickedRecords(
+      brew,
+      picked.map((p) => p.record),
+    );
     const guides: Record<string, string> = {};
     for (const name of guidesForProps(Object.keys(records))) guides[name] = await this.io.guide(name);
-    // What's known to be wrong with them, so the agent can fix it along with the change.
-    const issues = picked.flatMap((r) =>
-      (this.notesOf(r.prop, r.name) ?? []).filter((n) => n.tone === 'issue' && !n.changed).map((n) => `${r.prop} "${r.name}": ${n.text}`),
-    );
-    return changePrompt(records, note, build.source, guides, issues);
+    // What's known to be wrong with each, so the agent can fix it along with the change.
+    const asks = picked.map(({ record: r, note }) => ({
+      prop: r.prop,
+      name: r.name,
+      note,
+      problems: (this.notesOf(r.prop, r.name) ?? []).filter((n) => n.tone === 'issue' && !n.changed).map((n) => n.text),
+    }));
+    return changePrompt(records, asks, all, build.source, guides);
   }
 
   /** A record's notes, for its row. */
@@ -867,11 +882,11 @@ export class BuildPage {
    * finish, then the changes, then the Foundry requests they bring, once.
    * Resolves when the queue is empty.
    */
-  queueChange = (picked: PickableRecord[], note: string): Promise<void> => {
-    if (!this.canChange || !picked.length || !note.trim()) return Promise.resolve();
+  queueChange = (picked: { record: PickableRecord; note: string }[], all: string): Promise<void> => {
+    if (!this.canChange || !picked.length || !(all.trim() || picked.some((p) => p.note.trim()))) return Promise.resolve();
     // By list and name: a change can add records, so a place in a list may not hold.
-    const records = picked.map(({ prop, name }) => ({ prop, name }));
-    this.changeQueue = [...this.changeQueue, { id: ++this.#changeId, records, note: note.trim() }];
+    const records = picked.map(({ record: { prop, name }, note }) => ({ prop, name, note: note.trim() }));
+    this.changeQueue = [...this.changeQueue, { id: ++this.#changeId, records, note: all.trim() }];
     return this.#drain();
   };
 
@@ -896,7 +911,7 @@ export class BuildPage {
           this.changeQueue = rest;
           this.changing = next;
           const failed = await this.#makeOne(next);
-          if (failed) failures.push(`"${next.note}": ${failed}`);
+          if (failed) failures.push(`${changeLabel(next)}: ${failed}`);
           else made++;
           this.changeError = failures.join('\n');
         }
@@ -917,7 +932,7 @@ export class BuildPage {
     if (!this.canChange || !ask || !agent) return 'No agent is picked to make it.';
     const picked = change.records.flatMap((r) => {
       const hit = this.pickable.find((g) => g.prop === r.prop)?.records.find((x) => x.name === r.name);
-      return hit ? [hit] : [];
+      return hit ? [{ record: hit, note: r.note }] : [];
     });
     if (!picked.length) return 'Its records are no longer in the file.';
     let reply: string | null = null;

@@ -30,24 +30,34 @@ export function guidesForProps(props: Iterable<string>): string[] {
   return out;
 }
 
+/** What to change in one record: the creator's own words for it, and what's known to be wrong with it. */
+export interface RecordAsk {
+  prop: string;
+  name: string;
+  /** '' when only the change for all of them applies. */
+  note: string;
+  problems?: string[];
+}
+
 /**
- * The request: the picked records as they are now (by brew list), the
- * creator's note, the guides of their types, and how to answer.
+ * The request: the picked records as they are now (by brew list), what to
+ * change in each and in all of them, the guides of their types, and how to
+ * answer.
  */
 export function changePrompt(
   records: Record<string, Obj[]>,
-  note: string,
+  asks: RecordAsk[],
+  all: string,
   source: BuildSource,
   guides: Record<string, string>,
-  /** What's known to be wrong with the records ('monster "Mire Hulk": no type'). */
-  issues: string[] = [],
 ): string {
   const props = Object.keys(records);
   const guideNames = guidesForProps(props).filter((n) => guides[n] !== undefined);
+  const each = asks.filter((a) => a.note.trim() || a.problems?.length);
   return [
     `You are changing records of a 5e homebrew book, "${source.full}" (${source.rules} rules), in the homebrew format's JSON.`,
     '',
-    `Change only what the note below asks for. Keep every other field of each record as it is.${guideNames.length ? ` Follow the guide${guideNames.length > 1 ? 's' : ''} below for the format.` : ''}`,
+    `Change only what is asked below. Keep every other field of each record as it is.${guideNames.length ? ` Follow the guide${guideNames.length > 1 ? 's' : ''} below for the format.` : ''}`,
     '',
     ...guideNames.flatMap((n) => [`=== GUIDE: ${n} ===`, guides[n].trim(), '=== END GUIDE ===', '']),
     'THE RECORDS (as they are now)',
@@ -55,12 +65,19 @@ export function changePrompt(
     JSON.stringify(records, null, 2),
     '```',
     '',
-    'THE CHANGE',
-    note.trim(),
-    '',
-    ...(issues.length
-      ? ['KNOWN PROBLEMS WITH THESE RECORDS (fix one only where the change or the records say how; never make up numbers)', ...issues.map((i) => `- ${i}`), '']
+    ...(each.length
+      ? [
+          'WHAT TO CHANGE IN EACH RECORD',
+          ...each.flatMap((a) => [
+            `- ${a.prop} "${a.name}": ${a.note.trim() || '(nothing of its own)'}`,
+            ...(a.problems?.length
+              ? [`  Known problems (fix one only where the change or the record says how; never make up numbers): ${a.problems.join('; ')}`]
+              : []),
+          ]),
+          '',
+        ]
       : []),
+    ...(all.trim() ? ['WHAT TO CHANGE IN ALL OF THEM', all.trim(), ''] : []),
     `Reply with the changed records only, as one fenced json block and no other text. Keep each record under its list, as above, with its "name" and "source" (${JSON.stringify(source.json)}) so it replaces the original. A new record goes under the list it belongs in.`,
     'A record is identified by its name and source together, so a renamed or moved record is added as a new one, and the old one stays unless the creator deletes it.',
     '',
