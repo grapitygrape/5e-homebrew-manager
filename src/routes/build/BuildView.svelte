@@ -36,7 +36,7 @@
   import { passageLine, type Coverage } from '#lib/engine/convert/index.ts';
   import { formatLocalDate, plural } from '#lib/util.ts';
   import { BUSY_TEXT, PAGE_STEPS, type BuildPage } from '#lib/state/build-page.svelte.ts';
-  import { listingState, noteRecord, recordNamed, type PickableRecord } from '#lib/engine/build/index.ts';
+  import { listingState, recordNamed, type PickableRecord } from '#lib/engine/build/index.ts';
   import { AGENTS, MAX_AT_ONCE, agentLabel, agentMissing, type AgentId } from '#lib/agent-answer.ts';
 
   let {
@@ -803,18 +803,19 @@
           </details>
         {/if}
 
-        {#if page.converterNotes.length}
+        {#if page.needLook}
+          <p class="build-muted" data-slot="records-need-look">
+            {page.needLook} {plural(page.needLook, 'record')} {page.needLook === 1 ? 'needs' : 'need'} a look: each says why
+            under <a href="#build-make-changes">Make changes</a>, and the note goes once a change fixes it.
+          </p>
+        {/if}
+        <!-- The notes that name a record are on its row in Make changes; these name none. -->
+        {#if page.looseNotes.length}
           <details class="build-look">
-            <summary>The converter's notes ({page.converterNotes.length})</summary>
-            <p class="build-muted">
-              What the converter couldn't read for sure when the run started. Check these in the file: hover a name to see
-              the record, Shift+click to keep it open.
-            </p>
+            <summary>The converter's other notes ({page.looseNotes.length})</summary>
+            <p class="build-muted">What the converter couldn't read for sure when the run started, about no one record.</p>
             <ul>
-              {#each page.converterNotes as n, i (i)}
-                {@const named = page.brew ? noteRecord(page.brew, n) : null}
-                <li>{#if named}{@render peekOr(named.name, named.record)}: {named.rest}{:else}{n}{/if}</li>
-              {/each}
+              {#each page.looseNotes as n, i (i)}<li>{n}</li>{/each}
             </ul>
           </details>
         {/if}
@@ -829,7 +830,7 @@
           </StatusText>
         {/if}
 
-        {#if !page.lossWaiting && !page.leftOut && !page.converterNotes.length && page.missingScores === null && !(page.coverage?.markdown.passages.length)}
+        {#if !page.lossWaiting && !page.leftOut && !page.looseNotes.length && !page.needLook && page.missingScores === null && !(page.coverage?.markdown.passages.length)}
           <p class="build-muted">Nothing stood out.</p>
         {/if}
       </div>

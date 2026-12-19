@@ -17,7 +17,7 @@
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
   import RecordPeek from '#lib/components/preview/RecordPeek.svelte';
   import LastChange from './LastChange.svelte';
-  import { isBookProp, type PickableRecord } from '#lib/engine/build/index.ts';
+  import { isBookProp, needsLook, type PickableRecord } from '#lib/engine/build/index.ts';
   import StepList from '#lib/ui/StepList.svelte';
   import StepStatus from '#lib/components/deploy/StepStatus.svelte';
   import { plural } from '#lib/util.ts';
@@ -32,6 +32,17 @@
   const keyOf = (r: PickableRecord): string => `${r.prop}\0${r.index}`;
   const chosen = $derived(page.pickable.flatMap((g) => g.records).filter((r) => picked[keyOf(r)]));
   const ready = $derived(chosen.length > 0 && note.trim() !== '');
+  // Records with something to look at, by default when there are any; null until the creator says.
+  let onlyLook = $state<boolean | null>(null);
+  const filtering = $derived(onlyLook ?? page.needLook > 0);
+  const groups = $derived(
+    filtering
+      ? page.pickable
+          .map((g) => ({ ...g, records: g.records.filter((r) => needsLook(page.notesOf(r.prop, r.name))) }))
+          .filter((g) => g.records.length)
+      : page.pickable,
+  );
+  const chosenIssues = $derived(chosen.some((r) => needsLook(page.notesOf(r.prop, r.name))));
 
   /** Queued, so the boxes clear for the next one at once. */
   function add() {
@@ -49,8 +60,8 @@
   <h3 id="build-changes-title">Make changes</h3>
   {#if page.pickable.length}
     <p class="make-changes-muted">
-      Hover a name to see the record; Shift+click keeps it open. Add as many changes as you like: your agent makes them
-      in turn, then answers the Foundry requests they bring.
+      Pick records, then say what to change: your agent makes it, then answers the Foundry requests it brings. You can
+      add more while it works. Hover a name to see the record; Shift+click keeps it open.
     </p>
   {/if}
 
@@ -58,52 +69,76 @@
   {#if !page.pickable.length}
     <p class="make-changes-muted">The file has no records to change yet.</p>
   {:else}
+    {#if page.needLook}
+      <label class="make-changes-filter">
+        <input type="checkbox" data-action="only-needs-look" bind:checked={() => filtering, (v) => (onlyLook = v)} />
+        Only the {page.needLook} {plural(page.needLook, 'record')} that need a look
+      </label>
+    {/if}
     <div class="make-changes-records">
-      {#each page.pickable as group (group.prop)}
+      {#each groups as group (group.prop)}
         <fieldset class="make-changes-group">
           <legend>{group.prop} <span class="make-changes-muted">{group.records.length}</span></legend>
           {#each group.records as r (keyOf(r))}
-            <label class="make-changes-record">
-              <input type="checkbox" data-action="pick-record" bind:checked={picked[keyOf(r)]} />
-              {#if page.brew && !isBookProp(r.prop)}
-                <RecordPeek type={r.prop} entity={(page.brew[r.prop] as unknown[])[r.index]} doc={page.brew} label={r.name} />
-              {:else}{r.name}{/if}
-            </label>
+            {@const notes = page.notesOf(r.prop, r.name)}
+            <div class="make-changes-row-record" data-slot="record-row">
+              <label class="make-changes-record">
+                <input type="checkbox" data-action="pick-record" bind:checked={picked[keyOf(r)]} />
+                {#if page.brew && !isBookProp(r.prop)}
+                  <RecordPeek type={r.prop} entity={(page.brew[r.prop] as unknown[])[r.index]} doc={page.brew} label={r.name} />
+                {:else}{r.name}{/if}
+              </label>
+              {#if notes?.length}
+                <ul class="make-changes-notes">
+                  {#each notes as n, i (i)}
+                    <li
+                      data-slot="record-note"
+                      class:make-changes-note-issue={n.tone === 'issue' && !n.changed}
+                      class:make-changes-note-changed={n.changed}
+                    >
+                      {n.changed ? 'You changed it since: ' : ''}{n.text}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
           {/each}
         </fieldset>
       {/each}
     </div>
   {/if}
 
-  <!-- ── The change ──────────────────────────────────────────────────── -->
-  <label class="make-changes-field">
-    What to change
-    <TextareaInput
-      bind:value={note}
-      rows={3}
-      data-action="change-note"
-      placeholder="For example: make these very rare, or add a charge to each"
-    />
-  </label>
-
-  <!-- ── Who makes it ────────────────────────────────────────────────── -->
-  {#if page.desktop && picker}
-    {@render picker()}
-  {:else if page.desktop}
-    <p class="make-changes-muted">Made by the agent picked under Convert.</p>
-  {:else}
-    <p class="make-changes-muted">Changes are made by your agent, which only the desktop app can start.</p>
+  <!-- ── The change: asked for once something is picked ───────────────── -->
+  {#if chosen.length}
+    <div class="make-changes-compose" data-slot="change-compose">
+      <label class="make-changes-field">
+        What to change in the {chosen.length} picked {plural(chosen.length, 'record')}
+        <TextareaInput
+          bind:value={note}
+          rows={3}
+          data-action="change-note"
+          placeholder="For example: make these very rare, or add a charge to each"
+        />
+      </label>
+      {#if chosenIssues}
+        <p class="make-changes-muted">Their notes go to the agent with your change.</p>
+      {/if}
+      {#if page.desktop && picker}
+        {@render picker()}
+      {:else if page.desktop}
+        <p class="make-changes-muted">Made by the agent picked under Convert.</p>
+      {:else}
+        <p class="make-changes-muted">Changes are made by your agent, which only the desktop app can start.</p>
+      {/if}
+      <div class="make-changes-row">
+        <Button variant="primary" data-action="make-change" disabled={!ready || !page.canChange} onclick={add}
+          >{page.changing || page.busy ? 'Add to the queue' : 'Make the change'}</Button
+        >
+        <Button variant="text" size="small" data-action="clear-picked" onclick={() => (picked = {})}>Clear</Button>
+        {#if !page.canChange && page.desktop}<span class="make-changes-muted">Pick the agent that makes it.</span>{/if}
+      </div>
+    </div>
   {/if}
-  <div class="make-changes-row">
-    <Button variant="primary" data-action="make-change" disabled={!ready || !page.canChange} onclick={add}
-      >{page.changing || page.busy ? 'Add to the queue' : 'Make the change'}</Button
-    >
-    <span class="make-changes-muted">
-      {#if !chosen.length}Pick at least one record and say what to change.
-      {:else if !page.canChange && page.desktop}Pick the agent that makes it.
-      {:else}{chosen.length} {plural(chosen.length, 'record')} picked.{/if}
-    </span>
-  </div>
 
   <!-- ── The queue ───────────────────────────────────────────────────── -->
   {#if page.changing || page.changeQueue.length}
@@ -204,5 +239,39 @@
     align-items: center;
     gap: var(--space-1);
     font-size: var(--text-sm);
+  }
+
+  .make-changes-filter {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: var(--text-sm);
+  }
+
+  /* ── Make Changes - Record Notes ───────────────────────────────────────── */
+  /* Under the name, lined up with it past the checkbox. */
+  .make-changes-notes {
+    margin: 0;
+    padding-inline-start: var(--space-5);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    list-style: none;
+  }
+
+  .make-changes-note-issue {
+    color: var(--warn);
+  }
+
+  .make-changes-note-changed {
+    color: var(--text-faint);
+  }
+
+  /* ── Make Changes - Compose ────────────────────────────────────────────── */
+  /* Shown once something is picked, right under the list it is about. */
+  .make-changes-compose {
+    display: grid;
+    gap: var(--space-2);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border);
   }
 </style>

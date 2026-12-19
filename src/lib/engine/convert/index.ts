@@ -72,7 +72,7 @@ import {
   unread,
   type CountedKind,
 } from './expected.ts';
-import { findHeading, isHeading, stripMd } from './lines.ts';
+import { findHeading, headingName, isHeading, stripMd } from './lines.ts';
 import type { Edition, RefNames } from './refs.ts';
 import { Report } from './report.ts';
 import { parseSpells, type SpellJson } from './spells.ts';
@@ -190,6 +190,12 @@ export interface ConvertInput {
   /** Read every roll table from the PDF's page layout (default true; needs `pageWords`). */
   rollTables?: boolean;
 }
+
+/** How far above a record's tell-tale line its heading may be. */
+const UNREAD_HEADING_REACH = 12;
+/** A line without the tags in front of it (marker's page anchors sit before a heading's #). */
+const untagged = (line: string): string =>
+  line.replace(/^\s*(?:<[^>]+>\s*)+/, '');
 
 export interface ConvertResult {
   monster: Monster[];
@@ -561,10 +567,36 @@ export function convertBook(input: ConvertInput): ConvertResult {
     if (!left.length) continue;
     const { label, noun } = TELL_TALES[kind];
     const pages = pageList(left.map(pageOf));
-    report.need(
+    // Each line's record is named by the heading above it, so the note can find it again if a request made it.
+    report.needFor(
       left.length === 1
         ? `1 ${noun} not read: the '${label}' line on page ${pages} is in no ${noun}, so it stays plain book text`
         : `${left.length} ${noun}s not read: '${label}' lines on pages ${pages} are in no ${noun}, so they stay plain book text`,
+      left.flatMap((i) => {
+        let h = i;
+        while (
+          h > 0 &&
+          i - h < UNREAD_HEADING_REACH &&
+          !isHeading(untagged(L[h]))
+        )
+          h--;
+        if (!isHeading(untagged(L[h]))) return [];
+        const name = headingName(
+          stripMd(untagged(L[h]).replace(/^#+\s*/, '')).trim(),
+        );
+        const prop = kind === 'creature' ? 'monster' : kind;
+        return name
+          ? [
+              {
+                prop,
+                name,
+                text: `the converter couldn't read it (its '${label}' line is in no ${noun})`,
+                tone: 'info' as const,
+                page: pageOf(i),
+              },
+            ]
+          : [];
+      }),
     );
   }
 

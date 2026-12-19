@@ -7,6 +7,7 @@
  */
 import type { Obj } from '../../util.ts';
 import type { BookCoverage } from '../convert/coverage.ts';
+import type { RecordNote } from '../convert/report.ts';
 import type { Bookmark, PdfWord } from '../markdown/index.ts';
 
 /** What a section of the input is, once sorted. `skip`: nothing to convert. */
@@ -71,6 +72,10 @@ export interface BuildState {
   found?: string[];
   /** What the converter says needs a person (its needs, then its warnings), from the start of the run. */
   converterNotes?: string[];
+  /** The converter's notes that name a record, shown on that record (lib/engine/build/record-notes.ts). */
+  recordNotes?: RecordNote[];
+  /** Records changed by Make changes ("monster:Mire Hulk"): their notes from the start of the run may be out of date. */
+  changed?: string[];
   /** Sections the converter handles (stat blocks, one spell run): no request for them. */
   handled?: string[];
   calls: Record<string, BuildCallState>;

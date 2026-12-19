@@ -39,6 +39,8 @@ export function changePrompt(
   note: string,
   source: BuildSource,
   guides: Record<string, string>,
+  /** What's known to be wrong with the records ('monster "Mire Hulk": no type'). */
+  issues: string[] = [],
 ): string {
   const props = Object.keys(records);
   const guideNames = guidesForProps(props).filter((n) => guides[n] !== undefined);
@@ -56,6 +58,9 @@ export function changePrompt(
     'THE CHANGE',
     note.trim(),
     '',
+    ...(issues.length
+      ? ['KNOWN PROBLEMS WITH THESE RECORDS (fix one only where the change or the records say how; never make up numbers)', ...issues.map((i) => `- ${i}`), '']
+      : []),
     `Reply with the changed records only, as one fenced json block and no other text. Keep each record under its list, as above, with its "name" and "source" (${JSON.stringify(source.json)}) so it replaces the original. A new record goes under the list it belongs in.`,
     'A record is identified by its name and source together, so a renamed or moved record is added as a new one, and the old one stays unless the creator deletes it.',
     '',

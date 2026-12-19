@@ -323,10 +323,12 @@ export function parseCreatures(input: CreatureInput): {
     const md = ABIL6.map((a) => m[a] as number | undefined);
     if (g == null) {
       abLog.push(`${m.name}: not found on the page`);
-      if (md.includes(undefined))
-        report.need(
-          `${m.name}: no ability scores in the markdown or on the PDF page`,
-        );
+      if (md.includes(undefined)) {
+        const text = 'no ability scores in the markdown or on the PDF page';
+        report.needFor(`${m.name}: ${text}`, [
+          { prop: 'monster', name: String(m.name), text, tone: 'issue' },
+        ]);
+      }
     } else if (md.includes(undefined)) {
       ABIL6.forEach((a, i) => (m[a] = g![i]));
       abLog.push(`${m.name}: taken from the page [${g.join(', ')}]`);
@@ -334,17 +336,33 @@ export function parseCreatures(input: CreatureInput): {
       abLog.push(
         `${m.name}: MISMATCH markdown [${md.join(', ')}] vs page [${g.join(', ')}]`,
       );
-      report.need(
+      const text = `ability scores differ: markdown [${md.join(', ')}], PDF page [${g.join(', ')}]`;
+      report.needFor(
         `${m.name}: ability scores differ between the markdown and the PDF page`,
+        [{ prop: 'monster', name: String(m.name), text, tone: 'issue' }],
       );
     }
   });
   report.section('Ability scores read from the page', abLog);
   report.section('Stat block parser warnings', [...warn]);
   const serious = warn.filter((w) => SERIOUS.test(w));
+  // Each warning names its creature ("Mire Hulk: no type line"), so each goes on its record.
   if (serious.length)
-    report.need(
+    report.needFor(
       `${serious.length} stat block warning(s) (no type line, no Challenge line, ability modifier mismatches...): see "Stat block parser warnings"; most are markdown damage a cleanup.fixes entry repairs`,
+      serious.flatMap((w) => {
+        const at = w.indexOf(': ');
+        return at > 0
+          ? [
+              {
+                prop: 'monster' as const,
+                name: w.slice(0, at),
+                text: w.slice(at + 2),
+                tone: 'issue' as const,
+              },
+            ]
+          : [];
+      }),
     );
   const repairs: string[] = repairMonsters(monsters, input.corpus).map(
     ([who, what]) => `${who}: ${what}`,

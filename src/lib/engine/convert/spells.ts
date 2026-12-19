@@ -412,8 +412,9 @@ export function parseSpells(
     for (let k = j + 1; k < next; k++)
       if (readLevelLine(unhead(L[k]))) {
         end = k;
+        // About the next spell, not this one: worded so it isn't put on this spell's record.
         warn.push(
-          `${name}: the spell after it has no heading, so it is left as book text`,
+          `the spell after ${name} has no heading, so it is left as book text`,
         );
         break;
       }

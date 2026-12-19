@@ -55,6 +55,21 @@ describe('convertBook: records the book has', () => {
       "1 creature not read: the 'Hit Points' line on page 2 is in no creature, so it stays plain book text",
     ]);
   });
+
+  it('names the record a not-read line belongs to, by the heading above it, so the run can find it later', () => {
+    expect(r.report.records).toEqual([
+      {
+        prop: 'monster',
+        name: 'Giant Noggin',
+        text: "the converter couldn't read it (its 'Hit Points' line is in no creature)",
+        tone: 'info',
+        page: 2,
+      },
+    ]);
+    expect(
+      r.report.covered.has(r.report.needs.find((n) => /not read/.test(n))!),
+    ).toBe(true);
+  });
 });
 
 describe('convertBook: records the export got wrong around', () => {

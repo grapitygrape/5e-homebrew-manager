@@ -409,6 +409,9 @@ describe('a finished run', () => {
   });
 });
 
+/** A whole creature: nothing for the record checks to say. */
+const HULK = { name: 'Mire Hulk', type: 'plant', speed: { walk: 20 }, cr: '5', str: 18, dex: 8, con: 16, int: 5, wis: 10, cha: 5 };
+
 describe('make changes', () => {
   const doneIo = (): BuildIo =>
     fakeIo({
@@ -418,7 +421,7 @@ describe('make changes', () => {
         _meta: { sources: [] },
         book: [{ name: 'Ember Rods', id: 'ER' }],
         item: [{ name: 'Ember Rod' }, { name: 'Cinder Staff' }],
-        monster: [{ name: 'Mire Hulk' }],
+        monster: [HULK],
       },
     });
   const done = (): BuildPage => new BuildPage(doneIo());
@@ -431,7 +434,7 @@ describe('make changes', () => {
     return page;
   };
 
-  it('lists the records to pick, and the prompt can not go out until something is picked', async () => {
+  it('lists the records to pick, and asks what to change only once something is picked', async () => {
     const page = done();
     await page.open(SOURCE.file);
     const body = html(page);
@@ -446,7 +449,9 @@ describe('make changes', () => {
     expect(actionTags(body, 'peek-record')).toHaveLength(3);
     // The agent makes the change: there is no prompt to copy and no reply to paste.
     for (const action of ['apply-change', 'copy-prompt', 'send-claude']) expect(hasAction(body, action)).toBe(false);
-    expect(isDisabled(actionTag(body, 'make-change'))).toBe(true);
+    for (const action of ['change-note', 'make-change']) expect(hasAction(body, action)).toBe(false);
+    // Nothing needs a look, so nothing to filter by.
+    expect(hasAction(body, 'only-needs-look')).toBe(false);
   });
 
   it('a change asked for while another step runs waits in the queue, and says for what', async () => {
@@ -459,30 +464,67 @@ describe('make changes', () => {
     expect(body).toMatch(/data-slot="changes-waiting"[^>]*>\s*These start once this is done: Checking replies/);
     expect(body).toMatch(/data-slot="queued-change"[\s\S]*Ember Rod: make it very rare/);
     expect(hasAction(body, 'unqueue-change')).toBe(true);
-    // Still open for the next one.
-    expect(body).toMatch(/data-action="make-change"[^>]*>\s*Add to the queue/);
     expect(askAgent).not.toHaveBeenCalled();
   });
 
-  it("previews a record the converter's notes name; notes about book text stay plain", async () => {
-    const page = new BuildPage(
-      fakeIo({
-        stage: 'done',
-        build: {
-          landedAt: 't',
-          appliedAt: 't',
-          savedAt: 't',
-          converterNotes: ['MIRE HULK: no ability scores were read', '51 spells not read: no level line'],
-        },
-        brew: { _meta: { sources: [] }, monster: [{ name: 'Mire Hulk' }] },
-      }),
-    );
+  it('notes sit on their records, follow the file, and go to the agent with the change', async () => {
+    const differ = 'ability scores differ: markdown [18, 8, 16, 5, 10, 5], PDF page [19, 8, 16, 5, 10, 5]';
+    const disk = {
+      stage: 'done' as const,
+      build: {
+        landedAt: 't',
+        appliedAt: 't',
+        savedAt: 't',
+        recordNotes: [
+          { prop: 'monster' as const, name: 'Mire Hulk', text: differ, tone: 'issue' as const },
+          { prop: 'spell' as const, name: 'Ember Bolt', text: "the converter couldn't read it", tone: 'info' as const, page: 3 },
+          { prop: 'spell' as const, name: 'Lost Bolt', text: "the converter couldn't read it", tone: 'info' as const, page: 9 },
+        ],
+        converterNotes: ['The book has no table of contents.'],
+      },
+      brew: {
+        _meta: { sources: [] },
+        // No ability scores: a check, read off the record as it is.
+        monster: [{ ...HULK, str: undefined, dex: undefined, con: undefined, int: undefined, wis: undefined, cha: undefined }],
+        spell: [{ name: 'Ember Bolt' }],
+        item: [{ name: 'Ember Rod' }],
+      } as Record<string, unknown>,
+    };
+    const base = fakeIo(disk);
+    const askAgent = vi.fn(async (_prompt: string) => ({ text: '```json\n{"monster": []}\n```', stopReason: 'end_turn' }));
+    const io = { ...base, agent: async () => ({ id: 'claude-acp' as const }), askAgent, guide: async () => '' } as BuildIo;
+    const page = new BuildPage(io);
+    page.desktop = true;
     await page.open(SOURCE.file);
-    const notes = html(page).split("The converter's notes")[1].split('</details>')[0];
-    expect(actionTags(notes, 'peek-record')).toHaveLength(1);
-    expect(notes).toMatch(/>MIRE HULK<\/button>/);
-    expect(notes).toContain(': no ability scores were read');
-    expect(notes).toContain('<li>51 spells not read: no level line</li>');
+
+    const hulk = page.notesOf('monster', 'Mire Hulk')!.map((n) => n.text);
+    expect(hulk).toEqual(['no ability scores', differ]);
+    expect(page.notesOf('spell', 'Ember Bolt')).toEqual([
+      { text: "the converter couldn't read it, so your agent made it", tone: 'info', from: 'converter' },
+    ]);
+    expect(page.looseNotes).toEqual([`A spell under "Lost Bolt" (page 9): the converter couldn't read it, and no spell of that name is in the file. Check that it's there.`, 'The book has no table of contents.']);
+    // Only the creature needs a look, so the list starts filtered to it.
+    expect(page.needLook).toBe(1);
+    const body = html(page, true);
+    expect(body).toContain('data-slot="records-need-look"');
+    expect(actionTags(body, 'pick-record')).toHaveLength(1);
+    expect(body).toMatch(/data-slot="record-note"[^>]*>\s*no ability scores/);
+
+    // The creature's notes go with the change.
+    run.applyChange.mockImplementationOnce(async () => {
+      // The agent fixed the scores, and the run notes what was changed.
+      disk.brew.monster = [HULK];
+      const state = await base.state(SOURCE.file);
+      await base.savePlan(SOURCE.file, [], { ...state, build: { ...state.build!, changed: ['monster:Mire Hulk'] } });
+      return outcome({ changed: ['monster:Mire Hulk'], replaced: ['monster:Mire Hulk'], added: [] });
+    });
+    await page.queueChange([page.pickable.find((g) => g.prop === 'monster')!.records[0]], 'take the scores from the page');
+    expect(askAgent.mock.calls[0][0]).toMatch(/KNOWN PROBLEMS[^\n]*\n- monster "Mire Hulk": no ability scores\n- monster "Mire Hulk": ability scores differ/);
+
+    // The check is gone with the fix; the converter's note stays, marked as changed since.
+    expect(page.notesOf('monster', 'Mire Hulk')).toEqual([{ text: differ, tone: 'issue', from: 'converter', changed: true }]);
+    expect(page.needLook).toBe(0);
+    expect(html(page, true)).toContain('You changed it since: ability scores differ');
   });
 
   it('a change while another step runs is refused', async () => {
@@ -508,8 +550,6 @@ describe('make changes', () => {
     const askAgent = vi.fn(async (_prompt: string) => ({ text: reply, stopReason: 'end_turn' }));
     const page = withAgent(askAgent);
     await page.open(SOURCE.file);
-    // The picker is in the card: Convert, where it was, is closed by now.
-    expect(hasAction(html(page).split('id="build-make-changes"')[1], 'agent-pick')).toBe(true);
     run.applyChange.mockResolvedValueOnce(outcome());
     await page.queueChange([emberRod(page)], 'make it very rare');
     expect(page.changeError).toBe('');

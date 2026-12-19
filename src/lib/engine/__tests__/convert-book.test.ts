@@ -242,7 +242,7 @@ describe('convertBook: spells as marker sets a capitals book', () => {
   it('names no spell after the chapter, and keeps a spell whose heading is lost out of the one above', () => {
     expect(JSON.stringify(r.spell[0].entries)).not.toContain('Butterflies');
     expect(r.warnings).toContain(
-      'Bubble Lift: the spell after it has no heading, so it is left as book text',
+      'the spell after Bubble Lift has no heading, so it is left as book text',
     );
   });
 });

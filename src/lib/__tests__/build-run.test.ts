@@ -32,7 +32,7 @@ vi.mock('#lib/api/index.ts', () => ({
   getBuildResults: vi.fn(),
 }));
 
-const { startBuild, advanceBuild, checkBuild, checkBuildReplies, saveAgain, acceptLoss } = await import('../build-run.ts');
+const { startBuild, advanceBuild, checkBuild, checkBuildReplies, saveAgain, acceptLoss, addRecordNotes } = await import('../build-run.ts');
 type BuildIo = import('../build-run.ts').BuildIo;
 type BuildResult = import('../build-run.ts').BuildResult;
 type BuildSourceFiles = import('../build-run.ts').BuildSourceFiles;
@@ -354,6 +354,23 @@ describe('build run, through fake files', () => {
     expect(convert).toHaveLength(1);
     expect(disk.state.build?.calls[convert[0].id]).toMatchObject({ kind: 'build-convert', type: 'book', status: 'sent', attempts: 1 });
     expect(disk.prompts[convert[0].id]).toContain('GUIDE bookdata-conversion.md');
+  });
+
+  it("a run from before the notes named their records gets them once, and its text notes lose the ones now on records", async () => {
+    const { disk, io } = fakeIo();
+    const markdown = ['# Noggins', '', 'The mill grinds bones.', '', '## Giant Noggin', '', '*Large fiend (demon), lawful evil*', '', '**Hit Points** 69 (8d10 + 24)'].join('\n');
+    await startBuild({ markdown, source: SOURCE }, io);
+    const unread = "the converter couldn't read it (its 'Hit Points' line is in no creature)";
+    expect(disk.state.build?.recordNotes).toEqual([{ prop: 'monster', name: 'Giant Noggin', text: unread, tone: 'info', page: 1 }]);
+    expect(disk.state.build?.converterNotes ?? []).not.toContainEqual(expect.stringMatching(/not read/));
+
+    // As an older run kept it: every note as text, none on a record.
+    const { recordNotes: _, ...old } = disk.state.build!;
+    disk.state.build = { ...old, landedAt: 't', converterNotes: ['1 creature not read: the line on page 1 is in no creature'] };
+    expect(await addRecordNotes(SOURCE.file, io)).toBe(true);
+    expect(disk.state.build?.recordNotes?.map((n) => n.name)).toEqual(['Giant Noggin']);
+    expect(disk.state.build?.converterNotes ?? []).not.toContainEqual(expect.stringMatching(/not read/));
+    expect(await addRecordNotes(SOURCE.file, io)).toBe(false);
   });
 
   it('a paste the converter holds lands at once', async () => {

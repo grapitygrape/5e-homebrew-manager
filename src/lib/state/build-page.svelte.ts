@@ -17,6 +17,7 @@ import {
   buildHeadings,
   checkBuild,
   recordAgentRun,
+  addRecordNotes,
   recordAnsweredBy,
   recordFoundrySend,
   saveAgain,
@@ -32,14 +33,18 @@ import {
   guessSource,
   guidesForProps,
   lossWaiting,
+  needsLook,
   pickableRecords,
   pickedRecords,
+  rowKey,
+  rowNotes,
   sourceProblems,
   titleDoubt,
   type BuildListing,
   type BuildSource,
   type BuildState,
   type PickableRecord,
+  type RowNote,
 } from '#lib/engine/build/index.ts';
 import {
   agentStatus,
@@ -79,6 +84,7 @@ export type BuildBusy =
   | 'ask-change'
   | 'change'
   | 'accept-loss'
+  | 'notes'
   | 'agent';
 
 /** A change waiting its turn: its records by list and name, and what to change. */
@@ -98,6 +104,7 @@ export const BUSY_TEXT: Record<Exclude<BuildBusy, ''>, string> = {
   'ask-change': 'Your agent is making a change…',
   change: 'Applying the change…',
   'accept-loss': 'Accepting the loss…',
+  notes: 'Finding the records the converter’s notes are about…',
   agent: 'Your agent is answering the requests…',
 };
 
@@ -246,6 +253,22 @@ export class BuildPage {
   status = $derived(this.files && this.build ? agentStatus(this.file, this.files, this.headings) : null);
   /** Records whose Foundry answer failed the checks: in the file, without that data. Not asked again by themselves. */
   foundryFailed = $derived(this.status?.failed ?? []);
+  /** Each record's notes, read again with the file: a change that fixes one takes it away. */
+  rows = $derived(
+    this.brew
+      ? rowNotes({
+          brew: this.brew,
+          recordNotes: this.build?.recordNotes,
+          converterNotes: this.build?.converterNotes,
+          foundryFailed: this.foundryFailed,
+          changed: this.build?.changed,
+        })
+      : null,
+  );
+  /** The converter's notes that name no record of the file, for the run's own list. */
+  looseNotes = $derived(this.rows?.loose ?? this.converterNotes);
+  /** Records with something to look at. */
+  needLook = $derived(this.rows ? [...this.rows.byRow.values()].filter(needsLook).length : 0);
   /** Everything Left out lists. */
   leftOut = $derived(this.failed.length + this.foundryFailed.length);
   waiting = $derived.by<WaitingRequest[]>(() => {
@@ -483,6 +506,11 @@ export class BuildPage {
     this.#opened = true;
     await this.load();
     await this.refresh();
+    // A run from before the notes named their records: its input is read again for them, once. Not worth a failure.
+    if (this.build?.landedAt && !this.build.recordNotes)
+      await this.#run('notes', async () => {
+        if (await addRecordNotes(this.file, this.io).catch(() => false)) await this.refresh();
+      });
     // A run the agent was answering when the page was left carries on; one the creator stopped waits for Resume.
     if (this.build?.agentRun === 'on') await this.#carryOn();
   }
@@ -816,7 +844,16 @@ export class BuildPage {
     const records = pickedRecords(brew, picked);
     const guides: Record<string, string> = {};
     for (const name of guidesForProps(Object.keys(records))) guides[name] = await this.io.guide(name);
-    return changePrompt(records, note, build.source, guides);
+    // What's known to be wrong with them, so the agent can fix it along with the change.
+    const issues = picked.flatMap((r) =>
+      (this.notesOf(r.prop, r.name) ?? []).filter((n) => n.tone === 'issue' && !n.changed).map((n) => `${r.prop} "${r.name}": ${n.text}`),
+    );
+    return changePrompt(records, note, build.source, guides, issues);
+  }
+
+  /** A record's notes, for its row. */
+  notesOf(prop: string, name: string): RowNote[] | undefined {
+    return this.rows?.byRow.get(rowKey(prop, name));
   }
 
   /** The agent can make a change: on the desktop, one is picked with what it needs. */

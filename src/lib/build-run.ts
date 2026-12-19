@@ -399,23 +399,16 @@ export interface StartInput {
 }
 
 /**
- * Start a build: refuse a name that exists, keep the input, let the converter
- * read the stat blocks and the book text, and write the first requests: the
- * sort's, or, for one section, its convert request (typed from what the
- * converter found, else as book text) unless the converter holds it all, when
- * the run lands at once.
+ * The converter's pass over the book, with a config drafted from it, and its
+ * notes for the run: those about no one record (the ones about a record are
+ * `converted.report.records`).
  */
-export async function startBuild(
-  input: StartInput,
-  io: BuildIo = apiBuildIo,
-): Promise<{ file: string; stage: BuildStage }> {
-  const { markdown, source, pdf } = input;
-  const problems = sourceProblems(source, await io.list());
-  if (problems.length) throw new Error(problems.join(' '));
-  // Starting again would write a fresh state over the run's own.
-  if ((await io.state(source.file)).build)
-    throw new Error(`A run for ${source.file} already exists. Open it from the list on Build New Source.`);
-
+async function readBook(
+  markdown: string,
+  pdf: PdfFacts | undefined,
+  source: BuildSource,
+  io: BuildIo,
+): Promise<{ converted: ConvertResult; notes: string[]; refs: RefNames; pageOffset?: number }> {
   const data = await converterData(io, source);
   const { refs } = data;
   const edition = editionOf(source);
@@ -447,7 +440,47 @@ export async function startBuild(
     notes.push(`The drafted sections didn't work (${errorText(e)}), so the book was read without them.`);
     converted = convertBook({ ...base, sections: {} });
   }
-  notes.push(...converted.report.needs, ...converted.warnings);
+  // A need said record by record goes on those records (recordNotes), not in this list.
+  notes.push(...converted.report.needs.filter((n) => !converted.report.covered.has(n)), ...converted.warnings);
+  return { converted, notes, refs, pageOffset: config.pageOffset };
+}
+
+/**
+ * A run from before the converter named the records its notes are about:
+ * read the kept input again for them, once. The run's text notes are
+ * replaced by the ones about no one record. Nothing else changes.
+ */
+export async function addRecordNotes(file: string, io: BuildIo = apiBuildIo): Promise<boolean> {
+  const build = (await io.state(file)).build;
+  if (!build?.landedAt || build.recordNotes) return false;
+  const src = await io.loadSource(file);
+  const { converted, notes } = await readBook(src.markdown, src.pdf, build.source, io);
+  const next: BuildState = { ...build, recordNotes: converted.report.records.slice(0, 1000) };
+  if (notes.length) next.converterNotes = notes.slice(0, 200);
+  else delete next.converterNotes;
+  await saveBuild(file, io, next);
+  return true;
+}
+
+/**
+ * Start a build: refuse a name that exists, keep the input, let the converter
+ * read the stat blocks and the book text, and write the first requests: the
+ * sort's, or, for one section, its convert request (typed from what the
+ * converter found, else as book text) unless the converter holds it all, when
+ * the run lands at once.
+ */
+export async function startBuild(
+  input: StartInput,
+  io: BuildIo = apiBuildIo,
+): Promise<{ file: string; stage: BuildStage }> {
+  const { markdown, source, pdf } = input;
+  const problems = sourceProblems(source, await io.list());
+  if (problems.length) throw new Error(problems.join(' '));
+  // Starting again would write a fresh state over the run's own.
+  if ((await io.state(source.file)).build)
+    throw new Error(`A run for ${source.file} already exists. Open it from the list on Build New Source.`);
+
+  const { converted, notes, refs, pageOffset } = await readBook(markdown, pdf, source, io);
   const creatureLines = statblockNameLines(outlineText(markdown).split('\n'), refs, source);
   const outline = outlineOf(markdown, { creatureLines, spellLines: [] }, source.full, pdf?.pdfText);
 
@@ -461,7 +494,7 @@ export async function startBuild(
       ...(Object.fromEntries(CONVERTED_PROPS.map((p) => [p, converted[p] as unknown as Obj[]])) as Pick<BuildConverted, 'monster' | 'spell'>),
       book: converted.book as unknown as Obj[],
       contents: converted.contents as unknown as Obj[],
-      ...(config.pageOffset ? { pageOffset: config.pageOffset } : {}),
+      ...(pageOffset ? { pageOffset } : {}),
     },
   });
 
@@ -475,6 +508,8 @@ export async function startBuild(
     failed: [],
     found: outline.filter((s) => s.found === 'creature').map((s) => s.id),
     ...(notes.length ? { converterNotes: notes.slice(0, 200) } : {}),
+    // Kept even when empty: a run without it is from before, and gets its notes when it opens (addRecordNotes).
+    recordNotes: converted.report.records.slice(0, 1000),
   };
   const state: IntakeState = {
     ...emptyIntakeState(),
@@ -1134,8 +1169,15 @@ async function finishSave(file: string, io: BuildIo, build: BuildState, did: str
 }
 
 /** Back to the Foundry stage: the accept, the write into the file and the save are to do again. A changed file's coverage comes with it. */
-async function reopenFoundry(file: string, io: BuildIo, coverage?: BuildState['coverage']): Promise<void> {
-  const next: BuildState = { ...(await io.state(file)).build!, stage: 'foundry', ...(coverage ? { coverage } : {}) };
+async function reopenFoundry(file: string, io: BuildIo, coverage?: BuildState['coverage'], changed: string[] = []): Promise<void> {
+  const build = (await io.state(file)).build!;
+  const next: BuildState = {
+    ...build,
+    stage: 'foundry',
+    ...(coverage ? { coverage } : {}),
+    // A note from the start of the run on a record changed since may be out of date.
+    ...(changed.length ? { changed: [...new Set([...(build.changed ?? []), ...changed])] } : {}),
+  };
   delete next.appliedAt;
   delete next.savedAt;
   await saveBuild(file, io, next);
@@ -1337,7 +1379,7 @@ export async function applyChange(
     throw stalled(e, 'Apply the same reply again to try once more.');
   }
   try {
-    await reopenFoundry(file, io, coverage);
+    await reopenFoundry(file, io, coverage, changed);
   } catch (e) {
     // Requests that wait send the run back to the Foundry stage on the next check.
     throw stalled(e, planned ? 'Check replies will pick the run up from here.' : 'Apply the same reply again to try once more.');
