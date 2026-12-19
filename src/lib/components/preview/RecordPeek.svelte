@@ -169,12 +169,13 @@
   }
 
   /* ── Record Peek - Card ────────────────────────────────────────────────── */
-  /* Placed by script (see place()), so the popover's centring is undone. */
+  /* Placed by script (see place()), so the popover's centring is undone. A set width:
+     the preview is a size container, which gives a shrink-to-fit box no width at all. */
   .record-peek-card {
     position: fixed;
     inset: auto;
     overflow: auto;
-    max-inline-size: min(36rem, calc(100vw - 1rem));
+    inline-size: min(36rem, calc(100vw - 1rem));
     max-block-size: min(32rem, calc(100vh - 1rem));
     margin: 0;
     padding: var(--space-2);

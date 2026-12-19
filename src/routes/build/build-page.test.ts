@@ -416,11 +416,13 @@ describe('make changes', () => {
       build: { landedAt: 't', appliedAt: 't', savedAt: 't' },
       brew: {
         _meta: { sources: [] },
+        book: [{ name: 'Ember Rods', id: 'ER' }],
         item: [{ name: 'Ember Rod' }, { name: 'Cinder Staff' }],
         monster: [{ name: 'Mire Hulk' }],
       },
     });
   const done = (): BuildPage => new BuildPage(doneIo());
+  const emberRod = (page: BuildPage) => page.pickable.find((g) => g.prop === 'item')!.records[0];
   /** A finished run on the desktop with Claude picked (or none); `askAgent` is what Claude answers. */
   const withAgent = (askAgent: BuildIo['askAgent'], picked = true): BuildPage => {
     const agent = async () => (picked ? { id: 'claude-acp' as const } : null);
@@ -434,11 +436,13 @@ describe('make changes', () => {
     await page.open(SOURCE.file);
     const body = html(page);
     expect(page.pickable.map((g) => [g.prop, g.records.map((r) => r.name)])).toEqual([
+      ['book', ['Ember Rods']],
       ['item', ['Ember Rod', 'Cinder Staff']],
       ['monster', ['Mire Hulk']],
     ]);
-    expect(actionTags(body, 'pick-record')).toHaveLength(3);
-    // Each name previews its record, so the creator can see what the run made before asking for a change.
+    expect(actionTags(body, 'pick-record')).toHaveLength(4);
+    // Each record's name previews it, so the creator sees what the run made before asking for a change; the book
+    // would draw all of itself, so its name stays plain.
     expect(actionTags(body, 'peek-record')).toHaveLength(3);
     // The agent makes the change: there is no prompt to copy and no reply to paste.
     for (const action of ['apply-change', 'copy-prompt', 'send-claude']) expect(hasAction(body, action)).toBe(false);
@@ -500,10 +504,10 @@ describe('make changes', () => {
     // The picker is in the card: Convert, where it was, is closed by now.
     expect(hasAction(html(page).split('id="build-make-changes"')[1], 'agent-pick')).toBe(true);
     run.applyChange.mockResolvedValueOnce(outcome());
-    expect(await page.makeChange([page.pickable[0].records[0]], 'make it very rare')).toBe(true);
+    expect(await page.makeChange([emberRod(page)], 'make it very rare')).toBe(true);
     const prompt = askAgent.mock.calls[0][0];
     expect(prompt).toContain('make it very rare');
-    expect(prompt).toContain('Ember Rod');
+    expect(prompt).toContain('"Ember Rod"');
     expect(prompt).not.toContain('Mire Hulk');
     expect(run.applyChange).toHaveBeenCalledWith(SOURCE.file, reply, expect.anything());
     expect(page.banner?.text).toContain('Replaced 1 record');
@@ -512,14 +516,14 @@ describe('make changes', () => {
   it("changes nothing when the agent stops early or fails, and says why", async () => {
     const cut = withAgent(async () => ({ text: '```json\n{"item": [', stopReason: 'max_tokens' }));
     await cut.open(SOURCE.file);
-    expect(await cut.makeChange([cut.pickable[0].records[0]], 'more')).toBe(false);
+    expect(await cut.makeChange([emberRod(cut)], 'more')).toBe(false);
     expect(cut.changeError).toMatch(/Claude stopped before it finished \(max_tokens\)\. Nothing was changed/);
 
     const down = withAgent(async () => {
       throw new Error('not signed in');
     });
     await down.open(SOURCE.file);
-    expect(await down.makeChange([down.pickable[0].records[0]], 'more')).toBe(false);
+    expect(await down.makeChange([emberRod(down)], 'more')).toBe(false);
     expect(down.changeError).toMatch(/Claude couldn't answer: not signed in/);
     expect(run.applyChange).not.toHaveBeenCalled();
     expect(down.busy).toBe('');
@@ -530,7 +534,7 @@ describe('make changes', () => {
     const page = withAgent(askAgent, false);
     await page.open(SOURCE.file);
     expect(page.canChange).toBe(false);
-    expect(await page.makeChange([page.pickable[0].records[0]], 'more')).toBe(false);
+    expect(await page.makeChange([emberRod(page)], 'more')).toBe(false);
     expect(askAgent).not.toHaveBeenCalled();
   });
 

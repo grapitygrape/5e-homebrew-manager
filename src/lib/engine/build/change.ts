@@ -83,8 +83,9 @@ export function pickableRecords(brew: Obj): { prop: string; records: PickableRec
   return out;
 }
 
-/** Book text is no record to preview. */
-const BOOK_PROPS = new Set(['book', 'bookData', 'adventure', 'adventureData']);
+/** Book text is no record to preview: it would draw the whole book. */
+const BOOK_PROPS: ReadonlySet<string> = new Set(['book', 'bookData', 'adventure', 'adventureData']);
+export const isBookProp = (prop: string): boolean => BOOK_PROPS.has(prop);
 
 /** The brew's record of this name (case aside), to preview; book text never. */
 export function recordNamed(brew: Obj, name: string): PickableRecord | null {

@@ -16,7 +16,7 @@
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
   import RecordPeek from '#lib/components/preview/RecordPeek.svelte';
   import LastChange from './LastChange.svelte';
-  import type { PickableRecord } from '#lib/engine/build/index.ts';
+  import { isBookProp, type PickableRecord } from '#lib/engine/build/index.ts';
   import { plural } from '#lib/util.ts';
   import { BUSY_TEXT, type BuildPage } from '#lib/state/build-page.svelte.ts';
 
@@ -58,7 +58,7 @@
           {#each group.records as r (keyOf(r))}
             <label class="make-changes-record">
               <input type="checkbox" data-action="pick-record" bind:checked={picked[keyOf(r)]} disabled={!!page.busy} />
-              {#if page.brew}
+              {#if page.brew && !isBookProp(r.prop)}
                 <RecordPeek type={r.prop} entity={(page.brew[r.prop] as unknown[])[r.index]} doc={page.brew} label={r.name} />
               {:else}{r.name}{/if}
             </label>
