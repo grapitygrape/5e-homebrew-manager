@@ -30,19 +30,24 @@ import {
   brewFileName,
   changePrompt,
   detailsFromPdfName,
+  failedNote,
   guessSource,
   guidesForProps,
+  looseNote,
   lossWaiting,
   needsLook,
+  partOwner,
   pickableRecords,
   pickedRecords,
   rowKey,
   rowNotes,
   sourceProblems,
+  summaryGroups,
   titleDoubt,
   type BuildListing,
   type BuildSource,
   type BuildState,
+  type LooseNote,
   type PickableRecord,
   type RowNote,
 } from '#lib/engine/build/index.ts';
@@ -270,17 +275,44 @@ export class BuildPage {
           brew: this.brew,
           recordNotes: this.build?.recordNotes,
           converterNotes: this.build?.converterNotes,
-          foundryFailed: this.foundryFailed,
+          // A creature's action goes on the creature's row.
+          foundryFailed: this.foundryFailed.map((f) => {
+            const key = this.files?.state.records[f.id]?.key;
+            const owner = partOwner(key);
+            return { ...f, ...(key ? { prop: key.prop } : {}), ...(owner ? { owner } : {}) };
+          }),
           changed: this.build?.changed,
         })
       : null,
   );
-  /** The converter's notes that name no record of the file, for the run's own list. */
-  looseNotes = $derived(this.rows?.loose ?? this.converterNotes);
+  /** The converter's notes that name no record of the file, with the list each is about. */
+  looseNotes = $derived<LooseNote[]>(this.rows?.loose ?? this.converterNotes.map(looseNote));
   /** Records with something to look at. */
   needLook = $derived(this.rows ? [...this.rows.byRow.values()].filter(needsLook).length : 0);
-  /** Everything Left out lists. */
-  leftOut = $derived(this.failed.length + this.foundryFailed.length);
+  /**
+   * The Conversion summary: the records by type, each type with the notes
+   * about it and no one record (sections that didn't make it in, converter
+   * notes), General first. The book's group is there whenever there's a
+   * coverage to show with it.
+   */
+  summary = $derived(
+    summaryGroups(
+      this.pickable,
+      [
+        ...this.failed.map((f) => failedNote(f, this.build?.types ?? {}, this.headings)),
+        ...this.looseNotes,
+        ...(this.missingScores === null
+          ? []
+          : [
+              {
+                text: `No PDF was given: ${this.missingScores ? `${this.missingScores} ${plural(this.missingScores, 'creature')} may be missing ability scores; ` : ''}tables weren't checked against the page.`,
+                ...(this.missingScores ? { tone: 'issue' as const } : {}),
+              },
+            ]),
+      ],
+      this.coverage ? ['book'] : [],
+    ),
+  );
   waiting = $derived.by<WaitingRequest[]>(() => {
     const files = this.files;
     if (!files || !this.status) return [];

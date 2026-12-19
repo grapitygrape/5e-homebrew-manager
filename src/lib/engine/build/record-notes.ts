@@ -22,6 +22,14 @@ export interface RowNote {
   changed?: boolean;
 }
 
+/** A note that names no record of the brew, with the list it is about when it says. */
+export interface LooseNote {
+  text: string;
+  prop?: string;
+  /** `issue`: something is wrong or missing, not only worth knowing. */
+  tone?: 'issue';
+}
+
 /** A record's row: its list and name, case aside. */
 export const rowKey = (prop: string, name: string): string => `${prop}\0${name.toLowerCase()}`;
 
@@ -51,7 +59,11 @@ export interface RowNotesInput {
   recordNotes?: RecordNote[];
   /** An older run's notes, as text: one that starts with a record's name goes on its row. */
   converterNotes?: string[];
-  foundryFailed?: { name: string; reason: string }[];
+  /**
+   * `prop`: the record's list; `owner`: the record a creature's, species' or
+   * background's part belongs to, which has the row.
+   */
+  foundryFailed?: { name: string; reason: string; prop?: string; owner?: { prop: string; name: string } }[];
   /** Records changed by Make changes, as "prop:name". */
   changed?: string[];
 }
@@ -60,7 +72,7 @@ export interface RowNotesInput {
  * Each record's notes, by `rowKey`, and the notes that name no record of the
  * brew (`loose`), for the run's own list.
  */
-export function rowNotes(input: RowNotesInput): { byRow: Map<string, RowNote[]>; loose: string[] } {
+export function rowNotes(input: RowNotesInput): { byRow: Map<string, RowNote[]>; loose: LooseNote[] } {
   const { brew } = input;
   const changed = new Set((input.changed ?? []).map((k) => k.toLowerCase()));
   const byRow = new Map<string, RowNote[]>();
@@ -70,7 +82,7 @@ export function rowNotes(input: RowNotesInput): { byRow: Map<string, RowNote[]>;
   };
   const converter = (prop: string, name: string, text: string, tone: RowNote['tone']) =>
     add(prop, name, { text, tone, from: 'converter', ...(changed.has(`${prop}:${name}`.toLowerCase()) ? { changed: true } : {}) });
-  const loose: string[] = [];
+  const loose: LooseNote[] = [];
 
   for (const g of pickableRecords(brew)) {
     if (isBookProp(g.prop)) continue;
@@ -86,30 +98,71 @@ export function rowNotes(input: RowNotesInput): { byRow: Map<string, RowNote[]>;
       if (found) converter(found.prop, found.name, `${n.text}, so your agent made it`, 'info');
       // The heading above may be a section's, not the record's own: say where, not what it's called.
       else
-        loose.push(
-          `A ${NOUNS[n.prop] ?? n.prop} under "${n.name}"${n.page ? ` (page ${n.page})` : ''}: ${n.text}, and no ${NOUNS[n.prop] ?? n.prop} of that name is in the file. Check that it's there.`,
-        );
+        loose.push({
+          text: `A ${NOUNS[n.prop] ?? n.prop} under "${n.name}"${n.page ? ` (page ${n.page})` : ''}: ${n.text}, and no ${NOUNS[n.prop] ?? n.prop} of that name is in the file. Check that it's there.`,
+          prop: n.prop,
+          tone: 'issue',
+        });
     } else if (found) {
       if (!CHECKED.test(n.text)) converter(found.prop, found.name, n.text, 'issue');
-    } else loose.push(`${n.name}: ${n.text}`);
+    } else loose.push({ text: `${n.name}: ${n.text}`, prop: n.prop, tone: 'issue' });
   }
 
   for (const n of input.converterNotes ?? []) {
     const named = noteRecord(brew, n);
-    if (!named) loose.push(n);
+    if (!named) loose.push(looseNote(n));
     else if (!CHECKED.test(named.rest)) converter(named.record.prop, named.record.name, named.rest, 'issue');
   }
 
   for (const f of input.foundryFailed ?? []) {
-    const r = recordNamed(brew, f.name);
+    const r = f.owner ? findRecord(brew, f.owner.prop, f.owner.name) : recordNamed(brew, f.name);
     // Each part of the reason starts with the record's name, which the row already shows.
     const reason = f.reason
       .split('; ')
       .map((part) => (part.startsWith(`${f.name} `) ? part.slice(f.name.length + 1) : part))
       .join('; ');
-    if (r) add(r.prop, r.name, { text: `Foundry data failed the checks: ${reason}`, tone: 'issue', from: 'foundry' });
+    // A part's failure goes on its creature's (or class's) row, named.
+    const text = `${f.owner ? `${f.name}: ` : ''}Foundry data failed the checks: ${reason}`;
+    if (r) add(r.prop, r.name, { text, tone: 'issue', from: 'foundry' });
+    else {
+      const prop = f.owner?.prop ?? f.prop;
+      loose.push({ text: `${f.name}: ${text}`, tone: 'issue', ...(prop ? { prop } : {}) });
+    }
   }
   return { byRow, loose };
+}
+
+/** The record list a note's words are about ("1 stat block warning", "the spell after"), when they name one. */
+const NOTE_NOUNS: [RegExp, string][] = [
+  [/table of contents/i, 'book'],
+  [/stat ?block|creature|monster/i, 'monster'],
+  [/\bspells?\b/i, 'spell'],
+  [/\bitems?\b/i, 'item'],
+  [/\bbackgrounds?\b/i, 'background'],
+  [/\bfeats?\b/i, 'feat'],
+  [/\bsubclass/i, 'subclass'],
+  [/\bclass(es)?\b/i, 'class'],
+  [/\bspecies\b|\brace\b/i, 'race'],
+  [/\btables?\b/i, 'table'],
+  [/\bchapters?\b|\bbook\b/i, 'book'],
+];
+
+/**
+ * The record a Foundry request's part has its row under: a creature's action
+ * or trait, a species' or background's trait. Class and subclass features
+ * are records of their own.
+ */
+export function partOwner(key: { monsterName?: string; raceName?: string; backgroundName?: string } | undefined): { prop: string; name: string } | undefined {
+  if (key?.monsterName) return { prop: 'monster', name: key.monsterName };
+  if (key?.raceName) return { prop: 'race', name: key.raceName };
+  if (key?.backgroundName) return { prop: 'background', name: key.backgroundName };
+  return undefined;
+}
+
+/** A converter note as text, with the list it names first, if any. */
+export function looseNote(text: string): LooseNote {
+  const prop = NOTE_NOUNS.find(([re]) => re.test(text))?.[1];
+  return prop ? { text, prop } : { text };
 }
 
 /** A row needs a look while it has an issue that a change hasn't touched. */

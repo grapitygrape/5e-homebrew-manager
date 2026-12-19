@@ -49,6 +49,13 @@ const SECTIONS = outlineOf(MARKDOWN, undefined, SOURCE.full).map((s) => s.id);
 const html = (page: BuildPage, desktop = false): string =>
   render(BuildView, { props: { page, desktop } }).body.replace(/<!--[\s\S]*?-->/g, '');
 
+/** One type's group in the Conversion summary, as rendered; '' when it isn't shown. */
+const summaryGroup = (body: string, key: string): string => {
+  const at = body.indexOf(`data-group="${key}"`);
+  return at < 0 ? '' : body.slice(at, body.indexOf('</fieldset>', at));
+};
+const shownGroups = (body: string): string[] => [...body.matchAll(/data-group="([^"]+)"/g)].map((m) => m[1]);
+
 const callMeta = (id: string, kind: string, label: string): IntakeCallMeta =>
   ({ id, kind, label, families: [], records: [], tokens: 100, promptTokens: 100 }) as unknown as IntakeCallMeta;
 
@@ -357,11 +364,18 @@ describe('a run waiting on requests', () => {
 });
 
 describe('a finished run', () => {
-  it('lists the records whose Foundry answer failed beside what the build left out', async () => {
+  it("puts what didn't make it in under its type, and a failed Foundry answer on its record's row", async () => {
     const page = new BuildPage(
       fakeIo({
         stage: 'done',
-        build: { landedAt: 't', appliedAt: 't', savedAt: 't', failed: [{ section: SECTIONS[2], name: 'Cinder Staff', reason: 'no rarity' }] },
+        build: {
+          landedAt: 't',
+          appliedAt: 't',
+          savedAt: 't',
+          types: { [SECTIONS[2]]: 'item' },
+          failed: [{ section: SECTIONS[2], name: 'Cinder Staff', reason: 'no rarity' }],
+        },
+        brew: { item: [{ name: 'Ember Rod' }], monster: [{ ...HULK }] },
         records: {
           'item|ember rod|emberrods': {
             key: { prop: 'item', name: 'Ember Rod', source: 'EmberRods' },
@@ -371,16 +385,25 @@ describe('a finished run', () => {
             reason: "quote not in the record's text",
             at: 't',
           },
+          // A creature's action: its row is the creature's.
+          'action|slam|emberrods|mire hulk|emberrods': {
+            key: { prop: 'action', name: 'Slam', source: 'EmberRods', monsterName: 'Mire Hulk', monsterSource: 'EmberRods' },
+            hash: 'h',
+            status: 'invalid',
+            call: 'hulk-1',
+            reason: 'Slam activity attack: no damage',
+            at: 't',
+          },
         },
       }),
     );
     await page.open(SOURCE.file);
     const body = html(page);
-    const left = body.slice(body.indexOf('Left out'));
-    expect(left).toMatch(/Left out \(2\)/);
-    expect(left).toContain('no rarity');
-    expect(left).toContain('Ember Rod');
-    expect(left).toContain('quote not in the record');
+    const items = summaryGroup(body, 'item');
+    expect(items).toMatch(/data-slot="group-note"[^>]*>Not in the file: Cinder Staff: no rarity/);
+    expect(items).toMatch(/data-slot="record-note"[^>]*>\s*Foundry data failed the checks: quote not in the record/);
+    expect(summaryGroup(body, 'monster')).toMatch(/data-slot="record-note"[^>]*>\s*Slam: Foundry data failed the checks: activity attack: no damage/);
+    expect(summaryGroup(body, 'general')).not.toMatch(/Not in the file|Foundry data failed/);
   });
 
   it('without a PDF says what was not checked, and offers save again', async () => {
@@ -400,11 +423,12 @@ describe('a finished run', () => {
     );
     await page.open(SOURCE.file);
     const body = html(page);
-    expect(body).toContain('2 creatures may be missing ability scores');
-    expect(body).toContain("tables weren't checked against the page");
+    const general = summaryGroup(body, 'general');
+    expect(general).toContain('2 creatures may be missing ability scores');
+    expect(general).toContain("tables weren't checked against the page");
     expect(hasAction(body, 'save-again')).toBe(true);
     expect(body).toContain('Send to Foundry');
-    expect(body).toContain('Make changes');
+    expect(body).toContain('Conversion summary');
     expect(body).toContain('C:\\Data\\content\\foundry\\Tester; Ember Rods.json');
   });
 });
@@ -443,15 +467,18 @@ describe('make changes', () => {
       ['item', ['Ember Rod', 'Cinder Staff']],
       ['monster', ['Mire Hulk']],
     ]);
+    // Nothing has notes (the run had no PDF, which General says), so every record shows, under its type's name.
+    expect(shownGroups(body)).toEqual(['general', 'book', 'item', 'monster']);
+    expect(body).toMatch(/<legend[^>]*>\s*Item\s*<span[^>]*>2<\/span>/);
+    expect(body).toContain('Nothing stood out.');
     expect(actionTags(body, 'pick-record')).toHaveLength(4);
     // Each record's name previews it, so the creator sees what the run made before asking for a change; the book
-    // would draw all of itself, so its name stays plain.
+    // would draw all of itself, so its name stays plain, and the whole book opens under it instead.
     expect(actionTags(body, 'peek-record')).toHaveLength(3);
+    expect(hasAction(summaryGroup(body, 'book'), 'show-book')).toBe(true);
     // The agent makes the change: there is no prompt to copy and no reply to paste.
     for (const action of ['apply-change', 'copy-prompt', 'send-claude']) expect(hasAction(body, action)).toBe(false);
     for (const action of ['change-note', 'make-change']) expect(hasAction(body, action)).toBe(false);
-    // Nothing needs a look, so nothing to filter by.
-    expect(hasAction(body, 'only-needs-look')).toBe(false);
   });
 
   it('a change asked for while another step runs waits in the queue, and says for what', async () => {
@@ -502,12 +529,23 @@ describe('make changes', () => {
     expect(page.notesOf('spell', 'Ember Bolt')).toEqual([
       { text: "the converter couldn't read it, so your agent made it", tone: 'info', from: 'converter' },
     ]);
-    expect(page.looseNotes).toEqual([`A spell under "Lost Bolt" (page 9): the converter couldn't read it, and no spell of that name is in the file. Check that it's there.`, 'The book has no table of contents.']);
-    // Only the creature needs a look, so the list starts filtered to it.
+    // A note about no one record goes under the type it names.
+    expect(page.looseNotes).toEqual([
+      {
+        text: `A spell under "Lost Bolt" (page 9): the converter couldn't read it, and no spell of that name is in the file. Check that it's there.`,
+        prop: 'spell',
+        tone: 'issue',
+      },
+      { text: 'The book has no table of contents.', prop: 'book' },
+    ]);
+    // Only the creature needs a look; the list starts with what has notes, so the item without any is left out.
     expect(page.needLook).toBe(1);
     const body = html(page, true);
     expect(body).toContain('data-slot="records-need-look"');
-    expect(actionTags(body, 'pick-record')).toHaveLength(1);
+    expect(shownGroups(body)).toEqual(['general', 'book', 'monster', 'spell']);
+    expect(summaryGroup(body, 'spell')).toContain('A spell under "Lost Bolt" (page 9)');
+    expect(summaryGroup(body, 'book')).toContain('The book has no table of contents.');
+    expect(actionTags(body, 'pick-record')).toHaveLength(2);
     expect(body).toMatch(/data-slot="record-note"[^>]*>\s*no ability scores/);
 
     // The creature's notes go with the change.
@@ -526,7 +564,10 @@ describe('make changes', () => {
     // The check is gone with the fix; the converter's note stays, marked as changed since.
     expect(page.notesOf('monster', 'Mire Hulk')).toEqual([{ text: differ, tone: 'issue', from: 'converter', changed: true }]);
     expect(page.needLook).toBe(0);
-    expect(html(page, true)).toContain('You changed it since: ability scores differ');
+    // Fixed, the creature keeps its row, so another change can be asked for on it.
+    const after = html(page, true);
+    expect(summaryGroup(after, 'monster')).toContain('You changed it since: ability scores differ');
+    expect(actionTags(after, 'pick-record')).toHaveLength(2);
   });
 
   it('a change while another step runs is refused', async () => {
@@ -1115,7 +1156,7 @@ describe('review and send', () => {
     expect(body).not.toContain('Send to Foundry');
   });
 
-  it('a run held for a loss still offers the send, with Accept the loss first among the things to look at', async () => {
+  it('a run held for a loss still offers the send, and Accept the loss under the book', async () => {
     const lost = { percent: 72, words: 1000, lost: 280, passages: [{ words: 280, page: 3, lastPage: 4, first: 'Lost words' }] };
     const page = new BuildPage(
       fakeIo({ stage: 'save', build: { landedAt: 't', appliedAt: 't', savedAt: 't', coverage: { markdown: lost } } }),
@@ -1126,8 +1167,10 @@ describe('review and send', () => {
     const body = html(page);
     expect(body).toContain('Send to Foundry');
     expect(body).toContain("isn't in Foundry yet");
-    const review = body.slice(body.indexOf('Worth a look first'));
-    expect(hasAction(review, 'accept-loss')).toBe(true);
+    expect(body).toContain('data-slot="loss-waiting"');
+    const book = summaryGroup(body, 'book');
+    expect(hasAction(book, 'accept-loss')).toBe(true);
+    expect(book).toContain('Lost words');
   });
 
   it('notes a send with the run, so the page and the run list can say where it went', async () => {

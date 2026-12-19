@@ -31,6 +31,12 @@ import { resolveFluffRecords } from './json-renderer/fluff/index.ts';
 import type { Excluded, ItemLookupData } from './json-renderer/item/index.ts';
 import type { SpellStyle } from './json-renderer/spell/index.ts';
 import { subraceName } from './json-renderer/race/index.ts';
+import {
+  bookToHtml,
+  resolveBooks,
+  toBookDoc,
+  type BookFile,
+} from './json-renderer/adventurebook/index.ts';
 import { HASHES } from './json-renderer/class/resolve.ts';
 import {
   RECORD_PROPS,
@@ -358,4 +364,30 @@ function isNamed(v: unknown): v is Rec & { name: string } {
   const o = v as Rec;
   const source = o.source ?? (o.inherits as Rec | undefined)?.source;
   return typeof o.name === 'string' && typeof source === 'string';
+}
+
+/**
+ * A file's books and adventures as one card's HTML, the way the site reads
+ * them, for a page that shows the whole text. Empty when it has none, or
+ * when they can't be read.
+ */
+export function booksHtml(
+  doc: Record<string, unknown>,
+  { style = 'one' }: Pick<PreviewOptions, 'style'> = {},
+): string {
+  try {
+    const file = plain(doc);
+    const { embed } = resolveFile(file, { style });
+    return resolveBooks([file as BookFile])
+      .map((book) =>
+        bookToHtml(toBookDoc(book, { style }), {
+          embed,
+          href: siteHref(),
+          headingLevel: 2,
+        }),
+      )
+      .join('');
+  } catch {
+    return '';
+  }
 }

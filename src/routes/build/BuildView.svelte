@@ -27,16 +27,15 @@
   import AnswerRoute from '#lib/components/intake/AnswerRoute.svelte';
   import WaitingCall from '#lib/components/intake/WaitingCall.svelte';
   import SendToFoundry from '#lib/components/build/SendToFoundry.svelte';
-  import MakeChanges from '#lib/components/build/MakeChanges.svelte';
+  import ConversionSummary from '#lib/components/build/ConversionSummary.svelte';
   import LastChange from '#lib/components/build/LastChange.svelte';
-  import RecordPeek from '#lib/components/preview/RecordPeek.svelte';
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { CALL_SIZE_PRESETS } from '#lib/engine/intake/index.ts';
-  import { passageLine, type Coverage } from '#lib/engine/convert/index.ts';
+  import type { Coverage } from '#lib/engine/convert/index.ts';
   import { formatLocalDate, plural } from '#lib/util.ts';
   import { BUSY_TEXT, PAGE_STEPS, type BuildPage } from '#lib/state/build-page.svelte.ts';
-  import { listingState, recordNamed, type PickableRecord } from '#lib/engine/build/index.ts';
+  import { listingState } from '#lib/engine/build/index.ts';
   import { AGENTS, MAX_AT_ONCE, agentLabel, agentMissing, type AgentId } from '#lib/agent-answer.ts';
 
   let {
@@ -124,13 +123,6 @@
     page.custom || !CALL_SIZE_PRESETS.includes(page.callTokens) ? 'custom' : String(page.callTokens),
   );
 </script>
-
-<!-- A record's name, previewed on hover when the brew holds it; else the name as text. -->
-{#snippet peekOr(name: string, found: PickableRecord | null = page.brew ? recordNamed(page.brew, name) : null)}
-  {#if found && page.brew}
-    <RecordPeek type={found.prop} entity={(page.brew[found.prop] as unknown[])[found.index]} doc={page.brew} label={name} />
-  {:else}{name}{/if}
-{/snippet}
 
 {#snippet stepNumber(i: number)}
   <span
@@ -738,102 +730,12 @@
         </div>
       {/if}
 
-      <!-- ── Worth a look ── -->
-      <h3 class="build-subhead">Worth a look first</h3>
-      <div class="build-looks">
-        {#if page.lossWaiting}
-          <div class="build-look build-look-needs">
-            <StatusText as="p" variant="warning">
-              {lossLine}, so the run waits for you. Check what's missing below; if the file can do without it, accept the
-              loss. You can send to Foundry either way.
-            </StatusText>
-            <div class="build-row">
-              <Button data-action="accept-loss" disabled={!!page.busy} onclick={page.acceptLoss}>Accept the loss</Button>
-            </div>
-          </div>
-        {/if}
-
-        {#if page.leftOut}
-          <details class="build-look" open={page.leftOut <= 5}>
-            <summary>Left out ({page.leftOut}): not in the file, or in it without its Foundry details</summary>
-            {#if page.failed.length}
-              <p class="build-muted">
-                These didn't make it into the file. Everything else was kept. Hover a name to see the record; Shift+click
-                keeps it open.
-              </p>
-              <ul>
-                {#each page.failed as f, i (i)}
-                  {@const heading = page.headings[f.section] ?? f.section}
-                  <li><strong>{heading}</strong>{f.name && f.name !== heading ? ` · ${f.name}` : ''}: {f.reason}</li>
-                {/each}
-              </ul>
-            {/if}
-            {#if page.foundryFailed.length}
-              <p class="build-muted">
-                These are in the file, but their Foundry answer failed the checks, so they go to Foundry without it.
-                Prepare for Foundry can ask again.
-              </p>
-              <ul>
-                {#each page.foundryFailed as f (f.id)}<li><strong>{@render peekOr(f.name)}</strong>: {f.reason}</li>{/each}
-              </ul>
-            {/if}
-          </details>
-        {/if}
-
-        {#if page.coverage}
-          {@const c = page.coverage}
-          <details class="build-look" open={page.lossWaiting}>
-            <summary>
-              <span class="build-look-count">{percent(c.markdown)}</span> of your text's words are in the file{#if c.pdf},
-                and {percent(c.pdf)} of the PDF's{/if}
-            </summary>
-            {#if c.markdown.passages.length}
-              <p class="build-muted">Missing from the file, longest first:</p>
-              <ul>
-                {#each c.markdown.passages as p, i (i)}<li>{passageLine(p)}</li>{/each}
-              </ul>
-            {/if}
-            {#if c.pdf?.passages.length}
-              <p class="build-muted">In the PDF but not in the file (your text may have lost these too), longest first:</p>
-              <ul>
-                {#each c.pdf.passages as p, i (i)}<li>{passageLine(p)}</li>{/each}
-              </ul>
-            {/if}
-            {#if page.build?.lossAcceptedAt}<p class="build-muted">You accepted the loss.</p>{/if}
-          </details>
-        {/if}
-
-        {#if page.needLook}
-          <p class="build-muted" data-slot="records-need-look">
-            {page.needLook} {plural(page.needLook, 'record')} {page.needLook === 1 ? 'needs' : 'need'} a look: each says why
-            under <a href="#build-make-changes">Make changes</a>, and the note goes once a change fixes it.
-          </p>
-        {/if}
-        <!-- The notes that name a record are on its row in Make changes; these name none. -->
-        {#if page.looseNotes.length}
-          <details class="build-look">
-            <summary>The converter's other notes ({page.looseNotes.length})</summary>
-            <p class="build-muted">What the converter couldn't read for sure when the run started, about no one record.</p>
-            <ul>
-              {#each page.looseNotes as n, i (i)}<li>{n}</li>{/each}
-            </ul>
-          </details>
-        {/if}
-
-        {#if page.missingScores !== null}
-          <StatusText as="p" variant="warning">
-            No PDF was given:
-            {#if page.missingScores}
-              {page.missingScores} {plural(page.missingScores, 'creature')} may be missing ability scores;
-            {/if}
-            tables weren't checked against the page.
-          </StatusText>
-        {/if}
-
-        {#if !page.lossWaiting && !page.leftOut && !page.looseNotes.length && !page.needLook && page.missingScores === null && !(page.coverage?.markdown.passages.length)}
-          <p class="build-muted">Nothing stood out.</p>
-        {/if}
-      </div>
+      <!-- Every note is under its type in the Conversion summary; the loss that holds the run is said here too. -->
+      {#if page.lossWaiting}
+        <StatusText as="p" variant="warning" data-slot="loss-waiting">
+          {lossLine}, so the run waits for you: see Book under <a href="#build-conversion-summary">Conversion summary</a>.
+        </StatusText>
+      {/if}
 
       {#if page.answeredSummary.length}
         <h3 class="build-subhead">Who answered</h3>
@@ -844,7 +746,7 @@
 
       <!-- Once the file is written: a change sends the run back to Foundry, and more can be asked meanwhile.
            The agent picker is Convert's while that step is open, so the page has one. -->
-      {#if landed}<MakeChanges {page} picker={page.step === 2 ? undefined : agentPicker} />{/if}
+      {#if landed}<ConversionSummary {page} picker={page.step === 2 ? undefined : agentPicker} />{/if}
 
       <p class="build-muted build-another">
         <Link size="small" variant="text" href="/build">Build another book</Link>
@@ -1207,29 +1109,6 @@
     align-content: start;
     justify-items: start;
     gap: var(--space-1);
-  }
-
-  .build-looks {
-    display: grid;
-    border-block-start: 1px solid var(--border);
-  }
-
-  .build-look {
-    display: grid;
-    gap: var(--space-2);
-    padding-block: var(--space-2);
-    border-block-end: 1px solid var(--border);
-
-    & > summary {
-      cursor: pointer;
-    }
-  }
-
-  .build-look-count {
-    display: inline-block;
-    min-inline-size: 3.5rem;
-    color: var(--warn);
-    font-weight: var(--font-weight-semibold);
   }
 
   .build-another {

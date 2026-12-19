@@ -1,6 +1,11 @@
 /** Tests for engine/preview.ts — which entities get which of the JSON renderer's outputs. */
 import { describe, it, expect } from 'vitest';
-import { entityPreview, entryPreview, richPreview } from '../preview.ts';
+import {
+  booksHtml,
+  entityPreview,
+  entryPreview,
+  richPreview,
+} from '../preview.ts';
 
 const zap = {
   name: 'Zap',
@@ -414,5 +419,35 @@ describe('richPreview, reactive input', () => {
     expect(richPreview('class', doc.class[0], { doc })?.html).toContain(
       'class-card',
     );
+  });
+});
+
+describe('booksHtml', () => {
+  it("draws a file's book text, chapter after chapter, and nothing for a file with none", () => {
+    const doc = {
+      book: [
+        {
+          name: 'Ember Rods',
+          id: 'ER',
+          source: 'ER',
+          contents: [{ name: 'Rods' }, { name: 'Staves' }],
+        },
+      ],
+      bookData: [
+        {
+          id: 'ER',
+          source: 'ER',
+          data: [
+            { type: 'section', name: 'Rods', entries: ['A {@b hot} rod.'] },
+            { type: 'section', name: 'Staves', entries: ['A tall staff.'] },
+          ],
+        },
+      ],
+    };
+    const html = booksHtml(doc);
+    expect(html).toContain('Ember Rods');
+    expect(html.indexOf('A <strong>hot</strong> rod.')).toBeGreaterThan(-1);
+    expect(html.indexOf('A tall staff.')).toBeGreaterThan(html.indexOf('hot'));
+    expect(booksHtml({ spell: [zap] })).toBe('');
   });
 });

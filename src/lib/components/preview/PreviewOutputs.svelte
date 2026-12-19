@@ -10,38 +10,16 @@
   the output's top edge, below the switches.
 -->
 <script lang="ts">
-  // The JSON renderer's card look: shared first, then each type's own.
-  import '../../engine/json-renderer/core/print/card.css';
-  import '../../engine/json-renderer/spell/spell.css';
-  import '../../engine/json-renderer/item/item.css';
-  import '../../engine/json-renderer/creature/creature.css';
-  import '../../engine/json-renderer/class/class.css';
-  import '../../engine/json-renderer/race/race.css';
-  import '../../engine/json-renderer/optionalfeature/optionalfeature.css';
-  import '../../engine/json-renderer/conditiondisease/conditiondisease.css';
-  import '../../engine/json-renderer/action/action.css';
-  import '../../engine/json-renderer/deity/deity.css';
-  import '../../engine/json-renderer/object/object.css';
-  import '../../engine/json-renderer/vehicle/vehicle.css';
-  import '../../engine/json-renderer/traphazard/traphazard.css';
-  import '../../engine/json-renderer/reward/reward.css';
-  import '../../engine/json-renderer/language/language.css';
-  import '../../engine/json-renderer/table/table.css';
-  import '../../engine/json-renderer/recipe/recipe.css';
-  import '../../engine/json-renderer/facility/facility.css';
-  import '../../engine/json-renderer/deck/deck.css';
-  import '../../engine/json-renderer/object/object.css';
   import type { Snippet } from 'svelte';
-  import type { Attachment } from 'svelte/attachments';
   import type { RichPreview } from '#lib/engine/preview.ts';
   import { copyRich, copyText } from '#lib/clipboard.ts';
-  import { openSiteBrowser } from '#lib/api/index.ts';
   import {
     previewPrefs,
     type PreviewFormat,
   } from '#lib/state/preview-prefs.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import DiscordEmbedPreview from './DiscordEmbedPreview.svelte';
+  import RendererCard from './RendererCard.svelte';
 
   let { rich, note }: { rich: RichPreview; note?: Snippet } = $props();
 
@@ -60,19 +38,6 @@
     { id: 'text', label: 'Text', copies: 'plain text' },
   ];
 
-  // The card links to site paths ("spells.html#…"); open them on the local
-  // preview site, which has this homebrew loaded, not inside the manager.
-  const openSiteLinks: Attachment<HTMLElement> = (el) => {
-    const onclick = (e: MouseEvent) => {
-      const a = (e.target as Element).closest('a[href]');
-      const href = a?.getAttribute('href') ?? '';
-      if (!href || /^[a-z]+:/i.test(href)) return;
-      e.preventDefault();
-      void openSiteBrowser(href);
-    };
-    el.addEventListener('click', onclick);
-    return () => el.removeEventListener('click', onclick);
-  };
   const format = $derived(previewPrefs.format);
   const copies = $derived(FORMATS.find((f) => f.id === format)?.copies ?? '');
 
@@ -158,9 +123,7 @@
       <div class="preview-outputs-note">{@render note()}</div>
     {/if}
     {#if format === 'card'}
-      <div class="preview-outputs-card" {@attach openSiteLinks}>
-        {@html rich.html}
-      </div>
+      <RendererCard class="preview-outputs-card" html={rich.html} />
     {:else if format === 'discord'}
       <DiscordEmbedPreview embed={rich.embed} length={rich.embedLength} />
     {:else}
@@ -251,41 +214,10 @@
 
   /* The note and the output read as one box. */
   .preview-outputs-body:has(> .preview-outputs-note) {
-    & .preview-outputs-card > :global(*),
+    & :global(.preview-outputs-card > *),
     & .preview-outputs-source {
       border-start-start-radius: 0;
       border-start-end-radius: 0;
-    }
-  }
-
-  /* ── Preview Outputs - Card ────────────────────────────────────────────── */
-  /* The renderer's card stylesheets draw the card; these pick its fonts and
-     colors. */
-  .preview-outputs-card {
-    --card-font-name: var(--font-display);
-    --card-font-body: var(--font-sans);
-    --card-size-name: 1.5rem;
-    --card-size: var(--text-sm);
-    --card-color-name: var(--gold-bright);
-    --card-color-label: var(--text-main);
-    --card-color-link: var(--gold-bright);
-    --card-color-dice: var(--text-figure);
-    --card-color-muted: var(--text-muted);
-    --card-color-edge: var(--border-strong);
-    --card-color-rule: var(--gold);
-    --card-color-stripe: var(--bg-hover);
-    --card-surface: var(--bg-app);
-
-    color: var(--text-main);
-    overflow-wrap: anywhere;
-
-    & :global(.dice) {
-      font-weight: var(--font-weight-medium);
-    }
-
-    /* A tag the site can't link to reads as text, not as a dead link. */
-    & :global(span.ref) {
-      color: inherit;
     }
   }
 
