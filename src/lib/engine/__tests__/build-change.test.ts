@@ -207,6 +207,13 @@ describe('applying a change', () => {
     expect(disk.calls.map((c) => c.id)).toEqual(['foundry-1']);
   });
 
+  it("passes each record's change note on to the Foundry pass's plan", async () => {
+    const { io } = fakeIo();
+    const notes = [{ prop: 'item', name: 'Ember Rod', note: 'Takes an action to activate.' }];
+    await applyChange(SOURCE.file, fence({ item: [{ name: 'Ember Rod', source: 'TestBook', rarity: 'legendary' }] }), io, notes);
+    expect(intakeRun.planIntakeRun).toHaveBeenLastCalledWith(SOURCE.file, expect.objectContaining({ notes }));
+  });
+
   it('re-applies and re-saves the Foundry version when no request waits', async () => {
     const { disk, io, saveSnapshot } = fakeIo();
     saveSnapshot.mockClear();

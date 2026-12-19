@@ -14,8 +14,42 @@ import { callSizeOptions, type PlannedCall } from './plan.ts';
 import type { CheckOptions } from './reply.ts';
 import { intakeGaps, type IntakeCallMeta, type IntakeGaps, type IntakeResultFile, type IntakeResultRecord } from './review.ts';
 import { checkCall, gateAll, planIntake, promptForCall, type IntakeContext } from './run.ts';
-import { markSent, type IntakeState, type ReplyOutcome } from './state.ts';
+import { markSent, noteRecord, type IntakeRecordKey, type IntakeState, type ReplyOutcome } from './state.ts';
 import { TEMPLATE_VERSION } from './templates.ts';
+
+/** What the creator asked to change in a record (Build New Source's "Make changes"), by its prop and name. */
+export interface CreatorNote {
+  prop: string;
+  name: string;
+  note: string;
+}
+
+/**
+ * The creator's notes as redo notes, so the next plan asks about each record
+ * again with its note in the prompt. A note on a family's own record (a
+ * creature, a class) goes on every record of the family: what it asks for,
+ * like an action's activation, is usually in a part the gate wouldn't pick.
+ */
+export function withCreatorNotes(ctx: IntakeContext, state: IntakeState, notes: CreatorNote[], at: string): IntakeState {
+  const byId = new Map<string, { key: IntakeRecordKey; notes: string[] }>();
+  for (const n of notes) {
+    const note = n.note.trim();
+    if (!note) continue;
+    const name = n.name.toLowerCase();
+    for (const fam of ctx.families)
+      for (const r of fam.records) {
+        if (r.key.prop !== n.prop || r.key.name?.toLowerCase() !== name) continue;
+        for (const each of r.parent ? fam.records : [r]) {
+          const got = byId.get(each.id) ?? { key: each.key, notes: [] };
+          if (!got.notes.includes(note)) got.notes.push(note);
+          byId.set(each.id, got);
+        }
+      }
+  }
+  let out = state;
+  for (const { key, notes: said } of byId.values()) out = noteRecord(out, key, said.join(' '), at);
+  return out;
+}
 
 export interface PlanStep {
   /** Each call's meta file and prompt. */

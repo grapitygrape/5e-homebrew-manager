@@ -569,7 +569,10 @@ describe('make changes', () => {
     expect(prompt).toContain('"Cinder Staff"');
     expect(prompt).not.toMatch(/- item "Cinder Staff"/);
     expect(prompt).not.toContain('Mire Hulk');
-    expect(run.applyChange).toHaveBeenCalledWith(SOURCE.file, reply, expect.anything());
+    // Only a record's own change goes on to its Foundry request.
+    expect(run.applyChange).toHaveBeenCalledWith(SOURCE.file, reply, expect.anything(), [
+      { prop: 'item', name: 'Ember Rod', note: 'make it very rare' },
+    ]);
     expect(page.banner?.text).toContain('Replaced 1 record');
   });
 

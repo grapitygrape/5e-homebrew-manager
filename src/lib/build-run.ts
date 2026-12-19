@@ -98,6 +98,7 @@ import {
   emptyIntakeState,
   stagedFor,
   textHash,
+  type CreatorNote,
   type IntakeCallMeta,
   type IntakeFiles,
   type IntakeState,
@@ -1336,11 +1337,14 @@ export class ChangeStalledError extends Error {
  * `appliedAt` and `savedAt` are cleared: the save stage would otherwise take
  * the old accept, apply and save as still done. A failure after the file is
  * written throws a `ChangeStalledError` that says so and carries the outcome.
+ * `notes`: what the creator asked to change in each record, passed on to its
+ * Foundry request (an action's activation is settled there, not in the file).
  */
 export async function applyChange(
   file: string,
   reply: string,
   io: BuildIo = apiBuildIo,
+  notes: CreatorNote[] = [],
 ): Promise<ChangeOutcome> {
   const build = (await io.state(file)).build;
   if (!build) throw new Error(`${file} has no build in progress.`);
@@ -1373,7 +1377,7 @@ export async function applyChange(
   // asked would go straight on to save the old answers.
   let planned: number;
   try {
-    planned = (await planIntakeRun(brewFile, { io })).calls;
+    planned = (await planIntakeRun(brewFile, { io, notes })).calls;
   } catch (e) {
     // Nothing asked, the run is where it was: the same reply applied again plans the requests.
     throw stalled(e, 'Apply the same reply again to try once more.');

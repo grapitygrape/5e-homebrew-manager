@@ -45,9 +45,11 @@ import {
   planStep,
   prepareIntake,
   staleCalls,
+  withCreatorNotes,
   withoutCalls,
   reportText,
   type Applied,
+  type CreatorNote,
   type ExportLike,
   type FileWritePlan,
   type FixStep,
@@ -163,16 +165,20 @@ export interface PlanOutcome {
   callTokens: number;
 }
 
-/** Plan a run: gate the records, write each call's prompt, mark them sent. `all`: check every record ("check everything"). */
+/**
+ * Plan a run: gate the records, write each call's prompt, mark them sent. `all`: check every record ("check everything").
+ * `notes`: what the creator asked to change in records, asked about again with the note in their prompts.
+ */
 export async function planIntakeRun(
   file: string,
-  opts: { all?: boolean; ctx?: IntakeContext; io?: IntakeIo; callTokens?: number } = {},
+  opts: { all?: boolean; ctx?: IntakeContext; io?: IntakeIo; callTokens?: number; notes?: CreatorNote[] } = {},
 ): Promise<PlanOutcome> {
   const io = opts.io ?? apiIntakeIo;
   const files = await io.files(file);
   const ctx = opts.ctx ?? (await readIntakeContext(file, io));
   // The call size: given now (kept as the book's from here on), the book's, the app's, the default.
-  const start = opts.callTokens ? { ...files.state, callTokens: opts.callTokens } : files.state;
+  const sized = opts.callTokens ? { ...files.state, callTokens: opts.callTokens } : files.state;
+  const start = opts.notes?.length ? withCreatorNotes(ctx, sized, opts.notes, nowIso()) : sized;
   const callTokens = start.callTokens ?? files.appCallTokens ?? DEFAULT_CALL_TOKENS;
   const step = planStep(ctx, start, {
     now: nowIso(),

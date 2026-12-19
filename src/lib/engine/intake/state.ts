@@ -443,6 +443,22 @@ export function requestRedo(
   return withRecord(state, id, { ...rec, redo: note, at });
 }
 
+/**
+ * The creator's note for a record about to be planned: kept as a redo note,
+ * so the gate picks it and its prompt carries the note. A record never asked
+ * about is queued with no hash, so the plan sends it.
+ */
+export function noteRecord(
+  state: IntakeState,
+  key: IntakeRecordKey,
+  note: string,
+  at: string,
+): IntakeState {
+  const id = recordKeyId(key);
+  const rec = state.records[id];
+  return withRecord(state, id, rec ? { ...rec, redo: note, at } : { key, hash: '', status: 'queued', at, redo: note });
+}
+
 // ---- reading and writing --------------------------------------------------
 
 const STATUSES = new Set<IntakeRecordStatus>([

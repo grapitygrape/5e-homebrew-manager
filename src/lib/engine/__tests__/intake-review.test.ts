@@ -28,6 +28,7 @@ import {
   runSummary,
   spotCheck,
   staleRecords,
+  withCreatorNotes,
   type ExportLike,
   type IntakeCallMeta,
   type IntakeResultFile,
@@ -200,6 +201,29 @@ describe('plan and check steps', () => {
       records: { ...plan.state.records, 'spell|ember lash|testbrew': { key, hash: 'older', status: 'accepted', at: NOW } },
     };
     expect(brewStatus(ctx, accepted).gaps.stale).toBe(1);
+  });
+
+  it("asks again with the creator's note, a class's note on each of its features", () => {
+    const state = withCreatorNotes(
+      ctx,
+      emptyIntakeState(),
+      [
+        { prop: 'class', name: 'Tinker', note: 'Spark Jolt takes a Reaction.' },
+        { prop: 'spell', name: 'Ember Lash', note: '  ' },
+      ],
+      NOW,
+    );
+    const plan = planStep(ctx, state, { now: NOW });
+    const noted = (name: string) =>
+      plan.calls.some((c) =>
+        c.prompt.split('RECORD ').some((r) => r.includes(`"name":"${name}"`) && r.includes("the creator's note for this record: Spark Jolt takes a Reaction.")),
+      );
+    expect(noted('Spark Jolt')).toBe(true);
+    // An empty note asks nothing.
+    expect(plan.calls.some((c) => c.prompt.includes("creator's note") && c.prompt.includes('"name":"Ember Lash"'))).toBe(false);
+    // Kept until the reply comes, so a lost call is asked again with it.
+    const feature = Object.values(plan.state.records).find((r) => r.key.name === 'Spark Jolt')!;
+    expect(feature).toMatchObject({ status: 'sent', redo: 'Spark Jolt takes a Reaction.' });
   });
 });
 

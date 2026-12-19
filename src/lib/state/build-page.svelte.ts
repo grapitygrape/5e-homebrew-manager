@@ -53,6 +53,7 @@ import {
   pastePrompt,
   promptFromCallFile,
   runSummary,
+  type CreatorNote,
   type IntakeCallMeta,
   type IntakeFiles,
 } from '#lib/engine/intake/index.ts';
@@ -948,7 +949,9 @@ export class BuildPage {
       }
     });
     if (reply == null) return why || (this.banner?.text ?? 'It could not be asked.');
-    const out = await this.#applyReply(reply);
+    // Each record's own note goes on to its Foundry request; the note for all of them is about the file.
+    const notes = picked.flatMap((p) => (p.note.trim() ? [{ prop: p.record.prop, name: p.record.name, note: p.note }] : []));
+    const out = await this.#applyReply(reply, notes);
     return out.ok ? '' : out.error;
   }
 
@@ -961,12 +964,12 @@ export class BuildPage {
     return out.ok;
   };
 
-  async #applyReply(reply: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  async #applyReply(reply: string, notes: CreatorNote[] = []): Promise<{ ok: true } | { ok: false; error: string }> {
     let result: { ok: true } | { ok: false; error: string } = { ok: false, error: '' };
     await this.#run('change', async () => {
       let out: ChangeOutcome;
       try {
-        out = await applyChange(this.file, reply, this.io);
+        out = await applyChange(this.file, reply, this.io, notes);
       } catch (e) {
         result = { ok: false, error: errorText(e) };
         // The file was written but the Foundry pass didn't restart: show what was done, and the run as it is.
