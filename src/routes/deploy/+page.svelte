@@ -225,16 +225,6 @@
     color: var(--text-muted);
   }
 
-  :global(:where(.deploy-view) .deploy-steps) {
-    display: grid;
-    gap: var(--hm-space-1-5);
-    margin-block: 0 var(--space-5);
-    padding-inline-start: var(--space-6);
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-    line-height: var(--line-height-normal);
-  }
-
   :global(:where(.deploy-view) .last-run) {
     margin-inline-start: auto;
     color: var(--text-muted);

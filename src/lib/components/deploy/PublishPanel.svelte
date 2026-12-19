@@ -1,11 +1,12 @@
 <!--
   PublishPanel - Deploy step 3: where the site goes (the deploy folders, then
   the user's deploy scripts), the two-click Publish button in the card head,
-  and when it last went out. Shared deploy styles (.deploy-lede, .deploy-steps, .not-set,
+  and when it last went out. Shared deploy styles (.deploy-lede, .not-set,
   .action-row, .last-run) come from routes/deploy/+page.svelte.
 -->
 <script lang="ts">
   import Panel from '#lib/ui/Panel.svelte';
+  import StepList from '#lib/ui/StepList.svelte';
   import PanelHead from '#lib/ui/PanelHead.svelte';
   import Button from '#lib/ui/Button.svelte';
   import type { DeployProgress } from '#lib/services/deploy-progress.ts';
@@ -46,7 +47,7 @@
   </PanelHead>
   {#if page.canPublish}
     <p class="deploy-lede">Publishes the site as it is in the 5e checkout:</p>
-    <ol class="deploy-steps">
+    <StepList>
       <li>
         {@render stepStatus(page.publishProgress, 'copy')}
         {#if page.overview?.siteDeployFolders.length}
@@ -64,7 +65,7 @@
           every file that changed since the last publish.
         </li>
       {/if}
-    </ol>
+    </StepList>
   {:else}
     <p class="not-set">
       There's nowhere to publish to yet. Add a folder under

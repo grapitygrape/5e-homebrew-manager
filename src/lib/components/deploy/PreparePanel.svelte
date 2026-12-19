@@ -2,11 +2,12 @@
   PreparePanel - Deploy step 1: what Prepare does, in order, each step ticked
   as the run reaches it, the Prepare button in the card head, and when it last
   ran. "Update and deploy" lives in the page header.
-  Shared deploy styles (.deploy-lede, .deploy-steps, .action-row, .last-run,
+  Shared deploy styles (.deploy-lede, .action-row, .last-run,
   .faint-note) come from routes/deploy/+page.svelte.
 -->
 <script lang="ts">
   import Panel from '#lib/ui/Panel.svelte';
+  import StepList from '#lib/ui/StepList.svelte';
   import PanelHead from '#lib/ui/PanelHead.svelte';
   import Button from '#lib/ui/Button.svelte';
   import type { DeployProgress } from '#lib/services/deploy-progress.ts';
@@ -41,7 +42,7 @@
   <p class="deploy-lede">
     Build an updated copy of the site for testing before publishing. In order, this will:
   </p>
-  <ol class="deploy-steps">
+  <StepList>
     <li>
       {@render stepStatus(page.prepareProgress, 'repos')}
       Update each repo to the version set in <a href="/sources">Source Data</a>.
@@ -91,7 +92,7 @@
         ? ` (${page.previewUrl})`
         : ''} to look over.
     </li>
-  </ol>
+  </StepList>
   <div class="action-row">
     {#if page.busy}
       <span class="faint-note">{page.busy}…</span>

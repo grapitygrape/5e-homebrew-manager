@@ -145,7 +145,7 @@
 
 <style>
   /* ── Deploy - Review List ───────────────────────────────────────────────── */
-  /* One line per check, spaced like Prepare's steps (.deploy-steps). */
+  /* One line per check, spaced like Prepare's steps (ui/StepList). */
   .review-list {
     display: grid;
     gap: var(--hm-space-1-5);
