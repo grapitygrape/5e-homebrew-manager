@@ -30,7 +30,7 @@ vi.mock('#lib/api/index.ts', () => ({
   saveChangeBackup: vi.fn(),
 }));
 
-const { applyChange, advanceBuild, checkBuild } = await import('#lib/build-run.ts');
+const { applyChange, applyPassageChange, advanceBuild, checkBuild } = await import('#lib/build-run.ts');
 type BuildIo = import('#lib/build-run.ts').BuildIo;
 
 const SOURCE: BuildSource = {
@@ -227,6 +227,28 @@ describe('applying a change', () => {
     // And advancing again does not save a third time.
     await advanceBuild(SOURCE.file, io);
     expect(saveSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('a passage change splices its section and saves the Foundry version again', async () => {
+    const { disk, io, saveSnapshot } = fakeIo();
+    const book = { id: 'TestBook', source: 'TestBook', data: [{ type: 'section', name: 'Spells', entries: ['cure wounds, bless'] }] };
+    disk.text[SOURCE.file] = `${JSON.stringify({ ...JSON.parse(BREW), bookData: [book] }, null, '\t')}\n`;
+    const before = disk.text[SOURCE.file];
+    saveSnapshot.mockClear();
+    const out = await applyPassageChange(
+      SOURCE.file,
+      fence({ type: 'section', name: 'Spells', entries: [{ type: 'list', items: ['cure wounds', 'bless'] }] }),
+      ['bookData', 0, 'data', 0],
+      io,
+    );
+    expect(out.changed).toEqual(['bookData:Spells']);
+    const brew = JSON.parse(disk.text[SOURCE.file]) as { bookData: { data: { entries: unknown[] }[] }[] };
+    expect(brew.bookData[0].data[0].entries).toEqual([{ type: 'list', items: ['cure wounds', 'bless'] }]);
+    expect(disk.backups[out.backup]).toBe(before);
+    expect(disk.log).toEqual(['backup', 'save']);
+    // The book's journal is written from the file, so the Foundry version is saved again.
+    expect(saveSnapshot).toHaveBeenCalledTimes(1);
+    expect(disk.state.build?.stage).toBe('done');
   });
 
   it('a planning failure after the file is written says so, with the backup, and leaves the run where it was', async () => {

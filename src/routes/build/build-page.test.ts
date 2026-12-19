@@ -26,13 +26,14 @@ vi.mock('#lib/build-pdf.ts', () => pdfRead);
 // A request's prompt and keeping a reply, for the agent; the rest of the api is the real one.
 const api = vi.hoisted(() => ({ getIntakeCallPrompt: vi.fn(), savePastedIntakeReply: vi.fn() }));
 vi.mock('#lib/api/index.ts', async (orig) => ({ ...(await orig<typeof import('#lib/api/index.ts')>()), ...api }));
-const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn(), applyChange: vi.fn() }));
+const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn(), applyChange: vi.fn(), applyPassageChange: vi.fn() }));
 vi.mock('#lib/build-run.ts', async (orig) => {
   const actual = await orig<typeof import('#lib/build-run.ts')>();
   run.startBuild.mockImplementation(actual.startBuild);
   run.checkBuild.mockImplementation(actual.checkBuild);
   run.applyChange.mockImplementation(actual.applyChange);
-  return { ...actual, startBuild: run.startBuild, checkBuild: run.checkBuild, applyChange: run.applyChange };
+  run.applyPassageChange.mockImplementation(actual.applyPassageChange);
+  return { ...actual, ...run };
 });
 
 const MARKDOWN = ['# Ember Rods', '', 'Rods of the deep.', '', '## Ember Rod', '', 'A rod.', '', '## Cinder Staff', '', 'A staff.'].join('\n');
@@ -122,6 +123,7 @@ beforeEach(() => {
   run.startBuild.mockClear();
   run.checkBuild.mockClear();
   run.applyChange.mockClear();
+  run.applyPassageChange.mockClear();
   api.getIntakeCallPrompt.mockClear();
   api.savePastedIntakeReply.mockClear();
 });
@@ -458,7 +460,7 @@ describe('make changes', () => {
     return page;
   };
 
-  it('lists the records to pick, and asks what to change only once something is picked', async () => {
+  it('lists the records to pick, with the change box always at the top', async () => {
     const page = done();
     await page.open(SOURCE.file);
     const body = html(page);
@@ -473,12 +475,17 @@ describe('make changes', () => {
     expect(body).toContain('Nothing stood out.');
     expect(actionTags(body, 'pick-record')).toHaveLength(4);
     // Each record's name previews it, so the creator sees what the run made before asking for a change; the book
-    // would draw all of itself, so its name stays plain, and the whole book opens under it instead.
+    // would draw all of itself, so its name stays plain, and the whole book opens above the types instead, beside
+    // the choice of every record or only those with notes.
     expect(actionTags(body, 'peek-record')).toHaveLength(3);
-    expect(hasAction(summaryGroup(body, 'book'), 'show-book')).toBe(true);
+    expect(body).toMatch(/data-action="show-book"[\s\S]*data-action="show-all-records"[\s\S]*data-action="show-only-issues"/);
+    expect(body).toMatch(/data-action="show-all-records"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*data-action="show-all-records"/);
     // The agent makes the change: there is no prompt to copy and no reply to paste.
     for (const action of ['apply-change', 'copy-prompt', 'send-claude']) expect(hasAction(body, action)).toBe(false);
-    for (const action of ['change-note', 'make-change']) expect(hasAction(body, action)).toBe(false);
+    // The change box is always there, at the top: with nothing picked it is a pass over the whole file.
+    for (const action of ['change-note', 'make-change']) expect(hasAction(body, action)).toBe(true);
+    expect(body).toContain('For the whole file');
+    expect(body.indexOf('data-action="change-note"')).toBeLessThan(body.indexOf('data-group="general"'));
   });
 
   it('a change asked for while another step runs waits in the queue, and says for what', async () => {
@@ -615,6 +622,63 @@ describe('make changes', () => {
       { prop: 'item', name: 'Ember Rod', note: 'make it very rare' },
     ]);
     expect(page.banner?.text).toContain('Replaced 1 record');
+  });
+
+  it('a general pass with nothing picked sends every record but the book text', async () => {
+    const askAgent = vi.fn(async (_prompt: string) => ({ text: '```json\n{"item": []}\n```', stopReason: 'end_turn' }));
+    const page = withAgent(askAgent);
+    await page.open(SOURCE.file);
+    run.applyChange.mockResolvedValueOnce(outcome());
+    await page.queueChange([], 'tidy every name');
+    const prompt = askAgent.mock.calls[0][0];
+    expect(prompt).toContain('"Ember Rod"');
+    expect(prompt).toContain('"Mire Hulk"');
+    expect(prompt).toMatch(/WHAT TO CHANGE IN ALL OF THEM\ntidy every name\n/);
+    expect(prompt).not.toMatch(/"book":/);
+    expect(run.applyChange).toHaveBeenCalled();
+  });
+
+  describe('a passage marked in the book', () => {
+    const section = (name: string, text: string) => ({ type: 'entries', name, entries: [text] });
+    const bookBrew = {
+      _meta: { sources: [] },
+      book: [{ name: 'Ember Rods', id: 'ER' }],
+      bookData: [{ id: 'ER', source: 'EmberRods', data: [{ type: 'section', name: 'Ember Rods', entries: [section('Spells', 'cure wounds, bless'), section('Lore', 'The rods were forged deep below.')] }] }],
+      item: [{ name: 'Ember Rod' }],
+    };
+    const bookPage = (askAgent: BuildIo['askAgent']): BuildPage => {
+      const io = fakeIo({ stage: 'done', build: { landedAt: 't', appliedAt: 't', savedAt: 't' }, brew: bookBrew });
+      const page = new BuildPage({ ...io, agent: async () => ({ id: 'claude-acp' as const }), askAgent, guide: async () => '' } as BuildIo);
+      page.desktop = true;
+      return page;
+    };
+    const spells = { anchor: { headings: ['Ember Rods', 'Spells'], quote: 'cure wounds, bless' }, heading: 'Ember Rods › Spells', note: 'make it a list' };
+
+    it('sends only its section and applies the answer there', async () => {
+      const reply = '```json\n{"type": "entries", "name": "Spells", "entries": []}\n```';
+      const askAgent = vi.fn(async (_prompt: string) => ({ text: reply, stopReason: 'end_turn' }));
+      const page = bookPage(askAgent);
+      await page.open(SOURCE.file);
+      run.applyPassageChange.mockResolvedValueOnce(outcome({ changed: ['bookData:Spells'], replaced: ['bookData:Spells'], added: [] }));
+      await page.queueChange([], '', [spells]);
+      const prompt = askAgent.mock.calls[0][0];
+      expect(prompt).toContain('cure wounds, bless');
+      expect(prompt).toContain('make it a list');
+      expect(prompt).not.toContain('forged deep below');
+      expect(prompt).not.toContain('"Ember Rod"');
+      expect(run.applyPassageChange).toHaveBeenCalledWith(SOURCE.file, reply, ['bookData', 0, 'data', 0, 'entries', 0], expect.anything(), []);
+      expect(page.changeError).toBe('');
+    });
+
+    it('fails without writing when the passage is gone by the time it runs', async () => {
+      const askAgent = vi.fn();
+      const page = bookPage(askAgent);
+      await page.open(SOURCE.file);
+      await page.queueChange([], '', [{ ...spells, anchor: { headings: ['Spells'], quote: 'a dragon sleeps here' } }]);
+      expect(page.changeError).toMatch(/The passage is no longer in the file/);
+      expect(askAgent).not.toHaveBeenCalled();
+      expect(run.applyPassageChange).not.toHaveBeenCalled();
+    });
   });
 
   it("changes nothing when the agent stops early or fails, and says why", async () => {

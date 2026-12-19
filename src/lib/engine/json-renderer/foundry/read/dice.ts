@@ -35,7 +35,8 @@ export type DamageType = (typeof DAMAGE_TYPES)[number];
 export interface Dice {
   number: number;
   die: number;
-  /** A flat bonus, or a formula such as "@mod". Empty when none. */
+  /** A flat bonus, or a formula such as "@mod" or "2 + @prof" (a roll
+   * adding "PB"). Empty when none. */
   bonus: string;
   /**
    * The roll also adds the summoning spell's level ("1d8 + 3 +
@@ -56,19 +57,25 @@ const DICE = /^\s*(?:\+\s*)?(\d+)\s*d\s*(\d+)\s*(?:([+-])\s*(\d+))?\s*$/i;
 
 /** "+ summonSpellLevel" ending a roll: the summoning spell's level. */
 const SUMMON_LEVEL = /\s*\+\s*summonSpellLevel\s*$/;
+/** "+ PB" ending a roll: the creature's proficiency bonus ("@prof"). */
+const PROF = /\s*\+\s*PB\s*$/;
 
 /**
  * "2d8 + 5" → { number: 2, die: 8, bonus: "5" }; null when it isn't one die
  * term with an optional flat bonus. A roll ending "+ summonSpellLevel" is read
  * without it and marked `summonLevel`; a die count that depends on the level
- * ("(summonSpellLevel - 4)d4") still isn't read.
+ * ("(summonSpellLevel - 4)d4") still isn't read. A roll ending "+ PB" adds
+ * "@prof" ("1d8 + 2 + PB" → bonus "2 + @prof").
  */
 export function parseDice(formula: string): Dice | null {
-  const plain = formula.replace(/−|–/g, '-');
+  let plain = formula.replace(/−|–/g, '-');
+  const prof = PROF.test(plain);
+  if (prof) plain = plain.replace(PROF, '');
   const summonLevel = SUMMON_LEVEL.test(plain);
   const m = DICE.exec(summonLevel ? plain.replace(SUMMON_LEVEL, '') : plain);
   if (!m) return null;
-  const bonus = m[4] ? (m[3] === '-' ? `-${m[4]}` : m[4]) : '';
+  const flat = m[4] ? (m[3] === '-' ? `-${m[4]}` : m[4]) : '';
+  const bonus = prof ? (flat ? `${flat} + @prof` : '@prof') : flat;
   return {
     number: Number(m[1]),
     die: Number(m[2]),

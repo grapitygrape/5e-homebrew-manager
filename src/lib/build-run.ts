@@ -70,6 +70,7 @@ import {
 } from '#lib/engine/build/index.ts';
 import { nameFixes, renameRecords } from '#lib/engine/build/names.ts';
 import { snapshotFiles } from '#lib/engine/build/snapshot.ts';
+import { spliceSection } from '#lib/engine/build/book-passage.ts';
 import {
   COVERAGE_ACCEPT,
   Tagger,
@@ -1351,27 +1352,61 @@ export async function applyChange(
   io: BuildIo = apiBuildIo,
   notes: CreatorNote[] = [],
 ): Promise<ChangeOutcome> {
-  const build = (await io.state(file)).build;
-  if (!build) throw new Error(`${file} has no build in progress.`);
-  if (!build.landedAt) throw new Error(`${file} has no homebrew file yet to change.`);
-  if (!io.readText || !io.saveText || !io.backupText) throw new Error('This run cannot change the file.');
-  const brewFile = build.source.file;
-
+  const { brewFile, raw } = await changeable(file, io);
   const parsed = parseModelReply(reply);
-  const raw = await io.readText(brewFile);
   const merged = mergeIntoBrew(raw, parsed);
   const label = (e: { prop: string; name: string }): string => `${e.prop}:${e.name}`;
   const replaced = merged.replaced.map(label);
   const added = merged.added.map(label);
   const changed = [...replaced, ...added];
   if (!changed.length) throw new Error(`The reply changes no records.${merged.warnings.length ? ` ${merged.warnings.join(' ')}` : ''}`);
+  return writeChange(file, brewFile, raw, merged.text, { changed, replaced, added, warnings: merged.warnings }, io, notes);
+}
 
+/**
+ * Put the agent's answer for one book section (engine/build/book-passage.ts)
+ * in its place, then as `applyChange`: kept first, and the run goes back
+ * through the Foundry stage, which writes the book's journal again.
+ */
+export async function applyPassageChange(
+  file: string,
+  reply: string,
+  path: readonly (string | number)[],
+  io: BuildIo = apiBuildIo,
+  notes: CreatorNote[] = [],
+): Promise<ChangeOutcome> {
+  const { brewFile, raw } = await changeable(file, io);
+  const spliced = spliceSection(raw, path, reply);
+  const changed = [`${path[0]}:${spliced.name}`];
+  return writeChange(file, brewFile, raw, spliced.text, { changed, replaced: changed, added: [], warnings: spliced.warnings }, io, notes);
+}
+
+/** The finished run's brew file and its text, or why it can't be changed. */
+async function changeable(file: string, io: BuildIo): Promise<{ brewFile: string; raw: string }> {
+  const build = (await io.state(file)).build;
+  if (!build) throw new Error(`${file} has no build in progress.`);
+  if (!build.landedAt) throw new Error(`${file} has no homebrew file yet to change.`);
+  if (!io.readText || !io.saveText || !io.backupText) throw new Error('This run cannot change the file.');
+  return { brewFile: build.source.file, raw: await io.readText(build.source.file) };
+}
+
+/** Keep the old text, write the new, and send the run back through the Foundry stage. */
+async function writeChange(
+  file: string,
+  brewFile: string,
+  raw: string,
+  text: string,
+  parts: Omit<ChangeOutcome, 'backup'>,
+  io: BuildIo,
+  notes: CreatorNote[],
+): Promise<ChangeOutcome> {
+  const { changed } = parts;
   // measured before anything is written: a failure here leaves the file as it was
-  const coverage = measure(await io.loadSource(file), merged.text);
-  const backup = await io.backupText(brewFile, raw);
-  await io.saveText(brewFile, merged.text);
+  const coverage = measure(await io.loadSource(file), text);
+  const backup = await io.backupText!(brewFile, raw);
+  await io.saveText!(brewFile, text);
 
-  const outcome: ChangeOutcome = { changed, replaced, added, warnings: merged.warnings, backup };
+  const outcome: ChangeOutcome = { ...parts, backup };
   const stalled = (e: unknown, next: string): ChangeStalledError =>
     new ChangeStalledError(
       `The file was changed (the old one is kept at ${backup}), but the Foundry pass could not restart: ${errorText(e)} ${next}`,

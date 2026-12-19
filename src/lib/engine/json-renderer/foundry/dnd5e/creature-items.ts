@@ -115,6 +115,17 @@ function withMod(p: DamagePart, abilityMod: number | null): DamagePart {
     : p;
 }
 
+/** A bonus's flat number and the formula after it ("2 + @prof" → 2 and
+ * "@prof"; "@prof" → 0 and "@prof"). */
+function splitBonus(bonus: string): { flat: number; formula: string } {
+  const m = /^\s*(-?\d+)?\s*(?:\+\s*)?(.*?)\s*$/.exec(bonus)!;
+  return { flat: Number(m[1] ?? 0), formula: m[2] };
+}
+
+/** A flat number and a formula as one bonus ("-2 + @prof"). */
+const joinBonus = (flat: number, formula: string): string =>
+  [flat ? String(flat) : '', formula].filter(Boolean).join(' + ');
+
 const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
 type AbilityKey = (typeof ABILITIES)[number];
 
@@ -312,15 +323,20 @@ export function featureItems(
       );
       const pick =
         hits.find(
-          (k) => first?.die && Number(first.bonus || 0) === mod(r.abilities[k]),
+          (k) =>
+            first?.die && splitBonus(first.bonus).flat === mod(r.abilities[k]),
         ) ?? hits[0];
       const ability = pick ?? dflt;
       const abilityMod = mod(r.abilities[ability]);
       // A flat first roll ("1 Piercing damage") gets no ability modifier:
       // it is a part of its own and the weapon's damage isn't rolled.
       const flat = first && !first.die;
+      // A formula in the roll ("1d8 + 2 + PB": "2 + @prof") stays beside it.
+      const firstBonus = splitBonus(first?.bonus ?? '');
       const baseBonus =
-        first && first.die ? Number(first.bonus || 0) - abilityMod : 0;
+        first && first.die
+          ? joinBonus(firstBonus.flat - abilityMod, firstBonus.formula)
+          : '';
       const restParts = rest.map((d) => withMod(part(d), abilityMod));
       const extra = flat ? [part(first), ...restParts] : restParts;
       // Melee is dnd5e's default; a ranged-only attack says so.
@@ -368,7 +384,7 @@ export function featureItems(
             first && first.die
               ? {
                   ...part(first),
-                  bonus: baseBonus ? String(baseBonus) : '',
+                  bonus: baseBonus,
                 }
               : {
                   number: null,
@@ -379,7 +395,7 @@ export function featureItems(
           ...(two && {
             versatile: {
               ...part(two.damage[0]),
-              bonus: baseBonus ? String(baseBonus) : '',
+              bonus: baseBonus,
             },
           }),
         },
@@ -498,6 +514,34 @@ export function featureItems(
       );
       a.name = 'Ongoing Damage';
       activities.push(a);
+    }
+    // Damage per 10 feet thrown: scaled by the steps, as the 2014
+    // compendium writes a fling ("Solid Surface Collision"); a save that
+    // deals "the same damage" gets it too.
+    if (f.collision) {
+      const parts = () =>
+        f.collision!.damage.map((d) =>
+          damagePart({ ...d, scaling: { mode: 'whole', number: 1 } }),
+        );
+      const scaling = {
+        allowed: true,
+        max: f.collision.steps ? String(f.collision.steps) : '',
+      };
+      const a = damageActivity(activities.length, base, parts());
+      a.name = 'Collision Damage';
+      (a.consumption as Record<string, unknown>).scaling = scaling;
+      activities.push(a);
+      const sv = f.collision.save
+        ? activities.find(
+            (x) =>
+              x.type === 'save' &&
+              !(x.damage as { parts: unknown[] }).parts.length,
+          )
+        : undefined;
+      if (sv) {
+        (sv.damage as { parts: DamagePart[] }).parts = parts();
+        (sv.consumption as Record<string, unknown>).scaling = scaling;
+      }
     }
     if (f.escape != null)
       activities.push(escapeActivity(activities.length, base, f.escape));

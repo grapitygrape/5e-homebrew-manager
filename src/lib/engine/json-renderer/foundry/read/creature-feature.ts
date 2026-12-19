@@ -85,6 +85,13 @@ export interface FeatureAttack {
    * that replaces the first one, or extra rolls on top of the hit.
    */
   variants?: AttackVariant[];
+  /**
+   * "{@damage 1d8 + 2} plus your Wisdom modifier Slashing damage": the
+   * summoner's ability whose modifier the hit adds ("Wisdom"). It's left out
+   * of the roll, as "+ summonSpellLevel" is: the summoning spell's summon
+   * activity adds it.
+   */
+  summonerModifier?: string;
 }
 
 export interface AttackVariant {
@@ -203,6 +210,13 @@ export interface FeatureReading {
    * at the start of each of its turns"), apart from what it deals at once.
    */
   ongoing?: Roll[];
+  /**
+   * "If a thrown target strikes a solid surface, the target takes 3 (1d6)
+   * bludgeoning damage for every 10 feet it was thrown": the damage per 10
+   * feet, the most 10-foot steps the text allows ("thrown up to 60 feet":
+   * 6), and whether the save it forces deals "the same damage".
+   */
+  collision?: { damage: Roll[]; steps?: number; save?: boolean };
   /** The DC to escape the grapple it imposes. */
   escape?: number;
   /** Legendary Resistance: its uses a day. */
@@ -302,6 +316,19 @@ const ONGOING = [
     String.raw`\b${EACH_TURN},\s+[^.]{0,60}?takes\s+(${CHUNKS})`,
     'gi',
   ),
+  // "A grappled creature takes 21 (6d6) acid damage at the start of its
+  // turn"; "… when it starts its turn".
+  new RegExp(
+    String.raw`takes\s+(${CHUNKS})\s+(?:at the (?:start|end) of (?:its|their) turns?|when it (?:starts|ends) its turn)\b`,
+    'gi',
+  ),
+  // "A creature that starts its turn restrained by the tentacles takes 10
+  // (3d6) bludgeoning damage", "Any creature that starts its turn in the
+  // burning slime takes …".
+  new RegExp(
+    String.raw`\b(?:creature|target)\s+(?:that|who)\s+(?:starts|ends)\s+(?:its|their)\s+turn\b[^.]{0,60}?\btakes\s+(${CHUNKS})`,
+    'gi',
+  ),
 ];
 /** "loses 5 ({@dice 1d10}) Hit Points at the start of each of its turns". */
 const ONGOING_LOSS = new RegExp(
@@ -362,6 +389,58 @@ function hitDamage(hit: string): { damage: Roll[]; variants: AttackVariant[] } {
   return { damage: rolls(main), variants };
 }
 
+/** "{@damage 1d6} plus PB piercing damage": the proficiency bonus after the
+ * tag, moved into it ("{@damage 1d6 + PB}", which parseDice reads). */
+const PB_AFTER = /\{@damage ([^}|]+)([^}]*)\}(\)?)\s+(?:plus|\+)\s+PB\b/gi;
+/** "{@damage 1d8 + 2} plus your Wisdom modifier Slashing damage": the
+ * summoner's modifier, between the roll and its types. */
+const YOUR_MODIFIER = new RegExp(
+  String.raw`(\{@damage [^}]+\}\)?)\s+(?:plus|\+)\s+your\s+(${ABILITY_NAME}|spellcasting ability)\s+modifier(?=\s+(?:of\s+)?(?:${TYPES})\b)`,
+  'gi',
+);
+/** "{@damage 1d8 + 3} of Radiant …": "of" before the types. */
+const OF_TYPES = new RegExp(
+  String.raw`(\{@damage [^}]+\}\)?)\s+of\s+(?=(?:${TYPES})\b)`,
+  'gi',
+);
+/** "Cold (Water only), or Fire (Fire only) damage": a note on which form
+ * deals a type, after the type. */
+const TYPE_NOTE = new RegExp(
+  String.raw`\b(${TYPES})\s+\([^()]{1,30}\)(?=,|\s+(?:or|and)\s|\s+damage\b)`,
+  'gi',
+);
+/** "{@damage 1d6 + 2} piercing damage or {@damage 1d6 + 2} bludgeoning
+ * damage (your choice)": one roll, of either type. */
+const EITHER_TYPE = new RegExp(
+  String.raw`(\{@damage ([^}|]+)[^}]*\}\)?\s+)(${TYPES})\s+damage,?\s+or\s+(?:\d+\s+\()?\{@damage \2(?:\|[^}]*)?\}\)?\s+(${TYPES})\s+damage(?=\s*\(your choice)`,
+  'gi',
+);
+
+/**
+ * A hit's wording of a summoned creature's damage, in the shape the damage
+ * readers take: "plus PB" inside the roll, the summoner's modifier taken out
+ * (and returned), a note on a type ("(Earth only)") and "of" before the types
+ * dropped, and the same roll of either of two types as one roll of both
+ * (as dnd5e writes a choice of type: one part, every type).
+ */
+function summonedHit(hit: string): { text: string; modifier?: string } {
+  let modifier: string | undefined;
+  const text = hit
+    .replace(
+      PB_AFTER,
+      (_m, f: string, rest: string, close: string) =>
+        `{@damage ${f.trimEnd()} + PB${rest}}${close}`,
+    )
+    .replace(YOUR_MODIFIER, (_m, roll: string, ability: string) => {
+      modifier ??= ability;
+      return roll;
+    })
+    .replace(OF_TYPES, '$1 ')
+    .replace(TYPE_NOTE, '$1')
+    .replace(EITHER_TYPE, '$1$3 or $4 damage');
+  return { text, ...(modifier && { modifier }) };
+}
+
 function readAttack(text: string, self = ''): FeatureAttack | undefined {
   const atk = /\{@atkr? ([a-z,]+)\}/.exec(text);
   if (!atk) return undefined;
@@ -377,7 +456,8 @@ function readAttack(text: string, self = ''): FeatureAttack | undefined {
     .split('{@actSave ')[0];
   const prose = PROSE_SAVE.exec(hitText);
   const after = prose ? hitText.slice(0, prose.index) : hitText;
-  const { damage, variants } = hitDamage(`{@h}${after}`);
+  const summoned = summonedHit(after);
+  const { damage, variants } = hitDamage(`{@h}${summoned.text}`);
   const conditions = conditionsIn(after, self);
   return {
     melee: kinds.some((k) => k.startsWith('m')),
@@ -394,6 +474,8 @@ function readAttack(text: string, self = ''): FeatureAttack | undefined {
     damage,
     ...(conditions.length && { conditions }),
     ...(variants.length && { variants }),
+    ...(summoned.modifier &&
+      damage.length && { summonerModifier: summoned.modifier }),
   };
 }
 
@@ -453,7 +535,10 @@ function readProseSave(
       const one = e ? rest.slice(0, e.index) : rest;
       if (PROSE_SAVE.test(one)) break;
       if (
-        /^On a (?:failed save|failure|failed saving throw)\b/i.test(one) &&
+        // "On a failed save, …", or "A creature takes 35 (10d6) fire damage
+        // … on a failed save, or half as much damage on a successful one."
+        (/^On a (?:failed save|failure|failed saving throw)\b/i.test(one) ||
+          /\bon (?:a )?failed sav(?:e|ing throw)\b/i.test(one)) &&
         rolls(one).length
       ) {
         fail += ' ' + one;
@@ -488,6 +573,35 @@ function readProseSave(
     ...(own && { own: true }),
   };
 }
+
+/**
+ * "If the boar moves at least 20 feet straight toward a target and then
+ * hits it with a tusk attack on the same turn, the target takes an extra 3
+ * (1d6) slashing damage. If the target is a creature, it must succeed on a
+ * DC 11 Strength saving throw or be knocked prone.": a charge, whose extra
+ * damage comes with the hit whatever the save. dnd5e's 2014 compendium
+ * writes it as the save's damage, taken in full on a success.
+ */
+const CHARGE =
+  /\bIf\s+([^.,]{1,60}?\s+(?:moves|rolls)\s+at least\s+\d+\s+(?:feet|ft\.)\s+straight toward\s+(?:a|the)\s+(?:target|creature)\b[^.]*?),\s+the target takes an extra\s+([^.]*?(?<!@)\bdamage)\b/i;
+
+/** "takes 3 ({@damage 1d6}) bludgeoning damage for every 10 feet it was
+ * thrown": damage that grows with the distance (`collision`). */
+const PER_TEN_FEET = new RegExp(
+  String.raw`\btakes?\s+((?:\d+\s+\()?\{@damage [^}]+\}\)?\s+(?:(?:${TYPES})\s+)?damage)\s+for (?:every|each) 10 feet\b`,
+  'i',
+);
+/** "is thrown up to 60 feet", "is flung up 20 feet away". */
+const THROWN_UP_TO = /\b(?:thrown|flung)\s+up(?:\s+to)?\s+(\d+)\s+feet\b/i;
+
+/**
+ * "The target takes 18 (4d8) psychic damage, and it must succeed on a DC 14
+ * Intelligence saving throw or be stunned": damage taken whatever the save
+ * that follows (in the same sentence or the next). dnd5e's 2014 compendium
+ * writes it as the save's damage, taken in full (Feeblemind, as Charge).
+ */
+const TAKES_THEN_SAVE =
+  /(?:^|[.!]\s+)(?:The|That) (?:target|creature|caster) takes\s+([^.]*?(?<!@)\bdamage)\b/;
 
 /** "Failure by 5 or More: …": the margin and what follows it. */
 const FAIL_BY = /\bFailure by (\d+) or More:\s*/i;
@@ -835,8 +949,49 @@ export function readFeature(
     : named
       ? ongoingDamage(outside).rest
       : ongoing.rest;
-  const save = readSave(own, undefined, self);
+  const read = readSave(own, undefined, self);
+  // A failed save's named effects, one dealing damage: a save each.
+  const effects =
+    !options && read && !read.damage.length
+      ? failedSaveEffects(entries, read, self)
+      : undefined;
+  if (effects) out.options = effects;
+  const save = effects ? undefined : read;
   if (save) out.save = save;
+  // A charge's extra damage, before the save it forces (CHARGE).
+  let charge: string | undefined;
+  const ch =
+    save && !attack && !options && !save.damage.length
+      ? CHARGE.exec(own)
+      : null;
+  if (ch && PROSE_SAVE.test(own.slice(ch.index + ch[0].length))) {
+    const extra = rolls(ch[2]);
+    if (extra.length) {
+      save!.damage = extra;
+      save!.onSave = 'full';
+      const when = untag(ch[1]).trim();
+      charge = when.charAt(0).toUpperCase() + when.slice(1);
+    }
+  }
+  // Damage taken first, then the save (TAKES_THEN_SAVE).
+  const first =
+    save && !attack && !options && !save.damage.length
+      ? TAKES_THEN_SAVE.exec(own)
+      : null;
+  if (first) {
+    const after = own.slice(first.index + first[0].length);
+    const at = new RegExp(PROSE_SAVE.source, 'i').exec(after);
+    // The save follows in the same sentence or the next one.
+    const between = at ? after.slice(0, at.index) : '';
+    const extra = at ? rolls(first[1]) : [];
+    if (
+      extra.length &&
+      (between.match(/[.!]\s+(?=[A-Z])/g) ?? []).length <= 1
+    ) {
+      save!.damage = extra;
+      save!.onSave = 'full';
+    }
+  }
 
   if (!attack && !save && !options) {
     // "it deals an extra 4 (1d8) fire damage (included in the attack)":
@@ -872,6 +1027,22 @@ export function readFeature(
         : null);
     if (heal) out.heal = heal;
   }
+  // Damage per 10 feet thrown, and the save that deals "the same damage".
+  const perTen = PER_TEN_FEET.exec(text);
+  // Not when the text's damage is already read as damage it deals outright.
+  const collision = perTen && !out.damage?.length ? rolls(perTen[1]) : [];
+  if (collision.length) {
+    const steps = THROWN_UP_TO.exec(untag(text));
+    out.collision = {
+      damage: collision,
+      ...(steps && { steps: Math.floor(Number(steps[1]) / 10) }),
+      ...(save &&
+        !save.damage.length &&
+        /\bor take the same (?:impact )?damage\b/i.test(text) && {
+          save: true,
+        }),
+    };
+  }
   const plain = untag(text);
   // "At the end of each of the balor's turns", "the start of its turn".
   const turn =
@@ -881,22 +1052,36 @@ export function readFeature(
   if (turn)
     out.timing = turn[1].toLowerCase() === 'start' ? 'turnStart' : 'turnEnd';
   if (kind === 'trait' && (out.damage || out.heal || save || options)) {
-    const trigger = triggerOf(plain);
+    const trigger = charge ?? triggerOf(plain);
     if (trigger) out.trigger = withSelfLookup(trigger, self);
   }
   // The area its own text gives; options without one of their own share it
   // ("shoots a ray in a 60-foot line": each ray).
   const area = areaOf(options ? own : text, self);
   if (area && (save || options)) out.area = area;
-  // Only when the hit (before any save it forces) speaks of damage.
-  const hitText = text.split('{@h}').slice(1).join(' ');
+  // Only when the hit (before any save it forces) speaks of damage, other
+  // than the damage it goes on dealing each turn (read as `ongoing`).
+  const hitText = ongoing.rest.split('{@h}').slice(1).join(' ');
   const beforeSave = hitText.split(/\{@actSave |\{@dc |\bDC \d/)[0];
-  if (attack && !attack.damage.length && /\bdamage\b/i.test(beforeSave))
+  // Not a threshold ("takes 30 damage or more"), nor damage named again
+  // ("equal to the necrotic damage dealt", "if it takes any damage").
+  const speaksOfDamage = /\bdamage\b/i.test(
+    beforeSave.replace(
+      /\b\d+ damage or more\b|\bany damage\b|\bthe (?:[a-z]+ )?damage (?:dealt|taken)\b/gi,
+      '',
+    ),
+  );
+  if (attack && !attack.damage.length && speaksOfDamage)
     notes.push(`${out.name}: its damage on a hit isn't read`);
   // "1d8 + 3 + summonSpellLevel": read without the level (parseDice).
   if (/"summonLevel":true/.test(JSON.stringify(out)))
     notes.push(
       `${out.name}: the spell's level its roll adds is left to the summoning spell (its summon activity's damage or healing bonus)`,
+    );
+  // "plus your Wisdom modifier": read without it (summonedHit).
+  if (attack?.summonerModifier)
+    notes.push(
+      `${out.name}: "your ${attack.summonerModifier} modifier" its hit adds is left out (a summoned creature's summon activity adds it as its damage bonus)`,
     );
   return out;
 }
@@ -971,6 +1156,57 @@ function readOptions(
     options.filter((o) => o.save).length >= 2
     ? options
     : undefined;
+}
+
+/**
+ * "… must succeed on a DC 13 Wisdom saving throw or suffer one of the
+ * following effects": a list of named effects (at least one dealing damage,
+ * "Psychic Torment. The target takes 13 (2d12) psychic damage.") that a
+ * failed save leads to, one reading each: the feature's save, with the
+ * effect's own damage (none on a success) and conditions. dnd5e's 2024
+ * spells pack writes Bestow Curse so: a save activity per effect, named for
+ * it, the one that deals damage carrying it.
+ */
+function failedSaveEffects(
+  entries: unknown[],
+  parent: FeatureSave,
+  self: string,
+): FeatureReading['options'] {
+  const lists = entries.filter(isList) as { items: unknown[] }[];
+  if (lists.length !== 1) return undefined;
+  // Only a choice of one ("one of the following effects", "one random
+  // effect", "choose one", "the song's effect:"), not effects that all apply.
+  const lead = entries[entries.indexOf(lists[0]) - 1];
+  if (
+    typeof lead !== 'string' ||
+    !/\bone (?:of the following|random)\b|\bchoose one\b|\beffect:\s*$/i.test(
+      untag(lead),
+    )
+  )
+    return undefined;
+  const items = lists[0].items as (Record<string, unknown> | null)[];
+  if (items.length < 2 || items.some((i) => i?.type !== 'item' || !i.name))
+    return undefined;
+  const { conditions: _c, failBy: _f, ...shared } = parent;
+  const options = (items as Record<string, unknown>[]).map((i) => {
+    const t = strings(i.entries ?? i.entry ?? []).join(' ');
+    const conditions = conditionsIn(t, self);
+    return {
+      // "1–2: Decay", "1. Decay": without its roll.
+      name: untag(String(i.name))
+        .replace(/^\d+(?:\s*[–-]\s*\d+)?[:.]\s*/, '')
+        .replace(/\.$/, '')
+        .trim(),
+      save: {
+        ...shared,
+        // Not what it goes on dealing each turn (read as the feature's).
+        damage: rolls(ongoingDamage(t).rest),
+        onSave: 'none' as const,
+        ...(conditions.length && { conditions }),
+      },
+    };
+  });
+  return options.some((o) => o.save.damage.length) ? options : undefined;
 }
 
 /** Every trait and action of a creature, in stat block order. */

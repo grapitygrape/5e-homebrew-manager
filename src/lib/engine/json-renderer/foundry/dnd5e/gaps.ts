@@ -209,6 +209,11 @@ const MECHANICS: [string, RegExp][] = [
   ['an attack', /\bmake an? (?:melee|ranged)(?: spell| weapon)? attack\b/i],
 ];
 
+/** Saving throws in general, the bearer's own: "on saving throws", "to
+ * saving throws", "on all saving throws", "to your saving throws". */
+const OWN_SAVES =
+  /\b(?:on|to|in)\s+(?:all\s+|your\s+|its\s+|their\s+)?(?:(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma|death)\s+)?saving throws\b/gi;
+
 /** The text without the sentences about a save the creature (`self`)
  * itself makes. */
 function othersSaves(text: string, self: string): string {
@@ -357,10 +362,14 @@ function unreadDamage(d: Raw, text: string): string | undefined {
   return undefined;
 }
 
-/** A save the text forces on someone ("must succeed on", "DC 15", "a
- * Dexterity Saving Throw:"). */
+/** A save the text forces on someone ("must succeed on", "must first
+ * succeed on", "DC 15", "a Dexterity Saving Throw:", "if it fails a
+ * Dexterity saving throw", "that succeeds on a Constitution saving throw",
+ * "the saving throw DC", "the DC equals"). A save named without its
+ * ability ("succeeds on a saving throw against your spell") is someone
+ * else's. */
 const FORCES_SAVE =
-  /\b(?:must|to)\s+(?:make|succeed on|attempt|roll|repeat)\b[^.]*\bsav(?:e|ing throw)|\bmakes?\s+an?\s+(?:[\w,]+\s+){0,5}?sav(?:e|ing throw)\b|\bDC\s*\d+|\bsave DC\b|\bforc(?:e|es|ing)\s+(?:\w+\s+){0,4}?to make\b|\bon a (?:failed|successful)\s+(?:\w+\s+)?(?:save|saving throw|one)\b|\bfailed (?:save|saving throw)\b|\b(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) Saving Throw:/i;
+  /\b(?:succeeds?|fails?)\s+(?:on\s+)?an?\s+(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\s+sav(?:e|ing throw)\b(?!\s+against\b)|\bsaving throw DC\b|\bthe DC equals\b|\b(?:must|to)\s+(?:first\s+|then\s+|also\s+|instead\s+)?(?:make|succeed on|attempt|roll|repeat)\b[^.]*\bsav(?:e|ing throw)|\bmakes?\s+an?\s+(?:[\w,]+\s+){0,5}?sav(?:e|ing throw)\b|\bDC\s*\d+|\bsave DC\b|\bforc(?:e|es|ing)\s+(?:\w+\s+){0,4}?to make\b|\bon a (?:failed|successful)\s+(?:\w+\s+)?(?:save|saving throw|one)\b|\bfailed (?:save|saving throw)\b|\b(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) Saving Throw:/i;
 
 /** "per level of spell slot used", "for each frost token you hold": dice
  * the text gives by a level (not "for each slot level above 1st", the
@@ -542,7 +551,12 @@ function itemGaps(
     });
   // A creature's own saves ("the barghest must succeed on a DC 15
   // Constitution saving throw or be banished") are nothing it does.
-  const forced = opts.self ? othersSaves(text, opts.self) : text;
+  // The bearer's own saves ("Advantage on saving throws against extreme
+  // cold", "a +1 bonus to saving throws") are no save it forces either.
+  const forced = (opts.self ? othersSaves(text, opts.self) : text).replace(
+    OWN_SAVES,
+    '',
+  );
   const found = MECHANICS.filter(([w, rx]) =>
     rx.test(w === 'a save' ? forced : text),
   );

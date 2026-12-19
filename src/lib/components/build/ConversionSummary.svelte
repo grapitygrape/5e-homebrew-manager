@@ -3,16 +3,20 @@
   the file is written: what the run made, by type, with every note under
   the type it is about, and the change box.
 
-  General comes first, for notes about no one type; then the book, with how
-  much of the text made it, the words that didn't and the whole book to read
-  (BookPreview); then each type the file has. A record's notes sit beside
-  its name; a type's notes that name no one record (a section that never
-  made it in) sit above its records. By default only what has notes shows.
+  Above the types, the whole book to read (BookPreview) and which records
+  show. General comes first, for notes about no one type; then the book, with
+  how much of the text made it and the words that didn't; then each type the
+  file has. A record's notes sit beside its name; a type's notes that name no
+  one record (a section that never made it in) sit above its records. By
+  default only what has notes shows.
 
   Pick records, say what to change in each (a box opens on its row) and, if
   anything, in all of them, and the creator's agent makes it; each record's
-  notes go with its own change. Its answer is merged into the brew, which is
-  kept first, and the run goes back to the Foundry stage so the changed
+  notes go with its own change. A passage selected in the book and marked
+  ("Fix this…") becomes a row under the book, a change of its own for just
+  its section. The box for all sits at the top, always: with nothing picked
+  it is a pass over the whole file. An answer is merged into the brew, which
+  is kept first, and the run goes back to the Foundry stage so the changed
   records' Foundry data is asked again. The agent is the run's own, picked
   here with the page's picker (`picker`), as Convert is closed by now.
   Changes queue: the creator can keep adding them while one is made or the
@@ -26,7 +30,7 @@
   import RecordPeek from '#lib/components/preview/RecordPeek.svelte';
   import BookPreview from '#lib/components/preview/BookPreview.svelte';
   import LastChange from './LastChange.svelte';
-  import { isBookProp, needsLook, type PickableRecord, type SummaryGroup } from '#lib/engine/build/index.ts';
+  import { isBookProp, needsLook, type PassageAnchor, type PickableRecord, type SummaryGroup } from '#lib/engine/build/index.ts';
   import { passageLine, type Coverage } from '#lib/engine/convert/index.ts';
   import StepList from '#lib/ui/StepList.svelte';
   import StepStatus from '#lib/components/deploy/StepStatus.svelte';
@@ -42,13 +46,21 @@
   /** What to change in all of them. */
   let note = $state('');
 
+  /** Passages marked in the book, each with what to change in it. */
+  let passages = $state<{ id: number; anchor: PassageAnchor; heading: string; note: string; picked: boolean }[]>([]);
+  let passageId = 0;
+
   const keyOf = (r: PickableRecord): string => `${r.prop}\0${r.index}`;
   const chosen = $derived(page.pickable.flatMap((g) => g.records).filter((r) => picked[keyOf(r)]));
-  const ready = $derived(chosen.length > 0 && (note.trim() !== '' || chosen.some((r) => rowNote[keyOf(r)]?.trim())));
+  const chosenPassages = $derived(passages.filter((p) => p.picked));
+  const pickedCount = $derived(chosen.length + chosenPassages.length);
+  // With nothing picked, the box alone is a pass over the whole file.
+  const ready = $derived(
+    note.trim() !== '' || chosen.some((r) => rowNote[keyOf(r)]?.trim()) || chosenPassages.some((p) => p.note.trim()),
+  );
   const chosenIssues = $derived(chosen.some((r) => needsLook(page.notesOf(r.prop, r.name))));
 
   const hasNotes = (r: PickableRecord): boolean => !!page.notesOf(r.prop, r.name)?.length;
-  const total = $derived(page.pickable.reduce((n, g) => n + g.records.length, 0));
   /** A caveat alone ("no PDF was given") doesn't hide the records; a problem or a record's note does. */
   const anyNotes = $derived(page.summary.some((g) => g.notes.some((n) => n.tone === 'issue') || g.records.some(hasNotes)));
   // Only what has notes, by default when anything has; null until the creator says.
@@ -68,11 +80,28 @@
     void page.queueChange(
       chosen.map((r) => ({ record: r, note: rowNote[keyOf(r)] ?? '' })),
       note,
+      chosenPassages.map(({ anchor, heading, note }) => ({ anchor: $state.snapshot(anchor), heading, note })),
     );
     picked = {};
     rowNote = {};
     note = '';
+    passages = passages.filter((p) => !p.picked);
   }
+
+  function clearPicked() {
+    picked = {};
+    for (const p of passages) p.picked = false;
+  }
+
+  /** A passage marked in the book: a row under the book, if the file has one section holding it. */
+  function mark(anchor: PassageAnchor, text: string): string {
+    const at = page.passageAt(anchor);
+    if (!at) return "Couldn't find this in the file: select text inside one section.";
+    passages.push({ id: ++passageId, anchor, heading: at.headings.join(' › '), note: text.trim(), picked: true });
+    return '';
+  }
+
+  const quoteLine = (q: string): string => `“${q.length > 60 ? `${q.slice(0, 59)}…` : q}”`;
 
   /** A row's box takes the typing as soon as the row is picked. */
   const focusOnOpen = (el: HTMLElement) => el.focus();
@@ -112,36 +141,56 @@
       </ul>
     {/if}
   {/if}
-  {#if page.brew}<BookPreview doc={page.brew} file={page.file} />{/if}
+{/snippet}
+
+<!-- Every record or only those with notes, and how many need a look. -->
+{#snippet filter()}
+  <div class="conversion-summary-view" role="group" aria-label="Records shown">
+    <Button
+      size="small"
+      variant="text"
+      data-action="show-all-records"
+      aria-pressed={everything}
+      onclick={() => (showAll = true)}>Show all records</Button
+    >
+    <Button
+      size="small"
+      variant="text"
+      data-action="show-only-issues"
+      aria-pressed={!everything}
+      onclick={() => (showAll = false)}>Show only issues</Button
+    >
+  </div>
+  {#if page.needLook}
+    <StatusText as="span" variant="warning" data-slot="records-need-look">
+      {page.needLook} {plural(page.needLook, 'record')} {page.needLook === 1 ? 'needs' : 'need'} a look.
+    </StatusText>
+  {:else if !anyNotes}
+    <span class="conversion-summary-muted">Nothing stood out.</span>
+  {/if}
 {/snippet}
 
 <section class="conversion-summary" id="build-conversion-summary" data-slot="conversion-summary" aria-labelledby="build-summary-title">
   <h3 id="build-summary-title">Conversion summary</h3>
   {#if page.pickable.length}
     <p class="conversion-summary-muted">
-      Each note is under the type it's about. Pick records and say what to change in each: your agent makes it, then
-      answers the Foundry requests it brings. You can add more while it works. Hover a name to see the record;
-      Shift+click keeps it open.
+      Each note is under the type it's about. Pick records, or select text in the book and choose Fix this…, and say
+      what to change: your agent makes it, then answers the Foundry requests it brings. You can add more while it
+      works. Hover a name to see the record; Shift+click keeps it open.
     </p>
+    {@render changeBox()}
   {/if}
 
   <!-- ── Groups ──────────────────────────────────────────────────────── -->
   {#if !page.pickable.length && !page.summary.length}
     <p class="conversion-summary-muted">The file has no records to change yet.</p>
   {:else}
-    <div class="conversion-summary-filter">
-      {#if page.needLook}
-        <StatusText as="span" variant="warning" data-slot="records-need-look">
-          {page.needLook} {plural(page.needLook, 'record')} {page.needLook === 1 ? 'needs' : 'need'} a look.
-        </StatusText>
-      {:else if !anyNotes}
-        <span class="conversion-summary-muted">Nothing stood out.</span>
-      {/if}
-      <label>
-        <input type="checkbox" data-action="show-all-records" bind:checked={() => everything, (v) => (showAll = v)} />
-        Show all {total} {plural(total, 'record')}, not only those with notes
-      </label>
-    </div>
+    <!-- The book opens under its button, above the types. -->
+    {#if page.brew}
+      <BookPreview doc={page.brew} file={page.file} controls={filter} onmark={mark} />
+    {:else}
+      <div class="conversion-summary-filter">{@render filter()}</div>
+    {/if}
     <div class="conversion-summary-groups">
       {#each groups as group (group.key)}
         {@const rows = rowsOf(group)}
@@ -198,45 +247,82 @@
               {/each}
             </div>
           {/if}
+          {#if group.key === 'book' && passages.length}
+            <!-- Passages marked in the book: each its own change, for its section alone. -->
+            <div class="conversion-summary-rows">
+              {#each passages as p (p.id)}
+                <div class="conversion-summary-row-record" data-slot="passage-row">
+                  <label class="conversion-summary-record">
+                    <input type="checkbox" data-action="pick-passage" bind:checked={p.picked} />
+                    {p.heading}
+                  </label>
+                  <div class="conversion-summary-passage">
+                    <span class="conversion-summary-notes">{quoteLine(p.anchor.quote)}</span>
+                    <Button
+                      variant="text"
+                      size="small"
+                      data-action="remove-passage"
+                      onclick={() => (passages = passages.filter((x) => x.id !== p.id))}>Remove</Button
+                    >
+                  </div>
+                  {#if p.picked}
+                    <TextareaInput
+                      class="conversion-summary-row-note"
+                      compact
+                      rows={2}
+                      aria-label="What to change in {p.heading}"
+                      placeholder="Add changes…"
+                      data-action="passage-change-note"
+                      bind:value={p.note}
+                    />
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          {/if}
         </fieldset>
       {/each}
     </div>
   {/if}
+</section>
 
-  <!-- ── The change: asked for once something is picked ───────────────── -->
-  {#if chosen.length}
-    <div class="conversion-summary-compose" data-slot="change-compose">
-      <label class="conversion-summary-field">
-        For all {chosen.length} picked {plural(chosen.length, 'record')} (optional)
-        <TextareaInput
-          bind:value={note}
-          compact
-          rows={2}
-          data-action="change-note"
-          placeholder="For example: put back the words the coverage check found missing"
-        />
-      </label>
-      {#if chosenIssues}
-        <p class="conversion-summary-muted">Each record's notes go to the agent with its change.</p>
+<!-- The change box, always there: for what's picked, or with nothing picked for the whole file; then its queue. -->
+{#snippet changeBox()}
+  <div class="conversion-summary-change">
+  <div class="conversion-summary-compose" data-slot="change-compose">
+    <label class="conversion-summary-field">
+      {pickedCount ? `For all ${pickedCount} picked (optional)` : 'For the whole file'}
+      <TextareaInput
+        bind:value={note}
+        compact
+        rows={2}
+        data-action="change-note"
+        placeholder={pickedCount
+          ? 'For example: put back the words the coverage check found missing'
+          : 'For example: fix the known problems in every record'}
+      />
+    </label>
+    {#if chosenIssues}
+      <p class="conversion-summary-muted">Each record's notes go to the agent with its change.</p>
+    {/if}
+    {#if page.desktop && picker}
+      {@render picker()}
+    {:else if page.desktop}
+      <p class="conversion-summary-muted">Made by the agent picked under Convert.</p>
+    {:else}
+      <p class="conversion-summary-muted">Changes are made by your agent, which only the desktop app can start.</p>
+    {/if}
+    <div class="conversion-summary-row">
+      <Button variant="primary" data-action="make-change" disabled={!ready || !page.canChange} onclick={add}
+        >{page.changing || page.busy ? 'Add to the queue' : 'Make the change'}</Button
+      >
+      {#if pickedCount}
+        <Button variant="text" size="small" data-action="clear-picked" onclick={clearPicked}>Clear</Button>
       {/if}
-      {#if page.desktop && picker}
-        {@render picker()}
-      {:else if page.desktop}
-        <p class="conversion-summary-muted">Made by the agent picked under Convert.</p>
-      {:else}
-        <p class="conversion-summary-muted">Changes are made by your agent, which only the desktop app can start.</p>
-      {/if}
-      <div class="conversion-summary-row">
-        <Button variant="primary" data-action="make-change" disabled={!ready || !page.canChange} onclick={add}
-          >{page.changing || page.busy ? 'Add to the queue' : 'Make the change'}</Button
-        >
-        <Button variant="text" size="small" data-action="clear-picked" onclick={() => (picked = {})}>Clear</Button>
-        {#if !page.canChange && page.desktop}<span class="conversion-summary-muted">Pick the agent that makes it.</span>{/if}
-      </div>
+      {#if !page.canChange && page.desktop}<span class="conversion-summary-muted">Pick the agent that makes it.</span>{/if}
     </div>
-  {/if}
+  </div>
 
-  <!-- ── The queue ───────────────────────────────────────────────────── -->
   {#if page.changing || page.changeQueue.length}
     {#if waitingOn}
       <p class="conversion-summary-muted" data-slot="changes-waiting">
@@ -264,10 +350,9 @@
       {#each page.changeError.split('\n') as line, i (i)}{#if i}<br />{/if}{line}{/each}
     </StatusText>
   {/if}
-
-  <!-- ── Result ──────────────────────────────────────────────────────── -->
   {#if page.lastChange}<LastChange change={page.lastChange} />{/if}
-</section>
+  </div>
+{/snippet}
 
 <style>
   /* ── Conversion Summary - Card ─────────────────────────────────────────── */
@@ -312,13 +397,21 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-1) var(--space-3);
+    gap: var(--space-2);
     font-size: var(--text-sm);
+  }
 
-    & label {
-      display: flex;
-      align-items: center;
-      gap: var(--space-1);
+  /* ── Conversion Summary - View Toggle ──────────────────────────────────── */
+  /* Two buttons joined in one frame; the pressed one is lit. */
+  .conversion-summary-view {
+    display: inline-flex;
+    padding: var(--hm-space-0-5);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+
+    & :global(.button[aria-pressed='true']) {
+      background: var(--bg-elevated);
+      color: var(--text-main);
     }
   }
 
@@ -351,7 +444,6 @@
   .conversion-summary-rows {
     display: grid;
     gap: var(--space-1);
-    max-block-size: 20rem;
     overflow-y: auto;
   }
 
@@ -379,6 +471,14 @@
     }
   }
 
+  /* A marked passage's text and its Remove, in the notes column. */
+  .conversion-summary-passage {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
   /* ── Conversion Summary - Notes ────────────────────────────────────────── */
   .conversion-summary-notes {
     margin: 0;
@@ -397,11 +497,16 @@
   }
 
   /* ── Conversion Summary - Compose ──────────────────────────────────────── */
-  /* Shown once something is picked, right under the list it is about. */
+  /* Always at the top: the box, then the queue and the last result, set off from the list below. */
+  .conversion-summary-change {
+    display: grid;
+    gap: var(--space-2);
+    padding-block-end: var(--space-3);
+    border-block-end: 1px solid var(--border);
+  }
+
   .conversion-summary-compose {
     display: grid;
     gap: var(--space-2);
-    padding-block-start: var(--space-2);
-    border-block-start: 1px solid var(--border);
   }
 </style>

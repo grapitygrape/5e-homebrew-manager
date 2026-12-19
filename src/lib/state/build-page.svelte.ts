@@ -14,6 +14,7 @@ import {
   ChangeStalledError,
   acceptLoss,
   applyChange,
+  applyPassageChange,
   buildHeadings,
   checkBuild,
   recordAgentRun,
@@ -31,8 +32,10 @@ import {
   changePrompt,
   detailsFromPdfName,
   failedNote,
+  findPassage,
   guessSource,
   guidesForProps,
+  isBookProp,
   looseNote,
   lossWaiting,
   needsLook,
@@ -41,6 +44,8 @@ import {
   pickedRecords,
   rowKey,
   rowNotes,
+  sectionAt,
+  sectionPrompt,
   sourceProblems,
   summaryGroups,
   titleDoubt,
@@ -48,6 +53,8 @@ import {
   type BuildSource,
   type BuildState,
   type LooseNote,
+  type PassageAnchor,
+  type PassageAt,
   type PickableRecord,
   type RowNote,
 } from '#lib/engine/build/index.ts';
@@ -93,18 +100,36 @@ export type BuildBusy =
   | 'notes'
   | 'agent';
 
-/** A change waiting its turn: its records by list and name, and what to change. */
-export interface QueuedChange {
-  id: number;
-  /** Each record, with what to change in it ('' when only the change for all applies). */
-  records: { prop: string; name: string; note: string }[];
-  /** What to change in all of them. */
+/**
+ * A change waiting its turn. Records: by list and name, with what to change
+ * in each and in all of them; none is a pass over the whole file. A passage:
+ * a book section marked in the book view, found again by its text when it
+ * runs, as an earlier change may have moved it.
+ */
+export type QueuedChange =
+  | {
+      id: number;
+      kind: 'records';
+      /** Each record, with what to change in it ('' when only the change for all applies). */
+      records: { prop: string; name: string; note: string }[];
+      /** What to change in all of them, or in the whole file. */
+      note: string;
+    }
+  | { id: number; kind: 'passage'; anchor: PassageAnchor; heading: string; note: string; all: string };
+
+/** A passage the creator marked, with what to change in it. */
+export interface MarkedPassage {
+  anchor: PassageAnchor;
+  /** Where it is, for its row: the section's headings. */
+  heading: string;
   note: string;
 }
 
 /** A queued change in a line: each record with the start of its own change, then the change for all. */
 export const changeLabel = (c: QueuedChange): string => {
   const short = (t: string) => (t.length > 40 ? `${t.slice(0, 39)}…` : t);
+  if (c.kind === 'passage') return `Book, "${c.heading}" (${short(c.note || c.all)})`;
+  if (!c.records.length) return `Whole file: ${short(c.note)}`;
   const each = c.records.map((r) => (r.note ? `${r.name} (${short(r.note)})` : r.name)).join(', ');
   return c.note ? `${each}; all: ${short(c.note)}` : each;
 };
@@ -909,17 +934,33 @@ export class BuildPage {
     return this.desktop && !!this.io.askAgent && !!this.agent && !agentMissing(this.agent);
   }
 
+  /** The book section a marked passage is in, in the file as it is now. */
+  passageAt(anchor: PassageAnchor): PassageAt | null {
+    return this.brew ? findPassage(this.brew, anchor) : null;
+  }
+
   /**
-   * Add a change to the queue; the agent makes them in turn. One asked for
-   * while the agent answers requests goes first: the requests under way
-   * finish, then the changes, then the Foundry requests they bring, once.
-   * Resolves when the queue is empty.
+   * Add changes to the queue; the agent makes them in turn. The picked
+   * records go as one change; nothing picked and no passages, with a change
+   * for all, is a pass over the whole file. Each marked passage is a change
+   * of its own, with the change for all too. One asked for while the agent
+   * answers requests goes first: the requests under way finish, then the
+   * changes, then the Foundry requests they bring, once. Resolves when the
+   * queue is empty.
    */
-  queueChange = (picked: { record: PickableRecord; note: string }[], all: string): Promise<void> => {
-    if (!this.canChange || !picked.length || !(all.trim() || picked.some((p) => p.note.trim()))) return Promise.resolve();
-    // By list and name: a change can add records, so a place in a list may not hold.
-    const records = picked.map(({ record: { prop, name }, note }) => ({ prop, name, note: note.trim() }));
-    this.changeQueue = [...this.changeQueue, { id: ++this.#changeId, records, note: all.trim() }];
+  queueChange = (picked: { record: PickableRecord; note: string }[], all: string, passages: MarkedPassage[] = []): Promise<void> => {
+    if (!this.canChange) return Promise.resolve();
+    const note = all.trim();
+    const next: QueuedChange[] = [];
+    if (picked.length ? note || picked.some((p) => p.note.trim()) : note && !passages.length) {
+      // By list and name: a change can add records, so a place in a list may not hold.
+      const records = picked.map(({ record: { prop, name }, note }) => ({ prop, name, note: note.trim() }));
+      next.push({ id: ++this.#changeId, kind: 'records', records, note });
+    }
+    for (const p of passages)
+      if (p.note.trim() || note) next.push({ id: ++this.#changeId, kind: 'passage', anchor: p.anchor, heading: p.heading, note: p.note.trim(), all: note });
+    if (!next.length) return Promise.resolve();
+    this.changeQueue = [...this.changeQueue, ...next];
     return this.#drain();
   };
 
@@ -963,28 +1004,57 @@ export class BuildPage {
     const ask = this.io.askAgent;
     const agent = this.agent;
     if (!this.canChange || !ask || !agent) return 'No agent is picked to make it.';
-    const picked = change.records.flatMap((r) => {
-      const hit = this.pickable.find((g) => g.prop === r.prop)?.records.find((x) => x.name === r.name);
-      return hit ? [{ record: hit, note: r.note }] : [];
-    });
+    if (change.kind === 'passage') return this.#makePassage(change);
+    // None named: the whole file but its book text, which goes by passage.
+    const picked = change.records.length
+      ? change.records.flatMap((r) => {
+          const hit = this.pickable.find((g) => g.prop === r.prop)?.records.find((x) => x.name === r.name);
+          return hit ? [{ record: hit, note: r.note }] : [];
+        })
+      : this.pickable.filter((g) => !isBookProp(g.prop)).flatMap((g) => g.records.map((record) => ({ record, note: '' })));
     if (!picked.length) return 'Its records are no longer in the file.';
+    const reply = await this.#ask(() => this.#changePrompt(picked, change.note));
+    if (!reply.ok) return reply.why;
+    // Each record's own note goes on to its Foundry request; the note for all of them is about the file.
+    const notes = picked.flatMap((p) => (p.note.trim() ? [{ prop: p.record.prop, name: p.record.name, note: p.note }] : []));
+    const out = await this.#applyReply(reply.text, notes);
+    return out.ok ? '' : out.error;
+  }
+
+  /** One marked passage: its section alone goes to the agent, and its answer goes back in its place. */
+  async #makePassage(change: Extract<QueuedChange, { kind: 'passage' }>): Promise<string> {
+    const at = this.passageAt(change.anchor);
+    const section = at && this.brew ? sectionAt(this.brew, at.path) : null;
+    const build = this.build;
+    if (!at || !section || !build) return 'The passage is no longer in the file.';
+    const reply = await this.#ask(async () => {
+      const guides: Record<string, string> = {};
+      for (const name of guidesForProps([String(at.path[0])])) guides[name] = await this.io.guide(name);
+      return sectionPrompt(section, change.note, change.all, build.source, guides);
+    });
+    if (!reply.ok) return reply.why;
+    const out = await this.#applyReply(reply.text, [], at.path);
+    return out.ok ? '' : out.error;
+  }
+
+  /** Ask the agent; its whole answer, or why there is none (nothing was changed). */
+  async #ask(prompt: () => Promise<string>): Promise<{ ok: true; text: string } | { ok: false; why: string }> {
+    const ask = this.io.askAgent!;
+    const agent = this.agent!;
     let reply: string | null = null;
     let why = '';
     await this.#run('ask-change', async () => {
-      const prompt = await this.#changePrompt(picked, change.note);
+      const text = await prompt();
       try {
-        const answer = await ask(prompt);
+        const answer = await ask(text);
         if (answer.stopReason === 'end_turn') reply = answer.text;
         else why = `${agentLabel(agent)} stopped before it finished (${answer.stopReason}). Nothing was changed.`;
       } catch (e) {
         why = `${agentLabel(agent)} couldn't answer: ${errorText(e)}. Nothing was changed.`;
       }
     });
-    if (reply == null) return why || (this.banner?.text ?? 'It could not be asked.');
-    // Each record's own note goes on to its Foundry request; the note for all of them is about the file.
-    const notes = picked.flatMap((p) => (p.note.trim() ? [{ prop: p.record.prop, name: p.record.name, note: p.note }] : []));
-    const out = await this.#applyReply(reply, notes);
-    return out.ok ? '' : out.error;
+    if (reply == null) return { ok: false, why: why || (this.banner?.text ?? 'It could not be asked.') };
+    return { ok: true, text: reply };
   }
 
   /** Merge a reply into the file; the run goes back to the Foundry stage. True when it was applied. */
@@ -996,12 +1066,17 @@ export class BuildPage {
     return out.ok;
   };
 
-  async #applyReply(reply: string, notes: CreatorNote[] = []): Promise<{ ok: true } | { ok: false; error: string }> {
+  /** `path`: a book section's place, for an answer that is that one section. */
+  async #applyReply(
+    reply: string,
+    notes: CreatorNote[] = [],
+    path?: (string | number)[],
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
     let result: { ok: true } | { ok: false; error: string } = { ok: false, error: '' };
     await this.#run('change', async () => {
       let out: ChangeOutcome;
       try {
-        out = await applyChange(this.file, reply, this.io, notes);
+        out = path ? await applyPassageChange(this.file, reply, path, this.io, notes) : await applyChange(this.file, reply, this.io, notes);
       } catch (e) {
         result = { ok: false, error: errorText(e) };
         // The file was written but the Foundry pass didn't restart: show what was done, and the run as it is.

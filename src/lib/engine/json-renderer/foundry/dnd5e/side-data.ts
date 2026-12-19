@@ -353,6 +353,59 @@ function migrateUses(uses: Raw, notes: string[]): void {
         : [{ period: per, type: 'recoverAll' }];
 }
 
+/** dnd5e 3's type fields, each read as dnd5e 6's `type.value` (or
+ * `type.baseItem`), as `ItemTypeTemplate`'s migration reads them. */
+const OLD_TYPE_FIELDS = ['consumableType', 'toolType', 'weaponType'];
+
+/**
+ * dnd5e 3's type fields in a side-data patch (`armor.type`,
+ * `consumableType`, `toolType`, `weaponType`, `baseItem`) moved to
+ * `type.value` and `type.baseItem`, as dnd5e's `ItemTypeTemplate`
+ * migration reads them. dnd5e only migrates them when `type` isn't an
+ * object, and ours always is, so left in place Foundry drops them. A
+ * `type` the patch sets itself wins. Returns whether any was moved.
+ */
+function migrateOldType(patch: Raw): boolean {
+  const armor = isObject(patch.armor) ? patch.armor : undefined;
+  const olds: unknown[] = OLD_TYPE_FIELDS.map((k) => patch[k]);
+  olds.push(armor?.type);
+  const moved =
+    olds.some((v) => v !== undefined) || patch.baseItem !== undefined;
+  if (!moved) return false;
+  const old = olds.find((v) => v !== null && v !== undefined);
+  const type = isObject(patch.type) ? patch.type : {};
+  if (old !== undefined && type.value === undefined) type.value = old;
+  if (patch.baseItem != null && type.baseItem === undefined)
+    type.baseItem = patch.baseItem;
+  if (Object.keys(type).length) patch.type = type;
+  for (const k of [...OLD_TYPE_FIELDS, 'baseItem']) delete patch[k];
+  if (armor) {
+    delete armor.type;
+    if (!Object.keys(armor).length) delete patch.armor;
+  }
+  return true;
+}
+
+/**
+ * dnd5e 3's `properties` object (`"properties.mgc": true`) on the
+ * document's list of properties: one set true is added, one set false
+ * taken away (ours: dnd5e's migration keeps only the true ones, dropping
+ * the record's own, which the patch only meant to change). Returns
+ * whether the patch had one.
+ */
+function migrateProperties(patch: Raw, system: Raw): boolean {
+  if (!isObject(patch.properties)) return false;
+  const list = new Set(
+    (Array.isArray(system.properties) ? system.properties : []).map(String),
+  );
+  for (const [k, v] of Object.entries(patch.properties))
+    if (v) list.add(k);
+    else list.delete(k);
+  delete patch.properties;
+  system.properties = [...list];
+  return true;
+}
+
 /** dnd5e's die sizes (`CONFIG.DND5E.dieSteps`). */
 const DIE_STEPS = [4, 6, 8, 10, 12, 20, 100];
 
@@ -1690,6 +1743,11 @@ export function applySideData(
       delete patch.activities;
     }
     if (isObject(patch.uses)) migrateUses(patch.uses, notes);
+    // dnd5e 3's type fields and properties object, as dnd5e 6 reads them.
+    if (known?.has('type') && migrateOldType(patch))
+      out.applied.push('type (dnd5e 3 fields)');
+    if (migrateProperties(patch, system))
+      out.applied.push('properties (dnd5e 3 object)');
     // Old fields left empty (`"activation.type": null`) say nothing.
     const own = OWN_FIELDS[String(d.type)] ?? [];
     for (const k of OLD_SYSTEM)

@@ -332,6 +332,66 @@ function scanItems(raw: string, open: number, close: number): TextSpan[] {
   return out;
 }
 
+/** Index of the last character of the value starting at `j` (-1 if unbalanced). */
+function valueEndAt(raw: string, j: number): number {
+  const c = raw[j];
+  if (c === '{' || c === '[') return findEntityEnd(raw, j);
+  if (c === '"') return scanString(raw, j);
+  let e = j;
+  while (e < raw.length && !/[\s,}\]]/.test(raw[e])) e++;
+  return e - 1;
+}
+
+/** Each member's key and value span, of the object `{` at `open` … `}` at `close`. */
+function scanMembers(
+  raw: string,
+  open: number,
+  close: number,
+): (TextSpan & { key: string })[] {
+  const out: (TextSpan & { key: string })[] = [];
+  let k = open + 1;
+  while (k < close) {
+    if (raw[k] !== '"') {
+      k++;
+      continue;
+    }
+    const keyEnd = scanString(raw, k);
+    const key = JSON.parse(raw.slice(k, keyEnd + 1)) as string;
+    let j = keyEnd + 1;
+    while (j < close && /[\s:]/.test(raw[j])) j++;
+    const end = valueEndAt(raw, j);
+    if (end < j) break;
+    out.push({ key, start: j, end });
+    k = end + 1;
+  }
+  return out;
+}
+
+/**
+ * The span of the value at `path` (object keys and array indices from the
+ * document root) in the raw JSON text, so one nested value can be replaced
+ * without reserialising the rest. Null when the path isn't there.
+ */
+export function valueSpanAt(
+  raw: string,
+  path: readonly (string | number)[],
+): TextSpan | null {
+  let start = raw.search(/[{[]/);
+  if (start < 0) return null;
+  let end = valueEndAt(raw, start);
+  for (const step of path) {
+    if (end < start) return null;
+    const next =
+      typeof step === 'number'
+        ? raw[start] === '[' && scanItems(raw, start, end)[step]
+        : raw[start] === '{' &&
+          scanMembers(raw, start, end).find((m) => m.key === step);
+    if (!next) return null;
+    ({ start, end } = next);
+  }
+  return { start, end };
+}
+
 /**
  * Locate every parsed entity's exact `{`…`}` range in the raw JSON text with a
  * single top-level bracket scan — no reliance on `name` appearing anywhere
