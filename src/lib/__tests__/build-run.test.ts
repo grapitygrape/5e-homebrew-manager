@@ -688,6 +688,40 @@ describe('build run, through fake files', () => {
     expect(disk.state.build?.landedAt).toBeTruthy();
   });
 
+  it("lands names copied from headings set in capitals as the converter writes them, and the mentions of them", async () => {
+    const { disk, io } = fakeIo();
+    await startBuild({ markdown: ITEMS, source: SOURCE }, io);
+    const base = { kind: 'build-convert', status: 'checked', attempts: 1 } as const;
+    disk.state.build = {
+      ...disk.state.build!,
+      stage: 'convert',
+      types: { s000: 'book', s001: 'item', s002: 'table' },
+      calls: {
+        'build-convert-a': { ...base, type: 'item', id: 'build-convert-a', sections: ['s001'] },
+        'build-convert-b': { ...base, type: 'table', id: 'build-convert-b', sections: ['s002'] },
+      },
+    };
+    disk.results['build-convert-a'] = {
+      records: {
+        item: [
+          { name: '2 BAFFLED CANDLE', source: 'TestBook', rarity: 'uncommon' },
+          { name: '11 CRT TV & CHICKEN TIMER', source: 'TestBook', rarity: 'common' },
+        ],
+      },
+      failed: [],
+    };
+    disk.results['build-convert-b'] = {
+      records: { table: [{ name: 'Curios', source: 'TestBook', colLabels: ['d2', 'Item'], rows: [['1', '{@item 2 BAFFLED CANDLE|TestBook}']] }] },
+      failed: [],
+    };
+
+    await advanceBuild(SOURCE.file, io);
+
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { item: Obj[]; table: { rows: string[][] }[] };
+    expect(brew.item.map((i) => i.name)).toEqual(['Baffled Candle', 'CRT TV & Chicken Timer']);
+    expect(brew.table[0].rows[0][1]).toBe('{@item Baffled Candle|TestBook}');
+  });
+
   it('credits the converters Settings names', async () => {
     const { disk, io } = fakeIo();
     io.convertedBy = async () => ['Ana Reyes'];

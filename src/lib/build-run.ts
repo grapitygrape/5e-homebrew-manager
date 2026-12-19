@@ -68,6 +68,7 @@ import {
   type PdfStored,
   type SectionType,
 } from '#lib/engine/build/index.ts';
+import { nameFixes, renameRecords } from '#lib/engine/build/names.ts';
 import { snapshotFiles } from '#lib/engine/build/snapshot.ts';
 import {
   COVERAGE_ACCEPT,
@@ -1034,8 +1035,12 @@ function landedBrew(
   const calls = Object.values(build.calls)
     .filter((c) => c.kind === CONVERT_KIND && results[c.id])
     .sort(byFirstSection);
+  // Names the agent copied from headings set in capitals ("2 BAFFLED CANDLE") get the converter's cleanup, mentions with them.
+  const fixes = nameFixes(
+    calls.flatMap((c) => Object.entries(results[c.id].records).flatMap(([prop, list]) => (ID_PROPS.has(prop) ? [] : [list]))),
+  );
   for (const call of calls)
-    for (const [prop, list] of Object.entries(results[call.id].records)) {
+    for (const [prop, list] of Object.entries(renameRecords(results[call.id].records, fixes))) {
       if (ID_PROPS.has(prop)) {
         // The run writes its own book head; a request's text sections join its one book.
         if (prop === 'bookData' || prop === 'adventureData') {
@@ -1077,7 +1082,7 @@ function landedBrew(
     );
     head = { book: brew.book, bookData: brew.bookData };
   }
-  const brew = {
+  const brew = renameRecords({
     _meta: {
       sources: [
         {
@@ -1095,7 +1100,7 @@ function landedBrew(
     },
     ...head,
     ...lists,
-  };
+  }, fixes);
   return { text: `${JSON.stringify(brew, null, '\t')}\n`, failed, records };
 }
 
