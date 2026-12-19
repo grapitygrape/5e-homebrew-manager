@@ -118,7 +118,7 @@ fn read_reply(body: &[u8]) -> Result<AgentAnswer, String> {
     "content_filter" | "refusal" => "refusal",
     other => other,
   };
-  Ok(AgentAnswer { text, stop_reason: stop_reason.to_string() })
+  Ok(AgentAnswer { text, stop_reason: stop_reason.to_string(), used: None })
 }
 
 /// Ask the endpoint once, with this key; `work` holds the request's body while it's sent.
@@ -197,7 +197,7 @@ mod tests {
     let reply = |finish: &str, content: Value| {
       read_reply(json!({"choices": [{"message": {"content": content}, "finish_reason": finish}]}).to_string().as_bytes()).unwrap()
     };
-    assert_eq!(reply("stop", json!("```json\n{}\n```")), AgentAnswer { text: "```json\n{}\n```".into(), stop_reason: "end_turn".into() });
+    assert_eq!(reply("stop", json!("```json\n{}\n```")), AgentAnswer { text: "```json\n{}\n```".into(), stop_reason: "end_turn".into(), used: None });
     assert_eq!(reply("length", json!("```json\n{")).stop_reason, "max_tokens");
     assert_eq!(reply("content_filter", json!(null)).stop_reason, "refusal");
     assert_eq!(reply("stop", json!([{"type": "text", "text": "a"}, {"type": "text", "text": "b"}])).text, "ab");
@@ -231,7 +231,7 @@ mod tests {
     let prompt = "Convert \"this\" \\ that.\nLine two.".to_string();
     let (a, w, p) = (api.clone(), work.clone(), prompt.clone());
     let got = tokio::task::spawn_blocking(move || ask(&a, Some("sk-\"test\""), &w, &p)).await.unwrap().unwrap();
-    assert_eq!(got, AgentAnswer { text: "```json\n{\"ok\": true}\n```".into(), stop_reason: "end_turn".into() });
+    assert_eq!(got, AgentAnswer { text: "```json\n{\"ok\": true}\n```".into(), stop_reason: "end_turn".into(), used: None });
 
     let (auth, body) = seen.lock().unwrap().clone().unwrap();
     assert_eq!(auth, "Bearer sk-\"test\"");

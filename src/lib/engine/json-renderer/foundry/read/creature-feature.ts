@@ -893,6 +893,11 @@ export function readFeature(
   const beforeSave = hitText.split(/\{@actSave |\{@dc |\bDC \d/)[0];
   if (attack && !attack.damage.length && /\bdamage\b/i.test(beforeSave))
     notes.push(`${out.name}: its damage on a hit isn't read`);
+  // "1d8 + 3 + summonSpellLevel": read without the level (parseDice).
+  if (/"summonLevel":true/.test(JSON.stringify(out)))
+    notes.push(
+      `${out.name}: the spell's level its roll adds is left to the summoning spell (its summon activity's damage or healing bonus)`,
+    );
   return out;
 }
 

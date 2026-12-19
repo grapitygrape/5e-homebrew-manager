@@ -18,8 +18,9 @@ export const NAV: NavItem[] = [
   { href: '/replacement', label: 'Replace Content', icon: 'fa-swap' },
   { href: '/lists', label: 'Lists, Shops, Tables', icon: 'fa-clipboard-list' },
   { href: '/foundry', label: 'Browse Foundry', icon: 'fa-magnifying-glass' },
-  { href: '/parser', label: 'Homebrew File Builder', icon: 'fa-brackets-curly', divider: true },
-  { href: '/build', label: 'Build New Source', icon: 'fa-hammer' },
+  // Build New Source leads its group: it's where most creators start.
+  { href: '/build', label: 'Build New Source', icon: 'fa-hammer', divider: true },
+  { href: '/parser', label: 'Homebrew File Builder', icon: 'fa-brackets-curly' },
   { href: '/guides', label: 'Conversion Guides', icon: 'fa-book-open-cover' },
   { href: '/reference', label: 'Schema Reference', icon: 'fa-list-tree' },
   { href: '/customize', label: 'Customize Site', icon: 'fa-palette', divider: true },

@@ -16,6 +16,8 @@ import {
   applyChange,
   buildHeadings,
   checkBuild,
+  recordAnsweredWith,
+  recordFoundrySend,
   saveAgain,
   startBuild,
   type BuildIo,
@@ -25,15 +27,16 @@ import {
 import {
   brewFileName,
   changePrompt,
+  detailsFromPdfName,
   guessSource,
   guidesForProps,
   lossWaiting,
   pickableRecords,
   pickedRecords,
   sourceProblems,
+  titleDoubt,
   type BuildListing,
   type BuildSource,
-  type BuildStage,
   type BuildState,
   type PickableRecord,
 } from '#lib/engine/build/index.ts';
@@ -48,7 +51,18 @@ import {
   type IntakeFiles,
 } from '#lib/engine/intake/index.ts';
 import { readPdfFacts, type PdfRead } from '#lib/build-pdf.ts';
-import { agentLabel, agentMissing, answerWaiting, atOnceFor, readAgentChoice, type AgentChoice, type AgentId } from '#lib/agent-answer.ts';
+import {
+  agentLabel,
+  agentMissing,
+  answerWaiting,
+  atOnceFor,
+  readAgentChoice,
+  usedLabel,
+  type AgentChoice,
+  type AgentId,
+  type AgentSettingCategory,
+  type AgentSettingOption,
+} from '#lib/agent-answer.ts';
 import { copyText } from '#lib/clipboard.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import { errorText, plural, type Obj } from '#lib/util.ts';
@@ -92,22 +106,15 @@ export function snapshotDirOf(intakeDir: string | undefined): string | undefined
 const validSize = (text: string): boolean => text.trim() !== '' && Number.isInteger(Number(text)) && Number(text) >= 1000;
 
 const STEPS: { key: StripStep['key']; label: string }[] = [
-  { key: 'sort', label: 'Sorting' },
-  { key: 'convert', label: 'Converting' },
-  { key: 'land', label: 'Homebrew file' },
-  { key: 'foundry', label: 'Foundry' },
-  { key: 'save', label: 'Saved' },
+  { key: 'sort', label: 'Sort the book into sections' },
+  { key: 'convert', label: "Convert what the app couldn't read" },
+  { key: 'land', label: 'Write the homebrew file' },
+  { key: 'foundry', label: 'Fill in Foundry details' },
+  { key: 'save', label: 'Save the Foundry version' },
 ];
 
-/** A stage as the run list names it. */
-export const STAGE_LABEL: Record<BuildStage, string> = {
-  sort: 'Sorting',
-  convert: 'Converting',
-  land: 'Homebrew file',
-  foundry: 'Foundry',
-  save: 'Saving',
-  done: 'Done',
-};
+/** The page's four steps, shown together; `BuildPage.step` is the one in hand (0-based). */
+export const PAGE_STEPS = ['Add your book', 'Name it', 'Convert', 'Review and send'] as const;
 
 export class BuildPage {
   readonly io: BuildIo;
@@ -126,6 +133,8 @@ export class BuildPage {
   customText = $state('');
   /** The brew file's name: follows the author and title until the creator edits it. */
   file = $state('');
+  /** The creator confirmed the name: nothing starts before, so a guessed title can't become the brew's by default. */
+  detailsConfirmed = $state(false);
   #fileEdited = false;
   /** A run was opened here (from the address or an agent's build). */
   #opened = $state(false);
@@ -151,6 +160,11 @@ export class BuildPage {
   busy = $state<BuildBusy>('');
   /** The agent that answers requests (desktop only), as saved; null until one is picked. */
   agent = $state.raw<AgentChoice | null>(null);
+  /** The model and thinking settings the agent reported; null until read, empty when it has none. */
+  agentOptions = $state.raw<AgentSettingOption[] | null>(null);
+  readingOptions = $state(false);
+  /** Why the agent's settings couldn't be read. */
+  optionsError = $state('');
   /** Stop was pressed while the agent answers: the answers under way still finish. */
   stopping = $state(false);
   #stop = false;
@@ -198,9 +212,56 @@ export class BuildPage {
   /** Why the typed custom size can't be used; empty when it's fine or not in use. */
   sizeProblem = $derived(this.custom && !validSize(this.customText) ? 'Enter a whole number of at least 1000 tokens.' : '');
   canStart = $derived(
-    !this.busy && !this.build && !!this.input.trim() && !!this.source && this.problems.length === 0 && !this.sizeProblem,
+    !this.busy &&
+      !this.build &&
+      this.detailsConfirmed &&
+      !!this.input.trim() &&
+      !!this.source &&
+      this.problems.length === 0 &&
+      !this.sizeProblem,
   );
   snapshotDir = $derived(snapshotDirOf(this.files?.dir));
+  /** Why the title may not be the book's own, while it can still be changed. */
+  titleDoubt = $derived(this.source && !this.build ? titleDoubt(this.source.full) : '');
+  /** A title and publisher read from the PDF's name, offered when they differ from the form's. */
+  pdfDetails = $derived.by(() => {
+    if (this.build || !this.pdf || !this.source) return null;
+    const d = detailsFromPdfName(this.pdf.name);
+    if (!d || (d.full === this.source.full && (!d.author || d.author === this.source.author))) return null;
+    return d;
+  });
+  /**
+   * The step in hand, 0 to 3: add the book, name it, convert, review and send.
+   * Converting runs on through the Foundry details; review starts once the
+   * Foundry version is saved, though the file can be looked at from when it lands.
+   */
+  step = $derived.by<0 | 1 | 2 | 3>(() => {
+    const stage = this.build?.stage;
+    if (stage === 'save' || stage === 'done') return 3;
+    if (this.build || this.detailsConfirmed) return 2;
+    if (this.input.trim() && this.source) return 1;
+    return 0;
+  });
+  /** The run's requests answered so far and in all, the build's own and the Foundry pass's. */
+  requests = $derived.by(() => {
+    const build = this.build;
+    if (!build) return { done: 0, total: 0 };
+    const calls = Object.values(build.calls);
+    const intake = this.files ? runSummary(this.files) : null;
+    return {
+      done: calls.filter((c) => c.status !== 'sent').length + (intake?.checked ?? 0),
+      total: calls.length + (intake?.calls ?? 0),
+    };
+  });
+  /** The Foundry pass is through and its version saved: the brew can go to a world. */
+  sendReady = $derived(!!this.build?.savedAt);
+  /** Where the brew was last sent from here. */
+  sent = $derived(this.build?.sentToFoundry ?? null);
+  /** What answered the requests, as the run kept it ("Claude · Opus · Thinking: high"). */
+  answeredWith = $derived.by(() => {
+    const a = this.build?.answeredWith;
+    return a ? [a.agent, usedLabel(a)].filter(Boolean).join(' · ') : '';
+  });
   strip = $derived.by<StripStep[]>(() => {
     const build = this.build;
     if (!build) return [];
@@ -234,6 +295,27 @@ export class BuildPage {
     this.source = guessSource(this.input);
     this.file = this.source.file;
     this.#fileEdited = false;
+    this.detailsConfirmed = false;
+  }
+
+  /** The creator checked the details: Start can be pressed once the convert step is set. */
+  confirmDetails(): void {
+    if (this.build || !this.source || this.problems.length) return;
+    this.detailsConfirmed = true;
+  }
+
+  /** Back to the form, before a run starts. */
+  editDetails(): void {
+    if (this.build || this.busy) return;
+    this.detailsConfirmed = false;
+  }
+
+  /** Take the title (and publisher, if it named one) from the PDF's file name. */
+  usePdfDetails(): void {
+    const d = this.pdfDetails;
+    if (!d || this.detailsConfirmed) return;
+    this.setField('full', d.full);
+    if (d.author) this.setField('author', d.author);
   }
 
   /** A text opened from a file replaces the input and is read for details. */
@@ -243,6 +325,7 @@ export class BuildPage {
   }
 
   setField(field: SourceField, value: string): void {
+    if (this.detailsConfirmed) return;
     if (field === 'file') {
       this.file = value;
       this.#fileEdited = true;
@@ -441,9 +524,59 @@ export class BuildPage {
 
   // ---- answering with the creator's agent ----
 
-  /** Pick the agent ('' for none); what was typed for the others is kept. */
+  /** Pick the agent ('' for none); what was typed for the others is kept, but a model picked for one agent isn't another's. */
   async chooseAgent(id: AgentId | ''): Promise<void> {
-    await this.#saveAgent(id ? { ...this.agent, id } : null);
+    if (id === (this.agent?.id ?? '')) return;
+    const next: AgentChoice | null = id ? { ...this.agent, id } : null;
+    if (next) delete next.config;
+    this.agentOptions = null;
+    this.optionsError = '';
+    await this.#saveAgent(next);
+  }
+
+  /**
+   * Read the model and thinking settings the saved agent offers. It starts
+   * the agent for a moment, so the page asks once per agent picked.
+   */
+  async loadAgentOptions(): Promise<void> {
+    const read = this.io.agentOptions;
+    if (!read || !this.agent || this.agent.id === 'api' || this.readingOptions) return;
+    this.readingOptions = true;
+    this.optionsError = '';
+    try {
+      this.agentOptions = await read();
+    } catch (e) {
+      this.agentOptions = [];
+      this.optionsError = errorText(e);
+    } finally {
+      this.readingOptions = false;
+    }
+  }
+
+  /** Pick a value for one of the agent's settings ('' leaves it to the agent). Applies from the next request. */
+  async setAgentSetting(category: AgentSettingCategory, value: string): Promise<void> {
+    if (!this.agent) return;
+    const config = { ...this.agent.config };
+    if (value) config[category] = value;
+    else delete config[category];
+    const next: AgentChoice = { ...this.agent, config };
+    if (!Object.keys(config).length) delete next.config;
+    await this.#saveAgent(next);
+  }
+
+  /** The value picked for a setting, else the agent's own. */
+  agentSetting(category: AgentSettingCategory): string {
+    return this.agent?.config?.[category] ?? this.agentOptions?.find((o) => o.category === category)?.current ?? '';
+  }
+
+  /** The brew went to a Foundry world from step 4: keep that with the run. */
+  async recordSend(world: string): Promise<void> {
+    try {
+      await recordFoundrySend(this.file, world, this.io);
+      await this.refresh();
+    } catch (e) {
+      this.banner = { tone: 'warn', text: `Sent, but the run didn't note it: ${errorText(e)}` };
+    }
   }
 
   /** A custom agent's command, or the API's base URL, model or how many at once. */
@@ -479,9 +612,16 @@ export class BuildPage {
         waiting: () => this.waiting.map((w) => w.call.id),
         prompt: (call) => this.#prompt(call),
         ask,
-        keep: async (call, text) => {
+        keep: async (call, text, answer) => {
           await savePastedIntakeReply(this.file, call, text);
           delete this.pasteError[call];
+          // What answered, kept with the run so step 3 can say so after the page is left.
+          const used = {
+            agent: name,
+            ...(answer.used?.model ? { model: answer.used.model } : {}),
+            ...(answer.used?.thinking ? { thinking: answer.used.thinking } : {}),
+          };
+          await recordAnsweredWith(this.file, used, this.io).catch(() => false);
           await this.#check(call);
         },
         stopped: () => this.#stop,

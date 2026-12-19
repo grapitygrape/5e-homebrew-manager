@@ -35,7 +35,7 @@
  * in the webview, the web app through /api/homebrew/files/[file]/intake.
  */
 import { fs, path } from '#lib/fs/index.ts';
-import { isBuildKind, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
+import { isBuildKind, lossWaiting, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
   callFileText,
   emptyIntakeState,
@@ -499,7 +499,15 @@ export async function listBuildRuns(): Promise<BuildListing[]> {
       }
     })();
     if (!own) return;
-    out.push({ file: build.source.file, stage: build.stage, ...(build.source.full ? { full: build.source.full } : {}) });
+    out.push({
+      file: build.source.file,
+      stage: build.stage,
+      ...(build.source.full ? { full: build.source.full } : {}),
+      ...(build.landedAt ? { landedAt: build.landedAt } : {}),
+      ...(build.savedAt ? { savedAt: build.savedAt } : {}),
+      ...(build.sentToFoundry ? { sentToFoundry: build.sentToFoundry } : {}),
+      ...(lossWaiting(build) ? { lossWaiting: true as const } : {}),
+    });
   });
   const done = (b: BuildListing): number => (b.stage === 'done' ? 1 : 0);
   return out.sort((a, b) => done(a) - done(b) || a.file.localeCompare(b.file));

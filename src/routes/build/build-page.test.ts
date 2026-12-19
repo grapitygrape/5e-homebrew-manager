@@ -6,7 +6,9 @@
  * file name follows the source until the creator edits it, a chosen PDF shows
  * and goes into the run (an unreadable one says why and doesn't stop a run),
  * a finished run without a PDF says what wasn't checked, and on the desktop
- * the creator's agent answers the waiting requests.
+ * the creator's agent answers the waiting requests. Nothing starts until the
+ * name is confirmed; review and send opens once the file is written and says
+ * where the brew is; the agent's model and thinking level can be picked.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from 'svelte/server';
@@ -96,6 +98,10 @@ function fakeIo(disk: Disk = {}): BuildIo {
     listBuilds: async () => disk.runs ?? [],
     files: async () => structuredClone(files),
     state: async () => structuredClone(state),
+    // A run step that writes the state (a send noted, what answered): the next read sees it.
+    savePlan: async (_file: string, _calls: unknown[], next: IntakeState) => {
+      state.build = next.build;
+    },
     loadSource: async () => {
       if (disk.noSource) throw new Error('input.md is missing');
       return { markdown: MARKDOWN };
@@ -120,9 +126,11 @@ const sent = (id: string, kind: BuildCallState['kind'], sections: string[]): Bui
 });
 
 describe('nav', () => {
-  it('lists the page after the file builder', () => {
+  it('lists the page first in its group, just above the file builder', () => {
     const hrefs = NAV.map((i) => i.href);
-    expect(hrefs.indexOf('/build')).toBe(hrefs.indexOf('/parser') + 1);
+    expect(hrefs.indexOf('/parser')).toBe(hrefs.indexOf('/build') + 1);
+    expect(NAV.find((i) => i.href === '/build')?.divider).toBe(true);
+    expect(NAV.find((i) => i.href === '/parser')?.divider).toBeFalsy();
   });
 });
 
@@ -142,7 +150,21 @@ describe('start', () => {
     await fresh.load();
     fresh.input = MARKDOWN;
     fresh.guess();
+    fresh.confirmDetails();
     expect(isDisabled(actionTag(html(fresh), 'start-build'))).toBe(false);
+  });
+
+  it('waits for the name to be confirmed, and a new guess asks again', async () => {
+    const page = await ready();
+    expect(page.step).toBe(1);
+    expect(isDisabled(actionTag(html(page), 'start-build'))).toBe(true);
+    expect(hasAction(html(page), 'confirm-details')).toBe(true);
+    page.confirmDetails();
+    expect(page.step).toBe(2);
+    expect(isDisabled(actionTag(html(page), 'start-build'))).toBe(false);
+    page.guess();
+    expect(page.detailsConfirmed).toBe(false);
+    expect(page.canStart).toBe(false);
   });
 
   it('is disabled with nothing to build from', async () => {
@@ -187,6 +209,7 @@ describe('the PDF', () => {
     await page.readPdf({ ...PDF_FILE, name: 'notes.pdf' });
     expect(page.pdf).toBeNull();
     expect(html(page)).toContain("isn't a PDF.");
+    page.confirmDetails();
     expect(page.canStart).toBe(true);
     // A second, good choice clears the message.
     pdfRead.readPdfFacts.mockResolvedValueOnce(PDF_FACTS);
@@ -196,15 +219,20 @@ describe('the PDF', () => {
 
   it('turns the picker and Start off while it is being read', async () => {
     const page = await ready();
+    page.confirmDetails();
     expect(isDisabled(actionTag(html(page), 'start-build'))).toBe(false);
+    // Back to the form, where the picker is.
+    page.editDetails();
     let finish!: () => void;
     pdfRead.readPdfFacts.mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(PDF_FACTS))));
     const reading = page.readPdf(PDF_FILE);
     expect(page.busy).toBe('pdf');
     const body = html(page);
     expect(isDisabled(actionTag(body, 'pick-pdf'))).toBe(true);
-    expect(isDisabled(actionTag(body, 'start-build'))).toBe(true);
     expect(body).toContain('Reading the PDF');
+    // Confirmed while it reads, Start still waits for the PDF.
+    page.confirmDetails();
+    expect(isDisabled(actionTag(html(page), 'start-build'))).toBe(true);
     finish();
     await reading;
     expect(page.busy).toBe('');
@@ -275,7 +303,7 @@ describe('a run waiting on requests', () => {
     expect(body).toContain('Request sort-1');
     expect(isDisabled(actionTag(body, 'check-replies'))).toBe(false);
     // The stage the run is at is marked for assistive tech.
-    expect(body).toMatch(/aria-current="step"[^>]*>Sorting/);
+    expect(body).toMatch(/aria-current="step"[^>]*>(?:(?!<\/li>)[\s\S])*Sort the book into sections/);
   });
 
   it('resumes from the stored state: a convert stage lists only the unanswered requests', async () => {
@@ -321,7 +349,8 @@ describe('a run waiting on requests', () => {
     page.busy = 'check';
     const body = html(page);
     expect(isDisabled(actionTag(body, 'check-replies'))).toBe(true);
-    expect(isDisabled(actionTag(body, 'open-markdown'))).toBe(true);
+    // The book can't change once a run has it.
+    expect(hasAction(body, 'open-markdown')).toBe(false);
   });
 });
 
@@ -527,6 +556,7 @@ describe('call size', () => {
     const page = new BuildPage(fakeIo());
     page.input = MARKDOWN;
     page.guess();
+    page.confirmDetails();
     page.chooseSize('custom');
     for (const bad of ['999', 'abc', '']) {
       page.setCustomText(bad);
@@ -729,5 +759,141 @@ describe('answering with the agent', () => {
     expect(askAgent).toHaveBeenCalledTimes(3);
     expect(most).toBe(1);
     expect(page.banner?.text).toMatch(/^local-model answered 3 requests\./);
+  });
+});
+
+describe('name it', () => {
+  it('flags a title taken from front matter and offers the one in the PDF\'s name', async () => {
+    pdfRead.readPdfFacts.mockResolvedValueOnce({ ...PDF_FACTS, name: '[Ember Press] The Ember Rods v2.pdf' });
+    const page = new BuildPage(fakeIo());
+    page.loadText(['# Cover & Credits', '', 'Art by someone.', '', '## Ember Rod', '', 'A rod.'].join('\n'));
+    expect(page.titleDoubt).toMatch(/looks like a page of the book/);
+    expect(html(page)).toContain('looks like a page of the book');
+    await page.readPdf({ ...PDF_FILE, name: '[Ember Press] The Ember Rods v2.pdf' });
+    expect(hasAction(html(page), 'use-pdf-details')).toBe(true);
+    page.usePdfDetails();
+    expect(page.source).toMatchObject({ full: 'The Ember Rods', author: 'Ember Press' });
+    expect(page.file).toBe('Ember Press; The Ember Rods.json');
+    expect(page.titleDoubt).toBe('');
+    expect(hasAction(html(page), 'use-pdf-details')).toBe(false);
+  });
+
+  it('keeps the confirmed details fixed until Change opens them again', async () => {
+    const page = await ready();
+    page.confirmDetails();
+    page.setField('full', 'Something Else');
+    expect(page.source?.full).toBe('Ember Rods');
+    expect(hasAction(html(page), 'confirm-details')).toBe(false);
+    expect(hasAction(html(page), 'edit-details')).toBe(true);
+    page.editDetails();
+    page.setField('full', 'Something Else');
+    expect(page.source?.full).toBe('Something Else');
+  });
+});
+
+describe('review and send', () => {
+  it('opens once the file is written, and says Foundry is not ready while its details are filled in', async () => {
+    const page = new BuildPage(fakeIo({ stage: 'foundry', build: { landedAt: 't' } }));
+    await page.open(SOURCE.file);
+    expect(page.step).toBe(2);
+    const body = html(page);
+    expect(hasAction(body, 'open-in-files')).toBe(true);
+    expect(body).toContain('Send opens once the Foundry details are filled in');
+    expect(body).not.toContain('Send to Foundry');
+  });
+
+  it('a run held for a loss still offers the send, with Accept the loss first among the things to look at', async () => {
+    const lost = { percent: 72, words: 1000, lost: 280, passages: [{ words: 280, page: 3, lastPage: 4, first: 'Lost words' }] };
+    const page = new BuildPage(
+      fakeIo({ stage: 'save', build: { landedAt: 't', appliedAt: 't', savedAt: 't', coverage: { markdown: lost } } }),
+    );
+    await page.open(SOURCE.file);
+    expect(page.step).toBe(3);
+    expect(page.lossWaiting).toBe(true);
+    const body = html(page);
+    expect(body).toContain('Send to Foundry');
+    expect(body).toContain("isn't in Foundry yet");
+    const review = body.slice(body.indexOf('Worth a look first'));
+    expect(hasAction(review, 'accept-loss')).toBe(true);
+  });
+
+  it('notes a send with the run, so the page and the run list can say where it went', async () => {
+    const page = new BuildPage(fakeIo({ stage: 'done', build: { landedAt: 't', appliedAt: 't', savedAt: 't' } }));
+    await page.open(SOURCE.file);
+    expect(html(page)).toContain('Not sent');
+    await page.recordSend('Greyhollow');
+    expect(page.sent?.world).toBe('Greyhollow');
+    const body = html(page);
+    expect(body).toContain('is in Foundry (Greyhollow)');
+    expect(body).not.toContain('Not sent');
+  });
+});
+
+describe("the agent's model and thinking level", () => {
+  const OPTIONS = [
+    { category: 'model' as const, name: 'Model', current: 'sonnet', choices: [{ value: 'opus', name: 'Opus' }, { value: 'sonnet', name: 'Sonnet' }] },
+    { category: 'thought_level' as const, name: 'Thinking', current: 'low', choices: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
+  ];
+
+  it('shows what the agent offers, saves a pick, and a new agent drops the old pick', async () => {
+    const setAgent = vi.fn(async () => undefined);
+    const io = {
+      ...fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }),
+      agent: async () => ({ id: 'claude-acp' as const }),
+      setAgent,
+      askAgent: vi.fn(),
+      agentOptions: vi.fn(async () => OPTIONS),
+    };
+    const page = new BuildPage(io as BuildIo);
+    await page.open(SOURCE.file);
+    await page.loadAgentOptions();
+    let body = html(page, true);
+    expect(hasAction(body, 'agent-model')).toBe(true);
+    expect(hasAction(body, 'agent-thinking')).toBe(true);
+    // Until picked, the agent's own value shows.
+    expect(page.agentSetting('model')).toBe('sonnet');
+
+    await page.setAgentSetting('model', 'opus');
+    expect(setAgent).toHaveBeenLastCalledWith({ id: 'claude-acp', config: { model: 'opus' } });
+    expect(page.agentSetting('model')).toBe('opus');
+    await page.setAgentSetting('model', '');
+    expect(setAgent).toHaveBeenLastCalledWith({ id: 'claude-acp' });
+
+    await page.setAgentSetting('thought_level', 'high');
+    await page.chooseAgent('gemini');
+    expect(setAgent).toHaveBeenLastCalledWith({ id: 'gemini' });
+    expect(page.agentOptions).toBeNull();
+    body = html(page, true);
+    expect(hasAction(body, 'agent-model')).toBe(false);
+  });
+
+  it("says when the agent doesn't report its models", async () => {
+    const io = {
+      ...fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }),
+      agent: async () => ({ id: 'codex-acp' as const }),
+      agentOptions: vi.fn(async () => []),
+    };
+    const page = new BuildPage(io as BuildIo);
+    await page.open(SOURCE.file);
+    await page.loadAgentOptions();
+    expect(html(page, true)).toContain("doesn't say which model it uses");
+  });
+
+  it('keeps what answered with the run', async () => {
+    api.getIntakeCallPrompt.mockImplementation(async (_file: string, call: string) => `Sort these (${call}).`);
+    api.savePastedIntakeReply.mockResolvedValue(undefined);
+    run.checkBuild.mockResolvedValue({ checked: 1, failed: 0, stage: 'sort', did: [] });
+    const io = {
+      ...fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }),
+      agent: async () => ({ id: 'claude-acp' as const }),
+      askAgent: vi.fn(async () => ({ text: '```json\n{"sections": {}}\n```', stopReason: 'end_turn', used: { model: 'Opus', thinking: 'High' } })),
+    };
+    const page = new BuildPage(io as BuildIo);
+    await page.open(SOURCE.file);
+    await page.answerWithAgent();
+    expect((await io.state(SOURCE.file)).build?.answeredWith).toEqual({ agent: 'Claude', model: 'Opus', thinking: 'High' });
+    await page.refresh();
+    expect(page.answeredWith).toBe('Claude · Opus · Thinking: High');
+    expect(html(page, true)).toContain('So far answered by Claude · Opus · Thinking: High');
   });
 });

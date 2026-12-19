@@ -37,6 +37,13 @@ export interface Dice {
   die: number;
   /** A flat bonus, or a formula such as "@mod". Empty when none. */
   bonus: string;
+  /**
+   * The roll also adds the summoning spell's level ("1d8 + 3 +
+   * summonSpellLevel"). It's left out of the roll: dnd5e adds it through the
+   * summoning spell's summon activity (its damage or healing bonus,
+   * "@item.level"), as its own summoned creatures and 5etools' side data do.
+   */
+  summonLevel?: true;
 }
 
 export interface Roll extends Dice {
@@ -44,14 +51,30 @@ export interface Roll extends Dice {
   types: DamageType[];
 }
 
-const DICE = /^\s*(\d+)\s*d\s*(\d+)\s*(?:([+-])\s*(\d+))?\s*$/i;
+/** A leading "+" ("{@damage + 1d6}") is a slip, read as the roll. */
+const DICE = /^\s*(?:\+\s*)?(\d+)\s*d\s*(\d+)\s*(?:([+-])\s*(\d+))?\s*$/i;
 
-/** "2d8 + 5" → { number: 2, die: 8, bonus: "5" }; null when it isn't one die term with an optional flat bonus. */
+/** "+ summonSpellLevel" ending a roll: the summoning spell's level. */
+const SUMMON_LEVEL = /\s*\+\s*summonSpellLevel\s*$/;
+
+/**
+ * "2d8 + 5" → { number: 2, die: 8, bonus: "5" }; null when it isn't one die
+ * term with an optional flat bonus. A roll ending "+ summonSpellLevel" is read
+ * without it and marked `summonLevel`; a die count that depends on the level
+ * ("(summonSpellLevel - 4)d4") still isn't read.
+ */
 export function parseDice(formula: string): Dice | null {
-  const m = DICE.exec(formula.replace(/−|–/g, '-'));
+  const plain = formula.replace(/−|–/g, '-');
+  const summonLevel = SUMMON_LEVEL.test(plain);
+  const m = DICE.exec(summonLevel ? plain.replace(SUMMON_LEVEL, '') : plain);
   if (!m) return null;
   const bonus = m[4] ? (m[3] === '-' ? `-${m[4]}` : m[4]) : '';
-  return { number: Number(m[1]), die: Number(m[2]), bonus };
+  return {
+    number: Number(m[1]),
+    die: Number(m[2]),
+    bonus,
+    ...(summonLevel && { summonLevel: true as const }),
+  };
 }
 
 const TYPE_RX = DAMAGE_TYPES.join('|');

@@ -16,6 +16,7 @@
 import {
   askAgent,
   createHomebrewFile,
+  getAgentOptions,
   getBuildResults,
   getBuildSource,
   getGuide,
@@ -32,7 +33,7 @@ import {
   setAsideIntake,
   setIntakeAgent,
 } from '#lib/api/index.ts';
-import type { AgentAnswer, AgentChoice } from '#lib/agent-answer.ts';
+import type { AgentAnswer, AgentChoice, AgentSettingOption } from '#lib/agent-answer.ts';
 import { ID_PROPS, mergeIntoBrew, parseModelReply } from '#lib/engine/audit/brew-merge.ts';
 import {
   BREW_PROP,
@@ -59,6 +60,7 @@ import {
   type BuildResult,
   type BuildSource,
   type BuildSourceStored,
+  type AnsweredWith,
   type BuildStage,
   type BuildState,
   isBuildKind,
@@ -159,6 +161,8 @@ export interface BuildIo extends IntakeIo {
   setAgent?(agent: AgentChoice | null): Promise<void>;
   /** Answer a prompt with the saved agent. */
   askAgent?(prompt: string): Promise<AgentAnswer>;
+  /** The model and thinking settings the saved agent offers. */
+  agentOptions?(): Promise<AgentSettingOption[]>;
 }
 
 // ---- the PDF as a file ---------------------------------------------------------
@@ -217,6 +221,7 @@ export const apiBuildIo: BuildIo = {
   agent: () => getIntakeAgent(),
   setAgent: (agent) => setIntakeAgent(agent),
   askAgent: (prompt) => askAgent(prompt),
+  agentOptions: () => getAgentOptions(),
   refs: () => refNamesFromSite(async (p) => (await getPreviewSiteFiles([p]))[p] ?? null),
   siteBases: async () => {
     const files = await getPreviewSiteFiles(['items-base.json', 'items.json', 'bestiary/bestiary-mm.json', 'bestiary/bestiary-xmm.json']);
@@ -1237,6 +1242,23 @@ export async function saveAgain(file: string, io: BuildIo = apiBuildIo): Promise
   if (!io.saveSnapshot) throw new Error('This run cannot save the Foundry version.');
   await io.saveSnapshot(file);
   await saveBuild(file, io, { ...(await io.state(file)).build!, savedAt: nowIso() });
+}
+
+/** Note that the brew went to a Foundry world from the page, so the run and the Dashboard can say where it is. */
+export async function recordFoundrySend(file: string, world: string, io: BuildIo = apiBuildIo): Promise<void> {
+  const build = (await io.state(file)).build;
+  if (!build) throw new Error(`${file} has no build in progress.`);
+  await saveBuild(file, io, { ...build, sentToFoundry: { at: nowIso(), world } });
+}
+
+/** Note what answered the run's requests; written only when it changed, so each answer doesn't rewrite the state. */
+export async function recordAnsweredWith(file: string, used: AnsweredWith, io: BuildIo = apiBuildIo): Promise<boolean> {
+  const build = (await io.state(file)).build;
+  if (!build) return false;
+  const was = build.answeredWith;
+  if (was && was.agent === used.agent && was.model === used.model && was.thinking === used.thinking) return false;
+  await saveBuild(file, io, { ...build, answeredWith: used });
+  return true;
 }
 
 /** What a change did: the records it replaced and added (as `prop:name`), the merge's warnings, and the kept old file. */

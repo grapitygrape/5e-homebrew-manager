@@ -19,7 +19,9 @@
  *   read: printed text says them too many ways. Nor is anything only prose
  *   says: a spell's second and later effects (a second save, a summoned
  *   creature, a teleport, a choice among options), damage that waits for a
- *   later turn, or which of several conditions applies when. Those belong to
+ *   later turn unless the text names the turn that brings it or the
+ *   caster's later action that deals it again, or which of
+ *   several conditions applies when. Those belong to
  *   the manager's LLM intake pass. `notes` lists what a reader noticed but
  *   couldn't turn into data, so a writer or a report can say so.
  *
@@ -145,6 +147,24 @@ export interface SpellReading {
   damage: SpellRoll[];
   /** With an attack: the rolls of the sentence that asks for the save, when it isn't the attack's. */
   saveDamage: SpellRoll[];
+  /**
+   * Damage a later turn brings, one entry per sentence: "each creature that ends its turn within 10 feet of the
+   * wall takes 5d8 Fire damage". `save` names the abilities when that damage waits on a save ("must succeed on a
+   * Dexterity saving throw or take …"), else it's empty; `trigger` is the sentence that says when.
+   */
+  ongoing: {
+    rolls: SpellRoll[];
+    save: Ability[];
+    onSave: 'half' | 'none';
+    trigger: string;
+    /**
+     * 'special': a turn the text names (`trigger` is that sentence); else the caster's later action that deals it
+     * again ("you can use a bonus action on each of your turns to …"; `trigger` is the sentence offering it).
+     */
+    activation: 'special' | 'action' | 'bonus' | 'reaction';
+    /** A later action that makes a spell attack ("Make a ranged spell attack. On a hit, …"). */
+    attack?: 'melee' | 'ranged';
+  }[];
   healing: SpellRoll | null;
   /** Conditions the spell inflicts on a failed save or a hit. */
   conditions: string[];
@@ -520,11 +540,12 @@ function readTarget(
  */
 function spellDamage(sentence: string, inflict: DamageType[]): Roll[] {
   let rolls = damageRolls(sentence);
-  // "takes Fire damage equal to {@damage 3d6} plus your spellcasting ability modifier"
+  // "takes Fire damage equal to {@damage 3d6} plus your spellcasting ability modifier", "deals Force damage to the
+  // target equal to {@damage 4d8}"
   if (!rolls.length)
     for (const m of sentence.matchAll(
       new RegExp(
-        String.raw`\b((?:(?:${DAMAGE_TYPES.join('|')})(?:,\s*|,?\s+or\s+)?)+)\s+damage equal to \{@(?:damage|dice) ([^}|]+)[^}]*\}(\s*(?:\+|plus)\s*your spellcasting ability modifier)?`,
+        String.raw`\b((?:(?:${DAMAGE_TYPES.join('|')})(?:,\s*|,?\s+or\s+)?)+)\s+damage (?:to (?:the|that|each|a|one) (?:target|creature)\s+)?equal to \{@(?:damage|dice) ([^}|]+)[^}]*\}(\s*(?:\+|plus)\s*your spellcasting ability modifier)?`,
         'gi',
       ),
     )) {
@@ -716,6 +737,26 @@ function targetCount(count: string, level: number, higher: string[]): string {
   return from > level ? `max(${n}, ${f})` : f;
 }
 
+/** The caster's later action that deals damage again: "you can use a bonus action on each of your turns to …", "As
+ * an action on your later turns, you can …". Tagged text, so "{@variantrule Bonus Action|…}" matches too. */
+const LATER_WORD = String.raw`(?:\{@\w+ )?(bonus action|magic action|action|reaction)(?:\|[^}]*)?\}?`;
+const LATER_ACTION = new RegExp(
+  String.raw`\byou can (?:use|take) (?:a|an|your) ${LATER_WORD}|\bas an? ${LATER_WORD}(?: on (?:each of )?your (?:later |subsequent )?turns?)?,? you (?:can|may)\b`,
+  'i',
+);
+const laterKind = (m: RegExpExecArray): 'action' | 'bonus' | 'reaction' => {
+  const w = (m.slice(1).find(Boolean) ?? '').toLowerCase();
+  return w === 'bonus action'
+    ? 'bonus'
+    : w === 'reaction'
+      ? 'reaction'
+      : 'action';
+};
+/** A sentence naming the turn that brings damage: "ends its turn in the wall", "at the start of each of its turns",
+ * "enters the area for the first time on a turn". */
+const TURN_TRIGGER =
+  /\b(?:starts?|ends?|begins?) (?:its|their) turns?\b|\bat the (?:start|end) of (?:each of )?(?:its|their|the [\w ]+?'s?) (?:next |later )?turns?\b|\bfor the first time on a turn\b|\bthe first time [^.]*\bon a turn\b|\b(?:enters?|moves? into)\b[^.]*\bon a turn\b/i;
+
 /** The abilities named by the first sentence that asks for one of the spell's saves ("makes a Dexterity saving throw"). */
 function firstSave(sentences: string[], saves: Ability[]): Ability[] {
   for (const s of sentences) {
@@ -776,7 +817,7 @@ export function readSpell(entity: Entity): SpellReading {
           plain,
         )
       : null;
-  const attack =
+  const attackField =
     attackTag === 'M'
       ? 'melee'
       : attackTag === 'R'
@@ -821,8 +862,50 @@ export function readSpell(entity: Entity): SpellReading {
   const rolled = all.filter((s) => spellDamage(s, inflict).length);
   const damageSentence = rolled[0];
   const scaled = (r: Roll) => withScaling(r, level, slot, cantrip);
+  // For each sentence, where in its paragraph the caster's later action begins ("you can use a bonus action on each
+  // of your turns to …"), as an index into `all`, else -1.
+  const laterFrom: number[] = [];
+  {
+    let at = 0;
+    for (const p of text.map(sentences)) {
+      let from = -1;
+      p.forEach((x, i) => {
+        if (from < 0 && LATER_ACTION.test(x)) from = at + i;
+        laterFrom.push(from);
+      });
+      at += p.length;
+    }
+  }
+  const headOf = (x: string): string | null => {
+    const m = LATER_ACTION.exec(x);
+    return m && m.index > 0 && spellDamage(x.slice(0, m.index), inflict).length
+      ? x.slice(0, m.index)
+      : null;
+  };
+  const dIndex = damageSentence ? all.indexOf(damageSentence) : -1;
+  const attackAt = all.map((x) =>
+    /\b(?:melee|ranged) spell attack\b/i.test(untag(x)),
+  );
+  // An attack only a later action makes (a bolt the caster sends on later turns) isn't the casting's.
+  const attack =
+    attackTag &&
+    dIndex >= 0 &&
+    laterFrom[dIndex] < 0 &&
+    attackAt.some(Boolean) &&
+    attackAt.every((x, i) => !x || laterFrom[i] >= 0) &&
+    all.some(
+      (x, i) =>
+        laterFrom[i] >= 0 &&
+        i !== dIndex &&
+        /\bon a hit\b/i.test(untag(x)) &&
+        spellDamage(x, inflict).length > 0 &&
+        attackAt.slice(laterFrom[i], i + 1).some(Boolean),
+    )
+      ? null
+      : attackField;
+  const dHead = damageSentence ? headOf(damageSentence) : null;
   const damage = damageSentence
-    ? spellDamage(damageSentence, inflict).map(scaled)
+    ? spellDamage(dHead ?? damageSentence, inflict).map(scaled)
     : [];
   const saveSentence = rolled.find(
     (s) => s !== damageSentence && /saving throw|\bsave\b/i.test(s),
@@ -841,7 +924,123 @@ export function readSpell(entity: Entity): SpellReading {
         scaling: { mode: 'whole', number: 0, formula: per },
       };
   }
-  if (rolled.length > (saveDamage.length ? 2 : 1))
+  // Damage a later turn brings: a sentence that names the turn ("ends its turn within 10 feet of the wall"), or
+  // the failed save of the sentence before it when that one does ("At the end of each of its turns, the target
+  // repeats the saving throw. On a failed save, it takes …").
+  const ongoing: SpellReading['ongoing'] = [];
+  const turned = new Set<string>();
+  const initialOnly = /\binitial\b/i.test(untag(higherText.join(' ')));
+  rolled.forEach((s) => {
+    if (s === damageSentence || (saveDamage.length && s === saveSentence))
+      return;
+    const i = all.indexOf(s);
+    const t = untag(s);
+    const prev = i > 0 ? untag(all[i - 1]) : '';
+    const own = TURN_TRIGGER.test(t);
+    const afterSave =
+      !own &&
+      /^(?:on a failed save|it takes|that creature takes|the creature takes|the target takes)\b/i.test(
+        t,
+      ) &&
+      TURN_TRIGGER.test(prev) &&
+      /saving throw|\b(?:repeats?|makes?|rolls?) the save\b/i.test(prev);
+    if (!own && !afterSave) return;
+    // Damage by distance ("2d4 Force damage for every 5 feet it moves") isn't one roll.
+    if (/\b(?:for every|for each|per) \d+ (?:feet|foot)\b/i.test(t)) return;
+    const saved =
+      /failed save|succeed on [^.]*saving throw or take|saving throw,? taking/i.test(
+        t,
+      );
+    const named = (afterSave ? `${prev} ${t}` : t).match(
+      /\b(strength|dexterity|constitution|intelligence|wisdom|charisma)\b(?= saving throw)/gi,
+    );
+    const save = saved
+      ? named
+        ? [...new Set(named.map((a) => ABILITIES[a.toLowerCase()]))]
+        : firstSave(all, saves).length
+          ? firstSave(all, saves)
+          : saves
+      : [];
+    // A step of the higher-level text scales this roll only when no other roll could take it ("the wall's damage
+    // increases by 2d6 and the frigid air's by 1d6" leaves both d6 rolls unsure), and not when the text grows only
+    // the first hit ("the initial extra damage increases by 1d6").
+    ongoing.push({
+      rolls: spellDamage(s, inflict).map((r) =>
+        level === 0 ||
+        (slot.filter((x) => x.dice.die === r.die).length === 1 && !initialOnly)
+          ? scaled(r)
+          : { ...r, scaling: null },
+      ),
+      save,
+      onSave: saved && /\bhalf\b/i.test(t) ? 'half' : 'none',
+      trigger: (afterSave ? prev : t).replace(/\.$/, ''),
+      activation: 'special',
+    });
+    turned.add(s);
+  });
+  // Damage the caster deals again with a later action.
+  let headUnread = false;
+  all.forEach((s, i) => {
+    const from = laterFrom[i];
+    if (from < 0 || turned.has(s) || (saveDamage.length && s === saveSentence))
+      return;
+    if (!spellDamage(s, inflict).length) return;
+    const head = from === i ? headOf(s) : null;
+    if (!head && s === damageSentence) return;
+    const part = head ? s.slice(head.length) : s;
+    const t = untag(part);
+    if (!spellDamage(part, inflict).length) return;
+    if (/\binstead\b/i.test(t)) return;
+    if (/\b(?:for every|for each|per) \d+ (?:feet|foot)\b/i.test(t)) return;
+    if (head && s !== damageSentence) headUnread = true;
+    const scope = untag([...all.slice(from, i), part].join(' '));
+    const kind = laterKind(LATER_ACTION.exec(all[from])!);
+    const atk = /\bon a hit\b/i.test(t)
+      ? /\b(melee|ranged) spell attack\b/i.exec(scope)
+      : null;
+    const saved =
+      !atk &&
+      /failed save|succeed on [^.]*saving throw or take|saving throw,? taking/i.test(
+        t,
+      );
+    const named = scope.match(
+      /\b(strength|dexterity|constitution|intelligence|wisdom|charisma)\b(?= saving throw)/gi,
+    );
+    const save = saved
+      ? named
+        ? [...new Set(named.map((a) => ABILITIES[a.toLowerCase()]))]
+        : firstSave(all, saves)
+      : [];
+    const next = laterFrom[i + 1] === from ? untag(all[i + 1]) : '';
+    turned.add(s);
+    ongoing.push({
+      rolls: spellDamage(part, inflict).map((r) =>
+        level === 0 ||
+        (slot.filter((x) => x.dice.die === r.die).length === 1 && !initialOnly)
+          ? scaled(r)
+          : { ...r, scaling: null },
+      ),
+      save,
+      onSave:
+        saved &&
+        (/\bhalf\b/i.test(t) ||
+          /^on a successful save\b[^.]*\bhalf\b/i.test(next))
+          ? 'half'
+          : 'none',
+      trigger: untag(all[from]).replace(/\.$/, ''),
+      activation: kind,
+      ...(atk && { attack: atk[1].toLowerCase() as 'melee' | 'ranged' }),
+    });
+  });
+  if (
+    headUnread ||
+    rolled.some(
+      (s) =>
+        s !== damageSentence &&
+        !(saveDamage.length && s === saveSentence) &&
+        !turned.has(s),
+    )
+  )
     notes.push(
       'rolls more damage than its first damage sentence; only that one is an activity',
     );
@@ -913,6 +1112,7 @@ export function readSpell(entity: Entity): SpellReading {
     ...(weapon && { weapon }),
     saves,
     firstSave: firstSave(all, saves),
+    ongoing,
     onSave: all.some((s) =>
       /half (?:as much|the|that|of the)? ?damage|half damage|half as much/i.test(
         s,

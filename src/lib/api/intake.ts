@@ -39,7 +39,7 @@ import {
   type IntakeCallFile,
 } from '#lib/services/intake-service.ts';
 import { workingBrewPath } from '#lib/services/homebrew-deploy.ts';
-import type { AgentAnswer, AgentChoice } from '#lib/agent-answer.ts';
+import type { AgentAnswer, AgentChoice, AgentSettingOption } from '#lib/agent-answer.ts';
 import type {
   IntakeFiles,
   IntakeOverlay,
@@ -290,3 +290,9 @@ export const setIntakeAgent = (agent: AgentChoice | null): Promise<void> =>
 
 /** Answer one prompt with the saved agent; the desktop app starts it (crates/hm-core/src/acp_agent.rs). */
 export const askAgent = (prompt: string): Promise<AgentAnswer> => backendCall<AgentAnswer>('agent_answer', { prompt });
+
+/**
+ * The model and thinking settings the saved agent offers, read from a session
+ * it opens and closes (ACP `configOptions`); empty when it reports none.
+ */
+export const getAgentOptions = (): Promise<AgentSettingOption[]> => backendCall<AgentSettingOption[]>('agent_options', {});

@@ -150,8 +150,51 @@ function activities(
   // A condition on a hit (no save): the attack applies it.
   if (r.attack && !r.saves.length && effectIds.length)
     out[0].effects = effectIds.map((_id) => ({ _id }));
+  // Damage a later turn brings, as dnd5e's own walls and lingering spells write it: an activity of its own after
+  // the casting ones, used when that turn comes, on the one creature it reaches, without spending a slot.
+  for (const o of r.ongoing) {
+    const special = o.activation === 'special';
+    const when: ActivityBase = {
+      ...base,
+      activation: {
+        type: o.activation,
+        value: null,
+        condition: special ? o.trigger : '',
+      },
+    };
+    const oparts = o.rolls.map(damagePartOf);
+    const a = o.attack
+      ? attackActivity(out.length, when, o.attack, 'spell', oparts)
+      : o.save.length
+        ? saveActivity(out.length, when, o.save, o.onSave, oparts, [])
+        : damageActivity(out.length, when, oparts);
+    a.name = special ? 'Ongoing Damage' : LATER_NAME[o.activation];
+    a.activation = { ...(a.activation as object), override: true };
+    a.consumption = {
+      targets: [],
+      scaling: { allowed: false, max: '' },
+      spellSlot: false,
+    };
+    a.duration = { ...(a.duration as object), override: true };
+    if (special) {
+      a.range = { override: true, units: 'any', special: '' };
+      a.target = {
+        prompt: true,
+        override: true,
+        template: { contiguous: false, units: 'ft', type: '' },
+        affects: { choice: false, count: '1', type: 'creature' },
+      };
+    }
+    out.push(a);
+  }
   return out;
 }
+
+const LATER_NAME: Record<string, string> = {
+  action: 'Action Damage',
+  bonus: 'Bonus Action Damage',
+  reaction: 'Reaction Damage',
+};
 
 /** A spell's document id (a journal's `{@spell}` link finds it). */
 export const spellId = (source: string, name: string): string =>

@@ -317,6 +317,14 @@ pub async fn dispatch(cmd: &str, args: Value, runtime: RpcRuntime) -> Result<Val
         message: "Answering with your agent works in the desktop app only.".into(),
       }),
     },
+    // Starts the agent too, to read its settings.
+    "agent_options" => match runtime {
+      RpcRuntime::Desktop => res_val(crate::acp_agent::options().await),
+      RpcRuntime::Headless => Err(RpcError {
+        kind: RpcErrorKind::BadRequest,
+        message: "Answering with your agent works in the desktop app only.".into(),
+      }),
+    },
 
     "check_app_update" => match runtime {
       RpcRuntime::Desktop => {

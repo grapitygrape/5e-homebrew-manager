@@ -27,7 +27,14 @@
   } from '#lib/foundry-export.ts';
   import { errorText, formatNumber, plural } from '#lib/util.ts';
 
-  let { file }: { file: string } = $props();
+  let {
+    file,
+    onsent,
+  }: {
+    file: string;
+    /** After a send that worked, with the world's name, so the run can keep where it went. */
+    onsent?: (world: string) => void;
+  } = $props();
 
   let installs = $state<FoundryInstall[]>([]);
   /** Chosen in the picker; only used when more than one world is connected. */
@@ -80,6 +87,7 @@
         onProgress: (p) => (progress = p),
       });
       sentTo = label;
+      onsent?.(label);
     } catch (e) {
       error = errorText(e);
     } finally {

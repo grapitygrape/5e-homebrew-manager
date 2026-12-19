@@ -1,20 +1,25 @@
 <!--
   BuildView - the Build New Source page's body, over a BuildPage (lib/state/
-  build-page.svelte.ts): your content, the source's details, the call size,
-  the run (stage strip, the agent that answers on the desktop, requests to
-  answer, failures) and, once the run is
-  saved, what to do next. Kept apart from +page.svelte so a test can render
-  it over a state class with a fake io.
+  build-page.svelte.ts). Four steps, all on the page at once, the one in hand
+  open: add your book, name it (nothing starts until the name is confirmed),
+  convert (what will happen, who answers, then the run), review and send
+  (where the brew is now: the file, Foundry, the site; then what is worth a
+  look). The page opens on the runs kept in the app data, so a run is found
+  again after leaving. Kept apart from +page.svelte so a test can render it
+  over a state class with a fake io.
 -->
 <script lang="ts">
   import View from '#lib/ui/View.svelte';
   import ViewHeader from '#lib/ui/ViewHeader.svelte';
+  import Badge from '#lib/ui/Badge.svelte';
   import Banner from '#lib/ui/Banner.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Link from '#lib/ui/Link.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
+  import Panel from '#lib/ui/Panel.svelte';
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
+  import Steps from '#lib/ui/Steps.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
   import AnswerRoute from '#lib/components/intake/AnswerRoute.svelte';
@@ -23,11 +28,12 @@
   import MakeChanges from '#lib/components/build/MakeChanges.svelte';
   import LastChange from '#lib/components/build/LastChange.svelte';
   import { runtime } from '#lib/state/runtime.svelte.ts';
+  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { CALL_SIZE_PRESETS } from '#lib/engine/intake/index.ts';
   import { passageLine, type Coverage } from '#lib/engine/convert/index.ts';
-  import { plural } from '#lib/util.ts';
-  import { STAGE_LABEL, type BuildPage, type BuildBusy } from '#lib/state/build-page.svelte.ts';
-  import type { BuildListing } from '#lib/engine/build/index.ts';
+  import { formatLocalDate, plural } from '#lib/util.ts';
+  import { PAGE_STEPS, type BuildPage, type BuildBusy } from '#lib/state/build-page.svelte.ts';
+  import { listingState } from '#lib/engine/build/index.ts';
   import { AGENTS, MAX_AT_ONCE, agentLabel, agentMissing, type AgentId } from '#lib/agent-answer.ts';
 
   let {
@@ -54,18 +60,41 @@
 
   let picker = $state<HTMLInputElement>();
   let pdfPicker = $state<HTMLInputElement>();
+  /** The name of the markdown file opened, for step 1's summary; pasted text has none. */
+  let bookName = $state('');
+  /** Step 1 opened again with Change after the details were confirmed. */
+  let editingBook = $state(false);
   // The input and the form are fixed once a run exists.
   const locked = $derived(!!page.busy || !!page.build);
   const message = $derived(
     `Run the homebrew intake on "${page.file}"${page.files?.dataRoot ? `, app data "${page.files.dataRoot}"` : ''}.`,
   );
   const answered = $derived(page.files?.replied.length ?? 0);
+  const words = $derived(page.input.trim() ? page.input.trim().split(/\s+/).length : 0);
+  /** Step 1 is open until the name is confirmed, unless Change opened it again. */
+  const bookOpen = $derived(!page.build && (!page.detailsConfirmed || editingBook));
+  const landed = $derived(!!page.build?.landedAt);
+  const percentDone = $derived(page.requests.total ? Math.round((page.requests.done / page.requests.total) * 100) : 0);
+  const sharedRuns = $derived(page.shows('') ? page.runs : []);
+  /**
+   * Which measure held the run: the text the file lost, or the PDF pages the
+   * text never had (a Markdown export that stopped early, say).
+   */
+  const lossLine = $derived.by(() => {
+    const c = page.coverage;
+    if (!c) return '';
+    if (c.pdf && c.pdf.percent < c.markdown.percent)
+      return `Your text holds only ${percent(c.pdf)} of the PDF's words (the file kept ${percent(c.markdown)} of your text)`;
+    return `Only ${percent(c.markdown)} of your text's words made it into the file`;
+  });
 
   async function openMarkdown(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
     const f = input.files?.[0];
     if (!f) return;
     page.loadText(await f.text());
+    bookName = f.name;
+    editingBook = false;
     input.value = '';
   }
 
@@ -78,34 +107,147 @@
     if (file) await page.readPdf(file);
   }
 
+  function confirm() {
+    page.confirmDetails();
+    editingBook = false;
+  }
+
+  /** The strip's steps move the view to their card. */
+  function goToStep(i: number) {
+    document.getElementById(`build-step-${i + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // The agent's models are read once it is picked (it starts for a moment to say).
+  $effect(() => {
+    if (desktop && page.step === 2 && page.agent && page.agent.id !== 'api' && page.agentOptions === null && !page.readingOptions)
+      void page.loadAgentOptions();
+  });
+
   // Call size: a preset, or a number typed in.
   const kTokens = (n: number) => `${Math.round(n / 1000)}k`;
   const percent = (c: Coverage) => `${c.percent.toFixed(1)}%`;
+  const when = (iso?: string) => (iso ? formatLocalDate(Date.parse(iso)) : '');
 
   const sizeChoice = $derived(
     page.custom || !CALL_SIZE_PRESETS.includes(page.callTokens) ? 'custom' : String(page.callTokens),
   );
 </script>
 
-{#snippet runLinks(runs: BuildListing[])}
-  <ul class="build-runs">
-    {#each runs as r (r.file)}
-      <li>
-        <Link size="small" variant="text" data-action="open-run" href="/build?file={encodeURIComponent(r.file)}"
-          >{r.full ?? r.file}</Link
+{#snippet stepNumber(i: number)}
+  <span
+    class="build-step-number"
+    class:build-step-number-current={page.step === i}
+    class:build-step-number-done={page.step > i}
+    aria-hidden="true"
+    >{#if page.step > i}<i class="fa-sharp-duotone fa-regular fa-check"></i>{:else}{i + 1}{/if}</span
+  >
+{/snippet}
+
+{#snippet agentPicker()}
+  <div class="build-row build-agent">
+    <label class="build-agent-pick">
+      Answered by
+      <SelectInput
+        value={page.agent?.id ?? ''}
+        disabled={!!page.busy}
+        onchange={(e) => page.chooseAgent((e.currentTarget as HTMLSelectElement).value as AgentId | '')}
+      >
+        <option value="">Pick your agent…</option>
+        {#each AGENTS as a (a.id)}<option value={a.id}>{a.label}</option>{/each}
+      </SelectInput>
+    </label>
+    {#if page.agent?.id === 'custom'}
+      <TextInput
+        class="build-agent-command"
+        aria-label="The command that starts your agent"
+        placeholder="my-agent --acp"
+        disabled={!!page.busy}
+        value={page.agent.command ?? ''}
+        onchange={(e) => page.setAgentField('command', e.currentTarget.value)}
+      />
+    {:else if page.agent?.id === 'api'}
+      <TextInput
+        class="build-agent-url"
+        aria-label="The API's base URL"
+        placeholder="https://api.openai.com/v1"
+        disabled={!!page.busy}
+        value={page.agent.baseUrl ?? ''}
+        onchange={(e) => page.setAgentField('baseUrl', e.currentTarget.value)}
+      />
+      <TextInput
+        class="build-agent-model"
+        aria-label="The model to ask"
+        placeholder="Model"
+        disabled={!!page.busy}
+        value={page.agent.model ?? ''}
+        onchange={(e) => page.setAgentField('model', e.currentTarget.value)}
+      />
+      <label class="build-agent-pick">
+        At once
+        <TextInput
+          class="build-agent-at-once"
+          type="number"
+          min="1"
+          max={String(MAX_AT_ONCE)}
+          disabled={!!page.busy}
+          value={String(page.agent.concurrency ?? 1)}
+          onchange={(e) => page.setAgentField('concurrency', e.currentTarget.value)}
+        />
+      </label>
+    {/if}
+    {#if page.agent && page.agent.id !== 'api'}
+      {#each page.agentOptions ?? [] as o (o.category)}
+        <label class="build-agent-pick">
+          {o.category === 'model' ? 'Model' : 'Thinking'}
+          <SelectInput
+            value={page.agentSetting(o.category)}
+            data-action={o.category === 'model' ? 'agent-model' : 'agent-thinking'}
+            disabled={!!page.busy && page.busy !== 'agent'}
+            onchange={(e) => page.setAgentSetting(o.category, (e.currentTarget as HTMLSelectElement).value)}
+          >
+            {#each o.choices as c (c.value)}<option value={c.value}>{c.name}</option>{/each}
+          </SelectInput>
+        </label>
+      {/each}
+    {/if}
+    {#if page.build}
+      {#if page.busy === 'agent'}
+        <Button data-action="stop-agent" disabled={page.stopping} onclick={() => page.stopAgent()}
+          >{page.stopping ? 'Stopping…' : 'Stop the agent'}</Button
         >
-        <span class="build-muted">{STAGE_LABEL[r.stage]} · {r.file}</span>
-      </li>
-    {/each}
-  </ul>
+      {:else if page.agent}
+        <Button variant="primary" data-action="answer-with-agent" disabled={!page.canAnswer} onclick={page.answerWithAgent}
+          >Answer {page.waiting.length} {plural(page.waiting.length, 'request')} with {agentLabel(page.agent)}</Button
+        >
+      {/if}
+    {/if}
+  </div>
+  {#if page.agent && agentMissing(page.agent)}<StatusText as="p" variant="warning">{agentMissing(page.agent)}</StatusText>{/if}
+  <p class="build-muted">
+    {#if page.agent?.id === 'api'}
+      The backup to an agent: any provider with an OpenAI-compatible API, or a model server on this computer. The key
+      comes from <code>HBM_API_KEY</code> (or the provider's own, such as <code>OPENAI_API_KEY</code>) in your
+      environment or the data folder's <code>.env</code>; the app never saves it.
+    {:else if page.agent && page.readingOptions}
+      Asking {agentLabel(page.agent)} which models it offers…
+    {:else if page.agent && page.optionsError}
+      Couldn't ask {agentLabel(page.agent)} for its models ({page.optionsError}). It answers with its own default.
+    {:else if page.agent && page.agentOptions && !page.agentOptions.length}
+      {agentLabel(page.agent)} doesn't say which model it uses, so it answers with its own default.
+    {:else}
+      Your coding agent answers on your own sign-in and plan, a few requests at a time, and the run carries on as each
+      answer is checked. It sees only the request: it gets no files and may not run anything.{#if page.build}
+        A change of model or thinking applies from the next request.{/if}
+    {/if}
+  </p>
 {/snippet}
 
 <View width="wide">
   <ViewHeader>
     <h1>Build New Source</h1>
     <p>
-      Turn pasted text or a markdown book into a new homebrew file and its Foundry version. Claude Code, or a
-      chat, answers the requests; the manager checks what comes back and writes the file.
+      Turn a book's text into a homebrew file, then send it to Foundry. Four steps. You can leave at any point; your
+      builds are listed here and on the Dashboard.
     </p>
   </ViewHeader>
 
@@ -118,53 +260,98 @@
     <EmptyState variant="error">Couldn't read this run: {page.loadError}</EmptyState>
   {/if}
 
-  <!-- ── Runs ──────────────────────────────────────────────────────────── -->
-  {#if page.shows('') && page.runs.length}
-    <section class="build-section" aria-labelledby="build-runs-title">
-      <h2 id="build-runs-title">Your runs</h2>
-      {#if page.openRuns.length}
-        <h3>Unfinished</h3>
-        {@render runLinks(page.openRuns)}
-      {/if}
-      {#if page.doneRuns.length}
-        <h3>Done</h3>
-        {@render runLinks(page.doneRuns)}
-      {/if}
-    </section>
+  <!-- ── Your builds ───────────────────────────────────────────────────── -->
+  {#if sharedRuns.length}
+    <h2 class="build-heading" id="build-runs-title">Your builds</h2>
+    <Panel flush class="build-runs" aria-labelledby="build-runs-title">
+      {#each [...page.openRuns, ...page.doneRuns] as r (r.file)}
+        {@const s = listingState(r, when)}
+        <div class="build-run">
+          <div class="build-run-text">
+            <strong>{r.full ?? r.file}</strong>
+            <span class="build-muted">{s.line} · {r.file}</span>
+          </div>
+          <Badge variant={s.tone}>{s.pill}</Badge>
+          <Link size="small" variant="outlined" data-action="open-run" href="/build?file={encodeURIComponent(r.file)}"
+            >{s.action}</Link
+          >
+        </div>
+      {/each}
+    </Panel>
+    <h2 class="build-heading">Start a new build</h2>
+  {:else if page.build}
+    <p class="build-back">
+      <Link size="small" variant="text" data-action="all-builds" href="/build">All builds</Link>
+    </p>
   {/if}
 
-  <!-- ── 1 Your content ─────────────────────────────────────────────────── -->
-  <section class="build-section" aria-labelledby="build-content-title">
-    <h2 id="build-content-title"><span class="build-step">1</span> Your content</h2>
-    <TextareaInput
-      mono
-      rows={8}
-      placeholder="Paste the text or markdown of the book here"
-      aria-label="Text or markdown to build from"
-      disabled={locked}
-      bind:value={page.input}
-      onblur={() => !page.source && page.guess()}
-    />
-    <div class="build-row">
-      <Button data-action="open-markdown" disabled={locked} onclick={() => picker?.click()}>Open .md</Button>
-      <input
-        bind:this={picker}
-        class="build-file-input"
-        type="file"
-        accept=".md,.markdown,.txt"
-        tabindex="-1"
-        aria-label="Open a markdown file"
-        onchange={openMarkdown}
-      />
-      <Button data-action="guess-source" disabled={locked || !page.input.trim()} onclick={() => page.guess()}
-        >Guess the details</Button
-      >
-      {#if page.build}
-        <span class="build-muted"
-          >{page.build.pdf ? `PDF: ${page.build.pdf.name}` : 'This run has no PDF.'}</span
-        >
-      {:else}
-        <Button data-action="pick-pdf" disabled={locked} onclick={() => pdfPicker?.click()}>Choose PDF…</Button>
+  <div class="build-steps">
+    <Steps steps={[...PAGE_STEPS]} current={page.step} canGoTo={(i) => i < page.step} onselect={goToStep} />
+  </div>
+
+  <!-- ── 1 Add your book ───────────────────────────────────────────────── -->
+  <section
+    id="build-step-1"
+    class="build-step"
+    class:build-step-current={page.step === 0}
+    aria-labelledby="build-book-title"
+  >
+    <div class="build-step-head">
+      {@render stepNumber(0)}
+      <h2 id="build-book-title">Add your book</h2>
+      {#if !bookOpen}
+        <span class="build-muted build-step-summary">
+          {bookName || (page.build ? 'Your text' : 'Pasted text')}{words ? ` · ${words.toLocaleString()} words` : ''}
+          · {#if page.build}{page.build.pdf ? `PDF: ${page.build.pdf.name}` : 'This run has no PDF.'}{:else if page.pdf}PDF: {page.pdf.name} · {page.pdf.pages}
+            {plural(page.pdf.pages, 'page')}{:else}No PDF{/if}
+        </span>
+        {#if !page.build}
+          <Button size="small" variant="text" data-action="edit-book" disabled={!!page.busy} onclick={() => (editingBook = true)}
+            >Change</Button
+          >
+        {/if}
+      {/if}
+    </div>
+    {#if bookOpen}
+      <div class="build-drop">
+        <TextareaInput
+          mono
+          rows={6}
+          placeholder="Paste the book's text or Markdown here, or open its .md file"
+          aria-label="Text or markdown to build from"
+          disabled={locked}
+          bind:value={page.input}
+          onblur={() => !page.source && page.guess()}
+        />
+        <div class="build-row">
+          <Button variant="primary" data-action="open-markdown" disabled={locked} onclick={() => picker?.click()}
+            >Open a .md file</Button
+          >
+          <span class="build-muted">Only have a PDF? Make the Markdown first with a notes app, then open it here.</span>
+        </div>
+        <input
+          bind:this={picker}
+          class="build-file-input"
+          type="file"
+          accept=".md,.markdown,.txt"
+          tabindex="-1"
+          aria-label="Open a markdown file"
+          onchange={openMarkdown}
+        />
+      </div>
+      <div class="build-row build-row-split">
+        <div>
+          <strong>The book's PDF</strong> <span class="build-muted">· optional, recommended</span>
+          <p class="build-muted">With it, tables and stat blocks the text garbled are checked against the real pages.</p>
+        </div>
+        <div class="build-row">
+          {#if page.pdf}
+            <span data-field="pdf-name">{page.pdf.name} · {page.pdf.pages} {plural(page.pdf.pages, 'page')}</span>
+            <Button data-action="remove-pdf" size="small" disabled={locked} onclick={() => page.removePdf()}>Remove PDF</Button>
+          {:else}
+            <Button data-action="pick-pdf" disabled={locked} onclick={() => pdfPicker?.click()}>Add the PDF…</Button>
+          {/if}
+        </div>
         <input
           bind:this={pdfPicker}
           class="build-file-input"
@@ -174,73 +361,65 @@
           aria-label="Choose the book's PDF"
           onchange={openPdf}
         />
-        {#if page.pdf}
-          <span data-field="pdf-name"
-            >{page.pdf.name} · {page.pdf.pages} {plural(page.pdf.pages, 'page')}</span
-          >
-          <Button data-action="remove-pdf" size="small" disabled={locked} onclick={() => page.removePdf()}
-            >Remove PDF</Button
-          >
-        {:else}
-          <span class="build-muted"
-            >Optional. With the PDF, tables and stat blocks the text garbles are checked against its pages.</span
+      </div>
+      {#if page.pdfError}<StatusText as="p" variant="error" role="alert">{page.pdfError}</StatusText>{/if}
+    {/if}
+  </section>
+
+  <!-- ── 2 Name it ─────────────────────────────────────────────────────── -->
+  <section
+    id="build-step-2"
+    class="build-step"
+    class:build-step-current={page.step === 1}
+    class:build-step-waiting={page.step < 1}
+    aria-labelledby="build-name-title"
+  >
+    <div class="build-step-head">
+      {@render stepNumber(1)}
+      <h2 id="build-name-title">Name it</h2>
+      {#if page.source && (page.detailsConfirmed || page.build)}
+        <span class="build-muted build-step-summary">
+          {page.source.full} · {page.source.author} · {page.source.rules} rules · <code>{page.file}</code>
+        </span>
+        {#if !page.build}
+          <Button size="small" variant="text" data-action="edit-details" disabled={!!page.busy} onclick={() => page.editDetails()}
+            >Change</Button
           >
         {/if}
       {/if}
     </div>
-    {#if page.pdfError}<StatusText as="p" variant="error" role="alert">{page.pdfError}</StatusText>{/if}
-  </section>
-
-  <!-- ── 2 Source ───────────────────────────────────────────────────────── -->
-  <section class="build-section" aria-labelledby="build-source-title">
-    <h2 id="build-source-title"><span class="build-step">2</span> Source</h2>
-    {#if page.source}
+    {#if !page.source}
+      <p class="build-muted">
+        Title, author and rules edition. They're suggested from your text, and nothing starts until you confirm them.
+      </p>
+    {:else if !page.detailsConfirmed && !page.build}
       {@const source = page.source}
+      <p>This is the name you, your players and Foundry will see. Check it before anything starts.</p>
       <div class="build-form">
-        <label>
-          Title
+        <label class="build-form-wide">
+          Book title
           <TextInput
             value={source.full}
-            disabled={locked}
+            aria-invalid={page.titleDoubt ? 'true' : undefined}
             oninput={(e) => page.setField('full', e.currentTarget.value)}
           />
+          {#if page.titleDoubt}<StatusText variant="warning">{page.titleDoubt}</StatusText>{/if}
         </label>
+        {#if page.pdfDetails}
+          {@const d = page.pdfDetails}
+          <p class="build-form-wide build-suggestion">
+            <span
+              >From the PDF's name: <strong>{d.full}</strong>{#if d.author}, by <strong>{d.author}</strong>{/if}</span
+            >
+            <Button size="small" data-action="use-pdf-details" onclick={() => page.usePdfDetails()}>Use this</Button>
+          </p>
+        {/if}
         <label>
-          Abbreviation
-          <TextInput
-            value={source.abbreviation}
-            disabled={locked}
-            oninput={(e) => page.setField('abbreviation', e.currentTarget.value)}
-          />
+          Author or publisher
+          <TextInput value={source.author} oninput={(e) => page.setField('author', e.currentTarget.value)} />
         </label>
-        <label>
-          Id
-          <TextInput
-            value={source.json}
-            disabled={locked}
-            oninput={(e) => page.setField('json', e.currentTarget.value)}
-          />
-        </label>
-        <label>
-          Author
-          <TextInput
-            value={source.author}
-            disabled={locked}
-            oninput={(e) => page.setField('author', e.currentTarget.value)}
-          />
-        </label>
-        <fieldset class="build-rules" disabled={locked}>
-          <legend>Rules</legend>
-          <label>
-            <input
-              type="radio"
-              name="build-rules"
-              value="2024"
-              checked={source.rules === '2024'}
-              onchange={() => page.setField('rules', '2024')}
-            />
-            2024
-          </label>
+        <fieldset class="build-rules">
+          <legend>Rules edition</legend>
           <label>
             <input
               type="radio"
@@ -251,341 +430,401 @@
             />
             2014
           </label>
+          <label>
+            <input
+              type="radio"
+              name="build-rules"
+              value="2024"
+              checked={source.rules === '2024'}
+              onchange={() => page.setField('rules', '2024')}
+            />
+            2024
+          </label>
         </fieldset>
-        <label class="build-form-wide">
-          File
-          <TextInput
-            value={page.file}
-            disabled={locked}
-            oninput={(e) => page.setField('file', e.currentTarget.value)}
-          />
-        </label>
+      </div>
+      <div class="build-saved-as">
+        <span class="build-muted">It will be saved as</span>
+        <code>{page.file}</code>
+        <span class="build-muted">in your homebrew folder, and listed in Manage Homebrew Files.</span>
+        <details>
+          <summary>File name, short id and abbreviation</summary>
+          <div class="build-form">
+            <label class="build-form-wide">
+              File
+              <TextInput value={page.file} oninput={(e) => page.setField('file', e.currentTarget.value)} />
+            </label>
+            <label>
+              Short id
+              <TextInput value={source.json} oninput={(e) => page.setField('json', e.currentTarget.value)} />
+            </label>
+            <label>
+              Abbreviation
+              <TextInput value={source.abbreviation} oninput={(e) => page.setField('abbreviation', e.currentTarget.value)} />
+            </label>
+          </div>
+        </details>
       </div>
       {#each page.problems as p (p)}<StatusText as="p" variant="warning">{p}</StatusText>{/each}
-    {:else}
-      <p class="build-muted">Paste or open some text and the details are guessed from it for you to confirm.</p>
-    {/if}
-  </section>
-
-  <!-- ── Call size ──────────────────────────────────────────────────────── -->
-  <section class="build-section" aria-labelledby="build-size-title">
-    <h2 id="build-size-title">Call size</h2>
-    {#if page.build}
-      <p class="build-muted">
-        This run's requests hold up to about {kTokens(page.runCallTokens)} tokens of text each. It was set when the
-        run started.
-      </p>
-    {:else}
       <div class="build-row">
-        <label class="build-size">
-          Tokens per request
-          <SelectInput
-            value={sizeChoice}
-            disabled={locked}
-            onchange={(e) => page.chooseSize((e.currentTarget as HTMLSelectElement).value)}
-          >
-            {#each CALL_SIZE_PRESETS as n (n)}<option value={String(n)}>{kTokens(n)} tokens</option>{/each}
-            <option value="custom"
-              >{sizeChoice === 'custom' ? `${kTokens(page.callTokens)} tokens (custom)` : 'Custom…'}</option
-            >
-          </SelectInput>
-        </label>
-        {#if page.custom}
-          <TextInput
-            class="build-size-custom"
-            type="number"
-            min="1000"
-            step="1000"
-            aria-label="Tokens of text per request"
-            aria-invalid={page.sizeProblem ? 'true' : undefined}
-            disabled={locked}
-            value={page.customText}
-            oninput={(e) => page.setCustomText(e.currentTarget.value)}
-          />
-        {/if}
-        <span class="build-muted">Bigger requests mean fewer prompts, but more to check in each answer.</span>
-      </div>
-      {#if page.sizeProblem}<StatusText as="p" variant="warning">{page.sizeProblem}</StatusText>{/if}
-    {/if}
-    {#if !page.build}
-      <div class="build-row">
-        <Button variant="primary" data-action="start-build" disabled={!page.canStart} onclick={page.start}
-          >Start run</Button
+        <Button
+          variant="primary"
+          data-action="confirm-details"
+          disabled={!!page.busy || page.problems.length > 0}
+          onclick={confirm}>Use these details</Button
+        >
+        <Button variant="text" data-action="guess-source" disabled={!!page.busy || !page.input.trim()} onclick={() => page.guess()}
+          >Guess again from the text</Button
         >
       </div>
     {/if}
   </section>
 
-  <!-- ── 3 Run ──────────────────────────────────────────────────────────── -->
-  {#if page.build}
-    <section class="build-section" aria-labelledby="build-run-title">
-      <h2 id="build-run-title"><span class="build-step">3</span> Run</h2>
-      <AnswerRoute {message} {answered} {desktop} {home} />
+  <!-- ── 3 Convert ─────────────────────────────────────────────────────── -->
+  <section
+    id="build-step-3"
+    class="build-step"
+    class:build-step-current={page.step === 2}
+    class:build-step-waiting={page.step < 2}
+    aria-labelledby="build-convert-title"
+  >
+    <div class="build-step-head">
+      {@render stepNumber(2)}
+      <h2 id="build-convert-title">Convert</h2>
+      {#if page.busy === 'agent' && page.agent}
+        <Badge variant="positive">{agentLabel(page.agent)} is answering</Badge>
+      {:else if page.build && page.waiting.length && page.step === 2}
+        <Badge variant="warning">{page.waiting.length} {plural(page.waiting.length, 'request')} waiting</Badge>
+      {/if}
+      {#if page.step === 3}
+        <span class="build-muted build-step-summary">
+          {page.requests.total} {plural(page.requests.total, 'request')} answered{page.answeredWith ? ` by ${page.answeredWith}` : ''}
+        </span>
+      {/if}
+    </div>
+
+    {#if !page.build}
+      <p class="build-muted">What will happen, once you press Start:</p>
+      <ol class="build-plan">
+        <li>The app reads stat blocks, spells, items and chapters by itself.</li>
+        <li>Sections it couldn't read go to your AI agent as requests. You'll see each one.</li>
+        <li>The homebrew file is written. From here it exists, even if you stop.</li>
+        <li>Your agent fills in what Foundry needs: actions, saves, damage, uses.</li>
+      </ol>
+      {#if desktop}
+        {@render agentPicker()}
+      {:else}
+        <p class="build-muted">
+          You answer the requests with Claude Code or a chat. The desktop app can also start your own agent to answer
+          them for you.
+        </p>
+      {/if}
+      <div class="build-row">
+        <Button variant="primary" data-action="start-build" disabled={!page.canStart} onclick={page.start}>Start</Button>
+        {#if !page.detailsConfirmed}<span class="build-muted">Confirm the name first.</span>{/if}
+      </div>
+      <details class="build-advanced" open={!!page.sizeProblem}>
+        <summary>Advanced: request size</summary>
+        <div class="build-row">
+          <label class="build-size">
+            Tokens per request
+            <SelectInput
+              value={sizeChoice}
+              disabled={locked}
+              onchange={(e) => page.chooseSize((e.currentTarget as HTMLSelectElement).value)}
+            >
+              {#each CALL_SIZE_PRESETS as n (n)}<option value={String(n)}>{kTokens(n)} tokens</option>{/each}
+              <option value="custom"
+                >{sizeChoice === 'custom' ? `${kTokens(page.callTokens)} tokens (custom)` : 'Custom…'}</option
+              >
+            </SelectInput>
+          </label>
+          {#if page.custom}
+            <TextInput
+              class="build-size-custom"
+              type="number"
+              min="1000"
+              step="1000"
+              aria-label="Tokens of text per request"
+              aria-invalid={page.sizeProblem ? 'true' : undefined}
+              disabled={locked}
+              value={page.customText}
+              oninput={(e) => page.setCustomText(e.currentTarget.value)}
+            />
+          {/if}
+          <span class="build-muted">Bigger requests mean fewer of them, but more to check in each answer.</span>
+        </div>
+        {#if page.sizeProblem}<StatusText as="p" variant="warning">{page.sizeProblem}</StatusText>{/if}
+      </details>
+    {:else if page.step === 2}
+      <div class="build-meter">
+        <div class="build-meter-text">
+          <strong>{page.strip.find((s) => s.state === 'active')?.label ?? 'Working'}</strong>
+          <span class="build-muted"
+            >{page.requests.done} of {page.requests.total} {plural(page.requests.total, 'request')} answered</span
+          >
+        </div>
+        <progress max="100" value={percentDone} aria-label="Requests answered"></progress>
+      </div>
       <ol class="build-strip" aria-label="Stages">
-        {#each page.strip as step (step.key)}
+        {#each page.strip as s (s.key)}
           <li
             class="build-strip-step"
-            class:build-strip-done={step.state === 'done'}
-            class:build-strip-active={step.state === 'active'}
-            aria-current={step.state === 'active' ? 'step' : undefined}
+            class:build-strip-done={s.state === 'done'}
+            class:build-strip-active={s.state === 'active'}
+            aria-current={s.state === 'active' ? 'step' : undefined}
           >
-            {step.label}{step.state === 'done' ? ' ✓' : ''}{step.progress ? ` ${step.progress}` : ''}
+            <span class="build-strip-mark" aria-hidden="true"
+              >{#if s.state === 'done'}<i class="fa-sharp-duotone fa-regular fa-check"></i>{/if}</span
+            >{s.label}{#if s.progress}<span class="build-muted"> · {s.progress}</span>{/if}
           </li>
         {/each}
       </ol>
-      <div class="build-row">
-        <Button
-          data-action="check-replies"
-          disabled={!!page.busy}
-          title="Check the answers that came back and carry the run on"
-          onclick={() => page.check()}>Check replies{page.unchecked ? ` (${page.unchecked})` : ''}</Button
-        >
-        {#if page.files?.dir}<span class="build-muted">The requests and answers are in <code>{page.files.dir}</code>.</span>{/if}
-      </div>
-
-      {#if desktop}
-        <div class="build-row build-agent">
-          <label class="build-agent-pick">
-            Answer with
-            <SelectInput
-              value={page.agent?.id ?? ''}
-              disabled={!!page.busy}
-              onchange={(e) => page.chooseAgent((e.currentTarget as HTMLSelectElement).value as AgentId | '')}
-            >
-              <option value="">Pick your agent…</option>
-              {#each AGENTS as a (a.id)}<option value={a.id}>{a.label}</option>{/each}
-            </SelectInput>
-          </label>
-          {#if page.agent?.id === 'custom'}
-            <TextInput
-              class="build-agent-command"
-              aria-label="The command that starts your agent"
-              placeholder="my-agent --acp"
-              disabled={!!page.busy}
-              value={page.agent.command ?? ''}
-              onchange={(e) => page.setAgentField('command', e.currentTarget.value)}
-            />
-          {:else if page.agent?.id === 'api'}
-            <TextInput
-              class="build-agent-url"
-              aria-label="The API's base URL"
-              placeholder="https://api.openai.com/v1"
-              disabled={!!page.busy}
-              value={page.agent.baseUrl ?? ''}
-              onchange={(e) => page.setAgentField('baseUrl', e.currentTarget.value)}
-            />
-            <TextInput
-              class="build-agent-model"
-              aria-label="The model to ask"
-              placeholder="Model"
-              disabled={!!page.busy}
-              value={page.agent.model ?? ''}
-              onchange={(e) => page.setAgentField('model', e.currentTarget.value)}
-            />
-            <label class="build-agent-pick">
-              At once
-              <TextInput
-                class="build-agent-at-once"
-                type="number"
-                min="1"
-                max={String(MAX_AT_ONCE)}
-                disabled={!!page.busy}
-                value={String(page.agent.concurrency ?? 1)}
-                onchange={(e) => page.setAgentField('concurrency', e.currentTarget.value)}
-              />
-            </label>
-          {/if}
-          {#if page.busy === 'agent'}
-            <Button data-action="stop-agent" disabled={page.stopping} onclick={() => page.stopAgent()}
-              >{page.stopping ? 'Stopping…' : 'Stop'}</Button
-            >
-          {:else if page.agent}
-            <Button variant="primary" data-action="answer-with-agent" disabled={!page.canAnswer} onclick={page.answerWithAgent}
-              >Answer {page.waiting.length} {plural(page.waiting.length, 'request')} with {agentLabel(page.agent)}</Button
-            >
-          {/if}
-        </div>
-        {#if page.agent && agentMissing(page.agent)}<StatusText as="p" variant="warning">{agentMissing(page.agent)}</StatusText>{/if}
-        <p class="build-muted">
-          {#if page.agent?.id === 'api'}
-            The backup to an agent: any provider with an OpenAI-compatible API, or a model server on this computer. The
-            key comes from <code>HBM_API_KEY</code> (or the provider's own, such as <code>OPENAI_API_KEY</code>) in your
-            environment or the data folder's <code>.env</code>; the app never saves it.
-          {:else}
-            Your coding agent answers on your own sign-in and plan, a few requests at a time, and the run carries on as
-            each answer is checked. It sees only the request: it gets no files and may not run anything.
-          {/if}
-        </p>
-      {/if}
-
-      <!-- The Make changes card is in the Done section; until the run is there, the result stays here. -->
-      {#if page.lastChange && page.stage !== 'done'}<LastChange change={page.lastChange} />{/if}
-
-      {#if page.waiting.length}
-        <div class="build-waiting">
-          <h3>
-            Waiting for an answer
-            <span class="build-muted">{page.waiting.length}</span>
-          </h3>
-          {#each page.waiting as w (w.call.id)}
-            <WaitingCall
-              call={w.call}
-              names={w.names}
-              noun={w.build ? 'section' : 'record'}
-              error={page.pasteError[w.call.id]}
-              disabled={!!page.busy}
-              oncopy={() => page.copyPrompt(w.call.id)}
-              onsend={(provider) => page.sendPrompt(w.call.id, provider)}
-              onsave={(text) => page.savePaste(w.call.id, text)}
-            />
-          {/each}
-        </div>
-      {/if}
-    </section>
-  {/if}
-
-  {#if page.coverage}
-    {@const c = page.coverage}
-    <section class="build-section build-failures" aria-labelledby="build-coverage-title">
-      <h2 id="build-coverage-title">Text kept</h2>
-      <p>
-        {percent(c.markdown)} of your text's words are in the file{#if c.pdf}, and {percent(c.pdf)} of the PDF's{/if}.
+      <p class="build-note">
+        You can leave this page. The run carries on while the app is open, and it's listed under Your builds and on the
+        Dashboard.
       </p>
-      {#if c.markdown.passages.length}
-        <p class="build-muted">Missing from the file, longest first:</p>
-        <ul>
-          {#each c.markdown.passages as p, i (i)}<li>{passageLine(p)}</li>{/each}
-        </ul>
+      {#if desktop}{@render agentPicker()}{/if}
+      {#if page.answeredWith}<p class="build-muted">So far answered by {page.answeredWith}.</p>{/if}
+
+      <!-- The Make changes card is in step 4 once the run is done; until then the result stays with the run. -->
+      {#if page.lastChange && page.stage !== 'done' && !landed}<LastChange change={page.lastChange} />{/if}
+
+      {#if page.failed.length && !landed}
+        <details class="build-by-hand" open>
+          <summary>{page.failed.length} {plural(page.failed.length, 'section')} couldn't be converted so far; nothing else is held up</summary>
+          <ul>
+            {#each page.failed as f, i (i)}
+              {@const heading = page.headings[f.section] ?? f.section}
+              <li><strong>{heading}</strong>{f.name && f.name !== heading ? ` · ${f.name}` : ''}: {f.reason}</li>
+            {/each}
+          </ul>
+        </details>
       {/if}
-      {#if c.pdf?.passages.length}
-        <p class="build-muted">In the PDF but not in the file (your text may have lost these too), longest first:</p>
-        <ul>
-          {#each c.pdf.passages as p, i (i)}<li>{passageLine(p)}</li>{/each}
-        </ul>
-      {/if}
-      {#if page.lossWaiting}
-        <StatusText as="p" variant="warning">
-          Too much is missing for the run to finish by itself. Check what's listed; if the file can do without it,
-          accept the loss.
-        </StatusText>
+
+      <details class="build-by-hand" open={!desktop || !page.agent}>
+        <summary>
+          Answer by hand{page.waiting.length ? ` (${page.waiting.length} waiting)` : ''}
+        </summary>
+        <AnswerRoute {message} {answered} {desktop} {home} />
         <div class="build-row">
-          <Button data-action="accept-loss" disabled={!!page.busy} onclick={page.acceptLoss}>Accept the loss</Button>
+          <Button
+            data-action="check-replies"
+            disabled={!!page.busy}
+            title="Check the answers that came back and carry the run on"
+            onclick={() => page.check()}>Check replies{page.unchecked ? ` (${page.unchecked})` : ''}</Button
+          >
+          {#if page.files?.dir}<span class="build-muted">The requests and answers are in <code>{page.files.dir}</code>.</span>{/if}
         </div>
-      {:else if page.build?.lossAcceptedAt}
-        <p class="build-muted">You accepted the loss.</p>
-      {/if}
-    </section>
-  {/if}
+        {#if page.waiting.length}
+          <div class="build-waiting">
+            {#each page.waiting as w (w.call.id)}
+              <WaitingCall
+                call={w.call}
+                names={w.names}
+                noun={w.build ? 'section' : 'record'}
+                error={page.pasteError[w.call.id]}
+                disabled={!!page.busy}
+                oncopy={() => page.copyPrompt(w.call.id)}
+                onsend={(provider) => page.sendPrompt(w.call.id, provider)}
+                onsave={(text) => page.savePaste(w.call.id, text)}
+              />
+            {/each}
+          </div>
+        {/if}
+      </details>
+    {/if}
+  </section>
 
-  {#if page.leftOut}
-    <section class="build-section build-failures" aria-labelledby="build-failures-title">
-      <h2 id="build-failures-title">Left out ({page.leftOut})</h2>
-      {#if page.failed.length}
-        <p class="build-muted">These didn't make it into the file. Everything else was kept.</p>
-        <ul>
-          {#each page.failed as f, i (i)}
-            {@const heading = page.headings[f.section] ?? f.section}
-            <li>
-              <strong>{heading}</strong>{f.name && f.name !== heading ? ` · ${f.name}` : ''}: {f.reason}
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      {#if page.foundryFailed.length}
-        <p class="build-muted">
-          These are in the file, but their Foundry answer failed the checks, so they go to Foundry without it.
-          Prepare for Foundry can ask again.
-        </p>
-        <ul>
-          {#each page.foundryFailed as f (f.id)}
-            <li><strong>{f.name}</strong>: {f.reason}</li>
-          {/each}
-        </ul>
-      {/if}
-    </section>
-  {/if}
 
-  {#if page.converterNotes.length}
-    <section class="build-section build-failures" aria-labelledby="build-converter-notes-title">
-      <h2 id="build-converter-notes-title">The converter's notes ({page.converterNotes.length})</h2>
-      <p class="build-muted">What the converter couldn't read for sure when the run started. Check these in the file.</p>
-      <ul>
-        {#each page.converterNotes as n, i (i)}
-          <li>{n}</li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
-
-  <!-- ── 4 Done ─────────────────────────────────────────────────────────── -->
-  {#if page.stage === 'done'}
-    <section class="build-section" aria-labelledby="build-done-title">
-      <h2 id="build-done-title"><span class="build-step">4</span> Done</h2>
-      <p>
-        <strong>Homebrew file</strong>: <code>{page.file}</code>
-        <Link size="small" href="/files">Open in Manage Homebrew Files</Link>
-        <Link size="small" href="/parser?file={encodeURIComponent(page.file)}">Open in Parser</Link>
+  <!-- ── 4 Review and send ─────────────────────────────────────────────── -->
+  <section
+    id="build-step-4"
+    class="build-step"
+    class:build-step-current={page.step === 3}
+    class:build-step-waiting={page.step < 3}
+    aria-labelledby="build-review-title"
+  >
+    <div class="build-step-head">
+      {@render stepNumber(3)}
+      <h2 id="build-review-title">Review and send</h2>
+      {#if !landed}<span class="build-muted build-step-summary">Opens when the homebrew file is written</span>{/if}
+    </div>
+    {#if !landed}
+      <p class="build-muted">
+        See what was kept and what was left out, then send it to a Foundry world. Nothing reaches Foundry or your site
+        until you press the button.
       </p>
-      <p>
-        <strong>Foundry version</strong> (saved):
-        {#if page.snapshotDir}<code>{page.snapshotDir}</code>{/if}
-        <Button
-          size="small"
-          data-action="save-again"
-          disabled={!!page.busy}
-          title="Save the Foundry version again from the file as it is now"
-          onclick={page.saveAgain}>Save again</Button
-        >
+    {:else}
+      <p class="build-headline">
+        {page.source?.full ?? page.file}
+        {#if page.sent}is in Foundry ({page.sent.world}).{:else if page.sendReady}is built. It isn't in Foundry yet.{:else}has
+          its homebrew file. Foundry details are still being filled in.{/if}
       </p>
-      {#if page.missingScores !== null}
-        <StatusText as="p" variant="warning">
-          No PDF was given:
-          {#if page.missingScores}
-            {page.missingScores} {plural(page.missingScores, 'creature')} may be missing ability scores;
+
+      <!-- ── Where it is now ── -->
+      <h3 class="build-subhead">Where it is now</h3>
+      <div class="build-where">
+        <div class="build-where-row">
+          <strong>Homebrew file</strong>
+          <Badge variant="positive">Saved</Badge>
+          <span class="build-where-detail"><code>{page.file}</code> in your homebrew folder</span>
+          <Link size="small" variant="outlined" data-action="open-in-files" href="/files">Open in Manage Homebrew Files</Link>
+        </div>
+        <div class="build-where-row">
+          <strong>Foundry</strong>
+          {#if page.sent}
+            <Badge variant="positive">Sent</Badge>
+            <span class="build-where-detail">To {page.sent.world}, {when(page.sent.at)}. Send again after a change.</span>
+          {:else if page.sendReady}
+            <Badge>Not sent</Badge>
+            <span class="build-where-detail"
+              >The Foundry version is saved{#if page.snapshotDir}{' at '}<code>{page.snapshotDir}</code>{/if}. Send it to a
+              world below.</span
+            >
+          {:else}
+            <Badge>Not ready</Badge>
+            <span class="build-where-detail">Send opens once the Foundry details are filled in.</span>
           {/if}
-          tables weren't checked against the page.
-        </StatusText>
-      {/if}
-      <div class="build-slots">
-        <SendToFoundry file={page.file} />
-        <MakeChanges {page} />
+        </div>
+        <div class="build-where-row">
+          <strong>Your site</strong>
+          <Badge>Next deploy</Badge>
+          <span class="build-where-detail">Players see it on your site after you deploy.</span>
+          <Link size="small" variant="outlined" href="/deploy">Deploy Site</Link>
+        </div>
       </div>
-    </section>
-  {/if}
+      {#if page.sendReady}
+        <div class="build-slots">
+          {#if foundryEnabled.on}
+            <SendToFoundry file={page.file} onsent={(world) => page.recordSend(world)} />
+          {:else}
+            <p class="build-muted">Foundry is turned off in Settings, so there's nothing to send to.</p>
+          {/if}
+          <div class="build-save-again">
+            <Button
+              size="small"
+              data-action="save-again"
+              disabled={!!page.busy}
+              title="Save the Foundry version again from the file as it is now"
+              onclick={page.saveAgain}>Save the Foundry version again</Button
+            >
+            <span class="build-muted">After editing the file, so the next send has the edits.</span>
+          </div>
+        </div>
+      {/if}
+
+      <!-- ── Worth a look ── -->
+      <h3 class="build-subhead">Worth a look first</h3>
+      <div class="build-looks">
+        {#if page.lossWaiting}
+          <div class="build-look build-look-needs">
+            <StatusText as="p" variant="warning">
+              {lossLine}, so the run waits for you. Check what's missing below; if the file can do without it, accept the
+              loss. You can send to Foundry either way.
+            </StatusText>
+            <div class="build-row">
+              <Button data-action="accept-loss" disabled={!!page.busy} onclick={page.acceptLoss}>Accept the loss</Button>
+            </div>
+          </div>
+        {/if}
+
+        {#if page.leftOut}
+          <details class="build-look" open={page.leftOut <= 5}>
+            <summary>Left out ({page.leftOut}): not in the file, or in it without its Foundry details</summary>
+            {#if page.failed.length}
+              <p class="build-muted">These didn't make it into the file. Everything else was kept.</p>
+              <ul>
+                {#each page.failed as f, i (i)}
+                  {@const heading = page.headings[f.section] ?? f.section}
+                  <li><strong>{heading}</strong>{f.name && f.name !== heading ? ` · ${f.name}` : ''}: {f.reason}</li>
+                {/each}
+              </ul>
+            {/if}
+            {#if page.foundryFailed.length}
+              <p class="build-muted">
+                These are in the file, but their Foundry answer failed the checks, so they go to Foundry without it.
+                Prepare for Foundry can ask again.
+              </p>
+              <ul>
+                {#each page.foundryFailed as f (f.id)}<li><strong>{f.name}</strong>: {f.reason}</li>{/each}
+              </ul>
+            {/if}
+          </details>
+        {/if}
+
+        {#if page.coverage}
+          {@const c = page.coverage}
+          <details class="build-look" open={page.lossWaiting}>
+            <summary>
+              <span class="build-look-count">{percent(c.markdown)}</span> of your text's words are in the file{#if c.pdf},
+                and {percent(c.pdf)} of the PDF's{/if}
+            </summary>
+            {#if c.markdown.passages.length}
+              <p class="build-muted">Missing from the file, longest first:</p>
+              <ul>
+                {#each c.markdown.passages as p, i (i)}<li>{passageLine(p)}</li>{/each}
+              </ul>
+            {/if}
+            {#if c.pdf?.passages.length}
+              <p class="build-muted">In the PDF but not in the file (your text may have lost these too), longest first:</p>
+              <ul>
+                {#each c.pdf.passages as p, i (i)}<li>{passageLine(p)}</li>{/each}
+              </ul>
+            {/if}
+            {#if page.build?.lossAcceptedAt}<p class="build-muted">You accepted the loss.</p>{/if}
+          </details>
+        {/if}
+
+        {#if page.converterNotes.length}
+          <details class="build-look">
+            <summary>The converter's notes ({page.converterNotes.length})</summary>
+            <p class="build-muted">What the converter couldn't read for sure when the run started. Check these in the file.</p>
+            <ul>
+              {#each page.converterNotes as n, i (i)}<li>{n}</li>{/each}
+            </ul>
+          </details>
+        {/if}
+
+        {#if page.missingScores !== null}
+          <StatusText as="p" variant="warning">
+            No PDF was given:
+            {#if page.missingScores}
+              {page.missingScores} {plural(page.missingScores, 'creature')} may be missing ability scores;
+            {/if}
+            tables weren't checked against the page.
+          </StatusText>
+        {/if}
+
+        {#if !page.lossWaiting && !page.leftOut && !page.converterNotes.length && page.missingScores === null && !(page.coverage?.markdown.passages.length)}
+          <p class="build-muted">Nothing stood out.</p>
+        {/if}
+      </div>
+
+      {#if page.lastChange && page.stage !== 'done'}<LastChange change={page.lastChange} />{/if}
+      {#if page.stage === 'done'}<MakeChanges {page} />{/if}
+
+      <p class="build-muted build-another">
+        <Link size="small" variant="text" href="/build">Build another book</Link>
+      </p>
+    {/if}
+  </section>
 </View>
 
 <style>
   /* ── Build - Layout ────────────────────────────────────────────────────── */
-  .build-section {
-    display: grid;
-    gap: var(--space-2);
-    margin-block-end: var(--space-5);
-
-    & h2,
-    & h3 {
-      margin: 0;
-      font-size: var(--text-lg);
-    }
-
-    & h3 {
-      font-size: var(--text-base);
-    }
-
-    & p {
-      margin: 0;
-    }
+  .build-heading {
+    margin-block: var(--space-2) var(--hm-space-2-5);
+    margin-inline: 0;
+    font-size: var(--text-lg);
   }
 
-  .build-step {
-    display: inline-grid;
-    place-items: center;
-    inline-size: 1.5rem;
-    block-size: 1.5rem;
-    margin-inline-end: var(--space-1);
-    border: 1px solid var(--border);
-    border-radius: 50%;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
+  .build-back {
+    margin-block: 0 var(--space-3);
+    margin-inline: 0;
+  }
+
+  .build-steps {
+    --steps-space-after: var(--space-3);
   }
 
   .build-row {
@@ -593,6 +832,14 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+
+  .build-row-split {
+    justify-content: space-between;
+
+    & p {
+      margin: 0;
+    }
   }
 
   .build-muted {
@@ -613,10 +860,107 @@
     display: none;
   }
 
-  /* ── Build - Source Form ───────────────────────────────────────────────── */
+  /* ── Build - Run List ──────────────────────────────────────────────────── */
+  .build-run {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding-block: var(--space-3);
+    padding-inline: var(--space-5);
+
+    &:not(:first-child) {
+      border-block-start: 1px solid var(--border);
+    }
+  }
+
+  .build-run-text {
+    display: grid;
+    flex: 1;
+    min-inline-size: 16rem;
+  }
+
+  /* ── Build - Step Cards ────────────────────────────────────────────────── */
+  .build-step {
+    display: grid;
+    gap: var(--space-3);
+    margin-block-end: var(--space-3);
+    padding-block: var(--space-4);
+    padding-inline: var(--space-5);
+    border-radius: var(--radius);
+    background: var(--panel-bg);
+    box-shadow: var(--panel-shadow);
+
+    & :is(h2, h3, p, ol, ul) {
+      margin: 0;
+    }
+
+    & ul {
+      display: grid;
+      gap: var(--space-1);
+      padding-inline-start: var(--space-5);
+      font-size: var(--text-sm);
+    }
+  }
+
+  /* Steps not reached yet sit back: an outline, no fill. */
+  .build-step-waiting {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+
+  .build-step-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+
+    & h2 {
+      font-size: var(--text-lg);
+    }
+  }
+
+  .build-step-summary {
+    flex: 1;
+    text-align: end;
+  }
+
+  .build-step-number {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    border-radius: 50%;
+    background: var(--bg-field);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .build-step-number-current {
+    background: var(--gold);
+    box-shadow: none;
+    color: var(--button-primary-text);
+  }
+
+  .build-step-number-done {
+    background: color-mix(in oklab, var(--ok) 16%, transparent);
+    box-shadow: none;
+    color: var(--ok);
+  }
+
+  /* ── Build - Book ──────────────────────────────────────────────────────── */
+  .build-drop {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  /* ── Build - Name Form ─────────────────────────────────────────────────── */
   .build-form {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
     gap: var(--space-3);
 
     & label {
@@ -638,10 +982,12 @@
     margin: 0;
     padding: 0;
     border: 0;
+    font-size: var(--text-sm);
 
     & legend {
+      margin-block-end: var(--space-1);
       padding: 0;
-      font-size: var(--text-sm);
+      color: var(--text-muted);
     }
 
     & label {
@@ -649,6 +995,107 @@
       align-items: center;
       gap: var(--space-1);
     }
+  }
+
+  .build-suggestion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .build-saved-as {
+    display: grid;
+    gap: var(--space-1);
+    padding-block: var(--space-2);
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--bg-field);
+
+    & summary {
+      color: var(--gold);
+      font-size: var(--text-sm);
+      cursor: pointer;
+    }
+
+    & .build-form {
+      margin-block-start: var(--space-2);
+    }
+  }
+
+  /* ── Build - Convert ───────────────────────────────────────────────────── */
+  .build-plan {
+    display: grid;
+    gap: var(--space-1);
+    padding-inline-start: var(--space-5);
+  }
+
+  .build-meter {
+    display: grid;
+    gap: var(--space-1);
+
+    & progress {
+      inline-size: 100%;
+      accent-color: var(--gold);
+    }
+  }
+
+  .build-meter-text {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .build-strip {
+    display: grid;
+    gap: var(--space-1);
+    padding: 0;
+    list-style: none;
+  }
+
+  .build-strip-step {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-faint);
+    font-size: var(--text-sm);
+  }
+
+  .build-strip-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    color: var(--ok);
+    font-size: var(--text-xs);
+  }
+
+  .build-strip-done {
+    color: var(--text-main);
+  }
+
+  .build-strip-active {
+    color: var(--text-main);
+    font-weight: var(--font-weight-medium);
+
+    & .build-strip-mark {
+      background: var(--gold);
+      box-shadow: none;
+    }
+  }
+
+  .build-note {
+    padding-block: var(--space-2);
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--bg-field);
+    font-size: var(--text-sm);
   }
 
   .build-size {
@@ -662,12 +1109,29 @@
     inline-size: 7rem;
   }
 
+  :is(.build-advanced, .build-by-hand) {
+    display: grid;
+    gap: var(--space-2);
+
+    & > summary {
+      color: var(--text-muted);
+      font-size: var(--text-sm);
+      cursor: pointer;
+    }
+  }
+
+  .build-waiting {
+    display: grid;
+    gap: var(--space-1);
+  }
+
   /* ── Build - Agent ─────────────────────────────────────────────────────── */
   .build-agent-pick {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
     font-size: var(--text-sm);
+    white-space: nowrap;
   }
 
   .build-agent :global(:where(.build-agent-command, .build-agent-url)) {
@@ -682,68 +1146,79 @@
     inline-size: 4rem;
   }
 
-  /* ── Build - Stage Strip ───────────────────────────────────────────────── */
-  .build-strip {
+  /* ── Build - Review ────────────────────────────────────────────────────── */
+  .build-headline {
+    font-size: var(--text-lg);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .build-subhead {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-medium);
+  }
+
+  .build-where {
+    display: grid;
+  }
+
+  .build-where-row {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding-block: var(--space-2);
+    border-block-start: 1px solid var(--border);
 
-  .build-strip-step {
-    padding-block: var(--space-1);
-    padding-inline: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    color: var(--text-faint);
-    font-size: var(--text-sm);
-  }
-
-  .build-strip-done {
-    color: var(--text-main);
-  }
-
-  .build-strip-active {
-    border-color: var(--gold);
-    color: var(--text-main);
-  }
-
-  /* ── Build - Run List ──────────────────────────────────────────────────── */
-  .build-runs {
-    display: grid;
-    gap: var(--space-1);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-
-    & li {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--space-2);
+    & > strong {
+      inline-size: 8rem;
     }
   }
 
-  /* ── Build - Requests And Failures ─────────────────────────────────────── */
-  .build-waiting {
-    display: grid;
-    gap: var(--space-1);
-  }
-
-  .build-failures ul {
-    display: grid;
-    gap: var(--space-1);
-    margin: 0;
-    padding-inline-start: var(--space-5);
+  .build-where-detail {
+    flex: 1;
+    min-inline-size: 14rem;
+    color: var(--text-muted);
     font-size: var(--text-sm);
   }
 
-  /* ── Build - Done ──────────────────────────────────────────────────────── */
   .build-slots {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
     gap: var(--space-3);
+  }
+
+  .build-save-again {
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: var(--space-1);
+  }
+
+  .build-looks {
+    display: grid;
+    border-block-start: 1px solid var(--border);
+  }
+
+  .build-look {
+    display: grid;
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+    border-block-end: 1px solid var(--border);
+
+    & > summary {
+      cursor: pointer;
+    }
+  }
+
+  .build-look-count {
+    display: inline-block;
+    min-inline-size: 3.5rem;
+    color: var(--warn);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .build-another {
+    text-align: end;
   }
 </style>

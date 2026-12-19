@@ -87,13 +87,37 @@ export interface BuildState {
   appliedAt?: string;
   /** When the Foundry version was saved (ISO time). */
   savedAt?: string;
+  /** The last time the brew was sent to a Foundry world from the page, and which world. */
+  sentToFoundry?: FoundrySend;
+  /** What answered the run's requests last: the agent, and its model and thinking level when it said. */
+  answeredWith?: AnsweredWith;
 }
 
-/** A run as the empty page lists it, to reopen by `?file=`. */
+export interface FoundrySend {
+  /** ISO time. */
+  at: string;
+  /** The world's name as the page showed it. */
+  world: string;
+}
+
+export interface AnsweredWith {
+  agent: string;
+  model?: string;
+  thinking?: string;
+}
+
+/** A run as the page and the Dashboard list it, to reopen by `?file=`. */
 export interface BuildListing {
   file: string;
   stage: BuildStage;
   full?: string;
+  /** When the homebrew file was written; unset before. */
+  landedAt?: string;
+  /** When the Foundry version was saved. */
+  savedAt?: string;
+  sentToFoundry?: FoundrySend;
+  /** The run waits for the creator to accept what the file lost. */
+  lossWaiting?: true;
 }
 
 /** Build requests share the intake's queue; the intake skips these kinds. */

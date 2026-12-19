@@ -125,4 +125,31 @@ describe('build files in the intake folder', () => {
       { file: 'A; Done Book.json', stage: 'done', full: 'Done Book' },
     ]);
   });
+
+  it('lists when a run wrote its file, saved and sent it, and whether it waits on a loss', async () => {
+    // 60% of a long book: under the line where the creator has to accept the loss.
+    const lost = { percent: 60, words: 1000, lost: 400, passages: [{ words: 400, page: 2, lastPage: 3, first: 'Lost words' }] };
+    const build: BuildState = {
+      stage: 'save',
+      source: { json: 'S', abbreviation: 'S', full: 'Sent Book', author: 'A', rules: '2014', file: 'A; Sent Book.json' },
+      inputHash: 'h',
+      types: {},
+      calls: {},
+      failed: [],
+      landedAt: '2026-12-18T00:48:00Z',
+      savedAt: '2026-12-18T00:55:00Z',
+      sentToFoundry: { at: '2026-12-18T01:00:00Z', world: 'Greyhollow' },
+      coverage: { markdown: lost },
+    };
+    await saveIntakeState('A; Sent Book.json', { ...emptyIntakeState(), build });
+    expect((await listBuildRuns()).find((b) => b.file === 'A; Sent Book.json')).toEqual({
+      file: 'A; Sent Book.json',
+      stage: 'save',
+      full: 'Sent Book',
+      landedAt: '2026-12-18T00:48:00Z',
+      savedAt: '2026-12-18T00:55:00Z',
+      sentToFoundry: { at: '2026-12-18T01:00:00Z', world: 'Greyhollow' },
+      lossWaiting: true,
+    });
+  });
 });

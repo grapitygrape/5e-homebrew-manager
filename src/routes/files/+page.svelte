@@ -47,12 +47,22 @@
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import CheckIssueList from '#lib/components/checks/CheckIssueList.svelte';
   import { setIndexMismatch } from '#lib/state/index-mismatch.svelte.ts';
+  import { onMount } from 'svelte';
+  import { listBuilds } from '#lib/api/index.ts';
+  import type { BuildListing } from '#lib/engine/build/index.ts';
 
   let { data }: PageProps = $props();
 
   type SortKey = 'name' | 'mtime' | 'size';
 
   const page = new FilesPage();
+  /** The files Build New Source made, so their rows can link back to the build. */
+  let builds = $state<Map<string, BuildListing>>(new Map());
+  onMount(() => {
+    listBuilds()
+      .then((list) => (builds = new Map(list.map((b) => [b.file, b]))))
+      .catch(() => undefined);
+  });
   const bridge = $derived(page.bridge);
   let query = $state('');
   let sort = $state<SortKey>('name');
@@ -234,6 +244,7 @@
       {#each visible as f (f.file)}
         <HomebrewFileRow
           {f}
+          build={builds.get(f.file)}
           upstream={data.upstream[f.file]}
           canDeploy={data.canDeploy}
           {page}

@@ -76,6 +76,55 @@ export function guessSource(text: string): BuildSource {
   };
 }
 
+/**
+ * Front matter a book's first heading is often: the cover, credits, contents
+ * or a legal page, rather than the book's own title. Whole headings only, so
+ * a title such as "Introduction to Necromancy" passes.
+ */
+const FRONT_MATTER = /^(cover|credits?|contents|table of contents|introduction|foreword|preface|legal|copyright|acknowledge?ments?|about (this|the) (book|author)|how to use this book)$/i;
+
+/**
+ * Why the guessed title may not be the book's: a heading from its front
+ * matter, or none at all. Empty when it looks like a title.
+ */
+export function titleDoubt(full: string): string {
+  const t = full.trim();
+  if (!t) return 'Your text has no heading to take a title from. Type the book’s title.';
+  const parts = t.split(/\s*(?:&|\band\b|,|\/)\s*/i).filter(Boolean);
+  if (parts.length && parts.every((p) => FRONT_MATTER.test(p)))
+    return `“${t}” was the first heading in your text. It looks like a page of the book, not its title. Type the book’s title.`;
+  return '';
+}
+
+/**
+ * A title and publisher from a PDF's file name, for the form to offer:
+ * `[Publisher] Title v2.pdf` or `Publisher - Title.pdf`. Edition marks
+ * (v2, v202503) and underscores are dropped. Null when nothing is left.
+ */
+export function detailsFromPdfName(name: string): { full: string; author?: string } | null {
+  let stem = name.replace(/\.pdf$/i, '').replace(/_/g, ' ').trim();
+  let author: string | undefined;
+  const bracket = /^\[([^\]]+)\]\s*(.*)$/.exec(stem);
+  if (bracket) {
+    author = bracket[1].trim();
+    stem = bracket[2];
+  }
+  stem = stem
+    .replace(/\s+v\d[\w.]*$/i, '')
+    .replace(/\s+\(\d{4}\)$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!author) {
+    const dash = /^(.+?)\s+-\s+(.+)$/.exec(stem);
+    if (dash) {
+      author = dash[1].trim();
+      stem = dash[2].trim();
+    }
+  }
+  if (!stem) return null;
+  return { full: stem, ...(author ? { author } : {}) };
+}
+
 /** What stops a run from starting; empty when the details are good. */
 export function sourceProblems(s: BuildSource, existing: readonly string[]): string[] {
   const problems: string[] = [];

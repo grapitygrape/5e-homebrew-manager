@@ -3,7 +3,7 @@
  * pasted input, naming its brew file, and refusing a bad or repeated one.
  */
 import { describe, it, expect } from 'vitest';
-import { brewFileName, guessSource, sourceProblems } from '../build/source.ts';
+import { brewFileName, detailsFromPdfName, guessSource, sourceProblems, titleDoubt } from '../build/source.ts';
 import type { BuildSource } from '../build/types.ts';
 
 const source = (over: Partial<BuildSource> = {}): BuildSource => ({
@@ -113,5 +113,29 @@ describe('sourceProblems', () => {
   it('reports empty fields and a bad json id', () => {
     expect(sourceProblems(source({ full: ' ', author: '' }), [])).toHaveLength(1);
     expect(sourceProblems(source({ json: 'Lost Vale!' }), [])).toHaveLength(1);
+  });
+});
+
+describe('titleDoubt', () => {
+  it('flags a first heading that is front matter, alone or joined', () => {
+    for (const t of ['Cover & Credits', 'Credits', 'Table of Contents', 'Cover and Credits', 'Introduction'])
+      expect(titleDoubt(t), t).toMatch(/looks like a page of the book/);
+  });
+
+  it('passes a title that only starts with a front-matter word, and says when there is none', () => {
+    for (const t of ['Introduction to Necromancy', 'The Lost Vale', 'Credits Due: A Heist']) expect(titleDoubt(t), t).toBe('');
+    expect(titleDoubt('  ')).toMatch(/no heading/);
+  });
+});
+
+describe('detailsFromPdfName', () => {
+  it('reads a bracketed publisher and drops the edition mark', () => {
+    expect(detailsFromPdfName('[Ember Press] The Lost Vale v202503.pdf')).toEqual({ full: 'The Lost Vale', author: 'Ember Press' });
+  });
+
+  it('reads "Publisher - Title", underscores as spaces, and a bare title', () => {
+    expect(detailsFromPdfName('Mira_Test - Cinder_and_Salt.PDF')).toEqual({ full: 'Cinder and Salt', author: 'Mira Test' });
+    expect(detailsFromPdfName('The Lost Vale (2026).pdf')).toEqual({ full: 'The Lost Vale' });
+    expect(detailsFromPdfName('[Ember Press] .pdf')).toBeNull();
   });
 });

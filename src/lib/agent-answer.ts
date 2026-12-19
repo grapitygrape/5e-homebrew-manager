@@ -29,12 +29,34 @@ export interface AgentChoice {
   model?: string;
   /** For `api`: requests sent at once (a local server may take only one). */
   concurrency?: number;
+  /**
+   * For an ACP agent: the value picked for each of its session settings, by
+   * ACP's category (`model`, `thought_level`). Set on every session it opens;
+   * a value the agent no longer offers is left at the agent's own.
+   */
+  config?: Partial<Record<AgentSettingCategory, string>>;
+}
+
+/** The ACP session settings the page offers. */
+export type AgentSettingCategory = 'model' | 'thought_level';
+export const AGENT_SETTING_CATEGORIES: readonly AgentSettingCategory[] = ['model', 'thought_level'];
+
+/** One setting an ACP agent reports in its new session (`configOptions`), flattened. */
+export interface AgentSettingOption {
+  category: AgentSettingCategory;
+  /** Its name as the agent shows it ("Model"). */
+  name: string;
+  /** The value the agent uses unless told otherwise. */
+  current: string;
+  choices: { value: string; name: string }[];
 }
 
 /** What the agent wrote back, and ACP's stop reason (`end_turn` when it finished). */
 export interface AgentAnswer {
   text: string;
   stopReason: string;
+  /** The model and thinking level the session ran with, by name, when the agent reported them. */
+  used?: { model?: string; thinking?: string };
 }
 
 export const AGENTS: readonly { id: AgentId; label: string }[] = [
@@ -70,7 +92,20 @@ export function readAgentChoice(raw: unknown): AgentChoice | null {
   for (const k of ['command', 'baseUrl', 'model'] as const) if (typeof r[k] === 'string') out[k] = r[k];
   const n = r.concurrency;
   if (typeof n === 'number' && Number.isInteger(n) && n >= 1) out.concurrency = Math.min(n, MAX_AT_ONCE);
+  if (r.config && typeof r.config === 'object') {
+    const config: AgentChoice['config'] = {};
+    for (const c of AGENT_SETTING_CATEGORIES) {
+      const v = (r.config as Record<string, unknown>)[c];
+      if (typeof v === 'string' && v) config[c] = v;
+    }
+    if (Object.keys(config).length) out.config = config;
+  }
   return out;
+}
+
+/** "Opus · Thinking: high", from what an answer reported; empty when it said neither. */
+export function usedLabel(used: AgentAnswer['used']): string {
+  return [used?.model, used?.thinking ? `Thinking: ${used.thinking}` : ''].filter(Boolean).join(' · ');
 }
 
 /** Requests asked at once: each agent request is a process of its own; an API takes what the creator set. */
@@ -92,7 +127,7 @@ export interface AgentRunSteps {
   prompt(call: string): Promise<string>;
   ask(prompt: string): Promise<AgentAnswer>;
   /** Keep the answer as the request's reply and check it. Never runs two at once. */
-  keep(call: string, text: string): Promise<void>;
+  keep(call: string, text: string, answer: AgentAnswer): Promise<void>;
   /** Stop was pressed: start no more. */
   stopped(): boolean;
   atOnce?: number;
@@ -138,7 +173,7 @@ export async function answerWaiting(steps: AgentRunSteps): Promise<AgentRunOutco
       out.notKept[call] = `The agent stopped before it finished (${answer.stopReason}).`;
       return;
     }
-    const kept = keeping.then(() => steps.keep(call, answer.text));
+    const kept = keeping.then(() => steps.keep(call, answer.text, answer));
     keeping = kept.catch(() => undefined);
     try {
       await kept;

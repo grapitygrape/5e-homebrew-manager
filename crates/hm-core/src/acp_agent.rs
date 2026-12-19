@@ -14,10 +14,17 @@
 //! The agent gets no file system or terminal from us and every permission it
 //! asks for is refused: a request holds all it needs, and the answer is the
 //! text the agent writes back.
+//!
+//! The model and thinking level: an agent may report its session settings in
+//! `session/new` (ACP's `configOptions`). The values the creator picked, kept
+//! in the setting's `config` by category (`model`, `thought_level`), are set
+//! on every session with `session/set_config_option`, and the answer says
+//! which the session ran with. An agent that reports none runs as it is.
 
 use crate::config::resolve_paths;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -42,7 +49,13 @@ pub struct AgentSetting {
   /// For `custom`: the command line that starts an ACP agent.
   #[serde(default)]
   pub command: String,
+  /// The value picked for each session setting, by ACP category (`model`, `thought_level`).
+  #[serde(default)]
+  pub config: BTreeMap<String, String>,
 }
+
+/// The settings the page offers, by ACP category.
+const CATEGORIES: &[&str] = &["model", "thought_level"];
 
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +64,32 @@ pub struct AgentAnswer {
   pub text: String,
   /// ACP's stop reason: `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` or `cancelled`.
   pub stop_reason: String,
+  /// The model and thinking level the session ran with, by name, when the agent reported them.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub used: Option<UsedSettings>,
+}
+
+#[derive(Serialize, Debug, PartialEq, Default)]
+pub struct UsedSettings {
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub model: Option<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub thinking: Option<String>,
+}
+
+/// One setting the agent offers, flattened for the page.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct SettingOption {
+  pub category: String,
+  pub name: String,
+  pub current: String,
+  pub choices: Vec<SettingChoice>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct SettingChoice {
+  pub value: String,
+  pub name: String,
 }
 
 fn intake_dir() -> PathBuf {
@@ -101,21 +140,49 @@ fn command_for(agent: &AgentSetting) -> Result<(Command, String), String> {
   Ok((shell(&line), name.to_string()))
 }
 
+/// An empty folder of its own: the agent has nothing to look at but the request.
+fn work_dir() -> Result<PathBuf, String> {
+  let cwd = intake_dir().join("agent-work");
+  std::fs::create_dir_all(&cwd).map_err(|e| format!("Couldn't make {}: {e}", cwd.display()))?;
+  Ok(cwd)
+}
+
 /// Answer `prompt` with the saved agent, or the saved API.
 pub async fn answer(prompt: String) -> Result<AgentAnswer, String> {
   let (agent, saved) = saved_agent()?;
-  // An empty folder of its own: the agent has nothing to look at but the request.
-  let cwd = intake_dir().join("agent-work");
-  std::fs::create_dir_all(&cwd).map_err(|e| format!("Couldn't make {}: {e}", cwd.display()))?;
+  let cwd = work_dir()?;
   if agent.id == "api" {
     return crate::model_api::answer(crate::model_api::ApiSetting::from_saved(&saved)?, cwd, prompt).await;
   }
-  tokio::task::spawn_blocking(move || run(&agent, cwd, &prompt))
-    .await
-    .map_err(|e| e.to_string())?
+  tokio::task::spawn_blocking(move || {
+    run(&agent, cwd, |rx, w, cwd| converse(rx, w, cwd, &prompt, &agent.config, Instant::now() + TIMEOUT))
+  })
+  .await
+  .map_err(|e| e.to_string())?
 }
 
-fn run(agent: &AgentSetting, cwd: PathBuf, prompt: &str) -> Result<AgentAnswer, String> {
+/// The model and thinking settings the saved agent offers, from a session it opens for the asking.
+/// An API, or an agent that reports none, has none to offer.
+pub async fn options() -> Result<Vec<SettingOption>, String> {
+  let (agent, _) = saved_agent()?;
+  if agent.id == "api" {
+    return Ok(Vec::new());
+  }
+  let cwd = work_dir()?;
+  tokio::task::spawn_blocking(move || {
+    // Starting with npx can take a while the first time; this is still much less than an answer.
+    run(&agent, cwd, |rx, w, cwd| session_options(rx, w, cwd, Instant::now() + Duration::from_secs(5 * 60)))
+  })
+  .await
+  .map_err(|e| e.to_string())?
+}
+
+/// Start the agent, let `talk` speak to it, and stop it; an error carries the end of what it logged.
+fn run<T>(
+  agent: &AgentSetting,
+  cwd: PathBuf,
+  talk: impl FnOnce(&Receiver<String>, &mut std::process::ChildStdin, &str) -> Result<T, String>,
+) -> Result<T, String> {
   let (mut cmd, name) = command_for(agent)?;
   let mut child = cmd
     .current_dir(&cwd)
@@ -157,7 +224,7 @@ fn run(agent: &AgentSetting, cwd: PathBuf, prompt: &str) -> Result<AgentAnswer, 
     }
   });
 
-  let out = converse(&rx, &mut stdin, &cwd.to_string_lossy(), prompt, Instant::now() + TIMEOUT);
+  let out = talk(&rx, &mut stdin, &cwd.to_string_lossy());
   drop(stdin);
   let _ = child.kill();
   let _ = child.wait();
@@ -243,14 +310,8 @@ fn wait_for(
   }
 }
 
-/// One request, start to end: initialize, a new session, the prompt; the agent's message text is the answer.
-pub(crate) fn converse(
-  rx: &Receiver<String>,
-  w: &mut impl Write,
-  cwd: &str,
-  prompt: &str,
-  deadline: Instant,
-) -> Result<AgentAnswer, String> {
+/// Initialize and open a session; its result (`sessionId`, and `configOptions` when the agent has them).
+fn open_session(rx: &Receiver<String>, w: &mut impl Write, cwd: &str, deadline: Instant) -> Result<Value, String> {
   let mut ignore = |_: &Value| {};
   send(
     w,
@@ -262,8 +323,133 @@ pub(crate) fn converse(
   )?;
   wait_for(rx, w, 1, deadline, &mut ignore)?;
   send(w, &json!({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": cwd, "mcpServers": []}}))?;
-  let session = wait_for(rx, w, 2, deadline, &mut ignore)?;
+  wait_for(rx, w, 2, deadline, &mut ignore)
+}
+
+/// A select option's choices, flat or in groups.
+fn choices_of(option: &Value) -> Vec<SettingChoice> {
+  let mut out = Vec::new();
+  for o in option.get("options").and_then(Value::as_array).into_iter().flatten() {
+    let inner = o.get("options").and_then(Value::as_array);
+    for c in inner.map(|v| v.iter().collect::<Vec<_>>()).unwrap_or_else(|| vec![o]) {
+      if let Some(value) = c.get("value").and_then(Value::as_str) {
+        let name = c.get("name").and_then(Value::as_str).unwrap_or(value);
+        out.push(SettingChoice { value: value.into(), name: name.into() });
+      }
+    }
+  }
+  out
+}
+
+/// The options of the categories the page offers, in the agent's order.
+pub(crate) fn offered(config_options: &Value) -> Vec<SettingOption> {
+  config_options
+    .as_array()
+    .into_iter()
+    .flatten()
+    .filter_map(|o| {
+      let category = o.get("category").and_then(Value::as_str)?;
+      if !CATEGORIES.contains(&category) || o.get("type").and_then(Value::as_str) != Some("select") {
+        return None;
+      }
+      Some(SettingOption {
+        category: category.into(),
+        name: o.get("name").and_then(Value::as_str).unwrap_or(category).into(),
+        current: o.get("currentValue").and_then(Value::as_str).unwrap_or_default().into(),
+        choices: choices_of(o),
+      })
+    })
+    .collect()
+}
+
+/// The names of the model and thinking level the options are set to now.
+fn used_of(config_options: &Value) -> Option<UsedSettings> {
+  let mut used = UsedSettings::default();
+  for o in offered(config_options) {
+    let name = o.choices.iter().find(|c| c.value == o.current).map(|c| c.name.clone()).unwrap_or(o.current);
+    match o.category.as_str() {
+      "model" => used.model = Some(name),
+      _ => used.thinking = Some(name),
+    }
+  }
+  (used != UsedSettings::default()).then_some(used)
+}
+
+/// Set each picked value the agent offers and isn't using yet; returns the options as the agent then reports them.
+/// A value it no longer offers is skipped, and one it refuses is left at its own: the answer says what was used.
+fn apply_config(
+  rx: &Receiver<String>,
+  w: &mut impl Write,
+  sid: &Value,
+  mut config_options: Value,
+  config: &BTreeMap<String, String>,
+  deadline: Instant,
+) -> Result<Value, String> {
+  let mut next_id = 10;
+  for (category, value) in config {
+    // Only what the page offers: a saved file can't switch the agent's mode or permissions.
+    if !CATEGORIES.contains(&category.as_str()) {
+      continue;
+    }
+    let Some(option) = config_options
+      .as_array()
+      .and_then(|all| all.iter().find(|o| o.get("category").and_then(Value::as_str) == Some(category.as_str())))
+      .cloned()
+    else {
+      continue;
+    };
+    let current = option.get("currentValue").and_then(Value::as_str);
+    if current == Some(value.as_str()) || !choices_of(&option).iter().any(|c| &c.value == value) {
+      continue;
+    }
+    let Some(config_id) = option.get("id").cloned() else { continue };
+    send(
+      w,
+      &json!({"jsonrpc": "2.0", "id": next_id, "method": "session/set_config_option", "params": {
+        "sessionId": sid, "configId": config_id, "value": value
+      }}),
+    )?;
+    let mut ignore = |_: &Value| {};
+    if let Ok(result) = wait_for(rx, w, next_id, deadline, &mut ignore) {
+      if let Some(now) = result.get("configOptions") {
+        config_options = now.clone();
+      }
+    }
+    next_id += 1;
+  }
+  Ok(config_options)
+}
+
+/// What the agent offers, from a new session (nothing is prompted).
+pub(crate) fn session_options(
+  rx: &Receiver<String>,
+  w: &mut impl Write,
+  cwd: &str,
+  deadline: Instant,
+) -> Result<Vec<SettingOption>, String> {
+  let session = open_session(rx, w, cwd, deadline)?;
+  Ok(offered(session.get("configOptions").unwrap_or(&Value::Null)))
+}
+
+/// One request, start to end: initialize, a new session with the picked settings, the prompt; the agent's message text is the answer.
+pub(crate) fn converse(
+  rx: &Receiver<String>,
+  w: &mut impl Write,
+  cwd: &str,
+  prompt: &str,
+  config: &BTreeMap<String, String>,
+  deadline: Instant,
+) -> Result<AgentAnswer, String> {
+  let session = open_session(rx, w, cwd, deadline)?;
   let sid = session.get("sessionId").cloned().ok_or("it made no session.")?;
+  let mut config_options = apply_config(
+    rx,
+    w,
+    &sid,
+    session.get("configOptions").cloned().unwrap_or(Value::Null),
+    config,
+    deadline,
+  )?;
   send(
     w,
     &json!({"jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": {
@@ -272,15 +458,22 @@ pub(crate) fn converse(
     }}),
   )?;
   let mut text = String::new();
-  let done = wait_for(rx, w, 3, deadline, &mut |u: &Value| {
-    if u.get("sessionUpdate").and_then(Value::as_str) == Some("agent_message_chunk") {
+  let done = wait_for(rx, w, 3, deadline, &mut |u: &Value| match u.get("sessionUpdate").and_then(Value::as_str) {
+    Some("agent_message_chunk") => {
       if let Some(t) = u.get("content").filter(|c| c.get("type").and_then(Value::as_str) == Some("text")).and_then(|c| c.get("text")).and_then(Value::as_str) {
         text.push_str(t);
       }
     }
+    // The agent changed a setting itself (a model it fell back to, say).
+    Some("config_option_update") => {
+      if let Some(now) = u.get("configOptions") {
+        config_options = now.clone();
+      }
+    }
+    _ => {}
   })?;
   let stop_reason = done.get("stopReason").and_then(Value::as_str).unwrap_or("end_turn").to_string();
-  Ok(AgentAnswer { text, stop_reason })
+  Ok(AgentAnswer { text, stop_reason, used: used_of(&config_options) })
 }
 
 #[cfg(test)]
@@ -314,8 +507,8 @@ mod tests {
       json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}),
     ]);
     let mut w = Vec::new();
-    let got = converse(&rx, &mut w, "/work", "Convert this.", Instant::now() + Duration::from_secs(5)).unwrap();
-    assert_eq!(got, AgentAnswer { text: "```json\n{\"spell\": []}\n```".into(), stop_reason: "end_turn".into() });
+    let got = converse(&rx, &mut w, "/work", "Convert this.", &BTreeMap::new(), Instant::now() + Duration::from_secs(5)).unwrap();
+    assert_eq!(got, AgentAnswer { text: "```json\n{\"spell\": []}\n```".into(), stop_reason: "end_turn".into(), used: None });
 
     let out = sent(&w);
     assert_eq!(out[0]["method"], "initialize");
@@ -333,29 +526,104 @@ mod tests {
       json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1}}),
       json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "Authentication required"}}),
     ]);
-    let err = converse(&rx, &mut Vec::new(), "/w", "p", Instant::now() + Duration::from_secs(5)).unwrap_err();
+    let err = converse(&rx, &mut Vec::new(), "/w", "p", &BTreeMap::new(), Instant::now() + Duration::from_secs(5)).unwrap_err();
     assert!(err.contains("sign in"), "{err}");
   }
 
   #[test]
   fn gives_up_when_the_agent_stops_or_takes_too_long() {
     let (tx, rx) = agent_says(&[json!({"jsonrpc": "2.0", "id": 1, "result": {}})]);
-    let err = converse(&rx, &mut Vec::new(), "/w", "p", Instant::now() + Duration::from_millis(50)).unwrap_err();
+    let err = converse(&rx, &mut Vec::new(), "/w", "p", &BTreeMap::new(), Instant::now() + Duration::from_millis(50)).unwrap_err();
     assert!(err.contains("too long"), "{err}");
     drop(tx);
-    let err = converse(&rx, &mut Vec::new(), "/w", "p", Instant::now() + Duration::from_secs(5)).unwrap_err();
+    let err = converse(&rx, &mut Vec::new(), "/w", "p", &BTreeMap::new(), Instant::now() + Duration::from_secs(5)).unwrap_err();
     assert!(err.contains("stopped"), "{err}");
+  }
+
+  /// A Claude-style session with a model list (flat) and a thinking level (grouped), as the agent reports them.
+  fn config_options(model: &str, thinking: &str) -> Value {
+    json!([
+      {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "default",
+        "options": [{"value": "default", "name": "Default"}, {"value": "bypassPermissions", "name": "Bypass"}]},
+      {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": model,
+        "options": [{"value": "opus", "name": "Opus"}, {"value": "sonnet", "name": "Sonnet"}]},
+      {"id": "effort", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": thinking,
+        "options": [{"group": "levels", "name": "Levels", "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]}]}
+    ])
+  }
+
+  #[test]
+  fn sets_the_picked_model_and_thinking_and_says_what_the_session_ran_with() {
+    let (_tx, rx) = agent_says(&[
+      json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1}}),
+      json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1", "configOptions": config_options("sonnet", "low")}}),
+      json!({"jsonrpc": "2.0", "id": 10, "result": {"configOptions": config_options("opus", "low")}}),
+      json!({"jsonrpc": "2.0", "id": 11, "result": {"configOptions": config_options("opus", "high")}}),
+      json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}}}),
+      json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}),
+    ]);
+    let mut w = Vec::new();
+    // A mode is never set from here, even if a saved file asks for one.
+    let config: BTreeMap<String, String> =
+      [("model", "opus"), ("thought_level", "high"), ("mode", "bypassPermissions")].into_iter().map(|(k, v)| (k.into(), v.into())).collect();
+    let got = converse(&rx, &mut w, "/w", "p", &config, Instant::now() + Duration::from_secs(5)).unwrap();
+    assert_eq!(got.used, Some(UsedSettings { model: Some("Opus".into()), thinking: Some("High".into()) }));
+    let sets: Vec<Value> = sent(&w).into_iter().filter(|m| m["method"] == "session/set_config_option").collect();
+    assert_eq!(sets.len(), 2);
+    assert_eq!(sets[0]["params"], json!({"sessionId": "s1", "configId": "model", "value": "opus"}));
+    assert_eq!(sets[1]["params"], json!({"sessionId": "s1", "configId": "effort", "value": "high"}));
+  }
+
+  #[test]
+  fn leaves_a_setting_the_agent_no_longer_offers_and_one_already_set() {
+    let (_tx, rx) = agent_says(&[
+      json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1}}),
+      json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1", "configOptions": config_options("opus", "low")}}),
+      json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}),
+    ]);
+    let mut w = Vec::new();
+    let config: BTreeMap<String, String> =
+      [("model", "opus"), ("thought_level", "gone")].into_iter().map(|(k, v)| (k.into(), v.into())).collect();
+    let got = converse(&rx, &mut w, "/w", "p", &config, Instant::now() + Duration::from_secs(5)).unwrap();
+    assert!(sent(&w).iter().all(|m| m["method"] != "session/set_config_option"));
+    assert_eq!(got.used, Some(UsedSettings { model: Some("Opus".into()), thinking: Some("Low".into()) }));
+  }
+
+  #[test]
+  fn an_agent_without_settings_runs_as_it_is_and_reports_none() {
+    let (_tx, rx) = agent_says(&[
+      json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1}}),
+      json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}),
+      json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}),
+    ]);
+    let config: BTreeMap<String, String> = [("model".to_string(), "opus".to_string())].into_iter().collect();
+    let got = converse(&rx, &mut Vec::new(), "/w", "p", &config, Instant::now() + Duration::from_secs(5)).unwrap();
+    assert_eq!(got.used, None);
+    assert!(!serde_json::to_string(&got).unwrap().contains("used"));
+  }
+
+  #[test]
+  fn lists_the_model_and_thinking_settings_with_grouped_choices_flattened() {
+    let (_tx, rx) = agent_says(&[
+      json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1}}),
+      json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1", "configOptions": config_options("sonnet", "high")}}),
+    ]);
+    let got = session_options(&rx, &mut Vec::new(), "/w", Instant::now() + Duration::from_secs(5)).unwrap();
+    assert_eq!(got.iter().map(|o| o.category.as_str()).collect::<Vec<_>>(), ["model", "thought_level"]);
+    assert_eq!(got[0].current, "sonnet");
+    assert_eq!(got[1].name, "Thinking");
+    assert_eq!(got[1].choices.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Low", "High"]);
   }
 
   #[test]
   fn starts_a_registry_agent_with_npx_and_a_custom_one_as_typed() {
-    let (c, name) = command_for(&AgentSetting { id: "gemini".into(), command: String::new() }).unwrap();
+    let (c, name) = command_for(&AgentSetting { id: "gemini".into(), command: String::new(), config: BTreeMap::new() }).unwrap();
     assert_eq!(name, "Gemini CLI");
     let line: Vec<String> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
     assert_eq!(line.last().unwrap(), "npx -y @google/gemini-cli --acp");
-    let (c, _) = command_for(&AgentSetting { id: "custom".into(), command: " my-agent --acp ".into() }).unwrap();
+    let (c, _) = command_for(&AgentSetting { id: "custom".into(), command: " my-agent --acp ".into(), config: BTreeMap::new() }).unwrap();
     assert_eq!(c.get_args().last().unwrap().to_string_lossy(), "my-agent --acp");
-    assert!(command_for(&AgentSetting { id: "custom".into(), command: " ".into() }).is_err());
-    assert!(command_for(&AgentSetting { id: "nope".into(), command: String::new() }).is_err());
+    assert!(command_for(&AgentSetting { id: "custom".into(), command: " ".into(), config: BTreeMap::new() }).is_err());
+    assert!(command_for(&AgentSetting { id: "nope".into(), command: String::new(), config: BTreeMap::new() }).is_err());
   }
 }

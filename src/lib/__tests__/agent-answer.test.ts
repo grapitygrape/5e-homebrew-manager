@@ -6,7 +6,7 @@
  * answer isn't kept.
  */
 import { describe, expect, it } from 'vitest';
-import { answerWaiting, readAgentChoice, type AgentAnswer } from '#lib/agent-answer.ts';
+import { answerWaiting, readAgentChoice, usedLabel, type AgentAnswer } from '#lib/agent-answer.ts';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -81,5 +81,20 @@ describe('readAgentChoice', () => {
     });
     expect(readAgentChoice({ id: 'rm -rf' })).toBeNull();
     expect(readAgentChoice('claude-acp')).toBeNull();
+  });
+
+  it("keeps the model and thinking level picked for an agent's sessions, and drops other settings", () => {
+    expect(
+      readAgentChoice({ id: 'claude-acp', config: { model: 'opus', thought_level: 'high', mode: 'bypassPermissions', speed: 7 } }),
+    ).toEqual({ id: 'claude-acp', config: { model: 'opus', thought_level: 'high' } });
+    expect(readAgentChoice({ id: 'claude-acp', config: { mode: 'x' } })).toEqual({ id: 'claude-acp' });
+  });
+});
+
+describe('usedLabel', () => {
+  it('names the model and the thinking level, whichever the agent reported', () => {
+    expect(usedLabel({ model: 'Opus', thinking: 'High' })).toBe('Opus · Thinking: High');
+    expect(usedLabel({ thinking: 'Low' })).toBe('Thinking: Low');
+    expect(usedLabel(undefined)).toBe('');
   });
 });

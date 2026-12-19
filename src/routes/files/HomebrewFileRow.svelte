@@ -5,7 +5,8 @@
   result. The actions (Parser, scan, lint, fix prompt, Foundry check, export and
   prepare, deploy, remove) are in the row's ⋮ menu, which a right-click on the
   row also opens.
-  A double-click opens the file in the Parser.
+  A double-click opens the file in the Parser. A file Build New Source made
+  links back to its build, which says where it stands (Foundry, review).
   The results live in FilesPage so they survive a search.
 -->
 <script lang="ts">
@@ -18,6 +19,8 @@
   import StatusText from '#lib/ui/StatusText.svelte';
   import Badge from '#lib/ui/Badge.svelte';
   import SourceTag from '#lib/components/SourceTag.svelte';
+  import Link from '#lib/ui/Link.svelte';
+  import { listingState, type BuildListing } from '#lib/engine/build/index.ts';
   import CheckIssueList from '#lib/components/checks/CheckIssueList.svelte';
   import ScanSummary from './ScanSummary.svelte';
 
@@ -26,11 +29,14 @@
 
   let {
     f,
+    build,
     upstream,
     canDeploy,
     page,
   }: {
     f: FileRow;
+    /** The Build New Source run that made this file, if one did. */
+    build?: BuildListing;
     /** The homebrew repo's newer copy of this file, if there is one. */
     upstream?: Upstream;
     canDeploy: boolean;
@@ -212,6 +218,17 @@
         </span>
       </span>
     </button>
+    {#if build}
+      <Link
+        size="small"
+        variant="text"
+        class="file-build"
+        data-action="open-build"
+        href="/build?file={encodeURIComponent(f.file)}"
+        title="Built here with Build New Source: open the build to review it and send it to Foundry"
+        >Built here · {listingState(build, () => '').pill}</Link
+      >
+    {/if}
     <Menu bind:this={menu} items={actions} label="Actions for {f.name}" />
   </div>
   {#if open}
@@ -320,6 +337,11 @@
   }
   .file-line:hover {
     background: var(--bg-hover);
+  }
+  /* The link back to the build sits before the ⋮ menu and never wraps. */
+  .file-line :global(.file-build) {
+    flex: none;
+    white-space: nowrap;
   }
   .file-toggle {
     display: flex;

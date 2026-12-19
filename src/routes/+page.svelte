@@ -4,20 +4,23 @@
   checklist until it's dismissed (GetStartedCard), Notifications while there
   is something to act on (NotificationsCard), then one row per
   content count (sources in use, homebrew, replacements, guides) with the page
-  that acts on it. Loaded by +page.ts (dashboard-service); the source counts,
-  last publish and Foundry status fill in after. Configured locations are
+  that acts on it, then the books built here (Build New Source) and where each
+  stands. Loaded by +page.ts (dashboard-service); the source counts, last
+  publish, Foundry status and builds fill in after. Configured locations are
   listed at the top of Settings.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { PageProps } from './$types';
   import { aggregateAudit } from '#lib/engine/audit/index.ts';
-  import { errorText, formatNumber, plural } from '#lib/util.ts';
+  import { errorText, formatLocalDate, formatNumber, plural } from '#lib/util.ts';
+  import { listingState, type BuildListing } from '#lib/engine/build/index.ts';
   import {
     getDashboardContent,
     getLastDeployRun,
     getLocalServerStatus,
     getReposOverview,
+    listBuilds,
     runGuideAudit,
     switch5eToSupported,
     type AuditReport,
@@ -45,6 +48,7 @@
   let { data }: PageProps = $props();
 
   const CONTENT_KEY = 'dashboard-content';
+  const BUILDS_KEY = 'dashboard-builds';
   const AUDIT_KEY = 'dashboard-audit';
   // Also kept across restarts: a cold index scan takes seconds, and last
   // session's counts are a better placeholder than an ellipsis.
@@ -72,6 +76,8 @@
   let localPreviewUrl = $state<string | null>(null);
   let published = $state<LastDeployRun | null>(null);
   let reposOverview = $state<ReposOverview | null>(null);
+  /** The runs Build New Source keeps; undefined until read. */
+  let builds = $state<BuildListing[] | undefined>(peek<BuildListing[]>(BUILDS_KEY));
   let switchingSupported = $state(false);
   let switchError = $state('');
   const getStarted = new GetStarted();
@@ -102,6 +108,11 @@
     getLastDeployRun()
       .then((run) => (published = run))
       .catch(() => (published = null));
+
+    // A failure leaves the section offering a first build: it's a way in, not a report.
+    listBuilds()
+      .then((b) => (builds = remember(BUILDS_KEY, b)))
+      .catch(() => (builds = builds ?? []));
 
     const readContent = getDashboardContent();
     (content ? tracked(readContent) : readContent)
@@ -158,6 +169,21 @@
   );
   // Until the index answers: a dash on failure, an ellipsis while loading.
   const pending = $derived(contentError ? '—' : '…');
+
+  const when = (iso: string | undefined) => (iso ? formatLocalDate(Date.parse(iso)) : '');
+  /** Unfinished first (the list comes sorted that way), at most three. */
+  const shownBuilds = $derived((builds ?? []).slice(0, 3));
+  const buildsNote = $derived.by(() => {
+    if (!builds?.length) return 'Turn a book’s text into a homebrew file and send it to Foundry.';
+    const notSent = builds.filter((b) => b.savedAt && !b.sentToFoundry).length;
+    const going = builds.filter((b) => !b.savedAt).length;
+    return [
+      notSent ? `${formatNumber(notSent)} not in Foundry yet` : '',
+      going ? `${formatNumber(going)} still converting` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  });
 </script>
 
 <View>
@@ -335,6 +361,53 @@
       </div>
     </RowCard>
   </Panel>
+
+  <h2 id="builds-heading">Builds</h2>
+  <Panel flush aria-labelledby="builds-heading" data-section="builds">
+    <RowCard>
+      <div class="stat">
+        <strong class="stat-value"
+          >{builds ? formatNumber(builds.length) : '…'}</strong
+        >
+        <div class="stat-text">
+          <span class="stat-label"
+            >{plural(builds?.length ?? 0, 'Book', 'Books')} built here</span
+          >
+          {#if buildsNote}<span class="stat-note">{buildsNote}</span>{/if}
+        </div>
+      </div>
+      <div class="actions">
+        {#if builds && builds.length > shownBuilds.length}
+          <Link href="/build" data-action="all-builds">All builds</Link>
+        {/if}
+        <Link href="/build" data-action="new-build">
+          <i class="fa-sharp-duotone fa-regular fa-hammer" aria-hidden="true"
+          ></i>
+          Build a new source
+        </Link>
+      </div>
+    </RowCard>
+    {#each shownBuilds as b (b.file)}
+      {@const s = listingState(b, when)}
+      <RowCard>
+        <div class="stat">
+          <span class="stat-value build-stat-icon" aria-hidden="true"
+            ><i class="fa-sharp-duotone fa-regular fa-book"></i></span
+          >
+          <div class="stat-text">
+            <span class="stat-label">{b.full ?? b.file}</span>
+            <span class="stat-note">{s.pill} · {s.line}</span>
+          </div>
+        </div>
+        <div class="actions">
+          <Link
+            href="/build?file={encodeURIComponent(b.file)}"
+            data-action="open-build">{s.action}</Link
+          >
+        </div>
+      </RowCard>
+    {/each}
+  </Panel>
 </View>
 
 <style>
@@ -376,6 +449,11 @@
     font-size: var(--text-3xl);
     line-height: 1;
     color: var(--text-figure);
+  }
+  /* A build's row has no figure: its book icon keeps the labels lined up. */
+  .build-stat-icon {
+    font-size: var(--text-xl);
+    color: var(--text-muted);
   }
   .stat-text {
     display: flex;
