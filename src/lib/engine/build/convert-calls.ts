@@ -305,6 +305,14 @@ const metaOf = (source: BuildSource): Obj => ({
   edition: source.rules === '2024' ? 'one' : 'classic',
 });
 
+/** The run's source on a record. A magic variant has none of its own: the schema puts it in `inherits`. */
+function withSource(prop: string, item: Obj, json: string): Obj {
+  if (prop !== 'magicvariant') return { ...item, source: json };
+  const record: Obj = { ...item, inherits: { ...(isObj(item.inherits) ? item.inherits : {}), source: json } };
+  delete record.source;
+  return record;
+}
+
 /**
  * A reply, checked. It is a brew object (`{"spell": [...]}`); every list in
  * it is read, `_meta` is ignored. Each record is checked alone as a one-source
@@ -366,7 +374,7 @@ export function checkConvertReply(
         failed.push({ section: sectionOf(name), name, reason: `already converted: ${prop} "${name}"` });
         continue;
       }
-      const record: Obj = { ...item, source: opts.source.json };
+      const record = withSource(prop, item, opts.source.json);
       const problems = opts.validate ? recordProblems(opts.validate, opts.source, prop, record) : [];
       if (problems.length) {
         failed.push({ section: sectionOf(name), name, reason: problems.join('; ') });

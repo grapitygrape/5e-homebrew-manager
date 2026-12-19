@@ -214,6 +214,13 @@ describe('checkConvertReply', () => {
   const bad = { name: 'Bad Ring', entries: ['Cold.'] };
   const fenced = (o: unknown): string => '```json\n' + JSON.stringify(o) + '\n```';
 
+  it("puts a magic variant's source in inherits, where its schema has it", () => {
+    const lunar = { name: 'Lunar Weapon', source: 'WRONG', requires: [{ weapon: true }], inherits: { source: 'WRONG', rarity: 'uncommon' } };
+    const out = checkConvertReply(fenced({ magicvariant: [lunar] }), call, { taken: new Set(), source });
+    expect(out.records.magicvariant[0]).not.toHaveProperty('source');
+    expect(out.records.magicvariant[0].inherits).toEqual({ source: 'LostVale', rarity: 'uncommon' });
+  });
+
   it('keeps the valid records of a partly bad reply', () => {
     const seen: Obj[] = [];
     const out = checkConvertReply(fenced({ item: [ring, bad] }), call, {
