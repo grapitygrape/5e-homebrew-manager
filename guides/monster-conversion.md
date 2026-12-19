@@ -147,6 +147,8 @@ The schema **requires <code>name</code>, <code>source</code>, <code>size</code> 
   </div>
 </div>
 
+The score is the number to keep. The modifier always follows from it, so a bracket that differs from the score's modifier (e.g. "DEX 17 (+4)" or "WIS 8 (+1)") is not a misprint: some books print the save there, with proficiency or other bonuses in. Keep the score, take saves from the Saving Throws line, and don't report the difference.
+
 ### Defenses & vitals
 
 <div class="prop-cards">
@@ -492,7 +494,7 @@ There is no free-form section key. A heading such as "Unique Powers (choose thre
 
 1. Schema: validate the file (the manager's Validate page, or the converting skill's `validate.mjs`). Errors inside `monster` report as `must have required property '_copy'` / `must match a schema in anyOf`. The **first** line names the real cause. Fix it and re-run, because only one error per entity is shown.
 2. Links: run `test/test-homebrew-tags.js` from the site checkout (the converting skill's `verify-tags.mjs` runs it). `LinkCheck` must report no `Missing link`. If **every** link in the file is missing, an entity failed to load (a bad `_copy`/`_mod`, or an unresolvable `dependencies` entry), not each tag.
-3. Numbers: compare AC/HP/CR and ability scores against the PDF text. Misprints in the source are common. Keep the printed value and list it in your report.
+3. Numbers: compare AC/HP/CR and ability scores against the PDF text. Misprints in the source are common. Keep the printed value and list it in your report. A bracket after a score that doesn't match its modifier is not one of these (see "Ability scores, saves & skills").
 
 
 ---

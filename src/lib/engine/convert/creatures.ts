@@ -349,7 +349,7 @@ export function parseCreatures(input: CreatureInput): {
   // Each warning names its creature ("Mire Hulk: no type line"), so each goes on its record.
   if (serious.length)
     report.needFor(
-      `${serious.length} stat block warning(s) (no type line, no Challenge line, ability modifier mismatches...): see "Stat block parser warnings"; most are markdown damage a cleanup.fixes entry repairs`,
+      `${serious.length} stat block warning(s) (no type line, no Challenge line, ...): see "Stat block parser warnings"; most are markdown damage a cleanup.fixes entry repairs`,
       serious.flatMap((w) => {
         const at = w.indexOf(': ');
         return at > 0

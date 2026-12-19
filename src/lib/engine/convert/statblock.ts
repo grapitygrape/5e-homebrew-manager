@@ -680,15 +680,10 @@ export class StatblockReader {
       flat = flat.replace(stripMd(typeLine), ' ');
     const ab = [...flat.matchAll(ABIL_RE)];
     if (ab.length >= 6) {
+      // The bracketed number isn't checked against the score: where it differs, the book printed the
+      // save there (proficiency and other bonuses in), not a misprint. The modifier follows from the score.
       ABIL6.forEach((k, i) => {
-        const [, score, sign, mod] = ab[i];
-        mon[k] = Number(score);
-        const exp = abilityMod(Number(score));
-        const got = Number(mod) * (sign && '-−–'.includes(sign) ? -1 : 1);
-        if (exp !== got)
-          this.warn.push(
-            `${name}: ${k} ${score} mod mismatch (${got} vs ${exp})`,
-          );
+        mon[k] = Number(ab[i][1]);
       });
     } else this.warn.push(`${name}: only ${ab.length} ability scores found`);
     flat = flat.replace(ABIL_RE, ' ');

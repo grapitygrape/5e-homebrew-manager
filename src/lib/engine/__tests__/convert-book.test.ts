@@ -805,6 +805,36 @@ describe('convertBook: creatures', () => {
     );
   });
 
+  it('keeps a score whose bracket shows the save, not the modifier, and raises no warning for it', () => {
+    // Classic stat blocks sometimes print the save in the bracket (proficiency and other bonuses in).
+    const md = [
+      '# Bestiary',
+      '',
+      '## **Moss Crawler**',
+      '',
+      '*Small beast, unaligned*',
+      '',
+      '**Armor Class** 12',
+      '',
+      '**Hit Points** 9 (2d8)',
+      '',
+      '**Speed** 30 ft.',
+      '',
+      '**STR DEX CON INT WIS CHA** 10 (+0) 17 (+4) 10 (+0) 3 (−4) 8 (+1) 5 (−3)',
+      '',
+      '**Challenge** 1/4 (50 XP)',
+    ].join('\n');
+    const { monster, report } = convertBook({
+      markdown: md,
+      refs: REFS,
+      source: 'TestBook',
+      sections: {},
+    });
+    expect(monster[0]).toMatchObject({ dex: 17, wis: 8 });
+    expect(report.sections.get('Stat block parser warnings') ?? []).toEqual([]);
+    expect(report.records).toEqual([]);
+  });
+
   it('names a stat block past the section headings marker put above it, and without the section joined to its name', () => {
     const block = (size: string) => [
       `*${size} beast, unaligned*`,
