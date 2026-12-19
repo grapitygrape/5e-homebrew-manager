@@ -16,7 +16,8 @@ import {
   applyChange,
   buildHeadings,
   checkBuild,
-  recordAnsweredWith,
+  recordAgentRun,
+  recordAnsweredBy,
   recordFoundrySend,
   saveAgain,
   startBuild,
@@ -64,10 +65,23 @@ import {
   type AgentSettingOption,
 } from '#lib/agent-answer.ts';
 import { copyText } from '#lib/clipboard.ts';
+import { runtime } from '#lib/state/runtime.svelte.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import { errorText, plural, type Obj } from '#lib/util.ts';
 
 export type BuildBusy = '' | 'load' | 'start' | 'pdf' | 'check' | 'save-again' | 'change' | 'accept-loss' | 'agent';
+
+/** What the page is doing, for the progress line and for controls that wait on it. */
+export const BUSY_TEXT: Record<Exclude<BuildBusy, ''>, string> = {
+  load: 'Reading…',
+  start: 'Reading the text and writing the first requests…',
+  pdf: 'Reading the PDF…',
+  check: 'Checking replies…',
+  'save-again': 'Saving the Foundry version…',
+  change: 'Applying the change…',
+  'accept-loss': 'Accepting the loss…',
+  agent: 'Your agent is answering the requests…',
+};
 
 /** The details a creator can edit; the file name has its own rule. */
 export type SourceField = 'full' | 'abbreviation' | 'json' | 'author' | 'rules' | 'file';
@@ -86,6 +100,20 @@ export interface StripStep {
   state: 'done' | 'active' | 'todo';
   /** "4/9" while the step has requests. */
   progress?: string;
+  /** What answered the step's requests ("Claude · Sonnet 5.5 · Thinking: High"); several, joined, when it changed. */
+  answeredBy?: string;
+  /** Done, but some of its sections couldn't be converted. */
+  warn?: boolean;
+}
+
+/** What one request was answered with, as a line. */
+const answerLine = (a: { agent: string; model?: string; thinking?: string }): string =>
+  [a.agent, usedLabel(a)].filter(Boolean).join(' · ');
+
+/** What answered `calls`, each different one once, in the order first used. */
+function answeredLine(build: BuildState, calls: string[]): string | undefined {
+  const lines = [...new Set(calls.flatMap((c) => (build.answeredBy?.[c] ? [answerLine(build.answeredBy[c])] : [])))];
+  return lines.length ? lines.join(', then ') : undefined;
 }
 
 const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
@@ -158,6 +186,8 @@ export class BuildPage {
   loadError = $state('');
 
   busy = $state<BuildBusy>('');
+  /** Only the desktop app can start the creator's agent. */
+  desktop = $state(runtime.tauri);
   /** The agent that answers requests (desktop only), as saved; null until one is picked. */
   agent = $state.raw<AgentChoice | null>(null);
   /** The model and thinking settings the agent reported; null until read, empty when it has none. */
@@ -201,8 +231,10 @@ export class BuildPage {
       return call ? [{ call, names: w.records, build: isBuild.has(w.call) }] : [];
     });
   });
-  /** The agent can be asked: one is picked with what it needs, and requests wait. */
-  canAnswer = $derived(!this.busy && !!this.agent && !agentMissing(this.agent) && this.waiting.length > 0);
+  /** The agent can be asked: on the desktop, one is picked with what it needs, and requests wait. */
+  canAnswer = $derived(this.desktop && !this.busy && !!this.agent && !agentMissing(this.agent) && this.waiting.length > 0);
+  /** Requests the agent answered but whose answer wasn't kept: these need the creator. */
+  needsYou = $derived(this.waiting.filter((w) => this.pasteError[w.call.id]));
   /** Replies kept and not checked yet. */
   unchecked = $derived(this.status?.unchecked.length ?? 0);
   /** What stops a run from starting; empty once it has started (the name is taken by then). */
@@ -257,10 +289,14 @@ export class BuildPage {
   sendReady = $derived(!!this.build?.savedAt);
   /** Where the brew was last sent from here. */
   sent = $derived(this.build?.sentToFoundry ?? null);
-  /** What answered the requests, as the run kept it ("Claude · Opus · Thinking: high"). */
-  answeredWith = $derived.by(() => {
-    const a = this.build?.answeredWith;
-    return a ? [a.agent, usedLabel(a)].filter(Boolean).join(' · ') : '';
+  /** What answered the run's requests, by stage, for Review ("Sort the book…: Claude · Opus"). */
+  answeredSummary = $derived.by<{ label: string; by: string }[]>(() => {
+    const build = this.build;
+    if (!build) return [];
+    const byStage = this.strip.flatMap((s) => (s.answeredBy ? [{ label: s.label, by: s.answeredBy }] : []));
+    // A run from before each request was noted keeps only what answered last.
+    if (!byStage.length && build.answeredWith) return [{ label: 'The requests', by: answerLine(build.answeredWith) }];
+    return byStage;
   });
   strip = $derived.by<StripStep[]>(() => {
     const build = this.build;
@@ -276,11 +312,24 @@ export class BuildPage {
       convert: requests('build-convert'),
       foundry: intake?.calls ? `${intake.checked}/${intake.calls}` : undefined,
     };
-    return STEPS.map((s, i) => ({
-      ...s,
-      state: i < at ? 'done' : i === at ? 'active' : 'todo',
-      ...(progress[s.key] ? { progress: progress[s.key] } : {}),
-    }));
+    const ids = (kind: string) => Object.values(build.calls).flatMap((c) => (c.kind === kind ? [c.id] : []));
+    // The Foundry pass's requests are the run's other ones.
+    const foundryIds = Object.keys(build.answeredBy ?? {}).filter((id) => !(id in build.calls));
+    const answered: Partial<Record<StripStep['key'], string | undefined>> = {
+      sort: answeredLine(build, ids('build-sort')),
+      convert: answeredLine(build, ids('build-convert')),
+      foundry: answeredLine(build, foundryIds),
+    };
+    return STEPS.map((s, i) => {
+      const state = i < at ? 'done' : i === at ? 'active' : 'todo';
+      return {
+        ...s,
+        state,
+        ...(progress[s.key] ? { progress: progress[s.key] } : {}),
+        ...(answered[s.key] ? { answeredBy: answered[s.key] } : {}),
+        ...(s.key === 'convert' && state === 'done' && build.failed.length ? { warn: true } : {}),
+      };
+    });
   });
 
   constructor(io: BuildIo = apiBuildIo) {
@@ -408,6 +457,8 @@ export class BuildPage {
     this.#opened = true;
     await this.load();
     await this.refresh();
+    // A run the agent was answering when the page was left carries on; one the creator stopped waits for Resume.
+    if (this.build?.agentRun === 'on') await this.#carryOn();
   }
 
   /**
@@ -477,7 +528,7 @@ export class BuildPage {
       await this.load();
       await this.refresh();
       this.banner = { tone: 'ok', text: `Run started at the ${started.stage} stage.` };
-    });
+    }).then(() => this.#goAhead());
 
   /** The full check: replies kept, then the stage's next steps (the agent route's `check`). */
   check = (call?: string): Promise<void> => this.#run('check', () => this.#check(call));
@@ -532,6 +583,13 @@ export class BuildPage {
     this.agentOptions = null;
     this.optionsError = '';
     await this.#saveAgent(next);
+    // None: the creator answers by hand. A running agent finishes what it has under way.
+    if (!next) {
+      await this.stopAgent();
+      return;
+    }
+    // Picking an agent during a run is the go-ahead; one already answering takes the new pick from its next request.
+    if (this.busy !== 'agent') await this.#goAhead();
   }
 
   /**
@@ -615,13 +673,14 @@ export class BuildPage {
         keep: async (call, text, answer) => {
           await savePastedIntakeReply(this.file, call, text);
           delete this.pasteError[call];
-          // What answered, kept with the run so step 3 can say so after the page is left.
+          // What answered this request, kept with the run so each stage can say so after the page is left.
+          // The agent can be changed while it answers: the one picked now is the one that was asked.
           const used = {
-            agent: name,
+            agent: this.agent ? agentLabel(this.agent) : name,
             ...(answer.used?.model ? { model: answer.used.model } : {}),
             ...(answer.used?.thinking ? { thinking: answer.used.thinking } : {}),
           };
-          await recordAnsweredWith(this.file, used, this.io).catch(() => false);
+          await recordAnsweredBy(this.file, call, used, this.io).catch(() => undefined);
           await this.#check(call);
         },
         stopped: () => this.#stop,
@@ -629,6 +688,10 @@ export class BuildPage {
       }).finally(() => {
         this.stopping = false;
       });
+      // An agent that can't answer at all (not signed in, say) would fail again on its own: it waits for Resume.
+      // Noted again after Stop too, once the answers under way are kept: theirs may have written over Stop's.
+      if (out.stoppedBy || this.#stop) await recordAgentRun(this.file, 'stopped', this.io).catch(() => undefined);
+      await this.refresh();
       for (const [call, why] of Object.entries(out.notKept)) this.pasteError[call] = `${name}'s answer wasn't kept: ${why}`;
       const missed = Object.keys(out.notKept).length;
       const n = out.answered.length;
@@ -642,11 +705,34 @@ export class BuildPage {
       };
     });
 
-  /** Start no more requests; the ones under way finish. */
-  stopAgent(): void {
-    if (this.busy !== 'agent') return;
-    this.#stop = true;
-    this.stopping = true;
+  /** Start no more requests; the ones under way finish. The run waits for Resume, even after the page is left. */
+  async stopAgent(): Promise<void> {
+    if (this.busy === 'agent') {
+      // Noted when the answers under way are kept (answerWithAgent), so no answer's save writes over it.
+      this.#stop = true;
+      this.stopping = true;
+      return;
+    }
+    if (!this.build) return;
+    await recordAgentRun(this.file, 'stopped', this.io).catch(() => undefined);
+    await this.refresh();
+  }
+
+  /** Answer with the picked agent again after Stop (or once an API or custom agent has what it needs). */
+  resumeAgent = (): Promise<void> => this.#goAhead();
+
+  /** The creator said go: the agent answers this run from now on, starting with what waits. */
+  async #goAhead(): Promise<void> {
+    if (!this.build || !this.desktop || !this.agent || agentMissing(this.agent)) return;
+    await recordAgentRun(this.file, 'on', this.io).catch(() => undefined);
+    await this.refresh();
+    await this.#carryOn();
+  }
+
+  /** The agent answers what waits, unless the run was stopped or something else is running. */
+  async #carryOn(): Promise<void> {
+    if (this.build?.agentRun !== 'on' || !this.canAnswer || !this.io.askAgent) return;
+    await this.answerWithAgent();
   }
 
   // ---- copying a request out ----
@@ -745,6 +831,7 @@ export class BuildPage {
         ].join(' '),
       };
     });
+    if (done) await this.#carryOn();
     return done;
   };
 }

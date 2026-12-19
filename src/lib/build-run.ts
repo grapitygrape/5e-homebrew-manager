@@ -1251,14 +1251,18 @@ export async function recordFoundrySend(file: string, world: string, io: BuildIo
   await saveBuild(file, io, { ...build, sentToFoundry: { at: nowIso(), world } });
 }
 
-/** Note what answered the run's requests; written only when it changed, so each answer doesn't rewrite the state. */
-export async function recordAnsweredWith(file: string, used: AnsweredWith, io: BuildIo = apiBuildIo): Promise<boolean> {
+/** Note what answered one request, so each stage can say which agent and model answered it. */
+export async function recordAnsweredBy(file: string, call: string, used: AnsweredWith, io: BuildIo = apiBuildIo): Promise<void> {
   const build = (await io.state(file)).build;
-  if (!build) return false;
-  const was = build.answeredWith;
-  if (was && was.agent === used.agent && was.model === used.model && was.thinking === used.thinking) return false;
-  await saveBuild(file, io, { ...build, answeredWith: used });
-  return true;
+  if (!build) return;
+  await saveBuild(file, io, { ...build, answeredBy: { ...build.answeredBy, [call]: used } });
+}
+
+/** Note whether the creator's agent is answering the run's requests or was stopped; written only when it changes. */
+export async function recordAgentRun(file: string, run: 'on' | 'stopped', io: BuildIo = apiBuildIo): Promise<void> {
+  const build = (await io.state(file)).build;
+  if (!build || build.agentRun === run) return;
+  await saveBuild(file, io, { ...build, agentRun: run });
 }
 
 /** What a change did: the records it replaced and added (as `prop:name`), the merge's warnings, and the kept old file. */

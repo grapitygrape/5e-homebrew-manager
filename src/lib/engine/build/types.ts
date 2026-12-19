@@ -89,8 +89,15 @@ export interface BuildState {
   savedAt?: string;
   /** The last time the brew was sent to a Foundry world from the page, and which world. */
   sentToFoundry?: FoundrySend;
-  /** What answered the run's requests last: the agent, and its model and thinking level when it said. */
+  /** What answered each request, by call id: the agent, and its model and thinking level when it said. */
+  answeredBy?: Record<string, AnsweredWith>;
+  /** Runs before `answeredBy`: what answered their requests last. Read, never written. */
   answeredWith?: AnsweredWith;
+  /**
+   * The creator's agent is answering this run's requests ('on'), or was
+   * stopped ('stopped'). An opened page carries on by itself only when 'on'.
+   */
+  agentRun?: 'on' | 'stopped';
 }
 
 export interface FoundrySend {

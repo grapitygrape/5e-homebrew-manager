@@ -5,18 +5,21 @@
   open it in a chat app) and paste the reply back. The reply is merged into the
   brew, which is kept first, and the run goes back to the Foundry stage so the
   changed records' Foundry data is asked again. The steps are the page's
-  (lib/state/build-page.svelte.ts), so a change can't overlap another one.
+  (lib/state/build-page.svelte.ts), so a change can't overlap another one;
+  while one runs the card says what it is waiting for. Hover a record's name to
+  see what the run made of it before asking for a change.
 -->
 <script lang="ts">
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
   import SendMenu from '#lib/components/intake/SendMenu.svelte';
+  import RecordPeek from '#lib/components/preview/RecordPeek.svelte';
   import LastChange from './LastChange.svelte';
   import type { PickableRecord } from '#lib/engine/build/index.ts';
   import type { SendProvider } from '#lib/intake-send.ts';
   import { plural } from '#lib/util.ts';
-  import type { BuildPage } from '#lib/state/build-page.svelte.ts';
+  import { BUSY_TEXT, type BuildPage } from '#lib/state/build-page.svelte.ts';
 
   let { page }: { page: BuildPage } = $props();
 
@@ -39,6 +42,11 @@
 
 <section class="make-changes" id="build-make-changes" data-slot="make-changes" aria-labelledby="build-changes-title">
   <h3 id="build-changes-title">Make changes</h3>
+  {#if page.busy}
+    <p class="make-changes-muted" data-slot="changes-waiting">Waiting until this is done: {BUSY_TEXT[page.busy]}</p>
+  {:else if page.pickable.length}
+    <p class="make-changes-muted">Hover a name to see the record; Shift+click keeps it open.</p>
+  {/if}
 
   <!-- ── Records ─────────────────────────────────────────────────────── -->
   {#if !page.pickable.length}
@@ -51,7 +59,9 @@
           {#each group.records as r (keyOf(r))}
             <label class="make-changes-record">
               <input type="checkbox" data-action="pick-record" bind:checked={picked[keyOf(r)]} disabled={!!page.busy} />
-              {r.name}
+              {#if page.brew}
+                <RecordPeek type={r.prop} entity={(page.brew[r.prop] as unknown[])[r.index]} doc={page.brew} label={r.name} />
+              {:else}{r.name}{/if}
             </label>
           {/each}
         </fieldset>

@@ -83,6 +83,34 @@ export function pickableRecords(brew: Obj): { prop: string; records: PickableRec
   return out;
 }
 
+/** Book text is no record to preview. */
+const BOOK_PROPS = new Set(['book', 'bookData', 'adventure', 'adventureData']);
+
+/** The brew's record of this name (case aside), to preview; book text never. */
+export function recordNamed(brew: Obj, name: string): PickableRecord | null {
+  const key = name.trim().toLowerCase();
+  if (!key) return null;
+  for (const g of pickableRecords(brew)) {
+    if (BOOK_PROPS.has(g.prop)) continue;
+    const r = g.records.find((x) => x.name.toLowerCase() === key);
+    if (r) return r;
+  }
+  return null;
+}
+
+/**
+ * The record a note starts with ("Powerful Animated Object Spirit: no ability
+ * scores…"), and the rest of the note. Null when the note names no record of
+ * the brew ("51 spells not read: …").
+ */
+export function noteRecord(brew: Obj, note: string): { record: PickableRecord; name: string; rest: string } | null {
+  const at = note.indexOf(': ');
+  if (at < 1) return null;
+  const name = note.slice(0, at);
+  const record = recordNamed(brew, name);
+  return record ? { record, name, rest: note.slice(at + 2) } : null;
+}
+
 /** The picked records, by list, as the brew holds them now. */
 export function pickedRecords(brew: Obj, picked: Iterable<PickableRecord>): Record<string, Obj[]> {
   const out: Record<string, Obj[]> = {};

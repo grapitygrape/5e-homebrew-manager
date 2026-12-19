@@ -20,6 +20,8 @@
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import Steps from '#lib/ui/Steps.svelte';
+  import StepList from '#lib/ui/StepList.svelte';
+  import StepStatus, { STEP_LABELS } from '#lib/components/deploy/StepStatus.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
   import AnswerRoute from '#lib/components/intake/AnswerRoute.svelte';
@@ -27,13 +29,14 @@
   import SendToFoundry from '#lib/components/build/SendToFoundry.svelte';
   import MakeChanges from '#lib/components/build/MakeChanges.svelte';
   import LastChange from '#lib/components/build/LastChange.svelte';
+  import RecordPeek from '#lib/components/preview/RecordPeek.svelte';
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { CALL_SIZE_PRESETS } from '#lib/engine/intake/index.ts';
   import { passageLine, type Coverage } from '#lib/engine/convert/index.ts';
   import { formatLocalDate, plural } from '#lib/util.ts';
-  import { PAGE_STEPS, type BuildPage, type BuildBusy } from '#lib/state/build-page.svelte.ts';
-  import { listingState } from '#lib/engine/build/index.ts';
+  import { BUSY_TEXT, PAGE_STEPS, type BuildPage } from '#lib/state/build-page.svelte.ts';
+  import { listingState, noteRecord, recordNamed, type PickableRecord } from '#lib/engine/build/index.ts';
   import { AGENTS, MAX_AT_ONCE, agentLabel, agentMissing, type AgentId } from '#lib/agent-answer.ts';
 
   let {
@@ -46,17 +49,6 @@
     /** Only the desktop app can start the creator's agent. */
     desktop?: boolean;
   } = $props();
-
-  const busyText: Record<Exclude<BuildBusy, ''>, string> = {
-    load: 'Reading…',
-    start: 'Reading the text and writing the first requests…',
-    pdf: 'Reading the PDF…',
-    check: 'Checking replies…',
-    'save-again': 'Saving the Foundry version…',
-    change: 'Applying the change…',
-    'accept-loss': 'Accepting the loss…',
-    agent: 'Your agent is answering the requests…',
-  };
 
   let picker = $state<HTMLInputElement>();
   let pdfPicker = $state<HTMLInputElement>();
@@ -133,6 +125,13 @@
   );
 </script>
 
+<!-- A record's name, previewed on hover when the brew holds it; else the name as text. -->
+{#snippet peekOr(name: string, found: PickableRecord | null = page.brew ? recordNamed(page.brew, name) : null)}
+  {#if found && page.brew}
+    <RecordPeek type={found.prop} entity={(page.brew[found.prop] as unknown[])[found.index]} doc={page.brew} label={name} />
+  {:else}{name}{/if}
+{/snippet}
+
 {#snippet stepNumber(i: number)}
   <span
     class="build-step-number"
@@ -149,10 +148,11 @@
       Answered by
       <SelectInput
         value={page.agent?.id ?? ''}
-        disabled={!!page.busy}
+        data-action="agent-pick"
+        disabled={!!page.busy && page.busy !== 'agent'}
         onchange={(e) => page.chooseAgent((e.currentTarget as HTMLSelectElement).value as AgentId | '')}
       >
-        <option value="">Pick your agent…</option>
+        <option value="">None: I'll answer them myself</option>
         {#each AGENTS as a (a.id)}<option value={a.id}>{a.label}</option>{/each}
       </SelectInput>
     </label>
@@ -213,11 +213,12 @@
     {#if page.build}
       {#if page.busy === 'agent'}
         <Button data-action="stop-agent" disabled={page.stopping} onclick={() => page.stopAgent()}
-          >{page.stopping ? 'Stopping…' : 'Stop the agent'}</Button
+          >{page.stopping ? 'Stopping…' : 'Stop'}</Button
         >
-      {:else if page.agent}
-        <Button variant="primary" data-action="answer-with-agent" disabled={!page.canAnswer} onclick={page.answerWithAgent}
-          >Answer {page.waiting.length} {plural(page.waiting.length, 'request')} with {agentLabel(page.agent)}</Button
+      {:else if page.agent && page.canAnswer}
+        <!-- Only after Stop, or once an API or custom agent has what it needs: picking one is the go-ahead. -->
+        <Button variant="primary" data-action="resume-agent" onclick={page.resumeAgent}
+          >{page.build.agentRun === 'stopped' ? 'Resume' : 'Start answering'}</Button
         >
       {/if}
     {/if}
@@ -235,9 +236,11 @@
     {:else if page.agent && page.agentOptions && !page.agentOptions.length}
       {agentLabel(page.agent)} doesn't say which model it uses, so it answers with its own default.
     {:else}
-      Your coding agent answers on your own sign-in and plan, a few requests at a time, and the run carries on as each
-      answer is checked. It sees only the request: it gets no files and may not run anything.{#if page.build}
-        A change of model or thinking applies from the next request.{/if}
+      {#if page.build}Picking an agent sets it answering the requests, a few at a time; Stop finishes the ones under way.
+        A change of model or thinking applies from the next request.{:else}Once you press Start, your coding agent
+        answers the requests on your own sign-in and plan, a few at a time, and the run carries on as each answer is
+        checked.{/if}
+      It sees only the request: it gets no files and may not run anything. Pick "None" to answer them yourself.
     {/if}
   </p>
 {/snippet}
@@ -255,7 +258,7 @@
     <Banner tone={page.banner.tone} text={page.banner.text} ondismiss={() => (page.banner = null)} />
   {/if}
   <!-- Always drawn, so a screen reader hears the text when it is filled in. -->
-  <div class="build-progress" role="status">{page.busy ? busyText[page.busy] : ''}</div>
+  <div class="build-progress" role="status">{page.busy ? BUSY_TEXT[page.busy] : ''}</div>
   {#if page.loadError}
     <EmptyState variant="error">Couldn't read this run: {page.loadError}</EmptyState>
   {/if}
@@ -496,9 +499,7 @@
         <Badge variant="warning">{page.waiting.length} {plural(page.waiting.length, 'request')} waiting</Badge>
       {/if}
       {#if page.step === 3}
-        <span class="build-muted build-step-summary">
-          {page.requests.total} {plural(page.requests.total, 'request')} answered{page.answeredWith ? ` by ${page.answeredWith}` : ''}
-        </span>
+        <span class="build-muted build-step-summary">{page.requests.total} {plural(page.requests.total, 'request')} answered</span>
       {/if}
     </div>
 
@@ -565,26 +566,21 @@
         </div>
         <progress max="100" value={percentDone} aria-label="Requests answered"></progress>
       </div>
-      <ol class="build-strip" aria-label="Stages">
+      <StepList aria-label="Stages">
         {#each page.strip as s (s.key)}
-          <li
-            class="build-strip-step"
-            class:build-strip-done={s.state === 'done'}
-            class:build-strip-active={s.state === 'active'}
-            aria-current={s.state === 'active' ? 'step' : undefined}
-          >
-            <span class="build-strip-mark" aria-hidden="true"
-              >{#if s.state === 'done'}<i class="fa-sharp-duotone fa-regular fa-check"></i>{/if}</span
-            >{s.label}{#if s.progress}<span class="build-muted"> · {s.progress}</span>{/if}
+          <!-- Running only while something works on the stage; one waiting on you stays a plain circle. -->
+          {@const state = s.state === 'done' ? (s.warn ? 'warn' : 'done') : s.state === 'active' && page.busy ? 'running' : 'pending'}
+          <li class:build-stage-active={s.state === 'active'} aria-current={s.state === 'active' ? 'step' : undefined}>
+            <StepStatus {state} label={s.warn ? 'Done, some sections left out' : STEP_LABELS[state]} />
+            {s.label}{#if s.progress}{' · '}{s.progress}{/if}{#if s.answeredBy}{' · '}{s.answeredBy}{/if}
           </li>
         {/each}
-      </ol>
+      </StepList>
       <p class="build-note">
         You can leave this page. The run carries on while the app is open, and it's listed under Your builds and on the
         Dashboard.
       </p>
       {#if desktop}{@render agentPicker()}{/if}
-      {#if page.answeredWith}<p class="build-muted">So far answered by {page.answeredWith}.</p>{/if}
 
       <!-- The Make changes card is in step 4 once the run is done; until then the result stays with the run. -->
       {#if page.lastChange && page.stage !== 'done' && !landed}<LastChange change={page.lastChange} />{/if}
@@ -601,7 +597,32 @@
         </details>
       {/if}
 
-      <details class="build-by-hand" open={!desktop || !page.agent}>
+      {#if desktop && page.agent}
+        <!-- With an agent, only what it couldn't finish is shown: the rest is its to answer. -->
+        {#if page.needsYou.length}
+          <div class="build-by-hand">
+            <h3 class="build-subhead">
+              {page.needsYou.length} {plural(page.needsYou.length, 'request')} {agentLabel(page.agent)} couldn't finish
+            </h3>
+            <p class="build-muted">Each says why. Answer it yourself here, or press Resume to let the agent try again.</p>
+            <div class="build-waiting">
+              {#each page.needsYou as w (w.call.id)}
+                <WaitingCall
+                  call={w.call}
+                  names={w.names}
+                  noun={w.build ? 'section' : 'record'}
+                  error={page.pasteError[w.call.id]}
+                  disabled={!!page.busy}
+                  oncopy={() => page.copyPrompt(w.call.id)}
+                  onsend={(provider) => page.sendPrompt(w.call.id, provider)}
+                  onsave={(text) => page.savePaste(w.call.id, text)}
+                />
+              {/each}
+            </div>
+          </div>
+        {/if}
+      {:else}
+      <details class="build-by-hand" open>
         <summary>
           Answer by hand{page.waiting.length ? ` (${page.waiting.length} waiting)` : ''}
         </summary>
@@ -632,6 +653,7 @@
           </div>
         {/if}
       </details>
+      {/if}
     {/if}
   </section>
 
@@ -732,7 +754,10 @@
           <details class="build-look" open={page.leftOut <= 5}>
             <summary>Left out ({page.leftOut}): not in the file, or in it without its Foundry details</summary>
             {#if page.failed.length}
-              <p class="build-muted">These didn't make it into the file. Everything else was kept.</p>
+              <p class="build-muted">
+                These didn't make it into the file. Everything else was kept. Hover a name to see the record; Shift+click
+                keeps it open.
+              </p>
               <ul>
                 {#each page.failed as f, i (i)}
                   {@const heading = page.headings[f.section] ?? f.section}
@@ -746,7 +771,7 @@
                 Prepare for Foundry can ask again.
               </p>
               <ul>
-                {#each page.foundryFailed as f (f.id)}<li><strong>{f.name}</strong>: {f.reason}</li>{/each}
+                {#each page.foundryFailed as f (f.id)}<li><strong>{@render peekOr(f.name)}</strong>: {f.reason}</li>{/each}
               </ul>
             {/if}
           </details>
@@ -778,9 +803,15 @@
         {#if page.converterNotes.length}
           <details class="build-look">
             <summary>The converter's notes ({page.converterNotes.length})</summary>
-            <p class="build-muted">What the converter couldn't read for sure when the run started. Check these in the file.</p>
+            <p class="build-muted">
+              What the converter couldn't read for sure when the run started. Check these in the file: hover a name to see
+              the record, Shift+click to keep it open.
+            </p>
             <ul>
-              {#each page.converterNotes as n, i (i)}<li>{n}</li>{/each}
+              {#each page.converterNotes as n, i (i)}
+                {@const named = page.brew ? noteRecord(page.brew, n) : null}
+                <li>{#if named}{@render peekOr(named.name, named.record)}: {named.rest}{:else}{n}{/if}</li>
+              {/each}
             </ul>
           </details>
         {/if}
@@ -799,6 +830,13 @@
           <p class="build-muted">Nothing stood out.</p>
         {/if}
       </div>
+
+      {#if page.answeredSummary.length}
+        <h3 class="build-subhead">Who answered</h3>
+        <ul class="build-answered">
+          {#each page.answeredSummary as a (a.label)}<li>{a.label}: {a.by}</li>{/each}
+        </ul>
+      {/if}
 
       {#if page.lastChange && page.stage !== 'done'}<LastChange change={page.lastChange} />{/if}
       {#if page.stage === 'done'}<MakeChanges {page} />{/if}
@@ -1049,45 +1087,10 @@
     gap: var(--space-2);
   }
 
-  .build-strip {
-    display: grid;
-    gap: var(--space-1);
-    padding: 0;
-    list-style: none;
-  }
-
-  .build-strip-step {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    color: var(--text-faint);
-    font-size: var(--text-sm);
-  }
-
-  .build-strip-mark {
-    display: grid;
-    flex: none;
-    place-items: center;
-    inline-size: 1.25rem;
-    block-size: 1.25rem;
-    border-radius: 50%;
-    box-shadow: inset 0 0 0 1px var(--border-strong);
-    color: var(--ok);
-    font-size: var(--text-xs);
-  }
-
-  .build-strip-done {
-    color: var(--text-main);
-  }
-
-  .build-strip-active {
+  /* The stage in hand, in the shared StepList. */
+  .build-stage-active {
     color: var(--text-main);
     font-weight: var(--font-weight-medium);
-
-    & .build-strip-mark {
-      background: var(--gold);
-      box-shadow: none;
-    }
   }
 
   .build-note {
@@ -1156,6 +1159,12 @@
     color: var(--text-muted);
     font-size: var(--text-sm);
     font-weight: var(--font-weight-medium);
+  }
+
+  .build-answered {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
   }
 
   .build-where {

@@ -115,6 +115,8 @@ beforeEach(() => {
   run.startBuild.mockClear();
   run.checkBuild.mockClear();
   run.applyChange.mockClear();
+  api.getIntakeCallPrompt.mockClear();
+  api.savePastedIntakeReply.mockClear();
 });
 
 const sent = (id: string, kind: BuildCallState['kind'], sections: string[]): BuildCallState => ({
@@ -430,8 +432,39 @@ describe('make changes', () => {
       ['monster', ['Mire Hulk']],
     ]);
     expect(actionTags(body, 'pick-record')).toHaveLength(3);
+    // Each name previews its record, so the creator can see what the run made before asking for a change.
+    expect(actionTags(body, 'peek-record')).toHaveLength(3);
     expect(hasAction(body, 'apply-change')).toBe(true);
     for (const action of ['copy-prompt', 'copy', 'send-claude']) expect(isDisabled(actionTag(body, action))).toBe(true);
+  });
+
+  it('says what it is waiting for while another step runs', async () => {
+    const page = done();
+    await page.open(SOURCE.file);
+    expect(html(page)).not.toContain('data-slot="changes-waiting"');
+    page.busy = 'agent';
+    expect(html(page)).toMatch(/data-slot="changes-waiting"[^>]*>Waiting until this is done: Your agent is answering/);
+  });
+
+  it("previews a record the converter's notes name; notes about book text stay plain", async () => {
+    const page = new BuildPage(
+      fakeIo({
+        stage: 'done',
+        build: {
+          landedAt: 't',
+          appliedAt: 't',
+          savedAt: 't',
+          converterNotes: ['MIRE HULK: no ability scores were read', '51 spells not read: no level line'],
+        },
+        brew: { _meta: { sources: [] }, monster: [{ name: 'Mire Hulk' }] },
+      }),
+    );
+    await page.open(SOURCE.file);
+    const notes = html(page).split("The converter's notes")[1].split('</details>')[0];
+    expect(actionTags(notes, 'peek-record')).toHaveLength(1);
+    expect(notes).toMatch(/>MIRE HULK<\/button>/);
+    expect(notes).toContain(': no ability scores were read');
+    expect(notes).toContain('<li>51 spells not read: no level line</li>');
   });
 
   it('a change while another step runs is refused', async () => {
@@ -687,20 +720,122 @@ describe('finding a run again', () => {
   });
 });
 
+/** The page's own agent calls: a prompt for each request, every answer kept, each check fine. */
+function agentApi(): void {
+  api.getIntakeCallPrompt.mockImplementation(async (_file: string, call: string) => `Sort these (${call}).`);
+  api.savePastedIntakeReply.mockResolvedValue(undefined);
+  run.checkBuild.mockResolvedValue({ checked: 1, failed: 0, stage: 'sort', did: [] });
+}
+const answer = { text: '```json\n{"sections": {}}\n```', stopReason: 'end_turn' };
+
 describe('answering with the agent', () => {
-  it('is offered on the desktop once an agent is picked, and picking one saves it', async () => {
-    const setAgent = vi.fn(async () => undefined);
-    const io = { ...fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }), setAgent, askAgent: vi.fn() };
+  it('starts answering when the run starts with an agent picked', async () => {
+    agentApi();
+    const askAgent = vi.fn(async () => answer);
+    const io = { ...fakeIo({ calls: [sent('sort-1', 'build-sort', SECTIONS)] }), agent: async () => ({ id: 'claude-acp' as const }), askAgent };
+    run.startBuild.mockImplementationOnce(async (_input: unknown, given: BuildIo) => {
+      const build = { stage: 'sort', source: SOURCE, inputHash: 'h', types: {}, failed: [], calls: { 'sort-1': sent('sort-1', 'build-sort', SECTIONS) } };
+      await given.savePlan(SOURCE.file, [], { ...emptyIntakeState(), build } as IntakeState);
+      return { file: SOURCE.file, stage: 'sort' };
+    });
     const page = new BuildPage(io as BuildIo);
+    page.desktop = true;
+    await page.load();
+    page.input = MARKDOWN;
+    page.guess();
+    page.confirmDetails();
+    await page.start();
+    expect(askAgent).toHaveBeenCalledTimes(1);
+    expect((await io.state(SOURCE.file)).build?.agentRun).toBe('on');
+  });
+
+  it('picking an agent during a run sets it answering; None and Stop leave the run waiting for Resume', async () => {
+    agentApi();
+    const setAgent = vi.fn(async () => undefined);
+    const askAgent = vi.fn(async () => answer);
+    const io = { ...fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }), setAgent, askAgent };
+    const page = new BuildPage(io as BuildIo);
+    page.desktop = true;
     await page.open(SOURCE.file);
-    expect(hasAction(html(page, true), 'answer-with-agent')).toBe(false);
+    // No button to confirm the pick: picking is the go-ahead.
+    expect(hasAction(html(page, true), 'resume-agent')).toBe(false);
     await page.chooseAgent('gemini');
     expect(setAgent).toHaveBeenCalledWith({ id: 'gemini' });
-    const body = html(page, true);
-    expect(isDisabled(actionTag(body, 'answer-with-agent'))).toBe(false);
-    expect(body).toMatch(/Answer 1 request\s+with Gemini CLI/);
+    expect(askAgent).toHaveBeenCalledTimes(1);
+
+    await page.chooseAgent('');
+    expect((await io.state(SOURCE.file)).build?.agentRun).toBe('stopped');
     // The web app can't start a program.
-    expect(hasAction(html(page), 'answer-with-agent')).toBe(false);
+    expect(hasAction(html(page), 'agent-pick')).toBe(false);
+  });
+
+  it('Stop while the agent answers lets the answer under way finish, and the run then waits for Resume', async () => {
+    agentApi();
+    let page!: BuildPage;
+    const askAgent = vi.fn(async () => {
+      await page.stopAgent();
+      return answer;
+    });
+    const io = {
+      ...fakeIo({ stage: 'sort', calls: ['sort-1', 'sort-2', 'sort-3', 'sort-4'].map((id) => sent(id, 'build-sort', SECTIONS)) }),
+      agent: async () => ({ id: 'claude-acp' as const }),
+      askAgent,
+    };
+    page = new BuildPage(io as BuildIo);
+    page.desktop = true;
+    await page.open(SOURCE.file);
+    await page.resumeAgent();
+    // The three asked at once finish; no fourth starts.
+    expect(askAgent).toHaveBeenCalledTimes(3);
+    expect(api.savePastedIntakeReply).toHaveBeenCalledTimes(3);
+    expect((await io.state(SOURCE.file)).build?.agentRun).toBe('stopped');
+    expect(page.banner?.text).toMatch(/Stopped\.$/);
+  });
+
+  it('a reopened run carries on when its agent was answering, and waits for Resume when it was stopped', async () => {
+    agentApi();
+    const askAgent = vi.fn(async () => answer);
+    const withRun = (agentRun: 'on' | 'stopped') => ({
+      ...fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)], build: { agentRun } }),
+      agent: async () => ({ id: 'claude-acp' as const }),
+      askAgent,
+    });
+    const going = new BuildPage(withRun('on') as BuildIo);
+    going.desktop = true;
+    await going.open(SOURCE.file);
+    expect(askAgent).toHaveBeenCalledTimes(1);
+
+    askAgent.mockClear();
+    const stopped = new BuildPage(withRun('stopped') as BuildIo);
+    stopped.desktop = true;
+    await stopped.open(SOURCE.file);
+    expect(askAgent).not.toHaveBeenCalled();
+    const body = html(stopped, true);
+    expect(body).toMatch(/data-action="resume-agent"[^>]*>\s*Resume/);
+    await stopped.resumeAgent();
+    expect(askAgent).toHaveBeenCalledTimes(1);
+    expect((await stopped.io.state(SOURCE.file)).build?.agentRun).toBe('on');
+  });
+
+  it('with an agent, shows only the requests it couldn\'t finish, not the by-hand list', async () => {
+    agentApi();
+    const askAgent = vi.fn(async (prompt: string) => (prompt.includes('(sort-1)') ? { text: '', stopReason: 'refusal' } : answer));
+    const io = {
+      ...fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS), sent('sort-2', 'build-sort', SECTIONS)] }),
+      agent: async () => ({ id: 'claude-acp' as const }),
+      askAgent,
+    };
+    const page = new BuildPage(io as BuildIo);
+    page.desktop = true;
+    await page.open(SOURCE.file);
+    expect(html(page, true)).not.toContain('Answer by hand');
+    await page.answerWithAgent();
+    const body = html(page, true);
+    expect(body).toMatch(/1 request\s+Claude couldn't finish/);
+    expect(body).not.toContain('Answer by hand');
+    // Without an agent the creator answers them all.
+    await page.chooseAgent('');
+    expect(html(page, true)).toContain('Answer by hand');
   });
 
   it('keeps and checks each finished answer; an unfinished one says why on its request', async () => {
@@ -718,6 +853,7 @@ describe('answering with the agent', () => {
       askAgent,
     };
     const page = new BuildPage(io as BuildIo);
+    page.desktop = true;
     await page.open(SOURCE.file);
     await page.answerWithAgent();
     expect(askAgent).toHaveBeenCalledTimes(2);
@@ -749,13 +885,16 @@ describe('answering with the agent', () => {
       askAgent,
     };
     const page = new BuildPage(io as BuildIo);
+    page.desktop = true;
     await page.open(SOURCE.file);
     expect(page.canAnswer).toBe(false);
     expect(html(page, true)).toContain('model to ask');
     await page.setAgentField('model', ' local-model ');
     expect(io.setAgent).toHaveBeenLastCalledWith({ id: 'api', baseUrl: 'http://localhost:1234/v1', model: 'local-model' });
     expect(page.canAnswer).toBe(true);
-    await page.answerWithAgent();
+    // Filling in the API is no go-ahead by itself: it says so with a button.
+    expect(html(page, true)).toMatch(/data-action="resume-agent"[^>]*>\s*Start answering/);
+    await page.resumeAgent();
     expect(askAgent).toHaveBeenCalledTimes(3);
     expect(most).toBe(1);
     expect(page.banner?.text).toMatch(/^local-model answered 3 requests\./);
@@ -879,21 +1018,26 @@ describe("the agent's model and thinking level", () => {
     expect(html(page, true)).toContain("doesn't say which model it uses");
   });
 
-  it('keeps what answered with the run', async () => {
-    api.getIntakeCallPrompt.mockImplementation(async (_file: string, call: string) => `Sort these (${call}).`);
-    api.savePastedIntakeReply.mockResolvedValue(undefined);
-    run.checkBuild.mockResolvedValue({ checked: 1, failed: 0, stage: 'sort', did: [] });
+  it('keeps what answered each request, and each stage says so', async () => {
+    agentApi();
+    const used = [{ model: 'Sonnet', thinking: 'High' }, { model: 'Opus', thinking: 'Medium' }];
+    const askAgent = vi.fn(async (prompt: string) => ({ ...answer, used: used[prompt.includes('(sort-1)') ? 0 : 1] }));
     const io = {
-      ...fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }),
+      ...fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS), sent('convert-1', 'build-convert', SECTIONS)] }),
       agent: async () => ({ id: 'claude-acp' as const }),
-      askAgent: vi.fn(async () => ({ text: '```json\n{"sections": {}}\n```', stopReason: 'end_turn', used: { model: 'Opus', thinking: 'High' } })),
+      askAgent,
     };
     const page = new BuildPage(io as BuildIo);
+    page.desktop = true;
     await page.open(SOURCE.file);
     await page.answerWithAgent();
-    expect((await io.state(SOURCE.file)).build?.answeredWith).toEqual({ agent: 'Claude', model: 'Opus', thinking: 'High' });
-    await page.refresh();
-    expect(page.answeredWith).toBe('Claude · Opus · Thinking: High');
-    expect(html(page, true)).toContain('So far answered by Claude · Opus · Thinking: High');
+    expect((await io.state(SOURCE.file)).build?.answeredBy).toEqual({
+      'sort-1': { agent: 'Claude', model: 'Sonnet', thinking: 'High' },
+      'convert-1': { agent: 'Claude', model: 'Opus', thinking: 'Medium' },
+    });
+    const stage = (key: string) => page.strip.find((s) => s.key === key)?.answeredBy;
+    expect(stage('sort')).toBe('Claude · Sonnet · Thinking: High');
+    expect(stage('convert')).toBe('Claude · Opus · Thinking: Medium');
+    expect(html(page, true)).not.toContain('So far answered by');
   });
 });
