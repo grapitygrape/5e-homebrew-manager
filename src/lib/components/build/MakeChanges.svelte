@@ -118,7 +118,7 @@
                   aria-label="What to change in {r.name}"
                   placeholder="What to change in this one"
                   data-action="record-change-note"
-                  bind:value={rowNote[keyOf(r)]}
+                  bind:value={() => rowNote[keyOf(r)] ?? '', (v) => (rowNote[keyOf(r)] = v)}
                   {@attach focusOnOpen}
                 />
               {/if}
