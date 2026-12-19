@@ -116,7 +116,7 @@
                   compact
                   rows={2}
                   aria-label="What to change in {r.name}"
-                  placeholder="What to change in this one"
+                  placeholder="Add changes…"
                   data-action="record-change-note"
                   bind:value={() => rowNote[keyOf(r)] ?? '', (v) => (rowNote[keyOf(r)] = v)}
                   {@attach focusOnOpen}
@@ -271,15 +271,19 @@
   }
 
   /* ── Make Changes - Record Row ─────────────────────────────────────────── */
-  /* The name, then its notes beside it; a picked row's box goes under its notes. */
+  /* The name, then its notes beside it; a picked row's box goes under both, the row's full width. */
   .make-changes-row-record {
     display: grid;
     grid-template-columns: minmax(10rem, 18rem) 1fr;
     gap: var(--space-1) var(--space-3);
     align-items: start;
 
-    & :is(.make-changes-notes, :global(.make-changes-row-note)) {
+    & .make-changes-notes {
       grid-column: 2;
+    }
+
+    & :global(.make-changes-row-note) {
+      grid-column: 1 / -1;
     }
   }
 
