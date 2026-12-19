@@ -12,7 +12,12 @@
  * The importer metadata (savingThrow, damageInflict, areaTags, …) is read
  * from the text, since Foundry importers build activities from it.
  */
-import { isHeading, isQuoteOrAttribution, stripMd } from './lines.ts';
+import {
+  headingName,
+  isHeading,
+  isQuoteOrAttribution,
+  stripMd,
+} from './lines.ts';
 import { mdTable, tableEntry } from './table.ts';
 import type { Edition } from './refs.ts';
 import type { Tagger } from './tagger.ts';
@@ -29,17 +34,23 @@ export const SCHOOLS: Record<string, string> = {
   psionic: 'P',
 };
 const SCHOOL = Object.keys(SCHOOLS).join('|');
+// Some 2014-style books print the classes after it: "*2nd-level transmutation (Bard, Druid)*".
 const LEVEL_RE = new RegExp(
-  `^\\*(\\d)(?:st|nd|rd|th)[- ]level ((?:[a-z]+ )*?)(${SCHOOL})( \\(ritual\\))?\\*\\s*$|^\\*(${SCHOOL}) cantrip\\*\\s*$`,
+  `^\\*(\\d)(?:st|nd|rd|th)[- ]level ((?:[a-z]+ )*?)(${SCHOOL})( \\(ritual\\))?(?:\\s*\\(([^)]*)\\))?\\*\\s*$|^\\*(${SCHOOL}) cantrip(?:\\s*\\(([^)]*)\\))?\\*\\s*$`,
   'i',
 );
+const classList = (s = ''): string[] =>
+  s
+    .split(/,| and /)
+    .map((c) => c.trim().toLowerCase())
+    .filter(Boolean);
 /** The 2024 level line: "*Level 3 Abjuration (Bard, Cleric)*", "*Evocation Cantrip (Wizard)*". */
 const LEVEL_2024_RE = new RegExp(
   `^\\*(?:Level (\\d) (${SCHOOL})|(${SCHOOL}) Cantrip)\\s*(?:\\(([^)]*)\\))?\\*\\s*$`,
   'i',
 );
 
-/** A spell's level line: its level, subschool, school, ritual tag and (2024) classes. */
+/** A spell's level line: its level, subschool, school, ritual tag and the classes when it lists them. */
 function readLevelLine(s: string): {
   level: number;
   sub: string;
@@ -55,19 +66,21 @@ function readLevelLine(s: string): {
           sub: m[2].trim(),
           school: m[3].toLowerCase(),
           ritual: m[4],
-          classes: [],
+          classes: classList(m[5]),
         }
-      : { level: 0, sub: '', school: m[5].toLowerCase(), classes: [] };
+      : {
+          level: 0,
+          sub: '',
+          school: m[6].toLowerCase(),
+          classes: classList(m[7]),
+        };
   const n = LEVEL_2024_RE.exec(s);
   if (!n) return null;
   return {
     level: n[1] ? Number(n[1]) : 0,
     sub: '',
     school: (n[2] ?? n[3]).toLowerCase(),
-    classes: (n[4] ?? '')
-      .split(/,| and /)
-      .map((c) => c.trim().toLowerCase())
-      .filter(Boolean),
+    classes: classList(n[4]),
   };
 }
 export const SPELL_CLASSES = [
@@ -368,20 +381,42 @@ export function parseSpells(
   const heads: number[] = [];
   for (let i = a; i < b; i++)
     if (isHeading(L[i]) && !ownLine(L[i])) heads.push(i);
+  const levelLineAfter = (
+    i: number,
+  ): [number, ReturnType<typeof readLevelLine>] | null => {
+    for (let k = i + 1; k < Math.min(i + 4, b); k++)
+      if (L[k].trim()) return [k, readLevelLine(unhead(L[k]))];
+    return null;
+  };
+  // The section's own heading ("# Spell Descriptions") right above a spell whose heading marker lost is no
+  // spell's name: that spell is left to the "not read" count. Only when it is shallower than the level most
+  // spells are named at, as a section found by its spells (no config) can start at the first spell itself.
+  const depth = (i: number) => L[i].trim().match(/^#+/)![0].length;
+  const counts = new Map<number, number>();
+  for (const i of heads)
+    if (levelLineAfter(i)?.[1])
+      counts.set(depth(i), (counts.get(depth(i)) ?? 0) + 1);
+  const named = [...counts].sort((x, y) => y[1] - x[1])[0]?.[0] ?? 0;
 
   heads.forEach((i, hi) => {
-    let j: number | null = null;
-    for (let k = i + 1; k < Math.min(i + 4, b); k++) {
-      if (L[k].trim()) {
-        j = k;
+    if (i === a && depth(i) < named) return;
+    const found = levelLineAfter(i);
+    const j = found ? found[0] : null;
+    const m = found ? found[1] : null;
+    if (!m || j == null) return;
+    const name = headingName(stripMd(L[i]));
+    const { level, sub, school, ritual } = m;
+    // A second level line before the next heading is the next spell, its heading lost: it isn't this spell's text.
+    const next = hi + 1 < heads.length ? heads[hi + 1] : b;
+    let end = next;
+    for (let k = j + 1; k < next; k++)
+      if (readLevelLine(unhead(L[k]))) {
+        end = k;
+        warn.push(
+          `${name}: the spell after it has no heading, so it is left as book text`,
+        );
         break;
       }
-    }
-    const m = j ? readLevelLine(unhead(L[j])) : null;
-    if (!m || j == null) return;
-    const name = stripMd(L[i]).trim();
-    const { level, sub, school, ritual } = m;
-    const end = hi + 1 < heads.length ? heads[hi + 1] : b;
 
     // Values broken across lines (an unbalanced parenthesis) are joined.
     const raw = L.slice(j + 1, end).map((s) =>

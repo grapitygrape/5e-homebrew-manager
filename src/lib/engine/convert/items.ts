@@ -11,7 +11,12 @@
  * recharge, resistances, and the spells the item casts by how often.
  */
 import { entriesFrom } from './book.ts';
-import { isHeading, isQuoteOrAttribution, stripMd } from './lines.ts';
+import {
+  headingName,
+  isHeading,
+  isQuoteOrAttribution,
+  stripMd,
+} from './lines.ts';
 import { StatblockReader } from './statblock.ts';
 import type { Tagger } from './tagger.ts';
 
@@ -227,8 +232,13 @@ export function parseItems(
   const items: ItemJson[] = [];
   const magicvariants: MagicVariantJson[] = [];
   const spans = new Map<number, [number, string]>();
+  // marker can set the type line as a heading ("##### *Wondrous Item, Rare*"): it is still the type line
+  const unhead = (s: string): string => s.trim().replace(/^#+\s*/, '');
+  const typeLine = (s: string) =>
+    TYPE_LINE.exec(unhead(s)) ?? TYPE_LINE_ALT.exec(unhead(s));
   const heads: number[] = [];
-  for (let i = a; i < b; i++) if (isHeading(L[i])) heads.push(i);
+  for (let i = a; i < b; i++)
+    if (isHeading(L[i]) && !typeLine(L[i])) heads.push(i);
   const captions = new Set(
     heads.map((h) => stripMd(L[h]).trim().toLowerCase()),
   );
@@ -240,11 +250,10 @@ export function parseItems(
         j = k;
         break;
       }
-    const tl = j ? L[j].trim() : '';
-    const m = TYPE_LINE.exec(tl) ?? TYPE_LINE_ALT.exec(tl);
+    const m = j ? typeLine(L[j]) : null;
     if (!m || j == null) return;
     const g = m.groups!;
-    const nm = stripMd(L[i]).trim();
+    const nm = headingName(stripMd(L[i]));
     const end = hi + 1 < heads.length ? heads[hi + 1] : b;
     // image captions repeating another item's name are left out, as are sidebar quotes
     const lines: string[] = [];

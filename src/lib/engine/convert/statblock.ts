@@ -23,7 +23,7 @@ import {
   strip,
   title,
 } from './py.ts';
-import { stripMd } from './lines.ts';
+import { headingName, stripMd } from './lines.ts';
 import { closeMatches } from './similar.ts';
 import { spellKey } from './refs.ts';
 import { diceText, spellLink, Tagger } from './tagger.ts';
@@ -895,7 +895,14 @@ export class StatblockReader {
             /^(tiny|small|medium|large|huge|gargantuan)\b/i.test(st))
         )
           continue;
-        if (s.startsWith('#') || /^\*\*[^*]+\*\*.*$/.test(s)) nameIdx = j;
+        // a section heading ("#### Reactions") sits between a name and its block when marker loses the columns
+        if (s.startsWith('#') && SECTION_NAMES[strip(st.toLowerCase(), ' :')])
+          continue;
+        // a field of the block above ("**Speed** 30 ft."): two blocks side by side, and this one's name is lost
+        const bold = /^\*\*([^*]+?)\**:?\*\*/.exec(s);
+        if (bold && LABELS.includes(strip(bold[1], ' .:'))) break;
+        if (s.startsWith('#') || bold || /^\*\*[^*]+\*\*.*$/.test(s))
+          nameIdx = j;
         break;
       }
       if (nameIdx == null && newStyle) {
@@ -1037,8 +1044,16 @@ export class StatblockReader {
       /\s*\*\s*(?:swarm of )?(?:tiny|small|medium|large|huge|gargantuan)\b[^*]*,[^*]*\*\s*$/i,
       '',
     );
-    n = stripMd(n);
-    return n.replace(/\s*\\?\*$/, '').trim();
+    n = stripMd(n)
+      .replace(/\s*\\?\*$/, '')
+      .trim();
+    // marker can join the block's first section heading to the name: "Giant Venus Fly Rat Actions"
+    n =
+      n.replace(
+        /\s+(?:bonus |legendary |mythic )?(?:actions|reactions|traits)$/i,
+        '',
+      ) || n;
+    return headingName(n);
   }
 
   parseSpellList(txtIn: string): [string, string[]] {

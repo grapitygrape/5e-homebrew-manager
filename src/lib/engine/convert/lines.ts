@@ -27,6 +27,32 @@ export const norm = (s: string): string =>
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
 
+const SMALL_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'with']);
+
+/**
+ * A record's name from its heading's plain text. A book that sets names in
+ * capitals ("1 ANGLERFISH HELM", the number its picture's badge) gets them
+ * without the number and in title case. A word with no vowel ("CRT", "TV")
+ * reads as an abbreviation and keeps its capitals. Any other name is kept as
+ * printed.
+ */
+export function headingName(text: string): string {
+  const t = text.trim();
+  const letters = t.replace(/[^A-Za-z]/g, '');
+  if (letters.length < 2 || t !== t.toUpperCase()) return t;
+  return t
+    .replace(/^\d{1,3}\.?\s+(?=[A-Z])/, '')
+    .split(/(\s+)/)
+    .map((w, i) => {
+      if (!/[A-Z]/.test(w) || !/[AEIOUY]/.test(w)) return w;
+      const lower = w.toLowerCase();
+      if (i > 0 && SMALL_WORDS.has(lower)) return lower;
+      // "CLOUD-TOUCHED": each part capitalized; "COIN'S": only the first letter
+      return lower.replace(/(^|[-/(])([a-z])/g, (_, p: string, c: string) => p + c.toUpperCase());
+    })
+    .join('');
+}
+
 /** The first heading from `start` whose text is `text` (or contains it). Throws when there is none. */
 export function findHeading(
   lines: string[],

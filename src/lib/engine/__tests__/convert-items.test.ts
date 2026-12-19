@@ -390,3 +390,43 @@ describe('book blocks', () => {
     ]);
   });
 });
+
+describe('magic items as marker sets a capitals book', () => {
+  it('drops the picture number, uses title case, and reads a type line set as a heading', () => {
+    const md = [
+      '# MAGIC ITEMS',
+      '',
+      '##### **1 ANGLERFISH HELM**',
+      '',
+      '*Wondrous Item, Uncommon (Requires Attunement)*',
+      '',
+      'A helmet with a light.',
+      '',
+      '##### **11 CRT TV & CHICKEN TIMER**',
+      '',
+      '*Wondrous Item, Rare*',
+      '',
+      'A television.',
+      '',
+      '##### **12 CUBE OF CUBES**',
+      '',
+      '##### *Wondrous Item, Rare*',
+      '',
+      'A puzzle of shifting tiles.',
+      '',
+      '# SPELLS',
+    ].join('\n');
+    const r = convertBook({
+      markdown: md,
+      refs: REFS,
+      source: 'TestBook',
+      sections: { items: { start: 'MAGIC ITEMS', end: 'SPELLS' } },
+    });
+    expect(r.item.map((i) => i.name)).toEqual([
+      'Anglerfish Helm',
+      'CRT TV & Chicken Timer',
+      'Cube of Cubes',
+    ]);
+    expect(r.item[2]).toMatchObject({ rarity: 'rare', wondrous: true });
+  });
+});

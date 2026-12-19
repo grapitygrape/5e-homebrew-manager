@@ -188,6 +188,65 @@ describe('convertBook: spells', () => {
   });
 });
 
+describe('convertBook: spells as marker sets a capitals book', () => {
+  // Names in capitals, the classes printed after a 2014 level line, and one spell whose heading marker lost.
+  const md = [
+    '# SPELL DESCRIPTIONS',
+    '',
+    '*2nd-level transmutation (Bard, Druid)*',
+    '',
+    '**Casting Time:** 1 action',
+    '',
+    'A spell whose heading is lost.',
+    '',
+    '##### **BUBBLE LIFT**',
+    '',
+    '*1st-level conjuration (Druid, Wizard)*',
+    '',
+    '**Casting Time:** 1 action',
+    '',
+    'You blow a bubble.',
+    '',
+    '*3rd-level conjuration (Sorcerer)*',
+    '',
+    '**Casting Time:** 1 action',
+    '',
+    'Butterflies fill a sphere.',
+    '',
+    "##### **MONKEY'S GRASP**",
+    '',
+    '*Conjuration cantrip (Wizard)*',
+    '',
+    '**Casting Time:** 1 action',
+    '',
+    'A tail grabs things.',
+    '',
+    '# Appendix',
+  ].join('\n');
+  const r = convertBook({
+    markdown: md,
+    refs: REFS,
+    source: 'TestBook',
+    sections: { spells: { start: 'SPELL DESCRIPTIONS', end: 'Appendix' } },
+  });
+
+  it('reads each named spell, its name in title case and the classes after its level line', () => {
+    expect(r.spell.map((s) => s.name)).toEqual([
+      'Bubble Lift',
+      "Monkey's Grasp",
+    ]);
+    expect(r.spell[0]).toMatchObject({ level: 1, school: 'C' });
+    expect(r.spell[1]).toMatchObject({ level: 0, school: 'C' });
+  });
+
+  it('names no spell after the chapter, and keeps a spell whose heading is lost out of the one above', () => {
+    expect(JSON.stringify(r.spell[0].entries)).not.toContain('Butterflies');
+    expect(r.warnings).toContain(
+      'Bubble Lift: the spell after it has no heading, so it is left as book text',
+    );
+  });
+});
+
 describe('spell fields', () => {
   it('ranges, components and durations', () => {
     const w: string[] = [];
@@ -743,6 +802,87 @@ describe('convertBook: creatures', () => {
     expect(actions.map((a) => a.name)).toEqual(['Multiattack', 'Pseudopod']);
     expect(actions[1].entries[0]).toMatch(
       /^\{@atk mw\} \{@hitYourSpellAttack\} to hit, reach 5 ft\., one target\. \{@h\}/,
+    );
+  });
+
+  it('names a stat block past the section headings marker put above it, and without the section joined to its name', () => {
+    const block = (size: string) => [
+      `*${size} beast, unaligned*`,
+      '',
+      '**Armor Class** 12',
+      '',
+      '**Hit Points** 9 (2d8)',
+      '',
+      '**Speed** 30 ft., climbing 30 ft.',
+      '',
+      '| STR | DEX | CON | INT | WIS | CHA |',
+      '|---|---|---|---|---|---|',
+      '| 10 (+0) | 10 (+0) | 10 (+0) | 3 (-4) | 10 (+0) | 5 (-3) |',
+      '',
+      '**Challenge** 1/4 (50 XP)',
+      '',
+    ];
+    const md = [
+      '# Bestiary',
+      '',
+      '### Bestial Spirit',
+      '',
+      '#### Actions',
+      '',
+      '#### Reactions',
+      '',
+      ...block('Medium'),
+      '### GIANT VENUS FLY RAT Actions',
+      '',
+      ...block('Large'),
+    ].join('\n');
+    const r = convertBook({
+      markdown: md,
+      refs: REFS,
+      source: 'TestBook',
+      sections: {},
+    });
+    expect(r.monster.map((m) => m.name)).toEqual([
+      'Bestial Spirit',
+      'Giant Venus Fly Rat',
+    ]);
+  });
+
+  it('names no creature after a field of the block beside it', () => {
+    // Two blocks side by side: the second one's name is lost, and the line above its Armor Class is the first's Speed.
+    const md = [
+      '# Bestiary',
+      '',
+      '### Beast Spirit',
+      '',
+      '*Tiny beast, unaligned*',
+      '',
+      '**Armor Class** 12',
+      '',
+      '**Hit Points** 18 (4d4 + 8)',
+      '',
+      '**Speed** 30 ft., climbing 30 ft.',
+      '',
+      '**Armor Class** 15',
+      '',
+      '**Hit Points** 49 (11d4 + 22)',
+      '',
+      '**Speed** 30 ft., climbing 30 ft.',
+      '',
+      '| STR | DEX | CON | INT | WIS | CHA |',
+      '|---|---|---|---|---|---|',
+      '| 12 (+1) | 12 (+1) | 14 (+2) | 8 (-1) | 10 (+0) | 4 (-3) |',
+      '',
+      '**Challenge** 1/2 (100 XP)',
+    ].join('\n');
+    const r = convertBook({
+      markdown: md,
+      refs: REFS,
+      source: 'TestBook',
+      sections: {},
+    });
+    expect(r.monster.map((m) => m.name)).not.toContain(
+      'Speed 30 ft., climbing 30 ft.',
     );
   });
 

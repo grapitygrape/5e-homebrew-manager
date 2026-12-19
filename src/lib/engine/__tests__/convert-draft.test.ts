@@ -165,6 +165,40 @@ describe('headings and sections', () => {
       end: 'Open Game License',
     });
   });
+  it('picks the section holding the most proof over a shorter one with less', () => {
+    // A spell list before the descriptions (two Casting Time lines, from a side note) and the descriptions themselves.
+    const md = [
+      '# SPELLS',
+      'Casting Time: a note',
+      'Casting Time: another',
+      '# SPELL DESCRIPTIONS',
+      ...Array.from(
+        { length: 5 },
+        (_, i) =>
+          `##### Spell ${i}\n*1st-level evocation*\n**Casting Time:** 1 action`,
+      ),
+      '# INGREDIENTS',
+    ]
+      .join('\n')
+      .split('\n');
+    const marks = headingTexts(md).map(([, level, t]) => ({
+      title: t,
+      page: 0,
+      depth: level - 1,
+    }));
+    expect(
+      findSection(
+        marks,
+        headingTexts(md),
+        md,
+        /\bspells\b|\bspell descriptions\b/,
+        /Casting Time/,
+      ),
+    ).toEqual({
+      start: 'SPELL DESCRIPTIONS',
+      end: 'INGREDIENTS',
+    });
+  });
   it('finds no section without the proof', () => {
     const heads = headingTexts(MD);
     expect(
@@ -183,6 +217,15 @@ describe('creatures built from others', () => {
       },
       { name: 'Mara Holt', start: '^### Mara Holt' },
     ]);
+  });
+  it("suggests no box for a magic item that uses a weapon's statistics", () => {
+    const md = [
+      '# Magic Items',
+      '##### **6 CANSECO BAT**',
+      '*Weapon (Warhammer), Uncommon (Requires Attunement)*',
+      'This baseball bat uses the statistics of a +1 warhammer.',
+    ];
+    expect(suggestBoxes(md, headingTexts(md))).toEqual([]);
   });
   it('starts a box under a bold heading where the converter finds it', () => {
     const md = [

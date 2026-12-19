@@ -22,7 +22,7 @@ import {
   markdownOutline,
 } from './chapters.ts';
 import { configDefault } from './config-check.ts';
-import { stripMd } from './lines.ts';
+import { headingName, stripMd } from './lines.ts';
 import { CHANGE_LIST } from './modifications.ts';
 import type { OutlineEntry } from './outline.ts';
 
@@ -260,8 +260,12 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
  * whose text up to the next bookmark at the same or a higher level shows
  * `proof` at least `minHits` times ("Skill Proficiencies" for backgrounds: an
  * adventure's "Background" section is a story, not a character background).
- * When several qualify (an appendix of items and spells and its "Spells"
- * part), the shortest wins. The last section of a book has no end (null).
+ * When several qualify, the one holding the most proof wins: a "Spells" list
+ * with two "Casting Time" lines loses to the "Spell Descriptions" after it,
+ * and a "Wondrous Item, Rare" heading (a type line marker set as a heading)
+ * to the "Magic Items" chapter. On a tie the shortest wins (an appendix of
+ * items and spells against its "Spells" part). The last section of a book
+ * has no end (null).
  */
 export function findSection(
   outline: OutlineEntry[],
@@ -275,7 +279,7 @@ export function findSection(
   for (const [i, , t] of heads) if (!hpos.has(norm(t))) hpos.set(norm(t), i);
   const titleRx = new RegExp(rx.source, 'i');
   const proofRx = new RegExp(proof.source, 'gim');
-  let best: [number, DraftSection] | null = null;
+  let best: [number, number, DraftSection] | null = null;
   outline.forEach((o, k) => {
     if (!(titleRx.test(o.title) && hpos.has(norm(o.title)))) return;
     const a = hpos.get(norm(o.title))!;
@@ -289,13 +293,14 @@ export function findSection(
             hpos.get(norm(o2.title))! > a,
         )?.title ?? null;
     const b = end != null ? hpos.get(norm(end))! : lines.length;
+    const hits = countMatches(lines.slice(a, b).join('\n'), proofRx);
     if (
-      countMatches(lines.slice(a, b).join('\n'), proofRx) >= minHits &&
-      (best == null || b - a < best[0])
+      hits >= minHits &&
+      (best == null || hits > best[0] || (hits === best[0] && b - a < best[1]))
     )
-      best = [b - a, { start: o.title, end }];
+      best = [hits, b - a, { start: o.title, end }];
   });
-  return best ? (best as [number, DraftSection])[1] : null;
+  return best ? (best as [number, number, DraftSection])[2] : null;
 }
 
 /**
@@ -404,6 +409,10 @@ export const isChangeListBox = (b: { start: string }): boolean =>
  * decision 69) is a box too: named for the heading, starting at the change
  * sentence (as much of it as tells it from the others).
  */
+/** A magic item's type and rarity line ("*Weapon (warhammer), Uncommon*"). */
+const ITEM_TYPE_LINE =
+  /^\W*(?:wondrous item|weapon|armor|potion|ring|rod|staff|wand|scroll)\b[^\n]{0,80}\b(?:common|uncommon|rare|very rare|legendary|artifact)\b/im;
+
 /** What a change list changes: a creature's own ("the veteran's"), or a part of a stat block. */
 const STAT_WORDS =
   /['’]s\s|\b(?:actions?|traits?|reactions?|multiattack|attacks?|armou?r class|hit points|speed|statistics|stat block|spells?|spellcasting|resistances?|immunit(?:y|ies)|senses|languages|skills?|saving throws?)\b/i;
@@ -513,7 +522,10 @@ export function suggestBoxes(
     let name: string;
     if (above.length) {
       const [hi, , t] = above[above.length - 1];
-      name = t.replace(/^Variant:\s*/, '');
+      // a magic item that "uses the statistics of a +1 warhammer" is no creature
+      const first = lines.slice(hi + 1, i + 1).find((x) => x.trim());
+      if (first && ITEM_TYPE_LINE.test(first.replace(/^#+\s*/, ''))) return;
+      name = headingName(t.replace(/^Variant:\s*/, ''));
       box = { name, start: headingStart(lines[hi]) };
     } else {
       const plain = l.replace(/[*_]/g, '');
@@ -579,13 +591,8 @@ const SECTION_GUESSES: [
   RegExp,
   number,
 ][] = [
-  ['spells', /\bspells\b/, /Casting Time/, 2],
-  [
-    'items',
-    /magic items?|treasures?$|\bitems?\b/,
-    /^\W*(?:wondrous item|weapon|armor|potion|ring|rod|staff|wand|scroll)\b[^\n]{0,80}\b(?:common|uncommon|rare|very rare|legendary|artifact)\b/,
-    1,
-  ],
+  ['spells', /\bspells\b|\bspell descriptions\b/, /Casting Time/, 2],
+  ['items', /magic items?|treasures?$|\bitems?\b/, ITEM_TYPE_LINE, 1],
   ['backgrounds', /backgrounds?\b/, /Skill Proficienc/, 1],
 ];
 
