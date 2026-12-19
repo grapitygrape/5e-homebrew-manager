@@ -410,18 +410,24 @@ describe('a finished run', () => {
 });
 
 describe('make changes', () => {
-  const done = (): BuildPage =>
-    new BuildPage(
-      fakeIo({
-        stage: 'done',
-        build: { landedAt: 't', appliedAt: 't', savedAt: 't' },
-        brew: {
-          _meta: { sources: [] },
-          item: [{ name: 'Ember Rod' }, { name: 'Cinder Staff' }],
-          monster: [{ name: 'Mire Hulk' }],
-        },
-      }),
-    );
+  const doneIo = (): BuildIo =>
+    fakeIo({
+      stage: 'done',
+      build: { landedAt: 't', appliedAt: 't', savedAt: 't' },
+      brew: {
+        _meta: { sources: [] },
+        item: [{ name: 'Ember Rod' }, { name: 'Cinder Staff' }],
+        monster: [{ name: 'Mire Hulk' }],
+      },
+    });
+  const done = (): BuildPage => new BuildPage(doneIo());
+  /** A finished run on the desktop with Claude picked (or none); `askAgent` is what Claude answers. */
+  const withAgent = (askAgent: BuildIo['askAgent'], picked = true): BuildPage => {
+    const agent = async () => (picked ? { id: 'claude-acp' as const } : null);
+    const page = new BuildPage({ ...doneIo(), agent, askAgent, guide: async () => '' } as BuildIo);
+    page.desktop = true;
+    return page;
+  };
 
   it('lists the records to pick, and the prompt can not go out until something is picked', async () => {
     const page = done();
@@ -434,8 +440,9 @@ describe('make changes', () => {
     expect(actionTags(body, 'pick-record')).toHaveLength(3);
     // Each name previews its record, so the creator can see what the run made before asking for a change.
     expect(actionTags(body, 'peek-record')).toHaveLength(3);
-    expect(hasAction(body, 'apply-change')).toBe(true);
-    for (const action of ['copy-prompt', 'copy', 'send-claude']) expect(isDisabled(actionTag(body, action))).toBe(true);
+    // The agent makes the change: there is no prompt to copy and no reply to paste.
+    for (const action of ['apply-change', 'copy-prompt', 'send-claude']) expect(hasAction(body, action)).toBe(false);
+    expect(isDisabled(actionTag(body, 'make-change'))).toBe(true);
   });
 
   it('says what it is waiting for while another step runs', async () => {
@@ -483,6 +490,48 @@ describe('make changes', () => {
     warnings: ['item "Ember Wand" uses source "Other", which this file\'s _meta doesn\'t declare.'],
     backup: 'C:\\Data\\backups\\change-1.json',
     ...over,
+  });
+
+  it('the agent gets the picked records and the note, and its answer is applied', async () => {
+    const reply = '```json\n{"item": [{"name": "Ember Rod", "rarity": "very rare"}]}\n```';
+    const askAgent = vi.fn(async (_prompt: string) => ({ text: reply, stopReason: 'end_turn' }));
+    const page = withAgent(askAgent);
+    await page.open(SOURCE.file);
+    // The picker is in the card: Convert, where it was, is closed by now.
+    expect(hasAction(html(page).split('id="build-make-changes"')[1], 'agent-pick')).toBe(true);
+    run.applyChange.mockResolvedValueOnce(outcome());
+    expect(await page.makeChange([page.pickable[0].records[0]], 'make it very rare')).toBe(true);
+    const prompt = askAgent.mock.calls[0][0];
+    expect(prompt).toContain('make it very rare');
+    expect(prompt).toContain('Ember Rod');
+    expect(prompt).not.toContain('Mire Hulk');
+    expect(run.applyChange).toHaveBeenCalledWith(SOURCE.file, reply, expect.anything());
+    expect(page.banner?.text).toContain('Replaced 1 record');
+  });
+
+  it("changes nothing when the agent stops early or fails, and says why", async () => {
+    const cut = withAgent(async () => ({ text: '```json\n{"item": [', stopReason: 'max_tokens' }));
+    await cut.open(SOURCE.file);
+    expect(await cut.makeChange([cut.pickable[0].records[0]], 'more')).toBe(false);
+    expect(cut.changeError).toMatch(/Claude stopped before it finished \(max_tokens\)\. Nothing was changed/);
+
+    const down = withAgent(async () => {
+      throw new Error('not signed in');
+    });
+    await down.open(SOURCE.file);
+    expect(await down.makeChange([down.pickable[0].records[0]], 'more')).toBe(false);
+    expect(down.changeError).toMatch(/Claude couldn't answer: not signed in/);
+    expect(run.applyChange).not.toHaveBeenCalled();
+    expect(down.busy).toBe('');
+  });
+
+  it('without an agent nothing is asked', async () => {
+    const askAgent = vi.fn();
+    const page = withAgent(askAgent, false);
+    await page.open(SOURCE.file);
+    expect(page.canChange).toBe(false);
+    expect(await page.makeChange([page.pickable[0].records[0]], 'more')).toBe(false);
+    expect(askAgent).not.toHaveBeenCalled();
   });
 
   it('says what was replaced and added, the warnings and where the old file is kept', async () => {

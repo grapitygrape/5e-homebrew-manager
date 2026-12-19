@@ -69,7 +69,17 @@ import { runtime } from '#lib/state/runtime.svelte.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import { errorText, plural, type Obj } from '#lib/util.ts';
 
-export type BuildBusy = '' | 'load' | 'start' | 'pdf' | 'check' | 'save-again' | 'change' | 'accept-loss' | 'agent';
+export type BuildBusy =
+  | ''
+  | 'load'
+  | 'start'
+  | 'pdf'
+  | 'check'
+  | 'save-again'
+  | 'ask-change'
+  | 'change'
+  | 'accept-loss'
+  | 'agent';
 
 /** What the page is doing, for the progress line and for controls that wait on it. */
 export const BUSY_TEXT: Record<Exclude<BuildBusy, ''>, string> = {
@@ -78,6 +88,7 @@ export const BUSY_TEXT: Record<Exclude<BuildBusy, ''>, string> = {
   pdf: 'Reading the PDF…',
   check: 'Checking replies…',
   'save-again': 'Saving the Foundry version…',
+  'ask-change': 'Your agent is making the change…',
   change: 'Applying the change…',
   'accept-loss': 'Accepting the loss…',
   agent: 'Your agent is answering the requests…',
@@ -791,12 +802,34 @@ export class BuildPage {
     return changePrompt(records, note, build.source, guides);
   }
 
-  copyChange = (picked: PickableRecord[], note: string): Promise<void> => this.#copy(() => this.#changePrompt(picked, note));
+  /** The agent can make a change: on the desktop, one is picked with what it needs. */
+  get canChange(): boolean {
+    return this.desktop && !!this.io.askAgent && !!this.agent && !agentMissing(this.agent);
+  }
 
-  sendChange = (picked: PickableRecord[], note: string, provider: SendProvider): Promise<void> =>
-    this.#send(() => this.#changePrompt(picked, note), provider);
+  /** Ask the picked agent for `note` on the picked records, then merge its answer. True when it was applied. */
+  makeChange = async (picked: PickableRecord[], note: string): Promise<boolean> => {
+    const ask = this.io.askAgent;
+    const agent = this.agent;
+    if (!this.canChange || !ask || !agent) return false;
+    let reply: string | null = null;
+    await this.#run('ask-change', async () => {
+      this.changeError = '';
+      this.lastChange = null;
+      const prompt = await this.#changePrompt(picked, note);
+      try {
+        const answer = await ask(prompt);
+        if (answer.stopReason !== 'end_turn')
+          this.changeError = `${agentLabel(agent)} stopped before it finished (${answer.stopReason}). Nothing was changed.`;
+        else reply = answer.text;
+      } catch (e) {
+        this.changeError = `${agentLabel(agent)} couldn't answer: ${errorText(e)}. Nothing was changed.`;
+      }
+    });
+    return reply == null ? false : this.applyChange(reply);
+  };
 
-  /** Merge a pasted reply into the file; the run goes back to the Foundry stage. True when it was applied. */
+  /** Merge the agent's reply into the file; the run goes back to the Foundry stage. True when it was applied. */
   applyChange = async (reply: string): Promise<boolean> => {
     let done = false;
     await this.#run('change', async () => {

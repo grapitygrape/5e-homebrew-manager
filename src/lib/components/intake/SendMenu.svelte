@@ -1,7 +1,7 @@
 <!--
   SendMenu - "Copy prompt" and the "send to…" menu beside it: copy, or open
-  Claude, ChatGPT or Gemini with the prompt (lib/intake-send.ts). Shared by a
-  waiting request (WaitingCall) and Make changes (build/MakeChanges). It only
+  Claude, ChatGPT or Gemini with the prompt (lib/intake-send.ts), for a
+  waiting request answered by hand (WaitingCall). It only
   reports the choice; the parent gets the prompt and does the copy or send.
 -->
 <script lang="ts">

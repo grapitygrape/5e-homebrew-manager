@@ -1,10 +1,11 @@
 <!--
   MakeChanges - the Done section's "Make changes" card on Build New Source.
 
-  Pick records (by type, then name), say what to change, copy the prompt (or
-  open it in a chat app) and paste the reply back. The reply is merged into the
-  brew, which is kept first, and the run goes back to the Foundry stage so the
-  changed records' Foundry data is asked again. The steps are the page's
+  Pick records (by type, then name), say what to change, and the creator's
+  agent makes it. Its answer is merged into the brew, which is kept first, and
+  the run goes back to the Foundry stage so the changed records' Foundry data
+  is asked again. The agent is the run's own, picked here with the page's
+  picker (`picker`), as Convert is closed by now. The steps are the page's
   (lib/state/build-page.svelte.ts), so a change can't overlap another one;
   while one runs the card says what it is waiting for. Hover a record's name to
   see what the run made of it before asking for a change.
@@ -13,29 +14,27 @@
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
-  import SendMenu from '#lib/components/intake/SendMenu.svelte';
   import RecordPeek from '#lib/components/preview/RecordPeek.svelte';
   import LastChange from './LastChange.svelte';
   import type { PickableRecord } from '#lib/engine/build/index.ts';
-  import type { SendProvider } from '#lib/intake-send.ts';
   import { plural } from '#lib/util.ts';
   import { BUSY_TEXT, type BuildPage } from '#lib/state/build-page.svelte.ts';
 
-  let { page }: { page: BuildPage } = $props();
+  import type { Snippet } from 'svelte';
+
+  let { page, picker }: { page: BuildPage; picker?: Snippet } = $props();
 
   let picked = $state<Record<string, boolean>>({});
   let note = $state('');
-  let reply = $state('');
 
   const keyOf = (r: PickableRecord): string => `${r.prop}\0${r.index}`;
   const chosen = $derived(page.pickable.flatMap((g) => g.records).filter((r) => picked[keyOf(r)]));
   const ready = $derived(chosen.length > 0 && note.trim() !== '');
 
-  async function apply() {
-    if (await page.applyChange(reply)) {
+  async function make() {
+    if (await page.makeChange(chosen, note)) {
       picked = {};
       note = '';
-      reply = '';
     }
   }
 </script>
@@ -80,35 +79,24 @@
       disabled={!!page.busy}
     />
   </label>
+
+  <!-- ── Who makes it ────────────────────────────────────────────────── -->
+  {#if page.desktop}
+    {@render picker?.()}
+  {:else}
+    <p class="make-changes-muted">Changes are made by your agent, which only the desktop app can start.</p>
+  {/if}
   <div class="make-changes-row">
-    <SendMenu
-      disabled={!ready || !!page.busy}
-      oncopy={() => page.copyChange(chosen, note)}
-      onsend={(provider: SendProvider) => page.sendChange(chosen, note, provider)}
-    />
+    <Button variant="primary" data-action="make-change" disabled={!ready || !page.canChange || !!page.busy} onclick={make}
+      >{page.busy === 'ask-change' ? 'Making the change…' : 'Make the change'}</Button
+    >
     <span class="make-changes-muted">
-      {chosen.length ? `${chosen.length} ${plural(chosen.length, 'record')} picked.` : 'Pick at least one record and say what to change.'}
+      {#if !chosen.length}Pick at least one record and say what to change.
+      {:else if !page.canChange && page.desktop}Pick the agent that makes it.
+      {:else}{chosen.length} {plural(chosen.length, 'record')} picked.{/if}
     </span>
   </div>
-
-  <!-- ── The reply ───────────────────────────────────────────────────── -->
-  <label class="make-changes-field">
-    The reply
-    <TextareaInput
-      bind:value={reply}
-      mono
-      rows={5}
-      data-action="apply-change"
-      placeholder="Paste the model's whole answer here"
-      disabled={!!page.busy}
-    />
-  </label>
   {#if page.changeError}<StatusText as="p" variant="error">{page.changeError}</StatusText>{/if}
-  <div class="make-changes-row">
-    <Button variant="primary" data-action="apply-change-run" disabled={!!page.busy || !reply.trim()} onclick={apply}
-      >Apply the change</Button
-    >
-  </div>
 
   <!-- ── Result ──────────────────────────────────────────────────────── -->
   {#if page.lastChange}<LastChange change={page.lastChange} />{/if}

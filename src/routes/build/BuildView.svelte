@@ -109,9 +109,9 @@
     document.getElementById(`build-step-${i + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  // The agent's models are read once it is picked (it starts for a moment to say).
+  // The agent's models are read once it is picked (it starts for a moment to say): in Convert, or for Make changes.
   $effect(() => {
-    if (desktop && page.step === 2 && page.agent && page.agent.id !== 'api' && page.agentOptions === null && !page.readingOptions)
+    if (desktop && (page.step === 2 || page.stage === 'done') && page.agent && page.agent.id !== 'api' && page.agentOptions === null && !page.readingOptions)
       void page.loadAgentOptions();
   });
 
@@ -145,14 +145,14 @@
 {#snippet agentPicker()}
   <div class="build-row build-agent">
     <label class="build-agent-pick">
-      Answered by
+      {page.stage === 'done' ? 'Made by' : 'Answered by'}
       <SelectInput
         value={page.agent?.id ?? ''}
         data-action="agent-pick"
         disabled={!!page.busy && page.busy !== 'agent'}
         onchange={(e) => page.chooseAgent((e.currentTarget as HTMLSelectElement).value as AgentId | '')}
       >
-        <option value="">None: I'll answer them myself</option>
+        <option value="">{page.stage === 'done' ? 'None' : "None: I'll answer them myself"}</option>
         {#each AGENTS as a (a.id)}<option value={a.id}>{a.label}</option>{/each}
       </SelectInput>
     </label>
@@ -235,6 +235,9 @@
       Couldn't ask {agentLabel(page.agent)} for its models ({page.optionsError}). It answers with its own default.
     {:else if page.agent && page.agentOptions && !page.agentOptions.length}
       {agentLabel(page.agent)} doesn't say which model it uses, so it answers with its own default.
+    {:else if page.stage === 'done'}
+      Your agent makes the change on your own sign-in and plan. It sees only the picked records and what you asked: it
+      gets no files and may not run anything.
     {:else}
       {#if page.build}Picking an agent sets it answering the requests, a few at a time; Stop finishes the ones under way.
         A change of model or thinking applies from the next request.{:else}Once you press Start, your coding agent
@@ -839,7 +842,7 @@
       {/if}
 
       {#if page.lastChange && page.stage !== 'done'}<LastChange change={page.lastChange} />{/if}
-      {#if page.stage === 'done'}<MakeChanges {page} />{/if}
+      {#if page.stage === 'done'}<MakeChanges {page} picker={agentPicker} />{/if}
 
       <p class="build-muted build-another">
         <Link size="small" variant="text" href="/build">Build another book</Link>
