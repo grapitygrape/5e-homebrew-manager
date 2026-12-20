@@ -38,6 +38,10 @@
  *   --site <folder>     the site's data folder, for records that _copy site records
  *   --schema <folder>   5etools-utils' schema/brew, for stage 3 (schema)
  *   --all-records       plan: "check everything" (every record with a document)
+ *   --records <file>    plan: only these records, gap or not (a JSON array of
+ *                       record keys as the data writes them, {prop, name,
+ *                       source, className…}, or recordKeyId strings); names
+ *                       the brew has no record for are listed
  *   --call-tokens <n>   plan: about n tokens of records per call (default 32000, or
  *                       the app's setting); kept as this book's size for later plans.
  *                       Batches take half as many tokens and records in proportion;
@@ -63,6 +67,8 @@ import {
   estimateTokens,
   familyOf,
   gateAll,
+  onlyRecords,
+  recordKeyId,
   markReplied,
   markSent,
   overlayRecord,
@@ -87,6 +93,7 @@ import {
   type CallCheck,
   type CheckedRecord,
   type IntakeContext,
+  type IntakeRecordKey,
   type IntakeState,
   type PlannedCall,
 } from '#lib/engine/intake/index.ts';
@@ -237,9 +244,23 @@ async function plan() {
     ...(Number(opt('batch-tokens')) > 0 ? { batchTokens: Number(opt('batch-tokens')) } : {}),
     ...(Number(opt('batch-records')) > 0 ? { batchRecords: Number(opt('batch-records')) } : {}),
   };
-  const all = flag('all-records') ? new Set(ctx.families.map((f) => f.id)) : undefined;
+  // --records <file.json>: only these records (an array of record keys, as
+  // the 5etools data names them, or of recordKeyId strings), gated whole.
+  const only = opt('records')
+    ? new Set(
+        (JSON.parse(readFileSync(opt('records')!, 'utf8')) as unknown[]).map((k) =>
+          typeof k === 'string' ? k.toLowerCase() : recordKeyId(k as IntakeRecordKey),
+        ),
+      )
+    : undefined;
+  const all = flag('all-records') || only ? new Set(ctx.families.map((f) => f.id)) : undefined;
   const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo).map(([id]) => id));
-  const gated = gateAll(ctx, { redo, ...(all ? { all } : {}) });
+  let gated = gateAll(ctx, { redo, ...(all ? { all } : {}) });
+  if (only) {
+    const kept = onlyRecords(gated, only);
+    gated = kept.gated;
+    for (const id of kept.missing) console.log(`  not in the brew: ${id}`);
+  }
   const before = await listCalls(brewFile);
   const existing = new Map(before.map((c) => [c.id, c]));
   const replied: string[] = [];

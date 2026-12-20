@@ -9,13 +9,13 @@
  * it is part of every call's id, so a new version asks again.
  */
 
-export const TEMPLATE_VERSION = 'intake-1';
+export const TEMPLATE_VERSION = 'intake-3';
 
 export const RULES = `You turn a homebrew creator's rules text into Foundry VTT data for the dnd5e system ({{DND5E_VERSION}}, Foundry {{FOUNDRY_VERSION}}). A converter has already read each record's 5etools fields and regular phrasing; you get its reading. Your job is only what it missed: actions, saves, damage, healing, uses and conditions that the rules text states in the creator's own words.
 
 RULES
 1. Only what the text says. Every activity, effect, use and native field you write must come from a sentence in the record's text. Put that sentence (copied exactly, tags removed) in "quote". If you can't quote it, don't write it.
-2. Keep what the converter got right. If its reading of a record is complete and correct, answer "verdict": "keep" with nothing else. Don't restate an activity it already has unless you are changing it.
+2. Keep what the converter got right. If its reading of a record is complete and correct, answer "verdict": "keep" with no activities, effects or fields. Don't restate an activity it already has unless you are changing it. A "change" must change something (an activity, effect, "system", "type", "native", "options", "scales" or "sideData"); if all you have is a note for the creator or a "leftOut", answer "keep" with the note in "why" and the "leftOut" beside it.
 3. To change one of the converter's activities, give your activity the converter's activity id as "foundryId" and write only the fields you change; the rest of the converter's activity is kept. Activities without a "foundryId" are added beside the converter's. To drop one of the converter's activities, give {"foundryId": "<its id>", "drop": true}.
 4. Write only the fields that differ from dnd5e's defaults (see SHAPES). The converter fills in the rest.
 5. Leave out what dnd5e can't express: say so in "leftOut" with the sentence and why. Never invent a field, change key, status or formula variable that isn't listed in SHAPES or ENUMS. A partial activity that is right beats a complete one that is guessed.
@@ -51,7 +51,7 @@ export const SHAPES = `SHAPES (dnd5e {{DND5E_VERSION}}; leave out any field at i
 Every activity
   type: attack | save | check | damage | heal | utility | cast | summon | enchant | transform | teleport | forward
   name: short label, only when the record has more than one activity ("Place Curse", "Escape")
-  activation: { type: ENUM activation, value: number (default 1), condition: "When you take damage" (a trigger in words) }
+  activation: { type: ENUM activation, value: number (default 1), condition: "When you take damage" (a trigger in words) }   // type is required on an activity you add, except on a spell or a cast activity ("special" with the trigger in condition when no other fits)
   consumption: { targets: [ { type: ENUM consumption, value: "1", target: "", scaling: { mode: "amount" | "level" } } ],   // target: for spellSlots the lowest slot level ("1"), with scaling mode "level" to let a higher slot be spent
                  scaling: { allowed: true, max: "formula" },   // let the user spend more (pools, upcasting a feature)
                  spellSlot: false }                             // only for spells, see rule 7
@@ -75,7 +75,7 @@ summon   profiles: [ { name: "...", uuid: "@creature[Name|Source]", count: "1" }
 teleport teleport: { range: { value: "30", units: "ft" } }
 
 DAMAGE  { number: 2, denomination: 6, bonus: "formula", types: [ENUM damage],
-          custom: { enabled: true, formula: "formula" },             // only when it isn't NdM + bonus
+          custom: { enabled: true, formula: "formula" },             // only when it isn't NdM + bonus; a die count from a formula goes in brackets: "(@prof)d6", "(@item.level + 1)d10"
           scaling: { mode: "whole" | "half" | "", number: 1, formula: "" } }  // per spell level / scaling step
 
 FORMULAS may use: numbers, dice, + - * /, floor() ceil() max() min(),

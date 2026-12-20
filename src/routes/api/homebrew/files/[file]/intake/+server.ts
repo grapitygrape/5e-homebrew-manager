@@ -14,6 +14,7 @@
  *   POST { op: 'undo' }                          → { restored }  undo the last Apply
  *   POST { op: 'call-size', book?, app? }        → { ok }        the call size (number, or null to clear)
  *   POST { op: 'retire', ids }                   → { ok }        calls a re-plan left behind → calls/superseded/
+ *   POST { op: 'set-aside', ids }                → { ok }        answers of calls asked again → replies|results/superseded/
  *   POST { op: 'fixes', fix, state }             → { ok }        deterministic fixes' call files and state
  *   POST { op: 'to-file', expected, text, overlay, state } → { backup, path }
  *                                                "apply to file": accepted native fields into the brew
@@ -39,6 +40,7 @@ import {
   saveDecision,
   undoLastDecision,
   retireCalls,
+  setAsideReplies,
   saveIntakeSettings,
   setAsideIntakeFolder,
   setIntakeCallTokens,
@@ -124,6 +126,14 @@ export const POST = apiHandler(async ({ params, request }) => {
       if (!Array.isArray(body.ids)) throw badRequest('Expected { ids }.');
       try {
         await retireCalls(file, body.ids.map(String));
+      } catch (e) {
+        throw badRequest(errorText(e));
+      }
+      return json({ ok: true });
+    case 'set-aside':
+      if (!Array.isArray(body.ids)) throw badRequest('Expected { ids }.');
+      try {
+        await setAsideReplies(file, body.ids.map(String));
       } catch (e) {
         throw badRequest(errorText(e));
       }

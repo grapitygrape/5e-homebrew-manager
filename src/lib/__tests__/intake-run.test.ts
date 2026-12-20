@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import {
+  buildReview,
   emptyIntakeState,
   emptyOverlay,
   ingestPastedReply,
@@ -60,6 +61,8 @@ function fakeIo() {
     prompts: {} as Record<string, string>,
     replies: {} as Record<string, string>,
     results: {} as Record<string, IntakeResultFile>,
+    /** Answers set aside, by call. */
+    setAside: [] as string[],
     report: '',
     backups: 0,
   };
@@ -87,6 +90,13 @@ function fakeIo() {
       for (const r of results) disk.results[r.call] = r;
       disk.state = state;
       disk.report = report;
+    },
+    setAsideReplies: async (_f, ids) => {
+      for (const id of ids) {
+        delete disk.replies[id];
+        delete disk.results[id];
+        disk.setAside.push(id);
+      }
     },
     apply: async (_f, overlay, state) => {
       disk.backups++;
@@ -147,5 +157,23 @@ describe('intake run, through fake files', () => {
     const status = await intakeStatus('Test.json', { ctx, io });
     expect(status.records).toBe(ctx.record.size);
     expect(status.gaps.stale).toBe(0);
+  });
+
+  it('asks again for a call whose answer failed its check, setting the old answer aside', async () => {
+    const { disk, io } = fakeIo();
+    const ctx = await readIntakeContext('Test.json', io);
+    await planIntakeRun('Test.json', { all: true, ctx, io });
+    const call = disk.calls.find((c) => c.kind === 'spell')!;
+    disk.replies[call.id] = JSON.stringify({
+      records: [{ key: { prop: 'spell', name: 'Ember Lash', source: 'TestBrew' }, verdict: 'change', why: 'Nothing, really.' }],
+    });
+    expect((await checkIntakeReplies('Test.json', { ctx, io })).invalid).toBe(1);
+
+    // A later plan (after a change elsewhere, say) asks it again: same records, same id.
+    await planIntakeRun('Test.json', { all: true, ctx, io });
+    expect(disk.state.records['spell|ember lash|testbrew']).toMatchObject({ status: 'sent', call: call.id });
+    expect(disk.setAside).toEqual([call.id]);
+    // It waits for an answer, rather than reading as answered and never checked.
+    expect(buildReview(await io.files('Test.json')).waiting.map((c) => c.id)).toEqual([call.id]);
   });
 });

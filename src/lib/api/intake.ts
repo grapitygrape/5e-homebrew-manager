@@ -25,6 +25,7 @@ import {
   saveDecision,
   undoLastDecision,
   retireCalls,
+  setAsideReplies,
   saveIntakeSettings,
   setAsideIntakeFolder,
   setIntakeCallTokens,
@@ -212,6 +213,15 @@ export const retireIntakeCalls = (file: string, ids: string[]): Promise<void> =>
     () => retireCalls(file, ids),
     async () => {
       await postJson(intakeUrl(file), { op: 'retire', ids });
+    },
+  );
+
+/** Move the answers of calls asked again under the same id to `superseded/`. */
+export const setAsideIntakeReplies = (file: string, ids: string[]): Promise<void> =>
+  rpc(
+    () => setAsideReplies(file, ids),
+    async () => {
+      await postJson(intakeUrl(file), { op: 'set-aside', ids });
     },
   );
 

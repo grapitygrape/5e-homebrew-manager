@@ -142,11 +142,75 @@ export const MODEL_GAP_KINDS: ReadonlySet<GapKind> = new Set(
 
 // --- Text ------------------------------------------------------------------
 
+const ABILITY_NAMES: Record<string, string> = {
+  str: 'Strength',
+  dex: 'Dexterity',
+  con: 'Constitution',
+  int: 'Intelligence',
+  wis: 'Wisdom',
+  cha: 'Charisma',
+};
+/** dnd5e's skills: their names and default abilities. */
+const SKILLS: Record<string, [string, string]> = {
+  acr: ['Acrobatics', 'dex'],
+  ani: ['Animal Handling', 'wis'],
+  arc: ['Arcana', 'int'],
+  ath: ['Athletics', 'str'],
+  dec: ['Deception', 'cha'],
+  his: ['History', 'int'],
+  ins: ['Insight', 'wis'],
+  itm: ['Intimidation', 'cha'],
+  inv: ['Investigation', 'int'],
+  med: ['Medicine', 'wis'],
+  nat: ['Nature', 'int'],
+  prc: ['Perception', 'wis'],
+  prf: ['Performance', 'cha'],
+  per: ['Persuasion', 'cha'],
+  rel: ['Religion', 'int'],
+  slt: ['Sleight of Hand', 'dex'],
+  ste: ['Stealth', 'dex'],
+  sur: ['Survival', 'wis'],
+};
+
+/** The words a dnd5e save, check, skill or tool enricher shows ("[[/save
+ * ability=dex dc=15]]": "DC 15 Dexterity saving throw"; "[[/check
+ * ability=str skill=ath dc=20]]": "DC 20 Strength (Athletics) check"). A
+ * DC given as a formula isn't shown. */
+function rollWords(kind: string, args: string): string {
+  let ability = '';
+  let skill = '';
+  let dc = '';
+  for (const t of args.trim().split(/\s+/)) {
+    const [k, v] = t.includes('=') ? t.split('=', 2) : ['', t];
+    const first = v.split(/[/|,]/)[0].toLowerCase();
+    if (k === 'ability' || (!k && first in ABILITY_NAMES)) ability = first;
+    else if (k === 'skill' || (!k && first in SKILLS)) skill = first;
+    else if (k === 'dc' || (!k && /^\d+$/.test(v)))
+      dc = /^\d+$/.test(v) ? v : '';
+  }
+  if (!ability && SKILLS[skill]) ability = SKILLS[skill][1];
+  const pre = dc ? `DC ${dc} ` : '';
+  const name = ABILITY_NAMES[ability] ?? '';
+  if (kind === 'save') return `${pre}${name ? `${name} ` : ''}saving throw`;
+  const sk = SKILLS[skill] ? ` (${SKILLS[skill][0]})` : '';
+  return `${pre}${name || 'ability'}${sk} check`;
+}
+
 /** A description's words: dnd5e's enrichers as the words they show, no
  * markup. */
 export function descriptionText(html: unknown): string {
   return (
     String(html ?? '')
+      .replace(
+        /\[\[\/(save|check|skill|tool)\b([^\]]*)\]\](?:\{([^}]*)\})?/g,
+        (_, kind: string, args: string, label: string | undefined) =>
+          label ?? rollWords(kind, args),
+      )
+      // A lookup shows its label, else the value it looks up (a name).
+      .replace(
+        /\[\[lookup\b[^\]]*\]\](?:\{([^}]*)\})?/g,
+        (_, label: string | undefined) => label ?? 'it',
+      )
       .replace(
         /\[\[\/damage ([^\]\s]+)(?: type=(\w+))?[^\]]*\]\](?:\{([^}]*)\})?/g,
         (
@@ -209,10 +273,50 @@ const MECHANICS: [string, RegExp][] = [
   ['an attack', /\bmake an? (?:melee|ranged)(?: spell| weapon)? attack\b/i],
 ];
 
+const ABILITY = 'Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma';
+
 /** Saving throws in general, the bearer's own: "on saving throws", "to
- * saving throws", "on all saving throws", "to your saving throws". */
-const OWN_SAVES =
-  /\b(?:on|to|in)\s+(?:all\s+|your\s+|its\s+|their\s+)?(?:(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma|death)\s+)?saving throws\b/gi;
+ * saving throws", "on all saving throws", "to your saving throws", and in a
+ * list: "on attack rolls, ability checks, and saving throws", "proficiency
+ * in Wisdom and Charisma saving throws", "makes Strength checks and
+ * Strength saving throws with Advantage", "on any saving throw you make". */
+const OWN_ROLL = `(?:attack rolls|ability checks|saving throws|(?:${ABILITY})(?:\\s+checks)?)`;
+const OWN_SAVES = new RegExp(
+  `\\b(?:(?:on|to|in)\\s+(?:all\\s+|your\\s+|its\\s+|their\\s+|any\\s+)?|makes?\\s+(?=[^.]*\\bwith\\s+(?:dis)?advantage\\b))` +
+    `(?:${OWN_ROLL}(?:,\\s*(?:and\\s+|or\\s+)?|\\s+(?:and|or)\\s+)){0,4}` +
+    `(?:(?:${ABILITY}|death)\\s+)?saving throws?\\b`,
+  'gi',
+);
+
+/** A save the bearer makes that the text only changes: "when you fail a
+ * Dexterity saving throw", "you can reroll a saving throw", "an effect
+ * that allows you to make a Dexterity saving throw", "if you succeed on
+ * the saving throw", "whenever you make a Death Saving Throw". */
+const YOUR_SAVES = new RegExp(
+  `\\b(?:when|whenever|if)\\s+you\\s+(?:fail|succeed\\s+on|make)\\s+(?:an?|the|your)\\s+(?:(?:${ABILITY}|death)\\s+)?saving throws?\\b` +
+    `|\\byou\\s+can\\s+reroll\\s+an?\\s+saving throw\\b` +
+    `|\\ballows\\s+you\\s+to\\s+make\\s+an?\\s+(?:(?:${ABILITY})\\s+)?saving throw\\b`,
+  'gi',
+);
+
+/** A DC an ability check sets is no save: "a DC 20 Intelligence
+ * (Investigation) check", "escape DC 13", "a check with a DC equal to". */
+const CHECK_DC = new RegExp(
+  `\\bDC\\s*\\d+\\s+(?:ability|(?:${ABILITY})(?:\\s*\\([A-Za-z ]+\\))?)\\s+check\\b` +
+    `|\\bescape DC\\b|\\bcheck\\s+with\\s+a\\s+DC\\b`,
+  'gi',
+);
+
+/** A spell save DC named or defined ("the saving throw DC for your druid
+ * spells", "uses the slot level, spell save DC and"), unless a save is made
+ * against it ("a saving throw against your spell save DC"). Left out only
+ * on a creature (its spells are items of their own) or where the text casts
+ * nothing: a wand's "cast the web spell (save DC 15)" and a potion's "the
+ * effect of the detect thoughts spell (save DC 13)" still want an activity. */
+const SPELL_SAVE_DC =
+  /(?<!\bagainst\s+(?:\S+\s+){0,3})\b(?:spell\s+)?sav(?:e|ing throw)\s+DC\b/gi;
+
+const CASTS = /\bcast\b|\bspell\s*\(\s*(?:spell\s+)?save DC\b/i;
 
 /** The text without the sentences about a save the creature (`self`)
  * itself makes. */
@@ -240,6 +344,22 @@ const LIMITED =
 const DURATION =
   /\bfor (?:1|one|\d+|ten) (?:round|minute|hour|day)s?\b|\buntil the (?:start|end) of (?:your|its|their|the \w+'s) next turn\b/i;
 
+/** The text a duration is looked for in: without how long until something
+ * can be used again ("can't take this action again until the start of its
+ * next turn", "can't use this feature again for 7 days"), and, where a cast
+ * activity casts the spell, without a spell's effect for a time ("the
+ * effect of the haste spell for 1 minute": the spell's duration). */
+function lastingText(text: string, acts: Raw[]): string {
+  const cast = acts.some((a) => a.type === 'cast');
+  return sentencesOf(
+    text.replace(/\bcan(?:'t|not)\b[^.]*?\bagain\b[^.]*/gi, ''),
+  )
+    .filter(
+      (s) => !(cast && /\beffects? of (?:the|a|an) [^.]*?\bspell\b/i.test(s)),
+    )
+    .join(' ');
+}
+
 const CONDITIONS =
   'blinded|charmed|deafened|frightened|grappled|incapacitated|invisible|paralyzed|petrified|poisoned|prone|restrained|stunned|unconscious';
 const APPLIES = new RegExp(
@@ -248,9 +368,12 @@ const APPLIES = new RegExp(
 );
 /** Words before a condition that mean it isn't applied ("can't be
  * charmed", "until you … or have the Incapacitated condition", "ends if
- * it is incapacitated", "a creature that is invisible"). */
+ * it is incapacitated", "a creature that is invisible", "neither reduce
+ * your Speed nor cause you to have the Paralyzed condition", "can't be
+ * grappled, petrified, knocked prone", "effects that would knock it
+ * prone"). */
 const NOT_APPLIED =
-  /(?:n't|\bnot|\bimmune|\bagainst|\bending)\W*(?:\w+\W+){0,2}$|\b(?:until|unless|while)\b[^.]*$|\bif\b[^,.;]*$|\bor\s+$|\b(?:that|who|which)\s+$/i;
+  /(?:n't|\bnot|\bimmune|\bagainst|\bending)\W*(?:\w+\W+){0,2}$|\b(?:until|unless|while)\b[^.]*$|\bif\b[^,.;]*$|\bor\s+$|\b(?:that|who|which)\s+$|(?:n't|\bnot|\bnor|\bneither)\b[^.]*\bcause\s+(?:\w+\s+){1,3}to\s+$|n't\s+be\s+(?:\w+,?\s+(?:or\s+)?){1,5}$|\bwould\s+$/i;
 
 /** The conditions a text puts on someone, with the sentence; not those a
  * creature (`self`) gets itself ("she has the Blinded condition"). */
@@ -552,11 +675,16 @@ function itemGaps(
   // A creature's own saves ("the barghest must succeed on a DC 15
   // Constitution saving throw or be banished") are nothing it does.
   // The bearer's own saves ("Advantage on saving throws against extreme
-  // cold", "a +1 bonus to saving throws") are no save it forces either.
-  const forced = (opts.self ? othersSaves(text, opts.self) : text).replace(
-    OWN_SAVES,
-    '',
-  );
+  // cold", "a +1 bonus to saving throws", "when you fail a Dexterity
+  // saving throw") are no save it forces either.
+  // Nor is a DC an ability check sets, or a spell save DC where nothing is
+  // cast.
+  let forced = (opts.self ? othersSaves(text, opts.self) : text)
+    .replace(OWN_SAVES, '')
+    .replace(YOUR_SAVES, '')
+    .replace(CHECK_DC, '');
+  if (opts.self || !CASTS.test(text))
+    forced = forced.replace(SPELL_SAVE_DC, '');
   const found = MECHANICS.filter(([w, rx]) =>
     rx.test(w === 'a save' ? forced : text),
   );
@@ -635,18 +763,20 @@ function itemGaps(
       conditions++;
     }
   // How long a condition lasts is part of that condition's gap.
+  const lasting = lastingText(text, acts);
   if (
     type !== 'spell' &&
     acts.length &&
     !grantsItems(d) &&
     !effects.length &&
     !conditions &&
-    DURATION.test(text)
+    DURATION.test(lasting)
   )
     add(
       'duration',
       'activities and no effect, while its text says how long something lasts',
-      DURATION,
+      undefined,
+      quoteFor(lasting, DURATION),
     );
   // A creature's traits and actions take no advancement.
   if (type === 'feat' && !opts.prefix)

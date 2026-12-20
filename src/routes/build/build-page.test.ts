@@ -429,7 +429,7 @@ describe('a finished run', () => {
     expect(general).toContain('2 creatures may be missing ability scores');
     expect(general).toContain("tables weren't checked against the page");
     expect(hasAction(body, 'save-again')).toBe(true);
-    expect(body).toContain('Send to Foundry');
+    expect(body).toContain('data-slot="send-to-foundry"');
     expect(body).toContain('Conversion summary');
     expect(body).toContain('C:\\Data\\content\\foundry\\Tester; Ember Rods.json');
   });
@@ -1209,7 +1209,7 @@ describe('name it', () => {
   });
 });
 
-describe('review and send', () => {
+describe('review conversion, then send to Foundry', () => {
   it('opens once the file is written, and says Foundry is not ready while its details are filled in', async () => {
     const page = new BuildPage(fakeIo({ stage: 'foundry', build: { landedAt: 't' } }));
     await page.open(SOURCE.file);
@@ -1217,7 +1217,21 @@ describe('review and send', () => {
     const body = html(page);
     expect(hasAction(body, 'open-in-files')).toBe(true);
     expect(body).toContain('Send opens once the Foundry details are filled in');
-    expect(body).not.toContain('Send to Foundry');
+    expect(body).not.toContain('data-slot="send-to-foundry"');
+  });
+
+  it('reviews in step 4 and sends from its own step 5, current once the Foundry version is saved', async () => {
+    const page = new BuildPage(fakeIo({ stage: 'done', build: { landedAt: 't', appliedAt: 't', savedAt: 't' } }));
+    await page.open(SOURCE.file);
+    expect(page.step).toBe(4);
+    const body = html(page);
+    const review = body.slice(body.indexOf('id="build-step-4"'), body.indexOf('id="build-step-5"'));
+    const send = body.slice(body.indexOf('id="build-step-5"'));
+    expect(review).toContain('Conversion summary');
+    expect(review).not.toContain('data-slot="send-to-foundry"');
+    expect(send).toContain('data-slot="send-to-foundry"');
+    expect(hasAction(send, 'save-again')).toBe(true);
+    expect(hasAction(send, 'open-in-files')).toBe(true);
   });
 
   it('a run held for a loss still offers the send, and Accept the loss under the book', async () => {
@@ -1229,7 +1243,7 @@ describe('review and send', () => {
     expect(page.step).toBe(3);
     expect(page.lossWaiting).toBe(true);
     const body = html(page);
-    expect(body).toContain('Send to Foundry');
+    expect(body).toContain('data-slot="send-to-foundry"');
     expect(body).toContain("isn't in Foundry yet");
     expect(body).toContain('data-slot="loss-waiting"');
     const book = summaryGroup(body, 'book');

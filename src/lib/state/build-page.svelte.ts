@@ -206,8 +206,8 @@ const STEPS: { key: StripStep['key']; label: string }[] = [
   { key: 'save', label: 'Save the Foundry version' },
 ];
 
-/** The page's four steps, shown together; `BuildPage.step` is the one in hand (0-based). */
-export const PAGE_STEPS = ['Add your book', 'Name it', 'Convert', 'Review and send'] as const;
+/** The page's five steps, shown together; `BuildPage.step` is the one in hand (0-based). */
+export const PAGE_STEPS = ['Add your book', 'Name it', 'Convert', 'Review conversion', 'Send to Foundry'] as const;
 
 export class BuildPage {
   readonly io: BuildIo;
@@ -379,13 +379,15 @@ export class BuildPage {
     return d;
   });
   /**
-   * The step in hand, 0 to 3: add the book, name it, convert, review and send.
+   * The step in hand, 0 to 4: add the book, name it, convert, review the conversion, send to Foundry.
    * Converting runs on through the Foundry details; review starts once the
    * Foundry version is saved, though the file can be looked at from when it lands.
    */
-  step = $derived.by<0 | 1 | 2 | 3>(() => {
+  step = $derived.by<0 | 1 | 2 | 3 | 4>(() => {
     const stage = this.build?.stage;
-    if (stage === 'save' || stage === 'done') return 3;
+    // Sending is next once the run is done; until then (saving, or held for a loss) the review is.
+    if (stage === 'done') return 4;
+    if (stage === 'save') return 3;
     if (this.build || this.detailsConfirmed) return 2;
     if (this.input.trim() && this.source) return 1;
     return 0;
@@ -749,7 +751,7 @@ export class BuildPage {
     return this.agent?.config?.[category] ?? this.agentOptions?.find((o) => o.category === category)?.current ?? '';
   }
 
-  /** The brew went to a Foundry world from step 4: keep that with the run. */
+  /** The brew went to a Foundry world from step 5: keep that with the run. */
   async recordSend(world: string): Promise<void> {
     try {
       await recordFoundrySend(this.file, world, this.io);

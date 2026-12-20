@@ -90,6 +90,29 @@ export function gateAll(
   return out;
 }
 
+/**
+ * The gate's picks kept to the records named, by `recordKeyId` (a fixed
+ * eval list, or records a person chose). Gate with every family whole
+ * first (`all`), so a named record goes even when it has no gap. A
+ * species' or background's own record stays beside its kept traits (the
+ * native fields go on it). `missing`: the names no record of the brew has.
+ */
+export function onlyRecords(
+  gated: ReadonlyMap<string, GateResult[]>,
+  ids: ReadonlySet<string>,
+): { gated: Map<string, GateResult[]>; missing: string[] } {
+  const out = new Map<string, GateResult[]>();
+  const found = new Set<string>();
+  for (const [family, results] of gated) {
+    const kept = results.filter((g) => ids.has(recordKeyId(g.record.key)));
+    if (!kept.length) continue;
+    for (const g of kept) found.add(recordKeyId(g.record.key));
+    const parents = results.filter((g) => g.reasons.includes('parent') && !kept.includes(g));
+    out.set(family, [...parents, ...kept]);
+  }
+  return { gated: out, missing: [...ids].filter((id) => !found.has(id)) };
+}
+
 const promptRecord = (ctx: IntakeContext, id: string, reasons: PromptRecord['reasons'], redo?: string): PromptRecord => ({
   record: ctx.record.get(id)!,
   reasons,

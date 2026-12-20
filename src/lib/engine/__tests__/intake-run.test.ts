@@ -1,6 +1,7 @@
 /** Tests for engine/intake — families, the gate, prompts, reply checks, the
  * overlay and a dry run through the synced exporter, on made-up records. */
 import { describe, it, expect } from 'vitest';
+import { RULES } from '../intake/templates.ts';
 import {
   applyIntakeOverlay,
   brewFamilies,
@@ -10,6 +11,7 @@ import {
   emptyOverlay,
   gateAll,
   gateFamily,
+  onlyRecords,
   hasMechanics,
   intakeOverlayText,
   loose,
@@ -145,6 +147,20 @@ describe('families', () => {
     expect(m.foundryClassFeature).toHaveLength(2);
     expect(m.foundryClassFeature[0]).toMatchObject({ className: 'Tinker', level: 1, _merge: { flags: true } });
   });
+  it('keeps the gate to named records, gap or not, with a background beside its feature', () => {
+    const ctx = prepareIntake(brew, { exporter, refs });
+    const all = gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) });
+    const bg = ctx.families.find((f) => f.kind === 'background')!;
+    const feature = bg.records[1];
+    const ids = new Set(['classfeature|gear lore|testbrew|tinker|testbrew|1', feature.id, 'feat|no such feat|testbrew']);
+    const { gated, missing } = onlyRecords(all, ids);
+    const picked = [...gated.values()].flat().map((g) => g.record.id);
+    expect(picked).toContain('classfeature|gear lore|testbrew|tinker|testbrew|1');
+    expect(picked).toContain(feature.id);
+    expect(picked).not.toContain('classfeature|spark jolt|testbrew|tinker|testbrew|1');
+    expect(gated.get(bg.id)!.map((g) => g.record.key.prop)).toEqual(['background', 'backgroundFeature']);
+    expect(missing).toEqual(['feat|no such feat|testbrew']);
+  });
 });
 
 describe('the export, read by record', () => {
@@ -239,6 +255,19 @@ describe('reply checks', () => {
     expect(errs).toContain('quote not in the record');
     expect(errs).toContain('must be 1-16 letters or digits');
     expect(errs).toContain("isn't one dnd5e's own content uses");
+  });
+
+  it('takes a die count worked out in brackets, as dnd5e writes it, and still refuses a bare one', () => {
+    const roll = (formula: string) =>
+      checkCall(ctx, call, reply({
+        verdict: 'change',
+        why: 'x',
+        activities: [{ quote: 'A whip of fire lashes one creature you can see within range.', foundryId: actId, roll: { formula } }],
+      })).records[0].errors.filter((e) => e.includes('formula'));
+    expect(roll('(@item.level)d6')).toEqual([]);
+    expect(roll('(1 + @abilities.wis.mod)d8 + @mod')).toEqual([]);
+    expect(roll('(floor(@item.level / 2))d8')).toEqual([]);
+    expect(roll('@prof d6').join('\n')).toContain("isn't a number, dice or a function");
   });
 
   it('rewrites an old change key through SHIM_FIELDS, with a warning', () => {
@@ -336,6 +365,41 @@ describe('native fields, options and scales', () => {
     expect(errs).toContain('not a field this record may propose');
     expect(errs).toContain('"Wheel" isn\'t a named entry');
   });
+
+  it("doesn't blame a reply for schema messages the file already has", () => {
+    // A made-up validator: the file's own _meta always fails (a source id
+    // too short); a record fails only for what the reply would add.
+    const validate = (doc: Record<string, unknown>) => {
+      const out = ['/_meta/sources/0/json: Must NOT have fewer than 6 characters.'];
+      const feature = (doc.classFeature as Record<string, unknown>[] | undefined)?.[0];
+      if (feature && Array.isArray(feature.skillProficiencies) && 'flying' in (feature.skillProficiencies[0] as object))
+        out.push('/classFeature/0/skillProficiencies/0: must NOT have additional properties');
+      return out;
+    };
+    const ask = (value: unknown) =>
+      checkReply(
+        {
+          records: [
+            {
+              key: input.key,
+              verdict: 'change',
+              why: 'x',
+              native: [{ field: 'skillProficiencies', value, quote: 'You gain proficiency in the Perception skill.' }],
+              activities: [{ quote: 'Your reach is 5 feet', type: 'utility', activation: { type: 'action' } }],
+            },
+          ],
+        },
+        [input],
+        refs,
+        { validate, meta: { sources: [{ json: 'TB' }] } },
+      ).records[0];
+    const good = ask([{ perception: true }]);
+    expect(good.errors).toEqual([]);
+    expect(good.verdict).toBe('change');
+    const bad = ask([{ flying: true }]);
+    expect(bad.errors.join('\n')).toContain('schema (native): /classFeature/0/skillProficiencies/0');
+    expect(bad.errors.join('\n')).not.toContain('_meta');
+  });
 });
 
 describe('the overlay', () => {
@@ -406,6 +470,17 @@ describe('text helpers', () => {
     expect(quoteIn('must make a DC 11 Dexterity saving throw', text)).toBe(true);
     expect(quoteIn('Each creature … fire damage.', text)).toBe(true);
     expect(quoteIn('cold damage', text)).toBe(false);
+  });
+});
+
+describe('the rules on keep and change', () => {
+  // reply.ts refuses a "change" carrying none of these, so the prompt must
+  // name them all and say where a note alone goes.
+  it('name every field a change can carry, and send a note alone to keep', () => {
+    const rule2 = RULES.split('\n').find((l) => l.startsWith('2. ')) ?? '';
+    for (const f of ['activit', 'effect', '"system"', '"type"', '"native"', '"options"', '"scales"', '"sideData"'])
+      expect(rule2).toContain(f);
+    expect(rule2).toMatch(/note[^.]*answer "keep"/);
   });
 });
 

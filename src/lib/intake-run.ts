@@ -26,6 +26,7 @@ import {
   saveIntakeFixes,
   saveIntakePlan,
   retireIntakeCalls,
+  setAsideIntakeReplies,
   applyIntakeDecisions,
   writeIntakeIntoFile,
 } from '#lib/api/index.ts';
@@ -88,6 +89,8 @@ export interface IntakeIo {
   readText?: (file: string) => Promise<string>;
   /** Move calls a re-plan left behind out of `calls/`. */
   retire?: (file: string, ids: string[]) => Promise<void>;
+  /** Set aside the answers of calls asked again under the same id. */
+  setAsideReplies?: (file: string, ids: string[]) => Promise<void>;
   /** Deterministic fixes' call files and the state. */
   saveFixes?: (file: string, fix: Omit<FixStep, 'state'>, state: IntakeState) => Promise<void>;
   /** "Apply to file": the brew's new text, overlay and state, after a backup. */
@@ -132,6 +135,7 @@ export const apiIntakeIo: IntakeIo = {
   readText: (file) => readHomebrewText(file),
   saveFixes: (file, fix, state) => saveIntakeFixes(file, fix, state),
   retire: (file, ids) => retireIntakeCalls(file, ids),
+  setAsideReplies: (file, ids) => setAsideIntakeReplies(file, ids),
   writeToFile: (file, write) => writeIntakeIntoFile(file, write),
 };
 
@@ -187,6 +191,11 @@ export async function planIntakeRun(
     callTokens,
     answered: new Set(files.replied),
   });
+  // A call asked again under the same id (its answer failed the check, and
+  // nothing it asks about changed): the old answer goes first, or the call
+  // reads as answered and is never asked or checked again.
+  const again = step.calls.map((c) => c.meta.id).filter((id) => files.results[id]);
+  if (again.length) await io.setAsideReplies?.(file, again);
   // Unanswered calls of an earlier split: out of the state, their files set aside.
   const stale = staleCalls(files.calls, step.state, files.replied);
   const planned = withoutCalls(step.state, stale);

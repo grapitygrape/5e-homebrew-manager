@@ -318,6 +318,23 @@ export async function retireCalls(brewFile: string, ids: readonly string[]): Pro
         .catch(() => undefined);
 }
 
+/**
+ * The answers of calls asked again under the same id (an answer that failed
+ * its check): each reply and its result move to `superseded/` in their
+ * folders, so the call waits for a new answer.
+ */
+export async function setAsideReplies(brewFile: string, ids: readonly string[]): Promise<void> {
+  if (!ids.length) return;
+  for (const folder of ['replies', 'results']) {
+    const dir = path.join(intakeDir(brewFile), folder);
+    await fs().mkdir(path.join(dir, 'superseded'));
+    for (const id of ids)
+      await fs()
+        .rename(path.join(dir, `${safeId(id)}.json`), path.join(dir, 'superseded', `${safeId(id)}.json`))
+        .catch(() => undefined);
+  }
+}
+
 // ---- calls, replies, results --------------------------------------------------------
 
 /** What a call asked about: `calls/<id>.json` (records, hashes, kind, the prompt's size). */

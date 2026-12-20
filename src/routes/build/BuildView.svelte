@@ -1,10 +1,10 @@
 <!--
   BuildView - the Build New Source page's body, over a BuildPage (lib/state/
-  build-page.svelte.ts). Four steps, all on the page at once, the one in hand
+  build-page.svelte.ts). Five steps, all on the page at once, the one in hand
   open: add your book, name it (nothing starts until the name is confirmed),
-  convert (what will happen, who answers, then the run), review and send
-  (where the brew is now: the file, Foundry, the site; then what is worth a
-  look). The page opens on the runs kept in the app data, so a run is found
+  convert (what will happen, who answers, then the run), review the
+  conversion (what is worth a look, and changes to make), send to Foundry
+  (where the brew is now: the file and Foundry). The page opens on the runs kept in the app data, so a run is found
   again after leaving. Kept apart from +page.svelte so a test can render it
   over a state class with a fake io.
 -->
@@ -244,7 +244,7 @@
   <ViewHeader>
     <h1>Build New Source</h1>
     <p>
-      Turn a book's text into a homebrew file, then send it to Foundry. Four steps. You can leave at any point; your
+      Turn a book's text into a homebrew file, then send it to Foundry. Five steps. You can leave at any point; your
       builds are listed here and on the Dashboard.
     </p>
   </ViewHeader>
@@ -493,7 +493,7 @@
       {:else if page.build && page.waiting.length && page.step === 2}
         <Badge variant="warning">{page.waiting.length} {plural(page.waiting.length, 'request')} waiting</Badge>
       {/if}
-      {#if page.step === 3}
+      {#if page.step > 2}
         <span class="build-muted build-step-summary">{page.requests.total} {plural(page.requests.total, 'request')} answered</span>
       {/if}
     </div>
@@ -653,7 +653,7 @@
   </section>
 
 
-  <!-- ── 4 Review and send ─────────────────────────────────────────────── -->
+  <!-- ── 4 Review conversion ───────────────────────────────────────────── -->
   <section
     id="build-step-4"
     class="build-step"
@@ -663,13 +663,48 @@
   >
     <div class="build-step-head">
       {@render stepNumber(3)}
-      <h2 id="build-review-title">Review and send</h2>
+      <h2 id="build-review-title">Review conversion</h2>
       {#if !landed}<span class="build-muted build-step-summary">Opens when the homebrew file is written</span>{/if}
     </div>
     {#if !landed}
+      <p class="build-muted">See what was kept and what was left out, and ask for changes before it goes to Foundry.</p>
+    {:else}
+      <!-- Every note is under its type in the Conversion summary; the loss that holds the run is said here too. -->
+      {#if page.lossWaiting}
+        <StatusText as="p" variant="warning" data-slot="loss-waiting">
+          {lossLine}, so the run waits for you: see Book under <a href="#build-conversion-summary">Conversion summary</a>.
+        </StatusText>
+      {/if}
+
+      {#if page.answeredSummary.length}
+        <h3 class="build-subhead">Who answered</h3>
+        <ul class="build-answered">
+          {#each page.answeredSummary as a (a.label)}<li>{a.label}: {a.by}</li>{/each}
+        </ul>
+      {/if}
+
+      <!-- A change sends the run back to Foundry, and more can be asked meanwhile.
+           The agent picker is Convert's while that step is open, so the page has one. -->
+      <ConversionSummary {page} picker={page.step === 2 ? undefined : agentPicker} />
+    {/if}
+  </section>
+
+  <!-- ── 5 Send to Foundry ─────────────────────────────────────────────── -->
+  <section
+    id="build-step-5"
+    class="build-step"
+    class:build-step-current={page.step === 4}
+    class:build-step-waiting={page.step < 4}
+    aria-labelledby="build-send-step-title"
+  >
+    <div class="build-step-head">
+      {@render stepNumber(4)}
+      <h2 id="build-send-step-title">Send to Foundry</h2>
+      {#if !landed}<span class="build-muted build-step-summary">Opens when the Foundry version is saved</span>{/if}
+    </div>
+    {#if !landed}
       <p class="build-muted">
-        See what was kept and what was left out, then send it to a Foundry world. Nothing reaches Foundry or your site
-        until you press the button.
+        Send it to a Foundry world. Nothing reaches Foundry until you press the button.
       </p>
     {:else}
       <p class="build-headline">
@@ -703,12 +738,6 @@
             <span class="build-where-detail">Send opens once the Foundry details are filled in.</span>
           {/if}
         </div>
-        <div class="build-where-row">
-          <strong>Your site</strong>
-          <Badge>Next deploy</Badge>
-          <span class="build-where-detail">Players see it on your site after you deploy.</span>
-          <Link size="small" variant="outlined" href="/deploy">Deploy Site</Link>
-        </div>
       </div>
       {#if page.sendReady}
         <div class="build-slots">
@@ -729,24 +758,6 @@
           </div>
         </div>
       {/if}
-
-      <!-- Every note is under its type in the Conversion summary; the loss that holds the run is said here too. -->
-      {#if page.lossWaiting}
-        <StatusText as="p" variant="warning" data-slot="loss-waiting">
-          {lossLine}, so the run waits for you: see Book under <a href="#build-conversion-summary">Conversion summary</a>.
-        </StatusText>
-      {/if}
-
-      {#if page.answeredSummary.length}
-        <h3 class="build-subhead">Who answered</h3>
-        <ul class="build-answered">
-          {#each page.answeredSummary as a (a.label)}<li>{a.label}: {a.by}</li>{/each}
-        </ul>
-      {/if}
-
-      <!-- Once the file is written: a change sends the run back to Foundry, and more can be asked meanwhile.
-           The agent picker is Convert's while that step is open, so the page has one. -->
-      {#if landed}<ConversionSummary {page} picker={page.step === 2 ? undefined : agentPicker} />{/if}
 
       <p class="build-muted build-another">
         <Link size="small" variant="text" href="/build">Build another book</Link>

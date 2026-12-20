@@ -317,7 +317,10 @@ class Checker {
     const bare = s
       .replace(/@[\w.-]+/g, '1')
       .replace(/\b(floor|ceil|max|min|round|abs)\b/g, '')
-      .replace(/\d+d\d+/g, '1');
+      .replace(/\d+d\d+/g, '1')
+      // A die count worked out in brackets, as dnd5e's own packs write it:
+      // "(@item.level)d6", "(1 + @abilities.wis.mod)d8".
+      .replace(/\)d\d+/g, ')');
     if (!/^[\d\s+\-*/().,]*$/.test(bare)) this.errors.push(`${where}: formula "${s}" has something that isn't a number, dice or a function`);
   }
   damage(where: string, parts: unknown) {
@@ -772,14 +775,26 @@ export function checkReply(
     if (fields.length && input.sideKey) result.side = { array: input.sideKey, entry };
 
     // Schema.
+    // Only what the proposal adds counts: a message the file already has
+    // without it (its own `_meta`, a record that already fails) isn't the
+    // reply's fault, as "apply to file" keeps a record unless it would add one.
     if (opts.validate && !c.errors.length) {
+      const meta = opts.meta ?? {};
+      const fileOwn = new Set(opts.validate({ _meta: meta }));
       if (result.side)
-        for (const m of opts.validate({ _meta: opts.meta ?? {}, [result.side.array]: [result.side.entry] }).slice(0, 5))
+        for (const m of opts
+          .validate({ _meta: meta, [result.side.array]: [result.side.entry] })
+          .filter((m) => !fileOwn.has(m))
+          .slice(0, 5))
           c.errors.push(`${where} schema: ${m}`);
       if (input.raw && nativeOut.length) {
         const patched = clone(input.raw);
         for (const x of nativeOut) setPath(patched, x.field, x.value);
-        for (const m of opts.validate({ _meta: opts.meta ?? {}, [input.key.prop]: [patched] }).slice(0, 5))
+        const before = new Set(opts.validate({ _meta: meta, [input.key.prop]: [input.raw] }));
+        for (const m of opts
+          .validate({ _meta: meta, [input.key.prop]: [patched] })
+          .filter((m) => !before.has(m))
+          .slice(0, 5))
           c.errors.push(`${where} schema (native): ${m}`);
       }
     }
