@@ -1,6 +1,7 @@
 <!--
   Schema Reference - a tab per format: the homebrew JSON a type is written in,
-  and the Foundry (dnd5e) document it exports to. The selected type rides
+  and the Foundry (dnd5e) document it exports to (unreleased, so a
+  release build draws no tab bar). The selected type rides
   along in `?type=`, so switching tabs shows the same type in the other
   format: a homebrew type as the document it exports to, a Foundry type as
   the first homebrew type that exports to it.
@@ -8,6 +9,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import TabNav from '#lib/ui/TabNav.svelte';
+  import { unreleased } from '#lib/state/unreleased.svelte.ts';
   import {
     FOUNDRY_SCHEMA,
     foundrySchemaFor,
@@ -48,7 +50,9 @@
 </script>
 
 <div class="reference-view">
-  <TabNav class="reference-tabs" label="Schema Reference" {tabs} />
+  {#if unreleased.on}
+    <TabNav class="reference-tabs" label="Schema Reference" {tabs} />
+  {/if}
   <div class="reference-body">{@render children()}</div>
 </div>
 

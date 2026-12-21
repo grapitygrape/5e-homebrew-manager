@@ -21,6 +21,7 @@
   import type { EntitySchema } from '#lib/engine/audit/index.ts';
   import { getTypeSchema, toEntitySchema } from '#lib/api/index.ts';
   import { foundrySchemaFor } from '#lib/engine/json-renderer/foundry/index.ts';
+  import { unreleased } from '#lib/state/unreleased.svelte.ts';
   import ReferenceShell from './ReferenceShell.svelte';
 
   let { data }: PageProps = $props();
@@ -28,7 +29,10 @@
   const selected = $derived(
     page.url.searchParams.get('type') ?? data.types[0]?.type ?? null,
   );
-  const exportsTo = $derived(selected ? foundrySchemaFor(selected) : undefined);
+  // The Foundry tab is unreleased: where it doesn't show, nothing links to it.
+  const exportsTo = $derived(
+    unreleased.on && selected ? foundrySchemaFor(selected) : undefined,
+  );
 
   function choose(type: string) {
     void goto(`?type=${encodeURIComponent(type)}`, {

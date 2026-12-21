@@ -36,6 +36,7 @@
   import FoundryExportModal from '#lib/components/FoundryExportModal.svelte';
   import { FilesPage } from '#lib/state/files-page.svelte.ts';
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
+  import { unreleased } from '#lib/state/unreleased.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import View from '#lib/ui/View.svelte';
@@ -59,6 +60,8 @@
   /** The files Build New Source made, so their rows can link back to the build. */
   let builds = $state<Map<string, BuildListing>>(new Map());
   onMount(() => {
+    // Build New Source is unreleased: where it doesn't show, no row links to it.
+    if (!unreleased.on) return;
     listBuilds()
       .then((list) => (builds = new Map(list.map((b) => [b.file, b]))))
       .catch(() => undefined);

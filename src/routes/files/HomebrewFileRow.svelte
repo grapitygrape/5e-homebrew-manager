@@ -14,6 +14,7 @@
   import type { HomebrewFiles } from '#lib/api/index.ts';
   import type { FilesPage } from '#lib/state/files-page.svelte.ts';
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
+  import { unreleased } from '#lib/state/unreleased.svelte.ts';
   import { goto } from '$app/navigation';
   import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
@@ -33,6 +34,7 @@
     upstream,
     canDeploy,
     page,
+    showUnreleased,
   }: {
     f: FileRow;
     /** The Build New Source run that made this file, if one did. */
@@ -41,7 +43,11 @@
     upstream?: Upstream;
     canDeploy: boolean;
     page: FilesPage;
+    /** Offer Export to Foundry and Prepare for Foundry; tests set it, the app follows state/unreleased. */
+    showUnreleased?: boolean;
   } = $props();
+
+  const offerUnreleased = $derived(showUnreleased ?? unreleased.on);
 
   type BylinePart = {
     kind: 'source' | 'file' | 'authors' | 'date' | 'size' | 'upstream';
@@ -127,6 +133,10 @@
               !!f.error || !page.bridge.connected || busy(page.checking),
             onselect: () => page.checkFoundry(f.file),
           },
+        ]
+      : []),
+    ...(foundryEnabled.on && offerUnreleased
+      ? [
           {
             label: 'Export to Foundry',
             action: 'export-foundry',

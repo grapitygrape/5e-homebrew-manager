@@ -1,5 +1,5 @@
 /**
- * lib/nav.ts — the sidebar's entries. Kept apart from
+ * lib/nav.ts — the sidebar's entries, and which of them show. Kept apart from
  * the layout so a test can read the list without mounting the app shell.
  */
 export interface NavItem {
@@ -8,6 +8,8 @@ export interface NavItem {
   icon: string;
   /** Draws a rule above the item to start a new group. */
   divider?: boolean;
+  /** Only in a dev build; the page also goes home outside one (state/unreleased.svelte.ts). */
+  devOnly?: boolean;
 }
 
 export const NAV: NavItem[] = [
@@ -17,9 +19,9 @@ export const NAV: NavItem[] = [
   { href: '/files', label: 'Manage Homebrew Files', icon: 'fa-files' },
   { href: '/replacement', label: 'Replace Content', icon: 'fa-swap' },
   { href: '/lists', label: 'Lists, Shops, Tables', icon: 'fa-clipboard-list' },
-  { href: '/foundry', label: 'Browse Foundry', icon: 'fa-magnifying-glass' },
+  { href: '/foundry', label: 'Browse Foundry', icon: 'fa-magnifying-glass', devOnly: true },
   // Build New Source leads its group: it's where most creators start.
-  { href: '/build', label: 'Build New Source', icon: 'fa-hammer', divider: true },
+  { href: '/build', label: 'Build New Source', icon: 'fa-hammer', divider: true, devOnly: true },
   { href: '/parser', label: 'Homebrew File Builder', icon: 'fa-brackets-curly' },
   { href: '/guides', label: 'Conversion Guides', icon: 'fa-book-open-cover' },
   { href: '/reference', label: 'Schema Reference', icon: 'fa-list-tree' },
@@ -27,3 +29,21 @@ export const NAV: NavItem[] = [
   { href: '/sources', label: 'Source Data Repos', icon: 'fa-code-branch' },
   { href: '/settings', label: 'Settings', icon: 'fa-gear' },
 ];
+
+/**
+ * The entries to draw: dev-only ones only in a dev build. A hidden entry that
+ * started a group hands its rule to the next one shown, so the group stays.
+ */
+export function visibleNav(nav: readonly NavItem[], dev: boolean): NavItem[] {
+  const shown: NavItem[] = [];
+  let rule = false;
+  for (const item of nav) {
+    if (item.devOnly && !dev) {
+      rule ||= !!item.divider;
+      continue;
+    }
+    shown.push(rule && !item.divider ? { ...item, divider: true } : item);
+    rule = false;
+  }
+  return shown;
+}

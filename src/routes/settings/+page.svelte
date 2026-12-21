@@ -21,6 +21,7 @@
   import { forget } from '#lib/state/page-cache.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
+  import { unreleased } from '#lib/state/unreleased.svelte.ts';
   import { resetSourceDisplay } from '#lib/state/source-display.svelte.ts';
   import Badge from '#lib/ui/Badge.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
@@ -327,6 +328,10 @@
       </div>
     </Panel>
 
+    <!-- Build New Source and Export to Foundry are unreleased. Where they
+         don't show, their settings are hidden and the saved values go back
+         unchanged, because Save writes every field the form holds. -->
+    {#if unreleased.on}
     <Panel>
       <div class="settings-card-head"><h2>Converting books</h2></div>
 
@@ -348,6 +353,13 @@
         </p>
       </div>
     </Panel>
+    {:else}
+      <input
+        type="hidden"
+        name="convertedBy"
+        value={data.app.convertedBy.join(', ')}
+      />
+    {/if}
 
     <Panel>
       <div class="settings-card-head" id="foundry-installs">
@@ -401,6 +413,7 @@
       {#if bridgeLoadError}
         <StatusText as="p" variant="error">{bridgeLoadError}</StatusText>
       {/if}
+      {#if unreleased.on}
       <div class="src-row">
         <label for="foundryParentFolder">Export to Foundry: parent folder</label>
         <div class="field">
@@ -434,6 +447,16 @@
           colours off; a book's folder keeps any colour it already has.
         </p>
       </div>
+      {:else}
+        <input
+          type="hidden"
+          name="foundryParentFolder"
+          value={data.app.foundryParentFolder}
+        />
+        {#if data.app.foundryFolderColors}
+          <input type="hidden" name="foundryFolderColors" value="on" />
+        {/if}
+      {/if}
       {/if}
     </Panel>
 
@@ -590,6 +613,31 @@
         </p>
       </div>
     </Panel>
+
+    <!-- Dev builds only. Not a saved setting: no name, so Save leaves it out,
+         and it takes effect as it's clicked (state/unreleased.svelte.ts). -->
+    {#if unreleased.dev}
+    <Panel>
+      <div class="settings-card-head"><h2>Developer</h2></div>
+      <div class="src-row">
+        <label class="local-only-toggle">
+          <input
+            type="checkbox"
+            data-action="toggle-unreleased"
+            checked={unreleased.hidden}
+            onchange={(e) => unreleased.hide(e.currentTarget.checked)}
+          />
+          Hide unreleased features
+        </label>
+        <p class="hint">
+          Shows the app as a release build draws it: no Build New Source,
+          Browse Foundry, Export to Foundry, Prepare for Foundry or Foundry tab
+          in the Schema Reference. Takes effect at once, without Save, and is
+          remembered in this browser only. This card is in dev builds only.
+        </p>
+      </div>
+    </Panel>
+    {/if}
   </form>
 
   <p class="store">

@@ -47,15 +47,18 @@
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { startAppUpdates } from '#lib/state/app-update.svelte.ts';
   import { startIntakeAgent } from '#lib/intake-agent.ts';
-  import { NAV } from '#lib/nav.ts';
+  import { NAV, visibleNav } from '#lib/nav.ts';
+  import { unreleased } from '#lib/state/unreleased.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
 
   let { children } = $props();
 
   const STORAGE_KEY = 'hbm-sidebar-collapsed';
 
-  // The entries live in lib/nav.ts.
-  const nav = NAV;
+  // The entries live in lib/nav.ts; dev-only ones show only while unreleased features do.
+  const nav = $derived(visibleNav(NAV, unreleased.on));
+  // The desktop app or a container: where a coding agent can reach the app.
+  let agentReachable = $state(false);
 
   let collapsed = $state(false);
 
@@ -98,7 +101,6 @@
   onMount(() => {
     // Releases are checked in the desktop app and a container, not in dev.
     let stopUpdates: (() => void) | undefined;
-    let stopIntakeAgent: (() => void) | undefined;
     collapsed =
       document.documentElement.classList.contains('sidebar-collapsed');
     // The gist may name the Foundry importer; until it answers, the last name is shown.
@@ -115,8 +117,7 @@
       }
       if (runtime.tauri || caps.containerMode) {
         stopUpdates = startAppUpdates();
-        // A coding agent's intake steps run here (lib/intake-agent.ts).
-        stopIntakeAgent = startIntakeAgent();
+        agentReachable = true;
         isSetupCompleted()
           .then((done) =>
             done || page.url.pathname === '/setup' ? null : goto('/setup'),
@@ -129,8 +130,13 @@
     return () => {
       stopProbe();
       stopUpdates?.();
-      stopIntakeAgent?.();
     };
+  });
+
+  // A coding agent's intake steps run here (lib/intake-agent.ts), while the
+  // unreleased features show.
+  $effect(() => {
+    if (agentReachable && unreleased.on) return startIntakeAgent();
   });
 
   // Single Foundry bridge polling loop: keeps every view's status fresh and

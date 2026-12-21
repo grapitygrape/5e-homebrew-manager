@@ -25,13 +25,15 @@ const file = (over: Partial<FileRow> = {}): FileRow =>
     ...over,
   }) as FileRow;
 
-function row(opts: { open?: boolean; canDeploy?: boolean; f?: FileRow } = {}) {
+function row(
+  opts: { open?: boolean; canDeploy?: boolean; f?: FileRow; showUnreleased?: boolean } = {},
+) {
   const page = new FilesPage();
   const f = opts.f ?? file();
   if (opts.open) page.toggleRow(f.file);
   // Svelte's hydration comments sit between a button and its label.
   return render(HomebrewFileRow, {
-    props: { f, canDeploy: opts.canDeploy ?? false, page },
+    props: { f, canDeploy: opts.canDeploy ?? false, page, showUnreleased: opts.showUnreleased },
   }).body.replace(/<!--[\s\S]*?-->/g, '');
 }
 
@@ -45,6 +47,16 @@ describe('HomebrewFileRow', () => {
     expect(body).not.toMatch(/spell/);
     expect(hasAction(body, 'deploy')).toBe(false);
     expect(hasAction(row({ canDeploy: true }), 'deploy')).toBe(true);
+  });
+
+  it('offers the Foundry export and intake only in a dev build', () => {
+    const release = row({ showUnreleased: false });
+    expect(hasAction(release, 'check-foundry')).toBe(true);
+    expect(hasAction(release, 'export-foundry')).toBe(false);
+    expect(hasAction(release, 'prepare-foundry')).toBe(false);
+    const dev = row({ showUnreleased: true });
+    expect(hasAction(dev, 'export-foundry')).toBe(true);
+    expect(hasAction(dev, 'prepare-foundry')).toBe(true);
   });
 
   it('draws the counts once expanded', () => {

@@ -15,6 +15,7 @@
   import { aggregateAudit } from '#lib/engine/audit/index.ts';
   import { errorText, formatLocalDate, formatNumber, plural } from '#lib/util.ts';
   import { listingState, type BuildListing } from '#lib/engine/build/index.ts';
+  import { unreleased } from '#lib/state/unreleased.svelte.ts';
   import {
     getDashboardContent,
     getLastDeployRun,
@@ -110,9 +111,11 @@
       .catch(() => (published = null));
 
     // A failure leaves the section offering a first build: it's a way in, not a report.
-    listBuilds()
-      .then((b) => (builds = remember(BUILDS_KEY, b)))
-      .catch(() => (builds = builds ?? []));
+    // Build New Source is unreleased: where it doesn't show, there is no Builds section.
+    if (unreleased.on)
+      listBuilds()
+        .then((b) => (builds = remember(BUILDS_KEY, b)))
+        .catch(() => (builds = builds ?? []));
 
     const readContent = getDashboardContent();
     (content ? tracked(readContent) : readContent)
@@ -362,6 +365,7 @@
     </RowCard>
   </Panel>
 
+  {#if unreleased.on}
   <h2 id="builds-heading">Builds</h2>
   <Panel flush aria-labelledby="builds-heading" data-section="builds">
     <RowCard>
@@ -408,6 +412,7 @@
       </RowCard>
     {/each}
   </Panel>
+  {/if}
 </View>
 
 <style>

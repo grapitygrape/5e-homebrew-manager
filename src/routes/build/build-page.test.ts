@@ -16,7 +16,7 @@ import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeFiles, 
 import { outlineOf, type BuildCallState, type BuildListing, type BuildSource, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
 import { ChangeStalledError, type BuildIo, type ChangeOutcome } from '#lib/build-run.ts';
 import { BuildPage } from '#lib/state/build-page.svelte.ts';
-import { NAV } from '#lib/nav.ts';
+import { NAV, visibleNav } from '#lib/nav.ts';
 import { actionTag, actionTags, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 import BuildView from './BuildView.svelte';
 
@@ -142,6 +142,17 @@ describe('nav', () => {
     expect(hrefs.indexOf('/parser')).toBe(hrefs.indexOf('/build') + 1);
     expect(NAV.find((i) => i.href === '/build')?.divider).toBe(true);
     expect(NAV.find((i) => i.href === '/parser')?.divider).toBeFalsy();
+  });
+
+  it('leaves the unreleased pages out of a release build, and keeps the group they started', () => {
+    const release = visibleNav(NAV, false);
+    const hrefs = release.map((i) => i.href);
+    expect(hrefs).not.toContain('/build');
+    expect(hrefs).not.toContain('/foundry');
+    // The file builder now leads the group Build New Source led.
+    expect(release.find((i) => i.href === '/parser')?.divider).toBe(true);
+    expect(hrefs).toContain('/lists');
+    expect(visibleNav(NAV, true)).toEqual(NAV);
   });
 });
 

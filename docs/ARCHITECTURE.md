@@ -146,6 +146,13 @@ thin wrappers over it.
 - **Plain files on disk:** All settings, blocklists, replacement maps, price
   overrides, and module manifests live as human-editable JSON/text files — never
   in an opaque database.
+- **Unreleased features are dev only:** Build New Source, Browse Foundry,
+  Export to Foundry, Prepare for Foundry and the Schema Reference's Foundry tab
+  show only in a dev build. `src/lib/state/unreleased.svelte.ts` holds the one
+  flag (`unreleased.on`, from `import.meta.env.DEV`); a release build draws no
+  way in and their addresses go home. A new way into one of them reads that
+  flag. In a dev build, Settings → Developer hides them the same way, to see
+  what a release shows.
 - **Verification:** `npm run verify` runs bundle checks, `svelte-check`, Vitest,
   `mimic:check`, guide coverage audit, and guide enum checks; Rust changes are
   verified with `cargo test -p hm-core -p hm-backend` and `cargo check --workspace`.
