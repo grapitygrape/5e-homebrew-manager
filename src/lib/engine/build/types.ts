@@ -159,6 +159,8 @@ export interface BuildConverted {
   rejected?: { prop: string; name: string; reason: string }[];
   /** Printed page = PDF page + pageOffset, drafted from the page numbers the PDF prints: the records' pages (unset: 0). */
   pageOffset?: number;
+  /** The converter's spells' printed classes that aren't official, by spell name (lower case): listed when the book defines them. */
+  spellClasses?: Record<string, string[]>;
 }
 
 /** What the run keeps of the input (`source/`). */

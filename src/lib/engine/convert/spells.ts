@@ -349,6 +349,8 @@ export interface ParseSpellsOptions {
   classOverride?: Record<string, string[]>;
   /** The PDF's text, for a class list marker dropped. */
   pdfText?: string;
+  /** Collects each spell's printed classes that aren't official, by spell name: a build lists the ones its book defines. */
+  otherClasses?: Map<string, string[]>;
   /** Problems for the report. */
   warn?: string[];
 }
@@ -627,6 +629,10 @@ export function parseSpells(
     const cls = (opts.classOverride?.[name] ?? classes).filter((c) =>
       SPELL_CLASSES.includes(c),
     );
+    const other = (opts.classOverride?.[name] ?? classes)
+      .map((c) => c.replace(/[*_.]/g, '').trim())
+      .filter((c) => c && !SPELL_CLASSES.includes(c));
+    if (other.length) opts.otherClasses?.set(name, other);
     if (cls.length) {
       sp.classes = {
         fromClassList: cls.map((c) => ({

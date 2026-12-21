@@ -219,6 +219,8 @@ export interface ConvertResult {
   /** Roll tables read from the PDF's page layout ("Title (1d20)", d100 tables in two roll columns, untitled runs 1..N). */
   rollTables: RollTable[];
   report: Report;
+  /** Each spell's printed classes that aren't official, by spell name (lower case): a build lists those its book defines. */
+  spellClasses?: Record<string, string[]>;
   /** The markdown after repairs and fixes, as the converter read it. */
   markdown: string;
   repairs: RepairLog;
@@ -386,6 +388,7 @@ export function convertBook(input: ConvertInput): ConvertResult {
 
   let spell: SpellJson[] = [];
   let spellSpans = new Map<number, [number, string]>();
+  const otherClasses = new Map<string, string[]>();
   const spellRange = sectionOr(input.sections.spells, 'spell');
   if (spellRange) {
     const [a, b] = spellRange;
@@ -396,6 +399,7 @@ export function convertBook(input: ConvertInput): ConvertResult {
       tagger,
       pdfText: input.pdfText,
       warn: warnings,
+      otherClasses,
     };
     ({ spells: spell, spans: spellSpans } = parseSpells(L, a, b, spellOpts));
     // A spell the book prints away from its spells section (a subclass's own cantrip): read on its own, as items are.
@@ -789,6 +793,9 @@ export function convertBook(input: ConvertInput): ConvertResult {
     background,
     backgroundFluff,
     backgroundIntro,
+    ...(otherClasses.size
+      ? { spellClasses: Object.fromEntries([...otherClasses].map(([n, c]) => [n.toLowerCase(), c])) }
+      : {}),
     modProse: mods.log,
     monsterFluff: fluff,
     book,

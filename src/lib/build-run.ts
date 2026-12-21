@@ -109,7 +109,7 @@ import {
 } from '#lib/engine/intake/index.ts';
 import { renderFile } from '#lib/engine/json-renderer/api/index.ts';
 import type { Bookmark } from '#lib/engine/markdown/index.ts';
-import { errorText, type Obj } from '#lib/util.ts';
+import { errorText, isObj, type Obj } from '#lib/util.ts';
 import {
   apiIntakeIo,
   applyIntakeStaged,
@@ -504,6 +504,7 @@ export async function startBuild(
       book: converted.book as unknown as Obj[],
       contents: converted.contents as unknown as Obj[],
       ...(pageOffset ? { pageOffset } : {}),
+      ...(converted.spellClasses ? { spellClasses: converted.spellClasses } : {}),
     },
   });
 
@@ -1032,6 +1033,25 @@ function mergedBook(
   return { data: placed.map((p) => p.sec), contents: placed.map((p) => p.entry) };
 }
 
+/**
+ * The book's own classes on the converter's spells: a printed class that
+ * isn't official goes on the spell's list once the brew has that class, with
+ * its source, so the link works. One the book doesn't define stays off.
+ */
+function listBookClasses(lists: Record<string, Obj[]>, printed: Record<string, string[]> | undefined): void {
+  if (!printed || !lists.class?.length) return;
+  const classes = new Map(lists.class.map((c) => [String(c.name ?? '').toLowerCase(), c]));
+  for (const sp of lists.spell ?? []) {
+    const own = (printed[String(sp.name ?? '').toLowerCase()] ?? []).map((n) => classes.get(n.toLowerCase())).filter((c): c is Obj => !!c);
+    if (!own.length) continue;
+    const list = isObj(sp.classes) && Array.isArray(sp.classes.fromClassList) ? (sp.classes.fromClassList as Obj[]) : [];
+    const add = own
+      .map((c) => ({ name: String(c.name), source: String(c.source) }))
+      .filter((c) => !list.some((x) => String(x.name).toLowerCase() === c.name.toLowerCase()));
+    sp.classes = { ...(isObj(sp.classes) ? sp.classes : {}), fromClassList: [...list, ...add] };
+  }
+}
+
 /** The brew file's text: the converter's records first, then each checked request's, in document order; then the one book text. */
 function landedBrew(
   build: BuildState,
@@ -1090,6 +1110,8 @@ function landedBrew(
         }
       }
     }
+
+  listBookClasses(lists, src.converted?.spellClasses);
 
   const secs = Math.floor(at.getTime() / 1000);
   const book = mergedBook(src.converted, outline, pieces);

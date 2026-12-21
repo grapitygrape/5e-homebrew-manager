@@ -402,6 +402,25 @@ describe('build run, through fake files', () => {
     expect(brew.spell.map((s) => s.name)).toEqual(['Ashen Veil', 'Spark', 'Frost Nail']);
   });
 
+  it("lists a spell's class the book defines, with the book as its source, and leaves out one it doesn't", async () => {
+    const { disk, io } = fakeIo();
+    const book = `${SPELLS.replace('**Casting Time:** 1 action', '**Classes:** Bard, Occultist, Inventor\n\n**Casting Time:** 1 action')}\n\n# Occultist\n\nA keeper of secrets.`;
+    await startBuild({ markdown: book, source: SOURCE }, io);
+    answer(disk, { typeOf: (h) => (['Ashen Veil', 'Spark', 'Frost Nail'].includes(h) ? 'spell' : h === 'Occultist' ? 'class' : 'book') });
+    await checkBuildReplies(SOURCE.file, io);
+    const call = kinds(disk, 'build-convert')[0];
+    disk.replies[call.id] = fence({ class: [{ name: 'Occultist', hd: { number: 1, faces: 8 }, proficiency: ['int'], classFeatures: [] }] });
+    await checkBuildReplies(SOURCE.file, io);
+
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { spell: Obj[] };
+    expect(brew.spell.find((s) => s.name === 'Ashen Veil')?.classes).toEqual({
+      fromClassList: [
+        { name: 'Bard', source: 'PHB' },
+        { name: 'Occultist', source: 'TestBook' },
+      ],
+    });
+  });
+
   it('each run of spells goes to the converter', async () => {
     const { disk, io } = fakeIo();
     // A chapter heading between the spells (a summon's stat block, say) ends the drafted spells section.
