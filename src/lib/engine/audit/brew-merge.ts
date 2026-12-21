@@ -85,6 +85,64 @@ function fencedJson(text: string): string[] {
   return out;
 }
 
+/**
+ * Whether pasted text is JSON to merge rather than prose to convert: the
+ * whole text is a JSON object (or array), or every fenced json block in it
+ * is (a model's reply, notes and all). Rules text that only has braces in it
+ * (`{@spell fireball}`) is prose.
+ */
+export function isJsonPaste(text: string): boolean {
+  const blocks = fencedJson(text);
+  const parts = blocks.length ? blocks : [text.trim()];
+  return parts.every((p) => {
+    try {
+      const v: unknown = JSON.parse(p);
+      return typeof v === 'object' && v !== null;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * A model's reply split for review: the JSON the merge reads, and the rest
+ * (its notes on what it changed, Review, an INCOMPLETE line), which the merge
+ * never reads. Found by the same fences as the merge. One block comes out
+ * bare; several keep their fences, so the merge still reads each. With no
+ * fenced block, the whole reply is the JSON and there are no notes.
+ */
+export function splitReply(text: string): { json: string; notes: string } {
+  const lines = text.split(/\r?\n/);
+  const blocks: string[] = [];
+  const rest: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const open = FENCE_OPEN.exec(lines[i]);
+    if (!open) {
+      rest.push(lines[i]);
+      continue;
+    }
+    const close = new RegExp(`^[ \\t]*\`{${open[1].length},}[ \\t]*$`);
+    let j = i + 1;
+    while (j < lines.length && !close.test(lines[j])) j++;
+    if (['', 'json', 'jsonc'].includes(open[2].toLowerCase()))
+      blocks.push(lines.slice(i + 1, j).join('\n'));
+    else rest.push(...lines.slice(i, j + 1));
+    i = j;
+  }
+  if (!blocks.length) return { json: text.trim(), notes: '' };
+  const json =
+    blocks.length === 1
+      ? blocks[0].trim()
+      : blocks.map((b) => `\`\`\`json\n${b.trim()}\n\`\`\``).join('\n\n');
+  // A rule left where the block was, and the blank lines around it, go too.
+  const notes = rest
+    .join('\n')
+    .replace(/^\s*(?:-{3,}\s*)?/, '')
+    .replace(/(?:\s*-{3,})?\s*$/, '')
+    .replace(/\n{3,}/g, '\n\n');
+  return { json, notes };
+}
+
 function parseJson(text: string, what: string): unknown {
   try {
     return JSON.parse(text);

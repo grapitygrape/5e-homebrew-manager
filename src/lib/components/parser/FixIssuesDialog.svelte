@@ -2,9 +2,10 @@
   FixIssuesDialog - the Validate tab's Fix issues, in two steps. Check
   content: the prompt listing every problem with the entities and their
   guides, to copy or to run with the creator's agent (desktop). Review
-  changes: the reply, the agent's or one pasted in, then Update your file
-  merges its JSON into the editor, unsaved. The step and reply live on the
-  controller, so a closed dialog reopens where it was left.
+  changes: Run moves here at once, with a banner while the agent works; its
+  notes show apart from the JSON, which goes in the box. Update your file
+  merges the JSON into the editor, unsaved. The step, reply and run live on
+  the controller, so a closed dialog reopens where it was left.
 -->
 <script lang="ts">
   import type { ParserController } from '#lib/state/parser-controller.svelte.ts';
@@ -14,8 +15,8 @@
   import Button from '#lib/ui/Button.svelte';
   import Modal from '#lib/ui/Modal.svelte';
   import Steps from '#lib/ui/Steps.svelte';
-  import PasteField from '#lib/components/PasteField.svelte';
   import PromptReview from './PromptReview.svelte';
+  import ReplyReview from './ReplyReview.svelte';
   import { REVIEW_FIELD } from './paste-fields.ts';
 
   let {
@@ -29,7 +30,7 @@
   let prompt = $state('');
   let loading = $state(false);
   let promptError = $state('');
-  let running = $state(false);
+  const running = $derived(ctl.agentRun?.dialog === 'fix');
   const close = () => (ctl.dialog = null);
 
   // Built when the step opens, from the editor as it is then.
@@ -56,28 +57,29 @@
     ctl.fixStep = step;
   }
 
-  async function run() {
-    running = true;
-    promptError = '';
-    try {
-      ctl.fixReply = await ctl.runFix(prompt);
-      go(1);
-    } catch (e) {
-      promptError = errorText(e);
-    } finally {
-      running = false;
-    }
+  function run() {
+    pending.error = '';
+    void ctl.runFix(prompt);
+  }
+
+  /** The paste path: the box takes a whole reply, and the agent's notes go. */
+  function paste() {
+    ctl.fixFromAgent = false;
+    ctl.fixNotes = '';
+    go(1);
   }
 
   async function update() {
     if (!(await pending.run(() => ctl.mergeReply(ctl.fixReply)))) return;
     ctl.fixReply = '';
+    ctl.fixNotes = '';
+    ctl.fixFromAgent = false;
     ctl.fixStep = 0;
     close();
   }
 
   const canRun = $derived(
-    desktop && ctl.agent.ready && !!prompt && !loading && !running,
+    desktop && ctl.agent.ready && !!prompt && !loading && !ctl.agentRun,
   );
 </script>
 
@@ -94,12 +96,17 @@
       error={promptError}
       pick={ctl.agent}
       {desktop}
-      {running}
     />
   {:else}
     <h3 class="fix-title">Review changes</h3>
-    <PasteField
-      {...REVIEW_FIELD}
+    <ReplyReview
+      field={REVIEW_FIELD}
+      heading="Fixed content"
+      fromAgent={ctl.fixFromAgent}
+      notes={ctl.fixNotes}
+      phase={running ? (ctl.agentRun?.phase ?? null) : null}
+      runError={ctl.agentError?.dialog === 'fix' ? ctl.agentError.text : ''}
+      agent={ctl.agent.label}
       error={pending.error}
       onsubmit={update}
       bind:value={ctl.fixReply}
@@ -113,7 +120,7 @@
         variant={desktop ? 'secondary' : 'primary'}
         data-action="paste-reply"
         disabled={running}
-        onclick={() => go(1)}>I'll paste in the reply</Button
+        onclick={paste}>I'll paste in the reply</Button
       >
       {#if desktop}
         <Button
@@ -130,7 +137,7 @@
         variant="primary"
         data-action="update-file"
         onclick={update}
-        disabled={pending.busy || !ctl.fixReply.trim()}
+        disabled={pending.busy || running || !ctl.fixReply.trim()}
         title="Ctrl+Enter"
         >{pending.busy ? 'Updating…' : 'Update your file'}</Button
       >

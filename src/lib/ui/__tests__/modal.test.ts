@@ -9,7 +9,6 @@ import type { Component } from 'svelte';
 import ChildCascadeModal from '#lib/components/blocklist/ChildCascadeModal.svelte';
 import DuplicatesModal from '#lib/components/replacement/DuplicatesModal.svelte';
 import FoundryScanModal from '#lib/components/replacement/FoundryScanModal.svelte';
-import PasteDialog from '#lib/components/PasteDialog.svelte';
 
 const noop = () => {};
 
@@ -48,20 +47,6 @@ const cases: [string, Component<any>, Record<string, unknown>, string][] = [
     FoundryScanModal,
     { rules: [], onclose: noop },
     'Scan Foundry',
-  ],
-  [
-    'PasteDialog',
-    PasteDialog,
-    {
-      title: 'Merge in JSON',
-      label: 'Reply',
-      intro: 'Paste it.',
-      action: 'Merge',
-      busyAction: 'Merging.',
-      onsubmit: async () => {},
-      onclose: noop,
-    },
-    'Merge in JSON',
   ],
 ];
 

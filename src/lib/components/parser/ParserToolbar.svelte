@@ -84,13 +84,15 @@
         </Button>
       {/if}
       <Button
-        data-action="merge-json"
-        onclick={() => (ctl.dialog = 'merge')}
-        title="Paste a model's JSON reply and merge its entries into the editor"
+        data-action="conversion-wizard"
+        onclick={() => (ctl.dialog = 'wizard')}
+        title="Convert pasted text into homebrew for this file with an AI model, or paste homebrew JSON to merge it in"
       >
-        <i class="fa-sharp-duotone fa-regular fa-code-merge" aria-hidden="true"
+        <i
+          class="fa-sharp-duotone fa-regular fa-wand-magic-sparkles"
+          aria-hidden="true"
         ></i>
-        Merge in JSON
+        Conversion wizard
       </Button>
       {#if ctl.activeDrafts.length}
         <Button

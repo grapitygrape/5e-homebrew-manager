@@ -3,7 +3,8 @@
   shared by Fix issues and the Homebrew wizard. The title with Copy on its
   right, then the agent to run it with (desktop only), then anything the
   caller adds (the wizard's types), then the prompt itself. The dialog's own
-  footer holds "I'll paste in the reply" and the run button.
+  footer holds "I'll paste in the reply" and the run button; a run moves on
+  to the review step (ReplyReview).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -22,7 +23,6 @@
     error = '',
     pick,
     desktop,
-    running = false,
     children,
   }: {
     title: string;
@@ -33,7 +33,6 @@
     pick: AgentPick;
     /** Only the desktop app can start an agent. */
     desktop: boolean;
-    running?: boolean;
     children?: Snippet;
   } = $props();
 
@@ -72,14 +71,10 @@
       Copy
     </Button>
   </div>
-  {#if desktop}<AgentPicker {pick} disabled={running} />{/if}
+  {#if desktop}<AgentPicker {pick} />{/if}
   {@render children?.()}
   {#if copied}<StatusText variant="ok">{copied}</StatusText>{/if}
   {#if error}<StatusText variant="error">{error}</StatusText>{/if}
-  {#if running}<StatusText
-      >{pick.label} is working on it. It may ask permission to open a file or
-      a page.</StatusText
-    >{/if}
   <TextareaInput
     class="prompt-review-text"
     mono

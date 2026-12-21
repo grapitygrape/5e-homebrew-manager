@@ -25,11 +25,9 @@
   import { page } from '$app/state';
   import { replaceState } from '$app/navigation';
   import { ParserController } from '#lib/state/parser-controller.svelte.ts';
-  import PasteDialog from '#lib/components/PasteDialog.svelte';
   import HomebrewWizard from '#lib/components/parser/HomebrewWizard.svelte';
   import FixIssuesDialog from '#lib/components/parser/FixIssuesDialog.svelte';
   import ProseCompareDialog from '#lib/components/parser/ProseCompareDialog.svelte';
-  import { MERGE_FIELD } from '#lib/components/parser/paste-fields.ts';
   import ParserToolbar from '#lib/components/parser/ParserToolbar.svelte';
   import OutlinePane from '#lib/components/parser/OutlinePane.svelte';
   import CompactOutline from '#lib/components/parser/CompactOutline.svelte';
@@ -103,16 +101,6 @@
     <FixIssuesDialog {ctl} />
   {:else if ctl.dialog === 'prose'}
     <ProseCompareDialog {ctl} />
-  {:else if ctl.dialog === 'merge'}
-    <PasteDialog
-      title="Merge in JSON"
-      {...MERGE_FIELD}
-      action="Merge"
-      busyAction="Merging…"
-      bind:value={ctl.replyText}
-      onsubmit={ctl.mergeReply}
-      onclose={() => (ctl.dialog = null)}
-    />
   {/if}
 
   <div class="panes" class:expanded>

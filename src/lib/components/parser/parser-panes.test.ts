@@ -4,7 +4,7 @@
  * controller: stats and actions in the header, the grouped object tree, and
  * schema plus link issues under the right object in the Validate data.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from 'svelte/server';
 import { createRawSnippet } from 'svelte';
 import { BARE_SCHEMA, parseHomebrewFile } from '#lib/engine/audit/index.ts';
@@ -20,6 +20,7 @@ import ProseCompareDialog from './ProseCompareDialog.svelte';
 import IconPickerPane from './IconPickerPane.svelte';
 import HomebrewWizard from './HomebrewWizard.svelte';
 import FixIssuesDialog from './FixIssuesDialog.svelte';
+import { REVIEW_FIELD } from './paste-fields.ts';
 import { keyOf } from '#lib/state/parser-controller.svelte.ts';
 import type {
   FoundryIconIndex,
@@ -217,19 +218,40 @@ describe('OutlinePane', () => {
     expect(body).toMatch(/Validate\s*<span[^>]*tab-count[^>]*>\s*2\s*</);
   });
 
-  it('has Outline, Preview and Validate tabs, with the wizard above the search', () => {
+  it('has Outline, Preview and Validate tabs, and the wizard in the header', () => {
+    const ctl = parsedController();
     const body = render(OutlinePane, {
-      props: { ctl: parsedController(), tab: 'nav' },
+      props: { ctl, tab: 'nav' },
     }).body.replace(/<!--[\s\S]*?-->/g, '');
     const tabs = [...body.matchAll(/role="tab"[^>]*>([^<]*)/g)].map((m) =>
       m[1].trim(),
     );
     expect(tabs).toEqual(['Outline', 'Preview', 'Validate']);
-    const wizard = actionTag(body, 'conversion-wizard');
-    expect(wizard).not.toBe('');
-    expect(body.indexOf(wizard)).toBeLessThan(
-      body.indexOf('placeholder="Search…"'),
-    );
+    expect(body).toContain('placeholder="Search…"');
+    expect(hasAction(body, 'conversion-wizard')).toBe(false);
+    // The wizard takes Merge in JSON's place: it merges pasted JSON too.
+    const head = render(ParserToolbar, { props: { ctl } }).body;
+    expect(hasAction(head, 'conversion-wizard')).toBe(true);
+    expect(hasAction(head, 'merge-json')).toBe(false);
+  });
+
+  it("sends pasted JSON straight to the wizard's merge, and prose to its prompt", () => {
+    const ctl = parsedController();
+    const reply = '```json\n{ "spell": [{ "name": "Gamma", "source": "MeBrew" }] }\n```';
+    ctl.convertText = reply;
+    ctl.wizardNext();
+    expect(ctl.wizardStep).toBe(2);
+    expect(ctl.wizardJson).toBe(true);
+    expect(ctl.replyText).toBe(reply);
+    expect(ctl.replyFromAgent).toBe(false);
+    const body = render(HomebrewWizard, { props: { ctl, desktop: true } }).body;
+    expect(body).toContain('data-slot="json-skip"');
+
+    ctl.wizardStep = 0;
+    ctl.convertText = 'Gamma Bolt. 1st-level evocation. {@damage 2d6} fire.';
+    ctl.wizardNext();
+    expect(ctl.wizardStep).toBe(1);
+    expect(ctl.wizardJson).toBe(false);
   });
 
   it('flags objects built from _copy or _versions, with what they use', () => {
@@ -492,6 +514,41 @@ describe('Check content', () => {
       expect(hasAction(body, 'run-prompt')).toBe(false);
       expect(hasAction(body, 'agent-pick')).toBe(false);
     }
+  });
+
+  it('moves to Review changes as it runs, and keeps the notes out of the box', async () => {
+    const ctl = parsedController();
+    ctl.agent.agent = { id: 'claude-acp' };
+    let answer!: (text: string) => void;
+    vi.spyOn(ctl.agent, 'ask').mockReturnValue(
+      new Promise((done) => (answer = done)),
+    );
+    const run = ctl.runFix('Fix these.');
+    // At once: the review step, with the banner.
+    expect(ctl.fixStep).toBe(1);
+    expect(ctl.agentRun?.phase).toBe('Claude is fixing the issues');
+    let body = render(FixIssuesDialog, { props: { ctl, desktop: true } }).body;
+    expect(body).toContain('Claude is fixing the issues');
+    expect(isDisabled(actionTag(body, 'update-file'))).toBe(true);
+
+    answer(
+      '```json\n{ "spell": [{ "name": "Beta Ray", "source": "MeBrew", "level": 1 }] }\n```\n\n## Review\n\n- Set the level to 1.',
+    );
+    await run;
+    expect(ctl.agentRun).toBeNull();
+    expect(ctl.fixReply).toBe(
+      '{ "spell": [{ "name": "Beta Ray", "source": "MeBrew", "level": 1 }] }',
+    );
+    body = render(FixIssuesDialog, { props: { ctl, desktop: true } }).body;
+    const notes = body.match(/data-slot="reply-notes"[^>]*>([^<]*)</)?.[1];
+    expect(notes).toBe('## Review\n\n- Set the level to 1.');
+    // The agent's JSON is labelled for what it is; the paste instructions are for the paste path.
+    expect(hasAction(body, 'copy-reply')).toBe(true);
+    expect(body).not.toContain(REVIEW_FIELD.intro);
+    ctl.fixFromAgent = false;
+    body = render(FixIssuesDialog, { props: { ctl, desktop: true } }).body;
+    expect(hasAction(body, 'copy-reply')).toBe(false);
+    expect(body).toContain(REVIEW_FIELD.intro);
   });
 
   it('opens Fix issues from the Validate tab', () => {

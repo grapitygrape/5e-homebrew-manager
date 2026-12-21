@@ -1,7 +1,7 @@
 <!--
   PasteField — a hint, a large textarea that fills the space, and the last
-  action's error. Ctrl+Enter submits when there is text. Used by PasteDialog
-  and the Builder's Homebrew wizard.
+  action's error. Ctrl+Enter submits when there is text. Used by the
+  Builder's Homebrew wizard.
 -->
 <script lang="ts">
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
@@ -12,6 +12,8 @@
     placeholder?: string;
     value?: string;
     error?: string;
+    /** While the text is still coming (an agent answering). */
+    disabled?: boolean;
     onsubmit: () => void;
   }
 
@@ -21,11 +23,12 @@
     placeholder,
     value = $bindable(''),
     error = '',
+    disabled = false,
     onsubmit,
   }: Props = $props();
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && value.trim())
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && value.trim() && !disabled)
       onsubmit();
   }
 </script>
@@ -37,6 +40,7 @@
   mono
   autofocus
   {placeholder}
+  {disabled}
   aria-label={label}
   {onkeydown}
   bind:value

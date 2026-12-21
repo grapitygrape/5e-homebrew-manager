@@ -4,6 +4,8 @@ import {
   parseModelReply,
   mergeIntoBrew,
   describeMerge,
+  splitReply,
+  isJsonPaste,
 } from '../audit/brew-merge.ts';
 
 // Tab-indented like most brew files, with a quirk JSON.stringify wouldn't
@@ -402,5 +404,74 @@ describe('mergeIntoBrew — a whole pasted file', () => {
     const doc = JSON.parse(r.text);
     expect(Object.keys(doc)).toEqual(['_meta', 'spell', 'item']);
     expect(r.warnings).toEqual([]);
+  });
+});
+
+describe('splitReply', () => {
+  // As an agent answers: a rule, the JSON, then its notes in markdown.
+  const reply = [
+    '---',
+    '```json',
+    '{ "spell": [{ "name": "Minor Appearance Modification", "source": "DMS" }] }',
+    '```',
+    '',
+    '## Review',
+    '',
+    '- Kept "colour" as the source spells it.',
+    '',
+    '```text',
+    'Spell Lists. Bard, Sorcerer',
+    '```',
+  ].join('\n');
+
+  it('puts only the JSON in the box, and the merge reads it the same', () => {
+    const { json } = splitReply(reply);
+    expect(json).toBe(
+      '{ "spell": [{ "name": "Minor Appearance Modification", "source": "DMS" }] }',
+    );
+    expect(parseModelReply(json)).toEqual(parseModelReply(reply));
+  });
+
+  it('keeps every note, quoted blocks too, without the rule or the JSON', () => {
+    expect(splitReply(reply).notes).toBe(
+      [
+        '## Review',
+        '',
+        '- Kept "colour" as the source spells it.',
+        '',
+        '```text',
+        'Spell Lists. Bard, Sorcerer',
+        '```',
+      ].join('\n'),
+    );
+  });
+
+  it('keeps several blocks fenced, so each still merges', () => {
+    const two = '```json\n{"spell":[{"name":"A","source":"S"}]}\n```\nand\n```json\n{"feat":[{"name":"B","source":"S"}]}\n```';
+    const { json, notes } = splitReply(two);
+    expect(parseModelReply(json)).toEqual(parseModelReply(two));
+    expect(notes).toBe('and');
+  });
+
+  it('takes an unfenced reply whole, with no notes', () => {
+    expect(splitReply(' {"spell": []} ')).toEqual({ json: '{"spell": []}', notes: '' });
+  });
+});
+
+describe('isJsonPaste', () => {
+  // The wizard's first step: JSON skips the conversion and goes to the merge.
+  it('takes a brew, an entry list or a model reply as JSON', () => {
+    expect(isJsonPaste('{ "spell": [{ "name": "A", "source": "S" }] }')).toBe(true);
+    expect(isJsonPaste('Here it is:\n```json\n{ "spell": [] }\n```\n## Review\nnone')).toBe(true);
+  });
+
+  it('takes rules text as prose, braces, tags and all', () => {
+    expect(isJsonPaste('Fireball\nDeals {@damage 8d6} fire damage.')).toBe(false);
+    expect(isJsonPaste('{@spell fireball} is a 3rd-level spell.')).toBe(false);
+    expect(isJsonPaste('"Fireball"')).toBe(false);
+    expect(isJsonPaste('42')).toBe(false);
+    expect(isJsonPaste('')).toBe(false);
+    // A quoted block that isn't JSON keeps the paste prose.
+    expect(isJsonPaste('Stat block:\n```\nSTR 10 DEX 12\n```')).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 <!--
   OutlinePane — the Parser's right-hand pane, three tabs:
-  - Outline (Preview for a bare entry): the Conversion wizard button, search,
-    and the tree grouped by type. Rows that use `_copy`/`_versions` carry an
+  - Outline (Preview for a bare entry): search, and the tree grouped by
+    type. Rows that use `_copy`/`_versions` carry an
     icon whose tooltip says what they build from.
   - Preview (brew files): the object under the editor cursor, rendered
     (ObjectPreviewPane).
@@ -232,28 +232,16 @@
   </div>
   <div class="outline-card" role="tabpanel">
     {#if tab === 'nav'}
-      <div class="outline-tools">
-        <Button
-          class="outline-tool-button"
-          data-action="conversion-wizard"
-          onclick={() => (ctl.dialog = 'wizard')}
-          title="Convert pasted text into homebrew for this file with an AI model, in three steps"
-        >
-          <i
-            class="fa-sharp-duotone fa-regular fa-wand-magic-sparkles"
-            aria-hidden="true"
-          ></i>
-          Conversion wizard
-        </Button>
-        {#if !ctl.isEntry}
+      {#if !ctl.isEntry}
+        <div class="outline-tools">
           <TextInput
             class="filter"
             placeholder="Search…"
             bind:value={filter}
             aria-label="Search the outline"
           />
-        {/if}
-      </div>
+        </div>
+      {/if}
     {:else if tab === 'validate' && ctl.parsed && !ctl.parseError && !ctl.isEntry}
       <div class="outline-tools">
         <Button
@@ -651,7 +639,7 @@
     border-radius: var(--radius);
     box-shadow: var(--panel-shadow);
   }
-  /* Tab actions (Conversion wizard, Fix issues) and the Outline search */
+  /* Tab actions (Fix issues) and the Outline search */
   .outline-tools {
     display: flex;
     flex-direction: column;

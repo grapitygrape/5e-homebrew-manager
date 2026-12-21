@@ -1,8 +1,10 @@
 <!--
   HomebrewWizard — the Builder's three-step flow for new content: paste the
-  text, check the convert prompt (copy it to a chat, or run it with the
-  creator's agent on the desktop), then merge the reply into the editor. The
-  step, both texts and the picked types live on the controller, so a closed
+  text (homebrew JSON skips straight to the merge), check the convert prompt (copy it to a chat, or run it with the
+  creator's agent on the desktop), then merge the reply into the editor. A
+  run moves to the last step at once, with a banner while the agent works;
+  its notes show apart from the JSON, which goes in the box. The step, both
+  texts, the picked types and the run live on the controller, so a closed
   wizard reopens where it was left. A failed run or merge stays on its step
   with the error.
 -->
@@ -14,11 +16,12 @@
   import { errorText } from '#lib/util.ts';
   import Button from '#lib/ui/Button.svelte';
   import Modal from '#lib/ui/Modal.svelte';
-  import SelectInput from '#lib/ui/SelectInput.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import Steps from '#lib/ui/Steps.svelte';
+  import TogglePill from '#lib/ui/TogglePill.svelte';
   import PasteField from '#lib/components/PasteField.svelte';
   import PromptReview from './PromptReview.svelte';
+  import ReplyReview from './ReplyReview.svelte';
   import { CONVERT_FIELD, MERGE_FIELD } from './paste-fields.ts';
 
   let {
@@ -28,20 +31,18 @@
 
   const STEPS = ['Paste content', 'Check content', 'Add to your source'];
   const TITLES = [
-    'Paste content to convert',
+    'Paste content to convert or merge',
     'Check content',
     'Add converted content to your source',
   ];
-  const TYPES = convertTypes();
+  const TYPES = convertTypes().sort((a, b) => a.label.localeCompare(b.label));
 
   const pending = new PendingAction();
   let prompt = $state('');
   let warnings = $state<string[]>([]);
   let loading = $state(false);
   let promptError = $state('');
-  let running = $state(false);
-  /** The types the agent found, for "Check for me". */
-  let found = $state<string[]>([]);
+  const running = $derived(ctl.agentRun?.dialog === 'wizard');
   const close = () => (ctl.dialog = null);
 
   // Built when the step opens, and again when the text or the types change.
@@ -73,31 +74,37 @@
     ctl.wizardStep = step;
   }
 
-  function setMode(mode: string) {
-    ctl.convertTypes = mode === 'pick' ? [...found] : null;
+  /** Prose goes on to its prompt; JSON has nothing to convert, so it goes to the merge. */
+  function next() {
+    pending.error = '';
+    ctl.wizardNext();
   }
 
-  function toggleType(type: string, on: boolean) {
+  function toggleType(type: string) {
     const now = ctl.convertTypes ?? [];
-    ctl.convertTypes = on ? [...now, type] : now.filter((t) => t !== type);
+    ctl.convertTypes = now.includes(type)
+      ? now.filter((t) => t !== type)
+      : [...now, type];
   }
 
-  async function run() {
-    running = true;
-    promptError = '';
-    found = [];
-    try {
-      ctl.replyText = await ctl.runConvert(prompt, (types) => (found = types));
-      go(2);
-    } catch (e) {
-      promptError = errorText(e);
-    } finally {
-      running = false;
-    }
+  function run() {
+    pending.error = '';
+    void ctl.runConvert(prompt);
+  }
+
+  /** The paste path: the box takes a whole reply, and the agent's notes go. */
+  function paste() {
+    ctl.replyFromAgent = false;
+    ctl.wizardJson = false;
+    ctl.replyNotes = '';
+    go(2);
   }
 
   async function merge() {
     if (!(await pending.run(() => ctl.mergeReply(ctl.replyText, true)))) return;
+    ctl.replyNotes = '';
+    ctl.replyFromAgent = false;
+    ctl.wizardJson = false;
     ctl.wizardStep = 0;
     close();
   }
@@ -108,11 +115,9 @@
       ctl.agent.ready &&
       !!prompt &&
       !loading &&
-      !running &&
+      !ctl.agentRun &&
       (!picking || !!ctl.convertTypes?.length),
   );
-  const typeLabel = (type: string) =>
-    TYPES.find((t) => t.type === type)?.label ?? type;
 </script>
 
 <Modal title="Homebrew conversion wizard" onclose={close}>
@@ -125,7 +130,7 @@
     <PasteField
       {...CONVERT_FIELD}
       error={pending.error}
-      onsubmit={() => go(1)}
+      onsubmit={next}
       bind:value={ctl.convertText}
     />
   {:else if ctl.wizardStep === 1}
@@ -136,41 +141,47 @@
       error={promptError}
       pick={ctl.agent}
       {desktop}
-      {running}
     >
       <div class="wizard-types">
-        <label class="wizard-types-mode">
-          Types
-          <SelectInput
-            value={picking ? 'pick' : 'auto'}
-            data-action="convert-types"
-            disabled={running}
-            onchange={(e) =>
-              setMode((e.currentTarget as HTMLSelectElement).value)}
+        <div class="wizard-types-row">
+          <span class="wizard-types-label" id="wizard-types-label">Types</span>
+          <div
+            class="wizard-types-mode"
+            role="group"
+            aria-labelledby="wizard-types-label"
           >
-            <option value="auto">Check for me</option>
-            <option value="pick">Pick types</option>
-          </SelectInput>
-        </label>
+            <Button
+              size="small"
+              variant="text"
+              data-action="types-auto"
+              aria-pressed={!picking}
+              onclick={() => (ctl.convertTypes = null)}>Check for me</Button
+            >
+            <Button
+              size="small"
+              variant="text"
+              data-action="types-pick"
+              aria-pressed={picking}
+              onclick={() => (ctl.convertTypes ??= [])}>Pick types</Button
+            >
+          </div>
+        </div>
         {#if picking}
-          <div class="wizard-types-list" role="group" aria-label="Types to convert">
+          <div
+            class="wizard-types-list"
+            role="group"
+            aria-label="Types to convert"
+          >
             {#each TYPES as t (t.type)}
-              <label class="wizard-type">
-                <input
-                  type="checkbox"
-                  disabled={running}
-                  checked={ctl.convertTypes?.includes(t.type)}
-                  onchange={(e) => toggleType(t.type, e.currentTarget.checked)}
-                />
-                {t.label}
-              </label>
+              <TogglePill
+                data-action="type-pill"
+                pressed={ctl.convertTypes?.includes(t.type) ?? false}
+                onclick={() => toggleType(t.type)}>{t.label}</TogglePill
+              >
             {/each}
           </div>
         {:else}
           <p class="wizard-types-note">
-            {#if found.length}
-              Found {found.map(typeLabel).join(', ')}.
-            {/if}
             {desktop
               ? "Running it asks your agent which types the text holds, then sends the prompt with those types' guides in it. Pick types to see that prompt here."
               : 'The prompt points at the guides. Pick types to put their guides in it instead.'}
@@ -182,8 +193,18 @@
       {/each}
     </PromptReview>
   {:else}
-    <PasteField
-      {...MERGE_FIELD}
+    {#if ctl.wizardJson}<StatusText as="p" data-slot="json-skip"
+        >This is homebrew JSON, so there's nothing to convert. Check it, then
+        update your file to merge it in.</StatusText
+      >{/if}
+    <ReplyReview
+      field={MERGE_FIELD}
+      heading="Converted content"
+      fromAgent={ctl.replyFromAgent}
+      notes={ctl.replyNotes}
+      phase={running ? (ctl.agentRun?.phase ?? null) : null}
+      runError={ctl.agentError?.dialog === 'wizard' ? ctl.agentError.text : ''}
+      agent={ctl.agent.label}
       error={pending.error}
       onsubmit={merge}
       bind:value={ctl.replyText}
@@ -195,7 +216,8 @@
       <Button variant="text" onclick={close}>Cancel</Button>
       <Button
         variant="primary"
-        onclick={() => go(1)}
+        data-action="wizard-next"
+        onclick={next}
         disabled={!ctl.convertText.trim()}
         title="Ctrl+Enter">Next</Button
       >
@@ -204,8 +226,7 @@
       <Button
         variant={desktop ? 'secondary' : 'primary'}
         data-action="paste-reply"
-        disabled={running}
-        onclick={() => go(2)}>I'll paste in the reply</Button
+        onclick={paste}>I'll paste in the reply</Button
       >
       {#if desktop}
         <Button
@@ -213,16 +234,19 @@
           data-action="run-prompt"
           disabled={!canRun}
           title={ctl.agent.ready ? undefined : 'Pick an agent first'}
-          onclick={run}>{running ? 'Running…' : 'Run validation'}</Button
+          onclick={run}>Run validation</Button
         >
       {/if}
     {:else}
-      <Button variant="text" onclick={() => go(1)}>Back</Button>
+      <!-- JSON skipped Check content, so Back goes to the paste. -->
+      <Button variant="text" onclick={() => go(ctl.wizardJson ? 0 : 1)}
+        >Back</Button
+      >
       <Button
         variant="primary"
         data-action="update-file"
         onclick={merge}
-        disabled={pending.busy || !ctl.replyText.trim()}
+        disabled={pending.busy || running || !ctl.replyText.trim()}
         title="Ctrl+Enter"
         >{pending.busy ? 'Updating…' : 'Update your file'}</Button
       >
@@ -252,24 +276,31 @@
     font-size: var(--text-sm);
   }
 
-  .wizard-types-mode {
-    display: inline-flex;
-    align-self: start;
+  .wizard-types-row {
+    display: flex;
     align-items: center;
     gap: var(--space-2);
+  }
+
+  /* Two buttons joined on the fields' black; the pressed one is gold, as the type pills are. */
+  .wizard-types-mode {
+    display: inline-flex;
+    padding: var(--hm-space-0-5);
+    background: var(--bg-field);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+
+    & :global(.button[aria-pressed='true']) {
+      background: color-mix(in oklab, var(--gold) 14%, var(--bg-field));
+      box-shadow: inset 0 0 0 1px var(--gold);
+      color: var(--gold);
+    }
   }
 
   .wizard-types-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.25rem 1rem;
-  }
-
-  .wizard-type {
-    display: inline-flex;
-    align-items: center;
     gap: 0.375rem;
-    white-space: nowrap;
   }
 
   .wizard-types-note {

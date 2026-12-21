@@ -30,6 +30,9 @@ import {
   pointerLabel,
   readTypesReply,
   typesPrompt,
+  convertTypes,
+  splitReply,
+  isJsonPaste,
   BARE_SCHEMA,
   brewFileName,
   buildNewSource,
@@ -82,6 +85,20 @@ import {
 } from '#lib/prompt-client.ts';
 
 export type { ParserNote };
+
+/** An agent run from a Builder dialog: which one, and what it is doing now. */
+export interface AgentRun {
+  dialog: 'fix' | 'wizard';
+  phase: string;
+}
+
+/** "Spell, Subclass": the types a conversion carries guides for. */
+const typeLabels = (types: string[]): string => {
+  const all = convertTypes();
+  return types
+    .map((t) => all.find((x) => x.type === t)?.label ?? t)
+    .join(', ');
+};
 
 /** A schema issue located in the editor text. */
 export interface LocatedIssue {
@@ -214,10 +231,10 @@ export class ParserController {
   saving = $state(false);
   deploying = $state(false);
   note = $state<ParserNote | null>(null);
-  // The Homebrew wizard: text → a prompt for a model → its reply merged in.
-  // Merge in JSON is the wizard's last step on its own. The step and pasted
-  // texts are kept so a reopened dialog still has them.
-  dialog = $state<'wizard' | 'merge' | 'prose' | 'fix' | null>(null);
+  // The Homebrew wizard: text → a prompt for a model → its reply merged in;
+  // JSON pasted in goes straight to the merge. The step and pasted texts are
+  // kept so a reopened dialog still has them.
+  dialog = $state<'wizard' | 'prose' | 'fix' | null>(null);
   wizardStep = $state(0);
   convertText = $state('');
   replyText = $state('');
@@ -226,6 +243,19 @@ export class ParserController {
   // Fix issues: the prompt, then the reply to review and merge in.
   fixStep = $state(0);
   fixReply = $state('');
+  /** What the agent wrote besides the JSON (Review, Couldn't fix…): shown, never merged. */
+  fixNotes = $state('');
+  replyNotes = $state('');
+  /** The wizard's paste was JSON, so it went straight to the merge. */
+  wizardJson = $state(false);
+  /** The review step's reply came from the agent (not pasted by hand). */
+  fixFromAgent = $state(false);
+  replyFromAgent = $state(false);
+  /** The agent's run under way, for the dialog it is for, and what it is doing now. */
+  agentRun = $state<AgentRun | null>(null);
+  agentError = $state<{ dialog: AgentRun['dialog']; text: string } | null>(
+    null,
+  );
   /** The agent Fix issues and the wizard's prompts go to (desktop only). */
   readonly agent = new AgentPick();
   /** The prose kept for this brew's conversions (homebrew repo `_drafts`). */
@@ -884,40 +914,98 @@ export class ParserController {
     return result;
   };
 
-  /** Ask the agent to fix the issues; its whole reply. */
-  runFix = (prompt: string): Promise<string> =>
-    this.agent.ask(reviewedPrompt(prompt));
+  /**
+   * The wizard's Next from the paste: prose goes on to its prompt; JSON
+   * (isJsonPaste) has nothing to convert, so it goes to the last step as the
+   * reply to merge. No prose comes with it, so its merge keeps no draft.
+   */
+  wizardNext = (): void => {
+    if (!this.convertText.trim()) return;
+    if (!isJsonPaste(this.convertText)) {
+      this.wizardJson = false;
+      this.wizardStep = 1;
+      return;
+    }
+    this.replyText = this.convertText;
+    this.replyNotes = '';
+    this.replyFromAgent = false;
+    this.#convertedProse = null;
+    this.wizardJson = true;
+    this.wizardStep = 2;
+  };
 
   /**
-   * Ask the agent to convert the pasted text; its whole reply. With no types
-   * picked, it is asked which the text holds first, and the prompt it then
-   * gets carries those types' guides. `onTypes` hears which it found.
+   * Run Fix issues with the agent: Review changes opens at once with the
+   * run's banner, then gets the reply's JSON in its box and the notes beside.
    */
-  runConvert = async (
-    prompt: string,
-    onTypes?: (types: string[]) => void,
-  ): Promise<string> => {
-    let text = prompt;
-    if (!this.convertTypes) {
-      const types = readTypesReply(
-        await this.agent.ask(agentPrompt(typesPrompt(this.convertText))),
-      );
-      onTypes?.(types);
-      text = (
-        await makeConvertPrompt(
-          {
-            source: this.convertText,
-            file: this.fileName,
-            inHomebrew: !!this.fileParam,
-            doc: this.docRecord,
-          },
-          types,
-        )
-      ).text;
-    }
-    this.#convertedProse = this.convertText;
-    return this.agent.ask(reviewedPrompt(text));
+  runFix = (prompt: string): Promise<void> => {
+    this.fixStep = 1;
+    this.fixReply = '';
+    this.fixNotes = '';
+    this.fixFromAgent = true;
+    return this.#runAgent('fix', async (say) => {
+      say(`${this.agent.label} is fixing the issues`);
+      const reply = splitReply(await this.agent.ask(reviewedPrompt(prompt)));
+      this.fixReply = reply.json;
+      this.fixNotes = reply.notes;
+    });
   };
+
+  /**
+   * Run the wizard's conversion with the agent, as runFix does. With no
+   * types picked, it is asked which the text holds first, and the prompt it
+   * then gets carries those types' guides.
+   */
+  runConvert = (prompt: string): Promise<void> => {
+    this.wizardStep = 2;
+    this.wizardJson = false;
+    this.replyText = '';
+    this.replyNotes = '';
+    this.replyFromAgent = true;
+    return this.#runAgent('wizard', async (say) => {
+      const name = this.agent.label;
+      let text = prompt;
+      let types = this.convertTypes ?? [];
+      if (!this.convertTypes) {
+        say(`${name} is finding the types the text holds`);
+        types = readTypesReply(
+          await this.agent.ask(agentPrompt(typesPrompt(this.convertText))),
+        );
+        text = (
+          await makeConvertPrompt(
+            {
+              source: this.convertText,
+              file: this.fileName,
+              inHomebrew: !!this.fileParam,
+              doc: this.docRecord,
+            },
+            types,
+          )
+        ).text;
+      }
+      say(`${name} is converting: ${typeLabels(types)}`);
+      this.#convertedProse = this.convertText;
+      const reply = splitReply(await this.agent.ask(reviewedPrompt(text)));
+      this.replyText = reply.json;
+      this.replyNotes = reply.notes;
+    });
+  };
+
+  /** One agent run for a dialog, with what it's doing now; an error stays for the dialog to show. */
+  async #runAgent(
+    dialog: AgentRun['dialog'],
+    work: (say: (phase: string) => void) => Promise<void>,
+  ): Promise<void> {
+    this.agentError = null;
+    this.agentRun = { dialog, phase: `${this.agent.label} is working on it` };
+    try {
+      await work((phase) => (this.agentRun = { dialog, phase }));
+    } catch (e) {
+      this.agentError = { dialog, text: errorText(e) };
+    } finally {
+      this.agentRun = null;
+    }
+  }
 
   /**
    * Merge a model's reply into the editor as one undoable change. From the
