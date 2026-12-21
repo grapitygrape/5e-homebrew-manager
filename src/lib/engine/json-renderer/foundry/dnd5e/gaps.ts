@@ -268,7 +268,8 @@ const MECHANICS: [string, RegExp][] = [
   ['healing', /\bregains?\b[^.]*\bhit points\b|\btemporary hit points\b/i],
   [
     'a limited use',
-    /\bonce per\b|\b(?:one|two|three|\d+) times\b|\bper (?:long|short) rest\b|\bfinish a (?:long|short) rest\b/i,
+    // "three times as loud", "two times its size": a size, not a count of uses
+    /\bonce per\b|\b(?:one|two|three|\d+) times\b(?!\s+(?:as|its|their|your|the|larger|smaller|bigger|longer|more)\b)|\bper (?:long|short) rest\b|\bfinish a (?:long|short) rest\b/i,
   ],
   ['an attack', /\bmake an? (?:melee|ranged)(?: spell| weapon)? attack\b/i],
 ];
@@ -290,20 +291,51 @@ const OWN_SAVES = new RegExp(
 
 /** A save the bearer makes that the text only changes: "when you fail a
  * Dexterity saving throw", "you can reroll a saving throw", "an effect
- * that allows you to make a Dexterity saving throw", "if you succeed on
- * the saving throw", "whenever you make a Death Saving Throw". */
+ * that allows you (or it) to make a Dexterity saving throw", "if you (or
+ * it) succeed on the saving throw", "whenever you make a Death Saving
+ * Throw". */
 const YOUR_SAVES = new RegExp(
   `\\b(?:when|whenever|if)\\s+you\\s+(?:fail|succeed\\s+on|make)\\s+(?:an?|the|your)\\s+(?:(?:${ABILITY}|death)\\s+)?saving throws?\\b` +
+    `|\\bif\\s+(?:it|they)\\s+succeeds?\\s+on\\s+the\\s+saving throw\\b` +
     `|\\byou\\s+can\\s+reroll\\s+an?\\s+saving throw\\b` +
-    `|\\ballows\\s+you\\s+to\\s+make\\s+an?\\s+(?:(?:${ABILITY})\\s+)?saving throw\\b`,
+    `|\\ballows\\s+(?:you|it|them|the\\s+\\w+)\\s+to\\s+make\\s+an?\\s+(?:(?:${ABILITY})\\s+)?saving throw\\b`,
+  'gi',
+);
+
+/** A save some other effect forces, which the text only reacts to or
+ * changes: "when you cast a spell that forces a creature to make a saving
+ * throw", "succeeds on a saving throw against your cantrip", "fails a
+ * saving throw against an effect that", "fails its saving throw against
+ * your Turn Undead feature", "Some … effects require saving throws", "If
+ * the monster fails a saving throw, it can choose to succeed instead",
+ * "whenever you or a friendly creature … must make a saving throw, the
+ * creature gains a bonus to the saving throw", "your total for a Strength
+ * check or Strength saving throw", "makes an attack roll or a saving
+ * throw" (another's roll it helps), "on its first saving throw made
+ * against the spell", "uses its saving throws". */
+const REACTED_SAVES = new RegExp(
+  `\\bspell\\s+that\\s+forces\\s+(?:an?\\s+|one\\s+or\\s+more\\s+|other\\s+)?creatures?\\s+to\\s+make\\s+an?\\s+(?:(?:${ABILITY})\\s+)?saving throw\\b` +
+    `|\\b(?:succeeds?|fails?)\\s+(?:on\\s+)?(?:an?|its|the)\\s+(?:(?:${ABILITY})\\s+)?saving throw\\s+against\\s+(?:your|the|an?)\\s+(?:cantrip|effect|(?:[A-Z][\\w']*\\s+){1,3}feature)\\b` +
+    `|\\bsome\\b[^.]*?\\brequires?\\s+(?:(?:your|the|a)\\s+target\\s+to\\s+make\\s+an?\\s+)?saving throws?\\b` +
+    `|\\bfails\\s+an?\\s+saving throw,\\s+(?:it|they|you|(?:the\\s+)?\\w+)\\s+can\\s+choose\\s+to\\s+succeed\\b` +
+    `|\\b(?:you|a\\s+friendly\\s+creature|an?\\s+ally|another\\s+creature)\\b[^.,]*?\\bmust\\s+make\\s+an?\\s+saving throw,\\s+(?:the|that)\\s+creature\\s+gains\\s+a\\s+bonus\\s+to\\s+the\\s+saving throw\\b` +
+    `|\\byour\\s+total\\s+for\\s+an?\\s+(?:(?:${ABILITY})\\s+)?check\\s+or\\s+(?:(?:${ABILITY})\\s+)?saving throw\\b` +
+    `|\\bmakes\\s+an?\\s+(?:attack roll|ability check)\\s+or\\s+a\\s+saving throw\\b` +
+    `|\\bon\\s+its\\s+first\\s+saving throw\\s+made\\s+against\\b` +
+    `|\\buses\\s+(?:its|their|your)\\s+saving throws\\b`,
   'gi',
 );
 
 /** A DC an ability check sets is no save: "a DC 20 Intelligence
- * (Investigation) check", "escape DC 13", "a check with a DC equal to". */
+ * (Investigation) check", "escape DC 13", "a check with a DC equal to", "an
+ * Intelligence (Investigation) check against your spell save DC", "an
+ * ability check using your spellcasting ability (DC 10 plus the spell's
+ * level)". */
 const CHECK_DC = new RegExp(
   `\\bDC\\s*\\d+\\s+(?:ability|(?:${ABILITY})(?:\\s*\\([A-Za-z ]+\\))?)\\s+check\\b` +
-    `|\\bescape DC\\b|\\bcheck\\s+with\\s+a\\s+DC\\b`,
+    `|\\bescape DC\\b|\\bcheck\\s+with\\s+a\\s+DC\\b` +
+    `|\\bcheck\\s+against\\s+(?:\\S+\\s+){0,3}(?:spell\\s+)?save\\s+DC\\b` +
+    `|\\bcheck\\b[^.()]*\\(\\s*DC\\b`,
   'gi',
 );
 
@@ -315,6 +347,61 @@ const CHECK_DC = new RegExp(
  * effect of the detect thoughts spell (save DC 13)" still want an activity. */
 const SPELL_SAVE_DC =
   /(?<!\bagainst\s+(?:\S+\s+){0,3})\b(?:spell\s+)?sav(?:e|ing throw)\s+DC\b/gi;
+
+/** Healing a swarm's or mob's text rules out: "can't regain Hit Points or
+ * gain Temporary Hit Points". Only the whole phrase: "… and can't regain Hit
+ * Points", said of the targets, is a debuff the gate has no other word for. */
+const NO_HEALING =
+  /\b(?:can't|cannot|can not)\s+regain\s+hit points\s+or\s+gain\s+temporary\s+hit points\b/gi;
+
+/** Words about a rest or a count that limit no use: "once per turn" and
+ * "once per round" (dnd5e counts no use for them), "attack three times
+ * instead of once", "Whenever you finish a Long Rest, you can change one
+ * of those weapon choices", "You regain all expended spell slots when you
+ * finish a Long Rest" (the slots are the class's, not this feature's),
+ * "finish a Long Rest in 4 hours". */
+const NOT_LIMITED = new RegExp(
+  `\\bonce\\s+per\\s+(?:turn|round)\\b` +
+    `|\\b(?:one|two|three|four|\\d+)\\s+times\\s+instead\\s+of\\b` +
+    `|\\bwhenever\\s+you\\s+finish\\s+an?\\s+(?:long|short)\\s+rest,\\s+you\\s+can\\s+(?:change|replace|swap|practice|study|choose)\\b` +
+    `|\\bregain\\s+all\\s+(?:of\\s+your\\s+)?expended\\s+(?:spell\\s+)?slots\\s+when\\s+you\\s+finish\\s+an?\\s+(?:long|short)\\s+rest\\b` +
+    `|\\bfinish\\s+an?\\s+long\\s+rest\\s+in\\s+\\d+\\s+hours\\b`,
+  'gi',
+);
+
+/** Dice nobody rolls as an activity: how far a stone orbits ("at a
+ * distance of 1d3 feet"), an example ("For example, instead of restoring
+ * 2d6 hit points, you restore 12") and another feature's damage this one
+ * raises ("The extra damage of your Brutal Strike increases to 2d10"). */
+const DICE = String.raw`\d*d\d+(?:\s*[+\u2212-]\s*\d+)?`;
+const NOT_ROLLED = new RegExp(
+  `\\bat\\s+a\\s+distance\\s+of\\s+${DICE}\\s+feet\\b` +
+    `|\\bfor\\s+example,\\s+instead\\s+of\\b[^.]*` +
+    `|\\bthe\\s+(?:extra\\s+)?damage\\s+of\\s+your\\s+[^.]*?\\bincreases\\s+to\\s+${DICE}`,
+  'gi',
+);
+
+/** An item's dice that set its stock, not a roll: the charges it regains
+ * ("regains 1d6 + 1 expended charges daily at dawn", its uses' recovery)
+ * and how much there is when found ("When found, a container contains 1d6 +
+ * 1 ounces", "A newly found rod has 1d10 levels"). Left out only when the
+ * item has activities: with none, that roll is often the only word that
+ * shows a charged item or a consumable wants one ("you can use an action
+ * to expend 1 charge"). */
+const STOCK_ROLL = new RegExp(
+  `\\bregains?\\s+${DICE}\\s+(?:expended\\s+)?charges\\b` +
+    `|\\b(?:when|newly|typically)\\s+found\\b[^.]*`,
+  'gi',
+);
+
+/** Healing no activity rolls: damage of a kind turned into Hit Points
+ * ("Whenever it is subjected to fire damage, it … regains a number of Hit
+ * Points equal to the fire damage dealt"; not a drain's "you regain Hit
+ * Points equal to the necrotic damage dealt"), and a
+ * change to the bearer's own Hit Dice ("whenever you roll a Hit Point Die
+ * to regain Hit Points, double the number"). */
+const PASSIVE_HEALING =
+  /\bsubjected\s+to\s+[^.]*?\bregains?\s+(?:a\s+number\s+of\s+)?hit points\s+equal\s+to\s+the\s+(?:\w+\s+)?damage\s+(?:dealt|taken)\b|\broll\s+an?\s+hit\s+(?:point\s+)?die\s+to\s+regain\s+hit points\b/gi;
 
 const CASTS = /\bcast\b|\bspell\s*\(\s*(?:spell\s+)?save DC\b/i;
 
@@ -679,14 +766,27 @@ function itemGaps(
   // saving throw") are no save it forces either.
   // Nor is a DC an ability check sets, or a spell save DC where nothing is
   // cast.
+  let rolledText = text.replace(NOT_ROLLED, '');
+  if (acts.length) rolledText = rolledText.replace(STOCK_ROLL, '');
   let forced = (opts.self ? othersSaves(text, opts.self) : text)
     .replace(OWN_SAVES, '')
     .replace(YOUR_SAVES, '')
+    .replace(REACTED_SAVES, '')
     .replace(CHECK_DC, '');
   if (opts.self || !CASTS.test(text))
     forced = forced.replace(SPELL_SAVE_DC, '');
   const found = MECHANICS.filter(([w, rx]) =>
-    rx.test(w === 'a save' ? forced : text),
+    rx.test(
+      w === 'a save'
+        ? forced
+        : w === 'healing'
+          ? text.replace(NO_HEALING, '').replace(PASSIVE_HEALING, '')
+          : w === 'a limited use'
+            ? text.replace(NOT_LIMITED, '')
+            : w === 'a roll'
+              ? rolledText
+              : text,
+    ),
   );
   const mechanics = found.map(([w]) => w);
   const words = (list: string[]) =>
@@ -743,7 +843,7 @@ function itemGaps(
               unknown[] | undefined) ?? []
           ).length > 0,
       );
-    if (!hasUses && LIMITED.test(text))
+    if (!hasUses && LIMITED.test(text.replace(NOT_LIMITED, '')))
       add(
         'uses',
         'activities with no uses, while its text limits them',
@@ -944,6 +1044,30 @@ export function noteKind(note: string): GapKind {
   return NOTE_KINDS.find(([, rx]) => rx.test(note))?.[0] ?? 'exporter';
 }
 
+/** A summon spell's "use the higher level wherever the spell's level appears in the stat block". */
+const SUMMON_LEVEL =
+  /\bspell(?:'s|’s| slot's| slot’s) level\b[^.]*\bstat block\b/i;
+
+/**
+ * A summon spell whose higher-level text only raises the spell's level in the stat block, and whose summon
+ * activity already adds it (bonuses that go by `@item.level`, as dnd5e's own and the site's side data write them):
+ * its higher-level text is done, so the exporter's note isn't the model's work.
+ */
+function summonsByLevel(d: Raw): boolean {
+  const system = d.system as Raw | undefined;
+  const text = descriptionText((system?.description as Raw | undefined)?.value);
+  return (
+    SUMMON_LEVEL.test(text) &&
+    activitiesOf(d).some(
+      (a) =>
+        a.type === 'summon' &&
+        Object.values((a.bonuses as Raw | undefined) ?? {}).some((v) =>
+          /@item\.level\b/.test(String(v)),
+        ),
+    )
+  );
+}
+
 /**
  * A document's gaps: its notes, each as a gap of its kind, then what its
  * text says that it doesn't do (for an actor, each of its items).
@@ -954,11 +1078,10 @@ export function documentGaps(
   doc: { data: Raw; notes: string[] },
   opts: { species?: Raw } = {},
 ): ExportGap[] {
-  const out: ExportGap[] = doc.notes.map((n) => ({
-    kind: noteKind(n),
-    text: n,
-  }));
   const d = doc.data;
+  const out: ExportGap[] = doc.notes
+    .map((n) => ({ kind: noteKind(n), text: n }))
+    .filter((g) => !(g.kind === 'scaling' && summonsByLevel(d)));
   // Damage the exporter already noted it didn't read needs no second gap.
   const noted = out
     .filter((g) => g.kind === 'damage-unread')

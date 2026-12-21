@@ -301,12 +301,13 @@ function readLanguages(list: unknown) {
 /**
  * Hit Points: the average and formula, or what `special` says. "95 (7d12 +
  * 49) plus 95 (7d12 + 49) per player character" (a boss that scales with
- * the party) is 95 and its formula for one; `special` keeps the rest.
+ * the party; some books write "+" for "plus") is 95 and its formula for one;
+ * `special` keeps the rest.
  */
 function readHp(hp: Record<string, unknown>): CreatureReading['hp'] {
   const special = hp.special != null ? untag(String(hp.special)) : '';
   const scaled =
-    /^\s*(\d+)\s*\((\d+d\d+(?:\s*[+-]\s*\d+)?)\)\s+plus\b[^.]*\bper\b/i.exec(
+    /^\s*(\d+)\s*\((\d+d\d+(?:\s*[+-]\s*\d+)?)\)\s+(?:plus\b|\+)[^.]*\bper\b/i.exec(
       special,
     );
   if (hp.average == null && scaled)

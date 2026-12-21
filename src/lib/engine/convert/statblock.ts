@@ -150,6 +150,8 @@ const NOT_ITEMS: Record<string, string> = {
 
 export const NEW_AC = /^\|?\s*\*\*AC\*\*\s*\d|^\|?\s*AC\s+\d+\s+Initiative\b/;
 const NEW_CR = /\*\*(?:CR|Challenge)\*\*\s*[\d½¼⅛/]|^\s*CR\s+[\d½¼⅛/]+\s*\(XP/;
+/** A challenge rating printed as a dash (a summoned creature's): it has none, and the site leaves `cr` out. */
+const NO_CR = /^[-—–−]+(?![\d½¼⅛])/;
 const LORE_HEADINGS =
   /combat tactics|tactics$|harvestable|components|lore|knowledge|encounters?$|lair|variants?$|^appendix|sidebar|roleplaying|treasure/;
 const NEW_LABELS = [
@@ -553,7 +555,8 @@ export class StatblockReader {
         : crv;
       const pbm = /PB \+?(\d+)/.exec(cr);
       pb = pbm ? Number(pbm[1]) : pbOfCr(crv);
-    } else this.warn.push(`${name}: CR unparsed ${pyRepr(cr)}`);
+    } else if (!NO_CR.test(cr.trim()))
+      this.warn.push(`${name}: CR unparsed ${pyRepr(cr)}`);
     if ('Initiative' in f && 'dex' in mon) {
       const im = /^([+\-−–]?\d+)/.exec(f.Initiative.replace(/ /g, ''));
       if (im) {
@@ -643,8 +646,10 @@ export class StatblockReader {
           .filter((x) => x.trim())
           .map((x) => x.trim());
     }
+    const noCr = NO_CR.test(cr.trim());
     for (const need of ['ac', 'hp', 'speed', 'cr'])
-      if (!(need in mon)) this.warn.push(`${name}: missing ${need}`);
+      if (!(need in mon) && !(need === 'cr' && noCr))
+        this.warn.push(`${name}: missing ${need}`);
     return mon;
   }
 
@@ -786,12 +791,15 @@ export class StatblockReader {
         ? cm[1].replace('½', '1/2').replace('¼', '1/4').replace('⅛', '1/8')
         : null;
       if (cr) mon.cr = cr;
-      else this.warn.push(`${name}: CR unparsed ${pyRepr(fields.Challenge)}`);
+      else if (!NO_CR.test(fields.Challenge.trim()))
+        this.warn.push(`${name}: CR unparsed ${pyRepr(fields.Challenge)}`);
     }
     const pb = fields['Proficiency Bonus'] ?? '';
     if (pb && !/^\+?\d+$/.test(pb.trim())) mon.pbNote = pb.trim();
+    const noCr = NO_CR.test((fields.Challenge ?? '').trim());
     for (const need of ['ac', 'hp', 'speed', 'cr'])
-      if (!(need in mon)) this.warn.push(`${name}: missing ${need}`);
+      if (!(need in mon) && !(need === 'cr' && noCr))
+        this.warn.push(`${name}: missing ${need}`);
     return mon;
   }
 
@@ -874,6 +882,18 @@ export class StatblockReader {
           !l.slice(0, 40).includes('Armor Class')
         )
           continue;
+        // a table row naming Armor Class with no value after it (a book's table of terms: "| Armor Class | AC |
+        // A measure of defenses …") is no stat block
+        if (l.trim().startsWith('|')) {
+          const cells = l.split('|').map((c) => stripMd(c).trim());
+          const at = cells.findIndex((c) => /^Armor Class\b/.test(c));
+          if (
+            at >= 0 &&
+            !/\d/.test(cells[at]) &&
+            !/^\d/.test(cells[at + 1] ?? '')
+          )
+            continue;
+        }
       }
       // look back for the name line
       let nameIdx: number | null = null;

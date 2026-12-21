@@ -927,6 +927,112 @@ describe('convertBook: creatures', () => {
     );
   });
 
+  it('reads a challenge rating printed as a dash as none, and warns of nothing', () => {
+    // Summoned creatures print "—" for their challenge rating, in either layout; the site leaves `cr` out.
+    const md = [
+      '# Spirits',
+      '',
+      '## **Ember Spirit**',
+      '',
+      '*Small elemental, unaligned*',
+      '',
+      '**Armor Class** 13 + the level of the spell',
+      '',
+      '**Hit Points** 20 + 10 for each spell level above 2nd',
+      '',
+      '**Speed** 30 ft.',
+      '',
+      '**STR DEX CON INT WIS CHA** 10 (+0) 14 (+2) 12 (+1) 4 (−3) 10 (+0) 6 (−2)',
+      '',
+      '**Languages** understands the languages you speak',
+      '',
+      '**Challenge** — **Proficiency Bonus** equals your bonus',
+      '',
+      '##### **Actions**',
+      '',
+      "*Flare. Melee Weapon Attack:* your spell attack modifier to hit, reach 5 ft., one target. *Hit:* 1d6 + 2 + the spell's level fire damage.",
+      '',
+      '# Thorn Spirit',
+      '',
+      'Medium Plant, Unaligned',
+      '',
+      '**AC** 12 **Initiative** +2 (12) **HP** 30 (4d8 + 12) **Speed** 30 ft.',
+      '',
+      '| | | MOD | SAVE | | | MOD | SAVE | | | MOD | SAVE |',
+      '|---|---|---|---|---|---|---|---|---|---|---|---|',
+      '| STR | 14 | +2 | +2 | DEX | 14 | +2 | +2 | CON | 16 | +3 | +3 |',
+      '| INT | 4 | −3 | −3 | WIS | 10 | +0 | +0 | CHA | 6 | −2 | −2 |',
+      '',
+      '**Senses** Passive Perception 10 **Languages** understands the languages you speak **CR** — (XP 0; PB equals your bonus)',
+      '',
+      '## Actions',
+      '',
+      '**Lash.** *Melee Attack Roll:* +4, reach 10 ft. *Hit:* 6 (1d8 + 2) Piercing damage.',
+      '',
+      '# Appendix',
+    ].join('\n');
+    const r = convertBook({
+      markdown: md,
+      refs: REFS,
+      source: 'TestBook',
+      sections: {},
+    });
+    expect(r.monster.map((m) => m.name)).toEqual([
+      'Ember Spirit',
+      'Thorn Spirit',
+    ]);
+    for (const m of r.monster) expect(m.cr).toBeUndefined();
+    expect(r.report.needs.filter((n) => /stat block/.test(String(n)))).toEqual(
+      [],
+    );
+  });
+
+  it('takes no row of a table of terms naming Armor Class for a stat block', () => {
+    // Adventures open with a table of the game's terms; its Armor Class row has no value.
+    const md = [
+      '# Running This Adventure',
+      '',
+      '| Term | Abbrev. | Definition |',
+      '|---|---|---|',
+      '| Hit points | hp | A measure of vitality |',
+      '| Armor Class | AC | A measure of defenses; an attack hits |',
+      '',
+      '# Creatures',
+      '',
+      '## **Moss Crawler**',
+      '',
+      '*Small beast, unaligned*',
+      '',
+      '**Armor Class** 12',
+      '',
+      '**Hit Points** 9 (2d8)',
+      '',
+      '**Speed** 30 ft.',
+      '',
+      '**STR DEX CON INT WIS CHA** 10 (+0) 14 (+2) 10 (+0) 3 (−4) 10 (+0) 5 (−3)',
+      '',
+      '**Senses** passive Perception 10',
+      '',
+      '**Languages** —',
+      '',
+      '**Challenge** 1/8 (25 XP)',
+      '',
+      '***Bite.*** *Melee Weapon Attack:* +4 to hit, reach 5 ft., one target. *Hit:* 4 (1d4 + 2) piercing damage.',
+      '',
+      '# Appendix',
+    ].join('\n');
+    const r = convertBook({
+      markdown: md,
+      refs: REFS,
+      source: 'TestBook',
+      sections: {},
+    });
+    expect(r.monster.map((m) => m.name)).toEqual(['Moss Crawler']);
+    expect(r.report.needs.filter((n) => /stat block/.test(String(n)))).toEqual(
+      [],
+    );
+  });
+
   it('keeps a score whose bracket shows the save, not the modifier, and raises no warning for it', () => {
     // Classic stat blocks sometimes print the save in the bracket (proficiency and other bonuses in).
     const md = [

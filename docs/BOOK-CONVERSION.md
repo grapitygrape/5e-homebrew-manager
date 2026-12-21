@@ -23,7 +23,13 @@ hand, or from any other source that follows the format in 5e-markdown's
 
 1. `repairMarkdown(markdown, { profile: 'convert' })` (5e-markdown): dingbat
    bullets, map numbers, side-by-side and page-split roll tables, stat block
-   and spell labels, glued entries.
+   and spell labels, glued entries, and a paragraph's last words marker set
+   at the start of the heading after it ("in your" then "#### mind. Golem
+   Names", made up) put back on the paragraph (`headingTails`; only when the
+   paragraph stops mid-sentence and the words start lower case), and a dash
+   between numbers marker set apart from its bold or italic run ("**Frost
+   Breath (Recharge 5***–***6).**") put back in it (`joinSplitDashes`), so
+   the entry's name doesn't stop at the dash.
 2. Book fixes from the config (`[find, replace, expected count, why]`).
    Then what an export got wrong around a stat block (`repair.ts`): a field
    line marked as a heading ("#### **AC** 17") made a plain line, a
@@ -42,6 +48,11 @@ hand, or from any other source that follows the format in 5e-markdown's
    block's type line and CR from the page text, ability scores (and 2024
    saves) from where the words sit on the page (`geometry.ts`), and text a
    break cut off (`repair.ts`). The creature names become link targets.
+   A challenge rating printed as a dash (a summoned creature's, in either
+   layout) leaves `cr` out, as the site does for such creatures, with no
+   warning. A table row that names Armor Class with no value after it (an
+   adventure's table of terms: "| Armor Class | AC | A measure of …") isn't
+   taken for a stat block.
 7. Each section the config names, parsed into entities: spells, then magic
    items and magic variants (`items.ts`: the italic type line gives rarity,
    attunement and the base item, whose statistics come from the site's
@@ -414,6 +425,51 @@ H's kept share fell 0.2% when its second summon was read as a creature:
 a stat block's labels ("STR DEX CON") count as lost once it isn't book
 text.
 
+Not yet accepted (2026-12-21, night run; `convert:check --all`, for the maintainer to
+accept):
+
+| Book | Kept (markdown / PDF) | Records | Schema issues | Needs | Foundry documents | Model gaps |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | 99.1% / 97.6% | 128 | 0 | 1 | 286 | 48 |
+| B | 97.5% / 95.8% | 472 | 0 | 1 | 570 | 345 |
+| C | 98.7% / 97.9% | 19 | 0 | 0 | 35 | 6 |
+| D | 98.5% / 97.3% | 28 | 0 | 0 | 58 | 23 |
+| E | 98.2% / 96.1% | 2 | 0 | 0 | 57 | 0 |
+| F | 97.1% / 95.1% | 196 | 6 | 2 | 201 | 96 |
+| G | 99.5% / 98.9% | 2 | 0 | 0 | 178 | 0 |
+| H | 94.7% / 94.6% | 122 | 0 | 0 | 177 | 49 |
+
+H prints "worse" since 727f6bf (spells read outside the spells section,
+and spells whose heading marker lost named from the PDF text): 19 more
+spells (93 → 112), and the two summons' wrong descriptions (each was the
+next spell's text) gone (monsterFluff 2 → 0). Its kept share fell 98.1% →
+94.7% (markdown) and 98.0% → 94.6% (PDF) only in how it is measured: a
+spell's level, school and class lines ("4th level evocation Classes Bard
+…") are rewritten by the renderer ("Level 4 Evocation"; classes the site
+doesn't have left out), so they never count as kept; before, the same
+words in the 19 unread spells' book text happened to match. Decision card
+95 in the rebuild's RENDERER-PROGRESS.md. The night's fixes: C and D's
+table of terms no longer reads as a stat block with no name (needs 1 → 0
+each), H's two summons' "—" challenge rating no longer a warning (needs
+1 → 0), and a heading marker started with the paragraph before (B's,
+H's) named right; B's 24 bosses whose Hit Points are "N (dice) + N (dice)
+per player character" now get N in Foundry (they had none), and an ability
+check made against a spell save DC, "three times as loud" and a swarm's
+"can't regain Hit Points or gain Temporary Hit Points" no longer count as a
+save, a limited use or healing in the gaps (B 391 → 350, F 100 → 97, H 53
+→ 52); B's four recharge actions whose dash marker set apart from their
+bold names are actions of their own again, not the text of the action
+above (B 350 → 346). The second run: dice a higher slot adds said in other words
+("increases by 1d8, for each slot level", "an additional 1d8 damage …
+for each slot level", "per slot level") and one more target "for each slot
+above" are read, so three of H's spells scale in Foundry (H 52 → 49).
+The third run: a save some other effect forces, which a trait only reacts
+to ("If the creature fails a saving throw, it can choose to succeed
+instead", "makes an attack roll or a saving throw", "Some … require saving
+throws"), no longer counts as a save the model must add (A 49 → 48);
+and "once per turn" or "once per round" is no limited use (B 346 → 345,
+F 97 → 96).
+
 The bestiary's brew, exported to Foundry and compared with the publisher's
 own module of the book (`foundry:compare`, 2026-12-17): creatures 93.9% of
 fields agree, items 74.0%.
@@ -680,9 +736,6 @@ third-level bookmarks' subsections (decision 71).
 Each is one case in the books on hand, so left under the clean-markdown rule
 unless more turn up:
 
-- A bestiary heading that marker started with the end of the paragraph
-  before (a word hyphenated across the break: "guard-" then "# ians of the
-  marsh. Mire Knight", made up) names a creature after the whole line.
 - A description and stat block that marker set out of order, and stat
   blocks set out of the book's order (a group's second member before its
   first), whose descriptions land beside the wrong block.

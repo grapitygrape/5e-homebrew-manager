@@ -128,3 +128,15 @@ export function joinSplitItalics(md: string, log?: RepairLog): string {
   );
   return out;
 }
+
+/**
+ * "**Breath (Recharge 5***–***6).**": marker sets a dash between numbers
+ * apart from the bold or italic run it is in (the font draws it) and opens
+ * the run again after it, so the entry's bold name stops at the dash. The
+ * dash goes back into the run: "**Breath (Recharge 5–6).**".
+ */
+export function joinSplitDashes(md: string, log?: RepairLog): string {
+  const [out, n] = replaceCount(md, /(\d)(\*{1,3})([–—-])\2(\d)/g, '$1$3$4');
+  log?.add('split-dashes', 'a dash between numbers put back in its run', n);
+  return out;
+}

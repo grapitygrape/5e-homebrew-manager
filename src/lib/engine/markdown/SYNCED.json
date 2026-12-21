@@ -1,12 +1,12 @@
 {
   "from": "5e-markdown",
   "version": "0.1.0",
-  "commit": "6ea0082",
+  "commit": "9277ea6",
   "how": "node --experimental-strip-types --no-warnings=ExperimentalWarning ../5e-markdown/scripts/sync.ts src/lib/engine/markdown",
   "files": {
     "format.ts": "0bb379c13f085b3d",
     "headings.ts": "c0fd1985fe5b7406",
-    "index.ts": "70cbc51a8291241b",
+    "index.ts": "967f491f8b864917",
     "log.ts": "5275bf42cb302e03",
     "pages.ts": "a5f6f5d3003f9149",
     "pdf/blocks.ts": "46bcc00bf8dfceb8",
@@ -14,13 +14,14 @@
     "pdf/pdfjs.ts": "4538a6def89302d1",
     "pdf/tables.ts": "eee2121ee7d6dcf8",
     "pdf/types.ts": "8e30b1b9b8dd68b0",
-    "repair.ts": "f42f18ac29a5f11f",
+    "repair.ts": "7dffc1ede8004d65",
     "repairs/bullets.ts": "95a8d0cc0f94ae57",
-    "repairs/labels.ts": "3a4e035cc6453363",
+    "repairs/labels.ts": "536c2effd55fde5f",
     "repairs/levels.ts": "d9dc5b1567ae56ed",
     "repairs/maps.ts": "0479cee6460520fc",
     "repairs/statblocks.ts": "2834a72382c631a3",
     "repairs/tables.ts": "6132a9505d765ad5",
+    "repairs/tails.ts": "bc8c7c7a7f81a441",
     "text.ts": "7d10a457d666e96d"
   }
 }

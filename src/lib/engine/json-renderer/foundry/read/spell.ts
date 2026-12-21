@@ -112,6 +112,8 @@ export interface SpellReading {
     size: number;
     width: number | null;
     height: number | null;
+    /** The size by slot level, when a higher slot makes it larger ("20 * @item.level"). */
+    sizeFormula?: string;
   } | null;
   /** `count` is a number, or a formula when more targets come with a higher slot ("2 + @item.level"). */
   target: { type: TargetType | null; count: string };
@@ -119,6 +121,8 @@ export interface SpellReading {
     units: DurationUnits;
     value: number | null;
     concentration: boolean;
+    /** The value by slot level, when a higher slot makes it longer ("@item.level - 2"). */
+    formula?: string;
   };
   components: {
     vocal: boolean;
@@ -171,6 +175,9 @@ export interface SpellReading {
   /** The printed text: the spell's entries and its higher-level entries. */
   entries: unknown[];
   higher: unknown[];
+  /** Only the area's formula settles the higher-level text (`area.sizeFormula`), so where the size is written as
+   * printed the text is still the model's. */
+  higherBySizeOnly?: true;
   /** What the reader saw but couldn't turn into data. */
   notes: string[];
 }
@@ -425,11 +432,65 @@ function costInText(text: string): number {
   return n * (per[m[2][0].toLowerCase()] ?? 1);
 }
 
-/** Dice added per slot level, from "increases by {@scaledamage 8d6|3-9|1d6} for each slot level above 3rd". */
+/**
+ * A size or a time that grows by a step per slot level, as dnd5e writes it: `n` at the spell's own level plus
+ * `step` for each level above it ("20 * @item.level" for 20 feet at 1st growing by 20, "@item.level - 2" for 1 hour
+ * at 3rd growing by 1).
+ */
+function levelFormula(n: number, step: number, level: number): string {
+  const c = n - step * level;
+  const head = step === 1 ? '@item.level' : `${step} * @item.level`;
+  return c > 0 ? `${head} + ${c}` : c < 0 ? `${head} - ${-c}` : head;
+}
+
+/** The step a higher-level sentence adds to the spell's area ("the radius of the sphere increases by 5 feet for
+ * each slot level above 4th", "the Cube increases by 5 feet") or to its duration ("the duration increases by 1 hour
+ * for each slot level above 3rd"), counted from the spell's own level; not a step with a cap ("to a maximum of")
+ * or one every two levels. */
+function levelStep(
+  higher: string[],
+  level: number,
+  what: RegExp,
+  unit: string,
+): number | null {
+  for (const s of higher.flatMap(sentences).map(untag)) {
+    if (!PER_SLOT_LEVEL.test(s) || /\bmaximum\b|\bevery (?:two|2)\b/i.test(s))
+      continue;
+    const m = new RegExp(
+      String.raw`${what.source}[^.;]*?\bincreases? by (\d+) ${unit}`,
+      'i',
+    ).exec(s);
+    if (!m) continue;
+    const from = /\babove (\d+)/i.exec(s);
+    if (from && Number(from[1]) !== level) continue;
+    return Number(m[m.length - 1]);
+  }
+  return null;
+}
+
+/** "For each slot level above 3rd" and the ways books say it: "for every two slot levels", "for each spell slot
+ * level", "per slot level", "for each level over 4th", "for each slot above 1st". Not "for each level of …". */
+const PER_SLOT_LEVEL =
+  /\b(?:for (?:each|every)(?: two| 2)? (?:spell )?(?:slot levels?|levels?(?! of\b)|slot (?=above\b|over\b|beyond\b))|per (?:spell )?slot level)/i;
+/** A die roll the higher-level text adds: "increases by {@damage 1d8}", "an additional {@damage 1d6}", "an extra
+ * 2d6", "{@damage 1d8} bonus force damage", "regain {@dice 1d8} additional Hit Points", "roll an additional 2d8".
+ * Only a plain roll ("1d12 + 1" or "{@dice 3d8|5-9|1d8}" stays unread); "(dealing 2d6 more total damage)" isn't one. */
+const ADDED_DICE =
+  /\b(?:increases?|increased|by|additional|extra)\s+(?:\{@(?:damage|dice) (\d+d\d+)\}|(\d+d\d+)\b(?!\s*[-+]\s*\d))|(?:\{@(?:damage|dice) (\d+d\d+)\}|\b(\d+d\d+)\b(?!\s*[-+]\s*\d|\}))\s+(?:bonus|additional|extra)\b/gi;
+
+/**
+ * Dice added per slot level, from "increases by {@scaledamage 8d6|3-9|1d6} for each slot level above 3rd", and in a
+ * sentence that adds them per slot level in other words: "the damage increases by {@damage 1d8}, and the Hit Points
+ * you regain increase by {@dice 1d4}, for each spell slot level above 3", "deals an additional {@damage 1d8} damage
+ * … for each slot level above 2nd", "For every slot level above 4th, the … damage increase by {@dice 1d6}". A roll
+ * that depends on something else ("{@damage 1d4} (Medium or smaller), {@damage 1d6} (Large), or …"), or two steps
+ * of one die, aren't read. Dice read in other words (`loose`) settle the higher-level text only once a roll of
+ * the spell takes them.
+ */
 function slotScaling(
   higher: string[],
-): { dice: Dice; mode: Scaling['mode'] }[] {
-  const out: { dice: Dice; mode: Scaling['mode'] }[] = [];
+): { dice: Dice; mode: Scaling['mode']; loose?: true }[] {
+  const out: { dice: Dice; mode: Scaling['mode']; loose?: true }[] = [];
   for (const s of higher) {
     const mode: Scaling['mode'] =
       /every two (?:spell )?slot levels|for every 2 slot levels/i.test(s)
@@ -447,6 +508,22 @@ function slotScaling(
       )) {
         const dice = parseDice(m[1]);
         if (dice) out.push({ dice, mode });
+      }
+    if (!out.length)
+      for (const sentence of sentences(s)) {
+        if (!PER_SLOT_LEVEL.test(sentence)) continue;
+        if (/\bor \{@(?:damage|dice) /i.test(sentence)) continue;
+        const found = [...sentence.matchAll(ADDED_DICE)]
+          .map((m) => parseDice(m[1] ?? m[2] ?? m[3] ?? m[4]))
+          .filter((d): d is Dice => !!d);
+        // Two steps of one die ("increases by 2d6, and … an additional 1d6") leave unsure which roll takes which.
+        if (
+          found.some((d) =>
+            found.some((e) => e.die === d.die && e.number !== d.number),
+          )
+        )
+          continue;
+        for (const dice of found) out.push({ dice, mode, loose: true });
       }
   }
   return out;
@@ -701,12 +778,12 @@ function flatScaling(higher: string[]): string | null {
 
 /** The higher-level sentence that adds a target per level ("target 1
  * additional creature for each spell level above 2nd", "one additional
- * humanoid"), with the level it counts from. */
+ * humanoid", "for each slot above 1st"), with the level it counts from. */
 const moreTargets = (higher: string[]) =>
   higher
     .map(untag)
     .map((s) =>
-      /\b(?:target|affect)s? (?:one|an|1) additional (?:[\w-]+ )?[\w-]+\b[^.]*?\bfor each (?:spell )?(?:slot )?level(?: above (\d+))?/i.exec(
+      /\b(?:target|affect)s? (?:one|an|1) additional (?:[\w-]+ )?[\w-]+\b[^.]*?\bfor each (?:spell )?(?:slot level|level|slot(?= above))(?: above (\d+))?/i.exec(
         s,
       ),
     )
@@ -1047,13 +1124,43 @@ export function readSpell(entity: Entity): SpellReading {
   // More targets by slot level, when the count could take them.
   const target = readTarget(text, { range, area, attack });
   const count = targetCount(target.count, level, higherText);
-  if (
-    higherText.length &&
+  // A larger area or a longer duration with a higher slot, as a formula on the slot's level.
+  const areaWord =
+    area?.shape === 'sphere' ||
+    area?.shape === 'cylinder' ||
+    area?.shape === 'radius' ||
+    area?.shape === 'emanation' ||
+    area?.shape === 'circle'
+      ? /\bradius\b/
+      : /\b(?:size|length|cube|cone|line|square)\b/;
+  const areaStep =
+    area && level > 0
+      ? levelStep(higherText, level, areaWord, '(?:feet|foot)\\b')
+      : null;
+  const sized =
+    area && areaStep
+      ? { ...area, sizeFormula: levelFormula(area.size, areaStep, level) }
+      : area;
+  const duration = readDuration(spell);
+  const timeStep =
+    duration.value != null && level > 0
+      ? levelStep(higherText, level, /\bduration\b/, `${duration.units}s?\\b`)
+      : null;
+  const timed =
+    duration.value != null && timeStep
+      ? { ...duration, formula: levelFormula(duration.value, timeStep, level) }
+      : duration;
+  const unsettled =
+    higherText.length > 0 &&
     level > 0 &&
-    !slot.length &&
+    !slot.some((x) => !x.loose) &&
+    ![...damage, ...saveDamage, ...ongoing.flatMap((o) => o.rolls)].some(
+      (r) => r.scaling,
+    ) &&
     !healing?.scaling &&
-    !count.includes('@item.level')
-  )
+    !count.includes('@item.level') &&
+    !timed.formula;
+  if (unsettled && !sized?.sizeFormula)
     notes.push('its higher-level text changes something other than its dice');
 
   // A condition the spell imposes: "… or have the {@condition Paralyzed} condition", "is {@condition blinded}",
@@ -1104,9 +1211,10 @@ export function readSpell(entity: Entity): SpellReading {
     school: SCHOOLS[String(spell.school ?? '')] ?? null,
     activation: readActivation(spell),
     range,
-    area,
+    area: sized,
+    ...(unsettled && sized?.sizeFormula && { higherBySizeOnly: true }),
     target: { ...target, count },
-    duration: readDuration(spell),
+    duration: timed,
     ...readComponents(spell),
     attack,
     ...(weapon && { weapon }),

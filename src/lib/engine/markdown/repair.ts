@@ -28,12 +28,14 @@ import {
 import {
   americanLabels,
   dropCaps,
+  joinSplitDashes,
   joinSplitItalics,
   spellLabelLines,
   splitBoldLabels,
   statblockFieldHeadings,
 } from './repairs/labels.ts';
 import { stripMapNumbers } from './repairs/maps.ts';
+import { headingTails } from './repairs/tails.ts';
 import { statblockLayout } from './repairs/statblocks.ts';
 import {
   collapseStaggeredTables,
@@ -73,11 +75,13 @@ export function repairMarkdown(
   t = joinSplitListItems(t, log);
   t = stripMapNumbers(t, log);
   t = joinBreakHyphens(t, log);
+  t = headingTails(t, log);
   t = collapseStaggeredTables(t, log);
   t = statblockFieldHeadings(t, log);
   t = splitBoldLabels(t, log);
   t = dropCaps(t, log);
   t = joinSplitItalics(t, log);
+  t = joinSplitDashes(t, log);
   if (convert) {
     t = americanLabels(t, log);
     t = spellLabelLines(t, log);

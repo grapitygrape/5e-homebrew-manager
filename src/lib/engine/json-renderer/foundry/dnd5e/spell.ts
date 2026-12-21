@@ -35,6 +35,10 @@ import { renderEntry } from '../../api/index.ts';
 import { stableId } from './ids.ts';
 import type { ExportedDocument, FoundryExportContext } from './types.ts';
 
+/** The reader's note for higher-level text no field carries. */
+const HIGHER_NOTE =
+  'its higher-level text changes something other than its dice';
+
 /** dnd5e has no Emanation area: a radius around the caster is the same template. */
 const AREA: Record<string, string> = { emanation: 'radius' };
 
@@ -217,10 +221,14 @@ export function spellToFoundry(
     .map((c) => conditionEffect(id, c, ctx.world?.statusIcons?.[c]));
 
   const higher = r.higher.length ? renderEntry(r.higher, 'foundry') : '';
+  // dnd5e's 2024 spells write an area a higher slot makes larger as a formula on the level; its 2014 spells keep the
+  // printed size, so a 2014 spell's larger area stays in its text, for the model.
+  const sizeFormula = ctx.rules === '2024' ? r.area?.sizeFormula : undefined;
+  if (r.higherBySizeOnly && !sizeFormula) notes.push(HIGHER_NOTE);
   const template = r.area
     ? {
         type: AREA[r.area.shape] ?? r.area.shape,
-        size: String(r.area.size),
+        size: sizeFormula ?? String(r.area.size),
         ...(r.area.width != null && { width: String(r.area.width) }),
         ...(r.area.height != null && { height: String(r.area.height) }),
         units: 'ft',
@@ -256,7 +264,9 @@ export function spellToFoundry(
       },
       activation: r.activation,
       duration: {
-        value: r.duration.value != null ? String(r.duration.value) : '',
+        value:
+          r.duration.formula ??
+          (r.duration.value != null ? String(r.duration.value) : ''),
         units: r.duration.units,
       },
       target: {

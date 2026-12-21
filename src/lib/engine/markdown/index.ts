@@ -16,6 +16,7 @@ export * from './repairs/labels.ts';
 export * from './repairs/maps.ts';
 export * from './repairs/statblocks.ts';
 export * from './repairs/tables.ts';
+export * from './repairs/tails.ts';
 export * from './repairs/levels.ts';
 export * from './pdf/types.ts';
 export { openPdf, type PdfJsLike } from './pdf/pdfjs.ts';
