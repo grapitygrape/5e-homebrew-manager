@@ -9,6 +9,8 @@
     "index.ts": "70cbc51a8291241b",
     "log.ts": "5275bf42cb302e03",
     "pages.ts": "a5f6f5d3003f9149",
+    "pdf/blocks.ts": "df59983a63fe5970",
+    "pdf/layout.ts": "a9aee767282e79a1",
     "pdf/pdfjs.ts": "4538a6def89302d1",
     "pdf/types.ts": "8e30b1b9b8dd68b0",
     "repair.ts": "f42f18ac29a5f11f",
