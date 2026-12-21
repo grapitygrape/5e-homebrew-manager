@@ -11,9 +11,12 @@
 //! Saved as `{"id": "api", …}`, the request goes to an API instead
 //! (model_api.rs), the backup for a creator with no agent.
 //!
-//! The agent gets no file system or terminal from us and every permission it
-//! asks for is refused: a request holds all it needs, and the answer is the
-//! text the agent writes back.
+//! The agent gets no file system or terminal from us, and a request holds all
+//! it needs: the answer is the text the agent writes back. What the agent asks
+//! permission for (reading a file, fetching a page) is refused, unless the
+//! caller asks to confirm: then each request goes to the window as a
+//! `PERMISSION_EVENT` and waits for the creator's pick (`permission_reply`).
+//! Build New Source's batch runs, with no one watching, never confirm.
 //!
 //! The model and thinking level: an agent may report its session settings in
 //! `session/new` (ACP's `configOptions`). The values the creator picked, kept
@@ -24,12 +27,13 @@
 use crate::config::resolve_paths;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use crate::runtime::emit_event;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// A whole class in one request can take the agent a while.
@@ -147,15 +151,80 @@ fn work_dir() -> Result<PathBuf, String> {
   Ok(cwd)
 }
 
-/// Answer `prompt` with the saved agent, or the saved API.
-pub async fn answer(prompt: String) -> Result<AgentAnswer, String> {
+/// The event a permission request goes to the window on.
+pub const PERMISSION_EVENT: &str = "agent-permission";
+
+/// Permission requests waiting for the creator, by id: the option picked, or None to refuse.
+fn waiting_permissions() -> &'static Mutex<HashMap<String, mpsc::Sender<Option<String>>>> {
+  static WAITING: OnceLock<Mutex<HashMap<String, mpsc::Sender<Option<String>>>>> = OnceLock::new();
+  WAITING.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The window's answer to a permission request: the option picked, or none to refuse.
+pub fn permission_reply(id: String, option_id: Option<String>) -> Result<Value, String> {
+  let tx = waiting_permissions().lock().map_err(|e| e.to_string())?.remove(&id);
+  let Some(tx) = tx else { return Ok(json!({ "ok": false })) };
+  let _ = tx.send(option_id);
+  Ok(json!({ "ok": true }))
+}
+
+/// What the window shows of a request: the agent's options and what the tool call would do.
+fn permission_event(id: &str, agent: &str, params: &Value) -> Value {
+  let call = &params["toolCall"];
+  // The input can be a whole file to write: enough of it to judge by.
+  let input = call.get("rawInput").filter(|v| !v.is_null()).map(|v| {
+    let s = if let Some(s) = v.as_str() { s.to_string() } else { serde_json::to_string_pretty(v).unwrap_or_default() };
+    if s.chars().count() > 2000 { format!("{}…", s.chars().take(2000).collect::<String>()) } else { s }
+  });
+  let paths: Vec<&str> =
+    call.get("locations").and_then(Value::as_array).into_iter().flatten().filter_map(|l| l.get("path").and_then(Value::as_str)).collect();
+  json!({
+    "id": id,
+    "agent": agent,
+    "title": call.get("title").and_then(Value::as_str).unwrap_or("Use a tool"),
+    "kind": call.get("kind").and_then(Value::as_str),
+    "paths": paths,
+    "input": input,
+    "options": params.get("options").cloned().unwrap_or(Value::Null),
+  })
+}
+
+/// Ask the window about one permission request and wait (on the agent's own thread) for the pick.
+/// No answer before the deadline, or an option the agent didn't offer, refuses.
+fn ask_window(agent: &str, params: &Value, deadline: Instant) -> Value {
+  let id = uuid::Uuid::new_v4().simple().to_string();
+  let (tx, rx) = mpsc::channel();
+  match waiting_permissions().lock() {
+    Ok(mut w) => w.insert(id.clone(), tx),
+    Err(_) => return refuse(params),
+  };
+  emit_event(PERMISSION_EVENT, &permission_event(&id, agent, params));
+  let picked = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok().flatten();
+  if let Ok(mut w) = waiting_permissions().lock() {
+    w.remove(&id);
+  }
+  let offered = params.get("options").and_then(Value::as_array).is_some_and(|opts| {
+    opts.iter().any(|o| o.get("optionId").and_then(Value::as_str) == picked.as_deref())
+  });
+  match picked {
+    Some(option) if offered => json!({"outcome": {"outcome": "selected", "optionId": option}}),
+    _ => refuse(params),
+  }
+}
+
+/// Answer `prompt` with the saved agent, or the saved API. `confirm`: the
+/// creator is watching and picks the answer to each permission request.
+pub async fn answer(prompt: String, confirm: bool) -> Result<AgentAnswer, String> {
   let (agent, saved) = saved_agent()?;
   let cwd = work_dir()?;
   if agent.id == "api" {
     return crate::model_api::answer(crate::model_api::ApiSetting::from_saved(&saved)?, cwd, prompt).await;
   }
   tokio::task::spawn_blocking(move || {
-    run(&agent, cwd, |rx, w, cwd| converse(rx, w, cwd, &prompt, &agent.config, Instant::now() + TIMEOUT))
+    let deadline = Instant::now() + TIMEOUT;
+    let name = command_for(&agent).map(|(_, n)| n).unwrap_or_default();
+    let mut decide = |params: &Value| if confirm { ask_window(&name, params, deadline) } else { refuse(params) };
+    run(&agent, cwd, |rx, w, cwd| converse(rx, w, cwd, &prompt, &agent.config, deadline, &mut decide))
   })
   .await
   .map_err(|e| e.to_string())?
@@ -278,6 +347,7 @@ fn wait_for(
   id: u64,
   deadline: Instant,
   on_update: &mut dyn FnMut(&Value),
+  decide: &mut dyn FnMut(&Value) -> Value,
 ) -> Result<Value, String> {
   loop {
     let left = deadline.saturating_duration_since(Instant::now());
@@ -292,7 +362,7 @@ fn wait_for(
     match (msg.get("id"), method) {
       (Some(mid), Some(m)) => {
         let reply = if m == "session/request_permission" {
-          json!({"jsonrpc": "2.0", "id": mid, "result": refuse(&msg["params"])})
+          json!({"jsonrpc": "2.0", "id": mid, "result": decide(&msg["params"])})
         } else {
           json!({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": format!("{m} isn't offered")}})
         };
@@ -321,9 +391,9 @@ fn open_session(rx: &Receiver<String>, w: &mut impl Write, cwd: &str, deadline: 
       "clientInfo": {"name": "homebrew-manager", "title": "5e Homebrew Manager", "version": env!("CARGO_PKG_VERSION")}
     }}),
   )?;
-  wait_for(rx, w, 1, deadline, &mut ignore)?;
+  wait_for(rx, w, 1, deadline, &mut ignore, &mut refuse)?;
   send(w, &json!({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": cwd, "mcpServers": []}}))?;
-  wait_for(rx, w, 2, deadline, &mut ignore)
+  wait_for(rx, w, 2, deadline, &mut ignore, &mut refuse)
 }
 
 /// A select option's choices, flat or in groups.
@@ -410,7 +480,7 @@ fn apply_config(
       }}),
     )?;
     let mut ignore = |_: &Value| {};
-    if let Ok(result) = wait_for(rx, w, next_id, deadline, &mut ignore) {
+    if let Ok(result) = wait_for(rx, w, next_id, deadline, &mut ignore, &mut refuse) {
       if let Some(now) = result.get("configOptions") {
         config_options = now.clone();
       }
@@ -439,6 +509,7 @@ pub(crate) fn converse(
   prompt: &str,
   config: &BTreeMap<String, String>,
   deadline: Instant,
+  decide: &mut dyn FnMut(&Value) -> Value,
 ) -> Result<AgentAnswer, String> {
   let session = open_session(rx, w, cwd, deadline)?;
   let sid = session.get("sessionId").cloned().ok_or("it made no session.")?;
@@ -471,7 +542,7 @@ pub(crate) fn converse(
       }
     }
     _ => {}
-  })?;
+  }, decide)?;
   let stop_reason = done.get("stopReason").and_then(Value::as_str).unwrap_or("end_turn").to_string();
   Ok(AgentAnswer { text, stop_reason, used: used_of(&config_options) })
 }
@@ -507,7 +578,7 @@ mod tests {
       json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}),
     ]);
     let mut w = Vec::new();
-    let got = converse(&rx, &mut w, "/work", "Convert this.", &BTreeMap::new(), Instant::now() + Duration::from_secs(5)).unwrap();
+    let got = converse(&rx, &mut w, "/work", "Convert this.", &BTreeMap::new(), Instant::now() + Duration::from_secs(5), &mut refuse).unwrap();
     assert_eq!(got, AgentAnswer { text: "```json\n{\"spell\": []}\n```".into(), stop_reason: "end_turn".into(), used: None });
 
     let out = sent(&w);
@@ -520,23 +591,67 @@ mod tests {
     assert_eq!(out.iter().find(|m| m["id"] == 8).unwrap()["error"]["code"], -32601);
   }
 
+  /// The window picks an answer to each request it is asked about, in turn.
+  fn window_picks(picks: Vec<Option<&'static str>>) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+      for pick in picks {
+        let id = loop {
+          if let Some(id) = waiting_permissions().lock().unwrap().keys().next().cloned() {
+            break id;
+          }
+          std::thread::sleep(Duration::from_millis(5));
+        };
+        permission_reply(id, pick.map(str::to_string)).unwrap();
+      }
+    })
+  }
+
+  // One test: the waiting requests are process-wide.
+  #[test]
+  fn a_confirmed_request_takes_the_windows_pick_and_refuses_anything_else() {
+    let ask = |id: u64| {
+      json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": {"sessionId": "s1",
+        "toolCall": {"title": "Fetch https://example.com/guide.md", "kind": "fetch"}, "options": [
+        {"optionId": "yes", "name": "Allow", "kind": "allow_once"}, {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}})
+    };
+    let (_tx, rx) = agent_says(&[
+      json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1}}),
+      json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}),
+      ask(7),
+      ask(8),
+      ask(9),
+      json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}),
+    ]);
+    // Allowed; an option the agent never offered; refused by the creator.
+    let window = window_picks(vec![Some("yes"), Some("always"), None]);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut w = Vec::new();
+    converse(&rx, &mut w, "/w", "p", &BTreeMap::new(), deadline, &mut |p: &Value| ask_window("Claude", p, deadline)).unwrap();
+    window.join().unwrap();
+    let out = sent(&w);
+    let picked = |id: u64| out.iter().find(|m| m["id"] == id).unwrap()["result"]["outcome"].clone();
+    assert_eq!(picked(7), json!({"outcome": "selected", "optionId": "yes"}));
+    assert_eq!(picked(8), json!({"outcome": "selected", "optionId": "no"}));
+    assert_eq!(picked(9), json!({"outcome": "selected", "optionId": "no"}));
+  }
+
   #[test]
   fn says_to_sign_in_when_the_agent_needs_it() {
     let (_tx, rx) = agent_says(&[
       json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1}}),
       json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "Authentication required"}}),
     ]);
-    let err = converse(&rx, &mut Vec::new(), "/w", "p", &BTreeMap::new(), Instant::now() + Duration::from_secs(5)).unwrap_err();
+    let err = converse(&rx, &mut Vec::new(), "/w", "p", &BTreeMap::new(), Instant::now() + Duration::from_secs(5), &mut refuse).unwrap_err();
     assert!(err.contains("sign in"), "{err}");
   }
 
   #[test]
   fn gives_up_when_the_agent_stops_or_takes_too_long() {
     let (tx, rx) = agent_says(&[json!({"jsonrpc": "2.0", "id": 1, "result": {}})]);
-    let err = converse(&rx, &mut Vec::new(), "/w", "p", &BTreeMap::new(), Instant::now() + Duration::from_millis(50)).unwrap_err();
+    let err = converse(&rx, &mut Vec::new(), "/w", "p", &BTreeMap::new(), Instant::now() + Duration::from_millis(50), &mut refuse).unwrap_err();
     assert!(err.contains("too long"), "{err}");
     drop(tx);
-    let err = converse(&rx, &mut Vec::new(), "/w", "p", &BTreeMap::new(), Instant::now() + Duration::from_secs(5)).unwrap_err();
+    let err = converse(&rx, &mut Vec::new(), "/w", "p", &BTreeMap::new(), Instant::now() + Duration::from_secs(5), &mut refuse).unwrap_err();
     assert!(err.contains("stopped"), "{err}");
   }
 
@@ -566,7 +681,7 @@ mod tests {
     // A mode is never set from here, even if a saved file asks for one.
     let config: BTreeMap<String, String> =
       [("model", "opus"), ("thought_level", "high"), ("mode", "bypassPermissions")].into_iter().map(|(k, v)| (k.into(), v.into())).collect();
-    let got = converse(&rx, &mut w, "/w", "p", &config, Instant::now() + Duration::from_secs(5)).unwrap();
+    let got = converse(&rx, &mut w, "/w", "p", &config, Instant::now() + Duration::from_secs(5), &mut refuse).unwrap();
     assert_eq!(got.used, Some(UsedSettings { model: Some("Opus".into()), thinking: Some("High".into()) }));
     let sets: Vec<Value> = sent(&w).into_iter().filter(|m| m["method"] == "session/set_config_option").collect();
     assert_eq!(sets.len(), 2);
@@ -584,7 +699,7 @@ mod tests {
     let mut w = Vec::new();
     let config: BTreeMap<String, String> =
       [("model", "opus"), ("thought_level", "gone")].into_iter().map(|(k, v)| (k.into(), v.into())).collect();
-    let got = converse(&rx, &mut w, "/w", "p", &config, Instant::now() + Duration::from_secs(5)).unwrap();
+    let got = converse(&rx, &mut w, "/w", "p", &config, Instant::now() + Duration::from_secs(5), &mut refuse).unwrap();
     assert!(sent(&w).iter().all(|m| m["method"] != "session/set_config_option"));
     assert_eq!(got.used, Some(UsedSettings { model: Some("Opus".into()), thinking: Some("Low".into()) }));
   }
@@ -597,7 +712,7 @@ mod tests {
       json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}),
     ]);
     let config: BTreeMap<String, String> = [("model".to_string(), "opus".to_string())].into_iter().collect();
-    let got = converse(&rx, &mut Vec::new(), "/w", "p", &config, Instant::now() + Duration::from_secs(5)).unwrap();
+    let got = converse(&rx, &mut Vec::new(), "/w", "p", &config, Instant::now() + Duration::from_secs(5), &mut refuse).unwrap();
     assert_eq!(got.used, None);
     assert!(!serde_json::to_string(&got).unwrap().contains("used"));
   }

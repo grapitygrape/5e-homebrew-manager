@@ -298,8 +298,18 @@ export const setIntakeAgent = (agent: AgentChoice | null): Promise<void> =>
     },
   );
 
-/** Answer one prompt with the saved agent; the desktop app starts it (crates/hm-core/src/acp_agent.rs). */
-export const askAgent = (prompt: string): Promise<AgentAnswer> => backendCall<AgentAnswer>('agent_answer', { prompt });
+/**
+ * Answer one prompt with the saved agent; the desktop app starts it
+ * (crates/hm-core/src/acp_agent.rs). `confirm`: the creator is watching, so
+ * the agent's permission requests come to this window (agent-permissions.svelte.ts)
+ * instead of being refused.
+ */
+export const askAgent = (prompt: string, confirm = false): Promise<AgentAnswer> =>
+  backendCall<AgentAnswer>('agent_answer', { prompt, confirm });
+
+/** The creator's pick for a permission request; null refuses it. */
+export const replyAgentPermission = (id: string, optionId: string | null): Promise<void> =>
+  backendCall('agent_permission_reply', { id, optionId });
 
 /**
  * The model and thinking settings the saved agent offers, read from a session

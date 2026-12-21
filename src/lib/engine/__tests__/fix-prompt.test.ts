@@ -297,3 +297,33 @@ describe('describeFixPrompt', () => {
     );
   });
 });
+
+describe('buildFixPrompt with the guides in it', () => {
+  // For an agent that can't open files: the guides travel in the prompt.
+  const { text } = buildFixPrompt({
+    ...base,
+    guidesPath: 'Q:\\hbm\\guides',
+    guideText: {
+      'classfeature-conversion.md': '# Class features\nA feature needs a level.',
+      'meta.md': '# Meta',
+    },
+  });
+
+  it('cites each guide by name, not by a path the agent cannot open', () => {
+    expect(text).not.toContain('Q:\\hbm\\guides');
+    expect(text).toContain('Guide: `classfeature-conversion.md`');
+    expect(text).toContain('at the end of this prompt, under "Guides"');
+  });
+
+  it('puts each guide at the end, between markers', () => {
+    const guides = text.slice(text.indexOf('## Guides'));
+    expect(guides).toContain(
+      '=== GUIDE: classfeature-conversion.md ===\n# Class features\nA feature needs a level.\n=== END GUIDE ===',
+    );
+    expect(guides).toContain('=== GUIDE: meta.md ===\n# Meta\n=== END GUIDE ===');
+    // After the entities, so the problems come first.
+    expect(text.indexOf('## Guides')).toBeGreaterThan(
+      text.indexOf('### subclass: Alt Brewer'),
+    );
+  });
+});

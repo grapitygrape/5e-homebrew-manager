@@ -28,6 +28,8 @@ import {
   issueLocation,
   locatePointers,
   pointerLabel,
+  readTypesReply,
+  typesPrompt,
   BARE_SCHEMA,
   brewFileName,
   buildNewSource,
@@ -70,12 +72,14 @@ import {
 } from '#lib/engine/drafts.ts';
 import { checkDisk, textChange, toLf } from './disk-sync.ts';
 import { iconChange, type IconTarget } from '#lib/engine/foundry/icon-edit.ts';
+import { mergeReply, type ParserNote } from './parser-llm.ts';
+import { AgentPick } from './agent-pick.svelte.ts';
+import { agentPrompt, reviewedPrompt } from '#lib/agent-answer.ts';
 import {
-  copyConvertPromptNote,
-  copyFixPromptNote,
-  mergeReply,
-  type ParserNote,
-} from './parser-llm.ts';
+  makeConvertPrompt,
+  makeFixPrompt,
+  type ConvertPromptResult,
+} from '#lib/prompt-client.ts';
 
 export type { ParserNote };
 
@@ -209,15 +213,21 @@ export class ParserController {
   diskChanged = $state(false);
   saving = $state(false);
   deploying = $state(false);
-  prompting = $state(false);
   note = $state<ParserNote | null>(null);
   // The Homebrew wizard: text → a prompt for a model → its reply merged in.
   // Merge in JSON is the wizard's last step on its own. The step and pasted
   // texts are kept so a reopened dialog still has them.
-  dialog = $state<'wizard' | 'merge' | 'prose' | null>(null);
+  dialog = $state<'wizard' | 'merge' | 'prose' | 'fix' | null>(null);
   wizardStep = $state(0);
   convertText = $state('');
   replyText = $state('');
+  /** The types whose guides the convert prompt carries; null: the agent finds them first. */
+  convertTypes = $state<string[] | null>(null);
+  // Fix issues: the prompt, then the reply to review and merge in.
+  fixStep = $state(0);
+  fixReply = $state('');
+  /** The agent Fix issues and the wizard's prompts go to (desktop only). */
+  readonly agent = new AgentPick();
   /** The prose kept for this brew's conversions (homebrew repo `_drafts`). */
   drafts = $state.raw<Draft[]>([]);
 
@@ -839,29 +849,74 @@ export class ParserController {
 
   // --- the AI model round trip (parser-llm.ts) -----------------------------------
 
-  /** Copy a fix prompt for what's in the editor, unsaved changes included. */
-  copyPrompt = async (): Promise<void> => {
-    if (!this.docRecord) return;
-    this.prompting = true;
-    try {
-      this.note = await copyFixPromptNote({
+  /** The Fix issues prompt for what's in the editor, its guides in it. Throws when there is nothing to fix. */
+  fixPrompt = async (): Promise<string> => {
+    if (!this.docRecord) throw new Error('The file has not parsed yet.');
+    const p = await makeFixPrompt(
+      {
         file: this.fileName,
         doc: this.docRecord,
         raw: this.docText,
         inHomebrew: !!this.fileParam,
-      });
-    } finally {
-      this.prompting = false;
-    }
+      },
+      true,
+    );
+    if (!p.problems)
+      throw new Error('Nothing to fix: no errors, warnings or lint failures.');
+    return p.text;
   };
 
-  copyConvert = async (text: string): Promise<void> => {
-    this.note = await copyConvertPromptNote(text, {
-      file: this.fileName,
-      inHomebrew: !!this.fileParam,
-      doc: this.docRecord,
-    });
-    this.#convertedProse = text;
+  /**
+   * The wizard's convert prompt for the pasted text: with the picked types'
+   * guides in it, or (no types picked) pointing at the guides, to copy.
+   */
+  convertPrompt = async (): Promise<ConvertPromptResult> => {
+    const result = await makeConvertPrompt(
+      {
+        source: this.convertText,
+        file: this.fileName,
+        inHomebrew: !!this.fileParam,
+        doc: this.docRecord,
+      },
+      this.convertTypes ?? undefined,
+    );
+    this.#convertedProse = this.convertText;
+    return result;
+  };
+
+  /** Ask the agent to fix the issues; its whole reply. */
+  runFix = (prompt: string): Promise<string> =>
+    this.agent.ask(reviewedPrompt(prompt));
+
+  /**
+   * Ask the agent to convert the pasted text; its whole reply. With no types
+   * picked, it is asked which the text holds first, and the prompt it then
+   * gets carries those types' guides. `onTypes` hears which it found.
+   */
+  runConvert = async (
+    prompt: string,
+    onTypes?: (types: string[]) => void,
+  ): Promise<string> => {
+    let text = prompt;
+    if (!this.convertTypes) {
+      const types = readTypesReply(
+        await this.agent.ask(agentPrompt(typesPrompt(this.convertText))),
+      );
+      onTypes?.(types);
+      text = (
+        await makeConvertPrompt(
+          {
+            source: this.convertText,
+            file: this.fileName,
+            inHomebrew: !!this.fileParam,
+            doc: this.docRecord,
+          },
+          types,
+        )
+      ).text;
+    }
+    this.#convertedProse = this.convertText;
+    return this.agent.ask(reviewedPrompt(text));
   };
 
   /**

@@ -18,6 +18,8 @@ import ObjectPreviewPane from './ObjectPreviewPane.svelte';
 import PreviewPane from './PreviewPane.svelte';
 import ProseCompareDialog from './ProseCompareDialog.svelte';
 import IconPickerPane from './IconPickerPane.svelte';
+import HomebrewWizard from './HomebrewWizard.svelte';
+import FixIssuesDialog from './FixIssuesDialog.svelte';
 import { keyOf } from '#lib/state/parser-controller.svelte.ts';
 import type {
   FoundryIconIndex,
@@ -459,5 +461,43 @@ describe('Foundry icon tab', () => {
     }).body;
     expect(body).toContain("wasn't found");
     expect(body).toContain('E:/x/App/resources/app/public/icons');
+  });
+});
+
+// The prompt step both dialogs share: copy it, paste a reply, or (desktop
+// only: the web app can't start an agent) run it.
+describe('Check content', () => {
+  const step = (desktop: boolean) => {
+    const ctl = parsedController();
+    ctl.wizardStep = 1;
+    ctl.convertText = 'Ember Lash. Take 2d6 fire damage.';
+    const wizard = render(HomebrewWizard, { props: { ctl, desktop } }).body;
+    const fix = render(FixIssuesDialog, { props: { ctl, desktop } }).body;
+    return { wizard, fix };
+  };
+
+  it('runs with the agent on the desktop, picked with its model', () => {
+    for (const body of Object.values(step(true))) {
+      for (const action of ['copy-prompt', 'paste-reply', 'run-prompt', 'agent-pick'])
+        expect(hasAction(body, action), action).toBe(true);
+      // No agent picked yet: nothing to run with.
+      expect(isDisabled(actionTag(body, 'run-prompt'))).toBe(true);
+    }
+  });
+
+  it('only copies and pastes in the web app', () => {
+    for (const body of Object.values(step(false))) {
+      expect(hasAction(body, 'copy-prompt')).toBe(true);
+      expect(hasAction(body, 'paste-reply')).toBe(true);
+      expect(hasAction(body, 'run-prompt')).toBe(false);
+      expect(hasAction(body, 'agent-pick')).toBe(false);
+    }
+  });
+
+  it('opens Fix issues from the Validate tab', () => {
+    const body = render(OutlinePane, {
+      props: { ctl: parsedController(), tab: 'validate' },
+    }).body;
+    expect(hasAction(body, 'fix-issues')).toBe(true);
   });
 });

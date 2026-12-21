@@ -46,13 +46,23 @@ export type {
   GuideSchemaRef,
   DocMapEntry,
 } from './guide-map.ts';
-export { buildFixPrompt, describeFixPrompt } from './fix-prompt.ts';
+export {
+  buildFixPrompt,
+  describeFixPrompt,
+  META_DOC,
+} from './fix-prompt.ts';
 export type {
   FixPrompt,
   FixPromptInput,
   FixPromptEntityIssues,
 } from './fix-prompt.ts';
-export { buildConvertPrompt } from './convert-prompt.ts';
+export {
+  buildConvertPrompt,
+  convertTypes,
+  guidesForTypes,
+  readTypesReply,
+  typesPrompt,
+} from './convert-prompt.ts';
 export type {
   ConvertPromptInput,
   ConvertPromptPaths,

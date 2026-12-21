@@ -80,6 +80,7 @@ fn main() {
         if event == hm_core::site_browser::BLOCKLIST_EVENT
           || event == hm_core::site_browser::SHOPS_EVENT
           || event == hm_core::intake_agent::REQUEST_EVENT
+          || event == hm_core::acp_agent::PERMISSION_EVENT
         {
           let _ = handle.emit_to("main", event, payload);
         } else {

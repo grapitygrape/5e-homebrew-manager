@@ -47,6 +47,8 @@
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { startAppUpdates } from '#lib/state/app-update.svelte.ts';
   import { startIntakeAgent } from '#lib/intake-agent.ts';
+  import { agentPermissions } from '#lib/state/agent-permissions.svelte.ts';
+  import AgentPermissionPrompt from '#lib/components/AgentPermissionPrompt.svelte';
   import { NAV, visibleNav } from '#lib/nav.ts';
   import { unreleased } from '#lib/state/unreleased.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
@@ -137,6 +139,11 @@
   // unreleased features show.
   $effect(() => {
     if (agentReachable && unreleased.on) return startIntakeAgent();
+  });
+
+  // An agent the creator is watching asks here before it reads, fetches or runs anything.
+  $effect(() => {
+    if (runtime.tauri) return agentPermissions.start();
   });
 
   // Single Foundry bridge polling loop: keeps every view's status fresh and
@@ -253,6 +260,8 @@
     </main>
   </div>
 {/if}
+
+<AgentPermissionPrompt />
 
 <style>
   .sidebar {

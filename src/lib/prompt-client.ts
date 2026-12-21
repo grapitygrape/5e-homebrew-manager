@@ -12,6 +12,7 @@
 import {
   fetchPublishedGuidesManifest,
   getCapabilities,
+  getGuide,
   getLocalGuidesHash,
   getReposOverview,
   getSettings,
@@ -26,9 +27,12 @@ import {
 import {
   buildConvertPrompt,
   buildFixPrompt,
+  guidesForTypes,
+  META_DOC,
   resolveGuideSources,
   type ConvertPromptPaths,
   type FixPrompt,
+  type FixPromptInput,
   type ManifestFetchResult,
   type ResolvedGuideSources,
 } from '#lib/engine/audit/index.ts';
@@ -194,7 +198,23 @@ export function homebrewPath(
   return homebrew ? `${homebrew}/${file}` : undefined;
 }
 
-export async function makeFixPrompt(src: FixPromptSource): Promise<FixPrompt> {
+/** The guides' text by file name, for a prompt that carries them. */
+export async function guideTexts(
+  names: Iterable<string>,
+): Promise<Record<string, string>> {
+  const list = [...new Set(names)];
+  const texts = await Promise.all(list.map((n) => getGuide(n)));
+  return Object.fromEntries(list.map((n, i) => [n, texts[i]]));
+}
+
+/**
+ * `attach`: put the guides the prompt names (and meta.md, which its link rule
+ * cites) in the prompt itself, for an agent that can't open them.
+ */
+export async function makeFixPrompt(
+  src: FixPromptSource,
+  attach = false,
+): Promise<FixPrompt> {
   const fromDisk = !src.doc;
   const doc = src.doc ?? (await readHomebrewFile(src.file));
   const [validation, check, schemaVersion, paths] = await Promise.all([
@@ -205,7 +225,7 @@ export async function makeFixPrompt(src: FixPromptSource): Promise<FixPrompt> {
     utilsVersion(),
     folderPaths(),
   ]);
-  return buildFixPrompt({
+  const input: FixPromptInput = {
     file: src.file,
     filePath:
       fromDisk || src.inHomebrew ? homebrewPath(paths, src.file) : undefined,
@@ -223,7 +243,12 @@ export async function makeFixPrompt(src: FixPromptSource): Promise<FixPrompt> {
     collisions: check?.collisions,
     guidesPath: paths.guides,
     schemaVersion,
-  });
+  };
+  const prompt = buildFixPrompt(input);
+  if (!attach || !prompt.problems) return prompt;
+  // Built twice: the first pass says which guides the problems need.
+  const guideText = await guideTexts([...prompt.guides, META_DOC]);
+  return buildFixPrompt({ ...input, guideText });
 }
 
 /** Build the fix prompt and copy it. Resolves with the prompt for the status line. */
@@ -233,12 +258,20 @@ export async function copyFixPrompt(src: FixPromptSource): Promise<FixPrompt> {
   return prompt;
 }
 
-/** Build the convert prompt and copy it. Resolves with prompt text + source status. */
-export async function copyConvertPrompt(
+/**
+ * Build the convert prompt. With `types`, their guides (and meta.md) go in
+ * the prompt itself, for an agent that can't open them; without, it points
+ * at the guides' folder or URL.
+ */
+export async function makeConvertPrompt(
   src: ConvertPromptSource,
+  types?: string[],
 ): Promise<ConvertPromptResult> {
   const schemaVersion = await utilsVersion();
-  const { paths, resolved } = await publishedLocations(schemaVersion);
+  const [{ paths, resolved }, guideText] = await Promise.all([
+    publishedLocations(schemaVersion),
+    types ? guideTexts([...guidesForTypes(types), META_DOC]) : undefined,
+  ]);
   const text = buildConvertPrompt({
     source: src.source,
     file: src.file,
@@ -246,11 +279,12 @@ export async function copyConvertPrompt(
     doc: src.doc,
     paths,
     schemaVersion,
+    guideText,
   });
-  await copyText(text);
   return {
     text,
-    statusLabel: resolved.statusLabel,
-    warnings: resolved.warnings,
+    statusLabel: guideText ? 'guides in the prompt' : resolved.statusLabel,
+    warnings: guideText ? [] : resolved.warnings,
   };
 }
+

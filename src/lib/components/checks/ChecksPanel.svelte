@@ -104,7 +104,7 @@
     class="checks-section submission"
     aria-labelledby="checks-submission"
   >
-    <h3 class="checks-heading" id="checks-submission">Submission</h3>
+    <h3 class="checks-heading" id="checks-submission">Homebrew repo submission checks</h3>
     <label class="fname">
       File name
       <TextInput bind:value={name} aria-label="File name to lint against" />

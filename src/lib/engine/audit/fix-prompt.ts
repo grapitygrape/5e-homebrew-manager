@@ -46,6 +46,11 @@ export interface FixPromptInput {
   guidesPath?: string;
   /** 5etools-utils version the schemas came from, when known. */
   schemaVersion?: string | null;
+  /**
+   * The guides' text by file name, put at the end of the prompt, for an agent
+   * that can't open files. Guides are then cited by name, not by path.
+   */
+  guideText?: Record<string, string>;
 }
 
 export interface FixPrompt {
@@ -58,7 +63,24 @@ export interface FixPrompt {
 }
 
 const COPY_SPEC = 'Spec_Copy.md';
-const META_DOC = 'meta.md';
+export const META_DOC = 'meta.md';
+
+/** The attached guides, each between markers, for the end of a prompt. */
+export function guideSection(guides: Record<string, string>): string[] {
+  const names = Object.keys(guides);
+  if (!names.length) return [];
+  return [
+    '',
+    '## Guides',
+    '',
+    ...names.flatMap((n) => [
+      `=== GUIDE: ${n} ===`,
+      guides[n].trim(),
+      '=== END GUIDE ===',
+      '',
+    ]),
+  ];
+}
 
 /** Reference docs to cite when a problem names the property they cover. */
 const REFERENCE_BY_PROP: [string, string][] = [
@@ -194,7 +216,10 @@ export function buildFixPrompt(input: FixPromptInput): FixPrompt {
     lint.length +
     collisions.length;
 
-  const guidesDir = input.guidesPath?.replace(/[\\/]+$/, '');
+  const attached = input.guideText;
+  const guidesDir = attached
+    ? undefined
+    : input.guidesPath?.replace(/[\\/]+$/, '');
   // Join with the folder's own separator, so a Windows path stays one style.
   const sep = guidesDir && !guidesDir.includes('/') ? '\\' : '/';
   const cite = (g: string) => `\`${guidesDir ? `${guidesDir}${sep}${g}` : g}\``;
@@ -232,7 +257,11 @@ export function buildFixPrompt(input: FixPromptInput): FixPrompt {
     '## Where things are',
     '',
   );
-  if (guidesDir)
+  if (attached)
+    out.push(
+      '- Conversion guides and reference docs: at the end of this prompt, under "Guides". Each entity below names its guide.',
+    );
+  else if (guidesDir)
     out.push(
       `- Conversion guides and reference docs: \`${guidesDir}\`. Each entity below names its guide by full path.`,
     );
@@ -300,6 +329,8 @@ export function buildFixPrompt(input: FixPromptInput): FixPrompt {
     if (entity !== undefined)
       out.push('', '```json', JSON.stringify(entity, null, '\t'), '```');
   });
+
+  if (attached) out.push(...guideSection(attached));
 
   return {
     text: out.join('\n') + '\n',

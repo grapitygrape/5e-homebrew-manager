@@ -57,6 +57,18 @@ fn parse_args<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, RpcError
 #[derive(Deserialize)]
 struct AgentAnswerArgs {
   prompt: String,
+  /// The creator is watching: permission requests go to the window.
+  #[serde(default)]
+  confirm: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentPermissionReplyArgs {
+  id: String,
+  /// The option picked; none refuses.
+  #[serde(default)]
+  option_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -310,7 +322,18 @@ pub async fn dispatch(cmd: &str, args: Value, runtime: RpcRuntime) -> Result<Val
     "agent_answer" => match runtime {
       RpcRuntime::Desktop => {
         let args: AgentAnswerArgs = parse_args(args)?;
-        res_val(crate::acp_agent::answer(args.prompt).await)
+        res_val(crate::acp_agent::answer(args.prompt, args.confirm).await)
+      }
+      RpcRuntime::Headless => Err(RpcError {
+        kind: RpcErrorKind::BadRequest,
+        message: "Answering with your agent works in the desktop app only.".into(),
+      }),
+    },
+    // The creator's pick for a permission the agent asked for.
+    "agent_permission_reply" => match runtime {
+      RpcRuntime::Desktop => {
+        let args: AgentPermissionReplyArgs = parse_args(args)?;
+        res_val(crate::acp_agent::permission_reply(args.id, args.option_id))
       }
       RpcRuntime::Headless => Err(RpcError {
         kind: RpcErrorKind::BadRequest,

@@ -121,6 +121,20 @@ const PREFACE = [
 
 export const agentPrompt = (prompt: string): string => `${PREFACE}\n\n${prompt}`;
 
+/**
+ * The Builder's prompts (Fix issues, Check content): the creator reads the
+ * whole reply before it goes in, so the notes the prompt asks for after the
+ * JSON are wanted. They also watch the run and confirm each permission the
+ * agent asks for, so it may ask.
+ */
+const REVIEWED_PREFACE = [
+  'This is a request from the 5e Homebrew Manager. The creator reads your reply before its JSON goes into their file.',
+  'The guides it needs are in this message. If you still need a file or a web page, you may ask for it: the creator allows or refuses each request, so ask only for what you need.',
+  "Reply in the format the request names. Don't ask the creator questions.",
+].join('\n');
+
+export const reviewedPrompt = (prompt: string): string => `${REVIEWED_PREFACE}\n\n${prompt}`;
+
 export interface AgentRunSteps {
   /** The requests waiting now; read again whenever one finishes, so the next stage's requests follow. */
   waiting(): string[];

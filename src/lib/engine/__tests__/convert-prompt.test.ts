@@ -2,6 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildConvertPrompt,
+  guidesForTypes,
+  readTypesReply,
   type ConvertPromptInput,
 } from '../audit/convert-prompt.ts';
 
@@ -281,5 +283,57 @@ describe('buildConvertPrompt', () => {
     expect(p).not.toContain('A reply without the JSON is a failed reply');
     expect(p).toContain('`<type, lowercased>-conversion.md`');
     expect(p).toContain('`Spec_Copy.md`');
+  });
+});
+
+describe('buildConvertPrompt with the guides in it', () => {
+  const text = buildConvertPrompt({
+    ...base,
+    paths: {
+      ...base.paths,
+      guideSource: {
+        kind: 'published',
+        baseUrl: 'https://tools.example/hbm-guides',
+      },
+    },
+    guideText: { 'spell-conversion.md': '# Spells\nLevel goes in `level`.' },
+  });
+
+  it('drops the folders and URLs the agent cannot open', () => {
+    expect(text).not.toContain('https://tools.example');
+    expect(text).not.toContain('C:/repos/5e/homebrew`');
+    expect(text).not.toContain('C:/repos/5etools-utils');
+    expect(text).not.toContain('ask me to attach');
+    expect(text).toContain(
+      '- Conversion guides: at the end of this prompt, under "Guides": `spell-conversion.md`.',
+    );
+  });
+
+  it('carries the guides after the reply format', () => {
+    expect(text.indexOf('=== GUIDE: spell-conversion.md ===')).toBeGreaterThan(
+      text.indexOf('## Reply with'),
+    );
+    expect(text).toContain('# Spells\nLevel goes in `level`.\n=== END GUIDE ===');
+  });
+});
+
+describe('guides by type', () => {
+  it("takes every guide of a type, an item's weapon and tool guides too", () => {
+    expect(guidesForTypes(['item', 'race'])).toEqual([
+      'item-conversion.md',
+      'weapon-conversion.md',
+      'tool-conversion.md',
+      'ancestry-conversion.md',
+    ]);
+  });
+
+  it('reads the types the agent named, keeping only known ones', () => {
+    expect(
+      readTypesReply('Here:\n```json\n["spell", "potion", "spell", "feat"]\n```'),
+    ).toEqual(['spell', 'feat']);
+    expect(() => readTypesReply('```json\n["potion"]\n```')).toThrow(
+      'Pick the types instead',
+    );
+    expect(() => readTypesReply('spells, I think')).toThrow("wasn't JSON");
   });
 });

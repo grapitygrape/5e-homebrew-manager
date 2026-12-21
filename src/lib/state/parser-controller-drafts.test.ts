@@ -31,7 +31,7 @@ vi.mock('#lib/api/desktop.ts', async (orig) => ({
 // The prompt goes to the clipboard and reads published guide locations.
 vi.mock('#lib/prompt-client.ts', async (orig) => ({
   ...(await orig<object>()),
-  copyConvertPrompt: async () => ({
+  makeConvertPrompt: async () => ({
     text: '',
     statusLabel: 'test',
     warnings: [],
@@ -161,7 +161,8 @@ async function openBrew(): Promise<ParserController> {
 }
 
 async function convert(ctl: ParserController): Promise<void> {
-  await ctl.copyConvert(PROSE);
+  ctl.convertText = PROSE;
+  await ctl.convertPrompt();
   await ctl.mergeReply(REPLY, true);
 }
 

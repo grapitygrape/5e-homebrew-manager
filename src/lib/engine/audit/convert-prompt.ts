@@ -32,7 +32,12 @@
  *     it there (or to the type's guide, if it's specific to one type).
  */
 import { GUIDE_MAP } from './guide-map.ts';
-import { contentsLine, editionOf, type Edition } from './fix-prompt.ts';
+import {
+  contentsLine,
+  editionOf,
+  guideSection,
+  type Edition,
+} from './fix-prompt.ts';
 import type { GuideSource, SchemaSource } from './published-guides.ts';
 import { isObj, type Obj } from '../../util.ts';
 
@@ -58,6 +63,11 @@ export interface ConvertPromptInput {
   paths: ConvertPromptPaths;
   /** 5etools-utils version the schemas came from, when known. */
   schemaVersion?: string | null;
+  /**
+   * The guides' text by file name, put at the end of the prompt, for an agent
+   * that can open no file or page. Folders and URLs are left out then.
+   */
+  guideText?: Record<string, string>;
 }
 
 /** The placeholder source for a file that has none yet. */
@@ -200,8 +210,10 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
   const { doc, paths, file } = input;
   const sources = sourceList(doc);
   const edition = editionOf(doc);
-  const guideSource = paths.guideSource;
-  const schemaSource = paths.schemaSource;
+  // Attached guides stand in for every folder and URL: the agent reading it can open neither.
+  const attached = input.guideText;
+  const guideSource = attached ? undefined : paths.guideSource;
+  const schemaSource = attached ? undefined : paths.schemaSource;
   const guideBaseUrl = guideBaseUrlOf(guideSource);
   const askForGuides = guideSource?.kind === 'ask';
   const out: string[] = [];
@@ -247,7 +259,14 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
   );
 
   // Guides + reference docs location
-  if (guideSource?.kind === 'published') {
+  if (attached) {
+    out.push(
+      `- Conversion guides: at the end of this prompt, under "Guides": ${Object.keys(attached)
+        .map((g) => `\`${g}\``)
+        .join(', ')}.`,
+      "- Skip looking in the homebrew folder and the site data (step 5): every file or page you open needs my say-so. Where a reference doc you'd need isn't attached, work from these instructions and list it under \"Guide gaps\".",
+    );
+  } else if (guideSource?.kind === 'published') {
     out.push(
       `- Conversion guides (published site): ${guideBaseUrl}/ (one per type — see "Guides by type" for the file names).`,
     );
@@ -281,11 +300,14 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
     }
   }
 
-  if (paths.data) out.push(`- Site data: \`${paths.data}\``);
-  if (paths.homebrew) out.push(`- Homebrew folder: \`${paths.homebrew}\``);
+  if (paths.data && !attached) out.push(`- Site data: \`${paths.data}\``);
+  if (paths.homebrew && !attached)
+    out.push(`- Homebrew folder: \`${paths.homebrew}\``);
 
   // Schemas location
-  if (schemaSource?.kind === 'published-markdown') {
+  if (attached) {
+    // No schema to open: the attached guides are the spec.
+  } else if (schemaSource?.kind === 'published-markdown') {
     const base = schemaSource.baseUrl.replace(/\/+$/, '');
     out.push(
       `- Schema reference pages${input.schemaVersion ? ` (5etools-utils v${input.schemaVersion})` : ''}: ${base}/index.md (per-type pages at \`${base}/<type>.md\`).`,
@@ -352,8 +374,8 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
         "Try the published site URLs above first. If you can't reach the published site, ask me to attach the guide files you need before converting instead of converting from memory.",
       );
     }
-  } else if (guideSource?.kind === 'github') {
-    // Direct GitHub URLs — no local-folder fallback line needed.
+  } else if (guideSource?.kind === 'github' || attached) {
+    // Direct GitHub URLs, or the guides are in the prompt: no fallback line needed.
   } else if (guideSource?.kind === 'ask') {
     out.push(
       '',
@@ -415,5 +437,63 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
     '4. Review: each call I might want to change (the source, the edition, a link target, a type, dropped text, a mechanical gap you filled), with the alternatives. Write "none" if there were none.',
     '5. Guide gaps: anything the guides and "Standard handling" didn\'t cover that you had to decide yourself, and which guide it belongs in. Write "none" if there were none.',
   );
+  if (attached) out.push(...guideSection(attached));
   return out.join('\n') + '\n';
+}
+
+/** The homebrew types that have a conversion guide, in GUIDE_MAP order. */
+export function convertTypes(): { type: string; label: string }[] {
+  const out: { type: string; label: string }[] = [];
+  for (const v of Object.values(GUIDE_MAP))
+    if (!out.some((t) => t.type === v.arrayProp))
+      out.push({ type: v.arrayProp, label: v.label });
+  return out;
+}
+
+/** Every guide of these types (an item's weapon and tool guides too), each once. */
+export function guidesForTypes(types: Iterable<string>): string[] {
+  const want = new Set(types);
+  return Object.entries(GUIDE_MAP)
+    .filter(([, v]) => want.has(v.arrayProp))
+    .map(([g]) => g);
+}
+
+/**
+ * A short request, before the conversion, for the types the text holds, so
+ * the conversion can carry just their guides.
+ */
+export function typesPrompt(source: string): string {
+  const fence = fenceFor(source);
+  return [
+    'Which homebrew types does the source text below hold? Pick only from this list:',
+    '',
+    convertTypes()
+      .map((t) => `\`${t.type}\` (${t.label.toLowerCase()})`)
+      .join(', '),
+    '',
+    'Reply with one fenced json block holding an array of the types, such as `["subclass", "subclassFeature"]`, and nothing else.',
+    '',
+    fence + 'text',
+    source.trim(),
+    fence,
+    '',
+  ].join('\n');
+}
+
+/** The known types named in a reply to typesPrompt. Throws when there are none. */
+export function readTypesReply(reply: string): string[] {
+  const known = new Set(convertTypes().map((t) => t.type));
+  const block = /```(?:json)?\s*([\s\S]*?)```/.exec(reply)?.[1] ?? reply;
+  let list: unknown;
+  try {
+    list = JSON.parse(block.trim());
+  } catch {
+    throw new Error("The agent's list of types wasn't JSON.");
+  }
+  const types = Array.isArray(list)
+    ? [...new Set(list.filter((t): t is string => typeof t === 'string' && known.has(t)))]
+    : [];
+  if (!types.length)
+    throw new Error('The agent named no type with a conversion guide. Pick the types instead.');
+  return types;
 }

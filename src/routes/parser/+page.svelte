@@ -14,7 +14,7 @@
   - RepoEditWarning: on the first edit to a file that came from the homebrew
     repo, says the next deploy will overwrite it.
   - OutlinePane: the Outline tab (Conversion wizard, search, the object tree)
-    and the Validate tab: Copy fixes, the homebrew repo's CI rules +
+    and the Validate tab: Fix issues, the homebrew repo's CI rules +
     collisions for the whole document (POST /api/lint with the editor text),
     every object's schema and link issues, and where to submit the file.
   - CompactOutline: every object's name, small, left of the editor; shown
@@ -27,6 +27,7 @@
   import { ParserController } from '#lib/state/parser-controller.svelte.ts';
   import PasteDialog from '#lib/components/PasteDialog.svelte';
   import HomebrewWizard from '#lib/components/parser/HomebrewWizard.svelte';
+  import FixIssuesDialog from '#lib/components/parser/FixIssuesDialog.svelte';
   import ProseCompareDialog from '#lib/components/parser/ProseCompareDialog.svelte';
   import { MERGE_FIELD } from '#lib/components/parser/paste-fields.ts';
   import ParserToolbar from '#lib/components/parser/ParserToolbar.svelte';
@@ -98,6 +99,8 @@
 
   {#if ctl.dialog === 'wizard'}
     <HomebrewWizard {ctl} />
+  {:else if ctl.dialog === 'fix'}
+    <FixIssuesDialog {ctl} />
   {:else if ctl.dialog === 'prose'}
     <ProseCompareDialog {ctl} />
   {:else if ctl.dialog === 'merge'}

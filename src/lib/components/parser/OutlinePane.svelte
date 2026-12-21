@@ -5,7 +5,7 @@
     icon whose tooltip says what they build from.
   - Preview (brew files): the object under the editor cursor, rendered
     (ObjectPreviewPane).
-  - Validate: Copy fixes, then ChecksPanel (homebrew repo checks, Submission)
+  - Validate: Fix issues (FixIssuesDialog), then ChecksPanel (homebrew repo checks, Submission)
     around the schema and link issues of every flagged object (click to jump
     to the spot in the editor).
   - Foundry images (pencil; dev runs with a configured Foundry install only):
@@ -40,6 +40,7 @@
   import PreviewPane from './PreviewPane.svelte';
   import ObjectPreviewPane from './ObjectPreviewPane.svelte';
   import IconPickerPane from './IconPickerPane.svelte';
+  import { unreleased } from '#lib/state/unreleased.svelte.ts';
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import {
     foundryIcons,
@@ -52,24 +53,26 @@
     tab: picked = $bindable('preview'),
     fillsWindow = false,
     oncollapse,
-    devTools = import.meta.env.DEV,
+    devTools,
     icons = foundryIcons,
   }: {
     ctl: ParserController;
     tab?: 'nav' | 'preview' | 'validate' | 'icons';
     fillsWindow?: boolean;
     oncollapse?: () => void;
-    /** Show dev-only tabs; tests set it. */
+    /** Show dev-only tabs; defaults to the unreleased flag, tests set it. */
     devTools?: boolean;
     icons?: FoundryIcons;
   } = $props();
 
+  // Foundry images are unreleased: a release build or Settings > Developer hides the tab.
+  const dev = $derived(devTools ?? unreleased.on);
   // The icon index only exists on the dev server.
   $effect(() => {
-    if (devTools && foundryEnabled.on) void icons.load();
+    if (dev && foundryEnabled.on) void icons.load();
   });
   const iconsTab = $derived(
-    !ctl.isEntry && showIconsTab(devTools, foundryEnabled.on, icons.index),
+    !ctl.isEntry && showIconsTab(dev, foundryEnabled.on, icons.index),
   );
 
   // A bare entry has no separate Preview tab: its first tab is the preview.
@@ -255,12 +258,16 @@
       <div class="outline-tools">
         <Button
           class="outline-tool-button"
-          onclick={ctl.copyPrompt}
-          disabled={!ctl.docRecord || ctl.prompting}
-          title="Copy a prompt listing every problem, the entities' JSON and the guides to follow, for a model to fix"
+          data-action="fix-issues"
+          onclick={() => (ctl.dialog = 'fix')}
+          disabled={!ctl.docRecord}
+          title="A prompt listing every problem, the entities' JSON and their guides: run it with your agent, or copy it to a model, then review the fixes"
         >
-          <i class="fa-sharp-duotone fa-regular fa-copy" aria-hidden="true"></i>
-          {ctl.prompting ? 'Copying…' : 'Copy fixes'}
+          <i
+            class="fa-sharp-duotone fa-regular fa-wand-magic-sparkles"
+            aria-hidden="true"
+          ></i>
+          Fix issues
         </Button>
       </div>
     {/if}
@@ -347,7 +354,7 @@
      order. ChecksPanel places it between the repo checks and Submission. -->
 {#snippet objectIssues()}
   <section class="object-issues" aria-labelledby="validate-objects">
-    <h3 class="section-label" id="validate-objects">Schema and links</h3>
+    <h3 class="section-label" id="validate-objects">Schema and link validation</h3>
     {#if issueList.length === 0 && ctl.fileIssues.length === 0 && ctl.fileWarnings.length === 0}
       <EmptyState>
         No errors or warnings - every object is clean. <i
@@ -644,7 +651,7 @@
     border-radius: var(--radius);
     box-shadow: var(--panel-shadow);
   }
-  /* Tab actions (Conversion wizard, Copy fixes) and the Outline search */
+  /* Tab actions (Conversion wizard, Fix issues) and the Outline search */
   .outline-tools {
     display: flex;
     flex-direction: column;
@@ -786,6 +793,11 @@
   }
   .e-counts :global(.badge) {
     font-size: var(--hm-text-2xs);
+  }
+
+  .object-issues {
+    padding-block-start: 0.5rem;
+    border-block-start: 1px solid var(--border);
   }
 
   .issues {
