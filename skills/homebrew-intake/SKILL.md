@@ -72,7 +72,7 @@ accepted (section 4): run `accept`, `reject` or `apply-to-file` only for
 what they tell you to. The Prepare for Foundry page shows everything as
 you go.
 
-**From the manager's source** (a checkout with Node 22.12+), the same
+**From the manager's source** (a checkout with Node 24+), the same
 steps run from a shell at the checkout's root without the app:
 
 ```sh
