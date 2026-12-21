@@ -27,7 +27,7 @@ import { configProvider } from './config';
 import { priceDocument } from '#lib/engine/item-prices.ts';
 import type { ItemPrice, RarityPricing } from '#lib/engine/item-prices.ts';
 import { loadItemPrices } from './item-prices-service';
-import { loadIntakeOverlay } from './intake-service';
+import { intakeOverlayFor, loadIntakeOverlay } from './intake-service';
 import {
   applyIntakeOverlay,
   type IntakeOverlay,
@@ -46,6 +46,8 @@ export interface DeployDestination {
 export interface DeployResult {
   copied: string[];
   errors: { label: string; path: string; message: string }[];
+  /** What the copies went without, one line each. None on a normal deploy. */
+  warnings: string[];
 }
 
 /** A configured local folder path, or null if unset / an http(s) URL. */
@@ -191,7 +193,7 @@ export async function deployHomebrewFile(opts: {
       });
     }
   }
-  return { copied, errors };
+  return { copied, errors, warnings: [] };
 }
 
 /**
@@ -287,20 +289,34 @@ async function deploySetup(): Promise<{
   };
 }
 
-/** The intake's accepted results; a deploy goes on without ones it can't read. */
-const overlayForDeploy = (file: string) =>
-  loadIntakeOverlay(file).then(
-    (r) => r.overlay,
-    () => null,
-  );
+/**
+ * The intake's accepted results. A deploy goes on without the ones it
+ * can't read, and says so: the export's own read (`intakeOverlayFor`)
+ * names what's wrong, then whatever did parse is used.
+ */
+async function overlayForDeploy(
+  file: string,
+): Promise<{ overlay: IntakeOverlay | null; warning?: string }> {
+  try {
+    return { overlay: await intakeOverlayFor(file) };
+  } catch (e) {
+    const overlay = await loadIntakeOverlay(file).then(
+      (r) => r.overlay,
+      () => null,
+    );
+    return {
+      overlay,
+      warning: `${file}: ${(e as Error).message.replace(/\.?$/, '.')} The deployed copies went without them.`,
+    };
+  }
+}
 
 /** Deploy one file from the working homebrew folder to Settings' destinations. */
 export async function deployFromHomebrew(file: string): Promise<DeployResult> {
-  return deployHomebrewFile({
-    ...(await deploySetup()),
-    file,
-    intake: await overlayForDeploy(file),
-  });
+  const setup = await deploySetup();
+  const { overlay, warning } = await overlayForDeploy(file);
+  const result = await deployHomebrewFile({ ...setup, file, intake: overlay });
+  return { ...result, warnings: warning ? [warning] : [] };
 }
 
 export interface DeployAllResult {
@@ -308,6 +324,8 @@ export interface DeployAllResult {
   /** Destinations that took every file. */
   copied: string[];
   errors: { label: string; path: string; file: string; message: string }[];
+  /** What the copies went without, one line each. */
+  warnings: string[];
 }
 
 /** Deploy every brew in the working homebrew folder, one file at a time. */
@@ -322,12 +340,15 @@ export async function deployAllFromHomebrew(): Promise<DeployAllResult> {
     )
     .map((e) => e.name);
   const errors: DeployAllResult['errors'] = [];
+  const warnings: string[] = [];
   for (const file of files) {
+    const { overlay, warning } = await overlayForDeploy(file);
+    if (warning) warnings.push(warning);
     const result = await deployHomebrewFile({
       ...setup,
       file,
       indexFoundry: false,
-      intake: await overlayForDeploy(file),
+      intake: overlay,
     });
     for (const e of result.errors) errors.push({ ...e, file });
   }
@@ -349,6 +370,7 @@ export async function deployAllFromHomebrew(): Promise<DeployAllResult> {
     files: files.length,
     copied: setup.destinations.map((d) => d.path).filter((p) => !failed.has(p)),
     errors,
+    warnings,
   };
 }
 

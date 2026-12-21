@@ -293,6 +293,28 @@ describe('deployFromHomebrew', () => {
     ).toBe('{"item":[]}');
   });
 
+  it("says when it can't read the accepted Prepare for Foundry results, and not otherwise", async () => {
+    for (const dir of ['live', 'deployed']) await mkdir(path.join(root, dir));
+    for (const f of ['Good.json', 'Broken.json'])
+      await writeFile(path.join(root, 'live', f), '{"v":5}', 'utf8');
+    const broken = path.join(root, 'content', 'intake', 'Broken');
+    await mkdir(broken, { recursive: true });
+    await writeFile(path.join(broken, 'overlay.json'), '{ "version": 1, ', 'utf8');
+    await useConfig({
+      homebrew: { path: './live' },
+      app: { homebrewDeployFolders: ['./deployed'] },
+    });
+
+    expect((await deployFromHomebrew('Good.json')).warnings).toEqual([]);
+    const one = await deployFromHomebrew('Broken.json');
+    expect(one.warnings).toHaveLength(1);
+    expect(one.warnings[0]).toMatch(/Broken\.json.*Prepare for Foundry/);
+    // The deploy still goes on.
+    expect(one.copied).toHaveLength(1);
+    const all = await deployAllFromHomebrew();
+    expect(all.warnings).toEqual([one.warnings[0]]);
+  });
+
   it('copies to every folder in the list', async () => {
     for (const dir of ['live', 'a', 'b', 'c'])
       await mkdir(path.join(root, dir));

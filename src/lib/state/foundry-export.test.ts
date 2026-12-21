@@ -356,6 +356,41 @@ describe('Export to Foundry with Lists > Prices', () => {
   });
 });
 
+describe('Export to Foundry: what it went without', () => {
+  const req = { file: 'f', clientId: 'c', packs: { spell: 'P' }, clear: false };
+  /** Everything an export reads beside the file, all readable. */
+  const readable = () => ({
+    ...fakeWorld(['vocal']).io,
+    prices: async () => ({ rows: [] }),
+    siteFiles: async () => ({ files: [], complete: true }),
+    layout: async () => ({ parentFolder: '', colors: false }),
+  });
+  const fail = (what: string) => async () => {
+    throw new Error(`${what}: not JSON`);
+  };
+
+  it('says nothing on a normal export', async () => {
+    const out = await runFoundryExport(req, readable() as never);
+    expect(out.warnings).toEqual([]);
+    expect(out.packs[0].written).toBe(30);
+  });
+
+  it.each([
+    ['Lists > Prices', { prices: fail('item-prices.json') }, /Lists > Prices/],
+    [
+      'the official site data',
+      { siteFiles: async () => ({ files: [], complete: false }) },
+      /official site data/,
+    ],
+    ['the export settings', { layout: fail('hbm-config.json') }, /Settings → Foundry export/],
+  ])('says once when %s could not be read, and still exports', async (_, broken, said) => {
+    const out = await runFoundryExport(req, { ...readable(), ...broken } as never);
+    expect(out.warnings).toHaveLength(1);
+    expect(out.warnings[0]).toMatch(said);
+    expect(out.packs[0].written).toBe(30);
+  });
+});
+
 describe('Export to Foundry into folders', () => {
   /** The fake world, with a bridge that makes folders (or an older one). */
   function foldersWorld(makesFolders: boolean) {

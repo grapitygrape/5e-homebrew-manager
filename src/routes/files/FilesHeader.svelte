@@ -37,12 +37,13 @@
     deploying = true;
     note = null;
     try {
-      const { files, copied, errors } = await deployAllHomebrew();
+      const { files, copied, errors, warnings } = await deployAllHomebrew();
       note = formatFolderOutcome(
         `Copied ${files} ${plural(files, 'file')} to`,
         copied.length,
         errors,
         'Deploy failed',
+        warnings,
       );
     } catch (e) {
       note = { ok: false, text: errorText(e) };

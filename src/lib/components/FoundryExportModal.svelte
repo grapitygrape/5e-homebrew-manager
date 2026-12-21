@@ -363,6 +363,9 @@
 
     <!-- ── Result ────────────────────────────────────────────────── -->
     {#if outcome}
+      {#each outcome.warnings as w (w)}
+        <p class="export-warning" data-slot="export-warning">{w}</p>
+      {/each}
       {#if moduleInfo}
         <p class="export-muted">
           Module <b>{moduleInfo.id}</b> {moduleInfo.version} in {moduleInfo.target}{moduleInfo.changed
@@ -514,7 +517,8 @@
     margin: 0;
     color: var(--danger);
   }
-  .export-intake {
+  .export-intake,
+  .export-warning {
     margin: 0;
     padding-block: 0.375rem;
     padding-inline: 0.75rem;

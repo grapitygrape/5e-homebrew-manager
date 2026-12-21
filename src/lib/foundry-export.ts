@@ -108,8 +108,9 @@ export function withParts(packs: Record<string, string>): Record<string, string>
  * The brew as an export builds from it: the file, then the DM's prices (and
  * rarity pricing), as they reach the site, then the intake's accepted
  * results. Both are applied on a copy: the read may be cached. A price list
- * or an overlay that won't load leaves the file as it is. A saved Foundry
- * version uses it too, so it matches what Send to Foundry sends.
+ * that won't load leaves the file's own prices, and says so in `warnings`.
+ * A saved Foundry version uses it too, so it matches what Send to Foundry
+ * sends.
  *
  * The intake's results live in the app data, never in the file: their side
  * data goes in front of the file's own and their native fields onto the
@@ -118,15 +119,25 @@ export function withParts(packs: Record<string, string>): Record<string, string>
 export async function brewAsExported(
   file: string,
   io: Pick<ExportIo, 'read' | 'prices' | 'intake'>,
-): Promise<{ brew: Record<string, unknown>; intakeMissing: string[] }> {
+): Promise<{
+  brew: Record<string, unknown>;
+  intakeMissing: string[];
+  warnings: string[];
+}> {
   const read = await io.read(file);
-  const prices = await io.prices?.().catch(() => null);
+  const warnings: string[] = [];
+  const prices = await io.prices?.().catch(() => {
+    warnings.push(
+      "Lists > Prices couldn't be read, so the file's own prices were used.",
+    );
+    return null;
+  });
   const priced = prices ? structuredClone(read) : read;
   if (prices) priceDocument(priced, prices.rows, prices.rarity);
   const overlay = await io.intake?.(file);
-  if (!overlay) return { brew: priced, intakeMissing: [] };
+  if (!overlay) return { brew: priced, intakeMissing: [], warnings };
   const { brew, report } = applyIntakeOverlay(priced, overlay);
-  return { brew, intakeMissing: report.missing };
+  return { brew, intakeMissing: report.missing, warnings };
 }
 
 export interface ExportProgress {
@@ -162,6 +173,9 @@ export interface ExportOutcome {
   failed: { key: string; name: string; error: string }[];
   /** Accepted intake results whose record the file no longer has. */
   intakeMissing?: string[];
+  /** What the export went on without (prices, site data, settings), one
+   * line each. None on a normal export. */
+  warnings: string[];
   elapsedMs: number;
 }
 
@@ -188,10 +202,14 @@ export interface ExportRequest {
 export interface ExportIo {
   read: (file: string) => Promise<Record<string, unknown>>;
   /** The site data files the file's copies name a base in (and its
-   * embeds and templates need). None: copies of site records fail. */
-  siteFiles?: (brew: Record<string, unknown>) => Promise<unknown[]>;
+   * embeds and templates need), and whether that's all of them. None:
+   * copies of site records fail. */
+  siteFiles?: (
+    brew: Record<string, unknown>,
+  ) => Promise<{ files: unknown[]; complete: boolean }>;
   /** Settings → Foundry export, and where site images are served from.
-   * None: no parent folder, no colours, no site images. */
+   * None: no parent folder, no colours, no site images. Throws when the
+   * settings can't be read. */
   layout?: () => Promise<ExportLayout>;
   worldInfo: (
     clientId: string,
@@ -232,31 +250,19 @@ export interface ExportLayout {
 
 export { sidebarFolder };
 
-/** Settings → Foundry export and the site's image address. Unreadable:
- * the defaults (no parent folder, colours on, no site images). */
+/** Settings → Foundry export and the site's image address. */
 async function loadLayout(): Promise<ExportLayout> {
-  try {
-    const s = await getSettings();
-    return {
-      parentFolder: s.app.foundryParentFolder ?? '',
-      colors: s.app.foundryFolderColors ?? true,
-      siteImage: siteImageUrl(s.app.toolsUrl ?? '', s.repos?.siteImages),
-    };
-  } catch {
-    return { parentFolder: '', colors: true };
-  }
+  const s = await getSettings();
+  return {
+    parentFolder: s.app.foundryParentFolder ?? '',
+    colors: s.app.foundryFolderColors ?? true,
+    siteImage: siteImageUrl(s.app.toolsUrl ?? '', s.repos?.siteImages),
+  };
 }
 
 /** The site files `brew` needs (siteDataPaths), through the preview's
- * cached reads. Offline or with no site checkout, none. */
-export async function loadSiteFiles(
-  brew: Record<string, unknown>,
-): Promise<unknown[]> {
-  return (await loadSiteFilesChecked(brew)).files;
-}
-
-/** `loadSiteFiles`, and whether it got every file the brew needs. A brew
- * that needs none is complete with none. */
+ * cached reads, and whether it got every one. Offline or with no site
+ * checkout, none. A brew that needs none is complete with none. */
 export async function loadSiteFilesChecked(
   brew: Record<string, unknown>,
 ): Promise<{ files: unknown[]; complete: boolean }> {
@@ -281,7 +287,7 @@ export async function loadSiteFilesChecked(
 /** The default io, through lib/api; lib/foundry-module-export.ts reuses it. */
 export const apiIo: ExportIo = {
   read: readHomebrewFile,
-  siteFiles: loadSiteFiles,
+  siteFiles: loadSiteFilesChecked,
   layout: loadLayout,
   prices: getItemPrices,
   // Looked up when called, so a test's partial mock of lib/api needn't name it.
@@ -299,15 +305,26 @@ export async function runFoundryExport(
   const progress = (step: string, done = 0, total = 0) =>
     req.onProgress?.({ step, done, total });
   progress('Reading the file');
-  const { brew, intakeMissing } = await brewAsExported(req.file, io);
+  const { brew, intakeMissing, warnings } = await brewAsExported(req.file, io);
   progress('Loading the official records it copies');
-  const siteFiles = (await io.siteFiles?.(brew)) ?? [];
+  const site = await io.siteFiles?.(brew);
+  const siteFiles = site?.files ?? [];
+  // Copies of official records then fail one by one; this gives the reason once.
+  if (site && !site.complete)
+    warnings.push(
+      "Some of the official site data couldn't be read, so entries that copy an official record may have failed.",
+    );
   progress('Asking the world what it supports');
   const world = await io.worldInfo(req.clientId, {
     worldDocuments: req.worldTargets ?? false,
   });
   const source = brewSource(brew);
-  const layout: ExportLayout = (await io.layout?.().catch(() => null)) ?? {
+  const layout: ExportLayout = (await io.layout?.().catch(() => {
+    warnings.push(
+      "Settings → Foundry export couldn't be read, so the defaults were used: no parent folder, colours on, no site images.",
+    );
+    return { parentFolder: '', colors: true };
+  })) ?? {
     parentFolder: '',
     colors: false,
   };
@@ -425,6 +442,7 @@ export async function runFoundryExport(
     packs,
     failed: built.failed,
     ...(intakeMissing.length && { intakeMissing }),
+    warnings,
     elapsedMs: Math.round(performance.now() - started),
   };
 }

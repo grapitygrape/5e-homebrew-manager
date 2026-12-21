@@ -1059,12 +1059,13 @@ export class ParserController {
     this.deploying = true;
     try {
       if (this.dirty && !(await this.save())) return;
-      const { copied, errors: errs } = await deployHomebrew(this.fileParam);
+      const { copied, errors: errs, warnings } = await deployHomebrew(this.fileParam);
       this.note = formatFolderOutcome(
         `Deployed ${this.fileName} to`,
         copied.length,
         errs,
         'Deploy failed',
+        warnings,
       );
     } catch (e) {
       this.note = { ok: false, text: errorText(e) };

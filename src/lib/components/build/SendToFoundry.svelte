@@ -142,6 +142,9 @@
     <!-- ── Result ──────────────────────────────────────────────────────── -->
     {#if outcome}
       <p class="send-to-foundry-muted">Sent to {sentTo}.</p>
+      {#each outcome.warnings as w (w)}
+        <StatusText as="p" variant="warning" data-slot="export-warning">{w}</StatusText>
+      {/each}
       {#each outcome.packs as p (p.key)}
         <div class="send-to-foundry-result">
           <h4>

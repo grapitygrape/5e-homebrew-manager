@@ -258,7 +258,7 @@ export class FilesPage {
     await this.deploying.run(file, async () => {
       this.deployNote = { ...this.deployNote, [file]: { ok: true, text: '' } };
       try {
-        const { copied, errors: errs } = await deployHomebrew(file);
+        const { copied, errors: errs, warnings } = await deployHomebrew(file);
         this.deployNote = {
           ...this.deployNote,
           [file]: formatFolderOutcome(
@@ -266,6 +266,7 @@ export class FilesPage {
             copied.length,
             errs,
             'Deploy failed',
+            warnings,
           ),
         };
       } catch (e) {

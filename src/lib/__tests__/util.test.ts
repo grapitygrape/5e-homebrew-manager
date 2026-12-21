@@ -39,6 +39,12 @@ describe('formatFolderOutcome', () => {
     });
   });
 
+  it('puts warnings first, and is not a plain success with them', () => {
+    expect(
+      formatFolderOutcome('Deployed to', 1, [], 'Failed', ['Went without X.']),
+    ).toEqual({ ok: false, text: 'Went without X. · Deployed to 1 folder' });
+  });
+
   it('uses the fallback when neither counts nor errors are present', () => {
     expect(formatFolderOutcome('Removed from', 0, [], 'Nothing done')).toEqual({
       ok: false,

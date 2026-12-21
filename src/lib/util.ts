@@ -84,14 +84,16 @@ export interface FolderOutcome {
   text: string;
 }
 
-/** Summarize a per-folder deploy or library operation: count phrase + per-folder errors. */
+/** Summarize a per-folder deploy or library operation: warnings, count
+ * phrase + per-folder errors. A warning means it isn't a plain success. */
 export function formatFolderOutcome(
   verb: string,
   doneCount: number,
   errors: { label: string; message: string; file?: string }[],
   fallback = 'Failed',
+  warnings: string[] = [],
 ): FolderOutcome {
-  const bits: string[] = [];
+  const bits: string[] = [...warnings];
   if (doneCount)
     bits.push(`${verb} ${doneCount} ${plural(doneCount, 'folder')}`);
   for (const e of errors)
@@ -101,7 +103,7 @@ export function formatFolderOutcome(
         : `${e.label}: ${e.message}`,
     );
   return {
-    ok: doneCount > 0 && errors.length === 0,
+    ok: doneCount > 0 && errors.length === 0 && warnings.length === 0,
     text: bits.join(' · ') || fallback,
   };
 }
