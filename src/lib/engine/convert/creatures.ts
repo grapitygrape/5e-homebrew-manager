@@ -196,11 +196,10 @@ export function parseCreatures(input: CreatureInput): {
       );
 
   // What the markdown lost, from the PDF.
+  // A formula's first number ("5 + 10 for each spell level") still picks the block on a shared page.
   const hpOf = (m: Monster) => {
     const hp = m.hp as { average?: number; special?: string };
-    return m._v2024
-      ? String(hp.average || (/^\d+/.exec(hp.special ?? '') ?? [''])[0])
-      : String(hp.average ?? '');
+    return String(hp.average || (/^\d+/.exec(hp.special ?? '') ?? [''])[0]);
   };
   const hits: PageHit[] = monsters.map((m, k) => [
     k,

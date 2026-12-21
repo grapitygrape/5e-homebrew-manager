@@ -55,8 +55,17 @@ export function abilityScores(
         ?.sort((a, b) => a.x0 - b.x0);
       if (!row) continue;
       const top = row[0].y0;
-      const vals = ws.filter(
-        (w) => top + 4 < w.y0 && w.y0 < top + 30 && /^\d{1,2}$/.test(w.text),
+      const below = ws.filter((w) => top + 4 < w.y0 && w.y0 < top + 30);
+      // a modifier's digit can come apart from its "(+" when the sign is set in another font
+      const inBrackets = (w: PdfWord) =>
+        below.some(
+          (o) =>
+            /[(+−-]$/.test(o.text) &&
+            Math.abs(o.y0 - w.y0) < 2 &&
+            Math.abs(o.x1 - w.x0) < 1,
+        );
+      const vals = below.filter(
+        (w) => /^\d{1,2}$/.test(w.text) && !inBrackets(w),
       );
       const scores = row.map((h) => {
         const cx = mid(h);

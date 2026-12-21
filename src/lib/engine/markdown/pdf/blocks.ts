@@ -38,6 +38,10 @@ export interface PdfPage {
 }
 
 const LETTER: PageSize = { width: 612, height: 792 };
+const ABILITIES = /^STR DEX CON INT WIS CHA$/;
+const SCORES = /^(?:\d{1,2} ?\( ?[+−–-]? ?\d+ ?\) ?){6}$/;
+/** Words a title can't end on: "Alter Ego of the" and "Pasta Mater Tenebrarum's" go on over the next line. */
+const OPEN_END = /(?:\b(?:of|the|a|an|and|or|to|in|for|with|at|by|from|on)|['’]s)$/i;
 const plain = (words: PdfWord[]): string => words.map((w) => w.text).join(' ');
 
 /** A line's text with bold and italic runs marked. Punctuation alone takes the style of the word before it. */
@@ -172,12 +176,26 @@ export function pdfToMarkdown(
             l.words.length <= 14
           ? levelOf(size)
           : 0;
-      if (cur && joins(cur, l, heading, size, edges.get(l.col), body)) {
+      if (
+        cur &&
+        cur.col === l.col &&
+        ABILITIES.test(cur.text.replace(/\*/g, '')) &&
+        SCORES.test(words)
+      ) {
+        // the ability table on one line, as the converter reads it
+        cur.text += ` ${words.replace(/\(\s*([+−–-]?)\s*(\d+)\s*\)/g, '($1$2)')}`;
+        cur.last = l;
+      } else if (cur && joins(cur, l, heading, size, edges.get(l.col), body)) {
         // a word broken at the line end joins its other half
         cur.text =
           /\p{L}-$/u.test(cur.text) && /^\p{Ll}/u.test(words)
             ? cur.text.slice(0, -1) + text
             : `${cur.text} ${text}`;
+        // a title over two lines in two sizes takes the larger's level
+        if (heading) {
+          cur.heading = Math.min(cur.heading, heading);
+          cur.size = Math.max(cur.size, size);
+        }
         cur.last = l;
       } else {
         cur = { col: l.col, heading, size, text, last: l };
@@ -210,13 +228,17 @@ function joins(
 ): boolean {
   const prev = cur.last;
   const gap = l.y1 - prev.y1;
+  const near =
+    cur.col === l.col && gap > 0 && gap < Math.max(size, cur.size) * 1.7;
+  // the next line of a title may be set smaller, below heading size, but bold
   if (
-    !heading !== !cur.heading ||
-    cur.col !== l.col ||
-    gap <= 0 ||
-    gap >= Math.max(size, cur.size) * 1.7 ||
-    Math.abs(size - cur.size) >= 0.8
+    cur.heading &&
+    near &&
+    OPEN_END.test(cur.text.replace(/\*/g, '')) &&
+    (heading || l.words.every(isBold))
   )
+    return true;
+  if (!near || !heading !== !cur.heading || Math.abs(size - cur.size) >= 0.8)
     return false;
   if (heading) return heading === cur.heading;
   // a bold label after a line that didn't end bold starts a stat block field or a list item
@@ -224,7 +246,13 @@ function joins(
     isBold(l.words[0]) &&
     !/^[.,;:)]/.test(l.words[0].text) &&
     !isBold(prev.words.at(-1)!);
-  const short = edge && prev.words.at(-1)!.x1 < edge.right - body * 2.5;
+  // a line that ends early ends its paragraph, unless the next word wouldn't have fitted (ragged text)
+  const end = prev.words.at(-1)!.x1;
+  const next = l.words[0];
+  const short =
+    edge &&
+    end < edge.right - body * 2.5 &&
+    end + 0.3 * (next.size ?? body) + (next.x1 - next.x0) < edge.right;
   const indent =
     edge &&
     l.words[0].x0 > edge.left + body * 0.7 &&

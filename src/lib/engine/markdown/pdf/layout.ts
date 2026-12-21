@@ -52,13 +52,15 @@ export function mainSize(words: Iterable<PdfWord>, fallback = 10): number {
   return best;
 }
 
-/** A word printed twice on the same spot (how some books fake bold) is kept once. */
+/** A word printed twice on about the same spot (how some books fake bold) is kept once. */
 export function dedupe(words: PdfWord[]): PdfWord[] {
-  const seen = new Set<string>();
+  const seen = new Map<string, PdfWord[]>();
   return words.filter((w) => {
-    const k = `${w.text}|${Math.round(w.x0)}|${Math.round(w.y1)}`;
-    if (seen.has(k)) return false;
-    seen.add(k);
+    const same = seen.get(w.text) ?? [];
+    const near = (o: PdfWord) =>
+      Math.abs(o.x0 - w.x0) <= 1.5 && Math.abs(o.y1 - w.y1) <= 1.5;
+    if (same.some(near)) return false;
+    seen.set(w.text, [...same, w]);
     return true;
   });
 }
@@ -116,18 +118,20 @@ function capsWord(pieces: PdfWord[], body: number): PdfWord {
   };
   const sizes = pieces.map((p) => sizeOf(p, body));
   const small = Math.min(...sizes);
-  if (Math.max(...sizes) - small < 0.5) return word;
+  // one size gives no capitals to go by ("MuMMy"): the first letter as given, the rest lower case
+  if (Math.max(...sizes) - small < 0.5)
+    return { ...word, text: word.text[0] + word.text.slice(1).toLowerCase() };
+  // a big piece is a capital and the small letters set with it ("Pu" in "Pu|MP|kin")
   const big = (p: PdfWord) => sizeOf(p, body) > small + 0.5;
-  const [first, ...rest] = pieces;
-  let text = big(first)
-    ? first.text[0].toUpperCase() + first.text.slice(1).toLowerCase()
-    : first.text;
-  for (const p of rest) text += big(p) ? p.text : p.text.toLowerCase();
-  // the size most of its letters are set in, so a small-caps heading ranks by it
-  const size = pieces.reduce((a, p) =>
-    p.text.length > a.text.length ? p : a,
-  ).size;
-  return { ...word, text, size };
+  const text = pieces
+    .map((p) =>
+      big(p)
+        ? p.text[0].toUpperCase() + p.text.slice(1).toLowerCase()
+        : p.text.toLowerCase(),
+    )
+    .join('');
+  // small caps are set at their capitals' size, so a small-caps heading ranks by it
+  return { ...word, text, size: Math.max(...sizes) };
 }
 
 const buildLines = (words: PdfWord[], body: number): PdfWord[][] =>
@@ -135,9 +139,10 @@ const buildLines = (words: PdfWord[], body: number): PdfWord[][] =>
 
 /**
  * The x of the gutter between two columns, or null for one column: the widest
- * empty run in the middle 40% of the page, judged on body-size words only so
- * a heading across the page doesn't hide it. Each side must hold at least 15%
- * of those words.
+ * empty run in the middle 40% of the page, judged on words no larger than
+ * body size so a heading across the page doesn't hide it. A sidebar set
+ * smaller counts as a column. Each side must hold at least 10% of those words:
+ * a stat block beside a narrow column of text leaves the text a small share.
  */
 export function gutter(
   words: PdfWord[],
@@ -145,9 +150,7 @@ export function gutter(
   body: number,
   min = 12,
 ): number | null {
-  const bodyWords = words.filter(
-    (w) => Math.abs(sizeOf(w, body) - body) <= 1.5,
-  );
+  const bodyWords = words.filter((w) => sizeOf(w, body) <= body + 1.5);
   if (bodyWords.length < min) return null;
   const lo = Math.floor(width * 0.3);
   const hi = Math.ceil(width * 0.7);
@@ -186,7 +189,7 @@ export function gutter(
   const g = (best.from + best.to) / 2;
   const left = bodyWords.filter((w) => w.x1 <= g).length;
   const right = bodyWords.filter((w) => w.x0 >= g).length;
-  if (left < bodyWords.length * 0.15 || right < bodyWords.length * 0.15)
+  if (left < bodyWords.length * 0.1 || right < bodyWords.length * 0.1)
     return null;
   return g;
 }
