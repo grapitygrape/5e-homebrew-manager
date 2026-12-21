@@ -245,6 +245,128 @@ describe('convertBook: spells as marker sets a capitals book', () => {
       'the spell after Bubble Lift has no heading, so it is left as book text',
     );
   });
+
+  it("names an item whose heading marker set a picture in place of, from the PDF's text, and keeps it out of the one above", () => {
+    const md = [
+      '# Magic Items',
+      '',
+      '##### **30 ONLY MEMBERS JACKET**',
+      '',
+      '*Wondrous Item, Uncommon*',
+      '',
+      'This stylish jacket has illusionary magic sewn into its seams.',
+      '',
+      '![](_page_176_Picture_0.jpeg)',
+      '',
+      '*Wondrous Item, Common*',
+      '',
+      'This well-made hat can come in any shape, size, or form.',
+      '',
+      '##### **38 SIBLING PURSES**',
+      '',
+      '*Wondrous Item, Uncommon*',
+      '',
+      'These two sibling coin pouches open up 5 inches wide.',
+      '',
+      '![](_page_178_Picture_0.jpeg)',
+      '',
+      '*Wondrous Item, Uncommon*',
+      '',
+      'There are a number of these strange beverages on the island.',
+      '',
+      '# Appendix',
+    ].join('\n');
+    const pdfText = [
+      '30 ONLY MEMBERS JACKET',
+      'Wondrous Item, Uncommon',
+      'This stylish jacket has illusionary magic sewn into its seams.',
+      '30',
+      '\f174',
+      '31 PAINTER’S SUN HAT',
+      'Wondrous Item, Common',
+      'This well-made hat can come in any shape, size, or form.',
+      '38 SIBLING PURSES',
+      'Wondrous Item, Uncommon',
+      'These two sibling coin pouches open up 5 inches wide.',
+      '38',
+      '\f176',
+      '39 SODA CANS',
+      'Wondrous Item, Uncommon',
+      'There are a number of these strange beverages on the',
+      'island.',
+    ].join('\n');
+    const r = convertBook({ markdown: md, refs: REFS, source: 'TestBook', pdfText, sections: { items: { start: 'Magic Items', end: 'Appendix' } } });
+    expect(r.item.map((i) => i.name)).toEqual(['Only Members Jacket', "Painter's Sun Hat", 'Sibling Purses', 'Soda Cans']);
+    expect(r.item[1]).toMatchObject({ rarity: 'common', wondrous: true });
+    expect(JSON.stringify(r.item[0].entries)).not.toContain('hat');
+  });
+
+  it('reads a level line whose class list marker set outside the italics', () => {
+    const jolt = convertBook({
+      markdown: ['# Spells', '', '##### **JOLT**', '', '*Evocation cantrip* (Bard, Wizard)', '', '**Casting Time:** 1 action', '', 'A jolt of electricity.', '', '# Appendix'].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { spells: { start: 'Spells', end: 'Appendix' } },
+    });
+    expect(jolt.spell.map((s) => s.name)).toEqual(['Jolt']);
+    expect(jolt.spell[0]).toMatchObject({ level: 0, school: 'V' });
+    expect(JSON.stringify(jolt.spell[0].classes)).toContain('"Bard"');
+  });
+
+  it("names a spell whose heading marker lost from the PDF's text, and reads one set above the section's heading", () => {
+    // The chapter heading runs across the top of the page, so marker sets it after the page's first spell.
+    const above = [
+      '##### **6TH LEVEL**',
+      '',
+      'Crustacean Form',
+      '',
+      '##### **ARMAMENT**',
+      '',
+      '*1st-level conjuration (Bard)*',
+      '',
+      '**Casting Time:** 1 action',
+      '',
+      'Weapons appear.',
+      '',
+    ];
+    const pdfText = [
+      'Crustacean Form',
+      'ARMAMENT',
+      '1st-level conjuration (Bard)',
+      'Casting Time: 1 action',
+      'Weapons appear.',
+      'SPELL DESCRIPTIONS',
+      '\fBEAST TRANSMUTATION',
+      '2nd-level transmutation (Bard, Druid)',
+      'Casting Time: 1 action',
+      'A spell whose heading is lost.',
+      'BUBBLE LIFT',
+      '1st-level conjuration (Druid, Wizard)',
+      'Casting Time: 1 action',
+      'You blow a bubble.',
+      'BUTTERFLY STORM',
+      '3rd-level conjuration (Sorcerer)',
+      'Casting Time: 1 action',
+      'Butterflies fill a sphere.',
+    ].join('\n');
+    const withPdf = convertBook({
+      markdown: [...above, md].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      pdfText,
+      sections: { spells: { start: 'SPELL DESCRIPTIONS', end: 'Appendix' } },
+    });
+    expect(withPdf.spell.map((s) => s.name)).toEqual([
+      'Armament',
+      'Beast Transmutation',
+      'Bubble Lift',
+      'Butterfly Storm',
+      "Monkey's Grasp",
+    ]);
+    expect(withPdf.spell[3]).toMatchObject({ level: 3, school: 'C' });
+    expect(JSON.stringify(withPdf.spell[3].entries)).toContain('Butterflies');
+    expect(withPdf.warnings.join('\n')).not.toContain('has no heading');
+  });
 });
 
 describe('spell fields', () => {

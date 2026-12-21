@@ -389,14 +389,35 @@ export function convertBook(input: ConvertInput): ConvertResult {
   const spellRange = sectionOr(input.sections.spells, 'spell');
   if (spellRange) {
     const [a, b] = spellRange;
-    ({ spells: spell, spans: spellSpans } = parseSpells(L, a, b, {
+    const spellOpts = {
       source: input.source,
       edition: input.edition,
       pageOf,
       tagger,
       pdfText: input.pdfText,
       warn: warnings,
-    }));
+    };
+    ({ spells: spell, spans: spellSpans } = parseSpells(L, a, b, spellOpts));
+    // A spell the book prints away from its spells section (a subclass's own cantrip): read on its own, as items are.
+    if (input.sections.spells)
+      for (const t of told.spell) {
+        if (t >= a && t < b) continue;
+        let h = t;
+        while (h > 0 && !isHeading(L[h])) h--;
+        let e = t + 1;
+        while (e < bookEndLine && !isHeading(L[e])) e++;
+        if (spellSpans.has(h)) continue;
+        const one = parseSpells(L, h, e, spellOpts);
+        // A copy of a spell read already (a subclass reprinting its cantrip) is read too: the book shows that spell.
+        for (const [k, v] of one.spans) spellSpans.set(k, v);
+        const have = new Set(spell.map((x) => x.name.toLowerCase()));
+        const got = one.spells.filter((x) => !have.has(x.name.toLowerCase()));
+        if (!got.length) continue;
+        spell.push(...got);
+        foundNotes.push(
+          `spells: ${got.map((x) => `'${x.name}'`).join(', ')} (page ${pageOf(h)}) read outside the spells section`,
+        );
+      }
     tagger.addNames(
       'spells',
       spell.map((s) => s.name),
@@ -417,6 +438,7 @@ export function convertBook(input: ConvertInput): ConvertResult {
       tagger,
       baseItems: baseItemIndex(input.baseItems ?? []),
       warn,
+      pdfText: input.pdfText,
     };
     ({
       items: item,

@@ -16,6 +16,7 @@ import {
   headingName,
   isHeading,
   isQuoteOrAttribution,
+  pdfNameFinder,
   stripMd,
 } from './lines.ts';
 import { mdTable, tableEntry } from './table.ts';
@@ -58,6 +59,8 @@ function readLevelLine(s: string): {
   ritual?: string;
   classes: string[];
 } | null {
+  // marker can close the italics before the class list: "*Evocation cantrip* (Bard, Wizard)".
+  s = s.replace(/\*\s*(\([^)]*\))\s*$/, ' $1*');
   const m = LEVEL_RE.exec(s);
   if (m)
     return m[1]
@@ -362,6 +365,19 @@ export interface ParsedSpells {
   spans: Map<number, [number, string]>;
 }
 
+/** A spell's name from the PDF's text, by its level line at `k` (`pdfNameFinder`). */
+function pdfNames(L: string[], pdfText?: string): (k: number, b: number) => string | null {
+  const find = pdfNameFinder(pdfText);
+  return (k, b) => {
+    // The spell's first line of text after its fields, as the PDF starts it.
+    for (let i = k + 1; i < Math.min(k + 16, b); i++) {
+      const t = L[i].trim();
+      if (t && !FIELD_LINE.test(t) && !LABEL_START.test(t) && !readLevelLine(t)) return find(L[k], t);
+    }
+    return null;
+  };
+}
+
 /** Spells between lines a and b. */
 export function parseSpells(
   L: string[],
@@ -378,33 +394,74 @@ export function parseSpells(
   const ownLine = (s: string): boolean =>
     isHeading(s) &&
     (LABEL_START.test(unhead(s)) || readLevelLine(unhead(s)) != null);
-  const heads: number[] = [];
-  for (let i = a; i < b; i++)
-    if (isHeading(L[i]) && !ownLine(L[i])) heads.push(i);
+  const isHead = (s: string): boolean => isHeading(s) && !ownLine(s);
+  /** A spell named by a heading at `i`, read from its level line: a level line right after the heading. */
   const levelLineAfter = (
     i: number,
   ): [number, ReturnType<typeof readLevelLine>] | null => {
+    if (virtual.has(i)) return [i, readLevelLine(unhead(L[i]))];
     for (let k = i + 1; k < Math.min(i + 4, b); k++)
       if (L[k].trim()) return [k, readLevelLine(unhead(L[k]))];
     return null;
   };
+  /** Level lines with no heading of their own, by line: the name the PDF's text gives them. */
+  const virtual = new Map<number, string>();
+
+  // A chapter heading printed across the top of a page comes after the page's first spells in reading order, so
+  // marker sets it below them: a run of spells right above the section's heading belongs to the section.
+  let start = a;
+  for (;;) {
+    let h = start - 1;
+    while (h >= 0 && !isHeading(L[h])) h--;
+    if (h < 0 || !isHead(L[h]) || !levelLineAfter(h)?.[1]) break;
+    start = h;
+  }
+  const heads: number[] = [];
+  for (let i = start; i < b; i++) if (isHead(L[i])) heads.push(i);
   // The section's own heading ("# Spell Descriptions") right above a spell whose heading marker lost is no
-  // spell's name: that spell is left to the "not read" count. Only when it is shallower than the level most
-  // spells are named at, as a section found by its spells (no config) can start at the first spell itself.
-  const depth = (i: number) => L[i].trim().match(/^#+/)![0].length;
+  // spell's name. Only when it is shallower than the level most spells are named at, as a section found by
+  // its spells (no config) can start at the first spell itself; and away from the section's start only when
+  // the PDF's text names that spell otherwise.
+  const depth = (i: number) =>
+    virtual.has(i) ? named : L[i].trim().match(/^#+/)![0].length;
   const counts = new Map<number, number>();
   for (const i of heads)
     if (levelLineAfter(i)?.[1])
       counts.set(depth(i), (counts.get(depth(i)) ?? 0) + 1);
   const named = [...counts].sort((x, y) => y[1] - x[1])[0]?.[0] ?? 0;
+  const nameOf = (i: number): string =>
+    virtual.get(i) ?? headingName(stripMd(L[i]));
+  const fromPdf = pdfNames(L, opts.pdfText);
+  const skipped = new Set<number>();
+  const claimed = new Set<number>();
+  for (const i of heads) {
+    const lv = levelLineAfter(i);
+    if (!lv?.[1]) continue;
+    if (depth(i) < named) {
+      const other = fromPdf(lv[0], b);
+      if (i === a || (other && other.toLowerCase() !== nameOf(i).toLowerCase())) {
+        skipped.add(i);
+        continue;
+      }
+    }
+    claimed.add(lv[0]);
+  }
+  // A level line no heading claims is a spell whose heading marker lost: the PDF's text names it, when it can.
+  for (let k = start; k < b; k++) {
+    if (claimed.has(k) || !readLevelLine(unhead(L[k]))) continue;
+    const name = fromPdf(k, b);
+    if (name) virtual.set(k, name);
+  }
+  heads.push(...virtual.keys());
+  heads.sort((x, y) => x - y);
 
   heads.forEach((i, hi) => {
-    if (i === a && depth(i) < named) return;
+    if (skipped.has(i)) return;
     const found = levelLineAfter(i);
     const j = found ? found[0] : null;
     const m = found ? found[1] : null;
     if (!m || j == null) return;
-    const name = headingName(stripMd(L[i]));
+    const name = nameOf(i);
     const { level, sub, school, ritual } = m;
     // A second level line before the next heading is the next spell, its heading lost: it isn't this spell's text.
     const next = hi + 1 < heads.length ? heads[hi + 1] : b;

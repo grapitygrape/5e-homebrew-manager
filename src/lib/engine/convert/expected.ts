@@ -52,7 +52,8 @@ export function tellTaleLines(
     background: [],
   };
   for (let i = a; i < b; i++) {
-    if (isHeading(L[i])) continue;
+    // A table row ("| Uncommon Potion | 75 gp |") lists things; no record starts in one.
+    if (isHeading(L[i]) || L[i].trim().startsWith('|')) continue;
     const s = stripMd(L[i]).trim();
     for (const k of Object.keys(TELL_TALES) as CountedKind[])
       if (TELL_TALES[k].re.test(s)) out[k].push(i);

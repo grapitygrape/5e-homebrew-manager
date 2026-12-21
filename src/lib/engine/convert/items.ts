@@ -15,6 +15,7 @@ import {
   headingName,
   isHeading,
   isQuoteOrAttribution,
+  pdfNameFinder,
   stripMd,
 } from './lines.ts';
 import { StatblockReader } from './statblock.ts';
@@ -209,6 +210,8 @@ export interface ParseItemsOptions {
   baseItems?: Map<string, BaseItem>;
   /** Notes for the report. */
   warn?: string[];
+  /** The PDF's text, for a name heading marker lost. */
+  pdfText?: string;
 }
 
 export interface ParsedItems {
@@ -242,18 +245,34 @@ export function parseItems(
   const captions = new Set(
     heads.map((h) => stripMd(L[h]).trim().toLowerCase()),
   );
+  /** The type line right after a heading. */
+  const typeLineAfter = (i: number): number | null => {
+    for (let k = i + 1; k < Math.min(i + 4, b); k++)
+      if (L[k].trim()) return typeLine(L[k]) ? k : null;
+    return null;
+  };
+
+  // A type line no heading claims is an item whose name heading marker lost (often a picture in its place):
+  // the PDF's text names it, when it can, and it stops the item above from taking its text.
+  const virtual = new Map<number, string>();
+  const claimed = new Set(heads.map(typeLineAfter));
+  const fromPdf = pdfNameFinder(opts.pdfText);
+  for (let k = a; k < b; k++) {
+    if (claimed.has(k) || !typeLine(L[k])) continue;
+    let body = k + 1;
+    while (body < b && (!L[body].trim() || /^!\[/.test(L[body].trim()))) body++;
+    const name = body < b ? fromPdf(L[k], L[body]) : null;
+    if (name) virtual.set(k, name);
+  }
+  heads.push(...virtual.keys());
+  heads.sort((x, y) => x - y);
 
   heads.forEach((i, hi) => {
-    let j: number | null = null;
-    for (let k = i + 1; k < Math.min(i + 4, b); k++)
-      if (L[k].trim()) {
-        j = k;
-        break;
-      }
-    const m = j ? typeLine(L[j]) : null;
+    const j = virtual.has(i) ? i : typeLineAfter(i);
+    const m = j != null ? typeLine(L[j]) : null;
     if (!m || j == null) return;
     const g = m.groups!;
-    const nm = headingName(stripMd(L[i]));
+    const nm = virtual.get(i) ?? headingName(stripMd(L[i]));
     const end = hi + 1 < heads.length ? heads[hi + 1] : b;
     // image captions repeating another item's name are left out, as are sidebar quotes
     const lines: string[] = [];

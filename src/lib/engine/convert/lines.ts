@@ -53,6 +53,46 @@ export function headingName(text: string): string {
     .join('');
 }
 
+/** A markdown line as plain lowercase words, for matching it to the PDF's text. */
+export const plainLine = (s: string): string =>
+  stripMd(s.trim().replace(/^#+\s*/, ''))
+    .replace(/[’]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+/**
+ * Names from the PDF's text for records whose name heading marker lost (it
+ * drops a name at the top of a column, or sets a picture in its place). Given
+ * a record's marker line (a spell's level line, an item's rarity line) and the
+ * first words of its text, the name is the PDF line just before the same
+ * marker line with those words after it (records share marker lines). Null
+ * when the PDF's text doesn't say, or the line before isn't a name.
+ */
+export function pdfNameFinder(pdfText?: string): (marker: string, body: string) => string | null {
+  if (!pdfText) return () => null;
+  const pdf = pdfText.split(/\n|\f/).map((s) => s.trim());
+  const plain = pdf.map(plainLine);
+  return (marker, body) => {
+    const line = plainLine(marker);
+    const start = plainLine(body).slice(0, 24);
+    if (line.length < 8 || start.length < 8) return null;
+    for (let p = 1; p < plain.length; p++) {
+      const c = plain[p];
+      if (!(c === line || (c.length >= 8 && (c.startsWith(line) || line.startsWith(c))))) continue;
+      // Its words within the next lines, before the next record with the same marker line.
+      let next = plain.indexOf(c, p + 1);
+      if (next < 0) next = plain.length;
+      const after = plain.slice(p + 1, Math.min(p + 14, next));
+      if (!after.some((x) => x.length >= 8 && (x.startsWith(start) || start.startsWith(x)))) continue;
+      const name = pdf[p - 1];
+      if (/^(?:\d{1,3}\s+)?[A-Za-z][A-Za-z'’ -]{1,40}$/.test(name) && name.split(/\s+/).length <= 7)
+        return headingName(name.replace(/’/g, "'"));
+    }
+    return null;
+  };
+}
+
 /** The first heading from `start` whose text is `text` (or contains it). Throws when there is none. */
 export function findHeading(
   lines: string[],

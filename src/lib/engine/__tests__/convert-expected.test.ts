@@ -245,4 +245,78 @@ describe('convertBook: records the export got wrong around', () => {
     ]);
     expect(items.report.needs.filter((n) => /not read/.test(n))).toEqual([]);
   });
+
+  it('reads a spell printed outside the spells section, as a subclass that teaches its own cantrip', () => {
+    const spells = convertBook({
+      markdown: [
+        '# Spells',
+        '',
+        '## Ember Lash',
+        '',
+        '*1st-level evocation*',
+        '',
+        '**Casting Time:** 1 action',
+        '',
+        'A whip of fire.',
+        '',
+        '# Subclasses',
+        '',
+        'Starting at 7th level, you learn the Jolt cantrip.',
+        '',
+        '##### **JOLT**',
+        '',
+        '*Evocation cantrip* (Bard, Wizard)',
+        '',
+        '**Casting Time:** 1 action',
+        '',
+        'A jolt of electricity.',
+        '',
+        '## Sheep Dragon Shepherd',
+        '',
+        'A monk tradition.',
+      ].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { spells: { start: 'Spells', end: 'Subclasses' } },
+    });
+    expect(spells.spell.map((x) => x.name)).toEqual(['Ember Lash', 'Jolt']);
+    expect(spells.report.needs.filter((n) => /not read/.test(n))).toEqual([]);
+  });
+
+  it("counts a subclass's copy of a spell the spells section has as read", () => {
+    const jolt = ['##### **JOLT**', '', '*Evocation cantrip (Bard, Wizard)*', '', '**Casting Time:** 1 action', '', 'A jolt of electricity.', ''];
+    const spells = convertBook({
+      markdown: ['# Spells', '', ...jolt, '# Subclasses', '', 'You learn the Jolt cantrip.', '', ...jolt, '## Sheep Dragon Shepherd', '', 'A monk tradition.'].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { spells: { start: 'Spells', end: 'Subclasses' } },
+    });
+    expect(spells.spell.map((x) => x.name)).toEqual(['Jolt']);
+    expect(spells.report.needs.filter((n) => /not read/.test(n))).toEqual([]);
+  });
+
+  it('counts no magic item in a price table row that names a rarity', () => {
+    const prices = convertBook({
+      markdown: [
+        '# Treasure',
+        '',
+        '## Ember Wand',
+        '',
+        '*Wand, uncommon*',
+        '',
+        'Sparks fly from its tip.',
+        '',
+        '# Brewing',
+        '',
+        '| Potion          | Cost                  |',
+        '|-----------------|-----------------------|',
+        '| Uncommon Potion | 75 Gold worth of Muk  |',
+        '| Rare Potion     | 300 Gold worth of Muk |',
+      ].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { items: { start: 'Treasure', end: 'Brewing' } },
+    });
+    expect(prices.report.needs.filter((n) => /not read/.test(n))).toEqual([]);
+  });
 });
