@@ -86,7 +86,7 @@
       <span class="prop-type">array</span>
     </div>
     <div class="prop-card-val">
-      Tool proficiencies granted. Same structure as <code>skillProficiencies</code>; use lowercase tool names. Sub-keys include <code>choose</code> and <code>anyArtisansTool</code>.
+      Tool proficiencies granted. Same structure as <code>skillProficiencies</code>; use lowercase tool names. Sub-keys include <code>choose</code> and <code>anyArtisansTool</code>. Valid keys: <span class="schema-enum" data-enum="toolNames"><code>artisan's tools</code>, <code>alchemist's supplies</code>, <code>brewer's supplies</code>, <code>calligrapher's supplies</code>, <code>carpenter's tools</code>, <code>cartographer's tools</code>, <code>cobbler's tools</code>, <code>cook's utensils</code>, <code>glassblower's tools</code>, <code>jeweler's tools</code>, <code>leatherworker's tools</code>, <code>mason's tools</code>, <code>painter's supplies</code>, <code>potter's tools</code>, <code>smith's tools</code>, <code>tinker's tools</code>, <code>weaver's tools</code>, <code>woodcarver's tools</code>, <code>disguise kit</code>, <code>forgery kit</code>, <code>gaming set</code>, <code>dragonchess set</code>, <code>dice set</code>, <code>three-dragon ante set</code>, <code>playing card set</code>, <code>herbalism kit</code>, <code>musical instrument</code>, <code>bagpipes</code>, <code>drum</code>, <code>dulcimer</code>, <code>flute</code>, <code>horn</code>, <code>lute</code>, <code>lyre</code>, <code>pan flute</code>, <code>shawm</code>, <code>viol</code>, <code>navigator's tools</code>, <code>thieves' tools</code>, <code>poisoner's kit</code>, <code>vehicles</code>, <code>vehicles (air)</code>, <code>vehicles (land)</code>, <code>vehicles (water)</code>, <code>vehicles (space)</code></span>. Only these keys are valid: a tool the book makes up has no key, so leave it out here and keep its name in the entries.
       <pre><code class="language-json">"toolProficiencies": [{ "thieves' tools": true }]</code></pre>
       <pre><code class="language-json">"toolProficiencies": [
   { "choose": { "from": ["disguise kit", "forgery kit"], "count": 1 } }
@@ -99,7 +99,7 @@
       <span class="prop-type">array</span>
     </div>
     <div class="prop-card-val">
-      Languages granted. Use lowercase language names, or the <code>anyStandard</code> / <code>anyExotic</code> sub-keys.
+      Languages granted. Use lowercase language names, or the <code>anyStandard</code> / <code>anyExotic</code> sub-keys. Only the keys listed below are valid: a language the book makes up is <code>"other": true</code>, with its name kept in the entries.
       <pre><code class="language-json">"languageProficiencies": [{ "common": true, "elvish": true }]</code></pre>
       <pre><code class="language-json">"languageProficiencies": [{ "anyStandard": 1, "anyExotic": 1 }]</code></pre>
       Valid keys (lowercase): <span class="schema-enum" data-enum="languageNames"><code>abyssal</code>, <code>celestial</code>, <code>common</code>, <code>common sign language</code>, <code>deep speech</code>, <code>draconic</code>, <code>infernal</code>, <code>gith</code>, <code>gnomish</code>, <code>goblin</code>, <code>halfling</code>, <code>orc</code>, <code>primordial</code>, <code>aquan</code>, <code>auran</code>, <code>ignan</code>, <code>terran</code>, <code>sylvan</code>, <code>undercommon</code>, <code>dwarvish</code>, <code>elvish</code>, <code>giant</code>, <code>other</code>, <code>druidic</code>, <code>thieves' cant</code></span>.

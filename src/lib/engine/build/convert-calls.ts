@@ -313,14 +313,36 @@ function withSource(prop: string, item: Obj, json: string): Obj {
   return record;
 }
 
+/** A heading line's words without its marks: "#### **Nakudama**" is "nakudama". */
+const headingWords = (line: string): string =>
+  line
+    .replace(/^#+\s*/, '')
+    .replace(/[*_`\\]/g, '')
+    .trim()
+    .toLowerCase();
+
+/**
+ * The section of `ids` a record named `name` came from: one with a heading of
+ * that name, else the first whose text holds the name, else the first. A name
+ * met in another section's prose (Humans that trade with the Nakudama) doesn't
+ * take its failure there, where asking again can't bring it back.
+ */
+export function sectionOfName(ids: readonly string[], texts: Readonly<Record<string, string | undefined>> | undefined, name?: string): string {
+  const n = name?.trim().toLowerCase();
+  if (!n) return ids[0];
+  const headed = ids.find((id) =>
+    (texts?.[id] ?? '').split('\n').some((l) => /^#+\s/.test(l.trim()) && headingWords(l.trim()) === n),
+  );
+  return headed ?? ids.find((id) => texts?.[id]?.toLowerCase().includes(n)) ?? ids[0];
+}
+
 /**
  * A reply, checked. It is a brew object (`{"spell": [...]}`); every list in
  * it is read, `_meta` is ignored. Each record is checked alone as a one-source
  * brew, and kept or failed on its own. A record whose `recordKey` is in
  * `taken` (or repeats one earlier in the reply) fails as already converted, except a class or subclass
  * (`PART_PROPS`): that is its next part.
- * A record's failure names one section: the first in the call whose text
- * (`call.text`) holds the record's name, else the call's first. A failure of
+ * A record's failure names one section (`sectionOfName` over `call.text`). A failure of
  * the whole reply names every section of the call. Book text (`book`,
  * `bookData` and their adventure twins) is known by its id, not a name, and
  * is never taken: every request's text goes into the run's one book.
@@ -347,11 +369,7 @@ export function checkConvertReply(
   }
 
   const taken = new Set([...opts.taken].map((k) => k.toLowerCase()));
-  const sectionOf = (name?: string): string => {
-    const n = name?.toLowerCase();
-    const hit = n ? call.sections.find((id) => call.text?.[id]?.toLowerCase().includes(n)) : undefined;
-    return hit ?? call.sections[0];
-  };
+  const sectionOf = (name?: string): string => sectionOfName(call.sections, call.text, name);
   let found = 0;
   for (const [prop, list] of Object.entries(value)) {
     if (prop === '_meta' || !Array.isArray(list)) continue;

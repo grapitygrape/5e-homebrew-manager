@@ -51,6 +51,7 @@ import {
   mergeParts,
   PART_PROPS,
   recordKey,
+  sectionOfName,
   sortCalls,
   sourceProblems,
   type BuildCallState,
@@ -293,12 +294,6 @@ function sectionTexts(outline: OutlineSection[], lines: string[]): Record<string
   return Object.fromEntries(outline.map((s) => [s.id, lines.slice(s.start, s.end).join('\n')]));
 }
 
-/** The section of `ids` whose text holds `name`, else the first. */
-function sectionOfName(ids: string[], texts: Record<string, string>, name?: string): string {
-  const n = name?.toLowerCase();
-  return (n ? ids.find((id) => texts[id]?.toLowerCase().includes(n)) : undefined) ?? ids[0];
-}
-
 /** The state as it is now with `build` in place of its own; the calls' files are written with it. */
 async function saveBuild(
   file: string,
@@ -340,6 +335,15 @@ const CONVERTED_PROPS = ['monster', 'monsterFluff', 'spell', 'item', 'magicvaria
 /** The converter's own records, by brew list. */
 const convertedLists = (c: BuildConverted | undefined): [string, Obj[]][] =>
   CONVERTED_PROPS.map((p) => [p, c?.[p] ?? []]);
+
+/** A converted list's records as a request names them: "the creature Postal Knight". */
+const KIND_WORDS: Record<string, string> = {
+  monster: 'creature',
+  spell: 'spell',
+  item: 'item',
+  magicvariant: 'magic variant',
+  background: 'background',
+};
 
 /** The brew lists a section of each type makes, for telling whether the converter made it. */
 const TYPE_PROPS: Partial<Record<SectionType, string[]>> = {
@@ -715,12 +719,15 @@ async function enterConvert(
   }
 
   // A request names what the converter made in its sections, of every kind: a summon spell sorted with its
-  // creature holds the spell too, and a model converting every record would send it again.
-  const madeNames = new Map(
-    convertedLists(converted)
-      .filter(([p]) => !p.endsWith('Fluff'))
-      .flatMap(([, list]) => list.map((r) => [normName(String(r.name)), String(r.name)] as const)),
-  );
+  // creature holds the spell too, and a model converting every record would send it again. Each is named
+  // with its kind, so a feat that shares a creature's name ("Postal Knight") is still converted.
+  const madeNames = new Map<string, string[]>();
+  for (const [prop, list] of convertedLists(converted))
+    if (!prop.endsWith('Fluff'))
+      for (const r of list) {
+        const k = normName(String(r.name));
+        madeNames.set(k, [...(madeNames.get(k) ?? []), `the ${KIND_WORDS[prop] ?? prop} ${String(r.name)}`]);
+      }
   for (const s of outline) {
     const type = types[s.id];
     if (handled.has(s.id) || !type || type === 'book' || type === 'skip') continue;
@@ -731,7 +738,9 @@ async function enterConvert(
         .filter((l) => /^#+\s/.test(l.trim()))
         .map((l) => l.trim().replace(/^#+\s*/, '').replace(/\*/g, '').trim()),
     ];
-    const made = [...new Set([...headings.map((h) => madeNames.get(normName(h))).filter((n): n is string => !!n), ...creaturesIn(s)])];
+    const made = [
+      ...new Set([...headings.flatMap((h) => madeNames.get(normName(h)) ?? []), ...creaturesIn(s).map((n) => `the creature ${n}`)]),
+    ];
     if (made.length) note(s.id, `Converted already, leave out: ${made.join(', ')}`);
   }
 
@@ -885,6 +894,15 @@ export async function checkBuildReplies(
           (f) => !converterMade(f),
         ),
       );
+      // A record the last answer failed has to come back: one left out of the retry would be lost with no failure.
+      if (call.attempts > 1) {
+        const back = new Set(Object.values(got.records).flatMap((list) => list.map((r) => normName(String(r.name ?? '')))));
+        const lost = new Map<string, BuildFailure>();
+        for (const f of earlier)
+          if (f.name && call.sections.includes(f.section) && !alreadyConverted(f) && !back.has(normName(f.name)) && !failed.some((x) => x.name === f.name))
+            lost.set(normName(f.name), { section: f.section, name: f.name, reason: `asked again, but the answer left it out (the first answer: ${f.reason})` });
+        failed.push(...lost.values());
+      }
       for (const [prop, list] of Object.entries(got.records)) for (const r of list) taken.add(recordKey(prop, r));
       await io.saveBuildResult(file, call.id, { records: got.records, failed });
 
@@ -1246,8 +1264,9 @@ export async function advanceBuild(
  * own replies first, then the stage's next steps; then, whatever the stage,
  * the intake's replies not checked yet (or the call asked for, or all again),
  * and the run moves on again. Checking after the save sends the run back
- * through accept, write and save. A record whose reply fails stays listed
- * (status `failed`) and doesn't hold the run: it isn't asked again by itself.
+ * through accept, write and save. A record whose first reply fails is asked
+ * again by itself, with what failed (engine/intake/state.ts); a second
+ * failure stays listed (status `failed`) and doesn't hold the run.
  */
 export async function checkBuild(
   file: string,
@@ -1264,6 +1283,11 @@ export async function checkBuild(
     intake = await checkIntakeReplies(file, { io, ...(opts.call ? { call: opts.call } : {}), again: opts.again === true });
     // A call checked again after the save changes what there is to accept.
     if (intake.checked && (run.stage === 'save' || run.stage === 'done')) await reopenFoundry(file, io);
+    const state = await io.state(file);
+    if (Object.values(state.records).some((r) => r.status === 'invalid' && r.problems)) {
+      const plan = await planIntakeRun(state.build?.source.file ?? file, { io });
+      did.push(`foundry: ${plan.calls} request${plan.calls === 1 ? '' : 's'} asked again with what failed`);
+    }
     run = await advanceBuild(file, io);
     did.push(...run.did);
   }

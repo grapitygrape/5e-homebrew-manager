@@ -113,11 +113,17 @@ export function onlyRecords(
   return { gated: out, missing: [...ids].filter((id) => !found.has(id)) };
 }
 
-const promptRecord = (ctx: IntakeContext, id: string, reasons: PromptRecord['reasons'], redo?: string): PromptRecord => ({
+const promptRecord = (
+  ctx: IntakeContext,
+  id: string,
+  reasons: PromptRecord['reasons'],
+  rec?: { redo?: string; problems?: string },
+): PromptRecord => ({
   record: ctx.record.get(id)!,
   reasons,
   ...(ctx.side.get(id) ? { side: ctx.side.get(id) } : {}),
-  ...(redo ? { redo } : {}),
+  ...(rec?.redo ? { redo: rec.redo } : {}),
+  ...(rec?.problems ? { problems: rec.problems } : {}),
 });
 
 /** The calls to send now: the gate's records the state hasn't settled. */
@@ -134,11 +140,15 @@ export function planIntake(
     opts.answered,
   );
   const send = new Set(plan.send.map((g) => recordKeyId(g.key)));
+  // A note or a failed answer's problems change the prompt, so they're part of the call id.
   const redo = new Map<string, string>();
-  for (const [id, r] of Object.entries(state.records)) if (r.redo) redo.set(id, r.redo);
+  for (const [id, r] of Object.entries(state.records)) {
+    const salt = [r.redo, r.problems].filter(Boolean).join('\n');
+    if (salt) redo.set(id, salt);
+  }
   const reasons = new Map(all.map((g) => [g.record.id, g.reasons]));
   const size = (id: string) =>
-    estimateTokens(recordBundle(1, promptRecord(ctx, id, reasons.get(id) ?? [], redo.get(id)), ctx.reading));
+    estimateTokens(recordBundle(1, promptRecord(ctx, id, reasons.get(id) ?? [], state.records[id]), ctx.reading));
   const { answered: _a, ...limits } = opts;
   return planCalls(ctx.families, gated, send, size, {
     salt: `${TEMPLATE_VERSION}|dnd5e ${ctx.refs.dnd5e}`,
@@ -159,7 +169,7 @@ export function promptForCall(
     .map((f) => familyContext(f, ctx.brew, ctx.reading))
     .filter(Boolean);
   const context = [...new Set(contexts)].join('\n\n');
-  const records = call.records.map((r) => promptRecord(ctx, r.id, r.reasons, state?.records[r.id]?.redo));
+  const records = call.records.map((r) => promptRecord(ctx, r.id, r.reasons, state?.records[r.id]));
   return buildPrompt(call.kind, context, records, ctx.reading, ctx.refs);
 }
 

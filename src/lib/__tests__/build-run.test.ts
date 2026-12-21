@@ -495,7 +495,7 @@ describe('build run, through fake files', () => {
 
     const [ask] = kinds(disk, 'build-convert');
     expect(disk.state.build!.calls[ask.id]).toMatchObject({ type: 'creature', sections: ['s001'] });
-    expect(disk.prompts[ask.id]).toContain('Converted already, leave out: Mire Hulk');
+    expect(disk.prompts[ask.id]).toContain('Converted already, leave out: the creature Mire Hulk');
     // The reply repeats the creature the converter made: that is no failure.
     disk.replies[ask.id] = fence({ monster: [{ name: 'Mire Hulk' }, { name: 'Bog Wight' }] });
     await checkBuildReplies(SOURCE.file, io);
@@ -567,7 +567,7 @@ describe('build run, through fake files', () => {
     expect(disk.source?.converted?.spell.map((s) => s.name)).toContain('Summon Ember Spirit');
     const [ask] = kinds(disk, 'build-convert');
     expect(disk.state.build!.calls[ask.id]).toMatchObject({ type: 'creature' });
-    expect(disk.prompts[ask.id]).toContain('Converted already, leave out: Summon Ember Spirit');
+    expect(disk.prompts[ask.id]).toContain('Converted already, leave out: the spell Summon Ember Spirit');
   });
 
   it('items and a background the converter reads make no request; a creature that fails the schema is asked, not landed', async () => {
@@ -829,6 +829,25 @@ describe('build run, through fake files', () => {
     expect(disk.state.build?.failed.map((f) => [f.section, f.name])).toEqual([['s002', 'Broken Wand']]);
     const brew = JSON.parse(disk.created[SOURCE.file]) as { item: Obj[] };
     expect(brew.item.map((i) => i.name)).toEqual(['Shelf', 'Ember Wand']);
+  });
+
+  it("asks a failed record's own section again, and lists it when the retry doesn't bring it back", async () => {
+    const { disk, io } = fakeIo();
+    // The Humans' text names the Broken Folk, whose record fails the schema.
+    const book = ['# Folk', '', 'Who lives here.', '', '## Humans', '', 'Humans trade with the Broken Folk.', '', '## Broken Folk', '', 'They live under the waves.'].join('\n');
+    await startBuild({ markdown: book, source: SOURCE }, io);
+    answer(disk, { typeOf: () => 'item' });
+    await checkBuildReplies(SOURCE.file, io);
+    answer(disk, { itemsOf: (h) => (h === 'Folk' ? [] : [h]) });
+    await checkBuildReplies(SOURCE.file, io);
+    const retry = Object.values(disk.state.build!.calls).find((c) => c.status === 'sent')!;
+    expect(retry.sections).toEqual(['s002']);
+
+    answer(disk, { itemsOf: () => ['Folk Charm'] });
+    await checkBuildReplies(SOURCE.file, io);
+    expect(disk.state.build?.failed).toEqual([
+      { section: 's002', name: 'Broken Folk', reason: expect.stringMatching(/^asked again, but the answer left it out/) },
+    ]);
   });
 
   it('two text chapters land as one book and one bookData, with no request for them', async () => {

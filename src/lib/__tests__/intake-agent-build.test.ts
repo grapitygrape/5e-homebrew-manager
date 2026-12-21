@@ -274,12 +274,26 @@ describe('the agent route, on a build', () => {
     return { disk, io, saveSnapshot };
   }
 
-  it('a Foundry reply that fails after the run is done is checked, listed in status, and does not hold the run', async () => {
+  it('a Foundry reply that fails is asked again once; a second failure is listed and does not hold the run', async () => {
     const { disk, io, saveSnapshot } = await finished();
+    const rec = 'item|ember rod|testbook';
     ask(disk, 'item-2');
-    disk.replies['item-2'] = 'BAD: quote not in the record\'s text';
+    disk.replies['item-2'] = 'BAD: no activation type';
+    // The planner sends the failed record again, its problems kept until the reply.
+    intakeRun.planIntakeRun.mockImplementationOnce(async () => {
+      const was = disk.state.records[rec];
+      ask(disk, 'item-3');
+      disk.state.records[rec] = { ...disk.state.records[rec], problems: was.problems, retried: was.retried };
+      return { calls: 1 };
+    });
+    const first = (await runIntakeAgentOp('check', { file: SOURCE.file }, io)) as AgentStatus;
+    expect(disk.state.records[rec].problems).toBe('no activation type');
+    expect(first.stage).toBe('foundry');
+    expect(first.waiting.map((w) => w.call)).toEqual(['item-3']);
+
+    disk.replies['item-3'] = 'BAD: still no activation type';
     const out = (await runIntakeAgentOp('check', { file: SOURCE.file }, io)) as AgentStatus;
-    expect(out.failed).toEqual([{ id: 'item|ember rod|testbook', name: 'Ember Rod', call: 'item-2', reason: "quote not in the record's text" }]);
+    expect(out.failed).toEqual([{ id: rec, name: 'Ember Rod', call: 'item-3', reason: 'still no activation type' }]);
     expect(out.stage).toBe('done');
     expect(out.waiting).toEqual([]);
     expect(saveSnapshot).toHaveBeenCalledTimes(2);
@@ -325,8 +339,12 @@ function checkByContent(disk: Disk, opts: { call?: string; again?: boolean }) {
     const bad = /BAD: (.*)/.exec(disk.replies[c.id])?.[1];
     disk.state.calls[c.id] = { ...disk.state.calls[c.id], repliedAt: 't1' };
     disk.results[c.id] = { call: c.id, checkedAt: 't1', errors: [], records: [] };
-    for (const r of c.records)
-      disk.state.records[r.id] = { ...disk.state.records[r.id], status: bad ? 'invalid' : 'kept', ...(bad ? { reason: bad } : {}) };
+    for (const r of c.records) {
+      const { problems: _p, ...was } = disk.state.records[r.id];
+      // As markReplied: a first failure carries what failed, to be asked again once.
+      const retry = bad && !was.retried ? { problems: bad, retried: true as const } : {};
+      disk.state.records[r.id] = { ...was, status: bad ? 'invalid' : 'kept', ...(bad ? { reason: bad } : {}), ...retry };
+    }
     checked++;
     if (bad) invalid++;
   }

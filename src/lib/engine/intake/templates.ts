@@ -142,7 +142,7 @@ A cantrip's damage scaling by character level is automatic in dnd5e; don't write
   item: `KIND: items
 Each record is a 5etools item: its type, rarity, attunement, weapon and armor stats, bonuses, charges and attached spells are already read. The converter makes no activity for what an item's text says it does when used.
 Look for:
-- using it: drinking a potion, setting a trap, reading a scroll: an activity with that activation; a consumable used up has system "uses": {"max": "1", "autoDestroy": true} and its activity spends "itemUses" 1;
+- using it: drinking a potion, setting a trap, reading a scroll: an activity with that activation (when the text doesn't say what using it takes, "action", with an assumed leftOut as rule 8 says); a consumable used up has system "uses": {"max": "1", "autoDestroy": true} and its activity spends "itemUses" 1;
 - what it does to the user or a target while it lasts: an effect, applied by the activity (not transfer);
 - what it does just by being worn or held (a resistance, a speed): an effect with "transfer": true;
 - saves the item forces, with the DC the text gives; a DC that depends on its maker or a class goes in leftOut;

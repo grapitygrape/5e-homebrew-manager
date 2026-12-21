@@ -320,7 +320,9 @@ class Checker {
       .replace(/\d+d\d+/g, '1')
       // A die count worked out in brackets, as dnd5e's own packs write it:
       // "(@item.level)d6", "(1 + @abilities.wis.mod)d8".
-      .replace(/\)d\d+/g, ')');
+      .replace(/\)d\d+/g, ')')
+      // A die size in brackets, which Foundry's dice grammar takes too: "1d(6 + 2)".
+      .replace(/(\d|\))d\(/g, '$1*(');
     if (!/^[\d\s+\-*/().,]*$/.test(bare)) this.errors.push(`${where}: formula "${s}" has something that isn't a number, dice or a function`);
   }
   damage(where: string, parts: unknown) {
@@ -443,7 +445,7 @@ export function checkReply(
     const text = loose(strings(input.quoteText).join(' '));
     const scales = new Set(input.scales);
     const c = new Checker(refs, text, scales);
-    const verdict = r.verdict;
+    const asked = r.verdict;
     const flags = new Set<ReviewFlag>();
     const why = typeof r.why === 'string' ? r.why : '';
     const activitiesIn = Array.isArray(r.activities) ? r.activities.filter(isObj) : [];
@@ -455,12 +457,15 @@ export function checkReply(
     const system = isObj(r.system) ? r.system : undefined;
     const docType = typeof r.type === 'string' ? r.type : undefined;
     const sideData = r.sideData === 'keep' || r.sideData === 'remove' ? r.sideData : undefined;
-    if (verdict !== 'keep' && verdict !== 'change') c.errors.push(`${where}: verdict "${String(verdict)}" (keep or change)`);
+    if (asked !== 'keep' && asked !== 'change') c.errors.push(`${where}: verdict "${String(asked)}" (keep or change)`);
     if (!why) c.warnings.push(`${where}: no "why"`);
     const hasChanges =
       activitiesIn.length || effectsIn.length || nativeIn.length || optionsIn.length || scalesIn.length || system || docType;
-    if (verdict === 'keep' && hasChanges) c.errors.push(`${where}: "keep" with changes`);
-    if (verdict === 'change' && !hasChanges && sideData !== 'remove') c.errors.push(`${where}: "change" with nothing changed`);
+    if (asked === 'keep' && hasChanges) c.errors.push(`${where}: "keep" with changes`);
+    // A "change" carrying only a note and leftOut is a keep with the wrong label (rule 2 says so); its notes stand.
+    const nothing = asked === 'change' && !hasChanges && sideData !== 'remove';
+    if (nothing) c.warnings.push(`${where}: "change" with nothing changed, read as "keep"`);
+    const verdict = nothing ? 'keep' : asked;
     if (input.hasSideData && !sideData) c.warnings.push(`${where}: it has the creator's side data, and the reply doesn't say keep or remove`);
     if (!input.hasSideData && sideData) c.warnings.push(`${where}: "sideData" on a record with none (ignored)`);
     if (input.hasSideData && sideData === 'remove') flags.add('removes-side-data');

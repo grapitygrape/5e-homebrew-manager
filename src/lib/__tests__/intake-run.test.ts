@@ -165,9 +165,19 @@ describe('intake run, through fake files', () => {
     await planIntakeRun('Test.json', { all: true, ctx, io });
     const call = disk.calls.find((c) => c.kind === 'spell')!;
     disk.replies[call.id] = JSON.stringify({
-      records: [{ key: { prop: 'spell', name: 'Ember Lash', source: 'TestBrew' }, verdict: 'change', why: 'Nothing, really.' }],
+      records: [
+        {
+          key: { prop: 'spell', name: 'Ember Lash', source: 'TestBrew' },
+          verdict: 'change',
+          why: 'A rider.',
+          activities: [{ quote: 'Words the spell never says.', type: 'utility', activation: { type: 'action' } }],
+        },
+      ],
     });
     expect((await checkIntakeReplies('Test.json', { ctx, io })).invalid).toBe(1);
+    // As a run checked before failed answers carried their problems left it: asked again with nothing new.
+    const { problems: _p, retried: _r, ...was } = disk.state.records['spell|ember lash|testbrew'];
+    disk.state.records['spell|ember lash|testbrew'] = was;
 
     // A later plan (after a change elsewhere, say) asks it again: same records, same id.
     await planIntakeRun('Test.json', { all: true, ctx, io });

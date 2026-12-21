@@ -16,6 +16,8 @@ import {
   intakeOverlayText,
   loose,
   markerSideData,
+  markReplied,
+  markSent,
   noteKind,
   overlayRecord,
   parseIntakeOverlay,
@@ -257,7 +259,7 @@ describe('reply checks', () => {
     expect(errs).toContain("isn't one dnd5e's own content uses");
   });
 
-  it('takes a die count worked out in brackets, as dnd5e writes it, and still refuses a bare one', () => {
+  it('takes a die count or size worked out in brackets, as Foundry parses it, and still refuses a bare one', () => {
     const roll = (formula: string) =>
       checkCall(ctx, call, reply({
         verdict: 'change',
@@ -267,6 +269,8 @@ describe('reply checks', () => {
     expect(roll('(@item.level)d6')).toEqual([]);
     expect(roll('(1 + @abilities.wis.mod)d8 + @mod')).toEqual([]);
     expect(roll('(floor(@item.level / 2))d8')).toEqual([]);
+    // Foundry's dice grammar takes a bracketed size too (client/dice/grammar.pegjs, DiceTerm faces).
+    expect(roll('1d(6 + 2 * floor((@details.level + 1) / 6)) + max(@abilities.str.mod, @abilities.dex.mod)')).toEqual([]);
     expect(roll('@prof d6').join('\n')).toContain("isn't a number, dice or a function");
   });
 
@@ -301,6 +305,37 @@ describe('reply checks', () => {
     const res = checkCall(ctx, call, '```json\n{"records": []}\n```');
     expect(res.records[0].verdict).toBe('invalid');
     expect(res.records[0].errors[0]).toContain('left it out');
+  });
+
+  it('reads a "change" with only a note and leftOut as keep', () => {
+    const res = checkCall(
+      ctx,
+      call,
+      reply({
+        verdict: 'change',
+        why: 'Nothing here dnd5e can run.',
+        leftOut: [{ quote: 'A whip of fire lashes one creature you can see within range.', reason: 'flavour' }],
+      }),
+    );
+    expect(res.records[0]).toMatchObject({ verdict: 'keep', errors: [] });
+    expect(res.records[0].warnings.join(' ')).toContain('read as "keep"');
+  });
+
+  it('asks a failed record again once, with what failed, then leaves it to the creator', () => {
+    const id = 'spell|ember lash|testbrew';
+    const sent = [{ key, hash: call.records[0].hash }];
+    const spellCall = (s: ReturnType<typeof emptyIntakeState>) => planIntake(ctx, s, gated).find((c) => c.kind === 'spell');
+    let s = markSent(emptyIntakeState(), { id: call.id, sentAt: 't0' }, sent);
+    s = markReplied(s, call.id, [{ id, outcome: 'invalid', reason: 'Light Candle: no activation type' }], 't1');
+
+    const again = spellCall(s)!;
+    expect(again.id).not.toBe(call.id);
+    expect(promptForCall(ctx, again, s).text).toContain('Light Candle: no activation type');
+
+    s = markSent(s, { id: again.id, sentAt: 't2' }, sent);
+    s = markReplied(s, again.id, [{ id, outcome: 'invalid', reason: 'still no activation type' }], 't3');
+    expect(s.records[id]).toMatchObject({ status: 'invalid', reason: 'still no activation type' });
+    expect(spellCall(s)).toBeUndefined();
   });
 });
 

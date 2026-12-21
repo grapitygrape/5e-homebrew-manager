@@ -177,6 +177,8 @@ export interface PromptRecord {
   /** The creator's existing side data for it, combined, when it has some. */
   side?: Obj;
   redo?: string;
+  /** What failed in the last answer for it. */
+  problems?: string;
 }
 
 /** One record's part of the prompt. */
@@ -205,6 +207,7 @@ export function recordBundle(
       '  Say in "why" whether it should stay, and set "sideData": "keep" or "remove" on this record.',
     );
   if (p.redo) lines.push(`the creator's note for this record: ${p.redo}`);
+  if (p.problems) lines.push(`your last answer for this record failed the checks; fix these: ${p.problems}`);
   return lines.join('\n');
 }
 

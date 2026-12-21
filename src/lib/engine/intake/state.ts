@@ -77,6 +77,10 @@ export interface IntakeRecordState {
   reason?: string;
   /** The creator asked for it again, with this note for the model. */
   redo?: string;
+  /** Its first answer failed the checks: asked again with these, once. */
+  problems?: string;
+  /** It was asked again after a failed answer; a second failure waits for the creator. */
+  retried?: true;
   /** Hash of the side data written when it was accepted, to tell later hand edits. */
   applied?: string;
 }
@@ -273,6 +277,11 @@ export function planRun(state: IntakeState, gated: GatedRecord[], answered?: Rea
       case 'rejected':
         plan.done.push(id);
         break;
+      case 'invalid':
+        // Asked again once already: the creator decides (redo or reject).
+        if (s.retried && !s.problems) plan.done.push(id);
+        else plan.send.push(g);
+        break;
       case 'sent':
         // A reply that arrived but wasn't recorded is still found by its call id.
         if (s.call && (state.calls[s.call]?.repliedAt || answered?.has(s.call))) plan.done.push(id);
@@ -299,6 +308,12 @@ const withRecord = (
   rec: IntakeRecordState,
 ): IntakeState => ({ ...state, records: { ...state.records, [id]: rec } });
 
+/** The retry a record carries on, while its text is the same; changed text starts afresh. */
+const retryOf = (prev: IntakeRecordState | undefined, hash: string): Pick<IntakeRecordState, 'problems' | 'retried'> =>
+  prev?.hash === hash
+    ? { ...(prev.problems ? { problems: prev.problems } : {}), ...(prev.retried ? { retried: true as const } : {}) }
+    : {};
+
 /** Records queued by the gate (new ones, or ones whose text changed). */
 export function markQueued(
   state: IntakeState,
@@ -312,6 +327,7 @@ export function markQueued(
     out = withRecord(out, id, {
       ...(prev?.applied ? { applied: prev.applied } : {}),
       ...(prev?.redo !== undefined ? { redo: prev.redo } : {}),
+      ...retryOf(prev, r.hash),
       key: r.key,
       hash: r.hash,
       status: 'queued',
@@ -341,6 +357,7 @@ export function markSent(
       ...(prev?.applied ? { applied: prev.applied } : {}),
       // Kept until the reply comes, so a lost call is asked again with it.
       ...(prev?.redo !== undefined ? { redo: prev.redo } : {}),
+      ...retryOf(prev, r.hash),
       key: r.key,
       hash: r.hash,
       status: 'sent',
@@ -391,12 +408,15 @@ export function markReplied(
           ? 'kept'
           : 'invalid';
     const reason = !o ? 'the reply left it out' : o.reason;
-    const { reason: _r, redo: _d, ...rest } = rec;
+    const { reason: _r, redo: _d, problems: _p, ...rest } = rec;
+    // A first failure is asked again with what failed, as the build's own requests are.
+    const retry = status === 'invalid' && !rec.retried;
     out = withRecord(out, rid, {
       ...rest,
       status,
       at,
       ...(status === 'invalid' && reason ? { reason } : {}),
+      ...(retry ? { problems: reason ?? 'the answer failed the checks', retried: true as const } : {}),
     });
   }
   return out;
@@ -531,8 +551,9 @@ export function parseIntakeState(text: string): {
       status: r.status as IntakeRecordStatus,
       at: r.at,
     };
-    for (const f of ['call', 'reason', 'redo', 'applied'] as const)
+    for (const f of ['call', 'reason', 'redo', 'problems', 'applied'] as const)
       if (typeof r[f] === 'string') rec[f] = r[f] as string;
+    if (r.retried === true) rec.retried = true;
     state.records[recordKeyId(key)] = rec;
   }
   for (const c of Array.isArray(raw.calls) ? raw.calls : []) {
@@ -590,6 +611,8 @@ const RECORD_ORDER = [
   'call',
   'reason',
   'redo',
+  'problems',
+  'retried',
   'applied',
 ] as const;
 const CALL_ORDER = [
