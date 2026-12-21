@@ -18,6 +18,17 @@ export interface PlannedRecord {
   hash: string;
   reasons: GateReason[];
   gaps: string[];
+  /** Records that take a copy of this one's answer (the same trait on other creatures). */
+  twins?: TwinRecord[];
+}
+
+/** A record answered with a copy of another's answer, and the family it shows under. */
+export interface TwinRecord {
+  id: string;
+  key: IntakeRecordKey;
+  hash: string;
+  family: string;
+  label: string;
 }
 
 export interface PlannedCall {
@@ -42,6 +53,8 @@ export interface PlanOptions {
   salt?: string;
   /** Redo notes by record id: part of the call id, so a redo asks again. */
   redo?: ReadonlyMap<string, string>;
+  /** Records copied from a sent one's answer, by the sent one's id. */
+  twins?: ReadonlyMap<string, TwinRecord[]>;
 }
 
 /** The call size when nothing sets one: tokens of records per call (a
@@ -90,6 +103,8 @@ export function planCalls(
     const salt = [
       opts.salt ?? '',
       ...recs.map((r) => opts.redo?.get(r.id) ?? '').filter(Boolean),
+      // A twin added or changed is a new call, or it would never get its copy.
+      ...recs.flatMap((r) => (r.twins ?? []).map((t) => `${t.id}:${t.hash}`)),
     ].join('\n');
     return {
       id: callId(kind, recs.map((r) => ({ id: r.id, hash: r.hash })), salt),
@@ -114,6 +129,7 @@ export function planCalls(
       hash: x.record.hash,
       reasons: x.reasons,
       gaps: x.gaps,
+      ...(opts.twins?.get(x.record.id)?.length ? { twins: opts.twins.get(x.record.id) } : {}),
     }));
   };
 

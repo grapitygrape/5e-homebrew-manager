@@ -111,7 +111,7 @@ export function planStep(
     next = markSent(
       next,
       { id: call.id, sentAt: opts.now, transport: opts.transport ?? 'agent' },
-      call.records.map((r) => ({ key: r.key, hash: r.hash })),
+      [...call.records, ...call.records.flatMap((r) => r.twins ?? [])].map((r) => ({ key: r.key, hash: r.hash })),
     );
   }
   const reasons: Record<string, number> = {};

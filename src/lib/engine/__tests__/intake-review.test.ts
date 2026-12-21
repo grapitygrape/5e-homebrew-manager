@@ -250,6 +250,22 @@ describe('review', () => {
     expect(review.items.get('spell|alpha|testbrew')?.dnd5e).toBe('6.1.2');
   });
 
+  it("shows a record that took a copy of another's answer under its own family", () => {
+    const files = filesWith([rec('Alpha'), rec('Beta')]);
+    const [alpha, beta] = files.calls[0].records;
+    files.calls[0] = {
+      ...files.calls[0],
+      label: 'Alpha Hound (creature)',
+      families: ['creature:alpha hound|testbrew'],
+      records: [{ ...alpha, twins: [{ ...beta, family: 'creature:beta hound|testbrew', label: 'Beta Hound (creature)' }] }],
+    };
+    const review = buildReview(files);
+    expect(review.families.map((f) => [f.label, f.items.map((i) => i.key.name)])).toEqual([
+      ['Alpha Hound (creature)', ['Alpha']],
+      ['Beta Hound (creature)', ['Beta']],
+    ]);
+  });
+
   it('lists a replied call the checks have not read as unchecked', () => {
     const files = filesWith([rec('Alpha')]);
     files.state.calls['spell-abc'].repliedAt = undefined;

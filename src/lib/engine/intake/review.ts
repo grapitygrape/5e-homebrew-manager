@@ -38,7 +38,15 @@ export interface IntakeCallMeta {
   kind: string;
   label: string;
   families: string[];
-  records: { id: string; key: IntakeRecordKey; hash: string; reasons: string[]; gaps: string[] }[];
+  records: {
+    id: string;
+    key: IntakeRecordKey;
+    hash: string;
+    reasons: string[];
+    gaps: string[];
+    /** Records given a copy of this one's answer, each shown under its own family. */
+    twins?: { id: string; key: IntakeRecordKey; hash: string; family: string; label: string }[];
+  }[];
   tokens: number;
   promptTokens?: number;
   dnd5e: string;
@@ -158,16 +166,18 @@ export function buildReview(files: Pick<IntakeFiles, 'state' | 'calls' | 'result
       unchecked.push(call);
       continue;
     }
-    const fam = reviewFamilyOf(call);
-    let family = families.get(fam.id);
-    if (!family) {
-      family = { ...fam, items: [], counts: { review: 0, invalid: 0, accepted: 0, rejected: 0, kept: 0 } };
-      families.set(fam.id, family);
-    }
+    const callFamily = reviewFamilyOf(call);
+    const twinFamily = new Map(call.records.flatMap((r) => r.twins ?? []).map((t) => [t.id, { id: t.family, label: t.label }]));
     for (const res of results[call.id].records) {
       const s = state.records[res.id];
       // A record asked again in a later call shows that call's answer.
       if (!s || s.call !== call.id || items.has(res.id)) continue;
+      const fam = twinFamily.get(res.id) ?? callFamily;
+      let family = families.get(fam.id);
+      if (!family) {
+        family = { ...fam, items: [], counts: { review: 0, invalid: 0, accepted: 0, rejected: 0, kept: 0 } };
+        families.set(fam.id, family);
+      }
       const item: ReviewItem = {
         id: res.id,
         key: s.key,

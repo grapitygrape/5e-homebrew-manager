@@ -12,7 +12,7 @@ import { brewFamilies, type IntakeFamily, type IntakeRecord, type ResolvedRecord
 import { gateFamily, type GateOptions, type GateResult } from './gate.ts';
 import { dryRun, markedExport, type DryRunRecord, type Exporter } from './dry-run.ts';
 import { findRecord, type IntakeOverlay } from './overlay.ts';
-import { planCalls, type PlannedCall, type PlanOptions } from './plan.ts';
+import { planCalls, type PlannedCall, type PlanOptions, type TwinRecord } from './plan.ts';
 import {
   buildPrompt,
   estimateTokens,
@@ -22,9 +22,9 @@ import {
   type BuiltPrompt,
   type PromptRecord,
 } from './prompt.ts';
-import { sideEntryKeys, type ExportLike, type ExportReading } from './reading.ts';
+import { sideEntryKeys, type ExportLike, type ExportReading, type RecordDoc } from './reading.ts';
 import { checkReply, parseReplyText, type CheckedRecord, type CheckOptions, type ReplyInput } from './reply.ts';
-import { planRun, recordKeyId, type IntakeState } from './state.ts';
+import { planRun, recordKeyId, valueHash, type IntakeRecordKey, type IntakeState } from './state.ts';
 import { TEMPLATE_VERSION } from './templates.ts';
 
 export interface IntakeContext {
@@ -126,6 +126,32 @@ const promptRecord = (
   ...(rec?.problems ? { problems: rec.problems } : {}),
 });
 
+/**
+ * The same creature part, word for word, on several creatures (a shared
+ * trait): the first is asked, and the rest take a copy of its answer, taken
+ * out of `send`. One with its own redo note, failure or side data is asked
+ * by itself, as its answer may differ.
+ */
+function sharedParts(ctx: IntakeContext, state: IntakeState, send: Set<string>): Map<string, TwinRecord[]> {
+  const out = new Map<string, TwinRecord[]>();
+  const first = new Map<string, string>();
+  for (const f of ctx.families) {
+    if (f.kind !== 'creature') continue;
+    for (const r of f.records) {
+      const s = state.records[r.id];
+      if (r.parent || !send.has(r.id) || s?.redo !== undefined || s?.problems || ctx.side.has(r.id)) continue;
+      const same = `${r.key.prop}|${valueHash(r.text)}`;
+      const lead = first.get(same);
+      if (!lead) first.set(same, r.id);
+      else if (lead !== r.id) {
+        out.set(lead, [...(out.get(lead) ?? []), { id: r.id, key: r.key, hash: r.hash, family: f.id, label: f.label }]);
+        send.delete(r.id);
+      }
+    }
+  }
+  return out;
+}
+
 /** The calls to send now: the gate's records the state hasn't settled. */
 export function planIntake(
   ctx: IntakeContext,
@@ -140,6 +166,7 @@ export function planIntake(
     opts.answered,
   );
   const send = new Set(plan.send.map((g) => recordKeyId(g.key)));
+  const twins = sharedParts(ctx, state, send);
   // A note or a failed answer's problems change the prompt, so they're part of the call id.
   const redo = new Map<string, string>();
   for (const [id, r] of Object.entries(state.records)) {
@@ -153,6 +180,7 @@ export function planIntake(
   return planCalls(ctx.families, gated, send, size, {
     salt: `${TEMPLATE_VERSION}|dnd5e ${ctx.refs.dnd5e}`,
     redo,
+    twins,
     ...limits,
   });
 }
@@ -173,9 +201,9 @@ export function promptForCall(
   return buildPrompt(call.kind, context, records, ctx.reading, ctx.refs);
 }
 
-/** What the checks need for each of a call's records. */
+/** What the checks need for each of a call's records, and their twins. */
 export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[] {
-  return call.records.map((pr) => {
+  return [...call.records, ...call.records.flatMap((r) => r.twins ?? [])].map((pr) => {
     const rec = ctx.record.get(pr.id)!;
     const fam = ctx.family.get(ctx.familyOfRecord.get(pr.id) ?? '');
     // A species' or background's native fields quote its traits' text.
@@ -202,6 +230,46 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
       hasSideData: ctx.side.has(rec.id),
     };
   });
+}
+
+/** A document's converter ids (activities, then effects), in order. */
+function docIds(doc: RecordDoc | undefined): string[][] {
+  const sys = doc && isObj(doc.data.system) ? doc.data.system : {};
+  const acts = isObj(sys.activities) ? Object.entries(sys.activities).map(([k, a]) => String((isObj(a) && a._id) || k)) : [];
+  const effects = doc && Array.isArray(doc.data.effects) ? doc.data.effects.filter(isObj).map((e) => String(e._id ?? '')) : [];
+  return [acts, effects];
+}
+
+/** `v` with every string that is a key of `ids` swapped for its value. */
+function swapIds(v: unknown, ids: ReadonlyMap<string, string>): unknown {
+  if (typeof v === 'string') return ids.get(v) ?? v;
+  if (Array.isArray(v)) return v.map((x) => swapIds(x, ids));
+  if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swapIds(x, ids)]));
+  return v;
+}
+
+/**
+ * The reply with each twin's copy of its shared record's answer: the twin's
+ * key, and its own converter ids where the answer names the first's (the
+ * same text exports the same activities, in the same order). The copy is
+ * checked as the twin's own answer.
+ */
+function withTwinAnswers(ctx: IntakeContext, call: PlannedCall, reply: Obj): Obj {
+  const answers = Array.isArray(reply.records) ? reply.records.filter(isObj) : [];
+  const copies: Obj[] = [];
+  for (const r of call.records) {
+    const answer = answers.find((a) => isObj(a.key) && recordKeyId(a.key as unknown as IntakeRecordKey) === r.id);
+    if (!answer) continue;
+    const [acts, effects] = docIds(ctx.reading.byRecord.get(r.id));
+    for (const t of r.twins ?? []) {
+      const [tActs, tEffects] = docIds(ctx.reading.byRecord.get(t.id));
+      const ids = new Map<string, string>();
+      acts.forEach((id, i) => tActs[i] && ids.set(id, tActs[i]));
+      effects.forEach((id, i) => id && tEffects[i] && ids.set(id, tEffects[i]));
+      copies.push({ ...(swapIds(answer, ids) as Obj), key: t.key });
+    }
+  }
+  return copies.length ? { ...reply, records: [...(reply.records as unknown[]), ...copies] } : reply;
 }
 
 export interface CallCheck {
@@ -239,7 +307,7 @@ export function checkCall(
     }));
     return { errors: [parsed.error ?? 'unreadable reply'], records, dry: new Map() };
   }
-  const { records, errors } = checkReply(parsed.reply, inputs, ctx.refs, {
+  const { records, errors } = checkReply(withTwinAnswers(ctx, call, parsed.reply), inputs, ctx.refs, {
     ...opts,
     meta: isObj(ctx.brew._meta) ? ctx.brew._meta : undefined,
   });

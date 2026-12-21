@@ -206,6 +206,36 @@ describe('the export, read by record', () => {
     expect(ids.filter((id) => id === 'trait|overheat|testbrew|clockwork hound|testbrew')).toHaveLength(1);
     expect(new Set(ids).size).toBe(ids.length);
   });
+  it('asks once about a trait two creatures share, and gives the other a copy with its own activity ids', () => {
+    const hound = (brew.monster as Record<string, unknown>[])[0];
+    const two = { ...brew, monster: [hound, { ...hound, name: 'Brass Hound' }] };
+    const c2 = prepareIntake(two, { exporter, refs });
+    const gated = gateAll(c2, { all: new Set(['creature:clockwork hound|testbrew', 'creature:brass hound|testbrew']) });
+    const calls = planIntake(c2, emptyIntakeState(), gated).filter((c) => c.kind === 'creature');
+    const lead = 'trait|overheat|testbrew|clockwork hound|testbrew';
+    const twin = 'trait|overheat|testbrew|brass hound|testbrew';
+    expect(calls.map((c) => c.records.map((r) => r.id))).toEqual([[lead]]);
+    const acts = (id: string) => Object.keys((c2.reading.byRecord.get(id)!.data.system as { activities: object }).activities);
+    const [leadAct] = acts(lead);
+    const [twinAct] = acts(twin);
+    expect(twinAct).toBeTruthy();
+    expect(twinAct).not.toBe(leadAct);
+
+    const key = { prop: 'trait', name: 'Overheat', source: 'TestBrew', monsterName: 'Clockwork Hound', monsterSource: 'TestBrew' };
+    const res = checkCall(c2, calls[0], `\`\`\`json\n${JSON.stringify({
+      records: [{
+        key,
+        verdict: 'change',
+        why: 'The blast sets creatures alight.',
+        activities: [{ quote: 'each creature within 5 feet of it must make', foundryId: leadAct, effects: [{ foundryId: 'scorched' }] }],
+        effects: [{ quote: 'taking 7', foundryId: 'scorched', name: 'Scorched', statuses: ['burning'] }],
+      }],
+    })}\n\`\`\``);
+    expect(res.records.map((r) => [r.id, r.verdict, r.errors])).toEqual([[lead, 'change', []], [twin, 'change', []]]);
+    const copy = res.records[1].side!.entry;
+    expect(copy).toMatchObject({ monsterName: 'Brass Hound' });
+    expect((copy.activities as { foundryId?: string }[]).map((a) => a.foundryId)).toEqual([twinAct]);
+  });
 });
 
 describe('reply checks', () => {
