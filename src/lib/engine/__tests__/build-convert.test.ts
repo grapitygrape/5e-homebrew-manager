@@ -4,7 +4,7 @@
  * brew-shaped reply checked record by record.
  */
 import { describe, it, expect } from 'vitest';
-import { BREW_PROP, GUIDES_FOR, checkConvertReply, convertCalls, recordKey, CONVERT_KIND, CONVERT_TEMPLATE } from '../build/index.ts';
+import { BREW_PROP, GUIDES_FOR, checkConvertReply, convertCalls, headingOwners, recordKey, CONVERT_KIND, CONVERT_TEMPLATE } from '../build/index.ts';
 import { parseJsonReply } from '../intake/reply.ts';
 import type { OutlineSection } from '../build/outline.ts';
 import type { BuildSource, SectionType } from '../build/types.ts';
@@ -256,6 +256,29 @@ describe('checkConvertReply', () => {
     });
     expect(again.records.item ?? []).toEqual([]);
     expect(again.failed[0]).toMatchObject({ name: 'Ring of Ash', reason: expect.stringMatching(/already converted/) });
+  });
+
+  it("leaves out a record another section heads, read off the PDF page they share; keeps one no heading names", () => {
+    const texts = {
+      s363: "##### **29 BOTTLED SLIME**\nThis slime can form in place of a potion.\n##### **34 WITCH'S LAMENT**\nA rain cloud weeps for you.",
+      s364: '##### **35 SPIRIT APPENDAGE**\nYou grow a spirit limb.\n\nA potion whose heading the page lost.',
+    };
+    const own = { sections: ['s364'], type: 'item' as SectionType, text: { s364: texts.s364 } };
+    const reply = fenced({
+      item: [
+        { name: 'Spirit Appendage', entries: ['You grow a spirit limb.'] },
+        { name: 'Bottled Slime', entries: ['This slime can form in place of a potion.'] },
+        { name: 'Witch’s Lament', entries: ['A rain cloud weeps for you.'] },
+        { name: 'Moss Tonic', entries: ['A potion whose heading the page lost.'] },
+      ],
+    });
+    const out = checkConvertReply(reply, own, { taken: new Set(['item:bottled slime']), source, owners: headingOwners(texts) });
+    expect(out.records.item.map((r) => r.name)).toEqual(['Spirit Appendage', 'Moss Tonic']);
+    expect(out.failed).toEqual([]);
+    // A name the request's own text has stays, though another section heads it.
+    const bold = { ...own, text: { s364: `${texts.s364}\n**Bottled Slime.** A copy for the table.` } };
+    const kept = checkConvertReply(reply, bold, { taken: new Set(), source, owners: headingOwners(texts) });
+    expect(kept.records.item.map((r) => r.name)).toContain('Bottled Slime');
   });
 
   it("takes a subclass another request made as its next part, not a repeat", () => {

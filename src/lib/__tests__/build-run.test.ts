@@ -16,6 +16,7 @@ const intakeRun = vi.hoisted(() => ({
     held.checkIntake ? held.checkIntake(file, opts) : { checked: 0, change: 0, keep: 0, invalid: 0, schema: false },
   ),
   planIntakeRun: vi.fn(async (_file: string, _opts?: unknown) => ({ calls: 0, written: 0, reused: 0, gated: 0, fixes: 0, retired: 0, callTokens: 32000 })),
+  askFailedAgain: vi.fn(async () => 0),
   applyIntakeStaged: vi.fn(async () => ({ accepted: 0, rejected: 0, redo: 0, skipped: [], backup: null })),
   previewApplyToFile: vi.fn(async () => ({ plan: { changed: false, marked: 0 }, expected: '', schema: false })),
   applyToFile: vi.fn(async () => ({ written: 0, marked: 0, backup: null, path: null })),
@@ -829,6 +830,22 @@ describe('build run, through fake files', () => {
     expect(disk.state.build?.failed.map((f) => [f.section, f.name])).toEqual([['s002', 'Broken Wand']]);
     const brew = JSON.parse(disk.created[SOURCE.file]) as { item: Obj[] };
     expect(brew.item.map((i) => i.name)).toEqual(['Shelf', 'Ember Wand']);
+  });
+
+  it('a record another section heads, read off the PDF page they share, is left to that section and asks nothing again', async () => {
+    const { disk, io } = fakeIo();
+    const book = ['# Wands', '', 'A shelf of wands.', '', '## Ember Wand', '', 'It glows.', '', '## Frost Wand', '', 'It chills.'].join('\n');
+    await startBuild({ markdown: book, source: SOURCE, callTokens: 1 }, io);
+    answer(disk, { typeOf: () => 'item' });
+    await checkBuildReplies(SOURCE.file, io);
+    // The Frost Wand's request also converts the Ember Wand, printed at the top of its page.
+    answer(disk, { itemsOf: (h) => (h === 'Wands' ? ['Shelf'] : h === 'Frost Wand' ? ['Ember Wand', 'Frost Wand'] : [h]) });
+    await checkBuildReplies(SOURCE.file, io);
+
+    expect(Object.values(disk.state.build!.calls).filter((c) => c.status === 'sent')).toEqual([]);
+    expect(disk.state.build?.failed).toEqual([]);
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { item: Obj[] };
+    expect(brew.item.map((i) => i.name)).toEqual(['Shelf', 'Ember Wand', 'Frost Wand']);
   });
 
   it("asks a failed record's own section again, and lists it when the retry doesn't bring it back", async () => {

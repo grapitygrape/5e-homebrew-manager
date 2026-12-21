@@ -42,6 +42,7 @@ import {
   SORT_KIND,
   SORT_TEMPLATE,
   checkConvertReply,
+  headingOwners,
   checkSortReply,
   recordProblems,
   convertCalls,
@@ -113,6 +114,7 @@ import {
   apiIntakeIo,
   applyIntakeStaged,
   applyToFile,
+  askFailedAgain,
   checkIntakeReplies,
   planIntakeRun,
   previewApplyToFile,
@@ -818,6 +820,11 @@ export async function checkBuildReplies(
   const outline = outlineFor(src, build);
   const byId = new Map(outline.map((s) => [s.id, s]));
   const texts = sectionTexts(outline, outlineText(src.markdown).split('\n'));
+  // Headings of the sections with record requests of their own: a record one of them heads is that request's.
+  const sorted = build.types;
+  const owners = headingOwners(
+    Object.fromEntries(Object.entries(texts).filter(([id]) => ![undefined, 'book', 'skip'].includes(sorted?.[id]))),
+  );
   const callTokens = callTokensOf(files);
   const replies = await io.replies(file, todo.map((c) => c.id));
   const validate = (await io.validator?.().catch(() => null)) ?? undefined;
@@ -877,7 +884,7 @@ export async function checkBuildReplies(
       const got = checkConvertReply(
         text,
         { sections: call.sections, type, text: Object.fromEntries(call.sections.map((id) => [id, texts[id] ?? ''])) },
-        { ...(validate ? { validate } : {}), taken, source: build.source },
+        { ...(validate ? { validate } : {}), taken, source: build.source, owners },
       );
       // An asked-again request repeats what was kept the first time; that is no failure.
       // Nor is an empty answer when the first one failed only because everything was kept.
@@ -1283,11 +1290,8 @@ export async function checkBuild(
     intake = await checkIntakeReplies(file, { io, ...(opts.call ? { call: opts.call } : {}), again: opts.again === true });
     // A call checked again after the save changes what there is to accept.
     if (intake.checked && (run.stage === 'save' || run.stage === 'done')) await reopenFoundry(file, io);
-    const state = await io.state(file);
-    if (Object.values(state.records).some((r) => r.status === 'invalid' && r.problems)) {
-      const plan = await planIntakeRun(state.build?.source.file ?? file, { io });
-      did.push(`foundry: ${plan.calls} request${plan.calls === 1 ? '' : 's'} asked again with what failed`);
-    }
+    const asked = await askFailedAgain(file, { io });
+    if (asked) did.push(`foundry: ${asked} request${asked === 1 ? '' : 's'} asked again with what failed`);
     run = await advanceBuild(file, io);
     did.push(...run.did);
   }

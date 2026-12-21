@@ -13,6 +13,7 @@
  *   3. `side-data`: it carries hand-written Foundry side data the model may
  *      keep or replace;
  *   4. `redo`: the creator asked for it again;
+ *   4a. `retry`: its last answer failed the checks, asked again once;
  *   5. `all`: the family was asked to "check everything".
  * The family's own record (a class, subclass, species, creature) never goes
  * for these reasons alone, except a class whose multiclassing is only prose;
@@ -24,7 +25,7 @@ import { MODEL_GAP_KINDS as EXPORTER_MODEL_GAPS } from '../json-renderer/foundry
 import type { IntakeFamily, IntakeRecord } from './families.ts';
 import type { RecordDoc } from './reading.ts';
 
-export type GateReason = 'gap' | 'no-activity' | 'side-data' | 'redo' | 'all' | 'parent';
+export type GateReason = 'gap' | 'no-activity' | 'side-data' | 'redo' | 'retry' | 'all' | 'parent';
 
 /** What a note (or a structured gap) is about. Only `model` gaps are the model's work. */
 export type GapKind = 'model' | 'world' | 'limit' | 'side' | 'other';
@@ -127,6 +128,8 @@ export interface GateOptions {
   sideData?: ReadonlySet<string>;
   /** Record ids the creator asked again for. */
   redo?: ReadonlySet<string>;
+  /** Record ids whose last answer failed: asked again however they were first picked. */
+  retry?: ReadonlySet<string>;
   /** Family ids to check whole ("check everything"). */
   all?: ReadonlySet<string>;
 }
@@ -162,8 +165,13 @@ export function gateFamily(
       const native = (doc?.gaps ?? []).filter((g) => g.kind === 'advancement-prose').map((g) => g.text);
       if (native.length && !reasons.includes('gap')) reasons.push('gap');
       if (opts.redo?.has(r.id)) reasons.push('redo');
+      if (!reasons.length && opts.retry?.has(r.id)) reasons.push('retry');
       if (reasons.length)
-        out.push({ record: r, reasons, gaps: native.length ? native : ['multiclassing is only prose'] });
+        out.push({
+          record: r,
+          reasons,
+          gaps: native.length ? native : reasons.includes('gap') ? ['multiclassing is only prose'] : [],
+        });
       continue;
     }
     if (doc) {
@@ -173,6 +181,7 @@ export function gateFamily(
     }
     if (opts.sideData?.has(r.id)) reasons.push('side-data');
     if (opts.redo?.has(r.id)) reasons.push('redo');
+    if (!reasons.length && opts.retry?.has(r.id)) reasons.push('retry');
     if (!reasons.length && opts.all?.has(family.id) && doc) reasons.push('all');
     if (reasons.length) out.push({ record: r, reasons, gaps });
   }

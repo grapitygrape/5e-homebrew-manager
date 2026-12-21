@@ -13,6 +13,12 @@ const held = vi.hoisted(() => ({ checkIntake: null as null | ((file: string, opt
 const intakeRun = vi.hoisted(() => ({
   planIntakeRun: vi.fn(async (_file: string, _opts?: unknown) => ({ calls: 0 })),
   checkIntakeReplies: vi.fn(async (file: string, opts: unknown) => held.checkIntake!(file, opts)),
+  // As intake-run.ts does it: plan again only when a first answer failed.
+  askFailedAgain: vi.fn(async (file: string, opts: { io: { state: (f: string) => Promise<{ records: Record<string, { status: string; problems?: string }> }> } }) =>
+    Object.values((await opts.io.state(file)).records).some((r) => r.status === 'invalid' && r.problems)
+      ? (await intakeRun.planIntakeRun(file, opts)).calls
+      : 0,
+  ),
   applyIntakeStaged: vi.fn(async () => ({ accepted: 0, rejected: 0, redo: 0, skipped: [], backup: null })),
   previewApplyToFile: vi.fn(async () => ({ plan: { changed: false, marked: 0 }, expected: '', schema: false })),
   applyToFile: vi.fn(async () => ({ written: 0, marked: 0, backup: null, path: null })),
@@ -236,7 +242,7 @@ describe('the agent route, on a build', () => {
     const out = (await runIntakeAgentOp('check', { file: 'Plain.json', call: 'item-9', again: true }, io)) as Record<string, unknown>;
     expect(intakeRun.checkIntakeReplies).toHaveBeenCalledTimes(1);
     expect(intakeRun.checkIntakeReplies).toHaveBeenCalledWith('Plain.json', { io, call: 'item-9', again: true });
-    expect(out.outcome).toEqual(outcome);
+    expect(out.outcome).toEqual({ ...outcome, asked: 0 });
     expect(out).not.toHaveProperty('stage');
     expect(Object.keys(out).sort()).toEqual(['counts', 'failed', 'file', 'dir', 'outcome', 'problems', 'report', 'review', 'toFile', 'unchecked', 'waiting'].sort());
   });

@@ -82,7 +82,9 @@ export function planStep(
 ): PlanStep {
   const all = opts.all ? new Set(ctx.families.map((f) => f.id)) : undefined;
   const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo !== undefined).map(([id]) => id));
-  const gated = gateAll(ctx, { redo, ...(all ? { all } : {}) });
+  // A failed answer is asked again even when only "check everything" picked it first.
+  const retry = new Set(Object.entries(state.records).filter(([, r]) => r.status === 'invalid' && r.problems).map(([id]) => id));
+  const gated = gateAll(ctx, { redo, retry, ...(all ? { all } : {}) });
   const planned = planIntake(ctx, state, gated, {
     ...callSizeOptions(opts.callTokens),
     ...(opts.answered ? { answered: opts.answered } : {}),

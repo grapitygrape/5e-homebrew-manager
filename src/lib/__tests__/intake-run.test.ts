@@ -29,7 +29,7 @@ vi.mock('#lib/api/index.ts', () => ({
   saveIntakePlan: vi.fn(),
 }));
 
-const { applyIntakeStaged, checkIntakeReplies, intakeStatus, planIntakeRun, readIntakeContext } =
+const { applyIntakeStaged, askFailedAgain, checkIntakeReplies, intakeStatus, planIntakeRun, readIntakeContext } =
   await import('../intake-run.ts');
 type IntakeIo = import('../intake-run.ts').IntakeIo;
 
@@ -185,5 +185,37 @@ describe('intake run, through fake files', () => {
     expect(disk.setAside).toEqual([call.id]);
     // It waits for an answer, rather than reading as answered and never checked.
     expect(buildReview(await io.files('Test.json')).waiting.map((c) => c.id)).toEqual([call.id]);
+  });
+
+  it('asks a failed record again with what failed, even one only "check everything" picked, and only once', async () => {
+    const { disk, io } = fakeIo();
+    const ctx = await readIntakeContext('Test.json', io);
+    const id = 'spell|ember lash|testbrew';
+    const bad = JSON.stringify({
+      records: [
+        {
+          key: { prop: 'spell', name: 'Ember Lash', source: 'TestBrew' },
+          verdict: 'change',
+          why: 'A rider.',
+          activities: [{ quote: 'Words the spell never says.', type: 'utility', activation: { type: 'action' } }],
+        },
+      ],
+    });
+    await planIntakeRun('Test.json', { all: true, ctx, io });
+    const first = disk.calls.find((c) => c.kind === 'spell')!;
+    disk.replies[first.id] = bad;
+    await checkIntakeReplies('Test.json', { ctx, io });
+
+    expect(await askFailedAgain('Test.json', { ctx, io })).toBe(1);
+    const again = disk.state.records[id].call!;
+    expect(again).not.toBe(first.id);
+    expect(disk.state.records[id].status).toBe('sent');
+    expect(disk.prompts[again]).toContain('your last answer for this record failed the checks');
+
+    // A second failure is the creator's to redo or reject.
+    disk.replies[again] = bad;
+    await checkIntakeReplies('Test.json', { ctx, io });
+    expect(await askFailedAgain('Test.json', { ctx, io })).toBe(0);
+    expect(disk.state.records[id]).toMatchObject({ status: 'invalid', retried: true });
   });
 });

@@ -121,7 +121,11 @@ function promptOf(
     'SECTIONS',
     ...blocks,
     ...(pages.length
-      ? ['PDF PAGES (the printed pages of the same text, to check against where the sections above look wrong)', ...pages, '']
+      ? [
+          'PDF PAGES (the printed pages of the same text, to check against where the sections above look wrong. A page can begin or end with a neighbouring section, which has its own request: convert only the records of the sections above.)',
+          ...pages,
+          '',
+        ]
       : []),
     `Reply with one brew object in a \`\`\`json fence and no other text. Put the records under "${list}"; any other kind of record (such as a class feature) goes in its own list.`,
     `Set "source": ${JSON.stringify(source.json)} on every record.`,
@@ -336,6 +340,25 @@ export function sectionOfName(ids: readonly string[], texts: Readonly<Record<str
   return headed ?? ids.find((id) => texts?.[id]?.toLowerCase().includes(n)) ?? ids[0];
 }
 
+/** A name as a heading or a record has it: no marks, no badge number ("29 BOTTLED SLIME"), straight quotes. */
+const nameWords = (s: string): string =>
+  headingWords(s)
+    .replace(/[‘’]/g, "'")
+    .replace(/^\d{1,3}\s+/, '');
+
+/** Each heading's name, to the sections whose text heads it. */
+export function headingOwners(texts: Readonly<Record<string, string | undefined>>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [id, text] of Object.entries(texts))
+    for (const line of (text ?? '').split('\n')) {
+      if (!/^#+\s/.test(line.trim())) continue;
+      const n = nameWords(line.trim());
+      const ids = out.get(n) ?? [];
+      if (n && !ids.includes(id)) out.set(n, [...ids, id]);
+    }
+  return out;
+}
+
 /**
  * A reply, checked. It is a brew object (`{"spell": [...]}`); every list in
  * it is read, `_meta` is ignored. Each record is checked alone as a one-source
@@ -346,11 +369,19 @@ export function sectionOfName(ids: readonly string[], texts: Readonly<Record<str
  * the whole reply names every section of the call. Book text (`book`,
  * `bookData` and their adventure twins) is known by its id, not a name, and
  * is never taken: every request's text goes into the run's one book.
+ * A record that only another section heads (`owners`, `headingOwners` over the
+ * book), and that this request's text doesn't name, is left out: it came off a
+ * PDF page the two share, and its own section's request converts it.
  */
 export function checkConvertReply(
   text: string,
   call: { sections: string[]; type: SectionType; text?: Record<string, string> },
-  opts: { validate?: (doc: Obj) => string[]; taken: ReadonlySet<string>; source: BuildSource },
+  opts: {
+    validate?: (doc: Obj) => string[];
+    taken: ReadonlySet<string>;
+    source: BuildSource;
+    owners?: ReadonlyMap<string, readonly string[]>;
+  },
 ): { records: Record<string, Obj[]>; failed: BuildFailure[] } {
   const records: Record<string, Obj[]> = {};
   const failed: BuildFailure[] = [];
@@ -370,6 +401,11 @@ export function checkConvertReply(
 
   const taken = new Set([...opts.taken].map((k) => k.toLowerCase()));
   const sectionOf = (name?: string): string => sectionOfName(call.sections, call.text, name);
+  // A name this request's own text has (bold, not a heading) stays its record.
+  const ownText = Object.values(call.text ?? {})
+    .join('\n')
+    .toLowerCase()
+    .replace(/[‘’]/g, "'");
   let found = 0;
   for (const [prop, list] of Object.entries(value)) {
     if (prop === '_meta' || !Array.isArray(list)) continue;
@@ -387,6 +423,8 @@ export function checkConvertReply(
         continue;
       }
       const name = item.name;
+      const home = opts.owners?.get(nameWords(name));
+      if (home && !home.some((id) => call.sections.includes(id)) && !ownText.includes(nameWords(name))) continue;
       const key = recordKey(prop, item);
       if (taken.has(key) && !PART_PROPS.has(prop)) {
         failed.push({ section: sectionOf(name), name, reason: `already converted: ${prop} "${name}"` });

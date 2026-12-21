@@ -167,6 +167,7 @@ const REASON_WORDS: Record<GateReason, string> = {
   'no-activity': 'no real activity, but the text has mechanics',
   'side-data': "it has the creator's side data",
   redo: 'the creator asked again',
+  retry: 'your last answer failed the checks',
   all: 'the creator asked to check everything',
   parent: 'its traits are asked about; propose native fields here only',
 };

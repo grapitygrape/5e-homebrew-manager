@@ -298,6 +298,18 @@ export async function checkIntakeReplies(
 }
 
 /**
+ * Ask again, with what failed, for the records whose first answer failed the
+ * checks (engine/intake/state.ts keeps what failed; a second failure is the
+ * creator's to redo or reject). Returns the calls written: 0 when none failed.
+ */
+export async function askFailedAgain(file: string, opts: { ctx?: IntakeContext; io?: IntakeIo } = {}): Promise<number> {
+  const io = opts.io ?? apiIntakeIo;
+  const state = await io.state(file);
+  if (!Object.values(state.records).some((r) => r.status === 'invalid' && r.problems)) return 0;
+  return (await planIntakeRun(file, opts)).calls;
+}
+
+/**
  * Apply the staged decisions to the overlay and state as they are on disk
  * now (an agent may have checked more replies since the page loaded), after
  * a backup. Returns what was applied; nothing is written when nothing fits.

@@ -47,6 +47,7 @@ import {
   apiIntakeIo,
   applyIntakeStaged,
   applyToFile,
+  askFailedAgain,
   checkIntakeReplies,
   planIntakeRun,
   previewApplyToFile,
@@ -106,7 +107,11 @@ export async function runIntakeAgentOp(op: string, args: Args = {}, io: BuildIo 
     }
     case 'check': {
       const intakeOpts = { io, ...(typeof args.call === 'string' ? { call: args.call } : {}), again: args.again === true };
-      if (!(await io.state(file)).build) return { outcome: await checkIntakeReplies(file, intakeOpts), ...(await status()) };
+      if (!(await io.state(file)).build) {
+        const checked = await checkIntakeReplies(file, intakeOpts);
+        const asked = await askFailedAgain(file, { io });
+        return { outcome: { ...checked, asked }, ...(await status()) };
+      }
       // A build: the same full check the page's button runs.
       const outcome = await checkBuild(file, { ...(typeof args.call === 'string' ? { call: args.call } : {}), again: args.again === true }, io);
       return { outcome, ...(await status()) };

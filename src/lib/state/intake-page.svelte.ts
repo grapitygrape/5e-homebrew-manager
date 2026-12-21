@@ -35,6 +35,7 @@ import {
 import {
   applyIntakeStaged,
   applyToFile,
+  askFailedAgain,
   checkIntakeReplies,
   intakeStatus,
   planIntakeRun,
@@ -179,13 +180,14 @@ export class IntakePage {
         ...(call ? { call } : {}),
         onProgress: (done, total) => (this.progress = { done, total }),
       });
+      const asked = await askFailedAgain(this.file, { ctx });
       await this.load();
       await this.#refreshBrew();
       this.banner = !out.checked
         ? { tone: 'ok', text: 'No new replies to check.' }
         : {
             tone: out.invalid ? 'warn' : 'ok',
-            text: `Checked ${out.checked} ${plural(out.checked, 'reply', 'replies')}: ${out.change} to review, ${out.keep} need no change, ${out.invalid} failed the checks.${out.schema ? '' : " The schema check didn't run (the schema isn't available)."}`,
+            text: `Checked ${out.checked} ${plural(out.checked, 'reply', 'replies')}: ${out.change} to review, ${out.keep} need no change, ${out.invalid} failed the checks.${asked ? ` ${asked} ${plural(asked, 'request')} asked again with what failed.` : ''}${out.schema ? '' : " The schema check didn't run (the schema isn't available)."}`,
           };
     });
 
