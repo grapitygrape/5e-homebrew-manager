@@ -1,7 +1,7 @@
 {
   "from": "5e-markdown",
   "version": "0.1.0",
-  "commit": "bceab85",
+  "commit": "6ea0082",
   "how": "node --experimental-strip-types --no-warnings=ExperimentalWarning ../5e-markdown/scripts/sync.ts src/lib/engine/markdown",
   "files": {
     "format.ts": "0bb379c13f085b3d",
@@ -9,9 +9,10 @@
     "index.ts": "70cbc51a8291241b",
     "log.ts": "5275bf42cb302e03",
     "pages.ts": "a5f6f5d3003f9149",
-    "pdf/blocks.ts": "9bbb7041b75fbf39",
+    "pdf/blocks.ts": "46bcc00bf8dfceb8",
     "pdf/layout.ts": "8f52088266e1cba1",
     "pdf/pdfjs.ts": "4538a6def89302d1",
+    "pdf/tables.ts": "eee2121ee7d6dcf8",
     "pdf/types.ts": "8e30b1b9b8dd68b0",
     "repair.ts": "f42f18ac29a5f11f",
     "repairs/bullets.ts": "95a8d0cc0f94ae57",

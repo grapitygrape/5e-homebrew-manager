@@ -29,6 +29,7 @@ import {
   type Column,
   type Line,
 } from './layout.ts';
+import { findTables, type Table } from './tables.ts';
 import type { Bookmark, PageSize, PdfWord } from './types.ts';
 
 export interface PdfPage {
@@ -83,6 +84,25 @@ interface Block {
   size: number;
   text: string;
   last: Line;
+  /** A pipe table: nothing joins it. */
+  table?: boolean;
+}
+
+/** Lines of text as one: a word broken at a line end joins its other half. */
+function joinLines(texts: string[]): string {
+  return texts.reduce((a, t) =>
+    /\p{L}-$/u.test(a) && /^\p{Ll}/u.test(t.replace(/^\*+/, ''))
+      ? a.slice(0, -1) + t
+      : `${a} ${t}`,
+  );
+}
+
+/** A table as a pipe table, its first row the header. */
+function pipeTable(t: Table, body: number): string {
+  const row = (r: PdfWord[][][]) =>
+    `| ${r.map((c) => (c.length ? joinLines(c.map((ws) => styled(ws, body))) : '').replace(/\|/g, '\\|')).join(' | ')} |`;
+  const [head, ...rest] = t.rows;
+  return [row(head), `|${head.map(() => ' --- |').join('')}`, ...rest.map(row)].join('\n');
 }
 
 /** The book as markdown. `pages[0]` is PDF page 1; bookmark pages are 1-based. */
@@ -162,9 +182,18 @@ export function pdfToMarkdown(
     }
 
     const marks = marksOn.get(n + 1) ?? [];
+    const tables = new Map(findTables(lines, body).map((t) => [t.from, t]));
     const blocks: Block[] = [];
     let cur: Block | null = null;
-    for (const l of lines) {
+    for (let k = 0; k < lines.length; k++) {
+      const l = lines[k];
+      const t = tables.get(k);
+      if (t) {
+        cur = { col: l.col, heading: 0, size: body, text: pipeTable(t, body), last: lines[t.to], table: true };
+        blocks.push(cur);
+        k = t.to;
+        continue;
+      }
       const size = mainSize(l.words, body);
       const text = styled(l.words, body);
       const words = plain(l.words);
@@ -206,7 +235,8 @@ export function pdfToMarkdown(
     blocks.forEach((b, i) => {
       // a style that ends where the next begins reads as one run
       const t = b.text.replace(/\*\*\*\* ?/g, '').replace(/\*\* \*\*/g, ' ');
-      const lead = i === 0 ? pageMarker(n + 1) : '';
+      // a table's first line must start with its pipe, so its page marker goes on a line of its own
+      const lead = i > 0 ? '' : b.table ? `${pageMarker(n + 1)}\n` : pageMarker(n + 1);
       md.push(
         b.heading
           ? `${'#'.repeat(b.heading)} ${lead}${t.replace(/\*+/g, '')}`
@@ -226,6 +256,7 @@ function joins(
   edge: { left: number; right: number } | undefined,
   body: number,
 ): boolean {
+  if (cur.table) return false;
   const prev = cur.last;
   const gap = l.y1 - prev.y1;
   const near =
