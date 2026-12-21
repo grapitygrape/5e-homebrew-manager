@@ -348,7 +348,7 @@ function plain(s: string): string {
     .split('{@h}')
     .join('Hit: ')
     .replace(/\{@dc (\d+)\}/g, 'DC $1')
-    .replace(/\{@\w+ ([^|}]*)[^}]*\}/g, '$1')
+    .replace(/\{@\w+ ([^|}]*)(?:\|[^}]*)?\}/g, '$1')
     .replace(/\s+/g, ' ');
 }
 

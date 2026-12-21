@@ -212,7 +212,7 @@ export function rollTableEntry(
 /** Text for comparing: tags to their text, lowercase letters and digits, single spaces. */
 function plain(s: unknown): string {
   return String(s)
-    .replace(/\{@\w+ ([^}|]*)[^}]*\}/g, '$1')
+    .replace(/\{@\w+ ([^}|]*)(?:\|[^}]*)?\}/g, '$1')
     .toLowerCase()
     .replaceAll('’', "'")
     .replace(/[^a-z0-9]+/g, ' ')
@@ -296,7 +296,8 @@ export function fullerRows(
     const next = starts.slice(k + 1).find((x) => x > s);
     const seg = joined
       .slice(a, next ?? joined.length)
-      .replace(/\s*\b\d+(?:\s*[-–]\s*\d+)?\s*(?:\{@\w+\s*)?$/, '')
+      // the next row's number, the tag its title opens with, or both
+      .replace(/\s*(?:\b\d+(?:\s*[-–]\s*\d+)?\s*)?(?:\{@\w+\s*)?$/, '')
       .trim();
     const pdfWords = plain(rowText(r)).split(' ').filter(Boolean);
     const mdWords = plain(seg).split(' ').filter(Boolean);

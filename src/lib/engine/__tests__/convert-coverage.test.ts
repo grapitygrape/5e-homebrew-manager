@@ -38,4 +38,13 @@ describe('bookCoverage', () => {
       },
     ]);
   });
+
+  it('reads past a tag left unclosed in the output, in time, and counts the words after it', () => {
+    const long = Array.from({ length: 4000 }, (_, i) => `The reeds of mile ${i} bend in the wind.`).join(' ');
+    const markdown = `${page(1)}# Chapter 1: Marsh\n${MARSH}\n${long}`;
+    // A roll table's cell can end in a bare "{@i": the rest of the text has no closing brace.
+    const output = `A sodden map {@i\n\n${MARSH}\n\n${long}`;
+    const c = bookCoverage({ markdown }, output).markdown;
+    expect(c.percent).toBeGreaterThan(99);
+  });
 });

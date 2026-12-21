@@ -64,8 +64,9 @@ function words(text: string): string[] {
       .normalize('NFKC')
       .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
       .replace(/<[^>]+>/g, ' ')
-      // {@tag shown text|source|…} reads as its shown text
-      .replace(/\{@\w+\s+([^|}]*)[^}]*\}/g, '$1')
+      // {@tag shown text|source|…} reads as its shown text. The two parts can't
+      // overlap: an unclosed tag would otherwise backtrack over the rest of the text.
+      .replace(/\{@\w+\s+([^|}]*)(?:\|[^}]*)?\}/g, '$1')
       .replace(/['’‘`]/g, '')
       .match(/[\p{L}\p{N}]+/gu) ?? []
   );

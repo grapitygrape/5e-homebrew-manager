@@ -451,7 +451,7 @@ export function hoistPrecedingText(
 ): unknown[] {
   const norm = (s: string) =>
     s
-      .replace(/\{@\w+ ([^}|]*)[^}]*\}/g, '$1')
+      .replace(/\{@\w+ ([^}|]*)(?:\|[^}]*)?\}/g, '$1')
       .replace(/[’‘]/g, "'")
       .replace(/[“”]/g, '"')
       .replace(/\s+/g, ' ')

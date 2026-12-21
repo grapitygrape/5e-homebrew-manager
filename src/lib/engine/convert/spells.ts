@@ -288,7 +288,7 @@ function pyJson(x: unknown): string {
  */
 export function spellTags(sp: SpellJson): void {
   let t = pyJson([...sp.entries, ...(sp.entriesHigherLevel ?? [])]);
-  t = t.replace(/\{@\w+ ([^|}]*)[^}]*\}/g, '$1');
+  t = t.replace(/\{@\w+ ([^|}]*)(?:\|[^}]*)?\}/g, '$1');
   const has = (rx: string) => new RegExp(rx, 'i').test(t);
   const sv = ABILITIES.filter((a) => has(`${a} saving throw`));
   if (sv.length) sp.savingThrow = sv;

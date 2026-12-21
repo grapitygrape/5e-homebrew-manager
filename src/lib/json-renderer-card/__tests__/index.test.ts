@@ -3,7 +3,11 @@
  * tab on that page's card, and opening it draws the renderer's card from
  * the record as its file has it.
  */
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+
+// The renderer takes seconds to load the first time (over 3 s on a slow machine or CI runner):
+// loaded here, with time to spare, so the first test isn't charged for it.
+beforeAll(() => import('../../engine/preview.ts'), 30_000);
 
 afterEach(() => {
   vi.unstubAllGlobals();

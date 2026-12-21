@@ -241,6 +241,23 @@ describe('placeRollTables', () => {
     expect(log[0]).toMatch(/1 row\(s\) kept from the markdown/);
   });
 
+  it('ends a row kept from the markdown before the tag the next row opens with', () => {
+    const data = [
+      {
+        type: 'entries',
+        name: 'Books (1d4)',
+        entries: [
+          "{@i Old Map.} A map of the marsh. {@i The Booke.} A black tome whose pages just read pages. {@i Sybil Books.} Each page shows your doom. {@i Ledger.} A list of debts.",
+        ],
+      },
+    ];
+    // The page layout read the second row short; no row number sits before the next row's title.
+    const rows = ['Old Map. A map of the marsh.', 'The Booke. A black tome', 'Sybil Books. Each page shows your doom.', 'Ledger. A list of debts.'];
+    placeRollTables(data, [roll('Books', 4, rows)]);
+    const table = data[0].entries[0] as unknown as { rows: string[][] };
+    expect(table.rows[1][1]).toBe('{@i The Booke.} A black tome whose pages just read pages.');
+  });
+
   it('puts a table with no section of its own after the paragraph that introduces it, captioned', () => {
     const data = [
       {

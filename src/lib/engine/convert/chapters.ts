@@ -674,7 +674,7 @@ const TITLED = new Set([
 /** A title as the site compares them: tags and markup out, lower case. */
 const titleKey = (s: string) =>
   s
-    .replace(/\{@\w+ ([^|}]*)[^}]*\}/g, '$1')
+    .replace(/\{@\w+ ([^|}]*)(?:\|[^}]*)?\}/g, '$1')
     .toLowerCase()
     .trim();
 
