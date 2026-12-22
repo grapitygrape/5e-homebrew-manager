@@ -40,7 +40,7 @@ import {
   type IntakeCallFile,
 } from '#lib/services/intake-service.ts';
 import { workingBrewPath } from '#lib/services/homebrew-deploy.ts';
-import type { AgentAnswer, AgentChoice, AgentSettingOption } from '#lib/agent-answer.ts';
+import type { AgentAnswer, AgentAsk, AgentChoice, AgentSettingOption } from '#lib/agent-answer.ts';
 import type {
   IntakeFiles,
   IntakeOverlay,
@@ -299,13 +299,21 @@ export const setIntakeAgent = (agent: AgentChoice | null): Promise<void> =>
   );
 
 /**
- * Answer one prompt with the saved agent; the desktop app starts it
- * (crates/hm-core/src/acp_agent.rs). `confirm`: the creator is watching, so
- * the agent's permission requests come to this window (agent-permissions.svelte.ts)
- * instead of being refused.
+ * Answer one request with the saved agent; the desktop app starts it
+ * (crates/hm-core/src/acp_agent.rs). With `confirm`, the agent's permission
+ * requests come to this window (agent-permissions.svelte.ts).
  */
-export const askAgent = (prompt: string, confirm = false): Promise<AgentAnswer> =>
-  backendCall<AgentAnswer>('agent_answer', { prompt, confirm });
+export const askAgent = (ask: AgentAsk): Promise<AgentAnswer> => backendCall<AgentAnswer>('agent_answer', { ...ask });
+
+/** Stop a run's answer under way; the agent's program ends with it. */
+export const stopAgentRun = (run: string): Promise<void> => backendCall('agent_stop', { run });
+
+/** Done with a run: close the session it holds. */
+export const endAgentRun = (run: string): Promise<void> => backendCall('agent_end', { run });
+
+/** What one of the app's own tools found for the agent (agent-tools.ts). */
+export const replyAgentTool = (id: string, ok: boolean, text: string): Promise<void> =>
+  backendCall('agent_tool_reply', { id, ok, text });
 
 /** The creator's pick for a permission request; null refuses it. */
 export const replyAgentPermission = (id: string, optionId: string | null): Promise<void> =>

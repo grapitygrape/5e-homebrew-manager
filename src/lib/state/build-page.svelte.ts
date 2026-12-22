@@ -271,6 +271,10 @@ export class BuildPage {
   /** Stop was pressed while the agent answers: the answers under way still finish. */
   stopping = $state(false);
   #stop = false;
+  /** The answers under way, by the id each was asked with. */
+  #asking = new Set<string>();
+  /** Stop was pressed again: the answers under way are dropped too. */
+  dropping = $state(false);
   banner = $state<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
   /** Why a pasted reply wasn't kept, by call id. */
   pasteError = $state<Record<string, string>>({});
@@ -709,7 +713,7 @@ export class BuildPage {
     await this.#saveAgent(next);
     // None: the creator answers by hand. A running agent finishes what it has under way.
     if (!next) {
-      await this.stopAgent();
+      if (!this.stopping) await this.stopAgent();
       return;
     }
     // Picking an agent during a run is the go-ahead; one already answering takes the new pick from its next request.
@@ -793,7 +797,15 @@ export class BuildPage {
       const out = await answerWaiting({
         waiting: () => this.waiting.map((w) => w.call.id),
         prompt: (call) => this.#prompt(call),
-        ask,
+        ask: async (prompt) => {
+          const run = crypto.randomUUID();
+          this.#asking.add(run);
+          try {
+            return await ask(prompt, run);
+          } finally {
+            this.#asking.delete(run);
+          }
+        },
         keep: async (call, text, answer) => {
           await savePastedIntakeReply(this.file, call, text);
           delete this.pasteError[call];
@@ -812,6 +824,7 @@ export class BuildPage {
         atOnce: atOnceFor(agent),
       }).finally(() => {
         this.stopping = false;
+        this.dropping = false;
       });
       // An agent that can't answer at all (not signed in, say) would fail again on its own: it waits for Resume.
       // Noted again after Stop too, once the answers under way are kept: theirs may have written over Stop's.
@@ -830,9 +843,19 @@ export class BuildPage {
       };
     });
 
-  /** Start no more requests; the ones under way finish. The run waits for Resume, even after the page is left. */
+  /**
+   * Start no more requests; the ones under way finish, or with a second press
+   * are dropped, and wait again. The run waits for Resume, even after the
+   * page is left.
+   */
   async stopAgent(): Promise<void> {
     if (this.busy === 'agent') {
+      if (this.stopping) {
+        this.dropping = true;
+        const { stopAgentRun } = this.io;
+        await Promise.all([...this.#asking].map((run) => stopAgentRun?.(run).catch(() => undefined)));
+        return;
+      }
       // Noted when the answers under way are kept (answerWithAgent), so no answer's save writes over it.
       this.#stop = true;
       this.stopping = true;

@@ -1082,6 +1082,37 @@ describe('answering with the agent', () => {
     expect(page.banner?.text).toMatch(/Stopped\.$/);
   });
 
+  it('Stop pressed again drops the answers under way, and their requests wait for Resume', async () => {
+    agentApi();
+    const cancel = new Map<string, () => void>();
+    const askAgent = vi.fn(
+      (_prompt: string, run?: string) =>
+        new Promise<typeof answer>((done) => cancel.set(run!, () => done({ text: '', stopReason: 'cancelled' }))),
+    );
+    const stopAgentRun = vi.fn(async (run: string) => cancel.get(run)?.());
+    const io = {
+      ...fakeIo({ stage: 'sort', calls: ['sort-1', 'sort-2'].map((id) => sent(id, 'build-sort', SECTIONS)) }),
+      agent: async () => ({ id: 'claude-acp' as const }),
+      askAgent,
+      stopAgentRun,
+    };
+    const page = new BuildPage(io as BuildIo);
+    page.desktop = true;
+    await page.open(SOURCE.file);
+    const run = page.resumeAgent();
+    await vi.waitFor(() => expect(askAgent).toHaveBeenCalledTimes(2));
+    await page.stopAgent();
+    expect(stopAgentRun).not.toHaveBeenCalled();
+    await page.stopAgent();
+    await run;
+    expect(stopAgentRun).toHaveBeenCalledTimes(2);
+    expect(api.savePastedIntakeReply).not.toHaveBeenCalled();
+    // Stopped, not failed: nothing is marked wrong.
+    expect(Object.keys(page.pasteError)).toEqual([]);
+    expect(page.waiting).toHaveLength(2);
+    expect([page.stopping, page.dropping]).toEqual([false, false]);
+  });
+
   it('a reopened run carries on when its agent was answering, and waits for Resume when it was stopped', async () => {
     agentApi();
     const askAgent = vi.fn(async () => answer);

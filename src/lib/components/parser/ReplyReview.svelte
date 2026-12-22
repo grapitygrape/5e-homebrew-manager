@@ -4,7 +4,9 @@
   it changed, Review, an INCOMPLETE line) on their own, marked as never
   merged, and only the reply's JSON under `heading`, with Copy to clipboard.
   Pasted by hand: the field's own intro, and the box takes the whole reply;
-  the merge reads its JSON and skips the rest. The step scrolls as one, and
+  the merge reads its JSON and skips the rest. Either way the JSON is checked
+  against the file as it stands, with what it changes there above it. An
+  agent's reply can be asked to change (`onask`). The step scrolls as one, and
   both boxes grow to fit their text.
 -->
 <script lang="ts">
@@ -13,7 +15,11 @@
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
+  import type { AgentRun } from '#lib/state/parser-controller.svelte.ts';
+  import type { ReplyChange, ReplyCheck } from '#lib/reply-check.ts';
   import AgentRunBanner from './AgentRunBanner.svelte';
+  import ReplyChanges from './ReplyChanges.svelte';
+  import ReplyCheckList from './ReplyCheckList.svelte';
 
   let {
     field,
@@ -21,7 +27,12 @@
     fromAgent,
     value = $bindable(''),
     notes,
-    phase = null,
+    run = null,
+    onstop,
+    oncheck,
+    onchanges,
+    canAsk = false,
+    onask,
     runError = '',
     agent,
     error = '',
@@ -34,8 +45,17 @@
     value?: string;
     /** The agent's words besides the JSON; '' when there are none. */
     notes: string;
-    /** What the agent is doing now; null when it isn't running. */
-    phase?: string | null;
+    /** The agent's run under way; null when it isn't running. */
+    run?: AgentRun | null;
+    onstop: () => void;
+    /** Try the text on the file. */
+    oncheck: (text: string) => Promise<ReplyCheck>;
+    /** What the text changes in the file. */
+    onchanges: (text: string) => ReplyChange[];
+    /** The agent that made the reply can be asked to change it. */
+    canAsk?: boolean;
+    /** Ask for a change; true when it was made. */
+    onask: (request: string) => Promise<boolean>;
     /** Why the agent's run failed. */
     runError?: string;
     /** Its name, for the notes' heading. */
@@ -65,17 +85,45 @@
     copied = '';
   });
 
+  let check = $state.raw<ReplyCheck | null>(null);
+  let changes = $state.raw<ReplyChange[]>([]);
+  // Once the text is still for a moment, as it's typed or pasted.
+  $effect(() => {
+    const text = value;
+    check = null;
+    changes = [];
+    if (run || !text.trim()) return;
+    let stale = false;
+    const timer = setTimeout(async () => {
+      changes = onchanges(text);
+      const found = await oncheck(text);
+      if (!stale) check = found;
+    }, 400);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  });
+
+  let request = $state('');
+  async function ask() {
+    if (request.trim() && (await onask(request))) request = '';
+  }
+
+  const submits = (e: KeyboardEvent) =>
+    e.key === 'Enter' && (e.ctrlKey || e.metaKey);
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && value.trim() && !phase)
-      onsubmit();
+    if (submits(e) && value.trim() && !run) onsubmit();
   }
 </script>
 
 <div class="reply-review">
-  {#if phase}<AgentRunBanner {phase} />{/if}
+  {#if run}<AgentRunBanner {run} {onstop} />{/if}
   {#if runError}<StatusText as="p" variant="error">{runError}</StatusText>{/if}
   {#if incomplete}<StatusText as="p" variant="warning">{incomplete}</StatusText
     >{/if}
+  {#if check}<ReplyCheckList {check} />{/if}
+  <ReplyChanges {changes} />
   {#if rest}
     <section class="reply-review-notes" aria-labelledby="reply-notes-heading">
       <h4 id="reply-notes-heading" class="reply-review-heading">
@@ -86,13 +134,29 @@
     </section>
   {/if}
 
+  {#if canAsk && value.trim()}
+    <div class="reply-review-ask">
+      <TextareaInput
+        compact
+        rows={2}
+        placeholder="Ask for a change, such as: make the save DC 15"
+        aria-label="A change for {agent} to make"
+        onkeydown={(e: KeyboardEvent) => submits(e) && void ask()}
+        bind:value={request}
+      />
+      <Button data-action="ask-change" disabled={!request.trim()} onclick={ask}
+        >Ask {agent}</Button
+      >
+    </div>
+  {/if}
+
   {#if fromAgent}
     <div class="reply-review-head">
       <h4 class="reply-review-heading">{heading}</h4>
       <Button
         size="small"
         data-action="copy-reply"
-        disabled={!!phase || !value.trim()}
+        disabled={!!run || !value.trim()}
         onclick={copy}
       >
         <i class="fa-sharp-duotone fa-regular fa-copy" aria-hidden="true"></i>
@@ -107,7 +171,7 @@
     class={['reply-review-box', fromAgent && 'reply-review-box-fit']}
     mono
     autofocus={!fromAgent}
-    disabled={!!phase}
+    disabled={!!run}
     placeholder={field.placeholder}
     aria-label={fromAgent ? heading : field.label}
     {onkeydown}
@@ -178,6 +242,13 @@
     background: var(--bg-elevated);
     border-inline-start: 0.1875rem solid var(--border-strong);
     border-radius: var(--radius-sm);
+  }
+
+  /* ── Reply Review - Ask For A Change ──────────────────────────────────── */
+  .reply-review-ask {
+    display: flex;
+    align-items: end;
+    gap: var(--space-2);
   }
 
   /* ── Reply Review - Box ───────────────────────────────────────────────── */

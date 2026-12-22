@@ -4,6 +4,7 @@ import {
   buildConvertPrompt,
   guidesForTypes,
   readTypesReply,
+  typesPrompt,
   type ConvertPromptInput,
 } from '../audit/convert-prompt.ts';
 
@@ -29,6 +30,17 @@ const base: ConvertPromptInput = {
 
 describe('buildConvertPrompt', () => {
   const text = buildConvertPrompt(base);
+
+  it('sends the agent to the pictures, with the text or in place of it', () => {
+    expect(text).not.toContain('attached picture');
+    const both = buildConvertPrompt({ ...base, images: 2 });
+    expect(both).toContain('Ember Lash');
+    expect(both).toContain('More of the source is in the 2 attached pictures');
+    const alone = buildConvertPrompt({ ...base, source: '', images: 1 });
+    expect(alone).toContain('The source is the attached picture');
+    expect(alone).not.toContain('```text');
+    expect(typesPrompt('', 1)).toContain('The source is the attached picture');
+  });
 
   it('points at every folder the model needs', () => {
     expect(text).toContain(

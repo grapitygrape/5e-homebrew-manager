@@ -48,12 +48,14 @@ export type {
 } from './guide-map.ts';
 export {
   buildFixPrompt,
+  scopeFixIssues,
   describeFixPrompt,
   META_DOC,
 } from './fix-prompt.ts';
 export type {
   FixPrompt,
   FixPromptInput,
+  FixScope,
   FixPromptEntityIssues,
 } from './fix-prompt.ts';
 export {
@@ -96,6 +98,7 @@ export {
   describeMerge,
   splitReply,
   isJsonPaste,
+  mergeKey,
   repairJsonPaste,
   stillUndeclared,
   undeclaredSourceWarning,

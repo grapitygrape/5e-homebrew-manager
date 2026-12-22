@@ -34,6 +34,33 @@ export interface FixPromptEntityIssues {
   linkWarnings: LinkIssue[];
 }
 
+/** One entity to fix, or one of its issues, in the check's own words. */
+export interface FixScope {
+  type: string;
+  entityIdx: number;
+  name: string;
+  issue?: string;
+}
+
+/** Only the scope's entity, and with an `issue` only that one. */
+export function scopeFixIssues<T extends FixPromptEntityIssues>(
+  issues: T[],
+  scope: FixScope,
+): T[] {
+  const { issue } = scope;
+  const only = <I>(list: I[], text: (i: I) => string): I[] =>
+    issue === undefined ? list : list.filter((i) => text(i) === issue);
+  return issues
+    .filter((e) => e.type === scope.type && e.entityIdx === scope.entityIdx)
+    .map((e) => ({
+      ...e,
+      schemaErrors: only(e.schemaErrors, (m) => m.message),
+      schemaWarnings: only(e.schemaWarnings, (m) => m.message),
+      linkErrors: only(e.linkErrors, (l) => l.plain),
+      linkWarnings: only(e.linkWarnings, (l) => l.plain),
+    }));
+}
+
 export interface FixPromptInput {
   file: string;
   /** Where the file lives on disk, when known. */

@@ -16,3 +16,11 @@ pub(crate) fn cmd(program: impl AsRef<OsStr>) -> Command {
   c.creation_flags(CREATE_NO_WINDOW);
   c
 }
+
+/// End a program we started and, on Windows, whatever it started (npx runs an agent through cmd).
+pub(crate) fn kill_tree(pid: u32) {
+  #[cfg(target_os = "windows")]
+  let _ = cmd(crate::app_update::system_tool("taskkill.exe")).args(["/PID", &pid.to_string(), "/T", "/F"]).output();
+  #[cfg(not(target_os = "windows"))]
+  let _ = cmd("kill").arg(pid.to_string()).output();
+}

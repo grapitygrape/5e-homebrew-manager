@@ -53,8 +53,10 @@ export interface ConvertPromptPaths {
 }
 
 export interface ConvertPromptInput {
-  /** The text to convert, as pasted. */
+  /** The text to convert, as pasted; may be empty when there are `images`. */
   source: string;
+  /** How many pictures of the content go beside the prompt. */
+  images?: number;
   file: string;
   /** Where the file lives on disk, when known. */
   filePath?: string;
@@ -206,6 +208,26 @@ function guideBaseUrlOf(source: GuideSource | undefined): string | undefined {
   return undefined;
 }
 
+/** The source block of a prompt: the text, the pictures sent with it, or both. */
+function sourceBlock(source: string, images = 0): string[] {
+  const text = source.trim();
+  const fence = fenceFor(text);
+  const pictures = images === 1 ? 'the attached picture' : `the ${images} attached pictures`;
+  const read =
+    "Read every word, number and table cell in it. Where something can't be read, say so instead of guessing.";
+  return [
+    ...(text || !images ? [fence + 'text', text, fence] : []),
+    ...(images
+      ? [
+          ...(text ? [''] : []),
+          text
+            ? `More of the source is in ${pictures}. ${read} Where a picture repeats the text above, go by the text.`
+            : `The source is ${pictures}. ${read}`,
+        ]
+      : []),
+  ];
+}
+
 export function buildConvertPrompt(input: ConvertPromptInput): string {
   const { doc, paths, file } = input;
   const sources = sourceList(doc);
@@ -220,15 +242,12 @@ export function buildConvertPrompt(input: ConvertPromptInput): string {
 
   // Source first: instructions placed after a long document are followed
   // better than ones it buries.
-  const fence = fenceFor(input.source);
   out.push(
     `Convert the source text below into homebrew JSON for my file \`${file}\`. I'll paste your reply into my homebrew manager, which merges the JSON into the file, so follow the reply format exactly. The instructions come after the source text.`,
     '',
     '## Source text',
     '',
-    fence + 'text',
-    input.source.trim(),
-    fence,
+    ...sourceBlock(input.source, input.images),
     '',
     '## Instructions',
     '',
@@ -462,8 +481,7 @@ export function guidesForTypes(types: Iterable<string>): string[] {
  * A short request, before the conversion, for the types the text holds, so
  * the conversion can carry just their guides.
  */
-export function typesPrompt(source: string): string {
-  const fence = fenceFor(source);
+export function typesPrompt(source: string, images = 0): string {
   return [
     'Which homebrew types does the source text below hold? Pick only from this list:',
     '',
@@ -473,9 +491,7 @@ export function typesPrompt(source: string): string {
     '',
     'Reply with one fenced json block holding an array of the types, such as `["subclass", "subclassFeature"]`, and nothing else.',
     '',
-    fence + 'text',
-    source.trim(),
-    fence,
+    ...sourceBlock(source, images),
     '',
   ].join('\n');
 }

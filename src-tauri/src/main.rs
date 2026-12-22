@@ -81,6 +81,9 @@ fn main() {
           || event == hm_core::site_browser::SHOPS_EVENT
           || event == hm_core::intake_agent::REQUEST_EVENT
           || event == hm_core::acp_agent::PERMISSION_EVENT
+          || event == hm_core::acp_agent::PERMISSION_GONE_EVENT
+          || event == hm_core::agent_runs::PROGRESS_EVENT
+          || event == hm_core::agent_tools::TOOL_EVENT
         {
           let _ = handle.emit_to("main", event, payload);
         } else {

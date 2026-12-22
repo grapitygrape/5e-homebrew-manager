@@ -4,7 +4,8 @@
   guides, to copy or to run with the creator's agent (desktop). Review
   changes: Run moves here at once, with a banner while the agent works; its
   notes show apart from the JSON, which goes in the box. Update your file
-  merges the JSON into the editor, unsaved. The step, reply and run live on
+  merges the JSON into the editor, unsaved. Opened from one object or issue
+  (`fixScope`), the prompt holds only that. The step, reply and run live on
   the controller, so a closed dialog reopens where it was left.
 -->
 <script lang="ts">
@@ -14,6 +15,7 @@
   import { errorText } from '#lib/util.ts';
   import Button from '#lib/ui/Button.svelte';
   import Modal from '#lib/ui/Modal.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
   import Steps from '#lib/ui/Steps.svelte';
   import PromptReview from './PromptReview.svelte';
   import ReplyReview from './ReplyReview.svelte';
@@ -37,6 +39,7 @@
   $effect(() => {
     if (ctl.fixStep !== 0) return;
     void ctl.docText;
+    void ctl.fixScope;
     let stale = false;
     loading = true;
     promptError = '';
@@ -71,10 +74,7 @@
 
   async function update() {
     if (!(await pending.run(() => ctl.mergeReply(ctl.fixReply)))) return;
-    ctl.fixReply = '';
-    ctl.fixNotes = '';
-    ctl.fixFromAgent = false;
-    ctl.fixStep = 0;
+    ctl.resetFix();
     close();
   }
 
@@ -83,10 +83,16 @@
   );
 </script>
 
-<Modal title="Fix issues" onclose={close}>
+<Modal
+  title={ctl.fixScope ? `Fix ${ctl.fixScope.name}` : 'Fix issues'}
+  onclose={close}
+>
   <div class="fix-head">
     <Steps steps={STEPS} current={ctl.fixStep} onselect={go} />
   </div>
+  {#if ctl.fixScope?.issue}<StatusText as="p" data-slot="fix-scope"
+      >Only this: {ctl.fixScope.issue}</StatusText
+    >{/if}
 
   {#if ctl.fixStep === 0}
     <PromptReview
@@ -104,7 +110,12 @@
       heading="Fixed content"
       fromAgent={ctl.fixFromAgent}
       notes={ctl.fixNotes}
-      phase={running ? (ctl.agentRun?.phase ?? null) : null}
+      run={running ? ctl.agentRun : null}
+      onstop={ctl.stopAgent}
+      oncheck={(text) => ctl.checkReply(text, 'fix')}
+      onchanges={ctl.replyChanges}
+      canAsk={desktop && ctl.canAskAgain('fix')}
+      onask={(request) => ctl.askForChange('fix', request)}
       runError={ctl.agentError?.dialog === 'fix' ? ctl.agentError.text : ''}
       agent={ctl.agent.label}
       error={pending.error}

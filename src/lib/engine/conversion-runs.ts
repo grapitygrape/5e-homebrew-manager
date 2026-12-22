@@ -18,6 +18,8 @@ export interface ConversionRun {
   source: ConversionRunSource;
   /** Step 1: the text pasted to convert or merge. */
   pasted: string;
+  /** Step 1: how many pictures went with it. The pictures themselves aren't kept. */
+  images: number;
   /** Step 2: the types picked, or null when the agent was left to find them. */
   types: string[] | null;
   /** The types the agent found, when it was left to. */
@@ -56,6 +58,8 @@ export function replyItemCount(json: string): number {
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const count = (v: unknown): number =>
+  typeof v === 'number' && v >= 0 ? v : 0;
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string') : [];
 
@@ -68,6 +72,7 @@ export function readConversionRun(value: unknown): ConversionRun | null {
     at: str(value.at),
     source,
     pasted: str(value.pasted),
+    images: count(value.images),
     types: Array.isArray(value.types) ? strings(value.types) : null,
     foundTypes: strings(value.foundTypes),
     prompt: str(value.prompt),
@@ -76,8 +81,7 @@ export function readConversionRun(value: unknown): ConversionRun | null {
     json: str(value.json),
     notes: str(value.notes),
     error: str(value.error),
-    items:
-      typeof value.items === 'number' && value.items >= 0 ? value.items : 0,
+    items: count(value.items),
     merged: value.merged === true,
   };
 }

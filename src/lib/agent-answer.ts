@@ -51,7 +51,30 @@ export interface AgentSettingOption {
   choices: { value: string; name: string }[];
 }
 
-/** What the agent wrote back, and ACP's stop reason (`end_turn` when it finished). */
+/** A picture sent with a prompt. */
+export interface AgentImage {
+  mimeType: string;
+  /** Base64. */
+  data: string;
+}
+
+/** One request for the saved agent (crates/hm-core/src/acp_agent.rs, `Ask`). */
+export interface AgentAsk {
+  prompt: string;
+  /** The same request for a session that still holds this run's earlier turns; `prompt` stands alone. */
+  followUp?: string;
+  /** The creator is watching: permission requests come to the window instead of being refused. */
+  confirm?: boolean;
+  /** An id for the run, to stop it, watch it or go on with it. */
+  run?: string;
+  images?: AgentImage[];
+  /** Hold the session for a follow-up. */
+  keep?: boolean;
+  /** Offer the app's read-only tools (agent-tools.ts). */
+  tools?: boolean;
+}
+
+/** What the agent wrote back, and ACP's stop reason (`end_turn` when it finished, `cancelled` when it was stopped). */
 export interface AgentAnswer {
   text: string;
   stopReason: string;
@@ -133,7 +156,17 @@ const REVIEWED_PREFACE = [
   "Reply in the format the request names. Don't ask the creator questions.",
 ].join('\n');
 
-export const reviewedPrompt = (prompt: string): string => `${REVIEWED_PREFACE}\n\n${prompt}`;
+/** For an agent offered the app's tools: they need no permission, so they replace what the request says to skip. */
+const TOOLS_PREFACE = [
+  "The `homebrew-manager` tools are the manager's own. They only read, and need no permission:",
+  '- `find_content` and `read_entry`: use them for a link target or an existing entry to build on, instead of leaving it unsure. This replaces anything below about not looking content up.',
+  "- `read_guide`: a guide or reference doc this message doesn't hold.",
+  '- `check_entries`: run your finished JSON through it once and fix the errors it finds before you reply. This replaces anything below about not running checks.',
+  "If you don't have them, go by the message alone.",
+].join('\n');
+
+export const reviewedPrompt = (prompt: string, tools = false): string =>
+  [REVIEWED_PREFACE, ...(tools ? [TOOLS_PREFACE] : []), prompt].join('\n\n');
 
 export interface AgentRunSteps {
   /** The requests waiting now; read again whenever one finishes, so the next stage's requests follow. */
@@ -183,6 +216,8 @@ export async function answerWaiting(steps: AgentRunSteps): Promise<AgentRunOutco
       out.stoppedBy ??= errorText(e);
       return;
     }
+    // Stopped by the creator: it still waits.
+    if (answer.stopReason === 'cancelled' && steps.stopped()) return;
     if (answer.stopReason !== 'end_turn') {
       out.notKept[call] = `The agent stopped before it finished (${answer.stopReason}).`;
       return;

@@ -30,12 +30,15 @@ import {
   guidesForTypes,
   META_DOC,
   resolveGuideSources,
+  scopeFixIssues,
   type ConvertPromptPaths,
   type FixPrompt,
   type FixPromptInput,
+  type FixScope,
   type ManifestFetchResult,
   type ResolvedGuideSources,
 } from '#lib/engine/audit/index.ts';
+import type { EntityIssues } from '#lib/services/validate-service.ts';
 import { deployRun } from '#lib/state/deploy-run.svelte.ts';
 import { copyText } from '#lib/clipboard.ts';
 
@@ -47,6 +50,42 @@ export interface FixPromptSource {
   raw?: string;
   /** True when `file` is in the homebrew folder, so its path is known. */
   inHomebrew?: boolean;
+  /** The full schema's errors, in place of the quick property checks, when the caller has them. */
+  schema?: {
+    entities: { type: string; entityIdx: number; name: string; message: string }[];
+    /** Outside any entity. */
+    file: string[];
+  };
+  /** Only this entity, or this one issue of it; file-level problems are left out. */
+  only?: FixScope;
+}
+
+/** The full schema's errors laid over the quick checks'; the link issues stay. */
+function withSchema(
+  issues: EntityIssues[],
+  schema: NonNullable<FixPromptSource['schema']>,
+): EntityIssues[] {
+  const out = new Map(
+    issues.map((e) => [
+      `${e.type}:${e.entityIdx}`,
+      { ...e, schemaErrors: [], schemaWarnings: [] } as EntityIssues,
+    ]),
+  );
+  for (const { type, entityIdx, name, message } of schema.entities) {
+    const key = `${type}:${entityIdx}`;
+    if (!out.has(key))
+      out.set(key, {
+        type,
+        entityIdx,
+        name,
+        schemaErrors: [],
+        schemaWarnings: [],
+        linkErrors: [],
+        linkWarnings: [],
+      });
+    out.get(key)!.schemaErrors.push({ message, html: message });
+  }
+  return [...out.values()];
 }
 
 export interface ConvertPromptSource {
@@ -56,6 +95,8 @@ export interface ConvertPromptSource {
   /** True when `file` is in the homebrew folder, so its path is known. */
   inHomebrew: boolean;
   doc: Record<string, unknown> | null;
+  /** Pictures of the content, sent beside the prompt. */
+  images?: number;
 }
 
 export interface ConvertPromptResult {
@@ -225,14 +266,22 @@ export async function makeFixPrompt(
     utilsVersion(),
     folderPaths(),
   ]);
+  const issues = src.schema
+    ? withSchema(validation.issues, src.schema)
+    : validation.issues;
   const input: FixPromptInput = {
     file: src.file,
     filePath:
       fromDisk || src.inHomebrew ? homebrewPath(paths, src.file) : undefined,
     doc,
-    issues: validation.issues,
-    // File-level parse warnings (`_meta`) ride along with the lint issues.
-    lint: [
+    issues: src.only ? scopeFixIssues(issues, src.only) : issues,
+    // File-level schema errors and parse warnings (`_meta`) ride along with the lint issues.
+    lint: src.only ? [] : [
+      ...(src.schema?.file ?? []).map((message) => ({
+        severity: 'error' as const,
+        rule: 'schema',
+        message,
+      })),
       ...(validation.fileWarnings ?? []).map((w) => ({
         severity: 'warning' as const,
         rule: w.rule,
@@ -240,7 +289,7 @@ export async function makeFixPrompt(
       })),
       ...(check?.lint.issues ?? []),
     ],
-    collisions: check?.collisions,
+    collisions: src.only ? [] : check?.collisions,
     guidesPath: paths.guides,
     schemaVersion,
   };
@@ -277,6 +326,7 @@ export async function makeConvertPrompt(
     file: src.file,
     filePath: src.inHomebrew ? homebrewPath(paths, src.file) : undefined,
     doc: src.doc,
+    images: src.images,
     paths,
     schemaVersion,
     guideText,

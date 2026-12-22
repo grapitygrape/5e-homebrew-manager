@@ -11,6 +11,7 @@ export * from './list-sync';
 export * from './guides';
 export * from './schema';
 export * from './checks';
+export { findContent, readContent } from '../services/content-lookup-service.ts';
 export * from './homebrew';
 export * from './blocklist';
 export * from './replacement';

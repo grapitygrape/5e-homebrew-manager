@@ -3,6 +3,8 @@
 //! daemon (`crates/hm-backend`) share the exact same implementation.
 
 pub mod acp_agent;
+pub mod agent_runs;
+pub mod agent_tools;
 pub mod app_update;
 pub mod config;
 pub mod data_folder;

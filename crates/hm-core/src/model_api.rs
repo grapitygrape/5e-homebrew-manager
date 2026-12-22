@@ -9,13 +9,15 @@
 //! the creator writes, never the app), and reaches curl on its stdin, so it is
 //! never on disk or on a command line.
 
-use crate::acp_agent::AgentAnswer;
+use crate::acp_agent::{AgentAnswer, Ask, Image};
+use crate::agent_runs::{Held, Progress, Run};
 use crate::app_update::{split_status, system_tool};
 use crate::config::{load_dotenv_vars, resolve_paths};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::Arc;
 
 /// A whole class in one request can take a model a while.
 const MAX_SECONDS: &str = "1800";
@@ -36,6 +38,24 @@ impl ApiSetting {
     }
     Ok(Self { base_url, model })
   }
+}
+
+/// What was said so far, for a follow-up: an API remembers nothing between requests.
+#[derive(Default)]
+pub struct Chat {
+  api: Option<ApiSetting>,
+  messages: Vec<Value>,
+}
+
+fn user_message(text: &str, images: &[Image]) -> Value {
+  if images.is_empty() {
+    return json!({"role": "user", "content": text});
+  }
+  let mut parts = vec![json!({"type": "text", "text": text})];
+  parts.extend(images.iter().map(|i| {
+    json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", i.mime_type, i.data)}})
+  }));
+  json!({"role": "user", "content": parts})
 }
 
 fn host(base_url: &str) -> String {
@@ -122,7 +142,8 @@ fn read_reply(body: &[u8]) -> Result<AgentAnswer, String> {
 }
 
 /// Ask the endpoint once, with this key; `work` holds the request's body while it's sent.
-pub(crate) fn ask(api: &ApiSetting, key: Option<&str>, work: &Path, prompt: &str) -> Result<AgentAnswer, String> {
+/// Stopping the `run` ends the request.
+pub(crate) fn ask(api: &ApiSetting, key: Option<&str>, work: &Path, messages: &[Value], run: Option<&Run>) -> Result<AgentAnswer, String> {
   let url = format!("{}/chat/completions", api.base_url.trim_end_matches('/'));
   if key.is_none() && !is_local(&api.base_url) {
     return Err(format!(
@@ -130,7 +151,7 @@ pub(crate) fn ask(api: &ApiSetting, key: Option<&str>, work: &Path, prompt: &str
     ));
   }
   let body = work.join(format!("api-{}.json", uuid::Uuid::new_v4()));
-  let payload = json!({"model": api.model, "messages": [{"role": "user", "content": prompt}]});
+  let payload = json!({"model": api.model, "messages": messages});
   std::fs::write(&body, payload.to_string()).map_err(|e| format!("Couldn't write {}: {e}", body.display()))?;
   let out = (|| {
     let mut child = crate::process::cmd(system_tool("curl.exe"))
@@ -141,9 +162,19 @@ pub(crate) fn ask(api: &ApiSetting, key: Option<&str>, work: &Path, prompt: &str
       .spawn()
       .map_err(|e| format!("Couldn't run curl: {e}"))?;
     let config = curl_config(&url, &api.base_url, key, &body);
+    if let Some(run) = run {
+      run.set_pid(child.id());
+      // Stopped before there was a program to end.
+      if run.stopped() {
+        let _ = child.kill();
+      }
+    }
     child.stdin.take().ok_or("no stdin")?.write_all(config.as_bytes()).map_err(|e| e.to_string())?;
     child.wait_with_output().map_err(|e| e.to_string())
   })();
+  if let Some(run) = run {
+    run.set_pid(0);
+  }
   let _ = std::fs::remove_file(&body);
   let out = out?;
   if !out.status.success() {
@@ -158,13 +189,29 @@ pub(crate) fn ask(api: &ApiSetting, key: Option<&str>, work: &Path, prompt: &str
   }
 }
 
-/// Answer `prompt` with the saved endpoint; the key from the environment, else the data folder's `.env`.
-pub async fn answer(api: ApiSetting, work: std::path::PathBuf, prompt: String) -> Result<AgentAnswer, String> {
+/// Answer one request with the saved endpoint; the key from the environment, else the data folder's `.env`.
+pub async fn answer(api: ApiSetting, work: std::path::PathBuf, req: Ask, run: Option<Arc<Run>>) -> Result<AgentAnswer, String> {
   let dotenv = load_dotenv_vars(&resolve_paths().data_dir);
   let key = api_key(&api.base_url, |name| std::env::var(name).ok().or_else(|| dotenv.get(name).cloned()));
-  tokio::task::spawn_blocking(move || ask(&api, key.as_deref(), &work, &prompt))
-    .await
-    .map_err(|e| e.to_string())?
+  let mut messages = match run.as_ref().and_then(|r| r.take()) {
+    Some(Held::Api(chat)) if chat.api.as_ref() == Some(&api) => chat.messages,
+    _ => Vec::new(),
+  };
+  messages.push(match &req.follow_up {
+    Some(text) if !messages.is_empty() => user_message(text, &[]),
+    _ => user_message(&req.prompt, &req.images),
+  });
+  Progress::new(run.as_ref()).starting();
+  tokio::task::spawn_blocking(move || {
+    let got = ask(&api, key.as_deref(), &work, &messages, run.as_deref())?;
+    if let (Some(run), true, "end_turn") = (&run, req.keep, got.stop_reason.as_str()) {
+      messages.push(json!({"role": "assistant", "content": got.text}));
+      run.hold(Held::Api(Chat { api: Some(api), messages }));
+    }
+    Ok(got)
+  })
+  .await
+  .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -204,6 +251,14 @@ mod tests {
     assert!(read_reply(b"<html>").is_err());
   }
 
+  #[test]
+  fn a_picture_goes_beside_the_text() {
+    let picture = Image { mime_type: "image/png".into(), data: "AAAA".into() };
+    let sent = user_message("Read this.", &[picture]);
+    assert_eq!(sent["content"][0]["text"], "Read this.");
+    assert_eq!(sent["content"][1]["image_url"]["url"], "data:image/png;base64,AAAA");
+  }
+
   /// A real round trip through the system's curl, against a stand-in server on this machine.
   #[tokio::test(flavor = "multi_thread")]
   async fn posts_the_prompt_with_the_key_through_curl() {
@@ -229,8 +284,8 @@ mod tests {
     std::fs::create_dir_all(&work).unwrap();
     let api = ApiSetting { base_url: base, model: "local-model".into() };
     let prompt = "Convert \"this\" \\ that.\nLine two.".to_string();
-    let (a, w, p) = (api.clone(), work.clone(), prompt.clone());
-    let got = tokio::task::spawn_blocking(move || ask(&a, Some("sk-\"test\""), &w, &p)).await.unwrap().unwrap();
+    let (a, w, m) = (api.clone(), work.clone(), [user_message(&prompt, &[])]);
+    let got = tokio::task::spawn_blocking(move || ask(&a, Some("sk-\"test\""), &w, &m, None)).await.unwrap().unwrap();
     assert_eq!(got, AgentAnswer { text: "```json\n{\"ok\": true}\n```".into(), stop_reason: "end_turn".into(), used: None });
 
     let (auth, body) = seen.lock().unwrap().clone().unwrap();

@@ -55,11 +55,15 @@ fn parse_args<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, RpcError
 // --- camelCase argument structs ------------------------------------------------
 
 #[derive(Deserialize)]
-struct AgentAnswerArgs {
-  prompt: String,
-  /// The creator is watching: permission requests go to the window.
-  #[serde(default)]
-  confirm: bool,
+struct AgentRunArgs {
+  run: String,
+}
+
+#[derive(Deserialize)]
+struct AgentToolReplyArgs {
+  id: String,
+  ok: bool,
+  text: String,
 }
 
 #[derive(Deserialize)]
@@ -318,36 +322,38 @@ pub async fn dispatch(cmd: &str, args: Value, runtime: RpcRuntime) -> Result<Val
     }
     "get_bundled_bridge_dir" => ok_val(crate::setup::get_bundled_bridge_dir()),
 
-    // Starts a program: only the desktop app, never a request from the web build.
-    "agent_answer" => match runtime {
-      RpcRuntime::Desktop => {
-        let args: AgentAnswerArgs = parse_args(args)?;
-        res_val(crate::acp_agent::answer(args.prompt, args.confirm).await)
-      }
-      RpcRuntime::Headless => Err(RpcError {
+    // The creator's agent is a program: only the desktop app starts or steers one, never a request from the web build.
+    "agent_answer" | "agent_stop" | "agent_end" | "agent_permission_reply" | "agent_tool_reply" | "agent_options"
+      if matches!(runtime, RpcRuntime::Headless) =>
+    {
+      Err(RpcError {
         kind: RpcErrorKind::BadRequest,
         message: "Answering with your agent works in the desktop app only.".into(),
-      }),
-    },
+      })
+    }
+    "agent_answer" => res_val(crate::acp_agent::answer(parse_args(args)?).await),
+    "agent_stop" => {
+      let args: AgentRunArgs = parse_args(args)?;
+      ok_val(serde_json::json!({ "ok": crate::agent_runs::stop(&args.run) }))
+    }
+    "agent_end" => {
+      let args: AgentRunArgs = parse_args(args)?;
+      // Closing a session waits for its program.
+      let _ = tokio::task::spawn_blocking(move || crate::agent_runs::end(&args.run)).await;
+      ok_val(serde_json::json!({ "ok": true }))
+    }
     // The creator's pick for a permission the agent asked for.
-    "agent_permission_reply" => match runtime {
-      RpcRuntime::Desktop => {
-        let args: AgentPermissionReplyArgs = parse_args(args)?;
-        res_val(crate::acp_agent::permission_reply(args.id, args.option_id))
-      }
-      RpcRuntime::Headless => Err(RpcError {
-        kind: RpcErrorKind::BadRequest,
-        message: "Answering with your agent works in the desktop app only.".into(),
-      }),
-    },
+    "agent_permission_reply" => {
+      let args: AgentPermissionReplyArgs = parse_args(args)?;
+      res_val(crate::acp_agent::permission_reply(args.id, args.option_id))
+    }
+    // What one of the app's own tools found for the agent.
+    "agent_tool_reply" => {
+      let args: AgentToolReplyArgs = parse_args(args)?;
+      ok_val(crate::agent_tools::reply(&args.id, args.ok, args.text))
+    }
     // Starts the agent too, to read its settings.
-    "agent_options" => match runtime {
-      RpcRuntime::Desktop => res_val(crate::acp_agent::options().await),
-      RpcRuntime::Headless => Err(RpcError {
-        kind: RpcErrorKind::BadRequest,
-        message: "Answering with your agent works in the desktop app only.".into(),
-      }),
-    },
+    "agent_options" => res_val(crate::acp_agent::options().await),
 
     "check_app_update" => match runtime {
       RpcRuntime::Desktop => {

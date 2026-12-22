@@ -41,7 +41,7 @@ export const ID_PROPS: ReadonlySet<string> = new Set([
 ]);
 
 /** Which existing entry a reply entry replaces; null when it can't say. */
-function mergeKey(prop: string, e: Obj): string | null {
+export function mergeKey(prop: string, e: Obj): string | null {
   if (ID_PROPS.has(prop)) return nonBlank(e.id)?.toLowerCase() ?? null;
   const source =
     nonBlank(e.source) ?? nonBlank((e.inherits as Obj | undefined)?.source);

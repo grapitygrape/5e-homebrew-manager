@@ -5,7 +5,8 @@
     icon whose tooltip says what they build from.
   - Preview (brew files): the object under the editor cursor, rendered
     (ObjectPreviewPane).
-  - Validate: Fix issues (FixIssuesDialog), then ChecksPanel (homebrew repo checks, Submission)
+  - Validate: Fix issues (FixIssuesDialog; a wand on an object or an issue
+    opens it for that alone), then ChecksPanel (homebrew repo checks, Submission)
     around the schema and link issues of every flagged object (click to jump
     to the spot in the editor).
   - Foundry images (pencil; dev runs with a configured Foundry install only):
@@ -151,6 +152,16 @@
     return out;
   });
 
+  /** Open Fix issues for one object, or one issue of it. */
+  function fix(node: ParsedNode, issue?: string): void {
+    ctl.openFix({
+      type: node.type,
+      entityIdx: node.entityIdx,
+      name: entityLabel(node),
+      ...(issue === undefined ? {} : { issue }),
+    });
+  }
+
   function toggleIssues(node: ParsedNode): void {
     expanded = toggleSet(expanded, keyOf(node));
   }
@@ -247,7 +258,7 @@
         <Button
           class="outline-tool-button"
           data-action="fix-issues"
-          onclick={() => (ctl.dialog = 'fix')}
+          onclick={() => ctl.openFix()}
           disabled={!ctl.docRecord}
           title="A prompt listing every problem, the entities' JSON and their guides: run it with your agent, or copy it to a model, then review the fixes"
         >
@@ -373,6 +384,22 @@
                 >{entry.warnings.length + entry.linkWarnings.length}</Badge
               >{/if}
           </span>
+          <button
+            class="e-fix"
+            data-action="fix-object"
+            title="Fix only {entityLabel(entry.node)}"
+            aria-label="Fix only {entityLabel(entry.node)}"
+            onclick={(e) => {
+              e.stopPropagation();
+              fix(entry.node);
+            }}
+            onkeydown={(e) => e.stopPropagation()}
+          >
+            <i
+              class="fa-sharp-duotone fa-regular fa-wand-magic-sparkles"
+              aria-hidden="true"
+            ></i>
+          </button>
         </div>
         {@render nodeIssues(
           entry.node,
@@ -434,6 +461,7 @@
       html={msg}
       {inset}
       onactivate={() => ctl.gotoIssue(node, i, msg)}
+      onfix={() => fix(node, ctl.issueText(node, i, msg))}
     />
   {/each}
   {#if !inset}{@render linkIssueItems(node, linkErrors, 'err', inset)}{/if}
@@ -443,6 +471,7 @@
       html={msg}
       {inset}
       onactivate={() => ctl.navigateTo(node, extractPropName(msg))}
+      onfix={() => fix(node, msg.replace(/<[^>]+>/g, ''))}
     />
   {/each}
   {#if inset}{@render linkIssueItems(node, linkErrors, 'err', inset)}{/if}
@@ -463,6 +492,7 @@
       title={li.plain}
       {inset}
       onactivate={() => ctl.navigateTo(node, li.at)}
+      onfix={() => fix(node, li.plain)}
     />
   {/each}
 {/snippet}
@@ -781,6 +811,19 @@
   }
   .e-counts :global(.badge) {
     font-size: var(--hm-text-2xs);
+  }
+  .e-fix {
+    margin-inline-start: auto;
+    padding-block: 0.125rem;
+    padding-inline: 0.5rem;
+    font-size: var(--text-xs);
+    color: var(--text-faint);
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+  .e-fix:is(:hover, :focus-visible) {
+    color: var(--gold);
   }
 
   .object-issues {

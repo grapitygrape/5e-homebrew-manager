@@ -112,6 +112,8 @@ fn is_keyed_list_sync(req: &Request) -> bool {
   (req.uri().path().starts_with("/_hm-site-browser/list_sync_") && req.headers().contains_key(SYNC_KEY_HEADER))
     // The intake agent's key, checked by its handler, likewise.
     || (req.uri().path().starts_with("/_hm-intake/") && req.headers().contains_key(crate::intake_agent::KEY_HEADER))
+    // And an agent session's, for the app's tools.
+    || (req.uri().path() == crate::agent_tools::PATH && req.headers().contains_key(crate::agent_tools::KEY_HEADER))
 }
 
 /// `POST /_hm-intake/{op}`: an intake step for a coding agent, run by the app's window (`intake_agent.rs`).
@@ -134,6 +136,22 @@ async fn handle_intake_agent(AxumPath(op): AxumPath<String>, headers: HeaderMap,
   match crate::intake_agent::request(op, args).await {
     Ok(val) => (StatusCode::OK, Json(val)).into_response(),
     Err(err) => (StatusCode::BAD_REQUEST, err).into_response(),
+  }
+}
+
+/// `POST /_hm-agent-tools`: one MCP message from an agent the creator is watching (`agent_tools.rs`).
+async fn handle_agent_tools(headers: HeaderMap, body: Bytes) -> Response {
+  if is_cross_site(&headers) {
+    return (StatusCode::FORBIDDEN, "Not from a web page.").into_response();
+  }
+  let key = headers.get(crate::agent_tools::KEY_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
+  let Ok(msg) = serde_json::from_slice::<Value>(&body) else {
+    return (StatusCode::BAD_REQUEST, "Invalid JSON").into_response();
+  };
+  match crate::agent_tools::handle(key, msg).await {
+    Ok(Some(reply)) => (StatusCode::OK, Json(reply)).into_response(),
+    Ok(None) => StatusCode::ACCEPTED.into_response(),
+    Err(e) => (StatusCode::FORBIDDEN, e).into_response(),
   }
 }
 
@@ -394,6 +412,7 @@ fn preview_router(root_dir: &Path) -> Router {
     .route("/_hm-site-browser/site-browser.js", get(serve_site_browser_js))
     .route("/_hm-site-browser/{cmd}", post(handle_site_browser_cmd))
     .route("/_hm-intake/{op}", post(handle_intake_agent))
+    .route(crate::agent_tools::PATH, post(handle_agent_tools))
     .fallback_service(ServeDir::new(root_dir))
     .layer(middleware::from_fn_with_state(root_dir.to_path_buf(), inject_site_browser))
     .layer(middleware::from_fn_with_state(root_dir.to_path_buf(), price_items))

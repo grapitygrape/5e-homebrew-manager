@@ -2,10 +2,16 @@
   ui/WorkingBanner.svelte - a banner for a job under way that can't count its
   steps: a spinning icon, what it is doing, a line under it, and a bar
   sweeping along the bottom edge so a long wait still reads as alive. Built
-  on mimic-banner in the info tone.
+  on mimic-banner in the info tone. `children` go at the end (a Stop button).
 -->
 <script lang="ts">
-  let { title, detail }: { title: string; detail?: string } = $props();
+  import type { Snippet } from 'svelte';
+
+  let {
+    title,
+    detail,
+    children,
+  }: { title: string; detail?: string; children?: Snippet } = $props();
 </script>
 
 <div class="mimic-banner mimic-tone-info working-banner" role="status">
@@ -15,8 +21,10 @@
   ></i>
   <div class="working-banner-text">
     <strong>{title}</strong>
-    {#if detail}<span>{detail}</span>{/if}
+    <!-- Can change every second: not read out each time. -->
+    {#if detail}<span aria-live="off">{detail}</span>{/if}
   </div>
+  {#if children}<div class="working-banner-action">{@render children()}</div>{/if}
   <div class="working-banner-bar" aria-hidden="true"></div>
 </div>
 
@@ -44,6 +52,11 @@
       color: var(--text-muted);
       font-size: var(--text-sm);
     }
+  }
+
+  .working-banner-action {
+    flex: none;
+    margin-inline-start: auto;
   }
 
   /* ── Working Banner - Progress ────────────────────────────────────────── */

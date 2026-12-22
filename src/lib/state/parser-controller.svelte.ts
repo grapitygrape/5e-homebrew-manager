@@ -31,7 +31,6 @@ import {
   readTypesReply,
   typesPrompt,
   convertTypes,
-  splitReply,
   isJsonPaste,
   repairJsonPaste,
   BARE_SCHEMA,
@@ -48,6 +47,7 @@ import {
   type SchemaIssue,
   type SchemaValidator,
   type MergedEntity,
+  type FixScope,
 } from '#lib/engine/audit/index.ts';
 import { errorText, escapeHtml, formatFolderOutcome } from '#lib/util.ts';
 import { loadSchemaValidator } from '#lib/schema-validator-client.ts';
@@ -86,8 +86,22 @@ import {
 import { checkDisk, textChange, toLf } from './disk-sync.ts';
 import { iconChange, type IconTarget } from '#lib/engine/foundry/icon-edit.ts';
 import { mergeReply, recheckNote, type ParserNote } from './parser-llm.ts';
-import { AgentPick } from './agent-pick.svelte.ts';
-import { agentPrompt, reviewedPrompt } from '#lib/agent-answer.ts';
+import { AgentPick, AgentStopped } from './agent-pick.svelte.ts';
+import {
+  agentPrompt,
+  reviewedPrompt,
+  type AgentImage,
+} from '#lib/agent-answer.ts';
+import { AgentProgress } from '#lib/agent-progress.ts';
+import { watchAgentRun } from '#lib/agent-tools.ts';
+import { checkedAnswer } from '#lib/checked-answer.ts';
+import {
+  checkReply,
+  replyChanges,
+  schemaLine,
+  type ReplyChange,
+  type ReplyCheck,
+} from '#lib/reply-check.ts';
 import {
   makeConvertPrompt,
   makeFixPrompt,
@@ -100,6 +114,22 @@ export type { ParserNote };
 export interface AgentRun {
   dialog: 'fix' | 'wizard';
   phase: string;
+  /** The step it is on, from its own progress ("Thinking"); '' until it says. */
+  doing: string;
+  /** Stop was pressed. */
+  stopping: boolean;
+}
+
+/** What a dialog's agent has been asked, so it can be asked for more. */
+interface AgentSession {
+  /** The run's id: names the open session while there is one. */
+  run: string;
+  /** What it first answered, whole: with no open session, a follow-up carries it again. */
+  prompt: string;
+  /** Its JSON as it last stood. */
+  json: string;
+  images: AgentImage[];
+  stopped: boolean;
 }
 
 /** "Spell, Subclass": the types a conversion carries guides for. */
@@ -119,6 +149,8 @@ const sameTypes = (a: string[] | null, b: string[] | null): boolean =>
 /** A schema issue located in the editor text. */
 export interface LocatedIssue {
   html: string;
+  /** The same in plain text, for a schema issue. */
+  plain?: string;
   from: number;
   to: number;
 }
@@ -254,11 +286,15 @@ export class ParserController {
   dialog = $state<'wizard' | 'prose' | 'fix' | null>(null);
   wizardStep = $state(0);
   convertText = $state('');
+  /** Pictures of the content, sent to the agent beside the text (desktop). */
+  convertImages = $state.raw<AgentImage[]>([]);
   replyText = $state('');
   /** The types whose guides the convert prompt carries; null: the agent finds them first. */
   convertTypes = $state<string[] | null>(null);
   // Fix issues: the prompt, then the reply to review and merge in.
   fixStep = $state(0);
+  /** The one object or issue Fix issues was opened for; null for the whole file. */
+  fixScope = $state.raw<FixScope | null>(null);
   fixReply = $state('');
   /** What the agent wrote besides the JSON (Review, Couldn't fix…): shown, never merged. */
   fixNotes = $state('');
@@ -285,6 +321,13 @@ export class ParserController {
   viewedRun = $state.raw<ConversionRun | null>(null);
   /** The prose kept for this brew's conversions (homebrew repo `_drafts`). */
   drafts = $state.raw<Draft[]>([]);
+
+  #sessions: Partial<Record<AgentRun['dialog'], AgentSession>> = {};
+  /** The session answering now. */
+  #asking: AgentSession | null = null;
+  #progress = new AgentProgress();
+  /** The page was left while the agent worked: its session closes when it's done. */
+  #left = false;
 
   // --- derived --------------------------------------------------------------
   isEntry = $derived(
@@ -436,6 +479,8 @@ export class ParserController {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(poll);
+      this.#left = true;
+      if (!this.agentRun) this.#endSessions();
       this.#editor?.destroy();
       this.#editor = null;
     };
@@ -754,12 +799,14 @@ export class ParserController {
         const k = keyOf(node);
         (nextNode.get(k) ?? nextNode.set(k, []).get(k)!).push({
           html,
+          plain: schemaLine(where.path, issue.message),
           from,
           to,
         });
       } else {
         nextFile.push({
           html: issueHtml(pointerLabel(issue.pointer), issue.message),
+          plain: schemaLine(pointerLabel(issue.pointer), issue.message),
           from,
           to,
         });
@@ -913,6 +960,26 @@ export class ParserController {
 
   // --- the AI model round trip (parser-llm.ts) -----------------------------------
 
+  /** Open Fix issues for the whole file, or for one object or issue of it. A run under way keeps the dialog. */
+  openFix = (scope: FixScope | null = null): void => {
+    const same = JSON.stringify(scope) === JSON.stringify(this.fixScope);
+    if (!same && this.agentRun?.dialog !== 'fix') {
+      this.fixScope = scope;
+      this.fixStep = 0;
+      this.fixReply = '';
+      this.fixNotes = '';
+      this.fixFromAgent = false;
+      if (this.agentError?.dialog === 'fix') this.agentError = null;
+      this.#endSession('fix');
+    }
+    this.dialog = 'fix';
+  };
+
+  /** A schema message of an object's row in the check's own words, to fix it alone. */
+  issueText = (node: ParsedNode, i: number, html: string): string =>
+    this.#nodeIssues.get(keyOf(node))?.[i]?.plain ??
+    html.replace(/<[^>]+>/g, '');
+
   /** The Fix issues prompt for what's in the editor, its guides in it. Throws when there is nothing to fix. */
   fixPrompt = async (): Promise<string> => {
     if (!this.docRecord) throw new Error('The file has not parsed yet.');
@@ -922,11 +989,30 @@ export class ParserController {
         doc: this.docRecord,
         raw: this.docText,
         inHomebrew: !!this.fileParam,
+        // What Validate shows; without the full schema the prompt's own checks are the same ones.
+        schema: this.#validator
+          ? {
+              entities: (this.parsed?.nodes ?? []).flatMap((n) =>
+                (this.#nodeIssues.get(keyOf(n)) ?? []).map((i) => ({
+                  type: n.type,
+                  entityIdx: n.entityIdx,
+                  name: entityLabel(n),
+                  message: i.plain ?? '',
+                })),
+              ),
+              file: this.fileIssues.map((i) => i.plain ?? ''),
+            }
+          : undefined,
+        only: this.fixScope ?? undefined,
       },
       true,
     );
     if (!p.problems)
-      throw new Error('Nothing to fix: no errors, warnings or lint failures.');
+      throw new Error(
+        this.fixScope
+          ? 'Nothing to fix here any more.'
+          : 'Nothing to fix: no errors, warnings or lint failures.',
+      );
     return p.text;
   };
 
@@ -940,6 +1026,7 @@ export class ParserController {
     if (
       seen?.prompt &&
       seen.pasted === this.convertText &&
+      seen.images === this.convertImages.length &&
       sameTypes(seen.types, this.convertTypes)
     ) {
       this.#convertedProse = this.convertText;
@@ -951,6 +1038,7 @@ export class ParserController {
         file: this.fileName,
         inHomebrew: !!this.fileParam,
         doc: this.docRecord,
+        images: this.convertImages.length,
       },
       this.convertTypes ?? undefined,
     );
@@ -965,7 +1053,7 @@ export class ParserController {
    * reply to merge. No prose comes with it, so its merge keeps no draft.
    */
   wizardNext = (): void => {
-    if (!this.convertText.trim()) return;
+    if (!this.convertText.trim() && !this.convertImages.length) return;
     if (!isJsonPaste(this.convertText)) {
       // This text replaced a JSON paste, whose reply and run aren't its own.
       if (this.wizardJson) {
@@ -1030,6 +1118,7 @@ export class ParserController {
   openWizardRun = (run: ConversionRun): void => {
     this.viewedRun = run;
     this.convertText = run.pasted;
+    this.convertImages = [];
     this.convertTypes = run.types;
     this.replyText = run.json;
     this.replyNotes = run.notes;
@@ -1039,6 +1128,13 @@ export class ParserController {
     this.#lastPrompt = run.prompt;
     this.agentError = run.error ? { dialog: 'wizard', text: run.error } : null;
     this.#run = { ...run };
+    this.#endSession('wizard');
+    if (run.source === 'agent' && run.prompt)
+      this.#sessions.wizard = this.#newSession(
+        reviewedPrompt(run.prompt, this.agent.takesTools),
+        [],
+        run.json,
+      );
     this.wizardHistory = false;
     this.wizardStep = 2;
   };
@@ -1051,6 +1147,7 @@ export class ParserController {
       at: now.toISOString(),
       source,
       pasted: this.convertText,
+      images: this.convertImages.length,
       types: this.convertTypes ? [...this.convertTypes] : null,
       foundTypes: [],
       prompt: '',
@@ -1091,18 +1188,30 @@ export class ParserController {
   /**
    * Run Fix issues with the agent: Review changes opens at once with the
    * run's banner, then gets the reply's JSON in its box and the notes beside.
+   * The reply is tried on the file first, and what fails goes back to the
+   * agent (lib/checked-answer.ts). Stopped, it goes back to the prompt.
    */
-  runFix = (prompt: string): Promise<void> => {
+  runFix = async (prompt: string): Promise<void> => {
     this.fixStep = 1;
     this.fixReply = '';
     this.fixNotes = '';
     this.fixFromAgent = true;
-    return this.#runAgent('fix', async (say) => {
-      say(`${this.agent.label} is fixing the issues`);
-      const reply = splitReply(await this.agent.ask(reviewedPrompt(prompt)));
-      this.fixReply = reply.json;
-      this.fixNotes = reply.notes;
-    });
+    const session = this.#startSession(
+      'fix',
+      reviewedPrompt(prompt, this.agent.takesTools),
+      [],
+    );
+    const finished = await this.#runAgent(
+      'fix',
+      session,
+      `${this.agent.label} is fixing the issues`,
+      async () => {
+        const got = await this.#checked('fix', session);
+        this.fixReply = got.json;
+        this.fixNotes = got.notes;
+      },
+    );
+    if (!finished) this.fixStep = 0;
   };
 
   /**
@@ -1120,55 +1229,263 @@ export class ParserController {
     run.agent = this.#agentName();
     run.prompt = prompt;
     this.#run = run;
-    await this.#runAgent('wizard', async (say) => {
-      const name = this.agent.label;
-      let text = prompt;
-      let types = this.convertTypes ?? [];
-      if (!this.convertTypes) {
-        say(`${name} is finding the types the text holds`);
-        types = readTypesReply(
-          await this.agent.ask(agentPrompt(typesPrompt(this.convertText))),
-        );
-        run.foundTypes = types;
-        text = (
-          await makeConvertPrompt(
-            {
-              source: this.convertText,
-              file: this.fileName,
-              inHomebrew: !!this.fileParam,
-              doc: this.docRecord,
-            },
-            types,
-          )
-        ).text;
-        run.prompt = text;
-      }
-      say(`${name} is converting: ${typeLabels(types)}`);
-      this.#convertedProse = this.convertText;
-      run.reply = await this.agent.ask(reviewedPrompt(text));
-      const reply = splitReply(run.reply);
-      this.replyText = run.json = reply.json;
-      this.replyNotes = run.notes = reply.notes;
-      run.items = replyItemCount(reply.json);
-    });
+    const images = this.convertImages;
+    const session = this.#startSession('wizard', '', images);
+    const finished = await this.#runAgent(
+      'wizard',
+      session,
+      `${this.agent.label} is working on it`,
+      async (say) => {
+        const name = this.agent.label;
+        let text = prompt;
+        let types = this.convertTypes ?? [];
+        if (!this.convertTypes) {
+          say(`${name} is finding the types ${images.length ? 'it' : 'the text'} holds`);
+          types = readTypesReply(
+            await this.agent.ask(
+              agentPrompt(typesPrompt(this.convertText, images.length)),
+              { run: session.run, images },
+            ),
+          );
+          run.foundTypes = types;
+          text = (
+            await makeConvertPrompt(
+              {
+                source: this.convertText,
+                file: this.fileName,
+                inHomebrew: !!this.fileParam,
+                doc: this.docRecord,
+                images: images.length,
+              },
+              types,
+            )
+          ).text;
+          run.prompt = text;
+        }
+        say(`${name} is converting: ${typeLabels(types)}`);
+        this.#convertedProse = this.convertText;
+        session.prompt = reviewedPrompt(text, this.agent.takesTools);
+        const got = await this.#checked('wizard', session);
+        run.reply = got.replies.join('\n\n');
+        this.replyText = run.json = got.json;
+        this.replyNotes = run.notes = got.notes;
+        run.items = replyItemCount(got.json);
+      },
+    );
+    if (!finished) {
+      // Stopped with nothing to show, so there is nothing to log.
+      this.wizardStep = 1;
+      this.#run = null;
+      return;
+    }
     if (this.agentError?.dialog === 'wizard') run.error = this.agentError.text;
-    const warning = await this.#keepRun(run);
-    if (warning) this.note = { ok: false, text: warning };
+    await this.#logRun(run);
   };
 
-  /** One agent run for a dialog, with what it's doing now; an error stays for the dialog to show. */
+  /** The dialog's reply came from an agent that can be asked to change it. */
+  canAskAgain = (dialog: AgentRun['dialog']): boolean =>
+    this.agent.ready &&
+    !this.agentRun &&
+    !!this.#sessions[dialog] &&
+    (dialog === 'fix' ? this.fixFromAgent : this.replyFromAgent);
+
+  /**
+   * Ask for a change to the reply under review. The agent answers with the
+   * entries it changed, laid over the JSON in the box as the creator left it.
+   * Resolves true when it did; a failed or stopped one leaves the box alone.
+   */
+  askForChange = async (
+    dialog: AgentRun['dialog'],
+    request: string,
+  ): Promise<boolean> => {
+    const session = this.#sessions[dialog];
+    if (!session || !request.trim() || !this.canAskAgain(dialog)) return false;
+    session.stopped = false;
+    const fix = dialog === 'fix';
+    const json = fix ? this.fixReply : this.replyText;
+    let changed = false;
+    await this.#runAgent(
+      dialog,
+      session,
+      `${this.agent.label} is making your change`,
+      async () => {
+        const got = await this.#checked(dialog, session, {
+          json,
+          request,
+          edited: json !== session.json,
+        });
+        const notes = [
+          fix ? this.fixNotes : this.replyNotes,
+          `Your change: ${request.trim()}\n${got.notes}`.trim(),
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+        if (fix) {
+          this.fixReply = got.json;
+          this.fixNotes = notes;
+        } else {
+          this.replyText = got.json;
+          this.replyNotes = notes;
+          if (this.#run)
+            this.#run = {
+              ...this.#run,
+              json: got.json,
+              notes,
+              reply: [this.#run.reply, ...got.replies].join('\n\n'),
+              items: replyItemCount(got.json),
+            };
+        }
+        changed = true;
+      },
+    );
+    if (changed && !fix && this.#run) await this.#logRun(this.#run);
+    return changed;
+  };
+
+  /** Stop the agent. What it had finished stays. */
+  stopAgent = (): void => {
+    const session = this.#asking;
+    if (!session || !this.agentRun) return;
+    session.stopped = true;
+    this.agentRun.stopping = true;
+    // Between two answers there is nothing to stop; the next one isn't asked.
+    void this.agent.stop(session.run).catch(() => undefined);
+  };
+
+  /** Try a reply on the file as it is now (lib/reply-check.ts). */
+  checkReply = (
+    reply: string,
+    dialog: AgentRun['dialog'] = 'wizard',
+  ): Promise<ReplyCheck> =>
+    checkReply(
+      this.#editor?.text() ?? this.docText,
+      reply,
+      {
+        schema: (doc) => this.#validator?.validate(doc, 'brew') ?? null,
+        validate: validateFile,
+      },
+      dialog === 'fix' ? this.fixScope?.issue : undefined,
+    );
+
+  /** Each entry of a reply beside the one it replaces in the file. */
+  replyChanges = (reply: string): ReplyChange[] =>
+    replyChanges(this.#editor?.text() ?? this.docText, reply);
+
+  /** Fix issues is done with its reply. */
+  resetFix = (): void => {
+    this.fixReply = '';
+    this.fixNotes = '';
+    this.fixFromAgent = false;
+    this.fixStep = 0;
+    this.fixScope = null;
+    this.#endSession('fix');
+  };
+
+  #newSession(prompt: string, images: AgentImage[], json = ''): AgentSession {
+    return { run: crypto.randomUUID(), prompt, json, images, stopped: false };
+  }
+
+  #startSession(
+    dialog: AgentRun['dialog'],
+    prompt: string,
+    images: AgentImage[],
+  ): AgentSession {
+    this.#endSession(dialog);
+    return (this.#sessions[dialog] = this.#newSession(prompt, images));
+  }
+
+  #endSession(dialog: AgentRun['dialog']): void {
+    const session = this.#sessions[dialog];
+    if (!session) return;
+    delete this.#sessions[dialog];
+    // One left open closes by itself after a while.
+    void this.agent.end(session.run).catch(() => undefined);
+  }
+
+  #endSessions(): void {
+    this.#endSession('fix');
+    this.#endSession('wizard');
+  }
+
+  /** One checked answer from a dialog's session; why its fixing ended early shows as the dialog's error. */
+  async #checked(
+    dialog: AgentRun['dialog'],
+    session: AgentSession,
+    change?: Parameters<typeof checkedAnswer>[2],
+  ) {
+    const got = await checkedAnswer(
+      session.prompt,
+      {
+        ask: async (prompt, followUp) => {
+          if (session.stopped) throw new AgentStopped();
+          return this.agent.ask(prompt, {
+            run: session.run,
+            followUp,
+            images: session.images,
+            keep: true,
+            tools: this.agent.takesTools,
+          });
+        },
+        check: (json) => this.checkReply(json, dialog),
+        fixing: (n) =>
+          this.#say(
+            `${this.agent.label} is fixing ${n === 1 ? 'an error' : `${n} errors`} the check found`,
+          ),
+      },
+      change,
+    );
+    session.json = got.json;
+    if (got.warning) this.agentError = { dialog, text: got.warning };
+    return got;
+  }
+
+  async #logRun(run: ConversionRun): Promise<void> {
+    const warning = await this.#keepRun(run);
+    if (warning) this.note = { ok: false, text: warning };
+  }
+
+  #say(phase: string): void {
+    if (!this.agentRun) return;
+    this.#progress = new AgentProgress();
+    this.agentRun = { ...this.agentRun, phase, doing: '' };
+  }
+
+  /**
+   * One agent run for a dialog, with what it's doing now; an error stays for
+   * the dialog to show. Resolves false when it was stopped.
+   */
   async #runAgent(
     dialog: AgentRun['dialog'],
+    session: AgentSession,
+    phase: string,
     work: (say: (phase: string) => void) => Promise<void>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.agentError = null;
-    this.agentRun = { dialog, phase: `${this.agent.label} is working on it` };
+    this.agentRun = { dialog, phase, doing: '', stopping: false };
+    this.#progress = new AgentProgress();
+    this.#asking = session;
+    let unwatch = () => {};
     try {
-      await work((phase) => (this.agentRun = { dialog, phase }));
+      unwatch = await watchAgentRun(session.run, {
+        progress: (e) => {
+          if (this.agentRun) this.agentRun.doing = this.#progress.read(e);
+        },
+        tools: {
+          doc: () => this.docRecord,
+          check: (json) => this.checkReply(json, dialog),
+        },
+      });
+      await work((p) => this.#say(p));
+      return true;
     } catch (e) {
+      if (session.stopped) return false;
       this.agentError = { dialog, text: errorText(e) };
+      return true;
     } finally {
+      unwatch();
+      this.#asking = null;
       this.agentRun = null;
+      if (this.#left) this.#endSessions();
     }
   }
 
@@ -1195,6 +1512,7 @@ export class ParserController {
       if (warning) note.warnings = [...(note.warnings ?? []), warning];
       this.#run = null;
       this.viewedRun = null;
+      this.#endSession('wizard');
     }
     this.replyText = '';
     this.note = note;

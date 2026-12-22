@@ -32,6 +32,7 @@ import {
   saveHomebrewFile,
   setAsideIntake,
   setIntakeAgent,
+  stopAgentRun,
 } from '#lib/api/index.ts';
 import type { AgentAnswer, AgentChoice, AgentSettingOption } from '#lib/agent-answer.ts';
 import { ID_PROPS, mergeIntoBrew, parseModelReply } from '#lib/engine/audit/brew-merge.ts';
@@ -166,7 +167,9 @@ export interface BuildIo extends IntakeIo {
   agent?(): Promise<AgentChoice | null>;
   setAgent?(agent: AgentChoice | null): Promise<void>;
   /** Answer a prompt with the saved agent. */
-  askAgent?(prompt: string): Promise<AgentAnswer>;
+  askAgent?(prompt: string, run?: string): Promise<AgentAnswer>;
+  /** Stop one answer under way, by the `run` it was asked with. */
+  stopAgentRun?(run: string): Promise<void>;
   /** The model and thinking settings the saved agent offers. */
   agentOptions?(): Promise<AgentSettingOption[]>;
 }
@@ -226,7 +229,8 @@ export const apiBuildIo: BuildIo = {
   convertedBy: async () => (await getSettings()).app.convertedBy ?? [],
   agent: () => getIntakeAgent(),
   setAgent: (agent) => setIntakeAgent(agent),
-  askAgent: (prompt) => askAgent(prompt),
+  askAgent: (prompt, run) => askAgent({ prompt, run }),
+  stopAgentRun: (run) => stopAgentRun(run),
   agentOptions: () => getAgentOptions(),
   refs: () => refNamesFromSite(async (p) => (await getPreviewSiteFiles([p]))[p] ?? null),
   siteBases: async () => {

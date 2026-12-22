@@ -9,6 +9,7 @@ import {
   agentMissing,
   readAgentChoice,
   type AgentAnswer,
+  type AgentAsk,
   type AgentChoice,
   type AgentId,
   type AgentSettingCategory,
@@ -16,9 +17,11 @@ import {
 } from '#lib/agent-answer.ts';
 import {
   askAgent,
+  endAgentRun,
   getAgentOptions,
   getIntakeAgent,
   setIntakeAgent,
+  stopAgentRun,
 } from '#lib/api/intake.ts';
 import { errorText } from '#lib/util.ts';
 
@@ -26,7 +29,16 @@ export interface AgentPickIo {
   agent(): Promise<AgentChoice | null>;
   setAgent(agent: AgentChoice | null): Promise<void>;
   options(): Promise<AgentSettingOption[]>;
-  ask(prompt: string): Promise<AgentAnswer>;
+  ask(ask: AgentAsk): Promise<AgentAnswer>;
+  stop(run: string): Promise<void>;
+  end(run: string): Promise<void>;
+}
+
+/** The creator pressed Stop. */
+export class AgentStopped extends Error {
+  constructor() {
+    super('Stopped.');
+  }
 }
 
 const appIo: AgentPickIo = {
@@ -34,7 +46,9 @@ const appIo: AgentPickIo = {
   setAgent: setIntakeAgent,
   options: getAgentOptions,
   // The creator is watching these: what the agent asks permission for comes to them (AgentPermissionPrompt).
-  ask: (prompt) => askAgent(prompt, true),
+  ask: (ask) => askAgent({ ...ask, confirm: true }),
+  stop: stopAgentRun,
+  end: endAgentRun,
 };
 
 export class AgentPick {
@@ -59,6 +73,21 @@ export class AgentPick {
 
   get label(): string {
     return this.agent ? agentLabel(this.agent) : '';
+  }
+
+  /** It can be offered the app's tools; an API only answers. */
+  get takesTools(): boolean {
+    return !!this.agent && this.agent.id !== 'api';
+  }
+
+  /** Stop a run's answer under way (its `ask` then throws AgentStopped). */
+  stop(run: string): Promise<void> {
+    return this.#io.stop(run);
+  }
+
+  /** Done with a run: its session closes. */
+  end(run: string): Promise<void> {
+    return this.#io.end(run);
   }
 
   /** Read the saved pick once, and the agent's settings. */
@@ -122,16 +151,17 @@ export class AgentPick {
     await this.#save(next);
   }
 
-  /** The agent's whole answer. Throws with why there is none. */
-  async ask(prompt: string): Promise<string> {
+  /** The agent's whole answer. Throws with why there is none; AgentStopped when it was stopped. */
+  async ask(prompt: string, opts: Omit<AgentAsk, 'prompt' | 'confirm'> = {}): Promise<string> {
     const agent = this.agent;
     if (!agent || agentMissing(agent)) throw new Error(agent ? agentMissing(agent) : 'Pick an agent first.');
     let answer: AgentAnswer;
     try {
-      answer = await this.#io.ask(prompt);
+      answer = await this.#io.ask({ prompt, ...opts });
     } catch (e) {
       throw new Error(`${agentLabel(agent)} couldn't answer: ${errorText(e)}`);
     }
+    if (answer.stopReason === 'cancelled') throw new AgentStopped();
     if (answer.stopReason !== 'end_turn')
       throw new Error(`${agentLabel(agent)} stopped before it finished (${answer.stopReason}).`);
     return answer.text;

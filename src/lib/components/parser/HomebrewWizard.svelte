@@ -25,6 +25,7 @@
   import Steps from '#lib/ui/Steps.svelte';
   import TogglePill from '#lib/ui/TogglePill.svelte';
   import PasteField from '#lib/components/PasteField.svelte';
+  import PictureField from './PictureField.svelte';
   import PromptReview from './PromptReview.svelte';
   import ReplyReview from './ReplyReview.svelte';
   import { CONVERT_FIELD, MERGE_FIELD } from './paste-fields.ts';
@@ -49,12 +50,13 @@
     run.at ? WHEN.format(new Date(run.at)) : run.id;
   const typeNames = (types: string[]) =>
     types.map((t) => TYPES.find((x) => x.type === t)?.label ?? t).join(', ');
+  const pictures = (n: number) => (n === 1 ? '1 picture' : `${n} pictures`);
   const plural = (n: number) => (n === 1 ? '1 item' : `${n} items`);
 
   /** What a run's row says it was: the first line of its paste. */
   function runTitle(run: ConversionRun): string {
     const line = run.pasted.trim().split(/\r?\n/, 1)[0] ?? '';
-    return line.length > 90 ? `${line.slice(0, 89)}…` : line || '(nothing pasted)';
+    return line.length > 90 ? `${line.slice(0, 89)}…` : line || (run.images ? pictures(run.images) : '(nothing pasted)');
   }
 
   /** Who made the reply, and the types it carried. */
@@ -89,6 +91,7 @@
     if (ctl.wizardStep !== 1) return;
     void ctl.convertText;
     void ctl.convertTypes;
+    void ctl.convertImages;
     let stale = false;
     loading = true;
     promptError = '';
@@ -186,7 +189,12 @@
     {#if !ctl.wizardHistory && ctl.viewedRun}
       <StatusText as="p" data-slot="viewed-run"
         >From the run on {when(ctl.viewedRun)}: {runCount(ctl.viewedRun)}.
-        Change anything and run it again, or update your file with it.</StatusText
+        Change anything and run it again, or update your file with it.
+        {#if ctl.viewedRun.images}Its {pictures(ctl.viewedRun.images)}
+          {ctl.viewedRun.images === 1 ? "wasn't" : "weren't"} kept: add {ctl
+            .viewedRun.images === 1
+            ? 'it'
+            : 'them'} again to run it again.{/if}</StatusText
       >
     {/if}
     {#if !ctl.wizardHistory && ctl.wizardStep !== 1}<h3>
@@ -233,12 +241,19 @@
       </ul>
     {/if}
   {:else if ctl.wizardStep === 0}
-    <PasteField
-      {...CONVERT_FIELD}
-      error={pending.error}
-      onsubmit={next}
-      bind:value={ctl.convertText}
-    />
+    {#snippet paste()}
+      <PasteField
+        {...CONVERT_FIELD}
+        error={pending.error}
+        onsubmit={next}
+        bind:value={ctl.convertText}
+      />
+    {/snippet}
+    {#if desktop}
+      <PictureField bind:pictures={ctl.convertImages} children={paste} />
+    {:else}
+      {@render paste()}
+    {/if}
   {:else if ctl.wizardStep === 1}
     <PromptReview
       title={TITLES[1]}
@@ -294,6 +309,12 @@
           </p>
         {/if}
       </div>
+      {#if ctl.convertImages.length}<StatusText data-slot="picture-note"
+          >Your agent gets {pictures(ctl.convertImages.length)} with this prompt.
+          If you copy it to a chat instead, attach {ctl.convertImages.length === 1
+            ? 'it'
+            : 'them'} there too.</StatusText
+        >{/if}
       {#each warnings as w (w)}
         <StatusText variant="warning">{w}</StatusText>
       {/each}
@@ -308,7 +329,12 @@
       heading="Converted content"
       fromAgent={ctl.replyFromAgent}
       notes={ctl.replyNotes}
-      phase={running ? (ctl.agentRun?.phase ?? null) : null}
+      run={running ? ctl.agentRun : null}
+      onstop={ctl.stopAgent}
+      oncheck={ctl.checkReply}
+      onchanges={ctl.replyChanges}
+      canAsk={desktop && ctl.canAskAgain('wizard')}
+      onask={(request) => ctl.askForChange('wizard', request)}
       runError={ctl.agentError?.dialog === 'wizard' ? ctl.agentError.text : ''}
       agent={ctl.agent.label}
       error={pending.error}
@@ -330,7 +356,7 @@
         variant="primary"
         data-action="wizard-next"
         onclick={next}
-        disabled={!ctl.convertText.trim()}
+        disabled={!ctl.convertText.trim() && !ctl.convertImages.length}
         title="Ctrl+Enter">Next</Button
       >
     {:else if ctl.wizardStep === 1}

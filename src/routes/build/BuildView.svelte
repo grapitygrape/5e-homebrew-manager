@@ -204,8 +204,14 @@
     {/if}
     {#if page.build}
       {#if page.busy === 'agent'}
-        <Button data-action="stop-agent" disabled={page.stopping} onclick={() => page.stopAgent()}
-          >{page.stopping ? 'Stopping…' : 'Stop'}</Button
+        <Button
+          data-action="stop-agent"
+          disabled={page.dropping}
+          title={page.stopping
+            ? "Drop the answers under way too. Their requests wait for Resume."
+            : 'Start no more requests; the ones under way finish'}
+          onclick={() => page.stopAgent()}
+          >{page.dropping ? 'Stopping…' : page.stopping ? 'Stop now' : 'Stop'}</Button
         >
       {:else if page.agent && page.canAnswer}
         <!-- Only after Stop, or once an API or custom agent has what it needs: picking one is the go-ahead. -->

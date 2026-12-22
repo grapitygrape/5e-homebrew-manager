@@ -30,6 +30,8 @@ export interface PermissionRequest {
 }
 
 export const PERMISSION_EVENT = 'agent-permission';
+/** A waiting request needs no answer any more: its run was stopped. */
+export const PERMISSION_GONE_EVENT = 'agent-permission-gone';
 
 class AgentPermissions {
   waiting = $state<PermissionRequest[]>([]);
@@ -43,17 +45,21 @@ class AgentPermissions {
   /** Listen in this window. Returns a stop function. Once per window (the root layout). */
   start(): () => void {
     let stopped = false;
-    let unlisten: (() => void) | null = null;
+    const unlisten: (() => void)[] = [];
+    const keep = (u: () => void) => {
+      if (stopped) u();
+      else unlisten.push(u);
+    };
     void listenEvent<PermissionRequest>(PERMISSION_EVENT, (req) => {
       if (stopped) return;
       this.waiting = [...this.waiting, { ...req, options: Array.isArray(req.options) ? req.options : [] }];
-    }).then((u) => {
-      if (stopped) u();
-      else unlisten = u;
-    });
+    }).then(keep);
+    void listenEvent<{ id: string }>(PERMISSION_GONE_EVENT, ({ id }) => {
+      this.waiting = this.waiting.filter((r) => r.id !== id);
+    }).then(keep);
     return () => {
       stopped = true;
-      unlisten?.();
+      unlisten.forEach((u) => u());
     };
   }
 

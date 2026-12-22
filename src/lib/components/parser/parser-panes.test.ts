@@ -20,6 +20,8 @@ import ProseCompareDialog from './ProseCompareDialog.svelte';
 import IconPickerPane from './IconPickerPane.svelte';
 import HomebrewWizard from './HomebrewWizard.svelte';
 import FixIssuesDialog from './FixIssuesDialog.svelte';
+import ReplyChanges from './ReplyChanges.svelte';
+import ReplyCheckList from './ReplyCheckList.svelte';
 import { REVIEW_FIELD } from './paste-fields.ts';
 import { keyOf } from '#lib/state/parser-controller.svelte.ts';
 import type {
@@ -530,6 +532,8 @@ describe('Check content', () => {
     expect(ctl.agentRun?.phase).toBe('Claude is fixing the issues');
     let body = render(FixIssuesDialog, { props: { ctl, desktop: true } }).body;
     expect(body).toContain('Claude is fixing the issues');
+    expect(hasAction(body, 'stop-agent')).toBe(true);
+    expect(hasAction(body, 'ask-change')).toBe(false);
     expect(isDisabled(actionTag(body, 'update-file'))).toBe(true);
 
     answer(
@@ -545,6 +549,8 @@ describe('Check content', () => {
     expect(notes).toBe('## Review\n\n- Set the level to 1.');
     // The agent's JSON is labelled for what it is; the paste instructions are for the paste path.
     expect(hasAction(body, 'copy-reply')).toBe(true);
+    expect(hasAction(body, 'stop-agent')).toBe(false);
+    expect(hasAction(body, 'ask-change')).toBe(true);
     expect(body).not.toContain(REVIEW_FIELD.intro);
     ctl.fixFromAgent = false;
     body = render(FixIssuesDialog, { props: { ctl, desktop: true } }).body;
@@ -557,6 +563,43 @@ describe('Check content', () => {
       props: { ctl: parsedController(), tab: 'validate' },
     }).body;
     expect(hasAction(body, 'fix-issues')).toBe(true);
+    // And for the one object with an issue, or that issue alone.
+    expect(body.match(/data-action="fix-object"/g)).toHaveLength(1);
+    expect(body.match(/data-action="fix-issue"/g)).toHaveLength(1);
+  });
+
+  it('takes pictures where an agent can read them', () => {
+    const ctl = parsedController();
+    ctl.convertImages = [{ mimeType: 'image/png', data: 'AAAA' }];
+    let body = render(HomebrewWizard, { props: { ctl, desktop: true } }).body;
+    expect(hasAction(body, 'add-picture')).toBe(true);
+    expect(hasAction(body, 'remove-picture')).toBe(true);
+    expect(isDisabled(actionTag(body, 'wizard-next'))).toBe(false);
+    ctl.convertImages = [];
+    body = render(HomebrewWizard, { props: { ctl, desktop: false } }).body;
+    expect(hasAction(body, 'add-picture')).toBe(false);
+  });
+
+  it('shows what is left wrong and what a reply changes', () => {
+    const problem = {
+      prop: 'spell',
+      name: 'Beta Ray',
+      source: 'MeBrew',
+      lines: ['level: is missing'],
+    };
+    let body = render(ReplyCheckList, {
+      props: { check: { entries: 1, problems: [problem], unchecked: '' } },
+    }).body;
+    expect(body).toContain('level: is missing');
+    body = render(ReplyChanges, {
+      props: {
+        changes: [
+          { ...problem, kind: 'changed', diff: ['-   "level": 1', '+   "level": 2'] },
+        ],
+      },
+    }).body;
+    expect(body).toMatch(/reply-changes-line-removed[^>]*>- {3}"level": 1/);
+    expect(body).toMatch(/reply-changes-line-added[^>]*>\+ {3}"level": 2/);
   });
 });
 
@@ -566,6 +609,7 @@ describe('Conversion history', () => {
     at: '2026-12-21T10:00:00.000Z',
     source: 'agent' as const,
     pasted: 'Ember Lash\nTake 2d6 fire damage.',
+    images: 0,
     types: ['spell'],
     foundTypes: [],
     prompt: 'Convert Ember Lash.',
