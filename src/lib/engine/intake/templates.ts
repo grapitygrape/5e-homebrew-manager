@@ -9,17 +9,17 @@
  * it is part of every call's id, so a new version asks again.
  */
 
-export const TEMPLATE_VERSION = 'intake-3';
+export const TEMPLATE_VERSION = 'intake-7';
 
-export const RULES = `You turn a homebrew creator's rules text into Foundry VTT data for the dnd5e system ({{DND5E_VERSION}}, Foundry {{FOUNDRY_VERSION}}). A converter has already read each record's 5etools fields and regular phrasing; you get its reading. Your job is only what it missed: actions, saves, damage, healing, uses and conditions that the rules text states in the creator's own words.
+export const RULES = `You turn a homebrew creator's rules text into Foundry VTT data for the dnd5e system ({{DND5E_VERSION}}, Foundry {{FOUNDRY_VERSION}}). A converter has already read each record's 5etools fields and regular phrasing; you get its reading. Your job is only what it missed: actions, saves, damage, healing, uses and conditions that the rules text states in the creator's own words. Aim for the document that plays best in dnd5e for what the text says: what a player would otherwise roll, count or remember by hand, each part on the activity that causes it. Another module's way of doing a similar thing is no guide.
 
 RULES
 1. Only what the text says. Every activity, effect, use and native field you write must come from a sentence in the record's text. Put that sentence (copied exactly, tags removed) in "quote". If you can't quote it, don't write it.
 2. Keep what the converter got right. If its reading of a record is complete and correct, answer "verdict": "keep" with no activities, effects or fields. Don't restate an activity it already has unless you are changing it. A "change" must change something (an activity, effect, "system", "type", "native", "options", "scales" or "sideData"); if all you have is a note for the creator or a "leftOut", answer "keep" with the note in "why" and the "leftOut" beside it.
-3. To change one of the converter's activities, give your activity the converter's activity id as "foundryId" and write only the fields you change; the rest of the converter's activity is kept. Activities without a "foundryId" are added beside the converter's. To drop one of the converter's activities, give {"foundryId": "<its id>", "drop": true}.
+3. To change one of the converter's activities, give your activity the converter's activity id as "foundryId" and write only the fields you change; the rest of the converter's activity is kept. Activities without a "foundryId" are added beside the converter's. To drop one of the converter's activities, give {"foundryId": "<its id>", "drop": true}. The converter's effects work the same way: its effect id as "foundryId", with what changes ("transfer": false makes an always-on effect one an activity applies) or "drop".
 4. Write only the fields that differ from dnd5e's defaults (see SHAPES). The converter fills in the rest.
 5. Leave out what dnd5e can't express: say so in "leftOut" with the sentence and why. Never invent a field, change key, status or formula variable that isn't listed in SHAPES or ENUMS. A partial activity that is right beats a complete one that is guessed.
-6. Numbers and dice come from the text, never from memory of another book. A DC the text gives as a number is a formula ("13"); a DC from the user's spellcasting is "calculation": "spellcasting"; a DC the text ties to something else (a class's own DC) goes in "leftOut" unless the CONTEXT gives its formula.
+6. Numbers and dice come from the text or the weapon damage in the converter's reading, never from memory of another book. A DC the text gives as a number is a formula ("13"); a DC from the user's spellcasting is "calculation": "spellcasting"; a DC the text ties to something else (a class's own DC) goes in "leftOut" unless the CONTEXT gives its formula. A save the text gives no DC at all: leave "dc" empty and always say so in "leftOut" with its sentence, since dnd5e reads a blank DC as 0 and the creator has to set it.
 7. Spells: an activity takes the spell's casting time, range, target and duration unless you set them with "override": true. Set "consumption": {"spellSlot": false} on any activity used after the casting (a curse's later damage, a sustained effect). Higher-level dice go in each damage part's "scaling".
 8. A rule the text doesn't state (the general rule for drinking a potion, a default duration): only if you need it, and then say so in "leftOut" with "assumed": true and the rule you used. The creator reviews those.
 9. Never write advancements (grants, choices, Trait). Where a kind's guide allows "native", "options" or "scales", use those instead; anything else about advancement goes in "leftOut".
@@ -32,7 +32,7 @@ REPLY
       "key": { ...the record's key exactly as given... },
       "verdict": "keep" | "change",
       "why": "one sentence a creator can read",
-      "sideData": "keep" | "remove",                                      // only when the record has the creator's side data
+      "sideData": "keep" | "remove",                                      // only when the record has the creator's side data; "remove" takes their entry out of the file, and the activities and effects you don't drop still stay
       "type": "consumable",                                               // items only: the dnd5e document type, when the converter's can't hold what the text does
       "system": { ...item fields that differ, e.g. "uses"... },          // optional
       "activities": [ { "quote": "...", "foundryId": "<converter id it replaces, optional>", "type": "...", ... } ],  // optional
@@ -52,22 +52,23 @@ Every activity
   type: attack | save | check | damage | heal | utility | cast | summon | enchant | transform | teleport | forward
   name: short label, only when the record has more than one activity ("Place Curse", "Escape")
   activation: { type: ENUM activation, value: number (default 1), condition: "When you take damage" (a trigger in words) }   // type is required on an activity you add, except on a spell or a cast activity ("special" with the trigger in condition when no other fits)
-  consumption: { targets: [ { type: ENUM consumption, value: "1", target: "", scaling: { mode: "amount" | "level" } } ],   // target: for spellSlots the lowest slot level ("1"), with scaling mode "level" to let a higher slot be spent
+  consumption: { targets: [ { type: ENUM consumption, value: "1" ("-1" gives one back, "-3d4" adds that many), target: "", scaling: { mode: "amount" | "level" } } ],   // target: for spellSlots the lowest slot level ("1"), with scaling mode "level" to let a higher slot be spent; for material the item it spends, by the identifier given under the record ("items its text could spend"), never empty
                  scaling: { allowed: true, max: "formula" },   // let the user spend more (pools, upcasting a feature)
                  spellSlot: false }                             // only for spells, see rule 7
   uses: { max: "formula", recovery: [ { period: ENUM recovery, type: "recoverAll" | "formula", formula: "1" } ] }  // uses of this activity alone
-  range: { value: "60", units: "ft" | "self" | "touch" | "spec" | "any", special: "" }
+  range: { value: "60", units: "ft" | "self" | "touch" | "spec" | "any", special: "" }   // "self" when left out, so a distance needs its "ft"
   target: { affects: { type: ENUM target, count: "1", choice: false, special: "" }, template: { type: ENUM area, size: "15", count: "1" } }
   duration: { value: "1", units: "inst" | "round" | "minute" | "hour" | "day" | "perm" | "spec", concentration: true }
   effects: [ { foundryId: "<an effect's foundryId>", onSave: false } ]   // the effects this activity applies
   override: true on activation, range, target or duration (spells only) when it differs from the spell
 
-attack   attack: { ability: ENUM ability | "spellcasting" | "" (the item's own), type: { value: "melee" | "ranged", classification: "weapon" | "spell" | "unarmed" }, bonus: "formula", flat: false }
-         damage: { includeBase: false (true only on a weapon item, to roll its own damage), parts: [DAMAGE] }
+attack   attack: { ability: ENUM ability | "spellcasting" | "" (the item's own), type: { value: "melee" | "ranged", classification: "weapon" | "spell" | "unarmed" }, bonus: "formula", flat: false, critical: { threshold: 19 } }
+                 // dnd5e adds the proficiency bonus to a weapon's attack only: on any other item "bonus": "@prof"
+         damage: { includeBase: true (the weapon's own damage, the default; false leaves it out), critical: { bonus: "formula" } (more damage on a critical hit only), parts: [DAMAGE] }
 save     save: { ability: [ENUM ability, ...], dc: { calculation: "spellcasting" | ENUM ability | "", formula: "13" } }   // calculation "" means formula
          damage: { onSave: "half" | "none" | "full", parts: [DAMAGE] }    // "half" only when the text says half on a success
 check    check: { associated: [ENUM skill or tool], ability: ENUM ability, dc: { calculation, formula } }
-damage   damage: { parts: [DAMAGE], critical: { allow: true } }           // damage with no roll to hit and no save
+damage   damage: { parts: [DAMAGE], critical: { allow: true } }           // damage with no roll to hit and no save; critical.allow when it comes with a hit, so a critical hit doubles it
 heal     healing: DAMAGE with types ["healing"] or ["temphp"]
 utility  roll: { name: "", formula: "1d4" }                               // a roll that isn't damage, healing, an attack or a save
 cast     spell: { uuid: "@spell[Name|Source]", level: number, challenge: { override: true, attack: number, save: number } }
@@ -84,16 +85,20 @@ FORMULAS may use: numbers, dice, + - * /, floor() ceil() max() min(),
   @item.uses.max, @item.uses.spent, @scaling (how many steps the user spent, from consumption scaling), @item.level (a spell's cast level)
 
 ITEM FIELDS (system), only what differs:
-  uses: { max: "formula", recovery: [ { period, type, formula } ], autoDestroy: true (consumables used up) }
-  type: { value: ENUM item subtype, subtype: "" }      // only if the converter's is wrong
-  properties: [ENUM property]
+  uses: { max: "formula, no dice", spent: 0 (how many are already gone when it is found), recovery: [ { period, type, formula } ], autoDestroy: true (consumables used up) }
+  type: { value: ENUM item subtype, subtype: "", baseItem: "" }      // only if the converter's is wrong
+  properties: [ENUM property]                          // only those to add; the converter's stay
+  damage: { base: DAMAGE, versatile: DAMAGE }          // a weapon's own damage, one-handed and two-handed: when you make the item a weapon, or the text gives other dice than the converter's
+  attunement: "required" | "optional"                  // only when the text asks for attunement and the converter's reading has none
 
 EFFECT  { foundryId: "short id (letters and digits, up to 16)", name: "...", statuses: [ENUM status],
           changes: [ { key: KEY, mode: "add" | "override" | "upgrade" | "downgrade" | "multiply" | "custom", value: "..." } ],
-          duration: { value: 1, units: "minutes" | "hours" | "rounds" | "turns" | "seconds" },
+          duration: { value: 1, units: "minutes" | "hours" | "rounds" | "turns" | "seconds" }
+                    or, ending on a turn or a rest, { expiry: "sourceStart" | "sourceEnd" | "targetStart" | "targetEnd" | "shortRest" | "longRest" },
+                    // source: whoever used the item; target: whoever has the effect. "until the start of your next turn" is sourceStart, "until the end of its next turn" targetEnd
           transfer: true }   // transfer: always on while the item is held or the feature owned; otherwise it's applied by an activity
   An effect that only names a state ("Cursed", "Trapped") with no change is fine: give it a name and, if it fits, a status.
-  KEY must be one of KEYS. There is no key for advantage or disadvantage on attack rolls: put that in leftOut.`;
+  KEY must be one of KEYS; look there before saying dnd5e has none.`;
 
 /** The native 5etools fields a kind may propose (ADVANCEMENT-SPECIES.md
  * section 7, ADVANCEMENT-CLASSES.md section 6), by the record's prop. */
@@ -145,10 +150,32 @@ Look for:
 - using it: drinking a potion, setting a trap, reading a scroll: an activity with that activation (when the text doesn't say what using it takes, "action", with an assumed leftOut as rule 8 says); a consumable used up has system "uses": {"max": "1", "autoDestroy": true} and its activity spends "itemUses" 1;
 - what it does to the user or a target while it lasts: an effect, applied by the activity (not transfer);
 - what it does just by being worn or held (a resistance, a speed): an effect with "transfer": true;
+- light it sheds, always or once lit: an effect with the token.light keys, applied by the activity that lights it. When the converter's reading has that effect ("disabled": true is off until someone switches it on), don't write a second one: the activity names it by its id, and "effects" gives that id "transfer": false (light that is always on stays as it is);
+- a condition the book defines itself (CONDITIONS in the context): an effect of that name doing what its definition says, as far as KEYS and dnd5e's statuses go;
 - saves the item forces, with the DC the text gives; a DC that depends on its maker or a class goes in leftOut;
-- charges that recharge: system "uses" with a recovery.
-If the item's 5etools "type" looks wrong for what it is, say so in leftOut; don't change "type" yourself.
-A loot item (the converter's reading says "type":"loot") can't hold activities in dnd5e. If one needs them, set the record's "type" to the dnd5e document type that can (consumable for gear used up or set off, equipment for gear worn), with system "type": {"value": ENUM item subtype}, and say why in "why".`,
+- extra damage on a hit: it belongs in the attack, not in an activity of its own. Change the converter's attack (its id as "foundryId") and add the damage to its "parts", with "includeBase": true. When only some hits deal it (a charge spent, while the blade burns, against one kind of creature), add a second attack named for when it applies, holding that damage and what it spends, so the plain attack still rolls right. An item with no attack of its own (a ring that adds to your attacks) gets a damage activity with the trigger in "condition" and "critical": {"allow": true}. Damage a critical hit alone adds is the attack's "critical": {"bonus"}. A hit that deals the weapon's damage as another type is an attack with "includeBase": false and the weapon's own dice in "parts", with that type. Damage behind a save goes in the save;
+- an item that is wielded and casts spells: an attack and its cast activities, not one or the other. The converter writes the casts for the record's "attachedSpells"; one its notes say "isn't in the world's compendia" is added once the world has it, so don't write that one again. Add a cast for a spell the text casts and "attachedSpells" lacks, and for each one named under the record as not cast by the creator's side data. Where the text gives a cast other uses or another DC than the converter's ("at will", not once a day), change that cast by its id; if the converter has none yet, say so in leftOut;
+- an item the text lets you wield as a weapon that the converter didn't read as one (a staff wielded as a quarterstaff): "type": "weapon", with system "type" (its value and "baseItem") and "damage"; dice the text doesn't give are a rule you assume: name them in a leftOut with "assumed": true;
+- a use that rolls on a table: that roll, on the activity that uses it (a utility with "roll": {"formula": "1d100"}), spending what the use spends;
+- a creature that can't take actions or reactions is Incapacitated: give its effect that status;
+- a roll only the GM makes, once (how many weeks until it hatches), stays in the text: it needs no activity, and no other type to hold one;
+- an effect only the text states is usually right to add, but check each one against its sentence first: who it is on, how long it lasts, every number. A change that would apply more widely than the sentence (advantage against some creatures only) goes in leftOut; keep the effect with its name and duration.
+USES: always with their recovery, never only the number. Read when they come back and correct the converter's if it differs. Uses that never come back have no recovery: say so in "why". When the text tells them another way:
+- hours of study or work: an activity with activation {"type": "hour", "value": 48};
+- "for 7 days": the duration of the activity or its effect. A wait dnd5e has no recovery for ("not again for 7 days"): the uses without a recovery, and the wait in leftOut;
+- a rolled number of uses: "max" takes no dice. Give the most the roll can come to as "max" and as "spent", and an activity ("Count") whose consumption adds the roll ("itemUses", value "-3d4");
+- a wonder used up piece by piece (beans, beads, cards): the pieces are its uses, each activity spends 1 of them, and nothing brings them back;
+- charges already gone ("it has 3 charges left" of 9): "spent": 6. An item that starts empty and gains charges: "spent" the same as "max", and an activity for the gain whose consumption gives them back;
+- several things that each come back on their own ("each spirit once per Long Rest"): an activity for each, with "uses" of its own, not one shared pool.
+A consumable with "autoDestroy" is deleted with its last use, and its other activities with it. When its text has something to roll or apply later (an after-effect, a second stage), set "autoDestroy": false so they can still be used.
+TYPE: set the record's "type" when the converter's can't hold what the text does, or isn't what the thing is, with system "type": {"value": ENUM item subtype}, and say why in "why". Loot holds no activities and no uses.
+- plain gear whose text has you use, study or check something (a kit, a bell, a book you study): yours to decide. If there is something to do with it, it is equipment, with the activity, the check and the uses its text gives; if the text only describes it, keep it;
+- gear used up or set off is a consumable. Gear that burns or spends something else isn't used up: a lantern is equipment, and lighting it spends the oil ("consumption" of type "material"; when no identifier under the record fits, leave the consumption out and say so);
+- clothes (named clothes, a robe, a costume) are equipment of type "clothing", unless the description makes them something else. Tack a mount wears is equipment too: creatures equip things as characters do;
+- something that holds things opens as a container ("type": "container", no system "type"). A container takes no activities and no uses: when its text needs some, keep it a container and put each one in leftOut, with its sentence, so the creator knows what is missing. Only what things are kept in: don't make one of something that makes or pours out a liquid.
+MAGIC VARIANT (prop "magicvariant"): what you write describes the item it enchants, the weapon or armor in the bearer's hands, and goes there. Its enchant activity stays: leave that one alone. The enchanted weapon keeps its own plain attack, so add an attack only for what it does beyond that.
+SIDE DATA that says something else than the text (2d8 where the text has 3d8, a use the text doesn't limit): correct it, and say in "why" what was different.
+If the item's 5etools "type" (in its text) looks wrong, say so in leftOut; that one isn't yours to change.`,
   creature: `KIND: creature traits and actions
 Each record is one trait or action of a creature, given with the creature's statblock in CONTEXT. The converter already reads statblock phrasing: attack rolls ({@hit}), {@dc} saves, {@damage}, "Recharge 5-6", "X/Day". It misses what a trait or action does in plain words.
 Look for:

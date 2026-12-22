@@ -192,10 +192,15 @@ function resolvedOf(resolved: ResolvedRecords | undefined, prop: string, rec: Ob
   if (!resolved) return rec;
   return (
     resolved(prop).find(
-      (r) => lower(r.name) === lower(rec.name) && lower(r.source) === lower(rec.source),
+      (r) => lower(r.name) === lower(rec.name) && lower(sourceOf(r)) === lower(sourceOf(rec)),
     ) ?? rec
   );
 }
+
+/** A record's source; a magic variant's is in its `inherits`, with the rest
+ * of what the items made from it get. */
+export const sourceOf = (rec: Obj): string =>
+  str(rec.source) || (isObj(rec.inherits) ? str(rec.inherits.source) : '');
 
 /** One record per family, for the kinds the planner batches. */
 function single(
@@ -208,7 +213,7 @@ function single(
   const out: IntakeFamily[] = [];
   for (const prop of props)
     for (const rec of list(brew, prop)) {
-      const key: IntakeRecordKey = { prop, name: str(rec.name), source: str(rec.source) };
+      const key: IntakeRecordKey = { prop, name: str(rec.name), source: sourceOf(rec) };
       if (!key.name) continue;
       const r = makeRecord(key, rec, resolvedOf(resolved, prop, rec));
       out.push({

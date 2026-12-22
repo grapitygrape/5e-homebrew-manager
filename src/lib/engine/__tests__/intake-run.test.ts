@@ -10,11 +10,14 @@ import {
   emptyIntakeState,
   emptyOverlay,
   gateAll,
+  findRecord,
   gateFamily,
   onlyRecords,
   hasMechanics,
   intakeOverlayText,
   loose,
+  lostParts,
+  namedConditions,
   markerSideData,
   markReplied,
   markSent,
@@ -26,12 +29,16 @@ import {
   prepareIntake,
   promptForCall,
   quoteIn,
+  quoteNear,
   readExport,
+  readingOf,
   untag,
   withAccepted,
   type ExportLike,
+  type RecordDoc,
   type ReplyInput,
 } from '../intake/index.ts';
+import type { CompendiumEntry } from '../json-renderer/foundry/dnd5e/types.ts';
 import { intakeReference } from '../json-renderer/foundry/intake/index.ts';
 import {
   brewRules,
@@ -325,7 +332,7 @@ describe('reply checks', () => {
     const r = res.records[0];
     expect(r.errors).toEqual([]);
     const acts = r.side?.entry.activities as { foundryId?: string; name?: string }[];
-    expect(acts.map((a) => a.foundryId ?? a.name)).toEqual([actId, 'Lash Again']);
+    expect(acts.map((a) => a.name || a.foundryId)).toEqual([actId, 'Lash Again']);
     const after = res.dry.get(r.id)?.after.join('\n') ?? '';
     expect(after).toContain('Lash Again');
     expect(after.match(/^\s+damage/gm)?.length).toBe(2);
@@ -515,6 +522,423 @@ describe('the overlay', () => {
   });
 });
 
+describe('items', () => {
+  const S = 'TestBrew';
+  const items = {
+    _meta: brew._meta,
+    item: [
+      { name: 'Ember Blade', source: S, type: 'M', rarity: 'rare', weaponCategory: 'martial', dmg1: '1d8', dmgType: 'S', charges: 3, entries: ['On a hit you can spend a charge to deal an extra {@damage 2d6} fire damage.', 'The hilt hides a spike that deals an extra d4 piercing damage.'] },
+      { name: 'Ash Staff', source: S, type: 'SCF', scfType: 'arcane', staff: true, rarity: 'rare', wondrous: true, entries: ['This staff can be wielded as a magic quarterstaff.'] },
+      { name: 'Brass Lamp', source: S, type: 'G', rarity: 'none', entries: ['Once lit, it burns for 6 hours on a flask of oil.'] },
+      { name: 'Glow Stick', source: S, type: 'G', rarity: 'none', entries: ['For 1 hour, the stick sheds bright light in a 5-foot radius and dim light for an additional 5 feet.'], light: [{ bright: 5, dim: 10 }] },
+      { name: 'Patched Robe', source: S, type: 'G', rarity: 'none', entries: ['A plain robe with many patches.'] },
+      { name: 'Bottomless Jug', source: S, rarity: 'uncommon', wondrous: true, charges: 3, entries: ['The jug holds water. You can use an action to pour out a gallon.'] },
+      { name: 'Bag of Odd Seeds', source: S, rarity: 'rare', wondrous: true, entries: ['This bag holds {@dice 1d4 + 4} seeds. You can use an action to plant a seed.'] },
+      { name: 'Star Primer', source: S, type: 'G', rarity: 'none', entries: ['If you study this book for 48 hours, you can make a {@dc 15} Intelligence ({@skill Arcana}) check to learn a star\'s name.'] },
+      { name: 'Tin Whistle', source: S, rarity: 'rare', wondrous: true, entries: ['When you blow the whistle, a mist fills the room for 1 hour.'] },
+    ],
+    foundryItem: [
+      { name: 'Tin Whistle', source: S, activities: [{ name: 'Blow', type: 'utility', activation: { type: 'action' } }, { type: 'cast', activation: { type: 'action' }, spell: { uuid: '@spell[light]' } }] },
+    ],
+    magicvariant: [
+      { name: 'Hushed Armor', type: 'GV', requires: [{ armor: true }], inherits: { namePrefix: 'Hushed ', source: S, rarity: 'rare', entries: ['As an action, you can make this armor silent for 1 hour.'] } },
+      { name: 'Thorned Armor', type: 'GV', requires: [{ armor: true }], inherits: { namePrefix: 'Thorned ', source: S, rarity: 'rare', charges: 3, recharge: 'dawn', entries: ['This armor has 3 charges. You can use an action to grow thorns that deal {@damage 1d4} piercing damage. You can expend 1 charge to calm a plant.'] } },
+    ],
+    foundryMagicvariant: [
+      { name: 'Thorned Armor', source: S, activities: [{ name: 'Grow Thorns', type: 'damage', activation: { type: 'action' }, damage: { parts: [{ number: 1, denomination: 4, types: ['piercing'] }] } }] },
+    ],
+  };
+  const ctx = prepareIntake(items, { exporter, refs });
+  const gated = gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) });
+  const call = planIntake(ctx, emptyIntakeState(), gated)[0];
+  const check = (name: string, rec: Record<string, unknown>) => {
+    const res = checkCall(ctx, call, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop: 'item', name, source: S }, verdict: 'change', why: 'x', ...rec }] })}\n\`\`\``);
+    const r = res.records.find((x) => x.key.name === name)!;
+    return { ...r, after: res.dry.get(r.id)?.after.join('\n') ?? '' };
+  };
+  const idOf = (name: string) => Object.keys((ctx.reading.byRecord.get(`item|${name}|testbrew`)!.data.system as { activities: object }).activities)[0];
+  const pour = { quote: 'You can use an action to pour out a gallon.', type: 'utility', activation: { type: 'action' } };
+
+  it('reads a magic variant under the source in its `inherits`, so it can be asked about', () => {
+    const id = 'magicvariant|hushed armor|testbrew';
+    expect(ctx.reading.byRecord.get(id)).toBeDefined();
+    expect(call.records.map((r) => r.id)).toContain(id);
+    expect(findRecord(items, { prop: 'magicvariant', name: 'Hushed Armor', source: S })?.name).toBe('Hushed Armor');
+  });
+
+  it('puts what a reply writes for a variant on the item it enchants, beside its own enchant activity', () => {
+    const r = check('Hushed Armor', {
+      key: { prop: 'magicvariant', name: 'Hushed Armor', source: S },
+      activities: [{ quote: 'As an action, you can make this armor silent for 1 hour.', type: 'utility', name: 'Hush', activation: { type: 'action' }, duration: { value: '1', units: 'hour' }, effects: [{ foundryId: 'hushed' }] }],
+      effects: [{ quote: 'you can make this armor silent for 1 hour', foundryId: 'hushed', name: 'Silent', duration: { value: 1, units: 'hours' } }],
+    });
+    expect(r.errors).toEqual([]);
+    expect(r.after).toMatch(/^ {2}enchant/m);
+    expect(r.after).toMatch(/^ {2}utility.*Hush/m);
+    // Beside the creator's own side data, theirs stays too.
+    const thorns = check('Thorned Armor', {
+      key: { prop: 'magicvariant', name: 'Thorned Armor', source: S },
+      system: { uses: { max: '3', recovery: [{ period: 'dawn', type: 'recoverAll' }] } },
+      activities: [{ quote: 'You can expend 1 charge to calm a plant.', type: 'utility', name: 'Calm', activation: { type: 'special' }, consumption: { targets: [{ type: 'itemUses', value: '1' }] } }],
+    });
+    expect(thorns.errors).toEqual([]);
+    expect(thorns.after).toMatch(/^ {2}enchant/m);
+    expect(thorns.after).toMatch(/^ {2}damage.*Grow Thorns/m);
+    expect(thorns.after).toMatch(/^ {2}utility.*Calm/m);
+  });
+
+  it('lights an item with the converter\'s own light effect', () => {
+    const quote = 'the stick sheds bright light in a 5-foot radius';
+    expect(promptForCall(ctx, call).text).toMatch(/"name":"Glow Stick: light[^}]*\}[^}]*\}\],"transfer":true,"disabled":true/);
+    const glow = (ctx.reading.byRecord.get('item|glow stick|testbrew')!.data.effects as { _id: string }[])[0]._id;
+    const r = check('Glow Stick', {
+      type: 'equipment',
+      activities: [{ quote, type: 'utility', name: 'Light', activation: { type: 'action' }, effects: [{ foundryId: glow }] }],
+      effects: [{ quote, foundryId: glow, transfer: false }],
+    });
+    expect(r.errors).toEqual([]);
+    expect(r.after).toMatch(/utility "Light" \| action \| applies Glow Stick/);
+    expect(r.after.match(/token\.light\.bright/g)).toHaveLength(1);
+    expect(r.after).not.toContain('(transfer)');
+    expect((r.side!.entry.effects as object[])[0]).not.toHaveProperty('disabled');
+  });
+
+  it('takes a light the reply wrote under its own name for the converter\'s, but not one that has to be lit', () => {
+    const changes = [{ key: 'token.light.bright', mode: 'upgrade', value: '5' }, { key: 'token.light.dim', mode: 'upgrade', value: '10' }];
+    const r = check('Tin Whistle', {});
+    const doc = (...effects: Record<string, unknown>[]) =>
+      ({ data: { type: 'equipment', system: {}, effects: effects.map(({ changes: c, ...e }) => ({ ...e, system: { changes: c } })) } }) as unknown as Parameters<typeof lostParts>[0];
+    const shines = { _id: 'a', name: 'Light', transfer: true, changes };
+    const lit = { _id: 'b', name: 'Glow', transfer: false, changes };
+    const lost = (x: Record<string, unknown>, ...y: Record<string, unknown>[]) => lostParts(doc(x), doc(...y), { ...r, proposed: {} });
+    expect(lost(shines, lit)).toEqual(['effect "Light" is gone']);
+    expect(lost({ ...shines, disabled: true }, lit)).toEqual([]);
+    expect(lost({ ...shines, transfer: false }, { ...lit, changes: changes.slice(1) })).toEqual(['effect "Light" is gone']);
+  });
+
+  it('takes extra damage in the attack, and a second attack for the hits that spend a charge', () => {
+    const id = idOf('ember blade');
+    const r = check('Ember Blade', {
+      system: { uses: { max: '3', recovery: [{ period: 'dawn', type: 'recoverAll' }] } },
+      activities: [
+        { quote: 'deals an extra d4 piercing damage', foundryId: id, damage: { includeBase: true, parts: [{ number: 1, denomination: 4, types: ['piercing'] }] } },
+        { quote: 'you can spend a charge to deal an extra 2d6 fire damage', type: 'attack', name: 'Attack (Charge)', activation: { type: 'action' }, attack: { type: { value: 'melee', classification: 'weapon' } }, consumption: { targets: [{ type: 'itemUses', value: '1' }] }, damage: { includeBase: true, parts: [{ number: 2, denomination: 6, types: ['fire'] }] } },
+      ],
+    });
+    expect(r.errors).toEqual([]);
+    const lines = r.after.split('\n').filter((l) => l.startsWith('  attack'));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('1d4 piercing +base');
+    expect(lines[1]).toContain('2d6 fire +base');
+  });
+
+  it('adds properties to the converter\'s, and takes a named weapon\'s dice only when the reply says it assumes them', () => {
+    const staff = (reason: string) =>
+      check('Ash Staff', {
+        type: 'weapon',
+        system: { type: { value: 'simpleM', baseItem: 'quarterstaff' }, properties: ['ver'], damage: { base: { number: 1, denomination: 6, types: ['bludgeoning'] } } },
+        leftOut: [{ quote: 'This staff can be wielded as a magic quarterstaff.', reason, assumed: true }],
+      });
+    const good = staff("a quarterstaff's 1d6 bludgeoning, from the core rules");
+    expect(good.errors).toEqual([]);
+    expect(good.flags).toContain('assumed-rule');
+    expect((good.side!.entry.system as { properties: string[] }).properties).toEqual(expect.arrayContaining(['mgc', 'ver']));
+    expect(good.after).toMatch(/^weapon\/simpleM/);
+    expect(staff('a rule of the staff').errors.join('\n')).toContain("1d6 isn't in the record's text");
+  });
+
+  it('makes a lamp equipment that spends its oil, and refuses a material it does not name', () => {
+    const lamp = (target?: string) =>
+      check('Brass Lamp', {
+        type: 'equipment',
+        activities: [{ quote: 'Once lit, it burns for 6 hours on a flask of oil.', type: 'utility', activation: { type: 'action' }, duration: { value: '6', units: 'hour' }, consumption: { targets: [{ type: 'material', value: '1', ...(target ? { target } : {}) }] } }],
+      });
+    expect(lamp('oil').errors).toEqual([]);
+    expect(lamp('oil').after).toMatch(/^equipment[^]*spends material 1/);
+    expect(lamp().errors.join('\n')).toContain('without naming it');
+  });
+
+  it('takes clothing and a studied book as equipment', () => {
+    const robe = check('Patched Robe', { type: 'equipment', system: { type: { value: 'clothing' } } });
+    expect(robe.errors).toEqual([]);
+    expect(robe.after).toBe('equipment/clothing');
+    const book = check('Star Primer', {
+      type: 'equipment',
+      activities: [{ quote: 'If you study this book for 48 hours, you can make a DC 15 Intelligence (Arcana) check', type: 'check', activation: { type: 'hour', value: 48 }, check: { associated: ['arc'], ability: 'int', dc: { calculation: '', formula: '15' } } }],
+    });
+    expect(book.errors).toEqual([]);
+    expect(book.after).toContain('check | 48 hour');
+  });
+
+  it('opens a jug as a container only when the reply says what is lost', () => {
+    const leftOut = [{ quote: pour.quote, reason: 'a container holds no activities' }];
+    expect(check('Bottomless Jug', { type: 'container', leftOut })).toMatchObject({ errors: [], verdict: 'change', after: 'container' });
+    expect(check('Bottomless Jug', { type: 'container' }).errors.join('\n')).toContain("loses the converter's uses");
+    expect(check('Bottomless Jug', { type: 'container', leftOut, activities: [pour] }).errors.join('\n')).toContain('put what they would do in leftOut');
+    expect(check('Bottomless Jug', { type: 'container', leftOut, system: { uses: { max: '3' } } }).errors.join('\n')).toContain('uses on a container item');
+    expect(check('Star Primer', { system: { uses: { max: '3' } } }).errors.join('\n')).toContain('uses on a loot item');
+  });
+
+  it("changes an activity of the creator's side data in place, and keeps the rest as they wrote them", () => {
+    const r = check('Tin Whistle', {
+      sideData: 'keep',
+      activities: [{ quote: 'a mist fills the room for 1 hour', foundryId: idOf('tin whistle'), duration: { value: '1', units: 'hour' } }],
+    });
+    expect(r.errors).toEqual([]);
+    expect(r.after.match(/"Blow"/g)).toHaveLength(1);
+    expect(r.after.match(/^  cast/gm)).toHaveLength(1);
+    expect(r.side!.entry._merge).toBeUndefined();
+    const cast = (r.side!.entry.activities as { type: string; spell?: { uuid?: string } }[]).find((a) => a.type === 'cast');
+    expect(cast?.spell?.uuid).toBe('@spell[light]');
+  });
+
+  it('refuses dice in a uses maximum, and warns of uses nothing brings back', () => {
+    const seeds = (max: string) =>
+      check('Bag of Odd Seeds', {
+        system: { uses: { max } },
+        activities: [{ quote: 'You can use an action to plant a seed.', type: 'utility', activation: { type: 'action' }, consumption: { targets: [{ type: 'itemUses', value: '1' }] } }],
+      });
+    expect(seeds('1d4 + 4').errors.join('\n')).toContain('takes no dice');
+    expect(seeds('8').errors).toEqual([]);
+    expect(seeds('8').warnings.join('\n')).toContain('no recovery');
+  });
+});
+
+describe('items beside side data, a world and the book\'s own rules', () => {
+  const S = 'TestBrew';
+  const items = {
+    _meta: brew._meta,
+    condition: [
+      { name: 'Jolted', source: S, entries: ['A jolted creature takes {@damage 1d4} lightning damage at the start of its turn. It is {@condition numbed|TestBrew}.'] },
+      { name: 'Numbed', source: S, entries: ['A numbed creature drops what it holds.'] },
+      { name: 'Muddled', source: S, entries: ['Nobody names this one.'] },
+      { name: 'Smoking', source: S, entries: ['Smoke pours off you.'] },
+    ],
+    item: [
+      { name: 'Quake Maul', source: S, type: 'M', rarity: 'rare', weaponCategory: 'martial', dmg1: '2d6', dmgType: 'B', entries: ['Each creature within 10 feet must succeed on a {@dc 14} Dexterity saving throw or fall.', 'Objects take 3d8 thunder damage.', 'A curse lets the maul strike as cold.'] },
+      { name: 'Swift Boots', source: S, rarity: 'rare', wondrous: true, attachedSpells: ['jump', 'longstrider'], entries: ['You can use a bonus action to double your speed until the end of your next turn.'] },
+      { name: 'Tin Lantern', source: S, type: 'G', rarity: 'none', entries: ['It sheds bright light in a 20-foot radius and dim light for 20 more. It burns for 6 hours on a flask of oil.'] },
+      { name: 'Spark Ring', source: S, type: 'RG', rarity: 'rare', entries: ['As an action you can lash out with a melee attack that deals 1d8 lightning damage, and the target is {@condition jolted|TestBrew}.', 'You can force a creature to make a Constitution saving throw.'] },
+      { name: 'Sour Draught', source: S, type: 'P', rarity: 'common', entries: ['When you drink it, you gain a jolt of energy. An hour later you take {@damage 1d6} poison damage.'] },
+      { name: 'Knotted Cord', source: S, type: 'G', rarity: 'none', entries: ['As an action you can tie a knot with a {@dc 10} Dexterity check. The cord bursts on a {@dc 20} Strength check. Smoking a pipe near it is unwise.', 'You can bind a creature. It has the Smoking condition while bound.'] },
+      { name: 'Tally Blade', source: S, type: 'M', rarity: 'rare', weaponCategory: 'martial', dmg1: '1d8', dmgType: 'S', charges: 9, entries: ['The blade has 3 charges left. It deals 1d6 damage, or 1d10 with two hands. You must be attuned to it.', 'It can hold 3d4 sparks.'] },
+      { name: 'Wisp Wand', source: S, type: 'WD', rarity: 'uncommon', attachedSpells: { daily: { 1: ['light'] } }, entries: ['You can cast {@spell light} at will, and {@spell daylight} once per day.'] },
+    ],
+    foundryItem: [
+      {
+        name: 'Quake Maul', source: S,
+        activities: [
+          { type: 'attack', activation: { type: 'action' } },
+          { name: 'Quake', type: 'save', activation: { type: 'action' }, range: { value: '10', units: 'ft' }, save: { ability: ['dex'], dc: { calculation: '', formula: '14' } } },
+          { name: 'Rubble', type: 'utility', activation: { type: '' } },
+        ],
+      },
+      {
+        name: 'Knotted Cord', source: S, system: { 'uses.max': '1', weight: { value: 5 } }, img: 'cord.webp',
+        activities: [
+          { name: 'Tie', type: 'check', activation: { type: 'action' }, check: { associated: ['slt'], dc: { formula: '10' } } },
+          { name: 'Burst', type: 'check', activation: { type: 'action' }, check: { associated: ['ath'], dc: { formula: '20' } } },
+        ],
+      },
+      { name: 'Swift Boots', source: S, activities: [{ type: 'cast', spell: { uuid: '@spell[Jump|PHB]' } }, { name: 'Dash', type: 'utility', activation: { type: 'bonus' }, effects: [{ foundryId: 'swift' }] }], effects: [{ foundryId: 'swift', name: 'Swift', description: 'Twice as fast.', transfer: true, changes: [{ key: 'system.attributes.movement.multiplier', mode: 'multiply', value: '2' }] }] },
+    ],
+  };
+  const oil: CompendiumEntry[] = [
+    { uuid: 'Compendium.dnd5e.items.Item.oil', name: 'Oil Flask', type: 'consumable', rules: '2014' },
+    { uuid: 'Compendium.dnd5e.equipment24.Item.oil', name: 'Oil', type: 'consumable', rules: '2024' },
+    { uuid: 'Compendium.dnd5e.spells.Item.light', name: 'Light', type: 'spell', level: 0 },
+    { uuid: 'Compendium.dnd5e.spells.Item.daylight', name: 'Daylight', type: 'spell', level: 3 },
+  ];
+  const context = (compendium?: typeof oil) =>
+    prepareIntake(items, {
+      refs,
+      exporter: (b) => exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {}, ...(compendium ? { world: { compendium } } : {}) }, { folders: false }) as unknown as ExportLike,
+      ...(compendium ? { compendium } : {}),
+    });
+  const ctx = context(oil);
+  const callOf = (c: typeof ctx) => planIntake(c, emptyIntakeState(), gateAll(c, { all: new Set(c.families.map((f) => f.id)) }))[0];
+  const check = (name: string, rec: Record<string, unknown>, c = ctx) => {
+    const res = checkCall(c, callOf(c), `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop: 'item', name, source: S }, verdict: 'change', why: 'x', ...rec }] })}\n\`\`\``);
+    const r = res.records.find((x) => x.key.name === name)!;
+    return { ...r, errs: r.errors.join('\n'), warns: r.warnings.join('\n'), after: res.dry.get(r.id)?.after.join('\n') ?? '' };
+  };
+  type Act = { foundryId?: string; name?: string; type: string; range?: object; activation?: object; spell?: { uuid?: string } };
+  const doc = (name: string) => ctx.reading.byRecord.get(`item|${name}|testbrew`)!;
+  const act = (name: string, called: string) =>
+    Object.values((doc(name).data.system as { activities: Record<string, { _id: string; name?: string; type: string }> }).activities).find((a) => (a.name || a.type) === called)!._id;
+
+  it('keeps every activity of theirs when one changes and another is added, each with its own id', () => {
+    const r = check('Quake Maul', {
+      sideData: 'keep',
+      activities: [
+        { quote: 'Each creature within 10 feet must succeed', foundryId: act('quake maul', 'Quake'), target: { affects: { type: 'creature' } } },
+        { quote: 'Objects take 3d8 thunder damage.', type: 'damage', name: 'Objects', activation: { type: 'special' }, damage: { parts: [{ number: 3, denomination: 8, types: ['thunder'] }] } },
+      ],
+    });
+    expect(r.errs).toBe('');
+    const acts = r.side!.entry.activities as Act[];
+    expect(new Set(acts.map((a) => a.foundryId)).size).toBe(4);
+    expect(r.after.split('\n').filter((l) => /^  (attack|save|utility|damage)/.test(l))).toHaveLength(4);
+    // Its feet stay feet (a range is "self" by default), and no action is added to one without.
+    expect(acts.find((a) => a.name === 'Quake')?.range).toEqual({ value: '10', units: 'ft' });
+    expect(acts.find((a) => a.name === 'Rubble')?.activation).toEqual({ type: '' });
+  });
+
+  it('turns an always-on effect of theirs into one an activity applies, keeping its text', () => {
+    const r = check('Swift Boots', {
+      sideData: 'keep',
+      effects: [{ quote: 'double your speed until the end of your next turn', foundryId: 'swift', name: 'Swift', transfer: false, duration: { value: 1, expiry: 'sourceEnd' } }],
+    });
+    expect(r.errs).toBe('');
+    expect(r.side!.entry.effects).toEqual([
+      expect.objectContaining({ name: 'Swift', description: 'Twice as fast.', duration: { expiry: 'sourceEnd' } }),
+    ]);
+    expect((r.side!.entry.effects as object[])[0]).not.toHaveProperty('transfer');
+    expect(r.after).not.toContain('(transfer)');
+    expect(check('Swift Boots', { effects: [{ quote: 'double your speed', foundryId: 'swift', duration: { expiry: 'someday' } }] }).errs).toContain('expiry');
+  });
+
+  it('says what a merge would lose, unless the reply changes it', () => {
+    const d = (activities: Record<string, object>, effects: object[] = []): RecordDoc => ({ pack: 'item', notes: [], data: { type: 'equipment', system: { activities, uses: { max: '3' }, properties: ['mgc'] }, effects } });
+    const quake = { _id: 'a'.repeat(16), type: 'save', name: 'Quake', range: { value: '10', units: 'ft' } };
+    const before = d({ a: quake }, [{ _id: 'e'.repeat(16), name: 'Aglow', system: { changes: [] } }]);
+    const r = { ...check('Tin Lantern', {}), proposed: {} };
+    expect(lostParts(before, before, r)).toEqual([]);
+    expect(lostParts(before, d({ a: { ...quake, range: { units: 'self' } } }), r)).toEqual(['activity "Quake" lost its range.value', 'activity "Quake" lost its range.units', 'effect "Aglow" is gone']);
+    const asked = { ...r, proposed: { activities: [{ foundryId: quake._id, range: { value: '', units: 'self' } }], effects: [{ foundryId: 'e'.repeat(16), drop: true }] } };
+    expect(lostParts(before, d({ a: { ...quake, range: { units: 'self' } } }), asked)).toEqual([]);
+    expect(lostParts(before, d({}), r)[0]).toBe('activity "Quake" is gone');
+  });
+
+  it("keeps a potion's own Use when a reply adds what comes later", () => {
+    const r = check('Sour Draught', {
+      system: { uses: { autoDestroy: false } },
+      activities: [{ quote: 'An hour later you take 1d6 poison damage.', type: 'damage', name: 'Aftertaste', activation: { type: 'special' }, damage: { parts: [{ number: 1, denomination: 6, types: ['poison'] }] } }],
+    });
+    expect(r.errs).toBe('');
+    expect(r.after).toContain('utility "Use"');
+    expect(r.after).toContain('damage "Aftertaste"');
+  });
+
+  it('takes light, skill, tool and attack advantage keys', () => {
+    const changes = [['token.light.bright', '20'], ['token.light.dim', '40'], ['system.skills.prf.value', '1'], ['system.tools.flute.value', '1'], ['system.rolls.attack.mode', '1'], ['system.rolls.attack.mwak.mode', '1']];
+    const r = check('Tin Lantern', {
+      effects: [{ quote: 'It sheds bright light in a 20-foot radius', foundryId: 'lit', name: 'Lit', transfer: true, changes: changes.map(([key, value]) => ({ key, mode: 'upgrade', value })) }],
+    });
+    expect(r.errs).toBe('');
+  });
+
+  it("checks a material against the book's and the world's items, and shows the ones a text could spend", () => {
+    const lamp = (target: string) => ({ type: 'equipment', activities: [{ quote: 'It burns for 6 hours on a flask of oil.', type: 'utility', activation: { type: 'action' }, consumption: { targets: [{ type: 'material', value: '1', target }] } }] });
+    expect(check('Tin Lantern', lamp('oil-flask')).errs).toBe('');
+    expect(check('Tin Lantern', lamp('oil')).errs).toContain('there is oil-flask');
+    // Without the world's list it can only warn.
+    const alone = check('Tin Lantern', lamp('oil'), context());
+    expect(alone.errs).toBe('');
+    expect(alone.warns).toContain('no item of the book');
+    expect(promptForCall(ctx, callOf(ctx)).text).toContain('items its text could spend (a "material" target): oil-flask (Oil Flask)\n');
+  });
+
+  it("gives the definitions of the book's conditions the records name, which a reply may quote", () => {
+    const text = promptForCall(ctx, callOf(ctx)).text;
+    expect(text).toContain('Jolted: A jolted creature takes 1d4 lightning damage at the start of its turn. It is numbed.');
+    // The one its definition names too.
+    expect(text).toContain('Numbed: A numbed creature drops what it holds.');
+    expect(text).not.toContain('Nobody names this one');
+    const r = check('Spark Ring', { effects: [{ quote: 'A jolted creature takes 1d4 lightning damage', foundryId: 'jolted', name: 'Jolted' }] });
+    expect(r.errs).toBe('');
+  });
+
+  it("knows the book's conditions by their bare name, not the word in another sense", () => {
+    const names = (text: string) => namedConditions({ entries: [text] }, items).map((c) => c.name);
+    expect(names('It has the Smoking condition while bound.')).toEqual(['Smoking']);
+    expect(names('On a hit the target is smoking until its next turn.')).toEqual(['Smoking']);
+    expect(names('Each ally gains Jolted.')).toEqual(['Jolted', 'Numbed']);
+    expect(names('Smoking a pipe near it is unwise.')).toEqual([]);
+  });
+
+  it('keeps what a reply does not drop when their side data is removed, with the rest of what they set', () => {
+    const bind = { quote: 'You can bind a creature.', type: 'utility', name: 'Bind', activation: { type: 'action' } };
+    const r = check('Knotted Cord', { sideData: 'remove', activities: [{ quote: 'you can tie a knot', foundryId: act('knotted cord', 'Tie'), range: { units: 'touch' } }, bind] });
+    expect(r.errs).toBe('');
+    expect((r.side!.entry.activities as Act[]).map((a) => a.name)).toEqual(['Tie', 'Burst', 'Bind']);
+    expect(r.side!.entry).toMatchObject({ img: 'cord.webp', system: { uses: { max: '1' }, weight: { value: 5 } } });
+    // Dropped ones go; and with nothing else said, theirs goes whole.
+    const dropped = check('Knotted Cord', { sideData: 'remove', activities: [{ foundryId: act('knotted cord', 'Burst'), drop: true }, bind] });
+    expect(dropped.errs).toBe('');
+    expect((dropped.side!.entry.activities as Act[]).map((a) => a.name)).toEqual(['Tie', 'Bind']);
+    expect(check('Knotted Cord', { sideData: 'remove' })).toMatchObject({ verdict: 'change', errs: '' });
+  });
+
+  it('adds to their activities without moving the ids of theirs, and keeps their system fields', () => {
+    const ids = [act('knotted cord', 'Tie'), act('knotted cord', 'Burst')];
+    const add = (name: string) => ({ quote: 'You can bind a creature.', type: 'check', name, activation: { type: 'action' }, check: { associated: ['ath'], dc: { formula: '12' } } });
+    const r = check('Knotted Cord', { sideData: 'keep', system: { uses: { max: '2' } }, activities: [add('Bind'), add('Hold')] });
+    expect(r.errs).toBe('');
+    expect((r.side!.entry.activities as Act[]).map((a) => a.foundryId).slice(0, 2)).toEqual(ids);
+    expect(r.side!.entry.system).toEqual({ uses: { max: '2' }, weight: { value: 5 } });
+  });
+
+  it('starts an item with charges gone, fills it with a roll, and writes a two-handed die and attunement', () => {
+    const r = check('Tally Blade', {
+      system: { uses: { max: '9', spent: 6 }, damage: { base: { number: 1, denomination: 6, types: ['slashing'] }, versatile: { number: 1, denomination: 10, types: ['slashing'] } }, attunement: 'required' },
+      activities: [{ quote: 'It can hold 3d4 sparks.', type: 'utility', name: 'Count', activation: { type: 'special' }, consumption: { targets: [{ type: 'itemUses', value: '-3d4' }] } }],
+    });
+    expect(r.errs).toBe('');
+    expect(check('Tally Blade', { system: { uses: { max: '9', spent: 12 } } }).errs).toContain('12 spent of 9');
+    expect(check('Tally Blade', { system: { uses: { spent: '3d4' } } }).errs).toContain("isn't a whole number");
+    expect(check('Tally Blade', { system: { attunement: 'yes' } }).errs).toContain('attunement');
+  });
+
+  it('takes a kit by its key for a check, and no other word', () => {
+    const roll = (tool: string) => check('Spark Ring', { activities: [{ quote: 'you can lash out with a melee attack', type: 'check', activation: { type: 'action' }, check: { associated: [tool], ability: 'cha' } }] }).errs;
+    expect(roll('disg')).toBe('');
+    expect(roll('disguise')).toContain('"disguise"');
+  });
+
+  it("names the attached spells the creator's side data doesn't cast", () => {
+    expect(promptForCall(ctx, callOf(ctx)).text).toContain("attached spells the creator's side data doesn't cast: longstrider");
+  });
+
+  it("reads the casts the world's spells allow, corrects one by its id, and adds another beside it", () => {
+    const quote = 'You can cast light at will, and daylight once per day.';
+    const light = act('wisp wand', 'cast');
+    const r = check('Wisp Wand', {
+      activities: [
+        { quote, foundryId: light, uses: { max: '', recovery: [] }, consumption: { targets: [] } },
+        { quote, type: 'cast', activation: { type: 'action' }, spell: { uuid: '@spell[Daylight|PHB]' }, uses: { max: '1', recovery: [{ period: 'day', type: 'recoverAll' }] } },
+      ],
+    });
+    expect(r.errs).toBe('');
+    expect(r.after.match(/^  cast .*casts light\b/gm)).toHaveLength(1);
+    expect(r.after.match(/^  cast .*casts daylight.*uses 1/gm)).toHaveLength(1);
+    expect(r.after).not.toMatch(/casts light.*uses 1/);
+  });
+
+  it("shows a weapon's damage, and takes its dice as another type", () => {
+    expect(readingOf(doc('quake maul'), new Map()).damage).toEqual({ base: { number: 2, denomination: 6, types: ['bludgeoning'] } });
+    const r = check('Quake Maul', {
+      sideData: 'keep',
+      activities: [{ quote: 'A curse lets the maul strike as cold.', type: 'attack', name: 'Cold Strike', activation: { type: 'action' }, attack: { type: { value: 'melee', classification: 'weapon' } }, damage: { includeBase: false, critical: { bonus: '6' }, parts: [{ number: 2, denomination: 6, types: ['cold'] }] } }],
+    });
+    expect(r.errs).toBe('');
+  });
+
+  it('refuses a save with no DC unless leftOut tells the creator', () => {
+    const quote = 'You can force a creature to make a Constitution saving throw.';
+    const save = { activities: [{ quote, type: 'save', activation: { type: 'action' }, save: { ability: ['con'] } }] };
+    expect(check('Spark Ring', save).errs).toContain("leftOut doesn't tell the creator");
+    expect(check('Spark Ring', { ...save, leftOut: [{ quote, reason: 'the text gives no DC' }] }).errs).toBe('');
+  });
+
+  it("warns that an item that isn't a weapon adds no proficiency bonus", () => {
+    const attack = (bonus: string) =>
+      check('Spark Ring', { activities: [{ quote: 'you can lash out with a melee attack', type: 'attack', activation: { type: 'action' }, attack: { bonus, type: { value: 'melee', classification: 'weapon' } }, damage: { parts: [{ number: 1, denomination: 8, types: ['lightning'] }] } }] });
+    expect(attack('').warns).toContain('adds no proficiency bonus');
+    expect(attack('@prof').warns).not.toContain('adds no proficiency bonus');
+  });
+});
+
 describe('text helpers', () => {
   it('shows tags as the site does', () => {
     expect(untag('{@dc 15} and {@damage 2d6} and {@creature hound|TestBrew|hounds}')).toBe('DC 15 and 2d6 and hounds');
@@ -529,6 +953,23 @@ describe('text helpers', () => {
     expect(untag('{@atkr m} {@hit 7}, reach 5 ft. {@h}9')).toBe('Melee Attack Roll: +7, reach 5 ft. Hit: 9');
     const text = loose('{@actSave dex} {@dc 14}, each creature in a cone. {@actSaveFail} 21 ({@damage 6d6}) Cold damage.');
     expect(quoteIn('Dexterity Saving Throw: DC 14, each creature in a cone. Failure: 21 (6d6) Cold damage.', text)).toBe(true);
+  });
+  it('takes a quote that differs by a word of the same meaning, never by one that changes the rule', () => {
+    const text = loose("On a success, you can't use this property again until you finish a {@variantrule Short Rest|XPHB|Short} or {@variantrule Long Rest|XPHB}. Each creature within 10 feet takes {@damage 2d6} fire damage and falls.");
+    const near = (q: string) => quoteNear(q, text);
+    expect(near("On a success, you can't use this property again until you finish a Short Rest or Long Rest.")).toBe(true);
+    expect(near('Each creature within 10 feet takes the 2d6 fire damage and falls.')).toBe(true);
+    for (const q of [
+      'On a success, you can use this property again until you finish a Short or Long Rest.',
+      "On a success, you can't use this property again unless you finish a Short or Long Rest.",
+      "On a success, you can't use this property again until you finish a Short and Long Rest.",
+      'Each creature within 20 feet takes 2d6 fire damage and falls.',
+      'Each creature within 10 feet takes 3d6 fire damage and falls.',
+      'Each creature within 10 feet takes 2d6 cold damage and falls.',
+      'Each creature of your choice within 10 feet takes 2d6 fire damage and falls.',
+      'takes the fire damage',
+    ])
+      expect([q, near(q)]).toEqual([q, false]);
   });
   it('finds a quote loosely, across an ellipsis', () => {
     const text = loose('Each creature must make a {@dc 11} Dexterity saving throw, taking 7 ({@damage 2d6}) fire damage.');

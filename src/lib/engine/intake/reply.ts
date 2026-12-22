@@ -9,21 +9,27 @@
  *      "half" only when the text says half; enums, change keys (old names
  *      rewritten through SHIM_FIELDS) and formula variables against the
  *      reference data; ids name the converter's activities; effect links
- *      resolve; no activities on loot; native fields from the kind's list;
+ *      resolve; no activities or uses on loot or a container, and nothing the
+ *      converter wrote lost without a word; no dice in a uses maximum; native
+ *      fields from the kind's list; a save with no DC said in leftOut;
+ *      materials that exist;
  *      options name the record's own sub-entries; scale identifiers new.
  *   3. Schema: the side-data entry and each native edit against the brew
  *      schema, through a validator passed in (the engine holds no schemas).
  *
  * OUTPUT per record: the verdict, the side-data entry (partials merged over
- * the converter's activities, `_merge` set so the converter's other
- * activities stay, defaults pruned), native edits, options, scales, what was
+ * the converter's activities and effects, `_merge` set so the converter's
+ * others stay; on a record with a creator's side data, the whole of what it
+ * holds, theirs included, in place of theirs), native edits, options, scales, what was
  * left out, and flags review shows (removes the creator's side data, uses
  * a rule the text doesn't state). Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
-import { pruneDefaults, sideEntryKeys, type RecordDoc } from './reading.ts';
-import { recordKeyId, type IntakeRecordKey } from './state.ts';
+import { activity, type ActivityType } from '../json-renderer/foundry/dnd5e/activities.ts';
+import { expandPaths } from '../json-renderer/foundry/dnd5e/side-data.ts';
+import { sideEntryKeys, type RecordDoc } from './reading.ts';
+import { recordKeyId, valueHash, type IntakeRecordKey } from './state.ts';
 import { NATIVE_FIELDS } from './templates.ts';
 
 /** What the checks need to know about one record asked about. */
@@ -43,6 +49,8 @@ export interface ReplyInput {
   scales: ReadonlySet<string>;
   /** The record has the creator's own side data. */
   hasSideData: boolean;
+  /** That side data, combined: what a changed activity of theirs is written back beside. */
+  side?: Obj;
 }
 
 export type ReviewFlag =
@@ -96,6 +104,10 @@ export interface CheckOptions {
   validate?: (doc: Obj) => string[];
   /** The brew's `_meta`, for the schema's mini brews. */
   meta?: Obj;
+  /** The items an activity can spend as a material, by identifier: the book's and the world's. */
+  materials?: ReadonlyMap<string, string>;
+  /** Whether `materials` has the world's: one that isn't there is then an error, else a warning. */
+  world?: boolean;
 }
 
 // ---- parse ---------------------------------------------------------------
@@ -254,6 +266,42 @@ export function quoteIn(quote: string, text: string): boolean {
   return true;
 }
 
+/** Words a quote may have or lack without saying anything else. */
+const LIGHT = new Set(['a', 'an', 'the', 'that', 'which', 'this', 'of', 'is', 'are', 'was', 'be', 'it', 'to', 'then', 'also', 'as']);
+/** Words that make it another rule: numbers, dice, and what turns a sentence round. */
+const FIXED =
+  /\d|^(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|once|twice|thrice|half|halve[sd]?|double[sd]?|triple[sd]?|first|second|third|no|not|never|none|nor|neither|without|cannot|unless|except|until|only|and|or|if|all|any|each|every)$|n't$/;
+/** The same word in another form ("creature", "creatures"). */
+const stem = (w: string) => w.replace(/'s$/, '').replace(/(?:ies|es|s|ed|ing)$/, '');
+
+/**
+ * Whether `quote` is in `text` but for a word or two that change nothing: an
+ * article, another form of the same word, a word said twice or once ("a Short
+ * Rest or Long Rest" for "a Short or Long Rest"). A number, a die, a "not" or
+ * an "until" has to be the text's own.
+ */
+export function quoteNear(quote: string, text: string): boolean {
+  const said = text.split(' ');
+  const near = (q: string[]): boolean => {
+    const allowed = q.length < 6 ? 0 : q.length < 12 ? 1 : 2;
+    const free = (w: string, i: number) => !FIXED.test(w) && (LIGHT.has(w) || said.slice(Math.max(0, i - 4), i).includes(w) || said.slice(i + 1, i + 5).includes(w));
+    const fits = (i: number, j: number, left: number): boolean => {
+      while (j < q.length && said[i] === q[j]) [i, j] = [i + 1, j + 1];
+      if (j === q.length) return true;
+      if (!left || i >= said.length) return false;
+      const [t, w] = [said[i], q[j]];
+      return (
+        (!FIXED.test(t) && !FIXED.test(w) && (stem(t) === stem(w) || (LIGHT.has(t) && LIGHT.has(w))) && fits(i + 1, j + 1, left - 1)) ||
+        (free(t, i) && fits(i + 1, j, left - 1)) ||
+        ((said[i - 1] === w || said[i] === w || free(w, i)) && !FIXED.test(w) && fits(i, j + 1, left - 1))
+      );
+    };
+    return allowed > 0 && said.some((_, i) => fits(i, 0, allowed));
+  };
+  const pieces = quote.split(/\.\.\.|…/).map(loose).filter(Boolean);
+  return pieces.length > 0 && pieces.every((p) => text.includes(p) || near(p.split(' ')));
+}
+
 // ---- checks ------------------------------------------------------------------
 
 const ACTIVITY_TYPES = [
@@ -273,18 +321,84 @@ const FORMULA_REFS = [
 ];
 const DOC_TYPES = ['consumable', 'equipment', 'weapon', 'tool', 'loot', 'container'];
 const NO_ACTIVITIES = new Set(['loot', 'container', 'backpack']);
+/** Equipment dnd5e never counts anyone proficient with (`armorProficienciesMap` has only armor and clothing). */
+const NO_PROFICIENCY = new Set(['ring', 'rod', 'trinket', 'vehicle', 'wand', 'wondrous']);
+/** When an effect ends, beside a length of time: a turn of its source or target, or a rest. */
+const EXPIRIES = ['sourceStart', 'sourceEnd', 'targetStart', 'targetEnd', 'shortRest', 'longRest'];
 
 const clone = <T>(v: T): T => structuredClone(v);
 
-/** A converter's activity as side data writes it: its links to effects by
- * `foundryId` (the schema's name), not `_id`. */
+/** What `v` has that `base` doesn't have the same; lists whole. */
+function differs(v: Obj, base: Obj): Obj {
+  const out: Obj = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (x === undefined) continue;
+    if (isObj(x) && isObj(base[k])) {
+      const d = differs(x, base[k] as Obj);
+      if (Object.keys(d).length) out[k] = d;
+    } else if (JSON.stringify(x) !== JSON.stringify(base[k])) out[k] = x;
+  }
+  return out;
+}
+
+/** Fields of an activity that aren't its data: where it sits, its id, its text (`textOf`). */
+const NOT_DATA = ['_id', 'sort', 'flags', '_stats', 'description'];
+
+/**
+ * A converter's activity as side data writes it: only what differs from what
+ * the exporter fills in for one of its type, so writing it back gives the same
+ * activity. Its links to effects are by `foundryId` (the schema's name), not `_id`.
+ */
 function asSideActivity(a: Obj): Obj {
-  const out = pruneDefaults(clone(a)) as Obj;
-  delete out._id;
+  const type = String(a.type ?? '');
+  const filled = activity(type as ActivityType, 0, { ownerId: '', activation: { type: 'action', value: null } });
+  const own = Object.fromEntries(Object.entries(clone(a)).filter(([k]) => !NOT_DATA.includes(k)));
+  const out: Obj = { ...differs(own, filled as Obj), type };
   if (Array.isArray(out.effects))
     out.effects = out.effects.filter(isObj).map(({ _id, ...rest }) => ({ foundryId: String(_id ?? rest.foundryId ?? ''), ...rest }));
   return out;
 }
+
+/** The text and picture a creator gave an activity or effect of theirs. */
+const textOf = (a: Obj | undefined): Obj =>
+  Object.fromEntries(
+    ['img', 'description', 'descriptionEntries', 'descriptionChat', 'descriptionEntriesChat']
+      .filter((k) => a?.[k] !== undefined)
+      .map((k) => [k, clone(a![k])]),
+  );
+
+/** A document's effect as side data writes it. */
+function asSideEffect(e: Obj): Obj {
+  const sys = isObj(e.system) ? e.system : {};
+  const changes = (Array.isArray(sys.changes) ? sys.changes : Array.isArray(e.changes) ? e.changes : []).filter(isObj);
+  const duration = isObj(e.duration)
+    ? Object.fromEntries(Object.entries(e.duration).filter(([k, v]) => ['value', 'units', 'expiry'].includes(k) && v != null))
+    : {};
+  return {
+    foundryId: String(e._id ?? ''),
+    name: String(e.name ?? ''),
+    ...(typeof e.img === 'string' ? { img: e.img } : {}),
+    ...(Array.isArray(e.statuses) && e.statuses.length ? { statuses: clone(e.statuses) } : {}),
+    ...(changes.length
+      ? {
+          changes: changes.map((c) => ({
+            key: c.key,
+            mode: c.type ?? c.mode,
+            value: c.value,
+            ...(c.priority != null ? { priority: c.priority } : {}),
+            ...(typeof c.phase === 'string' && c.phase !== 'initial' ? { phase: c.phase } : {}),
+          })),
+        }
+      : {}),
+    ...(duration.value !== undefined || duration.expiry !== undefined ? { duration } : {}),
+    ...(e.type === 'enchantment' ? { type: 'enchantment' } : {}),
+    ...(e.transfer === true ? { transfer: true } : {}),
+    ...(e.disabled === true ? { disabled: true } : {}),
+  };
+}
+
+/** An id as the exporter writes it: 16 characters. */
+const fullId = (id: unknown): string => String(id ?? '').slice(0, 16).padEnd(16, 'x');
 const mergeOver = (a: Obj, b: Obj): Obj => {
   for (const [k, v] of Object.entries(b)) a[k] = isObj(v) && isObj(a[k]) ? mergeOver(a[k] as Obj, v) : clone(v);
   return a;
@@ -296,10 +410,26 @@ class Checker {
   refs: IntakeReference;
   text: string;
   scales: Set<string>;
-  constructor(refs: IntakeReference, text: string, scales: Set<string>) {
+  /** What the reply says it assumes (rule 8), as one text. */
+  assumed: string;
+  /** The dice of the weapon the item already is. */
+  weapon: string;
+  constructor(refs: IntakeReference, text: string, scales: Set<string>, assumed = '', weapon = '') {
     this.refs = refs;
     this.text = text;
     this.scales = scales;
+    this.assumed = assumed;
+    this.weapon = weapon;
+  }
+  /** Dice as the text has them: "2d6"; one die also as "a d6". */
+  hasDice(n: number, d: number, text = this.text): boolean {
+    return new RegExp(`(?<!\\d)${n}d${d}(?!\\d)`).test(text) || (n === 1 && new RegExp(`(?<![\\da-z)])d${d}(?!\\d)`).test(text));
+  }
+  /** A uses maximum: a formula, but dnd5e rolls no dice for it. */
+  usesMax(where: string, f: unknown) {
+    this.formula(where, f);
+    if (/\dd\d|\)d\d/.test(String(f ?? '')))
+      this.errors.push(`${where}: dnd5e takes no dice in a uses maximum; give the most "${String(f)}" can come to, and the roll in leftOut`);
   }
   enumIs(where: string, v: unknown, list: readonly string[]) {
     if (v == null || v === '') return;
@@ -325,6 +455,13 @@ class Checker {
       .replace(/(\d|\))d\(/g, '$1*(');
     if (!/^[\d\s+\-*/().,]*$/.test(bare)) this.errors.push(`${where}: formula "${s}" has something that isn't a number, dice or a function`);
   }
+  /** How many are gone at the start: a number, no more than there are. */
+  spent(where: string, uses: Obj) {
+    if (uses.spent == null || uses.spent === 0) return;
+    const n = Number(uses.spent);
+    if (!Number.isInteger(n) || n < 0) this.errors.push(`${where}: "${String(uses.spent)}" isn't a whole number`);
+    else if (/^\d+$/.test(String(uses.max ?? '')) && n > Number(uses.max)) this.errors.push(`${where}: ${n} spent of ${String(uses.max)}`);
+  }
   damage(where: string, parts: unknown) {
     const e = this.refs.enums;
     for (const [i, p] of (Array.isArray(parts) ? parts : []).entries()) {
@@ -332,7 +469,11 @@ class Checker {
       const w = `${where} part ${i + 1}`;
       const n = Number(p.number);
       const d = Number(p.denomination);
-      if (n && d && !this.text.includes(`${n}d${d}`)) this.errors.push(`${w}: ${n}d${d} isn't in the record's text`);
+      if (n && d && !this.hasDice(n, d) && !this.hasDice(n, d, this.weapon)) {
+        // Dice of a rule the text only names ("as a quarterstaff"), which the reply owns up to.
+        if (this.hasDice(n, d, this.assumed)) this.warnings.push(`${w}: ${n}d${d} isn't in the record's text; the reply assumes it`);
+        else this.errors.push(`${w}: ${n}d${d} isn't in the record's text`);
+      }
       for (const t of Array.isArray(p.types) ? p.types : []) this.enumIs(`${w} type`, t, [...e.damage, ...e.healing]);
       this.formula(`${w} bonus`, p.bonus);
       if (isObj(p.custom) && p.custom.enabled) this.formula(`${w} formula`, p.custom.formula);
@@ -352,6 +493,8 @@ function keyPatterns(refs: IntakeReference): RegExp[] {
           .replace(/[.[\]]/g, (c) => `\\${c}`)
           .replace('<abl>', `(${abl})`)
           .replace('<skl>', `(${e.skills.join('|')})`)
+          .replace('<tool>', `(${e.tools.join('|')})`)
+          .replace('<damage>', `(${e.damage.join('|')})`)
           .replace('<move>', `(${e.movement.join('|')})`)
           .replace('<sense>', `(${e.senses.join('|')})`)
           .replace('<atk>', '(mwak|rwak|msak|rsak)')}$`,
@@ -444,7 +587,10 @@ export function checkReply(
     const where = `${String(input.key.name)}`;
     const text = loose(strings(input.quoteText).join(' '));
     const scales = new Set(input.scales);
-    const c = new Checker(refs, text, scales);
+    const assumed = (Array.isArray(r.leftOut) ? r.leftOut.filter(isObj) : []).filter((x) => x.assumed).map((x) => String(x.reason ?? ''));
+    const ownDamage = input.doc && isObj(input.doc.data.system) && isObj(input.doc.data.system.damage) ? input.doc.data.system.damage : {};
+    const weapon = [ownDamage.base, ownDamage.versatile].filter(isObj).map((p) => `${String(p.number || 1)}d${String(p.denomination ?? '')}`);
+    const c = new Checker(refs, text, scales, assumed.join(' ').toLowerCase(), weapon.join(' '));
     const asked = r.verdict;
     const flags = new Set<ReviewFlag>();
     const why = typeof r.why === 'string' ? r.why : '';
@@ -479,10 +625,10 @@ export function checkReply(
         return;
       }
       quotes.push({ what, quote: q });
-      if (!quoteIn(q, text)) c.errors.push(`${where} ${what}: quote not in the record's text: "${q.slice(0, 90)}"`);
+      if (!quoteIn(q, text) && !quoteNear(q, text)) c.errors.push(`${where} ${what}: quote not in the record's text: "${q.slice(0, 90)}"`);
     };
     for (const a of activitiesIn) quote(`activity ${String(a.name ?? a.type ?? a.foundryId)}`, a.quote, !a.drop);
-    for (const x of effectsIn) quote(`effect ${String(x.name)}`, x.quote);
+    for (const x of effectsIn) quote(`effect ${String(x.name ?? x.foundryId)}`, x.quote, !x.drop);
     for (const x of nativeIn) quote(`native ${String(x.field)}`, x.quote);
     for (const x of optionsIn) quote('options', x.quote);
     for (const x of scalesIn) quote(`scale ${String(x.identifier)}`, x.quote);
@@ -597,7 +743,19 @@ export function checkReply(
     }
     const finalType = docType ?? ourType;
     if (activitiesIn.some((a) => !a.drop) && NO_ACTIVITIES.has(finalType))
-      c.errors.push(`${where}: activities on a ${finalType} item, which dnd5e gives no activities; set the record's "type" to one that can hold them`);
+      c.errors.push(`${where}: activities on a ${finalType} item, which dnd5e gives no activities; ${finalType === 'loot' ? 'set the record\'s "type" to one that can hold them' : 'put what they would do in leftOut'}`);
+    if (isObj(system?.uses) && NO_ACTIVITIES.has(finalType))
+      c.errors.push(`${where}: uses on a ${finalType} item, which dnd5e gives none; ${finalType === 'loot' ? 'set the record\'s "type" to one that can hold them' : 'put them in leftOut'}`);
+    // A type with no activities loses the converter's: the reply has to say so.
+    if (docType && docType !== ourType && NO_ACTIVITIES.has(docType) && !leftOut.length) {
+      const had = doc && isObj(doc.data.system) ? doc.data.system : {};
+      const lost = [
+        ...(isObj(had.activities) && Object.keys(had.activities).length ? ['activities'] : []),
+        ...(isObj(had.uses) && had.uses.max ? ['uses'] : []),
+      ];
+      if (lost.length)
+        c.errors.push(`${where}: as a ${docType} it loses the converter's ${lost.join(' and ')}, and leftOut doesn't say so`);
+    }
 
     // Activities, merged over the converter's.
     const ours: Record<string, Obj> = doc && isObj(doc.data.system) && isObj(doc.data.system.activities)
@@ -605,12 +763,37 @@ export function checkReply(
       : {};
     const ourEffects = doc && Array.isArray(doc.data.effects) ? doc.data.effects.filter(isObj) : [];
     const effIds = new Set<string>([
-      ...effectsIn.map((x) => String(x.foundryId ?? '')),
+      ...effectsIn.filter((x) => !x.drop).map((x) => String(x.foundryId ?? '')),
       ...ourEffects.map((x) => String(x._id)),
     ]);
     const activities: Obj[] = [];
-    let dropping = false;
+    const droppedActs = new Set<string>();
+    // A magic variant's own enchantment is always written; it isn't the reply's to repeat.
+    const isVariant = input.key.prop === 'magicvariant';
+    const ourKeys = Object.keys(ours).filter((k) => !(isVariant && ours[k].type === 'enchant'));
+    const ownEffects = ourEffects.filter((o) => !(isVariant && o.type === 'enchantment'));
+    // The creator's own activity behind one of the converter's: written back
+    // as they wrote it, since the converter's copy of a spell has no link
+    // when the world lacks it.
+    const written = Array.isArray(input.side?.activities) ? input.side.activities.filter(isObj) : [];
+    const theirOwn = (o: Obj, id: string, list: Obj[], at: number, count: number): Obj | undefined => {
+      const byName = list.filter((w) => !w.foundryId && String(w.name ?? '') === String(o.name ?? '') && (w.type === o.type || !w.type));
+      return list.find((w) => w.foundryId && fullId(w.foundryId) === id) ?? (byName.length === 1 && o.name ? byName[0] : list.length === count && (list[at].type === o.type || !o.type) ? list[at] : undefined);
+    };
+    const creators: Record<string, Obj | undefined> = Object.fromEntries(ourKeys.map((k, i) => [k, theirOwn(ours[k], k, written, i, ourKeys.length)]));
+    const asWritten = (k: string): Obj => ({ ...(creators[k] ? clone(creators[k]) : asSideActivity(ours[k])), foundryId: k });
+    // An added activity gets an id of its own: without one the exporter
+    // makes it from its place in the list, as it does for the creator's, and
+    // the two could be the same.
+    const newActs = new Set<Obj>();
+    const newId = (id: string, n: number): string => {
+      for (let salt = 0; ; salt++) {
+        const made = valueHash([id, 'added', n, salt]).slice(0, 16);
+        if (!ours[made]) return made;
+      }
+    };
     const isSpell = ourType === 'spell';
+    const ourSubtype = doc && isObj(doc.data.system) && isObj(doc.data.system.type) ? doc.data.system.type.value : '';
     for (const a of activitiesIn) {
       const aw = `${where} activity ${String(a.name ?? a.type ?? a.foundryId)}`;
       const fid = typeof a.foundryId === 'string' ? a.foundryId : undefined;
@@ -620,18 +803,21 @@ export function checkReply(
       }
       if (a.drop) {
         if (!fid) c.errors.push(`${aw}: "drop" needs the converter's activity id`);
-        dropping = true;
+        if (fid) droppedActs.add(fid);
         continue;
       }
       const { quote: _q, drop: _d, ...rest } = a;
-      const base = fid ? asSideActivity(ours[fid]) : undefined;
+      const base = fid ? { ...asSideActivity(ours[fid]), ...textOf(creators[fid]) } : undefined;
+      const theirSpell = fid ? creators[fid]?.spell : undefined;
+      if (base && isObj(base.spell) && !base.spell.uuid && isObj(theirSpell)) base.spell.uuid = theirSpell.uuid;
       if (base && typeof rest.type === 'string' && rest.type !== base.type) {
         for (const k of Object.keys(base)) if (!SHARED_FIELDS.includes(k)) delete base[k];
         c.warnings.push(`${aw}: type ${String(ours[fid!].type)} → ${rest.type}; the converter's ${String(ours[fid!].type)} fields dropped`);
       }
       const full = base ? mergeOver(base, rest) : clone(rest);
       delete full._id;
-      if (fid) full.foundryId = fid;
+      full.foundryId = fid ?? newId(input.id, activities.length);
+      if (!fid) newActs.add(full);
       c.enumIs(`${aw} type`, full.type, ACTIVITY_TYPES);
       if (!full.type) c.errors.push(`${aw}: no type`);
       const act = isObj(full.activation) ? full.activation : {};
@@ -645,10 +831,24 @@ export function checkReply(
         c.enumIs(`${aw} consumption`, t.type, e.consumption);
         if (t.type === 'itemUses' && t.target)
           c.warnings.push(`${aw}: spends another item's uses ("${String(t.target)}"): the converter can't link it`);
+        // dnd5e finds the item on the creature by its identifier, and won't run the activity without one.
+        if (t.type === 'material') {
+          const name = String(t.target ?? '');
+          if (!/^([a-z]+:)?[a-z0-9]+(-[a-z0-9]+)*$/.test(name))
+            c.errors.push(`${aw}: spends a material without naming it; "target" is an item's identifier (its name in lower case with hyphens)`);
+          else if (opts.materials && !opts.materials.has(name.replace(/^[a-z]+:/, ''))) {
+            const like = [...opts.materials.keys()].filter((k) => k.split('-').some((w) => name.split('-').includes(w))).slice(0, 5);
+            const said = `${aw}: spends "${name}", which is no item of ${opts.world ? "the book's or the world's" : "the book's"}${like.length ? ` (there is ${like.join(', ')})` : ''}`;
+            if (opts.world) c.errors.push(said);
+            else c.warnings.push(said);
+          }
+        }
       }
+      for (const t of Array.isArray(cons.targets) ? cons.targets.filter(isObj) : []) c.formula(`${aw} consumption`, t.value);
       if (isObj(cons.scaling)) c.formula(`${aw} scaling max`, cons.scaling.max);
       const uses = isObj(full.uses) ? full.uses : {};
-      c.formula(`${aw} uses max`, uses.max);
+      c.usesMax(`${aw} uses max`, uses.max);
+      c.spent(`${aw} uses spent`, uses);
       for (const rc of Array.isArray(uses.recovery) ? uses.recovery.filter(isObj) : [])
         c.enumIs(`${aw} recovery`, rc.period, [...e.recovery, 'recharge']);
       const save = isObj(full.save) ? full.save : undefined;
@@ -657,11 +857,18 @@ export function checkReply(
       if (check) {
         c.enumIs(`${aw} check ability`, check.ability, ABL);
         for (const s of Array.isArray(check.associated) ? check.associated : [])
-          if (!e.skills.includes(String(s)) && !/^[a-z]+$/.test(String(s))) c.errors.push(`${aw}: check "${String(s)}"`);
+          c.enumIs(`${aw} check`, s, [...e.skills, ...e.tools, ...e.toolTypes]);
       }
-      for (const dc of [save?.dc, check?.dc].filter(isObj)) {
+      for (const [i, dc] of [save ? (isObj(save.dc) ? save.dc : {}) : undefined, check?.dc].entries()) {
+        if (!isObj(dc)) continue;
         c.enumIs(`${aw} dc`, dc.calculation, ['', 'spellcasting', ...ABL]);
-        if (!dc.calculation && !dc.formula) c.warnings.push(`${aw}: no DC (the reply should say why in leftOut)`);
+        // dnd5e reads a save's blank DC as 0, so the creator has to hear of
+        // it. (A check without one is just rolled.)
+        if (i === 0 && !dc.calculation && !dc.formula) {
+          if (leftOut.some((x) => /\bDCs?\b|\bsav(e|es|ing)\b/i.test(`${String(x.quote ?? '')} ${String(x.reason ?? '')}`)))
+            c.warnings.push(`${aw}: no DC, which dnd5e reads as 0: the creator has to set it`);
+          else c.errors.push(`${aw}: no DC, and leftOut doesn't tell the creator; say it there with the sentence that asks for the roll`);
+        }
         c.formula(`${aw} dc`, dc.formula);
       }
       const atk = isObj(full.attack) ? full.attack : undefined;
@@ -671,6 +878,13 @@ export function checkReply(
         c.enumIs(`${aw} attack type`, t.value, ['', 'melee', 'ranged']);
         c.enumIs(`${aw} attack classification`, t.classification, ['', 'weapon', 'spell', 'unarmed']);
         c.formula(`${aw} attack bonus`, atk.bonus);
+        const crit = isObj(atk.critical) ? atk.critical.threshold : undefined;
+        if (crit != null && !(Number.isInteger(crit) && Number(crit) > 1 && Number(crit) <= 20)) c.errors.push(`${aw} critical threshold: ${String(crit)}`);
+        // Weapons add the proficiency bonus; a ring or a wand doesn't.
+        const kind = isObj(system?.type) && system.type.value ? system.type.value : ourSubtype;
+        const adds = finalType === 'weapon' || isSpell || !DOC_TYPES.includes(finalType) || (finalType === 'equipment' && !NO_PROFICIENCY.has(String(kind)));
+        if (!adds && !atk.flat && !/@prof|@attributes\.prof/.test(String(atk.bonus ?? '')))
+          c.warnings.push(`${aw}: ${finalType} adds no proficiency bonus to an attack; "bonus": "@prof" adds it`);
       }
       const dmg = isObj(full.damage) ? full.damage : undefined;
       if (dmg) {
@@ -700,9 +914,23 @@ export function checkReply(
 
     // Effects.
     const effects: Obj[] = [];
+    // The converter's effects a reply changes or drops, by id.
+    const changedEffects = new Map<string, Obj | null>();
+    const writtenEffects = Array.isArray(input.side?.effects) ? input.side.effects.filter(isObj) : [];
+    const creatorsEffect = (o: Obj): Obj | undefined =>
+      theirOwn({ name: o.name }, String(o._id), writtenEffects, ownEffects.indexOf(o), ownEffects.length);
+    const seenEffects = new Set<string>();
     for (const x of effectsIn) {
-      const ew = `${where} effect ${String(x.name)}`;
-      const { quote: _q, ...rest } = x;
+      const ew = `${where} effect ${String(x.name ?? x.foundryId)}`;
+      const { quote: _q, drop, ...rest } = x;
+      const own = ourEffects.find((o) => String(o._id) === fullId(rest.foundryId));
+      if (seenEffects.has(fullId(rest.foundryId))) c.errors.push(`${ew}: two effects with the foundryId "${String(rest.foundryId)}"`);
+      seenEffects.add(fullId(rest.foundryId));
+      if (drop) {
+        if (!own) c.errors.push(`${ew}: "drop" needs the id of one of the converter's effects`);
+        else changedEffects.set(String(own._id), null);
+        continue;
+      }
       for (const s of Array.isArray(rest.statuses) ? rest.statuses : [])
         c.enumIs(`${ew} status`, s, [...e.conditions, ...e.statuses]);
       for (const ch of Array.isArray(rest.changes) ? rest.changes.filter(isObj) : []) {
@@ -718,63 +946,112 @@ export function checkReply(
       }
       if (isObj(rest.duration) && rest.duration.units)
         c.enumIs(`${ew} duration`, rest.duration.units, ['seconds', 'minutes', 'hours', 'days', 'rounds', 'turns']);
+      if (isObj(rest.duration) && rest.duration.expiry) {
+        c.enumIs(`${ew} expiry`, rest.duration.expiry, EXPIRIES);
+        // One that ends on a turn or a rest has no length; dnd5e clears it.
+        rest.duration = { expiry: rest.duration.expiry };
+      }
       if (!/^[A-Za-z0-9]{1,16}$/.test(String(rest.foundryId ?? ''))) c.errors.push(`${ew}: foundryId "${String(rest.foundryId)}" must be 1-16 letters or digits`);
-      effects.push(rest);
+      const full: Obj = own ? { ...asSideEffect(own), ...textOf(creatorsEffect(own)), ...rest, foundryId: String(own._id) } : rest;
+      // One that an activity applies now isn't one to switch on by hand.
+      if (own && rest.transfer === false && !('disabled' in rest)) delete full.disabled;
+      // The schema writes these two only when true.
+      for (const k of ['transfer', 'disabled']) if (full[k] !== true) delete full[k];
+      if (own) changedEffects.set(String(own._id), full);
+      effects.push(full);
     }
 
     // System fields.
     if (system) {
       const u = isObj(system.uses) ? system.uses : undefined;
       if (u) {
-        c.formula(`${where} uses max`, u.max);
+        c.usesMax(`${where} uses max`, u.max);
+        c.spent(`${where} uses spent`, { ...(doc && isObj(doc.data.system) && isObj(doc.data.system.uses) ? doc.data.system.uses : {}), ...u });
         for (const rc of Array.isArray(u.recovery) ? u.recovery.filter(isObj) : [])
           c.enumIs(`${where} recovery`, rc.period, [...e.recovery, 'recharge']);
+        const ourUses = doc && isObj(doc.data.system) && isObj(doc.data.system.uses) ? doc.data.system.uses : {};
+        const back = Array.isArray(u.recovery) ? u.recovery : Array.isArray(ourUses.recovery) ? ourUses.recovery : [];
+        if (u.max && !back.length && finalType !== 'consumable')
+          c.warnings.push(`${where}: uses with no recovery, so nothing brings them back`);
       }
+      if (isObj(system.damage)) c.damage(`${where} weapon damage`, [system.damage.base, system.damage.versatile]);
       if (isObj(system.type) && system.type.value) {
         const t = String(system.type.value);
         const all = [...e.consumableTypes, ...e.lootTypes, ...e.armor, ...e.miscEquipment, ...e.weaponTypes, ...e.featureTypes, ...e.toolTypes];
         c.enumIs(`${where} system type`, t, all);
       }
       for (const p of Array.isArray(system.properties) ? system.properties : []) c.enumIs(`${where} property`, p, e.properties);
+      c.enumIs(`${where} attunement`, system.attunement, ['required', 'optional']);
     }
 
     // The side-data entry.
     const entry: Obj = { ...sideEntryKeys(input.key) };
-    if (system) entry.system = clone(system);
+    // On a record with a creator's side data the entry has all it holds, theirs
+    // included, in place of theirs. Joined to theirs, what changed would be
+    // there twice, what was added would move the ids theirs get from their
+    // place, and a system field would hide the rest of their system data; and
+    // with "remove" theirs is gone, but what the reply doesn't drop stays.
+    const writes = activitiesIn.length > 0 || effectsIn.length > 0 || !!system || !!docType;
+    const inPlace = input.hasSideData && writes;
+    const removed = inPlace && sideData === 'remove';
+    if (removed)
+      for (const [k, v] of Object.entries(input.side ?? {}))
+        if (!['name', 'source', '_merge', 'activities', 'effects', 'system', 'type'].includes(k) && !(k in entry)) entry[k] = clone(v);
+    const theirSystem = inPlace && isObj(input.side?.system) ? (expandPaths(clone(input.side.system)) as Obj) : {};
+    delete theirSystem.activities;
+    if (system || (removed && Object.keys(theirSystem).length)) {
+      const sys: Obj = clone(system ?? {});
+      // Properties are added: side data replaces the list, and the magic tag would go with it.
+      const had = doc && isObj(doc.data.system) ? doc.data.system.properties : undefined;
+      if (Array.isArray(sys.properties) && Array.isArray(had)) sys.properties = [...new Set([...had, ...(sys.properties as unknown[])])];
+      entry.system = mergeOver(theirSystem, sys);
+    }
     if (docType && docType !== ourType) entry.type = docType;
-    if (dropping) {
-      // The converter's activities that stay are written out, and no _merge:
-      // the dropped one goes with the rest.
-      const changed = new Set(activitiesIn.map((a) => a.foundryId).filter(Boolean));
-      const kept = Object.values(ours)
-        .filter((o) => !changed.has(o._id))
-        .map((o) => ({ ...asSideActivity(o), foundryId: String(o._id) }));
-      entry.activities = [...kept, ...activities];
+    else if (removed && input.side?.type) entry.type = input.side.type;
+    const wholeActs = droppedActs.size > 0 || (inPlace && ourKeys.length > 0 && !NO_ACTIVITIES.has(finalType) && (activities.length > 0 || removed));
+    if (wholeActs) {
+      entry.activities = [
+        ...ourKeys.filter((k) => !droppedActs.has(k)).map((k) => activities.find((a) => a.foundryId === k) ?? asWritten(k)),
+        ...newActs,
+      ];
     } else if (activities.length) {
       // The exporter's `_merge` lets an added activity take the place of one
       // of ours of its type (the same name, or the only one of that type with
       // either unnamed): ours that an added one would take are written out
       // too, so they stay.
       const label = (v: unknown) => String(v ?? '').toLowerCase();
-      const ourList = Object.entries(ours).map(([id, o]) => ({ id: String(o._id ?? id), o }));
-      const added = activities.filter((a) => !a.foundryId);
-      const taken = ourList.filter(
-        ({ id, o }) =>
+      const taken = ourKeys.filter(
+        (id) =>
           !activities.some((a) => a.foundryId === id) &&
-          added.some(
-            (a) =>
-              a.type === o.type &&
-              (label(a.name) === label(o.name) ||
-                (ourList.filter((x) => x.o.type === o.type).length === 1 && (!a.name || !o.name))),
-          ),
+          // The plain "Use" of something used up, which the exporter writes
+          // only when nothing else gives it an activity.
+          ((finalType === 'consumable' && ours[id].type === 'utility' && ours[id].name === 'Use') ||
+            [...newActs].some(
+              (a) =>
+                a.type === ours[id].type &&
+                (label(a.name) === label(ours[id].name) ||
+                  (ourKeys.filter((x) => ours[x].type === ours[id].type).length === 1 && (!a.name || !ours[id].name))),
+            )),
       );
-      entry.activities = [...taken.map(({ id, o }) => ({ ...asSideActivity(o), foundryId: id })), ...activities];
+      entry.activities = [...taken.map(asWritten), ...activities];
     }
-    if (effects.length) entry.effects = effects;
+    // The same for effects.
+    const wholeEffects = [...changedEffects.values()].includes(null) || (inPlace && ownEffects.length > 0 && (effects.length > 0 || removed));
+    if (wholeEffects) {
+      entry.effects = [
+        ...ownEffects.flatMap((o) => {
+          const id = String(o._id);
+          const now = changedEffects.get(id);
+          return now === null ? [] : [now ?? { ...clone(creatorsEffect(o) ?? asSideEffect(o)), foundryId: id }];
+        }),
+        ...effects.filter((x) => !changedEffects.has(String(x.foundryId))),
+      ];
+      if (!(entry.effects as Obj[]).length) c.errors.push(`${where}: its only effect can't be dropped; change it instead`);
+    } else if (effects.length) entry.effects = effects;
     if (scaleAdv.length) entry.advancement = scaleAdv;
     const merge: Obj = {};
-    if (entry.activities && !dropping) merge.activities = true;
-    if (effects.length) merge.effects = true;
+    if (entry.activities && !wholeActs) merge.activities = true;
+    if (effects.length && !wholeEffects) merge.effects = true;
     if (Object.keys(merge).length) entry._merge = merge;
     const fields = Object.keys(entry).filter((k) => !(k in sideEntryKeys(input.key)) && k !== '_merge');
     if (fields.length && input.sideKey) result.side = { array: input.sideKey, entry };

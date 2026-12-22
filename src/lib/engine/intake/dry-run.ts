@@ -5,7 +5,8 @@
  * INTENT
  *   The exporter is the judge of whether side data applies: a proposal whose
  *   entry matches no document, or that the exporter notes it can't read, is
- *   caught here. The before/after lines ("save | action | Wis save DC
+ *   caught here, as is one that loses something the document had and the
+ *   reply didn't mean to change (`lostParts`). The before/after lines ("save | action | Wis save DC
  *   spellcasting | applies Cursed") are what review shows beside the quotes.
  *
  * REUSE NOTES
@@ -145,6 +146,108 @@ export function documentLines(doc: RecordDoc | undefined): string[] {
   return lines;
 }
 
+// ---- what a proposal may not lose --------------------------------------------------
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const blank = (v: unknown) => v == null || v === '' || v === false || (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(v).length);
+/** Where an activity or effect sits, not what it does. */
+const PLACE = new Set(['_id', 'sort', 'flags', '_stats']);
+
+/**
+ * The fields under `before` that say something and that `after` says
+ * otherwise, though `asked` (what the reply wrote) doesn't touch them.
+ */
+function lostFields(before: Obj, after: Obj, asked: Obj, path = ''): string[] {
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(before)) {
+    const now = after[k];
+    if ((!path && PLACE.has(k)) || blank(v) || same(v, now)) continue;
+    // A list that only grew has lost nothing, nor has one whose entries did (an enchantment's riders).
+    const held = (x: unknown, y: unknown) =>
+      same(x, y) || (isObj(x) && isObj(y) && !!x._id && x._id === y._id && !lostFields(x, y, {}).length);
+    if (Array.isArray(v) && Array.isArray(now) && v.every((x) => now.some((y) => held(x, y)))) continue;
+    const at = path ? `${path}.${k}` : k;
+    if (!(k in asked)) out.push(...(isObj(v) && isObj(after[k]) ? lostFields(v, after[k] as Obj, {}, at) : [at]));
+    else if (isObj(v) && isObj(asked[k]) && isObj(after[k])) out.push(...lostFields(v, after[k] as Obj, asked[k] as Obj, at));
+  }
+  return out;
+}
+
+const byId = (v: unknown): Map<string, Obj> => {
+  const list = Array.isArray(v) ? v : isObj(v) ? Object.values(v) : [];
+  return new Map(list.filter(isObj).map((x) => [String(x._id ?? ''), x]));
+};
+/** An effect with its changes where the reply writes them, without what Foundry fills in on each. */
+const flat = (e: Obj): Obj => {
+  const changes = isObj(e.system) ? e.system.changes : e.changes;
+  const said = (c: Obj) => Object.fromEntries(Object.entries(c).filter(([k, v]) => v != null && !(k === 'phase' && v === 'initial')).sort());
+  return { ...e, changes: Array.isArray(changes) ? changes.map((c) => (isObj(c) ? said(c) : c)) : changes, system: undefined };
+};
+
+/**
+ * What the document had before a proposal and lacks after, that the reply
+ * neither changed, dropped nor put in `leftOut`: an activity or effect gone,
+ * a field of one reset, its uses or properties gone. The merge's fault, not
+ * the model's, but the proposal is wrong until it's mended.
+ */
+export function lostParts(before: RecordDoc, after: RecordDoc, r: CheckedRecord): string[] {
+  const out: string[] = [];
+  const b = isObj(before.data.system) ? before.data.system : {};
+  const a = isObj(after.data.system) ? after.data.system : {};
+  // A type that holds neither loses them; the reply had to say so (reply.ts).
+  const holds = !['loot', 'container'].includes(String(after.data.type));
+  const parts = (what: string, was: Map<string, Obj>, now: Map<string, Obj>, asked: Obj[]) => {
+    for (let [id, x] of was) {
+      const ask = asked.find((y) => String(y.foundryId ?? '').slice(0, 16).padEnd(16, 'x') === id);
+      // A variant's own enchantment holds the fields a reply gives, as changes.
+      if (ask?.drop || (x.type === 'enchantment' && r.proposed.system)) continue;
+      // One an activity applies now isn't switched on by hand any more.
+      if (ask?.transfer === false) x = { ...x, disabled: undefined };
+      const label = `${what} "${String(x.name || x.type || id)}"`;
+      const y = now.get(id);
+      // The one under its id may be another: it is where its like is.
+      if (!ask && [...now.values()].some((z) => !lostFields(x, z, {}).length)) continue;
+      if (!y || (!ask && (y.type !== x.type || y.name !== x.name))) {
+        out.push(`${label} is gone`);
+        continue;
+      }
+      // Another type keeps only what every activity has.
+      if (ask?.type && x.type && ask.type !== x.type) continue;
+      for (const f of lostFields(x, y, ask ?? {})) out.push(`${label} lost its ${f}`);
+    }
+  };
+  if (holds) parts('activity', byId(b.activities), byId(a.activities), r.proposed.activities ?? []);
+  const were = new Map([...byId(before.data.effects)].map(([k, v]) => [k, flat(v)]));
+  const are = new Map([...byId(after.data.effects)].map(([k, v]) => [k, flat(v)]));
+  // The exporter leaves out what another effect already does (the light a reply
+  // wrote under its own name): that change isn't lost, wherever it is now. One
+  // that was always on has to be still.
+  for (const [id, x] of were) {
+    if (x.type === 'enchantment' || !Array.isArray(x.changes) || !x.changes.length) continue;
+    const others = [...are].filter(([k, y]) => k !== id && (x.disabled || !x.transfer || (y.transfer && !y.disabled)));
+    const left = x.changes.filter(
+      (c) => !others.some(([, y]) => Array.isArray(y.changes) && y.changes.some((d) => isObj(c) && isObj(d) && ['key', 'value', 'type'].every((k) => same(c[k], d[k])))),
+    );
+    if (left.length === x.changes.length) continue;
+    if (left.length) were.set(id, { ...x, changes: left });
+    else were.delete(id);
+  }
+  parts('effect', were, are, r.proposed.effects ?? []);
+  const system = r.proposed.system ?? {};
+  const retyped = before.data.type !== after.data.type;
+  const uses = isObj(b.uses) ? b.uses : {};
+  // (The one use of something used up goes when it isn't used up any more.)
+  if (holds && uses.max && !(retyped && uses.autoDestroy) && !('uses' in system) && !(isObj(a.uses) && a.uses.max)) out.push('its uses are gone');
+  // What every item has; and, while it is still the same type, the rest.
+  const kept = Object.entries(b).filter(
+    ([k]) => !['activities', 'uses', 'description', 'source', 'type'].includes(k) && (!retyped || ['properties', 'price', 'weight', 'rarity', 'attunement', 'quantity'].includes(k)),
+  );
+  const asked = isObj(system) ? { ...system } : {};
+  delete asked.properties;
+  for (const f of lostFields(Object.fromEntries(kept), a, asked)) out.push(`it lost its ${f}`);
+  return out;
+}
+
 // ---- the dry run ------------------------------------------------------------------
 
 export interface DryRunRecord {
@@ -187,7 +290,10 @@ export function dryRun(
       );
       for (const f of failed) errors.push(`dry run: ${f.error}`);
       for (const n of notes)
-        if (/activities on a loot item|not applied|doesn't have$/.test(n)) errors.push(`dry run: ${n}`);
+        if (/activities on a loot item|not applied|doesn't have$|left out, as Foundry drops/.test(n) && !b?.notes.includes(n)) errors.push(`dry run: ${n}`);
+      // One asked again is compared with its first answer.
+      if (a && b && !base.records[r.id])
+        for (const l of lostParts(b, a, r)) errors.push(`dry run: ${l}, though the reply doesn't change it`);
     }
     out.set(r.id, { before: documentLines(b), after: documentLines(a), notes, errors });
   }

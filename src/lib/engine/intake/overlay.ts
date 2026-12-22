@@ -31,7 +31,7 @@
  *     state lists it as an orphan.
  */
 import { isObj, type Obj } from '../../util.ts';
-import { SIDE_ARRAY } from './families.ts';
+import { SIDE_ARRAY, sourceOf } from './families.ts';
 import { sideEntryKeys, withSideData } from './reading.ts';
 import type { CheckedRecord, NativeEdit } from './reply.ts';
 import { getPath, setPath } from './reply.ts';
@@ -133,7 +133,11 @@ export const ID_NAMED = new Set(['adventureData', 'bookData']);
 /** Whether a brew record (or side-data entry) is the one `key` names. */
 function sameRecord(key: IntakeRecordKey, rec: Obj): boolean {
   const keys = sideEntryKeys(key);
-  const named = ID_NAMED.has(key.prop) && rec.name === undefined ? { ...rec, name: rec.id } : rec;
+  const named: Obj = {
+    ...rec,
+    source: sourceOf(rec),
+    ...(ID_NAMED.has(key.prop) && rec.name === undefined ? { name: rec.id } : {}),
+  };
   return Object.entries(keys).every(([k, v]) =>
     typeof v === 'number' ? Number(named[k]) === v : lower(named[k]) === lower(v),
   );

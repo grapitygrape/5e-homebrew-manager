@@ -7,6 +7,9 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
+import type { CompendiumEntry } from '../json-renderer/foundry/dnd5e/types.ts';
+import { brewRules } from '../json-renderer/foundry/dnd5e/index.ts';
+import { slugify } from '../json-renderer/foundry/read/class.ts';
 import { readSideData } from '../json-renderer/foundry/read/side-data.ts';
 import { brewFamilies, type IntakeFamily, type IntakeRecord, type ResolvedRecords } from './families.ts';
 import { gateFamily, type GateOptions, type GateResult } from './gate.ts';
@@ -15,10 +18,13 @@ import { findRecord, type IntakeOverlay } from './overlay.ts';
 import { planCalls, type PlannedCall, type PlanOptions, type TwinRecord } from './plan.ts';
 import {
   buildPrompt,
+  conditionContext,
   estimateTokens,
   familyContext,
+  materialsIn,
   recordBundle,
   scaleNames,
+  namedConditions,
   type BuiltPrompt,
   type PromptRecord,
 } from './prompt.ts';
@@ -41,13 +47,25 @@ export interface IntakeContext {
   refs: IntakeReference;
   /** Record id → the creator's side data for it, combined. */
   side: Map<string, Obj>;
+  /** What an activity can spend as a material, identifier → name: the book's
+   * consumables and loot, and the world's from the same rules (the 2014 and
+   * 2024 rules name some gear differently: "oil-flask", "oil"). */
+  materials: Map<string, string>;
+  /** Whether the world's compendia were read. */
+  world: boolean;
   exporter: Exporter;
 }
 
-/** Read a brew for an intake run: its families, its export by record, its side data. */
+const SPENDABLE = new Set(['consumable', 'loot']);
+
+/**
+ * Read a brew for an intake run: its families, its export by record, its side
+ * data. `compendium`: the items the target world has, the list the exporter
+ * was given (so its casts are in the reading); plan and check need the same one.
+ */
 export function prepareIntake(
   brew: Obj,
-  opts: { resolved?: ResolvedRecords; exporter: Exporter; refs: IntakeReference; dependencies?: unknown[] },
+  opts: { resolved?: ResolvedRecords; exporter: Exporter; refs: IntakeReference; dependencies?: unknown[]; compendium?: CompendiumEntry[] },
 ): IntakeContext {
   const families = brewFamilies(brew, opts.resolved);
   const { exp, reading } = markedExport(brew, families, opts.exporter);
@@ -62,6 +80,12 @@ export function prepareIntake(
       const found = index.find(r.key.prop, { ...sideEntryKeys(r.key), ...(r.inline ?? {}) });
       if (found) side.set(r.id, found.data);
     }
+  const materials = new Map<string, string>();
+  const rules = brewRules(brew);
+  for (const x of opts.compendium ?? []) if (SPENDABLE.has(x.type) && (!x.rules || x.rules === rules)) materials.set(slugify(x.name), x.name);
+  for (const p of exp.packs)
+    for (const d of p.documents)
+      if (SPENDABLE.has(String(d.data.type)) && isObj(d.data.system) && d.data.system.identifier) materials.set(String(d.data.system.identifier), d.name);
   return {
     brew,
     families,
@@ -72,6 +96,8 @@ export function prepareIntake(
     reading,
     refs: opts.refs,
     side,
+    materials,
+    world: !!opts.compendium?.length,
     exporter: opts.exporter,
   };
 }
@@ -121,6 +147,7 @@ const promptRecord = (
 ): PromptRecord => ({
   record: ctx.record.get(id)!,
   reasons,
+  materials: ctx.record.get(id)!.key.prop === 'item' ? materialsIn(ctx.record.get(id)!.text, ctx.materials) : [],
   ...(ctx.side.get(id) ? { side: ctx.side.get(id) } : {}),
   ...(rec?.redo ? { redo: rec.redo } : {}),
   ...(rec?.problems ? { problems: rec.problems } : {}),
@@ -196,7 +223,8 @@ export function promptForCall(
     .filter((f): f is IntakeFamily => !!f)
     .map((f) => familyContext(f, ctx.brew, ctx.reading))
     .filter(Boolean);
-  const context = [...new Set(contexts)].join('\n\n');
+  const texts = call.records.map((r) => ctx.record.get(r.id)?.text).filter((t): t is Obj => !!t);
+  const context = [...new Set([...contexts, conditionContext(texts, ctx.brew)])].filter(Boolean).join('\n\n');
   const records = call.records.map((r) => promptRecord(ctx, r.id, r.reasons, state?.records[r.id]));
   return buildPrompt(call.kind, context, records, ctx.reading, ctx.refs);
 }
@@ -210,7 +238,7 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
     const quoteText =
       fam && (rec.key.prop === 'race' || rec.key.prop === 'background')
         ? fam.records.map((r) => r.text)
-        : rec.text;
+        : [rec.text, ...namedConditions(rec.text, ctx.brew)];
     const scales = new Set<string>();
     if (fam && (fam.id.startsWith('class:') || fam.id.startsWith('subclass:'))) {
       for (const d of ctx.reading.byRecord.values())
@@ -228,6 +256,7 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
       ...(ctx.reading.byRecord.get(rec.id) ? { doc: ctx.reading.byRecord.get(rec.id) } : {}),
       scales,
       hasSideData: ctx.side.has(rec.id),
+      ...(ctx.side.get(rec.id) ? { side: ctx.side.get(rec.id) } : {}),
     };
   });
 }
@@ -309,6 +338,8 @@ export function checkCall(
   }
   const { records, errors } = checkReply(withTwinAnswers(ctx, call, parsed.reply), inputs, ctx.refs, {
     ...opts,
+    materials: ctx.materials,
+    world: ctx.world,
     meta: isObj(ctx.brew._meta) ? ctx.brew._meta : undefined,
   });
   const dry = dryRun(ctx.brew, ctx.families, records, ctx.exporter, {

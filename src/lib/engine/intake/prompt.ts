@@ -15,6 +15,7 @@ import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
 import type { IntakeFamily, IntakeRecord } from './families.ts';
 import { MODEL_GAP_KINDS, type GateReason } from './gate.ts';
 import { readingOf, type ExportReading, type RecordDoc } from './reading.ts';
+import { untag } from './reply.ts';
 import { EXAMPLE_KIND, kindGuide, RULES, SHAPES } from './templates.ts';
 
 /** Rough tokens: JSON-heavy text runs ~3.3 characters a token, prose ~4. */
@@ -28,16 +29,36 @@ const fill = (s: string, refs: IntakeReference) =>
     .replaceAll('{{DND5E_VERSION}}', refs.dnd5e)
     .replaceAll('{{FOUNDRY_VERSION}}', refs.foundry);
 
+/** Tools whose id isn't their name. */
+const KIT_NAMES: Record<string, string> = {
+  disg: 'disguise kit',
+  forg: 'forgery kit',
+  herb: 'herbalism kit',
+  navg: "navigator's tools",
+  pois: "poisoner's kit",
+  thief: "thieves' tools",
+};
+
+/** What a family of change keys takes, said only while dnd5e has the keys. */
+const KEY_NOTES: [string, string][] = [
+  ['.mode', 'keys ending in .mode take 1 (advantage) or -1 (disadvantage) with mode "add"; system.rolls.attack.mode is every attack the bearer makes, system.rolls.attack.<atk>.mode one kind; no key covers attacks made against the bearer'],
+  ['system.traits.dr.value', 'traits.dr/di/dv.value take a damage type, traits.ci.value a status, with mode "add" (a creature that gets nothing from being invisible, as one that glows, has "invisible" there); resistance to nonmagical damage only: traits.dr.value bludgeoning, piercing and slashing, and traits.dr.bypasses "mgc"'],
+  ['system.skills.<skl>.value', 'system.skills.<skl>.value and system.tools.<tool>.value are proficiency: "1" proficient, "2" doubled, with mode "upgrade"; system.abilities.<abl>.proficient "1" is a saving throw proficiency'],
+  ['token.light.bright', 'token.light.bright and token.light.dim are the light its token sheds, in feet, with mode "upgrade"; dim counts from the creature (bright 20 feet and dim for 20 more is dim "40")'],
+  ['system.traits.dm.amount.<damage>', 'system.traits.dm.amount.<damage> changes the damage taken: "-3" takes 3 less'],
+];
+
 /** The ENUMS and KEYS block, from the reference data. */
 export function enumBlock(refs: IntakeReference): string {
   const e = refs.enums;
+  // The ones the brew schema takes beside the conditions.
   const statuses = e.statuses.filter((s) =>
-    ['coverHalf', 'coverThreeQuarters', 'dodging', 'ethereal', 'hiding', 'marked', 'flying', 'sleeping'].includes(s),
+    ['coverHalf', 'coverThreeQuarters', 'dodging', 'ethereal', 'hiding', 'marked', 'flying'].includes(s),
   );
   return [
     'ENUMS',
     `ability: ${e.abilities.slice(0, 6).join(' ')}`,
-    `skill: ${e.skills.join(' ')}; tool: ${e.toolTypes.join(' ')} (or a tool's own key)`,
+    `skill: ${e.skills.join(' ')}; tool: ${e.toolTypes.join(' ')} (a kind), or one tool: ${e.tools.map((t) => (KIT_NAMES[t] ? `${t} (${KIT_NAMES[t]})` : t)).join(' ')}`,
     `activation: ${e.activation.join(' ')}`,
     `consumption: ${e.consumption.join(' ')}`,
     `recovery: ${e.recovery.join(' ')} recharge (formula = lowest roll, "5")`,
@@ -48,8 +69,8 @@ export function enumBlock(refs: IntakeReference): string {
     `property: ${e.properties.join(' ')}`,
     `weapon mastery: ${e.masteries.join(' ')}`,
     `creature type: ${e.creatureTypes.join(' ')}; size: ${e.sizes.join(' ')}`,
-    `KEYS (an effect change on the actor; <abl> ability, <skl> skill, <move> ${e.movement.filter((m) => m !== 'jump').join('|')}, <sense> ${e.senses.join('|')}, <atk> mwak|rwak|msak|rsak): ${refs.keys.join(' ')}`,
-    '  roll.mode keys take 1 (advantage) or -1 (disadvantage) with mode "add"; traits.dr/di/dv.value take a damage type, traits.ci.value a status, with mode "add".',
+    `KEYS (an effect change on the actor; <abl> ability, <skl> skill, <tool> one tool, <damage> damage, <move> ${e.movement.filter((m) => m !== 'jump').join('|')}, <sense> ${e.senses.join('|')}, <atk> mwak|rwak|msak|rsak): ${refs.keys.join(' ')}`,
+    ...KEY_NOTES.filter(([k]) => refs.keys.some((x) => x.endsWith(k))).map(([, note]) => `  ${note}.`),
   ].join('\n');
 }
 
@@ -160,6 +181,82 @@ export function familyContext(
   return lines.length ? `CONTEXT\n${lines.join('\n')}` : '';
 }
 
+const plain = (v: unknown): string =>
+  typeof v === 'string' ? untag(v) : Array.isArray(v) ? v.map(plain).filter(Boolean).join(' ') : isObj(v) ? [str(v.name), plain(v.entries ?? v.items ?? v.entry)].filter(Boolean).join(': ') : '';
+
+const everyString = (v: unknown): string[] =>
+  typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(everyString) : isObj(v) ? Object.values(v).flatMap(everyString) : [];
+
+/**
+ * Whether prose says a condition's name as a condition, untagged: a creature
+ * "is dazed", "has the Dazed condition", or the name with its capital inside
+ * a sentence ("it gains Valor"). "Burning oil" at a sentence's start isn't one.
+ */
+function saysCondition(prose: string, name: string): boolean {
+  const n = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return (
+    new RegExp(`\\b(?:is|are|be|being|becomes?|became|has|have|gains?)(?: also| the)? ${n}\\b`, 'i').test(prose) ||
+    new RegExp(`\\b${n} condition\\b`, 'i').test(prose) ||
+    new RegExp(`[a-z,;] ${name.replace(/^./, (c) => c.toUpperCase()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(prose)
+  );
+}
+
+/** The conditions a brew defines that a record's text tags or names, and the
+ * ones their own definitions tag. */
+export function namedConditions(text: Obj, brew: Obj): Obj[] {
+  const out = new Set<Obj>();
+  const prose = everyString(text.entries).map(untag).join(' \n');
+  for (const c of Array.isArray(brew.condition) ? (brew.condition as unknown[]) : [])
+    if (isObj(c) && str(c.name) && saysCondition(prose, str(c.name))) out.add(c);
+  const read = (v: Obj) => {
+    for (const [, prop, name, source] of JSON.stringify(v).matchAll(/\{@(condition|status|disease) ([^|}]+)(?:\|([^|}]*))?/g))
+      for (const c of Array.isArray(brew[prop]) ? (brew[prop] as unknown[]) : []) {
+        if (!isObj(c) || out.has(c) || str(c.name).toLowerCase() !== name.trim().toLowerCase()) continue;
+        if (source && str(c.source).toLowerCase() !== source.trim().toLowerCase()) continue;
+        out.add(c);
+        read(c);
+      }
+  };
+  for (const c of [...out]) read(c);
+  read(text);
+  return [...out];
+}
+
+/** What the book's own conditions do, for the ones a call's texts name. */
+export function conditionContext(texts: Obj[], brew: Obj): string {
+  const defs = new Set(texts.flatMap((t) => namedConditions(t, brew)));
+  if (!defs.size) return '';
+  return `CONDITIONS this book defines, that the records name:\n${[...defs].map((c) => `${str(c.name)}: ${plain(c.entries).slice(0, 900)}`).join('\n')}`;
+}
+
+/** A text that runs on something else: it burns, is filled or loaded, or names
+ * a measure of something ("a flask of"). */
+const SPENDS = /\b(?:burn(?:s|ing)?|fuel(?:ed|led|s)?|(?:re)?fill(?:s|ed|ing)?|(?:re)?load(?:s|ed|ing)?|(?:flasks?|vials?|pints?|ounces?|pounds?|gallons?) (?:\([^)]*\) )?of)\b/i;
+
+/** The items a text could spend: every word of the item's name is in it. */
+export function materialsIn(text: Obj, materials: ReadonlyMap<string, string>): string[] {
+  const words = plain(text.entries).toLowerCase();
+  if (!SPENDS.test(words)) return [];
+  const own = str(text.name).toLowerCase();
+  const has = new Set(words.match(/[a-z']+/g) ?? []);
+  return [...materials]
+    .filter(([, name]) => name.toLowerCase() !== own && (name.toLowerCase().match(/[a-z']+/g) ?? ['?']).every((w) => has.has(w)))
+    .map(([id, name]) => `${id} (${name})`)
+    .slice(0, 12);
+}
+
+/** The spells a record's `attachedSpells` names that the creator's own
+ * activities, which stand in place of the converter's, don't cast. */
+export function spellsNotCast(text: Obj, side: Obj | undefined): string[] {
+  if (!Array.isArray(side?.activities) || (isObj(side._merge) && side._merge.activities)) return [];
+  const names = (v: unknown): string[] =>
+    typeof v === 'string' ? [v.split('|')[0].split('#')[0].trim().toLowerCase()] : Array.isArray(v) ? v.flatMap(names) : isObj(v) ? Object.values(v).flatMap(names) : [];
+  const cast = new Set(
+    side.activities.filter(isObj).filter((a) => a.type === 'cast' && isObj(a.spell)).map((a) => /@spell\[([^|\]]+)/.exec(str((a.spell as Obj).uuid))?.[1].trim().toLowerCase()),
+  );
+  return [...new Set(names(text.attachedSpells))].filter((n) => n && !cast.has(n));
+}
+
 // ---- RECORDS -----------------------------------------------------------------
 
 const REASON_WORDS: Record<GateReason, string> = {
@@ -180,6 +277,8 @@ export interface PromptRecord {
   redo?: string;
   /** What failed in the last answer for it. */
   problems?: string;
+  /** The items its text could spend, "identifier (name)". */
+  materials?: string[];
 }
 
 /** One record's part of the prompt. */
@@ -207,6 +306,9 @@ export function recordBundle(
       `creator's existing side data (the import tool's; it replaces the converter's activities): ${JSON.stringify(p.side)}`,
       '  Say in "why" whether it should stay, and set "sideData": "keep" or "remove" on this record.',
     );
+  const uncast = spellsNotCast(p.record.text, p.side);
+  if (uncast.length) lines.push(`attached spells the creator's side data doesn't cast: ${uncast.join(', ')}`);
+  if (p.materials?.length) lines.push(`items its text could spend (a "material" target): ${p.materials.join(', ')}`);
   if (p.redo) lines.push(`the creator's note for this record: ${p.redo}`);
   if (p.problems) lines.push(`your last answer for this record failed the checks; fix these: ${p.problems}`);
   return lines.join('\n');

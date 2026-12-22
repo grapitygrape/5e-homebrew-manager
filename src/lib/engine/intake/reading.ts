@@ -188,39 +188,47 @@ export function readExport(exp: ExportLike): ExportReading {
 
 // ---- the reading the prompt shows --------------------------------------------
 
-/** dnd5e's defaults, which a reading leaves out. */
-const DEFAULTS: [string, unknown][] = [
-  ['spellSlot', true],
-  ['units', 'inst'],
-  ['units', 'ft'],
-  ['prompt', true],
-  ['visible', true],
-  ['phase', 'initial'],
-  ['override', false],
-  ['choice', false],
-  ['contiguous', false],
-  ['concentration', false],
-  ['allowed', false],
-  ['flat', false],
-  ['enabled', false],
-  ['spent', 0],
-  ['magical', true],
-  ['includeBase', false],
+/**
+ * dnd5e's defaults, which a reading leaves out: [the object the field is in
+ * ('' for anywhere), the field, its default]. By place, since one name has
+ * several: a template is in feet but a range is "self", so a range says its
+ * feet; a save is shown to players and a utility's roll isn't. An attack's
+ * `includeBase` is always said (its default is true).
+ */
+const DEFAULTS: [string, string, unknown][] = [
+  ['', 'spellSlot', true],
+  ['duration', 'units', 'inst'],
+  ['template', 'units', 'ft'],
+  ['target', 'prompt', true],
+  ['roll', 'prompt', false],
+  ['roll', 'visible', false],
+  ['save', 'visible', true],
+  ['check', 'visible', true],
+  ['scaling', 'number', 1],
+  ['', 'phase', 'initial'],
+  ['', 'override', false],
+  ['', 'choice', false],
+  ['', 'contiguous', false],
+  ['', 'concentration', false],
+  ['', 'allowed', false],
+  ['', 'flat', false],
+  ['', 'enabled', false],
+  ['', 'spent', 0],
 ];
 const SKIP = new Set(['sort', 'chatFlavor', 'img', 'description', 'flags', '_stats', 'visibility']);
 const empty = (v: unknown) =>
   v === '' || v === null || v === undefined ||
   (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(v).length);
 
-/** A value without dnd5e's defaults and empty fields. */
-export function pruneDefaults(v: unknown, keep: ReadonlySet<string> = new Set()): unknown {
-  if (Array.isArray(v)) return v.map((x) => pruneDefaults(x, keep)).filter((x) => !empty(x));
+/** A value without dnd5e's defaults and empty fields. `place`: the field it is in. */
+export function pruneDefaults(v: unknown, place = ''): unknown {
+  if (Array.isArray(v)) return v.map((x) => pruneDefaults(x)).filter((x) => !empty(x));
   if (!isObj(v)) return v;
   const out: Obj = {};
   for (const [k, x] of Object.entries(v)) {
-    if (SKIP.has(k) && !keep.has(k)) continue;
-    if (!keep.has(k) && DEFAULTS.some(([dk, dv]) => dk === k && dv === x)) continue;
-    const y = pruneDefaults(x, keep);
+    if (SKIP.has(k)) continue;
+    if (DEFAULTS.some(([at, dk, dv]) => (!at || at === place) && dk === k && dv === x)) continue;
+    const y = pruneDefaults(x, k);
     if (empty(y) && !(k === 'parts' && Array.isArray(y))) continue;
     out[k] = y;
   }
@@ -237,8 +245,10 @@ export function readingOf(doc: RecordDoc, names: Map<string, string>): Obj {
     const t = pruneDefaults(s.type);
     if (!empty(t)) out.subtype = t;
   }
-  for (const k of ['uses', 'activation', 'range', 'target', 'duration', 'properties', 'identifier']) {
-    const v = pruneDefaults(s[k]);
+  // Its own damage, bonus and armor too: an activity that deals the weapon's
+  // dice as another type needs to know them.
+  for (const k of ['uses', 'damage', 'magicalBonus', 'armor', 'attunement', 'activation', 'range', 'target', 'duration', 'properties', 'identifier']) {
+    const v = pruneDefaults(s[k], k);
     if (!empty(v)) out[k] = v;
   }
   const acts: Obj[] = [];
@@ -258,6 +268,7 @@ export function readingOf(doc: RecordDoc, names: Map<string, string>): Obj {
         changes: isObj(e.system) ? e.system.changes : e.changes,
         duration: e.duration,
         transfer: e.transfer,
+        ...(e.disabled === true ? { disabled: true } : {}),
       }),
     );
   const adv = isObj(s.advancement) ? Object.values(s.advancement) : Array.isArray(s.advancement) ? s.advancement : [];

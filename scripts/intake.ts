@@ -48,6 +48,11 @@
  *                       --batch-tokens <n> / --batch-records <n> set them directly.
  *                       Unanswered calls of an earlier split go to calls/superseded/
  *   --dnd5e <version>   the reference data to use (default: the newest)
+ *   --world <file>      the target world's items: a JSON array of its compendium
+ *                       entries ({uuid, name, type, rules, level, packageType}),
+ *                       as the bridge lists them. The converter's reading then has
+ *                       the spells an item casts, and materials are checked
+ *                       against it. Give plan, check and export the same file
  *
  * The brew file is only read, except by `apply-to-file`. Everything else is
  * written under --data.
@@ -104,6 +109,7 @@ import {
   brewSource,
   exportForFoundry,
 } from '#lib/engine/json-renderer/foundry/index.ts';
+import type { CompendiumEntry } from '#lib/engine/json-renderer/foundry/dnd5e/types.ts';
 import { resolveFile } from '#lib/engine/json-renderer/api/index.ts';
 import { siteDataPaths } from '#lib/engine/json-renderer/api/site.ts';
 import { createSchemaValidator } from '#lib/engine/audit/schema-validate.ts';
@@ -182,12 +188,19 @@ function siteFiles(brew: Obj): unknown[] {
   return siteDataPaths(brew, read, { castSpells: true }).map(read).filter(Boolean);
 }
 
+/** What the target world has, from --world. */
+function worldItems(): CompendiumEntry[] | undefined {
+  const file = opt('world');
+  return file ? (JSON.parse(readFileSync(file, 'utf8')) as CompendiumEntry[]) : undefined;
+}
+
 function context(brew: Obj): IntakeContext {
   const files = siteFiles(brew);
+  const compendium = worldItems();
   const exporter = (b: Obj) =>
     exportForFoundry(
       b,
-      { source: brewSource(b), rules: brewRules(b), packs: {} },
+      { source: brewSource(b), rules: brewRules(b), packs: {}, ...(compendium ? { world: { compendium } } : {}) },
       { siteFiles: files, folders: false },
     ) as unknown as ReturnType<Parameters<typeof prepareIntake>[1]['exporter']>;
   const lib = resolveFile(brew, { siteFiles: files });
@@ -195,6 +208,7 @@ function context(brew: Obj): IntakeContext {
     resolved: (prop) => lib.records(prop) as Obj[],
     exporter,
     refs: intakeReference(opt('dnd5e')),
+    ...(compendium ? { compendium } : {}),
   });
 }
 
@@ -425,7 +439,7 @@ async function accept() {
     // The family as the review page groups it: a creature's (or class's) own
     // family, or the kind for a batch ("Items", "kind:item"). Matching words
     // against every family in a batch call picked other kinds' records too
-    // ("spell" took an item batch holding "Spellpiercing Wand").
+    // ("spell" took an item batch holding "Spellbound Wand").
     const want = family.toLowerCase();
     picked = all.filter((p) => {
       const f = reviewFamilyOf(p.call);
@@ -553,7 +567,8 @@ async function exportCmd() {
   const files = siteFiles(brew);
   const applied = applyIntakeOverlay(brew, overlay);
   const t = performance.now();
-  const exp = exportForFoundry(applied.brew, { source: brewSource(brew), rules: brewRules(brew), packs: {} }, { siteFiles: files });
+  const compendium = worldItems();
+  const exp = exportForFoundry(applied.brew, { source: brewSource(brew), rules: brewRules(brew), packs: {}, ...(compendium ? { world: { compendium } } : {}) }, { siteFiles: files });
   const ms = Math.round(performance.now() - t);
   for (const p of exp.packs) for (const d of p.documents) stripMarkers(d.data as Obj);
   const out = opt('out');
