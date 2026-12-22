@@ -1,0 +1,22 @@
+{
+  "title": "Faster homebrew loading",
+  "description": "Skips a checksum the site works out for every file in its homebrew/ folder on every page and never uses. With a lot of homebrew it freezes each page for seconds.",
+  "order": 125,
+  "defaultEnabled": true,
+  "card": "Homebrew loading",
+  "entries": [
+    {
+      "type": "patch",
+      "description": "Leave out the checksum for the site's own homebrew/ files",
+      "target": "js/utils-brew/utils-brew-models.js",
+      "patches": [
+        {
+          "note": "Only work out the checksum for homebrew kept in the browser",
+          "find": "\t\t\tchecksum: CryptUtil.md5(JSON.stringify(json)),",
+          "replace": "\t\t\t// HBM: only homebrew added by link is ever compared by checksum, and hashing the\n\t\t\t// whole homebrew/ folder on each page load freezes it for seconds.\n\t\t\tchecksum: isLocal ? null : CryptUtil.md5(JSON.stringify(json)),",
+          "allowMissing": false
+        }
+      ]
+    }
+  ]
+}

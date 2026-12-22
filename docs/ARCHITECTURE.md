@@ -115,6 +115,8 @@ thin wrappers over it.
   LLM intake fields (`{data}/content/intake/<brew>/overlay.json`, native
   5etools fields only) after its prices, as single-file deploy does (kept in
   sync with `src/lib/engine/intake/overlay.ts` via `fixtures/intake-overlay`).
+- **`deployed_copy.rs`** — finishes each deployed copy at Publish, after the prices: gives `sw.js` revisions made
+  from the deployed homebrew, so returning visitors fetch what changed, and points `open-search.xml` at the live site.
 - **`server.rs` & `site_browser.rs`** — embedded Axum servers for preview
   (`:5050`), live site (`:8080`), and the in-page GM toolbar bridge.
 - **`foundry.rs`** — embedded Foundry bridge Axum server (`:5051`) and bridge

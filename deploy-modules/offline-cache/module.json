@@ -1,6 +1,6 @@
 {
   "title": "Smaller offline cache",
-  "description": "Keeps drafts, unused homebrew and anything you list below out of the service worker's offline copy.",
+  "description": "Keeps drafts, unused homebrew, Foundry-only data and anything you list below out of the service worker's offline copy, and saves homebrew and books as they're used.",
   "order": 100,
   "defaultEnabled": true,
   "options": [
@@ -15,6 +15,24 @@
       "label": "Leave out monsters (no offline bestiary, much smaller cache)",
       "kind": "toggle",
       "default": false
+    },
+    {
+      "id": "homebrewOnUse",
+      "label": "Save homebrew for offline when a page first loads it, not all up front (a much smaller first visit)",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "id": "booksOnUse",
+      "label": "Save each book for offline when it's first opened, as adventures are",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "id": "skipFoundry",
+      "label": "Leave out data only Foundry reads (its search index and side data)",
+      "kind": "toggle",
+      "default": true
     }
   ],
   "entries": [
@@ -46,6 +64,85 @@
             ]
           },
           "option": "skipMonsters"
+        },
+        {
+          "note": "Leave out data only Foundry reads",
+          "ensureArrayItems": {
+            "arrayKey": "globIgnores",
+            "items": [
+              "search/index-foundry.json",
+              "data/foundry-*.json",
+              "data/*/foundry.json"
+            ]
+          },
+          "option": "skipFoundry"
+        },
+        {
+          "note": "Leave the homebrew list and blocklist to the network-first rule",
+          "ensureArrayItems": {
+            "arrayKey": "globIgnores",
+            "items": [
+              "homebrew/index.json",
+              "homebrew/content-blocklist.json"
+            ]
+          },
+          "option": "homebrewOnUse"
+        },
+        {
+          "note": "Share the exclusions with the save-on-use list",
+          "find": "globIgnores: [",
+          "replace": "globIgnores: globalThis.hbmLeaveOut = [",
+          "allowMissing": false,
+          "option": "homebrewOnUse"
+        },
+        {
+          "note": "Take homebrew out of the up-front download",
+          "find": "...params.skipHomebrew ? [] : [\"homebrew/**/*.json\"], // presumably if there is homebrew data it should also be loaded",
+          "replace": "// HBM: homebrew is saved as pages load it, so a missing file can't block an update",
+          "allowMissing": false,
+          "option": "homebrewOnUse"
+        },
+        {
+          "note": "Save homebrew as it's used",
+          "find": "\t\t\"data/adventure/**/*.json\", // matches all adventure json",
+          "replace": "\t\t...params.skipHomebrew ? [] : [\"homebrew/**/*.json\"], // HBM: homebrew, saved on first use\n\t\t\"data/adventure/**/*.json\", // matches all adventure json",
+          "allowMissing": false,
+          "option": "homebrewOnUse"
+        },
+        {
+          "note": "Apply the exclusions to the save-on-use list",
+          "find": "injectionPoint: \"self.__WB_RUNTIME_MANIFEST\",",
+          "replace": "injectionPoint: \"self.__WB_RUNTIME_MANIFEST\",\n\tglobIgnores: globalThis.hbmLeaveOut,",
+          "allowMissing": false,
+          "option": "homebrewOnUse"
+        },
+        {
+          "note": "Take books out of the up-front download",
+          "find": "\"data/**/!(adventure)/*.json\", // matches all json in data unless it is a file inside a directory called adventure",
+          "replace": "\"data/**/!(adventure|book)/*.json\", // HBM: books are saved when opened, as adventures are",
+          "allowMissing": false,
+          "option": "booksOnUse"
+        },
+        {
+          "note": "Save books when they're opened",
+          "find": "\"data/adventure/**/*.json\", // matches all adventure json",
+          "replace": "\"data/adventure/**/*.json\", // matches all adventure json\n\t\t\"data/book/**/*.json\", // HBM: books, saved on first use",
+          "allowMissing": false,
+          "option": "booksOnUse"
+        }
+      ]
+    },
+    {
+      "type": "patch",
+      "description": "Fresh homebrew list and blocklist",
+      "target": "sw-template.js",
+      "option": "homebrewOnUse",
+      "patches": [
+        {
+          "note": "Ask the network first for the homebrew list and blocklist",
+          "find": "const revisionCacheFirst = new RevisionCacheFirst();",
+          "replace": "// HBM: these two change without a rebuild of this worker, so a saved copy is only used offline.\nregisterRoute(\n\t({url}) => url.origin === self.location.origin && /\\/homebrew\\/(?:index|content-blocklist)\\.json$/.test(url.pathname),\n\tnew NetworkFirst({cacheName: \"homebrew-lists\", networkTimeoutSeconds: 5}),\n);\n\nconst revisionCacheFirst = new RevisionCacheFirst();",
+          "allowMissing": false
         }
       ]
     }

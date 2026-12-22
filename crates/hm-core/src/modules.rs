@@ -20,6 +20,7 @@ const BASE_CHANGED_FILES: &[&str] = &[
   "sw-injector.js",
   "homebrew/index.json",
   "homebrew/content-blocklist.json",
+  "open-search.xml",
 ];
 
 /// How one module fared: "ok", "skipped" (something optional was missing or

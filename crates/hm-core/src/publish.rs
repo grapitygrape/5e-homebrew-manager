@@ -5,6 +5,7 @@
 
 use crate::config::{load_dotenv_vars, slash_path, update_raw_config, ResolvedPaths};
 use crate::deploy_scripts::{script_path, scripts_dir, DeployScriptEntry};
+use crate::deployed_copy;
 use crate::item_prices;
 use crate::modules::{changed_files, DeployModule};
 use crate::pipeline::{mtime_secs, Logger, PrepareOutcome};
@@ -53,7 +54,25 @@ const EXCLUDE_FILES: &[&str] = &[
   ".dockerignore",
   ".node-version",
   ".npmrc",
+  ".gitattributes",
+  ".gitignore",
+  "cspell.json",
+  "jest.config.json",
+  "jsconfig.json",
+  "test-json.error.log",
+  "sw-template.js",
+  "sw-injector-template.js",
+  "CONTRIBUTING.md",
+  "ISSUE_TEMPLATE.md",
+  "NOTES_AUTOMATION.md",
+  "NOTES_FAVICON.md",
+  "SVGs.zip",
+  "favicon_source_files.zip",
 ];
+
+/// Folders only the site's own checks read. Left out at the top level only, as
+/// a nested folder could share the name.
+const EXCLUDE_ROOT_DIRS: &[&str] = &["test", "spellcheck"];
 
 /// Mirror the site to every listed folder. True when at least one deploy ran.
 fn deploy_site_inner(
@@ -74,13 +93,16 @@ fn deploy_site_inner(
   Ok(any)
 }
 
+/// Full source paths the mirror skips: the top-level folders the site doesn't
+/// serve, and the image folders.
+///
 /// The mirror mustn't touch the image folders: /MIR would delete anything the
 /// deploy folder has that this checkout doesn't. /XD takes full source paths, as
 /// a bare `img` would also skip folders like css/img. A repo kept in the site
 /// under another name is left out too, so it isn't published twice.
 #[cfg(target_os = "windows")]
 fn mirror_exclusions(source_dir: &Path, images: &[DeployImageRepo]) -> Vec<String> {
-  let mut out = Vec::new();
+  let mut out: Vec<PathBuf> = EXCLUDE_ROOT_DIRS.iter().map(|d| source_dir.join(d)).collect();
   for image in images {
     out.push(source_dir.join(&image.folder));
     let repo = Path::new(&image.path);
@@ -115,6 +137,9 @@ pub(crate) fn rsync_mirror_args(
   }
   for f in EXCLUDE_FILES {
     args.push(format!("--exclude={f}"));
+  }
+  for d in EXCLUDE_ROOT_DIRS {
+    args.push(format!("--exclude=/{d}/"));
   }
   for image in images {
     let folder = image.folder.trim_matches('/');
@@ -434,7 +459,7 @@ fn is_published(rel: &str) -> bool {
     return false;
   }
   match rel.split_once('/') {
-    Some((first, _)) => !EXCLUDE_DIRS.contains(&first),
+    Some((first, _)) => !EXCLUDE_DIRS.contains(&first) && !EXCLUDE_ROOT_DIRS.contains(&first),
     None => !name.starts_with('.'),
   }
 }
@@ -649,6 +674,39 @@ fn price_deployed_homebrew(paths: &ResolvedPaths, modules: &[DeployModule], logg
   }
 }
 
+/// Each deploy folder's homebrew files and their service worker revisions.
+fn deployed_brew_revisions(folders: &[String]) -> Vec<BTreeMap<String, String>> {
+  folders.iter().map(|f| deployed_copy::brew_revisions(Path::new(f))).collect()
+}
+
+/// After the prices: gives the service worker the finished brews' revisions, so
+/// returning visitors fetch what changed, and points the browser search at the
+/// live site. Returns the brews that changed since the last publish, for the
+/// purge list. A failure is only a warning, as the site is already up.
+fn finish_deployed_site(
+  paths: &ResolvedPaths,
+  before: &[BTreeMap<String, String>],
+  logger: &mut Logger,
+) -> BTreeSet<String> {
+  for folder in &paths.site_deploy_folders {
+    let dir = Path::new(folder);
+    if let Err(e) = deployed_copy::refresh_brew_revisions(dir) {
+      logger.warn(format!("Service worker: {e}"));
+    }
+    match deployed_copy::point_search_at_site(&paths.repo_5e, dir, &paths.site_url) {
+      Ok(true) => {}
+      Ok(false) => logger.info("No site address is set, so browsers won't offer to search the site."),
+      Err(e) => logger.warn(format!("Browser search: {e}")),
+    }
+  }
+  let mut changed = BTreeSet::new();
+  for (old, new) in before.iter().zip(deployed_brew_revisions(&paths.site_deploy_folders)) {
+    let differs = new.into_iter().filter(|(name, rev)| old.get(name) != Some(rev));
+    changed.extend(differs.map(|(name, _)| format!("homebrew/{name}")));
+  }
+  changed
+}
+
 pub(crate) fn script_env(paths: &ResolvedPaths, modules: &[DeployModule], logger: &mut Logger) -> ScriptEnv {
   let last = get_last_deploy_run();
   ScriptEnv {
@@ -671,14 +729,19 @@ pub(crate) fn publish_inner(
 ) -> Result<bool, String> {
   logger.phase("copy");
   logger.step("Copying the Site to the Deploy Folders");
+  let before = deployed_brew_revisions(&paths.site_deploy_folders);
   let deployed = deploy_site_inner(&paths.repo_5e, &paths.site_deploy_folders, images, dry_run, logger)?;
+  let mut changed_brews = BTreeSet::new();
   if deployed && !dry_run {
     price_deployed_homebrew(paths, modules, logger);
+    changed_brews = finish_deployed_site(paths, &before, logger);
   }
   let any_script = scripts.iter().any(|s| s.enabled);
   if any_script {
     logger.phase("scripts");
-    let env = script_env(paths, modules, logger);
+    let mut env = script_env(paths, modules, logger);
+    changed_brews.extend(env.changed_files);
+    env.changed_files = changed_brews.into_iter().collect();
     run_deploy_scripts(scripts, &env, dry_run, logger)?;
   }
   Ok(deployed || (any_script && !dry_run))
@@ -735,6 +798,8 @@ mod tests {
     assert!(args.contains(&"--exclude=/img/".to_string()), "{args:?}");
     assert!(!args.contains(&"--exclude=img/".to_string()), "{args:?}");
     assert!(args.contains(&"--exclude=/homebrew-img/".to_string()), "{args:?}");
+    assert!(args.contains(&"--exclude=/test/".to_string()), "{args:?}");
+    assert!(!args.contains(&"--exclude=test/".to_string()), "{args:?}");
     assert!(args.contains(&"--exclude=/custom-hb-img/".to_string()), "{args:?}");
     assert_eq!(args.last().map(String::as_str), Some("/data/site"));
     assert_eq!(args[args.len() - 2], "/data/repos/5e/");
@@ -765,6 +830,9 @@ mod tests {
     for rel in ["index.html", "css/img/new.png", "img/new.png", "homebrew-img/img/new.png"] {
       put(&site, rel);
     }
+    for rel in ["test/a.js", "lib/test/a.js", "sw-template.js"] {
+      put(&site, rel);
+    }
     for rel in ["stale.html", "css/img/old.png", "img/old.png", "homebrew-img/img/old.png"] {
       put(&target, rel);
     }
@@ -785,6 +853,8 @@ mod tests {
     // The rest of the site still mirrors, including a nested folder named img.
     assert!(has("index.html") && !has("stale.html"));
     assert!(has("css/img/new.png") && !has("css/img/old.png"));
+    // Files only the site's own checks and build read stay home.
+    assert!(!has("test/a.js") && has("lib/test/a.js") && !has("sw-template.js"));
     // The deploy neither deletes from the image folders nor copies into them.
     assert!(has("img/old.png") && !has("img/new.png"));
     assert!(has("homebrew-img/img/old.png") && !has("homebrew-img/img/new.png"));

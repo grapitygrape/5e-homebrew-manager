@@ -82,3 +82,127 @@ describe('moduleValues', () => {
     expect(moduleValues(def, undefined).enabled).toBe(true);
   });
 });
+
+describe('the offline-cache module', () => {
+  const def = JSON.parse(
+    fs.readFileSync(
+      path.join(
+        import.meta.dirname,
+        '../../../../deploy-modules/offline-cache/module.json',
+      ),
+      'utf8',
+    ),
+  );
+  // The lines of the site's node/build-sw.mjs that the module edits.
+  const buildSw = [
+    'const a = await injectManifest({',
+    '\tinjectionPoint: "self.__WB_PRECACHE_MANIFEST",',
+    '\tglobPatterns: [',
+    '\t\t...params.skipHomebrew ? [] : ["homebrew/**/*.json"], // presumably if there is homebrew data it should also be loaded',
+    '\t\t"data/*.json",',
+    '\t\t"data/**/!(adventure)/*.json", // matches all json in data unless it is a file inside a directory called adventure',
+    '\t],',
+    '});',
+    'const b = await injectManifest({',
+    '\tinjectionPoint: "self.__WB_RUNTIME_MANIFEST",',
+    '\tglobPatterns: [',
+    '\t\t"data/adventure/**/*.json", // matches all adventure json',
+    '\t],',
+    '});',
+  ].join('\n');
+
+  /** Runs the patched file and returns what it asks each list to hold. */
+  const build = (options: Values) => {
+    const { values } = moduleValues(def, { enabled: true, options });
+    const patches: Patch[] = def.entries[0].patches;
+    const once = applyPatches(buildSw, 'sw', patches, values, () => '');
+    expect(once.status).toBe('applied');
+    const twice = applyPatches(once.text, 'sw', patches, values, () => '');
+    expect(twice.text).toBe(once.text);
+    const lists: { globPatterns: string[]; globIgnores?: string[] }[] = [];
+    new Function(
+      'injectManifest',
+      'params',
+      once.text.replaceAll('await ', ''),
+    )((o: (typeof lists)[number]) => lists.push(o), {});
+    return { upFront: lists[0], onUse: lists[1] };
+  };
+
+  it('saves homebrew on first use, minus what the creator leaves out', () => {
+    const { upFront, onUse } = build({ extraGlobs: ['homebrew/Big; *.json'] });
+    expect(upFront.globPatterns).toEqual([
+      'data/*.json',
+      'data/**/!(adventure|book)/*.json',
+    ]);
+    expect(onUse.globPatterns).toContain('data/book/**/*.json');
+    expect(onUse.globPatterns).toContain('homebrew/**/*.json');
+    expect(onUse.globIgnores).toContain('homebrew/Big; *.json');
+    expect(onUse.globIgnores).toContain('homebrew/drafts/**');
+    expect(onUse.globIgnores).toContain('homebrew/index.json');
+    expect(upFront.globIgnores).toContain('search/index-foundry.json');
+  });
+
+  it('asks the network first for the homebrew list, before any saved copy', () => {
+    const { values } = moduleValues(def, undefined);
+    const out = applyPatches(
+      'const revisionCacheFirst = new RevisionCacheFirst();',
+      'sw-template.js',
+      def.entries[1].patches,
+      values,
+      () => '',
+    );
+    expect(out.status).toBe('applied');
+    expect(out.text.indexOf('new NetworkFirst')).toBeLessThan(
+      out.text.indexOf('new RevisionCacheFirst'),
+    );
+  });
+
+  it('saves homebrew and books up front when those options are off', () => {
+    const { upFront, onUse } = build({
+      homebrewOnUse: false,
+      booksOnUse: false,
+      skipFoundry: false,
+    });
+    expect(upFront.globPatterns).toContain('homebrew/**/*.json');
+    expect(upFront.globPatterns).toContain('data/**/!(adventure)/*.json');
+    expect(upFront.globIgnores).not.toContain('search/index-foundry.json');
+    expect(onUse.globPatterns).toEqual(['data/adventure/**/*.json']);
+  });
+});
+
+describe('the faster-local-brew module', () => {
+  it('only checksums homebrew kept in the browser', () => {
+    const def = JSON.parse(
+      fs.readFileSync(
+        path.join(
+          import.meta.dirname,
+          '../../../../deploy-modules/faster-local-brew/module.json',
+        ),
+        'utf8',
+      ),
+    );
+    const out = applyPatches(
+      'head({\n\t\t\tchecksum: CryptUtil.md5(JSON.stringify(json)),\n})',
+      'utils-brew-models.js',
+      def.entries[0].patches,
+      moduleValues(def, undefined).values,
+      () => '',
+    );
+    expect(out.status).toBe('applied');
+    const checksum = (isLocal: boolean) =>
+      new Function(
+        'head',
+        'CryptUtil',
+        'json',
+        'isLocal',
+        `return ${out.text}`,
+      )(
+        (o: { checksum: unknown }) => o.checksum,
+        { md5: () => 'hash' },
+        {},
+        isLocal,
+      );
+    expect(checksum(true)).toBe(null);
+    expect(checksum(false)).toBe('hash');
+  });
+});
