@@ -28,6 +28,8 @@ import {
 import {
   americanLabels,
   dropCaps,
+  footnoteMarks,
+  joinCutItalics,
   joinSplitDashes,
   joinSplitItalics,
   spellLabelLines,
@@ -81,6 +83,8 @@ export function repairMarkdown(
   t = splitBoldLabels(t, log);
   t = dropCaps(t, log);
   t = joinSplitItalics(t, log);
+  t = joinCutItalics(t, log);
+  t = footnoteMarks(t, log);
   t = joinSplitDashes(t, log);
   if (convert) {
     t = americanLabels(t, log);

@@ -58,3 +58,58 @@ export function compareResults(
   add('model gaps', was.gaps, now.gaps, true);
   return out.sort((a, b) => Number(b.worse) - Number(a.worse));
 }
+
+/** One book's results for one exporter type (convert:check --all --type). */
+export interface TypeResults {
+  records: number;
+  schema: number | null;
+  /** Record notes of the type ("what the creator is asked to do", by record). */
+  needs: string[];
+  /** Needs the report ties to no record, so to no type. */
+  untied: string[];
+  documents: number;
+  failed: number;
+  gaps: number;
+}
+
+/**
+ * The part of a conversion that is about one type: `key` is the exporter's
+ * ('item'), `brewKeys` the brew arrays it takes. A schema issue belongs to
+ * the array its pointer is under; a need to the record its note names.
+ */
+export function typeResults(
+  { key, brewKeys }: { key: string; brewKeys: string[] },
+  run: {
+    brew: Record<string, unknown>;
+    schema: { pointer: string }[] | null;
+    needs: string[];
+    records: { prop: string; name: string; text: string }[];
+    covered: Set<string>;
+    packs: { key: string; documents: { gaps?: { kind: string }[] }[] }[];
+    failed: { key: string }[];
+  },
+  modelKinds: ReadonlySet<string>,
+): TypeResults {
+  const docs = run.packs
+    .filter((p) => p.key === key)
+    .flatMap((p) => p.documents);
+  return {
+    records: brewKeys.reduce(
+      (n, k) => n + ((run.brew[k] as unknown[] | undefined)?.length ?? 0),
+      0,
+    ),
+    schema:
+      run.schema &&
+      run.schema.filter((i) => brewKeys.includes(i.pointer.split('/')[1]))
+        .length,
+    needs: run.records
+      .filter((r) => brewKeys.includes(r.prop))
+      .map((r) => `${r.name}: ${r.text}`),
+    untied: run.needs.filter((n) => !run.covered.has(n)),
+    documents: docs.length,
+    failed: run.failed.filter((f) => brewKeys.includes(f.key)).length,
+    gaps: docs
+      .flatMap((d) => d.gaps ?? [])
+      .filter((g) => modelKinds.has(g.kind)).length,
+  };
+}

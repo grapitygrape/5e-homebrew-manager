@@ -31,6 +31,8 @@ import { readGear, type GearItem } from './gear.ts';
 import {
   baseItemIndex,
   parseItems,
+  readTypeLine,
+  restoreTypeLines,
   type BaseItem,
   type ItemJson,
   type MagicVariantJson,
@@ -72,7 +74,7 @@ import {
   unread,
   type CountedKind,
 } from './expected.ts';
-import { findHeading, headingName, isHeading, stripMd } from './lines.ts';
+import { findHeading, headingName, isHeading, norm, stripMd } from './lines.ts';
 import type { Edition, RefNames } from './refs.ts';
 import { Report } from './report.ts';
 import { parseSpells, type SpellJson } from './spells.ts';
@@ -304,8 +306,26 @@ export function convertBook(input: ConvertInput): ConvertResult {
       // the page text places a heading by the paragraph printed after its title
       { pages, log, pageTexts: input.pdfText?.split('\f') },
     );
+    const had = new Set(L.filter(isHeading).map((l) => norm(stripMd(l))));
     L = added.lines;
     pages = added.pages!;
+    if (input.pdfText) {
+      const heads = L.flatMap((l, i) =>
+        isHeading(l) && !had.has(norm(stripMd(l))) ? [i] : [],
+      );
+      const items = restoreTypeLines(
+        L,
+        pages,
+        heads,
+        input.pdfText.split('\f'),
+      );
+      log.add(
+        'item-type-lines',
+        "items whose name and type line were lost, read from the PDF's text",
+        items.length,
+        items,
+      );
+    }
     // anchored again over the lines with the added headings: the chapters
     outline = anchorBookmarks(L, bookmarks, pages);
   }
@@ -441,6 +461,11 @@ export function convertBook(input: ConvertInput): ConvertResult {
       pageOf,
       tagger,
       baseItems: baseItemIndex(input.baseItems ?? []),
+      editionBaseItems: baseItemIndex(
+        input.baseItems ?? [],
+        input.edition === 'one' ? 'XPHB' : 'PHB',
+      ),
+      edition: input.edition,
       warn,
       pdfText: input.pdfText,
     };
@@ -456,7 +481,8 @@ export function convertBook(input: ConvertInput): ConvertResult {
         let h = t;
         while (h > 0 && !isHeading(L[h])) h--;
         let e = t + 1;
-        while (e < bookEndLine && !isHeading(L[e])) e++;
+        // (a type line set as a heading is the item's own)
+        while (e < bookEndLine && (!isHeading(L[e]) || readTypeLine(L, e))) e++;
         if (itemSpans.has(h)) continue;
         const one = parseItems(L, h, e, itemOpts);
         const have = new Set(item.map((x) => x.name.toLowerCase()));
@@ -794,7 +820,11 @@ export function convertBook(input: ConvertInput): ConvertResult {
     backgroundFluff,
     backgroundIntro,
     ...(otherClasses.size
-      ? { spellClasses: Object.fromEntries([...otherClasses].map(([n, c]) => [n.toLowerCase(), c])) }
+      ? {
+          spellClasses: Object.fromEntries(
+            [...otherClasses].map(([n, c]) => [n.toLowerCase(), c]),
+          ),
+        }
       : {}),
     modProse: mods.log,
     monsterFluff: fluff,

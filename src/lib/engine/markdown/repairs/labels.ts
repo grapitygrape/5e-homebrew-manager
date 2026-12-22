@@ -7,10 +7,11 @@
  * block field becomes a heading, a label's bold covers only the colon or
  * splits a word, and a drop cap either fuses with its word ("Asmall") or
  * stands alone as a one-letter paragraph. An italic name with an accented
- * letter is split around it ("*Westem*ä*r*").
+ * letter is split around it ("*Westem*ä*r*"), and one can stop a letter or two
+ * before the name ends ("*Moth Lanter*n").
  */
 import type { RepairLog } from '../log.ts';
-import { replaceCount } from '../text.ts';
+import { headingText, isHeading, replaceCount } from '../text.ts';
 
 const STAT_FIELDS =
   'Armour Class|Armor Class|Hit Points|Speed|Saving Throws|Skills|Damage Resistances|Damage Immunities|Damage Vulnerabilities|Condition Immunities|Senses|Languages|Challenge';
@@ -124,6 +125,51 @@ export function joinSplitItalics(md: string, log?: RepairLog): string {
   log?.add(
     'split-italics',
     'italic names split around an accented letter joined',
+    n,
+  );
+  return out;
+}
+
+/**
+ * "Creating a *Moth Lanter*n requires": marker ends the italics inside the
+ * name's last word. The letters go back into the run when the document has a
+ * heading of the whole name and none of the cut one, so an ending the book
+ * adds itself ("*moth lantern*s") stays outside.
+ */
+export function joinCutItalics(md: string, log?: RepairLog): string {
+  const heads = new Set(
+    md
+      .split('\n')
+      .filter((l) => isHeading(l))
+      .map(headingText),
+  );
+  let n = 0;
+  const out = md.replace(
+    /(?<![*\\\p{L}])\*([^*\n]*\p{L})\*(\p{Ll}+)(?![*\p{L}])/gu,
+    (m, cut: string, tail: string) => {
+      if (!heads.has(cut + tail) || heads.has(cut)) return m;
+      n++;
+      return `*${cut}${tail}*`;
+    },
+  );
+  log?.add('cut-italics', "a name's last letters put back in its italics", n);
+  return out;
+}
+
+/**
+ * "*\\*At your option, it sings.*": a footnote's asterisk marker set inside
+ * the italics of its text, where the run seems to open twice. The mark goes in
+ * front: "\\* *At your option, it sings.*".
+ */
+export function footnoteMarks(md: string, log?: RepairLog): string {
+  const [out, n] = replaceCount(
+    md,
+    /(?<![*\\\p{L}\d])\*\\\*[ \t]*([^*\s\\][^*\\\n]*)\*(?!\*)/gu,
+    '\\* *$1*',
+  );
+  log?.add(
+    'footnote-marks',
+    "footnote asterisks moved out of their text's italics",
     n,
   );
   return out;

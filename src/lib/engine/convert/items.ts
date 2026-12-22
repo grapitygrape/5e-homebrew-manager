@@ -5,19 +5,27 @@
  * item is a heading followed by an italic type line ("*Weapon (longsword),
  * rare (requires attunement)*"). The type line gives the rarity, attunement
  * and the base item, whose statistics (damage, properties, armor class,
- * weight) come from the site's items-base.json; "Weapon (any sword)" makes a
- * magic variant that applies to every matching base item. The text gives the
- * numbers a host can use: attack and spell bonuses, charges and their
- * recharge, resistances, and the spells the item casts by how often.
+ * weight) come from the site's items-base.json. The line may also separate its
+ * parts with periods, print attunement without parentheses, run into the
+ * description or be split over lines (readTypeLine). "Weapon (any sword)" makes a
+ * magic variant that applies to every matching base item, as do several base
+ * items ("Weapon (mace or flail)") and a kind of armor ("Armor (light)"). The
+ * text gives the numbers a host can use: attack and spell bonuses, charges and
+ * their recharge, resistances, and the spells the item casts by how often.
  */
 import { entriesFrom } from './book.ts';
 import {
   headingName,
   isHeading,
   isQuoteOrAttribution,
+  norm,
   pdfNameFinder,
+  plainLine,
   stripMd,
 } from './lines.ts';
+import { itemLineUnder } from './expected.ts';
+import type { Edition } from './refs.ts';
+import { joinLines } from './roll-tables.ts';
 import { StatblockReader } from './statblock.ts';
 import type { Tagger } from './tagger.ts';
 
@@ -51,6 +59,22 @@ const TYPE_LINE_ALT = new RegExp(
   `^\\*\\s*(?<rarity>${RARITY}) (?<kind>weapon|armou?r|wondrous item|ring|rod|staff|wand)\\s*(?<any>\\([^)]*\\))?\\s*(?<att>\\(requires attunement[^)]*\\))?\\s*\\*\\s*$`,
   'i',
 );
+/**
+ * A type line set another way: periods between its parts, attunement without
+ * parentheses, or put together from several lines. The kind must be one the
+ * rules have, since any sentence could have the shape otherwise.
+ */
+const TYPE_LINE_LOOSE = new RegExp(
+  `^(?<kind>(?:weapons?|armou?rs?|wond(?:er|r)ous items?|rings?|rods?|staffs?|wands?|potions?|scrolls?|shields?|(?:musical )?instruments?)(?:\\s*\\([^)]*\\))?)\\s*[,.;]\\s*(?<rarity>${RARITY})(?:\\s*[,.;]?\\s*(?<att>\\(requires attunement[^)]*\\)|requires attunement[^().]*))?\\s*\\.?$`,
+  'i',
+);
+/** A line that starts with words in italics, and what follows them. */
+const ITALIC_START = /^\*(?!\*)([^*]+)\*(?!\*)\s*(.*)$/;
+/** Attunement on its own, in or out of italics, at the start of the text after a type line. */
+const ATTUNEMENT = /^[*_]*(\(requires attunement[^)]*\))[*_]*\s*/i;
+/** How a description starts: a capital or a number, after any quote or emphasis mark. */
+const TEXT_START = /^[*_"'“‘([]*[\p{Lu}\d]/u;
+
 /** Item kinds that aren't a base item: their type, and for a shield or staff the base item. */
 const KIND: Record<string, Obj> = {
   potion: { type: 'P' },
@@ -105,11 +129,212 @@ const BASE_ALIAS: Record<string, string> = {
   chainmail: 'chain mail',
 };
 
-/** The 2014 base items by lowercase name (the Python toolkit's base: PHB versions only). */
-export function baseItemIndex(baseitem: BaseItem[]): Map<string, BaseItem> {
+/** Kinds of armor a type line names: "Armor (light)", "Armor (medium or heavy)". */
+const ARMOR_KIND: Record<string, string> = {
+  light: 'LA',
+  medium: 'MA',
+  heavy: 'HA',
+};
+
+/**
+ * What a type line that names several base items ("weapon (mace or flail)")
+ * or a kind of armor ("armor (light)") applies to, as the site's variants
+ * write it; null for one base item, or when any name in it isn't known. The
+ * site only applies a 2024 variant to 2024 base items, so they are the ones
+ * of the book's edition.
+ */
+function namedRequires(
+  kind: string,
+  baseItems: Map<string, BaseItem>,
+  edition?: Edition,
+): Obj[] | null {
+  const m = /^(weapon|armor)\s*\(([^)]*)\)$/.exec(kind);
+  if (!m) return null;
+  const names = m[2]
+    .split(/\s*,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+/)
+    .map((n) => n.trim())
+    .filter(Boolean);
+  const armor = names.map(
+    (n) => m[1] === 'armor' && ARMOR_KIND[n.replace(/ armor$/, '')],
+  );
+  if (armor.length && armor.every(Boolean))
+    return armor.map((type) => ({
+      type: edition === 'one' ? `${type}|XPHB` : type,
+    }));
+  if (names.length < 2) return null;
+  // A book says "studded leather"; the base item is "Studded Leather Armor".
+  const bases = names.map(
+    (n) => baseItems.get(BASE_ALIAS[n] ?? n) ?? baseItems.get(`${n} armor`),
+  );
+  return bases.every((b) => !!b)
+    ? bases.map((b) => ({ name: b!.name, source: b!.source }))
+    : null;
+}
+
+/** An item's type line as read. */
+interface TypeLine {
+  kind: string;
+  rarity: string;
+  /** "(requires attunement by a wizard)", in parentheses or not. */
+  att?: string;
+  /** "(any …)" after "rare weapon". */
+  any?: string;
+  /** The line after its last one. */
+  end: number;
+  /** The start of the description, when it follows on the same line. */
+  rest: string;
+}
+
+/** A line without its heading marks and page anchors: marker can set the type line as a heading ("##### *Wondrous Item, Rare*"). */
+const unhead = (s: string): string =>
+  s
+    .trim()
+    .replace(/^#+\s*/, '')
+    .replace(/^(?:<span[^>]*><\/span>)+/, '');
+
+/** The first line from `k` that isn't blank, at most two blank lines on; null when there is none before `b`. */
+function nextLine(L: string[], k: number, b: number): number | null {
+  for (let n = k; n < Math.min(k + 3, b); n++) if (L[n].trim()) return n;
+  return null;
+}
+
+/**
+ * The type line that starts at line `k`, or null. Besides "*Weapon
+ * (longsword), rare (requires attunement)*" on a line of its own, a book can
+ * run it into the description ("*Ring, rare* This band …") or an export can
+ * split it over lines ("*Weapon (longsword),*" then "*rare*").
+ */
+export function readTypeLine(
+  L: string[],
+  k: number,
+  b = L.length,
+): TypeLine | null {
+  const line = unhead(L[k]);
+  let m = TYPE_LINE.exec(line) ?? TYPE_LINE_ALT.exec(line);
+  let end = k + 1;
+  let rest = '';
+  if (!m) {
+    let run = '';
+    // the first line, then up to two more in italics that finish it
+    for (let n: number | null = k, i = 0; n != null && i < 3 && !m; i++) {
+      const it = ITALIC_START.exec(unhead(L[n]));
+      if (!it) return null;
+      const part = it[1].trim();
+      const comma =
+        run &&
+        !/(?:[,.;]|\bvery)$/i.test(run) &&
+        new RegExp(`^${RARITY}\\b`, 'i').test(part);
+      run += (run ? (comma ? ', ' : ' ') : '') + part;
+      rest = it[2];
+      // attunement printed after the italics
+      const att = ATTUNEMENT.exec(rest);
+      if (att) {
+        run += ` ${att[1]}`;
+        rest = rest.slice(att[0].length);
+      }
+      m = TYPE_LINE_LOOSE.exec(run);
+      end = n + 1;
+      // text after the italics ends the type line; a heading is one of its own
+      if (rest || isHeading(L[k])) break;
+      n = nextLine(L, end, b);
+    }
+    if (!m || (rest && !TEXT_START.test(rest))) return null;
+  }
+  const g = m.groups!;
+  let att: string | undefined = g.att;
+  if (!att && !rest) {
+    // attunement alone on the line after
+    const n = nextLine(L, end, b);
+    const own = n == null ? null : ATTUNEMENT.exec(unhead(L[n]));
+    if (n != null && own && !unhead(L[n]).slice(own[0].length)) {
+      att = own[1];
+      end = n + 1;
+    }
+  }
+  return { kind: g.kind, rarity: g.rarity, att, any: g.any, end, rest };
+}
+
+/** The most lines of a description looked for in the PDF's text, after a type line marker lost. */
+const LOST_LINES = 12;
+
+/**
+ * Items whose name and type line marker both lost (a picture in their place),
+ * once the PDF's bookmarks gave the name its heading back: the type line the
+ * PDF prints right under that name goes under the heading, in `L` and `pages`.
+ * So does the start of the description, when the PDF prints lines between the
+ * type line and the first text the markdown has. A line that looks like a type
+ * line but can't be read goes in as printed, for the report to tell. `heads`
+ * are the headings added from the bookmarks. Returns the names and type lines.
+ */
+export function restoreTypeLines(
+  L: string[],
+  pages: number[],
+  heads: number[],
+  pageTexts: string[],
+): string[] {
+  const done: string[] = [];
+  const text = plainLine(L.join(' '));
+  for (const h of [...heads].sort((x, y) => y - x)) {
+    let end = h + 1;
+    while (end < L.length && !isHeading(L[end])) end++;
+    if (itemLineUnder(L, h, end) != null) continue;
+    const name = norm(stripMd(L[h]));
+    for (const page of [pages[h], pages[h] + 1]) {
+      const pdf = (pageTexts[page - 1] ?? '')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      // the name can be on the page twice: over its item and under its picture
+      const at = pdf.findIndex((l, i) => {
+        if (norm(l) !== name || pdf[i + 1]?.includes('*')) return false;
+        const as = asItalics(pdf, i);
+        return itemLineUnder(as, 0, as.length) === 1;
+      });
+      if (at < 0) continue;
+      const read = readTypeLine(asItalics(pdf, at), 1);
+      const count = read ? read.end - 1 : 1;
+      const line = pdf.slice(at + 1, at + 1 + count).join(' ');
+      const add = ['', `*${line}*`];
+      // the description's lines before the first the markdown has
+      const from = at + 1 + count;
+      let k = h + 1;
+      while (k < end && (!L[k].trim() || /^!\[/.test(stripMd(L[k])))) k++;
+      const first = k < end ? plainLine(L[k]).slice(0, 24) : '';
+      const to =
+        first.length < 12
+          ? -1
+          : pdf.findIndex(
+              (l, i) =>
+                i >= from &&
+                i <= from + LOST_LINES &&
+                plainLine(l).startsWith(first),
+            );
+      const lost = pdf.slice(from, Math.max(from, to));
+      if (lost.length && !lost.some((l) => text.includes(plainLine(l))))
+        add.push('', joinLines(lost).replace(/’/g, "'"));
+      L.splice(h + 1, 0, ...add);
+      pages.splice(h + 1, 0, ...add.map(() => page));
+      done.unshift(`${stripMd(L[h])}: ${line}`);
+      break;
+    }
+  }
+  return done;
+}
+
+/** A line of the PDF's text as a heading, with the next three in italics: how the markdown would have them. */
+const asItalics = (pdf: string[], i: number): string[] => [
+  `# ${pdf[i]}`,
+  ...pdf.slice(i + 1, i + 4).map((l) => `*${l}*`),
+];
+
+/** The base items of one source by lowercase name: the 2014 ones unless told (the Python toolkit's base: PHB versions only). */
+export function baseItemIndex(
+  baseitem: BaseItem[],
+  source = 'PHB',
+): Map<string, BaseItem> {
   const out = new Map<string, BaseItem>();
   for (const b of baseitem)
-    if (b.source === 'PHB') out.set(b.name.toLowerCase(), b);
+    if (b.source === source) out.set(b.name.toLowerCase(), b);
   return out;
 }
 
@@ -119,12 +344,12 @@ export function itemNumbers(
   text: string,
   spells: Map<string, [string, string]>,
 ): void {
-  let m = /\+(\d) bonus to attack and damage rolls/.exec(text);
+  let m = /\+(\d) bonus to attack(?: rolls)? and damage rolls/.exec(text);
   if (m) it.bonusWeapon = `+${m[1]}`;
-  m = /\+(\d) bonus to spell attack rolls/.exec(text);
+  m = /\+(\d) bonus to (?:your )?spell attack rolls/.exec(text);
   if (m) it.bonusSpellAttack = `+${m[1]}`;
   m =
-    /\+(\d) bonus to (?:your )?(?:spell )?save DCs?|\+(\d) bonus to (?:the )?saving throw DCs? of (?:your )?spells|\+(\d) bonus to spell attack rolls and (?:to )?(?:your )?spell save DC/.exec(
+    /\+(\d) bonus to (?:your )?(?:spell )?save DCs?|\+(\d) bonus to (?:the )?saving throw DCs? of (?:your )?spells|\+(\d) bonus to (?:your )?spell attack rolls and (?:to )?(?:your )?spell save DC/.exec(
       text,
     );
   if (m) it.bonusSpellSaveDc = `+${m[1] ?? m[2] ?? m[3]}`;
@@ -208,6 +433,9 @@ export interface ParseItemsOptions {
   tagger: Tagger;
   /** baseItemIndex of the site's items-base.json; without it base items get no statistics. */
   baseItems?: Map<string, BaseItem>;
+  /** The base items of the book's edition, for a variant that names some. */
+  editionBaseItems?: Map<string, BaseItem>;
+  edition?: Edition;
   /** Notes for the report. */
   warn?: string[];
   /** The PDF's text, for a name heading marker lost. */
@@ -235,20 +463,23 @@ export function parseItems(
   const items: ItemJson[] = [];
   const magicvariants: MagicVariantJson[] = [];
   const spans = new Map<number, [number, string]>();
-  // marker can set the type line as a heading ("##### *Wondrous Item, Rare*"): it is still the type line
-  const unhead = (s: string): string => s.trim().replace(/^#+\s*/, '');
-  const typeLine = (s: string) =>
-    TYPE_LINE.exec(unhead(s)) ?? TYPE_LINE_ALT.exec(unhead(s));
+  // Every type line by its first line; a heading that is part of one is no item's name.
+  const typeLines = new Map<number, TypeLine>();
   const heads: number[] = [];
-  for (let i = a; i < b; i++)
-    if (isHeading(L[i]) && !typeLine(L[i])) heads.push(i);
+  for (let i = a; i < b; i++) {
+    const t = L[i].trim() ? readTypeLine(L, i, b) : null;
+    if (t) {
+      typeLines.set(i, t);
+      i = t.end - 1;
+    } else if (isHeading(L[i])) heads.push(i);
+  }
   const captions = new Set(
     heads.map((h) => stripMd(L[h]).trim().toLowerCase()),
   );
   /** The type line right after a heading. */
   const typeLineAfter = (i: number): number | null => {
     for (let k = i + 1; k < Math.min(i + 4, b); k++)
-      if (L[k].trim()) return typeLine(L[k]) ? k : null;
+      if (L[k].trim()) return typeLines.has(k) ? k : null;
     return null;
   };
 
@@ -257,11 +488,12 @@ export function parseItems(
   const virtual = new Map<number, string>();
   const claimed = new Set(heads.map(typeLineAfter));
   const fromPdf = pdfNameFinder(opts.pdfText);
-  for (let k = a; k < b; k++) {
-    if (claimed.has(k) || !typeLine(L[k])) continue;
-    let body = k + 1;
+  for (const [k, t] of typeLines) {
+    if (claimed.has(k)) continue;
+    let body = t.end;
     while (body < b && (!L[body].trim() || /^!\[/.test(L[body].trim()))) body++;
-    const name = body < b ? fromPdf(L[k], L[body]) : null;
+    const start = t.rest || L[body];
+    const name = t.rest || body < b ? fromPdf(L[k], start) : null;
     if (name) virtual.set(k, name);
   }
   heads.push(...virtual.keys());
@@ -269,14 +501,13 @@ export function parseItems(
 
   heads.forEach((i, hi) => {
     const j = virtual.has(i) ? i : typeLineAfter(i);
-    const m = j != null ? typeLine(L[j]) : null;
-    if (!m || j == null) return;
-    const g = m.groups!;
+    const g = j != null ? typeLines.get(j) : null;
+    if (!g) return;
     const nm = virtual.get(i) ?? headingName(stripMd(L[i]));
     const end = hi + 1 < heads.length ? heads[hi + 1] : b;
     // image captions repeating another item's name are left out, as are sidebar quotes
-    const lines: string[] = [];
-    for (let k = j + 1; k < end; k++)
+    const lines: string[] = g.rest ? [g.rest, ''] : [];
+    for (let k = g.end; k < end; k++)
       if (
         !isQuoteOrAttribution(L, k) &&
         !captions.has(stripMd(L[k]).trim().toLowerCase())
@@ -296,11 +527,14 @@ export function parseItems(
       // as some books print it: "Wonderous Item", "Weapons (shortsword)"
       .replace(/^wonderous\b/, 'wondrous')
       .replace(/^(weapon|armor)s\b/, '$1');
+    const instrument = /^(?:musical )?instruments?\s*(?:\(([^)]*)\))?$/.exec(
+      kind,
+    );
     const rarity = g.rarity.toLowerCase().replaceAll('rarity varies', 'varies');
     const it: ItemJson = { name: nm, source, page: opts.pageOf(i), rarity };
     if (g.att) {
       // a 2024 book capitalizes it ("Requires Attunement by a Wizard"): the words after it stay as printed
-      const a2 = g.att.replace(/^\(requires attunement\s*|\)$/gi, '').trim();
+      const a2 = g.att.replace(/^\(?requires attunement\s*|\)$/gi, '').trim();
       it.reqAttune = a2 || true;
       if (/spellcaster/i.test(a2)) it.reqAttuneTags = [{ spellcasting: true }];
       else {
@@ -317,12 +551,15 @@ export function parseItems(
       (/^(weapon|armor)$/.test(kind) && g.any
         ? ANY_RE.exec(`${kind} ${g.any}`)
         : null);
-    if (anym) {
-      const what = (anym[2] ?? anym[1]).trim();
-      let req = ANY[what];
+    const named = anym
+      ? null
+      : namedRequires(kind, opts.editionBaseItems ?? baseItems, opts.edition);
+    if (anym || named) {
+      const what = (anym?.[2] ?? anym?.[1] ?? '').trim();
+      let req = named ?? ANY[what];
       if (!req) {
         warn.push(`${nm}: no requires mapping for "any ${what}"`);
-        req = anym[1] === 'weapon' ? [{ weapon: true }] : [{ armor: true }];
+        req = anym?.[1] === 'weapon' ? [{ weapon: true }] : [{ armor: true }];
       }
       const inh: Obj = {
         namePrefix: `${nm} `,
@@ -385,6 +622,16 @@ export function parseItems(
         'weight',
       ])
         if (k in bi) it[k] = bi[k];
+    } else if (instrument) {
+      // As the site writes them: a wondrous instrument, of a base item when the line names one it knows.
+      it.type = opts.edition === 'one' ? 'INS|XPHB' : 'INS';
+      it.wondrous = true;
+      const base = instrument[1]?.trim();
+      const bi = (opts.editionBaseItems ?? baseItems).get(base ?? '');
+      if (bi && /^INS\b/.test(bi.type ?? '')) {
+        it.baseItem = `${bi.name}|${bi.source}`.toLowerCase();
+        if ('weight' in bi) it.weight = bi.weight;
+      } else if (base) warn.push(`${nm}: no one base item for "${base}"`);
     } else {
       warn.push(`${nm}: item kind "${kind}" not mapped`);
       it.wondrous = true;

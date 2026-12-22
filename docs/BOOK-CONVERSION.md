@@ -29,7 +29,11 @@ hand, or from any other source that follows the format in 5e-markdown's
    paragraph stops mid-sentence and the words start lower case), and a dash
    between numbers marker set apart from its bold or italic run ("**Frost
    Breath (Recharge 5***–***6).**") put back in it (`joinSplitDashes`), so
-   the entry's name doesn't stop at the dash.
+   the entry's name doesn't stop at the dash. A name whose italics stop
+   inside its last word ("*Moth Lanter*n", made up) gets its letters back
+   when the book has a heading of the whole name and none of the cut one
+   (`joinCutItalics`), and a footnote's asterisk marker set inside its text's
+   italics (`*\*At your option …*`) goes in front of them (`footnoteMarks`).
 2. Book fixes from the config (`[find, replace, expected count, why]`).
    Then what an export got wrong around a stat block (`repair.ts`): a field
    line marked as a heading ("#### **AC** 17") made a plain line, a
@@ -41,7 +45,13 @@ hand, or from any other source that follows the format in 5e-markdown's
 4. Line pages from the page markers, checked against marker's `_meta.json`.
 5. With the PDF bookmarks: headings anchored, and the ones marker missed
    (titles set as artwork) added where the page text puts them (before the
-   first paragraph printed after the title). Without bookmarks (no PDF), the
+   first paragraph printed after the title). Under a heading added this way
+   an item's type line can be lost too (a picture in place of its name and
+   type line): when the PDF prints one right under that name, it is put back
+   (`restoreTypeLines`), with the lines of the description printed between
+   it and the first text the markdown has. One that looks like a type line
+   but can't be read goes in as printed, so the item is told as not read.
+   Without bookmarks (no PDF), the
    markdown's own headings stand in for them (below).
 6. Creatures: every stat block in the book (2014 and 2024 layouts,
    `statblock.ts`), with what the markdown lost read from the PDF: a 2024
@@ -57,8 +67,19 @@ hand, or from any other source that follows the format in 5e-markdown's
    items and magic variants (`items.ts`: the italic type line gives rarity,
    attunement and the base item, whose statistics come from the site's
    `items-base.json` passed as `baseItems`; "Weapon (any sword)" becomes a
-   magic variant; bonuses, charges, resistances and the spells an item casts
-   are read from its text). A spell's level line is 2014's ("*3rd-level
+   magic variant, as do several base items ("Weapon (mace or flail)", the
+   book's edition's) and a kind of armor ("Armor (light)"); bonuses, charges, resistances and the spells an item casts
+   are read from its text). The type line is also read when it has periods
+   between its parts or attunement without parentheses ("*Weapon (any
+   sword). Rare. Requires Attunement by a Monk.*"), when it runs into the
+   description ("*Ring, rare* This band …": the rest of the line starts the
+   text), and when it is split over up to three italic lines, or attunement
+   stands on the line after (`readTypeLine`); set any of these ways, its kind
+   must be one the rules have, so a sentence isn't taken for one. "Instrument"
+   and "Instrument (lute)" are written as the site writes its magic
+   instruments: `type` INS (`INS|XPHB` in a 2024 book), `wondrous`, and the
+   `baseItem` of the book's edition when the line names one the site has. A
+   spell's level line is 2014's ("*3rd-level
    abjuration*") or 2024's ("*Level 3 Abjuration (Cleric, Wizard)*", which
    also gives its classes). An item's body goes through `book.ts`, the block
    builder book text will use. Text a break cut off in items and spells is
@@ -361,7 +382,15 @@ The converter also counts what the book says it has (`convert/expected.ts`):
 "Casting Time" lines for spells, "Hit Points" (or "HP") with a number for
 creatures, a short item-kind-and-rarity line for magic items, "Skill
 Proficiencies" for backgrounds. A line no record of its kind holds is a need
-with its pages. Spells and magic items the config names no section for are
+with its pages. For magic items the first three lines under a heading are
+also read more loosely than the item parser reads them: italics or a line
+that starts with a kind and a rarity whatever marks stand between, run into
+the description or split over lines, a rarity with "requires attunement"
+right after it, or an italic line of an unknown kind and a rarity ("*Trinket
+(bone). Rare.*", made up). So a type line set in a way the parser doesn't
+know is told, by its item's heading, instead of staying book text without a
+word; a sentence that only mentions a kind and a rarity isn't counted.
+Spells and magic items the config names no section for are
 read from the heading above their first such line to the end of the book. A
 magic item outside a named items section is read on its own, from the heading
 above its line to the next heading, unless the section already has one of
@@ -430,16 +459,17 @@ accept):
 
 | Book | Kept (markdown / PDF) | Records | Schema issues | Needs | Foundry documents | Model gaps |
 | --- | --- | --- | --- | --- | --- | --- |
-| A | 99.1% / 97.6% | 128 | 0 | 1 | 286 | 48 |
-| B | 97.5% / 95.8% | 472 | 0 | 1 | 570 | 345 |
+| A | 99.1% / 97.6% | 128 | 0 | 1 | 286 | 45 |
+| B | 97.5% / 95.8% | 472 | 0 | 1 | 570 | 318 |
 | C | 98.7% / 97.9% | 19 | 0 | 0 | 35 | 6 |
-| D | 98.5% / 97.3% | 28 | 0 | 0 | 58 | 23 |
+| D | 98.5% / 97.3% | 28 | 0 | 0 | 58 | 21 |
 | E | 98.2% / 96.1% | 2 | 0 | 0 | 57 | 0 |
-| F | 97.1% / 95.1% | 196 | 6 | 2 | 201 | 96 |
+| F | 97.1% / 95.1% | 196 | 6 | 2 | 201 | 94 |
 | G | 99.5% / 98.9% | 2 | 0 | 0 | 178 | 0 |
 | H | 94.7% / 94.6% | 122 | 0 | 0 | 177 | 49 |
 
-H prints "worse" since 727f6bf (spells read outside the spells section,
+B prints "worse" on item records (42 → 39): decision 84 makes 3 of them
+magic variants (7 → 10). H prints "worse" since 727f6bf (spells read outside the spells section,
 and spells whose heading marker lost named from the PDF text): 19 more
 spells (93 → 112), and the two summons' wrong descriptions (each was the
 next spell's text) gone (monsterFluff 2 → 0). Its kept share fell 98.1% →
@@ -469,6 +499,17 @@ instead", "makes an attack roll or a saving throw", "Some … require saving
 throws"), no longer counts as a save the model must add (A 49 → 48);
 and "once per turn" or "once per round" is no limited use (B 346 → 345,
 F 97 → 96).
+
+After the table: type lines set another way are read (step 7), and one only
+the PDF has (step 5), so B has 5 more magic items, 2 of them magic variants
+(item 39 → 42, magicvariant 10 → 12; 477 records, 575 Foundry documents, 319
+model gaps, its kept shares unchanged). Before, none of the 5 was in the
+report: the count of what the book has missed them too. Every item type line
+in the 8 books' PDF text now has its record. No other book has a new or lost
+record; the footnote repair (step 1) also changes the text of 2 other items
+of B and one paragraph of A.
+An item's "+1 bonus to your spell attack rolls and spell save DC" and "+3
+bonus to attack rolls and damage rolls" are read as bonuses.
 
 The bestiary's brew, exported to Foundry and compared with the publisher's
 own module of the book (`foundry:compare`, 2026-12-17): creatures 93.9% of
@@ -502,10 +543,11 @@ page decided. These are the choices that came out of it ("the Python" and
   item without the warning; "Weapons (shortsword)" takes the shortsword as its
   base item. A variant keeps its attunement tags (`inherits.reqAttuneTags`, as
   the site's variants do). Bestiary: 3 items are magic variants instead, 1
-  item gets its base item. Left as they were (wondrous, with the warning),
-  waiting on decision 84: a type line naming a kind of base item without
-  "any" ("Armor (light)") or two base items ("Weapon (mace or flail)",
-  made up). Fixed 2026-12-17 (second night run), `convert/items.ts`, tests in
+  item gets its base item. A type line naming a kind of armor without "any"
+  ("Armor (light)") or several base items ("Weapon (mace or flail)", made
+  up) is a magic variant since 2026-12-21 (decision 84; Bestiary: 3 items);
+  one with a base item the site doesn't know stays wondrous, with the
+  warning. Fixed 2026-12-17 (second night run), `convert/items.ts`, tests in
   `convert-items.test.ts`; the three brews pass the schema (0 of 645 records).
 - A stat block just before a group's heading named for it in the plural
   (the "Bog Imp" block, then "# Bog Imps" over its kin, made up) opens that
@@ -736,6 +778,12 @@ third-level bookmarks' subsections (decision 71).
 Each is one case in the books on hand, so left under the clean-markdown rule
 unless more turn up:
 
+- An instrument whose type line names several ("Instrument (lute or
+  moonpipe)", made up) gets no base item, with a note in the report: the
+  site has no magic variant for instruments to follow.
+- A magic variant printed outside a named items section ("Weapon (any
+  sword)" in an encounter's reward) is told as not read, but not read on its
+  own as an item there is.
 - A description and stat block that marker set out of order, and stat
   blocks set out of the book's order (a group's second member before its
   first), whose descriptions land beside the wrong block.

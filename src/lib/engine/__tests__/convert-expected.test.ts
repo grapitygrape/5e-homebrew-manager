@@ -229,7 +229,7 @@ describe('convertBook: records the export got wrong around', () => {
         '',
         'The moth guards its hoard.',
         '',
-        '## Fractal Key',
+        '## Bone Key',
         '',
         '*Wondrous Item, Rare*',
         '',
@@ -241,7 +241,7 @@ describe('convertBook: records the export got wrong around', () => {
     });
     expect(items.item.map((i) => i.name)).toEqual([
       'Ember Wand',
-      'Fractal Key',
+      'Bone Key',
     ]);
     expect(items.report.needs.filter((n) => /not read/.test(n))).toEqual([]);
   });
@@ -318,5 +318,65 @@ describe('convertBook: records the export got wrong around', () => {
       sections: { items: { start: 'Treasure', end: 'Brewing' } },
     });
     expect(prices.report.needs.filter((n) => /not read/.test(n))).toEqual([]);
+  });
+});
+
+describe('convertBook: an item heading that made no record', () => {
+  const needs = (...lines: string[]) => {
+    const r = convertBook({
+      markdown: [
+        '# Treasure',
+        '',
+        '## Ember Wand',
+        '',
+        '*Wand, uncommon*',
+        '',
+        'Sparks fly from its tip.',
+        '',
+        '## Odd Thing',
+        '',
+        ...lines,
+        '',
+        '# The End',
+        '',
+        'The moth sleeps.',
+      ].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { items: { start: 'Treasure', end: 'The End' } },
+    });
+    return {
+      items: r.item.map((i) => i.name),
+      needs: r.report.needs.filter((n) => /not read/.test(n)),
+      records: r.report.records.map((x) => x.name),
+    };
+  };
+
+  it.each([
+    ['not in italics', ['Weapon (any sword). Rare. Requires Attunement.']],
+    ['not in italics, before its text', ['Ring, rare This band is cold.']],
+    ['another kind, with a period', ['*Trinket (bone). Rare.*']],
+    ['another kind, before its text', ['*Trinket, rare (requires attunement)* A bone.']],
+    ['another mark between', ['*Armor (light) – Very Rare* It is soft.']],
+    ['after a first line', ['*A gift of the fen.*', '', '*Ring, rare* The band is cold.']],
+    ['after a first line, with attunement', ['*A gift of the fen.*', '', '*Ring, rare (requires attunement)*']],
+    ['a heading split in two', ['## *Weapon (any sword),*', '', '*Rare*']],
+  ])('is told when its type line is %s', (_, lines) => {
+    const r = needs(...lines);
+    expect(r.items).toEqual(['Ember Wand']);
+    expect(r.needs).toHaveLength(1);
+    expect(r.needs[0]).toMatch(/^1 magic item not read/);
+    expect(r.records).toEqual(['Odd Thing']);
+  });
+
+  it.each([
+    ['Armor, rare in these hills, costs double.'],
+    ['*Potion, rare* bottles cost 50 gp.'],
+    ['*Ring the bell, for rare is the guest.*'],
+    ['*Deep Speech, Common*'],
+    ['A rare ring lies here.'],
+    ['Weapons. Rarely found here.'],
+  ])('stays quiet on "%s"', (line) => {
+    expect(needs(line).needs).toEqual([]);
   });
 });

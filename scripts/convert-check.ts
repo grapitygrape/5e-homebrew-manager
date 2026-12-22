@@ -5,7 +5,7 @@
  *   node --experimental-strip-types scripts/convert-check.ts <book.json>
  *        [--words words.json] [--pagesizes pages.json] [--brew out.json] [--srd]
  *   node --experimental-strip-types scripts/convert-check.ts --all
- *        [--books list.json] [--accept]
+ *        [--books list.json] [--accept] [--type <type>]
  *
  * One book: converts the book its config names (scripts/lib/book-input.ts),
  * renders the brew as text and measures it twice (convert/coverage.ts):
@@ -26,6 +26,13 @@
  *   { "schema": "<brew schema folder>",
  *     "books": { "A": "A/book.json", "G": { "config": "G/book.json", "srd": true } } }
  * Paths are relative to the list.
+ *
+ * --type item (with --all; an exporter type): one line per book for that type
+ * only (items: the item, baseitem and magicvariant records): records, schema
+ * issues, needs about a record of the type, Foundry documents and failures,
+ * and model gaps. Needs the report ties to no record have no type: they are
+ * counted apart and listed below the line. Nothing is compared with
+ * accepted.json, and --accept is refused.
  */
 import {
   existsSync,
@@ -52,6 +59,7 @@ import {
   brewRules,
   brewSource,
   exportForFoundry,
+  FOUNDRY_TYPES,
   MODEL_GAP_KINDS,
 } from '../src/lib/engine/json-renderer/foundry/dnd5e/index.ts';
 import {
@@ -59,7 +67,12 @@ import {
   type SchemaValidator,
 } from '../src/lib/engine/audit/schema-validate.ts';
 import { readBookInput } from './lib/book-input.ts';
-import { compareResults, type BookResults } from './lib/book-results.ts';
+import {
+  compareResults,
+  typeResults,
+  type BookResults,
+  type TypeResults,
+} from './lib/book-results.ts';
 
 type Obj = Record<string, unknown>;
 
@@ -134,7 +147,8 @@ async function bookResults(
   cfgPath: string,
   srdOnly: boolean,
   schema: SchemaValidator | null,
-): Promise<BookResults> {
+  type?: { key: string; brewKeys: string[] },
+): Promise<BookResults & { ofType?: TypeResults }> {
   const { cfg, srd, result, brew, cover } = await convertAndMeasure(cfgPath, {
     srd: srdOnly,
   });
@@ -154,13 +168,29 @@ async function bookResults(
   );
   const docs = exp.packs.flatMap((p) => p.documents);
   const one = (n: number) => Math.round(n * 10) / 10;
+  const issues = schema ? schema.validate(brew, 'brew') : null;
   return {
+    ...(type && {
+      ofType: typeResults(
+        type,
+        {
+          brew,
+          schema: issues,
+          needs: result.report.needs,
+          records: result.report.records,
+          covered: result.report.covered,
+          packs: exp.packs,
+          failed: exp.failed,
+        },
+        MODEL_GAP_KINDS,
+      ),
+    }),
     kept: {
       markdown: one(cover.markdown.percent),
       pdf: cover.pdf ? one(cover.pdf.percent) : null,
     },
     records,
-    schema: schema ? schema.validate(brew, 'brew').length : null,
+    schema: issues && issues.length,
     needs: result.report.needs.length,
     foundry: { documents: docs.length, failed: exp.failed.length },
     gaps: docs
@@ -181,7 +211,22 @@ const summary = (r: BookResults) =>
     .filter(Boolean)
     .join(', ');
 
-async function checkAll(listPath: string, accept: boolean): Promise<number> {
+const typeLine = (key: string, t: TypeResults) =>
+  [
+    `${key}: ${t.records} records`,
+    t.schema == null ? null : `${t.schema} schema issues`,
+    `${t.needs.length} record needs (${t.untied.length} needs tied to no record)`,
+    `${t.documents} Foundry documents${t.failed ? ` (${t.failed} failed)` : ''}`,
+    `${t.gaps} model gaps`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+async function checkAll(
+  listPath: string,
+  accept: boolean,
+  type?: { key: string; brewKeys: string[] },
+): Promise<number> {
   const list = readJson(listPath) as {
     schema?: string;
     books: Record<string, string | { config: string; srd?: boolean }>;
@@ -208,10 +253,16 @@ async function checkAll(listPath: string, accept: boolean): Promise<number> {
       typeof entry === 'string' ? { config: entry } : entry;
     let r: BookResults;
     try {
-      r = await bookResults(resolve(base, config), srd, schema);
+      r = await bookResults(resolve(base, config), srd, schema, type);
     } catch (e) {
       bad++;
       console.log(`${id}: didn't run: ${(e as Error).message}`);
+      continue;
+    }
+    if (r.ofType) {
+      console.log(`${id}: ${typeLine(type!.key, r.ofType)}`);
+      for (const n of [...r.ofType.needs, ...r.ofType.untied])
+        console.log(`  need: ${n}`);
       continue;
     }
     now[id] = r;
@@ -310,10 +361,27 @@ async function checkOne(): Promise<number> {
 
 if (flag('--all')) {
   const accept = flag('--accept');
+  const typeName = opt('--type');
+  const writer = FOUNDRY_TYPES.find((t) => t.key === typeName);
+  if (
+    args.includes('--type') ||
+    (typeName !== undefined && (!writer || accept))
+  ) {
+    console.error(
+      accept
+        ? '--type compares nothing, so there is nothing to --accept'
+        : `--type takes one of: ${FOUNDRY_TYPES.map((t) => t.key).join(', ')}`,
+    );
+    process.exit(2);
+  }
   const list =
     opt('--books') ??
     fileURLToPath(new URL('../test-books/books.json', import.meta.url));
-  process.exit(await checkAll(list, accept));
+  const type = writer && {
+    key: writer.key,
+    brewKeys: [writer.key, ...(writer.covers ?? [])],
+  };
+  process.exit(await checkAll(list, accept, type));
 } else {
   process.exit(await checkOne());
 }

@@ -430,3 +430,407 @@ describe('magic items as marker sets a capitals book', () => {
     expect(r.item[2]).toMatchObject({ rarity: 'rare', wondrous: true });
   });
 });
+
+describe('convertBook: a type line that names several base items or a kind of armor', () => {
+  // Written as wondrous items, with an "item kind not mapped" warning.
+  const line = (name: string, type: string) => [
+    `### ${name}`,
+    '',
+    `*${type}, rare (requires attunement)*`,
+    '',
+    'You have a +1 bonus to attack and damage rolls made with this magic weapon.',
+    '',
+  ];
+  const book = (edition?: 'one') =>
+    convertBook({
+      edition,
+      markdown: [
+        '## Magic Items',
+        '',
+        ...line('Twinned Edge', 'Weapon (longsword or quarterstaff)'),
+        ...line('Moth Coat', 'Armor (light)'),
+        ...line('Iron Oath', 'Armor (medium or heavy)'),
+        ...line('Marsh Hide', 'Armor (leather or studded leather)'),
+        ...line('Odd Edge', 'Weapon (longsword or moonhook)'),
+        '## Appendix',
+        '',
+        'The end.',
+      ].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { items: { start: 'Magic Items', end: 'Appendix' } },
+      baseItems: [
+        ...BASE,
+        { name: 'Quarterstaff', source: 'XPHB', type: 'M|XPHB', dmg1: '1d6' },
+        ...['PHB', 'XPHB'].flatMap((source) =>
+          ['Leather Armor', 'Studded Leather Armor'].map((name) => ({
+            name,
+            source,
+          })),
+        ),
+      ],
+    });
+  const r = book();
+  const requires = Object.fromEntries(
+    r.magicvariant.map((v) => [v.name, v.requires]),
+  );
+
+  it('makes a magic variant of the base items or the kind', () => {
+    expect(requires).toEqual({
+      'Twinned Edge': [
+        { name: 'Longsword', source: 'PHB' },
+        { name: 'Quarterstaff', source: 'PHB' },
+      ],
+      'Moth Coat': [{ type: 'LA' }],
+      'Iron Oath': [{ type: 'MA' }, { type: 'HA' }],
+      'Marsh Hide': [
+        { name: 'Leather Armor', source: 'PHB' },
+        { name: 'Studded Leather Armor', source: 'PHB' },
+      ],
+    });
+    expect(r.magicvariant[0].inherits).toMatchObject({
+      namePrefix: 'Twinned Edge ',
+      rarity: 'rare',
+      reqAttune: true,
+      bonusWeapon: '+1',
+    });
+  });
+
+  it("names a 2024 book's own base items, the only ones the site applies it to", () => {
+    const one = book('one').magicvariant.map((v) => v.requires);
+    expect(one).toEqual([
+      [
+        { name: 'Longsword', source: 'XPHB' },
+        { name: 'Quarterstaff', source: 'XPHB' },
+      ],
+      [{ type: 'LA|XPHB' }],
+      [{ type: 'MA|XPHB' }, { type: 'HA|XPHB' }],
+      [
+        { name: 'Leather Armor', source: 'XPHB' },
+        { name: 'Studded Leather Armor', source: 'XPHB' },
+      ],
+    ]);
+  });
+
+  it('leaves one it only knows in part as it was, with the warning', () => {
+    expect(r.item.map((i) => i.name)).toEqual(['Odd Edge']);
+    expect(
+      r.report.sections.get('Item parser notes and repairs')?.join(' '),
+    ).toContain('Odd Edge: item kind');
+  });
+});
+
+describe('convertBook: type lines set another way', () => {
+  const book = (lines: string[], edition?: 'one') =>
+    convertBook({
+      edition,
+      markdown: ['## Magic Items', '', ...lines, '', '## Appendix', ''].join(
+        '\n',
+      ),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { items: { start: 'Magic Items', end: 'Appendix' } },
+      baseItems: [
+        ...BASE,
+        ...['PHB', 'XPHB'].map((source) => ({
+          name: 'Lute',
+          source,
+          type: source === 'PHB' ? 'INS' : 'INS|XPHB',
+          weight: 2,
+        })),
+      ],
+    });
+  const notRead = (r: ReturnType<typeof book>) =>
+    r.report.needs.filter((n) => /not read/.test(n));
+
+  it('reads periods between the parts, and attunement without parentheses', () => {
+    const r = book([
+      '### Oath Edge',
+      '',
+      '*Weapon (any sword). Very Rare. Requires Attunement by a Paladin.*',
+      '',
+      'The blade hums.',
+      '',
+      '### Salt Ring',
+      '',
+      '*Ring, rare, requires attunement*',
+      '',
+      'It tastes of the sea.',
+    ]);
+    expect(r.magicvariant).toHaveLength(1);
+    expect(r.magicvariant[0].inherits).toMatchObject({
+      rarity: 'very rare',
+      reqAttune: 'by a Paladin',
+      reqAttuneTags: [{ class: 'paladin' }],
+      entries: ['The blade hums.'],
+    });
+    expect(r.item).toEqual([
+      expect.objectContaining({
+        name: 'Salt Ring',
+        rarity: 'rare',
+        reqAttune: true,
+        entries: ['It tastes of the sea.'],
+      }),
+    ]);
+    expect(notRead(r)).toEqual([]);
+  });
+
+  it('reads a type line that runs into the description, and keeps the description whole', () => {
+    const r = book([
+      '### Moth Circlet',
+      '',
+      '*Wondrous Item, Rare (Requires Attunement by a spellcaster)* This circlet is made of wings.',
+      '',
+      'It sheds dust.',
+      '',
+      '### Tin Rod',
+      '',
+      '*Rod, uncommon* (requires attunement) The rod is light.',
+    ]);
+    expect(r.item).toEqual([
+      expect.objectContaining({
+        name: 'Moth Circlet',
+        wondrous: true,
+        rarity: 'rare',
+        reqAttune: 'by a spellcaster',
+        reqAttuneTags: [{ spellcasting: true }],
+        entries: ['This circlet is made of wings.', 'It sheds dust.'],
+      }),
+      expect.objectContaining({
+        name: 'Tin Rod',
+        reqAttune: true,
+        entries: ['The rod is light.'],
+      }),
+    ]);
+  });
+
+  it('reads a type line split over lines, wherever it was cut', () => {
+    const cut = (name: string, ...parts: string[]) => [
+      `### ${name}`,
+      '',
+      ...parts.flatMap((p) => [p, '']),
+      `The text of ${name}.`,
+      '',
+    ];
+    const r = book([
+      ...cut(
+        'Twin Maul',
+        '*Weapon (longsword or quarterstaff),*',
+        '*Legendary (Requires Attunement)*',
+      ),
+      ...cut('Fog Cloak', '*Wondrous Item*', '*Rare*'),
+      ...cut(
+        'Bog Wand',
+        '*Wand, Very*',
+        '*Rare (requires attunement by a*',
+        '*druid)*',
+      ),
+      ...cut('Ash Staff', '*Staff, rare*', '*(requires attunement)*'),
+      ...cut('Pond Mail', '*Armor (chain mail),*', '## *Rare*'),
+    ]);
+    expect(r.magicvariant.map((v) => [v.name, v.inherits.rarity])).toEqual([
+      ['Twin Maul', 'legendary'],
+    ]);
+    expect(r.magicvariant[0].inherits.reqAttune).toBe(true);
+    expect(
+      r.item.map((i) => [i.name, i.rarity, i.reqAttune, i.entries]),
+    ).toEqual([
+      ['Fog Cloak', 'rare', undefined, ['The text of Fog Cloak.']],
+      ['Bog Wand', 'very rare', 'by a druid', ['The text of Bog Wand.']],
+      ['Ash Staff', 'rare', true, ['The text of Ash Staff.']],
+      ['Pond Mail', 'rare', undefined, ['The text of Pond Mail.']],
+    ]);
+    expect(notRead(r)).toEqual([]);
+  });
+
+  it('writes an instrument as the site does: wondrous, of its base item when the line names one', () => {
+    const lines = [
+      '### Gull Lute',
+      '',
+      '*Instrument (lute), rare (requires attunement by a bard)*',
+      '',
+      'You gain a +1 bonus to your spell attack rolls and spell save DC.',
+      '',
+      '### Reed Song',
+      '',
+      '*Instrument (lute or moonpipe),*',
+      '',
+      '*Uncommon*',
+      '',
+      'It whistles.',
+    ];
+    const r = book(lines);
+    expect(r.item[0]).toMatchObject({
+      type: 'INS',
+      wondrous: true,
+      baseItem: 'lute|phb',
+      reqAttuneTags: [{ class: 'bard' }],
+      bonusSpellAttack: '+1',
+      bonusSpellSaveDc: '+1',
+    });
+    // two names, one of them unknown: no base item is picked
+    expect(r.item[1]).toMatchObject({ type: 'INS', wondrous: true });
+    expect(r.item[1]).not.toHaveProperty('baseItem');
+    expect(book(lines, 'one').item[0]).toMatchObject({
+      type: 'INS|XPHB',
+      baseItem: 'lute|xphb',
+    });
+  });
+
+  it('takes no sentence for a type line', () => {
+    const r = book([
+      '### Prices',
+      '',
+      '*Wand, rare* items cost more.',
+      '',
+      '### The Old King',
+      '',
+      '*He left the hall. Rare.*',
+      '',
+      '### Rings',
+      '',
+      '*Ring the bell,*',
+      '',
+      '*rare guest.*',
+      '',
+      '### Moth Rod',
+      '',
+      '*Rod, common*',
+      '',
+      '*Rare* are those who hold it.',
+    ]);
+    expect(r.item.map((i) => i.name)).toEqual(['Moth Rod']);
+    expect(r.item[0].entries).toHaveLength(1);
+    expect(notRead(r)).toEqual([]);
+  });
+
+  it('reads one set as a heading outside the items section', () => {
+    const r = convertBook({
+      markdown: [
+        '# Treasure',
+        '',
+        'None.',
+        '',
+        '# The Lair',
+        '',
+        '## Fen Key',
+        '',
+        '## *Wondrous Item, Rare*',
+        '',
+        'A key of bone.',
+      ].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { items: { start: 'Treasure', end: 'The Lair' } },
+    });
+    expect(r.item).toEqual([
+      expect.objectContaining({ name: 'Fen Key', entries: ['A key of bone.'] }),
+    ]);
+  });
+
+  it('reads the bonus "to attack rolls and damage rolls"', () => {
+    const it: Record<string, unknown> = {};
+    itemNumbers(
+      it,
+      'You gain a +3 bonus to attack rolls and damage rolls made with this weapon.',
+      new Map(),
+    );
+    expect(it.bonusWeapon).toBe('+3');
+  });
+});
+
+describe("convertBook: an item whose name and type line only the PDF's text has", () => {
+  const page = (n: number) => `<span id="page-${n - 1}-0"></span>`;
+  /** A book of two items; the second's name and type line were set in art. `printed` is what the PDF has under its name. */
+  const book = (printed: string[], under: string[] = []) =>
+    convertBook({
+      markdown: [
+        `${page(1)}# Magic Items`,
+        '',
+        '## Salt Ring',
+        '',
+        '*Ring, rare*',
+        '',
+        'It tastes of the sea, and of the old harbor.',
+        '',
+        `${page(2)}![](_page_1_Picture_0.jpeg)`,
+        '',
+        ...under,
+        'You gain a +2 bonus to attack and damage rolls made with this magic longsword.',
+        '',
+        `${page(3)}# Appendix`,
+        '',
+        'The moth sleeps in the rafters of the old mill.',
+      ].join('\n'),
+      refs: REFS,
+      source: 'TestBook',
+      sections: { items: { start: 'Magic Items', end: 'Appendix' } },
+      baseItems: BASE,
+      bookmarks: [
+        { title: 'Magic Items', level: 1, page: 1 },
+        { title: 'Salt Ring', level: 2, page: 1 },
+        { title: 'Fen Edge', level: 2, page: 2 },
+        { title: 'Appendix', level: 1, page: 3 },
+      ],
+      pdfText: [
+        'Magic Items\nSalt Ring\nRing, rare\nIt tastes of the sea, and of the old harbor.',
+        [
+          'Fen Edge',
+          ...printed,
+          'You gain a +2 bonus to attack and damage rolls made with',
+          'this magic longsword.',
+          'Fen Edge',
+        ].join('\n'),
+        'Appendix\nThe moth sleeps in the rafters of the old mill.',
+      ].join('\f'),
+    });
+  const notRead = (r: ReturnType<typeof book>) =>
+    r.report.needs.filter((n) => /not read/.test(n));
+
+  it('reads the type line, and the start of the description the markdown lost', () => {
+    const r = book([
+      'Weapon (Longsword), Very Rare (Requires',
+      'Attunement)',
+      'The blade was drawn from a bog and with-',
+      'in a year it’s dry.',
+    ]);
+    expect(r.item.map((i) => i.name)).toEqual(['Salt Ring', 'Fen Edge']);
+    expect(r.item[1]).toMatchObject({
+      rarity: 'very rare',
+      reqAttune: true,
+      baseItem: 'longsword|phb',
+      bonusWeapon: '+2',
+      page: 2,
+      entries: [
+        "The blade was drawn from a bog and within a year it's dry.",
+        'You gain a +2 bonus to attack and damage rolls made with this magic longsword.',
+      ],
+    });
+    expect(notRead(r)).toEqual([]);
+  });
+
+  it('tells the creator when the line there looks like a type line and it cannot read it', () => {
+    const r = book(['Weapon (longsword) – Rare']);
+    expect(r.item.map((i) => i.name)).toEqual(['Salt Ring']);
+    expect(notRead(r)).toEqual([
+      "1 magic item not read: the 'rarity' line on page 2 is in no magic item, so it stays plain book text",
+    ]);
+    expect(r.report.records.map((x) => x.name)).toEqual(['Fen Edge']);
+  });
+
+  it('leaves a heading alone when the PDF prints no type line there, or the markdown has it', () => {
+    const plain = book(['A blade out of the fen.', 'Ring, rare']);
+    expect(plain.item.map((i) => i.name)).toEqual(['Salt Ring']);
+    expect(notRead(plain)).toEqual([]);
+    const languages = book(['Languages Common, Deep Speech, Common']);
+    expect(languages.item.map((i) => i.name)).toEqual(['Salt Ring']);
+    const has = book(
+      ['Weapon (longsword), rare'],
+      ['*Weapon (longsword), rare*', ''],
+    );
+    expect(has.item.map((i) => [i.name, i.entries?.length])).toEqual([
+      ['Salt Ring', 1],
+      ['Fen Edge', 1],
+    ]);
+  });
+});
