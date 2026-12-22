@@ -241,20 +241,20 @@ describe('OutlinePane', () => {
   it("sends pasted JSON straight to the wizard's merge, and prose to its prompt", () => {
     const ctl = parsedController();
     const reply = '```json\n{ "spell": [{ "name": "Gamma", "source": "MeBrew" }] }\n```';
-    ctl.convertText = reply;
-    ctl.wizardNext();
-    expect(ctl.wizardStep).toBe(2);
-    expect(ctl.wizardJson).toBe(true);
-    expect(ctl.replyText).toBe(reply);
-    expect(ctl.replyFromAgent).toBe(false);
+    ctl.wizard.text = reply;
+    ctl.wizard.next();
+    expect(ctl.wizard.step).toBe(2);
+    expect(ctl.wizard.fromJson).toBe(true);
+    expect(ctl.wizard.reply).toBe(reply);
+    expect(ctl.wizard.fromAgent).toBe(false);
     const body = render(HomebrewWizard, { props: { ctl, desktop: true } }).body;
     expect(body).toContain('data-slot="json-skip"');
 
-    ctl.wizardStep = 0;
-    ctl.convertText = 'Gamma Bolt. 1st-level evocation. {@damage 2d6} fire.';
-    ctl.wizardNext();
-    expect(ctl.wizardStep).toBe(1);
-    expect(ctl.wizardJson).toBe(false);
+    ctl.wizard.step = 0;
+    ctl.wizard.text = 'Gamma Bolt. 1st-level evocation. {@damage 2d6} fire.';
+    ctl.wizard.next();
+    expect(ctl.wizard.step).toBe(1);
+    expect(ctl.wizard.fromJson).toBe(false);
   });
 
   it('flags objects built from _copy or _versions, with what they use', () => {
@@ -494,8 +494,8 @@ describe('Foundry icon tab', () => {
 describe('Check content', () => {
   const step = (desktop: boolean) => {
     const ctl = parsedController();
-    ctl.wizardStep = 1;
-    ctl.convertText = 'Ember Lash. Take 2d6 fire damage.';
+    ctl.wizard.step = 1;
+    ctl.wizard.text = 'Ember Lash. Take 2d6 fire damage.';
     const wizard = render(HomebrewWizard, { props: { ctl, desktop } }).body;
     const fix = render(FixIssuesDialog, { props: { ctl, desktop } }).body;
     return { wizard, fix };
@@ -521,15 +521,15 @@ describe('Check content', () => {
 
   it('moves to Review changes as it runs, and keeps the notes out of the box', async () => {
     const ctl = parsedController();
-    ctl.agent.agent = { id: 'claude-acp' };
+    ctl.agentRuns.pick.agent = { id: 'claude-acp' };
     let answer!: (text: string) => void;
-    vi.spyOn(ctl.agent, 'ask').mockReturnValue(
+    vi.spyOn(ctl.agentRuns.pick, 'ask').mockReturnValue(
       new Promise((done) => (answer = done)),
     );
-    const run = ctl.runFix('Fix these.');
+    const run = ctl.fix.run('Fix these.');
     // At once: the review step, with the banner.
-    expect(ctl.fixStep).toBe(1);
-    expect(ctl.agentRun?.phase).toBe('Claude is fixing the issues');
+    expect(ctl.fix.step).toBe(1);
+    expect(ctl.agentRuns.current?.phase).toBe('Claude is fixing the issues');
     let body = render(FixIssuesDialog, { props: { ctl, desktop: true } }).body;
     expect(body).toContain('Claude is fixing the issues');
     expect(hasAction(body, 'stop-agent')).toBe(true);
@@ -540,8 +540,8 @@ describe('Check content', () => {
       '```json\n{ "spell": [{ "name": "Beta Ray", "source": "MeBrew", "level": 1 }] }\n```\n\n## Review\n\n- Set the level to 1.',
     );
     await run;
-    expect(ctl.agentRun).toBeNull();
-    expect(ctl.fixReply).toBe(
+    expect(ctl.agentRuns.current).toBeNull();
+    expect(ctl.fix.reply).toBe(
       '{ "spell": [{ "name": "Beta Ray", "source": "MeBrew", "level": 1 }] }',
     );
     body = render(FixIssuesDialog, { props: { ctl, desktop: true } }).body;
@@ -552,7 +552,7 @@ describe('Check content', () => {
     expect(hasAction(body, 'stop-agent')).toBe(false);
     expect(hasAction(body, 'ask-change')).toBe(true);
     expect(body).not.toContain(REVIEW_FIELD.intro);
-    ctl.fixFromAgent = false;
+    ctl.fix.fromAgent = false;
     body = render(FixIssuesDialog, { props: { ctl, desktop: true } }).body;
     expect(hasAction(body, 'copy-reply')).toBe(false);
     expect(body).toContain(REVIEW_FIELD.intro);
@@ -570,12 +570,12 @@ describe('Check content', () => {
 
   it('takes pictures where an agent can read them', () => {
     const ctl = parsedController();
-    ctl.convertImages = [{ mimeType: 'image/png', data: 'AAAA' }];
+    ctl.wizard.images = [{ mimeType: 'image/png', data: 'AAAA' }];
     let body = render(HomebrewWizard, { props: { ctl, desktop: true } }).body;
     expect(hasAction(body, 'add-picture')).toBe(true);
     expect(hasAction(body, 'remove-picture')).toBe(true);
     expect(isDisabled(actionTag(body, 'wizard-next'))).toBe(false);
-    ctl.convertImages = [];
+    ctl.wizard.images = [];
     body = render(HomebrewWizard, { props: { ctl, desktop: false } }).body;
     expect(hasAction(body, 'add-picture')).toBe(false);
   });
@@ -626,8 +626,8 @@ describe('Conversion history', () => {
     const ctl = parsedController();
     let body = render(HomebrewWizard, { props: { ctl } }).body;
     expect(hasAction(body, 'wizard-history')).toBe(true);
-    ctl.wizardHistory = true;
-    ctl.wizardRuns = [RUN, { ...RUN, id: 'b', merged: false, items: 1 }];
+    ctl.wizard.history = true;
+    ctl.wizard.runs = [RUN, { ...RUN, id: 'b', merged: false, items: 1 }];
     body = render(HomebrewWizard, { props: { ctl } }).body;
     expect(hasAction(body, 'wizard-next')).toBe(false);
     expect(body.match(/data-action="open-run"/g)).toHaveLength(2);
@@ -638,7 +638,7 @@ describe('Conversion history', () => {
 
   it('says which run filled the steps', () => {
     const ctl = parsedController();
-    ctl.openWizardRun(RUN);
+    ctl.wizard.openRun(RUN);
     const body = render(HomebrewWizard, { props: { ctl } }).body;
     expect(hasAction(body, 'update-file')).toBe(true);
     const line = body.match(/data-slot="viewed-run"[^>]*>(.*?)<\/p>/s)?.[1];

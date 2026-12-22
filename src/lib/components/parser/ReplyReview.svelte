@@ -15,7 +15,7 @@
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
-  import type { AgentRun } from '#lib/state/parser-controller.svelte.ts';
+  import type { AgentRun } from '#lib/state/parser-agent-runs.svelte.ts';
   import type { ReplyChange, ReplyCheck } from '#lib/reply-check.ts';
   import AgentRunBanner from './AgentRunBanner.svelte';
   import ReplyChanges from './ReplyChanges.svelte';

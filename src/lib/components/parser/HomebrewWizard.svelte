@@ -4,8 +4,8 @@
   creator's agent on the desktop), then merge the reply into the editor. A
   run moves to the last step at once, with a banner while the agent works;
   its notes show apart from the JSON, which goes in the box. The step, both
-  texts, the picked types and the run live on the controller, so a closed
-  wizard reopens where it was left. A failed run or merge stays on its step
+  texts, the picked types and the run live on the controller's `wizard`, so a
+  closed wizard reopens where it was left. A failed run or merge stays on its step
   with the error. View history lists the brew's past runs in place of the
   steps; picking one fills the three steps from it again.
 -->
@@ -34,6 +34,8 @@
     ctl,
     desktop = runtime.tauri,
   }: { ctl: ParserController; desktop?: boolean } = $props();
+  const wizard = $derived(ctl.wizard);
+  const agents = $derived(ctl.agentRuns);
 
   const STEPS = ['Paste content', 'Check content', 'Add to your source'];
   const TITLES = [
@@ -83,20 +85,20 @@
   let warnings = $state<string[]>([]);
   let loading = $state(false);
   let promptError = $state('');
-  const running = $derived(ctl.agentRun?.dialog === 'wizard');
+  const running = $derived(agents.current?.dialog === 'wizard');
   const close = () => (ctl.dialog = null);
 
   // Built when the step opens, and again when the text or the types change.
   $effect(() => {
-    if (ctl.wizardStep !== 1) return;
-    void ctl.convertText;
-    void ctl.convertTypes;
-    void ctl.convertImages;
+    if (wizard.step !== 1) return;
+    void wizard.text;
+    void wizard.types;
+    void wizard.images;
     let stale = false;
     loading = true;
     promptError = '';
-    ctl
-      .convertPrompt()
+    wizard
+      .prompt()
       .then((r) => {
         if (stale) return;
         prompt = r.text;
@@ -113,71 +115,71 @@
 
   function go(step: number) {
     pending.error = '';
-    ctl.wizardGo(step);
+    wizard.go(step);
   }
 
   /** Prose goes on to its prompt; JSON has nothing to convert, so it goes to the merge. */
   function next() {
     pending.error = '';
-    ctl.wizardNext();
+    wizard.next();
   }
 
   function toggleType(type: string) {
-    const now = ctl.convertTypes ?? [];
-    ctl.convertTypes = now.includes(type)
+    const now = wizard.types ?? [];
+    wizard.types = now.includes(type)
       ? now.filter((t) => t !== type)
       : [...now, type];
   }
 
   function run() {
     pending.error = '';
-    void ctl.runConvert(prompt);
+    void wizard.run(prompt);
   }
 
   /** The paste path: the box takes a whole reply, and the agent's notes go. */
   function paste() {
     pending.error = '';
-    ctl.wizardPaste();
+    wizard.pasteReply();
   }
 
   function openRun(run: ConversionRun) {
     pending.error = '';
-    ctl.openWizardRun(run);
+    wizard.openRun(run);
   }
 
   async function merge() {
-    if (!(await pending.run(() => ctl.mergeReply(ctl.replyText, true)))) return;
-    ctl.replyNotes = '';
-    ctl.replyFromAgent = false;
-    ctl.wizardJson = false;
-    ctl.wizardStep = 0;
+    if (!(await pending.run(() => ctl.mergeReply(wizard.reply, true)))) return;
+    wizard.notes = '';
+    wizard.fromAgent = false;
+    wizard.fromJson = false;
+    wizard.step = 0;
     close();
   }
 
-  const picking = $derived(ctl.convertTypes !== null);
+  const picking = $derived(wizard.types !== null);
   const canRun = $derived(
     desktop &&
-      ctl.agent.ready &&
+      agents.pick.ready &&
       !!prompt &&
       !loading &&
-      !ctl.agentRun &&
-      (!picking || !!ctl.convertTypes?.length),
+      !agents.current &&
+      (!picking || !!wizard.types?.length),
   );
 </script>
 
 <Modal title="Homebrew conversion wizard" onclose={close}>
   <div class="wizard-head">
     <div class="wizard-head-row">
-      {#if ctl.wizardHistory}
+      {#if wizard.history}
         <h3>Conversion history</h3>
       {:else}
-        <Steps steps={STEPS} current={ctl.wizardStep} onselect={go} />
+        <Steps steps={STEPS} current={wizard.step} onselect={go} />
         <Button
           size="small"
           variant="text"
           data-action="wizard-history"
           disabled={running}
-          onclick={() => void ctl.showWizardHistory()}
+          onclick={() => void wizard.showHistory()}
           ><i
             class="fa-sharp-duotone fa-regular fa-clock-rotate-left"
             aria-hidden="true"
@@ -186,40 +188,40 @@
         >
       {/if}
     </div>
-    {#if !ctl.wizardHistory && ctl.viewedRun}
+    {#if !wizard.history && wizard.viewedRun}
       <StatusText as="p" data-slot="viewed-run"
-        >From the run on {when(ctl.viewedRun)}: {runCount(ctl.viewedRun)}.
+        >From the run on {when(wizard.viewedRun)}: {runCount(wizard.viewedRun)}.
         Change anything and run it again, or update your file with it.
-        {#if ctl.viewedRun.images}Its {pictures(ctl.viewedRun.images)}
-          {ctl.viewedRun.images === 1 ? "wasn't" : "weren't"} kept: add {ctl
+        {#if wizard.viewedRun.images}Its {pictures(wizard.viewedRun.images)}
+          {wizard.viewedRun.images === 1 ? "wasn't" : "weren't"} kept: add {wizard
             .viewedRun.images === 1
             ? 'it'
             : 'them'} again to run it again.{/if}</StatusText
       >
     {/if}
-    {#if !ctl.wizardHistory && ctl.wizardStep !== 1}<h3>
-        {TITLES[ctl.wizardStep]}
+    {#if !wizard.history && wizard.step !== 1}<h3>
+        {TITLES[wizard.step]}
       </h3>{/if}
   </div>
 
-  {#if ctl.wizardHistory}
-    {#if ctl.wizardRunsLoading}
+  {#if wizard.history}
+    {#if wizard.runsLoading}
       <StatusText>Reading the history…</StatusText>
-    {:else if ctl.wizardRunsError}
-      <EmptyState variant="error">{ctl.wizardRunsError}</EmptyState>
-    {:else if !ctl.wizardRuns.length}
+    {:else if wizard.runsError}
+      <EmptyState variant="error">{wizard.runsError}</EmptyState>
+    {:else if !wizard.runs.length}
       <EmptyState
         >No conversions yet. Each run of this wizard is kept here, with what
         each step showed.</EmptyState
       >
     {:else}
       <ul class="wizard-runs">
-        {#each ctl.wizardRuns as run (run.id)}
+        {#each wizard.runs as run (run.id)}
           <li>
             <ListItem
               stacked
               data-action="open-run"
-              current={ctl.viewedRun?.id === run.id}
+              current={wizard.viewedRun?.id === run.id}
               onclick={() => openRun(run)}
             >
               {runTitle(run)}
@@ -240,27 +242,27 @@
         {/each}
       </ul>
     {/if}
-  {:else if ctl.wizardStep === 0}
+  {:else if wizard.step === 0}
     {#snippet paste()}
       <PasteField
         {...CONVERT_FIELD}
         error={pending.error}
         onsubmit={next}
-        bind:value={ctl.convertText}
+        bind:value={wizard.text}
       />
     {/snippet}
     {#if desktop}
-      <PictureField bind:pictures={ctl.convertImages} children={paste} />
+      <PictureField bind:pictures={wizard.images} children={paste} />
     {:else}
       {@render paste()}
     {/if}
-  {:else if ctl.wizardStep === 1}
+  {:else if wizard.step === 1}
     <PromptReview
       title={TITLES[1]}
       {prompt}
       {loading}
       error={promptError}
-      pick={ctl.agent}
+      pick={agents.pick}
       {desktop}
     >
       <div class="wizard-types">
@@ -276,14 +278,14 @@
               variant="text"
               data-action="types-auto"
               aria-pressed={!picking}
-              onclick={() => (ctl.convertTypes = null)}>Check for me</Button
+              onclick={() => (wizard.types = null)}>Check for me</Button
             >
             <Button
               size="small"
               variant="text"
               data-action="types-pick"
               aria-pressed={picking}
-              onclick={() => (ctl.convertTypes ??= [])}>Pick types</Button
+              onclick={() => (wizard.types ??= [])}>Pick types</Button
             >
           </div>
         </div>
@@ -296,7 +298,7 @@
             {#each TYPES as t (t.type)}
               <TogglePill
                 data-action="type-pill"
-                pressed={ctl.convertTypes?.includes(t.type) ?? false}
+                pressed={wizard.types?.includes(t.type) ?? false}
                 onclick={() => toggleType(t.type)}>{t.label}</TogglePill
               >
             {/each}
@@ -309,9 +311,9 @@
           </p>
         {/if}
       </div>
-      {#if ctl.convertImages.length}<StatusText data-slot="picture-note"
-          >Your agent gets {pictures(ctl.convertImages.length)} with this prompt.
-          If you copy it to a chat instead, attach {ctl.convertImages.length === 1
+      {#if wizard.images.length}<StatusText data-slot="picture-note"
+          >Your agent gets {pictures(wizard.images.length)} with this prompt.
+          If you copy it to a chat instead, attach {wizard.images.length === 1
             ? 'it'
             : 'them'} there too.</StatusText
         >{/if}
@@ -320,46 +322,46 @@
       {/each}
     </PromptReview>
   {:else}
-    {#if ctl.wizardJson}<StatusText as="p" data-slot="json-skip"
+    {#if wizard.fromJson}<StatusText as="p" data-slot="json-skip"
         >This is homebrew JSON, so there's nothing to convert. Check it, then
         update your file to merge it in.</StatusText
       >{/if}
     <ReplyReview
       field={MERGE_FIELD}
       heading="Converted content"
-      fromAgent={ctl.replyFromAgent}
-      notes={ctl.replyNotes}
-      run={running ? ctl.agentRun : null}
-      onstop={ctl.stopAgent}
-      oncheck={ctl.checkReply}
+      fromAgent={wizard.fromAgent}
+      notes={wizard.notes}
+      run={running ? agents.current : null}
+      onstop={agents.stop}
+      oncheck={wizard.check}
       onchanges={ctl.replyChanges}
-      canAsk={desktop && ctl.canAskAgain('wizard')}
-      onask={(request) => ctl.askForChange('wizard', request)}
-      runError={ctl.agentError?.dialog === 'wizard' ? ctl.agentError.text : ''}
-      agent={ctl.agent.label}
+      canAsk={desktop && wizard.canAskAgain}
+      onask={wizard.askForChange}
+      runError={agents.error?.dialog === 'wizard' ? agents.error.text : ''}
+      agent={agents.pick.label}
       error={pending.error}
       onsubmit={merge}
-      bind:value={ctl.replyText}
+      bind:value={wizard.reply}
     />
   {/if}
 
   {#snippet footer()}
-    {#if ctl.wizardHistory}
+    {#if wizard.history}
       <Button
         variant="text"
         data-action="history-back"
-        onclick={() => (ctl.wizardHistory = false)}>Back to the wizard</Button
+        onclick={() => (wizard.history = false)}>Back to the wizard</Button
       >
-    {:else if ctl.wizardStep === 0}
+    {:else if wizard.step === 0}
       <Button variant="text" onclick={close}>Cancel</Button>
       <Button
         variant="primary"
         data-action="wizard-next"
         onclick={next}
-        disabled={!ctl.convertText.trim() && !ctl.convertImages.length}
+        disabled={!wizard.text.trim() && !wizard.images.length}
         title="Ctrl+Enter">Next</Button
       >
-    {:else if ctl.wizardStep === 1}
+    {:else if wizard.step === 1}
       <Button variant="text" onclick={close}>Cancel</Button>
       <Button
         variant={desktop ? 'secondary' : 'primary'}
@@ -371,20 +373,20 @@
           variant="primary"
           data-action="run-prompt"
           disabled={!canRun}
-          title={ctl.agent.ready ? undefined : 'Pick an agent first'}
+          title={agents.pick.ready ? undefined : 'Pick an agent first'}
           onclick={run}>Run validation</Button
         >
       {/if}
     {:else}
       <!-- JSON skipped Check content, so Back goes to the paste. -->
-      <Button variant="text" onclick={() => go(ctl.wizardJson ? 0 : 1)}
+      <Button variant="text" onclick={() => go(wizard.fromJson ? 0 : 1)}
         >Back</Button
       >
       <Button
         variant="primary"
         data-action="update-file"
         onclick={merge}
-        disabled={pending.busy || running || !ctl.replyText.trim()}
+        disabled={pending.busy || running || !wizard.reply.trim()}
         title="Ctrl+Enter"
         >{pending.busy ? 'Updating…' : 'Update your file'}</Button
       >

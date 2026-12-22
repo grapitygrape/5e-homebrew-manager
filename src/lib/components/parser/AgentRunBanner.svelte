@@ -4,7 +4,7 @@
   permission requests come up as prompts.
 -->
 <script lang="ts">
-  import type { AgentRun } from '#lib/state/parser-controller.svelte.ts';
+  import type { AgentRun } from '#lib/state/parser-agent-runs.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import WorkingBanner from '#lib/ui/WorkingBanner.svelte';
 

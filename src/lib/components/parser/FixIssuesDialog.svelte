@@ -5,8 +5,8 @@
   changes: Run moves here at once, with a banner while the agent works; its
   notes show apart from the JSON, which goes in the box. Update your file
   merges the JSON into the editor, unsaved. Opened from one object or issue
-  (`fixScope`), the prompt holds only that. The step, reply and run live on
-  the controller, so a closed dialog reopens where it was left.
+  (`fix.scope`), the prompt holds only that. The step, reply and run live on
+  the controller's `fix`, so a closed dialog reopens where it was left.
 -->
 <script lang="ts">
   import type { ParserController } from '#lib/state/parser-controller.svelte.ts';
@@ -25,6 +25,8 @@
     ctl,
     desktop = runtime.tauri,
   }: { ctl: ParserController; desktop?: boolean } = $props();
+  const fix = $derived(ctl.fix);
+  const agents = $derived(ctl.agentRuns);
 
   const STEPS = ['Check content', 'Review changes'];
 
@@ -32,19 +34,19 @@
   let prompt = $state('');
   let loading = $state(false);
   let promptError = $state('');
-  const running = $derived(ctl.agentRun?.dialog === 'fix');
+  const running = $derived(agents.current?.dialog === 'fix');
   const close = () => (ctl.dialog = null);
 
   // Built when the step opens, from the editor as it is then.
   $effect(() => {
-    if (ctl.fixStep !== 0) return;
+    if (fix.step !== 0) return;
     void ctl.docText;
-    void ctl.fixScope;
+    void fix.scope;
     let stale = false;
     loading = true;
     promptError = '';
-    ctl
-      .fixPrompt()
+    fix
+      .prompt()
       .then((p) => !stale && (prompt = p))
       .catch((e) => {
         if (stale) return;
@@ -57,50 +59,50 @@
 
   function go(step: number) {
     pending.error = '';
-    ctl.fixStep = step;
+    fix.step = step;
   }
 
   function run() {
     pending.error = '';
-    void ctl.runFix(prompt);
+    void fix.run(prompt);
   }
 
   /** The paste path: the box takes a whole reply, and the agent's notes go. */
   function paste() {
-    ctl.fixFromAgent = false;
-    ctl.fixNotes = '';
+    fix.fromAgent = false;
+    fix.notes = '';
     go(1);
   }
 
   async function update() {
-    if (!(await pending.run(() => ctl.mergeReply(ctl.fixReply)))) return;
-    ctl.resetFix();
+    if (!(await pending.run(() => ctl.mergeReply(fix.reply)))) return;
+    fix.reset();
     close();
   }
 
   const canRun = $derived(
-    desktop && ctl.agent.ready && !!prompt && !loading && !ctl.agentRun,
+    desktop && agents.pick.ready && !!prompt && !loading && !agents.current,
   );
 </script>
 
 <Modal
-  title={ctl.fixScope ? `Fix ${ctl.fixScope.name}` : 'Fix issues'}
+  title={fix.scope ? `Fix ${fix.scope.name}` : 'Fix issues'}
   onclose={close}
 >
   <div class="fix-head">
-    <Steps steps={STEPS} current={ctl.fixStep} onselect={go} />
+    <Steps steps={STEPS} current={fix.step} onselect={go} />
   </div>
-  {#if ctl.fixScope?.issue}<StatusText as="p" data-slot="fix-scope"
-      >Only this: {ctl.fixScope.issue}</StatusText
+  {#if fix.scope?.issue}<StatusText as="p" data-slot="fix-scope"
+      >Only this: {fix.scope.issue}</StatusText
     >{/if}
 
-  {#if ctl.fixStep === 0}
+  {#if fix.step === 0}
     <PromptReview
       title="Check content"
       {prompt}
       {loading}
       error={promptError}
-      pick={ctl.agent}
+      pick={agents.pick}
       {desktop}
     />
   {:else}
@@ -108,24 +110,24 @@
     <ReplyReview
       field={REVIEW_FIELD}
       heading="Fixed content"
-      fromAgent={ctl.fixFromAgent}
-      notes={ctl.fixNotes}
-      run={running ? ctl.agentRun : null}
-      onstop={ctl.stopAgent}
-      oncheck={(text) => ctl.checkReply(text, 'fix')}
+      fromAgent={fix.fromAgent}
+      notes={fix.notes}
+      run={running ? agents.current : null}
+      onstop={agents.stop}
+      oncheck={fix.check}
       onchanges={ctl.replyChanges}
-      canAsk={desktop && ctl.canAskAgain('fix')}
-      onask={(request) => ctl.askForChange('fix', request)}
-      runError={ctl.agentError?.dialog === 'fix' ? ctl.agentError.text : ''}
-      agent={ctl.agent.label}
+      canAsk={desktop && fix.canAskAgain}
+      onask={fix.askForChange}
+      runError={agents.error?.dialog === 'fix' ? agents.error.text : ''}
+      agent={agents.pick.label}
       error={pending.error}
       onsubmit={update}
-      bind:value={ctl.fixReply}
+      bind:value={fix.reply}
     />
   {/if}
 
   {#snippet footer()}
-    {#if ctl.fixStep === 0}
+    {#if fix.step === 0}
       <Button variant="text" onclick={close}>Cancel</Button>
       <Button
         variant={desktop ? 'secondary' : 'primary'}
@@ -138,7 +140,7 @@
           variant="primary"
           data-action="run-prompt"
           disabled={!canRun}
-          title={ctl.agent.ready ? undefined : 'Pick an agent first'}
+          title={agents.pick.ready ? undefined : 'Pick an agent first'}
           onclick={run}>{running ? 'Running…' : 'Fix issues'}</Button
         >
       {/if}
@@ -148,7 +150,7 @@
         variant="primary"
         data-action="update-file"
         onclick={update}
-        disabled={pending.busy || running || !ctl.fixReply.trim()}
+        disabled={pending.busy || running || !fix.reply.trim()}
         title="Ctrl+Enter"
         >{pending.busy ? 'Updating…' : 'Update your file'}</Button
       >

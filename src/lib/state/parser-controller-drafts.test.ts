@@ -162,8 +162,8 @@ async function openBrew(): Promise<ParserController> {
 }
 
 async function convert(ctl: ParserController): Promise<void> {
-  ctl.convertText = PROSE;
-  await ctl.convertPrompt();
+  ctl.wizard.text = PROSE;
+  await ctl.wizard.prompt();
   await ctl.mergeReply(REPLY, true);
 }
 
@@ -288,13 +288,13 @@ describe('Builder conversion history', () => {
   const NOTES = '## Review\n\n- Both are on p. 64.';
 
   async function agentRun(ctl: ParserController): Promise<void> {
-    ctl.agent.agent = { id: 'claude-acp' };
-    vi.spyOn(ctl.agent, 'ask').mockResolvedValue(
+    ctl.agentRuns.pick.agent = { id: 'claude-acp' };
+    vi.spyOn(ctl.agentRuns.pick, 'ask').mockResolvedValue(
       `\`\`\`json\n${REPLY}\n\`\`\`\n\n${NOTES}`,
     );
-    ctl.convertText = PROSE;
-    ctl.convertTypes = ['item'];
-    await ctl.runConvert('Convert these items.');
+    ctl.wizard.text = PROSE;
+    ctl.wizard.types = ['item'];
+    await ctl.wizard.run('Convert these items.');
   }
 
   it('logs an agent run when it answers, and the same run once merged', async () => {
@@ -315,7 +315,7 @@ describe('Builder conversion history', () => {
     });
     expect(run.reply).toContain(NOTES);
 
-    await ctl.mergeReply(ctl.replyText, true);
+    await ctl.mergeReply(ctl.wizard.reply, true);
     [run, ...more] = await runs();
     expect(more).toEqual([]);
     expect(run).toMatchObject({ source: 'agent', items: 2, merged: true });
@@ -325,26 +325,26 @@ describe('Builder conversion history', () => {
     await agentRun(await openBrew());
     teardown?.();
     const ctl = await openBrew();
-    await ctl.showWizardHistory();
-    expect(ctl.wizardRuns).toHaveLength(1);
-    ctl.openWizardRun(ctl.wizardRuns[0]);
-    expect(ctl.wizardStep).toBe(2);
-    expect(ctl.convertText).toBe(PROSE);
-    expect(ctl.replyText).toBe(REPLY);
-    expect(ctl.replyNotes).toBe(NOTES);
-    expect(ctl.replyFromAgent).toBe(true);
+    await ctl.wizard.showHistory();
+    expect(ctl.wizard.runs).toHaveLength(1);
+    ctl.wizard.openRun(ctl.wizard.runs[0]);
+    expect(ctl.wizard.step).toBe(2);
+    expect(ctl.wizard.text).toBe(PROSE);
+    expect(ctl.wizard.reply).toBe(REPLY);
+    expect(ctl.wizard.notes).toBe(NOTES);
+    expect(ctl.wizard.fromAgent).toBe(true);
     // Check content shows the prompt it sent, until the types change.
-    expect((await ctl.convertPrompt()).text).toBe('Convert these items.');
-    ctl.convertTypes = ['item', 'spell'];
-    expect((await ctl.convertPrompt()).text).not.toBe('Convert these items.');
+    expect((await ctl.wizard.prompt()).text).toBe('Convert these items.');
+    ctl.wizard.types = ['item', 'spell'];
+    expect((await ctl.wizard.prompt()).text).not.toBe('Convert these items.');
   });
 
   it('logs pasted JSON once it is merged, with its item count', async () => {
     const ctl = await openBrew();
-    ctl.convertText = REPLY;
-    ctl.wizardNext();
+    ctl.wizard.text = REPLY;
+    ctl.wizard.next();
     expect(await runs()).toEqual([]);
-    await ctl.mergeReply(ctl.replyText, true);
+    await ctl.mergeReply(ctl.wizard.reply, true);
     const [run] = await runs();
     expect(run).toMatchObject({
       source: 'json',
@@ -355,17 +355,17 @@ describe('Builder conversion history', () => {
   });
 
   it.each([
-    ['Next', (ctl: ParserController) => ctl.wizardNext()],
-    ['a step button', (ctl: ParserController) => ctl.wizardGo(2)],
+    ['Next', (ctl: ParserController) => ctl.wizard.next()],
+    ['a step button', (ctl: ParserController) => ctl.wizard.go(2)],
   ])('drops a JSON paste once prose replaces it, by %s', async (_, leave) => {
     const ctl = await openBrew();
-    ctl.convertText = REPLY;
-    ctl.wizardNext();
-    ctl.wizardStep = 0;
-    ctl.convertText = PROSE;
+    ctl.wizard.text = REPLY;
+    ctl.wizard.next();
+    ctl.wizard.step = 0;
+    ctl.wizard.text = PROSE;
     leave(ctl);
-    expect(ctl.wizardJson).toBe(false);
-    expect(ctl.replyText).toBe('');
+    expect(ctl.wizard.fromJson).toBe(false);
+    expect(ctl.wizard.reply).toBe('');
     await ctl.mergeReply(REPLY, true);
     const logged = await runs();
     expect(logged).toHaveLength(1);
@@ -379,9 +379,9 @@ describe('Builder conversion history', () => {
     const ctl = new ParserController({ file: '', repo: '' });
     teardown = ctl.mount({} as HTMLElement);
     await ctl.newSource();
-    ctl.convertText = REPLY;
-    ctl.wizardNext();
-    await ctl.mergeReply(ctl.replyText, true);
+    ctl.wizard.text = REPLY;
+    ctl.wizard.next();
+    await ctl.mergeReply(ctl.wizard.reply, true);
     expect(await ctl.save()).toBe(true);
     expect(ctl.note?.text).toMatch(/^Saved/);
     expect(ctl.note?.warnings).toEqual([
