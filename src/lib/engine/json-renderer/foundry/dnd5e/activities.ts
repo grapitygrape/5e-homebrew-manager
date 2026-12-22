@@ -247,3 +247,64 @@ export function conditionEffect(
     disabled: false,
   };
 }
+
+/**
+ * What a magic item's magic needs, on each activity that isn't what anyone
+ * can do with the thing itself: that its bearer is attuned when it asks for
+ * it and no antimagic holds (`requireMagic`), and that it has been
+ * identified. dnd5e hides the activity until then; an item that asks for no
+ * attunement stays usable.
+ *
+ * Left alone: a weapon's plain attack (the only one a weapon has counts as
+ * that, extra damage or not), a tool's checks, putting uses back (reloading)
+ * and what makes another item magic. A cast activity needs the magic
+ * already. What's used up can be drunk before anyone knows what it is.
+ * Its effects are marked magical, so an antimagic field stops them.
+ *
+ * Side data that says either way keeps its say. In place, and safe to run
+ * again after side data is merged.
+ */
+export function guardMagic(data: {
+  type: string;
+  system: Record<string, unknown>;
+  effects?: EffectData[];
+}): void {
+  const { properties } = data.system;
+  if (!Array.isArray(properties) || !properties.includes('mgc')) return;
+  (data.effects ?? []).forEach(markMagical);
+  const acts = Object.values(
+    (data.system.activities ?? {}) as Record<string, ActivityData>,
+  );
+  const extra = (a: ActivityData) =>
+    !!(a.damage as { parts?: unknown[] } | undefined)?.parts?.length;
+  const plain = acts.some((a) => a.type === 'attack' && !extra(a));
+  for (const a of acts) {
+    if (a.type === 'enchant') continue;
+    if (data.type === 'weapon' && a.type === 'attack' && !(plain && extra(a)))
+      continue;
+    if (data.type === 'tool' && a.type === 'check') continue;
+    if (putsBack(a)) continue;
+    a.visibility = {
+      ...(a.type !== 'cast' && { requireMagic: true }),
+      ...(data.type !== 'consumable' && { requireIdentification: true }),
+      ...(a.visibility as object | undefined),
+    };
+    if (!Object.keys(a.visibility as object).length) delete a.visibility;
+  }
+}
+
+/** An effect an antimagic field stops, unless it says it isn't magic. An
+ * enchantment is magic to dnd5e as it is. In place. */
+export function markMagical(e: EffectData): void {
+  if (e.type !== 'enchantment')
+    e.system = { magical: true, ...(e.system as object) };
+}
+
+/** Whether an activity gives the item its own uses back. */
+const putsBack = (a: ActivityData): boolean =>
+  (
+    ((a.consumption as { targets?: unknown[] } | undefined)?.targets ??
+      []) as Record<string, unknown>[]
+  ).some(
+    (t) => t.type === 'itemUses' && !t.target && /^-/.test(String(t.value)),
+  );

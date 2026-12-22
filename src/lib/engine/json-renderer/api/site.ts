@@ -184,9 +184,10 @@ export function siteDataPaths(
   {
     castSpells = false,
   }: {
-    /** Also the spells its creatures cast, the items they carry and the
-     * decks of the cards its text tags (the Foundry export copies them when
-     * a world's compendia lack them, and writes the decks with it). */
+    /** Also the spells its creatures cast, the items they carry, the base
+     * items its own items take their numbers from and the decks of the cards
+     * its text tags (the Foundry export copies them when a world's compendia
+     * lack them, and writes the decks with it). */
     castSpells?: boolean;
   } = {},
 ): string[] {
@@ -280,6 +281,14 @@ export function siteDataPaths(
     castSpells &&
     (((file as Rec | null)?.monster as Rec[] | undefined) ?? []).some(
       (mon) => Array.isArray(mon?.gear) && mon.gear.length,
+    )
+  )
+    add('item', {});
+  // A weapon or armor whose numbers are only in the base item it names.
+  if (
+    castSpells &&
+    (((file as Rec | null)?.item as Rec[] | undefined) ?? []).some(
+      (it) => typeof it?.baseItem === 'string' && !it.dmg1 && it.ac == null,
     )
   )
     add('item', {});

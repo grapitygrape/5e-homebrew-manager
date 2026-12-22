@@ -15,10 +15,25 @@
  *   - Armor's and a weapon's own bonus (`bonusAc` on armor or a shield,
  *     `bonusWeapon`) is the item's magic bonus, read by `read/item.ts`, not
  *     a bonus to its wearer; this leaves them out.
+ *   - A bonus the text limits is in `limits` too, a resistance, immunity or
+ *     speed in `grantLimits` (`bonus-limit.ts`): a writer must not write it
+ *     as one that always counts.
+ *   - A damage type in both `resist` and `immune` is only a resistance: a
+ *     lasting immunity would make the resistance pointless, so it comes for
+ *     a time or at a later stage ("a Magic action to give yourself
+ *     Immunity … for 10 minutes").
  *   - A choice ("resistance to one damage type of your choice") isn't a
  *     fixed bonus: it goes to `notes`.
  */
 import type { Entity } from '../entity.ts';
+import {
+  bonusLimit,
+  grantLimit,
+  oneOfTypes,
+  type BonusKind,
+  type BonusLimit,
+  type GrantKind,
+} from './bonus-limit.ts';
 import { strings, untag } from './text.ts';
 
 export type Ability = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
@@ -34,8 +49,18 @@ export interface ItemBonuses {
   ac?: number;
   save?: number;
   check?: number;
+  /** Added to the saves that keep concentration. */
+  concentration?: number;
+  /** Added to the proficiency bonus itself. */
+  proficiency?: number;
   spellAttack?: number;
   spellDc?: number;
+  /** The bonuses above that the text ties to something ("against ranged
+   * attacks", "if you are wearing no armor"). */
+  limits: Partial<Record<BonusKind, BonusLimit>>;
+  /** What the text ties a resistance, immunity or speed to, by its field
+   * and which one ("resist:fire", "speed:fly"). */
+  grantLimits: Partial<Record<`${GrantKind}:${string}`, BonusLimit>>;
   /** A score the item sets, unless the wearer's is already higher. */
   abilitySet: Partial<Record<Ability, number>>;
   /** A score the item adds to. */
@@ -77,6 +102,8 @@ function names(v: unknown, what: string, notes: string[]): string[] {
 
 const ARMOR = /^(LA|MA|HA|S)(\||$)/;
 
+const BONUSES: BonusKind[] = ['ac', 'save', 'check', 'spellAttack', 'spellDc'];
+
 export function readItemBonuses(rec: Entity): ItemBonuses {
   const notes: string[] = [];
   const armor = ARMOR.test(String(rec.type ?? ''));
@@ -97,6 +124,14 @@ export function readItemBonuses(rec: Entity): ItemBonuses {
     ...(bonus(rec.bonusSpellSaveDc) != null && {
       spellDc: bonus(rec.bonusSpellSaveDc),
     }),
+    ...(bonus(rec.bonusSavingThrowConcentration) != null && {
+      concentration: bonus(rec.bonusSavingThrowConcentration),
+    }),
+    ...(bonus(rec.bonusProficiencyBonus) != null && {
+      proficiency: bonus(rec.bonusProficiencyBonus),
+    }),
+    limits: {},
+    grantLimits: {},
     abilitySet: {},
     abilityAdd: {},
     resist: names(rec.resist, 'resistance', notes),
@@ -109,12 +144,22 @@ export function readItemBonuses(rec: Entity): ItemBonuses {
     speedMultiply: {},
     notes,
   };
-  for (const [field, what] of [
-    ['bonusProficiencyBonus', 'a bonus to the proficiency bonus'],
-    ['bonusSpellDamage', 'a bonus to spell damage'],
-    ['critThreshold', 'a lower critical hit threshold'],
+  for (const k of BONUSES) {
+    const limit = out[k] ? bonusLimit(rec, k, out[k]) : null;
+    if (limit) out.limits[k] = limit;
+  }
+  out.immune = out.immune.filter((t) => !out.resist.includes(t));
+  for (const [kind, what] of [
+    ['resist', 'resistance'],
+    ['immune', 'immunity'],
+    ['vulnerable', 'vulnerability'],
   ] as const)
-    if (rec[field] != null) notes.push(`${what} isn't exported yet`);
+    if (oneOfTypes(rec, kind, out[kind])) {
+      notes.push(`${what}: a choice, which needs the user to pick`);
+      out[kind] = [];
+    }
+  if (rec.bonusSpellDamage != null)
+    notes.push("a bonus to spell damage isn't exported yet");
 
   const ab = rec.ability as Record<string, unknown> | undefined;
   if (ab && typeof ab === 'object') {
@@ -151,5 +196,22 @@ export function readItemBonuses(rec: Entity): ItemBonuses {
     for (const [mode, v] of Object.entries(sp.multiply ?? {}))
       if (typeof v === 'number') out.speedMultiply[mode as SpeedMode] = v;
   }
+  const speeds = [
+    out.speedSet,
+    out.speedEqual,
+    out.speedAdd,
+    out.speedMultiply,
+  ].flatMap((o) => Object.keys(o));
+  for (const [kind, given] of [
+    ['resist', out.resist],
+    ['immune', out.immune],
+    ['vulnerable', out.vulnerable],
+    ['conditionImmune', out.conditionImmune],
+    ['speed', speeds],
+  ] as const)
+    for (const what of given) {
+      const limit = grantLimit(rec, kind, what);
+      if (limit) out.grantLimits[`${kind}:${what}`] = limit;
+    }
   return out;
 }

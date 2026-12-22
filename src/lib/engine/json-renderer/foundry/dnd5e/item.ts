@@ -25,24 +25,36 @@
  */
 import { renderEntry } from '../../api/index.ts';
 import { toTitleCase } from '../../core/case.ts';
+import { isSiteSource } from '../../core/sources.ts';
 import type { Entity } from '../entity.ts';
 import { slugify } from '../read/class.ts';
 import type { Dice } from '../read/dice.ts';
 import { readItem, type ItemCategory, type ItemReading } from '../read/item.ts';
 import { readItemBonuses } from '../read/item-bonuses.ts';
+import { readItemRolls } from '../read/item-rolls.ts';
 import { readItemSpells } from '../read/item-spells.ts';
+import { strings, untag } from '../read/text.ts';
 import {
   ACTIVITY_REMOVED,
   activity,
   attackActivity,
   damagePart,
+  guardMagic,
   healActivity,
   utilityActivity,
   type ActivityData,
   type ActivityType,
   type EffectData,
 } from './activities.ts';
-import { itemEffect, itemEffectChanges } from './item-effects.ts';
+import {
+  itemEffect,
+  itemEffectChanges,
+  itemEffects,
+  lightChanges,
+  lightEffect,
+  limitedNotes,
+  rollChanges,
+} from './item-effects.ts';
 import { itemSpellActivities } from './item-spells.ts';
 import { isGenericVariant, variantToFoundry } from './magic-variant.ts';
 import { stableId } from './ids.ts';
@@ -73,16 +85,21 @@ function docType(r: ItemReading): [DocType, string] {
     gem: ['loot', 'gem'],
     art: ['loot', 'art'],
     treasure: ['loot', 'treasure'],
-    tradeGood: ['loot', 'material'],
+    tradeGood: ['loot', 'trade'],
     focus: ['equipment', 'trinket'],
-    wondrous: r.consumable
-      ? ['consumable', 'trinket']
-      : ['equipment', 'wondrous'],
+    // One with charges or a count of uses stays when they're spent; dnd5e
+    // would delete a consumable.
+    wondrous:
+      r.consumable && r.charges == null && r.uses == null
+        ? ['consumable', 'trinket']
+        : ['equipment', 'wondrous'],
     // Gear with uses that run out (a kit's ten) is used up too.
     gear:
       r.consumable || r.uses != null
-        ? ['consumable', 'trinket']
-        : ['loot', 'gear'],
+        ? ['consumable', r.bottled ? 'potion' : 'trinket']
+        : r.worn
+          ? ['equipment', 'clothing']
+          : ['loot', 'gear'],
     mount: ['loot', ''],
     vehicle: ['loot', ''],
     // A magic item of no kind still has to be worn or attuned to.
@@ -91,9 +108,15 @@ function docType(r: ItemReading): [DocType, string] {
   const [type, value] = map[r.category];
   // No category given: the base weapon's, when dnd5e knows it.
   const category =
-    r.weapon?.category || (r.baseItem ? baseWeaponCategory(r.baseItem) : '');
+    r.weapon?.category ||
+    (r.baseItem ? baseWeaponCategory(plainName(r.baseItem)) : '');
   if (type === 'weapon' && category)
     return [type, `${category}${r.weapon?.ranged ? 'R' : 'M'}`];
+  // A homebrew firearm with no category is in the firearms' own, which
+  // dnd5e knows only with a module that adds it; written anyway
+  // (2026-12-22).
+  if (type === 'weapon' && r.firearm && !isSiteSource(r.source))
+    return [type, 'firearms'];
   return [type, value];
 }
 
@@ -146,11 +169,11 @@ function askedType(
       gem: 'gem',
       art: 'art',
       treasure: 'treasure',
-      tradeGood: 'material',
+      tradeGood: 'trade',
     },
   };
   const fallback: Record<DocType, string> = {
-    consumable: 'trinket',
+    consumable: r.bottled ? 'potion' : 'trinket',
     equipment: r.magical ? 'wondrous' : 'trinket',
     loot: 'gear',
     tool: r.toolKind,
@@ -177,6 +200,7 @@ const ARMOR_TYPE: Record<string, string> = {
 export const WEAPON_PROPERTY: Record<string, string> = {
   '2H': 'two',
   A: 'amm',
+  AF: 'amm',
   F: 'fin',
   H: 'hvy',
   L: 'lgt',
@@ -188,13 +212,18 @@ export const WEAPON_PROPERTY: Record<string, string> = {
   RLD: 'rel',
 };
 
+const DND5E_PROPERTIES = new Set([...Object.values(WEAPON_PROPERTY), 'fir']);
+
 /** dnd5e's ammunition ids (CONFIG.DND5E.ammoIds), from 5etools' names. */
 const AMMO: Record<string, string> = {
   arrow: 'arrow',
   bolt: 'crossbowBolt',
   'blowgun needle': 'blowgunNeedle',
   'crossbow bolt': 'crossbowBolt',
+  'energy cell': 'energyCell',
   'firearm bullet': 'firearmBullet',
+  // The 2014 rules' name for it.
+  'modern bullet': 'firearmBullet',
   // The 2024 rules call a blowgun's ammunition "needles".
   needle: 'blowgunNeedle',
   'sling bullet': 'slingBullet',
@@ -217,6 +246,8 @@ function price(cp: number | null): { value: number; denomination: string } {
   return { value: cp, denomination: 'cp' };
 }
 
+const signed = (n: number) => (n < 0 ? String(n) : `+${n}`);
+
 const part = (d: Dice, types: string[]) => ({
   // A flat amount: no dice, null as dnd5e's packs mostly store it.
   number: d.die ? d.number : null,
@@ -227,26 +258,96 @@ const part = (d: Dice, types: string[]) => ({
   scaling: { mode: '', number: 1, formula: '' },
 });
 
-function properties(r: ItemReading, notes: string[]): string[] {
+/** "Thunderer, twin" → "twin thunderer". */
+const plainName = (name: string): string =>
+  name
+    .toLowerCase()
+    .trim()
+    .replace(/^([^,]+), (.+)$/, '$2 $1');
+
+/** Homebrew's own id for what dnd5e has none for, from its name, written as
+ * the publishers' modules mostly register theirs: "Storm Thrower" →
+ * "stormThrower". */
+const ownId = (name: string): string =>
+  plainName(name)
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+(\w)/g, (_, c: string) => c.toUpperCase())
+    .replace(/[^a-z0-9]+$/i, '');
+
+/** dnd5e's weapon properties by the name a homebrew property may share. */
+const PROPERTY_NAMES: Record<string, string> = {
+  ammunition: 'amm',
+  finesse: 'fin',
+  firearm: 'fir',
+  heavy: 'hvy',
+  light: 'lgt',
+  loading: 'lod',
+  reach: 'rch',
+  reload: 'rel',
+  returning: 'ret',
+  special: 'spc',
+  thrown: 'thr',
+  'two-handed': 'two',
+  versatile: 'ver',
+};
+
+/** The file's own definition of a weapon property. */
+const propertyDef = (
+  code: string,
+  ctx: FoundryExportContext,
+): Entity | undefined =>
+  ctx
+    .records?.('itemProperty')
+    .find((p) => String(p.abbreviation).toLowerCase() === code.toLowerCase());
+
+/**
+ * A homebrew weapon property's id, from the property the file defines: the
+ * one of dnd5e's with its name, else its own ("recoil"), which dnd5e shows
+ * only with a module that adds it. '' for one the file doesn't define, or
+ * gives no rules (an era, say, only sorts weapons).
+ */
+export function homebrewProperty(
+  code: string,
+  ctx: FoundryExportContext,
+): string {
+  const def = propertyDef(code, ctx);
+  const [first] = Array.isArray(def?.entries) ? (def.entries as unknown[]) : [];
+  if (!def || !first) return '';
+  const name = String(def.name ?? (first as { name?: unknown }).name ?? '');
+  return PROPERTY_NAMES[name.toLowerCase()] ?? ownId(name);
+}
+
+function properties(
+  r: ItemReading,
+  ctx: FoundryExportContext,
+  notes: string[],
+): string[] {
   const out: string[] = [];
   for (const p of r.weapon?.properties ?? []) {
-    const key = WEAPON_PROPERTY[p];
+    const key = WEAPON_PROPERTY[p] ?? homebrewProperty(p, ctx);
     if (key) out.push(key);
-    else notes.push(`dnd5e has no weapon property for "${p}"`);
+    if (!key || !DND5E_PROPERTIES.has(key))
+      notes.push(
+        `dnd5e has no weapon property for "${p}"${key ? `; written as the file's own, "${key}"` : ''}`,
+      );
   }
+  // Its shots, not the property alone: the record gives how many.
+  if (r.weapon && r.reload != null) out.push('rel');
+  if (r.weapon && r.firearm) out.push('fir');
+  if (r.returning) out.push('ret');
   if (r.armor?.stealthDisadvantage) out.push('stealthDisadvantage');
   if (r.capacity?.weightless) out.push('weightlessContents');
   // A spellcasting focus (its `scfType`, an orb, a holy symbol), and wands
   // and rods, which serve as one (the 2024 rules): dnd5e's 2014 compendium
   // marks them, and the maintainer wants the tag (2026-12-15).
-  if (r.focusable || r.focus || r.category === 'wand' || r.category === 'rod')
+  if (r.focusable || r.focus || r.typeCode === 'WD' || r.typeCode === 'RD')
     out.push('foc');
   if (r.magical) out.push('mgc');
   return [...new Set(out)];
 }
 
 /** An item's uses: its charges and when they come back, the uses its text
- * states, or one for a consumable. */
+ * states or limits, or one for a consumable. */
 export function itemUses(r: ItemReading, type: DocType, notes: string[]) {
   if (r.charges != null) {
     const recovery = [];
@@ -258,7 +359,8 @@ export function itemUses(r: ItemReading, type: DocType, notes: string[]) {
         );
       else
         recovery.push(
-          r.recharge.amount
+          // As many as it has is all of them.
+          r.recharge.amount && r.recharge.amount !== String(r.charges)
             ? { period, type: 'formula', formula: r.recharge.amount }
             : { period, type: 'recoverAll' },
         );
@@ -272,16 +374,66 @@ export function itemUses(r: ItemReading, type: DocType, notes: string[]) {
       recovery: [],
       ...(type === 'consumable' && { autoDestroy: true }),
     };
+  if (type !== 'consumable' && r.limit) {
+    const { max, period, amount } = r.limit;
+    return {
+      max: String(max),
+      spent: 0,
+      recovery: !period
+        ? []
+        : amount
+          ? [{ period, type: 'formula', formula: amount }]
+          : [{ period, type: 'recoverAll' }],
+    };
+  }
+  // A lamp's one use is the oil in it.
+  if (type !== 'consumable' && r.burnsOil)
+    return { max: '1', spent: 0, recovery: [] };
   if (type === 'consumable' && r.category !== 'ammunition')
     return { max: '1', spent: 0, recovery: [], autoDestroy: true };
   return { max: '', spent: 0, recovery: [] };
 }
 
-function baseItem(r: ItemReading, type: DocType): string {
+/** The file's own base items, "name|source" in lower case. */
+const ownBases = new WeakMap<FoundryExportContext, Set<string>>();
+function isOwnBase(r: ItemReading, ctx: FoundryExportContext): boolean {
+  let names = ownBases.get(ctx);
+  if (!names) {
+    names = new Set(
+      (ctx.records?.('baseitem') ?? []).map((b) =>
+        `${String(b.name)}|${String(b.source)}`.toLowerCase(),
+      ),
+    );
+    ownBases.set(ctx, names);
+  }
+  return names.has(`${r.name}|${r.source}`.toLowerCase());
+}
+
+/**
+ * dnd5e's id for the weapon it is, or homebrew's own ("stormThrower") for a
+ * base weapon of the file's or one made from another homebrew base. dnd5e
+ * knows that one only with a module that adds it; written anyway
+ * (2026-12-22).
+ */
+function baseWeapon(r: ItemReading, ctx: FoundryExportContext): string {
+  const name = r.baseItem || r.name;
+  const id = baseItemId('weapon', plainName(name));
+  if (id) return id;
   // A magic staff that fights is a quarterstaff.
-  const name =
-    r.baseItem || (r.staff && type === 'weapon' ? 'quarterstaff' : r.name);
-  if (type === 'weapon') return baseItemId('weapon', name);
+  if (r.staff) return 'quarterstaff';
+  const homebrew = r.baseItem
+    ? r.baseSource && !isSiteSource(r.baseSource)
+    : !isSiteSource(r.source) && isOwnBase(r, ctx);
+  return homebrew ? ownId(name) : '';
+}
+
+function baseItem(
+  r: ItemReading,
+  type: DocType,
+  ctx: FoundryExportContext,
+): string {
+  const name = r.baseItem || r.name;
+  if (type === 'weapon') return baseWeapon(r, ctx);
   // dnd5e has one shield, so any shield is one.
   if (type === 'equipment' && r.category === 'shield')
     return baseItemId('armor', name) || 'shield';
@@ -304,7 +456,82 @@ const NO_WEAPON: NonNullable<ItemReading['weapon']> = {
   ammoType: '',
 };
 
-function weaponData(r: ItemReading, id: string, notes: string[]) {
+/** Spending `value` of an item's own uses; less than nothing puts them back. */
+const itemUsesTarget = (value: number) => ({
+  type: 'itemUses',
+  target: '',
+  value: String(value),
+  scaling: {},
+});
+
+const spending = (a: ActivityData, value: number): ActivityData => ({
+  ...a,
+  consumption: {
+    ...(a.consumption as object),
+    targets: [itemUsesTarget(value)],
+  },
+});
+
+/** How a weapon is reloaded: an action or a Bonus Action, as the Reload
+ * property has it, or what the file's own reload property says. */
+function reloading(
+  codes: string[],
+  ctx: FoundryExportContext,
+): [string, string][] {
+  const both: [string, string][] = [
+    ['action', 'Reload (Action)'],
+    ['bonus', 'Reload (Bonus Action)'],
+  ];
+  const own = codes.find(
+    (c) => !WEAPON_PROPERTY[c] && homebrewProperty(c, ctx) === 'rel',
+  );
+  const text = own
+    ? untag(strings(propertyDef(own, ctx)?.entries ?? []).join(' '))
+    : '';
+  const said = both.filter(([type]) =>
+    (type === 'bonus' ? /\bbonus action\b/i : /(?<!\bbonus )\baction\b/i).test(
+      text,
+    ),
+  );
+  return said.length ? said : both;
+}
+
+/** The names of the ammunition the file's weapons take, lower case. */
+const ammoTaken = new WeakMap<FoundryExportContext, Set<string>>();
+function takenAsAmmo(ctx: FoundryExportContext): Set<string> {
+  let names = ammoTaken.get(ctx);
+  if (!names) {
+    names = new Set(
+      ['item', 'baseitem']
+        .flatMap((prop) => ctx.records?.(prop) ?? [])
+        .map((rec) => String(rec.ammoType ?? '').split('|')[0])
+        .filter(Boolean)
+        .map((name) => name.toLowerCase()),
+    );
+    ammoTaken.set(ctx, names);
+  }
+  return names;
+}
+
+/**
+ * dnd5e's id for a kind of ammunition, or homebrew's own from its name
+ * ("thunder shell" → "thunderShell"). A weapon and its ammunition get the
+ * same one, which is all dnd5e pairs them by. A firearm's plain "bullet" is
+ * dnd5e's.
+ */
+function ammoId(name: string, firearm: boolean): string {
+  const n = name.toLowerCase().trim();
+  if (AMMO[n]) return AMMO[n];
+  if (firearm && n === 'bullet') return 'firearmBullet';
+  return ownId(n);
+}
+
+function weaponData(
+  r: ItemReading,
+  id: string,
+  ctx: FoundryExportContext,
+  notes: string[],
+) {
   const w = r.weapon ?? NO_WEAPON;
   if (!w.damage) notes.push('no damage roll');
   const activities: ActivityData[] = [
@@ -316,9 +543,27 @@ function weaponData(r: ItemReading, id: string, notes: string[]) {
       [],
     ),
   ];
-  const ammo = AMMO[w.ammoType];
-  if (w.ammoType && !ammo)
-    notes.push(`dnd5e has no ammunition type "${w.ammoType}"`);
+  const attack = activities[0].attack as Record<string, unknown>;
+  if (r.attackBonus) attack.bonus = signed(r.attackBonus);
+  if (r.critThreshold) attack.critical = { threshold: r.critThreshold };
+  const ammo = w.ammoType && ammoId(w.ammoType, r.firearm);
+  if (ammo && !AMMO[w.ammoType] && ammo !== 'firearmBullet')
+    notes.push(
+      `dnd5e has no ammunition type "${w.ammoType}"; it takes the file's own`,
+    );
+  // Its shots run out, and reloading puts them back.
+  const shots = r.charges == null ? r.reload : null;
+  if (shots != null) {
+    activities[0] = spending(activities[0], 1);
+    for (const [type, name] of reloading(w.properties, ctx)) {
+      const reload = utilityActivity(activities.length, {
+        ownerId: id,
+        activation: { type, value: 1 },
+      });
+      reload.name = name;
+      activities.push(spending(reload, -shots));
+    }
+  }
   return {
     damage: {
       base: w.damage
@@ -335,6 +580,9 @@ function weaponData(r: ItemReading, id: string, notes: string[]) {
     magicalBonus: r.magicalBonus,
     mastery: w.mastery[0] ?? '',
     ...(ammo && { ammunition: { type: ammo } }),
+    ...(shots != null && {
+      uses: { max: String(shots), spent: 0, recovery: [] },
+    }),
     activities: Object.fromEntries(activities.map((a) => [a._id, a])),
   };
 }
@@ -377,7 +625,8 @@ function packCapacity(
 export const itemExported = (rec: Entity): boolean =>
   rec._category !== 'Specific Variant' && !rec._isItemGroup;
 
-/** A tool's uses as ability checks, one per DC ("Pick a Lock/Disarm a Trap"). */
+/** A tool's uses as ability checks, one per DC ("Pick a Lock/Disarm a Trap"),
+ * or one plain check when it states none, as dnd5e's 2014 tools have. */
 function toolData(r: ItemReading, id: string) {
   const byDc = new Map<number, string[]>();
   for (const u of r.tool?.uses ?? [])
@@ -394,6 +643,21 @@ function toolData(r: ItemReading, id: string) {
       dc: { calculation: '', formula: String(dc) },
     },
   }));
+  if (!activities.length) {
+    const named = { music: 'Play Instrument', game: 'Play Game' };
+    activities.push({
+      ...activity('check', 0, {
+        ownerId: id,
+        activation: { type: '', value: null },
+      }),
+      name: named[r.toolKind as keyof typeof named] ?? 'Use Tools',
+      check: {
+        ability: r.tool?.ability ?? '',
+        associated: [],
+        dc: { calculation: '', formula: '' },
+      },
+    });
+  }
   return {
     ...(r.tool?.ability && { ability: r.tool.ability }),
     activities: Object.fromEntries(activities.map((a) => [a._id, a])),
@@ -437,10 +701,19 @@ function bonusEffects(
 ): EffectData[] {
   const b = readItemBonuses(item);
   notes.push(...b.notes);
-  const changes = itemEffectChanges(b, notes);
+  // A weapon's or its ammunition's bonus is the item's own.
+  const own = !!system.damage || r.category === 'ammunition';
+  const changes = [
+    ...itemEffectChanges(b, notes),
+    ...(own ? [] : rollChanges(readItemRolls(item, notes), notes)),
+  ];
   if (!changes.length) return [];
-  const effect = itemEffect(id, r.name, changes, !b.used);
-  if (!b.used) return [effect];
+  // A container has no activity to apply them.
+  if (!b.used || system.capacity) {
+    notes.push(...limitedNotes(changes));
+    return itemEffects(id, r.name, changes, true);
+  }
+  const effect = itemEffect(id, r.name, changes, false);
   const acts = (system.activities ?? {}) as Record<string, ActivityData>;
   // A cast activity can't apply an effect (dnd5e's cast schema has no `effects`).
   const first = Object.values(acts).find(
@@ -468,20 +741,87 @@ function bonusEffects(
   return [effect];
 }
 
+/** What a weapon or armor takes from its base item. Not its price: a magic
+ * item's isn't its base's. */
+const FROM_BASE = [
+  'weaponCategory',
+  'dmg1',
+  'dmg2',
+  'dmgType',
+  'property',
+  'mastery',
+  'range',
+  'ammoType',
+  'firearm',
+  'reload',
+  'ac',
+  'strength',
+  'stealth',
+  'weight',
+];
+
+/**
+ * An item whose numbers are only in the base item it names (`baseItem:
+ * "maul|phb"`, no damage or Armor Class of its own), with that item's; the
+ * record's own fields win. One with its own dice still takes the base's
+ * mastery when it names none. Unchanged when it has its own, or the export
+ * can't find the base (`ctx.findItem`).
+ */
+function withBase(item: Entity, ctx: FoundryExportContext): Entity {
+  if (
+    typeof item.baseItem !== 'string' ||
+    item.ac != null ||
+    (item.dmg1 && item.mastery)
+  )
+    return item;
+  const [name, source = 'phb'] = item.baseItem.split('|');
+  const base = ctx.findItem?.(name.trim(), source.trim() || 'phb');
+  if (item.dmg1)
+    return base?.mastery ? { ...item, mastery: base.mastery } : item;
+  if (!base || (!base.dmg1 && base.ac == null)) return item;
+  const own = Object.fromEntries(
+    Object.entries(item).filter(([, v]) => v != null),
+  );
+  return {
+    ...Object.fromEntries(
+      FROM_BASE.filter((k) => base[k] != null).map((k) => [k, base[k]]),
+    ),
+    ...own,
+  } as Entity;
+}
+
+/** Whether a wonder things are kept in is a container. dnd5e gives those no
+ * uses or activities, so one with any of them stays equipment. Effects any
+ * item can carry, a container's while it's equipped. */
+const keepsThings = (
+  r: ItemReading,
+  item: Entity,
+  ctx: FoundryExportContext,
+): boolean =>
+  r.stores &&
+  r.charges == null &&
+  r.uses == null &&
+  !r.limit &&
+  !item.attachedSpells &&
+  !ctx.sideDataActivities;
+
 /** An item's document id (a journal's `{@item}` link finds it). */
 export const itemId = (source: string, name: string): string =>
   stableId(`item:${source}:${name}`);
 
 export function itemToFoundry(
-  item: Entity,
+  record: Entity,
   ctx: FoundryExportContext,
 ): ExportedDocument {
-  if (isGenericVariant(item)) return variantToFoundry(item, ctx);
+  if (isGenericVariant(record)) return variantToFoundry(record, ctx);
+  const item = withBase(record, ctx);
   const r = readItem(item);
   const id = itemId(r.source, r.name);
   const notes = [...r.notes];
   // The type the file's side data asks for (`type`), else what it is.
-  const [type, value] = askedType(r, ctx.sideDataType) ?? docType(r);
+  const [type, value] =
+    askedType(r, ctx.sideDataType) ??
+    (keepsThings(r, item, ctx) ? ['container', ''] : docType(r));
   const equippable = type !== 'loot';
   const system: Record<string, unknown> = {
     description: {
@@ -501,18 +841,22 @@ export function itemToFoundry(
     weight: { value: r.weight ?? 0, units: 'lb' },
     price: price(r.priceCp),
     rarity: r.rarity,
-    properties: properties(r, notes),
+    properties: properties(r, ctx, notes),
   };
   if (type !== 'container')
     system.type =
       type === 'consumable'
         ? {
             value,
-            subtype: AMMO[r.ammoKind] ?? '',
+            subtype: takenAsAmmo(ctx).has(r.name.toLowerCase())
+              ? ammoId(r.name, r.ammoKind === 'firearm bullet')
+              : value === 'poison' && r.poisonTypes.length === 1
+                ? r.poisonTypes[0]
+                : (AMMO[r.ammoKind] ?? ''),
           }
         : type === 'loot'
           ? { value }
-          : { value, baseItem: baseItem(r, type) };
+          : { value, baseItem: baseItem(r, type, ctx) };
   // dnd5e's containers have no uses or activities (ContainerData has no ActivitiesTemplate).
   const usable = type !== 'container';
   if (equippable) {
@@ -525,8 +869,10 @@ export function itemToFoundry(
     notes.push(
       `attunement is limited (${r.attunementBy}); dnd5e doesn't check who attunes`,
     );
-  if (type === 'weapon') Object.assign(system, weaponData(r, id, notes));
+  if (type === 'weapon') Object.assign(system, weaponData(r, id, ctx, notes));
   if (type === 'tool') Object.assign(system, toolData(r, id));
+  if (r.category === 'ammunition' && type === 'consumable' && r.magicalBonus)
+    system.magicalBonus = r.magicalBonus;
   if (type === 'consumable' && r.healing)
     system.activities = consumeActivities(id, [
       // Drinking a potion is a bonus action under the 2024 rules.
@@ -578,8 +924,30 @@ export function itemToFoundry(
     };
   if (spells.uses && equippable && usable && type !== 'consumable')
     system.uses = spells.uses;
+  else if ((r.limit || r.uses != null) && usable && type !== 'consumable') {
+    // Spells with a count of their own are what the text limits; a lone one
+    // without (and not at will) spends the item's. A named property's own
+    // limit has nothing to do with them.
+    const casts = spells.activities;
+    const uses = (a: ActivityData) => a.uses as { max?: string } | undefined;
+    const will = (item.attachedSpells as Record<string, unknown> | undefined)
+      ?.will;
+    if (casts.some((a) => uses(a)?.max)) {
+      if (r.limit && !r.limit.apart)
+        system.uses = { max: '', spent: 0, recovery: [] };
+    } else if (
+      casts.length === 1 &&
+      !will &&
+      !Object.keys(own).length &&
+      r.limit?.apart !== 'all'
+    )
+      system.activities = {
+        [casts[0]._id as string]: spending(casts[0], 1),
+      };
+  }
 
   const effects = bonusEffects(id, r, item, system, ctx, notes);
+  let light = lightEffect(id, r.name, r.light);
   // A potion, trinket or food with nothing else to do is used up by a plain
   // "Use", as dnd5e's own are; not when its side data gives it activities.
   if (
@@ -597,7 +965,24 @@ export function itemToFoundry(
       },
     });
     use.name = 'Use';
+    // A torch or candle burns, and shines, as long as its text says.
+    if (r.burns) {
+      use.duration = {
+        ...(use.duration as object),
+        value: String(r.burns.value),
+        units: r.burns.unit,
+      };
+      if (light) {
+        light = { ...light, name: `${r.name}: light`, transfer: false };
+        light.disabled = false;
+        use.effects = [{ _id: light._id }];
+      }
+    }
     system.activities = consumeActivities(id, [use]);
+  }
+  if (light) {
+    effects.push(light);
+    if (light.disabled) notes.push(...limitedNotes(lightChanges(r.light)));
   }
   const data = {
     _id: id,
@@ -607,10 +992,15 @@ export function itemToFoundry(
     effects,
     flags: {
       [FLAG_SCOPE]: { source: r.source, name: r.name, exporter: 'item@1' },
+      // The level a scroll's spell is cast at, as dnd5e's own scrolls have it.
+      ...(r.scrollLevel != null && {
+        dnd5e: { spellLevel: { value: r.scrollLevel, base: r.scrollLevel } },
+      }),
     },
   };
   const retyped = retypeLoot(data, r);
   if (retyped) notes.push(retyped);
+  guardMagic(data);
   return { name: r.name, data, notes };
 }
 
@@ -632,7 +1022,7 @@ function spendsOwnUses(a: ActivityData): boolean {
  * a consumable when using it spends it, else as equipment; a trinket
  * either way. Spent: an activity spends the item's own uses, it has one
  * use or is destroyed when its uses run out (side data), or 5etools marks
- * it consumed. As a consumable it isn't destroyed when its uses run out
+ * it consumed. A lamp or lantern is equipment: what it spends is its oil. As a consumable it isn't destroyed when its uses run out
  * unless its side data says so (decision 61). What its prose says isn't
  * read (the intake's to judge).
  * In place; returns the note, or undefined when it stays as it is.
@@ -653,9 +1043,10 @@ export function retypeLoot(
       : undefined;
   const used =
     r.consumable ||
-    acts.some((a) => spendsOwnUses(a)) ||
+    // A lamp spends the oil in it, not itself.
+    (!r.burnsOil && acts.some((a) => spendsOwnUses(a))) ||
     uses?.autoDestroy === true ||
-    String(uses?.max ?? '') === '1';
+    (!r.burnsOil && String(uses?.max ?? '') === '1');
   const type: DocType = used ? 'consumable' : 'equipment';
   data.type = type;
   system.type =

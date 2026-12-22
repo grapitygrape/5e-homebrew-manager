@@ -409,6 +409,18 @@ const ACTIVITY_COMMON: FoundryField[] = [
     type: 'string',
     description: '"recoverAll".',
   },
+  {
+    path: 'visibility.requireIdentification',
+    type: 'boolean',
+    description:
+      "A magic item's own power: true, only once the item is identified (not what is used up, nor what anyone can do with it: a weapon's plain attack).",
+  },
+  {
+    path: 'visibility.requireMagic',
+    type: 'boolean',
+    description:
+      "A magic item's own power: true, only while its magic works: its bearer attuned, where it asks for that, and no antimagic. dnd5e takes a cast activity's for granted.",
+  },
 ];
 
 const DAMAGE_PARTS: FoundryField = {
@@ -594,6 +606,20 @@ const ITEM_EQUIPPABLE: FoundryField[] = [
     type: 'string',
     description: 'How many come back ("1d6 + 1").',
     from: 'rechargeAmount',
+  },
+  {
+    path: 'flags.dnd5e.riders.activity',
+    type: 'string[]',
+    description:
+      "A generic variant's: its activities that only the item it enchants has. dnd5e hides them on the variant itself.",
+    from: 'attachedSpells',
+  },
+  {
+    path: 'flags.dnd5e.riders.effect',
+    type: 'string[]',
+    description:
+      "A generic variant's: its effects that only the item it enchants gives. dnd5e doesn't apply them from the variant itself.",
+    from: 'resist, bonusSavingThrow, light, …',
   },
 ];
 
@@ -2499,15 +2525,15 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'effects[].riders.activity',
         type: 'string[]',
         description:
-          "Activities the enchantment adds to the item: the variant's cast activities, one per spell it casts, on the charges the enchantment gives the item or on their own uses.",
-        from: 'attachedSpells',
+          "Activities the enchantment adds to the item: the variant's cast activities, one per spell it casts, on the charges the enchantment gives the item or on their own uses, and those of its side data.",
+        from: 'attachedSpells, foundryActivities',
       },
       {
         path: 'effects[].riders.effect',
         type: 'string[]',
         description:
-          'Effects the enchantment adds to the item: what the variant gives its wielder (a resistance), transferred while carried.',
-        from: 'resist, bonusSavingThrow, …',
+          'Effects the enchantment adds to the item: what the variant gives its wielder (a resistance, the light it sheds), transferred while carried, and those of its side data.',
+        from: 'resist, bonusSavingThrow, light, foundryEffects, …',
       },
       {
         path: 'effects[].riders.item',
@@ -2682,6 +2708,13 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       "A creature casting a spell from the world's compendia (decision 38): dnd5e copies the spell onto the creature when it is cast.",
     fields: [
       ...ACTIVITY_COMMON,
+      {
+        path: 'visibility.requireAttunement',
+        type: 'boolean',
+        description:
+          'On an item a generic variant enchants: only whoever is attuned to it can cast it.',
+        from: 'reqAttune',
+      },
       {
         path: 'spell.uuid',
         type: 'string',
@@ -3022,7 +3055,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'system.magical',
         type: 'boolean',
         description:
-          "A lineage's enchantment: false (it isn't magic the item gains).",
+          "A magic item's effect: true, so an antimagic field stops it. A lineage's enchantment: false (it isn't magic the item gains).",
       },
       {
         path: 'description',
@@ -3041,7 +3074,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'system.changes[].key',
         type: 'string',
         description:
-          'The actor field, in dnd5e 6\'s keys: "system.attributes.ac.bonus", "system.rolls.ability.save.bonus", "system.rolls.attack.msak.bonus", "system.abilities.con.value", "system.traits.dr.value", "system.attributes.movement.speeds.fly"…; for an enchantment, the item field: "name" ("+1 {}", where {} is the item\'s own), "system.magicalBonus", "system.rarity", "system.description.value", "system.properties" ("mgc"), "system.attunement", "system.price.value", "system.strength", "system.uses.max" and "system.uses.recovery" (the variant\'s charges); a lineage\'s, "system.damage.types" (the trait\'s damage type).',
+          'The actor field, in dnd5e 6\'s keys: "system.attributes.ac.bonus", "system.rolls.ability.save.bonus", "system.rolls.attack.msak.bonus", "system.abilities.con.value", "system.traits.dr.value", "system.attributes.movement.speeds.fly", "token.light.bright"…; for an enchantment, the item field: "name" ("+1 {}", where {} is the item\'s own), "system.magicalBonus", "system.rarity", "system.description.value", "system.properties" ("mgc"), "system.attunement", "system.price.value", "system.strength", "system.uses.max" and "system.uses.recovery" (the variant\'s charges), "activities[attack].attack.bonus" (a bonus to attack rolls alone), "system.damage.base…", "system.armor.value", "system.weight.value", "system.proficient" and any field its side data sets; a lineage\'s, "system.damage.types" (the trait\'s damage type).',
       },
       {
         path: 'system.changes[].value',

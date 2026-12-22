@@ -33,6 +33,8 @@ export interface IntakeReference {
     armor: string[];
     weaponTypes: string[];
     toolTypes: string[];
+    /** Each tool's own id ("smith", "flute"), as `system.tools` names it. */
+    tools: string[];
     movement: string[];
     senses: string[];
     targets: string[];
@@ -44,10 +46,11 @@ export interface IntakeReference {
   /** `ActiveEffect5e.SHIM_FIELDS`: an old change key → the one dnd5e reads now. */
   shim: Record<string, string>;
   /**
-   * Effect change keys dnd5e's own content uses on actors, current names,
-   * generalised: `<abl>` an ability, `<skl>` a skill, `<move>` a movement
-   * type, `<sense>` a sense, `<atk>` mwak | rwak | msak | rsak. Most used
-   * first.
+   * Effect change keys dnd5e reads on actors (and a token's light), current
+   * names, generalised: `<abl>` an ability, `<skl>` a skill, `<tool>` a
+   * tool, `<move>` a movement type, `<sense>` a sense, `<damage>` a damage
+   * type, `<atk>` mwak | rwak | msak | rsak. The ones its own content uses
+   * most come first.
    */
   keys: string[];
   /** Per prompt kind (`spell`, `item`, `feature`, `species`, `creature`):

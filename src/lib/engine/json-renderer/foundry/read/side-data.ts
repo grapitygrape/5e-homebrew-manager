@@ -165,6 +165,19 @@ function mergePreferFirst(a: Raw, b: Raw): Raw {
   return out;
 }
 
+/** An activity's or effect's `foundryId` as the export writes it. */
+const idOf = (v: unknown): string =>
+  isObject(v) && typeof v.foundryId === 'string'
+    ? v.foundryId.slice(0, 16).padEnd(16, 'x')
+    : '';
+
+/** Two lists of activities or effects joined: one in the later list that the
+ * earlier one writes again (the same `foundryId`) is replaced, not doubled. */
+function joinLists(have: unknown[], more: unknown[]): unknown[] {
+  const ids = new Set(have.map(idOf).filter(Boolean));
+  return [...have, ...more.filter((x) => !ids.has(idOf(x)))];
+}
+
 /**
  * Several matches as one, the first first: a field comes from the first
  * that has it; a later one's joins only when every earlier one holding it
@@ -190,7 +203,8 @@ export function combineSideData(list: SideData[]): SideData {
         );
       if (!asked) continue;
       const have = out[prop];
-      if (Array.isArray(have) && Array.isArray(v)) out[prop] = [...have, ...v];
+      if (Array.isArray(have) && Array.isArray(v))
+        out[prop] = joinLists(have, v);
       else if (isObject(have) && isObject(v))
         out[prop] = mergePreferFirst(have, v);
       else if (have == null || typeof have !== 'object') out[prop] = v;

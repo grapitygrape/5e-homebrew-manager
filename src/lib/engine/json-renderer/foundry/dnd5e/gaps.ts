@@ -17,13 +17,17 @@
  *   - `prose-activity`: no activity, or only a utility with no roll, and no
  *     effect, while the text has a roll, a save or DC, an action, bonus
  *     action or reaction, healing, a limited use or an attack (the "strong"
- *     gate). A creature's traits and actions are checked one by one.
+ *     gate), or, on an item, only an ability check with a DC. An action or a limited use is no gap when a utility already
+ *     has an activation (decision 93), unless the text summons, casts a
+ *     spell or turns someone invisible. A creature's traits and actions are
+ *     checked one by one.
  *   - `category`: a loot item or container (dnd5e gives them no
  *     activities) whose text has those, or whose side data has activities.
  *   - `uses`: activities, but no uses anywhere, while the text limits them
  *     ("once per", "twice", "until you finish a Long Rest").
  *   - `duration`: activities and no effect, while the text says how long
- *     something lasts ("for 1 minute", "until the end of your next turn").
+ *     something lasts ("for 1 minute", "until the end of your next turn")
+ *     and no activity's own duration is that long (decision 92).
  *   - `condition`: the text puts a condition on someone ("has the
  *     Frightened condition", "knocked prone") and no effect applies it.
  *   - `advancement-prose`: a feature, trait, feat or background whose text
@@ -61,6 +65,7 @@
  */
 import { DAMAGE_TYPES } from '../read/dice.ts';
 import { selfSubject } from '../read/creature-feature.ts';
+import { isAsideEffect, isLimitedEffect } from './item-effects.ts';
 import { recordKey } from './side-data.ts';
 import type { ExportGap, ExportedPack, GapKind } from './types.ts';
 
@@ -274,17 +279,25 @@ const MECHANICS: [string, RegExp][] = [
   ['an attack', /\bmake an? (?:melee|ranged)(?: spell| weapon)? attack\b/i],
 ];
 
+/** An ability check with a DC the text has someone make: "you make a DC 11
+ * ability check", "a creature can use an action to make a DC 15 Strength
+ * check". dnd5e has an activity for it. */
+const MAKES_CHECK =
+  /\b(?:(?:make|makes|making|attempts?) an?|succeeds? on an?|succeeding on an?) (?:successful )?DC \d+ (?:ability check\b|(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\b(?! sav))/i;
+
 const ABILITY = 'Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma';
 
 /** Saving throws in general, the bearer's own: "on saving throws", "to
  * saving throws", "on all saving throws", "to your saving throws", and in a
  * list: "on attack rolls, ability checks, and saving throws", "proficiency
  * in Wisdom and Charisma saving throws", "makes Strength checks and
- * Strength saving throws with Advantage", "on any saving throw you make". */
-const OWN_ROLL = `(?:attack rolls|ability checks|saving throws|(?:${ABILITY})(?:\\s+checks)?)`;
+ * Strength saving throws with Advantage", "on any saving throw you make",
+ * "on all ability checks and any saving throws", "on spell attack rolls and
+ * saving throws". */
+const OWN_ROLL = `(?:(?:all\\s+|any\\s+)?(?:(?:spell\\s+)?attack rolls|ability checks|saving throws)|(?:${ABILITY})(?:\\s+checks)?)`;
 const OWN_SAVES = new RegExp(
   `\\b(?:(?:on|to|in)\\s+(?:all\\s+|your\\s+|its\\s+|their\\s+|any\\s+)?|makes?\\s+(?=[^.]*\\bwith\\s+(?:dis)?advantage\\b))` +
-    `(?:${OWN_ROLL}(?:,\\s*(?:and\\s+|or\\s+)?|\\s+(?:and|or)\\s+)){0,4}` +
+    `(?:${OWN_ROLL}(?:,\\s*(?:and\\s+|or\\s+)?|\\s+(?:and|or)\\s+)){0,4}(?:any\\s+)?` +
     `(?:(?:${ABILITY}|death)\\s+)?saving throws?\\b`,
   'gi',
 );
@@ -312,7 +325,9 @@ const YOUR_SAVES = new RegExp(
  * creature gains a bonus to the saving throw", "your total for a Strength
  * check or Strength saving throw", "makes an attack roll or a saving
  * throw" (another's roll it helps), "on its first saving throw made
- * against the spell", "uses its saving throws". */
+ * against the spell", "uses its saving throws", "Creatures making a saving
+ * throw against a spell cast using this wand", "must make a saving throw
+ * against the spell using their own spell save DC" (a spell turned back). */
 const REACTED_SAVES = new RegExp(
   `\\bspell\\s+that\\s+forces\\s+(?:an?\\s+|one\\s+or\\s+more\\s+|other\\s+)?creatures?\\s+to\\s+make\\s+an?\\s+(?:(?:${ABILITY})\\s+)?saving throw\\b` +
     `|\\b(?:succeeds?|fails?)\\s+(?:on\\s+)?(?:an?|its|the)\\s+(?:(?:${ABILITY})\\s+)?saving throw\\s+against\\s+(?:your|the|an?)\\s+(?:cantrip|effect|(?:[A-Z][\\w']*\\s+){1,3}feature)\\b` +
@@ -322,7 +337,9 @@ const REACTED_SAVES = new RegExp(
     `|\\byour\\s+total\\s+for\\s+an?\\s+(?:(?:${ABILITY})\\s+)?check\\s+or\\s+(?:(?:${ABILITY})\\s+)?saving throw\\b` +
     `|\\bmakes\\s+an?\\s+(?:attack roll|ability check)\\s+or\\s+a\\s+saving throw\\b` +
     `|\\bon\\s+its\\s+first\\s+saving throw\\s+made\\s+against\\b` +
-    `|\\buses\\s+(?:its|their|your)\\s+saving throws\\b`,
+    `|\\buses\\s+(?:its|their|your)\\s+saving throws\\b` +
+    `|\\bcreatures?\\s+making\\s+an?\\s+saving throw\\s+against\\s+an?\\s+spell\\b` +
+    `|\\bmake\\s+an?\\s+saving throw\\s+against\\s+the\\s+spell\\s+using\\s+(?:its|their)\\s+own\\b`,
   'gi',
 );
 
@@ -330,9 +347,10 @@ const REACTED_SAVES = new RegExp(
  * (Investigation) check", "escape DC 13", "a check with a DC equal to", "an
  * Intelligence (Investigation) check against your spell save DC", "an
  * ability check using your spellcasting ability (DC 10 plus the spell's
- * level)". */
+ * level)", "succeed on a DC 11 Intelligence (Arcana)" (its skill in
+ * brackets says it's a check). */
 const CHECK_DC = new RegExp(
-  `\\bDC\\s*\\d+\\s+(?:ability|(?:${ABILITY})(?:\\s*\\([A-Za-z ]+\\))?)\\s+check\\b` +
+  `\\bDC\\s*\\d+\\s+(?:(?:ability|${ABILITY})\\s+check\\b|(?:${ABILITY})\\s*\\([A-Za-z ]+\\)(?!\\s+or\\b))` +
     `|\\bescape DC\\b|\\bcheck\\s+with\\s+a\\s+DC\\b` +
     `|\\bcheck\\s+against\\s+(?:\\S+\\s+){0,3}(?:spell\\s+)?save\\s+DC\\b` +
     `|\\bcheck\\b[^.()]*\\(\\s*DC\\b`,
@@ -348,6 +366,14 @@ const CHECK_DC = new RegExp(
 const SPELL_SAVE_DC =
   /(?<!\bagainst\s+(?:\S+\s+){0,3})\b(?:spell\s+)?sav(?:e|ing throw)\s+DC\b/gi;
 
+/** The save DC of whichever spell an item happens to hold, which the item
+ * itself forces on nobody: "If the spell requires a saving throw or an
+ * attack roll, the spell save DC is 13" (a spell scroll), "uses the slot
+ * level, spell save DC, … and spellcasting ability of the original caster"
+ * (a ring that stores spells). Not "cast the web spell (save DC 15)". */
+const HELD_SPELL_SAVE =
+  /\bif\s+the\s+spell\s+requires\s+a\s+saving throw\b[^.]*|\bspell\s+save\s+DC\b(?=[^.]*\bof\s+the\s+original\s+caster\b)/gi;
+
 /** Healing a swarm's or mob's text rules out: "can't regain Hit Points or
  * gain Temporary Hit Points". Only the whole phrase: "… and can't regain Hit
  * Points", said of the targets, is a debuff the gate has no other word for. */
@@ -359,38 +385,44 @@ const NO_HEALING =
  * instead of once", "Whenever you finish a Long Rest, you can change one
  * of those weapon choices", "You regain all expended spell slots when you
  * finish a Long Rest" (the slots are the class's, not this feature's),
- * "finish a Long Rest in 4 hours". */
+ * "finish a Long Rest in 4 hours", "Once a creature has saved …" (after it
+ * has). */
 const NOT_LIMITED = new RegExp(
   `\\bonce\\s+per\\s+(?:turn|round)\\b` +
     `|\\b(?:one|two|three|four|\\d+)\\s+times\\s+instead\\s+of\\b` +
     `|\\bwhenever\\s+you\\s+finish\\s+an?\\s+(?:long|short)\\s+rest,\\s+you\\s+can\\s+(?:change|replace|swap|practice|study|choose)\\b` +
     `|\\bregain\\s+all\\s+(?:of\\s+your\\s+)?expended\\s+(?:spell\\s+)?slots\\s+when\\s+you\\s+finish\\s+an?\\s+(?:long|short)\\s+rest\\b` +
-    `|\\bfinish\\s+an?\\s+long\\s+rest\\s+in\\s+\\d+\\s+hours\\b`,
+    `|\\bfinish\\s+an?\\s+long\\s+rest\\s+in\\s+\\d+\\s+hours\\b` +
+    `|\\bonce\\s+a\\s+(?:\\w+\\s+)?(?:creature|target)\\s`,
   'gi',
 );
 
 /** Dice nobody rolls as an activity: how far a stone orbits ("at a
  * distance of 1d3 feet"), an example ("For example, instead of restoring
- * 2d6 hit points, you restore 12") and another feature's damage this one
- * raises ("The extra damage of your Brutal Strike increases to 2d10"). */
+ * 2d6 hit points, you restore 12"), another feature's damage this one
+ * raises ("The extra damage of your Brutal Strike increases to 2d10") and
+ * how long something takes ("After 1d6 weeks, … hatches"). */
 const DICE = String.raw`\d*d\d+(?:\s*[+\u2212-]\s*\d+)?`;
 const NOT_ROLLED = new RegExp(
   `\\bat\\s+a\\s+distance\\s+of\\s+${DICE}\\s+feet\\b` +
     `|\\bfor\\s+example,\\s+instead\\s+of\\b[^.]*` +
-    `|\\bthe\\s+(?:extra\\s+)?damage\\s+of\\s+your\\s+[^.]*?\\bincreases\\s+to\\s+${DICE}`,
+    `|\\bthe\\s+(?:extra\\s+)?damage\\s+of\\s+your\\s+[^.]*?\\bincreases\\s+to\\s+${DICE}` +
+    `|\\bafter\\s+${DICE}\\s+(?:days|weeks|months|years)\\b`,
   'gi',
 );
 
 /** An item's dice that set its stock, not a roll: the charges it regains
  * ("regains 1d6 + 1 expended charges daily at dawn", its uses' recovery)
  * and how much there is when found ("When found, a container contains 1d6 +
- * 1 ounces", "A newly found rod has 1d10 levels"). Left out only when the
- * item has activities: with none, that roll is often the only word that
- * shows a charged item or a consumable wants one ("you can use an action
- * to expend 1 charge"). */
+ * 1 ounces", "A newly found rod has 1d10 levels"), and whether it outlasts
+ * its last charge ("If you expend the wand's last charge, roll 1d20").
+ * Left out only when the item has activities: with none, that roll is often
+ * the only word that shows a charged item or a consumable wants one ("you
+ * can use an action to expend 1 charge"). */
 const STOCK_ROLL = new RegExp(
   `\\bregains?\\s+${DICE}\\s+(?:expended\\s+)?charges\\b` +
-    `|\\b(?:when|newly|typically)\\s+found\\b[^.]*`,
+    `|\\b(?:when|newly|typically)\\s+found\\b[^.]*` +
+    `|\\bexpend\\s+(?:the|its)\\s+(?:[\\w']+\\s+)?last\\s+charge,\\s+roll\\s+(?:a\\s+|1)d\\d+\\b`,
   'gi',
 );
 
@@ -402,6 +434,17 @@ const STOCK_ROLL = new RegExp(
  * to regain Hit Points, double the number"). */
 const PASSIVE_HEALING =
   /\bsubjected\s+to\s+[^.]*?\bregains?\s+(?:a\s+number\s+of\s+)?hit points\s+equal\s+to\s+the\s+(?:\w+\s+)?damage\s+(?:dealt|taken)\b|\broll\s+an?\s+hit\s+(?:point\s+)?die\s+to\s+regain\s+hit points\b/gi;
+
+/** An attack a weapon makes, which ammunition's text only speaks of:
+ * "Arrows are used with a weapon that has the ammunition property to make a
+ * ranged attack". */
+const WEAPONS_ATTACK =
+  /\bused\s+with\s+a\s+weapon\b[^.]*?\bto\s+make\s+an?\s+(?:melee|ranged)\s+attack\b/gi;
+
+/** What a plain "use" doesn't do, though its text rolls nothing: summoning,
+ * casting a spell, turning invisible. */
+const MORE_THAN_USE =
+  /\bsummons?\b|\bto cast\b(?! (?:this|the) spell\b)|\bcast (?:the |a )?[A-Z]|\b(?:turns?|becomes?) invisible\b/;
 
 const CASTS = /\bcast\b|\bspell\s*\(\s*(?:spell\s+)?save DC\b/i;
 
@@ -431,20 +474,69 @@ const LIMITED =
 const DURATION =
   /\bfor (?:1|one|\d+|ten) (?:round|minute|hour|day)s?\b|\buntil the (?:start|end) of (?:your|its|their|the \w+'s) next turn\b/i;
 
+/** Seconds in a unit of time, for telling "6 hours" and 360 minutes alike. */
+const SECONDS: Record<string, number> = {
+  round: 6,
+  minute: 60,
+  hour: 3600,
+  day: 86400,
+};
+const NUMBER_WORDS: Record<string, number> = { one: 1, ten: 10 };
+
+/** Whether an activity's own duration is the time `said` names ("for 6
+ * hours", "until the end of your next turn"), or the time it takes to use
+ * is ("let it grow for 30 days"). */
+function heldByActivity(said: string, acts: Raw[]): boolean {
+  const m = /for (\w+) (round|minute|hour|day)/i.exec(said);
+  const seconds = m
+    ? (NUMBER_WORDS[m[1].toLowerCase()] ?? Number(m[1])) *
+      SECONDS[m[2].toLowerCase()]
+    : undefined;
+  return acts.some((a) => {
+    const d = (a.duration ?? {}) as Raw;
+    const units = String(d.units ?? '');
+    const value = Number(d.value);
+    if (seconds == null)
+      return (units === 'turn' || units === 'round') && value === 1;
+    const uses = (a.activation ?? {}) as Raw;
+    const takes = String(uses.type ?? '');
+    return (
+      (units in SECONDS && value * SECONDS[units] === seconds) ||
+      (a.type !== 'cast' &&
+        takes in SECONDS &&
+        Number(uses.value) * SECONDS[takes] === seconds)
+    );
+  });
+}
+
+/** A creature an effect can't take hold of again for a time: "is immune to
+ * this effect for 24 hours", "is immune to the doll's Lullaby for 24
+ * hours". Not a defense it gains for a time ("immune to fire damage for 1
+ * hour", "immune to the Charmed condition for 1 hour"). */
+const NOT_AGAIN_ON_IT =
+  /\b(?:is|are|becomes?)\s+immune\s+to\s+(?:(?!\bdamage\b|\bconditions?\b|\bdiseases?\b|\bbeing\b)[^.])*?\bfor\s+(?:the\s+next\s+)?24\s+hours\b/gi;
+
 /** The text a duration is looked for in: without how long until something
  * can be used again ("can't take this action again until the start of its
- * next turn", "can't use this feature again for 7 days"), and, where a cast
+ * next turn", "can't use this feature again for 7 days") or work on the same
+ * creature again ("is immune to this effect for 24 hours"), and, where a cast
  * activity casts the spell, without a spell's effect for a time ("the
- * effect of the haste spell for 1 minute": the spell's duration). */
+ * effect of the haste spell for 1 minute": the spell's duration), and
+ * without the times an activity's own duration holds. */
 function lastingText(text: string, acts: Raw[]): string {
   const cast = acts.some((a) => a.type === 'cast');
   return sentencesOf(
-    text.replace(/\bcan(?:'t|not)\b[^.]*?\bagain\b[^.]*/gi, ''),
+    text
+      .replace(/\bcan(?:'t|not)\b[^.]*?\bagain\b[^.]*/gi, '')
+      .replace(NOT_AGAIN_ON_IT, ''),
   )
     .filter(
       (s) => !(cast && /\beffects? of (?:the|a|an) [^.]*?\bspell\b/i.test(s)),
     )
-    .join(' ');
+    .join(' ')
+    .replace(new RegExp(DURATION.source, 'gi'), (said) =>
+      heldByActivity(said, acts) ? '' : said,
+    );
 }
 
 const CONDITIONS =
@@ -458,9 +550,16 @@ const APPLIES = new RegExp(
  * it is incapacitated", "a creature that is invisible", "neither reduce
  * your Speed nor cause you to have the Paralyzed condition", "can't be
  * grappled, petrified, knocked prone", "effects that would knock it
- * prone"). */
+ * prone"), or that it is kept off or ended ("advantage on saving throws to
+ * avoid being knocked prone", "end any effects causing you to be
+ * grappled"). */
 const NOT_APPLIED =
-  /(?:n't|\bnot|\bimmune|\bagainst|\bending)\W*(?:\w+\W+){0,2}$|\b(?:until|unless|while)\b[^.]*$|\bif\b[^,.;]*$|\bor\s+$|\b(?:that|who|which)\s+$|(?:n't|\bnot|\bnor|\bneither)\b[^.]*\bcause\s+(?:\w+\s+){1,3}to\s+$|n't\s+be\s+(?:\w+,?\s+(?:or\s+)?){1,5}$|\bwould\s+$/i;
+  /(?:n't|\bnot|\bimmune|\bagainst|\bending)\W*(?:\w+\W+){0,2}$|\b(?:until|unless|while)\b[^.]*$|\bif\b[^,.;]*$|\bor\s+$|\b(?:that|who|which)\s+$|(?:n't|\bnot|\bnor|\bneither)\b[^.]*\bcause\s+(?:\w+\s+){1,3}to\s+$|n't\s+be\s+(?:\w+,?\s+(?:or\s+)?){1,5}$|\bwould\s+$|\b(?:(?:dis)?advantage\s+on|reaction)\b[^.]*\bto\s+avoid\s+being\s+$|\beffects?\s+(?:on\s+(?:\w+\s+){1,3})?(?:that(?:\s+is|\s+are|'s)\s+)?causing\s+(?:\w+\s+){1,3}to\s+$/i;
+
+/** A condition something cures ("ceases to have the Poisoned condition"),
+ * not one the text itself put there ("ceases to be charmed in this way"). */
+const cured = (before: string, after: string): boolean =>
+  /\bceases?\s+to\s+$/i.test(before) && !/^[^.;]*\bin this way\b/i.test(after);
 
 /** The conditions a text puts on someone, with the sentence; not those a
  * creature (`self`) gets itself ("she has the Blinded condition"). */
@@ -470,6 +569,7 @@ function appliedConditions(text: string, self = ''): Map<string, string> {
     for (const m of s.matchAll(APPLIES)) {
       const before = s.slice(Math.max(0, (m.index ?? 0) - 80), m.index);
       if (NOT_APPLIED.test(before)) continue;
+      if (cured(before, s.slice((m.index ?? 0) + m[0].length))) continue;
       if (self && selfSubject(s.slice(0, (m.index ?? 0) + m[0].length), self))
         continue;
       const c = (m[1] ?? m[2]).toLowerCase();
@@ -539,7 +639,9 @@ function rolledFormulas(d: Raw): string[] {
   for (const e of effectsOf(d))
     for (const c of (((e.system as Raw | undefined)?.changes ?? e.changes) as
       Raw[] | undefined) ?? [])
-      out.push(String(c.value ?? ''), String(c.key ?? ''));
+      // The text an enchantment gives the item rolls nothing.
+      if (c.key !== 'system.description.value')
+        out.push(String(c.value ?? ''), String(c.key ?? ''));
   return out;
 }
 
@@ -549,7 +651,14 @@ function unreadDamage(d: Raw, text: string): string | undefined {
   if (/\bincluded in (?:the|its|that) attacks?\b/i.test(text)) return;
   const acts = activitiesOf(d);
   if (acts.some((a) => a.type === 'summon' || a.type === 'transform')) return;
+  // Damage to click in an activity's chat line ("[[/damage 1d12 type=psychic]]
+  // to self") is rolled; a line that only names it is not.
   const rolled = rolledFormulas(d);
+  for (const a of acts)
+    for (const m of String(
+      (a.description as Raw | undefined)?.chatFlavor ?? '',
+    ).matchAll(/\[\[\/damage ([^\]]+)\]\]/g))
+      rolled.push(m[1]);
   const has = (s: string) =>
     rolled.some((f) =>
       new RegExp(String.raw`(?:^|[^\d])${s}(?![\d])`, 'i').test(f),
@@ -638,6 +747,8 @@ const PROFICIENCY =
   /\b(?:gain|gains|have|has) proficiency (?:in|with)\b|\byou(?:'re| are) proficient (?:in|with)\b|\btraining with\b/i;
 const DEFENSE =
   /\byou\b[^.]*\b(?:resistance|immunity|vulnerability|resistant|immune|vulnerable) to\b/i;
+const NAMES_DEFENSE =
+  /\b(?:resistance|immunity|vulnerability|resistant|immune|vulnerable) to\b/i;
 const LANGUAGE =
   /\byou can (?:speak|read)\b[^.]*\blanguages?\b|\byou can speak, read, and write\b|\blearn (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:additional |extra |other )?languages?\b/i;
 /** What each kind of defense needs: "resistance to" a `dr`, "immune to …
@@ -645,7 +756,11 @@ const LANGUAGE =
  * a `dv`. */
 const DEFENSE_KINDS: [key: string, rx: RegExp][] = [
   ['dr', /\b(?:resistance|resistant) to\b/i],
-  ['di', /\b(?:immunity|immune) to\b[^.]*?\bdamage\b/i],
+  // Not "immunity to the charmed condition and resistance to psychic damage".
+  [
+    'di',
+    /\b(?:immunity|immune) to\b(?:(?!\b(?:resistan[ct]|vulnerab))[^.])*?\bdamage\b/i,
+  ],
   [
     'ci',
     new RegExp(
@@ -655,8 +770,19 @@ const DEFENSE_KINDS: [key: string, rx: RegExp][] = [
   ],
   ['dv', /\b(?:vulnerability|vulnerable) to\b/i],
 ];
+/** A thing that can be attacked ("leaves it vulnerable to attack") has no
+ * vulnerability. */
+const ATTACKABLE = /\bvulnerable\s+to\s+attacks?\b/gi;
 const SENSE =
   /\byou (?:have|gain)\b[^.]*\b(?:blindsight|darkvision|tremorsense|truesight)\b/i;
+/** A sense that isn't one the text gives its bearer: a spell sensor's ("you have
+ * Truesight … centered on the spell's sensor"), or one the bearer already
+ * has ("any special senses you have, except for tremorsense"). */
+const OTHERS_SENSE =
+  /\byou have\b[^.]*\bcentered on the spell's sensor\b|\bsenses you have\b[^.]*/gi;
+/** Whether the text gives its bearer a sense. */
+const givesSense = (text: string): boolean =>
+  SENSE.test(text.replace(OTHERS_SENSE, ''));
 const CRITICAL =
   /\b(?:score|scores|scoring) a critical hit on a (?:roll of )?(?:1[5-9])\b|\bcritical hit range\b/i;
 const ROLL_BONUS =
@@ -750,7 +876,8 @@ function itemGaps(
   if (!text) return out;
   const pre = opts.prefix ?? '';
   const acts = activitiesOf(d);
-  const effects = effectsOf(d);
+  // A light or a bonus to attacks does none of what the text asks for.
+  const effects = effectsOf(d).filter((e) => !isAsideEffect(e));
   const add = (kind: GapKind, what: string, rx?: RegExp, quote?: string) =>
     out.push({
       kind,
@@ -772,7 +899,8 @@ function itemGaps(
     .replace(OWN_SAVES, '')
     .replace(YOUR_SAVES, '')
     .replace(REACTED_SAVES, '')
-    .replace(CHECK_DC, '');
+    .replace(CHECK_DC, '')
+    .replace(HELD_SPELL_SAVE, '');
   if (opts.self || !CASTS.test(text))
     forced = forced.replace(SPELL_SAVE_DC, '');
   const found = MECHANICS.filter(([w, rx]) =>
@@ -785,9 +913,20 @@ function itemGaps(
             ? text.replace(NOT_LIMITED, '')
             : w === 'a roll'
               ? rolledText
-              : text,
+              : w === 'an attack'
+                ? text.replace(WEAPONS_ATTACK, '')
+                : text,
     ),
   );
+  // An item whose text has nothing but a check to make still wants that check.
+  if (
+    !found.length &&
+    !pre &&
+    type !== 'feat' &&
+    type !== 'spell' &&
+    MAKES_CHECK.test(text)
+  )
+    found.push(['a check', MAKES_CHECK]);
   const mechanics = found.map(([w]) => w);
   const words = (list: string[]) =>
     list.length > 1
@@ -810,7 +949,19 @@ function itemGaps(
   }
 
   const real = acts.some(isReal);
-  const bare = !real && !effects.length && !grantsItems(d) && mechanics.length;
+  // Using it is all an action or a limited use asks for, and a utility
+  // with an activation does that (the uses are their own gap).
+  const used =
+    mechanics.every((m) => m === 'an action' || m === 'a limited use') &&
+    !MORE_THAN_USE.test(text) &&
+    acts.some((a) => !!(a.activation as Raw | undefined)?.type);
+  const bare =
+    !real &&
+    // A limited bonus waiting to be turned on doesn't use the item.
+    effects.every((e) => isLimitedEffect(e, d.name)) &&
+    !grantsItems(d) &&
+    mechanics.length > 0 &&
+    !used;
   if (bare)
     add(
       'prose-activity',
@@ -835,6 +986,8 @@ function itemGaps(
     const uses = (system.uses ?? {}) as Raw;
     const hasUses =
       !!String(uses.max ?? '').trim() ||
+      // An enchantment gives the item it enchants its uses.
+      changeKeys(d).includes('system.uses.max') ||
       acts.some(
         (a) =>
           !!String(((a.uses as Raw | undefined)?.max as string) ?? '').trim() ||
@@ -843,11 +996,13 @@ function itemGaps(
               unknown[] | undefined) ?? []
           ).length > 0,
       );
-    if (!hasUses && LIMITED.test(text.replace(NOT_LIMITED, '')))
+    const limited = text.replace(NOT_LIMITED, '');
+    if (!hasUses && LIMITED.test(limited))
       add(
         'uses',
         'activities with no uses, while its text limits them',
-        LIMITED,
+        undefined,
+        quoteFor(limited, LIMITED),
       );
   }
   const have = statusesOf(d);
@@ -903,6 +1058,8 @@ function missingDefense(
 ): RegExp | undefined {
   const own = sentencesOf(text)
     .filter((s) => DEFENSE.test(s))
+    .map((s) => s.replace(ATTACKABLE, ''))
+    .filter((s) => NAMES_DEFENSE.test(s))
     .join(' ');
   if (!own) return undefined;
   for (const [key, rx] of DEFENSE_KINDS) {
@@ -938,7 +1095,7 @@ function proseEffects(d: Raw, text: string, pre: string): ExportGap[] {
   const defense = missingDefense(text, [], changes);
   if (defense)
     add('its text grants a resistance or immunity no effect holds', defense);
-  if (SENSE.test(text) && !changes.some((k) => /\.senses\./.test(k)))
+  if (givesSense(text) && !changes.some((k) => /\.senses\./.test(k)))
     add('its text grants a sense no effect holds', SENSE);
   return out;
 }
@@ -977,7 +1134,7 @@ function proseAdvancement(
   if (LANGUAGE.test(text) && !has(/^languages:/))
     add('its text grants a language no advancement holds', LANGUAGE);
   if (
-    SENSE.test(text) &&
+    givesSense(text) &&
     !changes.some((k) => /\.senses\./.test(k)) &&
     !hasSenses(d) &&
     !hasSenses(species)
@@ -1069,19 +1226,41 @@ function summonsByLevel(d: Raw): boolean {
 }
 
 /**
+ * Whether a weapon with no damage roll of its own needs none: an activity of
+ * its rolls damage (its side data's), or it has the Special property and its
+ * record gives no damage, so its text says what a hit does instead (a net).
+ * What that text does say about damage is still looked for.
+ */
+function needsNoDamageRoll(d: Raw, record?: Raw): boolean {
+  const properties = (d.system as Raw | undefined)?.properties;
+  return (
+    (Array.isArray(properties) &&
+      properties.includes('spc') &&
+      record?.dmg1 == null) ||
+    activitiesOf(d).some(
+      (a) => ((a.damage as Raw | undefined)?.parts as unknown[])?.length > 0,
+    )
+  );
+}
+
+/**
  * A document's gaps: its notes, each as a gap of its kind, then what its
  * text says that it doesn't do (for an actor, each of its items).
  * `species`: a species trait's species, whose advancement counts as the
  * trait's.
  */
 export function documentGaps(
-  doc: { data: Raw; notes: string[] },
+  doc: { data: Raw; notes: string[]; origin?: { record: Raw } },
   opts: { species?: Raw } = {},
 ): ExportGap[] {
   const d = doc.data;
+  const record = doc.origin?.record;
   const out: ExportGap[] = doc.notes
     .map((n) => ({ kind: noteKind(n), text: n }))
-    .filter((g) => !(g.kind === 'scaling' && summonsByLevel(d)));
+    .filter((g) => !(g.kind === 'scaling' && summonsByLevel(d)))
+    .filter(
+      (g) => !(g.text === 'no damage roll' && needsNoDamageRoll(d, record)),
+    );
   // Damage the exporter already noted it didn't read needs no second gap.
   const noted = out
     .filter((g) => g.kind === 'damage-unread')

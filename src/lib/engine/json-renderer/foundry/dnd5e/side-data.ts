@@ -127,6 +127,11 @@
  *     feature of that name. A target no exported feature answers is
  *     noted (the character needs a feature with that identifier).
  *
+ *   - A generic magic variant's side data describes the item it enchants:
+ *     `variant-side-data.ts` puts its activities and effects on the
+ *     enchantment as riders and its fields as changes, and our enchant
+ *     activity and enchantment stay.
+ *
  * REUSE NOTES
  *   - Mutates the documents it's given; otherwise pure.
  */
@@ -147,6 +152,7 @@ import {
   activity,
   attackActivity,
   damageActivity,
+  guardMagic,
   healActivity,
   saveActivity,
   utilityActivity,
@@ -155,11 +161,13 @@ import {
 } from './activities.ts';
 import { itemGrant } from './advancement.ts';
 import { itemToFoundry, retypeLoot } from './item.ts';
+import { limitedNoteGone } from './item-effects.ts';
 import { readItem } from '../read/item.ts';
 import { recordContext } from './rules.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import { findInCompendium } from './links.ts';
 import { linkSpell } from './feature-spells.ts';
+import { applyVariantSideData } from './variant-side-data.ts';
 import type {
   ExportedDocument,
   ExportedPack,
@@ -294,6 +302,16 @@ const LEGACY_SYSTEM = [
   'scaling',
   'summons',
 ];
+
+/** The dnd5e types whose `system.type` is an item type. */
+const ITEM_TYPED = new Set([
+  'weapon',
+  'equipment',
+  'consumable',
+  'tool',
+  'loot',
+  'feat',
+]);
 
 /** Every old (dnd5e 3) item-level field dnd5e 4 moved into activities. */
 const OLD_SYSTEM = [
@@ -1309,6 +1327,8 @@ export interface SideDataOptions {
   ctx: FoundryExportContext;
   /** The record's kind (`classFeature`, `action`…). */
   prop: string;
+  /** The record itself. */
+  record?: Raw;
   /** A tag in a summon or cast ("@creature[Shade|SampleBook]") as a UUID. */
   resolve?: (tag: string, notes: string[]) => string | undefined;
   /** The creatures the record names or that name it, as tags, for a
@@ -1675,6 +1695,102 @@ const effectRefs = (a: Raw): string[] =>
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
 
+/** What the record's own fields state of its bearer, as an effect of ours
+ * holds it: a defense, by its trait ("dr"), or the light it sheds. */
+const STATED_KEY =
+  /^(?:system\.traits\.(dr|di|dv|ci)\.value|token\.light\.(bright|dim|angle))$/;
+const changesOf = (e: Raw): Raw[] =>
+  (((e.system as Raw | undefined)?.changes ?? e.changes ?? []) as Raw[]).filter(
+    isObject,
+  );
+
+/**
+ * Our effects cut down to the defenses and light the record's own fields
+ * state (`resist`, `immune`, `light`…) and the side data's effects say
+ * nothing of: a file that adds an armor's power as an effect often forgets
+ * the resistance it always gives. One trait their effects touch at all, or
+ * the light, is theirs to say.
+ */
+function leftOut(ours: Raw[], theirs: Raw[]): Raw[] {
+  const said = new Set(
+    theirs.flatMap((e) =>
+      changesOf(e).flatMap((c) =>
+        String(c.key).startsWith('token.light.')
+          ? ['token.light.bright', 'token.light.dim']
+          : [c.key],
+      ),
+    ),
+  );
+  return ours
+    .filter((e) => e.transfer === true)
+    .map((e) => ({
+      ...e,
+      system: {
+        ...(e.system as object),
+        changes: changesOf(e).filter(
+          (c) => STATED_KEY.test(String(c.key)) && !said.has(c.key),
+        ),
+      },
+    }))
+    .filter((e) => e.system.changes.length);
+}
+
+const STATED_WORDS: Record<string, string> = {
+  dr: 'resistance to',
+  di: 'immunity to',
+  dv: 'vulnerability to',
+  ci: 'immunity to',
+  bright: 'bright light to',
+  dim: 'dim light to',
+  angle: 'light in a cone of',
+};
+/** What `leftOut` keeps, in words: "resistance to fire", "dim light to 30". */
+const statedIn = (effects: Raw[]): string[] =>
+  effects.flatMap(changesOf).map((c) => {
+    const m = STATED_KEY.exec(String(c.key));
+    return `${STATED_WORDS[m?.[1] ?? m?.[2] ?? '']} ${String(c.value)}`;
+  });
+
+/**
+ * An effect that isn't always on and that no activity applies does nothing.
+ * When there is one such, an activity that names an effect the document
+ * doesn't have means it (the file gave the effect no `foundryId`); else the
+ * only activity there is applies it. In place.
+ */
+function linkLooseEffect(d: Raw): void {
+  const effects = (Array.isArray(d.effects) ? d.effects : []) as Raw[];
+  const acts = Object.values(
+    ((d.system as Raw | undefined)?.activities ?? {}) as Record<string, Raw>,
+  );
+  const have = new Set(effects.map((e) => String(e._id)));
+  const used = new Set(acts.flatMap(effectRefs));
+  const loose = effects.filter(
+    (e) =>
+      e.transfer !== true &&
+      e.type !== 'enchantment' &&
+      !used.has(String(e._id)),
+  );
+  if (loose.length !== 1) return;
+  const id = loose[0]._id;
+  const missing = new Set([...used].filter((r) => !have.has(r)));
+  if (missing.size === 1) {
+    for (const a of acts)
+      if (Array.isArray(a.effects))
+        a.effects = (a.effects as Raw[]).map((r) =>
+          missing.has(String(r._id)) ? { ...r, _id: id } : r,
+        );
+  } else if (
+    !missing.size &&
+    acts.length === 1 &&
+    acts[0].type !== 'enchant' &&
+    !ACTIVITY_REMOVED[acts[0].type as ActivityType]?.includes('effects')
+  )
+    acts[0].effects = [
+      ...((acts[0].effects ?? []) as Raw[]),
+      { _id: id, ...(acts[0].type === 'save' && { onSave: false }) },
+    ];
+}
+
 /** Side data merged into one document's data (an item or an actor). */
 export function applySideData(
   d: Raw & { _id: string },
@@ -1691,6 +1807,11 @@ export function applySideData(
   if (side.isIgnored === true) {
     out.ignored = true;
     return out;
+  }
+  // A generic variant's describes the item it enchants.
+  if (opts.prop === 'magicvariant') {
+    const variant = applyVariantSideData(d, side, opts, applySideData);
+    if (variant) return variant;
   }
   const notes = out.notes;
   const merge = isObject(side._merge) ? side._merge : {};
@@ -1791,10 +1912,24 @@ export function applySideData(
           ? 'damage.parts (beside a damage.base, which dnd5e reads instead)'
           : 'damage.parts',
       );
-    if (d.type === 'weapon' && typeof patch.versatile === 'string')
+    if (d.type === 'weapon' && typeof patch.versatile === 'string') {
+      delete patch.versatile;
       notes.push(
         'side data: versatile is no dnd5e field (dnd5e 3 had damage.versatile); not read',
       );
+    }
+    // An item's type is these three in dnd5e; Foundry drops anything else. (A
+    // species' or a creature's type has other fields.)
+    if (ITEM_TYPED.has(String(d.type)) && isObject(patch.type)) {
+      const extra = Object.keys(patch.type).filter(
+        (k) => !['value', 'subtype', 'baseItem'].includes(k),
+      );
+      for (const k of extra) delete patch.type[k];
+      if (extra.length)
+        notes.push(
+          `side data: type.${extra.join(', type.')} not in dnd5e's item type (value, subtype, baseItem); left out, as Foundry drops it`,
+        );
+    }
     if (d.type !== 'spell')
       for (const k of ['activation', 'target', 'duration', 'range'])
         if (k in patch && !(k === 'range' && d.type === 'weapon'))
@@ -2025,7 +2160,12 @@ export function applySideData(
     out.effects.dropped = ourEffects.length - kept.length;
     out.effects.added = theirs.length;
     out.effects.converted = old.converted;
-    d.effects = [...kept, ...theirs];
+    const stated = merge.effects ? [] : leftOut(ourEffects, theirs);
+    d.effects = [...kept, ...stated, ...theirs];
+    if (stated.length)
+      notes.push(
+        `side data: its effects leave out ${statedIn(stated).join(', ')}, which the record states; ours is kept beside them`,
+      );
     out.applied.push(
       `${plural(theirs.length, 'effect')}${old.converted ? ` (${old.converted} from the old shape)` : ''}${merge.effects ? ' added' : ourEffects.length ? ` in place of ours (${ourEffects.length})` : ''}`,
     );
@@ -2048,6 +2188,7 @@ export function applySideData(
   }
   // Every activity's effects must be on the document.
   if (sideActivities || Array.isArray(side.effects)) {
+    if (ITEM_PROPS.has(opts.prop)) linkLooseEffect(d);
     const have = new Set(
       ((Array.isArray(d.effects) ? d.effects : []) as Raw[]).map((e) =>
         String(e._id),
@@ -2471,6 +2612,7 @@ export function applySideDataToExport(
           res = applySideData(data, found.data, {
             ctx,
             prop: origin.prop,
+            record: origin.record,
             resolve,
             summons: summonsOf(origin.prop, origin.record),
             madeSummon: (a) => made.set(a, doc),
@@ -2503,6 +2645,7 @@ export function applySideDataToExport(
             (isObject(base?.custom) && base.custom.enabled === true))
         )
           doc.notes = doc.notes.filter((n) => n !== 'no damage roll');
+        doc.notes = doc.notes.filter((n) => !limitedNoteGone(n, data.effects));
         doc.notes.push(...sideNote(found, res), ...res.notes);
         // Loot that now does something is written as another type.
         if (data.type === 'loot' && ITEM_PROPS.has(origin.prop)) {
@@ -2512,6 +2655,8 @@ export function applySideDataToExport(
           );
           if (note) doc.notes.push(note);
         }
+        if (ITEM_PROPS.has(origin.prop))
+          guardMagic(data as unknown as Parameters<typeof guardMagic>[0]);
       }
       // A creature's traits and actions, found on its actor by name.
       if (origin.prop === 'monster') creatureItems(doc, ctx, index, resolve);

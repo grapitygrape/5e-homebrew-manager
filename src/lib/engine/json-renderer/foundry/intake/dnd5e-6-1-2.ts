@@ -250,6 +250,44 @@ export const DND5E_6_1_2: IntakeReference = {
    "game",
    "music"
   ],
+  "tools": [
+   "alchemist",
+   "bagpipes",
+   "brewer",
+   "calligrapher",
+   "card",
+   "carpenter",
+   "cartographer",
+   "chess",
+   "cobbler",
+   "cook",
+   "dice",
+   "disg",
+   "drum",
+   "dulcimer",
+   "flute",
+   "forg",
+   "glassblower",
+   "herb",
+   "horn",
+   "jeweler",
+   "leatherworker",
+   "lute",
+   "lyre",
+   "mason",
+   "navg",
+   "painter",
+   "panflute",
+   "pois",
+   "potter",
+   "shawm",
+   "smith",
+   "thief",
+   "tinker",
+   "viol",
+   "weaver",
+   "woodcarver"
+  ],
   "movement": [
    "walk",
    "burrow",
@@ -371,8 +409,10 @@ export const DND5E_6_1_2: IntakeReference = {
   "system.attributes.movement.ignoredDifficultTerrain",
   "system.traits.weaponProf.value",
   "system.skills.<skl>.roll.mode",
+  "token.light.dim",
   "system.abilities.<abl>.bonuses.save",
   "system.attributes.movement.bonus",
+  "token.light.bright",
   "system.attributes.movement.multiplier",
   "system.skills.<skl>.roll.bonus",
   "system.traits.weaponProf.mastery.bonus",
@@ -390,7 +430,23 @@ export const DND5E_6_1_2: IntakeReference = {
   "system.attributes.concentration.roll.mode",
   "system.attributes.hp.bonuses.overall",
   "system.attributes.senses.special",
-  "system.attributes.ac.min"
+  "system.attributes.ac.min",
+  "system.rolls.attack.mode",
+  "system.rolls.attack.<atk>.mode",
+  "system.rolls.ability.check.mode",
+  "system.rolls.ability.skill.mode",
+  "system.rolls.ability.save.mode",
+  "system.abilities.<abl>.proficient",
+  "system.skills.<skl>.value",
+  "system.tools.<tool>.value",
+  "system.tools.<tool>.roll.mode",
+  "system.tools.<tool>.roll.bonus",
+  "system.traits.dm.amount.<damage>",
+  "system.attributes.attunement.max",
+  "system.attributes.concentration.roll.bonus",
+  "system.attributes.death.roll.bonus",
+  "system.attributes.movement.speeds.jump",
+  "system.rolls.ability.skill.bonus"
  ],
  "examples": {
   "spell": [
@@ -412,7 +468,8 @@ export const DND5E_6_1_2: IntakeReference = {
       "units": "hour"
      },
      "range": {
-      "value": "90"
+      "value": "90",
+      "units": "ft"
      },
      "target": {
       "affects": {

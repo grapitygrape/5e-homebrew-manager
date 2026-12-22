@@ -654,6 +654,15 @@ export function compareItem(
     properties: (_, s) => sortedList(s.properties),
     magicalBonus: (_, s) => norm(s.magicalBonus ?? o(s.armor).magicalBonus),
     'uses.max': (_, s) => norm(o(s.uses).max),
+    'uses.recovery': (_, s) =>
+      sortedList(
+        (Array.isArray(o(s.uses).recovery)
+          ? (o(s.uses).recovery as Raw[])
+          : []
+        ).map((x) =>
+          `${norm(x.period)} ${norm(x.formula).replace(/\s+/g, '')}`.trim(),
+        ),
+      ),
   };
   const weapon: typeof fields = {
     'damage.base': (_, s) => dmg(o(s.damage).base),
@@ -808,7 +817,13 @@ const effectsKey = (d: Raw): string =>
         const key = norm(shimKey(String(c.key ?? ''))?.key ?? c.key)
           .replace('.senses.ranges.', '.senses.')
           .replace('.movement.speeds.', '.movement.');
-        return `${key}=${norm(c.value).replace(/^\+/, '')}`;
+        // What an enchantment puts in the item's description is the document's
+        // own text (the reference embeds itself there): only whether it adds
+        // to the item's or takes its place is a difference.
+        const value = norm(c.value);
+        if (e.type === 'enchantment' && key === 'system.description.value')
+          return `${key}=${value.includes('{}') ? '{}' : ''}text`;
+        return `${key}=${value.replace(/^\+/, '')}`;
       });
     })
     .sort()
