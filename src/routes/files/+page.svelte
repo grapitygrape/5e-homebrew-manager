@@ -18,6 +18,12 @@
   brew into the live folders. Remove moves a file into each folder's unused/
   and drops it from index.json.
 
+  Badges say which files are Local only, Edited or Outdated against the homebrew
+  repo's checkout, and Show filters by them. The answer comes from the same
+  check Prepare uses to decide what it may replace, and arrives after the list.
+  Search, sort and Show live in the URL, so Back from the Builder returns to
+  the same list.
+
   The folder and index.json should always match, and only this page changes
   either. Files dropped in by hand, or list entries with no file, show in a
   notice at the top to keep or move, restore or drop (services/homebrew-index).
@@ -48,18 +54,29 @@
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import CheckIssueList from '#lib/components/checks/CheckIssueList.svelte';
   import { setIndexMismatch } from '#lib/state/index-mismatch.svelte.ts';
-  import { onMount } from 'svelte';
-  import { listBuilds } from '#lib/api/index.ts';
+  import TogglePill from '#lib/ui/TogglePill.svelte';
+  import { onDestroy, onMount } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { page as route } from '$app/state';
+  import { listBuilds, type BrewState } from '#lib/api/index.ts';
   import type { BuildListing } from '#lib/engine/build/index.ts';
 
   let { data }: PageProps = $props();
 
-  type SortKey = 'name' | 'mtime' | 'size';
+  const SORTS = ['name', 'mtime', 'size'] as const;
+  type SortKey = (typeof SORTS)[number];
+
+  const SHOW: { state: BrewState; label: string }[] = [
+    { state: 'local', label: 'Local only' },
+    { state: 'edited', label: 'Edited' },
+    { state: 'outdated', label: 'Outdated' },
+  ];
 
   const page = new FilesPage();
   /** The files Build New Source made, so their rows can link back to the build. */
   let builds = $state<Map<string, BuildListing>>(new Map());
   onMount(() => {
+    void page.loadRepoStatus();
     // Build New Source is unreleased: where it doesn't show, no row links to it.
     if (!unreleased.on) return;
     listBuilds()
@@ -67,12 +84,53 @@
       .catch(() => undefined);
   });
   const bridge = $derived(page.bridge);
-  let query = $state('');
-  let sort = $state<SortKey>('name');
+  const params = route.url.searchParams;
+  let query = $state(params.get('q') ?? '');
+  let sort = $state<SortKey>(
+    SORTS.find((key) => key === params.get('sort')) ?? 'name',
+  );
+  let wanted = $state(params.get('show'));
+
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  // A save after leaving would bring this page back.
+  onDestroy(() => clearTimeout(saveTimer));
+
+  /** Keep the search, sort and Show choice in the URL. A goto, because Back
+   * ignores what replaceState put there. */
+  function saveView() {
+    clearTimeout(saveTimer);
+    const next = new URLSearchParams();
+    if (query.trim()) next.set('q', query.trim());
+    if (sort !== 'name') next.set('sort', sort);
+    if (show) next.set('show', show);
+    const search = next.toString();
+    void goto(search ? `/files?${search}` : '/files', {
+      replace: true,
+      reset: false,
+    });
+  }
+
+  const stateOf = (file: string) => page.repoStatus?.[file]?.state;
+  /** The Show choices that have files. */
+  const showing = $derived(
+    SHOW.map((s) => ({
+      ...s,
+      count: data.homebrew.files.filter((f) => stateOf(f.file) === s.state)
+        .length,
+    })).filter((s) => s.count),
+  );
+  // A choice whose last file is gone falls back to All.
+  const show = $derived(showing.find((s) => s.state === wanted)?.state);
+
+  function choose(state: BrewState | null) {
+    wanted = state;
+    saveView();
+  }
 
   const visible = $derived.by(() => {
     const q = query.trim().toLowerCase();
     let files = data.homebrew.files;
+    if (show) files = files.filter((f) => stateOf(f.file) === show);
     if (q) {
       files = files.filter(
         (f) =>
@@ -97,7 +155,7 @@
 <View width="wide" class="files-page">
   <FilesHeader
     title="Manage Homebrew Files"
-    description="Add, edit, and manage your loaded homebrew files from here. Right click or open the menu to check for errors."
+    description="Add, edit, and manage your loaded homebrew files from here. Click a file to open it. Right click or open the menu to check for errors."
     current="manage"
     canDeploy={data.canDeploy}
   />
@@ -165,13 +223,29 @@
     <div class="toolbar">
       <SearchInput
         class="search"
-        bind:value={query}
+        bind:value={
+          () => query,
+          (value) => {
+            query = value;
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(saveView, 300);
+          }
+        }
         placeholder="Search name, filename, or author"
         aria-label="Search name, filename, or author"
       />
       <label class="sort">
         Sort
-        <SelectInput bind:value={sort} aria-label="Sort files">
+        <SelectInput
+          bind:value={
+            () => sort,
+            (value) => {
+              sort = value;
+              saveView();
+            }
+          }
+          aria-label="Sort files"
+        >
           <option value="name">Name</option>
           <option value="mtime">Last updated</option>
           <option value="size">Size</option>
@@ -185,6 +259,25 @@
         {page.loadingCollisions ? 'Checking…' : 'Check collisions'}
       </Button>
     </div>
+
+    {#if showing.length}
+      <div class="show-filter" role="group" aria-label="Show">
+        <span>Show</span>
+        <TogglePill
+          pressed={!show}
+          data-action="show-all"
+          onclick={() => choose(null)}
+          >All {data.homebrew.files.length}</TogglePill
+        >
+        {#each showing as s (s.state)}
+          <TogglePill
+            pressed={show === s.state}
+            data-action="show-{s.state}"
+            onclick={() => choose(s.state)}>{s.label} {s.count}</TogglePill
+          >
+        {/each}
+      </div>
+    {/if}
 
     {#if page.libraryNote}
       <StatusText
@@ -352,9 +445,18 @@
     flex-shrink: 0;
   }
 
+  .show-filter {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-block-end: var(--hm-space-3-5);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+
   /* Flat rows like the source browser: name, then the byline under it. */
   .flist {
-    --file-chev-size: 0.75rem;
     --file-pad-inline: var(--hm-space-1-5);
 
     border-block-start: 1px solid var(--border);
@@ -376,7 +478,7 @@
     flex-wrap: wrap;
     gap: 0.375rem;
   }
-  .toolbar + :global(.library-note) {
+  :is(.toolbar, .show-filter) + :global(.library-note) {
     margin-bottom: 0.875rem;
     font-size: var(--text-sm);
   }

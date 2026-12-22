@@ -1,5 +1,7 @@
 # Unreleased
 
+- Prepare no longer overwrites homebrew files you've edited. It only replaces a file that matches a version in the homebrew repo's history.
+- Manage Homebrew Files: click a file to open it, see what it holds in plain words, and filter by Local only, Edited or Outdated against the homebrew repo.
 - Export to Foundry: each book's compendia sit in a folder named for it, with short names ("Spells") in a fixed order, a colour per book and shaded spell levels; a parent folder and the colours are in Settings. A deck's cards always go with it, and site card art shows. Bridge 1.16.0.
 
 # v0.13.0

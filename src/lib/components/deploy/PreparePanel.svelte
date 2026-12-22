@@ -60,7 +60,7 @@
     </li>
     <li>
       {@render stepStatus(page.prepareProgress, 'homebrew')}
-      Refresh your homebrew files from 5e-homebrew.
+      Refresh your homebrew files from 5e-homebrew, keeping any you've edited.
     </li>
     <li>
       {@render stepStatus(page.prepareProgress, 'reset')}

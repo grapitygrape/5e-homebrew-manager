@@ -244,7 +244,7 @@ export class ParserController {
   isNew = $state(false);
   /** The homebrew-repo folder the open working-folder file came from. */
   repoFolder = $state<string | null>(null);
-  /** Show the warning that edits to a repo copy don't last. */
+  /** Show the notice that an edited repo copy stops getting the repo's updates. */
   repoWarning = $state(false);
   readonly #onCreated: (file: string) => void;
   #repoWarned = false;

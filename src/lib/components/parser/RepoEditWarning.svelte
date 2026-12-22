@@ -1,7 +1,7 @@
 <!--
   RepoEditWarning — shown once, on the first edit to a working-folder brew
-  that came from the homebrew repo: the next deploy brings the repo's copy
-  back, so lasting changes belong upstream. A native modal dialog, so Escape
+  that came from the homebrew repo: Prepare keeps an edited file, so it stops
+  getting the repo's updates until the changes are upstream. A native modal dialog, so Escape
   closes it and focus stays inside while it's open.
 -->
 <script lang="ts">
@@ -26,8 +26,9 @@
     This file is from the homebrew repo
   </h2>
   <p>
-    Your changes will be overwritten on the next deploy. Add your changes to
-    the 5e Homebrew repo in a new pull request to update them at the source.
+    Deploying keeps your edited copy, but it will no longer get updates from
+    the repo. To share your changes and keep getting updates, add them to the
+    5e Homebrew repo in a new pull request.
   </p>
   <p class="repo-edit-warning-where">Repo folder: <code>{folder}</code></p>
   <form method="dialog" class="repo-edit-warning-actions">

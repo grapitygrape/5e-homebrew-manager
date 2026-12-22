@@ -219,6 +219,7 @@ pub async fn dispatch(cmd: &str, args: Value, runtime: RpcRuntime) -> Result<Val
     }
 
     "get_repos_overview" => res_val(crate::repos::get_repos_overview().await),
+    "homebrew_repo_status" => res_val(crate::brew_refresh::homebrew_repo_status().await),
     "fetch_all_repos" => res_val(crate::repos::fetch_all_repos().await),
     "set_repo_lock" => {
       let args: SetRepoLockArgs = parse_args(args)?;

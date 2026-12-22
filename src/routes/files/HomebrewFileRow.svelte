@@ -1,17 +1,20 @@
 <!--
-  HomebrewFileRow - one homebrew file in the Files list: a one-line toggle
-  (name, then a byline of source, file name, authors, date, size and any
-  newer upstream copy), expanding to its entity counts and each action's
-  result. The actions (Parser, scan, lint, fix prompt, Foundry check, export and
-  prepare, deploy, remove) are in the row's ⋮ menu, which a right-click on the
-  row also opens.
-  A double-click opens the file in the Parser. A file Build New Source made
-  links back to its build, which says where it stands (Foundry, review).
+  HomebrewFileRow - one homebrew file in the Files list: its name, a byline of
+  source, file name, authors, date, size and any newer upstream copy, and a
+  line of what it holds. The name's link covers the row, so a click anywhere
+  opens the file in the Builder. A badge says when it differs from the
+  homebrew repo's copy. Details expands the rest of its contents and each
+  action's result. The actions (Parser, scan, lint, fix prompt, Foundry check,
+  export and prepare, deploy, remove) are in the row's ⋮ menu, which a
+  right-click on the row also opens. A file Build New Source made links back
+  to its build, which says where it stands (Foundry, review).
   The results live in FilesPage so they survive a search.
 -->
 <script lang="ts">
   import { formatFileSize, formatLocalDate, formatNumber } from '#lib/util.ts';
-  import type { HomebrewFiles } from '#lib/api/index.ts';
+  import { untrack } from 'svelte';
+  import type { BrewState, HomebrewFiles } from '#lib/api/index.ts';
+  import { contentsLine, otherContents } from '#lib/engine/brew-contents.ts';
   import type { FilesPage } from '#lib/state/files-page.svelte.ts';
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { unreleased } from '#lib/state/unreleased.svelte.ts';
@@ -19,6 +22,7 @@
   import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import Badge from '#lib/ui/Badge.svelte';
+  import Button from '#lib/ui/Button.svelte';
   import SourceTag from '#lib/components/SourceTag.svelte';
   import Link from '#lib/ui/Link.svelte';
   import { listingState, type BuildListing } from '#lib/engine/build/index.ts';
@@ -49,6 +53,47 @@
 
   const offerUnreleased = $derived(showUnreleased ?? unreleased.on);
 
+  const status = $derived(page.repoStatus?.[f.file]);
+  const renamed = $derived(
+    !!status?.repoFile && status.repoFile.split('/').pop() !== f.file,
+  );
+  const badge = $derived(status ? repoBadge(status.state, renamed) : null);
+
+  function repoBadge(state: BrewState, isRenamed: boolean) {
+    switch (state) {
+      case 'local':
+        return {
+          text: 'Local only',
+          variant: 'default' as const,
+          title: 'The homebrew repo has no such file: it exists only here.',
+        };
+      case 'edited':
+        return {
+          text: 'Edited',
+          variant: 'accent' as const,
+          title:
+            "Differs from the homebrew repo's copy. Prepare keeps it as it is, so it doesn't get the repo's updates.",
+        };
+      case 'outdated':
+        return {
+          text: 'Outdated',
+          variant: 'warning' as const,
+          title: isRenamed
+            ? "An older version of the homebrew repo's file. Prepare can't update it, because the repo's copy has a different filename."
+            : "An older version of the homebrew repo's file, not edited here. The next Prepare updates it.",
+        };
+      default:
+        return null;
+    }
+  }
+
+  const others = $derived(otherContents(f.counts));
+  const contents = $derived(
+    contentsLine(f.counts) ||
+      others.map((c) => `${formatNumber(c.count)} ${c.label}`).join(' · ') ||
+      'No recognized entities',
+  );
+
   type BylinePart = {
     kind: 'source' | 'file' | 'authors' | 'date' | 'size' | 'upstream';
     text: string;
@@ -65,7 +110,8 @@
         { kind: 'size', text: formatFileSize(f.size) },
         {
           kind: 'upstream',
-          text: upstream
+          // An Outdated badge already says so.
+          text: upstream && status?.state !== 'outdated'
             ? `Repo updated ${formatLocalDate(upstream.updated * 1000)}`
             : '',
         },
@@ -83,17 +129,24 @@
   const open = $derived(page.expanded.has(f.file));
   const s = $derived(page.scans[f.file]);
 
+  const changes = $derived(page.repoChanges[f.file]);
+
+  // Compared only once the details are open: it reads both copies in full.
+  $effect(() => {
+    if (open && status?.state === 'edited')
+      untrack(() => void page.loadRepoChanges(f.file));
+  });
+
   // Each action that reads the file needs it to be valid JSON. While one runs,
   // its item says so and waits.
   const busy = (set: { has(file: string): boolean }) => set.has(f.file);
-  const openInParser = () =>
-    goto(`/parser?file=${encodeURIComponent(f.file)}`);
+  const parserHref = $derived(`/parser?file=${encodeURIComponent(f.file)}`);
   const actions = $derived<MenuItem[]>([
     {
       label: 'Open in Parser',
       action: 'open-parser',
       icon: 'fa-brackets-curly',
-      onselect: openInParser,
+      onselect: () => goto(parserHref),
     },
     {
       label: busy(page.scanning) ? 'Scanning…' : 'Scan for errors',
@@ -203,31 +256,36 @@
   {oncontextmenu}
 >
   <div class="file-line">
-    <button
-      type="button"
-      class="file-toggle"
-      aria-expanded={open}
-      onclick={() => page.toggleRow(f.file)}
-      ondblclick={openInParser}
-    >
-      <span class="chev" class:open aria-hidden="true">›</span>
-      <span class="file-text">
-        <span class="fname" title={f.file}>{f.name}</span>
-        <span class="fmeta">
-          {#each byline as part, i (part.kind)}
-            {#if i}<span class="pipe" aria-hidden="true">|</span>{/if}<span
-              class="fmeta-{part.kind}"
-              >{#if part.kind === 'source'}<SourceTag
-                  source={part.text}
-                />{:else if part.kind === 'upstream'}<StatusText
-                  variant="warning"
-                  title={upstreamTitle}>{part.text}</StatusText
-                >{:else}{part.text}{/if}</span
-            >
-          {/each}
-        </span>
+    <div class="file-text">
+      <a class="fname" href={parserHref} data-action="open-file" title={f.file}
+        >{f.name}</a
+      >
+      <span class="fmeta">
+        {#each byline as part, i (part.kind)}
+          {#if i}<span class="pipe" aria-hidden="true">|</span>{/if}<span
+            class="fmeta-{part.kind}"
+            >{#if part.kind === 'source'}<SourceTag
+                source={part.text}
+              />{:else if part.kind === 'upstream'}<StatusText
+                variant="warning"
+                title={upstreamTitle}>{part.text}</StatusText
+              >{:else}{part.text}{/if}</span
+          >
+        {/each}
       </span>
-    </button>
+      {#if f.error}
+        <StatusText class="file-contents" variant="error" title={f.error}
+          >Invalid JSON: {f.error}</StatusText
+        >
+      {:else}
+        <span class="file-contents">{contents}</span>
+      {/if}
+    </div>
+    {#if badge}
+      <Badge class="file-badge" variant={badge.variant} title={badge.title}
+        >{badge.text}</Badge
+      >
+    {/if}
     {#if build}
       <Link
         size="small"
@@ -239,21 +297,46 @@
         >Built here · {listingState(build, () => '').pill}</Link
       >
     {/if}
+    <Button
+      size="small"
+      variant="text"
+      class="file-details-toggle"
+      data-action="toggle-details"
+      aria-expanded={open}
+      aria-label="Details for {f.name}"
+      onclick={() => page.toggleRow(f.file)}>Details</Button
+    >
     <Menu bind:this={menu} items={actions} label="Actions for {f.name}" />
   </div>
   {#if open}
     <div class="file-detail">
-      <div class="fcounts">
-        {#if f.error}
-          <StatusText variant="error">Invalid JSON — {f.error}</StatusText>
-        {:else if Object.keys(f.counts).length}
-          {#each Object.entries(f.counts) as [k, n] (k)}
-            <Badge prefix={formatNumber(n)} suffix={k} />
+      {#if renamed}
+        <div>In the homebrew repo as <code>{status?.repoFile}</code></div>
+      {/if}
+      {#if status?.state === 'edited'}
+        <div>
+          {#if !changes}
+            Comparing with the repo's copy…
+          {:else if 'error' in changes}
+            <StatusText variant="error"
+              >Couldn't compare with the repo's copy: {changes.error}</StatusText
+            >
+          {:else if changes.types.length}
+            Differs from the repo: {changes.types.join(', ')}
+          {:else}
+            Only its formatting differs from the repo's copy.
+          {/if}
+        </div>
+      {/if}
+      {#if others.length}
+        <div class="fcounts">
+          {#each others as c (c.key)}
+            <Badge prefix={formatNumber(c.count)} suffix={c.label} />
           {/each}
-        {:else}
-          <span class="muted">No recognized entities</span>
-        {/if}
-      </div>
+        </div>
+      {:else if !f.error && status?.state !== 'edited' && !renamed}
+        <div class="muted">Nothing beyond the types listed above.</div>
+      {/if}
       {#if page.checkErrors[f.file]}
         <StatusText as="div" class="scan" variant="error"
           >{page.checkErrors[f.file]}</StatusText
@@ -338,52 +421,61 @@
   .file-row.invalid {
     border-inline-start-color: var(--danger-mark);
   }
-  /* The toggle takes the row; the ⋮ menu sits at its end. */
   .file-line {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: var(--space-1);
-    padding-inline-end: var(--space-1);
+    gap: var(--space-2);
+    padding-block: var(--space-1) var(--hm-space-1-5);
+    padding-inline: var(--file-pad-inline) var(--space-1);
+    font-size: var(--text-sm);
   }
   .file-line:hover {
     background: var(--bg-hover);
   }
-  /* The link back to the build sits before the ⋮ menu and never wraps. */
-  .file-line :global(.file-build) {
+  /* The name's link covers the row, so what has its own click or tooltip sits
+     above it. */
+  .fname::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-sm);
+  }
+  .fname:focus-visible {
+    outline: none;
+  }
+  .fname:focus-visible::after {
+    outline: 1px solid var(--gold);
+    outline-offset: -1px;
+  }
+  .file-line
+    :global(
+      :is(.file-badge, .file-build, .file-details-toggle, .menu-trigger)
+    ),
+  .fmeta-upstream {
+    position: relative;
+    z-index: 1;
+  }
+  .file-line :global(:is(.file-badge, .file-build)) {
     flex: none;
     white-space: nowrap;
-  }
-  .file-toggle {
-    display: flex;
-    align-items: baseline;
-    gap: var(--hm-space-1-5);
-    inline-size: 100%;
-    padding-block: 0.1875rem 0.3125rem;
-    padding-inline: var(--file-pad-inline);
-    background: none;
-    border: none;
-    border-radius: var(--radius-sm);
-    color: var(--text-main);
-    font: inherit;
-    font-size: var(--text-sm);
-    text-align: start;
-    cursor: pointer;
-  }
-  .chev {
-    flex: 0 0 var(--file-chev-size);
-    color: var(--gold);
-    transition: transform 0.12s;
-  }
-  .chev.open {
-    transform: rotate(90deg);
   }
   .file-text {
     flex: 1;
     min-inline-size: 0;
     display: flex;
     flex-direction: column;
+    gap: var(--hm-space-0-5);
+  }
+  .file-text :global(.file-contents) {
+    overflow: hidden;
+    font-size: var(--text-xs);
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .fname {
+    color: var(--text-main);
+    text-decoration: none;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -416,17 +508,17 @@
     margin-inline: 0.5rem;
   }
 
-  /* Expanded row: indented to line up with the name, past the chevron. The
-     --file-* sizes come from the list (.flist on the Files page). */
   .file-detail {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
     padding-block: var(--space-1) var(--space-3);
-    padding-inline: calc(
-        var(--file-pad-inline) + var(--file-chev-size) + var(--hm-space-1-5)
-      )
-      var(--file-pad-inline);
+    padding-inline: var(--file-pad-inline);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+  .file-detail code {
+    font-size: inherit;
   }
   .fcounts {
     display: flex;

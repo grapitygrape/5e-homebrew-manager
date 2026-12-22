@@ -2,13 +2,13 @@
  * lib/state/files-page.svelte.ts - the Homebrew Files view's per-file actions
  * and their results: scan, submission lint, copy a fix prompt, check against a
  * connected Foundry world, export into it, deploy, remove, plus the folder-wide collision
- * check and the Foundry bridge badge.
+ * check, the Foundry bridge badge, and how each file stands against the homebrew repo.
  *
  * Results are kept here by file name rather than in each row, so a row that
  * a search hides and shows again still has them. One instance per visit.
  */
 import { invalidateAll } from '$app/navigation';
-import { forget } from '#lib/state/page-cache.svelte.ts';
+import { forget, peek, remember, tracked } from '#lib/state/page-cache.svelte.ts';
 import { foundry, refreshFoundryStatus } from '#lib/state/foundry.svelte.ts';
 import { BusySet } from '#lib/state/busy-set.svelte.ts';
 import {
@@ -19,16 +19,21 @@ import {
 } from '#lib/util.ts';
 import { copyFixPrompt } from '#lib/prompt-client.ts';
 import { describeFixPrompt } from '#lib/engine/audit/index.ts';
+import { changedTypes } from '#lib/engine/brew-contents.ts';
 import type { LintReport, Collision, CollisionReport } from '#lib/engine/audit/index.ts';
 import {
   allowFoundryOrigin,
   checkFoundry as checkFoundryFile,
   deployHomebrew,
   getCollisions,
+  homebrewRepoStatus,
   openInFoundry,
   lintFile,
+  readHomebrewFile,
+  readHomebrewLibraryFile,
   retireHomebrew,
   scanHomebrewFile,
+  type BrewStatus,
   type CheckResponse,
   type DocumentValidation,
 } from '#lib/api/index.ts';
@@ -39,9 +44,21 @@ export type Scan = DocumentValidation['totals'] | { error: string };
 export type LintResult =
   { lint: LintReport; collisions: Collision[] } | { error: string };
 
+/** The types an edited file changed from the repo's copy, or why that isn't known. */
+export type RepoChanges = { types: string[] } | { error: string };
+
+const STATUS_KEY = 'homebrew-repo-status';
+
 export class FilesPage {
   scans = $state<Record<string, Scan>>({});
   readonly scanning = new BusySet();
+
+  /** Each file against the homebrew repo; null until known, or with no repo. */
+  repoStatus = $state<Record<string, BrewStatus> | null>(
+    peek<Record<string, BrewStatus>>(STATUS_KEY) ?? null,
+  );
+  repoChanges = $state<Record<string, RepoChanges>>({});
+  readonly comparing = new BusySet();
 
   // Rows start collapsed to one line; actions and tags show on expand.
   expanded = $state<Set<string>>(new Set());
@@ -110,6 +127,40 @@ export class FilesPage {
       : '';
     return `Open a Foundry world with the Homebrew Manager Bridge module enabled.${where} If it still doesn't connect, open Bridge Status in the module's settings.`;
   });
+
+  /** Reads every file, so the list draws without waiting for it. */
+  loadRepoStatus = async (): Promise<void> => {
+    try {
+      this.repoStatus = remember(
+        STATUS_KEY,
+        await tracked(homebrewRepoStatus()),
+      );
+    } catch {
+      // No backend to ask (a plain dev tab): the list works without badges.
+      this.repoStatus = null;
+    }
+  };
+
+  /** Find what an edited file changed from the repo's copy, once per visit. */
+  loadRepoChanges = async (file: string): Promise<void> => {
+    const status = this.repoStatus?.[file];
+    if (status?.state !== 'edited' || !status.repoFile) return;
+    if (this.repoChanges[file] || this.comparing.has(file)) return;
+    const [folder, name] = status.repoFile.split('/');
+    await this.comparing.run(file, async () => {
+      let found: RepoChanges;
+      try {
+        const [local, repo] = await Promise.all([
+          readHomebrewFile(file),
+          readHomebrewLibraryFile(folder, name),
+        ]);
+        found = { types: changedTypes(local, repo) };
+      } catch (e) {
+        found = { error: errorText(e) };
+      }
+      this.repoChanges = { ...this.repoChanges, [file]: found };
+    });
+  };
 
   toggleRow = (file: string): void => {
     this.expanded = toggleSet(this.expanded, file);
@@ -247,6 +298,7 @@ export class FilesPage {
         // Wait for the real list; the remembered one still has the file in it.
         forget('files', 'files-library', 'dashboard');
         await invalidateAll();
+        void this.loadRepoStatus();
       } catch (e) {
         this.libraryNote = { ok: false, text: errorText(e) };
       }

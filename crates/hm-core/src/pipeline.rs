@@ -2,6 +2,7 @@
 //! refresh, source blocking, index rebuild, module patching, service worker
 //! build) and coordinates publishing via `publish.rs`.
 
+use crate::brew_refresh::refresh_listed_brews;
 use crate::config::{
   config_file_path, read_raw_config, resolve_paths, slash_path, RepoLockEntry, ResolvedPaths,
   IGNORED_HOMEBREW, SITE_MODE_PINNED, SITE_MODE_SUPPORTED,
@@ -19,14 +20,14 @@ use crate::repos::{
   ensure_on_branch, fetch_5e_supported_ref, git_capture, git_cmd, git_has_commit, git_run,
   package_version, sync_utils_to_5e_inner,
 };
-use crate::run_history::deploy_image_repos;
+use crate::run_history::{deploy_image_repos, load_last_prepare};
 use crate::runtime::{current_event_sink, emit_with, EventSink};
 use crate::supported::{
   assess_site_compatibility, commits_match, load_supported_site, SupportedSite,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -120,29 +121,6 @@ pub(crate) fn mtime_secs(path: &Path) -> u64 {
     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
     .map(|d| d.as_secs())
     .unwrap_or(0)
-}
-
-fn build_source_file_map(source_folder: &Path) -> HashMap<String, PathBuf> {
-  let mut map = HashMap::new();
-  fn walk(dir: &Path, map: &mut HashMap<String, PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-      return;
-    };
-    for entry in entries.flatten() {
-      let path = entry.path();
-      let name = entry.file_name().to_string_lossy().to_string();
-      if name.starts_with('.') || name.starts_with('_') || name == "node_modules" {
-        continue;
-      }
-      if path.is_dir() {
-        walk(&path, map);
-      } else if !map.contains_key(&name) {
-        map.insert(name, path);
-      }
-    }
-  }
-  walk(source_folder, &mut map);
-  map
 }
 
 fn rebuild_sw_inner(root_dir: &Path, dry_run: bool, logger: &mut Logger) -> Result<(), String> {
@@ -578,31 +556,15 @@ fn refresh_homebrew_files(paths: &ResolvedPaths, dry_run: bool, logger: &mut Log
     .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
     .unwrap_or_default();
 
-  let source_map = build_source_file_map(&paths.repo_homebrew);
-  let mut updated_brews = 0usize;
-  for file_name in &to_import_set {
-    let target_path = brew_dir.join(file_name);
-    if !target_path.exists() {
-      continue;
-    }
-    if let Some(src_path) = source_map.get(file_name) {
-      if mtime_secs(src_path) > mtime_secs(&target_path) {
-        if !dry_run {
-          let _ = fs::copy(src_path, &target_path);
-        }
-        updated_brews += 1;
-        logger.info(format!(
-          "{} homebrew from 5e-homebrew: {file_name}",
-          if dry_run { "[dry-run] Would update" } else { "Updated" }
-        ));
-      }
-    }
-  }
-  logger.info(format!(
-    "Checked {} toImport file(s); {} updated.",
-    to_import_set.len(),
-    updated_brews
-  ));
+  let last_prepare = load_last_prepare(&read_raw_config());
+  refresh_listed_brews(
+    &brew_dir,
+    &paths.repo_homebrew,
+    &to_import_set,
+    last_prepare.as_ref().and_then(|p| p.commits.get("5e-homebrew")).map(String::as_str),
+    dry_run,
+    logger,
+  );
 
   for file_name in &not_used_set {
     let target_path = brew_dir.join(file_name);

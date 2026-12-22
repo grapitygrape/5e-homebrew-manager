@@ -136,12 +136,12 @@ describe('ChecksPanel', () => {
 });
 
 describe('RepoEditWarning', () => {
-  it('says the next deploy overwrites edits and where to send them', () => {
+  it('says edits are kept but stop repo updates, and where to send them', () => {
     const body = render(RepoEditWarning, {
       props: { folder: 'creature', onclose: () => {} },
     }).body.replace(/\s+/g, ' ');
     expect(body).toContain(
-      'Your changes will be overwritten on the next deploy. Add your changes to the 5e Homebrew repo in a new pull request to update them at the source.',
+      'Deploying keeps your edited copy, but it will no longer get updates from the repo. To share your changes and keep getting updates, add them to the 5e Homebrew repo in a new pull request.',
     );
     expect(body).toContain('creature');
   });

@@ -139,6 +139,19 @@ export interface UpstreamCheckReport {
 export const getReposOverview = (): Promise<ReposOverview> =>
   backendCall<ReposOverview>('get_repos_overview');
 
+/** How a working brew stands against the homebrew repo's checkout (hm-core brew_refresh.rs). */
+export type BrewState = 'local' | 'edited' | 'outdated' | 'same';
+
+export interface BrewStatus {
+  state: BrewState;
+  /** The repo's copy, as `folder/file.json`; null when local. */
+  repoFile: string | null;
+}
+
+/** Every working brew's status by filename, or null without a homebrew repo. */
+export const homebrewRepoStatus = (): Promise<Record<string, BrewStatus> | null> =>
+  backendCall('homebrew_repo_status');
+
 export const fetchAllRepos = (): Promise<ReposOverview> =>
   backendCall<ReposOverview>('fetch_all_repos');
 

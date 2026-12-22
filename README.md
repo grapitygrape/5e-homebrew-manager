@@ -277,7 +277,7 @@ Each Homebrew Manager release bundles the exact upstream site version it was tes
 
 ### Prepare, Review, and Publish
 
-1. **Prepare.** Syncs each repo according to its mode in **Source Data**, refreshes homebrew, blocks newly added sources (see below), applies your customizations, and rebuilds the offline cache. Nothing goes live yet—preview on port `:5050`.
+1. **Prepare.** Syncs each repo according to its mode in **Source Data**, refreshes homebrew (keeping any file you've edited), blocks newly added sources (see below), applies your customizations, and rebuilds the offline cache. Nothing goes live yet—preview on port `:5050`.
 2. **Review.** Lists anything that needs attention:
    - _Blocking_ items could break the published site (Prepare warnings, broken customizations, or homebrew that fails to parse).
    - _Tidying_ items are non-blocking checks for homebrew collisions, guide coverage, and schema alignment.

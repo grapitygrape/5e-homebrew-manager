@@ -12,7 +12,7 @@
     Discard changes for a working-folder file or a new source from
     ?new=1), status line.
   - RepoEditWarning: on the first edit to a file that came from the homebrew
-    repo, says the next deploy will overwrite it.
+    repo, says it will stop getting the repo's updates.
   - OutlinePane: the Outline tab (Conversion wizard, search, the object tree)
     and the Validate tab: Fix issues, the homebrew repo's CI rules +
     collisions for the whole document (POST /api/lint with the editor text),
