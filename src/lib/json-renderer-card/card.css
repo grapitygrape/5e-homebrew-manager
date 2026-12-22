@@ -1,17 +1,28 @@
-/* ── JSON Renderer Card - Host ─────────────────────────────────────────────── */
+/* ── JSON Renderer Card - Host ───────────────────────────────────────────── */
 /* Inside the card's shadow root, after the renderer's layered sheets, so these win. */
 :host {
-  /* The renderer sizes in rem and the site's rem is 10px, so take the site's sizes. */
-  --card-size: var(--shell-font-size-body, 1.4rem);
-  --card-size-name: var(--shell-font-size-title, 2.8rem);
+  /* The site's rem is 10px, so the renderer's own sizes don't fit; text takes the site card's size. */
+  --card-size: 1em;
+  --card-size-name: 3rem;
   --card-font-name: var(--shell-font-titles, inherit);
-  --card-color-name: var(--shell-color-title, currentcolor);
+  --card-color-name: var(--rgb-name, var(--shell-color-title, currentcolor));
+  --card-color-rule: var(--card-color-name);
   --card-color-link: var(--shell-color-link, currentcolor);
+  --card-color-muted: var(
+    --rgb-font--muted,
+    var(--shell-color-text-muted, inherit)
+  );
+  --card-color-stripe: color-mix(in oklch, currentcolor 11%, transparent);
+  /* The site's dice blue has no variable. Its lightness follows the text's, so it suits both themes. */
+  --card-color-dice: oklch(
+    from var(--rgb-font, currentcolor) calc(l * 0.41 + 0.43) 0.1 246deg
+  );
+  --card-image-max-block-size: 40rem;
 
   display: block;
 }
 
-/* ── JSON Renderer Card - Box ──────────────────────────────────────────────── */
+/* ── JSON Renderer Card - Box ────────────────────────────────────────────── */
 /* The site's card already frames the tab, so the renderer's own box goes. Embedded cards keep theirs. */
 :host > [class*='-card'] {
   padding: 0;
@@ -19,12 +30,125 @@
   border-radius: 0;
 }
 
-/* ── JSON Renderer Card - Name ─────────────────────────────────────────────── */
-:host > * > header > [class$='-name'] {
-  font-weight: 500;
+/* ── JSON Renderer Card - Header ─────────────────────────────────────────── */
+:host > * > header {
+  margin-block-end: 0.2rem;
+
+  & > [class$='-name'] {
+    font-weight: 500;
+  }
+
+  /* The site mutes only the lines after the first ("Simple Weapon"). */
+  & > p:first-of-type {
+    color: inherit;
+  }
 }
 
-/* ── JSON Renderer Card - Missing ──────────────────────────────────────────── */
+/* The site's portrait floats over this corner. */
+:host([data-portrait]) > * > :is(header, .creature-head) {
+  margin-inline-end: 11.5rem;
+}
+
+/* ── JSON Renderer Card - References ─────────────────────────────────────── */
+/* What has no page of its own (skills, senses) reads as a hint, not a link. */
+.ref:not(a) {
+  color: inherit;
+  text-decoration: underline dotted;
+}
+
+/* ── JSON Renderer Card - Entries ────────────────────────────────────────── */
+/* A named entry's later paragraphs run on under it, indented. */
+.entry-section > p:has(> .entry-title-inline:first-child) ~ p {
+  margin-block-start: 0;
+  text-indent: 0.7em;
+}
+
+.entry-list {
+  margin-block-start: 0.5rem;
+}
+
+.entry-table {
+  & :is(th, td) {
+    padding-block: 0.1rem;
+    padding-inline: 0.4rem;
+    vertical-align: middle;
+  }
+
+  & caption {
+    padding-block-end: 0;
+  }
+}
+
+/* Lists of named lines ("Feat: Alert"): a hanging indent, no bullets. */
+:is(.background-body, .vehicle-body)
+  .entry-list:has(> li > strong:first-child) {
+  padding-inline-start: 0;
+  list-style: none;
+
+  & > li {
+    margin-block-start: 0;
+    padding-inline-start: var(--_card-hang);
+    text-indent: calc(-1 * var(--_card-hang));
+  }
+}
+
+/* ── JSON Renderer Card - Section Titles ─────────────────────────────────── */
+:is(.creature-section-title, .vehicle-body .entry-title) {
+  margin-block: 0.7rem 0.4rem;
+  padding-block-end: 0;
+  border-block-end: 0.1rem solid var(--card-color-rule);
+  font-family: var(--shell-font-headings, inherit);
+  font-size: 2.2rem;
+  font-weight: 100;
+  font-variant-caps: small-caps;
+  line-height: 0.82;
+}
+
+/* ── JSON Renderer Card - Creature ───────────────────────────────────────── */
+/* Initiative sits across from AC. */
+.creature-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+
+  & > * {
+    grid-column: 1 / -1;
+  }
+
+  & > [data-key='ac']:has(+ [data-key='initiative']) {
+    grid-column: 1;
+  }
+
+  & > [data-key='ac'] + [data-key='initiative'] {
+    grid-column: 2;
+  }
+}
+
+/* ── JSON Renderer Card - Item ───────────────────────────────────────────── */
+/* Damage, properties and mastery sit across from the cost. */
+.item-card:has(> .item-cost + .item-stats) {
+  display: grid;
+  /* The site's shares, so a long line of properties wraps rather than squeezing the cost. */
+  grid-template-columns: 1fr 2fr;
+
+  & > * {
+    grid-column: 1 / -1;
+    min-inline-size: 0;
+  }
+
+  & > .item-cost {
+    grid-column: 1;
+    align-self: center;
+  }
+
+  & > .item-stats {
+    grid-column: 2;
+    margin-block-start: 0.6rem;
+    text-align: end;
+    text-wrap: balance;
+  }
+}
+
+/* ── JSON Renderer Card - Missing ────────────────────────────────────────── */
 .json-renderer-card-missing {
   margin: 0;
   color: var(--shell-color-text-muted, inherit);

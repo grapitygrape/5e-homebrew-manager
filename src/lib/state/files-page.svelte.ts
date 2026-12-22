@@ -2,7 +2,8 @@
  * lib/state/files-page.svelte.ts - the Homebrew Files view's per-file actions
  * and their results: scan, submission lint, copy a fix prompt, check against a
  * connected Foundry world, export into it, deploy, remove, plus the folder-wide collision
- * check, the Foundry bridge badge, and how each file stands against the homebrew repo.
+ * check, the Foundry bridge badge, how each file stands against the homebrew repo,
+ * and bringing the repo's changes into it.
  *
  * Results are kept here by file name rather than in each row, so a row that
  * a search hides and shows again still has them. One instance per visit.
@@ -16,10 +17,18 @@ import {
   formatFolderOutcome,
   toggleSet,
   type FolderOutcome,
+  type Obj,
 } from '#lib/util.ts';
 import { copyFixPrompt } from '#lib/prompt-client.ts';
 import { describeFixPrompt } from '#lib/engine/audit/index.ts';
 import { changedTypes } from '#lib/engine/brew-contents.ts';
+import {
+  applyUpdate,
+  describeUpdate,
+  planUpdate,
+  type ClashChoice,
+  type UpdatePlan,
+} from '#lib/engine/brew-update.ts';
 import type { LintReport, Collision, CollisionReport } from '#lib/engine/audit/index.ts';
 import {
   allowFoundryOrigin,
@@ -27,12 +36,17 @@ import {
   deployHomebrew,
   getCollisions,
   homebrewRepoStatus,
+  homebrewUpdateSource,
   openInFoundry,
   lintFile,
   readHomebrewFile,
   readHomebrewLibraryFile,
+  readHomebrewText,
+  replaceHomebrewWithRepoCopy,
   retireHomebrew,
+  saveHomebrewUpdate,
   scanHomebrewFile,
+  undoHomebrewUpdate,
   type BrewStatus,
   type CheckResponse,
   type DocumentValidation,
@@ -47,6 +61,23 @@ export type LintResult =
 /** The types an edited file changed from the repo's copy, or why that isn't known. */
 export type RepoChanges = { types: string[] } | { error: string };
 
+/** What the repo has for a file that this copy doesn't, or why there's no telling. */
+export type RepoUpdate =
+  | {
+      outcome: 'waiting';
+      plan: UpdatePlan;
+      /** Both texts as compared: the update is refused if the file has changed since. */
+      mine: string;
+      theirs: string;
+    }
+  | { outcome: 'upToDate' | 'tooDifferent' | 'noHistory' }
+  | { outcome: 'failed'; error: string };
+
+export type UpdateNote = FolderOutcome & {
+  /** The file as the update left it; Undo needs it unchanged. */
+  undo?: string;
+};
+
 const STATUS_KEY = 'homebrew-repo-status';
 
 export class FilesPage {
@@ -59,6 +90,13 @@ export class FilesPage {
   );
   repoChanges = $state<Record<string, RepoChanges>>({});
   readonly comparing = new BusySet();
+
+  /** What each edited file can take from the repo. Raw: a plan holds whole entries. */
+  updates = $state.raw<Record<string, RepoUpdate>>({});
+  readonly updating = new BusySet();
+  updateNotes = $state<Record<string, UpdateNote>>({});
+  /** The file whose update is under review. */
+  reviewing = $state<string | null>(null);
 
   // Rows start collapsed to one line; actions and tags show on expand.
   expanded = $state<Set<string>>(new Set());
@@ -139,6 +177,177 @@ export class FilesPage {
       // No backend to ask (a plain dev tab): the list works without badges.
       this.repoStatus = null;
     }
+    await this.loadUpdates();
+  };
+
+  /** Check the edited files not checked this visit, one at a time: each reads
+   * its whole history in the repo. */
+  private loadUpdates = async (): Promise<void> => {
+    for (const [file, { state }] of Object.entries(this.repoStatus ?? {}))
+      if (state === 'edited' && !this.updates[file])
+        await this.checkUpdate(file);
+  };
+
+  checkUpdate = async (file: string): Promise<RepoUpdate> => {
+    const found = await this.findUpdate(file);
+    this.updates = { ...this.updates, [file]: found };
+    return found;
+  };
+
+  private findUpdate = async (file: string): Promise<RepoUpdate> => {
+    try {
+      const mine = await readHomebrewText(file);
+      const { outcome, base, theirs } = await homebrewUpdateSource(file);
+      if (outcome !== 'waiting') return { outcome };
+      if (base === null || theirs === null)
+        throw new Error('The repo sent no version to compare with.');
+      const plan = planUpdate(
+        JSON.parse(base) as Obj,
+        JSON.parse(mine) as Obj,
+        JSON.parse(theirs) as Obj,
+      );
+      // Versions can differ in dates or key order alone.
+      return plan.theirs.length || plan.clashes.length
+        ? { outcome, plan, mine, theirs }
+        : { outcome: 'upToDate' };
+    } catch (e) {
+      return { outcome: 'failed', error: errorText(e) };
+    }
+  };
+
+  /** How many of the repo's changes are waiting for a file. */
+  updateCount = (file: string): number => {
+    const found = this.updates[file];
+    return found?.outcome === 'waiting'
+      ? found.plan.theirs.length + found.plan.clashes.length
+      : 0;
+  };
+
+  private noteUpdate(file: string, note: UpdateNote): void {
+    this.updateNotes = { ...this.updateNotes, [file]: note };
+    this.expand(file);
+  }
+
+  /** Read the list again after a file in it was replaced. */
+  private reload = async (file: string): Promise<void> => {
+    const changes = { ...this.repoChanges };
+    delete changes[file];
+    this.repoChanges = changes;
+    const updates = { ...this.updates };
+    delete updates[file];
+    this.updates = updates;
+    forget('files', 'files-library', 'dashboard');
+    await invalidateAll();
+    await this.loadRepoStatus();
+  };
+
+  /** Update from repo: an edited file opens its review, an unedited one just updates. */
+  update = async (file: string): Promise<void> => {
+    if (this.repoStatus?.[file]?.state === 'edited') {
+      this.reviewing = file;
+      return;
+    }
+    await this.updating.run(file, async () => {
+      try {
+        // The badge may be older than an edit made since.
+        const status = (await homebrewRepoStatus())?.[file];
+        if (status?.state !== 'outdated' || !status.repoFile) {
+          this.noteUpdate(file, {
+            ok: false,
+            text: 'This file changed since the list was read, so nothing was updated.',
+          });
+          await this.reload(file);
+          return;
+        }
+        const [folder, name] = status.repoFile.split('/');
+        if (name !== file) await this.replaceRenamed(file, folder, name);
+        else await this.takeRepoCopy(file);
+      } catch (e) {
+        this.noteUpdate(file, { ok: false, text: errorText(e) });
+      }
+    });
+  };
+
+  private takeRepoCopy = async (file: string): Promise<void> => {
+    const found = await this.checkUpdate(file);
+    if (found.outcome === 'failed') throw new Error(found.error);
+    if (found.outcome !== 'waiting' || found.plan.mine.length)
+      throw new Error(
+        found.outcome === 'noHistory'
+          ? "The homebrew repo's history couldn't be read, so nothing was updated."
+          : "Your homebrew repo checkout has nothing newer than this file, so nothing was updated.",
+      );
+    await this.save(file, found, {});
+  };
+
+  private replaceRenamed = async (
+    file: string,
+    folder: string,
+    name: string,
+  ): Promise<void> => {
+    if (
+      !confirm(
+        `The homebrew repo calls this file “${name}”. Add it under that name and move “${file}” to unused/?`,
+      )
+    )
+      return;
+    const { done, errors } = await replaceHomebrewWithRepoCopy(
+      file,
+      folder,
+      name,
+    );
+    const outcome = formatFolderOutcome(
+      `Updated and moved ${file} to unused/ in`,
+      done.length,
+      errors,
+    );
+    this.libraryNote = errors.length
+      ? { ok: false, text: `${file}: not fully updated. ${outcome.text}` }
+      : { ...outcome, text: `${name}: ${outcome.text}` };
+    await this.reload(file);
+  };
+
+  /** Write a reviewed update. Throws with the reason, for the review to show. */
+  applyReview = async (
+    file: string,
+    choices: Record<string, ClashChoice>,
+  ): Promise<void> => {
+    const found = this.updates[file];
+    if (found?.outcome !== 'waiting') return;
+    await this.updating.run(file, () => this.save(file, found, choices));
+  };
+
+  private save = async (
+    file: string,
+    found: Extract<RepoUpdate, { outcome: 'waiting' }>,
+    choices: Record<string, ClashChoice>,
+  ): Promise<void> => {
+    const text = applyUpdate(found.theirs, found.plan, choices);
+    await saveHomebrewUpdate(file, found.mine, text);
+    this.reviewing = null;
+    this.noteUpdate(file, {
+      ok: true,
+      text: describeUpdate(found.plan, choices),
+      undo: text,
+    });
+    await this.reload(file);
+  };
+
+  undoUpdate = async (file: string): Promise<void> => {
+    const undo = this.updateNotes[file]?.undo;
+    if (undo === undefined) return;
+    await this.updating.run(file, async () => {
+      try {
+        await undoHomebrewUpdate(file, undo);
+        this.noteUpdate(file, {
+          ok: true,
+          text: 'The update was undone. This is your previous version.',
+        });
+        await this.reload(file);
+      } catch (e) {
+        this.noteUpdate(file, { ok: false, text: errorText(e) });
+      }
+    });
   };
 
   /** Find what an edited file changed from the repo's copy, once per visit. */

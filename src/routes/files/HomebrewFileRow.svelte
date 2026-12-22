@@ -3,7 +3,7 @@
   source, file name, authors, date, size and any newer upstream copy, and a
   line of what it holds. The name's link covers the row, so a click anywhere
   opens the file in the Builder. A badge says when it differs from the
-  homebrew repo's copy. Details expands the rest of its contents and each
+  homebrew repo's copy, and Update brings in what the repo has since changed. Details expands the rest of its contents and each
   action's result. The actions (Parser, scan, lint, fix prompt, Foundry check,
   export and prepare, deploy, remove) are in the row's ⋮ menu, which a
   right-click on the row also opens. A file Build New Source made links back
@@ -57,9 +57,19 @@
   const renamed = $derived(
     !!status?.repoFile && status.repoFile.split('/').pop() !== f.file,
   );
-  const badge = $derived(status ? repoBadge(status.state, renamed) : null);
+  const update = $derived(page.updates[f.file]);
+  const waiting = $derived(
+    status?.state === 'edited' ? page.updateCount(f.file) : 0,
+  );
+  const canUpdate = $derived(
+    !f.error && (waiting > 0 || status?.state === 'outdated'),
+  );
+  const updateNote = $derived(page.updateNotes[f.file]);
+  const badge = $derived(
+    status ? repoBadge(status.state, renamed, waiting) : null,
+  );
 
-  function repoBadge(state: BrewState, isRenamed: boolean) {
+  function repoBadge(state: BrewState, isRenamed: boolean, count: number) {
     switch (state) {
       case 'local':
         return {
@@ -69,18 +79,20 @@
         };
       case 'edited':
         return {
-          text: 'Edited',
+          text: count
+            ? `Edited · ${formatNumber(count)} ${count === 1 ? 'update' : 'updates'}`
+            : 'Edited',
           variant: 'accent' as const,
           title:
-            "Differs from the homebrew repo's copy. Prepare keeps it as it is, so it doesn't get the repo's updates.",
+            "Differs from the homebrew repo's copy. Prepare keeps it as it is; Update brings in what the repo has changed.",
         };
       case 'outdated':
         return {
           text: 'Outdated',
           variant: 'warning' as const,
           title: isRenamed
-            ? "An older version of the homebrew repo's file. Prepare can't update it, because the repo's copy has a different filename."
-            : "An older version of the homebrew repo's file, not edited here. The next Prepare updates it.",
+            ? "An older version of the homebrew repo's file, which has a different filename now. Update switches to it; Prepare can't."
+            : "An older version of the homebrew repo's file, not edited here. Update it now, or the next Prepare will.",
         };
       default:
         return null;
@@ -92,6 +104,13 @@
     contentsLine(f.counts) ||
       others.map((c) => `${formatNumber(c.count)} ${c.label}`).join(' · ') ||
       'No recognized entities',
+  );
+
+  /** The byline's "Repo updated" goes by dates alone, so it only shows when
+   * the badge and the update check can't say. */
+  const guessing = $derived(
+    !status ||
+      (!!update && !['waiting', 'upToDate'].includes(update.outcome)),
   );
 
   type BylinePart = {
@@ -110,8 +129,7 @@
         { kind: 'size', text: formatFileSize(f.size) },
         {
           kind: 'upstream',
-          // An Outdated badge already says so.
-          text: upstream && status?.state !== 'outdated'
+          text: upstream && guessing
             ? `Repo updated ${formatLocalDate(upstream.updated * 1000)}`
             : '',
         },
@@ -286,6 +304,17 @@
         >{badge.text}</Badge
       >
     {/if}
+    {#if canUpdate}
+      <Button
+        size="small"
+        class="file-update"
+        data-action="update-from-repo"
+        aria-label="Update {f.name} from the homebrew repo"
+        disabled={page.updating.has(f.file)}
+        onclick={() => page.update(f.file)}
+        >{page.updating.has(f.file) ? 'Updating…' : 'Update'}</Button
+      >
+    {/if}
     {#if build}
       <Link
         size="small"
@@ -310,6 +339,22 @@
   </div>
   {#if open}
     <div class="file-detail">
+      {#if updateNote}
+        <div class="update-note">
+          <StatusText variant={updateNote.ok ? 'ok' : 'error'}
+            >{updateNote.text}</StatusText
+          >
+          {#if updateNote.undo !== undefined}
+            <Button
+              size="small"
+              variant="text"
+              data-action="undo-update"
+              disabled={page.updating.has(f.file)}
+              onclick={() => page.undoUpdate(f.file)}>Undo</Button
+            >
+          {/if}
+        </div>
+      {/if}
       {#if renamed}
         <div>In the homebrew repo as <code>{status?.repoFile}</code></div>
       {/if}
@@ -327,6 +372,25 @@
             Only its formatting differs from the repo's copy.
           {/if}
         </div>
+        {#if !update}
+          <div>Checking for updates from the repo…</div>
+        {:else if update.outcome === 'upToDate'}
+          <div>Has everything in the repo's copy but your edits.</div>
+        {:else if update.outcome === 'tooDifferent'}
+          <div>
+            Too different from the repo's copy to update: it looks like a
+            separate conversion.
+          </div>
+        {:else if update.outcome === 'noHistory'}
+          <StatusText as="div" variant="warning"
+            >Can't check for updates: the homebrew repo's history couldn't be
+            read.</StatusText
+          >
+        {:else if update.outcome === 'failed'}
+          <StatusText as="div" variant="error"
+            >Couldn't check for updates: {update.error}</StatusText
+          >
+        {/if}
       {/if}
       {#if others.length}
         <div class="fcounts">
@@ -450,7 +514,13 @@
   }
   .file-line
     :global(
-      :is(.file-badge, .file-build, .file-details-toggle, .menu-trigger)
+      :is(
+        .file-badge,
+        .file-update,
+        .file-build,
+        .file-details-toggle,
+        .menu-trigger
+      )
     ),
   .fmeta-upstream {
     position: relative;
@@ -519,6 +589,11 @@
   }
   .file-detail code {
     font-size: inherit;
+  }
+  .update-note {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
   }
   .fcounts {
     display: flex;

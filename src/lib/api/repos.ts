@@ -196,3 +196,15 @@ export const syncHomebrewTo5eDate = (): Promise<ReposOverview> =>
 /** Pin every repo at the commits the last Publish recorded. */
 export const rollBackToPublished = (): Promise<ReposOverview> =>
   backendCall<ReposOverview>('roll_back_to_published');
+
+/** The repo version a brew started from, and the repo's copy now (hm-core brew_update.rs). */
+export interface HomebrewUpdateSource {
+  outcome: 'waiting' | 'upToDate' | 'tooDifferent' | 'noHistory';
+  base: string | null;
+  theirs: string | null;
+}
+
+export const homebrewUpdateSource = (
+  file: string,
+): Promise<HomebrewUpdateSource> =>
+  backendCall<HomebrewUpdateSource>('homebrew_update_source', { file });

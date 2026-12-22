@@ -7,6 +7,7 @@ pub mod agent_runs;
 pub mod agent_tools;
 pub mod app_update;
 pub mod brew_refresh;
+pub mod brew_update;
 pub mod config;
 pub mod data_folder;
 pub mod deploy_scripts;

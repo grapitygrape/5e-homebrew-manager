@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import type { ReplyChange } from '#lib/reply-check.ts';
+  import DiffLines from './DiffLines.svelte';
   import EntityLabel from './EntityLabel.svelte';
 
   let { changes }: { changes: ReplyChange[] } = $props();
@@ -11,7 +12,6 @@
   const changed = $derived(changes.filter((c) => c.kind === 'changed'));
   const same = $derived(changes.filter((c) => c.kind === 'same').length);
   const added = $derived(changes.filter((c) => c.kind === 'new'));
-  const LINES: Record<string, string> = { '-': 'removed', '+': 'added' };
 </script>
 
 {#if changed.length || same}
@@ -22,11 +22,7 @@
     {#each changed as c (`${c.prop}|${c.name}|${c.source}`)}
       <div data-slot="reply-change">
         <EntityLabel type={c.prop} name={c.name} />
-        <!-- A row for each line: the sign says removed or added without the colour. -->
-        <pre class="reply-changes-lines">{#each c.diff as line, i (i)}<span
-              class={['reply-changes-line', LINES[line[0]] && `reply-changes-line-${LINES[line[0]]}`]}
-              >{line}</span
-            >{/each}</pre>
+        <DiffLines lines={c.diff} />
       </div>
     {/each}
     {#if added.length}<p class="reply-changes-note">
@@ -55,33 +51,5 @@
     margin: 0;
     color: var(--text-muted);
     font-size: var(--text-sm);
-  }
-
-  /* ── Reply Changes - Lines ────────────────────────────────────────────── */
-  .reply-changes-lines {
-    margin-block: 0.25rem 0;
-    margin-inline: 0;
-    padding-block: 0.375rem;
-    font-size: var(--text-xs);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    background: var(--bg-field);
-    border-radius: var(--radius-sm);
-  }
-
-  .reply-changes-line {
-    --line-tone: transparent;
-
-    display: block;
-    padding-inline: 0.75rem;
-    background: color-mix(in oklab, var(--line-tone) 16%, transparent);
-  }
-
-  .reply-changes-line-removed {
-    --line-tone: var(--danger);
-  }
-
-  .reply-changes-line-added {
-    --line-tone: var(--ok);
   }
 </style>

@@ -86,8 +86,19 @@
       font-style: italic;
     }
 
-    /* Spell lists and legendary actions: no bullets, a hanging indent. */
-    .creature-section .entry-list {
+    /* Spell lists and named items (legendary actions): no bullets, a hanging
+       indent. Unnamed lair actions and regional effects keep their bullets. */
+    .creature-section:where(
+        :not([data-section='lairActions'], [data-section='regionalEffects'])
+      )
+      .entry-list,
+    .creature-section
+      .entry-list:where(
+        :has(
+          > li > strong:first-child,
+          > li > p:first-child > strong:first-child
+        )
+      ) {
       padding-inline-start: 0;
       list-style: none;
 

@@ -253,7 +253,7 @@ See [`foundry-homebrew-bridge/README.md`](foundry-homebrew-bridge/README.md) for
 | ----------------------- | ---------------------------------------------------------------------------------------------- |
 | **Dashboard**           | What's loaded, whether anything needs attention, and links to your preview and live sites.     |
 | **Choose Content**      | Hide official or partnered sources, or single entries, from the site.                          |
-| **Homebrew Files**      | Your homebrew files: scan for errors, open in the Parser, check against Foundry, deploy.       |
+| **Homebrew Files**      | Your homebrew files: scan for errors, open in the Parser, update from the homebrew repo, check against Foundry, deploy. |
 | **Replace Content**     | Redirect links from an official entry to your homebrew replacement.                            |
 | **Shops & Item Prices** | Manage custom item pricing and build shop lists to send to Foundry or embed in the site.       |
 | **Conversion Guides**   | How to write each kind of homebrew entry, with a paste-to-check validator.                     |

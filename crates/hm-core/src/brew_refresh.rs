@@ -35,6 +35,27 @@ fn build_source_file_map(source_folder: &Path) -> HashMap<String, PathBuf> {
   map
 }
 
+/// The remote's branch, or the checkout when there's no remote.
+pub(crate) fn published_rev(repo: &Path) -> &'static str {
+  if git_has_commit(repo, "origin/HEAD") {
+    "origin/HEAD"
+  } else {
+    "HEAD"
+  }
+}
+
+/// A git pathspec for a filename in any folder.
+pub(crate) fn in_any_folder(name: &str) -> String {
+  let mut spec = ":(top,glob)**/".to_string();
+  for c in name.chars() {
+    if matches!(c, '\\' | '*' | '?' | '[') {
+      spec.push('\\');
+    }
+    spec.push(c);
+  }
+  spec
+}
+
 /// Whether `file` is, byte for byte, a version the homebrew repo has had. False
 /// when git can't say, so an unknown file counts as edited.
 ///
@@ -50,14 +71,8 @@ fn is_repo_version(repo: &Path, repo_file: &Path, file: &Path) -> bool {
   let Some(blob) = git_capture(repo, &["hash-object", &as_path, "--", &file.to_string_lossy()]) else {
     return false;
   };
-  let mut spec = ":(top,glob)**/".to_string();
-  for c in name.to_string_lossy().chars() {
-    if matches!(c, '\\' | '*' | '?' | '[') {
-      spec.push('\\');
-    }
-    spec.push(c);
-  }
-  let rev = if git_has_commit(repo, "origin/HEAD") { "origin/HEAD" } else { "HEAD" };
+  let spec = in_any_folder(&name.to_string_lossy());
+  let rev = published_rev(repo);
   let find = format!("--find-object={blob}");
   git_capture(repo, &["log", rev, "-m", "-1", "--format=%H", &find, "--", &spec]).is_some_and(|found| !found.is_empty())
 }
@@ -149,6 +164,15 @@ pub struct BrewStatus {
 
 fn read_json(path: &Path) -> Option<Value> {
   serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+}
+
+/// The repo's copy of one working file, by name or else by source id.
+pub(crate) fn repo_copy_of(file: &Path, repo: &Path) -> Option<PathBuf> {
+  let name = file.file_name()?.to_string_lossy().to_string();
+  build_source_file_map(repo).remove(&name).or_else(|| {
+    let by_source = read_json(&repo.join("_generated/index-sources.json"));
+    renamed_from(file, repo, by_source.as_ref())
+  })
 }
 
 /// The repo's copy of a file whose name isn't in the repo, by its first source

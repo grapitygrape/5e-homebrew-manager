@@ -32,6 +32,9 @@
   file and lists that file's collisions; "Check collisions" (/api/collisions)
   sweeps the whole folder for silent overrides and clashing source ids.
 
+  Update brings the repo's changes into a file. An edited one opens
+  UpdateReviewModal first; nothing is written until every clash is decided.
+
   PIECES. HomebrewFileRow draws one file, IndexMismatchBanner the index.json
   notice; the per-file actions and their results are in state/files-page.
 -->
@@ -49,6 +52,7 @@
   import FilesHeader from './FilesHeader.svelte';
   import HomebrewFileRow from './HomebrewFileRow.svelte';
   import IndexMismatchBanner from './IndexMismatchBanner.svelte';
+  import UpdateReviewModal from './UpdateReviewModal.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
   import SearchInput from '#lib/ui/SearchInput.svelte';
   import SelectInput from '#lib/ui/SelectInput.svelte';
@@ -146,6 +150,15 @@
       return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
     });
     return copy;
+  });
+
+  /** The update under review, while there is one. */
+  const review = $derived.by(() => {
+    const file = page.reviewing;
+    const update = file ? page.updates[file] : undefined;
+    if (!file || update?.outcome !== 'waiting') return null;
+    const name = data.homebrew.files.find((f) => f.file === file)?.name ?? file;
+    return { file, name, plan: update.plan };
   });
 
   // The nav badge follows this page's listing, so the two never disagree.
@@ -357,6 +370,15 @@
     file={page.exporting}
     clients={page.bridge.clients}
     onclose={() => (page.exporting = null)}
+  />
+{/if}
+
+{#if review}
+  <UpdateReviewModal
+    name={review.name}
+    plan={review.plan}
+    onapply={(choices) => page.applyReview(review.file, choices)}
+    onclose={() => (page.reviewing = null)}
   />
 {/if}
 

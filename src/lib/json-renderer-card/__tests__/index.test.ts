@@ -24,7 +24,9 @@ interface FakeEl {
   shadowRoot: { innerHTML: string } | null;
   append(...els: FakeEl[]): void;
   replaceChildren(...els: FakeEl[]): void;
+  attributes: Set<string>;
   setAttribute(): void;
+  toggleAttribute(name: string, on: boolean): void;
   attachShadow(): { innerHTML: string };
 }
 const fakeEl = (): FakeEl => ({
@@ -36,7 +38,12 @@ const fakeEl = (): FakeEl => ({
   replaceChildren(...els) {
     this.children = els;
   },
+  attributes: new Set(),
   setAttribute() {},
+  toggleAttribute(name, on) {
+    if (on) this.attributes.add(name);
+    else this.attributes.delete(name);
+  },
   attachShadow() {
     return (this.shadowRoot = { innerHTML: '' });
   },
@@ -45,11 +52,22 @@ const fakeEl = (): FakeEl => ({
 interface Tab {
   label: string;
   fnPopulate?: () => void;
+  fnChange?: () => void;
+}
+
+interface Portrait {
+  childElementCount: number;
+  hidden: boolean;
 }
 
 /** A list page that loads `ent`, with the tab script installed. Returns the
- * tabs it bound and the HTML of the last tab, once opened. */
-async function loadOnSite(ent: Record<string, unknown>, site: object = {}) {
+ * tabs it bound and the last tab's host and HTML, once opened. `portrait` is
+ * the site's portrait element; its stats tab draws and shows it. */
+async function loadOnSite(
+  ent: Record<string, unknown>,
+  site: object = {},
+  portrait: Portrait | null = null,
+) {
   const pgContent = fakeEl();
   const bound: Tab[][] = [];
   const Renderer = {
@@ -69,7 +87,17 @@ async function loadOnSite(ent: Record<string, unknown>, site: object = {}) {
     // The site binds the entry's tabs while it loads it.
     async pDoLoadHash(_id: number) {
       Renderer.utils.bindTabButtons({
-        tabButtons: [{ label: 'Stats' }],
+        tabButtons: [
+          {
+            label: 'Stats',
+            fnPopulate: () => {
+              if (portrait) portrait.childElementCount = ent.hasToken ? 1 : 0;
+            },
+            fnChange: () => {
+              if (portrait) portrait.hidden = false;
+            },
+          },
+        ],
         tabLabelReference: ['Stats'],
         pgContent,
       } as never);
@@ -82,6 +110,7 @@ async function loadOnSite(ent: Record<string, unknown>, site: object = {}) {
     readyState: 'complete',
     baseURI: 'http://localhost/',
     createElement: fakeEl,
+    getElementById: (id: string) => (id === 'float-token' ? portrait : null),
   });
   await import('../index.ts');
 
@@ -91,10 +120,11 @@ async function loadOnSite(ent: Record<string, unknown>, site: object = {}) {
   // remembered one: the card must still show once.
   tabs.at(-1)!.fnPopulate!();
   tabs.at(-1)!.fnPopulate!();
+  tabs.at(-1)!.fnChange?.();
   expect(pgContent.children).toHaveLength(1);
   await new Promise((resolve) => setTimeout(resolve, 20));
   const host = pgContent.children[0]?.children[0]?.children[0];
-  return { tabs, html: host?.shadowRoot?.innerHTML ?? '' };
+  return { tabs, host, html: host?.shadowRoot?.innerHTML ?? '' };
 }
 
 it('a loaded entry gets a last tab that draws its card', async () => {
@@ -293,4 +323,42 @@ it("names an option's type from the loaded homebrew's metadata", async () => {
   );
   expect(html).toContain('Acid Gland');
   expect(html).toContain('Fleshsmith Specialization');
+});
+
+it("shows the entry's own portrait and keeps the corner clear for it", async () => {
+  // The last entry's portrait, hidden by the tab that was open.
+  const left: Portrait = { childElementCount: 0, hidden: true };
+  const { host } = await loadOnSite(
+    {
+      __prop: 'spell',
+      name: 'Test Bolt',
+      source: 'PHB',
+      level: 1,
+      school: 'V',
+      entries: ['A bolt of light.'],
+      hasToken: true,
+    },
+    {},
+    left,
+  );
+  expect(left).toEqual({ childElementCount: 1, hidden: false });
+  expect(host.attributes.has('data-portrait')).toBe(true);
+});
+
+it("drops the last entry's portrait for an entry without one", async () => {
+  const left: Portrait = { childElementCount: 1, hidden: false };
+  const { host } = await loadOnSite(
+    {
+      __prop: 'spell',
+      name: 'Test Bolt',
+      source: 'PHB',
+      level: 1,
+      school: 'V',
+      entries: ['A bolt of light.'],
+    },
+    {},
+    left,
+  );
+  expect(left.childElementCount).toBe(0);
+  expect(host.attributes.has('data-portrait')).toBe(false);
 });

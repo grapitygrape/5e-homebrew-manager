@@ -55,6 +55,11 @@ fn parse_args<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, RpcError
 // --- camelCase argument structs ------------------------------------------------
 
 #[derive(Deserialize)]
+struct HomebrewFileArgs {
+  file: String,
+}
+
+#[derive(Deserialize)]
 struct AgentRunArgs {
   run: String,
 }
@@ -220,6 +225,10 @@ pub async fn dispatch(cmd: &str, args: Value, runtime: RpcRuntime) -> Result<Val
 
     "get_repos_overview" => res_val(crate::repos::get_repos_overview().await),
     "homebrew_repo_status" => res_val(crate::brew_refresh::homebrew_repo_status().await),
+    "homebrew_update_source" => {
+      let args: HomebrewFileArgs = parse_args(args)?;
+      res_val(crate::brew_update::homebrew_update_source(args.file).await)
+    }
     "fetch_all_repos" => res_val(crate::repos::fetch_all_repos().await),
     "set_repo_lock" => {
       let args: SetRepoLockArgs = parse_args(args)?;

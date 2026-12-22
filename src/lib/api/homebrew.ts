@@ -54,6 +54,12 @@ import {
   type MismatchAction,
 } from '#lib/services/homebrew-index.ts';
 
+import {
+  replaceWithRepoCopy,
+  saveBrewUpdate,
+  undoBrewUpdate,
+} from '#lib/services/brew-update-service.ts';
+
 export type {
   SourceDisplay,
   SourceDisplays,
@@ -274,6 +280,51 @@ export const retireHomebrew = (file: string): Promise<LibraryResult> =>
   rpc(
     () => retireFromLiveFolders(file),
     () => requestPerFolder(fileUrl(file), { method: 'DELETE' }, 'done'),
+  );
+
+/** Replace a brew's text with its update, keeping the version it had. */
+export const saveHomebrewUpdate = (
+  file: string,
+  expected: string,
+  text: string,
+): Promise<void> =>
+  rpc(
+    () => saveBrewUpdate(file, expected, text),
+    async () => {
+      await postJson(`${fileUrl(file)}/update`, {
+        action: 'save',
+        expected,
+        text,
+      });
+    },
+  );
+
+/** Put back the version the last update replaced. */
+export const undoHomebrewUpdate = (
+  file: string,
+  expected: string,
+): Promise<void> =>
+  rpc(
+    () => undoBrewUpdate(file, expected),
+    async () => {
+      await postJson(`${fileUrl(file)}/update`, { action: 'undo', expected });
+    },
+  );
+
+/** Swap an unedited brew for the repo's copy, which has another filename. */
+export const replaceHomebrewWithRepoCopy = (
+  file: string,
+  folder: string,
+  repoFile: string,
+): Promise<LibraryResult> =>
+  rpc(
+    () => replaceWithRepoCopy(file, folder, repoFile),
+    () =>
+      postPerFolder(
+        `${fileUrl(file)}/update`,
+        { action: 'replace', folder, repoFile },
+        'done',
+      ),
   );
 
 export const getIndexMismatch = (): Promise<IndexMismatch> =>

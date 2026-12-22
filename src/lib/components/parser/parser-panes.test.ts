@@ -598,8 +598,8 @@ describe('Check content', () => {
         ],
       },
     }).body;
-    expect(body).toMatch(/reply-changes-line-removed[^>]*>- {3}"level": 1/);
-    expect(body).toMatch(/reply-changes-line-added[^>]*>\+ {3}"level": 2/);
+    expect(body).toMatch(/diff-line-removed[^>]*>- {3}"level": 1/);
+    expect(body).toMatch(/diff-line-added[^>]*>\+ {3}"level": 2/);
   });
 });
 

@@ -28,6 +28,8 @@ interface SiteListPage {
 interface TabMeta {
   label: string;
   fnPopulate?: () => void;
+  /** Runs each time the tab is shown, after it's filled. */
+  fnChange?: () => void;
 }
 interface BindArgs {
   tabButtons: TabMeta[];
@@ -48,6 +50,7 @@ interface SiteRenderer {
     TabButton: new (meta: {
       label: string;
       fnPopulate: () => void;
+      fnChange: () => void;
       isVisible: boolean;
     }) => TabMeta;
     bindTabButtons: (args: BindArgs) => unknown;
@@ -247,8 +250,13 @@ export async function cardHtml(
   }
 }
 
-/** The tab's content: one row of the site's card table, holding ours. */
-function cardRow(ent: Rec, styleHint: string | undefined): Element {
+/** The site's portrait, which floats over the card's top corner, on the pages
+ * that have one. Empty for an entry without a picture. */
+const portrait = () => document.getElementById('float-token');
+
+/** The tab's content: one row of the site's card table, and the element in
+ * it that holds our card. */
+function cardRow(ent: Rec, styleHint: string | undefined) {
   const row = document.createElement('tr');
   const cell = document.createElement('td');
   cell.setAttribute('colspan', '6');
@@ -263,7 +271,7 @@ function cardRow(ent: Rec, styleHint: string | undefined): Element {
     shadow.innerHTML = `<style>${css}</style>
       ${html ?? `<p class="json-renderer-card-missing">No JSON renderer card for ${escapeHtml(prop || 'this entry')}.</p>`}`;
   })();
-  return row;
+  return { row, host };
 }
 
 /** Wraps the site's list page and tab binding: the entry a list page is
@@ -290,15 +298,27 @@ function install() {
     const shown = active;
     if (!shown || args.pgContent !== shown.page._pgContent)
       return bind.call(this, args);
-    // Replaces what's there, as the site's own tabs do: an entry with fluff
-    // binds its tabs twice, opening the remembered tab each time.
+    // "All" also adds the entry's art and lore, some of it later.
+    const stats = args.tabButtons.find((t) => t.label !== 'All');
+    let host: Element | null = null;
     const tab = new utils.TabButton({
       label: TAB_LABEL,
       isVisible: true,
-      fnPopulate: () =>
-        args.pgContent.replaceChildren(
-          cardRow(shown.ent, shown.page._styleHint),
-        ),
+      fnPopulate: () => {
+        // The site draws the portrait only while it fills its stats tab, so
+        // without this the last entry's would stay.
+        if (portrait()) stats?.fnPopulate?.();
+        // Replaces what's there, as the site's own tabs do: an entry with
+        // fluff binds its tabs twice, opening the remembered tab each time.
+        const card = cardRow(shown.ent, shown.page._styleHint);
+        host = card.host;
+        args.pgContent.replaceChildren(card.row);
+      },
+      // The site hides the portrait on some tabs; show it as on its stats tab.
+      fnChange: () => {
+        stats?.fnChange?.();
+        host?.toggleAttribute('data-portrait', !!portrait()?.childElementCount);
+      },
     });
     return bind.call(this, {
       ...args,

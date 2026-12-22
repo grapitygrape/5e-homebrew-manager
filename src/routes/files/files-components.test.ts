@@ -5,9 +5,11 @@
 import { describe, it, expect } from 'vitest';
 import { render } from 'svelte/server';
 import type { BrewStatus, HomebrewFiles } from '#lib/api/index.ts';
-import { FilesPage } from '#lib/state/files-page.svelte.ts';
+import { FilesPage, type RepoUpdate } from '#lib/state/files-page.svelte.ts';
 import HomebrewFileRow from './HomebrewFileRow.svelte';
 import IndexMismatchBanner from './IndexMismatchBanner.svelte';
+import UpdateReviewModal from './UpdateReviewModal.svelte';
+import { planUpdate } from '#lib/engine/brew-update.ts';
 import { actionTag, actionTags, hasAction } from '#lib/__tests__/actions.ts';
 
 type FileRow = HomebrewFiles['homebrew']['files'][number];
@@ -26,12 +28,13 @@ const file = (over: Partial<FileRow> = {}): FileRow =>
   }) as FileRow;
 
 function row(
-  opts: { open?: boolean; canDeploy?: boolean; f?: FileRow; showUnreleased?: boolean; status?: BrewStatus } = {},
+  opts: { open?: boolean; canDeploy?: boolean; f?: FileRow; showUnreleased?: boolean; status?: BrewStatus; update?: RepoUpdate } = {},
 ) {
   const page = new FilesPage();
   const f = opts.f ?? file();
   if (opts.open) page.toggleRow(f.file);
   if (opts.status) page.repoStatus = { [f.file]: opts.status };
+  if (opts.update) page.updates = { [f.file]: opts.update };
   // Svelte's hydration comments sit between a button and its label.
   return render(HomebrewFileRow, {
     props: { f, canDeploy: opts.canDeploy ?? false, page, showUnreleased: opts.showUnreleased },
@@ -88,6 +91,56 @@ describe('HomebrewFileRow', () => {
   it("gives the repo's filename when it isn't this one", () => {
     const status = { state: 'outdated', repoFile: 'spell/Me; Brew 2.json' } as const;
     expect(row({ open: true, status })).toContain('spell/Me; Brew 2.json');
+  });
+
+  it('offers Update only when the repo has something for the file', () => {
+    const edited = { state: 'edited', repoFile: 'spell/Me; Brew.json' } as const;
+    const update: RepoUpdate = { outcome: 'waiting', plan: plan('theirs'), mine: '', theirs: '' };
+    const body = row({ status: edited, update });
+    expect(hasAction(body, 'update-from-repo')).toBe(true);
+    expect(body).toContain('Edited · 2 updates');
+    for (const outcome of ['upToDate', 'tooDifferent'] as const)
+      expect(hasAction(row({ status: edited, update: { outcome } }), 'update-from-repo')).toBe(false);
+    expect(hasAction(row({ status: { ...edited, state: 'outdated' } }), 'update-from-repo')).toBe(true);
+  });
+});
+
+it("leaves out the date hint once the repo's copy has been compared", () => {
+  const draw = (status?: BrewStatus) => {
+    const page = new FilesPage();
+    if (status) page.repoStatus = { 'Me; Brew.json': status };
+    const upstream = { folder: 'spell', updated: 1794153308, local: 1791468262 };
+    return render(HomebrewFileRow, { props: { f: file(), canDeploy: false, page, upstream } }).body;
+  };
+  expect(draw()).toContain('Repo updated');
+  expect(draw({ state: 'same', repoFile: 'spell/Me; Brew.json' })).not.toContain('Repo updated');
+});
+
+/** The repo changed A and added B; `mine` is what this copy did to A. */
+function plan(mine: 'theirs' | 'clash') {
+  const feat = (name: string, level: number) => ({ name, source: 'X', level });
+  return planUpdate(
+    { feat: [feat('A', 1)] },
+    { feat: [feat('A', mine === 'clash' ? 3 : 1)] },
+    { feat: [feat('A', 2), feat('B', 1)] },
+  );
+}
+
+describe('UpdateReviewModal', () => {
+  const review = (mine: 'theirs' | 'clash') =>
+    render(UpdateReviewModal, {
+      props: { name: 'My Brew', plan: plan(mine), onapply: async () => {}, onclose: () => {} },
+    }).body;
+
+  it('waits for a clash to be settled, with nothing chosen', () => {
+    const body = review('clash');
+    expect(actionTag(body, 'apply-update')).toContain('disabled');
+    for (const choice of ['clash-mine', 'clash-theirs', 'clash-edited'])
+      expect(actionTag(body, choice)).not.toContain('checked');
+  });
+
+  it('can go ahead when nothing clashes', () => {
+    expect(actionTag(review('theirs'), 'apply-update')).not.toContain('disabled');
   });
 });
 
