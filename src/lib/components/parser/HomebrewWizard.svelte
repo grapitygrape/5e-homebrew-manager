@@ -6,15 +6,20 @@
   its notes show apart from the JSON, which goes in the box. The step, both
   texts, the picked types and the run live on the controller, so a closed
   wizard reopens where it was left. A failed run or merge stays on its step
-  with the error.
+  with the error. View history lists the brew's past runs in place of the
+  steps; picking one fills the three steps from it again.
 -->
 <script lang="ts">
   import type { ParserController } from '#lib/state/parser-controller.svelte.ts';
   import { PendingAction } from '#lib/state/pending-action.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import { convertTypes } from '#lib/engine/audit/index.ts';
+  import type { ConversionRun } from '#lib/engine/conversion-runs.ts';
   import { errorText } from '#lib/util.ts';
+  import Badge from '#lib/ui/Badge.svelte';
   import Button from '#lib/ui/Button.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import ListItem from '#lib/ui/ListItem.svelte';
   import Modal from '#lib/ui/Modal.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import Steps from '#lib/ui/Steps.svelte';
@@ -36,6 +41,40 @@
     'Add converted content to your source',
   ];
   const TYPES = convertTypes().sort((a, b) => a.label.localeCompare(b.label));
+  const WHEN = new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+  const when = (run: ConversionRun) =>
+    run.at ? WHEN.format(new Date(run.at)) : run.id;
+  const typeNames = (types: string[]) =>
+    types.map((t) => TYPES.find((x) => x.type === t)?.label ?? t).join(', ');
+  const plural = (n: number) => (n === 1 ? '1 item' : `${n} items`);
+
+  /** What a run's row says it was: the first line of its paste. */
+  function runTitle(run: ConversionRun): string {
+    const line = run.pasted.trim().split(/\r?\n/, 1)[0] ?? '';
+    return line.length > 90 ? `${line.slice(0, 89)}…` : line || '(nothing pasted)';
+  }
+
+  /** Who made the reply, and the types it carried. */
+  function runDetail(run: ConversionRun): string {
+    const by =
+      run.source === 'json'
+        ? 'JSON merge'
+        : run.source === 'agent'
+          ? run.agent || 'Agent'
+          : 'Pasted reply';
+    const types = typeNames(run.types ?? run.foundTypes);
+    return [when(run), by, types].filter(Boolean).join(' · ');
+  }
+
+  function runCount(run: ConversionRun): string {
+    if (run.error && !run.items) return 'Failed';
+    return run.merged
+      ? `${plural(run.items)} converted`
+      : `${plural(run.items)}, not merged`;
+  }
 
   const pending = new PendingAction();
   let prompt = $state('');
@@ -71,7 +110,7 @@
 
   function go(step: number) {
     pending.error = '';
-    ctl.wizardStep = step;
+    ctl.wizardGo(step);
   }
 
   /** Prose goes on to its prompt; JSON has nothing to convert, so it goes to the merge. */
@@ -94,10 +133,13 @@
 
   /** The paste path: the box takes a whole reply, and the agent's notes go. */
   function paste() {
-    ctl.replyFromAgent = false;
-    ctl.wizardJson = false;
-    ctl.replyNotes = '';
-    go(2);
+    pending.error = '';
+    ctl.wizardPaste();
+  }
+
+  function openRun(run: ConversionRun) {
+    pending.error = '';
+    ctl.openWizardRun(run);
   }
 
   async function merge() {
@@ -122,11 +164,75 @@
 
 <Modal title="Homebrew conversion wizard" onclose={close}>
   <div class="wizard-head">
-    <Steps steps={STEPS} current={ctl.wizardStep} onselect={go} />
-    {#if ctl.wizardStep !== 1}<h3>{TITLES[ctl.wizardStep]}</h3>{/if}
+    <div class="wizard-head-row">
+      {#if ctl.wizardHistory}
+        <h3>Conversion history</h3>
+      {:else}
+        <Steps steps={STEPS} current={ctl.wizardStep} onselect={go} />
+        <Button
+          size="small"
+          variant="text"
+          data-action="wizard-history"
+          disabled={running}
+          onclick={() => void ctl.showWizardHistory()}
+          ><i
+            class="fa-sharp-duotone fa-regular fa-clock-rotate-left"
+            aria-hidden="true"
+          ></i>
+          View history</Button
+        >
+      {/if}
+    </div>
+    {#if !ctl.wizardHistory && ctl.viewedRun}
+      <StatusText as="p" data-slot="viewed-run"
+        >From the run on {when(ctl.viewedRun)}: {runCount(ctl.viewedRun)}.
+        Change anything and run it again, or update your file with it.</StatusText
+      >
+    {/if}
+    {#if !ctl.wizardHistory && ctl.wizardStep !== 1}<h3>
+        {TITLES[ctl.wizardStep]}
+      </h3>{/if}
   </div>
 
-  {#if ctl.wizardStep === 0}
+  {#if ctl.wizardHistory}
+    {#if ctl.wizardRunsLoading}
+      <StatusText>Reading the history…</StatusText>
+    {:else if ctl.wizardRunsError}
+      <EmptyState variant="error">{ctl.wizardRunsError}</EmptyState>
+    {:else if !ctl.wizardRuns.length}
+      <EmptyState
+        >No conversions yet. Each run of this wizard is kept here, with what
+        each step showed.</EmptyState
+      >
+    {:else}
+      <ul class="wizard-runs">
+        {#each ctl.wizardRuns as run (run.id)}
+          <li>
+            <ListItem
+              stacked
+              data-action="open-run"
+              current={ctl.viewedRun?.id === run.id}
+              onclick={() => openRun(run)}
+            >
+              {runTitle(run)}
+              {#snippet meta()}
+                <span class="wizard-run-meta">
+                  <span>{runDetail(run)}</span>
+                  <Badge
+                    variant={run.merged
+                      ? 'positive'
+                      : run.error && !run.items
+                        ? 'danger'
+                        : 'default'}>{runCount(run)}</Badge
+                  >
+                </span>
+              {/snippet}
+            </ListItem>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {:else if ctl.wizardStep === 0}
     <PasteField
       {...CONVERT_FIELD}
       error={pending.error}
@@ -212,7 +318,13 @@
   {/if}
 
   {#snippet footer()}
-    {#if ctl.wizardStep === 0}
+    {#if ctl.wizardHistory}
+      <Button
+        variant="text"
+        data-action="history-back"
+        onclick={() => (ctl.wizardHistory = false)}>Back to the wizard</Button
+      >
+    {:else if ctl.wizardStep === 0}
       <Button variant="text" onclick={close}>Cancel</Button>
       <Button
         variant="primary"
@@ -266,6 +378,30 @@
       margin: 0;
       font-size: var(--text-lg);
     }
+  }
+
+  .wizard-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  /* ── Homebrew Wizard - History ────────────────────────────────────────── */
+  .wizard-runs {
+    display: flex;
+    flex-direction: column;
+    gap: var(--hm-space-0-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .wizard-run-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
   }
 
   /* ── Homebrew Wizard - Types ──────────────────────────────────────────── */

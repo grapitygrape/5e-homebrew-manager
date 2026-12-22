@@ -85,23 +85,47 @@ function fencedJson(text: string): string[] {
   return out;
 }
 
+/** Parsed JSON when it's an object or array; null for anything else. */
+function jsonObject(text: string): object | null {
+  try {
+    const v: unknown = JSON.parse(text);
+    return typeof v === 'object' && v !== null ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * JSON copied out of the middle of a brew file, made whole: the commas left
+ * at either end dropped, bare `"prop": [ … ]` pairs wrapped in braces, and a
+ * closing brace copied along with them (or one missing) put right. The text
+ * as a JSON object or array, or null when no repair makes it one.
+ */
+export function repairJsonPaste(text: string): string | null {
+  const t = text.trim().replace(/^,+\s*/, '').replace(/\s*,+$/, '');
+  if (!t) return null;
+  const candidates = [t];
+  // A property, or several, without the object around them.
+  if (/^"[^"\n]+"\s*:/.test(t)) {
+    const inner = t.replace(/\s*}\s*$/, '').replace(/\s*,+$/, '');
+    candidates.push(`{\n${t}\n}`, `{\n${inner}\n}`);
+  }
+  // A whole file's opening brace with its closing one left behind.
+  if (t.startsWith('{') && !t.endsWith('}')) candidates.push(`${t}\n}`);
+  return candidates.find((c) => jsonObject(c)) ?? null;
+}
+
 /**
  * Whether pasted text is JSON to merge rather than prose to convert: the
  * whole text is a JSON object (or array), or every fenced json block in it
- * is (a model's reply, notes and all). Rules text that only has braces in it
+ * is (a model's reply, notes and all), or it's a piece of a brew file that
+ * repairJsonPaste makes whole. Rules text that only has braces in it
  * (`{@spell fireball}`) is prose.
  */
 export function isJsonPaste(text: string): boolean {
   const blocks = fencedJson(text);
-  const parts = blocks.length ? blocks : [text.trim()];
-  return parts.every((p) => {
-    try {
-      const v: unknown = JSON.parse(p);
-      return typeof v === 'object' && v !== null;
-    } catch {
-      return false;
-    }
-  });
+  if (blocks.length) return blocks.every((b) => jsonObject(b) !== null);
+  return repairJsonPaste(text) !== null;
 }
 
 /**
@@ -162,6 +186,9 @@ function replyValues(text: string): unknown[] {
   try {
     return [JSON.parse(t)];
   } catch {
+    // A piece copied out of a brew file: made whole first.
+    const repaired = repairJsonPaste(t);
+    if (repaired) return [JSON.parse(repaired)];
     // Prose around an unfenced object: take the outermost braces.
     const a = t.indexOf('{');
     const b = t.lastIndexOf('}');
@@ -238,11 +265,40 @@ export interface MergeResult {
   /** Other _meta additions, as "key: value" (optionalFeatureTypes: AB). */
   metaAdded: string[];
   warnings: string[];
+  /** Entities whose source the merged _meta doesn't declare (each also in `warnings`). */
+  undeclared: MergedEntity[];
 }
 
 const labelOf = (e: Obj): string => String(e.name ?? e.id ?? '(unnamed)');
 const sourceOf = (e: Obj): string =>
   typeof e.source === 'string' ? e.source : '';
+
+export const undeclaredSourceWarning = (e: MergedEntity): string =>
+  `${e.prop} "${e.name}" uses source "${e.source}", which this file's _meta doesn't declare.`;
+
+/**
+ * Of `entities` (a merge's `undeclared`), those still in `doc` under the
+ * same source, with that source still missing from its _meta. For checking
+ * a merge's warnings again after the file is edited.
+ */
+export function stillUndeclared(
+  doc: unknown,
+  entities: MergedEntity[],
+): MergedEntity[] {
+  if (!isObj(doc)) return [];
+  const sources = declaredSources(doc);
+  if (!sources) return [];
+  return entities.filter((e) => {
+    if (sources.has(e.source)) return false;
+    const list = doc[e.prop];
+    return (
+      Array.isArray(list) &&
+      list.some(
+        (x) => isObj(x) && labelOf(x) === e.name && sourceOf(x) === e.source,
+      )
+    );
+  });
+}
 
 /** Leading whitespace of the line holding `pos`. */
 function lineIndent(raw: string, pos: number): string {
@@ -421,6 +477,7 @@ export function mergeIntoBrew(
   const added: MergedEntity[] = [];
   const replaced: MergedEntity[] = [];
   const warnings: string[] = [];
+  const undeclared: MergedEntity[] = [];
 
   const eol = raw.includes('\r\n') ? '\r\n' : '\n';
   const unit = /\n([ \t]+)\S/.exec(raw)?.[1] ?? '\t';
@@ -455,6 +512,7 @@ export function mergeIntoBrew(
       sources: [],
       metaAdded: [],
       warnings,
+      undeclared: [],
     };
   }
 
@@ -557,10 +615,10 @@ export function mergeIntoBrew(
     for (const e of ents) {
       const name = labelOf(e);
       const src = typeof e.source === 'string' ? e.source : null;
-      if (sources && src && !sources.has(src))
-        warnings.push(
-          `${prop} "${name}" uses source "${src}", which this file's _meta doesn't declare.`,
-        );
+      if (sources && src && !sources.has(src)) {
+        undeclared.push({ prop, name, source: src });
+        warnings.push(undeclaredSourceWarning(undeclared.at(-1)!));
+      }
       const key = mergeKey(prop, e);
       if (key) {
         if (seen.has(`${prop}\0${key}`))
@@ -663,6 +721,7 @@ export function mergeIntoBrew(
     sources: addedSources,
     metaAdded,
     warnings,
+    undeclared,
   };
 }
 

@@ -114,7 +114,7 @@ describe('ParserToolbar', () => {
 });
 
 describe('ChecksPanel', () => {
-  it('puts repo checks first, the slotted issues next, Submission last', () => {
+  it('puts repo checks first, the slotted issues next, submission checks last', () => {
     const body = render(ChecksPanel, {
       props: {
         raw: '{}',
@@ -126,8 +126,9 @@ describe('ChecksPanel', () => {
     const at = (s: string) => body.indexOf(s);
     expect(at('Homebrew repo checks')).toBeGreaterThan(-1);
     expect(at('Homebrew repo checks')).toBeLessThan(at('SLOTTED ISSUES'));
-    expect(at('SLOTTED ISSUES')).toBeLessThan(at('Submission'));
-    expect(at('Submission')).toBeLessThan(at('File name'));
+    const submission = at('Homebrew repo submission checks');
+    expect(at('SLOTTED ISSUES')).toBeLessThan(submission);
+    expect(submission).toBeLessThan(at('File name'));
     expect(at('File name')).toBeLessThan(at('Repo folder'));
   });
 });
@@ -556,5 +557,47 @@ describe('Check content', () => {
       props: { ctl: parsedController(), tab: 'validate' },
     }).body;
     expect(hasAction(body, 'fix-issues')).toBe(true);
+  });
+});
+
+describe('Conversion history', () => {
+  const RUN = {
+    id: '2026-12-21T10-00-00-000Z',
+    at: '2026-12-21T10:00:00.000Z',
+    source: 'agent' as const,
+    pasted: 'Ember Lash\nTake 2d6 fire damage.',
+    types: ['spell'],
+    foundTypes: [],
+    prompt: 'Convert Ember Lash.',
+    agent: 'Claude',
+    reply: '',
+    json: '{ "spell": [] }',
+    notes: '',
+    error: '',
+    items: 3,
+    merged: true,
+  };
+
+  it('lists past runs in place of the steps, with what each converted', () => {
+    const ctl = parsedController();
+    let body = render(HomebrewWizard, { props: { ctl } }).body;
+    expect(hasAction(body, 'wizard-history')).toBe(true);
+    ctl.wizardHistory = true;
+    ctl.wizardRuns = [RUN, { ...RUN, id: 'b', merged: false, items: 1 }];
+    body = render(HomebrewWizard, { props: { ctl } }).body;
+    expect(hasAction(body, 'wizard-next')).toBe(false);
+    expect(body.match(/data-action="open-run"/g)).toHaveLength(2);
+    expect(body).toContain('Ember Lash');
+    expect(body).toContain('3 items converted');
+    expect(body).toContain('1 item, not merged');
+  });
+
+  it('says which run filled the steps', () => {
+    const ctl = parsedController();
+    ctl.openWizardRun(RUN);
+    const body = render(HomebrewWizard, { props: { ctl } }).body;
+    expect(hasAction(body, 'update-file')).toBe(true);
+    const line = body.match(/data-slot="viewed-run"[^>]*>(.*?)<\/p>/s)?.[1];
+    expect(line).toContain('3 items converted');
   });
 });

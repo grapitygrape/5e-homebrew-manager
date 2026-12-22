@@ -10,5 +10,5 @@
 
 <WorkingBanner
   title="{phase}…"
-  detail="This can take a few minutes. If it asks to open a file or a page, you'll be asked to allow it."
+  detail="This can take a few minutes depending on the content you're converting. If it asks to open a file or a page, you'll be asked to allow it."
 />

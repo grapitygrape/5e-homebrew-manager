@@ -13,6 +13,11 @@ import {
 } from '#lib/services/drafts-service.ts';
 import type { Draft, DraftRecord, DraftRename } from '#lib/engine/drafts.ts';
 import {
+  listConversionRuns,
+  saveConversionRun,
+} from '#lib/services/conversion-runs-service.ts';
+import type { ConversionRun } from '#lib/engine/conversion-runs.ts';
+import {
   validateDocument,
   type DocumentValidation,
 } from '#lib/services/validate-service.ts';
@@ -191,6 +196,27 @@ export const renameBrewDrafts = (
           renames,
         })
       ).rewritten,
+  );
+
+/** The conversion wizard's past runs for a brew, newest first. */
+export const listBrewConversions = (file: string): Promise<ConversionRun[]> =>
+  rpc(
+    () => listConversionRuns(file),
+    async () =>
+      (await getJson<{ runs: ConversionRun[] }>(`${fileUrl(file)}/conversions`))
+        .runs,
+  );
+
+/** Keep one conversion wizard run, over its earlier copy. */
+export const saveBrewConversion = (
+  file: string,
+  run: ConversionRun,
+): Promise<void> =>
+  rpc(
+    () => saveConversionRun(file, run),
+    async () => {
+      await putJson(`${fileUrl(file)}/conversions`, { run });
+    },
   );
 
 export const scanHomebrewFile =(file: string): Promise<HomebrewScan> =>

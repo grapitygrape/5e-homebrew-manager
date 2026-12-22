@@ -10,6 +10,8 @@ import {
   describeMerge,
   mergeIntoBrew,
   parseModelReply,
+  stillUndeclared,
+  undeclaredSourceWarning,
   type MergeChange,
   type MergedEntity,
 } from '#lib/engine/audit/index.ts';
@@ -29,6 +31,8 @@ export interface MergedReply {
   first: MergedEntity | null;
   /** Every entry added or replaced, for the conversion's draft. */
   records: MergedEntity[];
+  /** Entries whose source _meta didn't declare; recheckNote drops them once it does. */
+  undeclared: MergedEntity[];
 }
 
 /**
@@ -42,5 +46,27 @@ export function mergeReply(text: string, reply: string): MergedReply {
     note: { ok: true, text: describeMerge(result), warnings: result.warnings },
     first: result.added[0] ?? result.replaced[0] ?? null,
     records: [...result.added, ...result.replaced],
+    undeclared: result.undeclared,
   };
+}
+
+/**
+ * A merge's note against the file as it is now: its "_meta doesn't declare"
+ * warnings kept only for entries that still have that problem. The same
+ * note back when nothing changed, so the header doesn't redraw for nothing.
+ */
+export function recheckNote(
+  note: ParserNote,
+  undeclared: MergedEntity[],
+  doc: unknown,
+): ParserNote {
+  const stale = new Set(undeclared.map(undeclaredSourceWarning));
+  const still = new Set(
+    stillUndeclared(doc, undeclared).map(undeclaredSourceWarning),
+  );
+  const warnings = (note.warnings ?? []).filter(
+    (w) => !stale.has(w) || still.has(w),
+  );
+  if (warnings.length === (note.warnings ?? []).length) return note;
+  return { ...note, warnings: warnings.length ? warnings : undefined };
 }

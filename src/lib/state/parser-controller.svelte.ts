@@ -33,6 +33,7 @@ import {
   convertTypes,
   splitReply,
   isJsonPaste,
+  repairJsonPaste,
   BARE_SCHEMA,
   brewFileName,
   buildNewSource,
@@ -46,6 +47,7 @@ import {
   type DocumentKind,
   type SchemaIssue,
   type SchemaValidator,
+  type MergedEntity,
 } from '#lib/engine/audit/index.ts';
 import { errorText, escapeHtml, formatFolderOutcome } from '#lib/util.ts';
 import { loadSchemaValidator } from '#lib/schema-validator-client.ts';
@@ -56,11 +58,13 @@ import {
   deployHomebrew,
   getTypeSchema,
   homebrewRepoFolder,
+  listBrewConversions,
   listBrewDrafts,
   readHomebrewFile,
   readHomebrewLibraryFile,
   readHomebrewText,
   renameBrewDrafts,
+  saveBrewConversion,
   saveBrewDraft,
   saveHomebrewFile,
   toEntitySchema,
@@ -73,9 +77,15 @@ import {
   type Draft,
   type DraftRecord,
 } from '#lib/engine/drafts.ts';
+import {
+  conversionRunId,
+  replyItemCount,
+  type ConversionRun,
+  type ConversionRunSource,
+} from '#lib/engine/conversion-runs.ts';
 import { checkDisk, textChange, toLf } from './disk-sync.ts';
 import { iconChange, type IconTarget } from '#lib/engine/foundry/icon-edit.ts';
-import { mergeReply, type ParserNote } from './parser-llm.ts';
+import { mergeReply, recheckNote, type ParserNote } from './parser-llm.ts';
 import { AgentPick } from './agent-pick.svelte.ts';
 import { agentPrompt, reviewedPrompt } from '#lib/agent-answer.ts';
 import {
@@ -99,6 +109,12 @@ const typeLabels = (types: string[]): string => {
     .map((t) => all.find((x) => x.type === t)?.label ?? t)
     .join(', ');
 };
+
+/** The same types picked, in any order; null (the agent finds them) only matches null. */
+const sameTypes = (a: string[] | null, b: string[] | null): boolean =>
+  a === null || b === null
+    ? a === b
+    : a.length === b.length && a.every((t) => b.includes(t));
 
 /** A schema issue located in the editor text. */
 export interface LocatedIssue {
@@ -230,7 +246,8 @@ export class ParserController {
   diskChanged = $state(false);
   saving = $state(false);
   deploying = $state(false);
-  note = $state<ParserNote | null>(null);
+  // Raw: a note is replaced whole, and the merge's is compared by identity.
+  note = $state.raw<ParserNote | null>(null);
   // The Homebrew wizard: text → a prompt for a model → its reply merged in;
   // JSON pasted in goes straight to the merge. The step and pasted texts are
   // kept so a reopened dialog still has them.
@@ -258,6 +275,14 @@ export class ParserController {
   );
   /** The agent Fix issues and the wizard's prompts go to (desktop only). */
   readonly agent = new AgentPick();
+  // The wizard's run log (engine/conversion-runs.ts): the list shows in place
+  // of the steps; a run opened from it fills the three steps again.
+  wizardHistory = $state(false);
+  wizardRuns = $state.raw<ConversionRun[]>([]);
+  wizardRunsLoading = $state(false);
+  wizardRunsError = $state('');
+  /** The past run the wizard's steps were filled from, until a new one starts. */
+  viewedRun = $state.raw<ConversionRun | null>(null);
   /** The prose kept for this brew's conversions (homebrew repo `_drafts`). */
   drafts = $state.raw<Draft[]>([]);
 
@@ -324,6 +349,14 @@ export class ParserController {
     [];
   /** The text the wizard's last copied prompt converted, until merged. */
   #convertedProse: string | null = null;
+  /** The wizard's last prompt shown, for the run a pasted reply makes. */
+  #lastPrompt = '';
+  /** The last merge's note while the header still shows it, with the entries its source warnings name. */
+  #mergeNote: { shown: ParserNote; undeclared: MergedEntity[] } | null = null;
+  /** The wizard run under way: logged when the agent answers, again when merged. */
+  #run: ConversionRun | null = null;
+  /** Runs of a new source with no file yet, logged once it's created. */
+  #pendingRuns: ConversionRun[] = [];
 
   /**
    * `file`: a homebrew-folder file name (?file=). `repo`: `<folder>/<file>` of
@@ -599,6 +632,7 @@ export class ParserController {
     const record = obj as Record<string, unknown>;
     this.docRecord = record;
     this.docText = raw;
+    this.#recheckMergeNote(record);
     const presentTypes = Object.keys(record).filter(
       (k) => Array.isArray(record[k]) && (record[k] as unknown[]).length,
     );
@@ -901,6 +935,16 @@ export class ParserController {
    * guides in it, or (no types picked) pointing at the guides, to copy.
    */
   convertPrompt = async (): Promise<ConvertPromptResult> => {
+    // A past run shows the prompt it sent, while its text and types stand.
+    const seen = this.viewedRun;
+    if (
+      seen?.prompt &&
+      seen.pasted === this.convertText &&
+      sameTypes(seen.types, this.convertTypes)
+    ) {
+      this.#convertedProse = this.convertText;
+      return { text: seen.prompt, statusLabel: '', warnings: [] };
+    }
     const result = await makeConvertPrompt(
       {
         source: this.convertText,
@@ -911,6 +955,7 @@ export class ParserController {
       this.convertTypes ?? undefined,
     );
     this.#convertedProse = this.convertText;
+    this.#lastPrompt = result.text;
     return result;
   };
 
@@ -922,17 +967,126 @@ export class ParserController {
   wizardNext = (): void => {
     if (!this.convertText.trim()) return;
     if (!isJsonPaste(this.convertText)) {
+      // This text replaced a JSON paste, whose reply and run aren't its own.
+      if (this.wizardJson) {
+        this.replyText = '';
+        this.#run = null;
+        this.viewedRun = null;
+      }
       this.wizardJson = false;
       this.wizardStep = 1;
       return;
     }
-    this.replyText = this.convertText;
+    // A piece cut from a brew file goes in made whole, so the box holds what merges.
+    this.replyText = repairJsonPaste(this.convertText) ?? this.convertText;
     this.replyNotes = '';
     this.replyFromAgent = false;
     this.#convertedProse = null;
     this.wizardJson = true;
     this.wizardStep = 2;
+    this.#run = this.#newRun('json');
   };
+
+  /** The wizard's step buttons: text changed since a JSON paste is taken up as Next would first. */
+  wizardGo = (step: number): void => {
+    if (step > 0 && this.wizardJson && this.#run?.pasted !== this.convertText)
+      this.wizardNext();
+    this.wizardStep = step;
+  };
+
+  /** Check content's "I'll paste in the reply": the box takes a whole reply, so the agent's notes go. */
+  wizardPaste = (): void => {
+    this.replyFromAgent = false;
+    this.wizardJson = false;
+    this.replyNotes = '';
+    this.wizardStep = 2;
+    this.#run = this.#newRun('pasted');
+    this.#run.prompt = this.#lastPrompt;
+  };
+
+  /** Show the run log in the wizard, read fresh. */
+  showWizardHistory = async (): Promise<void> => {
+    this.wizardHistory = true;
+    this.wizardRunsError = '';
+    if (!this.fileParam) {
+      this.wizardRuns = [...this.#pendingRuns].reverse();
+      return;
+    }
+    this.wizardRunsLoading = true;
+    try {
+      this.wizardRuns = await listBrewConversions(this.fileParam);
+    } catch (e) {
+      this.wizardRunsError = errorText(e);
+    } finally {
+      this.wizardRunsLoading = false;
+    }
+  };
+
+  /**
+   * Fill the wizard's three steps from a past run and show its last one:
+   * the pasted text, the types and prompt, the JSON and notes. Merging it
+   * again updates that run.
+   */
+  openWizardRun = (run: ConversionRun): void => {
+    this.viewedRun = run;
+    this.convertText = run.pasted;
+    this.convertTypes = run.types;
+    this.replyText = run.json;
+    this.replyNotes = run.notes;
+    this.replyFromAgent = run.source === 'agent';
+    this.wizardJson = run.source === 'json';
+    this.#convertedProse = run.source === 'json' ? null : run.pasted;
+    this.#lastPrompt = run.prompt;
+    this.agentError = run.error ? { dialog: 'wizard', text: run.error } : null;
+    this.#run = { ...run };
+    this.wizardHistory = false;
+    this.wizardStep = 2;
+  };
+
+  #newRun(source: ConversionRunSource): ConversionRun {
+    const now = new Date();
+    this.viewedRun = null;
+    return {
+      id: conversionRunId(now),
+      at: now.toISOString(),
+      source,
+      pasted: this.convertText,
+      types: this.convertTypes ? [...this.convertTypes] : null,
+      foundTypes: [],
+      prompt: '',
+      agent: '',
+      reply: '',
+      json: '',
+      notes: '',
+      error: '',
+      items: 0,
+      merged: false,
+    };
+  }
+
+  /** "Claude Code (opus)": the agent and the model picked for it, if one was. */
+  #agentName(): string {
+    const model = this.agent.agent?.model || this.agent.setting('model');
+    return model ? `${this.agent.label} (${model})` : this.agent.label;
+  }
+
+  /** Log a run; returns why it wasn't, else null. A new source's wait for its file. */
+  async #keepRun(run: ConversionRun): Promise<string | null> {
+    const copy = { ...run };
+    if (!this.fileParam) {
+      this.#pendingRuns = [
+        ...this.#pendingRuns.filter((r) => r.id !== copy.id),
+        copy,
+      ];
+      return null;
+    }
+    try {
+      await saveBrewConversion(this.fileParam, copy);
+      return null;
+    } catch (e) {
+      return `The run wasn't added to the conversion history: ${errorText(e)}`;
+    }
+  }
 
   /**
    * Run Fix issues with the agent: Review changes opens at once with the
@@ -956,13 +1110,17 @@ export class ParserController {
    * types picked, it is asked which the text holds first, and the prompt it
    * then gets carries those types' guides.
    */
-  runConvert = (prompt: string): Promise<void> => {
+  runConvert = async (prompt: string): Promise<void> => {
     this.wizardStep = 2;
     this.wizardJson = false;
     this.replyText = '';
     this.replyNotes = '';
     this.replyFromAgent = true;
-    return this.#runAgent('wizard', async (say) => {
+    const run = this.#newRun('agent');
+    run.agent = this.#agentName();
+    run.prompt = prompt;
+    this.#run = run;
+    await this.#runAgent('wizard', async (say) => {
       const name = this.agent.label;
       let text = prompt;
       let types = this.convertTypes ?? [];
@@ -971,6 +1129,7 @@ export class ParserController {
         types = readTypesReply(
           await this.agent.ask(agentPrompt(typesPrompt(this.convertText))),
         );
+        run.foundTypes = types;
         text = (
           await makeConvertPrompt(
             {
@@ -982,13 +1141,19 @@ export class ParserController {
             types,
           )
         ).text;
+        run.prompt = text;
       }
       say(`${name} is converting: ${typeLabels(types)}`);
       this.#convertedProse = this.convertText;
-      const reply = splitReply(await this.agent.ask(reviewedPrompt(text)));
-      this.replyText = reply.json;
-      this.replyNotes = reply.notes;
+      run.reply = await this.agent.ask(reviewedPrompt(text));
+      const reply = splitReply(run.reply);
+      this.replyText = run.json = reply.json;
+      this.replyNotes = run.notes = reply.notes;
+      run.items = replyItemCount(reply.json);
     });
+    if (this.agentError?.dialog === 'wizard') run.error = this.agentError.text;
+    const warning = await this.#keepRun(run);
+    if (warning) this.note = { ok: false, text: warning };
   };
 
   /** One agent run for a dialog, with what it's doing now; an error stays for the dialog to show. */
@@ -1015,15 +1180,25 @@ export class ParserController {
   mergeReply = async (text: string, fromWizard = false): Promise<void> => {
     const editor = this.#editor;
     if (!editor) return;
-    const { changes, note, first, records } = mergeReply(editor.text(), text);
+    const { changes, note, first, records, undeclared } = mergeReply(
+      editor.text(),
+      text,
+    );
     editor.change(changes);
     const prose = fromWizard ? this.#convertedProse : null;
     if (prose?.trim() && records.length) {
       this.#pendingDrafts.push({ records, prose, merged: editor.text() });
       this.#convertedProse = null;
     }
+    if (fromWizard) {
+      const warning = await this.#keepRun(this.#mergedRun(text, records.length));
+      if (warning) note.warnings = [...(note.warnings ?? []), warning];
+      this.#run = null;
+      this.viewedRun = null;
+    }
     this.replyText = '';
     this.note = note;
+    this.#mergeNote = undeclared.length ? { shown: note, undeclared } : null;
 
     // Parse now rather than after the debounce, then show the first entry.
     if (this.#debounce) clearTimeout(this.#debounce);
@@ -1034,6 +1209,30 @@ export class ParserController {
     );
     if (node) this.navigateTo(node);
   };
+
+  /** Drop the last merge's source warnings that the file no longer has, as Validate reruns. */
+  #recheckMergeNote(doc: unknown): void {
+    const merge = this.#mergeNote;
+    if (!merge) return;
+    // Another action's note took its place.
+    if (this.note !== merge.shown) {
+      this.#mergeNote = null;
+      return;
+    }
+    const next = recheckNote(merge.shown, merge.undeclared, doc);
+    if (next === merge.shown) return;
+    this.note = merge.shown = next;
+  }
+
+  /** The run a wizard merge closes: the one under way, or a pasted reply's when the text changed since. */
+  #mergedRun(json: string, items: number): ConversionRun {
+    let run = this.#run;
+    if (!run || (run.source !== 'json' && run.pasted !== this.convertText)) {
+      run = this.#newRun('pasted');
+      run.prompt = this.#lastPrompt;
+    }
+    return { ...run, json, notes: this.replyNotes || run.notes, items, merged: true };
+  }
 
   // --- file actions -------------------------------------------------------------
 
@@ -1076,9 +1275,10 @@ export class ParserController {
     if (!editor || !this.canSave || this.saving) return false;
     const doc = editor.doc;
     const before = this.isNew ? null : (this.#savedDoc?.toString() ?? null);
+    const warnings: string[] = [];
     this.saving = true;
     try {
-      if (this.isNew) await this.#create(doc.toString());
+      if (this.isNew) warnings.push(...(await this.#create(doc.toString())));
       else await saveHomebrewFile(this.fileParam, doc.toString());
       this.#savedDoc = doc;
       this.#diskText = null;
@@ -1086,7 +1286,7 @@ export class ParserController {
       this.diskChanged = false;
       // Typing during the save leaves those edits unsaved.
       this.dirty = !!this.#editor && !this.#editor.doc.eq(doc);
-      const warnings = await this.#keepDrafts(before, doc.toString());
+      warnings.push(...(await this.#keepDrafts(before, doc.toString())));
       this.note = {
         ok: true,
         text: `Saved ${this.fileName}.`,
@@ -1104,7 +1304,8 @@ export class ParserController {
     }
   };
 
-  async #create(text: string): Promise<void> {
+  /** Create the new source's file, then log the runs held for it. Returns warnings. */
+  async #create(text: string): Promise<string[]> {
     let doc: unknown;
     try {
       doc = JSON.parse(text);
@@ -1124,6 +1325,14 @@ export class ParserController {
     this.fileOrigin = 'homebrew folder';
     this.isNew = false;
     this.#onCreated(name);
+    const runs = this.#pendingRuns;
+    this.#pendingRuns = [];
+    const warnings: string[] = [];
+    for (const run of runs) {
+      const warning = await this.#keepRun(run);
+      if (warning) warnings.push(warning);
+    }
+    return warnings;
   }
 
   async #loadDrafts(): Promise<void> {

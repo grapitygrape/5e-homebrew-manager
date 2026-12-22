@@ -96,6 +96,9 @@ export {
   describeMerge,
   splitReply,
   isJsonPaste,
+  repairJsonPaste,
+  stillUndeclared,
+  undeclaredSourceWarning,
 } from './brew-merge.ts';
 export type {
   ModelReply,

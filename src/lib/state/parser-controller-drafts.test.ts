@@ -1,9 +1,10 @@
 /**
  * The Builder keeps each conversion's prose: merged from the wizard, written
  * to the homebrew repo's _drafts on Save, dropped on Discard, and followed
- * through renames. Runs the real controller, file and draft services on a
- * temp folder; only the CodeMirror view, the clipboard prompt and the
- * browser globals are stood in for.
+ * through renames. And each wizard run, in the app data's run log. Runs the
+ * real controller, file and draft services on a temp folder; only the
+ * CodeMirror view, the clipboard prompt and the browser globals are stood in
+ * for.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -268,6 +269,144 @@ describe('Builder conversion drafts', () => {
     );
     expect(ctl.note?.ok).toBe(true);
     expect(ctl.note?.warnings?.join(' ')).toMatch(/converted text wasn't kept/);
+  });
+});
+
+describe('Builder conversion history', () => {
+  beforeEach(() => useConfig({ homebrew: { path: './working' } }));
+
+  const runsDir = () =>
+    path.join(root, 'content', 'intake', 'Mossgrave; Lost Notes', 'conversions');
+  const runs = async () => {
+    const files = await readdir(runsDir()).catch(() => [] as string[]);
+    return Promise.all(
+      files.map(async (f) =>
+        JSON.parse(await readFile(path.join(runsDir(), f), 'utf8')),
+      ),
+    );
+  };
+  const NOTES = '## Review\n\n- Both are on p. 64.';
+
+  async function agentRun(ctl: ParserController): Promise<void> {
+    ctl.agent.agent = { id: 'claude-acp' };
+    vi.spyOn(ctl.agent, 'ask').mockResolvedValue(
+      `\`\`\`json\n${REPLY}\n\`\`\`\n\n${NOTES}`,
+    );
+    ctl.convertText = PROSE;
+    ctl.convertTypes = ['item'];
+    await ctl.runConvert('Convert these items.');
+  }
+
+  it('logs an agent run when it answers, and the same run once merged', async () => {
+    const ctl = await openBrew();
+    await agentRun(ctl);
+    let [run, ...more] = await runs();
+    expect(more).toEqual([]);
+    expect(run).toMatchObject({
+      source: 'agent',
+      pasted: PROSE,
+      types: ['item'],
+      prompt: 'Convert these items.',
+      agent: 'Claude',
+      json: REPLY,
+      notes: NOTES,
+      items: 2,
+      merged: false,
+    });
+    expect(run.reply).toContain(NOTES);
+
+    await ctl.mergeReply(ctl.replyText, true);
+    [run, ...more] = await runs();
+    expect(more).toEqual([]);
+    expect(run).toMatchObject({ source: 'agent', items: 2, merged: true });
+  });
+
+  it('opens a past run with each step filled from it', async () => {
+    await agentRun(await openBrew());
+    teardown?.();
+    const ctl = await openBrew();
+    await ctl.showWizardHistory();
+    expect(ctl.wizardRuns).toHaveLength(1);
+    ctl.openWizardRun(ctl.wizardRuns[0]);
+    expect(ctl.wizardStep).toBe(2);
+    expect(ctl.convertText).toBe(PROSE);
+    expect(ctl.replyText).toBe(REPLY);
+    expect(ctl.replyNotes).toBe(NOTES);
+    expect(ctl.replyFromAgent).toBe(true);
+    // Check content shows the prompt it sent, until the types change.
+    expect((await ctl.convertPrompt()).text).toBe('Convert these items.');
+    ctl.convertTypes = ['item', 'spell'];
+    expect((await ctl.convertPrompt()).text).not.toBe('Convert these items.');
+  });
+
+  it('logs pasted JSON once it is merged, with its item count', async () => {
+    const ctl = await openBrew();
+    ctl.convertText = REPLY;
+    ctl.wizardNext();
+    expect(await runs()).toEqual([]);
+    await ctl.mergeReply(ctl.replyText, true);
+    const [run] = await runs();
+    expect(run).toMatchObject({
+      source: 'json',
+      prompt: '',
+      items: 2,
+      merged: true,
+    });
+  });
+
+  it.each([
+    ['Next', (ctl: ParserController) => ctl.wizardNext()],
+    ['a step button', (ctl: ParserController) => ctl.wizardGo(2)],
+  ])('drops a JSON paste once prose replaces it, by %s', async (_, leave) => {
+    const ctl = await openBrew();
+    ctl.convertText = REPLY;
+    ctl.wizardNext();
+    ctl.wizardStep = 0;
+    ctl.convertText = PROSE;
+    leave(ctl);
+    expect(ctl.wizardJson).toBe(false);
+    expect(ctl.replyText).toBe('');
+    await ctl.mergeReply(REPLY, true);
+    const logged = await runs();
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({ source: 'pasted', pasted: PROSE });
+  });
+
+  it("warns when a new source's held runs can't be logged", async () => {
+    // A file where the brew's folder would go.
+    await mkdir(path.join(root, 'content', 'intake'), { recursive: true });
+    await writeFile(path.join(root, 'content', 'intake', 'Your Name; My Brew'), '');
+    const ctl = new ParserController({ file: '', repo: '' });
+    teardown = ctl.mount({} as HTMLElement);
+    await ctl.newSource();
+    ctl.convertText = REPLY;
+    ctl.wizardNext();
+    await ctl.mergeReply(ctl.replyText, true);
+    expect(await ctl.save()).toBe(true);
+    expect(ctl.note?.text).toMatch(/^Saved/);
+    expect(ctl.note?.warnings).toEqual([
+      expect.stringContaining("wasn't added to the conversion history"),
+    ]);
+  });
+});
+
+describe('The merge note in the header', () => {
+  beforeEach(() => useConfig({ homebrew: { path: './working' } }));
+
+  it("drops a source warning when Validate reruns on a _meta that declares it", async () => {
+    const ctl = await openBrew();
+    await ctl.mergeReply(REPLY.replaceAll('XLNEE', 'Inkwell'));
+    expect(ctl.note?.warnings).toHaveLength(2);
+    const editor = await typedEditor();
+    editor.replaceAll(
+      ctl.docText.replace(
+        '"sources": [',
+        '"sources": [\n      { "json": "Inkwell", "full": "Inkwell" },',
+      ),
+    );
+    await ctl.runParse();
+    expect(ctl.note?.text).toMatch(/Added 2/);
+    expect(ctl.note?.warnings).toBeUndefined();
   });
 });
 

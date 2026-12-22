@@ -6,6 +6,7 @@ import {
   describeMerge,
   splitReply,
   isJsonPaste,
+  repairJsonPaste,
 } from '../audit/brew-merge.ts';
 
 // Tab-indented like most brew files, with a quirk JSON.stringify wouldn't
@@ -473,5 +474,41 @@ describe('isJsonPaste', () => {
     expect(isJsonPaste('')).toBe(false);
     // A quoted block that isn't JSON keeps the paste prose.
     expect(isJsonPaste('Stat block:\n```\nSTR 10 DEX 12\n```')).toBe(false);
+  });
+});
+
+describe('a piece copied out of a brew file', () => {
+  // As copied from the middle of a file: the comma before it, no braces around it.
+  const piece = [
+    ',',
+    '  "optionalfeature": [',
+    '    { "name": "Adaptative Armor", "source": "DMS", "featureType": ["AI"] }',
+    '  ]',
+  ].join('\n');
+
+  it('counts as JSON, and merges as the property it is', () => {
+    expect(isJsonPaste(piece)).toBe(true);
+    expect(parseModelReply(piece).props.optionalfeature).toEqual([
+      { name: 'Adaptative Armor', source: 'DMS', featureType: ['AI'] },
+    ]);
+    expect(JSON.parse(repairJsonPaste(piece)!)).toEqual({
+      optionalfeature: [
+        { name: 'Adaptative Armor', source: 'DMS', featureType: ['AI'] },
+      ],
+    });
+  });
+
+  it("takes the file's closing brace along, or two properties, the same way", () => {
+    expect(isJsonPaste('"spell": [],\n"feat": []\n}')).toBe(true);
+    expect(JSON.parse(repairJsonPaste('"spell": [],\n"feat": []\n}')!)).toEqual({
+      spell: [],
+      feat: [],
+    });
+    expect(isJsonPaste('{\n"spell": []')).toBe(true);
+  });
+
+  it('leaves prose that only looks like it alone', () => {
+    expect(repairJsonPaste('"Fireball": a 3rd-level spell.')).toBeNull();
+    expect(repairJsonPaste('{@spell fireball} burns.')).toBeNull();
   });
 });

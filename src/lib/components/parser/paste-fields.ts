@@ -5,8 +5,8 @@
 export const CONVERT_FIELD = {
   label: 'Content to convert or merge',
   intro:
-    'Paste rules text, a statblock, a table or a PDF excerpt to convert: the next step builds a prompt for an AI model, to run with your agent or copy. Or paste homebrew JSON (a file, entries, or a model\'s reply) to go straight to merging it into this file.',
-  placeholder: 'Paste the text to convert, or JSON to merge.',
+    "Paste text for your homebrew content that you want to add to this file, then optionally prompt your agent to convert it into valid JSON. Paste homebrew JSON you've already built to merge it straight into this file.",
+  placeholder: 'Content to convert or merge...',
 };
 
 /** Fix issues' last step: the agent's reply, or one pasted in. */
