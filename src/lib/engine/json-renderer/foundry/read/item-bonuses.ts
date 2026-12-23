@@ -8,7 +8,9 @@
  *   5etools keeps these as fields (`bonusAc`, `ability`, `resist`,
  *   `modifySpeed`…) beside the text that describes them. This reads them
  *   into one shape, so a writer (dnd5e's active effects, say) maps each to
- *   its own keys.
+ *   its own keys. Senses, languages and advantage have no field, and a
+ *   creator may leave the others out, so the rules' set phrase for a lasting
+ *   benefit is read too (`read/item-standing.ts`).
  *
  * REUSE NOTES
  *   - Pure. Input is a resolved item; output is data.
@@ -34,6 +36,7 @@ import {
   type BonusLimit,
   type GrantKind,
 } from './bonus-limit.ts';
+import { readStanding, type Standing } from './item-standing.ts';
 import { strings, untag } from './text.ts';
 
 export type Ability = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
@@ -69,6 +72,10 @@ export interface ItemBonuses {
   immune: string[];
   vulnerable: string[];
   conditionImmune: string[];
+  /** Senses, advantage and languages its text gives; its `quotes` also cover
+   * a resistance or immunity above that no field states. Null when the
+   * text gives nothing. */
+  standing: Standing | null;
   /** Speeds it grants: a number of feet, or the same as another speed. */
   speedSet: Partial<Record<SpeedMode, number>>;
   speedEqual: Partial<Record<SpeedMode, SpeedMode>>;
@@ -101,6 +108,9 @@ function names(v: unknown, what: string, notes: string[]): string[] {
 }
 
 const ARMOR = /^(LA|MA|HA|S)(\||$)/;
+
+/** The fields that state what an item protects against. */
+const DEFENSES = ['resist', 'immune', 'vulnerable', 'conditionImmune'];
 
 const BONUSES: BonusKind[] = ['ac', 'save', 'check', 'spellAttack', 'spellDc'];
 
@@ -138,6 +148,7 @@ export function readItemBonuses(rec: Entity): ItemBonuses {
     immune: names(rec.immune, 'immunity', notes),
     vulnerable: names(rec.vulnerable, 'vulnerability', notes),
     conditionImmune: names(rec.conditionImmune, 'condition immunity', notes),
+    standing: null,
     speedSet: {},
     speedEqual: {},
     speedAdd: {},
@@ -158,6 +169,15 @@ export function readItemBonuses(rec: Entity): ItemBonuses {
       notes.push(`${what}: a choice, which needs the user to pick`);
       out[kind] = [];
     }
+  if (!out.used) {
+    // The fields know better than the text; without any, the text is all.
+    const defenses = DEFENSES.every((k) => rec[k] == null);
+    const said = readStanding(rec, { defenses });
+    if (defenses)
+      for (const k of ['resist', 'immune', 'conditionImmune'] as const)
+        out[k] = [...new Set(said[k])];
+    if (said.quotes.length) out.standing = said;
+  }
   if (rec.bonusSpellDamage != null)
     notes.push("a bonus to spell damage isn't exported yet");
 

@@ -162,8 +162,10 @@ import {
 import { itemGrant } from './advancement.ts';
 import { itemToFoundry, retypeLoot } from './item.ts';
 import { limitedNoteGone } from './item-effects.ts';
+import { castNoteGone, sideDataCastCosts } from './item-spells.ts';
 import { readItem } from '../read/item.ts';
 import { recordContext } from './rules.ts';
+import { isSiteSource } from '../../core/sources.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import { findInCompendium } from './links.ts';
 import { linkSpell } from './feature-spells.ts';
@@ -1334,6 +1336,8 @@ export interface SideDataOptions {
   /** The creatures the record names or that name it, as tags, for a
    * summon an old action type makes (`madeEnchantsAndSummons`). */
   summons?: () => string[];
+  /** The side data is the site's own, of one of its books. */
+  site?: boolean;
   /** Told of each summon an old action type made (decision 62), once its
    * profiles are filled. */
   madeSummon?: (activity: Raw) => void;
@@ -1574,6 +1578,25 @@ export function effectDuration(old: Raw): { duration: Raw; start?: Raw } {
   };
 }
 
+/** What an item's side data does about its activities, for the item writer:
+ * gives them all in place of ours, or adds to them (`_merge.activities`), so
+ * what the text says is still read. */
+export function sideDataGives(
+  side: SideData | undefined,
+): Pick<FoundryExportContext, 'sideDataActivities' | 'sideDataAdds'> {
+  const system = isObject(side?.system) ? side.system : undefined;
+  const acts =
+    side?.activities ?? system?.activities ?? side?.['system.activities'];
+  // An action in dnd5e 3's fields becomes an activity too (a weapon's attack is
+  // ours as well).
+  const old = String(system?.actionType ?? side?.['system.actionType'] ?? '');
+  if (old && !/wak$/.test(old)) return { sideDataActivities: true };
+  if (!acts || typeof acts !== 'object' || !Object.keys(acts).length) return {};
+  return isObject(side?._merge) && side._merge.activities
+    ? { sideDataAdds: true }
+    : { sideDataActivities: true };
+}
+
 /** A side-data effect in Foundry 14's shape, or null when it can't be. */
 function sideEffect(
   raw: Raw,
@@ -1624,10 +1647,12 @@ function sideEffect(
       {
         key,
         type: shim?.type ?? changeType(c.type ?? c.mode),
+        // An object is one as a part of damage is: as text it would arrive
+        // empty.
         value:
-          typeof value === 'string'
+          typeof value === 'string' || isObject(value)
             ? value
-            : isObject(value) || Array.isArray(value)
+            : Array.isArray(value)
               ? JSON.stringify(value)
               : String(value ?? ''),
         phase: typeof c.phase === 'string' ? c.phase : 'initial',
@@ -1699,6 +1724,13 @@ const plural = (n: number, one: string, many = `${one}s`) =>
  * holds it: a defense, by its trait ("dr"), or the light it sheds. */
 const STATED_KEY =
   /^(?:system\.traits\.(dr|di|dv|ci)\.value|token\.light\.(bright|dim|angle))$/;
+/** The record's field for each trait. */
+const TRAIT_FIELD: Record<string, string> = {
+  dr: 'resist',
+  di: 'immune',
+  dv: 'vulnerable',
+  ci: 'conditionImmune',
+};
 const changesOf = (e: Raw): Raw[] =>
   (((e.system as Raw | undefined)?.changes ?? e.changes ?? []) as Raw[]).filter(
     isObject,
@@ -1709,9 +1741,16 @@ const changesOf = (e: Raw): Raw[] =>
  * state (`resist`, `immune`, `light`…) and the side data's effects say
  * nothing of: a file that adds an armor's power as an effect often forgets
  * the resistance it always gives. One trait their effects touch at all, or
- * the light, is theirs to say.
+ * the light, is theirs to say; so is what only the text gives (`record` has no
+ * field for it), which a creator may drop.
  */
-function leftOut(ours: Raw[], theirs: Raw[]): Raw[] {
+function leftOut(ours: Raw[], theirs: Raw[], record: Raw | undefined): Raw[] {
+  const inherits = isObject(record?.inherits) ? record.inherits : {};
+  const stated = (key: string): boolean => {
+    const trait = STATED_KEY.exec(key)?.[1];
+    const field = trait && TRAIT_FIELD[trait];
+    return !field || !record || (record[field] ?? inherits[field]) != null;
+  };
   const said = new Set(
     theirs.flatMap((e) =>
       changesOf(e).flatMap((c) =>
@@ -1728,7 +1767,10 @@ function leftOut(ours: Raw[], theirs: Raw[]): Raw[] {
       system: {
         ...(e.system as object),
         changes: changesOf(e).filter(
-          (c) => STATED_KEY.test(String(c.key)) && !said.has(c.key),
+          (c) =>
+            STATED_KEY.test(String(c.key)) &&
+            !said.has(c.key) &&
+            stated(String(c.key)),
         ),
       },
     }))
@@ -2147,6 +2189,23 @@ export function applySideData(
     notes.splice(oldAt.notes, 0, ...notes.splice(at.notes));
   }
 
+  // Casts of theirs that take nothing though the text says they do.
+  if (theirIds.size && ITEM_PROPS.has(opts.prop))
+    notes.push(
+      ...sideDataCastCosts(
+        Object.values(system.activities as Record<string, Raw>).filter((a) =>
+          theirIds.has(String(a._id)),
+        ),
+        Object.values(ours),
+        opts.ctx,
+        (opts.record ?? {}) as Entity,
+        {
+          site: !!opts.site,
+          counts: !!(system.uses as Raw | undefined)?.max,
+        },
+      ),
+    );
+
   // Effects.
   const ourEffects = (Array.isArray(d.effects) ? d.effects : []) as Raw[];
   if (Array.isArray(side.effects)) {
@@ -2160,7 +2219,9 @@ export function applySideData(
     out.effects.dropped = ourEffects.length - kept.length;
     out.effects.added = theirs.length;
     out.effects.converted = old.converted;
-    const stated = merge.effects ? [] : leftOut(ourEffects, theirs);
+    const stated = merge.effects
+      ? []
+      : leftOut(ourEffects, theirs, opts.record);
     d.effects = [...kept, ...stated, ...theirs];
     if (stated.length)
       notes.push(
@@ -2450,9 +2511,6 @@ export function addSubEntities(
       }
       // The item type its own side data asks for, as for any item.
       const peeked = index.peek('item', rec)?.data;
-      const acts = peeked?.activities;
-      const withActs =
-        !!acts && typeof acts === 'object' && Object.keys(acts).length > 0;
       let written: ExportedDocument;
       try {
         written = itemToFoundry(rec, {
@@ -2460,7 +2518,7 @@ export function addSubEntities(
           ...(typeof peeked?.type === 'string' && {
             sideDataType: peeked.type,
           }),
-          ...(withActs && { sideDataActivities: true }),
+          ...sideDataGives(peeked),
         });
       } catch (err) {
         doc.notes.push(
@@ -2616,6 +2674,9 @@ export function applySideDataToExport(
             resolve,
             summons: summonsOf(origin.prop, origin.record),
             madeSummon: (a) => made.set(a, doc),
+            site:
+              isSiteSource(String(origin.record.source ?? '')) &&
+              found.entries.every((e) => e.file >= 0),
           });
         } catch (err) {
           doc.notes.push(
@@ -2645,7 +2706,11 @@ export function applySideDataToExport(
             (isObject(base?.custom) && base.custom.enabled === true))
         )
           doc.notes = doc.notes.filter((n) => n !== 'no damage roll');
-        doc.notes = doc.notes.filter((n) => !limitedNoteGone(n, data.effects));
+        doc.notes = doc.notes.filter(
+          (n) =>
+            !limitedNoteGone(n, data.effects) &&
+            !castNoteGone(n, ctx, (data.system as Raw | undefined)?.activities),
+        );
         doc.notes.push(...sideNote(found, res), ...res.notes);
         // Loot that now does something is written as another type.
         if (data.type === 'loot' && ITEM_PROPS.has(origin.prop)) {

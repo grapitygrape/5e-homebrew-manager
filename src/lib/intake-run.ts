@@ -13,6 +13,7 @@
  * replies exports the brew once per call (the dry run), so it yields to the
  * page between calls and reports progress.
  */
+import '#lib/engine/renderer-facts.ts';
 import {
   getIntakeFiles,
   getIntakeReplies,

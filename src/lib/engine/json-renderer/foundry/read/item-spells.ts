@@ -20,7 +20,16 @@
  *   - `notes` lists what the reader saw but couldn't turn into data.
  */
 import type { Entity } from '../entity.ts';
-import { strings, untag } from './text.ts';
+import { readSpellCosts, spellKey } from './item-spell-costs.ts';
+import {
+  PER_ONE,
+  readSpellLimits,
+  unsaid,
+  type SpellLimit,
+} from './item-spell-limits.ts';
+import { itemPassages } from './item-text.ts';
+import { statedCharges, statedPeriod } from './item.ts';
+import { sentences, strings, untag } from './text.ts';
 
 /** How an item's spell is paid for. */
 export type ItemSpellUse =
@@ -36,6 +45,8 @@ export type ItemSpellUse =
       uses: number;
       period: 'day' | 'rest' | 'limited';
       each: boolean;
+      /** When its text says they come back, if not at dawn or after a rest. */
+      back?: string;
     }
   /** Paid from a named resource the item keeps ("resource" spells). */
   | { kind: 'resource'; cost: number; resource: string };
@@ -56,6 +67,11 @@ export interface ItemSpell {
    * additional charge"); `max` is the most charges one casting may take.
    */
   upcast?: { max?: number };
+  /** How often its text says it can be cast, when nothing else pays. */
+  limit?: SpellLimit;
+  /** The sentence that limits it in words this couldn't tie to it, or whose
+   * limit it is this couldn't tell. */
+  unsaid?: string;
 }
 
 export interface ItemSpellsReading {
@@ -96,24 +112,6 @@ function dcIn(text: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
-const NUMBER: Record<string, number> = {
-  a: 1,
-  an: 1,
-  one: 1,
-  two: 2,
-  three: 3,
-};
-const count = (s: string) => NUMBER[s.toLowerCase()] ?? Number(s);
-
-/** The charges a string says casting takes: "expend 1 of the cube's charges to cast". */
-function costIn(plain: string): number | undefined {
-  const m =
-    /\bexpend(?:ing)? (\d+|an?|one|two|three) (?:of (?:the|its) [^.]{0,20}?)?charges? to cast\b/i.exec(
-      plain,
-    );
-  return m ? count(m[1]) : undefined;
-}
-
 /** The first attack bonus a string sets: "{@hit 5}", "+5 to hit". */
 function attackIn(text: string): number | undefined {
   const m =
@@ -126,6 +124,23 @@ function attackIn(text: string): number | undefined {
 const NOT_ITS_OWN =
   /using your (?:own )?(?:spell save DC|spellcasting ability)/i;
 
+/** Whether an item's text ties a cost or a limit to one of its spells, beside
+ * what its record says. */
+export function textPays(rec: Entity, spell: string): boolean {
+  const names = [rec.attachedSpells].flatMap(function all(x): string[] {
+    return typeof x === 'string'
+      ? [ref(x).name]
+      : x && typeof x === 'object'
+        ? Object.values(x).flatMap(all)
+        : [];
+  });
+  const key = spellKey(spell);
+  return (
+    !!readSpellCosts(rec, names).each.get(key) ||
+    readSpellLimits(rec, names).has(key)
+  );
+}
+
 export function readItemSpells(rec: Entity): ItemSpellsReading {
   const notes: string[] = [];
   const spells: ItemSpell[] = [];
@@ -133,8 +148,9 @@ export function readItemSpells(rec: Entity): ItemSpellsReading {
   const potion = /^P(\||$)/.test(String(rec.type ?? ''));
   if (!att) return { spells, bonusAction: false, potion, notes };
 
-  const charged = rec.charges != null;
-  // Spells the record lists as at will stay so; "other" ones may cost charges.
+  const charged = rec.charges != null || !!statedCharges(rec);
+  // Spells the record lists as at will stay so unless the text names their
+  // own price; "other" ones take what any of the item's spells do.
   const fromWill = new Set<ItemSpell>();
   const add = (s: string, use: ItemSpellUse) => {
     const r = ref(s);
@@ -178,6 +194,10 @@ export function readItemSpells(rec: Entity): ItemSpellsReading {
     if (a.ritual) notes.push('ritual spells are cast as at will');
   }
 
+  const costs = readSpellCosts(
+    rec,
+    spells.map((s) => s.name),
+  );
   // What the text says about each spell, string by string.
   const texts = strings(rec.entries ?? []).concat(
     // A table row is one string per cell; read the row as one.
@@ -185,7 +205,6 @@ export function readItemSpells(rec: Entity): ItemSpellsReading {
   );
   let itemDc: number | undefined;
   let itemAttack: number | undefined;
-  let itemCost: number | undefined;
   let bonusAction = false;
   for (const t of texts) {
     const tags = [...t.matchAll(SPELL_TAG)];
@@ -201,10 +220,18 @@ export function readItemSpells(rec: Entity): ItemSpellsReading {
       if (/\bspells?\b/i.test(plain)) {
         itemDc ??= dc;
         itemAttack ??= attack;
-        itemCost ??= costIn(plain);
       }
       continue;
     }
+    // More charges cast higher what was cast just before, not all it casts.
+    let last = named;
+    const higher = new Set<string>();
+    for (const one of sentences(t)) {
+      const here = [...one.matchAll(SPELL_TAG)].map((m) => norm(m[1]));
+      if (here.length) last = here;
+      if (UPCAST.test(untag(one))) for (const n of last) higher.add(n);
+    }
+    const upcasts = higher.size > 0;
     for (const s of spells) {
       const i = named.indexOf(norm(s.name));
       if (i < 0) continue;
@@ -220,10 +247,10 @@ export function readItemSpells(rec: Entity): ItemSpellsReading {
           ? new RegExp(`\\b${LEVEL}`, 'i').exec(plain)
           : null);
       if (version) s.level ??= Number(version[1] ?? version[2]);
-      const cost = costIn(plain);
-      if (cost != null && s.use.kind === 'will' && charged && !fromWill.has(s))
-        s.use = { kind: 'charges', cost };
-      if (UPCAST.test(plain)) {
+      if (
+        higher.has(norm(s.name)) ||
+        (upcasts && costs.more.has(spellKey(s.name)))
+      ) {
         const max = /no more than (\d+) charges/i.exec(plain);
         s.upcast = max ? { max: Number(max[1]) } : {};
       }
@@ -237,17 +264,25 @@ export function readItemSpells(rec: Entity): ItemSpellsReading {
       }
     }
   }
+  backAt(rec, spells);
   for (const s of spells) {
-    // "Expend 1 of its charges to cast one of the following spells."
-    if (
-      s.use.kind === 'will' &&
-      charged &&
-      itemCost != null &&
-      !fromWill.has(s)
-    )
-      s.use = { kind: 'charges', cost: itemCost };
+    const cost =
+      costs.each.get(spellKey(s.name)) ?? (fromWill.has(s) ? 0 : costs.all);
+    if (s.use.kind === 'will' && charged && cost)
+      s.use = { kind: 'charges', cost };
     if (s.dc == null && itemDc != null) s.dc = itemDc;
     if (s.attack == null && itemAttack != null) s.attack = itemAttack;
+  }
+  const names = spells.map((s) => s.name);
+  const limits = readSpellLimits(rec, names);
+  for (const s of spells) {
+    if (s.use.kind !== 'will') continue;
+    const limit = limits.get(spellKey(s.name));
+    const free = costs.each.get(spellKey(s.name)) === 0;
+    const quote = limit || free ? undefined : unsaid(rec, s.name, names);
+    if (limit) s.limit = limit;
+    // One the record has at will is, unless it is "once per month".
+    if (quote && (!fromWill.has(s) || PER_ONE.test(quote))) s.unsaid = quote;
   }
   return { spells, bonusAction, potion, notes };
 }
@@ -265,6 +300,40 @@ const UPCAST =
   /increase the (?:spell(?:'s| slot)|slot) level by (?:1|one) for each additional charge/i;
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A sentence that says when something can be done again. */
+const AGAIN =
+  /\bagain\b[^.]*\b(?:until|before)\b|\bbefore\b[^.]*\bagain\b|\bregain(?:s|ed)?\b[^.]*\b(?:uses?|ability|property)\b|\bonce (?:per|every|each) (?:short|long)\b/i;
+
+/**
+ * Gives the spells the record counts by the day or the rest what their text
+ * says of when they come back ("until the next dusk", "until you finish a
+ * long rest"): the first such sentence after the spell in its own part of
+ * the text, else the one time the whole text gives.
+ */
+function backAt(rec: Entity, spells: ItemSpell[]): void {
+  const passages = itemPassages(rec.entries).map((p) => sentences(p.text));
+  const said = (lines: string[]) =>
+    lines
+      .map(untag)
+      .filter((s) => AGAIN.test(s))
+      .map(statedPeriod);
+  const all = new Set(passages.flatMap(said));
+  for (const s of spells) {
+    if (s.use.kind !== 'uses' || s.use.period === 'limited') continue;
+    const names = (t: string) =>
+      [...t.matchAll(SPELL_TAG)].some((m) => norm(m[1]) === norm(s.name));
+    const near = passages
+      .filter((lines) => lines.some(names))
+      .map((lines) => said(lines.slice(lines.findIndex(names))))
+      .filter((found) => found.length)
+      .map(([first]) => first);
+    const back = near.length
+      ? new Set(near).size === 1 && near[0]
+      : all.size === 1 && [...all][0];
+    if (back) s.use.back = back;
+  }
+}
 
 /** Each table row's cells joined into one string, so a row reads as a whole. */
 function rowTexts(node: unknown): string[] {

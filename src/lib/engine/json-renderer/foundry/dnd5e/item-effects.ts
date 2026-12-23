@@ -58,6 +58,34 @@ function wearing(limit?: BonusLimit | null): Filter[] {
   return none.map((k) => ({ k: `attributes.ac.${String(k)}`, o: 'empty' }));
 }
 
+/** dnd5e's skills by name. */
+export const SKILLS: Readonly<Record<string, string>> = {
+  acrobatics: 'acr',
+  'animal handling': 'ani',
+  arcana: 'arc',
+  athletics: 'ath',
+  deception: 'dec',
+  history: 'his',
+  insight: 'ins',
+  intimidation: 'itm',
+  investigation: 'inv',
+  medicine: 'med',
+  nature: 'nat',
+  perception: 'prc',
+  performance: 'prf',
+  persuasion: 'per',
+  religion: 'rel',
+  'sleight of hand': 'slt',
+  stealth: 'ste',
+  survival: 'sur',
+};
+
+/** dnd5e's language keys where they aren't the name. */
+const LANGUAGE_KEYS: Record<string, string> = {
+  'common sign language': 'sign',
+  'deep speech': 'deep',
+};
+
 const SPEEDS: SpeedMode[] = ['walk', 'burrow', 'climb', 'fly', 'swim'];
 
 /** dnd5e's condition keys (CONFIG.DND5E.conditionTypes). */
@@ -179,6 +207,26 @@ export function itemEffectChanges(
         b.grantLimits[`conditionImmune:${v}`],
       );
     else notes.push(`condition immunity "${v}" has no dnd5e key`);
+  }
+  if (b.standing) {
+    const { senses, advantage, languages } = b.standing;
+    for (const [sense, feet] of Object.entries(senses))
+      add(`system.attributes.senses.ranges.${sense}`, String(feet), 'upgrade');
+    const modes = [
+      ...advantage.saves.map((s) =>
+        s === 'death' || s === 'concentration'
+          ? `attributes.${s}`
+          : `abilities.${s}.save`,
+      ),
+      ...advantage.checks.map((a) => `abilities.${a}.check`),
+      ...advantage.skills.flatMap((s) =>
+        SKILLS[s] ? [`skills.${SKILLS[s]}`] : [],
+      ),
+      ...(advantage.initiative ? ['attributes.init'] : []),
+    ];
+    for (const m of new Set(modes)) add(`system.${m}.roll.mode`, '1', 'add');
+    for (const l of new Set(languages))
+      add('system.traits.languages.value', LANGUAGE_KEYS[l] ?? l, 'add');
   }
   const speed = (
     m: string,
@@ -330,6 +378,10 @@ export const isAsideEffect = (e: Record<string, unknown>): boolean => {
   );
 };
 
+/** The id of the effect that carries an item's own bonuses. */
+export const bonusEffectId = (ownerId: string): string =>
+  stableId(`${ownerId}:effect:bonuses`);
+
 /**
  * An item's effects: one always on, and one turned off for each bonus,
  * resistance, immunity or speed that counts only against or while something, named for when to turn it on ("+2
@@ -435,7 +487,7 @@ export function itemEffect(
   transfer: boolean,
 ): EffectData {
   return {
-    _id: stableId(`${ownerId}:effect:bonuses`),
+    _id: bonusEffectId(ownerId),
     name,
     type: 'base',
     system: {

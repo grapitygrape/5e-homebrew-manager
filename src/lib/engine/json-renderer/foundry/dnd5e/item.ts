@@ -29,11 +29,28 @@ import { isSiteSource } from '../../core/sources.ts';
 import type { Entity } from '../entity.ts';
 import { slugify } from '../read/class.ts';
 import type { Dice } from '../read/dice.ts';
-import { readItem, type ItemCategory, type ItemReading } from '../read/item.ts';
+import {
+  ITEM_WAITS,
+  heldVolume,
+  passesFor,
+  readItem,
+  wieldedAs,
+  type ItemCategory,
+  type ItemReading,
+} from '../read/item.ts';
 import { readItemBonuses } from '../read/item-bonuses.ts';
+import { readExtraDamage } from '../read/item-damage.ts';
 import { readItemRolls } from '../read/item-rolls.ts';
 import { readItemSpells } from '../read/item-spells.ts';
-import { strings, untag } from '../read/text.ts';
+import {
+  itemText,
+  limitedPassages,
+  limitsOnOutcome,
+  spellCost,
+  readItemPowers,
+  type ItemPower,
+} from '../read/item-text.ts';
+import { sentences, strings, untag } from '../read/text.ts';
 import {
   ACTIVITY_REMOVED,
   activity,
@@ -47,6 +64,7 @@ import {
   type EffectData,
 } from './activities.ts';
 import {
+  bonusEffectId,
   itemEffect,
   itemEffectChanges,
   itemEffects,
@@ -55,12 +73,35 @@ import {
   limitedNotes,
   rollChanges,
 } from './item-effects.ts';
-import { itemSpellActivities } from './item-spells.ts';
+import { itemSpellActivities, settleCasts } from './item-spells.ts';
+import {
+  extraDamageAttacks,
+  hasCharges,
+  isUse,
+  payment,
+  textActivities,
+  besideCasts,
+  idleNotes,
+  turnNotes,
+  unpaidNote,
+  unpaidSaves,
+  spending,
+  spendingOwn,
+  spendsOwnUses,
+  textOnlyNotes,
+  unreadNotes,
+  type TextActivities,
+  type Uses,
+} from './item-text.ts';
 import { isGenericVariant, variantToFoundry } from './magic-variant.ts';
 import { stableId } from './ids.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { baseItemId, baseWeaponCategory } from './traits.ts';
-import type { ExportedDocument, FoundryExportContext } from './types.ts';
+import type {
+  ExportedDocument,
+  FoundryExportContext,
+  TextReading,
+} from './types.ts';
 
 export type DocType =
   'weapon' | 'equipment' | 'consumable' | 'tool' | 'container' | 'loot';
@@ -456,22 +497,6 @@ const NO_WEAPON: NonNullable<ItemReading['weapon']> = {
   ammoType: '',
 };
 
-/** Spending `value` of an item's own uses; less than nothing puts them back. */
-const itemUsesTarget = (value: number) => ({
-  type: 'itemUses',
-  target: '',
-  value: String(value),
-  scaling: {},
-});
-
-const spending = (a: ActivityData, value: number): ActivityData => ({
-  ...a,
-  consumption: {
-    ...(a.consumption as object),
-    targets: [itemUsesTarget(value)],
-  },
-});
-
 /** How a weapon is reloaded: an action or a Bonus Action, as the Reload
  * property has it, or what the file's own reload property says. */
 function reloading(
@@ -698,9 +723,12 @@ function bonusEffects(
   system: Record<string, unknown>,
   ctx: FoundryExportContext,
   notes: string[],
+  readings: TextReading[],
 ): EffectData[] {
   const b = readItemBonuses(item);
   notes.push(...b.notes);
+  for (const quote of b.standing?.quotes ?? [])
+    readings.push({ what: 'effect', effect: bonusEffectId(id), quote });
   // A weapon's or its ammunition's bonus is the item's own.
   const own = !!system.damage || r.category === 'ammunition';
   const changes = [
@@ -790,6 +818,68 @@ function withBase(item: Entity, ctx: FoundryExportContext): Entity {
   } as Entity;
 }
 
+/**
+ * An item its text says can be wielded as a weapon the rules have, as that
+ * weapon: its dice and properties, the bonus the text gives. An instrument
+ * stays a tool (2026-12-22, decision 100), and one whose side data asks
+ * for a type is that type. Undefined when the text says no such thing or the
+ * export can't find the weapon.
+ */
+function asWeapon(
+  item: Entity,
+  ctx: FoundryExportContext,
+): { item: Entity; quote: string } | undefined {
+  if (ctx.sideDataType || readItem(item).category === 'tool') return undefined;
+  const said = wieldedAs(item);
+  if (!said || !baseWeaponCategory(said.weapon)) return undefined;
+  const source = ctx.rules === '2024' ? 'xphb' : 'phb';
+  const base = ctx.findItem?.(said.weapon, source);
+  if (!base?.dmg1) return undefined;
+  const { weight: _, ...own } = Object.fromEntries(
+    FROM_BASE.filter((k) => base[k] != null).map((k) => [k, base[k]]),
+  );
+  return {
+    item: {
+      ...own,
+      ...item,
+      weapon: true,
+      baseItem: `${said.weapon}|${source}`,
+      ...(said.bonus &&
+        item.bonusWeapon == null && { bonusWeapon: said.bonus }),
+    } as Entity,
+    quote: said.quote,
+  };
+}
+
+/**
+ * The magic item another passes for, whose type it takes: before it is
+ * identified, players shouldn't know it is something different
+ * (2026-12-22, decision 103). Only a magic one: what looks like an ordinary
+ * lock is known for more once anyone looks at its magic.
+ */
+function lookAlike(
+  record: Entity,
+  ctx: FoundryExportContext,
+): LookAlike | undefined {
+  const said = record.rarity ? passesFor(record) : null;
+  if (!said) return undefined;
+  const item = ctx.findItem?.(said.name, said.source);
+  // One the export can't find still gives its name, when the text says even
+  // identifying it is no help.
+  if (!item)
+    return /\bidentif/i.test(said.quote)
+      ? { name: toTitleCase(said.name), quote: said.quote }
+      : undefined;
+  const r = readItem(item);
+  return r.magical ? { name: r.name, item, r, quote: said.quote } : undefined;
+}
+interface LookAlike {
+  name: string;
+  quote: string;
+  item?: Entity;
+  r?: ItemReading;
+}
+
 /** Whether a wonder things are kept in is a container. dnd5e gives those no
  * uses or activities, so one with any of them stays equipment. Effects any
  * item can carry, a container's while it's equipped. */
@@ -803,7 +893,23 @@ const keepsThings = (
   r.uses == null &&
   !r.limit &&
   !item.attachedSpells &&
-  !ctx.sideDataActivities;
+  !ctx.sideDataActivities &&
+  !ctx.sideDataAdds;
+
+/** The type an item that passes for another is written as: the other's. */
+const lookType = (
+  { item, r }: LookAlike,
+  ctx: FoundryExportContext,
+): [DocType, string] | undefined =>
+  !item || !r
+    ? undefined
+    : keepsThings(r, item, {
+          ...ctx,
+          sideDataActivities: false,
+          sideDataAdds: false,
+        })
+      ? ['container', '']
+      : docType(r);
 
 /** An item's document id (a journal's `{@item}` link finds it). */
 export const itemId = (source: string, name: string): string =>
@@ -814,13 +920,16 @@ export function itemToFoundry(
   ctx: FoundryExportContext,
 ): ExportedDocument {
   if (isGenericVariant(record)) return variantToFoundry(record, ctx);
-  const item = withBase(record, ctx);
+  const wielded = asWeapon(record, ctx);
+  const item = withBase(wielded?.item ?? record, ctx);
   const r = readItem(item);
   const id = itemId(r.source, r.name);
   const notes = [...r.notes];
   // The type the file's side data asks for (`type`), else what it is.
+  const other = lookAlike(record, ctx);
   const [type, value] =
     askedType(r, ctx.sideDataType) ??
+    (other && lookType(other, ctx)) ??
     (keepsThings(r, item, ctx) ? ['container', ''] : docType(r));
   const equippable = type !== 'loot';
   const system: Record<string, unknown> = {
@@ -865,6 +974,10 @@ export function itemToFoundry(
     else if (r.charges != null || r.uses != null)
       notes.push("its charges are left out: dnd5e's containers have no uses");
   }
+  if (type === 'container' && r.limit)
+    notes.push(
+      'how often it can be used is left out: dnd5e gives containers no uses',
+    );
   if (r.attunementBy)
     notes.push(
       `attunement is limited (${r.attunementBy}); dnd5e doesn't check who attunes`,
@@ -901,7 +1014,17 @@ export function itemToFoundry(
       strength: r.armor.strength,
     });
   if (type === 'container')
-    system.capacity = capacity(r.capacity ?? packCapacity(item, ctx));
+    system.capacity = capacity(
+      r.capacity ??
+        packCapacity(item, ctx) ??
+        (other && {
+          weight: null,
+          volume: heldVolume(item),
+          count: null,
+          weightless: false,
+        }) ??
+        null,
+    );
 
   // The spells it casts, after the activities it already has.
   const own = (system.activities ?? {}) as Record<string, ActivityData>;
@@ -938,33 +1061,132 @@ export function itemToFoundry(
     } else if (
       casts.length === 1 &&
       !will &&
-      !Object.keys(own).length &&
-      r.limit?.apart !== 'all'
-    )
-      system.activities = {
-        [casts[0]._id as string]: spending(casts[0], 1),
-      };
+      !castFreely(item) &&
+      // A weapon's own attack takes nothing of its uses.
+      Object.values(own).every((a) => a.type === 'attack') &&
+      r.limit?.apart !== 'all' &&
+      // "Once per turn" is about what its hits do.
+      r.limit?.period !== 'turn'
+    ) {
+      const [cast] = casts;
+      const pays = spellCost(item);
+      if (pays)
+        system.activities = {
+          ...own,
+          [cast._id as string]:
+            'spends' in pays
+              ? spending(cast, pays.spends)
+              : spendingOwn(cast, pays.limit),
+        };
+      // Each of them counts its own.
+      if (pays && 'limit' in pays)
+        system.uses = { max: '', spent: 0, recovery: [] };
+      // The limit is on something else the item does.
+      if (!pays)
+        notes.push(
+          `${CAST_TAKES_NONE}: its text gives them to something else it does`,
+        );
+    }
   }
 
-  const effects = bonusEffects(id, r, item, system, ctx, notes);
+  const readings: TextReading[] = [wielded, other].flatMap((t) =>
+    t ? [{ what: 'type', field: 'type', quote: t.quote }] : [],
+  );
+  // What players see until the GM has it identified.
+  if (other)
+    system.unidentified = {
+      name: other.name,
+      ...(other.r && {
+        description: renderEntry(other.r.entries as never, 'foundry'),
+      }),
+    };
+  if (r.rolled?.quote && usable)
+    readings.push({
+      what: 'uses',
+      field: 'system.uses',
+      quote: r.rolled.quote,
+      assumed: `rolled once (${r.rolled.dice})`,
+    });
+  const effects = bonusEffects(id, r, item, system, ctx, notes, readings);
+  const text = usable ? fromItsText(id, r, item, type, system, ctx) : undefined;
+  if (text) {
+    effects.push(...text.effects);
+    notes.push(...text.notes);
+  }
+  // The spells nothing pays for yet.
+  if (usable && spells.of.size) {
+    const settled = settleCasts(item, spells.of, {
+      activities: (system.activities ?? {}) as Record<string, ActivityData>,
+      uses: system.uses as Uses | undefined,
+      stated: r.charges == null && r.uses == null,
+      consumed: type === 'consumable',
+      notes,
+    });
+    system.activities = settled.activities;
+    // Side data that brings its own activities may count on ours.
+    if (settled.uses && !ctx.sideDataActivities) system.uses = settled.uses;
+    notes.push(...settled.notes);
+    const none = notes.findIndex((n) => n.startsWith(CAST_TAKES_NONE));
+    if (
+      none >= 0 &&
+      [...spells.of.keys()].every((k) => !!paysOf(settled.activities[k]).length)
+    )
+      notes.splice(none, 1);
+  }
+  // What limits its spells or buttons that none of them holds.
+  const pressed = Object.values(
+    (system.activities ?? {}) as Record<string, ActivityData>,
+  );
+  if (
+    usable &&
+    type !== 'consumable' &&
+    !ctx.sideDataActivities &&
+    pressed.some((a) => a.type !== 'attack')
+  ) {
+    const told = limitsOnOutcome(item).filter(
+      (s) => !notes.some((n) => n.includes(s)),
+    );
+    notes.push(
+      ...textOnlyNotes(told),
+      ...idleNotes(item, notes, system.uses as Uses | undefined, pressed),
+    );
+  }
+  if (usable && type !== 'consumable' && !ctx.sideDataActivities)
+    notes.push(
+      ...turnNotes(item, notes, system.uses as Uses | undefined, pressed),
+    );
+  // The one use the text gives is on what has it, not on the item.
+  const gone = notes.findIndex((n) => n.endsWith(ITEM_WAITS));
+  if (gone >= 0 && !(system.uses as { max?: string } | undefined)?.max)
+    notes.splice(gone, 1);
   let light = lightEffect(id, r.name, r.light);
   // A potion, trinket or food with nothing else to do is used up by a plain
-  // "Use", as dnd5e's own are; not when its side data gives it activities.
+  // "Use", as dnd5e's own are, and so is one whose text only says what comes
+  // of drinking it; not when its side data gives it activities.
+  const nothing =
+    !ctx.sideDataAdds &&
+    !Object.keys((system.activities ?? {}) as object).length;
   if (
-    type === 'consumable' &&
-    USED.includes(value) &&
     !ctx.sideDataActivities &&
-    !Object.keys((system.activities ?? {}) as object).length
+    (type === 'consumable'
+      ? text?.wantsUse || (USED.includes(value) && nothing)
+      : // A jar of so many doses keeps the button that takes one.
+        usable && r.consumable && r.rolled && nothing)
   ) {
-    const use = utilityActivity(0, {
+    const base = {
       ownerId: id,
       activation: {
         // Drinking a potion is a bonus action under the 2024 rules.
         type: ctx.rules === '2024' && value === 'potion' ? 'bonus' : 'action',
         value: null,
       },
-    });
-    use.name = 'Use';
+    };
+    // A dose from a jar of so many heals as one alone does.
+    const use =
+      type !== 'consumable' && r.healing
+        ? healActivity(0, base, damagePart(r.healing))
+        : utilityActivity(0, base);
+    if (use.type === 'utility') use.name = 'Use';
     // A torch or candle burns, and shines, as long as its text says.
     if (r.burns) {
       use.duration = {
@@ -978,8 +1200,14 @@ export function itemToFoundry(
         use.effects = [{ _id: light._id }];
       }
     }
-    system.activities = consumeActivities(id, [use]);
+    system.activities = {
+      ...consumeActivities(id, [use]),
+      ...((system.activities ?? {}) as object),
+    };
   }
+  // Not gone before what comes of using it can be used.
+  if (text?.outlasts && (system.uses as { autoDestroy?: boolean }).autoDestroy)
+    system.uses = { ...(system.uses as object), autoDestroy: false };
   if (light) {
     effects.push(light);
     if (light.disabled) notes.push(...limitedNotes(lightChanges(r.light)));
@@ -1001,20 +1229,171 @@ export function itemToFoundry(
   const retyped = retypeLoot(data, r);
   if (retyped) notes.push(retyped);
   guardMagic(data);
-  return { name: r.name, data, notes };
+  const fromText = [...readings, ...(text?.readings ?? [])];
+  return {
+    name: r.name,
+    data,
+    notes,
+    ...(fromText.length && { fromText }),
+  };
 }
 
-/** Whether an activity spends the item's own uses. */
-function spendsOwnUses(a: ActivityData): boolean {
-  const targets = (a.consumption as { targets?: unknown[] } | undefined)
-    ?.targets;
-  return (Array.isArray(targets) ? targets : []).some((t) => {
-    const x = (t ?? {}) as Record<string, unknown>;
-    if (x.type !== 'itemUses' || x.target) return false;
-    const v = String(x.value ?? '1').trim();
-    return !v.startsWith('-') && v !== '0';
+/**
+ * What only the item's text has it do (`item-text.ts`), added to `system`
+ * beside the activities its fields gave. Not when the file's side data gives
+ * its activities. What a consumable's one use already does (heals, applies
+ * its effect, burns) isn't written twice.
+ */
+function fromItsText(
+  id: string,
+  r: ItemReading,
+  item: Entity,
+  type: DocType,
+  system: Record<string, unknown>,
+  ctx: FoundryExportContext,
+):
+  | (TextActivities & {
+      /** It still wants the plain "Use" that uses it up. */
+      wantsUse?: boolean;
+      /** It has something to use after it is used up. */
+      outlasts?: boolean;
+    })
+  | undefined {
+  if (ctx.sideDataActivities) return undefined;
+  const own = (system.activities ?? {}) as Record<string, ActivityData>;
+  const acts = Object.values(own);
+  const consumed = type === 'consumable' && r.category !== 'ammunition';
+  const extra = extraDamage(id, r, item, system);
+  const does = (p: ItemPower) => !!(p.save || p.check || p.damage || p.attack);
+  const read = readItemPowers(item, {
+    portion: r.portion,
+    dealt: extra.map((t) => t.quote),
   });
+  const notes = [...unreadNotes(read.unread), ...textOnlyNotes(read.noted)];
+  let powers = besideCasts(read.powers, acts).filter(
+    (p) =>
+      does(p) ||
+      // Plain gear to use or study is the model's to judge
+      // (2026-12-22).
+      (type !== 'loot' &&
+        !(consumed && (acts.length || r.burns)) &&
+        // Its reload is there already.
+        !(r.reload != null && /\breload/i.test(p.quote))),
+  );
+  // Several ways to use a thing that is used up once: which does it?
+  const using = powers.filter((p) => isUse(p) && !p.later);
+  const several = consumed && using.length > 1;
+  if (several) {
+    // The plain "Use" does; what else it gives comes after.
+    powers = powers
+      .filter((p) => !using.includes(p))
+      .map((p) => ({ ...p, later: true as const }));
+    notes.push(
+      ...unreadNotes(
+        using.slice(1).map((p) => ({ what: 'a second use', quote: p.quote })),
+      ),
+    );
+  }
+  if (!powers.length)
+    return extra.length || notes.length
+      ? { activities: [], effects: [], notes, readings: extra }
+      : undefined;
+  // Loot has no uses until its activities make it gear.
+  const uses = (
+    type === 'loot' ? itemUses(r, 'equipment', []) : system.uses
+  ) as { max?: string; recovery?: { period?: string }[] } | undefined;
+  const taken = acts.some((a) => spendsOwnUses(a));
+  const unpaid = consumed
+    ? []
+    : unpaidSaves(powers, {
+        max: uses?.max ?? '',
+        turn: uses?.recovery?.[0]?.period === 'turn',
+        // One the text states may be another property's.
+        stated: r.charges == null && r.uses == null,
+        taken,
+      });
+  notes.push(...unreadNotes(unpaid.map(unpaidNote)));
+  powers = powers.filter((p) => !unpaid.includes(p));
+  if (!powers.length)
+    return { activities: [], effects: [], notes, readings: extra };
+  const pay = payment(powers, {
+    charges: hasCharges(r, itemText(item)),
+    max: uses?.max ?? '',
+    turn: uses?.recovery?.[0]?.period === 'turn',
+    limited: limitedPassages(item),
+    taken,
+  });
+  const now = (system.activities ?? {}) as Record<string, ActivityData>;
+  const wantsUse = consumed && !acts.length && powers.every((p) => p.later);
+  const text = textActivities(
+    id,
+    powers,
+    r,
+    ctx,
+    Object.keys(now).length + (wantsUse ? 1 : 0),
+    { ...pay, itself: consumed && !taken },
+  );
+  // Every property that has a limit counts its own.
+  if (pay.own) system.uses = { max: '', spent: 0, recovery: [] };
+  system.activities = {
+    ...now,
+    ...Object.fromEntries(text.activities.map((a) => [a._id, a])),
+  };
+  return {
+    ...text,
+    notes: [...notes, ...text.notes],
+    readings: [...extra, ...text.readings],
+    wantsUse,
+    outlasts: consumed && text.activities.some((a) => !spendsOwnUses(a)),
+  };
 }
+
+/** The damage a weapon's or its ammunition's text adds to its own, in
+ * `system`: on its attacks, or ammunition's own damage, which dnd5e adds to
+ * the attack that fires it. */
+function extraDamage(
+  id: string,
+  r: ItemReading,
+  item: Entity,
+  system: Record<string, unknown>,
+): TextReading[] {
+  if (!r.weapon && r.category !== 'ammunition') return [];
+  const extras = readExtraDamage(item);
+  if (!extras.length) return [];
+  if (!r.weapon) {
+    const [e] = extras;
+    // One damage is all ammunition has, and nothing tells its targets apart.
+    if (extras.length > 1 || e.when) return [];
+    system.damage = { base: damagePart(e.roll), replace: false };
+    return [{ what: 'damage', field: 'system.damage.base', quote: e.quote }];
+  }
+  const own = (system.activities ?? {}) as Record<string, ActivityData>;
+  const attack = Object.values(own).find((a) => a.type === 'attack');
+  if (!attack) return [];
+  const made = extraDamageAttacks(
+    id,
+    r.name,
+    extras,
+    attack,
+    Object.keys(own).length,
+  );
+  system.activities = {
+    ...own,
+    [attack._id]: made.attack,
+    ...Object.fromEntries(made.more.map((a) => [a._id, a])),
+  };
+  return made.readings;
+}
+
+const CAST_TAKES_NONE = "casting its spell takes none of the item's uses";
+const paysOf = (a: ActivityData | undefined): unknown[] =>
+  (a?.consumption as { targets?: unknown[] } | undefined)?.targets ?? [];
+
+/** Whether its text says the spell can be cast at will: that spends nothing. */
+const castFreely = (item: Entity): boolean =>
+  sentences(strings(item.entries ?? []).join(' ')).some(
+    (s) => /\{@spell /.test(s) && /\bat will\b/i.test(s),
+  );
 
 /**
  * dnd5e gives loot no activities (decision 53): an item that would be loot
@@ -1041,12 +1420,15 @@ export function retypeLoot(
     system.uses && typeof system.uses === 'object'
       ? (system.uses as Record<string, unknown>)
       : undefined;
+  // Charges, or a use that comes back, outlast one use of it.
+  const lasts = r.charges != null || !!r.limit;
   const used =
     r.consumable ||
     // A lamp spends the oil in it, not itself.
-    (!r.burnsOil && acts.some((a) => spendsOwnUses(a))) ||
+    // Nor does a device spend itself with its charges.
+    (!r.burnsOil && !lasts && acts.some((a) => spendsOwnUses(a))) ||
     uses?.autoDestroy === true ||
-    (!r.burnsOil && String(uses?.max ?? '') === '1');
+    (!r.burnsOil && String(uses?.max ?? '') === '1' && !lasts);
   const type: DocType = used ? 'consumable' : 'equipment';
   data.type = type;
   system.type =

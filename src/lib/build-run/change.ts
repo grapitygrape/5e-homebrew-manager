@@ -1,0 +1,134 @@
+/**
+ * lib/build-run/change.ts — "make changes": merge a reply into the finished
+ * brew and send the run back through the Foundry stage.
+ */
+import { mergeIntoBrew, parseModelReply } from '#lib/engine/audit/brew-merge.ts';
+import { spliceSection } from '#lib/engine/build/book-passage.ts';
+import type { CreatorNote } from '#lib/engine/intake/index.ts';
+import { errorText } from '#lib/util.ts';
+import { planIntakeRun } from '../intake-run.ts';
+import { advanceBuild, reopenFoundry } from './advance.ts';
+import { apiBuildIo, type BuildIo } from './io.ts';
+import { measure } from './land.ts';
+
+/** What a change did: the records it replaced and added (as `prop:name`), the merge's warnings, and the kept old file. */
+export interface ChangeOutcome {
+  /** Replaced, then added. */
+  changed: string[];
+  replaced: string[];
+  added: string[];
+  warnings: string[];
+  backup: string;
+}
+
+/** The file was changed, but the Foundry pass could not be restarted; `outcome` is what was done. */
+export class ChangeStalledError extends Error {
+  constructor(
+    message: string,
+    readonly outcome: ChangeOutcome,
+  ) {
+    super(message);
+    this.name = 'ChangeStalledError';
+  }
+}
+
+/**
+ * Merge a model's reply into the finished brew, then send the run back to the
+ * Foundry stage so the changed records' Foundry data is asked again, accepted
+ * and saved. The brew's text is kept in the run folder first. A reply that
+ * can't be read, or changes no record, throws before anything is written.
+ * `appliedAt` and `savedAt` are cleared: the save stage would otherwise take
+ * the old accept, apply and save as still done. A failure after the file is
+ * written throws a `ChangeStalledError` that says so and carries the outcome.
+ * `notes`: what the creator asked to change in each record, passed on to its
+ * Foundry request (an action's activation is settled there, not in the file).
+ */
+export async function applyChange(
+  file: string,
+  reply: string,
+  io: BuildIo = apiBuildIo,
+  notes: CreatorNote[] = [],
+): Promise<ChangeOutcome> {
+  const { brewFile, raw } = await changeable(file, io);
+  const parsed = parseModelReply(reply);
+  const merged = mergeIntoBrew(raw, parsed);
+  const label = (e: { prop: string; name: string }): string => `${e.prop}:${e.name}`;
+  const replaced = merged.replaced.map(label);
+  const added = merged.added.map(label);
+  const changed = [...replaced, ...added];
+  if (!changed.length) throw new Error(`The reply changes no records.${merged.warnings.length ? ` ${merged.warnings.join(' ')}` : ''}`);
+  return writeChange(file, brewFile, raw, merged.text, { changed, replaced, added, warnings: merged.warnings }, io, notes);
+}
+
+/**
+ * Put the agent's answer for one book section (engine/build/book-passage.ts)
+ * in its place, then as `applyChange`: kept first, and the run goes back
+ * through the Foundry stage, which writes the book's journal again.
+ */
+export async function applyPassageChange(
+  file: string,
+  reply: string,
+  path: readonly (string | number)[],
+  io: BuildIo = apiBuildIo,
+  notes: CreatorNote[] = [],
+): Promise<ChangeOutcome> {
+  const { brewFile, raw } = await changeable(file, io);
+  const spliced = spliceSection(raw, path, reply);
+  const changed = [`${path[0]}:${spliced.name}`];
+  return writeChange(file, brewFile, raw, spliced.text, { changed, replaced: changed, added: [], warnings: spliced.warnings }, io, notes);
+}
+
+/** The finished run's brew file and its text, or why it can't be changed. */
+async function changeable(file: string, io: BuildIo): Promise<{ brewFile: string; raw: string }> {
+  const build = (await io.state(file)).build;
+  if (!build) throw new Error(`${file} has no build in progress.`);
+  if (!build.landedAt) throw new Error(`${file} has no homebrew file yet to change.`);
+  if (!io.readText || !io.saveText || !io.backupText) throw new Error('This run cannot change the file.');
+  return { brewFile: build.source.file, raw: await io.readText(build.source.file) };
+}
+
+/** Keep the old text, write the new, and send the run back through the Foundry stage. */
+async function writeChange(
+  file: string,
+  brewFile: string,
+  raw: string,
+  text: string,
+  parts: Omit<ChangeOutcome, 'backup'>,
+  io: BuildIo,
+  notes: CreatorNote[],
+): Promise<ChangeOutcome> {
+  const { changed } = parts;
+  // measured before anything is written: a failure here leaves the file as it was
+  const coverage = measure(await io.loadSource(file), text);
+  const backup = await io.backupText!(brewFile, raw);
+  await io.saveText!(brewFile, text);
+
+  const outcome: ChangeOutcome = { ...parts, backup };
+  const stalled = (e: unknown, next: string): ChangeStalledError =>
+    new ChangeStalledError(
+      `The file was changed (the old one is kept at ${backup}), but the Foundry pass could not restart: ${errorText(e)} ${next}`,
+      outcome,
+    );
+
+  // Planned before the stage moves: a run marked `foundry` with nothing
+  // asked would go straight on to save the old answers.
+  let planned: number;
+  try {
+    planned = (await planIntakeRun(brewFile, { io, notes })).calls;
+  } catch (e) {
+    // Nothing asked, the run is where it was: the same reply applied again plans the requests.
+    throw stalled(e, 'Apply the same reply again to try once more.');
+  }
+  try {
+    await reopenFoundry(file, io, coverage, changed);
+  } catch (e) {
+    // Requests that wait send the run back to the Foundry stage on the next check.
+    throw stalled(e, planned ? 'Check replies will pick the run up from here.' : 'Apply the same reply again to try once more.');
+  }
+  try {
+    await advanceBuild(file, io);
+  } catch (e) {
+    throw stalled(e, 'Check replies will pick the run up from here.');
+  }
+  return outcome;
+}

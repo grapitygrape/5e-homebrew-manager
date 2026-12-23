@@ -42,6 +42,7 @@ import { backgroundToFoundry } from './background.ts';
 import { racesToFoundry } from './race.ts';
 import { optionalFeatureToFoundry } from './optionalfeature.ts';
 import { rollTablesInside, tablesToFoundry } from './table.ts';
+import { readItem } from '../read/item.ts';
 import { linkDescriptions } from './journal-links.ts';
 import { rulesToFoundry } from './journal-rules.ts';
 import { deckJournalsToFoundry, decksToFoundry, linkedDecks } from './deck.ts';
@@ -51,9 +52,10 @@ import {
   addSubEntities,
   applySideDataToExport,
   ITEM_PROPS as ITEM_WRITER_PROPS,
+  sideDataGives,
 } from './side-data.ts';
 import { applyFolders } from './folders.ts';
-import { recordContext } from './rules.ts';
+import { recordContext, recordRules } from './rules.ts';
 import { addRecordsAndGaps } from './gaps.ts';
 import type {
   ExportedDocument,
@@ -72,6 +74,7 @@ export type {
   GapKind,
   PackFolder,
   RecordKey,
+  TextReading,
 } from './types.ts';
 export { GAP_KINDS, MODEL_GAP_KINDS } from './gaps.ts';
 
@@ -477,15 +480,12 @@ export function exportForFoundry(
           ? sideIndex.peek(prop, entity)?.data
           : undefined;
         const asked = peeked?.type;
-        const acts = peeked?.activities;
-        const withActs =
-          !!acts && typeof acts === 'object' && Object.keys(acts).length > 0;
         const own = recordContext(ctx, entity);
         const docs = [
           write(entity, {
             ...own,
             ...(typeof asked === 'string' && { sideDataType: asked }),
-            ...(withActs && { sideDataActivities: true }),
+            ...sideDataGives(peeked),
           }),
         ].flat();
         // The record's own document comes first (a background's feature
@@ -533,6 +533,11 @@ export function exportForFoundry(
   // The file's Foundry side data, over what the writers wrote.
   const side = applySideDataToExport(packs, sideIndex, ctx);
   failed.push(...side.failed);
+  for (const pack of packs)
+    for (const doc of pack.documents) {
+      keepRolled(doc);
+      keepReadings(doc);
+    }
   // Folders inside each compendium, from the records the documents came
   // from (their origins).
   if (opts.folders !== false)
@@ -552,6 +557,54 @@ export function exportForFoundry(
   }));
   unsupported.push(...side.unsupported);
   return { packs, unsupported, failed };
+}
+
+/**
+ * An item whose starting quantity was rolled once (`rollOnce`), after its
+ * side data: one that gives the most the roll can is the same number not yet
+ * rolled, so ours stays (2026-12-22, decision 102); any other count, or
+ * a button that rolls it, is the creator's, and the note goes.
+ */
+function keepRolled(doc: ExportedDocument): void {
+  const n = doc.notes.findIndex((x) => ROLLED_ONCE.test(x));
+  const record = doc.origin?.record;
+  if (n < 0 || !record || !ITEM_WRITER_PROPS.has(doc.origin!.prop)) return;
+  const system = doc.data.system as {
+    uses?: { max?: unknown };
+    activities?: object;
+  };
+  if (!system.uses) return;
+  const ours = ROLLED_ONCE.exec(doc.notes[n])![1];
+  const max = String(system.uses.max ?? '');
+  const most = String(readItem(record).rolled?.most);
+  // A button that takes a roll away, or gives one: "1d6 - 1" of the most.
+  const rolls = Object.values(system.activities ?? {}).some((a) =>
+    (a.consumption?.targets ?? []).some((t: { value?: unknown }) =>
+      /\dd\d/.test(String(t.value)),
+    ),
+  );
+  if (!rolls && (max === ours || max === most)) {
+    system.uses.max = ours;
+    return;
+  }
+  if (rolls && max === ours) system.uses.max = most;
+  doc.notes.splice(n, 1);
+  doc.fromText = doc.fromText?.filter((t) => t.what !== 'uses');
+}
+const ROLLED_ONCE = /\brolled once here, (\d+)\b/;
+
+/** A document's text readings that still hold: side data may have put
+ * others in the place of the activity or effect one speaks of. */
+function keepReadings(doc: ExportedDocument): void {
+  if (!doc.fromText) return;
+  const { activities } = (doc.data.system ?? {}) as { activities?: object };
+  const effects = (doc.data.effects ?? []) as { _id: string }[];
+  doc.fromText = doc.fromText.filter(
+    (t) =>
+      (!t.activity || t.activity in (activities ?? {})) &&
+      (!t.effect || effects.some((e) => e._id === t.effect)),
+  );
+  if (!doc.fromText.length) delete doc.fromText;
 }
 
 /** A brew's source names, from `_meta.sources` (the first one, or the one its entries use). */
@@ -598,11 +651,12 @@ export function exportableTypes(
   return out;
 }
 
-/** dnd5e's rules version for a brew: `_meta.edition` "one" is the 2024 rules. */
-export const brewRules = (brew: Record<string, unknown>): '2014' | '2024' =>
-  (brew._meta as { edition?: string } | undefined)?.edition === 'one'
-    ? '2024'
-    : '2014';
+/** dnd5e's rules version for a brew: `_meta.edition` "one" is the 2024 rules.
+ * A file that doesn't say, of an official source, goes by that source's date. */
+export const brewRules = (brew: Record<string, unknown>): '2014' | '2024' => {
+  const edition = (brew._meta as { edition?: string } | undefined)?.edition;
+  return recordRules({ edition, source: brewSource(brew).json }, '2014');
+};
 
 /**
  * Split a pack's documents into writes the bridge takes one at a time. A

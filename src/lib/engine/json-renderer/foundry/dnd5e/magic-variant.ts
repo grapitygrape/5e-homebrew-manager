@@ -66,7 +66,15 @@ import { sentences, strings, untag } from '../read/text.ts';
 import { readItemBonuses } from '../read/item-bonuses.ts';
 import { readItemSpells } from '../read/item-spells.ts';
 import {
+  itemText,
+  limitedPassages,
+  readItemPowers,
+} from '../read/item-text.ts';
+import { readExtraDamage } from '../read/item-damage.ts';
+import {
   activity,
+  attackActivity,
+  damagePart,
   markMagical,
   type ActivityData,
   type EffectData,
@@ -79,11 +87,29 @@ import {
   lightEffect,
   limitedNotes,
 } from './item-effects.ts';
-import { itemSpellActivities } from './item-spells.ts';
+import { itemSpellActivities, settleCasts } from './item-spells.ts';
+import {
+  extraDamageAttacks,
+  hasCharges,
+  besideCasts,
+  idleNotes,
+  turnNotes,
+  payment,
+  textActivities,
+  textOnlyNotes,
+  unpaidNote,
+  unpaidSaves,
+  unreadNotes,
+  type TextActivities,
+} from './item-text.ts';
 import { homebrewProperty, itemUses, WEAPON_PROPERTY } from './item.ts';
 import { baseWeaponCategory, traitKeys } from './traits.ts';
 import { FLAG_SCOPE } from './spell.ts';
-import type { ExportedDocument, FoundryExportContext } from './types.ts';
+import type {
+  ExportedDocument,
+  FoundryExportContext,
+  TextReading,
+} from './types.ts';
 
 type Raw = Record<string, unknown>;
 type Target = 'weapon' | 'equipment' | 'consumable' | 'tool';
@@ -350,16 +376,6 @@ function restrictions(rec: Entity, notes: string[], ctx: FoundryExportContext) {
   });
 }
 
-/** The most a roll of charges gives: "{@dice 1d8 + 1}" is 9. */
-function mostRolled(v: unknown): number | null {
-  const m = /^(\d+)d(\d+)\s*(?:([+-])\s*(\d+))?$/.exec(
-    untag(String(v ?? '')).trim(),
-  );
-  if (!m) return null;
-  const add = m[3] ? Number(`${m[3]}${m[4]}`) : 0;
-  return Number(m[1]) * Number(m[2]) + add;
-}
-
 /** The variant's price on top of the base item, in gp, when it has one. */
 function addedPrice(rec: Entity): number | null {
   const expr =
@@ -602,23 +618,14 @@ export function variantToFoundry(
   ];
   riders.forEach(markMagical);
 
-  // Its charges, which the enchantment gives the item it enchants. Rolled
-  // ones ("1d3 charges") are the most the roll gives, as dnd5e's own are.
-  const rolled = r.charges == null ? mostRolled(v.charges) : null;
-  if (rolled != null)
-    notes.push(
-      `its charges are rolled (${untag(String(v.charges))}); written as the most the roll gives, ${rolled}`,
-    );
-  else if (v.charges != null && r.charges == null)
+  // Its charges, which the enchantment gives the item it enchants; rolled
+  // ones ("1d3 charges") are rolled once (`readItem`).
+  if (v.charges != null && r.charges == null)
     notes.push(`its charges (${String(v.charges)}) aren't a number`);
-  const charged =
-    rolled != null ? readItem({ ...v, type: undefined, charges: rolled }) : r;
   // Its spells: cast activities the enchantment adds, on those charges or
   // each on its own uses ("1/day"), as dnd5e's official modules have them.
   const spells = itemSpellActivities(id, readItemSpells(v), ctx, 1, true);
   notes.push(...spells.notes);
-  for (const a of spells.activities)
-    a.visibility = riderVisibility(r.attunement);
   // Else the uses its text limits it to ("can't be used again until the next
   // dawn"), unless that's the count its spells already have.
   const usesLimited =
@@ -626,10 +633,88 @@ export function variantToFoundry(
     target.type !== 'consumable' &&
     (r.limit.apart ||
       !spells.activities.some((a) => (a.uses as { max?: string })?.max));
-  const uses =
-    charged.charges != null || usesLimited
-      ? itemUses(charged, target.type, notes)
-      : null;
+  let uses =
+    r.charges != null || usesLimited ? itemUses(r, target.type, notes) : null;
+  // What its text has the enchanted item do (`item-text.ts`).
+  const extra = extraDamage(
+    id,
+    name,
+    v,
+    target.type,
+    ctx,
+    1 + spells.activities.length,
+  );
+  let text: TextActivities | undefined;
+  if (!ctx.sideDataActivities) {
+    const read = readItemPowers(v, {
+      dealt: extra.readings.map((t) => t.quote),
+    });
+    const taken = spells.activities.some((a) =>
+      (a.consumption as { targets: { type: string }[] }).targets.some(
+        (t) => t.type === 'itemUses',
+      ),
+    );
+    const turn = uses?.recovery?.[0]?.period === 'turn';
+    const given = besideCasts(read.powers, spells.activities);
+    const unpaid = unpaidSaves(given, {
+      max: uses?.max ?? '',
+      turn,
+      stated: r.charges == null && r.uses == null,
+      taken,
+    });
+    const powers = given.filter((p) => !unpaid.includes(p));
+    notes.push(
+      ...unreadNotes([...read.unread, ...unpaid.map(unpaidNote)]),
+      ...textOnlyNotes(read.noted),
+    );
+    const pay = payment(powers, {
+      charges: hasCharges(r, itemText(v)),
+      max: uses?.max ?? '',
+      turn,
+      limited: limitedPassages(v),
+      taken,
+    });
+    text = textActivities(
+      id,
+      powers,
+      r,
+      ctx,
+      1 + spells.activities.length + extra.riders.length,
+      { ...pay, itself: false },
+    );
+    notes.push(...text.notes);
+    if (pay.own) uses = null;
+    if (powers.length)
+      notes.push(
+        ...idleNotes(v, notes, uses, [
+          ...spells.activities,
+          ...text.activities,
+        ]),
+      );
+    notes.push(
+      ...turnNotes(v, notes, uses, [...spells.activities, ...text.activities]),
+    );
+  }
+  // Its spells nothing pays for yet, beside what its text has it do.
+  if (!ctx.sideDataActivities && spells.of.size) {
+    const all = [...spells.activities, ...(text?.activities ?? [])];
+    const settled = settleCasts(v, spells.of, {
+      activities: Object.fromEntries(all.map((a) => [a._id, a])),
+      uses: (uses ?? undefined) as never,
+      stated: r.charges == null && r.uses == null,
+      consumed: target.type === 'consumable',
+      notes,
+    });
+    spells.activities = spells.activities.map((a) => settled.activities[a._id]);
+    uses = settled.uses?.max ? (settled.uses as typeof uses) : null;
+    notes.push(...settled.notes);
+  }
+  const added = [
+    ...spells.activities,
+    ...extra.riders,
+    ...(text?.activities ?? []),
+  ];
+  for (const a of added) a.visibility = riderVisibility(r.attunement);
   if (
     !uses &&
     spells.activities.some((a) =>
@@ -681,6 +766,7 @@ export function variantToFoundry(
       ? [change('system.attunement', r.attunement, 'override')]
       : []),
     ...fieldChanges(v, target.type, ctx, notes),
+    ...extra.changes,
     ...(price
       ? [
           change('system.price.value', String(price), 'add'),
@@ -720,7 +806,7 @@ export function variantToFoundry(
       {
         _id: enchantment._id,
         riders: {
-          activity: spells.activities.map((a) => a._id),
+          activity: added.map((a) => a._id),
           effect: riders.map((e) => e._id),
           item: [],
         },
@@ -771,17 +857,98 @@ export function variantToFoundry(
           : {}),
         // A limit its text states is the enchanted item's alone; charges are
         // also what its own spells here spend.
-        ...(uses && charged.charges != null && { uses }),
+        ...(uses && r.charges != null && { uses }),
         activities: Object.fromEntries(
-          [...enchants, ...spells.activities].map((a) => [a._id, a]),
+          [...enchants, ...added].map((a) => [a._id, a]),
         ),
       },
-      effects: [enchantment, ...riders],
+      effects: [enchantment, ...riders, ...(text?.effects ?? [])],
       flags: {
         [FLAG_SCOPE]: { source, name, exporter: 'magicvariant@1' },
       },
     },
   };
+  (text?.effects ?? []).forEach(markMagical);
   flagRiders(doc.data);
+  const fromText: TextReading[] = [
+    ...(bonuses.standing?.quotes ?? []).map((quote) => ({
+      what: 'effect' as const,
+      effect: stableId(`${id}:effect:rider`),
+      quote,
+    })),
+    ...extra.readings.map((t) =>
+      t.field ? { ...t, effect: enchantment._id } : t,
+    ),
+    ...(text?.readings ?? []),
+  ];
+  if (fromText.length) doc.fromText = fromText;
   return doc;
+}
+
+/**
+ * The damage a variant's text adds to the weapon's own: on every attack of
+ * the enchanted weapon as a change (what dnd5e's own variants do with
+ * `system.damage.parts`, which would add it to the saves they bring too), or
+ * as a second attack it gains, named for the only hits that deal it.
+ * Ammunition has no attack: its own damage, which dnd5e adds to the attack
+ * that fires it, is set instead.
+ */
+function extraDamage(
+  id: string,
+  name: string,
+  v: Entity,
+  type: Target,
+  ctx: FoundryExportContext,
+  first: number,
+): { changes: Change[]; riders: ActivityData[]; readings: TextReading[] } {
+  const ammo = type === 'consumable';
+  const extras =
+    (ammo || type === 'weapon') && !ctx.sideDataActivities
+      ? readExtraDamage(v)
+      : [];
+  const always = extras.filter((e) => !e.when);
+  const readings: TextReading[] = always.map((e) => ({
+    what: 'damage',
+    field: ammo ? 'system.damage.base' : 'activities[attack].damage.parts',
+    quote: e.quote,
+  }));
+  if (ammo) {
+    // One damage is all it has, and nothing tells its targets apart.
+    if (extras.length !== 1 || !always.length)
+      return { changes: [], riders: [], readings: [] };
+    const { number, denomination, bonus, types } = damagePart(always[0].roll);
+    const set = (key: string, value: string) =>
+      change(`system.damage.base.${key}`, value, 'override');
+    return {
+      changes: [
+        set('number', String(number)),
+        set('denomination', String(denomination)),
+        ...(bonus ? [set('bonus', bonus)] : []),
+        ...types.map((t) => change('system.damage.base.types', t, 'add')),
+      ],
+      riders: [],
+      readings,
+    };
+  }
+  // The change reaches the attacks it gains too, so they hold only their own.
+  const attacks = extraDamageAttacks(
+    id,
+    name,
+    extras.filter((e) => e.when),
+    attackActivity(
+      0,
+      { ownerId: id, activation: { type: 'action', value: null } },
+      '',
+      '',
+      [],
+    ),
+    first,
+  );
+  return {
+    changes: always.map((e) =>
+      change('activities[attack].damage.parts', damagePart(e.roll), 'add'),
+    ),
+    riders: attacks.more,
+    readings: [...readings, ...attacks.readings],
+  };
 }

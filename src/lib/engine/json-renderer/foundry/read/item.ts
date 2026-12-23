@@ -19,10 +19,17 @@
  */
 import { damageTypeName } from '../../item/format.ts';
 import type { Entity } from '../entity.ts';
-import { healingRoll, parseDice, type Dice, type Roll } from './dice.ts';
+import {
+  healingRoll,
+  parseDice,
+  rollOnce,
+  type Dice,
+  type Roll,
+} from './dice.ts';
 import { settled, statements } from './bonus-limit.ts';
 import { readItemLight, type ItemLight } from './item-light.ts';
 import { readItemSpells } from './item-spells.ts';
+import { takesOne } from './item-text.ts';
 import { sentences, strings, untag } from './text.ts';
 
 /** What kind of thing an item is, from its 5etools type and flags. */
@@ -134,6 +141,12 @@ export interface ItemReading {
   /** A magic item that can serve as a spellcasting focus. */
   focusable: boolean;
   charges: number | null;
+  /** Its charges or uses are rolled when it is found ("1d6 + 3 beads"):
+   * the roll, as printed, and the sentence that gives it when only the text
+   * does. The number itself is rolled once (`rollOnce`). */
+  rolled: { dice: string; most: number; quote?: string } | null;
+  /** What it is used up by, one word: "bead", "dose"; '' when nothing says. */
+  portion: string;
   /** When charges come back ("dawn"), and how many ("1d6 + 1"; '' for all). */
   recharge: { period: string; amount: string } | null;
   /** Uses its text gives it ("The kit has ten uses"), when it has no charges. */
@@ -175,9 +188,14 @@ export interface ItemReading {
 /** How many uses, and when they come back: dnd5e's recovery period, and a
  * formula when only some do. */
 export interface StatedLimit {
-  max: number;
+  /** A number, or the bearer's own Proficiency Bonus. */
+  max: number | '@prof';
   period?: string;
   amount?: string;
+  /** How long until it comes back, in the text's words, when it is a wait
+   * no recovery period is ("until 7 days have passed"): the text's to say
+   * (2026-12-22, decision 101). */
+  waits?: string;
   /** Whether all or some of the limits the text sets are a named property's
    * own, in a part of the text that casts no spell. */
   apart?: 'all' | 'some';
@@ -393,9 +411,9 @@ const isWorn = (rec: Entity, typeCode: string): boolean => {
 const FRACTION: Record<string, number> = { '½': 0.5, '¼': 0.25, '¾': 0.75 };
 
 /** The cubic feet that text gives. */
-function heldVolume(rec: Entity): number | null {
-  const m = /([\d.]+|[½¼¾]) cubic f(?:oo|ee)t/i.exec(plainText(rec));
-  return m ? (FRACTION[m[1]] ?? num(m[1])) : null;
+export function heldVolume(rec: Entity): number | null {
+  const m = /([\d.]+|[½¼¾]|\ba) cubic f(?:oo|ee)t/i.exec(plainText(rec));
+  return m ? (/^a$/i.test(m[1]) ? 1 : (FRACTION[m[1]] ?? num(m[1]))) : null;
 }
 
 function category(rec: Entity, typeCode: string): ItemCategory {
@@ -573,6 +591,55 @@ const returns = (rec: Entity): boolean =>
       ),
   );
 
+/** "The staff can be wielded as a magic quarterstaff that grants a +1 bonus
+ * to attack and damage rolls made with it": the weapon it can be used as, by
+ * name, with its bonus and the sentence. Only with no condition: "while the
+ * blade is extended, it can be used as …" is one of its states. */
+const WIELDED =
+  /^(?:it|(?:the|this|[A-Z])(?:[\w'’-]*)(?: [\w'’-]+){0,4}?) (?:is an? [\w ]+ that )?(?:(?:can (?:also )?be|also) (?:wielded|used)|can (?:also )?function|(?:also )?functions) as an? (?:magic(?:al)? )?(?:\+(\d) )?(?:magic(?:al)? )?([a-z][a-z ]+?)(?:(?:,? (?:that|which) (?:grants?|gives|has)(?: you)?| and you have|,? granting you| with) an? \+(\d) bonus to (?:the )?attack (?:rolls )?and damage rolls(?: you make)?(?: (?:made )?with it)?)?\.$/i;
+
+export function wieldedAs(
+  rec: Entity,
+): { weapon: string; bonus: string; quote: string } | null {
+  if (rec.dmg1 || rec.weapon || rec.weaponCategory) return null;
+  for (const e of list(rec.entries))
+    if (typeof e === 'string')
+      for (const quote of sentences(untag(e))) {
+        const m = WIELDED.exec(quote);
+        if (m) {
+          const n = m[1] ?? m[3];
+          return {
+            weapon: m[2].toLowerCase(),
+            bonus: n ? `+${n}` : '',
+            quote,
+          };
+        }
+      }
+  return null;
+}
+
+/** "This bag superficially resembles a bag of holding", "appears to be a
+ * pearl of power to anyone who tries to identify it": the item it passes for,
+ * by its tag. */
+export function passesFor(
+  rec: Entity,
+): { name: string; source: string; quote: string } | null {
+  const [first] = list(rec.entries).filter((e) => typeof e === 'string');
+  for (const s of sentences(String(first ?? '')).slice(0, 3)) {
+    const m =
+      /\b(?:resembles|appears to be) (?:an? )?\{@item ([^}|]+)(?:\|([^}|]*))?[^}]*\}/i.exec(
+        s,
+      );
+    if (m)
+      return {
+        name: m[1].trim(),
+        source: m[2]?.trim() || 'dmg',
+        quote: untag(s),
+      };
+  }
+  return null;
+}
+
 /** The first healing roll the text prints. */
 function readHealing(entries: unknown[]): Roll | null {
   for (const str of strings(entries))
@@ -642,9 +709,36 @@ export function readItem(rec: Entity): ItemReading {
   const counts = held.map(num).filter((n): n is number => n != null);
   if (slots.length > 1)
     notes.push("it holds a mix of items, which dnd5e's capacity can't count");
-  const charges = num(rec.charges);
+  const seed = `${String(rec.name)}|${String(rec.source)}`.toLowerCase();
+  const chargeDice =
+    typeof rec.charges === 'string' ? parseDice(untag(rec.charges)) : null;
+  const charges = chargeDice ? rollOnce(chargeDice, seed) : num(rec.charges);
+  const limit = charges == null ? statedLimit(rec) : null;
+  const stated =
+    charges == null
+      ? statedUses(list(rec.entries), String(rec.name ?? ''))
+      : null;
+  const counted =
+    charges == null && stated == null && cat !== 'ammunition' && rarity
+      ? rolledUses(rec, limit)
+      : null;
+  const rolled = chargeDice
+    ? { dice: untag(String(rec.charges)), most: mostOf(chargeDice) }
+    : counted && {
+        dice: counted.dice,
+        most: mostOf(counted.roll),
+        quote: counted.quote,
+      };
   const consumable = CONSUMED.has(cat) || tags.includes('CNS');
   const rechargeAmount = untag(String(rec.rechargeAmount ?? '')).trim();
+  if (rolled)
+    notes.push(
+      `its ${chargeDice ? 'charges' : 'uses'} are rolled when it is found (${rolled.dice}); rolled once here, ${charges ?? rollOnce(counted!.roll, seed)}, for the GM to change`,
+    );
+  if (limit?.waits)
+    notes.push(
+      `${waitsFor('it', limit.waits)}, which dnd5e can't time: ${ITEM_WAITS}`,
+    );
   return {
     name: String(rec.name ?? ''),
     source: String(rec.source ?? ''),
@@ -700,14 +794,10 @@ export function readItem(rec: Entity): ItemReading {
       charges != null && rec.recharge
         ? { period: String(rec.recharge), amount: rechargeAmount }
         : null,
-    uses:
-      charges == null
-        ? statedUses(
-            Array.isArray(rec.entries) ? rec.entries : [],
-            String(rec.name ?? ''),
-          )
-        : null,
-    limit: charges == null ? statedLimit(rec) : null,
+    uses: stated ?? (counted && rollOnce(counted.roll, seed)),
+    rolled,
+    portion: counted?.portion ?? (stated ? 'use|dose|application' : ''),
+    limit,
     reload: num(rec.reload),
     firearm: Boolean(rec.firearm),
     burnsOil:
@@ -781,22 +871,136 @@ export function statedUses(entries: unknown[], name = ''): number | null {
   return n && n > 1 ? n : null;
 }
 
-const count = (word: string): number | null =>
+export const count = (word: string): number | null =>
   /^\d+$/.test(word) ? Number(word) : (COUNT[word.toLowerCase()] ?? null);
+
+/** "This necklace has 1d6 + 3 beads hanging from it", "When found, a
+ * container contains 1d6 + 1 ounces". */
+const ROLLED =
+  /^(?:when found, )?(?:the|this|these|an?|it)\b[^.]*?\b(?:contains?|has|have|holds?|comes with|(?:is|are) (?:\w+ly )?(?:filled|found) with) (\d*d\d+(?: ?[+-] ?\d+)?) ((?:(?!(?:of|and|other|levels?|hours|minutes|days)\b)[\w-]+,? ){0,4}?)(?!(?:entries|hours|minutes|days|runes)\b)([a-z]+)\b(?! of (?:stored|spell))/i;
+/** Words for what an item is used up by, whatever it is. */
+const PORTIONS =
+  /^(?:uses|doses|applications|charges|servings|pinches|ounces)$/i;
+
+/**
+ * Uses a roll gives when the item is found: so many beads, doses or pinches
+ * the text then takes one at a time ("you can detach a bead"). Not things it
+ * only has (gems set in a helm), nor a second kind beside them, nor beads
+ * that are each back at dawn (`limit`).
+ */
+function rolledUses(
+  rec: Entity,
+  limit: StatedLimit | null,
+): { roll: Dice; dice: string; quote: string; portion: string } | null {
+  const text = plainText(rec);
+  for (const quote of sentences(text)) {
+    const m = ROLLED.exec(quote);
+    if (!m) continue;
+    const roll = parseDice(m[1].replace(/^d/, '1d'));
+    // "is set with 1d10 diamonds, 2d10 rubies, …".
+    if (!roll || /\d*d\d+/.test(quote.slice(m.index + m[0].length))) continue;
+    const one = m[3]
+      .toLowerCase()
+      .replace(/(ch|sh|x|ss)es$/, '$1')
+      .replace(/ies$/, 'y')
+      .replace(/s$/, '');
+    if (
+      PORTIONS.test(m[3]) ||
+      (!limit && takesOne(one).test(text.replace(quote, '')))
+    )
+      return { roll, dice: m[1], quote, portion: one };
+  }
+  return null;
+}
+
+/** The end of the note on a use of the item's that nothing brings back. */
+export const ITEM_WAITS = "its use is there and doesn't come back by itself";
+
+/** "it can't be used again until 7 days have passed", "it can be used once per
+ * week". */
+export const waitsFor = (what: string, waits: string): string =>
+  /^once\b/.test(waits)
+    ? `${what} can be used ${waits}`
+    : `${what} can't be used again ${waits}`;
+
+const mostOf = (d: Dice): number => d.number * d.die + (Number(d.bonus) || 0);
 
 /** When uses come back, as dnd5e's recovery period: "at dawn", "until the
  * following dusk", "when you finish a Short or Long Rest". */
-function statedPeriod(text: string): string | undefined {
-  const m = /\b(dawn|dusk)\b|\bfinish an? (short|long)\b/i.exec(text);
+export function statedPeriod(text: string): string | undefined {
+  const m =
+    /\b(dawn|dusk|sunrise|sunset)\b|\b(?:finish(?:e[ds]|ing)?|complete[ds]?|completing|ha(?:s|ve) (?:taken|had)|takes?) (?:an? )?(short|long)\b(?= (?:or (?:short|long) )?rest)|\b(?:next|an?) (short|long) rest\b/i.exec(
+      text,
+    );
   if (!m) return undefined;
-  if (m[1]) return m[1].toLowerCase();
-  return m[2].toLowerCase() === 'short' ? 'sr' : 'lr';
+  if (m[1]) return /^(?:dawn|sunrise)$/i.test(m[1]) ? 'dawn' : 'dusk';
+  return /\bshort\b/i.test(m[2] ?? m[3]) ||
+    /\blong or (?:an? )?short rest\b/i.test(text)
+    ? 'sr'
+    : 'lr';
 }
+
+/** A wait of hours or more: "until 7 days have passed", "for 1d12 hours",
+ * "until a certain amount of time has passed". */
+const WAIT =
+  /^(?:until|for) (?:(?:an?|another|one|two|three|four|five|six|seven|eight|nine|ten|\d+(?:d\d+(?: ?[+-] ?\d+)?)?) (?:consecutive )?(?:hour|day|week|month|year)s?\b|a certain amount of time\b)/i;
+/** "Once three objects have been pulled from the bag, it can't …". */
+const AFTER_MANY =
+  /\bonce (\w+) [\w' -]+? ha(?:ve|s) been\b(?! used (?:twice|\w+ times))|\bfor the (second|third|fourth) time\b|\bused (twice|\w+(?= times))\b/i;
+const SO_MANY =
+  /^\W*(?:once|after|when|if)\b[^,]*?\b(?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|\d\d+)\b(?!(?:st|nd|rd|th)\b)(?![- ]*(?:foot|feet|ft|miles?|minutes?|hours?|days?|rounds?|cubic|square|hit points?|pounds?|gp|d\d)\b)[^,]*,/i;
+const TIME: Record<string, number> = {
+  second: 2,
+  twice: 2,
+  third: 3,
+  fourth: 4,
+};
+/** Broken for a while, not used; or done with one creature. */
+const NOT_A_USE =
+  /\b0 hit points\b(?!.*\bthis property\b)|\b(?:creature|target)s? (?:can['’]t|cannot)\b|\bonce an? (?:\w+ )?(?:creature|target)\b.*\b(?:can['’]t|cannot) do so\b/i;
+
+/** When a limited use is back: a period dnd5e times, or a wait it doesn't. */
+function backAt(words: string): Pick<StatedLimit, 'period' | 'waits'> | null {
+  // "until dawn seven days later".
+  if (/^(?:until|for) [^.]*\b(?:days|weeks|months|years?)\b/i.test(words))
+    return /\b(?:dawn|dusk)\b/i.test(words)
+      ? { waits: words.trim() }
+      : waiting(words);
+  const period = statedPeriod(words);
+  if (period) return { period };
+  return waiting(words);
+}
+
+function waiting(words: string): Pick<StatedLimit, 'period' | 'waits'> | null {
+  const wait = WAIT.exec(words);
+  if (!wait) return null;
+  return /^\w+ (?:24 hours|(?:a|one|1) day)\b/i.test(wait[0])
+    ? { period: 'day' }
+    : { waits: words.replace(/,.*/, '').trim() };
+}
+
+/** A limit only some uses bring: "On a 1–2, it can't be used again until",
+ * "If the target dies, you can't use it again until". */
+export const ON_OUTCOME =
+  /^\W*(?:on (?:an? )?(?:\d|roll\b|natural\b|odd\b|even\b|fail|success|hit\b|miss\b|result\b|critical\b)|(?:if|when|whenever) (?:you roll\b|the (?:roll|result|number|check|save|saving throw|attack|die)\b|(?:the|that|a|your|its?) ?[\w ]{0,20}?\b(?:dies|dead|killed|slain|destroyed|reduced to 0|drops? to 0|succeeds?|fails?|misses|hits?|saves?)\b|you (?:fail|succeed|miss)\b))/i;
 
 /** The item, or what it does, can't be used again; not a creature that
  * can't be affected again. */
 const AGAIN =
-  /\b(?:can['’]t|cannot) (?:be (?:used|activated|invoked)|use|do so|cast|activate|invoke|summon)\b[^.]{0,60}? again until ([^.]+)/i;
+  /\b(?:can['’]t|cannot|may not) (?:be (?:used|activated|invoked)|use|do so|cast|activate|invoke|summon)\b(?![^.]*\b(?:on|against) (?:that|the same|the) (?:target|creature)\b)[^.]{0,60}? again (?:(?:in )?this way )?((?:until|for) [^.]+)/i;
+
+/** "You must finish a long rest before you can use it again". */
+function restBefore(s: string): Pick<StatedLimit, 'period'> | null {
+  const m =
+    /\b(?:must|need(?:s)? to|ha(?:s|ve) to)\b([^.]*?\brest\b)[^.]*?\b(?:before|to)\b[^.]*?\b(?:used?|do so|activated?|invoked?)\b[^.]*?\bagain\b/i.exec(
+      s,
+    ) ??
+    /\b(an? (?:short|long) rest) must be (?:finished|completed)\b[^.]*\bagain\b/i.exec(
+      s,
+    );
+  const period = m && statedPeriod(m[1]);
+  return period ? { period } : null;
+}
 
 /** So many uses that come back together: "can be used three times, and it
  * regains all expended uses daily at dawn". */
@@ -811,6 +1015,16 @@ const apart = (rec: Entity, sentence: string): boolean =>
     return untag(text).includes(sentence) && !/\{@spell /i.test(text);
   });
 
+/** How many charges an item's text says it has, when the record doesn't. */
+export function statedCharges(rec: Entity): number | null {
+  const text = plainText(rec);
+  const said =
+    /\b(?:has|have|holds?|contains?|possess(?:es)?|maximum of) (?:up to |a total of )?(\w+) charges\b/i.exec(
+      text,
+    ) ?? /\bof its (\w+) charges\b/i.exec(text);
+  return said && count(said[1]);
+}
+
 /**
  * The uses an item's text limits it to in one of the rules' set phrases:
  * charges the record doesn't count, "can't be used again until the next
@@ -820,27 +1034,31 @@ const apart = (rec: Entity, sentence: string): boolean =>
  */
 export function statedLimit(rec: Entity): StatedLimit | null {
   const text = plainText(rec);
-  const charges =
-    /\b(?:has|have|holds?|contains?|maximum of) (\w+) charges\b/i.exec(text) ??
-    /\bof its (\w+) charges\b/i.exec(text);
-  const max = charges && count(charges[1]);
+  const max = statedCharges(rec);
   if (max) {
     const back =
       /\b(?:regains?|replenish(?:es|ed)?)\b([^.]*)/i.exec(text)?.[1] ?? '';
-    const amount = /^ (\d+d\d+(?: ?[+-] ?\d+)?)/.exec(back)?.[1];
+    const amount = /^ (\d+(?:d\d+(?: ?[+-] ?\d+)?)?)\b/.exec(back)?.[1];
     const period = statedPeriod(back);
     return { max, ...(period && { period, ...(amount && { amount }) }) };
   }
   const again = sentences(text).flatMap((s) => {
-    const period = statedPeriod(AGAIN.exec(s)?.[1] ?? '');
-    return period && !/\b(?:creature|target)s? (?:can['’]t|cannot)\b/i.test(s)
-      ? [{ period, apart: apart(rec, s) }]
-      : [];
+    // "On a 1 or 2, it can't be used again until dawn": not each time.
+    if (ON_OUTCOME.test(s)) return [];
+    const back = backAt(AGAIN.exec(s)?.[1] ?? '') ?? restBefore(s);
+    if (!back || NOT_A_USE.test(s)) return [];
+    const [, times = '', nth = '', used = ''] = AFTER_MANY.exec(s) ?? [];
+    const many =
+      count(times) ?? TIME[(nth || used).toLowerCase()] ?? count(used);
+    // "Once you have made five of them in a day, …": more than one, in words
+    // this can't count by.
+    if (!many && SO_MANY.test(s)) return [];
+    return [{ back, max: many && many > 1 ? many : 1, apart: apart(rec, s) }];
   });
   if (again.length)
     return {
-      max: 1,
-      period: again[0].period,
+      max: again[0].max,
+      ...again[0].back,
       ...(again.some((a) => a.apart) && {
         apart: again.every((a) => a.apart) ? 'all' : 'some',
       }),
@@ -852,6 +1070,26 @@ export function statedLimit(rec: Entity): StatedLimit | null {
     const period = statedPeriod(back);
     if (max && period) return { max, period };
   }
-  const per = /\bonce (?:per|each) (day|turn)\b/i.exec(text);
-  return per ? { max: 1, period: per[1].toLowerCase() } : null;
+  const bonus =
+    /\bnumber of times equal to your proficiency bonus\b[^.]*(?:\.[^.]*)?\bregain(?:s|ing)? (?:all|both|any)\b([^.]*)/i.exec(
+      text,
+    );
+  const rests = bonus && statedPeriod(bonus[1]);
+  if (rests) return { max: '@prof', period: rests };
+  const per =
+    /(?<!\bat least )\b(once|twice|(\d+) ?x|(\w+) times) ?(?:per|each|every|a|\/) ?(?:(day|turn)|(week|month|year)|(short|long) rest)\b/i.exec(
+      text,
+    );
+  const most =
+    per && (count(per[2] ?? per[3] ?? '') ?? TIME[per[1].toLowerCase()]);
+  if (!per || (!most && !/^once$/i.test(per[1]))) return null;
+  if (per[5]) return { max: most ?? 1, waits: per[0].toLowerCase() };
+  return {
+    max: most ?? 1,
+    period: per[6]
+      ? per[6].toLowerCase() === 'short'
+        ? 'sr'
+        : 'lr'
+      : per[4].toLowerCase(),
+  };
 }

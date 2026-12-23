@@ -67,7 +67,7 @@ import { DAMAGE_TYPES } from '../read/dice.ts';
 import { selfSubject } from '../read/creature-feature.ts';
 import { isAsideEffect, isLimitedEffect } from './item-effects.ts';
 import { recordKey } from './side-data.ts';
-import type { ExportGap, ExportedPack, GapKind } from './types.ts';
+import type { ExportGap, ExportedPack, GapKind, TextReading } from './types.ts';
 
 type Raw = Record<string, unknown>;
 
@@ -859,7 +859,10 @@ const statusesOf = (d: Raw): Set<string> =>
 const HOLDERS = new Set(['class', 'subclass', 'race', 'background']);
 const NO_ACTIVITIES = new Set(['loot', 'container']);
 
-/** One item's gaps (a document, or an item on a creature). */
+/** One item's gaps (a document, or an item on a creature). `standing`: the id
+ * of an effect holding only what the text says its bearer simply has, which
+ * does nothing else the text asks for. `left`: its properties left whole are
+ * gaps already. */
 function itemGaps(
   d: Raw,
   opts: {
@@ -867,6 +870,8 @@ function itemGaps(
     prefix?: string;
     self?: string;
     notedDamage?: boolean;
+    standing?: string;
+    left?: boolean;
   } = {},
 ): ExportGap[] {
   const out: ExportGap[] = [];
@@ -877,7 +882,9 @@ function itemGaps(
   const pre = opts.prefix ?? '';
   const acts = activitiesOf(d);
   // A light or a bonus to attacks does none of what the text asks for.
-  const effects = effectsOf(d).filter((e) => !isAsideEffect(e));
+  const effects = effectsOf(d).filter(
+    (e) => !isAsideEffect(e) && (!opts.standing || e._id !== opts.standing),
+  );
   const add = (kind: GapKind, what: string, rx?: RegExp, quote?: string) =>
     out.push({
       kind,
@@ -962,7 +969,7 @@ function itemGaps(
     !grantsItems(d) &&
     mechanics.length > 0 &&
     !used;
-  if (bare)
+  if (bare && !opts.left)
     add(
       'prose-activity',
       `${acts.length ? 'only a utility with no roll' : 'no activity'}, and no effect, while its text has ${words(mechanics)}`,
@@ -1169,8 +1176,12 @@ function proseAdvancement(
 
 // --- Notes -------------------------------------------------------------------
 
+/** A property of an item's text left whole (`item-text.ts` `unreadNotes`). */
+const LEFT_WHOLE = /^left to the model, for ([^:]+) code can't place: "(.*)"$/s;
+
 /** The exporter's notes by kind, first match wins. */
 const NOTE_KINDS: [GapKind, RegExp][] = [
+  ['prose-activity', LEFT_WHOLE],
   ['scaling', /higher-level text changes something other than its dice/],
   [
     'damage-unread',
@@ -1244,19 +1255,49 @@ function needsNoDamageRoll(d: Raw, record?: Raw): boolean {
 }
 
 /**
+ * The id of an item's effect when it holds only a sense, a defense, advantage
+ * or a language read from the text ("While wearing this ring, you have
+ * darkvision …").
+ */
+function standingEffect(d: Raw, fromText?: TextReading[]): string | undefined {
+  const id = fromText?.find((t) => t.what === 'effect')?.effect;
+  const own = effectsOf(d).filter((e) => id && e._id === id);
+  return own.length &&
+    changeKeys({ effects: own }).every((k) =>
+      /\.senses\.|\.traits\.|\.roll\.mode$/.test(k),
+    )
+    ? id
+    : undefined;
+}
+
+/**
  * A document's gaps: its notes, each as a gap of its kind, then what its
  * text says that it doesn't do (for an actor, each of its items).
  * `species`: a species trait's species, whose advancement counts as the
  * trait's.
  */
 export function documentGaps(
-  doc: { data: Raw; notes: string[]; origin?: { record: Raw } },
+  doc: {
+    data: Raw;
+    notes: string[];
+    origin?: { record: Raw };
+    fromText?: TextReading[];
+  },
   opts: { species?: Raw } = {},
 ): ExportGap[] {
   const d = doc.data;
   const record = doc.origin?.record;
   const out: ExportGap[] = doc.notes
-    .map((n) => ({ kind: noteKind(n), text: n }))
+    .map((n) => {
+      const left = LEFT_WHOLE.exec(n);
+      return left
+        ? {
+            kind: 'prose-activity' as const,
+            text: `left whole, for ${left[1]} code can't place`,
+            quote: left[2],
+          }
+        : { kind: noteKind(n), text: n };
+    })
     .filter((g) => !(g.kind === 'scaling' && summonsByLevel(d)))
     .filter(
       (g) => !(g.text === 'no damage roll' && needsNoDamageRoll(d, record)),
@@ -1277,7 +1318,14 @@ export function documentGaps(
       );
     }
   else if (d.system && typeof d.type === 'string')
-    out.push(...itemGaps(d, { ...opts, notedDamage: noted.length > 0 }));
+    out.push(
+      ...itemGaps(d, {
+        ...opts,
+        notedDamage: noted.length > 0,
+        standing: standingEffect(d, doc.fromText),
+        left: doc.notes.some((n) => LEFT_WHOLE.test(n)),
+      }),
+    );
   return out;
 }
 

@@ -1,7 +1,7 @@
 /** Tests for engine/intake — families, the gate, prompts, reply checks, the
  * overlay and a dry run through the synced exporter, on made-up records. */
 import { describe, it, expect } from 'vitest';
-import { RULES } from '../intake/templates.ts';
+import { kindGuide, RULES } from '../intake/templates.ts';
 import {
   applyIntakeOverlay,
   brewFamilies,
@@ -673,7 +673,7 @@ describe('items', () => {
   it('opens a jug as a container only when the reply says what is lost', () => {
     const leftOut = [{ quote: pour.quote, reason: 'a container holds no activities' }];
     expect(check('Bottomless Jug', { type: 'container', leftOut })).toMatchObject({ errors: [], verdict: 'change', after: 'container' });
-    expect(check('Bottomless Jug', { type: 'container' }).errors.join('\n')).toContain("loses the converter's uses");
+    expect(check('Bottomless Jug', { type: 'container' }).errors.join('\n')).toContain("loses the converter's activities and uses");
     expect(check('Bottomless Jug', { type: 'container', leftOut, activities: [pour] }).errors.join('\n')).toContain('put what they would do in leftOut');
     expect(check('Bottomless Jug', { type: 'container', leftOut, system: { uses: { max: '3' } } }).errors.join('\n')).toContain('uses on a container item');
     expect(check('Star Primer', { system: { uses: { max: '3' } } }).errors.join('\n')).toContain('uses on a loot item');
@@ -722,6 +722,10 @@ describe('items beside side data, a world and the book\'s own rules', () => {
       { name: 'Sour Draught', source: S, type: 'P', rarity: 'common', entries: ['When you drink it, you gain a jolt of energy. An hour later you take {@damage 1d6} poison damage.'] },
       { name: 'Knotted Cord', source: S, type: 'G', rarity: 'none', entries: ['As an action you can tie a knot with a {@dc 10} Dexterity check. The cord bursts on a {@dc 20} Strength check. Smoking a pipe near it is unwise.', 'You can bind a creature. It has the Smoking condition while bound.'] },
       { name: 'Tally Blade', source: S, type: 'M', rarity: 'rare', weaponCategory: 'martial', dmg1: '1d8', dmgType: 'S', charges: 9, entries: ['The blade has 3 charges left. It deals 1d6 damage, or 1d10 with two hands. You must be attuned to it.', 'It can hold 3d4 sparks.'] },
+      { name: 'Moon Foil', source: S, type: 'M', rarity: 'rare', weaponCategory: 'martial', dmg1: '1d8', dmgType: 'P', charges: 6, entries: ['You can cast {@spell light|XPHB} from the foil, to a point 120 feet away.', 'As an action, you can fling sparks at a creature within 40 feet of you. You shine until the start of your next turn.', 'Its charges are gone at dawn. While it shines you are a Fey, you fly as fast as you walk, and attacks you make with Dexterity have advantage.'] },
+      { name: 'Star Stick', source: S, type: 'WD', rarity: 'rare', attachedSpells: ['moonstep'], entries: ['As a bonus action, you can use the stick to cast {@spell moonstep}.'] },
+      { name: 'Hazy Phial', source: S, rarity: 'rare', wondrous: true, entries: ['A creature breathes the haze. It makes a Wisdom saving throw against the DC of whoever brewed it.'] },
+      { name: 'Deep Bell', source: S, rarity: 'rare', wondrous: true, entries: ["The bell calms a storm. It can't be rung again until 7 days have passed."] },
       { name: 'Wisp Wand', source: S, type: 'WD', rarity: 'uncommon', attachedSpells: { daily: { 1: ['light'] } }, entries: ['You can cast {@spell light} at will, and {@spell daylight} once per day.'] },
     ],
     foundryItem: [
@@ -739,6 +743,11 @@ describe('items beside side data, a world and the book\'s own rules', () => {
           { name: 'Tie', type: 'check', activation: { type: 'action' }, check: { associated: ['slt'], dc: { formula: '10' } } },
           { name: 'Burst', type: 'check', activation: { type: 'action' }, check: { associated: ['ath'], dc: { formula: '20' } } },
         ],
+      },
+      {
+        name: 'Moon Foil', source: S,
+        activities: [{ type: 'cast', activation: { type: 'action' }, spell: { uuid: '@spell[Light|XPHB]' } }, { name: 'Call', type: 'summon', activation: { type: 'action' }, profiles: [{ uuid: '@creature[Moon Moth|TestBrew]', count: '1' }] }],
+        effects: [{ foundryId: 'shine', name: 'Shine', changes: [{ key: 'system.attributes.ac.bonus', mode: 'add', value: '1' }], duration: { value: 10, units: 'minutes' } }],
       },
       { name: 'Swift Boots', source: S, activities: [{ type: 'cast', spell: { uuid: '@spell[Jump|PHB]' } }, { name: 'Dash', type: 'utility', activation: { type: 'bonus' }, effects: [{ foundryId: 'swift' }] }], effects: [{ foundryId: 'swift', name: 'Swift', description: 'Twice as fast.', transfer: true, changes: [{ key: 'system.attributes.movement.multiplier', mode: 'multiply', value: '2' }] }] },
     ],
@@ -796,6 +805,86 @@ describe('items beside side data, a world and the book\'s own rules', () => {
     expect((r.side!.entry.effects as object[])[0]).not.toHaveProperty('transfer');
     expect(r.after).not.toContain('(transfer)');
     expect(check('Swift Boots', { effects: [{ quote: 'double your speed', foundryId: 'swift', duration: { expiry: 'someday' } }] }).errs).toContain('expiry');
+  });
+
+  it('takes an end on a turn for a length of time, and the other way round', () => {
+    const until = check('Moon Foil', { sideData: 'keep', effects: [{ quote: 'You shine until the start of your next turn.', foundryId: 'shine', duration: { expiry: 'sourceStart' } }] });
+    expect(until.errs).toBe('');
+    expect((until.side!.entry.effects as object[])[0]).toMatchObject({ duration: { expiry: 'sourceStart' } });
+    const effect = (duration: object): RecordDoc => ({ pack: 'item', notes: [], data: { type: 'equipment', system: {}, effects: [{ _id: 'e'.repeat(16), name: 'Shine', duration }] } });
+    const lost = (before: object, after: object, asked: object) =>
+      lostParts(effect(before), effect(after), { ...until, proposed: { effects: [{ foundryId: 'e'.repeat(16), duration: asked }] } });
+    const [turn, minutes] = [{ expiry: 'sourceStart' }, { value: 10, units: 'minutes' }];
+    expect(lost(minutes, turn, turn)).toEqual([]);
+    expect(lost(turn, minutes, minutes)).toEqual([]);
+    // A length without its unit is still a loss.
+    expect(lost(minutes, { value: 5 }, { value: 5 })).toEqual(['effect "Shine" lost its duration.units']);
+  });
+
+  it("writes a changed cast or summon back with the creator's own names, not the world's links", () => {
+    const quote = 'You can cast light from the foil, to a point 120 feet away.';
+    const r = check('Moon Foil', {
+      sideData: 'keep',
+      activities: [
+        { quote, foundryId: act('moon foil', 'cast'), range: { value: '120', units: 'ft' } },
+        { quote, foundryId: act('moon foil', 'Call'), activation: { type: 'bonus' } },
+      ],
+    });
+    expect(r.errs).toBe('');
+    const [cast, call] = r.side!.entry.activities as (Act & { profiles?: { uuid?: string }[] })[];
+    expect(cast.spell?.uuid).toBe('@spell[Light|XPHB]');
+    // A cast takes the spell's range unless it says it has its own.
+    expect(cast.range).toMatchObject({ value: '120', units: 'ft', override: true });
+    expect(call.profiles?.[0].uuid).toBe('@creature[Moon Moth|TestBrew]');
+    // Another spell the reply names is the reply's.
+    const other = check('Moon Foil', { sideData: 'keep', activities: [{ quote, foundryId: act('moon foil', 'cast'), spell: { uuid: '@spell[Daylight|XPHB]' } }] });
+    expect((other.side!.entry.activities as Act[])[0].spell?.uuid).toBe('@spell[Daylight|XPHB]');
+  });
+
+  it('puts an override inside the fields it is for, and gives a weapon activity its own range', () => {
+    const quote = 'you can fling sparks at a creature within 40 feet of you';
+    const range = { value: '40', units: 'ft' };
+    const fling = (name: string, extra: object, said = quote) =>
+      (check(name, { sideData: 'keep', activities: [{ quote: said, type: 'utility', name: 'Fling', activation: { type: 'action' }, ...extra }] }).side!.entry.activities as Act[]).find((a) => a.name === 'Fling')!;
+    expect(fling('Moon Foil', { range }).range).toEqual({ ...range, override: true });
+    expect(fling('Moon Foil', { range: { ...range, override: false } }).range).toEqual({ ...range, override: false });
+    const whole = fling('Moon Foil', { range, override: true });
+    expect(whole).not.toHaveProperty('override');
+    expect(whole).toMatchObject({ activation: { override: true }, range: { override: true } });
+    // An item with no range of its own has nothing to stand in for it.
+    expect(fling('Spark Ring', { range }, 'you can lash out with a melee attack').range).toEqual(range);
+  });
+
+  it('takes uses that are lost at a time, and warns of a negative recovery', () => {
+    const fade = (recovery: object) => check('Moon Foil', { sideData: 'keep', system: { uses: { max: '6', recovery: [recovery] } } });
+    expect(fade({ period: 'dawn', type: 'loseAll' })).toMatchObject({ errs: '', warns: '' });
+    expect(fade({ period: 'dawn', type: 'formula', formula: '-6' }).warns).toContain('loseAll');
+    expect(fade({ period: 'lr', type: 'formula', formula: '-1' }).warns).toBe('');
+    expect(fade({ period: 'dawn', type: 'loseSome' }).errs).toContain('loseSome');
+  });
+
+  it("takes a creature type, an ability's attacks and the walking speed", () => {
+    const shine = (type: string) =>
+      check('Moon Foil', {
+        sideData: 'keep',
+        activities: [{ quote: 'you fly as fast as you walk', type: 'utility', name: 'Glide', activation: { type: 'special' }, roll: { formula: 'floor(@attributes.movement.speed / 5)' } }],
+        effects: [{
+          quote: 'While it shines you are a Fey, you fly as fast as you walk, and attacks you make with Dexterity have advantage.', foundryId: 'fey', name: 'Moonlit', transfer: true,
+          changes: [{ key: 'system.details.type.value', mode: 'override', value: type }, { key: 'system.attributes.movement.speeds.fly', mode: 'upgrade', value: '@attributes.movement.speed' }, { key: 'system.abilities.dex.attack.roll.mode', mode: 'add', value: '1' }],
+        }],
+      }).errs;
+    expect(shine('fey')).toBe('');
+    expect(shine('moonfolk')).toContain('"moonfolk"');
+    const text = promptForCall(ctx, callOf(ctx)).text;
+    for (const said of ['"loseAll"', '@attributes.movement.speed', 'system.details.type.value', 'system.abilities.<abl>.attack.roll.mode']) expect(text).toContain(said);
+  });
+
+  it('takes a plain use in place of a spell the world lacks', () => {
+    expect(doc('star stick').notes.join()).toContain("isn't in the world's compendia");
+    const r = check('Star Stick', { activities: [{ quote: 'As a bonus action, you can use the stick to cast moonstep.', type: 'utility', name: 'Moonstep', activation: { type: 'bonus' } }] });
+    expect(r.errs).toBe('');
+    expect(r.after).toMatch(/^ {2}utility "Moonstep" \| bonus/m);
+    expect(kindGuide('item')).toContain('may stand in for it');
   });
 
   it('says what a merge would lose, unless the reply changes it', () => {
@@ -924,11 +1013,33 @@ describe('items beside side data, a world and the book\'s own rules', () => {
     expect(r.errs).toBe('');
   });
 
-  it('refuses a save with no DC unless leftOut tells the creator', () => {
+  it("wants the user's own DC, marked assumed, for a save the text gives none", () => {
     const quote = 'You can force a creature to make a Constitution saving throw.';
-    const save = { activities: [{ quote, type: 'save', activation: { type: 'action' }, save: { ability: ['con'] } }] };
-    expect(check('Spark Ring', save).errs).toContain("leftOut doesn't tell the creator");
-    expect(check('Spark Ring', { ...save, leftOut: [{ quote, reason: 'the text gives no DC' }] }).errs).toBe('');
+    const save = (dc?: object, assumed = false) =>
+      check('Spark Ring', {
+        checked: [1],
+        activities: [{ quote, type: 'save', activation: { type: 'action' }, save: { ability: ['con'], ...(dc ? { dc } : {}) } }],
+        leftOut: [{ quote, reason: 'the text gives no DC', ...(assumed ? { assumed } : {}) }],
+      });
+    expect(save().errs).toContain("write the user's own");
+    expect(save({ calculation: '', formula: '15' }).errs).toContain('the text gives no DC 15');
+    const own = save({ calculation: 'spellcasting' }, true);
+    expect(own).toMatchObject({ errs: '', warns: '' });
+    expect(own.flags).toEqual(['assumed-rule']);
+    expect(save({ calculation: 'spellcasting' }).warns).toContain('"assumed": true');
+  });
+
+  it('takes a blank DC only where the text describes one it does not give, and leftOut says so', () => {
+    const quote = 'It makes a Wisdom saving throw against the DC of whoever brewed it.';
+    const save = { activities: [{ quote, type: 'save', activation: { type: 'special' }, save: { ability: ['wis'] } }] };
+    expect(check('Hazy Phial', save).errs).toContain("leftOut doesn't tell the creator");
+    expect(check('Hazy Phial', { ...save, leftOut: [{ quote, reason: "the brewer's DC" }] }).errs).toBe('');
+  });
+
+  it('warns of uses nothing brings back, unless the wait is one dnd5e has no recovery for', () => {
+    const uses = { system: { uses: { max: '1' } } };
+    expect(check('Spark Ring', uses).warns).toContain('no recovery');
+    expect(check('Deep Bell', uses).warns).not.toContain('no recovery');
   });
 
   it("warns that an item that isn't a weapon adds no proficiency bonus", () => {
@@ -936,6 +1047,148 @@ describe('items beside side data, a world and the book\'s own rules', () => {
       check('Spark Ring', { activities: [{ quote: 'you can lash out with a melee attack', type: 'attack', activation: { type: 'action' }, attack: { bonus, type: { value: 'melee', classification: 'weapon' } }, damage: { parts: [{ number: 1, denomination: 8, types: ['lightning'] }] } }] });
     expect(attack('').warns).toContain('adds no proficiency bonus');
     expect(attack('@prof').warns).not.toContain('adds no proficiency bonus');
+  });
+});
+
+describe('what code built from an item\'s text, checked by the model', () => {
+  const S = 'TestBrew';
+  const thing = { source: S, rarity: 'rare', wondrous: true };
+  const blade = { source: S, type: 'M', rarity: 'rare', weaponCategory: 'martial', dmg1: '1d8', dmgType: 'S' };
+  const items = {
+    _meta: brew._meta,
+    item: [
+      { name: 'Ash Horn', ...thing, entries: ['As an action, you can blow the horn. Each creature in a 30-foot cone must make a {@dc 15} Constitution saving throw, taking {@damage 3d6} fire damage on a failed save. On a failed save, a creature is also {@condition blinded} for 1 minute.', 'A rider who hears it calls {@dice 1d4} crows.'] },
+      {
+        name: 'Weather Vane', ...thing,
+        entries: [
+          { type: 'entries', name: 'Gust', entries: ["As an action, you raise a wind. Once you use this property, it can't be used again until the next dawn."] },
+          { type: 'entries', name: 'Hush', entries: ["As a bonus action, you still the air. Once you use this property, it can't be used again until the next dawn."] },
+          { type: 'entries', name: 'Rust', entries: ['The vane points to iron, and rolls {@dice 1d20} for each vein.'] },
+        ],
+      },
+      { name: 'Coal Sword', ...blade, entries: ['When you hit with this sword, the target takes an extra {@damage 1d6} fire damage.', 'You can fling a spark that deals {@damage 1d4} fire damage.'] },
+      { name: 'Tar Hammer', ...blade, entries: ['When you hit a creature with this hammer, the target must succeed on a Strength saving throw or fall {@condition prone}.'] },
+      { name: 'Wool Ring', source: S, type: 'RG', rarity: 'rare', entries: ['While wearing this ring, you have darkvision out to a range of 60 feet.'] },
+      { name: 'Drake Bane', ...blade, entries: ['When you hit a dragon with this sword, the dragon takes an extra {@damage 3d6} slashing damage.', 'It hums a tune of {@dice 1d4} notes.'] },
+      { name: 'Ember Cloak', ...thing, entries: ['While wearing this cloak, you have resistance to fire damage.', 'As an action, you can flare the cloak. Each creature within 10 feet of you must succeed on a {@dc 13} Wisdom saving throw or be {@condition frightened} for 1 minute.'] },
+      { name: 'Plain Cup', ...thing, entries: ['A cup of plain tin.'] },
+    ],
+    magicvariant: [
+      { name: 'Cinder Weapon', type: 'GV', requires: [{ weapon: true }], inherits: { namePrefix: 'Cinder ', source: S, rarity: 'rare', entries: ['When you hit with this weapon, the target takes an extra {@damage 1d6} fire damage.', 'You can shake {@damage 1d4} fire damage of ash from it.'] } },
+    ],
+  };
+  const ctx = prepareIntake(items, { exporter, refs });
+  const gated = gateAll(ctx);
+  const picked = new Map([...gated.values()].flat().map((g) => [g.record.key.name, g.reasons]));
+  const call = planIntake(ctx, emptyIntakeState(), gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) }))[0];
+  const docOf = (name: string) => [...ctx.reading.byRecord].find(([id]) => id.includes(`|${name.toLowerCase()}|`))![1];
+  const built = (name: string) => docOf(name).fromText ?? [];
+  const check = (name: string, rec: Record<string, unknown>) => {
+    const prop = name === 'Cinder Weapon' ? 'magicvariant' : 'item';
+    const validate = (d: Record<string, unknown>) =>
+      Object.values(d).flatMap((list) => (Array.isArray(list) && (list[0] as { effects?: unknown[] }).effects?.length === 0 ? ['effects: must NOT have fewer than 1 items'] : []));
+    const res = checkCall(ctx, call, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop, name, source: S }, ...rec }] })}\n\`\`\``, { validate });
+    const r = res.records.find((x) => x.key.name === name)!;
+    return { ...r, errs: r.errors.join('\n'), warns: r.warnings.join('\n'), after: res.dry.get(r.id)?.after.join('\n') ?? '' };
+  };
+  const crows = { quote: 'A rider who hears it calls 1d4 crows.', type: 'utility', name: 'Crows', activation: { type: 'special' }, roll: { formula: '1d4' } };
+
+  it('is asked about even with no gap, each with its sentence and what was assumed', () => {
+    expect(picked.get('Wool Ring')).toEqual(['from-text']);
+    expect(picked.has('Plain Cup')).toBe(false);
+    const text = promptForCall(ctx, call).text;
+    expect(text).toContain('code read it from the text');
+    const [save] = built('Ash Horn');
+    expect(text).toContain(`code built from its text (check each):\n  1. save ${save.activity}: "Each creature in a 30-foot cone must make a DC 15`);
+    expect(text).toMatch(/1\. save \w{16}: "[^"]*Strength saving throw[^"]*" \(assumed: the text gives no DC/);
+    // A long sentence is cut: the whole of it is in the text above.
+    for (const line of text.split('\n').filter((l) => /^ {2}\d+\. \w+ /.test(l))) expect(line.split('"')[1].length).toBeLessThan(145);
+  });
+
+  it('is kept by its numbers alone, and a reply that passes over one is refused', () => {
+    const kept = check('Coal Sword', { verdict: 'keep', checked: [1] });
+    expect(kept).toMatchObject({ verdict: 'keep', errs: '', warns: '', flags: [] });
+    expect(kept.readings).toMatchObject([{ what: 'damage', answer: 'right' }]);
+    const two = check('Weather Vane', { verdict: 'keep', why: 'x', checked: [2] });
+    expect(two.verdict).toBe('invalid');
+    expect(two.errs).toContain('built from its text (1)');
+    expect(two.readings?.map((t) => t.answer)).toEqual(['unchecked', 'right']);
+    // An assumed one that stands is still the creator's to see; a number too many is only noted.
+    const hammer = check('Tar Hammer', { verdict: 'keep', checked: [1, 7] });
+    expect(hammer).toMatchObject({ verdict: 'keep', errs: '' });
+    expect(hammer.flags).toEqual(['assumed-rule', 'warnings']);
+    // Nothing to check, nothing said.
+    expect(check('Plain Cup', { verdict: 'keep', why: 'x' })).not.toHaveProperty('readings');
+  });
+
+  it('is corrected by its id, flagged for review, and one a change passes over is flagged too', () => {
+    const [save] = built('Ash Horn');
+    const quote = 'Each creature in a 30-foot cone must make a DC 15 Constitution saving throw';
+    const r = check('Ash Horn', { verdict: 'change', why: 'x', activities: [{ quote, foundryId: save.activity, name: 'Blow' }] });
+    expect(r).toMatchObject({ errs: '', flags: ['corrects-reading'] });
+    expect(r.after).toMatch(/save "Blow" \| action \| .*DC 15.*3d6 fire.*applies Blinded/);
+    // Right, with something else added to it: not a correction.
+    expect(check('Ash Horn', { verdict: 'change', why: 'x', checked: [1], activities: [{ quote, foundryId: save.activity, name: 'Blow' }] }).flags).toEqual([]);
+    const over = check('Ash Horn', { verdict: 'change', why: 'x', activities: [crows] });
+    expect(over.errs).toBe('');
+    expect(over.flags).toEqual(['unchecked-reading', 'warnings']);
+  });
+
+  it('can be dropped, its effect with it, and the only one too', () => {
+    const [save] = built('Ash Horn');
+    const gone = check('Ash Horn', { verdict: 'change', why: 'x', activities: [{ foundryId: save.activity, drop: true }] });
+    expect(gone).toMatchObject({ errs: '', flags: ['corrects-reading'] });
+    expect(gone.after).not.toMatch(/save|Blinded/);
+    const effect = (docOf('Ash Horn').data.effects as { _id: string }[])[0]._id;
+    const sighted = check('Ash Horn', { verdict: 'change', why: 'x', checked: [1], effects: [{ foundryId: effect, drop: true }] });
+    expect(sighted.errs).toBe('');
+    expect(sighted.after).toMatch(/^ {2}save/m);
+    expect(sighted.after).not.toContain('Blinded');
+    const [ring] = built('Wool Ring');
+    const bare = check('Wool Ring', { verdict: 'change', why: 'x', effects: [{ foundryId: ring.effect, drop: true }] });
+    expect(bare.errs).toBe('');
+    expect(bare.after).not.toContain('effect');
+  });
+
+  it('says so when the exporter writes a dropped one all the same', () => {
+    const list = built('Ember Cloak');
+    const effect = list.find((t) => t.what === 'effect')!.effect;
+    const r = check('Ember Cloak', { verdict: 'change', why: 'x', activities: list.flatMap((t) => (t.activity ? [{ foundryId: t.activity, drop: true }] : [])), effects: [{ foundryId: effect, drop: true }] });
+    expect(r.errs).toBe('');
+    expect(r.after).not.toContain('Frightened');
+    // Today a defense comes back beside any side data that leaves it out.
+    expect(r.after.includes('traits.dr')).toBe(r.warns.includes('still writes it: Ember Cloak'));
+  });
+
+  it('stays when a reply adds what code skipped: activities, their effects, their own uses', () => {
+    const horn = check('Ash Horn', { verdict: 'change', why: 'x', checked: [1], activities: [crows] });
+    expect(horn).toMatchObject({ errs: '', flags: [] });
+    expect(horn.after).toMatch(/^ {2}save .*applies Blinded/m);
+    expect(horn.after).toContain('"Crows"');
+    const before = check('Weather Vane', { verdict: 'keep', checked: [1, 2] }).after;
+    const vane = check('Weather Vane', { verdict: 'change', why: 'x', checked: [1, 2], activities: [{ quote: 'The vane points to iron, and rolls 1d20 for each vein.', type: 'utility', name: 'Rust', activation: { type: 'special' }, roll: { formula: '1d20' } }] });
+    expect(vane.errs).toBe('');
+    // As it was, with one more: no uses of its own beside its properties' two.
+    expect(vane.after.split('\n').filter((l) => !l.includes('Rust'))).toEqual(before.split('\n'));
+  });
+
+  it("stays in a weapon's attack, and on the weapon a variant enchants", () => {
+    const spark = (quote: string) => ({ quote, type: 'damage', name: 'Spark', activation: { type: 'action' }, damage: { parts: [{ number: 1, denomination: 4, types: ['fire'] }] } });
+    const sword = check('Coal Sword', { verdict: 'change', why: 'x', checked: [1], activities: [spark('You can fling a spark that deals 1d4 fire damage.')] });
+    expect(sword.errs).toBe('');
+    expect(sword.after).toMatch(/^ {2}attack .*1d6 fire \+base/m);
+    // The plain attack beside a second one for some hits: neither takes the other's place.
+    const bane = check('Drake Bane', { verdict: 'change', why: 'x', checked: [1], activities: [{ quote: 'It hums a tune of 1d4 notes.', type: 'utility', name: 'Hum', activation: { type: 'special' }, roll: { formula: '1d4' } }] });
+    expect(bane.errs).toBe('');
+    expect(bane.after.match(/^ {2}attack/gm)).toHaveLength(2);
+    const cinder = check('Cinder Weapon', { verdict: 'change', why: 'x', checked: [1], activities: [spark('You can shake 1d4 fire damage of ash from it.')] });
+    // Its damage is a change of the enchantment, written out as the converter has it.
+    const [{ effect, field }] = built('Cinder Weapon');
+    const was = (docOf('Cinder Weapon').data.effects as { _id: string; system: { changes: { key: string; value: unknown }[] } }[]).find((e) => e._id === effect)!;
+    expect(cinder.side!.entry.effects).toEqual([
+      expect.objectContaining({ foundryId: effect, type: 'enchantment', changes: [expect.objectContaining({ key: field, value: was.system.changes.find((c) => c.key === field)!.value })] }),
+    ]);
+    expect(cinder.side!.entry._merge).toEqual({ activities: true, effects: true });
   });
 });
 
@@ -987,6 +1240,11 @@ describe('the rules on keep and change', () => {
     for (const f of ['activit', 'effect', '"system"', '"type"', '"native"', '"options"', '"scales"', '"sideData"'])
       expect(rule2).toContain(f);
     expect(rule2).toMatch(/note[^.]*answer "keep"/);
+  });
+
+  it('say how what code built from the text is answered, as the checks take it', () => {
+    expect(RULES).toContain('"checked": [1, 2]');
+    expect(kindGuide('item')).toMatch(/CHECK: "code built from its text"[^\n]*"verdict": "keep", "checked": \[1, 2\]/);
   });
 });
 

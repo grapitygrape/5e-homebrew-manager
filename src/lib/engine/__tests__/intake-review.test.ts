@@ -14,6 +14,7 @@ import {
   checkStep,
   emptyIntakeState,
   emptyOverlay,
+  FLAG_TEXT,
   intakeGaps,
   lineChanges,
   markQuotes,
@@ -28,6 +29,7 @@ import {
   runSummary,
   spotCheck,
   staleRecords,
+  textCheck,
   withCreatorNotes,
   type ExportLike,
   type IntakeCallMeta,
@@ -139,6 +141,37 @@ function filesWith(records: IntakeResultRecord[], statuses: Record<string, Intak
 }
 
 // ---- plan and check, as the page runs them ------------------------------------------
+
+describe('what code built from the text', () => {
+  const quote = 'You have darkvision.';
+  const reading = (answer: 'right' | 'corrected' | 'unchecked') => ({ what: 'effect' as const, effect: 'e'.repeat(16), quote, answer });
+  const right = rec('Right', { verdict: 'keep', readings: [reading('right')] });
+  const fixed = rec('Fixed', { flags: ['corrects-reading'], readings: [reading('corrected'), reading('right')] });
+  const partly = rec('Partly', { flags: ['unchecked-reading'], readings: [reading('unchecked')] });
+  const items = [...buildReview(filesWith([rec('Plain'), right, fixed, partly])).items.values()];
+
+  it('says whether it was checked, corrected or passed over', () => {
+    expect(items.map((i) => textCheck(i))).toEqual([undefined, 'right', 'corrected', 'unchecked']);
+    const report = reportText('Test.json', [{ call: filesWith([right]).calls[0], result: { call: 'c', checkedAt: NOW, errors: [], records: [right, fixed] } }], NOW);
+    expect(report).toContain('checked: all 1 right');
+    expect(report).toContain(`effect corrected ("${quote}")`);
+  });
+
+  it('is highlighted when corrected and shown first, but not held from accept all', () => {
+    expect(FLAG_TEXT['corrects-reading'].label).toBeTruthy();
+    expect(spotCheck(items, 2)).toEqual([fixed.id, partly.id]);
+    expect(ACCEPT_ALL_HELD).not.toContain('corrects-reading');
+  });
+
+  it('is counted apart from gaps while nobody has checked it', () => {
+    const ring = { ...brew, item: [{ name: 'Wool Ring', source: 'TestBrew', type: 'RG', rarity: 'rare', entries: ['While wearing this ring, you have darkvision out to a range of 60 feet.'] }] };
+    const ctx = prepareIntake(ring, { exporter, refs });
+    const plan = planStep(ctx, emptyIntakeState(), { now: NOW });
+    expect(plan.reasons['from-text']).toBe(1);
+    const { gaps } = brewStatus(ctx, plan.state);
+    expect(gaps).toMatchObject({ gated: plan.gated, open: plan.gated - 1, toCheck: 1 });
+  });
+});
 
 describe('plan and check steps', () => {
   const ctx = prepareIntake(brew, { exporter, refs });

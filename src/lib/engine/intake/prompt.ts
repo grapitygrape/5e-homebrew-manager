@@ -12,6 +12,7 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
+import type { TextReading } from '../json-renderer/foundry/dnd5e/types.ts';
 import type { IntakeFamily, IntakeRecord } from './families.ts';
 import { MODEL_GAP_KINDS, type GateReason } from './gate.ts';
 import { readingOf, type ExportReading, type RecordDoc } from './reading.ts';
@@ -41,9 +42,11 @@ const KIT_NAMES: Record<string, string> = {
 
 /** What a family of change keys takes, said only while dnd5e has the keys. */
 const KEY_NOTES: [string, string][] = [
-  ['.mode', 'keys ending in .mode take 1 (advantage) or -1 (disadvantage) with mode "add"; system.rolls.attack.mode is every attack the bearer makes, system.rolls.attack.<atk>.mode one kind; no key covers attacks made against the bearer'],
+  ['.mode', 'keys ending in .mode take 1 (advantage) or -1 (disadvantage) with mode "add"; system.rolls.attack.mode is every attack the bearer makes, system.rolls.attack.<atk>.mode one kind, system.abilities.<abl>.attack.roll.mode those made with one ability; no key covers attacks made against the bearer'],
   ['system.traits.dr.value', 'traits.dr/di/dv.value take a damage type, traits.ci.value a status, with mode "add" (a creature that gets nothing from being invisible, as one that glows, has "invisible" there); resistance to nonmagical damage only: traits.dr.value bludgeoning, piercing and slashing, and traits.dr.bypasses "mgc"'],
   ['system.skills.<skl>.value', 'system.skills.<skl>.value and system.tools.<tool>.value are proficiency: "1" proficient, "2" doubled, with mode "upgrade"; system.abilities.<abl>.proficient "1" is a saving throw proficiency'],
+  ['system.details.type.value', 'system.details.type.value takes a creature type, with mode "override"'],
+  ['system.attributes.movement.speeds.<move>', 'a speed equal to the walking speed is "@attributes.movement.speed", with mode "upgrade"'],
   ['token.light.bright', 'token.light.bright and token.light.dim are the light its token sheds, in feet, with mode "upgrade"; dim counts from the creature (bright 20 feet and dim for 20 more is dim "40")'],
   ['system.traits.dm.amount.<damage>', 'system.traits.dm.amount.<damage> changes the damage taken: "-3" takes 3 less'],
 ];
@@ -262,6 +265,7 @@ export function spellsNotCast(text: Obj, side: Obj | undefined): string[] {
 const REASON_WORDS: Record<GateReason, string> = {
   gap: 'the converter reports a gap',
   'no-activity': 'no real activity, but the text has mechanics',
+  'from-text': 'code read it from the text',
   'side-data': "it has the creator's side data",
   redo: 'the creator asked again',
   retry: 'your last answer failed the checks',
@@ -281,6 +285,21 @@ export interface PromptRecord {
   materials?: string[];
 }
 
+/** A sentence cut to where it can be found in the text above it. */
+const start = (s: string, n = 140) => (s.length > n ? `${s.slice(0, s.lastIndexOf(' ', n))}…` : s);
+
+/** What code built from the text, numbered as a reply's "checked" names them. */
+export function readingLines(readings: readonly TextReading[] | undefined): string[] {
+  if (!readings?.length) return [];
+  return [
+    'code built from its text (check each):',
+    ...readings.map(
+      (t, i) =>
+        `  ${i + 1}. ${t.what} ${[t.activity ?? t.effect, t.field].filter(Boolean).join(' ')}: "${start(t.quote)}"${t.assumed ? ` (assumed: ${t.assumed})` : ''}`,
+    ),
+  ];
+}
+
 /** One record's part of the prompt. */
 export function recordBundle(
   n: number,
@@ -297,6 +316,7 @@ export function recordBundle(
       ? `converter's reading: ${JSON.stringify(readingOf(doc, reading.names))}`
       : "converter's reading: none (the converter wrote no document of its own for this record)",
   ];
+  lines.push(...readingLines(doc?.fromText));
   if (doc?.notes.length) lines.push(`converter's notes: ${JSON.stringify(doc.notes)}`);
   const gaps = doc?.gaps?.filter((g) => MODEL_GAP_KINDS.has(g.kind)) ?? [];
   if (gaps.length)

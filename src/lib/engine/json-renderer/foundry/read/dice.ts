@@ -125,3 +125,23 @@ export function healingRoll(sentence: string): Roll | null {
     types: [],
   };
 }
+
+/**
+ * A roll made once, for a number an item starts with ("contains 1d6 + 3
+ * beads"): the same `seed` always gives the same result, so exporting a
+ * record again never changes what a table is using (2026-12-22,
+ * decision 102). At least 1.
+ */
+export function rollOnce(dice: Dice, seed: string): number {
+  let total = Number(dice.bonus) || 0;
+  for (let i = 0; i < dice.number; i++) {
+    // FNV-1a, then its bits mixed so near-alike seeds roll apart.
+    let h = 0x811c9dc5;
+    for (const c of `${seed}:${i}`)
+      h = Math.imul(h ^ c.charCodeAt(0), 0x01000193);
+    h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+    h ^= h >>> 16;
+    total += ((h >>> 0) % dice.die) + 1;
+  }
+  return Math.max(1, total);
+}

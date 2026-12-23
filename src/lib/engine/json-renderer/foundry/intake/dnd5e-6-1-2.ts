@@ -443,6 +443,8 @@ export const DND5E_6_1_2: IntakeReference = {
   "system.tools.<tool>.roll.bonus",
   "system.traits.dm.amount.<damage>",
   "system.attributes.attunement.max",
+  "system.abilities.<abl>.attack.roll.mode",
+  "system.details.type.value",
   "system.attributes.concentration.roll.bonus",
   "system.attributes.death.roll.bonus",
   "system.attributes.movement.speeds.jump",

@@ -196,13 +196,27 @@ export function lostParts(before: RecordDoc, after: RecordDoc, r: CheckedRecord)
   const a = isObj(after.data.system) ? after.data.system : {};
   // A type that holds neither loses them; the reply had to say so (reply.ts).
   const holds = !['loot', 'container'].includes(String(after.data.type));
+  const full = (id: unknown) => String(id ?? '').slice(0, 16).padEnd(16, 'x');
+  const linked = (acts: unknown) => new Set([...byId(acts).values()].flatMap((x) => [...byId(x.effects).keys()]));
+  const droppedEffects = new Set((r.proposed.effects ?? []).filter((x) => x.drop).map((x) => full(x.foundryId)));
+  const dropped = new Set([...droppedEffects, ...(r.proposed.activities ?? []).filter((x) => x.drop).map((x) => full(x.foundryId))]);
+  const rides = (ids: unknown) => (Array.isArray(ids) ? ids.filter((id) => !dropped.has(String(id))) : ids);
+  // An effect only activities the reply dropped or changed applied goes with them.
+  const [did, does] = [linked(b.activities), linked(a.activities)];
   const parts = (what: string, was: Map<string, Obj>, now: Map<string, Obj>, asked: Obj[]) => {
     for (let [id, x] of was) {
-      const ask = asked.find((y) => String(y.foundryId ?? '').slice(0, 16).padEnd(16, 'x') === id);
+      const ask = asked.find((y) => full(y.foundryId) === id);
       // A variant's own enchantment holds the fields a reply gives, as changes.
       if (ask?.drop || (x.type === 'enchantment' && r.proposed.system)) continue;
       // One an activity applies now isn't switched on by hand any more.
       if (ask?.transfer === false) x = { ...x, disabled: undefined };
+      // An effect ends on a turn or a rest, or after a length of time: the one replaces the other.
+      if (isObj(ask?.duration) && isObj(x.duration))
+        x = { ...x, duration: ask.duration.expiry ? { ...x.duration, value: undefined, units: undefined } : { ...x.duration, expiry: undefined } };
+      // It can't apply an effect the reply dropped.
+      if (Array.isArray(x.effects) && droppedEffects.size) x = { ...x, effects: x.effects.filter((e) => !(isObj(e) && droppedEffects.has(String(e._id)))) };
+      // Nor add to what it enchants a part the reply dropped.
+      if (x.type === 'enchant' && Array.isArray(x.effects)) x = { ...x, effects: x.effects.map((e) => (isObj(e) && isObj(e.riders) ? { ...e, riders: { ...e.riders, activity: rides(e.riders.activity), effect: rides(e.riders.effect) } } : e)) };
       const label = `${what} "${String(x.name || x.type || id)}"`;
       const y = now.get(id);
       // The one under its id may be another: it is where its like is.
@@ -223,6 +237,10 @@ export function lostParts(before: RecordDoc, after: RecordDoc, r: CheckedRecord)
   // wrote under its own name): that change isn't lost, wherever it is now. One
   // that was always on has to be still.
   for (const [id, x] of were) {
+    if (!x.transfer && did.has(id) && !does.has(id)) {
+      were.delete(id);
+      continue;
+    }
     if (x.type === 'enchantment' || !Array.isArray(x.changes) || !x.changes.length) continue;
     const others = [...are].filter(([k, y]) => k !== id && (x.disabled || !x.transfer || (y.transfer && !y.disabled)));
     const left = x.changes.filter(
@@ -257,6 +275,8 @@ export interface DryRunRecord {
   notes: string[];
   /** Why the proposal didn't apply, when it didn't. */
   errors: string[];
+  /** What it drops that the exporter writes all the same. */
+  stays: string[];
 }
 
 /**
@@ -295,7 +315,11 @@ export function dryRun(
       if (a && b && !base.records[r.id])
         for (const l of lostParts(b, a, r)) errors.push(`dry run: ${l}, though the reply doesn't change it`);
     }
-    out.set(r.id, { before: documentLines(b), after: documentLines(a), notes, errors });
+    const now = a ? [...(isObj(a.data.system) ? byId(a.data.system.activities) : []), ...byId(a.data.effects)] : [];
+    const stays = [...(r.proposed.activities ?? []), ...(r.proposed.effects ?? [])]
+      .filter((x) => x.drop)
+      .flatMap((x) => now.filter(([id]) => id === String(x.foundryId ?? '').slice(0, 16).padEnd(16, 'x')).map(([, y]) => String(y.name || y.type)));
+    out.set(r.id, { before: documentLines(b), after: documentLines(a), notes, errors, stays });
   }
   return out;
 }

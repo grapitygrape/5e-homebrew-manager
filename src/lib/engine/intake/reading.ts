@@ -21,6 +21,7 @@
  *     a fallback for actors' items.
  */
 import { isObj, type Obj } from '../../util.ts';
+import type { TextReading } from '../json-renderer/foundry/dnd5e/types.ts';
 import { recordKeyId, type IntakeRecordKey } from './state.ts';
 import type { IntakeFamily } from './families.ts';
 
@@ -88,6 +89,8 @@ export interface ExportedDoc {
   notes: string[];
   /** Structured gaps, once the exporter writes them. */
   gaps?: { kind: string; text: string }[];
+  /** What the exporter built from the text's set phrases, for the model to check (items). */
+  fromText?: TextReading[];
   /** The record it came from, once the exporter writes it. */
   record?: string | IntakeRecordKey;
 }
@@ -105,6 +108,8 @@ export interface RecordDoc {
   data: Obj;
   notes: string[];
   gaps?: { kind: string; text: string }[];
+  /** What the exporter built from the text's set phrases, for the model to check (items). */
+  fromText?: TextReading[];
   /** For a creature's part: the actor. */
   actor?: Obj;
 }
@@ -167,7 +172,7 @@ export function readExport(exp: ExportLike): ExportReading {
             : undefined);
       const notes = cleanNotes(doc.notes);
       if (own && !byRecord.has(own))
-        byRecord.set(own, { pack: pack.key, data, notes, gaps: doc.gaps });
+        byRecord.set(own, { pack: pack.key, data, notes, gaps: doc.gaps, ...(doc.fromText?.length ? { fromText: doc.fromText } : {}) });
       for (const item of Array.isArray(data.items) ? data.items : []) {
         if (!isObj(item)) continue;
         names.set(String(item._id), String(item.name));

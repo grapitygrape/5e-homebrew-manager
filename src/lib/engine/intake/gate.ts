@@ -10,6 +10,9 @@
  *      utilities with nothing to roll) and no effect, while its text has
  *      mechanics words (a roll, a save or DC, an action type, healing, a
  *      limited use, an attack);
+ *   2a. `from-text`: the exporter built something from its text's set
+ *      phrases (`ExportedDocument.fromText`), gap or not: the model checks
+ *      each (2026-12-22, rebuild decision 97);
  *   3. `side-data`: it carries hand-written Foundry side data the model may
  *      keep or replace;
  *   4. `redo`: the creator asked for it again;
@@ -25,7 +28,7 @@ import { MODEL_GAP_KINDS as EXPORTER_MODEL_GAPS } from '../json-renderer/foundry
 import type { IntakeFamily, IntakeRecord } from './families.ts';
 import type { RecordDoc } from './reading.ts';
 
-export type GateReason = 'gap' | 'no-activity' | 'side-data' | 'redo' | 'retry' | 'all' | 'parent';
+export type GateReason = 'gap' | 'no-activity' | 'from-text' | 'side-data' | 'redo' | 'retry' | 'all' | 'parent';
 
 /** What a note (or a structured gap) is about. Only `model` gaps are the model's work. */
 export type GapKind = 'model' | 'world' | 'limit' | 'side' | 'other';
@@ -141,6 +144,9 @@ export interface GateResult {
   gaps: string[];
 }
 
+/** Whether a record goes only to have what code built from its text checked. */
+export const onlyToCheck = (reasons: readonly string[]): boolean => reasons.length === 1 && reasons[0] === 'from-text';
+
 /** The records of `family` the gate picks, each with its reasons. */
 export function gateFamily(
   family: IntakeFamily,
@@ -178,6 +184,7 @@ export function gateFamily(
       gaps = modelGaps(doc);
       if (gaps.length) reasons.push('gap');
       if (bareDocument(doc) && hasMechanics(r.text)) reasons.push('no-activity');
+      if (doc.fromText?.length) reasons.push('from-text');
     }
     if (opts.sideData?.has(r.id)) reasons.push('side-data');
     if (opts.redo?.has(r.id)) reasons.push('redo');

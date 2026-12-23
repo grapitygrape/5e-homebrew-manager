@@ -353,6 +353,11 @@ export function checkCall(
       r.errors.push(...d.errors);
       r.verdict = 'invalid';
     }
+    // The exporter keeps a defense beside any side data that leaves it out.
+    if (d?.stays.length && r.verdict === 'change') {
+      r.warnings.push(`${r.key.name}: dropped, but the exporter still writes it: ${d.stays.join(', ')}`);
+      if (!r.flags.includes('warnings')) r.flags.push('warnings');
+    }
   }
   return { errors, records, dry };
 }

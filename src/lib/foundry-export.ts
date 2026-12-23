@@ -25,6 +25,7 @@
  *   (engine/foundry/export-layout.ts). A deck's cards always go with the
  *   deck. Needs bridge 1.16.0 (`packLayout`).
  */
+import '#lib/engine/renderer-facts.ts';
 import {
   getFoundryWorldInfo,
   getIntakeOverlay,

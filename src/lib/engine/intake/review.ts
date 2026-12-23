@@ -202,6 +202,19 @@ export function buildReview(files: Pick<IntakeFiles, 'state' | 'calls' | 'result
   return { families: [...families.values()], items, waiting, unchecked };
 }
 
+/**
+ * What came of checking what code built from an item's text: `right`, all of
+ * it; `corrected`, the proposal changes or drops some; `unchecked`, the reply
+ * doesn't speak of some (or failed the checks). Undefined when code built
+ * nothing from its text.
+ */
+export function textCheck(item: Pick<ReviewItem, 'result'>): 'right' | 'corrected' | 'unchecked' | undefined {
+  const { readings, verdict } = item.result;
+  if (!readings?.length) return undefined;
+  if (verdict === 'invalid' || readings.some((t) => t.answer === 'unchecked')) return 'unchecked';
+  return readings.some((t) => t.answer === 'corrected') ? 'corrected' : 'right';
+}
+
 /** Whether an item is a "keep" verdict, hidden unless asked for. */
 export const isKeep = (item: ReviewItem): boolean => item.status === 'kept';
 
@@ -268,6 +281,8 @@ export interface IntakeGaps {
   review: number;
   /** Accepted earlier, but the record changed since. */
   stale: number;
+  /** Not counted in `open`: records with no gap, whose text code read and nobody has checked. */
+  toCheck?: number;
 }
 
 /** What Export to Foundry warns about: records with gaps the intake hasn't closed. */
@@ -306,6 +321,14 @@ export const FLAG_TEXT: Readonly<Record<ReviewFlag, { label: string; detail: str
   'assumed-rule': {
     label: "Assumes a rule the text doesn't state",
     detail: "Part of this rests on a rule the record's text doesn't say. Check it against the book.",
+  },
+  'corrects-reading': {
+    label: 'Corrects what code read from the text',
+    detail: "Code built part of this from the text's own wording, and the answer changes or drops it. Compare both with the text.",
+  },
+  'unchecked-reading': {
+    label: 'Part of it unchecked',
+    detail: "The answer doesn't say whether everything code built from the text is right.",
   },
   warnings: {
     label: 'Checks raised warnings',

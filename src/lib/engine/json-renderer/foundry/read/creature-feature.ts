@@ -716,7 +716,7 @@ export function selfSubject(
 
 /** The conditions a text imposes, from its `{@condition}` tags; not those
  * the creature itself (`self`) gets ("she has the Blinded condition"). */
-function conditionsIn(text: string, self = ''): Condition[] {
+export function conditionsIn(text: string, self = ''): Condition[] {
   const out: Condition[] = [];
   for (const sentence of sentencesOf(text)) {
     if (NOT_IMPOSED.test(untag(sentence))) continue;
@@ -800,7 +800,7 @@ function readSave(
  * ("in a 30-foot radius"), or the creatures within so many feet of the
  * creature itself (`self`, its name: "within 30 feet of the warp witch").
  */
-function areaOf(text: string, self = ''): FeatureArea | undefined {
+export function areaOf(text: string, self = ''): FeatureArea | undefined {
   const plain = untag(text);
   const tall = TALL_CYLINDER.exec(plain);
   if (tall)
