@@ -4,7 +4,8 @@
  * FLOW
  *   read the file → ask the world what it supports (worldInfo) → open or make
  *   each compendium (packOpen), so documents can link into it → build the
- *   documents (json-renderer/foundry, pure) → write each compendium's documents in
+ *   documents (json-renderer/foundry, pure) → copy the items' pictures into
+ *   Foundry (foundry-pictures.ts) → write each compendium's documents in
  *   batches (packWrite) so every command finishes well inside the bridge's
  *   timeout and progress can show.
  *
@@ -27,6 +28,8 @@
  */
 import '#lib/engine/renderer-facts.ts';
 import {
+  copyFoundryPictures,
+  getFoundryBridgeFeatures,
   getFoundryWorldInfo,
   getIntakeOverlay,
   getSettings,
@@ -57,6 +60,7 @@ import {
   applyIntakeOverlay,
   type IntakeOverlay,
 } from '#lib/engine/intake/overlay.ts';
+import { bringPictures, type PictureIo } from '#lib/foundry-pictures.ts';
 import { siteDataPaths } from '#lib/engine/json-renderer/api/site.ts';
 import {
   brewRules,
@@ -174,8 +178,8 @@ export interface ExportOutcome {
   failed: { key: string; name: string; error: string }[];
   /** Accepted intake results whose record the file no longer has. */
   intakeMissing?: string[];
-  /** What the export went on without (prices, site data, settings), one
-   * line each. None on a normal export. */
+  /** What the export went on without (prices, site data, settings,
+   * pictures), one line each. None on a normal export. */
   warnings: string[];
   elapsedMs: number;
 }
@@ -237,6 +241,9 @@ export interface ExportIo {
     documents: Record<string, unknown>[],
     folders?: Record<string, unknown>[],
   ) => Promise<PackWriteResult>;
+  /** Copies the items' pictures into Foundry. None: they keep the default
+   * icon. */
+  pictures?: PictureIo;
 }
 
 /** Settings → Foundry export, read for an export. */
@@ -296,6 +303,12 @@ export const apiIo: ExportIo = {
   worldInfo: getFoundryWorldInfo,
   openPack: openFoundryPack,
   writePack: writeFoundryPack,
+  // Looked up when called, like `intake`.
+  pictures: {
+    bridgeFeatures: (clientId) => getFoundryBridgeFeatures(clientId),
+    copyPictures: (clientId, pictures) =>
+      copyFoundryPictures(clientId, pictures),
+  },
 };
 
 export async function runFoundryExport(
@@ -382,6 +395,17 @@ export async function runFoundryExport(
     },
     { types: [...opened.keys()], siteFiles, folders: makesFolders },
   );
+
+  // Before the documents are written: they name the copies.
+  if (io.pictures) {
+    const warning = await bringPictures(
+      built.packs.flatMap((p) => p.documents),
+      req.clientId,
+      io.pictures,
+      (done, total) => progress('Copying item pictures', done, total),
+    );
+    if (warning) warnings.push(warning);
+  }
 
   const total = built.packs.reduce((n, p) => n + p.documents.length, 0);
   let done = 0;

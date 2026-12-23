@@ -33,12 +33,14 @@ import type {
   ListSendPlan,
   ListTarget,
   PackFolderPlacement,
+  PictureCopy,
   RefusedOrigin,
   ScanHit,
   ScanRule,
   ScanScope,
   WorldBlocklistRule,
 } from '#lib/engine/foundry/types.ts';
+import type { PictureCopyResult } from '#lib/foundry-pictures.ts';
 import type { ListKind, ShopFile } from '#lib/engine/shop-list.ts';
 import { tableForFoundry } from '#lib/engine/foundry/list-send.ts';
 
@@ -363,6 +365,35 @@ export const writeFoundryPack = async (
     replaced: result.replaced ?? 0,
     failed: result.failed ?? [],
     ...(result.folders ? { folders: result.folders } : {}),
+  };
+};
+
+/** What a connected world's bridge can do (BRIDGE_FEATURES values). */
+export const getFoundryBridgeFeatures = async (
+  clientId: string,
+): Promise<string[]> => {
+  const { clients } = await getFoundryStatus();
+  const client = clients.find((c) => c.clientId === clientId);
+  if (!client) throw new Error('That Foundry world is no longer connected.');
+  return client.features ?? [];
+};
+
+/** Copy pictures into Foundry's data folder (module 1.17.0). `left` are the
+ * ones it had no time for, to be asked for again. */
+export const copyFoundryPictures = async (
+  clientId: string,
+  pictures: PictureCopy[],
+): Promise<PictureCopyResult> => {
+  const result = await runBridgeCommand(
+    clientId,
+    { action: 'pictureCopy', pictures },
+    'Foundry could not copy the pictures.',
+  );
+  return {
+    copied: result.copied ?? [],
+    present: result.present ?? [],
+    failed: result.failed ?? [],
+    left: result.left ?? [],
   };
 };
 

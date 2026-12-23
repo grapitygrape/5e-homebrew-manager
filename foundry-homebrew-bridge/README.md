@@ -77,6 +77,11 @@ another folder stays there, and so does the book's folder; otherwise the
 book's folder follows the manager's parent folder setting. A new book's
 compendium opens as dnd5e's table of contents after a reload.
 
+Since 1.17.0 an item whose homebrew shows a picture gets it as its icon. The
+module copies the picture into `Data/assets/item-imports` from your browser,
+and leaves the ones already there alone. A picture its site won't let the
+browser read is skipped, and the manager says which.
+
 ## Sending from the Site Browser
 
 The desktop manager's Site Browser makes the site's **Send to Foundry**

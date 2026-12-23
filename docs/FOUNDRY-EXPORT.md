@@ -36,6 +36,8 @@ Manager                                                   Foundry world (bridge 
                             compendium's id so documents can link)
       read/    site entry → what it does (format-agnostic)
       dnd5e/   that reading → dnd5e document data
+    lib/foundry-pictures.ts
+      pictureCopy, until none are left ────────────────►  pictures.js copyPictures()
     for each type's compendium:
       packWrite × batches of ≤25 docs / ~400 KB ───────►  write.js writePack() (create, keepId)
     ◄──────────────────────── written / replaced / refused per batch
@@ -63,6 +65,7 @@ export that should leave nothing from the last one behind.
 | `src/lib/engine/json-renderer/foundry/dnd5e/reference.ts`, `reference-samples.ts` (synced) | **Pure.** The Foundry half of the Schema Reference: every document type the writers make (items, advancement, activities, damage parts, effects), each field with its type, what it holds and the homebrew field it comes from; examples are the made-up sample records exported. |
 | `src/routes/reference/` | The Schema Reference page: a **Homebrew JSON** tab and a **Foundry (dnd5e)** tab. `?type=` carries the type across, so switching tabs shows a homebrew type as the document it exports to and back. |
 | `src/lib/components/FoundryExportModal.svelte` | The dialog: the types the file holds (unsupported ones listed too), a compendium per type, an empty-first option, progress, and the result with what the exporter couldn't carry over. |
+| `src/lib/foundry-pictures.ts` | Copies the items' pictures through the bridge and sets their icons ("Item pictures" below). |
 | `foundry-homebrew-bridge/scripts/write.js`, `scripts/lib/write.js` | The writer in Foundry. `lib/write.js` is pure: pack names, and the replace/create/refuse plan. |
 
 ## The world shapes the export
@@ -101,6 +104,17 @@ Spell lists (a class's or subclass's spells, as dnd5e `spells` pages in a
 "Spell Lists" compendium) only work once dnd5e has registered them: the
 bridge registers every export's pages on each client's `ready`
 (`spell-lists.js`), and again when an export writes them.
+
+## Item pictures
+
+An item whose homebrew shows a picture gets it as its icon. The exporter
+names the web picture and where its copy goes (`ExportedDocument.picture`),
+the bridge (1.17.0, `pictureCopy`) copies it into Foundry's
+`assets/item-imports`, and `usePictures` sets the icon on the documents whose
+picture arrived. A copy that fails keeps dnd5e's default icon. A picture
+already in the folder isn't copied again. `src/lib/foundry-pictures.ts` runs
+this between building and writing; whatever goes wrong is one line in the
+result, never a failed export. With an older bridge no pictures are copied.
 
 ## Folders
 

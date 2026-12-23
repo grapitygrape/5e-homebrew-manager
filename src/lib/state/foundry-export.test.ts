@@ -594,3 +594,99 @@ describe('Export to Foundry: compendium layout (bridge 1.16.0)', () => {
     if (out?.packs[0]) expect(out.packs[0].reload).toBe(true);
   });
 });
+
+describe('Export to Foundry: item pictures (bridge 1.17.0)', () => {
+  const ring = (name: string, file: string) => ({
+    item: {
+      name,
+      source: 'TestBook',
+      type: 'RG',
+      rarity: 'rare',
+      entries: ['A ring.'],
+      hasFluffImages: true,
+    },
+    fluff: {
+      name,
+      source: 'TestBook',
+      images: [
+        { type: 'image', href: { type: 'external', url: `https://art.example.com/${file}` } },
+      ],
+    },
+  });
+  const rings = [ring('Moss Ring', 'moss.png'), ring('Fern Ring', 'fern.webp')];
+  const ringBrew = {
+    ...brew,
+    item: rings.map((r) => r.item),
+    itemFluff: rings.map((r) => r.fluff),
+  };
+  const req = { file: 'f', clientId: 'c1', packs: { item: 'Items' }, clear: false };
+
+  /** The fake world, taking every document, noting the order of things. */
+  function pictureWorld(features: string[]) {
+    const log: string[] = [];
+    const written: Record<string, unknown>[] = [];
+    const asked: string[] = [];
+    const io = {
+      ...fakeWorld(['vocal']).io,
+      read: async () => structuredClone(ringBrew),
+      writePack: async (_c: string, _p: string, documents: Record<string, unknown>[]) => {
+        log.push('write');
+        written.push(...documents);
+        return { written: documents.length, replaced: 0, failed: [] };
+      },
+      pictures: {
+        bridgeFeatures: async () => features,
+        copyPictures: async (_c: string, pictures: { url: string; path: string }[]) => {
+          log.push('copy');
+          asked.push(...pictures.map((p) => p.url));
+          const [good, bad] = pictures;
+          return {
+            copied: [good.path],
+            present: [],
+            failed: [{ name: bad.path, error: 'its site answered 404' }],
+            left: [],
+          };
+        },
+      },
+    };
+    return { io, log, written, asked };
+  }
+  const icons = (docs: Record<string, unknown>[]) =>
+    Object.fromEntries(docs.map((d) => [d.name, d.img]));
+
+  it('copies them before writing, and sets the icon only where the copy worked', async () => {
+    const { io, log, written, asked } = pictureWorld(['pictureCopy']);
+    const steps: string[] = [];
+    const out = await runFoundryExport(
+      { ...req, onProgress: (p) => steps.push(p.step) },
+      io as never,
+    );
+    expect(log).toEqual(['copy', 'write']);
+    expect(asked).toEqual([
+      'https://art.example.com/moss.png',
+      'https://art.example.com/fern.webp',
+    ]);
+    const img = icons(written);
+    expect(img['Moss Ring']).toMatch(/^assets\/item-imports\/moss-[a-z0-9]+\.png$/);
+    expect(String(img['Fern Ring'])).not.toMatch(/item-imports/);
+    expect(out.warnings).toHaveLength(1);
+    expect(out.warnings[0]).toMatch(/Fern Ring \(its site answered 404\)/);
+    expect(steps).toContain('Copying item pictures');
+  });
+
+  it('exports without them to an older bridge, saying so once', async () => {
+    const { io, log, written } = pictureWorld(['packWrite']);
+    const out = await runFoundryExport(req, io as never);
+    expect(log).toEqual(['write']);
+    expect(written).toHaveLength(2);
+    expect(out.warnings).toHaveLength(1);
+    expect(out.warnings[0]).toMatch(/1\.17\.0/);
+  });
+
+  it('copies none for types that are not exported', async () => {
+    const { io, asked } = pictureWorld(['pictureCopy']);
+    const out = await runFoundryExport({ ...req, packs: { spell: 'Spells' } }, io as never);
+    expect(asked).toEqual([]);
+    expect(out.warnings).toEqual([]);
+  });
+});

@@ -40,6 +40,7 @@ import { storeNeptuniumSettings } from './neptunium-settings.js';
 import { openPack, worldInfo, writePack } from './write.js';
 import { catalogPacks, catalogRows } from './catalog.js';
 import { openModulePack } from './module-pack.js';
+import { copyPictures } from './pictures.js';
 import { cleanName, renameImporter } from './lib/importer-name.js';
 import { parseRules } from './lib/replacements.js';
 import {
@@ -63,7 +64,7 @@ import {
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
-const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'packWrite', 'packLayout', 'modulePacks', 'catalog'];
+const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'packWrite', 'packLayout', 'modulePacks', 'catalog', 'pictureCopy'];
 
 const listeners = new Set();
 
@@ -416,7 +417,7 @@ function setImporterName(value) {
 }
 
 /**
- * Run an action the manager asked for: open a sheet, scan for replacements, replace one, store the rules, take a send from the site browser, set Neptunium's blocklist or settings, rename Neptunium in this module's messages, say where a list could go, send it there, or read one back, write an export's documents into a compendium, or list what the world has for Browse Foundry.
+ * Run an action the manager asked for: open a sheet, scan for replacements, replace one, store the rules, take a send from the site browser, set Neptunium's blocklist or settings, rename Neptunium in this module's messages, say where a list could go, send it there, or read one back, write an export's documents into a compendium, copy its pictures, or list what the world has for Browse Foundry.
  * @param {Connection} conn
  * @param {{ requestId: string, action: string, uuid?: string, rules?: object[], rule?: object, scope?: object, targetUuid?: string|null, packets?: object[] }} command
  */
@@ -463,6 +464,8 @@ async function handleCommand(conn, command) {
       payload = { requestId: command.requestId, ok: true, ...(await openModulePack(command)) };
     } else if (command.action === 'packWrite') {
       payload = { requestId: command.requestId, ok: true, ...(await writePack(command)) };
+    } else if (command.action === 'pictureCopy') {
+      payload = { requestId: command.requestId, ok: true, ...(await copyPictures(command)) };
     } else if (command.action === 'catalogPacks') {
       payload = { requestId: command.requestId, ok: true, ...catalogPacks() };
     } else if (command.action === 'catalogRows') {

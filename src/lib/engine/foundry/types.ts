@@ -41,6 +41,8 @@
  *      the pure rules are foundry-homebrew-bridge/scripts/lib/list-send.js
  *  13. Browse Foundry → catalogPacks, then catalogRows per slice
  *      the rows are foundry-homebrew-bridge/scripts/lib/catalog.js
+ *  14. Export to Foundry → pictureCopy, again for what it answers as `left`
+ *      the rules are foundry-homebrew-bridge/scripts/lib/pictures.js
  *
  *   A refused stream gets a readable 403 (CORS headers included), so the
  *   module can tell "not allowed" from "not running".
@@ -80,6 +82,8 @@ export const BRIDGE_FEATURES = {
   packLayout: 'packLayout',
   /** Opens a module's compendium by id for "Export as module" (modulePackOpen; module 1.16.0). */
   modulePacks: 'modulePacks',
+  /** Copies an export's pictures into Foundry's data folder (pictureCopy; module 1.17.0). */
+  pictureCopy: 'pictureCopy',
   /** Lists every compendium and world item and actor for Browse Foundry (catalogPacks, catalogRows; module 1.14.0). */
   catalog: 'catalog',
   /** Reads a document back as list entries for Import from Foundry (module 1.9.0). */
@@ -201,7 +205,8 @@ export type FoundryCommand =
   | PackWriteCommand
   | CatalogPacksCommand
   | CatalogRowsCommand
-  | ModulePackOpenCommand;
+  | ModulePackOpenCommand
+  | PictureCopyCommand;
 
 /** A command as the caller writes it; the transport adds `requestId`. */
 export type FoundryCommandInput = FoundryCommand extends infer C
@@ -459,6 +464,25 @@ export interface ModulePackOpenCommand {
   clear?: boolean;
 }
 
+/** A picture to copy into Foundry's data folder. */
+export interface PictureCopy {
+  /** Its web address (http or https). */
+  url: string;
+  /** Where the copy goes: `assets/item-imports/<file>`, nowhere else. */
+  path: string;
+}
+
+/**
+ * Copy pictures into Foundry's data folder (module 1.17.0). Files already
+ * there are left alone. Answers paths: `copied`, `present` (already there),
+ * `failed` (`name` is the path) and `left` (no time; ask again).
+ */
+export interface PictureCopyCommand {
+  requestId: string;
+  action: 'pictureCopy';
+  pictures: PictureCopy[];
+}
+
 /** Browse Foundry: list every compendium and world directory the catalog shows. */
 export interface CatalogPacksCommand {
   requestId: string;
@@ -604,6 +628,11 @@ export interface BridgeResult {
   replaced?: number;
   /** A packWrite (module 1.15.0): folders inside the pack made and updated. */
   folders?: { created: number; updated: number };
+  /** A pictureCopy: paths now in Foundry's data folder, paths that were there
+   * already, and paths it had no time for. Failures are in `failed`. */
+  copied?: string[];
+  present?: string[];
+  left?: string[];
   /** A catalogPacks: every compendium and world directory the catalog lists. */
   packs?: CatalogSource[];
   /** A catalogRows: one slice of one of them, and how many rows it has in all. */

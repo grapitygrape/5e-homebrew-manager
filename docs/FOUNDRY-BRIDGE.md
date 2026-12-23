@@ -96,6 +96,13 @@ takes a pack `id`), never by label, makes new ones with the short `label` and
 the export's `flags`, and lays them out in the book's folder
 (`scripts/lib/pack-layout.js`). It answers `layout` and `reload` (dnd5e reads
 a book's `display` flag only at load).
+Since module 1.17.0 (feature `pictureCopy`) `pictureCopy` copies the items'
+pictures into `Data/assets/item-imports`: the GM's browser fetches each one
+and saves it with Foundry's upload. The rules are in
+`scripts/lib/pictures.js`: http(s) addresses and that one folder only, real
+picture files up to 15 MB, no SVG, and never over a file already there. It
+answers within the default command timeout, with what it had no time for as
+`left`, and the manager asks for those again.
 
 The oneshot channels in `crates/hm-core/src/foundry.rs` (`BridgeState::ask` and
 `BridgeState::command`) make `foundry_ask` and `foundry_command` read like
@@ -119,6 +126,7 @@ unrelated HTTP connections.
 | `src/lib/services/bridge-deploy.ts`                                             | Copies the module into Foundry's `Data/modules` from Settings.                                                                     |
 | `src/lib/engine/json-renderer/foundry/` (synced), `src/lib/foundry-export.ts` | **Pure** exporters (homebrew → Foundry documents) and the Export to Foundry flow; see FOUNDRY-EXPORT.md.                          |
 | `foundry-homebrew-bridge/scripts/write.js`                                      | Writes exported documents into a world compendium (`worldInfo`, `packOpen`, `packWrite`).                                         |
+| `foundry-homebrew-bridge/scripts/pictures.js`, `scripts/lib/pictures.js`        | Copies an export's pictures into Foundry's data folder (`pictureCopy`); `lib/` is pure: what is accepted, and the pacing.         |
 | `foundry-homebrew-bridge/scripts/catalog.js`, `scripts/lib/catalog.js`          | Lists the world's compendiums and their rows for Browse Foundry (`catalogPacks`, `catalogRows`), and what an export can link to (`linkTargets`, for `worldInfo`); `lib/` is pure and shared. |
 | `foundry-homebrew-bridge/scripts/spell-lists.js`, `scripts/lib/spell-list-register.js` | Registers the spell lists an export wrote (`spells` pages in its "Spell Lists" entry, found by the entry's `exporter` flag) with dnd5e on every client's `ready`, and again when an export writes them. |
 | `src/lib/engine/foundry/catalog.ts`, `src/lib/state/foundry-browser.svelte.ts`, `src/routes/foundry/` | **Pure** filtering and filter choices; the page's state and loading; the Browse Foundry page.                            |

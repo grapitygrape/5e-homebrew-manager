@@ -73,6 +73,7 @@
   "HM-BRIDGE.err-module-missing": "Foundry doesn't list the module {module} yet. Return to Setup (or restart Foundry) so it finds the new module, enable it in this world under Manage Modules, then export again.",
   "HM-BRIDGE.err-module-inactive": "The module {module} isn't enabled in this world. Enable it under Game Settings > Manage Modules, let the world reload, then export again.",
   "HM-BRIDGE.err-module-reload": "The module {module} is enabled but has no compendium {pack} yet: its module.json changed since the world loaded. Reload the world, then export again.",
+  "HM-BRIDGE.err-pictures-permission": "Your user may not upload files in this world, so no pictures were copied. Allow it under Game Settings > User Permissions, then reload.",
   "HM-BRIDGE.err-no-replacement": "The replacement \"{name}\" isn't in this world's Items or compendiums.",
   "HM-BRIDGE.err-ambiguous-replacement": "Several documents are named \"{name}\" and none is clearly {source}.",
   "HM-BRIDGE.err-not-on-actor": "That item isn't on an actor's sheet.",
