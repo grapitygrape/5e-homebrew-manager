@@ -16,7 +16,6 @@ import {
   parseBlocklistDocument,
   serializeBlocklistDocument,
   entryKey,
-  mergeEntries,
 } from '../blocklist/entries.ts';
 import { diagnoseBlocklist } from '../blocklist/diagnose.ts';
 import type { ContentLookup, IndexedEntity } from '../blocklist/diagnose.ts';
@@ -209,7 +208,7 @@ describe('blocklist file round-trip', () => {
     );
   });
 
-  it('keys rules the way the site does, and merges without duplicating', () => {
+  it('keys rules the way the site does', () => {
     const a = {
       displayName: 'X',
       hash: 'x_phb',
@@ -218,15 +217,6 @@ describe('blocklist file round-trip', () => {
       isAuto: false,
     };
     expect(entryKey(a)).toBe('x_phb__spell__phb');
-    const merged = mergeEntries(
-      [a],
-      [
-        { ...a, displayName: 'different label' },
-        { ...a, hash: 'y_phb' },
-      ],
-    );
-    expect(merged.added).toBe(1);
-    expect(merged.skipped).toBe(1);
   });
 });
 

@@ -45,12 +45,6 @@ const text = (v: unknown, fallback = ''): string =>
 export const rowKey = (row: Pick<SupersessionRow, 'page' | 'hash'>): string =>
   `${row.page}|${row.hash}`;
 
-/** Human-readable summary, for banners and confirmations. */
-export const describeRow = (row: SupersessionRow): string =>
-  `${row.displayName || row.hash} (${row.source}) -> ${row.replacedBy
-    .map((it) => it.uid)
-    .join(', ')}`;
-
 /** Normalise `replacedBy`, which is an object for one target and an array for a split. */
 function readReplacedBy(
   raw: unknown,
@@ -272,12 +266,6 @@ export function mergeRows(
 
   return { rows, added, merged, unchanged };
 }
-
-/** Drop a whole mapping by its page+hash key. */
-export const removeRow = (
-  rows: SupersessionRow[],
-  key: string,
-): SupersessionRow[] => rows.filter((row) => rowKey(row) !== key);
 
 /**
  * Drop one target from a split. Removing the last target removes the row -

@@ -96,23 +96,6 @@ export function checkEntity(
   return out;
 }
 
-/** Issues keyed by raw tag text — the shape render/tags.ts consumes for
- *  inline highlighting of the real rendered output. */
-export function issuesByRaw(
-  issues: LinkIssue[],
-): Map<string, { severity: 'error' | 'warning'; reason: string }> {
-  const map = new Map<
-    string,
-    { severity: 'error' | 'warning'; reason: string }
-  >();
-  for (const i of issues) {
-    // Errors win when the same span is flagged twice.
-    if (!map.has(i.raw) || i.severity === 'error')
-      map.set(i.raw, { severity: i.severity, reason: i.plain });
-  }
-  return map;
-}
-
 /** File-level context a ref is checked in. */
 export interface LinkContext {
   /** The file's `_meta.edition` ("classic" when unset, matching the repo CI). */

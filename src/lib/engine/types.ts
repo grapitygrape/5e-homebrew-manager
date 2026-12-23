@@ -13,19 +13,6 @@
  *   - `_`-prefixed fields are runtime annotations the engine adds (not schema).
  */
 
-/** Entity types the renderer (translate.ts) knows how to lay out. */
-export type RenderableType =
-  | 'item'
-  | 'spell'
-  | 'feat'
-  | 'background'
-  | 'race'
-  | 'class'
-  | 'optionalfeature'
-  | 'condition'
-  | 'status'
-  | 'action';
-
 /** The array key an entity lives under inside a homebrew file. */
 export type ArrayProp =
   | 'item'

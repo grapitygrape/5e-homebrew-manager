@@ -161,48 +161,64 @@ describe('the offline-cache module', () => {
     const { upFront, onUse } = build({
       homebrewOnUse: false,
       booksOnUse: false,
-      skipFoundry: false,
     });
     expect(upFront.globPatterns).toContain('homebrew/**/*.json');
     expect(upFront.globPatterns).toContain('data/**/!(adventure)/*.json');
-    expect(upFront.globIgnores).not.toContain('search/index-foundry.json');
     expect(onUse.globPatterns).toEqual(['data/adventure/**/*.json']);
   });
 });
 
 describe('the faster-local-brew module', () => {
-  it('only checksums homebrew kept in the browser', () => {
-    const def = JSON.parse(
-      fs.readFileSync(
-        path.join(
-          import.meta.dirname,
-          '../../../../deploy-modules/faster-local-brew/module.json',
-        ),
-        'utf8',
+  const def = JSON.parse(
+    fs.readFileSync(
+      path.join(
+        import.meta.dirname,
+        '../../../../deploy-modules/faster-local-brew/module.json',
       ),
+      'utf8',
+    ),
+  );
+  const patchFor = (target: string, note: string): Patch =>
+    def.entries
+      .find((e: { target: string }) => e.target === target)
+      .patches.find((p: Patch) => p.note === note);
+
+  it('only checksums homebrew kept in the browser', () => {
+    const { replace } = patchFor(
+      'js/utils-brew/utils-brew-models.js',
+      'Only work out the checksum for homebrew kept in the browser',
     );
-    const out = applyPatches(
-      'head({\n\t\t\tchecksum: CryptUtil.md5(JSON.stringify(json)),\n})',
-      'utils-brew-models.js',
-      def.entries[0].patches,
-      moduleValues(def, undefined).values,
-      () => '',
-    );
-    expect(out.status).toBe('applied');
     const checksum = (isLocal: boolean) =>
       new Function(
-        'head',
         'CryptUtil',
         'json',
         'isLocal',
-        `return ${out.text}`,
-      )(
-        (o: { checksum: unknown }) => o.checksum,
-        { md5: () => 'hash' },
-        {},
-        isLocal,
-      );
+        `return ({${replace}}).checksum`,
+      )({ md5: () => 'hash' }, {}, isLocal);
     expect(checksum(true)).toBe(null);
     expect(checksum(false)).toBe('hash');
+  });
+
+  it('loads only the brews something is copied from', () => {
+    const { replace } = patchFor('js/utils.js', 'Add _getCopiedSourceIds');
+    const method = replace!.slice(0, replace!.indexOf('\tstatic async'));
+    const copiedSourceIds: (o: object) => string[] = new Function(
+      `return class {${method}}._getCopiedSourceIds`,
+    )();
+    const entries = [
+      { source: 'Mine' },
+      { source: 'Mine', _copy: { source: 'used' } },
+      { source: 'Mine', _copy: { source: 'Mine' } },
+    ];
+    const sourceIds = ['Used', 'Unused'];
+    expect(copiedSourceIds({ entries, sourceIds })).toEqual(['Used']);
+    expect(
+      copiedSourceIds({ entries: [{ source: 'Mine' }], sourceIds }),
+    ).toEqual([]);
+    // A copy from somewhere undeclared: load everything, as before.
+    const stray = { source: 'Mine', _copy: { source: 'Elsewhere' } };
+    expect(
+      copiedSourceIds({ entries: [...entries, stray], sourceIds }),
+    ).toEqual(sourceIds);
   });
 });

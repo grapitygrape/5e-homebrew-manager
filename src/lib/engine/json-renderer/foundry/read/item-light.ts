@@ -36,6 +36,8 @@ export interface ItemLight {
   /** It always shines; else when, in the text's words ("while you wave the
    * pennant") or "when lit". */
   when: 'always' | (string & {});
+  /** The action that lights it, '' when the text gives none. */
+  by: 'action' | 'bonus' | '';
 }
 
 type Level = { bright: number; dim: number; cone: boolean };
@@ -141,6 +143,30 @@ function shines(rec: Entity, level: Level): string | null {
   return null;
 }
 
+const ACTION = /\b(bonus )?action\b(?! (?:required|rolls?))/gi;
+/** "You can extinguish or ignite its light as an action." */
+const LIGHTS = /\b(?:ignite|open|light it)\b/i;
+
+/** The action that lights it: the last one the text names up to the light,
+ * or one just after it that says so. */
+function litBy(rec: Entity, level: Level): ItemLight['by'] {
+  const paras = paragraphs(rec.entries);
+  const at = paras.findIndex((p) => p.some((s) => sheds(level).test(s)));
+  if (at < 0) return '';
+  const para = paras[at];
+  const until = para.findIndex((s) => sheds(level).test(s)) + 1;
+  const last = (texts: string[]) =>
+    [...texts.join(' ').matchAll(ACTION)].pop()?.[1];
+  for (const texts of [
+    para.slice(0, until),
+    para.slice(until).filter((s) => LIGHTS.test(s)),
+    ...paras.slice(0, at).reverse(),
+  ])
+    if (texts.join(' ').search(ACTION) >= 0)
+      return last(texts) ? 'bonus' : 'action';
+  return '';
+}
+
 /** The light the item itself sheds, or null when there is none to tell; a
  * record with some that can't be told gets a note. */
 export function readItemLight(rec: Entity, notes: string[]): ItemLight | null {
@@ -172,5 +198,6 @@ export function readItemLight(rec: Entity, notes: string[]): ItemLight | null {
     ...(level.dim === level.bright &&
       more && { dim: level.bright + Number(more) }),
     when,
+    by: when === 'always' ? '' : litBy(rec, level),
   };
 }

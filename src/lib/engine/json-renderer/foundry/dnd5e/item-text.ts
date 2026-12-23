@@ -79,7 +79,7 @@ const ABILITY: Record<string, string> = {
 /** An applied effect's duration, in Foundry 14's shape: a length of time, or
  * dnd5e's own ends (`sourceStart`: the start of the next turn of whoever
  * applied it). */
-const effectDuration = (l: Lasting): Record<string, unknown> =>
+export const effectDuration = (l: Lasting): Record<string, unknown> =>
   'until' in l
     ? {
         value: null,
@@ -584,7 +584,11 @@ export function extraDamageAttacks(
         name: `${name} (${when})`,
         damage: {
           ...damage,
-          parts: [...parts, ...own.map((e) => damagePart(e.roll))],
+          parts: [
+            // One that takes the place of what always applies leaves it out.
+            ...(own.some((e) => e.instead) ? damage.parts : parts),
+            ...own.map((e) => damagePart(e.roll)),
+          ],
         },
       };
       readings.push({ what: 'damage', activity: a._id, quote: own[0].quote });

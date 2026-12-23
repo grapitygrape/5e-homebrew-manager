@@ -15,7 +15,6 @@ export {
   entitySource,
   entityHash,
   HASH_BUILDERS,
-  isWildcard,
 } from './hash.ts';
 export type { HashBuilder, HashableEntity } from './hash.ts';
 
@@ -26,7 +25,6 @@ export {
   isBlockableProp,
   SKIPPED_DATA_DIRS,
   isIndexableDataFile,
-  categoryForProp,
   LEGACY_CATEGORY_ALIASES,
 } from './catalog.ts';
 
@@ -36,8 +34,6 @@ export {
   emptyEnvelope,
   entryKey,
   describeEntry,
-  mergeEntries,
-  sortEntries,
 } from './entries.ts';
 export type { BlocklistEntry, BlocklistDocument } from './entries.ts';
 

@@ -1,6 +1,6 @@
 {
   "title": "Faster homebrew loading",
-  "description": "Skips a checksum the site works out for every file in its homebrew/ folder on every page and never uses. With a lot of homebrew it freezes each page for seconds.",
+  "description": "Cuts the work each page does on the site's homebrew/ files: no unused checksums, no loading of other brews nothing is copied from (some only GitHub has, and without it all homebrew vanished), quicker copies, and only the record types a page shows are worked out while it loads.",
   "order": 125,
   "defaultEnabled": true,
   "card": "Homebrew loading",
@@ -14,6 +14,95 @@
           "note": "Only work out the checksum for homebrew kept in the browser",
           "find": "\t\t\tchecksum: CryptUtil.md5(JSON.stringify(json)),",
           "replace": "\t\t\t// HBM: only homebrew added by link is ever compared by checksum, and hashing the\n\t\t\t// whole homebrew/ folder on each page load freezes it for seconds.\n\t\t\tchecksum: isLocal ? null : CryptUtil.md5(JSON.stringify(json)),",
+          "allowMissing": false
+        }
+      ]
+    },
+    {
+      "type": "patch",
+      "description": "Load only what's copied from, and look copies up faster",
+      "target": "js/utils.js",
+      "patches": [
+        {
+          "note": "Skip dependencies nothing is copied from",
+          "find": "\t\t\t\t\tif (!data[dataProp]) return; // if e.g. monster dependencies are declared, but there are no monsters to merge with, bail out\n",
+          "replace": "\t\t\t\t\tif (!data[dataProp]) return; // if e.g. monster dependencies are declared, but there are no monsters to merge with, bail out\n\n\t\t\t\t\t// HBM: with every homebrew file merged, one file's dependencies apply to all, so most have\n\t\t\t\t\t// nothing copied from them. Loading those anyway is slow, and one that only GitHub has\n\t\t\t\t\t// takes every homebrew entry down with it when GitHub can't be reached.\n\t\t\t\t\tsourceIds = DataUtil._getCopiedSourceIds({entries: data[dataProp], sourceIds});\n\t\t\t\t\tif (!sourceIds.length) return;\n",
+          "allowMissing": false
+        },
+        {
+          "note": "Add _getCopiedSourceIds",
+          "find": "\tstatic async _pDoMetaMerge (ident, data, options) {\n",
+          "replace": "\t/** The declared sources that some entry copies from; all of them if a copy's source isn't declared or among the entries. */\n\tstatic _getCopiedSourceIds ({entries, sourceIds}) {\n\t\tconst toSet = arr => new Set(arr.filter(Boolean).map(it => `${it}`.toLowerCase()));\n\t\tconst copied = toSet(entries.map(ent => ent._copy?.source));\n\t\tconst known = toSet([...sourceIds, ...entries.map(ent => ent.source)]);\n\t\tif (entries.some(ent => ent._copy && !ent._copy.source) || [...copied].some(src => !known.has(src))) return sourceIds;\n\t\treturn sourceIds.filter(src => copied.has(`${src}`.toLowerCase()));\n\t}\n\n\tstatic async _pDoMetaMerge (ident, data, options) {\n",
+          "allowMissing": false
+        },
+        {
+          "note": "Keep each record's hash between copy lookups",
+          "find": "\t\t\treturn entryList.find(ent => {\n\t\t\t\tconst hash = UrlUtil.URL_TO_HASH_BUILDER[page](ent);\n",
+          "replace": "\t\t\t// HBM: this runs over the whole list for every copy, so keep each hash. An entry still waiting\n\t\t\t// on its own copy can change its hash, so it isn't kept.\n\t\t\tconst hashes = (this._PAGE_TO_HASHES ||= {})[page] ||= new WeakMap();\n\t\t\treturn entryList.find(ent => {\n\t\t\t\tlet hash = ent._copy ? null : hashes.get(ent);\n\t\t\t\tif (hash == null) {\n\t\t\t\t\thash = UrlUtil.URL_TO_HASH_BUILDER[page](ent);\n\t\t\t\t\tif (!ent._copy) hashes.set(ent, hash);\n\t\t\t\t}\n",
+          "allowMissing": false
+        }
+      ]
+    },
+    {
+      "type": "patch",
+      "description": "Work out the record types a page shows first",
+      "target": "js/utils-brew/utils-brew-base.js",
+      "patches": [
+        {
+          "note": "Add the early record types; callers that name none still get everything",
+          "find": "\tasync pGetBrewProcessed () {\n\t\tif (this._cache_brewsProc) return this._cache_brewsProc; // Short-circuit if the cache is already available\n",
+          "replace": "\t// HBM: The record types to work out while a page loads. With a lot of homebrew, merging every type and\n\t// resolving its copies takes seconds, and most pages show one or two of them.\n\tstatic _PROPS_EARLY = new Set([\n\t\t\"adventure\", \"book\", \"sense\",\n\t\t...(typeof window !== \"undefined\" && UrlUtil.getCurrentPage() === UrlUtil.PG_ITEMS\n\t\t\t? [\"item\", \"baseitem\", \"itemGroup\", \"magicvariant\", \"itemFluff\", \"itemProperty\", \"itemType\", \"itemTypeAdditionalEntries\", \"itemEntry\", \"itemMastery\",\n\t\t\t\t// Read by the spell hover lookup, which the item loader fills\n\t\t\t\t\"class\", \"subclass\", \"spellList\"]\n\t\t\t: []),\n\t]);\n\n\t_cache_brewsProcEarly = null;\n\n\tasync _pGetBrewProcessedEarly () {\n\t\tif (this._cache_brewsProcEarly) return this._cache_brewsProcEarly;\n\n\t\ttry {\n\t\t\tconst lockToken = await this._LOCK.pLock();\n\t\t\treturn this._cache_brewsProc || (this._cache_brewsProcEarly ||= await this._pGetBrewProcessedEarly_({lockToken}));\n\t\t} catch (e) {\n\t\t\tsetTimeout(() => { throw e; });\n\t\t\treturn this._cache_brewsProcEarly ||= {};\n\t\t} finally {\n\t\t\tthis._LOCK.unlock();\n\t\t}\n\t}\n\n\tasync _pGetBrewProcessedEarly_ ({lockToken}) {\n\t\tconst props = this.constructor._PROPS_EARLY;\n\t\tconst pick = obj => Object.fromEntries(Object.entries(obj || {}).filter(([prop]) => props.has(prop)));\n\n\t\tconst cpyBrews = MiscUtil.copyFast(\n\t\t\t[...await this.pGetBrew({lockToken}), ...this._brewsTemp]\n\t\t\t\t.map(({head, body}) => ({\n\t\t\t\t\thead,\n\t\t\t\t\tbody: {\n\t\t\t\t\t\t...pick(body),\n\t\t\t\t\t\t...(body.blocklist ? {blocklist: body.blocklist} : {}),\n\t\t\t\t\t\t...(body.variant && props.has(\"magicvariant\") ? {variant: body.variant} : {}), // Old name; renamed below\n\t\t\t\t\t\t_meta: {\n\t\t\t\t\t\t\t...body._meta,\n\t\t\t\t\t\t\t...(body._meta?.includes ? {includes: pick(body._meta.includes)} : {}),\n\t\t\t\t\t\t\t...(body._meta?.otherSources ? {otherSources: pick(body._meta.otherSources)} : {}),\n\t\t\t\t\t\t},\n\t\t\t\t\t},\n\t\t\t\t})),\n\t\t);\n\t\tif (!cpyBrews.length) return {};\n\n\t\tawait this._pGetBrewProcessed_pDoBlocklistExtension({cpyBrews});\n\t\tcpyBrews.forEach(({head, body}) => this._pGetBrewProcessed_mutDiagnostics({head, body}));\n\n\t\t// Merging updates old formats, which can add records of other types that copy from ones left out here\n\t\tconst {_meta, ...merged} = this._pGetBrewProcessed_getMergedOutput({cpyBrews});\n\t\treturn DataUtil.pDoMetaMerge(CryptUtil.uid(), {_meta, ...pick(merged)}, {isSkipMetaMergeCache: true});\n\t}\n\n\t/**\n\t * @param {?string[]} props The only record types the caller reads. Without it, every type is worked out.\n\t */\n\tasync pGetBrewProcessed ({props = null} = {}) {\n\t\tif (this._cache_brewsProc) return this._cache_brewsProc; // Short-circuit if the cache is already available\n\t\tif (props?.every(prop => this.constructor._PROPS_EARLY.has(prop))) return this._pGetBrewProcessedEarly();\n",
+          "allowMissing": false
+        },
+        {
+          "note": "Read the early records until the rest are worked out",
+          "find": "\t\treturn this._cache_brewsProc?.[prop] || [];\n",
+          "replace": "\t\treturn (this._cache_brewsProc || this._cache_brewsProcEarly)?.[prop] || [];\n",
+          "allowMissing": false
+        },
+        {
+          "note": "Clear the early records when homebrew changes",
+          "find": "\t\t\tif (this._cache_brewsProc) this._cache_iteration++;\n",
+          "replace": "\t\t\tif (this._cache_brewsProc || this._cache_brewsProcEarly) this._cache_iteration++;\n\t\t\tthis._cache_brewsProcEarly = null;\n",
+          "allowMissing": false
+        }
+      ]
+    },
+    {
+      "type": "patch",
+      "description": "The menu only needs books and adventures",
+      "target": "js/navigation.js",
+      "patches": [
+        {
+          "note": "Ask for books and adventures",
+          "find": "\t\t\tPrereleaseUtil.pGetBrewProcessed(),\n\t\t\tBrewUtil2.pGetBrewProcessed(),\n",
+          "replace": "\t\t\tPrereleaseUtil.pGetBrewProcessed({props: [\"adventure\", \"book\"]}),\n\t\t\tBrewUtil2.pGetBrewProcessed({props: [\"adventure\", \"book\"]}),\n",
+          "allowMissing": false
+        }
+      ]
+    },
+    {
+      "type": "patch",
+      "description": "The item renderer only needs item reference types",
+      "target": "js/render.js",
+      "patches": [
+        {
+          "note": "Ask for item reference types",
+          "find": "\t\tif (typeof PrereleaseUtil !== \"undefined\") Renderer.item.addPrereleaseBrewPropertiesAndTypesFrom({data: await PrereleaseUtil.pGetBrewProcessed()});\n\t\tif (typeof BrewUtil2 !== \"undefined\") Renderer.item.addPrereleaseBrewPropertiesAndTypesFrom({data: await BrewUtil2.pGetBrewProcessed()});\n",
+          "replace": "\t\tconst props = [\"itemProperty\", \"itemType\", \"itemEntry\", \"itemTypeAdditionalEntries\", \"itemMastery\"];\n\t\tif (typeof PrereleaseUtil !== \"undefined\") Renderer.item.addPrereleaseBrewPropertiesAndTypesFrom({data: await PrereleaseUtil.pGetBrewProcessed({props})});\n\t\tif (typeof BrewUtil2 !== \"undefined\") Renderer.item.addPrereleaseBrewPropertiesAndTypesFrom({data: await BrewUtil2.pGetBrewProcessed({props})});\n",
+          "allowMissing": false
+        }
+      ]
+    },
+    {
+      "type": "patch",
+      "description": "The item loader only needs item types",
+      "target": "js/utils-dataloader/utils-dataloader-dataloader.js",
+      "patches": [
+        {
+          "note": "Ask for item types, and the ones spell hovers read",
+          "find": "\t\tconst prereleaseBrewData = await brewUtil.pGetBrewProcessed();\n\t\tawait this._pPrePopulate({data: prereleaseBrewData, isPrerelease, isBrew});\n\t\treturn {\n\t\t\titem: await",
+          "replace": "\t\tconst prereleaseBrewData = await brewUtil.pGetBrewProcessed({props: [\"item\", \"baseitem\", \"itemGroup\", \"magicvariant\", \"itemProperty\", \"itemType\", \"itemEntry\", \"itemTypeAdditionalEntries\", \"itemMastery\", \"class\", \"subclass\", \"spellList\"]});\n\t\tawait this._pPrePopulate({data: prereleaseBrewData, isPrerelease, isBrew});\n\t\treturn {\n\t\t\titem: await",
           "allowMissing": false
         }
       ]

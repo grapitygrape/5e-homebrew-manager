@@ -13,8 +13,9 @@
  *   notes that nothing spends its uses.
  *
  * REUSE NOTES
- *   - Pure text work; `item-spells.ts` joins it with the record's own data,
- *     which wins.
+ *   - Pure text work; `item-spells.ts` joins it with the record's own data.
+ *     A price in charges the record gives wins; its count by the day doesn't,
+ *     unless the text gives that too.
  */
 import type { Entity } from '../entity.ts';
 import { itemPassages, type ItemPassage } from './item-text.ts';
@@ -59,6 +60,9 @@ const ANY = new RegExp(
   `(?:\\beach use of (?:the|this) [\\w'’ -]{1,30}?|\\bcast(?:ing)? (?:a|any|each|either|one)(?: of (?:the|these|those))?(?: spells?)?\\b[^.;]{0,40}?|\\beach (?:spell|casting)\\b[^.;]{0,30}?)\\s(?:costs?|expends?|uses?|consumes?|requires?|takes?)\\s+${PRICE}`,
   'i',
 );
+/** "Expend 1 charge and cast any of the spells in the table." */
+const FROM_LIST =
+  /\bcast (?:one|any|either) of the (?:[\w'’-]+ )?spells\b[^.;]*?\b(?:tables?|list(?:ed)?|below)\b/i;
 const ONE_OF = /\bcast (?:one|any|either) of the following\b/i;
 /** "Doing so expends 2 charges", of the spell cast just before. */
 const SO = new RegExp(
@@ -246,6 +250,8 @@ export function readSpellCosts(rec: Entity, spells: string[]): SpellCosts {
       const { plain, names } = marked(s);
       const m = ANY.exec(plain);
       if (m && !m[2]) return { ...costs, all: amount(m[1]) };
+      const list = !names.length && FROM_LIST.test(plain) && LEAD.exec(plain);
+      if (list && !list[2]) return { ...costs, all: amount(list[1]) };
       // "expend 1 of its charges to cast one of the following spells", in
       // paragraphs of their own.
       const lead = !names.length && ONE_OF.test(plain) && LEAD.exec(plain);

@@ -39,7 +39,3 @@ export function unpackUid(uid: string): { name: string; source: string } {
     source: uid.slice(idx + 1).trim(),
   };
 }
-
-/** Case-insensitive identity for "same entity", used to spot name collisions. */
-export const refKey = (name: string, source: string): string =>
-  `${name.toLowerCase()}|${source.toLowerCase()}`;

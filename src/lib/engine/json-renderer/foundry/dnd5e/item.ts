@@ -73,6 +73,8 @@ import {
   limitedNotes,
   rollChanges,
 } from './item-effects.ts';
+import { lightButton, LIT } from './item-light.ts';
+import { applyTimed, limitEffect } from './item-timed.ts';
 import { itemSpellActivities, settleCasts } from './item-spells.ts';
 import {
   extraDamageAttacks,
@@ -121,17 +123,21 @@ function docType(r: ItemReading): [DocType, string] {
     ring: ['equipment', 'ring'],
     food: ['consumable', 'food'],
     poison: ['consumable', 'poison'],
-    explosive: ['consumable', 'trinket'],
+    explosive: ['consumable', 'ammo'],
     container: ['container', ''],
     gem: ['loot', 'gem'],
     art: ['loot', 'art'],
     treasure: ['loot', 'treasure'],
     tradeGood: ['loot', 'trade'],
-    focus: ['equipment', 'trinket'],
+    // An arcane focus that is a wand or a rod is one to dnd5e.
+    focus: [
+      'equipment',
+      /\b(wand|rod)\b/i.exec(r.name)?.[1].toLowerCase() ?? 'trinket',
+    ],
     // One with charges or a count of uses stays when they're spent; dnd5e
-    // would delete a consumable.
+    // would delete a consumable. A jar goes with its last dose.
     wondrous:
-      r.consumable && r.charges == null && r.uses == null
+      r.emptied || (r.consumable && r.charges == null && r.uses == null)
         ? ['consumable', 'trinket']
         : ['equipment', 'wondrous'],
     // Gear with uses that run out (a kit's ten) is used up too.
@@ -140,11 +146,18 @@ function docType(r: ItemReading): [DocType, string] {
         ? ['consumable', r.bottled ? 'potion' : 'trinket']
         : r.worn
           ? ['equipment', 'clothing']
-          : ['loot', 'gear'],
+          : // Loot has no button to light it with.
+            r.light && LIT.test(r.light.when)
+            ? ['equipment', 'trinket']
+            : ['loot', 'gear'],
     mount: ['loot', ''],
     vehicle: ['loot', ''],
     // A magic item of no kind still has to be worn or attuned to.
-    other: r.magical ? ['equipment', ''] : ['loot', ''],
+    other: r.material
+      ? ['loot', 'material']
+      : r.magical
+        ? ['equipment', '']
+        : ['loot', ''],
   };
   const [type, value] = map[r.category];
   // No category given: the base weapon's, when dnd5e knows it.
@@ -263,8 +276,9 @@ const AMMO: Record<string, string> = {
   'crossbow bolt': 'crossbowBolt',
   'energy cell': 'energyCell',
   'firearm bullet': 'firearmBullet',
-  // The 2014 rules' name for it.
+  // The 2014 rules' names for it: dnd5e has one bullet for any firearm.
   'modern bullet': 'firearmBullet',
+  'renaissance bullet': 'firearmBullet',
   // The 2024 rules call a blowgun's ammunition "needles".
   needle: 'blowgunNeedle',
   'sling bullet': 'slingBullet',
@@ -383,6 +397,8 @@ function properties(
   // marks them, and the maintainer wants the tag (2026-12-15).
   if (r.focusable || r.focus || r.typeCode === 'WD' || r.typeCode === 'RD')
     out.push('foc');
+  if (r.metals.includes('adamantine')) out.push('ada');
+  if (r.metals.includes('silvered') && r.weapon) out.push('sil');
   if (r.magical) out.push('mgc');
   return [...new Set(out)];
 }
@@ -390,7 +406,19 @@ function properties(
 /** An item's uses: its charges and when they come back, the uses its text
  * states or limits, or one for a consumable. */
 export function itemUses(r: ItemReading, type: DocType, notes: string[]) {
+  // By its text, where the record gives no time dnd5e has.
+  const told = r.recovers.map(({ period, amount, lost }) =>
+    lost
+      ? { period, type: 'loseAll' }
+      : amount && amount !== String(r.charges ?? r.uses)
+        ? { period, type: 'formula', formula: amount }
+        : { period, type: 'recoverAll' },
+  );
+  // Charges lost every day are ones it is given in use: it has none yet.
+  const none = (max: number) => (r.recovers.some((t) => t.lost) ? max : 0);
   if (r.charges != null) {
+    if (told.length && !PERIOD[r.recharge?.period ?? ''])
+      return { max: String(r.charges), spent: none(r.charges), recovery: told };
     const recovery = [];
     if (r.recharge) {
       const period = PERIOD[r.recharge.period];
@@ -412,11 +440,14 @@ export function itemUses(r: ItemReading, type: DocType, notes: string[]) {
     return {
       max: String(r.uses),
       spent: 0,
-      recovery: [],
+      recovery: told,
       ...(type === 'consumable' && { autoDestroy: true }),
     };
   if (type !== 'consumable' && r.limit) {
     const { max, period, amount } = r.limit;
+    // Charges only its text counts ("up to 5 charges").
+    if (!period && !r.limit.waits && told.length && max !== '@prof')
+      return { max: String(max), spent: none(max), recovery: told };
     return {
       max: String(max),
       spent: 0,
@@ -495,6 +526,7 @@ const NO_WEAPON: NonNullable<ItemReading['weapon']> = {
   properties: [],
   mastery: [],
   ammoType: '',
+  unmodified: false,
 };
 
 /** How a weapon is reloaded: an action or a Bonus Action, as the Reload
@@ -568,6 +600,21 @@ function weaponData(
       [],
     ),
   ];
+  // dnd5e adds the ability modifier to a weapon's own damage and to nothing
+  // else, so one without it has its damage on the attack (2026-12-23,
+  // decision 108). The magic bonus goes there with it; "+ 0" keeps the roll
+  // whole when that is blank.
+  if (w.unmodified && w.damage)
+    activities[0].damage = {
+      ...(activities[0].damage as object),
+      includeBase: false,
+      parts: [
+        {
+          ...part(w.damage, w.damage.types),
+          bonus: `${w.damage.bonus ? `${w.damage.bonus} + ` : ''}@item.magicalBonus + 0`,
+        },
+      ],
+    };
   const attack = activities[0].attack as Record<string, unknown>;
   if (r.attackBonus) attack.bonus = signed(r.attackBonus);
   if (r.critThreshold) attack.critical = { threshold: r.critThreshold };
@@ -1169,7 +1216,8 @@ export function itemToFoundry(
   if (
     !ctx.sideDataActivities &&
     (type === 'consumable'
-      ? text?.wantsUse || (USED.includes(value) && nothing)
+      ? text?.wantsUse ||
+        ((USED.includes(value) || r.category === 'explosive') && nothing)
       : // A jar of so many doses keeps the button that takes one.
         usable && r.consumable && r.rolled && nothing)
   ) {
@@ -1205,13 +1253,31 @@ export function itemToFoundry(
       ...((system.activities ?? {}) as object),
     };
   }
+  // What using it up gives for a time, or how long what its record gives
+  // lasts, when only the text says so.
+  if (
+    type === 'consumable' &&
+    USED.includes(value) &&
+    !ctx.sideDataActivities &&
+    !ctx.sideDataAdds &&
+    !r.burns
+  ) {
+    const acts = (system.activities ?? {}) as Record<string, ActivityData>;
+    const timed = effects.length
+      ? undefined
+      : applyTimed(id, r.name, item, acts);
+    const lasts =
+      effects.length === 1 ? limitEffect(item, effects[0], acts) : undefined;
+    if (lasts) readings.push(lasts);
+    if (timed) {
+      effects.push(timed.effect);
+      readings.push(...timed.readings);
+    }
+  }
   // Not gone before what comes of using it can be used.
   if (text?.outlasts && (system.uses as { autoDestroy?: boolean }).autoDestroy)
     system.uses = { ...(system.uses as object), autoDestroy: false };
-  if (light) {
-    effects.push(light);
-    if (light.disabled) notes.push(...limitedNotes(lightChanges(r.light)));
-  }
+  if (light) effects.push(light);
   const data = {
     _id: id,
     name: r.name,
@@ -1228,6 +1294,8 @@ export function itemToFoundry(
   };
   const retyped = retypeLoot(data, r);
   if (retyped) notes.push(retyped);
+  if (!ctx.sideDataActivities) lightButton(data as never, r);
+  if (light?.disabled) notes.push(...limitedNotes(lightChanges(r.light)));
   guardMagic(data);
   const fromText = [...readings, ...(text?.readings ?? [])];
   return {
@@ -1262,7 +1330,9 @@ function fromItsText(
   if (ctx.sideDataActivities) return undefined;
   const own = (system.activities ?? {}) as Record<string, ActivityData>;
   const acts = Object.values(own);
-  const consumed = type === 'consumable' && r.category !== 'ammunition';
+  const goes = type === 'consumable' && r.category !== 'ammunition';
+  // A jar outlasts one use of it: each takes a dose.
+  const consumed = goes && !r.emptied;
   const extra = extraDamage(id, r, item, system);
   const does = (p: ItemPower) => !!(p.save || p.check || p.damage || p.attack);
   const read = readItemPowers(item, {
@@ -1276,7 +1346,7 @@ function fromItsText(
       // Plain gear to use or study is the model's to judge
       // (2026-12-22).
       (type !== 'loot' &&
-        !(consumed && (acts.length || r.burns)) &&
+        !(goes && (acts.length || r.burns)) &&
         // Its reload is there already.
         !(r.reload != null && /\breload/i.test(p.quote))),
   );
@@ -1324,7 +1394,7 @@ function fromItsText(
     taken,
   });
   const now = (system.activities ?? {}) as Record<string, ActivityData>;
-  const wantsUse = consumed && !acts.length && powers.every((p) => p.later);
+  const wantsUse = goes && !acts.length && powers.every((p) => p.later);
   const text = textActivities(
     id,
     powers,
@@ -1344,7 +1414,7 @@ function fromItsText(
     notes: [...notes, ...text.notes],
     readings: [...extra, ...text.readings],
     wantsUse,
-    outlasts: consumed && text.activities.some((a) => !spendsOwnUses(a)),
+    outlasts: goes && text.activities.some((a) => !spendsOwnUses(a)),
   };
 }
 

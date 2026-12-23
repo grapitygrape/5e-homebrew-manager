@@ -454,22 +454,22 @@ H's kept share fell 0.2% when its second summon was read as a creature:
 a stat block's labels ("STR DEX CON") count as lost once it isn't book
 text.
 
-Not yet accepted (2026-12-21, night run; `convert:check --all`, for the maintainer to
+Not yet accepted (2026-12-23, night run; `convert:check --all`, for the maintainer to
 accept):
 
 | Book | Kept (markdown / PDF) | Records | Schema issues | Needs | Foundry documents | Model gaps |
 | --- | --- | --- | --- | --- | --- | --- |
-| A | 99.1% / 97.6% | 128 | 0 | 1 | 286 | 45 |
-| B | 97.5% / 95.8% | 472 | 0 | 1 | 570 | 318 |
-| C | 98.7% / 97.9% | 19 | 0 | 0 | 35 | 6 |
+| A | 99.1% / 97.6% | 128 | 0 | 1 | 286 | 51 |
+| B | 97.5% / 95.8% | 477 | 0 | 1 | 575 | 326 |
+| C | 98.7% / 97.9% | 19 | 0 | 0 | 35 | 5 |
 | D | 98.5% / 97.3% | 28 | 0 | 0 | 58 | 21 |
 | E | 98.2% / 96.1% | 2 | 0 | 0 | 57 | 0 |
-| F | 97.1% / 95.1% | 196 | 6 | 2 | 201 | 94 |
+| F | 97.1% / 95.1% | 196 | 6 | 2 | 201 | 93 |
 | G | 99.5% / 98.9% | 2 | 0 | 0 | 178 | 0 |
 | H | 94.7% / 94.6% | 122 | 0 | 0 | 177 | 49 |
 
-B prints "worse" on item records (42 → 39): decision 84 makes 3 of them
-magic variants (7 → 10). H prints "worse" since 727f6bf (spells read outside the spells section,
+B no longer prints "worse": its item records are back at the accepted number,
+with 5 more magic variants (7 → 12). H prints "worse" since 727f6bf (spells read outside the spells section,
 and spells whose heading marker lost named from the PDF text): 19 more
 spells (93 → 112), and the two summons' wrong descriptions (each was the
 next spell's text) gone (monsterFluff 2 → 0). Its kept share fell 98.1% →

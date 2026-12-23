@@ -18,7 +18,6 @@ import {
   dnd5eMinimum,
   isModuleSlug,
   isSemver,
-  isOwnModule,
   moduleId,
   moduleKeys,
   modulePackIds,
@@ -214,8 +213,6 @@ describe('module.json for a book', () => {
     expect(buildModuleJson(brew(), { existing: edited, id: 'other' }).id).toBe(
       'glimmerguide',
     );
-    expect(isOwnModule(edited, brew())).toBe(true);
-    expect(isOwnModule({ id: 'glimmerguide', flags: {} }, brew())).toBe(false);
   });
 
   it('has the keys and types the official modules use', () => {

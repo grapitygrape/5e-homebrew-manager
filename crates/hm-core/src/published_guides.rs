@@ -68,10 +68,10 @@ pub(crate) struct PublishOutcome {
   pub details: Vec<String>,
 }
 
-const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+pub(crate) const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
-fn fnv_update(mut h: u64, bytes: &[u8]) -> u64 {
+pub(crate) fn fnv_update(mut h: u64, bytes: &[u8]) -> u64 {
   for &b in bytes {
     h ^= u64::from(b);
     h = h.wrapping_mul(FNV_PRIME);

@@ -45,15 +45,6 @@ export interface ContentRef {
 
 // --- tag → target-prop map ----------------------------------------------------
 
-/**
- * Derived from the shared registry (engine/tag-registry.ts): every link
- * enricher and the array prop(s) its target lives under. Kept as an export for
- * compatibility/introspection; add new tags in the registry, not here.
- */
-export const TAG_TARGETS: Record<string, string[]> = Object.fromEntries(
-  Object.entries(LINK_TAGS).map(([tag, def]) => [tag, def.props]),
-);
-
 const TAG_RE = /\{@([a-zA-Z][a-zA-Z0-9]*) ([^{}]+)\}/g;
 
 // --- extraction ----------------------------------------------------------------

@@ -158,8 +158,6 @@ function mergeChanges(enchantment: Raw, theirs: Change[]): void {
   const keys = new Set(added.map((c) => c.key));
   const same = (a: Change, b: Change) =>
     a.key === b.key && a.type === b.type && a.value === b.value;
-  // dnd5e's new name for a field we write by its old one.
-  if (keys.has('system.rarities')) keys.add('system.rarity');
   system.changes = [
     ...changesOf(enchantment).filter((c) =>
       c.key === 'system.properties'
@@ -215,7 +213,7 @@ export function applyVariantSideData(
     effects: list(d.effects).filter((e) => e !== enchantment),
   };
   const { type, ...given } = side;
-  const out = apply(item, given, { ...opts, prop: 'item' });
+  const out = apply(item, given, { ...opts, prop: 'item', variant: true });
   if (out.ignored) return out;
   const { notes } = out;
   if (typeof type === 'string' && type && type !== d.type)

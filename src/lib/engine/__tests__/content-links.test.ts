@@ -17,7 +17,6 @@ import {
   buildLocalIndex,
   checkRef,
   checkEntity,
-  issuesByRaw,
   applyLinkChecks,
   parseHomebrewFile,
   BARE_SCHEMA,
@@ -482,8 +481,8 @@ describe('unsourced links to types without official data', () => {
   });
 });
 
-describe('checkEntity + issuesByRaw', () => {
-  it('dedupes per entity and keys issues by raw span (errors win)', () => {
+describe('checkEntity', () => {
+  it('dedupes per entity', () => {
     const index = indexWith([], {
       homebrewMeta: BREW_META,
       official: ['spell'],
@@ -494,8 +493,8 @@ describe('checkEntity + issuesByRaw', () => {
       index,
     );
     expect(issues).toHaveLength(1);
-    const map = issuesByRaw(issues);
-    expect(map.get('{@spell zap|MyBrew}')?.severity).toBe('error');
+    expect(issues[0].raw).toBe('{@spell zap|MyBrew}');
+    expect(issues[0].severity).toBe('error');
   });
 });
 

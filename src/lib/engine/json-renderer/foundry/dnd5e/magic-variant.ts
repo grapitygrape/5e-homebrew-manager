@@ -61,7 +61,7 @@ import type { Entity } from '../entity.ts';
 import { slugify } from '../read/class.ts';
 import { bonusLimit } from '../read/bonus-limit.ts';
 import { parseDice } from '../read/dice.ts';
-import { bonusIsLimited, readItem } from '../read/item.ts';
+import { bonusIsLimited, madeOf, readItem } from '../read/item.ts';
 import { sentences, strings, untag } from '../read/text.ts';
 import { readItemBonuses } from '../read/item-bonuses.ts';
 import { readItemSpells } from '../read/item-spells.ts';
@@ -70,7 +70,7 @@ import {
   limitedPassages,
   readItemPowers,
 } from '../read/item-text.ts';
-import { readExtraDamage } from '../read/item-damage.ts';
+import { readExtraDamage, type ExtraDamage } from '../read/item-damage.ts';
 import {
   activity,
   attackActivity,
@@ -495,6 +495,11 @@ function fieldChanges(
           `dnd5e has no property "${p}", which it ${sign ? 'takes away' : 'gives'}`,
         );
     }
+  // dnd5e has them on weapons, and adamantine on armor too.
+  for (const metal of madeOf(v))
+    if (weapon || (metal === 'adamantine' && type === 'equipment'))
+      add('system.properties', metal === 'silvered' ? 'sil' : 'ada', 'add');
+
   // Armor that loses its Strength requirement or its Stealth disadvantage, or
   // gains one.
   if ('strength' in v && !v.strength) add('system.strength', '0', 'downgrade');
@@ -759,7 +764,7 @@ export function variantToFoundry(
     ...(Number.isFinite(bonus)
       ? [change(bonusKey, String(bonus), 'upgrade')]
       : []),
-    ...(r.rarity ? [change('system.rarity', r.rarity, 'override')] : []),
+    ...(r.rarity ? [change('system.rarities', r.rarity, 'override')] : []),
     change('system.description.value', `{}<hr>${description}`, 'override'),
     change('system.properties', 'mgc', 'add'),
     ...(r.attunement
@@ -885,6 +890,23 @@ export function variantToFoundry(
   return doc;
 }
 
+/** Damage that takes the place of what always applies, as what it adds to it
+ * ("1d6, or 2d6 against Undead": 1d6 more): the attack that rolls it has the
+ * other already. None when the dice differ, which adding can't give. */
+function overAlways(e: ExtraDamage, always: ExtraDamage[]): ExtraDamage[] {
+  if (!e.instead) return [e];
+  const [base] = always;
+  const more = Number(e.roll.number) - Number(base?.roll.number);
+  return base &&
+    more > 0 &&
+    e.roll.die === base.roll.die &&
+    !e.roll.bonus &&
+    !base.roll.bonus &&
+    e.roll.types.join() === base.roll.types.join()
+    ? [{ ...e, roll: { ...e.roll, number: more } }]
+    : [];
+}
+
 /**
  * The damage a variant's text adds to the weapon's own: on every attack of
  * the enchanted weapon as a change (what dnd5e's own variants do with
@@ -934,7 +956,7 @@ function extraDamage(
   const attacks = extraDamageAttacks(
     id,
     name,
-    extras.filter((e) => e.when),
+    extras.filter((e) => e.when).flatMap((e) => overAlways(e, always)),
     attackActivity(
       0,
       { ownerId: id, activation: { type: 'action', value: null } },

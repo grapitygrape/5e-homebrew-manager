@@ -173,7 +173,8 @@ export interface TextReading {
    *   - `damage`: damage beyond the weapon's own, in its attack, in a second
    *     attack named for when it applies, or in the ammunition's own damage;
    *     or an attack the text states in full, with its own bonus and damage;
-   *   - `effect`: a lasting benefit, as changes of an effect (`effect`);
+   *   - `effect`: a benefit its bearer has, or its user for a time, as
+   *     changes of an effect (`effect`);
    *   - `uses`: how often it can be used, or how many there are (`field`);
    *   - `type`: what kind of item it is (`field`).
    */

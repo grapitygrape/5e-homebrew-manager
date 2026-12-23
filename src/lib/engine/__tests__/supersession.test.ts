@@ -17,7 +17,6 @@ import {
 import {
   propToPage,
   isSupersedableProp,
-  arePropsCompatible,
 } from '../supersession/prop-page.ts';
 import {
   buildManualRow,
@@ -30,7 +29,6 @@ import {
   serializeSupersessionDocument,
   stringifySupersessionFile,
   mergeRows,
-  removeRow,
   removeTarget,
   rowKey,
   emptySupersessionEnvelope,
@@ -169,12 +167,6 @@ describe('prop to page', () => {
     expect(propToPage('legendaryGroup')).toBeNull();
     expect(isSupersedableProp('legendaryGroup')).toBe(false);
     expect(isSupersedableProp('spell')).toBe(true);
-  });
-
-  it('allows a cross-prop mapping only within one page', () => {
-    expect(arePropsCompatible('item', 'baseitem')).toBe(true);
-    expect(arePropsCompatible('item', 'monster')).toBe(false);
-    expect(arePropsCompatible('skill', 'skill')).toBe(false);
   });
 });
 
@@ -350,7 +342,7 @@ describe('the document', () => {
     expect(again.unchanged).toBe(1);
   });
 
-  it('removes a whole row, and one target of a split', () => {
+  it('removes one target of a split, and the row with its last target', () => {
     const rows = mergeRows(
       parseSupersessionDocument(file).rows,
       buildRowsFromMarker({ name: 'Aegis', source: SDS, prop: 'spell' }, [
@@ -363,6 +355,5 @@ describe('the document', () => {
     expect(trimmed[0].replacedBy.map((it) => it.uid)).toEqual([`Aegis|${SDS}`]);
     // Dropping the last target drops the row; a mapping with no target is inert.
     expect(removeTarget(trimmed, key, `Aegis|${SDS}`)).toHaveLength(0);
-    expect(removeRow(rows, key)).toHaveLength(0);
   });
 });

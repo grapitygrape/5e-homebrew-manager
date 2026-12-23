@@ -302,7 +302,16 @@ const ACTIVITY_COMMON: FoundryField[] = [
   {
     path: 'duration.units',
     type: 'string',
-    description: '"inst": the item\'s duration applies.',
+    description:
+      '"inst": the item\'s duration applies. For a potion whose text gives something for a time, or a torch, that time\'s unit: "hour".',
+    from: 'entries',
+  },
+  {
+    path: 'duration.value',
+    type: 'string',
+    description:
+      'How many of its units what the text gives lasts, or a light burns: "1". Else left out.',
+    from: 'entries',
   },
   { path: 'duration.concentration', type: 'boolean', description: 'false.' },
   { path: 'duration.override', type: 'boolean', description: 'false.' },
@@ -580,10 +589,16 @@ const ITEM_EQUIPPABLE: FoundryField[] = [
   {
     path: 'system.uses.max',
     type: 'string',
-    description: 'Charges; "1" for a consumable; empty otherwise.',
-    from: 'charges',
+    description:
+      'Charges, or the uses its text gives ("can\'t be used again until the next dawn"); "1" for a consumable; empty otherwise, and when its activities count their own.',
+    from: 'charges, entries',
   },
-  { path: 'system.uses.spent', type: 'number', description: '0.' },
+  {
+    path: 'system.uses.spent',
+    type: 'number',
+    description:
+      '0; all of them when its text has it lose them each day, as it is given them in use.',
+  },
   {
     path: 'system.uses.recovery',
     type: 'array',
@@ -591,15 +606,16 @@ const ITEM_EQUIPPABLE: FoundryField[] = [
   },
   {
     path: 'system.uses.recovery[].period',
-    type: '"dawn" | "dusk" | "day" | "sr" | "lr"',
-    description: 'At dawn, dusk, midnight, or on a short or long rest.',
-    from: 'recharge',
+    type: '"dawn" | "dusk" | "day" | "sr" | "lr" | "turnStart" | "initiative"',
+    description:
+      'At dawn, dusk, midnight, on a short or long rest, at the start of each turn, or on rolling Initiative.',
+    from: 'recharge, entries',
   },
   {
     path: 'system.uses.recovery[].type',
-    type: '"formula" | "recoverAll"',
-    description: 'Some of them, or all.',
-    from: 'rechargeAmount',
+    type: '"formula" | "recoverAll" | "loseAll"',
+    description: 'Some of them come back, or all; or all are lost.',
+    from: 'rechargeAmount, entries',
   },
   {
     path: 'system.uses.recovery[].formula',
@@ -3052,6 +3068,20 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
           '"base"; "enchantment" for what a generic magic variant does to the item it enchants (decision 40), and for what a lineage changes on a trait (a ModifyItem\'s).',
       },
       {
+        path: 'duration.value',
+        type: 'number',
+        description:
+          'How long an applied effect lasts, when the text says: a potion\'s "for 1 hour" is 1.',
+        from: 'entries',
+      },
+      {
+        path: 'duration.units',
+        type: 'string',
+        description:
+          'Its unit: "rounds", "minutes", "hours", "days"; "seconds" with an `expiry` for one that ends with a turn.',
+        from: 'entries',
+      },
+      {
         path: 'system.magical',
         type: 'boolean',
         description:
@@ -3074,7 +3104,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'system.changes[].key',
         type: 'string',
         description:
-          'The actor field, in dnd5e 6\'s keys: "system.attributes.ac.bonus", "system.rolls.ability.save.bonus", "system.rolls.attack.msak.bonus", "system.abilities.con.value", "system.traits.dr.value", "system.attributes.movement.speeds.fly", "token.light.bright"…; for an enchantment, the item field: "name" ("+1 {}", where {} is the item\'s own), "system.magicalBonus", "system.rarity", "system.description.value", "system.properties" ("mgc"), "system.attunement", "system.price.value", "system.strength", "system.uses.max" and "system.uses.recovery" (the variant\'s charges), "activities[attack].attack.bonus" (a bonus to attack rolls alone), "system.damage.base…", "system.armor.value", "system.weight.value", "system.proficient" and any field its side data sets; a lineage\'s, "system.damage.types" (the trait\'s damage type).',
+          'The actor field, in dnd5e 6\'s keys: "system.attributes.ac.bonus", "system.rolls.ability.save.bonus", "system.rolls.attack.msak.bonus", "system.abilities.con.value", "system.traits.dr.value", "system.attributes.movement.speeds.fly", "token.light.bright"…; for an enchantment, the item field: "name" ("+1 {}", where {} is the item\'s own), "system.magicalBonus", "system.rarities", "system.description.value", "system.properties" ("mgc"), "system.attunement", "system.price.value", "system.strength", "system.uses.max" and "system.uses.recovery" (the variant\'s charges), "activities[attack].attack.bonus" (a bonus to attack rolls alone), "system.damage.base…", "system.armor.value", "system.weight.value", "system.proficient" and any field its side data sets; a lineage\'s, "system.damage.types" (the trait\'s damage type).',
       },
       {
         path: 'system.changes[].value',

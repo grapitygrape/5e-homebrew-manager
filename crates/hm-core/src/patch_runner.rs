@@ -43,12 +43,7 @@ struct EntryContext<'a> {
 
 /// Deterministic 64-bit FNV-1a hash for stamping files without extra crates.
 pub(crate) fn fnv1a_64(bytes: &[u8]) -> u64 {
-  let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-  for &b in bytes {
-    h ^= u64::from(b);
-    h = h.wrapping_mul(0x0000_0100_0000_01b3);
-  }
-  h
+  published_guides::fnv_update(published_guides::FNV_OFFSET, bytes)
 }
 
 /// Expected `.hbm-npm-stamp` contents for `root_dir`, or `None` if there is no `package-lock.json`.

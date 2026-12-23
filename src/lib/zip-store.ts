@@ -1,7 +1,7 @@
 /**
  * lib/zip-store.ts — a store-only ZIP writer that runs in the browser and the
  * desktop webview alike (scripts/lib/zip.ts needs Node's zlib). The skill
- * ZIPs are a few kilobytes of text, so no compression. UTF-8 names, no zip64.
+ * and Foundry bridge ZIPs are small and all text, so no compression. UTF-8 names, no zip64.
  */
 
 const CRC_TABLE = (() => {

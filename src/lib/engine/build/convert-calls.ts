@@ -137,13 +137,6 @@ function promptOf(
   ].join('\n');
 }
 
-/** The prompt's fixed text for a type: the guides and the framing, no section. */
-export const convertPromptTokens = (
-  type: ConvertType,
-  source: BuildSource,
-  guides: Record<string, string>,
-): number => estimateTokens(promptOf(type, source, guides, [], []));
-
 /**
  * The convert requests. A call holds sections of one type, in document
  * order, while the whole prompt (guides, their text, their redo notes and

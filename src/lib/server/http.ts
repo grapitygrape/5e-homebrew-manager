@@ -36,12 +36,6 @@ export const badRequest = (message: string, details?: unknown): ApiError =>
 export const notFound = (message: string): ApiError =>
   new ApiError(404, 'NOT_FOUND', message);
 
-export const conflict = (message: string, details?: unknown): ApiError =>
-  new ApiError(409, 'CONFLICT', message, details);
-
-export const badGateway = (message: string, details?: unknown): ApiError =>
-  new ApiError(502, 'BAD_GATEWAY', message, details);
-
 export async function parseJsonBody<T = unknown>(request: Request): Promise<T> {
   try {
     return (await request.json()) as T;

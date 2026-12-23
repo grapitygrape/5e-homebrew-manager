@@ -38,7 +38,7 @@
  */
 import type { ItemActivation, ItemPower } from './item-text.ts';
 import { DAMAGE_TYPES } from './dice.ts';
-import { count, ON_OUTCOME } from './item.ts';
+import { count, ON_OUTCOME, losesCharges } from './item.ts';
 import { sentences, untag } from './text.ts';
 
 export interface Said {
@@ -381,6 +381,8 @@ export function tally(said: Said, powers: ItemPower[]): Tally {
       continue;
     }
     breaks &&= /\broll\b/i.test(raw);
+    // The item's uses hold when its charges are lost.
+    if (losesCharges(raw)) continue;
 
     let words = raw
       // The item's own charges are its uses.

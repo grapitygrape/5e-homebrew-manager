@@ -10,7 +10,7 @@
  *     - the site's source lists (from the brew schema folder),
  *     - the homebrew repo's `_generated/index-sources.json` (optional).
  *   The `_copy`/`_versions` preview lives in preview-service.ts. Every cache
- *   here is dropped by resetDataSource(), or on demand by resetBrewChecks().
+ *   here is dropped by resetDataSource().
  */
 import { cachedResource, getDataSource } from './datasource';
 import { getSchemasCached } from './schema-service';
@@ -138,9 +138,4 @@ export async function checkSubmission(
     lint: lintSubmission({ file, doc: data, raw, site }),
     collisions: cols,
   };
-}
-
-export function resetBrewChecks(): void {
-  officialKeysCache.reset();
-  collisionsCache.reset();
 }

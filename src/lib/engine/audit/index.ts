@@ -138,8 +138,6 @@ export {
   ENTRY_ROOT,
 } from './schema-validate.ts';
 export type { SchemaValidator, DocumentKind } from './schema-validate.ts';
-export { checkBuiltBrew } from './brew-check.ts';
-export type { BrewCheck, BrewRecordIssues } from './brew-check.ts';
 export { issueLocation, formatPath, pointerLabel } from './schema-messages.ts';
 export type { SchemaIssue } from './schema-messages.ts';
 export { createSchemaIndex, locId } from './schema-shape.ts';
@@ -178,7 +176,7 @@ export type {
   TopLevelValue,
   TopLevelScan,
 } from './homebrew-parse.ts';
-export { extractEntityRefs, TAG_TARGETS } from './link-extract.ts';
+export { extractEntityRefs } from './link-extract.ts';
 export type { ContentRef, RefKind } from './link-extract.ts';
 export {
   createLinkIndex,
@@ -194,7 +192,6 @@ export {
   docEdition,
   checkRef,
   checkEntity,
-  issuesByRaw,
   applyLinkChecks,
 } from './link-check.ts';
 export type {

@@ -117,14 +117,6 @@ export function isIndexableDataFile(relPath: string): boolean {
 }
 
 /**
- * The blocklist category the manager writes for a prop. Identity today —
- * the current site passes the prop itself as the category (see
- * `utils-blocklist.js` → `ExcludeUtil.isExcluded(hash, propEnt, source)`).
- * Kept as a named seam so legacy remappings stay in one place.
- */
-export const categoryForProp = (prop: string): string => prop;
-
-/**
  * Legacy category aliases seen in older blocklist files, mapped to the prop
  * they were *meant* to address. Used only to repair loaded entries.
  */

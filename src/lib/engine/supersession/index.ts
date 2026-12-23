@@ -23,15 +23,9 @@ export {
   hashForEntity,
   packUid,
   unpackUid,
-  refKey,
 } from './hash.ts';
 
-export {
-  PROP_TO_PAGE,
-  propToPage,
-  isSupersedableProp,
-  arePropsCompatible,
-} from './prop-page.ts';
+export { PROP_TO_PAGE, propToPage, isSupersedableProp } from './prop-page.ts';
 
 export { parseReplacesMarker } from './parse-marker.ts';
 export type {
@@ -51,7 +45,6 @@ export {
 
 export {
   rowKey,
-  describeRow,
   parseSupersessionDocument,
   serializeSupersessionDocument,
   stringifySupersessionFile,
@@ -59,7 +52,6 @@ export {
   sortRows,
   sortReview,
   mergeRows,
-  removeRow,
   removeTarget,
 } from './document.ts';
 export type { MergeRowsResult } from './document.ts';

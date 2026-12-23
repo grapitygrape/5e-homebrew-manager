@@ -76,9 +76,6 @@ async function buildIndex(): Promise<LinkIndex> {
 
 const linkIndexCache = cachedResource(buildIndex);
 
-/** Called on a config change, alongside the other cache resets. */
-export const resetLinkIndex = (): void => linkIndexCache.reset();
-
 // Which homebrew files the index was built from. Brews are edited on disk
 // outside the app too, so a changed folder rebuilds the index on next use.
 let builtFrom: string | null = null;

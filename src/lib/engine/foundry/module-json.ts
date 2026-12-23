@@ -225,17 +225,6 @@ const firstSource = (brew: Record<string, unknown>): MetaSource =>
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** Is `existing` a module.json the manager made for this book? A folder
- * holding anything else is never overwritten. */
-export function isOwnModule(
-  existing: unknown,
-  brew: Record<string, unknown>,
-): boolean {
-  if (!isRecord(existing) || !isRecord(existing.flags)) return false;
-  const mark = existing.flags[MODULE_FLAG];
-  return isRecord(mark) && mark.book === brewSource(brew).json;
-}
-
 export interface BuildModuleOptions {
   /** The brew keys this export writes (default: every one the file holds). */
   keys?: string[];

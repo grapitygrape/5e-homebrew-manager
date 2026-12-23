@@ -513,5 +513,3 @@ function addProfs(
     tgt[k] = fmtBonus(total);
   }
 }
-
-export const SUPPORTED_MOD_MODES: string[] = Object.keys(MODES);

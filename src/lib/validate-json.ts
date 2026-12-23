@@ -1,6 +1,6 @@
 /**
- * validate-json.ts - shared paste-to-validate and preview helpers for Guides,
- * Schema Reference, and ResolvedPanel.
+ * validate-json.ts - shared paste-to-validate and preview helpers for Guides
+ * and Schema Reference.
  *
  * Parses pasted JSON, unwraps the schema array prop when present, runs
  * validateEntity on each object and builds HTML issue lines. The preview itself

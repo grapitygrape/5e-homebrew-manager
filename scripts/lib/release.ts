@@ -8,7 +8,6 @@
 export const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 
 export const PARTS = ['patch', 'minor', 'major'] as const;
-export type Part = (typeof PARTS)[number];
 
 function parse(version: string) {
   const match = SEMVER.exec(String(version ?? '').trim());

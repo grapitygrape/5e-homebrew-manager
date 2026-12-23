@@ -155,35 +155,3 @@ export function serializeBlocklistDocument(
     })),
   };
 }
-
-/** Merge `incoming` into `base`, skipping rules that already exist. */
-export function mergeEntries(
-  base: BlocklistEntry[],
-  incoming: BlocklistEntry[],
-): { entries: BlocklistEntry[]; added: number; skipped: number } {
-  const seen = new Set(base.map(entryKey));
-  const entries = [...base];
-  let added = 0;
-  let skipped = 0;
-  for (const e of incoming) {
-    const key = entryKey(e);
-    if (seen.has(key)) {
-      skipped++;
-      continue;
-    }
-    seen.add(key);
-    entries.push(e);
-    added++;
-  }
-  return { entries, added, skipped };
-}
-
-/** Stable sort for display: source, then category, then name. */
-export function sortEntries(entries: BlocklistEntry[]): BlocklistEntry[] {
-  return [...entries].sort(
-    (a, b) =>
-      a.source.localeCompare(b.source) ||
-      a.category.localeCompare(b.category) ||
-      a.displayName.localeCompare(b.displayName),
-  );
-}

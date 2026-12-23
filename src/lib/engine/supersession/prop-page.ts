@@ -68,14 +68,3 @@ export const propToPage = (prop: string): string | null =>
 /** True when a prop has a list page, and so can carry a supersession. */
 export const isSupersedableProp = (prop: string): boolean =>
   Object.hasOwn(PROP_TO_PAGE, prop);
-
-/**
- * True when two props can be mapped to one another - the replacement has to
- * render on the same kind of page as the original for the redirect to land
- * somewhere useful. `item` -> `baseitem` is fine; `item` -> `monster` is not.
- */
-export const arePropsCompatible = (a: string, b: string): boolean => {
-  const pa = propToPage(a);
-  const pb = propToPage(b);
-  return pa !== null && pa === pb;
-};

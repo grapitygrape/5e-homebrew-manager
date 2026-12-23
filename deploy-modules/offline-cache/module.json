@@ -27,12 +27,6 @@
       "label": "Save each book for offline when it's first opened, as adventures are",
       "kind": "toggle",
       "default": true
-    },
-    {
-      "id": "skipFoundry",
-      "label": "Leave out data only Foundry reads (its search index and side data)",
-      "kind": "toggle",
-      "default": true
     }
   ],
   "entries": [
@@ -44,7 +38,7 @@
         {
           "note": "Add globIgnores to the precache injectManifest call",
           "find": "injectionPoint: \"self.__WB_PRECACHE_MANIFEST\",",
-          "replace": "injectionPoint: \"self.__WB_PRECACHE_MANIFEST\",\n\t// HBM: workbox ignores \"!\" negations in globPatterns; globIgnores is the only exclusion hook.\n\tglobIgnores: [\n\t\t\"homebrew/drafts/**\",\n\t\t\"homebrew/unused/**\",\n\t],",
+          "replace": "injectionPoint: \"self.__WB_PRECACHE_MANIFEST\",\n\t// HBM: workbox ignores \"!\" negations in globPatterns; globIgnores is the only exclusion hook.\n\tglobIgnores: [\n\t\t\"homebrew/drafts/**\",\n\t\t\"homebrew/unused/**\",\n\t\t// Only Foundry reads these\n\t\t\"search/index-foundry.json\",\n\t\t\"data/foundry-*.json\",\n\t\t\"data/*/foundry.json\",\n\t],",
           "allowMissing": false,
           "unlessContains": "HBM: workbox ignores"
         },
@@ -64,18 +58,6 @@
             ]
           },
           "option": "skipMonsters"
-        },
-        {
-          "note": "Leave out data only Foundry reads",
-          "ensureArrayItems": {
-            "arrayKey": "globIgnores",
-            "items": [
-              "search/index-foundry.json",
-              "data/foundry-*.json",
-              "data/*/foundry.json"
-            ]
-          },
-          "option": "skipFoundry"
         },
         {
           "note": "Leave the homebrew list and blocklist to the network-first rule",

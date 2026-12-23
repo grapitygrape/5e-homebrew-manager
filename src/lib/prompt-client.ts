@@ -115,10 +115,6 @@ let manifestCache: {
   result: ManifestFetchResult;
 } | null = null;
 
-export function clearPublishedGuidesCache(): void {
-  manifestCache = null;
-}
-
 async function cachedManifestFetch(
   toolsUrl: string,
 ): Promise<ManifestFetchResult> {

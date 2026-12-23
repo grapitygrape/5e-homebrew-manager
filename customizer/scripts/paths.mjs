@@ -18,7 +18,6 @@ export const assetsDir = path.join(repoRoot, "assets");
 export const patchPath = path.join(repoRoot, "upstream.patch");
 export const upstreamPath = path.join(repoRoot, "upstream.json");
 export const DEFAULT_SITE = path.join(webRoot, "homebrew-tools");
-export const UPSTREAM_REMOTE = "https://github.com/5etools-mirror-3/5etools-src.git";
 
 // The manager's hbm-config.json, as its Settings page saved it.
 export const managerConfigPath = () => resolveConfigPath({env: process.env, cwd: managerRoot, platform: process.platform, home: os.homedir(), exists: existsSync});

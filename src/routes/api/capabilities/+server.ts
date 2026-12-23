@@ -1,18 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import type { RuntimeCapabilities } from '#lib/api/capabilities.ts';
 import { isBackendReachable } from '#lib/server/backend.ts';
-
-export interface RuntimeCapabilities {
-  runtime: 'tauri' | 'node' | 'container';
-  pipeline: boolean;
-  repos: boolean;
-  localSite: boolean;
-  foundryBridge: boolean;
-  nativeDialogs: boolean;
-  siteBrowserWindow: boolean;
-  portableImport: boolean;
-  containerMode: boolean;
-}
 
 export const GET: RequestHandler = async () => {
   const containerMode = process.env.HBM_CONTAINER === '1';

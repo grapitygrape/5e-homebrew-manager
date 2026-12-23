@@ -85,8 +85,6 @@ const itemNameSourcesCache = cachedResource<Record<string, string[]>>(
   },
 );
 
-export const resetItemNameSources = (): void => itemNameSourcesCache.reset();
-
 /**
  * Every item name the site can show (lower-cased) with the sources it comes
  * in. The page works out each row's matches from this, so editing a row

@@ -22,6 +22,8 @@
  *
  * REUSE NOTES
  *   - Pure. Input is a resolved item; output is data, with the sentences.
+ *   - `takeBenefits` reads the benefits in one sentence; `item-timed.ts` uses it
+ *     for those that last a while ("For 1 hour, you have …").
  */
 import type { Entity } from '../entity.ts';
 import { DAMAGE_TYPES } from './dice.ts';
@@ -140,7 +142,7 @@ const DAMAGE_IN = new RegExp(
   `\\b(resistance|resistant|immunity|immune)\\s+to\\s+(${list(
     DAMAGE_TYPES.map((t) => `${t}(?:\\s+damage)?`),
     'and',
-  )})(?<=damage)(?:\\s+and\\s+the\\s+(${CONDITION_LIST})\\s+conditions?)?${ENDS}`,
+  )})(?<=damage)(?:\\s+and\\s+(?:to\\s+)?the\\s+(${CONDITION_LIST})\\s+conditions?)?${ENDS}`,
   'gi',
 );
 const CONDITION_IN = new RegExp(
@@ -157,7 +159,7 @@ const ADVANTAGE_IN = new RegExp(
   'gi',
 );
 const CONCENTRATION_IN =
-  /\badvantage\s+on\s+constitution\s+saving\s+throws\s+(?:that\s+)?(?:you\s+)?(?:make\s+|made\s+)?to\s+maintain\s+(?:your\s+)?concentration\b/gi;
+  /\badvantage\s+on\s+constitution\s+saving\s+throws\s+(?:that\s+)?(?:you\s+)?(?:make\s+|made\s+)?to\s+maintain\s+(?:your\s+)?concentration\b(?:\s+on\s+(?:a\s+)?spells?\b)?/gi;
 const LANGUAGES_IN = new RegExp(
   `\\bcan\\s+(?:also\\s+)?speak\\b(?:,?\\s*(?:and\\s+)?(?:read|write|understand)\\b)*,?\\s+(?:the\\s+)?(${list(LANGUAGES, '(?:and|or)')})(?:\\s+languages?)?${ENDS}`,
   'gi',
@@ -212,6 +214,76 @@ function* said(rec: Entity): Generator<{ quote: string; has: string }> {
   }
 }
 
+/** Where in a sentence something was read: from, to. */
+export type Span = [from: number, to: number];
+
+export const emptyStanding = (): Standing => ({
+  senses: {},
+  resist: [],
+  immune: [],
+  conditionImmune: [],
+  advantage: { saves: [], checks: [], skills: [], initiative: false },
+  languages: [],
+  quotes: [],
+});
+
+/** Adds to `out` every benefit in what a sentence says the bearer has (" have
+ * Darkvision out to 60 feet and …"), and says where each was read. */
+export function takeBenefits(
+  has: string,
+  out: Standing,
+  defenses = true,
+): Span[] {
+  const given = (rx: RegExp) =>
+    [...has.matchAll(rx)].filter((m) => {
+      // Something they can do comes first, unless it is to speak a language.
+      const before = has
+        .slice(0, m.index)
+        .replace(LANGUAGES_IN, '')
+        // "you are immune to … and have resistance to …".
+        .replace(/^\s+(?:also\s+)?are\b/, '');
+      return !EARNED.test(before) && !/\bcan\b/i.test(before);
+    });
+  const spans: Span[] = [];
+  const each = (rx: RegExp, take: (m: RegExpExecArray) => void) => {
+    for (const m of given(rx)) {
+      take(m);
+      // "Resistance to poison damage and the poisoned condition": dnd5e has no
+      // resistance to a condition, so that part isn't read.
+      const tail = /^resist.*?(\s+and\s+(?:to\s+)?the\s+.*)$/i.exec(m[0])?.[1];
+      spans.push([m.index, m.index + m[0].length - (tail?.length ?? 0)]);
+    }
+  };
+  each(SENSE_IN, (m) => {
+    out.senses[m[1].toLowerCase() as Sense] = Number(m[2]);
+  });
+  if (defenses) {
+    each(DAMAGE_IN, (m) => {
+      const resists = /^r/i.test(m[1]);
+      out[resists ? 'resist' : 'immune'].push(...words(m[2]));
+      if (m[3] && !resists) out.conditionImmune.push(...words(m[3]));
+    });
+    each(CONDITION_IN, (m) => out.conditionImmune.push(...words(m[1] ?? m[2])));
+  }
+  each(ADVANTAGE_IN, ([, rolls]) => {
+    for (const m of rolls.matchAll(new RegExp(CHECKS, 'gi')))
+      for (const c of m[1].matchAll(
+        new RegExp(`${NAMED_CHECK}|${ABILITIES.join('|')}`, 'gi'),
+      )) {
+        const skill = /\(([^)]+)\)/.exec(c[0])?.[1];
+        if (skill) out.advantage.skills.push(skill.toLowerCase());
+        else out.advantage.checks.push(abilityKey(c[0]));
+      }
+    for (const m of rolls.matchAll(new RegExp(SAVES, 'gi')))
+      for (const w of words(m[1]))
+        out.advantage.saves.push(w === 'death' ? w : abilityKey(w));
+    if (/\binitiative\b/i.test(rolls)) out.advantage.initiative = true;
+  });
+  each(CONCENTRATION_IN, () => out.advantage.saves.push('concentration'));
+  each(LANGUAGES_IN, (m) => out.languages.push(...words(m[1])));
+  return spans;
+}
+
 /** What the text says the bearer has for as long as they have the item.
  * `defenses`: whether resistances and immunities are wanted (the record has
  * no field for them). */
@@ -219,63 +291,8 @@ export function readStanding(
   rec: Entity,
   { defenses = true }: { defenses?: boolean } = {},
 ): Standing {
-  const out: Standing = {
-    senses: {},
-    resist: [],
-    immune: [],
-    conditionImmune: [],
-    advantage: { saves: [], checks: [], skills: [], initiative: false },
-    languages: [],
-    quotes: [],
-  };
-  for (const { quote, has } of said(rec)) {
-    const given = (rx: RegExp) =>
-      [...has.matchAll(rx)].filter((m) => {
-        // Something they can do comes first, unless it is to speak a language.
-        const before = has
-          .slice(0, m.index)
-          .replace(LANGUAGES_IN, '')
-          // "you are immune to … and have resistance to …".
-          .replace(/^\s+(?:also\s+)?are\b/, '');
-        return !EARNED.test(before) && !/\bcan\b/i.test(before);
-      });
-    let found = false;
-    const each = (rx: RegExp, take: (m: RegExpExecArray) => void) => {
-      for (const m of given(rx)) {
-        take(m);
-        found = true;
-      }
-    };
-    each(SENSE_IN, (m) => {
-      out.senses[m[1].toLowerCase() as Sense] = Number(m[2]);
-    });
-    if (defenses) {
-      each(DAMAGE_IN, (m) => {
-        const resists = /^r/i.test(m[1]);
-        out[resists ? 'resist' : 'immune'].push(...words(m[2]));
-        if (m[3] && !resists) out.conditionImmune.push(...words(m[3]));
-      });
-      each(CONDITION_IN, (m) =>
-        out.conditionImmune.push(...words(m[1] ?? m[2])),
-      );
-    }
-    each(ADVANTAGE_IN, ([, rolls]) => {
-      for (const m of rolls.matchAll(new RegExp(CHECKS, 'gi')))
-        for (const c of m[1].matchAll(
-          new RegExp(`${NAMED_CHECK}|${ABILITIES.join('|')}`, 'gi'),
-        )) {
-          const skill = /\(([^)]+)\)/.exec(c[0])?.[1];
-          if (skill) out.advantage.skills.push(skill.toLowerCase());
-          else out.advantage.checks.push(abilityKey(c[0]));
-        }
-      for (const m of rolls.matchAll(new RegExp(SAVES, 'gi')))
-        for (const w of words(m[1]))
-          out.advantage.saves.push(w === 'death' ? w : abilityKey(w));
-      if (/\binitiative\b/i.test(rolls)) out.advantage.initiative = true;
-    });
-    each(CONCENTRATION_IN, () => out.advantage.saves.push('concentration'));
-    each(LANGUAGES_IN, (m) => out.languages.push(...words(m[1])));
-    if (found) out.quotes.push(quote);
-  }
+  const out = emptyStanding();
+  for (const { quote, has } of said(rec))
+    if (takeBenefits(has, out, defenses).length) out.quotes.push(quote);
   return out;
 }

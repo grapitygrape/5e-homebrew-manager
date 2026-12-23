@@ -142,14 +142,22 @@ export function itemSpellActivities(
     const targets: Record<string, unknown>[] = [];
     const u = s.use;
     // "0 charges" is free.
-    if ((u.kind === 'charges' && u.cost) || (u.kind === 'uses' && pooled))
+    const takes =
+      u.kind === 'charges'
+        ? u.cost
+        : u.kind === 'uses'
+          ? pooled || (charges && u.whole)
+            ? 1
+            : charges && u.cost
+          : 0;
+    if (takes)
       targets.push({
         type: 'itemUses',
-        value: String(u.kind === 'charges' ? u.cost : 1),
+        value: String(takes),
         target: '',
         ...(s.upcast && { scaling: { mode: 'amount', formula: '' } }),
       });
-    else if (u.kind === 'uses') {
+    if (u.kind === 'uses' && !pooled && !(charges && u.whole)) {
       a.uses = { ...usesOf(u), max: String(u.uses) };
       targets.push({ type: 'activityUses', value: '1', scaling: {} });
     } else if (u.kind === 'resource')

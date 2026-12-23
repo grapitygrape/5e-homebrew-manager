@@ -5,7 +5,8 @@
 - Update from repo: bring the homebrew repo's changes into a file you've edited. Your edits stay, you decide anything you both changed, and Undo puts the previous version back.
 - Export to Foundry: each book's compendia sit in a folder named for it, with short names ("Spells") in a fixed order, a colour per book and shaded spell levels; a parent folder and the colours are in Settings. A deck's cards always go with it, and site card art shows. Bridge 1.16.0.
 - The site's first visit downloads about 60% less: homebrew and books are saved for offline use when a page first loads them. Each has a switch under Customize Site, Smaller offline cache.
-- Site pages open faster when the site has a lot of homebrew: the Items page is ready in about half the time.
+- Site pages open faster when the site has a lot of homebrew, most of all the home page.
+- Homebrew no longer disappears from the site when GitHub can't be reached.
 - Returning visitors see new homebrew prices, blocklist changes and removed homebrew after a publish.
 - The browser's own search box for the site searches your site, using the site address in Settings.
 - Publish leaves out the site's tests, source zips and other files visitors never load.

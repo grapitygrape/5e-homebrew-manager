@@ -26,7 +26,6 @@ export type {
 } from './copy-applier.ts';
 export { splitByTags } from './copy-math.ts';
 export { resolveVariables } from './copy-variables.ts';
-export { SUPPORTED_MOD_MODES } from './copy-mods.ts';
 export { expandVersions } from './copy-versions.ts';
 export type { ResolvedVersion } from './copy-versions.ts';
 export { buildBlocklistLookup, isBlocked } from './blocklist.ts';

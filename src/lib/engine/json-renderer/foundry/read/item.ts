@@ -76,6 +76,9 @@ export interface WeaponReading {
   mastery: string[];
   /** The ammunition it fires, as 5etools names it: "arrow", "crossbow bolt". */
   ammoType: string;
+  /** Its damage has no ability modifier: the record takes away the one its
+   * attack adds ("-@abilities.dex.mod" on a firearm). */
+  unmodified: boolean;
 }
 
 export interface ArmorReading {
@@ -140,6 +143,8 @@ export interface ItemReading {
   focus: string;
   /** A magic item that can serve as a spellcasting focus. */
   focusable: boolean;
+  /** A weapon, armor or shield of adamantine, or a silvered weapon. */
+  metals: ('adamantine' | 'silvered')[];
   charges: number | null;
   /** Its charges or uses are rolled when it is found ("1d6 + 3 beads"):
    * the roll, as printed, and the sentence that gives it when only the text
@@ -149,6 +154,9 @@ export interface ItemReading {
   portion: string;
   /** When charges come back ("dawn"), and how many ("1d6 + 1"; '' for all). */
   recharge: { period: string; amount: string } | null;
+  /** When its charges or uses come back, or are lost, by the text alone:
+   * read where `recharge` gives no time dnd5e has. */
+  recovers: StatedRecovery[];
   /** Uses its text gives it ("The kit has ten uses"), when it has no charges. */
   uses: number | null;
   /** Uses its text limits in a set phrase, when nothing else gives them:
@@ -173,6 +181,11 @@ export interface ItemReading {
   stores: boolean;
   /** Used up when used (a potion, a ration, a flask of acid). */
   consumable: boolean;
+  /** Of those, a wonder of so many doses, gone with its last one. */
+  emptied: boolean;
+  /** Of a type the file made up, with nothing to do but be made into
+   * something: a crafting component. */
+  material: boolean;
   /** Gear used up from a vial or a flask, which dnd5e files as a potion. */
   bottled: boolean;
   /** How a poison gets into its victim: contact, ingested, inhaled, injury. */
@@ -187,6 +200,13 @@ export interface ItemReading {
 
 /** How many uses, and when they come back: dnd5e's recovery period, and a
  * formula when only some do. */
+/** One of dnd5e's recoveries: all of them, so many (`amount`), or all lost. */
+export interface StatedRecovery {
+  period: string;
+  amount?: string;
+  lost?: true;
+}
+
 export interface StatedLimit {
   /** A number, or the bearer's own Proficiency Bonus. */
   max: number | '@prof';
@@ -416,6 +436,47 @@ export function heldVolume(rec: Entity): number | null {
   return m ? (/^a$/i.test(m[1]) ? 1 : (FRACTION[m[1]] ?? num(m[1]))) : null;
 }
 
+const METALS = [
+  [
+    'adamantine',
+    /\b(?:this (?:[\w-]+,? ){0,2}|an? \+\d )adamantine (?!weapon|armor)|\b(?:made (?:of|from)|forged (?:of|from)|reinforced with) (?:pure )?adamantine, /i,
+  ],
+  ['silvered', /\bthis silvered\b/i],
+] as const;
+
+/** The metals that get past a resistance or stop a critical hit, when an item
+ * is made of one: by its name ("Adamantine Armor"), or its text ("This
+ * adamantine war pick …"). */
+export const madeOf = (rec: Entity): (typeof METALS)[number][0][] =>
+  METALS.filter(
+    ([metal, said]) =>
+      new RegExp(`\\b${metal}\\b`, 'i').test(String(rec.name)) ||
+      said.test(plainText(rec)),
+  ).map(([metal]) => metal);
+
+/** A horn blown for its magic, not an instrument anyone plays. */
+const isBlown = (rec: Entity): boolean =>
+  Boolean(rec.wondrous) &&
+  /\bhorn\b/i.test(String(rec.name)) &&
+  !/\bplay|\binstrument/i.test(plainText(rec));
+/** "While you are playing this musical instrument, …". */
+const isPlayed = (rec: Entity): boolean => {
+  const text = plainText(rec);
+  return (
+    /\bthis (?:magic(?:al)? )?(?:musical )?instrument\b/i.test(text) &&
+    /\bplay/i.test(text)
+  );
+};
+/** What holds things that run out, and is still there when they have. */
+const HOLDS_MANY = /\b(?:bag|deck|robe)\b/i;
+/** Jewelry and cords: what hangs from one is used up, not what is worn. */
+const JEWELRY =
+  /\b(?:necklaces?|amulets?|pendants?|bracelets?|wristlets?|bracers?|rings?|crowns?|circlets?|brooch(?:es)?|belts?|girdles?|sash(?:es)?|cords?|strings?|chains?)\b/i;
+/** "It weighs 12 pounds whether full or empty", "always weighs 5 pounds,
+ * regardless of its contents". */
+const SAME_WEIGHT =
+  /\bweighs? [^.]{0,30}\b(?:pounds?|lb\.?),? (?:whether full or empty|(?:regardless|no matter)[^.]{0,30}\b(?:contents|inside|holds?|contains?|full)\b)/i;
+
 function category(rec: Entity, typeCode: string): ItemCategory {
   const fromType = TYPE[typeCode];
   // A pack of gear is a container; a bundle of arrows is still ammunition.
@@ -425,6 +486,13 @@ function category(rec: Entity, typeCode: string): ItemCategory {
   const tags = Array.isArray(rec.miscTags) ? rec.miscTags.map(String) : [];
   if (fromType === 'gear' && tags.includes('FOD')) return 'food';
   if (fromType === 'gear' && holds(rec)) return 'container';
+  if (
+    fromType === 'gear' &&
+    /\bcompartments (?:to|that) hold\b/i.test(plainText(rec))
+  )
+    return 'container';
+  if (typeCode === 'INS' && isBlown(rec)) return 'wondrous';
+  if (!fromType && rec.wondrous && isPlayed(rec)) return 'tool';
   if (typeCode === 'TAH' && /\bsaddlebags?\b/i.test(String(rec.name)))
     return 'container';
   // A focus, wand or rod with weapon dice (a staff) is a weapon too.
@@ -488,8 +556,18 @@ function readWeapon(rec: Entity, typeCode: string): WeaponReading {
       .filter(Boolean)
       .map((m) => m.toLowerCase()),
     ammoType: code(untag(String(rec.ammoType ?? ''))).toLowerCase(),
+    unmodified: false,
   };
 }
+
+/** Whether a weapon's bonus to damage only takes away the modifier of the
+ * ability it attacks with. */
+const takesModifier = (rec: Entity, w: WeaponReading): boolean => {
+  const m = /^-\s*@(?:abilities\.(str|dex)\.)?mod$/.exec(
+    String(rec.bonusWeaponDamage ?? '').trim(),
+  );
+  return !!m && !w.versatile && (!m[1] || m[1] === (w.ranged ? 'dex' : 'str'));
+};
 
 function readArmor(rec: Entity, typeCode: string): ArmorReading {
   const max = num(rec.dexterityMax);
@@ -554,6 +632,26 @@ function readTool(entries: unknown[]): ItemReading['tool'] {
 function attunement(
   rec: Entity,
 ): Pick<ItemReading, 'attunement' | 'attunementBy'> {
+  // Only its text asks for it: the item's own first words, or the name of one
+  // property that needs it while the rest doesn't.
+  if (!rec.reqAttune) {
+    const entries = list(rec.entries);
+    const [first] = entries;
+    const opening =
+      typeof first === 'string'
+        ? first
+        : String((first as { name?: unknown } | undefined)?.name ?? '');
+    if (/^\(requires attunement\b/i.test(untag(opening).trim()))
+      return { attunement: 'required', attunementBy: '' };
+    if (
+      entries.some((e) =>
+        /\(requires attunement\b/i.test(
+          String((e as { name?: unknown } | null)?.name ?? ''),
+        ),
+      )
+    )
+      return { attunement: 'optional', attunementBy: '' };
+  }
   const v = rec.reqAttune;
   if (v === 'optional') return { attunement: 'optional', attunementBy: '' };
   if (v === true) return { attunement: 'required', attunementBy: '' };
@@ -686,7 +784,13 @@ export function readItem(rec: Entity): ItemReading {
     notes.push(
       `it scores a critical hit on a ${String(rec.critThreshold)} only for some attacks, which isn't exported yet`,
     );
-  if (weapon && rec.bonusWeaponDamage != null && rec.bonusWeapon == null)
+  if (weapon) weapon.unmodified = takesModifier(rec, weapon);
+  if (
+    weapon &&
+    !weapon.unmodified &&
+    rec.bonusWeaponDamage != null &&
+    rec.bonusWeapon == null
+  )
     notes.push(
       `its bonus to damage rolls alone (${String(rec.bonusWeaponDamage)}) isn't exported yet`,
     );
@@ -729,7 +833,24 @@ export function readItem(rec: Entity): ItemReading {
         most: mostOf(counted.roll),
         quote: counted.quote,
       };
-  const consumable = CONSUMED.has(cat) || tags.includes('CNS');
+  // A jar's doses or a packet's dust, taken one at a time until none are left
+  // (2026-12-23, decision 112).
+  const emptied =
+    cat === 'wondrous' &&
+    counted != null &&
+    counted.portion !== 'charge' &&
+    !limit &&
+    !rec.reqAttune &&
+    !statedRecovery(rec).length &&
+    !/\b(?:bag|pouch|deck|robe)\b/i.test(String(rec.name)) &&
+    ![String(rec.name), counted.quote].some(
+      (s) => JEWELRY.test(s) || CLOTHES.test(s),
+    );
+  const consumable =
+    emptied ||
+    CONSUMED.has(cat) ||
+    (tags.includes('CNS') &&
+      !(cat === 'wondrous' && HOLDS_MANY.test(String(rec.name))));
   const rechargeAmount = untag(String(rec.rechargeAmount ?? '')).trim();
   if (rolled)
     notes.push(
@@ -754,7 +875,9 @@ export function readItem(rec: Entity): ItemReading {
     ...attunement(rec),
     magical:
       Boolean(rarity) ||
-      String(rec.rarity) === 'unknown (magic)' ||
+      /^(?:unknown \(magic\)|varies)$/.test(String(rec.rarity)) ||
+      // Nothing else takes attunement.
+      Boolean(rec.reqAttune) ||
       statedBonus != null,
     magicalBonus,
     attackBonus,
@@ -764,7 +887,9 @@ export function readItem(rec: Entity): ItemReading {
     quantity: num(rec.quantity) ?? 1,
     weapon,
     armor,
-    toolKind: TOOL[typeCode] ?? '',
+    // A tool with no type code of its own is a wondrous instrument.
+    toolKind:
+      TOOL[typeCode] ?? (cat === 'tool' && !TYPE[typeCode] ? 'music' : ''),
     tool:
       cat === 'tool'
         ? readTool(Array.isArray(rec.entries) ? rec.entries : [])
@@ -774,19 +899,27 @@ export function readItem(rec: Entity): ItemReading {
           weight: num(cap.weight?.[0]),
           volume: num(cap.volume?.[0]),
           count: counts.length ? Math.max(...counts) : null,
-          weightless: Boolean(cap.weightless),
+          weightless:
+            Boolean(cap.weightless) || SAME_WEIGHT.test(plainText(rec)),
         }
       : cat === 'container' && !rec.packContents
         ? {
             weight: null,
             volume: heldVolume(rec),
             count: null,
-            weightless: false,
+            weightless: SAME_WEIGHT.test(plainText(rec)),
           }
         : null,
     focus: String(rec.scfType ?? ''),
     focusable:
-      Boolean(rec.focus) || typeCode === 'SCF' || AS_FOCUS.test(plainText(rec)),
+      Boolean(rec.focus) ||
+      typeCode === 'SCF' ||
+      // Staves and orbs always serve as one, as rods and wands do
+      // (2026-12-22).
+      (Boolean(rec.staff) && Boolean(rarity)) ||
+      (cat === 'wondrous' && /\borb\b/i.test(String(rec.name))) ||
+      AS_FOCUS.test(plainText(rec)),
+    metals: weapon || armor ? madeOf(rec) : [],
     staff: Boolean(rec.staff),
     ammoKind: cat === 'ammunition' ? ammoKind(rec) : '',
     charges,
@@ -794,6 +927,7 @@ export function readItem(rec: Entity): ItemReading {
       charges != null && rec.recharge
         ? { period: String(rec.recharge), amount: rechargeAmount }
         : null,
+    recovers: statedRecovery(rec),
     uses: stated ?? (counted && rollOnce(counted.roll, seed)),
     rolled,
     portion: counted?.portion ?? (stated ? 'use|dose|application' : ''),
@@ -811,6 +945,8 @@ export function readItem(rec: Entity): ItemReading {
     worn: cat === 'gear' && isWorn(rec, typeCode),
     stores: cat === 'wondrous' && stores(rec),
     consumable,
+    emptied,
+    material: isMaterial(rec, typeCode),
     bottled:
       cat === 'gear' &&
       /\b(?:vial|flask)\b/i.test(`${String(rec.name)} ${plainText(rec)}`),
@@ -828,6 +964,25 @@ export function readItem(rec: Entity): ItemReading {
     notes,
   };
 }
+
+/** Words that have a thing do something, or give its bearer something. */
+const DOES =
+  /\b(?:when|while|if|once|creatures?|actions?|reaction|spells?|you (?:have|gain|can|are|take|make|know|don['’]t)|advantage|damage|bonus|saving throws?|DC|speed|effects?|resistance|immun\w+|hit points?|critical hits?|appl(?:y|ies|ying|ied)|against you|your body|minutes?|rounds?|magically|charges?|(?:\d+|\w+teen|two|three|four|five|six|seven|eight|nine|ten) (?:uses|times))\b/i;
+
+/** Record fields that give its bearer something. */
+const GIVES =
+  /^(?:bonus|resist|immune|vulnerable|conditionImmune|modifySpeed|ability|grants|light|attachedSpells|charges|reqAttune)/;
+
+/** An item of a type the file made up ("Component") whose text only says what
+ * it is or what it's for: someone carries it, nobody wears it
+ * (2026-12-23, decision 114). */
+const isMaterial = (rec: Entity, typeCode: string): boolean =>
+  !!typeCode &&
+  !TYPE[typeCode] &&
+  // A magic variant's own type.
+  typeCode !== 'GV' &&
+  !Object.keys(rec).some((k) => rec[k] && GIVES.test(k)) &&
+  !DOES.test(plainText(rec));
 
 const COUNT: Record<string, number> = {
   one: 1,
@@ -877,7 +1032,10 @@ export const count = (word: string): number | null =>
 /** "This necklace has 1d6 + 3 beads hanging from it", "When found, a
  * container contains 1d6 + 1 ounces". */
 const ROLLED =
-  /^(?:when found, )?(?:the|this|these|an?|it)\b[^.]*?\b(?:contains?|has|have|holds?|comes with|(?:is|are) (?:\w+ly )?(?:filled|found) with) (\d*d\d+(?: ?[+-] ?\d+)?) ((?:(?!(?:of|and|other|levels?|hours|minutes|days)\b)[\w-]+,? ){0,4}?)(?!(?:entries|hours|minutes|days|runes)\b)([a-z]+)\b(?! of (?:stored|spell))/i;
+  /^(?:when found, |inside )?(?:the|this|these|an?|it)\b[^.]*?\b(?:contains?|(?<=^inside\b[^.]*)are|has|have|holds?|comes with|(?:is|are) (?:\w+ly )?(?:filled|found) with) (\d*d\d+(?: ?[+-] ?\d+)?) ((?:(?!(?:of|and|other|levels?|hours|minutes|days)\b)[\w-]+,? ){0,4}?)(?!(?:entries|hours|minutes|days|runes)\b)([a-z]+)\b(?! of (?:stored|spell))/i;
+/** Words that end what a roll counts. */
+const NOT_COUNTED =
+  /^(?:of|and|or|other|in|on|that|which|when|hanging|inside|levels?|hours|minutes|days|entries|runes)$/i;
 /** Words for what an item is used up by, whatever it is. */
 const PORTIONS =
   /^(?:uses|doses|applications|charges|servings|pinches|ounces)$/i;
@@ -899,16 +1057,23 @@ function rolledUses(
     const roll = parseDice(m[1].replace(/^d/, '1d'));
     // "is set with 1d10 diamonds, 2d10 rubies, …".
     if (!roll || /\d*d\d+/.test(quote.slice(m.index + m[0].length))) continue;
-    const one = m[3]
-      .toLowerCase()
-      .replace(/(ch|sh|x|ss)es$/, '$1')
-      .replace(/ies$/, 'y')
-      .replace(/s$/, '');
-    if (
-      PORTIONS.test(m[3]) ||
-      (!limit && takesOne(one).test(text.replace(quote, '')))
-    )
-      return { roll, dice: m[1], quote, portion: one };
+    // "3d4 dry beans": the word for them is the one the text takes by one.
+    const words = /^(?:[\w-]+,? ?){1,3}/.exec(
+      quote.slice(m.index + m[0].length - m[3].length),
+    )![0];
+    for (const word of words.split(/,? /).filter(Boolean)) {
+      if (NOT_COUNTED.test(word)) break;
+      const one = word
+        .toLowerCase()
+        .replace(/(ch|sh|x|ss)es$/, '$1')
+        .replace(/ies$/, 'y')
+        .replace(/s$/, '');
+      if (
+        PORTIONS.test(word) ||
+        (!limit && takesOne(one).test(text.replace(quote, '')))
+      )
+        return { roll, dice: m[1], quote, portion: one };
+    }
   }
   return null;
 }
@@ -929,15 +1094,75 @@ const mostOf = (d: Dice): number => d.number * d.die + (Number(d.bonus) || 0);
  * following dusk", "when you finish a Short or Long Rest". */
 export function statedPeriod(text: string): string | undefined {
   const m =
-    /\b(dawn|dusk|sunrise|sunset)\b|\b(?:finish(?:e[ds]|ing)?|complete[ds]?|completing|ha(?:s|ve) (?:taken|had)|takes?) (?:an? )?(short|long)\b(?= (?:or (?:short|long) )?rest)|\b(?:next|an?) (short|long) rest\b/i.exec(
+    /\b(dawn|dusk|sunrise|sunset|midday|noon|midnight)\b|\b(?:finish(?:e[ds]|ing)?|complete[ds]?|completing|ha(?:s|ve) (?:taken|had)|takes?) (?:an? )?(short|long)\b(?= (?:or (?:short|long) )?rest)|\b(?:next|an?) (short|long) rest\b/i.exec(
       text,
     );
   if (!m) return undefined;
+  // The day's own recovery, for an hour dnd5e has no name for.
+  if (/^(?:midday|noon|midnight)$/i.test(m[1] ?? '')) return 'day';
   if (m[1]) return /^(?:dawn|sunrise)$/i.test(m[1]) ? 'dawn' : 'dusk';
   return /\bshort\b/i.test(m[2] ?? m[3]) ||
     /\blong or (?:an? )?short rest\b/i.test(text)
     ? 'sr'
     : 'lr';
+}
+
+/** "regains 1d6 + 1 expended charges", "charges, which are replenished"; group
+ * 1 how many, 2 the words after, which say when. */
+const COME_BACK =
+  /\b(?:regains?|recovers?|replenish(?:es)?|gains?(?![^.]*\bregains?\b)) (?:up to )?(?:(\d+(?:d\d+(?: ?[+-] ?\d+)?)?|one|two|three) |(?:all|any|both|its?)(?: of)? )?(?:(?:the|its|their|these|those) )?(?:(?:expended|spent|used|lost|missing|remaining) )*(?:charges?|uses?)\b([^.;]*)|\b(?:charges?|uses?),? (?:which|that|and) (?:are|is) (?:replenished|restored|regained|recharged|refreshed)\b([^.;]*)/i;
+/** "Daily at dusk, 1d6 removed stars reappear on the robe". */
+const REAPPEAR =
+  /^(?:daily|(?:each|every) day) at (\w+), (\d+(?:d\d+(?: ?[+-] ?\d+)?)?) (?:removed|missing|expended|spent|used|lost) \w+ (?:reappear|return|regrow|grow back)\b/i;
+/** "Unexpended charges are lost each day at dawn", "it loses its charges
+ * whenever you finish a long rest". */
+const LOST =
+  /\b(?:(?:unexpended|unused|unspent|remaining) charges (?:are lost|disappear|vanish|expire)|loses (?:all |any )?(?:(?:of )?(?:its|these|the|their) )?(?:(?:unexpended|unused|unspent|remaining) )?charges)\b([^.;]*)/i;
+/** Whether a sentence is about the item losing its charges, which its uses
+ * hold (`loseAll`), not a limit on what it does. */
+export const losesCharges = (s: string): boolean =>
+  !GIVEN.test(s) && !!statedPeriod(LOST.exec(s)?.[1] ?? '');
+/** What has to be so first. */
+const GIVEN =
+  /^\W*(?:if|when|whenever|while|unless|once|after|on an?|in the hands of)\b/i;
+/** Something else that brings them back. */
+const SOMETIMES =
+  /\bby (?:being|\w+ing)\b|\b(?:if|unless|each time|attempt|for (?:each|every))\b|\bwhen(?:ever)? (?!you (?:finish|take|complete|roll initiative)\b)/i;
+
+/**
+ * When an item's charges or uses come back, as its text alone says it: some
+ * records have no `recharge`, or a "special" one. Only what always happens,
+ * at a time dnd5e has.
+ */
+export function statedRecovery(rec: Entity): StatedRecovery[] {
+  for (const s of sentences(plainText(rec))) {
+    if (GIVEN.test(s)) continue;
+    const always = !SOMETIMES.test(s);
+    const seen = always ? REAPPEAR.exec(s) : null;
+    const back = always ? COME_BACK.exec(s) : null;
+    const when = seen?.[1] ?? back?.[2] ?? back?.[3];
+    const period =
+      when &&
+      (statedPeriod(when) ??
+        (/^ at the start of each of your turns\b/i.test(when)
+          ? 'turnStart'
+          : undefined));
+    if (period) {
+      const n = seen?.[2] ?? back?.[1];
+      const amount = n && (count(n) ?? n);
+      return [{ period, ...(amount && { amount: String(amount) }) }];
+    }
+    const gone = LOST.exec(s)?.[1] ?? '';
+    const lost = statedPeriod(gone);
+    if (lost)
+      return [
+        { period: lost, lost: true },
+        ...(/\broll initiative\b/i.test(gone)
+          ? [{ period: 'initiative', lost: true as const }]
+          : []),
+      ];
+  }
+  return [];
 }
 
 /** A wait of hours or more: "until 7 days have passed", "for 1d12 hours",
@@ -1019,7 +1244,7 @@ const apart = (rec: Entity, sentence: string): boolean =>
 export function statedCharges(rec: Entity): number | null {
   const text = plainText(rec);
   const said =
-    /\b(?:has|have|holds?|contains?|possess(?:es)?|maximum of) (?:up to |a total of )?(\w+) charges\b/i.exec(
+    /\b(?:has|have|holds?|contains?|possess(?:es)?|maximum of) (?:up to |a total of )?(\w+) charges\b(?! per\b)/i.exec(
       text,
     ) ?? /\bof its (\w+) charges\b/i.exec(text);
   return said && count(said[1]);
@@ -1053,12 +1278,21 @@ export function statedLimit(rec: Entity): StatedLimit | null {
     // "Once you have made five of them in a day, …": more than one, in words
     // this can't count by.
     if (!many && SO_MANY.test(s)) return [];
-    return [{ back, max: many && many > 1 ? many : 1, apart: apart(rec, s) }];
+    return [
+      {
+        back: back as Pick<StatedLimit, 'period' | 'waits'>,
+        max: many && many > 1 ? many : 1,
+        apart: apart(rec, s),
+      },
+    ];
   });
-  if (again.length)
+  // "… until a certain amount of time has passed, as specified below."
+  const said = again.find((a) => !/certain amount/.test(a.back.waits ?? ''));
+  const [first] = said ? [said] : again;
+  if (first)
     return {
-      max: again[0].max,
-      ...again[0].back,
+      max: first.max,
+      ...first.back,
       ...(again.some((a) => a.apart) && {
         apart: again.every((a) => a.apart) ? 'all' : 'some',
       }),

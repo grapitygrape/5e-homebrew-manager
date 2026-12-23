@@ -6,9 +6,7 @@ import type {
 } from '#lib/engine/blocklist/index.ts';
 import type { RowTone, SourceSummary } from '#lib/components/source-browser.ts';
 import type { SourceGroupId } from '#lib/data/source-groups.ts';
-import type { BannerState, BannerTone } from '#lib/ui/Banner.svelte';
-
-export type BlocklistBannerTone = BannerTone;
+import type { BannerState } from '#lib/ui/Banner.svelte';
 
 export interface BlocklistBannerState extends BannerState {
   /** Optional one-click remedy for whatever the banner is reporting. */

@@ -45,6 +45,10 @@ export type ItemSpellUse =
       uses: number;
       period: 'day' | 'rest' | 'limited';
       each: boolean;
+      /** The charges its text has it take besides. */
+      cost?: number;
+      /** The item's charges are this spell's count, and nothing else's. */
+      whole?: boolean;
       /** When its text says they come back, if not at dawn or after a rest. */
       back?: string;
     }
@@ -275,6 +279,18 @@ export function readItemSpells(rec: Entity): ItemSpellsReading {
   }
   const names = spells.map((s) => s.name);
   const limits = readSpellLimits(rec, names);
+  // Counted by the day in the record, and priced in charges by the text: the
+  // charges are what limit it, with its own count only where the text has one.
+  for (const s of spells) {
+    if (s.use.kind !== 'uses' || rec.charges == null) continue;
+    const key = spellKey(s.name);
+    const cost = costs.each.get(key) ?? costs.all;
+    const own = limits.has(key) || OFTEN.test(unsaid(rec, s.name, names) ?? '');
+    if (cost != null && !own) s.use = { kind: 'charges', cost };
+    else if (cost) s.use.cost = cost;
+    else if (spells.length === 1 && s.use.uses === Number(rec.charges))
+      s.use.whole = true;
+  }
   for (const s of spells) {
     if (s.use.kind !== 'will') continue;
     const limit = limits.get(spellKey(s.name));
@@ -300,6 +316,9 @@ const UPCAST =
   /increase the (?:spell(?:'s| slot)|slot) level by (?:1|one) for each additional charge/i;
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** How often, beside a price in charges. */
+const OFTEN = /\bagain\b|\b(?:once|twice|times) (?:per|each|every|an?)\b/i;
 
 /** A sentence that says when something can be done again. */
 const AGAIN =

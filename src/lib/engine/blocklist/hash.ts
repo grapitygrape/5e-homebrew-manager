@@ -123,7 +123,3 @@ export const HASH_BUILDERS: Record<string, HashBuilder> = {
 /** The site hash for `ent` as content of type `prop`. */
 export const entityHash = (prop: string, ent: HashableEntity): string =>
   (HASH_BUILDERS[prop] ?? generic)(ent);
-
-/** True when a hash/category/source field is the "everything" wildcard. */
-export const isWildcard = (value: string | undefined | null): boolean =>
-  value === '*';

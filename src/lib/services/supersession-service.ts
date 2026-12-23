@@ -317,9 +317,6 @@ async function buildMarkerIndex(): Promise<MarkerIndex> {
 
 const markerIndexCache = cachedResource(buildMarkerIndex);
 
-/** Drop the marker index (config change, or a homebrew edit). */
-export const resetSupersessionIndex = (): void => markerIndexCache.reset();
-
 export const isMarkerIndexReady = (): boolean => markerIndexCache.isReady();
 
 /** The marker index, building it on first use. Concurrent callers share one build. */

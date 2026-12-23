@@ -112,8 +112,3 @@ export async function putJson<T>(url: string, body: unknown): Promise<T> {
   });
   return (await res.json()) as T;
 }
-
-export async function deleteJson<T>(url: string): Promise<T> {
-  const res = await fetchOk(url, { method: 'DELETE' });
-  return (await res.json()) as T;
-}
