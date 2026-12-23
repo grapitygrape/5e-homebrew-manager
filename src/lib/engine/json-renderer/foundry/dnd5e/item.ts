@@ -131,7 +131,7 @@ function docType(r: ItemReading): [DocType, string] {
     gem: ['loot', 'gem'],
     art: ['loot', 'art'],
     treasure: ['loot', 'treasure'],
-    tradeGood: ['loot', 'trade'],
+    tradeGood: r.wonder ? ['equipment', 'wondrous'] : ['loot', 'trade'],
     // An arcane focus that is a wand or a rod is one to dnd5e.
     focus: [
       'equipment',
@@ -152,15 +152,19 @@ function docType(r: ItemReading): [DocType, string] {
           : // Loot has no button to light it with.
             r.light && LIT.test(r.light.when)
             ? ['equipment', 'trinket']
-            : ['loot', 'gear'],
+            : r.wonder
+              ? ['equipment', 'wondrous']
+              : ['loot', 'gear'],
     mount: ['loot', ''],
     vehicle: ['loot', ''],
     // A magic item of no kind still has to be worn or attuned to.
     other: r.material
       ? ['loot', 'material']
-      : r.magical
-        ? ['equipment', '']
-        : ['loot', ''],
+      : r.consumable && r.charges == null
+        ? ['consumable', r.bottled ? 'potion' : 'trinket']
+        : r.magical
+          ? ['equipment', '']
+          : ['loot', ''],
   };
   const [type, value] = map[r.category];
   // No category given: the base weapon's, when dnd5e knows it.

@@ -106,6 +106,9 @@ export interface ItemReading {
   /** Who may attune, as printed ("by a wizard"); '' when anyone may. */
   attunementBy: string;
   magical: boolean;
+  /** Gear the record also calls a wondrous item, or any goods that take
+   * attunement: dnd5e gives plain gear neither charges nor attunement. */
+  wonder: boolean;
   /** "+1" to attack and damage rolls; to AC for armor and shields. */
   magicalBonus: number | null;
   /** A weapon's bonus to attack rolls alone (`bonusWeaponAttack`). */
@@ -565,6 +568,12 @@ function statedWeight(rec: Entity): number | null {
 const SAME_WEIGHT =
   /\bweighs? [^.]{0,30}\b(?:pounds?|lb\.?),? (?:whether full or empty|(?:regardless|no matter)[^.]{0,30}\b(?:contents|inside|holds?|contains?|full)\b)/i;
 
+/** The rules' own words for a poison, and for something drunk. */
+const SUBJECTED =
+  /\bcreature (?:is )?subjected to this (?:poison|venom|toxin)\b/i;
+const DRUNK =
+  /\b(?:by|when(?:ever)? you|if you|(?:creature|one|person) (?:who|that)|as (?:an|a bonus) action,? you can) drink(?:s|ing)? (?:this|the|its)\b|\bdrinking (?:this|the) (?:vial|potion|elixir|brew|draught|liquid)\b|\bthe drinker\b/i;
+
 function category(rec: Entity, typeCode: string): ItemCategory {
   const fromType = TYPE[typeCode];
   // A pack of gear is a container; a bundle of arrows is still ammunition.
@@ -594,6 +603,10 @@ function category(rec: Entity, typeCode: string): ItemCategory {
   if (rec.weapon || rec.weaponCategory || rec.dmg1) return 'weapon';
   if (rec.armor) return 'armor';
   if (rec.wondrous) return 'wondrous';
+  // A type of the book's own ("Herbal Brew"): what the text does with it.
+  const text = plainText(rec);
+  if (SUBJECTED.test(text)) return 'poison';
+  if (DRUNK.test(text)) return 'potion';
   return 'other';
 }
 
@@ -978,6 +991,7 @@ export function readItem(rec: Entity): ItemReading {
       // Nothing else takes attunement.
       Boolean(rec.reqAttune) ||
       statedBonus != null,
+    wonder: Boolean(rec.reqAttune) || (cat === 'gear' && Boolean(rec.wondrous)),
     magicalBonus,
     attackBonus,
     critThreshold: crit,
@@ -1023,10 +1037,7 @@ export function readItem(rec: Entity): ItemReading {
     staff: Boolean(rec.staff),
     ammoKind: cat === 'ammunition' ? ammoKind(rec) : '',
     charges,
-    recharge:
-      charges != null && rec.recharge
-        ? { period: String(rec.recharge), amount: rechargeAmount }
-        : null,
+    recharge: charges != null ? recharge(rec, rechargeAmount) : null,
     recovers: statedRecovery(rec),
     uses: stated ?? (counted && rollOnce(counted.roll, seed)),
     rolled,
@@ -1211,7 +1222,7 @@ export function statedPeriod(text: string): string | undefined {
 /** "regains 1d6 + 1 expended charges", "charges, which are replenished"; group
  * 1 how many, 2 the words after, which say when. */
 const COME_BACK =
-  /\b(?:regains?|recovers?|replenish(?:es)?|gains?(?![^.]*\bregains?\b)) (?:up to )?(?:(\d+(?:d\d+(?: ?[+-] ?\d+)?)?|one|two|three) |(?:all|any|both|its?)(?: of)? )?(?:(?:the|its|their|these|those) )?(?:(?:expended|spent|used|lost|missing|remaining) )*(?:charges?|uses?)\b([^.;]*)|\b(?:charges?|uses?),? (?:which|that|and) (?:are|is) (?:replenished|restored|regained|recharged|refreshed)\b([^.;]*)/i;
+  /\b(?:regains?|recovers?|replenish(?:es)?|gains?(?![^.]*\bregains?\b)) (?:up to )?(?:(\d*d\d+(?: ?[+-] ?\d+)?|\d+|one|two|three|four|five) |(?:all|any|both|its?)(?: of)? )?(?:(?:the|its|their|these|those) )?(?:(?:expended|spent|used|lost|missing|remaining) )*(?:charges?|uses?)\b([^.;]*)|\b(?:charges?|uses?),? (?:which|that|and) (?:are|is) (?:replenished|restored|regained|recharged|refreshed)\b([^.;]*)/i;
 /** "Daily at dusk, 1d6 removed stars reappear on the robe". */
 const REAPPEAR =
   /^(?:daily|(?:each|every) day) at (\w+), (\d+(?:d\d+(?: ?[+-] ?\d+)?)?) (?:removed|missing|expended|spent|used|lost) \w+ (?:reappear|return|regrow|grow back)\b/i;
@@ -1265,6 +1276,41 @@ export function statedRecovery(rec: Entity): StatedRecovery[] {
   }
   return [];
 }
+
+/** Each time the text says its charges come back: how many, and when. */
+const comings = (rec: Entity): { amount: string; period: string }[] =>
+  sentences(plainText(rec)).flatMap((s) => {
+    const back = GIVEN.test(s) || SOMETIMES.test(s) ? null : COME_BACK.exec(s);
+    const period = back && statedPeriod(back[2] ?? back[3] ?? '');
+    if (!period) return [];
+    return [{ period, amount: String(count(back[1] ?? '') ?? back[1] ?? '') }];
+  });
+
+/**
+ * The record's own recharge, as many at a time as its text says: records
+ * often leave that out, or give 1 for "regains 1d6 + 1". Not
+ * where the text has two (an item whose next form regains more). None where
+ * the text says the charges are lost then.
+ */
+function recharge(rec: Entity, amount: string): ItemReading['recharge'] {
+  if (!rec.recharge) return null;
+  const period = String(rec.recharge);
+  const back = comings(rec);
+  if (!back.length && statedRecovery(rec).some((r) => r.lost)) return null;
+  // Dice the record gives are ones somebody read off the item.
+  const said =
+    !/d\d/.test(amount) &&
+    back.length === 1 &&
+    back[0].period === SAID_AS[period];
+  return { period, amount: said ? back[0].amount : amount };
+}
+/** The record's own words for the times the text names. */
+const SAID_AS: Record<string, string> = {
+  dawn: 'dawn',
+  dusk: 'dusk',
+  restLong: 'lr',
+  restShort: 'sr',
+};
 
 /** A wait of hours or more: "until 7 days have passed", "for 1d12 hours",
  * "until a certain amount of time has passed". */
