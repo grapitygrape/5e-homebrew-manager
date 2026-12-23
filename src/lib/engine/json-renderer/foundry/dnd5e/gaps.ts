@@ -403,6 +403,17 @@ const NOT_LIMITED = new RegExp(
     `|\\bonce\\s+a\\s+(?:\\w+\\s+)?(?:creature|target)\\s`,
   'gi',
 );
+/** The same for an item (not a feature): who it is done to, a roll that ends
+ * it for the day (noted apart), and the thing broken. */
+const ITEM_NOT_LIMITED = new RegExp(
+  [
+    `\\b(?:creatures?|targets?)\\s+can(?:['’]t|not|\\s+(?:only|also))?\\b[^.]*`,
+    `\\bon\\s+an?\\s+(?:roll\\b|\\d)[^.]*`,
+    `\\bif\\s+you\\s+roll\\b[^.]*`,
+    `\\bif\\s+[^.,]*\\b0\\s+hit\\s+points,[^.]*`,
+  ].join('|'),
+  'gi',
+);
 
 /** Dice nobody rolls as an activity: how far a stone orbits ("at a
  * distance of 1d3 feet"), an example ("For example, instead of restoring
@@ -477,6 +488,27 @@ function othersSaves(text: string, self: string): string {
  * nor "attacks four times"). */
 const LIMITED =
   /\bonce (?:per|each|a) (?!turn\b)\w+|\btwice (?:per|a|each|before)\b|\btimes (?:per|a|each|before|between)\b|\bfinish a (?:long|short) rest\b|\buntil you finish\b|\bcan't (?:use|do) (?:it|this|so) again\b|\bcan be used (?:once|twice|\w+ times)\b|\brecharges?\b/i;
+
+/** The same for an item, read more closely (not "once a spell is cast", nor how long something
+ * lasts: "until you finish a long rest"). */
+const PER =
+  '(?:day|dawn|dusk|night|hour|minute|week|month|year|rest|short|long|combat|encounter|battle|\\w+ hours|intrigue)';
+const ITEM_LIMITED = new RegExp(
+  [
+    `\\bonce (?:per|each|every|an?) (?:\\w+ )?${PER}\\b`,
+    `\\b(?:twice|times) (?:per|an?|each|every) (?:\\w+ )?${PER}\\b`,
+    '\\b(?:twice|times) (?:before|between)\\b(?= (?:(?:you|it|they|finishing|having|needing|a|an|each|the|long|short) )*(?:finish|rest|dawn|dusk|regain|recharg|need|must))',
+    "\\bcan(?:['’]t|not)\\b[^.]*\\b(?:until|unless) [^.]*\\bfinish(?:ed)? an? (?:short|long)\\b[^.]*\\brest\\b",
+    '\\b(?:must|need to|have to) finish an? (?:short|long)\\b[^.]*\\brest\\b[^.]*\\b(?:again|before)\\b',
+    '\\bregain\\w*\\b[^.]*\\b(?:uses?|charges?|ability to)\\b[^.]*\\brest\\b',
+    "\\bcan(?:['’]t|not) (?:use|do|cast|play|activate|cause) [^.]{0,60}\\b(?:again\\b|until the next)",
+    "\\bcan(?:['’]t|not) be (?:used|cast|activated|fired|invoked)\\b[^.]*\\b(?:again\\b|until the next)",
+    '\\bcan(?: only)? be (?:used|cast)(?: \\w+){0,3} (?:once|twice|\\w+ times)\\b(?! the)',
+    '\\bcast\\b[^.]*\\b(?:once|twice|\\w+ times) each\\b',
+    '\\brecharges?\\b',
+  ].join('|'),
+  'i',
+);
 
 const DURATION =
   /\bfor (?:1|one|\d+|ten) (?:round|minute|hour|day)s?\b|\buntil the (?:start|end) of (?:your|its|their|the \w+'s) next turn\b/i;
@@ -973,6 +1005,8 @@ function itemGaps(
     waits?: boolean;
     /** A note says what its text spends its uses on. */
     idle?: boolean;
+    /** A spell it casts isn't in the world. */
+    unlinked?: boolean;
   } = {},
 ): ExportGap[] {
   const out: ExportGap[] = [];
@@ -1011,6 +1045,11 @@ function itemGaps(
     .replace(HELD_SPELL_SAVE, '');
   if (opts.self || !CASTS.test(text))
     forced = forced.replace(SPELL_SAVE_DC, '');
+  // Features keep the plainer check until their own turn.
+  const isItem = !pre && type !== 'feat' && type !== 'spell';
+  const limits = isItem ? ITEM_LIMITED : LIMITED;
+  let unlimited = text.replace(NOT_LIMITED, '');
+  if (isItem) unlimited = unlimited.replace(ITEM_NOT_LIMITED, '');
   const found = MECHANICS.filter(([w, rx]) =>
     rx.test(
       w === 'a save'
@@ -1018,7 +1057,7 @@ function itemGaps(
         : w === 'healing'
           ? text.replace(NO_HEALING, '').replace(PASSIVE_HEALING, '')
           : w === 'a limited use'
-            ? text.replace(NOT_LIMITED, '')
+            ? unlimited
             : w === 'a roll'
               ? rolledText
               : w === 'an attack'
@@ -1106,23 +1145,23 @@ function itemGaps(
               unknown[] | undefined) ?? []
           ).length > 0,
       );
-    const limited = text.replace(NOT_LIMITED, '');
     const most = Math.max(...acts.map(itemUsesSpent));
     if (!itemUses && acts.some(spendsItemUses))
       add(
         'uses',
         'an activity spends its uses, and it has none',
         undefined,
-        quoteFor(limited, LIMITED),
+        quoteFor(unlimited, limits),
       );
     else if (Number(uses.max) < most)
       add('uses', `an activity spends ${most} uses, and it holds ${uses.max}`);
-    else if (!hasUses && LIMITED.test(limited))
+    // A spell the world lacks takes its limit with it, and is a gap already.
+    else if (!hasUses && !opts.unlinked && limits.test(unlimited))
       add(
         'uses',
         'activities with no uses, while its text limits them',
         undefined,
-        quoteFor(limited, LIMITED),
+        quoteFor(unlimited, limits),
       );
   }
   const held = (system.uses ?? {}) as Raw;
@@ -1531,6 +1570,9 @@ export function documentGaps(
         left: doc.notes.some((n) => LEFT_WHOLE.test(n)),
         waits: doc.notes.some((n) => /doesn't come back by itself$/.test(n)),
         idle: doc.notes.some((n) => /^no button spends its uses/.test(n)),
+        unlinked: doc.notes.some((n) =>
+          /isn't in the world's compendia$/.test(n),
+        ),
       }),
     );
   return out;

@@ -1,6 +1,6 @@
 {
   "version": "0.1.0",
-  "commit": "c706a63",
+  "commit": "469ef35",
   "files": {
     "action/action.css": "d43aedca3a47c105",
     "action/coverage.ts": "4edc31bf59f20caa",
@@ -203,7 +203,7 @@
     "foundry/dnd5e/feature-activities.ts": "1f1665e8cd9072e1",
     "foundry/dnd5e/feature-spells.ts": "e430c5f57188e67f",
     "foundry/dnd5e/folders.ts": "617181d0ef1a5f72",
-    "foundry/dnd5e/gaps.ts": "af4a25eeda6e4df6",
+    "foundry/dnd5e/gaps.ts": "96a878fd5d592e75",
     "foundry/dnd5e/ids.ts": "bd10ef6548c16f75",
     "foundry/dnd5e/index.ts": "c96fe0bc10443eb6",
     "foundry/dnd5e/item-effects.ts": "cddab3750d604bb3",
