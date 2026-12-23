@@ -74,7 +74,8 @@ export interface WeaponReading {
   properties: string[];
   /** Mastery property names, lower case: "sap". */
   mastery: string[];
-  /** The ammunition it fires, as 5etools names it: "arrow", "crossbow bolt". */
+  /** The ammunition it fires, as 5etools names it: "arrow", "crossbow bolt";
+   * '' (and no ammunition property) when it makes its own. */
   ammoType: string;
   /** Its damage has no ability modifier: the record takes away the one its
    * attack adds ("-@abilities.dex.mod" on a firearm). */
@@ -139,6 +140,8 @@ export interface ItemReading {
     count: number | null;
     weightless: boolean;
   } | null;
+  /** Its text says it weighs the same whatever is in it. */
+  sameWeight: boolean;
   /** A spellcasting focus's kind (arcane, druid, holy); '' for other items. */
   focus: string;
   /** A magic item that can serve as a spellcasting focus. */
@@ -186,7 +189,8 @@ export interface ItemReading {
   /** Of a type the file made up, with nothing to do but be made into
    * something: a crafting component. */
   material: boolean;
-  /** Gear used up from a vial or a flask, which dnd5e files as a potion. */
+  /** Gear used up from a vial or a flask, or doses that are swallowed, which
+   * dnd5e files as a potion. */
   bottled: boolean;
   /** How a poison gets into its victim: contact, ingested, inhaled, injury. */
   poisonTypes: string[];
@@ -472,6 +476,49 @@ const HOLDS_MANY = /\b(?:bag|deck|robe)\b/i;
 /** Jewelry and cords: what hangs from one is used up, not what is worn. */
 const JEWELRY =
   /\b(?:necklaces?|amulets?|pendants?|bracelets?|wristlets?|bracers?|rings?|crowns?|circlets?|brooch(?:es)?|belts?|girdles?|sash(?:es)?|cords?|strings?|chains?)\b/i;
+/** A weapon that makes its own ammunition, or needs none; not one that can
+ * do either ("If you load no ammunition, …"), or does at times. */
+const NO_AMMO =
+  /^(?<lead>.*?)\b(?:(?:requires?|needs?|uses?) no ammunition|(?:doesn['’]t|does not) (?:require|need|use) (?:physical |any )?ammunition|(?:creates?|produces?|generates?|makes?)(?: and loads?)? its own (?:\w+ )?ammunition)\b/i;
+const needsNoAmmunition = (rec: Entity): boolean =>
+  sentences(plainText(rec)).some((s) => {
+    const lead = NO_AMMO.exec(s)?.groups?.lead;
+    return (
+      lead != null &&
+      !/\b(?:if|while|when|whenever|which|once|as an?|can)\b/i.test(lead)
+    );
+  });
+/** The item itself is thrown ("throw the orb"), not one of what it holds. */
+const THROWS =
+  /\b(?:throw|toss|hurl|lob)\b (?:(?:the|this) (?<what>(?:[\w'-]+ ){0,4}?[\w'-]+)|it)(?= (?:up|at|to|on|onto|into|against|as|and|within|with|over|down)\b|[,.])|\b(?:the|this) (?<said>(?:[\w'-]+ ){0,4}?[\w'-]+) (?:can|may) be thrown\b/i;
+/** It doesn't come through that. */
+const GONE =
+  /\b(?:shatters?|shattering|explodes?|detonates?|bursts?|breaks?)\b(?=[^.]*\b(?:on|upon) impact\b)|\bcausing it to (?:explode|shatter|detonate|burst)\b|\b(?:is|are) (?:then )?(?:destroyed|consumed)\b|\bdestroying (?:it|the)\b|\bcrumbles? to dust\b|\bturns to dust\b/i;
+/** It may stay, or come back. */
+const MAY_STAY =
+  /\b(?:if|unless|on an? (?:\d|roll|failed|success\w*)|chance|roll a d\d+|each time|reappears?|re-?forms?|returns?|flies back|check|escapes?)\b/i;
+
+/** A wonder thrown once: "You can throw the orb up to 30 feet. It shatters on
+ * impact, …". Said within two sentences, with no condition on it. */
+const isThrownAway = (rec: Entity): boolean => {
+  const all = sentences(plainText(rec));
+  const at = all.findIndex((s) => THROWS.test(s));
+  if (at < 0 || rec.reqAttune) return false;
+  const { what, said } = THROWS.exec(all[at])!.groups!;
+  const noun = (what ?? said ?? '').split(' ').pop()!.toLowerCase();
+  // "throw the bag's contents", "throw a sundrop" of a bag of them.
+  if (noun.endsWith("'s") || HOLDS_MANY.test(String(rec.name))) return false;
+  const [end] = all.slice(at, at + 3).filter((s) => GONE.test(s));
+  return (
+    !!end &&
+    !MAY_STAY.test(end.slice(0, GONE.exec(end)!.index)) &&
+    // One with charges does more than break.
+    !/\b(?:reappears?|re-?forms?|returns? to|flies back|again until|charges?)\b/i.test(
+      plainText(rec),
+    )
+  );
+};
+
 /** "It weighs 12 pounds whether full or empty", "always weighs 5 pounds,
  * regardless of its contents". */
 const SAME_WEIGHT =
@@ -538,6 +585,7 @@ function readWeapon(rec: Entity, typeCode: string): WeaponReading {
     .split('/')
     .map((s) => num(s.trim()));
   const category = String(rec.weaponCategory ?? '').toLowerCase();
+  const ownAmmo = needsNoAmmunition(rec);
   return {
     category: category === 'simple' || category === 'martial' ? category : '',
     ranged:
@@ -548,14 +596,18 @@ function readWeapon(rec: Entity, typeCode: string): WeaponReading {
     damage: dice ? { ...dice, types } : null,
     versatile: parseDice(untag(String(rec.dmg2 ?? ''))),
     range: normal != null ? { normal, long: long ?? null } : null,
-    properties: props.filter(Boolean),
+    properties: props.filter(
+      (p) => p && !(ownAmmo && (p === 'A' || p === 'AF')),
+    ),
     mastery: (Array.isArray(rec.mastery) ? rec.mastery : [])
       .map((m) =>
         code(typeof m === 'object' && m ? (m as { uid?: unknown }).uid : m),
       )
       .filter(Boolean)
       .map((m) => m.toLowerCase()),
-    ammoType: code(untag(String(rec.ammoType ?? ''))).toLowerCase(),
+    ammoType: ownAmmo
+      ? ''
+      : code(untag(String(rec.ammoType ?? ''))).toLowerCase(),
     unmodified: false,
   };
 }
@@ -848,6 +900,12 @@ export function readItem(rec: Entity): ItemReading {
     );
   const consumable =
     emptied ||
+    (cat === 'wondrous' &&
+      charges == null &&
+      stated == null &&
+      !counted &&
+      !limit &&
+      isThrownAway(rec)) ||
     CONSUMED.has(cat) ||
     (tags.includes('CNS') &&
       !(cat === 'wondrous' && HOLDS_MANY.test(String(rec.name))));
@@ -910,6 +968,7 @@ export function readItem(rec: Entity): ItemReading {
             weightless: SAME_WEIGHT.test(plainText(rec)),
           }
         : null,
+    sameWeight: SAME_WEIGHT.test(plainText(rec)),
     focus: String(rec.scfType ?? ''),
     focusable:
       Boolean(rec.focus) ||
@@ -948,8 +1007,9 @@ export function readItem(rec: Entity): ItemReading {
     emptied,
     material: isMaterial(rec, typeCode),
     bottled:
-      cat === 'gear' &&
-      /\b(?:vial|flask)\b/i.test(`${String(rec.name)} ${plainText(rec)}`),
+      (cat === 'gear' &&
+        /\b(?:vial|flask)\b/i.test(`${String(rec.name)} ${plainText(rec)}`)) ||
+      (emptied && /\b(?:swallow|drink|imbibe)\b/i.test(plainText(rec))),
     poisonTypes: cat === 'poison' ? list(rec.poisonTypes).map(String) : [],
     scrollLevel: cat === 'scroll' ? num(rec.spellScrollLevel) : null,
     healing: consumable
@@ -1212,7 +1272,7 @@ export const ON_OUTCOME =
 /** The item, or what it does, can't be used again; not a creature that
  * can't be affected again. */
 const AGAIN =
-  /\b(?:can['’]t|cannot|may not) (?:be (?:used|activated|invoked)|use|do so|cast|activate|invoke|summon)\b(?![^.]*\b(?:on|against) (?:that|the same|the) (?:target|creature)\b)[^.]{0,60}? again (?:(?:in )?this way )?((?:until|for) [^.]+)/i;
+  /\b(?:can['’]t|cannot|may not) (?:be (?:used|activated|invoked|summoned|conjured)|use|do so|cast|activate|invoke|summon)\b(?![^.]*\b(?:on|against) (?:that|the same|the) (?:target|creature)\b)[^.]{0,60}? again (?:(?:in )?this way )?((?:until|for) [^.]+)/i;
 
 /** "You must finish a long rest before you can use it again". */
 function restBefore(s: string): Pick<StatedLimit, 'period'> | null {

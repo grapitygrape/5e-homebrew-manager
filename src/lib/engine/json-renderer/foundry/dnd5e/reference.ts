@@ -78,7 +78,7 @@ const ITEM_COMMON: FoundryField[] = [
     path: 'img',
     type: 'string',
     description:
-      "Art: the file's side data (`foundryImg`, a `foundry*` entry's `img`), else the export's when it has some, else dnd5e's default.",
+      "Art: the file's side data (`foundryImg`, a `foundry*` entry's `img`), else the export's when it has some, else the picture shown with the item, once it is copied into the Foundry data folder (`assets/item-imports`), else dnd5e's default.",
     from: 'foundryImg',
   },
   {

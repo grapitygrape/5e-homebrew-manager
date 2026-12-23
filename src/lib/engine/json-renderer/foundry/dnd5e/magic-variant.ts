@@ -80,6 +80,7 @@ import {
   type EffectData,
 } from './activities.ts';
 import { stableId } from './ids.ts';
+import { applyUseTimed } from './item-timed.ts';
 import {
   itemEffectChanges,
   itemEffects,
@@ -688,6 +689,24 @@ export function variantToFoundry(
       { ...pay, itself: false },
     );
     notes.push(...text.notes);
+    // What a button gives for a time; not what the enchanted item always has.
+    if (!ctx.sideDataAdds) {
+      const timed = applyUseTimed(
+        id,
+        name,
+        v,
+        Object.fromEntries(text.activities.map((a) => [a._id, a])),
+        { effects: riders, notes, uses: text.readings },
+      );
+      riders.splice(
+        0,
+        riders.length,
+        ...timed.effects.filter((e) => e.transfer),
+      );
+      text.effects.push(...timed.effects.filter((e) => !e.transfer));
+      text.readings.push(...timed.readings);
+      notes.splice(0, notes.length, ...timed.notes);
+    }
     if (pay.own) uses = null;
     if (powers.length)
       notes.push(

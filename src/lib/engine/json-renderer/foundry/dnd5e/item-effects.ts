@@ -244,8 +244,23 @@ export function itemEffectChanges(
     speed(m, m, String(v), 'upgrade');
   for (const [m, v] of Object.entries(b.speedEqual))
     speed(m, m, `@attributes.movement.${v}`, 'upgrade');
+  if (b.hover)
+    add(
+      'system.attributes.movement.hover',
+      'true',
+      'override',
+      b.grantLimits['speed:fly'],
+    );
+  // To every speed the bearer has: added to one they lack, it would give it.
   for (const [m, v] of Object.entries(b.speedAdd))
-    for (const s of m === '*' ? SPEEDS : [m]) speed(m, s, signed(v!), 'add');
+    if (m === '*')
+      add(
+        'system.attributes.movement.bonus',
+        signed(v!),
+        'add',
+        b.grantLimits['speed:*'],
+      );
+    else speed(m, m, signed(v!), 'add');
   for (const [m, v] of Object.entries(b.speedMultiply))
     for (const s of m === '*' ? SPEEDS : [m])
       speed(m, s, String(v), 'multiply');

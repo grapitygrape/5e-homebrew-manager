@@ -481,6 +481,28 @@ const LIMITED =
 const DURATION =
   /\bfor (?:1|one|\d+|ten) (?:round|minute|hour|day)s?\b|\buntil the (?:start|end) of (?:your|its|their|the \w+'s) next turn\b/i;
 
+/** A time, a rolled one too, or another end. */
+const STATES_END =
+  /\b(?:for|lasts?) (?:up to )?(?:the (?:next )?)?(?:\d*d?\d+(?: ?\+ ?\d+)?|an?|one|two|ten|duration)? ?(?:rounds?|minutes?|hours?|days?|weeks?)\b|\buntil\b/i;
+
+/** Whether an effect a button applies stays for good. */
+function neverEnds(e: Raw, acts: Raw[]): boolean {
+  const { value, expiry } = (e.duration ?? {}) as Raw;
+  const changes = ((e.system as Raw | undefined)?.changes ?? []) as unknown[];
+  if (e.transfer !== false || !changes.length || value || expiry) return false;
+  const by = acts.filter((a) =>
+    ((a.effects ?? []) as Raw[]).some((x) => x._id === e._id),
+  );
+  return (
+    by.length > 0 &&
+    by.every((a) =>
+      ['inst', '', undefined].includes(
+        (a.duration as { units?: string } | undefined)?.units,
+      ),
+    )
+  );
+}
+
 /** Seconds in a unit of time, for telling "6 hours" and 360 minutes alike. */
 const SECONDS: Record<string, number> = {
   round: 6,
@@ -1202,6 +1224,19 @@ function itemGaps(
       'activities and no effect, while its text says how long something lasts',
       undefined,
       quoteFor(lasting, DURATION),
+    );
+  // dnd5e never ends an effect that has no time of its own when the button
+  // that applies it is instant: a potion's resistance would be for good.
+  const endless =
+    type === 'consumable' &&
+    effects.find((e) => neverEnds(e, acts)) &&
+    quoteFor(text, STATES_END);
+  if (endless)
+    add(
+      'duration',
+      'what using it gives never ends: its effect and the button that applies it have no duration',
+      undefined,
+      endless,
     );
   // A creature's traits and actions take no advancement.
   if (type === 'feat' && !opts.prefix)

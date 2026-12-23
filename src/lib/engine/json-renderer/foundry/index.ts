@@ -24,7 +24,9 @@ export {
   exportForFoundry,
   FOUNDRY_TYPES,
   GAP_KINDS,
+  IMPORT_FOLDER,
   MODEL_GAP_KINDS,
+  usePictures,
   writeBatches,
 } from './dnd5e/index.ts';
 export { readClass, readSubclass } from './read/class.ts';

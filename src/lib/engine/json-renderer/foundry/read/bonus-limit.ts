@@ -220,6 +220,9 @@ export function bonusLimit(
 /** "If you already have a flying speed, …" gives none. */
 const HAD = /^\W*if you (?:already )?ha(?:ve|d) [^,]*$/i;
 
+/** "You lose the flying speed" when it ends: nor does that. */
+const LOST = /\blos(?:e|es|ing) (?:the|this|your|its|that)\s+$/i;
+
 /** One place the text states something, and what it ties it to. */
 export interface Statement {
   /** What `states` matched. */
@@ -238,7 +241,8 @@ export function statements(rec: Entity, states: RegExp): Statement[] {
   const deck = /\{@card /.test(JSON.stringify(rec.entries ?? ''));
   return [...said(rec.entries)].flatMap(({ text, intro, table }) => {
     const match = states.exec(text);
-    if (!match || HAD.test(text.slice(0, match.index))) return [];
+    const lead = match && text.slice(0, match.index);
+    if (!match || HAD.test(lead!) || LOST.test(lead!)) return [];
     const limit = deck
       ? { other: 'by a card drawn from it' }
       : limitIn(

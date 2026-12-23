@@ -80,7 +80,8 @@
  *     written as a consumable or equipment (`retypeLoot`, decision 53).
  *     Where an item's activities spend its uses and neither the side data
  *     nor the record says how many it holds, the number they give back is
- *     it (`usesHeld`, ours); otherwise the document gets a `uses` gap.
+ *     it (`usesHeld`, ours), or else what its text says it can store
+ *     (`read/item-held.ts`); otherwise the document gets a `uses` gap.
  *   - `effects`: in Foundry 14's shape (decision 42): `changes` with a
  *     `mode` become `system.changes` with a `type` (0 custom, 1 multiply,
  *     2 add, 3 downgrade, 4 upgrade, 5 override; a name in any case) and
@@ -167,6 +168,7 @@ import { itemToFoundry, retypeLoot } from './item.ts';
 import { limitedNoteGone } from './item-effects.ts';
 import { lightButton } from './item-light.ts';
 import { castNoteGone, sideDataCastCosts } from './item-spells.ts';
+import { heldByText } from '../read/item-held.ts';
 import { count, ITEM_WAITS, readItem } from '../read/item.ts';
 import { recordContext } from './rules.ts';
 import { isSiteSource } from '../../core/sources.ts';
@@ -1863,6 +1865,12 @@ function notAlwaysOn(d: Raw): string[] {
     });
 }
 
+/** Whether an activity spends the item's own uses, or gives some back. */
+const spendsOrGives = (a: Raw): boolean =>
+  (
+    ((a.consumption as Raw | undefined)?.targets as Raw[] | undefined) ?? []
+  ).some((t) => t.type === 'itemUses' && !t.target);
+
 /**
  * How many uses an item holds, as far as the activities that spend them say:
  * the most one gives back at once ("Reset Progress", -48), or the limit
@@ -2303,9 +2311,23 @@ export function applySideData(
     ITEM_PROPS.has(opts.prop) &&
     !(system.uses as Raw | undefined)?.max
   ) {
-    const held = usesHeld(
-      Object.values(system.activities as Record<string, Raw>),
-    );
+    const theirs = Object.values(system.activities as Record<string, Raw>);
+    const held = usesHeld(theirs);
+    const told =
+      !held && opts.record && theirs.some(spendsOrGives)
+        ? heldByText(opts.record as Entity)
+        : undefined;
+    if (told) {
+      system.uses = {
+        spent: 0,
+        recovery: [],
+        ...(isObject(system.uses) ? system.uses : {}),
+        max: String(told.max),
+      };
+      notes.push(
+        `side data: its activities spend uses the item isn't given; it holds ${told.max}, as its text says: "${told.quote}"`,
+      );
+    }
     if (held) {
       system.uses = {
         spent: 0,

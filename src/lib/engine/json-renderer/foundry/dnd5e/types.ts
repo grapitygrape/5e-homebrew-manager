@@ -228,6 +228,13 @@ export interface ExportedDocument {
    * effect the file's side data replaced is dropped. */
   fromText?: TextReading[];
   /**
+   * The picture its file shows with it, to be its icon (items): the web
+   * address to copy, and where the copy goes in Foundry's data folder
+   * (`pictures.ts`). `data.img` isn't set until the host has copied it and
+   * calls `usePictures`.
+   */
+  picture?: { url: string; path: string };
+  /**
    * Its folder inside the compendium, outermost first ("Wizard", "Class
    * Features"). A writer may set it (a book when the file has several);
    * otherwise `folders.ts` sets it from the compendium's layout, and

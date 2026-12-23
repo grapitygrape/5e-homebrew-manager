@@ -37,7 +37,7 @@ import {
   type GrantKind,
 } from './bonus-limit.ts';
 import { readStanding, type Standing } from './item-standing.ts';
-import { strings, untag } from './text.ts';
+import { sentences, strings, untag } from './text.ts';
 
 export type Ability = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
 export type SpeedMode = 'walk' | 'burrow' | 'climb' | 'fly' | 'swim';
@@ -79,6 +79,8 @@ export interface ItemBonuses {
   /** Speeds it grants: a number of feet, or the same as another speed. */
   speedSet: Partial<Record<SpeedMode, number>>;
   speedEqual: Partial<Record<SpeedMode, SpeedMode>>;
+  /** It can hover while it flies: only its text says so. */
+  hover?: true;
   /** Added to each speed named ('*' for every speed). */
   speedAdd: Partial<Record<SpeedMode | '*', number>>;
   speedMultiply: Partial<Record<SpeedMode | '*', number>>;
@@ -108,6 +110,10 @@ function names(v: unknown, what: string, notes: string[]): string[] {
 }
 
 const ARMOR = /^(LA|MA|HA|S)(\||$)/;
+
+/** "you gain a flying speed … and can hover", "a Fly Speed of 60 feet (hover)". */
+const HOVERS =
+  /\bfly(?:ing)? speed\b.*(?:\bcan (?:also )?hover\b|\bability to hover\b|\(hover\))/i;
 
 /** The fields that state what an item protects against. */
 const DEFENSES = ['resist', 'immune', 'vulnerable', 'conditionImmune'];
@@ -215,6 +221,10 @@ export function readItemBonuses(rec: Entity): ItemBonuses {
       if (typeof v === 'number') out.speedAdd[mode as SpeedMode] = v;
     for (const [mode, v] of Object.entries(sp.multiply ?? {}))
       if (typeof v === 'number') out.speedMultiply[mode as SpeedMode] = v;
+  }
+  if (out.speedSet.fly || out.speedEqual.fly) {
+    const text = strings(rec.entries ?? []).flatMap((s) => sentences(untag(s)));
+    if (text.some((s) => HOVERS.test(s))) out.hover = true;
   }
   const speeds = [
     out.speedSet,

@@ -55,6 +55,7 @@ import {
   sideDataGives,
 } from './side-data.ts';
 import { applyFolders } from './folders.ts';
+import { addPictures } from './pictures.ts';
 import { recordContext, recordRules } from './rules.ts';
 import { addRecordsAndGaps } from './gaps.ts';
 import type {
@@ -77,6 +78,7 @@ export type {
   TextReading,
 } from './types.ts';
 export { GAP_KINDS, MODEL_GAP_KINDS } from './gaps.ts';
+export { IMPORT_FOLDER, usePictures } from './pictures.ts';
 
 export interface FoundryTypeWriter {
   /** The brew array key. */
@@ -538,6 +540,8 @@ export function exportForFoundry(
       keepRolled(doc);
       keepReadings(doc);
     }
+  // The picture to copy for each item's icon, where side data gave no art.
+  addPictures(packs, ITEM_WRITER_PROPS, brew, opts.dependencies ?? [], ctx);
   // Folders inside each compendium, from the records the documents came
   // from (their origins).
   if (opts.folders !== false)

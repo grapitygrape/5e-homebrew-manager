@@ -74,7 +74,7 @@ import {
   rollChanges,
 } from './item-effects.ts';
 import { lightButton, LIT } from './item-light.ts';
-import { applyTimed, limitEffect } from './item-timed.ts';
+import { applyTimed, applyUseTimed, limitEffect } from './item-timed.ts';
 import { itemSpellActivities, settleCasts } from './item-spells.ts';
 import {
   extraDamageAttacks,
@@ -95,6 +95,7 @@ import {
   type TextActivities,
   type Uses,
 } from './item-text.ts';
+import { timePool } from '../read/item-held.ts';
 import { isGenericVariant, variantToFoundry } from './magic-variant.ts';
 import { stableId } from './ids.ts';
 import { FLAG_SCOPE } from './spell.ts';
@@ -138,7 +139,7 @@ function docType(r: ItemReading): [DocType, string] {
     // would delete a consumable. A jar goes with its last dose.
     wondrous:
       r.emptied || (r.consumable && r.charges == null && r.uses == null)
-        ? ['consumable', 'trinket']
+        ? ['consumable', r.bottled ? 'potion' : 'trinket']
         : ['equipment', 'wondrous'],
     // Gear with uses that run out (a kit's ten) is used up too.
     gear:
@@ -979,6 +980,10 @@ export function itemToFoundry(
     (other && lookType(other, ctx)) ??
     (keepsThings(r, item, ctx) ? ['container', ''] : docType(r));
   const equippable = type !== 'loot';
+  const tags = properties(r, ctx, notes);
+  // A wonder that turned out to be a container.
+  if (type === 'container' && r.sameWeight && !r.capacity)
+    tags.push('weightlessContents');
   const system: Record<string, unknown> = {
     description: {
       value: renderEntry(r.entries as never, 'foundry'),
@@ -997,7 +1002,7 @@ export function itemToFoundry(
     weight: { value: r.weight ?? 0, units: 'lb' },
     price: price(r.priceCp),
     rarity: r.rarity,
-    properties: properties(r, ctx, notes),
+    properties: tags,
   };
   if (type !== 'container')
     system.type =
@@ -1068,7 +1073,7 @@ export function itemToFoundry(
           weight: null,
           volume: heldVolume(item),
           count: null,
-          weightless: false,
+          weightless: r.sameWeight,
         }) ??
         null,
     );
@@ -1160,6 +1165,19 @@ export function itemToFoundry(
     effects.push(...text.effects);
     notes.push(...text.notes);
   }
+  // What a button gives for a time. Something used up has one use, below.
+  if (text && type !== 'consumable' && !ctx.sideDataAdds) {
+    const timed = applyUseTimed(
+      id,
+      r.name,
+      item,
+      system.activities as Record<string, ActivityData>,
+      { effects, notes, uses: text.readings },
+    );
+    effects.splice(0, effects.length, ...timed.effects);
+    notes.splice(0, notes.length, ...timed.notes);
+    readings.push(...timed.readings);
+  }
   // The spells nothing pays for yet.
   if (usable && spells.of.size) {
     const settled = settleCasts(item, spells.of, {
@@ -1206,6 +1224,23 @@ export function itemToFoundry(
   const gone = notes.findIndex((n) => n.endsWith(ITEM_WAITS));
   if (gone >= 0 && !(system.uses as { max?: string } | undefined)?.max)
     notes.splice(gone, 1);
+  // The minutes a property works before it needs a rest, for the player to
+  // count down: no button of ours spends time.
+  const pool =
+    usable && ['equipment', 'weapon', 'tool'].includes(type)
+      ? timePool(item)
+      : undefined;
+  if (pool && !(system.uses as { max?: string } | undefined)?.max) {
+    system.uses = {
+      max: String(pool.max),
+      spent: 0,
+      recovery: [{ period: pool.period, type: 'recoverAll' }],
+    };
+    notes.push(
+      `its uses are the ${pool.words} it works in all, counted in seconds as dnd5e's own compendium does (a round is 6)`,
+    );
+    readings.push({ what: 'uses', field: 'system.uses', quote: pool.quote });
+  }
   let light = lightEffect(id, r.name, r.light);
   // A potion, trinket or food with nothing else to do is used up by a plain
   // "Use", as dnd5e's own are, and so is one whose text only says what comes
@@ -1255,20 +1290,15 @@ export function itemToFoundry(
   }
   // What using it up gives for a time, or how long what its record gives
   // lasts, when only the text says so.
-  if (
-    type === 'consumable' &&
-    USED.includes(value) &&
-    !ctx.sideDataActivities &&
-    !ctx.sideDataAdds &&
-    !r.burns
-  ) {
+  if (!ctx.sideDataActivities && !ctx.sideDataAdds && !r.burns) {
     const acts = (system.activities ?? {}) as Record<string, ActivityData>;
-    const timed = effects.length
-      ? undefined
-      : applyTimed(id, r.name, item, acts);
     const lasts =
       effects.length === 1 ? limitEffect(item, effects[0], acts) : undefined;
     if (lasts) readings.push(lasts);
+    const timed =
+      type === 'consumable' && USED.includes(value) && !effects.length
+        ? applyTimed(id, r.name, item, acts)
+        : undefined;
     if (timed) {
       effects.push(timed.effect);
       readings.push(...timed.readings);
