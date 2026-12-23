@@ -41,38 +41,21 @@
 import type { Entity } from '../entity.ts';
 import type { Ability, ItemBonuses, SpeedMode } from './item-bonuses.ts';
 import {
+  emptyBonuses,
   emptyStanding,
   takeBenefits,
+  takeBonuses,
+  type GivenBonuses,
   type Span,
   type Standing,
 } from './item-standing.ts';
 import { sentences, strings, untag } from './text.ts';
 
-/** Speeds, scores and saves it gives, as the record's fields would. */
-type TimedBonuses = Pick<
-  ItemBonuses,
-  | 'speedSet'
-  | 'speedEqual'
-  | 'speedAdd'
-  | 'abilitySet'
-  | 'save'
-  | 'limits'
-  | 'hover'
->;
-
 export interface Timed {
   lasts: { value: number; unit: 'round' | 'minute' | 'hour' | 'day' };
   gives: Standing;
-  bonuses: TimedBonuses;
+  bonuses: GivenBonuses;
 }
-
-const emptyBonuses = (): TimedBonuses => ({
-  speedSet: {},
-  speedEqual: {},
-  speedAdd: {},
-  abilitySet: {},
-  limits: {},
-});
 
 const NUMBERS = [
   'one',
@@ -143,60 +126,13 @@ const WHOSE =
 const HARMS =
   /\bsav(?:e|ing throws?)\b.*\bor\b|\b(?:is|are|be|become|becomes) (?:poisoned|stunned|paralyzed|blinded|incapacitated|unconscious)\b/i;
 
-const OWN = String.raw`your (?:(?:walking|normal|movement|current) )*speed`;
-const SCORES = 'Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma';
-/** It ends there, or goes on to something else it gives; not to a limit on
- * it ("against …", "while …"). */
-const ENDS = String.raw`(?=\s*(?:$|[.,;]|and\b))`;
-const SPEED_IN = new RegExp(
-  String.raw`\b(?:an? +)?(?<mode>fly|swim|climb|burrow)(?:m?ing)? speed (?:of (?<feet>\d+) (?:feet|ft\.?)|equal to ${OWN})(?<hover>,? and (?:you )?can hover|,? and the ability to hover| \(hover\))?${ENDS}`,
-  'gi',
-);
-const FASTER_IN = new RegExp(
-  String.raw`\byour (?<a>walking |walk |movement )?speed (?:increases |is increased )?by (?<feet>\d+) feet${ENDS}|\ban? \+?(?<more>\d+)[ -]?(?:foot|feet|ft\.?) bonus to your (?<b>walking |movement |maximum )?speed${ENDS}`,
-  'gi',
-);
-const SCORE_IN = new RegExp(
-  String.raw`\byour (?<name>${SCORES})(?: score)? (?:becomes |changes to |increases to |is |to )(?<n>\d+)${ENDS}`,
-  'gi',
-);
-const SAVES_IN = new RegExp(
-  String.raw`\ba \+(?<n>\d+) bonus to (?:all |your )?(?:(?<name>${SCORES}) )?saving throws${ENDS}`,
-  'gi',
-);
-const abilityOf = (name: string) => name.slice(0, 3).toLowerCase() as Ability;
-
 /** Adds everything `has` gives for a time, and says where each was read. */
 function takeForATime(
   has: string,
   gives: Standing,
-  bonuses: TimedBonuses,
+  bonuses: GivenBonuses,
 ): Span[] {
-  const spans = takeBenefits(has, gives);
-  const each = (rx: RegExp, take: (g: Record<string, string>) => void) => {
-    for (const m of has.matchAll(rx)) {
-      take(m.groups!);
-      spans.push([m.index, m.index + m[0].length]);
-    }
-  };
-  each(SPEED_IN, ({ mode, feet, hover }) => {
-    const m = mode.toLowerCase() as SpeedMode;
-    if (feet) bonuses.speedSet[m] = Number(feet);
-    else bonuses.speedEqual[m] = 'walk';
-    if (hover && m === 'fly') bonuses.hover = true;
-  });
-  each(FASTER_IN, ({ a, b, feet, more }) => {
-    const mode = /^walk/i.test(a ?? b ?? '') ? 'walk' : '*';
-    bonuses.speedAdd[mode] = Number(feet ?? more);
-  });
-  each(SCORE_IN, ({ name, n }) => {
-    bonuses.abilitySet[abilityOf(name)] = Number(n);
-  });
-  each(SAVES_IN, ({ name, n }) => {
-    bonuses.save = Number(n);
-    if (name) bonuses.limits.save = { saves: [abilityOf(name)] };
-  });
-  return spans;
+  return [...takeBenefits(has, gives), ...takeBonuses(has, bonuses)];
 }
 
 /** What `has` gives, when every word of it is a benefit or joins two;
@@ -262,13 +198,15 @@ function timedIn(s: string): Timed | undefined {
   return { lasts: lastsOf(n, unit), gives, bonuses };
 }
 
-function addBonuses(to: TimedBonuses, from: TimedBonuses): void {
+function addBonuses(to: GivenBonuses, from: GivenBonuses): void {
   for (const k of ['speedSet', 'speedEqual', 'speedAdd', 'abilitySet'] as const)
     Object.assign(to[k], from[k]);
   if (from.save != null) {
     to.save = from.save;
     to.limits = from.limits;
   }
+  to.ac = from.ac ?? to.ac;
+  to.hitPoints = from.hitPoints ?? to.hitPoints;
   if (from.hover) to.hover = true;
 }
 

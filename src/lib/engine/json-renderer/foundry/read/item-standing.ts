@@ -26,6 +26,7 @@
  *     for those that last a while ("For 1 hour, you have …").
  */
 import type { Entity } from '../entity.ts';
+import type { ItemBonuses, SpeedMode } from './item-bonuses.ts';
 import { DAMAGE_TYPES } from './dice.ts';
 import { isOtherForm } from './item-text.ts';
 import { sentences, untag } from './text.ts';
@@ -114,23 +115,33 @@ const ITEM =
  * armor": what comes after "you". */
 const STANDING = [
   new RegExp(
-    `^while\\s+${HAS_IT}\\s+${ITEM},?\\s+you(\\s+(?:also\\s+)?(?:have|gain|are|can)|'re)(\\s+.+)$`,
+    `^while\\s+${HAS_IT}\\s+${ITEM},?\\s+you(\\s+(?:also\\s+)?(?:have|gain|are|can(?:'t|not)?)|'re)(\\s+.+)$`,
     'i',
   ),
   new RegExp(
-    `^you(\\s+(?:also\\s+)?(?:have|gain|are|can)|'re)(\\s+.+?)\\s+while\\s+${HAS_IT}\\s+${ITEM}\\.?$`,
+    `^you(\\s+(?:also\\s+)?(?:have|gain|are|can(?:'t|not)?)|'re)(\\s+.+?)\\s+while\\s+${HAS_IT}\\s+${ITEM}\\.?$`,
     'i',
   ),
 ];
+/** "While wearing these boots, your Speed increases by 10 feet", and the
+ * same the other way round. */
+const YOURS = [
+  new RegExp(`^while\\s+${HAS_IT}\\s+${ITEM},?(\\s+your\\s+.+)$`, 'i'),
+  new RegExp(`^(your\\s+.+?)\\s+while\\s+${HAS_IT}\\s+${ITEM}\\.?$`, 'i'),
+];
+/** "In addition, you have …", said right after one of those. */
+const MORE =
+  /^(?:in addition|additionally|also),?\s+(?:you(\s+(?:also\s+)?(?:have|gain|are)\s+.+)|(your\s+.+))$/i;
 /** "While you wear the cloak, you gain the following benefits:". */
 const LISTED = new RegExp(
-  `^while\\s+${HAS_IT}\\s+${ITEM},?\\s+you\\s+(?:also\\s+)?(?:have|gain)\\s+the\\s+following\\s+(?:benefits|properties)\\s*[:.]?$`,
+  `^(?:while\\s+${HAS_IT}\\s+${ITEM},?\\s+you\\s+(?:also\\s+)?(?:have|gain)\\s+the\\s+following\\s+(?:benefits|properties)|you\\s+(?:have|gain)\\s+the\\s+following\\s+(?:benefits|properties)\\s+while\\s+${HAS_IT}\\s+${ITEM})\\s*[:.]?$`,
   'i',
 );
 /** What may follow a benefit: the end, or the next one; not a limit on it
  * ("from nonmagical attacks", "while underwater", "for 1 hour"). */
 const ENDS =
   '(?=[.;]?$|,?\\s+(?:and|as(?!\\s+long)|or\\s+if\\s+you\\s+already)\\b|,\\s+(?!(?:while|if|when|unless|until|except|provided|as\\s+long\\s+as|for|but|during|within|made|that)\\b))';
+const ENDS_HERE = new RegExp(`^${ENDS}`, 'i');
 const SENSE_IN = new RegExp(
   `\\b(blindsight|darkvision|tremorsense|truesight)\\s+(?:(?:out\\s+to|with|within|to)\\s+)?(?:an?\\s+(?:range|radius)\\s+of\\s+)?(\\d+)\\s+feet\\b${ENDS}`,
   'gi',
@@ -146,7 +157,7 @@ const DAMAGE_IN = new RegExp(
   'gi',
 );
 const CONDITION_IN = new RegExp(
-  `\\b(?:immunity|immune)\\s+to\\s+(?:the\\s+(${CONDITION_LIST})\\s+conditions?|being\\s+(${CONDITION_LIST}))${ENDS}`,
+  `\\b(?:immunity|immune)\\s+to\\s+(?:the\\s+(${CONDITION_LIST})\\s+conditions?|being\\s+(${CONDITION_LIST}))${ENDS}|\\bcan(?:'t|not)\\s+be\\s+(${CONDITION_LIST})${ENDS}`,
   'gi',
 );
 const NAMED_CHECK = `(?:${ABILITIES.join('|')})\\s+\\([A-Z][\\w ]+\\)`;
@@ -169,6 +180,16 @@ const LANGUAGES_IN = new RegExp(
  * something else ("and your equipment is immune to acid damage"). */
 const EARNED =
   /\b(?:when|whenever|if|unless|until|once|after|while|is|are(?!\s*$)|dis(?=advantage))\b/i;
+
+/** Whether the words before a benefit leave it one the bearer simply has. */
+const unearned = (words: string): boolean => {
+  // Something they can do comes first, unless it is to speak a language.
+  const before = words
+    .replace(LANGUAGES_IN, '')
+    // "you are immune to … and have resistance to …".
+    .replace(/^\s+(?:also\s+)?are\b/, '');
+  return !EARNED.test(before) && !/\bcan\b/i.test(before);
+};
 
 const words = (s: string) =>
   s
@@ -193,10 +214,16 @@ function* said(rec: Entity): Generator<{ quote: string; has: string }> {
   for (const e of Array.isArray(rec.entries) ? rec.entries : []) {
     if (typeof e === 'string') {
       const all = sentences(untag(e));
+      let more = false;
       for (const quote of all) {
         const m = STANDING.map((rx) => rx.exec(quote)).find(Boolean);
-        if (m && !inOtherForm(quote, rec))
-          yield { quote, has: `${m[1]}${m[2]}` };
+        const yours = YOURS.map((rx) => rx.exec(quote)?.[1]).find(Boolean);
+        const also: RegExpExecArray | null = more ? MORE.exec(quote) : null;
+        const has: string | undefined = m
+          ? `${m[1]}${m[2]}`
+          : (yours ?? also?.[1] ?? also?.[2]);
+        more = !!has && !inOtherForm(quote, rec);
+        if (more) yield { quote, has: has! };
       }
       listed = LISTED.test(all.at(-1) ?? '') && !inOtherForm(all.at(-1)!, rec);
       continue;
@@ -204,11 +231,19 @@ function* said(rec: Entity): Generator<{ quote: string; has: string }> {
     const items = (e as { items?: unknown[] } | null)?.items;
     if (listed && Array.isArray(items))
       for (const i of items) {
-        if (typeof i !== 'string') continue;
-        const all = sentences(untag(i));
+        // Named or not: "Flight. You have a Fly Speed of 30 feet."
+        const own = (i as { entries?: unknown[] } | null)?.entries;
+        const text =
+          Array.isArray(own) && own.length === 1 ? own[0] : (i as unknown);
+        if (typeof text !== 'string') continue;
+        const all = sentences(untag(text));
         // More than the benefit: a use, or a limit on it.
-        const m = /^you(\s+(?:have|gain|are|can)|'re)(\s+.+)$/i.exec(all[0]);
-        if (m && all.length === 1) yield { quote: all[0], has: m[1] + m[2] };
+        if (all.length !== 1) continue;
+        const m = /^you(\s+(?:have|gain|are|can(?:'t|not)?)|'re)(\s+.+)$/i.exec(
+          all[0],
+        );
+        const has = m ? m[1] + m[2] : /^your\s+.+$/i.exec(all[0])?.[0];
+        if (has) yield { quote: all[0], has };
       }
     listed = false;
   }
@@ -235,15 +270,7 @@ export function takeBenefits(
   defenses = true,
 ): Span[] {
   const given = (rx: RegExp) =>
-    [...has.matchAll(rx)].filter((m) => {
-      // Something they can do comes first, unless it is to speak a language.
-      const before = has
-        .slice(0, m.index)
-        .replace(LANGUAGES_IN, '')
-        // "you are immune to … and have resistance to …".
-        .replace(/^\s+(?:also\s+)?are\b/, '');
-      return !EARNED.test(before) && !/\bcan\b/i.test(before);
-    });
+    [...has.matchAll(rx)].filter((m) => unearned(has.slice(0, m.index)));
   const spans: Span[] = [];
   const each = (rx: RegExp, take: (m: RegExpExecArray) => void) => {
     for (const m of given(rx)) {
@@ -263,7 +290,9 @@ export function takeBenefits(
       out[resists ? 'resist' : 'immune'].push(...words(m[2]));
       if (m[3] && !resists) out.conditionImmune.push(...words(m[3]));
     });
-    each(CONDITION_IN, (m) => out.conditionImmune.push(...words(m[1] ?? m[2])));
+    each(CONDITION_IN, (m) =>
+      out.conditionImmune.push(...words(m[1] ?? m[2] ?? m[3])),
+    );
   }
   each(ADVANTAGE_IN, ([, rolls]) => {
     for (const m of rolls.matchAll(new RegExp(CHECKS, 'gi')))
@@ -284,15 +313,143 @@ export function takeBenefits(
   return spans;
 }
 
+/** Speeds, scores and bonuses it gives, as the record's fields would. */
+export type GivenBonuses = Pick<
+  ItemBonuses,
+  | 'speedSet'
+  | 'speedEqual'
+  | 'speedAdd'
+  | 'abilitySet'
+  | 'save'
+  | 'ac'
+  | 'hitPoints'
+  | 'limits'
+  | 'hover'
+>;
+
+export const emptyBonuses = (): GivenBonuses => ({
+  speedSet: {},
+  speedEqual: {},
+  speedAdd: {},
+  abilitySet: {},
+  limits: {},
+});
+
+const OWN = String.raw`your (?:(?:walking|normal|movement|current) )*speed`;
+const SCORES = 'Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma';
+/** It ends there, or goes on to something else it gives; not to a limit on
+ * it ("against …", "while …"). */
+const STOPS = String.raw`(?=\s*(?:$|[.,;]|and\b))`;
+const SPEED_IN = new RegExp(
+  String.raw`\b(?:an? +)?(?<mode>fly|swim|climb|burrow)(?:m?ing)?(?:(?: speed)? and (?:an? )?(?<and>swim|climb|fly|burrow)(?:m?ing)?)? speeds? (?:of (?<feet>\d+) (?:feet|ft\.?)|equal to ${OWN})(?<hover>,? and (?:you )?can hover|,? and the ability to hover| \(hover\))?${STOPS}`,
+  'gi',
+);
+const FASTER_IN = new RegExp(
+  String.raw`\byour (?<a>walking |walk |movement )?speed (?:increases |is increased )?by (?<feet>\d+) feet${STOPS}|\ban? \+?(?<more>\d+)[ -]?(?:foot|feet|ft\.?) bonus to your (?<b>walking |movement |maximum )?speed${STOPS}`,
+  'gi',
+);
+const SCORE_IN = new RegExp(
+  String.raw`\byour (?<name>${SCORES})(?: score)? (?:becomes |changes to |increases to |is |to )(?<n>\d+)${STOPS}`,
+  'gi',
+);
+const SAVES_IN = new RegExp(
+  String.raw`\ba \+(?<n>\d+) bonus to (?:all |your )?(?:(?<name>${SCORES}) )?saving throws${STOPS}`,
+  'gi',
+);
+
+const ARMOR_IN = new RegExp(
+  String.raw`\ba \+(?<n>\d+) bonus to (?:your )?(?:AC|Armor Class)(?<saves> and (?:to )?(?:all |your )?saving throws)?${STOPS}`,
+  'gi',
+);
+const HIT_POINTS_IN = new RegExp(
+  String.raw`\byour hit point maximum (?:increases|is increased) by (?:(?<n>\d+)|(?:an amount equal to )?your (?:character )?(?<level>level))${STOPS}`,
+  'gi',
+);
+
+/** The record's fields for each: the text is read only without its field. */
+export type GivenField =
+  'modifySpeed' | 'ability' | 'bonusSavingThrow' | 'bonusAc' | 'hitPoints';
+
+/** Adds every speed, score and bonus to saves in `has`, and says where each
+ * was read. `counts`: which of them do. */
+export function takeBonuses(
+  has: string,
+  bonuses: GivenBonuses,
+  counts: (m: RegExpExecArray, field: GivenField) => boolean = () => true,
+): Span[] {
+  const spans: Span[] = [];
+  const each = (
+    field: GivenField,
+    rx: RegExp,
+    take: (g: Record<string, string>) => void,
+  ) => {
+    for (const m of has.matchAll(rx)) {
+      if (!counts(m, field)) continue;
+      take(m.groups!);
+      spans.push([m.index, m.index + m[0].length]);
+    }
+  };
+  each('modifySpeed', SPEED_IN, ({ mode, and, feet, hover }) => {
+    for (const name of [mode, and]) {
+      if (!name) continue;
+      const m = name.toLowerCase() as SpeedMode;
+      if (feet) bonuses.speedSet[m] = Number(feet);
+      else bonuses.speedEqual[m] = 'walk';
+      if (hover && m === 'fly') bonuses.hover = true;
+    }
+  });
+  each('modifySpeed', FASTER_IN, ({ a, b, feet, more }) => {
+    const mode = /^walk/i.test(a ?? b ?? '') ? 'walk' : '*';
+    bonuses.speedAdd[mode] = Number(feet ?? more);
+  });
+  each('ability', SCORE_IN, ({ name, n }) => {
+    bonuses.abilitySet[abilityKey(name)] = Number(n);
+  });
+  each('bonusSavingThrow', SAVES_IN, ({ name, n }) => {
+    bonuses.save = Number(n);
+    if (name) bonuses.limits.save = { saves: [abilityKey(name)] };
+  });
+  each('bonusAc', ARMOR_IN, ({ n, saves }) => {
+    bonuses.ac = Number(n);
+    if (saves) bonuses.save = Number(n);
+  });
+  each('hitPoints', HIT_POINTS_IN, ({ n, level }) => {
+    bonuses.hitPoints = { ...(level ? { perLevel: 1 } : { more: Number(n) }) };
+  });
+  return spans;
+}
+
 /** What the text says the bearer has for as long as they have the item.
  * `defenses`: whether resistances and immunities are wanted (the record has
- * no field for them). */
+ * no field for them). `given`: takes the speeds, scores and bonuses,
+ * those of them it `wants`. */
 export function readStanding(
   rec: Entity,
-  { defenses = true }: { defenses?: boolean } = {},
+  {
+    defenses = true,
+    given,
+    wants = () => true,
+  }: {
+    defenses?: boolean;
+    given?: GivenBonuses;
+    wants?: (field: GivenField) => boolean;
+  } = {},
 ): Standing {
   const out = emptyStanding();
-  for (const { quote, has } of said(rec))
-    if (takeBenefits(has, out, defenses).length) out.quotes.push(quote);
+  for (const { quote, has } of said(rec)) {
+    const spans = takeBenefits(has, out, defenses);
+    if (given)
+      spans.push(
+        ...takeBonuses(
+          has,
+          given,
+          (m, field) =>
+            wants(field) &&
+            unearned(has.slice(0, m.index)) &&
+            ENDS_HERE.test(has.slice(m.index + m[0].length)),
+        ),
+      );
+    if (spans.length) out.quotes.push(quote);
+  }
   return out;
 }

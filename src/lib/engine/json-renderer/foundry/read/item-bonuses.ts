@@ -36,7 +36,7 @@ import {
   type BonusLimit,
   type GrantKind,
 } from './bonus-limit.ts';
-import { readStanding, type Standing } from './item-standing.ts';
+import { emptyBonuses, readStanding, type Standing } from './item-standing.ts';
 import { sentences, strings, untag } from './text.ts';
 
 export type Ability = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
@@ -51,6 +51,8 @@ export interface ItemBonuses {
   /** Added to Armor Class (not armor's or a shield's own bonus). */
   ac?: number;
   save?: number;
+  /** Added to the hit point maximum: so many, or so many for each level. */
+  hitPoints?: { more?: number; perLevel?: number };
   check?: number;
   /** Added to the saves that keep concentration. */
   concentration?: number;
@@ -178,10 +180,27 @@ export function readItemBonuses(rec: Entity): ItemBonuses {
   if (!out.used) {
     // The fields know better than the text; without any, the text is all.
     const defenses = DEFENSES.every((k) => rec[k] == null);
-    const said = readStanding(rec, { defenses });
+    const given = emptyBonuses();
+    const variant = (rec.inherits ?? {}) as Record<string, unknown>;
+    const said = readStanding(rec, {
+      defenses,
+      given,
+      // Armor's own bonus is its magic bonus, a variant of armor's too.
+      wants: (field) =>
+        rec[field] == null &&
+        variant[field] == null &&
+        !(field === 'bonusAc' && (armor || rec.inherits)),
+    });
     if (defenses)
       for (const k of ['resist', 'immune', 'conditionImmune'] as const)
         out[k] = [...new Set(said[k])];
+    for (const k of ['speedSet', 'speedEqual', 'speedAdd'] as const)
+      Object.assign(out[k], given[k]);
+    Object.assign(out.abilitySet, given.abilitySet);
+    Object.assign(out.limits, given.limits);
+    out.ac ??= given.ac;
+    out.save ??= given.save;
+    if (given.hitPoints) out.hitPoints = given.hitPoints;
     if (said.quotes.length) out.standing = said;
   }
   if (rec.bonusSpellDamage != null)

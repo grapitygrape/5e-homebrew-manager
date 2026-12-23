@@ -174,6 +174,18 @@ export function itemEffectChanges(
     );
   if (b.proficiency)
     add('system.attributes.prof', signed(b.proficiency), 'add');
+  if (b.hitPoints?.more)
+    add(
+      'system.attributes.hp.bonuses.overall',
+      signed(b.hitPoints.more),
+      'add',
+    );
+  if (b.hitPoints?.perLevel)
+    add(
+      'system.attributes.hp.bonuses.level',
+      signed(b.hitPoints.perLevel),
+      'add',
+    );
   bonus('check', 'system.rolls.ability.check.bonus');
   bonus(
     'spellAttack',

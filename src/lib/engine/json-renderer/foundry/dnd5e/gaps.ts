@@ -304,7 +304,7 @@ const ABILITY = 'Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma';
 const OWN_ROLL = `(?:(?:all\\s+|any\\s+)?(?:(?:spell\\s+)?attack rolls|ability checks|saving throws)|(?:${ABILITY})(?:\\s+checks)?)`;
 const OWN_SAVES = new RegExp(
   `\\b(?:(?:on|to|in)\\s+(?:all\\s+|your\\s+|its\\s+|their\\s+|any\\s+)?|makes?\\s+(?=[^.]*\\bwith\\s+(?:dis)?advantage\\b))` +
-    `(?:${OWN_ROLL}(?:,\\s*(?:and\\s+|or\\s+)?|\\s+(?:and|or)\\s+)){0,4}(?:any\\s+)?` +
+    `(?:${OWN_ROLL}(?:,\\s*(?:and\\s+|or\\s+)?|\\s+(?:and|or)\\s+)){0,4}(?:any\\s+|(?:AC|Armor Class)\\s+and\\s+)?` +
     `(?:(?:${ABILITY}|death)\\s+)?saving throws?\\b`,
   'gi',
 );
@@ -1497,19 +1497,20 @@ function needsNoDamageRoll(d: Raw, record?: Raw): boolean {
   );
 }
 
+/** What an item's text may say its bearer simply has. */
+const STANDING_KEY =
+  /\.senses\.|\.traits\.|\.roll\.mode$|\.movement\.|\.hp\.bonuses\.|\.ac\.bonus$|\.save(?:\.roll)?\.bonus$|\.abilities\.\w+\.value$/;
+
 /**
- * The id of an item's effect when it holds only a sense, a defense, advantage
- * or a language read from the text ("While wearing this ring, you have
- * darkvision …").
+ * The id of an item's effect when it holds only what its bearer simply has,
+ * read from the text ("While wearing this ring, you have darkvision …").
  */
 function standingEffect(d: Raw, fromText?: TextReading[]): string | undefined {
   // One with a field is the record's own effect, and only its duration read.
   const id = fromText?.find((t) => t.what === 'effect' && !t.field)?.effect;
   const own = effectsOf(d).filter((e) => id && e._id === id);
   return own.length &&
-    changeKeys({ effects: own }).every((k) =>
-      /\.senses\.|\.traits\.|\.roll\.mode$/.test(k),
-    )
+    changeKeys({ effects: own }).every((k) => STANDING_KEY.test(k))
     ? id
     : undefined;
 }
