@@ -848,6 +848,9 @@ export function passesFor(
 function readHealing(entries: unknown[]): Roll | null {
   for (const str of strings(entries))
     for (const sentence of sentences(str)) {
+      // "The target can't regain hit points and takes 6d6 poison damage".
+      if (/\b(?:can|do|does)(?:n['’]t|['’]t|not| not) regain\b/i.test(sentence))
+        continue;
       const roll = healingRoll(sentence);
       if (roll) return roll;
     }

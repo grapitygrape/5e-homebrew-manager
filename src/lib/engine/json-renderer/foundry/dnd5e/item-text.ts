@@ -239,26 +239,28 @@ export function textActivities(
     readings: [],
     notes: [],
   };
+  /** What each effect written says of its time and its failure. */
+  const saidOf = new Map<string, string>();
   /** The effect for a condition, one for each length of time it lasts. */
   const imposed = (c: PowerSave['conditions'][number]): string | undefined => {
     const key = conditionKey(c.name);
     if (!key || (ctx.world?.statuses && !ctx.world.statuses.includes(key)))
       return undefined;
     const duration = c.lasts && effectDuration(c.lasts);
-    const said = JSON.stringify(duration ?? '');
+    const said = JSON.stringify(duration ?? '') + (c.when ?? '');
     const same = out.effects.find(
-      (e) =>
-        (e.statuses as string[])[0] === key &&
-        JSON.stringify(e.duration ?? '') === said,
+      (e) => (e.statuses as string[])[0] === key && saidOf.get(e._id) === said,
     );
     if (same) return same._id;
     const e: EffectData = {
       ...conditionEffect(id, key, ctx.world?.statusIcons?.[key]),
       ...(duration && { duration }),
     };
+    if (c.when) e.name = `${e.name} (${c.when})`;
     if (out.effects.some((x) => x._id === e._id))
       e._id = stableId(`${id}:effect:${key}:${said}`);
     out.effects.push(e);
+    saidOf.set(e._id, said);
     return e._id;
   };
 

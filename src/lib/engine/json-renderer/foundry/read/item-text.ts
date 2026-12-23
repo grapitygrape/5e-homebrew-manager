@@ -46,6 +46,7 @@ import { DAMAGE_TYPES, parseDice, type Dice, type Roll } from './dice.ts';
 import { readFeatureText } from './feature-text.ts';
 import { count, ON_OUTCOME, statedLimit, type StatedLimit } from './item.ts';
 import type { Ability } from './spell.ts';
+import { readPoison } from './item-poison.ts';
 import { costsIn, limitsIn, ONE_OF_THEM, tally } from './item-tally.ts';
 import { sentences, strings, untag } from './text.ts';
 
@@ -200,7 +201,8 @@ export interface PowerSave {
   damage: Roll[];
   /** 'full': the damage comes whether it succeeds or not. */
   onSave: 'half' | 'none' | 'full';
-  conditions: (Condition & { lasts?: Lasting })[];
+  /** `when`: only a worse failure brings it ("fails by 5 or more"). */
+  conditions: (Condition & { lasts?: Lasting; when?: string })[];
 }
 
 export interface PowerCheck {
@@ -2077,6 +2079,30 @@ export interface ItemPowers {
  * sentences whose damage a weapon's attack already has.
  */
 export function readItemPowers(
+  rec: Entity,
+  opts: { portion?: string; dealt?: readonly string[] } = {},
+): ItemPowers {
+  const read = readPowers(rec, opts);
+  if (!rec.poison && !/\bsubjected to\b/i.test(itemText(rec))) return read;
+  // A poison's save is its button, whatever else the text says of it.
+  const poison = read.powers.some((p) => p.save) ? null : readPoison(rec);
+  if (!poison) return read;
+  const { quotes, rest } = poison;
+  return {
+    powers: [...poison.powers, ...read.powers],
+    noted: read.noted,
+    unread: [
+      ...read.unread.filter(
+        (u) => ![...quotes, ...rest].some((q) => q.includes(u.quote.trim())),
+      ),
+      ...(rest.length
+        ? [{ what: 'what else this poison does', quote: rest.join(' ') }]
+        : []),
+    ],
+  };
+}
+
+function readPowers(
   rec: Entity,
   {
     portion = '',
