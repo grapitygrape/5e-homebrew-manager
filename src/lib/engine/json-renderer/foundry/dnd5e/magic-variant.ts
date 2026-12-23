@@ -103,7 +103,12 @@ import {
   unreadNotes,
   type TextActivities,
 } from './item-text.ts';
-import { homebrewProperty, itemUses, WEAPON_PROPERTY } from './item.ts';
+import {
+  attunementLine,
+  homebrewProperty,
+  itemUses,
+  WEAPON_PROPERTY,
+} from './item.ts';
 import { baseWeaponCategory, traitKeys } from './traits.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import type {
@@ -590,7 +595,9 @@ export function variantToFoundry(
   const notes: string[] = [...r.notes];
   const targets = restrictions(rec, notes, ctx);
   const [target] = targets;
-  const description = renderEntry((rec.entries ?? []) as never, 'foundry');
+  const description =
+    attunementLine(r.attunementBy) +
+    renderEntry((rec.entries ?? []) as never, 'foundry');
 
   // What it does for its wielder, beyond the item's own numbers: a rider.
   // (A weapon's bonus to Armor Class is one, when its text gives it outright.)

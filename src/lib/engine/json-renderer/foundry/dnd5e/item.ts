@@ -96,6 +96,8 @@ import {
   type Uses,
 } from './item-text.ts';
 import { timePool } from '../read/item-held.ts';
+import { regainButtons } from './item-regain.ts';
+import { escapeHtml } from '../../core/print/html.ts';
 import { isGenericVariant, variantToFoundry } from './magic-variant.ts';
 import { stableId } from './ids.ts';
 import { FLAG_SCOPE } from './spell.ts';
@@ -959,6 +961,13 @@ const lookType = (
       ? ['container', '']
       : docType(r);
 
+/** Who may attune to it, which dnd5e has no field for, above its text as the
+ * official compendia have it; '' when anyone may. */
+export const attunementLine = (by: string): string => {
+  const who = /^(?:requires attunement )?(by .+)$/i.exec(by.trim())?.[1];
+  return who ? `<p><em>Requires attunement ${escapeHtml(who)}</em></p>` : '';
+};
+
 /** An item's document id (a journal's `{@item}` link finds it). */
 export const itemId = (source: string, name: string): string =>
   stableId(`item:${source}:${name}`);
@@ -986,7 +995,9 @@ export function itemToFoundry(
     tags.push('weightlessContents');
   const system: Record<string, unknown> = {
     description: {
-      value: renderEntry(r.entries as never, 'foundry'),
+      value:
+        attunementLine(r.attunementBy) +
+        renderEntry(r.entries as never, 'foundry'),
       chat: '',
     },
     source: {
@@ -1240,6 +1251,23 @@ export function itemToFoundry(
       `its uses are the ${pool.words} it works in all, counted in seconds as dnd5e's own compendium does (a round is 6)`,
     );
     readings.push({ what: 'uses', field: 'system.uses', quote: pool.quote });
+  }
+  // What gives its charges back, or adds to them, when it isn't time.
+  if (
+    ['equipment', 'weapon', 'tool'].includes(type) &&
+    !ctx.sideDataActivities &&
+    !ctx.sideDataAdds
+  ) {
+    const now = (system.activities ?? {}) as Record<string, ActivityData>;
+    const regain = regainButtons(id, item, system.uses as never, now);
+    if (regain.activities.length)
+      system.activities = {
+        ...now,
+        ...Object.fromEntries(regain.activities.map((a) => [a._id, a])),
+      };
+    if (regain.spent != null)
+      system.uses = { ...(system.uses as object), spent: regain.spent };
+    readings.push(...regain.readings);
   }
   let light = lightEffect(id, r.name, r.light);
   // A potion, trinket or food with nothing else to do is used up by a plain

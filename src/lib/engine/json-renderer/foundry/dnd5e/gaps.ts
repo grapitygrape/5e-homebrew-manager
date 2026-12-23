@@ -1131,7 +1131,8 @@ function itemGaps(
     !pre &&
     !opts.waits &&
     String(held.max ?? '').trim() &&
-    !(held.recovery as unknown[] | undefined)?.length
+    !(held.recovery as unknown[] | undefined)?.length &&
+    !acts.some(givesItemUses)
   ) {
     const quote = quoteFor(text, COMES_BACK);
     if (quote)

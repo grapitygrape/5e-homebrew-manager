@@ -519,6 +519,47 @@ const isThrownAway = (rec: Entity): boolean => {
   );
 };
 
+const PARTS: Record<string, number> = {
+  half: 0.5,
+  '1/2': 0.5,
+  '½': 0.5,
+  '¼': 0.25,
+};
+const WEIGHS =
+  /^(?<lead>.*?)\b(?:always |normally )?weighs? (?:only |about |just over |roughly )?(?<n>[\d,.]+|1\/2|½|¼|half an?|an?|one|two|three|four|five|six|seven|eight|nine|ten) (?:pounds?|lbs?\b)/i;
+
+/** What its text says it weighs, in pounds, when the record gives nothing:
+ * "This iron pot weighs 2 pounds", not something it lifts or turns into. */
+function statedWeight(rec: Entity): number | null {
+  if (rec.weight != null) return null;
+  const name = String(rec.name ?? '').toLowerCase();
+  for (const s of sentences(plainText(rec)).slice(0, 4)) {
+    const { lead = '', n = '' } = WEIGHS.exec(s)?.groups ?? {};
+    if (!n) continue;
+    // "When folded", "each pebble", "an object that weighs".
+    if (
+      /\b(?:when|while|if|once|as an?|can|each|every|objects?|creatures?|that|which|vehicles?|becom\w+|turns?|folded|collapsed)\b/i.test(
+        lead,
+      )
+    )
+      return null;
+    const subject =
+      /^(?:it|its|(?:the|this)\b([^,]*?))(?:,| (?:is|measures|stands|weighs|always|normally)\b|\s*$)/i.exec(
+        lead.trim(),
+      );
+    if (!subject) return null;
+    const noun = (subject[1] ?? '').trim().split(' ').pop()!.toLowerCase();
+    if (noun && !name.includes(noun)) return null;
+    const words = n.toLowerCase().replace(/ an?$/, '');
+    return (
+      PARTS[words] ??
+      num(words.replace(/,/g, '')) ??
+      (/^an?$/.test(words) ? 1 : count(words))
+    );
+  }
+  return null;
+}
+
 /** "It weighs 12 pounds whether full or empty", "always weighs 5 pounds,
  * regardless of its contents". */
 const SAME_WEIGHT =
@@ -941,7 +982,7 @@ export function readItem(rec: Entity): ItemReading {
     attackBonus,
     critThreshold: crit,
     priceCp: num(rec.value),
-    weight: num(rec.weight),
+    weight: num(rec.weight) ?? statedWeight(rec),
     quantity: num(rec.quantity) ?? 1,
     weapon,
     armor,
