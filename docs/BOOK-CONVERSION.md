@@ -1,5 +1,14 @@
 # Book conversion
 
+> **Direction (2026-12-24).** A model translates every record's text, into
+> 5etools JSON and into Foundry. Code gives it the schema, guides and examples,
+> and checks its answers. Nothing here should grow new patterns that read prose.
+> The units are at the top of the nightly queue in the rebuild's
+> RENDERER-PROGRESS.md.
+>
+> How much of the converter below stays is decided by measuring it against a
+> model on the same pages, one content type at a time.
+
 This is the first step of the app's creator goal (see the README): a creator's
 own book, as Markdown and optionally its PDF, becomes homebrew JSON. That JSON
 is the one copy they edit. Markdown, HTML and Foundry are exported from it, so
