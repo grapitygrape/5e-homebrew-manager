@@ -99,6 +99,7 @@ import { timePool } from '../read/item-held.ts';
 import { regainButtons } from './item-regain.ts';
 import { escapeHtml } from '../../core/print/html.ts';
 import { isGenericVariant, variantToFoundry } from './magic-variant.ts';
+import { itemDescription } from './item-description.ts';
 import { stableId } from './ids.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { baseItemId, baseWeaponCategory } from './traits.ts';
@@ -999,9 +1000,7 @@ export function itemToFoundry(
     tags.push('weightlessContents');
   const system: Record<string, unknown> = {
     description: {
-      value:
-        attunementLine(r.attunementBy) +
-        renderEntry(r.entries as never, 'foundry'),
+      value: attunementLine(r.attunementBy) + itemDescription(id, r.entries),
       chat: '',
     },
     source: {
@@ -1264,6 +1263,20 @@ export function itemToFoundry(
   ) {
     const now = (system.activities ?? {}) as Record<string, ActivityData>;
     const regain = regainButtons(id, item, system.uses as never, now);
+    // An action that only gives them back is that button's, not a second one.
+    for (const [i, { quote }] of regain.readings.entries()) {
+      const told = text?.readings ?? [];
+      const at = told.findIndex(
+        (x) =>
+          x.what === 'use' &&
+          x.quote === quote &&
+          now[x.activity ?? '']?.type === 'utility',
+      );
+      if (at < 0) continue;
+      const [same] = told.splice(at, 1);
+      regain.activities[i].activation = now[same.activity!].activation;
+      delete now[same.activity!];
+    }
     if (regain.activities.length)
       system.activities = {
         ...now,
@@ -1368,6 +1381,10 @@ export function itemToFoundry(
   };
 }
 
+/** Eaten or drunk: that is what using it is. */
+const SWALLOWED =
+  /\b(?:drinks?|drinking|eats?|eating|ingests?|ingested|swallows?|consumes?)\b/i;
+
 /**
  * What only the item's text has it do (`item-text.ts`), added to `system`
  * beside the activities its fields gave. Not when the file's side data gives
@@ -1400,6 +1417,7 @@ function fromItsText(
   const read = readItemPowers(item, {
     portion: r.portion,
     dealt: extra.map((t) => t.quote),
+    swallowed: goes && SWALLOWED.test(itemText(item)),
   });
   const notes = [...unreadNotes(read.unread), ...textOnlyNotes(read.noted)];
   let powers = besideCasts(read.powers, acts).filter(
@@ -1408,7 +1426,9 @@ function fromItsText(
       // Plain gear to use or study is the model's to judge
       // (2026-12-22).
       (type !== 'loot' &&
-        !(goes && (acts.length || r.burns)) &&
+        !(goes && acts.length) &&
+        // A lamp's own button lights it.
+        !r.burns &&
         // Its reload is there already.
         !(r.reload != null && /\breload/i.test(p.quote))),
   );
@@ -1445,7 +1465,7 @@ function fromItsText(
         taken,
       });
   notes.push(...unreadNotes(unpaid.map(unpaidNote)));
-  powers = powers.filter((p) => !unpaid.includes(p));
+  // They stay, free, with that note.
   if (!powers.length)
     return { activities: [], effects: [], notes, readings: extra };
   const pay = payment(powers, {

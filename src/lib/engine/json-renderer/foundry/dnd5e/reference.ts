@@ -2593,6 +2593,11 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     summary: 'Using it with no roll, applying any effects.',
     fields: [
       ...ACTIVITY_COMMON,
+      {
+        path: 'name',
+        type: 'string',
+        description: "The property's name, or what it does.",
+      },
       { path: 'roll.formula', type: 'string', description: 'Empty.' },
       { path: 'roll.name', type: 'string', description: 'Empty.' },
       { path: 'roll.prompt', type: 'boolean', description: 'false.' },

@@ -31,6 +31,7 @@ import type { Entity } from '../entity.ts';
 import { waitsFor, type ItemReading } from '../read/item.ts';
 import type { ExtraDamage } from '../read/item-damage.ts';
 import { costsOutside, itemText } from '../read/item-text.ts';
+import { limitsIn } from '../read/item-tally.ts';
 import type {
   ItemPower,
   Lasting,
@@ -389,7 +390,12 @@ export function textActivities(
       // Used up once: by what uses it, not by what comes of it.
       if (p === spender) itemUses(1);
     } else {
-      if (p.spends && spends.charges) itemUses(p.spends);
+      if (p.spends && spends.charges) {
+        itemUses(p.spends);
+        // How many is asked as it is used.
+        if (p.upTo != null)
+          targets[0].scaling = { mode: 'amount', formula: '' };
+      }
       if (p.limit && spends.use) itemUses(1);
       else if (p.limit) {
         a.uses = usesOf(p.limit);
@@ -401,7 +407,20 @@ export function textActivities(
       }
     }
     if (targets.length)
-      a.consumption = { ...(a.consumption as object), targets };
+      a.consumption = {
+        ...(a.consumption as object),
+        targets,
+        ...(p.upTo != null &&
+          p.spends &&
+          spends.charges && {
+            scaling: {
+              allowed: true,
+              max: p.upTo
+                ? `min(@item.uses.value,${p.upTo})`
+                : '@item.uses.value',
+            },
+          }),
+      };
     out.activities.push(a);
     out.readings.push({
       what: what as TextReading['what'],
@@ -518,7 +537,10 @@ export function idleNotes(
 ): string[] {
   const spends = activities.some(takesUse);
   if (!uses?.max || uses.recovery?.[0]?.period === 'turn' || spends) return [];
-  const [said] = costsOutside(rec, told.join(' '));
+  const [said] = [
+    ...costsOutside(rec, told.join(' ')),
+    ...limitsIn(itemText(rec)),
+  ];
   return said
     ? [`no button spends its uses, which the text gives to: "${said}"`]
     : [];

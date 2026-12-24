@@ -55,7 +55,6 @@
  *     prefix, bonus, rarity, attunement) is read from `inherits`; the
  *     variant's own fields win.
  */
-import { renderEntry } from '../../api/index.ts';
 import { damageTypeName } from '../../item/format.ts';
 import type { Entity } from '../entity.ts';
 import { slugify } from '../read/class.ts';
@@ -85,6 +84,7 @@ import {
   type ActivityData,
   type EffectData,
 } from './activities.ts';
+import { itemDescription } from './item-description.ts';
 import { stableId } from './ids.ts';
 import { applyUseTimed } from './item-timed.ts';
 import {
@@ -606,7 +606,7 @@ export function variantToFoundry(
   const [target] = targets;
   const description =
     attunementLine(r.attunementBy) +
-    renderEntry((rec.entries ?? []) as never, 'foundry');
+    itemDescription(id, (rec.entries ?? []) as unknown[]);
 
   // What it does for its wielder, beyond the item's own numbers: a rider.
   // (A weapon's bonus to Armor Class is one, when its text gives it outright.)

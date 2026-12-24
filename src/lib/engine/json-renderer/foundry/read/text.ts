@@ -69,6 +69,7 @@ export function tagText(tag: string, inner: string): string {
   if (tag === 'hit')
     return /^-/.test(parts[0] ?? '') ? parts[0] : `+${parts[0]}`;
   if (tag === 'dc') return `DC ${parts[0]}`;
+  if (tag === 'chance') return parts[1] || `${parts[0]} percent`;
   // Everything else ({@b …}, {@dice …}, {@filter Display|…}, {@book Display|…}) reads its first part.
   return parts[0] ?? '';
 }

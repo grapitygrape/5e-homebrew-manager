@@ -241,6 +241,8 @@ export interface ItemPower {
   affects?: 'one' | 'chosen';
   /** Charges it spends. */
   spends?: number;
+  /** It can spend more, up to so many or (0) all there are. */
+  upTo?: number;
   /** What someone can do, or suffers, once they have drunk, eaten or used it:
    * it doesn't use the item up again. */
   later?: true;
@@ -871,6 +873,11 @@ function readSave(
           /,? and (?:it|they|a creature) can['’]t be [^.]*\bagain\b[^.]*/gi,
           '',
         )
+        // "… feels a heavy, Invisible weight": a word for something else.
+        .replace(
+          /\b(an? [\w-]+, )\{@(?:condition|status) [^}]*\}(?= [a-z]+)/gi,
+          '$1',
+        )
         // Whom it can befall, not when: "if it is Large or smaller, it's also …".
         .replace(
           /\bif (?:it|the (?:target|creature))(?: is|['’]s) (?:a creature|[\w ]+ or smaller),/gi,
@@ -1344,6 +1351,180 @@ function readPassage(
             quote: left[0].sentence,
           },
         ],
+  };
+}
+
+/** "up to 3 of its charges", "1 or more charges", "any number of charges";
+ * the first group the most. */
+const SOME_CHARGES =
+  /\b(?:up to (\d+|two|three|four|five|six)|(\d+|one|two|three) or more|any number|(?<=\b(?:expend|spend) )all)(?: of)?(?: (?:its|the [\w'’ -]+?|their|these))? (?:\w+ )?charges\b/i;
+/** Something it is made to do by paying: "you can expend 1 of its charges to
+ * …". */
+const PAYING = /\b(?:expend|spend)(?:ing)? [^.]*?\bcharges?\b/i;
+
+/**
+ * A property with words this can't place, read without them: the save, the
+ * healing or the plain use it has for sure, with the sentences left out as
+ * what is unread (2026-12-24: a button for part of it beats none). Its
+ * cost and its limit are always the whole property's.
+ */
+function readInPart(
+  p: ItemPassage,
+  rec: Entity,
+  dealt: (sentence: string) => boolean,
+  whole: Passage,
+): Passage {
+  const { powers, unread } = partOf(p, rec, dealt, whole);
+  if (!powers.length || powers.some((o) => o.spends || o.limit))
+    return { powers, unread };
+  // A button that takes nothing though its text names a price says so.
+  const told = unread.map((u) => u.quote).join(' ');
+  const owed = [...costsIn(p.text), ...limitsIn(p.text)].filter(
+    (s) => !told.includes(s),
+  );
+  return {
+    powers,
+    unread: [
+      ...unread,
+      ...owed.map((quote) => ({ what: 'what it costs', quote })),
+    ],
+  };
+}
+
+function partOf(
+  p: ItemPassage,
+  rec: Entity,
+  dealt: (sentence: string) => boolean,
+  whole: Passage,
+): Passage {
+  const plain = untag(p.text);
+  if (/\{@card /.test(p.text)) return whole;
+  // The fewest it takes, more to choose as it is used.
+  const some = SOME_CHARGES.exec(plain);
+  const least = count(some?.[2] ?? '') ?? 1;
+  const fewest = least === 1 ? '1 charge' : `${least} charges`;
+  const one = some ? { ...p, text: p.text.replace(SOME_CHARGES, fewest) } : p;
+  const upTo = some ? (count(some[1] ?? '') ?? 0) : undefined;
+  const casts = CASTS.test(p.text) || /\{@spell /.test(p.text);
+  // Done on each of the bearer's turns: a limit is of what started it.
+  const eachTurn = /\bon each of your (?:\w+ )?turns\b/i.test(plain);
+  const price = some ? least : cost(one, untag(one.text));
+  // Nor one the text puts in words that were already found not to fit.
+  const unsure = whole.unread.some((u) => /^how often/.test(u.what));
+  const limit = casts || eachTurn || unsure ? null : ownLimit(p, rec);
+  const lines = sentences(one.text);
+  const own = lines.map((s) => untag(s).trim());
+  const paying = own.findIndex((s) => PAYING.test(s) && !/\bcast/i.test(s));
+  const costs: Costs = {
+    ...(typeof price === 'number' &&
+      (!casts || paying >= 0) && { spends: price }),
+    ...(limit && { limit }),
+  };
+  const asSaid = <T extends { quote: string }>(o: T): T =>
+    some ? { ...o, quote: o.quote.replace(fewest, some[0]) } : o;
+  const paid = (o: ItemPower): ItemPower => {
+    const full = o.spends || o.limit ? o : { ...o, ...costs };
+    return asSaid({
+      ...full,
+      ...(upTo != null && full.spends && { upTo }),
+    });
+  };
+  // The action it takes, or what it is paid for: a plain use.
+  const use = costing(untag(one.text));
+  const at = use ? sentenceAt(untag(one.text), use.index) : paying;
+  const said = own[at];
+  const plainUse =
+    said &&
+    !/\bcast(?:s|ing)?\b/i.test(said) &&
+    // Getting its charges back has a button of its own.
+    !/\bregain (?:all|\d+|\w+)\b[^.]*\bcharges?\b/i.test(said) &&
+    (use || (paying >= 0 && costs.spends))
+      ? {
+          name: p.name,
+          quote: said,
+          activation: use
+            ? { type: use.type, ...(use.value && { value: use.value }) }
+            : {
+                type: 'special' as const,
+                ...(triggers(said).length && {
+                  condition: triggers(said).pop()!.text,
+                }),
+              },
+        }
+      : undefined;
+  const missing = (out: string[]): Unread[] => {
+    const rest = out.filter(
+      (s) => !whole.unread.some((u) => s.includes(u.quote.trim())),
+    );
+    return [
+      ...whole.unread,
+      ...(rest.length
+        ? [asSaid({ what: 'the rest of it', quote: rest.join(' ') })]
+        : []),
+    ];
+  };
+  /** What was read, paid by what takes the action. */
+  const built = (powers: ItemPower[], unread: Unread[]): Passage => {
+    const [first, ...more] = powers;
+    const starts =
+      !use || !plainUse || first.activation.type === use.type || !!first.spends;
+    return {
+      powers: starts
+        ? [paid(first), ...more.map(asSaid)]
+        : [
+            paid(plainUse),
+            ...powers.map((o) =>
+              asSaid({
+                ...o,
+                name: o.name && `${o.name}: ${o.save ? 'Save' : 'Effect'}`,
+                follows: true as const,
+              }),
+            ),
+          ],
+      unread,
+    };
+  };
+  // Without what can't be placed, one sentence at a time.
+  const kept = [...lines];
+  const out: string[] = [];
+  let found = some ? readPassage(one, rec, dealt) : whole;
+  for (let i = 0; i < 6 && !found.powers.length && found.unread.length; i++) {
+    const quote = found.unread[0].quote.trim();
+    const k = kept.findIndex((s) => {
+      const words = untag(s).trim();
+      return words.includes(quote) || quote.includes(words);
+    });
+    if (k < 0) break;
+    out.push(untag(kept.splice(k, 1)[0]).trim());
+    if (!kept.length) break;
+    found = readPassage({ ...one, text: kept.join(' ') }, rec, dealt);
+  }
+  if (found.powers.length)
+    return built(found.powers, [...missing(out), ...found.unread]);
+  // A save alone, with what failing it does.
+  const nth = own.findIndex((s) => forcedSaves(s).length);
+  if (nth >= 0) {
+    let to = nth + 1;
+    while (/^\W*on a (?:fail|success)/i.test(own[to] ?? '')) to++;
+    for (const end of new Set([to, nth + 1])) {
+      const save = readPassage(
+        { ...one, text: lines.slice(nth, end).join(' ') },
+        rec,
+        dealt,
+      );
+      if (save.powers.some((o) => o.save))
+        return built(
+          save.powers,
+          missing(own.filter((_, i) => i !== at && (i < nth || i >= end))),
+        );
+    }
+  }
+  if (!plainUse) return whole;
+  return {
+    powers: [paid(plainUse)],
+    unread: whole.unread.length
+      ? whole.unread
+      : [{ what: 'what using it does', quote: asSaid(plainUse).quote }],
   };
 }
 
@@ -2076,17 +2257,24 @@ export interface ItemPowers {
  * in reading order, and the properties left whole for having more than this
  * could place. `portion`: what the item is used up by, one of which each
  * property that takes one spends (`ItemReading.portion`). `dealt`: the
- * sentences whose damage a weapon's attack already has.
+ * sentences whose damage a weapon's attack already has. `swallowed`: it is
+ * used up by eating or drinking it, so a use of part of its text would stand
+ * for the wrong thing.
  */
 export function readItemPowers(
   rec: Entity,
-  opts: { portion?: string; dealt?: readonly string[] } = {},
+  opts: {
+    portion?: string;
+    dealt?: readonly string[];
+    swallowed?: boolean;
+  } = {},
 ): ItemPowers {
-  const read = readPowers(rec, opts);
-  if (!rec.poison && !/\bsubjected to\b/i.test(itemText(rec))) return read;
+  const inPart = () => readPowers(rec, opts, !opts.swallowed);
+  if (!rec.poison && !/\bsubjected to\b/i.test(itemText(rec))) return inPart();
   // A poison's save is its button, whatever else the text says of it.
+  const read = readPowers(rec, opts, false);
   const poison = read.powers.some((p) => p.save) ? null : readPoison(rec);
-  if (!poison) return read;
+  if (!poison) return inPart();
   const { quotes, rest } = poison;
   return {
     powers: [...poison.powers, ...read.powers],
@@ -2108,6 +2296,7 @@ function readPowers(
     portion = '',
     dealt = [],
   }: { portion?: string; dealt?: readonly string[] } = {},
+  inPart = true,
 ): ItemPowers {
   // A recipe tells what is made with it, not what it does.
   if (/\brecipe\b/i.test(String(rec.name)))
@@ -2127,7 +2316,9 @@ function readPowers(
   const noted: string[] = [];
   const given = new Map<ItemPassage, ItemPower[]>();
   for (const p of passages) {
-    const found = readPassage(p, rec, (s) => written.has(s));
+    const said = (s: string) => written.has(s);
+    let found = readPassage(p, rec, said);
+    if (inPart && !found.powers.length) found = readInPart(p, rec, said, found);
     unread.push(...found.unread);
     noted.push(...(found.noted ?? []));
     const own = found.powers.map((o): ItemPower => ({
@@ -2148,12 +2339,22 @@ function readPowers(
         !/\bbenefits?\b/i.test(q.intro) &&
         (/\{@spell /.test(q.text) || given.has(q)),
     )
-    .map((q) => q.intro);
+    .map((q) => ({
+      intro: q.intro,
+      takes: given.get(q)?.map((o) => o.activation.type) ?? [],
+    }));
   for (const [p, own] of given)
     if (
       own.length === 1 &&
       isPlainUse(own[0]) &&
-      leads.some((l) => p.text.endsWith(l))
+      // One that takes another action is a thing apart.
+      leads.some(
+        ({ intro, takes }) =>
+          p.text.endsWith(intro) &&
+          (!takes.length ||
+            own[0].activation.type === 'special' ||
+            takes.some((t) => t === own[0].activation.type || t === 'special')),
+      )
     )
       powers.splice(powers.indexOf(own[0]), 1);
   const [only] = powers;
@@ -2724,11 +2925,9 @@ function leaveOwed(
         ? []
         : over.flatMap((x) => [...costsIn(x), ...limitsIn(x)])),
     ].find((x) => !noted.includes(x));
-    if (!said) continue;
-    for (const o of own.filter((x) => powers.includes(x) && !x.follows)) {
-      powers.splice(powers.indexOf(o), 1);
+    if (!said || unread.some((u) => u.quote.includes(said))) continue;
+    if (own.some((x) => powers.includes(x) && !x.follows))
       unread.push({ what: 'what it costs', quote: said });
-    }
   }
 }
 
@@ -2756,9 +2955,10 @@ function settleLimits(
   placed: Set<string>,
 ): void {
   const free = (o: ItemPower) => powers.includes(o) && !o.limit && !o.spends;
+  // The button stays, with a gap for its limit.
   const leave = (o: ItemPower, quote: string) => {
-    powers.splice(powers.indexOf(o), 1);
-    unread.push({ what: 'how often it can be used, said elsewhere', quote });
+    if (!unread.some((u) => u.quote === quote))
+      unread.push({ what: 'how often it can be used, said elsewhere', quote });
   };
   /** The paragraph that leads up to one: "You gain these benefits:". */
   const from = (p: ItemPassage) =>
