@@ -224,6 +224,8 @@ export class ParserController implements BuilderFile {
   deploying = $state(false);
   // Raw: a note is replaced whole, and the merge's is compared by identity.
   note = $state.raw<ParserNote | null>(null);
+  /** Goes up on each `revalidate`, so the Validate tab's repo checks rerun too. */
+  validateRuns = $state(0);
   /** The dialog that's open; each keeps its state while closed. */
   dialog = $state<'wizard' | 'prose' | 'fix' | null>(null);
   readonly agentRuns = new AgentRuns(this);
@@ -597,6 +599,13 @@ export class ParserController implements BuilderFile {
     this.#applyIssueDecorations();
     this.#syncFromCursor();
     this.#runLinkCheck(record);
+  };
+
+  /** Check the editor's text again, though it hasn't changed. */
+  revalidate = (): void => {
+    if (this.#debounce) clearTimeout(this.#debounce);
+    this.validateRuns++;
+    void this.runParse();
   };
 
   /** Place file-level parse warnings (`_meta`) in the editor text. */

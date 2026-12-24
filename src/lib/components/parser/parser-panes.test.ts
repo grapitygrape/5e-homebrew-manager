@@ -9,6 +9,8 @@ import { render } from 'svelte/server';
 import { createRawSnippet } from 'svelte';
 import { BARE_SCHEMA, parseHomebrewFile } from '#lib/engine/audit/index.ts';
 import { ParserController } from '#lib/state/parser-controller.svelte.ts';
+import { FilesPage } from '#lib/state/files-page.svelte.ts';
+import { fileActions } from '#lib/components/files/file-actions.ts';
 import ChecksPanel from '#lib/components/checks/ChecksPanel.svelte';
 import ParserToolbar from './ParserToolbar.svelte';
 import OutlinePane from './OutlinePane.svelte';
@@ -66,6 +68,49 @@ describe('ParserToolbar', () => {
       expect(hasAction(body, action)).toBe(true);
     // An open file isn't replaced by a new source.
     expect(hasAction(body, 'new-source')).toBe(false);
+  });
+
+  it("has the open file's Files menu before the Conversion wizard", () => {
+    const draw = (ctl: ParserController) =>
+      render(ParserToolbar, { props: { ctl } }).body;
+    const body = draw(parsedController());
+    const menu = body.indexOf('role="menu"');
+    expect(menu).toBeGreaterThan(-1);
+    expect(menu).toBeLessThan(body.indexOf('data-action="conversion-wizard"'));
+    for (const action of ['scan', 'lint', 'copy-fixes', 'check-foundry', 'remove'])
+      expect(hasAction(body, action)).toBe(true);
+    // Nothing in the homebrew folder to act on.
+    for (const repo of ['', 'creature/A; B.json'])
+      expect(hasAction(draw(new ParserController({ file: '', repo })), 'remove')).toBe(false);
+  });
+
+  it('holds the actions that use the saved file while there are unsaved edits', () => {
+    const ctl = parsedController();
+    const disabled = (action: string) =>
+      isDisabled(actionTag(render(ParserToolbar, { props: { ctl } }).body, action));
+    expect(disabled('scan')).toBe(false);
+    expect(disabled('remove')).toBe(false);
+    ctl.dirty = true;
+    for (const action of ['copy-fixes', 'remove'])
+      expect(disabled(action)).toBe(true);
+    // Scan and lint check the editor's text; Deploy saves first.
+    for (const action of ['scan', 'lint', 'deploy'])
+      expect(disabled(action)).toBe(false);
+  });
+
+  it('sends scan and lint to the Validate tab, not the Files results', () => {
+    const page = new FilesPage();
+    const validate = vi.fn();
+    const items = fileActions(page, 'Me; Brew.json', {
+      invalid: false,
+      offerUnreleased: false,
+      remove: () => {},
+      validate,
+    });
+    for (const action of ['scan', 'lint'])
+      items.find((i) => i.action === action)!.onselect();
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(page.scanning.size + page.linting.size).toBe(0);
   });
 
   it('offers New source on the bare Builder only', () => {

@@ -21,8 +21,15 @@
   let {
     raw,
     file = '',
+    run = 0,
     children,
-  }: { raw: string; file?: string; children?: Snippet } = $props();
+  }: {
+    raw: string;
+    file?: string;
+    /** A new number runs the checks again on the same text. */
+    run?: number;
+    children?: Snippet;
+  } = $props();
 
   let name = $state('');
   $effect.pre(() => {
@@ -35,7 +42,15 @@
   let error = $state('');
   let seq = 0;
 
+  // Asked for again: show it checking, as the answer may well be the same.
   $effect(() => {
+    if (!run) return;
+    result = null;
+    error = '';
+  });
+
+  $effect(() => {
+    void run;
     const file = name;
     const text = raw;
     const mine = ++seq;

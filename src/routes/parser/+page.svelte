@@ -44,6 +44,13 @@
       replaceState(`/parser?file=${encodeURIComponent(file)}`, {}),
   });
 
+  // Here so the header's scan and lint can open Validate.
+  let tab = $state<'nav' | 'preview' | 'validate' | 'icons'>('preview');
+  function validate(): void {
+    tab = 'validate';
+    ctl.revalidate();
+  }
+
   let editorEl: HTMLDivElement;
 
   // Expanded: <main> is scrolled to the end, so the panes fill the window
@@ -72,7 +79,7 @@
 </script>
 
 <section class="parser">
-  <ParserToolbar {ctl} />
+  <ParserToolbar {ctl} onvalidate={validate} />
 
   {#if ctl.diskChanged}
     <div class="disk-changed">
@@ -110,7 +117,12 @@
       <div class="cm-host" bind:this={editorEl}></div>
     </div>
 
-    <OutlinePane {ctl} fillsWindow={expanded} oncollapse={collapse} />
+    <OutlinePane
+      {ctl}
+      bind:tab
+      fillsWindow={expanded}
+      oncollapse={collapse}
+    />
   </div>
 </section>
 

@@ -2,15 +2,69 @@
   ParserToolbar — the Parser's header: title and issue stats (Errors/Warnings
   jump to the next issue, Alt+E), the file and prompt actions, and a status
   line with the open file, schema status, the last action's outcome and the
-  Shortcuts popover.
+  Shortcuts popover. An open homebrew-folder file has the same ⋮ menu as its
+  Files row, except that scan and lint open the Validate tab (`onvalidate`).
 -->
 <script lang="ts">
   import type { ParserController } from '#lib/state/parser-controller.svelte.ts';
+  import { FilesPage } from '#lib/state/files-page.svelte.ts';
+  import { unreleased } from '#lib/state/unreleased.svelte.ts';
+  import { goto } from '$app/navigation';
+  import { fileActions } from '#lib/components/files/file-actions.ts';
+  import FoundryExportModal from '#lib/components/FoundryExportModal.svelte';
+  import FoundryReportModal from '#lib/components/FoundryReportModal.svelte';
   import Badge from '#lib/ui/Badge.svelte';
   import Button from '#lib/ui/Button.svelte';
+  import Menu from '#lib/ui/Menu.svelte';
+  import SelectInput from '#lib/ui/SelectInput.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
 
-  let { ctl }: { ctl: ParserController } = $props();
+  let {
+    ctl,
+    onvalidate = () => {},
+  }: { ctl: ParserController; onvalidate?: () => void } = $props();
+
+  const files = new FilesPage();
+  const file = $derived(ctl.fileParam);
+  const actions = $derived(
+    fileActions(files, file, {
+      invalid: !!ctl.parseError,
+      offerUnreleased: unreleased.on,
+      deploy: ctl.canSave
+        ? {
+            busy: ctl.deploying,
+            title: `Save any changes, then copy ${ctl.fileName} to the deploy folders in Settings`,
+            run: ctl.deploy,
+          }
+        : undefined,
+      remove,
+      validate: onvalidate,
+      onnote: (note) => (ctl.note = note),
+      unsaved: ctl.dirty,
+    }),
+  );
+  /** What the status line says while an action that reports there runs. */
+  const working = $derived(
+    files.prompting.has(file)
+      ? 'Copying fixes…'
+      : files.checking.has(file)
+        ? 'Checking Foundry…'
+        : '',
+  );
+
+  /** The check again, on the world picked after it asked for one. */
+  async function checkWorld() {
+    ctl.note = null;
+    await files.checkFoundry(file);
+    const text = files.checkErrors[file];
+    if (text) ctl.note = { ok: false, text };
+  }
+
+  async function remove() {
+    // The file is gone, so there's nothing left here to edit.
+    if (await files.remove(file)) await goto('/files');
+    else if (files.libraryNote) ctl.note = files.libraryNote;
+  }
 
   // The Shortcuts popover. Keys are `+`-joined.
   const SHORTCUTS: [string, string][] = [
@@ -82,6 +136,13 @@
         >
           New homebrew source
         </Button>
+      {/if}
+      {#if file}
+        <Menu
+          size="regular"
+          items={actions}
+          label="Actions for {ctl.fileName}"
+        />
       {/if}
       <Button
         data-action="conversion-wizard"
@@ -166,13 +227,34 @@
         >Full schema checks are off: {ctl.schemaStatus.reason}.</StatusText
       >
     {/if}
-    {#if ctl.note}
+    {#if working}
+      <StatusText class="head-note">{working}</StatusText>
+    {:else if ctl.note}
       <StatusText class="head-note" variant={ctl.note.ok ? 'ok' : 'error'}
         >{ctl.note.text}</StatusText
       >
       {#each ctl.note.warnings ?? [] as w (w)}
         <StatusText class="head-note" variant="warning">{w}</StatusText>
       {/each}
+    {/if}
+    <!-- With several worlds connected, the Foundry check asks for one. -->
+    {#if files.checkErrors[file] && files.bridge.clients.length > 1}
+      <div class="head-world">
+        <SelectInput
+          bind:value={files.clientId}
+          aria-label="Which Foundry world to check"
+        >
+          {#each files.bridge.clients as c (c.clientId)}<option
+              value={c.clientId}>{c.world}</option
+            >{/each}
+        </SelectInput>
+        <Button
+          size="small"
+          data-action="check-world"
+          disabled={!files.clientId || ctl.dirty || files.checking.has(file)}
+          onclick={checkWorld}>Check this world</Button
+        >
+      </div>
     {/if}
     <div class="shortcut-hint">
       <button
@@ -204,6 +286,22 @@
     </div>
   </div>
 </header>
+
+{#if files.exporting}
+  <FoundryExportModal
+    file={files.exporting}
+    clients={files.bridge.clients}
+    onclose={() => (files.exporting = null)}
+  />
+{/if}
+
+{#if files.report}
+  <FoundryReportModal
+    report={files.report}
+    onclose={() => (files.report = null)}
+    onopen={files.openMatch}
+  />
+{/if}
 
 <style>
   .parser-head {
@@ -307,6 +405,13 @@
   .stats-jump:not(:disabled):is(:hover, :focus-visible) span {
     text-decoration: underline;
     text-underline-offset: 0.2em;
+  }
+
+  /* ── Parser Header - Foundry World ─────────────────────────────────────── */
+  .head-world {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
   }
 
   /* Shortcuts popover, right-aligned on the status line */

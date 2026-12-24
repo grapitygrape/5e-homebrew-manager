@@ -492,10 +492,11 @@ export class FilesPage {
     else this.loadCollisions();
   };
 
-  remove = async (file: string): Promise<void> => {
+  /** Resolves true once the file is gone from every folder. */
+  remove = async (file: string): Promise<boolean> => {
     if (!confirm(`Move “${file}” to unused/ and drop it from index.json?`))
-      return;
-    await this.removing.run(file, async () => {
+      return false;
+    return this.removing.run(file, async () => {
       try {
         const { done, errors } = await retireHomebrew(file);
         const outcome = formatFolderOutcome(
@@ -508,8 +509,10 @@ export class FilesPage {
         forget('files', 'files-library', 'dashboard');
         await invalidateAll();
         void this.loadRepoStatus();
+        return outcome.ok;
       } catch (e) {
         this.libraryNote = { ok: false, text: errorText(e) };
+        return false;
       }
     });
   };

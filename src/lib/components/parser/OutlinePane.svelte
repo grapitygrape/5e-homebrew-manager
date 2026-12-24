@@ -296,7 +296,11 @@
       {:else if tab === 'icons' && icons.index}
         <IconPickerPane {ctl} index={icons.index} />
       {:else if tab === 'validate'}
-        <ChecksPanel raw={ctl.docText} file={ctl.fileParam || ctl.repoFile}>
+        <ChecksPanel
+          raw={ctl.docText}
+          file={ctl.fileParam || ctl.repoFile}
+          run={ctl.validateRuns}
+        >
           {@render objectIssues()}
         </ChecksPanel>
       {:else if filter.trim()}
