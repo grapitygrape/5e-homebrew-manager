@@ -916,12 +916,21 @@ export function checkReply(
       // activity's own unless it says so; a reply only writes one to have it.
       const its = finalType === 'weapon' ? ['range'] : full.type === 'cast' ? ['range', 'target'] : [];
       for (const k of [...beside, ...its.filter((x) => isObj(rest[x]) && !('override' in (rest[x] as Obj)))]) (full[k] as Obj).override = true;
+      // The same for how long casting it takes and lasts: "an action" for a
+      // spell of 10 minutes.
+      if (full.type === 'cast')
+        for (const [k, has] of [['activation', 'type'], ['duration', 'units']] as const) {
+          const said = rest[k];
+          if (isObj(said) && said[has] && !('override' in said)) (full[k] as Obj).override = true;
+        }
       const act = isObj(full.activation) ? full.activation : {};
       c.enumIs(`${aw} activation`, act.type, e.activation);
       if (!fid && !act.type && !isSpell && full.type !== 'cast') c.errors.push(`${aw}: no activation type`);
       const target = isObj(full.target) ? full.target : {};
       c.enumIs(`${aw} target`, isObj(target.affects) ? target.affects.type : undefined, e.targets);
       c.enumIs(`${aw} area`, isObj(target.template) ? target.template.type : undefined, e.areas);
+      if (isObj(rest.target) && isObj(target.template) && target.template.type === 'line' && !target.template.width)
+        c.errors.push(`${aw}: a line needs its "width" beside its size (template: {"type": "line", "size": "60", "width": "5"}); 5 when the text gives none`);
       const cons = isObj(full.consumption) ? full.consumption : {};
       for (const t of Array.isArray(cons.targets) ? cons.targets.filter(isObj) : []) {
         c.enumIs(`${aw} consumption`, t.type, e.consumption);

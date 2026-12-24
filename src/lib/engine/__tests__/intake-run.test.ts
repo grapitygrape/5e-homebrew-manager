@@ -1261,6 +1261,18 @@ describe('changing another item, and Armor Class', () => {
     expect(bright).toMatchObject({ type: 'enchantment', transfer: false, duration: { value: 1, units: 'hours' } });
   });
 
+  it("keeps a cast's own time and length, and asks for a line's width", () => {
+    const quote = 'You can spend 1 minute coating one weapon with this oil.';
+    const act = (a: object) => check('Oil of the Bright Edge', { activities: [{ quote, ...a }] });
+    const cast = act({ type: 'cast', name: 'Glow', activation: { type: 'minute', value: 1 }, duration: { value: '1', units: 'hour' }, spell: { uuid: '@spell[Light|PHB]', properties: ['vocal', 'somatic', 'material', 'concentration'] } });
+    expect(cast.errs).toBe('');
+    const made = Object.values(cast.data.system.activities as Record<string, { type: string }>).find((a) => a.type === 'cast');
+    expect(made).toMatchObject({ activation: { type: 'minute', override: true }, duration: { units: 'hour', override: true }, spell: { properties: ['vocal', 'somatic', 'material', 'concentration'] } });
+    const line = (width?: string) => act({ type: 'utility', name: 'Streak', activation: { type: 'action' }, target: { template: { type: 'line', size: '30', ...(width && { width }) } } }).errs;
+    expect(line()).toContain('a line needs its "width"');
+    expect(line('10')).toBe('');
+  });
+
   it('puts a whetstone on a blade: extra damage, and what its wielder has meanwhile as a rider', () => {
     const quote = 'Spend 10 minutes honing a melee weapon with this stone.';
     const honed = { quote: 'it deals an extra 1d4 cold damage', foundryId: 'honed', name: 'Frost-Honed', type: 'enchantment', duration: { value: 8, units: 'hours' } };

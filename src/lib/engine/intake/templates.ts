@@ -9,7 +9,7 @@
  * it is part of every call's id, so a new version asks again.
  */
 
-export const TEMPLATE_VERSION = 'intake-11';
+export const TEMPLATE_VERSION = 'intake-12';
 
 export const RULES = `You turn a homebrew creator's rules text into Foundry VTT data for the dnd5e system ({{DND5E_VERSION}}, Foundry {{FOUNDRY_VERSION}}). A converter has already read each record's 5etools fields, and for most kinds some regular phrasing (the KIND guide says what); you get its reading. Your job is only what it missed: actions, saves, damage, healing, uses and conditions that the rules text states in the creator's own words. Aim for the document that plays best in dnd5e for what the text says: what a player would otherwise roll, count or remember by hand, each part on the activity that causes it. Another module's way of doing a similar thing is no guide.
 
@@ -57,7 +57,7 @@ Every activity
                  spellSlot: false }                             // only for spells, see rule 7
   uses: { max: "formula", recovery: [ { period: ENUM recovery, type: "recoverAll" | "loseAll" | "formula", formula: "1" } ] }  // uses of this activity alone; loseAll: they are gone then
   range: { value: "60", units: "ft" | "self" | "touch" | "spec" | "any", special: "" }   // "self" when left out, so a distance needs its "ft"
-  target: { affects: { type: ENUM target, count: "1", choice: false, special: "" }, template: { type: ENUM area, size: "15", count: "1" } }
+  target: { affects: { type: ENUM target, count: "1", choice: false, special: "" }, template: { type: ENUM area, size: "15", width: "5" (a line's, always), count: "1" } }
   duration: { value: "1", units: "inst" | "round" | "minute" | "hour" | "day" | "perm" | "spec", concentration: true }
   effects: [ { foundryId: "<an effect's foundryId>", onSave: false } ]   // the effects this activity applies
   "override": true goes inside activation, range, target or duration, never on the activity: on a spell or a cast when that field differs from the spell's, on a weapon for a range other than the weapon's
@@ -71,7 +71,8 @@ check    check: { associated: [ENUM skill or tool], ability: ENUM ability, dc: {
 damage   damage: { parts: [DAMAGE], critical: { allow: true } }           // damage with no roll to hit and no save; critical.allow when it comes with a hit, so a critical hit doubles it
 heal     healing: DAMAGE with types ["healing"] or ["temphp"]
 utility  roll: { name: "", formula: "1d4" }                               // a roll that isn't damage, healing, an attack or a save
-cast     spell: { uuid: "@spell[Name|Source]", level: number, challenge: { override: true, attack: number, save: number } }
+cast     spell: { uuid: "@spell[Name|Source]", level: number, challenge: { override: true, attack: number, save: number },
+           properties: ["vocal", "somatic", "material"] }   // what this casting does without: all three from an item; add "concentration" when the text says it needs none
 summon   profiles: [ { name: "...", uuid: "@creature[Name|Source]", count: "1" } ]
 teleport teleport: { range: { value: "30", units: "ft" } }
 
