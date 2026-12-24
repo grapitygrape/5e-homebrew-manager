@@ -101,6 +101,11 @@ export function activityLine(a: Obj, doc: Obj): string {
     );
   if (isObj(a.healing)) bits.push(`heal ${dice(a.healing)} ${(Array.isArray(a.healing.types) ? a.healing.types : []).join('/')}`);
   if (isObj(a.roll) && a.roll.formula) bits.push(`roll ${String(a.roll.formula)}`);
+  if (a.type === 'enchant') {
+    const r = isObj(a.restrictions) ? a.restrictions : {};
+    const only = [r.categories, r.properties].flatMap((v) => (Array.isArray(v) ? v.map(String) : []));
+    bits.push(isObj(a.enchant) && a.enchant.self ? 'enchants itself' : `enchants ${r.allowMagical ? '' : 'a nonmagical '}${String(r.type || 'item')}${only.length ? ` (${only.join('/')})` : ''}`);
+  }
   const cons = isObj(a.consumption) ? a.consumption : {};
   const spends = (Array.isArray(cons.targets) ? cons.targets.filter(isObj) : []).map(
     (t) => `${String(t.type)} ${String(t.value ?? '')}${isObj(t.scaling) && t.scaling.mode ? ' (scales)' : ''}`,
@@ -130,9 +135,9 @@ export function documentLines(doc: RecordDoc | undefined): string[] {
   for (const a of Object.values(isObj(s.activities) ? s.activities : {})) if (isObj(a)) lines.push(`  ${activityLine(a, d)}`);
   for (const e of Array.isArray(d.effects) ? d.effects.filter(isObj) : []) {
     const sys = isObj(e.system) ? e.system : {};
-    const ch = (Array.isArray(sys.changes) ? sys.changes.filter(isObj) : []).map((c) => `${String(c.key)} ${String(c.type ?? c.mode)} ${String(c.value)}`);
+    const ch = (Array.isArray(sys.changes) ? sys.changes.filter(isObj) : []).map((c) => `${String(c.key)} ${String(c.type ?? c.mode)} ${isObj(c.value) ? JSON.stringify(c.value) : String(c.value)}`);
     const dur = isObj(e.duration) && e.duration.value ? ` for ${String(e.duration.value)} ${String(e.duration.units ?? '')}` : '';
-    lines.push(`  effect "${String(e.name)}"${Array.isArray(e.statuses) && e.statuses.length ? ` [${e.statuses.join(',')}]` : ''}${ch.length ? ` ${ch.join('; ')}` : ''}${dur}${e.transfer ? ' (transfer)' : ''}`);
+    lines.push(`  ${e.type === 'enchantment' ? 'enchantment' : 'effect'} "${String(e.name)}"${Array.isArray(e.statuses) && e.statuses.length ? ` [${e.statuses.join(',')}]` : ''}${ch.length ? ` ${ch.join('; ')}` : ''}${dur}${e.transfer ? ' (transfer)' : ''}`);
   }
   const adv = isObj(s.advancement) ? Object.values(s.advancement).filter(isObj) : [];
   for (const a of adv) {

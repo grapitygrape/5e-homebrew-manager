@@ -11,6 +11,7 @@ import {
   emptyOverlay,
   gateAll,
   findRecord,
+  fixedParts,
   gateFamily,
   onlyRecords,
   hasMechanics,
@@ -1072,11 +1073,17 @@ describe('items beside side data, a world and the book\'s own rules', () => {
     expect(save({ calculation: 'spellcasting' }).warns).toContain('"assumed": true');
   });
 
-  it('takes a blank DC only where the text describes one it does not give, and leftOut says so', () => {
+  it("refuses a blank DC where the text only names one, and takes the user's own, marked assumed", () => {
     const quote = 'It makes a Wisdom saving throw against the DC of whoever brewed it.';
-    const save = { activities: [{ quote, type: 'save', activation: { type: 'special' }, save: { ability: ['wis'] } }] };
-    expect(check('Hazy Phial', save).errs).toContain("leftOut doesn't tell the creator");
-    expect(check('Hazy Phial', { ...save, leftOut: [{ quote, reason: "the brewer's DC" }] }).errs).toBe('');
+    const save = (dc: object, assumed: boolean) =>
+      check('Hazy Phial', {
+        activities: [{ quote, type: 'save', activation: { type: 'special' }, save: { ability: ['wis'], dc } }],
+        leftOut: [{ quote, reason: "the brewer's DC; this is the user's own", ...(assumed ? { assumed } : {}) }],
+      });
+    const blank = save({}, false).errs;
+    expect(blank).toContain("the user's own");
+    expect(blank).toContain('which DC the text meant');
+    expect(save({ calculation: 'spellcasting' }, true)).toMatchObject({ errs: '', flags: ['assumed-rule'] });
   });
 
   it('warns of uses nothing brings back, unless the wait is one dnd5e has no recovery for', () => {
@@ -1201,3 +1208,138 @@ describe('the rules on keep and change', () => {
 });
 
 void readExport;
+
+describe('changing another item, and Armor Class', () => {
+  const S = 'TestBrew';
+  const items = {
+    _meta: { sources: [{ json: S, abbreviation: 'TB', full: 'Test Brew' }] },
+    item: [
+      { name: 'Oil of the Bright Edge', source: S, type: 'P', rarity: 'rare', entries: ['You can spend 1 minute coating one weapon with this oil. For 1 hour, the weapon is magical and has a +2 bonus to attack and damage rolls.'] },
+      { name: 'Frost Whetstone', source: S, type: 'G', rarity: 'uncommon', entries: ['Spend 10 minutes honing a melee weapon with this stone. For 8 hours, it deals an extra {@damage 1d4} cold damage, and its wielder has resistance to cold damage. The stone works once per day.'] },
+      { name: 'Turtle Charm', source: S, rarity: 'rare', wondrous: true, entries: ['While you wear this charm, your Armor Class equals 18.'] },
+    ],
+  };
+  const ctx = prepareIntake(items, { refs, exporter });
+  const call = planIntake(ctx, emptyIntakeState(), gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) }))[0];
+  const check = (name: string, rec: Record<string, unknown>) => {
+    const res = checkCall(ctx, call, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop: 'item', name, source: S }, verdict: 'change', why: 'x', ...rec }] })}\n\`\`\``);
+    const r = res.records.find((x) => x.key.name === name)!;
+    const exported = exporter(applyIntakeOverlay(items, withAccepted(emptyOverlay(), [overlayRecord(r, { hash: '', call: '', dnd5e: refs.dnd5e, at: '' })])).brew);
+    const data = exported.packs.flatMap((p) => p.documents).find((d) => d.name === name)!.data as unknown as {
+      system: { activities: Record<string, Record<string, unknown>>; uses: object };
+      effects: { _id: string; type: string; transfer: boolean; duration?: object; system: { changes: { key: string; type: string; value: unknown }[] } }[];
+      flags: { dnd5e?: { riders?: object } };
+    };
+    return { ...r, errs: r.errors.join('\n'), after: res.dry.get(r.id)?.after.join('\n') ?? '', data };
+  };
+  const mgc = { key: 'system.properties', mode: 'add', value: 'mgc' };
+  const plus2 = { key: 'system.magicalBonus', mode: 'upgrade', value: '2' };
+  const oil = (changes: object[], over: object = {}, act: object = {}) => {
+    const quote = 'You can spend 1 minute coating one weapon with this oil.';
+    const use = Object.values((ctx.reading.byRecord.get('item|oil of the bright edge|testbrew')!.data.system as { activities: Record<string, { _id: string }> }).activities)[0]._id;
+    return check('Oil of the Bright Edge', {
+      system: { uses: { max: '1', autoDestroy: true } },
+      activities: [
+        { foundryId: use, drop: true },
+        { quote, type: 'enchant', activation: { type: 'minute', value: 1 }, consumption: { targets: [{ type: 'itemUses', value: '1' }] }, effects: [{ foundryId: 'bright' }], restrictions: { type: 'weapon', allowMagical: true }, ...act },
+      ],
+      effects: [{ quote: 'the weapon is magical and has a +2 bonus', foundryId: 'bright', name: 'Bright Edge', type: 'enchantment', changes, duration: { value: 1, units: 'hours' }, ...over }],
+    });
+  };
+
+  it('puts an oil on a weapon: an enchant activity with an enchantment that works', () => {
+    const r = oil([{ key: 'name', mode: 'override', value: 'Bright {}' }, mgc, plus2], { transfer: true });
+    expect(r.errs).toBe('');
+    expect(r.after).toMatch(/^ {2}enchant \| minute \| enchants weapon \| spends itemUses 1 \| applies Bright Edge$/m);
+    expect(r.after).toContain('enchantment "Bright Edge" name override Bright {}; system.properties add mgc; system.magicalBonus upgrade 2 for 1 hours');
+    const acts = Object.values(r.data.system.activities);
+    expect(acts).toHaveLength(1);
+    expect(r.data.effects).toHaveLength(1);
+    const [bright] = r.data.effects;
+    expect(acts[0]).toMatchObject({ type: 'enchant', effects: [{ _id: bright._id }], restrictions: { type: 'weapon', allowMagical: true } });
+    // Not on whoever carries the jar.
+    expect(bright).toMatchObject({ type: 'enchantment', transfer: false, duration: { value: 1, units: 'hours' } });
+  });
+
+  it('puts a whetstone on a blade: extra damage, and what its wielder has meanwhile as a rider', () => {
+    const quote = 'Spend 10 minutes honing a melee weapon with this stone.';
+    const honed = { quote: 'it deals an extra 1d4 cold damage', foundryId: 'honed', name: 'Frost-Honed', type: 'enchantment', duration: { value: 8, units: 'hours' } };
+    const reply = (value: unknown) => ({
+      type: 'equipment',
+      system: { type: { value: 'wondrous' }, uses: { max: '1', recovery: [{ period: 'day', type: 'recoverAll' }] } },
+      activities: [
+        { quote, type: 'enchant', activation: { type: 'minute', value: 10 }, consumption: { targets: [{ type: 'itemUses', value: '1' }] }, effects: [{ foundryId: 'honed', riders: { effect: [{ foundryId: 'warded-against-cold' }] } }], restrictions: { type: 'weapon', categories: ['simpleM', 'martialM'], allowMagical: true } },
+      ],
+      effects: [
+        { ...honed, changes: [{ key: 'system.damage.parts', mode: 'add', value }] },
+        { quote: 'its wielder has resistance to cold damage', foundryId: 'warded-against-cold', name: 'Frost Ward', changes: [{ key: 'system.traits.dr.value', mode: 'add', value: 'cold' }] },
+      ],
+    });
+    // (An id over 16 letters is cut where a rider names it too.)
+    const r = check('Frost Whetstone', reply({ number: 1, denomination: 4, types: ['cold'] }));
+    expect(r.errs).toBe('');
+    expect(r.after).toContain('enchants weapon (simpleM/martialM)');
+    expect(r.after).toContain('system.damage.parts add {"number":1,"denomination":4,"types":["cold"]}');
+    const [act] = Object.values(r.data.system.activities);
+    const [stone, ward] = r.data.effects;
+    expect(act.effects).toEqual([{ _id: stone._id, riders: { effect: [ward._id] } }]);
+    expect(stone.system.changes[0].value).toEqual({ number: 1, denomination: 4, types: ['cold'] });
+    // Always on for the blade's bearer, and hidden on the stone.
+    expect(ward).toMatchObject({ type: 'base', transfer: true });
+    expect(r.data.flags.dnd5e?.riders).toEqual({ effect: [ward._id] });
+    expect(check('Frost Whetstone', reply({ number: 2, denomination: 8, types: ['cold'] })).errs).toContain("2d8 isn't in the record's text");
+    expect(check('Frost Whetstone', reply('1d4')).errs).toContain('is a DAMAGE');
+  });
+
+  it('refuses an enchantment that would do nothing, and says what to write', () => {
+    expect(oil([]).errs).toContain('leaves the item as it was');
+    expect(oil([mgc, plus2], {}, { effects: [] }).errs).toContain('it applies no enchantment');
+    expect(oil([plus2]).errs).toContain('only on a magic item');
+    expect(oil([mgc, { key: 'system.attributes.ac.bonus', mode: 'add', value: '1' }]).errs).toContain('named in the activity\'s "riders"');
+    expect(oil([mgc, { ...mgc, value: 'shiny' }]).errs).toContain('"shiny"');
+    // An effect on the user in place of one on the weapon.
+    const onUser = oil([plus2], { type: undefined }).errs;
+    expect(onUser).toContain('"type": "enchantment"');
+    expect(onUser).toContain("is an item's");
+    expect(oil([mgc, plus2], {}, { type: 'utility' }).errs).toContain('only an activity of type "enchant" applies');
+    expect(oil([mgc, plus2], {}, { restrictions: { type: 'sword' } }).errs).toContain('"sword"');
+    // On the item itself, which is magical: dnd5e refuses that unless it's allowed.
+    const self = oil([mgc, plus2], {}, { restrictions: { type: 'consumable' }, enchant: { self: true } });
+    expect(self.errs).toBe('');
+    expect(Object.values(self.data.system.activities)[0]).toMatchObject({ enchant: { self: true }, restrictions: { type: 'consumable', allowMagical: true } });
+  });
+
+  const armor = (...changes: object[]) =>
+    check('Turtle Charm', { effects: [{ quote: 'While you wear this charm, your Armor Class equals 18.', foundryId: 'shell', name: 'Shell', transfer: true, changes }] });
+  const ac = (key: string, mode: string, value: unknown) => ({ key: `system.attributes.ac.${key}`, mode, value });
+
+  it('writes an Armor Class as a base a shield adds to, a bonus, a floor or a fixed number', () => {
+    const base = armor(ac('formulas', 'add', { formula: '18' }));
+    expect(base.errs).toBe('');
+    expect(base.data.effects[0].system.changes[0]).toMatchObject({ key: 'system.attributes.ac.formulas', type: 'add', value: { formula: '18' } });
+    for (const c of [ac('formulas', 'add', { formula: '13 + @abilities.dex.mod', armored: false }), ac('bonus', 'add', '1'), ac('min', 'upgrade', '16'), ac('override', 'override', '20')]) expect(armor(c).errs).toBe('');
+    // The old way, which dnd5e still reads when it is whole.
+    expect(armor(ac('calc', 'override', 'custom'), ac('formula', 'override', '18')).errs).toBe('');
+    expect(armor(ac('calc', 'override', 'flat'), ac('flat', 'override', '18')).errs).toBe('');
+  });
+
+  it('refuses an Armor Class change dnd5e ignores', () => {
+    expect(armor(ac('flat', 'override', '18')).errs).toContain('flat alone does nothing');
+    expect(armor(ac('formula', 'override', '18')).errs).toContain('system.attributes.ac.formulas');
+    expect(armor(ac('calc', 'override', 'custom')).errs).toContain('no formula');
+    expect(armor(ac('calc', 'override', 'flat')).errs).toContain('makes it 0');
+    expect(armor(ac('formulas', 'override', { formula: '18' })).errs).toContain('takes mode "add"');
+    expect(armor(ac('formulas', 'add', { formula: '13 + @dex' })).errs).toContain('@dex');
+  });
+
+  it('gives the shapes and keys for both in the prompt, each only while dnd5e has the key', () => {
+    const prompt = promptForCall(ctx, call).text;
+    expect(prompt).toContain('type: "enchantment"');
+    expect(prompt).toContain('ITEM KEYS');
+    expect(prompt).toMatch(/"your AC equals 18".*system\.attributes\.ac\.formulas/);
+    for (const key of prompt.match(/\b(?:system\.(?:damage|armor|properties|magicalBonus)|activities\[)[\w.[\]]*[\w\]]/g)!.filter((k) => !/^system\.(damage|armor)$/.test(k)))
+      expect(refs.itemKeys).toContain(key);
+    expect(fixedParts('creature', refs)).not.toHaveProperty('enchant');
+    expect(fixedParts('creature', refs).shapes).not.toContain('enchant');
+  });
+});

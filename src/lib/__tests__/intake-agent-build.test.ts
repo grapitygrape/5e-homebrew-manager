@@ -247,6 +247,17 @@ describe('the agent route, on a build', () => {
     expect(Object.keys(out).sort()).toEqual(['counts', 'failed', 'file', 'dir', 'outcome', 'problems', 'report', 'review', 'toFile', 'unchecked', 'waiting'].sort());
   });
 
+  it('plan asks about every record, and only about the gaps when told to', async () => {
+    const { io } = fakeIo();
+    const planned = async (args: object) => {
+      intakeRun.planIntakeRun.mockClear();
+      await runIntakeAgentOp('plan', { file: 'Test.json', ...args }, io);
+      return (intakeRun.planIntakeRun.mock.calls[0][1] as { gapsOnly?: boolean }).gapsOnly;
+    };
+    expect(await planned({})).toBe(false);
+    expect(await planned({ gapsOnly: true })).toBe(true);
+  });
+
   it('build takes its file from the source, and refuses a different one', async () => {
     const { disk, io } = fakeIo();
     await expect(runIntakeAgentOp('build', args({ file: 'Other.json' }), io)).rejects.toThrow(/source\.file/);

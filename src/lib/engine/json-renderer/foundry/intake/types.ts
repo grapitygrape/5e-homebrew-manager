@@ -53,6 +53,12 @@ export interface IntakeReference {
    * most come first.
    */
   keys: string[];
+  /**
+   * Change keys an enchantment (an effect of type "enchantment") may use on
+   * the item it is put on: the ones dnd5e's own enchantments use most, then
+   * others its code reads.
+   */
+  itemKeys: string[];
   /** Per prompt kind (`spell`, `item`, `feature`, `species`, `creature`):
    * dnd5e documents pruned to what the prompt shows. */
   examples: Record<string, Record<string, unknown>[]>;

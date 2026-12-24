@@ -5,10 +5,10 @@ description: Use when running the LLM intake pass on a homebrew file (the "Prepa
 
 # Homebrew intake: answer the manager's calls
 
-The 5e Homebrew Manager's intake pass ("Prepare for Foundry") finds
-records whose Foundry export is missing what their text says (an action,
-a save, damage, a use, a condition, a proficiency) and writes one prompt
-per **call** (a class, a subclass, a species, a creature, or a batch of
+The 5e Homebrew Manager's intake pass ("Prepare for Foundry") asks a
+model about every record: does its Foundry export do what its text says
+(an action, a save, damage, a use, a condition, a proficiency)? It writes
+one prompt per **call** (a class, a subclass, a species, a creature, or a batch of
 spells, items, feats). You are the model: you read each prompt, write the
 reply file it asks for, and fix what the checks reject. The manager keeps
 everything in its app data folder, not in the homebrew file:
@@ -45,7 +45,7 @@ If it says the manager isn't open, ask the user to open it.
 | --- | --- |
 | `files` | the homebrew files the app lists (use the `file` name exactly) |
 | `status` | counts; `waiting` calls with their `prompt` and `reply` paths; `unchecked` replies; `failed` records with reasons; `review`: proposals by family (ids, and `held` ones); `report` path |
-| `plan` | gates the records and writes the calls (`--all` asks about every record; `--call-tokens <n>`: about n tokens of records per call, kept as the book's size, see below). Also writes deterministic fixes (table roll headers), which need no answer |
+| `plan` | writes the calls, asking about every record (`--gaps-only`: only those the converter reports a gap in; use it only when the user asks for fewer; `--call-tokens <n>`: about n tokens of records per call, kept as the book's size, see below). Also writes deterministic fixes (table roll headers), which need no answer |
 | `check` | checks new replies (`--call <id>` one call again, `--again` all); answers with the outcome and the status. On a file with a build in progress it also moves the build forward (see "Build a new source") |
 | `accept` | `--records <id,id>`, `--family "<words>"` or `--all`; a family or all leaves out `held` proposals (they need `--records`) |
 | `reject`, `redo` | `--records <id,…>` [`--note "…"`] |
@@ -85,7 +85,7 @@ node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/intake
 - `--site`: the site's `data` folder, if the brew `_copy`s site records;
 - `--schema`: the homebrew schema folder (`schema/brew`), for the schema check.
 
-Commands: `plan` (`--call-tokens <n>`, also `--batch-tokens`, `--batch-records`), `status`, `check [--call <id>] [--again]`, `accept`,
+Commands: `plan` (`--gaps-only`, `--call-tokens <n>`, also `--batch-tokens`, `--batch-records`), `status`, `check [--call <id>] [--again]`, `accept`,
 `reject`, `redo`, `undo`, `paste`, `ingest`, `export`, `apply-to-file`.
 Each takes 20-40 s on a slow folder: that's loading, not work.
 
@@ -112,7 +112,8 @@ For each call to answer (section 1):
    - Change the converter's activities by their ids (`foundryId`), add new
      ones without, drop with `{"foundryId": "…", "drop": true}`.
    - Only fields, enums, change keys and formula variables the prompt
-     lists. Dice and DCs from the text, never from memory.
+     lists. Dice and DCs from the text, never from memory. A save never has
+     a blank DC (rule 6 says what to write when the text gives none).
    - Never write advancements. Species, backgrounds and class features may
      propose fields in `native` (the kind's guide lists which);
      "choose N of the following" goes in `options`; a number that grows

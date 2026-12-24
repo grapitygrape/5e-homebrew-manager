@@ -6,7 +6,7 @@
 //   node intake.mjs <op> --data "<app data folder>" [--file "<Book>.json"] [options]
 //
 // ops: files, status, plan, check, build, accept, reject, redo, undo, apply-to-file
-// options: --call <id>  --again  --all  --records <id,id>  --family <words>
+// options: --call <id>  --again  --all  --gaps-only  --records <id,id>  --family <words>
 //          --note "<text>"  --dry-run  --call-tokens <n>  --json '<extra args as JSON>'
 //
 // The address and key come from <app data>/content/intake/agent.json, which
@@ -46,6 +46,7 @@ const args = {
   ...(opt('note') ? { note: opt('note') } : {}),
   ...(flag('again') ? { again: true } : {}),
   ...(flag('all') ? { all: true } : {}),
+  ...(flag('gaps-only') ? { gapsOnly: true } : {}),
   ...(flag('dry-run') ? { dryRun: true } : {}),
   ...(opt('call-tokens') ? { callTokens: Number(opt('call-tokens')) } : {}),
   ...(opt('json') ? JSON.parse(opt('json')) : {}),

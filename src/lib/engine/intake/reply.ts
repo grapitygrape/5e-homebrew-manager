@@ -11,7 +11,9 @@
  *      reference data; ids name the converter's activities; effect links
  *      resolve; no activities or uses on loot or a container, and nothing the
  *      converter wrote lost without a word; no dice in a uses maximum; native
- *      fields from the kind's list; a save with no DC said in leftOut;
+ *      fields from the kind's list; no save with a blank DC; an enchant
+ *      activity with an enchantment that changes the item; no Armor Class
+ *      change dnd5e ignores;
  *      materials that exist;
  *      options name the record's own sub-entries; scale identifiers new.
  *   3. Schema: the side-data entry and each native edit against the brew
@@ -545,6 +547,17 @@ function namedEntries(v: unknown, out: Set<string> = new Set()): Set<string> {
   return out;
 }
 
+/** What it takes for dnd5e to read an old-style Armor Class change (`prepareArmorClass`). */
+function armorClassProblem(changes: Obj[]): string | undefined {
+  const of = (k: string) => changes.find((x) => x.key === `system.attributes.ac.${k}`);
+  const calc = String(of('calc')?.value ?? '');
+  const base = 'write system.attributes.ac.formulas, "add", {"formula": "…"} for a base Armor Class';
+  if (calc === 'custom' && !of('formula')) return `Armor Class "custom" with no formula does nothing; ${base}`;
+  if (of('formula') && calc !== 'custom') return `system.attributes.ac.formula alone does nothing; ${base}`;
+  if ((calc === 'flat') !== !!of('flat')) return `system.attributes.ac.${calc === 'flat' ? 'calc "flat" alone makes it 0' : 'flat alone does nothing'}; ${base}, or system.attributes.ac.override for one nothing changes`;
+  return undefined;
+}
+
 /** A dotted path's value; a number segment indexes an array (`entries.2.colLabels.0`). */
 export const getPath = (o: Obj, path: string): unknown =>
   path
@@ -578,7 +591,9 @@ function shortIds(r: Obj): Obj {
   }
   if (!short.size) return r;
   const out = clone(r);
-  for (const x of [...list(out.effects), ...list(out.activities).flatMap((a) => list(a.effects))]) {
+  const linked = list(out.activities).flatMap((a) => list(a.effects));
+  const ridden = linked.flatMap((x) => (isObj(x.riders) ? list(x.riders.effect) : []));
+  for (const x of [...list(out.effects), ...linked, ...ridden]) {
     const id = short.get(String(x.foundryId ?? ''));
     if (id) x.foundryId = id;
   }
@@ -827,6 +842,14 @@ export function checkReply(
       ...effectsIn.filter((x) => !x.drop).map((x) => String(x.foundryId ?? '')),
       ...ourEffects.map((x) => String(x._id)),
     ]);
+    // The enchantments among them, which change an item and not a creature.
+    const enchantments = new Set<string>([
+      ...ourEffects.filter((x) => x.type === 'enchantment').map((x) => String(x._id)),
+      ...effectsIn.filter((x) => !x.drop && x.type === 'enchantment').map((x) => fullId(x.foundryId)),
+    ]);
+    /** The effects that only the item an enchantment is put on has. */
+    const ridden = new Set<string>();
+    const applied = new Set<string>();
     const activities: Obj[] = [];
     const droppedActs = new Set<string>();
     // A magic variant's own enchantment is always written; it isn't the reply's to repeat.
@@ -934,16 +957,13 @@ export function checkReply(
       for (const [i, dc] of [save ? (isObj(save.dc) ? save.dc : {}) : undefined, check?.dc].entries()) {
         if (!isObj(dc)) continue;
         c.enumIs(`${aw} dc`, dc.calculation, ['', 'spellcasting', ...ABL]);
-        // dnd5e reads a save's blank DC as 0: one the text gives no DC takes
-        // the user's own (rebuild decision 107), and of one it only
-        // describes the creator has to hear. (A check without one is just rolled.)
-        if (i === 0 && !dc.calculation && !dc.formula) {
-          if (!hasDc)
-            c.errors.push(`${aw}: no DC, which dnd5e reads as 0. The text gives none, so write the user's own ("calculation": "spellcasting", or the ability a weapon attacks with) and say so in leftOut with "assumed": true`);
-          else if (leftOut.some((x) => /\bDCs?\b|\bsav(e|es|ing)\b/i.test(`${String(x.quote ?? '')} ${String(x.reason ?? '')}`)))
-            c.warnings.push(`${aw}: no DC, which dnd5e reads as 0: the creator has to set it`);
-          else c.errors.push(`${aw}: no DC, and leftOut doesn't tell the creator; say it there with the sentence that asks for the roll`);
-        }
+        // dnd5e reads a save's blank DC as 0: one the text gives no DC, or
+        // only names, takes the user's own (rebuild decisions 107 and
+        // 118). (A check without one is just rolled.)
+        if (i === 0 && !dc.calculation && !dc.formula)
+          c.errors.push(
+            `${aw}: no DC, which dnd5e reads as 0. ${hasDc ? "Write the one the text or the CONTEXT gives; when the text only names it, the user's own" : "The text gives none, so write the user's own"} ("calculation": "spellcasting", the ability a weapon attacks with, or the class's spellcasting ability for its feature), and say so in leftOut with "assumed": true${hasDc ? ' and which DC the text meant' : ''}`,
+          );
         c.formula(`${aw} dc`, dc.formula);
       }
       // A DC of the reply's own where the text gives none. A spell's is the
@@ -981,9 +1001,41 @@ export function checkReply(
       }
       if (isObj(full.healing)) c.damage(`${aw} healing`, [full.healing]);
       if (isObj(full.roll)) c.formula(`${aw} roll`, full.roll.formula);
-      for (const x of Array.isArray(full.effects) ? full.effects.filter(isObj) : [])
-        if (!effIds.has(String(x.foundryId ?? x._id ?? '')))
-          c.errors.push(`${aw}: applies effect ${String(x.foundryId ?? x._id)}, which the reply doesn't define`);
+      const enchants = full.type === 'enchant';
+      const links = Array.isArray(full.effects) ? full.effects.filter(isObj) : [];
+      for (const x of links) {
+        const eid = String(x.foundryId ?? x._id ?? '');
+        applied.add(fullId(eid));
+        if (!effIds.has(eid)) c.errors.push(`${aw}: applies effect ${eid}, which the reply doesn't define`);
+        else if (enchants !== enchantments.has(fullId(eid)))
+          c.errors.push(
+            enchants
+              ? `${aw}: "${eid}" is an effect on a creature; an enchant activity applies one with "type": "enchantment", which changes the item`
+              : `${aw}: "${eid}" is an enchantment, which only an activity of type "enchant" applies`,
+          );
+        const riders = isObj(x.riders) ? x.riders : undefined;
+        if (!riders) continue;
+        // Named by a bare id, or as the schema has it.
+        if (Array.isArray(riders.effect)) riders.effect = riders.effect.map((y) => (typeof y === 'string' ? { foundryId: y } : y));
+        for (const y of Array.isArray(riders.effect) ? riders.effect.filter(isObj) : []) {
+          const rid = String(y.foundryId ?? '');
+          if (!effIds.has(rid) || enchantments.has(fullId(rid))) c.errors.push(`${aw}: rider "${rid}" isn't an ordinary effect the reply defines`);
+          ridden.add(fullId(rid));
+        }
+      }
+      if (enchants) {
+        if (!links.length && (!fid || rest.type || rest.effects)) c.errors.push(`${aw}: it applies no enchantment, so it does nothing: name one from "effects" (ENCHANTMENT) with what it changes on the item`);
+        const limits = isObj(full.restrictions) ? full.restrictions : {};
+        c.enumIs(`${aw} restrictions type`, limits.type, DOC_TYPES);
+        for (const x of Array.isArray(limits.categories) ? limits.categories : [])
+          c.enumIs(`${aw} restrictions category`, x, [...e.weaponTypes, ...e.armor, ...e.miscEquipment, ...e.consumableTypes, ...e.toolTypes, ...e.lootTypes]);
+        for (const x of Array.isArray(limits.properties) ? limits.properties : []) c.enumIs(`${aw} restrictions property`, x, e.properties);
+        if (!limits.type && [limits.categories, limits.properties].some((x) => Array.isArray(x) && x.length))
+          c.errors.push(`${aw}: dnd5e reads restrictions on category and property only with a "type" beside them`);
+        // The item it is on may be magical, and dnd5e would refuse it.
+        if (isObj(full.enchant) && full.enchant.self === true) full.restrictions = { ...limits, allowMagical: true };
+        else if (isObj(full.enchant)) delete full.enchant.self;
+      }
       if (isSpell && doc && isObj(doc.data.system)) {
         const spell = doc.data.system;
         if (isObj(full.activation) && !full.activation.override && full.activation.type &&
@@ -1018,18 +1070,47 @@ export function checkReply(
       }
       for (const s of Array.isArray(rest.statuses) ? rest.statuses : [])
         c.enumIs(`${ew} status`, s, [...e.conditions, ...e.statuses]);
-      for (const ch of Array.isArray(rest.changes) ? rest.changes.filter(isObj) : []) {
+      const enchants = enchantments.has(fullId(rest.foundryId));
+      const changesIn = Array.isArray(rest.changes) ? rest.changes.filter(isObj) : [];
+      for (const ch of changesIn) {
         const key = String(ch.key ?? '');
         if (shim[key]) {
           c.warnings.push(`${ew}: key ${key} is dnd5e's old name; rewritten to ${shim[key]}`);
           ch.key = shim[key];
         }
         const has = own && (((isObj(own.system) ? own.system.changes : own.changes) ?? []) as unknown[]).some((o) => isObj(o) && o.key === ch.key);
-        if (!has && !patterns.some((p) => p.test(String(ch.key)))) c.errors.push(`${ew}: change key ${String(ch.key)} isn't one dnd5e's own content uses`);
+        const onItem = refs.itemKeys.includes(String(ch.key));
+        const onActor = patterns.some((p) => p.test(String(ch.key)));
+        if (!has && !(enchants ? onItem : onActor))
+          c.errors.push(
+            enchants && onActor
+              ? `${ew}: ${String(ch.key)} is a creature's, and an enchantment changes an item: put it in an effect of its own, named in the activity's "riders"`
+              : !enchants && onItem
+                ? `${ew}: ${String(ch.key)} is an item's, which only an effect with "type": "enchantment" changes`
+                : `${ew}: change key ${String(ch.key)} isn't one ${enchants ? 'of the ITEM KEYS' : "dnd5e's own content uses"}`,
+          );
         c.enumIs(`${ew} change mode`, ch.mode, ['add', 'override', 'upgrade', 'downgrade', 'multiply', 'custom']);
         if (/traits\.(dr|di|dv|dm)\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, ch.value, e.damage);
         if (/details\.type\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, ch.value, e.creatureTypes);
         if (/traits\.ci\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, ch.value, e.conditions);
+        if (/\.ac\.formulas?$/.test(String(ch.key))) c.formula(`${ew} Armor Class`, isObj(ch.value) ? ch.value.formula : ch.value);
+        if (/\.ac\.formulas$/.test(String(ch.key)) && (ch.mode !== 'add' || (isObj(ch.value) && !ch.value.formula)))
+          c.errors.push(`${ew}: ${String(ch.key)} takes mode "add" and a value like {"formula": "13 + @abilities.dex.mod"}`);
+        if (!enchants) continue;
+        if (ch.key === 'system.properties') c.enumIs(`${ew} property`, String(ch.value).replace(/^\s*-\s*/, ''), e.properties);
+        if (/damage\.(base\.)?types$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, String(ch.value).replace(/^\s*-\s*/, ''), e.damage);
+        if (ch.key === 'system.damage.parts') {
+          if (isObj(ch.value)) c.damage(`${ew} damage`, [ch.value]);
+          else c.errors.push(`${ew}: the value of system.damage.parts is a DAMAGE, {"number": 1, "denomination": 4, "types": ["cold"]}`);
+        }
+      }
+      const ac = own ? undefined : armorClassProblem(changesIn);
+      if (ac) c.errors.push(`${ew}: ${ac}`);
+      if (enchants && !own) {
+        if (!changesIn.length) c.errors.push(`${ew}: an enchantment with no changes leaves the item as it was; write what it changes (ITEM KEYS), at least its name and description`);
+        if (changesIn.some((x) => /magicalBonus$/.test(String(x.key))) && !changesIn.some((x) => x.key === 'system.properties' && x.value === 'mgc'))
+          c.errors.push(`${ew}: dnd5e counts a magic bonus only on a magic item: add {"key": "system.properties", "mode": "add", "value": "mgc"}, or write a bonus that isn't magic with activities[attack].attack.bonus and system.damage.bonus`);
+        if (!isVariant && !applied.has(fullId(rest.foundryId))) c.errors.push(`${ew}: no enchant activity applies it`);
       }
       if (isObj(rest.duration) && rest.duration.units)
         c.enumIs(`${ew} duration`, rest.duration.units, ['seconds', 'minutes', 'hours', 'days', 'rounds', 'turns']);
@@ -1042,6 +1123,9 @@ export function checkReply(
       const full: Obj = own ? { ...asSideEffect(own), ...textOf(creatorsEffect(own)), ...rest, foundryId: String(own._id) } : rest;
       // One that an activity applies now isn't one to switch on by hand.
       if (own && rest.transfer === false && !('disabled' in rest)) delete full.disabled;
+      // An enchantment is on what it is put on; what rides along is always on there.
+      if (enchants && !own) delete full.transfer;
+      if (ridden.has(fullId(rest.foundryId))) full.transfer = true;
       // The schema writes these two only when true.
       for (const k of ['transfer', 'disabled']) if (full[k] !== true) delete full[k];
       if (own) changedEffects.set(String(own._id), full);

@@ -34,7 +34,7 @@ The renderer then generates one concrete item per matching base item at load tim
       <span class="prop-type">array</span>
     </div>
     <div class="prop-card-val">
-      One or more filter objects; a base item must match <em>any</em> object (and every condition within it) to receive the variant. Conditions are base-item flags/fields — e.g. <code>{ "weapon": true }</code> (all weapons), <code>{ "sword": true }</code>, <code>{ "type": "HA|phb" }</code>, <code>{ "name": "Longsword" }</code>.
+      One or more filter objects; a base item must match <em>any</em> object (and every condition within it) to receive the variant. Conditions are base-item flags/fields — e.g. <code>{ "weapon": true }</code> (all weapons), <code>{ "sword": true }</code>, <code>{ "type": "HA" }</code>, <code>{ "name": "Longsword" }</code>.
       <pre><code class="language-json">"requires": [{ "weapon": true }]</code></pre>
     </div>
   </div>
@@ -99,6 +99,7 @@ This matters most for standalone variant files: `_meta.sources` supplies the sou
   "magicvariant": [
     {
       "name": "+1 Weapon",
+      "type": "GV|DMG",
       "requires": [{ "weapon": true }],
       "inherits": {
         "source": "MyBrew",
@@ -136,7 +137,37 @@ See [meta.md](meta.md) for the full `_meta` schema.
   </div>
 </div>
 
-<code>requires</code> and <code>inherits</code> are also effectively required — a variant with neither selects nothing and transforms nothing.
+<code>requires</code> and <code>inherits</code> are also effectively required — a variant with neither selects nothing and transforms nothing. Give every variant <code>"type": "GV|DMG"</code> too (<code>"GV|XDMG"</code> for the 2024 rules).
+
+### Example: tags and a list
+
+The description goes in `inherits.entries`, with `{@tag}`s and entry objects as in any item.
+
+```json
+{
+  "name": "Gravebell Weapon",
+  "type": "GV|DMG",
+  "requires": [{ "weapon": true }],
+  "inherits": {
+    "source": "MyBrew",
+    "nameSuffix": " of the Gravebell",
+    "page": 12,
+    "rarity": "rare",
+    "reqAttune": true,
+    "bonusWeapon": "+1",
+    "entries": [
+      "You have a {=bonusWeapon} bonus to attack and damage rolls made with this magic weapon. When you hit a creature with it, you can toll the bell, once per day:",
+      {
+        "type": "list",
+        "items": [
+          "The target takes an extra {@damage 2d6} necrotic damage.",
+          "It must succeed on a {@dc 13} Wisdom saving throw or be {@condition frightened} of you until the end of its next turn."
+        ]
+      }
+    ]
+  }
+}
+```
 
 ### Complete Property Index
 
@@ -151,7 +182,7 @@ Every top-level property a `magicvariant` entry may declare. Shared identity pro
     <tr><td><code>excludes</code></td><td>object</td><td>Filter object removing base items from the selected set.</td></tr>
     <tr><td><code>inherits</code></td><td>object</td><td>Properties layered onto each generated variant.</td></tr>
     <tr><td><code>rarity</code></td><td>string</td><td>Rarity at the root (brew-root-rarity form); otherwise set inside <code>inherits</code>.</td></tr>
-    <tr><td><code>type</code></td><td>string</td><td>Item category code, when the variant fixes a type.</td></tr>
+    <tr><td><code>type</code></td><td>string</td><td><code>"GV|DMG"</code> (Generic Variant), or <code>"GV|XDMG"</code> for the 2024 rules. It is the template's own category; each generated item keeps its base item's.</td></tr>
     <tr><td><code>entries</code></td><td>array</td><td>Template-level description text.</td></tr>
     <tr><td><code>alias</code></td><td>array</td><td>Alternate names for search.</td></tr>
     <tr><td><code>group</code></td><td>array</td><td>Item group membership.</td></tr>

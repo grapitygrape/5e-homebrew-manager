@@ -20,9 +20,10 @@
  *   status         counts, calls waiting (prompt and reply paths), replies
  *                  not checked, failed records with reasons, proposals to
  *                  review by family, accepted fields not yet in the file
- *   plan           { all?, callTokens? }: write the calls (and the deterministic
- *                  fixes); callTokens: tokens of records per call, kept as
- *                  the book's size
+ *   plan           { gapsOnly?, callTokens? }: write the calls (and the
+ *                  deterministic fixes), about every record, or with gapsOnly
+ *                  those the converter reports a gap in; callTokens: tokens of
+ *                  records per call, kept as the book's size
  *   check          { call?, again? }: check new replies; status after. On a
  *                  file with a build in progress: the build's replies, the
  *                  stage's next steps, and (in the Foundry stage) the intake's
@@ -102,7 +103,7 @@ export async function runIntakeAgentOp(op: string, args: Args = {}, io: BuildIo 
       return status();
     case 'plan': {
       const callTokens = Number(args.callTokens ?? 0);
-      const outcome = await planIntakeRun(file, { all: args.all === true, io, ...(callTokens > 0 ? { callTokens } : {}) });
+      const outcome = await planIntakeRun(file, { gapsOnly: args.gapsOnly === true, io, ...(callTokens > 0 ? { callTokens } : {}) });
       return { outcome, ...(await status()) };
     }
     case 'check': {

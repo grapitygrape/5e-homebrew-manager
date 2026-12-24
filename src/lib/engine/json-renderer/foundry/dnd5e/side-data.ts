@@ -169,6 +169,7 @@ import { recordContext } from './rules.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import { findInCompendium } from './links.ts';
 import { linkSpell } from './feature-spells.ts';
+import { flagRiders } from './magic-variant.ts';
 import { applyVariantSideData } from './variant-side-data.ts';
 import type {
   ExportedDocument,
@@ -2387,6 +2388,19 @@ export function applySideData(
           return false;
         });
   }
+
+  // What an enchantment adds to the item it is put on isn't this one's own.
+  // Foundry only works that out when an item changes, not when it arrives.
+  if (
+    sideActivities &&
+    Object.values(system.activities as Record<string, Raw>).some(
+      (a) =>
+        a.type === 'enchant' &&
+        Array.isArray(a.effects) &&
+        a.effects.some((e) => isObject(e) && isObject(e.riders)),
+    )
+  )
+    flagRiders(d);
 
   if (made.length) madeEnchantsAndSummons(d, made, opts, notes);
 

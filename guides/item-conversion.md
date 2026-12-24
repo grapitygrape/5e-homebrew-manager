@@ -71,15 +71,16 @@
         <li><code>"M"</code> — Melee Weapon</li>
         <li><code>"R"</code> — Ranged Weapon</li>
         <li><code>"P"</code> — Potion</li>
-        <li><code>"SC"</code> — Scroll</li>
-        <li><code>"RG"</code> — Ring</li>
-        <li><code>"RD"</code> — Rod</li>
-        <li><code>"WD"</code> — Wand</li>
+        <li><code>"SC|DMG"</code> — Scroll (2024 rules: <code>"SC|XPHB"</code>)</li>
+        <li><code>"RG|DMG"</code> — Ring (2024 rules: <code>"RG|XDMG"</code>)</li>
+        <li><code>"RD|DMG"</code> — Rod (2024 rules: <code>"RD|XDMG"</code>)</li>
+        <li><code>"WD|DMG"</code> — Wand (2024 rules: <code>"WD|XDMG"</code>)</li>
         <li><code>"SCF"</code> — Spellcasting Focus</li>
         <li><code>"FD"</code> — Food/Drink</li>
         <li><code>"A"</code> — Ammunition</li>
         <li><code>"OTH"</code> — Other</li>
       </ul>
+      <p>A code with a source (<code>"RG|DMG"</code>) needs it: the bare code is the 2014 Player's Handbook's, which has no rings, rods, wands or scrolls. For an item written for the 2024 rules, give the others one too: <code>"P|XPHB"</code>.</p>
     </div>
   </div>
   <div class="prop-card">
@@ -111,7 +112,7 @@
       <code>entries</code>
       <span class="prop-type">array</span>
     </div>
-    <div class="prop-card-val">Description text. Can include plain strings and entry objects.</div>
+    <div class="prop-card-val">Description text. Can include plain strings and entry objects, such as a list or a table. Dice, DCs, spells, conditions and the like go in <code>{@tag}</code>s (see Example 4).</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -292,7 +293,7 @@
     </div>
     <div class="prop-card-val">
       Charges recovered on recharge. Fixed number or dice expression.
-      <pre><code class="language-json">"rechargeAmount": "1d6 + 4"</code></pre>
+      <pre><code class="language-json">"rechargeAmount": "{@dice 1d6 + 4}"</code></pre>
     </div>
   </div>
   <div class="prop-card">
@@ -591,6 +592,47 @@ A magical wondrous item representing a weightless storage container that also gr
   },
   "entries": [
     "This pouch holds up to 200 pounds of items while remaining weightless. While attuned to it, all of your movement speeds are increased by 10 feet."
+  ]
+}
+```
+
+### Example 4: Tags, a List and a Table
+
+A wand whose text rolls dice, forces a save and casts a spell. The tags make the site's rolls and links; the list and the table are entry objects among the paragraphs. A table's roll column is headed by its die, and `colStyles` gives each column's width in twelfths.
+
+```json
+{
+  "name": "Wand of Fickle Weather",
+  "source": "MyHomebrew",
+  "page": 22,
+  "type": "WD|DMG",
+  "rarity": "rare",
+  "reqAttune": "by a spellcaster",
+  "charges": 5,
+  "recharge": "dawn",
+  "rechargeAmount": "{@dice 1d4 + 1}",
+  "attachedSpells": { "charges": { "2": ["fog cloud"] } },
+  "entries": [
+    "This wand has 5 charges and regains {@dice 1d4 + 1} expended charges daily at dawn. While holding it, you can use an action to expend charges for one of these effects:",
+    {
+      "type": "list",
+      "items": [
+        "{@b Fog (2 charges).} You cast {@spell fog cloud}.",
+        "{@b Squall (1 charge).} One creature within 60 feet of you must succeed on a {@dc 14} Strength saving throw or take {@damage 2d8} cold damage and be knocked {@condition prone}."
+      ]
+    },
+    "When you expend the last charge, roll on the table below.",
+    {
+      "type": "table",
+      "caption": "Fickle Weather",
+      "colLabels": ["d6", "Effect"],
+      "colStyles": ["col-2 text-center", "col-10"],
+      "rows": [
+        ["1–2", "It rains on you for 1 hour."],
+        ["3–5", "Nothing happens."],
+        ["6", "The wand regains 1 charge."]
+      ]
+    }
   ]
 }
 ```

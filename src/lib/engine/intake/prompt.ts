@@ -16,7 +16,7 @@ import type { IntakeFamily, IntakeRecord } from './families.ts';
 import { MODEL_GAP_KINDS, type GateReason } from './gate.ts';
 import { readingOf, type ExportReading, type RecordDoc } from './reading.ts';
 import { untag } from './reply.ts';
-import { EXAMPLE_KIND, kindGuide, RULES, SHAPES } from './templates.ts';
+import { ENCHANT, ENCHANT_KINDS, EXAMPLE_KIND, kindGuide, RULES, SHAPES } from './templates.ts';
 
 /** Rough tokens: JSON-heavy text runs ~3.3 characters a token, prose ~4. */
 export function estimateTokens(s: string): number {
@@ -47,7 +47,30 @@ const KEY_NOTES: [string, string][] = [
   ['system.details.type.value', 'system.details.type.value takes a creature type, with mode "override"'],
   ['system.attributes.movement.speeds.<move>', 'a speed equal to the walking speed is "@attributes.movement.speed", with mode "upgrade"'],
   ['token.light.bright', 'token.light.bright and token.light.dim are the light its token sheds, in feet, with mode "upgrade"; dim counts from the creature (bright 20 feet and dim for 20 more is dim "40")'],
+  [
+    'system.attributes.ac.formulas',
+    `Armor Class is the best base (10 + Dexterity, the armor worn, each formula an effect adds), plus the shield and every bonus:
+    "your AC equals 18", "becomes 13 + your Dexterity modifier", "your base AC is 15" set a base: system.attributes.ac.formulas, mode "add", value {"formula": "18"} or {"formula": "13 + @abilities.dex.mod"}, with "armored": false if it only counts without armor, "shielded": false if without a shield;
+    "+1 to AC": system.attributes.ac.bonus, "add";
+    "your AC can't be lower than 16": system.attributes.ac.min, "upgrade", a floor under the total that a shield doesn't raise, so never for "equals" or "becomes";
+    "your AC is 20 and nothing changes it": system.attributes.ac.override, "override", where neither a shield nor a bonus counts`,
+  ],
   ['system.traits.dm.amount.<damage>', 'system.traits.dm.amount.<damage> changes the damage taken: "-3" takes 3 less'],
+];
+
+/** The old way to write a base or a fixed Armor Class: still taken, no longer offered. */
+const OLD_KEYS = ['system.attributes.ac.calc', 'system.attributes.ac.formula', 'system.attributes.ac.flat'];
+
+/** What an enchantment changes on an item, each said only while dnd5e has the key. */
+const ITEM_KEY_NOTES: [string, string][] = [
+  ['name', 'name, "override": "Honed {}" ({} is the name it has)'],
+  ['system.description.value', 'system.description.value, "override": "{}<p>What it does, for what no key says.</p>"'],
+  ['system.properties', 'system.properties, "add": one property; "mgc" makes the item magical, "-hvy" takes heavy away'],
+  ['system.magicalBonus', 'system.magicalBonus, "upgrade": "1", a magic bonus to attack and damage rolls (a weapon, ammunition); system.armor.magicalBonus, "upgrade": to AC (armor, a shield). dnd5e counts either only on a magic item, so add "mgc" beside it'],
+  ['activities[attack].attack.bonus', 'activities[attack].attack.bonus, "add": to attack rolls alone; system.damage.bonus, "add": to damage rolls alone; system.armor.value, "add": to AC; none of them needs "mgc"'],
+  ['system.damage.parts', 'system.damage.parts, "add": extra damage on each hit, the value a DAMAGE. Ammunition has no attack to add it to: set its system.damage.base.number, .denomination and .types, "override"'],
+  ['system.damage.base.types', 'system.damage.base.types, "override": the weapon\'s own damage becomes this type ("add": or this type)'],
+  ['activities[attack].attack.critical.threshold', 'activities[attack].attack.critical.threshold, "downgrade": "19"; activities[attack].damage.critical.bonus, "add": more damage on a critical hit'],
 ];
 
 /** The ENUMS and KEYS block, from the reference data. */
@@ -71,18 +94,24 @@ export function enumBlock(refs: IntakeReference): string {
     `property: ${e.properties.join(' ')}`,
     `weapon mastery: ${e.masteries.join(' ')}`,
     `creature type: ${e.creatureTypes.join(' ')}; size: ${e.sizes.join(' ')}`,
-    `KEYS (an effect change on the actor; <abl> ability, <skl> skill, <tool> one tool, <damage> damage, <move> ${e.movement.filter((m) => m !== 'jump').join('|')}, <sense> ${e.senses.join('|')}, <atk> mwak|rwak|msak|rsak): ${refs.keys.join(' ')}`,
+    `KEYS (an effect change on the actor; <abl> ability, <skl> skill, <tool> one tool, <damage> damage, <move> ${e.movement.filter((m) => m !== 'jump').join('|')}, <sense> ${e.senses.join('|')}, <atk> mwak|rwak|msak|rsak): ${refs.keys.filter((k) => !OLD_KEYS.includes(k)).join(' ')}`,
     ...KEY_NOTES.filter(([k]) => refs.keys.some((x) => x.endsWith(k))).map(([, note]) => `  ${note}.`),
   ].join('\n');
 }
 
+/** The ITEM KEYS block: an enchantment's change keys, each with its use. */
+const itemKeyBlock = (refs: IntakeReference): string =>
+  ['ITEM KEYS', ...ITEM_KEY_NOTES.filter(([k]) => refs.itemKeys.includes(k)).map(([, note]) => `  ${note}.`)].join('\n');
+
 /** The part of a prompt that is the same for every call of a kind. */
 export function fixedParts(kind: string, refs: IntakeReference): Record<string, string> {
   const examples = refs.examples[EXAMPLE_KIND[kind] ?? 'feature'] ?? [];
+  const enchants = ENCHANT_KINDS.has(kind);
   return {
     rules: fill(RULES, refs),
-    shapes: fill(SHAPES, refs),
+    shapes: fill(enchants ? SHAPES : SHAPES.replace(' | enchant', ''), refs),
     enums: enumBlock(refs),
+    ...(enchants ? { enchant: `${ENCHANT}\n${itemKeyBlock(refs)}` } : {}),
     kind: fill(kindGuide(kind), refs),
     examples: `EXAMPLES (dnd5e's own 2024 documents, defaults left out)\n${examples
       .map((x) => JSON.stringify(x))

@@ -9,7 +9,7 @@
  * it is part of every call's id, so a new version asks again.
  */
 
-export const TEMPLATE_VERSION = 'intake-10';
+export const TEMPLATE_VERSION = 'intake-11';
 
 export const RULES = `You turn a homebrew creator's rules text into Foundry VTT data for the dnd5e system ({{DND5E_VERSION}}, Foundry {{FOUNDRY_VERSION}}). A converter has already read each record's 5etools fields, and for most kinds some regular phrasing (the KIND guide says what); you get its reading. Your job is only what it missed: actions, saves, damage, healing, uses and conditions that the rules text states in the creator's own words. Aim for the document that plays best in dnd5e for what the text says: what a player would otherwise roll, count or remember by hand, each part on the activity that causes it. Another module's way of doing a similar thing is no guide.
 
@@ -19,7 +19,7 @@ RULES
 3. To change one of the converter's activities, give your activity the converter's activity id as "foundryId" and write only the fields you change; the rest of the converter's activity is kept. Activities without a "foundryId" are added beside the converter's. To drop one of the converter's activities, give {"foundryId": "<its id>", "drop": true}. The converter's effects work the same way: its effect id as "foundryId", with what changes ("transfer": false makes an always-on effect one an activity applies) or "drop".
 4. Write only the fields that differ from dnd5e's defaults (see SHAPES). The converter fills in the rest.
 5. Leave out what dnd5e can't express: say so in "leftOut" with the sentence and why. Never invent a field, change key, status or formula variable that isn't listed in SHAPES or ENUMS. A partial activity that is right beats a complete one that is guessed.
-6. Numbers and dice come from the text or the weapon damage in the converter's reading, never from memory of another book. A DC the text gives as a number is a formula ("13"); a DC from the user's spellcasting is "calculation": "spellcasting"; a DC the text ties to something else (a class's own DC) goes in "leftOut" unless the CONTEXT gives its formula. A save the text gives no DC at all takes the user's own (dnd5e reads a blank one as 0): "calculation" is "spellcasting" for a spell or an item, the ability it attacks with ("str", "dex") for a weapon, and that class's spellcasting ability from the CONTEXT for a class's feature. Except on a spell, say so in "leftOut" with "assumed": true.
+6. Numbers and dice come from the text or the weapon damage in the converter's reading, never from memory of another book. A DC the text gives as a number is a formula ("13"); a DC from the user's spellcasting is "calculation": "spellcasting"; one the CONTEXT gives a formula for is that formula. Never leave a save's DC blank: dnd5e reads it as 0, and everyone succeeds. When the text gives none, or names one it doesn't give ("against your Forge DC", "the DC of whoever brewed it"), write the user's own: "calculation" is "spellcasting" for a spell or an item, the ability it attacks with ("str", "dex") for a weapon, and that class's spellcasting ability from the CONTEXT for a class's feature. Say so in "leftOut" with "assumed": true, and which DC the text meant (a spell whose text names no DC needs no note).
 7. Spells: an activity takes the spell's casting time, range, target and duration unless you set them with "override": true. Set "consumption": {"spellSlot": false} on any activity used after the casting (a curse's later damage, a sustained effect). Higher-level dice go in each damage part's "scaling".
 8. A rule the text doesn't state (the general rule for drinking a potion, a default duration): only if you need it, and then say so in "leftOut" with "assumed": true and the rule you used. The creator reviews those.
 9. Never write advancements (grants, choices, Trait). Where a kind's guide allows "native", "options" or "scales", use those instead; anything else about advancement goes in "leftOut".
@@ -40,7 +40,7 @@ REPLY
       "native": [ { "field": "...", "value": ..., "quote": "..." } ],     // only where the kind's guide allows it
       "options": [ { "names": ["..."], "count": 1, "quote": "..." } ],   // only where the kind's guide allows it
       "scales": [ { "identifier": "...", "type": "number", "scale": { "3": 1 }, "quote": "..." } ],  // only where the kind's guide allows it
-      "leftOut": [ { "quote": "...", "reason": "...", "assumed": true } ] // optional; "assumed" only for rule 8
+      "leftOut": [ { "quote": "...", "reason": "...", "assumed": true } ] // optional; "assumed" only for rules 6 and 8
     }
   ]
 }
@@ -101,6 +101,15 @@ EFFECT  { foundryId: "short id (letters and digits, up to 16)", name: "...", sta
   An effect that only names a state ("Cursed", "Trapped") with no change is fine: give it a name and, if it fits, a status.
   KEY must be one of KEYS; look there before saying dnd5e has none.`;
 
+/** Changing another item, for the kinds that do: the other kinds' prompts leave
+ * the enchant type out. The change keys follow it (`itemKeyBlock` in prompt.ts). */
+export const ENCHANT_KINDS: ReadonlySet<string> = new Set(['item', 'spell', 'feature', 'feat']);
+export const ENCHANT = `ENCHANTING (changing an item: the user drops the item they choose on the chat card)
+enchant  effects: [ { foundryId: "<an ENCHANTMENT's>", riders: { effect: [ { foundryId: "<an EFFECT's>" } ] } } ]   // riders: only for what the item's bearer has meanwhile
+         restrictions: { type: "weapon" | "equipment" (armor, a shield, clothes) | "consumable" (ammunition) | "tool" | "loot" | "container", categories: [ENUM item subtype], properties: [ENUM property, any of them], allowMagical: true }   // leave allowMagical out only when the text says nonmagical. One type each: a weapon or ammunition takes two activities with the same enchantment
+         enchant: { self: true }                                          // only when it changes this item itself: each use turns it on or off
+ENCHANTMENT  { foundryId, name, type: "enchantment", changes: [ { key: ITEM KEY, mode, value } ], duration }   // goes in "effects"; no transfer, no statuses`;
+
 /** The native 5etools fields a kind may propose (ADVANCEMENT-SPECIES.md
  * section 7, ADVANCEMENT-CLASSES.md section 6), by the record's prop. */
 export const NATIVE_FIELDS: Readonly<Record<string, readonly string[]>> = {
@@ -155,7 +164,8 @@ Look for:
 - what it does just by being worn or held (a resistance, a speed): an effect with "transfer": true;
 - light it sheds, always or once lit: an effect with the token.light keys, applied by the activity that lights it. The converter writes one from the record's light, turned off ("disabled": true) because the field doesn't say when it shines: don't write a second one. When someone lights it, the activity names it by its id, and "effects" gives that id "transfer": false; light that is always on gives that id "disabled": false; light that something else sheds (a sphere the item makes, a bolt it fires) isn't the item's: drop it;
 - a condition the book defines itself (CONDITIONS in the context): an effect of that name doing what its definition says, as far as KEYS and dnd5e's statuses go;
-- saves the item forces, with the DC the text gives, or the user's own (rule 6); a DC that depends on its maker goes in leftOut;
+- saves the item forces, with the DC the text gives, or the user's own (rule 6), also when the text means its maker's;
+- something the user puts on another item (an oil, a whetstone, a wax for armor): an enchant activity with an ENCHANTMENT, never an effect on the user or an enchantment with no changes. "Spend 10 minutes honing a blade with this stone. For 1 hour, the blade deals an extra 1d4 cold damage": {"type": "enchant", "activation": {"type": "minute", "value": 10}, "effects": [{"foundryId": "honed"}], "restrictions": {"type": "weapon", "categories": ["simpleM", "martialM"], "allowMagical": true}} with {"foundryId": "honed", "name": "Honed", "type": "enchantment", "changes": [{"key": "name", "mode": "override", "value": "Honed {}"}, {"key": "system.damage.parts", "mode": "add", "value": {"number": 1, "denomination": 4, "types": ["cold"]}}], "duration": {"value": 1, "units": "hours"}}. What dnd5e can't hold the item to ("one that deals slashing damage", "for its next three hits") stays in the text;
 - text that only gives an action, with nothing to roll: a utility named "Use" with that activation, and what it spends;
 - extra damage on a hit: it belongs in the attack, not in an activity of its own. Change the converter's attack (its id as "foundryId") and add the damage to its "parts", with "includeBase": true. When only some hits deal it (a charge spent, while the blade burns, against one kind of creature), add a second attack named for the item and when it applies ("Ember Blade (Dragons)"), holding all the damage of such a hit and what it spends, so the plain attack still rolls right. Damage the user pays for once they have hit ("when you hit, you can expend 1 charge to deal…") is a damage activity instead, so a miss spends nothing, and so is that of an item with no attack of its own (a ring that adds to your attacks): the trigger in "condition", and "critical": {"allow": true}. Damage a critical hit alone adds is the attack's "critical": {"bonus"}. A hit that deals the weapon's damage as another type is an attack with "includeBase": false and the weapon's own dice in "parts", with that type. Damage behind a save goes in the save;
 - an item that is wielded and casts spells: an attack and its cast activities, not one or the other. The converter writes a cast for each of the record's "attachedSpells", with the charges or daily uses the field gives. A save DC, an attack bonus, a level, more charges for a higher level, a cost or a limit the text gives: add it to that cast by its id. One its notes say "isn't in the world's compendia" is added once the world has it, so don't write that cast again; until then a utility named for the spell, with the action the text gives and what it spends, may stand in for it. Add a cast for a spell the text casts and "attachedSpells" lacks, and for each one named under the record as not cast by the creator's side data. Where the text gives a cast other uses or another DC than the converter's ("at will", not once a day), change that cast by its id; if the converter has none yet, say so in leftOut;
