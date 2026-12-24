@@ -11,6 +11,11 @@
 - Returning visitors see new homebrew prices, blocklist changes and removed homebrew after a publish.
 - The browser's own search box for the site searches your site, using the site address in Settings.
 - Publish leaves out the site's tests, source zips and other files visitors never load.
+- Conversion Guides: 32 new guides, so every homebrew type you can write has one (character options, facilities, cults and boons, objects, languages, diseases, statuses, skills, senses, encounter and name tables, spell lists, item lookups and more). Every guide has examples, checked against the schema.
+- Conversion Guides and Schema Reference list types under headings (Items, Spells, Creatures, Characters, Rules and reference, World and adventure).
+- Lists: send a creatures list to a Wild Shape, Polymorph or summon activity in Foundry, on a world item or one an actor owns.
+- Lists: an items list sent to an actor makes a working Item Piles merchant, with the prices the Lists page shows. New merchant makes one from the Send dialog. Groups and encounters are targets too.
+- Lists: fixes to sends found against a live world: prices, scroll counts, encounters, containers, entries your replacement rules swap, and services that sold only once. Bridge 1.18.0.
 
 # v0.13.0
 
