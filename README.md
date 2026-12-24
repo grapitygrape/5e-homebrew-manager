@@ -152,7 +152,7 @@ All configuration, cloned repositories, custom assets, and the published site li
 │   ├── .env                     # Optional tokens for post-deploy scripts (e.g. Cloudflare)
 │   ├── fonts/                   # Optional licensed theme fonts (.woff2 / .ttf)
 │   ├── scripts/                 # Optional post-deploy scripts (.mjs / .js)
-│   └── content/                 # content-replacement.json, home-page.html, item-prices.json, shops/
+│   └── content/                 # content-replacement.json, home-page.html, item-prices.json, lists/
 ├── repos/
 │   ├── 5e/                      # Homebrew rules and tools site checkout (candidate preview root on :5050)
 │   │   └── homebrew/            # Your homebrew JSON and content-blocklist.json (Prepare builds from here)
@@ -310,7 +310,7 @@ The folder holding `hbm-config.json` is the app's **data folder** (`/data/config
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `fonts/`   | Optional fonts used by the site theme and Reskin (Modesto Condensed, Sovereignty). Nodesto Caps Condensed is bundled as fallback. |
 | `scripts/` | Optional post-deploy scripts managed on the Deploy Site page (reads API tokens from a `.env` file placed in this data folder).         |
-| `content/` | `content-replacement.json`, `home-page.html`, `item-prices.json`, and `shops/*.json`.                                                  |
+| `content/` | `content-replacement.json`, `home-page.html`, `item-prices.json`, and `lists/*.json`.                                                   |
 
 ---
 
