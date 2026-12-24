@@ -7,7 +7,8 @@
   tells this page to reload. Here a list is renamed, its entries edited or
   removed, and only Save writes those. Export gives a file the site's own Load
   list opens, on the page for the list's kind. Send to Foundry puts a list on
-  a sheet, container, encounter, folder or compendium (ListSendModal). The table itself is
+  a sheet, merchant, container, encounter, folder, compendium, roll table, spell list or a
+  feature's transform or summon (ListSendModal). The table itself is
   ListEntriesTable; list-rows.ts holds what each kind edits.
 -->
 <script lang="ts">
@@ -35,7 +36,7 @@
   import { buildTableBrew } from '#lib/engine/table-brew.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
-  import { LIST_SEND_FEATURES } from '#lib/engine/foundry/list-send.ts';
+  import { LIST_SEND_FEATURES, withShownPrices } from '#lib/engine/foundry/list-send.ts';
   import {
     costOf,
     countOf,
@@ -139,6 +140,8 @@
     if (locked) out.locked = true;
     return out;
   });
+  // What goes to Foundry charges what's shown here, the DM's price list included.
+  const toSend = $derived(edited && withShownPrices(edited, rows.map(chargeCp)));
   // A table's rolls against its formula: the problems only warn, so a half-built table still saves.
   const tableRanges = $derived(kind === 'table' ? assignRanges(rows.map((r) => shareOf(r) ?? {})) : []);
   const shownFormula = $derived(formula.trim() || defaultFormula(tableRanges));
@@ -578,7 +581,7 @@
               {#if foundryEnabled.on}
                 <Button
                   disabled={!!sendBlock}
-                  title={sendBlock || 'Add this list to a sheet, container, encounter, folder or compendium in Foundry'}
+                  title={sendBlock || 'Put this list in Foundry: on a sheet or merchant, in a folder or compendium, and more'}
                   data-action="send-to-foundry"
                   onclick={() => (sending = true)}
                   ><i class="lists-send-icon fa-sharp-duotone fa-regular fa-paper-plane" aria-hidden="true"></i> Send to Foundry</Button
@@ -638,8 +641,8 @@
               }}
             />
           {/if}
-          {#if sending && edited}
-            <ListSendModal file={openFile} list={edited} onclose={() => (sending = false)} />
+          {#if sending && toSend}
+            <ListSendModal file={openFile} list={toSend} onclose={() => (sending = false)} />
           {/if}
           {/if}
         {/if}

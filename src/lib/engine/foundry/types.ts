@@ -94,6 +94,10 @@ export const BRIDGE_FEATURES = {
   listTables: 'listTables',
   /** Makes a new folder, compendium, spell list or roll table on send, named by `newName` (module 1.10.0). */
   listCreate: 'listCreate',
+  /** Sends a creatures list to an Item's transform or summon activity, and makes a new encounter or a feature with such an activity on send (module 1.18.0). */
+  listActivities: 'listActivities',
+  /** Makes a new merchant on send; only sent by a world with Item Piles or Peddler active (module 1.18.0). */
+  listMerchants: 'listMerchants',
 } as const;
 
 /** Which Foundry document collection a homebrew type maps onto. */
@@ -322,7 +326,11 @@ export interface SendTarget {
   blocked: boolean;
 }
 
-/** What a list can be sent to. `merchant` is an Item Piles merchant NPC. */
+/**
+ * What a list can be sent to. `merchant` is an NPC a shop module sells from
+ * (an Item Piles merchant or a Peddler shop); `transform` and `summon` are
+ * an Item's activities of those types.
+ */
 export type ListTargetKind =
   | 'character'
   | 'npc'
@@ -335,7 +343,9 @@ export type ListTargetKind =
   | 'folder'
   | 'pack'
   | 'rolltable'
-  | 'spellpage';
+  | 'spellpage'
+  | 'transform'
+  | 'summon';
 
 /** Where a list of `kind` could go in the connected world; with no kind, everywhere one could be read from. */
 export interface ListTargetsCommand {
@@ -378,9 +388,9 @@ export interface ListTarget {
   uuid: string;
   name: string;
   kind: ListTargetKind;
-  /** Foundry document class it holds or is: 'Actor', 'Item', 'RollTable', 'JournalEntryPage'. */
+  /** Foundry document class it holds or is: 'Actor', 'Item', 'RollTable', 'JournalEntryPage', 'Activity'. */
   docType: string;
-  /** Its folder, or for an owned container its actor; empty at the top level. */
+  /** Its folder, or for an owned container or activity its actor; empty at the top level. */
   folder: string;
   /** A compendium that's locked; unlock it in Foundry first. */
   locked: boolean;
@@ -402,8 +412,9 @@ export interface ListSendCommand {
   mode: ListSendMode;
   dryRun: boolean;
   /**
-   * Where to import what the world lacks: an encounter's creatures (the world
-   * directory when unset), or a spell list page's spells (left unlinked when unset).
+   * Where to import what the world lacks: an encounter's or activity's
+   * creatures (the world directory when unset), or a spell list page's spells
+   * (left unlinked when unset).
    */
   importTo?: string;
   /** The name for a target the send makes (`targetUuid` starting `new:`). */

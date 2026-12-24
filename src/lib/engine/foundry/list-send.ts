@@ -4,7 +4,7 @@
  * The bridge plans the send itself (foundry-homebrew-bridge/scripts/lib/list-send.js).
  */
 import { BRIDGE_FEATURES, type ListSendMode, type ListSendPlan, type ListTarget, type ListTargetKind } from './types.ts';
-import type { ListKind, ShopFile } from '../shop-list.ts';
+import { isTextRow, type ListKind, type ShopFile } from '../shop-list.ts';
 import { assignRanges, defaultFormula } from '../table-range.ts';
 
 /** The bridge feature that sends each kind of list. */
@@ -14,6 +14,22 @@ export const LIST_SEND_FEATURES: Record<ListKind, string | null> = {
   creatures: BRIDGE_FEATURES.listCreatures,
   table: BRIDGE_FEATURES.listTables,
 };
+
+/**
+ * One connection for each world. A world's tab reaches a manager by every
+ * address of it that answers, and two GMs may have the world open; any of
+ * them would do the same send, so the dialogs offer the world once, through
+ * the connection whose bridge does the most.
+ */
+export function oneClientPerWorld<T extends { origin: string; worldId: string; features?: string[] }>(clients: T[]): T[] {
+  const best = new Map<string, T>();
+  for (const client of clients) {
+    const key = `${client.origin}|${client.worldId}`;
+    const had = best.get(key);
+    if (!had || (client.features?.length ?? 0) > (had.features?.length ?? 0)) best.set(key, client);
+  }
+  return [...best.values()];
+}
 
 const GROUP_LABELS: Record<ListTargetKind, string> = {
   character: 'Characters',
@@ -28,6 +44,8 @@ const GROUP_LABELS: Record<ListTargetKind, string> = {
   pack: 'Compendiums',
   rolltable: 'Roll tables',
   spellpage: 'Spell lists',
+  transform: 'Transforms',
+  summon: 'Summons',
 };
 
 const KIND_LABELS: Record<ListTargetKind, string> = {
@@ -43,6 +61,8 @@ const KIND_LABELS: Record<ListTargetKind, string> = {
   pack: 'Compendium',
   rolltable: 'Roll table',
   spellpage: 'Spell list',
+  transform: 'Transform',
+  summon: 'Summon',
 };
 
 export const targetKindLabel = (kind: ListTargetKind): string => KIND_LABELS[kind] ?? kind;
@@ -108,35 +128,66 @@ const NEW_LABELS: Record<string, string> = {
   'folder:Actor': 'New actor folder',
   'pack:Item': 'New item compendium',
   'pack:Actor': 'New actor compendium',
+  merchant: 'New merchant',
+  encounter: 'New encounter',
+  transform: 'New transform feature',
+  summon: 'New summon feature',
 };
 
 /** The new targets a list of each kind can be sent to; a send makes them. */
 const CREATABLE: Record<ListKind, string[]> = {
-  items: ['folder:Item', 'pack:Item', 'rolltable'],
+  items: ['merchant', 'folder:Item', 'pack:Item', 'rolltable'],
   spells: ['spellpage', 'folder:Item', 'pack:Item', 'rolltable'],
-  creatures: ['folder:Actor', 'pack:Actor', 'rolltable'],
+  creatures: ['encounter', 'transform', 'summon', 'folder:Actor', 'pack:Actor', 'rolltable'],
   table: ['rolltable'],
 };
 
+/** The bridge feature that makes each; the rest come with `listCreate`. */
+const CREATE_FEATURES: Record<string, string> = {
+  // Only a world with a shop module says it makes merchants.
+  merchant: BRIDGE_FEATURES.listMerchants,
+  encounter: BRIDGE_FEATURES.listActivities,
+  transform: BRIDGE_FEATURES.listActivities,
+  summon: BRIDGE_FEATURES.listActivities,
+};
+
+/** The Foundry document class of a new target that names none. */
+const NEW_DOC_TYPES: Record<string, string> = {
+  spellpage: 'JournalEntryPage',
+  rolltable: 'RollTable',
+  merchant: 'Actor',
+  encounter: 'Actor',
+  transform: 'Activity',
+  summon: 'Activity',
+};
+
 /**
- * What the picker's New buttons offer for a list of `kind`: each a target
- * with no name yet. `n` keeps the uuids of two made in one sitting apart.
+ * What the picker's New buttons offer for a list of `kind` in a world whose
+ * bridge has `features`: each a target with no name yet. `n` keeps the
+ * uuids of two made in one sitting apart.
  */
-export function creatableTargets(kind: ListKind, n = 0): (ListTarget & { label: string })[] {
-  return CREATABLE[kind].map((key) => {
-    const [targetKind, docType] = key.split(':') as [ListTargetKind, string | undefined];
-    return {
-      uuid: `new:${key}#${n}`,
-      name: '',
-      label: NEW_LABELS[key],
-      kind: targetKind,
-      docType: docType ?? (targetKind === 'spellpage' ? 'JournalEntryPage' : 'RollTable'),
-      folder: '',
-      locked: false,
-      blocked: false,
-    };
-  });
+export function creatableTargets(kind: ListKind, features: string[], n = 0): (ListTarget & { label: string })[] {
+  if (!features.includes(BRIDGE_FEATURES.listCreate)) return [];
+  return CREATABLE[kind]
+    .filter((key) => !CREATE_FEATURES[key] || features.includes(CREATE_FEATURES[key]))
+    .map((key) => {
+      const [targetKind, docType] = key.split(':') as [ListTargetKind, string | undefined];
+      return {
+        uuid: `new:${key}#${n}`,
+        name: '',
+        label: NEW_LABELS[key],
+        kind: targetKind,
+        docType: docType ?? NEW_DOC_TYPES[targetKind],
+        folder: '',
+        locked: false,
+        blocked: false,
+      };
+    });
 }
+
+/** Targets that hold links to creatures or spells, which a send may have to import somewhere first. */
+export const importsMissing = (kind: ListTargetKind): 'creatures' | 'spells' | null =>
+  kind === 'encounter' || kind === 'transform' || kind === 'summon' ? 'creatures' : kind === 'spellpage' ? 'spells' : null;
 
 /** How many removals a folder or compendium confirm names before "and N more". */
 const FIRST_NAMES = 5;
@@ -151,12 +202,31 @@ export function sendConfirm(plan: ListSendPlan, mode: ListSendMode, target: List
   // A roll table is always rebuilt; only results it would lose are worth asking about.
   if (target.kind === 'rolltable' && !plan.remove.length) return null;
   const names = plan.remove.map((r) => r.name);
+  // Add missing only removes an activity's filters, which can't sit beside listed creatures.
+  if (mode === 'add')
+    return `${target.name} will offer only the creatures listed on it, so its filters go: ${names.join(', ')}. Go ahead?`;
   if (!names.length) return `Replace sets quantities and prices on ${target.name} to match the list. Go ahead?`;
   if (target.kind === 'folder' || target.kind === 'pack') {
     const more = names.length > FIRST_NAMES ? ` and ${names.length - FIRST_NAMES} more` : '';
     return `Replace deletes ${names.length} documents from ${target.name}: ${names.slice(0, FIRST_NAMES).join(', ')}${more}. Go ahead?`;
   }
   return `Replace removes these from ${target.name}: ${names.join(', ')}. Go ahead?`;
+}
+
+/**
+ * An items list with the price the Lists page shows on every item that has
+ * no cost of its own, so Foundry charges what the list says: the DM's price
+ * list changes the catalog's values, and Foundry's importer doesn't know it.
+ * `chargesCp` is each entry's charge in copper, in the list's order.
+ */
+export function withShownPrices(list: ShopFile, chargesCp: (number | null)[]): ShopFile {
+  if (list.kind !== 'items') return list;
+  const items = list.items.map((entry, i) => {
+    const cp = chargesCp[i];
+    if (isTextRow(entry) || entry.page || entry.cost !== undefined || typeof cp !== 'number') return entry;
+    return { ...entry, cost: cp / 100 };
+  });
+  return { ...list, items };
 }
 
 /**

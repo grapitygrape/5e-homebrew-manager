@@ -33,12 +33,28 @@ export function enqueue(task) {
   return run;
 }
 
-/** Whether Item Piles calls this actor a merchant. */
-export function isMerchant(actor) {
+/** Whether Item Piles calls this actor a merchant. Only its merchants sell services. */
+export function isItemPilesMerchant(actor) {
   try {
     return Boolean(game.itempiles?.API?.isItemPileMerchant?.(actor));
   } catch {
     // An Item Piles error mustn't hide the actor; it's then a plain NPC.
+    return false;
+  }
+}
+
+/** Peddler's API when that shop module is active, else null. Written from its documentation; not run. */
+export function peddler() {
+  const module = game.modules.get('peddler');
+  return module?.active ? (module.api ?? globalThis.Peddler ?? null) : null;
+}
+
+/** Whether a shop module in this world sells from this actor: an Item Piles merchant or a Peddler shop. */
+export function isMerchant(actor) {
+  if (isItemPilesMerchant(actor)) return true;
+  try {
+    return Boolean(peddler()?.getShopConfig?.(actor));
+  } catch {
     return false;
   }
 }

@@ -16,11 +16,13 @@
   import ListTargetTable from './ListTargetTable.svelte';
   import { getListTargets, sendListToFoundry, type ListSendResult } from '#lib/api/index.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
-  import { BRIDGE_FEATURES, type ListSendMode, type ListTarget } from '#lib/engine/foundry/types.ts';
+  import type { ListSendMode, ListTarget } from '#lib/engine/foundry/types.ts';
   import {
     LIST_SEND_FEATURES,
     creatableTargets,
+    importsMissing,
     isNewTarget,
+    oneClientPerWorld,
     sendConfirm,
     tableForFoundry,
   } from '#lib/engine/foundry/list-send.ts';
@@ -42,14 +44,15 @@
 
   const feature = $derived(LIST_SEND_FEATURES[list.kind]);
   const worlds = $derived(
-    foundry.status.clients.filter((c) => !!feature && (c.features ?? []).includes(feature)),
+    oneClientPerWorld(foundry.status.clients.filter((c) => !!feature && (c.features ?? []).includes(feature))),
   );
   let clientId = $state('');
   let targets = $state<ListTarget[] | null>(null);
   let targetUuid = $state('');
   /**
-   * Where what the world lacks gets imported: an encounter's creatures ('' is
-   * the world directory) or a spell list's spells ('' leaves them unlinked).
+   * Where what the world lacks gets imported: an encounter's or activity's
+   * creatures ('' is the world directory) or a spell list's spells ('' leaves
+   * them unlinked).
    */
   let importTo = $state('');
   let mode = $state<ListSendMode>('add');
@@ -83,12 +86,11 @@
   const destinations = $derived(
     (targets ?? []).filter((t) => (t.kind === 'folder' || t.kind === 'pack') && !t.blocked && !isNewTarget(t.uuid)),
   );
-  // A bridge that can make targets on send gets New buttons.
+  // A bridge that can make targets on send gets New buttons, for what it and its world can make.
   const creatable = $derived(
-    foundry.status.clients.find((c) => c.clientId === clientId)?.features?.includes(BRIDGE_FEATURES.listCreate)
-      ? creatableTargets(list.kind)
-      : [],
+    creatableTargets(list.kind, foundry.status.clients.find((c) => c.clientId === clientId)?.features ?? []),
   );
+  const missing = $derived(target ? importsMissing(target.kind) : null);
   const outdated = $derived(
     !worlds.length && foundry.status.clients.length > 0
       ? 'The bridge module in the connected world is too old to take this kind of list. Deploy it from Settings, then reload the world.'
@@ -123,7 +125,7 @@
     slow = false;
     slowTimer = setTimeout(() => (slow = true), SLOW_MS);
     try {
-      const into = target.kind === 'encounter' || target.kind === 'spellpage' ? importTo || undefined : undefined;
+      const into = missing ? importTo || undefined : undefined;
       // Any list sent to a roll table goes with its rows' ranges and a formula, one each as likely.
       const sent = target.kind === 'rolltable' ? tableForFoundry(list) : list;
       const newName = isNewTarget(target.uuid) ? target.name : undefined;
@@ -209,14 +211,14 @@
         />
       </div>
       {#if target?.reason}<p class="list-send-bad">{target.reason}</p>{/if}
-      {#if target?.kind === 'encounter' || target?.kind === 'spellpage'}
+      {#if missing}
         <label class="list-send-field">
-          {target.kind === 'encounter' ? "Import creatures the world doesn't have into" : "Spells the world doesn't have"}
+          {missing === 'creatures' ? "Import creatures the world doesn't have into" : "Spells the world doesn't have"}
           <SelectInput bind:value={importTo} data-field="import-to" onchange={reset}>
-            <option value="">{target.kind === 'encounter' ? 'The world directory' : 'Leave them unlinked on the list'}</option>
+            <option value="">{missing === 'creatures' ? 'The world directory' : 'Leave them unlinked on the list'}</option>
             {#each destinations as d (d.uuid)}
               <option value={d.uuid}
-                >{target.kind === 'spellpage' ? 'Import into ' : ''}{d.name}{d.kind === 'pack' ? ' (compendium)' : ''}</option
+                >{missing === 'spells' ? 'Import into ' : ''}{d.name}{d.kind === 'pack' ? ' (compendium)' : ''}</option
               >
             {/each}
           </SelectInput>
@@ -231,6 +233,14 @@
           list.
         </p>
       {:else}
+      {#if target?.kind === 'transform' || target?.kind === 'summon'}
+        <p class="list-send-muted">
+          {target.kind === 'transform'
+            ? 'Using the feature in Foundry then offers these creatures to turn into.'
+            : 'Using the feature in Foundry then offers these creatures to summon, each as many as its count.'}
+          It's this copy that changes: one on a character's sheet is that character's own.
+        </p>
+      {/if}
       <fieldset class="list-send-modes">
         <legend>Mode</legend>
         <label

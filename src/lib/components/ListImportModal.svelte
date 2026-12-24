@@ -24,6 +24,7 @@
   import { foundry } from '#lib/state/foundry.svelte.ts';
   import { BRIDGE_FEATURES, type ListTarget } from '#lib/engine/foundry/types.ts';
   import { dropCatalogCosts, entriesFromFoundry } from '#lib/engine/list-import.ts';
+  import { oneClientPerWorld } from '#lib/engine/foundry/list-send.ts';
   import {
     addShopEntries,
     cleanShopEntry,
@@ -54,7 +55,7 @@
   const PREVIEW = 40;
 
   const worlds = $derived(
-    foundry.status.clients.filter((c) => (c.features ?? []).includes(BRIDGE_FEATURES.listRead)),
+    oneClientPerWorld(foundry.status.clients.filter((c) => (c.features ?? []).includes(BRIDGE_FEATURES.listRead))),
   );
   let clientId = $state('');
   let sources = $state<ListTarget[] | null>(null);

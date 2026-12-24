@@ -19,11 +19,12 @@ import { sourceLabelMatches } from './sources.js';
  * @typedef {{ h: string, c: number, page?: string, name?: string, source?: string, cost?: number, as?: 'scroll'|'spell', customHashId?: string }} HashEntry
  * @typedef {{ text: string, weight?: number, range?: [number, number] }} TextEntry
  * @typedef {HashEntry | TextEntry} ListEntry
- * @typedef {{ id: string, name: string, source: string, page: string|null, hash: string|null, type: string, quantity: number|null, price: number|null, customHashId?: string|null }} TargetDoc
+ * @typedef {{ id: string, name: string, source: string, rules?: string|null, page: string|null, hash: string|null, type: string, quantity: number|null, price: number|null, customHashId?: string|null }} TargetDoc
  *   A target's document reduced to what matching needs. `page` and `hash` are
  *   Neptunium's flags (`flags.<id>`); `type` is the Foundry subtype, or
  *   'text' for a text table result; `price` is in gp. `customHashId` is
- *   the bridge's flag on a scaled creature it imported.
+ *   the bridge's flag on a scaled creature it imported. A transform or summon
+ *   activity's profile with no creature is of type 'filter'.
  * @typedef {import('../../../src/lib/engine/foundry/types.ts').ListSendPlan} ListSendPlan
  */
 
@@ -38,6 +39,9 @@ const PHYSICAL = new Set(['weapon', 'equipment', 'consumable', 'tool', 'loot', '
 const ACTOR_TYPES = new Set(['npc', 'character', 'vehicle']);
 
 /** What a list of each kind may remove when replacing. Player characters never go. */
+/** An Item's activities that offer creatures, each profile one creature. */
+export const ACTIVITY_KINDS = new Set(['transform', 'summon']);
+
 const REMOVABLE = {
   items: (type) => PHYSICAL.has(type),
   spells: (type) => type === 'spell',
@@ -52,11 +56,14 @@ const REMOVABLE = {
 const RECEIVES = {
   items: new Set([...SHEETS, ...HOLDERS, 'container', 'folder', 'pack', 'rolltable']),
   spells: new Set(['character', 'npc', 'folder', 'pack', 'spellpage', 'rolltable']),
-  creatures: new Set(['folder', 'pack', 'encounter', 'rolltable']),
+  creatures: new Set(['folder', 'pack', 'encounter', 'rolltable', ...ACTIVITY_KINDS]),
   table: new Set(['rolltable']),
 };
 
 const HOLDS = { items: 'Item', spells: 'Item', creatures: 'Actor' };
+
+/** Where a creature's count means something: an encounter's members, a summon's profiles. */
+const COUNTED = new Set(['encounter', 'summon']);
 
 const TARGET_NAMES = {
   character: 'A character',
@@ -71,6 +78,8 @@ const TARGET_NAMES = {
   pack: 'That compendium',
   rolltable: 'A roll table',
   spellpage: 'A spell list',
+  transform: 'A transform activity',
+  summon: 'A summon activity',
 };
 
 /**
@@ -117,11 +126,14 @@ function typeFits(page, type) {
 
 /**
  * Whether `doc` already is `entry`: by Neptunium's hash and page when the
- * document has them, else by name and source.
+ * document has them, else by name and source. `sure` leaves out a document
+ * that names no source, which otherwise matches any: the world's compendiums
+ * hold the same name from several books.
  * @param {ListEntry} entry
  * @param {TargetDoc} doc
+ * @param {{ sure?: boolean }} [options]
  */
-export function matchEntry(entry, doc) {
+export function matchEntry(entry, doc, { sure = false } = {}) {
   if (isText(entry)) return doc.type === 'text' && normalizeName(doc.name) === normalizeName(entry.text);
   const page = (entry.page ?? ITEMS_PAGE).toLowerCase();
   // A scaled creature is a different creature from its base, though Neptunium flags both alike.
@@ -133,17 +145,38 @@ export function matchEntry(entry, doc) {
   if (!typeFits(page, doc.type)) return false;
   const want = entry.name ?? fromHash(entry.h).name;
   if (normalizeName(want) !== normalizeName(doc.name)) return false;
+  if (sure && !doc.source) return false;
   return sourceLabelMatches(doc.source, entry.source ?? fromHash(entry.h).source);
 }
 
+/** The 2024 core books; dnd5e marks a document's rules edition (`source.rules`). */
+const MODERN = /^x(phb|dmg|mm)$/i;
+
+/**
+ * The document among `docs` to link for an entry: one that surely is it,
+ * else one that shares its name from the entry's edition of the rules (the
+ * SRD's packs name no book), else any that shares its name.
+ * @template {TargetDoc} D
+ * @param {ListEntry} entry
+ * @param {D[]} docs in the order to prefer them
+ * @returns {D|undefined}
+ */
+export function bestMatch(entry, docs) {
+  const sure = docs.find((doc) => matchEntry(entry, doc, { sure: true }));
+  if (sure) return sure;
+  const named = docs.filter((doc) => matchEntry(entry, doc));
+  const rules = MODERN.test(isText(entry) ? '' : (entry.source ?? fromHash(entry.h).source)) ? '2024' : '2014';
+  return named.find((doc) => doc.rules === rules) ?? named[0];
+}
+
 /** How an entry arrives on this target, and why when it isn't as listed. */
-function arrival(entry, kind, targetKind) {
+function arrival(entry, kind, targetKind, services) {
   if (isText(entry)) return { as: 'text' };
   if (entry.page === BESTIARY_PAGE) return { as: 'creature' };
   if (entry.page !== SPELLS_PAGE) return { as: 'item' };
   if (kind !== 'items') return { as: 'spell' };
   if (entry.as !== 'spell') return { as: 'scroll' };
-  if (targetKind === 'merchant') return { as: 'service' };
+  if (targetKind === 'merchant' && services) return { as: 'service' };
   return { as: 'scroll', note: 'Sells as a scroll: only a merchant can sell spellcasting.' };
 }
 
@@ -153,10 +186,11 @@ function arrival(entry, kind, targetKind) {
  *
  * @param {ListEntry[]} entries
  * @param {TargetDoc[]} docs
- * @param {{ kind: ListKind, mode: 'add'|'replace', targetKind: string, docType?: string }} options
+ * @param {{ kind: ListKind, mode: 'add'|'replace', targetKind: string, docType?: string, services?: boolean }} options
+ *   `services` is false for a merchant that isn't Item Piles', which has no service items.
  * @returns {import('../../../src/lib/engine/foundry/types.ts').ListSendPlan}
  */
-export function planListSend(entries, docs, { kind, mode, targetKind, docType }) {
+export function planListSend(entries, docs, { kind, mode, targetKind, docType, services = true }) {
   /** @type {import('../../../src/lib/engine/foundry/types.ts').ListSendPlan} */
   const plan = { add: [], update: [], remove: [], refuse: [] };
   if (!canListReceive(kind, targetKind, docType)) {
@@ -167,7 +201,7 @@ export function planListSend(entries, docs, { kind, mode, targetKind, docType })
   // A roll table always becomes exactly the list; its results have no counts or prices.
   const toTable = targetKind === 'rolltable';
   const replace = mode === 'replace' || kind === 'table' || toTable;
-  const counts = !toTable && (kind === 'items' || (kind === 'creatures' && targetKind === 'encounter'));
+  const counts = !toTable && (kind === 'items' || (kind === 'creatures' && COUNTED.has(targetKind)));
   const prices = !toTable && kind === 'items';
   const unmatched = [...docs];
 
@@ -175,7 +209,7 @@ export function planListSend(entries, docs, { kind, mode, targetKind, docType })
     const at = unmatched.findIndex((doc) => matchEntry(entry, doc));
     const name = entryName(entry);
     if (at < 0) {
-      const add = { name, entry, ...arrival(entry, kind, targetKind) };
+      const add = { name, entry, ...arrival(entry, kind, targetKind, services) };
       if (counts && !isText(entry)) add.quantity = entry.c;
       if (prices && !isText(entry) && entry.cost !== undefined) add.price = entry.cost;
       plan.add.push(add);
@@ -189,12 +223,28 @@ export function planListSend(entries, docs, { kind, mode, targetKind, docType })
     if (Object.keys(update).length > 2) plan.update.push(update);
   }
 
-  if (replace) {
-    plan.remove = unmatched
-      .filter((doc) => toTable || REMOVABLE[kind](doc.type))
-      .map(({ id, name, type }) => ({ id, name, type }));
-  }
+  // An activity that offers listed creatures can't also filter by CR, so its filters go either way.
+  const filters = ACTIVITY_KINDS.has(targetKind);
+  plan.remove = unmatched
+    .filter((doc) => (filters && doc.type === 'filter') || (replace && (toTable || REMOVABLE[kind](doc.type))))
+    .map(({ id, name, type }) => ({ id, name, type }));
   return plan;
+}
+
+/**
+ * How a list reaches a target: into its inventory, folder or compendium
+ * (`holder`), or as an encounter's members, an activity's profiles, a spell
+ * list's links or a table's results. `listKind` may be 'any', for reading.
+ * @param {string} listKind
+ * @param {string} targetKind
+ * @returns {'holder'|'members'|'profiles'|'spellpage'|'rolltable'}
+ */
+export function sendRoute(listKind, targetKind) {
+  if (targetKind === 'rolltable' || targetKind === 'spellpage') return targetKind;
+  if (ACTIVITY_KINDS.has(targetKind)) return 'profiles';
+  // An encounter has members and, like any actor, an inventory for items.
+  if (targetKind === 'encounter' && listKind !== 'items' && listKind !== 'spells') return 'members';
+  return 'holder';
 }
 
 /**
@@ -210,6 +260,8 @@ export function parseNewTarget(uuid) {
   if (kind === 'spellpage') return { kind, docType: 'JournalEntryPage' };
   if (kind === 'rolltable') return { kind, docType: 'RollTable' };
   if ((kind === 'folder' || kind === 'pack') && (docType === 'Item' || docType === 'Actor')) return { kind, docType };
+  if (kind === 'merchant' || kind === 'encounter') return { kind, docType: 'Actor' };
+  if (ACTIVITY_KINDS.has(kind)) return { kind, docType: 'Activity' };
   return null;
 }
 
@@ -227,6 +279,8 @@ const KIND_ORDER = [
   'pack',
   'rolltable',
   'spellpage',
+  'transform',
+  'summon',
 ];
 
 /**
@@ -285,13 +339,17 @@ export function readTargetDocs(raw, { kind, container = null, currencies }) {
     // An items list never compares with spells, nor a spells list with scrolls.
     .filter((data) => (kind === 'items' ? data.type !== 'spell' : kind !== 'spells' || data.type === 'spell'))
     .map((data) => {
-      // A service the bridge made carries its spell's hash in the bridge's own flag.
-      const flags = neptuniumFlags(data) ?? data.flags?.[BRIDGE_ID]?.service ?? {};
-      const source = data.system?.source;
+      // A service the bridge made carries its spell's hash in the bridge's own flag, as
+      // does what the world's replacement rules swapped in for an entry (`entry`).
+      const own = data.flags?.[BRIDGE_ID];
+      const flags = own?.entry ?? neptuniumFlags(data) ?? own?.service ?? {};
+      // dnd5e keeps an actor's source beside an item's; before 4.0 it sat under `details`.
+      const source = data.system?.source ?? data.system?.details?.source;
       return {
         id: data.id ?? data._id,
         name: data.name ?? '',
         source: typeof source === 'string' ? source : (source?.book ?? ''),
+        rules: source?.rules ?? null,
         page: flags.page ?? null,
         hash: flags.hash ?? null,
         type: data.type ?? '',
@@ -317,8 +375,37 @@ export function importStep(add) {
 }
 
 /**
+ * What to set on a document Neptunium just imported for a planned add, as an
+ * update's dotted keys: the list it came from, and whatever the import didn't
+ * do. Neptunium applies a quantity only to some imports (not in a folder or
+ * compendium, nor to a scroll), and a scroll doesn't land in the container it
+ * was sent to. What the world's replacement rules swapped in doesn't say
+ * which entry it was, so it gets the bridge's `entry` flag, or the next send
+ * would add it again.
+ * @param {ListSendPlan['add'][number]} add
+ * @param {{ quantity?: number, container?: string|null, hash?: string|null }} landed the imported document's quantity, container and Neptunium hash
+ * @param {{ list: { file: string, name: string }, containerId?: string|null }} options
+ * @returns {Record<string, unknown>}
+ */
+export function importPatch(add, landed, { list, containerId = null }) {
+  const entry = /** @type {HashEntry} */ (add.entry);
+  const patch = { [`flags.${BRIDGE_ID}.list`]: { file: list.file, name: list.name } };
+  // Neptunium flags a scaled creature like its base, so the scaling is ours to record.
+  if (entry.customHashId) patch[`flags.${BRIDGE_ID}.customHashId`] = entry.customHashId;
+  if ((landed.hash ?? '').toLowerCase() !== entry.h.toLowerCase()) {
+    patch[`flags.${BRIDGE_ID}.entry`] = { page: entry.page ?? ITEMS_PAGE, hash: entry.h };
+  }
+  if (add.price !== undefined) patch['system.price'] = { value: add.price, denomination: 'gp' };
+  if (add.quantity !== undefined && landed.quantity !== undefined && landed.quantity !== add.quantity) {
+    patch['system.quantity'] = add.quantity;
+  }
+  if (containerId && landed.container !== containerId) patch['system.container'] = containerId;
+  return patch;
+}
+
+/**
  * An Item Piles service selling a spell's casting: a `loot` item a merchant
- * lists under services, priced from the entry, its description linking the
+ * lists under services and never runs out of, priced from the entry, its description linking the
  * spell through Neptunium's `@spell` tag. The bridge's flag holds the spell's
  * hash so the next send matches it.
  * @param {ListSendPlan['add'][number]} add
@@ -334,7 +421,8 @@ export function serviceItem(add, spell) {
       source: { book: spell.source },
     },
     flags: {
-      'item-piles': { item: { isService: true } },
+      // Casting isn't stock: without this the service sells once and sits sold out.
+      'item-piles': { item: { isService: true, infiniteQuantity: 'yes' } },
       [BRIDGE_ID]: { service: { page: SPELLS_PAGE, hash: /** @type {HashEntry} */ (add.entry).h } },
     },
   };

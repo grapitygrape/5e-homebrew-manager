@@ -17,6 +17,7 @@ export const FOUNDRY_BOOK_ALIASES = [
   ['TCE', 'TCoE'],
   ['XPHB', 'PHB 2024'],
   ['XDMG', 'DMG 2024'],
+  ['XMM', "MM'25"],
 ];
 
 /**

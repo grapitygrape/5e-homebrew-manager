@@ -7,13 +7,16 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+  bestMatch,
   buildListTargets,
   canListReceive,
+  importPatch,
   matchEntry,
   parseNewTarget,
   planListSend,
   priceInGp,
   readTargetDocs,
+  sendRoute,
   serviceItem,
 } from '../../../../foundry-homebrew-bridge/scripts/lib/list-send.js';
 import { NEPTUNIUM_ID } from '../../../../foundry-homebrew-bridge/scripts/lib/neptunium.js';
@@ -88,6 +91,8 @@ describe('parseNewTarget', () => {
     expect(parseNewTarget('new:pack:Item#2')).toEqual({ kind: 'pack', docType: 'Item' });
     expect(parseNewTarget('new:folder:Actor#1')).toEqual({ kind: 'folder', docType: 'Actor' });
     expect(parseNewTarget('new:spellpage#0')).toEqual({ kind: 'spellpage', docType: 'JournalEntryPage' });
+    expect(parseNewTarget('new:merchant#1')).toEqual({ kind: 'merchant', docType: 'Actor' });
+    expect(parseNewTarget('new:summon#1')).toEqual({ kind: 'summon', docType: 'Activity' });
     expect(parseNewTarget('new:pack:Scene#1')).toBeNull();
     expect(parseNewTarget('Compendium.world.goods')).toBeNull();
   });
@@ -319,6 +324,7 @@ describe('readTargetDocs', () => {
       id: 'rope',
       name: 'Rope',
       source: 'XPHB',
+      rules: null,
       page: 'items.html',
       hash: 'rope_xphb',
       type: 'loot',
@@ -389,7 +395,8 @@ describe('spellcasting services', () => {
       name: 'Spellcasting: Fireball',
       type: 'loot',
       system: { price: { value: 300, denomination: 'gp' } },
-      flags: { 'item-piles': { item: { isService: true } } },
+      // Casting isn't stock: it mustn't sell out after one sale.
+      flags: { 'item-piles': { item: { isService: true, infiniteQuantity: 'yes' } } },
     });
     expect(data.system.description.value).toContain('@spell[Fireball|XPHB]');
   });
@@ -399,5 +406,98 @@ describe('spellcasting services', () => {
     const docs = readTargetDocs([{ id: 'svc', ...serviceItem(add, spell) }], { kind: 'items', currencies: CURRENCIES });
     const again = planListSend([entry], docs, { kind: 'items', mode: 'add', targetKind: 'merchant' });
     expect(again.add).toEqual([]);
+  });
+});
+
+describe('an items list sent to an encounter', () => {
+  it("goes to its inventory; only creatures become its members", () => {
+    expect(sendRoute('items', 'encounter')).toBe('holder');
+    expect(sendRoute('creatures', 'encounter')).toBe('members');
+  });
+});
+
+describe('what an import leaves undone', () => {
+  const list = { file: 'shop.json', name: 'Shop' };
+  const scroll = { name: 'Cure Wounds', entry: { ...fireball, h: 'cure%20wounds_xphb', c: 2 }, as: 'scroll' as const, quantity: 2 };
+
+  it("sets a scroll's count, and puts it in the container it was sent to", () => {
+    const patch = importPatch(scroll, { quantity: 1, container: null, hash: 'cure%20wounds_xphb' }, { list, containerId: 'bag' });
+    expect(patch['system.quantity']).toBe(2);
+    expect(patch['system.container']).toBe('bag');
+  });
+
+  it('marks what a replacement rule swapped in, so Add missing finds it next time', () => {
+    const add = { name: 'Fireball', entry: fireball, as: 'spell' as const };
+    // Fireblast landed in Fireball's place, with no hash of its own.
+    const patch = importPatch(add, { hash: null }, { list });
+    const landed = { id: 'fb', name: 'Fireblast', type: 'spell', system: { source: { book: 'Spellbound Sea' } }, flags: {} as Record<string, unknown> };
+    landed.flags['foundry-homebrew-bridge'] = { entry: patch['flags.foundry-homebrew-bridge.entry'] };
+    const docs = readTargetDocs([landed], { kind: 'spells', currencies: CURRENCIES });
+    expect(plan([fireball], docs, 'spells', 'add', 'character').add).toEqual([]);
+  });
+});
+
+describe('linking what the world has', () => {
+  const srd14 = doc('Fireball', { id: 'srd14', type: 'spell', source: '', rules: '2014' });
+  const srd24 = doc('Fireball', { id: 'srd24', type: 'spell', source: '', rules: '2024' });
+  const phb24 = doc('Fireball', { id: 'phb24', type: 'spell', source: 'PHB 2024', rules: '2024' });
+
+  it("prefers the entry's own book, wherever its compendium comes", () => {
+    expect(bestMatch(fireball, [srd14, srd24, phb24])?.id).toBe('phb24');
+  });
+
+  it('else takes the copy from the same edition of the rules', () => {
+    expect(bestMatch(fireball, [srd14, srd24])?.id).toBe('srd24');
+    expect(bestMatch({ ...fireball, h: 'fireball_phb', source: 'PHB' }, [srd24, srd14])?.id).toBe('srd14');
+  });
+});
+
+describe('a creatures list on a transform or summon activity', () => {
+  const wolf = { h: 'wolf_xmm', c: 2, page: 'bestiary.html', name: 'Wolf', source: 'XMM', cr: '1/4' };
+  const bear = { h: 'brown%20bear_xmm', c: 1, page: 'bestiary.html', name: 'Brown Bear', source: 'XMM', cr: '1' };
+  const filter = doc('Filter: CR 1/4 beast', { id: 'p-filter', type: 'filter', source: '' });
+  const owl = doc('Owl', { id: 'p-owl', type: 'npc', source: 'XMM' });
+
+  it('goes to either, and nothing else does', () => {
+    for (const kind of ['transform', 'summon'] as const) {
+      expect(canListReceive('creatures', kind), kind).toBe(true);
+      expect(canListReceive('items', kind), kind).toBe(false);
+      expect(canListReceive('spells', kind), kind).toBe(false);
+    }
+  });
+
+  it('drops the CR filters even when only adding, and leaves other creatures', () => {
+    const out = plan([wolf, bear], [filter, owl], 'creatures', 'add', 'transform');
+    expect(names(out.add)).toEqual(['Brown Bear', 'Wolf']);
+    expect(names(out.remove)).toEqual(['Filter: CR 1/4 beast']);
+    expect(out.add.every((a) => a.quantity === undefined)).toBe(true);
+  });
+
+  it('counts how many a summon brings, and Replace sets them', () => {
+    const had = doc('Wolf', { id: 'p-wolf', type: 'npc', source: 'XMM', quantity: 1 });
+    const out = plan([wolf, bear], [had, owl], 'creatures', 'replace', 'summon');
+    expect(out.add.map((a) => [a.name, a.quantity])).toEqual([['Brown Bear', 1]]);
+    expect(out.update).toEqual([{ id: 'p-wolf', name: 'Wolf', quantity: 2 }]);
+    expect(names(out.remove)).toEqual(['Owl']);
+  });
+});
+
+describe('a merchant that is not an Item Piles one', () => {
+  it('sells a spell as a scroll, since it has no services', () => {
+    const entries = [{ ...fireball, as: 'spell' as const, cost: 150 }];
+    const out = planListSend(entries, [], { kind: 'items', mode: 'add', targetKind: 'merchant', services: false });
+    expect(out.add[0].as).toBe('scroll');
+  });
+});
+
+describe("a creature's source", () => {
+  const owl = { h: 'owl_xmm', c: 1, page: 'bestiary.html', name: 'Owl', source: 'XMM' };
+  // dnd5e 6 keeps an NPC's source at system.source, as Neptunium writes it.
+  const npc = (id: string, book: string) => ({ id, name: 'Owl', type: 'npc', system: { source: { book } } });
+
+  it("is read from the actor, so another book's creature of the same name isn't taken for it", () => {
+    const docs = readTargetDocs([npc('conflux', 'ConfC'), npc('mm', "MM'25")], { kind: 'creatures', currencies: {} });
+    expect(docs.map((d) => d.source)).toEqual(['ConfC', "MM'25"]);
+    expect(bestMatch(owl, docs)?.id).toBe('mm');
   });
 });

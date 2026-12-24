@@ -8,6 +8,8 @@ A Foundry VTT module (v13–v14, dnd5e) that connects a world to the
 - **Open** a matched item's sheet in Foundry.
 - **Replace** superseded items on character sheets, and swap them on import.
 - **Send** from the Site Browser to the world directory or to an actor.
+- **Send a list** (items, spells, creatures, a table) to a shop, a sheet, a
+  folder, a compendium or a feature, and read one back.
 
 The world connects out to the manager. Foundry opens no port, and the manager
 never calls into Foundry. [`docs/FOUNDRY-BRIDGE.md`](../docs/FOUNDRY-BRIDGE.md)
@@ -95,6 +97,40 @@ buttons work without the Rivet extension. Pick where to send:
 
 Sending to an actor needs Neptunium active in the world. Creatures, vehicles
 and objects always go to the world directory.
+
+## Sending a list
+
+**Send to Foundry** on the manager's Lists page sends a whole list. Pick a
+target, check what will change, then send. _Add missing_ adds what the target
+lacks; _Replace_ makes it match the list.
+
+| List      | Goes to                                                                                   |
+| --------- | ----------------------------------------------------------------------------------------- |
+| Items     | An actor's inventory (character, NPC, merchant, party, group, encounter, vehicle), a container, an Item folder, an Item compendium |
+| Spells    | A character's or NPC's spellbook, an Item folder, an Item compendium, a spell list page    |
+| Creatures | An Actor folder, an Actor compendium, an encounter's members, a Transform or Summon activity |
+| Table     | A roll table (any list can also go to one, a row per entry)                                |
+
+The dialog's New buttons make the target on the send: a merchant, an
+encounter, a folder, a compendium, a spell list, a roll table, or a feature
+with a Transform or Summon activity.
+
+**Shops.** Each item arrives with the price the Lists page shows, so a plain
+send to any actor stocks a shop. With Item Piles active, a new merchant is set
+up as an Item Piles merchant, and a spell sold as a service becomes a service
+item that never runs out. With Peddler active, a new merchant is also set up
+as a Peddler shop, and an actor that is a Peddler shop counts as a merchant.
+Peddler support is written from its documentation and hasn't been run.
+
+**Transform and Summon (since 1.18.0).** A creatures list becomes the
+activity's forms: one per creature, in the order of the list. Targets are the
+activities on world items and on items actors own; an item on a sheet is its
+own copy. The activity switches to picking from its own list, so its
+challenge rating filters go, and the dialog says so first. A summon takes each
+entry's count. Wild Shape gets the druid level each form needs: 4 for
+challenge rating ½, 8 for 1, and three times the rating above that. A
+creature the world doesn't have is
+imported first, into the folder or compendium you pick.
 
 ## Troubleshooting
 

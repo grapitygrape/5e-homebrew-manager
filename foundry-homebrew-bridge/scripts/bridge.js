@@ -64,7 +64,13 @@ import {
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
-const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'packWrite', 'packLayout', 'modulePacks', 'catalog', 'pictureCopy'];
+const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'listActivities', 'packWrite', 'packLayout', 'modulePacks', 'catalog', 'pictureCopy'];
+
+/** Features that depend on the world: a new merchant needs a shop module to make it one. */
+function features() {
+  const shops = game.modules.get('item-piles')?.active || game.modules.get('peddler')?.active;
+  return shops ? [...FEATURES, 'listMerchants'] : FEATURES;
+}
 
 const listeners = new Set();
 
@@ -148,7 +154,7 @@ function handshakeParams() {
     foundryVersion: game.version ?? '',
     user: game.user?.name ?? '',
     moduleVersion: game.modules.get(CONSTANTS.MODULE_ID)?.version ?? '',
-    features: FEATURES.join(','),
+    features: features().join(','),
   });
   const token = bridgeToken();
   if (token) params.set('token', token);
