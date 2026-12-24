@@ -242,6 +242,8 @@
 
 ### Spell Lists
 
+A named group of spells that isn't one class's list is a separate `spellList` entry: see [spelllist-conversion.md](spelllist-conversion.md).
+
 <div class="prop-cards">
   <div class="prop-card">
     <div class="prop-card-key">

@@ -601,14 +601,14 @@ You can include `race`, `subrace`, or both.
       <code>hasFluff</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Flag indicating separate fluff text exists (site data only, not homebrew).</div>
+    <div class="prop-card-val">Set to <code>true</code> when a matching <code>raceFluff</code> entry has <code>entries</code>. The site never sets this for homebrew, and it only looks up the separate fluff entry when this or <code>hasFluffImages</code> is set. See <a href="racefluff-conversion.md">racefluff-conversion.md</a>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
       <code>hasFluffImages</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Flag indicating separate fluff images exist (site data only, not homebrew).</div>
+    <div class="prop-card-val">Set to <code>true</code> when a matching <code>raceFluff</code> entry has <code>images</code>. Without this or <code>hasFluff</code> the fluff entry is never loaded.</div>
   </div>
 </div>
 
@@ -701,10 +701,11 @@ Subraces are a **separate entity type** — they live in the `subrace` array, no
 </div>
 
 A subrace requires `name` and `source`, plus a link to its parent race via
-`raceName` and `raceSource`. The optional `overwrite` object marks base-race
-properties that should be completely replaced rather than merged. Every standard
+`raceName` and `raceSource`. The optional `overwrite` object names which of the four
+combined properties (`ability`, `traitTags`, `languageProficiencies`, `skillProficiencies`)
+should replace the base race's instead; naming any other property there does nothing. Every standard
 race property may also be set on a subrace to add to or override the base race. The entry
-below goes in `subrace`.
+below goes in `subrace`. Its `ability` replaces the Dwarf's rather than being merged into it.
 
 ```json
 {
@@ -712,7 +713,7 @@ below goes in `subrace`.
   "source": "MyHomebrew",
   "raceName": "Dwarf",
   "raceSource": "PHB",
-  "overwrite": { "ability": true, "speed": true },
+  "overwrite": { "ability": true },
   "ability": [{ "con": 2, "wis": 1 }],
   "entries": [
     {

@@ -606,5 +606,6 @@ A magic war pick requiring attunement, granting a +2 bonus, with charges that re
 
 - **Item schema:** `5etools-utils/schema/brew/items.json`
 - **Item types:** `5etools-utils/schema/brew/items-shared.json` (`#/$defs/itemType`)
+- **Defining your own type, property or mastery codes:** [itemtype-conversion.md](itemtype-conversion.md), [itemproperty-conversion.md](itemproperty-conversion.md), [itemmastery-conversion.md](itemmastery-conversion.md)
 - **Base item schema:** `5etools-utils/schema/brew/items-base.json`
 - **Magic variant schema:** `5etools-utils/schema/brew/magicvariants.json`

@@ -94,7 +94,7 @@ A base item uses the **same property vocabulary as `item`** — everything docum
       <code>property</code>
       <span class="prop-type">array</span>
     </div>
-    <div class="prop-card-val">Weapon property codes (<code>"V"</code> versatile, <code>"F"</code> finesse, <code>"T"</code> thrown, …), as abbreviations or wrapper objects.</div>
+    <div class="prop-card-val">Weapon property codes (<code>"V"</code> versatile, <code>"F"</code> finesse, <code>"T"</code> thrown, …), as abbreviations or wrapper objects. To define your own property, see <a href="itemproperty-conversion.md">itemproperty-conversion.md</a>; for your own item type or mastery, <a href="itemtype-conversion.md">itemtype-conversion.md</a> and <a href="itemmastery-conversion.md">itemmastery-conversion.md</a>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">

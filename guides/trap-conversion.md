@@ -70,9 +70,9 @@ A **trap** is a hazard that triggers on an action or event. The schema supports 
   <div class="prop-card">
     <div class="prop-card-key">
       <code>duration</code>
-      <span class="prop-type">object</span>
+      <span class="prop-type">array</span>
     </div>
-    <div class="prop-card-val">How long the trap's effect lasts (classic format).</div>
+    <div class="prop-card-val">How long the trap's effect lasts (classic format). An array of duration objects, as on a spell: <code>[{ "type": "instant" }]</code>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -159,7 +159,7 @@ A **trap** is a hazard that triggers on an action or event. The schema supports 
     <tr><td><code>otherSources</code></td><td>array</td><td>Additional sources.</td></tr>
     <tr><td><code>reprintedAs</code></td><td>array</td><td>Newer printing(s) that supersede this entry. Each element is either a UID string (<code>"name|source"</code>) or an object with <code>uid</code> (required) plus <code>tag</code> (renderer tag, when the reprint is a different kind of entity) and/or <code>edition</code> (<code>"classic"</code> / <code>"one"</code>). The object form needs at least one key besides <code>uid</code>; no other keys, no duplicates.</td></tr>
     <tr><td><code>trigger</code></td><td>array</td><td>What sets the trap off (required for complex traps).</td></tr>
-    <tr><td><code>duration</code></td><td>object</td><td>How long the trap's effect lasts (classic format).</td></tr>
+    <tr><td><code>duration</code></td><td>array</td><td>How long the trap's effect lasts (classic format); an array, as on a spell.</td></tr>
     <tr><td><code>entries</code></td><td>array</td><td>Description text (required).</td></tr>
     <tr><td><code>rating</code></td><td>array</td><td>Threat/level rating object(s) — level range, threat, DCs.</td></tr>
     <tr><td><code>hauntBonus</code></td><td>string</td><td>Attack bonus for haunted traps.</td></tr>

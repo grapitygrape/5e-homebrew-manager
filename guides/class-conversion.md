@@ -461,7 +461,7 @@ You can include any combination of these arrays. A minimal class-only file needs
       <code>classSpells</code>
       <span class="prop-type">array</span>
     </div>
-    <div class="prop-card-val">Homebrew use only — adds custom spells to lists indexed by class. Does not enable VTT import; use <code>additionalSpells</code> for that.</div>
+    <div class="prop-card-val">Homebrew use only — adds custom spells to lists indexed by class. Does not enable VTT import; use <code>additionalSpells</code> for that. For a named group of spells that several classes share, see <a href="spelllist-conversion.md">spelllist-conversion.md</a>.</div>
   </div>
 </div>
 
@@ -535,14 +535,14 @@ intentionally omitted from the property reference.
       <code>hasFluff</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Auto-generated flag — indicates fluff text exists in the fluff data files. Do not set manually.</div>
+    <div class="prop-card-val">Set to <code>true</code> when a matching <code>classFluff</code> entry has <code>entries</code>. The site never sets this for homebrew, and it only looks up the separate fluff entry when this or <code>hasFluffImages</code> is set. See <a href="classfluff-conversion.md">classfluff-conversion.md</a>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
       <code>hasFluffImages</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Auto-generated flag — indicates fluff images exist. Do not set manually.</div>
+    <div class="prop-card-val">Set to <code>true</code> when a matching <code>classFluff</code> entry has <code>images</code>. Without this or <code>hasFluff</code> the fluff entry is never loaded.</div>
   </div>
 </div>
 

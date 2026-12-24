@@ -18,7 +18,7 @@
 
 ## What is a deity?
 
-A **deity** entry is a god, demigod, or other divine power a cleric or paladin might serve. Beyond identity, it records the mechanically-relevant <code>domains</code> and <code>favoredWeapons</code>, plus flavour such as <code>pantheon</code>, <code>alignment</code>, <code>title</code>, <code>symbol</code>, <code>dogma</code>, and home <code>plane</code>. <code>name</code> and <code>source</code> are required; most deities also set <code>pantheon</code> and <code>alignment</code>.
+A **deity** entry is a god, demigod, or other divine power a cleric or paladin might serve. Beyond identity, it records the mechanically-relevant <code>domains</code> and <code>favoredWeapons</code>, plus flavour such as <code>pantheon</code>, <code>alignment</code>, <code>title</code>, <code>symbol</code>, <code>dogma</code>, and home <code>plane</code>. <code>name</code>, <code>pantheon</code> and <code>source</code> are required; most deities also set <code>alignment</code>.
 
 ---
 
@@ -46,7 +46,7 @@ A **deity** entry is a god, demigod, or other divine power a cleric or paladin m
       <code>pantheon</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">Pantheon the deity belongs to, e.g. <code>"Thornreach"</code>.</div>
+    <div class="prop-card-val">Pantheon the deity belongs to, e.g. <code>"Thornreach"</code> (required).</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -84,9 +84,9 @@ A **deity** entry is a god, demigod, or other divine power a cleric or paladin m
   <div class="prop-card">
     <div class="prop-card-key">
       <code>favoredWeapons</code>
-      <span class="prop-type">array</span>
+      <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">Favoured weapon(s).</div>
+    <div class="prop-card-val">Favoured weapon(s), as one string, e.g. <code>"Mace"</code>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -119,7 +119,7 @@ A **deity** entry is a god, demigod, or other divine power a cleric or paladin m
   <div class="prop-card">
     <div class="prop-card-key">
       <code>province</code>
-      <span class="prop-type">string | array</span>
+      <span class="prop-type">string</span>
     </div>
     <div class="prop-card-val">Areas of influence / portfolio.</div>
   </div>
@@ -137,13 +137,13 @@ A **deity** entry is a god, demigod, or other divine power a cleric or paladin m
     <tr><td><code>reprintAlias</code></td><td>string</td><td>Alias used when reprinted.</td></tr>
     <tr><td><code>alignment</code></td><td>array</td><td>Alignment code(s), e.g. <code>["L","G"]</code>.</td></tr>
     <tr><td><code>title</code></td><td>string</td><td>Epithet/title, e.g. "the Lord of Murder".</td></tr>
-    <tr><td><code>pantheon</code></td><td>string</td><td>Pantheon the deity belongs to, e.g. <code>"Thornreach"</code>.</td></tr>
+    <tr><td><code>pantheon</code></td><td>string</td><td>Pantheon the deity belongs to, e.g. <code>"Thornreach"</code> (required).</td></tr>
     <tr><td><code>category</code></td><td>string</td><td>Deity category (e.g. greater/lesser).</td></tr>
     <tr><td><code>domains</code></td><td>array</td><td>Cleric domains the deity grants.</td></tr>
-    <tr><td><code>province</code></td><td>string | array</td><td>Areas of influence / portfolio.</td></tr>
+    <tr><td><code>province</code></td><td>string</td><td>Areas of influence / portfolio.</td></tr>
     <tr><td><code>symbol</code></td><td>string</td><td>Holy symbol description.</td></tr>
     <tr><td><code>dogma</code></td><td>string</td><td>Summary of the deity's teachings.</td></tr>
-    <tr><td><code>favoredWeapons</code></td><td>array</td><td>Favoured weapon(s).</td></tr>
+    <tr><td><code>favoredWeapons</code></td><td>string</td><td>Favoured weapon(s), as one string.</td></tr>
     <tr><td><code>plane</code></td><td>string</td><td>Home plane.</td></tr>
     <tr><td><code>worshipers</code></td><td>string</td><td>Typical worshipers.</td></tr>
     <tr><td><code>source</code></td><td>string</td><td>Source identifier — a <code>_meta.sources[].json</code> value (required).</td></tr>
@@ -154,7 +154,7 @@ A **deity** entry is a god, demigod, or other divine power a cleric or paladin m
     <tr><td><code>symbolImg</code></td><td>object</td><td>Holy-symbol image reference.</td></tr>
     <tr><td><code>legacy</code></td><td>boolean</td><td>Marks pre-errata/legacy content.</td></tr>
     <tr><td><code>customExtensionOf</code></td><td>string</td><td>Marks this as a homebrew extension of an existing deity.</td></tr>
-    <tr><td><code>piety</code></td><td>object</td><td>Piety-system trait data (MOT).</td></tr>
+    <tr><td><code>piety</code></td><td>boolean</td><td>Marks a deity that grants piety features (MOT); the site adds a "Grants Piety Features" filter tag.</td></tr>
     <tr><td><code>customProperties</code></td><td>object</td><td>Homebrew-defined properties.</td></tr>
     <tr><td><code>foundryImg</code></td><td>object</td><td>Foundry VTT integration field.</td></tr>
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit from another deity, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>

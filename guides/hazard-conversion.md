@@ -18,7 +18,7 @@
 
 ## What is a hazard?
 
-A **hazard** is an environmental danger — quicksand, a cave-in, poisonous fumes — that isn't "triggered" like a trap but is simply present. Hazards share the <code>trapHazType</code> classifier and <code>rating</code> with traps but are otherwise a simple <code>name</code> + <code>entries</code> block. <code>name</code>, <code>trapHazType</code>, <code>source</code>, and <code>entries</code> are required.
+A **hazard** is an environmental danger — quicksand, a cave-in, poisonous fumes — that isn't "triggered" like a trap but is simply present. Hazards share the <code>trapHazType</code> classifier and <code>rating</code> with traps but are otherwise a simple <code>name</code> + <code>entries</code> block. <code>name</code>, <code>source</code>, and <code>entries</code> are required; <code>trapHazType</code> is optional.
 
 ---
 
@@ -39,7 +39,7 @@ A **hazard** is an environmental danger — quicksand, a cave-in, poisonous fume
       <code>trapHazType</code>
       <span class="prop-type">string</span>
     </div>
-    <div class="prop-card-val">Hazard kind — typically <code>"ENV"</code> (environmental) or <code>"EST"</code>. Required.</div>
+    <div class="prop-card-val">Hazard kind (optional). The site's codes are <code>"ENV"</code> environmental, <code>"EST"</code> eldritch storm, <code>"GEN"</code> generic, <code>"WTH"</code> weather and <code>"WLD"</code> wilderness.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -99,7 +99,7 @@ A **hazard** is an environmental danger — quicksand, a cave-in, poisonous fume
   <tbody>
     <tr><td><code>name</code></td><td>string</td><td>Hazard name (required).</td></tr>
     <tr><td><code>alias</code></td><td>array</td><td>Alternate names for search.</td></tr>
-    <tr><td><code>trapHazType</code></td><td>string</td><td>Hazard kind — typically <code>"ENV"</code> (environmental) or <code>"EST"</code>. Required.</td></tr>
+    <tr><td><code>trapHazType</code></td><td>string</td><td>Hazard kind (optional). The site's codes are <code>"ENV"</code> environmental, <code>"EST"</code> eldritch storm, <code>"GEN"</code> generic, <code>"WTH"</code> weather and <code>"WLD"</code> wilderness.</td></tr>
     <tr><td><code>source</code></td><td>string</td><td>Source identifier — a <code>_meta.sources[].json</code> value (required).</td></tr>
     <tr><td><code>page</code></td><td>integer</td><td>Page number in the source.</td></tr>
     <tr><td><code>otherSources</code></td><td>array</td><td>Additional sources.</td></tr>

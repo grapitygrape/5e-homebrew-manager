@@ -325,14 +325,14 @@ Subclasses can add or override spellcasting properties. Structure is identical t
       <code>hasFluff</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Auto-generated flag — indicates fluff text exists in the fluff data files. Do not set manually.</div>
+    <div class="prop-card-val">Set to <code>true</code> when a matching <code>subclassFluff</code> entry has <code>entries</code>. The site never sets this for homebrew, and it only looks up the separate fluff entry when this or <code>hasFluffImages</code> is set. See <a href="subclassfluff-conversion.md">subclassfluff-conversion.md</a>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
       <code>hasFluffImages</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Auto-generated flag — indicates fluff images exist. Do not set manually.</div>
+    <div class="prop-card-val">Set to <code>true</code> when a matching <code>subclassFluff</code> entry has <code>images</code>. Without this or <code>hasFluff</code> the fluff entry is never loaded.</div>
   </div>
 </div>
 

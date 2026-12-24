@@ -75,7 +75,7 @@ For a short piece of lore, the disease's own inline <code>fluff</code> object do
       <code>preserveName</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Keep the fluff's own <code>name</code> rather than taking the parent's. Only <code>true</code> is allowed; leave it out otherwise.</div>
+    <div class="prop-card-val">When the first entry is a headed block whose <code>name</code> repeats the disease's name, the site drops that heading so the title isn't shown twice. Set <code>preserveName</code> to keep it. Only <code>true</code> is accepted; leave it out otherwise.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -93,7 +93,7 @@ For a short piece of lore, the disease's own inline <code>fluff</code> object do
   <tbody>
     <tr><td><code>name</code></td><td>string</td><td>Must match the parent disease's <code>name</code> (required).</td></tr>
     <tr><td><code>source</code></td><td>string</td><td>Must match the parent disease's <code>source</code> (required).</td></tr>
-    <tr><td><code>preserveName</code></td><td>boolean</td><td>Keep the fluff's own <code>name</code> rather than inheriting the parent's; always <code>true</code> when present.</td></tr>
+    <tr><td><code>preserveName</code></td><td>boolean</td><td>Keep the first entry's heading even when it repeats the parent's name; always <code>true</code> when present.</td></tr>
     <tr><td><code>images</code></td><td>array | null</td><td>Image entries (<code>{type:"image", href:{...}}</code>). <code>null</code> explicitly means "no image".</td></tr>
     <tr><td><code>entries</code></td><td>array</td><td>The lore / descriptive text (strings and entry objects).</td></tr>
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit fluff from another entry of the same type, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>

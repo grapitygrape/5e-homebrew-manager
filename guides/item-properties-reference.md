@@ -10,6 +10,8 @@ It combines information from:
 - [Spec_Copy.md](./Spec_Copy.md)
 - The official `brew-fast` schema files (`items.json`, `util.json`, etc.)
 
+To define a new item type, property or mastery rather than use an existing one, see [itemtype-conversion.md](./itemtype-conversion.md), [itemproperty-conversion.md](./itemproperty-conversion.md) and [itemmastery-conversion.md](./itemmastery-conversion.md).
+
 ---
 
 ## Reusable Type Tags (Hover Reference)

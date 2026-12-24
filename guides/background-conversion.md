@@ -99,7 +99,7 @@
       <span class="prop-type">array</span>
     </div>
     <div class="prop-card-val">
-      Languages granted. Use lowercase language names, or the <code>anyStandard</code> / <code>anyExotic</code> sub-keys. Only the keys listed below are valid: a language the book makes up is <code>"other": true</code>, with its name kept in the entries.
+      Languages granted. Use lowercase language names, or the <code>anyStandard</code> / <code>anyExotic</code> sub-keys. Only the keys listed below are valid: a language the book makes up is <code>"other": true</code>, with its name kept in the entries. To give that language its own entry on the Languages page, see <a href="language-conversion.md">language-conversion.md</a>.
       <pre><code class="language-json">"languageProficiencies": [{ "common": true, "elvish": true }]</code></pre>
       <pre><code class="language-json">"languageProficiencies": [{ "anyStandard": 1, "anyExotic": 1 }]</code></pre>
       Valid keys (lowercase): <span class="schema-enum" data-enum="languageNames"><code>abyssal</code>, <code>celestial</code>, <code>common</code>, <code>common sign language</code>, <code>deep speech</code>, <code>draconic</code>, <code>infernal</code>, <code>gith</code>, <code>gnomish</code>, <code>goblin</code>, <code>halfling</code>, <code>orc</code>, <code>primordial</code>, <code>aquan</code>, <code>auran</code>, <code>ignan</code>, <code>terran</code>, <code>sylvan</code>, <code>undercommon</code>, <code>dwarvish</code>, <code>elvish</code>, <code>giant</code>, <code>other</code>, <code>druidic</code>, <code>thieves' cant</code></span>.
@@ -352,14 +352,14 @@
       <code>hasFluff</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Flag indicating separate fluff text exists (site data only, not homebrew).</div>
+    <div class="prop-card-val">Set to <code>true</code> when a matching <code>backgroundFluff</code> entry has <code>entries</code>. The site never sets this for homebrew, and it only looks up the separate fluff entry when this or <code>hasFluffImages</code> is set. See <a href="backgroundfluff-conversion.md">backgroundfluff-conversion.md</a>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
       <code>hasFluffImages</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Flag indicating separate fluff images exist (site data only, not homebrew).</div>
+    <div class="prop-card-val">Set to <code>true</code> when a matching <code>backgroundFluff</code> entry has <code>images</code>. Without this or <code>hasFluff</code> the fluff entry is never loaded.</div>
   </div>
 </div>
 

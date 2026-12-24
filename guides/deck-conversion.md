@@ -52,11 +52,11 @@ Optionally a deck also declares **spreads** — named layouts (a three-card past
       <span class="prop-type">array</span>
     </div>
     <div class="prop-card-val">
-      The cards in the deck, at least one. Each element is either a UID string (<code>"name|source"</code>) or an object with <code>uid</code> (required) plus <code>count</code> <span class="prop-type">integer</span> and/or <code>replacement</code> <span class="prop-type">true</span> (the card is returned to the deck after being drawn). The object form needs at least one key besides <code>uid</code>, and no other keys are allowed. Duplicate entries <em>are</em> permitted, so repeated cards can be ordered explicitly.
+      The cards in the deck, at least one. Each element is either a card UID string (<code>"name|set|source"</code>, the card's <code>set</code> in the middle) or an object with <code>uid</code> (required) plus <code>count</code> <span class="prop-type">integer</span> and/or <code>replacement</code> <span class="prop-type">true</span> (the card is returned to the deck after being drawn). The object form needs at least one key besides <code>uid</code>, and no other keys are allowed. Duplicate entries <em>are</em> permitted, so repeated cards can be ordered explicitly.
       <pre><code class="language-json">"cards": [
-  "Artifact|MyBrew",
-  { "uid": "Balance|MyBrew", "count": 2 },
-  { "uid": "The Fates|MyBrew", "replacement": true }
+  "Artifact|Portents|MyBrew",
+  { "uid": "Balance|Portents|MyBrew", "count": 2 },
+  { "uid": "The Fates|Portents|MyBrew", "replacement": true }
 ]</code></pre>
     </div>
   </div>
@@ -272,14 +272,14 @@ No other keys are permitted — the spread object is closed, so a typo is a vali
 
 1. **Corpus type** — `"adventure"` and/or `"book"`. At least one must be present; no other keys are allowed.
 2. **Corpus key** — the id of the adventure/book the outcome text lives in. At least one key.
-3. **Card pattern → outcome string** — the property name is a card pattern of the form `name|source|set`, all lowercase, with exactly two pipes and no uppercase letters (pattern `^[^A-Z|]+\|[^A-Z|]+\|[^A-Z|]+$`). The value is the outcome string. At least one entry.
+3. **Card pattern → outcome string** — the property name is a card UID of the form `name|set|source`, all lowercase, with exactly two pipes and no uppercase letters (pattern `^[^A-Z|]+\|[^A-Z|]+\|[^A-Z|]+$`). The value is the outcome string. At least one entry.
 
 ```json
 "outcomes": {
   "adventure": {
     "mybrewadv": {
-      "the tower|mybrew|portents": "Chapter 4: The Shattered Spire",
-      "the broken one|mybrew|portents": "Chapter 7: The Drowned Mill"
+      "the tower|portents|mybrew": "Chapter 4: The Shattered Spire",
+      "the broken one|portents|mybrew": "Chapter 7: The Drowned Mill"
     }
   }
 }
@@ -299,7 +299,7 @@ The least a deck file needs: one deck that lists its cards by UID, and a `card` 
     {
       "name": "Marsh Omens",
       "source": "MyHomebrew",
-      "cards": ["The Heron|MyHomebrew", "The Lantern|MyHomebrew"]
+      "cards": ["The Heron|Marsh Omens|MyHomebrew", "The Lantern|Marsh Omens|MyHomebrew"]
     }
   ],
   "card": [
@@ -335,9 +335,9 @@ The least a deck file needs: one deck that lists its cards by UID, and a `card` 
         "This deck of 14 cards is used to divine a creature's fate."
       ],
       "cards": [
-        "The Tower|MyBrew",
-        "The Broken One|MyBrew",
-        { "uid": "The Fates|MyBrew", "count": 2 }
+        "The Tower|portents|MyBrew",
+        "The Broken One|portents|MyBrew",
+        { "uid": "The Fates|portents|MyBrew", "count": 2 }
       ],
       "spreads": [
         {
@@ -366,7 +366,7 @@ The least a deck file needs: one deck that lists its cards by UID, and a `card` 
               "outcomes": {
                 "adventure": {
                   "mybrewadv": {
-                    "the tower|mybrew|portents": "Chapter 4: The Shattered Spire"
+                    "the tower|portents|mybrew": "Chapter 4: The Shattered Spire"
                   }
                 }
               }
@@ -384,6 +384,20 @@ The least a deck file needs: one deck that lists its cards by UID, and a `card` 
       "suit": "Swords",
       "value": 9,
       "entries": ["Ruin comes swiftly to the proud."]
+    },
+    {
+      "name": "The Broken One",
+      "source": "MyBrew",
+      "set": "portents",
+      "suit": "Swords",
+      "value": 3,
+      "entries": ["An old wound is not yet healed."]
+    },
+    {
+      "name": "The Fates",
+      "source": "MyBrew",
+      "set": "portents",
+      "entries": ["What was decided long ago now comes due."]
     }
   ]
 }
@@ -396,7 +410,7 @@ The least a deck file needs: one deck that lists its cards by UID, and a `card` 
 1. **Only one of the two arrays.** `deck` and `card` are both required at the file root.
 2. **Missing `set` on a card.** Cards require `name`, `source`, **and** `set`; decks require `name`, `source`, and `cards`.
 3. **`null` in `suits`.** Use the string `"None"` for suitless cards.
-4. **Uppercase or wrong pipe count in an outcome key.** Outcome card patterns are lowercase `name|source|set` with exactly two pipes.
+4. **Uppercase or wrong pipe count in an outcome key.** Outcome card UIDs are lowercase `name|set|source` with exactly two pipes.
 5. **Spread missing `source`.** A spread carries its own `source` alongside `name` and `positions`; the deck's source is not inherited.
 6. **Adding `edition` to a deck.** Decks are closed objects with no `edition` key — set `_meta.edition` for the file instead.
 

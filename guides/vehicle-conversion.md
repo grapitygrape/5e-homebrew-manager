@@ -187,9 +187,9 @@ Only <code>name</code> and <code>source</code> are strictly required. Component 
   <div class="prop-card">
     <div class="prop-card-key">
       <code>hp</code>
-      <span class="prop-type">object</span>
+      <span class="prop-type">object | integer</span>
     </div>
-    <div class="prop-card-val">Hit points (infernal war machines): <code>{average, formula}</code>.</div>
+    <div class="prop-card-val">Hit points. Infernal war machine: <code>{hp, dt, mt}</code> (hit points, damage threshold, mishap threshold; <code>mt</code> is optional). Creature vehicle: <code>{average, formula}</code>. Object vehicle: an integer.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -289,7 +289,7 @@ Every top-level property a `vehicle` may declare across all five `vehicleType`s.
     <tr><td><code>int</code></td><td>integer</td><td>Intelligence score.</td></tr>
     <tr><td><code>wis</code></td><td>integer</td><td>Wisdom score.</td></tr>
     <tr><td><code>cha</code></td><td>integer</td><td>Charisma score.</td></tr>
-    <tr><td><code>hp</code></td><td>object</td><td>Hit points (infernal war machines): <code>{average, formula}</code>.</td></tr>
+    <tr><td><code>hp</code></td><td>object | integer</td><td>Hit points. Infernal war machine: <code>{hp, dt, mt}</code> (hit points, damage threshold, mishap threshold; <code>mt</code> is optional). Creature vehicle: <code>{average, formula}</code>. Object vehicle: an integer.</td></tr>
     <tr><td><code>ac</code></td><td>integer | object</td><td>Armor class (infernal war machines).</td></tr>
     <tr><td><code>resist</code></td><td>array</td><td>Damage resistances.</td></tr>
     <tr><td><code>conditionImmune</code></td><td>array</td><td>Condition immunities.</td></tr>

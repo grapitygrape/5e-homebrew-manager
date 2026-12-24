@@ -1177,14 +1177,14 @@ A wand whose text rolls dice, forces a save and casts a spell. The tags make the
       <code>hasFluff</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Auto-generated flag — indicates fluff text exists for this item in the fluff data files. Do not set manually.</div>
+    <div class="prop-card-val">Set to <code>true</code> when a matching <code>itemFluff</code> entry has <code>entries</code>. The site never sets this for homebrew, and it only looks up the separate fluff entry when this or <code>hasFluffImages</code> is set. See <a href="itemfluff-conversion.md">itemfluff-conversion.md</a>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
       <code>hasFluffImages</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Auto-generated flag — indicates fluff images exist. Do not set manually.</div>
+    <div class="prop-card-val">Set to <code>true</code> when a matching <code>itemFluff</code> entry has <code>images</code>. Without this or <code>hasFluff</code> the fluff entry is never loaded.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
@@ -1234,3 +1234,5 @@ A wand whose text rolls dice, forces a save and casts a spell. The tags make the
 
 - **Item schema:** `5etools-utils/schema/brew/items.json`
 - **Item types:** `5etools-utils/schema/brew/items-shared.json` (`#/$defs/itemType`)
+- **Defining your own type, property or mastery codes:** [itemtype-conversion.md](itemtype-conversion.md), [itemproperty-conversion.md](itemproperty-conversion.md), [itemmastery-conversion.md](itemmastery-conversion.md)
+- **Description text shared by several items:** [itementry-conversion.md](itementry-conversion.md)

@@ -386,14 +386,14 @@
       <code>hasFluff</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Set to <code>true</code> if separate fluff text exists (site data only).</div>
+    <div class="prop-card-val">Set to <code>true</code> when a matching <code>featFluff</code> entry has <code>entries</code>. The site never sets this for homebrew, and it only looks up the separate fluff entry when this or <code>hasFluffImages</code> is set. See <a href="featfluff-conversion.md">featfluff-conversion.md</a>.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
       <code>hasFluffImages</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Set to <code>true</code> if separate fluff images exist (site data only).</div>
+    <div class="prop-card-val">Set to <code>true</code> when a matching <code>featFluff</code> entry has <code>images</code>. Without this or <code>hasFluff</code> the fluff entry is never loaded.</div>
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
