@@ -61,8 +61,8 @@ export class IntakePage {
   /** The family shown; the first one when unset. */
   family = $state<string | null>(null);
   showKept = $state(false);
-  /** Plan every record, not only those the gate picks. */
-  everything = $state(false);
+  /** Plan every record; off, only those the gate finds a gap in. */
+  everything = $state(true);
   busy = $state<IntakeBusy>('');
   progress = $state<{ done: number; total: number } | null>(null);
   banner = $state<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
@@ -159,7 +159,7 @@ export class IntakePage {
   plan = () =>
     this.#run('plan', async () => {
       const ctx = await this.#context(true);
-      const out = await planIntakeRun(this.file, { all: this.everything, ctx });
+      const out = await planIntakeRun(this.file, { gapsOnly: !this.everything, ctx });
       await this.load();
       const fixes = out.fixes
         ? ` ${out.fixes} ${plural(out.fixes, 'fix', 'fixes')} the manager made itself (table roll headers) ${out.fixes === 1 ? 'is' : 'are'} ready to review.`

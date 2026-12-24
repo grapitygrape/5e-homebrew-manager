@@ -6,7 +6,7 @@
  *   node --experimental-strip-types scripts/intake.ts <command> --brew <file.json> --data <app data folder> [options]
  *
  * COMMANDS
- *   plan      gate the brew's records, write a prompt per call:
+ *   plan      take the brew's records, write a prompt per call:
  *             content/intake/<brew>/calls/<id>.md (+ .json)
  *   check     check every reply in replies/<id>.json (stages 1-4), write
  *             results/<id>.json and report.md, update the state
@@ -37,7 +37,8 @@
  * OPTIONS
  *   --site <folder>     the site's data folder, for records that _copy site records
  *   --schema <folder>   5etools-utils' schema/brew, for stage 3 (schema)
- *   --all-records       plan: "check everything" (every record with a document)
+ *   --gaps-only         plan: only the records with a gap (default: every record
+ *                       with a document)
  *   --records <file>    plan: only these records, gap or not (a JSON array of
  *                       record keys as the data writes them, {prop, name,
  *                       source, className…}, or recordKeyId strings); names
@@ -271,7 +272,7 @@ async function plan() {
         ),
       )
     : undefined;
-  const all = flag('all-records') || only ? new Set(ctx.families.map((f) => f.id)) : undefined;
+  const all = only || !flag('gaps-only') ? new Set(ctx.families.map((f) => f.id)) : undefined;
   const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo).map(([id]) => id));
   let gated = gateAll(ctx, { redo, ...(all ? { all } : {}) });
   if (only) {
@@ -320,7 +321,7 @@ async function plan() {
   }
   if (!fixes.length) await saveIntakeState(brewFile, next);
   const gatedCount = [...gated.values()].flat().length;
-  console.log(`${brewFile}: ${ctx.families.length} families, ${ctx.record.size} records; the gate picked ${gatedCount}.`);
+  console.log(`${brewFile}: ${ctx.families.length} families, ${ctx.record.size} records; ${gatedCount} picked.`);
   const reasons = new Map<string, number>();
   for (const g of [...gated.values()].flat()) for (const r of g.reasons) reasons.set(r, (reasons.get(r) ?? 0) + 1);
   console.log(`  why: ${[...reasons].map(([r, n]) => `${r} ${n}`).join(', ')}`);

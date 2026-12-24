@@ -1,8 +1,9 @@
 /**
- * engine/intake/gate.ts — which records go to the model, and why
- * (docs/intake/PIPELINE.md section 4, the strong gate).
+ * engine/intake/gate.ts — which records go to the model, and why.
  *
- * A record goes when any of these holds:
+ * Every record with a document goes, unless the creator asks for only the
+ * ones with gaps (`all` left out). The reasons tell the model what to look
+ * at first, and are the choice when only gaps are asked for:
  *   1. `gap`: the exporter reported a gap a model can close (a structured
  *      gap of a model kind, `ExportedDocument.gaps`; from an exporter that
  *      doesn't write them, its notes, sorted by `noteKind`);
@@ -17,7 +18,7 @@
  *      keep or replace;
  *   4. `redo`: the creator asked for it again;
  *   4a. `retry`: its last answer failed the checks, asked again once;
- *   5. `all`: the family was asked to "check everything".
+ *   5. `all`: none of these, but every record is asked about.
  * The family's own record (a class, subclass, species, creature) never goes
  * for these reasons alone, except a class whose multiclassing is only prose;
  * a species or background record goes along when any of its traits does
@@ -133,7 +134,7 @@ export interface GateOptions {
   redo?: ReadonlySet<string>;
   /** Record ids whose last answer failed: asked again however they were first picked. */
   retry?: ReadonlySet<string>;
-  /** Family ids to check whole ("check everything"). */
+  /** Family ids whose every record goes, gap or not. */
   all?: ReadonlySet<string>;
 }
 

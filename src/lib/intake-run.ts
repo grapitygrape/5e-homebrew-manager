@@ -171,12 +171,13 @@ export interface PlanOutcome {
 }
 
 /**
- * Plan a run: gate the records, write each call's prompt, mark them sent. `all`: check every record ("check everything").
+ * Plan a run: every record the state hasn't settled, each call's prompt written, marked sent.
+ * `gapsOnly`: only the records the gate finds something in. `all` is the default now; callers may still pass it.
  * `notes`: what the creator asked to change in records, asked about again with the note in their prompts.
  */
 export async function planIntakeRun(
   file: string,
-  opts: { all?: boolean; ctx?: IntakeContext; io?: IntakeIo; callTokens?: number; notes?: CreatorNote[] } = {},
+  opts: { gapsOnly?: boolean; all?: boolean; ctx?: IntakeContext; io?: IntakeIo; callTokens?: number; notes?: CreatorNote[] } = {},
 ): Promise<PlanOutcome> {
   const io = opts.io ?? apiIntakeIo;
   const files = await io.files(file);
@@ -188,7 +189,7 @@ export async function planIntakeRun(
   const step = planStep(ctx, start, {
     now: nowIso(),
     existing: new Map(files.calls.map((c) => [c.id, c.createdAt])),
-    all: opts.all,
+    gapsOnly: opts.gapsOnly,
     callTokens,
     answered: new Set(files.replied),
   });

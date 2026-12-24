@@ -113,7 +113,7 @@ describe('intake run, through fake files', () => {
     const { disk, io } = fakeIo();
     const ctx = await readIntakeContext('Test.json', io);
 
-    const plan = await planIntakeRun('Test.json', { all: true, ctx, io });
+    const plan = await planIntakeRun('Test.json', { ctx, io });
     expect(plan.calls).toBeGreaterThan(0);
     expect(plan.written).toBe(plan.calls);
     const call = disk.calls.find((c) => c.kind === 'spell')!;
@@ -162,7 +162,7 @@ describe('intake run, through fake files', () => {
   it('asks again for a call whose answer failed its check, setting the old answer aside', async () => {
     const { disk, io } = fakeIo();
     const ctx = await readIntakeContext('Test.json', io);
-    await planIntakeRun('Test.json', { all: true, ctx, io });
+    await planIntakeRun('Test.json', { ctx, io });
     const call = disk.calls.find((c) => c.kind === 'spell')!;
     disk.replies[call.id] = JSON.stringify({
       records: [
@@ -180,7 +180,7 @@ describe('intake run, through fake files', () => {
     disk.state.records['spell|ember lash|testbrew'] = was;
 
     // A later plan (after a change elsewhere, say) asks it again: same records, same id.
-    await planIntakeRun('Test.json', { all: true, ctx, io });
+    await planIntakeRun('Test.json', { ctx, io });
     expect(disk.state.records['spell|ember lash|testbrew']).toMatchObject({ status: 'sent', call: call.id });
     expect(disk.setAside).toEqual([call.id]);
     // It waits for an answer, rather than reading as answered and never checked.
@@ -201,7 +201,7 @@ describe('intake run, through fake files', () => {
         },
       ],
     });
-    await planIntakeRun('Test.json', { all: true, ctx, io });
+    await planIntakeRun('Test.json', { ctx, io });
     const first = disk.calls.find((c) => c.kind === 'spell')!;
     disk.replies[first.id] = bad;
     await checkIntakeReplies('Test.json', { ctx, io });

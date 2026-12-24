@@ -166,7 +166,7 @@ describe('what code built from the text', () => {
   it('is counted apart from gaps while nobody has checked it', () => {
     const ring = { ...brew, item: [{ name: 'Wool Ring', source: 'TestBrew', type: 'RG', rarity: 'rare', entries: ['While wearing this ring, you have darkvision out to a range of 60 feet.'] }] };
     const ctx = prepareIntake(ring, { exporter, refs });
-    const plan = planStep(ctx, emptyIntakeState(), { now: NOW });
+    const plan = planStep(ctx, emptyIntakeState(), { now: NOW, gapsOnly: true });
     expect(plan.reasons['from-text']).toBe(1);
     const { gaps } = brewStatus(ctx, plan.state);
     expect(gaps).toMatchObject({ gated: plan.gated, open: plan.gated - 1, toCheck: 1 });
@@ -177,7 +177,7 @@ describe('plan and check steps', () => {
   const ctx = prepareIntake(brew, { exporter, refs });
 
   it('plans calls with prompts, marks their records sent, and reuses ids on a second plan', () => {
-    const first = planStep(ctx, emptyIntakeState(), { now: NOW, all: true });
+    const first = planStep(ctx, emptyIntakeState(), { now: NOW });
     expect(first.calls.length).toBeGreaterThan(0);
     expect(first.written).toBe(first.calls.length);
     const spell = first.calls.find((c) => c.meta.kind === 'spell')!;
@@ -186,15 +186,22 @@ describe('plan and check steps', () => {
     expect(first.state.records['spell|ember lash|testbrew'].status).toBe('sent');
     const again = planStep(ctx, emptyIntakeState(), {
       now: '2026-12-16T00:00:00.000Z',
-      all: true,
       existing: new Map(first.calls.map((c) => [c.meta.id, c.meta.createdAt])),
     });
     expect(again.reused).toBe(first.calls.length);
     expect(again.calls[0].meta.createdAt).toBe(NOW);
   });
 
+  it('asks about every record unless only the gaps are asked for', () => {
+    const cup = { name: 'Plain Cup', source: 'TestBrew', type: 'G', rarity: 'none', entries: ['A cup of plain tin.'] };
+    const c = prepareIntake({ ...brew, item: [cup] }, { exporter, refs });
+    const asked = (gapsOnly?: boolean) => planStep(c, emptyIntakeState(), { now: NOW, gapsOnly }).calls.flatMap((x) => x.meta.records.map((r) => r.key.name));
+    expect(asked()).toContain('Plain Cup');
+    expect(asked(true)).not.toContain('Plain Cup');
+  });
+
   it('checks a reply into a results file with before/after lines, and the state records it', () => {
-    const plan = planStep(ctx, emptyIntakeState(), { now: NOW, all: true });
+    const plan = planStep(ctx, emptyIntakeState(), { now: NOW });
     const call = plan.calls.find((c) => c.meta.kind === 'spell')!.meta;
     const key = { prop: 'spell', name: 'Ember Lash', source: 'TestBrew' };
     const reply = `\`\`\`json\n${JSON.stringify({
@@ -220,7 +227,7 @@ describe('plan and check steps', () => {
   });
 
   it('counts what the gate picks, what is open and what went stale', () => {
-    const plan = planStep(ctx, emptyIntakeState(), { now: NOW });
+    const plan = planStep(ctx, emptyIntakeState(), { now: NOW, gapsOnly: true });
     const { records, gaps } = brewStatus(ctx, plan.state);
     expect(records).toBe(ctx.record.size);
     expect(gaps.gated).toBe(plan.gated);

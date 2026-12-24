@@ -66,14 +66,15 @@ export interface PlanStep {
   reasons: Record<string, number>;
 }
 
-/** Gate, plan the calls and build their prompts. `existing`: call id → when it was first written. */
+/** Pick the records, plan the calls and build their prompts. `existing`: call id → when it was first written. */
 export function planStep(
   ctx: IntakeContext,
   state: IntakeState,
   opts: {
     now: string;
     existing?: ReadonlyMap<string, string>;
-    all?: boolean;
+    /** Only the records the gate finds something in. Unset: every record. */
+    gapsOnly?: boolean;
     transport?: string;
     /** Tokens of records per call (`callSizeOptions`); unset: the default. */
     callTokens?: number;
@@ -81,9 +82,9 @@ export function planStep(
     answered?: ReadonlySet<string>;
   },
 ): PlanStep {
-  const all = opts.all ? new Set(ctx.families.map((f) => f.id)) : undefined;
+  const all = opts.gapsOnly ? undefined : new Set(ctx.families.map((f) => f.id));
   const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo !== undefined).map(([id]) => id));
-  // A failed answer is asked again even when only "check everything" picked it first.
+  // A failed answer is asked again even when only gaps are asked for.
   const retry = new Set(Object.entries(state.records).filter(([, r]) => r.status === 'invalid' && r.problems).map(([id]) => id));
   const gated = gateAll(ctx, { redo, retry, ...(all ? { all } : {}) });
   const planned = planIntake(ctx, state, gated, {
