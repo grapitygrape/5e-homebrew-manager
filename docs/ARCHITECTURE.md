@@ -81,7 +81,8 @@ routes/ (Svelte 5 UI) -> lib/api/ (Tauri or HTTP) -> lib/services/ -> lib/data/ 
   `Badge`, `Banner`, `RowCard`, etc.) and synced `mimic/` theme tokens.
 - **`src/routes/`** — Svelte 5 views: Dashboard (`/`), Choose Content
   (`/blocklist`), Manage Homebrew Files (`/files`), Replace Content (`/replacement`),
-  Item Prices (`/shops/prices`; `/shops` redirects here), Conversion Guides
+  Lists (`/lists`), Item Prices (`/lists/prices`; `/shops` redirects to
+  `/lists`), Conversion Guides
   (`/guides`), Schema Reference (`/reference`), Homebrew File Builder (`/parser`),
   Customize Site (`/customize`), Deploy Site (`/deploy`), Source Data
   (`/sources`), Settings (`/settings`), and First-Run Setup (`/setup`).

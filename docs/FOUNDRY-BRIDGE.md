@@ -104,6 +104,19 @@ picture files up to 15 MB, no SVG, and never over a file already there. It
 answers within the default command timeout, with what it had no time for as
 `left`, and the manager asks for those again.
 
+**Lists** (the Lists page's Send to Foundry and Import from Foundry) ride
+`foundry_command` too: `listTargets` (what the world offers for a list's
+kind), `listSend` (a dry run returns the plan; a real send runs it and says
+what landed and what failed) and `listRead` (a document back as entries).
+LISTS-PLAN.md has the design and what each feature flag added. Since module
+1.18.0 a creatures list also goes to a Transform or Summon activity (feature
+`listActivities`; target kinds `transform` and `summon`, on world items and
+items actors own), and the picker can make a new merchant, encounter or
+feature (`new:merchant`, `new:encounter`, `new:transform`, `new:summon`). The
+bridge adds `listMerchants` to its handshake only when a shop module (Item
+Piles or Peddler) is active in the world. The manager sends each item's
+shown price as its `cost`, so Foundry charges what the list says.
+
 The oneshot channels in `crates/hm-core/src/foundry.rs` (`BridgeState::ask` and
 `BridgeState::command`) make `foundry_ask` and `foundry_command` read like
 ordinary async calls despite the request and its answer arriving on two
@@ -129,6 +142,8 @@ unrelated HTTP connections.
 | `foundry-homebrew-bridge/scripts/pictures.js`, `scripts/lib/pictures.js`        | Copies an export's pictures into Foundry's data folder (`pictureCopy`); `lib/` is pure: what is accepted, and the pacing.         |
 | `foundry-homebrew-bridge/scripts/catalog.js`, `scripts/lib/catalog.js`          | Lists the world's compendiums and their rows for Browse Foundry (`catalogPacks`, `catalogRows`), and what an export can link to (`linkTargets`, for `worldInfo`); `lib/` is pure and shared. |
 | `foundry-homebrew-bridge/scripts/spell-lists.js`, `scripts/lib/spell-list-register.js` | Registers the spell lists an export wrote (`spells` pages in its "Spell Lists" entry, found by the entry's `exporter` flag) with dnd5e on every client's `ready`, and again when an export writes them. |
+| `foundry-homebrew-bridge/scripts/list-send.js`, `scripts/lib/list-send.js`, `scripts/lib/activity-profiles.js` | Sends a list to a target and reads one back (`listTargets`, `listSend`, `listRead`); `lib/` is pure: the plan, matching, and a Transform or Summon activity's profiles. |
+| `src/lib/engine/foundry/list-send.ts`, `src/lib/components/ListSendModal.svelte`, `ListImportModal.svelte` | **Pure** labels, confirms, new targets and shown prices for a list send; the Send and Import dialogs. |
 | `src/lib/engine/foundry/catalog.ts`, `src/lib/state/foundry-browser.svelte.ts`, `src/routes/foundry/` | **Pure** filtering and filter choices; the page's state and loading; the Browse Foundry page.                            |
 
 Every judgement lives in the pure engine modules; the bridge only searches and
