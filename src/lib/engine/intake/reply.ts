@@ -373,6 +373,9 @@ function asSideActivity(a: Obj): Obj {
   const out: Obj = { ...differs(own, filled as Obj), type };
   if (Array.isArray(out.effects))
     out.effects = out.effects.filter(isObj).map(({ _id, ...rest }) => ({ foundryId: String(_id ?? rest.foundryId ?? ''), ...rest }));
+  // The line it says in chat, which a "Regain Charges" button has.
+  const said = isObj(a.description) ? a.description.chatFlavor : undefined;
+  if (typeof said === 'string' && said) out.descriptionChat = said;
   return out;
 }
 

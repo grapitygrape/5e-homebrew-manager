@@ -536,6 +536,7 @@ describe('items', () => {
       { name: 'Bag of Odd Seeds', source: S, rarity: 'rare', wondrous: true, entries: ['This bag holds {@dice 1d4 + 4} seeds. You can use an action to plant a seed.'] },
       { name: 'Star Primer', source: S, type: 'G', rarity: 'none', entries: ['If you study this book for 48 hours, you can make a {@dc 15} Intelligence ({@skill Arcana}) check to learn a star\'s name.'] },
       { name: 'Tin Whistle', source: S, rarity: 'rare', wondrous: true, entries: ['When you blow the whistle, a mist fills the room for 1 hour.'] },
+      { name: 'Coal Rod', source: S, rarity: 'rare', wondrous: true, charges: 4, entries: ['You can use an action to stoke the rod and cause it to regain all of its expended charges.', 'You can use a bonus action to expend 1 charge and make the rod glow.'] },
     ],
     foundryItem: [
       { name: 'Tin Whistle', source: S, activities: [{ name: 'Blow', type: 'utility', activation: { type: 'action' } }, { type: 'cast', activation: { type: 'action' }, spell: { uuid: '@spell[light]' } }] },
@@ -630,6 +631,16 @@ describe('items', () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('1d4 piercing +base');
     expect(lines[1]).toContain('2d6 fire +base');
+  });
+
+  it("keeps a Regain Charges button's chat line when the reply changes another button", () => {
+    const acts = (ctx.reading.byRecord.get('item|coal rod|testbrew')!.data.system as { activities: Record<string, { name?: string }> }).activities;
+    const other = Object.keys(acts).find((id) => acts[id].name !== 'Regain Charges')!;
+    const r = check('Coal Rod', {
+      activities: [{ quote: 'You can use a bonus action to expend 1 charge and make the rod glow.', foundryId: other, name: 'Glow' }],
+    });
+    expect(r.errors).toEqual([]);
+    expect(r.after).toContain('Regain Charges');
   });
 
   it('adds properties to the converter\'s, and takes a named weapon\'s dice only when the reply says it assumes them', () => {
@@ -1017,7 +1028,7 @@ describe('items beside side data, a world and the book\'s own rules', () => {
     const quote = 'You can force a creature to make a Constitution saving throw.';
     const save = (dc?: object, assumed = false) =>
       check('Spark Ring', {
-        checked: [1],
+        checked: [1, 2],
         activities: [{ quote, type: 'save', activation: { type: 'action' }, save: { ability: ['con'], ...(dc ? { dc } : {}) } }],
         leftOut: [{ quote, reason: 'the text gives no DC', ...(assumed ? { assumed } : {}) }],
       });
