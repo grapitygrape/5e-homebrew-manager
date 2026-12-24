@@ -1,10 +1,9 @@
 <!--
   HomebrewFileRow - one homebrew file in the Files list: its name, a byline of
-  source, file name, authors, date, size and any newer upstream copy, and a
-  line of what it holds. The name's link covers the row, so a click anywhere
+  source, file name, authors, date, size and any newer upstream copy. The name's link covers the row, so a click anywhere
   opens the file in the Builder. A badge says when it differs from the
-  homebrew repo's copy, and Update brings in what the repo has since changed. Details expands the rest of its contents and each
-  action's result. The actions (Parser, scan, lint, fix prompt, Foundry check,
+  homebrew repo's copy, and Update brings in what the repo has since changed. Details expands tags
+  of what it holds and each action's result. The actions (Parser, scan, lint, fix prompt, Foundry check,
   export and prepare, deploy, remove) are in the row's ⋮ menu, which a
   right-click on the row also opens. A file Build New Source made links back
   to its build, which says where it stands (Foundry, review).
@@ -14,12 +13,11 @@
   import { formatFileSize, formatLocalDate, formatNumber } from '#lib/util.ts';
   import { untrack } from 'svelte';
   import type { BrewState, HomebrewFiles } from '#lib/api/index.ts';
-  import { contentsLine, otherContents } from '#lib/engine/brew-contents.ts';
+  import { brewContents } from '#lib/engine/brew-contents.ts';
   import type { FilesPage } from '#lib/state/files-page.svelte.ts';
-  import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import { unreleased } from '#lib/state/unreleased.svelte.ts';
   import { goto } from '$app/navigation';
-  import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
+  import Menu from '#lib/ui/Menu.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import Badge from '#lib/ui/Badge.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -27,6 +25,7 @@
   import Link from '#lib/ui/Link.svelte';
   import { listingState, type BuildListing } from '#lib/engine/build/index.ts';
   import CheckIssueList from '#lib/components/checks/CheckIssueList.svelte';
+  import { fileActions } from '#lib/components/files/file-actions.ts';
   import ScanSummary from './ScanSummary.svelte';
 
   type FileRow = HomebrewFiles['homebrew']['files'][number];
@@ -99,12 +98,7 @@
     }
   }
 
-  const others = $derived(otherContents(f.counts));
-  const contents = $derived(
-    contentsLine(f.counts) ||
-      others.map((c) => `${formatNumber(c.count)} ${c.label}`).join(' · ') ||
-      'No recognized entities',
-  );
+  const contents = $derived(brewContents(f.counts));
 
   /** The byline's "Repo updated" goes by dates alone, so it only shows when
    * the badge and the update check can't say. */
@@ -155,107 +149,23 @@
       untrack(() => void page.loadRepoChanges(f.file));
   });
 
-  // Each action that reads the file needs it to be valid JSON. While one runs,
-  // its item says so and waits.
-  const busy = (set: { has(file: string): boolean }) => set.has(f.file);
   const parserHref = $derived(`/parser?file=${encodeURIComponent(f.file)}`);
-  const actions = $derived<MenuItem[]>([
-    {
-      label: 'Open in Parser',
-      action: 'open-parser',
-      icon: 'fa-brackets-curly',
-      onselect: () => goto(parserHref),
-    },
-    {
-      label: busy(page.scanning) ? 'Scanning…' : 'Scan for errors',
-      action: 'scan',
-      icon: 'fa-magnifying-glass',
-      disabled: !!f.error || busy(page.scanning),
-      onselect: () => page.scan(f.file),
-    },
-    {
-      label: busy(page.linting) ? 'Linting…' : 'Submission lint',
-      action: 'lint',
-      icon: 'fa-list-check',
-      title:
-        "Run the homebrew repo's contribution checks (_meta, timestamps, file name, sources, edition, dependencies) and list this file's collisions",
-      disabled: !!f.error || busy(page.linting),
-      onselect: () => page.lint(f.file),
-    },
-    {
-      label: busy(page.prompting) ? 'Copying…' : 'Copy fixes',
-      action: 'copy-fixes',
-      icon: 'fa-clipboard',
-      title:
-        "Scan and lint this file, then copy a prompt listing every problem, the entities' JSON and the guides to follow, for a model to fix",
-      disabled: !!f.error || busy(page.prompting),
-      onselect: () => page.copyPrompt(f.file),
-    },
-    ...(foundryEnabled.on
-      ? [
-          {
-            label: busy(page.checking) ? 'Checking…' : 'Check Foundry',
-            action: 'check-foundry',
-            icon: 'fa-dice-d20',
-            title: page.bridge.connected
-              ? 'Look for this file’s items, spells and features in the connected world'
-              : 'Needs a Foundry world connected via the Homebrew Manager Bridge module',
-            disabled:
-              !!f.error || !page.bridge.connected || busy(page.checking),
-            onselect: () => page.checkFoundry(f.file),
-          },
-        ]
-      : []),
-    ...(foundryEnabled.on && offerUnreleased
-      ? [
-          {
-            label: 'Export to Foundry',
-            action: 'export-foundry',
-            icon: 'fa-file-export',
-            title: page.bridge.connected
-              ? 'Build Foundry documents from this file and write them into compendia in the connected world'
-              : 'Needs a Foundry world connected via the Homebrew Manager Bridge module',
-            disabled: !!f.error || !page.bridge.connected,
-            onselect: () => page.exportToFoundry(f.file),
-          },
-          {
-            label: 'Prepare for Foundry',
-            action: 'prepare-foundry',
-            icon: 'fa-wand-magic-sparkles',
-            title:
-              'Have Claude fill in the actions, saves and uses the Foundry export misses, and review what it proposes. Needs no world.',
-            disabled: !!f.error,
-            onselect: () =>
-              goto(`/files/foundry-prep?file=${encodeURIComponent(f.file)}`),
-          },
-        ]
-      : []),
-    ...(canDeploy
-      ? [
-          {
-            label: busy(page.deploying) ? 'Deploying…' : 'Deploy',
-            action: 'deploy',
-            icon: 'fa-rocket-launch',
+  const actions = $derived(
+    fileActions(page, f.file, {
+      invalid: !!f.error,
+      offerUnreleased,
+      open: () => goto(parserHref),
+      deploy: canDeploy
+        ? {
+            busy: page.deploying.has(f.file),
             title:
               'Copy this file into the configured Foundry and/or Deployed homebrew folders, overwriting',
-            disabled: !!f.error || busy(page.deploying),
-            divider: true,
-            onselect: () => page.deploy(f.file),
-          },
-        ]
-      : []),
-    {
-      label: busy(page.removing) ? 'Removing…' : 'Remove',
-      action: 'remove',
-      icon: 'fa-trash-can',
-      title:
-        'Move this file into unused/ in the homebrew + Deployed homebrew folders and drop it from index.json',
-      disabled: busy(page.removing),
-      danger: true,
-      divider: true,
-      onselect: () => page.remove(f.file),
-    },
-  ]);
+            run: () => page.deploy(f.file),
+          }
+        : undefined,
+      remove: () => page.remove(f.file),
+    }),
+  );
 
   let menu = $state<Menu>();
 
@@ -295,8 +205,6 @@
         <StatusText class="file-contents" variant="error" title={f.error}
           >Invalid JSON: {f.error}</StatusText
         >
-      {:else}
-        <span class="file-contents">{contents}</span>
       {/if}
     </div>
     {#if badge}
@@ -392,14 +300,14 @@
           >
         {/if}
       {/if}
-      {#if others.length}
+      {#if contents.length}
         <div class="fcounts">
-          {#each others as c (c.key)}
+          {#each contents as c (c.key)}
             <Badge prefix={formatNumber(c.count)} suffix={c.label} />
           {/each}
         </div>
-      {:else if !f.error && status?.state !== 'edited' && !renamed}
-        <div class="muted">Nothing beyond the types listed above.</div>
+      {:else if !f.error}
+        <div class="muted">No recognized entities.</div>
       {/if}
       {#if page.checkErrors[f.file]}
         <StatusText as="div" class="scan" variant="error"

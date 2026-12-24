@@ -1,34 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { changedTypes, contentsLine, otherContents } from '../brew-contents.ts';
+import { changedTypes, brewContents } from '../brew-contents.ts';
 
-describe('contentsLine', () => {
+describe('brewContents', () => {
+  const words = (counts: Record<string, number>) =>
+    brewContents(counts).map((c) => `${c.count} ${c.label}`);
+
   it('puts classes first, then the largest count', () => {
-    expect(contentsLine({ optionalfeature: 44, class: 1, subclass: 6 })).toBe(
-      '1 class · 44 optional features · 6 subclasses',
-    );
-  });
-
-  it('counts related types together', () => {
-    expect(contentsLine({ item: 89, baseitem: 13, magicvariant: 8, race: 1 })).toBe(
-      '110 items · 1 race',
-    );
-  });
-
-  it('stops at six types and leaves the rest and supporting data to the details', () => {
-    const counts = {
-      monster: 8, spell: 7, item: 6, feat: 5, race: 4, table: 3, deck: 2, language: 1,
-      monsterFluff: 8, foundryItem: 3, bookData: 1, subclassFeature: 9,
-    };
-    expect(contentsLine(counts)).toBe(
-      '8 creatures · 7 spells · 6 items · 5 feats · 4 races · 3 tables · +2 more',
-    );
-    expect(otherContents(counts).map((c) => c.label)).toEqual([
-      'decks', 'language', 'creature lore', 'Foundry item data', 'book text', 'subclass features',
+    expect(words({ optionalfeature: 44, class: 1, subclass: 6 })).toEqual([
+      '1 class', '44 optional features', '6 subclasses',
     ]);
   });
 
-  it('is empty for a file with only supporting data', () => {
-    expect(contentsLine({ monsterFluff: 3 })).toBe('');
+  it('counts related types together', () => {
+    expect(words({ item: 89, baseitem: 13, magicvariant: 8, race: 1 })).toEqual([
+      '110 items', '1 race',
+    ]);
+  });
+
+  it('lists every main type, then the supporting data', () => {
+    const counts = {
+      monsterFluff: 8, foundryItem: 3, bookData: 1, subclassFeature: 9,
+      monster: 8, spell: 7, item: 6, feat: 5, race: 4, table: 3, deck: 2, language: 1,
+    };
+    expect(words(counts)).toEqual([
+      '8 creatures', '7 spells', '6 items', '5 feats', '4 races', '3 tables', '2 decks',
+      '1 language', '8 creature lore', '3 Foundry item data', '1 book text', '9 subclass features',
+    ]);
   });
 });
 

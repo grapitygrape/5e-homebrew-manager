@@ -42,13 +42,12 @@ function row(
 }
 
 describe('HomebrewFileRow', () => {
-  it('draws the name, byline and contents collapsed, with the actions in its menu', () => {
+  it('draws the name and byline collapsed, with the actions in its menu', () => {
     const body = row();
     expect(body).toContain('My Brew');
     expect(body).toContain('Me; Brew.json');
     const menu = body.slice(body.indexOf('role="menu"'));
     expect(hasAction(menu, 'scan')).toBe(true);
-    expect(body).toContain('3 spells');
     expect(hasAction(body, 'deploy')).toBe(false);
     expect(hasAction(row({ canDeploy: true }), 'deploy')).toBe(true);
   });
@@ -69,16 +68,17 @@ describe('HomebrewFileRow', () => {
     );
   });
 
-  it('keeps supporting data for the details', () => {
+  it('tags what the file holds only in the details', () => {
     const f = file({ counts: { spell: 3, spellFluff: 2 } });
-    expect(row({ f })).not.toContain('spell lore');
-    expect(row({ f, open: true })).toContain('spell lore');
+    for (const label of ['spells', 'spell lore']) {
+      expect(row({ f })).not.toContain(label);
+      expect(row({ f, open: true })).toContain(label);
+    }
   });
 
-  it('reports invalid JSON instead of contents, without expanding', () => {
+  it('reports invalid JSON without expanding', () => {
     const body = row({ f: file({ error: 'Unexpected token' }) });
     expect(body).toContain('Invalid JSON: Unexpected token');
-    expect(body).not.toContain('3 spells');
   });
 
   it('badges a file that differs from the homebrew repo, and not one that matches', () => {
