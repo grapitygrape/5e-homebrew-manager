@@ -207,6 +207,7 @@ function addBonuses(to: GivenBonuses, from: GivenBonuses): void {
   }
   to.ac = from.ac ?? to.ac;
   to.hitPoints = from.hitPoints ?? to.hitPoints;
+  to.checks = from.checks ?? to.checks;
   if (from.hover) to.hover = true;
 }
 

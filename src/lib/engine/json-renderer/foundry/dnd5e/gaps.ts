@@ -1499,7 +1499,7 @@ function needsNoDamageRoll(d: Raw, record?: Raw): boolean {
 
 /** What an item's text may say its bearer simply has. */
 const STANDING_KEY =
-  /\.senses\.|\.traits\.|\.roll\.mode$|\.movement\.|\.hp\.bonuses\.|\.ac\.bonus$|\.save(?:\.roll)?\.bonus$|\.abilities\.\w+\.value$/;
+  /\.senses\.|\.traits\.|\.roll\.mode$|\.movement\.|\.hp\.bonuses\.|\.ac\.bonus$|\.save(?:\.roll)?\.bonus$|\.(?:check|skills\.\w+)\.roll\.bonus$|\.abilities\.\w+\.value$/;
 
 /**
  * The id of an item's effect when it holds only what its bearer simply has,

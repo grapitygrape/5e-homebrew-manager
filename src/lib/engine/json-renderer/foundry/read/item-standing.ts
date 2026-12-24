@@ -129,6 +129,11 @@ const YOURS = [
   new RegExp(`^while\\s+${HAS_IT}\\s+${ITEM},?(\\s+your\\s+.+)$`, 'i'),
   new RegExp(`^(your\\s+.+?)\\s+while\\s+${HAS_IT}\\s+${ITEM}\\.?$`, 'i'),
 ];
+/** "The wearer has …", "A creature wearing this item gains …". */
+const THEIRS = new RegExp(
+  `^(?:the\\s+(?:wearer|bearer|wielder)|(?:an?|any)\\s+(?:creature|character|beast|person)\\s+(?:(?:who|that)\\s+is\\s+)?(?:wearing|holding|attuned\\s+to|carrying)\\s+${ITEM})\\s+(?:also\\s+)?(?:has|gains)(\\s+.+?)(?:\\s+while\\s+${HAS_IT}\\s+${ITEM})?\\.?$`,
+  'i',
+);
 /** "In addition, you have …", said right after one of those. */
 const MORE =
   /^(?:in addition|additionally|also),?\s+(?:you(\s+(?:also\s+)?(?:have|gain|are)\s+.+)|(your\s+.+))$/i;
@@ -162,6 +167,9 @@ const CONDITION_IN = new RegExp(
 );
 const NAMED_CHECK = `(?:${ABILITIES.join('|')})\\s+\\([A-Z][\\w ]+\\)`;
 const CHECKS = `(${list([NAMED_CHECK, ...ABILITIES], '(?:and|or)')})\\s+checks`;
+const CHECK = `(?:${NAMED_CHECK}|${ABILITIES.join('|')})`;
+const ABILITY_NAME = new RegExp(ABILITIES.join('|'), 'gi');
+const ONE_CHECK = new RegExp(CHECK, 'gi');
 const SAVES = `(${list([...ABILITIES, 'death'], '(?:and|or)')})\\s+saving\\s+throws`;
 const ROLLS = `(?:all\\s+)?(?:${CHECKS}|${SAVES}|initiative(?:\\s+(?:rolls|checks))?)`;
 /** "advantage on Dexterity (Stealth) checks and Dexterity saving throws". */
@@ -228,9 +236,10 @@ function* said(rec: Entity): Generator<{ quote: string; has: string }> {
         const m = STANDING.map((rx) => rx.exec(quote)).find(Boolean);
         const yours = YOURS.map((rx) => rx.exec(quote)?.[1]).find(Boolean);
         const also: RegExpExecArray | null = more ? MORE.exec(quote) : null;
+        const theirs = THEIRS.exec(quote)?.[1];
         const has: string | undefined = m
           ? `${m[1]}${m[2]}`
-          : (yours ?? also?.[1] ?? also?.[2]);
+          : (yours ?? (theirs && ` have${theirs}`) ?? also?.[1] ?? also?.[2]);
         more = !!has && !inOtherForm(quote, rec);
         if (more) yield { quote, has: has! };
       }
@@ -308,9 +317,7 @@ export function takeBenefits(
   }
   each(ADVANTAGE_IN, ([, rolls]) => {
     for (const m of rolls.matchAll(new RegExp(CHECKS, 'gi')))
-      for (const c of m[1].matchAll(
-        new RegExp(`${NAMED_CHECK}|${ABILITIES.join('|')}`, 'gi'),
-      )) {
+      for (const c of m[1].matchAll(ONE_CHECK)) {
         const skill = /\(([^)]+)\)/.exec(c[0])?.[1];
         if (skill) out.advantage.skills.push(skill.toLowerCase());
         else out.advantage.checks.push(abilityKey(c[0]));
@@ -335,6 +342,7 @@ export type GivenBonuses = Pick<
   | 'save'
   | 'ac'
   | 'hitPoints'
+  | 'checks'
   | 'limits'
   | 'hover'
 >;
@@ -357,7 +365,7 @@ const SPEED_IN = new RegExp(
   'gi',
 );
 const FASTER_IN = new RegExp(
-  String.raw`\byour (?<a>walking |walk |movement )?speed (?:increases |is increased )?by (?<feet>\d+) feet${STOPS}|\ban? \+?(?<more>\d+)[ -]?(?:foot|feet|ft\.?) bonus to your (?<b>walking |movement |maximum )?speed${STOPS}`,
+  String.raw`\byour (?<a>(?:base )?walking |walk |movement )?speed (?:increases |is increased )?by (?<feet>\d+) feet${STOPS}|\ban? \+?(?<more>\d+)[ -]?(?:foot|feet|ft\.?) bonus to your (?<b>walking |movement |maximum )?speed${STOPS}`,
   'gi',
 );
 const SCORE_IN = new RegExp(
@@ -378,9 +386,21 @@ const HIT_POINTS_IN = new RegExp(
   'gi',
 );
 
+/** "a +2 bonus to Dexterity (Stealth) checks", "to Wisdom checks and Wisdom
+ * saving throws". */
+const CHECKS_IN = new RegExp(
+  String.raw`\ba \+(?<n>\d+) bonus to (?:all |your )?(?<checks>${CHECK}(?:(?: checks)?(?:, (?:and )?| and | or )${CHECK})*) (?:ability )?checks(?<saves> and (?:to )?(?:your )?(?:(?<save>${SCORES}) )?saving throws)?(?: you make)?${STOPS}`,
+  'gi',
+);
+
 /** The record's fields for each: the text is read only without its field. */
 export type GivenField =
-  'modifySpeed' | 'ability' | 'bonusSavingThrow' | 'bonusAc' | 'hitPoints';
+  | 'modifySpeed'
+  | 'ability'
+  | 'bonusSavingThrow'
+  | 'bonusAc'
+  | 'hitPoints'
+  | 'checks';
 
 /** Adds every speed, score and bonus to saves in `has`, and says where each
  * was read. `counts`: which of them do. */
@@ -411,7 +431,7 @@ export function takeBonuses(
     }
   });
   each('modifySpeed', FASTER_IN, ({ a, b, feet, more }) => {
-    const mode = /^walk/i.test(a ?? b ?? '') ? 'walk' : '*';
+    const mode = /walk/i.test(a ?? b ?? '') ? 'walk' : '*';
     bonuses.speedAdd[mode] = Number(feet ?? more);
   });
   each('ability', SCORE_IN, ({ name, n }) => {
@@ -427,6 +447,19 @@ export function takeBonuses(
   });
   each('hitPoints', HIT_POINTS_IN, ({ n, level }) => {
     bonuses.hitPoints = { ...(level ? { perLevel: 1 } : { more: Number(n) }) };
+  });
+  each('checks', CHECKS_IN, ({ n, checks, save, saves }) => {
+    const to = (bonuses.checks ??= { skills: {}, abilities: {} });
+    for (const c of checks.matchAll(ONE_CHECK)) {
+      const skill = /\(([^)]+)\)/.exec(c[0])?.[1];
+      if (skill) to.skills[skill.toLowerCase()] = Number(n);
+      else to.abilities[abilityKey(c[0])] = Number(n);
+    }
+    if (saves) {
+      const own = save ? [save] : (checks.match(ABILITY_NAME) ?? []);
+      bonuses.save = Number(n);
+      bonuses.limits.save = { saves: own.map(abilityKey) };
+    }
   });
   return spans;
 }

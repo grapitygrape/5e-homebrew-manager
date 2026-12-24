@@ -53,6 +53,11 @@ export interface ItemBonuses {
   save?: number;
   /** Added to the hit point maximum: so many, or so many for each level. */
   hitPoints?: { more?: number; perLevel?: number };
+  /** Added to the checks of a skill (by name) or an ability. */
+  checks?: {
+    skills: Record<string, number>;
+    abilities: Partial<Record<Ability, number>>;
+  };
   check?: number;
   /** Added to the saves that keep concentration. */
   concentration?: number;
@@ -197,10 +202,11 @@ export function readItemBonuses(rec: Entity): ItemBonuses {
     for (const k of ['speedSet', 'speedEqual', 'speedAdd'] as const)
       Object.assign(out[k], given[k]);
     Object.assign(out.abilitySet, given.abilitySet);
-    Object.assign(out.limits, given.limits);
+    if (out.save == null) Object.assign(out.limits, given.limits);
     out.ac ??= given.ac;
     out.save ??= given.save;
     if (given.hitPoints) out.hitPoints = given.hitPoints;
+    if (given.checks) out.checks = given.checks;
     if (said.quotes.length) out.standing = said;
   }
   if (rec.bonusSpellDamage != null)

@@ -187,6 +187,11 @@ export function itemEffectChanges(
       'add',
     );
   bonus('check', 'system.rolls.ability.check.bonus');
+  for (const [skill, n] of Object.entries(b.checks?.skills ?? {}))
+    if (SKILLS[skill])
+      add(`system.skills.${SKILLS[skill]}.roll.bonus`, signed(n), 'add');
+  for (const [a, n] of Object.entries(b.checks?.abilities ?? {}))
+    add(`system.abilities.${a}.check.roll.bonus`, signed(n), 'add');
   bonus(
     'spellAttack',
     'system.rolls.attack.msak.bonus',

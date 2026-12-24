@@ -914,7 +914,9 @@ export function readItem(rec: Entity): ItemReading {
     ? bonus(rec.bonusAc)
     : weapon
       ? (bonus(rec.bonusWeapon) ?? attack?.n ?? saidBonus(rec))
-      : bonus(rec.bonusWeapon ?? rec.bonusWeaponAttack);
+      : (bonus(rec.bonusWeapon ?? rec.bonusWeaponAttack) ??
+        // One only its side data makes a weapon.
+        (cat === 'other' ? saidBonus(rec) : null));
   const limited = bonusIsLimited(
     rec,
     armored ? 'ac' : attack?.alone ? 'attack' : 'weapon',
