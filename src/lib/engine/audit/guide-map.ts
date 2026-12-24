@@ -305,8 +305,8 @@ export const GUIDE_MAP: Record<string, GuideMapEntry> = {
     label: 'Class Fluff',
   },
   'subclassfluff-conversion.md': {
-    schema: 'util.json',
-    rootRef: '#/$defs/genericFluffArray/items',
+    schema: 'class/fluff-class.json',
+    rootRef: '#/$defs/subclassFluffArray/items',
     entityType: 'subclassFluff',
     arrayProp: 'subclassFluff',
     label: 'Subclass Fluff',

@@ -45,6 +45,27 @@ Unlike other fluff, subclass fluff also names its class: <code>name</code>, <cod
   </div>
   <div class="prop-card">
     <div class="prop-card-key">
+      <code>shortName</code>
+      <span class="prop-type">string</span>
+    </div>
+    <div class="prop-card-val">Must match the subclass's <code>shortName</code> (required).</div>
+  </div>
+  <div class="prop-card">
+    <div class="prop-card-key">
+      <code>className</code>
+      <span class="prop-type">string</span>
+    </div>
+    <div class="prop-card-val">The name of the class the subclass belongs to (required).</div>
+  </div>
+  <div class="prop-card">
+    <div class="prop-card-key">
+      <code>classSource</code>
+      <span class="prop-type">string</span>
+    </div>
+    <div class="prop-card-val">The source of that class (required).</div>
+  </div>
+  <div class="prop-card">
+    <div class="prop-card-key">
       <code>entries</code>
       <span class="prop-type">array</span>
     </div>
@@ -66,6 +87,9 @@ Unlike other fluff, subclass fluff also names its class: <code>name</code>, <cod
   <tbody>
     <tr><td><code>name</code></td><td>string</td><td>Must match the parent entity's <code>name</code> (required).</td></tr>
     <tr><td><code>source</code></td><td>string</td><td>Must match the parent entity's <code>source</code> (required).</td></tr>
+    <tr><td><code>shortName</code></td><td>string</td><td>Must match the subclass's <code>shortName</code> (required).</td></tr>
+    <tr><td><code>className</code></td><td>string</td><td>The name of the class the subclass belongs to (required).</td></tr>
+    <tr><td><code>classSource</code></td><td>string</td><td>The source of that class (required).</td></tr>
     <tr><td><code>preserveName</code></td><td>boolean</td><td>Keep the first entry's heading even when it repeats the parent's name; always <code>true</code> when present.</td></tr>
     <tr><td><code>images</code></td><td>array | null</td><td>Image entries (<code>{type:"image", href:{...}}</code>). <code>null</code> explicitly means "no image".</td></tr>
     <tr><td><code>entries</code></td><td>array</td><td>The lore / descriptive text (strings and entry objects).</td></tr>
