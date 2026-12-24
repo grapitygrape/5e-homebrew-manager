@@ -605,9 +605,9 @@ const SAME_WEIGHT =
 
 /** The rules' own words for a poison, and for something drunk. */
 const SUBJECTED =
-  /\bcreature (?:is )?subjected to this (?:poison|venom|toxin)\b/i;
+  /\bcreature (?:is )?(?:subjected to|that ingests) this (?:[\w-]+ )?(?:poison|venom|toxin)\b/i;
 const DRUNK =
-  /\b(?:by|when(?:ever)? you|if you|(?:creature|one|person) (?:who|that)|as (?:an|a bonus) action,? you can) drink(?:s|ing)? (?:this|the|its)\b|\bdrinking (?:this|the) (?:vial|potion|elixir|brew|draught|liquid)\b|\bthe drinker\b/i;
+  /\b(?:by|when(?:ever)? you|if you|(?:creature|one|person) (?:who|that)|as (?:an|a bonus) action,? you can) drink(?:s|ing)? (?:this|the|its)\b|\bdrinking (?:this|the) (?:vial|potion|elixir|brew|draught|liquid)\b|\bthe drinker (?:has|is|can|gains|takes|regains|becomes|must)\b/i;
 
 function category(rec: Entity, typeCode: string): ItemCategory {
   const fromType = TYPE[typeCode];
@@ -1260,7 +1260,7 @@ export function statedPeriod(text: string): string | undefined {
 /** "regains 1d6 + 1 expended charges", "charges, which are replenished"; group
  * 1 how many, 2 the words after, which say when. */
 const COME_BACK =
-  /\b(?:regains?|recovers?|replenish(?:es)?|gains?(?![^.]*\bregains?\b)) (?:up to )?(?:(\d*d\d+(?: ?[+-] ?\d+)?|\d+|one|two|three|four|five) |(?:all|any|both|its?)(?: of)? )?(?:(?:the|its|their|these|those) )?(?:(?:expended|spent|used|lost|missing|remaining) )*(?:charges?|uses?)\b([^.;]*)|\b(?:charges?|uses?),? (?:which|that|and) (?:are|is) (?:replenished|restored|regained|recharged|refreshed)\b([^.;]*)/i;
+  /\b(?:regain(?:s|ing)?|recovers?|replenish(?:es)?|gains?(?![^.]*\bregains?\b)) (?:up to )?(?:(\d*d\d+(?: ?[+-] ?\d+)?|\d+|one|two|three|four|five) (?:of )?|(?:all|any|both|its?)(?: of)? )?(?:(?:the|its|their|these|those) )?(?:(?:expended|spent|used|lost|missing|remaining) )*(?:charges?|uses?)\b([^.;]*)|\b(?:charges?|uses?),? (?:which|that|and) (?:are|is) (?:replenished|restored|regained|recharged|refreshed)\b([^.;]*)/i;
 /** "Daily at dusk, 1d6 removed stars reappear on the robe". */
 const REAPPEAR =
   /^(?:daily|(?:each|every) day) at (\w+), (\d+(?:d\d+(?: ?[+-] ?\d+)?)?) (?:removed|missing|expended|spent|used|lost) \w+ (?:reappear|return|regrow|grow back)\b/i;
@@ -1346,6 +1346,7 @@ function recharge(rec: Entity, amount: string): ItemReading['recharge'] {
 const SAID_AS: Record<string, string> = {
   dawn: 'dawn',
   dusk: 'dusk',
+  midnight: 'day',
   restLong: 'lr',
   restShort: 'sr',
 };

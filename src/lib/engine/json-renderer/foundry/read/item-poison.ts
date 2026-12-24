@@ -129,7 +129,8 @@ function firstSave(tail: string): Omit<PowerSave, 'abilities' | 'dc'> | null {
   const befalls = take(BEFALLS);
   const lasts = lastsOf(left);
   take(FOR);
-  take(ROLLED_TIME);
+  // dnd5e can't roll how long an effect lasts, so its name says it.
+  const rolled = take(ROLLED_TIME)?.[0].replace(/\d+ \((.*?)\)/, '$1');
   left = left.replace(ON_FAIL, ' ');
   const damage = dealt ? rollOf(dealt[1], dealt[2]) : null;
   if (!JOINS.test(left) || (!befalls && !damage)) return null;
@@ -142,6 +143,7 @@ function firstSave(tail: string): Omit<PowerSave, 'abilities' | 'dc'> | null {
             name: befalls[1].toLowerCase(),
             source: '',
             ...(lasts && { lasts }),
+            ...(rolled && { when: rolled }),
           },
         ]
       : [],

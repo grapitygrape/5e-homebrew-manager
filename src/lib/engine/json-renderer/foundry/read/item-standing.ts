@@ -204,8 +204,15 @@ const inOtherForm = (sentence: string, rec: Entity): boolean => {
     `\\bwhile\\s+${HAS_IT}\\s+(${ITEM})(?:,|\\s+you\\b|\\.?$)`,
     'i',
   ).exec(sentence)?.[1];
+  // "While holding this weapon", one a tattoo or a ring calls up.
+  if (/\bweapon$/i.test(named ?? '') && rec.wondrous && !rec.dmg1) return true;
   return !!named && isOtherForm(named, rec);
 };
+
+/** A sentence that limits the one before it to a time. */
+const ONLY_FOR = /^you can use (?:it|this|the)\b[^.]*\bfor up to \d/i;
+/** A text without tags, its apostrophes straight. */
+const plain = (text: string): string => untag(text).replace(/’/g, "'");
 
 /** The sentences that say what the bearer has: the item's own paragraphs,
  * and the entries of a list one of them leads into. */
@@ -213,9 +220,11 @@ function* said(rec: Entity): Generator<{ quote: string; has: string }> {
   let listed = false;
   for (const e of Array.isArray(rec.entries) ? rec.entries : []) {
     if (typeof e === 'string') {
-      const all = sentences(untag(e));
+      const all = sentences(plain(e));
       let more = false;
-      for (const quote of all) {
+      for (const [i, quote] of all.entries()) {
+        // "You can use this backpack to fly for up to 10 minutes".
+        if (ONLY_FOR.test(all[i + 1] ?? '')) continue;
         const m = STANDING.map((rx) => rx.exec(quote)).find(Boolean);
         const yours = YOURS.map((rx) => rx.exec(quote)?.[1]).find(Boolean);
         const also: RegExpExecArray | null = more ? MORE.exec(quote) : null;
@@ -236,7 +245,10 @@ function* said(rec: Entity): Generator<{ quote: string; has: string }> {
         const text =
           Array.isArray(own) && own.length === 1 ? own[0] : (i as unknown);
         if (typeof text !== 'string') continue;
-        const all = sentences(untag(text));
+        const all = sentences(plain(text));
+        // What comes after is only for some: "If you aren't a dwarf, you gain
+        // the following".
+        if (/^\W*if\b.*\bfollowing\b/i.test(all[0] ?? '')) break;
         // More than the benefit: a use, or a limit on it.
         if (all.length !== 1) continue;
         const m = /^you(\s+(?:have|gain|are|can(?:'t|not)?)|'re)(\s+.+)$/i.exec(
