@@ -29,6 +29,7 @@ import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
 import type { TextReading } from '../json-renderer/foundry/dnd5e/types.ts';
 import { activity, type ActivityType } from '../json-renderer/foundry/dnd5e/activities.ts';
+import { LINK_TAGS, splitLinkTag } from '../json-renderer/core/tag-registry.ts';
 import { expandPaths } from '../json-renderer/foundry/dnd5e/side-data.ts';
 import { sideEntryKeys, type RecordDoc } from './reading.ts';
 import { recordKeyId, valueHash, type IntakeRecordKey } from './state.ts';
@@ -219,9 +220,13 @@ export function untag(s: string): string {
   let out = s;
   do {
     prev = out;
-    out = out.replace(/\{@(\w+)\s*([^{}]*?)\}/g, (_m, tag: string, body: string) => {
+    out = out.replace(/\{@(\w+)\s*([^{}]*?)\}/g, (_m, tag: string, body: string, at: number, whole: string) => {
+      // A link shows what the page shows: a class feature's name is its first
+      // part and its display text its last, not its third.
+      const link = LINK_TAGS[tag];
+      if (link) return splitLinkTag(link, body).display;
       const p = body.split('|');
-      // Most tags show their third part when it's there; a book or
+      // Most others show their third part when it's there; a book or
       // adventure link's third part is a chapter, a quick reference's
       // display text is its fifth.
       const shown = /^(adventure|book|adventureFluff|bookFluff|filter|footnote|link|5etools)$/.test(tag)
@@ -231,7 +236,8 @@ export function untag(s: string): string {
           : p.length > 2 && p[2]
             ? p[2]
             : p[0];
-      if (tag === 'dc') return `DC ${shown}`;
+      // The creator may have left out the space before it ("on a{@dc 18}").
+      if (tag === 'dc') return `${/[a-z]/i.test(whole[at - 1] ?? '') ? ' ' : ''}DC ${shown}`;
       if (tag === 'hit') return `+${shown}`;
       if (tag === 'recharge') return `(Recharge ${shown || 6})`;
       if (tag === 'h') return 'Hit: ';
@@ -246,6 +252,7 @@ export function untag(s: string): string {
 /** Text compared loosely: tags shown, lower case, punctuation and "DC" dropped. */
 export function loose(s: string): string {
   return untag(s)
+    .replace(/([a-z])DC (?=\d)/g, '$1 DC ')
     .toLowerCase()
     .replace(/[’‘]/g, "'")
     .replace(/[^a-z0-9'+\-]+/g, ' ')
@@ -284,8 +291,8 @@ const LIGHT = new Set(['a', 'an', 'the', 'that', 'which', 'this', 'of', 'is', 'a
 /** Words that make it another rule: numbers, dice, and what turns a sentence round. */
 const FIXED =
   /\d|^(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|once|twice|thrice|half|halve[sd]?|double[sd]?|triple[sd]?|first|second|third|no|not|never|none|nor|neither|without|cannot|unless|except|until|only|and|or|if|all|any|each|every)$|n't$/;
-/** The same word in another form ("creature", "creatures"). */
-const stem = (w: string) => w.replace(/'s$/, '').replace(/(?:ies|es|s|ed|ing)$/, '');
+/** The same word in another form ("creature", "creatures"; "strike", "strikes"). */
+const stem = (w: string) => w.replace(/'s$/, '').replace(/(?:ies|es|s|ed|ing|e)$/, '');
 
 /**
  * Whether `quote` is in `text` but for a word or two that change nothing: an
@@ -462,6 +469,14 @@ class Checker {
   hasDice(n: number, d: number, text = this.text): boolean {
     return new RegExp(`(?<!\\d)${n}d${d}(?!\\d)`).test(text) || (n === 1 && new RegExp(`(?<![\\da-z)])d${d}(?!\\d)`).test(text));
   }
+  /** Dice the reply adds up from ones it names in what it assumes: a critical
+   * hit's extra 3d6 from "the axe's 1d6 and its extra 2d6". Each has to be the
+   * weapon's or the text's. */
+  assumesSum(n: number, d: number): boolean {
+    const named = new Set([...this.assumed.matchAll(/(\d+)d(\d+)/g)].filter((m) => Number(m[2]) === d).map((m) => Number(m[1])));
+    const real = [...named].filter((x) => this.hasDice(x, d) || this.hasDice(x, d, this.weapon));
+    return real.length > 1 && real.reduce((a, b) => a + b, 0) === n;
+  }
   /** A uses maximum: a formula, but dnd5e rolls no dice for it. */
   usesMax(where: string, f: unknown) {
     this.formula(where, f);
@@ -519,8 +534,8 @@ class Checker {
       const d = Number(p.denomination);
       if (n && d && !this.hasDice(n, d) && !this.hasDice(n, d, this.weapon)) {
         // Dice of a rule the text only names ("as a quarterstaff"), which the reply owns up to.
-        if (this.hasDice(n, d, this.assumed)) this.warnings.push(`${w}: ${n}d${d} isn't in the record's text; the reply assumes it`);
-        else this.errors.push(`${w}: ${n}d${d} isn't in the record's text`);
+        if (this.hasDice(n, d, this.assumed) || this.assumesSum(n, d)) this.warnings.push(`${w}: ${n}d${d} isn't in the record's text; the reply assumes it`);
+        else this.errors.push(`${w}: ${n}d${d} isn't in the record's text (dice the rules add up are assumed: name ${n}d${d} in a leftOut with "assumed": true)`);
       }
       for (const t of Array.isArray(p.types) ? p.types : []) this.enumIs(`${w} type`, t, [...e.damage, ...e.healing]);
       this.formula(`${w} bonus`, p.bonus);
@@ -577,6 +592,30 @@ export const setPath = (o: Obj, path: string, v: unknown): void => {
 };
 
 /**
+ * The reply's own effect ids cut to the 16 letters and digits Foundry takes,
+ * the same in the activities that name them. One that would then be another's
+ * stays, for the check to refuse.
+ */
+function shortIds(r: Obj): Obj {
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : []);
+  const ids = list(r.effects).map((x) => String(x.foundryId ?? ''));
+  const taken = new Set(ids);
+  const short = new Map<string, string>();
+  for (const id of taken) {
+    const cut = id.replace(/[^A-Za-z0-9]/g, '').slice(0, 16);
+    if (cut === id || !cut || taken.has(cut) || [...short.values()].includes(cut)) continue;
+    short.set(id, cut);
+  }
+  if (!short.size) return r;
+  const out = clone(r);
+  for (const x of [...list(out.effects), ...list(out.activities).flatMap((a) => list(a.effects))]) {
+    const id = short.get(String(x.foundryId ?? ''));
+    if (id) x.foundryId = id;
+  }
+  return out;
+}
+
+/**
  * Check one call's reply against the records it asked about. Records the
  * reply leaves out, or names wrongly, come back `invalid`.
  */
@@ -613,7 +652,7 @@ export function checkReply(
       continue;
     }
     seen.add(id);
-    out.push(checkRecord(r, input, n));
+    out.push(checkRecord(shortIds(r), input, n));
   }
   for (const input of inputs)
     if (!seen.has(input.id))

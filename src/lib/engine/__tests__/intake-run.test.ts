@@ -285,7 +285,7 @@ describe('reply checks', () => {
         { quote: 'A whip of fire', type: 'save', save: { ability: ['wisdom'] }, damage: { onSave: 'half', parts: [{ number: 3, denomination: 8, types: ['fire'] }] } },
         { quote: 'This sentence is not in the spell.', type: 'utility', activation: { type: 'action' } },
       ],
-      effects: [{ quote: 'A whip of fire', foundryId: 'bad-id', name: 'X', changes: [{ key: 'system.attack.roll.mode', mode: 'add', value: '1' }] }],
+      effects: [{ quote: 'A whip of fire', foundryId: '--', name: 'X', changes: [{ key: 'system.attack.roll.mode', mode: 'add', value: '1' }] }],
     }));
     const errs = res.records[0].errors.join('\n');
     expect(res.records[0].verdict).toBe('invalid');
@@ -527,6 +527,7 @@ describe('items', () => {
   const items = {
     _meta: brew._meta,
     item: [
+      { name: 'Twin Maul', source: S, type: 'M', rarity: 'rare', weaponCategory: 'martial', dmg1: '2d6', dmgType: 'B', entries: ['It deals an extra {@damage 1d6} fire damage.', 'Creatures must succeed on a{@dc 18} Dexterity saving throw.'] },
       { name: 'Ember Blade', source: S, type: 'M', rarity: 'rare', weaponCategory: 'martial', dmg1: '1d8', dmgType: 'S', charges: 3, entries: ['On a hit you can spend a charge to deal an extra {@damage 2d6} fire damage.', 'The hilt hides a spike that deals an extra d4 piercing damage.'] },
       { name: 'Ash Staff', source: S, type: 'SCF', scfType: 'arcane', staff: true, rarity: 'rare', wondrous: true, entries: ['This staff can be wielded as a magic quarterstaff.'] },
       { name: 'Brass Lamp', source: S, type: 'G', rarity: 'none', entries: ['Once lit, it burns for 6 hours on a flask of oil.'] },
@@ -631,6 +632,38 @@ describe('items', () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('1d4 piercing +base');
     expect(lines[1]).toContain('2d6 fire +base');
+  });
+
+  it("takes a critical hit's added dice when the reply says what it adds up, and only from dice there are", () => {
+    const crit = (number: number, reason: string) =>
+      check('Ember Blade', {
+        activities: [{ quote: 'On a hit you can spend a charge', type: 'damage', name: 'Critical', activation: { type: 'special' }, damage: { parts: [{ number, denomination: 6, types: ['fire'] }] } }],
+        leftOut: [{ quote: 'On a hit you can spend a charge', reason, assumed: true }],
+      });
+    // 2d6 is the text's; 1d6 is nobody's.
+    expect(crit(3, "a critical hit rolls the blade's 1d6 and its 2d6 once more").errors.join('\n')).toContain('name 3d6 in a leftOut');
+    const maul = (number: number) =>
+      check('Twin Maul', {
+        activities: [{ quote: 'It deals an extra 1d6 fire damage.', type: 'damage', name: 'Critical', activation: { type: 'special' }, damage: { parts: [{ number, denomination: 6, types: ['fire'] }] } }],
+        leftOut: [{ quote: 'It deals an extra 1d6 fire damage.', reason: "a critical hit rolls the maul's 2d6 and the extra 1d6 once more", assumed: true }],
+      });
+    expect(maul(3).errors).toEqual([]);
+    expect(maul(4).errors.join('\n')).toContain("4d6 isn't in the record's text");
+  });
+
+  it('cuts an effect id that is too long, in the activity that names it too', () => {
+    const r = check('Twin Maul', {
+      activities: [{ quote: 'It deals an extra 1d6 fire damage.', type: 'utility', activation: { type: 'action' }, effects: [{ foundryId: 'burning-for-a-while' }] }],
+      effects: [{ quote: 'It deals an extra 1d6 fire damage.', foundryId: 'burning-for-a-while', name: 'Burning' }],
+    });
+    expect(r.errors).toEqual([]);
+    expect((r.side!.entry.effects as { foundryId: string }[]).map((e) => e.foundryId)).toEqual(['burningforawhile']);
+  });
+
+  it("finds a DC written against the word before it, and a feature tag's name", () => {
+    const dc = { quote: 'Creatures must succeed on aDC 18 Dexterity saving throw.', type: 'save', activation: { type: 'action' }, save: { ability: ['dex'], dc: { calculation: '', formula: '18' } } };
+    expect(check('Twin Maul', { activities: [dc] }).errors).toEqual([]);
+    expect(check('Twin Maul', { activities: [{ ...dc, quote: dc.quote.replace('aDC', 'a DC') }] }).errors).toEqual([]);
   });
 
   it("keeps a Regain Charges button's chat line when the reply changes another button", () => {
@@ -1207,6 +1240,8 @@ describe('text helpers', () => {
   it('shows tags as the site does', () => {
     expect(untag('{@dc 15} and {@damage 2d6} and {@creature hound|TestBrew|hounds}')).toBe('DC 15 and 2d6 and hounds');
     expect(untag('a {@adventure level of strain|TestBrew|12}')).toBe('a level of strain');
+    expect(untag('{@subclassFeature Deep Strike|Fighter|PHB|Miner|TestBrew|3}s and {@classFeature Second Wind|Fighter|PHB|1|PHB|a breather}')).toBe('Deep Strikes and a breather');
+    expect(untag('on a{@dc 18} save')).toBe('on a DC 18 save');
     expect(untag('{@quickref Cover||3||total cover}')).toBe('total cover');
   });
   it("shows 2024 statblock shorthands as the site does, so a reply can quote them", () => {
@@ -1223,6 +1258,7 @@ describe('text helpers', () => {
     const near = (q: string) => quoteNear(q, text);
     expect(near("On a success, you can't use this property again until you finish a Short Rest or Long Rest.")).toBe(true);
     expect(near('Each creature within 10 feet takes the 2d6 fire damage and falls.')).toBe(true);
+    expect(quoteNear('the damage of your Unarmed Strike is {@damage 1d8} slashing', loose('the damage of your Unarmed Strikes is 1d8 slashing'))).toBe(true);
     for (const q of [
       'On a success, you can use this property again until you finish a Short or Long Rest.',
       "On a success, you can't use this property again unless you finish a Short or Long Rest.",
