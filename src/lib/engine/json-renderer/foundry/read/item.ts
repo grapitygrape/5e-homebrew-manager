@@ -374,6 +374,22 @@ function attackOnly(rec: Entity): { n: number; alone: boolean } | null {
 const OWN_BONUS =
   /^(?:(?:first|in addition|additionally|further|furthermore),? )?(?:while (?:holding|wielding|attuned to) [^,]{1,40}, |you are considered proficient with [^,]{1,40}, and )?(?:you (?:also )?(?:gain|have)|(?:this|the) [\w' -]{1,30} grants|(?:this|the|you can (?:wield|use)|[\w' -]{1,40} is an? magic)\b[^.]{1,60}? that grants) an? \+(\d) bonus to (?:the )?attack and damage rolls (?:(?:you )?ma(?:d|k)e )?with (?:this|it)\b([^.]*)/i;
 
+/** An item's sentences outside its sections, which may be a later stage. */
+const ownSentences = (rec: Entity): string[] =>
+  list(rec.entries)
+    .flatMap((e) => [e, ...list((e as { items?: unknown } | null)?.items)])
+    .filter((e): e is string => typeof e === 'string')
+    .flatMap((e) => sentences(untag(e)));
+
+/** "You score a critical hit on a roll of 19 or 20 with this sword". */
+const SAID_CRIT =
+  /^(?!.*\b(?:until|unless|against|if|when|whenever|once|for \d)\b).*\bscores? (?:an? )?critical hits? on (?:an? )?(?:d20 )?(?:rolls? )?(?:of )?(?:an? )?(1[5-9])(?:,| or | and |-|–| to )/i;
+/** The lowest roll it always scores a critical hit on, from its text. */
+export const saidCrit = (rec: Entity): number | null =>
+  ownSentences(rec)
+    .map((s) => num(SAID_CRIT.exec(s)?.[1]))
+    .find(Boolean) ?? null;
+
 /** The bonus a weapon always has, when only its text gives it, and gives no
  * other. Not from a section with a heading, which may be a later stage. */
 export function saidBonus(rec: Entity): number | null {
@@ -391,10 +407,7 @@ export function saidBonus(rec: Entity): number | null {
   );
   if (all.size !== 1 || /\bbonus (?:also )?increases\b/i.test(text))
     return null;
-  const m = list(rec.entries)
-    .flatMap((e) => [e, ...list((e as { items?: unknown } | null)?.items)])
-    .filter((e): e is string => typeof e === 'string')
-    .flatMap((e) => sentences(untag(e)))
+  const m = ownSentences(rec)
     .map((s) => OWN_BONUS.exec(s))
     .find(Boolean);
   return m &&
@@ -406,7 +419,7 @@ export function saidBonus(rec: Entity): number | null {
 /** A weapon's `critThreshold`, unless the text only gives it against or
  * while something. */
 function critThreshold(rec: Entity): number | null {
-  const n = num(rec.critThreshold);
+  const n = num(rec.critThreshold) ?? saidCrit(rec);
   if (n == null) return null;
   const found = settled(
     statements(

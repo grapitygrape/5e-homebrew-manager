@@ -72,6 +72,7 @@
  */
 import { DAMAGE_TYPES } from '../read/dice.ts';
 import { selfSubject } from '../read/creature-feature.ts';
+import { startsUse } from '../read/item-text.ts';
 import { isAsideEffect, isLimitedEffect } from './item-effects.ts';
 import { itemUsesSpent, recordKey } from './side-data.ts';
 import type { ExportGap, ExportedPack, GapKind, TextReading } from './types.ts';
@@ -1050,20 +1051,26 @@ function itemGaps(
   const limits = isItem ? ITEM_LIMITED : LIMITED;
   let unlimited = text.replace(NOT_LIMITED, '');
   if (isItem) unlimited = unlimited.replace(ITEM_NOT_LIMITED, '');
-  const found = MECHANICS.filter(([w, rx]) =>
-    rx.test(
-      w === 'a save'
-        ? forced
-        : w === 'healing'
-          ? text.replace(NO_HEALING, '').replace(PASSIVE_HEALING, '')
-          : w === 'a limited use'
-            ? unlimited
-            : w === 'a roll'
-              ? rolledText
-              : w === 'an attack'
-                ? text.replace(WEAPONS_ATTACK, '')
-                : text,
-    ),
+  // "You can use an action to enter it". One that casts a spell the world
+  // lacks is a gap for that already.
+  const starts =
+    isItem && !opts.unlinked && !NO_ACTIVITIES.has(type) && startsUse(text);
+  const found = MECHANICS.filter(
+    ([w, rx]) =>
+      (w === 'an action' && starts) ||
+      rx.test(
+        w === 'a save'
+          ? forced
+          : w === 'healing'
+            ? text.replace(NO_HEALING, '').replace(PASSIVE_HEALING, '')
+            : w === 'a limited use'
+              ? unlimited
+              : w === 'a roll'
+                ? rolledText
+                : w === 'an attack'
+                  ? text.replace(WEAPONS_ATTACK, '')
+                  : text,
+      ),
   );
   // An item whose text has nothing but a check to make still wants that check.
   if (
@@ -1114,6 +1121,7 @@ function itemGaps(
       'prose-activity',
       `${acts.length ? 'only a utility with no roll' : 'no activity'}, and no effect, while its text has ${words(mechanics)}`,
       found[0][1],
+      quoteFor(text, found[0][1]) ?? sentencesOf(text).find(startsUse),
     );
   // Damage the text deals that nothing rolls (a bare document's is part of
   // its prose-activity gap).
@@ -1164,6 +1172,29 @@ function itemGaps(
         quoteFor(unlimited, limits),
       );
   }
+  // Uses an enchantment gives the item it enchants, which its own activities
+  // spend.
+  const given = effectsOf(d)
+    .filter((e) => e.type === 'enchantment')
+    .flatMap((e) => ((e.system as Raw | undefined)?.changes ?? []) as Raw[])
+    .find((c) => c.key === 'system.uses.max')?.value;
+  const spent = quoteFor(text, SPENT_ON) ?? quoteFor(text, USED_UP);
+  if (
+    given &&
+    spent &&
+    isItem &&
+    !opts.left &&
+    !opts.idle &&
+    !opts.unlinked &&
+    !acts.some(spendsItemUses) &&
+    !out.some((g) => g.kind === 'prose-activity')
+  )
+    add(
+      'uses',
+      `the item it enchants gets ${Number(given) === 1 ? '1 use, and no activity spends it' : `${String(given)} uses, and no activity spends them`}`,
+      undefined,
+      spent,
+    );
   const held = (system.uses ?? {}) as Raw;
   if (
     LASTING.has(type) &&

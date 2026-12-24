@@ -61,7 +61,13 @@ import type { Entity } from '../entity.ts';
 import { slugify } from '../read/class.ts';
 import { bonusLimit } from '../read/bonus-limit.ts';
 import { parseDice } from '../read/dice.ts';
-import { bonusIsLimited, madeOf, readItem, saidBonus } from '../read/item.ts';
+import {
+  bonusIsLimited,
+  madeOf,
+  readItem,
+  saidBonus,
+  saidCrit,
+} from '../read/item.ts';
 import { sentences, strings, untag } from '../read/text.ts';
 import { readItemBonuses } from '../read/item-bonuses.ts';
 import { readItemSpells } from '../read/item-spells.ts';
@@ -583,6 +589,7 @@ export function variantToFoundry(
   const v: Entity = { ...((rec.inherits ?? {}) as Raw), ...rec };
   const said = saidBonus(v);
   if (said) v.bonusWeapon = `+${said}`;
+  v.critThreshold ??= saidCrit(v) ?? undefined;
   // A bonus to damage alone and a lower critical hit number are changes here
   // (`fieldChanges`), not a weapon's own fields.
   const r = readItem({
