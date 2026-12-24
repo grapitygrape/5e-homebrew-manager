@@ -29,8 +29,6 @@ const app = (over: Partial<AppSettings> = {}): AppSettings => ({
   foundryFolderColors: true,
   siteDeployFolders: [],
   homebrewDeployFolders: [],
-  shopBookSource: 'HBMShops',
-  shopBookName: 'Shops',
   convertedBy: [],
   ...over,
 });

@@ -12,7 +12,6 @@ import { resetDataSource } from '../datasource.ts';
 import { createFileConfigProvider } from '../file-config.ts';
 import { nodeConfigProvider } from '#lib/server/config-store.ts';
 import { emptyShop } from '#lib/engine/shop-list.ts';
-import { buildShopBookExport } from '../shop-book-service.ts';
 
 let root = '';
 beforeEach(async () => {
@@ -67,15 +66,5 @@ describe('shop-service lists by kind', () => {
     expect((await openShop('goods.json')).shop).toMatchObject({ locked: true, items: [] });
     await deleteShop('goods.json');
     await expect(openShop('goods.json')).rejects.toThrow();
-  });
-
-  it('puts only items lists in the shop book, even when asked for others', async () => {
-    await createShop('Goods');
-    await createShop('Pack', 'creatures');
-    await createShop('Weather', 'table');
-    const every = await buildShopBookExport({});
-    expect(every.chapters.map((c) => c.name)).toEqual(['Goods']);
-    const asked = await buildShopBookExport({ files: ['pack.json', 'goods.json'] });
-    expect(asked.chapters.map((c) => c.name)).toEqual(['Goods']);
   });
 });

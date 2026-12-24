@@ -67,13 +67,19 @@ export interface SourceRepo {
 
 export type SourceRepos = Partial<Record<SourceRepoId, SourceRepo>>;
 
-/** Keys older configs used before the deploy lists and the Foundry install list. */
+/**
+ * Keys older configs used before the deploy lists and the Foundry install
+ * list, and the two the retired Shop Book export had. Nothing reads the last
+ * two; a config that still has them loads as usual.
+ */
 const LEGACY_APP_KEYS = [
   'foundryHomebrew',
   'deployedHomebrew',
   'deployTarget',
   'foundryUrls',
   'foundryDataPath',
+  'shopBookSource',
+  'shopBookName',
 ] as const;
 type LegacyAppKeys = Partial<
   Record<'foundryHomebrew' | 'deployedHomebrew' | 'deployTarget', string>
@@ -200,10 +206,6 @@ export interface AppSettings {
   siteDeployFolders: string[];
   /** Folders that receive homebrew files on deploy (Foundry, a live site's homebrew/). */
   homebrewDeployFolders: string[];
-  /** Brew source code for the exported shop book. Schema requires >= 6 chars. */
-  shopBookSource: string;
-  /** Title of the exported shop book, shown in the site nav. */
-  shopBookName: string;
   /**
    * Who a book converted with Build New Source credits as its converters
    * (`_meta.sources[].convertedBy`). Empty: no one, the file names only its
@@ -221,8 +223,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   foundryFolderColors: true,
   siteDeployFolders: [],
   homebrewDeployFolders: [],
-  shopBookSource: 'HBMShops',
-  shopBookName: 'Shops',
   convertedBy: [],
 };
 
@@ -307,8 +307,6 @@ export function cleanFoundryInstalls(
  *   HBM_FOUNDRY_DATA       → foundryInstalls (the first one's data folder)
  *   HBM_FOUNDRY_HOMEBREW   → homebrewDeployFolders (with the next one)
  *   HBM_DEPLOYED_HOMEBREW  → homebrewDeployFolders
- *   HBM_SHOP_BOOK_SOURCE   → shopBookSource
- *   HBM_SHOP_BOOK_NAME     → shopBookName
  */
 export function loadAppSettings(
   env: EnvLike = typeof process !== 'undefined' ? process.env : {},
@@ -328,9 +326,6 @@ export function loadAppSettings(
       env.HBM_FOUNDRY_HOMEBREW,
       env.HBM_DEPLOYED_HOMEBREW,
     ]),
-    shopBookSource:
-      env.HBM_SHOP_BOOK_SOURCE ?? DEFAULT_APP_SETTINGS.shopBookSource,
-    shopBookName: env.HBM_SHOP_BOOK_NAME ?? DEFAULT_APP_SETTINGS.shopBookName,
     convertedBy: DEFAULT_APP_SETTINGS.convertedBy,
   };
 }
@@ -390,8 +385,6 @@ export function resolveStoredAppSettings(
       stored.homebrewDeployFolders ??
       legacyHomebrewFolders(stored) ??
       base.homebrewDeployFolders,
-    shopBookSource: stored.shopBookSource ?? base.shopBookSource,
-    shopBookName: stored.shopBookName ?? base.shopBookName,
     convertedBy: stored.convertedBy ?? base.convertedBy,
   };
 }

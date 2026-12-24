@@ -88,12 +88,12 @@ describe('createFileConfigProvider', () => {
   });
 
   it('saves over the file as it is now, keeping keys the save does not own', async () => {
-    await writeConfig({ app: { shopBookName: 'Shops' } }, 1_000);
+    await writeConfig({ app: { toolsUrl: 'https://x' } }, 1_000);
     const provider = createFileConfigProvider(configPath);
     await provider.refresh();
     // Rust writes repo locks after the snapshot was taken.
     await writeConfig(
-      { app: { shopBookName: 'Shops' }, repos: { '5e': { locked: true } } },
+      { app: { toolsUrl: 'https://x' }, repos: { '5e': { locked: true } } },
       2_000,
     );
 
@@ -106,7 +106,7 @@ describe('createFileConfigProvider', () => {
     const { guides: _guides, ...saved } = cfg;
     expect(JSON.parse(text)).toEqual({
       ...saved,
-      app: { shopBookName: 'Shops' },
+      app: { toolsUrl: 'https://x' },
       repos: { '5e': { locked: true } },
     });
     expect(provider.effectiveConfig().schema).toEqual({ path: './schema' });

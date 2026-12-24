@@ -20,8 +20,15 @@ pub(crate) const IGNORED_HOMEBREW: &[&str] = &["index.json", "content-blocklist.
 pub(crate) const APP_FOLDER: &str = "5e Homebrew Manager";
 pub(crate) const CONFIG_FILE: &str = "hbm-config.json";
 
-/// Single-folder app keys retired in favor of `siteDeployFolders` / `homebrewDeployFolders`.
-const LEGACY_APP_KEYS: &[&str] = &["deployTarget", "foundryHomebrew", "deployedHomebrew"];
+/// Single-folder app keys retired in favor of `siteDeployFolders` / `homebrewDeployFolders`,
+/// and the two the retired Shop Book export had. A Settings save drops them.
+const LEGACY_APP_KEYS: &[&str] = &[
+  "deployTarget",
+  "foundryHomebrew",
+  "deployedHomebrew",
+  "shopBookSource",
+  "shopBookName",
+];
 
 /// Serializes all reads and writes of `hbm-config.json` across Rust commands and JS `save_config`.
 static CONFIG_LOCK: Mutex<()> = Mutex::new(());
@@ -738,6 +745,7 @@ mod tests {
         "localServerPort": 5055,
         "deployTarget": "W:/old",
         "deployedHomebrew": "W:/old/homebrew",
+        "shopBookName": "Shops",
         "toolsUrl": "https://old.example"
       }
     }))
@@ -761,6 +769,7 @@ mod tests {
     assert_eq!(current["app"]["siteDeployFolders"], json!(["W:/new"]));
     assert!(current["app"].get("deployTarget").is_none());
     assert!(current["app"].get("deployedHomebrew").is_none());
+    assert!(current["app"].get("shopBookName").is_none());
   }
 
   #[test]

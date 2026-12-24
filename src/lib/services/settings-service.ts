@@ -156,7 +156,7 @@ function installsFromFields(fields: SettingsFields): FoundryInstall[] {
   );
 }
 
-/** Parse the form. `current` supplies the fields the form no longer shows. */
+/** Parse the form. `current` supplies the fields the form hides with Foundry off. */
 export function settingsFromFields(
   fields: SettingsFields,
   current: AppSettings,
@@ -196,10 +196,6 @@ export function settingsFromFields(
       : current.foundryFolderColors,
     siteDeployFolders: asList(fields.siteDeployFolders),
     homebrewDeployFolders: asList(fields.homebrewDeployFolders),
-    // The Shop view is retired, so its fields are no longer on the form; keep
-    // whatever is stored rather than resetting to defaults on every save.
-    shopBookSource: current.shopBookSource,
-    shopBookName: current.shopBookName,
     convertedBy: field('convertedBy')
       .split(',')
       .map((s) => s.trim())

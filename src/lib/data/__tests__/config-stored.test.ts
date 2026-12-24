@@ -151,6 +151,7 @@ describe('mergeStoredConfig', () => {
       deployedHomebrew: 'W:/5e/homebrew',
       deployTarget: 'W:/5e',
       foundryUrls: ['http://localhost:30000'],
+      shopBookName: 'Shops',
       toolsUrl: 'https://x',
     } as never,
     repos: { '5e': { locked: true } },
@@ -166,6 +167,8 @@ describe('mergeStoredConfig', () => {
     expect(next.app).not.toHaveProperty('deployedHomebrew');
     expect(next.app).not.toHaveProperty('deployTarget');
     expect(next.app).not.toHaveProperty('foundryUrls');
+    // The retired Shop Book export's key goes the same way.
+    expect(next.app).not.toHaveProperty('shopBookName');
     expect(next.app?.siteDeployFolders).toEqual(['W:/5e']);
     expect(next.repos).toEqual({ '5e': { locked: true } });
   });

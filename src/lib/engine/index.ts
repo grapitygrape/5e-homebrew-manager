@@ -37,19 +37,6 @@ export type {
   SpellOffer,
 } from './item-list.ts';
 export {
-  buildShopBook,
-  validateShopBookOptions,
-  groupRowsByType,
-  itemCell,
-  isTaggable,
-  chapterId,
-} from './shop-book.ts';
-export type {
-  ShopBookChapter,
-  ShopBookOptions,
-  ShopBookDoc,
-} from './shop-book.ts';
-export {
   ANY_SOURCE,
   buildPriceLookup,
   mergePrices,

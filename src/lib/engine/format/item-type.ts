@@ -1,6 +1,6 @@
 /**
  * engine/format/item-type.ts — short item type names for the manager's own
- * tables and shop books ("Gear", "Focus"). Cards name types from the site's
+ * tables ("Gear", "Focus"). Cards name types from the site's
  * item data instead.
  */
 

@@ -58,7 +58,7 @@ describe('settingsFromFields', () => {
           'E:/Data',
         ],
       },
-      { ...DEFAULT_APP_SETTINGS, shopBookName: 'Kept' },
+      DEFAULT_APP_SETTINGS,
     );
     expect(cfg.data).toEqual({ path: './5e/data' });
     expect(cfg.schema).toEqual({ url: 'https://example.com/schema/' });
@@ -74,7 +74,6 @@ describe('settingsFromFields', () => {
       },
       { urls: [], dataPath: 'E:/Data' },
     ]);
-    expect(app.shopBookName).toBe('Kept');
   });
 });
 
