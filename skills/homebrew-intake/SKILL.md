@@ -223,8 +223,9 @@ agent.json, or the relay answers 403):
 A name that already exists in the homebrew folder is refused. The answer is the `status` of the new run, with
 `stage` (`sort`, `convert`, `land`, `foundry`, `save`, `done`).
 
-The converter reads the stat blocks, spells, items, backgrounds and the
-book text itself, with sections it guesses from the headings. A section
+The converter reads the stat blocks, spells, backgrounds and the book text
+itself, with sections it guesses from the headings. Magic items it only
+finds: you write each one, from a request that names it. Any other section
 it made a record for, or whose text its chapters already hold, gets no
 request, so a paste it reads whole lands at once. Its records are checked
 against the schema like yours; a section whose record failed is asked
