@@ -1307,6 +1307,8 @@ describe('changing another item, and Armor Class', () => {
     const self = oil([mgc, plus2], {}, { restrictions: { type: 'consumable' }, enchant: { self: true } });
     expect(self.errs).toBe('');
     expect(Object.values(self.data.system.activities)[0]).toMatchObject({ enchant: { self: true }, restrictions: { type: 'consumable', allowMagical: true } });
+    // It is magic already, so its bonus needs no tag of its own.
+    expect(oil([plus2], {}, { restrictions: { type: 'consumable' }, enchant: { self: true } }).errs).toBe('');
   });
 
   const armor = (...changes: object[]) =>

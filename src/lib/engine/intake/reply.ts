@@ -1106,9 +1106,15 @@ export function checkReply(
       }
       const ac = own ? undefined : armorClassProblem(changesIn);
       if (ac) c.errors.push(`${ew}: ${ac}`);
+      // One the item puts on itself finds it magic already.
+      const onMagicSelf = (id: string) => {
+        const by = activitiesIn.filter((a) => a.type === 'enchant' && Array.isArray(a.effects) && a.effects.some((x) => isObj(x) && fullId(x.foundryId) === id));
+        const had = doc && isObj(doc.data.system) ? doc.data.system.properties : undefined;
+        return by.length > 0 && by.every((a) => isObj(a.enchant) && a.enchant.self === true) && Array.isArray(had) && had.includes('mgc');
+      };
       if (enchants && !own) {
         if (!changesIn.length) c.errors.push(`${ew}: an enchantment with no changes leaves the item as it was; write what it changes (ITEM KEYS), at least its name and description`);
-        if (changesIn.some((x) => /magicalBonus$/.test(String(x.key))) && !changesIn.some((x) => x.key === 'system.properties' && x.value === 'mgc'))
+        if (changesIn.some((x) => /magicalBonus$/.test(String(x.key))) && !changesIn.some((x) => x.key === 'system.properties' && x.value === 'mgc') && !onMagicSelf(fullId(rest.foundryId)))
           c.errors.push(`${ew}: dnd5e counts a magic bonus only on a magic item: add {"key": "system.properties", "mode": "add", "value": "mgc"}, or write a bonus that isn't magic with activities[attack].attack.bonus and system.damage.bonus`);
         if (!isVariant && !applied.has(fullId(rest.foundryId))) c.errors.push(`${ew}: no enchant activity applies it`);
       }
