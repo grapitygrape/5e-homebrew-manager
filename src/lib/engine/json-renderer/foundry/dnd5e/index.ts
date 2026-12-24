@@ -75,7 +75,6 @@ export type {
   GapKind,
   PackFolder,
   RecordKey,
-  TextReading,
 } from './types.ts';
 export { GAP_KINDS, MODEL_GAP_KINDS } from './gaps.ts';
 export { IMPORT_FOLDER, usePictures } from './pictures.ts';
@@ -535,11 +534,7 @@ export function exportForFoundry(
   // The file's Foundry side data, over what the writers wrote.
   const side = applySideDataToExport(packs, sideIndex, ctx);
   failed.push(...side.failed);
-  for (const pack of packs)
-    for (const doc of pack.documents) {
-      keepRolled(doc);
-      keepReadings(doc);
-    }
+  for (const pack of packs) for (const doc of pack.documents) keepRolled(doc);
   // The picture to copy for each item's icon, where side data gave no art.
   addPictures(packs, ITEM_WRITER_PROPS, brew, opts.dependencies ?? [], ctx);
   // Folders inside each compendium, from the records the documents came
@@ -547,7 +542,7 @@ export function exportForFoundry(
   if (opts.folders !== false)
     applyFolders(packs, { source: context.source.json, meta: brew._meta });
   // Each document's record key and gaps (`gaps.ts`), for the intake.
-  addRecordsAndGaps(packs);
+  addRecordsAndGaps(packs, sideIndex);
   // Origins are for those steps only: `record` is their serialisable key.
   for (const pack of packs) for (const doc of pack.documents) delete doc.origin;
   const unsupported = CONTENT_KEYS.filter(
@@ -593,23 +588,8 @@ function keepRolled(doc: ExportedDocument): void {
   }
   if (rolls && max === ours) system.uses.max = most;
   doc.notes.splice(n, 1);
-  doc.fromText = doc.fromText?.filter((t) => t.what !== 'uses');
 }
 const ROLLED_ONCE = /\brolled once here, (\d+)\b/;
-
-/** A document's text readings that still hold: side data may have put
- * others in the place of the activity or effect one speaks of. */
-function keepReadings(doc: ExportedDocument): void {
-  if (!doc.fromText) return;
-  const { activities } = (doc.data.system ?? {}) as { activities?: object };
-  const effects = (doc.data.effects ?? []) as { _id: string }[];
-  doc.fromText = doc.fromText.filter(
-    (t) =>
-      (!t.activity || t.activity in (activities ?? {})) &&
-      (!t.effect || effects.some((e) => e._id === t.effect)),
-  );
-  if (!doc.fromText.length) delete doc.fromText;
-}
 
 /** A brew's source names, from `_meta.sources` (the first one, or the one its entries use). */
 export function brewSource(

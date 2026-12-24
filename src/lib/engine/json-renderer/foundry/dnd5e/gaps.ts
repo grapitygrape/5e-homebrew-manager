@@ -12,26 +12,30 @@
  *   gate can test (`GAP_KINDS`: model work, or the world's or dnd5e's).
  *
  * KINDS
- *   Read from the finished document (after side data), its text being its
- *   description:
+ *   An item's text isn't read by code, so an item with one gives a single
+ *   gap, `unread-text`, until its side data (a creator's, or the intake's
+ *   accepted answer) says what it does. Beside it only what its own data
+ *   shows: `category` for a weapon neither simple nor martial, or armor with
+ *   no armor value, which dnd5e counts as an Armor Class of 0 when worn;
+ *   `uses` for an activity that spends uses the item doesn't have.
+ *
+ *   For everything else, read from the finished document (after side data),
+ *   its text being its description:
  *   - `prose-activity`: no activity, or only a utility with no roll, and no
  *     effect, while the text has a roll, a save or DC, an action, bonus
  *     action or reaction, healing, a limited use or an attack (the "strong"
- *     gate), or, on an item, only an ability check with a DC. An action or a limited use is no gap when a utility already
+ *     gate). An action or a limited use is no gap when a utility already
  *     has an activation (decision 93), unless the text summons, casts a
  *     spell or turns someone invisible. A creature's traits and actions are
  *     checked one by one.
- *   - `category`: a loot item or container (dnd5e gives them no
- *     activities) whose text has those, or whose side data has activities;
- *     or a weapon neither simple nor martial, or armor with no armor value,
- *     which dnd5e counts as an Armor Class of 0 when worn.
+ *   - `category`: loot or a container on a creature (dnd5e gives them no
+ *     activities) whose text has those, or side data that gives one
+ *     activities.
  *   - `uses`: activities, but no uses anywhere, while the text limits them
  *     ("once per", "twice", "until you finish a Long Rest"); or an activity
  *     that spends the item's own uses when it has none: dnd5e then counts
  *     0 left and refuses the click, as it does one that spends more than
- *     the item holds; or uses that nothing brings back, or charges no
- *     activity adds, on an item whose text says something does; or uses
- *     no activity spends, where nothing else says why.
+ *     the item holds.
  *   - `duration`: activities and no effect, while the text says how long
  *     something lasts ("for 1 minute", "until the end of your next turn")
  *     and no activity's own duration is that long (decision 92).
@@ -43,7 +47,7 @@
  *     a language, a bonus to rolls, a wider critical range, a spell to
  *     cast, or "one of the following" that no advancement, effect or
  *     activity holds (a species trait's also count when the species holds
- *     them). A spell's or item's text granting a resistance, immunity or
+ *     them). A spell's text granting a resistance, immunity or
  *     sense that no effect holds is one too.
  *   - `damage-unread`: damage the text deals ("1d10 + your Strength
  *     modifier Bludgeoning damage", "takes 200 Poison damage", "extra
@@ -72,10 +76,10 @@
  */
 import { DAMAGE_TYPES } from '../read/dice.ts';
 import { selfSubject } from '../read/creature-feature.ts';
-import { startsUse } from '../read/item-text.ts';
-import { isAsideEffect, isLimitedEffect } from './item-effects.ts';
-import { itemUsesSpent, recordKey } from './side-data.ts';
-import type { ExportGap, ExportedPack, GapKind, TextReading } from './types.ts';
+import type { SideDataIndex } from '../read/side-data.ts';
+import { isAsideEffect } from './item-effects.ts';
+import { ITEM_PROPS, itemUsesSpent, recordKey } from './side-data.ts';
+import type { ExportGap, ExportedPack, GapKind } from './types.ts';
 
 type Raw = Record<string, unknown>;
 
@@ -131,6 +135,10 @@ export const GAP_KINDS: Readonly<
     model: true,
     about:
       'An enchant or summon activity made from an old action type, whose enchantment or creatures only its text gives.',
+  },
+  'unread-text': {
+    model: true,
+    about: "An item's text, which code doesn't read and nobody has yet.",
   },
   world: {
     model: false,
@@ -287,12 +295,6 @@ const MECHANICS: [string, RegExp][] = [
   ['an attack', /\bmake an? (?:melee|ranged)(?: spell| weapon)? attack\b/i],
 ];
 
-/** An ability check with a DC the text has someone make: "you make a DC 11
- * ability check", "a creature can use an action to make a DC 15 Strength
- * check". dnd5e has an activity for it. */
-const MAKES_CHECK =
-  /\b(?:(?:make|makes|making|attempts?) an?|succeeds? on an?|succeeding on an?) (?:successful )?DC \d+ (?:ability check\b|(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\b(?! sav))/i;
-
 const ABILITY = 'Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma';
 
 /** Saving throws in general, the bearer's own: "on saving throws", "to
@@ -374,13 +376,12 @@ const CHECK_DC = new RegExp(
 const SPELL_SAVE_DC =
   /(?<!\bagainst\s+(?:\S+\s+){0,3})\b(?:spell\s+)?sav(?:e|ing throw)\s+DC\b/gi;
 
-/** The save DC of whichever spell an item happens to hold, which the item
- * itself forces on nobody: "If the spell requires a saving throw or an
- * attack roll, the spell save DC is 13" (a spell scroll), "uses the slot
- * level, spell save DC, … and spellcasting ability of the original caster"
- * (a ring that stores spells). Not "cast the web spell (save DC 15)". */
+/** The save DC of whichever spell something happens to hold, which it forces
+ * on nobody itself: "The spell uses the slot level, spell save DC, … and
+ * spellcasting ability of the original caster" (a bag that stores spells).
+ * Not "cast the web spell (save DC 15)". */
 const HELD_SPELL_SAVE =
-  /\bif\s+the\s+spell\s+requires\s+a\s+saving throw\b[^.]*|\bspell\s+save\s+DC\b(?=[^.]*\bof\s+the\s+original\s+caster\b)/gi;
+  /\bspell\s+save\s+DC\b(?=[^.]*\bof\s+the\s+original\s+caster\b)/gi;
 
 /** Healing a swarm's or mob's text rules out: "can't regain Hit Points or
  * gain Temporary Hit Points". Only the whole phrase: "… and can't regain Hit
@@ -404,18 +405,6 @@ const NOT_LIMITED = new RegExp(
     `|\\bonce\\s+a\\s+(?:\\w+\\s+)?(?:creature|target)\\s`,
   'gi',
 );
-/** The same for an item (not a feature): who it is done to, a roll that ends
- * it for the day (noted apart), and the thing broken. */
-const ITEM_NOT_LIMITED = new RegExp(
-  [
-    `\\b(?:creatures?|targets?)\\s+can(?:['’]t|not|\\s+(?:only|also))?\\b[^.]*`,
-    `\\bon\\s+an?\\s+(?:roll\\b|\\d)[^.]*`,
-    `\\bif\\s+you\\s+roll\\b[^.]*`,
-    `\\bif\\s+[^.,]*\\b0\\s+hit\\s+points,[^.]*`,
-  ].join('|'),
-  'gi',
-);
-
 /** Dice nobody rolls as an activity: how far a stone orbits ("at a
  * distance of 1d3 feet"), an example ("For example, instead of restoring
  * 2d6 hit points, you restore 12"), another feature's damage this one
@@ -430,21 +419,6 @@ const NOT_ROLLED = new RegExp(
   'gi',
 );
 
-/** An item's dice that set its stock, not a roll: the charges it regains
- * ("regains 1d6 + 1 expended charges daily at dawn", its uses' recovery)
- * and how much there is when found ("When found, a container contains 1d6 +
- * 1 ounces", "A newly found rod has 1d10 levels"), and whether it outlasts
- * its last charge ("If you expend the wand's last charge, roll 1d20").
- * Left out only when the item has activities: with none, that roll is often
- * the only word that shows a charged item or a consumable wants one ("you
- * can use an action to expend 1 charge"). */
-const STOCK_ROLL = new RegExp(
-  `\\bregains?\\s+${DICE}\\s+(?:expended\\s+)?charges\\b` +
-    `|\\b(?:when|newly|typically)\\s+found\\b[^.]*` +
-    `|\\bexpend\\s+(?:the|its)\\s+(?:[\\w']+\\s+)?last\\s+charge,\\s+roll\\s+(?:a\\s+|1)d\\d+\\b`,
-  'gi',
-);
-
 /** Healing no activity rolls: damage of a kind turned into Hit Points
  * ("Whenever it is subjected to fire damage, it … regains a number of Hit
  * Points equal to the fire damage dealt"; not a drain's "you regain Hit
@@ -453,12 +427,6 @@ const STOCK_ROLL = new RegExp(
  * to regain Hit Points, double the number"). */
 const PASSIVE_HEALING =
   /\bsubjected\s+to\s+[^.]*?\bregains?\s+(?:a\s+number\s+of\s+)?hit points\s+equal\s+to\s+the\s+(?:\w+\s+)?damage\s+(?:dealt|taken)\b|\broll\s+an?\s+hit\s+(?:point\s+)?die\s+to\s+regain\s+hit points\b/gi;
-
-/** An attack a weapon makes, which ammunition's text only speaks of:
- * "Arrows are used with a weapon that has the ammunition property to make a
- * ranged attack". */
-const WEAPONS_ATTACK =
-  /\bused\s+with\s+a\s+weapon\b[^.]*?\bto\s+make\s+an?\s+(?:melee|ranged)\s+attack\b/gi;
 
 /** What a plain "use" doesn't do, though its text rolls nothing: summoning,
  * casting a spell, turning invisible. */
@@ -490,51 +458,8 @@ function othersSaves(text: string, self: string): string {
 const LIMITED =
   /\bonce (?:per|each|a) (?!turn\b)\w+|\btwice (?:per|a|each|before)\b|\btimes (?:per|a|each|before|between)\b|\bfinish a (?:long|short) rest\b|\buntil you finish\b|\bcan't (?:use|do) (?:it|this|so) again\b|\bcan be used (?:once|twice|\w+ times)\b|\brecharges?\b/i;
 
-/** The same for an item, read more closely (not "once a spell is cast", nor how long something
- * lasts: "until you finish a long rest"). */
-const PER =
-  '(?:day|dawn|dusk|night|hour|minute|week|month|year|rest|short|long|combat|encounter|battle|\\w+ hours|intrigue)';
-const ITEM_LIMITED = new RegExp(
-  [
-    `\\bonce (?:per|each|every|an?) (?:\\w+ )?${PER}\\b`,
-    `\\b(?:twice|times) (?:per|an?|each|every) (?:\\w+ )?${PER}\\b`,
-    '\\b(?:twice|times) (?:before|between)\\b(?= (?:(?:you|it|they|finishing|having|needing|a|an|each|the|long|short) )*(?:finish|rest|dawn|dusk|regain|recharg|need|must))',
-    "\\bcan(?:['’]t|not)\\b[^.]*\\b(?:until|unless) [^.]*\\bfinish(?:ed)? an? (?:short|long)\\b[^.]*\\brest\\b",
-    '\\b(?:must|need to|have to) finish an? (?:short|long)\\b[^.]*\\brest\\b[^.]*\\b(?:again|before)\\b',
-    '\\bregain\\w*\\b[^.]*\\b(?:uses?|charges?|ability to)\\b[^.]*\\brest\\b',
-    "\\bcan(?:['’]t|not) (?:use|do|cast|play|activate|cause) [^.]{0,60}\\b(?:again\\b|until the next)",
-    "\\bcan(?:['’]t|not) be (?:used|cast|activated|fired|invoked)\\b[^.]*\\b(?:again\\b|until the next)",
-    '\\bcan(?: only)? be (?:used|cast)(?: \\w+){0,3} (?:once|twice|\\w+ times)\\b(?! the)',
-    '\\bcast\\b[^.]*\\b(?:once|twice|\\w+ times) each\\b',
-    '\\brecharges?\\b',
-  ].join('|'),
-  'i',
-);
-
 const DURATION =
   /\bfor (?:1|one|\d+|ten) (?:round|minute|hour|day)s?\b|\buntil the (?:start|end) of (?:your|its|their|the \w+'s) next turn\b/i;
-
-/** A time, a rolled one too, or another end. */
-const STATES_END =
-  /\b(?:for|lasts?) (?:up to )?(?:the (?:next )?)?(?:\d*d?\d+(?: ?\+ ?\d+)?|an?|one|two|ten|duration)? ?(?:rounds?|minutes?|hours?|days?|weeks?)\b|\buntil\b/i;
-
-/** Whether an effect a button applies stays for good. */
-function neverEnds(e: Raw, acts: Raw[]): boolean {
-  const { value, expiry } = (e.duration ?? {}) as Raw;
-  const changes = ((e.system as Raw | undefined)?.changes ?? []) as unknown[];
-  if (e.transfer !== false || !changes.length || value || expiry) return false;
-  const by = acts.filter((a) =>
-    ((a.effects ?? []) as Raw[]).some((x) => x._id === e._id),
-  );
-  return (
-    by.length > 0 &&
-    by.every((a) =>
-      ['inst', '', undefined].includes(
-        (a.duration as { units?: string } | undefined)?.units,
-      ),
-    )
-  );
-}
 
 /** Seconds in a unit of time, for telling "6 hours" and 360 minutes alike. */
 const SECONDS: Record<string, number> = {
@@ -962,38 +887,65 @@ const spendsItemUses = (a: Raw): boolean =>
     ((a.consumption as Raw | undefined)?.targets as Raw[] | undefined) ?? []
   ).some((t) => t.type === 'itemUses' && !t.target);
 
-/** Whether an activity gives its item uses back. */
-const givesItemUses = (a: Raw): boolean =>
-  (
-    ((a.consumption as Raw | undefined)?.targets as Raw[] | undefined) ?? []
-  ).some(
-    (t) => t.type === 'itemUses' && !t.target && /^\s*-/.test(String(t.value)),
-  );
+/** What an item's activities spend that it doesn't have: dnd5e refuses the
+ * click. */
+function overspent(d: Raw, acts: Raw[]): string | undefined {
+  const { max } = ((d.system as Raw | undefined)?.uses ?? {}) as Raw;
+  if (!String(max ?? '').trim())
+    // An enchantment gives the item it enchants its uses.
+    return acts.some(spendsItemUses) &&
+      !changeKeys(d).includes('system.uses.max')
+      ? 'an activity spends its uses, and it has none'
+      : undefined;
+  const most = Math.max(0, ...acts.map(itemUsesSpent));
+  return Number(max) < most
+    ? `an activity spends ${most} uses, and it holds ${String(max)}`
+    : undefined;
+}
 
-/** The item types a weapon, wand or cloak is, which outlast their uses. */
-const LASTING = new Set(['weapon', 'equipment', 'tool']);
-/** "regains all its charges when …", "the charges are restored by …": its
- * own, not hit points for each charge. */
-const COMES_BACK =
-  /(?<!(?:n['’]?t|\bcannot|\bnot|\bnever) )\b(?:regains?|recovers?|replenish\w*|restores?|recharges?|refills?)\b (?:(?!hit points?\b)[^.;])*?\b(?:charges?|uses?)\b|\b(?:charges?|uses?)\b[^.;]*\b(?:are|is) (?:replenished|restored|regained|recharged|refilled)\b/i;
+/** The types of a physical item. */
+const GEAR = new Set([
+  'weapon',
+  'equipment',
+  'consumable',
+  'tool',
+  'container',
+  'loot',
+]);
 
-/** "it gains 1 charge", whenever something happens. */
-const ADDS =
-  /\bgains? (?:an?|one|two|three|\d+)(?: additional)? charges?\b(?![^.]*\b(?:dawn|dusk|start of each of your turns)\b)/i;
+/** A physical item's gaps: its unread text, and what its data shows by
+ * itself. `told`: its side data says what the text does. */
+function gearGaps(d: Raw, told = false): ExportGap[] {
+  const out: ExportGap[] = [];
+  const system = (d.system ?? {}) as Raw;
+  const kind = (system.type as Raw | undefined)?.value;
+  if (!told && descriptionText((system.description as Raw | undefined)?.value))
+    out.push({ kind: 'unread-text', text: 'its text, which no code reads' });
+  const spent = overspent(d, activitiesOf(d));
+  if (spent) out.push({ kind: 'uses', text: spent });
+  if (
+    d.type === 'equipment' &&
+    ['light', 'medium', 'heavy', 'shield'].includes(String(kind)) &&
+    !Number((system.armor as Raw | undefined)?.value) &&
+    !effectsOf(d).some((e) => e.type === 'enchantment')
+  )
+    out.push({
+      kind: 'category',
+      text:
+        kind === 'shield'
+          ? 'a shield with no armor value, so it adds nothing to AC'
+          : 'armor with no armor value, so whoever wears it has an AC of 0',
+    });
+  if (d.type === 'weapon' && kind === '')
+    out.push({
+      kind: 'category',
+      text: 'a weapon of no category (simple or martial), so nobody is proficient with it',
+    });
+  return out;
+}
 
-/** What its charges go on. */
-const SPENT_ON =
-  /\b(?:expend(?:s|ing)?|spend(?:s|ing)?|us(?:e|ing)|costs?|consum(?:es?|ing))\b[^.;]*\bcharges?\b/i;
-/** What says it was used up: "can't be used again until the next dawn". */
-const USED_UP =
-  /(?:n['’]t|not)\b[^.;]*\bagain\b|\b(?:once|twice|times) (?:per|each|every|a) (?:\w+ )?(?:day|dawn|dusk|week|month|year|rest)\b/i;
-/** A lamp's one use is the oil in it, which burning takes. */
-const BURNS_OIL = /\bpints? of oil\b/i;
-
-/** One item's gaps (a document, or an item on a creature). `standing`: the id
- * of an effect holding only what the text says its bearer simply has, which
- * does nothing else the text asks for. `left`: its properties left whole are
- * gaps already. `waits`: a note says why its uses don't come back. */
+/** One document's gaps by its text (or those of an item on a creature,
+ * `prefix`). */
 function itemGaps(
   d: Raw,
   opts: {
@@ -1001,11 +953,6 @@ function itemGaps(
     prefix?: string;
     self?: string;
     notedDamage?: boolean;
-    standing?: string;
-    left?: boolean;
-    waits?: boolean;
-    /** A note says what its text spends its uses on. */
-    idle?: boolean;
     /** A spell it casts isn't in the world. */
     unlinked?: boolean;
   } = {},
@@ -1018,9 +965,7 @@ function itemGaps(
   const pre = opts.prefix ?? '';
   const acts = activitiesOf(d);
   // A light or a bonus to attacks does none of what the text asks for.
-  const effects = effectsOf(d).filter(
-    (e) => !isAsideEffect(e) && (!opts.standing || e._id !== opts.standing),
-  );
+  const effects = effectsOf(d).filter((e) => !isAsideEffect(e));
   const add = (kind: GapKind, what: string, rx?: RegExp, quote?: string) =>
     out.push({
       kind,
@@ -1036,8 +981,7 @@ function itemGaps(
   // saving throw") are no save it forces either.
   // Nor is a DC an ability check sets, or a spell save DC where nothing is
   // cast.
-  let rolledText = text.replace(NOT_ROLLED, '');
-  if (acts.length) rolledText = rolledText.replace(STOCK_ROLL, '');
+  const rolledText = text.replace(NOT_ROLLED, '');
   let forced = (opts.self ? othersSaves(text, opts.self) : text)
     .replace(OWN_SAVES, '')
     .replace(YOUR_SAVES, '')
@@ -1046,41 +990,20 @@ function itemGaps(
     .replace(HELD_SPELL_SAVE, '');
   if (opts.self || !CASTS.test(text))
     forced = forced.replace(SPELL_SAVE_DC, '');
-  // Features keep the plainer check until their own turn.
-  const isItem = !pre && type !== 'feat' && type !== 'spell';
-  const limits = isItem ? ITEM_LIMITED : LIMITED;
-  let unlimited = text.replace(NOT_LIMITED, '');
-  if (isItem) unlimited = unlimited.replace(ITEM_NOT_LIMITED, '');
-  // "You can use an action to enter it". One that casts a spell the world
-  // lacks is a gap for that already.
-  const starts =
-    isItem && !opts.unlinked && !NO_ACTIVITIES.has(type) && startsUse(text);
-  const found = MECHANICS.filter(
-    ([w, rx]) =>
-      (w === 'an action' && starts) ||
-      rx.test(
-        w === 'a save'
-          ? forced
-          : w === 'healing'
-            ? text.replace(NO_HEALING, '').replace(PASSIVE_HEALING, '')
-            : w === 'a limited use'
-              ? unlimited
-              : w === 'a roll'
-                ? rolledText
-                : w === 'an attack'
-                  ? text.replace(WEAPONS_ATTACK, '')
-                  : text,
-      ),
+  const unlimited = text.replace(NOT_LIMITED, '');
+  const found = MECHANICS.filter(([w, rx]) =>
+    rx.test(
+      w === 'a save'
+        ? forced
+        : w === 'healing'
+          ? text.replace(NO_HEALING, '').replace(PASSIVE_HEALING, '')
+          : w === 'a limited use'
+            ? unlimited
+            : w === 'a roll'
+              ? rolledText
+              : text,
+    ),
   );
-  // An item whose text has nothing but a check to make still wants that check.
-  if (
-    !found.length &&
-    !pre &&
-    type !== 'feat' &&
-    type !== 'spell' &&
-    MAKES_CHECK.test(text)
-  )
-    found.push(['a check', MAKES_CHECK]);
   const mechanics = found.map(([w]) => w);
   const words = (list: string[]) =>
     list.length > 1
@@ -1111,17 +1034,15 @@ function itemGaps(
     acts.some((a) => !!(a.activation as Raw | undefined)?.type);
   const bare =
     !real &&
-    // A limited bonus waiting to be turned on doesn't use the item.
-    effects.every((e) => isLimitedEffect(e, d.name)) &&
+    !effects.length &&
     !grantsItems(d) &&
     mechanics.length > 0 &&
     !used;
-  if (bare && !opts.left)
+  if (bare)
     add(
       'prose-activity',
       `${acts.length ? 'only a utility with no roll' : 'no activity'}, and no effect, while its text has ${words(mechanics)}`,
       found[0][1],
-      quoteFor(text, found[0][1]) ?? sentencesOf(text).find(startsUse),
     );
   // Damage the text deals that nothing rolls (a bare document's is part of
   // its prose-activity gap).
@@ -1135,16 +1056,12 @@ function itemGaps(
       quoteFor(text, new RegExp(unread.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))),
     );
   for (const m of mismatches(d, text)) add('activity-mismatch', m);
-  // A spell's or item's defenses and senses (a creature's are the actor's).
-  if (!pre && type !== 'feat') out.push(...proseEffects(d, text, pre));
+  // A spell's defenses and senses.
+  if (type === 'spell' && !pre) out.push(...proseEffects(d, text, pre));
   if (type !== 'spell' && acts.length && !grantsItems(d)) {
     const uses = (system.uses ?? {}) as Raw;
-    const itemUses =
-      !!String(uses.max ?? '').trim() ||
-      // An enchantment gives the item it enchants its uses.
-      changeKeys(d).includes('system.uses.max');
     const hasUses =
-      itemUses ||
+      !!String(uses.max ?? '').trim() ||
       acts.some(
         (a) =>
           !!String(((a.uses as Raw | undefined)?.max as string) ?? '').trim() ||
@@ -1153,121 +1070,23 @@ function itemGaps(
               unknown[] | undefined) ?? []
           ).length > 0,
       );
-    const most = Math.max(...acts.map(itemUsesSpent));
-    if (!itemUses && acts.some(spendsItemUses))
+    const spent = overspent(d, acts);
+    if (spent)
       add(
         'uses',
-        'an activity spends its uses, and it has none',
+        spent,
         undefined,
-        quoteFor(unlimited, limits),
+        /has none$/.test(spent) ? quoteFor(unlimited, LIMITED) : undefined,
       );
-    else if (Number(uses.max) < most)
-      add('uses', `an activity spends ${most} uses, and it holds ${uses.max}`);
     // A spell the world lacks takes its limit with it, and is a gap already.
-    else if (!hasUses && !opts.unlinked && limits.test(unlimited))
+    else if (!hasUses && !opts.unlinked && LIMITED.test(unlimited))
       add(
         'uses',
         'activities with no uses, while its text limits them',
         undefined,
-        quoteFor(unlimited, limits),
+        quoteFor(unlimited, LIMITED),
       );
   }
-  // Uses an enchantment gives the item it enchants, which its own activities
-  // spend.
-  const given = effectsOf(d)
-    .filter((e) => e.type === 'enchantment')
-    .flatMap((e) => ((e.system as Raw | undefined)?.changes ?? []) as Raw[])
-    .find((c) => c.key === 'system.uses.max')?.value;
-  const spent = quoteFor(text, SPENT_ON) ?? quoteFor(text, USED_UP);
-  if (
-    given &&
-    spent &&
-    isItem &&
-    !opts.left &&
-    !opts.idle &&
-    !opts.unlinked &&
-    !acts.some(spendsItemUses) &&
-    !out.some((g) => g.kind === 'prose-activity')
-  )
-    add(
-      'uses',
-      `the item it enchants gets ${Number(given) === 1 ? '1 use, and no activity spends it' : `${String(given)} uses, and no activity spends them`}`,
-      undefined,
-      spent,
-    );
-  const held = (system.uses ?? {}) as Raw;
-  if (
-    LASTING.has(type) &&
-    !pre &&
-    !opts.waits &&
-    String(held.max ?? '').trim() &&
-    !(held.recovery as unknown[] | undefined)?.length &&
-    !acts.some(givesItemUses)
-  ) {
-    const quote = quoteFor(text, COMES_BACK);
-    if (quote)
-      add(
-        'uses',
-        'its uses never come back, while its text says they do',
-        undefined,
-        quote,
-      );
-  }
-  if (
-    LASTING.has(type) &&
-    !pre &&
-    String(held.max ?? '').trim() &&
-    ADDS.test(text) &&
-    !acts.some(givesItemUses)
-  )
-    add('uses', 'its text adds charges, and no activity does', ADDS);
-  // Uses only a player can tick off by hand. What is left whole or has no
-  // activity at all is a gap already, and once a turn needs no count.
-  if (
-    LASTING.has(type) &&
-    !pre &&
-    !opts.left &&
-    !opts.idle &&
-    String(held.max ?? '').trim() &&
-    (held.recovery as Raw[] | undefined)?.[0]?.period !== 'turn' &&
-    !acts.some(spendsItemUses) &&
-    !BURNS_OIL.test(text) &&
-    // An enchantment's are the item's it enchants.
-    !effectsOf(d).some((e) => e.type === 'enchantment') &&
-    !out.some((g) => g.kind === 'prose-activity')
-  )
-    add(
-      'uses',
-      `it holds ${held.max} ${Number(held.max) === 1 ? 'use' : 'uses'}, and no activity spends ${Number(held.max) === 1 ? 'it' : 'them'}`,
-      undefined,
-      quoteFor(text, SPENT_ON) ??
-        quoteFor(text, USED_UP) ??
-        quoteFor(text, /\b(?:charges?|uses?)\b/i),
-    );
-  if (
-    type === 'equipment' &&
-    !pre &&
-    ['light', 'medium', 'heavy', 'shield'].includes(
-      String((system.type as Raw | undefined)?.value),
-    ) &&
-    !Number((system.armor as Raw | undefined)?.value) &&
-    !effectsOf(d).some((e) => e.type === 'enchantment')
-  )
-    add(
-      'category',
-      (system.type as Raw).value === 'shield'
-        ? 'a shield with no armor value, so it adds nothing to AC'
-        : 'armor with no armor value, so whoever wears it has an AC of 0',
-    );
-  if (
-    type === 'weapon' &&
-    !pre &&
-    (system.type as Raw | undefined)?.value === ''
-  )
-    add(
-      'category',
-      'a weapon of no category (simple or martial), so nobody is proficient with it',
-    );
   const have = statusesOf(d);
   let conditions = 0;
   for (const [c, s] of appliedConditions(text, opts.self))
@@ -1295,19 +1114,6 @@ function itemGaps(
       'activities and no effect, while its text says how long something lasts',
       undefined,
       quoteFor(lasting, DURATION),
-    );
-  // dnd5e never ends an effect that has no time of its own when the button
-  // that applies it is instant: a potion's resistance would be for good.
-  const endless =
-    type === 'consumable' &&
-    effects.find((e) => neverEnds(e, acts)) &&
-    quoteFor(text, STATES_END);
-  if (endless)
-    add(
-      'duration',
-      'what using it gives never ends: its effect and the button that applies it have no duration',
-      undefined,
-      endless,
     );
   // A creature's traits and actions take no advancement.
   if (type === 'feat' && !opts.prefix)
@@ -1360,7 +1166,7 @@ function missingDefense(
   return undefined;
 }
 
-/** A spell's or item's text granting a defense or sense that no effect
+/** A spell's text granting a defense or sense that no effect
  * holds. */
 function proseEffects(d: Raw, text: string, pre: string): ExportGap[] {
   const out: ExportGap[] = [];
@@ -1450,12 +1256,8 @@ function proseAdvancement(
 
 // --- Notes -------------------------------------------------------------------
 
-/** A property of an item's text left whole (`item-text.ts` `unreadNotes`). */
-const LEFT_WHOLE = /^left to the model, for ([^:]+) code can't place: "(.*)"$/s;
-
 /** The exporter's notes by kind, first match wins. */
 const NOTE_KINDS: [GapKind, RegExp][] = [
-  ['prose-activity', LEFT_WHOLE],
   ['scaling', /higher-level text changes something other than its dice/],
   [
     'damage-unread',
@@ -1528,52 +1330,24 @@ function needsNoDamageRoll(d: Raw, record?: Raw): boolean {
   );
 }
 
-/** What an item's text may say its bearer simply has. */
-const STANDING_KEY =
-  /\.senses\.|\.traits\.|\.roll\.mode$|\.movement\.|\.hp\.bonuses\.|\.ac\.bonus$|\.save(?:\.roll)?\.bonus$|\.(?:check|skills\.\w+)\.roll\.bonus$|\.abilities\.\w+\.value$/;
-
-/**
- * The id of an item's effect when it holds only what its bearer simply has,
- * read from the text ("While wearing this ring, you have darkvision …").
- */
-function standingEffect(d: Raw, fromText?: TextReading[]): string | undefined {
-  // One with a field is the record's own effect, and only its duration read.
-  const id = fromText?.find((t) => t.what === 'effect' && !t.field)?.effect;
-  const own = effectsOf(d).filter((e) => id && e._id === id);
-  return own.length &&
-    changeKeys({ effects: own }).every((k) => STANDING_KEY.test(k))
-    ? id
-    : undefined;
-}
-
 /**
  * A document's gaps: its notes, each as a gap of its kind, then what its
  * text says that it doesn't do (for an actor, each of its items).
  * `species`: a species trait's species, whose advancement counts as the
- * trait's.
+ * trait's. `told`: an item's side data says what its text does.
  */
 export function documentGaps(
   doc: {
     data: Raw;
     notes: string[];
     origin?: { record: Raw };
-    fromText?: TextReading[];
   },
-  opts: { species?: Raw } = {},
+  opts: { species?: Raw; told?: boolean } = {},
 ): ExportGap[] {
   const d = doc.data;
   const record = doc.origin?.record;
   const out: ExportGap[] = doc.notes
-    .map((n) => {
-      const left = LEFT_WHOLE.exec(n);
-      return left
-        ? {
-            kind: 'prose-activity' as const,
-            text: `left whole, for ${left[1]} code can't place`,
-            quote: left[2],
-          }
-        : { kind: noteKind(n), text: n };
-    })
+    .map((n) => ({ kind: noteKind(n), text: n }))
     .filter((g) => !(g.kind === 'scaling' && summonsByLevel(d)))
     .filter(
       (g) => !(g.text === 'no damage roll' && needsNoDamageRoll(d, record)),
@@ -1593,15 +1367,12 @@ export function documentGaps(
         }),
       );
     }
+  else if (GEAR.has(String(d.type))) out.push(...gearGaps(d, opts.told));
   else if (d.system && typeof d.type === 'string')
     out.push(
       ...itemGaps(d, {
-        ...opts,
+        species: opts.species,
         notedDamage: noted.length > 0,
-        standing: standingEffect(d, doc.fromText),
-        left: doc.notes.some((n) => LEFT_WHOLE.test(n)),
-        waits: doc.notes.some((n) => /doesn't come back by itself$/.test(n)),
-        idle: doc.notes.some((n) => /^no button spends its uses/.test(n)),
         unlinked: doc.notes.some((n) =>
           /isn't in the world's compendia$/.test(n),
         ),
@@ -1615,7 +1386,10 @@ export function documentGaps(
  * its gaps. Runs last, after side data, so gaps describe what the world
  * receives.
  */
-export function addRecordsAndGaps(packs: ExportedPack[]): void {
+export function addRecordsAndGaps(
+  packs: ExportedPack[],
+  side?: SideDataIndex,
+): void {
   // A species trait's species, by the species' name and source.
   const key = (name: unknown, source: unknown) =>
     `${String(name ?? '').toLowerCase()}|${String(source ?? '').toLowerCase()}`;
@@ -1638,6 +1412,12 @@ export function addRecordsAndGaps(packs: ExportedPack[]): void {
           o?.prop === 'raceFeature'
             ? species.get(key(r?.raceName, r?.raceSource))
             : undefined,
+        told:
+          !!o &&
+          ITEM_PROPS.has(o.prop) &&
+          ['activities', 'effects', 'system'].some(
+            (k) => side?.peek(o.prop, o.record)?.data[k] != null,
+          ),
       });
     }
 }

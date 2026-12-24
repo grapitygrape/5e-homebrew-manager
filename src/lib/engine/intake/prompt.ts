@@ -12,7 +12,6 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
-import type { TextReading } from '../json-renderer/foundry/dnd5e/types.ts';
 import type { IntakeFamily, IntakeRecord } from './families.ts';
 import { MODEL_GAP_KINDS, type GateReason } from './gate.ts';
 import { readingOf, type ExportReading, type RecordDoc } from './reading.ts';
@@ -265,7 +264,6 @@ export function spellsNotCast(text: Obj, side: Obj | undefined): string[] {
 const REASON_WORDS: Record<GateReason, string> = {
   gap: 'the converter reports a gap',
   'no-activity': 'no real activity, but the text has mechanics',
-  'from-text': 'code read it from the text',
   'side-data': "it has the creator's side data",
   redo: 'the creator asked again',
   retry: 'your last answer failed the checks',
@@ -285,21 +283,6 @@ export interface PromptRecord {
   materials?: string[];
 }
 
-/** A sentence cut to where it can be found in the text above it. */
-const start = (s: string, n = 140) => (s.length > n ? `${s.slice(0, s.lastIndexOf(' ', n))}…` : s);
-
-/** What code built from the text, numbered as a reply's "checked" names them. */
-export function readingLines(readings: readonly TextReading[] | undefined): string[] {
-  if (!readings?.length) return [];
-  return [
-    'code built from its text (check each):',
-    ...readings.map(
-      (t, i) =>
-        `  ${i + 1}. ${t.what} ${[t.activity ?? t.effect, t.field].filter(Boolean).join(' ')}: "${start(t.quote)}"${t.assumed ? ` (assumed: ${t.assumed})` : ''}`,
-    ),
-  ];
-}
-
 /** One record's part of the prompt. */
 export function recordBundle(
   n: number,
@@ -307,18 +290,20 @@ export function recordBundle(
   reading: ExportReading,
 ): string {
   const doc = reading.byRecord.get(p.record.id);
+  const work = doc?.gaps?.filter((g) => MODEL_GAP_KINDS.has(g.kind)) ?? [];
+  // That its text is unread goes for every item, and the guide says it.
+  const gaps = work.filter((g) => g.kind !== 'unread-text');
+  const why = (r: GateReason) => (r === 'gap' && work.length && !gaps.length ? 'nobody has read its text yet' : REASON_WORDS[r]);
   const lines = [
     `RECORD ${n}`,
     `key: ${JSON.stringify(p.record.key)}`,
-    `picked because: ${p.reasons.map((r) => REASON_WORDS[r]).join('; ')}`,
+    `picked because: ${p.reasons.map(why).join('; ')}`,
     `text: ${JSON.stringify(p.record.text)}`,
     doc
       ? `converter's reading: ${JSON.stringify(readingOf(doc, reading.names))}`
       : "converter's reading: none (the converter wrote no document of its own for this record)",
   ];
-  lines.push(...readingLines(doc?.fromText));
   if (doc?.notes.length) lines.push(`converter's notes: ${JSON.stringify(doc.notes)}`);
-  const gaps = doc?.gaps?.filter((g) => MODEL_GAP_KINDS.has(g.kind)) ?? [];
   if (gaps.length)
     lines.push(`converter's gaps: ${JSON.stringify(gaps.map((g) => `${g.kind}: ${g.text}`))}`);
   if (p.side)

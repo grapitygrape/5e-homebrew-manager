@@ -91,7 +91,6 @@ import {
   staleCalls,
   withoutCalls,
   readExport,
-  readingReport,
   requestRedo,
   reviewFamilyOf,
   stripMarkers,
@@ -387,7 +386,6 @@ async function check() {
       totals[r.verdict]++;
       report.push(`### ${r.key.name} (${r.key.prop}): ${r.verdict}${r.flags.length ? ` [${r.flags.join(', ')}]` : ''}`);
       if (r.why) report.push(`${r.why}`);
-      report.push(...readingReport(r));
       for (const e of r.errors) report.push(`- error: ${e}`);
       for (const w of r.warnings) report.push(`- warning: ${w}`);
       if (r.verdict === 'change') {

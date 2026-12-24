@@ -12,8 +12,7 @@
  *      resolve; no activities or uses on loot or a container, and nothing the
  *      converter wrote lost without a word; no dice in a uses maximum; native
  *      fields from the kind's list; a save with no DC said in leftOut;
- *      materials that exist; everything code built from an item's text said to
- *      be right ("checked") or changed;
+ *      materials that exist;
  *      options name the record's own sub-entries; scale identifiers new.
  *   3. Schema: the side-data entry and each native edit against the brew
  *      schema, through a validator passed in (the engine holds no schemas).
@@ -27,7 +26,6 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
-import type { TextReading } from '../json-renderer/foundry/dnd5e/types.ts';
 import { activity, type ActivityType } from '../json-renderer/foundry/dnd5e/activities.ts';
 import { LINK_TAGS, splitLinkTag } from '../json-renderer/core/tag-registry.ts';
 import { expandPaths } from '../json-renderer/foundry/dnd5e/side-data.ts';
@@ -63,10 +61,6 @@ export type ReviewFlag =
   | 'beside-side-data'
   /** It uses a rule the text doesn't state (leftOut "assumed"). */
   | 'assumed-rule'
-  /** It changes or drops something code built from the text's set phrases. */
-  | 'corrects-reading'
-  /** It changes the record without saying whether all code built from its text is right. */
-  | 'unchecked-reading'
   /** The checks had warnings. */
   | 'warnings';
 
@@ -85,11 +79,6 @@ export interface NativeEdit {
   written?: string;
 }
 
-/** One thing code built from an item's text, and what the reply says of it. */
-export interface CheckedReading extends TextReading {
-  answer: 'right' | 'corrected' | 'unchecked';
-}
-
 export interface CheckedRecord {
   id: string;
   key: IntakeRecordKey;
@@ -105,8 +94,6 @@ export interface CheckedRecord {
   options?: Obj[];
   scales?: Obj[];
   leftOut: Obj[];
-  /** What code built from its text, each with the reply's answer; unset when nothing was. */
-  readings?: CheckedReading[];
   /** Each quote beside what it produced, for review. */
   quotes: { what: string; quote: string }[];
   /** Activities and effects as the model wrote them, before merging. */
@@ -380,7 +367,7 @@ function asSideActivity(a: Obj): Obj {
   const out: Obj = { ...differs(own, filled as Obj), type };
   if (Array.isArray(out.effects))
     out.effects = out.effects.filter(isObj).map(({ _id, ...rest }) => ({ foundryId: String(_id ?? rest.foundryId ?? ''), ...rest }));
-  // The line it says in chat, which a "Regain Charges" button has.
+  // The line it says in chat.
   const said = isObj(a.description) ? a.description.chatFlavor : undefined;
   if (typeof said === 'string' && said) out.descriptionChat = said;
   return out;
@@ -430,23 +417,6 @@ const mergeOver = (a: Obj, b: Obj): Obj => {
   for (const [k, v] of Object.entries(b)) a[k] = isObj(v) && isObj(a[k]) ? mergeOver(a[k] as Obj, v) : clone(v);
   return a;
 };
-
-/**
- * What the reply says of each thing code built from the text: its number is in
- * "checked", or the reply changes or drops what it is in. One both changed and
- * checked is right, with something else added to it.
- */
-function answered(readings: TextReading[], r: Obj): CheckedReading[] {
-  const said = new Set((Array.isArray(r.checked) ? r.checked : []).map(Number));
-  const at = (list: unknown, id: string) => (Array.isArray(list) ? list.filter(isObj) : []).find((x) => fullId(x.foundryId) === id);
-  const system = isObj(r.system) ? r.system : {};
-  return readings.map((t, i) => {
-    const x = t.activity ? at(r.activities, t.activity) : t.effect ? at(r.effects, t.effect) : undefined;
-    const field = t.field === 'type' ? r.type ?? system.type : t.field?.startsWith('system.') ? system[t.field.split('.')[1]] : undefined;
-    const answer = x?.drop ? 'corrected' : said.has(i + 1) ? 'right' : x || field ? 'corrected' : 'unchecked';
-    return { ...t, answer };
-  });
-}
 
 class Checker {
   errors: string[] = [];
@@ -706,23 +676,7 @@ export function checkReply(
     if (input.hasSideData && sideData === 'remove') flags.add('removes-side-data');
     if (input.hasSideData && sideData !== 'remove' && verdict === 'change') flags.add('beside-side-data');
 
-    // What code built from its text: each right, or changed.
-    const readings = answered(input.doc?.fromText ?? [], r);
-    const open = readings.flatMap((t, i) => (t.answer === 'unchecked' ? [i + 1] : []));
-    if (open.length) {
-      const said = `${where}: nothing about what code built from its text (${open.join(', ')}): put each number that is right in "checked", or change it by its id`;
-      if (verdict === 'keep') c.errors.push(said);
-      else {
-        c.warnings.push(said);
-        flags.add('unchecked-reading');
-      }
-    }
-    const numbers = Array.isArray(r.checked) ? r.checked : [];
-    if (numbers.some((x) => !readings[Number(x) - 1])) c.warnings.push(`${where}: "checked" has a number the record doesn't (ignored)`);
-    if (readings.some((t) => t.answer === 'corrected')) flags.add('corrects-reading');
-    if (readings.some((t) => t.assumed && t.answer === 'right')) flags.add('assumed-rule');
-    // (Nothing to say of a record that was only checked.)
-    if (!why && !(verdict === 'keep' && readings.length && !open.length)) c.warnings.push(`${where}: no "why"`);
+    if (!why) c.warnings.push(`${where}: no "why"`);
 
     // Quotes.
     const quotes: { what: string; quote: string }[] = [];
@@ -754,7 +708,6 @@ export function checkReply(
       flags: [],
       ...(input.hasSideData && sideData ? { sideData } : {}),
       leftOut,
-      ...(readings.length ? { readings } : {}),
       quotes,
       proposed: {
         ...(activitiesIn.length ? { activities: activitiesIn } : {}),
@@ -1143,10 +1096,6 @@ export function checkReply(
     }
     if (docType && docType !== ourType) entry.type = docType;
     else if (removed && input.side?.type) entry.type = input.side.type;
-    // What the exporter builds from the text it builds only while the side
-    // data gives the item no activities. An entry with some writes that out
-    // too, or accepting it would take the rest away.
-    const fromText = new Set((doc?.fromText ?? []).flatMap((t) => (t.activity && ourKeys.includes(t.activity) ? [t.activity] : [])));
     const wholeActs = droppedActs.size > 0 || (inPlace && ourKeys.length > 0 && !NO_ACTIVITIES.has(finalType) && (activities.length > 0 || removed));
     if (wholeActs) {
       entry.activities = [
@@ -1159,21 +1108,17 @@ export function checkReply(
       // either unnamed): ours that an added one would take are written out
       // too, so they stay.
       const label = (v: unknown) => String(v ?? '').toLowerCase();
-      // Those from the text are the entry's now, so they can take one's place too.
-      const added = [...newActs, ...[...fromText].map((id) => activities.find((a) => a.foundryId === id) ?? ours[id])];
-      const others = ourKeys.filter((id) => !fromText.has(id));
       const taken = ourKeys.filter(
         (id) =>
           !activities.some((a) => a.foundryId === id) &&
-          (fromText.has(id) ||
-            // The plain "Use" of something used up, which the exporter writes
-            // only when nothing else gives it an activity.
-            (finalType === 'consumable' && ours[id].type === 'utility' && ours[id].name === 'Use') ||
-            added.some(
+          // The plain "Use" of something used up, which the exporter writes
+          // only when nothing else gives it an activity.
+          ((finalType === 'consumable' && ours[id].type === 'utility' && ours[id].name === 'Use') ||
+            [...newActs].some(
               (a) =>
                 a.type === ours[id].type &&
                 (label(a.name) === label(ours[id].name) ||
-                  (others.filter((x) => ours[x].type === ours[id].type).length === 1 && (!a.name || !ours[id].name))),
+                  (ourKeys.filter((x) => ours[x].type === ours[id].type).length === 1 && (!a.name || !ours[id].name))),
             )),
       );
       entry.activities = [...taken.map(asWritten), ...activities];
@@ -1184,30 +1129,6 @@ export function checkReply(
     const links = (a: Obj | undefined): string[] => (Array.isArray(a?.effects) ? a.effects.filter(isObj) : []).map((x) => fullId(x._id ?? x.foundryId));
     if (droppedEffects.size)
       for (const a of acts) if (Array.isArray(a.effects)) a.effects = a.effects.filter((x) => !(isObj(x) && droppedEffects.has(fullId(x.foundryId))));
-    /** The effects those from the text apply, and a variant's damage from the text (on its enchantment). */
-    const brought: Obj[] = [];
-    if (acts.length) {
-      const applied = new Set(acts.flatMap(links));
-      const ofText = new Set([...fromText].flatMap((id) => links(ours[id])));
-      for (const o of ownEffects) {
-        const id = String(o._id);
-        if (ofText.has(id) && applied.has(id) && !changedEffects.has(id)) brought.push(asSideEffect(o));
-      }
-      const had = doc && isObj(doc.data.system) ? doc.data.system : {};
-      const sys: Obj = {};
-      for (const t of doc?.fromText ?? []) {
-        if (!t.field?.includes('damage')) continue;
-        const on = ourEffects.find((o) => o._id === t.effect);
-        if (on && !changedEffects.has(t.effect!) && !brought.some((x) => x.foundryId === t.effect)) {
-          const e = asSideEffect(on);
-          brought.push({ foundryId: e.foundryId, name: e.name, type: 'enchantment', changes: (e.changes as Obj[]).filter((x) => String(x.key).startsWith(t.field!)) });
-        } else if (!on && !system?.damage) sys.damage = clone(had.damage);
-      }
-      // Its properties count their own uses, so the item has none.
-      if (!isVariant && !system?.uses && isObj(had.uses) && !had.uses.max && [...fromText].some((id) => isObj(ours[id].uses) && ours[id].uses.max))
-        sys.uses = { max: '', recovery: [] };
-      if (Object.keys(sys).length) entry.system = mergeOver(isObj(entry.system) ? entry.system : {}, sys);
-    }
     // The same for effects.
     const wholeEffects = [...changedEffects.values()].includes(null) || (inPlace && ownEffects.length > 0 && (effects.length > 0 || removed));
     if (wholeEffects) {
@@ -1221,13 +1142,12 @@ export function checkReply(
           return now === null || loose ? [] : [now ?? { ...clone(creatorsEffect(o) ?? asSideEffect(o)), foundryId: id }];
         }),
         ...effects.filter((x) => !changedEffects.has(String(x.foundryId))),
-        ...brought.filter((x) => x.type === 'enchantment'),
       ];
-    } else if (effects.length || brought.length) entry.effects = [...effects, ...brought];
+    } else if (effects.length) entry.effects = effects;
     if (scaleAdv.length) entry.advancement = scaleAdv;
     const merge: Obj = {};
     if (entry.activities && !wholeActs) merge.activities = true;
-    if ((effects.length || brought.length) && !wholeEffects) merge.effects = true;
+    if (effects.length && !wholeEffects) merge.effects = true;
     if (Object.keys(merge).length) entry._merge = merge;
     const fields = Object.keys(entry).filter((k) => !(k in sideEntryKeys(input.key)) && k !== '_merge');
     if (fields.length && input.sideKey) result.side = { array: input.sideKey, entry };

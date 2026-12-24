@@ -203,6 +203,30 @@ export function utilityActivity(
   };
 }
 
+/** An activity spending `value` of its item's own uses; less than nothing
+ * puts them back. */
+export const spending = (a: ActivityData, value: number): ActivityData => ({
+  ...a,
+  consumption: {
+    ...(a.consumption as object),
+    targets: [
+      { type: 'itemUses', target: '', value: String(value), scaling: {} },
+    ],
+  },
+});
+
+/** Whether an activity spends the item's own uses. */
+export function spendsOwnUses(a: ActivityData): boolean {
+  const targets = (a.consumption as { targets?: unknown[] } | undefined)
+    ?.targets;
+  return (Array.isArray(targets) ? targets : []).some((t) => {
+    const x = (t ?? {}) as Record<string, unknown>;
+    if (x.type !== 'itemUses' || x.target) return false;
+    const v = String(x.value ?? '1').trim();
+    return !v.startsWith('-') && v !== '0';
+  });
+}
+
 /** An ability check against a DC: escaping a creature's grapple. */
 export function escapeActivity(
   n: number,

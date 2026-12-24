@@ -540,6 +540,7 @@ describe('items', () => {
       { name: 'Coal Rod', source: S, rarity: 'rare', wondrous: true, charges: 4, entries: ['You can use an action to stoke the rod and cause it to regain all of its expended charges.', 'You can use a bonus action to expend 1 charge and make the rod glow.'] },
     ],
     foundryItem: [
+      { name: 'Coal Rod', source: S, system: { actionType: 'util', activation: { type: 'action', cost: 1 }, chatFlavor: 'It smells of tar.' } },
       { name: 'Tin Whistle', source: S, activities: [{ name: 'Blow', type: 'utility', activation: { type: 'action' } }, { type: 'cast', activation: { type: 'action' }, spell: { uuid: '@spell[light]' } }] },
     ],
     magicvariant: [
@@ -666,14 +667,13 @@ describe('items', () => {
     expect(check('Twin Maul', { activities: [{ ...dc, quote: dc.quote.replace('aDC', 'a DC') }] }).errors).toEqual([]);
   });
 
-  it("keeps a Regain Charges button's chat line when the reply changes another button", () => {
-    const acts = (ctx.reading.byRecord.get('item|coal rod|testbrew')!.data.system as { activities: Record<string, { name?: string }> }).activities;
-    const other = Object.keys(acts).find((id) => acts[id].name !== 'Regain Charges')!;
+  it("keeps an activity's chat line when the reply changes the rest of it", () => {
     const r = check('Coal Rod', {
-      activities: [{ quote: 'You can use a bonus action to expend 1 charge and make the rod glow.', foundryId: other, name: 'Glow' }],
+      sideData: 'keep',
+      activities: [{ quote: 'You can use a bonus action to expend 1 charge and make the rod glow.', foundryId: idOf('coal rod'), name: 'Glow' }],
     });
     expect(r.errors).toEqual([]);
-    expect(r.after).toContain('Regain Charges');
+    expect(r.side!.entry.activities).toMatchObject([{ name: 'Glow', descriptionChat: 'It smells of tar.' }]);
   });
 
   it('adds properties to the converter\'s, and takes a named weapon\'s dice only when the reply says it assumes them', () => {
@@ -717,7 +717,7 @@ describe('items', () => {
   it('opens a jug as a container only when the reply says what is lost', () => {
     const leftOut = [{ quote: pour.quote, reason: 'a container holds no activities' }];
     expect(check('Bottomless Jug', { type: 'container', leftOut })).toMatchObject({ errors: [], verdict: 'change', after: 'container' });
-    expect(check('Bottomless Jug', { type: 'container' }).errors.join('\n')).toContain("loses the converter's activities and uses");
+    expect(check('Bottomless Jug', { type: 'container' }).errors.join('\n')).toContain("loses the converter's uses");
     expect(check('Bottomless Jug', { type: 'container', leftOut, activities: [pour] }).errors.join('\n')).toContain('put what they would do in leftOut');
     expect(check('Bottomless Jug', { type: 'container', leftOut, system: { uses: { max: '3' } } }).errors.join('\n')).toContain('uses on a container item');
     expect(check('Star Primer', { system: { uses: { max: '3' } } }).errors.join('\n')).toContain('uses on a loot item');
@@ -1061,7 +1061,6 @@ describe('items beside side data, a world and the book\'s own rules', () => {
     const quote = 'You can force a creature to make a Constitution saving throw.';
     const save = (dc?: object, assumed = false) =>
       check('Spark Ring', {
-        checked: [1, 2],
         activities: [{ quote, type: 'save', activation: { type: 'action' }, save: { ability: ['con'], ...(dc ? { dc } : {}) } }],
         leftOut: [{ quote, reason: 'the text gives no DC', ...(assumed ? { assumed } : {}) }],
       });
@@ -1094,145 +1093,55 @@ describe('items beside side data, a world and the book\'s own rules', () => {
   });
 });
 
-describe('what code built from an item\'s text, checked by the model', () => {
+describe("an item's text, which no code reads", () => {
   const S = 'TestBrew';
-  const thing = { source: S, rarity: 'rare', wondrous: true };
-  const blade = { source: S, type: 'M', rarity: 'rare', weaponCategory: 'martial', dmg1: '1d8', dmgType: 'S' };
   const items = {
     _meta: brew._meta,
     item: [
-      { name: 'Ash Horn', ...thing, entries: ['As an action, you can blow the horn. Each creature in a 30-foot cone must make a {@dc 15} Constitution saving throw, taking {@damage 3d6} fire damage on a failed save. On a failed save, a creature is also {@condition blinded} for 1 minute.', 'A rider who hears it calls {@dice 1d4} crows.'] },
-      {
-        name: 'Weather Vane', ...thing,
-        entries: [
-          { type: 'entries', name: 'Gust', entries: ["As an action, you raise a wind. Once you use this property, it can't be used again until the next dawn."] },
-          { type: 'entries', name: 'Hush', entries: ["As a bonus action, you still the air. Once you use this property, it can't be used again until the next dawn."] },
-          { type: 'entries', name: 'Rust', entries: ['The vane points to iron, and rolls {@dice 1d20} for each vein.'] },
-        ],
-      },
-      { name: 'Coal Sword', ...blade, entries: ['When you hit with this sword, the target takes an extra {@damage 1d6} fire damage.', 'You can fling a spark that deals {@damage 1d4} fire damage.'] },
-      { name: 'Tar Hammer', ...blade, entries: ['When you hit a creature with this hammer, the target must succeed on a Strength saving throw or fall {@condition prone}.'] },
-      { name: 'Wool Ring', source: S, type: 'RG', rarity: 'rare', entries: ['While wearing this ring, you have darkvision out to a range of 60 feet.'] },
-      { name: 'Drake Bane', ...blade, entries: ['When you hit a dragon with this sword, the dragon takes an extra {@damage 3d6} slashing damage.', 'It hums a tune of {@dice 1d4} notes.'] },
-      { name: 'Ember Cloak', ...thing, entries: ['While wearing this cloak, you have resistance to fire damage.', 'As an action, you can flare the cloak. Each creature within 10 feet of you must succeed on a {@dc 13} Wisdom saving throw or be {@condition frightened} for 1 minute.'] },
-      { name: 'Plain Cup', ...thing, entries: ['A cup of plain tin.'] },
-    ],
-    magicvariant: [
-      { name: 'Cinder Weapon', type: 'GV', requires: [{ weapon: true }], inherits: { namePrefix: 'Cinder ', source: S, rarity: 'rare', entries: ['When you hit with this weapon, the target takes an extra {@damage 1d6} fire damage.', 'You can shake {@damage 1d4} fire damage of ash from it.'] } },
+      { name: 'Ash Horn', source: S, rarity: 'rare', wondrous: true, light: [{ bright: 10, dim: 20 }], entries: ['The horn always sheds bright light in a 10-foot radius. As an action, you can blow it to deal {@damage 3d6} fire damage to a creature.'] },
+      { name: 'Ember Tonic', source: S, rarity: 'common', type: 'P', entries: ['When you drink this tonic, you regain {@dice 2d4 + 2} hit points.'] },
+      { name: 'Plain Cup', source: S, rarity: 'none', type: 'G' },
     ],
   };
   const ctx = prepareIntake(items, { exporter, refs });
-  const gated = gateAll(ctx);
-  const picked = new Map([...gated.values()].flat().map((g) => [g.record.key.name, g.reasons]));
+  const gated = [...gateAll(ctx).values()].flat();
   const call = planIntake(ctx, emptyIntakeState(), gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) }))[0];
-  const docOf = (name: string) => [...ctx.reading.byRecord].find(([id]) => id.includes(`|${name.toLowerCase()}|`))![1];
-  const built = (name: string) => docOf(name).fromText ?? [];
+  const data = (name: string) => ctx.reading.byRecord.get(`item|${name}|testbrew`)!.data;
   const check = (name: string, rec: Record<string, unknown>) => {
-    const prop = name === 'Cinder Weapon' ? 'magicvariant' : 'item';
-    const validate = (d: Record<string, unknown>) =>
-      Object.values(d).flatMap((list) => (Array.isArray(list) && (list[0] as { effects?: unknown[] }).effects?.length === 0 ? ['effects: must NOT have fewer than 1 items'] : []));
-    const res = checkCall(ctx, call, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop, name, source: S }, ...rec }] })}\n\`\`\``, { validate });
+    const res = checkCall(ctx, call, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop: 'item', name, source: S }, verdict: 'change', why: 'x', ...rec }] })}\n\`\`\``);
     const r = res.records.find((x) => x.key.name === name)!;
-    return { ...r, errs: r.errors.join('\n'), warns: r.warnings.join('\n'), after: res.dry.get(r.id)?.after.join('\n') ?? '' };
+    return { ...r, after: res.dry.get(r.id)?.after.join('\n') ?? '' };
   };
-  const crows = { quote: 'A rider who hears it calls 1d4 crows.', type: 'utility', name: 'Crows', activation: { type: 'special' }, roll: { formula: '1d4' } };
 
-  it('is asked about even with no gap, each with its sentence and what was assumed', () => {
-    expect(picked.get('Wool Ring')).toEqual(['from-text']);
-    expect(picked.has('Plain Cup')).toBe(false);
+  it('is a gap of its own, which the prompt says once and lists nowhere', () => {
+    expect(gated.map((g) => g.record.key.name)).toEqual(['Ash Horn', 'Ember Tonic']);
+    expect(gated.every((g) => g.reasons.includes('gap') && g.gaps.length === 1)).toBe(true);
     const text = promptForCall(ctx, call).text;
-    expect(text).toContain('code read it from the text');
-    const [save] = built('Ash Horn');
-    expect(text).toContain(`code built from its text (check each):\n  1. save ${save.activity}: "Each creature in a 30-foot cone must make a DC 15`);
-    expect(text).toMatch(/1\. save \w{16}: "[^"]*Strength saving throw[^"]*" \(assumed: the text gives no DC/);
-    // A long sentence is cut: the whole of it is in the text above.
-    for (const line of text.split('\n').filter((l) => /^ {2}\d+\. \w+ /.test(l))) expect(line.split('"')[1].length).toBeLessThan(145);
+    expect(text).toContain('picked because: nobody has read its text yet');
+    expect(text).not.toContain("converter's gaps:");
+    expect(text).toContain('It read nothing in the text');
   });
 
-  it('is kept by its numbers alone, and a reply that passes over one is refused', () => {
-    const kept = check('Coal Sword', { verdict: 'keep', checked: [1] });
-    expect(kept).toMatchObject({ verdict: 'keep', errs: '', warns: '', flags: [] });
-    expect(kept.readings).toMatchObject([{ what: 'damage', answer: 'right' }]);
-    const two = check('Weather Vane', { verdict: 'keep', why: 'x', checked: [2] });
-    expect(two.verdict).toBe('invalid');
-    expect(two.errs).toContain('built from its text (1)');
-    expect(two.readings?.map((t) => t.answer)).toEqual(['unchecked', 'right']);
-    // An assumed one that stands is still the creator's to see; a number too many is only noted.
-    const hammer = check('Tar Hammer', { verdict: 'keep', checked: [1, 7] });
-    expect(hammer).toMatchObject({ verdict: 'keep', errs: '' });
-    expect(hammer.flags).toEqual(['assumed-rule', 'warnings']);
-    // Nothing to check, nothing said.
-    expect(check('Plain Cup', { verdict: 'keep', why: 'x' })).not.toHaveProperty('readings');
+  it("turns on the light the converter left off, by its id", () => {
+    const [light] = data('ash horn').effects as { _id: string; disabled: boolean }[];
+    expect(light.disabled).toBe(true);
+    const r = check('Ash Horn', { effects: [{ quote: 'The horn always sheds bright light in a 10-foot radius.', foundryId: light._id, disabled: false }] });
+    expect(r.errors).toEqual([]);
+    expect(r.side!.entry.effects).toMatchObject([{ foundryId: light._id, transfer: true }]);
+    expect((r.side!.entry.effects as object[])[0]).not.toHaveProperty('disabled');
   });
 
-  it('is corrected by its id, flagged for review, and one a change passes over is flagged too', () => {
-    const [save] = built('Ash Horn');
-    const quote = 'Each creature in a 30-foot cone must make a DC 15 Constitution saving throw';
-    const r = check('Ash Horn', { verdict: 'change', why: 'x', activities: [{ quote, foundryId: save.activity, name: 'Blow' }] });
-    expect(r).toMatchObject({ errs: '', flags: ['corrects-reading'] });
-    expect(r.after).toMatch(/save "Blow" \| action \| .*DC 15.*3d6 fire.*applies Blinded/);
-    // Right, with something else added to it: not a correction.
-    expect(check('Ash Horn', { verdict: 'change', why: 'x', checked: [1], activities: [{ quote, foundryId: save.activity, name: 'Blow' }] }).flags).toEqual([]);
-    const over = check('Ash Horn', { verdict: 'change', why: 'x', activities: [crows] });
-    expect(over.errs).toBe('');
-    expect(over.flags).toEqual(['unchecked-reading', 'warnings']);
-  });
-
-  it('can be dropped, its effect with it, and the only one too', () => {
-    const [save] = built('Ash Horn');
-    const gone = check('Ash Horn', { verdict: 'change', why: 'x', activities: [{ foundryId: save.activity, drop: true }] });
-    expect(gone).toMatchObject({ errs: '', flags: ['corrects-reading'] });
-    expect(gone.after).not.toMatch(/save|Blinded/);
-    const effect = (docOf('Ash Horn').data.effects as { _id: string }[])[0]._id;
-    const sighted = check('Ash Horn', { verdict: 'change', why: 'x', checked: [1], effects: [{ foundryId: effect, drop: true }] });
-    expect(sighted.errs).toBe('');
-    expect(sighted.after).toMatch(/^ {2}save/m);
-    expect(sighted.after).not.toContain('Blinded');
-    const [ring] = built('Wool Ring');
-    const bare = check('Wool Ring', { verdict: 'change', why: 'x', effects: [{ foundryId: ring.effect, drop: true }] });
-    expect(bare.errs).toBe('');
-    expect(bare.after).not.toContain('effect');
-  });
-
-  it('says so when the exporter writes a dropped one all the same', () => {
-    const list = built('Ember Cloak');
-    const effect = list.find((t) => t.what === 'effect')!.effect;
-    const r = check('Ember Cloak', { verdict: 'change', why: 'x', activities: list.flatMap((t) => (t.activity ? [{ foundryId: t.activity, drop: true }] : [])), effects: [{ foundryId: effect, drop: true }] });
-    expect(r.errs).toBe('');
-    expect(r.after).not.toContain('Frightened');
-    // Today a defense comes back beside any side data that leaves it out.
-    expect(r.after.includes('traits.dr')).toBe(r.warns.includes('still writes it: Ember Cloak'));
-  });
-
-  it('stays when a reply adds what code skipped: activities, their effects, their own uses', () => {
-    const horn = check('Ash Horn', { verdict: 'change', why: 'x', checked: [1], activities: [crows] });
-    expect(horn).toMatchObject({ errs: '', flags: [] });
-    expect(horn.after).toMatch(/^ {2}save .*applies Blinded/m);
-    expect(horn.after).toContain('"Crows"');
-    const before = check('Weather Vane', { verdict: 'keep', checked: [1, 2] }).after;
-    const vane = check('Weather Vane', { verdict: 'change', why: 'x', checked: [1, 2], activities: [{ quote: 'The vane points to iron, and rolls 1d20 for each vein.', type: 'utility', name: 'Rust', activation: { type: 'special' }, roll: { formula: '1d20' } }] });
-    expect(vane.errs).toBe('');
-    // As it was, with one more: no uses of its own beside its properties' two.
-    expect(vane.after.split('\n').filter((l) => !l.includes('Rust'))).toEqual(before.split('\n'));
-  });
-
-  it("stays in a weapon's attack, and on the weapon a variant enchants", () => {
-    const spark = (quote: string) => ({ quote, type: 'damage', name: 'Spark', activation: { type: 'action' }, damage: { parts: [{ number: 1, denomination: 4, types: ['fire'] }] } });
-    const sword = check('Coal Sword', { verdict: 'change', why: 'x', checked: [1], activities: [spark('You can fling a spark that deals 1d4 fire damage.')] });
-    expect(sword.errs).toBe('');
-    expect(sword.after).toMatch(/^ {2}attack .*1d6 fire \+base/m);
-    // The plain attack beside a second one for some hits: neither takes the other's place.
-    const bane = check('Drake Bane', { verdict: 'change', why: 'x', checked: [1], activities: [{ quote: 'It hums a tune of 1d4 notes.', type: 'utility', name: 'Hum', activation: { type: 'special' }, roll: { formula: '1d4' } }] });
-    expect(bane.errs).toBe('');
-    expect(bane.after.match(/^ {2}attack/gm)).toHaveLength(2);
-    const cinder = check('Cinder Weapon', { verdict: 'change', why: 'x', checked: [1], activities: [spark('You can shake 1d4 fire damage of ash from it.')] });
-    // Its damage is a change of the enchantment, written out as the converter has it.
-    const [{ effect, field }] = built('Cinder Weapon');
-    const was = (docOf('Cinder Weapon').data.effects as { _id: string; system: { changes: { key: string; value: unknown }[] } }[]).find((e) => e._id === effect)!;
-    expect(cinder.side!.entry.effects).toEqual([
-      expect.objectContaining({ foundryId: effect, type: 'enchantment', changes: [expect.objectContaining({ key: field, value: was.system.changes.find((c) => c.key === field)!.value })] }),
-    ]);
-    expect(cinder.side!.entry._merge).toEqual({ activities: true, effects: true });
+  it('puts the right activity in place of the plain "Use"', () => {
+    const [use] = Object.keys((data('ember tonic').system as { activities: object }).activities);
+    const r = check('Ember Tonic', {
+      activities: [
+        { foundryId: use, drop: true },
+        { quote: 'When you drink this tonic, you regain 2d4 + 2 hit points.', type: 'heal', activation: { type: 'bonus' }, consumption: { targets: [{ type: 'itemUses', value: '1' }] }, healing: { number: 2, denomination: 4, bonus: '2', types: ['healing'] } },
+      ],
+    });
+    expect(r.errors).toEqual([]);
+    expect(r.after).toMatch(/^ {2}heal/m);
+    expect(r.after).not.toMatch(/^ {2}utility/m);
   });
 });
 
@@ -1289,10 +1198,6 @@ describe('the rules on keep and change', () => {
     expect(rule2).toMatch(/note[^.]*answer "keep"/);
   });
 
-  it('say how what code built from the text is answered, as the checks take it', () => {
-    expect(RULES).toContain('"checked": [1, 2]');
-    expect(kindGuide('item')).toMatch(/CHECK: "code built from its text"[^\n]*"verdict": "keep", "checked": \[1, 2\]/);
-  });
 });
 
 void readExport;

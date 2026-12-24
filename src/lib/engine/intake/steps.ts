@@ -8,7 +8,6 @@
  * files.
  */
 import { isBuildKind } from '../build/types.ts';
-import { onlyToCheck } from './gate.ts';
 import type { ExportReading } from './reading.ts';
 import type { IntakeOverlay } from './overlay.ts';
 import { callSizeOptions, type PlannedCall } from './plan.ts';
@@ -152,14 +151,6 @@ export function checkStep(
   return { result: { call: call.id, checkedAt: opts.now, errors: res.errors, records }, outcomes };
 }
 
-/** What came of each thing code built from a record's text, for the report. */
-export function readingReport(r: Pick<IntakeResultRecord, 'readings'>): string[] {
-  const list = r.readings ?? [];
-  if (!list.length) return [];
-  if (list.every((t) => t.answer === 'right')) return [`- read from its text by code, checked: all ${list.length} right`];
-  return list.map((t) => `- read from its text by code: ${t.what} ${t.answer} ("${t.quote.slice(0, 80)}")`);
-}
-
 /** `report.md`: each checked call's records with reasons, errors and before/after lines. */
 export function reportText(
   brewFile: string,
@@ -173,7 +164,6 @@ export function reportText(
     for (const r of result.records) {
       out.push(`### ${r.key.name} (${r.key.prop}): ${r.verdict}${r.flags.length ? ` [${r.flags.join(', ')}]` : ''}`);
       if (r.why) out.push(r.why);
-      out.push(...readingReport(r));
       for (const e of r.errors) out.push(`- error: ${e}`);
       for (const w of r.warnings) out.push(`- warning: ${w}`);
       if (r.verdict === 'change') {
@@ -193,11 +183,9 @@ export function reportText(
 export function brewStatus(ctx: IntakeContext, state: IntakeState): { records: number; gaps: IntakeGaps } {
   const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo !== undefined).map(([id]) => id));
   const picked = [...gateAll(ctx, { redo }).values()].flat();
-  const of = (check: boolean) => picked.filter((g) => onlyToCheck(g.reasons) === check).map((g) => ({ key: g.record.key, hash: g.record.hash }));
   const hashes = new Map([...ctx.record].map(([id, r]) => [id, r.hash]));
-  const gaps = intakeGaps(state, of(false), hashes);
-  const toCheck = intakeGaps(state, of(true), hashes).open;
-  return { records: ctx.record.size, gaps: { ...gaps, gated: picked.length, ...(toCheck ? { toCheck } : {}) } };
+  const gated = picked.map((g) => ({ key: g.record.key, hash: g.record.hash }));
+  return { records: ctx.record.size, gaps: intakeGaps(state, gated, hashes) };
 }
 
 /**

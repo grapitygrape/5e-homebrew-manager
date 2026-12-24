@@ -36,8 +36,6 @@
  *     riders it lists win over ours; what it doesn't list stays on the
  *     document. More of its enchantments ("+1", "+2") are more choices.
  *   - An enchantment nothing applies is changes for ours.
- *   - Uses read from the text only are dropped when an activity of the side
- *     data counts the same uses itself and none spends the item's.
  *
  * REUSE NOTES
  *   - Mutates the document it's given. `apply` is `applySideData`, passed in
@@ -338,28 +336,6 @@ export function applyVariantSideData(
   for (const a of enchants) list(a.effects)[0].riders = clone(riders);
   if (profiles.length > 1)
     (enchants[0].effects as Raw[]).push(...profiles.slice(1));
-
-  // A count the text gives, which an activity of the side data keeps itself.
-  const spends = acts.some((a) =>
-    list(at(a, 'consumption.targets')).some(
-      (t) => t.type === 'itemUses' && !t.target,
-    ),
-  );
-  const max = changesOf(enchantment).find((c) => c.key === 'system.uses.max');
-  if (
-    max &&
-    !spends &&
-    opts.record?.charges == null &&
-    !theirFields.some(([k]) => k.startsWith('uses.')) &&
-    acts.some(
-      (a) =>
-        !kept.has(a._id) &&
-        String(at(a, 'uses.max') ?? '') === String(max.value),
-    )
-  )
-    (enchantment.system as Raw).changes = changesOf(enchantment).filter(
-      (c) => !c.key.startsWith('system.uses.'),
-    );
 
   const inOrder = [...enchants, ...others, ...acts];
   inOrder.forEach((a, i) => (a.sort = i * 100000));

@@ -104,7 +104,7 @@ export interface FoundryExportContext {
    * writer adds no "Use" of its own beside them. Set with `sideDataType`. */
   sideDataActivities?: boolean;
   /** Its side data adds activities to ours: they say how it is used, so a
-   * plain "Use" for want of any isn't wanted, but its text is still read. */
+   * plain "Use" for want of any isn't wanted. */
   sideDataAdds?: boolean;
 }
 
@@ -145,6 +145,7 @@ export type GapKind =
   | 'activity-mismatch'
   | 'hp-formula'
   | 'activity-config'
+  | 'unread-text'
   | 'world'
   | 'dnd5e-limit'
   | 'side-data'
@@ -157,47 +158,6 @@ export interface ExportGap {
   text: string;
   /** The sentence of the description that says it. */
   quote?: string;
-}
-
-/**
- * One thing code read from an item's text, not from its record's fields: a
- * set phrase of the rules ("each creature in a 30-foot Cone must make a DC 15
- * Dexterity saving throw"). The intake asks the model whether each is right
- * (2026-12-22, decision 97), even on a document with no gaps. It is
- * the exporter's to say and never goes into the Foundry document.
- */
-export interface TextReading {
-  /**
-   * What was written:
-   *   - `save`, `check`, `healing`, `use`: an activity (`activity`);
-   *   - `damage`: damage beyond the weapon's own, in its attack, in a second
-   *     attack named for when it applies, or in the ammunition's own damage;
-   *     or an attack the text states in full, with its own bonus and damage;
-   *   - `effect`: a benefit its bearer has, or its user for a time, as
-   *     changes of an effect (`effect`);
-   *   - `uses`: how often it can be used, or how many there are (`field`);
-   *   - `type`: what kind of item it is (`field`).
-   */
-  what:
-    | 'save'
-    | 'check'
-    | 'healing'
-    | 'use'
-    | 'damage'
-    | 'effect'
-    | 'uses'
-    | 'type';
-  /** The id of the activity it is, or is in. */
-  activity?: string;
-  /** The id of the effect it is in. */
-  effect?: string;
-  /** The field it is, when it is neither: "system.uses", "type". */
-  field?: string;
-  /** The sentence it was read from, as printed. */
-  quote: string;
-  /** What the text doesn't say and code filled in ("the text gives no DC:
-   * the bearer's own, by Strength"). */
-  assumed?: string;
 }
 
 /** One document, ready for the bridge to write. */
@@ -223,10 +183,6 @@ export interface ExportedDocument {
    * intake's gate (`gaps.ts`); `exportForFoundry` sets it on every
    * document, its notes among them. */
   gaps?: ExportGap[];
-  /** What was read from its text, for the intake to check (items). Only
-   * what the finished document still has: a reading whose activity or
-   * effect the file's side data replaced is dropped. */
-  fromText?: TextReading[];
   /**
    * The picture its file shows with it, to be its icon (items): the web
    * address to copy, and where the copy goes in Foundry's data folder

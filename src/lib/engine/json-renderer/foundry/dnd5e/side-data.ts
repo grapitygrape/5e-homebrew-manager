@@ -80,8 +80,7 @@
  *     written as a consumable or equipment (`retypeLoot`, decision 53).
  *     Where an item's activities spend its uses and neither the side data
  *     nor the record says how many it holds, the number they give back is
- *     it (`usesHeld`, ours), or else what its text says it can store
- *     (`read/item-held.ts`); otherwise the document gets a `uses` gap.
+ *     it (`usesHeld`, ours); otherwise the document gets a `uses` gap.
  *   - `effects`: in Foundry 14's shape (decision 42): `changes` with a
  *     `mode` become `system.changes` with a `type` (0 custom, 1 multiply,
  *     2 add, 3 downgrade, 4 upgrade, 5 override; a name in any case) and
@@ -165,13 +164,8 @@ import {
 } from './activities.ts';
 import { itemGrant } from './advancement.ts';
 import { itemToFoundry, retypeLoot } from './item.ts';
-import { limitedNoteGone } from './item-effects.ts';
-import { lightButton } from './item-light.ts';
-import { castNoteGone, sideDataCastCosts } from './item-spells.ts';
-import { heldByText } from '../read/item-held.ts';
-import { count, ITEM_WAITS, readItem } from '../read/item.ts';
+import { readItem } from '../read/item.ts';
 import { recordContext } from './rules.ts';
-import { isSiteSource } from '../../core/sources.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import { findInCompendium } from './links.ts';
 import { linkSpell } from './feature-spells.ts';
@@ -1344,8 +1338,6 @@ export interface SideDataOptions {
   /** The creatures the record names or that name it, as tags, for a
    * summon an old action type makes (`madeEnchantsAndSummons`). */
   summons?: () => string[];
-  /** The side data is the site's own, of one of its books. */
-  site?: boolean;
   /** Told of each summon an old action type made (decision 62), once its
    * profiles are filled. */
   madeSummon?: (activity: Raw) => void;
@@ -1587,8 +1579,7 @@ export function effectDuration(old: Raw): { duration: Raw; start?: Raw } {
 }
 
 /** What an item's side data does about its activities, for the item writer:
- * gives them all in place of ours, or adds to them (`_merge.activities`), so
- * what the text says is still read. */
+ * gives them all in place of ours, or adds to them (`_merge.activities`). */
 export function sideDataGives(
   side: SideData | undefined,
 ): Pick<FoundryExportContext, 'sideDataActivities' | 'sideDataAdds'> {
@@ -1865,12 +1856,6 @@ function notAlwaysOn(d: Raw): string[] {
     });
 }
 
-/** Whether an activity spends the item's own uses, or gives some back. */
-const spendsOrGives = (a: Raw): boolean =>
-  (
-    ((a.consumption as Raw | undefined)?.targets as Raw[] | undefined) ?? []
-  ).some((t) => t.type === 'itemUses' && !t.target);
-
 /**
  * How many uses an item holds, as far as the activities that spend them say:
  * the most one gives back at once ("Reset Progress", -48), or the limit
@@ -1901,21 +1886,8 @@ function usesHeld(activities: Raw[]): number | undefined {
     : undefined;
 }
 
-/**
- * The days a file's own button spends, where the text has the item wait that
- * long ("can't be used again until 7 days have passed", 7 uses at once): it
- * holds that many and gets one back a day.
- */
-function daysSpent(activities: Raw[], record: Raw | undefined) {
-  const waits = record && readItem(record as Entity).limit?.waits;
-  const days = count(/\b(\w+) days\b/.exec(waits ?? '')?.[1] ?? '');
-  return days && activities.some((a) => itemUsesSpent(a) === days)
-    ? days
-    : undefined;
-}
-
-/** Whether one of a file's own buttons counts the uses the item's text gives
- * it, and nothing spends the item's: those would never move. */
+/** Whether one of a file's own buttons counts the uses the item has, and
+ * nothing spends the item's: those would never move. */
 function countedByTheirs(uses: Raw, all: Raw[], theirs: Set<string>): boolean {
   const back = (u: Raw) =>
     (u.recovery as { period?: string }[] | undefined)?.[0]?.period;
@@ -2313,21 +2285,6 @@ export function applySideData(
   ) {
     const theirs = Object.values(system.activities as Record<string, Raw>);
     const held = usesHeld(theirs);
-    const told =
-      !held && opts.record && theirs.some(spendsOrGives)
-        ? heldByText(opts.record as Entity)
-        : undefined;
-    if (told) {
-      system.uses = {
-        spent: 0,
-        recovery: [],
-        ...(isObject(system.uses) ? system.uses : {}),
-        max: String(told.max),
-      };
-      notes.push(
-        `side data: its activities spend uses the item isn't given; it holds ${told.max}, as its text says: "${told.quote}"`,
-      );
-    }
     if (held) {
       system.uses = {
         spent: 0,
@@ -2341,33 +2298,8 @@ export function applySideData(
     }
   }
 
-  // The one use ours gives an item that waits days, and a button of theirs
-  // that spends one for each.
-  const uses = system.uses as Raw | undefined;
-  if (
-    theirIds.size &&
-    ITEM_PROPS.has(opts.prop) &&
-    uses?.max === '1' &&
-    !(uses.recovery as unknown[] | undefined)?.length
-  ) {
-    const days = daysSpent(
-      Object.values(system.activities as Record<string, Raw>),
-      opts.record,
-    );
-    if (days) {
-      system.uses = {
-        ...uses,
-        max: String(days),
-        recovery: [{ period: 'day', type: 'formula', formula: '1' }],
-      };
-      notes.push(
-        `side data: its activity spends ${days} uses for the ${days} days the item waits; it holds ${days} and gets one back each day`,
-      );
-    }
-  }
-
-  // A limit from its text, which their button already counts (a magic
-  // variant's is settled in `variant-side-data.ts`).
+  // Uses ours gives it for the spells it casts, which their button already
+  // counts (a magic variant's is settled in `variant-side-data.ts`).
   const stated = system.uses as Raw | undefined;
   if (
     theirIds.size &&
@@ -2385,26 +2317,9 @@ export function applySideData(
   ) {
     system.uses = { max: '', spent: 0, recovery: [] };
     notes.push(
-      "side data: its activity counts its own uses, as the text limits it; the item doesn't count them again",
+      "side data: its activity counts its uses itself; the item doesn't count them again",
     );
   }
-
-  // Casts of theirs that take nothing though the text says they do.
-  if (theirIds.size && ITEM_PROPS.has(opts.prop))
-    notes.push(
-      ...sideDataCastCosts(
-        Object.values(system.activities as Record<string, Raw>).filter((a) =>
-          theirIds.has(String(a._id)),
-        ),
-        Object.values(ours),
-        opts.ctx,
-        (opts.record ?? {}) as Entity,
-        {
-          site: !!opts.site,
-          counts: !!(system.uses as Raw | undefined)?.max,
-        },
-      ),
-    );
 
   // Effects.
   const ourEffects = (Array.isArray(d.effects) ? d.effects : []) as Raw[];
@@ -2452,8 +2367,6 @@ export function applySideData(
     if (ITEM_PROPS.has(opts.prop)) {
       linkLooseEffect(d);
       notes.push(...notAlwaysOn(d));
-      if (sideActivities && !opts.variant && opts.record)
-        lightButton(d as never, readItem(opts.record as Entity));
     }
     const have = new Set(
       ((Array.isArray(d.effects) ? d.effects : []) as Raw[]).map((e) =>
@@ -2879,9 +2792,6 @@ export function applySideDataToExport(
             resolve,
             summons: summonsOf(origin.prop, origin.record),
             madeSummon: (a) => made.set(a, doc),
-            site:
-              isSiteSource(String(origin.record.source ?? '')) &&
-              found.entries.every((e) => e.file >= 0),
           });
         } catch (err) {
           doc.notes.push(
@@ -2911,19 +2821,6 @@ export function applySideDataToExport(
             (isObject(base?.custom) && base.custom.enabled === true))
         )
           doc.notes = doc.notes.filter((n) => n !== 'no damage roll');
-        doc.notes = doc.notes.filter(
-          (n) =>
-            !limitedNoteGone(n, data.effects) &&
-            // It does come back, by the side data.
-            !(
-              n.endsWith(ITEM_WAITS) &&
-              (
-                ((data.system as Raw).uses as Raw | undefined)?.recovery as
-                  unknown[] | undefined
-              )?.length
-            ) &&
-            !castNoteGone(n, ctx, (data.system as Raw | undefined)?.activities),
-        );
         doc.notes.push(...sideNote(found, res), ...res.notes);
         // Loot that now does something is written as another type.
         if (data.type === 'loot' && ITEM_PROPS.has(origin.prop)) {

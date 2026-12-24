@@ -14,7 +14,6 @@ import {
   checkStep,
   emptyIntakeState,
   emptyOverlay,
-  FLAG_TEXT,
   intakeGaps,
   lineChanges,
   markQuotes,
@@ -29,7 +28,6 @@ import {
   runSummary,
   spotCheck,
   staleRecords,
-  textCheck,
   withCreatorNotes,
   type ExportLike,
   type IntakeCallMeta,
@@ -142,34 +140,11 @@ function filesWith(records: IntakeResultRecord[], statuses: Record<string, Intak
 
 // ---- plan and check, as the page runs them ------------------------------------------
 
-describe('what code built from the text', () => {
-  const quote = 'You have darkvision.';
-  const reading = (answer: 'right' | 'corrected' | 'unchecked') => ({ what: 'effect' as const, effect: 'e'.repeat(16), quote, answer });
-  const right = rec('Right', { verdict: 'keep', readings: [reading('right')] });
-  const fixed = rec('Fixed', { flags: ['corrects-reading'], readings: [reading('corrected'), reading('right')] });
-  const partly = rec('Partly', { flags: ['unchecked-reading'], readings: [reading('unchecked')] });
-  const items = [...buildReview(filesWith([rec('Plain'), right, fixed, partly])).items.values()];
-
-  it('says whether it was checked, corrected or passed over', () => {
-    expect(items.map((i) => textCheck(i))).toEqual([undefined, 'right', 'corrected', 'unchecked']);
-    const report = reportText('Test.json', [{ call: filesWith([right]).calls[0], result: { call: 'c', checkedAt: NOW, errors: [], records: [right, fixed] } }], NOW);
-    expect(report).toContain('checked: all 1 right');
-    expect(report).toContain(`effect corrected ("${quote}")`);
-  });
-
-  it('is highlighted when corrected and shown first, but not held from accept all', () => {
-    expect(FLAG_TEXT['corrects-reading'].label).toBeTruthy();
-    expect(spotCheck(items, 2)).toEqual([fixed.id, partly.id]);
-    expect(ACCEPT_ALL_HELD).not.toContain('corrects-reading');
-  });
-
-  it('is counted apart from gaps while nobody has checked it', () => {
-    const ring = { ...brew, item: [{ name: 'Wool Ring', source: 'TestBrew', type: 'RG', rarity: 'rare', entries: ['While wearing this ring, you have darkvision out to a range of 60 feet.'] }] };
-    const ctx = prepareIntake(ring, { exporter, refs });
-    const plan = planStep(ctx, emptyIntakeState(), { now: NOW, gapsOnly: true });
-    expect(plan.reasons['from-text']).toBe(1);
-    const { gaps } = brewStatus(ctx, plan.state);
-    expect(gaps).toMatchObject({ gated: plan.gated, open: plan.gated - 1, toCheck: 1 });
+describe("the flags of an answer an older version checked", () => {
+  it('are left out when this one has no words for them', () => {
+    const old = rec('Old', { flags: ['corrects-reading', 'warnings'] as never });
+    const [item] = buildReview(filesWith([old])).items.values();
+    expect(item.result.flags).toEqual(['warnings']);
   });
 });
 
@@ -193,11 +168,16 @@ describe('plan and check steps', () => {
   });
 
   it('asks about every record unless only the gaps are asked for', () => {
-    const cup = { name: 'Plain Cup', source: 'TestBrew', type: 'G', rarity: 'none', entries: ['A cup of plain tin.'] };
-    const c = prepareIntake({ ...brew, item: [cup] }, { exporter, refs });
+    const cup = { name: 'Plain Cup', source: 'TestBrew', type: 'G', rarity: 'none' };
+    // No code reads an item's text, so one with any is a gap.
+    const old = { ...cup, name: 'Old Cup', entries: ['A cup of plain tin.'] };
+    const c = prepareIntake({ ...brew, item: [cup, old] }, { exporter, refs });
     const asked = (gapsOnly?: boolean) => planStep(c, emptyIntakeState(), { now: NOW, gapsOnly }).calls.flatMap((x) => x.meta.records.map((r) => r.key.name));
     expect(asked()).toContain('Plain Cup');
     expect(asked(true)).not.toContain('Plain Cup');
+    expect(asked(true)).toContain('Old Cup');
+    const { gaps } = brewStatus(c, emptyIntakeState());
+    expect(gaps.open).toBe(asked(true).length);
   });
 
   it('checks a reply into a results file with before/after lines, and the state records it', () => {
