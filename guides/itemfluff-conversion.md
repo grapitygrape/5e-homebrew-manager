@@ -70,3 +70,59 @@ Only <code>name</code> and <code>source</code> are required — a fluff entry wi
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit fluff from another entry of the same type, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Text only
+
+The least a fluff entry needs: the item's `name` and `source`, and the lore in `entries`.
+
+```json
+{
+  "name": "Lantern of the Drowned Bell",
+  "source": "MyHomebrew",
+  "entries": [
+    "The lantern was salvaged from the bell tower of a village the marsh swallowed. Its flame leans toward deep water, whatever the wind is doing."
+  ]
+}
+```
+
+### Example 2: Lore sections and an image
+
+Headed sections as nested `entries` blocks, and one credited image. The item sets `"hasFluff": true` and `"hasFluffImages": true`.
+
+```json
+{
+  "name": "Heron Charm",
+  "source": "MyHomebrew",
+  "entries": [
+    "Heron charms are carved by the ferry families of the Thornreach, one for each child, from a stone taken out of the river on the day of the birth.",
+    {
+      "type": "entries",
+      "name": "Grades of Stone",
+      "entries": [
+        "Slate charms are common. Jade ones are given to pilots, and a pearl charm is made only for the head of a family."
+      ]
+    },
+    {
+      "type": "entries",
+      "name": "Customs",
+      "entries": [
+        "A charm is never sold. One found in a market was stolen or taken from the dead, and ferry folk will pay well to bring it home."
+      ]
+    }
+  ],
+  "images": [
+    {
+      "type": "image",
+      "href": {
+        "type": "external",
+        "url": "https://example.com/img/MyHomebrew/Items/Heron-Charm.webp"
+      },
+      "credit": "Jane Doe"
+    }
+  ]
+}
+```

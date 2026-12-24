@@ -335,3 +335,199 @@ Every top-level property a `vehicle` may declare across all five `vehicleType`s.
     <tr><td><code>actionEntries</code></td><td>array</td><td>Action entries available to the object.</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Minimal ship
+
+A simple vessel: its kind, where it travels, its size and what it carries. `pace` is in miles per hour.
+
+```json
+{
+  "name": "Reed Barge",
+  "source": "MyHomebrew",
+  "vehicleType": "SHIP",
+  "size": "H",
+  "dimensions": ["30 ft.", "10 ft."],
+  "terrain": ["sea"],
+  "capCrew": 4,
+  "capPassenger": 6,
+  "capCargo": 2,
+  "pace": 2
+}
+```
+
+### Example 2: Ship with components and actions
+
+A full ship stat block. Each of `hull`, `control`, `movement` and `weapon` has its own AC and hit points. `actionThresholds` maps a number of actions to the crew needed for it, and `action` holds the intro line and the list of options.
+
+```json
+{
+  "name": "Marsh Cutter",
+  "source": "MyHomebrew",
+  "page": 70,
+  "vehicleType": "SHIP",
+  "size": "G",
+  "dimensions": ["60 ft.", "15 ft."],
+  "terrain": ["sea"],
+  "capCrew": 12,
+  "capPassenger": 8,
+  "capCargo": 10,
+  "pace": 4,
+  "str": 16,
+  "dex": 8,
+  "con": 15,
+  "int": 0,
+  "wis": 0,
+  "cha": 0,
+  "immune": ["poison", "psychic"],
+  "conditionImmune": [
+    "blinded",
+    "charmed",
+    "deafened",
+    "exhaustion",
+    "frightened",
+    "incapacitated",
+    "paralyzed",
+    "petrified",
+    "poisoned",
+    "prone",
+    "stunned",
+    "unconscious"
+  ],
+  "hull": { "ac": 15, "hp": 200, "dt": 15 },
+  "control": [
+    {
+      "name": "Helm",
+      "ac": 16,
+      "hp": 40,
+      "entries": [
+        "Move up to the speed of one of the ship's movement components, with one 90-degree turn. If the helm is destroyed, the ship can't turn."
+      ]
+    }
+  ],
+  "movement": [
+    {
+      "name": "Sails",
+      "ac": 12,
+      "hp": 80,
+      "hpNote": "-10 ft. speed per 20 damage taken",
+      "speed": [
+        {
+          "mode": "water",
+          "entries": [
+            "40 ft.; 15 ft. while sailing into the wind; 50 ft. while sailing with the wind"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Poles",
+      "ac": 12,
+      "hp": 60,
+      "speed": [
+        { "mode": "water", "entries": ["20 ft. (requires at least 6 crew)"] }
+      ]
+    }
+  ],
+  "weapon": [
+    {
+      "name": "Ballista",
+      "ac": 15,
+      "hp": 50,
+      "count": 2,
+      "entries": [
+        "{@atk rw} {@hit 6} to hit, range 120/480 ft., one target. {@h}16 ({@damage 3d10}) piercing damage."
+      ]
+    }
+  ],
+  "actionThresholds": { "0": 0, "1": 1, "2": 4, "3": 8 },
+  "action": [
+    "On its turn, the marsh cutter can take 3 actions, choosing from the options below. It can take only 2 actions if it has fewer than eight crew and only 1 action if it has fewer than four. It can't take these actions if it has no crew.",
+    {
+      "type": "list",
+      "style": "list-hang-notitle",
+      "items": [
+        {
+          "type": "item",
+          "name": "Fire Ballistas",
+          "entry": "The ship can fire its ballistas."
+        },
+        {
+          "type": "item",
+          "name": "Move",
+          "entry": "The ship can use its helm to move with its sails or poles."
+        }
+      ]
+    }
+  ]
+}
+```
+
+### Example 3: Infernal war machine
+
+The creature-like layout (`"INFWAR"`): `hp` carries the hit points with damage and mishap thresholds (`dt`, `mt`), and each crewed position is an `actionStation`.
+
+```json
+{
+  "name": "Bog Crawler",
+  "source": "MyHomebrew",
+  "page": 74,
+  "vehicleType": "INFWAR",
+  "size": "H",
+  "weight": 6000,
+  "terrain": ["land"],
+  "capCreature": 4,
+  "capCargo": 500,
+  "speed": 80,
+  "str": 18,
+  "dex": 12,
+  "con": 16,
+  "int": 0,
+  "wis": 0,
+  "cha": 0,
+  "hp": { "hp": 90, "dt": 10, "mt": 20 },
+  "immune": ["fire", "poison", "psychic"],
+  "conditionImmune": [
+    "blinded",
+    "charmed",
+    "deafened",
+    "frightened",
+    "paralyzed",
+    "petrified",
+    "poisoned",
+    "stunned",
+    "unconscious"
+  ],
+  "trait": [
+    {
+      "name": "Wide Treads",
+      "entries": [
+        "Mud, marsh and shallow water don't count as difficult terrain for the Bog Crawler."
+      ]
+    }
+  ],
+  "actionStation": [
+    {
+      "name": "Helm (Requires 1 Crew and Grants Half Cover)",
+      "entries": ["Drive and steer the Bog Crawler."]
+    },
+    {
+      "name": "Grapnel Launcher (Requires 1 Crew and Grants Half Cover)",
+      "entries": [
+        "{@atk rw} {@hit 6} to hit, range 60 ft., one target. {@h}9 ({@damage 2d8}) piercing damage, and a Large or smaller target is {@condition grappled} (escape {@dc 14})."
+      ]
+    }
+  ],
+  "reaction": [
+    {
+      "name": "Juke",
+      "entries": [
+        "If the Bog Crawler is able to move, the driver can use their reaction to grant the Bog Crawler advantage on a Dexterity saving throw."
+      ]
+    }
+  ]
+}
+```

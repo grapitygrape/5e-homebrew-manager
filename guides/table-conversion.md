@@ -186,3 +186,100 @@ A **table** is a standalone rollable or reference table — a random-encounter t
     <tr><td><code>referenceSources</code></td><td>array</td><td>Sources that reference this table (e.g. in bold text).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Minimal table
+
+Column labels and rows. Putting a die in the first label (`d6`) makes the table rollable.
+
+```json
+{
+  "name": "Marsh Trinkets",
+  "source": "MyHomebrew",
+  "colLabels": ["d6", "Trinket"],
+  "rows": [
+    ["1", "A heron feather that never gets wet"],
+    ["2", "A clay whistle that only frogs answer"],
+    ["3", "A jar of mud from a battlefield"],
+    ["4", "A reed boat no longer than a finger"],
+    ["5", "A fishhook carved from a tooth"],
+    ["6", "A river stone with a hole worn through it"]
+  ]
+}
+```
+
+### Example 2: Styled table with surrounding text
+
+A caption, column widths, roll ranges, tagged cells, and text before and after the table.
+
+```json
+{
+  "name": "Saltmarsh Road Encounters",
+  "source": "MyHomebrew",
+  "page": 17,
+  "caption": "Encounters on the Saltmarsh Road",
+  "colLabels": ["d8", "Encounter", "Attitude"],
+  "colStyles": ["col-2 text-center", "col-7", "col-3"],
+  "intro": ["Roll once for each day the party spends on the road."],
+  "rows": [
+    [
+      "1–2",
+      "{@dice 2d4} {@creature bandit||bandits} collecting a toll",
+      "Hostile"
+    ],
+    ["3–5", "A peddler with a lame mule", "Friendly"],
+    ["6–7", "A flooded stretch of road (see the footnote)", "—"],
+    [
+      "8",
+      "A {@creature giant toad} sunning itself on the causeway",
+      "Indifferent"
+    ]
+  ],
+  "footnotes": [
+    "Crossing the flooded stretch takes an hour, or a successful {@dc 12} Wisdom ({@skill Survival}) check to find a way around."
+  ],
+  "outro": ["Reroll a result the party has already met this week."]
+}
+```
+
+### Example 3: Table group
+
+Several related tables under one name. The group has `tables` instead of `rows`, and each sub-table is a `table` entry with its own caption.
+
+```json
+{
+  "name": "Thornreach Names",
+  "source": "MyHomebrew",
+  "page": 5,
+  "type": "tableGroup",
+  "tables": [
+    {
+      "type": "table",
+      "caption": "Given Names",
+      "colLabels": ["d4", "Name"],
+      "colStyles": ["col-2 text-center", "col-10"],
+      "rows": [
+        ["1", "Aldis"],
+        ["2", "Brenna"],
+        ["3", "Corwen"],
+        ["4", "Dessa"]
+      ]
+    },
+    {
+      "type": "table",
+      "caption": "Family Names",
+      "colLabels": ["d4", "Name"],
+      "colStyles": ["col-2 text-center", "col-10"],
+      "rows": [
+        ["1", "Ashgrove"],
+        ["2", "Fenwick"],
+        ["3", "Harrowmere"],
+        ["4", "Saltreed"]
+      ]
+    }
+  ]
+}
+```

@@ -70,3 +70,59 @@ Only <code>name</code> and <code>source</code> are required — a fluff entry wi
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit fluff from another entry of the same type, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Text only
+
+The least a fluff entry needs: the class's `name` and `source`, and the lore in `entries`.
+
+```json
+{
+  "name": "Spellblade",
+  "source": "MyBrew",
+  "entries": [
+    "A spellblade treats a sword stroke and a spell as the same act. Most learn the craft from a single teacher, and few teachers take more than one student."
+  ]
+}
+```
+
+### Example 2: Lore sections and an image
+
+Headed sections as nested `entries` blocks, and one credited image. The class sets `"hasFluff": true` and `"hasFluffImages": true`.
+
+```json
+{
+  "name": "Elementalist",
+  "source": "MyBrew",
+  "entries": [
+    "Elementalists bargain with the weather. Where a wizard studies fire, an elementalist asks it for a favor and owes one in return.",
+    {
+      "type": "entries",
+      "name": "Debts to the Storm",
+      "entries": [
+        "Every elementalist keeps a tally of what they owe: a field left unharvested for the wind, a lamp kept burning for a year."
+      ]
+    },
+    {
+      "type": "entries",
+      "name": "Creating an Elementalist",
+      "entries": [
+        "Decide which element first answered your character, and what it asked for. Has the debt been paid?"
+      ]
+    }
+  ],
+  "images": [
+    {
+      "type": "image",
+      "href": {
+        "type": "external",
+        "url": "https://example.com/img/MyHomebrew/Classes/Elementalist.webp"
+      },
+      "credit": "Jane Doe"
+    }
+  ]
+}
+```

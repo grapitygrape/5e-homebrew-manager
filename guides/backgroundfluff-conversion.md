@@ -70,3 +70,59 @@ Only <code>name</code> and <code>source</code> are required — a fluff entry wi
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit fluff from another entry of the same type, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Text only
+
+The least a fluff entry needs: the background's `name` and `source`, and the lore in `entries`.
+
+```json
+{
+  "name": "Presshound",
+  "source": "MyHomebrew",
+  "entries": [
+    "Presshounds chase news for the broadsheets of the river towns, and are paid by the line for whatever they bring back first."
+  ]
+}
+```
+
+### Example 2: Lore sections and an image
+
+Headed sections as nested `entries` blocks, and one credited image. The background sets `"hasFluff": true` and `"hasFluffImages": true`.
+
+```json
+{
+  "name": "Archive Agent",
+  "source": "MyHomebrew",
+  "entries": [
+    "The Archive sends its agents to recover books that are overdue by a century or more. Borrowers are rarely pleased to see them.",
+    {
+      "type": "entries",
+      "name": "The Ledger",
+      "entries": [
+        "Every agent carries a copy of the ledger of outstanding loans. Crossing out a line is the only promotion the Archive offers."
+      ]
+    },
+    {
+      "type": "entries",
+      "name": "Leaving the Service",
+      "entries": [
+        "Agents who leave keep their satchel and their habits. Most still note the title of every book they see."
+      ]
+    }
+  ],
+  "images": [
+    {
+      "type": "image",
+      "href": {
+        "type": "external",
+        "url": "https://example.com/img/MyHomebrew/Backgrounds/Archive-Agent.webp"
+      },
+      "credit": "Jane Doe"
+    }
+  ]
+}
+```

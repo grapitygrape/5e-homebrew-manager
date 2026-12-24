@@ -211,6 +211,54 @@ Every top-level property a `magicvariant` entry may declare. Shared identity pro
 
 ---
 
+## Examples
+
+### Example 1: Minimal variant
+
+A name, a selector and a transform. The source and rarity sit inside `inherits`, and `namePrefix` builds each generated name ("Saltforged Longsword").
+
+```json
+{
+  "name": "Saltforged Weapon",
+  "requires": [{ "weapon": true }],
+  "inherits": {
+    "source": "MyHomebrew",
+    "namePrefix": "Saltforged ",
+    "rarity": "uncommon",
+    "entries": ["This weapon never rusts, and it counts as magical."]
+  }
+}
+```
+
+### Example 2: Variant with exclusions, a bonus and a price
+
+Several `requires` filters (a base item need match only one), an `excludes` filter, and an `inherits` block that renames, adds a bonus and attunement, and prices each generated item from its base. `{=bonusWeapon}` prints the bonus in the text.
+
+```json
+{
+  "name": "Tidecaller Blade",
+  "type": "GV",
+  "requires": [{ "sword": true }, { "dagger": true }],
+  "excludes": { "name": "Greatsword" },
+  "inherits": {
+    "source": "MyHomebrew",
+    "page": 58,
+    "nameSuffix": " of the Tide",
+    "rarity": "rare",
+    "tier": "major",
+    "reqAttune": true,
+    "bonusWeapon": "+1",
+    "valueExpression": "[[baseItem.value]] + 400000",
+    "entries": [
+      "You have a {=bonusWeapon} bonus to attack and damage rolls made with this magic weapon.",
+      "While you hold it, you can breathe underwater, and you have a swimming speed equal to your walking speed."
+    ]
+  }
+}
+```
+
+---
+
 ## Schema References
 
 - **Magic variant schema:** `5etools-utils/schema/brew/magicvariants.json` (`schema-template/magicvariants.json`, v1.9.21) — the root object accepts `magicvariant` plus an optional `_meta`.

@@ -671,13 +671,40 @@ You can include `race`, `subrace`, or both.
 ## Subrace Properties
 
 Subraces are a **separate entity type** — they live in the `subrace` array, not the
-`race` array audited above — so their distinguishing keys are documented here as an
-example rather than as race property cards.
+`race` array. A subrace takes every race property above, plus the three below.
+
+<div class="prop-cards">
+  <div class="prop-card">
+    <div class="prop-card-key">
+      <code>raceName</code>
+      <span class="prop-type">string</span>
+    </div>
+    <div class="prop-card-val">Name of the parent race (required), exactly as the race's own <code>name</code>.</div>
+  </div>
+  <div class="prop-card">
+    <div class="prop-card-key">
+      <code>raceSource</code>
+      <span class="prop-type">string</span>
+    </div>
+    <div class="prop-card-val">Source of the parent race (required): an official code such as <code>"PHB"</code>, or your own source when the race is in your file.</div>
+  </div>
+  <div class="prop-card">
+    <div class="prop-card-key">
+      <code>overwrite</code>
+      <span class="prop-type">object</span>
+    </div>
+    <div class="prop-card-val">
+      A map of property name to <code>true</code>. Four properties are normally <em>combined</em> with the parent's: <code>ability</code>, <code>traitTags</code>, <code>languageProficiencies</code> and <code>skillProficiencies</code>. Naming one here makes the subrace's value replace the parent's instead. Every other property the subrace sets already replaces the parent's, and <code>entries</code> are always added after the parent's.
+      <pre><code class="language-json">"overwrite": { "ability": true }</code></pre>
+    </div>
+  </div>
+</div>
 
 A subrace requires `name` and `source`, plus a link to its parent race via
 `raceName` and `raceSource`. The optional `overwrite` object marks base-race
 properties that should be completely replaced rather than merged. Every standard
-race property may also be set on a subrace to add to or override the base race.
+race property may also be set on a subrace to add to or override the base race. The entry
+below goes in `subrace`.
 
 ```json
 {
@@ -889,7 +916,7 @@ A modern species that does not have ability score increases (handled by backgrou
 
 ### Example 3: Subrace
 
-A subrace definition that links to a parent race and adds custom characteristics.
+A subrace definition that links to a parent race and adds custom characteristics. **Goes in `subrace`.**
 
 ```json
 {

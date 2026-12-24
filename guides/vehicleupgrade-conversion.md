@@ -115,3 +115,45 @@ Always add custom type codes to `_meta.vehicleUpgradeTypes` — otherwise they a
     <tr><td><code>referenceSources</code></td><td>array</td><td>Sources that reference this upgrade (e.g. in bold text).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Minimal upgrade
+
+A hull upgrade: name, type code and text.
+
+```json
+{
+  "name": "Tarred Planking",
+  "source": "MyHomebrew",
+  "upgradeType": ["SHP:H"],
+  "entries": [
+    "The hull is sealed with a thick coat of pine tar. The ship's hull has resistance to acid damage."
+  ]
+}
+```
+
+### Example 2: Upgrade with a headed action block
+
+A weapon upgrade with a page reference. The action the upgrade grants is a nested `entries` block, tagged like a creature action.
+
+```json
+{
+  "name": "Chain Shot Rack",
+  "source": "MyHomebrew",
+  "page": 73,
+  "upgradeType": ["SHP:W"],
+  "entries": [
+    "A rack of linked iron balls stands beside one of the ship's ballistas, which can fire them in place of bolts.",
+    {
+      "type": "entries",
+      "name": "Chain Shot",
+      "entries": [
+        "{@atk rw} {@hit 6} to hit, range 60/240 ft., one ship. {@h}11 ({@damage 2d10}) bludgeoning damage to one of the target's movement components of the attacker's choice."
+      ]
+    }
+  ]
+}
+```

@@ -77,3 +77,59 @@ Only <code>name</code> and <code>source</code> are required — a fluff entry wi
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit fluff from another entry of the same type, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Text only
+
+The least a fluff entry needs: the ancestry's `name` and `source`, and the lore in `entries`.
+
+```json
+{
+  "name": "Starborn",
+  "source": "MyHomebrew",
+  "entries": [
+    "Starborn say their first ancestors fell with a meteor shower and woke in the crater. They still count their ages from the night of the nearest one."
+  ]
+}
+```
+
+### Example 2: Lore sections and an image
+
+Headed sections as nested `entries` blocks, and one credited image. The ancestry sets `"hasFluff": true` and `"hasFluffImages": true`.
+
+```json
+{
+  "name": "Shadowkin",
+  "source": "MyHomebrew",
+  "entries": [
+    "Shadowkin are born at dusk more often than chance allows, and cast a shadow a shade darker than anyone standing beside them.",
+    {
+      "type": "entries",
+      "name": "Dusk Villages",
+      "entries": [
+        "Their settlements are built on the western slopes of hills, where evening comes early. Lamps are lit late and trimmed low."
+      ]
+    },
+    {
+      "type": "entries",
+      "name": "Names",
+      "entries": [
+        "A shadowkin takes a second name at their first night watch, and uses it only after sunset."
+      ]
+    }
+  ],
+  "images": [
+    {
+      "type": "image",
+      "href": {
+        "type": "external",
+        "url": "https://example.com/img/MyHomebrew/Races/Shadowkin.webp"
+      },
+      "credit": "Jane Doe"
+    }
+  ]
+}
+```

@@ -161,3 +161,56 @@ A **deity** entry is a god, demigod, or other divine power a cleric or paladin m
     <tr><td><code>foundryAdvice</code></td><td>object</td><td>Advice entry rendered for the Foundry importer.</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Minimal deity
+
+Identity, pantheon, alignment and domains. The schema also requires `pantheon`.
+
+```json
+{
+  "name": "Veska",
+  "source": "MyHomebrew",
+  "pantheon": "Thornreach",
+  "alignment": ["N", "G"],
+  "domains": ["Life", "Nature"],
+  "symbol": "Sheaf of barley tied with a red cord"
+}
+```
+
+### Example 2: Full deity entry
+
+A deity with a title, portfolio, alternate names and a description. `province` and `favoredWeapons` are plain strings.
+
+```json
+{
+  "name": "Ordrin",
+  "source": "MyHomebrew",
+  "page": 42,
+  "pantheon": "Thornreach",
+  "alignment": ["L", "N"],
+  "title": "the Tollkeeper",
+  "category": "Greater Deity",
+  "domains": ["Order", "Grave"],
+  "province": "Roads, debts and oaths",
+  "symbol": "Iron key laid across a coin",
+  "favoredWeapons": "Mace",
+  "plane": "The Long Road",
+  "worshipers": "Toll wardens, magistrates and travelers",
+  "dogma": "Pay what is owed. Keep the road open. Let no oath lapse unanswered.",
+  "altNames": ["The Grey Warden", "Old Tally"],
+  "entries": [
+    "Ordrin keeps the ledger of every promise made on the roads of the Thornreach. Travelers leave a coin at his waystones before a long journey and collect it on their return.",
+    {
+      "type": "entries",
+      "name": "Clergy",
+      "entries": [
+        "His priests settle disputes over debts and boundaries. A judgment sealed with the iron key is binding in every town that keeps a waystone."
+      ]
+    }
+  ]
+}
+```

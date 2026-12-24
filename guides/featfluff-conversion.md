@@ -70,3 +70,59 @@ Only <code>name</code> and <code>source</code> are required — a fluff entry wi
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit fluff from another entry of the same type, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Text only
+
+The least a fluff entry needs: the feat's `name` and `source`, and the lore in `entries`.
+
+```json
+{
+  "name": "Shield Basher",
+  "source": "MyHomebrew",
+  "entries": [
+    "The style comes from the toll bridges of the Thornreach, where wardens are taught to clear a crossing without drawing a blade."
+  ]
+}
+```
+
+### Example 2: Lore sections and an image
+
+Headed sections as nested `entries` blocks, and one credited image. The feat sets `"hasFluff": true` and `"hasFluffImages": true`.
+
+```json
+{
+  "name": "Touched by the Fey",
+  "source": "MyHomebrew",
+  "entries": [
+    "Some children are borrowed for an afternoon and returned a little different. They grow up able to hear when a bargain is being offered.",
+    {
+      "type": "entries",
+      "name": "Signs",
+      "entries": [
+        "Milk sours when they are angry, and they are never lost in a wood. Cats like them and dogs do not."
+      ]
+    },
+    {
+      "type": "entries",
+      "name": "In Play",
+      "entries": [
+        "A character with this feat may be owed a favor by whoever borrowed them, or owe one."
+      ]
+    }
+  ],
+  "images": [
+    {
+      "type": "image",
+      "href": {
+        "type": "external",
+        "url": "https://example.com/img/MyHomebrew/Feats/Touched-by-the-Fey.webp"
+      },
+      "credit": "Jane Doe"
+    }
+  ]
+}
+```

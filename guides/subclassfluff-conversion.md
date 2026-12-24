@@ -70,3 +70,65 @@ Only <code>name</code> and <code>source</code> are required — a fluff entry wi
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit fluff from another entry of the same type, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Text only
+
+The least a subclass fluff entry needs. Unlike other fluff, it is matched on five keys, so it also carries the subclass's `shortName`, `className` and `classSource`.
+
+```json
+{
+  "name": "Path of the Spellblade",
+  "shortName": "Spellblade",
+  "source": "MyBrew",
+  "className": "Spellblade",
+  "classSource": "MyBrew",
+  "entries": [
+    "Spellblades of this path carve runes into their weapons before a battle and let the blade do the casting."
+  ]
+}
+```
+
+### Example 2: Lore sections and an image
+
+Headed sections as nested `entries` blocks, and one credited image. The subclass sets `"hasFluff": true` and `"hasFluffImages": true`.
+
+```json
+{
+  "name": "Circle of the Fen",
+  "shortName": "Fen",
+  "source": "MyBrew",
+  "className": "Druid",
+  "classSource": "PHB",
+  "entries": [
+    "Druids of the Circle of the Fen tend the places where land and water trade back and forth. They hold that nothing is lost in a marsh, only kept.",
+    {
+      "type": "entries",
+      "name": "Keepers of the Drowned",
+      "entries": [
+        "The circle remembers every village the marsh has taken, and can lead a traveler to any of them at low water."
+      ]
+    },
+    {
+      "type": "entries",
+      "name": "Initiation",
+      "entries": [
+        "A new member spends a night alone on a reed raft with no light. Those who are still aboard at dawn are welcomed."
+      ]
+    }
+  ],
+  "images": [
+    {
+      "type": "image",
+      "href": {
+        "type": "external",
+        "url": "https://example.com/img/MyHomebrew/Subclasses/Circle-of-the-Fen.webp"
+      },
+      "credit": "Jane Doe"
+    }
+  ]
+}
+```

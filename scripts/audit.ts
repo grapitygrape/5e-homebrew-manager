@@ -8,8 +8,13 @@
  *   "100%" that were in fact between 79% and 96% (see AUDIT.md). Nothing failed,
  *   because nothing checked. This script is the check.
  *
+ *   It also validates each guide's complete JSON examples against the schemas
+ *   (engine/audit/guide-examples.ts), since a schema change can break an example
+ *   without changing the property list.
+ *
  * USAGE
  *   npm run audit            # report; exit 1 if any guide is below 100%
+ *                            # or has an example the schema rejects
  *   npm run audit -- --json  # additionally rewrite audit.json
  *   npm run audit -- --quiet # only print failures
  *   npm run audit -- --if-configured  # skip (exit 0) when no local schema/guides

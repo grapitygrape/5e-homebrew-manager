@@ -99,3 +99,70 @@ A **variant rule** is an optional or alternative rules section — a house rule,
     <tr><td><code>referenceSources</code></td><td>array</td><td>Sources that reference this rule (e.g. in bold text).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Minimal rule
+
+A short optional rule: a name, a classification and its text.
+
+```json
+{
+  "name": "Lingering Bruises",
+  "source": "MyHomebrew",
+  "ruleType": "O",
+  "entries": [
+    "A creature that drops to 0 hit points and is then healed has disadvantage on Strength checks until it finishes a short or long rest."
+  ]
+}
+```
+
+### Example 2: Rule with sub-headings and a table
+
+A longer variant rule. Sub-headings are nested `entries` blocks, and a table sits inline in the text.
+
+```json
+{
+  "name": "Travel Fatigue",
+  "source": "MyHomebrew",
+  "page": 112,
+  "ruleType": "V",
+  "entries": [
+    "This variant tracks how worn down a party becomes on a long journey, without using {@condition exhaustion}.",
+    {
+      "type": "entries",
+      "name": "Gaining Fatigue",
+      "entries": [
+        "Each character gains 1 fatigue point at the end of a day of travel. A forced march adds 1 more, and so does a night without shelter."
+      ]
+    },
+    {
+      "type": "entries",
+      "name": "Effects",
+      "entries": [
+        "A character suffers the effect for their current total, and all effects above it on the table.",
+        {
+          "type": "table",
+          "caption": "Fatigue Effects",
+          "colLabels": ["Fatigue", "Effect"],
+          "colStyles": ["col-2 text-center", "col-10"],
+          "rows": [
+            ["3", "Disadvantage on Wisdom ({@skill Perception}) checks"],
+            ["5", "Speed reduced by 10 feet"],
+            ["7", "Disadvantage on attack rolls"]
+          ]
+        }
+      ]
+    },
+    {
+      "type": "entries",
+      "name": "Recovering",
+      "entries": [
+        "A full day of rest in a settlement removes all fatigue points. A long rest on the road removes 1."
+      ]
+    }
+  ]
+}
+```

@@ -289,6 +289,38 @@ Position-level `outcomes` and spread-level `outcomes` share this shape; where bo
 
 ---
 
+## Example: minimal deck
+
+The least a deck file needs: one deck that lists its cards by UID, and a `card` entry for each of them. The `card` array is in the same file.
+
+```json
+{
+  "deck": [
+    {
+      "name": "Marsh Omens",
+      "source": "MyHomebrew",
+      "cards": ["The Heron|MyHomebrew", "The Lantern|MyHomebrew"]
+    }
+  ],
+  "card": [
+    {
+      "name": "The Heron",
+      "source": "MyHomebrew",
+      "set": "Marsh Omens",
+      "entries": ["Patience is rewarded. Wait one more day."]
+    },
+    {
+      "name": "The Lantern",
+      "source": "MyHomebrew",
+      "set": "Marsh Omens",
+      "entries": ["Someone is looking for you, and means well."]
+    }
+  ]
+}
+```
+
+---
+
 ## Example: deck with a spread
 
 ```json

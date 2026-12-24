@@ -70,3 +70,59 @@ Only <code>name</code> and <code>source</code> are required — a fluff entry wi
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit fluff from another entry of the same type, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Text only
+
+The least a fluff entry needs: the spell's `name` and `source`, and the lore in `entries`.
+
+```json
+{
+  "name": "Spark Bolt",
+  "source": "MyHomebrew",
+  "entries": [
+    "Apprentices learn this spell first, usually by accident, and usually near something flammable."
+  ]
+}
+```
+
+### Example 2: Lore sections and an image
+
+Headed sections as nested `entries` blocks, and one credited image. The spell sets `"hasFluff": true` and `"hasFluffImages": true`.
+
+```json
+{
+  "name": "Gilded Ward",
+  "source": "MyHomebrew",
+  "entries": [
+    "The ward was devised for a merchant prince who trusted his guards less than his gold. It still takes a coin to cast, and the coin is always spent.",
+    {
+      "type": "entries",
+      "name": "Variations",
+      "entries": [
+        "Casters in the marsh towns use a fishhook in place of the coin. The ward they raise is green, and smells of the river."
+      ]
+    },
+    {
+      "type": "entries",
+      "name": "Reputation",
+      "entries": [
+        "A visible ward is taken as a sign of wealth. Thieves have been known to follow one home."
+      ]
+    }
+  ],
+  "images": [
+    {
+      "type": "image",
+      "href": {
+        "type": "external",
+        "url": "https://example.com/img/MyHomebrew/Spells/Gilded-Ward.webp"
+      },
+      "credit": "Jane Doe"
+    }
+  ]
+}
+```

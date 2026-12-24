@@ -1,6 +1,7 @@
 /**
  * scripts/lib/guide-checks.ts — in-process runners for guide coverage audit
- * and generated guide enum lists, shared by `scripts/audit.ts`,
+ * (with its check of the guides' examples) and generated guide enum lists,
+ * shared by `scripts/audit.ts`,
  * `scripts/guide-enums.ts`, `scripts/upstream-check.ts`, and
  * `scripts/upstream-update.ts`.
  */
@@ -27,6 +28,10 @@ import {
   type AuditAggregate,
 } from '../../src/lib/engine/audit/audit.ts';
 import { regenerateGuideLists } from '../../src/lib/engine/audit/guide-enums.ts';
+import {
+  createGuideExampleChecker,
+  type GuideExampleChecker,
+} from '../../src/lib/engine/audit/guide-examples.ts';
 
 export interface GuideAuditReport {
   schemaCount: number;
@@ -37,6 +42,10 @@ export interface GuideAuditReport {
   branched: Record<string, BranchedGuideAudit>;
   failing: AuditSummaryRow[];
   branchFailing: [string, BranchedGuideAudit][];
+  /** Complete examples checked against the schemas, over all guides. */
+  exampleCount: number;
+  /** Per guide: examples that no longer validate, or that it has none. */
+  exampleFailing: [string, string[]][];
   skipped: string[];
   problems: number;
 }
@@ -58,6 +67,15 @@ export function runGuideAudit(
   const details: Record<string, GuideAuditResult> = {};
   const branched: Record<string, BranchedGuideAudit> = {};
   const skipped: string[] = [];
+  let exampleCount = 0;
+  const exampleFailing: [string, string[]][] = [];
+
+  let checkExamples: GuideExampleChecker | null = null;
+  try {
+    checkExamples = createGuideExampleChecker(schemas);
+  } catch (e) {
+    skipped.push(`guide examples (${(e as Error).message})`);
+  }
 
   for (const [guideFile, map] of Object.entries(GUIDE_MAP)) {
     const schemaProperties = getEntityProperties(
@@ -89,6 +107,15 @@ export function runGuideAudit(
       relatedKeys: related.keys,
     });
 
+    if (checkExamples) {
+      const ex = checkExamples(guideContent, map.arrayProp);
+      exampleCount += ex.examples.length;
+      const lines = ex.problems.map((p) => `line ${p.line}: ${p.message}`);
+      if (!ex.examples.length && !lines.length)
+        lines.push('no complete example to check');
+      if (lines.length) exampleFailing.push([guideFile, lines]);
+    }
+
     const schemaBranches = getEntityBranches(schemas, map.schema, map.rootRef);
     if (schemaBranches) {
       branched[guideFile] = auditGuideBranched({
@@ -113,7 +140,11 @@ export function runGuideAudit(
     ([, b]) => b.coverage < 100,
   );
   const problems =
-    failing.length + branchFailing.length + skipped.length + badJson;
+    failing.length +
+    branchFailing.length +
+    exampleFailing.length +
+    skipped.length +
+    badJson;
 
   return {
     schemaCount: Object.keys(schemas).length,
@@ -124,6 +155,8 @@ export function runGuideAudit(
     branched,
     failing,
     branchFailing,
+    exampleCount,
+    exampleFailing,
     skipped,
     problems,
   };
@@ -195,6 +228,11 @@ export function formatGuideAudit(
     );
   }
 
+  for (const [guide, problems] of report.exampleFailing) {
+    lines.push(`✖ ${guide} — example(s) fail the schema`);
+    for (const p of problems) lines.push(`    ${p}`);
+  }
+
   if (report.skipped.length) {
     lines.push('Skipped:');
     for (const s of report.skipped) lines.push(`  - ${s}`);
@@ -212,7 +250,7 @@ export function formatGuideAudit(
       `✖ audit failed — ${report.problems} problem(s). If the schemas were just synced, the guides need updating.`,
     );
   } else {
-    lines.push('✓ all guides at 100%');
+    lines.push(`✓ all guides at 100%, ${report.exampleCount} examples valid`);
   }
 
   return lines;

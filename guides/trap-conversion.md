@@ -180,3 +180,126 @@ A **trap** is a hazard that triggers on an action or event. The schema supports 
     <tr><td><code>referenceSources</code></td><td>array</td><td>Sources that reference this trap (e.g. in bold text).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Minimal classic trap
+
+A classic-format trap needs only its kind and its text.
+
+```json
+{
+  "name": "Tar Chute",
+  "source": "MyHomebrew",
+  "trapHazType": "MECH",
+  "entries": [
+    "A loose flagstone tips a hidden trough of warm tar onto the creature that steps on it. The creature must succeed on a {@dc 12} Dexterity saving throw or have its speed halved until it spends an action scraping the tar off."
+  ]
+}
+```
+
+### Example 2: Classic trap with trigger, duration and rating
+
+The classic format with its optional fields. `duration` is an array, as on a spell. Detection and disarming are a headed block inside `entries`.
+
+```json
+{
+  "name": "Brine Glyph",
+  "source": "MyHomebrew",
+  "page": 88,
+  "trapHazType": "MAG",
+  "rating": [{ "tier": 1, "threat": "dangerous" }],
+  "trigger": [
+    "A creature opens the sea chest without first tapping its lid three times."
+  ],
+  "duration": [{ "type": "instant" }],
+  "entries": [
+    "A glyph painted inside the lid bursts into a cloud of scalding salt water. Each creature within 10 feet of the chest must make a {@dc 13} Constitution saving throw, taking 10 ({@damage 3d6}) fire damage on a failed save, or half as much damage on a successful one.",
+    {
+      "type": "entries",
+      "name": "Detect and Disarm",
+      "entries": [
+        "A character who examines the chest and succeeds on a {@dc 14} Intelligence ({@skill Investigation}) check notices salt crusted along the seam of the lid. A {@spell dispel magic} spell cast on the chest (DC 13) destroys the glyph."
+      ]
+    }
+  ]
+}
+```
+
+### Example 3: Complex trap
+
+The complex format (`"CMPX"`): the trap acts on its own `initiative` (`1` = count 10, `2` = count 20, `3` = both), its elements go in `eActive`, `eDynamic` and `eConstant`, and `countermeasures` says how to beat it.
+
+```json
+{
+  "name": "Flooding Lock Chamber",
+  "source": "MyHomebrew",
+  "page": 90,
+  "trapHazType": "CMPX",
+  "rating": [{ "level": { "min": 5, "max": 10 }, "threat": "deadly" }],
+  "trigger": [
+    "The trap activates when a creature pulls the lever on the far wall. Both doors slam shut and lock, and water pours in through grates in the ceiling."
+  ],
+  "initiative": 3,
+  "eActive": [
+    "The chamber fills with water while eels are flushed in through the grates.",
+    {
+      "type": "list",
+      "style": "list-hang-notitle",
+      "items": [
+        {
+          "type": "item",
+          "name": "Rising Water (Initiative 20)",
+          "entry": "The water rises by 2 feet. The chamber is 10 feet high, and it is fully flooded after the fifth time this element acts."
+        },
+        {
+          "type": "item",
+          "name": "Eel Surge (Initiative 10)",
+          "entry": "Each creature in the water must succeed on a {@dc 15} Dexterity saving throw or take 9 ({@damage 2d8}) piercing damage."
+        }
+      ]
+    }
+  ],
+  "eDynamic": [
+    "The current strengthens as the chamber fills.",
+    {
+      "type": "list",
+      "style": "list-hang-notitle",
+      "items": [
+        {
+          "type": "item",
+          "name": "Stronger Current",
+          "entry": "The Eel Surge damage increases by 4 ({@damage 1d8}) each round after the first, to a maximum of 27 ({@damage 6d8})."
+        }
+      ]
+    }
+  ],
+  "eConstant": [
+    "A creature that starts its turn in water more than 4 feet deep must succeed on a {@dc 12} Strength ({@skill Athletics}) check or be unable to move closer to either door this turn."
+  ],
+  "countermeasures": [
+    "The trap can be overcome in two ways.",
+    {
+      "type": "list",
+      "style": "list-hang-notitle",
+      "items": [
+        {
+          "type": "item",
+          "name": "Jam the Grates",
+          "entry": "Each of the four grates can be jammed with a successful {@dc 15} Dexterity check using {@item thieves' tools|phb}. With two grates jammed, the water rises 1 foot at a time. With all four jammed, it stops rising."
+        },
+        {
+          "type": "item",
+          "name": "Force a Door",
+          "entry": "A door can be forced open with a successful {@dc 20} Strength check, which drains the chamber and ends the trap."
+        }
+      ]
+    }
+  ],
+  "entries": [
+    "This lock chamber once raised barges between two canals. Its machinery now serves to drown intruders."
+  ]
+}
+```

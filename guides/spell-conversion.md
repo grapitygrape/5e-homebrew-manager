@@ -702,7 +702,7 @@ So a file declaring `"edition": "classic"` may not point a `fromSubclass` (or `f
 
 ```json
 {
-  "_meta": { "edition": "classic" },
+  "_meta": { "edition": "classic", ... },
   "spell": [
     {
       "name": "My Spell",

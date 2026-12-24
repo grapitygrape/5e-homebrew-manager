@@ -201,3 +201,51 @@ Every top-level property an `itemGroup` may declare. Properties marked "shared w
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit from another item group, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Minimal group
+
+A group of mundane items. Each member is a `"name|source"` reference to an `item` or `baseitem` in the same file or a loaded one.
+
+```json
+{
+  "name": "Marsh Flute",
+  "source": "MyHomebrew",
+  "type": "INS",
+  "rarity": "none",
+  "items": [
+    "Reed Flute|MyHomebrew",
+    "Bone Flute|MyHomebrew",
+    "Clay Ocarina|MyHomebrew"
+  ]
+}
+```
+
+### Example 2: Magic item with variants
+
+A magic item printed as one entry with several versions. The group carries the shared text and stats, and each version is its own `item` listed in `items`.
+
+```json
+{
+  "name": "Heron Charm",
+  "source": "MyHomebrew",
+  "page": 54,
+  "rarity": "varies",
+  "wondrous": true,
+  "reqAttune": true,
+  "tier": "minor",
+  "weight": 1,
+  "entries": [
+    "This charm is a heron carved from river stone. While you wear it, you can stand on mud, reeds and still water as if they were solid ground.",
+    "The charm comes in three grades. A finer one also lets you breathe underwater for a number of hours each day."
+  ],
+  "items": [
+    "Heron Charm (Slate)|MyHomebrew",
+    "Heron Charm (Jade)|MyHomebrew",
+    "Heron Charm (Pearl)|MyHomebrew"
+  ]
+}
+```

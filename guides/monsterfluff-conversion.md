@@ -70,3 +70,59 @@ Only <code>name</code> and <code>source</code> are required — a fluff entry wi
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit fluff from another entry of the same type, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Text only
+
+The least a fluff entry needs: the creature's `name` and `source`, and the lore in `entries`.
+
+```json
+{
+  "name": "Bog Hound",
+  "source": "MyBrewSource",
+  "entries": [
+    "Bog hounds hunt in threes along the edges of the fen. They are patient, and will follow a traveler for a day before they close in."
+  ]
+}
+```
+
+### Example 2: Lore sections and an image
+
+Headed sections as nested `entries` blocks, and one credited image. The creature sets `"hasFluff": true` and `"hasFluffImages": true`.
+
+```json
+{
+  "name": "Thornhusk",
+  "source": "MyBrewSource",
+  "entries": [
+    "A thornhusk is what grows when a briar thicket takes root in a battlefield grave. It wears the shape of the dead beneath it, badly.",
+    {
+      "type": "entries",
+      "name": "Patient Predators",
+      "entries": [
+        "A thornhusk can stand still for a season. Most victims walk into one believing it to be a hedge."
+      ]
+    },
+    {
+      "type": "entries",
+      "name": "Fear of Fire",
+      "entries": [
+        "Thornhusks burn easily and know it. They avoid settlements that keep watch fires, and the marsh villages keep theirs lit all year."
+      ]
+    }
+  ],
+  "images": [
+    {
+      "type": "image",
+      "href": {
+        "type": "external",
+        "url": "https://example.com/img/MyHomebrew/Bestiary/Thornhusk.webp"
+      },
+      "credit": "Jane Doe"
+    }
+  ]
+}
+```

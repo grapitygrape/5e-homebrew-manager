@@ -70,3 +70,59 @@ Only <code>name</code> and <code>source</code> are required — a fluff entry wi
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit fluff from another entry of the same type, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Text only
+
+The least a fluff entry needs: the condition's `name` and `source`, and the lore in `entries`.
+
+```json
+{
+  "name": "Dazed",
+  "source": "MySource",
+  "entries": [
+    "A dazed creature looks like someone who has walked into a room and forgotten why."
+  ]
+}
+```
+
+### Example 2: Lore sections and an image
+
+Headed sections as nested `entries` blocks, and one credited image. The condition sets `"hasFluff": true` and `"hasFluffImages": true`.
+
+```json
+{
+  "name": "Saltsick",
+  "source": "MySource",
+  "entries": [
+    "Saltsickness comes from drinking marsh water at the wrong tide. Sufferers thirst without relief and dream of the sea.",
+    {
+      "type": "entries",
+      "name": "Folk Remedies",
+      "entries": [
+        "Ferry folk treat it with boiled reed root and a day indoors. Neither helps, but the day indoors keeps the patient away from the water."
+      ]
+    },
+    {
+      "type": "entries",
+      "name": "Describing It",
+      "entries": [
+        "Cracked lips, a grey tongue, and a habit of turning to face the coast."
+      ]
+    }
+  ],
+  "images": [
+    {
+      "type": "image",
+      "href": {
+        "type": "external",
+        "url": "https://example.com/img/MyHomebrew/Conditions/Saltsick.webp"
+      },
+      "credit": "Jane Doe"
+    }
+  ]
+}
+```

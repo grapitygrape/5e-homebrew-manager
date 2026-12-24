@@ -119,3 +119,53 @@ A **hazard** is an environmental danger — quicksand, a cave-in, poisonous fume
     <tr><td><code>foundryAdvice</code></td><td>object</td><td>Advice entry rendered for the Foundry importer.</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Minimal hazard
+
+A name, a kind and the rules text.
+
+```json
+{
+  "name": "Whisper Moss",
+  "source": "MyHomebrew",
+  "trapHazType": "ENV",
+  "entries": [
+    "Whisper moss grows in damp caves and mutters back fragments of anything said near it. A creature that speaks within 10 feet of a patch has disadvantage on Dexterity ({@skill Stealth}) checks until it leaves the cave."
+  ]
+}
+```
+
+### Example 2: Rated hazard with headed sections
+
+A weather hazard with a `rating`, tagged saves and damage, and sub-headings as nested `entries` blocks.
+
+```json
+{
+  "name": "Glasswind Squall",
+  "source": "MyHomebrew",
+  "page": 61,
+  "trapHazType": "WTH",
+  "rating": [{ "tier": 2, "threat": "dangerous" }],
+  "entries": [
+    "A glasswind squall drives razor-fine sand across the salt flats. It lasts {@dice 1d4} hours and can be seen coming from a mile away as a glittering wall.",
+    {
+      "type": "entries",
+      "name": "Effect",
+      "entries": [
+        "A creature that ends its turn exposed to the squall must make a {@dc 14} Constitution saving throw. On a failed save, it takes 7 ({@damage 2d6}) slashing damage and is {@condition blinded} until the end of its next turn. On a successful save, it takes half as much damage and is not blinded."
+      ]
+    },
+    {
+      "type": "entries",
+      "name": "Shelter",
+      "entries": [
+        "Total cover protects against the squall. A character can find or build enough shelter for the party with a successful {@dc 13} Wisdom ({@skill Survival}) check made before the squall arrives."
+      ]
+    }
+  ]
+}
+```

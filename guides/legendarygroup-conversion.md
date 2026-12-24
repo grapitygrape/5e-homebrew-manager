@@ -89,3 +89,67 @@ Only `name` and `source` are required. Each of the effect fields is an array of 
     <tr><td><code>_versions</code></td><td>array</td><td>Generates multiple legendary-group variants from a single template. Rarely used in homebrew; see the source schema for the full spec.</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Lair actions only
+
+The smallest useful group: an intro line and a `list` of options. The creature points at it with `"legendaryGroup": { "name": "Marsh Queen", "source": "MyHomebrew" }`.
+
+```json
+{
+  "name": "Marsh Queen",
+  "source": "MyHomebrew",
+  "lairActions": [
+    "On initiative count 20 (losing initiative ties), the marsh queen takes a lair action to cause one of the following effects. She can't use the same effect two rounds in a row:",
+    {
+      "type": "list",
+      "items": [
+        "Reeds whip at one creature the marsh queen can see within 60 feet of her. The target must succeed on a {@dc 15} Strength saving throw or be {@condition restrained} until initiative count 20 on the next round.",
+        "Fog rises in a 20-foot-radius sphere centered on a point within 120 feet of the marsh queen. The area is heavily obscured until initiative count 20 on the next round."
+      ]
+    }
+  ]
+}
+```
+
+### Example 2: Lair actions, regional effects and a mythic encounter
+
+All three sections. Each is an array of entries, and the closing line of the regional effects is a plain string after the list.
+
+```json
+{
+  "name": "The Drowned Regent",
+  "source": "MyHomebrew",
+  "page": 204,
+  "lairActions": [
+    "On initiative count 20 (losing initiative ties), the Drowned Regent takes a lair action to cause one of the following effects. The Regent can't use the same effect two rounds in a row:",
+    {
+      "type": "list",
+      "items": [
+        "Water surges through the hall. Each creature on the ground must succeed on a {@dc 17} Strength saving throw or be pushed 15 feet in a direction the Regent chooses and knocked {@condition prone}.",
+        "Up to three drowned courtiers rise as {@creature zombie||zombies} in unoccupied spaces within 30 feet of the throne. They act on initiative count 10 and collapse after 1 minute.",
+        "The tide bells toll. Each creature of the Regent's choice within 60 feet must succeed on a {@dc 17} Wisdom saving throw or be {@condition deafened} and unable to cast spells with a verbal component until initiative count 20 on the next round."
+      ]
+    }
+  ],
+  "regionalEffects": [
+    "The region within 3 miles of the Drowned Regent's palace is altered by its presence, which creates the following effects:",
+    {
+      "type": "list",
+      "items": [
+        "Wells and cisterns turn brackish. Fresh water carried into the region spoils within a day.",
+        "The tide comes in twice as high as it should. Low roads flood for an hour at dusk.",
+        "Bells ring underwater at night, and a creature that sleeps within earshot dreams of the palace as it once stood."
+      ]
+    },
+    "If the Drowned Regent is destroyed, these effects fade over {@dice 1d10} days."
+  ],
+  "mythicEncounter": [
+    "Fighting the Drowned Regent as a mythic encounter is equivalent to taking on two creatures of its challenge rating in one battle. Award a party 36,000 XP for defeating the Regent after it uses its Second Tide trait.",
+    "While Second Tide is active, the Regent's lair actions affect every creature in the hall, with no limit of range."
+  ]
+}
+```

@@ -232,3 +232,71 @@ Every top-level property a `baseitem` may declare. Shared properties behave exac
     <tr><td><code>_copy</code></td><td>object</td><td>Inherit from another base item, then override. See the <a href="Spec_Copy.md">Copy spec</a> for every <code>_copy</code> key — <code>_mod</code>, <code>_templates</code>, <code>_preserve</code>, and the identity keys (<code>className</code>, <code>classSource</code>, <code>shortName</code>, <code>subclassShortName</code>, <code>subclassSource</code>, <code>level</code>, <code>raceName</code>, <code>raceSource</code>, <code>pantheon</code>).</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Minimal gear base item
+
+The four required keys, plus a price in copper pieces and a weight in pounds.
+
+```json
+{
+  "name": "Climbing Hooks",
+  "source": "MyHomebrew",
+  "type": "G",
+  "rarity": "none",
+  "value": 400,
+  "weight": 2
+}
+```
+
+### Example 2: Weapon with merge flags
+
+A martial melee weapon. `weapon` and `spear` are the merge flags: a variant that `requires` `{ "weapon": true }` or `{ "spear": true }` now applies to it.
+
+```json
+{
+  "name": "Hooked Spear",
+  "source": "MyHomebrew",
+  "page": 31,
+  "type": "M",
+  "rarity": "none",
+  "weight": 4,
+  "value": 800,
+  "weaponCategory": "martial",
+  "property": ["T", "V"],
+  "range": "20/60",
+  "dmg1": "1d6",
+  "dmgType": "P",
+  "dmg2": "1d8",
+  "weapon": true,
+  "spear": true,
+  "entries": [
+    "When you hit a mounted creature with this spear, you can try to pull it from its saddle. The creature must succeed on a Strength saving throw (DC 8 + your proficiency bonus + your Strength modifier) or fall {@condition prone} in a space within 5 feet of its mount."
+  ]
+}
+```
+
+### Example 3: Armor
+
+A medium armor: `ac` is the base Armor Class, `stealth` marks disadvantage on Stealth checks, and `armor` is its merge flag.
+
+```json
+{
+  "name": "Lamellar Coat",
+  "source": "MyHomebrew",
+  "page": 33,
+  "type": "MA",
+  "rarity": "none",
+  "weight": 35,
+  "value": 9000,
+  "ac": 15,
+  "stealth": true,
+  "armor": true,
+  "entries": [
+    "Rows of lacquered plates laced over a padded coat. It is cheaper to repair than a breastplate, and louder."
+  ]
+}
+```

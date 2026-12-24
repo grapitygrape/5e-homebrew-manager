@@ -107,3 +107,34 @@
     <tr><td><code>hasNumberParam</code></td><td>boolean</td><td>Whether applying the feature needs a numeric input.</td></tr>
   </tbody>
 </table>
+
+---
+
+## Examples
+
+### Example 1: Minimal feature
+
+The three required strings. A feature has no `source` and no `entries`.
+
+```json
+{
+  "name": "Mire Stride",
+  "example": "Bog Hound",
+  "effect": "The creature ignores difficult terrain caused by mud, marsh or shallow water."
+}
+```
+
+### Example 2: Feature with suggested adjustments
+
+A feature that changes the numbers used to work out a challenge rating. The adjustment fields are strings: a flat number, or an expression. `hasNumberParam` asks the user for a number, which the expression reads as `trait`.
+
+```json
+{
+  "name": "Thorned Hide",
+  "example": "Thornhusk",
+  "effect": "A creature that touches this creature or hits it with a melee attack while within 5 feet of it takes piercing damage. Input this damage per round.",
+  "ac": "1",
+  "dpr": "trait",
+  "hasNumberParam": true
+}
+```

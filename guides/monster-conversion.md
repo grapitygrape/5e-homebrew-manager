@@ -408,9 +408,11 @@ Notes:
 Lair actions and regional effects live in a separate `legendaryGroup` entry (see [legendarygroup-conversion.md](legendarygroup-conversion.md)). The creature points at it, and a lair CR goes in the `cr` object:
 
 ```json
-{ "name": "Bog Witch", "source": "MyBrewSource", "cr": { "cr": "9", "lair": "10" },
+{ "name": "Bog Witch", "source": "MyBrewSource", ..., "cr": { "cr": "9", "lair": "10" },
   "legendaryGroup": { "name": "Bog Witch", "source": "MyBrewSource" } }
 ```
+
+The group goes in `legendaryGroup`:
 
 ```json
 {
