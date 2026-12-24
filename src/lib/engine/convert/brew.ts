@@ -2,7 +2,7 @@
  * convert/brew.ts — the finished homebrew file: the `_meta` block with the
  * book's source, the book's or adventure's index record (its `contents`) and
  * its text record (`bookData`/`adventureData`), then every entity type the
- * converter read, in the toolkit's order.
+ * converter read, in the toolkit's order (magic items are the model's).
  *
  * A port of convert_book.py's "assemble" stage. The tagging and empty-entry
  * pruning that stage ends with already ran in `convertBook`, over every array
@@ -48,8 +48,6 @@ export interface BrewParts {
   monster?: unknown[];
   monsterFluff?: unknown[];
   spell?: unknown[];
-  item?: unknown[];
-  magicvariant?: unknown[];
   background?: unknown[];
   backgroundFluff?: unknown[];
   book: BookSection[];
@@ -76,8 +74,6 @@ const ENTITY_KEYS = [
   'monster',
   'monsterFluff',
   'spell',
-  'item',
-  'magicvariant',
   'background',
   'backgroundFluff',
 ] as const;

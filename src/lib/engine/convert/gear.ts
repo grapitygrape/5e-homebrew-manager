@@ -229,22 +229,17 @@ const ARMOR_AC: Record<string, (b: number, dex: number) => number> = {
 };
 
 /**
- * The AC the first armour in `gear` gives (the book's own armour through its
- * `baseItem`), for a copy of an unarmoured creature that wears it. `baseItems`
- * is the PHB base items by lowercase name (`baseItemIndex`).
+ * The AC the first base armour in `gear` gives, for a copy of an unarmoured
+ * creature that wears it. The book's own armour gives none here: its record is
+ * the model's (`ownArmorClass`). `baseItems` is the PHB base items by lowercase name.
  */
 export function armorClassFromGear(
   gear: string[],
   baseItems: Map<string, BaseItem>,
-  ownItems: GearItem[],
   dex: number,
 ): J[] | null {
   for (const uid of gear) {
-    const name = uid.split('|')[0];
-    const it = ownItems.find((x) => x.name.toLowerCase() === name);
-    let b: BaseItem | undefined;
-    if (it && it.baseItem) b = baseItems.get(String(it.baseItem).split('|')[0]);
-    else if (baseItems.has(name)) b = baseItems.get(name);
+    const b = baseItems.get(uid.split('|')[0]);
     if (b && typeof b.type === 'string' && b.type in ARMOR_AC && b.ac)
       return [
         {
@@ -254,6 +249,24 @@ export function armorClassFromGear(
       ];
   }
   return null;
+}
+
+/** Copies of unarmoured creatures that carry the book's own items, by name: one can be armour. */
+export type OwnGear = Record<string, { gear: string[]; dex: number }>;
+
+/** Once the book's items have records: a creature in `wearers` takes its AC from the armour among them. */
+export function ownArmorClass(wearers: OwnGear, monsters: J[], items: J[]): void {
+  for (const [name, { gear, dex }] of Object.entries(wearers)) {
+    const mon = monsters.find((m) => m.name === name);
+    if (!mon || mon.ac) continue;
+    for (const uid of gear) {
+      const it = items.find((x) => String(x.name).toLowerCase() === uid.split('|')[0]);
+      const ac = ARMOR_AC[String(it?.type ?? '').split('|')[0]];
+      if (!ac || typeof it?.ac !== 'number') continue;
+      mon.ac = [{ ac: ac(it.ac, Math.floor((dex - 10) / 2)), from: [`{@item ${uid}}`] }];
+      break;
+    }
+  }
 }
 
 /** Python's sorted(set(...)) of strings (code point order). */
@@ -274,7 +287,7 @@ export interface GearInput {
   L: string[];
   /** The book's markdown as the converter read it ("X's spellbook"). */
   text: string;
-  /** The book's own items. */
+  /** The names of the book's own items. */
   items: GearItem[];
   /** The site's items.json `item` records. */
   siteItems: GearItem[];
@@ -285,8 +298,14 @@ export interface GearInput {
   report: Report;
 }
 
-/** convert_book.py's "gear" stage: sets `gear` (and a copy's armoured `ac`) on the creatures; reports section "Gear". */
-export function readGear(input: GearInput): void {
+/**
+ * convert_book.py's "gear" stage: sets `gear` (and a copy's armoured `ac`) on
+ * the creatures; reports section "Gear". Returns the copies whose AC may come
+ * from the book's own armour.
+ */
+export function readGear(input: GearInput): OwnGear {
+  const wearers: OwnGear = {};
+  const own = `|${input.source}`;
   const { monsters, modMonsters, report } = input;
   const baseItems = new Map<string, BaseItem>();
   for (const b of input.baseItems)
@@ -321,13 +340,14 @@ export function readGear(input: GearInput): void {
             return s.includes('armor') && !s.includes('natural');
           })
         ) {
-          const ac = armorClassFromGear(
-            gear,
-            baseItems,
-            input.items,
-            Number(mon.dex ?? base.dex ?? 10),
-          );
+          const dex = Number(mon.dex ?? base.dex ?? 10);
+          const ac = armorClassFromGear(gear, baseItems, dex);
           if (ac) mon.ac = ac;
+          else if (gear.some((g) => g.endsWith(own)))
+            wearers[String(mon.name)] = {
+              gear: gear.filter((g) => g.endsWith(own)),
+              dex,
+            };
         }
       }
     }
@@ -370,4 +390,5 @@ export function readGear(input: GearInput): void {
       .map((m) => `${String(m.name)}: ${(m.gear as string[]).join(', ')}`),
     ...log,
   ]);
+  return wearers;
 }

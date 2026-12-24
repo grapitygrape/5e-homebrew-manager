@@ -54,6 +54,7 @@ The renderer then generates one concrete item per matching base item at load tim
       The changes applied to each generated variant. This is where the magic lives — <code>rarity</code>, <code>bonusWeapon</code>/<code>bonusAc</code>, <code>reqAttune</code>, <code>namePrefix</code>/<code>nameSuffix</code>, <code>entries</code>, <code>valueExpression</code>, etc. Most base stats (<code>type</code>, <code>property</code>) should be omitted so the base item's own values carry through.
       Unless the variant sets <code>source</code> and <code>rarity</code> at its top level, <code>inherits</code> must carry <code>source</code>.
       <pre><code class="language-json">"inherits": { "source": "MyBrew", "namePrefix": "+1 ", "rarity": "uncommon", "bonusWeapon": "+1" }</code></pre>
+      <p>It takes most item fields, but not <code>baseItem</code>, <code>ammoType</code>, <code>focus</code>, <code>staff</code>, <code>tattoo</code>, <code>poison</code>, <code>additionalEntries</code> or <code>containerCapacity</code>.</p>
       <p>A handful of keys exist only here, because they describe the <em>transform</em> rather than a finished item:</p>
       <ul>
         <li><code>nameRemove</code> <span class="prop-type">string</span> — text stripped from the base item's name before the prefix/suffix are applied.</li>

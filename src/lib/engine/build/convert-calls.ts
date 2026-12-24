@@ -12,6 +12,7 @@ import { parseJsonReply } from '../intake/reply.ts';
 import type { IntakeCallMeta } from '../intake/review.ts';
 import { callId, textHash } from '../intake/state.ts';
 import { GUIDES_FOR } from './guides.ts';
+import { itemFacts, itemNote, type SectionItems } from './item-request.ts';
 import type { OutlineSection } from './outline.ts';
 import type { BuildFailure, BuildSource, SectionType } from './types.ts';
 
@@ -61,6 +62,10 @@ export interface ConvertInput {
   redo?: Record<string, string>;
   /** Section id to a line for the model about it (what is converted already). */
   notes?: Record<string, string>;
+  /** Section id to the magic items code found in it (`sectionItems`), named at its head. */
+  items?: Record<string, SectionItems>;
+  /** The site's base items, for the item requests' facts. */
+  baseItems?: readonly Obj[];
   /** Class and subclass sections where one begins (the sort's `starts`). */
   starts?: readonly string[];
   now?: string;
@@ -99,6 +104,7 @@ function promptOf(
   guides: Record<string, string>,
   blocks: string[],
   pages: string[],
+  facts = '',
 ): string {
   const prop = BREW_PROP[type];
   // Book text is read from "bookData" (the run writes its own "book" head), so the reply asks for that list.
@@ -109,9 +115,11 @@ function promptOf(
   return [
     `You are converting part of a 5e homebrew book, "${source.full}" (${source.rules} rules), into the homebrew format's JSON.`,
     '',
-    `The sections below are each a ${type}. Convert every record in them and leave nothing out.${guideFiles.length ? ` Follow the guide${guideFiles.length > 1 ? 's' : ''} below exactly.` : ''}`,
+    `${type === 'item' ? 'The sections below hold magic items or gear' : `The sections below are each a ${type}`}. Convert every record in them and leave nothing out.${guideFiles.length ? ` Follow the guide${guideFiles.length > 1 ? 's' : ''} below exactly.` : ''}`,
+    ...(type === 'item' ? ['A section names the magic items found in it: use those names, which the book links them by, and the page as "page".'] : []),
     '',
     ...guideFiles.flatMap((f) => [`=== GUIDE: ${f} ===`, guides[f].trim(), '=== END GUIDE ===', '']),
+    ...(facts ? [facts] : []),
     'THE SOURCE (use it for _meta, and for the "source" of every record)',
     `- json: ${source.json}`,
     `- abbreviation: ${source.abbreviation}`,
@@ -127,7 +135,7 @@ function promptOf(
           '',
         ]
       : []),
-    `Reply with one brew object in a \`\`\`json fence and no other text. Put the records under "${list}"; any other kind of record (such as a class feature) goes in its own list.`,
+    `Reply with one brew object in a \`\`\`json fence and no other text. Put the records under "${list}"${type === 'item' ? ' and the magic variants under "magicvariant"' : ''}; any other kind of record (such as a class feature) goes in its own list.`,
     `Set "source": ${JSON.stringify(source.json)} on every record.`,
     '',
     '```json',
@@ -144,6 +152,8 @@ function promptOf(
  * fit is a call of its own, over the size if need be: none is dropped. A
  * class or subclass (from one of `starts` to the next) goes whole into a
  * call; only one too big for a call by itself is cut between its sections.
+ * So is a magic item with the sections after it that no item was found in
+ * (a table of its rarities under its own heading).
  */
 export function convertCalls(input: ConvertInput): ConvertCall[] {
   const { sections, types, markdown, pdfPages, source, guides, callTokens } = input;
@@ -158,12 +168,17 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
 
   const calls: ConvertCall[] = [];
   for (const [type, indexes] of byType) {
+    const facts = type === 'item' && input.baseItems ? itemFacts(source, input.baseItems) : '';
     const parts = indexes.map((i) => {
       const s = sections[i];
       const text = markdown.slice(s.start, s.end).join('\n');
-      const block = sectionBlock(s, text, input.redo?.[s.id], input.notes?.[s.id]);
+      const found = type === 'item' ? input.items?.[s.id] : undefined;
+      const note = [...(found ? [itemNote(found)] : []), ...(input.notes?.[s.id] ? [input.notes[s.id]] : [])].join('\n');
+      const block = sectionBlock(s, text, input.redo?.[s.id], note);
       const pages = pagesOf(sections, i).filter((n) => pdfPages?.[n]?.trim());
-      return { s, text, block, pages };
+      // Right after a section of the same type, with no item of its own: the rest of the one above.
+      const rest = !!input.items && type === 'item' && !found && i > 0 && types[sections[i - 1].id] === 'item';
+      return { s, text, note, block, pages, rest };
     });
 
     // Sized by the real prompt of the group, so framing and page headers count.
@@ -177,6 +192,7 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
         [...new Set(group.flatMap((p) => p.pages))]
           .sort((x, y) => x - y)
           .map((n) => pageBlock(n + (input.pageOffset ?? 0), pdfPages![n])),
+        facts,
       );
     const fits = (group: typeof parts): boolean => estimateTokens(promptFor(group)) <= callTokens;
     // A class or subclass and its features are one unit; without the sort's starts each section is.
@@ -184,7 +200,7 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
     const byRecord = (type === 'class' || type === 'subclass') && parts.some((p) => starts.has(p.s.id));
     const units: (typeof parts)[] = [];
     for (const p of parts) {
-      if (!units.length || !byRecord || starts.has(p.s.id)) units.push([p]);
+      if (!units.length || !(p.rest || (byRecord && !starts.has(p.s.id)))) units.push([p]);
       else units[units.length - 1].push(p);
     }
     const groups: (typeof parts)[] = [];
@@ -219,7 +235,7 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
           id: p.s.id,
           // A note joins the hash only when there is one, so other sections keep their ids.
           hash: textHash(
-            `${type}\n${input.redo?.[p.s.id] ?? ''}\n${input.notes?.[p.s.id] ? `${input.notes[p.s.id]}\n` : ''}${p.s.heading}\n${p.text}`,
+            `${type}\n${input.redo?.[p.s.id] ?? ''}\n${p.note ? `${p.note}\n` : ''}${p.s.heading}\n${p.text}`,
           ),
         })),
         CONVERT_TEMPLATE,

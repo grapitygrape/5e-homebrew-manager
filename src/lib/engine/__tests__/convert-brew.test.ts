@@ -16,7 +16,6 @@ const contents = [{ name: 'The Old Mill', headers: ['Upstairs'] }];
 const parts = {
   monster: [{ name: 'Giant Rat', source: 'MillXYZ' }],
   spell: [],
-  item: [{ name: 'Millstone Charm', source: 'MillXYZ' }],
   book: [section],
   contents,
 };
@@ -44,7 +43,6 @@ describe('assembleBrew', () => {
       'adventure',
       'adventureData',
       'monster',
-      'item',
     ]);
     expect(brew.$schema).toBe(BREW_SCHEMA);
     expect(brew._meta).toEqual({

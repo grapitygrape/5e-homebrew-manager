@@ -16,6 +16,26 @@
 
 ---
 
+## Reading an item from a book
+
+**An item or a variant.** A type line that names one base item ("weapon (longsword)") or none ("ring", "wondrous item") makes an `item`. One that covers several ("any sword", "mace or flail", "light armor") makes one `magicvariant` ([guide](magicvariant-conversion.md)): `requires` lists the base items or the kind, and everything about the magic goes in `inherits`, with the item's name and a space as `namePrefix`.
+
+**The base item.** An item with a base item gets `baseItem` and repeats its statistics (type, damage, properties, range, Armor Class, weight, and mastery in the 2024 rules), except where the text changes them. The type line may spell it another way ("long sword", "plate"). A staff has `"staff": true` and is also a quarterstaff, with its `type`, `baseItem` and statistics, unless the text says it can't be used as a weapon. A wondrous item has `"wondrous": true` and no `type`; an instrument has both, `INS` and `"wondrous": true`.
+
+**What gets a field.** Give a fact its field when the text grants it outright to whoever wears, holds or is attuned to the item: bonuses, resistances and immunities, a score it sets, speed, light, charges and how they come back, and the spells it casts, with how often each (`attachedSpells`: by charges, by day, at will). List every spell it casts. A curse is `curse`, a mind of its own `sentient`. What holds only for a while or under a condition stays in the text only. Add nothing the text doesn't say.
+
+**The text.** `entries` holds the whole description after the type line, word for word and in order, with its tables and how to craft it.
+
+- A paragraph is a string; bullets are a `list`; a table is a `table` (Example 4).
+- A paragraph with a bold or italic lead-in name is `{ "type": "entries", "name": "Curse", "entries": [...] }`.
+- An aside in a box is `{ "type": "inset", "entries": [...] }`.
+- Tag spells, conditions, items, creatures, dice, save DCs and attack bonuses. Tag only what the core books or this book have: a name you don't know stays plain or in italics.
+- Leave out picture lines, page anchors and captions that only repeat an item's name.
+
+**What an export broke.** Text taken from a PDF can have a sentence cut at a page or column, bullets run together, a stray letter where a bullet was, or a lost heading. Put it back as printed, from the PDF page when there is one. Don't reword anything else. A piece under its own heading with no type line, right after an item (its rarities, its crafting), is the rest of that item: put it in that item's record.
+
+---
+
 ## Property Reference
 
 ### Required

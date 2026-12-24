@@ -40,9 +40,9 @@ export const TELL_TALES: Record<
   },
 };
 
-/** The start of an item's type line: a kind, any mark between, a rarity ("Weapon (any sword). Rare"). */
+/** The start of an item's type line: a kind, any mark between, a rarity ("Weapon (any sword). Rare"), or the rarity first ("Rare weapon"). */
 const TYPE_START = new RegExp(
-  `^(?:musical )?${ITEM_KIND}s?(?:\\s*\\([^)]*\\))?\\s*[,.;:(–—-]\\s*${RARITY}\\b`,
+  `^(?:(?:musical )?${ITEM_KIND}s?(?:\\s*\\([^)]*\\))?\\s*[,.;:(–—-]\\s*${RARITY}|${RARITY} ${ITEM_KIND})\\b`,
   'i',
 );
 /** A rarity with attunement right after it, whatever the kind before it. */
@@ -64,6 +64,10 @@ function startsAsType(text: string): boolean {
   return !!m && /^\s*(?:$|[.;()]|["“]?[A-Z])/.test(text.slice(m[0].length));
 }
 
+/** A heading that is all italics, as marker can set an item's type line. */
+export const isItalicHeading = (line: string): boolean =>
+  /^\s*#+\s*\*(?!\*)[^*]+\*\s*$/.test(line);
+
 /** The words in italics a line starts with, as plain text; null when it starts otherwise, or its sentence goes on after them. */
 function italicStart(line: string): string | null {
   const m = /^\*(?!\*)([^*]+)\*(?!\*)(?!\s*[a-z])/.exec(
@@ -75,9 +79,8 @@ function italicStart(line: string): string | null {
 /**
  * The line under the heading at `h` that looks like an item's type line,
  * however it is set: run into the description, split over lines, with other
- * marks between its parts or a kind the converter doesn't know. Wider than
- * what the item parser reads, so that what it misses is told. Null when none
- * of the first three lines does. A type line set as a heading is told by the
+ * marks between its parts or a kind not listed here. Null when none of the
+ * first three lines does. A type line set as a heading is told by the
  * heading above it, the item's name.
  */
 export function itemLineUnder(L: string[], h: number, b: number): number | null {
@@ -85,7 +88,7 @@ export function itemLineUnder(L: string[], h: number, b: number): number | null 
   for (let k = h + 1; k < b && next.length < 5; k++) {
     if (!L[k].trim() || L[k].trim().startsWith('![')) continue;
     // the next heading ends it, unless it is all italics, as a type line set as one
-    if (isHeading(L[k]) && !/^\s*#+\s*\*(?!\*)[^*]+\*\s*$/.test(L[k])) break;
+    if (isHeading(L[k]) && !isItalicHeading(L[k])) break;
     next.push(k);
   }
   // A line on its own first, then its italics joined with those of the next one or two.

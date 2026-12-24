@@ -3,9 +3,9 @@
  * homebrew file.
  *
  * Ported from a Python toolkit (since retired): creatures (with those built
- * from other creatures and their gear), spells, magic items and variants,
- * backgrounds, roll tables and the book text. `npm run convert:check -- --all`
- * measures it on the test books.
+ * from other creatures and their gear), spells, backgrounds, roll tables and
+ * the book text. Magic items are only found here, not read: the model writes
+ * them (items.ts). `npm run convert:check -- --all` measures it on the test books.
  *
  * The markdown repairs, page mapping and PDF reading come from 5e-markdown
  * (synced into ../markdown), the code a notes app uses for the same files.
@@ -27,15 +27,12 @@ import {
   type FluffJson,
 } from './backgrounds.ts';
 import { parseCreatures, type CreatureSpan } from './creatures.ts';
-import { readGear, type GearItem } from './gear.ts';
+import { readGear, type GearItem, type OwnGear } from './gear.ts';
 import {
-  baseItemIndex,
-  parseItems,
-  readTypeLine,
+  itemPassages as findItems,
   restoreTypeLines,
   type BaseItem,
-  type ItemJson,
-  type MagicVariantJson,
+  type ItemPassage,
 } from './items.ts';
 import {
   buildModifications,
@@ -140,7 +137,6 @@ export interface ConvertInput {
   pageOffset?: number;
   sections: {
     spells?: SectionRange;
-    items?: SectionRange;
     backgrounds?: SectionRange;
     bookEnd?: string;
     /** The lines before the first chapter as a "Front Matter" section (default true). */
@@ -157,7 +153,7 @@ export interface ConvertInput {
     /** How many levels deep the contents go, with or without bookmarks: 1 chapters only, 2 their top-level sections (default), 3 also the subsections in those. */
     indexDepth?: number | null;
   };
-  /** The site's base items (items-base.json `baseitem`): a magic weapon or armor takes its base's statistics. */
+  /** The site's base items (items-base.json `baseitem`), for what creatures wear and carry. */
   baseItems?: BaseItem[];
   /** The site's magic and mundane items (items.json `item`): with `baseItems`, what a creature's gear may name. */
   siteItems?: GearItem[];
@@ -202,8 +198,10 @@ const untagged = (line: string): string =>
 export interface ConvertResult {
   monster: Monster[];
   spell: SpellJson[];
-  item: ItemJson[];
-  magicvariant: MagicVariantJson[];
+  /** The book's magic items: their names, pages and lines of `markdown`. The model writes their records. */
+  itemPassages: ItemPassage[];
+  /** Creatures whose AC may come from one of those items, once it has a record (`ownArmorClass`). */
+  ownGear: OwnGear;
   background: BackgroundJson[];
   backgroundFluff: FluffJson[];
   /** Paragraphs the markdown put inside the backgrounds that the PDF prints before them: the start of their chapter (book text). */
@@ -281,6 +279,8 @@ export function convertBook(input: ConvertInput): ConvertResult {
   let L = text.split('\n');
   let { pages } = linePages(L, input.meta, input.pdfText?.split('\f'));
   let outline: OutlineAnchor[] = [];
+  /** The headings added from the bookmarks: the export doesn't have them. */
+  let lost: ReadonlySet<string> | undefined;
   const chapterNotes: string[] = [];
   let bookmarks = input.bookmarks?.length ? input.bookmarks : undefined;
   if (bookmarks) {
@@ -309,10 +309,11 @@ export function convertBook(input: ConvertInput): ConvertResult {
     const had = new Set(L.filter(isHeading).map((l) => norm(stripMd(l))));
     L = added.lines;
     pages = added.pages!;
+    const heads = L.flatMap((l, i) =>
+      isHeading(l) && !had.has(norm(stripMd(l))) ? [i] : [],
+    );
+    lost = new Set(heads.map((i) => norm(stripMd(L[i]))));
     if (input.pdfText) {
-      const heads = L.flatMap((l, i) =>
-        isHeading(l) && !had.has(norm(stripMd(l))) ? [i] : [],
-      );
       const items = restoreTypeLines(
         L,
         pages,
@@ -383,7 +384,7 @@ export function convertBook(input: ConvertInput): ConvertResult {
     report,
   });
 
-  // What the source says it has (SAFE-3): spells and items the config names no section for are read where their lines are.
+  // What the source says it has (SAFE-3): spells the config names no section for are read where their lines are.
   let bookEndLine = L.length;
   if (input.sections.bookEnd)
     try {
@@ -393,15 +394,12 @@ export function convertBook(input: ConvertInput): ConvertResult {
     }
   const told = tellTaleLines(L, 0, bookEndLine);
   const foundNotes: string[] = [];
-  const sectionOr = (
-    sec: SectionRange | undefined,
-    kind: CountedKind,
-  ): [number, number] | null => {
-    if (sec) return range(sec);
-    const r = foundRange(L, told[kind], bookEndLine);
+  const spellSection = (): [number, number] | null => {
+    if (input.sections.spells) return range(input.sections.spells);
+    const r = foundRange(L, told.spell, bookEndLine);
     if (r)
       foundNotes.push(
-        `${TELL_TALES[kind].noun}s: the config names no section; read from '${stripMd(L[r[0]])}' (page ${pageOf(r[0])}), the first with a '${TELL_TALES[kind].label}' line, to the end of the book`,
+        `spells: the config names no section; read from '${stripMd(L[r[0]])}' (page ${pageOf(r[0])}), the first with a '${TELL_TALES.spell.label}' line, to the end of the book`,
       );
     return r;
   };
@@ -409,7 +407,7 @@ export function convertBook(input: ConvertInput): ConvertResult {
   let spell: SpellJson[] = [];
   let spellSpans = new Map<number, [number, string]>();
   const otherClasses = new Map<string, string[]>();
-  const spellRange = sectionOr(input.sections.spells, 'spell');
+  const spellRange = spellSection();
   if (spellRange) {
     const [a, b] = spellRange;
     const spellOpts = {
@@ -422,7 +420,7 @@ export function convertBook(input: ConvertInput): ConvertResult {
       otherClasses,
     };
     ({ spells: spell, spans: spellSpans } = parseSpells(L, a, b, spellOpts));
-    // A spell the book prints away from its spells section (a subclass's own cantrip): read on its own, as items are.
+    // A spell the book prints away from its spells section (a subclass's own cantrip): read on its own.
     if (input.sections.spells)
       for (const t of told.spell) {
         if (t >= a && t < b) continue;
@@ -449,80 +447,31 @@ export function convertBook(input: ConvertInput): ConvertResult {
     );
   }
 
-  let item: ItemJson[] = [];
-  let magicvariant: MagicVariantJson[] = [];
-  let itemSpans = new Map<number, [number, string]>();
-  const itemRange = sectionOr(input.sections.items, 'item');
-  if (itemRange) {
-    const [a, b] = itemRange;
-    const warn: string[] = [];
-    const itemOpts = {
-      source: input.source,
-      pageOf,
-      tagger,
-      baseItems: baseItemIndex(input.baseItems ?? []),
-      editionBaseItems: baseItemIndex(
-        input.baseItems ?? [],
-        input.edition === 'one' ? 'XPHB' : 'PHB',
+  // Text a break cut off in a spell, completed from the PDF.
+  if (input.pdfText && spell.length)
+    report.section(
+      'Spells completed from the PDF',
+      completeFromPdf(
+        spell as unknown as Monster[],
+        input.pdfText,
+        tagger,
+        new Map(spell.map((s) => [s.name, s.page - offset])),
       ),
-      edition: input.edition,
-      warn,
-      pdfText: input.pdfText,
-    };
-    ({
-      items: item,
-      magicvariants: magicvariant,
-      spans: itemSpans,
-    } = parseItems(L, a, b, itemOpts));
-    // An item the book prints away from its items section (a reward in an encounter): read on its own, heading to heading.
-    if (input.sections.items)
-      for (const t of told.item) {
-        if (t >= a && t < b) continue;
-        let h = t;
-        while (h > 0 && !isHeading(L[h])) h--;
-        let e = t + 1;
-        // (a type line set as a heading is the item's own)
-        while (e < bookEndLine && (!isHeading(L[e]) || readTypeLine(L, e))) e++;
-        if (itemSpans.has(h)) continue;
-        const one = parseItems(L, h, e, itemOpts);
-        const have = new Set(item.map((x) => x.name.toLowerCase()));
-        const got = one.items.filter((x) => !have.has(x.name.toLowerCase()));
-        if (!got.length) continue;
-        item.push(...got);
-        for (const [k, v] of one.spans) itemSpans.set(k, v);
-        foundNotes.push(
-          `magic items: ${got.map((x) => `'${x.name}'`).join(', ')} (page ${pageOf(h)}) read outside the items section`,
-        );
-      }
-    // Text a break cut off, completed from the PDF: the items, the variants (named, sharing their entries) and the spells.
-    const ents = [
-      ...item,
-      ...magicvariant.map((v) => ({ ...v.inherits, name: v.name })),
-      ...spell,
-    ];
-    const fixed = input.pdfText
-      ? completeFromPdf(
-          ents as unknown as Monster[],
-          input.pdfText,
-          tagger,
-          // name → PDF page (the Python's dict: a variant's page wins over a spell of the same name)
-          new Map(
-            [
-              ...item,
-              ...spell,
-              ...ents.slice(item.length, -spell.length || undefined),
-            ].map((e) => [
-              e.name as string,
-              (e as unknown as { page: number }).page - offset,
-            ]),
-          ),
-        )
-      : [];
-    report.section('Item parser notes and repairs', [...warn, ...fixed]);
-  }
+    );
+
+  // The magic items' places. Their names link and embed them; their records are the model's.
+  const items = findItems(L, bookEndLine, {
+    pageOf,
+    pdfText: input.pdfText,
+    lost,
+  });
+  const itemSpans = new Map(
+    items.map((x): [number, [number, string]] => [x.start, [x.end, x.name]]),
+  );
   // What creatures wear, wield or carry: the 2024 Gear line, Special Equipment, named NPCs and boxes.
+  let ownGear: OwnGear = {};
   if (input.gear !== false)
-    readGear({
+    ownGear = readGear({
       monsters: monster,
       modMonsters: mods.monsters,
       named: mods.named,
@@ -530,7 +479,7 @@ export function convertBook(input: ConvertInput): ConvertResult {
       bases: mods.bases,
       L,
       text: fixedText,
-      items: item,
+      items: items.map(({ name }) => ({ name })),
       siteItems: input.siteItems ?? [],
       baseItems: input.baseItems ?? [],
       source: input.source,
@@ -738,7 +687,12 @@ export function convertBook(input: ConvertInput): ConvertResult {
   placeRollTables(book, rolls, {
     convert: (x) => tagger.convert(x),
     log: rollLog,
-    elsewhere: [...background, ...item, ...spell],
+    // an item's table stays with it: its text goes to the model
+    elsewhere: [
+      ...background,
+      ...items.map((x) => L.slice(x.start, x.end).map(stripMd).join(' ')),
+      ...spell,
+    ],
   });
   report.section('Book text: tables', tableLog);
   report.section('Roll tables', rollLog);
@@ -768,14 +722,12 @@ export function convertBook(input: ConvertInput): ConvertResult {
   // The book's own items, for italic item names anywhere in the text.
   tagger.addNames(
     'items',
-    item.map((i) => i.name),
+    items.map((i) => i.name),
     input.source,
   );
   tagger.retag([
     monster,
     spell,
-    item,
-    magicvariant,
     background,
     backgroundFluff,
     backgroundIntro,
@@ -787,8 +739,6 @@ export function convertBook(input: ConvertInput): ConvertResult {
   for (const x of [
     monster,
     spell,
-    item,
-    magicvariant,
     background,
     backgroundFluff,
     fluff,
@@ -803,8 +753,6 @@ export function convertBook(input: ConvertInput): ConvertResult {
       JSON.stringify([
         monster,
         spell,
-        item,
-        magicvariant,
         background,
         fluff,
         book,
@@ -814,8 +762,8 @@ export function convertBook(input: ConvertInput): ConvertResult {
   return {
     monster,
     spell,
-    item,
-    magicvariant,
+    itemPassages: items,
+    ownGear,
     background,
     backgroundFluff,
     backgroundIntro,

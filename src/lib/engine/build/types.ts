@@ -7,6 +7,7 @@
  */
 import type { Obj } from '../../util.ts';
 import type { BookCoverage } from '../convert/coverage.ts';
+import type { OwnGear } from '../convert/gear.ts';
 import type { RecordNote } from '../convert/report.ts';
 import type { Bookmark, PdfWord } from '../markdown/index.ts';
 
@@ -143,11 +144,23 @@ export interface PdfStored {
   bookmarks?: Bookmark[];
 }
 
+/** A magic item code found in the book: its name, its printed page and, when the export lost its name, the heading before it. */
+export interface BuildItemPassage {
+  name: string;
+  page: number;
+  after?: string;
+}
+
 /** The converter's records, kept in `source/converted.json`. Lists other than `monster` and `spell` are unset in a run started before they were kept. */
 export interface BuildConverted {
   monster: Obj[];
   spell: Obj[];
   monsterFluff?: Obj[];
+  /** The book's magic items; requests write their records. */
+  itemPassages?: BuildItemPassage[];
+  /** Creatures whose Armor Class may come from one of those items, set when the brew lands. */
+  ownGear?: OwnGear;
+  /** Items code read, before requests wrote them: only in a run that was past its sort by then. */
   item?: Obj[];
   magicvariant?: Obj[];
   background?: Obj[];

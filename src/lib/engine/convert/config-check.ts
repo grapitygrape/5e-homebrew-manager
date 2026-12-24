@@ -63,7 +63,7 @@ export const BOOK_CONFIG_FIELDS: readonly ConfigField[] = [
   ['cleanup.fixes', [], 'Book-specific text fixes: [find, replace, expected count, reason]. A count mismatch stops the build.'],
   ['bases', ['bestiary/bestiary-mm.json'], 'Site bestiaries that "uses the game statistics of a ..." boxes may copy (relative to inputs.data).'],
   ['sections.spells', null, 'The spell chapter: {"start": heading, "end": next heading, or null to the end of the book}.'],
-  ['sections.items', null, 'The magic item chapter: {"start": heading, "end": next heading, or null}.'],
+  ['sections.items', null, 'Not used any more: magic items are found by their type lines, anywhere in the book. Older configs may still name it.'],
   ['sections.backgrounds', null, 'The backgrounds chapter: {"start": heading, "end": next heading, or null}.'],
   ['sections.bookEnd', null, 'First heading after the book text (often "Open Game License"); default: end of file.'],
   ['sections.tableOfContents', null, 'The table of contents heading; front matter stops there.'],

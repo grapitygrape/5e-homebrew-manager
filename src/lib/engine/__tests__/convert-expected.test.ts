@@ -214,7 +214,7 @@ describe('convertBook: records the export got wrong around', () => {
     ]);
   });
 
-  it('reads a magic item printed outside the items section', () => {
+  it('finds a magic item wherever the book prints it', () => {
     const items = convertBook({
       markdown: [
         '# Treasure',
@@ -237,9 +237,9 @@ describe('convertBook: records the export got wrong around', () => {
       ].join('\n'),
       refs: REFS,
       source: 'TestBook',
-      sections: { items: { start: 'Treasure', end: 'The Lair' } },
+      sections: {},
     });
-    expect(items.item.map((i) => i.name)).toEqual([
+    expect(items.itemPassages.map((i) => i.name)).toEqual([
       'Ember Wand',
       'Bone Key',
     ]);
@@ -315,14 +315,15 @@ describe('convertBook: records the export got wrong around', () => {
       ].join('\n'),
       refs: REFS,
       source: 'TestBook',
-      sections: { items: { start: 'Treasure', end: 'Brewing' } },
+      sections: {},
     });
+    expect(prices.itemPassages.map((i) => i.name)).toEqual(['Ember Wand']);
     expect(prices.report.needs.filter((n) => /not read/.test(n))).toEqual([]);
   });
 });
 
-describe('convertBook: an item heading that made no record', () => {
-  const needs = (...lines: string[]) => {
+describe('convertBook: an item whose type line is set another way', () => {
+  const found = (...lines: string[]) => {
     const r = convertBook({
       markdown: [
         '# Treasure',
@@ -343,12 +344,11 @@ describe('convertBook: an item heading that made no record', () => {
       ].join('\n'),
       refs: REFS,
       source: 'TestBook',
-      sections: { items: { start: 'Treasure', end: 'The End' } },
+      sections: {},
     });
     return {
-      items: r.item.map((i) => i.name),
+      items: r.itemPassages.map((i) => i.name),
       needs: r.report.needs.filter((n) => /not read/.test(n)),
-      records: r.report.records.map((x) => x.name),
     };
   };
 
@@ -361,12 +361,8 @@ describe('convertBook: an item heading that made no record', () => {
     ['after a first line', ['*A gift of the fen.*', '', '*Ring, rare* The band is cold.']],
     ['after a first line, with attunement', ['*A gift of the fen.*', '', '*Ring, rare (requires attunement)*']],
     ['a heading split in two', ['## *Weapon (any sword),*', '', '*Rare*']],
-  ])('is told when its type line is %s', (_, lines) => {
-    const r = needs(...lines);
-    expect(r.items).toEqual(['Ember Wand']);
-    expect(r.needs).toHaveLength(1);
-    expect(r.needs[0]).toMatch(/^1 magic item not read/);
-    expect(r.records).toEqual(['Odd Thing']);
+  ])('is found when its type line is %s', (_, lines) => {
+    expect(found(...lines)).toEqual({ items: ['Ember Wand', 'Odd Thing'], needs: [] });
   });
 
   it.each([
@@ -376,7 +372,7 @@ describe('convertBook: an item heading that made no record', () => {
     ['*Deep Speech, Common*'],
     ['A rare ring lies here.'],
     ['Weapons. Rarely found here.'],
-  ])('stays quiet on "%s"', (line) => {
-    expect(needs(line).needs).toEqual([]);
+  ])('is none for "%s"', (line) => {
+    expect(found(line)).toEqual({ items: ['Ember Wand'], needs: [] });
   });
 });

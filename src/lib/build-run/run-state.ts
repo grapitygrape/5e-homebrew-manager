@@ -89,10 +89,10 @@ export const byFirstSection = (a: BuildCallState, b: BuildCallState): number =>
   a.sections[0].localeCompare(b.sections[0], undefined, { numeric: true }) || a.attempts - b.attempts;
 
 /** The brew lists the converter fills, in the order they land. */
-export const CONVERTED_PROPS = ['monster', 'monsterFluff', 'spell', 'item', 'magicvariant', 'background', 'backgroundFluff'] as const;
+export const CONVERTED_PROPS = ['monster', 'monsterFluff', 'spell', 'background', 'backgroundFluff'] as const;
 
-/** The converter's own records, by brew list. */
+/** The converter's own records, by brew list; a run from before requests wrote the magic items has those too. */
 export const convertedLists = (c: BuildConverted | undefined): [string, Obj[]][] =>
-  CONVERTED_PROPS.map((p) => [p, c?.[p] ?? []]);
+  [...CONVERTED_PROPS, 'item' as const, 'magicvariant' as const].map((p) => [p, c?.[p] ?? []]);
 
 export const normName = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');

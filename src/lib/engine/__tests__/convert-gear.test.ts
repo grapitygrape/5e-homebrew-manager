@@ -8,10 +8,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   armorClassFromGear,
-  baseItemIndex,
   convertBook,
   gearFromText,
   loadItemIndex,
+  ownArmorClass,
   type BaseItem,
   type GearItem,
   type Monster,
@@ -47,11 +47,7 @@ const BASE_ITEMS: BaseItem[] = [
 ];
 
 const OWN: GearItem[] = [
-  {
-    name: "Warden's Mail",
-    source: 'TST',
-    baseItem: 'chain mail|phb',
-  },
+  { name: "Warden's Mail", source: 'TST' },
   { name: 'Ring of Protection', source: 'TST' },
 ];
 
@@ -140,23 +136,36 @@ describe('gear from prose', () => {
 });
 
 describe('AC from the armour a copy wears', () => {
-  const base = baseItemIndex(BASE_ITEMS);
+  const base = new Map(
+    BASE_ITEMS.filter((b) => b.source === 'PHB').map((b) => [b.name.toLowerCase(), b]),
+  );
   it('adds Dexterity by armour type, from the first armour in the gear', () => {
     expect(
-      armorClassFromGear(['longsword|phb', 'leather armor|phb'], base, [], 14),
+      armorClassFromGear(['longsword|phb', 'leather armor|phb'], base, 14),
     ).toEqual([{ ac: 13, from: ['{@item leather armor|phb}'] }]);
-    expect(armorClassFromGear(['breastplate|phb'], base, [], 18)).toEqual([
+    expect(armorClassFromGear(['breastplate|phb'], base, 18)).toEqual([
       { ac: 16, from: ['{@item breastplate|phb}'] },
     ]);
-    expect(armorClassFromGear(['chain mail|phb'], base, [], 7)).toEqual([
+    expect(armorClassFromGear(['chain mail|phb'], base, 7)).toEqual([
       { ac: 16, from: ['{@item chain mail|phb}'] },
     ]);
-    expect(armorClassFromGear(['longsword|phb'], base, [], 10)).toBeNull();
+    expect(armorClassFromGear(['longsword|phb'], base, 10)).toBeNull();
   });
 
-  it("takes the book's own armour through its base item", () => {
-    expect(armorClassFromGear(["warden's mail|TST"], base, OWN, 12)).toEqual([
-      { ac: 16, from: ["{@item warden's mail|TST}"] },
+  it("takes the book's own armour once it has a record", () => {
+    expect(armorClassFromGear(["warden's mail|TST"], base, 12)).toBeNull();
+    const wearers = {
+      'Fen Warden': { gear: ["fen ring|TST", "warden's mail|TST"], dex: 14 },
+    };
+    const monsters: Record<string, unknown>[] = [{ name: 'Fen Warden' }];
+    ownArmorClass(wearers, monsters, [{ name: 'Fen Ring', type: 'RG|DMG' }]);
+    expect(monsters[0]).not.toHaveProperty('ac');
+    ownArmorClass(wearers, monsters, [
+      { name: 'Fen Ring', type: 'RG|DMG' },
+      { name: "Warden's Mail", type: 'MA|XPHB', ac: 15 },
+    ]);
+    expect(monsters[0].ac).toEqual([
+      { ac: 17, from: ["{@item warden's mail|TST}"] },
     ]);
   });
 });

@@ -3,7 +3,7 @@
  * every guess for the creator to confirm.
  *
  * A book config (the toolkit's `book.json`) tells the converter what the book
- * is called, where its spells, items and backgrounds start and end, how its
+ * is called, where its spells and backgrounds start and end, how its
  * printed page numbers relate to the PDF's, and which creatures are built from
  * other creatures. Build New Source drafts one from the book itself, shows the
  * notes ("must be unique on the site", "guessed from 154 printed page
@@ -584,7 +584,7 @@ export function draftTitle(info: PdfInfo | undefined, fileName = ''): string {
   return t.replace(TITLE_TAGS, '');
 }
 
-/** Spells, items and backgrounds sections: a bookmark that is a heading, proved by what its text holds. */
+/** The spells and backgrounds sections (magic items are found by their type lines, wherever they are): a bookmark that is a heading, proved by what its text holds. */
 const SECTION_GUESSES: [
   keyof BookConfig['sections'],
   RegExp,
@@ -592,7 +592,6 @@ const SECTION_GUESSES: [
   number,
 ][] = [
   ['spells', /\bspells\b|\bspell descriptions\b/, /Casting Time/, 2],
-  ['items', /magic items?|treasures?$|\bitems?\b/, ITEM_TYPE_LINE, 1],
   ['backgrounds', /backgrounds?\b/, /Skill Proficienc/, 1],
 ];
 

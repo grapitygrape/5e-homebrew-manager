@@ -33,6 +33,10 @@
  * and model gaps. Needs the report ties to no record have no type: they are
  * counted apart and listed below the line. Nothing is compared with
  * accepted.json, and --accept is refused.
+ *
+ * Magic items are found here but not written: in Build New Source the model
+ * writes them from the book's text. Their text counts as kept, their number
+ * is compared with the records accepted before, and the results say so.
  */
 import {
   existsSync,
@@ -68,6 +72,7 @@ import {
 } from '../src/lib/engine/audit/schema-validate.ts';
 import { readBookInput } from './lib/book-input.ts';
 import {
+  codeItems,
   compareResults,
   typeResults,
   type BookResults,
@@ -106,6 +111,11 @@ async function convertAndMeasure(
     now: Math.floor(Date.now() / 1000),
     today: new Date().toISOString().slice(0, 10),
   });
+  // A magic item's text goes to the model whole: here it stands in for the record.
+  const lines = result.markdown.split('\n');
+  const itemText = result.itemPassages
+    .map((p) => lines.slice(p.start, p.end).join('\n'))
+    .join('\n');
   const cover = bookCoverage(
     {
       markdown: result.markdown,
@@ -115,7 +125,7 @@ async function convertAndMeasure(
       bookEnd: input.sections.bookEnd,
     },
     // with the fluff: creature and background descriptions are book text too
-    renderFile(brew, 'text', { fluff: true }),
+    `${renderFile(brew, 'text', { fluff: true })}\n${itemText}`,
   );
   return { cfg, srd, warnings, result, brew: brew as Obj, cover };
 }
@@ -190,6 +200,7 @@ async function bookResults(
       pdf: cover.pdf ? one(cover.pdf.percent) : null,
     },
     records,
+    items: result.itemPassages.length,
     schema: issues && issues.length,
     needs: result.report.needs.length,
     foundry: { documents: docs.length, failed: exp.failed.length },
@@ -203,6 +214,7 @@ const summary = (r: BookResults) =>
   [
     `kept ${r.kept.markdown}%${r.kept.pdf == null ? '' : ` / ${r.kept.pdf}%`}`,
     `${Object.values(r.records).reduce((a, b) => a + b, 0)} records`,
+    r.items ? `${r.items} magic items found for the model to write` : null,
     r.schema == null ? null : `${r.schema} schema issues`,
     `${r.needs} needs`,
     `${r.foundry.documents} Foundry documents${r.foundry.failed ? ` (${r.foundry.failed} failed)` : ''}`,
@@ -260,6 +272,12 @@ async function checkAll(
       continue;
     }
     if (r.ofType) {
+      if (type!.key === 'item') {
+        console.log(
+          `${id}: item: ${r.items} magic items found; the model writes them in Build New Source`,
+        );
+        continue;
+      }
       console.log(`${id}: ${typeLine(type!.key, r.ofType)}`);
       for (const n of [...r.ofType.needs, ...r.ofType.untied])
         console.log(`  need: ${n}`);
@@ -272,6 +290,10 @@ async function checkAll(
       console.log('  new: nothing accepted yet');
       continue;
     }
+    if (codeItems(was))
+      console.log(
+        `  the accepted results hold ${codeItems(was)} magic items code wrote; the model writes them now, so Foundry documents (${was.foundry.documents} → ${r.foundry.documents}) and model gaps (${was.gaps} → ${r.gaps}) are not compared until the next --accept`,
+      );
     for (const c of compareResults(was, r))
       console.log(
         `  ${c.worse ? 'worse' : 'better'}: ${c.what} ${c.was} → ${c.now}`,
@@ -342,6 +364,10 @@ async function checkOne(): Promise<number> {
   };
   print('markdown → brew', cover.markdown);
   if (cover.pdf) print('PDF text → brew', cover.pdf);
+  if (result.itemPassages.length)
+    console.log(
+      `magic items: ${result.itemPassages.length} found, their text counted as kept; the model writes them in Build New Source`,
+    );
   if (result.report.needs.length) {
     console.log(`needs: ${result.report.needs.length}`);
     for (const n of result.report.needs) console.log(`  ${n}`);

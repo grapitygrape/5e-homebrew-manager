@@ -10,6 +10,7 @@ import {
   outlineText,
   PART_PROPS,
   recordKey,
+  sectionItems,
   sectionOfName,
   type BuildConverted,
   type BuildFailure,
@@ -23,6 +24,7 @@ import {
   bookContents,
   bookCoverage,
   listedCoverage,
+  ownArmorClass,
   type BookSection,
 } from '#lib/engine/convert/index.ts';
 import { renderFile } from '#lib/engine/json-renderer/api/index.ts';
@@ -189,6 +191,17 @@ function landedBrew(
     }
 
   listBookClasses(lists, src.converted?.spellClasses);
+
+  if (src.converted?.ownGear) ownArmorClass(src.converted.ownGear, lists.monster ?? [], lists.item ?? []);
+
+  // The book text embeds each magic item by the name code found: one no record has would show nothing there.
+  const named = new Set([...(lists.item ?? []), ...(lists.magicvariant ?? [])].map((r) => normName(String(r.name ?? ''))));
+  const failedAt = new Set(build.failed.map((f) => f.section));
+  if (src.converted?.itemPassages)
+    for (const [section, { list }] of Object.entries(sectionItems(outline, outlineText(src.markdown).split('\n'), src.converted.itemPassages, build.types)))
+      for (const { name } of list)
+        if (!named.has(normName(name)) && !failedAt.has(section))
+          failed.push({ section, name, reason: 'the book has a magic item of this name, but no record made has it: look for it under another name' });
 
   const secs = Math.floor(at.getTime() / 1000);
   const book = mergedBook(src.converted, outline, pieces);

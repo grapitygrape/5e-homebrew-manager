@@ -37,6 +37,8 @@
 >
 > The units are at the top of the nightly queue in the rebuild's
 > RENDERER-PROGRESS.md. The converter below is frozen: it may do less, never more.
+> Magic items are done (2026-12-24): code finds them, the model writes them (see
+> "Magic items" below).
 
 This is the first step of the app's creator goal (see the README): a creator's
 own book, as Markdown and optionally its PDF, becomes homebrew JSON. That JSON
@@ -86,10 +88,7 @@ hand, or from any other source that follows the format in 5e-markdown's
    first paragraph printed after the title). Under a heading added this way
    an item's type line can be lost too (a picture in place of its name and
    type line): when the PDF prints one right under that name, it is put back
-   (`restoreTypeLines`), with the lines of the description printed between
-   it and the first text the markdown has. One that looks like a type line
-   but can't be read goes in as printed, so the item is told as not read.
-   Without bookmarks (no PDF), the
+   (`restoreTypeLines`), so the item is found. Without bookmarks (no PDF), the
    markdown's own headings stand in for them (below).
 6. Creatures: every stat block in the book (2014 and 2024 layouts,
    `statblock.ts`), with what the markdown lost read from the PDF: a 2024
@@ -101,27 +100,12 @@ hand, or from any other source that follows the format in 5e-markdown's
    warning. A table row that names Armor Class with no value after it (an
    adventure's table of terms: "| Armor Class | AC | A measure of …") isn't
    taken for a stat block.
-7. Each section the config names, parsed into entities: spells, then magic
-   items and magic variants (`items.ts`: the italic type line gives rarity,
-   attunement and the base item, whose statistics come from the site's
-   `items-base.json` passed as `baseItems`; "Weapon (any sword)" becomes a
-   magic variant, as do several base items ("Weapon (mace or flail)", the
-   book's edition's) and a kind of armor ("Armor (light)"); bonuses, charges, resistances and the spells an item casts
-   are read from its text). The type line is also read when it has periods
-   between its parts or attunement without parentheses ("*Weapon (any
-   sword). Rare. Requires Attunement by a Monk.*"), when it runs into the
-   description ("*Ring, rare* This band …": the rest of the line starts the
-   text), and when it is split over up to three italic lines, or attunement
-   stands on the line after (`readTypeLine`); set any of these ways, its kind
-   must be one the rules have, so a sentence isn't taken for one. "Instrument"
-   and "Instrument (lute)" are written as the site writes its magic
-   instruments: `type` INS (`INS|XPHB` in a 2024 book), `wondrous`, and the
-   `baseItem` of the book's edition when the line names one the site has. A
+7. Each section the config names, parsed into entities: spells first. A
    spell's level line is 2014's ("*3rd-level
    abjuration*") or 2024's ("*Level 3 Abjuration (Cleric, Wizard)*", which
-   also gives its classes). An item's body goes through `book.ts`, the block
-   builder book text will use. Text a break cut off in items and spells is
-   completed from the PDF text. Then backgrounds (`backgrounds.ts`): skill,
+   also gives its classes). Text a break cut off in a spell is completed from
+   the PDF text. Then the magic items' places (`items.ts`; "Magic items"
+   below). Then backgrounds (`backgrounds.ts`): skill,
    tool and language proficiencies as data, "(dN)" characteristics tables,
    "Variant …" as a copy of its background, the text before the
    proficiencies as its description; paragraphs the PDF prints before a
@@ -318,7 +302,7 @@ the text can't tell those from emphasis.
 
 Before converting, the creator needs a config: the book's title and source
 id, its type, edition and levels, how printed page numbers relate to PDF
-pages, where its spells, items and backgrounds start and end, and the
+pages, where its spells and backgrounds start and end, and the
 creatures built from other creatures. `draftBookConfig(input)`
 (`draft-config.ts`) guesses all of
 it from the markdown, the PDF's text and bookmarks and its document
@@ -395,13 +379,13 @@ the creator accepts.
 
 Build New Source starts by drafting a config from the book (`draftBookConfig`;
 without PDF bookmarks the markdown's headings stand in for them when it looks
-for the spells, items and backgrounds sections), converts with it (its
+for the spells and backgrounds sections), converts with it (its
 sections, its boxes and its page offset), and keeps every list. Records,
 prompts and lost passages all give printed pages: the prompt labels each PDF
 page with its printed number, and the offset is kept with the converter's
 records (`converted.pageOffset`). Each record is checked against the schema as a model's record is;
 one that fails is taken out and its section asked with the reason. A section
-sorted as spell, item or background is done when the converter made a record
+sorted as spell or background is done when the converter made a record
 of its heading's name. The converter's needs and warnings are shown with the
 failed list. The `book` and `bookData` it lands are the converter's chapters
 and contents. A section the
@@ -421,18 +405,48 @@ The converter also counts what the book says it has (`convert/expected.ts`):
 creatures, a short item-kind-and-rarity line for magic items, "Skill
 Proficiencies" for backgrounds. A line no record of its kind holds is a need
 with its pages. For magic items the first three lines under a heading are
-also read more loosely than the item parser reads them: italics or a line
-that starts with a kind and a rarity whatever marks stand between, run into
-the description or split over lines, a rarity with "requires attunement"
-right after it, or an italic line of an unknown kind and a rarity ("*Trinket
-(bone). Rare.*", made up). So a type line set in a way the parser doesn't
-know is told, by its item's heading, instead of staying book text without a
-word; a sentence that only mentions a kind and a rarity isn't counted.
-Spells and magic items the config names no section for are
-read from the heading above their first such line to the end of the book. A
-magic item outside a named items section is read on its own, from the heading
-above its line to the next heading, unless the section already has one of
-that name.
+read loosely: italics or a line that starts with a kind and a rarity whatever
+marks stand between, run into the description or split over lines, a rarity
+with "requires attunement" right after it, or an italic line of an unknown
+kind and a rarity ("*Trinket (bone). Rare.*", made up). A sentence that only
+mentions a kind and a rarity isn't counted.
+Spells the config names no section for are read from the heading above their
+first such line to the end of the book.
+
+### Magic items
+
+Code finds a book's magic items; the model writes them, from the book's own
+text. In a blind test on 30 items from four books (unit 3, 2014 and
+2024 rules), code alone got 10 right and 12 wrong, the model from the text 25
+right and none wrong, and code's draft beside the text added nothing.
+
+What code does:
+
+- **Finds them** (`convert/items.ts`): a heading with a type line under it,
+  anywhere in the book, with its printed page. One whose heading or type line
+  the export lost is found from the PDF. The config's `sections.items` isn't
+  used any more.
+- **Uses the names**: the book text embeds each item, italic item names
+  become links, and creatures' gear can name them. A roll table inside an item
+  is left out of the book text. A creature built from another that wears the
+  book's own armor gets its Armor Class when the file is written, from the
+  model's record (`ownArmorClass`).
+- **Asks for them** (`build/convert-calls.ts`, `build/item-request.ts`): every
+  section sorted as an item, and the items found in a section sorted as
+  anything else. A section right after an item with no item of its own (a table
+  of its rarities) stays in the same request.
+- **Checks them**: the schema, one retry with the reason, and at the end a
+  note for each item the book shows that no record is named for.
+
+The request holds the two item guides (their "Reading an item from a book"
+says what is an item and what a variant, which facts get a field, and what an
+export breaks), and the facts of the book's rules made from the site's
+`items-base.json`, or the SRD's: type codes, every core weapon, armor and
+instrument with its statistics, the kinds a variant can require, and the
+source each tag takes.
+
+A run started before this that has passed its sort keeps the items code read;
+one still at its sort asks for them.
 
 The drafted config's boxes (`suggestBoxes`) include a creature whose stat
 block holds only what changes: a heading marked with an asterisk, and a note
@@ -459,6 +473,10 @@ compared with the results last accepted (`accepted.json` beside the list).
 A drop (fewer words, records or documents; more issues, needs, failures or
 gaps) prints as "worse" and the run exits 1; a book that doesn't run fails
 it too. `--accept` keeps the run's results once its changes are checked.
+Magic items are found but not written here, so a line says how many were
+found, their text counts as kept, and their number is compared with the item
+records accepted before. While the accepted results still hold those records,
+Foundry documents and model gaps aren't compared for that book.
 The list names each book's config, relative to the list; `srd` leaves the
 site data out:
 
@@ -546,8 +564,8 @@ report: the count of what the book has missed them too. Every item type line
 in the 8 books' PDF text now has its record. No other book has a new or lost
 record; the footnote repair (step 1) also changes the text of 2 other items
 of B and one paragraph of A.
-An item's "+1 bonus to your spell attack rolls and spell save DC" and "+3
-bonus to attack rolls and damage rolls" are read as bonuses.
+Since 2026-12-24 the item and magic variant records above are the model's and
+not in these counts (27 in A, 54 in B, 1 in C, 3 in F: all still found).
 
 The bestiary's brew, exported to Foundry and compared with the publisher's
 own module of the book (`foundry:compare`, 2026-12-17): creatures 93.9% of
@@ -564,29 +582,6 @@ page decided. These are the choices that came out of it ("the Python" and
   nothing) are dropped, where the Python kept `""` entries (bestiary: 5
   items, 1 magic variant). A named block with nothing after its name keeps
   its blank body, as the Python does, so its name stays.
-- Attunement printed with capitals, "(Requires Attunement)" or "(Requires
-  Attunement by a Monk)", as 2024 books print it: `reqAttune` is `true` or
-  "by a Monk", where the Python kept the parenthesis ("(Requires Attunement",
-  which the page then shows), and a class or spellcaster named there is tagged
-  in `reqAttuneTags` whatever its case. The classes tagged now include those
-  without spells (barbarian, fighter, monk, rogue), as the site's own items
-  tag them; the Python listed only spellcasting classes. Bestiary: 17 items
-  and 2 magic variants (`reqAttune`), 5 of them also `reqAttuneTags`; its
-  brew still passes the schema (`brew:validate`, 0 of 467 records). Fixed
-  2026-12-17 (second night run), `convert/items.ts`, test in
-  `convert-items.test.ts`.
-- Type lines the Python read as "not mapped" and made wondrous items:
-  "Armor (any)" and "Weapon (any)" are magic variants of any armor or any
-  weapon, as "Weapon (any sword)" already was; "Wonderous Item" is a wondrous
-  item without the warning; "Weapons (shortsword)" takes the shortsword as its
-  base item. A variant keeps its attunement tags (`inherits.reqAttuneTags`, as
-  the site's variants do). Bestiary: 3 items are magic variants instead, 1
-  item gets its base item. A type line naming a kind of armor without "any"
-  ("Armor (light)") or several base items ("Weapon (mace or flail)", made
-  up) is a magic variant since 2026-12-21 (decision 84; Bestiary: 3 items);
-  one with a base item the site doesn't know stays wondrous, with the
-  warning. Fixed 2026-12-17 (second night run), `convert/items.ts`, tests in
-  `convert-items.test.ts`; the three brews pass the schema (0 of 645 records).
 - A stat block just before a group's heading named for it in the plural
   (the "Bog Imp" block, then "# Bog Imps" over its kin, made up) opens that
   group's section, as a block before its own name's heading already did;
@@ -607,18 +602,12 @@ page decided. These are the choices that came out of it ("the Python" and
   creatures with pdf.js's text 186 → 175 of 222 (pdftotext 182 → 171).
   `convert/tagger.ts`, tests in `convert-book.test.ts` (2026-12-17, second
   night run).
-- An item whose own heading and type line marker lost, its rules text kept
-  after the item before on the same page: with pdf.js's text the TS gives it
-  its own section and leaves the item before as printed; the Python run (with
-  pdftotext's text, which lists that page's titles apart from its text) kept
-  the lost item's text, and a weapon bonus read from it, in the item before
-  (bestiary, 1 item).
 - "**Range**: 120 feet", the colon outside the bold, is read as the range;
   the Python left the range special and the line as an entry (book C, 1
   spell).
 - Records the Python run missed: a bestiary creature whose stat block it
-  didn't read (its heading in the PDF's outline), a book spell and an item
-  printed outside the config's spell and item sections.
+  didn't read (its heading in the PDF's outline), and a book spell printed
+  outside the config's spell section.
 - Table cells cut inside a hyphenated word, where marker leaves a U+0002
   control character for the hyphen ("If you are re\u0002", made up), are
   completed from the PDF's text and the word joined ("reduced to 0 hit points
@@ -816,12 +805,6 @@ third-level bookmarks' subsections (decision 71).
 Each is one case in the books on hand, so left under the clean-markdown rule
 unless more turn up:
 
-- An instrument whose type line names several ("Instrument (lute or
-  moonpipe)", made up) gets no base item, with a note in the report: the
-  site has no magic variant for instruments to follow.
-- A magic variant printed outside a named items section ("Weapon (any
-  sword)" in an encounter's reward) is told as not read, but not read on its
-  own as an item there is.
 - A description and stat block that marker set out of order, and stat
   blocks set out of the book's order (a group's second member before its
   first), whose descriptions land beside the wrong block.

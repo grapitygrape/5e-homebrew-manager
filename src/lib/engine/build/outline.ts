@@ -4,6 +4,7 @@
  * request shows a model this outline, not the text. Pure.
  */
 import { linePages, repairMarkdown } from '#lib/engine/markdown/index.ts';
+import { isItalicHeading, itemLineUnder } from '../convert/expected.ts';
 
 export interface OutlineSection {
   /** `s` plus the zero-padded index. */
@@ -83,9 +84,17 @@ export function outlineOf(
   const inRange = (xs: number[] | undefined, a: number, b: number): boolean =>
     !!xs?.some((x) => x >= a && x < b);
 
-  return starts.map((h, n) => {
+  // A magic item's type line set as a heading belongs to the item's section. Its number is left out, so the
+  // sections after it keep the ids a run in progress knows them by.
+  const typeLine = starts.map(
+    (h, n) => n > 0 && starts[n - 1].real && isItalicHeading(lines[h.line]) && itemLineUnder(lines, starts[n - 1].line, lines.length) === starts[n - 1].line,
+  );
+
+  return starts.flatMap((h, n) => {
+    if (typeLine[n]) return [];
     const start = h.line;
-    const end = n + 1 < starts.length ? starts[n + 1].line : lines.length;
+    const next = starts.find((_, k) => k > n && !typeLine[k]);
+    const end = next ? next.line : lines.length;
     const body = lines.slice(h.real ? start + 1 : start, end);
     const lead = body
       .map(clean)
@@ -106,6 +115,6 @@ export function outlineOf(
     if (pages.source !== 'none') section.page = pages.pages[start];
     if (inRange(found?.creatureLines, start, end)) section.found = 'creature';
     else if (inRange(found?.spellLines, start, end)) section.found = 'spell';
-    return section;
+    return [section];
   });
 }

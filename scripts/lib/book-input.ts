@@ -116,7 +116,6 @@ export async function readBookInput(
     pageOffset: cfg.pageOffset ?? 0,
     sections: {
       spells: cfg.sections?.spells ?? undefined,
-      items: cfg.sections?.items ?? undefined,
       backgrounds: cfg.sections?.backgrounds ?? undefined,
       bookEnd: cfg.sections?.bookEnd,
       frontMatter: cfg.sections?.frontMatter ?? undefined,

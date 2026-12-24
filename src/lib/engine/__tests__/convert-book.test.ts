@@ -295,10 +295,12 @@ describe('convertBook: spells as marker sets a capitals book', () => {
       'There are a number of these strange beverages on the',
       'island.',
     ].join('\n');
-    const r = convertBook({ markdown: md, refs: REFS, source: 'TestBook', pdfText, sections: { items: { start: 'Magic Items', end: 'Appendix' } } });
-    expect(r.item.map((i) => i.name)).toEqual(['Only Members Jacket', "Painter's Sun Hat", 'Sibling Purses', 'Soda Cans']);
-    expect(r.item[1]).toMatchObject({ rarity: 'common', wondrous: true });
-    expect(JSON.stringify(r.item[0].entries)).not.toContain('hat');
+    const r = convertBook({ markdown: md, refs: REFS, source: 'TestBook', pdfText, sections: {} });
+    expect(r.itemPassages.map((i) => i.name)).toEqual(['Only Members Jacket', "Painter's Sun Hat", 'Sibling Purses', 'Soda Cans']);
+    // the export lost two of the names: each comes after the last one it has
+    expect(r.itemPassages.map((i) => i.after)).toEqual([undefined, '30 ONLY MEMBERS JACKET', undefined, '38 SIBLING PURSES']);
+    const { start, end } = r.itemPassages[0];
+    expect(r.markdown.split('\n').slice(start, end).join(' ')).not.toContain('hat');
   });
 
   it('reads a level line whose class list marker set outside the italics', () => {

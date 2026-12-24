@@ -11,6 +11,8 @@ export interface BookResults {
   kept: { markdown: number; pdf: number | null };
   /** Records by brew key. */
   records: Record<string, number>;
+  /** Magic items found in the book, for the model to write. Unset in results from when the converter wrote them itself. */
+  items?: number;
   /** Schema issues; fewer is better. Null when no schema folder was given. */
   schema: number | null;
   /** What the creator is asked to do; fewer is better. */
@@ -28,7 +30,16 @@ export interface ResultChange {
   worse: boolean;
 }
 
-/** What changed between the accepted results and this run's, worse first. */
+/** The magic item records code wrote in these results: the model writes them now (Build New Source). */
+export const codeItems = (r: BookResults): number =>
+  (r.records.item ?? 0) + (r.records.magicvariant ?? 0);
+
+/**
+ * What changed between the accepted results and this run's, worse first. Magic
+ * items count as found, whoever writes them. Accepted results that hold item
+ * records from code also hold their Foundry documents and gaps, so those two
+ * aren't compared with them.
+ */
 export function compareResults(
   was: BookResults,
   now: BookResults,
@@ -46,16 +57,20 @@ export function compareResults(
   };
   add('kept (markdown)', was.kept.markdown, now.kept.markdown);
   add('kept (PDF text)', was.kept.pdf, now.kept.pdf);
+  add('magic items found', was.items ?? codeItems(was), now.items);
   for (const k of new Set([
     ...Object.keys(was.records),
     ...Object.keys(now.records),
   ]))
-    add(`${k} records`, was.records[k] ?? 0, now.records[k] ?? 0);
+    if (now.items === undefined || (k !== 'item' && k !== 'magicvariant'))
+      add(`${k} records`, was.records[k] ?? 0, now.records[k] ?? 0);
   add('schema issues', was.schema, now.schema, true);
   add('needs', was.needs, now.needs, true);
-  add('Foundry documents', was.foundry.documents, now.foundry.documents);
+  const itemsLeft = now.items !== undefined && codeItems(was) > 0;
+  if (!itemsLeft)
+    add('Foundry documents', was.foundry.documents, now.foundry.documents);
   add('Foundry failures', was.foundry.failed, now.foundry.failed, true);
-  add('model gaps', was.gaps, now.gaps, true);
+  if (!itemsLeft) add('model gaps', was.gaps, now.gaps, true);
   return out.sort((a, b) => Number(b.worse) - Number(a.worse));
 }
 

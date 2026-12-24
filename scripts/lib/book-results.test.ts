@@ -27,6 +27,15 @@ describe('compareResults', () => {
     });
   });
 
+  it('counts magic items found against the records code wrote before, and not as lost records', () => {
+    const was: BookResults = { ...accepted, records: { ...accepted.records, item: 5, magicvariant: 2 } };
+    const now: BookResults = { ...accepted, items: 7, foundry: { documents: 17, failed: 0 }, gaps: 4 };
+    expect(compareResults(was, now)).toEqual([]);
+    expect(compareResults(was, { ...now, items: 6 })).toEqual([{ what: 'magic items found', was: 7, now: 6, worse: true }]);
+    // Once accepted, the documents and gaps are compared again.
+    expect(compareResults(now, { ...now, foundry: { documents: 16, failed: 0 } }).map((c) => c.what)).toEqual(['Foundry documents']);
+  });
+
   it("doesn't compare a measure one run lacks", () => {
     const now: BookResults = {
       ...accepted,

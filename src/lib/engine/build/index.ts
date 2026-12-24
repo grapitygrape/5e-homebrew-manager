@@ -10,6 +10,7 @@ export * from './outline.ts';
 export * from './sort.ts';
 export * from './guides.ts';
 export * from './convert-calls.ts';
+export * from './item-request.ts';
 export * from './change.ts';
 export * from './book-passage.ts';
 export * from './record-notes.ts';

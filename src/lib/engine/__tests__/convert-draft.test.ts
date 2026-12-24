@@ -346,10 +346,6 @@ describe('draftBookConfig', () => {
     expect(config.pageOffset).toBe(-2);
     expect(config.sections).toEqual({
       spells: { start: 'Spells', end: 'Open Game License' },
-      items: {
-        start: 'Appendix A: Magic Items and Spells',
-        end: 'Open Game License',
-      },
       bookEnd: 'Open Game License',
       tableOfContents: 'Table of Contents',
       // the contents' depth, a setting for every book (decision 64)

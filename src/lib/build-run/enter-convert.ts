@@ -7,13 +7,14 @@ import {
   convertCalls,
   outlineText,
   recordProblems,
+  sectionItems,
   type BuildConverted,
   type BuildFailure,
   type BuildState,
   type OutlineSection,
   type SectionType,
 } from '#lib/engine/build/index.ts';
-import { convertBook, COVERAGE_ACCEPT, keptShares, tellTaleLines } from '#lib/engine/convert/index.ts';
+import { convertBook, COVERAGE_ACCEPT, isHeading, isItalicHeading, itemLineUnder, keptShares, tellTaleLines } from '#lib/engine/convert/index.ts';
 import type { IntakeState } from '#lib/engine/intake/index.ts';
 import { renderFile } from '#lib/engine/json-renderer/api/index.ts';
 import type { Obj } from '#lib/util.ts';
@@ -27,22 +28,18 @@ import {
   nowIso,
   pdfPagesOf,
   readGuides,
-  sectionTexts,
 } from './run-state.ts';
 
 /** A converted list's records as a request names them: "the creature Postal Knight". */
 const KIND_WORDS: Record<string, string> = {
   monster: 'creature',
   spell: 'spell',
-  item: 'item',
-  magicvariant: 'magic variant',
   background: 'background',
 };
 
 /** The brew lists a section of each type makes, for telling whether the converter made it. */
 const TYPE_PROPS: Partial<Record<SectionType, string[]>> = {
   spell: ['spell'],
-  item: ['item', 'magicvariant'],
   background: ['background'],
   creature: ['monster'],
 };
@@ -68,6 +65,17 @@ function bookTextOf(converted: BuildConverted, source: string): string {
   );
 }
 
+/** A section's text without its magic items: the book text embeds those, and requests of their own write them. */
+function textWithoutItems(s: OutlineSection, lines: string[]): string {
+  const out: string[] = [];
+  let inItem = false;
+  for (let i = s.start; i < s.end; i++) {
+    if (isHeading(lines[i]) && !(inItem && isItalicHeading(lines[i]))) inItem = itemLineUnder(lines, i, lines.length) != null;
+    if (!inItem) out.push(lines[i]);
+  }
+  return out.join('\n');
+}
+
 /** Each contiguous run of spell sections. */
 function spellRuns(outline: OutlineSection[], types: Record<string, SectionType>): OutlineSection[][] {
   const runs: OutlineSection[][] = [];
@@ -84,8 +92,9 @@ function spellRuns(outline: OutlineSection[], types: Record<string, SectionType>
 /**
  * The sorted run's convert requests: the converter takes the stat blocks it
  * found and each run of spells the sort named;
- * everything else sorted (but `skip`) becomes requests. Saved with the state
- * in one write, so a stop before it re-enters here.
+ * everything else sorted (but `skip`) becomes requests, and so does every
+ * magic item code found, whatever its section was sorted as. Saved with the
+ * state in one write, so a stop before it re-enters here.
  */
 export async function enterConvert(
   file: string,
@@ -98,7 +107,14 @@ export async function enterConvert(
   const { source, types } = build;
   const src = await io.loadSource(file);
 
-  let converted = src.converted ?? { monster: [], spell: [] };
+  let converted: BuildConverted = src.converted ?? { monster: [], spell: [] };
+  if (converted.item || converted.magicvariant) {
+    // A run started before requests wrote the magic items: what code read of them goes, and they are asked.
+    converted = { ...converted };
+    delete converted.item;
+    delete converted.magicvariant;
+    await io.saveSource(file, { ...src, converted });
+  }
   const lines = outlineText(src.markdown).split('\n');
   const validate = (await io.validator?.().catch(() => null)) ?? undefined;
   /** The records of `list` that pass the schema check, and why the others don't. */
@@ -161,7 +177,7 @@ export async function enterConvert(
     }
   }
 
-  // A spell, item or background section is done when the converter made a record of its name, or, for a
+  // A spell or background section is done when the converter made a record of its name, or, for a
   // section grouping several ("1st-Level Spells"), one named by a heading in it for each record line it holds.
   for (const s of outline) {
     const type = types[s.id];
@@ -172,7 +188,7 @@ export async function enterConvert(
       handled.add(s.id);
       continue;
     }
-    const kind = type as 'spell' | 'item' | 'background';
+    const kind = type as 'spell' | 'background';
     const inside = lines
       .slice(s.start + 1, s.end)
       .filter((l) => /^#+\s/.test(l.trim()))
@@ -268,21 +284,28 @@ export async function enterConvert(
     if (made.length) note(s.id, `Converted already, leave out: ${made.join(', ')}`);
   }
 
+  const items = sectionItems(outline, lines, converted.itemPassages, types);
+  for (const [id, { list, only }] of Object.entries(items))
+    if (only && !handled.has(id) && types[id] !== 'book') note(id, `Asked apart, leave out: ${list.map((x) => `the magic item ${x.name}`).join(', ')}`);
+
   // A book section whose text the converter's book holds needs no request.
   const bookIds = Object.keys(types).filter((id) => types[id] === 'book' && !handled.has(id));
   if (bookIds.length && converted.book?.length) {
-    const texts = sectionTexts(outline, lines);
-    const shares = keptShares(bookIds.map((id) => texts[id] ?? ''), bookTextOf(converted, source.json));
+    const byId = new Map(outline.map((s) => [s.id, s]));
+    const texts = bookIds.map((id) => (byId.has(id) ? textWithoutItems(byId.get(id)!, lines) : ''));
+    const shares = keptShares(texts, bookTextOf(converted, source.json));
     bookIds.forEach((id, i) => {
-      if (shares[i] >= COVERAGE_ACCEPT) handled.add(id);
+      if (shares[i] >= COVERAGE_ACCEPT || (items[id] && !texts[i].trim())) handled.add(id);
     });
   }
 
   const todo = Object.fromEntries(Object.entries(types).filter(([id]) => !handled.has(id)));
-  const guides = await readGuides(new Set(Object.values(todo)), io);
-  const calls = convertCalls({
+  // The items in a section sorted as something else: a request of their own.
+  const apart = Object.fromEntries(Object.entries(items).flatMap(([id, x]) => (x.only ? [[id, 'item' as const]] : [])));
+  const asked = [...Object.values(todo), ...Object.values(apart)];
+  const guides = await readGuides(new Set(asked), io);
+  const base = {
     sections: outline,
-    types: todo,
     starts: build.starts,
     markdown: lines,
     pdfPages: pdfPagesOf(src.pdf),
@@ -290,9 +313,14 @@ export async function enterConvert(
     source,
     guides,
     callTokens,
-    notes: Object.fromEntries(Object.entries(notes).map(([id, n]) => [id, n.join('\n')])),
+    items,
+    ...(asked.includes('item') ? { baseItems: (await converterData(io, source)).baseItems } : {}),
     now: nowIso(),
-  });
+  };
+  const calls = [
+    ...convertCalls({ ...base, types: todo, notes: Object.fromEntries(Object.entries(notes).map(([id, n]) => [id, n.join('\n')])) }),
+    ...convertCalls({ ...base, types: apart }),
+  ];
 
   const next: BuildState = {
     ...build,

@@ -10,9 +10,11 @@ import {
   headingOwners,
   outlineText,
   recordKey,
+  sectionItems,
   SORT_KIND,
   SORT_TEMPLATE,
   sortCalls,
+  withItemRest,
   type BuildFailure,
   type OutlineSection,
   type SectionType,
@@ -20,6 +22,7 @@ import {
 import { callId, textHash, type IntakeCallMeta } from '#lib/engine/intake/index.ts';
 import { advanceBuild } from './advance.ts';
 import { apiBuildIo, type BuildIo } from './io.ts';
+import { converterData } from './read-book.ts';
 import {
   byFirstSection,
   callState,
@@ -64,7 +67,8 @@ export async function checkBuildReplies(
   const src = await io.loadSource(file);
   const outline = outlineFor(src, build);
   const byId = new Map(outline.map((s) => [s.id, s]));
-  const texts = sectionTexts(outline, outlineText(src.markdown).split('\n'));
+  const lines = outlineText(src.markdown).split('\n');
+  const texts = sectionTexts(outline, lines);
   // Headings of the sections with record requests of their own: a record one of them heads is that request's.
   const sorted = build.types;
   const owners = headingOwners(
@@ -159,20 +163,24 @@ export async function checkBuildReplies(
       await io.saveBuildResult(file, call.id, { records: got.records, failed });
 
       if (failed.length && call.attempts < 2) {
-        const left = [...new Set(failed.map((f) => f.section))];
-        const redo = Object.fromEntries(left.map((id) => [id, failureNote(failed.filter((f) => f.section === id))]));
+        const bad = [...new Set(failed.map((f) => f.section))];
+        const redo = Object.fromEntries(bad.map((id) => [id, failureNote(failed.filter((f) => f.section === id))]));
+        // An item is asked again with what the first request named for it, and its last sections.
+        const items = type === 'item' ? sectionItems(outline, lines, src.converted?.itemPassages, build.types) : undefined;
+        const left = items ? withItemRest(bad, outline, build.types, items) : bad;
         const guides = await readGuides([type], io);
         again = convertCalls({
           sections: outline,
           types: Object.fromEntries(left.map((id) => [id, type])),
           starts: build.starts,
-          markdown: outlineText(src.markdown).split('\n'),
+          markdown: lines,
           pdfPages: pdfPagesOf(src.pdf),
           pageOffset: src.converted?.pageOffset,
           source: build.source,
           guides,
           callTokens,
           redo,
+          ...(items ? { items, baseItems: (await converterData(io, build.source)).baseItems } : {}),
           now,
         });
       }

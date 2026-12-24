@@ -90,6 +90,8 @@ export async function startBuild(
       ...(Object.fromEntries(CONVERTED_PROPS.map((p) => [p, converted[p] as unknown as Obj[]])) as Pick<BuildConverted, 'monster' | 'spell'>),
       book: converted.book as unknown as Obj[],
       contents: converted.contents as unknown as Obj[],
+      itemPassages: converted.itemPassages.map(({ name, page, after }) => ({ name, page, ...(after === undefined ? {} : { after }) })),
+      ...(Object.keys(converted.ownGear).length ? { ownGear: converted.ownGear } : {}),
       ...(pageOffset ? { pageOffset } : {}),
       ...(converted.spellClasses ? { spellClasses: converted.spellClasses } : {}),
     },

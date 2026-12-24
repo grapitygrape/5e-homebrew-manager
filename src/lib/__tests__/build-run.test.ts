@@ -590,7 +590,7 @@ describe('build run, through fake files', () => {
     expect(disk.prompts[ask.id]).toContain('Converted already, leave out: the spell Summon Ember Spirit');
   });
 
-  it('items and a background the converter reads make no request; a creature that fails the schema is asked, not landed', async () => {
+  it('a background the converter reads makes no request; the magic items it finds are asked, and so is a creature that fails the schema', async () => {
     const { disk, io } = fakeIo();
     const book = [
       '# Treasures', '', 'Things found in the deep.', '',
@@ -607,8 +607,10 @@ describe('build run, through fake files', () => {
     answer(disk, { typeOf: (h) => typeOf[h] ?? 'book' });
     await checkBuildReplies(SOURCE.file, io);
 
-    const [ask, ...more] = kinds(disk, 'build-convert');
+    const [items, ask, ...more] = kinds(disk, 'build-convert').sort((a, b) => (disk.state.build!.calls[b.id].type! > disk.state.build!.calls[a.id].type! ? 1 : -1));
     expect(more).toEqual([]);
+    expect(disk.state.build!.calls[items.id].type).toBe('item');
+    disk.replies[items.id] = fence({ item: [{ name: 'Ember Rod' }, { name: 'Cinder Staff' }] });
     expect(disk.state.build!.calls[ask.id].type).toBe('creature');
     expect(disk.prompts[ask.id]).toContain(`The converter's monster "Broken Hulk" failed the schema check (name: not allowed): convert it.`);
     disk.replies[ask.id] = fence({ monster: [{ name: 'Mended Hulk' }] });
@@ -618,6 +620,70 @@ describe('build run, through fake files', () => {
     expect(brew.item.map((i) => i.name)).toEqual(['Ember Rod', 'Cinder Staff']);
     expect(brew.background.map((b) => b.name)).toEqual(['Ash Walker']);
     expect(brew.monster.map((m) => m.name)).toEqual(['Mended Hulk']);
+  });
+
+  it('lands an item and a magic variant the model wrote, one inside a book section, one asked again', async () => {
+    const { disk, io } = fakeIo();
+    const book = [
+      '# Treasures', '', 'What the fen hides, and the *mire brand* above all.', '',
+      '## Mire Brand', '', '*Weapon (longsword), rare (requires attunement)*', '', 'You gain a +1 bonus to attack and damage rolls made with this magic weapon.', '',
+      '## Making the Brand', '', 'It takes a week and a dragon tooth.', '',
+      '# The Old Mill', '', 'The miller hides his coat under the floor and tells nobody about it.', '',
+      '##### Reed Coat', '', '*Armor (light or medium), uncommon*', '', 'You can breathe through reeds.', '',
+      '##### Mill Rat', '', 'A rat lives here too, and eats the flour at night.',
+    ].join('\n');
+    await startBuild({ markdown: book, source: SOURCE }, io);
+    const converted = disk.source!.converted!;
+    expect(converted.itemPassages).toEqual([{ name: 'Mire Brand', page: 1 }, { name: 'Reed Coat', page: 1 }]);
+    expect(converted.item).toBeUndefined();
+    answer(disk, { typeOf: (h) => (['Mire Brand', 'Making the Brand'].includes(h) ? 'item' : 'book') });
+    await checkBuildReplies(SOURCE.file, io);
+
+    // The items only: the book text without them is the converter's.
+    const asks = kinds(disk, 'build-convert');
+    expect(asks.map((c) => disk.state.build!.calls[c.id].type)).toEqual(['item', 'item']);
+    const brand = asks.find((c) => disk.prompts[c.id].includes('SECTION s001: Mire Brand'))!;
+    const coat = asks.find((c) => c.id !== brand.id)!;
+    expect(disk.prompts[brand.id]).toContain('It takes a week and a dragon tooth.');
+    expect(disk.prompts[brand.id]).toContain('longsword|phb; M; martial; 1d8; 1d10; S; V');
+    expect(disk.prompts[coat.id]).toContain('Reed Coat (page 1). Convert only these');
+
+    // The first answer for the sword fails its check; the second passes.
+    disk.replies[brand.id] = fence({ item: [{ name: 'Broken Brand' }] });
+    disk.replies[coat.id] = fence({
+      magicvariant: [{ name: 'Reed Coat', type: 'GV|DMG', requires: [{ type: 'LA' }, { type: 'MA' }], inherits: { namePrefix: 'Reed Coat ', rarity: 'uncommon', entries: ['You can breathe through reeds.'] } }],
+    });
+    await checkBuildReplies(SOURCE.file, io);
+    const again = kinds(disk, 'build-convert').find((c) => disk.state.build!.calls[c.id].attempts === 2)!;
+    expect(disk.state.build!.calls[again.id].sections).toEqual(['s001', 's002']);
+    expect(disk.prompts[again.id]).toContain('Fix this from the last attempt: Broken Brand: name: not allowed');
+    expect(disk.prompts[again.id]).toContain('Mire Brand (page 1)');
+    expect(disk.prompts[again.id]).toContain('=== ITEM FACTS');
+    const sword = { name: 'Mire Brand', rarity: 'rare', reqAttune: true, baseItem: 'longsword|phb', type: 'M', bonusWeapon: '+1', entries: ['You gain a +1 bonus to attack and damage rolls made with this magic weapon.', 'It takes a week and a dragon tooth.'] };
+    disk.replies[again.id] = fence({ item: [sword] });
+    await checkBuildReplies(SOURCE.file, io);
+
+    const brew = JSON.parse(disk.created[SOURCE.file]) as Record<string, Obj[]>;
+    expect(brew.item).toEqual([{ ...sword, source: 'TestBook' }]);
+    expect(brew.magicvariant).toMatchObject([{ name: 'Reed Coat', inherits: { source: 'TestBook', rarity: 'uncommon' } }]);
+    const text = JSON.stringify(brew.bookData);
+    expect(text).toContain('"tag":"item","name":"Mire Brand","source":"TestBook"');
+    expect(text).toContain('"tag":"item","name":"Reed Coat","source":"TestBook"');
+    expect(text).toContain('{@item mire brand|TestBook}');
+    expect(text).toContain('A rat lives here too');
+    // Only the record whose first name failed is told: the retry left that name out.
+    expect(disk.state.build!.failed.map((f) => f.name)).toEqual(['Broken Brand']);
+  });
+
+  it('says so when a magic item the book shows has no record of its name', async () => {
+    const { disk, io } = fakeIo();
+    await startBuild({ markdown: '# Treasures\n\nThings.\n\n## Fen Key\n\n*Wondrous item, rare*\n\nIt opens any lock.', source: SOURCE }, io);
+    answer(disk, { typeOf: (h) => (h === 'Fen Key' ? 'item' : 'book') });
+    await checkBuildReplies(SOURCE.file, io);
+    answer(disk, { itemsOf: () => ['Key of the Fen'] });
+    await checkBuildReplies(SOURCE.file, io);
+    expect(disk.state.build!.landedAt).toBeTruthy();
+    expect(disk.state.build!.failed).toEqual([{ section: 's001', name: 'Fen Key', reason: expect.stringContaining('no record made has it') }]);
   });
 
   it('checking the last sort reply writes the convert calls', async () => {
