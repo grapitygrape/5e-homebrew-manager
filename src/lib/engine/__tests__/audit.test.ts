@@ -10,7 +10,14 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import { getRelatedKeys, type NamedProperty } from '../audit/schema.ts';
-import { unmappedGuides } from '../audit/guide-map.ts';
+import {
+  GUIDE_GROUPS,
+  GUIDE_MAP,
+  OTHER_GROUP,
+  guideGroupFor,
+  unmappedGuides,
+} from '../audit/guide-map.ts';
+import { NO_GUIDE, guideTypeCoverage } from '../audit/guide-types.ts';
 
 const schemaProps: NamedProperty[] = [
   { name: 'name', type: 'string', description: '', required: true },
@@ -101,6 +108,48 @@ describe('unmappedGuides', () => {
   it('maps every conversion guide in the repo', () => {
     const dir = path.resolve(import.meta.dirname, '../../../../guides');
     expect(unmappedGuides(fs.readdirSync(dir))).toEqual([]);
+  });
+});
+
+describe('GUIDE_GROUPS', () => {
+  it('places every guide under a heading, and lists no guide that is gone', () => {
+    expect(
+      Object.keys(GUIDE_MAP).filter((g) => guideGroupFor(g) === OTHER_GROUP),
+    ).toEqual([]);
+    expect(
+      GUIDE_GROUPS.flatMap((g) => g.guides).filter((g) => !(g in GUIDE_MAP)),
+    ).toEqual([]);
+  });
+});
+
+describe('guideTypeCoverage', () => {
+  // Every key with a reason, one a guide owns, one a guide covers through
+  // `related`, a Foundry key, and one nobody has thought about.
+  const entries = { type: 'array', items: { type: 'object' } };
+  const schemasWith = (keys: string[]) => ({
+    'homebrew.json': {
+      properties: {
+        ...Object.fromEntries(keys.map((k) => [k, entries])),
+        card: { $ref: 'decks.json#/properties/card' },
+      },
+    },
+    'decks.json': {
+      properties: { card: { type: 'array', items: { $ref: '#/$defs/card' } } },
+      $defs: { card: { type: 'object' } },
+    },
+  });
+
+  it('fails a type with no guide and no reason, and a reason for a key that is gone', () => {
+    const all = [...NO_GUIDE, 'spell', 'foundrySpell', 'widget'];
+    const found = guideTypeCoverage(schemasWith(all))!;
+    expect(found.owners.get('card')).toBe('deck-conversion.md');
+    expect(found.unguided).toEqual(['widget']);
+    expect(found.staleExclusions).toEqual([]);
+
+    const without = all.filter((k) => k !== 'recipe');
+    expect(guideTypeCoverage(schemasWith(without))!.staleExclusions).toEqual([
+      'recipe',
+    ]);
   });
 });
 

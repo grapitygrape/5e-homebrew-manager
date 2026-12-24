@@ -3,7 +3,8 @@
 
   Left: "Overview" (workspace status + coverage audit, the default page), then
   two lists from +page.ts — "Guides" (per-entity conversion guides,
-  schema-backed) and "Documentation" (reference material with no entity schema).
+  schema-backed, under the GUIDE_GROUPS headings with each fluff guide beneath
+  its type) and "Documentation" (reference material with no entity schema).
   Centre: the Overview, or the selected document rendered with `marked`. The "Validate JSON"
   drawer is a paste-to-check tool (JsonValidatorPanel): it parses input, validates
   each entity against the live schema (engine.validateEntity), and shows a converted
@@ -15,7 +16,11 @@
   import { renderGuide, splitGuideTitle } from '#lib/markdown.ts';
   import { browser } from '$app/env';
   import { getGuide, getGuideSchema, toEntitySchema } from '#lib/api/index.ts';
-  import type { EntitySchema } from '#lib/engine/audit/index.ts';
+  import {
+    fluffParentGuide,
+    groupByGuide,
+    type EntitySchema,
+  } from '#lib/engine/audit/index.ts';
   import type { PageProps } from './$types';
   import { errorText } from '#lib/util.ts';
   import JsonValidatorPanel from '#lib/components/JsonValidatorPanel.svelte';
@@ -29,6 +34,16 @@
   // Both sidebar sections, flattened — used to resolve the selection's label and
   // whether it's a schema-backed conversion guide (validator) or documentation.
   const allDocs = $derived([...data.guides, ...data.docs]);
+  // A fluff guide reads "Fluff", set in under its type's guide.
+  const guideGroups = $derived(
+    groupByGuide(
+      data.guides.map((g) => ({
+        ...g,
+        fluff: fluffParentGuide(g.file) !== undefined,
+      })),
+      (g) => g.file,
+    ),
+  );
 
   // The picked document's file; null is the Overview, where the page opens.
   let selected = $state<string | null>(null);
@@ -113,13 +128,19 @@
 
     {#if data.guides.length > 0}
       <h2 class="spaced">Guides</h2>
-      {#each data.guides as g (g.file)}
-        <ListItem
-          current={g.file === selected}
-          onclick={() => (selected = g.file)}
-        >
-          {g.label}
-        </ListItem>
+      {#each guideGroups as group (group.label)}
+        <h3 class="guide-group">{group.label}</h3>
+        {#each group.items as g (g.file)}
+          <ListItem
+            class={g.fluff ? 'guide-fluff' : undefined}
+            data-action="pick-guide"
+            title={g.fluff ? g.label : undefined}
+            current={g.file === selected}
+            onclick={() => (selected = g.file)}
+          >
+            {g.fluff ? 'Fluff' : g.label}
+          </ListItem>
+        {/each}
       {/each}
     {/if}
 
@@ -213,6 +234,20 @@
   .muted {
     color: var(--text-faint);
     font-size: var(--text-sm);
+  }
+
+  /* Group headings; a fluff guide is set in under the type above it. */
+  .guide-group {
+    margin-block: 0.75rem 0.25rem;
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+    font-weight: var(--font-weight-normal);
+  }
+  .guide-list h2 + .guide-group {
+    margin-block-start: 0;
+  }
+  .guide-list :global(.guide-fluff) {
+    padding-inline-start: 1.5rem;
   }
 
   .guide-main {

@@ -68,6 +68,17 @@
     overflow-y: auto;
   }
 
+  .reference-nav :global(.type-group) {
+    margin-block: 0.75rem 0.25rem;
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+    font-weight: var(--font-weight-normal);
+
+    &:first-child {
+      margin-block-start: 0;
+    }
+  }
+
   /* ListItem sets the key's colour; this only sets its typeface. */
   .reference-nav :global(.type-key) {
     font-family: var(--font-mono);

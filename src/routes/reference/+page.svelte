@@ -4,7 +4,8 @@
   guides. The property table and required flags come from lib/api getTypeSchema
   (engine.buildTypeSchema). Validation and preview run purely client-side via
   JsonValidatorPanel (engine.validateEntity + engine/preview). The selected
-  type is `?type=`, which the Foundry tab reads too.
+  type is `?type=`, which the Foundry tab reads too. The side list sits under
+  the conversion guides' headings (GUIDE_GROUPS), each type by its guide.
 -->
 <script lang="ts">
   import type { PageProps } from './$types';
@@ -18,7 +19,11 @@
   import Button from '#lib/ui/Button.svelte';
   import ListItem from '#lib/ui/ListItem.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
-  import type { EntitySchema } from '#lib/engine/audit/index.ts';
+  import {
+    GUIDE_MAP,
+    groupByGuide,
+    type EntitySchema,
+  } from '#lib/engine/audit/index.ts';
   import { getTypeSchema, toEntitySchema } from '#lib/api/index.ts';
   import { foundrySchemaFor } from '#lib/engine/json-renderer/foundry/index.ts';
   import { unreleased } from '#lib/state/unreleased.svelte.ts';
@@ -26,8 +31,21 @@
 
   let { data }: PageProps = $props();
 
+  // Under one guide, its own type leads the others it covers (deck, then card).
+  type Listed = { type: string; guide: string | null };
+  const leads = (t: Listed) =>
+    t.guide !== null && GUIDE_MAP[t.guide]?.arrayProp === t.type;
+  const grouped = <T extends Listed>(types: T[]) =>
+    groupByGuide(
+      [...types.filter(leads), ...types.filter((t) => !leads(t))],
+      (t) => t.guide,
+    );
+
+  // With nothing picked, the page opens on the top of the list.
   const selected = $derived(
-    page.url.searchParams.get('type') ?? data.types[0]?.type ?? null,
+    page.url.searchParams.get('type') ??
+      grouped(data.types)[0]?.items[0]?.type ??
+      null,
   );
   // The Foundry tab is unreleased: where it doesn't show, nothing links to it.
   const exportsTo = $derived(
@@ -52,6 +70,7 @@
         )
       : data.types,
   );
+  const groups = $derived(grouped(filtered));
 
   // Load the schema for the selected type.
   let loadSeq = 0;
@@ -89,15 +108,19 @@
       aria-label="Filter types"
     />
     <div class="type-list">
-      {#each filtered as t (t.type)}
-        <ListItem
-          stacked
-          current={t.type === selected}
-          onclick={() => choose(t.type)}
-        >
-          {t.label}
-          {#snippet meta()}<span class="type-key">{t.type}</span>{/snippet}
-        </ListItem>
+      {#each groups as g (g.label)}
+        <h3 class="type-group">{g.label}</h3>
+        {#each g.items as t (t.type)}
+          <ListItem
+            stacked
+            data-action="pick-type"
+            current={t.type === selected}
+            onclick={() => choose(t.type)}
+          >
+            {t.label}
+            {#snippet meta()}<span class="type-key">{t.type}</span>{/snippet}
+          </ListItem>
+        {/each}
       {/each}
       {#if filtered.length === 0}<p class="muted">
           No types match.{#if data.types.length === 0}

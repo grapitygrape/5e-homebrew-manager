@@ -36,12 +36,18 @@ pub struct TypeSchema {
 
 /// First-seen `(arrayProp -> (label, entityType))` from `GUIDE_MAP`, plus
 /// `ENTITY_TYPE_OVERRIDES` / `LABEL_OVERRIDES` from `type-schema.ts`.
+/// `guide_meta_matches_the_shared_fixture` fails when this falls behind.
 fn guide_meta_for(array_prop: &str) -> Option<(&'static str, &'static str)> {
   match array_prop {
     "item" => Some(("Item", "item")),
     "baseitem" => Some(("Base Item", "item")),
     "magicvariant" => Some(("Magic Variant", "item")),
     "itemGroup" => Some(("Item Group", "item")),
+    "itemProperty" => Some(("Item Property", "itemProperty")),
+    "itemType" => Some(("Item Type", "itemType")),
+    "itemTypeAdditionalEntries" => Some(("Item Type Extra Text", "itemTypeAdditionalEntries")),
+    "itemEntry" => Some(("Shared Item Text", "itemEntry")),
+    "itemMastery" => Some(("Weapon Mastery", "itemMastery")),
     "monster" => Some(("Monster", "monster")),
     "legendaryGroup" => Some(("Legendary Group", "legendaryGroup")),
     "vehicle" => Some(("Vehicle", "vehicle")),
@@ -62,6 +68,7 @@ fn guide_meta_for(array_prop: &str) -> Option<(&'static str, &'static str)> {
     "table" => Some(("Table", "table")),
     "variantrule" => Some(("Variant Rule", "variantrule")),
     "monsterfeatures" => Some(("Monster Feature", "monsterfeatures")),
+    "makebrewCreatureTrait" => Some(("Creature Builder Template", "makebrewCreatureTrait")),
     "itemFluff" => Some(("Item Fluff", "itemFluff")),
     "monsterFluff" => Some(("Monster Fluff", "monsterFluff")),
     "classFluff" => Some(("Class Fluff", "classFluff")),
@@ -71,6 +78,11 @@ fn guide_meta_for(array_prop: &str) -> Option<(&'static str, &'static str)> {
     "backgroundFluff" => Some(("Background Fluff", "backgroundFluff")),
     "conditionFluff" => Some(("Condition Fluff", "conditionFluff")),
     "raceFluff" => Some(("Ancestry Fluff", "raceFluff")),
+    "optionalfeatureFluff" => Some(("Optional Feature Fluff", "optionalfeatureFluff")),
+    "rewardFluff" => Some(("Reward Fluff", "rewardFluff")),
+    "trapFluff" => Some(("Trap Fluff", "trapFluff")),
+    "hazardFluff" => Some(("Hazard Fluff", "hazardFluff")),
+    "vehicleFluff" => Some(("Vehicle Fluff", "vehicleFluff")),
     "feat" => Some(("Feat", "feat")),
     "spell" => Some(("Spell", "spell")),
     "background" => Some(("Background", "background")),
@@ -78,8 +90,15 @@ fn guide_meta_for(array_prop: &str) -> Option<(&'static str, &'static str)> {
     "condition" => Some(("Condition", "condition")),
     "disease" => Some(("Disease", "condition")),
     "status" => Some(("Status", "condition")),
+    "diseaseFluff" => Some(("Disease Fluff", "diseaseFluff")),
+    "statusFluff" => Some(("Status Fluff", "statusFluff")),
+    "skill" => Some(("Skill", "skill")),
+    "sense" => Some(("Sense", "sense")),
+    "citation" => Some(("Citation", "citation")),
     "encounter" => Some(("Encounter Table", "encounter")),
     "name" => Some(("Name Table", "name")),
+    "encounterShape" => Some(("Encounter Shape", "encounterShape")),
+    "spellList" => Some(("Spell List", "spellList")),
     "optionalfeature" => Some(("Optional Feature", "optionalfeature")),
     "action" => Some(("Action", "action")),
     "class" => Some(("Class", "class")),
@@ -748,5 +767,30 @@ mod tests {
       render_type_schema_markdown(mv, version),
       expected["magicvariantMd"].as_str().unwrap()
     );
+  }
+
+  // The fixture is written from GUIDE_MAP by published-guides.test.ts, so a
+  // guide added there and not here fails this.
+  #[test]
+  fn guide_meta_matches_the_shared_fixture() {
+    let raw = fs::read_to_string(
+      source_repo_root()
+        .join("src/lib/engine/__tests__/fixtures/published-guides/guide-meta.json"),
+    )
+    .unwrap();
+    let table: BTreeMap<String, Value> = serde_json::from_str(&raw).unwrap();
+    assert!(!table.is_empty());
+    let ours: BTreeMap<&str, (String, String)> = table
+      .keys()
+      .map(|k| (k.as_str(), (type_label_for(k), entity_type_for(k))))
+      .collect();
+    let theirs: BTreeMap<&str, (String, String)> = table
+      .iter()
+      .map(|(k, v)| {
+        let field = |name: &str| v[name].as_str().unwrap().to_string();
+        (k.as_str(), (field("label"), field("entityType")))
+      })
+      .collect();
+    assert_eq!(ours, theirs);
   }
 }

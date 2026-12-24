@@ -9,7 +9,7 @@ import {
   resolveGuideSources,
   type PublishedGuidesManifest,
 } from '../audit/published-guides.ts';
-import { buildTypeSchema } from '../audit/type-schema.ts';
+import { buildTypeSchema, typeMetaTable } from '../audit/type-schema.ts';
 import {
   renderSchemaIndexMarkdown,
   renderTypeSchemaMarkdown,
@@ -71,6 +71,18 @@ describe('schema markdown rendering', () => {
     expect(
       renderTypeSchemaMarkdown(mv!, expectedFixture.schemaVersion),
     ).toBe(expectedFixture.magicvariantMd);
+  });
+});
+
+describe('type labels and renderer keys', () => {
+  // Rust checks its own table against the same file in
+  // schema_ref.rs::guide_meta_matches_the_shared_fixture. After adding a guide,
+  // rewrite the file with `npx vitest run -u` on this test, then bring the
+  // Rust table level.
+  it('match the fixture the Rust mirror is checked against', async () => {
+    await expect(
+      JSON.stringify(typeMetaTable(), null, 2) + '\n',
+    ).toMatchFileSnapshot('./fixtures/published-guides/guide-meta.json');
   });
 });
 

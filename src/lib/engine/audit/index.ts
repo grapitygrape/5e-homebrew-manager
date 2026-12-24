@@ -38,7 +38,12 @@ export {
   GUIDE_MAP,
   DOC_MAP,
   ARRAY_PROP_TO_GUIDE,
+  GUIDE_GROUPS,
+  OTHER_GROUP,
   docGroupFor,
+  fluffParentGuide,
+  groupByGuide,
+  guideGroupFor,
   unmappedGuides,
 } from './guide-map.ts';
 export type {
@@ -112,6 +117,8 @@ export type {
 export { brewFileName, buildNewSource, NEW_SOURCE_ID } from './new-source.ts';
 export { buildGuideSchema, buildAllGuideSchemas } from './guide-schema.ts';
 export type { GuideSchema } from './guide-schema.ts';
+export { NO_GUIDE, guideTypeCoverage } from './guide-types.ts';
+export type { GuideTypeCoverage } from './guide-types.ts';
 export {
   buildTypeSchema,
   resolveTypeItemSchema,

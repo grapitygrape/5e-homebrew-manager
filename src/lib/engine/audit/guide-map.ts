@@ -595,6 +595,13 @@ export const GUIDE_MAP: Record<string, GuideMapEntry> = {
     entityType: 'adventure',
     arrayProp: 'adventure',
     label: 'Adventure',
+    // An adventure's pages go in `adventureData`, which the guide covers too.
+    related: [
+      {
+        schema: 'corpus-shared.json',
+        rootRef: '#/$defs/wrappedAdventureBookDataArray/items',
+      },
+    ],
   },
   'reward-conversion.md': {
     schema: 'rewards.json',
@@ -667,3 +674,153 @@ export const ARRAY_PROP_TO_GUIDE: Partial<Record<ArrayProp, string>> = (() => {
     if (!(v.arrayProp in out)) out[v.arrayProp] = guide;
   return out;
 })();
+
+/**
+ * GUIDE_GROUPS — the headings the type lists are browsed under (Schema
+ * Reference, Conversion Guides), in the order shown: groups and the guides in
+ * each run from the commonly used to the niche.
+ *
+ * A fluff guide isn't listed: it follows the guide of the type it decorates
+ * (see fluffParentGuide). Any other guide left out shows under OTHER_GROUP, and
+ * a test fails, so a new guide gets placed here.
+ */
+export const GUIDE_GROUPS: { label: string; guides: string[] }[] = [
+  {
+    label: 'Items',
+    guides: [
+      'item-conversion.md',
+      'weapon-conversion.md',
+      'tool-conversion.md',
+      'baseitem-conversion.md',
+      'magicvariant-conversion.md',
+      'itemgroup-conversion.md',
+      'itemproperty-conversion.md',
+      'itemtype-conversion.md',
+      'itementry-conversion.md',
+      'itemtypeadditionalentries-conversion.md',
+      'itemmastery-conversion.md',
+    ],
+  },
+  {
+    label: 'Spells',
+    guides: ['spell-conversion.md', 'spelllist-conversion.md'],
+  },
+  {
+    label: 'Creatures',
+    guides: [
+      'monster-conversion.md',
+      'legendarygroup-conversion.md',
+      'monsterfeatures-conversion.md',
+      'makebrewcreaturetrait-conversion.md',
+    ],
+  },
+  {
+    label: 'Characters',
+    guides: [
+      'class-conversion.md',
+      'classfeature-conversion.md',
+      'subclass-conversion.md',
+      'subclassfeature-conversion.md',
+      'optionalfeature-conversion.md',
+      'ancestry-conversion.md',
+      'background-conversion.md',
+      'feat-conversion.md',
+      'charoption-conversion.md',
+      'reward-conversion.md',
+      'language-conversion.md',
+      'skill-conversion.md',
+      'sense-conversion.md',
+    ],
+  },
+  {
+    label: 'Rules and reference',
+    guides: [
+      'action-conversion.md',
+      'condition-conversion.md',
+      'disease-conversion.md',
+      'status-conversion.md',
+      'variantrule-conversion.md',
+      'table-conversion.md',
+      'citation-conversion.md',
+      'deity-conversion.md',
+      'cult-conversion.md',
+      'boon-conversion.md',
+    ],
+  },
+  {
+    label: 'World and adventure',
+    guides: [
+      'object-conversion.md',
+      'vehicle-conversion.md',
+      'vehicleupgrade-conversion.md',
+      'trap-conversion.md',
+      'hazard-conversion.md',
+      'facility-conversion.md',
+      'deck-conversion.md',
+      'encounter-conversion.md',
+      'name-conversion.md',
+      'encountershape-conversion.md',
+      'book-conversion.md',
+      'bookdata-conversion.md',
+      'adventure-conversion.md',
+    ],
+  },
+];
+
+/** Where anything with no group goes, so it still shows. */
+export const OTHER_GROUP = 'Other';
+
+/** The guide of the type a fluff guide decorates (`itemFluff` → the item guide). */
+export function fluffParentGuide(file: string): string | undefined {
+  const prop = GUIDE_MAP[file]?.arrayProp;
+  return prop?.endsWith('Fluff')
+    ? ARRAY_PROP_TO_GUIDE[prop.slice(0, -'Fluff'.length) as ArrayProp]
+    : undefined;
+}
+
+/** A guide's place in GUIDE_GROUPS: its group, and its order within it. */
+function guidePlace(file: string): { group: number; order: number } | null {
+  const parent = fluffParentGuide(file);
+  const listed = parent ?? file;
+  for (const [group, g] of GUIDE_GROUPS.entries()) {
+    const order = g.guides.indexOf(listed);
+    // A fluff guide sorts straight after its parent.
+    if (order >= 0) return { group, order: parent ? order + 0.5 : order };
+  }
+  return null;
+}
+
+/** The heading a guide is listed under; OTHER_GROUP when it has none. */
+export function guideGroupFor(file: string): string {
+  const place = guidePlace(file);
+  return place ? GUIDE_GROUPS[place.group].label : OTHER_GROUP;
+}
+
+/**
+ * Lay a list out under the GUIDE_GROUPS headings, by each item's guide. Items
+ * with the same guide keep the order they came in. Empty groups are left out,
+ * so filtering the list first hides them.
+ */
+export function groupByGuide<T>(
+  items: readonly T[],
+  guideOf: (item: T) => string | null | undefined,
+): { label: string; items: T[] }[] {
+  const groups = GUIDE_GROUPS.map((g) => ({
+    label: g.label,
+    placed: [] as { item: T; order: number }[],
+  }));
+  const other: T[] = [];
+  for (const item of items) {
+    const guide = guideOf(item);
+    const place = guide ? guidePlace(guide) : null;
+    if (place) groups[place.group].placed.push({ item, order: place.order });
+    else other.push(item);
+  }
+  return [
+    ...groups.map((g) => ({
+      label: g.label,
+      items: g.placed.sort((a, b) => a.order - b.order).map((p) => p.item),
+    })),
+    { label: OTHER_GROUP, items: other },
+  ].filter((g) => g.items.length);
+}

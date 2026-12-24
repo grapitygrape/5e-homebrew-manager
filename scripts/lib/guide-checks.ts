@@ -11,6 +11,7 @@ import {
   GUIDE_MAP,
   unmappedGuides,
 } from '../../src/lib/engine/audit/guide-map.ts';
+import { guideTypeCoverage } from '../../src/lib/engine/audit/guide-types.ts';
 import {
   getEntityProperties,
   getEntityBranches,
@@ -46,6 +47,10 @@ export interface GuideAuditReport {
   exampleCount: number;
   /** Per guide: examples that no longer validate, or that it has none. */
   exampleFailing: [string, string[]][];
+  /** Homebrew array keys with no guide and no stated reason for having none. */
+  unguided: string[];
+  /** Reasons kept for keys that left the schema or gained a guide. */
+  staleExclusions: string[];
   skipped: string[];
   problems: number;
 }
@@ -133,6 +138,12 @@ export function runGuideAudit(
   for (const file of unmappedGuides(fs.readdirSync(guidesDir)))
     skipped.push(`${file} (no GUIDE_MAP entry, so never audited)`);
 
+  // A type with no guide scores nothing above, so it's checked on its own.
+  const types = guideTypeCoverage(schemas);
+  if (!types) skipped.push('guide for every type (no homebrew.json in the schemas)');
+  const unguided = types?.unguided ?? [];
+  const staleExclusions = types?.staleExclusions ?? [];
+
   const summary = toSummary(details);
   const aggregate = aggregateAudit(summary);
   const failing = summary.filter((r) => r.coverage < 100 || r.extra > 0);
@@ -143,6 +154,8 @@ export function runGuideAudit(
     failing.length +
     branchFailing.length +
     exampleFailing.length +
+    unguided.length +
+    staleExclusions.length +
     skipped.length +
     badJson;
 
@@ -157,6 +170,8 @@ export function runGuideAudit(
     branchFailing,
     exampleCount,
     exampleFailing,
+    unguided,
+    staleExclusions,
     skipped,
     problems,
   };
@@ -233,6 +248,15 @@ export function formatGuideAudit(
     for (const p of problems) lines.push(`    ${p}`);
   }
 
+  for (const key of report.unguided)
+    lines.push(
+      `✖ ${key} — no guide. Write one, or give the reason in NO_GUIDE (engine/audit/guide-types.ts)`,
+    );
+  for (const key of report.staleExclusions)
+    lines.push(
+      `✖ ${key} — listed in NO_GUIDE, but the schema has no such key or a guide covers it now`,
+    );
+
   if (report.skipped.length) {
     lines.push('Skipped:');
     for (const s of report.skipped) lines.push(`  - ${s}`);
@@ -250,7 +274,9 @@ export function formatGuideAudit(
       `✖ audit failed — ${report.problems} problem(s). If the schemas were just synced, the guides need updating.`,
     );
   } else {
-    lines.push(`✓ all guides at 100%, ${report.exampleCount} examples valid`);
+    lines.push(
+      `✓ all guides at 100%, ${report.exampleCount} examples valid, every type has a guide`,
+    );
   }
 
   return lines;

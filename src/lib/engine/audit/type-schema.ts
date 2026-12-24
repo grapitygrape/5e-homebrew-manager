@@ -56,6 +56,27 @@ export function typeLabelFor(arrayProp: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
+/**
+ * The label and renderer key of every array key that has a guide or an
+ * override above. The Rust mirror (`guide_meta_for` in hm-core's
+ * schema_ref.rs) is tested against this through the published-guides fixture.
+ */
+export function typeMetaTable(): Record<
+  string,
+  { label: string; entityType: string }
+> {
+  const keys = new Set([
+    ...Object.values(GUIDE_MAP).map((v) => v.arrayProp as string),
+    ...Object.keys(ENTITY_TYPE_OVERRIDES),
+    ...Object.keys(LABEL_OVERRIDES),
+  ]);
+  return Object.fromEntries(
+    [...keys]
+      .sort()
+      .map((k) => [k, { label: typeLabelFor(k), entityType: entityTypeFor(k) }]),
+  );
+}
+
 type AnySchema = {
   properties?: Record<string, { $ref?: string }>;
   items?: { $ref?: string };

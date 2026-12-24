@@ -139,18 +139,6 @@
 </ReferenceShell>
 
 <style>
-  /* ── Foundry reference - Type list ────────────────────────────────────── */
-  .type-group {
-    margin-block: 0.75rem 0.25rem;
-    color: var(--text-faint);
-    font-size: var(--text-xs);
-    font-weight: var(--font-weight-normal);
-
-    &:first-child {
-      margin-block-start: 0;
-    }
-  }
-
   /* ── Foundry reference - Body ─────────────────────────────────────────── */
   .summary {
     margin-block: 0.625rem 1.25rem;

@@ -13,6 +13,7 @@ import {
   buildGuideSchema,
   buildAllGuideSchemas,
   buildTypeSchema,
+  guideTypeCoverage,
   typeLabelFor,
   withNameSet,
   BARE_SCHEMA,
@@ -32,7 +33,9 @@ const guideSchemaCache = new Map<string, GuideSchema | null>();
 const typeSchemaCache = new Map<string, TypeSchema | null>();
 const entitySchemaCache = new Map<string, EntitySchema>();
 let allGuideSchemasCache: Record<string, GuideSchema | null> | null = null;
-let homebrewTypesCache: { type: string; label: string }[] | null = null;
+let homebrewTypesCache:
+  | { type: string; label: string; guide: string | null }[]
+  | null = null;
 
 function clearDerivedSchemas(): void {
   guideSchemaCache.clear();
@@ -83,8 +86,9 @@ export async function getTypeSchema(
 
 const TYPE_EXCLUDE = new Set(['_meta', '_test', '$schema', 'blocklist']);
 
+/** `guide` is the conversion guide that covers the type, which places it in the list. */
 export async function listHomebrewTypes(): Promise<
-  { type: string; label: string }[]
+  { type: string; label: string; guide: string | null }[]
 > {
   if (homebrewTypesCache) return homebrewTypesCache;
   const schemas = await getSchemasCached();
@@ -95,6 +99,7 @@ export async function listHomebrewTypes(): Promise<
     ? (schemas[hbKey] as { properties?: Record<string, unknown> }).properties
     : null;
   if (!props) return [];
+  const owners = guideTypeCoverage(schemas)?.owners;
   homebrewTypesCache = Object.keys(props)
     .filter(
       (k) =>
@@ -102,7 +107,11 @@ export async function listHomebrewTypes(): Promise<
         !k.endsWith('Fluff') &&
         !k.startsWith('foundry'),
     )
-    .map((type) => ({ type, label: typeLabelFor(type) }))
+    .map((type) => ({
+      type,
+      label: typeLabelFor(type),
+      guide: owners?.get(type) ?? null,
+    }))
     .sort((a, b) => a.label.localeCompare(b.label));
   return homebrewTypesCache;
 }

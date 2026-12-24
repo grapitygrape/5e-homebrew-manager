@@ -524,7 +524,7 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
         summary: 'List every homebrew entity array declared in the brew schema',
         tags: ['Schema'],
         responses: {
-          '200': jsonResponse('Array of { type, label }'),
+          '200': jsonResponse('Array of { type, label, guide }'),
           ...errorResponses,
         },
       },

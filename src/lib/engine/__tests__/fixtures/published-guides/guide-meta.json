@@ -1,0 +1,290 @@
+{
+  "action": {
+    "label": "Action",
+    "entityType": "action"
+  },
+  "adventure": {
+    "label": "Adventure",
+    "entityType": "adventure"
+  },
+  "background": {
+    "label": "Background",
+    "entityType": "background"
+  },
+  "backgroundFluff": {
+    "label": "Background Fluff",
+    "entityType": "backgroundFluff"
+  },
+  "baseitem": {
+    "label": "Base Item",
+    "entityType": "item"
+  },
+  "book": {
+    "label": "Book",
+    "entityType": "book"
+  },
+  "bookData": {
+    "label": "Book Data",
+    "entityType": "bookData"
+  },
+  "boon": {
+    "label": "Boon",
+    "entityType": "boon"
+  },
+  "charoption": {
+    "label": "Character Creation Option",
+    "entityType": "charoption"
+  },
+  "charoptionFluff": {
+    "label": "Character Creation Option Fluff",
+    "entityType": "charoptionFluff"
+  },
+  "citation": {
+    "label": "Citation",
+    "entityType": "citation"
+  },
+  "class": {
+    "label": "Class",
+    "entityType": "class"
+  },
+  "classFeature": {
+    "label": "Class Feature",
+    "entityType": "feat"
+  },
+  "classFluff": {
+    "label": "Class Fluff",
+    "entityType": "classFluff"
+  },
+  "condition": {
+    "label": "Condition",
+    "entityType": "condition"
+  },
+  "conditionFluff": {
+    "label": "Condition Fluff",
+    "entityType": "conditionFluff"
+  },
+  "cult": {
+    "label": "Cult",
+    "entityType": "cult"
+  },
+  "deck": {
+    "label": "Deck",
+    "entityType": "deck"
+  },
+  "deity": {
+    "label": "Deity",
+    "entityType": "deity"
+  },
+  "disease": {
+    "label": "Disease",
+    "entityType": "condition"
+  },
+  "diseaseFluff": {
+    "label": "Disease Fluff",
+    "entityType": "diseaseFluff"
+  },
+  "encounter": {
+    "label": "Encounter Table",
+    "entityType": "encounter"
+  },
+  "encounterShape": {
+    "label": "Encounter Shape",
+    "entityType": "encounterShape"
+  },
+  "facility": {
+    "label": "Facility",
+    "entityType": "facility"
+  },
+  "facilityFluff": {
+    "label": "Facility Fluff",
+    "entityType": "facilityFluff"
+  },
+  "feat": {
+    "label": "Feat",
+    "entityType": "feat"
+  },
+  "featFluff": {
+    "label": "Feat Fluff",
+    "entityType": "featFluff"
+  },
+  "hazard": {
+    "label": "Hazard",
+    "entityType": "hazard"
+  },
+  "hazardFluff": {
+    "label": "Hazard Fluff",
+    "entityType": "hazardFluff"
+  },
+  "item": {
+    "label": "Item",
+    "entityType": "item"
+  },
+  "itemEntry": {
+    "label": "Shared Item Text",
+    "entityType": "itemEntry"
+  },
+  "itemFluff": {
+    "label": "Item Fluff",
+    "entityType": "itemFluff"
+  },
+  "itemGroup": {
+    "label": "Item Group",
+    "entityType": "item"
+  },
+  "itemMastery": {
+    "label": "Weapon Mastery",
+    "entityType": "itemMastery"
+  },
+  "itemProperty": {
+    "label": "Item Property",
+    "entityType": "itemProperty"
+  },
+  "itemType": {
+    "label": "Item Type",
+    "entityType": "itemType"
+  },
+  "itemTypeAdditionalEntries": {
+    "label": "Item Type Extra Text",
+    "entityType": "itemTypeAdditionalEntries"
+  },
+  "language": {
+    "label": "Language",
+    "entityType": "language"
+  },
+  "languageFluff": {
+    "label": "Language Fluff",
+    "entityType": "languageFluff"
+  },
+  "legendaryGroup": {
+    "label": "Legendary Group",
+    "entityType": "legendaryGroup"
+  },
+  "magicvariant": {
+    "label": "Magic Variant",
+    "entityType": "item"
+  },
+  "makebrewCreatureTrait": {
+    "label": "Creature Builder Template",
+    "entityType": "makebrewCreatureTrait"
+  },
+  "monster": {
+    "label": "Monster",
+    "entityType": "monster"
+  },
+  "monsterFluff": {
+    "label": "Monster Fluff",
+    "entityType": "monsterFluff"
+  },
+  "monsterfeatures": {
+    "label": "Monster Feature",
+    "entityType": "monsterfeatures"
+  },
+  "name": {
+    "label": "Name Table",
+    "entityType": "name"
+  },
+  "object": {
+    "label": "Object",
+    "entityType": "object"
+  },
+  "objectFluff": {
+    "label": "Object Fluff",
+    "entityType": "objectFluff"
+  },
+  "optionalfeature": {
+    "label": "Optional Feature",
+    "entityType": "optionalfeature"
+  },
+  "optionalfeatureFluff": {
+    "label": "Optional Feature Fluff",
+    "entityType": "optionalfeatureFluff"
+  },
+  "race": {
+    "label": "Ancestry",
+    "entityType": "race"
+  },
+  "raceFluff": {
+    "label": "Ancestry Fluff",
+    "entityType": "raceFluff"
+  },
+  "reward": {
+    "label": "Reward",
+    "entityType": "reward"
+  },
+  "rewardFluff": {
+    "label": "Reward Fluff",
+    "entityType": "rewardFluff"
+  },
+  "sense": {
+    "label": "Sense",
+    "entityType": "sense"
+  },
+  "skill": {
+    "label": "Skill",
+    "entityType": "skill"
+  },
+  "spell": {
+    "label": "Spell",
+    "entityType": "spell"
+  },
+  "spellFluff": {
+    "label": "Spell Fluff",
+    "entityType": "spellFluff"
+  },
+  "spellList": {
+    "label": "Spell List",
+    "entityType": "spellList"
+  },
+  "status": {
+    "label": "Status",
+    "entityType": "condition"
+  },
+  "statusFluff": {
+    "label": "Status Fluff",
+    "entityType": "statusFluff"
+  },
+  "subclass": {
+    "label": "Subclass",
+    "entityType": "class"
+  },
+  "subclassFeature": {
+    "label": "Subclass Feature",
+    "entityType": "feat"
+  },
+  "subclassFluff": {
+    "label": "Subclass Fluff",
+    "entityType": "subclassFluff"
+  },
+  "subrace": {
+    "label": "Subrace",
+    "entityType": "race"
+  },
+  "table": {
+    "label": "Table",
+    "entityType": "table"
+  },
+  "trap": {
+    "label": "Trap",
+    "entityType": "trap"
+  },
+  "trapFluff": {
+    "label": "Trap Fluff",
+    "entityType": "trapFluff"
+  },
+  "variantrule": {
+    "label": "Variant Rule",
+    "entityType": "variantrule"
+  },
+  "vehicle": {
+    "label": "Vehicle",
+    "entityType": "vehicle"
+  },
+  "vehicleFluff": {
+    "label": "Vehicle Fluff",
+    "entityType": "vehicleFluff"
+  },
+  "vehicleUpgrade": {
+    "label": "Vehicle Upgrade",
+    "entityType": "vehicleUpgrade"
+  }
+}

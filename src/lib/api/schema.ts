@@ -12,6 +12,8 @@ import type { ArrayProp } from '#lib/engine/index.ts';
 export interface SchemaTypeListing {
   type: string;
   label: string;
+  /** The conversion guide that covers the type, if one does. */
+  guide: string | null;
 }
 
 const jsonOrNull = <T>(url: string): Promise<T | null> =>
