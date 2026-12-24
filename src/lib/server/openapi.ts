@@ -136,6 +136,17 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
         }),
         responses: { '200': jsonResponse('Saved path'), ...errorResponses },
       },
+      post: {
+        summary: 'Create a homebrew file; refuses a name already taken',
+        tags: ['Homebrew'],
+        parameters: [pathParam('file', 'Bare .json filename')],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['text'],
+          properties: { text: { type: 'string' } },
+        }),
+        responses: { '200': jsonResponse('Saved path'), ...errorResponses },
+      },
       delete: {
         summary:
           'Retire a homebrew file into each live folder unused/ and drop from index.json',
@@ -157,6 +168,170 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
           '200': jsonResponse('Validation summary or full report'),
           ...errorResponses,
         },
+      },
+    },
+    '/api/homebrew/files/{file}/conversions': {
+      get: {
+        summary: 'List the conversion wizard runs kept for a file, newest first',
+        tags: ['Homebrew'],
+        parameters: [pathParam('file', 'Bare .json filename')],
+        responses: { '200': jsonResponse('{ runs }'), ...errorResponses },
+      },
+      put: {
+        summary: 'Write one conversion run, over its earlier copy',
+        tags: ['Homebrew'],
+        parameters: [pathParam('file', 'Bare .json filename')],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['run'],
+          properties: { run: { type: 'object' } },
+        }),
+        responses: { '200': jsonResponse('{ ok }'), ...errorResponses },
+      },
+    },
+    '/api/homebrew/files/{file}/drafts': {
+      get: {
+        summary: 'List the prose drafts kept for a file, newest first',
+        tags: ['Homebrew'],
+        parameters: [pathParam('file', 'Bare .json filename')],
+        responses: { '200': jsonResponse('{ drafts }'), ...errorResponses },
+      },
+      post: {
+        summary: 'Keep a prose draft for some of a file\'s records',
+        tags: ['Homebrew'],
+        parameters: [pathParam('file', 'Bare .json filename')],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['records', 'prose'],
+          properties: {
+            records: { type: 'array', items: { type: 'object' } },
+            prose: { type: 'string' },
+          },
+        }),
+        responses: { '200': jsonResponse('{ file }'), ...errorResponses },
+      },
+      put: {
+        summary: 'Rename records in the drafts kept for a file',
+        tags: ['Homebrew'],
+        parameters: [pathParam('file', 'Bare .json filename')],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['renames'],
+          properties: {
+            renames: { type: 'array', items: { type: 'object' } },
+          },
+        }),
+        responses: { '200': jsonResponse('{ rewritten }'), ...errorResponses },
+      },
+    },
+    '/api/homebrew/files/{file}/foundry-snapshot': {
+      post: {
+        summary: 'Replace the saved Foundry version of a built source',
+        tags: ['Homebrew', 'Foundry'],
+        parameters: [pathParam('file', 'Bare .json filename')],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['files'],
+          properties: {
+            files: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['name', 'text'],
+                properties: {
+                  name: { type: 'string' },
+                  text: { type: 'string' },
+                },
+              },
+            },
+          },
+        }),
+        responses: { '200': jsonResponse('{ dir }'), ...errorResponses },
+      },
+    },
+    '/api/homebrew/files/{file}/intake': {
+      get: {
+        summary:
+          'Read the intake pass kept for a file: the accepted overlay, or what one of the flags asks for',
+        tags: ['Homebrew'],
+        parameters: [
+          pathParam('file', 'Bare .json filename'),
+          queryParam('run', 'Set to 1 for the run state and its calls'),
+          queryParam('files', 'Set to 1 for everything the Prepare page reads'),
+          queryParam('prompt', 'A call id, for that call\'s prompt text'),
+          queryParam('source', 'Set to 1 for a build\'s kept input'),
+        ],
+        responses: {
+          '200': jsonResponse(
+            '{ overlay }, { state, calls }, IntakeFiles, { text } or { source }',
+          ),
+          ...errorResponses,
+        },
+      },
+      put: {
+        summary: 'Keep a pasted reply for one intake call',
+        tags: ['Homebrew'],
+        parameters: [pathParam('file', 'Bare .json filename')],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['call', 'text'],
+          properties: { call: { type: 'string' }, text: { type: 'string' } },
+        }),
+        responses: { '200': jsonResponse('{ path }'), ...errorResponses },
+      },
+      post: {
+        summary:
+          'Run one intake step, named by "op"; the route file lists each op and its fields',
+        tags: ['Homebrew'],
+        parameters: [pathParam('file', 'Bare .json filename')],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['op'],
+          properties: { op: { type: 'string' } },
+        }),
+        responses: {
+          '200': jsonResponse('The step\'s result'),
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/homebrew/files/{file}/repo': {
+      get: {
+        summary: 'The homebrew repo folder a file came from, or null',
+        tags: ['Homebrew'],
+        parameters: [pathParam('file', 'Bare .json filename')],
+        responses: { '200': jsonResponse('{ folder }'), ...errorResponses },
+      },
+    },
+    '/api/homebrew/files/{file}/update': {
+      post: {
+        summary:
+          'Update a file from its repo copy: save or undo a merged text, or replace the file',
+        tags: ['Homebrew'],
+        parameters: [pathParam('file', 'Bare .json filename')],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['action'],
+          properties: {
+            action: { type: 'string', enum: ['save', 'undo', 'replace'] },
+            expected: { type: 'string' },
+            text: { type: 'string' },
+            folder: { type: 'string' },
+            repoFile: { type: 'string' },
+          },
+        }),
+        responses: {
+          '200': jsonResponse('{ ok } or LibraryResult'),
+          '502': { $ref: '#/components/responses/ErrorResponse' },
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/homebrew/builds': {
+      get: {
+        summary: 'List Build New Source runs, unfinished ones first',
+        tags: ['Homebrew'],
+        responses: { '200': jsonResponse('{ builds }'), ...errorResponses },
       },
     },
     '/api/homebrew/deploy': {
@@ -476,6 +651,25 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
         },
       },
     },
+    '/api/blocklist/import': {
+      post: {
+        summary:
+          'Check and repair a blocklist file for review; writes nothing',
+        tags: ['Blocklist'],
+        requestBody: jsonBody({ type: 'object' }),
+        responses: {
+          '200': jsonResponse('LoadedBlocklist'),
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/blocklist/info': {
+      get: {
+        summary: 'Cheap facts the Blocklist view opens with',
+        tags: ['Blocklist'],
+        responses: { '200': jsonResponse('BlocklistViewInfo') },
+      },
+    },
     '/api/replacement': {
       get: {
         summary:
@@ -519,6 +713,25 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
           'Copy saved content-replacement.json into the site data root',
         tags: ['Replacement'],
         responses: { '200': jsonResponse('{ from, to }'), ...errorResponses },
+      },
+    },
+    '/api/replacement/info': {
+      get: {
+        summary: 'Cheap facts the Replacement views open with',
+        tags: ['Replacement'],
+        responses: { '200': jsonResponse('ReplacementViewInfo') },
+      },
+    },
+    '/api/replacement/override-matches': {
+      get: {
+        summary:
+          'Entities in other sources that share a name with one of a source\'s, grouped by source',
+        tags: ['Replacement'],
+        parameters: [
+          queryParam('source', 'Source code whose entities to match', true),
+          queryParam('prop', 'Entity type, such as "spell"', true),
+        ],
+        responses: { '200': jsonResponse('{ targets }'), ...errorResponses },
       },
     },
     '/api/item-prices': {
@@ -570,19 +783,46 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
     },
     '/api/shops': {
       get: {
-        summary: 'List shops or open one resolved shop file',
+        summary: 'List every list in content/lists/',
         tags: ['Shops & Prices'],
-        parameters: [queryParam('file', 'Optional shop .json filename')],
-        responses: {
-          '200': jsonResponse('ShopListing or OpenedShop'),
-          ...errorResponses,
-        },
+        responses: { '200': jsonResponse('ShopListing'), ...errorResponses },
       },
       post: {
-        summary: 'Create or import a shop list',
+        summary: 'Create an empty list, or one from a site "Export list" file',
         tags: ['Shops & Prices'],
-        requestBody: jsonBody({ type: 'object' }),
+        requestBody: jsonBody({
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            kind: { type: 'string' },
+            import: { type: 'object' },
+          },
+        }),
         responses: { '200': jsonResponse('ShopSummary'), ...errorResponses },
+      },
+    },
+    '/api/shops/{file}': {
+      get: {
+        summary: 'Open one list with its entries resolved',
+        tags: ['Shops & Prices'],
+        parameters: [pathParam('file', 'List .json filename')],
+        responses: {
+          '200': jsonResponse('OpenedShop'),
+          '404': { $ref: '#/components/responses/ErrorResponse' },
+        },
+      },
+      put: {
+        summary: 'Overwrite a list; the old file is kept as .bak',
+        tags: ['Shops & Prices'],
+        parameters: [pathParam('file', 'List .json filename')],
+        requestBody: jsonBody({ type: 'object' }),
+        responses: { '200': jsonResponse('{ ok }'), ...errorResponses },
+      },
+      delete: {
+        summary: 'Retire a list by renaming it to .bak',
+        tags: ['Shops & Prices'],
+        parameters: [pathParam('file', 'List .json filename')],
+        responses: { '200': jsonResponse('{ ok }'), ...errorResponses },
       },
     },
     '/api/guides': {
@@ -592,6 +832,25 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
         parameters: [queryParam('file', 'Optional guide .md filename')],
         responses: {
           '200': jsonResponse('Guide list or markdown text'),
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/guides/lists': {
+      get: {
+        summary:
+          'Check the value lists the guides take from the brew schemas',
+        tags: ['Guides'],
+        responses: {
+          '200': jsonResponse('GuideListsReport'),
+          ...errorResponses,
+        },
+      },
+      post: {
+        summary: 'Rewrite the guides\' value lists from the brew schemas',
+        tags: ['Guides'],
+        responses: {
+          '200': jsonResponse('GuideListsReport'),
           ...errorResponses,
         },
       },
@@ -639,6 +898,179 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
         }),
         responses: {
           '200': jsonResponse('{ enabled: boolean }'),
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/settings/foundry-origins': {
+      post: {
+        summary: 'Add a refused Foundry origin to the allowed Foundry URLs',
+        tags: ['Settings'],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['origin'],
+          properties: { origin: { type: 'string' } },
+        }),
+        responses: {
+          '200': jsonResponse('{ foundryUrls }'),
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/setup': {
+      get: {
+        summary: 'Whether first-run setup is done, and its draft',
+        tags: ['Settings'],
+        responses: { '200': jsonResponse('{ completed, draft }') },
+      },
+      post: {
+        summary: 'Finish first-run setup from a draft',
+        tags: ['Settings'],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['draft'],
+          properties: { draft: { type: 'object' } },
+        }),
+        responses: { '200': jsonResponse('{ ok }'), ...errorResponses },
+      },
+    },
+    '/api/fs/dirs': {
+      get: {
+        summary:
+          'List the folders in a server folder, within the allowed browse roots',
+        tags: ['Settings'],
+        parameters: [
+          queryParam('path', 'Folder to list; the first root when left out'),
+        ],
+        responses: {
+          '200': jsonResponse('{ path, parent, roots, dirs }'),
+          '403': { $ref: '#/components/responses/ErrorResponse' },
+        },
+      },
+    },
+    '/api/source-display': {
+      post: {
+        summary: 'Abbreviation and colour for each source id, null when unknown',
+        tags: ['Dashboard'],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['ids'],
+          properties: { ids: { type: 'array', items: { type: 'string' } } },
+        }),
+        responses: {
+          '200': jsonResponse('Display details keyed by source id'),
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/bridge/module.json': {
+      get: {
+        summary:
+          'The bridge module manifest, for Foundry\'s Install Module field',
+        tags: ['Foundry'],
+        responses: {
+          '200': jsonResponse('Foundry module manifest'),
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/bridge/foundry-homebrew-bridge.zip': {
+      get: {
+        summary: 'The bridge module as a zip, which the manifest points at',
+        tags: ['Foundry'],
+        responses: {
+          '200': { description: 'application/zip' },
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/bridge-deploy': {
+      get: {
+        summary:
+          'For each saved Foundry install, where the bridge module goes and whether its copy is current',
+        tags: ['Foundry'],
+        responses: {
+          '200': jsonResponse('One status per install', { type: 'array' }),
+          ...errorResponses,
+        },
+      },
+      post: {
+        summary:
+          'Copy the bridge module into one saved install, the out-of-date ones (sync), or all of them',
+        tags: ['Foundry'],
+        requestBody: jsonBody({
+          type: 'object',
+          properties: {
+            dataPath: { type: 'string' },
+            sync: { type: 'boolean' },
+            all: { type: 'boolean' },
+          },
+        }),
+        responses: {
+          '200': jsonResponse('One result, or one per install tried'),
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/foundry/check': {
+      post: {
+        summary:
+          'Report whether a connected Foundry world has a homebrew file\'s content',
+        tags: ['Foundry'],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['file'],
+          properties: {
+            file: { type: 'string' },
+            clientId: { type: 'string' },
+            fuzzy: { type: 'boolean' },
+            fuzzyThreshold: { type: 'number' },
+            maxMatches: { type: 'number' },
+          },
+        }),
+        responses: {
+          '200': jsonResponse('Foundry check report'),
+          '409': { $ref: '#/components/responses/ErrorResponse' },
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/foundry/module': {
+      post: {
+        summary:
+          'Find a book\'s exported Foundry module (find), or write its module.json (module)',
+        tags: ['Foundry'],
+        requestBody: jsonBody({
+          type: 'object',
+          properties: {
+            origin: { type: 'string' },
+            find: {
+              type: 'object',
+              required: ['book'],
+              properties: { book: { type: 'string' }, id: { type: 'string' } },
+            },
+            module: { type: 'object' },
+          },
+        }),
+        responses: {
+          '200': jsonResponse('Lookup or write result'),
+          ...errorResponses,
+        },
+      },
+    },
+    '/api/foundry/neptunium': {
+      post: {
+        summary:
+          'Set a connected world\'s Neptunium data source settings from this server\'s config',
+        tags: ['Foundry'],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['clientId'],
+          properties: { clientId: { type: 'string' } },
+        }),
+        responses: {
+          '200': jsonResponse('Bridge result, or { ok, skipped }'),
+          '409': { $ref: '#/components/responses/ErrorResponse' },
           ...errorResponses,
         },
       },
