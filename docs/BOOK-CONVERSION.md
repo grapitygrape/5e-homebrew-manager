@@ -1,13 +1,42 @@
 # Book conversion
 
-> **Direction (2026-12-24).** A model translates every record's text, into
-> 5etools JSON and into Foundry. Code gives it the schema, guides and examples,
-> and checks its answers. Nothing here should grow new patterns that read prose.
-> The units are at the top of the nightly queue in the rebuild's
-> RENDERER-PROGRESS.md.
+> **Direction (2026-12-24).** A model translates every record's text into
+> 5etools JSON and Foundry. Code gives it the schema, guides and examples, and
+> checks its answers.
 >
-> How much of the converter below stays is decided by measuring it against a
-> model on the same pages, one content type at a time.
+> **The one measure (2026-12-24).** After the model pass, can a player and a
+> GM use it in Foundry and get what the text says? Each record is graded against
+> its own text: *right* (works as written), *minor* (usable, something small by
+> hand, no wrong result) or *wrong* (a wrong result, or the main power missing).
+>
+> **Two anti-patterns. Neither is a goal or a score.**
+>
+> 1. *How much prose code converted* (gap counts, sentences read, buttons made).
+>    It rewards more patterns, not better items. It gave us a spell limited to
+>    once a day because its text says "until the next dawn", when only a failed
+>    casting stops it; a loose "Use" button paying the charge an attack should
+>    pay; and single rules that changed over 1,000 items at once.
+> 2. *Matching published Foundry content* (identical documents, fields that
+>    agree). Those modules leave recovery blank, give clothes a "Use" that does
+>    nothing and skip light. A model was marked down for filling in uses the
+>    text states, because the module had none.
+>
+> **Before starting a unit,** write one line in the run log: what will a player or
+> GM notice in Foundry? No answer, no unit.
+>
+> **Planned, not now: trim the phrase readers.** The maintainer decided on 2026-12-24 to cut
+> them to what is realistic. Don't start until they say so.
+>
+> - *Keep:* structured fields and tags, and fixes with only one right answer.
+> - *Cut:* what reads meaning from sentences. In the rebuild that is most of
+>   `src/foundry/read/item-*.ts` and `dnd5e/item-text.ts`, with their tests (about
+>   6,000 lines of code); in the manager, the same kind of reading in
+>   `src/lib/engine/convert/`.
+> - *How to choose:* units 2 and 3 show which readings make the model's result
+>   better. One that doesn't is cut. Compare graded results before and after.
+>
+> The units are at the top of the nightly queue in the rebuild's
+> RENDERER-PROGRESS.md. The converter below is frozen: it may do less, never more.
 
 This is the first step of the app's creator goal (see the README): a creator's
 own book, as Markdown and optionally its PDF, becomes homebrew JSON. That JSON
