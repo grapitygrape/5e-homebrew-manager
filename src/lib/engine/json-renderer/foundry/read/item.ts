@@ -368,6 +368,41 @@ function attackOnly(rec: Entity): { n: number; alone: boolean } | null {
   return { n, alone: !both.test(plainText(rec)) };
 }
 
+/** "You gain a +1 bonus to attack and damage rolls made with this magic
+ * weapon", "a magic quarterstaff that grants a +2 bonus to …"; group 2 the
+ * words after, which may limit it. */
+const OWN_BONUS =
+  /^(?:(?:first|in addition|additionally|further|furthermore),? )?(?:while (?:holding|wielding|attuned to) [^,]{1,40}, |you are considered proficient with [^,]{1,40}, and )?(?:you (?:also )?(?:gain|have)|(?:this|the) [\w' -]{1,30} grants|(?:this|the|you can (?:wield|use)|[\w' -]{1,40} is an? magic)\b[^.]{1,60}? that grants) an? \+(\d) bonus to (?:the )?attack and damage rolls (?:(?:you )?ma(?:d|k)e )?with (?:this|it)\b([^.]*)/i;
+
+/** The bonus a weapon always has, when only its text gives it, and gives no
+ * other. Not from a section with a heading, which may be a later stage. */
+export function saidBonus(rec: Entity): number | null {
+  if (
+    rec.bonusWeapon != null ||
+    rec.bonusWeaponAttack != null ||
+    rec.bonusWeaponDamage != null
+  )
+    return null;
+  const text = plainText(rec);
+  const all = new Set(
+    [
+      ...text.matchAll(/\+(\d) bonus to (?:the )?attack and damage rolls/gi),
+    ].map((m) => m[1]),
+  );
+  if (all.size !== 1 || /\bbonus (?:also )?increases\b/i.test(text))
+    return null;
+  const m = list(rec.entries)
+    .flatMap((e) => [e, ...list((e as { items?: unknown } | null)?.items)])
+    .filter((e): e is string => typeof e === 'string')
+    .flatMap((e) => sentences(untag(e)))
+    .map((s) => OWN_BONUS.exec(s))
+    .find(Boolean);
+  return m &&
+    !/\b(?:while|against|when|if|until|unless|for (?:\d|the|an?))\b/i.test(m[2])
+    ? bonus(m[1])
+    : null;
+}
+
 /** A weapon's `critThreshold`, unless the text only gives it against or
  * while something. */
 function critThreshold(rec: Entity): number | null {
@@ -878,7 +913,7 @@ export function readItem(rec: Entity): ItemReading {
   const statedBonus = armored
     ? bonus(rec.bonusAc)
     : weapon
-      ? (bonus(rec.bonusWeapon) ?? attack?.n ?? null)
+      ? (bonus(rec.bonusWeapon) ?? attack?.n ?? saidBonus(rec))
       : bonus(rec.bonusWeapon ?? rec.bonusWeaponAttack);
   const limited = bonusIsLimited(
     rec,

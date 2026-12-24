@@ -1,6 +1,6 @@
 {
   "version": "0.1.0",
-  "commit": "f800a59",
+  "commit": "757df98",
   "files": {
     "action/action.css": "d43aedca3a47c105",
     "action/coverage.ts": "4edc31bf59f20caa",
@@ -218,7 +218,7 @@
     "foundry/dnd5e/journal-rules.ts": "8a18d8070e45d5b6",
     "foundry/dnd5e/journal.ts": "f9cd5fdaef1c8291",
     "foundry/dnd5e/links.ts": "b7a178716a292d7b",
-    "foundry/dnd5e/magic-variant.ts": "e31cc7295054fc59",
+    "foundry/dnd5e/magic-variant.ts": "fb2ab6a4183c88b4",
     "foundry/dnd5e/optionalfeature.ts": "42c5bbe8570424e1",
     "foundry/dnd5e/pictures.ts": "c1b35fab3ee6550c",
     "foundry/dnd5e/race.ts": "389a91e79273fa00",
@@ -263,7 +263,7 @@
     "foundry/read/item-tally.ts": "f0b3f8206c988afd",
     "foundry/read/item-text.ts": "098c5fe2de119e1e",
     "foundry/read/item-timed.ts": "cc5956fd0bea60e3",
-    "foundry/read/item.ts": "f1b71200349d7a59",
+    "foundry/read/item.ts": "fe35d42a25bdd3ae",
     "foundry/read/proficiency.ts": "376203eccb057e7c",
     "foundry/read/race.ts": "61e5ca7199401492",
     "foundry/read/side-data.ts": "04edbb5f514de1ce",
