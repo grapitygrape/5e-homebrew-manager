@@ -161,6 +161,17 @@ export const ENUMS: Record<string, EnumDef> = {
     ref: 'items.json#/$defs/_item/properties/foundryType',
     quote: true,
   },
+  // The official codes, listed as examples: homebrew defines its own.
+  itemPropertyCodes: {
+    ref: 'items-shared.json#/$defs/itemProperty',
+    quote: true,
+    labels: true,
+  },
+  itemTypeCodes: {
+    ref: 'items-shared.json#/$defs/itemType',
+    quote: true,
+    labels: true,
+  },
   spellAreaTags: {
     ref: 'spells/spells.json#/$defs/spellData/properties/areaTags',
     quote: true,
@@ -172,6 +183,40 @@ export const ENUMS: Record<string, EnumDef> = {
     labels: true,
   },
   raceTraitTags: { ref: 'races.json#/$defs/traitTag', quote: true },
+  // Examples, not enums: homebrew may use its own strings for all of these.
+  charoptionTypes: {
+    ref: 'charcreationoptions.json#/$defs/optionType',
+    quote: true,
+    labels: true,
+  },
+  facilityTypes: {
+    ref: 'bastions.json#/$defs/facilityData/properties/facilityType',
+    quote: true,
+  },
+  facilitySpaces: { ref: 'bastions.json#/$defs/_space', quote: true },
+  facilityOrders: {
+    ref: 'bastions.json#/$defs/facilityData/properties/orders',
+    quote: true,
+  },
+  cultTypes: {
+    ref: 'cultsboons.json#/$defs/cultData/properties/type',
+    quote: true,
+  },
+  boonTypes: {
+    ref: 'cultsboons.json#/$defs/boonData/properties/type',
+    quote: true,
+  },
+  creatureTypes: { ref: 'util.json#/$defs/creatureType', quote: true },
+  objectTypes: {
+    ref: 'objects.json#/$defs/objectData/properties/objectType',
+    quote: true,
+    // The schema's own description labels the first one "G", not "GEN".
+    labels: { GEN: 'Generic', SW: 'Siege weapon', U: 'Unknown' },
+  },
+  languageTypes: {
+    ref: 'languages.json#/$defs/languageData/properties/type',
+    quote: true,
+  },
   // Examples in the brew schema (homebrew may add its own); a closed enum on the site.
   storylines: {
     ref: 'adventures.json#/properties/adventure/items/properties/storyline',

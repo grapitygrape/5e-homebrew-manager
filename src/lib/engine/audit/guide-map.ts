@@ -85,6 +85,43 @@ export const GUIDE_MAP: Record<string, GuideMapEntry> = {
     label: 'Item Group',
     parentGuide: 'item-conversion.md',
   },
+  // The lookups an item refers to by code or name. Each is its own array with
+  // its own shape, so none inherits from the item guide.
+  'itemproperty-conversion.md': {
+    schema: 'items-base.json',
+    rootRef: '#/$defs/itemPropertyLookup',
+    entityType: 'itemProperty',
+    arrayProp: 'itemProperty',
+    label: 'Item Property',
+  },
+  'itemtype-conversion.md': {
+    schema: 'items-base.json',
+    rootRef: '#/$defs/itemType',
+    entityType: 'itemType',
+    arrayProp: 'itemType',
+    label: 'Item Type',
+  },
+  'itemtypeadditionalentries-conversion.md': {
+    schema: 'items-base.json',
+    rootRef: '#/properties/itemTypeAdditionalEntries/items',
+    entityType: 'itemTypeAdditionalEntries',
+    arrayProp: 'itemTypeAdditionalEntries',
+    label: 'Item Type Extra Text',
+  },
+  'itementry-conversion.md': {
+    schema: 'items-base.json',
+    rootRef: '#/properties/itemEntry/items',
+    entityType: 'itemEntry',
+    arrayProp: 'itemEntry',
+    label: 'Shared Item Text',
+  },
+  'itemmastery-conversion.md': {
+    schema: 'items-base.json',
+    rootRef: '#/$defs/itemMastery',
+    entityType: 'itemMastery',
+    arrayProp: 'itemMastery',
+    label: 'Weapon Mastery',
+  },
   'monster-conversion.md': {
     schema: 'bestiary/bestiary.json',
     rootRef: '#/properties/monster/items',
@@ -139,6 +176,78 @@ export const GUIDE_MAP: Record<string, GuideMapEntry> = {
     arrayProp: 'deity',
     label: 'Deity',
   },
+  'charoption-conversion.md': {
+    schema: 'charcreationoptions.json',
+    rootRef: '#/properties/charoption/items',
+    entityType: 'charoption',
+    arrayProp: 'charoption',
+    label: 'Character Creation Option',
+  },
+  'charoptionfluff-conversion.md': {
+    schema: 'util.json',
+    rootRef: '#/$defs/genericFluffArray/items',
+    entityType: 'charoptionFluff',
+    arrayProp: 'charoptionFluff',
+    label: 'Character Creation Option Fluff',
+  },
+  'facility-conversion.md': {
+    schema: 'bastions.json',
+    rootRef: '#/properties/facility/items',
+    entityType: 'facility',
+    arrayProp: 'facility',
+    label: 'Facility',
+  },
+  'facilityfluff-conversion.md': {
+    schema: 'util.json',
+    rootRef: '#/$defs/genericFluffArray/items',
+    entityType: 'facilityFluff',
+    arrayProp: 'facilityFluff',
+    label: 'Facility Fluff',
+  },
+  // `cult` and `boon` share a schema file and a site page but not a shape, so
+  // each has its own guide, as trap and hazard do.
+  'cult-conversion.md': {
+    schema: 'cultsboons.json',
+    rootRef: '#/properties/cult/items',
+    entityType: 'cult',
+    arrayProp: 'cult',
+    label: 'Cult',
+  },
+  'boon-conversion.md': {
+    schema: 'cultsboons.json',
+    rootRef: '#/properties/boon/items',
+    entityType: 'boon',
+    arrayProp: 'boon',
+    label: 'Boon',
+  },
+  'object-conversion.md': {
+    schema: 'objects.json',
+    rootRef: '#/properties/object/items',
+    entityType: 'object',
+    arrayProp: 'object',
+    label: 'Object',
+  },
+  'objectfluff-conversion.md': {
+    schema: 'util.json',
+    rootRef: '#/$defs/genericFluffArray/items',
+    entityType: 'objectFluff',
+    arrayProp: 'objectFluff',
+    label: 'Object Fluff',
+  },
+  'language-conversion.md': {
+    schema: 'languages.json',
+    rootRef: '#/properties/language/items',
+    entityType: 'language',
+    arrayProp: 'language',
+    label: 'Language',
+  },
+  'languagefluff-conversion.md': {
+    schema: 'util.json',
+    rootRef: '#/$defs/genericFluffArray/items',
+    entityType: 'languageFluff',
+    arrayProp: 'languageFluff',
+    label: 'Language Fluff',
+  },
   'table-conversion.md': {
     schema: 'tables.json',
     rootRef: '#/properties/table/items',
@@ -159,6 +268,20 @@ export const GUIDE_MAP: Record<string, GuideMapEntry> = {
     entityType: 'monsterfeatures',
     arrayProp: 'monsterfeatures',
     label: 'Monster Feature',
+  },
+  // One guide for both creature-builder arrays: they have the same shape.
+  'makebrewcreaturetrait-conversion.md': {
+    schema: 'makebrew-creature.json',
+    rootRef: '#/properties/makebrewCreatureTrait/items',
+    entityType: 'makebrewCreatureTrait',
+    arrayProp: 'makebrewCreatureTrait',
+    label: 'Creature Builder Template',
+    related: [
+      {
+        schema: 'makebrew-creature.json',
+        rootRef: '#/properties/makebrewCreatureAction/items',
+      },
+    ],
   },
   'itemfluff-conversion.md': {
     schema: 'util.json',
@@ -223,6 +346,42 @@ export const GUIDE_MAP: Record<string, GuideMapEntry> = {
     arrayProp: 'raceFluff',
     label: 'Ancestry Fluff',
   },
+  'optionalfeaturefluff-conversion.md': {
+    schema: 'util.json',
+    rootRef: '#/$defs/genericFluffArray/items',
+    entityType: 'optionalfeatureFluff',
+    arrayProp: 'optionalfeatureFluff',
+    label: 'Optional Feature Fluff',
+  },
+  // The one fluff array with its own schema rather than the shared definition.
+  'rewardfluff-conversion.md': {
+    schema: 'fluff-rewards.json',
+    rootRef: '#/properties/rewardFluff/items',
+    entityType: 'rewardFluff',
+    arrayProp: 'rewardFluff',
+    label: 'Reward Fluff',
+  },
+  'trapfluff-conversion.md': {
+    schema: 'util.json',
+    rootRef: '#/$defs/genericFluffArray/items',
+    entityType: 'trapFluff',
+    arrayProp: 'trapFluff',
+    label: 'Trap Fluff',
+  },
+  'hazardfluff-conversion.md': {
+    schema: 'util.json',
+    rootRef: '#/$defs/genericFluffArray/items',
+    entityType: 'hazardFluff',
+    arrayProp: 'hazardFluff',
+    label: 'Hazard Fluff',
+  },
+  'vehiclefluff-conversion.md': {
+    schema: 'util.json',
+    rootRef: '#/$defs/genericFluffArray/items',
+    entityType: 'vehicleFluff',
+    arrayProp: 'vehicleFluff',
+    label: 'Vehicle Fluff',
+  },
   'feat-conversion.md': {
     schema: 'feats.json',
     rootRef: '#/$defs/feat',
@@ -250,6 +409,8 @@ export const GUIDE_MAP: Record<string, GuideMapEntry> = {
     entityType: 'race',
     arrayProp: 'race',
     label: 'Ancestry',
+    // The guide's Subrace section documents the keys a subrace adds.
+    related: [{ schema: 'races.json', rootRef: '#/$defs/subrace' }],
   },
   'condition-conversion.md': {
     schema: 'conditionsdiseases.json',
@@ -257,6 +418,120 @@ export const GUIDE_MAP: Record<string, GuideMapEntry> = {
     entityType: 'condition',
     arrayProp: 'condition',
     label: 'Condition',
+  },
+  // Diseases and statuses share the condition card, so they render as one.
+  'disease-conversion.md': {
+    schema: 'conditionsdiseases.json',
+    rootRef: '#/$defs/disease',
+    entityType: 'condition',
+    arrayProp: 'disease',
+    label: 'Disease',
+  },
+  'status-conversion.md': {
+    schema: 'conditionsdiseases.json',
+    rootRef: '#/$defs/status',
+    entityType: 'condition',
+    arrayProp: 'status',
+    label: 'Status',
+  },
+  'diseasefluff-conversion.md': {
+    schema: 'util.json',
+    rootRef: '#/$defs/genericFluffArray/items',
+    entityType: 'diseaseFluff',
+    arrayProp: 'diseaseFluff',
+    label: 'Disease Fluff',
+  },
+  'statusfluff-conversion.md': {
+    schema: 'util.json',
+    rootRef: '#/$defs/genericFluffArray/items',
+    entityType: 'statusFluff',
+    arrayProp: 'statusFluff',
+    label: 'Status Fluff',
+  },
+  'skill-conversion.md': {
+    schema: 'skills.json',
+    rootRef: '#/$defs/skill',
+    entityType: 'skill',
+    arrayProp: 'skill',
+    label: 'Skill',
+  },
+  'sense-conversion.md': {
+    schema: 'senses.json',
+    rootRef: '#/$defs/sense',
+    entityType: 'sense',
+    arrayProp: 'sense',
+    label: 'Sense',
+  },
+  'citation-conversion.md': {
+    schema: 'citations.json',
+    rootRef: '#/$defs/citation',
+    entityType: 'citation',
+    arrayProp: 'citation',
+    label: 'Citation',
+  },
+  'encounter-conversion.md': {
+    schema: 'encounters.json',
+    rootRef: '#/$defs/encounter',
+    entityType: 'encounter',
+    arrayProp: 'encounter',
+    label: 'Encounter Table',
+    related: [
+      { schema: 'encounters.json', rootRef: '#/$defs/encounterTable' },
+      { schema: 'encounters.json', rootRef: '#/$defs/encounterTableRow' },
+    ],
+  },
+  'name-conversion.md': {
+    schema: 'names.json',
+    rootRef: '#/$defs/name',
+    entityType: 'name',
+    arrayProp: 'name',
+    label: 'Name Table',
+    related: [
+      { schema: 'names.json', rootRef: '#/$defs/nameTable' },
+      { schema: 'names.json', rootRef: '#/$defs/nameTableRow' },
+    ],
+  },
+  'encountershape-conversion.md': {
+    schema: 'encounterbuilder.json',
+    rootRef: '#/$defs/encounterShape',
+    entityType: 'encounterShape',
+    arrayProp: 'encounterShape',
+    label: 'Encounter Shape',
+    related: [
+      {
+        schema: 'encounterbuilder.json',
+        rootRef: '#/$defs/_shapeTemplateItem',
+      },
+      {
+        schema: 'encounterbuilder.json',
+        rootRef: '#/$defs/_shapeTemplateGroup',
+      },
+      {
+        schema: 'encounterbuilder.json',
+        rootRef: '#/$defs/_shapeTemplateNumericalTermExactFloat',
+      },
+      {
+        schema: 'encounterbuilder.json',
+        rootRef: '#/$defs/_shapeTemplateNumericalTermMinMaxFloat',
+      },
+      {
+        schema: 'encounterbuilder.json',
+        rootRef: '#/$defs/_shapeTemplateFormulaTermMinMax',
+      },
+      {
+        schema: 'encounterbuilder.json',
+        rootRef: '#/$defs/_shapeTemplateNumericalValueFloat',
+      },
+    ],
+  },
+  // The spell list's schema is in the root file, not one of its own.
+  'spelllist-conversion.md': {
+    schema: 'homebrew.json',
+    rootRef: '#/$defs/_spellListItem',
+    entityType: 'spellList',
+    arrayProp: 'spellList',
+    label: 'Spell List',
+    related: [{ schema: 'util.json', rootRef: '#/$defs/spellListSpellRef' }],
   },
   'optionalfeature-conversion.md': {
     schema: 'optionalfeatures.json',

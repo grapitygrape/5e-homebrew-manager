@@ -1191,7 +1191,7 @@ A wand whose text rolls dice, forces a save and casts a spell. The tags make the
       <code>hasRefs</code>
       <span class="prop-type">boolean</span>
     </div>
-    <div class="prop-card-val">Auto-generated flag — indicates this item references shared <code>itemEntry</code> definitions. Do not set manually.</div>
+    <div class="prop-card-val">Set to <code>true</code> on an item whose <code>entries</code> pull in shared text with a <code>"{#itemEntry Name|Source}"</code> reference. The site resolves references only in items that have the flag; without it the reference is shown as written. Leave it out otherwise. See <a href="itementry-conversion.md">Shared Item Text</a>.</div>
   </div>
 </div>
 
