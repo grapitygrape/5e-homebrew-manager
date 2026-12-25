@@ -3,9 +3,11 @@
   the right Create new (the Parser with an empty brew) and Add a homebrew
   source file, or Manage files to get back from the add screen, plus Deploy,
   which copies every brew in the working folder to Settings' homebrew deploy
-  folders (the per-row Deploy, for all of them at once).
+  folders (the per-row Deploy, for all of them at once). Under the title goes
+  a description, or the children in its place.
 -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Button from '#lib/ui/Button.svelte';
   import Link from '#lib/ui/Link.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
@@ -23,11 +25,13 @@
     description,
     current,
     canDeploy = true,
+    children,
   }: {
     title: string;
-    description: string;
+    description?: string;
     current: 'add' | 'manage';
     canDeploy?: boolean;
+    children?: Snippet;
   } = $props();
 
   let deploying = $state(false);
@@ -56,7 +60,8 @@
 <ViewHeader class="files-header">
   <div class="files-header-text">
     <h1>{title}</h1>
-    <p>{description}</p>
+    {#if description}<p>{description}</p>{/if}
+    {@render children?.()}
   </div>
   <div class="files-header-actions">
     {#if current === 'add'}
@@ -69,14 +74,14 @@
       >
         <i class="fa-sharp-duotone fa-regular fa-file-plus" aria-hidden="true"
         ></i>
-        Create new
+        Create a new file
       </Link>
       <Link href="/files/add" variant="primary">
         <i
           class="fa-sharp-duotone fa-regular fa-magnifying-glass"
           aria-hidden="true"
         ></i>
-        Add a homebrew source file
+        Add an existing homebrew file
       </Link>
     {/if}
     <Button

@@ -114,14 +114,16 @@ describe('isUidBlocked', () => {
 });
 
 describe('row-level', () => {
-  it('is blocked when the original is', () => {
+  it('does not warn when only the original is blocked: it still redirects', () => {
     const ix = buildBlockedIndex([rule('shield_phb', 'spell', 'PHB')]);
-    expect(isRowBlocked(ix, row())).toBe(true);
+    expect(isRowBlocked(ix, row())).toBe(false);
+    expect(describeBlock(ix, row())).toBe('');
     expect(blockedParts(ix, row())).toEqual({ original: true, targets: [] });
   });
 
   it('is blocked when a target is', () => {
     const ix = buildBlockedIndex([rule('deflection_qss', 'spell', 'QSS')]);
+    expect(isRowBlocked(ix, row())).toBe(true);
     expect(blockedParts(ix, row())).toEqual({
       original: false,
       targets: ['Deflection|QSS'],
@@ -142,13 +144,12 @@ describe('row-level', () => {
     expect(describeBlock(ix, row())).toBe('');
   });
 
-  it('explains both ends when both are blocked', () => {
+  it('explains the replacement when both ends are blocked', () => {
     const ix = buildBlockedIndex([
       rule('shield_phb', 'spell', 'PHB'),
       rule('deflection_qss', 'spell', 'QSS'),
     ]);
     const why = describeBlock(ix, row());
-    expect(why).toContain('the original');
     expect(why).toContain('Deflection|QSS');
   });
 });

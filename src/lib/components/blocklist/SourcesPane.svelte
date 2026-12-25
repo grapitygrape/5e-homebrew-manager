@@ -407,7 +407,7 @@
           class="fa-sharp-duotone fa-regular fa-magnifying-glass"
           aria-hidden="true"
         ></i>
-        Add homebrew
+        Add a homebrew file
       </Link>
     </div>
   {/snippet}

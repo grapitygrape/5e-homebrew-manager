@@ -732,6 +732,10 @@
     margin-block-end: 0;
     cursor: pointer;
   }
+  /* The Files page links here; keep the field and its label clear of the sticky header. */
+  .src-row :global(#homebrew) {
+    scroll-margin-block-start: 10rem;
+  }
   .src-row {
     margin-bottom: 1.125rem;
   }

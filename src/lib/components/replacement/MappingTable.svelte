@@ -14,10 +14,8 @@
     attached to the entity they describe however the table is turned. Regrouping is the page's half of the swap - see groupByReplacement.
 
   BLOCKED IS PER-END
-    A mapping dead at one end outlines the whole row (nobody can use it) but
-    strikes only the end that is actually blocked. Striking a whole cell would
-    claim a live homebrew item is blocked because the official spell it
-    replaces is.
+    Any blocked name is struck. Only a blocked replacement outlines the row,
+    because the site skips it; a blocked original still redirects.
 -->
 <script lang="ts">
   import Badge from '#lib/ui/Badge.svelte';
@@ -138,7 +136,7 @@
       ? group.originals.length
       : group.originals.reduce((n, r) => n + r.replacedBy.length, 0);
 
-  /** Every reason this group is dead, for the row's tooltip. */
+  /** Every blocked replacement in this group, for the row's tooltip. */
   const groupBlockNote = (group: MappingGroup): string =>
     [...new Set(group.originals.map((r) => describeBlock(blockIx, r)))]
       .filter(Boolean)
@@ -157,7 +155,8 @@
 {#snippet entities(items: Cell[])}
   {#each items as item (item.key)}
     <div class="entity">
-      <span class="cell-name" class:struck={item.dead}>{item.name}</span>
+      <span class="cell-name" class:struck={item.dead}
+        title={item.dead ? 'Hidden by the blocklist' : undefined}>{item.name}</span>
       {#if item.source}
         <SourceTag
           source={item.source}
@@ -408,8 +407,8 @@
   }
 
   /* --- blocked by content-blocklist.json -----------------------------------
-     A struck name says "this end is dead"; the outline says "this whole row
-     is". Both are drawn in --blocklisted (danger at half alpha) so they read
+     A struck name says "this is blocked"; the outline says "so this mapping
+     has a problem". Both are drawn in --blocklisted (danger at half alpha) so they read
      as one signal, and the outline is offset INWARD - these rows sit flush
      against their neighbours, and an outline on the edge would merge with the
      next row's into a single box. */

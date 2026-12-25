@@ -174,15 +174,25 @@ export function applyOverrides(
   const handKeys = new Set(handRows.map(rowKey));
   const out = [...handRows];
   const warnings: string[] = [];
+  /** Winning source -> the types its rules matched nothing for. */
+  const unmatched = new Map<string, string[]>();
   for (const rule of rules) {
     const targets = targetsByRule.get(rule.id) ?? [];
     if (!targets.length) {
-      warnings.push(
-        `${rule.from} has no ${rule.prop} sharing a name with another source - is the brew still loaded?`,
-      );
+      unmatched.set(rule.from, [
+        ...(unmatched.get(rule.from) ?? []),
+        rule.prop,
+      ]);
       continue;
     }
     out.push(...expandOverride(rule, targets, handKeys));
+  }
+  // One warning per source: a removed brew breaks all its rules at once.
+  for (const [from, props] of unmatched) {
+    const one = props.length === 1;
+    warnings.push(
+      `The ${from} ${one ? 'override' : 'overrides'} for ${props.join(', ')} matched nothing, so ${one ? 'it adds' : 'they add'} no mappings. If you removed that brew, delete ${one ? 'the override' : 'the overrides'} and save; if not, check that it's still loaded.`,
+    );
   }
   for (const id of overrideConflicts(rules)) {
     warnings.push(

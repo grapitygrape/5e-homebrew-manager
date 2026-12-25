@@ -4,11 +4,12 @@
  *
  * WHY THIS EXISTS
  *   Replacement REDIRECTS content; the blocklist HIDES it. The two files are
- *   deliberately separate, but they intersect in one way that matters: a
- *   mapping into or out of blocked content is dead. Nobody ever reaches a
- *   blocked original, and a blocked replacement is a redirect to something the
- *   site won't render. This module answers that question so the page can grey
- *   those rows out and offer to hide them.
+ *   deliberately separate, but they intersect in one way that matters: the
+ *   site skips a blocked replacement, so a mapping onto one does nothing.
+ *
+ *   A blocked ORIGINAL is fine, and common: block the old spell to take it off
+ *   the list, map it so links to it in book text still open the new one. The
+ *   page strikes its name but doesn't warn.
  *
  * TWO KINDS OF QUESTION
  *   A corpus entry arrives fully identified (hash + prop + source), so it can
@@ -84,28 +85,16 @@ export function blockedParts(ix: BlockedIndex, row: SupersessionRow): RowBlock {
   };
 }
 
-/** True when a mapping is dead at either end. */
+/** True when the site skips one of the replacements. A blocked original is no problem. */
 export const isRowBlocked = (
   ix: BlockedIndex,
   row: SupersessionRow,
-): boolean => {
-  const parts = blockedParts(ix, row);
-  return parts.original || parts.targets.length > 0;
-};
+): boolean => blockedParts(ix, row).targets.length > 0;
 
-/** Why a row is greyed, for a `title=`. Empty when it isn't. */
+/** Why a row is outlined, for a `title=`. Empty when it isn't. */
 export function describeBlock(ix: BlockedIndex, row: SupersessionRow): string {
-  const { original, targets } = blockedParts(ix, row);
-  const parts: string[] = [];
-  if (original)
-    parts.push(
-      `the original (${row.displayName}, ${row.source}) is blocked, so nothing ever reaches this redirect`,
-    );
-  if (targets.length)
-    parts.push(
-      `${targets.join(', ')} ${targets.length === 1 ? 'is' : 'are'} blocked, so this redirects to hidden content`,
-    );
-  return parts.length
-    ? `Dead mapping: ${parts.join('; ')}. Edit content-blocklist.json, or drop the mapping.`
+  const { targets } = blockedParts(ix, row);
+  return targets.length
+    ? `${targets.join(', ')} ${targets.length === 1 ? 'is' : 'are'} blocked, so the site skips ${targets.length === 1 ? 'it' : 'them'} as a replacement for ${row.displayName}. Unblock ${targets.length === 1 ? 'it' : 'them'}, or edit the mapping.`
     : '';
 }

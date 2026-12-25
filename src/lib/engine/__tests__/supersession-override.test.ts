@@ -224,6 +224,13 @@ describe('applyOverrides', () => {
     expect(out.warnings[0]).toContain('KT-CLL');
   });
 
+  it('warns once per source when several of its rules match nothing', () => {
+    const feats = { ...rule, id: 'feat:KT-CLL', prop: 'feat' };
+    const out = applyOverrides([], [rule, feats], new Map());
+    expect(out.warnings).toHaveLength(1);
+    expect(out.warnings[0]).toContain('spell, feat');
+  });
+
   it('warns about rules that override each other', () => {
     const back: OverrideRule = {
       id: 'spell:SDS',

@@ -112,10 +112,10 @@
           {#if doc.review.length && page.deadRows}&middot;{/if}
           {#if page.deadRows}<StatusText
               variant="warning"
-              title="content-blocklist.json hides one end of these, so the site has nothing to redirect from or to."
+              title="content-blocklist.json hides a replacement in these, so the site skips it."
               >{formatNumber(page.deadRows)}
-              {plural(page.deadRows, 'mapping points', 'mappings point')} at blocklisted
-              content</StatusText
+              {plural(page.deadRows, 'mapping points', 'mappings point')} to a blocklisted
+              replacement</StatusText
             >{/if}
         </button>
       {/if}

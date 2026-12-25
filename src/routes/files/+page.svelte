@@ -167,58 +167,58 @@
 
 <View width="wide" class="files-page">
   <FilesHeader
-    title="Manage Homebrew Files"
-    description="Add, edit, and manage your loaded homebrew files from here. Click a file to open it. Right click or open the menu to check for errors."
+    title="Manage Your Homebrew Files"
     current="manage"
     canDeploy={data.canDeploy}
-  />
-
-  <div class="path-bar">
-    Folder: <code>{data.homebrew.path || '—'}</code>
-
-    {#if foundryEnabled.on}
-    <span
-      class="bridge"
-      class:live={bridge.connected}
-      class:refused={!bridge.connected && bridge.refused.length > 0}
-      title={page.bridgeTitle}
-    >
-      <span class="bdot"></span>
-      {#if bridge.connected}Foundry: {page.worldLabel}{:else if bridge.refused.length}Foundry
-        world refused{:else}Foundry bridge offline{/if}
-    </span>
-
-    {#each bridge.refused as r (r.origin)}
-      <Button
-        size="small"
-        class="allow"
-        title="Add {r.origin} to Settings → Foundry URL"
-        disabled={page.allowing !== null}
-        onclick={() => page.allow(r.origin)}
-        >{page.allowing === r.origin
-          ? 'Allowing…'
-          : `Allow ${r.origin}`}</Button
+  >
+    <div class="path-bar">
+      Folder:
+      <a href="/settings#homebrew" title="Change this folder in Settings"
+        ><code>{data.homebrew.path || 'Not set'}</code></a
       >
-    {/each}
-    {#if page.allowError}<StatusText variant="error"
-        >{page.allowError}</StatusText
-      >{/if}
 
-    {#if bridge.clients.length > 1}
-      <SelectInput
-        class="wpick"
-        bind:value={page.clientId}
-        aria-label="Which Foundry world to check"
+      {#if foundryEnabled.on}
+      <span
+        class="bridge"
+        class:live={bridge.connected}
+        class:refused={!bridge.connected && bridge.refused.length > 0}
+        title={page.bridgeTitle}
       >
-        {#each bridge.clients as c (c.clientId)}<option value={c.clientId}
-            >{c.world}</option
-          >{/each}
-      </SelectInput>
-    {/if}
-    {/if}
+        <span class="bdot"></span>
+        {#if bridge.connected}Foundry: {page.worldLabel}{:else if bridge.refused.length}Foundry
+          world refused{:else}Foundry bridge offline{/if}
+      </span>
 
-    <a href="/settings" class="change">Change</a>
-  </div>
+      {#each bridge.refused as r (r.origin)}
+        <Button
+          size="small"
+          class="allow"
+          title="Add {r.origin} to Settings → Foundry URL"
+          disabled={page.allowing !== null}
+          onclick={() => page.allow(r.origin)}
+          >{page.allowing === r.origin
+            ? 'Allowing…'
+            : `Allow ${r.origin}`}</Button
+        >
+      {/each}
+      {#if page.allowError}<StatusText variant="error"
+          >{page.allowError}</StatusText
+        >{/if}
+
+      {#if bridge.clients.length > 1}
+        <SelectInput
+          class="wpick"
+          bind:value={page.clientId}
+          aria-label="Which Foundry world to check"
+        >
+          {#each bridge.clients as c (c.clientId)}<option value={c.clientId}
+              >{c.world}</option
+            >{/each}
+        </SelectInput>
+      {/if}
+      {/if}
+    </div>
+  </FilesHeader>
 
   <IndexMismatchBanner index={data.index} />
 
@@ -393,14 +393,12 @@
 <style>
   .path-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.625rem;
-    margin-bottom: 1.25rem;
+    margin-block-end: 1.25rem;
     font-size: var(--text-sm);
     color: var(--text-muted);
-  }
-  .path-bar .change {
-    margin-inline-start: auto;
   }
 
   .bridge {

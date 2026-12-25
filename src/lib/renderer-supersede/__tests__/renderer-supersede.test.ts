@@ -276,6 +276,51 @@ describe('renderer-supersede graph', () => {
   });
 });
 
+describe('renderer-supersede and the blocklist', () => {
+  const g = globalThis as Record<string, unknown>;
+  const origExcludeUtil = g.ExcludeUtil;
+  let restore: () => void;
+
+  beforeEach(() => {
+    restore = installSiteGlobals();
+  });
+
+  afterEach(() => {
+    restore();
+    if (origExcludeUtil === undefined) delete g.ExcludeUtil;
+    else g.ExcludeUtil = origExcludeUtil;
+  });
+
+  const replacementsWhenBlocked = (...blocked: string[]) => {
+    g.ExcludeUtil = {
+      isInitialised: true,
+      isExcluded: (hash: string) => blocked.includes(hash),
+    };
+    const { fwd } = buildGraph([
+      {
+        page: 'spells.html',
+        hash: 'old_phb',
+        prop: 'spell',
+        replacedBy: [{ uid: 'First|QSS' }, { uid: 'Second|QSS' }],
+      },
+    ]);
+    const api = { isInitialised: true, _fwd: fwd, _isSourceAvailable: () => true };
+    return getReplacements(api, { page: 'spells.html', hash: 'old_phb' }).map(
+      (to: { name: string }) => to.name,
+    );
+  };
+
+  // The manager's Replacements page only warns about a blocked replacement
+  // because of these two.
+  it('still redirects a blocked original, to both halves of a split', () => {
+    expect(replacementsWhenBlocked('old_phb')).toEqual(['First', 'Second']);
+  });
+
+  it('skips a blocked replacement', () => {
+    expect(replacementsWhenBlocked('first_qss')).toEqual(['Second']);
+  });
+});
+
 describe('renderer-supersede banner & hooks', () => {
   let restore: () => void;
 
