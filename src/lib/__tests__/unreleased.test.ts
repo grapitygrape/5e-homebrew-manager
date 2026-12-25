@@ -11,7 +11,7 @@ type PageModule = { load: (event: never) => unknown };
 const PAGES: Record<string, () => Promise<PageModule>> = {
   '/build': () => import('../../routes/build/+page.ts'),
   '/foundry': () => import('../../routes/foundry/+page.ts'),
-  '/files/foundry-prep': () => import('../../routes/files/foundry-prep/+page.ts'),
+  '/files/foundry': () => import('../../routes/files/foundry/+page.ts'),
   '/reference/foundry': () => import('../../routes/reference/foundry/+page.ts'),
 };
 

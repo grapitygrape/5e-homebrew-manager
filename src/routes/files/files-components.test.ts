@@ -52,14 +52,12 @@ describe('HomebrewFileRow', () => {
     expect(hasAction(row({ canDeploy: true }), 'deploy')).toBe(true);
   });
 
-  it('offers the Foundry export and intake only in a dev build', () => {
+  it('offers Send to Foundry only in a dev build', () => {
     const release = row({ showUnreleased: false });
     expect(hasAction(release, 'check-foundry')).toBe(true);
-    expect(hasAction(release, 'export-foundry')).toBe(false);
-    expect(hasAction(release, 'prepare-foundry')).toBe(false);
+    expect(hasAction(release, 'send-foundry')).toBe(false);
     const dev = row({ showUnreleased: true });
-    expect(hasAction(dev, 'export-foundry')).toBe(true);
-    expect(hasAction(dev, 'prepare-foundry')).toBe(true);
+    expect(hasAction(dev, 'send-foundry')).toBe(true);
   });
 
   it('opens the file in the Builder from its name', () => {

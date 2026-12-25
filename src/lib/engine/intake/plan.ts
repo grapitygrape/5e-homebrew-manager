@@ -64,7 +64,7 @@ export const DEFAULT_CALL_TOKENS = 32000;
 /** The size the batch limits are scaled from: 8k tokens holds a batch of 8
  * records in 4k tokens. */
 const BASE_CALL_TOKENS = 8000;
-/** What the Prepare for Foundry page offers (2026-12-15: 8k is small for some books). */
+/** What the Send to Foundry page offers (2026-12-15: 8k is small for some books). */
 export const CALL_SIZE_PRESETS: readonly number[] = [8000, 32000, 100000, 200000];
 
 /**

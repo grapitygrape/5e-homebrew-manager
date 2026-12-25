@@ -383,7 +383,7 @@ function kindStep(
     `<!-- intake call ${id}: ${meta.label}; ${fixes.length} record(s). -->`,
     '<!-- Deterministic fixes the manager made itself: no model, and no reply to write (it is written already). -->',
     '',
-    `${kind.label}: 5etools rolls a table's first column only when its header is the dice alone. The fix rewrites each header below to the plain dice. Review them on the Prepare for Foundry page.`,
+    `${kind.label}: 5etools rolls a table's first column only when its header is the dice alone. The fix rewrites each header below to the plain dice. Review them on the Send to Foundry page.`,
     '',
     ...fixes.flatMap((f) => f.native.map((n) => `- ${f.key.name} (${f.key.prop}) ${n.field}: "${String(n.from)}" → "${String(n.value)}"`)),
     '',

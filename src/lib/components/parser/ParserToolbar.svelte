@@ -11,7 +11,6 @@
   import { unreleased } from '#lib/state/unreleased.svelte.ts';
   import { goto } from '$app/navigation';
   import { fileActions } from '#lib/components/files/file-actions.ts';
-  import FoundryExportModal from '#lib/components/FoundryExportModal.svelte';
   import FoundryReportModal from '#lib/components/FoundryReportModal.svelte';
   import Badge from '#lib/ui/Badge.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -287,13 +286,6 @@
   </div>
 </header>
 
-{#if files.exporting}
-  <FoundryExportModal
-    file={files.exporting}
-    clients={files.bridge.clients}
-    onclose={() => (files.exporting = null)}
-  />
-{/if}
 
 {#if files.report}
   <FoundryReportModal

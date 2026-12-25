@@ -46,7 +46,7 @@
     upstream?: Upstream;
     canDeploy: boolean;
     page: FilesPage;
-    /** Offer Export to Foundry and Prepare for Foundry; tests set it, the app follows state/unreleased. */
+    /** Offer Send to Foundry; tests set it, the app follows state/unreleased. */
     showUnreleased?: boolean;
   } = $props();
 

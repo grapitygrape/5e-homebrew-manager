@@ -1,5 +1,5 @@
 <!--
-  WaitingCall - a request with no answer yet, on the Prepare for Foundry and
+  WaitingCall - a request with no answer yet, on the Send to Foundry and
   Build New Source pages: what it asks about, "Copy prompt" to paste it into a chat (and a
   "send to…" menu beside it: copy, or open Claude, ChatGPT or Gemini with the
   prompt, lib/intake-send.ts), and a box for the chat's whole answer, kept as
@@ -22,6 +22,7 @@
     call,
     names: shownNames,
     noun = 'record',
+    nouns = `${noun}s`,
     error,
     disabled = false,
     oncopy,
@@ -33,6 +34,7 @@
     names?: string[];
     /** What `names` are called, for the count. */
     noun?: string;
+    nouns?: string;
     /** Why the last paste wasn't kept. */
     error?: string;
     disabled?: boolean;
@@ -95,7 +97,7 @@
   <summary>
     <span class="waiting-call-label">{call.label}</span>
     <span class="waiting-call-meta"
-      >{names.length} {plural(names.length, noun)}{call.promptTokens
+      >{names.length} {plural(names.length, noun, nouns)}{call.promptTokens
         ? ` · about ${Math.round(call.promptTokens / 1000)}k tokens`
         : ''}</span
     >

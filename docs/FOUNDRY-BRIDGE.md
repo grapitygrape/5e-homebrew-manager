@@ -85,7 +85,7 @@ row's button opens it with `open`. Filtering is
 `src/lib/engine/foundry/catalog.ts`; the page's state is
 `src/lib/state/foundry-browser.svelte.ts`.
 
-**Export to Foundry** uses the same channel: `worldInfo`, `packOpen` and
+**Send to Foundry** uses the same channel: `worldInfo`, `packOpen` and
 `packWrite` (module 1.11.0). The manager builds finished documents itself and
 the module only writes them into a compendium, in batches small enough for the
 default command timeout. See [`FOUNDRY-EXPORT.md`](./FOUNDRY-EXPORT.md).

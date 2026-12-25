@@ -328,7 +328,7 @@
       </div>
     </Panel>
 
-    <!-- Build New Source and Export to Foundry are unreleased. Where they
+    <!-- Build New Source and Send to Foundry are unreleased. Where they
          don't show, their settings are hidden and the saved values go back
          unchanged, because Save writes every field the form holds. -->
     {#if unreleased.on}
@@ -415,7 +415,7 @@
       {/if}
       {#if unreleased.on}
       <div class="src-row">
-        <label for="foundryParentFolder">Export to Foundry: parent folder</label>
+        <label for="foundryParentFolder">Send to Foundry: parent folder</label>
         <div class="field">
           <TextInput
             id="foundryParentFolder"
@@ -631,7 +631,7 @@
         </label>
         <p class="hint">
           Shows the app as a release build draws it: no Build New Source,
-          Browse Foundry, Export to Foundry, Prepare for Foundry or Foundry tab
+          Browse Foundry, Send to Foundry or Foundry tab
           in the Schema Reference. Takes effect at once, without Save, and is
           remembered in this browser only. This card is in dev builds only.
         </p>

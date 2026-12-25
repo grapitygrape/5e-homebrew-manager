@@ -116,7 +116,7 @@ describe('build files in the intake folder', () => {
     await saveIntakeState('A; Done Book.json', { ...emptyIntakeState(), build: run('A; Done Book.json', 'Done Book', 'done') });
     await saveIntakeState('A; Zeta.json', { ...emptyIntakeState(), build: run('A; Zeta.json', 'Zeta', 'convert') });
     await saveIntakeState('A; Alpha.json', { ...emptyIntakeState(), build: run('A; Alpha.json', 'Alpha', 'foundry') });
-    // Prepare for Foundry on a brew that wasn't built: no build, not listed.
+    // Send to Foundry on a brew that wasn't built: no build, not listed.
     await saveIntakeState('Plain.json', emptyIntakeState());
 
     expect(await listBuildRuns()).toEqual([

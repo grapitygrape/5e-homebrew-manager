@@ -1,0 +1,151 @@
+/** Tests for the second read (engine/intake/second-read.ts, state.ts
+ * `markSecondRead`) and the plain-words view of a document (plain.ts); on
+ * made-up records. */
+import { describe, it, expect } from 'vitest';
+import {
+  documentToRead,
+  emptyIntakeState,
+  entryState,
+  intakeStateText,
+  markReplied,
+  markSecondRead,
+  markSent,
+  parseIntakeState,
+  plainParts,
+  planRun,
+  readSecondReply,
+  secondReadBatches,
+  secondReadNote,
+  secondReadPrompt,
+  SECOND_READ_RECORDS,
+  type IntakeResultRecord,
+  type SecondReadRecord,
+} from '../intake/index.ts';
+
+const key = { prop: 'item', name: 'Tide Bell', source: 'TestBrew' };
+const id = 'item|tide bell|testbrew';
+const doc = {
+  name: 'Tide Bell',
+  type: 'equipment',
+  img: 'icons/bell.webp',
+  system: {
+    description: { value: 'long' },
+    attunement: 'required',
+    uses: { max: '3', spent: 0, recovery: [{ period: 'dawn', type: 'recoverAll' }] },
+    activities: {
+      aaaaaaaaaaaaaaaa: {
+        _id: 'aaaaaaaaaaaaaaaa',
+        type: 'save',
+        name: 'Ring the Bell',
+        activation: { type: 'action', value: null, override: false },
+        consumption: { targets: [{ type: 'itemUses', value: '1' }] },
+        save: { ability: ['con'], dc: { calculation: 'spellcasting', formula: '' } },
+        damage: { onSave: 'none', parts: [{ number: 3, denomination: 6, types: ['thunder'] }] },
+        target: { template: { type: 'cone', size: '30' } },
+        effects: [{ _id: 'deafxxxxxxxxxxxx' }],
+      },
+      bbbbbbbbbbbbbbbb: { _id: 'bbbbbbbbbbbbbbbb', type: 'attack', attack: { type: { value: 'melee', classification: 'weapon' } } },
+    },
+  },
+  effects: [{ _id: 'deafxxxxxxxxxxxx', name: 'Ringing Ears', statuses: ['deafened'], duration: { value: 1, units: 'rounds' }, system: { changes: [] } }],
+};
+const record = (n = 1): SecondReadRecord => ({
+  id: `${id}${n}`,
+  name: 'Tide Bell',
+  text: { name: 'Tide Bell', source: 'TestBrew', charges: 3, entries: ['You can ring this bell. {@damage 3d6} thunder damage.'] },
+  doc,
+});
+
+describe('the second read: request and reply', () => {
+  it("shows the text, the record's own fields and the document without its empty fields", () => {
+    const text = secondReadPrompt([record()]);
+    expect(text).toContain('===== ENTRY 1: Tide Bell');
+    expect(text).toContain('You can ring this bell. 3d6 thunder damage.');
+    expect(text).toContain('"charges":3');
+    expect(text).not.toContain('bell.webp');
+    expect(text).not.toContain('"override":false');
+  });
+
+  it("says whether an attack adds the weapon's damage, which an empty field would hide", () => {
+    const shown = documentToRead(doc) as { system: { activities: Record<string, { damage: { includeBase: boolean } }> } };
+    expect(shown.system.activities.bbbbbbbbbbbbbbbb.damage.includeBase).toBe(true);
+    const off = structuredClone(doc) as unknown as { system: { activities: Record<string, { damage?: unknown }> } };
+    off.system.activities.bbbbbbbbbbbbbbbb.damage = { includeBase: false };
+    expect(JSON.stringify(documentToRead(off))).toContain('"includeBase":false');
+  });
+
+  it('keeps a request to a size a reader does well', () => {
+    const many = Array.from({ length: SECOND_READ_RECORDS + 1 }, (_, i) => record(i));
+    expect(secondReadBatches(many).map((b) => b.length)).toEqual([SECOND_READ_RECORDS, 1]);
+    const long = { ...record(), text: { entries: ['word '.repeat(20_000)] } };
+    expect(secondReadBatches([long, record()]).map((b) => b.length)).toEqual([1, 1]);
+  });
+
+  it('reads the verdicts by entry, and leaves out what the reply garbled', () => {
+    const got = readSecondReply([record(1), record(2), record(3)], '```json\n{"1":{"verdict":"wrong","why":"It rolls 3d6."},"2":{"verdict":"great"}}\n```', 'now');
+    expect([...got]).toEqual([[`${id}1`, { verdict: 'wrong', why: 'It rolls 3d6.', at: 'now' }]]);
+    expect(() => readSecondReply([record()], 'Sorry, no.', 'now')).toThrow();
+  });
+});
+
+describe('the second read: what happens to a record', () => {
+  const gated = { key, hash: 'h1' };
+  const answered = () => {
+    const sent = markSent(emptyIntakeState(), { id: 'c1', sentAt: 't0' }, [gated]);
+    return markReplied(sent, 'c1', [{ id, outcome: 'change' }], 't1');
+  };
+  const wrong = new Map([[id, { verdict: 'wrong' as const, why: 'It rolls 2d6; the text says 3d6.', at: 't2' }]]);
+
+  it('asks again once with the reason, then leaves a second "wrong" to the creator', () => {
+    let state = markSecondRead(answered(), wrong, secondReadNote);
+    expect(state.records[id].redo).toContain('It rolls 2d6; the text says 3d6.');
+    expect(planRun(state, [gated]).send).toHaveLength(1);
+
+    state = markSent(state, { id: 'c2', sentAt: 't3' }, [gated]);
+    expect(state.records[id].second).toBeUndefined();
+    state = markReplied(state, 'c2', [{ id, outcome: 'change' }], 't4');
+    state = markSecondRead(state, wrong, secondReadNote);
+    expect(state.records[id].redo).toBeUndefined();
+    expect(state.records[id].second?.verdict).toBe('wrong');
+  });
+
+  it('starts afresh when the text changes', () => {
+    const state = markSent(markSecondRead(answered(), wrong, secondReadNote), { id: 'c2', sentAt: 't3' }, [{ key, hash: 'h2' }]);
+    expect(state.records[id].secondFix).toBeUndefined();
+  });
+
+  it('is kept in the state file', () => {
+    const state = markSecondRead(answered(), wrong, secondReadNote);
+    expect(parseIntakeState(intakeStateText(state)).state).toEqual(state);
+  });
+});
+
+describe('entryState', () => {
+  const result = (over: Partial<IntakeResultRecord> = {}): IntakeResultRecord => ({
+    id, key, verdict: 'change', why: '', errors: [], warnings: [], flags: [], leftOut: [], quotes: [], proposed: {}, ...over,
+  });
+  const rec = { key, hash: 'h', status: 'proposed' as const, at: 't' };
+
+  it('stops an entry only for a reason', () => {
+    expect(entryState({ status: 'proposed', result: result() }, rec).stand).toBe('ready');
+    expect(entryState({ status: 'proposed', result: result({ flags: ['warnings'] }) }, { ...rec, second: { verdict: 'small', why: 'x', at: 't' } }).stand).toBe('ready');
+    expect(entryState({ status: 'proposed', result: result() }, { ...rec, second: { verdict: 'wrong', why: 'It says +1.', at: 't' } })).toEqual({ stand: 'look', why: 'It says +1.' });
+    expect(entryState({ status: 'proposed', result: result({ flags: ['assumed-rule'], leftOut: [{ assumed: true, reason: 'The text gives no save DC.' }] }) }, rec)).toEqual({ stand: 'look', why: 'The text gives no save DC.' });
+    expect(entryState({ status: 'invalid', result: result({ verdict: 'invalid' }) }, { ...rec, status: 'invalid' }).stand).toBe('look');
+    expect(entryState({ status: 'rejected', result: result() }, { ...rec, status: 'rejected' }).stand).toBe('text-only');
+    expect(entryState({ status: 'proposed', result: result() }, { ...rec, redo: 'again' }).stand).toBe('reading');
+  });
+});
+
+describe('plainParts', () => {
+  it("says a document in the creator's words", () => {
+    expect(plainParts(doc)).toEqual([
+      { label: 'Attunement', value: 'Required' },
+      { label: 'Charges', value: '3, all back at dawn' },
+      { label: 'Ring the Bell', value: "Action, spends 1 charge, Constitution save, the user's own spell save DC, 3d6 thunder, none on a success, 30-foot cone" },
+      { label: 'Attack', value: 'Melee attack' },
+      { label: 'Ringing Ears', value: 'Deafened, for 1 round' },
+    ]);
+    expect(plainParts({ type: 'loot', system: {} })).toEqual([{ label: 'Buttons', value: 'None' }]);
+  });
+});

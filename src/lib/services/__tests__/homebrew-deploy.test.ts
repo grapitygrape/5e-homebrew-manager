@@ -291,7 +291,7 @@ describe('deployFromHomebrew', () => {
     ).toBe('{"item":[]}');
   });
 
-  it("says when it can't read the accepted Prepare for Foundry results, and not otherwise", async () => {
+  it("says when it can't read the accepted Send to Foundry results, and not otherwise", async () => {
     for (const dir of ['live', 'deployed']) await mkdir(path.join(root, dir));
     for (const f of ['Good.json', 'Broken.json'])
       await writeFile(path.join(root, 'live', f), '{"v":5}', 'utf8');
@@ -306,7 +306,7 @@ describe('deployFromHomebrew', () => {
     expect((await deployFromHomebrew('Good.json')).warnings).toEqual([]);
     const one = await deployFromHomebrew('Broken.json');
     expect(one.warnings).toHaveLength(1);
-    expect(one.warnings[0]).toMatch(/Broken\.json.*Prepare for Foundry/);
+    expect(one.warnings[0]).toMatch(/Broken\.json.*Send to Foundry/);
     // The deploy still goes on.
     expect(one.copied).toHaveLength(1);
     const all = await deployAllFromHomebrew();

@@ -1,20 +1,18 @@
 /**
- * engine/intake/review.ts — what the Prepare for Foundry page shows and
- * does, as pure functions over the intake's files (docs/intake/PIPELINE.md
- * section 6): proposals grouped by family, the run's counts, the spot check
- * before "accept all", decisions staged until Apply, the record's text with
- * the reply's quotes marked, and the before/after lines with the changed
- * ones marked.
+ * engine/intake/review.ts — a run's answers for the creator, as pure
+ * functions over the intake's files: each record with its checked answer, the
+ * run's counts, decisions applied, a spot check for a run from the shell, and
+ * a record's text as paragraphs. What the Send to Foundry page stops at is
+ * second-read.ts's.
  *
  * REUSE NOTES
- *   - Nothing here reads or writes files. The page loads the files through
+ *   - Nothing here reads or writes files. The caller loads them through
  *     lib/api (services/intake-service.ts) and hands them in.
- *   - Decisions are staged in the page and applied in one go
- *     (`applyStaged`): Apply backs up the overlay and state first, so
- *     "Undo last apply" puts them back (intake-service.ts `saveDecision`).
- *   - Proposals that remove the creator's own side data are never in
- *     "accept all" (PROMPTS.md section 10 decision 2); the other
- *     flags are highlighted only (decision 4). `ACCEPT_ALL_HELD` is the list.
+ *   - `applyStaged` works on the state and overlay as they are on disk now;
+ *     saving backs both up first, so Undo puts them back
+ *     (intake-service.ts `saveDecision`).
+ *   - An answer that removes the creator's own side data is never accepted with
+ *     others: `ACCEPT_ALL_HELD` is the list.
  */
 import { isObj, type Obj } from '../../util.ts';
 import { isBuildKind } from '../build/types.ts';
@@ -185,7 +183,7 @@ export function buildReview(files: Pick<IntakeFiles, 'state' | 'calls' | 'result
         family: fam.id,
         status: s.status,
         // One checked by an older version may have flags this one lacks.
-        result: { ...res, flags: res.flags.filter((f) => f in FLAG_TEXT) },
+        result: { ...res, flags: res.flags.filter((f) => FLAGS.has(f)) },
         dnd5e: call.dnd5e,
         ...(s.redo !== undefined ? { redo: s.redo } : {}),
         ...(s.reason ? { reason: s.reason } : {}),
@@ -202,9 +200,6 @@ export function buildReview(files: Pick<IntakeFiles, 'state' | 'calls' | 'result
   }
   return { families: [...families.values()], items, waiting, unchecked };
 }
-
-/** Whether an item is a "keep" verdict, hidden unless asked for. */
-export const isKeep = (item: ReviewItem): boolean => item.status === 'kept';
 
 // ---- the run's counts --------------------------------------------------------
 
@@ -286,33 +281,16 @@ export function intakeGaps(
   };
 }
 
-// ---- spot check and accept all ------------------------------------------------
+// ---- spot check --------------------------------------------------------------
 
 /** Flags that keep a proposal out of "accept all": it is reviewed on its own. */
 export const ACCEPT_ALL_HELD: readonly ReviewFlag[] = ['removes-side-data'];
 
-/** How many proposals to look at before "accept all" opens. */
+/** How many proposals a spot check looks at. */
 export const SPOT_CHECKS = 3;
 
-/** The words the page shows for each flag. */
-export const FLAG_TEXT: Readonly<Record<ReviewFlag, { label: string; detail: string }>> = {
-  'removes-side-data': {
-    label: 'Removes your Foundry data',
-    detail: 'This replaces the Foundry data you wrote for this record. Accept it on its own.',
-  },
-  'beside-side-data': {
-    label: 'Adds to your Foundry data',
-    detail: 'This keeps the Foundry data you wrote and adds to it.',
-  },
-  'assumed-rule': {
-    label: "Assumes a rule the text doesn't state",
-    detail: "Part of this rests on a rule the record's text doesn't say. Check it against the book.",
-  },
-  warnings: {
-    label: 'Checks raised warnings',
-    detail: 'The checks passed it with warnings; they are listed below.',
-  },
-};
+/** The flags this version writes. */
+const FLAGS: ReadonlySet<string> = new Set<ReviewFlag>(['removes-side-data', 'beside-side-data', 'assumed-rule', 'warnings']);
 
 const proposalOf = (item: ReviewItem): boolean =>
   item.status === 'proposed' && item.result.verdict === 'change';
@@ -343,34 +321,6 @@ export type StagedDecision =
 
 /** Decisions waiting for Apply, by record id. */
 export type Staged = Record<string, StagedDecision>;
-
-export interface AcceptAll {
-  /** The spot check's proposals. */
-  sample: string[];
-  /** How many of them have a decision staged. */
-  checked: number;
-  /** Spot check done and something left to accept. */
-  ready: boolean;
-  /** What "accept all" would accept: undecided proposals, not held. */
-  ids: string[];
-  /** Proposals left for one-at-a-time review. */
-  held: string[];
-}
-
-/** "Accept all in this family": open after the spot check, never for held proposals. */
-export function acceptAll(family: ReviewFamily, staged: Staged): AcceptAll {
-  const sample = spotCheck(family.items);
-  const checked = sample.filter((id) => staged[id]).length;
-  const open = family.items.filter(proposalOf);
-  const ids = open.filter((i) => !held(i) && !staged[i.id]).map((i) => i.id);
-  return {
-    sample,
-    checked,
-    ready: sample.length > 0 && checked >= sample.length && ids.length > 0,
-    ids,
-    held: open.filter(held).map((i) => i.id),
-  };
-}
 
 /** Which decisions an item can take: accept only a checked proposal; reject or redo a proposal or a failed one. */
 export function allowedDecisions(item: ReviewItem): StagedDecision['decision'][] {
@@ -450,7 +400,7 @@ export function applyStaged(
   };
 }
 
-// ---- the record's text, with the quotes marked --------------------------------
+// ---- the record's text --------------------------------------------------------
 
 export interface Paragraph {
   text: string;
@@ -495,118 +445,6 @@ export function recordParagraphs(text: Obj): Paragraph[] {
   // The record's name is the card's title, not its text.
   walk({ ...text, name: undefined }, out);
   return out;
-}
-
-/** `loose` (reply.ts) with each character's place in the text it came from. */
-function looseMap(text: string): { s: string; at: number[] } {
-  const chars: string[] = [];
-  const from: number[] = [];
-  for (let i = 0; i < text.length; i++)
-    for (const ch of text[i].toLowerCase().replace(/[’‘]/g, "'")) {
-      chars.push(/[a-z0-9'+-]/.test(ch) ? ch : ' ');
-      from.push(i);
-    }
-  const joined = chars.join('');
-  for (const m of joined.matchAll(/\bdc\b/g)) for (let k = 0; k < 2; k++) chars[m.index + k] = ' ';
-  let s = '';
-  const at: number[] = [];
-  let space = true;
-  chars.forEach((c, i) => {
-    if (c === ' ') {
-      if (!space) {
-        s += ' ';
-        at.push(from[i]);
-      }
-      space = true;
-    } else {
-      s += c;
-      at.push(from[i]);
-      space = false;
-    }
-  });
-  if (s.endsWith(' ')) {
-    s = s.slice(0, -1);
-    at.pop();
-  }
-  return { s, at };
-}
-
-const looseText = (s: string) => looseMap(s).s;
-
-export interface MarkedParagraph extends Paragraph {
-  /** The paragraph in pieces; a piece with `quote` is that quote's (index into the quotes given). */
-  parts: { text: string; quote?: number }[];
-}
-
-/**
- * The paragraphs with each quote's text marked. A quote may skip words
- * with an ellipsis, as the checks allow; it is found the way the checks
- * find it (case, punctuation and "DC" ignored). `missing` lists the quotes
- * not found.
- */
-export function markQuotes(paras: Paragraph[], quotes: string[]): { paras: MarkedParagraph[]; missing: number[] } {
-  const joined = paras.map((p) => p.text).join('\n');
-  const { s, at } = looseMap(joined);
-  const owner = new Array<number | undefined>(joined.length).fill(undefined);
-  const missing: number[] = [];
-  quotes.forEach((q, qi) => {
-    const pieces = q.split(/\.\.\.|…/).map(looseText).filter(Boolean);
-    if (!pieces.length) {
-      missing.push(qi);
-      return;
-    }
-    let from = 0;
-    const spans: [number, number][] = [];
-    for (const p of pieces) {
-      const i = s.indexOf(p, from);
-      if (i < 0) {
-        missing.push(qi);
-        return;
-      }
-      spans.push([at[i], at[i + p.length - 1] + 1]);
-      from = i + p.length;
-    }
-    for (const [a, b] of spans) for (let k = a; k < b; k++) owner[k] ??= qi;
-  });
-  const out: MarkedParagraph[] = [];
-  let offset = 0;
-  for (const p of paras) {
-    const parts: MarkedParagraph['parts'] = [];
-    for (let k = 0; k < p.text.length; k++) {
-      const q = owner[offset + k];
-      const last = parts.at(-1);
-      if (last && last.quote === q) last.text += p.text[k];
-      else parts.push(q === undefined ? { text: p.text[k] } : { text: p.text[k], quote: q });
-    }
-    out.push({ ...p, parts });
-    offset += p.text.length + 1;
-  }
-  return { paras: out, missing };
-}
-
-// ---- before and after ---------------------------------------------------------
-
-export interface MarkedLine {
-  text: string;
-  /** Not on the other side: removed (before) or new (after). */
-  changed: boolean;
-}
-
-/** The dry run's lines, each marked when the other side doesn't have it. */
-export function lineChanges(before: string[] = [], after: string[] = []): { before: MarkedLine[]; after: MarkedLine[] } {
-  const mark = (list: string[], other: string[]): MarkedLine[] => {
-    const left = new Map<string, number>();
-    for (const l of other) left.set(l, (left.get(l) ?? 0) + 1);
-    return list.map((text) => {
-      const n = left.get(text) ?? 0;
-      if (n > 0) {
-        left.set(text, n - 1);
-        return { text, changed: false };
-      }
-      return { text, changed: true };
-    });
-  };
-  return { before: mark(before, after), after: mark(after, before) };
 }
 
 // ---- copy-paste ----------------------------------------------------------------

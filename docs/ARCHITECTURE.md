@@ -150,7 +150,7 @@ thin wrappers over it.
   overrides, and module manifests live as human-editable JSON/text files — never
   in an opaque database.
 - **Unreleased features are dev only:** Build New Source, Browse Foundry,
-  Export to Foundry, Prepare for Foundry and the Schema Reference's Foundry tab
+  Send to Foundry and the Schema Reference's Foundry tab
   show only in a dev build. `src/lib/state/unreleased.svelte.ts` holds the one
   flag (`unreleased.on`, from `import.meta.env.DEV`); a release build draws no
   way in and their addresses go home. A new way into one of them reads that

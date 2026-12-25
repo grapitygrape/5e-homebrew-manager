@@ -1,0 +1,185 @@
+/**
+ * engine/intake/second-read.ts — the second read: a fresh model gets each
+ * finished document with its record's text and says whether it does what the
+ * text says. The checks in reply.ts can't tell (a wrong die that is somewhere
+ * in the text passes them). Pure: builds the prompt, reads the reply, and says
+ * which records a person has to look at.
+ *
+ * INTENT
+ *   - A record it calls wrong is asked again once, with the reason as its note
+ *     (state.ts `secondFix`). Still wrong after that, it waits for the creator.
+ *   - "small" never stops a record: nearly every item leaves something to do
+ *     by hand.
+ *   - The prompt says what a field means, never what a phrase in the text
+ *     means. The wording was tested on 60 results; test again after changing it.
+ */
+import { isObj, type Obj } from '../../util.ts';
+import { parseJsonReply } from './reply.ts';
+import { recordParagraphs, type ReviewItem } from './review.ts';
+import type { IntakeRecordState, SecondRead } from './state.ts';
+
+/** One record to read: its text and the document it became. */
+export interface SecondReadRecord {
+  id: string;
+  name: string;
+  text: Obj;
+  /** The document's data (reading.ts `RecordDoc`). */
+  doc: Obj;
+}
+
+/** About this much of records in one request, and no more than this many. */
+export const SECOND_READ_CHARS = 60_000;
+export const SECOND_READ_RECORDS = 15;
+
+const RULES = `You check a finished translation. Someone turned homebrew Dungeons & Dragons content into Foundry VTT documents (dnd5e system). For each entry below you get its text and the document. Compare the document with the text and say whether a person should look at it before it is used in a game.
+
+How to read a document:
+- Empty and default fields are left out. Players also see the entry's full text, so something Foundry can't automate is no fault when it is only in the text.
+- \`uses\` are its charges. \`consumption.targets\` is what a button spends; a negative value gives charges back.
+- A \`cast\` activity casts the named spell. Without \`activation.override\` it keeps the spell's own casting time, and without \`target.override\`, \`range.override\` or \`duration.override\` the spell's own values. \`spell.properties\` lists the parts of the spell that are ignored here (vocal, somatic, material, concentration).
+- An attack adds the weapon's own damage unless \`damage.includeBase\` is false.
+- \`target.template\` is the area that is drawn. A blank save DC counts as 0.
+- An effect with \`transfer: true\` applies while the item is worn or held. Its values can use the wearer's data (\`@prof\`, \`@details.level\`), but a roll bonus can't read \`@item.…\`: it comes out as 0. An effect named in an activity's \`effects\` is applied by that button.
+
+Work entry by entry. List what the text promises (each number, die, save, DC, damage type, range, area, duration, charge cost, recovery, spell, bonus, condition, who is affected), then find each in the document. Then give one verdict:
+- "wrong": using it as it is gives a wrong result at the table, or its main power is missing.
+- "small": usable and no wrong result, but something small is missing or done by hand.
+- "fine": does what the text says.
+Say "wrong" only when you can name the field and the sentence it goes against. \`why\` is one short plain sentence for the person who will look at it: what the document does and what the text says, without field names. For "fine", leave it empty.
+
+Reply with one fenced json block: {"<entry number>": {"verdict": "wrong|small|fine", "why": "..."}, ...}, with every entry in it.`;
+
+/** What a reader has no use for: pictures, ids of the file, bookkeeping. */
+const LEFT_OUT = new Set([
+  'img', '_stats', 'flags', 'sort', 'ownership', 'folder', 'source', 'description', 'identifier',
+  'visibility', 'cover', 'unidentified', '_key', 'container', 'equipped', 'proficient',
+]);
+
+const empty = (v: unknown): boolean =>
+  v == null || v === '' || v === false || (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(v).length);
+
+function trimmed(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(trimmed).filter((x) => !empty(x));
+  if (!isObj(v)) return v;
+  const out: Obj = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (LEFT_OUT.has(k)) continue;
+    const t = trimmed(x);
+    if (!empty(t)) out[k] = t;
+  }
+  return out;
+}
+
+/** A document as the reader sees it: what it says, without the empty fields. */
+export function documentToRead(doc: Obj): Obj {
+  const system = isObj(doc.system) ? doc.system : {};
+  const out: Obj = { type: doc.type, system: trimmed(system), effects: trimmed(doc.effects ?? []) };
+  // Left out, "adds the weapon's damage" would read the same on or off.
+  const acts = isObj(system.activities) ? system.activities : {};
+  for (const [id, a] of Object.entries(acts)) {
+    if (!isObj(a) || a.type !== 'attack') continue;
+    const shown = (out.system as { activities: Record<string, Obj> }).activities[id];
+    shown.damage = { ...(isObj(shown.damage) ? shown.damage : {}), includeBase: !isObj(a.damage) || a.damage.includeBase !== false };
+  }
+  return out;
+}
+
+const entryText = (n: number, r: SecondReadRecord): string =>
+  [
+    `===== ENTRY ${n}: ${r.name}`,
+    '--- Its text',
+    recordParagraphs(r.text).map((p) => (p.heading ? `**${p.text}**` : p.text)).join('\n'),
+    '--- Its own fields',
+    JSON.stringify(ownFields(r.text)),
+    '--- The Foundry document',
+    JSON.stringify(documentToRead(r.doc)),
+  ].join('\n');
+
+/** The record's facts beside its text (attunement, charges, range). */
+function ownFields(text: Obj): Obj {
+  const out: Obj = {};
+  for (const [k, v] of Object.entries(text))
+    if (!['name', 'source', 'page', 'entries', 'entriesHigherLevel', 'fluff', 'hasFluff', 'hasFluffImages'].includes(k) && !k.startsWith('foundry')) out[k] = v;
+  return out;
+}
+
+/** The records in requests of a size a reader does well. */
+export function secondReadBatches(records: SecondReadRecord[]): SecondReadRecord[][] {
+  const out: SecondReadRecord[][] = [];
+  let size = 0;
+  for (const r of records) {
+    const n = entryText(0, r).length;
+    const last = out.at(-1);
+    if (last && last.length < SECOND_READ_RECORDS && size + n <= SECOND_READ_CHARS) {
+      last.push(r);
+      size += n;
+    } else {
+      out.push([r]);
+      size = n;
+    }
+  }
+  return out;
+}
+
+/** The request for one batch; entries are numbered from 1. */
+export const secondReadPrompt = (batch: SecondReadRecord[]): string =>
+  [RULES, ...batch.map((r, i) => entryText(i + 1, r))].join('\n\n');
+
+/** A reader's reply, by record id; an entry it left out or garbled isn't in it. */
+export function readSecondReply(batch: SecondReadRecord[], text: string, at: string): Map<string, SecondRead> {
+  const { value, error } = parseJsonReply(text);
+  if (!isObj(value)) throw new Error(error ?? "The second read's reply wasn't readable.");
+  const out = new Map<string, SecondRead>();
+  batch.forEach((r, i) => {
+    const v = value[String(i + 1)];
+    if (!isObj(v) || (v.verdict !== 'wrong' && v.verdict !== 'small' && v.verdict !== 'fine')) return;
+    const why = typeof v.why === 'string' ? v.why.trim().slice(0, 500) : '';
+    out.set(r.id, { verdict: v.verdict, why, at });
+  });
+  return out;
+}
+
+/** The note a record called wrong is asked again with. */
+export const secondReadNote = (why: string): string =>
+  `A second read found this wrong in the finished item: ${why} Check it against the text. If the text bears it out, fix it; if not, answer as before.`;
+
+// ---- what a person looks at ---------------------------------------------------
+
+/** Where an entry stands for the creator. */
+export type EntryStand =
+  /** Nothing to look at: goes to Foundry as it is. */
+  | 'ready'
+  /** Waits for the creator. */
+  | 'look'
+  /** Being read, or waiting to be. */
+  | 'reading'
+  /** The creator sent it as its text only. */
+  | 'text-only';
+
+export interface EntryState {
+  stand: EntryStand;
+  /** Why it waits, in the creator's words; empty when it doesn't. */
+  why: string;
+}
+
+/**
+ * An answered record's stand. It waits for the creator when the second read
+ * still calls it wrong, when it rests on a rule the text doesn't state, when
+ * it would replace Foundry data the creator wrote, or when no answer passed
+ * the checks.
+ */
+export function entryState(item: Pick<ReviewItem, 'status' | 'result'>, rec: IntakeRecordState | undefined): EntryState {
+  if (rec?.redo !== undefined || item.status === 'sent' || item.status === 'queued') return { stand: 'reading', why: '' };
+  if (item.status === 'accepted') return { stand: 'ready', why: '' };
+  if (item.status === 'rejected') return { stand: 'text-only', why: '' };
+  if (item.status === 'invalid') return { stand: 'look', why: "Claude tried twice and couldn't set this up. It goes to Foundry with its text and no buttons." };
+  if (rec?.second?.verdict === 'wrong') return { stand: 'look', why: rec.second.why || 'A second read says this is wrong.' };
+  const flags = item.result.flags;
+  if (flags.includes('removes-side-data')) return { stand: 'look', why: 'This replaces the Foundry data you wrote for it.' };
+  if (flags.includes('assumed-rule')) {
+    const assumed = item.result.leftOut.find((l) => l.assumed);
+    const reason = typeof assumed?.reason === 'string' ? assumed.reason.trim() : '';
+    return { stand: 'look', why: reason || "Part of this rests on a rule the text doesn't state." };
+  }
+  return { stand: 'ready', why: '' };
+}

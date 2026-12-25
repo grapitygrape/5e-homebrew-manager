@@ -10,7 +10,7 @@
  * a file in build-run/. Import from this file, not from those.
  *
  * The requests are intake calls of kind `build-sort` and `build-convert`, so
- * they share the queue, the files and the agent steps of Prepare for Foundry
+ * they share the queue, the files and the agent steps of Send to Foundry
  * (lib/intake-run.ts). Everything is kept in the intake folder as it goes, so
  * a run that stops, or an io that throws, resumes from what was saved: the
  * errors are not swallowed. The logic is the engine's (engine/build); these

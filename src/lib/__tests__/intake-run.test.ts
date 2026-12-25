@@ -1,5 +1,5 @@
 /**
- * lib/intake-run.ts — the Prepare for Foundry page's steps end to end with
+ * lib/intake-run.ts — the Send to Foundry page's steps end to end with
  * fake files: plan writes the calls and marks them sent, a pasted reply is
  * checked into a result and a proposal, Apply writes the accepted proposal
  * into the overlay as the files are on disk now, and the status counts what
@@ -29,7 +29,7 @@ vi.mock('#lib/api/index.ts', () => ({
   saveIntakePlan: vi.fn(),
 }));
 
-const { applyIntakeStaged, askFailedAgain, checkIntakeReplies, intakeStatus, planIntakeRun, readIntakeContext } =
+const { acceptReady, applyIntakeStaged, askFailedAgain, checkIntakeReplies, fileEntries, intakeStatus, planIntakeRun, readIntakeContext, secondReadRun } =
   await import('../intake-run.ts');
 type IntakeIo = import('../intake-run.ts').IntakeIo;
 
@@ -89,7 +89,7 @@ function fakeIo() {
     saveCheck: async (_f, results, state, report) => {
       for (const r of results) disk.results[r.call] = r;
       disk.state = state;
-      disk.report = report;
+      if (report != null) disk.report = report;
     },
     setAsideReplies: async (_f, ids) => {
       for (const id of ids) {
@@ -217,5 +217,79 @@ describe('intake run, through fake files', () => {
     await checkIntakeReplies('Test.json', { ctx, io });
     expect(await askFailedAgain('Test.json', { ctx, io })).toBe(0);
     expect(disk.state.records[id]).toMatchObject({ status: 'invalid', retried: true });
+  });
+});
+
+describe('the second read, through fake files', () => {
+  const lash = 'spell|ember lash|testbrew';
+  const answer = (why: string) =>
+    ingestPastedReply(
+      `\`\`\`json\n${JSON.stringify({
+        records: [
+          {
+            key: { prop: 'spell', name: 'Ember Lash', source: 'TestBrew' },
+            verdict: 'change',
+            why,
+            effects: [{ quote: 'A whip of fire lashes one creature', foundryId: 'lashed', name: 'Lashed', statuses: ['burning'], duration: { value: 1, units: 'rounds' } }],
+          },
+        ],
+      })}\n\`\`\``,
+    ).text!;
+  const says = (verdict: string, why = '') => async () => `\`\`\`json\n{"1":{"verdict":"${verdict}","why":"${why}"}}\n\`\`\``;
+
+  async function answered() {
+    const { disk, io } = fakeIo();
+    const ctx = await readIntakeContext('Test.json', io);
+    await planIntakeRun('Test.json', { ctx, io });
+    disk.replies[disk.calls.find((c) => c.kind === 'spell')!.id] = answer('It burns.');
+    await checkIntakeReplies('Test.json', { ctx, io });
+    return { disk, io, ctx };
+  }
+
+  it('accepts what it finds nothing wrong with', async () => {
+    const { disk, io, ctx } = await answered();
+    expect(await acceptReady('Test.json', { onlyRead: true, io })).toBe(0);
+    let prompt = '';
+    const out = await secondReadRun('Test.json', { ask: async (p) => ((prompt = p), says('small', 'Pick the target.')()) }, { ctx, io });
+    expect(prompt).toContain('A whip of fire lashes one creature');
+    expect(prompt).toContain('burning');
+    expect(out).toMatchObject({ read: 1, again: 0, wrong: 0, errors: [] });
+    expect(await acceptReady('Test.json', { io })).toBe(1);
+    expect(disk.state.records[lash].status).toBe('accepted');
+    // Read once per answer.
+    expect((await secondReadRun('Test.json', { ask: says('wrong', 'No.') }, { ctx, io })).read).toBe(0);
+  });
+
+  it('asks again once what it calls wrong, then leaves it to the creator', async () => {
+    const { disk, io, ctx } = await answered();
+    const first = await secondReadRun('Test.json', { ask: says('wrong', 'It rolls 1d6.') }, { ctx, io });
+    expect(first).toMatchObject({ again: 1, wrong: 0 });
+    // Nothing is accepted while it waits to be asked again.
+    expect(await acceptReady('Test.json', { io })).toBe(0);
+    const plan = await planIntakeRun('Test.json', { ctx, io });
+    expect(plan.calls).toBe(1);
+    const again = disk.calls.find((c) => !disk.replies[c.id])!;
+    expect(disk.prompts[again.id]).toContain('It rolls 1d6.');
+    disk.replies[again.id] = answer('It burns, still.');
+    await checkIntakeReplies('Test.json', { ctx, io });
+    const second = await secondReadRun('Test.json', { ask: says('wrong', 'It rolls 1d6.') }, { ctx, io });
+    expect(second).toMatchObject({ again: 0, wrong: 1 });
+    expect(await acceptReady('Test.json', { io })).toBe(0);
+    expect(disk.state.records[lash].status).toBe('proposed');
+  });
+
+  it("keeps the answers when the reader can't be asked, to read next time", async () => {
+    const { disk, io, ctx } = await answered();
+    const out = await secondReadRun('Test.json', { ask: async () => { throw new Error('Not signed in.'); } }, { ctx, io });
+    expect(out.errors).toEqual(['Not signed in.']);
+    expect(disk.state.records[lash].second).toBeUndefined();
+  });
+
+  it('asks only about the kinds left on, and says which entries are new or changed', async () => {
+    const { disk, io, ctx } = await answered();
+    expect(fileEntries(ctx, disk.state)).toEqual([{ id: lash, name: 'Ember Lash', kind: 'spell', is: 'same' }]);
+    expect(fileEntries(ctx, emptyIntakeState())[0].is).toBe('new');
+    const other = fakeIo();
+    expect((await planIntakeRun('Test.json', { ctx, io: other.io, kinds: new Set(['item']) })).calls).toBe(0);
   });
 });

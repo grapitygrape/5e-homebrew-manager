@@ -4,7 +4,7 @@
  *
  *   GET                 → { overlay }            the accepted overlay, or null
  *   GET ?run=1          → { state, calls }       the run state and the calls
- *   GET ?files=1        → IntakeFiles            what the Prepare for Foundry page reads
+ *   GET ?files=1        → IntakeFiles            what the Send to Foundry page reads
  *   GET ?prompt=<call>  → { text }               a call's prompt file, or null
  *   PUT { call, text }  → { path }               keep a pasted reply for a call
  *   POST { op: 'replies', calls }                → { replies }   these calls' replies

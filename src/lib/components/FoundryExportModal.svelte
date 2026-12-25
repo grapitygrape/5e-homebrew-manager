@@ -1,5 +1,5 @@
 <!--
-  FoundryExportModal — "Export to Foundry" for one homebrew file.
+  FoundryExportModal — Send to Foundry's "More options" for one homebrew file.
 
   Lists what the file holds: each type the exporter writes gets a checkbox and
   the compendium it goes to (editable); types it can't write yet are listed so
@@ -197,14 +197,14 @@
   <Button onclick={onclose}>{outcome ? 'Close' : 'Cancel'}</Button>
   {#if !outcome}
     <Button variant="primary" disabled={!canExport} onclick={run}
-      >{running ? 'Exporting…' : 'Export'}</Button
+      >{running ? 'Sending…' : 'Send'}</Button
     >
   {/if}
 {/snippet}
 
-<Modal title="Export to Foundry — {file}" {onclose} flush footer={actions}>
+<Modal title="Send to Foundry, with options" {onclose} flush footer={actions}>
   {#snippet subtitle()}
-    {title}{#if client}&nbsp;→ <b>{client.world}</b>{/if}
+    {title || file}{#if client}&nbsp;→ <b>{client.world}</b>{/if}
   {/snippet}
 
   <div class="export-body">
@@ -237,12 +237,12 @@
       <p class="export-intake">
         {#if gaps.open}{formatNumber(gaps.open)}
           {plural(gaps.open, 'record still has', 'records still have')} gaps
-          Claude could fill from the text.{/if}
+          Claude hasn't read.{/if}
         {#if gaps.stale}{formatNumber(gaps.stale)} accepted
           {plural(gaps.stale, 'result is', 'results are')} out of date: the
           record changed since.{/if}
-        <a href="/files/foundry-prep?file={encodeURIComponent(file)}" onclick={onclose}
-          >Prepare for Foundry</a
+        <a href="/files/foundry?file={encodeURIComponent(file)}" onclick={onclose}
+          >Translate them first</a
         >
       </p>
     {/if}
@@ -430,8 +430,8 @@
       {/if}
       {#if outcome.intakeMissing?.length}
         <p class="export-error">
-          Prepare for Foundry results left out, because the file no longer has
-          their entry (renamed or removed):
+          Left out, because the file no longer has their entry (renamed or
+          removed):
         </p>
         <ul>
           {#each outcome.intakeMissing as id (id)}<li>{id}</li>{/each}

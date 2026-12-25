@@ -1,11 +1,10 @@
-/** Tests for engine/intake/review.ts and steps.ts — the Prepare for Foundry
+/** Tests for engine/intake/review.ts and steps.ts — the Send to Foundry
  * page's logic: plan and check as the page runs them, proposals by family,
  * the run's counts, the spot check before "accept all", staged decisions,
  * quotes marked in the text, before/after lines; on made-up records. */
 import { describe, it, expect } from 'vitest';
 import {
   ACCEPT_ALL_HELD,
-  acceptAll,
   allowedDecisions,
   applyStaged,
   brewStatus,
@@ -15,8 +14,6 @@ import {
   emptyIntakeState,
   emptyOverlay,
   intakeGaps,
-  lineChanges,
-  markQuotes,
   markReplied,
   pastePrompt,
   planStep,
@@ -305,7 +302,7 @@ describe('review', () => {
 
 // ---- spot check and accept all ------------------------------------------------------
 
-describe('accept all', () => {
+describe('the spot check', () => {
   const busy = rec('Busy', { proposed: { activities: [{}, {}], effects: [{}] } });
   const flagged = rec('Flagged', { flags: ['removes-side-data'], sideData: 'remove', proposed: { activities: [{}, {}, {}, {}] } });
   const assumed = rec('Assumed', { flags: ['assumed-rule'], leftOut: [{ quote: 'x', reason: 'y', assumed: true }] });
@@ -321,19 +318,6 @@ describe('accept all', () => {
     expect(sample).toContain(assumed.id);
     expect(sample).not.toContain(flagged.id);
     expect(ACCEPT_ALL_HELD).toEqual(['removes-side-data']);
-  });
-
-  it('opens only after the spot check, and leaves out held and decided proposals', () => {
-    const closed = acceptAll(family, {});
-    expect(closed.ready).toBe(false);
-    expect(closed.checked).toBe(0);
-    expect(closed.held).toEqual([flagged.id]);
-    const staged = Object.fromEntries(closed.sample.map((id, i) => [id, i === 1 ? { decision: 'reject' as const } : { decision: 'accept' as const }]));
-    const open = acceptAll(family, staged);
-    expect(open.ready).toBe(true);
-    expect(open.ids).not.toContain(flagged.id);
-    for (const id of closed.sample) expect(open.ids).not.toContain(id);
-    expect(open.ids).toHaveLength(2);
   });
 
   it('lets a held proposal be accepted on its own', () => {
@@ -411,7 +395,7 @@ describe('stale results and gaps', () => {
 
 // ---- the record's text --------------------------------------------------------------
 
-describe('quotes in the text', () => {
+describe('the record as text', () => {
   const text = {
     name: 'Ember Lash',
     entries: [
@@ -431,41 +415,6 @@ describe('quotes in the text', () => {
       '2-4 | Smoke',
     ]);
     expect(paras[1].heading).toBe(true);
-  });
-
-  it('marks a quote the way the checks find it: case, punctuation and "DC" ignored, an ellipsis skipping words', () => {
-    const paras = recordParagraphs(text);
-    const { paras: marked, missing } = markQuotes(paras, [
-      'must make a DC 13 dexterity saving throw',
-      'It takes 2d6 … on a failed save.',
-      'This is not in the text.',
-    ]);
-    expect(missing).toEqual([2]);
-    const first = marked[0].parts;
-    expect(first.filter((p) => p.quote === 0).map((p) => p.text)).toEqual(['must make a DC 13 Dexterity saving throw']);
-    expect(first.filter((p) => p.quote === 1).map((p) => p.text)).toEqual(['It takes 2d6', 'on a failed save']);
-    // Nothing is lost.
-    expect(first.map((p) => p.text).join('')).toBe(paras[0].text);
-  });
-
-  it('marks a quote that runs across two paragraphs', () => {
-    const { paras: marked, missing } = markQuotes([{ text: 'One two.' }, { text: 'Three four.' }], ['two. Three']);
-    expect(missing).toEqual([]);
-    expect(marked[0].parts.at(-1)).toEqual({ text: 'two.', quote: 0 });
-    expect(marked[1].parts[0]).toEqual({ text: 'Three', quote: 0 });
-  });
-});
-
-describe('before and after', () => {
-  it('marks lines one side has and the other does not, counting repeats', () => {
-    const { before, after } = lineChanges(['a', 'b', 'b'], ['b', 'c', 'a']);
-    expect(before).toEqual([
-      { text: 'a', changed: false },
-      { text: 'b', changed: false },
-      { text: 'b', changed: true },
-    ]);
-    expect(after.map((l) => l.changed)).toEqual([false, true, false]);
-    expect(lineChanges(undefined, ['x']).after).toEqual([{ text: 'x', changed: true }]);
   });
 });
 

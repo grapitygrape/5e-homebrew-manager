@@ -328,7 +328,7 @@ describe('build run, through fake files', () => {
 
   it('a new run does not take on what a deleted brew of the same name left in its folder', async () => {
     const { disk, io } = fakeIo();
-    // Prepare for Foundry ran on an old brew of this name: an accepted overlay and a record.
+    // Send to Foundry ran on an old brew of this name: an accepted overlay and a record.
     const rec = { key: { prop: 'item', name: 'Old Rod', source: 'Old' }, hash: 'h', status: 'accepted', at: 't' } as const;
     disk.state = { ...emptyIntakeState(), records: { 'item|old rod|old': rec } };
     disk.overlay = { ...emptyOverlay(), records: { 'item|old rod|old': { id: 'item|old rod|old' } as never } };
@@ -1220,7 +1220,7 @@ describe('build run, through fake files', () => {
     expect(disk.state.build?.stage).toBe('done');
     expect(saveSnapshot).toHaveBeenCalledTimes(1);
 
-    // Prepare for Foundry asks about a record of the built brew again.
+    // Send to Foundry asks about a record of the built brew again.
     askFoundry(disk, 'item-2', 'Ember Rod');
     await advanceBuild(SOURCE.file, io);
     expect(disk.state.build?.stage).toBe('foundry');

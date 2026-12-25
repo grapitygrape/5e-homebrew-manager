@@ -1,5 +1,5 @@
 /**
- * The answer route on Prepare for Foundry, and the waiting request's paste
+ * The answer route on Send to Foundry, and the waiting request's paste
  * box, rendered server-side. Pins that desktop gets Install skill, that the
  * route stays open until the first answer, and that the box takes a dropped
  * reply file.

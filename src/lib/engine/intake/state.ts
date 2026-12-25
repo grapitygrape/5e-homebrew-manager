@@ -64,6 +64,14 @@ export interface IntakeRecordKey {
 export type IntakeRecordStatus =
   'queued' | 'sent' | 'proposed' | 'kept' | 'invalid' | 'accepted' | 'rejected';
 
+/** What the second read (second-read.ts) made of a record's finished document. */
+export interface SecondRead {
+  verdict: 'fine' | 'small' | 'wrong';
+  /** One sentence for the creator; empty when fine. */
+  why: string;
+  at: string;
+}
+
 export interface IntakeRecordState {
   key: IntakeRecordKey;
   /** `recordHash` of the record when it was last sent or decided. */
@@ -83,6 +91,10 @@ export interface IntakeRecordState {
   retried?: true;
   /** Hash of the side data written when it was accepted, to tell later hand edits. */
   applied?: string;
+  /** The second read of this answer; gone when it's asked again. */
+  second?: SecondRead;
+  /** Asked again once because the second read called it wrong; wrong again waits for the creator. */
+  secondFix?: true;
 }
 
 export interface IntakeCallState {
@@ -309,9 +321,13 @@ const withRecord = (
 ): IntakeState => ({ ...state, records: { ...state.records, [id]: rec } });
 
 /** The retry a record carries on, while its text is the same; changed text starts afresh. */
-const retryOf = (prev: IntakeRecordState | undefined, hash: string): Pick<IntakeRecordState, 'problems' | 'retried'> =>
+const retryOf = (prev: IntakeRecordState | undefined, hash: string): Pick<IntakeRecordState, 'problems' | 'retried' | 'secondFix'> =>
   prev?.hash === hash
-    ? { ...(prev.problems ? { problems: prev.problems } : {}), ...(prev.retried ? { retried: true as const } : {}) }
+    ? {
+        ...(prev.problems ? { problems: prev.problems } : {}),
+        ...(prev.retried ? { retried: true as const } : {}),
+        ...(prev.secondFix ? { secondFix: true as const } : {}),
+      }
     : {};
 
 /** Records queued by the gate (new ones, or ones whose text changed). */
@@ -464,6 +480,25 @@ export function requestRedo(
 }
 
 /**
+ * The second read's verdicts recorded. A record called wrong for the first
+ * time is asked again with why (`note` makes the redo note from it).
+ */
+export function markSecondRead(
+  state: IntakeState,
+  reads: ReadonlyMap<string, SecondRead>,
+  note: (why: string) => string,
+): IntakeState {
+  let out = state;
+  for (const [id, second] of reads) {
+    const rec = out.records[id];
+    if (!rec || (rec.status !== 'proposed' && rec.status !== 'kept')) continue;
+    const again = second.verdict === 'wrong' && !rec.secondFix;
+    out = withRecord(out, id, { ...rec, second, ...(again ? { secondFix: true as const, redo: note(second.why) } : {}) });
+  }
+  return out;
+}
+
+/**
  * The creator's note for a record about to be planned: kept as a redo note,
  * so the gate picks it and its prompt carries the note. A record never asked
  * about is queued with no hash, so the plan sends it.
@@ -503,6 +538,13 @@ function readKey(v: unknown): IntakeRecordKey | null {
   }
   return key;
 }
+
+const VERDICTS = new Set(['fine', 'small', 'wrong']);
+
+const readSecond = (v: unknown): SecondRead | undefined =>
+  isObj(v) && VERDICTS.has(String(v.verdict)) && typeof v.at === 'string'
+    ? { verdict: v.verdict as SecondRead['verdict'], why: typeof v.why === 'string' ? v.why : '', at: v.at }
+    : undefined;
 
 /**
  * Read a state file. Entries it can't read are dropped with a problem each,
@@ -554,6 +596,9 @@ export function parseIntakeState(text: string): {
     for (const f of ['call', 'reason', 'redo', 'problems', 'applied'] as const)
       if (typeof r[f] === 'string') rec[f] = r[f] as string;
     if (r.retried === true) rec.retried = true;
+    if (r.secondFix === true) rec.secondFix = true;
+    const second = readSecond(r.second);
+    if (second) rec.second = second;
     state.records[recordKeyId(key)] = rec;
   }
   for (const c of Array.isArray(raw.calls) ? raw.calls : []) {
@@ -614,6 +659,8 @@ const RECORD_ORDER = [
   'problems',
   'retried',
   'applied',
+  'second',
+  'secondFix',
 ] as const;
 const CALL_ORDER = [
   'id',

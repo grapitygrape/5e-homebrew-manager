@@ -1,5 +1,5 @@
 /**
- * lib/intake-run.ts — the Prepare for Foundry page's working steps on one
+ * lib/intake-run.ts — the Send to Foundry page's working steps on one
  * homebrew file (docs/intake/PIPELINE.md, RUNBOOK.md): read the brew the
  * way an export does, plan a run (write the call files, and the
  * deterministic fixes' call, answered at once), check the replies that came
@@ -41,12 +41,21 @@ import {
   DEFAULT_CALL_TOKENS,
   FIX_KIND,
   fixStep,
+  gateAll,
+  entryState,
   markReplied,
+  markSecondRead,
   planFileWrite,
   overlayExport,
+  overlayRecord,
   planStep,
   prepareIntake,
+  readSecondReply,
+  secondReadBatches,
+  secondReadNote,
+  secondReadPrompt,
   staleCalls,
+  withAccepted,
   withCreatorNotes,
   withoutCalls,
   reportText,
@@ -61,6 +70,7 @@ import {
   type IntakeGaps,
   type IntakeResultFile,
   type IntakeState,
+  type SecondReadRecord,
   type Staged,
 } from '#lib/engine/intake/index.ts';
 import { resolveFile } from '#lib/engine/json-renderer/api/index.ts';
@@ -71,7 +81,7 @@ import {
   exportForFoundry,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import { intakeReference } from '#lib/engine/json-renderer/foundry/intake/index.ts';
-import type { Obj } from '#lib/util.ts';
+import { isObj, type Obj } from '#lib/util.ts';
 
 /** What the steps read and write through; lib/api by default, a fake in tests. */
 export interface IntakeIo {
@@ -84,7 +94,7 @@ export interface IntakeIo {
   state: (file: string) => Promise<IntakeState>;
   replies: (file: string, calls: string[]) => Promise<Record<string, string | null>>;
   savePlan: (file: string, calls: { meta: IntakeCallMeta; prompt: string }[], state: IntakeState) => Promise<void>;
-  saveCheck: (file: string, results: IntakeResultFile[], state: IntakeState, report: string) => Promise<void>;
+  saveCheck: (file: string, results: IntakeResultFile[], state: IntakeState, report?: string) => Promise<void>;
   apply: (file: string, overlay: Applied['overlay'], state: IntakeState) => Promise<{ backup: string }>;
   /** The brew's text exactly as on disk ("apply to file"). */
   readText?: (file: string) => Promise<string>;
@@ -174,10 +184,11 @@ export interface PlanOutcome {
  * Plan a run: every record the state hasn't settled, each call's prompt written, marked sent.
  * `gapsOnly`: only the records the gate finds something in.
  * `notes`: what the creator asked to change in records, asked about again with the note in their prompts.
+ * `kinds`: only these kinds of content (families.ts `IntakeKind`); unset: all.
  */
 export async function planIntakeRun(
   file: string,
-  opts: { gapsOnly?: boolean; ctx?: IntakeContext; io?: IntakeIo; callTokens?: number; notes?: CreatorNote[] } = {},
+  opts: { gapsOnly?: boolean; ctx?: IntakeContext; io?: IntakeIo; callTokens?: number; notes?: CreatorNote[]; kinds?: ReadonlySet<string> } = {},
 ): Promise<PlanOutcome> {
   const io = opts.io ?? apiIntakeIo;
   const files = await io.files(file);
@@ -186,7 +197,9 @@ export async function planIntakeRun(
   const sized = opts.callTokens ? { ...files.state, callTokens: opts.callTokens } : files.state;
   const start = opts.notes?.length ? withCreatorNotes(ctx, sized, opts.notes, nowIso()) : sized;
   const callTokens = start.callTokens ?? files.appCallTokens ?? DEFAULT_CALL_TOKENS;
-  const step = planStep(ctx, start, {
+  const { kinds } = opts;
+  const asked = kinds ? { ...ctx, families: ctx.families.filter((f) => kinds.has(f.kind)) } : ctx;
+  const step = planStep(asked, start, {
     now: nowIso(),
     existing: new Map(files.calls.map((c) => [c.id, c.createdAt])),
     gapsOnly: opts.gapsOnly,
@@ -304,11 +317,175 @@ export async function checkIntakeReplies(
  * checks (engine/intake/state.ts keeps what failed; a second failure is the
  * creator's to redo or reject). Returns the calls written: 0 when none failed.
  */
-export async function askFailedAgain(file: string, opts: { ctx?: IntakeContext; io?: IntakeIo } = {}): Promise<number> {
+export async function askFailedAgain(
+  file: string,
+  opts: { ctx?: IntakeContext; io?: IntakeIo; kinds?: ReadonlySet<string> } = {},
+): Promise<number> {
   const io = opts.io ?? apiIntakeIo;
   const state = await io.state(file);
   if (!Object.values(state.records).some((r) => r.status === 'invalid' && r.problems)) return 0;
   return (await planIntakeRun(file, opts)).calls;
+}
+
+/**
+ * Each answered record's document as it goes to Foundry: the brew exported
+ * with what's accepted and what's proposed.
+ */
+export function finishedDocuments(ctx: IntakeContext, files: Pick<IntakeFiles, 'state' | 'calls' | 'results' | 'replied' | 'overlay'>): Map<string, Obj> {
+  const proposals = [...buildReview(files).items.values()]
+    .filter((i) => i.status === 'proposed' && i.result.verdict === 'change')
+    .map((i) => overlayRecord(i.result, { hash: '', call: i.call, dnd5e: i.dnd5e, at: '' }));
+  const { reading } = overlayExport(ctx.brew, withAccepted(files.overlay, proposals), ctx.families, ctx.exporter);
+  const sides = new Map([...Object.entries(files.overlay.records), ...proposals.map((p) => [p.id, p] as const)].map(([id, r]) => [id, r.side?.entry]));
+  return new Map([...reading.byRecord].map(([id, d]) => [id, withSpellNames(d.data, castNames(sides.get(id)))]));
+}
+
+/** The spells side data casts, by activity id: a document names none until it is in a world. */
+function castNames(entry: Obj | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const a of Array.isArray(entry?.activities) ? entry.activities.filter(isObj) : []) {
+    const name = /^@spell\[([^|\]]+)/.exec(String(isObj(a.spell) ? a.spell.uuid : ''))?.[1];
+    if (name && a.foundryId) out.set(String(a.foundryId).slice(0, 16).padEnd(16, 'x'), name);
+  }
+  return out;
+}
+
+/** The document with each spell it casts named beside its uuid. */
+function withSpellNames(doc: Obj, names: ReadonlyMap<string, string>): Obj {
+  const system = isObj(doc.system) ? doc.system : {};
+  if (!names.size || !isObj(system.activities)) return doc;
+  const activities = Object.fromEntries(
+    Object.entries(system.activities).map(([id, a]) => {
+      const name = names.get(id);
+      return [id, name && isObj(a) ? { ...a, spell: { ...(isObj(a.spell) ? a.spell : {}), name } } : a];
+    }),
+  );
+  return { ...doc, system: { ...system, activities } };
+}
+
+export interface SecondReadSteps {
+  /** A fresh session's whole answer to a prompt. */
+  ask: (prompt: string) => Promise<string>;
+  /** Stop was pressed: start no more. */
+  stopped?: () => boolean;
+  /** Requests at once. */
+  atOnce?: number;
+  onProgress?: (done: number, total: number) => void;
+  /** Runs a read-and-save of the run's state on its own, when something else may save too. */
+  alone?: <T>(fn: () => Promise<T>) => Promise<T>;
+}
+
+export interface SecondReadOutcome {
+  read: number;
+  /** Called wrong for the first time: noted to be asked again. */
+  again: number;
+  /** Still wrong after that: waits for the creator. */
+  wrong: number;
+  /** Why a request couldn't be read or answered; its records stay unread and are read next time. */
+  errors: string[];
+}
+
+/**
+ * The second read (engine/intake/second-read.ts): a fresh session compares each
+ * new answer's finished document with its text. One called wrong is noted to be
+ * asked again, once; the next plan asks. A record is read once per answer.
+ */
+export async function secondReadRun(
+  file: string,
+  steps: SecondReadSteps,
+  opts: { ctx?: IntakeContext; io?: IntakeIo } = {},
+): Promise<SecondReadOutcome> {
+  const io = opts.io ?? apiIntakeIo;
+  const out: SecondReadOutcome = { read: 0, again: 0, wrong: 0, errors: [] };
+  const files = await io.files(file);
+  const unread = [...buildReview(files).items.values()].filter((i) => {
+    const rec = files.state.records[i.id];
+    return (i.status === 'proposed' || i.status === 'kept') && !i.key.fix && !rec?.second && rec?.redo === undefined;
+  });
+  if (!unread.length) return out;
+  const ctx = opts.ctx ?? (await readIntakeContext(file, io));
+  const docs = finishedDocuments(ctx, files);
+  const records: SecondReadRecord[] = unread.flatMap((i) => {
+    const doc = docs.get(i.id);
+    const text = ctx.record.get(i.id)?.text;
+    return doc && text ? [{ id: i.id, name: i.key.name, text, doc }] : [];
+  });
+  const batches = secondReadBatches(records);
+  let done = 0;
+  // Each batch's verdicts are saved one after another: a save rewrites the state.
+  let saving: Promise<unknown> = Promise.resolve();
+  const one = async (batch: SecondReadRecord[]) => {
+    const reads = readSecondReply(batch, await steps.ask(secondReadPrompt(batch)), nowIso());
+    const alone = steps.alone ?? ((fn) => fn());
+    const saved = saving.then(async () => {
+      const { before, state } = await alone(async () => {
+        const before = await io.state(file);
+        const state = markSecondRead(before, reads, secondReadNote);
+        await io.saveCheck(file, [], state);
+        return { before, state };
+      });
+      out.read += reads.size;
+      for (const [id, r] of reads) {
+        if (r.verdict !== 'wrong') continue;
+        if (state.records[id]?.redo !== undefined && before.records[id]?.redo === undefined) out.again++;
+        else out.wrong++;
+      }
+      done += batch.length;
+      steps.onProgress?.(done, records.length);
+    });
+    saving = saved.catch(() => undefined);
+    await saved;
+  };
+  steps.onProgress?.(0, records.length);
+  const queue = [...batches];
+  await Promise.all(
+    Array.from({ length: Math.max(1, steps.atOnce ?? 1) }, async () => {
+      while (queue.length && !steps.stopped?.() && !out.errors.length)
+        try {
+          await one(queue.shift()!);
+        } catch (e) {
+          out.errors.push(e instanceof Error ? e.message : String(e));
+        }
+    }),
+  );
+  return out;
+}
+
+/** One of the file's entries against the run. */
+export interface FileEntry {
+  id: string;
+  name: string;
+  /** families.ts `IntakeKind`. */
+  kind: string;
+  /** `new`: never asked about. `changed`: its text is another than the one answered. */
+  is: 'new' | 'changed' | 'same';
+}
+
+/** Every entry of the file that becomes something in Foundry, and what's new or changed since the run. */
+export function fileEntries(ctx: IntakeContext, state: IntakeState): FileEntry[] {
+  const picked = [...gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) }).values()].flat();
+  return picked.map(({ record: { id, hash, key } }) => {
+    const was = state.records[id]?.hash;
+    const kind = ctx.family.get(ctx.familyOfRecord.get(id) ?? '')?.kind ?? 'item';
+    return { id, name: key.name, kind, is: !was ? 'new' : was === hash ? 'same' : 'changed' };
+  });
+}
+
+/**
+ * Accept every proposal nobody has to look at (engine/intake/second-read.ts `entryState`). Returns how many.
+ * `onlyRead`: leave the ones a second read hasn't seen.
+ */
+export async function acceptReady(file: string, opts: { onlyRead?: boolean; io?: IntakeIo } = {}): Promise<number> {
+  const io = opts.io ?? apiIntakeIo;
+  const files = await io.files(file);
+  const staged: Staged = {};
+  for (const i of buildReview(files).items.values()) {
+    const rec = files.state.records[i.id];
+    if (i.status !== 'proposed' || entryState(i, rec).stand !== 'ready' || (opts.onlyRead && !rec?.second && !i.key.fix)) continue;
+    staged[i.id] = { decision: 'accept' };
+  }
+  if (!Object.keys(staged).length) return 0;
+  return (await applyIntakeStaged(file, staged, io)).accepted;
 }
 
 /**

@@ -134,7 +134,7 @@ export async function intakeOverlayFor(brewFile: string): Promise<IntakeOverlay 
     if (entries.some((e) => e.name === 'overlay.json')) problems.push("it couldn't be opened");
   }
   if (problems.length)
-    throw new Error(`The accepted Prepare for Foundry results can't be read. ${path.join(dir, 'overlay.json')}: ${problems.join('; ')}`);
+    throw new Error(`The accepted Send to Foundry results can't be read. ${path.join(dir, 'overlay.json')}: ${problems.join('; ')}`);
   return Object.keys(overlay.records).length ? overlay : null;
 }
 
@@ -552,7 +552,7 @@ export async function canUndoDecision(brewFile: string): Promise<boolean> {
   }
 }
 
-/** Everything the Prepare for Foundry page reads: state, calls, checked results, which calls have replies, the overlay. */
+/** Everything the Send to Foundry page reads: state, calls, checked results, which calls have replies, the overlay. */
 export async function loadIntakeFiles(brewFile: string): Promise<IntakeFiles> {
   const [{ state, problems }, calls, replied, resultIds, { overlay, problems: overlayProblems }, canUndo] =
     await Promise.all([

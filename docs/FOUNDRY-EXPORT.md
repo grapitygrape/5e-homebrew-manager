@@ -1,6 +1,6 @@
-# Export to Foundry — architecture
+# Send to Foundry: how the export works
 
-How **Export to Foundry** (Manage Homebrew Files → a file's ⋮ menu) turns a
+How **Send to Foundry** (Manage Homebrew Files → a file's ⋮ menu) turns a
 homebrew file into compendia in a connected Foundry world, and how to add a
 type or another export format.
 

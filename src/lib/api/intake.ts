@@ -2,7 +2,7 @@
  * lib/api/intake.ts — the LLM intake pass's files for a brew
  * (services/intake-service.ts): the accepted overlay the Foundry export
  * applies, the run state, the calls, keeping a pasted reply, and what the
- * Prepare for Foundry page reads and writes (the run's files, a plan's
+ * Send to Foundry page reads and writes (the run's files, a plan's
  * calls, checked replies, Apply and its undo, deterministic fixes, and
  * "apply to file", which writes accepted native fields into the brew).
  *
@@ -85,7 +85,7 @@ export const savePastedIntakeReply = (
     () => putJson<{ path: string }>(intakeUrl(file), { call, text }),
   );
 
-/** Everything the Prepare for Foundry page reads for a brew. */
+/** Everything the Send to Foundry page reads for a brew. */
 export const getIntakeFiles = (file: string): Promise<IntakeFiles> =>
   rpc(
     () => loadIntakeFiles(file),

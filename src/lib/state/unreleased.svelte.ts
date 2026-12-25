@@ -1,6 +1,6 @@
 /**
  * state/unreleased.svelte.ts — what only a dev build shows: Build New Source,
- * Browse Foundry, Export to Foundry, Prepare for Foundry and the Foundry half
+ * Browse Foundry, Send to Foundry and the Foundry half
  * of the Schema Reference. They aren't ready to ship, so a release build
  * offers no way in (no nav entry, menu item, dashboard section or setting)
  * and their addresses go home. Their code and API routes are still built.

@@ -3,7 +3,7 @@
  * "plan" (gate the records, make the calls and their prompts, mark them
  * sent) and "check" (one call's reply through stages 1-4, as a results
  * file, plus the outcomes the state records), and the report the agent
- * reads. The Prepare for Foundry page (lib/intake-run.ts) uses them; they
+ * reads. The Send to Foundry page (lib/intake-run.ts) uses them; they
  * do what scripts/intake.ts's `plan` and `check` do, so both write the same
  * files.
  */

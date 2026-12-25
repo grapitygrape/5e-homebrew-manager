@@ -1,5 +1,5 @@
 <!--
-  AnswerRoute - how to get the requests on Prepare for Foundry answered: tell
+  AnswerRoute - how to get the requests on Send to Foundry answered: tell
   Claude Code with the homebrew-intake skill (installed from here on the
   desktop), or download the chat edition of the skill for Claude, ChatGPT or
   Gemini. Open until the first answer is in, then one line you can reopen.

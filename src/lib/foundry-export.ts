@@ -60,6 +60,7 @@ import {
   applyIntakeOverlay,
   type IntakeOverlay,
 } from '#lib/engine/intake/overlay.ts';
+import { textHash } from '#lib/engine/intake/state.ts';
 import { bringPictures, type PictureIo } from '#lib/foundry-pictures.ts';
 import { siteDataPaths } from '#lib/engine/json-renderer/api/site.ts';
 import {
@@ -178,10 +179,18 @@ export interface ExportOutcome {
   failed: { key: string; name: string; error: string }[];
   /** Accepted intake results whose record the file no longer has. */
   intakeMissing?: string[];
+  /** The Manual Steps journal was written. */
+  manualSteps?: true;
   /** What the export went on without (prices, site data, settings,
    * pictures), one line each. None on a normal export. */
   warnings: string[];
   elapsedMs: number;
+}
+
+/** An entry's notes on what Foundry can't do for it. */
+export interface ManualSteps {
+  name: string;
+  notes: string[];
 }
 
 export interface ExportRequest {
@@ -200,6 +209,8 @@ export interface ExportRequest {
   /** Links may also land on the world's own items and actors (after its
    * compendia's, then imports before actors). Default: compendia only. */
   worldTargets?: boolean;
+  /** What a person does by hand, by entry: written as a journal of its own, "Manual Steps", in the same folder. */
+  manualSteps?: ManualSteps[];
   onProgress?: (p: ExportProgress) => void;
 }
 
@@ -310,6 +321,31 @@ export const apiIo: ExportIo = {
       copyFoundryPictures(clientId, pictures),
   },
 };
+
+/** The journal's name, and its compendium's. */
+export const MANUAL_STEPS = 'Manual Steps';
+
+const escaped = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** The Manual Steps journal: one page, a heading and a list for each entry. The same ids each time, so a resend replaces it. */
+export function manualStepsJournal(steps: ManualSteps[], source: string): Record<string, unknown> {
+  const id = textHash(`${source}|manual-steps`);
+  const content = steps
+    .map((s) => `<h3>${escaped(s.name)}</h3><ul>${s.notes.map((n) => `<li>${escaped(n)}</li>`).join('')}</ul>`)
+    .join('');
+  return {
+    _id: id,
+    name: MANUAL_STEPS,
+    pages: [
+      {
+        _id: textHash(`${source}|manual-steps|page`),
+        name: MANUAL_STEPS,
+        type: 'text',
+        text: { format: 1, content: `<p>Foundry can't automate these. Delete this journal when you don't need it.</p>${content}` },
+      },
+    ],
+  };
+}
 
 export async function runFoundryExport(
   req: ExportRequest,
@@ -461,12 +497,27 @@ export async function runFoundryExport(
     }
     packs.push(outcome);
   }
+  let manualSteps = false;
+  if (req.manualSteps?.length)
+    try {
+      progress(`Writing ${MANUAL_STEPS}`, done, total);
+      const pack = await io.openPack(req.clientId, MANUAL_STEPS, 'JournalEntry', false, folder, {
+        source: source.json,
+        key: 'manual-steps',
+        ...(layout.colors && source.json && { color: bookColor(source.json) }),
+      });
+      await io.writePack(req.clientId, pack.pack, [manualStepsJournal(req.manualSteps, source.json)]);
+      manualSteps = true;
+    } catch {
+      warnings.push(`The ${MANUAL_STEPS} journal couldn't be written; the notes are on this page.`);
+    }
   progress('Done', done, total);
   return {
     file: req.file,
     packs,
     failed: built.failed,
     ...(intakeMissing.length && { intakeMissing }),
+    ...(manualSteps && { manualSteps }),
     warnings,
     elapsedMs: Math.round(performance.now() - started),
   };

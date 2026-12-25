@@ -1,11 +1,11 @@
 ---
 name: homebrew-intake
-description: Use when running the LLM intake pass on a homebrew file (the "Prepare for Foundry" step): planning, answering each prompt the 5e Homebrew Manager writes for a brew in its app data as the model, checking and fixing what the checks reject, through the running app's intake route (intake.mjs beside this skill) or the manager's source (scripts/intake.ts). Triggers on "run intake on <book>", "answer the intake calls", "prepare <book> for Foundry", or a path under content/intake/.
+description: Use when running the LLM intake pass on a homebrew file (the "Send to Foundry" step): planning, answering each prompt the 5e Homebrew Manager writes for a brew in its app data as the model, checking and fixing what the checks reject, through the running app's intake route (intake.mjs beside this skill) or the manager's source (scripts/intake.ts). Triggers on "run intake on <book>", "answer the intake calls", "prepare <book> for Foundry", or a path under content/intake/.
 ---
 
 # Homebrew intake: answer the manager's calls
 
-The 5e Homebrew Manager's intake pass ("Prepare for Foundry") asks a
+The 5e Homebrew Manager's intake pass ("Send to Foundry") asks a
 model about every record: does its Foundry export do what its text says
 (an action, a save, damage, a use, a condition, a proficiency)? It writes
 one prompt per **call** (a class, a subclass, a species, a creature, or a batch of
@@ -24,8 +24,7 @@ everything in its app data folder, not in the homebrew file:
 ```
 
 The app data folder is the one Settings shows (it holds
-`content/item-prices.json`); the Prepare for Foundry page's "How to answer
-with Claude Code" gives it in the sentence the user pastes to you.
+`content/item-prices.json`).
 
 ## Running the steps: the app's intake route
 
@@ -69,7 +68,7 @@ record, fix its reply from `report.md` (section 3) and `check --call <id>`
 → repeat until nothing fails → `status`, and tell the user what's waiting
 for review (families and counts, anything `held`). The user decides what's
 accepted (section 4): run `accept`, `reject` or `apply-to-file` only for
-what they tell you to. The Prepare for Foundry page shows everything as
+what they tell you to. The Send to Foundry page shows everything as
 you go.
 
 **From the manager's source** (a checkout with Node 24+), the same
@@ -163,9 +162,9 @@ the data; if the text can't support it, leave it out.
 ## 4. Accept
 
 The user decides what's accepted. Tell them what's waiting (families,
-counts, anything `held`); they review on the Prepare for Foundry page
-(Accept, Reject, Ask again, "Accept all in this family" after a spot
-check, then **Apply**), or tell you what to accept and you run `accept`
+counts, anything `held`); they review on the Send to Foundry page's
+Look over step ("Looks right", "Ask again", "Send as text only", each
+saved at once), or tell you what to accept and you run `accept`
 (`--family`, `--records`, `--all`). Proposals that remove the creator's
 own Foundry data (`held`) are accepted only one at a time, by
 `--records`.
@@ -238,7 +237,7 @@ The loop: `status` → answer every `waiting` request (read its `prompt`,
 write its `reply`; a build request's `records` are the section headings
 it covers) → `check` → repeat until `stage` is `done`. `check` reads the
 build's replies, moves the run on, and also checks the intake's replies at
-any stage, so the same loop covers the Prepare for Foundry calls the
+any stage, so the same loop covers the Send to Foundry calls the
 `foundry` stage writes. A failed section is asked again once with the
 reason; the rest of the run lands whatever still fails. The Foundry
 proposals are accepted for you on a build. A Foundry record whose reply

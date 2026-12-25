@@ -22,7 +22,7 @@ const anySent = (build: BuildState, kind: 'build-sort' | 'build-convert'): boole
 /**
  * The stage the build is in now: its own, or the next one if its work is
  * done. A saved run goes back to `foundry` when the intake has a request or
- * a reply open again (a re-ask, Prepare for Foundry's own plan), so what
+ * a reply open again (a re-ask, Send to Foundry's own plan), so what
  * comes back is accepted, written and saved like the rest. A saved run whose
  * brew lost too much waits at `save` until the creator accepts the loss.
  */

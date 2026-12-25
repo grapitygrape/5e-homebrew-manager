@@ -13,7 +13,7 @@ import type { FolderOutcome } from '#lib/util.ts';
 export interface FileActionOptions {
   /** The file isn't valid JSON, so only opening and removing it work. */
   invalid: boolean;
-  /** Offer Export to Foundry and Prepare for Foundry. */
+  /** Offer Send to Foundry. */
   offerUnreleased: boolean;
   /** Open it in the Builder; left out where it's already open. */
   open?: () => void;
@@ -108,24 +108,13 @@ export function fileActions(
     ...(foundryEnabled.on && offerUnreleased
       ? [
           {
-            label: 'Export to Foundry',
-            action: 'export-foundry',
+            label: 'Send to Foundry',
+            action: 'send-foundry',
             icon: 'fa-file-export',
-            title: page.bridge.connected
-              ? 'Build Foundry documents from this file and write them into compendia in the connected world'
-              : 'Needs a Foundry world connected via the Homebrew Manager Bridge module',
-            disabled: cannotRead || !page.bridge.connected,
-            onselect: () => page.exportToFoundry(file),
-          },
-          {
-            label: 'Prepare for Foundry',
-            action: 'prepare-foundry',
-            icon: 'fa-wand-magic-sparkles',
             title:
-              'Have Claude fill in the actions, saves and uses the Foundry export misses, and review what it proposes. Needs no world.',
+              'Turn this file into Foundry documents with working rolls, look over what needs it, and send them to a world',
             disabled: cannotRead,
-            onselect: () =>
-              goto(`/files/foundry-prep?file=${encodeURIComponent(file)}`),
+            onselect: () => goto(`/files/foundry?file=${encodeURIComponent(file)}`),
           },
         ]
       : []),

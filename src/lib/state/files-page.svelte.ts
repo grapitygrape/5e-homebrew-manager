@@ -105,8 +105,6 @@ export class FilesPage {
   readonly checking = new BusySet();
   checkErrors = $state<Record<string, string>>({});
   report = $state<CheckResponse | null>(null);
-  /** The file whose Export to Foundry dialog is open. */
-  exporting = $state<string | null>(null);
   readonly deploying = new BusySet();
   deployNote = $state<Record<string, FolderOutcome>>({});
 
@@ -399,11 +397,6 @@ export class FilesPage {
   openMatch = async (uuid: string): Promise<void> => {
     if (!this.report) return;
     await openInFoundry(this.report.client.clientId, uuid);
-  };
-
-  /** Open the Export to Foundry dialog for a file (FoundryExportModal does the export). */
-  exportToFoundry = (file: string): void => {
-    this.exporting = file;
   };
 
   checkFoundry = async (file: string): Promise<void> => {

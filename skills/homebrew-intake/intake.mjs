@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The homebrew-intake skill's shim for the 5e Homebrew Manager's intake route:
-// runs one Prepare for Foundry step on the running app and prints its answer
+// runs one Send to Foundry step on the running app and prints its answer
 // as JSON. Node 18+, nothing to install.
 //
 //   node intake.mjs <op> --data "<app data folder>" [--file "<Book>.json"] [options]

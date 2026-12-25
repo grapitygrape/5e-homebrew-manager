@@ -171,7 +171,7 @@ export function startIntakeAgent(): () => void {
         const args = (req.args ?? {}) as Args;
         const value = await runIntakeAgentOp(req.op, args);
         await backendCall('intake_agent_reply', { id: req.id, ok: true, value: value ?? null });
-        // An open Prepare for Foundry page reads its files again.
+        // An open Send to Foundry page reads its files again.
         const changed = typeof args.file === 'string' ? args.file : (args.source as { file?: unknown } | undefined)?.file;
         if (typeof changed === 'string' && typeof window !== 'undefined')
           window.dispatchEvent(new CustomEvent(INTAKE_CHANGED, { detail: { file: changed, op: req.op } }));
