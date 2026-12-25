@@ -47,15 +47,15 @@ import {
   markSecondRead,
   planFileWrite,
   overlayExport,
-  overlayRecord,
   planStep,
   prepareIntake,
   readSecondReply,
   secondReadBatches,
   secondReadNote,
   secondReadPrompt,
+  unreadDocuments,
+  unreadItems,
   staleCalls,
-  withAccepted,
   withCreatorNotes,
   withoutCalls,
   reportText,
@@ -81,7 +81,7 @@ import {
   exportForFoundry,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import { intakeReference } from '#lib/engine/json-renderer/foundry/intake/index.ts';
-import { isObj, type Obj } from '#lib/util.ts';
+import type { Obj } from '#lib/util.ts';
 
 /** What the steps read and write through; lib/api by default, a fake in tests. */
 export interface IntakeIo {
@@ -327,42 +327,6 @@ export async function askFailedAgain(
   return (await planIntakeRun(file, opts)).calls;
 }
 
-/**
- * Each answered record's document as it goes to Foundry: the brew exported
- * with what's accepted and what's proposed.
- */
-export function finishedDocuments(ctx: IntakeContext, files: Pick<IntakeFiles, 'state' | 'calls' | 'results' | 'replied' | 'overlay'>): Map<string, Obj> {
-  const proposals = [...buildReview(files).items.values()]
-    .filter((i) => i.status === 'proposed' && i.result.verdict === 'change')
-    .map((i) => overlayRecord(i.result, { hash: '', call: i.call, dnd5e: i.dnd5e, at: '' }));
-  const { reading } = overlayExport(ctx.brew, withAccepted(files.overlay, proposals), ctx.families, ctx.exporter);
-  const sides = new Map([...Object.entries(files.overlay.records), ...proposals.map((p) => [p.id, p] as const)].map(([id, r]) => [id, r.side?.entry]));
-  return new Map([...reading.byRecord].map(([id, d]) => [id, withSpellNames(d.data, castNames(sides.get(id)))]));
-}
-
-/** The spells side data casts, by activity id: a document names none until it is in a world. */
-function castNames(entry: Obj | undefined): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const a of Array.isArray(entry?.activities) ? entry.activities.filter(isObj) : []) {
-    const name = /^@spell\[([^|\]]+)/.exec(String(isObj(a.spell) ? a.spell.uuid : ''))?.[1];
-    if (name && a.foundryId) out.set(String(a.foundryId).slice(0, 16).padEnd(16, 'x'), name);
-  }
-  return out;
-}
-
-/** The document with each spell it casts named beside its uuid. */
-function withSpellNames(doc: Obj, names: ReadonlyMap<string, string>): Obj {
-  const system = isObj(doc.system) ? doc.system : {};
-  if (!names.size || !isObj(system.activities)) return doc;
-  const activities = Object.fromEntries(
-    Object.entries(system.activities).map(([id, a]) => {
-      const name = names.get(id);
-      return [id, name && isObj(a) ? { ...a, spell: { ...(isObj(a.spell) ? a.spell : {}), name } } : a];
-    }),
-  );
-  return { ...doc, system: { ...system, activities } };
-}
-
 export interface SecondReadSteps {
   /** A fresh session's whole answer to a prompt. */
   ask: (prompt: string) => Promise<string>;
@@ -398,18 +362,8 @@ export async function secondReadRun(
   const io = opts.io ?? apiIntakeIo;
   const out: SecondReadOutcome = { read: 0, again: 0, wrong: 0, errors: [] };
   const files = await io.files(file);
-  const unread = [...buildReview(files).items.values()].filter((i) => {
-    const rec = files.state.records[i.id];
-    return (i.status === 'proposed' || i.status === 'kept') && !i.key.fix && !rec?.second && rec?.redo === undefined;
-  });
-  if (!unread.length) return out;
-  const ctx = opts.ctx ?? (await readIntakeContext(file, io));
-  const docs = finishedDocuments(ctx, files);
-  const records: SecondReadRecord[] = unread.flatMap((i) => {
-    const doc = docs.get(i.id);
-    const text = ctx.record.get(i.id)?.text;
-    return doc && text ? [{ id: i.id, name: i.key.name, text, doc }] : [];
-  });
+  if (!unreadItems(files).length) return out;
+  const records = unreadDocuments(opts.ctx ?? (await readIntakeContext(file, io)), files);
   const batches = secondReadBatches(records);
   let done = 0;
   // Each batch's verdicts are saved one after another: a save rewrites the state.

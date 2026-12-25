@@ -14,8 +14,11 @@
  *     means. The wording was tested on 60 results; test again after changing it.
  */
 import { isObj, type Obj } from '../../util.ts';
+import { overlayExport } from './dry-run.ts';
+import { overlayRecord, withAccepted } from './overlay.ts';
 import { parseJsonReply } from './reply.ts';
-import { recordParagraphs, type ReviewItem } from './review.ts';
+import { buildReview, recordParagraphs, type IntakeFiles, type ReviewItem } from './review.ts';
+import type { IntakeContext } from './run.ts';
 import type { IntakeRecordState, SecondRead } from './state.ts';
 
 /** One record to read: its text and the document it became. */
@@ -103,6 +106,61 @@ function ownFields(text: Obj): Obj {
   return out;
 }
 
+type RunFiles = Pick<IntakeFiles, 'state' | 'calls' | 'results' | 'replied' | 'overlay'>;
+
+/**
+ * Each answered record's document as it goes to Foundry: the brew exported
+ * with what's accepted and what's proposed.
+ */
+export function finishedDocuments(ctx: IntakeContext, files: RunFiles): Map<string, Obj> {
+  const proposals = [...buildReview(files).items.values()]
+    .filter((i) => i.status === 'proposed' && i.result.verdict === 'change')
+    .map((i) => overlayRecord(i.result, { hash: '', call: i.call, dnd5e: i.dnd5e, at: '' }));
+  const { reading } = overlayExport(ctx.brew, withAccepted(files.overlay, proposals), ctx.families, ctx.exporter);
+  const sides = new Map([...Object.entries(files.overlay.records), ...proposals.map((p) => [p.id, p] as const)].map(([id, r]) => [id, r.side?.entry]));
+  return new Map([...reading.byRecord].map(([id, d]) => [id, withSpellNames(d.data, castNames(sides.get(id)))]));
+}
+
+/** The spells side data casts, by activity id: a document names none until it is in a world. */
+function castNames(entry: Obj | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const a of Array.isArray(entry?.activities) ? entry.activities.filter(isObj) : []) {
+    const name = /^@spell\[([^|\]]+)/.exec(String(isObj(a.spell) ? a.spell.uuid : ''))?.[1];
+    if (name && a.foundryId) out.set(String(a.foundryId).slice(0, 16).padEnd(16, 'x'), name);
+  }
+  return out;
+}
+
+/** The document with each spell it casts named beside its uuid. */
+function withSpellNames(doc: Obj, names: ReadonlyMap<string, string>): Obj {
+  const system = isObj(doc.system) ? doc.system : {};
+  if (!names.size || !isObj(system.activities)) return doc;
+  const activities = Object.fromEntries(
+    Object.entries(system.activities).map(([id, a]) => {
+      const name = names.get(id);
+      return [id, name && isObj(a) ? { ...a, spell: { ...(isObj(a.spell) ? a.spell : {}), name } } : a];
+    }),
+  );
+  return { ...doc, system: { ...system, activities } };
+}
+
+/** Answered and passed by the checks, and not read against its text yet. */
+export const unreadItems = (files: RunFiles): ReviewItem[] =>
+  [...buildReview(files).items.values()].filter((i) => {
+    const rec = files.state.records[i.id];
+    return (i.status === 'proposed' || i.status === 'kept') && !i.key.fix && !rec?.second && rec?.redo === undefined;
+  });
+
+/** Those with their text and their document, as the reader gets them. */
+export function unreadDocuments(ctx: IntakeContext, files: RunFiles): SecondReadRecord[] {
+  const docs = finishedDocuments(ctx, files);
+  return unreadItems(files).flatMap((i) => {
+    const doc = docs.get(i.id);
+    const text = ctx.record.get(i.id)?.text;
+    return doc && text ? [{ id: i.id, name: i.key.name, text, doc }] : [];
+  });
+}
+
 /** The records in requests of a size a reader does well. */
 export function secondReadBatches(records: SecondReadRecord[]): SecondReadRecord[][] {
   const out: SecondReadRecord[][] = [];
@@ -126,7 +184,7 @@ export const secondReadPrompt = (batch: SecondReadRecord[]): string =>
   [RULES, ...batch.map((r, i) => entryText(i + 1, r))].join('\n\n');
 
 /** A reader's reply, by record id; an entry it left out or garbled isn't in it. */
-export function readSecondReply(batch: SecondReadRecord[], text: string, at: string): Map<string, SecondRead> {
+export function readSecondReply(batch: readonly Pick<SecondReadRecord, 'id'>[], text: string, at: string): Map<string, SecondRead> {
   const { value, error } = parseJsonReply(text);
   if (!isObj(value)) throw new Error(error ?? "The second read's reply wasn't readable.");
   const out = new Map<string, SecondRead>();

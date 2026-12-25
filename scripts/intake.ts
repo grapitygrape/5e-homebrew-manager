@@ -10,6 +10,11 @@
  *             content/intake/<brew>/calls/<id>.md (+ .json)
  *   check     check every reply in replies/<id>.json (stages 1-4), write
  *             results/<id>.json and report.md, update the state
+ *   second    write a prompt per batch of finished documents to read against
+ *             their text (the app's second read): second/<n>.md. Each goes to a
+ *             fresh model, its whole answer to second/<n>.reply.txt
+ *   second-check  read those answers: what one calls wrong is asked again once
+ *             with its reason (run plan), then waits for a person
  *   accept    accept checked proposals into overlay.json:
  *             --record <id> | --family <family id or label words> | --all;
  *             a family or --all first shows a spot check and needs --yes;
@@ -58,7 +63,7 @@
  * The brew file is only read, except by `apply-to-file`. Everything else is
  * written under --data.
  */
-import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setFs } from '#lib/fs/index.ts';
 import { nodeFsAdapter } from '#lib/server/node-fs.ts';
@@ -76,6 +81,7 @@ import {
   onlyRecords,
   recordKeyId,
   markReplied,
+  markSecondRead,
   markSent,
   overlayRecord,
   planIntake,
@@ -92,6 +98,11 @@ import {
   withoutCalls,
   readExport,
   requestRedo,
+  readSecondReply,
+  secondReadBatches,
+  secondReadNote,
+  secondReadPrompt,
+  unreadDocuments,
   reviewFamilyOf,
   stripMarkers,
   TEMPLATE_VERSION,
@@ -119,6 +130,7 @@ import {
   callPromptPath,
   intakeDir,
   listCalls,
+  loadIntakeFiles,
   loadIntakeOverlay,
   loadIntakeState,
   readReply,
@@ -127,6 +139,7 @@ import {
   saveDecision,
   saveIntakeState,
   undoLastDecision,
+  writeAtomic,
   writeCall,
   writeIntakeFixes,
   writeIntakeToFile,
@@ -405,6 +418,49 @@ async function check() {
   if (!n) console.log(`No new replies (${waiting} calls without a checked reply). Use --again to re-check all.`);
 }
 
+/** The second read's prompts and answers, and which record each number in them is. */
+const secondDir = () => path.join(intakeDir(brewFile), 'second');
+const batchList = () => path.join(secondDir(), 'batches.json');
+
+async function second() {
+  const files = await loadIntakeFiles(brewFile);
+  const batches = secondReadBatches(unreadDocuments(context(loadBrew()), files));
+  if (!batches.length) return console.log('Nothing to read: every checked answer has been read, or none is checked yet.');
+  for (const old of existsSync(secondDir()) ? readdirSync(secondDir()) : []) unlinkSync(path.join(secondDir(), old));
+  await writeAtomic(batchList(), JSON.stringify(batches.map((b) => b.map((r) => ({ id: r.id, name: r.name }))), null, 2));
+  for (const [i, batch] of batches.entries()) {
+    const file = path.join(secondDir(), `${i + 1}.md`);
+    await writeAtomic(file, secondReadPrompt(batch));
+    console.log(`${file}: ${batch.map((r) => r.name).join(', ')}`);
+  }
+  console.log('Give each to a fresh model, and put its whole answer in <n>.reply.txt beside it. Then second-check.');
+}
+
+async function secondCheck() {
+  if (!existsSync(batchList())) throw new Error('No second read is under way: run second first.');
+  const batches = JSON.parse(readFileSync(batchList(), 'utf8')) as { id: string; name: string }[][];
+  let { state } = await loadIntakeState(brewFile);
+  let again = 0;
+  for (const [i, batch] of batches.entries()) {
+    const file = path.join(secondDir(), `${i + 1}.reply.txt`);
+    if (!existsSync(file)) {
+      console.log(`${i + 1}: no answer yet`);
+      continue;
+    }
+    const reads = readSecondReply(batch, readFileSync(file, 'utf8'), now());
+    const before = state;
+    state = markSecondRead(state, reads, secondReadNote);
+    for (const { id, name } of batch) {
+      const read = reads.get(id);
+      const redo = state.records[id]?.redo !== undefined && before.records[id]?.redo === undefined;
+      if (redo) again++;
+      console.log(`${name}: ${read?.verdict ?? 'not in the answer'}${redo ? ' (asked again on the next plan)' : ''}${read?.why ? ` - ${read.why}` : ''}`);
+    }
+  }
+  await saveIntakeState(brewFile, state);
+  if (again) console.log(`${again} to ask again: run plan, answer, check, then second.`);
+}
+
 /** Every checked proposal waiting on a decision, with its result. */
 async function proposals(state: IntakeState) {
   const calls = await listCalls(brewFile);
@@ -614,6 +670,8 @@ async function applyToFile() {
 const COMMANDS: Record<string, () => Promise<void>> = {
   plan,
   check,
+  second,
+  'second-check': secondCheck,
   accept,
   reject,
   redo,

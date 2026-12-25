@@ -33,6 +33,7 @@ import { copyText } from '#lib/clipboard.ts';
 import {
   buildReview,
   entryState,
+  finishedDocuments,
   pastePrompt,
   plainParts,
   promptFromCallFile,
@@ -53,7 +54,6 @@ import {
   askFailedAgain,
   checkIntakeReplies,
   fileEntries,
-  finishedDocuments,
   planIntakeRun,
   readIntakeContext,
   secondReadRun,
