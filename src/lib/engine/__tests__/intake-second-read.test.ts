@@ -148,4 +148,25 @@ describe('plainParts', () => {
     ]);
     expect(plainParts({ type: 'loot', system: {} })).toEqual([{ label: 'Buttons', value: 'None' }]);
   });
+
+  it('says formulas in words, and whose numbers they take', () => {
+    const effect = (changes: object[], more: object = {}) =>
+      plainParts({ type: 'equipment', system: {}, effects: [{ name: 'E', system: { changes }, ...more }] })[0].value;
+    const ac = (value: string, replacement?: string) => effect([{ key: 'system.attributes.ac.bonus', type: 'add', value, replacement }], { transfer: !replacement });
+    expect(ac('2')).toBe('AC +2, always on');
+    expect(ac('@prof')).toBe('AC + proficiency bonus, always on');
+    expect(ac('-@abilities.cha.mod', 'origin')).toBe("AC - the user's Charisma modifier");
+    expect(ac('max(1, min(@prof, 3))')).toBe('AC by formula, always on');
+    expect(effect([], { statuses: ['prone'], duration: { expiry: 'sourceStart' } })).toBe("Prone, until the start of the user's next turn");
+    const add = (key: string, value: string) => ({ key: `system.${key}`, type: 'add', value });
+    expect(effect([add('traits.di.value', 'fire'), add('traits.di.value', 'cold'), add('traits.ci.value', 'charmed'), add('traits.ci.value', 'frightened')])).toBe("Immunity to fire and cold, can't be charmed or frightened");
+    expect(effect(['mwak', 'rwak', 'msak', 'rsak'].map((a) => add(`rolls.attack.${a}.bonus`, '-2')))).toBe('Attacks -2');
+    expect(effect([add('abilities.dex.save.roll.mode', '1'), add('skills.ste.roll.mode', '1'), { ...add('skills.ste.value', '1'), type: 'upgrade' }])).toBe('Advantage on Dexterity saves and Stealth checks, proficient in Stealth');
+    expect(effect([{ key: 'system.attributes.movement.speeds.fly', type: 'upgrade', value: '30' }, { key: 'system.attributes.movement.multiplier', type: 'multiply', value: '0.5' }])).toBe('Fly speed at least 30, speed halved');
+    expect(effect([{ key: 'system.attributes.ac.calc', type: 'override', value: 'custom' }, { key: 'system.attributes.ac.formulas', type: 'add', value: { formula: '13 + @abilities.dex.mod' } }])).toBe('AC 13 + Dexterity modifier');
+    const uses = (max: string) => plainParts({ type: 'equipment', system: { uses: { max, recovery: [{ period: 'lr', type: 'recoverAll' }] } } })[0].value;
+    expect(uses('@prof')).toBe('Proficiency bonus, all back on a Long Rest');
+    expect(uses('floor(@classes.blood-hunter.levels / 2)')).toBe('Blood hunter level / 2, rounded down, all back on a Long Rest');
+    expect(plainParts({ type: 'weapon', system: { activities: { a: { type: 'save', save: { ability: ['dex'], dc: { formula: '8 + @mod + @prof' } } } } } })[0].value).toBe('Dexterity save, DC 8 + ability modifier + proficiency bonus');
+  });
 });

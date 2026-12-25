@@ -20,10 +20,35 @@ const TIMING: Record<string, string> = {
   encounter: 'When combat starts', shortRest: 'On a Short Rest', longRest: 'On a Long Rest',
 };
 const PERIOD: Record<string, string> = {
-  lr: 'a Long Rest', sr: 'a Short Rest', day: 'a day', dawn: 'dawn', dusk: 'dusk', turn: 'each turn', turnStart: 'the start of a turn', turnEnd: 'the end of a turn', round: 'each round',
+  lr: 'on a Long Rest', sr: 'on a Short Rest', day: 'every day', dawn: 'at dawn', dusk: 'at dusk', turn: 'each turn', turnStart: 'at the start of a turn', turnEnd: 'at the end of a turn', round: 'each round',
 };
 const BUTTON: Record<string, string> = {
   attack: 'Attack', cast: 'Cast a spell', check: 'Check', damage: 'Damage', enchant: 'Enchant an item', forward: 'Use another button', heal: 'Healing', save: 'Save', summon: 'Summon', transform: 'Transform', utility: 'Use',
+};
+
+/** When an effect ends, by dnd5e's `expiry`: source is whoever used it, target whoever has it. */
+const UNTIL: Record<string, string> = {
+  sourceStart: "the start of the user's next turn", sourceEnd: "the end of the user's next turn",
+  targetStart: 'the start of its next turn', targetEnd: 'the end of its next turn',
+  shortRest: 'a Short Rest', longRest: 'a Long Rest',
+};
+const SKILL: Record<string, string> = {
+  acr: 'Acrobatics', ani: 'Animal Handling', arc: 'Arcana', ath: 'Athletics', dec: 'Deception', his: 'History', ins: 'Insight', itm: 'Intimidation', inv: 'Investigation',
+  med: 'Medicine', nat: 'Nature', prc: 'Perception', prf: 'Performance', per: 'Persuasion', rel: 'Religion', slt: 'Sleight of Hand', ste: 'Stealth', sur: 'Survival',
+};
+const ATTACKS: Record<string, string> = { mwak: 'melee weapon attacks', rwak: 'ranged weapon attacks', msak: 'melee spell attacks', rsak: 'ranged spell attacks' };
+/** Attack kinds that together have a name of their own. */
+const TOGETHER: [string[], string][] = [
+  [Object.values(ATTACKS), 'attacks'],
+  [[ATTACKS.mwak, ATTACKS.rwak], 'weapon attacks'],
+  [[ATTACKS.msak, ATTACKS.rsak], 'spell attacks'],
+];
+/** What a formula's variables stand for. */
+const VARIABLE: Record<string, string> = {
+  '@prof': 'proficiency bonus', '@attributes.prof': 'proficiency bonus', '@mod': 'ability modifier',
+  '@attributes.spell.mod': 'spellcasting modifier', '@attributes.spell.dc': 'spell save DC', '@attributes.movement.speed': 'walking speed',
+  '@details.level': 'character level', '@details.cr': 'challenge rating', '@item.level': 'spell level',
+  '@item.uses.max': 'all its charges', '@item.uses.spent': 'charges spent', '@item.uses.value': 'charges left', '@scaling': 'extra charges spent',
 };
 
 const obj = (v: unknown): Obj => (isObj(v) ? v : {});
@@ -41,9 +66,29 @@ function dice(p: Obj): string {
   return [roll, str(p.bonus)].filter(Boolean).join(' + ').replace('+ -', '- ');
 }
 
-/** A formula on the character's numbers reads as "by formula": its terms are the system's. */
-const shown = (v: string): string => (v.includes('@') || v.length > 40 ? 'by formula' : v);
-const damage = (p: Obj): string => [shown(dice(p)), list(p.types).map((t) => (t === 'temphp' ? 'temporary hit points' : str(t))).join(' or ')].filter(Boolean).join(' ');
+function variable(ref: string): string {
+  const known = VARIABLE[ref];
+  if (known) return known;
+  const [, group, id, last] = ref.split(/[@.]/);
+  if (group === 'abilities') return `${ABILITY[id] ?? id} ${last === 'mod' ? 'modifier' : 'score'}`;
+  if (group === 'classes') return `${words(id)} level`;
+  return group === 'scale' ? words(last ?? id) : 'by formula';
+}
+
+/** A formula in words; one that takes more than a line of them is "by formula". */
+function shown(v: string): string {
+  const whole = /^(floor|ceil)\(([^()]*)\)$/.exec(v.trim());
+  const said = (whole ? whole[2] : v).replace(/@item\.uses\.max ?- ?@item\.uses\.spent/g, '@item.uses.value').replace(/@[\w.-]+/g, variable).replace(/ ?\* ?/g, ' × ').trim();
+  if (said.includes('by formula') || said.length > 60 || /\b(?:floor|ceil|min|max|round|abs)\(/.test(said)) return 'by formula';
+  return whole ? `${said}, rounded ${whole[1] === 'floor' ? 'down' : 'up'}` : said;
+}
+function damage(p: Obj): string {
+  const types = list(p.types).map((t) => (t === 'temphp' ? 'temporary hit points' : t === 'healing' ? 'hit points' : str(t))).join(' or ');
+  const roll = shown(dice(p));
+  if (!types || !/[,/×]|formula/.test(roll)) return [roll, types].filter(Boolean).join(' ');
+  const what = types.endsWith('hit points') ? types : `${types} damage`;
+  return roll === 'by formula' ? `${what} ${roll}` : `${what} equal to ${roll}`;
+}
 
 function timing(a: Obj): string {
   const act = obj(a.activation);
@@ -56,7 +101,7 @@ function timing(a: Obj): string {
 function duration(d: Obj): string {
   const units = str(d.units);
   const n = str(d.value);
-  if (d.expiry) return `until ${words(str(d.expiry))}`;
+  if (d.expiry) return `until ${UNTIL[str(d.expiry)] ?? words(str(d.expiry))}`;
   if (!n || !units || ['inst', 'spec', 'perm'].includes(units)) return '';
   return `for ${many(n, units.replace(/s$/, ''))}`;
 }
@@ -72,7 +117,7 @@ function cost(a: Obj): string {
   return objs(obj(a.consumption).targets)
     .filter((t) => t.type === 'itemUses')
     .map((t) => {
-      const n = str(t.value) || '1';
+      const n = shown(str(t.value) || '1');
       return n.startsWith('-') ? `gives back ${many(n.slice(1), 'charge')}` : `spends ${many(n, 'charge')}`;
     })
     .join(', ');
@@ -82,7 +127,7 @@ const dcOf = (dc: Obj): string => {
   const f = str(dc.formula);
   if (dc.calculation === 'spellcasting') return "the user's own spell save DC";
   if (dc.calculation) return `a DC from ${ABILITY[str(dc.calculation)] ?? str(dc.calculation)}`;
-  return f ? `DC ${f}` : 'no DC';
+  return f ? `DC ${shown(f)}` : 'no DC';
 };
 
 function button(a: Obj): string {
@@ -104,45 +149,130 @@ function button(a: Obj): string {
     const onSave = str(obj(a.damage).onSave);
     bits.push(`${parts.join(' + ')}${a.type === 'save' ? (onSave === 'half' ? ', half on a success' : onSave === 'full' ? ', in full either way' : ', none on a success') : ''}`);
   }
-  if (a.type === 'heal') bits.push(`gives ${damage(obj(a.healing)).replace(/ healing$/, ' hit points')}`);
+  if (a.type === 'heal') bits.push(`gives ${damage(obj(a.healing))}`);
   const roll = obj(a.roll);
-  if (roll.formula) bits.push(`rolls ${str(roll.formula)}`);
+  if (roll.formula) bits.push(`rolls ${shown(str(roll.formula))}`);
+  if (a.type === 'enchant') bits.push('changes the item you pick');
   bits.push(reach(a), duration(obj(a.duration)));
   if (obj(a.duration).concentration) bits.push('needs concentration');
   return upper(bits.filter(Boolean).join(', '));
 }
 
-const signed = (v: string): string => (v.includes('@') ? 'by formula' : /^[+-]/.test(v) ? v : `+${v}`);
+const signed = (v: string): string => (/^[+-]/.test(v) ? v : `+${v}`);
 
-function change(c: Obj): string {
+/** One change in words: what comes before the thing it changes, the thing, and what comes after. */
+type Said = [before: string, what: string, after: string];
+
+/** What a roll's key is about: "Strength saves", "Stealth checks", "melee weapon attacks". */
+function rollOf(key: string): string | undefined {
+  const [group, id, kind] = key.replace(/^rolls\./, '').replace(/\.bonuses\./, '.').split('.');
+  if (group === 'attack') return ATTACKS[id] ?? 'attacks';
+  if (group === 'damage') return ATTACKS[id] ? `damage of ${ATTACKS[id]}` : 'damage';
+  if (group === 'ability') return { save: 'saves', check: 'ability checks', skill: 'skill checks' }[id];
+  if (group === 'abilities') return { save: `${ABILITY[id]} saves`, check: `${ABILITY[id]} checks`, attack: `${ABILITY[id]} attacks` }[kind];
+  if (group === 'skills') return `${SKILL[id] ?? words(id)} checks`;
+  if (group === 'tools') return `checks with ${words(id)} tools`;
+  if (group === 'attributes') return { init: 'initiative', concentration: 'concentration saves', death: 'death saves' }[id];
+  return undefined;
+}
+
+function change(c: Obj): Said {
   const key = str(c.key).replace(/^system\./, '');
-  const v = isObj(c.value) ? '' : str(c.value);
-  if (/attributes\.ac\.bonus$/.test(key)) return `${signed(v)} AC`;
-  if (/traits\.dr\.value$/.test(key)) return `resistance to ${v}`;
-  if (/traits\.di\.value$/.test(key)) return `immunity to ${v}`;
-  if (/traits\.dv\.value$/.test(key)) return `vulnerable to ${v}`;
-  if (/traits\.ci\.value$/.test(key)) return `can't be ${v}`;
-  const speed = /movement\.(?:speeds\.)?(walk|fly|swim|climb|burrow)$/.exec(key);
-  if (speed) return `${speed[1]} speed ${/@attributes\.movement/.test(v) ? 'equal to walking speed' : v}`;
-  const ability = /abilities\.(\w{3})\.value$/.exec(key);
-  if (ability) return `${ABILITY[ability[1]] ?? ability[1]} ${c.type === 'add' ? signed(v) : v}`;
-  const save = /abilities\.(\w{3})\.save/.exec(key);
-  if (save) return `${ABILITY[save[1]] ?? save[1]} saves ${signed(v)}`;
-  if (key === 'magicalBonus') return `${signed(v)} to attack and damage`;
+  const v = isObj(c.value) ? str(c.value.formula) : str(c.value);
+  const whose = c.replacement === 'origin' ? "the user's " : '';
+  const all = (text: string): Said => ['', '', text];
+  /** "AC +2", or what it becomes when the change sets it. */
+  const number = (what: string): Said =>
+    (c.type ?? c.mode) === 'add' ? ['', what, plus(v, whose)] : ['', what, ` ${{ upgrade: 'at least ', downgrade: 'at most ', multiply: '× ' }[str(c.type ?? c.mode)] ?? ''}${v.includes('@') ? whose : ''}${shown(v)}`];
+
+  const trait = /^traits\.(dr|di|dv|ci)\.value$/.exec(key);
+  if (trait) return [{ dr: 'resistance to ', di: 'immunity to ', dv: 'vulnerable to ', ci: "can't be " }[trait[1]]!, words(v), ''];
+  if (/^traits\.(?:weapon|armor)Prof\.value$/.test(key)) return ['proficient with ', words(v), ''];
+  if (key === 'traits.languages.value' || key === 'traits.languages.custom') return ['speaks ', upper(v), ''];
+  if (key === 'traits.size') return all(`size ${words(v)}`);
+  if (key === 'details.type.value') return all(`counts as ${/^[aeiou]/.test(v) ? 'an' : 'a'} ${words(v)}`);
+  const less = /^traits\.dm\.amount\.(\w+)$/.exec(key);
+  if (less) return number(`${less[1]} damage taken`);
+
+  if (/roll\.mode$|\.mode$/.test(key)) {
+    const what = rollOf(key);
+    if (what) return [Number(v) < 0 ? 'disadvantage on ' : 'advantage on ', what, ''];
+  }
+  const trained = /^(skills|tools|abilities)\.(\w+)\.(?:value|proficient)$/.exec(key);
+  if (trained && (trained[1] !== 'abilities' || key.endsWith('proficient'))) {
+    const [, group, id] = trained;
+    const what = group === 'skills' ? (SKILL[id] ?? words(id)) : group === 'tools' ? `${words(id)} tools` : `${ABILITY[id]} saves`;
+    return [`${v === '2' ? 'expertise' : 'proficient'} ${group === 'tools' ? 'with' : 'in'} `, what, ''];
+  }
+  const score = /^abilities\.(\w{3})\.(value|max)$/.exec(key);
+  if (score) return number(`${ABILITY[score[1]] ?? score[1]}${score[2] === 'max' ? ' maximum' : ''}`);
+
+  const speed = /movement\.(?:speeds\.)?(walk|fly|swim|climb|burrow|jump)$/.exec(key);
+  if (speed) {
+    if (/^@attributes\.movement\.(?:speed|walk)$/.test(v)) return ['', `${speed[1]} speed`, ' equal to walking speed'];
+    return number(`${speed[1]} speed`);
+  }
+  if (key === 'attributes.movement.multiplier') return all({ '0': 'speed 0', '0.5': 'speed halved', '2': 'speed doubled' }[v] ?? `speed × ${v}`);
+  if (key === 'attributes.movement.bonus') return number('speed');
+  if (key === 'attributes.movement.hover') return all('hovers');
+  const sense = /^attributes\.senses\.ranges\.(\w+)$/.exec(key);
+  if (sense) return number(words(sense[1]));
+  const light = /^token\.light\.(dim|bright)$/.exec(key);
+  if (light) return all(`${light[1]} light to ${shown(v)} feet`);
+
+  if (key === 'attributes.ac.calc') return v === 'custom' ? all('') : all(`AC worked out as ${words(v)}`);
+  if (/^attributes\.ac\.(?:formulas?|flat|override)$/.test(key)) return all(`AC ${shown(v)}`);
+  if (key === 'attributes.ac.min') return all(`AC at least ${shown(v)}`);
+  if (key === 'attributes.ac.bonus') return number('AC');
+  if (key === 'attributes.hp.bonuses.level') return number('maximum hit points for each level');
+  if (/^attributes\.hp\.(?:tempmax|max|bonuses\.overall)$/.test(key)) return number('maximum hit points');
+  if (key === 'attributes.attunement.max') return number('items it can attune to');
+  if (key === 'bonuses.spell.dc') return number('spell save DC');
+  if (key === 'magicalBonus') return number('attack and damage');
+  if (/bonus|check$|save$/.test(key)) {
+    const what = rollOf(key);
+    if (what) return number(what);
+  }
   const tail = key.split('.').filter((k) => !['value', 'bonus', 'roll', 'attributes', 'traits', 'mode'].includes(k)).slice(-2);
-  return `${words(tail.join(' '))}${v ? ` ${shown(v)}` : ''}`;
+  return all(`${words(tail.join(' '))}${v ? ` ${v.includes('@') ? whose : ''}${shown(v)}` : ''}`);
+}
+
+/** " +2", or " + the user's Charisma modifier". */
+function plus(v: string, whose: string): string {
+  if (!v.includes('@')) return ` ${signed(v)}`;
+  const said = shown(v.replace(/^[+-]\s*/, ''));
+  return said === 'by formula' ? ' by formula' : ` ${v.startsWith('-') ? '-' : '+'} ${whose}${said}`;
+}
+
+/** The changes in words; those that say the same of several things are said once. */
+function changesSaid(changes: Obj[]): string[] {
+  const groups = new Map<string, { said: Said; whats: string[] }>();
+  for (const c of changes) {
+    const said = change(c);
+    if (!said.join('')) continue;
+    const at = said[1] ? `${said[0]}|${said[2]}` : said[2];
+    const group = groups.get(at) ?? { said, whats: [] };
+    group.whats.push(said[1]);
+    groups.set(at, group);
+  }
+  return [...groups.values()].map(({ said: [before, , after], whats }) => {
+    let names = [...new Set(whats)];
+    for (const [parts, name] of TOGETHER) if (parts.every((p) => names.includes(p))) names = [name, ...names.filter((n) => !parts.includes(n))];
+    const said = names.length > 1 ? `${names.slice(0, -1).join(', ')} ${before === "can't be " ? 'or' : 'and'} ${names.at(-1)}` : (names[0] ?? '');
+    return `${before}${said}${said ? after : after.trim()}`;
+  });
 }
 
 function effect(e: Obj): string {
   const system = obj(e.system);
   // An enchantment rewrites the item it goes on; its bonus is the part a player looks for.
   if (e.type === 'enchantment') {
-    const bonus = objs(system.changes ?? e.changes).find((c) => /magicalBonus$/.test(str(c.key)));
-    return upper([bonus ? `${signed(str(bonus.value))} to attack and damage` : '', 'goes on the item you pick'].filter(Boolean).join(', '));
+    const magic = objs(system.changes ?? e.changes).find((c) => /magicalBonus$/.test(str(c.key)));
+    return upper([magic ? `${signed(str(magic.value))} to attack and damage` : '', 'goes on the item you pick'].filter(Boolean).join(', '));
   }
   const does = [
     ...list(e.statuses).map((s) => upper(words(str(s)))),
-    ...objs(system.changes ?? e.changes).map(change),
+    ...changesSaid(objs(system.changes ?? e.changes)),
   ].filter(Boolean);
   const when = e.transfer ? (e.disabled ? 'switch it on when it applies' : 'always on') : duration(obj(e.duration));
   return upper([does.join(', ') || 'a marker, nothing changes on the sheet', when].filter(Boolean).join(', '));
@@ -151,10 +281,10 @@ function effect(e: Obj): string {
 function recovery(uses: Obj): string {
   return objs(uses.recovery)
     .map((r) => {
-      const at = PERIOD[str(r.period)] ?? words(str(r.period));
-      if (r.type === 'formula') return `${str(r.formula)} back at ${at}`;
-      if (r.type === 'loseAll') return `gone at ${at}`;
-      return `all back at ${at}`;
+      const when = PERIOD[str(r.period)] ?? `on ${words(str(r.period))}`;
+      if (r.type === 'formula') return `${shown(str(r.formula))} back ${when}`;
+      if (r.type === 'loseAll') return `gone ${when}`;
+      return `all back ${when}`;
     })
     .join(', ');
 }
@@ -170,7 +300,7 @@ export function plainParts(doc: Obj): PlainPart[] {
   const base = damage(obj(obj(s.damage).base));
   if (base) out.push({ label: 'Damage', value: base });
   const uses = obj(s.uses);
-  if (uses.max) out.push({ label: 'Charges', value: [str(uses.max), recovery(uses)].filter(Boolean).join(', ') });
+  if (uses.max) out.push({ label: 'Charges', value: upper([shown(str(uses.max)), recovery(uses)].filter(Boolean).join(', ')) });
   const acts = isObj(s.activities) ? Object.values(s.activities).filter(isObj) : [];
   for (const a of acts) out.push({ label: str(a.name) || BUTTON[str(a.type)] || upper(str(a.type)), value: button(a) || 'A button, no roll' });
   for (const e of objs(doc.effects)) out.push({ label: str(e.name), value: effect(e) });
