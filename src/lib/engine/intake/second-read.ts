@@ -172,7 +172,7 @@ export function entryState(item: Pick<ReviewItem, 'status' | 'result'>, rec: Int
   if (rec?.redo !== undefined || item.status === 'sent' || item.status === 'queued') return { stand: 'reading', why: '' };
   if (item.status === 'accepted') return { stand: 'ready', why: '' };
   if (item.status === 'rejected') return { stand: 'text-only', why: '' };
-  if (item.status === 'invalid') return { stand: 'look', why: "Claude tried twice and couldn't set this up. It goes to Foundry with its text and no buttons." };
+  if (item.status === 'invalid') return { stand: 'look', why: "This couldn't be set up after two tries. It goes to Foundry with its text and no buttons." };
   if (rec?.second?.verdict === 'wrong') return { stand: 'look', why: rec.second.why || 'A second read says this is wrong.' };
   const flags = item.result.flags;
   if (flags.includes('removes-side-data')) return { stand: 'look', why: 'This replaces the Foundry data you wrote for it.' };

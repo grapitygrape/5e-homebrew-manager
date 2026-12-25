@@ -18,6 +18,8 @@ const intakeRun = vi.hoisted(() => ({
   planIntakeRun: vi.fn(async (_file: string, _opts?: unknown) => ({ calls: 0, written: 0, reused: 0, gated: 0, fixes: 0, retired: 0, callTokens: 32000 })),
   askFailedAgain: vi.fn(async () => 0),
   applyIntakeStaged: vi.fn(async () => ({ accepted: 0, rejected: 0, redo: 0, skipped: [], backup: null })),
+  acceptReady: vi.fn(async () => 0),
+  secondReadRun: vi.fn(async (_file: string, _steps: { ask: (prompt: string) => Promise<string> }) => ({ read: 0, again: 0, wrong: 0, errors: [] as string[] })),
   previewApplyToFile: vi.fn(async () => ({ plan: { changed: false, marked: 0 }, expected: '', schema: false })),
   applyToFile: vi.fn(async () => ({ written: 0, marked: 0, backup: null, path: null })),
 }));
@@ -1232,6 +1234,46 @@ describe('build run, through fake files', () => {
     expect(disk.state.calls['item-2'].repliedAt).toBe('t1');
     expect(disk.state.build?.stage).toBe('done');
     expect(saveSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('with an agent, the save stage reads the documents again first, and what is wrong goes back to the Foundry stage', async () => {
+    const { disk, io } = fakeIo({ noBook: true });
+    io.saveSnapshot = async () => undefined;
+    const prompts: string[] = [];
+    let stopReason = 'end_turn';
+    io.askAgent = async (prompt) => {
+      prompts.push(prompt);
+      return { text: 'read', stopReason };
+    };
+    held.checkIntake = intakeChecker(disk);
+    await startBuild({ markdown: 'Rod of Embers. A wand that glows.', source: SOURCE }, io);
+    disk.state.build = { ...disk.state.build!, agentRun: 'on' };
+    answer(disk, { itemsOf: () => ['Ember Rod'] });
+
+    intakeRun.acceptReady.mockClear();
+    intakeRun.secondReadRun.mockImplementationOnce(async (_file: string, steps: { ask: (p: string) => Promise<string> }) => {
+      await steps.ask('compare');
+      askFoundry(disk, 'item-2', 'Ember Rod');
+      return { read: 1, again: 1, wrong: 0, errors: [] };
+    });
+    intakeRun.planIntakeRun.mockResolvedValue({ calls: 1, written: 1, reused: 0, gated: 0, fixes: 0, retired: 0, callTokens: 32000 });
+    await checkBuild(SOURCE.file, {}, io);
+    expect(prompts).toEqual(['compare']);
+    expect(disk.state.build?.stage).toBe('foundry');
+    expect(intakeRun.acceptReady).not.toHaveBeenCalled();
+
+    // The new answer comes in; this time the agent stops short, which doesn't hold the book up.
+    disk.replies['item-2'] = fence({ records: [] });
+    stopReason = 'refusal';
+    intakeRun.secondReadRun.mockImplementationOnce(async (_file: string, steps: { ask: (p: string) => Promise<string> }) => {
+      const error = await steps.ask('compare').then(() => '', (e: Error) => e.message);
+      return { read: 0, again: 0, wrong: 0, errors: [error] };
+    });
+    await checkBuild(SOURCE.file, {}, io);
+    expect(disk.state.build?.stage).toBe('done');
+    // Only what the second read passed is accepted; the rest waits on the Send to Foundry page.
+    expect(intakeRun.acceptReady).toHaveBeenCalledWith(SOURCE.file, { io, onlyRead: true });
+    intakeRun.planIntakeRun.mockResolvedValue({ calls: 0, written: 0, reused: 0, gated: 0, fixes: 0, retired: 0, callTokens: 32000 });
   });
 
   it('a Foundry reply that came in after the run was done is checked by the next check', async () => {

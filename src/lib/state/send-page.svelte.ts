@@ -530,6 +530,18 @@ export class SendPage {
       this.#look(await this.#context());
     });
 
+  /** The book went to a world: one built here notes it on its run, for Build New Source and the Dashboard. */
+  async sent(world: string): Promise<void> {
+    if (!this.files?.state.build) return;
+    try {
+      const { recordFoundrySend } = await import('#lib/build-run.ts');
+      await this.#alone(() => recordFoundrySend(this.file, world));
+      await this.load();
+    } catch {
+      // The book is in Foundry; only the note on its run is missing.
+    }
+  }
+
   /** A coding agent or another window changed the run's files. */
   async refresh(): Promise<void> {
     if (this.busy) return;

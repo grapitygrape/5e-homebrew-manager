@@ -6,7 +6,6 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { goto } from '$app/navigation';
   import { getSettings } from '#lib/api/index.ts';
   import FoundryExportModal from '#lib/components/FoundryExportModal.svelte';
   import type { FoundryInstall } from '#lib/data/config.ts';
@@ -17,6 +16,7 @@
   import type { SendPage } from '#lib/state/send-page.svelte.ts';
   import Bar from '#lib/ui/Bar.svelte';
   import Button from '#lib/ui/Button.svelte';
+  import Link from '#lib/ui/Link.svelte';
   import SelectInput from '#lib/ui/SelectInput.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import { errorText, formatNumber, plural } from '#lib/util.ts';
@@ -85,6 +85,7 @@
         onProgress: (p) => (progress = p),
       });
       sentTo = to.world;
+      void page.sent(worldLabel(to, installs));
     } catch (e) {
       error = errorText(e);
     } finally {
@@ -98,7 +99,7 @@
   <StepHead title={`${book} is in ${sentTo}`} text={`${formatNumber(wrote)} ${plural(wrote, 'document')} sent.${reload ? ' Reload Foundry (F5) to see all of it.' : ''}`}>
     {#snippet actions()}
       <Button variant="text" onclick={() => (outcome = null)}>Send again</Button>
-      <Button variant="primary" onclick={() => goto('/files')}>Done</Button>
+      <Link variant="primary" href="/files">Done</Link>
     {/snippet}
   </StepHead>
 

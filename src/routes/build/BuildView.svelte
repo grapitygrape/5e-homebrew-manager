@@ -26,7 +26,6 @@
   import TextareaInput from '#lib/ui/TextareaInput.svelte';
   import AnswerRoute from '#lib/components/intake/AnswerRoute.svelte';
   import WaitingCall from '#lib/components/intake/WaitingCall.svelte';
-  import SendToFoundry from '#lib/components/build/SendToFoundry.svelte';
   import ConversionSummary from '#lib/components/build/ConversionSummary.svelte';
   import LastChange from '#lib/components/build/LastChange.svelte';
   import { runtime } from '#lib/state/runtime.svelte.ts';
@@ -736,20 +735,27 @@
           {:else if page.sendReady}
             <Badge>Not sent</Badge>
             <span class="build-where-detail"
-              >The Foundry version is saved{#if page.snapshotDir}{' at '}<code>{page.snapshotDir}</code>{/if}. Send it to a
-              world below.</span
+              >{#if page.toLookAt}{page.toLookAt}
+                {plural(page.toLookAt, 'entry needs', 'entries need')} a look before you send.{:else}Everything is ready to
+                send.{/if}{#if page.snapshotDir}{' '}A copy is saved at <code>{page.snapshotDir}</code>.{/if}</span
             >
           {:else}
             <Badge>Not ready</Badge>
             <span class="build-where-detail">Send opens once the Foundry details are filled in.</span>
           {/if}
+          {#if page.sendReady && foundryEnabled.on}
+            <Link
+              size="small"
+              variant={page.sent ? 'outlined' : 'primary'}
+              data-action="send-to-foundry"
+              href={`/files/foundry?file=${encodeURIComponent(page.file)}`}>Send to Foundry</Link
+            >
+          {/if}
         </div>
       </div>
       {#if page.sendReady}
         <div class="build-slots">
-          {#if foundryEnabled.on}
-            <SendToFoundry file={page.file} onsent={(world) => page.recordSend(world)} />
-          {:else}
+          {#if !foundryEnabled.on}
             <p class="build-muted">Foundry is turned off in Settings, so there's nothing to send to.</p>
           {/if}
           <div class="build-save-again">
@@ -760,7 +766,7 @@
               title="Save the Foundry version again from the file as it is now"
               onclick={page.saveAgain}>Save the Foundry version again</Button
             >
-            <span class="build-muted">After editing the file, so the next send has the edits.</span>
+            <span class="build-muted">After editing the file, so the saved copy has the edits too.</span>
           </div>
         </div>
       {/if}

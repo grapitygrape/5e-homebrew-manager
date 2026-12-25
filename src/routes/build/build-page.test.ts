@@ -14,7 +14,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from 'svelte/server';
 import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeFiles, type IntakeState } from '#lib/engine/intake/index.ts';
 import { outlineOf, type BuildCallState, type BuildListing, type BuildSource, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
-import { ChangeStalledError, type BuildIo, type ChangeOutcome } from '#lib/build-run.ts';
+import { ChangeStalledError, recordFoundrySend, type BuildIo, type ChangeOutcome } from '#lib/build-run.ts';
 import { BuildPage } from '#lib/state/build-page.svelte.ts';
 import { NAV, visibleNav } from '#lib/nav.ts';
 import { actionTag, actionTags, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
@@ -440,7 +440,7 @@ describe('a finished run', () => {
     expect(general).toContain('2 creatures may be missing ability scores');
     expect(general).toContain("tables weren't checked against the page");
     expect(hasAction(body, 'save-again')).toBe(true);
-    expect(body).toContain('data-slot="send-to-foundry"');
+    expect(hasAction(body, 'send-to-foundry')).toBe(true);
     expect(body).toContain('Conversion summary');
     expect(body).toContain('C:\\Data\\content\\foundry\\Tester; Ember Rods.json');
   });
@@ -1259,7 +1259,7 @@ describe('review conversion, then send to Foundry', () => {
     const body = html(page);
     expect(hasAction(body, 'open-in-files')).toBe(true);
     expect(body).toContain('Send opens once the Foundry details are filled in');
-    expect(body).not.toContain('data-slot="send-to-foundry"');
+    expect(hasAction(body, 'send-to-foundry')).toBe(false);
   });
 
   it('reviews in step 4 and sends from its own step 5, current once the Foundry version is saved', async () => {
@@ -1270,8 +1270,9 @@ describe('review conversion, then send to Foundry', () => {
     const review = body.slice(body.indexOf('id="build-step-4"'), body.indexOf('id="build-step-5"'));
     const send = body.slice(body.indexOf('id="build-step-5"'));
     expect(review).toContain('Conversion summary');
-    expect(review).not.toContain('data-slot="send-to-foundry"');
-    expect(send).toContain('data-slot="send-to-foundry"');
+    expect(hasAction(review, 'send-to-foundry')).toBe(false);
+    expect(actionTag(send, 'send-to-foundry')).toContain(`href="/files/foundry?file=${encodeURIComponent(SOURCE.file)}"`);
+    expect(send).toContain('Everything is ready to');
     expect(hasAction(send, 'save-again')).toBe(true);
     expect(hasAction(send, 'open-in-files')).toBe(true);
   });
@@ -1285,7 +1286,7 @@ describe('review conversion, then send to Foundry', () => {
     expect(page.step).toBe(3);
     expect(page.lossWaiting).toBe(true);
     const body = html(page);
-    expect(body).toContain('data-slot="send-to-foundry"');
+    expect(hasAction(body, 'send-to-foundry')).toBe(true);
     expect(body).toContain("isn't in Foundry yet");
     expect(body).toContain('data-slot="loss-waiting"');
     const book = summaryGroup(body, 'book');
@@ -1293,11 +1294,14 @@ describe('review conversion, then send to Foundry', () => {
     expect(book).toContain('Lost words');
   });
 
-  it('notes a send with the run, so the page and the run list can say where it went', async () => {
-    const page = new BuildPage(fakeIo({ stage: 'done', build: { landedAt: 't', appliedAt: 't', savedAt: 't' } }));
+  it('says where the book went once a send is noted on its run', async () => {
+    const io = fakeIo({ stage: 'done', build: { landedAt: 't', appliedAt: 't', savedAt: 't' } });
+    const page = new BuildPage(io);
     await page.open(SOURCE.file);
     expect(html(page)).toContain('Not sent');
-    await page.recordSend('Greyhollow');
+    // The Send to Foundry page notes it (lib/state/send-page.svelte.ts).
+    await recordFoundrySend(SOURCE.file, 'Greyhollow', io);
+    await page.refresh();
     expect(page.sent?.world).toBe('Greyhollow');
     const body = html(page);
     expect(body).toContain('is in Foundry (Greyhollow)');

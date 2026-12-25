@@ -20,7 +20,6 @@ import {
   recordAgentRun,
   addRecordNotes,
   recordAnsweredBy,
-  recordFoundrySend,
   saveAgain,
   startBuild,
   type BuildIo,
@@ -61,7 +60,9 @@ import {
 import {
   agentStatus,
   buildQueue,
+  buildReview,
   DEFAULT_CALL_TOKENS,
+  entryState,
   pastePrompt,
   promptFromCallFile,
   runSummary,
@@ -409,7 +410,15 @@ export class BuildPage {
   });
   /** The Foundry pass is through and its version saved: the brew can go to a world. */
   sendReady = $derived(!!this.build?.savedAt);
-  /** Where the brew was last sent from here. */
+  /** Entries the Send to Foundry page would stop at: the creator looks at them before they go. */
+  toLookAt = $derived.by(() => {
+    const { files } = this;
+    if (!files || !this.sendReady) return 0;
+    return [...buildReview(files).items.values()].filter(
+      (i) => !i.key.fix && entryState(i, files.state.records[i.id]).stand === 'look',
+    ).length;
+  });
+  /** Where the brew was last sent. */
   sent = $derived(this.build?.sentToFoundry ?? null);
   /** What answered the run's requests, by stage, for Review ("Sort the book…: Claude · Opus"). */
   answeredSummary = $derived.by<{ label: string; by: string }[]>(() => {
@@ -753,16 +762,6 @@ export class BuildPage {
   /** The value picked for a setting, else the agent's own. */
   agentSetting(category: AgentSettingCategory): string {
     return this.agent?.config?.[category] ?? this.agentOptions?.find((o) => o.category === category)?.current ?? '';
-  }
-
-  /** The brew went to a Foundry world from step 5: keep that with the run. */
-  async recordSend(world: string): Promise<void> {
-    try {
-      await recordFoundrySend(this.file, world, this.io);
-      await this.refresh();
-    } catch (e) {
-      this.banner = { tone: 'warn', text: `Sent, but the run didn't note it: ${errorText(e)}` };
-    }
   }
 
   /** A custom agent's command, or the API's base URL, model or how many at once. */

@@ -4,7 +4,6 @@
   to answer by hand.
 -->
 <script lang="ts">
-  import { goto } from '$app/navigation';
   import AgentPicker from '#lib/components/AgentPicker.svelte';
   import WaitingCall from '#lib/components/intake/WaitingCall.svelte';
   import type { SendPage } from '#lib/state/send-page.svelte.ts';
@@ -12,6 +11,7 @@
   import Banner from '#lib/ui/Banner.svelte';
   import Bar from '#lib/ui/Bar.svelte';
   import Button from '#lib/ui/Button.svelte';
+  import Link from '#lib/ui/Link.svelte';
   import { formatNumber, plural } from '#lib/util.ts';
   import StepHead from './StepHead.svelte';
 
@@ -62,7 +62,7 @@
       <Button variant="text" disabled={page.stopping} data-action="stop" onclick={page.stop}>Stop</Button>
       <Button variant="primary" disabled={!page.ran} onclick={() => (page.step = 1)}>Next</Button>
     {:else}
-      <Button variant="text" onclick={() => goto('/files')}>Cancel</Button>
+      <Link variant="text" href="/files">Cancel</Link>
       {#if answering || !left}
         <Button variant="primary" disabled={!page.ran} onclick={() => (page.step = page.look.length ? 1 : 2)}>Next</Button>
       {:else}

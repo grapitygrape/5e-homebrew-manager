@@ -1,31 +1,53 @@
 /**
  * lib/build-run/advance.ts — moves a build from stage to stage, and holds the
- * last ones: accept what the Foundry pass proposed, write it into the brew,
- * save the Foundry version.
+ * last ones: read the finished documents against the text, accept what the
+ * Foundry pass proposed, write it into the brew, save the Foundry version.
+ * What still needs the creator waits on the Send to Foundry page.
  */
 import { nextStage, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
-import { buildReview, stagedFor } from '#lib/engine/intake/index.ts';
-import { applyIntakeStaged, applyToFile, planIntakeRun, previewApplyToFile } from '../intake-run.ts';
+import { buildReview } from '#lib/engine/intake/index.ts';
+import { acceptReady, applyToFile, planIntakeRun, previewApplyToFile, secondReadRun } from '../intake-run.ts';
 import { enterConvert } from './enter-convert.ts';
 import { apiBuildIo, type BuildIo } from './io.ts';
 import { land } from './land.ts';
 import { callTokensOf, nowIso, outlineFor, saveBuild } from './run-state.ts';
 
+/** Requests sent to the agent at once for the second read. */
+const READ_AT_ONCE = 3;
+
 /**
- * Accept what the Foundry pass proposed (a new source: land everything, edit
- * after), write its homebrew half into the brew, then save the Foundry
- * version. The first two happen once (`appliedAt`), so calling again while
- * the snapshot is missing writes nothing. Returns whether the run is finished.
+ * The second read, by the run's own agent: a fresh session compares each
+ * finished document with its text. Returns whether something is to be asked
+ * again. Without an agent there is none, and one that fails doesn't hold the
+ * book up: what it didn't read waits on the Send to Foundry page.
  */
-async function finishSave(file: string, io: BuildIo, build: BuildState, did: string[]): Promise<boolean> {
+async function readAgain(file: string, io: BuildIo, build: BuildState, did: string[]): Promise<boolean> {
+  const { askAgent } = io;
+  if (build.agentRun !== 'on' || !askAgent) return false;
+  const ask = async (prompt: string): Promise<string> => {
+    const answer = await askAgent(prompt);
+    if (answer.stopReason !== 'end_turn') throw new Error(`it stopped before it finished (${answer.stopReason})`);
+    return answer.text;
+  };
+  const out = await secondReadRun(file, { ask, atOnce: READ_AT_ONCE }, { io });
+  if (out.read) did.push(`save: read ${out.read} again against the book, ${out.again + out.wrong} wrong`);
+  if (out.errors.length) did.push(`save: the second read stopped: ${out.errors[0]}`);
+  return out.again > 0 && (await planIntakeRun(file, { io })).calls > 0;
+}
+
+/**
+ * Accept what the Foundry pass proposed and nobody has to look at, write its
+ * homebrew half into the brew, then save the Foundry version. The first two
+ * happen once (`appliedAt`), so calling again while the snapshot is missing
+ * writes nothing. Returns whether the run is finished, or `again` when the
+ * second read has requests waiting.
+ */
+async function finishSave(file: string, io: BuildIo, build: BuildState, did: string[]): Promise<boolean | 'again'> {
   if (!build.appliedAt) {
-    const files = await io.files(file);
-    const staged = stagedFor(buildReview(files), 'accept', { all: true });
-    const count = Object.keys(staged).length;
-    if (count) {
-      await applyIntakeStaged(file, staged, io);
-      did.push(`save: accepted ${count} proposal${count === 1 ? '' : 's'}`);
-    }
+    if (await readAgain(file, io, build, did)) return 'again';
+    // With an agent, only what the second read passed: the rest waits on the Send to Foundry page.
+    const count = await acceptReady(file, { io, onlyRead: build.agentRun === 'on' && !!io.askAgent });
+    if (count) did.push(`save: accepted ${count} proposal${count === 1 ? '' : 's'}`);
     const preview = await previewApplyToFile(file, { io });
     if (preview.plan.changed || preview.plan.marked) {
       const written = await applyToFile(file, preview, io);

@@ -13,6 +13,8 @@ const intakeRun = vi.hoisted(() => ({
   checkIntakeReplies: vi.fn(async () => ({ checked: 0, change: 0, keep: 0, invalid: 0, schema: false })),
   planIntakeRun: vi.fn(async (_file: string, _opts?: unknown) => ({ calls: 0, written: 0, reused: 0, gated: 0, fixes: 0, retired: 0, callTokens: 32000 })),
   applyIntakeStaged: vi.fn(async () => ({ accepted: 0, rejected: 0, redo: 0, skipped: [], backup: null })),
+  acceptReady: vi.fn(async () => 0),
+  secondReadRun: vi.fn(async () => ({ read: 0, again: 0, wrong: 0, errors: [] as string[] })),
   previewApplyToFile: vi.fn(async () => ({ plan: { changed: false, marked: 0 }, expected: '', schema: false })),
   applyToFile: vi.fn(async () => ({ written: 0, marked: 0, backup: null, path: null })),
 }));
