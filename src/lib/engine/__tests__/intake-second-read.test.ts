@@ -163,6 +163,9 @@ describe('plainParts', () => {
     expect(effect(['mwak', 'rwak', 'msak', 'rsak'].map((a) => add(`rolls.attack.${a}.bonus`, '-2')))).toBe('Attacks -2');
     expect(effect([add('abilities.dex.save.roll.mode', '1'), add('skills.ste.roll.mode', '1'), { ...add('skills.ste.value', '1'), type: 'upgrade' }])).toBe('Advantage on Dexterity saves and Stealth checks, proficient in Stealth');
     expect(effect([{ key: 'system.attributes.movement.speeds.fly', type: 'upgrade', value: '30' }, { key: 'system.attributes.movement.multiplier', type: 'multiply', value: '0.5' }])).toBe('Fly speed at least 30, speed halved');
+    expect(effect([add('traits.size', '1')])).toBe('1 size larger');
+    expect(effect([add('traits.size', '-2')])).toBe('2 sizes smaller');
+    expect(effect([{ key: 'system.traits.size', type: 'override', value: 'lg' }])).toBe('Size lg');
     expect(effect([{ key: 'system.attributes.ac.calc', type: 'override', value: 'custom' }, { key: 'system.attributes.ac.formulas', type: 'add', value: { formula: '13 + @abilities.dex.mod' } }])).toBe('AC 13 + Dexterity modifier');
     const uses = (max: string) => plainParts({ type: 'equipment', system: { uses: { max, recovery: [{ period: 'lr', type: 'recoverAll' }] } } })[0].value;
     expect(uses('@prof')).toBe('Proficiency bonus, all back on a Long Rest');

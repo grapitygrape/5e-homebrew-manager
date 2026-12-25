@@ -14,7 +14,7 @@ import { readSideData } from '../json-renderer/foundry/read/side-data.ts';
 import { brewFamilies, type IntakeFamily, type IntakeRecord, type ResolvedRecords } from './families.ts';
 import { gateFamily, type GateOptions, type GateResult } from './gate.ts';
 import { dryRun, markedExport, type DryRunRecord, type Exporter } from './dry-run.ts';
-import { findRecord, type IntakeOverlay } from './overlay.ts';
+import { findRecord, inlineHash, type IntakeOverlay } from './overlay.ts';
 import { planCalls, type PlannedCall, type PlanOptions, type TwinRecord } from './plan.ts';
 import {
   buildPrompt,
@@ -69,6 +69,7 @@ export function prepareIntake(
 ): IntakeContext {
   const families = brewFamilies(brew, opts.resolved);
   const { exp, reading } = markedExport(brew, families, opts.exporter);
+  for (const x of opts.compendium ?? []) if (x.type === 'spell') reading.names.set(x.uuid, x.name);
   const index = readSideData(brew, opts.dependencies);
   const side = new Map<string, Obj>();
   const record = new Map<string, IntakeRecord>();
@@ -342,6 +343,11 @@ export function checkCall(
     world: ctx.world,
     meta: isObj(ctx.brew._meta) ? ctx.brew._meta : undefined,
   });
+  for (const r of records) {
+    const raw = r.side ? inputs.find((i) => i.id === r.id)?.raw : undefined;
+    const own = raw && inlineHash(raw);
+    if (own) r.inline = own;
+  }
   const dry = dryRun(ctx.brew, ctx.families, records, ctx.exporter, {
     base: opts.base,
     ...(opts.before ? { before: opts.before } : {}),

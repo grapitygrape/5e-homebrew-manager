@@ -189,7 +189,11 @@ function change(c: Obj): Said {
   if (trait) return [{ dr: 'resistance to ', di: 'immunity to ', dv: 'vulnerable to ', ci: "can't be " }[trait[1]]!, words(v), ''];
   if (/^traits\.(?:weapon|armor)Prof\.value$/.test(key)) return ['proficient with ', words(v), ''];
   if (key === 'traits.languages.value' || key === 'traits.languages.custom') return ['speaks ', upper(v), ''];
-  if (key === 'traits.size') return all(`size ${words(v)}`);
+  if (key === 'traits.size') {
+    if ((c.type ?? c.mode) !== 'add') return all(`size ${words(v)}`);
+    const steps = Math.abs(Number(v));
+    return all(`${many(String(steps), 'size')} ${Number(v) < 0 ? 'smaller' : 'larger'}`);
+  }
   if (key === 'details.type.value') return all(`counts as ${/^[aeiou]/.test(v) ? 'an' : 'a'} ${words(v)}`);
   const less = /^traits\.dm\.amount\.(\w+)$/.exec(key);
   if (less) return number(`${less[1]} damage taken`);

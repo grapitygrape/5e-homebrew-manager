@@ -539,8 +539,8 @@ const ITEM_PHYSICAL: FoundryField[] = [
   {
     path: 'system.quantity',
     type: 'number',
-    description: 'How many.',
-    from: 'quantity',
+    description: 'How many; a bundle of ammunition counts its pieces.',
+    from: 'quantity, packContents[].quantity',
   },
   {
     path: 'system.weight.value',

@@ -23,6 +23,7 @@
 import { isObj, type Obj } from '../../util.ts';
 import { recordKeyId, type IntakeRecordKey } from './state.ts';
 import type { IntakeFamily } from './families.ts';
+import { UNLINKED_PACK } from '../json-renderer/foundry/dnd5e/ids.ts';
 
 /** The flag scope the markers use. */
 export const INTAKE_FLAG = 'hbm-intake';
@@ -235,9 +236,21 @@ export function pruneDefaults(v: unknown, place = ''): unknown {
   return out;
 }
 
+/**
+ * A cast's spell with its name beside the link: an id says nothing about which
+ * spell it is. One of the book's own has no link until it is sent, and says so.
+ */
+export function namedSpell(spell: Obj, names: ReadonlyMap<string, string>): Obj {
+  const uuid = String(spell.uuid ?? '');
+  const name = names.get(uuid) ?? names.get(uuid.split('.').pop() ?? '');
+  if (!uuid || !name) return spell;
+  const own = uuid.startsWith(`Compendium.${UNLINKED_PACK}.`);
+  return { name, ...spell, uuid: own ? "this book's own spell, linked when it is sent" : uuid };
+}
+
 /** The exporter's reading of a document, compact: activities with their
  * ids, effects, uses, advancement by item name. */
-export function readingOf(doc: RecordDoc, names: Map<string, string>): Obj {
+export function readingOf(doc: RecordDoc, names: ReadonlyMap<string, string>): Obj {
   const d = doc.data;
   const s = isObj(d.system) ? d.system : {};
   const out: Obj = { type: d.type };
@@ -247,6 +260,7 @@ export function readingOf(doc: RecordDoc, names: Map<string, string>): Obj {
   }
   // Its own damage, bonus and armor too: an activity that deals the weapon's
   // dice as another type needs to know them.
+  if (typeof s.quantity === 'number' && s.quantity > 1) out.quantity = s.quantity;
   for (const k of ['uses', 'damage', 'magicalBonus', 'armor', 'attunement', 'activation', 'range', 'target', 'duration', 'properties', 'identifier']) {
     const v = pruneDefaults(s[k], k);
     if (!empty(v)) out[k] = v;
@@ -255,6 +269,9 @@ export function readingOf(doc: RecordDoc, names: Map<string, string>): Obj {
   for (const a of Object.values(isObj(s.activities) ? s.activities : {})) {
     if (!isObj(a)) continue;
     const { _id, ...rest } = pruneDefaults(a) as Obj;
+    // A cast without an override takes the spell's own casting time, whatever stands here.
+    if (a.type === 'cast' && isObj(a.activation) && !a.activation.override) delete rest.activation;
+    if (a.type === 'cast' && isObj(rest.spell)) rest.spell = namedSpell(rest.spell, names);
     acts.push({ id: a._id, ...rest });
   }
   out.activities = acts;
@@ -277,7 +294,7 @@ export function readingOf(doc: RecordDoc, names: Map<string, string>): Obj {
   return out;
 }
 
-function advancementLine(a: Obj, names: Map<string, string>): string {
+function advancementLine(a: Obj, names: ReadonlyMap<string, string>): string {
   const c = isObj(a.configuration) ? a.configuration : {};
   const items = [...(Array.isArray(c.items) ? c.items : []), ...(Array.isArray(c.pool) ? c.pool : [])];
   const uuids = items.filter(isObj).map((x) => String(x.uuid ?? ''));

@@ -34,6 +34,7 @@ import {
   readExport,
   readingOf,
   untag,
+  finishedDocuments,
   withAccepted,
   type ExportLike,
   type RecordDoc,
@@ -1026,7 +1027,7 @@ describe('items beside side data, a world and the book\'s own rules', () => {
 
   it('adds to their activities without moving the ids of theirs, and keeps their system fields', () => {
     const ids = [act('knotted cord', 'Tie'), act('knotted cord', 'Burst')];
-    const add = (name: string) => ({ quote: 'You can bind a creature.', type: 'check', name, activation: { type: 'action' }, check: { associated: ['ath'], dc: { formula: '12' } } });
+    const add = (name: string) => ({ quote: 'You can bind a creature.', type: 'check', name, activation: { type: 'action' }, check: { associated: ['ath'], dc: { formula: '20' } } });
     const r = check('Knotted Cord', { sideData: 'keep', system: { uses: { max: '2' } }, activities: [add('Bind'), add('Hold')] });
     expect(r.errs).toBe('');
     expect((r.side!.entry.activities as Act[]).map((a) => a.foundryId).slice(0, 2)).toEqual(ids);
@@ -1172,12 +1173,159 @@ describe("an item's text, which no code reads", () => {
   });
 });
 
+describe('items: bundles, sizes and tags the creator worded', () => {
+  const items = {
+    _meta: brew._meta,
+    item: [
+      {
+        name: 'Tar Flask', source: 'TestBrew', wondrous: true, rarity: 'common',
+        entries: ['Each creature within 5 feet makes a {@dc 13} Dexterity save, taking {@dice 3d6} fire damage. On a successful save the damage is halved.', 'There is a {@chance 10|10 percent} chance that {@creature ember imp|TestBrew|a small imp} appears.', 'The flask deals {@damage 1d10} cold damage, or {@damage 3d10} cold damage to a giant.'],
+      },
+      { name: 'Barbed Arrows (20)', source: 'TestBrew', type: 'A', rarity: 'none', weight: 1, value: 100, packContents: [{ item: 'barbed arrow|TestBrew', quantity: 20 }], entries: ['Ammunition for a bow.'] },
+      { name: 'Giant Belt', source: 'TestBrew', wondrous: true, rarity: 'rare', entries: ['While you wear this belt, you are one size larger.'] },
+    ],
+  };
+  const c = prepareIntake(items, { exporter, refs });
+  const call = planIntake(c, emptyIntakeState(), gateAll(c, { all: new Set(c.families.map((f) => f.id)) }))[0];
+  const check = (name: string, rec: Record<string, unknown>) =>
+    checkCall(c, call, `\`\`\`json\n${JSON.stringify({
+      records: items.item.map((i) => ({
+        key: { prop: 'item', name: i.name, source: i.source },
+        ...(i.name === name ? { verdict: 'change', why: 'x', ...rec } : { verdict: 'keep' }),
+      })),
+    })}\n\`\`\``).records.find((r) => r.key.name === name)!;
+  const save = (over: Record<string, unknown> = {}) => ({
+    quote: 'Each creature within 5 feet makes a DC 13 Dexterity save', type: 'save', activation: { type: 'action' },
+    save: { ability: ['dex'], dc: { calculation: '', formula: '13' } },
+    damage: { onSave: 'half', parts: [{ number: 3, denomination: 6, types: ['fire'] }] }, ...over,
+  });
+
+  it('takes "halved" as half', () => {
+    expect(check('Tar Flask', { activities: [save()] }).errors).toEqual([]);
+  });
+  it('takes a tag quoted as it reads, or by the name it links to', () => {
+    for (const quote of ['There is a 10 percent chance that a small imp appears', 'chance that ember imp appears'])
+      expect(check('Tar Flask', { activities: [save()], leftOut: [{ quote, reason: 'The GM rolls it.' }] }).errors).toEqual([]);
+    expect(check('Tar Flask', { activities: [save()], leftOut: [{ quote: 'There is a 20 percent chance that a small imp appears', reason: 'x' }] }).errors).toHaveLength(1);
+  });
+  it('takes the difference between two amounts of the text, with a warning, and no other dice', () => {
+    const extra = (number: number) => check('Tar Flask', { activities: [{ quote: 'or 3d10 cold damage to a giant', type: 'damage', activation: { type: 'special' }, damage: { parts: [{ number, denomination: 10, types: ['cold'] }] } }] });
+    expect(extra(2).errors).toEqual([]);
+    expect(extra(2).warnings.join()).toContain('difference between two amounts');
+    expect(extra(4).errors.join()).toContain("4d10 isn't in the record's text");
+  });
+  it("tells the model how many a bundle holds, and takes only dnd5e's kinds of ammunition", () => {
+    const prompt = promptForCall(c, call).text;
+    expect(prompt).toContain('"quantity":20');
+    expect(prompt).toContain('ammo arrow crossbowBolt');
+    expect(check('Barbed Arrows (20)', { system: { type: { value: 'ammo', subtype: 'arrow' } } }).errors).toEqual([]);
+    expect(check('Barbed Arrows (20)', { system: { type: { value: 'ammo', subtype: 'arrows' } } }).errors.join()).toContain('ammunition subtype');
+  });
+  it('takes a size as steps to add or a size to set, not one as the other', () => {
+    const size = (mode: string, value: string) =>
+      check('Giant Belt', { effects: [{ quote: 'you are one size larger', foundryId: 'big', name: 'Larger', transfer: true, changes: [{ key: 'system.traits.size', mode, value }] }] }).errors.join();
+    expect(size('add', '1')).toBe('');
+    expect(size('override', 'lg')).toBe('');
+    expect(size('add', 'lg')).toContain('how many sizes larger');
+    expect(size('override', '1')).toContain('isn\'t one of dnd5e');
+  });
+});
+
+describe('items: dice in words, levels, and whose Foundry data wins', () => {
+  const spellId = 'Compendium.dnd5e.spells24.Item.abcdefghijklmnop';
+  const items = {
+    _meta: brew._meta,
+    spell: brew.spell,
+    item: [
+      { name: 'Storm Cloak', source: 'TestBrew', wondrous: true, rarity: 'rare', entries: ['A creature that touches you takes {@damage 2d8} lightning damage, or double that if it is wet.'] },
+      { name: 'Chain of Friends', source: 'TestBrew', wondrous: true, rarity: 'rare', entries: ['You deal an extra {@dice 1d4} cold damage, a {@dice d6} with two friends, a {@dice d8} with three, and so on, to a maximum of {@dice d12}.'] },
+      { name: 'Hide Mantle', source: 'TestBrew', wondrous: true, rarity: 'rare', entries: ['Your AC equals 14 + your Dexterity modifier.', 'When you take it off, you gain 1 level of {@condition exhaustion}.'] },
+      {
+        name: 'Bargain Coin', source: 'TestBrew', wondrous: true, rarity: 'rare', entries: ['Each creature within 10 feet makes a {@dc 14} Charisma save or is {@condition charmed}.'],
+        foundryActivities: [{ foundryId: 'bargainsavexxxxx', name: 'Bargain', type: 'save', save: { ability: ['cha'], dc: { calculation: '', formula: '' } } }, { foundryId: 'bargaintalkxxxxx', name: 'Talk', type: 'utility' }],
+      },
+      { name: 'Lash Wand', source: 'TestBrew', type: 'WD', rarity: 'rare', charges: 3, attachedSpells: { charges: { 1: ['ember lash|TestBrew'], 2: ['mage armor'] } }, entries: ['You can cast ember lash or mage armor from it.'] },
+    ],
+  };
+  const compendium = [{ uuid: spellId, name: 'Mage Armor', type: 'spell', level: 1, packageType: 'system' }] as CompendiumEntry[];
+  const withWorld = (b: Record<string, unknown>) => exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {}, world: { compendium } }, { folders: false }) as unknown as ExportLike;
+  const c = prepareIntake(items, { exporter: withWorld, refs, compendium });
+  const calls = planIntake(c, emptyIntakeState(), gateAll(c, { all: new Set(c.families.filter((f) => f.kind === 'item').map((f) => f.id)) }));
+  const call = calls.find((x) => x.records.length === items.item.length)!;
+  const check = (name: string, rec: Record<string, unknown>) =>
+    checkCall(c, call, `\`\`\`json\n${JSON.stringify({
+      records: items.item.map((i) => ({
+        key: { prop: 'item', name: i.name, source: i.source },
+        ...(i.name === name ? { verdict: 'change', why: 'x', ...rec } : { verdict: 'keep', ...('foundryActivities' in i ? { sideData: 'keep' } : {}) }),
+      })),
+    })}\n\`\`\``).records.find((r) => r.key.name === name)!;
+  const hit = (quote: string, number: number, denomination: number, type: string) => ({ quote, name: `${number}d${denomination}`, type: 'damage', activation: { type: 'special' }, damage: { parts: [{ number, denomination, types: [type] }] } });
+
+  it('takes a doubled amount beside the amount itself, and not alone', () => {
+    const cold = (n: number) => hit('takes 2d8 lightning damage, or double that if it is wet', n, 8, 'lightning');
+    expect(check('Storm Cloak', { activities: [cold(2), cold(4)] }).errors).toEqual([]);
+    expect(check('Storm Cloak', { activities: [cold(4)] }).errors.join()).toContain("4d8 isn't in the record's text");
+    expect(check('Storm Cloak', { activities: [cold(2), cold(3)] }).errors.join()).toContain("3d8 isn't in the record's text");
+  });
+  it('takes a die the text steps over ("and so on"), and none past its ends', () => {
+    const step = (d: number) => check('Chain of Friends', { activities: [hit('and so on, to a maximum of d12', 1, d, 'cold')] }).errors.join();
+    expect(step(10)).toBe('');
+    expect(step(20)).toContain("1d20 isn't in the record's text");
+  });
+  it('reads an Armor Class formula written as a string of JSON', () => {
+    const r = check('Hide Mantle', { effects: [{ quote: 'Your AC equals 14 + your Dexterity modifier', foundryId: 'mantle', name: 'Mantle', transfer: true, changes: [{ key: 'system.attributes.ac.formulas', mode: 'add', value: '{"formula": "14 + @abilities.dex.mod"}' }] }] });
+    expect(r.errors).toEqual([]);
+    expect(JSON.stringify(r.side)).toContain('"value":{"formula":"14 + @abilities.dex.mod"}');
+  });
+  it('refuses exhaustion as a status, which gives no level, and does not offer it', () => {
+    const r = check('Hide Mantle', { effects: [{ quote: 'you gain 1 level of exhaustion', foundryId: 'tired', name: 'Tired', statuses: ['exhaustion'] }], activities: [{ quote: 'When you take it off', type: 'utility', activation: { type: 'special' }, effects: [{ foundryId: 'tired' }] }] });
+    expect(r.errors.join()).toContain('gives no level');
+    expect(/status: ([^.]*)\./.exec(promptForCall(c, call).text)![1]).not.toContain('exhaustion');
+  });
+  it('refuses a DC or a distance the text does not have, and takes one in words or worked out from another', () => {
+    const save = (formula: string, size = '10') => ({ quote: 'Each creature within 10 feet makes a DC 14 Charisma save', name: `DC ${formula}`, type: 'save', activation: { type: 'action' }, save: { ability: ['cha'], dc: { calculation: '', formula } }, target: { template: { type: 'radius', size } } });
+    const errs = (...activities: object[]) => check('Bargain Coin', { sideData: 'keep', activities }).errors.join();
+    expect(errs(save('14'))).toBe('');
+    expect(errs(save('16'))).toContain("DC 16 isn't in the record's text");
+    expect(errs(save('14', '20'))).toContain("area: 20 isn't in the record's text");
+    // "10 feet" as a diameter, and a second DC beside the text's own.
+    expect(errs(save('14', '5'))).toBe('');
+    expect(errs(save('14'), save('19'))).toBe('');
+  });
+  it("lands a change to the creator's own button, whose fields are on the record itself", () => {
+    const r = check('Bargain Coin', { sideData: 'keep', activities: [{ quote: 'makes a DC 14 Charisma save', foundryId: 'bargainsavexxxxx', save: { dc: { calculation: '', formula: '14' } } }] });
+    expect(r.errors).toEqual([]);
+    const before = structuredClone(items);
+    const { brew: out } = applyIntakeOverlay(items, withAccepted(emptyOverlay(), [overlayRecord(r, { hash: '', call: '', dnd5e: refs.dnd5e, at: '' })]));
+    expect(items).toEqual(before);
+    const acts = Object.values(readExport(withWorld(out)).byRecord.size ? (withWorld(out).packs.flatMap((p) => p.documents).find((d) => d.name === 'Bargain Coin')!.data.system as { activities: Record<string, { name: string; save?: { dc: { formula: string } } }> }).activities : {});
+    expect(acts.map((a) => a.name)).toEqual(['Bargain', 'Talk']);
+    expect(acts[0].save!.dc.formula).toBe('14');
+    // What the creator changes there afterwards is theirs to keep.
+    const edited = structuredClone(items) as { item: { name: string; foundryActivities?: { save?: { dc: { formula: string } } }[] }[] };
+    edited.item.find((i) => i.name === 'Bargain Coin')!.foundryActivities![0].save!.dc.formula = '17';
+    const kept = withWorld(applyIntakeOverlay(edited, withAccepted(emptyOverlay(), [overlayRecord(r, { hash: '', call: '', dnd5e: refs.dnd5e, at: '' })])).brew);
+    expect(JSON.stringify(kept.packs.flatMap((p) => p.documents).find((d) => d.name === 'Bargain Coin'))).toContain('"formula":"17"');
+  });
+  it('names the spells an item casts, for the model and for the second read', () => {
+    const text = promptForCall(c, call).text;
+    expect(text).toContain(`{"name":"Mage Armor","uuid":"${spellId}"`);
+    expect(text).toContain(`{"name":"Ember Lash","uuid":"this book's own spell, linked when it is sent"`);
+    const files = { state: emptyIntakeState(), calls: [], results: {}, replied: [], overlay: emptyOverlay() };
+    const wand = JSON.stringify(finishedDocuments(c, files as unknown as Parameters<typeof finishedDocuments>[1]).get('item|lash wand|testbrew'));
+    expect(wand).toContain('"name":"Mage Armor"');
+    expect(wand).toContain('"name":"Ember Lash"');
+    expect(wand).not.toContain('unlinked');
+  });
+});
+
 describe('text helpers', () => {
   it('shows tags as the site does', () => {
     expect(untag('{@dc 15} and {@damage 2d6} and {@creature hound|TestBrew|hounds}')).toBe('DC 15 and 2d6 and hounds');
     expect(untag('a {@adventure level of strain|TestBrew|12}')).toBe('a level of strain');
     expect(untag('{@subclassFeature Deep Strike|Fighter|PHB|Miner|TestBrew|3}s and {@classFeature Second Wind|Fighter|PHB|1|PHB|a breather}')).toBe('Deep Strikes and a breather');
     expect(untag('on a{@dc 18} save')).toBe('on a DC 18 save');
+    expect(untag('{@hit +9} to hit, {@h 60} damage')).toBe('+9 to hit, Hit: 60 damage');
     expect(untag('{@quickref Cover||3||total cover}')).toBe('total cover');
   });
   it("shows 2024 statblock shorthands as the site does, so a reply can quote them", () => {
@@ -1234,7 +1382,7 @@ describe('changing another item, and Armor Class', () => {
   const items = {
     _meta: { sources: [{ json: S, abbreviation: 'TB', full: 'Test Brew' }] },
     item: [
-      { name: 'Oil of the Bright Edge', source: S, type: 'P', rarity: 'rare', entries: ['You can spend 1 minute coating one weapon with this oil. For 1 hour, the weapon is magical and has a +2 bonus to attack and damage rolls.'] },
+      { name: 'Oil of the Bright Edge', source: S, type: 'P', rarity: 'rare', entries: ['You can spend 1 minute coating one weapon with this oil. For 1 hour, the weapon is magical and has a +2 bonus to attack and damage rolls. A drop of it draws a streak of light 30 feet long.'] },
       { name: 'Frost Whetstone', source: S, type: 'G', rarity: 'uncommon', entries: ['Spend 10 minutes honing a melee weapon with this stone. For 8 hours, it deals an extra {@damage 1d4} cold damage, and its wielder has resistance to cold damage. The stone works once per day.'] },
       { name: 'Turtle Charm', source: S, rarity: 'rare', wondrous: true, entries: ['While you wear this charm, your Armor Class equals 18.'] },
     ],

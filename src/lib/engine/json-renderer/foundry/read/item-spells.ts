@@ -40,6 +40,8 @@ export interface ItemSpell {
   /** The spell's source as the item names it (lowercase allowed); '' if none. */
   source: string;
   use: ItemSpellUse;
+  /** The ability it is cast with, when the field names one ("con"). */
+  ability?: string;
   /** The level it casts at, when the field says ("fireball|xphb#5"). */
   level?: number;
 }
@@ -72,10 +74,13 @@ export function readItemSpells(rec: Entity): ItemSpellsReading {
   const potion = /^P(\||$)/.test(String(rec.type ?? ''));
   if (!att) return { spells, potion, notes };
 
+  // One ability; a choice between several is the user's own.
+  const named = (att as Record<string, unknown>).ability;
+  const ability = typeof named === 'string' ? named : '';
   const add = (s: string, use: ItemSpellUse) => {
     const r = ref(s);
     if (!spells.some((x) => norm(x.name) === norm(r.name)))
-      spells.push({ ...r, use });
+      spells.push({ ...r, use, ...(ability && { ability }) });
   };
   // Spells listed with no use of any kind.
   const unsaid: string[] = [];

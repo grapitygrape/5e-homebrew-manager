@@ -23,8 +23,14 @@ export interface IntakeReference {
     damage: string[];
     healing: string[];
     conditions: string[];
+    /** Those counted in levels (exhaustion). An effect with one as its status
+     * gives no level: dnd5e counts them on a condition of its own. */
+    leveledConditions: string[];
     statuses: string[];
     consumableTypes: string[];
+    /** Kinds of ammunition: a weapon offers only its own. */
+    ammoTypes: string[];
+    poisonTypes: string[];
     lootTypes: string[];
     featureTypes: string[];
     masteries: string[];

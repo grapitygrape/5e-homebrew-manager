@@ -16,6 +16,7 @@
 import { isObj, type Obj } from '../../util.ts';
 import { overlayExport } from './dry-run.ts';
 import { overlayRecord, withAccepted } from './overlay.ts';
+import { namedSpell } from './reading.ts';
 import { parseJsonReply } from './reply.ts';
 import { buildReview, recordParagraphs, type IntakeFiles, type ReviewItem } from './review.ts';
 import type { IntakeContext } from './run.ts';
@@ -38,6 +39,7 @@ const RULES = `You check a finished translation. Someone turned homebrew Dungeon
 
 How to read a document:
 - Empty and default fields are left out. Players also see the entry's full text, so something Foundry can't automate is no fault when it is only in the text.
+- \`quantity\` counts pieces: \`weight\` is one piece's, \`price\` is for all of them together.
 - \`uses\` are its charges. \`consumption.targets\` is what a button spends; a negative value gives charges back.
 - A \`cast\` activity casts the named spell. Without \`activation.override\` it keeps the spell's own casting time, and without \`target.override\`, \`range.override\` or \`duration.override\` the spell's own values. \`spell.properties\` lists the parts of the spell that are ignored here (vocal, somatic, material, concentration).
 - An attack adds the weapon's own damage unless \`damage.includeBase\` is false.
@@ -118,7 +120,7 @@ export function finishedDocuments(ctx: IntakeContext, files: RunFiles): Map<stri
     .map((i) => overlayRecord(i.result, { hash: '', call: i.call, dnd5e: i.dnd5e, at: '' }));
   const { reading } = overlayExport(ctx.brew, withAccepted(files.overlay, proposals), ctx.families, ctx.exporter);
   const sides = new Map([...Object.entries(files.overlay.records), ...proposals.map((p) => [p.id, p] as const)].map(([id, r]) => [id, r.side?.entry]));
-  return new Map([...reading.byRecord].map(([id, d]) => [id, withSpellNames(d.data, castNames(sides.get(id)))]));
+  return new Map([...reading.byRecord].map(([id, d]) => [id, withSpellNames(d.data, castNames(sides.get(id)), ctx.reading.names)]));
 }
 
 /** The spells side data casts, by activity id: a document names none until it is in a world. */
@@ -131,14 +133,17 @@ function castNames(entry: Obj | undefined): Map<string, string> {
   return out;
 }
 
-/** The document with each spell it casts named beside its uuid. */
-function withSpellNames(doc: Obj, names: ReadonlyMap<string, string>): Obj {
+/** The document with each spell it casts named beside its uuid: `names` by
+ * activity, `spells` by the spell's own id. */
+function withSpellNames(doc: Obj, names: ReadonlyMap<string, string>, spells: ReadonlyMap<string, string>): Obj {
   const system = isObj(doc.system) ? doc.system : {};
-  if (!names.size || !isObj(system.activities)) return doc;
+  if (!isObj(system.activities)) return doc;
   const activities = Object.fromEntries(
     Object.entries(system.activities).map(([id, a]) => {
-      const name = names.get(id);
-      return [id, name && isObj(a) ? { ...a, spell: { ...(isObj(a.spell) ? a.spell : {}), name } } : a];
+      if (!isObj(a) || a.type !== 'cast') return [id, a];
+      const spell = namedSpell(isObj(a.spell) ? a.spell : {}, spells);
+      const name = spell.name ?? names.get(id);
+      return [id, name ? { ...a, spell: { ...spell, name } } : a];
     }),
   );
   return { ...doc, system: { ...system, activities } };

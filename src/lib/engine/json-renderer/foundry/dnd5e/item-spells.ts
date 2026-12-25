@@ -110,7 +110,7 @@ export function itemSpellActivities(
       level: s.level || linked.level ? String(s.level ?? linked.level) : null,
       properties: WITHOUT,
       spellbook: true,
-      ability: '',
+      ability: s.ability ?? '',
       challenge: { attack: null, save: null, override: false },
     };
     const targets: Record<string, unknown>[] = [];

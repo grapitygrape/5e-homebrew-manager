@@ -51,6 +51,8 @@ export interface OverlayRecord {
   acceptedAt: string;
   why: string;
   side?: { array: string; entry: Obj };
+  /** CheckedRecord's `inline`. */
+  inline?: string;
   removeSide?: boolean;
   native?: NativeEdit[];
   options?: Obj[];
@@ -82,6 +84,7 @@ export function overlayRecord(
     acceptedAt: extra.at,
     why: checked.why,
     ...(checked.side ? { side: structuredClone(checked.side) } : {}),
+    ...(checked.inline ? { inline: checked.inline } : {}),
     ...(checked.sideData === 'remove' ? { removeSide: true } : {}),
     ...(checked.native?.length ? { native: structuredClone(checked.native) } : {}),
     ...(checked.options?.length ? { options: structuredClone(checked.options) } : {}),
@@ -152,6 +155,29 @@ export function findRecord(brew: Obj, key: IntakeRecordKey): Obj | undefined {
 /** Inline Foundry fields a record carries (`foundrySystem`…). */
 const INLINE = /^(foundry[A-Z]|_foundryMerge$)/;
 
+/** A hash of a record's own `foundry…` fields; undefined when it has none. */
+export function inlineHash(rec: Obj): string | undefined {
+  const own = Object.entries(rec).filter(([k]) => INLINE.test(k));
+  return own.length ? valueHash(Object.fromEntries(own)) : undefined;
+}
+
+/**
+ * A record's own `foundry…` fields, taken off it and made a side-data entry.
+ * The exporter reads those fields before any entry, so left on the record they
+ * would win over an accepted answer, and its changes would never show. Fields
+ * the creator edited since the answer (`asked`: their hash then) do win.
+ */
+function takeInlineSide(rec: Obj, key: IntakeRecordKey, asked: string | undefined): Obj | undefined {
+  if (!asked || inlineHash(rec) !== asked) return undefined;
+  const entry: Obj = {};
+  for (const k of Object.keys(rec)) {
+    if (!INLINE.test(k)) continue;
+    entry[k === '_foundryMerge' ? '_merge' : k.charAt(7).toLowerCase() + k.slice(8)] = rec[k];
+    delete rec[k];
+  }
+  return Object.keys(entry).length ? { ...entry, ...sideEntryKeys(key) } : undefined;
+}
+
 export interface ApplyOptions {
   /** Side data (Foundry export). Default true. */
   side?: boolean;
@@ -218,7 +244,11 @@ export function applyIntakeOverlay(
   const arrays: Record<string, Obj[]> = {};
   for (const r of records)
     if (r.side) {
-      (arrays[r.side.array] ??= []).push(r.side.entry);
+      const list = (arrays[r.side.array] ??= []);
+      list.push(r.side.entry);
+      const rec = findRecord(out, r.key);
+      const theirs = rec && takeInlineSide(rec, r.key, r.inline);
+      if (theirs) list.push(theirs);
       report.side++;
     }
   return { brew: withSideData(out, arrays), report };

@@ -110,10 +110,11 @@ export interface ItemReading {
   /** The lowest roll a weapon's attack scores a critical hit on, when the
    * record sets one that holds against anything. */
   critThreshold: number | null;
-  /** In copper pieces. */
+  /** In copper pieces; a bundle's is for all of it. */
   priceCp: number | null;
-  /** In pounds. */
+  /** In pounds, for one piece of a bundle. */
   weight: number | null;
+  /** How many: a bundle of ammunition holds as many as its `packContents` say. */
   quantity: number;
   weapon: WeaponReading | null;
   /** Armor and shields. */
@@ -307,6 +308,14 @@ const AMMO_FLAGS: [string, string][] = [
   ['bulletSling', 'sling bullet'],
   ['needleBlowgun', 'blowgun needle'],
 ];
+/** How many a bundle of ammunition holds ("Arrows (20)"): its one content's count. */
+function bundleOf(rec: Entity): number {
+  const contents = Array.isArray(rec.packContents) ? rec.packContents : [];
+  if (contents.length !== 1) return 1;
+  const n = num((contents[0] as { quantity?: unknown } | null)?.quantity);
+  return n != null && n > 1 ? n : 1;
+}
+
 const ammoKind = (rec: Entity): string =>
   AMMO_FLAGS.find(([flag]) => rec[flag])?.[1] ?? '';
 
@@ -420,6 +429,10 @@ export function readItem(rec: Entity): ItemReading {
   const notes: string[] = [];
   const typeCode = code(rec.type);
   const cat = category(rec, typeCode);
+  // A shot takes one off the count. dnd5e's own Arrows: 20, at 1 gp for all of
+  // them and the weight of one.
+  const bundle = cat === 'ammunition' ? bundleOf(rec) : 1;
+  const weight = num(rec.weight);
   const rarity = RARITY[String(rec.rarity ?? '')] ?? '';
   if (
     rec.rarity &&
@@ -512,8 +525,9 @@ export function readItem(rec: Entity): ItemReading {
     attackBonus,
     critThreshold: crit,
     priceCp: num(rec.value),
-    weight: num(rec.weight),
-    quantity: num(rec.quantity) ?? 1,
+    weight:
+      weight != null && bundle > 1 ? +(weight / bundle).toFixed(4) : weight,
+    quantity: num(rec.quantity) ?? bundle,
     weapon,
     armor,
     toolKind: TOOL[typeCode] ?? '',

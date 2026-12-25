@@ -354,6 +354,23 @@ export const DND5E_6_1_2: IntakeReference = {
    "lg",
    "huge",
    "grg"
+  ],
+  "leveledConditions": [
+   "exhaustion"
+  ],
+  "ammoTypes": [
+   "arrow",
+   "crossbowBolt",
+   "energyCell",
+   "firearmBullet",
+   "slingBullet",
+   "blowgunNeedle"
+  ],
+  "poisonTypes": [
+   "contact",
+   "ingested",
+   "inhaled",
+   "injury"
   ]
  },
  "shim": {
@@ -472,8 +489,8 @@ export const DND5E_6_1_2: IntakeReference = {
   "system.damage.base.bonus",
   "system.price.denomination",
   "system.damage.base.custom.enabled",
-  "system.damage.parts",
   "system.armor.magicalBonus",
+  "system.damage.parts",
   "system.damage.base.denomination",
   "system.damage.base.number",
   "system.damage.base.custom.formula",

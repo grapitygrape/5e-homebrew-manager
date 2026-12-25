@@ -92,6 +92,9 @@ export interface CheckedRecord {
   sideData?: 'keep' | 'remove';
   /** The side-data array and entry an accept writes to the overlay. */
   side?: { array: string; entry: Obj };
+  /** What the record's own `foundry…` fields were when it was asked (a hash):
+   * `side` holds them too, so it may take their place while they are the same. */
+  inline?: string;
   native?: NativeEdit[];
   options?: Obj[];
   scales?: Obj[];
@@ -227,9 +230,9 @@ export function untag(s: string): string {
             : p[0];
       // The creator may have left out the space before it ("on a{@dc 18}").
       if (tag === 'dc') return `${/[a-z]/i.test(whole[at - 1] ?? '') ? ' ' : ''}DC ${shown}`;
-      if (tag === 'hit') return `+${shown}`;
+      if (tag === 'hit') return /^[+-]/.test(shown) ? shown : `+${shown}`;
       if (tag === 'recharge') return `(Recharge ${shown || 6})`;
-      if (tag === 'h') return 'Hit: ';
+      if (tag === 'h') return `Hit: ${shown}`;
       const statblock = statblockTag(tag, p[0]);
       if (statblock != null) return statblock;
       return shown;
@@ -237,6 +240,17 @@ export function untag(s: string): string {
   } while (out !== prev);
   return out;
 }
+
+/** The tags of a roll, whose second part is what a reader sees. */
+const ROLL_TAG = /\{@(?:dice|damage|autodice|d20|hit|initiative|chance|ability|savingThrow|skillCheck)\s+[^{}|]*\|([^{}|]+)[^{}]*\}/g;
+
+/** Rolls as a reader sees them: `{@chance 10|10 percent}` → "10 percent". `untag` keeps the roll itself. */
+export const rollsAsShown = (s: string): string =>
+  s.replace(ROLL_TAG, (_m, shown: string) => shown.trim()).replace(/\{@chance\s+(\d+)\s*\}/g, '$1 percent');
+
+/** Links by the name they point to: `{@creature ghoul|MM|the dead}` → "ghoul". */
+export const linksByName = (s: string): string =>
+  s.replace(/\{@(?!dice|damage|dc|hit|h\b)\w+\s+([^{}|]+)\|[^{}]*\}/g, (_m, name: string) => name.trim());
 
 /** Text compared loosely: tags shown, lower case, punctuation and "DC" dropped. */
 export function loose(s: string): string {
@@ -421,6 +435,8 @@ const mergeOver = (a: Obj, b: Obj): Obj => {
   return a;
 };
 
+const NUMBER_WORDS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ');
+
 class Checker {
   errors: string[] = [];
   warnings: string[] = [];
@@ -431,6 +447,8 @@ class Checker {
   assumed: string;
   /** The dice of the weapon the item already is. */
   weapon: string;
+  /** The damage dice of the reply's activities, "2d8". */
+  rolled = new Set<string>();
   constructor(refs: IntakeReference, text: string, scales: Set<string>, assumed = '', weapon = '') {
     this.refs = refs;
     this.text = text;
@@ -442,6 +460,10 @@ class Checker {
   hasDice(n: number, d: number, text = this.text): boolean {
     return new RegExp(`(?<!\\d)${n}d${d}(?!\\d)`).test(text) || (n === 1 && new RegExp(`(?<![\\da-z)])d${d}(?!\\d)`).test(text));
   }
+  /** A number the text has, in digits or in words, or the reply says it assumes. */
+  hasNumber(n: number): boolean {
+    return [this.text, this.assumed].some((t) => new RegExp(`(?<![\\d.,]|\\dd)${n}(?![\\d]|[.,]\\d)|\\b${NUMBER_WORDS[n] ?? '-'}\\b`, 'i').test(t));
+  }
   /** Dice the reply adds up from ones it names in what it assumes: a critical
    * hit's extra 3d6 from "the axe's 1d6 and its extra 2d6". Each has to be the
    * weapon's or the text's. */
@@ -449,6 +471,22 @@ class Checker {
     const named = new Set([...this.assumed.matchAll(/(\d+)d(\d+)/g)].filter((m) => Number(m[2]) === d).map((m) => Number(m[1])));
     const real = [...named].filter((x) => this.hasDice(x, d) || this.hasDice(x, d, this.weapon));
     return real.length > 1 && real.reduce((a, b) => a + b, 0) === n;
+  }
+  /** What a bigger amount in the text adds to a smaller one: 2d10 where it
+   * gives "1d10 per hit, or 3d10 against giants" and the 1d10 is rolled already. */
+  isDifference(n: number, d: number): boolean {
+    const counts = [...this.text.matchAll(/(?<!\d)(\d+)d(\d+)(?!\d)/g)].filter((m) => Number(m[2]) === d).map((m) => Number(m[1]));
+    return counts.some((a) => counts.includes(a + n));
+  }
+  /** Twice an amount of the text that the reply rolls too: 4d8 beside the 2d8
+   * of "2d8, or double that". Alone, a doubled amount is more likely a mistake. */
+  isTwice(n: number, d: number): boolean {
+    return n % 2 === 0 && this.hasDice(n / 2, d) && this.rolled.has(`${n / 2}d${d}`);
+  }
+  /** A step between two dice of the text: d10 where it goes "d4, d6, d8 and so on, to d12". */
+  isStep(n: number, d: number): boolean {
+    const all = [4, 6, 8, 10, 12].filter((x) => this.hasDice(n, x));
+    return [4, 6, 8, 10, 12].includes(d) && all.length > 2 && all[0] < d && all[all.length - 1] > d;
   }
   /** A uses maximum: a formula, but dnd5e rolls no dice for it. */
   usesMax(where: string, f: unknown) {
@@ -508,6 +546,9 @@ class Checker {
       if (n && d && !this.hasDice(n, d) && !this.hasDice(n, d, this.weapon)) {
         // Dice of a rule the text only names ("as a quarterstaff"), which the reply owns up to.
         if (this.hasDice(n, d, this.assumed) || this.assumesSum(n, d)) this.warnings.push(`${w}: ${n}d${d} isn't in the record's text; the reply assumes it`);
+        else if (this.isDifference(n, d)) this.warnings.push(`${w}: ${n}d${d} isn't in the record's text, but is the difference between two amounts that are`);
+        else if (this.isTwice(n, d)) this.warnings.push(`${w}: ${n}d${d} isn't in the record's text, but is twice an amount that is`);
+        else if (this.isStep(n, d)) this.warnings.push(`${w}: ${n}d${d} isn't in the record's text, but is a step between dice that are`);
         else this.errors.push(`${w}: ${n}d${d} isn't in the record's text (dice the rules add up are assumed: name ${n}d${d} in a leftOut with "assumed": true)`);
       }
       for (const t of Array.isArray(p.types) ? p.types : []) this.enumIs(`${w} type`, t, [...e.damage, ...e.healing]);
@@ -678,6 +719,8 @@ export function checkReply(
     const where = `${String(input.key.name)}`;
     const plain = strings(input.quoteText).map(untag).join(' ');
     const text = loose(plain);
+    // A tag can be quoted as its roll or link, or as what a reader sees of it.
+    const readings = [text, ...[rollsAsShown, linksByName].map((as) => loose(strings(input.quoteText).map(as).join(' ')))];
     /** Whether the text gives any DC, a number or in words. */
     const hasDc = /\bDCs?\b|\bdifficulty class\b/i.test(plain);
     const scales = new Set(input.scales);
@@ -720,7 +763,7 @@ export function checkReply(
         return;
       }
       quotes.push({ what, quote: q });
-      if (!quoteIn(q, text) && !quoteNear(q, text)) c.errors.push(`${where} ${what}: quote not in the record's text: "${q.slice(0, 90)}"`);
+      if (!readings.some((t) => quoteIn(q, t) || quoteNear(q, t))) c.errors.push(`${where} ${what}: quote not in the record's text: "${q.slice(0, 90)}"`);
     };
     for (const a of activitiesIn) quote(`activity ${String(a.name ?? a.type ?? a.foundryId)}`, a.quote, !a.drop);
     for (const x of effectsIn) quote(`effect ${String(x.name ?? x.foundryId)}`, x.quote, !x.drop);
@@ -897,6 +940,8 @@ export function checkReply(
     };
     const isSpell = ourType === 'spell';
     const ourSubtype = doc && isObj(doc.data.system) && isObj(doc.data.system.type) ? doc.data.system.type.value : '';
+    for (const a of activitiesIn)
+      for (const p of isObj(a.damage) && Array.isArray(a.damage.parts) ? a.damage.parts.filter(isObj) : []) c.rolled.add(`${Number(p.number) || 1}d${String(p.denomination)}`);
     for (const a of activitiesIn) {
       const aw = `${where} activity ${String(a.name ?? a.type ?? a.foundryId)}`;
       const fid = typeof a.foundryId === 'string' ? a.foundryId : undefined;
@@ -948,6 +993,11 @@ export function checkReply(
       const target = isObj(full.target) ? full.target : {};
       c.enumIs(`${aw} target`, isObj(target.affects) ? target.affects.type : undefined, e.targets);
       c.enumIs(`${aw} area`, isObj(target.template) ? target.template.type : undefined, e.areas);
+      // The distances the reply writes itself. A radius may be half a diameter; 5 feet is reach, or a line's usual width.
+      for (const [what, size] of [['range', isObj(rest.range) ? rest.range.value : undefined], ['area', isObj(rest.target) && isObj(rest.target.template) ? rest.target.template.size : undefined]] as const) {
+        const n = Number(size);
+        if (/^\d+$/.test(String(size ?? '')) && n !== 5 && !c.hasNumber(n) && !c.hasNumber(n * 2)) c.errors.push(`${aw} ${what}: ${n} isn't in the record's text`);
+      }
       if (isObj(rest.target) && isObj(target.template) && target.template.type === 'line' && !target.template.width)
         c.errors.push(`${aw}: a line needs its "width" beside its size (template: {"type": "line", "size": "60", "width": "5"}); 5 when the text gives none`);
       const cons = isObj(full.consumption) ? full.consumption : {};
@@ -997,6 +1047,14 @@ export function checkReply(
       // A DC of the reply's own where the text gives none. A spell's is the
       // caster's by the rules, a creature's is worked out from it.
       const newDc = isObj(a.save) && isObj(a.save.dc) ? a.save.dc : {};
+      const checkDc = isObj(a.check) && isObj(a.check.dc) ? a.check.dc.formula : undefined;
+      const castDc = isObj(a.spell) && isObj(a.spell.challenge) ? a.spell.challenge.save : undefined;
+      for (const dc of [newDc.formula, checkDc, castDc])
+        if (hasDc && /^\d+$/.test(String(dc ?? '')) && !c.hasNumber(Number(dc))) {
+          // One worked out from another ("DC 10, and 5 more for each extra dose") stands beside it.
+          const beside = activitiesIn.some((x) => x !== a && isObj(x.save) && isObj(x.save.dc) && /^\d+$/.test(String(x.save.dc.formula ?? '')) && c.hasNumber(Number(x.save.dc.formula)));
+          (beside ? c.warnings : c.errors).push(`${aw}: DC ${String(dc)} isn't in the record's text`);
+        }
       if (!hasDc && (newDc.calculation || newDc.formula) && !isSpell && !doc?.actor) {
         if (/^\d+$/.test(String(newDc.formula ?? ''))) c.errors.push(`${aw}: the text gives no DC ${String(newDc.formula)}; write the user's own`);
         else {
@@ -1022,7 +1080,7 @@ export function checkReply(
       const dmg = isObj(full.damage) ? full.damage : undefined;
       if (dmg) {
         c.enumIs(`${aw} onSave`, dmg.onSave, ['half', 'none', 'full']);
-        if (dmg.onSave === 'half' && Array.isArray(dmg.parts) && dmg.parts.length && !/\bhalf\b/.test(text))
+        if (dmg.onSave === 'half' && Array.isArray(dmg.parts) && dmg.parts.length && !/\bhal[fv]/.test(text))
           c.errors.push(`${aw}: half damage on a save, but the text never says half`);
         c.damage(`${aw} damage`, dmg.parts);
         if (isObj(dmg.critical)) c.formula(`${aw} crit bonus`, dmg.critical.bonus);
@@ -1097,7 +1155,9 @@ export function checkReply(
         continue;
       }
       for (const s of Array.isArray(rest.statuses) ? rest.statuses : [])
-        c.enumIs(`${ew} status`, s, [...e.conditions, ...e.statuses]);
+        if (e.leveledConditions.includes(String(s)))
+          c.errors.push(`${ew}: the status "${String(s)}" gives no level of it, so it does nothing. Leave it out, and say in the button's name and in leftOut how many levels to set by hand`);
+        else c.enumIs(`${ew} status`, s, [...e.conditions, ...e.statuses]);
       const enchants = enchantments.has(fullId(rest.foundryId));
       const changesIn = Array.isArray(rest.changes) ? rest.changes.filter(isObj) : [];
       for (const ch of changesIn) {
@@ -1105,6 +1165,14 @@ export function checkReply(
         if (shim[key]) {
           c.warnings.push(`${ew}: key ${key} is dnd5e's old name; rewritten to ${shim[key]}`);
           ch.key = shim[key];
+        }
+        // A value that is an object, written as a string of JSON.
+        if (typeof ch.value === 'string' && /^\s*\{\s*"/.test(ch.value)) {
+          try {
+            ch.value = JSON.parse(ch.value);
+          } catch {
+            // Left as it is: the checks below say what's wrong with it.
+          }
         }
         const has = own && (((isObj(own.system) ? own.system.changes : own.changes) ?? []) as unknown[]).some((o) => isObj(o) && o.key === ch.key);
         const onItem = refs.itemKeys.includes(String(ch.key));
@@ -1124,6 +1192,11 @@ export function checkReply(
         if (/traits\.(dr|di|dv|dm)\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, ch.value, e.damage);
         if (/details\.type\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, ch.value, e.creatureTypes);
         if (/traits\.ci\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, ch.value, e.conditions);
+        if (/traits\.size$/.test(String(ch.key))) {
+          if (ch.mode !== 'add') c.enumIs(`${ew} size`, ch.value, e.sizes);
+          else if (!/^[+-]?[1-9]$/.test(String(ch.value).trim()))
+            c.errors.push(`${ew}: ${String(ch.key)} with mode "add" takes how many sizes larger ("1", or "-1" for smaller); a size of its own takes "override"`);
+        }
         if (/\.ac\.formulas?$/.test(String(ch.key))) c.formula(`${ew} Armor Class`, isObj(ch.value) ? ch.value.formula : ch.value);
         if (/\.ac\.formulas$/.test(String(ch.key)) && (ch.mode !== 'add' || (isObj(ch.value) && !ch.value.formula)))
           c.errors.push(`${ew}: ${String(ch.key)} takes mode "add" and a value like {"formula": "13 + @abilities.dex.mod"}`);
@@ -1188,6 +1261,8 @@ export function checkReply(
         const t = String(system.type.value);
         const all = [...e.consumableTypes, ...e.lootTypes, ...e.armor, ...e.miscEquipment, ...e.weaponTypes, ...e.featureTypes, ...e.toolTypes];
         c.enumIs(`${where} system type`, t, all);
+        if (t === 'ammo') c.enumIs(`${where} ammunition subtype`, system.type.subtype, e.ammoTypes);
+        if (t === 'poison') c.enumIs(`${where} poison subtype`, system.type.subtype, e.poisonTypes);
       }
       for (const p of Array.isArray(system.properties) ? system.properties : []) c.enumIs(`${where} property`, p, e.properties);
       c.enumIs(`${where} attunement`, system.attunement, ['required', 'optional']);
