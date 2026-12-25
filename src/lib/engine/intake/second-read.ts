@@ -39,7 +39,7 @@ How to read a document:
 - A \`cast\` activity casts the named spell. Without \`activation.override\` it keeps the spell's own casting time, and without \`target.override\`, \`range.override\` or \`duration.override\` the spell's own values. \`spell.properties\` lists the parts of the spell that are ignored here (vocal, somatic, material, concentration).
 - An attack adds the weapon's own damage unless \`damage.includeBase\` is false.
 - \`target.template\` is the area that is drawn. A blank save DC counts as 0.
-- An effect with \`transfer: true\` applies while the item is worn or held. Its values can use the wearer's data (\`@prof\`, \`@details.level\`), but a roll bonus can't read \`@item.…\`: it comes out as 0. An effect named in an activity's \`effects\` is applied by that button.
+- An effect with \`transfer: true\` applies while the item is worn or held. Its values can use the wearer's data (\`@prof\`, \`@details.level\`), but a roll bonus can't read \`@item.…\`: it comes out as 0. An effect named in an activity's \`effects\` is applied by that button; \`replacement: "origin"\` on a change takes the user's numbers, otherwise they are those of whoever gets the effect.
 
 Work entry by entry. List what the text promises (each number, die, save, DC, damage type, range, area, duration, charge cost, recovery, spell, bonus, condition, who is affected), then find each in the document. Then give one verdict:
 - "wrong": using it as it is gives a wrong result at the table, or its main power is missing.

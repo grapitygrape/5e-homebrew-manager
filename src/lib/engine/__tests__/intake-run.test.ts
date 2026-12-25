@@ -924,6 +924,26 @@ describe('items beside side data, a world and the book\'s own rules', () => {
     for (const said of ['"loseAll"', '@attributes.movement.speed', 'system.details.type.value', 'system.abilities.<abl>.attack.roll.mode']) expect(text).toContain(said);
   });
 
+  it("asks whose numbers an effect's value takes, and refuses the item's in one that is always on", () => {
+    const lend = (value: string, over: object = {}, replacement?: string) =>
+      check('Moon Foil', {
+        sideData: 'keep',
+        activities: [{ quote: 'you fly as fast as you walk', type: 'utility', name: 'Glide', activation: { type: 'special' }, ...('transfer' in over ? {} : { effects: [{ foundryId: 'glide' }] }) }],
+        effects: [{ quote: 'you fly as fast as you walk', foundryId: 'glide', name: 'Glide', changes: [{ key: 'system.attributes.ac.bonus', mode: 'add', value, ...(replacement ? { replacement } : {}) }], ...over }],
+      });
+    expect(lend('@prof').errs).toContain('say whose @prof it is');
+    expect(lend('2').errs).toBe('');
+    const theirs = lend('@prof', {}, 'origin');
+    expect(theirs.errs).toBe('');
+    expect(theirs.after).toContain("@prof (the origin's)");
+    expect(lend('@prof', {}, 'user').errs).toContain('"user"');
+    expect(lend('@item.uses.max').errs).toContain('add "replacement": "origin"');
+    expect(lend('@item.uses.max', {}, 'origin').errs).toBe('');
+    // Worn: the wearer's numbers, and none of the item's.
+    expect(lend('@prof', { transfer: true }).errs).toBe('');
+    expect(lend('@item.uses.max', { transfer: true }).errs).toContain("doesn't know its item");
+  });
+
   it('takes a plain use in place of a spell the world lacks', () => {
     expect(doc('star stick').notes.join()).toContain("isn't in the world's compendia");
     const r = check('Star Stick', { activities: [{ quote: 'As a bonus action, you can use the stick to cast moonstep.', type: 'utility', name: 'Moonstep', activation: { type: 'bonus' } }] });

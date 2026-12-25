@@ -401,6 +401,7 @@ function asSideEffect(e: Obj): Obj {
             key: c.key,
             mode: c.type ?? c.mode,
             value: c.value,
+            ...(typeof c.replacement === 'string' && c.replacement ? { replacement: c.replacement } : {}),
             ...(c.priority != null ? { priority: c.priority } : {}),
             ...(typeof c.phase === 'string' && c.phase !== 'initial' ? { phase: c.phase } : {}),
           })),
@@ -555,6 +556,24 @@ function armorClassProblem(changes: Obj[]): string | undefined {
   if (calc === 'custom' && !of('formula')) return `Armor Class "custom" with no formula does nothing; ${base}`;
   if (of('formula') && calc !== 'custom') return `system.attributes.ac.formula alone does nothing; ${base}`;
   if ((calc === 'flat') !== !!of('flat')) return `system.attributes.ac.${calc === 'flat' ? 'calc "flat" alone makes it 0' : 'flat alone does nothing'}; ${base}, or system.attributes.ac.override for one nothing changes`;
+  return undefined;
+}
+
+/**
+ * What's wrong with the variables in a creature effect's value. dnd5e fills them
+ * in with the numbers of whoever has the effect, who knows no activity and no
+ * item, unless an activity applies it and the change says whose to take
+ * (`replacement`, dnd5e's `ActiveEffect5e.forApplication`).
+ */
+function whoseNumbers(change: Obj, applied: boolean): string | undefined {
+  const refs = typeof change.value === 'string' ? (change.value.match(/@[\w.-]+/g) ?? []) : [];
+  if (!refs.length) return undefined;
+  const activitys = refs.find((r) => /^@(?:item\.|mod$|scaling$)/.test(r));
+  if (activitys && !applied)
+    return `an effect that is always on doesn't know its item, so ${activitys} counts as 0. Write a value that doesn't need it, or put the bonus in "leftOut"`;
+  if (activitys && change.replacement !== 'origin') return `${activitys} is the activity's: add "replacement": "origin" to this change`;
+  if (applied && !change.replacement)
+    return `say whose ${refs[0]} it is: "replacement": "origin" for the user's, "target" for that of whoever gets the effect`;
   return undefined;
 }
 
@@ -1099,6 +1118,9 @@ export function checkReply(
                 : `${ew}: change key ${String(ch.key)} isn't one ${enchants ? 'of the ITEM KEYS' : "dnd5e's own content uses"}`,
           );
         c.enumIs(`${ew} change mode`, ch.mode, ['add', 'override', 'upgrade', 'downgrade', 'multiply', 'custom']);
+        c.enumIs(`${ew} replacement`, ch.replacement, ['origin', 'target']);
+        const whose = enchants ? undefined : whoseNumbers(ch, (rest.transfer ?? own?.transfer) !== true && applied.has(fullId(rest.foundryId)));
+        if (whose) c.errors.push(`${ew}: ${whose}`);
         if (/traits\.(dr|di|dv|dm)\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, ch.value, e.damage);
         if (/details\.type\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, ch.value, e.creatureTypes);
         if (/traits\.ci\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, ch.value, e.conditions);

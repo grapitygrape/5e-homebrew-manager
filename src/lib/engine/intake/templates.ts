@@ -9,7 +9,7 @@
  * it is part of every call's id, so a new version asks again.
  */
 
-export const TEMPLATE_VERSION = 'intake-12';
+export const TEMPLATE_VERSION = 'intake-13';
 
 export const RULES = `You turn a homebrew creator's rules text into Foundry VTT data for the dnd5e system ({{DND5E_VERSION}}, Foundry {{FOUNDRY_VERSION}}). A converter has already read each record's 5etools fields, and for most kinds some regular phrasing (the KIND guide says what); you get its reading. Your job is only what it missed: actions, saves, damage, healing, uses and conditions that the rules text states in the creator's own words. Aim for the document that plays best in dnd5e for what the text says: what a player would otherwise roll, count or remember by hand, each part on the activity that causes it. Another module's way of doing a similar thing is no guide.
 
@@ -64,7 +64,7 @@ Every activity
 
 attack   attack: { ability: ENUM ability | "spellcasting" | "" (the item's own), type: { value: "melee" | "ranged", classification: "weapon" | "spell" | "unarmed" }, bonus: "formula", flat: false, critical: { threshold: 19 } }
                  // dnd5e adds the proficiency bonus to a weapon's attack only: on any other item "bonus": "@prof"
-         damage: { includeBase: true (the weapon's own damage, the default; false leaves it out), critical: { bonus: "formula" } (more damage on a critical hit only), parts: [DAMAGE] }
+         damage: { includeBase: true (the weapon's own damage, the default; false for a hit that deals none of it: a grapple, a trip, a roll that only decides something), critical: { bonus: "formula" } (more damage on a critical hit only), parts: [DAMAGE] }
 save     save: { ability: [ENUM ability, ...], dc: { calculation: "spellcasting" | ENUM ability | "", formula: "13" } }   // calculation "" means formula
          damage: { onSave: "half" | "none" | "full", parts: [DAMAGE] }    // "half" only when the text says half on a success
 check    check: { associated: [ENUM skill or tool], ability: ENUM ability, dc: { calculation, formula } }
@@ -84,6 +84,7 @@ FORMULAS may use: numbers, dice, + - * /, floor() ceil() max() min(),
   @mod (the activity's ability modifier), @prof, @abilities.<ability>.mod, @attributes.spell.mod (spellcasting modifier),
   @classes.<class identifier>.levels, @details.level (character level), @attributes.movement.speed (walking speed), @scale.<identifier>.<scale identifier> (only those in CONTEXT, or a scale you add),
   @item.uses.max, @item.uses.spent, @scaling (how many steps the user spent, from consumption scaling), @item.level (a spell's cast level)
+  @mod, @scaling and @item… belong to an activity. An effect that is always on doesn't know them and counts them as 0: a bonus that follows the charges left goes in "leftOut". One an activity applies takes them with "replacement": "origin", as they are at that moment
 
 ITEM FIELDS (system), only what differs:
   uses: { max: "formula, no dice", spent: 0 (how many are already gone when it is found), recovery: [ { period, type, formula } ], autoDestroy: true (consumables used up) }
@@ -94,7 +95,8 @@ ITEM FIELDS (system), only what differs:
   attunement: "required" | "optional"                  // only when the text asks for attunement and the converter's reading has none
 
 EFFECT  { foundryId: "short id (letters and digits, up to 16)", name: "...", statuses: [ENUM status],
-          changes: [ { key: KEY, mode: "add" | "override" | "upgrade" | "downgrade" | "multiply" | "custom", value: "..." } ],
+          changes: [ { key: KEY, mode: "add" | "override" | "upgrade" | "downgrade" | "multiply" | "custom", value: "...", replacement: "origin" | "target" } ],
+                    // replacement: whose numbers an @ in the value takes, always said for an effect an activity applies: "origin" the user's ("they add your Charisma modifier": "@abilities.cha.mod"), "target" those of whoever gets it. Left out when "transfer" is true: it's the wearer's
           duration: { value: 1, units: "minutes" | "hours" | "rounds" | "turns" | "seconds" }
                     or, ending on a turn or a rest, { expiry: "sourceStart" | "sourceEnd" | "targetStart" | "targetEnd" | "shortRest" | "longRest" },
                     // source: whoever used the item; target: whoever has the effect. "until the start of your next turn" is sourceStart, "until the end of its next turn" targetEnd

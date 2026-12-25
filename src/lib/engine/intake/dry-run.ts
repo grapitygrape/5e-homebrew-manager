@@ -135,7 +135,7 @@ export function documentLines(doc: RecordDoc | undefined): string[] {
   for (const a of Object.values(isObj(s.activities) ? s.activities : {})) if (isObj(a)) lines.push(`  ${activityLine(a, d)}`);
   for (const e of Array.isArray(d.effects) ? d.effects.filter(isObj) : []) {
     const sys = isObj(e.system) ? e.system : {};
-    const ch = (Array.isArray(sys.changes) ? sys.changes.filter(isObj) : []).map((c) => `${String(c.key)} ${String(c.type ?? c.mode)} ${isObj(c.value) ? JSON.stringify(c.value) : String(c.value)}`);
+    const ch = (Array.isArray(sys.changes) ? sys.changes.filter(isObj) : []).map((c) => `${String(c.key)} ${String(c.type ?? c.mode)} ${isObj(c.value) ? JSON.stringify(c.value) : String(c.value)}${c.replacement ? ` (the ${String(c.replacement)}'s)` : ''}`);
     const dur = isObj(e.duration) && e.duration.value ? ` for ${String(e.duration.value)} ${String(e.duration.units ?? '')}` : '';
     lines.push(`  ${e.type === 'enchantment' ? 'enchantment' : 'effect'} "${String(e.name)}"${Array.isArray(e.statuses) && e.statuses.length ? ` [${e.statuses.join(',')}]` : ''}${ch.length ? ` ${ch.join('; ')}` : ''}${dur}${e.transfer ? ' (transfer)' : ''}`);
   }
