@@ -22,10 +22,12 @@ function spawnBackend(): ChildProcess {
     const vcvars =
       'C:\\Program Files (x86)\\Microsoft Visual Studio\\2019\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat';
     if (fs.existsSync(vcvars)) {
+      // Node escapes the quotes cmd needs around a path with spaces, so pass
+      // the line as written; /s strips the outer pair.
       return spawn(
         'cmd.exe',
-        ['/c', `"${vcvars}" >nul && cargo run -p hm-backend`],
-        { stdio: 'inherit', env },
+        ['/d', '/s', '/c', `""${vcvars}" >nul && cargo run -p hm-backend"`],
+        { stdio: 'inherit', env, windowsVerbatimArguments: true },
       );
     }
   }

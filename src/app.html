@@ -42,8 +42,15 @@
   <body data-sveltekit-preload-data="hover">
     <script>
       try {
-        if (localStorage.getItem('hbm-sidebar-collapsed') === '1') {
-          document.documentElement.classList.add('sidebar-collapsed');
+        // The Parser starts with the rail; see +layout.svelte.
+        if (
+          localStorage.getItem('hbm-sidebar-collapsed') === '1' ||
+          location.pathname.startsWith('/parser')
+        ) {
+          document.documentElement.classList.add(
+            'sidebar-rail',
+            'sidebar-collapsed',
+          );
         }
       } catch (e) {}
     </script>

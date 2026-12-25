@@ -209,6 +209,12 @@
   --mimic-pill-tracking: normal;
 }
 
+/* The rail is the column the page leaves for the sidebar; collapsed is how the
+   sidebar itself draws. Hovering the rail drops only the second, so the full
+   sidebar opens over the page without moving it. */
+html.sidebar-rail {
+  --sidebar-column: var(--sidebar-w-collapsed);
+}
 html.sidebar-collapsed {
   --sidebar-w: var(--sidebar-w-collapsed);
 }
@@ -313,9 +319,21 @@ code {
 /* App shell - global so grid survives client hydration (scoped layout styles flash then drop in dev). */
 .shell {
   display: grid;
-  grid-template-columns: var(--sidebar-w, 15.5rem) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-column, 15.5rem) minmax(0, 1fr);
   min-height: 100vh;
   transition: grid-template-columns var(--sidebar-duration) var(--sidebar-ease);
+}
+.shell > .sidebar {
+  position: relative;
+  /* Over the page's own sticky bars and menus (up to 20) when it opens. */
+  z-index: 30;
+  inline-size: var(--sidebar-w);
+  transition:
+    inline-size var(--sidebar-duration) var(--sidebar-ease),
+    box-shadow var(--sidebar-duration) var(--sidebar-ease);
+}
+html.sidebar-rail:not(.sidebar-collapsed) .shell > .sidebar {
+  box-shadow: 0.5rem 0 1.5rem rgb(0 0 0 / 0.45);
 }
 
 /* Collapse rules live here (not scoped layout CSS) so the icon rail is
@@ -336,8 +354,10 @@ html.sidebar-collapsed .nav-item span {
   .shell {
     grid-template-columns: 1fr;
   }
-  html.sidebar-collapsed {
-    --sidebar-w: 15.5rem;
+  .shell > .sidebar,
+  html.sidebar-rail:not(.sidebar-collapsed) .shell > .sidebar {
+    inline-size: auto;
+    box-shadow: none;
   }
   html.sidebar-collapsed .nav-item span {
     opacity: 1;

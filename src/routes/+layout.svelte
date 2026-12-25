@@ -6,6 +6,9 @@
   $app/state (the modern, store-free page object). Add a view = add a route
   folder + one nav entry below. Collapse to an icon rail is a class on <html>
   so first paint matches localStorage (see the boot script in app.html).
+  Hovering the rail, or tabbing into it, opens the full sidebar over the page.
+  The Parser needs the width, so each visit starts with the rail; expanding it
+  there lasts for the visit and leaves the saved choice alone.
 
   SETUP GATE: the desktop app goes to /setup until setup has been finished
   once, and /setup renders without the shell.
@@ -62,7 +65,46 @@
   // The desktop app or a container: where a coding agent can reach the app.
   let agentReachable = $state(false);
 
-  let collapsed = $state(false);
+  // null until localStorage is read; the boot script's classes hold till then.
+  let savedCollapsed = $state<boolean | null>(null);
+  let parserCollapsed = $state(true);
+  const onParser = $derived(page.url.pathname.startsWith('/parser'));
+  const collapsed = $derived(
+    onParser ? parserCollapsed : (savedCollapsed ?? false),
+  );
+  // The rail is open over the page, by pointer or keyboard.
+  let peeking = $state(false);
+  let peekTimer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => {
+    if (!onParser) parserCollapsed = true;
+  });
+
+  $effect(() => {
+    if (savedCollapsed === null) return;
+    const root = document.documentElement.classList;
+    root.toggle('sidebar-rail', collapsed);
+    root.toggle('sidebar-collapsed', collapsed && !peeking);
+  });
+
+  // The short wait keeps a pointer passing over the rail from opening it.
+  function peekOnHover(e: PointerEvent) {
+    if (e.pointerType === 'touch' || !collapsed) return;
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => (peeking = true), 120);
+  }
+  function peekOnFocus(e: FocusEvent) {
+    if (collapsed && (e.target as Element).matches(':focus-visible'))
+      peeking = true;
+  }
+  function endPeek() {
+    clearTimeout(peekTimer);
+    peeking = false;
+  }
+  function endPeekOnBlur(e: FocusEvent) {
+    const sidebar = e.currentTarget as HTMLElement;
+    if (!sidebar.contains(e.relatedTarget as Node | null)) endPeek();
+  }
 
   function navTitle(href: string, label: string): string {
     const n = href === '/files' ? indexMismatch.count : 0;
@@ -103,8 +145,7 @@
   onMount(() => {
     // Releases are checked in the desktop app and a container, not in dev.
     let stopUpdates: (() => void) | undefined;
-    collapsed =
-      document.documentElement.classList.contains('sidebar-collapsed');
+    savedCollapsed = localStorage.getItem(STORAGE_KEY) === '1';
     // The gist may name the Foundry importer; until it answers, the last name is shown.
     void loadRadioactiveName();
     // Free icons until the Tools source checkout supplies its Pro ones.
@@ -167,9 +208,13 @@
   const busy = $derived(!!navigating.to || cacheActivity.refreshing);
 
   function toggleCollapsed() {
-    collapsed = !collapsed;
-    document.documentElement.classList.toggle('sidebar-collapsed', collapsed);
-    localStorage.setItem(STORAGE_KEY, collapsed ? '1' : '0');
+    endPeek();
+    if (onParser) {
+      parserCollapsed = !parserCollapsed;
+      return;
+    }
+    savedCollapsed = !collapsed;
+    localStorage.setItem(STORAGE_KEY, savedCollapsed ? '1' : '0');
   }
 </script>
 
@@ -179,7 +224,13 @@
   </main>
 {:else if ready}
   <div class="shell">
-    <aside class="sidebar">
+    <aside
+      class="sidebar"
+      onpointerenter={peekOnHover}
+      onpointerleave={endPeek}
+      onfocusin={peekOnFocus}
+      onfocusout={endPeekOnBlur}
+    >
       <nav>
         {#each nav as item (item.href)}
           {#if item.divider}
@@ -213,7 +264,9 @@
             class="nav-item"
             class:active={isActive(item.href)}
             aria-current={isActive(item.href) ? 'page' : undefined}
-            title={collapsed ? navTitle(item.href, item.label) : undefined}
+            title={collapsed && !peeking
+              ? navTitle(item.href, item.label)
+              : undefined}
           >
             <i
               class={[

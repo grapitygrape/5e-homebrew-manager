@@ -694,7 +694,7 @@ Subraces are a **separate entity type** — they live in the `subrace` array, no
       <span class="prop-type">object</span>
     </div>
     <div class="prop-card-val">
-      A map of property name to <code>true</code>. Four properties are normally <em>combined</em> with the parent's: <code>ability</code>, <code>traitTags</code>, <code>languageProficiencies</code> and <code>skillProficiencies</code>. Naming one here makes the subrace's value replace the parent's instead. Every other property the subrace sets already replaces the parent's, and <code>entries</code> are always added after the parent's.
+      A map of property name to <code>true</code>. Four properties are normally <em>combined</em> with the parent's: <code>ability</code>, <code>traitTags</code>, <code>languageProficiencies</code> and <code>skillProficiencies</code>. Naming one here makes the subrace's value replace the parent's instead. Every other property the subrace sets already replaces the parent's, and <code>entries</code> are added after the parent's. To replace one of the parent's entries instead, give the subrace's entry <code>"data": { "overwrite": "Parent Entry Name" }</code>; the name is matched without regard to case.
       <pre><code class="language-json">"overwrite": { "ability": true }</code></pre>
     </div>
   </div>

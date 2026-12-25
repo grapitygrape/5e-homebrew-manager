@@ -143,7 +143,7 @@ The schema **requires <code>name</code>, <code>source</code>, <code>size</code> 
       <code>skill</code>
       <span class="prop-type">object</span>
     </div>
-    <div class="prop-card-val">Skill bonuses, e.g. <code>{"perception":"+4"}</code>. Standard skill names use lowercase keys. Custom or homebrew skills use a UID key: <code>{"gaming set|MySource":"+5"}</code>. To describe the skill itself, see <a href="skill-conversion.md">skill-conversion.md</a>.</div>
+    <div class="prop-card-val">Skill bonuses, e.g. <code>{"perception":"+4"}</code>. Standard skill names use lowercase keys. Custom or homebrew skills use a lowercase <code>name|source</code> key: <code>{"gaming set|mysource":"+5"}</code>. To describe the skill itself, see <a href="skill-conversion.md">skill-conversion.md</a>.</div>
   </div>
 </div>
 

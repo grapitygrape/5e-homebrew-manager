@@ -18,7 +18,7 @@
     collisions for the whole document (POST /api/lint with the editor text),
     every object's schema and link issues, and where to submit the file.
   - CompactOutline: every object's name, small, left of the editor; shown
-    only when the Parser is wider than 1200px.
+    only when the Parser is wider than 1100px.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -157,12 +157,16 @@
     display: none;
   }
   /* Room to spare: add the compact outline as a column left of the editor. */
-  @container parser (width > 1200px) {
+  @container parser (width > 1100px) {
     .panes:has(> :global(.compact-outline)) {
       grid-template-columns: 12rem 1fr 380px;
     }
     .panes > :global(.compact-outline) {
       display: flex;
+    }
+    /* No gap between the outline and the editor; the editor takes the space. */
+    .panes:has(> :global(.compact-outline)) > .editor-pane {
+      margin-inline-start: calc(-1 * var(--space-4));
     }
   }
   .editor-pane {
