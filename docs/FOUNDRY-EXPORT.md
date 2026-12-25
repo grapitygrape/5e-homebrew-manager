@@ -257,7 +257,7 @@ record it; the official packs leave it 0).
 
 Score an export from 5etools-rebuild's folder. It reads the reference
 compendia straight from the Foundry install (`FOUNDRY_DATA`, else
-`E:\Foundry v14\Data`), so nothing is dumped by hand; `npm run foundry:refs`
+that repo's `scripts/foundry-data.local.json`), so nothing is dumped by hand; `npm run foundry:refs`
 lists the compendium ids. Each compendium the export makes is scored with its
 own comparison: spells as below, and classes by their class data and every
 advancement by type and level, with granted features compared by the names

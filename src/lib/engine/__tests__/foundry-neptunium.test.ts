@@ -24,14 +24,14 @@ const on = { enabled: true, blocklistPlayers: true, blocklistGms: true };
 describe('foundryDataRelative', () => {
   it("takes the path under Foundry's Data folder", () => {
     expect(foundryDataRelative(SERVER)).toBe('assets/homebrew');
-    expect(foundryDataRelative('E:/Foundry v14/Data/assets/homebrew/')).toBe(
+    expect(foundryDataRelative('C:/Foundry/Data/assets/homebrew/')).toBe(
       'assets/homebrew',
     );
   });
 
   it("is null for a site's homebrew folder or Data itself", () => {
     expect(foundryDataRelative('W:/5e/homebrew')).toBeNull();
-    expect(foundryDataRelative('E:/Foundry v14/Data')).toBeNull();
+    expect(foundryDataRelative('C:/Foundry/Data')).toBeNull();
   });
 });
 
