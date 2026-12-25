@@ -83,7 +83,7 @@ A book is split across the two arrays: every `book` entry should have a matching
     "header": "Path of the Spellblade",
     "statblock": true,
     "tag": "subclass",
-    "uid": "Spellblade|Barbarian|PHB|MLS"
+    "uid": "Spellblade|Barbarian|PHB|LittleSourcebook"
   }
 ]</code></pre>
           <p><strong>Dependency rules (<code>dependentRequired</code>).</strong> Three of these keys may not appear on their own:</p>
@@ -167,7 +167,7 @@ A book is split across the two arrays: every `book` entry should have a matching
 
 - `{@book name|id}`: link to a whole book, e.g. `{@book Atlas of the Thornreach|AtlasThornreach24}`
 - `{@book displayText|id|chapter|section}`: deep-link into a chapter/section, e.g. `{@book Chapter 2|AtlasThornreach24|2|peoples of the thornreach}`
-- `{@adventure name|id}`: link to an adventure (the `adventure`/`adventureData` analogue), e.g. `{@adventure The Sunken Barrow|SBW}`
+- `{@adventure name|id}`: link to an adventure (the `adventure`/`adventureData` analogue), e.g. `{@adventure The Sunken Barrow|SunkenBarrow}`
 
 ---
 
@@ -180,14 +180,14 @@ A small supplement with two chapters and front matter. Note the Preface omits `o
 ```json
 {
   "name": "My Little Sourcebook",
-  "id": "MLS",
-  "source": "MLS",
+  "id": "LittleSourcebook",
+  "source": "LittleSourcebook",
   "group": "homebrew",
   "published": "2026-06-15",
   "author": "Jane Homebrewer",
   "cover": {
     "type": "internal",
-    "path": "covers/MLS.webp"
+    "path": "covers/LittleSourcebook.webp"
   },
   "contents": [
     { "name": "Preface" },

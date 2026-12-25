@@ -13,7 +13,11 @@
   import type { ParserController } from '#lib/state/parser-controller.svelte.ts';
   import { PendingAction } from '#lib/state/pending-action.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
-  import { convertTypes } from '#lib/engine/audit/index.ts';
+  import {
+    ARRAY_PROP_TO_GUIDE,
+    convertTypes,
+    groupByGuide,
+  } from '#lib/engine/audit/index.ts';
   import type { ConversionRun } from '#lib/engine/conversion-runs.ts';
   import { errorText } from '#lib/util.ts';
   import Badge from '#lib/ui/Badge.svelte';
@@ -43,7 +47,12 @@
     'Check content',
     'Add converted content to your source',
   ];
-  const TYPES = convertTypes().sort((a, b) => a.label.localeCompare(b.label));
+  const TYPES = convertTypes();
+  // The same headings and order as Schema Reference and Conversion Guides.
+  const TYPE_GROUPS = groupByGuide(
+    TYPES,
+    (t) => (ARRAY_PROP_TO_GUIDE as Record<string, string>)[t.type],
+  );
   const WHEN = new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -295,12 +304,26 @@
             role="group"
             aria-label="Types to convert"
           >
-            {#each TYPES as t (t.type)}
-              <TogglePill
-                data-action="type-pill"
-                pressed={wizard.types?.includes(t.type) ?? false}
-                onclick={() => toggleType(t.type)}>{t.label}</TogglePill
+            {#each TYPE_GROUPS as group, i (group.label)}
+              <div
+                class="wizard-types-group"
+                role="group"
+                aria-labelledby="wizard-types-group-{i}"
               >
+                <span
+                  class="wizard-types-group-label"
+                  id="wizard-types-group-{i}">{group.label}</span
+                >
+                <div class="wizard-types-pills">
+                  {#each group.items as t (t.type)}
+                    <TogglePill
+                      data-action="type-pill"
+                      pressed={wizard.types?.includes(t.type) ?? false}
+                      onclick={() => toggleType(t.type)}>{t.label}</TogglePill
+                    >
+                  {/each}
+                </div>
+              </div>
             {/each}
           </div>
         {:else}
@@ -462,6 +485,22 @@
   }
 
   .wizard-types-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .wizard-types-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+
+  .wizard-types-group-label {
+    color: var(--text-muted);
+  }
+
+  .wizard-types-pills {
     display: flex;
     flex-wrap: wrap;
     gap: 0.375rem;

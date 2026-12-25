@@ -252,26 +252,26 @@ A modern 2024-style condition featuring nested header entries to group and name 
 
 ```json
 {
-  "name": "Blinded",
-  "source": "XPHB",
-  "page": 361,
+  "name": "Dazzled",
+  "source": "MyBrew",
+  "page": 21,
   "entries": [
-    "While you have the Blinded condition, you experience the following effects.",
+    "While you have the Dazzled condition, you experience the following effects.",
     {
       "type": "entries",
       "entries": [
         {
           "type": "entries",
-          "name": "Can't See",
+          "name": "Swimming Vision",
           "entries": [
-            "You can't see and automatically fail any ability check that requires sight."
+            "You can't see anything more than 30 feet away from you."
           ]
         },
         {
           "type": "entries",
           "name": "Attacks Affected",
           "entries": [
-            "{@action Attack|XPHB} rolls against you have {@variantrule Advantage|XPHB}, and your attack rolls have {@variantrule Disadvantage|XPHB}."
+            "The first attack roll you make on each of your turns has {@variantrule Disadvantage|XPHB}."
           ]
         }
       ]
@@ -280,18 +280,18 @@ A modern 2024-style condition featuring nested header entries to group and name 
 }
 ```
 
-### Example 3: Status (Concentration)
+### Example 3: Status (Trailed)
 
 A tracking status that represents a state of being rather than a mechanical combat penalty.
 
 ```json
 {
-  "name": "Concentration",
-  "source": "PHB",
-  "page": 203,
+  "name": "Trailed",
+  "source": "MyBrew",
+  "page": 22,
   "entries": [
-    "Some spells require you to maintain {@status concentration} in order to keep their magic active. If you lose {@status concentration}, such a spell ends.",
-    "You can end {@status concentration} at any time (no action required)."
+    "Someone is following your tracks. While you are {@status trailed|MyBrew}, the creature trailing you knows which direction you last traveled in.",
+    "The status ends when you cross running water or finish a long rest somewhere hidden."
   ]
 }
 ```

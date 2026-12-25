@@ -118,66 +118,65 @@
 
 ## Examples
 
-### Example 1: Standard Action (Grapple)
+### Example 1: Standard Action (Shoulder Through)
 
 A standard combat action that uses 1 action and references a condition.
 
 ```json
 {
-  "name": "Grapple",
-  "source": "PHB",
-  "page": 195,
+  "name": "Shoulder Through",
+  "source": "MyBrew",
+  "page": 12,
   "time": [{ "number": 1, "unit": "action" }],
   "entries": [
-    "When you want to grab a creature or wrestle with it, you can use the Attack action to make a special melee attack, a grapple. If you're able to make multiple attacks with the Attack action, this attack replaces one of them.",
-    "The target of your grapple must be no more than one size larger than you and must be within your reach. Using at least one free hand, you try to seize the target by making a grapple check instead of an attack roll: a Strength (Athletics) check contested by the target's Strength (Athletics) or Dexterity (Acrobatics) check (the target chooses the ability to use).",
-    "If you succeed, you subject the target to the {@condition grappled} condition."
+    "You lower your shoulder and force a path through a crowd. Choose one creature within your reach that is no more than one size larger than you, and make a Strength (Athletics) check contested by its Strength (Athletics) check.",
+    "If you win, you move through its space without spending extra movement. If you lose, the creature can use its reaction to give you the {@condition grappled} condition."
   ],
   "seeAlsoAction": ["Shove", "Brace|MyBrew"]
 }
 ```
 
-### Example 2: Action with Nested Entries (Attack)
+### Example 2: Action with Nested Entries (Rally)
 
 A complex action using nested headers and text to outline detailed rules.
 
 ```json
 {
-  "name": "Attack",
-  "source": "XPHB",
-  "page": 361,
+  "name": "Rally",
+  "source": "MyBrew",
+  "page": 13,
   "time": [{ "number": 1, "unit": "action" }],
   "entries": [
-    "When you take the Attack action, you can make one attack roll with a weapon or an {@variantrule Unarmed Strike|XPHB}.",
+    "When you take the Rally action, one ally within 30 feet who can hear you has {@variantrule Advantage|XPHB} on the next saving throw it makes before the start of your next turn.",
     {
       "type": "entries",
       "entries": [
         {
           "type": "entries",
-          "name": "Equipping and Unequipping Weapons",
+          "name": "Rallying from Cover",
           "entries": [
-            "You can either equip or unequip one weapon when you make an attack as part of this action."
+            "You can take this action while you have the {@condition Prone|XPHB} condition, but your ally must then be within 10 feet of you."
           ]
         }
       ]
     }
   ],
-  "seeAlsoAction": ["Two-Weapon Fighting|XPHB"]
+  "seeAlsoAction": ["Help|XPHB"]
 }
 ```
 
-### Example 3: Reaction Action (Opportunity Attack)
+### Example 3: Reaction Action (Interpose)
 
 An action triggered as a reaction to a specific combat event.
 
 ```json
 {
-  "name": "Opportunity Attack",
-  "source": "PHB",
-  "page": 195,
+  "name": "Interpose",
+  "source": "MyBrew",
+  "page": 13,
   "time": [{ "number": 1, "unit": "reaction" }],
   "entries": [
-    "You can make an opportunity attack when a hostile creature that you can see moves out of your reach. To make the opportunity attack, you use your reaction to make one melee attack against the provoking creature. The attack occurs right before the creature leaves your reach."
+    "You can step in front of an ally when a creature you can see hits it with a melee attack. To do so, you must be within 5 feet of the ally. You use your reaction, swap places with it, and take the attack's damage in its place."
   ]
 }
 ```

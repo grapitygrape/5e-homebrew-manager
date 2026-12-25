@@ -12,10 +12,12 @@
 - The browser's own search box for the site searches your site, using the site address in Settings.
 - Publish leaves out the site's tests, source zips and other files visitors never load.
 - Conversion Guides: 32 new guides, so every homebrew type you can write has one (character options, facilities, cults and boons, objects, languages, diseases, statuses, skills, senses, encounter and name tables, spell lists, item lookups and more). Every guide has examples, checked against the schema.
-- Conversion Guides and Schema Reference list types under headings (Items, Spells, Creatures, Characters, Rules and reference, World and adventure).
+- Conversion Guides and Schema Reference list types under headings (Items, Spells, Creatures, Characters, Rules and reference, World and adventure). So does Pick types in the conversion wizard.
 - Lists: send a creatures list to a Wild Shape, Polymorph or summon activity in Foundry, on a world item or one an actor owns.
 - Lists: an items list sent to an actor makes a working Item Piles merchant, with the prices the Lists page shows. New merchant makes one from the Send dialog. Groups and encounters are targets too.
 - Lists: fixes to sends found against a live world: prices, scroll counts, encounters, containers, entries your replacement rules swap, and services that sold only once. Bridge 1.18.0.
+- Homebrew File Builder: the outline beside the editor shows on narrower windows, and the menu starts collapsed there to leave it room. A collapsed menu opens when you hover over it, on any page.
+- Replace Content only warns about a mapping when its replacement is blocked. Blocking just the original is fine: links to it still open the new version.
 
 # v0.13.0
 

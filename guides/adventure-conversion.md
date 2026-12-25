@@ -218,9 +218,9 @@ No other keys are permitted — the adventure object is closed, so a typo is a v
 
 | Tag                                                  | Example                                                        | Use                                     |
 | ---------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------- |
-| `{@adventure name\|id}`                              | `{@adventure The Sunken Barrow\|SBW}`                          | Link to a whole adventure               |
+| `{@adventure name\|id}`                              | `{@adventure The Sunken Barrow\|SunkenBarrow}`                 | Link to a whole adventure               |
 | `{@adventure displayText\|id\|chapter\|section}`     | `{@adventure Chapter 2\|LMoP\|2\|goblin arrows}`               | Deep-link into an adventure chapter     |
-| `{@book name\|id}`                                   | `{@book My Little Sourcebook\|MLS}`                            | Link to a book (the `book` analogue)    |
+| `{@book name\|id}`                                   | `{@book My Little Sourcebook\|LittleSourcebook}`               | Link to a book (the `book` analogue)    |
 
 ---
 
@@ -231,8 +231,8 @@ No other keys are permitted — the adventure object is closed, so a typo is a v
 ```json
 {
   "name": "The Sunken Barrow",
-  "id": "SBW",
-  "source": "SBW",
+  "id": "SunkenBarrow",
+  "source": "SunkenBarrow",
   "group": "homebrew",
   "published": "2026-06-15",
   "storyline": "Miscellaneous",
@@ -255,8 +255,8 @@ No other keys are permitted — the adventure object is closed, so a typo is a v
 ```json
 {
   "name": "Shadows over Greywater",
-  "id": "SOB",
-  "source": "SOB",
+  "id": "GreywaterShadows",
+  "source": "GreywaterShadows",
   "parentSource": "MyBrewAnthology",
   "publishedOrder": 2,
   "group": "organized-play",
@@ -266,12 +266,12 @@ No other keys are permitted — the adventure object is closed, so a typo is a v
   "level": { "custom": "Tier 2 (levels 5–10)" },
   "cover": {
     "type": "external",
-    "url": "https://raw.githubusercontent.com/TheGiddyLimit/homebrew-img/refs/heads/main/img/SOB/cover.webp"
+    "url": "https://example.com/img/GreywaterShadows/cover.webp"
   },
   "coverCredit": "Art by Jane Doe, used with permission",
   "alAveragePlayerLevel": 7,
   "alLength": { "exact": 4 },
-  "alId": "DDAL-SOB-02",
+  "alId": "DDAL-GREY-02",
   "contents": [
     { "name": "Adventure Primer" },
     { "name": "The Harbormaster's Summons", "ordinal": { "type": "part", "identifier": 1 } }

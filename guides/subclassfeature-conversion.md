@@ -407,50 +407,50 @@ Same as class features. See [classfeature-conversion.md](classfeature-conversion
 
 ## Complete Examples
 
-### Example 1: Simple Subclass Feature (Evocation Savant)
+### Example 1: Simple Subclass Feature (Tide Savant)
 
 A basic subclass feature gained at level 2 with a simple text description.
 
 ```json
 {
-  "name": "Evocation Savant",
-  "source": "PHB",
-  "page": 115,
+  "name": "Tide Savant",
+  "source": "MyBrew",
+  "page": 17,
   "className": "Wizard",
   "classSource": "PHB",
-  "subclassShortName": "Evocation",
-  "subclassSource": "PHB",
+  "subclassShortName": "Tides",
+  "subclassSource": "MyBrew",
   "level": 2,
   "header": 1,
   "entries": [
-    "Beginning when you select this school at 2nd level, the gold and time you must spend to copy an abjuration spell into your spellbook is halved."
+    "Beginning when you select this school at 2nd level, you can breathe water, and your spellbook can't be damaged by it."
   ]
 }
 ```
 
-### Example 2: Subclass Feature with References (School of Evocation)
+### Example 2: Subclass Feature with References (School of Tides)
 
 A parent feature that embeds `refSubclassFeature` references to sibling features gained at the same level.
 
 ```json
 {
-  "name": "School of Evocation",
-  "source": "PHB",
-  "page": 115,
+  "name": "School of Tides",
+  "source": "MyBrew",
+  "page": 17,
   "className": "Wizard",
   "classSource": "PHB",
-  "subclassShortName": "Evocation",
-  "subclassSource": "PHB",
+  "subclassShortName": "Tides",
+  "subclassSource": "MyBrew",
   "level": 2,
   "entries": [
-    "The School of Evocation focuses on magic that creates powerful elemental effects.",
+    "Wizards of the School of Tides study magic that rises and falls, and time their spells to the pull of the moon.",
     {
       "type": "refSubclassFeature",
-      "subclassFeature": "Evocation Savant|Wizard||Evocation||2"
+      "subclassFeature": "Tide Savant|Wizard||Tides|MyBrew|2"
     },
     {
       "type": "refSubclassFeature",
-      "subclassFeature": "Sculpt Spells|Wizard||Evocation||2"
+      "subclassFeature": "Undertow|Wizard||Tides|MyBrew|2"
     }
   ]
 }

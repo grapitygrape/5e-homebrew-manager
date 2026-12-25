@@ -500,13 +500,13 @@ A standard optional feature that requires the character to know a specific cantr
 
 ```json
 {
-  "name": "Agonizing Blast",
-  "source": "PHB",
-  "page": 110,
+  "name": "Gravechill Grip",
+  "source": "MyBrew",
+  "page": 15,
   "featureType": ["EI"],
-  "prerequisite": [{ "spell": ["eldritch blast#c"] }],
+  "prerequisite": [{ "spell": ["chill touch#c"] }],
   "entries": [
-    "When you cast {@spell eldritch blast}, add your Charisma modifier to the damage it deals on a hit."
+    "When you hit a creature with {@spell chill touch}, its speed is reduced by 10 feet until the start of your next turn."
   ]
 }
 ```

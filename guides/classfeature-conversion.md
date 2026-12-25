@@ -464,45 +464,45 @@ The referenced "Martial Archetype" feature typically has minimal or no content; 
 
 ## Complete Examples
 
-### Example 1: Simple Class Feature (Second Wind)
+### Example 1: Simple Class Feature (Steadying Breath)
 
 A standard class feature gained at level 1 with a simple text description and dice tags.
 
 ```json
 {
-  "name": "Second Wind",
-  "source": "PHB",
-  "page": 72,
-  "className": "Fighter",
-  "classSource": "PHB",
+  "name": "Steadying Breath",
+  "source": "MyBrew",
+  "page": 6,
+  "className": "Spellblade",
+  "classSource": "MyBrew",
   "level": 1,
   "entries": [
-    "You have a limited well of stamina that you can draw on to protect yourself from harm. On your turn, you can use a bonus action to regain hit points equal to {@dice 1d10 + your fighter level}.",
-    "Once you use this feature, you must finish a short or long rest before you can use it again."
+    "You can draw on your blade's magic to keep yourself upright. As a bonus action, you gain temporary hit points equal to {@dice 1d6} + your spellblade level.",
+    "Once you use this feature, you can't use it again until you finish a short or long rest."
   ]
 }
 ```
 
-### Example 2: Class Feature with Header (Spellcasting)
+### Example 2: Class Feature with Header (Etched Spells)
 
 A multi-part class feature that utilizes subheadings to break down complex spellcasting rules.
 
 ```json
 {
-  "name": "Spellcasting",
-  "source": "PHB",
-  "page": 112,
-  "className": "Wizard",
-  "classSource": "PHB",
+  "name": "Etched Spells",
+  "source": "MyBrew",
+  "page": 6,
+  "className": "Spellblade",
+  "classSource": "MyBrew",
   "level": 1,
   "header": 1,
   "entries": [
-    "As a student of arcane magic, you have a spellbook containing spells that show the first glimmerings of your true power.",
+    "You cast spells by tracing the runes etched into your weapon, which holds the first few you have mastered.",
     {
       "type": "entries",
       "name": "Cantrips",
       "entries": [
-        "At 1st level, you know three cantrips of your choice from the wizard spell list."
+        "At 1st level, your weapon holds two cantrips of your choice from the wizard spell list."
       ]
     }
   ]

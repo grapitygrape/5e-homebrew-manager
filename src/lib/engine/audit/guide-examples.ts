@@ -16,6 +16,8 @@
  *     with no `source`) is an entry of the guide's type;
  *   - an object whose keys are brew arrays (`{ "reward": [...], ... }`) is a file
  *     excerpt: its entries are checked, a missing `_meta` is not.
+ *   An entry's own `source` has to be one homebrew can use, not an official code.
+ *   What it copies from or refers to can be official.
  *   Everything else is a fragment and is left alone: property snippets, blocks
  *   elided with `...`, `jsonc` blocks, and anything inside `<pre>`.
  *
@@ -62,6 +64,9 @@ interface JsonBlock {
   lead: string;
 }
 
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+
 // Enough of a `_meta` for a file excerpt that leaves its own out.
 const STAND_IN_META = {
   sources: [
@@ -76,6 +81,25 @@ const STAND_IN_META = {
   dateLastModified: 1768435200,
   edition: 'classic',
 };
+
+/** The sources entries give themselves; a generic variant keeps it in `inherits`. */
+const sourcesOf = (entries: unknown[]): string[] => [
+  ...new Set(
+    entries
+      .filter(isObject)
+      .map((e) => e.source ?? (isObject(e.inherits) && e.inherits.source))
+      .filter((s): s is string => typeof s === 'string'),
+  ),
+];
+
+/** The stand-in with the entries' own sources, so the schema's rules for a source apply. */
+function metaFor(entries: unknown[]): Record<string, unknown> {
+  const own = sourcesOf(entries).map((json) => ({
+    ...STAND_IN_META.sources[0],
+    json,
+  }));
+  return own.length ? { ...STAND_IN_META, sources: own } : STAND_IN_META;
+}
 
 const STRING_RE = /"(?:[^"\\]|\\.)*"/g;
 // "Goes in `baseitem`.", "They go in the **`magicvariant`** array".
@@ -102,9 +126,6 @@ function jsonBlocks(markdown: string): JsonBlock[] {
   }
   return out;
 }
-
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** `...` outside a string: the block is cut short on purpose. */
 const isElided = (text: string): boolean =>
@@ -144,10 +165,19 @@ export function createGuideExampleChecker(
       keys: number,
       doc: Record<string, unknown>,
       strip: string,
+      standIn = true,
     ): void => {
       const issues = validator.validate(doc, 'brew');
       examples.push({ line, kind, name, keys, valid: !issues.length });
+      const badSources = new Set<string>();
       for (const i of issues) {
+        // The rest of the stand-in `_meta` is valid, so a problem there is a source.
+        const sourceAt = /^\/_meta\/sources\/(\d+)/.exec(i.pointer);
+        if (standIn && sourceAt) {
+          const { sources } = doc._meta as typeof STAND_IN_META;
+          badSources.add(sources[Number(sourceAt[1])].json);
+          continue;
+        }
         const at = i.pointer.startsWith(strip)
           ? i.pointer.slice(strip.length)
           : i.pointer;
@@ -156,6 +186,11 @@ export function createGuideExampleChecker(
           message: `${name}${at ? ` ${at}` : ''}: ${i.message}`,
         });
       }
+      for (const source of badSources)
+        problems.push({
+          line,
+          message: `${name}: homebrew can't use the source "${source}" (see meta.md)`,
+        });
     };
 
     for (const block of jsonBlocks(markdown)) {
@@ -172,7 +207,7 @@ export function createGuideExampleChecker(
       }
 
       if (isObject(value) && '_meta' in value) {
-        check(block.line, 'file', 'file', Object.keys(value).length, value, '');
+        check(block.line, 'file', 'file', Object.keys(value).length, value, '', false);
         continue;
       }
 
@@ -200,7 +235,7 @@ export function createGuideExampleChecker(
             prop,
             `${prop} "${String(entry.name ?? entry.id)}"`,
             Object.keys(entry).length,
-            { _meta: STAND_IN_META, [prop]: [entry] },
+            { _meta: metaFor([entry]), [prop]: [entry] },
             `/${prop}/0`,
           );
         continue;
@@ -218,7 +253,7 @@ export function createGuideExampleChecker(
           'file',
           'file excerpt',
           Object.keys(value).length,
-          { _meta: STAND_IN_META, ...value },
+          { _meta: metaFor(Object.values(value).flat()), ...value },
           '',
         );
     }

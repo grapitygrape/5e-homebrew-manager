@@ -268,7 +268,7 @@ Subclasses can add or override spellcasting properties. Structure is identical t
     </div>
     <div class="prop-card-val">
       Homebrew use only — adds this subclass to spell list indexes, so each spell's page lists it. Does not enable VTT import; use <code>additionalSpells</code> for that.
-      <p>A homebrew subclass that grants spells (domain, oath, patron or circle spells) writes <strong>both</strong>: <code>additionalSpells</code> for the grant, and <code>subclassSpells</code> listing the same spells. Official subclasses (like Example 2 below) leave it out, because their spell lists are generated. Each item is a spell UID: <code>"name"</code> for a PHB spell, <code>"name|source"</code> otherwise.</p>
+      <p>A homebrew subclass that grants spells (domain, oath, patron or circle spells) writes <strong>both</strong>: <code>additionalSpells</code> for the grant, and <code>subclassSpells</code> listing the same spells, as Example 2 below does. Official subclasses leave it out, because their spell lists are generated. Each item is a spell UID: <code>"name"</code> for a PHB spell, <code>"name|source"</code> otherwise.</p>
       <pre><code class="language-json">"subclassSpells": ["identify", "heat metal", "arcane ablation|KT-CLL"]</code></pre>
     </div>
   </div>
@@ -474,58 +474,67 @@ The copy below re-homes the PHB Evocation school onto your own source and swaps 
 
 ## Complete Examples
 
-### Example 1: Simple Subclass (Path of the Berserker)
+### Example 1: Simple Subclass (Path of the Avalanche)
 
 A standard subclass gained at level 3, showing core properties and basic level progression.
 
 ```json
 {
-  "name": "Path of the Berserker",
-  "shortName": "Berserker",
-  "source": "PHB",
-  "page": 49,
+  "name": "Path of the Avalanche",
+  "shortName": "Avalanche",
+  "source": "MyBrew",
+  "page": 8,
   "className": "Barbarian",
   "classSource": "PHB",
   "subclassFeatures": [
-    "Path of the Berserker|Barbarian||Berserker||3",
-    "Frenzy|Barbarian||Berserker||3",
-    "Mindless Rage|Barbarian||Berserker||6",
-    "Intimidating Presence|Barbarian||Berserker||10",
-    "Retaliation|Barbarian||Berserker||14"
+    "Path of the Avalanche|Barbarian||Avalanche|MyBrew|3",
+    "Gathering Momentum|Barbarian||Avalanche|MyBrew|3",
+    "Snowblind|Barbarian||Avalanche|MyBrew|6",
+    "Unstoppable Slide|Barbarian||Avalanche|MyBrew|10",
+    "Bury the Valley|Barbarian||Avalanche|MyBrew|14"
   ]
 }
 ```
 
-### Example 2: Subclass with Additional Spells (Circle of the Land)
+### Example 2: Subclass with Additional Spells (Circle of the Fen)
 
 A caster subclass that defines domain spells automatically prepared at specific class levels.
 
 ```json
 {
-  "name": "Circle of the Land",
-  "shortName": "Land",
-  "source": "PHB",
-  "page": 68,
+  "name": "Circle of the Fen",
+  "shortName": "Fen",
+  "source": "MyBrew",
+  "page": 10,
   "className": "Druid",
   "classSource": "PHB",
   "additionalSpells": [
     {
       "ability": "wis",
       "prepared": {
-        "2": ["barkskin", "spider climb"],
-        "3": ["call lightning", "plant growth"],
-        "4": ["divination", "freedom of movement"],
-        "5": ["commune with nature", "tree stride"]
+        "3": ["fog cloud", "misty step"],
+        "5": ["stinking cloud", "water breathing"],
+        "7": ["control water", "freedom of movement"],
+        "9": ["commune with nature", "insect plague"]
       }
     }
   ],
+  "subclassSpells": [
+    "fog cloud",
+    "misty step",
+    "stinking cloud",
+    "water breathing",
+    "control water",
+    "freedom of movement",
+    "commune with nature",
+    "insect plague"
+  ],
   "subclassFeatures": [
-    "Circle of the Land|Druid||Land||2",
-    "Bonus Cantrip|Druid||Land||2",
-    "Natural Recovery|Druid||Land||2",
-    "Land's Stride|Druid||Land||6",
-    "Nature's Ward|Druid||Land||10",
-    "Nature's Sanctuary|Druid||Land||14"
+    "Circle of the Fen|Druid||Fen|MyBrew|2",
+    "Reed Walker|Druid||Fen|MyBrew|2",
+    "Drowned Voices|Druid||Fen|MyBrew|6",
+    "Sinking Ground|Druid||Fen|MyBrew|10",
+    "Kept by the Marsh|Druid||Fen|MyBrew|14"
   ]
 }
 ```

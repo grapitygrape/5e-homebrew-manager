@@ -84,7 +84,15 @@ vi.mock('#lib/api/index.ts', () => {
     openExternalTarget: async () => undefined,
   };
 });
-vi.mock('#lib/api/intake.ts', () => ({}));
+// AgentPick names these when it loads; each test gives it its own.
+vi.mock('#lib/api/intake.ts', () => ({
+  askAgent: undefined,
+  endAgentRun: undefined,
+  getAgentOptions: undefined,
+  getIntakeAgent: undefined,
+  setIntakeAgent: undefined,
+  stopAgentRun: undefined,
+}));
 
 const { SendPage } = await import('./send-page.svelte.ts');
 const { AgentPick } = await import('./agent-pick.svelte.ts');

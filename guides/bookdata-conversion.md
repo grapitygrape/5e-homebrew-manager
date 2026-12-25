@@ -103,7 +103,7 @@ A monster book is a `book`/`bookData` pair plus `monster`, `monsterFluff` and `l
 
 Book text uses the full inline-tag vocabulary inside its strings. Common ones:
 
-- `{@book text|id|chapter|section}`: cross-reference within a book, e.g. `{@book see Chapter 2|MLS|2}`
+- `{@book text|id|chapter|section}`: cross-reference within a book, e.g. `{@book see Chapter 2|LittleSourcebook|2}`
 - `{@i text}` / `{@b text}`: italic / bold
 - `{@creature name}` (`{@creature name|source|display}` for homebrew): link to a creature
 - `{@spell name}`, `{@item name|source}`: link to a spell / item
@@ -121,8 +121,8 @@ A single section whose `name` matches a `book.contents` entry.
 
 ```json
 {
-  "id": "MLS",
-  "source": "MLS",
+  "id": "LittleSourcebook",
+  "source": "LittleSourcebook",
   "data": [
     {
       "type": "section",
@@ -164,7 +164,7 @@ A Preface section opening with a credited image, then body paragraphs containing
           "credit": "Jane Doe"
         },
         "The Thornreach began as a map of one coastline, and the {@race Sahuagin|AtlasThornreach24} kingdoms offshore grew from there.",
-        "This atlas builds on {@book My Little Sourcebook|MLS}, so the two can be used together."
+        "This atlas builds on {@book My Little Sourcebook|LittleSourcebook}, so the two can be used together."
       ]
     }
   ]

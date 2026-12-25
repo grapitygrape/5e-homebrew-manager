@@ -86,7 +86,7 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build
 | `npm run tauri:dev`                       | Runs the Tauri desktop app in dev mode.                                                                                             |
 | `npm run tauri:build`                     | Builds the release desktop exe (`src-tauri\target\release`). There are no installers.                                               |
 | `npm run release`                         | Bumps versions, builds the portable zip, pushes tag (triggering GHCR Docker build), and creates a GitHub Release.                   |
-| `npm run audit`                           | Guide coverage check (fails if any guide is below 100%, or has a complete JSON example the schema rejects; accepts `-- --json` or `-- --quiet`). Needs local schema/guides folders. |
+| `npm run audit`                           | Guide coverage check (fails if any guide is below 100%, or has a complete JSON example the schema rejects, or one under a source homebrew can't use, like `PHB`; accepts `-- --json` or `-- --quiet`). Needs local schema/guides folders. |
 | `npm run guides:enums`                    | Regenerates generated enum lists in `guides/`.                                                                                      |
 | `npm run scripts:bundle -- --check`       | Verifies bundled injected scripts are up to date.                                                                                   |
 | `npm run site:apply`                      | Syncs `upstream.patch` if needed, exports Reskin, and applies enabled modules to `5e/` (`--worktree`, `--check`, `--check-pages`).  |

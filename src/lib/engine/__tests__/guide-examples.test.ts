@@ -21,7 +21,18 @@ const schemas: SchemaMap = {
   'homebrew.json': {
     type: 'object',
     properties: {
-      _meta: { type: 'object' },
+      _meta: {
+        type: 'object',
+        properties: {
+          sources: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { json: { type: 'string', minLength: 6 } },
+            },
+          },
+        },
+      },
       spell: { $ref: 'spells.json#/properties/spell' },
       spellFluff: { $ref: 'spells.json#/properties/spellFluff' },
     },
@@ -94,5 +105,18 @@ describe('createGuideExampleChecker', () => {
         message: 'spell "Gilded Ward" /school: Unknown property "school".',
       },
     ]);
+  });
+
+  it("reports an example whose source homebrew can't use, once, and not a source it copies from", () => {
+    const check = createGuideExampleChecker(schemas);
+    const block = (json: string) => `### Example\n\n\`\`\`json\n${json}\n\`\`\`\n`;
+    const official = check(block('{ "name": "Fireball", "source": "PHB", "level": 3 }'), 'spell');
+    expect(official.problems).toEqual([
+      { line: 4, message: `spell "Fireball": homebrew can't use the source "PHB" (see meta.md)` },
+    ]);
+    expect(official.examples[0].valid).toBe(false);
+    const excerpt = check(block('{ "spell": [{ "name": "Fireball", "source": "PHB", "level": 3 }] }'), 'spell');
+    expect(excerpt.problems).toHaveLength(1);
+    expect(check(block('{ "name": "Fire Bloom", "source": "MyBrew", "level": 3 }'), 'spell').problems).toEqual([]);
   });
 });
