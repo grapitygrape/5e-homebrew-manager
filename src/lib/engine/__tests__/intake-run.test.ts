@@ -1049,7 +1049,20 @@ describe('items beside side data, a world and the book\'s own rules', () => {
     const alone = check('Tin Lantern', lamp('oil'), context());
     expect(alone.errs).toBe('');
     expect(alone.warns).toContain('no item of the book');
+    // dnd5e's own supplies are known either way.
+    const app = context();
+    expect(check('Tin Lantern', lamp('oil-flask'), app).warns).not.toContain('no item of');
+    expect(promptForCall(app, callOf(app)).text).toContain('items its text could spend (a "material" target): oil-flask (Oil Flask)\n');
     expect(promptForCall(ctx, callOf(ctx)).text).toContain('items its text could spend (a "material" target): oil-flask (Oil Flask)\n');
+  });
+
+  it("leaves what a world lacks out of the converter's notes", () => {
+    const [call, record] = [callOf(ctx), 'item|star stick|testbrew'];
+    const doc = ctx.reading.byRecord.get(record)!;
+    const reading = { ...ctx.reading, byRecord: new Map(ctx.reading.byRecord).set(record, { ...doc, notes: ["common clothes isn't in the world's compendia", '"odd bag" isn\'t an item'] }) };
+    const text = promptForCall({ ...ctx, reading }, call).text;
+    expect(text).toContain('odd bag');
+    expect(text).not.toContain('common clothes');
   });
 
   it("gives the definitions of the book's conditions the records name, which a reply may quote", () => {

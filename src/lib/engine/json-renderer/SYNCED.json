@@ -1,6 +1,6 @@
 {
   "version": "0.1.0",
-  "commit": "4c73c31",
+  "commit": "11dbd3d",
   "files": {
     "action/action.css": "d43aedca3a47c105",
     "action/coverage.ts": "4edc31bf59f20caa",
@@ -230,9 +230,9 @@
     "foundry/dnd5e/variant-side-data.ts": "da34a81c119bfb38",
     "foundry/entity.ts": "fc46802f97ba0944",
     "foundry/index.ts": "73ac3a8a82ebf045",
-    "foundry/intake/dnd5e-6-1-2.ts": "945f9142511b8b2e",
+    "foundry/intake/dnd5e-6-1-2.ts": "e2448cb740ff1b9b",
     "foundry/intake/index.ts": "5868a774f991077e",
-    "foundry/intake/types.ts": "8e600a7c3dc5cadf",
+    "foundry/intake/types.ts": "4d8b675a2bff63fb",
     "foundry/intake/versions.ts": "645aef26d05a6c53",
     "foundry/read/ability.ts": "ec883383cec34455",
     "foundry/read/additional-spells.ts": "feee231a79d72fa1",

@@ -68,6 +68,9 @@ export interface IntakeReference {
   /** dnd5e's own class features with uses, identifier → name, for each set of
    * rules: what another feature's activity can spend ("feat:second-wind"). */
   pools: Record<'2014' | '2024', Record<string, string>>;
+  /** The supplies in dnd5e's own packs, identifier → name, for each set of
+   * rules: what an activity can use up ("alchemists-fire"). */
+  materials: Record<'2014' | '2024', Record<string, string>>;
   /** Per prompt kind (`spell`, `item`, `feature`, `species`, `creature`):
    * dnd5e documents pruned to what the prompt shows. */
   examples: Record<string, Record<string, unknown>[]>;

@@ -14,7 +14,7 @@ import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
 import { slugify } from '../json-renderer/foundry/read/class.ts';
 import type { IntakeFamily, IntakeRecord } from './families.ts';
-import { MODEL_GAP_KINDS, type GateReason } from './gate.ts';
+import { MODEL_GAP_KINDS, noteKind, type GateReason } from './gate.ts';
 import { readingOf, type ExportReading, type RecordDoc } from './reading.ts';
 import { untag } from './reply.ts';
 import { ENCHANT, ENCHANT_KINDS, EXAMPLE_KIND, kindGuide, RULES, SHAPES } from './templates.ts';
@@ -365,7 +365,9 @@ export function recordBundle(
       ? `converter's reading: ${JSON.stringify(readingOf(doc, reading.names))}`
       : "converter's reading: none (the converter wrote no document of its own for this record)",
   ];
-  if (doc?.notes.length) lines.push(`converter's notes: ${JSON.stringify(doc.notes)}`);
+  // What a world lacks isn't known until the book is sent, and nothing in a reply would change it.
+  const notes = doc?.notes.filter((x) => noteKind(x) !== 'world') ?? [];
+  if (notes.length) lines.push(`converter's notes: ${JSON.stringify(notes)}`);
   if (gaps.length)
     lines.push(`converter's gaps: ${JSON.stringify(gaps.map((g) => `${g.kind}: ${g.text}`))}`);
   if (p.side)

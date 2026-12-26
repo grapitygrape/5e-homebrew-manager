@@ -995,7 +995,7 @@ export function checkReply(
             c.errors.push(`${aw}: spends a material without naming it; "target" is an item's identifier (its name in lower case with hyphens)`);
           else if (opts.materials && !opts.materials.has(name.replace(/^[a-z]+:/, ''))) {
             const like = [...opts.materials.keys()].filter((k) => k.split('-').some((w) => name.split('-').includes(w))).slice(0, 5);
-            const said = `${aw}: spends "${name}", which is no item of ${opts.world ? "the book's or the world's" : "the book's"}${like.length ? ` (there is ${like.join(', ')})` : ''}`;
+            const said = `${aw}: spends "${name}", which is no item of the book's${opts.world ? ", dnd5e's or the world's" : " or dnd5e's own"}${like.length ? ` (there is ${like.join(', ')})` : ''}`;
             if (opts.world) c.errors.push(said);
             else c.warnings.push(said);
           }

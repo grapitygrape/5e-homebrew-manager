@@ -84,8 +84,8 @@ export function prepareIntake(
       const found = index.find(r.key.prop, { ...sideEntryKeys(r.key), ...(r.inline ?? {}) });
       if (found) side.set(r.id, found.data);
     }
-  const materials = new Map<string, string>();
   const rules = brewRules(brew);
+  const materials = new Map(Object.entries(opts.refs.materials[rules === '2014' ? '2014' : '2024']));
   for (const x of opts.compendium ?? []) if (SPENDABLE.has(x.type) && (!x.rules || x.rules === rules)) materials.set(slugify(x.name), x.name);
   for (const p of exp.packs)
     for (const d of p.documents)
