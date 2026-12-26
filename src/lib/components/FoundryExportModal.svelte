@@ -29,6 +29,7 @@
     runModuleExport,
     type ModuleExportOutcome,
   } from '#lib/foundry-module-export.ts';
+  import FolderName from '#lib/components/foundry-send/FolderName.svelte';
   import { errorText, formatNumber, plural } from '#lib/util.ts';
   import type { IntakeGaps } from '#lib/engine/intake/review.ts';
   import Button from '#lib/ui/Button.svelte';
@@ -48,6 +49,8 @@
   let choices = $state<ExportChoice[]>([]);
   let picked = $state<Record<string, boolean>>({});
   let labels = $state<Record<string, string>>({});
+  /** What the book's folder is called (FolderName). */
+  let folderName = $state('');
   let clear = $state(false);
   /** Copy a creature's spells onto it instead of linking the world's. */
   let copies = $state(false);
@@ -161,6 +164,8 @@
     if (!client) return;
     running = true;
     runError = '';
+    progress = null;
+    let step = '';
     outcome = null;
     try {
       const origin = client.origin;
@@ -183,10 +188,15 @@
         clear,
         references: copies ? 'copies' : 'links',
         worldTargets,
-        onProgress: (p) => (progress = p),
+        // A module's compendia go in the module's own folder.
+        ...(!(asModule && modulePacks) && { folderName }),
+        onProgress: (p) => {
+          progress = p;
+          step = p.step;
+        },
       });
     } catch (e) {
-      runError = errorText(e);
+      runError = [step, errorText(e)].filter(Boolean).join(': ');
     } finally {
       running = false;
     }
@@ -255,6 +265,20 @@
     {:else}
       <fieldset class="export-types" disabled={running || !!outcome}>
         <legend>What to export, and to which compendium</legend>
+        {#if client && !asModule}
+          <div class="export-type-row">
+            <span>Compendium folder</span>
+            <div>
+              <FolderName
+                {file}
+                title={title || file}
+                {client}
+                disabled={running}
+                bind:name={folderName}
+              />
+            </div>
+          </div>
+        {/if}
         {#each supported as c (c.key)}
           <div class="export-type-row">
             <label class="export-type-name">
@@ -276,9 +300,9 @@
           <p class="export-muted">Nothing in this file can be exported yet.</p>
         {/each}
         <p class="export-muted">
-          The compendia go in a folder named for the book, in a fixed order,
-          and are found again on the next export. Parent folder and colours:
-          Settings, Foundry installs.
+          The compendia keep a fixed order in the folder, and are found again
+          on the next export. Parent folder and colours: Settings, Foundry
+          installs.
         </p>
         {#if unsupported.length}
           <p class="export-muted">

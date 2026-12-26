@@ -217,7 +217,7 @@ function context(brew: Obj): IntakeContext {
   const exporter = (b: Obj) =>
     exportForFoundry(
       b,
-      { source: brewSource(b), rules: brewRules(b), packs: {}, ...(compendium ? { world: { compendium } } : {}) },
+      { source: brewSource(b), rules: brewRules(b), packs: {}, world: { everySpell: true, ...(compendium ? { compendium } : {}) } },
       { siteFiles: files, folders: false },
     ) as unknown as ReturnType<Parameters<typeof prepareIntake>[1]['exporter']>;
   const lib = resolveFile(brew, { siteFiles: files });

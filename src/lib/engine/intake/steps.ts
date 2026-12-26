@@ -7,12 +7,13 @@
  * do what scripts/intake.ts's `plan` and `check` do, so both write the same
  * files.
  */
+import { isObj } from '../../util.ts';
 import { isBuildKind } from '../build/types.ts';
-import type { ExportReading } from './reading.ts';
+import { taggedSpell, type ExportReading } from './reading.ts';
 import type { IntakeOverlay } from './overlay.ts';
 import { callSizeOptions, type PlannedCall } from './plan.ts';
 import type { CheckOptions } from './reply.ts';
-import { intakeGaps, type IntakeCallMeta, type IntakeGaps, type IntakeResultFile, type IntakeResultRecord } from './review.ts';
+import { intakeGaps, type IntakeCallMeta, type IntakeFiles, type IntakeGaps, type IntakeResultFile, type IntakeResultRecord } from './review.ts';
 import { checkCall, gateAll, planIntake, promptForCall, type IntakeContext } from './run.ts';
 import { markSent, noteRecord, type IntakeRecordKey, type IntakeState, type ReplyOutcome } from './state.ts';
 import { TEMPLATE_VERSION } from './templates.ts';
@@ -48,6 +49,33 @@ export function withCreatorNotes(ctx: IntakeContext, state: IntakeState, notes: 
   }
   let out = state;
   for (const { key, notes: said } of byId.values()) out = noteRecord(out, key, said.join(' '), at);
+  return out;
+}
+
+/** The first prompt whose reading showed the spells a record casts. */
+const CASTS_SHOWN = 18;
+
+/**
+ * Answers from before that, for the records that cast spells: they may have a
+ * plain button for each spell, which the sent document has beside the cast.
+ * Marked to be asked again, as if for the first time; null when there are none.
+ */
+export function redoUnseenCasts(ctx: IntakeContext, files: Pick<IntakeFiles, 'state' | 'calls'>, at: string): IntakeState | null {
+  const old = new Set(files.calls.filter((c) => Number(/^intake-(\d+)$/.exec(c.template)?.[1] ?? CASTS_SHOWN) < CASTS_SHOWN).map((c) => c.id));
+  let out: IntakeState | null = null;
+  for (const [id, rec] of Object.entries(files.state.records)) {
+    if (!rec.call || !old.has(rec.call) || rec.redo !== undefined || !['proposed', 'kept', 'accepted', 'invalid'].includes(rec.status)) continue;
+    const system = ctx.reading.byRecord.get(id)?.data.system;
+    const spells = [...new Set(Object.values(isObj(system) && isObj(system.activities) ? system.activities : {}).map(taggedSpell).filter((s) => !!s))];
+    if (!spells.length) continue;
+    const { second: _s, secondFix: _f, retried: _r, problems: _p, ...rest } = rec;
+    out = noteRecord(
+      { ...(out ?? files.state), records: { ...(out ?? files.state).records, [id]: rest } },
+      rec.key,
+      `The converter's reading now has the casts it makes itself (${spells.join(', ')}). Drop any plain button written for those spells, and change the casts by their ids where the text says more.`,
+      at,
+    );
+  }
   return out;
 }
 

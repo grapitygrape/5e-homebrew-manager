@@ -50,6 +50,7 @@ import {
   planStep,
   prepareIntake,
   readSecondReply,
+  redoUnseenCasts,
   secondReadBatches,
   secondReadNote,
   secondReadPrompt,
@@ -153,12 +154,13 @@ export const apiIntakeIo: IntakeIo = {
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 const nowIso = () => new Date().toISOString();
 
-/** The brew read for the intake, as scripts/intake.ts reads it: resolved copies, the exporter, the newest reference data. */
+/** The brew read for the intake, as scripts/intake.ts reads it: resolved copies, the exporter, the newest reference data. No world
+ * is asked, so every spell counts as in one (`everySpell`): a cast it lacks when the book is sent becomes a plain button there. */
 export async function readIntakeContext(file: string, io: IntakeIo = apiIntakeIo): Promise<IntakeContext> {
   const brew = await io.read(file);
   const siteFiles = (await io.siteFiles?.(brew).catch(() => [])) ?? [];
   const exporter = (b: Obj) =>
-    exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {} }, { siteFiles, folders: false }) as unknown as ExportLike;
+    exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {}, world: { everySpell: true } }, { siteFiles, folders: false }) as unknown as ExportLike;
   const lib = resolveFile(brew, { siteFiles });
   return prepareIntake(brew, {
     resolved: (prop) => lib.records(prop) as Obj[],
@@ -236,6 +238,16 @@ export async function planIntakeRun(
     retired: stale.length,
     callTokens,
   };
+}
+
+/** Mark the answers from before the reading showed casts (engine/intake/steps.ts `redoUnseenCasts`); how many. */
+export async function redoUnseenCastsIn(file: string, opts: { ctx?: IntakeContext; io?: IntakeIo } = {}): Promise<boolean> {
+  const io = opts.io ?? apiIntakeIo;
+  const files = await io.files(file);
+  if (!files.calls.length) return false;
+  const state = redoUnseenCasts(opts.ctx ?? (await readIntakeContext(file, io)), files, nowIso());
+  if (state) await io.savePlan(file, [], state);
+  return !!state;
 }
 
 export interface CheckOutcome {

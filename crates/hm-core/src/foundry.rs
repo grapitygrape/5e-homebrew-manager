@@ -16,7 +16,7 @@
 
 use crate::config::{read_raw_config, resolve_paths};
 use axum::body::Bytes;
-use axum::extract::{Query, Request};
+use axum::extract::{DefaultBodyLimit, Query, Request};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -41,6 +41,8 @@ const PING_SECS: u64 = 25;
 const ASK_TIMEOUT_SECS: u64 = 90;
 /// Opening a sheet is instant; waiting longer only hides a module too old to answer.
 const COMMAND_TIMEOUT_SECS: u64 = 15;
+/// The first look through every compendium of a big world takes far longer than a sheet, and so does writing creatures.
+const PACK_TIMEOUT_SECS: u64 = 180;
 /// A pile of loot imports one item at a time.
 const SEND_TIMEOUT_SECS: u64 = 180;
 /// A list resolves and imports each entry in turn; a long one takes minutes.
@@ -49,6 +51,8 @@ const LIST_SEND_TIMEOUT_SECS: u64 = 600;
 const PING_TIMEOUT_SECS: u64 = 5;
 /// A refusal older than this has stopped retrying, so it's no longer news.
 const REFUSED_TTL_MS: u64 = 10 * 60 * 1000;
+/// The largest answer a world can post: `worldInfo` lists every compendium entry it has. axum's own limit is 2 MB; this is the web app's (server.mjs).
+const RESULT_LIMIT: usize = 50 * 1024 * 1024;
 const DISCONNECTED: &str = "The Foundry bridge disconnected mid-check.";
 const GONE: &str = "That Foundry world is no longer connected.";
 const TURNED_OFF: &str = "Foundry integration is turned off in the Homebrew Manager (Settings → Foundry installs).";
@@ -558,7 +562,7 @@ async fn status() -> Json<Value> {
 pub fn router() -> Router {
   Router::new()
     .route("/api/foundry/stream", get(stream))
-    .route("/api/foundry/result", post(result))
+    .route("/api/foundry/result", post(result).layer(DefaultBodyLimit::max(RESULT_LIMIT)))
     .route("/api/foundry/state", post(state))
     .route("/api/foundry/status", get(status))
     .layer(middleware::from_fn(cors))
@@ -608,6 +612,7 @@ pub async fn foundry_command(client_id: String, command: Value) -> Result<Value,
 fn command_timeout(action: Option<&str>) -> u64 {
   match action {
     Some("scan") => ASK_TIMEOUT_SECS,
+    Some("worldInfo" | "packOpen" | "modulePackOpen" | "packWrite" | "catalogPacks" | "catalogRows") => PACK_TIMEOUT_SECS,
     Some("send") => SEND_TIMEOUT_SECS,
     Some("listSend") => LIST_SEND_TIMEOUT_SECS,
     Some("ping") => PING_TIMEOUT_SECS,
@@ -687,6 +692,8 @@ mod tests {
   fn a_send_gets_longer_than_opening_a_sheet() {
     assert_eq!(command_timeout(Some("send")), SEND_TIMEOUT_SECS);
     assert_eq!(command_timeout(Some("open")), COMMAND_TIMEOUT_SECS);
+    assert_eq!(command_timeout(Some("worldInfo")), PACK_TIMEOUT_SECS);
+    assert_eq!(command_timeout(Some("packWrite")), PACK_TIMEOUT_SECS);
     assert!(SEND_TIMEOUT_SECS > ASK_TIMEOUT_SECS);
     assert!(command_timeout(Some("listSend")) > SEND_TIMEOUT_SECS);
   }
@@ -855,7 +862,8 @@ mod tests {
     http
       .post(format!("{base}/api/foundry/result"))
       .header("origin", "http://localhost:30000")
-      .json(&json!({ "requestId": data["requestId"], "ok": true, "name": "Abc" }))
+      // A big world's answer is over axum's own 2 MB limit.
+      .json(&json!({ "requestId": data["requestId"], "ok": true, "name": "Abc", "entries": "x".repeat(3 * 1024 * 1024) }))
       .send()
       .await
       .unwrap();

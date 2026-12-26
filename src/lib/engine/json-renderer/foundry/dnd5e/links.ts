@@ -79,6 +79,29 @@ export function findInCompendium(
   return [...matches].sort((a, b) => score(a) - score(b))[0];
 }
 
+/** A spell to link: its name, and its source where the record gives one. */
+type SpellRef = { name: string; source?: string };
+
+/**
+ * The world's compendium spell. Read without a world (`everySpell`), any
+ * spell the file doesn't hold itself counts as there, linked by its tag.
+ */
+export function findSpellInWorld(
+  ctx: FoundryExportContext,
+  { name, source }: SpellRef,
+): CompendiumEntry | undefined {
+  const found = findInCompendium(ctx, 'spell', name);
+  if (found || !ctx.world?.everySpell) return found;
+  if (source && ctx.hasRecord?.('spell', name, source)) return undefined;
+  const level = ctx.findSpell?.(name, source || 'PHB')?.level;
+  return {
+    uuid: `@spell[${name}${source ? `|${source}` : ''}]`,
+    name,
+    type: 'spell',
+    ...(typeof level === 'number' && { level }),
+  };
+}
+
 /** The gear item types a creature can carry. */
 export const GEAR_TYPES = [
   'weapon',

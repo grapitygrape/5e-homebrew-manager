@@ -126,6 +126,25 @@ const usesTemplates = (file: unknown) =>
     );
   });
 
+/** The sources of the spells the file's records cast or grant by field
+ * (`attachedSpells`, `additionalSpells`); a spell that names none is PHB's. */
+function grantedSpellSources(file: unknown): Set<string> {
+  const out = new Set<string>();
+  const walk = (v: unknown): void => {
+    if (typeof v === 'string') {
+      // A filter ("level=1|class=Wizard") names no spell.
+      if (!v.includes('=')) out.add(v.split('#')[0].split('|')[1] || 'PHB');
+    } else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+  };
+  for (const list of Object.values((file as Rec | null) ?? {}))
+    for (const rec of Array.isArray(list) ? list : []) {
+      const r = rec as Rec | null;
+      walk(r?.attachedSpells);
+      walk(r?.additionalSpells);
+    }
+  return out;
+}
+
 /** The tag whose files hold a `_copy` base, by the array the copy is in. */
 const COPY_TAG: Record<string, string> = {
   monster: 'creature',
@@ -277,6 +296,9 @@ export function siteDataPaths(
         /\{@spell [^}|]+\|([^}|]+)/g,
       ))
         add('spell', { source: m[1] });
+  // The spells an item casts and a feature grants, for their levels.
+  if (castSpells)
+    for (const source of grantedSpellSources(file)) add('spell', { source });
   if (
     castSpells &&
     (((file as Rec | null)?.monster as Rec[] | undefined) ?? []).some(

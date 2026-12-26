@@ -5,6 +5,8 @@
 - Update from repo: bring the homebrew repo's changes into a file you've edited. Your edits stay, you decide anything you both changed, and Undo puts the previous version back.
 - Export to Foundry: each book's compendia sit in a folder named for it, with short names ("Spells") in a fixed order, a colour per book and shaded spell levels; a parent folder and the colours are in Settings. A deck's cards always go with it, and site card art shows. Bridge 1.16.0.
 - Export to Foundry: an item with a picture in its homebrew gets it as its icon, copied into Foundry's `assets/item-imports`. Bridge 1.17.0.
+- Export to Foundry: you can name the book's compendium folder, and it never shares a folder with another module's of the same name. Bridge 1.19.0.
+- Export to Foundry works in worlds with many compendia, where it stopped with "Foundry did not answer within 15s".
 - The site's first visit downloads about 60% less: homebrew and books are saved for offline use when a page first loads them. Each has a switch under Customize Site, Smaller offline cache.
 - Site pages open faster when the site has a lot of homebrew, most of all the home page.
 - Homebrew no longer disappears from the site when GitHub can't be reached.

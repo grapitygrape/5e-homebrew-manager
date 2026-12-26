@@ -53,7 +53,7 @@ import {
   type AdvancementData,
 } from './advancement.ts';
 import { compendiumUuid, stableId } from './ids.ts';
-import { findInCompendium } from './links.ts';
+import { findSpellInWorld } from './links.ts';
 import { FLAG_SCOPE, spellId } from './spell.ts';
 import type {
   ExportedDocument,
@@ -81,7 +81,7 @@ export function linkSpell(
   ctx: FoundryExportContext,
   s: { name: string; source?: string },
 ): { uuid: string; level?: number | null } | undefined {
-  const linked = findInCompendium(ctx, 'spell', s.name);
+  const linked = findSpellInWorld(ctx, s);
   if (linked) return linked;
   if (!s.source || !ctx.hasRecord?.('spell', s.name, s.source)) return;
   const rec = ctx.findSpell?.(s.name, s.source);
@@ -92,6 +92,22 @@ export function linkSpell(
       spellId(String(rec.source), String(rec.name)),
     ),
     level: typeof rec.level === 'number' ? rec.level : null,
+  };
+}
+
+/**
+ * What stands in for a cast whose spell isn't in the world's compendia: a
+ * plain button named for the spell, with the same id, cost and uses. dnd5e
+ * can't use a cast with no spell.
+ */
+export function withoutSpell(cast: ActivityData, spell: string): ActivityData {
+  const { spell: _spell, ...rest } = cast;
+  return {
+    ...rest,
+    type: 'utility',
+    name: rest.name || titleCase(spell),
+    effects: [],
+    roll: { formula: '', name: '', prompt: false, visible: false },
   };
 }
 
@@ -132,20 +148,18 @@ export function featureSpellActivities(
   const activities: ActivityData[] = [];
   for (const s of reading.spells) {
     const linked = linkSpell(ctx, s);
-    if (!linked) {
+    if (!linked)
       notes.push(
-        `${s.name} isn't in the world's compendia, so it isn't cast from here`,
+        `${s.name} isn't in the world's compendia, so its button doesn't cast it`,
       );
-      continue;
-    }
     const a = activity('cast', first + activities.length, {
       ownerId,
       activation: { type: 'action', value: null },
     });
     delete a.effects;
     a.spell = {
-      uuid: linked.uuid,
-      level: linked.level ?? null,
+      uuid: linked?.uuid ?? null,
+      level: linked?.level ?? null,
       properties: [],
       spellbook: true,
       ability: '',
@@ -166,7 +180,7 @@ export function featureSpellActivities(
       spellSlot: s.slots || !uses || slot,
     };
     if (s.level > 0) a.visibility = { level: { min: s.level, max: null } };
-    activities.push(a);
+    activities.push(linked ? a : withoutSpell(a, s.name));
   }
   return { activities, notes };
 }
@@ -465,10 +479,14 @@ const filterWords = (f: SpellFilter): string =>
     .join(' ');
 
 const titleCase = (s: string) =>
-  s.replace(
-    /(^|[\s(/-])([a-z])/g,
-    (_, a: string, b: string) => a + b.toUpperCase(),
-  );
+  s
+    .replace(
+      /(^|[\s(/-])([a-z])/g,
+      (_, a: string, b: string) => a + b.toUpperCase(),
+    )
+    .replace(/ (A|An|And|From|In|Of|On|Or|The|To|With)(?= )/g, (w) =>
+      w.toLowerCase(),
+    );
 
 const slug = (s: string) =>
   s

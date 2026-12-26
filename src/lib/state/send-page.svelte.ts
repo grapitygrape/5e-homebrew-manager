@@ -56,6 +56,7 @@ import {
   fileEntries,
   planIntakeRun,
   readIntakeContext,
+  redoUnseenCastsIn,
   secondReadRun,
   type FileEntry,
 } from '#lib/intake-run.ts';
@@ -279,6 +280,7 @@ export class SendPage {
       await this.load();
       if (this.loadError) return;
       const ctx = await this.#context(true);
+      if (await redoUnseenCastsIn(this.file, { ctx })) await this.load();
       // A run that ended between the second read and saving what passed it.
       if (await acceptReady(this.file, { onlyRead: true })) await this.load();
       this.#look(ctx);

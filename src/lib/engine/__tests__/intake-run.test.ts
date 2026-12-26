@@ -135,7 +135,7 @@ const brew = {
 };
 
 const exporter = (b: Record<string, unknown>) =>
-  exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {} }, { folders: false }) as unknown as ExportLike;
+  exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {}, world: { everySpell: true } }, { folders: false }) as unknown as ExportLike;
 
 describe('families', () => {
   const families = brewFamilies(brew);
@@ -861,7 +861,7 @@ describe('items beside side data, a world and the book\'s own rules', () => {
   const context = (compendium?: typeof oil) =>
     prepareIntake(items, {
       refs,
-      exporter: (b) => exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {}, ...(compendium ? { world: { compendium } } : {}) }, { folders: false }) as unknown as ExportLike,
+      exporter: (b) => exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {}, world: { everySpell: true, ...(compendium ? { compendium } : {}) } }, { folders: false }) as unknown as ExportLike,
       ...(compendium ? { compendium } : {}),
     });
   const ctx = context(oil);
@@ -999,12 +999,16 @@ describe('items beside side data, a world and the book\'s own rules', () => {
     expect(lend('@item.uses.max', { transfer: true }).errs).toContain("doesn't know its item");
   });
 
-  it('takes a plain use in place of a spell the world lacks', () => {
-    expect(doc('star stick').notes.join()).toContain("isn't in the world's compendia");
-    const r = check('Star Stick', { activities: [{ quote: 'As a bonus action, you can use the stick to cast moonstep.', type: 'utility', name: 'Moonstep', activation: { type: 'bonus' } }] });
-    expect(r.errs).toBe('');
-    expect(r.after).toMatch(/^ {2}utility "Moonstep" \| bonus/m);
-    expect(kindGuide('item')).toContain('may stand in for it');
+  it('casts a spell the world may lack, and refuses a plain button beside the cast', () => {
+    const [cast] = Object.values((doc('star stick').data.system as { activities: Record<string, { _id: string; type: string; spell: object }> }).activities);
+    expect(cast).toMatchObject({ type: 'cast', spell: { uuid: '@spell[moonstep]' } });
+    const quote = 'As a bonus action, you can use the stick to cast moonstep.';
+    const plain = check('Star Stick', { activities: [{ quote, type: 'utility', name: 'Moonstep (no charges)', activation: { type: 'bonus' } }] });
+    expect(plain.errs).toContain(`cast ${cast._id} is already the button for moonstep`);
+    const timed = check('Star Stick', { activities: [{ quote, foundryId: cast._id, activation: { type: 'bonus' } }] });
+    expect(timed.errs).toBe('');
+    // Kept by its tag, so the send finds it in the world the book goes to.
+    expect(timed.side!.entry.activities).toMatchObject([{ type: 'cast', activation: { type: 'bonus', override: true }, spell: { uuid: '@spell[moonstep]' } }]);
   });
 
   it('says what a merge would lose, unless the reply changes it', () => {
@@ -1305,7 +1309,7 @@ describe('items: dice in words, levels, and whose Foundry data wins', () => {
     ],
   };
   const compendium = [{ uuid: spellId, name: 'Mage Armor', type: 'spell', level: 1, packageType: 'system' }] as CompendiumEntry[];
-  const withWorld = (b: Record<string, unknown>) => exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {}, world: { compendium } }, { folders: false }) as unknown as ExportLike;
+  const withWorld = (b: Record<string, unknown>) => exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {}, world: { everySpell: true, compendium } }, { folders: false }) as unknown as ExportLike;
   const c = prepareIntake(items, { exporter: withWorld, refs, compendium });
   const calls = planIntake(c, emptyIntakeState(), gateAll(c, { all: new Set(c.families.filter((f) => f.kind === 'item').map((f) => f.id)) }));
   const call = calls.find((x) => x.records.length === items.item.length)!;

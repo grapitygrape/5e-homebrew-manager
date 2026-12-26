@@ -21,6 +21,7 @@
   import StatusText from '#lib/ui/StatusText.svelte';
   import { errorText, formatNumber, plural } from '#lib/util.ts';
   import BookFileModal from './BookFileModal.svelte';
+  import FolderName from './FolderName.svelte';
   import StepHead from './StepHead.svelte';
 
   let { page }: { page: SendPage } = $props();
@@ -37,6 +38,7 @@
   let error = $state('');
   let options = $state(false);
   let bookFile = $state(false);
+  let folderName = $state('');
 
   const clients = $derived(foundry.status.clients);
   // With several worlds nothing is picked for you, so a book can't land in the wrong one.
@@ -73,6 +75,7 @@
     working = true;
     error = '';
     progress = null;
+    let step = '';
     try {
       const plan = await planFoundryExport(page.file);
       const packs = Object.fromEntries(plan.choices.filter((c) => c.supported).map((c) => [c.key, c.packLabel]));
@@ -82,12 +85,16 @@
         packs,
         clear: false,
         manualSteps: page.manual,
-        onProgress: (p) => (progress = p),
+        folderName,
+        onProgress: (p) => {
+          progress = p;
+          step = p.step;
+        },
       });
       sentTo = to.world;
       void page.sent(worldLabel(to, installs));
     } catch (e) {
-      error = errorText(e);
+      error = [step, errorText(e)].filter(Boolean).join(': ');
     } finally {
       working = false;
     }
@@ -173,8 +180,8 @@
       </dd>
     </div>
     <div class="send-row">
-      <dt>Goes in</dt>
-      <dd>A compendium folder, {book}</dd>
+      <dt>Compendium folder</dt>
+      <dd><FolderName file={page.file} title={book} client={world} disabled={working} bind:name={folderName} /></dd>
     </div>
     <div class="send-row">
       <dt>Set up</dt>

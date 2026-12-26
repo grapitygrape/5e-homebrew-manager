@@ -168,7 +168,7 @@ import { readItem } from '../read/item.ts';
 import { recordContext } from './rules.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import { findInCompendium } from './links.ts';
-import { linkSpell } from './feature-spells.ts';
+import { linkSpell, withoutSpell } from './feature-spells.ts';
 import { flagRiders } from './magic-variant.ts';
 import { applyVariantSideData } from './variant-side-data.ts';
 import type {
@@ -1419,6 +1419,7 @@ function sideActivity(
         }));
     }
   // Summoned creatures and cast spells named by tag.
+  const spell = isObject(a.spell) ? String(a.spell.uuid ?? '') : '';
   const link = (holder: unknown) => {
     if (!isObject(holder) || typeof holder.uuid !== 'string') return;
     if (!holder.uuid.startsWith('@')) return;
@@ -1464,7 +1465,15 @@ function sideActivity(
       `side data: activity "${String(a.name || type)}": ${keyList(unknown, own)} ${unknown.length === 1 ? "isn't a field" : "aren't fields"} of a dnd5e ${type} activity; Foundry keeps ${unknown.length === 1 ? 'it' : 'them'} only with a module that adds ${unknown.length === 1 ? 'it' : 'them'}`,
     );
   asWritten?.set(id, clone({ ...a, _id: id }));
-  return deepMerge(base, { ...a, _id: id });
+  const made = deepMerge(base, { ...a, _id: id });
+  // Named by tag, and the world doesn't have it: a plain button instead.
+  const unlinked =
+    type === 'cast' && !(isObject(a.spell) && a.spell.uuid)
+      ? /^@spell\[([^|\]]+)/.exec(spell)?.[1]
+      : undefined;
+  return unlinked
+    ? withoutSpell(made as Parameters<typeof withoutSpell>[0], unlinked)
+    : made;
 }
 
 /**

@@ -202,6 +202,40 @@ const LINKED_ITEM_TYPES = new Set([
 const LINKED_ACTOR_TYPES = new Set(['npc']);
 
 /**
+ * What `read` gives for each item, `atOnce` at a time and in their order.
+ * One that fails, or hasn't answered after `patience` ms, is undefined: a
+ * compendium that never answers doesn't hold up the rest.
+ * @template T, R
+ * @param {T[]} items
+ * @param {number} atOnce
+ * @param {(item: T) => Promise<R>} read
+ * @param {number} [patience]
+ * @returns {Promise<(R | undefined)[]>}
+ */
+export async function readTogether(items, atOnce, read, patience = 60_000) {
+  const out = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      let timer;
+      const late = new Promise((resolve) => {
+        timer = setTimeout(resolve, patience);
+      });
+      try {
+        out[i] = await Promise.race([read(items[i]), late]);
+      } catch {
+        out[i] = undefined;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(atOnce, items.length) }, worker));
+  return out;
+}
+
+/**
  * @typedef {object} LinkSource One place the export can link into.
  * @property {string} collection   "dnd5e.spells24", or "world:Item" for the world's items
  * @property {string} packageType  "system", "module" or "world"

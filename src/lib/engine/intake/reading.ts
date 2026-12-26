@@ -236,12 +236,23 @@ export function pruneDefaults(v: unknown, place = ''): unknown {
   return out;
 }
 
+/** The spell a cast names by tag: how one read without a world is linked until the book is sent. */
+export const taggedSpell = (a: unknown): string | undefined =>
+  isObj(a) && a.type === 'cast' && isObj(a.spell) ? /^@spell\[([^|\]]+)/.exec(String(a.spell.uuid ?? ''))?.[1] : undefined;
+
+/** "wall of force" as the book prints it. */
+const spellTitle = (s: string): string =>
+  s.replace(/(^|[\s(/-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()).replace(/ (A|An|And|From|In|Of|On|Or|The|To|With)(?= )/g, (w) => w.toLowerCase());
+
 /**
  * A cast's spell with its name beside the link: an id says nothing about which
  * spell it is. One of the book's own has no link until it is sent, and says so.
  */
 export function namedSpell(spell: Obj, names: ReadonlyMap<string, string>): Obj {
   const uuid = String(spell.uuid ?? '');
+  // Read without a world: linked by its tag until the book is sent.
+  const tagged = /^@spell\[([^|\]]+)/.exec(uuid)?.[1];
+  if (tagged) return { name: spellTitle(tagged), ...spell };
   const name = names.get(uuid) ?? names.get(uuid.split('.').pop() ?? '');
   if (!uuid || !name) return spell;
   const own = uuid.startsWith(`Compendium.${UNLINKED_PACK}.`);

@@ -29,6 +29,7 @@
 import '#lib/engine/renderer-facts.ts';
 import {
   copyFoundryPictures,
+  getFoundryBookFolder,
   getFoundryBridgeFeatures,
   getFoundryWorldInfo,
   getIntakeOverlay,
@@ -39,6 +40,7 @@ import {
   openFoundryPack,
   readHomebrewFile,
   writeFoundryPack,
+  type BookFolder,
   type OpenedPack,
   type PackOpenOptions,
   type PackWriteResult,
@@ -79,6 +81,15 @@ export interface ExportChoice {
   supported: boolean;
   /** The compendium it goes to. */
   packLabel: string;
+}
+
+/** The book's folder in a world, for the page to show and rename (bridge 1.19.0), and the book's title. */
+export async function bookFolderIn(file: string, clientId: string): Promise<BookFolder & { title: string }> {
+  const [brew, layout] = await Promise.all([readHomebrewFile(file), loadLayout().catch(() => null)]);
+  const source = brewSource(brew);
+  const title = source.full || source.json || file;
+  const found = await getFoundryBookFolder(clientId, source.json, sidebarFolder(undefined, title, layout?.parentFolder ?? ''));
+  return { ...found, title };
 }
 
 /** What a file can export, and where each type goes by default. */
@@ -203,6 +214,8 @@ export interface ExportRequest {
   /** The Compendium sidebar folder the compendia go in: a name, or names
    * outermost first. Default: the file's title; null or '' for none. */
   folder?: string | string[] | null;
+  /** What to call the book's own folder, in place of its title; one it already has is renamed (bridge 1.19.0). */
+  folderName?: string;
   /** A creature's spells and gear: links to the world's compendia (the
    * default, copying only what they lack), or copies on every creature. */
   references?: 'links' | 'copies';
@@ -380,9 +393,10 @@ export async function runFoundryExport(
   };
   const folder = sidebarFolder(
     req.folder,
-    source.full || source.json || req.file,
+    req.folderName?.trim() || source.full || source.json || req.file,
     layout.parentFolder,
   );
+  const renameFolder = req.folder === undefined && !!req.folderName?.trim();
   // Open (or make) each compendium first: documents that link to each other
   // need the compendium's id to build their links.
   const opened = new Map<string, OpenedPack>();
@@ -407,6 +421,7 @@ export async function runFoundryExport(
           ...(writer.pack?.flags && { flags: writer.pack.flags }),
           ...(layout.colors &&
             source.json && { color: bookColor(source.json) }),
+          ...(renameFolder && { renameFolder }),
         },
       );
     const pack = await open(false);
@@ -505,6 +520,7 @@ export async function runFoundryExport(
         source: source.json,
         key: 'manual-steps',
         ...(layout.colors && source.json && { color: bookColor(source.json) }),
+        ...(renameFolder && { renameFolder }),
       });
       await io.writePack(req.clientId, pack.pack, [manualStepsJournal(req.manualSteps, source.json)]);
       manualSteps = true;

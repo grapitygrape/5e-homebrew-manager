@@ -51,6 +51,10 @@ export interface FoundryWorldInfo {
    * the export's world option the world's own items and actors are here
    * too, tagged by `origin`. */
   compendium?: CompendiumEntry[];
+  /** No world to ask yet: every spell counts as in its compendia, linked by
+   * its tag (`@spell[Name|Source]`), so a document read before it is sent
+   * shows the casts it will have (`links.ts` `findSpellInWorld`). */
+  everySpell?: boolean;
 }
 
 export interface FoundryExportContext {

@@ -37,7 +37,7 @@ import { findListTargets, runListSend } from './list-send.js';
 import { runListRead } from './list-read.js';
 import { storeBlocklist } from './blocklist.js';
 import { storeNeptuniumSettings } from './neptunium-settings.js';
-import { openPack, worldInfo, writePack } from './write.js';
+import { bookFolder, openPack, worldInfo, writePack } from './write.js';
 import { catalogPacks, catalogRows } from './catalog.js';
 import { openModulePack } from './module-pack.js';
 import { copyPictures } from './pictures.js';
@@ -64,7 +64,7 @@ import {
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
-const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'listActivities', 'packWrite', 'packLayout', 'modulePacks', 'catalog', 'pictureCopy'];
+const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'listActivities', 'packWrite', 'packLayout', 'bookFolder', 'modulePacks', 'catalog', 'pictureCopy'];
 
 /** Features that depend on the world: a new merchant needs a shop module to make it one. */
 function features() {
@@ -353,11 +353,20 @@ export function reportState() {
 /** POST an answer back to the manager that asked. */
 async function reply(conn, payload) {
   try {
-    await fetch(`${conn.url}/api/foundry/result`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ clientId: conn.clientId, ...payload }),
-    });
+    const post = (body) =>
+      fetch(`${conn.url}/api/foundry/result`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ clientId: conn.clientId, ...body }),
+      });
+    const res = await post(payload);
+    // Turned away (an answer too big for it): say so, or the manager waits until it gives up.
+    if (!res.ok && payload.requestId)
+      await post({
+        requestId: payload.requestId,
+        ok: false,
+        error: game.i18n.format('HM-BRIDGE.err-answer-refused', { status: res.status }),
+      });
   } catch (err) {
     // The manager went away mid-request. The stream will notice on its own.
     console.error(`${CONSTANTS.MODULE_ID} | could not deliver result`, err);
@@ -464,6 +473,8 @@ async function handleCommand(conn, command) {
       payload = { requestId: command.requestId, ok: true, ...(await runListSend(command)) };
     } else if (command.action === 'worldInfo') {
       payload = { requestId: command.requestId, ok: true, world: await worldInfo(command) };
+    } else if (command.action === 'bookFolder') {
+      payload = { requestId: command.requestId, ok: true, ...bookFolder(command) };
     } else if (command.action === 'packOpen') {
       payload = { requestId: command.requestId, ok: true, ...(await openPack(command)) };
     } else if (command.action === 'modulePackOpen') {

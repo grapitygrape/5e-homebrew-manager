@@ -67,6 +67,7 @@
   "HM-BRIDGE.err-no-importer": "Neptunium has no importer for {page}.",
   "HM-BRIDGE.err-no-doc": "Nothing in this world has the id {uuid}. It may have been deleted since the check.",
   "HM-BRIDGE.err-no-sheet": "{name} has no sheet to open.",
+  "HM-BRIDGE.err-answer-refused": "The Homebrew Manager turned Foundry's answer away ({status}). Update the Homebrew Manager and try again.",
   "HM-BRIDGE.err-no-pack": "This world has no compendium {pack}. It may have been deleted since the export started.",
   "HM-BRIDGE.err-pack-type": "The compendium {label} holds {has} documents, not {wants}.",
   "HM-BRIDGE.err-module-pack-id": "{pack} isn't a module's compendium (<module>.<pack>).",

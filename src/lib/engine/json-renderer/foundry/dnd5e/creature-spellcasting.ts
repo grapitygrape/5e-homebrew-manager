@@ -23,7 +23,7 @@ import type {
 } from '../read/creature-spellcasting.ts';
 import { activity, type ActivityData } from './activities.ts';
 import { stableId } from './ids.ts';
-import { findInCompendium, linksOn } from './links.ts';
+import { findSpellInWorld, linksOn } from './links.ts';
 import { spellToFoundry } from './spell.ts';
 import type { FoundryExportContext } from './types.ts';
 
@@ -133,7 +133,7 @@ export function spellcastingItems(
 
     const activities: ActivityData[] = [];
     for (const s of sc.spells) {
-      const linked = links ? findInCompendium(ctx, 'spell', s.name) : undefined;
+      const linked = links ? findSpellInWorld(ctx, s) : undefined;
       if (linked) {
         const a = activity('cast', activities.length, {
           ownerId: id,

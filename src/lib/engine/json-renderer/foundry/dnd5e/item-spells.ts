@@ -14,13 +14,13 @@
  *     charges of its own but whose spells share uses ("1/day").
  *   - A cast activity has to name a spell document: the world's compendium
  *     spell, else the file's own spell in the export's Spells compendium
- *     (`linkSpell`, as features do). A spell neither has (or every spell,
- *     when the export copies instead of linking) is left out and listed in
- *     `notes`.
+ *     (`linkSpell`, as features do). A spell neither has gets a plain
+ *     button with the same cost (`withoutSpell`) and a line in `notes`; when
+ *     the export copies instead of linking, every spell is left out.
  */
 import type { ItemSpell, ItemSpellsReading } from '../read/item-spells.ts';
 import { activity, type ActivityData } from './activities.ts';
-import { linkSpell } from './feature-spells.ts';
+import { linkSpell, withoutSpell } from './feature-spells.ts';
 import { linksOn } from './links.ts';
 import type { FoundryExportContext } from './types.ts';
 
@@ -91,10 +91,7 @@ export function itemSpellActivities(
     // The world's compendia first, else the export's own Spells compendium
     // when the file holds the spell (a homebrew staff's own spells).
     const linked = linkSpell(ctx, s);
-    if (!linked) {
-      notes.push(`${s.name} isn't in the world's compendia`);
-      continue;
-    }
+    if (!linked) notes.push(`${s.name} isn't in the world's compendia`);
     const a = activity('cast', first + activities.length, {
       ownerId: itemId,
       activation: {
@@ -105,9 +102,9 @@ export function itemSpellActivities(
     });
     delete a.effects;
     a.spell = {
-      uuid: linked.uuid,
+      uuid: linked?.uuid ?? null,
       // A cantrip has no level to cast it at.
-      level: s.level || linked.level ? String(s.level ?? linked.level) : null,
+      level: s.level || linked?.level ? String(s.level ?? linked?.level) : null,
       properties: WITHOUT,
       spellbook: true,
       ability: s.ability ?? '',
@@ -142,7 +139,7 @@ export function itemSpellActivities(
       scaling: { allowed: false, max: '' },
       spellSlot: true,
     };
-    activities.push(a);
+    activities.push(linked ? a : withoutSpell(a, s.name));
   }
   return out;
 }

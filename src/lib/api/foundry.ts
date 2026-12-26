@@ -293,6 +293,22 @@ export interface OpenedPack {
   reload?: boolean;
 }
 
+/** A book's Compendium sidebar folder: the one a world has for it (`made`), or the name a new one gets there. */
+export interface BookFolder {
+  name: string;
+  made: boolean;
+}
+
+/** The book's folder in a world (module 1.19.0); `folder` is where an export would put it, outermost first. */
+export const getFoundryBookFolder = async (clientId: string, source: string, folder: string[]): Promise<BookFolder> => {
+  const result = await runBridgeCommand(
+    clientId,
+    { action: 'bookFolder', source, folder },
+    "Foundry couldn't say which folder the book has.",
+  );
+  return { name: result.name ?? folder.at(-1) ?? '', made: result.made ?? false };
+};
+
 /** What the bridge (1.16.0) needs to find, make and lay out an export's
  * compendium. */
 export interface PackOpenOptions {
@@ -303,6 +319,8 @@ export interface PackOpenOptions {
   flags?: Record<string, unknown>;
   /** The book's sidebar folder colour, `#rrggbb`. */
   color?: string;
+  /** Give the folder the book already has the name asked for (1.19.0). */
+  renameFolder?: boolean;
 }
 
 /** The world compendium for an export (by `options`' source and key; a new

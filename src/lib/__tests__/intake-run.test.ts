@@ -29,7 +29,7 @@ vi.mock('#lib/api/index.ts', () => ({
   saveIntakePlan: vi.fn(),
 }));
 
-const { acceptReady, applyIntakeStaged, askFailedAgain, checkIntakeReplies, fileEntries, intakeStatus, planIntakeRun, readIntakeContext, secondReadRun } =
+const { acceptReady, applyIntakeStaged, askFailedAgain, checkIntakeReplies, fileEntries, intakeStatus, planIntakeRun, readIntakeContext, redoUnseenCastsIn, secondReadRun } =
   await import('../intake-run.ts');
 type IntakeIo = import('../intake-run.ts').IntakeIo;
 
@@ -291,5 +291,40 @@ describe('the second read, through fake files', () => {
     expect(fileEntries(ctx, emptyIntakeState())[0].is).toBe('new');
     const other = fakeIo();
     expect((await planIntakeRun('Test.json', { ctx, io: other.io, kinds: new Set(['item']) })).calls).toBe(0);
+  });
+});
+
+describe('answers from before the reading showed casts', () => {
+  const wand = {
+    ...brew,
+    item: [
+      { name: 'Gust Wand', source: 'TestBrew', type: 'WD', rarity: 'rare', charges: 3, attachedSpells: { charges: { 1: ['gust'] } }, entries: ['You can expend a charge to cast {@spell gust}.'] },
+      { name: 'Dull Wand', source: 'TestBrew', type: 'WD', rarity: 'rare', entries: ['As an action, you can wave it.'] },
+    ],
+  };
+
+  it('are asked again once, only for what casts a spell', async () => {
+    const { disk, io } = fakeIo();
+    const wands: IntakeIo = { ...io, read: async () => structuredClone(wand) };
+    await planIntakeRun('f', { io: wands });
+    // The reading shows the cast, linked by its tag.
+    expect(Object.values(disk.prompts).join()).toContain('"uuid":"@spell[gust]"');
+    const id = 'item|gust wand|testbrew';
+    const answered = () => {
+      for (const r of Object.values(disk.state.records)) Object.assign(r, { status: 'accepted', secondFix: true, second: { verdict: 'wrong', why: 'x', at: '' } });
+    };
+    answered();
+    expect(await redoUnseenCastsIn('f', { io: wands })).toBe(false);
+    for (const c of disk.calls) c.template = 'intake-17';
+    expect(await redoUnseenCastsIn('f', { io: wands })).toBe(true);
+    expect(Object.entries(disk.state.records).filter(([, r]) => r.redo !== undefined).map(([k]) => k)).toEqual([id]);
+    expect(disk.state.records[id].redo).toContain('gust');
+    // It gets a second read of its own, with its one retry.
+    expect(disk.state.records[id].second).toBeUndefined();
+    expect(disk.state.records[id].secondFix).toBeUndefined();
+    // Asked now with the prompt of today, so not again.
+    await planIntakeRun('f', { io: wands });
+    answered();
+    expect(await redoUnseenCastsIn('f', { io: wands })).toBe(false);
   });
 });

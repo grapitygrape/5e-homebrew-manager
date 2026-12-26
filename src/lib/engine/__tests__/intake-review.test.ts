@@ -39,7 +39,7 @@ import { brewRules, brewSource, exportForFoundry } from '../json-renderer/foundr
 
 const refs = intakeReference();
 const exporter = (b: Record<string, unknown>) =>
-  exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {} }, { folders: false }) as unknown as ExportLike;
+  exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {}, world: { everySpell: true } }, { folders: false }) as unknown as ExportLike;
 
 const brew = {
   _meta: { sources: [{ json: 'TestBrew', abbreviation: 'TB', full: 'Test Brew' }] },

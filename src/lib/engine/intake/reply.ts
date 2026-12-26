@@ -31,7 +31,7 @@ import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
 import { activity, type ActivityType } from '../json-renderer/foundry/dnd5e/activities.ts';
 import { LINK_TAGS, splitLinkTag } from '../json-renderer/core/tag-registry.ts';
 import { expandPaths } from '../json-renderer/foundry/dnd5e/side-data.ts';
-import { sideEntryKeys, type RecordDoc } from './reading.ts';
+import { sideEntryKeys, taggedSpell, type RecordDoc } from './reading.ts';
 import { recordKeyId, valueHash, type IntakeRecordKey } from './state.ts';
 import { NATIVE_FIELDS } from './templates.ts';
 
@@ -1128,6 +1128,15 @@ export function checkReply(
           c.warnings.push(`${aw}: an added spell activity spends a spell slot each use; after the casting it should say "spellSlot": false`);
       }
       activities.push(full);
+    }
+
+    // A plain button beside a cast of the same spell: two buttons, and only one casts it.
+    const lower = (s: string) => s.toLowerCase().replace(/[’']/g, "'").trim();
+    for (const a of newActs) {
+      if (a.type !== 'utility') continue;
+      const cast = ourKeys.find((k) => !droppedActs.has(k) && taggedSpell(ours[k]) && lower(String(a.name ?? '')).startsWith(lower(taggedSpell(ours[k])!)));
+      if (cast)
+        c.errors.push(`${where} activity ${String(a.name)}: the converter's cast ${cast} is already the button for ${taggedSpell(ours[cast])}; change that one by its id. If this does something else, name it for that`);
     }
 
     // One of a spell's activities is the casting: its slot, and its concentration.

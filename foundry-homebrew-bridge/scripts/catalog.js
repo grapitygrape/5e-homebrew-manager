@@ -20,7 +20,11 @@ import {
   CATALOG_FIELDS,
   catalogRow,
   linkEntries,
+  readTogether,
 } from './lib/catalog.js';
+
+/** Compendia read at once: a big world has over a hundred, and one after another they take a minute. */
+const PACKS_AT_ONCE = 6;
 
 /** The world's own directories the catalog lists, beside its compendiums. */
 const WORLD_DIRECTORIES = {
@@ -151,23 +155,24 @@ const LINK_FIELDS = {
  * @param {{ worldDocuments?: boolean }} [options]
  */
 export async function linkTargets({ worldDocuments = false } = {}) {
-  const sources = [];
-  for (const pack of game.packs) {
-    const fields = LINK_FIELDS[pack.documentName];
-    if (!fields) continue;
-    try {
-      const index = await pack.getIndex({ fields });
-      sources.push({
-        collection: pack.collection,
-        packageType: pack.metadata.packageType,
-        documentName: pack.documentName,
-        origin: 'compendium',
-        entries: [...index.values()],
-      });
-    } catch {
-      // A compendium that won't index is left out.
-    }
-  }
+  const packs = [...game.packs].filter((p) => LINK_FIELDS[p.documentName]);
+  // A compendium that won't index is left out.
+  const indexes = await readTogether(packs, PACKS_AT_ONCE, (pack) =>
+    pack.getIndex({ fields: LINK_FIELDS[pack.documentName] }),
+  );
+  const sources = packs.flatMap((pack, i) =>
+    indexes[i]
+      ? [
+          {
+            collection: pack.collection,
+            packageType: pack.metadata.packageType,
+            documentName: pack.documentName,
+            origin: 'compendium',
+            entries: [...indexes[i].values()],
+          },
+        ]
+      : [],
+  );
   if (worldDocuments) {
     const data = (d) => ({
       _id: d.id,

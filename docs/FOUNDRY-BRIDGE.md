@@ -87,8 +87,12 @@ row's button opens it with `open`. Filtering is
 
 **Send to Foundry** uses the same channel: `worldInfo`, `packOpen` and
 `packWrite` (module 1.11.0). The manager builds finished documents itself and
-the module only writes them into a compendium, in batches small enough for the
-default command timeout. See [`FOUNDRY-EXPORT.md`](./FOUNDRY-EXPORT.md).
+the module only writes them into a compendium, in batches. These get 180
+seconds, not the 15 a sheet gets: the first look through every compendium of a
+big world is slow. An answer may be up to 50 MB (`RESULT_LIMIT` in
+`foundry.rs`, `BODY_SIZE_LIMIT` on the web): `worldInfo` for a world with a
+hundred compendia is about 2 MB. One that's turned away is answered with an
+error (1.19.0), not silence. See [`FOUNDRY-EXPORT.md`](./FOUNDRY-EXPORT.md).
 Since module 1.16.0 (feature `packLayout`) `packOpen` finds an export's
 compendium by the export it holds (`source` and `key` in the pack's metadata
 flags; `scripts/packs.js` `findExportCompendium`, the one lookup, which also
@@ -96,6 +100,11 @@ takes a pack `id`), never by label, makes new ones with the short `label` and
 the export's `flags`, and lays them out in the book's folder
 (`scripts/lib/pack-layout.js`). It answers `layout` and `reload` (dnd5e reads
 a book's `display` flag only at load).
+Since module 1.19.0 (feature `bookFolder`) `bookFolder` says what the book's
+folder is called in the sidebar, or would be, and `packOpen`'s `renameFolder`
+renames it. The book's folder is only ever one the bridge made: beside another
+of the same name, such as an official module's, it is called "… (Homebrew)", so
+deleting one can't delete the other's compendia.
 Since module 1.17.0 (feature `pictureCopy`) `pictureCopy` copies the items'
 pictures into `Data/assets/item-imports`: the GM's browser fetches each one
 and saves it with Foundry's upload. The rules are in

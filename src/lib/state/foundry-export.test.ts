@@ -536,6 +536,17 @@ describe('Export to Foundry: compendium layout (bridge 1.16.0)', () => {
     ]);
   });
 
+  it("asks for the folder name the page gives, and renames the book's folder", async () => {
+    const { io, opens } = layoutWorld({ parentFolder: 'Homebrew', colors: false });
+    await runFoundryExport({ ...req, folderName: ' Tide Notes ', manualSteps: [{ name: 'A', notes: ['b'] }] }, io as never);
+    expect(opens.map((o) => o.folder)).toEqual([['Homebrew', 'Tide Notes'], ['Homebrew', 'Tide Notes']]);
+    expect(opens.every((o) => o.options.renameFolder)).toBe(true);
+    opens.length = 0;
+    await runFoundryExport({ ...req, folderName: '' }, io as never);
+    expect(opens[0]).toMatchObject({ folder: ['Homebrew', 'Test Book'] });
+    expect(opens[0].options).not.toHaveProperty('renameFolder');
+  });
+
   it('keeps a label the dialog named', async () => {
     const { io, opens } = layoutWorld();
     await runFoundryExport({ ...req, packs: { spell: 'Sparks' } }, io as never);

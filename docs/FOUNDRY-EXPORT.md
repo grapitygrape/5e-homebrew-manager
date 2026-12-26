@@ -76,6 +76,19 @@ only if the world defines it. A condition effect is only made for a status
 the world has, and it uses the world's own icon. Anything left out is a
 note in the result, not a failed document.
 
+## A cast whose spell the world lacks
+
+An item's or feature's cast (`item-spells.ts`, `feature-spells.ts`, a side-data
+cast by tag) names a spell in the world's compendia. When the world hasn't got
+it, the document gets a plain button in its place with the same id, cost and
+uses, and a note; a later export into a world that has it makes it a cast.
+Ids don't depend on the world, so a translated change always lands on the right
+button.
+
+Translating a book asks no world: `world.everySpell` makes every spell count as
+there, linked by its tag (`@spell[Name|Source]`), so what the model and the
+second read see has the casts the sent document will have.
+
 ## Links to the world's compendia
 
 `worldInfo` also lists the spells and gear in the world's Item compendia
@@ -127,8 +140,12 @@ creatures by type, a class with its subclasses and their features, a
 species' traits under "Traits", feats by category, optional features by
 type. Folder ids are stable, like document ids.
 
+The send step and the dialog show the folder's name and let you change it
+(`FolderName.svelte`, `ExportRequest.folderName`, bridge 1.19.0).
+
 The bridge (1.15.0) makes the sidebar folder on `packOpen` and finds it
-again by a flag after the GM renames or moves it; a compendium the GM moved
+again by a flag after the GM renames or moves it; it never uses a folder it
+didn't make (1.19.0); a compendium the GM moved
 into a folder of their own stays there. `packWrite` makes a compendium's
 folders before its documents (the first batch carries them). With an older
 bridge, which doesn't answer `makesFolders`, the export makes no folders.

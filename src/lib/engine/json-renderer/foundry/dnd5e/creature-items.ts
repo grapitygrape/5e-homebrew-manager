@@ -81,7 +81,7 @@ import {
 } from './activities.ts';
 import { conditionKey } from './item-effects.ts';
 import { stableId } from './ids.ts';
-import { findInCompendium, linksOn } from './links.ts';
+import { findSpellInWorld, linksOn } from './links.ts';
 import { SKILLS } from './traits.ts';
 import type { FoundryExportContext } from './types.ts';
 
@@ -442,13 +442,9 @@ export function featureItems(
     } else if (f.save) {
       activities.push(consume(save(0)));
       failBy(f.save);
-    } else if (
-      f.casts &&
-      linksOn(ctx) &&
-      findInCompendium(ctx, 'spell', f.casts.name)
-    ) {
+    } else if (f.casts && linksOn(ctx) && findSpellInWorld(ctx, f.casts)) {
       // It casts a spell: linked, as the Spellcasting feature's are.
-      const linked = findInCompendium(ctx, 'spell', f.casts.name)!;
+      const linked = findSpellInWorld(ctx, f.casts)!;
       const a = activity('cast', 0, base);
       delete a.effects;
       a.spell = {

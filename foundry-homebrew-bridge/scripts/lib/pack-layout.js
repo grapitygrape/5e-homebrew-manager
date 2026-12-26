@@ -105,6 +105,27 @@ export function findBookFolder(folders, source) {
 }
 
 /**
+ * The name a book's folder gets beside the others in the same place: the one
+ * asked for, or that with "(Homebrew)" while another folder has it. An
+ * official module's folder for the same book is never shared: deleting one
+ * would delete the other's compendia.
+ * @param {{ id: string, name: string, folder: string|null }[]} folders
+ * @param {{ name: string, parent: string|null, own?: string }} want `own`: the book's folder, when it has one
+ */
+export function freeFolderName(folders, { name, parent, own }) {
+  const taken = new Set(
+    (folders ?? [])
+      .filter((f) => f.id !== own && (f.folder ?? null) === (parent ?? null))
+      .map((f) => norm(f.name)),
+  );
+  const asked = String(name ?? '').trim();
+  let free = asked;
+  for (let n = 1; taken.has(norm(free)); n++)
+    free = `${asked} (Homebrew${n > 1 ? ` ${n}` : ''})`;
+  return free;
+}
+
+/**
  * Whether a book's folder moves under the parent the export asks for now
  * (Settings → parent folder changed). It moves, name, colour and contents
  * with it, unless the GM put it somewhere else themselves: it moves while

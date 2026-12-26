@@ -80,6 +80,16 @@ describe('SendStep', () => {
     expect(sendOff(body)).toBe(true);
   });
 
+  it('names the folder after the book, and says when the module is too old to change it', () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const body = html();
+    expect(body).toContain('Compendium folder');
+    expect(body).toContain('The Tallow Road');
+    expect(body).toContain('update the module from Settings');
+    bridge.clients = [world('a', 'http://localhost:30000', [BRIDGE_FEATURES.packLayout, BRIDGE_FEATURES.bookFolder])];
+    expect(html()).not.toContain('update the module from Settings');
+  });
+
   it('a module too old for the compendium folder keeps Send off', () => {
     bridge.clients = [world('a', 'http://localhost:30000', [])];
     const body = html();

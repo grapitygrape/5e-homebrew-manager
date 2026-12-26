@@ -80,6 +80,8 @@ export const BRIDGE_FEATURES = {
   packWrite: 'packWrite',
   /** Finds an export's compendium by book source and type key, with a short label, laid out in the book's folder (packOpen's `source`/`key`; module 1.16.0). */
   packLayout: 'packLayout',
+  /** Says the name of a book's sidebar folder, and renames it (bookFolder, packOpen's `renameFolder`; module 1.19.0). */
+  bookFolder: 'bookFolder',
   /** Opens a module's compendium by id for "Export as module" (modulePackOpen; module 1.16.0). */
   modulePacks: 'modulePacks',
   /** Copies an export's pictures into Foundry's data folder (pictureCopy; module 1.17.0). */
@@ -206,6 +208,7 @@ export type FoundryCommand =
   | ListReadCommand
   | WorldInfoCommand
   | PackOpenCommand
+  | BookFolderCommand
   | PackWriteCommand
   | CatalogPacksCommand
   | CatalogRowsCommand
@@ -446,6 +449,18 @@ export interface PackOpenCommand {
   flags?: Record<string, unknown>;
   /** Module 1.16.0: the book's sidebar folder colour. */
   color?: string;
+  /** Module 1.19.0: the folder the book already has takes the name in `folder`. */
+  renameFolder?: boolean;
+}
+
+/** What a book's sidebar folder is called, or would be (module 1.19.0). */
+export interface BookFolderCommand {
+  requestId: string;
+  action: 'bookFolder';
+  /** The book's source, which marks its folder. */
+  source: string;
+  /** Where an export would put it, outermost first. */
+  folder: string[];
 }
 
 /**
@@ -634,6 +649,8 @@ export interface BridgeResult {
    * reload to show it as asked. */
   layout?: boolean;
   reload?: boolean;
+  /** A bookFolder: the world has it; `name` is what it's called. */
+  made?: boolean;
   /** A packWrite: documents written, how many of them replaced ones already there. Refusals are in `failed`. */
   written?: number;
   replaced?: number;
