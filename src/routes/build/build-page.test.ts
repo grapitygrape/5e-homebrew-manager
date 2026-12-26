@@ -373,7 +373,7 @@ describe('a run waiting on requests', () => {
     expect(body).toContain('Cinder Staff');
   });
 
-  it('a request can be left out, with a word on what the run goes on without; a Foundry one has no such button', async () => {
+  it('a request can be left out, with a word on what the run goes on without', async () => {
     const calls = [sent('conv-1', 'build-convert', [SECTIONS[1]]), sent('conv-2', 'build-convert', [SECTIONS[2]])];
     const io = fakeIo({ stage: 'convert', calls });
     const page = new BuildPage(io);
@@ -397,7 +397,10 @@ describe('a run waiting on requests', () => {
     } as BuildIo);
     await foundry.open(SOURCE.file);
     expect(foundry.waiting).toHaveLength(1);
-    expect(hasAction(html(foundry), 'leave-out')).toBe(false);
+    expect(hasAction(html(foundry), 'leave-out')).toBe(true);
+    run.leaveOut.mockResolvedValueOnce({ stage: 'done', did: [] });
+    await foundry.leaveOut('item-1');
+    expect(foundry.banner?.text).toBe("Left out the Foundry details of Ember Rod. It's in the file, and Send to Foundry can ask for them again.");
   });
 
   it('a run on a file name the folder refuses says so, and takes another', async () => {

@@ -1353,7 +1353,7 @@ describe('build run, through fake files', () => {
       askFoundry(disk, 'item-2', 'Ember Rod');
       return { read: 1, again: 1, wrong: 0, errors: [] };
     });
-    intakeRun.planIntakeRun.mockResolvedValue({ calls: 1, written: 1, reused: 0, gated: 0, fixes: 0, retired: 0, callTokens: 32000 });
+    intakeRun.askFailedAgain.mockResolvedValueOnce(1);
     await checkBuild(SOURCE.file, {}, io);
     expect(prompts).toEqual(['compare']);
     expect(disk.state.build?.stage).toBe('foundry');
@@ -1370,7 +1370,6 @@ describe('build run, through fake files', () => {
     expect(disk.state.build?.stage).toBe('done');
     // Only what the second read passed is accepted; the rest waits on the Send to Foundry page.
     expect(intakeRun.acceptReady).toHaveBeenCalledWith(SOURCE.file, { io, onlyRead: true });
-    intakeRun.planIntakeRun.mockResolvedValue({ calls: 0, written: 0, reused: 0, gated: 0, fixes: 0, retired: 0, callTokens: 32000 });
   });
 
   it('Stop reaches the second read: nothing is accepted until it is through', async () => {
@@ -1415,6 +1414,32 @@ describe('build run, through fake files', () => {
     expect((JSON.parse(disk.created[SOURCE.file]) as { item: Obj[] }).item.map((i) => i.name)).toEqual(['Ember Rod']);
     expect(disk.state.build!.failed).toEqual([{ section: 's002', reason: 'you left it out' }]);
     await expect(leaveOut(SOURCE.file, staff.id, io)).rejects.toThrow(/isn’t waiting/);
+  });
+
+  it("a Foundry request the creator leaves out no longer holds the book, and an answer it was to correct comes back", async () => {
+    const { disk, io } = fakeIo({ noBook: true });
+    io.saveSnapshot = async () => undefined;
+    held.checkIntake = intakeChecker(disk);
+    await startOne(disk, io);
+    answer(disk, { itemsOf: () => ['Ember Rod'] });
+    await checkBuild(SOURCE.file, {}, io);
+    askFoundry(disk, 'item-2', 'Ember Rod');
+    askFoundry(disk, 'item-3', 'Cinder Staff');
+    const [rod, staff] = ['item|ember rod|testbook', 'item|cinder staff|testbook'];
+    const second = { verdict: 'wrong' as const, why: 'It rolls 1d6.', at: 't0' };
+    disk.state.records[staff] = { ...disk.state.records[staff], redo: 'It rolls 1d6.', first: { call: 'item-1', status: 'proposed', second } };
+    await advanceBuild(SOURCE.file, io);
+    expect(disk.state.build?.stage).toBe('foundry');
+
+    await leaveOut(SOURCE.file, 'item-2', io);
+    // Never asked, as far as Send to Foundry knows, so it offers it again.
+    expect(disk.state.records[rod]).toBeUndefined();
+    expect(disk.state.build?.stage).toBe('foundry');
+
+    expect((await leaveOut(SOURCE.file, 'item-3', io)).stage).toBe('done');
+    expect(disk.state.records[staff]).toMatchObject({ status: 'proposed', call: 'item-1', second });
+    expect(disk.state.records[staff]).not.toHaveProperty('redo');
+    await expect(leaveOut(SOURCE.file, 'item-3', io)).rejects.toThrow(/isn’t waiting/);
   });
 
   it('refuses a source id another homebrew file or an official book has', async () => {

@@ -30,6 +30,7 @@ import {
   type BuildState,
 } from '#lib/engine/build/index.ts';
 import {
+  dropCall,
   buildReview,
   DEFAULT_CALL_TOKENS,
   emptyIntakeState,
@@ -200,12 +201,18 @@ export async function acceptLoss(file: string, io: BuildIo = apiBuildIo): Promis
 }
 
 /**
- * The creator leaves a waiting request out (one the model won't answer): its
- * sections are listed as not converted, and the run goes on without them.
+ * The creator leaves a waiting request out (one the model won't answer), and
+ * the run goes on without it. A section is listed as not converted; a record's
+ * Foundry details are left for Send to Foundry to ask for.
  */
 export async function leaveOut(file: string, call: string, io: BuildIo = apiBuildIo): Promise<{ stage: BuildStage; did: string[] }> {
-  const build = (await io.state(file)).build;
+  const state = await io.state(file);
+  const { build } = state;
   const c = build?.calls[call];
+  if (build && !c && Object.values(state.records).some((r) => r.call === call && r.status === 'sent')) {
+    await io.savePlan(file, [], dropCall(state, call, nowIso()));
+    return advanceBuild(file, io);
+  }
   if (!build || c?.status !== 'sent') throw new Error('This request isn’t waiting any more.');
   const reason = c.reason ? `you left it out (its last answer: ${c.reason})` : 'you left it out';
   await saveBuild(file, io, {

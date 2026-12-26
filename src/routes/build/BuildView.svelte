@@ -272,17 +272,17 @@
           onsend={(provider) => page.sendPrompt(w.call.id, provider)}
           onsave={(text) => page.savePaste(w.call.id, text)}
         />
-        {#if w.build}
-          <Button
-            size="small"
-            variant="text"
-            data-action="leave-out"
-            disabled={!!page.busy}
-            title="Go on without these sections. They're listed as left out."
-            aria-label="Leave this out: {w.call.label}"
-            onclick={() => page.leaveOut(w.call.id)}>Leave this out</Button
-          >
-        {/if}
+        <Button
+          size="small"
+          variant="text"
+          data-action="leave-out"
+          disabled={!!page.busy}
+          title={w.build
+            ? "Go on without these sections. They're listed as left out."
+            : 'Go on without their Foundry details. Send to Foundry can ask for them again.'}
+          aria-label="Leave this out: {w.call.label}"
+          onclick={() => page.leaveOut(w.call.id)}>Leave this out</Button
+        >
       </div>
     {/each}
   </div>

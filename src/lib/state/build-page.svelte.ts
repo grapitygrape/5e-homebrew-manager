@@ -772,16 +772,20 @@ export class BuildPage {
       await this.#check(call);
     }).then(() => this.#readOn());
 
-  /** Go on without a waiting request (one the model won't answer); its sections are listed as left out. */
+  /** Go on without a waiting request (one the model won't answer): its sections are listed as left out, a record's Foundry details wait for Send to Foundry. */
   leaveOut = (call: string): Promise<void> =>
     this.#run('check', async () => {
-      const names = this.waiting.find((w) => w.call.id === call)?.names ?? [];
+      const { names, build: sections } = this.waiting.find((w) => w.call.id === call) ?? { names: [], build: true };
       const out = await leaveOut(this.file, call, this.#stepIo);
       delete this.pasteError[call];
       await this.refresh();
       this.banner = {
         tone: 'ok',
-        text: `Left out ${names.length} ${plural(names.length, 'section')}: ${names.join(', ')}. The run goes on without ${plural(names.length, 'it', 'them')}.${out.did.length ? ` ${out.did.join('; ')}.` : ''}`,
+        text: `${
+          sections
+            ? `Left out ${names.length} ${plural(names.length, 'section')}: ${names.join(', ')}. The run goes on without ${plural(names.length, 'it', 'them')}.`
+            : `Left out the Foundry details of ${names.join(', ')}. ${plural(names.length, "It's", "They're")} in the file, and Send to Foundry can ask for them again.`
+        }${out.did.length ? ` ${out.did.join('; ')}.` : ''}`,
       };
     }).then(() => (this.needsYou.length ? undefined : this.#carryOn()));
 

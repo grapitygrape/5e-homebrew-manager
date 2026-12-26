@@ -6,7 +6,7 @@
  */
 import { nextStage, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
 import { buildReview } from '#lib/engine/intake/index.ts';
-import { acceptReady, applyToFile, planIntakeRun, previewApplyToFile, secondReadRun } from '../intake-run.ts';
+import { acceptReady, applyToFile, askFailedAgain, planIntakeRun, previewApplyToFile, secondReadRun } from '../intake-run.ts';
 import { enterConvert } from './enter-convert.ts';
 import { apiBuildIo, type BuildIo } from './io.ts';
 import { land } from './land.ts';
@@ -34,7 +34,8 @@ async function readAgain(file: string, io: BuildIo, build: BuildState, did: stri
   const out = await secondReadRun(file, { ask, atOnce: READ_AT_ONCE, stopped }, { io });
   if (out.read) did.push(`save: read ${out.read} again against the book, ${out.again + out.wrong} wrong`);
   if (out.errors.length && !stopped()) did.push(`save: the second read stopped: ${out.errors[0]}`);
-  if (out.again > 0 && (await planIntakeRun(file, { io })).calls > 0) return true;
+  // Only what it sent back: a request the creator left out isn't asked again.
+  if (out.again > 0 && (await askFailedAgain(file, { io })) > 0) return true;
   return stopped() && 'stopped';
 }
 

@@ -464,6 +464,22 @@ export function markReplied(
 }
 
 /**
+ * Go on without a request that gets no answer. An answer it was to correct
+ * comes back, still called wrong; a record with none counts as never asked,
+ * so Send to Foundry offers it again.
+ */
+export function dropCall(state: IntakeState, id: string, at: string): IntakeState {
+  const records = Object.fromEntries(
+    Object.entries(state.records).flatMap(([rid, rec]) => {
+      if (rec.call !== id || rec.status !== 'sent') return [[rid, rec]];
+      const { redo: _d, problems: _p, last: _l, first, ...rest } = rec;
+      return first ? [[rid, { ...rest, status: first.status, call: first.call, second: first.second, at }]] : [];
+    }),
+  );
+  return { ...state, records };
+}
+
+/**
  * The creator's decision on a proposal (or on an invalid reply, which can
  * only be rejected). `applied` is the hash of the side data written.
  */
