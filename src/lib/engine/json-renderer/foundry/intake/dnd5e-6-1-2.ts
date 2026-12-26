@@ -5,8 +5,8 @@
  *
  * What the manager's intake prompts and checks take from dnd5e: its enums,
  * the effect change keys its own content uses (renamed through
- * SHIM_FIELDS), its class features with uses, its supplies, and a few of its
- * own 2024 documents (SRD), pruned, as examples.
+ * SHIM_FIELDS), its class features with uses, its classes' scale values, its
+ * supplies, and a few of its own 2024 documents (SRD), pruned, as examples.
  */
 import type { IntakeReference } from './types.ts';
 
@@ -465,6 +465,22 @@ export const DND5E_6_1_2: IntakeReference = {
   "system.details.type.value",
   "system.attributes.ac.formulas",
   "system.attributes.ac.override",
+  "system.skills.<skl>.roll.min",
+  "system.abilities.<abl>.check.roll.min",
+  "system.abilities.<abl>.save.roll.min",
+  "system.rolls.ability.save.min",
+  "system.rolls.attack.min",
+  "system.attributes.encumbrance.multipliers.overall",
+  "flags.dnd5e.powerfulBuild",
+  "flags.dnd5e.weaponCriticalThreshold",
+  "flags.dnd5e.spellCriticalThreshold",
+  "flags.dnd5e.meleeCriticalDamageDice",
+  "flags.dnd5e.halflingLucky",
+  "flags.dnd5e.reliableTalent",
+  "flags.dnd5e.jackOfAllTrades",
+  "flags.dnd5e.tavernBrawlerFeat",
+  "flags.dnd5e.ignoreArmorSpeedReduction",
+  "flags.dnd5e.halflingNimbleness",
   "system.attributes.ac.formula",
   "system.attributes.ac.flat",
   "system.attributes.concentration.roll.bonus",
@@ -577,6 +593,74 @@ export const DND5E_6_1_2: IntakeReference = {
    "wholeness-of-body": "Wholeness of Body",
    "wild-resurgence": "Wild Resurgence",
    "wild-shape": "Wild Shape"
+  }
+ },
+ "scales": {
+  "2014": {
+   "barbarian": {
+    "rages": "1:2 3:3 6:4 12:5 17:6 20:999",
+    "rage-damage": "1:2 9:3 16:4",
+    "brutal-critical": "9:1 13:2 17:3"
+   },
+   "bard": {
+    "inspiration": "1:d6 5:d8 10:d10 15:d12",
+    "song-of-rest": "2:d6 9:d8 13:d10 17:d12"
+   },
+   "cleric": {
+    "channel-divinity": "2:1 6:2 18:3",
+    "destroy-undead": "5:0.5 8:1 11:2 14:3 17:4"
+   },
+   "druid": {
+    "wild-shape": "2:0.25 4:0.5 8:1",
+    "wild-shape-uses": "2:2 20:99"
+   },
+   "fighter": {
+    "indomitable": "9:1 13:2 17:3",
+    "action-surge": "2:1 17:2"
+   },
+   "monk": {
+    "die": "1:d4 5:d6 11:d8 17:d10",
+    "unarmored-movement": "2:10 6:15 10:20 14:25 18:30"
+   },
+   "paladin": {
+    "aura-radius": "6:10 18:30"
+   },
+   "rogue": {
+    "sneak-attack": "1:1d6 3:2d6 5:3d6 7:4d6 9:5d6 11:6d6 13:7d6 15:8d6 17:9d6 19:10d6"
+   }
+  },
+  "2024": {
+   "barbarian": {
+    "rage-damage": "1:2 9:3 16:4",
+    "mastery": "1:2 4:3 10:4"
+   },
+   "bard": {
+    "inspiration": "1:d6 5:d8 10:d10 15:d12"
+   },
+   "cleric": {
+    "channel-divinity": "2:2 6:3 18:4"
+   },
+   "druid": {
+    "wild-shape-uses": "2:2 6:3 17:4"
+   },
+   "fighter": {
+    "second-wind": "1:2 4:3 10:4",
+    "mastery": "1:3 4:4 10:5 16:6"
+   },
+   "monk": {
+    "die": "1:d6 5:d8 11:d10 17:d12",
+    "focus": "2:2 3:3 4:4 5:5 6:6 7:7 8:8 9:9 10:10 11:11 12:12 13:13 14:14 15:15 16:16 17:17 18:18 19:19 20:20"
+   },
+   "paladin": {
+    "aura": "6:10 18:30",
+    "channel-divinity": "3:2 11:3"
+   },
+   "rogue": {
+    "sneak-attack": "1:1d6 3:2d6 5:3d6 7:4d6 9:5d6 11:6d6 13:7d6 15:8d6 17:9d6 19:10d6"
+   },
+   "sorcerer": {
+    "points": "2:2 3:3 4:4 5:5 6:6 7:7 8:8 9:9 10:10 11:11 12:12 13:13 14:14 15:15 16:16 17:17 18:18 19:19 20:20"
+   }
   }
  },
  "materials": {

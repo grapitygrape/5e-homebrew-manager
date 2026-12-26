@@ -30,7 +30,7 @@ const BUTTON: Record<string, string> = {
 const UNTIL: Record<string, string> = {
   sourceStart: "the start of the user's next turn", sourceEnd: "the end of the user's next turn",
   targetStart: 'the start of its next turn', targetEnd: 'the end of its next turn',
-  shortRest: 'a Short Rest', longRest: 'a Long Rest',
+  turnEnd: 'the end of this turn', shortRest: 'a Short Rest', longRest: 'a Long Rest',
 };
 const SKILL: Record<string, string> = {
   acr: 'Acrobatics', ani: 'Animal Handling', arc: 'Arcana', ath: 'Athletics', dec: 'Deception', his: 'History', ins: 'Insight', itm: 'Intimidation', inv: 'Investigation',
@@ -46,9 +46,9 @@ const TOGETHER: [string[], string][] = [
 /** What a formula's variables stand for. */
 const VARIABLE: Record<string, string> = {
   '@prof': 'proficiency bonus', '@attributes.prof': 'proficiency bonus', '@mod': 'ability modifier',
-  '@attributes.spell.mod': 'spellcasting modifier', '@attributes.spell.dc': 'spell save DC', '@attributes.movement.speed': 'walking speed',
+  '@attributes.spell.mod': 'spellcasting modifier', '@attributes.spell.dc': 'spell save DC', '@attributes.movement.speed': 'walking speed', '@attributes.hp.max': 'maximum hit points',
   '@details.level': 'character level', '@details.cr': 'challenge rating', '@item.level': 'spell level',
-  '@item.uses.max': 'all its charges', '@item.uses.spent': 'charges spent', '@item.uses.value': 'charges left', '@scaling': 'extra charges spent',
+  '@item.uses.max': 'all its charges', '@item.uses.spent': 'charges spent', '@item.uses.value': 'charges left', '@scaling': 'charges this use spends',
 };
 
 const obj = (v: unknown): Obj => (isObj(v) ? v : {});

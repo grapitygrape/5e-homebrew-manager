@@ -100,8 +100,8 @@ export interface CheckedRecord {
   leftOut: Obj[];
   /** Each quote beside what it produced, for review. */
   quotes: { what: string; quote: string }[];
-  /** Activities and effects as the model wrote them, before merging. */
-  proposed: { activities?: Obj[]; effects?: Obj[]; system?: Obj; type?: string };
+  /** Its parts as the model wrote them, before merging. */
+  proposed: { activities?: Obj[]; effects?: Obj[]; system?: Obj; type?: string; native?: Obj[]; scales?: Obj[] };
 }
 
 export interface CheckOptions {
@@ -226,6 +226,9 @@ export function untag(s: string): string {
         ? p[0]
         : tag === 'quickref'
           ? p[4] || p[0]
+          // A roll's third part is only its name in the chat.
+          : /^(dice|damage|autodice|d20)$/.test(tag)
+            ? p[0]
           : p.length > 2 && p[2]
             ? p[2]
             : p[0];
@@ -253,7 +256,7 @@ export const rollsAsShown = (s: string): string =>
 export const linksByName = (s: string): string =>
   s.replace(/\{@(?!dice|damage|dc|hit|h\b)\w+\s+([^{}|]+)\|[^{}]*\}/g, (_m, name: string) => name.trim());
 
-/** Text compared loosely: tags shown, lower case, punctuation and "DC" dropped. */
+/** Text compared loosely: tags shown, lower case, punctuation, "DC" and a leading "+" dropped. */
 export function loose(s: string): string {
   return untag(s)
     .replace(/([a-z])DC (?=\d)/g, '$1 DC ')
@@ -261,6 +264,7 @@ export function loose(s: string): string {
     .replace(/[’‘]/g, "'")
     .replace(/[^a-z0-9'+\-]+/g, ' ')
     .replace(/\bdc\b/g, ' ')
+    .replace(/(^|\s)\+(?=\d)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -290,8 +294,8 @@ export function quoteIn(quote: string, text: string): boolean {
   return true;
 }
 
-/** Words a quote may have or lack without saying anything else. */
-const LIGHT = new Set(['a', 'an', 'the', 'that', 'which', 'this', 'of', 'is', 'are', 'was', 'be', 'it', 'to', 'then', 'also', 'as']);
+/** Words a quote may have or lack without saying anything else ("hit" is what a {@h} tag shows). */
+const LIGHT = new Set(['hit', 'a', 'an', 'the', 'that', 'which', 'this', 'of', 'is', 'are', 'was', 'be', 'it', 'to', 'then', 'also', 'as']);
 /** Words that make it another rule: numbers, dice, and what turns a sentence round. */
 const FIXED =
   /\d|^(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|once|twice|thrice|half|halve[sd]?|double[sd]?|triple[sd]?|first|second|third|no|not|never|none|nor|neither|without|cannot|unless|except|until|only|and|or|if|all|any|each|every)$|n't$/;
@@ -340,8 +344,8 @@ const SHARED_FIELDS = [
 const FORMULA_REFS = [
   /^@mod$/, /^@prof$/, /^@scaling$/, /^@item\.(uses\.(max|spent|value)|level|quantity)$/,
   /^@abilities\.(str|dex|con|int|wis|cha)\.(mod|value)$/, /^@attributes\.spell\.(mod|dc)$/,
-  /^@attributes\.prof$/, /^@attributes\.movement\.speed$/, /^@details\.(level|cr)$/, /^@classes\.[a-z0-9-]+\.levels$/,
-  /^@scale\.[a-z0-9-]+\.[a-z0-9-]+$/,
+  /^@attributes\.prof$/, /^@attributes\.(movement\.speed|hp\.max)$/, /^@details\.(level|cr)$/, /^@classes\.[a-z0-9-]+\.levels$/,
+  /^@scale\.[a-z0-9-]+\.[a-z0-9-]+(\.(die|number|faces))?$/, /^@spells\.pact\.level$/,
 ];
 const DOC_TYPES = ['consumable', 'equipment', 'weapon', 'tool', 'loot', 'container'];
 const NO_ACTIVITIES = new Set(['loot', 'container', 'backpack']);
@@ -352,7 +356,7 @@ const RECOVERIES = ['recoverAll', 'loseAll', 'formula'];
 /** The fields of an activity its item's or spell's own stand in for, until "override" says otherwise. */
 const OVERRIDABLE = ['activation', 'range', 'target', 'duration'];
 /** When an effect ends, beside a length of time: a turn of its source or target, or a rest. */
-const EXPIRIES = ['sourceStart', 'sourceEnd', 'targetStart', 'targetEnd', 'shortRest', 'longRest'];
+const EXPIRIES = ['sourceStart', 'sourceEnd', 'targetStart', 'targetEnd', 'turnEnd', 'shortRest', 'longRest'];
 
 const clone = <T>(v: T): T => structuredClone(v);
 
@@ -473,6 +477,10 @@ class Checker {
     const real = [...named].filter((x) => this.hasDice(x, d) || this.hasDice(x, d, this.weapon));
     return real.length > 1 && real.reduce((a, b) => a + b, 0) === n;
   }
+  /** Two amounts the text itself adds up: 2d10 at the lowest level of "1d10 + 1d10 per slot level". */
+  isSum(n: number, d: number): boolean {
+    return [...this.text.matchAll(/(?<!\d)(\d+)d(\d+)\s*\+\s*(\d+)d(\d+)(?!\d)/g)].some((m) => Number(m[2]) === d && Number(m[4]) === d && Number(m[1]) + Number(m[3]) === n);
+  }
   /** What a bigger amount in the text adds to a smaller one: 2d10 where it
    * gives "1d10 per hit, or 3d10 against giants" and the 1d10 is rolled already. */
   isDifference(n: number, d: number): boolean {
@@ -505,13 +513,14 @@ class Checker {
     const s = String(f);
     for (const ref of s.match(/@[\w.-]+/g) ?? []) {
       if (!FORMULA_REFS.some((r) => r.test(ref))) this.errors.push(`${where}: formula variable ${ref} isn't one dnd5e has here`);
-      else if (ref.startsWith('@scale.') && !this.scales.has(ref))
-        this.errors.push(`${where}: ${ref} isn't one of the CONTEXT's scale values or a scale this reply adds`);
+      else if (ref.startsWith('@scale.') && !this.scales.has(ref.split('.').slice(0, 3).join('.')))
+        this.errors.push(`${where}: ${ref} isn't one of the CONTEXT's or dnd5e's own scale values or a scale this reply adds`);
     }
     const bare = s
       .replace(/@[\w.-]+/g, '1')
       .replace(/\b(floor|ceil|max|min|round|abs)\b/g, '')
-      .replace(/\d+d\d+/g, '1')
+      // With what Foundry can do to the dice: "2d20kh" keeps the higher, "1d10r<3" rolls again.
+      .replace(/\d+d\d+(?:(?:rr|ro|r|xo|x|kh|kl|k|dh|dl|d|min|max)(?:[<>=]{0,2}\d+)?)*/g, '1')
       // A die count worked out in brackets, as dnd5e's own packs write it:
       // "(@item.level)d6", "(1 + @abilities.wis.mod)d8".
       .replace(/\)d\d+/g, ')')
@@ -547,6 +556,7 @@ class Checker {
       if (n && d && !this.hasDice(n, d) && !this.hasDice(n, d, this.weapon)) {
         // Dice of a rule the text only names ("as a quarterstaff"), which the reply owns up to.
         if (this.hasDice(n, d, this.assumed) || this.assumesSum(n, d)) this.warnings.push(`${w}: ${n}d${d} isn't in the record's text; the reply assumes it`);
+        else if (this.isSum(n, d)) this.warnings.push(`${w}: ${n}d${d} isn't in the record's text, but is the sum of two amounts that are`);
         else if (this.isDifference(n, d)) this.warnings.push(`${w}: ${n}d${d} isn't in the record's text, but is the difference between two amounts that are`);
         else if (this.isTwice(n, d)) this.warnings.push(`${w}: ${n}d${d} isn't in the record's text, but is twice an amount that is`);
         else if (this.isStep(n, d)) this.warnings.push(`${w}: ${n}d${d} isn't in the record's text, but is a step between dice that are`);
@@ -754,7 +764,9 @@ export function checkReply(
       }
       quotes.push({ what, quote: q });
       // A note about what was left out changes nothing, so a quote of a field there is no mistake.
-      if (!readings.some((t) => quoteIn(q, t) || quoteNear(q, t))) (needed ? c.errors : c.warnings).push(`${where} ${what}: quote not in the record's text: "${q.slice(0, 90)}"`);
+      // A subclass's own record often has no text, and its spells only in a field.
+      const from = what.startsWith('native ') ? [...readings, loose(JSON.stringify(input.raw ?? {}))] : readings;
+      if (!from.some((t) => quoteIn(q, t) || quoteNear(q, t))) (needed ? c.errors : c.warnings).push(`${where} ${what}: quote not in the record's text: "${q.slice(0, 90)}"`);
     };
     for (const a of activitiesIn) quote(`activity ${String(a.name ?? a.type ?? a.foundryId)}`, a.quote, !a.drop);
     for (const x of effectsIn) quote(`effect ${String(x.name ?? x.foundryId)}`, x.quote, !x.drop);
@@ -781,6 +793,8 @@ export function checkReply(
         ...(effectsIn.length ? { effects: effectsIn } : {}),
         ...(system ? { system } : {}),
         ...(docType ? { type: docType } : {}),
+        ...(nativeIn.length ? { native: nativeIn } : {}),
+        ...(scalesIn.length ? { scales: scalesIn } : {}),
       },
     };
 
@@ -830,6 +844,9 @@ export function checkReply(
     }
 
     // Native fields.
+    // The brew schema has no place for them on it, and dnd5e runs none from there.
+    if (input.key.prop === 'background' && (activitiesIn.length || effectsIn.length))
+      c.errors.push(`${where}: a background holds no activities or effects itself; leave them to its feature's record, and give this one native fields only`);
     const nativeOut: NativeEdit[] = [];
     const allowed = NATIVE_FIELDS[input.key.prop] ?? [];
     for (const x of nativeIn) {
@@ -899,7 +916,7 @@ export function checkReply(
     const written = Array.isArray(input.side?.activities) ? input.side.activities.filter(isObj) : [];
     const theirOwn = (o: Obj, id: string, list: Obj[], at: number, count: number): Obj | undefined => {
       const byName = list.filter((w) => !w.foundryId && String(w.name ?? '') === String(o.name ?? '') && (w.type === o.type || !w.type));
-      return list.find((w) => w.foundryId && fullId(w.foundryId) === id) ?? (byName.length === 1 && o.name ? byName[0] : list.length === count && (list[at].type === o.type || !o.type) ? list[at] : undefined);
+      return list.find((w) => w.foundryId && fullId(w.foundryId) === id) ?? (byName.length === 1 && o.name ? byName[0] : list[at] && list.length === count && (list[at].type === o.type || !o.type) ? list[at] : undefined);
     };
     const creators: Record<string, Obj | undefined> = Object.fromEntries(ourKeys.map((k, i) => [k, theirOwn(ours[k], k, written, i, ourKeys.length)]));
     const asWritten = (k: string): Obj => ({ ...(creators[k] ? clone(creators[k]) : asSideActivity(ours[k])), foundryId: k });
@@ -972,10 +989,19 @@ export function checkReply(
       // The distances the reply writes itself. A radius may be half a diameter; 5 feet is reach, or a line's usual width.
       for (const [what, size] of [['range', isObj(rest.range) ? rest.range.value : undefined], ['area', isObj(rest.target) && isObj(rest.target.template) ? rest.target.template.size : undefined]] as const) {
         const n = Number(size);
-        if (/^\d+$/.test(String(size ?? '')) && n !== 5 && !c.hasNumber(n) && !c.hasNumber(n * 2)) c.errors.push(`${aw} ${what}: ${n} isn't in the record's text`);
+        if (/^\d+$/.test(String(size ?? '')) && n !== 5 && !c.hasNumber(n) && !c.hasNumber(n * 2)) c.errors.push(`${aw} ${what}: ${n} isn't in the record's text (one worked out from it is assumed: name ${n} in a leftOut with "assumed": true)`);
       }
       if (isObj(rest.target) && isObj(target.template) && target.template.type === 'line' && !target.template.width)
         c.errors.push(`${aw}: a line needs its "width" beside its size (template: {"type": "line", "size": "60", "width": "5"}); 5 when the text gives none`);
+      // dnd5e has no other place for the distance, and reads the activity's range unless it overrides.
+      if (isObj(full.teleport)) {
+        const { range, ...tp } = full.teleport;
+        const far: Obj = { ...(isObj(range) ? range : {}), ...tp };
+        full.teleport = far.value ? { ...far, override: true } : tp;
+        c.formula(`${aw} teleport`, far.value);
+      }
+      if (full.type === 'cast' && isObj(full.spell) && isObj(full.spell.challenge))
+        for (const k of ['attack', 'save']) c.formula(`${aw} its own ${k}`, full.spell.challenge[k]);
       const cons = isObj(full.consumption) ? full.consumption : {};
       for (const t of Array.isArray(cons.targets) ? cons.targets.filter(isObj) : []) {
         c.enumIs(`${aw} consumption`, t.type, e.consumption);
@@ -1007,6 +1033,12 @@ export function checkReply(
       c.usesMax(`${aw} uses max`, uses.max);
       c.spent(`${aw} uses spent`, uses);
       c.recovery(`${aw} recovery`, uses);
+      // dnd5e counts an activity's own uses only when the activity spends them.
+      const spends = Array.isArray(cons.targets) ? cons.targets.filter(isObj) : [];
+      if (uses.max && !spends.some((t) => t.type === 'activityUses')) {
+        full.consumption = { ...cons, targets: [...spends, { type: 'activityUses', value: '1' }] };
+        c.warnings.push(`${aw}: it has uses of its own and spent none; it spends one now`);
+      }
       const save = isObj(full.save) ? full.save : undefined;
       const check = isObj(full.check) ? full.check : undefined;
       if (save) for (const ab of ([] as unknown[]).concat(save.ability ?? [])) c.enumIs(`${aw} save ability`, ab, ABL);
@@ -1036,7 +1068,7 @@ export function checkReply(
         if (hasDc && /^\d+$/.test(String(dc ?? '')) && !c.hasNumber(Number(dc))) {
           // One worked out from another ("DC 10, and 5 more for each extra dose") stands beside it.
           const beside = activitiesIn.some((x) => x !== a && isObj(x.save) && isObj(x.save.dc) && /^\d+$/.test(String(x.save.dc.formula ?? '')) && c.hasNumber(Number(x.save.dc.formula)));
-          (beside ? c.warnings : c.errors).push(`${aw}: DC ${String(dc)} isn't in the record's text`);
+          (beside ? c.warnings : c.errors).push(`${aw}: DC ${String(dc)} isn't in the record's text (one worked out from it, as "16 + the item's bonus", is assumed: name ${String(dc)} in a leftOut with "assumed": true)`);
         }
       if (!hasDc && (newDc.calculation || newDc.formula) && !isSpell && !doc?.actor) {
         if (/^\d+$/.test(String(newDc.formula ?? ''))) c.errors.push(`${aw}: the text gives no DC ${String(newDc.formula)}; write the user's own`);

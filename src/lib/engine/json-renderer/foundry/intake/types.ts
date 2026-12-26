@@ -68,6 +68,10 @@ export interface IntakeReference {
   /** dnd5e's own class features with uses, identifier → name, for each set of
    * rules: what another feature's activity can spend ("feat:second-wind"). */
   pools: Record<'2014' | '2024', Record<string, string>>;
+  /** Its own classes' scale values, for each set of rules: class identifier →
+   * scale identifier → its steps by level ("1:1d6 5:1d8"). A subclass or a feat
+   * for one of them rolls `@scale.<class>.<scale>`. */
+  scales: Record<'2014' | '2024', Record<string, Record<string, string>>>;
   /** The supplies in dnd5e's own packs, identifier → name, for each set of
    * rules: what an activity can use up ("alchemists-fire"). */
   materials: Record<'2014' | '2024', Record<string, string>>;

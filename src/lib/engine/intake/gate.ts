@@ -20,7 +20,8 @@
  * The family's own record (a class, subclass, species, creature) never goes
  * for these reasons alone, except a class whose multiclassing is only prose;
  * a species or background record goes along when any of its traits does
- * (its native fields are proposed on it). Pure.
+ * (its native fields are proposed on it), and a background with no feature
+ * goes by itself. Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
 import { MODEL_GAP_KINDS as EXPORTER_MODEL_GAPS } from '../json-renderer/foundry/dnd5e/gaps.ts';
@@ -104,6 +105,9 @@ export function hasMechanics(text: Obj): boolean {
   const all = strings(text).join(' ');
   return MECHANICS.some((r) => r.test(all));
 }
+
+/** Whether a record's entries have a spell tagged in them. */
+const tagsSpells = (text: Obj): boolean => strings(text.entries).some((s) => s.includes('{@spell '));
 
 /** No activity worth keeping and no effect. */
 export function bareDocument(doc: RecordDoc): boolean {
@@ -189,10 +193,15 @@ export function gateFamily(
   }
   // A species' or background's own record goes along with its traits: the
   // native fields it may lack are proposed on it.
-  if (out.length && (family.kind === 'species' || family.kind === 'background')) {
-    const own = family.records.find((r) => r.key.prop === 'race' || r.key.prop === 'background');
+  // The same for a subclass with no spells in its fields whose features name
+  // some: whether they teach them or only cast them is for the model to read.
+  const lists = family.kind === 'feature' && family.records.some((r) => !r.parent && tagsSpells(r.text));
+  // A background may have no feature of its own (the 2024 rules' have a feat): its record goes by itself.
+  const alone = family.kind === 'background' && !!opts.all?.has(family.id) && family.records.every((r) => r.parent);
+  if ((out.length || alone) && (family.kind === 'species' || family.kind === 'background' || lists)) {
+    const own = family.records.find((r) => r.key.prop === 'race' || r.key.prop === 'background' || (r.key.prop === 'subclass' && !r.text.additionalSpells));
     if (own && !out.some((g) => g.record === own))
-      out.unshift({ record: own, reasons: ['parent'], gaps: [] });
+      out.unshift({ record: own, reasons: [alone ? 'all' : 'parent'], gaps: [] });
   }
   return out;
 }

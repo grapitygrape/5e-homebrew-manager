@@ -127,11 +127,16 @@ export function startingEquipment(
           add(path, group, { type: 'focus', key: focus, count: n(node.count) });
           return;
         }
-        const found = findGear(ctx, node.name);
-        if (found)
+        // Read without a world, everything counts as there, linked by its tag.
+        const uuid =
+          findGear(ctx, node.name)?.uuid ??
+          (ctx.world?.everySpell
+            ? `@item[${node.name}${node.source ? `|${node.source}` : ''}]`
+            : undefined);
+        if (uuid)
           add(path, group, {
             type: 'linked',
-            key: found.uuid,
+            key: uuid,
             count: n(node.count),
           });
         else

@@ -7,7 +7,7 @@
  * do what scripts/intake.ts's `plan` and `check` do, so both write the same
  * files.
  */
-import { isObj } from '../../util.ts';
+import { isObj, type Obj } from '../../util.ts';
 import { isBuildKind } from '../build/types.ts';
 import { taggedSpell, type ExportReading } from './reading.ts';
 import type { IntakeOverlay } from './overlay.ts';
@@ -68,7 +68,7 @@ export function redoUnseenCasts(ctx: IntakeContext, files: Pick<IntakeFiles, 'st
     const system = ctx.reading.byRecord.get(id)?.data.system;
     const spells = [...new Set(Object.values(isObj(system) && isObj(system.activities) ? system.activities : {}).map(taggedSpell).filter((s) => !!s))];
     if (!spells.length) continue;
-    const { second: _s, secondFix: _f, retried: _r, problems: _p, ...rest } = rec;
+    const { second: _s, secondFix: _f, retried: _r, problems: _p, first: _1, ...rest } = rec;
     out = noteRecord(
       { ...(out ?? files.state), records: { ...(out ?? files.state).records, [id]: rest } },
       rec.key,
@@ -107,6 +107,8 @@ export function planStep(
     callTokens?: number;
     /** Calls with a reply not checked yet: their records wait for the check. */
     answered?: ReadonlySet<string>;
+    /** The answers records are asked again to correct (review.ts `lastAnswers`). */
+    last?: ReadonlyMap<string, Obj>;
   },
 ): PlanStep {
   const all = opts.gapsOnly ? undefined : new Set(ctx.families.map((f) => f.id));
@@ -123,7 +125,7 @@ export function planStep(
   let reused = 0;
   const calls: PlanStep['calls'] = [];
   for (const call of planned) {
-    const prompt = promptForCall(ctx, call, state);
+    const prompt = promptForCall(ctx, call, state, opts.last);
     const first = opts.existing?.get(call.id);
     if (first) reused++;
     else written++;

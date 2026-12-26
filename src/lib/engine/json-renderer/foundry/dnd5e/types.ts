@@ -53,7 +53,8 @@ export interface FoundryWorldInfo {
   compendium?: CompendiumEntry[];
   /** No world to ask yet: every spell counts as in its compendia, linked by
    * its tag (`@spell[Name|Source]`), so a document read before it is sent
-   * shows the casts it will have (`links.ts` `findSpellInWorld`). */
+   * shows the casts it will have (`links.ts` `findSpellInWorld`). Starting
+   * equipment the same (`@item[Name|Source]`). */
   everySpell?: boolean;
 }
 

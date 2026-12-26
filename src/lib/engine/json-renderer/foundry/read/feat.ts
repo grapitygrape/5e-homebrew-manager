@@ -104,7 +104,10 @@ function readSaves(rec: Entity, notes: string[]): FeatReading['saves'] {
 }
 
 /** `expertise`: `{ anyProficientSkill: 1 }`, `{ stealth: true }`. */
-function readExpertise(rec: Entity, notes: string[]): FeatReading['expertise'] {
+export function readExpertise(
+  rec: Entity,
+  notes: string[],
+): NonNullable<FeatReading['expertise']> {
   const out = { fixed: [] as string[], anyProficient: 0 };
   for (const [k, v] of Object.entries(firstOf(rec, 'expertise', notes))) {
     if (k === 'anyProficientSkill' && typeof v === 'number')

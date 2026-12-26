@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { kindGuide, RULES } from '../intake/templates.ts';
 import {
+  enumBlock,
   applyIntakeOverlay,
   brewFamilies,
   checkCall,
@@ -29,6 +30,7 @@ import {
   planIntake,
   prepareIntake,
   promptForCall,
+  replyInputs,
   quoteIn,
   quoteNear,
   readExport,
@@ -313,6 +315,30 @@ describe('reply checks', () => {
     expect(roll('@prof d6').join('\n')).toContain("isn't a number, dice or a function");
   });
 
+  it('puts a teleport where dnd5e reads its distance', () => {
+    const tp = (teleport: object) => {
+      const r = checkCall(ctx, call, reply({
+        verdict: 'change',
+        why: 'x',
+        activities: [{ quote: 'A whip of fire lashes one creature you can see within range.', type: 'teleport', activation: { type: 'bonus' }, teleport }],
+      })).records[0];
+      return (r.side?.entry.activities as { type: string; teleport?: object }[] | undefined)?.find((a) => a.type === 'teleport')?.teleport;
+    };
+    expect(tp({ override: true, value: '30', units: 'ft' })).toEqual({ override: true, value: '30', units: 'ft' });
+    expect(tp({ range: { value: '30', units: 'ft' } })).toEqual({ override: true, value: '30', units: 'ft' });
+  });
+
+  it("takes a cast's own DC as a formula, and checks it", () => {
+    const errs = (save: string) =>
+      checkCall(ctx, call, reply({
+        verdict: 'change',
+        why: 'x',
+        activities: [{ quote: 'A whip of fire lashes one creature you can see within range.', type: 'cast', spell: { uuid: '@spell[Fog Cloud|PHB]', challenge: { override: true, save } } }],
+      })).records[0].errors.join('\n');
+    expect(errs('12 + @abilities.cha.mod')).not.toContain('its own save');
+    expect(errs('12 + @charisma')).toContain('its own save');
+  });
+
   it('rewrites an old change key through SHIM_FIELDS, with a warning', () => {
     const res = checkCall(ctx, call, reply({
       verdict: 'change',
@@ -415,6 +441,31 @@ describe('native fields and scales', () => {
     expect(records[0].native?.[0].field).toBe('skillProficiencies');
     expect((records[0].side?.entry.advancement as { type: string }[])[0].type).toBe('ScaleValue');
   });
+  it('asks a subclass for the spells its features list, when its fields lack them', () => {
+    const owned = { source: 'TestBrew', className: 'Cleric', classSource: 'PHB' };
+    const table = { type: 'table', rows: [['1st', '{@spell bless}, {@spell shield}'], ['3rd', '{@spell aid}']] };
+    const picked = (extra: object, rows: object = table) => {
+      const b = {
+        _meta: brew._meta,
+        subclass: [{ name: 'Tide Domain', shortName: 'Tide', subclassFeatures: ['Domain Spells|Cleric|PHB|Tide|TestBrew|1'], ...owned, ...extra }],
+        subclassFeature: [{ name: 'Domain Spells', subclassShortName: 'Tide', subclassSource: 'TestBrew', level: 1, entries: ['You always have these spells prepared.', rows], ...owned }],
+      };
+      const c = prepareIntake(b, { exporter, refs });
+      return [...gateAll(c, { all: new Set(c.families.map((f) => f.id)) }).values()].flat().map((g) => g.record.key.prop);
+    };
+    expect(picked({})).toEqual(['subclass', 'subclassFeature']);
+    expect(picked({ additionalSpells: [{ prepared: { 1: ['bless'] } }] })).toEqual(['subclassFeature']);
+    expect(picked({}, { type: 'table', rows: [['1st', 'a torch']] })).toEqual(['subclassFeature']);
+    expect(picked({}, 'You always have {@spell shield} prepared.' as unknown as object)).toEqual(['subclass', 'subclassFeature']);
+  });
+  it('asks about a background with no feature of its own', () => {
+    const b = { _meta: brew._meta, background: [{ name: 'Ferrier', source: 'TestBrew', entries: ['You shod horses.'] }] };
+    const c = prepareIntake(b, { exporter, refs });
+    const picked = (all: boolean) =>
+      [...gateAll(c, all ? { all: new Set(c.families.map((f) => f.id)) } : {}).values()].flat().map((g) => [g.record.key.prop, ...g.reasons]);
+    expect(picked(true)).toEqual([['background', 'all']]);
+    expect(picked(false)).toEqual([]);
+  });
   it('refuses a native field outside the list', () => {
     const { records } = checkReply(
       {
@@ -443,6 +494,86 @@ describe('native fields and scales', () => {
       { pools },
     ).records[0];
   const made = (r: ReturnType<typeof spends>) => (r.side?.entry.activities as Record<string, unknown>[])[0];
+
+  it("takes the dice of dnd5e's own classes, and what Foundry does to dice", () => {
+    const c = prepareIntake({ _meta: brew._meta, feat: [{ name: 'Palm', source: 'TestBrew', entries: ['Roll your Martial Arts die three times.'] }] }, { exporter, refs });
+    const own = replyInputs(c, { id: 'x', kind: 'feat', label: '', families: [], records: [{ id: [...c.record.keys()][0], hash: '', reasons: ['all'], gaps: [] }] } as never)[0].scales;
+    const roll = (formula: string) =>
+      checkReply(
+        { records: [{ key: input.key, verdict: 'change', why: 'x', activities: [{ quote: 'Your reach is 5 feet', type: 'utility', activation: { type: 'action' }, roll: { formula } }] }] },
+        [{ ...input, scales: own }],
+        refs,
+      ).records[0].errors.join();
+    expect(roll('3@scale.monk.die.die + @prof')).toBe('');
+    expect(roll('@scale.monk.die')).toBe('');
+    expect(roll('@scale.monk.fists')).toContain("isn't one of the CONTEXT's or dnd5e's own scale values");
+    expect(roll('2d20kh + 1d10r<3')).toBe('');
+    expect(roll('2d20 keep')).toContain("isn't a number, dice or a function");
+  });
+
+  it("takes a field of the record as a native field's quote", () => {
+    const spells = (quote: string) =>
+      checkReply(
+        { records: [{ key: { prop: 'subclass', name: 'Dreamer', source: 'TestBrew' }, verdict: 'change', why: 'x', native: [{ field: 'additionalSpells', value: [{ prepared: { 1: ['sleep|phb'] } }], quote }] }] },
+        [{ ...input, id: 'subclass|dreamer|testbrew', key: { prop: 'subclass', name: 'Dreamer', source: 'TestBrew' }, sideKey: '', quoteText: { entries: [] }, raw: { name: 'Dreamer', source: 'TestBrew', subclassSpells: ['sleep', 'detect thoughts'] } }],
+        refs,
+      ).records[0].errors.join();
+    expect(spells('"subclassSpells":["sleep","detect thoughts"]')).toBe('');
+    expect(spells('"subclassSpells":["sleep","fly"]')).toContain('quote not in the record');
+  });
+
+  it("offers the traits dnd5e plays out by itself, and a d20's lowest", () => {
+    const change = (key: string, mode: string, value: string) =>
+      checkReply(
+        { records: [{ key: input.key, verdict: 'change', why: 'x', effects: [{ quote: 'Your reach is 5 feet', foundryId: 'x', name: 'X', transfer: true, changes: [{ key, mode, value }] }] }] },
+        [input],
+        refs,
+      ).records[0].errors.join();
+    expect(change('flags.dnd5e.powerfulBuild', 'override', 'true')).toBe('');
+    expect(change('flags.dnd5e.weaponCriticalThreshold', 'downgrade', '19')).toBe('');
+    expect(change('system.skills.dec.roll.min', 'override', '10')).toBe('');
+    expect(change('flags.dnd5e.strongBack', 'override', 'true')).toContain("isn't one dnd5e's own content uses");
+    const prompt = enumBlock(refs);
+    for (const key of ['flags.dnd5e.powerfulBuild', 'flags.dnd5e.weaponCriticalThreshold', 'system.skills.<skl>.roll.min']) expect(prompt).toContain(key);
+  });
+
+  it('takes dice the text itself adds up, and no other sum', () => {
+    const strike = (number: number) =>
+      checkReply(
+        { records: [{ key: input.key, verdict: 'change', why: 'x', activities: [{ quote: 'Deal 1d10 + 1d10 per level', type: 'damage', activation: { type: 'special' }, damage: { parts: [{ number, denomination: 10, types: ['fire'] }] } }] }] },
+        [{ ...input, quoteText: { entries: ['Deal 1d10 + 1d10 per level of the slot as fire damage.'] } }],
+        refs,
+      ).records[0].errors.join();
+    expect(strike(2)).toBe('');
+    expect(strike(3)).toContain("3d10 isn't in the record's text");
+  });
+
+  it("spends a button's own uses, which dnd5e otherwise never counts", () => {
+    const targets = (activity: object) => (made(spends({ type: 'utility', ...activity })).consumption as { targets?: unknown[] } | undefined)?.targets;
+    const uses = { max: '2', recovery: [{ period: 'lr', type: 'recoverAll' }] };
+    expect(targets({ uses })).toEqual([{ type: 'activityUses', value: '1' }]);
+    expect(targets({ uses, consumption: { targets: [{ type: 'activityUses', value: '2' }] } })).toEqual([{ type: 'activityUses', value: '2' }]);
+    expect(targets({})).toBeUndefined();
+  });
+
+  it("doesn't take a table in a record's text for the record's document", () => {
+    const record = 'race|tinker|testbrew';
+    const flagged = (name: string) => ({ name, data: { _id: name, name, flags: {} }, notes: [], record });
+    const table = { key: 'table', documents: [flagged('Mishaps')] };
+    expect(readExport({ packs: [table], failed: [] }).byRecord.has(record)).toBe(false);
+    expect(readExport({ packs: [table, { key: 'race', documents: [flagged('Tinker')] }], failed: [] }).byRecord.get(record)?.data.name).toBe('Tinker');
+  });
+
+  it('leaves activities off a background, which has no place for them', () => {
+    const bg = { ...input, id: 'background|ferrier|testbrew', key: { prop: 'background', name: 'Ferrier', source: 'TestBrew' }, sideKey: '' };
+    const { records } = checkReply(
+      { records: [{ key: bg.key, verdict: 'change', why: 'x', activities: [{ quote: 'Your reach is 5 feet', type: 'utility', activation: { type: 'action' } }], native: [{ field: 'weaponProficiencies', value: [{ martial: true }], quote: 'Your reach is 5 feet' }] }] },
+      [bg],
+      refs,
+    );
+    expect(records[0].errors).toHaveLength(1);
+    expect(records[0].errors[0]).toContain('a background holds no activities');
+  });
 
   it("links another feature's uses by its identifier, and refuses one that is nowhere", () => {
     const use = (target: string) => spends({ type: 'utility', consumption: { targets: [{ type: 'itemUses', target, value: '2' }] } });
@@ -644,6 +775,15 @@ describe('items', () => {
     expect(thorns.after).toMatch(/^ {2}enchant/m);
     expect(thorns.after).toMatch(/^ {2}damage.*Grow Thorns/m);
     expect(thorns.after).toMatch(/^ {2}utility.*Calm/m);
+  });
+
+  it("takes a change to a variant's own enchantment, which has no effect of the creator's behind it", () => {
+    const own = (ctx.reading.byRecord.get('magicvariant|hushed armor|testbrew')!.data.effects as { _id: string; type: string }[]).find((e) => e.type === 'enchantment')!;
+    const r = check('Hushed Armor', {
+      key: { prop: 'magicvariant', name: 'Hushed Armor', source: S },
+      effects: [{ quote: 'you can make this armor silent for 1 hour', foundryId: own._id, name: 'Hushed Armor', type: 'enchantment', changes: [{ key: 'name', mode: 'override', value: 'Quiet {}' }] }],
+    });
+    expect(r.errors).toEqual([]);
   });
 
   it('lights an item with the converter\'s own light effect', () => {
@@ -1401,6 +1541,8 @@ describe('text helpers', () => {
     expect(untag('on a{@dc 18} save')).toBe('on a DC 18 save');
     expect(untag('{@hit +9} to hit, {@h 60} damage')).toBe('+9 to hit, Hit: 60 damage');
     expect(untag('{@quickref Cover||3||total cover}')).toBe('total cover');
+    // A roll's third part is its name in the chat, not what the page shows.
+    expect(untag('takes {@damage 4d4||Bursting Rocket} thunder damage')).toBe('takes 4d4 thunder damage');
   });
   it("shows 2024 statblock shorthands as the site does, so a reply can quote them", () => {
     expect(untag('{@actSave con} {@dc 15}. {@actSaveFail} Prone. {@actSaveFail 2} Out. {@actSaveSuccess} Half.')).toBe(

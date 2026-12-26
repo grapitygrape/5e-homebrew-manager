@@ -36,6 +36,7 @@ import {
   readStartingEquipment,
   type StartingEquipmentReading,
 } from './equipment.ts';
+import { readExpertise, type FeatReading } from './feat.ts';
 import { readProficiencies, type ProficiencyReading } from './proficiency.ts';
 
 type Raw = Record<string, unknown>;
@@ -79,6 +80,7 @@ export interface BackgroundReading {
   /** Feats the player picks (`any`, `anyFromCategory`, alternatives). */
   featChoices: FeatChoice[];
   proficiencies: ProficiencyReading;
+  expertise?: FeatReading['expertise'];
   equipment: StartingEquipmentReading;
   features: BackgroundFeature[];
   notes: string[];
@@ -188,8 +190,6 @@ export function readBackground(rec: Entity): BackgroundReading {
     toolProficiencies: rec.toolProficiencies,
     languageProficiencies: rec.languageProficiencies,
   });
-  for (const k of ['additionalSpells', 'expertise'])
-    if (rec[k] != null) notes.push(`${k}: not exported yet`);
   const feats = readFeatGrants(rec, notes);
   return {
     name: String(rec.name ?? ''),
@@ -199,6 +199,7 @@ export function readBackground(rec: Entity): BackgroundReading {
     feats: feats.feats,
     featChoices: feats.choices,
     proficiencies,
+    ...(rec.expertise != null && { expertise: readExpertise(rec, notes) }),
     equipment: readStartingEquipment(rec.startingEquipment, notes),
     features: readFeatures(rec.entries ?? []),
     notes: [...notes, ...proficiencies.notes],

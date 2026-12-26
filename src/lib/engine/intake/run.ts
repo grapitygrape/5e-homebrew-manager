@@ -18,6 +18,7 @@ import { findRecord, inlineHash, type IntakeOverlay } from './overlay.ts';
 import { planCalls, type PlannedCall, type PlanOptions, type TwinRecord } from './plan.ts';
 import {
   buildPrompt,
+  classScales,
   conditionContext,
   estimateTokens,
   familyContext,
@@ -156,6 +157,7 @@ const promptRecord = (
   id: string,
   reasons: PromptRecord['reasons'],
   rec?: { redo?: string; problems?: string },
+  last?: Obj,
 ): PromptRecord => ({
   record: ctx.record.get(id)!,
   reasons,
@@ -164,6 +166,7 @@ const promptRecord = (
   ...(ctx.side.get(id) ? { side: ctx.side.get(id) } : {}),
   ...(rec?.redo ? { redo: rec.redo } : {}),
   ...(rec?.problems ? { problems: rec.problems } : {}),
+  ...(last && (rec?.redo || rec?.problems) ? { last } : {}),
 });
 
 /**
@@ -230,6 +233,7 @@ export function promptForCall(
   ctx: IntakeContext,
   call: PlannedCall,
   state?: IntakeState,
+  last?: ReadonlyMap<string, Obj>,
 ): BuiltPrompt {
   const contexts = call.families
     .map((id) => ctx.family.get(id))
@@ -238,7 +242,7 @@ export function promptForCall(
     .filter(Boolean);
   const texts = call.records.map((r) => ctx.record.get(r.id)?.text).filter((t): t is Obj => !!t);
   const context = [...new Set([...contexts, conditionContext(texts, ctx.brew)])].filter(Boolean).join('\n\n');
-  const records = call.records.map((r) => promptRecord(ctx, r.id, r.reasons, state?.records[r.id]));
+  const records = call.records.map((r) => promptRecord(ctx, r.id, r.reasons, state?.records[r.id], last?.get(r.id)));
   return buildPrompt(call.kind, context, records, ctx.reading, ctx.refs);
 }
 
@@ -247,12 +251,13 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
   return [...call.records, ...call.records.flatMap((r) => r.twins ?? [])].map((pr) => {
     const rec = ctx.record.get(pr.id)!;
     const fam = ctx.family.get(ctx.familyOfRecord.get(pr.id) ?? '');
-    // A species' or background's native fields quote its traits' text.
+    // A species', background's or subclass's native fields quote its traits' text.
     const quoteText =
-      fam && (rec.key.prop === 'race' || rec.key.prop === 'background')
+      fam && ['race', 'background', 'subclass'].includes(rec.key.prop)
         ? fam.records.map((r) => r.text)
         : [rec.text, ...namedConditions(rec.text, ctx.brew)];
-    const scales = new Set<string>();
+    // dnd5e's own classes' too: most subclasses and feats are for one of them.
+    const scales = new Set(classScales(ctx.refs, brewRules(ctx.brew)));
     if (fam && (fam.id.startsWith('class:') || fam.id.startsWith('subclass:'))) {
       for (const d of ctx.reading.byRecord.values())
         if (d.data.type === 'class' && d.data.name === fam.meta.className) scaleNames(d).forEach((s) => scales.add(s));

@@ -80,6 +80,7 @@ import {
   gateAll,
   onlyRecords,
   recordKeyId,
+  lastAnswers,
   markReplied,
   markSecondRead,
   markSent,
@@ -286,7 +287,9 @@ async function plan() {
     : undefined;
   const all = only || !flag('gaps-only') ? new Set(ctx.families.map((f) => f.id)) : undefined;
   const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo).map(([id]) => id));
-  let gated = gateAll(ctx, { redo, ...(all ? { all } : {}) });
+  // A failed answer is asked again, a species' or background's own record too.
+  const retry = new Set(Object.entries(state.records).filter(([, r]) => r.status === 'invalid' && r.problems).map(([id]) => id));
+  let gated = gateAll(ctx, { redo, retry, ...(all ? { all } : {}) });
   if (only) {
     const kept = onlyRecords(gated, only);
     gated = kept.gated;
@@ -298,11 +301,12 @@ async function plan() {
   for (const c of before) if ((await readReply(brewFile, c.id)) != null) replied.push(c.id);
   // Records whose call has a reply not yet checked wait for the check.
   const calls = planIntake(ctx, state, gated, { ...limits, answered: new Set(replied) });
+  const last = lastAnswers(await loadIntakeFiles(brewFile));
   let next: IntakeState = state;
   let written = 0;
   let reused = 0;
   for (const call of calls) {
-    const prompt = promptForCall(ctx, call, state);
+    const prompt = promptForCall(ctx, call, state, last);
     const meta: IntakeCallFile = {
       ...call,
       records: call.records as unknown as IntakeCallFile['records'],

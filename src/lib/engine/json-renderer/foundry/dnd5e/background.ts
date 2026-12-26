@@ -59,7 +59,9 @@ import {
   type AdvancementData,
 } from './advancement.ts';
 import { startingEquipment } from './equipment.ts';
-import { FEAT_SUBTYPES, featId } from './feat.ts';
+import { expertiseTrait, FEAT_SUBTYPES, featId } from './feat.ts';
+import { featureSpellChoices, featureSpellGrants } from './feature-spells.ts';
+import { readAdditionalSpells } from '../read/additional-spells.ts';
 import { readFeatureText, withoutCastingUses } from '../read/feature-text.ts';
 import { featureData } from './feature-activities.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
@@ -286,6 +288,14 @@ export function backgroundToFoundry(
     ctx.rules === '2024' && background.languageProficiencies == null
       ? RULES_2024_LANGUAGES
       : traitConfig('languages', r.proficiencies.languages, notes);
+  // The spells it teaches: granted as a species' are, or picked. A list it only
+  // adds to a class's (`expanded`) is for the spell lists, not the sheet.
+  const spells = readAdditionalSpells(background);
+  const taught = featureSpellGrants(id, spells, ctx, r.name);
+  const picked = featureSpellChoices(id, { ...spells, notes: [] }, ctx, {
+    name: r.name,
+  });
+  notes.push(...taught.notes, ...picked.notes);
   const advancement: AdvancementData[] = [
     ...(r.ability ? [abilityImprovement(id, r.ability)] : []),
     ...(has(proficiencies)
@@ -302,6 +312,9 @@ export function backgroundToFoundry(
       : []),
     ...featChoices(id, r.featChoices, ctx, notes),
     ...(has(languages) ? [trait(id, 'languages', 0, '', languages)] : []),
+    ...expertiseTrait(id, r.expertise, notes),
+    ...taught.advancement,
+    ...picked.advancement,
   ];
   const shared = sharedFeatures(background, r, ctx);
   const features = r.features

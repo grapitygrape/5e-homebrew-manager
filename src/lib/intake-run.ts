@@ -44,6 +44,7 @@ import {
   gateAll,
   entryState,
   markReplied,
+  lastAnswers,
   markSecondRead,
   planFileWrite,
   overlayExport,
@@ -207,6 +208,7 @@ export async function planIntakeRun(
     gapsOnly: opts.gapsOnly,
     callTokens,
     answered: new Set(files.replied),
+    last: lastAnswers(files),
   });
   // A call asked again under the same id (its answer failed the check, and
   // nothing it asks about changed): the old answer goes first, or the call

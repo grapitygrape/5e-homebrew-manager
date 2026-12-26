@@ -9,7 +9,7 @@
  * it is part of every call's id, so a new version asks again.
  */
 
-export const TEMPLATE_VERSION = 'intake-18';
+export const TEMPLATE_VERSION = 'intake-21';
 
 export const RULES = `You turn a homebrew creator's rules text into Foundry VTT data for the dnd5e system ({{DND5E_VERSION}}, Foundry {{FOUNDRY_VERSION}}). A converter has already read each record's 5etools fields, and for most kinds some regular phrasing (the KIND guide says what); you get its reading. Your job is only what it missed: actions, saves, damage, healing, uses and conditions that the rules text states in the creator's own words. Aim for the document that plays best in dnd5e for what the text says: what a player would otherwise roll, count or remember by hand, each part on the activity that causes it. Another module's way of doing a similar thing is no guide.
 
@@ -51,12 +51,13 @@ Every activity
   type: attack | save | check | damage | heal | utility | cast | summon | enchant | transform | teleport | forward
   name: short label, only when the record has more than one activity ("Place Curse", "Escape")
   activation: { type: ENUM activation, value: number (default 1), condition: "When you take damage" (a trigger in words) }   // type is required on an activity you add, except on a spell or a cast activity ("special" with the trigger in condition when no other fits)
-  consumption: { targets: [ { type: ENUM consumption, value: "1" ("-1" gives one back, "-3d4" adds that many), target: "", scaling: { mode: "amount" | "level", formula: "5" } } ],   // scaling's formula: what each further step adds, 1 when left out ("5 hit points per level" is value "5" and formula "5"). target: for itemUses empty for this record's own uses, or another feature's pool by its identifier ("feat:second-wind"; see POOLS); for spellSlots the lowest slot level ("1"), and for "a slot of 1st level or higher" also scaling mode "level" and the consumption's scaling allowed; for material the item it spends, by the identifier given under the record ("items its text could spend"), never empty
+  consumption: { targets: [ { type: ENUM consumption, value: "1" ("-1" gives one back, "-3d4" adds that many), target: "", scaling: { mode: "amount" | "level", formula: "5" } } ],   // scaling's formula: what each further step adds, 1 when left out ("5 hit points per level" is value "5" and formula "5"). target: for itemUses empty for this record's own uses, or another feature's pool by its identifier ("feat:second-wind"; see POOLS); for spellSlots the lowest slot level ("1"), and for "a slot of 1st level or higher" also scaling mode "level" and the consumption's scaling allowed (never a warlock's Pact Magic slot: that is type "attribute" with target "spells.pact.value", its level @spells.pact.level); for material the item it spends, by the identifier given under the record ("items its text could spend"), never empty
                  scaling: { allowed: true, max: "formula" },   // let the user spend more (pools, upcasting a feature)
                  spellSlot: false }                             // only for spells, see rule 7
   uses: { max: "formula", recovery: [ { period: ENUM recovery, type: "recoverAll" | "loseAll" | "formula", formula: "1" } ] }  // uses of this activity alone; loseAll: they are gone then
   range: { value: "60", units: "ft" | "self" | "touch" | "spec" | "any", special: "" }   // "self" when left out, so a distance needs its "ft"
   target: { affects: { type: ENUM target, count: "1", choice: false, special: "" }, template: { type: ENUM area, size: "15", width: "5" (a line's, always), count: "1" } }
+  visibility: { level: { min: 5 }, identifier: "" }   // the button is there from this character level on ("starting at 5th level"); with a class's identifier, from this level of that class. For a record that comes earlier than what the button does
   duration: { value: "1", units: "inst" | "round" | "minute" | "hour" | "day" | "perm" | "spec", concentration: true }
   effects: [ { foundryId: "<an effect's foundryId>", onSave: false } ]   // the effects this activity applies
   "override": true goes inside activation, range, target or duration, never on the activity: on a spell or a cast when that field differs from the spell's, on a weapon for a range other than the weapon's
@@ -71,13 +72,14 @@ check    check: { associated: [ENUM skill or tool], ability: ENUM ability, dc: {
 damage   damage: { parts: [DAMAGE], critical: { allow: true } }           // damage with no roll to hit and no save; critical.allow when it comes with a hit, so a critical hit doubles it
 heal     healing: DAMAGE with types ["healing"] or ["temphp"]
 utility  roll: { name: "", formula: "1d4" }                               // a roll that isn't damage, healing, an attack or a save
-cast     spell: { uuid: "@spell[Name|Source]", level: number, ability: ENUM ability (only when the text names the one it is cast with, "using your Constitution"; left out it is the user's own), challenge: { override: true, attack: number, save: number },
-           properties: ["vocal", "somatic", "material"] }   // what this casting does without: all three from an item; add "concentration" when the text says it needs none
+cast     spell: { uuid: "@spell[Name|Source]", level: number, ability: ENUM ability (only when the text names the one it is cast with, "using your Constitution"; left out it is the user's own), challenge: { override: true, attack: "formula", save: "formula" } (its own attack bonus and DC: "13", "12 + @abilities.cha.mod"),
+           properties: ["vocal", "somatic", "material"] }   // what this casting does without: all three from an item; add "concentration" when the text says it needs none.
+           // a cast applies no effects of the record's ("effects" goes on another button) and never takes a spell slot: right for "without a spell slot", at will, or with uses or charges of its own. A spell the text only teaches or prepares, to be cast with slots, gets none: it would be free
 summon   profiles: [ { name: "...", uuid: "@creature[Name|Source]", count: "1" } ]
          or any creature of a kind: summon: { mode: "cr" }, profiles: [ { cr: "5", types: [ENUM creature type], count: "1" } ]   // cr takes a formula ("@item.level"); the user picks one when they use it
 transform  transform: { mode: "cr", preset: "wildshape" | "polymorph" | "polymorphSelf" }, profiles: [ { cr: "1", types: ["beast"] } ]   // preset: what the new body keeps, as Wild Shape does, as Polymorph does, or looks only
          or named forms: transform: { mode: "", preset: "wildshape" }, profiles: [ { name: "...", uuid: "@creature[Name|Source]" } ]
-teleport teleport: { range: { value: "30", units: "ft" } }
+teleport teleport: { override: true, value: "30", units: "ft" }                  // how far the one who teleports goes; "override" always, or it is the activity's range
 
 DAMAGE  { number: 2, denomination: 6, bonus: "formula", types: [ENUM damage],
           custom: { enabled: true, formula: "formula" },             // only when it isn't NdM + bonus; a die count from a formula goes in brackets: "(@prof)d6", "(@item.level + 1)d10"
@@ -85,8 +87,8 @@ DAMAGE  { number: 2, denomination: 6, bonus: "formula", types: [ENUM damage],
 
 FORMULAS may use: numbers, dice, + - * /, floor() ceil() max() min(),
   @mod (the activity's ability modifier), @prof, @abilities.<ability>.mod, @attributes.spell.mod (spellcasting modifier),
-  @classes.<class identifier>.levels, @details.level (character level), @attributes.movement.speed (walking speed), @scale.<identifier>.<scale identifier> (only those in CONTEXT, or a scale you add),
-  @item.uses.max, @item.uses.spent, @scaling (how many steps the user spent, from consumption scaling), @item.level (a spell's cast level)
+  @classes.<class identifier>.levels, @details.level (character level), @attributes.movement.speed (walking speed), @attributes.hp.max (maximum hit points; not in an effect), @scale.<identifier>.<scale identifier> (only those in CONTEXT or CLASS SCALES, or a scale you add),
+  @item.uses.max, @item.uses.spent, @scaling (from consumption scaling: 1 for the plain use, 2 with one step more, so "10 feet, 5 more for each further charge" is 5 + 5 * @scaling and the level of the slot spent is @scaling), @item.level (a spell's cast level)
   @mod, @scaling and @item… belong to an activity. An effect that is always on doesn't know them and counts them as 0: a bonus that follows the charges left goes in "leftOut". One an activity applies takes them with "replacement": "origin", as they are at that moment
 
 CHOICES AND LEVELS
@@ -110,8 +112,8 @@ EFFECT  { foundryId: "short id (letters and digits, up to 16)", name: "...", sta
           changes: [ { key: KEY, mode: "add" | "override" | "upgrade" | "downgrade" | "multiply" | "custom", value: "...", replacement: "origin" | "target" } ],
                     // replacement: whose numbers an @ in the value takes, always said for an effect an activity applies: "origin" the user's ("they add your Charisma modifier": "@abilities.cha.mod"), "target" those of whoever gets it. Left out when "transfer" is true: it's the wearer's
           duration: { value: 1, units: "minutes" | "hours" | "rounds" | "turns" | "seconds" }
-                    or, ending on a turn or a rest, { expiry: "sourceStart" | "sourceEnd" | "targetStart" | "targetEnd" | "shortRest" | "longRest" },
-                    // source: whoever used the item; target: whoever has the effect. "until the start of your next turn" is sourceStart, "until the end of its next turn" targetEnd
+                    or, ending on a turn or a rest, { expiry: "sourceStart" | "sourceEnd" | "targetStart" | "targetEnd" | "turnEnd" | "shortRest" | "longRest" },
+                    // source: whoever used the item; target: whoever has the effect. "until the start of your next turn" is sourceStart, "until the end of its next turn" targetEnd. None of the four ends on the turn it was applied: "until the end of this turn" (the current one) is turnEnd
           transfer: true }   // transfer: always on while the item is held or the feature owned; otherwise it's applied by an activity
   An effect that only names a state ("Cursed", "Trapped") with no change is fine: give it a name and, if it fits, a status.
   KEY must be one of KEYS; look there before saying dnd5e has none.`;
@@ -137,6 +139,7 @@ export const NATIVE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ],
   background: [
     'skillProficiencies', 'toolProficiencies', 'languageProficiencies',
+    'weaponProficiencies', 'armorProficiencies', 'expertise',
     'feats', 'additionalSpells', 'ability', 'startingEquipment',
   ],
   classFeature: [
@@ -150,14 +153,19 @@ export const NATIVE_FIELDS: Readonly<Record<string, readonly string[]>> = {
     'expertise', 'resist', 'immune', 'vulnerable', 'conditionImmune',
   ],
   class: ['multiclassing.proficienciesGained'],
+  subclass: ['additionalSpells'],
+  feat: ['additionalSpells'],
+  optionalfeature: ['additionalSpells'],
 };
+
+const SPELLS_HOW = `"additionalSpells" holds the spells a record teaches or always prepares, which are then cast with slots: [{ "ability": "cha" (only when the text names one; a choice is {"choose": ["int", "wis", "cha"]}), "prepared": { "3": ["bless|phb", "shield|phb"], "5": [...] } }], each spell as its tag names it ("name|source"), by the level it comes at ("_" for from the start), "known" instead of "prepared" for spells learned; { "daily": { "1": ["bless|phb"] } } in place of the list when the text also gives a casting without a slot each Long Rest ("rest" for a Short or Long one). A spell the player picks ("one cantrip from the bard spell list") is { "choose": "level=0|class=Bard", "count": 1 } in place of its name (add "|school=E" when the text limits the school). They are granted from it, so write no button for them.`;
 
 const NATIVE_HOW = `NATIVE FIELDS: where a record's text grants something a 5etools field holds but the record lacks the field, propose the field in "native": { "field", "value" (in the 5etools brew schema's shape, as other records use it), "quote" }. The converter turns these fields into advancements; never write the advancement yourself. Only these fields, and never one the record already has unless the text contradicts it:`;
 
 const SCALES_HOW = `SCALES: a number that grows with class level in the feature's prose and isn't a CONTEXT scale value ("10 feet, 15 feet at 14th level"): give "scales": [{ "identifier": "kebab-case", "type": "number" | "dice" | "distance", "scale": { "<level>": value, ... }, "quote" }], and use it in formulas as @scale.<the feature's identifier from its reading>.<identifier>. A distance scale's value is a number of feet; a dice scale's is "1d6".`;
 
 const native = (props: string[]) =>
-  `${NATIVE_HOW}\n${props.map((p) => `  ${p}: ${NATIVE_FIELDS[p].join(', ')}`).join('\n')}`;
+  `${NATIVE_HOW}\n${props.map((p) => `  ${p}: ${NATIVE_FIELDS[p].join(', ')}`).join('\n')}${props.some((p) => ['subclass', 'feat', 'race', 'background'].includes(p)) ? `\n${SPELLS_HOW}` : ''}`;
 
 export const KIND_GUIDES: Readonly<Record<string, string>> = {
   spell: `KIND: spells
@@ -224,9 +232,10 @@ Look for:
 - a pool of points ("a pool of N points", "you have N dice"): system "uses" for the pool, and activities spending "itemUses" with "scaling" when the user chooses how many;
 - what the feature does when used: attack, save, damage, healing; a spell attack from a class feature uses "attack": {"ability": "spellcasting", "type": {"classification": "spell"}} unless the text names the ability;
 - a feature that spends another feature's pool ("spend 2 ki points", "expend one Sorcery Point"): its button spends "itemUses" with that pool's identifier as "target" (the CONTEXT lists the class's features with theirs, POOLS dnd5e's own); with "scaling" when the user chooses how many. Only a pool neither has goes in leftOut, with the cost in the button's name;
-- a number that grows with level in the class table: use the CONTEXT's @scale value, never a new one; one that grows only in the prose: "scales";
+- a number or die that grows with level in the class table: use the CONTEXT's @scale value, or CLASS SCALES for one of dnd5e's own classes (its Martial Arts die, Sneak Attack dice), never a new one; one that grows only in the prose: "scales";
 - what the feature gives all the time (an Armor Class, a resistance, a doubled proficiency): an effect with "transfer": true;
 - conditions and lasting penalties: effects;
+- spells the subclass gives, a list by level (domain, oath, patron spells) or one a feature's sentence teaches or always prepares ("you have the shield spell prepared"): "additionalSpells" on the subclass's own record (prop "subclass") when it is among the records and lacks the field, with every such spell of its features, each at the level the text gives it, else its feature's. A spell a feature only casts by itself is a cast there, not on this list. A subclass record has nothing else to answer;
 - a class record itself (prop "class") is only asked about its multiclassing: propose "multiclassing.proficienciesGained" from the prose, nothing else.
 {{NATIVE}}
 {{SCALES}}`,
@@ -244,7 +253,8 @@ Each background comes with its feature (prop "backgroundFeature"). The converter
 Look for:
 - a feature that does something with a roll, a use or a save: an activity, with system "uses" for a limited use;
 - most background features are things a DM rules on (lodging, contacts, a reputation): answer "keep"; no activity is right for them;
-- on the background record (prop "background") only: native fields its text or its feature grants that its fields lack, a feat among them.
+- on the background record (prop "background"), native fields only, never an activity or effect: each thing its text or its feature grants that its fields lack or get wrong. Go through its lists one by one: skills, tools, languages (one the book made up is "other": true), weapons ("weaponProficiencies": [{ "martial": true, "longbow|phb": true }]), Expertise ("expertise": [{ "history": true }], or { "anyProficientSkill": 1 }), equipment. A choice is { "choose": { "from": [...], "count": 1 } }, never one of its options granted. A feat, also one its feature gives or offers: "feats": [{ "alert|phb": true }], a pick of several as [{ "alert|phb": true }, { "skilled|phb": true }], any one as [{ "any": 1 }];
+- its "startingEquipment" when it lacks things or coins the text lists, or has them in words only: the whole field again, [{ "_": ["common clothes|phb", { "item": "pouch|phb", "containsValue": 1000 }, { "special": "a letter from your mentor" }] }, { "a": ["dagger|phb"], "b": [{ "equipmentType": "weaponSimple" }] }]: a thing by its item's name and source, coins in copper pieces, "special" only for what is no item, "a" and "b" for a choice.
 {{NATIVE}}`,
   feat: `KIND: feats and optional features
 Each record is a feat, or an optional feature (an invocation, a maneuver, a class's options). The converter reads prerequisites, ability score increases, proficiencies, spells and regular phrasing ("as a Bonus Action", "N times per Long Rest").
@@ -253,7 +263,9 @@ Look for:
 - something always true while you have it (a bonus to AC, a speed, a resistance): an effect with "transfer": true;
 - one that spends another feature's pool ("expend a Battle Die", "one use of your Bardic Inspiration"): its button spends "itemUses" with that pool's identifier as "target" (its name in lower case with hyphens, for a feature of this file; POOLS has dnd5e's own). Only a pool neither has goes in leftOut, with the cost in the button's name;
 - one that changes another feature: what it does as an activity if it has its own roll; else leftOut;
-- advancement: leftOut. No native fields.`,
+- spells it teaches or always prepares, when the record has no "additionalSpells" of its own: that native field. Spells it casts by itself ("once without a spell slot", "at will") are casts;
+- other advancement: leftOut.
+{{NATIVE}}`,
 };
 
 /** The kind's guide with its native and scales parts filled in. */
@@ -261,12 +273,14 @@ export function kindGuide(kind: string): string {
   const g = KIND_GUIDES[kind] ?? KIND_GUIDES.feature;
   const nativeProps =
     kind === 'feature'
-      ? ['class', 'classFeature', 'subclassFeature']
+      ? ['class', 'subclass', 'classFeature', 'subclassFeature']
       : kind === 'species'
         ? ['race']
         : kind === 'background'
           ? ['background']
-          : [];
+          : kind === 'feat'
+            ? ['feat', 'optionalfeature']
+            : [];
   return g
     .replace('{{NATIVE}}', nativeProps.length ? native(nativeProps) : '')
     .replace('{{SCALES}}', SCALES_HOW)

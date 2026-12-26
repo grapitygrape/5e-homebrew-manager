@@ -209,6 +209,14 @@ function migrateDiceScale(a: Raw): void {
   }
 }
 
+/** A teleport's distance under `range`, as answers from before intake-19 wrote
+ * it, where dnd5e reads it: without this it goes 0 feet. */
+function migrateTeleport(a: Raw): void {
+  if (!isObject(a.teleport) || !isObject(a.teleport.range)) return;
+  const { range, ...rest } = a.teleport;
+  a.teleport = { ...range, ...rest, override: true };
+}
+
 export function expandPaths(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(expandPaths);
   if (!isObject(v)) return v;
@@ -1464,6 +1472,7 @@ function sideActivity(
     notes.push(
       `side data: activity "${String(a.name || type)}": ${keyList(unknown, own)} ${unknown.length === 1 ? "isn't a field" : "aren't fields"} of a dnd5e ${type} activity; Foundry keeps ${unknown.length === 1 ? 'it' : 'them'} only with a module that adds ${unknown.length === 1 ? 'it' : 'them'}`,
     );
+  if (type === 'teleport') migrateTeleport(a);
   asWritten?.set(id, clone({ ...a, _id: id }));
   const made = deepMerge(base, { ...a, _id: id });
   // Named by tag, and the world doesn't have it: a plain button instead.

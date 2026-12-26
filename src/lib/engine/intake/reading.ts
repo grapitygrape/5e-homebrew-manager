@@ -167,7 +167,8 @@ export function readExport(exp: ExportLike): ExportReading {
             ? recordKeyId(doc.record as IntakeRecordKey)
             : undefined);
       const notes = cleanNotes(doc.notes);
-      if (own && !byRecord.has(own))
+      // A table in a record's text is a document of its own, not the record's.
+      if (own && !byRecord.has(own) && pack.key !== 'table')
         byRecord.set(own, { pack: pack.key, data, notes, gaps: doc.gaps });
       for (const item of Array.isArray(data.items) ? data.items : []) {
         if (!isObj(item)) continue;

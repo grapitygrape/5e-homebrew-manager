@@ -48,7 +48,7 @@ const KEY_NOTES: [string, string][] = [
   ['system.abilities.<abl>.value', 'system.abilities.<abl>.value: "your Strength is 21, no effect if it is higher" is mode "upgrade", "21"; "increases by 2, to a maximum of 20" is mode "upgrade", "min(@abilities.str.value + 2, 20)", which never lowers a higher score, and "add" would pass the maximum; "add", "2" is for a raise with no maximum. On an effect an activity applies, "replacement": "target" with it'],
   ['system.details.type.value', 'system.details.type.value takes a creature type, with mode "override"'],
   ['system.traits.size', 'system.traits.size: "one size larger" is mode "add", "1" ("-1" one smaller), so it fits a creature of any size; "becomes Large" is mode "override", "lg"'],
-  ['system.attributes.movement.speeds.<move>', 'a speed equal to the walking speed is "@attributes.movement.speed", with mode "upgrade"'],
+  ['system.attributes.movement.speeds.<move>', 'a speed equal to the walking speed is "@attributes.movement.speed", with mode "upgrade"; not for walk itself, where it still counts as 0 ("add" "10" there)'],
   ['token.light.bright', 'token.light.bright and token.light.dim are the light its token sheds, in feet, with mode "upgrade"; dim counts from the creature (bright 20 feet and dim for 20 more is dim "40")'],
   [
     'system.attributes.ac.formulas',
@@ -59,6 +59,10 @@ const KEY_NOTES: [string, string][] = [
     "your AC is 20 and nothing changes it": system.attributes.ac.override, "override", where neither a shield nor a bonus counts`,
   ],
   ['system.traits.dm.amount.<damage>', 'system.traits.dm.amount.<damage> changes the damage taken: "-3" takes 3 less'],
+  ['system.attributes.encumbrance.multipliers.overall', 'system.attributes.encumbrance.multipliers.overall is what it can carry: "carrying capacity is doubled" is mode "multiply", "2"'],
+  ['system.skills.<skl>.roll.min', 'keys ending in .min are the lowest the d20 counts as, with mode "override": "treat a roll of 9 or lower on Deception checks as a 10" is system.skills.dec.roll.min "10"'],
+  ['flags.dnd5e.powerfulBuild', 'flags.dnd5e.… are traits dnd5e plays out itself, with mode "override", "true": powerfulBuild (counts as one size larger for what it can carry, push, drag or lift), halflingLucky (rolls a 1 on any attack, check or save again, once), reliableTalent (a 9 or lower counts as 10 on every check it is proficient in), jackOfAllTrades (half its proficiency bonus on checks it lacks proficiency in), tavernBrawlerFeat (proficient with improvised weapons), ignoreArmorSpeedReduction (no slower in armor too heavy for it), halflingNimbleness (moves through the space of a creature one size larger or more). Only when the text gives that benefit, not a narrower one'],
+  ['flags.dnd5e.weaponCriticalThreshold', 'flags.dnd5e.weaponCriticalThreshold and .spellCriticalThreshold: its weapon or its spell attacks are critical hits on this roll or higher, "your weapon attacks score a critical hit on a 19 or 20" is mode "downgrade", "19" (for one item or one button, the threshold on that attack instead); flags.dnd5e.meleeCriticalDamageDice, "add" "1": one more of the weapon\'s dice on a critical hit in melee'],
 ];
 
 /** The old way to write a base or a fixed Armor Class: still taken, no longer offered. */
@@ -117,6 +121,18 @@ const poolBlock = (refs: IntakeReference): string => {
   return `POOLS (dnd5e's own class features with uses, as a "target": "feat:<identifier>"): 2014 rules ${listed('2014')}; 2024 rules ${listed('2024')}`;
 };
 
+/** The kinds a character has beside its class, and what they may roll of it. */
+const SCALE_KINDS: ReadonlySet<string> = new Set(['feature', 'feat', 'item']);
+const scaleBlock = (refs: IntakeReference): string => {
+  const listed = (rules: '2014' | '2024') =>
+    Object.entries(refs.scales[rules]).flatMap(([cls, own]) => Object.entries(own).map(([id, steps]) => `@scale.${cls}.${id} (${steps})`)).join(', ');
+  return `CLASS SCALES (what dnd5e's own classes have by level, for anything that uses one: "level:value", from that level on). A die alone, as "d8", is one roll of it: a Bardic Inspiration die is "@scale.bard.inspiration", three rolls of a Martial Arts die "3@scale.monk.die.die" (".die" is the size without the number). In a DAMAGE: { custom: { enabled: true, formula: "3@scale.monk.die.die" }, types: [...] }. 2014 rules: ${listed('2014')}; 2024 rules: ${listed('2024')}`;
+};
+
+/** dnd5e's own classes' scale values, as a formula names them. */
+export const classScales = (refs: IntakeReference, rules: string): string[] =>
+  Object.entries(refs.scales[rules === '2014' ? '2014' : '2024']).flatMap(([cls, own]) => Object.keys(own).map((id) => `@scale.${cls}.${id}`));
+
 /** The part of a prompt that is the same for every call of a kind. */
 export function fixedParts(kind: string, refs: IntakeReference): Record<string, string> {
   const examples = refs.examples[EXAMPLE_KIND[kind] ?? 'feature'] ?? [];
@@ -128,6 +144,7 @@ export function fixedParts(kind: string, refs: IntakeReference): Record<string, 
     ...(enchants ? { enchant: `${ENCHANT}\n${itemKeyBlock(refs)}` } : {}),
     kind: fill(kindGuide(kind), refs),
     ...(POOL_KINDS.has(kind) ? { pools: poolBlock(refs) } : {}),
+    ...(SCALE_KINDS.has(kind) ? { scales: scaleBlock(refs) } : {}),
     examples: `EXAMPLES (dnd5e's own 2024 documents, defaults left out)\n${examples
       .map((x) => JSON.stringify(x))
       .join('\n')}`,
@@ -339,6 +356,8 @@ export interface PromptRecord {
   redo?: string;
   /** What failed in the last answer for it. */
   problems?: string;
+  /** Its last answer, when it is asked to correct it. */
+  last?: Obj;
   /** The items its text could spend, "identifier (name)". */
   materials?: string[];
   /** The features its text names, "feat:identifier (name)". */
@@ -379,6 +398,11 @@ export function recordBundle(
   if (uncast.length) lines.push(`attached spells the creator's side data doesn't cast: ${uncast.join(', ')}`);
   if (p.pools?.length) lines.push(`features its text names (an "itemUses" target, when it spends one's uses): ${p.pools.join(', ')}`);
   if (p.materials?.length) lines.push(`items its text could spend (a "material" target): ${p.materials.join(', ')}`);
+  if (p.last)
+    lines.push(
+      `your last answer for this record: ${JSON.stringify(p.last)}`,
+      '  Give the whole answer again: change what is wrong as said below, and keep the rest as it is.',
+    );
   if (p.redo) lines.push(`the creator's note for this record: ${p.redo}`);
   if (p.problems) lines.push(`your last answer for this record failed the checks; fix these: ${p.problems}`);
   return lines.join('\n');

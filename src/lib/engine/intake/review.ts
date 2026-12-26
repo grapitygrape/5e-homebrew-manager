@@ -201,6 +201,27 @@ export function buildReview(files: Pick<IntakeFiles, 'state' | 'calls' | 'result
   return { families: [...families.values()], items, waiting, unchecked };
 }
 
+/**
+ * The answer each record is asked again to correct (state.ts `last`), as the
+ * model wrote it. A new session doesn't know it, and starting afresh would
+ * lose what was right. One that couldn't be read has none.
+ */
+export function lastAnswers(files: Pick<IntakeFiles, 'state' | 'results'>): Map<string, Obj> {
+  const out = new Map<string, Obj>();
+  for (const [id, s] of Object.entries(files.state.records)) {
+    const r = s.last ? files.results[s.last]?.records.find((x) => x.id === id) : undefined;
+    if (!r || (r.verdict === 'invalid' && !Object.keys(r.proposed).length)) continue;
+    out.set(id, {
+      verdict: r.verdict === 'keep' ? 'keep' : 'change',
+      why: r.why,
+      ...(r.sideData ? { sideData: r.sideData } : {}),
+      ...r.proposed,
+      ...(r.leftOut.length ? { leftOut: r.leftOut } : {}),
+    });
+  }
+  return out;
+}
+
 // ---- the run's counts --------------------------------------------------------
 
 export interface RunSummary {

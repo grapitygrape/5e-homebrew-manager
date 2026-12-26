@@ -78,8 +78,11 @@ function weaponFilter(filter: string): string | null {
       return [k.trim().toLowerCase(), v.trim().toLowerCase()];
     }),
   );
-  const type = /^(simple|martial) weapon$/.exec(parts.type ?? '')?.[1];
+  const [, type, reach] =
+    /^(simple|martial)(?: (ranged|melee))? weapon$/.exec(parts.type ?? '') ?? [];
   if (!type) return null;
+  // dnd5e's list for it, unless properties narrow it further.
+  if (reach) return parts.property ? null : `*${type}:${reach}`;
   const props = (parts.property ?? '')
     .split(';')
     .map((p) => p.trim())

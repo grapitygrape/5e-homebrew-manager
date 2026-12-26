@@ -7,6 +7,7 @@ import {
   emptyIntakeState,
   entryState,
   intakeStateText,
+  lastAnswers,
   markReplied,
   markSecondRead,
   markSent,
@@ -18,6 +19,7 @@ import {
   secondReadNote,
   secondReadPrompt,
   SECOND_READ_RECORDS,
+  type IntakeResultFile,
   type IntakeResultRecord,
   type SecondReadRecord,
 } from '../intake/index.ts';
@@ -74,6 +76,16 @@ describe('the second read: request and reply', () => {
     expect(JSON.stringify(documentToRead(off))).toContain('"includeBase":false');
   });
 
+  it('says when a base Armor Class counts only without armor', () => {
+    const gate = (visibility: object) => JSON.stringify(documentToRead({ type: 'feat', system: { activities: { a: { type: 'utility', visibility } } } }));
+    expect(gate({ level: { min: 5, max: null }, identifier: 'monk', requireMagic: true })).toContain('"visibility":{"level":{"min":5},"identifier":"monk"}');
+    expect(gate({ level: { min: null, max: null }, identifier: '' })).not.toContain('visibility');
+    const worn = { type: 'feat', system: {}, effects: [{ transfer: true, disabled: false, system: { changes: [{ key: 'system.attributes.ac.formulas', value: { formula: '13', armored: false } }] } }] };
+    const shown = JSON.stringify(documentToRead(worn));
+    expect(shown).toContain('"armored":false');
+    expect(shown).not.toContain('disabled');
+  });
+
   it('keeps a request to a size a reader does well', () => {
     const many = Array.from({ length: SECOND_READ_RECORDS + 1 }, (_, i) => record(i));
     expect(secondReadBatches(many).map((b) => b.length)).toEqual([SECOND_READ_RECORDS, 1]);
@@ -107,6 +119,32 @@ describe('the second read: what happens to a record', () => {
     state = markSecondRead(state, wrong, secondReadNote);
     expect(state.records[id].redo).toBeUndefined();
     expect(state.records[id].second?.verdict).toBe('wrong');
+  });
+
+  const heals = new Map([[id, { verdict: 'wrong' as const, why: 'It heals 2d8, not 3d8.', at: 't2' }]]);
+  const correcting = () => {
+    const called = markSecondRead(markReplied(markSent(emptyIntakeState(), { id: 'c1', sentAt: 't0' }, [{ key, hash: 'h' }]), 'c1', [{ id, outcome: 'change' }], 't1'), heals, secondReadNote);
+    return markSent(called, { id: 'c2', sentAt: 't3' }, [{ key, hash: 'h' }]);
+  };
+
+  it('comes back, still called wrong, when no correction passes the checks', () => {
+    const bad = [{ id, outcome: 'invalid' as const, reason: 'no such key' }];
+    const once = parseIntakeState(intakeStateText(markReplied(correcting(), 'c2', bad, 't4'))).state;
+    expect(once.records[id]).toMatchObject({ status: 'invalid', problems: 'no such key', last: 'c2' });
+    const twice = markReplied(markSent(once, { id: 'c3', sentAt: 't5' }, [{ key, hash: 'h' }]), 'c3', bad, 't6');
+    expect(twice.records[id]).toMatchObject({ status: 'proposed', call: 'c1', second: { verdict: 'wrong', why: 'It heals 2d8, not 3d8.' } });
+    expect(entryState({ status: 'proposed', result: { flags: [], leftOut: [] } as unknown as IntakeResultRecord }, twice.records[id]).stand).toBe('look');
+  });
+
+  it('shows the model the answer it is to correct, and no other', () => {
+    const answer = (n: number) => ({ call: `c${n}`, checkedAt: '', errors: [], records: [{ id, key, verdict: 'change', why: `answer ${n}`, leftOut: [], proposed: { activities: [{ type: 'heal' }] } }] }) as unknown as IntakeResultFile;
+    const state = correcting();
+    expect(state.records[id].last).toBe('c1');
+    const results = { c1: answer(1), c2: answer(2) };
+    expect(lastAnswers({ state, results }).get(id)).toEqual({ verdict: 'change', why: 'answer 1', activities: [{ type: 'heal' }] });
+    const done = markReplied(state, 'c2', [{ id, outcome: 'change' }], 't4');
+    expect(lastAnswers({ state: done, results }).size).toBe(0);
+    expect(done.records[id].first).toBeUndefined();
   });
 
   it('starts afresh when the text changes', () => {

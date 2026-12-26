@@ -12,7 +12,11 @@
  *   of its own ("once … until you finish a Long Rest"), which it then
  *   spends. One that comes at a character level shows from that level.
  *
- *   Species, lineages, classes and subclasses grant their spells instead
+ *   A cast activity never takes a spell slot in dnd5e. So a spell a feat
+ *   teaches or prepares, to be cast with slots, is granted instead
+ *   (`learnedSpells`); as a cast it would be free at will.
+ *
+ *   Species, lineages, classes and subclasses grant all their spells
  *   (`featureSpellGrants`: ItemGrants by level, always prepared).
  *
  * CHOICES
@@ -183,6 +187,18 @@ export function featureSpellActivities(
     activities.push(linked ? a : withoutSpell(a, s.name));
   }
   return { activities, notes };
+}
+
+/**
+ * A feat's spells, apart: those it teaches or prepares (granted), and those
+ * it casts itself. One with no link can't be granted, so it stays a button.
+ */
+export function learnedSpells(
+  reading: AdditionalSpellsReading,
+  ctx: FoundryExportContext,
+): { granted: FeatureSpell[]; cast: FeatureSpell[] } {
+  const granted = reading.spells.filter((s) => s.slots && linkSpell(ctx, s));
+  return { granted, cast: reading.spells.filter((s) => !granted.includes(s)) };
 }
 
 /**

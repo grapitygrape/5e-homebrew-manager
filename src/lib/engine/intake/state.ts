@@ -95,6 +95,10 @@ export interface IntakeRecordState {
   second?: SecondRead;
   /** Asked again once because the second read called it wrong; wrong again waits for the creator. */
   secondFix?: true;
+  /** It is asked again to correct this call's answer, which its prompt shows. */
+  last?: string;
+  /** The answer the second read called wrong. It comes back, still called wrong, when no later one passes the checks. */
+  first?: { call: string; status: 'proposed' | 'kept'; second: SecondRead };
 }
 
 export interface IntakeCallState {
@@ -321,14 +325,20 @@ const withRecord = (
 ): IntakeState => ({ ...state, records: { ...state.records, [id]: rec } });
 
 /** The retry a record carries on, while its text is the same; changed text starts afresh. */
-const retryOf = (prev: IntakeRecordState | undefined, hash: string): Pick<IntakeRecordState, 'problems' | 'retried' | 'secondFix'> =>
+const retryOf = (prev: IntakeRecordState | undefined, hash: string): Pick<IntakeRecordState, 'problems' | 'retried' | 'secondFix' | 'last' | 'first'> =>
   prev?.hash === hash
     ? {
         ...(prev.problems ? { problems: prev.problems } : {}),
         ...(prev.retried ? { retried: true as const } : {}),
         ...(prev.secondFix ? { secondFix: true as const } : {}),
+        ...(prev.last ? { last: prev.last } : {}),
+        ...(prev.first ? { first: prev.first } : {}),
       }
     : {};
+
+/** The call whose answer a record has, to show the model when it is asked to correct it. */
+const answered = (rec: IntakeRecordState): Pick<IntakeRecordState, 'last'> =>
+  rec.call && !['queued', 'sent'].includes(rec.status) ? { last: rec.call } : rec.last ? { last: rec.last } : {};
 
 /** Records queued by the gate (new ones, or ones whose text changed). */
 export function markQueued(
@@ -424,15 +434,20 @@ export function markReplied(
           ? 'kept'
           : 'invalid';
     const reason = !o ? 'the reply left it out' : o.reason;
-    const { reason: _r, redo: _d, problems: _p, ...rest } = rec;
+    const { reason: _r, redo: _d, problems: _p, last: _l, first, ...rest } = rec;
     // A first failure is asked again with what failed, as the build's own requests are.
     const retry = status === 'invalid' && !rec.retried;
+    // No correction passed: the answer it was to correct is better than none.
+    if (status === 'invalid' && !retry && first) {
+      out = withRecord(out, rid, { ...rest, status: first.status, call: first.call, second: first.second, at });
+      continue;
+    }
     out = withRecord(out, rid, {
       ...rest,
       status,
       at,
       ...(status === 'invalid' && reason ? { reason } : {}),
-      ...(retry ? { problems: reason ?? 'the answer failed the checks', retried: true as const } : {}),
+      ...(retry ? { problems: reason ?? 'the answer failed the checks', retried: true as const, last: id, ...(first ? { first } : {}) } : {}),
     });
   }
   return out;
@@ -476,7 +491,7 @@ export function requestRedo(
 ): IntakeState {
   const rec = state.records[id];
   if (!rec) return state;
-  return withRecord(state, id, { ...rec, redo: note, at });
+  return withRecord(state, id, { ...rec, ...answered(rec), redo: note, at });
 }
 
 /**
@@ -493,7 +508,20 @@ export function markSecondRead(
     const rec = out.records[id];
     if (!rec || (rec.status !== 'proposed' && rec.status !== 'kept')) continue;
     const again = second.verdict === 'wrong' && !rec.secondFix;
-    out = withRecord(out, id, { ...rec, second, ...(again ? { secondFix: true as const, redo: note(second.why) } : {}) });
+    out = withRecord(out, id, {
+      ...rec,
+      second,
+      ...(again
+        ? {
+            // The correction may fail a check once of its own, whatever happened before.
+            retried: undefined,
+            secondFix: true as const,
+            redo: note(second.why),
+            ...answered(rec),
+            ...(rec.call ? { first: { call: rec.call, status: rec.status, second } } : {}),
+          }
+        : {}),
+    });
   }
   return out;
 }
@@ -511,7 +539,7 @@ export function noteRecord(
 ): IntakeState {
   const id = recordKeyId(key);
   const rec = state.records[id];
-  return withRecord(state, id, rec ? { ...rec, redo: note, at } : { key, hash: '', status: 'queued', at, redo: note });
+  return withRecord(state, id, rec ? { ...rec, ...answered(rec), redo: note, at } : { key, hash: '', status: 'queued', at, redo: note });
 }
 
 // ---- reading and writing --------------------------------------------------
@@ -593,12 +621,16 @@ export function parseIntakeState(text: string): {
       status: r.status as IntakeRecordStatus,
       at: r.at,
     };
-    for (const f of ['call', 'reason', 'redo', 'problems', 'applied'] as const)
+    for (const f of ['call', 'reason', 'redo', 'problems', 'applied', 'last'] as const)
       if (typeof r[f] === 'string') rec[f] = r[f] as string;
     if (r.retried === true) rec.retried = true;
     if (r.secondFix === true) rec.secondFix = true;
     const second = readSecond(r.second);
     if (second) rec.second = second;
+    const first = isObj(r.first) ? r.first : {};
+    const called = readSecond(first.second);
+    if (called && typeof first.call === 'string' && (first.status === 'proposed' || first.status === 'kept'))
+      rec.first = { call: first.call, status: first.status, second: called };
     state.records[recordKeyId(key)] = rec;
   }
   for (const c of Array.isArray(raw.calls) ? raw.calls : []) {
@@ -661,6 +693,8 @@ const RECORD_ORDER = [
   'applied',
   'second',
   'secondFix',
+  'last',
+  'first',
 ] as const;
 const CALL_ORDER = [
   'id',

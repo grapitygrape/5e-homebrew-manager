@@ -107,18 +107,37 @@ const WEAPON_PROPERTIES: Record<string, string[]> = {
   shortsword: ['finesse', 'light'],
   whip: ['finesse'],
 };
+/** The weapons used at range, of both categories. */
+const RANGED = [
+  'light crossbow',
+  'dart',
+  'shortbow',
+  'sling',
+  'blowgun',
+  'hand crossbow',
+  'heavy crossbow',
+  'longbow',
+  'musket',
+  'pistol',
+];
 const weaponId = (name: string) => name.replace(/[^a-z]/g, '');
 
 function weaponKey(name: string): string[] | null {
   if (name === 'simple' || name === 'simple weapons') return ['weapon:sim'];
   if (name === 'martial' || name === 'martial weapons') return ['weapon:mar'];
+  // dnd5e has no category for them, only the two it knows.
+  if (name === 'firearms') return ['weapon:mar:musket', 'weapon:mar:pistol'];
   const filter = /^\*(simple|martial):(.+)$/.exec(name);
   if (filter) {
     const props = filter[2].split(';');
     const list = filter[1] === 'simple' ? SIMPLE : MARTIAL;
     const cat = filter[1] === 'simple' ? 'sim' : 'mar';
     return list
-      .filter((w) => WEAPON_PROPERTIES[w]?.some((p) => props.includes(p)))
+      .filter((w) =>
+        props[0] === 'ranged' || props[0] === 'melee'
+          ? RANGED.includes(w) === (props[0] === 'ranged')
+          : WEAPON_PROPERTIES[w]?.some((p) => props.includes(p)),
+      )
       .map((w) => `weapon:${cat}:${weaponId(w)}`);
   }
   const single = name.replace(/s$/, '');

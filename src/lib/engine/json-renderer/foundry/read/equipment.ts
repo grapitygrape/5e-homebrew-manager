@@ -85,7 +85,12 @@ function readLeaf(x: unknown, notes: string[]): EquipmentNode[] {
       },
     ];
   if (typeof o.special === 'string')
-    return [{ kind: 'words', text: o.special, count: count(o) }];
+    return [
+      { kind: 'words', text: o.special, count: count(o) },
+      ...(typeof o.containsValue === 'number'
+        ? [{ kind: 'currency' as const, cp: o.containsValue }]
+        : []),
+    ];
   notes.push(`startingEquipment: an entry with ${Object.keys(o).join(', ')}`);
   return [];
 }

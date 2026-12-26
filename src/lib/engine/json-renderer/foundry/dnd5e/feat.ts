@@ -39,6 +39,8 @@ import { featureData } from './feature-activities.ts';
 import {
   featureSpellActivities,
   featureSpellChoices,
+  featureSpellGrants,
+  learnedSpells,
 } from './feature-spells.ts';
 import {
   mergeSpellSets,
@@ -132,25 +134,33 @@ function traitAdvancement(
         })),
       }),
     );
-  // Expertise: dnd5e's "expertise" mode, which only raises a skill the
-  // character is proficient in (its 2024 Skill Expert).
-  const ex = r.expertise;
-  if (ex && (ex.fixed.length || ex.anyProficient)) {
-    const grants = ex.fixed.flatMap((name) => {
-      const k = traitKeys('skills', name);
-      if (!k) notes.push(`expertise: "${name}" has no dnd5e key`);
-      return k ?? [];
-    });
-    const t = trait(id, 'expertise', 0, '', {
-      grants,
-      choices: ex.anyProficient
-        ? [{ count: ex.anyProficient, pool: ['skills:*'] }]
-        : [],
-    });
-    (t.configuration as Record<string, unknown>).mode = 'expertise';
-    if (grants.length || ex.anyProficient) out.push(t);
-  }
-  return out;
+  return [...out, ...expertiseTrait(id, r.expertise, notes)];
+}
+
+/**
+ * Expertise: dnd5e's "expertise" mode, which only raises a skill the
+ * character is proficient in (its 2024 Skill Expert). A background's too.
+ */
+export function expertiseTrait(
+  id: string,
+  ex: FeatReading['expertise'],
+  notes: string[],
+): AdvancementData[] {
+  if (!ex) return [];
+  const grants = ex.fixed.flatMap((name) => {
+    const k = traitKeys('skills', name) ?? traitKeys('tools', name);
+    if (!k) notes.push(`expertise: "${name}" has no dnd5e key`);
+    return k ?? [];
+  });
+  if (!grants.length && !ex.anyProficient) return [];
+  const t = trait(id, 'expertise', 0, '', {
+    grants,
+    choices: ex.anyProficient
+      ? [{ count: ex.anyProficient, pool: ['skills:*'] }]
+      : [],
+  });
+  (t.configuration as Record<string, unknown>).mode = 'expertise';
+  return [t];
 }
 
 /** How a feat-like record is written: its id, dnd5e type and exporter. */
@@ -179,8 +189,8 @@ export function featDocument(
   notes.push(...spells.notes);
   // "Cast it once without a spell slot" with no spell named (one chosen
   // later): the uses belong to a cast activity there's no spell for.
-  const uses =
-    text.uses?.casting && !spells.spells.length ? undefined : text.uses;
+  const { granted, cast } = learnedSpells(spells, ctx);
+  const uses = text.uses?.casting && !cast.length ? undefined : text.uses;
   const does = featureData(id, r.name, {
     ...text,
     uses,
@@ -188,13 +198,19 @@ export function featDocument(
   });
   const casts = featureSpellActivities(
     id,
-    { ...spells, notes: [] },
+    { ...spells, spells: cast, notes: [] },
     ctx,
     Object.keys(does.activities).length,
     !!uses,
     !!uses?.slot,
   );
   notes.push(...casts.notes);
+  const learned = featureSpellGrants(
+    id,
+    { ...spells, spells: granted, notes: [] },
+    ctx,
+    r.name,
+  );
   const chosen = featureSpellChoices(id, spells, ctx, { name: r.name });
   notes.push(...chosen.notes);
   if (casts.activities.length) {
@@ -239,6 +255,7 @@ export function featDocument(
       advancement: advancementMap([
         ...(r.ability ? [abilityImprovement(id, r.ability)] : []),
         ...traitAdvancement(id, r, notes),
+        ...learned.advancement,
         ...chosen.advancement,
       ]),
       identifier: slug(r.name),

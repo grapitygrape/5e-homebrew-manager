@@ -44,7 +44,11 @@ How to read a document:
 - A \`cast\` activity casts the named spell. Without \`activation.override\` it keeps the spell's own casting time, and without \`target.override\`, \`range.override\` or \`duration.override\` the spell's own values. \`spell.properties\` lists the parts of the spell that are ignored here (vocal, somatic, material, concentration).
 - An attack adds the weapon's own damage unless \`damage.includeBase\` is false. A weapon's, a feature's, a spell's and a creature's attack also adds the proficiency bonus by itself, unless \`flat\` is true.
 - A cantrip's damage grows with the character's level only when its part has \`scaling.mode\` "whole".
-- A consumption target "feat:..." spends the uses of the feature with that identifier.
+- \`@scale.<class>.<name>\` is a value of that class by level: \`@scale.monk.die\` one Martial Arts die, \`@scale.bard.inspiration\` one Bardic Inspiration die, \`@scale.rogue.sneak-attack\` all its dice; ".die" after it is the die's size alone.
+- \`visibility.level.min\`: the button is there from that character level on (with an identifier, from that level of that class).
+- On a spell of level 1 or higher every activity asks for the slot level when it is used, one with \`spellSlot: false\` too (it spends nothing): the \`scaling\` of its damage and \`@item.level\` follow the level picked.
+- \`@scaling\` in a formula is 1 for the plain use, 2 with one step more, and so on.
+- A consumption target "feat:..." spends the uses of the feature with that identifier. dnd5e gives the 2014 Monk's Ki the identifier "monks-focus", so that one is ki too.
 - An effect with \`disabled: true\` is switched on by the player: an option they chose from the text's list, or a benefit that counts only at times. That is how it should be.
 - What a species, a class or a background gives as a choice, a size, a language, a proficiency or a feat is on its own document, which you don't see: no fault here.
 - \`target.template\` is the area that is drawn. A blank save DC counts as 0.
@@ -64,6 +68,9 @@ const LEFT_OUT = new Set([
   'visibility', 'cover', 'unidentified', '_key', 'container', 'equipped', 'proficient',
 ]);
 
+/** Fields whose "false" says something: a base Armor Class that doesn't count with armor or a shield. */
+const FALSE_COUNTS = new Set(['armored', 'shielded']);
+
 const empty = (v: unknown): boolean =>
   v == null || v === '' || v === false || (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(v).length);
 
@@ -74,7 +81,7 @@ function trimmed(v: unknown): unknown {
   for (const [k, x] of Object.entries(v)) {
     if (LEFT_OUT.has(k)) continue;
     const t = trimmed(x);
-    if (!empty(t)) out[k] = t;
+    if (!empty(t) || (t === false && FALSE_COUNTS.has(k))) out[k] = t;
   }
   return out;
 }
@@ -83,11 +90,18 @@ function trimmed(v: unknown): unknown {
 export function documentToRead(doc: Obj): Obj {
   const system = isObj(doc.system) ? doc.system : {};
   const out: Obj = { type: doc.type, system: trimmed(system), effects: trimmed(doc.effects ?? []) };
-  // Left out, "adds the weapon's damage" would read the same on or off.
   const acts = isObj(system.activities) ? system.activities : {};
   for (const [id, a] of Object.entries(acts)) {
-    if (!isObj(a) || a.type !== 'attack') continue;
+    if (!isObj(a)) continue;
     const shown = (out.system as { activities: Record<string, Obj> }).activities[id];
+    // The level a button comes at; the rest of its visibility says nothing a reader needs.
+    const level = isObj(a.visibility) ? trimmed(a.visibility.level) : undefined;
+    if (shown && isObj(a.visibility) && !empty(level)) {
+      const of = a.visibility.identifier;
+      shown.visibility = { level, ...(empty(of) ? {} : { identifier: of }) };
+    }
+    // Left out, "adds the weapon's damage" would read the same on or off.
+    if (a.type !== 'attack') continue;
     shown.damage = { ...(isObj(shown.damage) ? shown.damage : {}), includeBase: !isObj(a.damage) || a.damage.includeBase !== false };
   }
   return out;
