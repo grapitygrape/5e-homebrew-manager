@@ -5,8 +5,8 @@
  *
  * What the manager's intake prompts and checks take from dnd5e: its enums,
  * the effect change keys its own content uses (renamed through
- * SHIM_FIELDS), and a few of its own 2024 documents (SRD), pruned, as
- * examples.
+ * SHIM_FIELDS), its class features with uses, and a few of its own 2024
+ * documents (SRD), pruned, as examples.
  */
 import type { IntakeReference } from './types.ts';
 
@@ -459,6 +459,7 @@ export const DND5E_6_1_2: IntakeReference = {
   "system.tools.<tool>.roll.mode",
   "system.tools.<tool>.roll.bonus",
   "system.traits.dm.amount.<damage>",
+  "system.traits.di.bypasses",
   "system.attributes.attunement.max",
   "system.abilities.<abl>.attack.roll.mode",
   "system.details.type.value",
@@ -508,6 +509,76 @@ export const DND5E_6_1_2: IntakeReference = {
   "system.uses.max",
   "system.uses.recovery"
  ],
+ "pools": {
+  "2014": {
+   "action-surge": "Action Surge",
+   "arcane-recovery": "Arcane Recovery",
+   "bardic-inspiration": "Bardic Inspiration",
+   "bewitching-whispers": "Bewitching Whispers",
+   "channel-divinity": "Channel Divinity",
+   "dark-ones-own-luck": "Dark One's Own Luck",
+   "divine-intervention": "Divine Intervention",
+   "divine-sense": "Divine Sense",
+   "dreadful-word": "Dreadful Word",
+   "eldritch-master": "Eldritch Master",
+   "font-of-magic": "Font of Magic",
+   "holy-nimbus": "Holy Nimbus",
+   "hurl-through-hell": "Hurl Through Hell",
+   "indomitable": "Indomitable",
+   "lay-on-hands": "Lay on Hands",
+   "minions-of-chaos": "Minions of Chaos",
+   "mire-the-mind": "Mire the Mind",
+   "monks-focus": "Ki",
+   "natural-recovery": "Natural Recovery",
+   "overchannel": "Overchannel",
+   "rage": "Rage",
+   "restoring-touch": "Cleansing Touch",
+   "sculptor-of-flesh": "Sculptor of Flesh",
+   "second-wind": "Second Wind",
+   "sign-of-ill-omen": "Sign of Ill Omen",
+   "stroke-of-luck": "Stroke of Luck",
+   "thief-of-five-fates": "Thief of Five Fates",
+   "wholeness-of-body": "Wholeness of Body",
+   "wild-shape": "Wild Shape"
+  },
+  "2024": {
+   "action-surge": "Action Surge",
+   "arcane-recovery": "Arcane Recovery",
+   "archdruid": "Archdruid",
+   "bardic-inspiration": "Bardic Inspiration",
+   "channel-divinity-cleric": "Channel Divinity",
+   "channel-divinity-paladin": "Channel Divinity",
+   "dark-ones-own-luck": "Dark One's Own Luck",
+   "divine-intervention": "Divine Intervention",
+   "dragon-companion": "Dragon Companion",
+   "dragon-wings": "Dragon Wings",
+   "favored-enemy": "Favored Enemy",
+   "font-of-magic": "Font of Magic",
+   "gift-of-the-depths": "Gift of the Depths",
+   "gift-of-the-protectors": "Gift of the Protectors",
+   "holy-nimbus": "Holy Nimbus",
+   "hurl-through-hell": "Hurl Through Hell",
+   "indomitable": "Indomitable",
+   "innate-sorcery": "Innate Sorcery",
+   "intimidating-presence": "Intimidating Presence",
+   "lay-on-hands": "Lay on Hands",
+   "magical-cunning": "Magical Cunning",
+   "monks-focus": "Monk's Focus",
+   "natures-veil": "Nature's Veil",
+   "overchannel": "Overchannel",
+   "persistent-rage": "Persistent Rage",
+   "rage": "Rage",
+   "relentless-rage": "Relentless Rage",
+   "second-wind": "Second Wind",
+   "sneak-attack": "Sneak Attack",
+   "sorcerous-restoration": "Sorcerous Restoration",
+   "stroke-of-luck": "Stroke of Luck",
+   "uncanny-metabolism": "Uncanny Metabolism",
+   "wholeness-of-body": "Wholeness of Body",
+   "wild-resurgence": "Wild Resurgence",
+   "wild-shape": "Wild Shape"
+  }
+ },
  "examples": {
   "spell": [
    {

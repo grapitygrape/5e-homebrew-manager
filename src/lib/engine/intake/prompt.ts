@@ -12,6 +12,7 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
+import { slugify } from '../json-renderer/foundry/read/class.ts';
 import type { IntakeFamily, IntakeRecord } from './families.ts';
 import { MODEL_GAP_KINDS, type GateReason } from './gate.ts';
 import { readingOf, type ExportReading, type RecordDoc } from './reading.ts';
@@ -42,7 +43,7 @@ const KIT_NAMES: Record<string, string> = {
 /** What a family of change keys takes, said only while dnd5e has the keys. */
 const KEY_NOTES: [string, string][] = [
   ['.mode', 'keys ending in .mode take 1 (advantage) or -1 (disadvantage) with mode "add"; system.rolls.attack.mode is every attack the bearer makes, system.rolls.attack.<atk>.mode one kind, system.abilities.<abl>.attack.roll.mode those made with one ability; no key covers attacks made against the bearer'],
-  ['system.traits.dr.value', 'traits.dr/di/dv.value take a damage type, traits.ci.value a status, with mode "add" (a creature that gets nothing from being invisible, as one that glows, has "invisible" there); resistance to nonmagical damage only: traits.dr.value bludgeoning, piercing and slashing, and traits.dr.bypasses "mgc"'],
+  ['system.traits.dr.value', 'traits.dr/di/dv.value take a damage type, traits.ci.value a status, with mode "add" (a creature that gets nothing from being invisible, as one that glows, has "invisible" there); resistance to nonmagical damage only: traits.dr.value bludgeoning, piercing and slashing, and traits.dr.bypasses "mgc" (and "sil" when silver gets through too); an immunity the same with traits.di'],
   ['system.skills.<skl>.value', 'system.skills.<skl>.value and system.tools.<tool>.value are proficiency: "1" proficient, "2" doubled, with mode "upgrade"; "proficient, or expertise if you already are" is mode "add", "1"; "your proficiency bonus is doubled" for one who has it is mode "multiply", "2", which gives nothing to one without it; system.abilities.<abl>.proficient "1" is a saving throw proficiency'],
   ['system.abilities.<abl>.value', 'system.abilities.<abl>.value: "your Strength is 21, no effect if it is higher" is mode "upgrade", "21"; "increases by 2, to a maximum of 20" is mode "upgrade", "min(@abilities.str.value + 2, 20)", which never lowers a higher score, and "add" would pass the maximum; "add", "2" is for a raise with no maximum. On an effect an activity applies, "replacement": "target" with it'],
   ['system.details.type.value', 'system.details.type.value takes a creature type, with mode "override"'],
@@ -107,6 +108,15 @@ export function enumBlock(refs: IntakeReference): string {
 const itemKeyBlock = (refs: IntakeReference): string =>
   ['ITEM KEYS', ...ITEM_KEY_NOTES.filter(([k]) => refs.itemKeys.includes(k)).map(([, note]) => `  ${note}.`)].join('\n');
 
+/** The kinds whose buttons may spend another feature's uses. */
+const POOL_KINDS: ReadonlySet<string> = new Set(['feature', 'feat', 'species', 'background']);
+const poolBlock = (refs: IntakeReference): string => {
+  // The name only where the identifier doesn't say it: "monks-focus (Ki)".
+  const listed = (rules: '2014' | '2024') =>
+    Object.entries(refs.pools[rules]).map(([id, name]) => (slugify(name) === id ? id : `${id} (${name})`)).join(', ');
+  return `POOLS (dnd5e's own class features with uses, as a "target": "feat:<identifier>"): 2014 rules ${listed('2014')}; 2024 rules ${listed('2024')}`;
+};
+
 /** The part of a prompt that is the same for every call of a kind. */
 export function fixedParts(kind: string, refs: IntakeReference): Record<string, string> {
   const examples = refs.examples[EXAMPLE_KIND[kind] ?? 'feature'] ?? [];
@@ -117,6 +127,7 @@ export function fixedParts(kind: string, refs: IntakeReference): Record<string, 
     enums: enumBlock(refs),
     ...(enchants ? { enchant: `${ENCHANT}\n${itemKeyBlock(refs)}` } : {}),
     kind: fill(kindGuide(kind), refs),
+    ...(POOL_KINDS.has(kind) ? { pools: poolBlock(refs) } : {}),
     examples: `EXAMPLES (dnd5e's own 2024 documents, defaults left out)\n${examples
       .map((x) => JSON.stringify(x))
       .join('\n')}`,
@@ -189,7 +200,7 @@ export function familyContext(
     }
     const feats = family.records
       .filter((r) => !r.parent)
-      .map((r) => `${r.key.name} (level ${String(r.key.level ?? '?')})`);
+      .map((r) => `${r.key.name} (level ${String(r.key.level ?? '?')}${idOf(reading.byRecord.get(r.id))})`);
     lines.push(`its features: ${feats.join('; ')}`);
   } else if (family.kind === 'species') {
     const traits = family.records.filter((r) => !r.parent).map((r) => r.key.name);
@@ -268,6 +279,22 @@ export function conditionContext(texts: Obj[], brew: Obj): string {
  * a measure of something ("a flask of"). */
 const SPENDS = /\b(?:burn(?:s|ing)?|fuel(?:ed|led|s)?|(?:re)?fill(?:s|ed|ing)?|(?:re)?load(?:s|ed|ing)?|(?:flasks?|vials?|pints?|ounces?|pounds?|gallons?) (?:\([^)]*\) )?of)\b/i;
 
+/** A feature's identifier as another's button names it: ", feat:second-wind". */
+const idOf = (doc: RecordDoc | undefined): string => {
+  const id = doc && doc.data.type === 'feat' && isObj(doc.data.system) ? str(doc.data.system.identifier) : '';
+  return id ? `, feat:${id}` : '';
+};
+
+/** The features whose names a text says, which it may spend the uses of: "feat:panache (Panache)". */
+export function poolsIn(text: Obj, pools: ReadonlyMap<string, string>): string[] {
+  const words = ` ${plain(text.entries).toLowerCase().match(/[a-z']+/g)?.join(' ') ?? ''} `;
+  const own = str(text.name).toLowerCase();
+  return [...pools]
+    .filter(([, name]) => name.toLowerCase() !== own && words.includes(` ${name.toLowerCase().match(/[a-z']+/g)?.join(' ') ?? '?'} `))
+    .map(([id, name]) => `feat:${id} (${name})`)
+    .slice(0, 12);
+}
+
 /** The items a text could spend: every word of the item's name is in it. */
 export function materialsIn(text: Obj, materials: ReadonlyMap<string, string>): string[] {
   const words = plain(text.entries).toLowerCase();
@@ -314,6 +341,8 @@ export interface PromptRecord {
   problems?: string;
   /** The items its text could spend, "identifier (name)". */
   materials?: string[];
+  /** The features its text names, "feat:identifier (name)". */
+  pools?: string[];
 }
 
 /** One record's part of the prompt. */
@@ -346,6 +375,7 @@ export function recordBundle(
     );
   const uncast = spellsNotCast(p.record.text, p.side);
   if (uncast.length) lines.push(`attached spells the creator's side data doesn't cast: ${uncast.join(', ')}`);
+  if (p.pools?.length) lines.push(`features its text names (an "itemUses" target, when it spends one's uses): ${p.pools.join(', ')}`);
   if (p.materials?.length) lines.push(`items its text could spend (a "material" target): ${p.materials.join(', ')}`);
   if (p.redo) lines.push(`the creator's note for this record: ${p.redo}`);
   if (p.problems) lines.push(`your last answer for this record failed the checks; fix these: ${p.problems}`);

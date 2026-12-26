@@ -21,8 +21,7 @@
  *     choice: each edit written gets `written` and is no longer applied; an
  *     edit with `from` (a deterministic fix, fixes.ts) applies only while
  *     the record still holds that value;
- *   - `options`, `scales`: kept for review and for exporter work to come;
- *     scales also ride in `side` as ScaleValue advancement.
+ *   - `scales`: kept for review; they ride in `side` as ScaleValue advancement.
  *
  * REUSE NOTES
  *   - Pure. `applyIntakeOverlay` never changes the brew it is given.
@@ -55,7 +54,6 @@ export interface OverlayRecord {
   inline?: string;
   removeSide?: boolean;
   native?: NativeEdit[];
-  options?: Obj[];
   scales?: Obj[];
   leftOut?: Obj[];
 }
@@ -87,7 +85,6 @@ export function overlayRecord(
     ...(checked.inline ? { inline: checked.inline } : {}),
     ...(checked.sideData === 'remove' ? { removeSide: true } : {}),
     ...(checked.native?.length ? { native: structuredClone(checked.native) } : {}),
-    ...(checked.options?.length ? { options: structuredClone(checked.options) } : {}),
     ...(checked.scales?.length ? { scales: structuredClone(checked.scales) } : {}),
     ...(checked.leftOut.length ? { leftOut: structuredClone(checked.leftOut) } : {}),
   };

@@ -42,7 +42,11 @@ How to read a document:
 - \`quantity\` counts pieces: \`weight\` is one piece's, \`price\` is for all of them together.
 - \`uses\` are its charges. \`consumption.targets\` is what a button spends; a negative value gives charges back.
 - A \`cast\` activity casts the named spell. Without \`activation.override\` it keeps the spell's own casting time, and without \`target.override\`, \`range.override\` or \`duration.override\` the spell's own values. \`spell.properties\` lists the parts of the spell that are ignored here (vocal, somatic, material, concentration).
-- An attack adds the weapon's own damage unless \`damage.includeBase\` is false.
+- An attack adds the weapon's own damage unless \`damage.includeBase\` is false. A weapon's, a feature's, a spell's and a creature's attack also adds the proficiency bonus by itself, unless \`flat\` is true.
+- A cantrip's damage grows with the character's level only when its part has \`scaling.mode\` "whole".
+- A consumption target "feat:..." spends the uses of the feature with that identifier.
+- An effect with \`disabled: true\` is switched on by the player: an option they chose from the text's list, or a benefit that counts only at times. That is how it should be.
+- What a species, a class or a background gives as a choice, a size, a language, a proficiency or a feat is on its own document, which you don't see: no fault here.
 - \`target.template\` is the area that is drawn. A blank save DC counts as 0.
 - An effect with \`transfer: true\` applies while the item is worn or held. Its values can use the wearer's data (\`@prof\`, \`@details.level\`), but a roll bonus can't read \`@item.…\`: it comes out as 0. An effect named in an activity's \`effects\` is applied by that button; \`replacement: "origin"\` on a change takes the user's numbers, otherwise they are those of whoever gets the effect.
 

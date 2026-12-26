@@ -15,14 +15,14 @@
  *      activity with an enchantment that changes the item; no Armor Class
  *      change dnd5e ignores;
  *      materials that exist;
- *      options name the record's own sub-entries; scale identifiers new.
+ *      scale identifiers new.
  *   3. Schema: the side-data entry and each native edit against the brew
  *      schema, through a validator passed in (the engine holds no schemas).
  *
  * OUTPUT per record: the verdict, the side-data entry (partials merged over
  * the converter's activities and effects, `_merge` set so the converter's
  * others stay; on a record with a creator's side data, the whole of what it
- * holds, theirs included, in place of theirs), native edits, options, scales, what was
+ * holds, theirs included, in place of theirs), native edits, scales, what was
  * left out, and flags review shows (removes the creator's side data, uses
  * a rule the text doesn't state). Pure.
  */
@@ -96,7 +96,6 @@ export interface CheckedRecord {
    * `side` holds them too, so it may take their place while they are the same. */
   inline?: string;
   native?: NativeEdit[];
-  options?: Obj[];
   scales?: Obj[];
   leftOut: Obj[];
   /** Each quote beside what it produced, for review. */
@@ -112,6 +111,8 @@ export interface CheckOptions {
   meta?: Obj;
   /** The items an activity can spend as a material, by identifier: the book's and the world's. */
   materials?: ReadonlyMap<string, string>;
+  /** The features whose uses an activity can spend, by identifier: the book's and dnd5e's own. */
+  pools?: ReadonlyMap<string, string>;
   /** Whether `materials` has the world's: one that isn't there is then an error, else a warning. */
   world?: boolean;
 }
@@ -579,16 +580,6 @@ function keyPatterns(refs: IntakeReference): RegExp[] {
   );
 }
 
-/** Named sub-entries anywhere inside a record. */
-function namedEntries(v: unknown, out: Set<string> = new Set()): Set<string> {
-  if (Array.isArray(v)) v.forEach((x) => namedEntries(x, out));
-  else if (isObj(v)) {
-    if (typeof v.name === 'string') out.add(v.name.toLowerCase());
-    for (const k of ['entries', 'items', 'entry']) if (k in v) namedEntries(v[k], out);
-  }
-  return out;
-}
-
 /** What it takes for dnd5e to read an old-style Armor Class change (`prepareArmorClass`). */
 function armorClassProblem(changes: Obj[]): string | undefined {
   const of = (k: string) => changes.find((x) => x.key === `system.attributes.ac.${k}`);
@@ -734,7 +725,6 @@ export function checkReply(
     const activitiesIn = Array.isArray(r.activities) ? r.activities.filter(isObj) : [];
     const effectsIn = Array.isArray(r.effects) ? r.effects.filter(isObj) : [];
     const nativeIn = Array.isArray(r.native) ? r.native.filter(isObj) : [];
-    const optionsIn = Array.isArray(r.options) ? r.options.filter(isObj) : [];
     const scalesIn = Array.isArray(r.scales) ? r.scales.filter(isObj) : [];
     const leftOut = Array.isArray(r.leftOut) ? r.leftOut.filter(isObj) : [];
     const system = isObj(r.system) ? r.system : undefined;
@@ -742,7 +732,7 @@ export function checkReply(
     const sideData = r.sideData === 'keep' || r.sideData === 'remove' ? r.sideData : undefined;
     if (asked !== 'keep' && asked !== 'change') c.errors.push(`${where}: verdict "${String(asked)}" (keep or change)`);
     const hasChanges =
-      activitiesIn.length || effectsIn.length || nativeIn.length || optionsIn.length || scalesIn.length || system || docType;
+      activitiesIn.length || effectsIn.length || nativeIn.length || scalesIn.length || system || docType;
     if (asked === 'keep' && hasChanges) c.errors.push(`${where}: "keep" with changes`);
     // A "change" carrying only a note and leftOut is a keep with the wrong label (rule 2 says so); its notes stand.
     const nothing = asked === 'change' && !hasChanges && sideData !== 'remove';
@@ -763,12 +753,12 @@ export function checkReply(
         return;
       }
       quotes.push({ what, quote: q });
-      if (!readings.some((t) => quoteIn(q, t) || quoteNear(q, t))) c.errors.push(`${where} ${what}: quote not in the record's text: "${q.slice(0, 90)}"`);
+      // A note about what was left out changes nothing, so a quote of a field there is no mistake.
+      if (!readings.some((t) => quoteIn(q, t) || quoteNear(q, t))) (needed ? c.errors : c.warnings).push(`${where} ${what}: quote not in the record's text: "${q.slice(0, 90)}"`);
     };
     for (const a of activitiesIn) quote(`activity ${String(a.name ?? a.type ?? a.foundryId)}`, a.quote, !a.drop);
     for (const x of effectsIn) quote(`effect ${String(x.name ?? x.foundryId)}`, x.quote, !x.drop);
     for (const x of nativeIn) quote(`native ${String(x.field)}`, x.quote);
-    for (const x of optionsIn) quote('options', x.quote);
     for (const x of scalesIn) quote(`scale ${String(x.identifier)}`, x.quote);
     for (const x of leftOut) {
       quote('leftOut', x.quote, false);
@@ -856,21 +846,6 @@ export function checkReply(
     }
     if (nativeOut.length) result.native = nativeOut;
 
-    // Options.
-    if (optionsIn.length) {
-      if (!['race', 'raceFeature', 'classFeature', 'subclassFeature'].includes(input.key.prop))
-        c.errors.push(`${where} options: not for a ${input.key.prop}`);
-      const named = namedEntries(input.quoteText);
-      for (const o of optionsIn) {
-        const names = Array.isArray(o.names) ? o.names.map(String) : [];
-        if (!names.length) c.errors.push(`${where} options: no names`);
-        for (const nm of names)
-          if (!named.has(nm.toLowerCase())) c.errors.push(`${where} options: "${nm}" isn't a named entry of the record`);
-        if (o.count !== undefined && !(Number.isInteger(o.count) && Number(o.count) > 0))
-          c.errors.push(`${where} options: count ${String(o.count)}`);
-      }
-      result.options = optionsIn;
-    }
     if (scalesIn.length) result.scales = scalesIn;
 
     // Document type.
@@ -939,6 +914,7 @@ export function checkReply(
       }
     };
     const isSpell = ourType === 'spell';
+    const ownIdentifier = doc && isObj(doc.data.system) ? String(doc.data.system.identifier ?? '') : '';
     const ourSubtype = doc && isObj(doc.data.system) && isObj(doc.data.system.type) ? doc.data.system.type.value : '';
     for (const a of activitiesIn)
       for (const p of isObj(a.damage) && Array.isArray(a.damage.parts) ? a.damage.parts.filter(isObj) : []) c.rolled.add(`${Number(p.number) || 1}d${String(p.denomination)}`);
@@ -1003,8 +979,15 @@ export function checkReply(
       const cons = isObj(full.consumption) ? full.consumption : {};
       for (const t of Array.isArray(cons.targets) ? cons.targets.filter(isObj) : []) {
         c.enumIs(`${aw} consumption`, t.type, e.consumption);
-        if (t.type === 'itemUses' && t.target)
-          c.warnings.push(`${aw}: spends another item's uses ("${String(t.target)}"): the converter can't link it`);
+        // dnd5e finds the feature on the creature by type and identifier, and won't run the activity without one.
+        if (t.type === 'itemUses' && t.target && !doc?.actor) {
+          const name = String(t.target).replace(/^[a-z]+:/, '');
+          if (name === ownIdentifier) t.target = '';
+          else if (opts.pools && !opts.pools.has(name)) {
+            const like = [...opts.pools.keys()].filter((k) => [...k.split('-'), ...opts.pools!.get(k)!.toLowerCase().split(' ')].some((w) => w.length > 1 && name.split('-').includes(w))).slice(0, 5);
+            c.errors.push(`${aw}: spends the uses of "${String(t.target)}", which is no feature of this file or of dnd5e's own${like.length ? ` (there is ${like.map((k) => `feat:${k}`).join(', ')})` : ''}; name one, or leave the cost in leftOut and in the button's name`);
+          } else t.target = `feat:${name}`;
+        }
         // dnd5e finds the item on the creature by its identifier, and won't run the activity without one.
         if (t.type === 'material') {
           const name = String(t.target ?? '');
@@ -1074,6 +1057,13 @@ export function checkReply(
         // Weapons add the proficiency bonus; a ring or a wand doesn't.
         const kind = isObj(system?.type) && system.type.value ? system.type.value : ourSubtype;
         const adds = finalType === 'weapon' || isSpell || !DOC_TYPES.includes(finalType) || (finalType === 'equipment' && !NO_PROFICIENCY.has(String(kind)));
+        if (adds && !atk.flat && /@prof\b|@attributes\.prof/.test(String(atk.bonus ?? ''))) {
+          // Written as the whole bonus it can only be the one dnd5e adds itself.
+          if (/^\s*\+?\s*@(?:attributes\.)?prof\s*$/.test(String(atk.bonus))) {
+            atk.bonus = '';
+            c.warnings.push(`${aw}: "@prof" taken out of the attack's bonus: a ${isSpell ? 'spell' : finalType} adds it by itself`);
+          } else c.errors.push(`${aw}: a ${isSpell ? 'spell' : finalType} adds the proficiency bonus to its attack by itself, so "@prof" in the bonus counts it twice: leave it out`);
+        }
         if (!adds && !atk.flat && !/@prof|@attributes\.prof/.test(String(atk.bonus ?? '')))
           c.warnings.push(`${aw}: ${finalType} adds no proficiency bonus to an attack; "bonus": "@prof" adds it`);
       }
@@ -1129,10 +1119,28 @@ export function checkReply(
           full.activation.override = true;
           c.warnings.push(`${aw}: activation differs from the spell's; override set`);
         }
-        if (!fid && Object.keys(ours).length && !(isObj(full.consumption) && full.consumption.spellSlot === false))
+        const later = isObj(full.consumption) && full.consumption.spellSlot === false;
+        // With the spell's own duration, a later button would start concentrating again, which ends the spell.
+        const lasts = isObj(full.duration) ? full.duration : {};
+        if (later && !lasts.override && Array.isArray(spell.properties) && spell.properties.includes('concentration'))
+          full.duration = { units: 'inst', ...lasts, override: true };
+        if (!fid && Object.keys(ours).length && !later)
           c.warnings.push(`${aw}: an added spell activity spends a spell slot each use; after the casting it should say "spellSlot": false`);
       }
       activities.push(full);
+    }
+
+    // One of a spell's activities is the casting: its slot, and its concentration.
+    if (isSpell && doc && isObj(doc.data.system)) {
+      const kept = [
+        ...ourKeys.filter((k) => !droppedActs.has(k) && !activities.some((a) => a.foundryId === k)).map((k) => ours[k]),
+        ...activities,
+      ];
+      const lasting = Array.isArray(doc.data.system.properties) && doc.data.system.properties.includes('concentration');
+      const casts = (a: Obj) =>
+        !(isObj(a.consumption) && a.consumption.spellSlot === false) && !(lasting && isObj(a.duration) && a.duration.override === true);
+      if (kept.length && !kept.some(casts))
+        c.errors.push(`${where}: no button casts the spell: each one is for after the casting ("spellSlot": false, or a duration of its own). Keep or add one that takes the spell's own casting time, slot and duration`);
     }
 
     // Effects.

@@ -378,7 +378,7 @@ describe('reply checks', () => {
   });
 });
 
-describe('native fields, options and scales', () => {
+describe('native fields and scales', () => {
   const input: ReplyInput = {
     id: 'classfeature|keen gears|testbrew|tinker|testbrew|3',
     key: { prop: 'classFeature', name: 'Keen Gears', source: 'TestBrew', className: 'Tinker', classSource: 'TestBrew', level: 3 },
@@ -386,9 +386,6 @@ describe('native fields, options and scales', () => {
     quoteText: {
       entries: [
         'You gain proficiency in the Perception skill.',
-        'Choose one of the following options.',
-        { type: 'entries', name: 'Cog', entries: ['A cog.'] },
-        { type: 'entries', name: 'Spring', entries: ['A spring.'] },
         'Your reach is 5 feet, or 10 feet at 9th level.',
       ],
     },
@@ -397,7 +394,7 @@ describe('native fields, options and scales', () => {
     scales: new Set(),
     hasSideData: false,
   };
-  it('takes a native field from the kind list, options naming sub-entries, and a new scale', () => {
+  it('takes a native field from the kind list, and a new scale', () => {
     const { records } = checkReply(
       {
         records: [
@@ -406,7 +403,6 @@ describe('native fields, options and scales', () => {
             verdict: 'change',
             why: 'x',
             native: [{ field: 'skillProficiencies', value: [{ perception: true }], quote: 'You gain proficiency in the Perception skill.' }],
-            options: [{ names: ['Cog', 'Spring'], count: 1, quote: 'Choose one of the following options.' }],
             scales: [{ identifier: 'reach', type: 'distance', scale: { 3: 5, 9: 10 }, quote: 'Your reach is 5 feet, or 10 feet at 9th level.' }],
             activities: [{ quote: 'Your reach is 5 feet', type: 'utility', activation: { type: 'action' }, range: { value: '@scale.keen-gears.reach', units: 'ft' } }],
           },
@@ -419,7 +415,7 @@ describe('native fields, options and scales', () => {
     expect(records[0].native?.[0].field).toBe('skillProficiencies');
     expect((records[0].side?.entry.advancement as { type: string }[])[0].type).toBe('ScaleValue');
   });
-  it('refuses a native field outside the list and options that name nothing in the record', () => {
+  it('refuses a native field outside the list', () => {
     const { records } = checkReply(
       {
         records: [
@@ -428,7 +424,6 @@ describe('native fields, options and scales', () => {
             verdict: 'change',
             why: 'x',
             native: [{ field: 'speed', value: 40, quote: 'You gain proficiency in the Perception skill.' }],
-            options: [{ names: ['Wheel'], quote: 'Choose one of the following options.' }],
           },
         ],
       },
@@ -437,7 +432,66 @@ describe('native fields, options and scales', () => {
     );
     const errs = records[0].errors.join('\n');
     expect(errs).toContain('not a field this record may propose');
-    expect(errs).toContain('"Wheel" isn\'t a named entry');
+  });
+
+  /** The feature with one activity, checked with the pools given. */
+  const spends = (activity: object, pools = new Map([['panache', 'Panache'], ['second-wind', 'second wind']])) =>
+    checkReply(
+      { records: [{ key: input.key, verdict: 'change', why: 'x', activities: [{ quote: 'Your reach is 5 feet', activation: { type: 'action' }, ...activity }] }] },
+      [input],
+      refs,
+      { pools },
+    ).records[0];
+  const made = (r: ReturnType<typeof spends>) => (r.side?.entry.activities as Record<string, unknown>[])[0];
+
+  it("links another feature's uses by its identifier, and refuses one that is nowhere", () => {
+    const use = (target: string) => spends({ type: 'utility', consumption: { targets: [{ type: 'itemUses', target, value: '2' }] } });
+    expect(use('panache').errors).toEqual([]);
+    expect(made(use('panache')).consumption).toMatchObject({ targets: [{ type: 'itemUses', target: 'feat:panache', value: '2' }] });
+    expect(made(use('feat:second-wind')).consumption).toMatchObject({ targets: [{ target: 'feat:second-wind' }] });
+    // Its own uses need no name.
+    expect(made(use('feat:keen-gears')).consumption).toMatchObject({ targets: [{ target: '' }] });
+    expect(use('feat:panache-points').errors.join()).toContain('no feature of this file or of dnd5e\'s own (there is feat:panache)');
+  });
+
+  it('gives a later button of a concentration spell a duration of its own, so using it does not end the spell', () => {
+    const tar = (properties: string[], casting: boolean, duration?: object) => {
+      const spell: ReplyInput = {
+        ...input,
+        id: 'spell|tar pit|testbrew',
+        key: { prop: 'spell', name: 'Tar Pit', source: 'TestBrew' },
+        sideKey: 'foundrySpell',
+        raw: { name: 'Tar Pit', source: 'TestBrew', entries: [] },
+        doc: { pack: 'spell', data: { _id: 'x', type: 'spell', system: { identifier: 'tar-pit', properties, activation: { type: 'action' }, activities: {} } }, notes: [] },
+      };
+      const { records } = checkReply(
+        { records: [{ key: spell.key, verdict: 'change', why: 'x', activities: [
+          { quote: 'Your reach is 5 feet', type: 'utility', name: 'Later', consumption: { spellSlot: false }, ...(duration ? { duration } : {}) },
+          ...(casting ? [{ quote: 'Your reach is 5 feet', type: 'utility', name: 'Cast' }] : []),
+        ] }] },
+        [spell],
+        refs,
+      );
+      return records[0];
+    };
+    const cast = (properties: string[], duration?: object) => {
+      const r = tar(properties, true, duration);
+      expect(r.errors).toEqual([]);
+      return made(r).duration;
+    };
+    // Nothing left that casts it.
+    expect(tar(['concentration'], false).errors.join()).toContain('no button casts the spell');
+    expect(cast(['vocal', 'concentration'])).toEqual({ units: 'inst', override: true });
+    expect(cast(['vocal', 'concentration'], { value: '1', units: 'round' })).toEqual({ value: '1', units: 'round', override: true });
+    expect(cast(['vocal'])).toBeUndefined();
+  });
+
+  it("takes the proficiency bonus out of a feature's attack, which has it already", () => {
+    const hit = (bonus: string, flat = false) => spends({ type: 'attack', attack: { ability: 'str', bonus, flat, type: { value: 'melee', classification: 'weapon' } } });
+    expect(hit('@prof').errors).toEqual([]);
+    expect(made(hit('@prof')).attack).toMatchObject({ bonus: '' });
+    expect(hit('@prof + 1').errors.join()).toContain('counts it twice');
+    expect(hit('@prof + 3', true).errors).toEqual([]);
   });
 
   it("doesn't blame a reply for schema messages the file already has", () => {
@@ -1206,7 +1260,10 @@ describe('items: bundles, sizes and tags the creator worded', () => {
   it('takes a tag quoted as it reads, or by the name it links to', () => {
     for (const quote of ['There is a 10 percent chance that a small imp appears', 'chance that ember imp appears'])
       expect(check('Tar Flask', { activities: [save()], leftOut: [{ quote, reason: 'The GM rolls it.' }] }).errors).toEqual([]);
-    expect(check('Tar Flask', { activities: [save()], leftOut: [{ quote: 'There is a 20 percent chance that a small imp appears', reason: 'x' }] }).errors).toHaveLength(1);
+    const wrong = { quote: 'There is a 20 percent chance that a small imp appears', reason: 'x' };
+    expect(check('Tar Flask', { activities: [save(wrong)] }).errors.join()).toContain('20 percent');
+    // In a note about what was left out it changes nothing.
+    expect(check('Tar Flask', { activities: [save()], leftOut: [wrong] })).toMatchObject({ errors: [], warnings: [expect.stringContaining('20 percent')] });
   });
   it('takes the difference between two amounts of the text, with a warning, and no other dice', () => {
     const extra = (number: number) => check('Tar Flask', { activities: [{ quote: 'or 3d10 cold damage to a giant', type: 'damage', activation: { type: 'special' }, damage: { parts: [{ number, denomination: 10, types: ['cold'] }] } }] });
@@ -1368,7 +1425,7 @@ describe('the rules on keep and change', () => {
   // name them all and say where a note alone goes.
   it('name every field a change can carry, and send a note alone to keep', () => {
     const rule2 = RULES.split('\n').find((l) => l.startsWith('2. ')) ?? '';
-    for (const f of ['activit', 'effect', '"system"', '"type"', '"native"', '"options"', '"scales"', '"sideData"'])
+    for (const f of ['activit', 'effect', '"system"', '"type"', '"native"', '"scales"', '"sideData"'])
       expect(rule2).toContain(f);
     expect(rule2).toMatch(/note[^.]*answer "keep"/);
   });

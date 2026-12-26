@@ -169,7 +169,6 @@ export function reportText(
       if (r.verdict === 'change') {
         out.push('', '```', 'before:', ...(r.before ?? []), 'after:', ...(r.after ?? []), '```');
         for (const x of r.native ?? []) out.push(`- native ${x.field} = ${JSON.stringify(x.value)} ("${x.quote}")`);
-        for (const x of r.options ?? []) out.push(`- options: ${JSON.stringify(x)}`);
       }
       for (const l of r.leftOut)
         out.push(`- left out${l.assumed ? ' (assumed rule)' : ''}: "${String(l.quote ?? '').slice(0, 80)}" — ${String(l.reason ?? '')}`);

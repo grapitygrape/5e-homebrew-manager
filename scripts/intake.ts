@@ -404,7 +404,6 @@ async function check() {
       if (r.verdict === 'change') {
         report.push('', '```', 'before:', ...(r.before ?? []), 'after:', ...(r.after ?? []), '```');
         for (const x of r.native ?? []) report.push(`- native ${x.field} = ${JSON.stringify(x.value)} ("${x.quote}")`);
-        for (const x of r.options ?? []) report.push(`- options: ${JSON.stringify(x)}`);
       }
       for (const l of r.leftOut) report.push(`- left out${l.assumed ? ' (assumed rule)' : ''}: "${String(l.quote ?? '').slice(0, 80)}" — ${String(l.reason ?? '')}`);
       report.push('');

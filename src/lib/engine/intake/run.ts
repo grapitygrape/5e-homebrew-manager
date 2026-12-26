@@ -22,6 +22,7 @@ import {
   estimateTokens,
   familyContext,
   materialsIn,
+  poolsIn,
   recordBundle,
   scaleNames,
   namedConditions,
@@ -51,6 +52,8 @@ export interface IntakeContext {
    * consumables and loot, and the world's from the same rules (the 2014 and
    * 2024 rules name some gear differently: "oil-flask", "oil"). */
   materials: Map<string, string>;
+  /** The features an activity can spend the uses of, by identifier: the file's and dnd5e's own. */
+  pools: Map<string, string>;
   /** Whether the world's compendia were read. */
   world: boolean;
   exporter: Exporter;
@@ -87,6 +90,13 @@ export function prepareIntake(
   for (const p of exp.packs)
     for (const d of p.documents)
       if (SPENDABLE.has(String(d.data.type)) && isObj(d.data.system) && d.data.system.identifier) materials.set(String(d.data.system.identifier), d.name);
+  const pools = new Map(Object.entries(opts.refs.pools[rules === '2014' ? '2014' : '2024']));
+  for (const f of families)
+    if (f.kind !== 'creature' && f.kind !== 'item')
+      for (const r of f.records) {
+        const d = reading.byRecord.get(r.id)?.data;
+        if (d?.type === 'feat' && isObj(d.system) && d.system.identifier) pools.set(String(d.system.identifier), String(d.name));
+      }
   return {
     brew,
     families,
@@ -98,6 +108,7 @@ export function prepareIntake(
     refs: opts.refs,
     side,
     materials,
+    pools,
     world: !!opts.compendium?.length,
     exporter: opts.exporter,
   };
@@ -149,6 +160,7 @@ const promptRecord = (
   record: ctx.record.get(id)!,
   reasons,
   materials: ctx.record.get(id)!.key.prop === 'item' ? materialsIn(ctx.record.get(id)!.text, ctx.materials) : [],
+  pools: poolsIn(ctx.record.get(id)!.text, ctx.pools),
   ...(ctx.side.get(id) ? { side: ctx.side.get(id) } : {}),
   ...(rec?.redo ? { redo: rec.redo } : {}),
   ...(rec?.problems ? { problems: rec.problems } : {}),
@@ -340,6 +352,7 @@ export function checkCall(
   const { records, errors } = checkReply(withTwinAnswers(ctx, call, parsed.reply), inputs, ctx.refs, {
     ...opts,
     materials: ctx.materials,
+    pools: ctx.pools,
     world: ctx.world,
     meta: isObj(ctx.brew._meta) ? ctx.brew._meta : undefined,
   });

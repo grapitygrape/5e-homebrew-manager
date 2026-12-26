@@ -9,20 +9,20 @@
  * it is part of every call's id, so a new version asks again.
  */
 
-export const TEMPLATE_VERSION = 'intake-15';
+export const TEMPLATE_VERSION = 'intake-17';
 
 export const RULES = `You turn a homebrew creator's rules text into Foundry VTT data for the dnd5e system ({{DND5E_VERSION}}, Foundry {{FOUNDRY_VERSION}}). A converter has already read each record's 5etools fields, and for most kinds some regular phrasing (the KIND guide says what); you get its reading. Your job is only what it missed: actions, saves, damage, healing, uses and conditions that the rules text states in the creator's own words. Aim for the document that plays best in dnd5e for what the text says: what a player would otherwise roll, count or remember by hand, each part on the activity that causes it. Another module's way of doing a similar thing is no guide.
 
 RULES
 1. Only what the text says. Every activity, effect, use and native field you write must come from a sentence in the record's text. Put that sentence (copied exactly, tags removed) in "quote". If you can't quote it, don't write it.
-2. Keep what the converter got right. If its reading of a record is complete and correct, answer "verdict": "keep" with no activities, effects or fields. Don't restate an activity it already has unless you are changing it. A "change" must change something (an activity, effect, "system", "type", "native", "options", "scales" or "sideData"); if all you have is a note for the creator or a "leftOut", answer "keep" with the note in "why" and the "leftOut" beside it.
+2. Keep what the converter got right. If its reading of a record is complete and correct, answer "verdict": "keep" with no activities, effects or fields. Don't restate an activity it already has unless you are changing it. A "change" must change something (an activity, effect, "system", "type", "native", "scales" or "sideData"); if all you have is a note for the creator or a "leftOut", answer "keep" with the note in "why" and the "leftOut" beside it.
 3. To change one of the converter's activities, give your activity the converter's activity id as "foundryId" and write only the fields you change; the rest of the converter's activity is kept. Activities without a "foundryId" are added beside the converter's. To drop one of the converter's activities, give {"foundryId": "<its id>", "drop": true}. The converter's effects work the same way: its effect id as "foundryId", with what changes ("transfer": false makes an always-on effect one an activity applies) or "drop".
 4. Write only the fields that differ from dnd5e's defaults (see SHAPES). The converter fills in the rest.
 5. Leave out what dnd5e can't express: say so in "leftOut" with the sentence and why. Never invent a field, change key, status or formula variable that isn't listed in SHAPES or ENUMS. A partial activity that is right beats a complete one that is guessed.
 6. Numbers and dice come from the text or the weapon damage in the converter's reading, never from memory of another book. A DC the text gives as a number is a formula ("13"); a DC from the user's spellcasting is "calculation": "spellcasting"; one the CONTEXT gives a formula for is that formula. Never leave a save's DC blank: dnd5e reads it as 0, and everyone succeeds. When the text gives none, or names one it doesn't give ("against your Forge DC", "the DC of whoever brewed it"), write the user's own: "calculation" is "spellcasting" for a spell or an item, the ability it attacks with ("str", "dex") for a weapon, and that class's spellcasting ability from the CONTEXT for a class's feature. Say so in "leftOut" with "assumed": true, and which DC the text meant (a spell whose text names no DC needs no note).
-7. Spells: an activity takes the spell's casting time, range, target and duration unless you set them with "override": true. Set "consumption": {"spellSlot": false} on any activity used after the casting (a curse's later damage, a sustained effect). Higher-level dice go in each damage part's "scaling".
+7. Spells: an activity takes the spell's casting time, range, target and duration unless you set them with "override": true. Set "consumption": {"spellSlot": false} on any activity used after the casting (a curse's later damage, a sustained effect), and on a concentration spell also "duration": {"override": true, "units": "inst"}: without it that button starts concentrating again, which ends the spell. Higher-level dice go in each damage part's "scaling".
 8. A rule the text doesn't state (the general rule for drinking a potion, a default duration): only if you need it, and then say so in "leftOut" with "assumed": true and the rule you used. The creator reviews those.
-9. Never write advancements (grants, choices, Trait). Where a kind's guide allows "native", "options" or "scales", use those instead; anything else about advancement goes in "leftOut".
+9. Never write advancements (grants, choices, Trait). Where a kind's guide allows "native" or "scales", use those instead; anything else about advancement goes in "leftOut". That is no reason to leave out what a choice does: CHOICES AND LEVELS says how.
 10. Reply with one JSON object in a \`\`\`json fence, in the REPLY shape, and nothing after it. Notes for the creator go in "why" and "leftOut", not outside the fence.
 
 REPLY
@@ -38,7 +38,6 @@ REPLY
       "activities": [ { "quote": "...", "foundryId": "<converter id it replaces, optional>", "type": "...", ... } ],  // optional
       "effects": [ { "quote": "...", "foundryId": "<short id an activity links to>", "name": "...", ... } ],         // optional
       "native": [ { "field": "...", "value": ..., "quote": "..." } ],     // only where the kind's guide allows it
-      "options": [ { "names": ["..."], "count": 1, "quote": "..." } ],   // only where the kind's guide allows it
       "scales": [ { "identifier": "...", "type": "number", "scale": { "3": 1 }, "quote": "..." } ],  // only where the kind's guide allows it
       "leftOut": [ { "quote": "...", "reason": "...", "assumed": true } ] // optional; "assumed" only for rules 6 and 8
     }
@@ -52,7 +51,7 @@ Every activity
   type: attack | save | check | damage | heal | utility | cast | summon | enchant | transform | teleport | forward
   name: short label, only when the record has more than one activity ("Place Curse", "Escape")
   activation: { type: ENUM activation, value: number (default 1), condition: "When you take damage" (a trigger in words) }   // type is required on an activity you add, except on a spell or a cast activity ("special" with the trigger in condition when no other fits)
-  consumption: { targets: [ { type: ENUM consumption, value: "1" ("-1" gives one back, "-3d4" adds that many), target: "", scaling: { mode: "amount" | "level" } } ],   // target: for spellSlots the lowest slot level ("1"), with scaling mode "level" to let a higher slot be spent; for material the item it spends, by the identifier given under the record ("items its text could spend"), never empty
+  consumption: { targets: [ { type: ENUM consumption, value: "1" ("-1" gives one back, "-3d4" adds that many), target: "", scaling: { mode: "amount" | "level", formula: "5" } } ],   // scaling's formula: what each further step adds, 1 when left out ("5 hit points per level" is value "5" and formula "5"). target: for itemUses empty for this record's own uses, or another feature's pool by its identifier ("feat:second-wind"; see POOLS); for spellSlots the lowest slot level ("1"), and for "a slot of 1st level or higher" also scaling mode "level" and the consumption's scaling allowed; for material the item it spends, by the identifier given under the record ("items its text could spend"), never empty
                  scaling: { allowed: true, max: "formula" },   // let the user spend more (pools, upcasting a feature)
                  spellSlot: false }                             // only for spells, see rule 7
   uses: { max: "formula", recovery: [ { period: ENUM recovery, type: "recoverAll" | "loseAll" | "formula", formula: "1" } ] }  // uses of this activity alone; loseAll: they are gone then
@@ -63,7 +62,8 @@ Every activity
   "override": true goes inside activation, range, target or duration, never on the activity: on a spell or a cast when that field differs from the spell's, on a weapon for a range other than the weapon's
 
 attack   attack: { ability: ENUM ability | "spellcasting" | "" (the item's own), type: { value: "melee" | "ranged", classification: "weapon" | "spell" | "unarmed" }, bonus: "formula", flat: false, critical: { threshold: 19 } }
-                 // dnd5e adds the proficiency bonus to a weapon's attack only: on any other item "bonus": "@prof"
+                 // a weapon's attack, a feature's, a feat's, a creature's and a spell's add the proficiency bonus by themselves: "@prof" there counts it twice. Only a ring's, a wand's or another wonder's lacks it: "bonus": "@prof"
+                 // damage from anything but a weapon adds no ability modifier by itself: "bonus": "@mod" in the part when the text adds it
          damage: { includeBase: true (the weapon's own damage, the default; false for a hit that deals none of it: a grapple, a trip, a roll that only decides something), critical: { bonus: "formula" } (more damage on a critical hit only), parts: [DAMAGE] }
 save     save: { ability: [ENUM ability, ...], dc: { calculation: "spellcasting" | ENUM ability | "", formula: "13" } }   // calculation "" means formula
          damage: { onSave: "half" | "none" | "full", parts: [DAMAGE] }    // "half" only when the text says half on a success
@@ -74,6 +74,9 @@ utility  roll: { name: "", formula: "1d4" }                               // a r
 cast     spell: { uuid: "@spell[Name|Source]", level: number, ability: ENUM ability (only when the text names the one it is cast with, "using your Constitution"; left out it is the user's own), challenge: { override: true, attack: number, save: number },
            properties: ["vocal", "somatic", "material"] }   // what this casting does without: all three from an item; add "concentration" when the text says it needs none
 summon   profiles: [ { name: "...", uuid: "@creature[Name|Source]", count: "1" } ]
+         or any creature of a kind: summon: { mode: "cr" }, profiles: [ { cr: "5", types: [ENUM creature type], count: "1" } ]   // cr takes a formula ("@item.level"); the user picks one when they use it
+transform  transform: { mode: "cr", preset: "wildshape" | "polymorph" | "polymorphSelf" }, profiles: [ { cr: "1", types: ["beast"] } ]   // preset: what the new body keeps, as Wild Shape does, as Polymorph does, or looks only
+         or named forms: transform: { mode: "", preset: "wildshape" }, profiles: [ { name: "...", uuid: "@creature[Name|Source]" } ]
 teleport teleport: { range: { value: "30", units: "ft" } }
 
 DAMAGE  { number: 2, denomination: 6, bonus: "formula", types: [ENUM damage],
@@ -85,6 +88,12 @@ FORMULAS may use: numbers, dice, + - * /, floor() ceil() max() min(),
   @classes.<class identifier>.levels, @details.level (character level), @attributes.movement.speed (walking speed), @scale.<identifier>.<scale identifier> (only those in CONTEXT, or a scale you add),
   @item.uses.max, @item.uses.spent, @scaling (how many steps the user spent, from consumption scaling), @item.level (a spell's cast level)
   @mod, @scaling and @item… belong to an activity. An effect that is always on doesn't know them and counts them as 0: a bonus that follows the charges left goes in "leftOut". One an activity applies takes them with "replacement": "origin", as they are at that moment
+
+CHOICES AND LEVELS
+  A choice the text offers ("one of the following", "choose three"): write every option on this record. A button per option that does something, named for it; what an option gives all the time, an effect named for it with "transfer": true and "disabled": true, so the player turns on what they chose. Name in leftOut what is to turn on. Never answer with none of the options.
+  What is true only at times ("while carrying a weapon", "against creatures you have marked") and a KEY holds: the same, "transfer": true and "disabled": true, with a name that says when to turn it on.
+  A number that grows with a level where the kind's guide has no SCALES (a species' trait, a feat): a formula on @details.level. min(1, floor(@details.level / 11)) is 0 before level 11 and 1 from then on, so "1d8, 2d8 at 11th level, 3d8 at 17th" is { custom: { enabled: true, formula: "(1 + min(1, floor(@details.level / 11)) + min(1, floor(@details.level / 17)))d8" } }.
+  A unit that changes with level (1 minute, then 1 hour): a button for each, named with its level, each with an effect of its own duration.
 
 ITEM FIELDS (system), only what differs:
   uses: { max: "formula, no dice", spent: 0 (how many are already gone when it is found), recovery: [ { period, type, formula } ], autoDestroy: true (consumables used up) }
@@ -114,6 +123,7 @@ export const ENCHANT = `ENCHANTING (changing an item: the user drops the item th
 enchant  effects: [ { foundryId: "<an ENCHANTMENT's>", riders: { effect: [ { foundryId: "<an EFFECT's>" } ] } } ]   // riders: only for what the item's bearer has meanwhile
          restrictions: { type: "weapon" | "equipment" (armor, a shield, clothes) | "consumable" (ammunition) | "tool" | "loot" | "container", categories: [ENUM item subtype], properties: [ENUM property, any of them], allowMagical: true }   // leave allowMagical out only when the text says nonmagical. One type each: a weapon or ammunition takes two activities with the same enchantment
          enchant: { self: true }                                          // only when it changes this item itself: each use turns it on or off
+  A weapon that attacks and deals damage with the user's spellcasting ability: { key: "activities[attack].attack.ability", mode: "override", value: "spellcasting" }. What its bearer gets (a speed, an Armor Class) is no change of the item: a rider.
 ENCHANTMENT  { foundryId, name, type: "enchantment", changes: [ { key: ITEM KEY, mode, value } ], duration }   // goes in "effects"; no transfer, no statuses`;
 
 /** The native 5etools fields a kind may propose (ADVANCEMENT-SPECIES.md
@@ -144,8 +154,6 @@ export const NATIVE_FIELDS: Readonly<Record<string, readonly string[]>> = {
 
 const NATIVE_HOW = `NATIVE FIELDS: where a record's text grants something a 5etools field holds but the record lacks the field, propose the field in "native": { "field", "value" (in the 5etools brew schema's shape, as other records use it), "quote" }. The converter turns these fields into advancements; never write the advancement yourself. Only these fields, and never one the record already has unless the text contradicts it:`;
 
-const OPTIONS_HOW = `OPTIONS: a "choose N of the following" written as named sub-entries of one record, with no 5etools structure for the choice: give "options": [{ "names": [the sub-entries' names exactly], "count": N, "quote": the sentence that offers the choice }]. The manager turns them into a choice; don't write the choice as activities.`;
-
 const SCALES_HOW = `SCALES: a number that grows with class level in the feature's prose and isn't a CONTEXT scale value ("10 feet, 15 feet at 14th level"): give "scales": [{ "identifier": "kebab-case", "type": "number" | "dice" | "distance", "scale": { "<level>": value, ... }, "quote" }], and use it in formulas as @scale.<the feature's identifier from its reading>.<identifier>. A distance scale's value is a number of feet; a dice scale's is "1d6".`;
 
 const native = (props: string[]) =>
@@ -158,8 +166,9 @@ Look for what that misses:
 - a second thing the spell does later, on a later turn or as a different action (a curse's damage, a weapon you command, a beam you sustain): its own activity, with "consumption": {"spellSlot": false} and its own activation (override) if it isn't the casting time;
 - a state the target is left in ("is cursed", "is Restrained") that lasts: an effect, linked from the activity that applies it;
 - damage on a failed save only: "onSave": "none"; half only when the text says "half as much damage";
-- higher-level text: put the dice it adds in each part's "scaling" ("whole", number = dice per level), and note what isn't dice in leftOut.
-A cantrip's damage scaling by character level is automatic in dnd5e; don't write it. No native fields for spells: advice about the spell's 5etools fields goes in leftOut.`,
+- higher-level text: put the dice it adds in each part's "scaling" ("whole", number = dice per level), and note what isn't dice in leftOut;
+- a cantrip whose damage grows at 5th, 11th and 17th level: each part needs "scaling": {"mode": "whole", "number": 1}, or it stays as it is at every level. Write it when the converter's reading lacks it.
+One activity stays the casting: it takes the spell's casting time and slot, and starts its concentration. When the spell makes something you then use (a blade, a whip), the casting is a utility and the attack with it a button for later. No native fields for spells: advice about the spell's 5etools fields goes in leftOut.`,
   item: `KIND: items
 Each record is a 5etools item. The converter read its fields only: type, price, rarity, attunement, weapon and armor stats, bonuses, resistances, speeds, charges and when they come back, attached spells. It read nothing in the text. What the item does, when, for how long and how often is yours to write, from the whole text.
 A field doesn't say when it counts, so compare each of the converter's effects with the text. One that is always on while the text gives it only for a time, once used or under a condition is wrong: change it by its id. Given by a use: "transfer": false, its duration, and the activity that gives it names it. Dependent on what dnd5e can't tell ("against ranged attacks"): "disabled": true, with a name that says when to turn it on. One that counts nearly all the time ("while you aren't blinded", a robe's "while you aren't wearing armor") stays on, with a name that says when to turn it off. Drop it when the text gives no such thing to the bearer, or gives it once and for good (a book that raises a score when read), and say so in "why".
@@ -214,12 +223,12 @@ The records are features of one class (or subclass), given with that class in CO
 Look for:
 - a pool of points ("a pool of N points", "you have N dice"): system "uses" for the pool, and activities spending "itemUses" with "scaling" when the user chooses how many;
 - what the feature does when used: attack, save, damage, healing; a spell attack from a class feature uses "attack": {"ability": "spellcasting", "type": {"classification": "spell"}} unless the text names the ability;
-- a feature that spends another feature's pool ("expend one Sorcery Point"): leave it in leftOut naming the pool; the manager links pools across items;
+- a feature that spends another feature's pool ("spend 2 ki points", "expend one Sorcery Point"): its button spends "itemUses" with that pool's identifier as "target" (the CONTEXT lists the class's features with theirs, POOLS dnd5e's own); with "scaling" when the user chooses how many. Only a pool neither has goes in leftOut, with the cost in the button's name;
 - a number that grows with level in the class table: use the CONTEXT's @scale value, never a new one; one that grows only in the prose: "scales";
+- what the feature gives all the time (an Armor Class, a resistance, a doubled proficiency): an effect with "transfer": true;
 - conditions and lasting penalties: effects;
 - a class record itself (prop "class") is only asked about its multiclassing: propose "multiclassing.proficienciesGained" from the prose, nothing else.
 {{NATIVE}}
-{{OPTIONS}}
 {{SCALES}}`,
   species: `KIND: a species and its traits
 The records are one species and its traits (and lineages, the versions a player picks between). The converter already writes the species' size, speed, senses, creature type, and its advancements: an ItemGrant of its traits, a Trait advancement for proficiency choices, an ItemChoice of lineages.
@@ -229,25 +238,25 @@ For each trait, look for:
 - extra damage or healing under a condition: a damage or heal activity whose "condition" says when;
 - a rule dnd5e has no field for (sleeping, eating, reach on your own turn): leftOut.
 On the species record (prop "race") only: native fields its traits' text grants.
-{{NATIVE}}
-{{OPTIONS}}`,
+{{NATIVE}}`,
   background: `KIND: backgrounds
 Each background comes with its feature (prop "backgroundFeature"). The converter writes its proficiencies, languages, starting equipment, ability scores and origin feat from 5etools fields, and the feature as an item.
 Look for:
 - a feature that does something with a roll, a use or a save: an activity, with system "uses" for a limited use;
 - most background features are things a DM rules on (lodging, contacts, a reputation): answer "keep"; no activity is right for them;
-- on the background record (prop "background") only: native fields its text grants that its fields lack.
+- on the background record (prop "background") only: native fields its text or its feature grants that its fields lack, a feat among them.
 {{NATIVE}}`,
   feat: `KIND: feats and optional features
 Each record is a feat, or an optional feature (an invocation, a maneuver, a class's options). The converter reads prerequisites, ability score increases, proficiencies, spells and regular phrasing ("as a Bonus Action", "N times per Long Rest").
 Look for:
 - what it does when used: an activity (attack, save, damage, healing, utility), with its activation and any limited use;
 - something always true while you have it (a bonus to AC, a speed, a resistance): an effect with "transfer": true;
-- a feature that changes another feature or spends another feature's pool ("when you use your Channel Divinity", "expend a Battle Die"): what it does as an activity if it has its own roll; the link to the other pool in leftOut;
-- choices and advancement: leftOut. No native fields.`,
+- one that spends another feature's pool ("expend a Battle Die", "one use of your Bardic Inspiration"): its button spends "itemUses" with that pool's identifier as "target" (its name in lower case with hyphens, for a feature of this file; POOLS has dnd5e's own). Only a pool neither has goes in leftOut, with the cost in the button's name;
+- one that changes another feature: what it does as an activity if it has its own roll; else leftOut;
+- advancement: leftOut. No native fields.`,
 };
 
-/** The kind's guide with its native, options and scales parts filled in. */
+/** The kind's guide with its native and scales parts filled in. */
 export function kindGuide(kind: string): string {
   const g = KIND_GUIDES[kind] ?? KIND_GUIDES.feature;
   const nativeProps =
@@ -260,7 +269,6 @@ export function kindGuide(kind: string): string {
           : [];
   return g
     .replace('{{NATIVE}}', nativeProps.length ? native(nativeProps) : '')
-    .replace('{{OPTIONS}}', OPTIONS_HOW)
     .replace('{{SCALES}}', SCALES_HOW)
     .replace(/\n{2,}/g, '\n');
 }
