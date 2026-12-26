@@ -2318,6 +2318,19 @@ export function applySideData(
     }
   }
 
+  // Something used up is destroyed with its last use, but not when side data
+  // gives those uses back and doesn't ask for it.
+  const given = isObject(side.system) ? (expandPaths(clone(side.system)) as Raw).uses : undefined;
+  const now = system.uses as Raw | undefined;
+  if (
+    isObject(given) &&
+    !('autoDestroy' in given) &&
+    now?.autoDestroy === true &&
+    Array.isArray(now.recovery) &&
+    now.recovery.length
+  )
+    now.autoDestroy = false;
+
   // Uses ours gives it for the spells it casts, which their button already
   // counts (a magic variant's is settled in `variant-side-data.ts`).
   const stated = system.uses as Raw | undefined;

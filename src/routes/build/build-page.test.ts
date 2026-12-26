@@ -147,14 +147,18 @@ describe('nav', () => {
   });
 
   it('leaves the unreleased pages out of a release build, and keeps the group they started', () => {
-    const release = visibleNav(NAV, false);
+    const release = visibleNav(NAV, () => false);
     const hrefs = release.map((i) => i.href);
     expect(hrefs).not.toContain('/build');
     expect(hrefs).not.toContain('/foundry');
     // The file builder now leads the group Build New Source led.
     expect(release.find((i) => i.href === '/parser')?.divider).toBe(true);
     expect(hrefs).toContain('/lists');
-    expect(visibleNav(NAV, true)).toEqual(NAV);
+    expect(visibleNav(NAV, () => true)).toEqual(NAV);
+    // One can show without the other.
+    const browse = visibleNav(NAV, (f) => f === 'browse').map((i) => i.href);
+    expect(browse).toContain('/foundry');
+    expect(browse).not.toContain('/build');
   });
 });
 

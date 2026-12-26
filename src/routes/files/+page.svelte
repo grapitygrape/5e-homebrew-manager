@@ -80,8 +80,8 @@
   let builds = $state<Map<string, BuildListing>>(new Map());
   onMount(() => {
     void page.loadRepoStatus();
-    // Build New Source is unreleased: where it doesn't show, no row links to it.
-    if (!unreleased.on) return;
+    // Where Build New Source doesn't show, no row links to it.
+    if (!unreleased.shows('build')) return;
     listBuilds()
       .then((list) => (builds = new Map(list.map((b) => [b.file, b]))))
       .catch(() => undefined);

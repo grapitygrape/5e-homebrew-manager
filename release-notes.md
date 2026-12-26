@@ -1,16 +1,8 @@
 # Unreleased
 
-- Send to Foundry: your AI app turns a homebrew file into Foundry documents with working attacks, saves, uses and effects. Each one is checked against the book, and you only look at the ones it isn't sure about. Then the book goes to your world, with a journal of anything left to set up by hand. It's in a file's menu under Manage Homebrew Files.
-- Build New Source: turn a book's text into a homebrew file, then send it on to Foundry.
 - Prepare no longer overwrites homebrew files you've edited. It only replaces a file that matches a version in the homebrew repo's history.
 - Manage Homebrew Files: click a file to open it, see what it holds in plain words, and filter by Local only, Edited or Outdated against the homebrew repo.
 - Update from repo: bring the homebrew repo's changes into a file you've edited. Your edits stay, you decide anything you both changed, and Undo puts the previous version back.
-- Export to Foundry: each book's compendia sit in a folder named for it, with short names ("Spells") in a fixed order, a colour per book and shaded spell levels; a parent folder and the colours are in Settings. A deck's cards always go with it, and site card art shows. Bridge 1.16.0.
-- Export to Foundry: an item with a picture in its homebrew gets it as its icon, copied into Foundry's `assets/item-imports`. Bridge 1.17.0.
-- Export to Foundry: you can name the book's compendium folder, and it never shares a folder with another module's of the same name. Bridge 1.19.0.
-- Export to Foundry leaves alone a compendium you duplicated, moved to another folder or made yourself, so sending a book again only updates its own.
-- Export to Foundry: items that come with a subclass, species or other feature get their own Items compendium. Each file has its own Manual Steps journal.
-- Export to Foundry works in worlds with many compendia, where it stopped with "Foundry did not answer within 15s".
 - The site's first visit downloads about 60% less: homebrew and books are saved for offline use when a page first loads them. Each has a switch under Customize Site, Smaller offline cache.
 - Site pages open faster when the site has a lot of homebrew, most of all the home page.
 - Homebrew no longer disappears from the site when GitHub can't be reached.
@@ -18,6 +10,7 @@
 - The browser's own search box for the site searches your site, using the site address in Settings.
 - Publish leaves out the site's tests, source zips and other files visitors never load.
 - Conversion Guides: 32 new guides, so every homebrew type you can write has one (character options, facilities, cults and boons, objects, languages, diseases, statuses, skills, senses, encounter and name tables, spell lists, item lookups and more). Every guide has examples, checked against the schema.
+- Schema Reference has a Foundry tab: the Foundry (dnd5e) documents homebrew becomes, field by field, with the homebrew field each comes from and an example.
 - Conversion Guides and Schema Reference list types under headings (Items, Spells, Creatures, Characters, Rules and reference, World and adventure). So does Pick types in the conversion wizard.
 - Lists: send a creatures list to a Wild Shape, Polymorph or summon activity in Foundry, on a world item or one an actor owns.
 - Lists: an items list sent to an actor makes a working Item Piles merchant, with the prices the Lists page shows. New merchant makes one from the Send dialog. Groups and encounters are targets too.

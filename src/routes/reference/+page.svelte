@@ -47,9 +47,9 @@
       grouped(data.types)[0]?.items[0]?.type ??
       null,
   );
-  // The Foundry tab is unreleased: where it doesn't show, nothing links to it.
+  // Where the Foundry tab doesn't show, nothing links to it.
   const exportsTo = $derived(
-    unreleased.on && selected ? foundrySchemaFor(selected) : undefined,
+    unreleased.shows('schema') && selected ? foundrySchemaFor(selected) : undefined,
   );
 
   function choose(type: string) {

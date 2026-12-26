@@ -356,6 +356,8 @@ const RECOVERIES = ['recoverAll', 'loseAll', 'formula'];
 /** Traits that are a list: a minus before the value takes it off the list. */
 const LISTED_TRAIT = /traits\.(?:dr|di|dv|dm|ci)\.value$/;
 const MINUS = /^\s*-\s*/;
+/** Foundry applies changes by priority: 20 for "add", 50 for "override". */
+const AFTER_ALL = 60;
 
 /** The fields of an activity its item's or spell's own stand in for, until "override" says otherwise. */
 const OVERRIDABLE = ['activation', 'range', 'target', 'duration'];
@@ -1241,6 +1243,8 @@ export function checkReply(
         // Foundry's own "subtract" on a list, in the way dnd5e writes it: "add" with a minus.
         const listed = LISTED_TRAIT.test(String(ch.key));
         if (listed && ch.mode === 'subtract') Object.assign(ch, { mode: 'add', value: `-${String(ch.value).replace(MINUS, '')}` });
+        // After every other change, or one that adds it (an item's own effect) puts it back.
+        if (listed && ch.mode === 'add' && MINUS.test(String(ch.value))) ch.priority ??= AFTER_ALL;
         const listValue = listed && ch.mode === 'add' ? String(ch.value ?? '').replace(MINUS, '') : ch.value;
         c.enumIs(`${ew} change mode`, ch.mode, ['add', 'override', 'upgrade', 'downgrade', 'multiply', 'custom']);
         c.enumIs(`${ew} replacement`, ch.replacement, ['origin', 'target']);

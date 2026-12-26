@@ -111,8 +111,8 @@
       .catch(() => (published = null));
 
     // A failure leaves the section offering a first build: it's a way in, not a report.
-    // Build New Source is unreleased: where it doesn't show, there is no Builds section.
-    if (unreleased.on)
+    // Where Build New Source doesn't show, there is no Builds section.
+    if (unreleased.shows('build'))
       listBuilds()
         .then((b) => (builds = remember(BUILDS_KEY, b)))
         .catch(() => (builds = builds ?? []));
@@ -365,7 +365,7 @@
     </RowCard>
   </Panel>
 
-  {#if unreleased.on}
+  {#if unreleased.shows('build')}
   <h2 id="builds-heading">Builds</h2>
   <Panel flush aria-labelledby="builds-heading" data-section="builds">
     <RowCard>

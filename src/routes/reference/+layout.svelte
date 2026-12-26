@@ -50,7 +50,7 @@
 </script>
 
 <div class="reference-view">
-  {#if unreleased.on}
+  {#if unreleased.shows('schema')}
     <TabNav class="reference-tabs" label="Schema Reference" {tabs} />
   {/if}
   <div class="reference-body">{@render children()}</div>

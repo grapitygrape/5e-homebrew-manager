@@ -1,0 +1,39 @@
+<!--
+Send to Foundry and Build New Source aren't released yet. To release them:
+1. Add 'send' and 'build' to RELEASED in src/lib/state/unreleased.svelte.ts.
+2. Link this page from README.md, under Connecting Foundry VTT, and add to The Views:
+| **Send to Foundry**     | Turn a homebrew file into Foundry documents and send them to your world. In a file's menu under **Homebrew Files**. |
+| **Build New Source**    | Turn a book's text into a homebrew file.                                                       |
+3. Put these lines at the top of release-notes.md:
+- Send to Foundry: your AI app turns a homebrew file into Foundry documents with working attacks, saves, uses and effects. Each one is checked against the book, and you only look at the ones it isn't sure about. Then the book goes to your world, with a journal of anything left to set up by hand. It's in a file's menu under Manage Homebrew Files.
+- Build New Source: turn a book's text into a homebrew file, then send it on to Foundry.
+- Export to Foundry: each book's compendia sit in a folder named for it, with short names ("Spells") in a fixed order, a colour per book and shaded spell levels; a parent folder and the colours are in Settings. A deck's cards always go with it, and site card art shows. Bridge 1.16.0.
+- Export to Foundry: an item with a picture in its homebrew gets it as its icon, copied into Foundry's `assets/item-imports`. Bridge 1.17.0.
+- Export to Foundry: you can name the book's compendium folder, and it never shares a folder with another module's of the same name. Bridge 1.19.0.
+- Export to Foundry leaves alone a compendium you duplicated, moved to another folder or made yourself, so sending a book again only updates its own.
+- Export to Foundry: items that come with a subclass, species or other feature get their own Items compendium. Each file has its own Manual Steps journal.
+- Export to Foundry works in worlds with many compendia, where it stopped with "Foundry did not answer within 15s".
+-->
+
+# Send a Book to Foundry
+
+Homebrew text says what a feature does; Foundry needs it as attacks, saves, uses and effects. **Send to Foundry** has an AI app you already use (Claude, Codex or Gemini CLI) fill those in.
+
+**Before you start:** install the AI app and sign in to it, and open your world in Foundry as the GM. In the desktop app the requests are sent for you. In Docker you copy each request into an AI chat and paste the answer back.
+
+1. In **Homebrew Files**, open the file's menu and pick **Send to Foundry**.
+2. **Translate.** Tick the kinds you want and press **Start**. A big book takes a while; you can stop, close the app and continue later. When it's done, a second pass compares every entry with the book, and redoes the ones it finds wrong.
+   - **Untested** kinds start unticked. We haven't checked enough of them to say how often they come out wrong, so look those over yourself.
+3. **Look over.** You only see the entries that need you, with the book's text beside what Foundry will get:
+   - **Looks right** keeps it.
+   - **Ask again** sends it back with your note, such as "the save should be Wisdom".
+   - **Send as text only** puts the entry in Foundry with its text and no buttons.
+4. **Send.** Pick the world, name the compendium folder and press **Send**. The book gets one folder with a compendium for each kind. **Manual Steps**, a journal in the same folder, lists what Foundry can't do by itself.
+
+Good to know:
+
+- Try a few entries on a test character before game night. The second pass catches many mistakes, not all of them.
+- After you edit the homebrew file, open Send to Foundry again: only the changed entries are translated again.
+- Sending a book again updates its compendia. Copies already on a character sheet stay as they are; drag the new version on to replace one.
+- Changes you make to an entry inside the book's compendium are overwritten by the next send. Duplicate the compendium, or copy the entry into your world, to keep your own version.
+- A spell your world doesn't have becomes a plain button with the spell's name. Send or install the spell, then send the book again to link it.

@@ -47,6 +47,7 @@ docs/*
 !docs/FOUNDRY-BRIDGE.md
 !docs/FOUNDRY-EXPORT.md
 !docs/BOOK-CONVERSION.md
+!docs/SEND-TO-FOUNDRY.md
 !docs/deploy-scripts/
 AGENTS.md
 CLAUDE.md

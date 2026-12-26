@@ -67,6 +67,9 @@ import {
 
 const FLAG = CONSTANTS.MODULE_ID;
 
+/** How long dnd5e gets to drop its copy of a replaced spell. */
+const SWEEP_AFTER_MS = 1000;
+
 /** Rule keys a player tried to add this session, for the banner's wording. */
 export const attempted = new Set();
 
@@ -312,6 +315,8 @@ async function swapCastSpells(actor, item) {
 
   // dnd5e only drops a copy that existed when the activity changed; one it was
   // still making for the old spell at that moment is left behind, so sweep.
+  // After a moment: deleting the copy dnd5e is dropping itself is an error.
+  await new Promise((done) => setTimeout(done, SWEEP_AFTER_MS));
   const prefix = `.Item.${item.id}.Activity.`;
   const stale = actor.items
     .filter((i) => {

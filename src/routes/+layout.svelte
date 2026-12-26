@@ -60,8 +60,8 @@
 
   const STORAGE_KEY = 'hbm-sidebar-collapsed';
 
-  // The entries live in lib/nav.ts; dev-only ones show only while unreleased features do.
-  const nav = $derived(visibleNav(NAV, unreleased.on));
+  // The entries live in lib/nav.ts; one of a feature shows only while the feature does.
+  const nav = $derived(visibleNav(NAV, (f) => unreleased.shows(f)));
   // The desktop app or a container: where a coding agent can reach the app.
   let agentReachable = $state(false);
 
@@ -177,9 +177,9 @@
   });
 
   // A coding agent's intake steps run here (lib/intake-agent.ts), while the
-  // unreleased features show.
+  // pages they are for show.
   $effect(() => {
-    if (agentReachable && unreleased.on) return startIntakeAgent();
+    if (agentReachable && (unreleased.shows('send') || unreleased.shows('build'))) return startIntakeAgent();
   });
 
   // An agent the creator is watching asks here before it reads, fetches or runs anything.

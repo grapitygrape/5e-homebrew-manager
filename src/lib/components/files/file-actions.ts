@@ -14,7 +14,7 @@ export interface FileActionOptions {
   /** The file isn't valid JSON, so only opening and removing it work. */
   invalid: boolean;
   /** Offer Send to Foundry. */
-  offerUnreleased: boolean;
+  offerSend: boolean;
   /** Open it in the Builder; left out where it's already open. */
   open?: () => void;
   /** Left out when there's nowhere to deploy to. */
@@ -35,7 +35,7 @@ export function fileActions(
   file: string,
   {
     invalid,
-    offerUnreleased,
+    offerSend,
     open,
     deploy,
     remove,
@@ -105,7 +105,7 @@ export function fileActions(
           },
         ]
       : []),
-    ...(foundryEnabled.on && offerUnreleased
+    ...(foundryEnabled.on && offerSend
       ? [
           {
             label: 'Send to Foundry',

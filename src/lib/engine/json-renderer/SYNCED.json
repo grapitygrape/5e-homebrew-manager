@@ -1,6 +1,6 @@
 {
   "version": "0.1.0",
-  "commit": "e83e1b7",
+  "commit": "2fb125c",
   "files": {
     "action/action.css": "d43aedca3a47c105",
     "action/coverage.ts": "4edc31bf59f20caa",
@@ -222,7 +222,7 @@
     "foundry/dnd5e/reference-samples.ts": "9d0af6b11f2ce8d8",
     "foundry/dnd5e/reference.ts": "ac058b169d62f87c",
     "foundry/dnd5e/rules.ts": "6f6ba903f0d82d4a",
-    "foundry/dnd5e/side-data.ts": "f1100a2f3d254ae9",
+    "foundry/dnd5e/side-data.ts": "6a4ca1fde7c7c2b1",
     "foundry/dnd5e/spell.ts": "df68beb0b235041d",
     "foundry/dnd5e/table.ts": "d49e302727960c2a",
     "foundry/dnd5e/traits.ts": "9a56a09a9c94fd8f",

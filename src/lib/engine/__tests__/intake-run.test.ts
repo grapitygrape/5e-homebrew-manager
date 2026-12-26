@@ -1712,7 +1712,7 @@ describe('changing another item, and Armor Class', () => {
       check('Turtle Charm', { effects: [{ quote: 'While you wear this charm, your Armor Class equals 18.', foundryId: 'bare', name: 'Bare', transfer: true, changes: [{ key: `system.traits.${key}.value`, mode, value }] }] });
     for (const r of [effect('add', '-fire'), effect('subtract', 'fire')]) {
       expect(r.errs).toBe('');
-      expect(r.data.effects[0].system.changes[0]).toMatchObject({ key: 'system.traits.dr.value', type: 'add', value: '-fire' });
+      expect(r.data.effects[0].system.changes[0]).toMatchObject({ key: 'system.traits.dr.value', type: 'add', value: '-fire', priority: 60 });
     }
     expect(effect('add', '-charmed', 'ci').errs).toBe('');
     expect(effect('add', '-flame').errs).toContain('"flame"');

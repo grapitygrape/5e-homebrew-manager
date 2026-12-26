@@ -246,29 +246,6 @@ Because Foundry connects from the **GM's browser**, Foundry VTT can run anywhere
 
 See [`foundry-homebrew-bridge/README.md`](foundry-homebrew-bridge/README.md) for troubleshooting and [`docs/FOUNDRY-BRIDGE.md`](docs/FOUNDRY-BRIDGE.md) for protocol details.
 
-### 3. Send a Book to Foundry
-
-Homebrew text says what a feature does; Foundry needs it as attacks, saves, uses and effects. **Send to Foundry** has an AI app you already use (Claude, Codex or Gemini CLI) fill those in.
-
-**Before you start:** install the AI app and sign in to it, and open your world in Foundry as the GM. In the desktop app the requests are sent for you. In Docker you copy each request into an AI chat and paste the answer back.
-
-1. In **Homebrew Files**, open the file's menu and pick **Send to Foundry**.
-2. **Translate.** Tick the kinds you want and press **Start**. A big book takes a while; you can stop, close the app and continue later. When it's done, a second pass compares every entry with the book, and redoes the ones it finds wrong.
-   - **Untested** kinds start unticked. We haven't checked enough of them to say how often they come out wrong, so look those over yourself.
-3. **Look over.** You only see the entries that need you, with the book's text beside what Foundry will get:
-   - **Looks right** keeps it.
-   - **Ask again** sends it back with your note, such as "the save should be Wisdom".
-   - **Send as text only** puts the entry in Foundry with its text and no buttons.
-4. **Send.** Pick the world, name the compendium folder and press **Send**. The book gets one folder with a compendium for each kind. **Manual Steps**, a journal in the same folder, lists what Foundry can't do by itself.
-
-Good to know:
-
-- Try a few entries on a test character before game night. The second pass catches many mistakes, not all of them.
-- After you edit the homebrew file, open Send to Foundry again: only the changed entries are translated again.
-- Sending a book again updates its compendia. Copies already on a character sheet stay as they are; drag the new version on to replace one.
-- Changes you make to an entry inside the book's compendium are overwritten by the next send. Duplicate the compendium, or copy the entry into your world, to keep your own version.
-- A spell your world doesn't have becomes a plain button with the spell's name. Send or install the spell, then send the book again to link it.
-
 ---
 
 ## The Views
@@ -282,8 +259,6 @@ Good to know:
 | **Shops & Item Prices** | Manage custom item pricing and build shop lists to send to Foundry or embed in the site.       |
 | **Conversion Guides**   | How to write each kind of homebrew entry, with a paste-to-check validator.                     |
 | **Schema Reference**    | Every homebrew type's properties, generated from the schema, with a validator.                 |
-| **Send to Foundry**     | Turn a homebrew file into Foundry documents and send them to your world. In a file's menu under **Homebrew Files**. |
-| **Build New Source**    | Turn a book's text into a homebrew file.                                                       |
 | **Homebrew File Builder**    | A JSON editor with a live outline, schema errors, and link checks for one file.                |
 | **Customize Site**      | Turn bundled site customizations and Reskin on/off and apply them directly to your local site. |
 | **Deploy Site**         | Build the next version of the site, review checks, preview on `:5050`, and publish to `:8080`. |

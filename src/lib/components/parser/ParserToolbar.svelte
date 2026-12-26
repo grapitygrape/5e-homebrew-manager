@@ -28,7 +28,7 @@
   const actions = $derived(
     fileActions(files, file, {
       invalid: !!ctl.parseError,
-      offerUnreleased: unreleased.on,
+      offerSend: unreleased.shows('send'),
       deploy: ctl.canSave
         ? {
             busy: ctl.deploying,

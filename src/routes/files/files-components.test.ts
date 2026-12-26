@@ -28,7 +28,7 @@ const file = (over: Partial<FileRow> = {}): FileRow =>
   }) as FileRow;
 
 function row(
-  opts: { open?: boolean; canDeploy?: boolean; f?: FileRow; showUnreleased?: boolean; status?: BrewStatus; update?: RepoUpdate } = {},
+  opts: { open?: boolean; canDeploy?: boolean; f?: FileRow; showSend?: boolean; status?: BrewStatus; update?: RepoUpdate } = {},
 ) {
   const page = new FilesPage();
   const f = opts.f ?? file();
@@ -37,7 +37,7 @@ function row(
   if (opts.update) page.updates = { [f.file]: opts.update };
   // Svelte's hydration comments sit between a button and its label.
   return render(HomebrewFileRow, {
-    props: { f, canDeploy: opts.canDeploy ?? false, page, showUnreleased: opts.showUnreleased },
+    props: { f, canDeploy: opts.canDeploy ?? false, page, showSend: opts.showSend },
   }).body.replace(/<!--[\s\S]*?-->/g, '');
 }
 
@@ -53,10 +53,10 @@ describe('HomebrewFileRow', () => {
   });
 
   it('offers Send to Foundry only in a dev build', () => {
-    const release = row({ showUnreleased: false });
+    const release = row({ showSend: false });
     expect(hasAction(release, 'check-foundry')).toBe(true);
     expect(hasAction(release, 'send-foundry')).toBe(false);
-    const dev = row({ showUnreleased: true });
+    const dev = row({ showSend: true });
     expect(hasAction(dev, 'send-foundry')).toBe(true);
   });
 

@@ -37,7 +37,7 @@
     upstream,
     canDeploy,
     page,
-    showUnreleased,
+    showSend,
   }: {
     f: FileRow;
     /** The Build New Source run that made this file, if one did. */
@@ -47,10 +47,10 @@
     canDeploy: boolean;
     page: FilesPage;
     /** Offer Send to Foundry; tests set it, the app follows state/unreleased. */
-    showUnreleased?: boolean;
+    showSend?: boolean;
   } = $props();
 
-  const offerUnreleased = $derived(showUnreleased ?? unreleased.on);
+  const offerSend = $derived(showSend ?? unreleased.shows('send'));
 
   const status = $derived(page.repoStatus?.[f.file]);
   const renamed = $derived(
@@ -153,7 +153,7 @@
   const actions = $derived(
     fileActions(page, f.file, {
       invalid: !!f.error,
-      offerUnreleased,
+      offerSend,
       open: () => goto(parserHref),
       deploy: canDeploy
         ? {

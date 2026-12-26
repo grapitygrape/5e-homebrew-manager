@@ -328,10 +328,10 @@
       </div>
     </Panel>
 
-    <!-- Build New Source and Send to Foundry are unreleased. Where they
-         don't show, their settings are hidden and the saved values go back
-         unchanged, because Save writes every field the form holds. -->
-    {#if unreleased.on}
+    <!-- Where Build New Source and Send to Foundry don't show, their
+         settings are hidden and the saved values go back unchanged, because
+         Save writes every field the form holds. -->
+    {#if unreleased.shows('build') || unreleased.shows('send')}
     <Panel>
       <div class="settings-card-head"><h2>Converting books</h2></div>
 
@@ -413,7 +413,7 @@
       {#if bridgeLoadError}
         <StatusText as="p" variant="error">{bridgeLoadError}</StatusText>
       {/if}
-      {#if unreleased.on}
+      {#if unreleased.shows('send')}
       <div class="src-row">
         <label for="foundryParentFolder">Send to Foundry: parent folder</label>
         <div class="field">
@@ -630,9 +630,8 @@
           Hide unreleased features
         </label>
         <p class="hint">
-          Shows the app as a release build draws it: no Build New Source,
-          Browse Foundry, Send to Foundry or Foundry tab
-          in the Schema Reference. Takes effect at once, without Save, and is
+          Shows the app as a release build draws it: only the features that
+          are released. Takes effect at once, without Save, and is
           remembered in this browser only. This card is in dev builds only.
         </p>
       </div>

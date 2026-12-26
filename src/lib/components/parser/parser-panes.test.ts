@@ -103,7 +103,7 @@ describe('ParserToolbar', () => {
     const validate = vi.fn();
     const items = fileActions(page, 'Me; Brew.json', {
       invalid: false,
-      offerUnreleased: false,
+      offerSend: false,
       remove: () => {},
       validate,
     });
