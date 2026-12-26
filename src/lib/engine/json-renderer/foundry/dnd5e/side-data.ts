@@ -168,8 +168,8 @@ import { itemToFoundry, retypeLoot } from './item.ts';
 import { readItem } from '../read/item.ts';
 import { recordContext } from './rules.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
-import { findInCompendium } from './links.ts';
-import { linkSpell, withoutSpell } from './feature-spells.ts';
+import { findInCompendium, renamed } from './links.ts';
+import { type LinkedSpell, linkSpell, withoutSpell } from './feature-spells.ts';
 import { flagRiders } from './magic-variant.ts';
 import { applyVariantSideData } from './variant-side-data.ts';
 import type {
@@ -1335,6 +1335,12 @@ export interface SideDataResult {
   effects: { added: number; converted: number; dropped: number };
 }
 
+type ResolveTag = (
+  tag: string,
+  notes: string[],
+  linked?: (spell: LinkedSpell) => void,
+) => string | undefined;
+
 export interface SideDataOptions {
   ctx: FoundryExportContext;
   /** The record's kind (`classFeature`, `action`…). */
@@ -1343,8 +1349,9 @@ export interface SideDataOptions {
   variant?: boolean;
   /** The record itself. */
   record?: Raw;
-  /** A tag in a summon or cast ("@creature[Shade|SampleBook]") as a UUID. */
-  resolve?: (tag: string, notes: string[]) => string | undefined;
+  /** A tag in a summon or cast ("@creature[Shade|SampleBook]") as a UUID.
+   * `linked` is told what a spell's tag landed on. */
+  resolve?: ResolveTag;
   /** The creatures the record names or that name it, as tags, for a
    * summon an old action type makes (`madeEnchantsAndSummons`). */
   summons?: () => string[];
@@ -1429,12 +1436,19 @@ function sideActivity(
     }
   // Summoned creatures and cast spells named by tag.
   const spell = isObject(a.spell) ? String(a.spell.uuid ?? '') : '';
-  const link = (holder: unknown) => {
+  const link = (holder: unknown, linked?: (spell: LinkedSpell) => void) => {
     if (!isObject(holder) || typeof holder.uuid !== 'string') return;
     if (!holder.uuid.startsWith('@')) return;
-    holder.uuid = opts.resolve?.(holder.uuid, notes) ?? null;
+    holder.uuid = opts.resolve?.(holder.uuid, notes, linked) ?? null;
   };
-  if (type === 'cast') link(a.spell);
+  // The button is named for what it casts, and casts it at its level or higher.
+  if (type === 'cast')
+    link(a.spell, ({ name, level, replaces }) => {
+      if (!replaces || !name) return;
+      if (typeof a.name === 'string') a.name = renamed(a.name, replaces, name);
+      const at = a.spell as Raw;
+      if (at.level && Number(at.level) < (level ?? 0)) at.level = String(level);
+    });
   if (type === 'summon' || type === 'transform')
     for (const p of Array.isArray(a.profiles) ? a.profiles : []) link(p);
   // A consumption target that names another item spends that feature's
@@ -2320,7 +2334,9 @@ export function applySideData(
 
   // Something used up is destroyed with its last use, but not when side data
   // gives those uses back and doesn't ask for it.
-  const given = isObject(side.system) ? (expandPaths(clone(side.system)) as Raw).uses : undefined;
+  const given = isObject(side.system)
+    ? (expandPaths(clone(side.system)) as Raw).uses
+    : undefined;
   const now = system.uses as Raw | undefined;
   if (
     isObject(given) &&
@@ -2823,7 +2839,7 @@ export function applySideDataToExport(
       if (!seen.has(t.toLowerCase())) tags.push(t);
     return tags;
   };
-  const resolve = (tag: string, notes: string[]): string | undefined => {
+  const resolve: ResolveTag = (tag, notes, linked) => {
     const m = /^@(\w+)\[([^|\]]+)(?:\|([^|\]]*))?/.exec(tag);
     if (!m) return undefined;
     const [, kind, name, src = ''] = m;
@@ -2841,7 +2857,10 @@ export function applySideDataToExport(
     }
     if (kind === 'spell') {
       const found = linkSpell(ctx, { name, source: src });
-      if (found) return found.uuid;
+      if (found) {
+        linked?.(found);
+        return found.uuid;
+      }
       const own = docs.get(key3('spell', name, src));
       if (own) return compendiumUuid(ctx.packs?.spell, own.data._id);
     }

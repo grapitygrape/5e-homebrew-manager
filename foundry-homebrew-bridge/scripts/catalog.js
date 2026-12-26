@@ -20,8 +20,11 @@ import {
   CATALOG_FIELDS,
   catalogRow,
   linkEntries,
+  linkReplacements,
   readTogether,
 } from './lib/catalog.js';
+import CONSTANTS from './constants.js';
+import { parseRules } from './lib/replacements.js';
 
 /** Compendia read at once: a big world has over a hundred, and one after another they take a minute. */
 const PACKS_AT_ONCE = 6;
@@ -61,6 +64,19 @@ function packSource(pack) {
     packageTitle: packageTitle(packageType, packageName),
     packageType,
     count: pack.index.size,
+  };
+}
+
+/** What says which book a compendium is from (lib/replacements.js `bookLabels`). */
+export function packPlace(pack) {
+  const { packageType, packageName, label, flags } = pack.metadata;
+  const module = packageType === 'module' ? game.modules.get(packageName) : null;
+  // dnd5e takes a package's only registered book for its unlabelled items.
+  const books = Object.keys(module?.flags?.dnd5e?.sourceBooks ?? {});
+  return {
+    book: flags?.dnd5e?.sourceBook ?? (books.length === 1 ? books[0] : ''),
+    label: label ?? '',
+    title: module?.title ?? '',
   };
 }
 
@@ -152,6 +168,8 @@ const LINK_FIELDS = {
  * `worldDocuments`, also the items in the world's sidebar (origin "world")
  * and its actors (origin "actor"). The exporter picks a compendium's first,
  * then a world item's, then a world actor's (lib/catalog.js `linkEntries`).
+ * Also what the GM replaces (the manager's Replace Content), so the export
+ * links the replacement: one in a compendium first, else a world item.
  * @param {{ worldDocuments?: boolean }} [options]
  */
 export async function linkTargets({ worldDocuments = false } = {}) {
@@ -169,27 +187,33 @@ export async function linkTargets({ worldDocuments = false } = {}) {
             documentName: pack.documentName,
             origin: 'compendium',
             entries: [...indexes[i].values()],
+            place: packPlace(pack),
           },
         ]
       : [],
   );
+  const data = (d) => ({
+    _id: d.id,
+    uuid: d.uuid,
+    name: d.name,
+    type: d.type,
+    system: d.system,
+    _stats: { compendiumSource: d._stats?.compendiumSource ?? null },
+  });
+  const worldItems = {
+    collection: 'world:Item',
+    packageType: 'world',
+    documentName: 'Item',
+    origin: 'world',
+    entries: (game.items?.contents ?? []).map(data),
+  };
+  const rules = parseRules(
+    game.settings.get(CONSTANTS.MODULE_ID, CONSTANTS.SETTINGS.RULES),
+  ).filter((r) => r.replacementName);
+  const replacements = linkReplacements([...sources, worldItems], rules);
   if (worldDocuments) {
-    const data = (d) => ({
-      _id: d.id,
-      uuid: d.uuid,
-      name: d.name,
-      type: d.type,
-      system: d.system,
-      _stats: { compendiumSource: d._stats?.compendiumSource ?? null },
-    });
     sources.push(
-      {
-        collection: 'world:Item',
-        packageType: 'world',
-        documentName: 'Item',
-        origin: 'world',
-        entries: (game.items?.contents ?? []).map(data),
-      },
+      worldItems,
       {
         collection: 'world:Actor',
         packageType: 'world',
@@ -199,5 +223,5 @@ export async function linkTargets({ worldDocuments = false } = {}) {
       },
     );
   }
-  return linkEntries(sources);
+  return { compendium: linkEntries(sources, rules), replacements };
 }

@@ -82,7 +82,14 @@ import {
   type BookPlan,
   type Landing,
 } from './journal-layout.ts';
-import { findGear, findInCompendium } from './links.ts';
+import {
+  findGear,
+  findInCompendium,
+  GEAR_TYPES,
+  type LinkEntry,
+  renamed,
+  replacementNamed,
+} from './links.ts';
 import type { ExportedPack, FoundryExportContext } from './types.ts';
 
 type Obj = Record<string, unknown>;
@@ -310,6 +317,16 @@ const WORLD_TYPE: Record<string, string> = {
   subclass: 'subclass',
 };
 
+/** The types a tag's replacement can have (the GM's, `world.replacements`). */
+const replacedTypes = (tag: string): string[] =>
+  tag === 'item'
+    ? GEAR_TYPES
+    : tag === 'feat'
+      ? ['feat']
+      : WORLD_TYPE[tag]
+        ? [WORLD_TYPE[tag]]
+        : [];
+
 export interface FileLinks {
   /** A tag's `@UUID` target and display text, or null for plain text. */
   resolve(tag: string, inner: string): { uuid: string; text: string } | null;
@@ -389,12 +406,26 @@ export function fileLinks(
       );
       const src = source ?? effectiveDefault ?? '';
       const text = untag(display);
-      const own = ownRecordLink(records, tag, name, src, parts);
-      if (own)
-        return {
-          uuid: compendiumUuid(pack(own.key), own.id, own.documentName),
-          text,
-        };
+      const ownLink = (n: string, s: string) => {
+        const own = ownRecordLink(records, tag, n, s, parts);
+        return own && compendiumUuid(pack(own.key), own.id, own.documentName);
+      };
+      // A world's entry, by its own name when it stands in for the tag's.
+      const world = (hit: LinkEntry | undefined) =>
+        hit
+          ? {
+              uuid: hit.uuid,
+              text: hit.replaces ? renamed(text, name, hit.name) : text,
+            }
+          : null;
+      const rule = replacementNamed(ctx, name, src);
+      if (rule?.entry && replacedTypes(tag).includes(rule.entry.type))
+        return world({ ...rule.entry, replaces: name });
+      const instead = rule && ownLink(rule.to.name, rule.to.source);
+      if (instead)
+        return { uuid: instead, text: renamed(text, name, rule.to.name) };
+      const own = ownLink(name, src);
+      if (own) return { uuid: own, text };
       switch (tag) {
         case 'table': {
           // A table with no dice column isn't written: no link.
@@ -436,10 +467,8 @@ export function fileLinks(
           };
           return { uuid: pageUuid(pack(RULES_PACK_KEY), at), text };
         }
-        case 'item': {
-          const hit = findGear(ctx, name);
-          return hit ? { uuid: hit.uuid, text } : null;
-        }
+        case 'item':
+          return world(findGear(ctx, name, src));
         case 'class': {
           // A class tag naming a subclass shows the subclass: link it, by
           // the name shown ("Fiend Patron"), else its short name; one the
@@ -453,8 +482,7 @@ export function fileLinks(
         }
         default: {
           const type = WORLD_TYPE[tag];
-          const hit = type && findInCompendium(ctx, type, name);
-          return hit ? { uuid: hit.uuid, text } : null;
+          return type ? world(findInCompendium(ctx, type, name, src)) : null;
         }
       }
     },

@@ -129,7 +129,7 @@ export function startingEquipment(
         }
         // Read without a world, everything counts as there, linked by its tag.
         const uuid =
-          findGear(ctx, node.name)?.uuid ??
+          findGear(ctx, node.name, node.source)?.uuid ??
           (ctx.world?.everySpell
             ? `@item[${node.name}${node.source ? `|${node.source}` : ''}]`
             : undefined);

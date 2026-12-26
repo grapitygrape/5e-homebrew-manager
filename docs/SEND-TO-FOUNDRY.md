@@ -12,6 +12,7 @@ Send to Foundry and Build New Source aren't released yet. To release them:
 - Export to Foundry: you can name the book's compendium folder, and it never shares a folder with another module's of the same name. Bridge 1.19.0.
 - Export to Foundry leaves alone a compendium you duplicated, moved to another folder or made yourself, so sending a book again only updates its own.
 - Export to Foundry: items that come with a subclass, species or other feature get their own Items compendium. Each file has its own Manual Steps journal.
+- Export to Foundry uses the content you replace things with (Replace Content), and the original where your world doesn't have the replacement.
 - Export to Foundry works in worlds with many compendia, where it stopped with "Foundry did not answer within 15s".
 -->
 
@@ -36,4 +37,5 @@ Good to know:
 - After you edit the homebrew file, open Send to Foundry again: only the changed entries are translated again.
 - Sending a book again updates its compendia. Copies already on a character sheet stay as they are; drag the new version on to replace one.
 - Changes you make to an entry inside the book's compendium are overwritten by the next send. Duplicate the compendium, or copy the entry into your world, to keep your own version.
+- Content you replace (Replace Content) goes in as your replacement, wherever a spell, item or feat is cast, carried or linked. When your world doesn't have the replacement, the original is used.
 - A spell your world doesn't have becomes a plain button with the spell's name. Send or install the spell, then send the book again to link it.

@@ -18,7 +18,7 @@
 
 import { normalizeName } from './match.js';
 import { neptuniumFlags } from './neptunium.js';
-import { sourceLabelMatches } from './sources.js';
+import { sourceKey, sourceLabelMatches } from './sources.js';
 
 /** The Custom Label a Replace writes. */
 export const REPLACES_PREFIX = 'Replaces ';
@@ -598,22 +598,53 @@ export function rewriteReferences(raw, swap, holderUuid) {
   return { update, advancement: advanced ? advancement : null, count: total.n };
 }
 
+/** Whether a label names this book: its source, or a source that is a whole
+ * title ("TheMossyBookOfSpells") somewhere in it. */
+const namesBook = (label, source) =>
+  !!normalizeName(label) &&
+  (sourceMatches(label, source) ||
+    (sourceKey(source).length > 8 && sourceKey(label).includes(sourceKey(source))));
+
 /**
- * Pick the replacement among same-named candidates by source label.
- * @param {Array<{ source: string }>} candidates
+ * Pick the replacement among same-named candidates by what says which book
+ * each is from: `labels`, surest first (`bookLabels`), else its `source`.
+ * @param {Array<{ source?: string, labels?: string[] }>} candidates
  * @param {string} source
  * @returns {number} index, or -1 when it can't be told
  */
 export function pickBySource(candidates, source) {
-  const exact = candidates.findIndex((c) => sourceMatches(c.source, source) && normalizeName(c.source));
-  if (exact >= 0) return exact;
+  const labels = candidates.map((c) => c.labels ?? [c.source]);
+  const most = Math.max(0, ...labels.map((l) => l.length));
+  for (let i = 0; i < most; i++) {
+    const at = labels.findIndex((l) => namesBook(l[i], source));
+    if (at >= 0) return at;
+  }
   return candidates.length === 1 ? 0 : -1;
+}
+
+/**
+ * What says which book a document is from, surest first: its own label, the
+ * book dnd5e takes for its compendium, its custom label, then the
+ * compendium's name, the module's title and that title's initials. Modules
+ * often leave the label out ("Songs of the Sea" is SotS on the site).
+ * @param {any} raw the document, or its index entry
+ * @param {{ book?: string, label?: string, title?: string }} [place] its compendium
+ * @returns {string[]}
+ */
+export function bookLabels(raw, { book = '', label = '', title = '' } = {}) {
+  const own = readSourceLabels(raw);
+  const custom = own.custom.startsWith(REPLACES_PREFIX) ? '' : own.custom;
+  const initials = title
+    .split(/[^\p{L}\p{N}'’]+/u)
+    .map((w) => w[0] ?? '')
+    .join('');
+  return [own.book, book, custom, label, title, initials.length > 2 ? initials : ''];
 }
 
 /**
  * Every same-named candidate for the GM to choose from, the one pickBySource
  * would take first and marked `suggested`. When it can't tell, none is.
- * @template {{ source: string }} T
+ * @template {{ source?: string, labels?: string[] }} T
  * @param {T[]} candidates
  * @param {string} source
  * @returns {Array<T & { suggested: boolean }>}
@@ -630,6 +661,13 @@ export function orderCandidates(candidates, source) {
  */
 export const ruleKey = (rule) =>
   `${normalizeName(rule.originalName)}|${normalizeName(rule.originalSource)}`;
+
+/** A Cast button's name, naming what it casts now: "Fireball (at will)". */
+export const castName = (name, from, to) =>
+  String(name ?? '').replace(
+    new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(from)}(?![\\p{L}\\p{N}])`, 'giu'),
+    () => to,
+  );
 
 /** Parse the stored rule list; anything unreadable is "no rules". */
 export function parseRules(text) {

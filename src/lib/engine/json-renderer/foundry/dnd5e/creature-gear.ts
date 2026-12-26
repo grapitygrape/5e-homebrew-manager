@@ -135,10 +135,10 @@ function realWeapon(weapon: Item, name: string): void {
 
 /** The world's item for a piece of gear: by its name, or a magic weapon's
  * as dnd5e names it ("Rapier +3"). */
-function linkGear(ctx: FoundryExportContext, name: string) {
+function linkGear(ctx: FoundryExportContext, name: string, source: string) {
   const { base, bonus } = magicName(name);
   return (
-    findGear(ctx, norm(name)) ??
+    findGear(ctx, norm(name), source) ??
     (bonus ? findGear(ctx, `${base} +${bonus}`) : undefined)
   );
 }
@@ -192,7 +192,7 @@ export function gearItems(
   if (!linksOn(ctx)) return copyGear(actorId, r, items, ctx);
   const out = [...items];
   for (const g of r.gear) {
-    const linked = linkGear(ctx, g.name);
+    const linked = linkGear(ctx, g.name, g.source);
     const weapon = naturalWeapon(out, g.name);
     if (!linked) {
       const own = ownItem(ctx, g, notes);

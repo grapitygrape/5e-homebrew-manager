@@ -5,7 +5,9 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+  bookLabels,
   buildReplacementData,
+  castName,
   documentReferences,
   importSwapData,
   indexRules,
@@ -722,6 +724,14 @@ describe('orderCandidates', () => {
   });
 });
 
+describe('castName', () => {
+  it('names a Cast button for the spell it casts now, and leaves other names', () => {
+    expect(castName('Moss Bolt (at will)', 'moss bolt', 'Lichen Lance')).toBe('Lichen Lance (at will)');
+    expect(castName('Green Fury', 'Moss Bolt', 'Lichen Lance')).toBe('Green Fury');
+    expect(castName(undefined, 'Moss Bolt', 'Lichen Lance')).toBe('');
+  });
+});
+
 describe('rules and picking', () => {
   it('keys a rule by normalized name and source', () => {
     expect(ruleKey({ originalName: 'Zariel’s Sword', originalSource: 'PHB' })).toBe(
@@ -738,5 +748,20 @@ describe('rules and picking', () => {
     expect(pickBySource([{ source: 'PHB' }, { source: 'SDS' }], 'SDS')).toBe(1);
     expect(pickBySource([{ source: 'PHB' }], 'SDS')).toBe(0);
     expect(pickBySource([{ source: 'PHB' }, { source: 'DMG' }], 'SDS')).toBe(-1);
+  });
+
+  it("knows a document's book by its compendium when it has no label", () => {
+    const labels = (custom: string, place: object, book = '') => ({
+      labels: bookLabels({ system: { source: { book, custom } } }, place),
+    });
+    const other = labels('', { label: 'Spells', title: 'Another Book Entirely' }, 'ABE');
+    const mossy = { label: "Mossy Sea Mosses That Don't Creep", title: 'Songs of the Mossy Sea' };
+    // The compendium's name, the module's initials, and the book dnd5e takes for it.
+    expect(pickBySource([other, labels('Elsewhere', mossy)], 'MossesThatDontCreep')).toBe(1);
+    expect(pickBySource([other, labels('', mossy)], 'SotMS')).toBe(1);
+    expect(pickBySource([other, labels('', { book: 'PHB 2024' })], 'XPHB')).toBe(1);
+    // Its own label decides first, and a stand-in's says what it replaced.
+    expect(pickBySource([labels('', mossy), labels('', {}, 'SotMS')], 'SotMS')).toBe(1);
+    expect(pickBySource([other, labels('Replaces Fern Step SotMS', {})], 'SotMS')).toBe(-1);
   });
 });

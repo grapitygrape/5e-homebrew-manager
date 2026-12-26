@@ -57,7 +57,7 @@ import {
   type AdvancementData,
 } from './advancement.ts';
 import { compendiumUuid, stableId } from './ids.ts';
-import { findSpellInWorld } from './links.ts';
+import { castLevel, findSpellInWorld, replacementOf } from './links.ts';
 import { FLAG_SCOPE, spellId } from './spell.ts';
 import type {
   ExportedDocument,
@@ -76,17 +76,36 @@ const usesOf = (use: FeatureSpell['use']) =>
       }
     : null;
 
+/** A linked spell; `replaces` names the one the GM uses it in place of. */
+export interface LinkedSpell {
+  uuid: string;
+  level?: number | null;
+  name?: string;
+  replaces?: string;
+}
+
 /**
  * A spell's link: the world's compendia first, else the export's own
  * Spells compendium when the file holds it (a homebrew subclass's own
- * spells).
+ * spells). One the GM replaces goes to its replacement in either.
  */
 export function linkSpell(
   ctx: FoundryExportContext,
   s: { name: string; source?: string },
-): { uuid: string; level?: number | null } | undefined {
+): LinkedSpell | undefined {
   const linked = findSpellInWorld(ctx, s);
-  if (linked) return linked;
+  if (linked?.replaces) return linked;
+  const to = replacementOf(ctx, s.name, s.source, linked)?.to;
+  const own = to && ownSpell(ctx, to);
+  if (own) return { ...own, name: to.name, replaces: s.name };
+  return linked ?? ownSpell(ctx, s);
+}
+
+/** The file's own spell in the export's Spells compendium. */
+function ownSpell(
+  ctx: FoundryExportContext,
+  s: { name: string; source?: string },
+): LinkedSpell | undefined {
   if (!s.source || !ctx.hasRecord?.('spell', s.name, s.source)) return;
   const rec = ctx.findSpell?.(s.name, s.source);
   if (!rec) return;
@@ -228,7 +247,7 @@ export function featureSpellGrants(
     }
     const k = `${s.level}:${JSON.stringify(s.use)}`;
     const g = groups.get(k) ?? { level: s.level, use: s.use, uuids: [] };
-    g.uuids.push(linked.uuid);
+    if (!g.uuids.includes(linked.uuid)) g.uuids.push(linked.uuid);
     groups.set(k, g);
   }
   const advancement = [...groups.values()].map((g, i) => {
@@ -342,8 +361,11 @@ function choiceConfig(
   let allLinked = true;
   for (const s of c.from ?? []) {
     const linked = linkSpell(ctx, s);
-    if (linked) pool.push({ uuid: linked.uuid });
-    else {
+    if (linked) {
+      // Two spells can have the same replacement.
+      if (!pool.some((p) => p.uuid === linked.uuid))
+        pool.push({ uuid: linked.uuid });
+    } else {
       allLinked = false;
       notes.push(
         `${s.name} isn't in the world's compendia, so the player drops it in`,

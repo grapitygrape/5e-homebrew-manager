@@ -113,6 +113,15 @@ truth), then a world item's, then a world actor's (they may hold overrides
 and fall behind; one copied from a compendium, `copied`, before one made in
 the world), and only then by rules version and package.
 
+What the GM replaces (Replace Content) is linked to its replacement. The world
+has the rules, so `worldInfo` says for each one which of its entries is the
+replacement (`replacements`, a compendium's before a world item) and which
+entries a rule covers (`replaced`; bridge 1.19.0). `links.ts` then lands on the
+replacement: casts (at its own level or higher, their button renamed), granted
+and chosen spells, gear, and links in text. One the file itself holds counts
+too. Without the replacement the link goes to the original. "Export as module"
+keeps the originals: whoever installs it may not have the replacement.
+
 Spell lists (a class's or subclass's spells, as dnd5e `spells` pages in a
 "Spell Lists" compendium) only work once dnd5e has registered them: the
 bridge registers every export's pages on each client's `ready`

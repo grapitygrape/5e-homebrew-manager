@@ -272,7 +272,8 @@ async function writeFolders(pack, wanted) {
  * What an exporter needs to know about this world before it builds
  * documents. `compendium` is what its links can land on (catalog.js
  * `linkTargets`); with `worldDocuments`, the world's own items and actors
- * as well as its compendia's.
+ * as well as its compendia's. `replacements` is what the GM uses in place
+ * of other content.
  * @param {{ worldDocuments?: boolean }} [command]
  */
 export async function worldInfo({ worldDocuments = false } = {}) {
@@ -286,7 +287,7 @@ export async function worldInfo({ worldDocuments = false } = {}) {
     statusIcons: Object.fromEntries(
       statuses.map((s) => [s.id, s.img ?? s.icon]).filter(([, img]) => img),
     ),
-    compendium: await linkTargets({ worldDocuments }),
+    ...(await linkTargets({ worldDocuments })),
   };
 }
 

@@ -5,7 +5,10 @@
  * made up; their shapes follow Foundry's index entries and dnd5e's data.
  */
 import { describe, it, expect } from 'vitest';
-import { linkEntries } from '../../../../foundry-homebrew-bridge/scripts/lib/catalog.js';
+import {
+  linkEntries,
+  linkReplacements,
+} from '../../../../foundry-homebrew-bridge/scripts/lib/catalog.js';
 import {
   isExportedSpellLists,
   spellListPageUuids,
@@ -159,6 +162,54 @@ describe('linkEntries', () => {
         copied: true,
       },
     ]);
+  });
+});
+
+describe('what the GM replaces', () => {
+  const spell = (id: string, name: string, book: string, more = {}) => ({
+    _id: id.padEnd(16, 'x'),
+    name,
+    type: 'spell',
+    system: { level: 1, source: { book }, ...more },
+  });
+  const pack = (collection: string, entries: object[]) => ({
+    collection,
+    packageType: 'module',
+    documentName: 'Item',
+    origin: 'compendium' as const,
+    entries,
+  });
+  const rules = [
+    { originalName: 'Moss Bolt', originalSource: 'PHB', replacementName: 'Lichen Lance', replacementSource: 'Better' },
+    { originalName: 'Fern Step', originalSource: 'PHB', replacementName: 'Frond Stride', replacementSource: 'Better' },
+  ];
+  const sources = [
+    pack('core.spells', [spell('a', 'Moss Bolt', 'PHB'), spell('b', 'Moss Bolt', 'XPHB'), spell('c', 'Fern Step', 'PHB')]),
+    pack('other.spells', [spell('d', 'Lichen Lance', 'Other')]),
+    pack('better.spells', [spell('e', 'Lichen Lance', 'Better', { container: 'box' }), spell('f', 'Lichen Lance', 'Better')]),
+  ];
+
+  it('marks the originals a rule covers, of the edition it names', () => {
+    const rows: { name: string; uuid: string; replaced?: number }[] = linkEntries(sources, rules);
+    expect(rows.map((r) => [r.name, r.uuid.split('.')[4][0], r.replaced])).toEqual([
+      ['Moss Bolt', 'a', 0],
+      ['Moss Bolt', 'b', undefined],
+      ['Fern Step', 'c', 1],
+      ['Lichen Lance', 'd', undefined],
+      ['Lichen Lance', 'e', undefined],
+      ['Lichen Lance', 'f', undefined],
+    ]);
+  });
+
+  it("finds each rule's replacement, and leaves it out when the world has none", () => {
+    const [bolt, step] = linkReplacements(sources, rules);
+    expect(bolt).toMatchObject({
+      name: 'Moss Bolt',
+      source: 'PHB',
+      to: { name: 'Lichen Lance', source: 'Better' },
+      entry: { uuid: 'Compendium.better.spells.Item.fxxxxxxxxxxxxxxx', level: 1 },
+    });
+    expect(step).toEqual({ name: 'Fern Step', source: 'PHB', to: { name: 'Frond Stride', source: 'Better' } });
   });
 });
 

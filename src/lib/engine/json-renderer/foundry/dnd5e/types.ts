@@ -33,6 +33,18 @@ export interface CompendiumEntry {
   /** It sits inside a container item (a pack's copy of its gear): a link
    * prefers the item on its own. */
   contained?: boolean;
+  /** The GM replaces it: which of `FoundryWorldInfo.replacements` does. */
+  replaced?: number;
+}
+
+/** One record the GM uses in place of another (the manager's Replace Content). */
+export interface ContentReplacement {
+  /** What is replaced. */
+  name: string;
+  source: string;
+  to: { name: string; source: string };
+  /** The replacement in the world, when the world has it. */
+  entry?: CompendiumEntry;
 }
 
 /** What the target world reports about itself, so an export uses only what it knows. */
@@ -51,6 +63,9 @@ export interface FoundryWorldInfo {
    * the export's world option the world's own items and actors are here
    * too, tagged by `origin`. */
   compendium?: CompendiumEntry[];
+  /** What the GM replaces. A link to the original goes to its replacement
+   * when the world or the file has that, else to the original. */
+  replacements?: ContentReplacement[];
   /** No world to ask yet: every spell counts as in its compendia, linked by
    * its tag (`@spell[Name|Source]`), so a document read before it is sent
    * shows the casts it will have (`links.ts` `findSpellInWorld`). Starting

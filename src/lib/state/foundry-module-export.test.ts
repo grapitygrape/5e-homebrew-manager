@@ -129,6 +129,32 @@ describe('Export as module', () => {
     expect(out.packs[0]).toMatchObject({ key: 'spell', written: 1 });
   });
 
+  it("links the originals, not what this GM replaces them with", async () => {
+    const f = fakes(true);
+    const entry = (name: string, replaced?: number) => ({
+      uuid: `Compendium.x.y.Item.${name.replace(' ', '')}`,
+      name,
+      type: 'spell',
+      ...(replaced != null && { replaced }),
+    });
+    const docs: Record<string, unknown>[] = [];
+    const io = {
+      ...f.io,
+      read: async () => ({ ...structuredClone(brew), spell: [{ ...brew.spell[0], entries: ['Like {@spell fern step}.'] }] }),
+      worldInfo: async () => ({
+        compendium: [entry('Fern Step', 0), entry('Frond Stride')],
+        replacements: [{ name: 'Fern Step', source: 'PHB', to: { name: 'Frond Stride', source: 'B' }, entry: entry('Frond Stride') }],
+      }),
+      writePack: async (_c: string, _p: string, documents: Record<string, unknown>[]) => {
+        docs.push(...documents);
+        return { written: documents.length, replaced: 0, failed: [] };
+      },
+    };
+    await runModuleExport(req, io as never, f.moduleIo as never);
+    expect(JSON.stringify(docs)).toContain('FernStep');
+    expect(JSON.stringify(docs)).not.toContain('FrondStride');
+  });
+
   it('says where the module.json went when the module is not enabled yet', async () => {
     const f = fakes(false);
     const message = await runModuleExport(req, f.io as never, f.moduleIo as never).then(

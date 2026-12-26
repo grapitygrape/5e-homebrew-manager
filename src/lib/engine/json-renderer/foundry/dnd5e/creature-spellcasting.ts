@@ -23,7 +23,7 @@ import type {
 } from '../read/creature-spellcasting.ts';
 import { activity, type ActivityData } from './activities.ts';
 import { stableId } from './ids.ts';
-import { findSpellInWorld, linksOn } from './links.ts';
+import { castLevel, findSpellInWorld, linksOn } from './links.ts';
 import { spellToFoundry } from './spell.ts';
 import type { FoundryExportContext } from './types.ts';
 
@@ -143,7 +143,7 @@ export function spellcastingItems(
         a.spell = {
           uuid: linked.uuid,
           // A cantrip has no level to cast it at.
-          level: s.level ?? (linked.level || null),
+          level: castLevel(s.level, linked),
           properties: sc.without,
           spellbook: true,
           ability: '',

@@ -16,8 +16,15 @@
  *
  *   A feat is only a general feat: an entry whose `subtype` says it's a
  *   class or monster feature of the same name doesn't match.
+ *
+ *   What the GM replaces (`world.replacements`, 2026-12-26) is linked to its
+ *   replacement when that is there, and to the original when it isn't.
  */
-import type { CompendiumEntry, FoundryExportContext } from './types.ts';
+import type {
+  CompendiumEntry,
+  ContentReplacement,
+  FoundryExportContext,
+} from './types.ts';
 
 const norm = (s: string) =>
   s.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
@@ -44,8 +51,76 @@ function index(entries: CompendiumEntry[]) {
   return map;
 }
 
-/** The compendium item of `type` named `name`, or undefined. */
+/** An entry a link lands on; `replaces` names the original it stands in for. */
+export type LinkEntry = CompendiumEntry & { replaces?: string };
+
+const rulesNamed = (ctx: FoundryExportContext, name: string) =>
+  (ctx.world?.replacements ?? []).filter((r) => norm(r.name) === norm(name));
+
+/** The GM's replacement for exactly this record. */
+export const replacementNamed = (
+  ctx: FoundryExportContext,
+  name: string,
+  source?: string,
+): ContentReplacement | undefined =>
+  source
+    ? rulesNamed(ctx, name).find((r) => norm(r.source) === norm(source))
+    : undefined;
+
+/**
+ * The GM's replacement for a record: by its name and source, else for the
+ * world's entry `found` for it, else (the world has no entry) by its name.
+ */
+export function replacementOf(
+  ctx: FoundryExportContext,
+  name: string,
+  source?: string,
+  found?: CompendiumEntry,
+): ContentReplacement | undefined {
+  const exact = replacementNamed(ctx, name, source);
+  if (exact || !found) return exact ?? rulesNamed(ctx, name)[0];
+  return found.replaced == null
+    ? undefined
+    : ctx.world?.replacements?.[found.replaced];
+}
+
+/** Text that names the original, naming its replacement: "Fireball (at will)"
+ * and "fireball" both, the second in lower case still. */
+export function renamed(text: string, from: string, to: string): string {
+  const e = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(
+    new RegExp(`(?<![\\p{L}\\p{N}])${e}(?![\\p{L}\\p{N}])`, 'giu'),
+    (m) => (m === m.toLowerCase() ? to.toLowerCase() : to),
+  );
+}
+
+/** The level a spell is cast at: never below a replacement's own. */
+export const castLevel = (
+  level: number | null | undefined,
+  linked?: { level?: number | null; replaces?: string },
+): number | null =>
+  linked?.replaces && level
+    ? Math.max(level, linked.level ?? 0)
+    : (level ?? (linked?.level || null));
+
+/** The compendium item of `type` named `name`, or the GM's replacement for
+ * it when the world has one, or undefined. */
 export function findInCompendium(
+  ctx: FoundryExportContext,
+  type: string,
+  name: string,
+  source?: string,
+): LinkEntry | undefined {
+  const found = findNamed(ctx, type, name);
+  const to = replacementOf(ctx, name, source, found)?.entry;
+  const fits =
+    to &&
+    (to.type === type ||
+      (GEAR_TYPES.includes(type) && GEAR_TYPES.includes(to.type)));
+  return fits ? { ...to, replaces: found?.name ?? name } : found;
+}
+
+function findNamed(
   ctx: FoundryExportContext,
   type: string,
   name: string,
@@ -89,8 +164,8 @@ type SpellRef = { name: string; source?: string };
 export function findSpellInWorld(
   ctx: FoundryExportContext,
   { name, source }: SpellRef,
-): CompendiumEntry | undefined {
-  const found = findInCompendium(ctx, 'spell', name);
+): LinkEntry | undefined {
+  const found = findInCompendium(ctx, 'spell', name, source);
   if (found || !ctx.world?.everySpell) return found;
   if (source && ctx.hasRecord?.('spell', name, source)) return undefined;
   const level = ctx.findSpell?.(name, source || 'PHB')?.level;
@@ -125,14 +200,22 @@ const singular = (name: string) =>
 /** A piece of gear in the world's compendia, whatever its item type: by its
  * name, its name the other way round, or its name in the singular, the
  * first in the export's rules (else the first found). */
-export const findGear = (ctx: FoundryExportContext, name: string) => {
+export const findGear = (
+  ctx: FoundryExportContext,
+  name: string,
+  source?: string,
+) => {
   const by = (n: string) =>
-    GEAR_TYPES.map((t) => findInCompendium(ctx, t, n)).find(Boolean);
+    GEAR_TYPES.map((t) => findInCompendium(ctx, t, n, source)).find(Boolean);
   const found = [name, inverted(name), singular(name)]
     .filter((n): n is string => !!n)
     .map(by)
     .filter((e) => !!e);
-  return found.find((e) => !e.rules || e.rules === ctx.rules) ?? found[0];
+  return (
+    found.find((e) => e.replaces) ??
+    found.find((e) => !e.rules || e.rules === ctx.rules) ??
+    found[0]
+  );
 };
 
 /** Whether references link to compendia (the default) or are copied. */

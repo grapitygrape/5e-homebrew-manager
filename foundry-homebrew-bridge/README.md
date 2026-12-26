@@ -80,6 +80,9 @@ book's folder follows the manager's parent folder setting. A copy you make
 with Foundry's Duplicate is yours: an export never writes to it. A new book's
 compendium opens as dnd5e's table of contents after a reload.
 
+Since 1.19.0 the export casts, carries and links what you replace things with
+(Replace Content), and the original when this world lacks the replacement.
+
 Since 1.17.0 an item whose homebrew shows a picture gets it as its icon. The
 module copies the picture into `Data/assets/item-imports` from your browser,
 and leaves the ones already there alone. A picture its site won't let the

@@ -81,7 +81,7 @@ import {
 } from './activities.ts';
 import { conditionKey } from './item-effects.ts';
 import { stableId } from './ids.ts';
-import { findSpellInWorld, linksOn } from './links.ts';
+import { castLevel, findSpellInWorld, linksOn } from './links.ts';
 import { SKILLS } from './traits.ts';
 import type { FoundryExportContext } from './types.ts';
 
@@ -449,7 +449,7 @@ export function featureItems(
       delete a.effects;
       a.spell = {
         uuid: linked.uuid,
-        level: f.casts.level ?? (linked.level || null),
+        level: castLevel(f.casts.level, linked),
         properties: [],
         spellbook: true,
         ability: '',

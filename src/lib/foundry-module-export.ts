@@ -172,10 +172,12 @@ export async function runModuleExport(
   try {
     const outcome = await runFoundryExport(
       // Foundry places a module's packs from its packFolders. Links stay
-      // on compendia, never this world's own documents: the module travels.
+      // on compendia, never this world's own documents, and on the originals,
+      // not what this GM replaces them with: the module travels.
       { ...req, packs, folder: null, worldTargets: false },
       {
         ...io,
+        worldInfo: async (...ask) => ({ ...(await io.worldInfo(...ask)), replacements: undefined }),
         openPack: (clientId, pack, documentName, clear) =>
           moduleIo.openPack(clientId, pack, documentName, clear),
       },

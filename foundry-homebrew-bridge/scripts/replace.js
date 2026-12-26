@@ -23,7 +23,9 @@ import CONSTANTS from './constants.js';
 import { buildIndex, loadBodies } from './search.js';
 import { findReferences } from './scan.js';
 import { normalizeName } from './lib/match.js';
+import { packPlace } from './catalog.js';
 import {
+  bookLabels,
   buildReplacementData,
   indexRules,
   mapActivityIds,
@@ -60,11 +62,13 @@ export async function findCandidates(rule) {
     const doc = entry.doc;
     if (!doc) continue;
     const raw = doc.toObject();
+    const pack = game.packs.get(entry.pack);
     found.push({
       raw,
       uuid: entry.uuid,
       name: doc.name,
       source: readSourceLabels(raw).book,
+      labels: bookLabels(raw, pack ? packPlace(pack) : undefined),
       pack: entry.pack,
       packLabel: entry.packLabel,
       folder: entry.pack === 'world' ? folderPath(doc) : '',

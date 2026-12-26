@@ -109,8 +109,8 @@ export function featUuid(
   const inFile = ctx.hasRecord
     ? ctx.hasRecord('feat', f.name, f.source)
     : f.source.toLowerCase() === ctx.source.json.toLowerCase();
-  if (inFile) return own();
-  const found = findInCompendium(ctx, 'feat', f.name);
+  const found = findInCompendium(ctx, 'feat', f.name, f.source);
+  if (inFile && !found?.replaces) return own();
   if (found) return found.uuid;
   notes.push(`feat "${f.name}" isn't in the world's compendia`);
   return own();

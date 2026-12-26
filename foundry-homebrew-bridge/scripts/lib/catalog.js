@@ -15,6 +15,14 @@
  *   the reading in Foundry and hands each index entry to `catalogRow`.
  */
 
+import { normalizeName } from './match.js';
+import {
+  bookLabels,
+  indexRules,
+  matchDocument,
+  pickBySource,
+} from './replacements.js';
+
 /** The document types the catalog lists, in the order it shows them. */
 export const CATALOG_DOCUMENTS = ['Item', 'Actor', 'JournalEntry', 'RollTable'];
 
@@ -243,6 +251,8 @@ export async function readTogether(items, atOnce, read, patience = 60_000) {
  * @property {'compendium'|'world'|'actor'} origin where it is: a compendium,
  *   an entry imported into the world's sidebar, or one of the world's actors
  * @property {object[]} entries    index entries, or world documents' data
+ * @property {{ book?: string, label?: string, title?: string }} [place] what
+ *   says which book a compendium is from (lib/replacements.js `bookLabels`)
  */
 
 /**
@@ -253,12 +263,56 @@ export async function readTogether(items, atOnce, read, patience = 60_000) {
  * where it is (`origin`, left out for a compendium), and for a world actor
  * whether it was copied from a compendium (`copied`). The exporter prefers a
  * compendium's, then a world import's, then a world actor's, a copied one
- * before one made in the world.
+ * before one made in the world. An item one of the GM's replacement `rules`
+ * covers says which (`replaced`, its place in the list).
  * @param {LinkSource[]} sources
+ * @param {{ originalName: string, originalSource: string }[]} [rules]
  */
-export function linkEntries(sources) {
+export function linkEntries(sources, rules = []) {
+  const byName = indexRules(rules.map((r, i) => ({ ...r, id: String(i) })));
+  return linkRows(sources).map(({ row, entry }) => {
+    const hit = byName.size ? matchDocument(entry, byName) : null;
+    return hit?.state === 'original' ? { ...row, replaced: Number(hit.ruleId) } : row;
+  });
+}
+
+/**
+ * The GM's replacement rules for an export (the exporter's
+ * `ContentReplacement`), each with its replacement's link entry when
+ * `sources` have it: the one of the rule's source, or the only one of that
+ * name. Without `entry` the export keeps the original.
+ * @param {LinkSource[]} sources
+ * @param {{ originalName: string, originalSource: string, replacementName: string, replacementSource: string }[]} rules
+ */
+export function linkReplacements(sources, rules) {
+  const wanted = new Set(rules.map((r) => normalizeName(r.replacementName)));
+  const byName = new Map();
+  for (const { row, entry, place } of linkRows(sources)) {
+    const name = normalizeName(row.name);
+    if (!wanted.has(name)) continue;
+    const list = byName.get(name) ?? [];
+    byName.set(name, list);
+    list.push({ row, labels: bookLabels(entry, place) });
+  }
+  return rules.map((r) => {
+    // An item on its own before a pack's copy of it.
+    const found = (byName.get(normalizeName(r.replacementName)) ?? []).sort(
+      (a, b) => Number(!!a.row.contained) - Number(!!b.row.contained),
+    );
+    const pick = found[pickBySource(found, r.replacementSource)];
+    return {
+      name: String(r.originalName),
+      source: String(r.originalSource ?? ''),
+      to: { name: String(r.replacementName), source: String(r.replacementSource ?? '') },
+      ...(pick ? { entry: pick.row } : {}),
+    };
+  });
+}
+
+/** Each entry an export can link to, beside its link entry. */
+function linkRows(sources) {
   const out = [];
-  for (const { collection, packageType, documentName, origin, entries } of sources ?? []) {
+  for (const { collection, packageType, documentName, origin, entries, place } of sources ?? []) {
     const isActor = documentName === 'Actor';
     const types = isActor ? LINKED_ACTOR_TYPES : LINKED_ITEM_TYPES;
     const world = String(collection ?? '').startsWith('world:');
@@ -269,7 +323,7 @@ export function linkEntries(sources) {
       const source = at(e, 'system.source');
       const rules = source && typeof source === 'object' ? text(source.rules) : '';
       const level = at(e, 'system.level');
-      out.push({
+      const row = {
         uuid:
           text(e.uuid) ||
           (world ? `${documentName}.${e._id}` : `Compendium.${collection}.${documentName}.${e._id}`),
@@ -284,7 +338,8 @@ export function linkEntries(sources) {
         ...(origin && origin !== 'compendium' ? { origin } : {}),
         // A world actor copied from a compendium wins over a hand-made one.
         ...(origin === 'actor' && text(at(e, '_stats.compendiumSource')) ? { copied: true } : {}),
-      });
+      };
+      out.push({ row, entry: e, place });
     }
   }
   return out;

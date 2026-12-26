@@ -21,7 +21,7 @@
 import type { ItemSpell, ItemSpellsReading } from '../read/item-spells.ts';
 import { activity, type ActivityData } from './activities.ts';
 import { linkSpell, withoutSpell } from './feature-spells.ts';
-import { linksOn } from './links.ts';
+import { castLevel, linksOn } from './links.ts';
 import type { FoundryExportContext } from './types.ts';
 
 /** The components an item's caster does without. */
@@ -104,7 +104,7 @@ export function itemSpellActivities(
     a.spell = {
       uuid: linked?.uuid ?? null,
       // A cantrip has no level to cast it at.
-      level: s.level || linked?.level ? String(s.level ?? linked?.level) : null,
+      level: String(castLevel(s.level, linked) || '') || null,
       properties: WITHOUT,
       spellbook: true,
       ability: s.ability ?? '',

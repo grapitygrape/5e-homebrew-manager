@@ -49,6 +49,7 @@
 import CONSTANTS from './constants.js';
 import { mightBeOriginal } from './scan.js';
 import {
+  castName,
   importSwapData,
   indexRules,
   matchDocument,
@@ -304,7 +305,10 @@ async function swapCastSpells(actor, item) {
     const rule = spell?.documentName === 'Item' ? ruleFor(spell.toObject()) : null;
     if (!rule || allowed.includes(ruleKey(rule))) continue;
     try {
-      update[`system.activities.${id}.spell.uuid`] = (await findReplacement(rule)).uuid;
+      const { uuid: to, raw } = await findReplacement(rule);
+      update[`system.activities.${id}.spell.uuid`] = to;
+      const name = castName(act.name, spell.name, raw.name);
+      if (name !== (act.name ?? '')) update[`system.activities.${id}.name`] = name;
       oldUuids.add(uuid);
     } catch (err) {
       console.warn(`${FLAG} | ${item.name} still casts ${spell.name}`, err);
