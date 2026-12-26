@@ -102,9 +102,9 @@ describe('oneClientPerWorld', () => {
   it('offers a world once, however many of its tabs and addresses are connected', () => {
     const client = (clientId: string, worldId: string, features: string[]) => ({ clientId, worldId, origin: 'http://localhost:30000', features });
     const worlds = oneClientPerWorld([
-      client('old-tab', 'eberron', ['listSend']),
-      client('new-tab', 'eberron', ['listSend', 'listActivities']),
-      client('other', 'drakkenheim', ['listSend']),
+      client('old-tab', 'world-a', ['listSend']),
+      client('new-tab', 'world-a', ['listSend', 'listActivities']),
+      client('other', 'world-b', ['listSend']),
     ]);
     expect(worlds.map((w) => w.clientId)).toEqual(['new-tab', 'other']);
   });

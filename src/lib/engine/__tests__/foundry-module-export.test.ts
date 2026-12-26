@@ -123,7 +123,7 @@ describe('module.json for a book', () => {
     expect(book.system).toBe('dnd5e');
     expect(book.flags).toEqual({
       dnd5e: { display: 'table-of-contents' },
-      [MODULE_FLAG]: { export: { source: 'GlimmerGuide', key: 'book' } },
+      [MODULE_FLAG]: { export: { source: 'GlimmerGuide', key: 'book', pack: 'glimmerguide.books' } },
     });
     expect(m.packFolders).toEqual([
       {
@@ -287,6 +287,16 @@ describe('writing the module.json', () => {
     const other2 = await lookupBookModuleIn(modules, 'SomeOtherBook', 'otherbook');
     expect(other2).toMatchObject({ own: null, taken: true });
     expect((await lookupBookModuleIn(modules, 'SomeOtherBook', 'free-id')).taken).toBe(false);
+  });
+
+  it("leaves the packs a creator added alone, whatever they hold", () => {
+    const first = buildModuleJson(brew());
+    const maps = { name: 'maps', label: 'Maps', path: 'packs/maps.db', type: 'Scene', system: 'dnd5e' };
+    const again = buildModuleJson(brew(), {
+      existing: { ...first, packs: [...first.packs, maps] },
+    });
+    expect(again.packs).toContainEqual(maps);
+    expect(moduleProblems(again)).toEqual([]);
   });
 
   it('refuses ids and pack paths that are not plain slugs', async () => {

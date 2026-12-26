@@ -16,7 +16,7 @@ vi.mock('#lib/api/index.ts', () => ({
   writeFoundryPack: vi.fn(),
 }));
 
-const { planFoundryExport, runFoundryExport, sidebarFolder, withParts } =
+const { manualStepsJournal, planFoundryExport, runFoundryExport, sidebarFolder, withParts } =
   await import('../foundry-export.ts');
 
 const spell = (name: string, extra: Record<string, unknown> = {}) => ({
@@ -270,6 +270,51 @@ describe('Export to Foundry', () => {
     expect(grant.configuration.items![0].uuid).toBe(
       `Compendium.My classes.Item.${feat._id}`,
     );
+  });
+});
+
+describe("Export to Foundry: items a feature brings along", () => {
+  const reefBrew = {
+    _meta: brew._meta,
+    feat: [{ name: 'Reef Kin', source: 'TestBook', category: 'G', entries: ['You grow shells.'] }],
+    foundryFeat: [
+      {
+        name: 'Reef Kin',
+        source: 'TestBook',
+        subEntities: { item: [{ name: 'Shell Plate', source: 'TestBook', type: 'G', rarity: 'none' }] },
+      },
+    ],
+  };
+  const send = async (only?: string) => {
+    const world = fakeWorld(['vocal']);
+    const written: string[] = [];
+    const io = {
+      ...world.io,
+      read: async () => structuredClone(reefBrew),
+      writePack: async (_c: string, pack: string, documents: { name: string }[]) => {
+        written.push(...documents.map((d) => `${pack}: ${d.name}`));
+        return { written: documents.length, replaced: 0, failed: [] };
+      },
+    };
+    const plan = await planFoundryExport('r.json', io.read);
+    const packs = Object.fromEntries(
+      plan.choices.filter((c) => !only || c.key === only).map((c) => [c.key, c.packLabel]),
+    );
+    const out = await runFoundryExport({ file: 'r.json', clientId: 'c', packs, clear: false }, io as never);
+    return { plan, written, out };
+  };
+
+  it('plans and sends them, in a file with no items of its own', async () => {
+    const { plan, written, out } = await send();
+    expect(plan.choices.map((c) => [c.key, c.count])).toEqual([['item', 1], ['feat', 1]]);
+    expect(written.sort()).toEqual(['Feats: Reef Kin', 'Items: Shell Plate']);
+    expect(out.warnings).toEqual([]);
+  });
+
+  it("says so when Items isn't part of the send", async () => {
+    const { written, out } = await send('feat');
+    expect(written).toEqual(['Feats: Reef Kin']);
+    expect(out.warnings).toEqual([expect.stringMatching(/^Items aren't part of this send.*Shell Plate\.$/)]);
   });
 });
 
@@ -545,6 +590,14 @@ describe('Export to Foundry: compendium layout (bridge 1.16.0)', () => {
     await runFoundryExport({ ...req, folderName: '' }, io as never);
     expect(opens[0]).toMatchObject({ folder: ['Homebrew', 'Test Book'] });
     expect(opens[0].options).not.toHaveProperty('renameFolder');
+  });
+
+  it('gives each file of a book its own Manual Steps journal, the same one each time', () => {
+    const journal = (file: string) => manualStepsJournal([{ name: 'A', notes: ['b'] }], 'TestBook', file);
+    const spells = journal('Me; Tide Spells.json');
+    expect(spells).toMatchObject({ _id: expect.stringMatching(/^[a-zA-Z0-9]{16}$/), name: 'Manual Steps: Tide Spells' });
+    expect(journal('Me; Tide Spells.json')).toEqual(spells);
+    expect(journal('Me; Tide Creatures.json')._id).not.toBe(spells._id);
   });
 
   it('keeps a label the dialog named', async () => {

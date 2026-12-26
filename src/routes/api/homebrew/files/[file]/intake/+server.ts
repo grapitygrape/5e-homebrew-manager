@@ -23,7 +23,7 @@
  *   POST { op: 'build-result', call, result }    → { ok }        a build request's checked records
  *   POST { op: 'build-results', calls? }         → { results }   build results (these calls', or all)
  *   POST { op: 'change-backup', text }           → { path }      the brew's text, kept before a change
- *   POST { op: 'set-aside' }                     → { path }      move a leftover folder aside (null: none)
+ *   POST { op: 'set-aside-folder' }              → { path }      move a leftover folder aside (null: none)
  */
 import { json } from '@sveltejs/kit';
 import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
@@ -192,7 +192,7 @@ export const POST = apiHandler(async ({ params, request }) => {
       } catch (e) {
         throw badRequest(errorText(e));
       }
-    case 'set-aside':
+    case 'set-aside-folder':
       try {
         return json({ path: await setAsideIntakeFolder(file) });
       } catch (e) {

@@ -27,6 +27,7 @@
 
 import { linkTargets } from './catalog.js';
 import {
+  bookCompendiums,
   createExportCompendium,
   findExportCompendium,
   needsReload,
@@ -69,12 +70,46 @@ const sidebarFolders = () =>
     }));
 
 /**
+ * Where a compendium is, for `placePack`, and that folder. Only the book's
+ * own folder is `ours`: in any other, one the bridge made for another book
+ * included, it's where the GM put it.
+ */
+function placeOf(pack, source, isNew = false) {
+  const current = pack.config?.folder;
+  const here = current ? game.folders.get(current) : null;
+  const ours = Boolean(here) && findBookFolder(sidebarFolders(), source) === here.id;
+  return { at: { isNew, current, exists: Boolean(here), ours }, here };
+}
+
+/** Whether an export leaves a compendium where it is, whatever folder it asks for. */
+const staysPut = (at) => !placePack({ ...at, target: Symbol('any folder') });
+
+/**
+ * The folder the book's compendia are in and an export leaves them in: a
+ * name, or several with commas, or '' for the top of the sidebar. Undefined
+ * when the book has none here, or any is (or goes) in the book's own folder.
+ */
+function staysIn(source) {
+  const own = findBookFolder(sidebarFolders(), source);
+  const inOwn = (folder) => !!folder && (folder.id === own || inOwn(folder.folder));
+  const places = bookCompendiums(source).map((pack) => placeOf(pack, source));
+  if (!places.length || !places.every((p) => staysPut(p.at) && !inOwn(p.here))) return undefined;
+  return [...new Set(places.flatMap((p) => p.here?.name ?? []))].join(', ');
+}
+
+/**
  * The book's sidebar folder, as an export would use it: the one it has, or
- * the name a new one gets (`freeFolderName`).
+ * the name a new one gets (`freeFolderName`). `stays` when every compendium
+ * the book has here is somewhere else and stays there (`staysIn`).
  * @param {{ source: string, folder: string|string[] }} command
- * @returns {{ name: string, made: boolean }}
+ * @returns {{ name: string, made: boolean, stays?: string }}
  */
 export function bookFolder({ source, folder }) {
+  const stays = staysIn(source);
+  return { ...namedFolder(source, folder), ...(stays !== undefined && { stays }) };
+}
+
+function namedFolder(source, folder) {
   const all = sidebarFolders();
   const id = findBookFolder(all, source);
   if (id) return { name: game.folders.get(id).name, made: true };
@@ -82,7 +117,7 @@ export function bookFolder({ source, folder }) {
   const name = path.at(-1) ?? '';
   let parent = null;
   for (let i = 0; i < path.length - 1; i++) {
-    parent = findSidebarFolder(all, {
+    parent = findSidebarFolder(all.filter((f) => !f.book), {
       name: path[i],
       parent,
       key: folderKey(path.slice(0, i + 1)),
@@ -92,31 +127,39 @@ export function bookFolder({ source, folder }) {
   return { name: freeFolderName(all, { name, parent }), made: false };
 }
 
+/** The name a folder takes when it's asked to be called `name` in `parent`, or '' when that's its name already. */
+function newName(folder, name, parent) {
+  const free = freeFolderName(sidebarFolders(), { name, parent, own: folder.id });
+  return free === folder.name ? '' : free;
+}
+
 /**
  * Put a compendium in the Compendium sidebar folder at `path`, making the
  * folders that are missing. A compendium the GM moved elsewhere stays there
  * (lib/write.js `placePack`). The last folder is the book's: sorted by hand
  * so its compendia keep `PACK_ORDER` (each gets its `sort` when it's put
  * there), in the book's `color` when the export sends one (and it has
- * none). A folder the
- * bridge made that the move left empty is removed. The book's folder is
- * found by the book's `source` wherever it is, and moves under a new parent
- * (Settings → parent folder) with its name, colour and contents, unless the
- * GM put it elsewhere (lib/pack-layout.js `moveBookFolder`). It is only ever a
- * folder the bridge made: beside one of the same name (an official module's)
- * a new one gets a name of its own (`freeFolderName`).
+ * none). The book's folder is found by the book's `source` wherever it is,
+ * and moves under a new parent (Settings → parent folder) with its name,
+ * colour and contents, unless the GM put it elsewhere (lib/pack-layout.js
+ * `moveBookFolder`). It is only ever a folder the bridge made: beside one of
+ * the same name (an official module's) a new one gets a name of its own
+ * (`freeFolderName`).
  * @param {CompendiumCollection} pack
  * @param {string[]} path folder names, outermost first
  * @param {boolean} isNew the compendium was just made
  * @param {{ key?: string, color?: string|null, source?: string, rename?: boolean }} [layout] the export's key, the book folder's colour, the book's source, and whether its folder takes the path's name
  */
 async function placeInSidebar(pack, path, isNew, { key: packKey, color, source, rename } = {}) {
-  const current = pack.config?.folder;
-  const here = current ? game.folders.get(current) : null;
-  const at = { isNew, current, exists: Boolean(here), ours: Boolean(keyOf(here)) };
-  // Where the GM put it: it stays, and no folder is made to stand empty.
-  if (!placePack({ ...at, target: Symbol('any folder') }))
+  const { at, here } = placeOf(pack, source, isNew);
+  // Where the GM put it: it stays, and no folder is made to stand empty. The
+  // book's folder still takes a new name, for what else is in it.
+  if (staysPut(at)) {
+    const own = rename && game.folders.get(findBookFolder(sidebarFolders(), source));
+    const name = own && newName(own, path.at(-1), own.folder?.id ?? null);
+    if (name) await own.update({ name });
     return { path, created: 0, moved: false, in: here?.name ?? null };
+  }
   let parent = null;
   let created = 0;
   const bookColor = hexColor(color);
@@ -147,17 +190,16 @@ async function placeInSidebar(pack, path, isNew, { key: packKey, color, source, 
         }),
         ...(bookColor && !f._source?.color && { color: bookColor }),
       };
-      if (rename) {
-        const name = freeFolderName(existing, {
-          name: path[i],
-          parent: move ? parent : current,
-          own: id,
-        });
-        if (name && name !== f.name) marks.name = name;
-      }
+      const name = rename && newName(f, path[i], move ? parent : current);
+      if (name) marks.name = name;
       if (Object.keys(marks).length) await f.update(marks);
-    } else if (last) id = existing.find((f) => f.key === key && !f.book)?.id;
-    else id = findSidebarFolder(existing, { name: path[i], parent, key });
+    } else if (last) {
+      // Only for an export with no source: otherwise it's a parent folder that has the book's name.
+      if (!source) id = existing.find((f) => f.key === key && !f.book)?.id;
+    } else {
+      // Never a book's own folder: it would have to go inside itself.
+      id = findSidebarFolder(existing.filter((f) => !f.book), { name: path[i], parent, key });
+    }
     if (!id) {
       const made = await folders().create({
         name: last ? freeFolderName(existing, { name: path[i], parent }) : path[i],
@@ -180,22 +222,8 @@ async function placeInSidebar(pack, path, isNew, { key: packKey, color, source, 
   const moved = placePack({ ...at, target: parent });
   const sort = packKey ? packSort(packKey) : undefined;
   if (moved) await pack.configure({ folder: parent, ...(sort && { sort }) });
-  // The bridge's folder it left, if nothing else is in it now.
-  let removed = false;
-  if (moved && here && keyOf(here)) {
-    const packsIn = [...game.packs].some((p) => p.config?.folder === here.id);
-    const foldersIn = game.folders.some((f) => f.folder?.id === here.id);
-    if (!packsIn && !foldersIn) {
-      try {
-        await here.delete();
-        removed = true;
-      } catch {
-        // Left for the GM.
-      }
-    }
-  }
   const now = game.folders.get(pack.config?.folder ?? '');
-  return { path, created, moved, in: now?.name ?? null, ...(removed && { removed: true }) };
+  return { path, created, moved, in: now?.name ?? null };
 }
 
 /**

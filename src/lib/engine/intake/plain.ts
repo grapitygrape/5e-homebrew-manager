@@ -186,7 +186,13 @@ function change(c: Obj): Said {
     (c.type ?? c.mode) === 'add' ? ['', what, plus(v, whose)] : ['', what, ` ${{ upgrade: 'at least ', downgrade: 'at most ', multiply: '× ' }[str(c.type ?? c.mode)] ?? ''}${v.includes('@') ? whose : ''}${shown(v)}`];
 
   const trait = /^traits\.(dr|di|dv|ci)\.value$/.exec(key);
-  if (trait) return [{ dr: 'resistance to ', di: 'immunity to ', dv: 'vulnerable to ', ci: "can't be " }[trait[1]]!, words(v), ''];
+  if (trait) {
+    const gone = /^\s*-/.test(v);
+    const said = gone
+      ? { dr: 'no resistance to ', di: 'no immunity to ', dv: 'not vulnerable to ', ci: 'can be ' }
+      : { dr: 'resistance to ', di: 'immunity to ', dv: 'vulnerable to ', ci: "can't be " };
+    return [said[trait[1] as keyof typeof said], words(v.replace(/^\s*-\s*/, '')), ''];
+  }
   if (/^traits\.(?:weapon|armor)Prof\.value$/.test(key)) return ['proficient with ', words(v), ''];
   if (key === 'traits.languages.value' || key === 'traits.languages.custom') return ['speaks ', upper(v), ''];
   if (key === 'traits.size') {

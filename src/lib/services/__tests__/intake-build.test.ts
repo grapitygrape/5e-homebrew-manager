@@ -6,7 +6,7 @@
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setFs } from '#lib/fs/index.ts';
 import { nodeFsAdapter } from '#lib/server/node-fs.ts';
 import { configProvider, setConfigProvider, type ConfigProvider } from '#lib/services/config.ts';
@@ -102,6 +102,23 @@ describe('build files in the intake folder', () => {
     expect(existsSync(intakeDir('Gone.json'))).toBe(false);
     expect((await loadIntakeOverlay('Gone.json')).exists).toBe(false);
     expect(readFileSync(join(moved!, 'overlay.json'), 'utf8')).toContain('Old Rod');
+  });
+
+  it('the web app sets that folder aside through its route, as Start asks it to', async () => {
+    const { POST } = await import('../../../routes/api/homebrew/files/[file]/intake/+server.ts');
+    const { setAsideIntake } = await import('#lib/api/index.ts');
+    const file = 'Gone Too.json';
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+      POST({ params: { file: decodeURIComponent(url.split('/')[4]) }, request: new Request(`http://localhost${url}`, init) } as never),
+    );
+    try {
+      expect(await setAsideIntake(file)).toBeNull();
+      await writeResult(file, 'spell-1', { records: {}, failed: [] });
+      expect(await setAsideIntake(file)).toContain('(set aside');
+      expect(existsSync(intakeDir(file))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('lists the runs: unfinished ones first with their stage, then done ones', async () => {

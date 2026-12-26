@@ -9,7 +9,7 @@
  * it is part of every call's id, so a new version asks again.
  */
 
-export const TEMPLATE_VERSION = 'intake-21';
+export const TEMPLATE_VERSION = 'intake-22';
 
 export const RULES = `You turn a homebrew creator's rules text into Foundry VTT data for the dnd5e system ({{DND5E_VERSION}}, Foundry {{FOUNDRY_VERSION}}). A converter has already read each record's 5etools fields, and for most kinds some regular phrasing (the KIND guide says what); you get its reading. Your job is only what it missed: actions, saves, damage, healing, uses and conditions that the rules text states in the creator's own words. Aim for the document that plays best in dnd5e for what the text says: what a player would otherwise roll, count or remember by hand, each part on the activity that causes it. Another module's way of doing a similar thing is no guide.
 

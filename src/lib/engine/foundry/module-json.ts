@@ -51,7 +51,8 @@ export const MODULE_PACK_ORDER: readonly string[] = PACK_ORDER;
 
 /** Where a pack's export identity sits in its flags, as the bridge marks a
  * world compendium it made (lib/pack-layout.js `EXPORT_FLAG`):
- * `flags["foundry-homebrew-bridge"].export = { source, key }`. */
+ * `flags["foundry-homebrew-bridge"].export = { source, key, pack }`. `pack` is
+ * its id here, so a GM's Duplicate in a world isn't taken for an export's. */
 export const PACK_EXPORT_FLAG: string = EXPORT_FLAG;
 
 /** Foundry versions the module declares: 14, as dnd5e 6.1 needs (its
@@ -174,6 +175,7 @@ export function moduleKeys(
 export function modulePacks(
   brew: Record<string, unknown>,
   keys: string[],
+  id: string,
 ): ModulePack[] {
   const source = brewSource(brew);
   const title = source.full || source.json;
@@ -184,7 +186,9 @@ export function modulePacks(
     const name = modulePackName(writer.label);
     const flags = {
       ...(writer.pack?.flags ?? {}),
-      [MODULE_FLAG]: { [PACK_EXPORT_FLAG]: { source: source.json, key } },
+      [MODULE_FLAG]: {
+        [PACK_EXPORT_FLAG]: { source: source.json, key, pack: `${id}.${name}` },
+      },
     };
     return [
       {
@@ -285,7 +289,7 @@ export function buildModuleJson(
     throw new Error(`"${version}" isn't a version like 1.0.0.`);
   const fileUrl = strings(meta.url)[0];
 
-  const fresh = modulePacks(brew, moduleKeys(brew, opts.keys));
+  const fresh = modulePacks(brew, moduleKeys(brew, opts.keys), id);
   const freshNames = new Set(fresh.map((p) => p.name));
   const kept = (Array.isArray(old.packs) ? old.packs : []).filter(
     (p): p is ModulePack =>
@@ -347,8 +351,8 @@ export function buildModuleJson(
   };
 }
 
-/** The export key a pack is marked with, if any. */
-function packKey(p: ModulePack): string | null {
+/** The export key a pack is marked with; null for one the creator added. */
+export function packKey(p: ModulePack): string | null {
   const mark = isRecord(p.flags) ? p.flags[MODULE_FLAG] : null;
   const id = isRecord(mark) ? mark[PACK_EXPORT_FLAG] : null;
   return isRecord(id) && typeof id.key === 'string' ? id.key : null;

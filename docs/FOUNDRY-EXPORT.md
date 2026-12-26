@@ -141,12 +141,13 @@ species' traits under "Traits", feats by category, optional features by
 type. Folder ids are stable, like document ids.
 
 The send step and the dialog show the folder's name and let you change it
-(`FolderName.svelte`, `ExportRequest.folderName`, bridge 1.19.0).
+(`FolderName.svelte`, `ExportRequest.folderName`, bridge 1.19.0). When the
+book's compendia are all in some other folder, they say which one instead.
 
 The bridge (1.15.0) makes the sidebar folder on `packOpen` and finds it
 again by a flag after the GM renames or moves it; it never uses a folder it
-didn't make (1.19.0); a compendium the GM moved
-into a folder of their own stays there. `packWrite` makes a compendium's
+didn't make (1.19.0); a compendium the GM moved to any other folder, another
+book's included, stays there. `packWrite` makes a compendium's
 folders before its documents (the first batch carries them). With an older
 bridge, which doesn't answer `makesFolders`, the export makes no folders.
 Why, and what's left to decide: [`intake/COMPENDIUM-FOLDERS.md`](./intake/COMPENDIUM-FOLDERS.md).
@@ -164,7 +165,7 @@ bridge writes into them live.
 | Path | Role |
 | --- | --- |
 | `src/lib/engine/foundry/module-json.ts` | **Pure.** `buildModuleJson(brew, { keys, existing })`: id from the source's `json`, packs with short labels and the export's flags, `packFolders` in the bridge's `PACK_ORDER`, and what a second export keeps from the first. |
-| `src/lib/services/foundry-module-export.ts` | Writes `<Data>/modules/<id>/module.json` in the install the world runs in; refuses a folder holding another module. `POST /api/foundry/module` on the web. |
+| `src/lib/services/foundry-module-export.ts` | Writes `<Data>/modules/<id>/module.json` in the install the world runs in; refuses a folder holding another module. Packs the creator added (scenes, macros) stay as they are. `POST /api/foundry/module` on the web. |
 | `src/lib/foundry-module-export.ts` | `runModuleExport`: module.json, then the ordinary export with each type's compendium named by its module pack id and opened with `modulePackOpen`. |
 | `foundry-homebrew-bridge/scripts/module-pack.js` | `modulePackOpen` (bridge 1.16.0, feature `modulePacks`): opens a module's pack by id, unlocks it, empties it with `clear`; until the module is enabled and loaded it says what to do (`lib/module-pack.js`). |
 

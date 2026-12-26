@@ -4,7 +4,7 @@
  * brew-shaped reply checked record by record.
  */
 import { describe, it, expect } from 'vitest';
-import { BREW_PROP, GUIDES_FOR, checkConvertReply, convertCalls, headingOwners, recordKey, CONVERT_KIND, CONVERT_TEMPLATE } from '../build/index.ts';
+import { BREW_PROP, GUIDES_FOR, checkConvertReply, convertCalls, headingOwners, missingSections, recordKey, CONVERT_KIND, CONVERT_TEMPLATE } from '../build/index.ts';
 import { parseJsonReply } from '../intake/reply.ts';
 import type { OutlineSection } from '../build/outline.ts';
 import type { BuildSource, SectionType } from '../build/types.ts';
@@ -333,5 +333,54 @@ describe('checkConvertReply', () => {
     const out = checkConvertReply('sorry, no', { sections: ['s001', 's002'], type: 'item' }, { taken: new Set(), source });
     expect(out.records).toEqual({});
     expect(out.failed.map((f) => f.section)).toEqual(['s001', 's002']);
+  });
+});
+
+describe('missingSections', () => {
+  /** Sections as [heading, level, text], and what a reply gave for them. */
+  const missing = (
+    type: SectionType,
+    parts: [string, number, string][],
+    records: Record<string, Obj[]>,
+    over: { ids?: string[]; kept?: Record<string, Obj[]> } = {},
+  ): string[] => {
+    const outline = parts.map(([heading, level], n) => section(n, { heading, level }));
+    const texts = Object.fromEntries(parts.map(([heading, level, text], n) => [outline[n].id, `${'#'.repeat(level)} ${heading}\n\n${text}`]));
+    return missingSections({ ids: over.ids ?? outline.map((s) => s.id), type, outline, texts, records, kept: over.kept ?? {} }).map((m) => m.section);
+  };
+  const ASH: [string, number, string] = ['Ash Walker', 2, 'You ignore difficult terrain made of ash and sand.'];
+  const SALT: [string, number, string] = ['Salt Tongue', 2, 'You learn two languages of your choice, and the Ash Walker answers when you call.'];
+
+  it('names the section no record came back for, also when its text mentions a record', () => {
+    expect(missing('feat', [ASH, SALT], { feat: [{ name: 'Ash Walker', entries: ['x'] }] })).toEqual(['s001']);
+    expect(missing('feat', [ASH, SALT], { feat: [{ name: 'Ash Walker' }, { name: 'SALT TONGUE' }] })).toEqual([]);
+  });
+
+  it('leaves out a heading with nothing under it, and one over sections that have their records', () => {
+    expect(missing('feat', [['Feats', 1, ''], ASH], { feat: [{ name: 'Ash Walker' }] })).toEqual([]);
+    expect(missing('feat', [['Feats', 1, 'New feats for a harsh land, one for each road.'], ASH], { feat: [{ name: 'Ash Walker' }] })).toEqual([]);
+    // Its sections went into a request of their own: they are counted there.
+    expect(missing('feat', [['Feats', 1, 'New feats for a harsh land, one for each road.'], ASH], {}, { ids: ['s000'] })).toEqual([]);
+  });
+
+  it('leaves out a section whose words are in a record, or whose record goes by another name', () => {
+    const traits: [string, number, string] = ['Reed Folk Traits', 3, 'You can hold your breath for an hour, and you swim as fast as you walk.'];
+    const folk = { name: 'Reed Folk', entries: ['They live in the fen.', 'You can hold your breath for an hour, and you swim as fast as you walk.'] };
+    expect(missing('race', [['Reed Folk', 2, 'They live in the fen.'], traits], { race: [folk] })).toEqual([]);
+    // A subrace left out isn't in its species' record.
+    const high: [string, number, string] = ['High Reed Folk', 3, 'Your legs are long, so mud and shallow water never slow you down.'];
+    expect(missing('race', [['Reed Folk', 2, 'They live in the fen.'], traits, high], { race: [folk] })).toEqual(['s002']);
+    // Named in the text only, and named by the model.
+    expect(missing('item', [['Wands', 2, 'A Crooked Shelf holds them all.']], { item: [{ name: 'Crooked Shelf' }] })).toEqual([]);
+    expect(missing('item', [['Rods of the Deep', 2, 'A rod that glows when struck.']], { item: [{ name: 'Ember Rod' }] })).toEqual([]);
+  });
+
+  it("counts a record of this type from an earlier request, and not another kind's of the same name", () => {
+    expect(missing('feat', [ASH], {}, { kept: { feat: [{ name: 'Ash Walker' }] } })).toEqual([]);
+    expect(missing('feat', [ASH], {}, { kept: { monster: [{ name: 'Ash Walker' }] } })).toEqual(['s000']);
+  });
+
+  it('asks no record of book text', () => {
+    expect(missing('book', [ASH], {})).toEqual([]);
   });
 });

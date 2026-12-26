@@ -45,10 +45,11 @@ function abbreviationOf(full: string, json: string): string {
   return json.slice(0, 2).toUpperCase();
 }
 
-/** One part of a file name: no Windows-invalid characters, no edge dots or spaces. */
+/** One part of a file name: no Windows-invalid characters, no two dots in a row, no edge dots or spaces. */
 const fileSafe = (s: string): string =>
   s
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, '')
+    .replace(/\.{2,}/g, '.')
     .replace(/\s+/g, ' ')
     .replace(/^[\s.]+|[\s.]+$/g, '');
 
@@ -125,23 +126,63 @@ export function detailsFromPdfName(name: string): { full: string; author?: strin
   return { full: stem, ...(author ? { author } : {}) };
 }
 
+/** Files of the homebrew folder that are never brews (`IGNORED_HOMEBREW`, lib/data). */
+const NOT_BREWS: ReadonlySet<string> = new Set(['index.json', 'content-blocklist.json']);
+
+/**
+ * Why the homebrew folder wouldn't take a file of this name; empty when it
+ * would. The rules are the save's (services/homebrew-deploy.ts
+ * `workingBrewPath`), and Windows' own. The file is written last, so a bad
+ * name has to be found before anything is asked.
+ */
+export function fileNameProblem(file: string): string {
+  const name = file.trim();
+  if (/[/\\]/.test(name)) return 'The file name can’t have a slash in it. Take out / and \\.';
+  if (name.includes('..')) return 'The file name can’t have two dots in a row. Leave one.';
+  if (/[<>:"|?*\x00-\x1f]/.test(name)) return 'The file name can’t have any of these in it: < > : " | ? *';
+  if (!name.toLowerCase().endsWith('.json')) return 'The file name has to end in .json.';
+  if (name.length === '.json'.length) return 'The file name needs something before .json.';
+  if (NOT_BREWS.has(name.toLowerCase())) return `${name} is a file the homebrew folder keeps for itself. Pick another name.`;
+  return '';
+}
+
+/** Source ids in use, lowercased, with the homebrew file that has each; no file: an official book. */
+export type UsedIds = ReadonlyMap<string, string>;
+
+/** The first of `id2`, `id3`… nothing uses, when `id` itself is in use; else empty. */
+export function freeSourceId(id: string, used: UsedIds): string {
+  if (!used.has(id.toLowerCase())) return '';
+  let n = 2;
+  while (used.has(`${id}${n}`.toLowerCase())) n++;
+  return `${id}${n}`;
+}
+
 /** What stops a run from starting; empty when the details are good. */
-export function sourceProblems(s: BuildSource, existing: readonly string[]): string[] {
+export function sourceProblems(s: BuildSource, existing: readonly string[], used: UsedIds = new Map()): string[] {
   const problems: string[] = [];
   const fields: [string, string][] = [
     ['Title', s.full],
     ['Abbreviation', s.abbreviation],
-    ['Id', s.json],
+    ['Short id', s.json],
     ['File name', s.file],
   ];
   for (const [label, value] of fields) {
     if (!value.trim()) problems.push(`${label} is empty.`);
   }
   if (s.json && !/^[A-Za-z0-9]+$/.test(s.json)) {
-    problems.push('Id may only hold letters and digits.');
+    problems.push('Short id may only hold letters and digits.');
   }
-  const taken = s.file.toLowerCase();
-  if (s.file && existing.some((f) => f.toLowerCase() === taken)) {
+  const free = freeSourceId(s.json, used);
+  if (free) {
+    const by = used.get(s.json.toLowerCase());
+    problems.push(
+      `${by ? `${by} already uses the short id ${s.json}` : `${s.json} is the short id of an official book`}, and one book would hide the other. Try ${free}.`,
+    );
+  }
+  const badName = s.file.trim() ? fileNameProblem(s.file) : '';
+  if (badName) problems.push(badName);
+  const taken = s.file.trim().toLowerCase();
+  if (taken && existing.some((f) => f.toLowerCase() === taken)) {
     problems.push(`${s.file} already exists; a source is built once.`);
   }
   return problems;

@@ -8,6 +8,7 @@
 import { isObj, type Obj } from '../../util.ts';
 import { estimateTokens } from '../intake/prompt.ts';
 import { ID_PROPS } from '../audit/brew-merge.ts';
+import { COVERAGE_FINE, keptShares } from '../convert/coverage.ts';
 import { parseJsonReply } from '../intake/reply.ts';
 import type { IntakeCallMeta } from '../intake/review.ts';
 import { callId, textHash } from '../intake/state.ts';
@@ -350,7 +351,7 @@ export function sectionOfName(ids: readonly string[], texts: Readonly<Record<str
 }
 
 /** A name as a heading or a record has it: no marks, no badge number ("29 BOTTLED SLIME"), straight quotes. */
-const nameWords = (s: string): string =>
+export const nameWords = (s: string): string =>
   headingWords(s)
     .replace(/[‘’]/g, "'")
     .replace(/^\d{1,3}\s+/, '');
@@ -451,4 +452,107 @@ export function checkConvertReply(
   }
   if (!found) failAll(`the reply has no records (put them in a list such as "${isConvertType(call.type) ? BREW_PROP[call.type] : call.type}")`);
   return { records, failed };
+}
+
+/** Every text and number a record holds, in its own order, to compare with the book's words. */
+export const recordWords = (v: unknown): string =>
+  typeof v === 'string' || typeof v === 'number' ? String(v) : v && typeof v === 'object' ? Object.values(v).map(recordWords).join(' ') : '';
+
+/**
+ * A section with less than this share of its words (0 to 100) in the records has none of its own. On the
+ * books at hand a spell's record held 61 to 93 of its section's, and all the other records at most 59.
+ */
+const HELD_SHARE = 60;
+
+/**
+ * The sections of a checked record request that came back as nothing. A
+ * reply only fails by itself when it has no record at all, and the book's
+ * text holds the words either way, so a skipped section shows nowhere else.
+ *
+ * A section is accounted for when a record has its heading's name (`records`,
+ * the reply's; `kept`, the run's others of this type), when a record named
+ * in its text has no section of its own, or when its words are in a record.
+ * One record stands for one of several sections with the same heading (a
+ * "Random Encounters" table in each chapter): the one it holds most of, and
+ * another only when their text is the same. Under a section with its record
+ * (a species' "Traits"), half as many words are enough: some became fields.
+ * A heading with nothing under it, or over sections that are accounted for,
+ * needs no record. A record that matches nothing (the model named it itself)
+ * accounts for one section left over.
+ */
+export function missingSections(input: {
+  /** The sections to account for, in document order. */
+  ids: readonly string[];
+  type: SectionType;
+  outline: readonly OutlineSection[];
+  /** Section id to its text, for `ids` and the others of this type. */
+  texts: Readonly<Record<string, string | undefined>>;
+  records: Readonly<Record<string, Obj[]>>;
+  kept: Readonly<Record<string, Obj[]>>;
+}): { section: string; sameName: boolean }[] {
+  const { ids, type, outline, texts, records, kept } = input;
+  if (!isConvertType(type) || type === 'book') return [];
+  const props = type === 'item' ? ['item', 'magicvariant'] : [BREW_PROP[type]];
+  const named = (lists: Readonly<Record<string, Obj[]>>, of = Object.keys(lists)): string[] =>
+    of.flatMap((p) => (lists[p] ?? []).map((r) => nameWords(String(r.name ?? '')))).filter(Boolean);
+  const names = new Set([...named(records), ...named(kept, props)]);
+  const owners = headingOwners(texts);
+
+  /** What a section says: not its headings, nor (but for a table's section) its tables, which become fields. */
+  const said = (id: string): string =>
+    (texts[id] ?? '')
+      .split('\n')
+      .filter((l) => !/^\s*#/.test(l) && (type === 'table' || !/^\s*\|/.test(l)))
+      .join('\n')
+      .replace(/<[^>]+>/g, ' ')
+      .trim();
+  let held: string | undefined;
+  const share = (id: string): number => keptShares([said(id)], (held ??= `${recordWords(records)} ${recordWords(kept)}`))[0];
+
+  const sameName = new Set<string>();
+  const byHeading = (id: string): boolean =>
+    [...owners].some(([name, at]) => {
+      if (!names.has(name) || !at.includes(id)) return false;
+      if (at.length === 1) return true;
+      const best = at.reduce((a, b) => (share(b) > share(a) ? b : a));
+      if (best !== id) sameName.add(id);
+      return best === id;
+    });
+  const unclaimed = named(records, props).filter((n) => !owners.has(n));
+  const lower = (id: string): string => (texts[id] ?? '').toLowerCase().replace(/[‘’]/g, "'");
+
+  const at = new Map(outline.map((s, i) => [s.id, i]));
+  /** A section over this one has its record. */
+  const isPart = (id: string): boolean => {
+    let i = at.get(id) ?? 0;
+    for (let { level } = outline[i]; i >= 0; i--)
+      if (outline[i].level < level) {
+        level = outline[i].level;
+        if (texts[outline[i].id] !== undefined && names.has(nameWords(outline[i].heading))) return true;
+      }
+    return false;
+  };
+
+  const found = new Set(
+    ids.filter(
+      (id) =>
+        !said(id) ||
+        byHeading(id) ||
+        unclaimed.some((n) => lower(id).includes(n)) ||
+        share(id) >= (sameName.has(id) ? COVERAGE_FINE : isPart(id) ? HELD_SHARE / 2 : HELD_SHARE),
+    ),
+  );
+  const own = new Set(ids);
+  // From the last up, so a heading over headings counts what is under those.
+  for (const id of [...ids].reverse()) {
+    const i = at.get(id);
+    if (i === undefined || found.has(id)) continue;
+    for (let j = i + 1; j < outline.length && outline[j].level > outline[i].level; j++)
+      if (texts[outline[j].id] !== undefined && (!own.has(outline[j].id) || found.has(outline[j].id))) {
+        found.add(id);
+        break;
+      }
+  }
+  let spare = unclaimed.filter((n) => !ids.some((id) => lower(id).includes(n))).length;
+  return ids.filter((id) => !found.has(id) && spare-- <= 0).map((section) => ({ section, sameName: sameName.has(section) }));
 }

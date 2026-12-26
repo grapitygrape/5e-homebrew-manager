@@ -104,10 +104,17 @@ const item = (name: string, text: string) => ({ name, source: 'TTR', rarity: 'un
 const BOOTS = item('Fenwalker Boots', 'You have Resistance to poison damage while you wear these boots.');
 const CANDLE = item('Cinderwax Candle', 'As a Bonus Action, you can light this candle. It sheds bright light for 1 hour.');
 
+const SPARK = {
+  name: 'Tallow Spark', source: 'TTR', level: 1, school: 'V', time: [{ number: 1, unit: 'action' }], range: { type: 'point', distance: { type: 'feet', amount: 30 } },
+  components: { v: true }, duration: [{ type: 'instant' }], entries: ['The target takes {@damage 1d6} fire damage.'],
+};
+
 /** What the agent answers for each item, and what the second read says. */
 let answers: Record<string, unknown>;
 let verdicts: Record<string, { verdict: string; why: string }>;
 let asked: string[];
+/** Names the agent refuses to answer about. */
+let refused: string[];
 
 const fenced = (v: unknown) => `\`\`\`json\n${JSON.stringify(v)}\n\`\`\``;
 
@@ -118,9 +125,11 @@ async function ask({ prompt }: AgentAsk) {
     for (const [, n, name] of prompt.matchAll(/===== ENTRY (\d+): (.+)/g)) out[n] = verdicts[name] ?? { verdict: 'fine', why: '' };
     return { text: fenced(out), stopReason: 'end_turn' };
   }
-  const names = (disk.brew.item as { name: string }[]).map((i) => i.name).filter((n) => prompt.includes(`"${n}"`));
-  asked.push(names.join('+'));
-  const records = names.map((name) => ({ key: { prop: 'item', name, source: 'TTR' }, ...(answers[name] as object) }));
+  const all = (['item', 'spell'] as const).flatMap((prop) => ((disk.brew[prop] ?? []) as { name: string }[]).map((r) => ({ prop, name: r.name })));
+  const about = all.filter((r) => prompt.includes(`"name":"${r.name}"`));
+  asked.push(about.map((r) => r.name).join('+'));
+  if (about.some((r) => refused.includes(r.name))) return { text: '', stopReason: 'refusal' };
+  const records = about.map(({ prop, name }) => ({ key: { prop, name, source: 'TTR' }, ...(answers[name] as object) }));
   return { text: fenced({ records }), stopReason: 'end_turn' };
 }
 
@@ -150,7 +159,10 @@ beforeEach(() => {
   };
   verdicts = {};
   asked = [];
+  refused = [];
 });
+
+const added = () => Object.values((disk.overlay as { records: Record<string, { key: { name: string } }> }).records).map((r) => r.key.name);
 
 const status = () => Object.fromEntries(Object.values((disk.state as IntakeState).records).map((r) => [r.key.name, r.status]));
 
@@ -238,6 +250,22 @@ describe('Send to Foundry', () => {
     expect(asked[0]).toBe('Fenwalker Boots');
   });
 
+  it('starts with the untested kinds off, marked, and asks about one when ticked', async () => {
+    const agent = pick();
+    await agent.load();
+    disk.brew.spell = [SPARK];
+    answers['Tallow Spark'] = { verdict: 'keep', why: 'Right as it is.' };
+    const io = { files: getIntakeFiles as () => Promise<IntakeFiles>, context: (f: string) => readIntakeContext(f), ask, stop: async () => undefined };
+    const page = new SendPage('Tallow.json', io, agent, new Set(['spell']));
+    await page.open();
+    expect(page.kinds).toMatchObject([{ kind: 'item', on: true, untested: false }, { kind: 'spell', on: false, untested: true }]);
+    await page.start();
+    expect(status()['Tallow Spark']).toBeUndefined();
+    page.toggle('spell');
+    await page.start();
+    expect(status()['Tallow Spark']).toBe('kept');
+  });
+
   it('leaves out the kinds turned off', async () => {
     const page = await opened();
     page.toggle('item');
@@ -246,3 +274,152 @@ describe('Send to Foundry', () => {
   });
 });
 
+describe('Send to Foundry when something goes wrong', () => {
+  const KEEP = { verdict: 'keep', why: 'Right as it is.' };
+
+  it('goes on past a request the agent refuses, and past a kind turned off after it', async () => {
+    disk.brew.spell = [SPARK];
+    answers['Tallow Spark'] = KEEP;
+    refused = ['Tallow Spark'];
+    const page = await opened();
+    await page.start();
+    // The items are read, accepted and ready to go.
+    expect(status()).toMatchObject({ 'Fenwalker Boots': 'accepted', 'Cinderwax Candle': 'accepted', 'Tallow Spark': 'sent' });
+    expect(page.problem).toContain('refusal');
+    expect(page.problem).toContain('Tallow Spark');
+    expect(page.halted).toBe(false);
+    expect(asked.filter((a) => a === 'Tallow Spark')).toHaveLength(1);
+    expect([page.step, page.todo.length]).toEqual([0, 1]);
+
+    page.toggle('spell');
+    asked = [];
+    await page.start();
+    expect(asked).toEqual([]);
+    expect(page.step).toBe(2);
+  });
+
+  it('sets up what was read before the agent gave out', async () => {
+    disk.brew.spell = [SPARK];
+    answers['Tallow Spark'] = KEEP;
+    const page = await opened();
+    page.toggle('spell');
+    await page.start();
+    disk.overlay = emptyOverlay();
+    for (const r of Object.values((disk.state as IntakeState).records)) r.status = 'proposed';
+    await page.load();
+    expect(page.ready).toHaveLength(2);
+    // What the page calls set up is what a send has.
+    await page.settle();
+    expect(added().sort()).toEqual(['Cinderwax Candle', 'Fenwalker Boots']);
+  });
+
+  it('checks an answer kept just before the app closed', async () => {
+    const page = await opened();
+    await page.start();
+    const { state } = structuredClone({ state: disk.state as IntakeState });
+    for (const r of Object.values(state.records)) Object.assign(r, { status: 'sent', second: undefined });
+    for (const c of Object.values(state.calls)) delete c.repliedAt;
+    Object.assign(disk, { state, overlay: emptyOverlay(), results: {} });
+    asked = [];
+    const again = await opened();
+    expect(again.todo).toHaveLength(2);
+    await again.start();
+    expect(asked).toEqual(['read']);
+    expect(added()).toHaveLength(2);
+  });
+
+  it('sends nothing of an answer that no longer stands', async () => {
+    const page = await opened();
+    await page.start();
+    const [boots, candle] = ['Fenwalker Boots', 'Cinderwax Candle'].map((n) => page.list.find((e) => e.name === n)!.id);
+    // Text only after all.
+    verdicts['Fenwalker Boots'] = { verdict: 'wrong', why: 'It gives acid resistance.' };
+    await page.askAgain(boots, 'It is poison, not acid');
+    expect(page.look.map((e) => e.id)).toEqual([boots]);
+    await page.asTextOnly(boots);
+    expect(added()).toEqual(['Cinderwax Candle']);
+    // Right as the converter has it, this time.
+    answers['Cinderwax Candle'] = KEEP;
+    await page.askAgain(candle, 'It needs no button');
+    expect(status()['Cinderwax Candle']).toBe('kept');
+    expect(added()).toEqual([]);
+  });
+
+  it('brings the answer back when a change asked for passes no check, and says so', async () => {
+    const page = await opened();
+    await page.start();
+    const { id } = page.list.find((e) => e.name === 'Cinderwax Candle')!;
+    const good = answers['Cinderwax Candle'];
+    answers['Cinderwax Candle'] = { ...(good as object), activities: [{ new: true, quote: 'words the book does not have', type: 'utility', name: 'Light', activation: { type: 'bonus' } }] };
+    asked = [];
+    await page.askAgain(id, 'It lasts 8 hours');
+    expect(asked).toEqual(['Cinderwax Candle', 'Cinderwax Candle']);
+    // Both tries had the note.
+    for (const c of disk.calls.slice(-2)) expect(disk.prompts[c.id]).toContain('It lasts 8 hours');
+    const back = page.look.find((e) => e.id === id)!;
+    expect(back.why).toContain("Your change couldn't be made");
+    expect(added()).toContain('Cinderwax Candle');
+    await page.looksRight(id);
+    expect(status()['Cinderwax Candle']).toBe('accepted');
+  });
+
+  it('asks again for one of a kind that is off, and only for that one', async () => {
+    disk.brew.spell = [SPARK];
+    answers['Tallow Spark'] = KEEP;
+    const page = await opened();
+    page.toggle('spell');
+    await page.start();
+    page.toggle('spell');
+    page.toggle('item');
+    asked = [];
+    await page.askAgain(page.list.find((e) => e.name === 'Cinderwax Candle')!.id, 'Again');
+    expect(asked).toEqual(['Cinderwax Candle', 'read']);
+  });
+
+  it('forgets a request for an entry deleted since', async () => {
+    refused = ['Cinderwax Candle'];
+    const page = await opened();
+    await page.start();
+    expect(page.waiting).toHaveLength(1);
+    disk.brew.item = [BOOTS];
+    refused = [];
+    asked = [];
+    const again = await opened();
+    await again.start();
+    expect(again.problem).toBe('');
+    expect(asked).toEqual(['Fenwalker Boots', 'read']);
+    expect(again.step).toBe(2);
+    disk.brew.item = [CANDLE];
+    const other = await opened();
+    // The boots were set up, but aren't in the file now.
+    expect(other.ready).toEqual([]);
+  });
+
+  it('offers Undo only while a decision is the last thing saved', async () => {
+    verdicts['Fenwalker Boots'] = { verdict: 'wrong', why: 'It gives acid resistance.' };
+    const page = await opened();
+    await page.start();
+    const { id } = page.look[0];
+    await page.looksRight(id);
+    expect(page.decided).toBe(true);
+    await page.askAgain(id, 'Again');
+    expect(page.decided).toBe(false);
+  });
+});
+
+describe('asking a failed answer again', () => {
+  it('leaves the requests under way as they are', async () => {
+    const many = Array.from({ length: 40 }, (_, i) => item(`Tallow Charm ${i + 1}`, `You have Resistance to poison damage while you wear charm ${i + 1}.`));
+    disk.brew.item = many;
+    const { askFailedAgain, planIntakeRun } = await import('#lib/intake-run.ts');
+    await planIntakeRun('Tallow.json', { callTokens: 2000 });
+    const before = disk.calls.map((c) => c.id);
+    expect(before.length).toBeGreaterThan(2);
+    const state = disk.state as IntakeState;
+    const [failed] = Object.values(state.records);
+    Object.assign(failed, { status: 'invalid', problems: 'x', retried: true });
+    expect(await askFailedAgain('Tallow.json')).toBe(1);
+    expect(disk.calls.map((c) => c.id).slice(0, before.length)).toEqual(before);
+    expect(disk.calls).toHaveLength(before.length + 1);
+  });
+});

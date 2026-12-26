@@ -12,7 +12,7 @@
   import { page as route } from '$app/state';
   import { homeDir } from '@tauri-apps/api/path';
   import { INTAKE_CHANGED } from '#lib/intake-agent.ts';
-  import { BuildPage } from '#lib/state/build-page.svelte.ts';
+  import { BuildPage, buildPageFor } from '#lib/state/build-page.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import BuildView from './BuildView.svelte';
 
@@ -28,10 +28,12 @@
     const file = wanted;
     untrack(() => {
       if (!first && page.shows(file)) return;
-      if (!first) page = new BuildPage();
+      if (file) page = buildPageFor(file);
+      else {
+        if (!first) page = new BuildPage();
+        void page.load();
+      }
       first = false;
-      if (file) void page.open(file);
-      else void page.load();
     });
   });
 

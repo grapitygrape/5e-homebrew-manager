@@ -8,6 +8,7 @@
   import WaitingCall from '#lib/components/intake/WaitingCall.svelte';
   import type { SendPage } from '#lib/state/send-page.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
+  import Badge from '#lib/ui/Badge.svelte';
   import Banner from '#lib/ui/Banner.svelte';
   import Bar from '#lib/ui/Bar.svelte';
   import Button from '#lib/ui/Button.svelte';
@@ -66,6 +67,9 @@
       {#if answering || !left}
         <Button variant="primary" disabled={!page.ran} onclick={() => (page.step = page.look.length ? 1 : 2)}>Next</Button>
       {:else}
+        {#if page.problem && page.ran}
+          <Button variant="text" onclick={() => (page.step = page.look.length ? 1 : 2)}>Go on without {left === 1 ? 'it' : 'them'}</Button>
+        {/if}
         <Button variant="primary" data-action="start" disabled={page.busy || !page.total} onclick={page.start}>{start}</Button>
       {/if}
     {/if}
@@ -73,7 +77,7 @@
 </StepHead>
 
 {#if page.problem}
-  <Banner tone="error" text={`${page.agentLine || 'It'} stopped: ${page.problem}`} class="translate-problem" />
+  <Banner tone="error" text={page.halted ? `${page.agentLine || 'It'} stopped: ${page.problem}` : page.problem} class="translate-problem" />
 {/if}
 
 {#if running}
@@ -118,6 +122,7 @@
             <input type="checkbox" checked={k.on} disabled={page.busy} onchange={() => page.toggle(k.kind)} />
           {/if}
           <span>{k.label}</span>
+          {#if k.untested}<Badge variant="warning">Untested</Badge>{/if}
           <span class="translate-count"
             >{(running || k.done) && k.on ? `${formatNumber(k.done)} of ` : ''}{formatNumber(k.total)}</span
           >
@@ -125,6 +130,12 @@
       </li>
     {/each}
   </ul>
+  {#if !running && page.kinds.some((k) => k.untested)}
+    <p class="translate-note">
+      Untested kinds come out wrong more often. You can still tick them, and check those entries before you send. What you
+      leave unticked goes with its text and no buttons.
+    </p>
+  {/if}
 {/if}
 
 <!-- ── Who does it ───────────────────────────────────────────────────── -->

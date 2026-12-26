@@ -6,7 +6,9 @@
  * is engine/intake/agent.ts; this keeps their results in runes.
  *
  * One action runs at a time: while `busy` is set every other action is
- * refused, so a click can't start a second operation on the same run.
+ * refused, so a click can't start a second operation on the same run. A run
+ * has one page for as long as the app runs (`buildPageFor`), so leaving it
+ * doesn't stop the agent, and coming back doesn't start a second one.
  */
 import { getIntakeCallPrompt, openExternalTarget, savePastedIntakeReply } from '#lib/api/index.ts';
 import {
@@ -17,9 +19,11 @@ import {
   applyPassageChange,
   buildHeadings,
   checkBuild,
+  leaveOut,
   recordAgentRun,
   addRecordNotes,
   recordAnsweredBy,
+  renameRun,
   saveAgain,
   startBuild,
   type BuildIo,
@@ -31,7 +35,9 @@ import {
   changePrompt,
   detailsFromPdfName,
   failedNote,
+  fileNameProblem,
   findPassage,
+  freeSourceId,
   guessSource,
   guidesForProps,
   isBookProp,
@@ -56,6 +62,7 @@ import {
   type PassageAt,
   type PickableRecord,
   type RowNote,
+  type UsedIds,
 } from '#lib/engine/build/index.ts';
 import {
   agentStatus,
@@ -78,6 +85,7 @@ import {
   atOnceFor,
   readAgentChoice,
   usedLabel,
+  type AgentAnswer,
   type AgentChoice,
   type AgentId,
   type AgentSettingCategory,
@@ -210,6 +218,16 @@ const STEPS: { key: StripStep['key']; label: string }[] = [
 /** The page's five steps, shown together; `BuildPage.step` is the one in hand (0-based). */
 export const PAGE_STEPS = ['Add your book', 'Name it', 'Convert', 'Review conversion', 'Send to Foundry'] as const;
 
+/** The page of each run opened or started since the app did, by file. */
+const live = new Map<string, BuildPage>();
+
+/** A run's page, the same one each time. One at work is as it is; else its files are read again, as they may have changed. */
+export function buildPageFor(file: string, io?: BuildIo): BuildPage {
+  const page = live.get(file) ?? new BuildPage(io);
+  if (!page.busy) void page.open(file);
+  return page;
+}
+
 export class BuildPage {
   readonly io: BuildIo;
 
@@ -234,6 +252,8 @@ export class BuildPage {
   #opened = $state(false);
   /** The brew files in the working folder, for "a source is built once". */
   existing = $state<string[]>([]);
+  /** The source ids homebrew files and official books have. */
+  usedIds = $state.raw<UsedIds>(new Map());
   /** The runs in the app data, listed on an empty page to reopen. */
   runs = $state.raw<BuildListing[]>([]);
 
@@ -274,6 +294,11 @@ export class BuildPage {
   #stop = false;
   /** The answers under way, by the id each was asked with. */
   #asking = new Set<string>();
+  /**
+   * What a step of the run reads and writes through: its own questions to the agent (the second read) stop as the
+   * rest do. Outside the agent's turn there is no Stop to press, so they wait for it.
+   */
+  #stepIo: BuildIo;
   /** Stop was pressed again: the answers under way are dropped too. */
   dropping = $state(false);
   banner = $state<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
@@ -352,14 +377,22 @@ export class BuildPage {
       return call ? [{ call, names: w.records, build: isBuild.has(w.call) }] : [];
     });
   });
-  /** The agent can be asked: on the desktop, one is picked with what it needs, and requests wait. */
-  canAnswer = $derived(this.desktop && !this.busy && !!this.agent && !agentMissing(this.agent) && this.waiting.length > 0);
+  /** The save step isn't through: it was stopped, or the app closed, while the agent read the documents again. */
+  saveLeft = $derived(this.build?.stage === 'save' && !this.build.savedAt && this.build.agentRun !== undefined);
+  /** The agent can be asked: on the desktop, one is picked with what it needs, and requests wait or its reading isn't done. */
+  canAnswer = $derived(
+    this.desktop && !this.busy && !!this.agent && !agentMissing(this.agent) && (this.waiting.length > 0 || this.saveLeft),
+  );
   /** Requests the agent answered but whose answer wasn't kept: these need the creator. */
   needsYou = $derived(this.waiting.filter((w) => this.pasteError[w.call.id]));
   /** Replies kept and not checked yet. */
   unchecked = $derived(this.status?.unchecked.length ?? 0);
   /** What stops a run from starting; empty once it has started (the name is taken by then). */
-  problems = $derived(this.build || !this.source ? [] : sourceProblems({ ...this.source, file: this.file }, this.existing));
+  problems = $derived(this.build || !this.source ? [] : sourceProblems({ ...this.source, file: this.file }, this.existing, this.usedIds));
+  /** A short id nothing uses, when the form's is taken. */
+  freeId = $derived(!this.build && this.source ? freeSourceId(this.source.json, this.usedIds) : '');
+  /** Why the homebrew folder would refuse this run's file name, while it can still be changed. */
+  nameProblem = $derived(this.build && !this.build.landedAt ? fileNameProblem(this.build.source.file) : '');
   /** The run's own call size once it has one. */
   runCallTokens = $derived(this.files?.state.callTokens ?? this.files?.appCallTokens ?? DEFAULT_CALL_TOKENS);
   /** Why the typed custom size can't be used; empty when it's fine or not in use. */
@@ -465,6 +498,23 @@ export class BuildPage {
 
   constructor(io: BuildIo = apiBuildIo) {
     this.io = io;
+    const { askAgent } = io;
+    this.#stepIo = {
+      ...io,
+      ...(askAgent ? { askAgent: (prompt: string) => this.#askOnce(prompt) } : {}),
+      stopped: () => this.#stop || (this.busy !== 'agent' && this.canChange),
+    };
+  }
+
+  /** One question to the agent that Stop can end. */
+  async #askOnce(prompt: string): Promise<AgentAnswer> {
+    const run = crypto.randomUUID();
+    this.#asking.add(run);
+    try {
+      return await this.io.askAgent!(prompt, run);
+    } finally {
+      this.#asking.delete(run);
+    }
   }
 
   // ---- the source form ----
@@ -546,6 +596,7 @@ export class BuildPage {
     // The list is a way back in, not needed to start a run: a failure leaves it empty.
     this.runs = (await this.io.listBuilds?.().catch((): BuildListing[] => [])) ?? [];
     this.agent = (await this.io.agent?.().catch(() => null)) ?? null;
+    if (!this.#opened) this.usedIds = (await this.io.sourceIds?.().catch(() => null)) ?? this.usedIds;
   }
 
   /**
@@ -583,6 +634,7 @@ export class BuildPage {
 
   /** Open the page on a run (`?file=`): the folder's names, then the run's files. */
   async open(file: string): Promise<void> {
+    live.set(file, this);
     this.file = file;
     this.#fileEdited = true;
     this.#opened = true;
@@ -594,7 +646,9 @@ export class BuildPage {
         if (await addRecordNotes(this.file, this.io).catch(() => false)) await this.refresh();
       });
     // A run the agent was answering when the page was left carries on; one the creator stopped waits for Resume.
-    if (this.build?.agentRun === 'on') await this.#carryOn();
+    // With no agent to ask any more, a save that waited for its reading goes on without.
+    if (!this.canChange) await this.#readOn();
+    else if (this.build?.agentRun === 'on') await this.#carryOn();
   }
 
   /**
@@ -653,25 +707,33 @@ export class BuildPage {
       const source = this.source;
       if (!source || !this.input.trim()) return;
       await this.load();
+      const file = this.file.trim();
+      // Before the run is on disk, so coming back to it in the meantime finds this page.
+      const mine = !live.has(file);
+      if (mine) live.set(file, this);
       const started = await startBuild(
         {
           markdown: this.input,
-          source: { ...source, file: this.file },
+          source: { ...source, file },
           ...(this.pdf ? { pdf: this.pdf } : {}),
           callTokens: this.callTokens,
         },
         this.io,
-      );
+      ).catch((e: unknown) => {
+        if (mine) live.delete(file);
+        throw e;
+      });
+      this.file = file;
       await this.load();
       await this.refresh();
       this.banner = { tone: 'ok', text: `Run started at the ${started.stage} stage.` };
     }).then(() => this.#goAhead());
 
   /** The full check: replies kept, then the stage's next steps (the agent route's `check`). */
-  check = (call?: string): Promise<void> => this.#run('check', () => this.#check(call));
+  check = (call?: string): Promise<void> => this.#run('check', () => this.#check(call)).then(() => this.#readOn());
 
   async #check(call?: string): Promise<void> {
-    const out = await checkBuild(this.file, call ? { call } : {}, this.io);
+    const out = await checkBuild(this.file, call ? { call } : {}, this.#stepIo);
     await this.refresh();
     const note = out.did.length ? ` ${out.did.join('; ')}.` : '';
     this.banner = out.checked
@@ -708,7 +770,31 @@ export class BuildPage {
       }
       delete this.pasteError[call];
       await this.#check(call);
-    });
+    }).then(() => this.#readOn());
+
+  /** Go on without a waiting request (one the model won't answer); its sections are listed as left out. */
+  leaveOut = (call: string): Promise<void> =>
+    this.#run('check', async () => {
+      const names = this.waiting.find((w) => w.call.id === call)?.names ?? [];
+      const out = await leaveOut(this.file, call, this.#stepIo);
+      delete this.pasteError[call];
+      await this.refresh();
+      this.banner = {
+        tone: 'ok',
+        text: `Left out ${names.length} ${plural(names.length, 'section')}: ${names.join(', ')}. The run goes on without ${plural(names.length, 'it', 'them')}.${out.did.length ? ` ${out.did.join('; ')}.` : ''}`,
+      };
+    }).then(() => (this.needsYou.length ? undefined : this.#carryOn()));
+
+  /** Another file name for a run whose own the homebrew folder refuses; then the run goes on. */
+  changeFileName = (name: string): Promise<void> =>
+    this.#run('check', async () => {
+      const was = this.file;
+      this.file = await renameRun(was, name, this.io);
+      live.delete(was);
+      live.set(this.file, this);
+      await this.refresh();
+      await this.#check();
+    }).then(() => this.#carryOn());
 
   // ---- answering with the creator's agent ----
 
@@ -723,6 +809,7 @@ export class BuildPage {
     // None: the creator answers by hand. A running agent finishes what it has under way.
     if (!next) {
       if (!this.stopping) await this.stopAgent();
+      await this.#readOn();
       return;
     }
     // Picking an agent during a run is the go-ahead; one already answering takes the new pick from its next request.
@@ -793,18 +880,20 @@ export class BuildPage {
       if (!ask || !agent) return;
       this.#stop = false;
       const name = agentLabel(agent);
+      const stopDone = () => {
+        this.stopping = false;
+        this.dropping = false;
+      };
+      // Its reading of the documents was stopped: it goes on there first, and that may ask some again.
+      const reading = this.saveLeft;
+      if (reading) await this.#check().catch((e: unknown) => {
+        stopDone();
+        throw e;
+      });
       const out = await answerWaiting({
         waiting: () => this.waiting.map((w) => w.call.id),
         prompt: (call) => this.#prompt(call),
-        ask: async (prompt) => {
-          const run = crypto.randomUUID();
-          this.#asking.add(run);
-          try {
-            return await ask(prompt, run);
-          } finally {
-            this.#asking.delete(run);
-          }
-        },
+        ask: (prompt) => this.#askOnce(prompt),
         keep: async (call, text, answer) => {
           await savePastedIntakeReply(this.file, call, text);
           delete this.pasteError[call];
@@ -821,10 +910,7 @@ export class BuildPage {
         // Stop, or a change asked for: it goes before the requests not yet started.
         stopped: () => this.#stop || this.changeQueue.length > 0,
         atOnce: atOnceFor(agent),
-      }).finally(() => {
-        this.stopping = false;
-        this.dropping = false;
-      });
+      }).finally(stopDone);
       // An agent that can't answer at all (not signed in, say) would fail again on its own: it waits for Resume.
       // Noted again after Stop too, once the answers under way are kept: theirs may have written over Stop's.
       if (out.stoppedBy || this.#stop) await recordAgentRun(this.file, 'stopped', this.io).catch(() => undefined);
@@ -832,15 +918,14 @@ export class BuildPage {
       for (const [call, why] of Object.entries(out.notKept)) this.pasteError[call] = `${name}'s answer wasn't kept: ${why}`;
       const missed = Object.keys(out.notKept).length;
       const n = out.answered.length;
-      this.banner = {
-        tone: out.stoppedBy ? 'error' : missed ? 'warn' : 'ok',
-        text: [
-          `${name} answered ${n} ${plural(n, 'request')}.`,
-          ...(missed ? [`${missed} ${plural(missed, 'answer')} not kept; each request says why.`] : []),
-          ...(out.stoppedBy ? [`It stopped: ${out.stoppedBy}`] : this.#stop ? ['Stopped.'] : []),
-        ].join(' '),
-      };
-    });
+      const said = [
+        // Only the reading was left: what it did is said by the check.
+        ...(n || !reading ? [`${name} answered ${n} ${plural(n, 'request')}.`] : []),
+        ...(missed ? [`${missed} ${plural(missed, 'answer')} not kept; each request says why.`] : []),
+        ...(out.stoppedBy ? [`It stopped: ${out.stoppedBy}`] : this.#stop ? ['Stopped.'] : []),
+      ];
+      if (said.length) this.banner = { tone: out.stoppedBy ? 'error' : missed ? 'warn' : 'ok', text: said.join(' ') };
+    }).then(() => (this.canChange ? undefined : this.#readOn()));
 
   /**
    * Start no more requests; the ones under way finish, or with a second press
@@ -874,6 +959,13 @@ export class BuildPage {
     await recordAgentRun(this.file, 'on', this.io).catch(() => undefined);
     await this.refresh();
     await this.#carryOn();
+  }
+
+  /** A step left the save waiting on the agent's reading: the agent does it, or, with none to ask, the save goes on without. */
+  async #readOn(): Promise<void> {
+    if (!this.saveLeft || this.busy) return;
+    if (this.canChange) await this.#carryOn();
+    else await this.#run('check', () => this.#check());
   }
 
   /** The agent answers what waits, unless the run was stopped or something else is running. */
@@ -1100,7 +1192,7 @@ export class BuildPage {
     await this.#run('change', async () => {
       let out: ChangeOutcome;
       try {
-        out = path ? await applyPassageChange(this.file, reply, path, this.io, notes) : await applyChange(this.file, reply, this.io, notes);
+        out = path ? await applyPassageChange(this.file, reply, path, this.#stepIo, notes) : await applyChange(this.file, reply, this.#stepIo, notes);
       } catch (e) {
         result = { ok: false, error: errorText(e) };
         // The file was written but the Foundry pass didn't restart: show what was done, and the run as it is.

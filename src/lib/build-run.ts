@@ -17,6 +17,7 @@
  * files only read and write through `BuildIo`, like lib/intake-run.ts.
  */
 import {
+  fileNameProblem,
   isBuildKind,
   outlineOf,
   outlineText,
@@ -32,6 +33,7 @@ import {
   buildReview,
   DEFAULT_CALL_TOKENS,
   emptyIntakeState,
+  promptFromCallFile,
   textHash,
   type IntakeState,
 } from '#lib/engine/intake/index.ts';
@@ -61,16 +63,15 @@ export interface StartInput {
 /**
  * Start a build: refuse a name that exists, keep the input, let the converter
  * read the stat blocks and the book text, and write the first requests: the
- * sort's, or, for one section, its convert request (typed from what the
- * converter found, else as book text) unless the converter holds it all, when
- * the run lands at once.
+ * sort's. A stat block alone needs none: it is asked as a creature, or the run
+ * lands at once when the converter read it.
  */
 export async function startBuild(
   input: StartInput,
   io: BuildIo = apiBuildIo,
 ): Promise<{ file: string; stage: BuildStage }> {
   const { markdown, source, pdf } = input;
-  const problems = sourceProblems(source, await io.list());
+  const problems = sourceProblems(source, await io.list(), await io.sourceIds?.());
   if (problems.length) throw new Error(problems.join(' '));
   // Starting again would write a fresh state over the run's own.
   if ((await io.state(source.file)).build)
@@ -117,9 +118,8 @@ export async function startBuild(
   };
   const callTokens = input.callTokens ?? DEFAULT_CALL_TOKENS;
 
-  if (outline.length <= 1) {
-    // One section needs no sort: its type is what the converter found, else book text.
-    build.types = Object.fromEntries(outline.map((s) => [s.id, s.found === 'creature' ? 'creature' : 'book'] as const));
+  if (outline.length === 1 && outline[0].found === 'creature') {
+    build.types = { [outline[0].id]: 'creature' };
     await enterConvert(source.file, io, state, outline, callTokens);
     // The converter may have taken it all: then nothing waits on a reply and the run lands now.
     const { stage } = await advanceBuild(source.file, io);
@@ -197,6 +197,63 @@ export async function acceptLoss(file: string, io: BuildIo = apiBuildIo): Promis
   if (!build?.coverage) throw new Error(`${file} has no measured brew to accept a loss on.`);
   await saveBuild(file, io, { ...build, lossAcceptedAt: nowIso() });
   return advanceBuild(file, io);
+}
+
+/**
+ * The creator leaves a waiting request out (one the model won't answer): its
+ * sections are listed as not converted, and the run goes on without them.
+ */
+export async function leaveOut(file: string, call: string, io: BuildIo = apiBuildIo): Promise<{ stage: BuildStage; did: string[] }> {
+  const build = (await io.state(file)).build;
+  const c = build?.calls[call];
+  if (!build || c?.status !== 'sent') throw new Error('This request isn’t waiting any more.');
+  const reason = c.reason ? `you left it out (its last answer: ${c.reason})` : 'you left it out';
+  await saveBuild(file, io, {
+    ...build,
+    failed: [...build.failed, ...c.sections.map((section) => ({ section, reason }))],
+    calls: { ...build.calls, [call]: { ...c, status: 'invalid', reason } },
+  });
+  return advanceBuild(file, io);
+}
+
+/**
+ * Give a run that hasn't written its file yet another file name, for one
+ * started on a name the homebrew folder refuses. The run's folder goes by the
+ * name, so the run is written again under the new one and the old folder set
+ * aside. Returns the name as kept.
+ */
+export async function renameRun(file: string, name: string, io: BuildIo = apiBuildIo): Promise<string> {
+  const next = name.trim();
+  const { state, calls, replied } = await io.files(file);
+  const { build } = state;
+  if (!build) throw new Error(`${file} has no build in progress.`);
+  if (build.landedAt) throw new Error(`${file} is written already, so its name stays.`);
+  const problem = fileNameProblem(next) || ((await io.list()).some((f) => f.toLowerCase() === next.toLowerCase()) ? `${next} already exists. Pick another name.` : '');
+  if (problem) throw new Error(problem);
+  const renamed: BuildState = { ...build, source: { ...build.source, file: next } };
+  const there = (await io.state(next)).build;
+  if (there && there.source.file !== file) throw new Error(`A run for ${next} already exists. Pick another name.`);
+  // Only the ending was missing: the folder is the same one.
+  if (there) {
+    await saveBuild(file, io, renamed);
+    return next;
+  }
+  const { prompt, keepReply } = io;
+  if (!prompt || !keepReply) throw new Error('This run’s name can’t be changed here.');
+  await io.setAside?.(next);
+  await io.saveSource(next, await io.loadSource(file));
+  for (const [id, r] of Object.entries(await io.buildResults(file, Object.keys(build.calls)))) await io.saveBuildResult(next, id, r);
+  const asked: { meta: (typeof calls)[number]; prompt: string }[] = [];
+  for (const meta of calls) {
+    const text = await prompt(file, meta.id);
+    if (text != null) asked.push({ meta, prompt: promptFromCallFile(text) });
+  }
+  await io.savePlan(next, asked, { ...state, build: renamed });
+  // Answers not checked yet; the others are in the results.
+  const open = replied.filter((id) => build.calls[id]?.status === 'sent');
+  for (const [id, text] of Object.entries(await io.replies(file, open))) if (text != null) await keepReply(next, id, text);
+  await io.setAside?.(file);
+  return next;
 }
 
 /**

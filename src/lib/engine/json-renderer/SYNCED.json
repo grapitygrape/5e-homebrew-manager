@@ -1,6 +1,6 @@
 {
   "version": "0.1.0",
-  "commit": "3e458ab",
+  "commit": "e83e1b7",
   "files": {
     "action/action.css": "d43aedca3a47c105",
     "action/coverage.ts": "4edc31bf59f20caa",
@@ -205,7 +205,7 @@
     "foundry/dnd5e/folders.ts": "20db1962e0ed7392",
     "foundry/dnd5e/gaps.ts": "68b12b2506249dbb",
     "foundry/dnd5e/ids.ts": "bd10ef6548c16f75",
-    "foundry/dnd5e/index.ts": "8b815175ab38095b",
+    "foundry/dnd5e/index.ts": "0db4f504dddbd4d8",
     "foundry/dnd5e/item-description.ts": "4e4b81632b497e4d",
     "foundry/dnd5e/item-effects.ts": "397574a542142fa6",
     "foundry/dnd5e/item-spells.ts": "5ab90aace99c0de9",
@@ -222,7 +222,7 @@
     "foundry/dnd5e/reference-samples.ts": "9d0af6b11f2ce8d8",
     "foundry/dnd5e/reference.ts": "ac058b169d62f87c",
     "foundry/dnd5e/rules.ts": "6f6ba903f0d82d4a",
-    "foundry/dnd5e/side-data.ts": "a1a0b2e10869b58c",
+    "foundry/dnd5e/side-data.ts": "f1100a2f3d254ae9",
     "foundry/dnd5e/spell.ts": "df68beb0b235041d",
     "foundry/dnd5e/table.ts": "d49e302727960c2a",
     "foundry/dnd5e/traits.ts": "9a56a09a9c94fd8f",

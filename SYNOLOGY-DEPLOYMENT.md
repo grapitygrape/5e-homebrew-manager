@@ -120,6 +120,7 @@ If you use **DSM Control Panel → Login Portal → Advanced → Reverse Proxy**
    - Make sure `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Accel-Buffering: no` are passed so Server-Sent Events (`/api/events` and `/api/foundry/stream`) stream immediately without nginx buffering.
 2. **Increase Proxy Read Timeout:**
    - Set **Proxy Read Timeout** to `3600` seconds on the `:5052` rule so long-running `git clone` (especially `5e-img`) and long-lived Foundry SSE streams do not time out at 60 seconds.
+   - If you add your own Nginx in front, set `client_max_body_size 50m;` there. If **Send to Foundry** says Foundry's answer didn't reach the Homebrew Manager, the proxy turned a large answer away.
 3. **Subpath Hosting (`HBM_SITE_BASE_PATH`):**
    - We recommend **subdomain or dedicated port** hosting for the live site (`https://5e.your-nas.local` or `:8080`) because the site uses root-relative asset paths.
    - If you need subpath prefixing on `:8080`, set `HBM_SITE_BASE_PATH=/5e` in `.env`.

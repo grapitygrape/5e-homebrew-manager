@@ -352,25 +352,24 @@ export function reportState() {
 
 /** POST an answer back to the manager that asked. */
 async function reply(conn, payload) {
+  const post = (body) =>
+    fetch(`${conn.url}/api/foundry/result`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ clientId: conn.clientId, ...body }),
+    });
+  let error;
   try {
-    const post = (body) =>
-      fetch(`${conn.url}/api/foundry/result`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify({ clientId: conn.clientId, ...body }),
-      });
     const res = await post(payload);
-    // Turned away (an answer too big for it): say so, or the manager waits until it gives up.
-    if (!res.ok && payload.requestId)
-      await post({
-        requestId: payload.requestId,
-        ok: false,
-        error: game.i18n.format('HM-BRIDGE.err-answer-refused', { status: res.status }),
-      });
+    if (res.ok) return;
+    error = game.i18n.format('HM-BRIDGE.err-answer-refused', { status: res.status });
   } catch (err) {
-    // The manager went away mid-request. The stream will notice on its own.
+    // The manager went away, or a proxy in front of it turned the answer away: the browser hides that status from us.
     console.error(`${CONSTANTS.MODULE_ID} | could not deliver result`, err);
+    error = game.i18n.localize('HM-BRIDGE.err-answer-lost');
   }
+  // Say so, or the manager waits until it gives up.
+  if (payload.requestId) await post({ requestId: payload.requestId, ok: false, error }).catch(() => {});
 }
 
 /**

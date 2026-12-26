@@ -15,7 +15,7 @@ import { render } from 'svelte/server';
 import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeFiles, type IntakeState } from '#lib/engine/intake/index.ts';
 import { outlineOf, type BuildCallState, type BuildListing, type BuildSource, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
 import { ChangeStalledError, recordFoundrySend, type BuildIo, type ChangeOutcome } from '#lib/build-run.ts';
-import { BuildPage } from '#lib/state/build-page.svelte.ts';
+import { BuildPage, buildPageFor } from '#lib/state/build-page.svelte.ts';
 import { NAV, visibleNav } from '#lib/nav.ts';
 import { actionTag, actionTags, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 import BuildView from './BuildView.svelte';
@@ -26,13 +26,15 @@ vi.mock('#lib/build-pdf.ts', () => pdfRead);
 // A request's prompt and keeping a reply, for the agent; the rest of the api is the real one.
 const api = vi.hoisted(() => ({ getIntakeCallPrompt: vi.fn(), savePastedIntakeReply: vi.fn() }));
 vi.mock('#lib/api/index.ts', async (orig) => ({ ...(await orig<typeof import('#lib/api/index.ts')>()), ...api }));
-const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn(), applyChange: vi.fn(), applyPassageChange: vi.fn() }));
+const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn(), applyChange: vi.fn(), applyPassageChange: vi.fn(), leaveOut: vi.fn(), renameRun: vi.fn() }));
 vi.mock('#lib/build-run.ts', async (orig) => {
   const actual = await orig<typeof import('#lib/build-run.ts')>();
   run.startBuild.mockImplementation(actual.startBuild);
   run.checkBuild.mockImplementation(actual.checkBuild);
   run.applyChange.mockImplementation(actual.applyChange);
   run.applyPassageChange.mockImplementation(actual.applyPassageChange);
+  run.leaveOut.mockImplementation(actual.leaveOut);
+  run.renameRun.mockImplementation(actual.renameRun);
   return { ...actual, ...run };
 });
 
@@ -187,6 +189,22 @@ describe('start', () => {
     page.guess();
     expect(page.detailsConfirmed).toBe(false);
     expect(page.canStart).toBe(false);
+  });
+
+  it('a short id in use names the file that has it, and a free one is a press away', async () => {
+    const io = { ...fakeIo(), sourceIds: async () => new Map([['emberrods', 'Other; Ember Rods.json']]) } as BuildIo;
+    const page = new BuildPage(io);
+    await page.load();
+    page.input = MARKDOWN;
+    page.guess();
+    expect(html(page)).toContain('Other; Ember Rods.json already uses the short id EmberRods');
+    expect(isDisabled(actionTag(html(page), 'confirm-details'))).toBe(true);
+    expect(actionTag(html(page), 'use-free-id')).toBeTruthy();
+    page.setField('json', page.freeId);
+    expect(page.source?.json).toBe('EmberRods2');
+    expect(hasAction(html(page), 'use-free-id')).toBe(false);
+    page.confirmDetails();
+    expect(page.canStart).toBe(true);
   });
 
   it('is disabled with nothing to build from', async () => {
@@ -349,6 +367,58 @@ describe('a run waiting on requests', () => {
     expect(body).not.toContain('Request conv-1');
     // The sections are named by their headings, not their ids.
     expect(body).toContain('Cinder Staff');
+  });
+
+  it('a request can be left out, with a word on what the run goes on without; a Foundry one has no such button', async () => {
+    const calls = [sent('conv-1', 'build-convert', [SECTIONS[1]]), sent('conv-2', 'build-convert', [SECTIONS[2]])];
+    const io = fakeIo({ stage: 'convert', calls });
+    const page = new BuildPage(io);
+    await page.open(SOURCE.file);
+    expect(actionTags(html(page), 'leave-out')).toHaveLength(2);
+    run.leaveOut.mockResolvedValueOnce({ stage: 'convert', did: [] });
+    await page.leaveOut('conv-1');
+    expect(run.leaveOut).toHaveBeenCalledWith(SOURCE.file, 'conv-1', expect.anything());
+    expect(page.banner?.text).toMatch(/^Left out 1 section: Ember Rod\. The run goes on without it\./);
+
+    // One that asks about records of the written file, not sections of the book.
+    const files = await io.files(SOURCE.file);
+    const asked = { key: { prop: 'item', name: 'Ember Rod', source: 'EmberRods' }, hash: 'h' };
+    const foundry = new BuildPage({
+      ...io,
+      files: async () => ({
+        ...files,
+        state: { ...files.state, build: { ...files.state.build!, stage: 'foundry', landedAt: 't', calls: {} }, records: { r: { ...asked, status: 'sent', call: 'item-1', at: 't' } }, calls: { 'item-1': { id: 'item-1', records: ['r'], sentAt: 't' } } },
+        calls: [{ ...callMeta('item-1', 'item', 'Item batch'), records: [{ id: 'r', ...asked, reasons: [], gaps: [] }] }],
+      }),
+    } as BuildIo);
+    await foundry.open(SOURCE.file);
+    expect(foundry.waiting).toHaveLength(1);
+    expect(hasAction(html(foundry), 'leave-out')).toBe(false);
+  });
+
+  it('a run on a file name the folder refuses says so, and takes another', async () => {
+    const bad = 'Tester; Ember... Rods.json';
+    const disk = { stage: 'land' as const, build: { source: { ...SOURCE, file: bad } } };
+    const page = new BuildPage(fakeIo(disk));
+    await page.open(bad);
+    expect(html(page)).toContain('two dots in a row');
+    // The name the form would suggest now is filled in.
+    expect(html(page)).toContain(`value="${SOURCE.file}"`);
+    expect(hasAction(html(page), 'change-file-name')).toBe(true);
+    expect(isDisabled(actionTag(html(page), 'change-file-name'))).toBe(false);
+
+    run.renameRun.mockImplementationOnce(async () => {
+      disk.build.source.file = SOURCE.file;
+      return SOURCE.file;
+    });
+    run.checkBuild.mockResolvedValueOnce({ checked: 0, failed: 0, stage: 'foundry', did: [] });
+    await page.changeFileName(SOURCE.file);
+    expect(page.file).toBe(SOURCE.file);
+    expect(run.checkBuild).toHaveBeenLastCalledWith(SOURCE.file, {}, expect.anything());
+
+    const fine = new BuildPage(fakeIo({ stage: 'convert' }));
+    await fine.open(SOURCE.file);
+    expect(hasAction(html(fine), 'change-file-name')).toBe(false);
   });
 
   it('shows what failed, with the section heading', async () => {
@@ -1138,6 +1208,109 @@ describe('answering with the agent', () => {
     expect((await stopped.io.state(SOURCE.file)).build?.agentRun).toBe('on');
   });
 
+  it('leaving a run and coming back finds it at work: nothing is asked twice, and Stop there stops it', async () => {
+    agentApi();
+    const file = 'Tester; Left And Back.json';
+    const waiting: (() => void)[] = [];
+    const askAgent = vi.fn(() => new Promise<typeof answer>((done) => waiting.push(() => done(answer))));
+    const io = {
+      ...fakeIo({ stage: 'sort', calls: ['sort-1', 'sort-2', 'sort-3', 'sort-4'].map((id) => sent(id, 'build-sort', SECTIONS)), build: { agentRun: 'on' } }),
+      agent: async () => ({ id: 'claude-acp' as const }),
+      askAgent,
+    } as BuildIo;
+    const page = buildPageFor(file, io);
+    page.desktop = true;
+    await vi.waitFor(() => expect(askAgent).toHaveBeenCalledTimes(3));
+
+    const back = buildPageFor(file, io);
+    expect(back).toBe(page);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(askAgent).toHaveBeenCalledTimes(3);
+    await back.stopAgent();
+    for (const done of waiting) done();
+    await vi.waitFor(() => expect(back.busy).toBe(''));
+    expect(askAgent).toHaveBeenCalledTimes(3);
+
+    // At rest, coming back reads the files again: they may have changed.
+    const read = vi.spyOn(io, 'files');
+    const again = buildPageFor(file, io);
+    expect(again).toBe(page);
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+  });
+
+  it('a run started on a page is found there again, and one that did not start is not', async () => {
+    const io = fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] });
+    const page = new BuildPage(io);
+    page.input = MARKDOWN;
+    page.guess();
+    page.setField('file', 'Tester; Started Here.json');
+    run.startBuild.mockRejectedValueOnce(new Error('disk full'));
+    await page.start();
+    const other = buildPageFor('Tester; Started Here.json', io);
+    expect(other).not.toBe(page);
+
+    page.setField('file', 'Tester; Started Then.json');
+    run.startBuild.mockResolvedValueOnce({ file: 'Tester; Started Then.json', stage: 'sort' });
+    await page.start();
+    expect(buildPageFor('Tester; Started Then.json', io)).toBe(page);
+  });
+
+  it('Stop ends the second read too, and Resume goes on with it', async () => {
+    agentApi();
+    const cancel = new Map<string, () => void>();
+    const askAgent = vi.fn((_prompt: string, id?: string) => new Promise<typeof answer>((done) => cancel.set(id!, () => done({ text: '', stopReason: 'cancelled' }))));
+    const stopAgentRun = vi.fn(async (id: string) => cancel.get(id)?.());
+    const io = { ...fakeIo({ stage: 'save', build: { landedAt: 't', agentRun: 'stopped' }, brew: { item: [{ name: 'Ember Rod' }] } }), agent: async () => ({ id: 'claude-acp' as const }), askAgent, stopAgentRun } as BuildIo;
+    // The save step as it is: it reads until it is stopped, and is through once nothing is left to read.
+    let left = 5;
+    run.checkBuild.mockImplementation(async (_file: string, _opts: unknown, given: BuildIo) => {
+      while (left && !given.stopped!()) {
+        const got = await given.askAgent!('compare');
+        if (got.stopReason === 'end_turn') left--;
+      }
+      if (!left) {
+        const state = await io.state(SOURCE.file);
+        await io.savePlan(SOURCE.file, [], { ...state, build: { ...state.build!, stage: 'done', savedAt: 't' } });
+      }
+      return { checked: 0, failed: 0, stage: left ? 'save' : 'done', did: left ? [] : ['save: read 5 again against the book, 0 wrong'] };
+    });
+    const page = new BuildPage(io);
+    page.desktop = true;
+    await page.open(SOURCE.file);
+    // Nothing waits for an answer, but the read isn't through.
+    expect(page.waiting).toEqual([]);
+    expect(html(page, true)).toMatch(/data-action="resume-agent"[^>]*>\s*Resume/);
+    expect(html(page, true)).toContain('data-slot="read-left"');
+
+    const going = page.resumeAgent();
+    await vi.waitFor(() => expect(askAgent).toHaveBeenCalledTimes(1));
+    await page.stopAgent();
+    await page.stopAgent();
+    await going;
+    expect(stopAgentRun).toHaveBeenCalledTimes(1);
+    expect(askAgent).toHaveBeenCalledTimes(1);
+    expect((await io.state(SOURCE.file)).build).toMatchObject({ stage: 'save', agentRun: 'stopped' });
+    expect(page.banner?.text).toBe('Stopped.');
+
+    askAgent.mockImplementation(async () => answer);
+    await page.resumeAgent();
+    expect(askAgent).toHaveBeenCalledTimes(6);
+    expect(page.stage).toBe('done');
+    expect(page.banner?.text).toContain('read 5 again');
+  });
+
+  it('picking None after that read was stopped finishes the run without it', async () => {
+    const io = { ...fakeIo({ stage: 'save', build: { landedAt: 't', agentRun: 'stopped' } }), agent: async () => ({ id: 'claude-acp' as const }), setAgent: async () => undefined, askAgent: vi.fn() } as BuildIo;
+    run.checkBuild.mockReset().mockResolvedValue({ checked: 0, failed: 0, stage: 'done', did: [] });
+    const page = new BuildPage(io);
+    page.desktop = true;
+    await page.open(SOURCE.file);
+    expect(run.checkBuild).not.toHaveBeenCalled();
+    await page.chooseAgent('');
+    expect(run.checkBuild).toHaveBeenCalledTimes(1);
+    expect(io.askAgent).not.toHaveBeenCalled();
+  });
+
   it('with an agent, shows only the requests it couldn\'t finish, not the by-hand list', async () => {
     agentApi();
     const askAgent = vi.fn(async (prompt: string) => (prompt.includes('(sort-1)') ? { text: '', stopReason: 'refusal' } : answer));
@@ -1181,7 +1354,7 @@ describe('answering with the agent', () => {
     expect(askAgent.mock.calls[0][0]).toMatch(/one fenced json block[\s\S]*Sort these \(sort-1\)/);
     expect(api.savePastedIntakeReply).toHaveBeenCalledTimes(1);
     expect(api.savePastedIntakeReply).toHaveBeenCalledWith(SOURCE.file, 'sort-1', '```json\n{"sections": {}}\n```');
-    expect(run.checkBuild).toHaveBeenCalledWith(SOURCE.file, { call: 'sort-1' }, io);
+    expect(run.checkBuild).toHaveBeenCalledWith(SOURCE.file, { call: 'sort-1' }, expect.objectContaining({ files: io.files }));
     expect(page.pasteError['sort-2']).toMatch(/refusal/);
     expect(page.banner).toEqual({ tone: 'warn', text: expect.stringMatching(/^Claude answered 1 request\. 1 answer not kept/) });
     expect(page.busy).toBe('');

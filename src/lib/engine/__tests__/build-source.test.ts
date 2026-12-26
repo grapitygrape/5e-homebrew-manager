@@ -3,7 +3,7 @@
  * pasted input, naming its brew file, and refusing a bad or repeated one.
  */
 import { describe, it, expect } from 'vitest';
-import { brewFileName, detailsFromPdfName, guessSource, sourceProblems, titleDoubt } from '../build/source.ts';
+import { brewFileName, detailsFromPdfName, freeSourceId, guessSource, sourceProblems, titleDoubt } from '../build/source.ts';
 import type { BuildSource } from '../build/types.ts';
 
 const source = (over: Partial<BuildSource> = {}): BuildSource => ({
@@ -113,6 +113,35 @@ describe('sourceProblems', () => {
   it('reports empty fields and a bad json id', () => {
     expect(sourceProblems(source({ full: ' ', author: '' }), [])).toHaveLength(1);
     expect(sourceProblems(source({ json: 'Lost Vale!' }), [])).toHaveLength(1);
+  });
+});
+
+describe('sourceProblems, for a name or an id that cannot be used', () => {
+  it('says what to change in a file name the homebrew folder refuses', () => {
+    const why = (file: string) => sourceProblems(source({ file }), []).join(' ');
+    expect(why('The Lost Vale')).toMatch(/has to end in \.json/);
+    expect(why('books/The Lost Vale.json')).toMatch(/slash/);
+    expect(why('The Lost Vale.. Again.json')).toMatch(/two dots in a row/);
+    expect(why('The Lost Vale: Again.json')).toMatch(/can’t have any of these/);
+    expect(why('Index.json')).toMatch(/keeps for itself/);
+    expect(why('.json')).toMatch(/something before/);
+    expect(why(' Mira Test; The Lost Vale.json ')).toBe('');
+    expect(sourceProblems(source({ file: ' mira test; the lost vale.json ' }), ['Mira Test; The Lost Vale.json'])).toHaveLength(1);
+  });
+
+  it('suggests a file name that can be used, from a title with dots in it', () => {
+    for (const title of ['The Beginning... Again', 'Wait.. What', 'Vol. 2']) expect(sourceProblems(guessSource(`# ${title}\n\nText.\n`), []), title).toEqual([]);
+    expect(brewFileName({ author: 'Me', full: 'The Beginning... Again' })).toBe('Me; The Beginning. Again.json');
+  });
+
+  it('refuses an id in use, names the file that has it, and offers a free one', () => {
+    const used = new Map([['lostvale', 'Other; Vale.json'], ['lostvale2', 'Third; Vale.json'], ['phb', '']]);
+    expect(sourceProblems(source(), [], used)).toEqual([
+      'Other; Vale.json already uses the short id LostVale, and one book would hide the other. Try LostVale3.',
+    ]);
+    expect(sourceProblems(source({ json: 'PHB' }), [], used).join(' ')).toMatch(/PHB is the short id of an official book.*Try PHB2\./);
+    expect(sourceProblems(source({ json: 'LostVale3' }), [], used)).toEqual([]);
+    expect(freeSourceId('Free', used)).toBe('');
   });
 });
 

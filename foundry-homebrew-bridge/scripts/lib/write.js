@@ -215,10 +215,9 @@ export function findSidebarFolder(folders, { name, parent, key }) {
 /**
  * Whether an export puts its compendium in the folder it asked for. A new
  * compendium, one never placed (`current` undefined), and one whose folder
- * is gone are placed; one in a folder the bridge made moves, so a new name in
- * the dialog takes it along. One the GM put in a folder of their own, or took
- * out of its folder (`current` null), stays where they put it, as Foundry
- * does for a module's `packFolders`.
+ * is gone are placed; so is one in the book's own folder (`ours`). One the GM
+ * put in any other folder, or took out of its folder (`current` null), stays
+ * where they put it, as Foundry does for a module's `packFolders`.
  * @param {{ isNew: boolean, current: string|null|undefined, exists: boolean, ours: boolean, target: string }} p
  */
 export function placePack({ isNew, current, exists, ours, target }) {

@@ -19,6 +19,8 @@ import { setConfigProvider } from '../config.ts';
 import { createFileConfigProvider } from '../file-config.ts';
 import { nodeConfigProvider } from '#lib/server/config-store.ts';
 import type { AppSettings } from '../../data/config.ts';
+import { IGNORED_HOMEBREW } from '../../data/index.ts';
+import { fileNameProblem } from '../../engine/build/index.ts';
 
 const app = (over: Partial<AppSettings> = {}): AppSettings => ({
   toolsUrl: '',
@@ -86,6 +88,18 @@ describe('safeHomebrewFilename', () => {
     expect(() => safeHomebrewFilename('a\\b.json')).toThrow();
     expect(() => safeHomebrewFilename('readme.md')).toThrow();
     expect(() => safeHomebrewFilename('')).toThrow();
+  });
+
+  it('refuses nothing that Build New Source would start on', () => {
+    const names = ['a.json', 'A; B.json', '../a.json', 'a/b.json', 'a\\b.json', 'a.. b.json', 'a', 'a.md', 'index.json', 'Content-Blocklist.json', ' a.json ', 'a.JSON'];
+    const refused = (n: string): boolean => {
+      try {
+        return IGNORED_HOMEBREW.has(safeHomebrewFilename(n).toLowerCase());
+      } catch {
+        return true;
+      }
+    };
+    for (const n of names) expect(fileNameProblem(n) !== '', n).toBe(refused(n));
   });
 });
 

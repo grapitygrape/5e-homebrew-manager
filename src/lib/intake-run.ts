@@ -38,6 +38,7 @@ import {
   brewStatus,
   buildReview,
   checkStep,
+  currentOverlay,
   DEFAULT_CALL_TOKENS,
   FIX_KIND,
   fixStep,
@@ -188,10 +189,11 @@ export interface PlanOutcome {
  * `gapsOnly`: only the records the gate finds something in.
  * `notes`: what the creator asked to change in records, asked about again with the note in their prompts.
  * `kinds`: only these kinds of content (families.ts `IntakeKind`); unset: all.
+ * `only`: only these records, by id.
  */
 export async function planIntakeRun(
   file: string,
-  opts: { gapsOnly?: boolean; ctx?: IntakeContext; io?: IntakeIo; callTokens?: number; notes?: CreatorNote[]; kinds?: ReadonlySet<string> } = {},
+  opts: { gapsOnly?: boolean; ctx?: IntakeContext; io?: IntakeIo; callTokens?: number; notes?: CreatorNote[]; kinds?: ReadonlySet<string>; only?: ReadonlySet<string> } = {},
 ): Promise<PlanOutcome> {
   const io = opts.io ?? apiIntakeIo;
   const files = await io.files(file);
@@ -209,6 +211,7 @@ export async function planIntakeRun(
     callTokens,
     answered: new Set(files.replied),
     last: lastAnswers(files),
+    ...(opts.only ? { only: opts.only } : {}),
   });
   // A call asked again under the same id (its answer failed the check, and
   // nothing it asks about changed): the old answer goes first, or the call
@@ -216,7 +219,7 @@ export async function planIntakeRun(
   const again = step.calls.map((c) => c.meta.id).filter((id) => files.results[id]);
   if (again.length) await io.setAsideReplies?.(file, again);
   // Unanswered calls of an earlier split: out of the state, their files set aside.
-  const stale = staleCalls(files.calls, step.state, files.replied);
+  const stale = staleCalls(files.calls, step.state, files.replied, ctx.record);
   const planned = withoutCalls(step.state, stale);
   await io.savePlan(file, step.calls, planned);
   if (stale.length) await io.retire?.(file, stale);
@@ -327,18 +330,23 @@ export async function checkIntakeReplies(
 }
 
 /**
- * Ask again, with what failed, for the records whose first answer failed the
- * checks (engine/intake/state.ts keeps what failed; a second failure is the
- * creator's to redo or reject). Returns the calls written: 0 when none failed.
+ * Ask again for what came back: the records whose first answer failed the
+ * checks, with what failed (engine/intake/state.ts keeps it; a second failure
+ * is the creator's to redo or reject), and those the second read or the
+ * creator sent back with a note. Nothing else is planned, so requests under
+ * way keep their ids and their answers. `wants`: leave a record for later.
+ * Returns the calls written: 0 when there's nothing to ask.
  */
 export async function askFailedAgain(
   file: string,
-  opts: { ctx?: IntakeContext; io?: IntakeIo; kinds?: ReadonlySet<string> } = {},
+  opts: { ctx?: IntakeContext; io?: IntakeIo; wants?: (id: string) => boolean } = {},
 ): Promise<number> {
-  const io = opts.io ?? apiIntakeIo;
-  const state = await io.state(file);
-  if (!Object.values(state.records).some((r) => r.status === 'invalid' && r.problems)) return 0;
-  return (await planIntakeRun(file, opts)).calls;
+  const { wants, ...rest } = opts;
+  const state = await (opts.io ?? apiIntakeIo).state(file);
+  const only = Object.entries(state.records)
+    .filter(([id, r]) => ((r.status === 'invalid' && r.problems) || (r.redo !== undefined && r.status !== 'sent')) && (!wants || wants(id)))
+    .map(([id]) => id);
+  return only.length ? (await planIntakeRun(file, { ...rest, only: new Set(only) })).calls : 0;
 }
 
 export interface SecondReadSteps {
@@ -440,7 +448,8 @@ export function fileEntries(ctx: IntakeContext, state: IntakeState): FileEntry[]
 }
 
 /**
- * Accept every proposal nobody has to look at (engine/intake/second-read.ts `entryState`). Returns how many.
+ * Accept every proposal nobody has to look at (engine/intake/second-read.ts `entryState`), and take what the
+ * run no longer stands by out of the overlay. Returns how many entries changed.
  * `onlyRead`: leave the ones a second read hasn't seen.
  */
 export async function acceptReady(file: string, opts: { onlyRead?: boolean; io?: IntakeIo } = {}): Promise<number> {
@@ -452,8 +461,11 @@ export async function acceptReady(file: string, opts: { onlyRead?: boolean; io?:
     if (i.status !== 'proposed' || entryState(i, rec).stand !== 'ready' || (opts.onlyRead && !rec?.second && !i.key.fix)) continue;
     staged[i.id] = { decision: 'accept' };
   }
-  if (!Object.keys(staged).length) return 0;
-  return (await applyIntakeStaged(file, staged, io)).accepted;
+  if (Object.keys(staged).length) return (await applyIntakeStaged(file, staged, io)).accepted;
+  const overlay = currentOverlay(files.overlay, files.state);
+  const gone = Object.keys(files.overlay.records).length - Object.keys(overlay.records).length;
+  if (gone) await io.apply(file, overlay, files.state);
+  return gone;
 }
 
 /**

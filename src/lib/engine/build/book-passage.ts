@@ -46,6 +46,13 @@ function textOf(v: unknown, out: string[]): string[] {
   return out;
 }
 
+/** A section's words as a reader sees them, lower-cased, to compare two copies of it whatever order a table was read in. */
+export const shownWords = (v: unknown): string[] =>
+  untag(textOf(v, []).join(' '))
+    .replace(/<[^>]+>/g, ' ')
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
+
 const isSection = (v: unknown): v is Obj & { name: string; entries: unknown[] } =>
   isObj(v) && typeof v.name === 'string' && Array.isArray(v.entries);
 

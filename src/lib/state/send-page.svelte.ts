@@ -66,6 +66,13 @@ import { errorText, type Obj } from '#lib/util.ts';
 
 export const SEND_STEPS = ['Translate', 'Look over', 'Send'];
 
+/**
+ * Kinds of content that come out wrong too often to be ticked from the start.
+ * The page marks them. The counts are in the runs' progress file; the mark is
+ * at most 1 wrong in 30 (decided for release on December 30, 2026).
+ */
+export const UNTESTED_KINDS: ReadonlySet<string> = new Set<string>([]);
+
 /** What the page calls each kind of content, in the order it lists them. */
 export const KIND_NAMES: Readonly<Record<string, string>> = {
   item: 'Items',
@@ -96,6 +103,8 @@ export interface KindRow {
   /** Answered, checked and settled or waiting for a look. */
   done: number;
   on: boolean;
+  /** One of `UNTESTED_KINDS`: the page says so. */
+  untested: boolean;
 }
 
 /** What the page reads and does through; the app's own by default, a fake in tests. */
@@ -117,6 +126,7 @@ export class SendPage {
   readonly file: string;
   readonly pick: AgentPick;
   readonly #io: SendPageIo;
+  readonly #untested: ReadonlySet<string>;
 
   step = $state(0);
   files = $state.raw<IntakeFiles | null>(null);
@@ -126,12 +136,14 @@ export class SendPage {
   title = $state('');
   phase = $state<SendPhase>('');
   stopping = $state(false);
-  /** Why the run stopped short; empty when it didn't. */
+  /** Why the run stopped short, or what it couldn't do; empty when neither. */
   problem = $state('');
+  /** The agent couldn't answer at all (not signed in, over its limit): the run ended there. */
+  halted = $state(false);
   /** What the agent is on now, by request. */
   asking = $state<Record<string, string>>({});
   secondRead = $state<{ done: number; total: number } | null>(null);
-  /** Kinds left out by the creator. */
+  /** Kinds left out by the creator, or from the start (`UNTESTED_KINDS`). */
   off = $state<Record<string, boolean>>({});
   /** The model that answered last, as the agent named it. */
   used = $state('');
@@ -151,11 +163,15 @@ export class SendPage {
   #turn: Promise<unknown> = Promise.resolve();
   #runs = new Set<string>();
   #opened = false;
+  /** Entries the creator asked for again on this page: asked even when their kind is off. */
+  #askedAgain = $state.raw<ReadonlySet<string>>(new Set());
 
-  constructor(file: string, io: SendPageIo = appIo, pick: AgentPick = new AgentPick()) {
+  constructor(file: string, io: SendPageIo = appIo, pick: AgentPick = new AgentPick(), untested: ReadonlySet<string> = UNTESTED_KINDS) {
     this.file = file;
     this.#io = io;
     this.pick = pick;
+    this.#untested = untested;
+    this.off = Object.fromEntries([...untested].map((kind) => [kind, true]));
   }
 
   // ---- what the page shows ----
@@ -164,13 +180,18 @@ export class SendPage {
   /** No agent to ask: the creator pastes each answer. */
   byHand = $derived.by(() => !runtime.tauri || !this.pick.agent);
   review = $derived(this.files ? buildReview(this.files) : null);
-  waiting = $derived<IntakeCallMeta[]>(this.review?.waiting ?? []);
+  /** The requests to answer: of the kinds left on, and for what the creator asked again. */
+  waiting = $derived<IntakeCallMeta[]>(
+    (this.review?.waiting ?? []).filter((c) => !this.off[c.kind] || c.records.some((r) => this.#askedAgain.has(r.id))),
+  );
 
   list = $derived.by<SendEntry[]>(() => {
     const { review, files } = this;
     if (!review || !files) return [];
+    // One deleted or renamed in the file since goes nowhere.
+    const there = this.entries && new Set(this.entries.map((e) => e.id));
     return [...review.items.values()]
-      .filter((i) => !i.key.fix)
+      .filter((i) => !i.key.fix && (!there || there.has(i.id)))
       .map((item) => {
         const rec = files.state.records[item.id];
         const now = entryState(item, rec);
@@ -197,7 +218,7 @@ export class SendPage {
     const rows = new Map<string, KindRow>();
     const done = this.busy ? this.#answered : this.#settled;
     for (const e of this.entries ?? []) {
-      const row = rows.get(e.kind) ?? { kind: e.kind, label: KIND_NAMES[e.kind] ?? e.kind, total: 0, done: 0, on: !this.off[e.kind] };
+      const row = rows.get(e.kind) ?? { kind: e.kind, label: KIND_NAMES[e.kind] ?? e.kind, total: 0, done: 0, on: !this.off[e.kind], untested: this.#untested.has(e.kind) };
       row.total++;
       if (e.is === 'same' && done.has(e.id)) row.done++;
       rows.set(e.kind, row);
@@ -280,9 +301,9 @@ export class SendPage {
       await this.load();
       if (this.loadError) return;
       const ctx = await this.#context(true);
-      if (await redoUnseenCastsIn(this.file, { ctx })) await this.load();
-      // A run that ended between the second read and saving what passed it.
-      if (await acceptReady(this.file, { onlyRead: true })) await this.load();
+      // The second: a run that ended between the second read and saving what passed it.
+      if (await this.#alone(() => redoUnseenCastsIn(this.file, { ctx }))) await this.load();
+      if (await this.#alone(() => acceptReady(this.file, { onlyRead: true }))) await this.load();
       this.#look(ctx);
       if (!this.#opened) this.step = this.todo.length || !this.ran ? 0 : this.look.length ? 1 : 2;
       this.#opened = true;
@@ -304,40 +325,60 @@ export class SendPage {
     return new Set(this.kinds.filter((k) => k.on).map((k) => k.kind));
   }
 
+  /** Whether something that came back is asked again now. */
+  #wants = (id: string): boolean => {
+    const kind = this.entries?.find((e) => e.id === id)?.kind;
+    return !kind || !this.off[kind] || this.#askedAgain.has(id);
+  };
+
   /** Ask about everything not answered yet, or changed since, then go to the step that needs the creator. */
   start = (): Promise<void> =>
     this.#run(async () => {
       this.phase = 'reading-file';
       const ctx = await this.#context(true);
-      await this.#alone(() => planIntakeRun(this.file, { ctx, kinds: this.#kinds() }));
+      await this.#alone(async () => {
+        // Answers kept when the app closed before they were checked.
+        await checkIntakeReplies(this.file, { ctx });
+        await planIntakeRun(this.file, { ctx, kinds: this.#kinds() });
+      });
       await this.load();
       this.#look(ctx);
       await this.#work(ctx, true);
     });
 
-  /** Answer, check, read again, until nothing is left to ask; then accept what nobody has to look at. */
+  /**
+   * Answer, check, read again, until nothing is left to ask; then accept what nobody has to look at. A request
+   * whose answer couldn't be kept doesn't hold up the others: it waits, and `problem` says why.
+   */
   async #work(ctx: IntakeContext, move: boolean): Promise<void> {
+    const gaveUp = new Set<string>();
     // Each record is asked at most three times (a failed check, a second read, the creator), so this ends.
     for (;;) {
-      if (!this.byHand) await this.#answer(ctx);
-      if (this.#stop || this.problem || this.waiting.length) break;
+      if (!this.byHand) await this.#answer(ctx, gaveUp);
+      if (this.#stop || this.halted || (this.byHand && this.waiting.length)) break;
       if (!this.byHand) await this.#readAgain(ctx);
-      if (this.#stop || this.problem) break;
-      if (!Object.values(this.files?.state.records ?? {}).some((r) => r.redo !== undefined)) break;
-      const { calls } = await this.#alone(() => planIntakeRun(this.file, { ctx, kinds: this.#kinds() }));
+      if (this.#stop || this.halted) break;
+      const calls = await this.#alone(() => askFailedAgain(this.file, { ctx, wants: this.#wants }));
       await this.load();
       if (!calls) break;
     }
-    if (this.#stop || this.problem || this.waiting.length) {
-      this.#look(ctx);
-      return;
-    }
+    // What is through goes, however the run ended.
     this.phase = 'saving';
-    await this.#alone(() => acceptReady(this.file, { onlyRead: !this.byHand }));
-    await this.load();
+    await this.#settle();
     this.#look(ctx);
-    if (move) this.step = this.look.length ? 1 : 2;
+    if (move && !this.#stop && !this.problem && !this.waiting.length) this.step = this.look.length ? 1 : 2;
   }
+
+  /** Accept what nobody has to look at, and drop what no longer stands, so what is sent is what the page shows. */
+  async #settle(): Promise<void> {
+    const changed = await this.#alone(() => acceptReady(this.file, { onlyRead: !this.byHand }));
+    // Undo puts back the last save, which is this one now.
+    if (changed) this.decided = false;
+    await this.load();
+  }
+
+  /** Before a send: the overlay holds what the page says is set up. */
+  settle = (): Promise<void> => (this.busy ? Promise.resolve() : this.#settle());
 
   async #ask(prompt: string): Promise<AgentAnswer> {
     const run = crypto.randomUUID();
@@ -349,11 +390,12 @@ export class SendPage {
     }
   }
 
-  async #answer(ctx: IntakeContext): Promise<void> {
-    if (!this.waiting.length) return;
+  async #answer(ctx: IntakeContext, gaveUp: Set<string>): Promise<void> {
+    const open = () => this.waiting.map((c) => c.id).filter((id) => !gaveUp.has(id));
+    if (!open().length) return;
     this.phase = 'translating';
     const out = await answerWaiting({
-      waiting: () => this.waiting.map((c) => c.id),
+      waiting: open,
       prompt: async (call) => {
         const meta = this.files?.calls.find((c) => c.id === call);
         if (meta) this.asking = { ...this.asking, [call]: meta.records[0]?.key.name ?? meta.label };
@@ -371,15 +413,24 @@ export class SendPage {
       atOnce: this.pick.agent ? atOnceFor(this.pick.agent) : 1,
     });
     this.asking = {};
-    if (out.stoppedBy) this.problem = out.stoppedBy;
-    else if (this.waiting.length && !this.#stop) this.problem = Object.values(out.notKept)[0] ?? "Some answers didn't come back.";
+    for (const id of Object.keys(out.notKept)) gaveUp.add(id);
+    if (out.stoppedBy) {
+      this.problem = out.stoppedBy;
+      this.halted = true;
+    } else if (this.waiting.length && !this.#stop) {
+      const [id, why] = Object.entries(out.notKept)[0] ?? [];
+      const names = this.waiting.find((c) => c.id === id)?.records.map((r) => r.key.name) ?? [];
+      this.problem ||= [why ?? "Some answers didn't come back.", ...(names.length ? [`Not translated: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}.`] : [])].join(' ');
+    }
   }
 
   async #check(ctx: IntakeContext, call: string): Promise<void> {
     await this.#alone(async () => {
       await checkIntakeReplies(this.file, { ctx, call });
-      await askFailedAgain(this.file, { ctx, kinds: this.#kinds() });
+      await askFailedAgain(this.file, { ctx, wants: this.#wants });
     });
+    // Undo would put back the run as it was before this answer.
+    this.decided = false;
     await this.load();
   }
 
@@ -401,7 +452,11 @@ export class SendPage {
       { ctx },
     );
     this.secondRead = null;
-    if (out.errors.length && !this.#stop) this.problem = out.errors[0];
+    if (out.read) this.decided = false;
+    if (out.errors.length && !this.#stop) {
+      this.problem ||= out.errors[0];
+      this.halted = true;
+    }
     await this.load();
   }
 
@@ -415,6 +470,7 @@ export class SendPage {
   async #run(fn: () => Promise<void>): Promise<void> {
     if (this.busy) return;
     this.#stop = false;
+    this.halted = false;
     this.problem = '';
     this.phase = 'saving';
     try {
@@ -513,12 +569,13 @@ export class SendPage {
 
   /** Ask for one again with what to change; the agent starts on it while the creator goes on. */
   async askAgain(id: string, note: string): Promise<void> {
+    this.#askedAgain = new Set([...this.#askedAgain, id]);
     await this.#decide(id, { decision: 'redo', note });
     // A run under way picks it up when it gets there.
     if (this.busy) return;
     await this.#run(async () => {
       const ctx = await this.#context();
-      await this.#alone(() => planIntakeRun(this.file, { ctx, kinds: this.#kinds() }));
+      await this.#alone(() => askFailedAgain(this.file, { ctx, wants: this.#wants }));
       await this.load();
       await this.#work(ctx, false);
     });

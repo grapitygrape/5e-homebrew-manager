@@ -94,16 +94,14 @@ function promptOf(sections: OutlineSection[], source: BuildSource): string {
  * at least) and the fixed prompt text comes off `callTokens`; past that the
  * outline is cut at top-level headings (the shallowest real heading), whole
  * chapters together, and a chapter too big for one call is cut by section.
- * A single section isn't sorted here; its convert request asks the type
- * (`force`: it is, for asking again about one section a reply left out).
  */
 export function sortCalls(
   outline: OutlineSection[],
   callTokens: number,
   source: BuildSource,
-  opts: { now?: string; dnd5e?: string; force?: boolean } = {},
+  opts: { now?: string; dnd5e?: string } = {},
 ): SortCall[] {
-  if (!outline.length || (outline.length <= 1 && !opts.force)) return [];
+  if (!outline.length) return [];
   // Size by what each outline line really costs, after the fixed prompt text.
   const budget = callTokens - sortPromptTokens(source);
   const cost = (s: OutlineSection): number =>

@@ -12,7 +12,7 @@
  *
  * SAFETY
  *   A request can only write `<Data>/modules/<id>/module.json`, for an id
- *   and pack paths of plain slugs, and never over a module.json the manager
+ *   (and, in the packs an export writes, paths) of plain slugs, and never over a module.json the manager
  *   didn't make for the same book (`flags["foundry-homebrew-bridge"].book`).
  *   Pack folders are left to Foundry.
  */
@@ -23,6 +23,7 @@ import {
   isSemver,
   MODULE_FLAG,
   moduleJsonText,
+  packKey,
   type ModuleJson,
 } from '#lib/engine/foundry/module-json.ts';
 
@@ -80,7 +81,9 @@ export function pickDataPath(
   );
 }
 
-/** The book module's problems: an id or pack Foundry or this writer won't take. */
+/** The book module's problems: an id or pack Foundry or this writer won't
+ * take. A pack the creator added (scenes, macros) is theirs, so it isn't
+ * checked. */
 export function moduleProblems(module: ModuleJson): string[] {
   const out: string[] = [];
   if (!SLUG.test(module?.id ?? '') || RESERVED.has(module.id))
@@ -89,7 +92,7 @@ export function moduleProblems(module: ModuleJson): string[] {
     out.push(`"${module?.version}" isn't a version like 1.0.0.`);
   if (!module?.flags || !(module.flags as Record<string, unknown>)[MODULE_FLAG])
     out.push('The module.json has no Homebrew Manager mark.');
-  for (const p of module?.packs ?? []) {
+  for (const p of (module?.packs ?? []).filter((p) => packKey(p))) {
     if (!SLUG.test(p.name) || p.path !== `packs/${p.name}`)
       out.push(`Pack "${p.name}" needs a plain name and the path packs/<name>.`);
     if (!DOCUMENT_NAMES.has(p.type))

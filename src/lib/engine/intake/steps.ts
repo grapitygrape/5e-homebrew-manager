@@ -109,6 +109,8 @@ export function planStep(
     answered?: ReadonlySet<string>;
     /** The answers records are asked again to correct (review.ts `lastAnswers`). */
     last?: ReadonlyMap<string, Obj>;
+    /** Only these records, by id: requests under way for others stay as they are. */
+    only?: ReadonlySet<string>;
   },
 ): PlanStep {
   const all = opts.gapsOnly ? undefined : new Set(ctx.families.map((f) => f.id));
@@ -119,6 +121,7 @@ export function planStep(
   const planned = planIntake(ctx, state, gated, {
     ...callSizeOptions(opts.callTokens),
     ...(opts.answered ? { answered: opts.answered } : {}),
+    ...(opts.only ? { only: opts.only } : {}),
   });
   let next = state;
   let written = 0;
@@ -220,17 +223,19 @@ export function brewStatus(ctx: IntakeContext, state: IntakeState): { records: n
 /**
  * Calls a re-plan left behind: no reply, and none of their records sent in
  * them any more (a new call size, or the records' text changed, split them
- * again). Answered calls stay (their replies and results are the record of
- * what was asked), and so do fix and build calls.
+ * again), or only ones the brew no longer has (`known`: those it has).
+ * Answered calls stay (their replies and results are the record of what was
+ * asked), and so do fix and build calls.
  */
 export function staleCalls(
   calls: readonly Pick<IntakeCallMeta, 'id' | 'kind' | 'records'>[],
   state: IntakeState,
   replied: Iterable<string>,
+  known?: { has: (id: string) => boolean },
 ): string[] {
   const has = new Set(replied);
   return calls
-    .filter((c) => c.kind !== 'fix' && !isBuildKind(c.kind) && !has.has(c.id) && !c.records.some((r) => state.records[r.id]?.call === c.id))
+    .filter((c) => c.kind !== 'fix' && !isBuildKind(c.kind) && !has.has(c.id) && !c.records.some((r) => state.records[r.id]?.call === c.id && (!known || known.has(r.id))))
     .map((c) => c.id);
 }
 

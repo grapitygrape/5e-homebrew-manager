@@ -97,7 +97,7 @@ export interface IntakeRecordState {
   secondFix?: true;
   /** It is asked again to correct this call's answer, which its prompt shows. */
   last?: string;
-  /** The answer the second read called wrong. It comes back, still called wrong, when no later one passes the checks. */
+  /** The answer the second read or the creator sent back. It comes back, called wrong, when no later one passes the checks. */
   first?: { call: string; status: 'proposed' | 'kept'; second: SecondRead };
 }
 
@@ -280,7 +280,8 @@ export function planRun(state: IntakeState, gated: GatedRecord[], answered?: Rea
       plan.send.push(g);
       continue;
     }
-    if (s.redo !== undefined) {
+    // One sent again already (its note is kept until the answer comes) is under way.
+    if (s.redo !== undefined && s.status !== 'sent') {
       plan.send.push(g);
       continue;
     }
@@ -447,7 +448,16 @@ export function markReplied(
       status,
       at,
       ...(status === 'invalid' && reason ? { reason } : {}),
-      ...(retry ? { problems: reason ?? 'the answer failed the checks', retried: true as const, last: id, ...(first ? { first } : {}) } : {}),
+      ...(retry
+        ? {
+            problems: reason ?? 'the answer failed the checks',
+            retried: true as const,
+            last: id,
+            // What was asked for still stands.
+            ...(rec.redo !== undefined ? { redo: rec.redo } : {}),
+            ...(first ? { first } : {}),
+          }
+        : {}),
     });
   }
   return out;
@@ -482,7 +492,10 @@ export function decide(
   });
 }
 
-/** The creator wants a record asked about again, with a note for the model. */
+/** Why an answer is back after the creator asked for another. */
+const CAME_BACK = "Your change couldn't be made: two new answers failed the checks. This is the answer from before.";
+
+/** The creator wants a record asked about again, with a note for the model. The answer it has comes back when no new one passes. */
 export function requestRedo(
   state: IntakeState,
   id: string,
@@ -491,7 +504,17 @@ export function requestRedo(
 ): IntakeState {
   const rec = state.records[id];
   if (!rec) return state;
-  return withRecord(state, id, { ...rec, ...answered(rec), redo: note, at });
+  const { retried: _r, ...rest } = rec;
+  const had = rec.call && ['proposed', 'accepted', 'kept'].includes(rec.status) ? rec.call : undefined;
+  return withRecord(state, id, {
+    ...rest,
+    ...answered(rec),
+    redo: note,
+    at,
+    ...(had
+      ? { first: { call: had, status: rec.status === 'kept' ? ('kept' as const) : ('proposed' as const), second: { verdict: 'wrong' as const, why: CAME_BACK, at } } }
+      : {}),
+  });
 }
 
 /**

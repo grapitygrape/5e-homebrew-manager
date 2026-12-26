@@ -11,7 +11,9 @@ import {
   getBuildSource,
   getGuide,
   getIntakeAgent,
+  getIntakeCallPrompt,
   getPreviewSiteFiles,
+  getSchemaMap,
   getSettings,
   listBuilds,
   listHomebrewFiles,
@@ -20,6 +22,7 @@ import {
   saveChangeBackup,
   saveFoundrySnapshot,
   saveHomebrewFile,
+  savePastedIntakeReply,
   setAsideIntake,
   setIntakeAgent,
   stopAgentRun,
@@ -31,7 +34,9 @@ import type {
   BuildResult,
   BuildSourceStored,
   PdfStored,
+  UsedIds,
 } from '#lib/engine/build/index.ts';
+import { readSiteSources } from '#lib/engine/audit/site-sources.ts';
 import { snapshotFiles } from '#lib/engine/build/snapshot.ts';
 import { refNamesFromSite, type ConverterData, type RefNames, type WordsOf } from '#lib/engine/convert/index.ts';
 import type { Bookmark } from '#lib/engine/markdown/index.ts';
@@ -58,6 +63,11 @@ export interface BuildIo extends IntakeIo {
   saveBuildResult(file: string, call: string, r: BuildResult): Promise<void>;
   /** The checked results of these calls (all of the folder's when unset). */
   buildResults(file: string, calls?: string[]): Promise<Record<string, BuildResult>>;
+  /** The source ids in use: each homebrew file's, and the official books'. */
+  sourceIds?(): Promise<UsedIds>;
+  /** A request's file as written, and keeping an answer to one. */
+  prompt?(file: string, call: string): Promise<string | null>;
+  keepReply?(file: string, call: string, text: string): Promise<unknown>;
   /** Write the new brew; refuses a name that exists. */
   create(file: string, text: string): Promise<void>;
   /** A conversion guide's text by file name. */
@@ -85,6 +95,8 @@ export interface BuildIo extends IntakeIo {
   askAgent?(prompt: string, run?: string): Promise<AgentAnswer>;
   /** Stop one answer under way, by the `run` it was asked with. */
   stopAgentRun?(run: string): Promise<void>;
+  /** The creator pressed Stop: a step that asks the agent starts no more requests. */
+  stopped?(): boolean;
   /** The model and thinking settings the saved agent offers. */
   agentOptions?(): Promise<AgentSettingOption[]>;
 }
@@ -121,6 +133,15 @@ const exporterName = (): string =>
 export const apiBuildIo: BuildIo = {
   ...apiIntakeIo,
   list: async () => (await listHomebrewFiles()).homebrew.files.map((f) => f.file),
+  sourceIds: async () => {
+    const [{ homebrew }, schemas] = await Promise.all([listHomebrewFiles(), getSchemaMap()]);
+    return new Map([
+      ...homebrew.files.flatMap((f) => f.sources.map((s): [string, string] => [s.json.toLowerCase(), f.file])),
+      ...[...readSiteSources(schemas).official].map((id): [string, string] => [id, '']),
+    ]);
+  },
+  prompt: (file, call) => getIntakeCallPrompt(file, call),
+  keepReply: (file, call, text) => savePastedIntakeReply(file, call, text),
   saveSource: (file, s) =>
     saveBuildSource(file, {
       markdown: s.markdown,

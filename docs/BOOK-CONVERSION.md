@@ -394,11 +394,34 @@ with the records it embeds, holds less than 85% of its words. The model's
 sections go into the one `bookData` where their outline section stands, in
 place of the converter's copy (the chapter of the same name, else the first
 section of that name in the chapter it falls in), so a section the converter
-held only in part doesn't land twice. A
+held only in part doesn't land twice. The copy goes only when the model's
+section has 85% of its words, in any order: a chapter's title page and the
+text after it can share a heading, and the sections under a heading are asked
+on their own. A
 section sorted as creature, with a stat block the converter found, is
 done only when it made a creature for each "Hit Points" line in the section.
 Otherwise the section goes to the model, with a note naming the creatures
 already made, and a reply that repeats one of those is no failure.
+
+Every section asked for a record is accounted for when its answer is checked
+(`missingSections`, engine/build/convert-calls.ts), as the book's text holds
+its words either way and the coverage can't show it. It has its record when
+one has its heading's name, is named in its text, or holds 60% of its words.
+One record can't stand for two sections with the same heading: the second is
+asked for a name of its own. A section with none is asked again once, then
+listed. Not looked at: a heading with nothing under it, or over sections that
+are accounted for; the features after a class's or subclass's first section;
+the rest of a magic item; a creature's section with no "Hit Points" line. The
+60% is from the spells in three books: their own records held 61 to 93% of
+the section, all the others at most 59.
+
+A paste with one section is sorted like a book's, unless it is a stat block.
+A request the model won't answer can be left out on the page: its sections are
+listed with the rest that isn't in the file. The file's name and the source's
+short id are checked before anything is asked (`sourceProblems`): the name by
+the save's own rules, the id against every homebrew file and the official
+books. A run already held by a name the save refuses takes another
+(`renameRun`).
 
 The converter also counts what the book says it has (`convert/expected.ts`):
 "Casting Time" lines for spells, "Hit Points" (or "HP") with a number for

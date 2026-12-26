@@ -200,7 +200,7 @@ export function planIntake(
   ctx: IntakeContext,
   state: IntakeState,
   gated: Map<string, GateResult[]>,
-  opts: PlanOptions & { answered?: ReadonlySet<string> } = {},
+  opts: PlanOptions & { answered?: ReadonlySet<string>; only?: ReadonlySet<string> } = {},
 ): PlannedCall[] {
   const all = [...gated.values()].flat();
   const plan = planRun(
@@ -208,7 +208,7 @@ export function planIntake(
     all.map((g) => ({ key: g.record.key, hash: g.record.hash })),
     opts.answered,
   );
-  const send = new Set(plan.send.map((g) => recordKeyId(g.key)));
+  const send = new Set(plan.send.map((g) => recordKeyId(g.key)).filter((id) => !opts.only || opts.only.has(id)));
   const twins = sharedParts(ctx, state, send);
   // A note or a failed answer's problems change the prompt, so they're part of the call id.
   const redo = new Map<string, string>();
@@ -219,7 +219,7 @@ export function planIntake(
   const reasons = new Map(all.map((g) => [g.record.id, g.reasons]));
   const size = (id: string) =>
     estimateTokens(recordBundle(1, promptRecord(ctx, id, reasons.get(id) ?? [], state.records[id]), ctx.reading));
-  const { answered: _a, ...limits } = opts;
+  const { answered: _a, only: _o, ...limits } = opts;
   return planCalls(ctx.families, gated, send, size, {
     salt: `${TEMPLATE_VERSION}|dnd5e ${ctx.refs.dnd5e}`,
     redo,
@@ -248,7 +248,9 @@ export function promptForCall(
 
 /** What the checks need for each of a call's records, and their twins. */
 export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[] {
-  return [...call.records, ...call.records.flatMap((r) => r.twins ?? [])].map((pr) => {
+  // An entry deleted or renamed since the request went out has nothing to check against.
+  const there = [...call.records, ...call.records.flatMap((r) => r.twins ?? [])].filter((pr) => ctx.record.has(pr.id));
+  return there.map((pr) => {
     const rec = ctx.record.get(pr.id)!;
     const fam = ctx.family.get(ctx.familyOfRecord.get(pr.id) ?? '');
     // A species', background's or subclass's native fields quote its traits' text.

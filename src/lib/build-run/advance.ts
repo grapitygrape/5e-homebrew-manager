@@ -18,10 +18,11 @@ const READ_AT_ONCE = 3;
 /**
  * The second read, by the run's own agent: a fresh session compares each
  * finished document with its text. Returns whether something is to be asked
- * again. Without an agent there is none, and one that fails doesn't hold the
- * book up: what it didn't read waits on the Send to Foundry page.
+ * again, or `stopped`: the read goes on when the agent does. Without an agent
+ * there is none, and one that fails doesn't hold the book up: what it didn't
+ * read waits on the Send to Foundry page.
  */
-async function readAgain(file: string, io: BuildIo, build: BuildState, did: string[]): Promise<boolean> {
+async function readAgain(file: string, io: BuildIo, build: BuildState, did: string[]): Promise<boolean | 'stopped'> {
   const { askAgent } = io;
   if (build.agentRun !== 'on' || !askAgent) return false;
   const ask = async (prompt: string): Promise<string> => {
@@ -29,10 +30,12 @@ async function readAgain(file: string, io: BuildIo, build: BuildState, did: stri
     if (answer.stopReason !== 'end_turn') throw new Error(`it stopped before it finished (${answer.stopReason})`);
     return answer.text;
   };
-  const out = await secondReadRun(file, { ask, atOnce: READ_AT_ONCE }, { io });
+  const stopped = () => !!io.stopped?.();
+  const out = await secondReadRun(file, { ask, atOnce: READ_AT_ONCE, stopped }, { io });
   if (out.read) did.push(`save: read ${out.read} again against the book, ${out.again + out.wrong} wrong`);
-  if (out.errors.length) did.push(`save: the second read stopped: ${out.errors[0]}`);
-  return out.again > 0 && (await planIntakeRun(file, { io })).calls > 0;
+  if (out.errors.length && !stopped()) did.push(`save: the second read stopped: ${out.errors[0]}`);
+  if (out.again > 0 && (await planIntakeRun(file, { io })).calls > 0) return true;
+  return stopped() && 'stopped';
 }
 
 /**
@@ -40,11 +43,14 @@ async function readAgain(file: string, io: BuildIo, build: BuildState, did: stri
  * homebrew half into the brew, then save the Foundry version. The first two
  * happen once (`appliedAt`), so calling again while the snapshot is missing
  * writes nothing. Returns whether the run is finished, or `again` when the
- * second read has requests waiting.
+ * second read has requests waiting. Stopped during that read, nothing is
+ * accepted yet: the step starts over from what is left to read.
  */
 async function finishSave(file: string, io: BuildIo, build: BuildState, did: string[]): Promise<boolean | 'again'> {
   if (!build.appliedAt) {
-    if (await readAgain(file, io, build, did)) return 'again';
+    const read = await readAgain(file, io, build, did);
+    if (read === 'stopped') return false;
+    if (read) return 'again';
     // With an agent, only what the second read passed: the rest waits on the Send to Foundry page.
     const count = await acceptReady(file, { io, onlyRead: build.agentRun === 'on' && !!io.askAgent });
     if (count) did.push(`save: accepted ${count} proposal${count === 1 ? '' : 's'}`);

@@ -335,23 +335,29 @@ export const apiIo: ExportIo = {
   },
 };
 
-/** The journal's name, and its compendium's. */
+/** What the journal's name starts with, and its compendium's name. */
 export const MANUAL_STEPS = 'Manual Steps';
+
+/** The first few names, and how many more there are. */
+const listed = (names: string[], most = 3): string =>
+  names.slice(0, most).join(', ') + (names.length > most ? ` and ${names.length - most} more` : '');
 
 const escaped = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** The Manual Steps journal: one page, a heading and a list for each entry. The same ids each time, so a resend replaces it. */
-export function manualStepsJournal(steps: ManualSteps[], source: string): Record<string, unknown> {
-  const id = textHash(`${source}|manual-steps`);
+/** The Manual Steps journal: one page, a heading and a list for each entry. The same ids each time, so a resend replaces it. Each file of a book has its own. */
+export function manualStepsJournal(steps: ManualSteps[], source: string, file: string): Record<string, unknown> {
+  const own = `${source}|${file}|manual-steps`;
+  // "Author; Title.json" is how homebrew files are named.
+  const title = file.replace(/\.json$/i, '').replace(/^[^;]*; /, '');
   const content = steps
     .map((s) => `<h3>${escaped(s.name)}</h3><ul>${s.notes.map((n) => `<li>${escaped(n)}</li>`).join('')}</ul>`)
     .join('');
   return {
-    _id: id,
-    name: MANUAL_STEPS,
+    _id: textHash(own),
+    name: `${MANUAL_STEPS}: ${title}`,
     pages: [
       {
-        _id: textHash(`${source}|manual-steps|page`),
+        _id: textHash(`${own}|page`),
         name: MANUAL_STEPS,
         type: 'text',
         text: { format: 1, content: `<p>Foundry can't automate these. Delete this journal when you don't need it.</p>${content}` },
@@ -458,7 +464,18 @@ export async function runFoundryExport(
     if (warning) warnings.push(warning);
   }
 
-  const total = built.packs.reduce((n, p) => n + p.documents.length, 0);
+  // Brought along by what was sent (a feature's items, a deck whose card the
+  // text names), but of a type that isn't part of this send.
+  for (const p of built.packs)
+    if (!opened.has(p.key) && p.documents.length)
+      warnings.push(
+        `${p.label} aren't part of this send, so what it needs of them didn't go: ${listed(p.documents.map((d) => d.name))}.`,
+      );
+
+  const total = built.packs.reduce(
+    (n, p) => n + (opened.has(p.key) ? p.documents.length : 0),
+    0,
+  );
   let done = 0;
   const packs: PackOutcome[] = [];
   for (const exported of built.packs) {
@@ -522,7 +539,7 @@ export async function runFoundryExport(
         ...(layout.colors && source.json && { color: bookColor(source.json) }),
         ...(renameFolder && { renameFolder }),
       });
-      await io.writePack(req.clientId, pack.pack, [manualStepsJournal(req.manualSteps, source.json)]);
+      await io.writePack(req.clientId, pack.pack, [manualStepsJournal(req.manualSteps, source.json, req.file)]);
       manualSteps = true;
     } catch {
       warnings.push(`The ${MANUAL_STEPS} journal couldn't be written; the notes are on this page.`);

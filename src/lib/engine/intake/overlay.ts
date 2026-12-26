@@ -34,7 +34,7 @@ import { SIDE_ARRAY, sourceOf } from './families.ts';
 import { sideEntryKeys, withSideData } from './reading.ts';
 import type { CheckedRecord, NativeEdit } from './reply.ts';
 import { getPath, setPath } from './reply.ts';
-import { recordKeyId, valueHash, type IntakeRecordKey } from './state.ts';
+import { recordKeyId, valueHash, type IntakeRecordKey, type IntakeState } from './state.ts';
 
 export const INTAKE_OVERLAY_VERSION = 1;
 
@@ -102,6 +102,20 @@ export function withoutRecords(overlay: IntakeOverlay, ids: string[]): IntakeOve
   const records = { ...overlay.records };
   for (const id of ids) delete records[id];
   return { ...overlay, records };
+}
+
+/**
+ * The overlay with only what the run still stands by. An entry sent as text
+ * only, one the converter has right as it is, and one no answer passed for
+ * have nothing in it, whatever an earlier answer put there.
+ */
+export function currentOverlay(overlay: IntakeOverlay, state: IntakeState): IntakeOverlay {
+  const gone = Object.keys(overlay.records).filter((id) => {
+    const r = state.records[id];
+    if (!r || r.redo !== undefined) return false;
+    return r.status === 'rejected' || r.status === 'kept' || (r.status === 'invalid' && !r.problems);
+  });
+  return gone.length ? withoutRecords(overlay, gone) : overlay;
 }
 
 /** What `decide` stores as `applied`: a hash of what the overlay holds for the record. */

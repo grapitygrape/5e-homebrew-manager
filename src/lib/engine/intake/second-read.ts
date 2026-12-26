@@ -11,11 +11,14 @@
  *   - "small" never stops a record: nearly every item leaves something to do
  *     by hand.
  *   - The prompt says what a field means, never what a phrase in the text
- *     means. The wording was tested on 60 results; test again after changing it.
+ *     means.
+ *   - The reader writes its check down line by line before its verdict. On 96
+ *     graded results that found 22 of the 36 wrong ones (18 without it) and
+ *     stopped 1 of the 36 right ones either way. Test again after a change.
  */
 import { isObj, type Obj } from '../../util.ts';
 import { overlayExport } from './dry-run.ts';
-import { overlayRecord, withAccepted } from './overlay.ts';
+import { currentOverlay, overlayRecord, withAccepted } from './overlay.ts';
 import { namedSpell } from './reading.ts';
 import { parseJsonReply } from './reply.ts';
 import { buildReview, recordParagraphs, type IntakeFiles, type ReviewItem } from './review.ts';
@@ -33,7 +36,7 @@ export interface SecondReadRecord {
 
 /** About this much of records in one request, and no more than this many. */
 export const SECOND_READ_CHARS = 60_000;
-export const SECOND_READ_RECORDS = 15;
+export const SECOND_READ_RECORDS = 8;
 
 const RULES = `You check a finished translation. Someone turned homebrew Dungeons & Dragons content into Foundry VTT documents (dnd5e system). For each entry below you get its text and the document. Compare the document with the text and say whether a person should look at it before it is used in a game.
 
@@ -53,14 +56,21 @@ How to read a document:
 - What a species, a class or a background gives as a choice, a size, a language, a proficiency or a feat is on its own document, which you don't see: no fault here.
 - \`target.template\` is the area that is drawn. A blank save DC counts as 0.
 - An effect with \`transfer: true\` applies while the item is worn or held. Its values can use the wearer's data (\`@prof\`, \`@details.level\`), but a roll bonus can't read \`@item.…\`: it comes out as 0. An effect named in an activity's \`effects\` is applied by that button; \`replacement: "origin"\` on a change takes the user's numbers, otherwise they are those of whoever gets the effect.
+- An effect does only what its \`changes\` and \`statuses\` say. One with neither is a reminder: its name does nothing. On a list (a resistance, a condition immunity, a property) "add" with a minus before the value takes it off.
+- An effect's \`duration.expiry\`: \`sourceStart\` and \`sourceEnd\` are the start and the end of the user's next turn, \`targetStart\` and \`targetEnd\` the same for whoever has the effect, never the turn it was applied in. \`turnEnd\` is the end of the current turn.
+- A button's name and an effect's name do nothing either: a number, a cost or a roll that is only in a name isn't there.
+- A button without \`consumption.targets\` costs nothing and can be used without end, whatever \`uses\` the document has.
+- An attack with \`flat: true\` adds only its \`attack.bonus\`; without one it rolls the bare d20.
+- \`@classes.<class>.levels\` is the level in that class, \`@details.level\` the character's level. \`@prof\`, \`@mod\` and \`@abilities\` are the numbers of whoever has the document: on a summoned creature, the creature's own.
 
-Work entry by entry. List what the text promises (each number, die, save, DC, damage type, range, area, duration, charge cost, recovery, spell, bonus, condition, who is affected), then find each in the document. Then give one verdict:
+Work entry by entry and write your check down before the verdict. \`check\` is a list with one line for everything the text promises: each number, die, save, DC, damage type, range, area and its shape, duration and what ends it, cost, number of uses and how they come back, spell, bonus, condition, who is affected, the level it comes at, and each separate power or option. A line has three parts: what the text says, in a few words; what the document has for it, read from the field itself; and "yes" when they agree, "no" when the document says something else or nothing though a field could hold it, or "text" when only a person can do it. Then give one verdict from the lines:
 - "wrong": using it as it is gives a wrong result at the table, or its main power is missing.
 - "small": usable and no wrong result, but something small is missing or done by hand.
 - "fine": does what the text says.
 Say "wrong" only when you can name the field and the sentence it goes against. \`why\` is one short plain sentence for the person who will look at it: what the document does and what the text says, without field names. For "fine", leave it empty.
+A line with "no" is "wrong" when a player who presses the button gets a wrong result or doesn't get the main power, and "small" when it is a side matter.
 
-Reply with one fenced json block: {"<entry number>": {"verdict": "wrong|small|fine", "why": "..."}, ...}, with every entry in it.`;
+Reply with one fenced json block: {"<entry number>": {"check": [["what the text says", "what the document has", "yes|no|text"], ...], "verdict": "wrong|small|fine", "why": "..."}, ...}, with every entry in it.`;
 
 /** What a reader has no use for: pictures, ids of the file, bookkeeping. */
 const LEFT_OUT = new Set([
@@ -136,8 +146,9 @@ export function finishedDocuments(ctx: IntakeContext, files: RunFiles): Map<stri
   const proposals = [...buildReview(files).items.values()]
     .filter((i) => i.status === 'proposed' && i.result.verdict === 'change')
     .map((i) => overlayRecord(i.result, { hash: '', call: i.call, dnd5e: i.dnd5e, at: '' }));
-  const { reading } = overlayExport(ctx.brew, withAccepted(files.overlay, proposals), ctx.families, ctx.exporter);
-  const sides = new Map([...Object.entries(files.overlay.records), ...proposals.map((p) => [p.id, p] as const)].map(([id, r]) => [id, r.side?.entry]));
+  const accepted = currentOverlay(files.overlay, files.state);
+  const { reading } = overlayExport(ctx.brew, withAccepted(accepted, proposals), ctx.families, ctx.exporter);
+  const sides = new Map([...Object.entries(accepted.records), ...proposals.map((p) => [p.id, p] as const)].map(([id, r]) => [id, r.side?.entry]));
   return new Map([...reading.byRecord].map(([id, d]) => [id, withSpellNames(d.data, castNames(sides.get(id)), ctx.reading.names)]));
 }
 

@@ -252,7 +252,7 @@ export const listBuilds = (): Promise<BuildListing[]> =>
 export const setAsideIntake = (file: string): Promise<string | null> =>
   rpc(
     () => setAsideIntakeFolder(file),
-    async () => (await postJson<{ path: string | null }>(intakeUrl(file), { op: 'set-aside' })).path,
+    async () => (await postJson<{ path: string | null }>(intakeUrl(file), { op: 'set-aside-folder' })).path,
   );
 
 /** The input a build kept; an empty markdown when there is none. */

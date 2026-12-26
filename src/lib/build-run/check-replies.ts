@@ -8,6 +8,8 @@ import {
   CONVERT_KIND,
   convertCalls,
   headingOwners,
+  missingSections,
+  nameWords,
   outlineText,
   recordKey,
   sectionItems,
@@ -15,13 +17,17 @@ import {
   SORT_TEMPLATE,
   sortCalls,
   withItemRest,
+  type BuildCallState,
   type BuildFailure,
+  type BuildState,
   type OutlineSection,
   type SectionType,
 } from '#lib/engine/build/index.ts';
+import { tellTaleLines } from '#lib/engine/convert/index.ts';
 import { callId, textHash, type IntakeCallMeta } from '#lib/engine/intake/index.ts';
+import type { Obj } from '#lib/util.ts';
 import { advanceBuild } from './advance.ts';
-import { apiBuildIo, type BuildIo } from './io.ts';
+import { apiBuildIo, type BuildIo, type BuildSourceFiles } from './io.ts';
 import { converterData } from './read-book.ts';
 import {
   byFirstSection,
@@ -44,11 +50,30 @@ const failureNote = (failures: BuildFailure[]): string =>
 const alreadyConverted = (f: BuildFailure): boolean => f.reason.startsWith('already converted');
 
 /**
+ * The sections of a record request that each need a record of their own. The rest go into the record of one
+ * before them: a class's or subclass's next features, the rest of a magic item, a creature's lore.
+ */
+function needRecord(call: BuildCallState, build: BuildState, outline: OutlineSection[], lines: string[], src: BuildSourceFiles): string[] {
+  if (call.type === 'class' || call.type === 'subclass') return call.sections.filter((id) => build.starts?.includes(id));
+  if (call.type === 'creature') {
+    const byId = new Map(outline.map((s) => [s.id, s]));
+    return call.sections.filter((id) => {
+      const s = byId.get(id);
+      return !!s && tellTaleLines(lines, s.start, s.end).creature.length > 0;
+    });
+  }
+  if (call.type !== 'item') return call.sections;
+  const items = sectionItems(outline, lines, src.converted?.itemPassages, build.types);
+  const withRest = new Set(withItemRest(Object.keys(items), outline, build.types, items));
+  return call.sections.filter((id) => items[id] || !withRest.has(id));
+}
+
+/**
  * Check the replies of build requests that came back and aren't checked yet.
  * A sort reply's types are kept; a convert reply's records are kept per
- * request (`results/<id>.json`). A section that failed is asked again once,
- * alone, with the reason; if it fails again it goes to `build.failed`. Then
- * the run moves on as far as it can.
+ * request (`results/<id>.json`). A section that failed, or that no record
+ * came back for, is asked again once, alone, with the reason; if it fails
+ * again it goes to `build.failed`. Then the run moves on as far as it can.
  */
 export async function checkBuildReplies(
   file: string,
@@ -79,15 +104,20 @@ export async function checkBuildReplies(
   const validate = (await io.validator?.().catch(() => null)) ?? undefined;
   const kept = await io.buildResults(file, Object.keys(build.calls));
 
-  // Names already converted: the converter's, and every request checked so far.
+  // The records already converted, and their names: the converter's, and every request checked so far.
   const taken = new Set<string>();
-  for (const [prop, list] of convertedLists(src.converted)) for (const r of list) taken.add(recordKey(prop, r));
+  const have: Record<string, Obj[]> = {};
+  const keep = (prop: string, list: Obj[]): void => {
+    (have[prop] ??= []).push(...list);
+    for (const r of list) taken.add(recordKey(prop, r));
+  };
+  for (const [prop, list] of convertedLists(src.converted)) keep(prop, list);
   // A reply that repeats a record the converter made (a request names them) loses nothing: no failure.
   const converterMade = (f: BuildFailure): boolean =>
     alreadyConverted(f) && !!f.name && convertedLists(src.converted).some(([prop, list]) => list.some((r) => recordKey(prop, r) === recordKey(prop, { name: f.name })));
   for (const c of Object.values(build.calls))
     if (c.status !== 'sent')
-      for (const [prop, list] of Object.entries(kept[c.id]?.records ?? {})) for (const r of list) taken.add(recordKey(prop, r));
+      for (const [prop, list] of Object.entries(kept[c.id]?.records ?? {})) keep(prop, list);
 
   for (const call of todo) {
     const text = replies[call.id];
@@ -114,7 +144,7 @@ export async function checkBuildReplies(
         }
       if (failed.length && call.attempts < 2) {
         const left = failed.map((f) => byId.get(f.section)!);
-        again = sortCalls(left, callTokens, build.source, { now, force: true }).map((c) => {
+        again = sortCalls(left, callTokens, build.source, { now }).map((c) => {
           const id = callId(
             SORT_KIND,
             c.sections.map((sid) => ({ id: sid, hash: textHash(`${byId.get(sid)!.heading}${byId.get(sid)!.lead}`) })),
@@ -159,7 +189,30 @@ export async function checkBuildReplies(
             lost.set(normName(f.name), { section: f.section, name: f.name, reason: `asked again, but the answer left it out (the first answer: ${f.reason})` });
         failed.push(...lost.values());
       }
-      for (const [prop, list] of Object.entries(got.records)) for (const r of list) taken.add(recordKey(prop, r));
+      // A section nothing came back for fails too. One asked again only over a repeated name had its record the first time.
+      const settled = (id: string): boolean => {
+        const was = earlier.filter((f) => f.section === id);
+        return failed.some((f) => f.section === id && !alreadyConverted(f)) || (was.length > 0 && was.every(alreadyConverted));
+      };
+      const missing = missingSections({
+        ids: needRecord(call, build, outline, lines, src).filter((id) => !settled(id)),
+        type,
+        outline,
+        texts: Object.fromEntries(Object.entries(texts).filter(([id]) => build!.types[id] === type || call.sections.includes(id))),
+        records: got.records,
+        kept: have,
+      });
+      for (const { section, sameName } of missing) {
+        const name = nameWords(byId.get(section)?.heading ?? '');
+        // Its record came back under a name that's taken: say that once, on the section it is.
+        if (sameName)
+          failed.splice(0, failed.length, ...failed.filter((f) => !(alreadyConverted(f) && nameWords(f.name ?? '') === name)));
+        failed.push({
+          section,
+          reason: sameName ? 'another record has this name, so this section’s record needs a name of its own' : 'the answer has no record of this section',
+        });
+      }
+      for (const [prop, list] of Object.entries(got.records)) keep(prop, list);
       await io.saveBuildResult(file, call.id, { records: got.records, failed });
 
       if (failed.length && call.attempts < 2) {

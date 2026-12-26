@@ -2,6 +2,7 @@
   FolderName - Send to Foundry: what the book's folder is called in the
   Compendium sidebar. Shows the name the world has for it, or the one a new
   folder gets there; `name` is sent with the export, which renames the folder.
+  Compendia the GM keeps in another folder stay there, so it says that instead.
   Empty with a module older than 1.19.0, which can't say or rename.
 -->
 <script lang="ts">
@@ -35,7 +36,7 @@
       (f) => {
         if (gone) return;
         found = f;
-        name = f.name;
+        name = f.stays === undefined ? f.name : '';
       },
       // The send goes on with the title, as without this field.
       () => {},
@@ -46,7 +47,15 @@
   });
 </script>
 
-{#if found}
+{#if found?.stays !== undefined}
+  {found.stays || 'None'}
+  <p class="folder-name-note">
+    {found.stays
+      ? "This book's compendia are in this folder already, and stay there."
+      : "This book's compendia aren't in a folder, and stay that way."}
+    To move them, make or pick a folder in Foundry's Compendium tab and drag them there.
+  </p>
+{:else if found}
   <TextInput bind:value={name} aria-label="Compendium folder" {disabled} />
   {#if found.made}
     <p class="folder-name-note">This world already has it. A new name renames it.</p>

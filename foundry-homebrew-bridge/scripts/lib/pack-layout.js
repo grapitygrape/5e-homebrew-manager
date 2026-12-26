@@ -15,6 +15,8 @@
  * Pure: no `game`, `ui` or `document`, so Vitest runs it directly.
  */
 
+import { packSlug } from './write.js';
+
 /** What marks a compendium as an export's: `flags[SCOPE].export`. */
 export const EXPORT_FLAG = 'export';
 
@@ -62,13 +64,29 @@ export function exportIdentity(value) {
   return source && key ? { source, key } : null;
 }
 
-const sameExport = (a, b) =>
-  !!a && !!b && norm(a.source) === norm(b.source) && a.key === b.key;
+/** The name an export's new compendium gets, unless another has it. */
+export const exportPackName = ({ source, key }) => packSlug(`${source} ${key}`);
+
+/**
+ * The world compendia an export of this book made. Foundry's Duplicate copies
+ * the mark too, so the mark holds the name the compendium was made with
+ * (`pack`): under another name it's the GM's own copy, never written to.
+ * Compendia from before 1.19.0 have no name in the mark.
+ * @param {{ packageType: string, name?: string, flag?: object|null }[]} packs
+ * @param {string} source
+ */
+export const bookPacks = (packs, source) =>
+  (packs ?? []).filter((p) => {
+    const made = p.packageType === 'world' && exportIdentity(p.flag);
+    return !!made && norm(made.source) === norm(source) && (!p.flag.pack || p.flag.pack === p.name);
+  });
 
 /**
  * Which compendium an export of `want` writes into: the pack `want.id` names
  * (a module's pack), else the world compendium marked for this book and key.
- * @param {{ id: string, packageType: string, flag?: object|null }[]} packs
+ * Of two (one is a copy from before the mark held a name), the one with the
+ * name an export gives.
+ * @param {{ id: string, packageType: string, name?: string, flag?: object|null }[]} packs
  * @param {{ source?: string, key?: string, id?: string }} want
  * @returns {{ id: string, by: 'id'|'flag' } | null}
  */
@@ -80,9 +98,8 @@ export function findExportPack(packs, want) {
   }
   const me = exportIdentity(want);
   if (!me) return null;
-  const hit = list.find(
-    (p) => p.packageType === 'world' && sameExport(exportIdentity(p.flag), me),
-  );
+  const marked = bookPacks(list, me.source).filter((p) => exportIdentity(p.flag).key === me.key);
+  const hit = marked.find((p) => p.name === exportPackName(me)) ?? marked[0];
   return hit ? { id: hit.id, by: 'flag' } : null;
 }
 

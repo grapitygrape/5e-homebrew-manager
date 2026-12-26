@@ -143,6 +143,7 @@ import {
   CREATURE_FEATURE_PROPS,
   SIDE_KEYS,
   matchKeys,
+  readSideData,
   type SideData,
   type SideDataIndex,
   type SideEntry,
@@ -2725,6 +2726,40 @@ export function addSubEntities(
         `side data: the export's Items compendium isn't known, so the grant points at ${UNLINKED_PACK}`,
       );
   }
+}
+
+/** Records written inside another one's documents: a file has no array of
+ * them, so their side data is counted as it stands. */
+const INSIDE_PROPS = ['raceFeature', 'backgroundFeature'];
+
+/**
+ * How many items a file's side data brings along (`subEntities`), so that a
+ * file with no items of its own still gets an Items compendium. Each counts
+ * once, and one the file holds itself not at all.
+ */
+export function subItemCount(brew: Record<string, unknown>): number {
+  const index = readSideData(brew);
+  const records = (prop: string) =>
+    (Array.isArray(brew[prop]) ? (brew[prop] as unknown[]) : []).filter(
+      isObject,
+    );
+  const keyOf = (r: Raw) => key3('item', r.name, r.source);
+  const own = new Set([...ITEM_PROPS].flatMap(records).map(keyOf));
+  const found = new Set<string>();
+  for (const [prop, keys] of Object.entries(SIDE_KEYS)) {
+    if (CREATURE_FEATURE_PROPS.includes(prop)) continue;
+    const sides = INSIDE_PROPS.includes(prop)
+      ? index.entries.filter((e) => keys.includes(e.key)).map((e) => e.entry)
+      : records(prop).map((r) => index.peek(prop, r)?.data);
+    for (const side of sides) {
+      if (!side || side.isIgnored === true || !isObject(side.subEntities))
+        continue;
+      const items = side.subEntities.item;
+      for (const item of Array.isArray(items) ? items.filter(isObject) : [])
+        if (!item._copy && !own.has(keyOf(item))) found.add(keyOf(item));
+    }
+  }
+  return found.size;
 }
 
 export interface SideDataExport {

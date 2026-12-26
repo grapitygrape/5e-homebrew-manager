@@ -53,6 +53,7 @@ import {
   applySideDataToExport,
   ITEM_PROPS as ITEM_WRITER_PROPS,
   sideDataGives,
+  subItemCount,
 } from './side-data.ts';
 import { applyFolders } from './folders.ts';
 import { addPictures } from './pictures.ts';
@@ -106,7 +107,7 @@ export interface FoundryTypeWriter {
   /** The keys the dialog counts (default: all of them); features ride along with their class. */
   counts?: string[];
   /** What it writes from elsewhere in the file (roll tables inside items
-   * and books): counted too, so a file without its own keys still exports. */
+   * and books, items in side data): counted too, so a file without its own keys still exports. */
   inside?: (brew: Record<string, unknown>) => number;
   /** Another writer's key this one is part of: `types` naming that key
    * selects it too (a deck's card pages with the deck). */
@@ -178,6 +179,8 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     // Generic magic variants as enchantments (decision 40).
     covers: ['baseitem', 'magicvariant'],
     accepts: itemExported,
+    // Items another record's side data brings along (`addSubEntities`).
+    inside: subItemCount,
   },
   {
     key: 'feat',

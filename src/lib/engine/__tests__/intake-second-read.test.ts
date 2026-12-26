@@ -93,8 +93,8 @@ describe('the second read: request and reply', () => {
     expect(secondReadBatches([long, record()]).map((b) => b.length)).toEqual([1, 1]);
   });
 
-  it('reads the verdicts by entry, and leaves out what the reply garbled', () => {
-    const got = readSecondReply([record(1), record(2), record(3)], '```json\n{"1":{"verdict":"wrong","why":"It rolls 3d6."},"2":{"verdict":"great"}}\n```', 'now');
+  it('reads the verdicts by entry without the written check, and leaves out what the reply garbled', () => {
+    const got = readSecondReply([record(1), record(2), record(3)], '```json\n{"1":{"check":[["3d8 fire","3d6 fire","no"]],"verdict":"wrong","why":"It rolls 3d6."},"2":{"verdict":"great"}}\n```', 'now');
     expect([...got]).toEqual([[`${id}1`, { verdict: 'wrong', why: 'It rolls 3d6.', at: 'now' }]]);
     expect(() => readSecondReply([record()], 'Sorry, no.', 'now')).toThrow();
   });
@@ -198,6 +198,7 @@ describe('plainParts', () => {
     expect(effect([], { statuses: ['prone'], duration: { expiry: 'sourceStart' } })).toBe("Prone, until the start of the user's next turn");
     const add = (key: string, value: string) => ({ key: `system.${key}`, type: 'add', value });
     expect(effect([add('traits.di.value', 'fire'), add('traits.di.value', 'cold'), add('traits.ci.value', 'charmed'), add('traits.ci.value', 'frightened')])).toBe("Immunity to fire and cold, can't be charmed or frightened");
+    expect(effect([add('traits.dr.value', '-fire'), add('traits.ci.value', '-charmed')])).toBe('No resistance to fire, can be charmed');
     expect(effect(['mwak', 'rwak', 'msak', 'rsak'].map((a) => add(`rolls.attack.${a}.bonus`, '-2')))).toBe('Attacks -2');
     expect(effect([add('abilities.dex.save.roll.mode', '1'), add('skills.ste.roll.mode', '1'), { ...add('skills.ste.value', '1'), type: 'upgrade' }])).toBe('Advantage on Dexterity saves and Stealth checks, proficient in Stealth');
     expect(effect([{ key: 'system.attributes.movement.speeds.fly', type: 'upgrade', value: '30' }, { key: 'system.attributes.movement.multiplier', type: 'multiply', value: '0.5' }])).toBe('Fly speed at least 30, speed halved');

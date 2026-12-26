@@ -3,7 +3,7 @@
  * lib/connection.js, like foundry-match.test.ts does, so the shipped code is
  * what's tested.
  */
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   BACKOFF,
   DEFAULT_MANAGER_URLS,
@@ -80,5 +80,48 @@ describe('readProbe', () => {
       kind: 'error',
       message: 'HTTP 500',
     });
+  });
+});
+
+describe("an answer that can't be delivered", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('is reported when a proxy turns it away, which the browser shows as a failed fetch', async () => {
+    const on: Record<string, (e: { data: string }) => void> = {};
+    const posts: { requestId?: string; ok?: boolean; error?: string }[] = [];
+    vi.stubGlobal('Hooks', { on() {}, once() {}, call() {}, callAll() {} });
+    vi.stubGlobal('window', { location: { origin: 'http://localhost:30000' }, addEventListener() {} });
+    vi.stubGlobal('game', {
+      settings: { get: () => 'http://manager.test' },
+      modules: new Map(),
+      packs: [],
+      i18n: { localize: (k: string) => k, format: (k: string) => k },
+    });
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        addEventListener(name: string, fn: (e: { data: string }) => void) {
+          on[name] = fn;
+        }
+        close() {}
+      },
+    );
+    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
+      if (!url.endsWith('/api/foundry/result')) return { ok: true, status: 200 };
+      posts.push(JSON.parse(init!.body!));
+      if (posts.length === 1) throw new TypeError('Failed to fetch');
+      return { ok: true, status: 200 };
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const bridge = await import('../../../../foundry-homebrew-bridge/scripts/bridge.js');
+    bridge.connect();
+    on.hello({ data: '{"clientId":"c1"}' });
+    on.command({ data: '{"requestId":"r1","action":"ping"}' });
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]).toMatchObject({ requestId: 'r1', ok: false, error: 'HM-BRIDGE.err-answer-lost' });
+    bridge.disconnect();
   });
 });

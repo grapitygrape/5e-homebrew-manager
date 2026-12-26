@@ -596,8 +596,6 @@ export interface PackFolderPlacement {
   moved: boolean;
   /** The folder it's in now; another one when the GM moved it there. */
   in: string | null;
-  /** The bridge's folder it left was empty and removed (module 1.16.0). */
-  removed?: boolean;
 }
 
 export interface BridgeResult {
@@ -651,6 +649,8 @@ export interface BridgeResult {
   reload?: boolean;
   /** A bookFolder: the world has it; `name` is what it's called. */
   made?: boolean;
+  /** A bookFolder: where the book's compendia are and stay (`BookFolder.stays`). */
+  stays?: string;
   /** A packWrite: documents written, how many of them replaced ones already there. Refusals are in `failed`. */
   written?: number;
   replaced?: number;

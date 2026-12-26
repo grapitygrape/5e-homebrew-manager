@@ -14,6 +14,7 @@
   import { planFoundryExport, runFoundryExport, type ExportOutcome, type ExportProgress } from '#lib/foundry-export.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
   import type { SendPage } from '#lib/state/send-page.svelte.ts';
+  import { WorldPick } from '#lib/state/world-pick.svelte.ts';
   import Bar from '#lib/ui/Bar.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Link from '#lib/ui/Link.svelte';
@@ -22,6 +23,7 @@
   import { errorText, formatNumber, plural } from '#lib/util.ts';
   import BookFileModal from './BookFileModal.svelte';
   import FolderName from './FolderName.svelte';
+  import ManualNotes from './ManualNotes.svelte';
   import StepHead from './StepHead.svelte';
 
   let { page }: { page: SendPage } = $props();
@@ -30,7 +32,6 @@
   const LISTED = 3;
 
   let installs = $state<FoundryInstall[]>([]);
-  let chosen = $state('');
   let working = $state(false);
   let progress = $state<ExportProgress | null>(null);
   let outcome = $state.raw<ExportOutcome | null>(null);
@@ -42,7 +43,9 @@
 
   const clients = $derived(foundry.status.clients);
   // With several worlds nothing is picked for you, so a book can't land in the wrong one.
-  const world = $derived(clients.find((c) => c.clientId === chosen) ?? (clients.length === 1 ? clients[0] : undefined));
+  const pick = new WorldPick();
+  const world = $derived(pick.world(clients));
+  const gone = $derived(pick.gone(clients));
   const tooOld = $derived(!!world && !(world.features ?? []).includes(BRIDGE_FEATURES.packLayout));
 
   const total = $derived(page.entries?.length ?? 0);
@@ -55,11 +58,6 @@
     Object.values(page.files?.overlay.records ?? {}).filter((r) => r.native?.some((n) => !n.written)).length,
   );
   const book = $derived(page.title || page.file);
-
-  // A world that goes away takes its choice with it.
-  $effect(() => {
-    if (chosen && !clients.some((c) => c.clientId === chosen)) chosen = '';
-  });
 
   onMount(() => {
     // Install addresses only make the world names clearer.
@@ -77,6 +75,7 @@
     progress = null;
     let step = '';
     try {
+      await page.settle();
       const plan = await planFoundryExport(page.file);
       const packs = Object.fromEntries(plan.choices.filter((c) => c.supported).map((c) => [c.key, c.packLabel]));
       outcome = await runFoundryExport({
@@ -121,22 +120,7 @@
   {/if}
 
   {#if page.manual.length}
-    <section class="send-manual">
-      <h3>Manual steps</h3>
-      <p class="send-muted">
-        Foundry can't automate these.{outcome.manualSteps
-          ? " They're also in the Manual Steps journal in the book's folder, which you can delete."
-          : ''}
-      </p>
-      <dl class="send-rows send-rows-long">
-        {#each page.manual as m, i (i)}
-          <div class="send-manual-row">
-            <dt>{m.name}</dt>
-            {#each m.notes as n, j (j)}<dd>{n}</dd>{/each}
-          </div>
-        {/each}
-      </dl>
-    </section>
+    <ManualNotes steps={page.manual} journal={!!outcome.manualSteps} />
   {/if}
 {:else}
   <!-- ── Ready to send ─────────────────────────────────────────────────── -->
@@ -161,16 +145,27 @@
     <div class="send-row">
       <dt>World</dt>
       <dd>
-        {#if !clients.length}
-          <StatusText variant="warning">No world is open.</StatusText> Open yours in Foundry with the Homebrew Manager module
-          on, and it shows up here.
-        {:else if clients.length === 1}
-          {worldLabel(clients[0], installs)}
-        {:else}
-          <SelectInput bind:value={chosen} aria-label="World" disabled={working}>
+        {#if world && clients.length === 1}
+          {worldLabel(world, installs)}
+        {:else if clients.length}
+          <SelectInput
+            bind:value={() => world?.clientId ?? '', (id) => pick.choose(clients.find((c) => c.clientId === id))}
+            aria-label="World"
+            disabled={working}
+          >
             <option value="">Choose a world</option>
             {#each clients as c (c.clientId)}<option value={c.clientId}>{worldLabel(c, installs)}</option>{/each}
           </SelectInput>
+        {:else if !gone}
+          <StatusText variant="warning">No world is open.</StatusText> Open yours in Foundry with the Homebrew Manager module
+          on, and it shows up here.
+        {/if}
+        {#if gone}
+          <StatusText as="p" variant="warning"
+            >{worldLabel(gone, installs)} isn't open now. Send stays off until it's back{clients.length
+              ? ' or you choose another'
+              : ''}.</StatusText
+          >
         {/if}
         {#if tooOld}
           <StatusText as="p" variant="error"
@@ -221,7 +216,7 @@
 {/if}
 
 {#if options}
-  <FoundryExportModal file={page.file} {clients} onclose={() => (options = false)} />
+  <FoundryExportModal file={page.file} {clients} {pick} manual={page.manual} before={page.settle} onclose={() => (options = false)} />
 {/if}
 {#if bookFile}
   <BookFileModal file={page.file} onclose={() => (bookFile = false)} onwritten={() => page.open()} />
@@ -236,11 +231,6 @@
     & dd {
       margin: 0;
     }
-  }
-
-  .send-rows-long {
-    max-block-size: 28rem;
-    overflow-y: auto;
   }
 
   .send-row {
@@ -276,32 +266,7 @@
     margin-block-end: var(--space-4);
   }
 
-  /* ── Send - Manual Steps ──────────────────────────────────────────────── */
-  .send-manual {
-    display: grid;
-    gap: var(--space-2);
-
-    & h3 {
-      margin: 0;
-      font-size: var(--text-base);
-    }
-  }
-
-  .send-manual-row {
-    padding-block: var(--space-2);
-    border-block-start: 1px solid var(--border);
-
-    & dt {
-      font-weight: var(--font-weight-semibold);
-    }
-
-    & dd {
-      color: var(--text-figure);
-      font-size: var(--text-sm);
-      text-wrap: pretty;
-    }
-  }
-
+  /* ── Send - Refused ───────────────────────────────────────────────────── */
   .send-refused {
     margin-block: 0 var(--space-4);
     padding-inline-start: var(--space-5);

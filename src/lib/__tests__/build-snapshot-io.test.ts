@@ -13,11 +13,12 @@ const api = vi.hoisted(() => ({
   getPreviewData: vi.fn(),
   getPreviewSiteFiles: vi.fn(),
   saveFoundrySnapshot: vi.fn(async () => ({ dir: 'd' })),
+  listHomebrewFiles: vi.fn(),
+  getSchemaMap: vi.fn(),
 }));
 vi.mock('../intake-run.ts', () => ({ apiIntakeIo: {} }));
 vi.mock('#lib/api/index.ts', () => ({
   createHomebrewFile: vi.fn(),
-  listHomebrewFiles: vi.fn(),
   getGuide: vi.fn(),
   getBuildSource: vi.fn(),
   saveBuildSource: vi.fn(),
@@ -44,6 +45,18 @@ const rodPrice = (): Doc['system']['price'] => {
   const file = written().find((f) => f.name === 'item.json')!;
   return (JSON.parse(file.text) as { documents: Doc[] }).documents.find((d) => d.name === 'Glimmer Rod')!.system.price;
 };
+
+describe('the source ids in use', () => {
+  it("are each homebrew file's, and the official books' from the schema", async () => {
+    api.listHomebrewFiles.mockResolvedValue({ homebrew: { files: [{ file: 'Ada; Glimmer Guide.json', sources: [{ json: 'GlimmerGuide' }, { json: 'GlimmerExtra' }] }] } });
+    api.getSchemaMap.mockResolvedValue({ 'brew/sources-5etools.json': { $defs: { sources: { enum: ['NewOfficialBook'] } } } });
+    const used = await apiBuildIo.sourceIds!();
+    expect(used.get('glimmerextra')).toBe('Ada; Glimmer Guide.json');
+    expect(used.get('newofficialbook')).toBe('');
+    expect(used.get('phb')).toBe('');
+    expect(used.has('something')).toBe(false);
+  });
+});
 
 describe('the saved Foundry version', () => {
   beforeEach(() => {

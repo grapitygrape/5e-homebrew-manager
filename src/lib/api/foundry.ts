@@ -297,6 +297,8 @@ export interface OpenedPack {
 export interface BookFolder {
   name: string;
   made: boolean;
+  /** The book's compendia are all in this folder ('' for none), not the book's, and an export leaves them there. */
+  stays?: string;
 }
 
 /** The book's folder in a world (module 1.19.0); `folder` is where an export would put it, outermost first. */
@@ -306,7 +308,11 @@ export const getFoundryBookFolder = async (clientId: string, source: string, fol
     { action: 'bookFolder', source, folder },
     "Foundry couldn't say which folder the book has.",
   );
-  return { name: result.name ?? folder.at(-1) ?? '', made: result.made ?? false };
+  return {
+    name: result.name ?? folder.at(-1) ?? '',
+    made: result.made ?? false,
+    ...(result.stays !== undefined && { stays: result.stays }),
+  };
 };
 
 /** What the bridge (1.16.0) needs to find, make and lay out an export's

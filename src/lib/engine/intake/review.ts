@@ -16,7 +16,7 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import { isBuildKind } from '../build/types.ts';
-import { appliedHash, overlayRecord, withAccepted, type IntakeOverlay } from './overlay.ts';
+import { appliedHash, currentOverlay, overlayRecord, withAccepted, type IntakeOverlay } from './overlay.ts';
 import { untag, type CheckedRecord, type ReviewFlag } from './reply.ts';
 import {
   decide,
@@ -413,7 +413,7 @@ export function applyStaged(
   }
   return {
     state: next,
-    overlay: accepted.length ? withAccepted(overlay, accepted) : overlay,
+    overlay: currentOverlay(accepted.length ? withAccepted(overlay, accepted) : overlay, next),
     accepted: accepted.length,
     rejected,
     redo,

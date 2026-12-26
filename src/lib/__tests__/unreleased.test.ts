@@ -4,6 +4,7 @@
  */
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { isRedirect } from '@sveltejs/kit';
+import { RELEASED } from '../state/unreleased.svelte.ts';
 
 /** A page module, typed loosely: each route's load takes its own event type. */
 type PageModule = { load: (event: never) => unknown };
@@ -36,8 +37,8 @@ afterEach(() => {
 
 describe('unreleased pages', () => {
   for (const page of Object.keys(PAGES)) {
-    it(`${page} goes home in a release build and opens in a dev build`, async () => {
-      expect(await lands(page, false)).toBe('/');
+    it(`${page} opens in a dev build, and in a release build once it is released`, async () => {
+      expect(await lands(page, false)).toBe(RELEASED ? '' : '/');
       expect(await lands(page, true)).toBe('');
     });
   }

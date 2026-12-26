@@ -353,6 +353,10 @@ const NO_ACTIVITIES = new Set(['loot', 'container', 'backpack']);
 const NO_PROFICIENCY = new Set(['ring', 'rod', 'trinket', 'vehicle', 'wand', 'wondrous']);
 /** What a recovery does: all of them back, all of them gone, or as many as a formula says. */
 const RECOVERIES = ['recoverAll', 'loseAll', 'formula'];
+/** Traits that are a list: a minus before the value takes it off the list. */
+const LISTED_TRAIT = /traits\.(?:dr|di|dv|dm|ci)\.value$/;
+const MINUS = /^\s*-\s*/;
+
 /** The fields of an activity its item's or spell's own stand in for, until "override" says otherwise. */
 const OVERRIDABLE = ['activation', 'range', 'target', 'duration'];
 /** When an effect ends, beside a length of time: a turn of its source or target, or a rest. */
@@ -1234,13 +1238,17 @@ export function checkReply(
                 ? `${ew}: ${String(ch.key)} is an item's, which only an effect with "type": "enchantment" changes`
                 : `${ew}: change key ${String(ch.key)} isn't one ${enchants ? 'of the ITEM KEYS' : "dnd5e's own content uses"}`,
           );
+        // Foundry's own "subtract" on a list, in the way dnd5e writes it: "add" with a minus.
+        const listed = LISTED_TRAIT.test(String(ch.key));
+        if (listed && ch.mode === 'subtract') Object.assign(ch, { mode: 'add', value: `-${String(ch.value).replace(MINUS, '')}` });
+        const listValue = listed && ch.mode === 'add' ? String(ch.value ?? '').replace(MINUS, '') : ch.value;
         c.enumIs(`${ew} change mode`, ch.mode, ['add', 'override', 'upgrade', 'downgrade', 'multiply', 'custom']);
         c.enumIs(`${ew} replacement`, ch.replacement, ['origin', 'target']);
         const whose = enchants ? undefined : whoseNumbers(ch, (rest.transfer ?? own?.transfer) !== true && applied.has(fullId(rest.foundryId)));
         if (whose) c.errors.push(`${ew}: ${whose}`);
-        if (/traits\.(dr|di|dv|dm)\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, ch.value, e.damage);
+        if (/traits\.(dr|di|dv|dm)\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, listValue, e.damage);
         if (/details\.type\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, ch.value, e.creatureTypes);
-        if (/traits\.ci\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, ch.value, e.conditions);
+        if (/traits\.ci\.value$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, listValue, e.conditions);
         if (/traits\.size$/.test(String(ch.key))) {
           if (ch.mode !== 'add') c.enumIs(`${ew} size`, ch.value, e.sizes);
           else if (!/^[+-]?[1-9]$/.test(String(ch.value).trim()))
@@ -1250,8 +1258,8 @@ export function checkReply(
         if (/\.ac\.formulas$/.test(String(ch.key)) && (ch.mode !== 'add' || (isObj(ch.value) && !ch.value.formula)))
           c.errors.push(`${ew}: ${String(ch.key)} takes mode "add" and a value like {"formula": "13 + @abilities.dex.mod"}`);
         if (!enchants) continue;
-        if (ch.key === 'system.properties') c.enumIs(`${ew} property`, String(ch.value).replace(/^\s*-\s*/, ''), e.properties);
-        if (/damage\.(base\.)?types$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, String(ch.value).replace(/^\s*-\s*/, ''), e.damage);
+        if (ch.key === 'system.properties') c.enumIs(`${ew} property`, String(ch.value).replace(MINUS, ''), e.properties);
+        if (/damage\.(base\.)?types$/.test(String(ch.key))) c.enumIs(`${ew} ${String(ch.key)}`, String(ch.value).replace(MINUS, ''), e.damage);
         if (ch.key === 'system.damage.parts') {
           if (isObj(ch.value)) c.damage(`${ew} damage`, [ch.value]);
           else c.errors.push(`${ew}: the value of system.damage.parts is a DAMAGE, {"number": 1, "denomination": 4, "types": ["cold"]}`);

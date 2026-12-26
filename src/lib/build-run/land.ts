@@ -6,12 +6,14 @@
 import { ID_PROPS } from '#lib/engine/audit/brew-merge.ts';
 import {
   CONVERT_KIND,
+  fileNameProblem,
   mergeParts,
   outlineText,
   PART_PROPS,
   recordKey,
   sectionItems,
   sectionOfName,
+  shownWords,
   type BuildConverted,
   type BuildFailure,
   type BuildResult,
@@ -23,6 +25,7 @@ import {
   assembleBrew,
   bookContents,
   bookCoverage,
+  COVERAGE_ACCEPT,
   listedCoverage,
   ownArmorClass,
   type BookSection,
@@ -41,7 +44,7 @@ import {
   sectionTexts,
 } from './run-state.ts';
 
-/** A text section a request wrote, placed by the outline section its request starts at. */
+/** A text section a request wrote, placed by its own outline section. */
 interface BookPiece {
   pos: number;
   sec: Obj;
@@ -55,7 +58,10 @@ interface BookPiece {
  * stands at the outline section of its name, else just after the one before.
  * A request's section replaces the converter's copy of it (a section the
  * converter held only in part is asked again): the chapter of its name, else
- * the first section of its name in the chapter it falls in.
+ * the first section of its name in the chapter it falls in. A copy that says
+ * more than the request's section stays beside it: a chapter's title page
+ * and its text can have one heading, and the sections under a heading are
+ * asked, or not, on their own.
  */
 function mergedBook(
   converted: BuildConverted | undefined,
@@ -76,19 +82,24 @@ function mergedBook(
   });
   const seen = new Set(chapters.map((s) => JSON.stringify(s)));
   const own = [...placed];
+  const holds = (p: BookPiece, copy: Obj): boolean => {
+    const said = new Set(shownWords(p.sec));
+    const words = shownWords(copy.entries);
+    return words.filter((w) => said.has(w)).length * 100 >= words.length * COVERAGE_ACCEPT;
+  };
   const dropCopy = (p: BookPiece): void => {
     const name = normName(typeof p.sec.name === 'string' ? p.sec.name : p.heading);
     const host = own.filter((c) => c.pos <= p.pos).at(-1);
     if (!name || !host || !placed.includes(host)) return;
     if (normName(String(host.sec.name ?? '')) === name) {
-      placed.splice(placed.indexOf(host), 1);
+      if (holds(p, host.sec)) placed.splice(placed.indexOf(host), 1);
       return;
     }
     const drop = (list: unknown): boolean => {
       if (!Array.isArray(list)) return false;
       for (const [i, x] of list.entries()) {
         if (!x || typeof x !== 'object') continue;
-        if (normName(String((x as Obj).name ?? '')) === name) {
+        if (normName(String((x as Obj).name ?? '')) === name && holds(p, x as Obj)) {
           list.splice(i, 1);
           return true;
         }
@@ -169,11 +180,17 @@ function landedBrew(
       if (ID_PROPS.has(prop)) {
         // The run writes its own book head; a request's text sections join its one book.
         if (prop === 'bookData' || prop === 'adventureData') {
-          const first = outline[posOf.get(call.sections[0]) ?? -1];
+          // Each stands at the request's section of its name; one of no such name, where the one before it does.
+          const left = [...call.sections];
+          let id = left[0];
           for (const rec of list)
             for (const sec of Array.isArray(rec.data) ? rec.data : [])
-              if (sec && typeof sec === 'object')
-                pieces.push({ pos: posOf.get(call.sections[0]) ?? outline.length, sec: sec as Obj, heading: first?.heading ?? source.full });
+              if (sec && typeof sec === 'object') {
+                const name = normName(String((sec as Obj).name ?? ''));
+                const at = left.findIndex((s) => normName(outline[posOf.get(s) ?? -1]?.heading ?? '') === name);
+                if (at >= 0) [id] = left.splice(at, 1);
+                pieces.push({ pos: posOf.get(id) ?? outline.length, sec: sec as Obj, heading: outline[posOf.get(id) ?? -1]?.heading ?? source.full });
+              }
         }
         continue;
       }
@@ -257,6 +274,9 @@ export function measure(src: BuildSourceFiles, brewText: string): BuildState['co
 /** Write the new brew from what was converted; a copy a stopped run already wrote is taken as written. */
 export async function land(file: string, io: BuildIo, start: BuildState): Promise<string> {
   let build = start;
+  // Runs from before the name was checked at the start.
+  const problem = fileNameProblem(build.source.file);
+  if (problem) throw new Error(`${problem} Change the file name on Build New Source, and the run goes on.`);
   const src = await io.loadSource(file);
   const results = await io.buildResults(file, Object.keys(build.calls));
   const outline = outlineFor(src, build);

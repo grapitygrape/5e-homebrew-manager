@@ -14,6 +14,9 @@
  */
 import { redirect } from '@sveltejs/kit';
 
+/** True puts them in every build, and takes the setting to hide them away. */
+export const RELEASED: boolean = false;
+
 export const HIDE_UNRELEASED_STORAGE_KEY = 'hbm-hide-unreleased';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
@@ -30,15 +33,17 @@ function readHidden(store: Store | null): boolean {
 }
 
 export class Unreleased {
-  /** True under `npm run dev`, `dev:web` and `tauri:dev`; false in a release build. */
+  /** True under `npm run dev`, `dev:web` and `tauri:dev`; false in a release build, and once released. */
   readonly dev: boolean;
+  readonly #released: boolean;
   #store: Store | null;
   #hidden = $state(false);
 
-  constructor(dev: boolean = import.meta.env.DEV, store: Store | null = defaultStore()) {
-    this.dev = dev;
+  constructor(dev: boolean = import.meta.env.DEV, store: Store | null = defaultStore(), released = RELEASED) {
+    this.dev = dev && !released;
+    this.#released = released;
     this.#store = store;
-    this.#hidden = dev && readHidden(store);
+    this.#hidden = this.dev && readHidden(store);
   }
 
   /** Hidden by choice in a dev build. */
@@ -48,7 +53,7 @@ export class Unreleased {
 
   /** Whether the unreleased features show. */
   get on(): boolean {
-    return this.dev && !this.#hidden;
+    return this.#released || (this.dev && !this.#hidden);
   }
 
   /** Hide them as a release build does, or show them again. */

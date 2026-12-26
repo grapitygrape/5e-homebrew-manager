@@ -1,13 +1,18 @@
 /**
  * Send to Foundry, step 3, rendered server-side. Pins the guard against a
  * wrong-server send: with several worlds connected nothing is picked and Send
- * is off; a lone world is picked and named.
+ * is off; a lone world is picked and named. Also "More options", the dialog
+ * over it, which shares the page's world and its manual steps.
  */
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import { actionTag, isDisabled } from '#lib/__tests__/actions.ts';
 import { BRIDGE_FEATURES, type BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 import type { SendPage } from '#lib/state/send-page.svelte.ts';
+import { WorldPick } from '#lib/state/world-pick.svelte.ts';
+import FoundryExportModal from '../FoundryExportModal.svelte';
+import ManualNotes from './ManualNotes.svelte';
 import SendStep from './SendStep.svelte';
 
 const bridge = vi.hoisted(() => ({ clients: [] as BridgeClientInfo[] }));
@@ -95,5 +100,36 @@ describe('SendStep', () => {
     const body = html();
     expect(sendOff(body)).toBe(true);
     expect(body).toContain('too old');
+  });
+});
+
+describe('More options', () => {
+  it('says the chosen world is gone, and never turns to the other one', () => {
+    const [a, b] = [world('a', 'http://localhost:30000'), world('b', 'http://localhost:30001')];
+    const pick = new WorldPick();
+    pick.choose(a);
+    const dialog = (clients: BridgeClientInfo[]) =>
+      render(FoundryExportModal, { props: { file: PAGE.file, clients, pick, onclose: () => {} } }).body;
+    expect(dialog([a, b])).not.toContain("isn't open now");
+    expect(dialog([b])).toContain("isn't open now");
+    // Still a choice to make, not the one world left.
+    expect(dialog([b])).toContain('Choose a world.');
+  });
+
+  it('lists entries of the same name twice: a book has several "Overview"s', () => {
+    // The server never checks keys, so this reads the source. In the browser a repeated key stops the page.
+    const source = readFileSync(new URL('../FoundryExportModal.svelte', import.meta.url), 'utf8');
+    const keyed = [...source.matchAll(/\{#each (p\.failed|p\.notes|outcome\.failed) as \w+, i \(i\)\}/g)];
+    expect(keyed.map((m) => m[1])).toEqual(['p.failed', 'p.notes', 'outcome.failed']);
+  });
+});
+
+describe('ManualNotes', () => {
+  it('names the journal only when one was written', () => {
+    const steps = [{ name: 'Tide Bell', notes: ['Ring it by hand.'] }];
+    const notes = (journal: boolean) => render(ManualNotes, { props: { steps, journal } }).body;
+    expect(notes(true)).toContain('Tide Bell');
+    expect(notes(true)).toContain('Manual Steps journal');
+    expect(notes(false)).not.toContain('Manual Steps journal');
   });
 });

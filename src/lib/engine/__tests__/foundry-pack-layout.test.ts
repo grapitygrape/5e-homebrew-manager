@@ -42,6 +42,27 @@ describe('findExportPack', () => {
     expect(findExportPack(packs, { source: 'BookD', key: 'spell' })).toBeNull();
   });
 
+  it("never takes a GM's Duplicate, which has the same mark under another name", () => {
+    const flag = { source: 'BookE', key: 'item', pack: 'booke-item' };
+    const original = world('booke-item', 'Items', { name: 'booke-item', flag });
+    const copy = world('items-copy', 'Items (Copy)', { name: 'items-copy', flag });
+    const want = { source: 'BookE', key: 'item' };
+    expect(findExportPack([copy, original], want)?.id).toBe('world.booke-item');
+    expect(findExportPack([copy], want)).toBeNull();
+    // A copy of a module's compendium, even one that kept its name.
+    const module = { ...flag, pack: 'booke.items' };
+    expect(findExportPack([world('items', 'Items', { name: 'items', flag: module })], want)).toBeNull();
+  });
+
+  it('takes one marked before the mark held a name, and of two the one an export names', () => {
+    const flag = { source: 'BookE', key: 'item' };
+    const copy = world('items-copy', 'Items (Copy)', { name: 'items-copy', flag });
+    const original = world('booke-item', 'Items', { name: 'booke-item', flag });
+    const want = { source: 'BookE', key: 'item' };
+    expect(findExportPack([copy, original], want)?.id).toBe('world.booke-item');
+    expect(findExportPack([copy], want)?.id).toBe('world.items-copy');
+  });
+
   it('takes a pack id as is (a module pack)', () => {
     expect(findExportPack(packs, { id: 'mod.spells' })).toEqual({ id: 'mod.spells', by: 'id' });
     expect(findExportPack(packs, { id: 'mod.gone' })).toBeNull();

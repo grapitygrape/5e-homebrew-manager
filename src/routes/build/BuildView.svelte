@@ -33,8 +33,8 @@
   import { CALL_SIZE_PRESETS } from '#lib/engine/intake/index.ts';
   import type { Coverage } from '#lib/engine/convert/index.ts';
   import { formatLocalDate, plural } from '#lib/util.ts';
-  import { BUSY_TEXT, PAGE_STEPS, type BuildPage } from '#lib/state/build-page.svelte.ts';
-  import { listingState } from '#lib/engine/build/index.ts';
+  import { BUSY_TEXT, PAGE_STEPS, type BuildPage, type WaitingRequest } from '#lib/state/build-page.svelte.ts';
+  import { brewFileName, fileNameProblem, listingState } from '#lib/engine/build/index.ts';
   import { AGENTS, MAX_AT_ONCE, agentLabel, agentMissing, type AgentId } from '#lib/agent-answer.ts';
 
   let {
@@ -54,6 +54,14 @@
   let bookName = $state('');
   /** Step 1 opened again with Change after the details were confirmed. */
   let editingBook = $state(false);
+  /** Another file name for a run whose own can't be written; the suggestion until something is typed. */
+  let typedName = $state<string | null>(null);
+  const newName = $derived(typedName ?? (page.build ? brewFileName(page.build.source) : ''));
+  /** The file name, id and abbreviation: opened when one can't be used, and never closed while it's being typed. */
+  let moreOpen = $state(false);
+  $effect(() => {
+    if (page.problems.length) moreOpen = true;
+  });
   // The input and the form are fixed once a run exists.
   const locked = $derived(!!page.busy || !!page.build);
   const message = $derived(
@@ -100,6 +108,11 @@
   function confirm() {
     page.confirmDetails();
     editingBook = false;
+  }
+
+  async function changeFileName() {
+    await page.changeFileName(newName);
+    if (!page.nameProblem) typedName = null;
   }
 
   /** The strip's steps move the view to their card. */
@@ -215,7 +228,7 @@
       {:else if page.agent && page.canAnswer}
         <!-- Only after Stop, or once an API or custom agent has what it needs: picking one is the go-ahead. -->
         <Button variant="primary" data-action="resume-agent" onclick={page.resumeAgent}
-          >{page.build.agentRun === 'stopped' ? 'Resume' : `Answer the ${page.waiting.length} waiting`}</Button
+          >{page.build.agentRun === 'stopped' || !page.waiting.length ? 'Resume' : `Answer the ${page.waiting.length} waiting`}</Button
         >
       {/if}
     {/if}
@@ -243,6 +256,36 @@
       It sees only the request: it gets no files and may not run anything. Pick "None" to answer them yourself.
     {/if}
   </p>
+{/snippet}
+
+{#snippet waitingCalls(calls: WaitingRequest[])}
+  <div class="build-waiting">
+    {#each calls as w (w.call.id)}
+      <div class="build-waiting-call">
+        <WaitingCall
+          call={w.call}
+          names={w.names}
+          noun={w.build ? 'section' : 'record'}
+          error={page.pasteError[w.call.id]}
+          disabled={!!page.busy}
+          oncopy={() => page.copyPrompt(w.call.id)}
+          onsend={(provider) => page.sendPrompt(w.call.id, provider)}
+          onsave={(text) => page.savePaste(w.call.id, text)}
+        />
+        {#if w.build}
+          <Button
+            size="small"
+            variant="text"
+            data-action="leave-out"
+            disabled={!!page.busy}
+            title="Go on without these sections. They're listed as left out."
+            aria-label="Leave this out: {w.call.label}"
+            onclick={() => page.leaveOut(w.call.id)}>Leave this out</Button
+          >
+        {/if}
+      </div>
+    {/each}
+  </div>
 {/snippet}
 
 <View width="wide">
@@ -449,7 +492,7 @@
         <span class="build-muted">It will be saved as</span>
         <code>{page.file}</code>
         <span class="build-muted">in your homebrew folder, and listed in Manage Homebrew Files.</span>
-        <details>
+        <details bind:open={moreOpen}>
           <summary>File name, short id and abbreviation</summary>
           <div class="build-form">
             <label class="build-form-wide">
@@ -469,6 +512,11 @@
       </div>
       {#each page.problems as p (p)}<StatusText as="p" variant="warning">{p}</StatusText>{/each}
       <div class="build-row">
+        {#if page.freeId}
+          <Button data-action="use-free-id" disabled={!!page.busy} onclick={() => page.setField('json', page.freeId)}
+            >Use {page.freeId} as the short id</Button
+          >
+        {/if}
         <Button
           variant="primary"
           data-action="confirm-details"
@@ -477,6 +525,25 @@
         >
         <Button variant="text" data-action="guess-source" disabled={!!page.busy || !page.input.trim()} onclick={() => page.guess()}
           >Guess again from the text</Button
+        >
+      </div>
+    {:else if page.nameProblem}
+      <StatusText as="p" variant="warning"
+        >{page.nameProblem} The homebrew file can't be written under this name. Your answers are kept.</StatusText
+      >
+      <div class="build-form">
+        <label class="build-form-wide">
+          New file name
+          <TextInput value={newName} disabled={!!page.busy} oninput={(e) => (typedName = e.currentTarget.value)} />
+          {#if fileNameProblem(newName)}<StatusText variant="warning">{fileNameProblem(newName)}</StatusText>{/if}
+        </label>
+      </div>
+      <div class="build-row">
+        <Button
+          variant="primary"
+          data-action="change-file-name"
+          disabled={!!page.busy || !!fileNameProblem(newName)}
+          onclick={changeFileName}>Change the file name</Button
         >
       </div>
     {/if}
@@ -521,7 +588,9 @@
       {/if}
       <div class="build-row">
         <Button variant="primary" data-action="start-build" disabled={!page.canStart} onclick={page.start}>Start</Button>
-        {#if !page.detailsConfirmed}<span class="build-muted">Confirm the name first.</span>{/if}
+        {#if !page.detailsConfirmed}<span class="build-muted">Confirm the name first.</span>{:else}{#each page.problems as p (p)}<StatusText
+              variant="warning">{p}</StatusText
+            >{/each}{/if}
       </div>
       <details class="build-advanced" open={!!page.sizeProblem}>
         <summary>Advanced: request size</summary>
@@ -604,21 +673,11 @@
             <h3 class="build-subhead">
               {page.needsYou.length} {plural(page.needsYou.length, 'request')} {agentLabel(page.agent)} couldn't finish
             </h3>
-            <p class="build-muted">Each says why. Answer it yourself here, or press Resume to let the agent try again.</p>
-            <div class="build-waiting">
-              {#each page.needsYou as w (w.call.id)}
-                <WaitingCall
-                  call={w.call}
-                  names={w.names}
-                  noun={w.build ? 'section' : 'record'}
-                  error={page.pasteError[w.call.id]}
-                  disabled={!!page.busy}
-                  oncopy={() => page.copyPrompt(w.call.id)}
-                  onsend={(provider) => page.sendPrompt(w.call.id, provider)}
-                  onsave={(text) => page.savePaste(w.call.id, text)}
-                />
-              {/each}
-            </div>
+            <p class="build-muted">
+              Each says why. Answer it yourself here, press Resume to let the agent try again, or leave a section out to go
+              on without it.
+            </p>
+            {@render waitingCalls(page.needsYou)}
           </div>
         {/if}
       {:else}
@@ -637,20 +696,7 @@
           {#if page.files?.dir}<span class="build-muted">The requests and answers are in <code>{page.files.dir}</code>.</span>{/if}
         </div>
         {#if page.waiting.length}
-          <div class="build-waiting">
-            {#each page.waiting as w (w.call.id)}
-              <WaitingCall
-                call={w.call}
-                names={w.names}
-                noun={w.build ? 'section' : 'record'}
-                error={page.pasteError[w.call.id]}
-                disabled={!!page.busy}
-                oncopy={() => page.copyPrompt(w.call.id)}
-                onsend={(provider) => page.sendPrompt(w.call.id, provider)}
-                onsave={(text) => page.savePaste(w.call.id, text)}
-              />
-            {/each}
-          </div>
+          {@render waitingCalls(page.waiting)}
         {/if}
       </details>
       {/if}
@@ -678,6 +724,13 @@
       {#if page.lossWaiting}
         <StatusText as="p" variant="warning" data-slot="loss-waiting">
           {lossLine}, so the run waits for you: see Book under <a href="#build-conversion-summary">Conversion summary</a>.
+        </StatusText>
+      {/if}
+
+      {#if page.saveLeft && !page.busy}
+        <StatusText as="p" variant="warning" data-slot="read-left">
+          Your agent stopped before it had checked every Foundry entry against the book. Press Resume to go on, or pick
+          "None" to finish without that check.
         </StatusText>
       {/if}
 
@@ -1056,6 +1109,13 @@
   .build-waiting {
     display: grid;
     gap: var(--space-1);
+  }
+
+  .build-waiting-call {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: start;
+    gap: var(--space-2);
   }
 
   /* ── Build - Agent ─────────────────────────────────────────────────────── */

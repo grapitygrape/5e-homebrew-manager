@@ -74,9 +74,10 @@ Since 1.16.0 a book's compendia sit in a Compendium folder named for the
 book, with short names ("Spells") in a fixed order: book, adventure, rules,
 classes, optional features, species, backgrounds, feats, spells, spell
 lists, items, creatures, tables, decks, cards. Each compendium is found
-again by the book and type it holds, not its name. A compendium you move to
+again by the book and type it holds, not its label. A compendium you move to
 another folder stays there, and so does the book's folder; otherwise the
-book's folder follows the manager's parent folder setting. A new book's
+book's folder follows the manager's parent folder setting. A copy you make
+with Foundry's Duplicate is yours: an export never writes to it. A new book's
 compendium opens as dnd5e's table of contents after a reload.
 
 Since 1.17.0 an item whose homebrew shows a picture gets it as its icon. The
@@ -138,6 +139,7 @@ imported first, into the folder or compendium you pick.
 | -------------------------------------- | ------------------------------------------------------------------------- |
 | Badge never turns green                | Open Bridge Status. **Refused**: click Allow in the manager. **Not running**: check the URL. |
 | "Module is too old", or Send is greyed | Click **Deploy bridge** in the manager, then reload the world.            |
+| "Foundry's answer didn't reach the Homebrew Manager" | A reverse proxy in front of the manager turned a large answer away. Let it accept requests of 50 MB. |
 | "Did not answer within 15s"            | The GM's Foundry tab is in the background or busy. Bring it to the front. |
 | New imports aren't found               | Click **Rebuild index** in Bridge Status.                                 |
 | Everything shows Missing               | Check that **Exclude compendiums** doesn't cover your packs.              |

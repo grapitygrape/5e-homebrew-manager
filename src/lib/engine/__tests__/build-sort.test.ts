@@ -177,13 +177,14 @@ describe('sortCalls', () => {
     expect(calls.map((c) => c.sections)).toEqual([['s000'], ['s001', 's002'], ['s003', 's004']]);
   });
 
-  it('makes one call when the outline fits, none for a single section', () => {
+  it('makes one call when the outline fits, also for a single section', () => {
     const outline = [section(0), section(1)];
     const calls = sortCalls(outline, 8000, source);
     expect(calls).toHaveLength(1);
     expect(calls[0].prompt).toContain('"sections"');
     expect(calls[0].prompt).toContain('Heading 1');
-    expect(sortCalls([section(0)], 8000, source)).toEqual([]);
+    expect(sortCalls([section(0)], 8000, source).map((c) => c.sections)).toEqual([['s000']]);
+    expect(sortCalls([], 8000, source)).toEqual([]);
   });
 
   it('gives the same id for the same sections, and another when a heading changes', () => {

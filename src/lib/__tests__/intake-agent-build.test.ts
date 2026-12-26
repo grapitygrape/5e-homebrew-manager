@@ -222,7 +222,7 @@ describe('the agent route, on a build', () => {
     };
 
     await runIntakeAgentOp('build', args({ markdown: ONE }), io);
-    answerBuild(disk, () => 'item');
+    answerBuild(disk, () => 'book');
     const atFoundry = (await runIntakeAgentOp('check', { file: SOURCE.file }, io)) as AgentStatus;
     expect(atFoundry.stage).toBe('foundry');
     expect(atFoundry.waiting.map((w) => w.call)).toEqual(['item-1']);
@@ -285,7 +285,7 @@ describe('the agent route, on a build', () => {
     });
     held.checkIntake = async (_file, opts) => checkByContent(disk, opts as { call?: string; again?: boolean });
     await runIntakeAgentOp('build', args({ markdown: ONE }), io);
-    answerBuild(disk, () => 'item');
+    answerBuild(disk, () => 'book');
     await runIntakeAgentOp('check', { file: SOURCE.file }, io);
     disk.replies['item-1'] = fence({ records: [] });
     const done = (await runIntakeAgentOp('check', { file: SOURCE.file }, io)) as AgentStatus;

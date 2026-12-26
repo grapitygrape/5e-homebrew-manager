@@ -248,7 +248,7 @@ describe('the sidebar folder', () => {
     // Taken out of its folder, or put in one of the GM's own: stays.
     expect(placePack({ ...at, current: null })).toBe(false);
     expect(placePack({ ...at, current: 'G' })).toBe(false);
-    // Its folder was deleted, or it's in another folder the bridge made: moves.
+    // Its folder was deleted, or it's the book's own: moves.
     expect(placePack({ ...at, current: 'G', exists: false })).toBe(true);
     expect(placePack({ ...at, current: 'G', ours: true })).toBe(true);
   });

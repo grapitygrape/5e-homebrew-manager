@@ -22,7 +22,7 @@
     type ExportOutcome,
     type ExportProgress,
   } from '#lib/foundry-export.ts';
-  import type { ExportRequest } from '#lib/foundry-export.ts';
+  import type { ExportRequest, ManualSteps } from '#lib/foundry-export.ts';
   import {
     moduleFieldProblem,
     moduleFields,
@@ -30,6 +30,8 @@
     type ModuleExportOutcome,
   } from '#lib/foundry-module-export.ts';
   import FolderName from '#lib/components/foundry-send/FolderName.svelte';
+  import ManualNotes from '#lib/components/foundry-send/ManualNotes.svelte';
+  import type { WorldPick } from '#lib/state/world-pick.svelte.ts';
   import { errorText, formatNumber, plural } from '#lib/util.ts';
   import type { IntakeGaps } from '#lib/engine/intake/review.ts';
   import Button from '#lib/ui/Button.svelte';
@@ -38,12 +40,17 @@
 
   interface Props {
     file: string;
-    /** The connected worlds; the export goes to the chosen one. */
+    /** The connected worlds; the export goes to the one `pick` has. */
     clients: BridgeClientInfo[];
+    pick: WorldPick;
+    /** What a person does by hand, written as a journal as the page does. */
+    manual?: ManualSteps[];
+    /** Done first, so the send has what the page shows. */
+    before?: () => Promise<void>;
     onclose: () => void;
   }
 
-  let { file, clients, onclose }: Props = $props();
+  let { file, clients, pick, manual = [], before, onclose }: Props = $props();
 
   let title = $state('');
   let choices = $state<ExportChoice[]>([]);
@@ -66,8 +73,6 @@
   let modLoadedFor = '';
   /** Links may land on the world's own items and actors too. */
   let worldTargets = $state(false);
-  /** Chosen in the picker when more than one world is connected. */
-  let clientId = $state('');
   let loadError = $state('');
   let running = $state(false);
   let progress = $state<ExportProgress | null>(null);
@@ -76,10 +81,8 @@
   /** The intake's open gaps and out-of-date results, once counted. */
   let gaps = $state<IntakeGaps | null>(null);
 
-  const client = $derived(
-    clients.find((c) => c.clientId === clientId) ??
-      (clients.length === 1 ? clients[0] : undefined),
-  );
+  const client = $derived(pick.world(clients));
+  const gone = $derived(pick.gone(clients));
   const tooOld = $derived(
     !!client &&
       !(client.features ?? []).includes(BRIDGE_FEATURES.packLayout),
@@ -169,6 +172,8 @@
     outcome = null;
     try {
       const origin = client.origin;
+      const to = client.clientId;
+      await before?.();
       const exportTo =
         asModule && modulePacks
           ? (r: ExportRequest) =>
@@ -181,15 +186,15 @@
           : runFoundryExport;
       outcome = await exportTo({
         file,
-        clientId: client.clientId,
+        clientId: to,
         packs: Object.fromEntries(
           chosen.map((c) => [c.key, labels[c.key].trim()]),
         ),
         clear,
         references: copies ? 'copies' : 'links',
         worldTargets,
-        // A module's compendia go in the module's own folder.
-        ...(!(asModule && modulePacks) && { folderName }),
+        // A module's compendia go in the module's own folder, and the journal isn't one of them.
+        ...(!(asModule && modulePacks) && { folderName, manualSteps: manual }),
         onProgress: (p) => {
           progress = p;
           step = p.step;
@@ -219,15 +224,28 @@
 
   <div class="export-body">
     <!-- ── Where it goes ─────────────────────────────────────────── -->
-    {#if !clients.length}
-      <p class="export-muted">
-        No Foundry world is connected. Open a world with the Homebrew Manager
-        Bridge module enabled.
+    {#if gone}
+      <p class="export-warning">
+        {gone.world} isn't open now. Send stays off until it's back{clients.length
+          ? ' or you choose another'
+          : ''}.
       </p>
-    {:else if clients.length > 1}
+    {/if}
+    {#if !clients.length}
+      {#if !gone}
+        <p class="export-muted">
+          No Foundry world is connected. Open a world with the Homebrew Manager
+          Bridge module enabled.
+        </p>
+      {/if}
+    {:else if clients.length > 1 || !client}
       <label class="export-field">
         World
-        <select bind:value={clientId} disabled={running}>
+        <select
+          bind:value={() => client?.clientId ?? '',
+          (id) => pick.choose(clients.find((c) => c.clientId === id))}
+          disabled={running}
+        >
           <option value="">Choose a world.</option>
           {#each clients as c (c.clientId)}
             <option value={c.clientId}>{c.world}</option>
@@ -423,7 +441,7 @@
               {plural(p.failed.length, 'document')} the world refused:
             </p>
             <ul>
-              {#each p.failed as f (f.name)}<li>
+              {#each p.failed as f, i (i)}<li>
                   <b>{f.name}</b>: {f.error}
                 </li>{/each}
             </ul>
@@ -436,7 +454,7 @@
                 couldn't carry over
               </summary>
               <ul>
-                {#each p.notes as n (n.name)}<li>
+                {#each p.notes as n, i (i)}<li>
                     <b>{n.name}</b>: {n.notes.join('; ')}
                   </li>{/each}
               </ul>
@@ -447,7 +465,7 @@
       {#if outcome.failed.length}
         <p class="export-error">Couldn't build:</p>
         <ul>
-          {#each outcome.failed as f (f.key + f.name)}<li>
+          {#each outcome.failed as f, i (i)}<li>
               <b>{f.name}</b>: {f.error}
             </li>{/each}
         </ul>
@@ -460,6 +478,9 @@
         <ul>
           {#each outcome.intakeMissing as id (id)}<li>{id}</li>{/each}
         </ul>
+      {/if}
+      {#if manual.length}
+        <ManualNotes steps={manual} journal={!!outcome.manualSteps} />
       {/if}
       <p class="export-muted">
         Took {(outcome.elapsedMs / 1000).toFixed(1)} s.
