@@ -171,4 +171,14 @@ describe('TranslateStep', () => {
     expect([hasAction(waiting, 'tick-all'), hasAction(waiting, 'start')]).toEqual([true, false]);
     expect(hasAction(step(pageOf(['Hollow Step', 'Frost Ward'], { ...by, todo: [entry('x'), entry('y')] })), 'start')).toBe(true);
   });
+
+  it('calls the picked entries changed only when their text did, not when they were never translated', () => {
+    const some = (is: 'new' | 'changed', done: number) =>
+      step(pageOf(['Ember Lash', 'Frost Ward'], { ran: true, done, total: done + 1, todo: [{ id: 'x', is }] }));
+    expect(some('changed', 0)).toContain('1 entry changed');
+    expect(some('changed', 0)).not.toContain('The other');
+    expect(some('changed', 1)).toContain("The other 1 won't change");
+    expect(some('new', 1)).not.toContain('1 entry changed');
+    expect(some('new', 1)).toContain('1 of 2 done');
+  });
 });

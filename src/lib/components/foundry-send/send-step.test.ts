@@ -7,9 +7,10 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
-import { actionTag, isDisabled } from '#lib/__tests__/actions.ts';
+import { actionTag, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
+import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import { BRIDGE_FEATURES, type BridgeClientInfo } from '#lib/engine/foundry/types.ts';
-import type { SendPage } from '#lib/state/send-page.svelte.ts';
+import type { Prepared, SendPage } from '#lib/state/send-page.svelte.ts';
 import { WorldPick } from '#lib/state/world-pick.svelte.ts';
 import FoundryExportModal from '../FoundryExportModal.svelte';
 import ManualNotes from './ManualNotes.svelte';
@@ -38,19 +39,40 @@ const world = (clientId: string, origin: string, features: string[] = [BRIDGE_FE
   features,
 });
 
-const entry = (id: string, name: string) => ({ id, name });
-const PAGE = {
-  file: 'Me; Brew.json',
-  title: 'The Tallow Road',
-  entries: [entry('a', 'Fenwalker Boots'), entry('b', 'Cinderwax Candle')],
-  ready: [entry('a', 'Fenwalker Boots')],
-  look: [],
-  manual: [],
-  files: null,
-  busy: false,
-} as unknown as SendPage;
+const BOOK: Record<string, Prepared> = {
+  'Fenwalker Boots': 'ready',
+  'Cinderwax Candle': 'text-only',
+  'Tide Bell': 'changed',
+  'Road Hazards': 'none',
+};
+const row = (name: string) => ({ id: name, name }) as SendRow;
 
-const html = (): string => render(SendStep, { props: { page: PAGE } }).body.replace(/<!--[\s\S]*?-->/g, '');
+/** The page at Send with these ticked. */
+function pageOf(ticked: string[], over: Partial<Record<keyof SendPage, unknown>> = {}): SendPage {
+  return {
+    file: 'Me; Brew.json',
+    title: 'The Tallow Road',
+    rows: Object.keys(BOOK).map(row),
+    tickedRows: ticked.map(row),
+    allTicked: ticked.length === Object.keys(BOOK).length,
+    prepared: (r: SendRow) => BOOK[r.name],
+    world: new WorldPick(),
+    worldName: 'Ashveil',
+    checkWorld: async () => {},
+    linksOut: [],
+    compendia: [],
+    untranslated: 0,
+    look: [],
+    manual: [],
+    files: null,
+    busy: false,
+    ...over,
+  } as unknown as SendPage;
+}
+const TWO = ['Fenwalker Boots', 'Cinderwax Candle'];
+
+const clean = (body: string): string => body.replace(/<!--[\s\S]*?-->/g, '');
+const html = (page = pageOf(TWO)): string => clean(render(SendStep, { props: { page } }).body);
 const sendOff = (body: string): boolean => isDisabled(actionTag(body, 'send'));
 
 beforeEach(() => {
@@ -79,6 +101,29 @@ describe('SendStep', () => {
     expect(body).toContain('Cinderwax Candle');
   });
 
+  it('with nothing ticked, Send is off', () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    expect(sendOff(html(pageOf([])))).toBe(true);
+  });
+
+  it('says what goes as it was translated before its text changed', () => {
+    const body = html(pageOf(['Fenwalker Boots', 'Tide Bell']));
+    expect(body).toMatch(/Tide Bell[^<]*earlier/);
+    expect(html()).not.toContain('earlier');
+  });
+
+  it("lists what the ticked entries link to that isn't going, and Send stays on", () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const linksOut = (names: string[]) => ({ linksOut: names.map((n) => ({ row: row(n), from: ['Fenwalker Boots'] })) });
+    const five = html(pageOf(TWO, linksOut(['Ash', 'Birch', 'Cedar', 'Dogwood', 'Elm'])));
+    expect(five).toContain('Ash, Birch, Cedar and 2 more');
+    expect(five).not.toContain('Dogwood');
+    expect(hasAction(five, 'add-linked')).toBe(true);
+    expect(sendOff(five)).toBe(false);
+    expect(html(pageOf(TWO, linksOut(['Ash', 'Birch', 'Cedar'])))).not.toMatch(/Cedar and/);
+    expect(hasAction(html(), 'add-linked')).toBe(false);
+  });
+
   it('with none, says to open a world and Send is off', () => {
     const body = html();
     expect(body).toContain('No world is open.');
@@ -104,16 +149,50 @@ describe('SendStep', () => {
 });
 
 describe('More options', () => {
+  const dialog = (page: SendPage): string => clean(render(FoundryExportModal, { props: { page, onclose: () => {} } }).body);
+
   it('says the chosen world is gone, and never turns to the other one', () => {
     const [a, b] = [world('a', 'http://localhost:30000'), world('b', 'http://localhost:30001')];
-    const pick = new WorldPick();
-    pick.choose(a);
-    const dialog = (clients: BridgeClientInfo[]) =>
-      render(FoundryExportModal, { props: { file: PAGE.file, clients, pick, onclose: () => {} } }).body;
-    expect(dialog([a, b])).not.toContain("isn't open now");
-    expect(dialog([b])).toContain("isn't open now");
+    const page = pageOf(TWO);
+    page.world.choose(a);
+    const dialogWith = (clients: BridgeClientInfo[]) => {
+      bridge.clients = clients;
+      return dialog(page);
+    };
+    expect(dialogWith([a, b])).not.toContain("isn't open now");
+    expect(dialogWith([b])).toContain("isn't open now");
     // Still a choice to make, not the one world left.
-    expect(dialog([b])).toContain('Choose a world.');
+    expect(dialogWith([b])).toContain('Choose a world.');
+  });
+
+  it('names the compendia that get something, and no other kind', () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const body = dialog(pageOf(TWO, { compendia: [{ key: 'item', label: 'Items' }] }));
+    expect(body).toContain('aria-label="Compendium for Items"');
+    expect(body.match(/Compendium for /g)).toHaveLength(1);
+    // Only with creatures among them.
+    expect(body).not.toContain('Copy spells onto each creature');
+    expect(isDisabled(actionTag(body, 'send-with-options'))).toBe(false);
+    expect(isDisabled(actionTag(dialog(pageOf([])), 'send-with-options'))).toBe(true);
+  });
+
+  it('empties compendia only when the whole book goes, and says why not', () => {
+    const why = 'Only when the whole book is ticked, or the rest would be lost.';
+    const some = dialog(pageOf(TWO));
+    expect(isDisabled(actionTag(some, 'empty-first'))).toBe(true);
+    expect(some).toContain(why);
+    const all = dialog(pageOf(Object.keys(BOOK)));
+    expect(isDisabled(actionTag(all, 'empty-first'))).toBe(false);
+    expect(all).not.toContain(why);
+  });
+
+  it("counts the ticked entries that aren't fully translated", () => {
+    const told = (untranslated: number) => dialog(pageOf(TWO, { untranslated })).replace(/\s+/g, ' ');
+    expect(told(12)).toContain(
+      "12 of the entries you picked aren't fully translated. They'll go with their text, but some buttons or effects may be missing.",
+    );
+    expect(told(1)).toContain("1 of the entries you picked isn't fully translated. It'll go with its text");
+    expect(told(0)).not.toContain('fully translated');
   });
 
   it('lists entries of the same name twice: a book has several "Overview"s', () => {

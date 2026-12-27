@@ -1,28 +1,23 @@
 <!--
-  FoundryExportModal — Send to Foundry's "More options" for one homebrew file.
+  FoundryExportModal — Send to Foundry's "More options", over the page's last
+  step.
 
-  Lists what the file holds: each type the exporter writes gets a checkbox and
-  the compendium it goes to (editable); types it can't write yet are listed so
-  nothing is silently skipped. Export builds the documents in the manager
-  (lib/foundry-export.ts → json-renderer/foundry) and writes them through the bridge,
-  with a progress bar; the result says what landed, what was replaced, what
-  the world refused and what the exporter couldn't carry over.
-  Once the dialog is up it counts the records the LLM intake would still
-  look at, and accepted results gone out of date, with a link to Prepare
-  for Foundry; it never blocks the export.
+  What goes is what the page has ticked. Each compendium that gets some of it is
+  named here (editable); types the exporter can't write yet are listed so
+  nothing is silently skipped. The result says what landed, what was replaced,
+  what the world refused and what the exporter couldn't carry over.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
   import { BRIDGE_FEATURES } from '#lib/engine/foundry/types.ts';
   import {
     planFoundryExport,
-    runFoundryExport,
     type ExportChoice,
+    type ExportIo,
     type ExportOutcome,
     type ExportProgress,
+    type ExportRequest,
   } from '#lib/foundry-export.ts';
-  import type { ExportRequest, ManualSteps } from '#lib/foundry-export.ts';
   import {
     moduleFieldProblem,
     moduleFields,
@@ -31,30 +26,23 @@
   } from '#lib/foundry-module-export.ts';
   import FolderName from '#lib/components/foundry-send/FolderName.svelte';
   import ManualNotes from '#lib/components/foundry-send/ManualNotes.svelte';
-  import type { WorldPick } from '#lib/state/world-pick.svelte.ts';
+  import { foundry } from '#lib/state/foundry.svelte.ts';
+  import type { SendPage } from '#lib/state/send-page.svelte.ts';
   import { errorText, formatNumber, plural } from '#lib/util.ts';
-  import type { IntakeGaps } from '#lib/engine/intake/review.ts';
   import Button from '#lib/ui/Button.svelte';
   import Modal from '#lib/ui/Modal.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
 
   interface Props {
-    file: string;
-    /** The connected worlds; the export goes to the one `pick` has. */
-    clients: BridgeClientInfo[];
-    pick: WorldPick;
-    /** What a person does by hand, written as a journal as the page does. */
-    manual?: ManualSteps[];
-    /** Done first, so the send has what the page shows. */
-    before?: () => Promise<void>;
+    page: SendPage;
     onclose: () => void;
   }
 
-  let { file, clients, pick, manual = [], before, onclose }: Props = $props();
+  let { page, onclose }: Props = $props();
 
-  let title = $state('');
-  let choices = $state<ExportChoice[]>([]);
-  let picked = $state<Record<string, boolean>>({});
+  /** What the file has that the exporter can't write yet. */
+  let unsupported = $state<ExportChoice[]>([]);
+  /** The compendium names typed here, by type. */
   let labels = $state<Record<string, string>>({});
   /** What the book's folder is called (FolderName). */
   let folderName = $state('');
@@ -78,11 +66,12 @@
   let progress = $state<ExportProgress | null>(null);
   let outcome = $state<ExportOutcome | null>(null);
   let runError = $state('');
-  /** The intake's open gaps and out-of-date results, once counted. */
-  let gaps = $state<IntakeGaps | null>(null);
 
-  const client = $derived(pick.world(clients));
-  const gone = $derived(pick.gone(clients));
+  const file = $derived(page.file);
+  const title = $derived(page.title || page.file);
+  const clients = $derived(foundry.status.clients);
+  const client = $derived(page.world.world(clients));
+  const gone = $derived(page.world.gone(clients));
   const tooOld = $derived(
     !!client &&
       !(client.features ?? []).includes(BRIDGE_FEATURES.packLayout),
@@ -96,18 +85,18 @@
       ? (outcome as ModuleExportOutcome).module
       : null,
   );
-  const supported = $derived(choices.filter((c) => c.supported));
-  const unsupported = $derived(choices.filter((c) => !c.supported));
-  const chosen = $derived(
-    supported.filter((c) => picked[c.key] && labels[c.key]?.trim()),
-  );
   const modProblem = $derived(
     asModule && modulePacks
       ? modLoadError || moduleFieldProblem(modId, modVersion)
       : '',
   );
   const canExport = $derived(
-    !!client && !tooOld && chosen.length > 0 && !running && !modProblem,
+    !!client &&
+      !tooOld &&
+      page.tickedRows.length > 0 &&
+      !running &&
+      !page.busy &&
+      !modProblem,
   );
 
   // The module's id and version, read once "Export as a module" is ticked.
@@ -139,28 +128,10 @@
   onMount(async () => {
     try {
       const plan = await planFoundryExport(file);
-      title = plan.title;
-      choices = plan.choices;
-      picked = Object.fromEntries(
-        plan.choices.filter((c) => c.supported).map((c) => [c.key, true]),
-      );
-      labels = Object.fromEntries(
-        plan.choices.map((c) => [c.key, c.packLabel]),
-      );
+      unsupported = plan.choices.filter((c) => !c.supported);
     } catch (e) {
       loadError = errorText(e);
-      return;
     }
-    // Counting reads the file as the intake does (one more build), so it
-    // runs after the dialog is drawn; if it fails there's no warning.
-    setTimeout(async () => {
-      try {
-        const { intakeStatus } = await import('#lib/intake-run.ts');
-        gaps = (await intakeStatus(file)).gaps;
-      } catch {
-        gaps = null;
-      }
-    }, 0);
   });
 
   async function run() {
@@ -172,29 +143,23 @@
     outcome = null;
     try {
       const origin = client.origin;
-      const to = client.clientId;
-      await before?.();
-      const exportTo =
-        asModule && modulePacks
-          ? (r: ExportRequest) =>
-              runModuleExport({
-                ...r,
-                origin,
-                moduleId: modId.trim(),
-                moduleVersion: modVersion.trim(),
-              })
-          : runFoundryExport;
-      outcome = await exportTo({
-        file,
-        clientId: to,
+      const moduleId = modId.trim();
+      const moduleVersion = modVersion.trim();
+      outcome = await page.send(client, {
         packs: Object.fromEntries(
-          chosen.map((c) => [c.key, labels[c.key].trim()]),
+          page.compendia.map((c) => [c.key, labels[c.key]?.trim() || c.label]),
         ),
-        clear,
+        clear: clear && page.allTicked,
         references: copies ? 'copies' : 'links',
         worldTargets,
-        // A module's compendia go in the module's own folder, and the journal isn't one of them.
-        ...(!(asModule && modulePacks) && { folderName, manualSteps: manual }),
+        // A module's compendia go in the module's own folder.
+        ...(asModule && modulePacks
+          ? {
+              module: true,
+              run: (r: ExportRequest, io: ExportIo) =>
+                runModuleExport({ ...r, origin, moduleId, moduleVersion }, io),
+            }
+          : { folderName }),
         onProgress: (p) => {
           progress = p;
           step = p.step;
@@ -211,7 +176,11 @@
 {#snippet actions()}
   <Button onclick={onclose}>{outcome ? 'Close' : 'Cancel'}</Button>
   {#if !outcome}
-    <Button variant="primary" disabled={!canExport} onclick={run}
+    <Button
+      variant="primary"
+      data-action="send-with-options"
+      disabled={!canExport}
+      onclick={run}
       >{running ? 'Sending…' : 'Send'}</Button
     >
   {/if}
@@ -219,7 +188,7 @@
 
 <Modal title="Send to Foundry, with options" {onclose} flush footer={actions}>
   {#snippet subtitle()}
-    {title || file}{#if client}&nbsp;→ <b>{client.world}</b>{/if}
+    {title}{#if client}&nbsp;→ <b>{client.world}</b>{/if}
   {/snippet}
 
   <div class="export-body">
@@ -243,7 +212,7 @@
         World
         <select
           bind:value={() => client?.clientId ?? '',
-          (id) => pick.choose(clients.find((c) => c.clientId === id))}
+          (id) => page.world.choose(clients.find((c) => c.clientId === id))}
           disabled={running}
         >
           <option value="">Choose a world.</option>
@@ -260,36 +229,30 @@
       </p>
     {/if}
 
-    <!-- ── Intake gaps ───────────────────────────────────────────── -->
-    {#if gaps && (gaps.open || gaps.stale)}
-      <p class="export-intake">
-        {#if gaps.open}{formatNumber(gaps.open)}
-          {plural(gaps.open, 'record still has', 'records still have')} gaps
-          Claude hasn't read.{/if}
-        {#if gaps.stale}{formatNumber(gaps.stale)} accepted
-          {plural(gaps.stale, 'result is', 'results are')} out of date: the
-          record changed since.{/if}
-        <a href="/files/foundry?file={encodeURIComponent(file)}" onclick={onclose}
-          >Translate them first</a
-        >
+    <!-- ── Not translated ────────────────────────────────────────── -->
+    {#if page.untranslated}
+      <p class="export-warning">
+        {formatNumber(page.untranslated)} of the entries you picked {plural(
+          page.untranslated,
+          "isn't fully translated. It'll go with its text",
+          "aren't fully translated. They'll go with their text",
+        )}, but some buttons or effects may be missing.
       </p>
     {/if}
 
     <!-- ── What it writes ────────────────────────────────────────── -->
     {#if loadError}
       <p class="export-error">{loadError}</p>
-    {:else if !choices.length}
-      <p class="export-muted">Reading the file…</p>
     {:else}
       <fieldset class="export-types" disabled={running || !!outcome}>
-        <legend>What to export, and to which compendium</legend>
+        <legend>Which compendium each kind goes to</legend>
         {#if client && !asModule}
           <div class="export-type-row">
             <span>Compendium folder</span>
             <div>
               <FolderName
                 {file}
-                title={title || file}
+                {title}
                 {client}
                 disabled={running}
                 bind:name={folderName}
@@ -297,25 +260,20 @@
             </div>
           </div>
         {/if}
-        {#each supported as c (c.key)}
+        {#each page.compendia as c (c.key)}
           <div class="export-type-row">
-            <label class="export-type-name">
-              <input type="checkbox" bind:checked={picked[c.key]} />
-              {c.label}
-              <span class="export-muted"
-                >({formatNumber(c.count)}){c.key === 'deck'
-                  ? ' with their cards'
-                  : ''}</span
-              >
-            </label>
+            <span
+              >{c.label}{#if c.key === 'deck'}
+                <span class="export-muted">with their cards</span>{/if}</span
+            >
             <TextInput
-              bind:value={labels[c.key]}
+              bind:value={() => labels[c.key] ?? c.label,
+              (v) => (labels[c.key] = v)}
               aria-label="Compendium for {c.label}"
-              disabled={!picked[c.key]}
             />
           </div>
         {:else}
-          <p class="export-muted">Nothing in this file can be exported yet.</p>
+          <p class="export-muted">Nothing you picked can be exported yet.</p>
         {/each}
         <p class="export-muted">
           The compendia keep a fixed order in the folder, and are found again
@@ -329,7 +287,7 @@
               .join(', ')}.
           </p>
         {/if}
-        {#if picked.monster}
+        {#if page.compendia.some((c) => c.key === 'monster')}
           <label class="export-clear">
             <input type="checkbox" bind:checked={copies} />
             Copy spells onto each creature
@@ -380,11 +338,17 @@
           {/if}
         {/if}
         <label class="export-clear">
-          <input type="checkbox" bind:checked={clear} />
+          <input
+            type="checkbox"
+            data-action="empty-first"
+            bind:checked={() => clear && page.allTicked, (v) => (clear = v)}
+            disabled={!page.allTicked}
+          />
           Empty each compendium first
           <span class="export-muted"
-            >Otherwise documents from an earlier export are replaced in place
-            and anything else in the compendium stays.</span
+            >{page.allTicked
+              ? 'Otherwise documents from an earlier export are replaced in place and anything else in the compendium stays.'
+              : 'Only when the whole book is ticked, or the rest would be lost.'}</span
           >
         </label>
       </fieldset>
@@ -479,8 +443,8 @@
           {#each outcome.intakeMissing as id (id)}<li>{id}</li>{/each}
         </ul>
       {/if}
-      {#if manual.length}
-        <ManualNotes steps={manual} journal={!!outcome.manualSteps} />
+      {#if page.manual.length}
+        <ManualNotes steps={page.manual} journal={!!outcome.manualSteps} />
       {/if}
       <p class="export-muted">
         Took {(outcome.elapsedMs / 1000).toFixed(1)} s.
@@ -562,7 +526,6 @@
     margin: 0;
     color: var(--danger);
   }
-  .export-intake,
   .export-warning {
     margin: 0;
     padding-block: 0.375rem;

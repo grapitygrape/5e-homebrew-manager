@@ -1,30 +1,27 @@
 <!--
-  SendStep - Send to Foundry, step 3: which world, what goes, and afterwards
-  what's left to do by hand. The send is the usual one (lib/foundry-export.ts)
-  with its defaults; "More options" opens the full dialog. What the answers left
-  for a person goes along as a journal, Manual Steps, in the book's folder.
+  SendStep - Send to Foundry, step 3: which world, which of the ticked entries
+  go with buttons and which with text, and afterwards what's left to do by hand.
+  "More options" opens the full dialog. What the answers left for a person goes
+  along as a journal, Manual Steps, in the book's folder.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { getSettings } from '#lib/api/index.ts';
   import FoundryExportModal from '#lib/components/FoundryExportModal.svelte';
   import type { FoundryInstall } from '#lib/data/config.ts';
   import { BRIDGE_FEATURES } from '#lib/engine/foundry/types.ts';
   import { worldLabel } from '#lib/engine/foundry/world-label.ts';
-  import { planFoundryExport, runFoundryExport, type ExportOutcome, type ExportProgress } from '#lib/foundry-export.ts';
+  import type { ExportOutcome, ExportProgress } from '#lib/foundry-export.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
-  import type { SendPage } from '#lib/state/send-page.svelte.ts';
-  import { WorldPick } from '#lib/state/world-pick.svelte.ts';
+  import type { Prepared, SendPage } from '#lib/state/send-page.svelte.ts';
   import Bar from '#lib/ui/Bar.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Link from '#lib/ui/Link.svelte';
-  import SelectInput from '#lib/ui/SelectInput.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import { errorText, formatNumber, plural } from '#lib/util.ts';
   import BookFileModal from './BookFileModal.svelte';
   import FolderName from './FolderName.svelte';
   import ManualNotes from './ManualNotes.svelte';
   import StepHead from './StepHead.svelte';
+  import WorldRow from './WorldRow.svelte';
 
   let { page }: { page: SendPage } = $props();
 
@@ -41,16 +38,15 @@
   let bookFile = $state(false);
   let folderName = $state('');
 
-  const clients = $derived(foundry.status.clients);
-  // With several worlds nothing is picked for you, so a book can't land in the wrong one.
-  const pick = new WorldPick();
-  const world = $derived(pick.world(clients));
-  const gone = $derived(pick.gone(clients));
+  const world = $derived(page.world.world(foundry.status.clients));
   const tooOld = $derived(!!world && !(world.features ?? []).includes(BRIDGE_FEATURES.packLayout));
 
-  const total = $derived(page.entries?.length ?? 0);
-  const setUp = $derived(new Set(page.ready.map((e) => e.id)));
-  const plain = $derived((page.entries ?? []).filter((e) => !setUp.has(e.id)));
+  const total = $derived(page.tickedRows.length);
+  const stand = (...at: Prepared[]) => page.tickedRows.filter((r) => at.includes(page.prepared(r)));
+  const setUp = $derived(stand('ready'));
+  const earlier = $derived(stand('changed'));
+  const plain = $derived(stand('look', 'new', 'text-only'));
+  const linked = $derived(page.linksOut.map((l) => l.row));
   const wrote = $derived(outcome?.packs.reduce((n, p) => n + p.written, 0) ?? 0);
   const refused = $derived([...(outcome?.failed ?? []), ...(outcome?.packs.flatMap((p) => p.failed) ?? [])]);
   const reload = $derived(outcome?.packs.some((p) => p.reload));
@@ -59,13 +55,9 @@
   );
   const book = $derived(page.title || page.file);
 
-  onMount(() => {
-    // Install addresses only make the world names clearer.
-    getSettings().then(
-      (s) => (installs = s.app.foundryInstalls ?? []),
-      () => {},
-    );
-  });
+  /** The first few by name. */
+  const names = (rows: { name: string }[]): string =>
+    rows.slice(0, LISTED).map((r) => r.name).join(', ') + (rows.length > LISTED ? ` and ${formatNumber(rows.length - LISTED)} more` : '');
 
   async function send() {
     const to = world;
@@ -75,15 +67,7 @@
     progress = null;
     let step = '';
     try {
-      await page.settle();
-      const plan = await planFoundryExport(page.file);
-      const packs = Object.fromEntries(plan.choices.filter((c) => c.supported).map((c) => [c.key, c.packLabel]));
-      outcome = await runFoundryExport({
-        file: page.file,
-        clientId: to.clientId,
-        packs,
-        clear: false,
-        manualSteps: page.manual,
+      outcome = await page.send(to, {
         folderName,
         onProgress: (p) => {
           progress = p;
@@ -124,10 +108,10 @@
   {/if}
 {:else}
   <!-- ── Ready to send ─────────────────────────────────────────────────── -->
-  <StepHead title={`${formatNumber(total)} ${plural(total, 'entry is', 'entries are')} ready`}>
+  <StepHead title={total ? `${formatNumber(total)} ${plural(total, 'entry is', 'entries are')} ready` : 'Nothing is picked'}>
     {#snippet actions()}
       <Button variant="text" disabled={working} onclick={() => (page.step = 1)}>Back</Button>
-      <Button variant="primary" data-action="send" disabled={!world || tooOld || working || page.busy} onclick={send}
+      <Button variant="primary" data-action="send" disabled={!world || tooOld || !total || working || page.busy} onclick={send}
         >{working ? 'Sending…' : `Send ${formatNumber(total)} ${plural(total, 'entry', 'entries')}`}</Button
       >
     {/snippet}
@@ -145,28 +129,7 @@
     <div class="send-row">
       <dt>World</dt>
       <dd>
-        {#if world && clients.length === 1}
-          {worldLabel(world, installs)}
-        {:else if clients.length}
-          <SelectInput
-            bind:value={() => world?.clientId ?? '', (id) => pick.choose(clients.find((c) => c.clientId === id))}
-            aria-label="World"
-            disabled={working}
-          >
-            <option value="">Choose a world</option>
-            {#each clients as c (c.clientId)}<option value={c.clientId}>{worldLabel(c, installs)}</option>{/each}
-          </SelectInput>
-        {:else if !gone}
-          <StatusText variant="warning">No world is open.</StatusText> Open yours in Foundry with the Homebrew Manager module
-          on, and it shows up here.
-        {/if}
-        {#if gone}
-          <StatusText as="p" variant="warning"
-            >{worldLabel(gone, installs)} isn't open now. Send stays off until it's back{clients.length
-              ? ' or you choose another'
-              : ''}.</StatusText
-          >
-        {/if}
+        <WorldRow {page} disabled={working} bind:installs />
         {#if tooOld}
           <StatusText as="p" variant="error"
             >The module in this world is too old. Update it from Settings, then reload the world.</StatusText
@@ -178,22 +141,43 @@
       <dt>Compendium folder</dt>
       <dd><FolderName file={page.file} title={book} client={world} disabled={working} bind:name={folderName} /></dd>
     </div>
-    <div class="send-row">
-      <dt>Set up</dt>
-      <dd>{formatNumber(page.ready.length)} {plural(page.ready.length, 'entry', 'entries')}</dd>
-    </div>
+    {#if setUp.length}
+      <div class="send-row">
+        <dt>Set up</dt>
+        <dd>{formatNumber(setUp.length)} {plural(setUp.length, 'entry', 'entries')}</dd>
+      </div>
+    {/if}
+    {#if earlier.length}
+      <div class="send-row">
+        <dt>Text changed</dt>
+        <dd>{names(earlier)}, with what was set up for the earlier text</dd>
+      </div>
+    {/if}
     {#if plain.length}
       <div class="send-row">
         <dt>Text only</dt>
         <dd>
-          {plain.slice(0, LISTED).map((e) => e.name).join(', ')}{plain.length > LISTED
-            ? ` and ${formatNumber(plain.length - LISTED)} more`
-            : ''}
+          {names(plain)}
           {#if page.look.length}
             <p class="send-muted">
               {formatNumber(page.look.length)} still {plural(page.look.length, 'needs', 'need')} a look.
             </p>
           {/if}
+        </dd>
+      </div>
+    {/if}
+    {#if linked.length}
+      <div class="send-row">
+        <dt>Not going</dt>
+        <dd>
+          {names(linked)}
+          <p class="send-muted">
+            What you picked links to {plural(linked.length, 'this', 'these')}, and {plural(linked.length, "it isn't", "they aren't")} in the
+            world.
+            <Button variant="text" size="small" data-action="add-linked" disabled={working || page.busy} onclick={page.addLinked}
+              >Add {plural(linked.length, 'it', 'them')}</Button
+            >
+          </p>
         </dd>
       </div>
     {/if}
@@ -206,7 +190,7 @@
   </dl>
 
   <div class="send-more">
-    <Button variant="text" disabled={working || page.busy} onclick={() => (options = true)}>More options</Button>
+    <Button variant="text" data-action="more-options" disabled={!total || working || page.busy} onclick={() => (options = true)}>More options</Button>
     {#if fields}
       <Button variant="text" disabled={working || page.busy} onclick={() => (bookFile = true)}
         >Update the book file ({formatNumber(fields)})</Button
@@ -216,7 +200,7 @@
 {/if}
 
 {#if options}
-  <FoundryExportModal file={page.file} {clients} {pick} manual={page.manual} before={page.settle} onclose={() => (options = false)} />
+  <FoundryExportModal {page} onclose={() => (options = false)} />
 {/if}
 {#if bookFile}
   <BookFileModal file={page.file} onclose={() => (bookFile = false)} onwritten={() => page.open()} />

@@ -59,7 +59,8 @@ import {
 import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type WorldLog } from '#lib/engine/foundry/send-log.ts';
 import { SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
-import { compendiaFor, linksLeftOut, readPresent, readSendBook, type SendBook } from '#lib/foundry-send.ts';
+import type { ExportOutcome } from '#lib/foundry-export.ts';
+import { compendiaFor, linksLeftOut, readPresent, readSendBook, sendTicked, type SendBook, type TickedSend } from '#lib/foundry-send.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import {
   acceptReady,
@@ -129,7 +130,11 @@ export interface SendPageIo {
   saveTicked: (file: string, ticked: Pick<SendLog, 'all' | 'ticked'>) => Promise<void>;
   /** What a world has now. */
   present: (clientId: string, logged?: WorldLog) => Promise<Present>;
+  send: (req: TickedSend) => Promise<ExportOutcome>;
 }
+
+/** What a send leaves to its caller; the page knows the rest. */
+export type SendOptions = Partial<Omit<TickedSend, 'file' | 'clientId' | 'ticked' | 'world' | 'present' | 'manualSteps'>>;
 
 const appIo: SendPageIo = {
   files: getIntakeFiles,
@@ -140,6 +145,7 @@ const appIo: SendPageIo = {
   log: getSendLog,
   saveTicked,
   present: readPresent,
+  send: (req) => sendTicked(req),
 };
 
 export class SendPage {
@@ -373,6 +379,13 @@ export class SendPage {
         this.problem = `What you ticked couldn't be saved: ${errorText(e)}`;
       });
   }
+
+  /** Tick what the ticked entries link to, and go back to step 1 when some of it has to be translated. */
+  addLinked = (): void => {
+    const rows = this.linksOut.map((l) => l.row);
+    this.tick(rows.map((r) => r.id), true);
+    if (rows.some((r) => ['changed', 'new'].includes(this.prepared(r)))) this.step = 0;
+  };
 
   prepared(row: SendRow): Prepared {
     const parts = new Set(row.records.map((id) => this.#stands.get(id)));
@@ -734,6 +747,27 @@ export class SendPage {
       await this.load();
       this.#look(await this.#context());
     });
+
+  /** Send the ticked entries to a world. How they stand there is read after it, also when it stopped halfway. */
+  send = async (to: BridgeClientInfo, options: SendOptions = {}): Promise<ExportOutcome> => {
+    await this.settle();
+    const key = worldKey(to);
+    try {
+      return await this.#io.send({
+        clear: false,
+        ...options,
+        file: this.file,
+        clientId: to.clientId,
+        ticked: this.allTicked ? 'all' : this.#tickedIds,
+        world: { key, name: to.world },
+        present: this.#client && worldKey(this.#client) === key ? this.#present : null,
+        // A module holds the book; what a GM does by hand is this world's.
+        ...(!options.module && { manualSteps: this.manual }),
+      });
+    } finally {
+      void this.checkWorld(to);
+    }
+  };
 
   /** The book went to a world: one built here notes it on its run, for Build New Source and the Dashboard. */
   async sent(world: string): Promise<void> {

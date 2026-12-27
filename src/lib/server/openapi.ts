@@ -258,12 +258,13 @@ export function buildOpenApiSpec(serverUrl?: string): Record<string, unknown> {
           pathParam('file', 'Bare .json filename'),
           queryParam('run', 'Set to 1 for the run state and its calls'),
           queryParam('files', 'Set to 1 for everything the Prepare page reads'),
+          queryParam('sends', 'Set to 1 for what Send to Foundry has ticked and sent'),
           queryParam('prompt', 'A call id, for that call\'s prompt text'),
           queryParam('source', 'Set to 1 for a build\'s kept input'),
         ],
         responses: {
           '200': jsonResponse(
-            '{ overlay }, { state, calls }, IntakeFiles, { text } or { source }',
+            '{ overlay }, { state, calls }, IntakeFiles, { log }, { text } or { source }',
           ),
           ...errorResponses,
         },

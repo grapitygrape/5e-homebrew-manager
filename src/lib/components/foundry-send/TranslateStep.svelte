@@ -24,8 +24,8 @@
 
   const running = $derived(page.busy && page.phase !== 'reading-file');
   const left = $derived(page.todo.length);
-  // Only what's new or edited, after a run that finished.
-  const changed = $derived(page.ran && left > 0 && page.todo.every((e) => e.is !== 'same') && page.done > 0);
+  // Translated before, and edited since.
+  const changed = $derived(left > 0 && page.todo.every((e) => e.is === 'changed'));
   const answering = $derived(page.byHand && page.waiting.length > 0);
   // Ticked since the requests were written: Start writes theirs.
   const unasked = $derived.by(() => {
@@ -58,7 +58,8 @@
       return page.total
         ? 'Send it, pick something else, or edit the book: an entry whose text changes is translated again.'
         : 'Nothing in it has to be translated.';
-    if (changed) return `Only ${left === 1 ? 'this one is' : 'these are'} redone. The other ${formatNumber(page.done)} don't change.`;
+    if (changed)
+      return `Only ${left === 1 ? 'this one is' : 'these are'} redone.${page.done ? ` The other ${formatNumber(page.done)} won't change.` : ''}`;
     return 'Each entry becomes a Foundry document with working rolls, then gets checked against the book.';
   });
 

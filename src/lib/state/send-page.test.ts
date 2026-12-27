@@ -7,6 +7,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAsk } from '#lib/agent-answer.ts';
 import type { Present } from '#lib/engine/foundry/send-log.ts';
+import type { ExportOutcome } from '#lib/foundry-export.ts';
+import type { TickedSend } from '#lib/foundry-send.ts';
 import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 import type { IntakeFiles, IntakeOverlay, IntakeState } from '#lib/engine/intake/index.ts';
 
@@ -159,6 +161,9 @@ const pick = () =>
 
 /** What the open world has; null: it can't be read. */
 let present: Present | null;
+/** What was sent, and whether the send then stops halfway. */
+let sends: TickedSend[];
+let cutOff: boolean;
 
 /** The page as it opens, with what was ticked last time. */
 async function reopened() {
@@ -174,6 +179,11 @@ async function reopened() {
       present: async () => {
         if (!present) throw new Error('Foundry went away.');
         return present;
+      },
+      send: async (req) => {
+        sends.push(req);
+        if (cutOff) throw new Error('Foundry closed.');
+        return { packs: [] } as unknown as ExportOutcome;
       },
     },
     agent,
@@ -201,6 +211,8 @@ const tick = (page: Page, names: string[], on = true) => page.tick(names.map((n)
 beforeEach(() => {
   Object.assign(disk, { brew: { _meta: { sources: [{ json: 'TTR', abbreviation: 'TTR', full: 'The Tallow Road' }] }, item: [BOOTS, CANDLE] }, state: emptyIntakeState(), overlay: emptyOverlay(), calls: [], prompts: {}, replies: {}, results: {}, backups: [], log: emptySendLog() });
   present = null;
+  sends = [];
+  cutOff = false;
   answers = {
     'Fenwalker Boots': { verdict: 'change', why: 'Worn.', effects: [{ foundryId: 'fenwalker', quote: 'Resistance to poison damage', name: 'Fenwalker', transfer: true, changes: [{ key: 'system.traits.dr.value', mode: 'add', value: 'poison' }] }] },
     'Cinderwax Candle': { verdict: 'change', why: 'Lit.', activities: [{ new: true, quote: 'As a Bonus Action, you can light this candle', type: 'utility', name: 'Light', activation: { type: 'bonus' } }], leftOut: [{ quote: 'sheds bright light', reason: 'Turn on its light by hand.' }] },
@@ -434,6 +446,60 @@ describe('what a world has', () => {
     expect(page.linksOut).toHaveLength(1);
     page.tickAll(true);
     expect(page.linksOut).toEqual([]);
+  });
+
+  it('adds what a ticked entry links to, and goes back to step 1 only when it has to be translated', async () => {
+    (disk.brew.item as unknown[])[0] = item('Fenwalker Boots', 'They smell of a {@item Cinderwax Candle|TTR}.');
+    answers['Fenwalker Boots'] = { verdict: 'keep', why: 'Right as it is.' };
+    const page = await reopened();
+    tick(page, ['Fenwalker Boots']);
+    await page.start();
+    expect(page.step).toBe(2);
+    page.addLinked();
+    expect(page.allTicked).toBe(true);
+    expect(page.step).toBe(0);
+
+    await page.start();
+    tick(page, ['Cinderwax Candle'], false);
+    page.addLinked();
+    expect(page.tickedRows.map((r) => r.name)).toEqual(['Fenwalker Boots', 'Cinderwax Candle']);
+    expect(page.step).toBe(2);
+  });
+
+  it('sends the ticked entries with what the world has, and the whole book as such', async () => {
+    const page = await opened();
+    await page.start();
+    has([uuid(page, 'Cinderwax Candle')]);
+    await page.checkWorld(client);
+    tick(page, ['Fenwalker Boots'], false);
+    await page.send(client, { folderName: 'Tallow' });
+    expect(sends[0]).toMatchObject({ file: 'Tallow.json', clientId: client.clientId, world: { key: 'greyhollow|http://localhost:30000', name: 'Greyhollow' }, present, clear: false, folderName: 'Tallow' });
+    expect(sends[0].ticked).toEqual(new Set([rowOf(page, 'Cinderwax Candle').id]));
+    // The journal is of the whole book, but goes in no module.
+    expect(sends[0].manualSteps).toEqual(page.manual);
+
+    page.tickAll(true);
+    await page.send(client, { module: true, clear: true });
+    expect(sends[1]).toMatchObject({ ticked: 'all', clear: true, module: true });
+    expect(sends[1].manualSteps).toBeUndefined();
+    // Another world than the one read: nothing is known of it.
+    await page.send({ ...client, worldId: 'elsewhere' });
+    expect(sends[2].present).toBeNull();
+  });
+
+  it('shows what landed when a send stops halfway', async () => {
+    const page = await opened();
+    await page.start();
+    has([]);
+    await page.checkWorld(client);
+    const boots = rowOf(page, 'Fenwalker Boots');
+    expect(page.inWorld(boots).is).toBe('not-sent');
+    // The send noted this much before Foundry closed.
+    has([uuid(page, 'Fenwalker Boots')]);
+    send(page);
+    cutOff = true;
+    await expect(page.send(client)).rejects.toThrow('Foundry closed.');
+    await vi.waitFor(() => expect(page.inWorld(boots).is).toBe('sent'));
   });
 });
 
