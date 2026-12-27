@@ -33,7 +33,8 @@ Manager                                                   Foundry world (bridge 
     for each type's compendium:
       packOpen ────────────────────────────────────────►  write.js openPack()  (make or empty it)
     json-renderer/foundry  (pure, synced from 5etools-rebuild; told each
-                            compendium's id so documents can link)
+                            compendium's id so documents can link; it builds
+                            the whole book, and `choose` keeps what was picked)
       read/    site entry → what it does (format-agnostic)
       dnd5e/   that reading → dnd5e document data
     lib/foundry-pictures.ts
@@ -53,7 +54,30 @@ progress bar: 391 spells write in about 2.4 s.
 Every document gets a stable id from what it is (`ids.ts`: type, source, name).
 A second export replaces the first export's documents in place, and anything
 linked to them keeps working. **Empty each compendium first** is there for an
-export that should leave nothing from the last one behind.
+export that should leave nothing from the last one behind. It needs the whole
+book ticked: with less, the rest of the compendium would be lost.
+
+## Sending part of a book
+
+The creator ticks *rows*: a spell, a class with its features
+(`engine/foundry/send-rows.ts`). `sendTicked` (`lib/foundry-send.ts`) runs the
+export with a `choose` that says which of the built documents go:
+
+- The whole book is always built, so ids, links and spell-level colours are the
+  same whatever is picked. What isn't chosen is dropped before pictures are
+  copied and anything is written.
+- Some documents are in no row, such as the item a feature hands out. They go
+  when something that goes links to them. The Spell Lists journal is one
+  document for the book, and goes whole with any class, species, background or
+  feat.
+- Only a compendium that gets something is opened, so a part never makes an
+  empty one. Links into one that isn't opened use the id it had in the last
+  send to that world.
+- After each compendium, every entry Foundry took whole is noted in
+  `foundry-send.json` (`engine/foundry/send-log.ts`) with the hash of its text
+  and its translation. Another hash later reads as "Changed since sent"; one
+  whose documents the world no longer has, as "Removed in Foundry". It says
+  what was sent, not what someone edited in Foundry since.
 
 ## Where the code lives
 
@@ -64,7 +88,9 @@ export that should leave nothing from the last one behind.
 | `src/lib/foundry-export.ts` | The orchestration above. `ExportIo` is injectable, so the flow is tested against a fake world (`state/foundry-export.test.ts`). |
 | `src/lib/engine/json-renderer/foundry/dnd5e/reference.ts`, `reference-samples.ts` (synced) | **Pure.** The Foundry half of the Schema Reference: every document type the writers make (items, advancement, activities, damage parts, effects), each field with its type, what it holds and the homebrew field it comes from; examples are the made-up sample records exported. |
 | `src/routes/reference/` | The Schema Reference page: a **Homebrew JSON** tab and a **Foundry (dnd5e)** tab. `?type=` carries the type across, so switching tabs shows a homebrew type as the document it exports to and back. |
-| `src/lib/components/FoundryExportModal.svelte` | The dialog: the types the file holds (unsupported ones listed too), a compendium per type, an empty-first option, progress, and the result with what the exporter couldn't carry over. |
+| `src/lib/foundry-send.ts` | Sending what is ticked, and the log of it ("Sending part of a book" above). `readPresent` reads what a world has. |
+| `src/lib/state/send-page.svelte.ts` | The Send to Foundry page: what is ticked, how far each entry is, and the run that translates them. |
+| `src/lib/components/FoundryExportModal.svelte` | "More options": a compendium name for each type that gets something (types the exporter can't write yet are listed too), an empty-first option, exporting as a module, progress, and the result with what the exporter couldn't carry over. |
 | `src/lib/foundry-pictures.ts` | Copies the items' pictures through the bridge and sets their icons ("Item pictures" below). |
 | `foundry-homebrew-bridge/scripts/write.js`, `scripts/lib/write.js` | The writer in Foundry. `lib/write.js` is pure: pack names, and the replace/create/refuse plan. |
 

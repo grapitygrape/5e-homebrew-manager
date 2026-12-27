@@ -38,7 +38,8 @@ routes/ (Svelte 5 UI) -> lib/api/ (Tauri or HTTP) -> lib/services/ -> lib/data/ 
   coverage, content links, collisions, submission lint, generated enums),
   `merge/` (`_copy`/`_mod` copy-applier, merge pipeline), `format/` (display
   helpers, see below), `blocklist/`, `supersession/`,
-  `foundry/` (wire types, candidates, report, replacements), `export/`
+  `foundry/` (wire types, candidates, report, replacements, what Send to
+  Foundry lists and has sent), `export/`
   (homebrew → other tools: format-agnostic readers in `read/`, the Foundry
   dnd5e writer in `foundry/`; see FOUNDRY-EXPORT.md), `deploy-modules/`,
   and `item-prices.ts`. Relative imports keep their `.ts` extension so the
