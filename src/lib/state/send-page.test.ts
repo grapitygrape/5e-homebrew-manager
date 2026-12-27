@@ -6,7 +6,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAsk } from '#lib/agent-answer.ts';
-import type { IntakeFiles, IntakeState } from '#lib/engine/intake/index.ts';
+import type { Present } from '#lib/engine/foundry/send-log.ts';
+import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
+import type { IntakeFiles, IntakeOverlay, IntakeState } from '#lib/engine/intake/index.ts';
 
 const disk = vi.hoisted(() => ({
   brew: {} as Record<string, unknown>,
@@ -17,6 +19,7 @@ const disk = vi.hoisted(() => ({
   replies: {} as Record<string, string>,
   results: {} as Record<string, unknown>,
   backups: [] as [unknown, unknown][],
+  log: null as unknown,
 }));
 
 vi.mock('#lib/api/index.ts', () => {
@@ -79,7 +82,16 @@ vi.mock('#lib/api/index.ts', () => {
       if (last) [disk.overlay, disk.state] = last;
       return { restored: last ? 'b' : null };
     },
+    getSendLog: async () => copy(disk.log),
+    saveTicked: async (_f: string, ticked: object) => {
+      disk.log = { ...(disk.log as object), ...copy(ticked) };
+    },
     askAgent: async () => null,
+    // lib/foundry-export.ts names these when it loads; nothing here sends.
+    getItemPrices: undefined,
+    getFoundryWorldInfo: undefined,
+    openFoundryPack: undefined,
+    writeFoundryPack: undefined,
     stopAgentRun: async () => undefined,
     openExternalTarget: async () => undefined,
   };
@@ -99,6 +111,8 @@ const { AgentPick } = await import('./agent-pick.svelte.ts');
 const { emptyIntakeState, emptyOverlay } = await import('#lib/engine/intake/index.ts');
 const { getIntakeFiles } = await import('#lib/api/index.ts');
 const { readIntakeContext } = await import('#lib/intake-run.ts');
+const { emptySendLog, withSent } = await import('#lib/engine/foundry/send-log.ts');
+const { versionHash } = await import('#lib/engine/foundry/send-rows.ts');
 
 const item = (name: string, text: string) => ({ name, source: 'TTR', rarity: 'uncommon', wondrous: true, entries: [text] });
 const BOOTS = item('Fenwalker Boots', 'You have Resistance to poison damage while you wear these boots.');
@@ -143,16 +157,50 @@ const pick = () =>
     end: async () => undefined,
   });
 
-async function opened() {
+/** What the open world has; null: it can't be read. */
+let present: Present | null;
+
+/** The page as it opens, with what was ticked last time. */
+async function reopened() {
   const agent = pick();
   await agent.load();
-  const page = new SendPage('Tallow.json', { files: getIntakeFiles as () => Promise<IntakeFiles>, context: (f) => readIntakeContext(f), ask, stop: async () => undefined }, agent);
+  const page = new SendPage(
+    'Tallow.json',
+    {
+      files: getIntakeFiles as () => Promise<IntakeFiles>,
+      context: (f) => readIntakeContext(f),
+      ask,
+      stop: async () => undefined,
+      present: async () => {
+        if (!present) throw new Error('Foundry went away.');
+        return present;
+      },
+    },
+    agent,
+  );
   await page.open();
   return page;
 }
 
+/** The page with the whole book ticked. */
+async function opened() {
+  const page = await reopened();
+  page.tickAll(true);
+  return page;
+}
+
+type Page = Awaited<ReturnType<typeof reopened>>;
+const rowOf = (page: Page, name: string) => {
+  const row = page.rows.find((r) => r.name === name);
+  if (!row) throw new Error(`no row ${name}`);
+  return row;
+};
+const tick = (page: Page, names: string[], on = true) => page.tick(names.map((n) => rowOf(page, n).id), on);
+
+
 beforeEach(() => {
-  Object.assign(disk, { brew: { _meta: { sources: [{ json: 'TTR', abbreviation: 'TTR', full: 'The Tallow Road' }] }, item: [BOOTS, CANDLE] }, state: emptyIntakeState(), overlay: emptyOverlay(), calls: [], prompts: {}, replies: {}, results: {}, backups: [] });
+  Object.assign(disk, { brew: { _meta: { sources: [{ json: 'TTR', abbreviation: 'TTR', full: 'The Tallow Road' }] }, item: [BOOTS, CANDLE] }, state: emptyIntakeState(), overlay: emptyOverlay(), calls: [], prompts: {}, replies: {}, results: {}, backups: [], log: emptySendLog() });
+  present = null;
   answers = {
     'Fenwalker Boots': { verdict: 'change', why: 'Worn.', effects: [{ foundryId: 'fenwalker', quote: 'Resistance to poison damage', name: 'Fenwalker', transfer: true, changes: [{ key: 'system.traits.dr.value', mode: 'add', value: 'poison' }] }] },
     'Cinderwax Candle': { verdict: 'change', why: 'Lit.', activities: [{ new: true, quote: 'As a Bonus Action, you can light this candle', type: 'utility', name: 'Light', activation: { type: 'bonus' } }], leftOut: [{ quote: 'sheds bright light', reason: 'Turn on its light by hand.' }] },
@@ -170,7 +218,7 @@ describe('Send to Foundry', () => {
   it('translates, reads again, accepts what passes and goes on to Send', async () => {
     const page = await opened();
     expect(page.title).toBe('The Tallow Road');
-    expect(page.kinds).toMatchObject([{ kind: 'item', total: 2, done: 0, on: true }]);
+    expect(page.progress).toEqual([{ id: 'item', label: 'Items', total: 2, done: 0 }]);
     expect(page.step).toBe(0);
 
     await page.start();
@@ -230,6 +278,7 @@ describe('Send to Foundry', () => {
       agent,
     );
     await page.open();
+    page.tickAll(true);
     await page.start();
     expect(page.problem).toBe('Not signed in.');
     expect(page.step).toBe(0);
@@ -249,35 +298,149 @@ describe('Send to Foundry', () => {
     await page.start();
     expect(asked[0]).toBe('Fenwalker Boots');
   });
+});
 
-  it('starts with the untested kinds off, marked, and asks about one when ticked', async () => {
-    const agent = pick();
-    await agent.load();
-    disk.brew.spell = [SPARK];
-    answers['Tallow Spark'] = { verdict: 'keep', why: 'Right as it is.' };
-    const io = { files: getIntakeFiles as () => Promise<IntakeFiles>, context: (f: string) => readIntakeContext(f), ask, stop: async () => undefined };
-    const page = new SendPage('Tallow.json', io, agent, new Set(['spell']));
-    await page.open();
-    expect(page.kinds).toMatchObject([{ kind: 'item', on: true, untested: false }, { kind: 'spell', on: false, untested: true }]);
+describe('picking entries', () => {
+  it('starts with nothing ticked, and Start asks for nothing', async () => {
+    const page = await reopened();
+    expect(page.rows.map((r) => r.name).sort()).toEqual(['Cinderwax Candle', 'Fenwalker Boots']);
+    expect([page.tickedRows, page.todo, page.total, page.step]).toEqual([[], [], 0, 0]);
     await page.start();
-    expect(status()['Tallow Spark']).toBeUndefined();
-    page.toggle('spell');
-    await page.start();
-    expect(status()['Tallow Spark']).toBe('kept');
+    expect(asked).toEqual([]);
+    expect(page.step).toBe(0);
   });
 
-  it('leaves out the kinds turned off', async () => {
+  it('asks only about the ticked entry', async () => {
+    const page = await reopened();
+    tick(page, ['Fenwalker Boots']);
+    expect(page.untranslated).toBe(1);
+    await page.start();
+    expect(asked).toEqual(['Fenwalker Boots', 'read']);
+    expect(status()).toEqual({ 'Fenwalker Boots': 'accepted' });
+    expect([page.step, page.total, page.done, page.untranslated]).toEqual([2, 1, 1, 0]);
+    expect(page.rows.map((r) => [r.name, page.prepared(r)]).sort()).toEqual([['Cinderwax Candle', 'new'], ['Fenwalker Boots', 'ready']]);
+  });
+
+  it('has the same ones ticked when it opens again, and with the whole book ticked a new entry too', async () => {
+    tick(await reopened(), ['Fenwalker Boots']);
+    const again = await reopened();
+    expect(again.tickedRows.map((r) => r.name)).toEqual(['Fenwalker Boots']);
+    // Every one by itself is the whole book.
+    tick(again, ['Cinderwax Candle']);
+    expect(again.allTicked).toBe(true);
+    disk.brew.spell = [SPARK];
+    const later = await reopened();
+    expect(later.tickedRows).toHaveLength(3);
+    tick(later, ['Cinderwax Candle'], false);
+    expect(later.allTicked).toBe(false);
+    expect((await reopened()).tickedRows.map((r) => r.name).sort()).toEqual(['Fenwalker Boots', 'Tallow Spark']);
+  });
+
+  it('leaves an entry deleted from the file out of the counts', async () => {
+    tick(await reopened(), ['Fenwalker Boots']);
+    disk.brew.item = [CANDLE];
+    const page = await reopened();
+    expect([page.tickedRows, page.total, page.todo]).toEqual([[], 0, []]);
+  });
+
+  it('keeps the decision on an entry left unticked, and its manual steps', async () => {
+    verdicts['Fenwalker Boots'] = { verdict: 'wrong', why: 'It gives acid resistance.' };
     const page = await opened();
-    page.toggle('item');
-    expect(page.total).toBe(0);
-    expect(page.todo).toEqual([]);
+    await page.start();
+    page.tickAll(false);
+    tick(page, ['Cinderwax Candle']);
+    expect([page.look, page.list.length]).toEqual([[], 1]);
+    await page.start();
+    expect(status()['Fenwalker Boots']).toBe('proposed');
+    tick(page, ['Cinderwax Candle'], false);
+    tick(page, ['Fenwalker Boots']);
+    expect(page.look.map((e) => e.name)).toEqual(['Fenwalker Boots']);
+    expect(page.prepared(rowOf(page, 'Fenwalker Boots'))).toBe('look');
+    // The journal is replaced whole, so it has every entry's.
+    expect(page.manual.map((m) => m.name)).toEqual(['Cinderwax Candle']);
+  });
+
+  it('translates a finished entry again as the first time', async () => {
+    const page = await opened();
+    await page.start();
+    page.tickAll(false);
+    tick(page, ['Fenwalker Boots']);
+    expect(page.again).toBe(1);
+    const first = disk.prompts[(disk.state as IntakeState).records[rowOf(page, 'Fenwalker Boots').records[0]].call!];
+    asked = [];
+    await page.startOver();
+    expect(asked).toEqual(['Fenwalker Boots', 'read']);
+    const { call } = (disk.state as IntakeState).records[rowOf(page, 'Fenwalker Boots').records[0]];
+    // The first request had both entries in it.
+    expect(disk.prompts[call!]).not.toBe(first);
+    expect(disk.prompts[call!]).not.toContain('your last answer');
+    expect(status()).toEqual({ 'Fenwalker Boots': 'accepted', 'Cinderwax Candle': 'accepted' });
+  });
+});
+
+describe('what a world has', () => {
+  const client = { clientId: 'c1', world: 'Greyhollow', worldId: 'greyhollow', origin: 'http://localhost:30000' } as BridgeClientInfo;
+  const uuid = (page: Page, name: string) => `Compendium.world.items.Item.${rowOf(page, name).docs[0].split('|')[1]}`;
+  /** The boots as a send of the page as it is would log them. */
+  const send = (page: Page) => {
+    const row = rowOf(page, 'Fenwalker Boots');
+    const line = { at: '2026-12-27T10:00:00Z', hash: versionHash(row, disk.overlay as IntakeOverlay), docs: [uuid(page, row.name)] };
+    disk.log = withSent(disk.log as ReturnType<typeof emptySendLog>, { world: 'greyhollow|http://localhost:30000', name: 'Greyhollow', at: line.at, packs: {}, rows: { [row.id]: line } });
+  };
+  const has = (uuids: string[]) => {
+    present = { uuids: new Set(uuids), ids: new Set(uuids.map((u) => u.split('.').at(-1)!)), packs: new Set() };
+  };
+  const stands = (page: Page) => Object.fromEntries(page.rows.map((r) => [r.name, page.inWorld(r).is]));
+
+  it('reads "changed" after an edit or a new translation, and "removed" once it is gone there', async () => {
+    const page = await opened();
+    send(page);
+    has([uuid(page, 'Fenwalker Boots'), uuid(page, 'Cinderwax Candle')]);
+    await page.checkWorld(client);
+    expect(stands(page)).toEqual({ 'Fenwalker Boots': 'sent', 'Cinderwax Candle': 'unknown-version' });
+    await page.start();
+    expect(stands(page)['Fenwalker Boots']).toBe('changed');
+    send(page);
+    (disk.brew.item as unknown[])[0] = item('Fenwalker Boots', 'You have Resistance to poison damage while you wear these fine boots.');
+    const edited = await reopened();
+    await edited.checkWorld(client);
+    expect(stands(edited)['Fenwalker Boots']).toBe('changed');
+    has([]);
+    await edited.checkWorld(client);
+    expect(stands(edited)).toEqual({ 'Fenwalker Boots': 'removed', 'Cinderwax Candle': 'not-sent' });
+  });
+
+  it('shows the last send while no world is open, or when the world cannot be read, and says so', async () => {
+    const page = await opened();
+    send(page);
+    await page.checkWorld(undefined);
+    expect(stands(page)).toEqual({ 'Fenwalker Boots': 'sent', 'Cinderwax Candle': 'not-sent' });
+    expect([page.worldName, page.worldOpen, page.checkProblem]).toEqual(['Greyhollow', false, '']);
+    await page.checkWorld(client);
+    expect(stands(page)).toEqual({ 'Fenwalker Boots': 'sent', 'Cinderwax Candle': 'not-sent' });
+    expect([page.worldOpen, page.checkProblem]).toEqual([true, 'Foundry went away.']);
+  });
+
+  it('lists what a ticked entry links to, until that is ticked or in the world', async () => {
+    (disk.brew.item as unknown[])[0] = item('Fenwalker Boots', 'They smell of a {@item Cinderwax Candle|TTR}.');
+    const page = await reopened();
+    tick(page, ['Fenwalker Boots']);
+    expect(page.linksOut.map((l) => [l.row.name, l.from])).toEqual([['Cinderwax Candle', ['Fenwalker Boots']]]);
+    has([uuid(page, 'Cinderwax Candle')]);
+    await page.checkWorld(client);
+    expect(page.linksOut).toEqual([]);
+    has([]);
+    await page.checkWorld(client);
+    expect(page.linksOut).toHaveLength(1);
+    page.tickAll(true);
+    expect(page.linksOut).toEqual([]);
   });
 });
 
 describe('Send to Foundry when something goes wrong', () => {
   const KEEP = { verdict: 'keep', why: 'Right as it is.' };
 
-  it('goes on past a request the agent refuses, and past a kind turned off after it', async () => {
+  it('goes on past a request the agent refuses, and past an entry unticked after it', async () => {
     disk.brew.spell = [SPARK];
     answers['Tallow Spark'] = KEEP;
     refused = ['Tallow Spark'];
@@ -291,7 +454,7 @@ describe('Send to Foundry when something goes wrong', () => {
     expect(asked.filter((a) => a === 'Tallow Spark')).toHaveLength(1);
     expect([page.step, page.todo.length]).toEqual([0, 1]);
 
-    page.toggle('spell');
+    tick(page, ['Tallow Spark'], false);
     asked = [];
     await page.start();
     expect(asked).toEqual([]);
@@ -302,7 +465,7 @@ describe('Send to Foundry when something goes wrong', () => {
     disk.brew.spell = [SPARK];
     answers['Tallow Spark'] = KEEP;
     const page = await opened();
-    page.toggle('spell');
+    tick(page, ['Tallow Spark'], false);
     await page.start();
     disk.overlay = emptyOverlay();
     for (const r of Object.values((disk.state as IntakeState).records)) r.status = 'proposed';
@@ -363,16 +526,17 @@ describe('Send to Foundry when something goes wrong', () => {
     expect(status()['Cinderwax Candle']).toBe('accepted');
   });
 
-  it('asks again for one of a kind that is off, and only for that one', async () => {
+  it('asks again for one unticked since, and only for that one', async () => {
     disk.brew.spell = [SPARK];
     answers['Tallow Spark'] = KEEP;
     const page = await opened();
-    page.toggle('spell');
+    tick(page, ['Tallow Spark'], false);
     await page.start();
-    page.toggle('spell');
-    page.toggle('item');
+    const { id } = page.list.find((e) => e.name === 'Cinderwax Candle')!;
+    page.tickAll(false);
+    tick(page, ['Tallow Spark']);
     asked = [];
-    await page.askAgain(page.list.find((e) => e.name === 'Cinderwax Candle')!.id, 'Again');
+    await page.askAgain(id, 'Again');
     expect(asked).toEqual(['Cinderwax Candle', 'read']);
   });
 

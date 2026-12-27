@@ -2,6 +2,13 @@
  * lib/state/send-page.svelte.ts — the Send to Foundry page (routes/files/foundry)
  * for one homebrew file, in three steps: Translate, Look over, Send.
  *
+ * WHAT IS TICKED
+ *   The creator ticks entries (engine/foundry/send-rows.ts: a spell, a class
+ *   with its features). Every count, request and decision here is about those;
+ *   the rest of the book keeps what it has. The ticks are saved at once, with
+ *   the log of what went to each world (engine/foundry/send-log.ts), which
+ *   says how each entry stands in the one open now.
+ *
  * FLOW
  *   `start` writes the requests and the picked agent answers them, a few at a
  *   time. Then a fresh session reads each finished document against its text
@@ -24,8 +31,10 @@ import {
   askAgent,
   getIntakeCallPrompt,
   getIntakeFiles,
+  getSendLog,
   openExternalTarget,
   savePastedIntakeReply,
+  saveTicked,
   stopAgentRun,
   undoIntakeApply,
 } from '#lib/api/index.ts';
@@ -47,6 +56,10 @@ import {
   type ReviewItem,
   type StagedDecision,
 } from '#lib/engine/intake/index.ts';
+import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type WorldLog } from '#lib/engine/foundry/send-log.ts';
+import { SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
+import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
+import { compendiaFor, linksLeftOut, readPresent, readSendBook, type SendBook } from '#lib/foundry-send.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import {
   acceptReady,
@@ -58,31 +71,22 @@ import {
   readIntakeContext,
   redoUnseenCastsIn,
   secondReadRun,
+  startOver,
   type FileEntry,
 } from '#lib/intake-run.ts';
 import { AgentPick } from '#lib/state/agent-pick.svelte.ts';
 import { runtime } from '#lib/state/runtime.svelte.ts';
+import { WorldPick, worldKey } from '#lib/state/world-pick.svelte.ts';
 import { errorText, type Obj } from '#lib/util.ts';
 
 export const SEND_STEPS = ['Translate', 'Look over', 'Send'];
 
 /**
- * Kinds of content that come out wrong too often to be ticked from the start.
- * The page marks them. The counts are in the runs' progress file; the mark is
- * at most 1 wrong in 30 (decided for release on December 30, 2026).
+ * Kinds of content that come out wrong too often. The page marks them. The
+ * counts are in the runs' progress file; the mark is at most 1 wrong in 30
+ * (decided for release on December 30, 2026).
  */
 export const UNTESTED_KINDS: ReadonlySet<string> = new Set<string>([]);
-
-/** What the page calls each kind of content, in the order it lists them. */
-export const KIND_NAMES: Readonly<Record<string, string>> = {
-  item: 'Items',
-  spell: 'Spells',
-  creature: 'Creature traits and actions',
-  feature: 'Class features',
-  species: 'Species traits',
-  background: 'Backgrounds',
-  feat: 'Feats and options',
-};
 
 /** What the run is doing now; '' when nothing runs. */
 export type SendPhase = '' | 'reading-file' | 'translating' | 'checking' | 'saving';
@@ -96,16 +100,21 @@ export interface SendEntry {
   item: ReviewItem;
 }
 
-export interface KindRow {
-  kind: string;
+/** How far a kind's ticked entries are, while a run goes on. */
+export interface GroupProgress {
+  id: SendGroup;
   label: string;
   total: number;
   /** Answered, checked and settled or waiting for a look. */
   done: number;
-  on: boolean;
-  /** One of `UNTESTED_KINDS`: the page says so. */
-  untested: boolean;
 }
+
+/** Where a row's translation stands, the most urgent of its parts first. */
+const STANDS = ['look', 'changed', 'new', 'text-only', 'ready', 'none'] as const;
+export type Prepared = (typeof STANDS)[number];
+
+/** Kinds that go as they are; any other row nothing asks about goes with its text. */
+const NOT_TRANSLATED: ReadonlySet<SendGroup> = new Set(['table', 'rule', 'deck', 'book']);
 
 /** What the page reads and does through; the app's own by default, a fake in tests. */
 export interface SendPageIo {
@@ -113,6 +122,13 @@ export interface SendPageIo {
   context: (file: string) => Promise<IntakeContext>;
   ask: (ask: AgentAsk) => Promise<AgentAnswer>;
   stop: (run: string) => Promise<void>;
+  /** The file's entries, for the picker. */
+  book: (brew: Obj) => Promise<SendBook>;
+  /** What is ticked, and what went to which world. */
+  log: (file: string) => Promise<SendLog>;
+  saveTicked: (file: string, ticked: Pick<SendLog, 'all' | 'ticked'>) => Promise<void>;
+  /** What a world has now. */
+  present: (clientId: string, logged?: WorldLog) => Promise<Present>;
 }
 
 const appIo: SendPageIo = {
@@ -120,13 +136,20 @@ const appIo: SendPageIo = {
   context: (file) => readIntakeContext(file),
   ask: (ask) => askAgent(ask),
   stop: stopAgentRun,
+  book: readSendBook,
+  log: getSendLog,
+  saveTicked,
+  present: readPresent,
 };
 
 export class SendPage {
   readonly file: string;
   readonly pick: AgentPick;
+  /** The world it goes to, the same one on every step. */
+  readonly world = new WorldPick();
+  /** The kinds the page marks (`UNTESTED_KINDS`). */
+  readonly untested: ReadonlySet<string>;
   readonly #io: SendPageIo;
-  readonly #untested: ReadonlySet<string>;
 
   step = $state(0);
   files = $state.raw<IntakeFiles | null>(null);
@@ -143,8 +166,10 @@ export class SendPage {
   /** What the agent is on now, by request. */
   asking = $state<Record<string, string>>({});
   secondRead = $state<{ done: number; total: number } | null>(null);
-  /** Kinds left out by the creator, or from the start (`UNTESTED_KINDS`). */
-  off = $state<Record<string, boolean>>({});
+  /** The whole book is ticked, with what is added to it later. */
+  allTicked = $state(false);
+  /** Why the world couldn't be read; what is shown is the log's then. */
+  checkProblem = $state('');
   /** The model that answered last, as the agent named it. */
   used = $state('');
 
@@ -163,15 +188,22 @@ export class SendPage {
   #turn: Promise<unknown> = Promise.resolve();
   #runs = new Set<string>();
   #opened = false;
-  /** Entries the creator asked for again on this page: asked even when their kind is off. */
+  /** Entries the creator asked for again on this page: asked even when unticked since. */
   #askedAgain = $state.raw<ReadonlySet<string>>(new Set());
+  #book = $state.raw<SendBook | null>(null);
+  #ticked = $state.raw<ReadonlySet<string>>(new Set());
+  #saving: Promise<void> = Promise.resolve();
+  #log = $state.raw<SendLog>(emptySendLog());
+  /** The open world, and what it has once it's read. */
+  #client = $state.raw<BridgeClientInfo | undefined>(undefined);
+  #present = $state.raw<Present | null>(null);
+  #checks = 0;
 
-  constructor(file: string, io: SendPageIo = appIo, pick: AgentPick = new AgentPick(), untested: ReadonlySet<string> = UNTESTED_KINDS) {
+  constructor(file: string, io: Partial<SendPageIo> = {}, pick: AgentPick = new AgentPick(), untested: ReadonlySet<string> = UNTESTED_KINDS) {
     this.file = file;
-    this.#io = io;
+    this.#io = { ...appIo, ...io };
     this.pick = pick;
-    this.#untested = untested;
-    this.off = Object.fromEntries([...untested].map((kind) => [kind, true]));
+    this.untested = untested;
   }
 
   // ---- what the page shows ----
@@ -180,12 +212,28 @@ export class SendPage {
   /** No agent to ask: the creator pastes each answer. */
   byHand = $derived.by(() => !runtime.tauri || !this.pick.agent);
   review = $derived(this.files ? buildReview(this.files) : null);
-  /** The requests to answer: of the kinds left on, and for what the creator asked again. */
+
+  /** The file's entries, to pick from. */
+  rows = $derived<SendRow[]>(this.#book?.rows ?? []);
+  tickedRows = $derived(this.rows.filter((r) => this.isTicked(r.id)));
+  /** The records of the ticked entries: what is asked about and counted. */
+  #wanted = $derived(
+    new Set([...this.tickedRows.flatMap((r) => r.records), ...(this.allTicked ? (this.entries ?? []).map((e) => e.id) : [])]),
+  );
+  /** Whether a record is the creator's concern now. */
+  #counts = (id: string): boolean => this.#wanted.has(id) || this.#askedAgain.has(id);
+
+  /** The requests to answer: those that hold something ticked, or asked again. */
   waiting = $derived<IntakeCallMeta[]>(
-    (this.review?.waiting ?? []).filter((c) => !this.off[c.kind] || c.records.some((r) => this.#askedAgain.has(r.id))),
+    (this.review?.waiting ?? []).filter((c) =>
+      c.records.some(
+        (r) => this.files?.state.records[r.id]?.call === c.id && [r.id, ...(r.twins ?? []).map((t) => t.id)].some(this.#counts),
+      ),
+    ),
   );
 
-  list = $derived.by<SendEntry[]>(() => {
+  /** Every answered entry of the book. */
+  #answers = $derived.by<SendEntry[]>(() => {
     const { review, files } = this;
     if (!review || !files) return [];
     // One deleted or renamed in the file since goes nowhere.
@@ -200,6 +248,7 @@ export class SendPage {
         return { id: item.id, name: item.key.name, item, ...now, ...(unread ? { stand: 'reading' as const } : {}) };
       });
   });
+  list = $derived(this.#answers.filter((e) => this.#counts(e.id)));
   look = $derived(this.list.filter((e) => e.stand === 'look'));
   ready = $derived(this.list.filter((e) => e.stand === 'ready'));
   textOnly = $derived(this.list.filter((e) => e.stand === 'text-only'));
@@ -207,32 +256,67 @@ export class SendPage {
   current = $derived(this.list.find((e) => e.id === this.picked) ?? this.look[0] ?? (this.tab === 'all' ? this.list[0] : undefined));
 
   /** Something was translated before. */
-  ran = $derived(this.list.length > 0);
+  ran = $derived(this.#answers.length > 0);
+  /** Something is ticked, and can be looked over or sent. */
+  canGoOn = $derived.by(() => this.tickedRows.length > 0 && (this.ran || !this.todo.length));
   /** New or edited since, or never answered: what Start would ask about. */
-  todo = $derived((this.entries ?? []).filter((e) => !this.off[e.kind] && (e.is !== 'same' || !this.#settled.has(e.id))));
-  #settled = $derived(new Set(this.list.filter((e) => e.stand !== 'reading').map((e) => e.id)));
+  todo = $derived((this.entries ?? []).filter((e) => this.#counts(e.id) && (e.is !== 'same' || !this.#settled.has(e.id))));
+  #settled = $derived(new Set(this.#answers.filter((e) => e.stand !== 'reading').map((e) => e.id)));
   /** With an answer, whether or not it has been checked against the book: what counts up while a run translates. */
-  #answered = $derived(new Set(this.list.filter((e) => e.item.redo === undefined && e.item.status !== 'sent').map((e) => e.id)));
+  #answered = $derived(new Set(this.#answers.filter((e) => e.item.redo === undefined && e.item.status !== 'sent').map((e) => e.id)));
 
-  kinds = $derived.by<KindRow[]>(() => {
-    const rows = new Map<string, KindRow>();
+  /** The ticked entries by kind, and how far each is. */
+  progress = $derived.by<GroupProgress[]>(() => {
     const done = this.busy ? this.#answered : this.#settled;
-    for (const e of this.entries ?? []) {
-      const row = rows.get(e.kind) ?? { kind: e.kind, label: KIND_NAMES[e.kind] ?? e.kind, total: 0, done: 0, on: !this.off[e.kind], untested: this.#untested.has(e.kind) };
-      row.total++;
-      if (e.is === 'same' && done.has(e.id)) row.done++;
-      rows.set(e.kind, row);
-    }
-    const order = Object.keys(KIND_NAMES);
-    return [...rows.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+    const wanted = (this.entries ?? []).filter((e) => this.#wanted.has(e.id));
+    return SEND_GROUPS.flatMap(({ id, label }) => {
+      const own = wanted.filter((e) => e.kind === id);
+      return own.length ? [{ id, label, total: own.length, done: own.filter((e) => e.is === 'same' && done.has(e.id)).length }] : [];
+    });
   });
+
+  #stands = $derived.by(() => {
+    const stand = new Map(this.#answers.map((e) => [e.id, e.stand]));
+    return new Map(
+      (this.entries ?? []).map((e): [string, Prepared] => {
+        const now = stand.get(e.id);
+        return [e.id, e.is !== 'same' ? e.is : !now || now === 'reading' ? 'new' : now];
+      }),
+    );
+  });
+  /** Ticked entries that go with less than they could. */
+  untranslated = $derived.by(() => this.tickedRows.filter((r) => ['look', 'changed', 'new'].includes(this.prepared(r))).length);
+  /** Ticked entries with an answer, which "Translate again" replaces. */
+  again = $derived(this.tickedRows.filter((r) => r.records.some((id) => this.#answered.has(id))).length);
+
+  #versions = $derived.by(() => {
+    const { files } = this;
+    return new Map(files ? this.rows.map((r) => [r.id, versionHash(r, files.overlay)]) : []);
+  });
+  /** The world the page tells of: the one open and chosen, else the last sent to. */
+  #worldKey = $derived(this.#client ? worldKey(this.#client) : lastWorld(this.#log));
+  #worldLog = $derived<WorldLog | undefined>(this.#worldKey === undefined ? undefined : this.#log.worlds[this.#worldKey]);
+  worldOpen = $derived(!!this.#client);
+  worldName = $derived(this.#client?.world ?? this.#worldLog?.name ?? '');
+  /** What the open world has; null while that isn't known. */
+  present = $derived(this.#present);
+
+  /** The entries ticked ones link to that neither go nor are in the world. */
+  linksOut = $derived.by(() => {
+    if (!this.#book || !this.files) return [];
+    const logged = Object.values(this.#worldLog?.rows ?? {}).flatMap((l) => l.docs.map((d) => d.slice(d.lastIndexOf('.') + 1)));
+    return linksLeftOut(this.#book, this.files.overlay, this.#tickedIds, this.#present?.ids ?? new Set(logged));
+  });
+  /** The compendia the ticked entries go to. */
+  compendia = $derived.by(() => (this.#book && this.files ? compendiaFor(this.#book, this.files.overlay, this.#tickedIds) : []));
+  #tickedIds = $derived(new Set(this.tickedRows.map((r) => r.id)));
   /** How far the run is, 0 to 100: answers first, then the second read. */
   percent = $derived.by(() => {
     if (this.phase === 'checking' && this.secondRead) return (100 * this.secondRead.done) / this.secondRead.total;
     return this.total ? (100 * this.done) / this.total : 0;
   });
-  total = $derived(this.kinds.filter((k) => k.on).reduce((n, k) => n + k.total, 0));
-  done = $derived(this.kinds.filter((k) => k.on).reduce((n, k) => n + k.done, 0));
+  total = $derived(this.progress.reduce((n, g) => n + g.total, 0));
+  done = $derived(this.progress.reduce((n, g) => n + g.done, 0));
 
   /** "Claude, Opus": who answers. */
   agentLine = $derived.by(() => {
@@ -241,9 +325,9 @@ export class SendPage {
     return [this.pick.label, name].filter(Boolean).join(', ');
   });
 
-  /** What the creator does by hand, by entry: what the answers left out, for the entries that go. */
+  /** What the creator does by hand, by entry: what the answers left out. Of the whole book, as each send replaces the journal. */
   manual = $derived(
-    this.ready.flatMap((e) => {
+    this.#answers.filter((e) => e.stand === 'ready').flatMap((e) => {
       const notes = e.item.result.leftOut
         .filter((l) => !l.assumed && typeof l.reason === 'string' && l.reason.trim())
         .map((l) => String(l.reason).trim());
@@ -261,6 +345,64 @@ export class SendPage {
     return doc ? plainParts(doc) : [];
   }
 
+  // ---- picking ----
+
+  isTicked(id: string): boolean {
+    return this.allTicked || this.#ticked.has(id);
+  }
+
+  tick(ids: string[], on: boolean): void {
+    const next = new Set(this.tickedRows.map((r) => r.id));
+    for (const id of ids) if (on) next.add(id); else next.delete(id);
+    this.#keepTicks(next, this.rows.length > 0 && this.rows.every((r) => next.has(r.id)));
+  }
+
+  tickAll(on: boolean): void {
+    this.#keepTicks(new Set(), on);
+  }
+
+  #keepTicks(ticked: ReadonlySet<string>, all: boolean): void {
+    this.allTicked = all;
+    this.#ticked = all ? new Set() : ticked;
+    const now = { all, ticked: [...this.#ticked] };
+    this.#saving = this.#saving
+      .then(() => this.#io.saveTicked(this.file, now))
+      .catch((e) => {
+        this.problem = `What you ticked couldn't be saved: ${errorText(e)}`;
+      });
+  }
+
+  prepared(row: SendRow): Prepared {
+    const parts = new Set(row.records.map((id) => this.#stands.get(id)));
+    return STANDS.find((s) => parts.has(s)) ?? (NOT_TRANSLATED.has(row.group) ? 'none' : 'text-only');
+  }
+
+  // ---- the world ----
+
+  inWorld(row: SendRow): InWorld {
+    return inWorld(row, this.#versions.get(row.id) ?? '', this.#worldLog?.rows[row.id], this.#present);
+  }
+
+  /** Read what the world has: when the page opens, when another is chosen, after a send. It never blocks. */
+  async checkWorld(client: BridgeClientInfo | undefined): Promise<void> {
+    const turn = ++this.#checks;
+    if (!client || !this.#client || worldKey(client) !== worldKey(this.#client)) this.#present = null;
+    this.#client = client;
+    this.checkProblem = '';
+    try {
+      const log = await this.#io.log(this.file);
+      if (turn !== this.#checks) return;
+      this.#log = log;
+      if (!client) return;
+      const present = await this.#io.present(client.clientId, log.worlds[worldKey(client)]);
+      if (turn === this.#checks) this.#present = present;
+    } catch (e) {
+      if (turn !== this.#checks) return;
+      this.#present = null;
+      this.checkProblem = errorText(e);
+    }
+  }
+
   // ---- reading ----
 
   async load(): Promise<void> {
@@ -274,7 +416,8 @@ export class SendPage {
 
   #context(fresh = false): Promise<IntakeContext> {
     if (fresh || !this.#ctx) {
-      this.#ctx = this.#io.context(this.file).then((ctx) => {
+      this.#ctx = this.#io.context(this.file).then(async (ctx) => {
+        this.#book = await this.#io.book(ctx.brew);
         const sources = (ctx.brew._meta as { sources?: { full?: string }[] } | undefined)?.sources;
         this.title = sources?.[0]?.full ?? '';
         this.#texts = new Map([...ctx.record].map(([id, r]) => [id, r.text]));
@@ -300,12 +443,17 @@ export class SendPage {
     try {
       await this.load();
       if (this.loadError) return;
+      await this.#saving;
+      const log = await this.#io.log(this.file);
+      this.#log = log;
+      this.allTicked = log.all;
+      this.#ticked = new Set(log.ticked);
       const ctx = await this.#context(true);
       // The second: a run that ended between the second read and saving what passed it.
       if (await this.#alone(() => redoUnseenCastsIn(this.file, { ctx }))) await this.load();
       if (await this.#alone(() => acceptReady(this.file, { onlyRead: true }))) await this.load();
       this.#look(ctx);
-      if (!this.#opened) this.step = this.todo.length || !this.ran ? 0 : this.look.length ? 1 : 2;
+      if (!this.#opened) this.step = !this.tickedRows.length || this.todo.length ? 0 : this.look.length ? 1 : 2;
       this.#opened = true;
     } catch (e) {
       this.loadError = errorText(e);
@@ -316,35 +464,30 @@ export class SendPage {
 
   // ---- translating ----
 
-  toggle(kind: string): void {
-    this.off = { ...this.off, [kind]: !this.off[kind] };
-  }
+  /** Ask about every ticked entry not answered yet, or changed since, then go to the step that needs the creator. */
+  start = (): Promise<void> => (this.tickedRows.length ? this.#run(() => this.#translate()) : Promise.resolve());
 
-  /** The kinds asked about: those left on. */
-  #kinds(): Set<string> {
-    return new Set(this.kinds.filter((k) => k.on).map((k) => k.kind));
-  }
-
-  /** Whether something that came back is asked again now. */
-  #wants = (id: string): boolean => {
-    const kind = this.entries?.find((e) => e.id === id)?.kind;
-    return !kind || !this.off[kind] || this.#askedAgain.has(id);
-  };
-
-  /** Ask about everything not answered yet, or changed since, then go to the step that needs the creator. */
-  start = (): Promise<void> =>
+  /** Translate the ticked entries that have an answer again, as if for the first time, along with the rest. */
+  startOver = (): Promise<void> =>
     this.#run(async () => {
-      this.phase = 'reading-file';
-      const ctx = await this.#context(true);
-      await this.#alone(async () => {
-        // Answers kept when the app closed before they were checked.
-        await checkIntakeReplies(this.file, { ctx });
-        await planIntakeRun(this.file, { ctx, kinds: this.#kinds() });
-      });
-      await this.load();
-      this.#look(ctx);
-      await this.#work(ctx, true);
+      await this.#alone(() => startOver(this.file, this.#wanted));
+      // Undo would put back the run as it was before.
+      this.decided = false;
+      await this.#translate();
     });
+
+  async #translate(): Promise<void> {
+    this.phase = 'reading-file';
+    const ctx = await this.#context(true);
+    await this.#alone(async () => {
+      // Answers kept when the app closed before they were checked.
+      await checkIntakeReplies(this.file, { ctx });
+      await planIntakeRun(this.file, { ctx, only: new Set([...this.#wanted, ...this.#askedAgain]) });
+    });
+    await this.load();
+    this.#look(ctx);
+    await this.#work(ctx, true);
+  }
 
   /**
    * Answer, check, read again, until nothing is left to ask; then accept what nobody has to look at. A request
@@ -358,7 +501,7 @@ export class SendPage {
       if (this.#stop || this.halted || (this.byHand && this.waiting.length)) break;
       if (!this.byHand) await this.#readAgain(ctx);
       if (this.#stop || this.halted) break;
-      const calls = await this.#alone(() => askFailedAgain(this.file, { ctx, wants: this.#wants }));
+      const calls = await this.#alone(() => askFailedAgain(this.file, { ctx, wants: this.#counts }));
       await this.load();
       if (!calls) break;
     }
@@ -427,7 +570,7 @@ export class SendPage {
   async #check(ctx: IntakeContext, call: string): Promise<void> {
     await this.#alone(async () => {
       await checkIntakeReplies(this.file, { ctx, call });
-      await askFailedAgain(this.file, { ctx, wants: this.#wants });
+      await askFailedAgain(this.file, { ctx, wants: this.#counts });
     });
     // Undo would put back the run as it was before this answer.
     this.decided = false;
@@ -575,7 +718,7 @@ export class SendPage {
     if (this.busy) return;
     await this.#run(async () => {
       const ctx = await this.#context();
-      await this.#alone(() => askFailedAgain(this.file, { ctx, wants: this.#wants }));
+      await this.#alone(() => askFailedAgain(this.file, { ctx, wants: this.#counts }));
       await this.load();
       await this.#work(ctx, false);
     });
