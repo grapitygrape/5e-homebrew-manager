@@ -1,0 +1,327 @@
+/**
+ * engine/foundry/send-rows.ts: what Send to Foundry lists to pick from. A row
+ * is what goes as one: a spell, a class with its features, a book.
+ *
+ * INTENT
+ *   The exporter makes documents and the translation asks about records;
+ *   neither is what a GM would call an entry. A row says which of both are
+ *   its own, and holds a hash of its text, so the page, the send and the log
+ *   of what was sent (send-log.ts) mean the same thing by an entry.
+ *
+ * WHICH ROW A DOCUMENT IS IN
+ *   Its record's family (engine/intake/families.ts), else the class, subclass,
+ *   species or background its record names, else a row of its own. The
+ *   conditions of a book are one journal, so one row, and so are a book's
+ *   chapters. A document that names no entry (a spell choice's helper, a
+ *   deck's cards, an item another entry brings) is in no row: it goes when
+ *   something that goes links to it.
+ *
+ * REUSE NOTES
+ *   - Pure. `packs` is a trial build: the whole book, no world, and a made-up
+ *     id for each compendium, without which links in the text are plain text.
+ *   - The rows of a build with the translation have its documents, but take
+ *     the hashes from the trial build: what the file says, not what was added.
+ */
+import { isObj, type Obj } from '../../util.ts';
+import type { IntakeFamily } from '../intake/families.ts';
+import { appliedHash, type IntakeOverlay } from '../intake/overlay.ts';
+import { recordKeyId, valueHash, type IntakeRecordKey } from '../intake/state.ts';
+
+export type SendGroup =
+  | 'item'
+  | 'spell'
+  | 'creature'
+  | 'feature'
+  | 'species'
+  | 'background'
+  | 'feat'
+  | 'table'
+  | 'rule'
+  | 'deck'
+  | 'book';
+
+/** The picker's headings, in its order. */
+export const SEND_GROUPS: readonly { id: SendGroup; label: string }[] = [
+  { id: 'item', label: 'Items' },
+  { id: 'spell', label: 'Spells' },
+  { id: 'creature', label: 'Creatures' },
+  { id: 'feature', label: 'Classes and subclasses' },
+  { id: 'species', label: 'Species' },
+  { id: 'background', label: 'Backgrounds' },
+  { id: 'feat', label: 'Feats and options' },
+  { id: 'table', label: 'Tables' },
+  { id: 'rule', label: 'Rules' },
+  { id: 'deck', label: 'Decks' },
+  { id: 'book', label: 'Books' },
+];
+
+/** The part of an exported compendium the rows are read from. */
+export interface BuiltPack {
+  key: string;
+  documents: { name: string; data: Obj; record?: object }[];
+}
+
+export interface SendRow {
+  id: string;
+  group: SendGroup;
+  name: string;
+  /** The brew list its record is in, and the record, to preview; no record for a book or a kind of rule. */
+  prop: string;
+  entity?: Obj;
+  /** What the translation asks about, by `recordKeyId`; empty when it asks about nothing. */
+  records: string[];
+  /** Its documents, by `docKey`, the entry's own first. */
+  docs: string[];
+  /** Of its text as the file has it, without the translation. */
+  hash: string;
+}
+
+/** A document in an export: its compendium's type key and its id. */
+export const docKey = (pack: string, id: string): string => `${pack}|${id}`;
+
+const FLAGS = 'foundry-homebrew-bridge';
+
+/** The group a compendium's own rows go under. */
+const PACK_GROUP: Readonly<Record<string, SendGroup>> = {
+  spell: 'spell',
+  class: 'feature',
+  monster: 'creature',
+  item: 'item',
+  feat: 'feat',
+  optionalfeature: 'feat',
+  background: 'background',
+  race: 'species',
+  table: 'table',
+  variantrule: 'rule',
+  deck: 'deck',
+  book: 'book',
+  adventure: 'book',
+};
+
+const RULE_NAMES: Readonly<Record<string, string>> = {
+  condition: 'Conditions',
+  disease: 'Diseases',
+  status: 'Statuses',
+  variantrule: 'Variant rules',
+};
+
+/** Groups whose entries can have a page in the book's one Spell Lists journal. */
+const LISTS_SPELLS: ReadonlySet<SendGroup> = new Set(['feature', 'species', 'background', 'feat']);
+
+const low = (v: unknown): string => String(v ?? '').toLowerCase();
+const list = (brew: Obj, prop: string): Obj[] => (Array.isArray(brew[prop]) ? (brew[prop] as unknown[]).filter(isObj) : []);
+const idOf = (d: { data: Obj }): string => String(d.data._id ?? '');
+const flagsOf = (d: { data: Obj }): Obj => {
+  const flags = isObj(d.data.flags) ? d.data.flags[FLAGS] : undefined;
+  return isObj(flags) ? flags : {};
+};
+const same = (rec: Obj, name: unknown, source: unknown): boolean => low(rec.name) === low(name) && low(rec.source) === low(source);
+
+/** The ids of the documents a document links to. */
+const LINK = /Compendium\.[\w-]+\.[\w-]+\.(?:Item|Actor|JournalEntry|RollTable)\.([A-Za-z0-9]{16})/g;
+const linksOf = (d: { data: Obj }): Set<string> => {
+  const own = idOf(d);
+  return new Set([...JSON.stringify(d.data).matchAll(LINK)].map((m) => m[1]).filter((id) => id !== own));
+};
+
+/** Where a document belongs, before the rows are made: the row's id and what a new one is made from. */
+interface Place {
+  id: string;
+  group: SendGroup;
+  name: string;
+  prop: string;
+  entity?: Obj;
+  records?: string[];
+  /** The text it hashes; unset: its documents. */
+  text?: unknown;
+}
+
+/** The entry a part's record names: a feature's class or subclass, a trait's species, a background's feature. */
+function ownerOf(r: Partial<IntakeRecordKey>): { id: string; name: string; prop: string; group: SendGroup } | null {
+  if (r.prop === 'race') return { id: `species:${low(r.name)}|${low(r.source)}`, name: r.name ?? '', prop: 'race', group: 'species' };
+  if (r.raceName) return { id: `species:${low(r.raceName)}|${low(r.raceSource)}`, name: r.raceName, prop: 'race', group: 'species' };
+  if (r.backgroundName)
+    return { id: `background:${low(r.backgroundName)}|${low(r.backgroundSource)}`, name: r.backgroundName, prop: 'background', group: 'background' };
+  if (r.subclassShortName)
+    return {
+      id: `subclass:${low(r.className)}|${low(r.subclassShortName)}|${low(r.subclassSource)}`,
+      name: `${r.subclassShortName} (${r.className})`,
+      prop: 'subclass',
+      group: 'feature',
+    };
+  if (r.className && r.prop !== 'subclass')
+    return { id: `class:${low(r.className)}|${low(r.classSource)}`, name: r.className, prop: 'class', group: 'feature' };
+  return null;
+}
+
+/** Every entry of the file that becomes something in Foundry. */
+export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]): SendRow[] {
+  const byId = new Map(families.map((f) => [f.id, f]));
+  const familyOf = new Map(families.flatMap((f) => f.records.map((r) => [r.id, f] as const)));
+  const linked = new Set(packs.flatMap((p) => p.documents.flatMap((d) => [...linksOf(d)])));
+  const entity = (prop: string, name: unknown, source: unknown): Obj | undefined => list(brew, prop).find((r) => same(r, name, source));
+
+  const familyPlace = (f: IntakeFamily): Place => {
+    const { key } = f.records[0];
+    return {
+      id: f.id,
+      group: f.kind,
+      name: key.prop === 'subclass' ? `${key.name} (${key.className})` : key.name,
+      prop: key.prop,
+      entity: entity(key.prop, key.name, key.source),
+      records: f.records.map((r) => r.id),
+      text: f.records.map((r) => r.hash),
+    };
+  };
+
+  /** The species a subrace is merged into, when the file has it: its traits are translated there. */
+  const baseOf = (name: string): IntakeFamily | undefined => {
+    const sub = list(brew, 'subrace').find((s) => low(`${String(s.raceName)} (${String(s.name)})`) === low(name));
+    return sub && byId.get(`species:${low(sub.raceName)}|${low(sub.raceSource)}`);
+  };
+
+  const place = (pack: string, d: BuiltPack['documents'][number]): Place | null => {
+    const group = PACK_GROUP[pack];
+    const r = d.record as IntakeRecordKey | undefined;
+    if (r) {
+      const own = familyOf.get(recordKeyId(r));
+      if (own) return familyPlace(own);
+      const owner = ownerOf(r);
+      const family = owner && byId.get(owner.id);
+      if (family) return familyPlace(family);
+      if (owner) {
+        const base = owner.group === 'species' ? baseOf(owner.name) : undefined;
+        return {
+          ...owner,
+          entity: entity(owner.prop, owner.name, r.source),
+          ...(base && { records: base.records.map((x) => x.id) }),
+        };
+      }
+      if ((r.prop === 'item' || r.prop === 'optionalfeature') && pack !== 'table' && linked.has(idOf(d))) return null;
+      if (!group) return null;
+      // A table group's tables are one entry; a table inside a record that has no row goes by its own name.
+      const grouped = pack !== 'table' || r.prop === 'table' || r.prop === 'tableGroup';
+      const name = grouped ? r.name : d.name;
+      const raw = grouped ? entity(r.prop, r.name, r.source) : undefined;
+      return {
+        id: `${grouped ? r.prop : 'table'}:${low(name)}|${low(r.source)}${r.prop === 'subclass' ? `|${low(r.className)}` : ''}`,
+        group,
+        name,
+        prop: r.prop,
+        entity: raw,
+        ...(pack === 'table' && raw && { text: raw }),
+      };
+    }
+    const flags = flagsOf(d);
+    const made = String(flags.exporter ?? '').split('@')[0];
+    if (made === 'book' || made === 'adventure') {
+      const index = list(brew, made).filter((b) => low(b.id) === low(flags.book));
+      return {
+        id: `${made}:${low(flags.book)}`,
+        group: 'book',
+        name: String(index[0]?.name ?? flags.book),
+        prop: made,
+        text: [index, list(brew, `${made}Data`).filter((b) => low(b.id) === low(flags.book))],
+      };
+    }
+    if (made === 'rules') {
+      const kind = String(flags.kind);
+      return { id: `rule:${kind}`, group: 'rule', name: RULE_NAMES[kind] ?? d.name, prop: kind, text: list(brew, kind) };
+    }
+    if (made === 'deck') {
+      const deck = entity('deck', flags.name, flags.source);
+      return {
+        id: `deck:${low(flags.name)}|${low(flags.source)}`,
+        group: 'deck',
+        name: String(flags.name),
+        prop: 'deck',
+        entity: deck,
+        ...(deck && { text: [deck, list(brew, 'card').filter((c) => low(c.set) === low(flags.name))] }),
+      };
+    }
+    if (made === 'table')
+      return { id: `table:${low(flags.name)}|${low(flags.source)}`, group: 'table', name: String(flags.name), prop: 'table' };
+    return null;
+  };
+
+  const rows = new Map<string, { at: Place; docs: { key: string; own: boolean; data: Obj }[] }>();
+  for (const p of packs)
+    for (const d of p.documents) {
+      const at = place(p.key, d);
+      if (!at) continue;
+      const row = rows.get(at.id) ?? { at, docs: [] };
+      if (!rows.has(at.id)) rows.set(at.id, row);
+      const r = d.record as IntakeRecordKey | undefined;
+      const own = p.key !== 'table' && !!r && r.prop === at.prop;
+      // The entry's document names it better than a part's record does ("Beeswax Waxborn").
+      if (own && !at.text) row.at = { ...row.at, name: d.name };
+      row.docs.push({ key: docKey(p.key, idOf(d)), own, data: d.data });
+    }
+  const order = SEND_GROUPS.map((g) => g.id);
+  return [...rows.values()]
+    .map(({ at, docs }): SendRow => {
+      const sorted = [...docs.filter((d) => d.own), ...docs.filter((d) => !d.own)];
+      return {
+        id: at.id,
+        group: at.group,
+        name: at.name,
+        prop: at.prop,
+        ...(at.entity && { entity: at.entity }),
+        records: at.records ?? [],
+        docs: [...new Set(sorted.map((d) => d.key))],
+        hash: valueHash(at.text ?? sorted.map((d) => d.data)),
+      };
+    })
+    .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
+}
+
+/** The documents that go with these rows ticked, by `docKey`. */
+export function goingDocuments(rows: SendRow[], ticked: ReadonlySet<string>, packs: BuiltPack[]): Set<string> {
+  const picked = rows.filter((r) => ticked.has(r.id));
+  const out = new Set(picked.flatMap((r) => r.docs));
+  const inRow = new Set(rows.flatMap((r) => r.docs));
+  const lists = picked.some((r) => LISTS_SPELLS.has(r.group));
+  /** Those in no row, by their id: they go along. */
+  const loose = new Map<string, { key: string; doc: BuiltPack['documents'][number] }[]>();
+  const queue: BuiltPack['documents'][number][] = [];
+  for (const p of packs)
+    for (const doc of p.documents) {
+      const key = docKey(p.key, idOf(doc));
+      if (p.key === 'spellList' && lists) out.add(key);
+      if (out.has(key)) queue.push(doc);
+      else if (!inRow.has(key)) loose.set(idOf(doc), [...(loose.get(idOf(doc)) ?? []), { key, doc }]);
+    }
+  for (let doc = queue.pop(); doc; doc = queue.pop())
+    for (const id of linksOf(doc))
+      for (const l of loose.get(id) ?? [])
+        if (!out.has(l.key)) {
+          out.add(l.key);
+          queue.push(l.doc);
+        }
+  return out;
+}
+
+/** The rows a ticked one links to that neither go nor are in the world (`inWorld`: document ids), and the ticked rows that link to each. */
+export function missingLinks(
+  rows: SendRow[],
+  ticked: ReadonlySet<string>,
+  packs: BuiltPack[],
+  inWorld: ReadonlySet<string>,
+): { row: SendRow; from: string[] }[] {
+  const docs = new Map(packs.flatMap((p) => p.documents.map((d) => [docKey(p.key, idOf(d)), d] as const)));
+  const target = new Map(rows.filter((r) => !ticked.has(r.id)).flatMap((r) => r.docs.map((key) => [key.slice(key.indexOf('|') + 1), r] as const)));
+  const out = new Map<string, { row: SendRow; from: string[] }>();
+  for (const from of rows.filter((r) => ticked.has(r.id)))
+    for (const id of new Set(from.docs.flatMap((key) => [...(docs.has(key) ? linksOf(docs.get(key)!) : [])]))) {
+      const row = target.get(id);
+      if (!row || inWorld.has(id)) continue;
+      const found = out.get(row.id) ?? { row, from: [] };
+      if (!found.from.includes(from.name)) found.from.push(from.name);
+      out.set(row.id, found);
+    }
+  return [...out.values()];
+}
+
+/** What a send of this row now would carry: its text and its accepted translation. */
+export const versionHash = (row: SendRow, overlay: IntakeOverlay): string =>
+  valueHash([row.hash, ...row.records.map((id) => (overlay.records[id] ? appliedHash(overlay.records[id]) : null))]);

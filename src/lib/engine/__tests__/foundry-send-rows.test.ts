@@ -1,0 +1,172 @@
+/**
+ * engine/foundry/send-rows.ts: which of an export's documents belong to each
+ * entry the Send to Foundry picker lists, on one made-up book with every kind
+ * of document that names no entry of its own. Built with the real exporter.
+ */
+import { describe, expect, it } from 'vitest';
+import { docKey, goingDocuments, missingLinks, sendRows, versionHash, type SendRow } from '../foundry/send-rows.ts';
+import { brewFamilies } from '../intake/families.ts';
+import { emptyOverlay, type IntakeOverlay } from '../intake/overlay.ts';
+import { brewRules, brewSource, exportForFoundry, FOUNDRY_TYPES } from '../json-renderer/foundry/index.ts';
+import type { Obj } from '../../util.ts';
+
+const S = 'TTR';
+const D6 = (caption: string) => ({
+  type: 'table',
+  caption,
+  colLabels: ['d6', 'What happens'],
+  rows: [['1-3', 'Smoke'], ['4-6', 'Wax']],
+});
+const spell = (name: string, text: string, extra: Obj = {}) => ({
+  name, source: S, level: 1, school: 'V', time: [{ number: 1, unit: 'action' }], range: { type: 'point', distance: { type: 'feet', amount: 30 } },
+  components: { v: true }, duration: [{ type: 'instant' }], entries: [text], ...extra,
+});
+
+const BREW: Obj = {
+  _meta: { sources: [{ json: S, abbreviation: S, full: 'The Tallow Road' }] },
+  class: [{
+    name: 'Chandler', source: S, hd: { number: 1, faces: 8 }, proficiency: ['int', 'wis'], startingProficiencies: { skills: [{ choose: { from: ['arcana', 'history'], count: 1 } }] },
+    classFeatures: [`Trimmed Wick|Chandler|${S}|1`, `Second Flame|Chandler|${S}|2`], subclassTitle: 'Guild',
+  }],
+  classFeature: [
+    { name: 'Trimmed Wick', source: S, className: 'Chandler', classSource: S, level: 1, entries: [`You learn the {@spell Tallow Spark|${S}} spell.`] },
+    { name: 'Second Flame', source: S, className: 'Chandler', classSource: S, level: 2, entries: ['You regain {@dice 1d6} hit points.'] },
+  ],
+  subclass: [{ name: 'Guild of Soot', shortName: 'Soot', source: S, className: 'Chandler', classSource: S, subclassFeatures: [`Soot Step|Chandler|${S}|Soot|${S}|3`] }],
+  subclassFeature: [{ name: 'Soot Step', source: S, className: 'Chandler', classSource: S, subclassShortName: 'Soot', subclassSource: S, level: 3, entries: ['You teleport 10 feet.'] }],
+  race: [{ name: 'Waxborn', source: S, size: ['M'], speed: 30, entries: [{ type: 'entries', name: 'Slow Melt', entries: ['You have resistance to cold damage.'] }] }],
+  subrace: [{ name: 'Beeswax', source: S, raceName: 'Waxborn', raceSource: S, entries: [{ type: 'entries', name: 'Sweet Smell', entries: ['Bees like you.'] }] }],
+  monster: [{
+    name: 'Candle Wight', source: S, size: ['M'], type: 'undead', alignment: ['N'], ac: [12], hp: { average: 9, formula: '2d8' }, speed: { walk: 30 },
+    str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10, passive: 10, cr: '1/4', trait: [{ name: 'Drip', entries: ['Wax drips from it.'] }],
+    _versions: [{ name: 'Candle Wight (Snuffed)', source: S, trait: [{ name: 'Dark', entries: ['It gives no light.'] }] }],
+  }],
+  item: [
+    { name: 'Cinder Box', source: S, rarity: 'rare', wondrous: true, entries: ['Open it and roll.', D6('Cinder Box Contents')] },
+    { name: 'Fenwalker Boots', source: S, rarity: 'uncommon', wondrous: true, entries: ['You ignore mud.'] },
+  ],
+  table: [{ name: 'Road Hazards', source: S, colLabels: ['d6', 'Hazard'], rows: [['1-3', 'Mud'], ['4-6', 'Bees']] }],
+  condition: [{ name: 'Waxed', source: S, entries: ['You are slow.'] }, { name: 'Singed', source: S, entries: ['You smell.'] }],
+  deck: [{ name: 'Soot Deck', source: S, cards: [`Ash|Soot Deck|${S}`], entries: ['Draw one.'] }],
+  card: [{ name: 'Ash', source: S, set: 'Soot Deck', entries: ['You sneeze.'] }],
+  book: [{ name: 'The Tallow Road', id: S, source: S, contents: [{ name: 'The Road' }] }],
+  bookData: [{ id: S, source: S, data: [{ type: 'section', name: 'The Road', entries: ['It is long.', D6('Road Weather')] }] }],
+  spell: [spell('Tallow Spark', 'The target takes {@damage 1d6} fire damage.'), spell('Grave Bloom', 'Flowers grow.')],
+};
+
+/** A trial build's compendia: links in the text need an id for each. */
+const PENDING = Object.fromEntries(FOUNDRY_TYPES.map((t) => [t.key, `pending.${t.key}`]));
+const copy = (): Obj => structuredClone(BREW);
+const build = (brew: Obj) =>
+  exportForFoundry(brew, { source: brewSource(brew), rules: brewRules(brew), packs: PENDING, world: { everySpell: true } }, { folders: false }).packs as unknown as Parameters<typeof sendRows>[2];
+const rowsOf = (brew: Obj, packs = build(brew)): SendRow[] => sendRows(brew, brewFamilies(brew), packs);
+const named = (rows: SendRow[], name: string): SendRow => {
+  const row = rows.find((r) => r.name === name);
+  if (!row) throw new Error(`no row ${name}: ${rows.map((r) => r.name).join(', ')}`);
+  return row;
+};
+/** The names of the documents that go with these rows ticked. */
+function goes(names: string[]): string[] {
+  const packs = build(BREW);
+  const rows = rowsOf(BREW, packs);
+  const going = goingDocuments(rows, new Set(names.map((n) => named(rows, n).id)), packs);
+  return packs.flatMap((p) => p.documents.filter((d) => going.has(docKey(p.key, String(d.data._id)))).map((d) => `${p.key}: ${d.name}`)).sort();
+}
+/** The rows whose hash an edit changes. */
+function changedBy(edit: (brew: Obj) => void): string[] {
+  const before = new Map(rowsOf(BREW).map((r) => [r.id, r.hash]));
+  const brew = copy();
+  edit(brew);
+  return rowsOf(brew).filter((r) => before.get(r.id) !== r.hash).map((r) => r.name);
+}
+
+describe('rows of a send', () => {
+  it('gives every document a row, or takes it along with one', () => {
+    const packs = build(BREW);
+    const rows = rowsOf(BREW, packs);
+    const every = packs.flatMap((p) => p.documents.map((d) => docKey(p.key, String(d.data._id)))).sort();
+    expect(packs.map((p) => p.key).sort()).toEqual(['book', 'card', 'class', 'deck', 'item', 'monster', 'race', 'spell', 'table', 'variantrule']);
+    expect([...goingDocuments(rows, new Set(rows.map((r) => r.id)), packs)].sort()).toEqual(every);
+  });
+
+  it('sends a class whole, and nothing of its subclass', () => {
+    expect(goes(['Chandler'])).toEqual(['class: Chandler', 'class: Second Flame', 'class: Trimmed Wick']);
+    expect(goes(['Guild of Soot (Chandler)'])).toEqual(['class: Guild of Soot', 'class: Soot Step']);
+  });
+
+  it("gives a variant, a subrace and a book's table rows of their own", () => {
+    expect(goes(['Candle Wight'])).toEqual(['monster: Candle Wight']);
+    expect(goes(['Candle Wight (Snuffed)'])).toEqual(['monster: Candle Wight (Snuffed)']);
+    const rows = rowsOf(BREW);
+    expect(rows.filter((r) => r.group === 'table').map((r) => r.name).sort()).toEqual(expect.arrayContaining(['Road Hazards']));
+    expect(rows.filter((r) => r.group === 'table')).toHaveLength(2);
+  });
+
+  it("lists a species that is only sent as its subraces under them, with the base's traits to translate", () => {
+    const species = rowsOf(BREW).filter((r) => r.group === 'species');
+    expect(species.map((r) => r.name)).toEqual(['Beeswax Waxborn']);
+    expect(species[0].records.join()).toContain('slow melt');
+    expect(goes(['Beeswax Waxborn'])).toEqual(['race: Beeswax Waxborn', 'race: Slow Melt', 'race: Sweet Smell']);
+  });
+
+  it("sends an item's table with the item", () => {
+    const sent = goes(['Cinder Box']);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toBe('item: Cinder Box');
+    expect(sent[1]).toMatch(/^table: Cinder Box/);
+    expect(goes(['Fenwalker Boots'])).toEqual(['item: Fenwalker Boots']);
+  });
+
+  it('sends the rules of a kind together, a deck with its cards and a book whole', () => {
+    expect(rowsOf(BREW).filter((r) => r.group === 'rule').map((r) => r.name)).toEqual(['Conditions']);
+    expect(goes(['Soot Deck'])).toEqual(['card: Soot Deck', 'deck: Soot Deck']);
+    expect(goes(['The Tallow Road']).every((d) => d.startsWith('book: '))).toBe(true);
+  });
+
+  it('names the records a translation asks about, and none for a table', () => {
+    const rows = rowsOf(BREW);
+    expect(named(rows, 'Chandler').records).toHaveLength(3);
+    expect(named(rows, 'Road Hazards').records).toEqual([]);
+  });
+
+  it('lists two records of one name and source once', () => {
+    const brew = copy();
+    (brew.spell as Obj[]).push(spell('Grave Bloom', 'Flowers grow again.'));
+    expect(rowsOf(brew).filter((r) => r.name === 'Grave Bloom')).toHaveLength(1);
+    const twice = build(BREW).map((p) => ({ ...p, documents: p.documents.flatMap((d) => (d.name === 'Second Flame' ? [d, d] : [d])) }));
+    expect(named(rowsOf(BREW, twice), 'Chandler').docs).toHaveLength(3);
+  });
+});
+
+describe('what counts as a change', () => {
+  it("is an edit to the entry's own text", () => {
+    expect(changedBy((b) => ((b.spell as Obj[])[1].entries = ['Weeds grow.']))).toEqual(['Grave Bloom']);
+    expect(changedBy((b) => ((b.classFeature as Obj[])[1].entries = ['Nothing.']))).toEqual(['Chandler']);
+    expect(changedBy((b) => ((b.condition as Obj[])[0].entries = ['You are fast.']))).toEqual(['Conditions']);
+    expect(changedBy((b) => ((b.card as Obj[])[0].entries = ['You cough.']))).toEqual(['Soot Deck']);
+    expect(changedBy((b) => ((b.table as Obj[])[0].rows = [['1-6', 'Bees']]))).toEqual(['Road Hazards']);
+  });
+
+  it('is another accepted translation', () => {
+    const row = named(rowsOf(BREW), 'Grave Bloom');
+    const with_ = (name: string): IntakeOverlay => ({
+      ...emptyOverlay(),
+      records: { [row.records[0]]: { side: { array: 'foundrySpell', entry: { name } } } },
+    }) as unknown as IntakeOverlay;
+    expect(versionHash(row, with_('A'))).toBe(versionHash(row, with_('A')));
+    expect(new Set([versionHash(row, emptyOverlay()), versionHash(row, with_('A')), versionHash(row, with_('B'))]).size).toBe(3);
+  });
+});
+
+describe('links to what stays behind', () => {
+  const left = (inWorld: (rows: SendRow[]) => string[]) => {
+    const packs = build(BREW);
+    const rows = rowsOf(BREW, packs);
+    return missingLinks(rows, new Set([named(rows, 'Chandler').id]), packs, new Set(inWorld(rows))).map((l) => [l.row.name, l.from]);
+  };
+
+  it('names the entry a ticked one links to, until the world has it', () => {
+    expect(left(() => [])).toEqual([['Tallow Spark', ['Chandler']]]);
+    expect(left((rows) => [named(rows, 'Tallow Spark').docs[0].split('|')[1]])).toEqual([]);
+  });
+});
