@@ -107,6 +107,7 @@ export type BuildBusy =
   | 'change'
   | 'accept-loss'
   | 'notes'
+  | 'remove'
   | 'agent';
 
 /**
@@ -154,6 +155,7 @@ export const BUSY_TEXT: Record<Exclude<BuildBusy, ''>, string> = {
   change: 'Applying the change…',
   'accept-loss': 'Accepting the loss…',
   notes: 'Finding the records the converter’s notes are about…',
+  remove: 'Removing the build…',
   agent: 'Your agent is answering the requests…',
 };
 
@@ -728,6 +730,43 @@ export class BuildPage {
       await this.refresh();
       this.banner = { tone: 'ok', text: `Run started at the ${started.stage} stage.` };
     }).then(() => this.#goAhead());
+
+  /** A step is running or changes wait: the run's files are still being written. */
+  get atWork(): boolean {
+    return !!this.busy || !!this.changing || this.changeQueue.length > 0;
+  }
+
+  /**
+   * Take a run off the list: its folder is set aside whole, its homebrew file
+   * stays. Refused while the run is at work, as its next save would bring part
+   * of the folder back. Resolves true once it is gone.
+   */
+  removeRun = async (file: string): Promise<boolean> => {
+    const { setAside } = this.io;
+    if (!setAside) return false;
+    const open = live.get(file);
+    if (this.atWork || open?.atWork) {
+      this.banner = { tone: 'warn', text: 'This build is still working. Open it and press Stop, or wait for it to finish, then remove it.' };
+      return false;
+    }
+    const written = open?.build?.landedAt ?? this.runs.find((r) => r.file === file)?.landedAt;
+    const text = written
+      ? `Remove the build of “${file}”? The homebrew file stays, but Foundry details kept only in the build are no longer used when you send or publish it.`
+      : `Remove the build of “${file}”? It hasn't written a homebrew file yet.`;
+    if (!confirm(`${text} The build's folder is kept in the app data, renamed.`)) return false;
+    let removed = false;
+    await this.#run('remove', async () => {
+      const kept = await setAside(file);
+      removed = true;
+      live.delete(file);
+      // A page still showing the run lets go of it, so its address doesn't come back.
+      if (open) open.files = null;
+      if (this.file === file) this.files = null;
+      await this.load();
+      this.banner = { tone: 'ok', text: `Removed the build of ${file}.${kept ? ` Its folder is now ${kept}` : ''}` };
+    });
+    return removed;
+  };
 
   /** The full check: replies kept, then the stage's next steps (the agent route's `check`). */
   check = (call?: string): Promise<void> => this.#run('check', () => this.#check(call)).then(() => this.#readOn());

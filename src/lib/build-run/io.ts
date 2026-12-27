@@ -84,7 +84,7 @@ export interface BuildIo extends IntakeIo {
   backupText?(file: string, text: string): Promise<string>;
   /** The runs in the app data, for the empty page to list. */
   listBuilds?(): Promise<BuildListing[]>;
-  /** Move a folder an earlier brew of this name left behind out of the way; returns where, or null when there was none. */
+  /** Move a brew's run folder out of the way (a removed run, or one an earlier brew of this name left behind); returns where, or null when there was none. */
   setAside?(file: string): Promise<string | null>;
   /** Who the brew credits as its converters (Settings); none when absent or empty. */
   convertedBy?(): Promise<string[]>;

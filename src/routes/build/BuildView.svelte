@@ -9,6 +9,7 @@
   over a state class with a fake io.
 -->
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import View from '#lib/ui/View.svelte';
   import ViewHeader from '#lib/ui/ViewHeader.svelte';
   import Badge from '#lib/ui/Badge.svelte';
@@ -108,6 +109,10 @@
   function confirm() {
     page.confirmDetails();
     editingBook = false;
+  }
+
+  async function removeOpenRun() {
+    if (await page.removeRun(page.file)) await goto('/build', { replace: true });
   }
 
   async function changeFileName() {
@@ -321,13 +326,29 @@
           <Link size="small" variant="outlined" data-action="open-run" href="/build?file={encodeURIComponent(r.file)}"
             >{s.action}</Link
           >
+          <Button
+            size="small"
+            variant="text"
+            data-action="remove-run"
+            disabled={!!page.busy}
+            aria-label="Remove the build of {r.full ?? r.file}"
+            onclick={() => page.removeRun(r.file)}>Remove</Button
+          >
         </div>
       {/each}
     </Panel>
     <h2 class="build-heading">Start a new build</h2>
   {:else if page.build}
-    <p class="build-back">
+    <p class="build-back build-row build-row-split">
       <Link size="small" variant="text" data-action="all-builds" href="/build">All builds</Link>
+      <Button
+        size="small"
+        variant="text"
+        data-action="remove-run"
+        disabled={page.atWork}
+        title={page.atWork ? 'Stop the run, or wait for it to finish, first' : 'Take this build off the list. Its homebrew file stays.'}
+        onclick={removeOpenRun}>Remove build</Button
+      >
     </p>
   {/if}
 

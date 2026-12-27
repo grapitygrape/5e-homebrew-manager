@@ -10,7 +10,7 @@
  * name is confirmed; review and send opens once the file is written and says
  * where the brew is; the agent's model and thinking level can be picked.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render } from 'svelte/server';
 import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeFiles, type IntakeState } from '#lib/engine/intake/index.ts';
 import { outlineOf, type BuildCallState, type BuildListing, type BuildSource, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
@@ -1084,6 +1084,69 @@ describe('finding a run again', () => {
     fresh.setField('author', 'Tester');
     expect(fresh.shows('')).toBe(true);
     expect(fresh.shows(SOURCE.file)).toBe(false);
+  });
+});
+
+describe('removing a run', () => {
+  const RUNS: BuildListing[] = [{ file: SOURCE.file, stage: 'foundry', full: SOURCE.full, landedAt: '2026-12-20T00:00:00Z' }];
+  const ask = vi.fn();
+  beforeEach(() => {
+    ask.mockReset().mockReturnValue(true);
+    vi.stubGlobal('confirm', ask);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A fake app data whose run leaves the list when its folder is set aside. */
+  function withSetAside(disk: Disk): { io: BuildIo; moved: string[] } {
+    const moved: string[] = [];
+    const io = fakeIo(disk);
+    io.setAside = async (file) => {
+      moved.push(file);
+      disk.runs = (disk.runs ?? []).filter((r) => r.file !== file);
+      return `C:\\Data\\${file} (set aside)`;
+    };
+    return { io, moved };
+  }
+
+  it('takes it off the list once confirmed, and leaves it when not', async () => {
+    const { io, moved } = withSetAside({ runs: RUNS });
+    const page = new BuildPage(io);
+    await page.load();
+    expect(hasAction(html(page), 'remove-run')).toBe(true);
+
+    ask.mockReturnValueOnce(false);
+    expect(await page.removeRun(SOURCE.file)).toBe(false);
+    expect(moved).toEqual([]);
+
+    expect(await page.removeRun(SOURCE.file)).toBe(true);
+    expect(moved).toEqual([SOURCE.file]);
+    expect(hasAction(html(page), 'open-run')).toBe(false);
+  });
+
+  it('an open run can be removed, and its address then gets a fresh page', async () => {
+    const { io } = withSetAside({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)], runs: RUNS });
+    const page = new BuildPage(io);
+    await page.open(SOURCE.file);
+    expect(isDisabled(actionTag(html(page), 'remove-run'))).toBe(false);
+    expect(await page.removeRun(page.file)).toBe(true);
+    expect(page.address).toBe('');
+    expect(buildPageFor(SOURCE.file, fakeIo())).not.toBe(page);
+  });
+
+  it('a run at work is not moved: its next save would bring half of it back', async () => {
+    const { io, moved } = withSetAside({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)], runs: RUNS });
+    const open = new BuildPage(io);
+    await open.open(SOURCE.file);
+    open.busy = 'agent';
+    expect(isDisabled(actionTag(html(open), 'remove-run'))).toBe(true);
+
+    const list = new BuildPage(io);
+    await list.load();
+    expect(await list.removeRun(SOURCE.file)).toBe(false);
+    expect(list.banner?.tone).toBe('warn');
+    expect(ask).not.toHaveBeenCalled();
+    expect(moved).toEqual([]);
+    open.busy = '';
   });
 });
 
