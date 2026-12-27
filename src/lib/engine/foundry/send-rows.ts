@@ -21,10 +21,12 @@
  *     id for each compendium, without which links in the text are plain text.
  *   - The rows of a build with the translation have its documents, but take
  *     the hashes from the trial build: what the file says, not what was added.
+ *   - A row's hash is of its text and the creator's own Foundry data for it,
+ *     never of its documents: an app update builds those differently.
  */
 import { isObj, type Obj } from '../../util.ts';
-import type { IntakeFamily } from '../intake/families.ts';
-import { appliedHash, type IntakeOverlay } from '../intake/overlay.ts';
+import { SIDE_ARRAY, type IntakeFamily } from '../intake/families.ts';
+import { appliedHash, sameRecord, type IntakeOverlay } from '../intake/overlay.ts';
 import { recordKeyId, valueHash, type IntakeRecordKey } from '../intake/state.ts';
 
 export type SendGroup =
@@ -119,9 +121,13 @@ const same = (rec: Obj, name: unknown, source: unknown): boolean => low(rec.name
 
 /** The ids of the documents a document links to. */
 const LINK = /Compendium\.[\w-]+\.[\w-]+\.(?:Item|Actor|JournalEntry|RollTable)\.([A-Za-z0-9]{16})/g;
-const linksOf = (d: { data: Obj }): Set<string> => {
+/** What the exporter links to for a document whose compendium it doesn't know. */
+const NOWHERE = 'Compendium.world.unlinked.';
+/** `live`: only those that say in which compendium it is. */
+const linksOf = (d: { data: Obj }, live = false): Set<string> => {
   const own = idOf(d);
-  return new Set([...JSON.stringify(d.data).matchAll(LINK)].map((m) => m[1]).filter((id) => id !== own));
+  const found = [...JSON.stringify(d.data).matchAll(LINK)].filter((m) => !live || !m[0].startsWith(NOWHERE));
+  return new Set(found.map((m) => m[1]).filter((id) => id !== own));
 };
 
 /** Where a document belongs, before the rows are made: the row's id and what a new one is made from. */
@@ -161,6 +167,16 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
   const linked = new Set(packs.flatMap((p) => p.documents.flatMap((d) => [...linksOf(d)])));
   const entity = (prop: string, name: unknown, source: unknown): Obj | undefined => list(brew, prop).find((r) => same(r, name, source));
 
+  /** The creator's side data, by its array and name. */
+  const side = new Map<string, Obj[]>();
+  for (const prop of new Set(Object.values(SIDE_ARRAY)))
+    for (const e of list(brew, prop)) {
+      const at = `${prop}|${low(e.name)}`;
+      side.set(at, [...(side.get(at) ?? []), e]);
+    }
+  const sideOf = (key: IntakeRecordKey): Obj[] =>
+    (side.get(`${SIDE_ARRAY[key.prop]}|${low(key.name)}`) ?? []).filter((e) => sameRecord(key, e));
+
   const familyPlace = (f: IntakeFamily): Place => {
     const { key } = f.records[0];
     return {
@@ -170,7 +186,7 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
       prop: key.prop,
       entity: entity(key.prop, key.name, key.source),
       records: f.records.map((r) => r.id),
-      text: f.records.map((r) => r.hash),
+      text: f.records.map((r) => [r.hash, r.inline ?? null, sideOf(r.key)]),
     };
   };
 
@@ -275,30 +291,59 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
     .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
 }
 
+/** A build's documents by `docKey`, and which go along with others: those in no row that they link to, and so on. */
+function carried(rows: SendRow[], packs: BuiltPack[]) {
+  const inRow = new Set(rows.flatMap((r) => r.docs));
+  const docs = new Map<string, BuiltPack['documents'][number]>();
+  const loose = new Map<string, string[]>();
+  for (const p of packs)
+    for (const doc of p.documents) {
+      const id = idOf(doc);
+      const key = docKey(p.key, id);
+      docs.set(key, doc);
+      if (!inRow.has(key)) loose.set(id, [...(loose.get(id) ?? []), key]);
+    }
+  const withThose = (start: Iterable<string>): Set<string> => {
+    const out = new Set(start);
+    // A set takes what is added while it's walked.
+    for (const key of out) {
+      const doc = docs.get(key);
+      if (doc) for (const id of linksOf(doc)) for (const l of loose.get(id) ?? []) out.add(l);
+    }
+    return out;
+  };
+  return { docs, withThose };
+}
+
 /** The documents that go with these rows ticked, by `docKey`. */
 export function goingDocuments(rows: SendRow[], ticked: ReadonlySet<string>, packs: BuiltPack[]): Set<string> {
   const picked = rows.filter((r) => ticked.has(r.id));
-  const out = new Set(picked.flatMap((r) => r.docs));
-  const inRow = new Set(rows.flatMap((r) => r.docs));
-  const lists = picked.some((r) => LISTS_SPELLS.has(r.group));
-  /** Those in no row, by their id: they go along. */
-  const loose = new Map<string, { key: string; doc: BuiltPack['documents'][number] }[]>();
-  const queue: BuiltPack['documents'][number][] = [];
-  for (const p of packs)
-    for (const doc of p.documents) {
-      const key = docKey(p.key, idOf(doc));
-      if (p.key === 'spellList' && lists) out.add(key);
-      if (out.has(key)) queue.push(doc);
-      else if (!inRow.has(key)) loose.set(idOf(doc), [...(loose.get(idOf(doc)) ?? []), { key, doc }]);
-    }
-  for (let doc = queue.pop(); doc; doc = queue.pop())
-    for (const id of linksOf(doc))
-      for (const l of loose.get(id) ?? [])
-        if (!out.has(l.key)) {
-          out.add(l.key);
-          queue.push(l.doc);
-        }
-  return out;
+  const { docs, withThose } = carried(rows, packs);
+  const lists = picked.some((r) => LISTS_SPELLS.has(r.group)) ? [...docs.keys()].filter((key) => key.startsWith('spellList|')) : [];
+  return withThose([...picked.flatMap((r) => r.docs), ...lists]);
+}
+
+/** What a build makes of a row. */
+export interface Reach {
+  /** Its documents and those that go along with them, by `docKey`, its own first. */
+  docs: string[];
+  /** The ids of the build's other documents they link to, where the link has a compendium to go to. */
+  links: Set<string>;
+}
+
+export function reachOf(rows: SendRow[], wanted: ReadonlySet<string>, packs: BuiltPack[]): Map<string, Reach> {
+  const { docs, withThose } = carried(rows, packs);
+  const ids = new Set([...docs.values()].map(idOf));
+  return new Map(
+    rows
+      .filter((r) => wanted.has(r.id))
+      .map((r) => {
+        const own = [...withThose(r.docs)];
+        const mine = new Set(own.map((key) => key.slice(key.indexOf('|') + 1)));
+        const linked = own.flatMap((key) => (docs.has(key) ? [...linksOf(docs.get(key)!, true)] : []));
+        return [r.id, { docs: own, links: new Set(linked.filter((id) => ids.has(id) && !mine.has(id))) }];
+      }),
+  );
 }
 
 /** The rows a ticked one links to that neither go nor are in the world (`inWorld`: document ids), and the ticked rows that link to each. */

@@ -15,7 +15,7 @@
   import Button from '#lib/ui/Button.svelte';
   import SearchInput from '#lib/ui/SearchInput.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
-  import { formatNumber } from '#lib/util.ts';
+  import { formatNumber, plural } from '#lib/util.ts';
   import WorldRow from './WorldRow.svelte';
 
   type Show = 'all' | 'not-sent' | 'changed';
@@ -50,6 +50,8 @@
     none: 'No translation needed',
   };
   const TODO: ReadonlySet<Prepared> = new Set(['look', 'changed']);
+  /** Not in the world as a send now would put it there. */
+  const AGAIN: ReadonlySet<InWorld['is']> = new Set(['changed', 'removed', 'links']);
 
   const words = $derived(search.trim().toLowerCase());
   const narrowed = $derived(!!words || show !== 'all');
@@ -57,8 +59,7 @@
     if (words && !r.name.toLowerCase().includes(words)) return false;
     if (show === 'all') return true;
     const { is } = page.inWorld(r);
-    // One taken out in Foundry isn't there as it was sent, either.
-    return show === 'not-sent' ? is === 'not-sent' : is === 'changed' || is === 'removed';
+    return show === 'not-sent' ? is === 'not-sent' : AGAIN.has(is);
   };
   const groups = $derived(
     SEND_GROUPS.flatMap((g) => {
@@ -84,6 +85,7 @@
     if (w.is === 'sent') return sentOn(w.at);
     if (w.is === 'changed') return 'Changed since sent';
     if (w.is === 'removed') return 'Removed in Foundry';
+    if (w.is === 'links') return 'Send again to link';
     return w.is === 'unknown-version' ? 'In Foundry, version unknown' : 'Not sent';
   }
 
@@ -110,7 +112,7 @@
         {:else}{r.name}{/if}
       </span>
       <span class={['entry-picker-state', TODO.has(prepared) && 'entry-picker-state-todo']}>{PREPARED[prepared]}</span>
-      <span class={['entry-picker-state', (there.is === 'changed' || there.is === 'removed') && 'entry-picker-state-todo']}
+      <span class={['entry-picker-state', AGAIN.has(there.is) && 'entry-picker-state-todo']}
         >{stands(there)}</span
       >
     </label>
@@ -200,6 +202,18 @@
     <p class="entry-picker-note entry-picker-muted">Nothing here matches.</p>
   {/each}
 </div>
+{#if page.notListed.length}
+  <details class="entry-picker-left-out entry-picker-muted">
+    <summary
+      >{`${formatNumber(page.notListed.length)} ${plural(page.notListed.length, "entry isn't listed, as it", "entries aren't listed, as they")}`} can't be
+      sent</summary
+    >
+    {#if page.siteDataMissing}<p>Some of the official site data couldn't be read, so copies of official entries may be among them.</p>{/if}
+    <ul>
+      {#each page.notListed as n, i (i)}<li><b>{n.name}</b>: {n.error}</li>{/each}
+    </ul>
+  </details>
+{/if}
 
 <style>
   /* ── Entry Picker - Finding ───────────────────────────────────────────── */
@@ -344,6 +358,19 @@
   :global(.entry-picker-note) {
     margin-block: 0 var(--space-3);
     font-size: var(--text-sm);
+  }
+
+  .entry-picker-left-out {
+    margin-block-start: var(--space-3);
+
+    & summary {
+      cursor: pointer;
+    }
+
+    & ul {
+      margin-block: var(--space-2) 0;
+      padding-inline-start: var(--space-5);
+    }
   }
 
   /* ── Entry Picker - Narrow Windows ────────────────────────────────────── */

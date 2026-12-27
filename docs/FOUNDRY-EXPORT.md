@@ -71,11 +71,15 @@ export with a `choose` that says which of the built documents go:
   document for the book, and goes whole with any class, species, background or
   feat.
 - Only a compendium that gets something is opened, so a part never makes an
-  empty one. Links into one that isn't opened use the id it had in the last
-  send to that world.
-- After each compendium, every entry Foundry took whole is noted in
-  `foundry-send.json` (`engine/foundry/send-log.ts`) with the hash of its text
-  and its translation. Another hash later reads as "Changed since sent"; one
+  empty one. Links into one that isn't opened need its id, or they're written
+  dead over ones that worked. So a part first reads what the world has: the
+  compendium in the log while it's there, else the one that holds most of the
+  type's documents. A module's ids are in its `module.json`.
+- An entry sent before what it links to is logged with that (`unlinked`), and
+  reads "Send again to link" once it has arrived.
+- After each compendium, every entry Foundry took whole, with what goes along
+  with it, is noted in `foundry-send.json` (`engine/foundry/send-log.ts`) with
+  the hash of its text, the creator's own Foundry data and its translation. Another hash later reads as "Changed since sent"; one
   whose documents the world no longer has, as "Removed in Foundry". It says
   what was sent, not what someone edited in Foundry since.
 

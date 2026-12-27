@@ -40,6 +40,16 @@ describe('where an entry stands in a world', () => {
     expect(inWorld(row, 'v2', line, present()).is).toBe('removed');
   });
 
+  it('is to be sent again once something it links to is there, as its links to that are dead', () => {
+    const early: SentLine = { ...line, unlinked: ['cccccccccccccccc'] };
+    const later = present(uuid(ID), uuid(PART), uuid('cccccccccccccccc', 'world.feats'));
+    expect(inWorld(row, 'v1', early, all).is).toBe('sent');
+    expect(inWorld(row, 'v1', early, later)).toEqual({ is: 'links', at: line.at });
+    expect(inWorld(row, 'v2', early, later).is).toBe('changed');
+    const log = withSent(emptySendLog(), { world: 'a', name: 'Ashveil', at: line.at, packs: {}, rows: { [row.id]: early } });
+    expect(parseSendLog(sendLogText(log)).worlds.a.rows[row.id]).toEqual(early);
+  });
+
   it('says only what the log knows while the world is closed', () => {
     expect(inWorld(row, 'v1', line, null).is).toBe('sent');
     expect(inWorld(row, 'v1', undefined, null).is).toBe('not-sent');

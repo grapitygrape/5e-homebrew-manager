@@ -134,7 +134,7 @@ export interface SendPageIo {
 }
 
 /** What a send leaves to its caller; the page knows the rest. */
-export type SendOptions = Partial<Omit<TickedSend, 'file' | 'clientId' | 'ticked' | 'world' | 'present' | 'manualSteps'>>;
+export type SendOptions = Partial<Omit<TickedSend, 'file' | 'clientId' | 'ticked' | 'world' | 'manualSteps'>>;
 
 const appIo: SendPageIo = {
   files: getIntakeFiles,
@@ -223,6 +223,10 @@ export class SendPage {
 
   /** The file's entries, to pick from. */
   rows = $derived<SendRow[]>(this.#book?.rows ?? []);
+  /** What of the file has no row, and why. */
+  notListed = $derived(this.#book?.failed ?? []);
+  /** Site data its copies need couldn't be read, so some of that may only be missing now. */
+  siteDataMissing = $derived(this.#book?.complete === false);
   tickedRows = $derived(this.rows.filter((r) => this.isTicked(r.id)));
   /** The records of the ticked entries: what is asked about and counted. */
   #wanted = $derived(
@@ -751,7 +755,6 @@ export class SendPage {
   /** Send the ticked entries to a world. How they stand there is read after it, also when it stopped halfway. */
   send = async (to: BridgeClientInfo, options: SendOptions = {}): Promise<ExportOutcome> => {
     await this.settle();
-    const key = worldKey(to);
     try {
       return await this.#io.send({
         clear: false,
@@ -759,8 +762,7 @@ export class SendPage {
         file: this.file,
         clientId: to.clientId,
         ticked: this.allTicked ? 'all' : this.#tickedIds,
-        world: { key, name: to.world },
-        present: this.#client && worldKey(this.#client) === key ? this.#present : null,
+        world: { key: worldKey(to), name: to.world },
         // A module holds the book; what a GM does by hand is this world's.
         ...(!options.module && { manualSteps: this.manual }),
       });

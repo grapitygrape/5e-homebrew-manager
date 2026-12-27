@@ -145,7 +145,7 @@ const lower = (v: unknown) => String(v ?? '').toLowerCase();
 export const ID_NAMED = new Set(['adventureData', 'bookData']);
 
 /** Whether a brew record (or side-data entry) is the one `key` names. */
-function sameRecord(key: IntakeRecordKey, rec: Obj): boolean {
+export function sameRecord(key: IntakeRecordKey, rec: Obj): boolean {
   const keys = sideEntryKeys(key);
   const named: Obj = {
     ...rec,

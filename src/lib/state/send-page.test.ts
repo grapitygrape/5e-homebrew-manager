@@ -348,6 +348,14 @@ describe('picking entries', () => {
     expect((await reopened()).tickedRows.map((r) => r.name).sort()).toEqual(['Fenwalker Boots', 'Tallow Spark']);
   });
 
+  it("knows what isn't listed, and why", async () => {
+    expect((await reopened()).notListed).toEqual([]);
+    disk.brew.spell = [{ name: 'Lost Spark', source: 'TTR', _copy: { name: 'Gone', source: 'TTR' } }];
+    const page = await reopened();
+    expect(page.rows.map((r) => r.name)).not.toContain('Lost Spark');
+    expect(page.notListed).toEqual([{ name: 'Lost Spark', error: expect.stringContaining('Gone') }]);
+  });
+
   it('leaves an entry deleted from the file out of the counts', async () => {
     tick(await reopened(), ['Fenwalker Boots']);
     disk.brew.item = [CANDLE];
@@ -466,14 +474,14 @@ describe('what a world has', () => {
     expect(page.step).toBe(2);
   });
 
-  it('sends the ticked entries with what the world has, and the whole book as such', async () => {
+  it('sends the ticked entries, and the whole book as such', async () => {
     const page = await opened();
     await page.start();
     has([uuid(page, 'Cinderwax Candle')]);
     await page.checkWorld(client);
     tick(page, ['Fenwalker Boots'], false);
     await page.send(client, { folderName: 'Tallow' });
-    expect(sends[0]).toMatchObject({ file: 'Tallow.json', clientId: client.clientId, world: { key: 'greyhollow|http://localhost:30000', name: 'Greyhollow' }, present, clear: false, folderName: 'Tallow' });
+    expect(sends[0]).toMatchObject({ file: 'Tallow.json', clientId: client.clientId, world: { key: 'greyhollow|http://localhost:30000', name: 'Greyhollow' }, clear: false, folderName: 'Tallow' });
     expect(sends[0].ticked).toEqual(new Set([rowOf(page, 'Cinderwax Candle').id]));
     // The journal is of the whole book, but goes in no module.
     expect(sends[0].manualSteps).toEqual(page.manual);
@@ -482,9 +490,6 @@ describe('what a world has', () => {
     await page.send(client, { module: true, clear: true });
     expect(sends[1]).toMatchObject({ ticked: 'all', clear: true, module: true });
     expect(sends[1].manualSteps).toBeUndefined();
-    // Another world than the one read: nothing is known of it.
-    await page.send({ ...client, worldId: 'elsewhere' });
-    expect(sends[2].present).toBeNull();
   });
 
   it('shows what landed when a send stops halfway', async () => {

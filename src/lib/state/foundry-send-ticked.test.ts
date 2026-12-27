@@ -3,20 +3,21 @@
  * log says of each afterwards. The world keeps documents by id, as Foundry does.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptySendLog, inWorld, withSent, type Present, type SendLog, type SentUpdate } from '../engine/foundry/send-log.ts';
+import { emptySendLog, inWorld, withSent, type SendLog, type SentUpdate } from '../engine/foundry/send-log.ts';
 import { versionHash } from '../engine/foundry/send-rows.ts';
 import { emptyOverlay } from '../engine/intake/overlay.ts';
 import type { ExportIo } from '../foundry-export.ts';
 import type { Obj } from '../util.ts';
 
 let log: SendLog;
-const catalog = vi.hoisted(() => ({ packs: [] as Record<string, unknown>[], rows: vi.fn() }));
+/** What the open world answers about its compendia; each `world()` puts itself here. */
+const catalog = vi.hoisted(() => ({ packs: vi.fn(), rows: vi.fn() }));
 vi.mock('#lib/api/index.ts', () => ({
   getSendLog: async () => log,
   recordSent: async (_file: string, u: SentUpdate) => {
     log = withSent(log, u);
   },
-  getFoundryCatalogPacks: async () => catalog.packs,
+  getFoundryCatalogPacks: catalog.packs,
   getFoundryCatalogRows: catalog.rows,
   getFoundryWorldInfo: vi.fn(),
   getItemPrices: vi.fn(),
@@ -55,12 +56,21 @@ const lines = () => log.worlds[WORLD.key]?.rows ?? {};
 function world(brew: Obj = book(), prefix = 'world') {
   const docs = new Map<string, Obj>();
   const refuse = new Set<string>();
+  const kinds = new Map<string, string>();
   const file = { brew };
+  const inPack = (pack: string) => [...docs.keys()].filter((k) => k.startsWith(`${pack}/`)).map((k) => k.slice(pack.length + 1));
+  catalog.packs.mockImplementation(async () =>
+    [...kinds.keys()].map((collection) => ({ collection, packageType: prefix === 'world' ? 'world' : 'module', count: inPack(collection).length })),
+  );
+  catalog.rows.mockImplementation(async (_c: string, pack: string) => ({
+    rows: inPack(pack).map((id) => ({ uuid: `Compendium.${pack}.${kinds.get(pack)}.${id}` })),
+  }));
   const io = {
     read: async () => structuredClone(file.brew),
     worldInfo: async () => ({ spellProperties: ['vocal'], statuses: [] }),
-    openPack: async (_c: string, label: string, _d: string, clear: boolean, _f: unknown, o: { key: string }) => {
+    openPack: async (_c: string, label: string, kind: string, clear: boolean, _f: unknown, o: { key: string }) => {
       const pack = `${prefix}.${o.key}`;
+      kinds.set(pack, kind);
       const there = [...docs.keys()].filter((k) => k.startsWith(`${pack}/`));
       if (clear) for (const k of there) docs.delete(k);
       return { pack, label, existed: there.length > 0, cleared: clear ? there.length : 0 };
@@ -71,12 +81,29 @@ function world(brew: Obj = book(), prefix = 'world') {
       return { written: documents.length - failed.length, replaced: 0, failed };
     },
   } as unknown as ExportIo;
-  return { io, docs, refuse, file, named: (name: string) => [...docs.values()].filter((d) => d.name === name) };
+  return {
+    io, docs, refuse, file,
+    named: (name: string) => [...docs.values()].filter((d) => d.name === name),
+    /** A compendium deleted in Foundry. */
+    drop(pack: string) {
+      for (const id of inPack(pack)) docs.delete(`${pack}/${id}`);
+      kinds.delete(pack);
+    },
+    /** One the GM duplicated, with some of the same documents. */
+    duplicate(pack: string, as: string, some: number) {
+      kinds.set(as, kinds.get(pack)!);
+      for (const id of inPack(pack).slice(0, some)) docs.set(`${as}/${id}`, docs.get(`${pack}/${id}`)!);
+    },
+  };
 }
 const req = (ticked: string[] | 'all', extra: Obj = {}) => ({
-  file: 'f', clientId: 'c', clear: false, world: WORLD, present: null, ...extra, ticked: ticked === 'all' ? ticked : new Set(ticked),
+  file: 'f', clientId: 'c', clear: false, world: WORLD, ...extra, ticked: ticked === 'all' ? ticked : new Set(ticked),
 });
-const present = (packs: string[]): Present => ({ uuids: new Set(), ids: new Set(), packs: new Set(packs) });
+/** How an entry stands in the open world now. */
+const stands = async (id: string, brew = book()): Promise<string> => {
+  const row = sendBook(brew, []).rows.find((r) => r.id === id)!;
+  return inWorld(row, versionHash(row, emptyOverlay()), lines()[id], await readPresent('c', log.worlds[WORLD.key])).is;
+};
 
 beforeEach(() => {
   log = emptySendLog();
@@ -148,13 +175,69 @@ describe('sending the ticked entries', () => {
     expect(inWorld(now, versionHash(now, emptyOverlay()), lines()[now.id], null).is).toBe('changed');
   });
 
-  it("links into a compendium of an earlier send, and not into one that's gone", async () => {
+  it("links into a compendium of an earlier send, and not into one deleted since", async () => {
     const w = world();
     await sendTicked(req([idOf('Spark')]), w.io);
-    await sendTicked(req([idOf('Ember Wisp')], { present: present(['world.spell']) }), w.io);
+    await sendTicked(req([idOf('Ember Wisp')]), w.io);
     expect(JSON.stringify(w.named('Ember Wisp'))).toContain('Compendium.world.spell.Item.');
-    await sendTicked(req([idOf('Ember Wisp')], { present: present(['world.monster']) }), w.io);
+    w.drop('world.spell');
+    await sendTicked(req([idOf('Ember Wisp')]), w.io);
     expect(JSON.stringify(w.named('Ember Wisp'))).not.toContain('world.spell');
+  });
+
+  it('keeps the links of a book the log knows nothing of: sent before there was a log, or from another computer', async () => {
+    const w = world();
+    await sendTicked(req('all'), w.io);
+    const linked = JSON.stringify(w.named('Ember Wisp'));
+    expect(linked).toContain('Compendium.world.spell.Item.');
+    w.duplicate('world.spell', 'world.a-spell-copy', 2);
+    log = emptySendLog();
+    await sendTicked(req([idOf('Ember Wisp')]), w.io);
+    expect(JSON.stringify(w.named('Ember Wisp'))).toBe(linked);
+  });
+
+  it("goes by the log when the world's compendia can't be read, and says what that can do", async () => {
+    const w = world();
+    await sendTicked(req([idOf('Spark')]), w.io);
+    catalog.packs.mockRejectedValue(new Error('It took too long.'));
+    const out = await sendTicked(req([idOf('Ember Wisp')]), w.io);
+    expect(JSON.stringify(w.named('Ember Wisp'))).toContain('Compendium.world.spell.Item.');
+    expect(out.warnings.join()).toContain("Couldn't read what Greyhollow has");
+    expect(out.warnings.join()).toContain('It took too long.');
+  });
+
+  it('asks for an entry to be sent again once what it links to has followed it', async () => {
+    const w = world();
+    const wisp = idOf('Ember Wisp');
+    await sendTicked(req([wisp]), w.io);
+    expect(await stands(wisp)).toBe('sent');
+    await sendTicked(req([idOf('Spark')]), w.io);
+    expect(await stands(wisp)).toBe('links');
+    await sendTicked(req([wisp]), w.io);
+    expect(await stands(wisp)).toBe('sent');
+    expect(JSON.stringify(w.named('Ember Wisp'))).toContain('Compendium.world.spell.Item.');
+  });
+
+  it('logs a deck only with its cards', async () => {
+    const withDeck = (): Obj => ({
+      ...book(),
+      deck: [{ name: 'Soot Deck', source: S, cards: [`Ash|Soot Deck|${S}`], entries: ['Draw one.'] }],
+      card: [{ name: 'Ash', source: S, set: 'Soot Deck', entries: ['You sneeze.'] }],
+    });
+    const deck = sendBook(withDeck(), []).rows.find((r) => r.group === 'deck')!.id;
+    const w = world(withDeck());
+    const write = w.io.writePack;
+    w.io.writePack = async (c, pack, documents) => {
+      if (pack !== 'world.card') return write(c, pack, documents);
+      return { written: 0, replaced: 0, failed: documents.map((d) => ({ name: String(d.name), error: 'no' })) };
+    };
+    await sendTicked(req([deck]), w.io);
+    expect(lines()[deck]).toBeUndefined();
+    w.io.writePack = write;
+    await sendTicked(req([deck]), w.io);
+    expect(await stands(deck, withDeck())).toBe('sent');
+    w.drop('world.card');
+    expect(await stands(deck, withDeck())).toBe('removed');
   });
 
   it("a second compendium failing keeps the first one's lines", async () => {
@@ -200,6 +283,27 @@ describe('sending the ticked entries', () => {
     const w = world({ ...book(), spell: [spell('Spark'), lost] });
     expect((await sendTicked(req([idOf('Spark')]), w.io)).failed).toEqual([]);
     expect((await sendTicked(req('all'), w.io)).failed.map((f) => f.name)).toEqual(['Lost']);
+    // It can't be ticked, so the page has to say why it isn't there.
+    expect(sendBook(w.file.brew, []).failed).toEqual([expect.objectContaining({ name: 'Lost' })]);
+    expect(sendBook(book(), []).failed).toEqual([]);
+  });
+
+  it('reports a part of a ticked entry that failed, under its own name', async () => {
+    const at = { source: S, className: 'Chandler', classSource: S, level: 1 };
+    const w = world({
+      ...book(),
+      condition: [{ name: 'Waxed', source: S, entries: ['You are slow.'] }, { name: 'Lost Itch', source: S, _copy: { name: 'Gone', source: 'Nowhere' } }],
+      class: [{ name: 'Chandler', source: S, hd: { number: 1, faces: 8 }, proficiency: ['int'], startingProficiencies: {}, classFeatures: [`Trimmed Wick|Chandler|${S}|1`] }],
+      classFeature: [{ ...at, name: 'Trimmed Wick', entries: ['You trim it.'] }],
+      foundryClassFeature: [{ ...at, name: 'Trimmed Wick', isIgnored: true }],
+    });
+    const failed = async (name: string) => {
+      const { id } = sendBook(w.file.brew, []).rows.find((r) => r.name === name)!;
+      return (await sendTicked(req([id]), w.io)).failed.map((f) => f.name);
+    };
+    expect(await failed('Conditions')).toEqual(['Lost Itch']);
+    expect(await failed('Chandler')).toEqual(['Trimmed Wick']);
+    expect(await failed('Spark')).toEqual([]);
   });
 });
 
@@ -218,9 +322,11 @@ describe('links to entries that stay behind', () => {
 describe('what a world has', () => {
   it("reads the world's own compendia whole, and a module's only when the log names it", async () => {
     const pack = (collection: string, packageType: string, count: number) => ({ collection, packageType, count });
-    catalog.packs = [pack('world.spells', 'world', 2300), pack('dnd5e.spells24', 'system', 400), pack('test-book.creatures', 'module', 1), pack('other.items', 'module', 9), pack('world:Item', 'world', 50)];
+    const packs = [pack('world.spells', 'world', 2300), pack('dnd5e.spells24', 'system', 400), pack('test-book.creatures', 'module', 1), pack('other.items', 'module', 9), pack('world:Item', 'world', 50)];
+    catalog.packs.mockResolvedValue(packs);
+    catalog.rows.mockClear();
     catalog.rows.mockImplementation(async (_c: string, p: string, offset: number, limit: number) => {
-      const { count } = catalog.packs.find((x) => x.collection === p) as { count: number };
+      const { count } = packs.find((x) => x.collection === p)!;
       return { total: count, rows: Array.from({ length: Math.min(limit, count - offset) }, (_, i) => ({ uuid: `Compendium.${p}.Item.${offset + i}` })) };
     });
     log = withSent(log, { world: 'w', name: 'W', at: 'now', packs: {}, rows: { x: { at: 'now', hash: 'h', docs: ['Compendium.test-book.creatures.Actor.0'] } } });

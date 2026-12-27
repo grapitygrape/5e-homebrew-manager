@@ -53,6 +53,8 @@ function pageOf(ticked: string[], over: Partial<Record<keyof SendPage, unknown>>
     worldOpen: true,
     checkProblem: '',
     untested: new Set(),
+    notListed: [],
+    siteDataMissing: false,
     brew: null,
     world: new WorldPick(),
     checkWorld: async () => {},
@@ -124,6 +126,24 @@ describe('EntryPicker', () => {
     bridge.clients = [{ clientId: 'a' }, { clientId: 'b' }];
     expect(picker(pageOf([], { worldOpen: false }))).not.toContain("isn't open");
     expect(picker(pageOf([], { worldOpen: false, worldName: '' }))).not.toContain('last send');
+  });
+
+  it('says to send an entry again once what it links to is there, among the changed ones', () => {
+    const linking = pageOf([], { inWorld: (r: SendRow) => (r.name === 'Ember Lash' ? { is: 'links', at: '2026-03-14T12:00:00Z' } : { is: 'not-sent' }) });
+    const body = picker(linking, { show: 'changed' });
+    expect(actionTags(body, 'tick-entry')).toHaveLength(1);
+    expect(body).toContain('Send again to link');
+  });
+
+  it("names what isn't listed and why, and says nothing when all is", () => {
+    const lost = { name: 'Lost Wight', error: 'copies Wight, which is missing' };
+    const body = picker(pageOf([], { notListed: [lost, { ...lost, name: 'Other' }], siteDataMissing: true }));
+    expect(body).toContain("2 entries aren't listed");
+    expect(body).toMatch(/Lost Wight[\s\S]*copies Wight, which is missing/);
+    expect(body).toContain('official site data');
+    expect(picker(pageOf([], { notListed: [lost] }))).toContain("1 entry isn't listed");
+    expect(picker(pageOf([], { notListed: [lost] }))).not.toContain('official site data');
+    expect(picker(pageOf([]))).not.toContain('listed');
   });
 
   it('turns every box off while something runs', () => {

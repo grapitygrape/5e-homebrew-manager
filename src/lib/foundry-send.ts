@@ -8,6 +8,13 @@
  *   the ticked entries → after each compendium, log the entries Foundry took
  *   whole (engine/foundry/send-log.ts).
  *
+ * LINKS TO WHAT DOESN'T GO
+ *   A document is written with the compendium of each one it links to, or with
+ *   none, which is a dead link: a part of a book sent without knowing where the
+ *   rest is would break links that work. So a part first reads what the world
+ *   has now, not what the page read earlier. An entry sent before what it links
+ *   to is logged with that, and says so once it's there.
+ *
  * REUSE NOTES
  *   - `sendBook` lists a file's entries for the page and for a send alike, from
  *     the same trial build, so the versions they compare are made the same way.
@@ -26,7 +33,7 @@ import {
   type WrittenPack,
 } from '#lib/foundry-export.ts';
 import type { Present, SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
-import { docKey, goingDocuments, missingLinks, sendRows, versionHash, type SendRow } from '#lib/engine/foundry/send-rows.ts';
+import { docKey, goingDocuments, missingLinks, reachOf, sendRows, versionHash, type Reach, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import { brewFamilies } from '#lib/engine/intake/families.ts';
 import { applyIntakeOverlay, emptyOverlay, type IntakeOverlay } from '#lib/engine/intake/overlay.ts';
 import { resolveFile } from '#lib/engine/json-renderer/api/index.ts';
@@ -37,19 +44,25 @@ import {
   FOUNDRY_TYPES,
   type ExportedPack,
 } from '#lib/engine/json-renderer/foundry/index.ts';
-import type { Obj } from '#lib/util.ts';
+import { errorText, type Obj } from '#lib/util.ts';
 
 /** A file's entries, and what they become. */
 export interface SendBook {
   /** The entries, each with the version of its text. */
   rows: SendRow[];
+  /** What isn't built, so has no row or is missing from one, and why: a table that can't be rolled, a copy whose original isn't there. */
+  failed: { name: string; error: string }[];
+  /** All the site data its copies need was there. */
+  complete: boolean;
+  /** What a build may call a row or a part of it, when it fails. */
+  namesOf(row: SendRow): string[];
   /** The rows a build's documents are in. */
   rowsOf(packs: ExportedPack[]): SendRow[];
   /** The build with these results in it, and the rows its documents are in. */
   translated(overlay: IntakeOverlay): { rows: SendRow[]; packs: ExportedPack[] };
 }
 
-export function sendBook(brew: Obj, siteFiles: unknown[]): SendBook {
+export function sendBook(brew: Obj, siteFiles: unknown[], complete = true): SendBook {
   const lib = resolveFile(brew, { siteFiles });
   const families = brewFamilies(brew, (prop) => lib.records(prop) as Obj[]);
   const build = (b: Obj) =>
@@ -57,24 +70,37 @@ export function sendBook(brew: Obj, siteFiles: unknown[]): SendBook {
       b,
       { source: brewSource(b), rules: brewRules(b), packs: { ...TRIAL_PACKS }, world: { everySpell: true } },
       { siteFiles, folders: false },
-    ).packs;
+    );
   const rowsOf = (packs: ExportedPack[]) => sendRows(brew, families, packs);
   const listed = (packs: ExportedPack[]) => ({ rows: rowsOf(packs), packs });
-  const plain = listed(build(brew));
+  const { packs, failed } = build(brew);
+  const plain = listed(packs);
+  const recordName = new Map(families.flatMap((f) => f.records.map((r) => [r.id, r.key.name] as const)));
   let last: { of: IntakeOverlay; built: ReturnType<typeof listed> } | null = null;
   return {
     rows: plain.rows,
+    failed: failed.map(({ name, error }) => ({ name, error })),
+    complete,
+    namesOf: (row) => [
+      row.name,
+      ...row.records.flatMap((id) => recordName.get(id) ?? []),
+      // The rules of a kind are one row.
+      ...(row.group === 'rule' ? ((brew[row.prop] ?? []) as Obj[]).map((r) => String(r.name)) : []),
+    ],
     rowsOf,
     translated(overlay) {
       if (!Object.keys(overlay.records).length) return plain;
-      if (last?.of !== overlay) last = { of: overlay, built: listed(build(applyIntakeOverlay(brew, overlay).brew)) };
+      if (last?.of !== overlay) last = { of: overlay, built: listed(build(applyIntakeOverlay(brew, overlay).brew).packs) };
       return last.built;
     },
   };
 }
 
 /** `sendBook`, with the site files the file's copies need. */
-export const readSendBook = async (brew: Obj): Promise<SendBook> => sendBook(brew, (await loadSiteFilesChecked(brew)).files);
+export async function readSendBook(brew: Obj): Promise<SendBook> {
+  const site = await loadSiteFilesChecked(brew);
+  return sendBook(brew, site.files, site.complete);
+}
 
 /** The compendia that get something with these rows ticked. A deck's cards go with the deck's. */
 export function compendiaFor(book: SendBook, overlay: IntakeOverlay, ticked: ReadonlySet<string>): { key: string; label: string }[] {
@@ -104,45 +130,82 @@ export interface TickedSend extends Omit<ExportRequest, 'choose' | 'knownPacks' 
   ticked: ReadonlySet<string> | 'all';
   /** `worldKey` and name. */
   world: { key: string; name: string };
-  /** What the world has; null when that couldn't be read. */
-  present: Present | null;
   /** How it's written; the module export passes its own, and `module`. */
   run?: (req: ExportRequest, io: ExportIo) => Promise<ExportOutcome>;
   /** Into a module: other worlds have it too, so it links to nothing of this one's. */
   module?: boolean;
 }
 
+/**
+ * Where the world has this book's compendia, by type: the one last sent to
+ * while it's there, else the one with most of the type's documents (the book
+ * was sent before there was a log, or from another computer). A GM's duplicate
+ * can hold as many, under a longer name.
+ */
+function packsIn(present: Present, logged: Record<string, string>, packs: ExportedPack[]): Record<string, string> {
+  const typeOf = new Map(packs.flatMap((p) => p.documents.map((d) => [d.data._id, p.key] as const)));
+  const held = new Map<string, Map<string, number>>();
+  for (const uuid of present.uuids) {
+    const [, scope, name, , id] = uuid.split('.');
+    const type = scope === 'world' ? typeOf.get(id) : undefined;
+    if (!type) continue;
+    const counts = held.get(type) ?? new Map<string, number>();
+    held.set(type, counts.set(`world.${name}`, (counts.get(`world.${name}`) ?? 0) + 1));
+  }
+  const most = [...held].map(([type, counts]) => [type, [...counts].sort(([a, n], [b, m]) => m - n || a.length - b.length)[0][0]]);
+  return { ...Object.fromEntries(most), ...Object.fromEntries(Object.entries(logged).filter(([, id]) => present.packs.has(id))) };
+}
+
 /** Send the ticked entries, and log each one Foundry took whole. */
 export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise<ExportOutcome> {
-  const { ticked, world, present, run = runFoundryExport, module = false, packs, ...rest } = req;
+  const { ticked, world, run = runFoundryExport, module = false, packs, ...rest } = req;
   if (rest.clear && ticked !== 'all') throw new Error('Empty first needs the whole book ticked.');
   const [brew, results, log] = await Promise.all([io.read(req.file), io.intake?.(req.file) ?? null, getSendLog(req.file)]);
   const overlay = results ?? emptyOverlay();
   const book = sendBook(brew, (await io.siteFiles?.(brew))?.files ?? []);
+  const logged = log.worlds[world.key];
+  const warnings: string[] = [];
+  let known: Record<string, string> | undefined;
+  // The whole book opens every compendium it links to, and a module's are in its module.json.
+  if (ticked !== 'all' && !module) {
+    req.onProgress?.({ step: 'Reading what the world has', done: 0, total: 0 });
+    try {
+      known = packsIn(await readPresent(req.clientId, logged), logged?.packs ?? {}, book.translated(emptyOverlay()).packs);
+    } catch (e) {
+      known = logged?.packs;
+      warnings.push(
+        `Couldn't read what ${world.name} has, so links to entries that weren't in this send may not open. Sending the whole book sets them right. (${errorText(e)})`,
+      );
+    }
+  }
   const version = new Map(book.rows.map((r) => [r.id, versionHash(r, overlay)]));
   const wanted = ticked === 'all' ? new Set(version.keys()) : ticked;
   const at = new Date().toISOString();
 
-  // The rows as the build that is written has them: `choose` is asked of it last.
-  let rows: SendRow[] = [];
+  // `choose` is asked of a trial build, which has every link, and last of the one that is written.
+  let all: Map<string, Reach> | undefined;
+  let reach = new Map<string, Reach>();
   const choose = (built: ExportedPack[]): ReadonlySet<string> => {
-    rows = book.rowsOf(built);
+    const rows = book.rowsOf(built);
+    reach = reachOf(rows, wanted, built);
+    all ??= reach;
     return ticked === 'all'
       ? new Set(built.flatMap((p) => p.documents.map((d) => docKey(p.key, d.data._id))))
       : goingDocuments(rows, wanted, built);
   };
   const taken = new Map<string, string>();
-  const logged = new Set<string>();
+  const done = new Set<string>();
   const onWritten = async (w: WrittenPack): Promise<void> => {
     const type = FOUNDRY_TYPES.find((t) => t.key === w.key)?.documentName;
     for (const d of w.documents)
       if (!w.refused.includes(d.name)) taken.set(docKey(w.key, d.id), `Compendium.${w.pack}.${type}.${d.id}`);
     const lines: Record<string, SentLine> = {};
-    for (const r of rows) {
-      const hash = version.get(r.id);
-      if (hash === undefined || !wanted.has(r.id) || logged.has(r.id) || !r.docs.every((d) => taken.has(d))) continue;
-      lines[r.id] = { at, hash, docs: r.docs.map((d) => taken.get(d)!) };
-      logged.add(r.id);
+    for (const [id, { docs, links }] of reach) {
+      const hash = version.get(id);
+      if (hash === undefined || done.has(id) || !docs.every((d) => taken.has(d))) continue;
+      const unlinked = [...(all?.get(id)?.links ?? [])].filter((l) => !links.has(l));
+      lines[id] = { at, hash, docs: docs.map((d) => taken.get(d)!), ...(unlinked.length && { unlinked }) };
+      done.add(id);
     }
     await recordSent(req.file, {
       world: world.key,
@@ -154,7 +217,6 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     });
   };
 
-  const known = Object.entries(log.worlds[world.key]?.packs ?? {}).filter(([, id]) => !present || present.packs.has(id));
   const outcome = await run(
     {
       ...rest,
@@ -162,13 +224,13 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       packs: { ...(module && Object.fromEntries(compendiaFor(book, overlay, wanted).map((c) => [c.key, c.label]))), ...packs },
       choose,
       onWritten,
-      ...(!module && { knownPacks: Object.fromEntries(known) }),
+      ...(known && { knownPacks: known }),
     },
     { ...io, read: async () => brew, intake: async () => results },
   );
   if (ticked === 'all') return outcome;
-  const names = new Set(book.rows.filter((r) => wanted.has(r.id)).map((r) => r.name));
-  return { ...outcome, failed: outcome.failed.filter((f) => names.has(f.name)) };
+  const names = new Set(book.rows.filter((r) => wanted.has(r.id)).flatMap(book.namesOf));
+  return { ...outcome, failed: outcome.failed.filter((f) => names.has(f.name)), warnings: [...warnings, ...outcome.warnings] };
 }
 
 const SLICE = 1000;

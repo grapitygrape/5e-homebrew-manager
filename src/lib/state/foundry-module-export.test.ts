@@ -155,6 +155,29 @@ describe('Export as module', () => {
     expect(JSON.stringify(docs)).not.toContain('FrondStride');
   });
 
+  it("a part of the book links into the module's other compendia", async () => {
+    const f = fakes(true);
+    const wisp = {
+      name: 'Moss Wisp', source: 'MossBook', size: ['T'], type: 'plant', alignment: ['N'], ac: [12], hp: { average: 3, formula: '1d6' }, speed: { walk: 30 },
+      str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10, passive: 10, cr: '0', trait: [{ name: 'Mossy', entries: ['It knows {@spell Moss Touch|MossBook}.'] }],
+    };
+    const docs: Record<string, unknown>[] = [];
+    const io = {
+      ...f.io,
+      read: async () => ({ ...structuredClone(brew), monster: [wisp] }),
+      writePack: async (_c: string, _p: string, documents: Record<string, unknown>[]) => {
+        docs.push(...documents);
+        return { written: documents.length, replaced: 0, failed: [] };
+      },
+    };
+    await runModuleExport({ ...req, packs: { spell: 'Spells', monster: 'Creatures' } }, io as never, f.moduleIo as never);
+    const again = { ...f.moduleIo, lookup: async () => ({ modulesDir: 'D:/Data/modules', own: { id: 'mossbook', existing: f.written[0], target: 'D:/Data/modules/mossbook' }, taken: false }) };
+    docs.length = 0;
+    await runModuleExport({ ...req, packs: { monster: 'Creatures' } }, io as never, again as never);
+    expect(docs.map((d) => d.name)).toEqual(['Moss Wisp']);
+    expect(JSON.stringify(docs)).toContain('Compendium.mossbook.spells.Item.');
+  });
+
   it('says where the module.json went when the module is not enabled yet', async () => {
     const f = fakes(false);
     const message = await runModuleExport(req, f.io as never, f.moduleIo as never).then(

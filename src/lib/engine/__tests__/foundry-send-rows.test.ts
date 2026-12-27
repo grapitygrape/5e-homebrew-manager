@@ -147,6 +147,14 @@ describe('what counts as a change', () => {
     expect(changedBy((b) => ((b.table as Obj[])[0].rows = [['1-6', 'Bees']]))).toEqual(['Road Hazards']);
   });
 
+  it("is an edit to the creator's own Foundry data", () => {
+    const system = { 'target.affects.count': 2 };
+    expect(changedBy((b) => ((b.spell as Obj[])[1].foundrySystem = system))).toEqual(['Grave Bloom']);
+    expect(changedBy((b) => (b.foundrySpell = [{ name: 'Grave Bloom', source: S, system }]))).toEqual(['Grave Bloom']);
+    const flame = { name: 'Second Flame', source: S, className: 'Chandler', classSource: S, level: 2, system };
+    expect(changedBy((b) => (b.foundryClassFeature = [flame]))).toEqual(['Chandler']);
+  });
+
   it('is another accepted translation', () => {
     const row = named(rowsOf(BREW), 'Grave Bloom');
     const with_ = (name: string): IntakeOverlay => ({

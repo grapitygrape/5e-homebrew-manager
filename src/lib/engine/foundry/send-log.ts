@@ -17,8 +17,10 @@ export interface SentLine {
   at: string;
   /** `versionHash` of what went. */
   hash: string;
-  /** The uuids of its documents. */
+  /** The uuids of its documents, and of those that went along with them. */
   docs: string[];
+  /** The ids of entries it links to that weren't in the world: those links are dead until it goes again. */
+  unlinked?: string[];
 }
 
 export interface WorldLog {
@@ -70,7 +72,7 @@ const stringsBy = (v: unknown): Record<string, string> =>
 function readWorld(v: Obj): WorldLog {
   const rows: Record<string, SentLine> = {};
   for (const [id, r] of Object.entries(isObj(v.rows) ? v.rows : {}))
-    if (isObj(r) && typeof r.at === 'string' && typeof r.hash === 'string') rows[id] = { at: r.at, hash: r.hash, docs: strings(r.docs) };
+    if (isObj(r) && typeof r.at === 'string' && typeof r.hash === 'string') rows[id] = { at: r.at, hash: r.hash, docs: strings(r.docs), ...(strings(r.unlinked).length && { unlinked: strings(r.unlinked) }) };
   return { name: String(v.name ?? ''), at: String(v.at ?? ''), packs: stringsBy(v.packs), rows };
 }
 
@@ -112,6 +114,8 @@ export interface InWorld {
     | 'sent'
     /** Its text or its translation is another now. */
     | 'changed'
+    /** As it was sent, but something it links to has come after it. */
+    | 'links'
     /** Sent, but some of it isn't in the world any more. */
     | 'removed'
     /** There, but sent before the log was kept. */
@@ -126,5 +130,6 @@ export function inWorld(row: SendRow, version: string, line: SentLine | undefine
     return { is: main && present?.ids.has(main) ? 'unknown-version' : 'not-sent' };
   }
   if (present && line.docs.some((d) => !present.uuids.has(d))) return { is: 'removed', at: line.at };
-  return { is: line.hash === version ? 'sent' : 'changed', at: line.at };
+  if (line.hash !== version) return { is: 'changed', at: line.at };
+  return { is: present && line.unlinked?.some((id) => present.ids.has(id)) ? 'links' : 'sent', at: line.at };
 }
