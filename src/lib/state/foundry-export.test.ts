@@ -754,3 +754,102 @@ describe('Export to Foundry: item pictures (bridge 1.17.0)', () => {
     expect(out.warnings).toEqual([]);
   });
 });
+
+describe('Export to Foundry: only what was chosen', () => {
+  const ember = { name: 'Ember Wisp', source: 'TestBook', size: ['T'], type: 'elemental', alignment: ['N'], ac: [12], hp: { average: 3, formula: '1d6' }, speed: { walk: 30 }, str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10, passive: 10, cr: '0', trait: [{ name: 'Lit', entries: ['It knows {@spell Spark 1|TestBook}.'] }] };
+  const book = { _meta: brew._meta, spell: [spell('Spark 1'), spell('Spark 2', { level: 2 }), spell('Spark 3', { level: 3 })], monster: [ember] };
+  type Packs = { key: string; documents: { name: string; data: Record<string, unknown> }[] }[];
+  const named = (...names: string[]) => (packs: Packs) =>
+    new Set(packs.flatMap((p) => p.documents.filter((d) => names.includes(d.name)).map((d) => `${p.key}|${String(d.data._id)}`)));
+  const all = (packs: Packs) => new Set(packs.flatMap((p) => p.documents.map((d) => `${p.key}|${String(d.data._id)}`)));
+
+  function world() {
+    const opens: string[] = [];
+    const written: Record<string, Record<string, unknown>[]> = {};
+    const folders: Record<string, { name: string; color: string | null }[]> = {};
+    const io = {
+      read: async () => structuredClone(book) as Record<string, unknown>,
+      worldInfo: async () => ({ spellProperties: ['vocal'], statuses: [] }),
+      layout: async () => ({ parentFolder: '', colors: true }),
+      openPack: async (_c: string, label: string, _d: string, _clear: boolean, _f: unknown, o: { key: string }) => {
+        opens.push(o.key);
+        return { pack: `world.${o.key}`, label, existed: false, cleared: 0, makesFolders: true };
+      },
+      writePack: async (_c: string, pack: string, documents: Record<string, unknown>[], made?: { name: string; color: string | null }[]) => {
+        (written[pack] ??= []).push(...documents);
+        if (made) folders[pack] = made;
+        return { written: documents.length, replaced: 0, failed: [] };
+      },
+    };
+    return { io, opens, written, folders };
+  }
+  const packs = { spell: 'Spells', monster: 'Creatures' };
+  const req = { file: 'f', clientId: 'c', packs, clear: false };
+
+  it('writes that and opens no other compendium', async () => {
+    const w = world();
+    const out = await runFoundryExport({ ...req, choose: named('Spark 2') } as never, w.io as never);
+    expect(w.opens).toEqual(['spell']);
+    expect(Object.values(w.written).flat().map((d) => d.name)).toEqual(['Spark 2']);
+    expect(out.packs.map((p) => [p.key, p.documents])).toEqual([['spell', 1]]);
+    expect(out.warnings).toEqual([]);
+  });
+
+  it('writes the same as ever when everything is chosen', async () => {
+    const [usual, chosen] = [world(), world()];
+    await runFoundryExport(req, usual.io as never);
+    await runFoundryExport({ ...req, choose: all } as never, chosen.io as never);
+    expect(chosen.written).toEqual(usual.written);
+    expect(chosen.folders).toEqual(usual.folders);
+  });
+
+  it('makes only the folders it uses, in the colours of a whole send', async () => {
+    const [usual, one] = [world(), world()];
+    await runFoundryExport(req, usual.io as never);
+    await runFoundryExport({ ...req, choose: named('Spark 3') } as never, one.io as never);
+    const third = usual.folders['world.spell'].find((f) => f.name === '3rd Level');
+    expect(third?.color).toMatch(/^#/);
+    expect(one.folders['world.spell']).toEqual([third]);
+  });
+
+  it('links to what an earlier send made', async () => {
+    const [known, unknown] = [world(), world()];
+    await runFoundryExport({ ...req, choose: named('Ember Wisp'), knownPacks: { spell: 'world.sent-before' } } as never, known.io as never);
+    await runFoundryExport({ ...req, choose: named('Ember Wisp') } as never, unknown.io as never);
+    expect(known.opens).toEqual(['monster']);
+    expect(JSON.stringify(known.written)).toContain('Compendium.world.sent-before.Item.');
+    expect(JSON.stringify(unknown.written)).not.toMatch(/pending\./);
+  });
+
+  it('says what each compendium took, and goes on when that cannot be noted', async () => {
+    const w = world();
+    const io = { ...w.io, writePack: async (c: string, pack: string, documents: Record<string, unknown>[]) => ({ ...(await w.io.writePack(c, pack, documents)), failed: documents.filter((d) => d.name === 'Spark 1').map((d) => ({ name: 'Spark 1', error: 'no' })) }) };
+    const notes: unknown[] = [];
+    const out = await runFoundryExport(
+      { ...req, onWritten: async (n: { key: string; pack: string; emptied: boolean; documents: { name: string }[]; refused: string[] }) => {
+        notes.push([n.key, n.pack, n.emptied, n.documents.map((d) => d.name), n.refused]);
+        throw new Error('disk full');
+      } } as never,
+      io as never,
+    );
+    expect(notes).toEqual([['spell', 'world.spell', false, ['Spark 1', 'Spark 2', 'Spark 3'], ['Spark 1']], ['monster', 'world.monster', false, ['Ember Wisp'], []]]);
+    expect(out.warnings).toEqual(["What was sent couldn't be noted, so this page may still say it wasn't."]);
+  });
+
+  it('copies the pictures of chosen items only', async () => {
+    const w = world();
+    const asked: string[] = [];
+    const ring = (name: string) => ({ name, source: 'TestBook', type: 'RG', rarity: 'rare', entries: ['A ring.'], hasFluffImages: true });
+    const art = (name: string) => ({ name, source: 'TestBook', images: [{ type: 'image', href: { type: 'external', url: `https://art.example.com/${name}.png` } }] });
+    const io = {
+      ...w.io,
+      read: async () => ({ _meta: brew._meta, item: [ring('Moss'), ring('Fern')], itemFluff: [art('Moss'), art('Fern')] }),
+      pictures: { bridgeFeatures: async () => ['pictureCopy'], copyPictures: async (_c: string, p: { url: string; path: string }[]) => {
+        asked.push(...p.map((x) => x.url));
+        return { copied: p.map((x) => x.path), present: [], failed: [], left: [] };
+      } },
+    };
+    await runFoundryExport({ ...req, packs: { item: 'Items' }, choose: named('Fern') } as never, io as never);
+    expect(asked).toEqual(['https://art.example.com/Fern.png']);
+  });
+});

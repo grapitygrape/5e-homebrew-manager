@@ -25,6 +25,12 @@
  *   in the book's colour; spell levels get a gradient
  *   (engine/foundry/export-layout.ts). A deck's cards always go with the
  *   deck. Needs bridge 1.16.0 (`packLayout`).
+ *
+ * ONLY SOME OF IT
+ *   `choose` says which documents go (lib/foundry-send.ts: the entries ticked
+ *   on Send to Foundry). The whole book is built either way, so what goes is
+ *   the same as in a whole send; a trial build before it says which compendia
+ *   to open, as none is made for nothing.
  */
 import '#lib/engine/renderer-facts.ts';
 import {
@@ -62,6 +68,7 @@ import {
   applyIntakeOverlay,
   type IntakeOverlay,
 } from '#lib/engine/intake/overlay.ts';
+import { docKey } from '#lib/engine/foundry/send-rows.ts';
 import { textHash } from '#lib/engine/intake/state.ts';
 import { bringPictures, type PictureIo } from '#lib/foundry-pictures.ts';
 import { siteDataPaths } from '#lib/engine/json-renderer/api/site.ts';
@@ -72,6 +79,8 @@ import {
   exportForFoundry,
   FOUNDRY_TYPES,
   writeBatches,
+  type ExportedDocument,
+  type ExportedPack,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 
 export interface ExportChoice {
@@ -224,7 +233,28 @@ export interface ExportRequest {
   worldTargets?: boolean;
   /** What a person does by hand, by entry: written as a journal of its own, "Manual Steps", in the same folder. */
   manualSteps?: ManualSteps[];
+  /** The documents that go, by `docKey`; unset: all of them. Asked of a trial
+   * build, to know which compendia to open, then of the one that is written.
+   * A compendium it needs that `packs` doesn't name gets its usual label. */
+  choose?: (packs: ExportedPack[]) => ReadonlySet<string>;
+  /** Compendia an earlier send made, by type key: where links to what isn't
+   * opened now point. */
+  knownPacks?: Record<string, string>;
+  /** After each compendium is written. */
+  onWritten?: (w: WrittenPack) => Promise<void>;
   onProgress?: (p: ExportProgress) => void;
+}
+
+/** What one compendium was asked to take, and what it refused. */
+export interface WrittenPack {
+  key: string;
+  /** Its collection id. */
+  pack: string;
+  /** It was emptied first. */
+  emptied: boolean;
+  documents: { id: string; name: string }[];
+  /** By name: the bridge doesn't say which of two documents of one name. */
+  refused: string[];
 }
 
 /** What an export reads and writes through; lib/api by default, a fake in tests. */
@@ -366,6 +396,25 @@ export function manualStepsJournal(steps: ManualSteps[], source: string, file: s
   };
 }
 
+/** Compendium ids for a build that isn't sent: without one, a link in the text is only its name. */
+export const TRIAL_PACKS: Readonly<Record<string, string>> = Object.fromEntries(
+  FOUNDRY_TYPES.map((w) => [w.key, `pending.${w.key}`]),
+);
+
+const keyOf = (pack: ExportedPack, d: ExportedDocument): string => docKey(pack.key, d.data._id);
+
+type PackFolder = NonNullable<ExportedPack['folders']>[number];
+
+/** The folders these documents are in, and the folders those are in. */
+function foldersInUse(folders: PackFolder[], documents: ExportedDocument[]): PackFolder[] {
+  const byId = new Map(folders.map((f) => [f._id, f]));
+  const used = new Set<string>();
+  for (const d of documents)
+    for (let f = byId.get(String(d.data.folder ?? '')); f && !used.has(f._id); f = byId.get(f.folder ?? ''))
+      used.add(f._id);
+  return folders.filter((f) => used.has(f._id));
+}
+
 export async function runFoundryExport(
   req: ExportRequest,
   io: ExportIo = apiIo,
@@ -409,8 +458,30 @@ export async function runFoundryExport(
   // Opens a type's compendium again, emptied, when its documents are ready.
   const emptied = new Map<string, () => Promise<OpenedPack>>();
   const wanted = withParts(req.packs);
+  const build = (packs: Record<string, string>, opts: Parameters<typeof exportForFoundry>[2]) =>
+    exportForFoundry(
+      brew,
+      {
+        source,
+        rules: brewRules(brew),
+        world,
+        references: req.references ?? 'links',
+        ...(layout.siteImage && { img: { site: layout.siteImage } }),
+        packs,
+      },
+      { siteFiles, ...opts },
+    );
+  const { choose } = req;
+  let needed: Set<string> | null = null;
+  if (choose) {
+    progress('Working out what goes');
+    const trial = build(TRIAL_PACKS, { folders: false }).packs;
+    const going = choose(trial);
+    needed = new Set(trial.filter((p) => p.documents.some((d) => going.has(keyOf(p, d)))).map((p) => p.key));
+  }
   for (const t of exportableTypes(brew)) {
-    const packLabel = wanted[t.key]?.trim();
+    if (needed && !needed.has(t.key)) continue;
+    const packLabel = wanted[t.key]?.trim() || (needed ? t.label : '');
     const writer = FOUNDRY_TYPES.find((w) => w.key === t.key);
     if (!t.supported || !packLabel || !writer) continue;
     progress(`Opening ${packLabel}`);
@@ -438,25 +509,29 @@ export async function runFoundryExport(
   const makesFolders =
     opened.size > 0 && [...opened.values()].every((p) => p.makesFolders);
   progress('Building documents');
-  const built = exportForFoundry(
-    brew,
+  const built = build(
     {
-      source,
-      rules: brewRules(brew),
-      world,
-      references: req.references ?? 'links',
-      ...(layout.siteImage && { img: { site: layout.siteImage } }),
-      packs: Object.fromEntries(
-        [...opened].map(([key, pack]) => [key, pack.pack]),
-      ),
+      ...req.knownPacks,
+      ...Object.fromEntries([...opened].map(([key, pack]) => [key, pack.pack])),
     },
-    { types: [...opened.keys()], siteFiles, folders: makesFolders },
+    { ...(!choose && { types: [...opened.keys()] }), folders: makesFolders },
   );
+  // After the spell levels are coloured, so each keeps the colour it has in a whole send.
+  const colored = built.packs.map((p) =>
+    p.key === 'spell' && layout.colors ? { ...p, folders: colorSpellFolders(p.folders ?? []) } : p,
+  );
+  const going = choose?.(colored);
+  const sending = going
+    ? colored.map((p) => {
+        const documents = p.documents.filter((d) => going.has(keyOf(p, d)));
+        return { ...p, documents, folders: foldersInUse(p.folders ?? [], documents) };
+      })
+    : colored;
 
   // Before the documents are written: they name the copies.
   if (io.pictures) {
     const warning = await bringPictures(
-      built.packs.flatMap((p) => p.documents),
+      sending.flatMap((p) => p.documents),
       req.clientId,
       io.pictures,
       (done, total) => progress('Copying item pictures', done, total),
@@ -466,19 +541,20 @@ export async function runFoundryExport(
 
   // Brought along by what was sent (a feature's items, a deck whose card the
   // text names), but of a type that isn't part of this send.
-  for (const p of built.packs)
+  for (const p of sending)
     if (!opened.has(p.key) && p.documents.length)
       warnings.push(
         `${p.label} aren't part of this send, so what it needs of them didn't go: ${listed(p.documents.map((d) => d.name))}.`,
       );
 
-  const total = built.packs.reduce(
+  const total = sending.reduce(
     (n, p) => n + (opened.has(p.key) ? p.documents.length : 0),
     0,
   );
   let done = 0;
   const packs: PackOutcome[] = [];
-  for (const exported of built.packs) {
+  let unnoted = false;
+  for (const exported of sending) {
     const pack = opened.get(exported.key);
     if (!pack) continue;
     // Not when nothing could be built: that would only lose what's there.
@@ -503,10 +579,7 @@ export async function runFoundryExport(
       ...(pack.reload ? { reload: true } : {}),
     };
     // The compendium's folders go with its first batch, before any document in them.
-    let folders =
-      exported.key === 'spell' && layout.colors
-        ? colorSpellFolders(exported.folders ?? [])
-        : (exported.folders ?? []);
+    let folders = exported.folders ?? [];
     for (const batch of writeBatches(exported.documents)) {
       progress(
         `Writing ${exported.label.toLowerCase()} into ${pack.label}`,
@@ -528,7 +601,17 @@ export async function runFoundryExport(
       done += batch.length;
     }
     packs.push(outcome);
+    await req
+      .onWritten?.({
+        key: exported.key,
+        pack: pack.pack,
+        emptied: exported.documents.length > 0 && emptied.has(exported.key),
+        documents: exported.documents.map((d) => ({ id: d.data._id, name: d.name })),
+        refused: outcome.failed.map((f) => f.name),
+      })
+      .catch(() => (unnoted = true));
   }
+  if (unnoted) warnings.push("What was sent couldn't be noted, so this page may still say it wasn't.");
   let manualSteps = false;
   if (req.manualSteps?.length)
     try {
