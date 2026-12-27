@@ -13,6 +13,7 @@ import {
   planRun,
   recordHash,
   recordKeyId,
+  requestFresh,
   requestRedo,
   type GatedRecord,
   type IntakeState,
@@ -264,6 +265,41 @@ describe('intake state: replies and decisions', () => {
         recordKeyId(emberKey)
       ].status,
     ).toBe('rejected');
+  });
+});
+
+describe('intake state: translated again from scratch', () => {
+  const ember1 = recordKeyId(emberKey);
+  const recs = [gated(emberKey, ember)];
+  const why = 'Two new translations failed the checks. This is the one from before.';
+  const fail = (s: IntakeState, call: string) => markReplied(s, call, [{ id: ember1, outcome: 'invalid', reason: 'no dice' }], T2);
+
+  it('forgets the last tries, and leaves alone what is under way or was never asked', () => {
+    let s = requestRedo(answered(), ember1, 'Make it a save.', T1);
+    s = fail(markSent(s, { id: 'c2', sentAt: T1 }, recs), 'c2');
+    s = requestFresh(s, [ember1, 'spell|never asked|testbrew'], T2);
+    expect(s.records[ember1]).toEqual({ key: emberKey, hash: recs[0].hash, status: 'invalid', call: 'c2', redo: '', fresh: T2, at: T2, first: { call: 'c1', status: 'proposed', second: { verdict: 'wrong', why, at: T2 } } });
+    expect(Object.keys(s.records)).toHaveLength(2);
+    const sent = markSent(s, { id: 'c3', sentAt: T2 }, recs);
+    expect(requestFresh(sent, [ember1], 'later')).toEqual(sent);
+  });
+
+  it('brings the old answer back when two new ones fail', () => {
+    let s = decide(answered(), ember1, 'accepted', T1, { applied: 'f00d' });
+    s = requestFresh(s, [ember1], T2);
+    s = fail(markSent(s, { id: 'c2', sentAt: T2 }, recs), 'c2');
+    expect(s.records[ember1]).toMatchObject({ status: 'invalid', problems: 'no dice' });
+    s = fail(markSent(s, { id: 'c3', sentAt: T2 }, recs), 'c3');
+    expect(s.records[ember1]).toMatchObject({
+      status: 'proposed',
+      call: 'c1',
+      second: { verdict: 'wrong', why },
+    });
+  });
+
+  it('is still a new request after its file is read again', () => {
+    const s = markQueued(requestFresh(answered(), [ember1], T2), recs, T2);
+    expect(parseIntakeState(intakeStateText(s)).state.records[ember1].fresh).toBe(T2);
   });
 });
 

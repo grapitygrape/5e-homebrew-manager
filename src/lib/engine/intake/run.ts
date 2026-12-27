@@ -241,7 +241,7 @@ function sharedParts(ctx: IntakeContext, state: IntakeState, send: Set<string>):
     if (f.kind !== 'creature') continue;
     for (const r of f.records) {
       const s = state.records[r.id];
-      if (r.parent || !send.has(r.id) || s?.redo !== undefined || s?.problems || ctx.side.has(r.id)) continue;
+      if (r.parent || !send.has(r.id) || s?.redo || s?.problems || ctx.side.has(r.id)) continue;
       const same = `${r.key.prop}|${valueHash(r.text)}`;
       const lead = first.get(same);
       if (!lead) first.set(same, r.id);
@@ -269,10 +269,11 @@ export function planIntake(
   );
   const send = new Set(plan.send.map((g) => recordKeyId(g.key)).filter((id) => !opts.only || opts.only.has(id)));
   const twins = sharedParts(ctx, state, send);
-  // A note or a failed answer's problems change the prompt, so they're part of the call id.
+  // A note or a failed answer's problems change the prompt, so they're part of the call id;
+  // `fresh` is what tells a request made again from scratch from the first.
   const redo = new Map<string, string>();
   for (const [id, r] of Object.entries(state.records)) {
-    const salt = [r.redo, r.problems].filter(Boolean).join('\n');
+    const salt = [r.redo, r.problems, r.fresh].filter(Boolean).join('\n');
     if (salt) redo.set(id, salt);
   }
   const reasons = new Map(all.map((g) => [g.record.id, g.reasons]));

@@ -99,6 +99,8 @@ export interface IntakeRecordState {
   last?: string;
   /** The answer the second read or the creator sent back. It comes back, called wrong, when no later one passes the checks. */
   first?: { call: string; status: 'proposed' | 'kept'; second: SecondRead };
+  /** Translated again from scratch, since then: part of the request's id, or the old answer would be taken for the new one. */
+  fresh?: string;
 }
 
 export interface IntakeCallState {
@@ -326,7 +328,7 @@ const withRecord = (
 ): IntakeState => ({ ...state, records: { ...state.records, [id]: rec } });
 
 /** The retry a record carries on, while its text is the same; changed text starts afresh. */
-const retryOf = (prev: IntakeRecordState | undefined, hash: string): Pick<IntakeRecordState, 'problems' | 'retried' | 'secondFix' | 'last' | 'first'> =>
+const retryOf = (prev: IntakeRecordState | undefined, hash: string): Pick<IntakeRecordState, 'problems' | 'retried' | 'secondFix' | 'last' | 'first' | 'fresh'> =>
   prev?.hash === hash
     ? {
         ...(prev.problems ? { problems: prev.problems } : {}),
@@ -334,6 +336,7 @@ const retryOf = (prev: IntakeRecordState | undefined, hash: string): Pick<Intake
         ...(prev.secondFix ? { secondFix: true as const } : {}),
         ...(prev.last ? { last: prev.last } : {}),
         ...(prev.first ? { first: prev.first } : {}),
+        ...(prev.fresh ? { fresh: prev.fresh } : {}),
       }
     : {};
 
@@ -533,6 +536,38 @@ export function requestRedo(
   });
 }
 
+const STARTED_OVER = 'Two new translations failed the checks. This is the one from before.';
+
+/**
+ * Ask about these again as if for the first time: no note, and the answer they
+ * have isn't shown. It stays in use, and comes back when no new one passes.
+ * One never answered, or under way, is asked anyway.
+ */
+export function requestFresh(state: IntakeState, ids: Iterable<string>, at: string): IntakeState {
+  let out = state;
+  for (const id of ids) {
+    const rec = out.records[id];
+    if (!rec || rec.status === 'queued' || rec.status === 'sent') continue;
+    const { key, hash, status, call, applied, first } = rec;
+    const had =
+      call && (status === 'proposed' || status === 'accepted' || status === 'kept')
+        ? { call, status: status === 'kept' ? ('kept' as const) : ('proposed' as const) }
+        : first;
+    out = withRecord(out, id, {
+      key,
+      hash,
+      status,
+      ...(call ? { call } : {}),
+      ...(applied ? { applied } : {}),
+      redo: '',
+      fresh: at,
+      at,
+      ...(had ? { first: { call: had.call, status: had.status, second: { verdict: 'wrong', why: STARTED_OVER, at } } } : {}),
+    });
+  }
+  return out;
+}
+
 /**
  * The second read's verdicts recorded. A record called wrong for the first
  * time is asked again with why (`note` makes the redo note from it).
@@ -660,7 +695,7 @@ export function parseIntakeState(text: string): {
       status: r.status as IntakeRecordStatus,
       at: r.at,
     };
-    for (const f of ['call', 'reason', 'redo', 'problems', 'applied', 'last'] as const)
+    for (const f of ['call', 'reason', 'redo', 'problems', 'applied', 'last', 'fresh'] as const)
       if (typeof r[f] === 'string') rec[f] = r[f] as string;
     if (r.retried === true) rec.retried = true;
     if (r.secondFix === true) rec.secondFix = true;
@@ -733,6 +768,7 @@ const RECORD_ORDER = [
   'second',
   'secondFix',
   'last',
+  'fresh',
   'first',
 ] as const;
 const CALL_ORDER = [

@@ -8,6 +8,7 @@ import {
   brewFamilies,
   checkCall,
   checkReply,
+  currentOverlay,
   emptyIntakeState,
   emptyOverlay,
   gateAll,
@@ -35,6 +36,8 @@ import {
   quoteNear,
   readExport,
   readingOf,
+  requestFresh,
+  requestRedo,
   untag,
   finishedDocuments,
   withAccepted,
@@ -401,6 +404,41 @@ describe('reply checks', () => {
     s = markReplied(s, again.id, [{ id, outcome: 'invalid', reason: 'still no activation type' }], 't3');
     expect(s.records[id]).toMatchObject({ status: 'invalid', reason: 'still no activation type' });
     expect(spellCall(s)).toBeUndefined();
+  });
+
+  it('translates again as if for the first time, also after Stop, and keeps the old result in use until then', () => {
+    const id = 'spell|ember lash|testbrew';
+    const sent = [{ key, hash: call.records[0].hash }];
+    const spellCall = (s: ReturnType<typeof emptyIntakeState>) => planIntake(ctx, s, gated).find((c) => c.kind === 'spell')!;
+    let s = markSent(emptyIntakeState(), { id: call.id, sentAt: 't0' }, sent);
+    s = markReplied(s, call.id, [{ id, outcome: 'change' }], 't1');
+    s = requestRedo(s, id, 'Make it a ranged attack.', 't2');
+    s = requestFresh(s, [id], 't3');
+
+    const again = spellCall(s);
+    expect(again.id).not.toBe(call.id);
+    const old = new Map([[id, { verdict: 'change', why: 'the old answer' }]]);
+    expect(promptForCall(ctx, again, s, old).text).toBe(promptForCall(ctx, call).text);
+
+    const overlay = { ...emptyOverlay(), records: { [id]: { id, key, hash: 'h', call: call.id, dnd5e: '', acceptedAt: 't1', why: '' } } };
+    s = markSent(s, { id: again.id, sentAt: 't4' }, sent);
+    expect(spellCall(s).id).toBe(again.id);
+    expect(currentOverlay(overlay, s)).toBe(overlay);
+    s = markReplied(s, again.id, [{ id, outcome: 'keep' }], 't5');
+    expect(currentOverlay(overlay, s).records).toEqual({});
+  });
+
+  it('asks once about a shared trait when all of it is translated again', () => {
+    const hound = (brew.monster as Record<string, unknown>[])[0];
+    const c2 = prepareIntake({ ...brew, monster: [hound, { ...hound, name: 'Brass Hound' }] }, { exporter, refs });
+    const both = gateAll(c2, { all: new Set(['creature:clockwork hound|testbrew', 'creature:brass hound|testbrew']) });
+    const calls = (s: ReturnType<typeof emptyIntakeState>) => planIntake(c2, s, both).filter((c) => c.kind === 'creature');
+    const [first] = calls(emptyIntakeState());
+    const recs = [...first.records, ...first.records.flatMap((r) => r.twins ?? [])];
+    let s = markSent(emptyIntakeState(), { id: first.id, sentAt: 't0' }, recs);
+    s = markReplied(s, first.id, recs.map((r) => ({ id: r.id, outcome: 'keep' as const })), 't1');
+    const again = calls(requestFresh(s, recs.map((r) => r.id), 't2'));
+    expect(again.map((c) => c.records.map((r) => r.id))).toEqual([first.records.map((r) => r.id)]);
   });
 });
 

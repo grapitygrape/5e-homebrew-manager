@@ -53,6 +53,7 @@ import {
   prepareIntake,
   readSecondReply,
   redoUnseenCasts,
+  requestFresh,
   secondReadBatches,
   secondReadNote,
   secondReadPrompt,
@@ -347,6 +348,16 @@ export async function askFailedAgain(
     .filter(([id, r]) => ((r.status === 'invalid' && r.problems) || (r.redo !== undefined && r.status !== 'sent')) && (!wants || wants(id)))
     .map(([id]) => id);
   return only.length ? (await planIntakeRun(file, { ...rest, only: new Set(only) })).calls : 0;
+}
+
+/** Have these translated again from scratch, on the next plan; how many had an answer. */
+export async function startOver(file: string, ids: ReadonlySet<string>, opts: { io?: IntakeIo } = {}): Promise<number> {
+  const io = opts.io ?? apiIntakeIo;
+  const state = await io.state(file);
+  const next = requestFresh(state, ids, nowIso());
+  const again = Object.keys(next.records).filter((id) => next.records[id] !== state.records[id]).length;
+  if (again) await io.savePlan(file, [], next);
+  return again;
 }
 
 export interface SecondReadSteps {
