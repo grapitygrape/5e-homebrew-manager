@@ -21,7 +21,10 @@ import {
   loadIntakeSettings,
   loadIntakeOverlay,
   loadIntakeState,
+  loadSendLog,
+  recordSent,
   saveIntakeState,
+  saveTicked,
   readCallPrompt,
   readReplies,
   readReply,
@@ -212,5 +215,24 @@ describe('the app\'s intake settings', () => {
     expect(await loadIntakeSettings()).toEqual({ agent: { id: 'gemini' } });
     // The Rust side reads the same file.
     expect(JSON.parse(readFileSync(join(root, 'content', 'intake', 'settings.json'), 'utf8')).agent).toEqual({ id: 'gemini' });
+  });
+});
+
+describe('the log of what was sent', () => {
+  const sent = { world: 'a', name: 'Ashveil', at: '2026-12-27T10:00:00Z', packs: { spell: 'world.spells' }, rows: { 'spell:x': { at: '2026-12-27T10:00:00Z', hash: 'h', docs: ['Compendium.world.spells.Item.aaaaaaaaaaaaaaaa'] } } };
+
+  it('keeps both of two saves made together', async () => {
+    await Promise.all([saveTicked('Log.json', { all: false, ticked: ['spell:x'] }), recordSent('Log.json', sent), saveTicked('Log.json', { all: true, ticked: [] })]);
+    const log = await loadSendLog('Log.json');
+    expect(log.all).toBe(true);
+    expect(Object.keys(log.worlds.a.rows)).toEqual(['spell:x']);
+  });
+
+  it('is not undone with a decision', async () => {
+    await saveIntakeState('Undo log.json', emptyIntakeState());
+    await saveDecision('Undo log.json', withAccepted(emptyOverlay(), [rec]), emptyIntakeState());
+    await recordSent('Undo log.json', sent);
+    expect((await undoLastDecision('Undo log.json')).restored).toBeTruthy();
+    expect(Object.keys((await loadSendLog('Undo log.json')).worlds.a.rows)).toEqual(['spell:x']);
   });
 });

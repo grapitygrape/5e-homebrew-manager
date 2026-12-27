@@ -10,6 +10,9 @@
  *                         native fields, at deploy. Not written into the
  *                         brew file, the creator's copy, unless they choose
  *                         "apply to file" (`writeIntakeToFile`).
+ *   foundry-send.json     what Send to Foundry has ticked, and what went to
+ *                         which world (engine/foundry/send-log.ts). Undo
+ *                         leaves it alone.
  *   calls/<id>.md         a call's prompt, for the agent and copy-paste
  *   calls/<id>.json       what the call asked about (records, hashes, kind)
  *   replies/<id>.json     the reply, as it came back (written before any check)
@@ -35,6 +38,7 @@
  * in the webview, the web app through /api/homebrew/files/[file]/intake.
  */
 import { fs, path } from '#lib/fs/index.ts';
+import { emptySendLog, parseSendLog, sendLogText, withSent, type SendLog, type SentUpdate } from '#lib/engine/foundry/send-log.ts';
 import { isBuildKind, lossWaiting, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
   callFileText,
@@ -120,6 +124,34 @@ export async function loadIntakeOverlay(
     ? { overlay: emptyOverlay(), problems: [], exists: false }
     : { ...parseIntakeOverlay(text), exists: true };
 }
+
+// ---- what was sent ------------------------------------------------------------
+
+const sendLogPath = (brewFile: string): string => path.join(intakeDir(brewFile), 'foundry-send.json');
+
+export async function loadSendLog(brewFile: string): Promise<SendLog> {
+  const text = await readOr(sendLogPath(brewFile));
+  return text == null ? emptySendLog() : parseSendLog(text);
+}
+
+/** Saves of one brew's log wait their turn: each changes its part of what is there. */
+const sendLogTurns = new Map<string, Promise<unknown>>();
+
+function changeSendLog(brewFile: string, change: (log: SendLog) => SendLog): Promise<void> {
+  const mine = (sendLogTurns.get(brewFile) ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(async () => writeAtomic(sendLogPath(brewFile), sendLogText(change(await loadSendLog(brewFile)))));
+  sendLogTurns.set(brewFile, mine);
+  return mine;
+}
+
+/** The entries ticked on Send to Foundry. */
+export const saveTicked = (brewFile: string, { all, ticked }: Pick<SendLog, 'all' | 'ticked'>): Promise<void> =>
+  changeSendLog(brewFile, (log) => ({ ...log, all, ticked }));
+
+/** What a send put in a world. */
+export const recordSent = (brewFile: string, update: SentUpdate): Promise<void> =>
+  changeSendLog(brewFile, (log) => withSent(log, update));
 
 /**
  * The overlay a Foundry export applies, or null when there is none.

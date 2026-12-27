@@ -18,15 +18,18 @@ import {
   loadIntakeFiles,
   loadIntakeSettings,
   loadIntakeState,
+  loadSendLog,
   readBuildResults,
   readBuildSource,
   readCallPrompt,
   readReplies,
+  recordSent as writeSent,
   saveDecision,
   undoLastDecision,
   retireCalls,
   setAsideReplies,
   saveIntakeSettings,
+  saveTicked as writeTicked,
   setAsideIntakeFolder,
   setIntakeCallTokens,
   writeBuildSource,
@@ -47,6 +50,7 @@ import type {
   IntakeResultFile,
   IntakeState,
 } from '#lib/engine/intake/index.ts';
+import type { SendLog, SentUpdate } from '#lib/engine/foundry/send-log.ts';
 import type { BuildListing, BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
 
 export type { IntakeCallFile, IntakeFiles, IntakeOverlay, IntakeResultFile, IntakeState };
@@ -59,6 +63,31 @@ export const getIntakeOverlay = (file: string): Promise<IntakeOverlay | null> =>
   rpc(
     () => intakeOverlayFor(file),
     async () => (await getJson<{ overlay: IntakeOverlay | null }>(intakeUrl(file))).overlay,
+  );
+
+/** What Send to Foundry has ticked for a brew, and what it sent to which world. */
+export const getSendLog = (file: string): Promise<SendLog> =>
+  rpc(
+    () => loadSendLog(file),
+    async () => (await getJson<{ log: SendLog }>(`${intakeUrl(file)}?sends=1`)).log,
+  );
+
+/** Keep the entries ticked on Send to Foundry. */
+export const saveTicked = (file: string, ticked: Pick<SendLog, 'all' | 'ticked'>): Promise<void> =>
+  rpc(
+    () => writeTicked(file, ticked),
+    async () => {
+      await postJson(intakeUrl(file), { op: 'send-ticked', all: ticked.all, ticked: ticked.ticked });
+    },
+  );
+
+/** Note what a send put in a world. */
+export const recordSent = (file: string, update: SentUpdate): Promise<void> =>
+  rpc(
+    () => writeSent(file, update),
+    async () => {
+      await postJson(intakeUrl(file), { op: 'send-log', update });
+    },
   );
 
 /** The run state and the calls written for a brew. */

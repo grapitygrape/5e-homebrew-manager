@@ -9,7 +9,8 @@
  */
 import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 
-const keyOf = (c: BridgeClientInfo): string => `${c.worldId}|${c.origin}`;
+/** A world, whichever connection it has now. */
+export const worldKey = (c: Pick<BridgeClientInfo, 'worldId' | 'origin'>): string => `${c.worldId}|${c.origin}`;
 
 export class WorldPick {
   #chosen = $state.raw<BridgeClientInfo | null>(null);
@@ -17,11 +18,11 @@ export class WorldPick {
 
   /** The world a send goes to, of those connected now. */
   world(clients: BridgeClientInfo[]): BridgeClientInfo | undefined {
-    for (const c of clients) this.#seen.add(keyOf(c));
+    for (const c of clients) this.#seen.add(worldKey(c));
     const chosen = this.#chosen;
     if (!chosen) return clients.length === 1 && this.#seen.size === 1 ? clients[0] : undefined;
     return (
-      clients.find((c) => c.clientId === chosen.clientId) ?? clients.find((c) => keyOf(c) === keyOf(chosen))
+      clients.find((c) => c.clientId === chosen.clientId) ?? clients.find((c) => worldKey(c) === worldKey(chosen))
     );
   }
 
