@@ -1,38 +1,44 @@
 <!--
-  TranslateStep - Send to Foundry, step 1: what to convert, who does it, and how
-  far it is. While it runs the rows count up; with no agent it lists the requests
-  to answer by hand.
+  TranslateStep - Send to Foundry, step 1: which entries (EntryPicker), who
+  translates them, and how far it is. While it runs the picked kinds count up;
+  with no agent it lists the requests to answer by hand, above the picker.
 -->
 <script lang="ts">
   import AgentPicker from '#lib/components/AgentPicker.svelte';
   import WaitingCall from '#lib/components/intake/WaitingCall.svelte';
   import type { SendPage } from '#lib/state/send-page.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
-  import Badge from '#lib/ui/Badge.svelte';
   import Banner from '#lib/ui/Banner.svelte';
   import Bar from '#lib/ui/Bar.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Link from '#lib/ui/Link.svelte';
   import { formatNumber, plural } from '#lib/util.ts';
+  import EntryPicker from './EntryPicker.svelte';
   import StepHead from './StepHead.svelte';
 
   let { page }: { page: SendPage } = $props();
 
-  /** Names listed before "and N more". */
-  const LISTED = 8;
-
   let picking = $state(false);
+  /** "Translate again" was pressed, and waits for a yes. */
+  let sure = $state(false);
 
   const running = $derived(page.busy && page.phase !== 'reading-file');
   const left = $derived(page.todo.length);
   // Only what's new or edited, after a run that finished.
   const changed = $derived(page.ran && left > 0 && page.todo.every((e) => e.is !== 'same') && page.done > 0);
   const answering = $derived(page.byHand && page.waiting.length > 0);
+  // Ticked since the requests were written: Start writes theirs.
+  const unasked = $derived.by(() => {
+    const written = new Set(page.waiting.flatMap((c) => c.records.flatMap((r) => [r.id, ...(r.twins ?? []).map((t) => t.id)])));
+    return page.todo.some((e) => !written.has(e.id));
+  });
+  const none = $derived(!page.tickedRows.length);
   const asking = $derived([...new Set(Object.values(page.asking))]);
 
   const title = $derived.by(() => {
+    if (none && !running) return 'Choose what to convert';
     if (running || answering) return `${formatNumber(page.done)} of ${formatNumber(page.total)} done`;
-    if (!left) return 'Everything is translated';
+    if (!left) return page.total ? 'What you picked is translated' : 'What you picked is ready to send';
     if (changed) return `${formatNumber(left)} ${plural(left, 'entry', 'entries')} changed`;
     if (page.done) return `${formatNumber(page.done)} of ${formatNumber(page.total)} done`;
     return 'Choose what to convert';
@@ -46,8 +52,12 @@
         : 'Checking each result against the book';
     if (page.phase === 'saving') return 'Saving…';
     if (running) return asking.length ? `Translating ${asking.join(', ')} and others` : 'Translating…';
+    if (none) return 'Each entry becomes a Foundry document with working rolls, then gets checked against the book.';
     if (answering) return 'Copy each request into an AI chat, then paste the whole answer back.';
-    if (!left) return "Nothing new since last time. Edit the book and the changed entries show up here.";
+    if (!left)
+      return page.total
+        ? 'Send it, pick something else, or edit the book: an entry whose text changes is translated again.'
+        : 'Nothing in it has to be translated.';
     if (changed) return `Only ${left === 1 ? 'this one is' : 'these are'} redone. The other ${formatNumber(page.done)} don't change.`;
     return 'Each entry becomes a Foundry document with working rolls, then gets checked against the book.';
   });
@@ -64,13 +74,15 @@
       <Button variant="primary" disabled={!page.ran} onclick={() => (page.step = 1)}>Next</Button>
     {:else}
       <Link variant="text" href="/files">Cancel</Link>
-      {#if answering || !left}
-        <Button variant="primary" disabled={!page.ran} onclick={() => (page.step = page.look.length ? 1 : 2)}>Next</Button>
+      {#if !none && (!left || (answering && !unasked))}
+        <Button variant="primary" data-action="next" disabled={!page.canGoOn} onclick={() => (page.step = page.look.length ? 1 : 2)}
+          >Next</Button
+        >
       {:else}
         {#if page.problem && page.ran}
           <Button variant="text" onclick={() => (page.step = page.look.length ? 1 : 2)}>Go on without {left === 1 ? 'it' : 'them'}</Button>
         {/if}
-        <Button variant="primary" data-action="start" disabled={page.busy || !page.total} onclick={page.start}>{start}</Button>
+        <Button variant="primary" data-action="start" disabled={page.busy || none} onclick={page.start}>{start}</Button>
       {/if}
     {/if}
   {/snippet}
@@ -101,40 +113,46 @@
       />
     {/each}
   </div>
-{:else if changed && !running}
-  <!-- ── What changed ──────────────────────────────────────────────────── -->
+{/if}
+
+{#if running}
+  <!-- ── What is being converted ───────────────────────────────────────── -->
   <ul class="translate-rows">
-    {#each page.todo.slice(0, LISTED) as e (e.id)}
+    {#each page.progress as g (g.id)}
       <li class="translate-row">
-        <span>{e.name}</span>
-        <span class="translate-count">{e.is === 'new' ? 'New' : 'Text changed'}</span>
+        <span>{g.label}</span>
+        <span class="translate-count">{formatNumber(g.done)} of {formatNumber(g.total)}</span>
       </li>
     {/each}
-    {#if left > LISTED}<li class="translate-row translate-count">and {formatNumber(left - LISTED)} more</li>{/if}
   </ul>
 {:else}
   <!-- ── What to convert ───────────────────────────────────────────────── -->
-  <ul class="translate-rows">
-    {#each page.kinds as k (k.kind)}
-      <li>
-        <label class={['translate-row', !k.on && 'translate-row-off']}>
-          {#if !running}
-            <input type="checkbox" checked={k.on} disabled={page.busy} onchange={() => page.toggle(k.kind)} />
-          {/if}
-          <span>{k.label}</span>
-          {#if k.untested}<Badge variant="warning">Untested</Badge>{/if}
-          <span class="translate-count"
-            >{(running || k.done) && k.on ? `${formatNumber(k.done)} of ` : ''}{formatNumber(k.total)}</span
-          >
-        </label>
-      </li>
-    {/each}
-  </ul>
-  {#if !running && page.kinds.some((k) => k.untested)}
-    <p class="translate-note">
-      Untested kinds come out wrong more often. You can still tick them, and check those entries before you send. What you
-      leave unticked goes with its text and no buttons.
-    </p>
+  <EntryPicker {page} disabled={page.busy} />
+  {#if page.untested.size}
+    <p class="translate-note">Untested kinds come out wrong more often. Check those entries before you send.</p>
+  {/if}
+  {#if page.again}
+    <div class="translate-again">
+      {#if sure}
+        <span
+          >Translate {formatNumber(page.again)} again? The new {plural(page.again, 'result replaces the one it has', 'results replace these')}.</span
+        >
+        <Button
+          size="small"
+          data-action="confirm-again"
+          disabled={page.busy}
+          onclick={() => {
+            sure = false;
+            void page.startOver();
+          }}>Yes, translate again</Button
+        >
+        <Button variant="text" size="small" onclick={() => (sure = false)}>Cancel</Button>
+      {:else}
+        <Button variant="text" size="small" data-action="translate-again" disabled={page.busy} onclick={() => (sure = true)}
+          >Translate again</Button
+        >
+      {/if}
+    </div>
   {/if}
 {/if}
 
@@ -174,23 +192,12 @@
     padding-block: var(--space-2);
     padding-inline: var(--space-1);
     border-block-start: 1px solid var(--border);
-
-    & input {
-      inline-size: 1rem;
-      block-size: 1rem;
-      margin: 0;
-      accent-color: var(--gold);
-    }
   }
 
   .translate-count {
     margin-inline-start: auto;
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
-  }
-
-  .translate-row-off {
-    color: var(--text-muted);
   }
 
   /* ── Translate - Progress ─────────────────────────────────────────────── */
@@ -202,6 +209,15 @@
   .translate-calls {
     display: grid;
     gap: var(--space-2);
+    margin-block-end: var(--space-6);
+  }
+
+  .translate-again {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-block-start: var(--space-3);
   }
 
   /* ── Translate - Notes ────────────────────────────────────────────────── */

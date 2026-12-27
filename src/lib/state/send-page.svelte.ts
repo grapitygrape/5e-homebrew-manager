@@ -157,6 +157,8 @@ export class SendPage {
   entries = $state.raw<FileEntry[] | null>(null);
   /** The book's own name. */
   title = $state('');
+  /** The file, for a look at an entry. */
+  brew = $state.raw<Obj | null>(null);
   phase = $state<SendPhase>('');
   stopping = $state(false);
   /** Why the run stopped short, or what it couldn't do; empty when neither. */
@@ -418,6 +420,7 @@ export class SendPage {
     if (fresh || !this.#ctx) {
       this.#ctx = this.#io.context(this.file).then(async (ctx) => {
         this.#book = await this.#io.book(ctx.brew);
+        this.brew = ctx.brew;
         const sources = (ctx.brew._meta as { sources?: { full?: string }[] } | undefined)?.sources;
         this.title = sources?.[0]?.full ?? '';
         this.#texts = new Map([...ctx.record].map(([id, r]) => [id, r.text]));

@@ -48,13 +48,13 @@
     <EmptyState variant="error">Couldn't read {file}: {page.loadError}</EmptyState>
   {:else if !page.entries}
     <EmptyState>Reading the file…</EmptyState>
-  {:else if !page.entries.length}
+  {:else if !page.rows.length}
     <EmptyState>Nothing in this file goes to Foundry yet.</EmptyState>
   {:else}
     <Steps
       steps={SEND_STEPS}
       current={page.step}
-      canGoTo={(i) => i !== page.step && (i === 0 || page.ran)}
+      canGoTo={(i) => i !== page.step && (i === 0 || page.canGoOn)}
       onselect={(i) => (page.step = i)}
     />
     <Panel class="send-page-card">
