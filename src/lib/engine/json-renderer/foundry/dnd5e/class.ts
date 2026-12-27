@@ -490,6 +490,23 @@ function featureDoes(
   return does;
 }
 
+/**
+ * A feature's identifier: its name. A subclass's "Channel Divinity" only lists
+ * what the class's own can be spent on, and has no uses. dnd5e finds a pool by
+ * its identifier and takes the first it meets, so the list gets another one
+ * ("channel-divinity-valor") and never stands in for the pool.
+ */
+function featureIdentifier(
+  f: FeatureRef,
+  name: string,
+  hasUses: boolean,
+): string {
+  const own = slugify(f.title ?? String(f.record.name ?? name));
+  return f.kind === 'subclassFeature' && own === 'channel-divinity' && !hasUses
+    ? `${own}-${slugify(String(f.record.subclassShortName ?? 'options'))}`
+    : own;
+}
+
 function featureDoc(f: FeatureRef, fc: FeatureContext): ExportedDocument {
   const r = f.record;
   const name = fc.name ?? f.title ?? String(r.name ?? '?');
@@ -513,7 +530,7 @@ function featureDoc(f: FeatureRef, fc: FeatureContext): ExportedDocument {
       type: { value: 'class', subtype: '' },
       requirements: fc.owner,
       prerequisites: { level: f.level, items: [], repeatable: false },
-      identifier: slugify(f.title ?? String(r.name ?? name)),
+      identifier: featureIdentifier(f, name, !!does.uses.max),
       properties: [],
       uses: does.uses,
       activities: does.activities,

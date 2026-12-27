@@ -46,6 +46,8 @@ export interface ReplyInput {
   quoteText: unknown;
   /** The record as written in the brew (native edits are checked on a copy). */
   raw?: Obj;
+  /** Whoever has it has no spellcasting ability (`mayCast`). */
+  castsNothing?: boolean;
   /** Its document, when the converter wrote one. */
   doc?: RecordDoc;
   /** `@scale.…` names the CONTEXT gave. */
@@ -113,6 +115,8 @@ export interface CheckOptions {
   materials?: ReadonlyMap<string, string>;
   /** The features whose uses an activity can spend, by identifier: the book's and dnd5e's own. */
   pools?: ReadonlyMap<string, string>;
+  /** Features printed inside another, by identifier → the one that holds their uses. */
+  poolParts?: ReadonlyMap<string, string>;
   /** Whether `materials` has the world's: one that isn't there is then an error, else a warning. */
   world?: boolean;
 }
@@ -342,11 +346,14 @@ const SHARED_FIELDS = [
   'uses', 'effects', 'foundryId', 'description', 'visibility',
 ];
 const FORMULA_REFS = [
+  /^@attributes\.hd\.(?:largest|smallest)$/,
   /^@mod$/, /^@prof$/, /^@scaling$/, /^@item\.(uses\.(max|spent|value)|level|quantity)$/,
   /^@abilities\.(str|dex|con|int|wis|cha)\.(mod|value)$/, /^@attributes\.spell\.(mod|dc)$/,
-  /^@attributes\.prof$/, /^@attributes\.(movement\.speed|hp\.max)$/, /^@details\.(level|cr)$/, /^@classes\.[a-z0-9-]+\.levels$/,
+  /^@attributes\.prof$/, /^@attributes\.(movement\.speed|hp\.(max|value|temp))$/, /^@details\.(level|cr)$/, /^@classes\.[a-z0-9-]+\.levels$/,
   /^@scale\.[a-z0-9-]+\.[a-z0-9-]+(\.(die|number|faces))?$/, /^@spells\.pact\.level$/,
 ];
+/** What dnd5e writes on a creature its summon activity places: the level it was summoned at, the summoner's modifier. */
+const SUMMON_REF = /^@flags\.dnd5e\.summon\.(level|mod)$/;
 const DOC_TYPES = ['consumable', 'equipment', 'weapon', 'tool', 'loot', 'container'];
 const NO_ACTIVITIES = new Set(['loot', 'container', 'backpack']);
 /** Equipment dnd5e never counts anyone proficient with (`armorProficienciesMap` has only armor and clothing). */
@@ -358,6 +365,9 @@ const LISTED_TRAIT = /traits\.(?:dr|di|dv|dm|ci)\.value$/;
 const MINUS = /^\s*-\s*/;
 /** Foundry applies changes by priority: 20 for "add", 50 for "override". */
 const AFTER_ALL = 60;
+
+/** What a transformation can keep of the one who transforms, and take the better of (dnd5e's `transformation`). */
+const TRANSFORM_KEEPS = ['physical', 'mental', 'saves', 'skills', 'gearProf', 'languages', 'class', 'feats', 'items', 'spells', 'bio', 'type', 'hp', 'tempHP', 'resistances', 'vision', 'self'];
 
 /** The fields of an activity its item's or spell's own stand in for, until "override" says otherwise. */
 const OVERRIDABLE = ['activation', 'range', 'target', 'duration'];
@@ -392,6 +402,8 @@ function asSideActivity(a: Obj): Obj {
   const filled = activity(type as ActivityType, 0, { ownerId: '', activation: { type: 'action', value: null } });
   const own = Object.fromEntries(Object.entries(clone(a)).filter(([k]) => !NOT_DATA.includes(k)));
   const out: Obj = { ...differs(own, filled as Obj), type };
+  // No ability means the skill's own; the schema takes a name or nothing.
+  if (isObj(out.check) && !out.check.ability) out.check = Object.fromEntries(Object.entries(out.check).filter(([k]) => k !== 'ability'));
   if (Array.isArray(out.effects))
     out.effects = out.effects.filter(isObj).map(({ _id, ...rest }) => ({ foundryId: String(_id ?? rest.foundryId ?? ''), ...rest }));
   // The line it says in chat.
@@ -460,6 +472,10 @@ class Checker {
   weapon: string;
   /** The damage dice of the reply's activities, "2d8". */
   rolled = new Set<string>();
+  /** The record is a creature's, which may be one that is summoned. */
+  onCreature = false;
+  /** The flags the creator's own Foundry data rolls. */
+  theirs: string[] = [];
   constructor(refs: IntakeReference, text: string, scales: Set<string>, assumed = '', weapon = '') {
     this.refs = refs;
     this.text = text;
@@ -518,6 +534,9 @@ class Checker {
     if (f == null || f === '') return;
     const s = String(f);
     for (const ref of s.match(/@[\w.-]+/g) ?? []) {
+      if (this.onCreature && SUMMON_REF.test(ref)) continue;
+      // One of the creator's own Foundry data: their module gives it.
+      if (this.theirs.includes(ref)) continue;
       if (!FORMULA_REFS.some((r) => r.test(ref))) this.errors.push(`${where}: formula variable ${ref} isn't one dnd5e has here`);
       else if (ref.startsWith('@scale.') && !this.scales.has(ref.split('.').slice(0, 3).join('.')))
         this.errors.push(`${where}: ${ref} isn't one of the CONTEXT's or dnd5e's own scale values or a scale this reply adds`);
@@ -526,12 +545,14 @@ class Checker {
       .replace(/@[\w.-]+/g, '1')
       .replace(/\b(floor|ceil|max|min|round|abs)\b/g, '')
       // With what Foundry can do to the dice: "2d20kh" keeps the higher, "1d10r<3" rolls again.
-      .replace(/\d+d\d+(?:(?:rr|ro|r|xo|x|kh|kl|k|dh|dl|d|min|max)(?:[<>=]{0,2}\d+)?)*/g, '1')
+      .replace(/(?:\d+|(?<![\d)]\s*))d\d+(?:(?:rr|ro|r|xo|x|kh|kl|k|dh|dl|d|min|max)(?:[<>=]{0,2}\d+)?)*/g, '1')
       // A die count worked out in brackets, as dnd5e's own packs write it:
       // "(@item.level)d6", "(1 + @abilities.wis.mod)d8".
       .replace(/\)d\d+/g, ')')
       // A die size in brackets, which Foundry's dice grammar takes too: "1d(6 + 2)".
-      .replace(/(\d|\))d\(/g, '$1*(');
+      .replace(/(\d|\))d\(/g, '$1*(')
+      // And keeps the highest of them: "3d(6 + 2)kh2".
+      .replace(/\)(?:kh|kl|dh|dl)\d*/g, ')');
     if (!/^[\d\s+\-*/().,]*$/.test(bare)) this.errors.push(`${where}: formula "${s}" has something that isn't a number, dice or a function`);
   }
   /** When its uses come back, and how many. */
@@ -729,12 +750,14 @@ export function checkReply(
     // A tag can be quoted as its roll or link, or as what a reader sees of it.
     const readings = [text, ...[rollsAsShown, linksByName].map((as) => loose(strings(input.quoteText).map(as).join(' ')))];
     /** Whether the text gives any DC, a number or in words. */
-    const hasDc = /\bDCs?\b|\bdifficulty class\b/i.test(plain);
+    const hasDc = /\bDCs?(?![a-z])|\bdifficulty class\b/i.test(plain);
     const scales = new Set(input.scales);
     const assumed = (Array.isArray(r.leftOut) ? r.leftOut.filter(isObj) : []).filter((x) => x.assumed).map((x) => String(x.reason ?? ''));
     const ownDamage = input.doc && isObj(input.doc.data.system) && isObj(input.doc.data.system.damage) ? input.doc.data.system.damage : {};
     const weapon = [ownDamage.base, ownDamage.versatile].filter(isObj).map((p) => `${String(p.number || 1)}d${String(p.denomination ?? '')}`);
     const c = new Checker(refs, text, scales, assumed.join(' ').toLowerCase(), weapon.join(' '));
+    c.onCreature = !!input.doc?.actor;
+    c.theirs = JSON.stringify(input.side ?? '').match(/@flags\.[\w.-]+/g) ?? [];
     const asked = r.verdict;
     const flags = new Set<ReviewFlag>();
     const why = typeof r.why === 'string' ? r.why : '';
@@ -1013,9 +1036,14 @@ export function checkReply(
         c.enumIs(`${aw} consumption`, t.type, e.consumption);
         // dnd5e finds the feature on the creature by type and identifier, and won't run the activity without one.
         if (t.type === 'itemUses' && t.target && !doc?.actor) {
-          const name = String(t.target).replace(/^[a-z]+:/, '');
+          let name = String(t.target).replace(/^[a-z]+:/, '');
+          // One "s" off can only mean the pool it nearly names.
+          const near = opts.pools && !opts.pools.has(name) ? [`${name}s`, name.replace(/s$/, '')].filter((k) => k !== name && opts.pools!.has(k)) : [];
+          if (near.length === 1) name = near[0];
+          else if (!opts.pools?.has(name)) name = opts.poolParts?.get(name) ?? name;
           if (name === ownIdentifier) t.target = '';
-          else if (opts.pools && !opts.pools.has(name)) {
+          // A cost of the creator's own button, in a book this file leans on, is theirs: only one the reply writes is checked.
+          else if (opts.pools && !opts.pools.has(name) && isObj(rest.consumption)) {
             const like = [...opts.pools.keys()].filter((k) => [...k.split('-'), ...opts.pools!.get(k)!.toLowerCase().split(' ')].some((w) => w.length > 1 && name.split('-').includes(w))).slice(0, 5);
             c.errors.push(`${aw}: spends the uses of "${String(t.target)}", which is no feature of this file or of dnd5e's own${like.length ? ` (there is ${like.map((k) => `feat:${k}`).join(', ')})` : ''}; name one, or leave the cost in leftOut and in the button's name`);
           } else t.target = `feat:${name}`;
@@ -1083,6 +1111,9 @@ export function checkReply(
           if (!assumed.length) c.warnings.push(`${aw}: the text gives no DC, so this is the user's own, which leftOut should say with "assumed": true`);
         }
       }
+      const lastDc = isObj(full.save) && isObj(full.save.dc) ? full.save.dc.calculation : undefined;
+      if (input.castsNothing && lastDc === 'spellcasting' && !leftOut.some((x) => /spellcasting/i.test(String(x.reason ?? ''))))
+        c.errors.push(`${aw}: who has this casts no spells, so the DC "spellcasting" lacks an ability modifier. Write the ability it is worked out with in the text or in the class's other features ("calculation": "str"), else the one the attack or feature is used with, with "assumed": true in leftOut. If its user does have a spellcasting ability, say so there`);
       const atk = isObj(full.attack) ? full.attack : undefined;
       if (atk) {
         c.enumIs(`${aw} attack ability`, atk.ability, ['', 'spellcasting', 'none', ...ABL]);
@@ -1095,13 +1126,25 @@ export function checkReply(
         // Weapons add the proficiency bonus; a ring or a wand doesn't.
         const kind = isObj(system?.type) && system.type.value ? system.type.value : ourSubtype;
         const adds = finalType === 'weapon' || isSpell || !DOC_TYPES.includes(finalType) || (finalType === 'equipment' && !NO_PROFICIENCY.has(String(kind)));
-        if (adds && !atk.flat && /@prof\b|@attributes\.prof/.test(String(atk.bonus ?? ''))) {
+        // Taken off ("a penalty equal to your proficiency bonus") it isn't counted twice.
+        if (adds && !atk.flat && /(?<!-\s*)@(?:attributes\.)?prof\b/.test(String(atk.bonus ?? ''))) {
           // Written as the whole bonus it can only be the one dnd5e adds itself.
           if (/^\s*\+?\s*@(?:attributes\.)?prof\s*$/.test(String(atk.bonus))) {
             atk.bonus = '';
             c.warnings.push(`${aw}: "@prof" taken out of the attack's bonus: a ${isSpell ? 'spell' : finalType} adds it by itself`);
           } else c.errors.push(`${aw}: a ${isSpell ? 'spell' : finalType} adds the proficiency bonus to its attack by itself, so "@prof" in the bonus counts it twice: leave it out`);
         }
+        // A wonder's attack adds none, and the attack bonus is as the text has it only when it is "flat".
+        const saysIn = (re: RegExp) => leftOut.some((x) => re.test(String(x.reason ?? '')));
+        if (!adds && finalType === 'equipment' && !atk.flat && !/@(?:attributes\.)?prof\b/.test(String(atk.bonus ?? '')) && !saysIn(/proficien/i))
+          c.errors.push(`${aw}: an attack of a "${String(kind)}" item doesn't add the proficiency bonus by itself: write "bonus": "@prof", or "flat": true when the text gives the whole bonus. If its user isn't proficient, say so in leftOut`);
+        // The rules add the modifier to an unarmed strike's damage, and dnd5e does so for none it finds on a feature or an item.
+        const hits = isObj(rest.damage) && isObj(full.damage) && Array.isArray(full.damage.parts) ? full.damage.parts.filter(isObj) : [];
+        const adding = hits.some((p) => /@mod\b|@abilities\./.test(`${String(p.bonus ?? '')} ${isObj(p.custom) ? String(p.custom.formula ?? '') : ''}`));
+        // One die of a blow ("deal 1d6 slashing"), not a hit whose whole damage the text gives ("takes 6d10 lightning damage").
+        const blow = hits.length > 0 && !(Number(hits[0].number) > 1) && Array.isArray(hits[0].types) && hits[0].types.length > 0 && hits[0].types.every((x) => ['bludgeoning', 'piercing', 'slashing'].includes(String(x)));
+        if (t.classification === 'unarmed' && !doc?.actor && !atk.flat && blow && !adding && !saysIn(/modifier/i))
+          c.errors.push(`${aw}: an unarmed strike's damage has no ability modifier, which dnd5e doesn't add here: "bonus": "@mod" in its part. If the text leaves it out on purpose, say so in leftOut`);
         if (!adds && !atk.flat && !/@prof|@attributes\.prof/.test(String(atk.bonus ?? '')))
           c.warnings.push(`${aw}: ${finalType} adds no proficiency bonus to an attack; "bonus": "@prof" adds it`);
       }
@@ -1110,11 +1153,44 @@ export function checkReply(
         c.enumIs(`${aw} onSave`, dmg.onSave, ['half', 'none', 'full']);
         if (dmg.onSave === 'half' && Array.isArray(dmg.parts) && dmg.parts.length && !/\bhal[fv]/.test(text))
           c.errors.push(`${aw}: half damage on a save, but the text never says half`);
+        // Said by the reply itself, not a default: damage it has in mind and didn't write.
+        const saidHalf = isObj(rest.damage) && (rest.damage.onSave === 'half' || rest.damage.onSave === 'full');
+        // An amount no formula reads ("the damage it just took") is said in leftOut instead.
+        if (saidHalf && !(Array.isArray(dmg.parts) && dmg.parts.length) && !leftOut.some((x) => /damage/i.test(String(x.reason ?? ''))))
+          c.errors.push(`${aw}: "onSave": "${String(dmg.onSave)}" with no damage: write the damage in "parts" (dice from a scale value as "custom"), or leave onSave out when this button deals none`);
         c.damage(`${aw} damage`, dmg.parts);
         if (isObj(dmg.critical)) c.formula(`${aw} crit bonus`, dmg.critical.bonus);
       }
+      // dnd5e lets no resistance or immunity count against damage without a type.
+      const typeless = isObj(rest.damage) && Array.isArray(rest.damage.parts) ? rest.damage.parts.filter((p) => isObj(p) && !(Array.isArray(p.types) && p.types.length)) : [];
+      if (typeless.length && !leftOut.some((x) => /\btypes?\b/i.test(String(x.reason ?? ''))))
+        c.errors.push(`${aw}: damage without a type. Give it in "types"; when the text leaves it open, all it can be ("the weapon's type": bludgeoning, piercing, slashing), and the user picks. When it has none, say so in leftOut`);
+      if (full.type === 'transform' && isObj(full.settings)) {
+        // dnd5e reads the settings only with this beside them.
+        full.transform = { ...(isObj(full.transform) ? full.transform : {}), customize: true };
+        for (const x of Array.isArray(full.settings.keep) ? full.settings.keep : []) c.enumIs(`${aw} keep`, x, TRANSFORM_KEEPS);
+        for (const x of Array.isArray(full.settings.merge) ? full.settings.merge : []) c.enumIs(`${aw} merge`, x, ['saves', 'skills']);
+        c.formula(`${aw} temporary hit points`, full.settings.tempFormula);
+      }
+      if (full.type === 'summon') {
+        // With no profile at all the exporter takes the creatures the record names; an empty one places nothing.
+        const wanting = Array.isArray(rest.profiles) ? rest.profiles.filter((p) => isObj(p) && !p.uuid && !p.cr) : [];
+        if (wanting.length) c.errors.push(`${aw}: a creature to summon with neither "uuid" ("@creature[Name|Source]") nor "cr" places nothing: name the creature the text means`);
+        for (const [k, v] of Object.entries(isObj(full.bonuses) ? full.bonuses : {})) c.formula(`${aw} bonus ${k}`, v);
+        c.formula(`${aw} temporary hit points`, full.tempHP);
+      }
       if (isObj(full.healing)) c.damage(`${aw} healing`, [full.healing]);
       if (isObj(full.roll)) c.formula(`${aw} roll`, full.roll.formula);
+      // Dice only in the button's name: it rolls none.
+      const pays = (Array.isArray(cons.targets) ? cons.targets : []).filter(isObj).map((t) => t.type);
+      const paysDice = pays.includes('hitDice');
+      // A pool counted in dice ("Regain 2 Reagent Dice") is spent or given back, not rolled.
+      // So is one no feature holds ("Smoke (2 Gambit Dice)", "Tap (Cost: 2d6)"): that cost belongs in the name and in leftOut.
+      const nameDice = /\d*d\d+|\bdice\b/i.exec(String(rest.name ?? ''))?.[0].toLowerCase();
+      const costSaid = !!nameDice && leftOut.some((x) => `${String(x.quote)} ${String(x.reason)}`.toLowerCase().includes(nameDice));
+      const saysDice = !costSaid && (pays.includes('itemUses') || pays.includes('activityUses') ? /\d*d\d+/i : /\d*d\d+|\bdice\b/i).test(String(rest.name ?? ''));
+      if (full.type === 'utility' && saysDice && !(isObj(full.roll) && full.roll.formula) && !paysDice)
+        c.errors.push(`${aw}: its name gives dice, and the button rolls none. Roll them here (a damage or heal activity, or "roll" with their formula); when another button already does, or they are spent, say in the name what this one does without them`);
       const enchants = full.type === 'enchant';
       const links = Array.isArray(full.effects) ? full.effects.filter(isObj) : [];
       for (const x of links) {
@@ -1162,6 +1238,11 @@ export function checkReply(
         const lasts = isObj(full.duration) ? full.duration : {};
         if (later && !lasts.override && Array.isArray(spell.properties) && spell.properties.includes('concentration'))
           full.duration = { units: 'inst', ...lasts, override: true };
+        // "Special" is rarely a spell's casting time: such a button mostly comes after it.
+        const first = isObj(spell.activation) ? spell.activation.type : undefined;
+        const said = isObj(a.consumption) && a.consumption.spellSlot === true;
+        if (Number(spell.level) > 0 && !later && !said && isObj(full.activation) && ['special', 'turnStart', 'turnEnd'].includes(String(full.activation.type)) && full.activation.type !== first)
+          c.errors.push(`${aw}: its activation is "${String(full.activation.type)}" and it would spend another spell slot: "consumption": {"spellSlot": false} when it comes after the casting, {"spellSlot": true} when the text has it spend one`);
         if (!fid && Object.keys(ours).length && !later)
           c.warnings.push(`${aw}: an added spell activity spends a spell slot each use; after the casting it should say "spellSlot": false`);
       }
@@ -1171,7 +1252,8 @@ export function checkReply(
     // A plain button beside a cast of the same spell: two buttons, and only one casts it.
     const lower = (s: string) => s.toLowerCase().replace(/[’']/g, "'").trim();
     for (const a of newActs) {
-      if (a.type !== 'utility') continue;
+      // One that applies an effect does what a cast can't.
+      if (a.type !== 'utility' || (Array.isArray(a.effects) && a.effects.length)) continue;
       const cast = ourKeys.find((k) => !droppedActs.has(k) && taggedSpell(ours[k]) && lower(String(a.name ?? '')).startsWith(lower(taggedSpell(ours[k])!)));
       if (cast)
         c.errors.push(`${where} activity ${String(a.name)}: the converter's cast ${cast} is already the button for ${taggedSpell(ours[cast])}; change that one by its id. If this does something else, name it for that`);
@@ -1186,7 +1268,8 @@ export function checkReply(
       const lasting = Array.isArray(doc.data.system.properties) && doc.data.system.properties.includes('concentration');
       const casts = (a: Obj) =>
         !(isObj(a.consumption) && a.consumption.spellSlot === false) && !(lasting && isObj(a.duration) && a.duration.override === true);
-      if (kept.length && !kept.some(casts))
+      // Only of a reply that writes activities: the creator's own, left alone, may cast another way.
+      if (activitiesIn.length && kept.length && !kept.some(casts))
         c.errors.push(`${where}: no button casts the spell: each one is for after the casting ("spellSlot": false, or a duration of its own). Keep or add one that takes the spell's own casting time, slot and duration`);
     }
 
@@ -1303,6 +1386,17 @@ export function checkReply(
       effects.push(full);
     }
 
+    // dnd5e refuses a button that spends uses its item doesn't have.
+    const usesOf = (v: unknown): unknown => (isObj(v) && isObj(v.uses) ? v.uses.max : undefined);
+    if (doc && !doc.actor && !isVariant && !(usesOf(system) ?? usesOf(doc.data.system)))
+      for (const a of activitiesIn) {
+        const targets = !a.drop && isObj(a.consumption) && Array.isArray(a.consumption.targets) ? a.consumption.targets.filter(isObj) : [];
+        if (!targets.some((t) => t.type === 'itemUses' && !t.target)) continue;
+        const called = String(doc.data.name ?? '').toLowerCase();
+        const named = [...(opts.pools ?? [])].filter(([id, n]) => id !== ownIdentifier && n.toLowerCase() === called).map(([id]) => `feat:${id}`);
+        c.errors.push(`${where} activity ${String(a.name ?? a.type)}: spends this record's own uses, and it has none. Give them in "system": {"uses": …}, or name the feature that has them as the "target"${named.length ? ` (${named.join(' or ')})` : ''}`);
+      }
+
     // System fields.
     if (system) {
       const u = isObj(system.uses) ? system.uses : undefined;
@@ -1407,6 +1501,8 @@ export function checkReply(
     if (effects.length && !wholeEffects) merge.effects = true;
     if (Object.keys(merge).length) entry._merge = merge;
     const fields = Object.keys(entry).filter((k) => !(k in sideEntryKeys(input.key)) && k !== '_merge');
+    // The brew's schema wants a subclass's short name, which the site takes from its name when there is none.
+    if (input.key.prop === 'subclass') entry.shortName ??= input.raw?.shortName ?? input.key.name;
     if (fields.length && input.sideKey) result.side = { array: input.sideKey, entry };
 
     // Schema.

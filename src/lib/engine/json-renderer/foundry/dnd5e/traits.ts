@@ -186,7 +186,9 @@ const TOOLS: Record<string, string> = {
   'pan flute': 'music:panflute',
   shawm: 'music:shawm',
   viol: 'music:viol',
+  'vehicles (air)': 'vehicle:air',
   'vehicles (land)': 'vehicle:land',
+  'vehicles (space)': 'vehicle:space',
   'vehicles (water)': 'vehicle:water',
 };
 

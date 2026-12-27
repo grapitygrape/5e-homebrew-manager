@@ -9,7 +9,8 @@ import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
 import type { CompendiumEntry } from '../json-renderer/foundry/dnd5e/types.ts';
 import { brewRules } from '../json-renderer/foundry/dnd5e/index.ts';
-import { slugify } from '../json-renderer/foundry/read/class.ts';
+import type { Entity } from '../json-renderer/foundry/entity.ts';
+import { featureIndex, slugify } from '../json-renderer/foundry/read/class.ts';
 import { readSideData } from '../json-renderer/foundry/read/side-data.ts';
 import { brewFamilies, type IntakeFamily, type IntakeRecord, type ResolvedRecords } from './families.ts';
 import { gateFamily, type GateOptions, type GateResult } from './gate.ts';
@@ -18,7 +19,9 @@ import { findRecord, inlineHash, type IntakeOverlay } from './overlay.ts';
 import { planCalls, type PlannedCall, type PlanOptions, type TwinRecord } from './plan.ts';
 import {
   buildPrompt,
+  classDocs,
   classScales,
+  mayCast,
   conditionContext,
   estimateTokens,
   familyContext,
@@ -55,12 +58,52 @@ export interface IntakeContext {
   materials: Map<string, string>;
   /** The features an activity can spend the uses of, by identifier: the file's and dnd5e's own. */
   pools: Map<string, string>;
+  /** A feature printed inside another, by its name as an identifier → the one that holds it. */
+  poolParts: Map<string, string>;
   /** Whether the world's compendia were read. */
   world: boolean;
   exporter: Exporter;
 }
 
 const SPENDABLE = new Set(['consumable', 'loot']);
+
+/**
+ * A feature named among another's entries ("Channel Divinity" and what it can
+ * be spent on) has no document of its own: the exporter prints it inside that
+ * one. So the holder is asked about both, with the part's text in its own.
+ */
+function foldParts(families: IntakeFamily[], reading: ExportReading): void {
+  for (const f of families) {
+    if (f.kind !== 'feature') continue;
+    for (const prop of ['classFeature', 'subclassFeature'] as const) {
+      const byId = new Map(f.records.filter((r) => r.key.prop === prop).map((r) => [r.id, r]));
+      const find = featureIndex([...byId.values()].map((r) => ({ ...r.key, id: r.id }) as unknown as Entity), prop);
+      const type = prop === 'classFeature' ? 'refClassFeature' : 'refSubclassFeature';
+      const texts = new Map([...byId].map(([id, r]) => [id, r.text]));
+      for (const holder of byId.values()) {
+        if (!reading.byRecord.get(holder.id)) continue;
+        const parts: string[] = [];
+        const swap = (n: unknown, above: string[]): unknown => {
+          if (Array.isArray(n)) return n.map((x) => swap(x, above));
+          if (!isObj(n)) return n;
+          if (n.type === type && typeof n[prop] === 'string') {
+            const id = (find(n[prop]) as unknown as { id: string } | undefined)?.id;
+            if (!id || above.includes(id) || reading.byRecord.get(id)) return n;
+            const part = byId.get(id)!;
+            part.within ??= holder.id;
+            parts.push(part.hash);
+            return { type: 'entries', name: part.key.name, entries: swap(texts.get(id)!.entries ?? [], [...above, id]) };
+          }
+          return Array.isArray(n.entries) ? { ...n, entries: swap(n.entries, above) } : n;
+        };
+        const entries = swap(texts.get(holder.id)!.entries, [holder.id]);
+        if (!parts.length) continue;
+        holder.text = { ...holder.text, entries };
+        holder.hash = valueHash([holder.hash, ...parts]);
+      }
+    }
+  }
+}
 
 /**
  * Read a brew for an intake run: its families, its export by record, its side
@@ -73,6 +116,7 @@ export function prepareIntake(
 ): IntakeContext {
   const families = brewFamilies(brew, opts.resolved);
   const { exp, reading } = markedExport(brew, families, opts.exporter);
+  foldParts(families, reading);
   for (const x of opts.compendium ?? []) if (x.type === 'spell') reading.names.set(x.uuid, x.name);
   const index = readSideData(brew, opts.dependencies);
   const side = new Map<string, Obj>();
@@ -98,6 +142,13 @@ export function prepareIntake(
         const d = reading.byRecord.get(r.id)?.data;
         if (d?.type === 'feat' && isObj(d.system) && d.system.identifier) pools.set(String(d.system.identifier), String(d.name));
       }
+  // A pool that is a part of another feature is that one's to spend.
+  const poolParts = new Map<string, string>();
+  for (const r of record.values()) {
+    const held = r.within ? reading.byRecord.get(r.within)?.data : undefined;
+    const id = slugify(r.key.name);
+    if (held && isObj(held.system) && held.system.identifier && !pools.has(id)) poolParts.set(id, String(held.system.identifier));
+  }
   return {
     brew,
     families,
@@ -110,6 +161,7 @@ export function prepareIntake(
     side,
     materials,
     pools,
+    poolParts,
     world: !!opts.compendium?.length,
     exporter: opts.exporter,
   };
@@ -152,6 +204,13 @@ export function onlyRecords(
   return { gated: out, missing: [...ids].filter((id) => !found.has(id)) };
 }
 
+/** The features printed inside others, by name, with the one that holds each; not those inside the record itself. */
+const partsHeld = (ctx: IntakeContext, id: string): [string, string][] =>
+  [...ctx.record.values()].flatMap((r) => {
+    const held = r.within && r.within !== id ? ctx.poolParts.get(slugify(r.key.name)) : undefined;
+    return held ? [[held, r.key.name] as [string, string]] : [];
+  });
+
 const promptRecord = (
   ctx: IntakeContext,
   id: string,
@@ -162,7 +221,7 @@ const promptRecord = (
   record: ctx.record.get(id)!,
   reasons,
   materials: ctx.record.get(id)!.key.prop === 'item' ? materialsIn(ctx.record.get(id)!.text, ctx.materials) : [],
-  pools: poolsIn(ctx.record.get(id)!.text, ctx.pools),
+  pools: poolsIn(ctx.record.get(id)!.text, ctx.pools, partsHeld(ctx, id)),
   ...(ctx.side.get(id) ? { side: ctx.side.get(id) } : {}),
   ...(rec?.redo ? { redo: rec.redo } : {}),
   ...(rec?.problems ? { problems: rec.problems } : {}),
@@ -266,6 +325,8 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
       const parent = fam.records.find((r) => r.parent);
       if (parent) scaleNames(ctx.reading.byRecord.get(parent.id)).forEach((s) => scales.add(s));
     }
+    // An option is for a class, often one of this file.
+    if (fam?.kind === 'feat') for (const d of classDocs(ctx.reading)) scaleNames(d).forEach((s) => scales.add(s));
     const raw = findRecord(ctx.brew, rec.key);
     return {
       id: rec.id,
@@ -275,6 +336,7 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
       ...(raw ? { raw } : {}),
       ...(ctx.reading.byRecord.get(rec.id) ? { doc: ctx.reading.byRecord.get(rec.id) } : {}),
       scales,
+      ...(raw && !mayCast(ctx.brew, raw) ? { castsNothing: true } : {}),
       hasSideData: ctx.side.has(rec.id),
       ...(ctx.side.get(rec.id) ? { side: ctx.side.get(rec.id) } : {}),
     };
@@ -360,6 +422,7 @@ export function checkCall(
     ...opts,
     materials: ctx.materials,
     pools: ctx.pools,
+    poolParts: ctx.poolParts,
     world: ctx.world,
     meta: isObj(ctx.brew._meta) ? ctx.brew._meta : undefined,
   });

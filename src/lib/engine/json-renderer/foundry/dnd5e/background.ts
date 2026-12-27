@@ -22,7 +22,9 @@
  *   "background" in the same compendium, granted by UUID
  *   (`ctx.packs.background`), as dnd5e's 2014 compendium has it. A copied
  *   background (`_copy`, "Variant …") whose feature is its base's grants
- *   the base's document rather than writing a second one.
+ *   the base's document rather than writing a second one. With several, a
+ *   choice or a variant beside the usual one as often as not, the sheet lists
+ *   them ticked and the player unticks what they don't take.
  *
  * FEAT CHOICES
  *   A feat the player picks (`any`, `anyFromCategory`, or several options)
@@ -328,15 +330,20 @@ export function backgroundToFoundry(
       notes.push(
         `the background compendium isn't known, so its feature links to ${UNLINKED_PACK}`,
       );
+    const grant = itemGrant(
+      id,
+      0,
+      r.features.map((f) => ({
+        uuid: compendiumUuid(pack, featureId(shared.get(f.name) ?? r, f)),
+      })),
+      'Feature',
+    );
     advancement.push({
-      ...itemGrant(
-        id,
-        0,
-        r.features.map((f) => ({
-          uuid: compendiumUuid(pack, featureId(shared.get(f.name) ?? r, f)),
-        })),
-        'Feature',
-      ),
+      ...grant,
+      configuration: {
+        ...(grant.configuration as Record<string, unknown>),
+        optional: r.features.length > 1,
+      },
       // A feat grant may share the level: the feature's has its own id.
       _id: advId(id, 'grant:feature', 0),
     });

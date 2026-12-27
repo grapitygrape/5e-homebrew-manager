@@ -41,6 +41,9 @@ export type IntakeKind =
   | 'feat';
 
 export interface IntakeRecord {
+  /** The record whose document holds this one's text: a feature another one
+   * names among its entries has no document of its own (run.ts `foldParts`). */
+  within?: string;
   id: string;
   key: IntakeRecordKey;
   hash: string;

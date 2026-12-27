@@ -74,8 +74,10 @@ const ITEM_KEY_NOTES: [string, string][] = [
   ['system.description.value', 'system.description.value, "override": "{}<p>What it does, for what no key says.</p>"'],
   ['system.properties', 'system.properties, "add": one property; "mgc" makes the item magical, "-hvy" takes heavy away'],
   ['system.magicalBonus', 'system.magicalBonus, "upgrade": "1", a magic bonus to attack and damage rolls (a weapon, ammunition); system.armor.magicalBonus, "upgrade": to AC (armor, a shield). dnd5e counts either only on a magic item, so add "mgc" beside it'],
+  ['system.range.value', 'system.range.value and system.range.long, a weapon\'s: "multiply" "0.5" on both for "its range is halved", "override" "20" and "60" for a range it gets (thrown, with "add" "thr" to system.properties)'],
   ['system.attunement', 'system.attunement, "override": "required", when what the item gives needs attunement to the changed one'],
   ['activities[attack].attack.bonus', 'activities[attack].attack.bonus, "add": to attack rolls alone; system.damage.bonus, "add": to damage rolls alone; system.armor.value, "add": to AC; none of them needs "mgc"'],
+  ['system.proficient', 'system.proficient, "override": "1", when who holds the weapon or armor counts as proficient with it'],
   ['system.damage.parts', 'system.damage.parts, "add": extra damage on each hit, the value a DAMAGE. Ammunition has no attack to add it to: set its system.damage.base.number, .denomination and .types, "override"'],
   ['system.damage.base.types', 'system.damage.base.types, "override": the weapon\'s own damage becomes this type ("add": or this type)'],
   ['activities[attack].attack.critical.threshold', 'activities[attack].attack.critical.threshold, "downgrade": "19"; activities[attack].damage.critical.bonus, "add": more damage on a critical hit'],
@@ -177,13 +179,43 @@ function scaleValues(doc: RecordDoc | undefined): string[] {
       const scale = isObj(c.scale)
         ? Object.entries(c.scale)
             .map(([lvl, v]) => {
-              const x = isObj(v) ? (v.value ?? (v.number ? `${String(v.number)}d${String(v.faces)}` : '')) : v;
+              const x = isObj(v) ? (v.value ?? (v.faces ? `${v.number == null ? '' : String(v.number)}d${String(v.faces)}` : '')) : v;
               return `${lvl}:${String(x)}`;
             })
             .join(' ')
         : '';
       return `@scale.${owner}.${str(c.identifier)} (${str(c.type)}${scale ? `; ${scale}` : ''})`;
     });
+}
+
+/** The class and subclass documents of the file. */
+export const classDocs = (reading: ExportReading): RecordDoc[] =>
+  [...new Set(reading.byRecord.values())].filter((d) => d.data.type === 'class' || d.data.type === 'subclass');
+
+/** dnd5e's own classes without a spellcasting ability; a subclass may bring one. */
+const NO_CASTERS: ReadonlySet<string> = new Set(['barbarian', 'fighter', 'monk', 'rogue']);
+
+/** False when the class or subclass a record is for surely casts no spells: then "spellcasting" is a DC without an ability. */
+export function mayCast(brew: Obj, record: Obj): boolean {
+  const all = (k: string) => (Array.isArray(brew[k]) ? (brew[k] as unknown[]) : []).filter(isObj);
+  const same = (a: unknown, b: unknown) => str(a).toLowerCase() === str(b).toLowerCase();
+  const casts = (className: string, subclass: string): boolean => {
+    const subs = all('subclass').filter((s) => same(s.className, className) && (same(s.shortName, subclass) || same(s.name, subclass)));
+    if (subs.some((s) => s.spellcastingAbility || s.casterProgression || s.additionalSpells)) return true;
+    // A subclass from another book may cast.
+    if (subclass && !subs.length) return true;
+    const own = all('class').find((c) => same(c.name, className));
+    return own ? !!(own.spellcastingAbility || own.casterProgression || own.cantripProgression || own.spellsKnownProgression) : !NO_CASTERS.has(className.toLowerCase());
+  };
+  if (str(record.className)) return casts(str(record.className), str(record.subclassShortName));
+  // An option for one class says so in its prerequisite.
+  const levels = (Array.isArray(record.prerequisite) ? record.prerequisite : []).filter(isObj).map((p) => p.level).filter(isObj);
+  if (!levels.length) return true;
+  return levels.some((l) => {
+    const sub = isObj(l.subclass) ? str(l.subclass.shortName) || str(l.subclass.name) : '';
+    const cls = isObj(l.class) ? str(l.class.name) : str(all('subclass').find((s) => same(s.shortName, sub) || same(s.name, sub))?.className);
+    return !cls || casts(cls, sub);
+  });
 }
 
 /** The CONTEXT block for a call's families. */
@@ -205,7 +237,7 @@ export function familyContext(
     );
     const classId = classDoc && isObj(classDoc.data.system) ? str(classDoc.data.system.identifier) : '';
     lines.push(
-      `class: ${m.className ?? '?'} (identifier "${classId || (m.className ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}"${cls ? `, spellcasting ability ${str(cls.spellcastingAbility) || 'none'}` : ', a class from another book'})`,
+      `class: ${m.className ?? '?'} (identifier "${classId || (m.className ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}"${cls ? `, spellcasting ability ${str(cls.spellcastingAbility) || 'none'}` : mayCast({}, { className: m.className }) ? ', a class from another book' : ', a class from another book, spellcasting ability none'})`,
     );
     const classScales = scaleValues(classDoc);
     if (classScales.length) lines.push(`class scale values: ${classScales.join('; ')}`);
@@ -217,7 +249,10 @@ export function familyContext(
     }
     const feats = family.records
       .filter((r) => !r.parent)
-      .map((r) => `${r.key.name} (level ${String(r.key.level ?? '?')}${idOf(reading.byRecord.get(r.id))})`);
+      .map((r) => {
+        const holder = r.within ? family.records.find((x) => x.id === r.within)?.key.name : undefined;
+        return `${r.key.name} (level ${String(r.key.level ?? '?')}${holder ? `, part of ${holder}` : ''}${idOf(reading.byRecord.get(r.within ?? r.id))})`;
+      });
     lines.push(`its features: ${feats.join('; ')}`);
   } else if (family.kind === 'species') {
     const traits = family.records.filter((r) => !r.parent).map((r) => r.key.name);
@@ -232,7 +267,7 @@ export function familyContext(
     const cr = isObj(t.cr) ? str(t.cr.cr) : str(t.cr);
     lines.push(`creature: ${family.meta.monsterName} (CR ${cr || '?'}; ${abl})`);
     const stat: Obj = {};
-    for (const k of ['size', 'type', 'ac', 'hp', 'speed', 'save', 'skill', 'senses', 'immune', 'resist', 'conditionImmune', 'spellcasting'])
+    for (const k of ['size', 'type', 'ac', 'hp', 'speed', 'save', 'skill', 'senses', 'immune', 'resist', 'conditionImmune', 'spellcasting', 'summonedBySpell', 'summonedByClass'])
       if (t[k] !== undefined) stat[k] = t[k];
     lines.push(`statblock: ${JSON.stringify(stat)}`);
     lines.push(`its traits and actions: ${family.records.filter((r) => !r.parent).map((r) => `${r.key.name} (${r.key.prop})`).join('; ')}`);
@@ -303,10 +338,10 @@ const idOf = (doc: RecordDoc | undefined): string => {
 };
 
 /** The features whose names a text says, which it may spend the uses of: "feat:panache (Panache)". */
-export function poolsIn(text: Obj, pools: ReadonlyMap<string, string>): string[] {
+export function poolsIn(text: Obj, pools: ReadonlyMap<string, string>, parts: [string, string][] = []): string[] {
   const words = ` ${plain(text.entries).toLowerCase().match(/[a-z']+/g)?.join(' ') ?? ''} `;
   const own = str(text.name).toLowerCase();
-  return [...pools]
+  return [...pools, ...parts]
     .filter(([, name]) => name.toLowerCase() !== own && words.includes(` ${name.toLowerCase().match(/[a-z']+/g)?.join(' ') ?? '?'} `))
     .map(([id, name]) => `feat:${id} (${name})`)
     .slice(0, 12);

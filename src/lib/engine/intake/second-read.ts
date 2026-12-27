@@ -45,11 +45,16 @@ How to read a document:
 - \`quantity\` counts pieces: \`weight\` is one piece's, \`price\` is for all of them together.
 - \`uses\` are its charges. \`consumption.targets\` is what a button spends; a negative value gives charges back.
 - A \`cast\` activity casts the named spell. Without \`activation.override\` it keeps the spell's own casting time, and without \`target.override\`, \`range.override\` or \`duration.override\` the spell's own values. \`spell.properties\` lists the parts of the spell that are ignored here (vocal, somatic, material, concentration).
+- A \`summon\` names its creature in \`profiles\`; one without a \`uuid\` is linked when the book is sent, so that is no fault. \`match\` gives the creature the user's proficiency bonus, spell attack bonus or save DC, \`bonuses\` add to its Armor Class, hit points and damage, and effects on that button land on the creature.
+- A Bardic Inspiration die, a Martial Arts die and \`@attributes.hd.largest\` hold a die without a number ("d8"), so \`1@scale.bard.inspiration\` rolls one of it, and so does \`@scale.bard.inspiration\` alone.
+- An \`ItemGrant\` whose configuration is \`optional\` lists everything ticked, and the player unticks what they don't take: right for features the text offers as a choice.
+- A \`transform\` with \`settings\` keeps of the user only what \`keep\` lists; the preset "wildshape" keeps bio, proficiency bonus, features, hit points, languages, mental abilities and creature type, "polymorph" keeps hit points and creature type.
 - An attack adds the weapon's own damage unless \`damage.includeBase\` is false. A weapon's, a feature's, a spell's and a creature's attack also adds the proficiency bonus by itself, unless \`flat\` is true.
 - A cantrip's damage grows with the character's level only when its part has \`scaling.mode\` "whole".
 - \`@scale.<class>.<name>\` is a value of that class by level: \`@scale.monk.die\` one Martial Arts die, \`@scale.bard.inspiration\` one Bardic Inspiration die, \`@scale.rogue.sneak-attack\` all its dice; ".die" after it is the die's size alone.
 - \`visibility.level.min\`: the button is there from that character level on (with an identifier, from that level of that class).
 - On a spell of level 1 or higher every activity asks for the slot level when it is used, one with \`spellSlot: false\` too (it spends nothing): the \`scaling\` of its damage and \`@item.level\` follow the level picked.
+- A spell's button spends a slot only when it shows \`spellSlot: true\`; a false one is left out here.
 - \`@scaling\` in a formula is 1 for the plain use, 2 with one step more, and so on.
 - A consumption target "feat:..." spends the uses of the feature with that identifier. dnd5e gives the 2014 Monk's Ki the identifier "monks-focus", so that one is ki too.
 - An effect with \`disabled: true\` is switched on by the player: an option they chose from the text's list, or a benefit that counts only at times. That is how it should be.
@@ -61,7 +66,7 @@ How to read a document:
 - A button's name and an effect's name do nothing either: a number, a cost or a roll that is only in a name isn't there.
 - A button without \`consumption.targets\` costs nothing and can be used without end, whatever \`uses\` the document has.
 - An attack with \`flat: true\` adds only its \`attack.bonus\`; without one it rolls the bare d20.
-- \`@classes.<class>.levels\` is the level in that class, \`@details.level\` the character's level. \`@prof\`, \`@mod\` and \`@abilities\` are the numbers of whoever has the document: on a summoned creature, the creature's own.
+- \`@classes.<class>.levels\` is the level in that class, \`@details.level\` the character's level. \`@prof\`, \`@mod\` and \`@abilities\` are the numbers of whoever has the document: on a summoned creature, the creature's own. There \`@flags.dnd5e.summon.level\` is the level of the spell that summoned it and \`@flags.dnd5e.summon.mod\` its summoner's spellcasting modifier: dnd5e writes both on it.
 
 Work entry by entry and write your check down before the verdict. \`check\` is a list with one line for everything the text promises: each number, die, save, DC, damage type, range, area and its shape, duration and what ends it, cost, number of uses and how they come back, spell, bonus, condition, who is affected, the level it comes at, and each separate power or option. A line has three parts: what the text says, in a few words; what the document has for it, read from the field itself; and "yes" when they agree, "no" when the document says something else or nothing though a field could hold it, or "text" when only a person can do it. Then give one verdict from the lines:
 - "wrong": using it as it is gives a wrong result at the table, or its main power is missing.

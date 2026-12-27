@@ -404,6 +404,201 @@ describe('reply checks', () => {
   });
 });
 
+describe("a creature someone summons, and what a button's name doesn't do", () => {
+  const S = 'TestBrew';
+  const parts = {
+    ...brew,
+    monster: [
+      {
+        ...(brew.monster as Record<string, unknown>[])[0],
+        name: 'Tin Spirit',
+        summonedBySpell: `Call Tin|${S}`,
+        trait: [{ name: 'Rust Cloud', entries: ["Each creature within 10 feet must make a Constitution saving throw against your spell save DC, taking 1d6 plus the spell's level acid damage on a failed save, or half as much on a success."] }],
+      },
+    ],
+  };
+  const ctx = prepareIntake(parts, { exporter, refs });
+  const rec = [...ctx.record.values()].find((r) => r.key.name === 'Rust Cloud')!;
+  const gated = gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) });
+  const calls = planIntake(ctx, emptyIntakeState(), gated);
+  const call = calls.find((c) => c.records.some((r) => r.id === rec.id))!;
+  const check = (activity: Record<string, unknown>, more: Record<string, unknown> = {}) =>
+    checkCall(ctx, call, `\`\`\`json\n${JSON.stringify({ records: [{ key: rec.key, verdict: 'change', why: 'x', activities: [{ quote: 'Each creature within 10 feet must make a Constitution saving throw', activation: { type: 'action' }, ...activity }], ...more }] })}\n\`\`\``).records.find((r) => r.id === rec.id)!;
+  const save = { type: 'save', save: { ability: ['con'], dc: { calculation: '', formula: '8 + @flags.dnd5e.summon.mod + @prof' } } };
+  const acid = { number: 1, denomination: 6, bonus: '@flags.dnd5e.summon.level', types: ['acid'] };
+
+  it("takes the summoner's numbers dnd5e writes on it, and the prompt names them", () => {
+    expect(check({ ...save, damage: { onSave: 'half', parts: [acid] } }).errors).toEqual([]);
+    const text = promptForCall(ctx, call).text;
+    expect(text).toContain('@flags.dnd5e.summon.level');
+    expect(text).toContain(`"summonedBySpell":"Call Tin|${S}"`);
+  });
+
+  it('refuses them anywhere else', () => {
+    const spell = calls.find((c) => c.kind === 'spell')!;
+    const res = checkCall(ctx, spell, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop: 'spell', name: 'Ember Lash', source: S }, verdict: 'change', why: 'x', activities: [{ quote: 'A whip of fire lashes one creature', type: 'damage', damage: { parts: [{ number: 2, denomination: 6, bonus: '@flags.dnd5e.summon.level', types: ['fire'] }] } }] }] })}\n\`\`\``);
+    expect(res.records[0].errors.join()).toContain('@flags.dnd5e.summon.level');
+  });
+
+  it('reads a DC written without a space', () => {
+    const bow = { ...brew, item: [{ name: 'Rime Bow', source: S, rarity: 'rare', wondrous: true, entries: ['On a hit, the target must make a Strength saving throw (DC10) or fall prone.'] }] };
+    const own = prepareIntake(bow, { exporter, refs });
+    const items = planIntake(own, emptyIntakeState(), gateAll(own, { all: new Set(own.families.map((f) => f.id)) })).find((c) => c.kind === 'item')!;
+    const res = checkCall(own, items, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop: 'item', name: 'Rime Bow', source: S }, verdict: 'change', why: 'x', activities: [{ quote: 'the target must make a Strength saving throw (DC10)', type: 'save', activation: { type: 'special' }, save: { ability: ['str'], dc: { calculation: '', formula: '10' } } }] }] })}\n\`\`\``);
+    expect(res.records[0].errors).toEqual([]);
+  });
+
+  it("leaves a creator's own buttons on a spell alone when the reply only adds an effect", () => {
+    const theirs = structuredClone(parts) as typeof parts;
+    (theirs.spell as Record<string, unknown>[])[0].foundryActivities = [{ type: 'utility', consumption: { spellSlot: false } }];
+    const own = prepareIntake(theirs, { exporter, refs });
+    const spells = planIntake(own, emptyIntakeState(), gateAll(own, { all: new Set(own.families.map((f) => f.id)) })).find((c) => c.kind === 'spell')!;
+    const res = checkCall(own, spells, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop: 'spell', name: 'Ember Lash', source: S }, verdict: 'change', why: 'x', sideData: 'keep', effects: [{ quote: 'A whip of fire lashes one creature', foundryId: 'lashed', name: 'Lashed', statuses: ['burning'] }] }] })}\n\`\`\``);
+    expect(res.records[0].errors).toEqual([]);
+  });
+
+  it('refuses half damage of nothing, and dice that are only in the name', () => {
+    expect(check({ ...save, damage: { onSave: 'half' } }).errors.join()).toContain('with no damage');
+    expect(check({ ...save, damage: { onSave: 'half' } }, { leftOut: [{ quote: 'taking 1d6', reason: 'the damage is what it just took, which no formula reads' }] }).errors).toEqual([]);
+    expect(check({ type: 'utility', name: 'Rust (1d6 acid)' }).errors.join()).toContain('its name gives dice');
+    expect(check({ type: 'utility', name: 'Rust', roll: { formula: '1d6' } }).errors).toEqual([]);
+    expect(check({ type: 'utility', name: 'Rust', roll: { formula: 'd20 + 1' } }).errors).toEqual([]);
+    expect(check({ type: 'utility', name: 'Rust', roll: { formula: 'dust' } }).errors.join()).toContain("isn't a number");
+  });
+
+  it('has dnd5e read what a transformation keeps', () => {
+    const fox = { type: 'transform', transform: { mode: 'cr' }, settings: { keep: ['mental', 'bio'] }, profiles: [{ cr: '0', types: ['beast'] }] };
+    const r = check(fox);
+    expect(r.errors).toEqual([]);
+    expect(JSON.stringify(r)).toContain('"customize":true');
+    expect(check({ ...fox, settings: { keep: ['wits'] } }).errors.join()).toContain('"wits"');
+  });
+
+  it('refuses a summon that names no creature', () => {
+    const summon = (p: Record<string, unknown>) => check({ type: 'summon', profiles: [{ count: '1', ...p }] }).errors.join();
+    expect(summon({ name: 'Shadow' })).toContain('places nothing');
+    expect(summon({ name: 'Shadow', uuid: '@creature[Shadow|MM]' })).toBe('');
+  });
+
+  it('asks for a damage type, unless the reply says there is none', () => {
+    const { types: _t, ...bare } = acid;
+    const typeless = { ...save, damage: { onSave: 'half', parts: [bare] } };
+    expect(check(typeless).errors.join()).toContain('damage without a type');
+    expect(check(typeless, { leftOut: [{ quote: 'taking 1d6', reason: 'the text gives this damage no type' }] }).errors).toEqual([]);
+  });
+});
+
+describe('what an attack and a later button spend and add', () => {
+  const S = 'TestBrew';
+  /** A reply for one made-up record of a brew, checked. */
+  const checking = (prop: string, record: Record<string, unknown>, quote: string, kind: string) => {
+    const ctx = prepareIntake({ _meta: brew._meta, [prop]: [{ source: S, ...record }] }, { exporter, refs });
+    const call = planIntake(ctx, emptyIntakeState(), gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) })).find((c) => c.kind === kind)!;
+    return (activity: Record<string, unknown>, more: Record<string, unknown> = {}) =>
+      checkCall(ctx, call, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop, name: record.name, source: S }, parts: [{ says: 'x', held: 'y' }], verdict: 'change', why: 'x', activities: [{ quote, activation: { type: 'action' }, ...activity }], ...more }] })}\n\`\`\``).records[0].errors.join();
+  };
+  const die = { number: 1, denomination: 6, types: ['slashing'] };
+  const strike = { type: 'attack', attack: { type: { value: 'melee', classification: 'unarmed' } } };
+
+  it('takes a penalty of the proficiency bonus, and refuses the bonus counted twice', () => {
+    const check = checking('feat', { name: 'Reckless Palm', entries: ['Your unarmed strike deals 1d6 slashing damage. You can subtract your proficiency bonus from its attack roll.'] }, 'subtract your proficiency bonus from its attack roll', 'feat');
+    const damage = { parts: [{ ...die, bonus: '@mod' }] };
+    expect(check({ ...strike, damage, attack: { ...strike.attack, bonus: '-@prof' } })).toBe('');
+    expect(check({ ...strike, damage, attack: { ...strike.attack, bonus: '@prof + 1' } })).toContain('counts it twice');
+  });
+
+  it("asks for the modifier of an unarmed strike's damage", () => {
+    const check = checking('feat', { name: 'Clawed Hand', entries: ['Your unarmed strike deals 1d6 slashing damage.'] }, 'Your unarmed strike deals 1d6 slashing damage', 'feat');
+    expect(check({ ...strike, damage: { parts: [die] } })).toContain('no ability modifier');
+    const whole = checking('feat', { name: 'Storm Palm', entries: ['Make an unarmed strike. On a hit, the target takes 6d10 lightning damage.'] }, 'On a hit, the target takes 6d10 lightning damage', 'feat');
+    expect(whole({ ...strike, damage: { parts: [{ number: 6, denomination: 10, types: ['lightning'] }] } })).toBe('');
+    expect(check({ ...strike, damage: { parts: [die] } }, { leftOut: [{ quote: 'deals 1d6 slashing damage', reason: 'the text adds no modifier' }] })).toBe('');
+  });
+
+  it("asks for the proficiency bonus a wonder's attack lacks", () => {
+    const check = checking('item', { name: 'Core of Claws', wondrous: true, rarity: 'rare', entries: ['Your unarmed strikes deal 1d6 slashing damage.'] }, 'Your unarmed strikes deal 1d6 slashing damage', 'item');
+    const damage = { includeBase: false, parts: [{ ...die, bonus: '@mod' }] };
+    expect(check({ ...strike, damage })).toContain("doesn't add the proficiency bonus");
+    expect(check({ ...strike, damage, attack: { ...strike.attack, bonus: '@prof' } })).toBe('');
+  });
+
+  it("leaves a check's ability out when the converter's has none", () => {
+    const thief = { name: 'Snatcher', source: S, size: ['M'], type: 'humanoid', cr: '1', str: 10, dex: 16, con: 10, int: 10, wis: 10, cha: 10, reaction: [{ name: 'Snatch', entries: ['The snatcher makes a Dexterity ({@skill Sleight of Hand}) check and steals the weapon.'] }] };
+    const ctx = prepareIntake({ _meta: brew._meta, monster: [thief] }, { exporter, refs });
+    const call = planIntake(ctx, emptyIntakeState(), gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) })).find((c) => c.kind === 'creature')!;
+    const rec = [...ctx.record.values()].find((r) => r.key.name === 'Snatch')!;
+    const system = ctx.reading.byRecord.get(rec.id)!.data.system as Record<string, Record<string, { type: string }>>;
+    const [id] = Object.entries(system.activities).find(([, a]) => a.type === 'check')!;
+    const res = checkCall(ctx, call, `\`\`\`json\n${JSON.stringify({ records: [{ key: rec.key, verdict: 'change', why: 'x', activities: [{ foundryId: id, quote: 'steals the weapon', activation: { type: 'reaction', condition: 'When it is hit' } }] }] })}\n\`\`\``).records.find((r) => r.id === rec.id)!;
+    expect(res.errors).toEqual([]);
+    expect(JSON.stringify(res.side)).not.toContain('"ability":""');
+  });
+
+  it('lets a button give back a pool counted in dice', () => {
+    const check = checking('item', { name: 'Reactor', wondrous: true, rarity: 'rare', charges: 6, entries: ['You regain 2 expended reagent dice whenever you finish a short rest.'] }, 'You regain 2 expended reagent dice', 'item');
+    expect(check({ type: 'utility', name: 'Regain 2 Reagent Dice', consumption: { targets: [{ type: 'itemUses', value: '-2' }] } })).toBe('');
+    expect(check({ type: 'utility', name: 'Regain 2 Reagent Dice' })).toContain('its name gives dice');
+  });
+
+  it('takes a cost in dice that no feature holds, once leftOut says so', () => {
+    const check = checking('feat', { name: 'Smoke Bomb', entries: ['Cost: 2 Gambit Dice. As an action, smoke fills the area.'] }, 'As an action, smoke fills the area', 'feat');
+    const smoke = { type: 'utility', name: 'Smoke (2 Gambit Dice)' };
+    expect(check(smoke)).toContain('its name gives dice');
+    expect(check(smoke, { leftOut: [{ quote: 'Cost: 2 Gambit Dice', reason: 'no feature of the file holds them' }] })).toBe('');
+    const sneak = checking('feat', { name: 'Tap Life', entries: ['Tap Life (Cost: 2d6). You forgo 2d6 of your Sneak Attack and learn how hurt the target is.'] }, 'learn how hurt the target is', 'feat');
+    const tap = { type: 'utility', name: 'Tap Life (Cost: 2d6)' };
+    expect(sneak(tap)).toContain('its name gives dice');
+    expect(sneak(tap, { leftOut: [{ quote: 'You forgo 2d6 of your Sneak Attack', reason: 'the player rolls fewer dice' }] })).toBe('');
+  });
+
+  it("refuses a later button that spends the spell's slot again, and takes a roll of the user's Hit Die", () => {
+    const spell = { name: 'Orbiting Stars', level: 4, school: 'V', time: [{ number: 1, unit: 'action' }], range: { type: 'point', distance: { type: 'self' } }, components: { v: true }, duration: [{ type: 'timed', duration: { type: 'minute', amount: 10 } }], entries: ['Two stars orbit you. A creature that hits you must succeed on a Constitution saving throw or be blinded.'] };
+    const check = checking('spell', spell, 'A creature that hits you must succeed on a Constitution saving throw', 'spell');
+    const later = { type: 'save', name: 'Flash', activation: { type: 'special', override: true }, save: { ability: ['con'], dc: { calculation: 'spellcasting' } } };
+    expect(check(later)).toContain('would spend another spell slot');
+    expect(check({ ...later, consumption: { spellSlot: false } })).not.toContain('would spend another spell slot');
+    expect(check({ ...later, consumption: { spellSlot: true } })).not.toContain('would spend another spell slot');
+    const feat = checking('feat', { name: 'Life Tap', entries: ['As an action, expend a Hit Die and roll it.'] }, 'expend a Hit Die and roll it', 'feat');
+    expect(feat({ type: 'utility', roll: { formula: '1@attributes.hd.largest' }, consumption: { targets: [{ type: 'hitDice', target: 'largest', value: '1' }] } })).toBe('');
+  });
+
+  it("changes a weapon's range from the item put on it", () => {
+    const check = checking('item', { name: 'Hushing Tube', wondrous: true, rarity: 'rare', entries: ['As an action, attach it to a weapon, whose range is halved.'] }, 'attach it to a weapon, whose range is halved', 'item');
+    const changes = ['value', 'long'].map((k) => ({ key: `system.range.${k}`, mode: 'multiply', value: '0.5' }));
+    expect(check({ type: 'enchant', effects: [{ foundryId: 'hushed' }], restrictions: { type: 'weapon', allowMagical: true } }, { effects: [{ quote: 'whose range is halved', foundryId: 'hushed', name: 'Hushed', type: 'enchantment', changes }] })).toBe('');
+  });
+
+  it('asks for an ability in the DC of someone who casts no spells', () => {
+    const option = (cls: string) => ({ name: 'Low Sweep', featureType: ['X'], prerequisite: [{ level: { class: { name: cls, source: 'PHB' }, level: 3 } }], entries: ['The target must succeed on a Strength saving throw or fall prone.'] });
+    const save = (calculation: string) => ({ type: 'save', save: { ability: ['str'], dc: { calculation } } });
+    const check = (cls: string) => checking('optionalfeature', option(cls), 'The target must succeed on a Strength saving throw', 'feat');
+    expect(check('Fighter')(save('spellcasting'))).toContain('casts no spells');
+    expect(check('Fighter')(save('str'))).toBe('');
+    expect(check('Bard')(save('spellcasting'))).toBe('');
+  });
+
+  it("takes the dice of the file's own class in an option for it", () => {
+    const cls = { name: 'Vagrant', source: S, hd: { number: 1, faces: 10 }, classFeatures: [], classTableGroups: [{ colLabels: ['Grit Dice'], rows: Array.from({ length: 20 }, (_, i) => [{ type: 'dice', toRoll: [{ number: 1, faces: i < 10 ? 6 : 8 }] }]) }] };
+    const file = { _meta: brew._meta, class: [cls], optionalfeature: [{ name: 'Gritty Blow', source: S, featureType: ['X'], entries: ['Roll three grit dice and add the highest two to the damage.'] }] };
+    const own = prepareIntake(file, { exporter, refs });
+    const call = planIntake(own, emptyIntakeState(), gateAll(own, { all: new Set(own.families.map((f) => f.id)) })).find((c) => c.kind === 'feat')!;
+    const res = checkCall(own, call, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop: 'optionalfeature', name: 'Gritty Blow', source: S }, verdict: 'change', why: 'x', activities: [{ quote: 'Roll three grit dice', type: 'utility', activation: { type: 'special' }, roll: { formula: '3d(@scale.vagrant.grit-dice.faces)kh2' } }] }] })}\n\`\`\``);
+    expect(res.records[0].errors).toEqual([]);
+  });
+
+  it("leaves the cost of a creator's own button alone, and checks one the reply writes", () => {
+    const own = { name: 'Green Flame', entries: ['As an action, you can spend 1 wick point to light a candle that sheds dim light for 1 hour.'], foundryActivities: [{ type: 'utility', foundryId: 'lightacandle0001', consumption: { targets: [{ type: 'itemUses', target: 'feat:wick-point', value: '1' }] } }] };
+    const check = checking('feat', own, 'light a candle that sheds dim light for 1 hour', 'feat');
+    const more = { sideData: 'keep' };
+    expect(check({ foundryId: 'lightacandle0001', type: 'utility', duration: { value: '1', units: 'hour' } }, more)).toBe('');
+    const rolls = { ...own, foundryActivities: [{ ...own.foundryActivities[0], consumption: {}, roll: { formula: '@flags.wax.die' } }] };
+    const roll = checking('feat', rolls, 'light a candle that sheds dim light for 1 hour', 'feat');
+    expect(roll({ foundryId: 'lightacandle0001', type: 'utility', roll: { formula: '@flags.wax.die + 1' } }, more)).toBe('');
+    expect(roll({ foundryId: 'lightacandle0001', type: 'utility', roll: { formula: '@flags.wick.die' } }, more)).toContain('@flags.wick.die');
+    expect(check({ type: 'utility', name: 'Snuff', consumption: { targets: [{ type: 'itemUses', target: 'feat:wick-point', value: '1' }] } }, more)).toContain('no feature of this file');
+  });
+});
+
 describe('native fields and scales', () => {
   const input: ReplyInput = {
     id: 'classfeature|keen gears|testbrew|tinker|testbrew|3',
@@ -582,6 +777,7 @@ describe('native fields and scales', () => {
     expect(made(use('feat:second-wind')).consumption).toMatchObject({ targets: [{ target: 'feat:second-wind' }] });
     // Its own uses need no name.
     expect(made(use('feat:keen-gears')).consumption).toMatchObject({ targets: [{ target: '' }] });
+    expect(made(use('feat:second-winds')).consumption).toMatchObject({ targets: [{ target: 'feat:second-wind' }] });
     expect(use('feat:panache-points').errors.join()).toContain('no feature of this file or of dnd5e\'s own (there is feat:panache)');
   });
 
@@ -1751,5 +1947,74 @@ describe('changing another item, and Armor Class', () => {
       expect(refs.itemKeys).toContain(key);
     expect(fixedParts('creature', refs)).not.toHaveProperty('enchant');
     expect(fixedParts('creature', refs).shapes).not.toContain('enchant');
+  });
+});
+
+describe('a feature printed inside another', () => {
+  const S = 'MadeUp';
+  const cls = { className: 'Tinker', classSource: S, source: S, level: 2 };
+  const brew = {
+    _meta: { sources: [{ json: S, abbreviation: 'MU', full: 'Made Up' }] },
+    class: [{ name: 'Tinker', source: S, hd: { number: 1, faces: 8 }, proficiency: ['int', 'con'], classFeatures: [`Gambits|Tinker|${S}|2`, `Quick Hands|Tinker|${S}|2`] }],
+    classFeature: [
+      { ...cls, name: 'Gambits', entries: ['You learn tricks.', { type: 'refClassFeature', classFeature: `Gambit Dice|Tinker|${S}|2` }] },
+      { ...cls, name: 'Gambit Dice', entries: ['You have four Gambit Dice, which are d6s. You regain them when you finish a long rest.'] },
+      { ...cls, name: 'Quick Hands', entries: ['As a bonus action, you can expend one of your Gambit Dice to gain 5 temporary hit points.'] },
+    ],
+  };
+  const setUp = (b: Record<string, unknown> = brew) => {
+    const ctx = prepareIntake(b, { exporter, refs });
+    const call = planIntake(ctx, emptyIntakeState(), gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) })).find((c) => c.kind === 'feature')!;
+    const rec = (name: string) => [...ctx.record.values()].find((r) => r.key.name === name)!;
+    return { ctx, call, rec };
+  };
+
+  it('is asked about with the one that holds it', () => {
+    const { ctx, call, rec } = setUp();
+    expect(JSON.stringify(rec('Gambits').text)).toContain('four Gambit Dice');
+    expect(promptForCall(ctx, call).text).toContain('Gambit Dice (level 2, part of Gambits, feat:gambits)');
+    const pool = { key: rec('Gambits').key, verdict: 'change', why: 'x', system: { uses: { max: '4', recovery: [{ period: 'lr', type: 'recoverAll' }] } }, activities: [{ quote: 'You have four Gambit Dice', type: 'utility', activation: { type: 'special' }, roll: { formula: '1d6' }, consumption: { targets: [{ type: 'itemUses', value: '1' }] } }] };
+    const res = checkCall(ctx, call, `\`\`\`json\n${JSON.stringify({ records: [pool] })}\n\`\`\``);
+    expect(res.records.find((r) => r.id === rec('Gambits').id)!.errors).toEqual([]);
+  });
+
+  it("shows a die of the class's table without a number", () => {
+    const table = [{ colLabels: ['Level', 'Gambit Die'], rows: Array.from({ length: 20 }, (_, i) => [`${i + 1}`, i < 10 ? '{@dice d6}' : '{@dice d8}']) }];
+    const { ctx, call } = setUp({ ...brew, class: [{ ...brew.class[0], classTableGroups: table }] });
+    expect(promptForCall(ctx, call).text).toMatch(/@scale\.tinker\.gambit-die \(dice; 1:d6 11:d8\)/);
+  });
+
+  it("lends its name to the holder's uses", () => {
+    const { ctx, call, rec } = setUp();
+    const reply = { key: rec('Quick Hands').key, verdict: 'change', why: 'x', activities: [{ quote: 'you can expend one of your Gambit Dice to gain 5 temporary hit points', type: 'heal', activation: { type: 'bonus' }, healing: { bonus: '5', types: ['temphp'] }, consumption: { targets: [{ type: 'itemUses', target: 'feat:gambit-dice', value: '1' }] } }] };
+    const r = checkCall(ctx, call, `\`\`\`json\n${JSON.stringify({ records: [reply] })}\n\`\`\``).records.find((x) => x.id === rec('Quick Hands').id)!;
+    expect(r.errors).toEqual([]);
+    expect(JSON.stringify(r)).toContain('"target":"feat:gambits"');
+  });
+
+  it('refuses to spend uses the record does not have, and says who has them', () => {
+    const oath = { className: 'Paladin', classSource: 'PHB', subclassShortName: 'Valor', subclassSource: S, source: S, level: 3 };
+    const { ctx, call, rec } = setUp({
+      _meta: brew._meta,
+      subclass: [{ name: 'Oath of Valor', shortName: 'Valor', source: S, className: 'Paladin', classSource: 'PHB', subclassFeatures: [`Oath of Valor|Paladin|PHB|Valor|${S}|3`] }],
+      subclassFeature: [
+        { ...oath, name: 'Oath of Valor', entries: ['An oath.', { type: 'refSubclassFeature', subclassFeature: `Channel Divinity|Paladin|PHB|Valor|${S}|3` }] },
+        { ...oath, name: 'Channel Divinity', entries: ['As an action, you can use your Channel Divinity to let an ally regain 5 hit points.'] },
+      ],
+    });
+    const spend = (target?: string) =>
+      checkCall(ctx, call, `\`\`\`json\n${JSON.stringify({ records: [{ key: rec('Channel Divinity').key, verdict: 'change', why: 'x', activities: [{ quote: 'let an ally regain 5 hit points', type: 'heal', activation: { type: 'action' }, healing: { bonus: '5', types: ['healing'] }, consumption: { targets: [{ type: 'itemUses', value: '1', ...(target ? { target } : {}) }] } }] }] })}\n\`\`\``).records.find((r) => r.id === rec('Channel Divinity').id)!;
+    expect(spend().errors.join()).toContain('it has none');
+    expect(spend().errors.join()).toContain('feat:channel-divinity');
+    const right = spend('feat:channel-divinity');
+    expect(right.errors).toEqual([]);
+    expect(JSON.stringify(right)).toContain('"target":"feat:channel-divinity"');
+  });
+
+  it('has the holder asked again when only the part changed', () => {
+    const edited = structuredClone(brew);
+    edited.classFeature[1].entries = ['You have five Gambit Dice.'];
+    expect(setUp(edited).rec('Gambits').hash).not.toBe(setUp().rec('Gambits').hash);
+    expect(setUp(edited).rec('Quick Hands').hash).toBe(setUp().rec('Quick Hands').hash);
   });
 });

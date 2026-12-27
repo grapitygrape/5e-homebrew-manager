@@ -18,7 +18,7 @@
  *     (`equipmentTypes`) as a choice between them.
  *   - Words (`special`) as words: no system can give them as items.
  *   - A choice whose one option is only coin ("or 50 GP", the 2024
- *     records' last option) is `wealthCp`; the other options are then
+ *     records' last option), when it is the whole list, is `wealthCp`; the other options are then
  *     given (one) or chosen between (several).
  *   - A class's `goldAlternative` ("{@dice 5d4 × 10}", the 2014 rules'
  *     starting gold) as a formula, through `readGoldAlternative`.
@@ -115,8 +115,13 @@ export function readStartingEquipment(
   notes: string[],
 ): StartingEquipmentReading {
   const out: StartingEquipmentReading = { entries: [] };
-  for (const group of Array.isArray(list) ? list : []) {
-    if (!group || typeof group !== 'object') continue;
+  const groups = (Array.isArray(list) ? list : []).filter(
+    (g) =>
+      g &&
+      typeof g === 'object' &&
+      Object.values(g).some((v) => Array.isArray(v) && v.length),
+  );
+  for (const group of groups) {
     const options = Object.entries(group as Raw)
       .filter(([, v]) => Array.isArray(v))
       .map(([k, v]) => [k, v as unknown[]] as const);
@@ -126,10 +131,12 @@ export function readStartingEquipment(
       continue;
     }
     // "(A) this gear, (B) that gear, or (C) 155 GP": the coin is wealth,
-    // and the gear is given (one option) or chosen (several).
+    // and the gear is given (one option) or chosen (several). Beside other
+    // groups the coin stands in for this one's gear alone, so it stays an
+    // option: wealth would replace everything.
     const coin = options.filter(([, v]) => onlyCoin(v));
     const rest = options.filter(([, v]) => !onlyCoin(v));
-    const choice = coin.length === 1 && rest.length && out.wealthCp == null;
+    const choice = coin.length === 1 && rest.length && groups.length === 1;
     if (choice) out.wealthCp = (coin[0][1][0] as Raw).value as number;
     const gear = choice ? rest : options;
     if (gear.length === 1)

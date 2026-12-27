@@ -523,7 +523,9 @@ export const DND5E_6_1_2: IntakeReference = {
   "system.strength",
   "activities[attack].attack.critical.threshold",
   "system.uses.max",
-  "system.uses.recovery"
+  "system.uses.recovery",
+  "system.range.value",
+  "system.range.long"
  ],
  "pools": {
   "2014": {
