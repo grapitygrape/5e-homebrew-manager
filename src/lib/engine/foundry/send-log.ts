@@ -89,15 +89,11 @@ function readWorld(v: Obj): WorldLog {
   return { name: String(v.name ?? ''), at: String(v.at ?? ''), packs: stringsBy(v.packs), rows };
 }
 
-/** The log from its file; empty when the file can't be read, as it only holds what a new send notes again. */
+/** The log from its file. Throws when it's damaged or of another version: taken for empty, the next save would lose every world's. */
 export function parseSendLog(text: string): SendLog {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return emptySendLog();
-  }
-  if (!isObj(raw) || raw.version !== VERSION) return emptySendLog();
+  const raw: unknown = JSON.parse(text);
+  if (!isObj(raw) || raw.version !== VERSION)
+    throw new Error(`version ${isObj(raw) ? String(raw.version) : '?'} isn't one this app reads (${VERSION})`);
   const worlds = Object.entries(isObj(raw.worlds) ? raw.worlds : {}).flatMap(([key, w]) => (isObj(w) ? [[key, readWorld(w)] as const] : []));
   return { version: VERSION, all: raw.all === true, ticked: strings(raw.ticked), worlds: Object.fromEntries(worlds) };
 }

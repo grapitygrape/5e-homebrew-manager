@@ -27,6 +27,7 @@ import {
   recordSent,
   saveIntakeState,
   saveTicked,
+  setIntakeCallTokens,
   readCallPrompt,
   readReplies,
   readReply,
@@ -560,12 +561,108 @@ describe('the copies of what was sent', () => {
     }
   });
 
-  it('a damaged file reads as empty', async () => {
-    const dir = join(intakeDir('Bad copies.json'), 'foundry-sent', textHash('a'));
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'world.spells.json'), '{ "one": ');
-    expect(await getSentCopies('Bad copies.json', 'a', 'world.spells')).toEqual({});
-    await save('Bad copies.json', 'a', 'world.spells', { two: copy('Gust') });
-    expect(await getSentCopies('Bad copies.json', 'a', 'world.spells')).toEqual({ two: copy('Gust') });
+});
+
+describe("a file that's changed and written back, when it can't be read first", () => {
+  afterEach(() => setFs(nodeFsAdapter));
+  const at = '2026-12-27T10:00:00Z';
+  const line = { at, hash: 'h', docs: [] };
+  const sent = (row: string) => ({ world: 'a', name: 'Ashveil', at, packs: {}, rows: { [row]: line } });
+  const copies = (id: string) => ({ world: 'a', pack: 'world.spells', docs: { [id]: { at, sent: { _id: id, name: id } } } });
+  const overlay = withAccepted(emptyOverlay(), [rec]);
+  const state = { ...emptyIntakeState(), callTokens: 7000 };
+  const brew = (book: string) => join(root, book);
+  const write = (book: string) => writeIntakeToFile(book, brew(book), { expected: '{}', text: '{ "spell": [] }', overlay, state });
+  const inBook = (name: string) => (book: string) => join(intakeDir(book), name);
+  const log = inBook('foundry-send.json');
+  const overlayFile = inBook('overlay.json');
+  const stateFile = inBook('state.json');
+
+  /** Every file a book has, but the brew's own copy. */
+  const filesOf = (book: string): Record<string, string> => {
+    const dir = intakeDir(book);
+    const names = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+    return Object.fromEntries([...names, brew(book)].map((f) => [f, readFileSync(f, 'utf8')]));
+  };
+  async function keep(book: string) {
+    writeFileSync(brew(book), '{}');
+    await saveDecision(book, overlay, state);
+    await recordSent(book, sent('spell:x'));
+    await saveSentCopies(book, copies('one'));
+  }
+  /** `file` can't be read the first time. */
+  const failing = (file: string, why: Error) => {
+    let first = true;
+    setFs({
+      ...nodeFsAdapter,
+      readText: async (f) => {
+        if (first && normalize(f) === normalize(file)) {
+          first = false;
+          throw why;
+        }
+        return nodeFsAdapter.readText(f);
+      },
+    });
+  };
+
+  const changes: [string, (book: string) => string, (book: string) => Promise<unknown>][] = [
+    ['the log, by a send', log, (b) => recordSent(b, sent('spell:y'))],
+    ['the log, by a tick', log, (b) => saveTicked(b, { all: false, ticked: ['spell:y'] })],
+    ['the copies', (b) => join(intakeDir(b), 'foundry-sent', textHash('a'), 'world.spells.json'), (b) => saveSentCopies(b, copies('two'))],
+    ['the state, by its call size', stateFile, (b) => setIntakeCallTokens(b, 9000)],
+    ['the state, by a decision', stateFile, (b) => saveDecision(b, emptyOverlay(), emptyIntakeState())],
+    ['the overlay, by a decision', overlayFile, (b) => saveDecision(b, emptyOverlay(), emptyIntakeState())],
+    ['the state, by Undo', stateFile, (b) => undoLastDecision(b)],
+    ['the state, by a write into the file', stateFile, write],
+    ['the overlay, by a write into the file', overlayFile, write],
+  ];
+  const locked = { web: () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }), desktop: () => new Error('Could not read it: The process cannot access the file. (os error 32)') };
+  const cases = changes.flatMap(([what, file, change]) => (['web', 'desktop'] as const).map((app) => [`${what} (${app})`, file, change, app] as const));
+  it.each(cases)('%s: is said, and nothing is written', async (what, file, change, app) => {
+    const book = `Locked ${textHash(what)}.json`;
+    await keep(book);
+    const before = filesOf(book);
+    failing(file(book), locked[app]());
+    const said = await change(book).then(() => '', (e: Error) => e.message);
+    expect(said).toMatch(/couldn't be read.*(EBUSY|os error 32)/);
+    expect(normalize(said)).toContain(normalize(file(book)));
+    expect(filesOf(book)).toEqual(before);
+    // It can be tried again.
+    await change(book);
+    expect(filesOf(book)).not.toEqual(before);
+  });
+
+  it.each([
+    ['foundry-send.json', '{ "version": 1, "wor', (b: string) => recordSent(b, sent('spell:y'))],
+    ['foundry-send.json', '{ "version": 9, "worlds": {} }', (b: string) => recordSent(b, sent('spell:y'))],
+    [join('foundry-sent', textHash('a'), 'world.spells.json'), '{ "one": ', (b: string) => saveSentCopies(b, copies('two'))],
+    ['state.json', '{ "version": 1, "rec', (b: string) => setIntakeCallTokens(b, 9000)],
+    ['overlay.json', '{ "version": 9, "records": [] }', (b: string) => loadIntakeFiles(b)],
+  ])("a damaged %s isn't an empty one (%s)", async (name, text, change) => {
+    const book = `Damaged ${textHash(name + text)}.json`;
+    await keep(book);
+    writeFileSync(join(intakeDir(book), name), text);
+    const before = filesOf(book);
+    await expect(change(book)).rejects.toThrow("couldn't be read");
+    expect(filesOf(book)).toEqual(before);
+  });
+
+  it("starts from nothing when there's no file, also as the desktop app says that", async () => {
+    setFs({
+      ...nodeFsAdapter,
+      readText: (f) =>
+        nodeFsAdapter.readText(f).catch(() => {
+          throw new Error(`Could not read ${f}: The system cannot find the path specified. (os error 3)`);
+        }),
+    });
+    const book = 'Nothing yet.json';
+    await recordSent(book, sent('spell:x'));
+    await saveSentCopies(book, copies('one'));
+    await setIntakeCallTokens(book, 9000);
+    await saveDecision(book, overlay, (await loadIntakeState(book)).state);
+    expect(Object.keys((await loadSendLog(book)).worlds)).toEqual(['a']);
+    expect(Object.keys(await getSentCopies(book, 'a', 'world.spells'))).toEqual(['one']);
+    expect((await loadIntakeState(book)).state.callTokens).toBe(9000);
+    expect((await loadIntakeOverlay(book)).exists).toBe(true);
   });
 });

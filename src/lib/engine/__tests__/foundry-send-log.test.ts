@@ -76,10 +76,10 @@ describe('the log', () => {
     expect(Object.keys(emptied.worlds.a.rows)).toEqual(['spell:x']);
   });
 
-  it('comes back from its file, and starts over from one it cannot read', () => {
+  it('comes back from its file, and one it cannot read is an error', () => {
     const log = { ...one, all: true, ticked: ['spell:x'] };
     expect(parseSendLog(sendLogText(log))).toEqual(log);
-    expect(parseSendLog('{"version":1,')).toEqual(emptySendLog());
-    expect(parseSendLog('{"version":9,"ticked":["x"]}')).toEqual(emptySendLog());
+    expect(() => parseSendLog('{"version":1,')).toThrow('JSON');
+    expect(() => parseSendLog('{"version":9,"ticked":["x"]}')).toThrow('version 9');
   });
 });

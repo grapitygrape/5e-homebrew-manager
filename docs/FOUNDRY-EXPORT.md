@@ -83,6 +83,10 @@ export with a `choose` that says which of the built documents go:
   values it keeps from Foundry (below). Another hash later reads as "Changed since sent"; one
   whose documents the world no longer has, as "Removed in Foundry". It says
   what was sent, not what someone edited in Foundry since.
+- The log, the copies in `foundry-sent/`, `state.json` and `overlay.json` are
+  read, changed and written back. Only a file that isn't there counts as empty:
+  one that's locked or damaged is an error with its path, and nothing is
+  written, as the next save would otherwise lose the rest of it.
 
 ## Updating an entry
 
