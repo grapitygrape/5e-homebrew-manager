@@ -20,6 +20,7 @@ import ObjectPreviewPane from './ObjectPreviewPane.svelte';
 import PreviewPane from './PreviewPane.svelte';
 import ProseCompareDialog from './ProseCompareDialog.svelte';
 import IconPickerPane from './IconPickerPane.svelte';
+import FoundryTabPane from './foundry-tab/FoundryTabPane.svelte';
 import HomebrewWizard from './HomebrewWizard.svelte';
 import FixIssuesDialog from './FixIssuesDialog.svelte';
 import ReplyChanges from './ReplyChanges.svelte';
@@ -30,6 +31,10 @@ import type {
   FoundryIconIndex,
   FoundryIcons,
 } from '#lib/state/foundry-icons.svelte.ts';
+import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
+import type { FoundryTab } from '#lib/state/foundry-tab.svelte.ts';
+import { unreleased } from '#lib/state/unreleased.svelte.ts';
+import { WorldPick } from '#lib/state/world-pick.svelte.ts';
 import { actionTag, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 
 function parsedController(): ParserController {
@@ -266,7 +271,7 @@ describe('OutlinePane', () => {
     expect(body).toMatch(/Validate\s*<span[^>]*tab-count[^>]*>\s*2\s*</);
   });
 
-  it('has Outline, Preview and Validate tabs, and the wizard in the header', () => {
+  it('has Outline, Preview, Validate and Foundry tabs, and the wizard in the header', () => {
     const ctl = parsedController();
     const body = render(OutlinePane, {
       props: { ctl, tab: 'nav' },
@@ -274,7 +279,7 @@ describe('OutlinePane', () => {
     const tabs = [...body.matchAll(/role="tab"[^>]*>([^<]*)/g)].map((m) =>
       m[1].trim(),
     );
-    expect(tabs).toEqual(['Outline', 'Preview', 'Validate']);
+    expect(tabs).toEqual(['Outline', 'Preview', 'Validate', 'Foundry']);
     expect(body).toContain('placeholder="Search…"');
     expect(hasAction(body, 'conversion-wizard')).toBe(false);
     // The wizard takes Merge in JSON's place: it merges pasted JSON too.
@@ -439,27 +444,58 @@ describe('ProseCompareDialog', () => {
   });
 });
 
-describe('Foundry icon tab', () => {
+describe('Foundry tab', () => {
   const icons = (index: unknown) =>
     ({ index, load: async () => {} }) as unknown as FoundryIcons;
   const found: FoundryIconIndex = { configured: true, root: 'r', icons: [] };
 
-  it('shows the tab in dev runs with a configured install', () => {
-    const on = render(OutlinePane, {
-      props: { ctl: parsedController(), devTools: true, icons: icons(found) },
-    }).body;
-    expect(hasAction(on, 'icons-tab')).toBe(true);
+  /** The pane; a file from the homebrew repo has the Image card without reading anything. */
+  const pane = (props: Record<string, unknown>, ctl = parsedController()) =>
+    render(OutlinePane, { props: { ctl, icons: icons(null), ...props } }).body;
+
+  it('shows with Foundry on and Send to Foundry released, whatever icons there are', () => {
+    const shown = () => hasAction(pane({}), 'foundry-tab');
+    expect(shown()).toBe(true);
+    const send = vi.spyOn(unreleased, 'shows').mockReturnValue(false);
+    expect(shown()).toBe(false);
+    send.mockRestore();
+    foundryEnabled.set(false);
+    expect(shown()).toBe(false);
+    foundryEnabled.set(true);
   });
 
-  it('hides the tab without a configured install or outside dev runs', () => {
-    const off = (devTools: boolean, index: unknown) =>
-      render(OutlinePane, {
-        props: { ctl: parsedController(), devTools, icons: icons(index) },
+  it('has the Image card only with dev tools and an icon index', () => {
+    const image = (devTools: boolean, index: unknown) => {
+      const ctl = parsedController();
+      ctl.fileParam = '';
+      const body = pane({ tab: 'foundry', devTools, icons: icons(index) }, ctl);
+      expect(body).toContain('Save it to your homebrew folder first.');
+      return hasAction(body, 'foundry-card-image');
+    };
+    expect(image(true, found)).toBe(true);
+    expect(image(false, found)).toBe(false);
+    expect(image(true, { configured: false })).toBe(false);
+    expect(image(true, null)).toBe(false);
+  });
+
+  it("draws a card for each thing to do, off where it can't be done, and an open one with Back", () => {
+    const cards = [
+      { id: 'prepare', line: 'Ready', tone: 'good', off: false, next: false },
+      { id: 'send', line: 'No world is open', tone: 'plain', off: true, next: false },
+    ];
+    const tab = { cards, nothing: '', open: null, problem: '', heading: { name: 'Alpha Bolt', about: 'Spell' } };
+    const page = { entries: [], loadError: '', world: new WorldPick(), checkWorld: async () => {} };
+    const draw = (open: string | null) =>
+      render(FoundryTabPane, {
+        props: { ctl: parsedController(), tab: { ...tab, page, open } as unknown as FoundryTab, index: null },
       }).body;
-    expect(hasAction(off(true, { configured: false }), 'icons-tab')).toBe(
-      false,
-    );
-    expect(hasAction(off(false, found), 'icons-tab')).toBe(false);
+    const list = draw(null);
+    expect(isDisabled(actionTag(list, 'foundry-card-prepare'))).toBe(false);
+    expect(isDisabled(actionTag(list, 'foundry-card-send'))).toBe(true);
+    expect(hasAction(list, 'foundry-back')).toBe(false);
+    const opened = draw('prepare');
+    expect(hasAction(opened, 'foundry-back')).toBe(true);
+    expect(hasAction(opened, 'foundry-card-send')).toBe(false);
   });
 
   function withActivity(): ParserController {

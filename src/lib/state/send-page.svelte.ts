@@ -935,7 +935,14 @@ const pages = new Map<string, SendPage>();
 /** The file's page, the same one each time, so a run goes on while the creator is elsewhere. */
 export function sendPageFor(file: string): SendPage {
   let page = pages.get(file);
-  if (!page) pages.set(file, (page = new SendPage(file)));
+  if (page) return page;
+  // Its own root: made inside a view, its $derived values would stop following once that view is left.
+  $effect.root(() => {
+    page = new SendPage(file);
+  });
+  // On the server a root runs nothing.
+  page ??= new SendPage(file);
+  pages.set(file, page);
   return page;
 }
 

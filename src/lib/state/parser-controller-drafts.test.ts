@@ -1,7 +1,8 @@
 /**
  * The Builder keeps each conversion's prose: merged from the wizard, written
  * to the homebrew repo's _drafts on Save, dropped on Discard, and followed
- * through renames. And each wizard run, in the app data's run log. Runs the
+ * through renames. And each wizard run, in the app data's run log. And saving
+ * the file before something else reads it. Runs the
  * real controller, file and draft services on a temp folder; only the
  * CodeMirror view, the clipboard prompt and the browser globals are stood in
  * for.
@@ -411,6 +412,36 @@ describe('The merge note in the header', () => {
 });
 
 // The editor the controller last mounted, to type into.
+describe('Saving before something else reads the file', () => {
+  beforeEach(() => useConfig({ homebrew: { path: './working' } }));
+  const onDisk = () => readFile(path.join(working, BREW), 'utf8');
+  const edited = EMPTY_BREW.replace('Lost Notes', 'Found Notes');
+
+  it('writes unsaved edits, and counts it so a reader knows to read again', async () => {
+    const ctl = await openBrew();
+    const opened = ctl.diskVersion;
+    expect(await ctl.saveFirst()).toBe('');
+    expect(ctl.diskVersion).toBe(opened);
+    (await typedEditor()).replaceAll(edited);
+    expect(await ctl.saveFirst()).toBe('');
+    expect(await onDisk()).toBe(edited);
+    expect(ctl.diskVersion).toBeGreaterThan(opened);
+  });
+
+  it("says why when it can't: half-typed text, or a file that changed on disk", async () => {
+    const ctl = await openBrew();
+    (await typedEditor()).replaceAll('{ "item": [');
+    expect(await ctl.saveFirst()).toContain('not valid JSON');
+    (await typedEditor()).replaceAll(edited);
+    // An edit made in another program isn't written over without asking.
+    const theirs = EMPTY_BREW.replace('Lost', 'Their');
+    await writeFile(path.join(working, BREW), theirs);
+    await ctl.checkDisk();
+    expect(await ctl.saveFirst()).toContain('changed on disk');
+    expect(await onDisk()).toBe(theirs);
+  });
+});
+
 async function typedEditor(): Promise<{ replaceAll(text: string): void }> {
   const mod =
     (await import('#lib/components/parser/codemirror-host.ts')) as unknown as {

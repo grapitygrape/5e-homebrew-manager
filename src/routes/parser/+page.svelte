@@ -16,7 +16,8 @@
   - OutlinePane: the Outline tab (Conversion wizard, search, the object tree)
     and the Validate tab: Fix issues, the homebrew repo's CI rules +
     collisions for the whole document (POST /api/lint with the editor text),
-    every object's schema and link issues, and where to submit the file.
+    every object's schema and link issues, and where to submit the file. And
+    the Foundry tab: the entry under the cursor, to prepare and send.
   - CompactOutline: every object's name, small, left of the editor; shown
     only when the Parser is wider than 1100px.
 -->
@@ -45,7 +46,7 @@
   });
 
   // Here so the header's scan and lint can open Validate.
-  let tab = $state<'nav' | 'preview' | 'validate' | 'icons'>('preview');
+  let tab = $state<'nav' | 'preview' | 'validate' | 'foundry'>('preview');
   function validate(): void {
     tab = 'validate';
     ctl.revalidate();

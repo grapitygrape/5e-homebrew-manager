@@ -1,5 +1,5 @@
 <!--
-  OutlinePane — the Parser's right-hand pane, three tabs:
+  OutlinePane — the Parser's right-hand pane, its tabs:
   - Outline (Preview for a bare entry): search, and the tree grouped by
     type. Rows that use `_copy`/`_versions` carry an
     icon whose tooltip says what they build from.
@@ -9,14 +9,16 @@
     opens it for that alone), then ChecksPanel (homebrew repo checks, Submission)
     around the schema and link issues of every flagged object (click to jump
     to the spot in the editor).
-  - Foundry images (pencil; dev runs with a configured Foundry install only):
-    IconPickerPane.
+  - Foundry (with Foundry on and Send to Foundry released): cards for the entry
+    under the cursor, to pick images, prepare it and send it (FoundryTabPane).
+    Its state is kept here, so an open card survives a look at another tab.
   All document state lives in the ParserController; the tab, filter and which
   rows have their issues expanded are this pane's own. Preview opens first.
   When the page is scrolled down so the panes fill the window (`fillsWindow`),
   the tab bar gets a Collapse button that scrolls back up (`oncollapse`).
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { extractGroup, extractPropName } from '#lib/engine/audit/index.ts';
   import { downloadBlob, toggleSet } from '#lib/util.ts';
   import type {
@@ -40,14 +42,15 @@
   import IssueItem from './IssueItem.svelte';
   import PreviewPane from './PreviewPane.svelte';
   import ObjectPreviewPane from './ObjectPreviewPane.svelte';
-  import IconPickerPane from './IconPickerPane.svelte';
+  import FoundryTabPane from './foundry-tab/FoundryTabPane.svelte';
   import { unreleased } from '#lib/state/unreleased.svelte.ts';
   import { foundryEnabled } from '#lib/state/foundry-enabled.svelte.ts';
   import {
     foundryIcons,
-    showIconsTab,
     type FoundryIcons,
   } from '#lib/state/foundry-icons.svelte.ts';
+  import { FoundryTab } from '#lib/state/foundry-tab.svelte.ts';
+  import { sendPageFor } from '#lib/state/send-page.svelte.ts';
 
   let {
     ctl,
@@ -58,28 +61,40 @@
     icons = foundryIcons,
   }: {
     ctl: ParserController;
-    tab?: 'nav' | 'preview' | 'validate' | 'icons';
+    tab?: 'nav' | 'preview' | 'validate' | 'foundry';
     fillsWindow?: boolean;
     oncollapse?: () => void;
-    /** Show dev-only tabs; defaults to the unreleased flag, tests set it. */
+    /** Show dev-only parts; defaults to the unreleased flag, tests set it. */
     devTools?: boolean;
     icons?: FoundryIcons;
   } = $props();
 
-  // Foundry images are unreleased: a release build or Settings > Developer hides the tab.
+  // Picking images is unreleased: a release build or Settings > Developer hides it.
   const dev = $derived(devTools ?? unreleased.on);
   // The icon index only exists on the dev server.
   $effect(() => {
     if (dev && foundryEnabled.on) void icons.load();
   });
-  const iconsTab = $derived(
-    !ctl.isEntry && showIconsTab(dev, foundryEnabled.on, icons.index),
+  const iconIndex = $derived(dev && icons.index?.configured ? icons.index : null);
+  const showsFoundry = $derived(
+    !ctl.isEntry && foundryEnabled.on && unreleased.shows('send'),
   );
+  // Made when the tab is first drawn, and again when a new source gets its file.
+  const foundryTab = $derived.by(() => {
+    const file = ctl.fileParam;
+    return untrack(
+      () =>
+        new FoundryTab({
+          page: file ? sendPageFor(file) : null,
+          saveFirst: ctl.saveFirst,
+        }),
+    );
+  });
 
   // A bare entry has no separate Preview tab: its first tab is the preview.
-  // A hidden icons tab falls back to Preview.
+  // A hidden Foundry tab falls back to Preview.
   const tab = $derived(
-    picked === 'icons' && !iconsTab
+    picked === 'foundry' && !showsFoundry
       ? 'preview'
       : ctl.isEntry && picked === 'preview'
         ? 'nav'
@@ -214,19 +229,16 @@
           class="tab-count">{ctl.totalErrors + ctl.totalWarnings}</Badge
         >{/if}
     </button>
-    {#if iconsTab}
+    {#if showsFoundry}
       <button
-        class="tab tab-icon"
-        class:on={tab === 'icons'}
+        class="tab"
+        class:on={tab === 'foundry'}
         role="tab"
-        aria-selected={tab === 'icons'}
-        data-action="icons-tab"
-        aria-label="Foundry images"
-        title="Pick Foundry images for the object under the cursor (dev builds only)"
-        onclick={() => (picked = 'icons')}
+        aria-selected={tab === 'foundry'}
+        data-action="foundry-tab"
+        title="Prepare the entry under the editor cursor for Foundry, and send it"
+        onclick={() => (picked = 'foundry')}>Foundry</button
       >
-        <i class="fa-sharp-duotone fa-regular fa-pencil" aria-hidden="true"></i>
-      </button>
     {/if}
     {#if fillsWindow && oncollapse}
       <button
@@ -271,7 +283,9 @@
       </div>
     {/if}
     <div class="outline-body">
-      {#if ctl.parseError}
+      {#if tab === 'foundry' && (ctl.fileParam || ctl.parsed)}
+        <FoundryTabPane {ctl} tab={foundryTab} index={iconIndex} />
+      {:else if ctl.parseError}
         <div class="msg err">{ctl.parseError}</div>
       {:else if ctl.isEntry}
         {#if tab === 'validate'}
@@ -293,8 +307,6 @@
         </EmptyState>
       {:else if tab === 'preview'}
         <ObjectPreviewPane {ctl} />
-      {:else if tab === 'icons' && icons.index}
-        <IconPickerPane {ctl} index={icons.index} />
       {:else if tab === 'validate'}
         <ChecksPanel
           raw={ctl.docText}
@@ -637,10 +649,6 @@
     color: var(--text-main);
     background: var(--panel-bg-top);
     box-shadow: var(--panel-lip);
-  }
-  /* An icon-only tab takes the row's height, which text or a count badge sets. */
-  .tab-icon {
-    align-self: stretch;
   }
   .tabs :global(.tab-count) {
     font-size: var(--text-xs);

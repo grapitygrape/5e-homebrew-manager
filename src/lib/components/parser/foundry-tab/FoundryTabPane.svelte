@@ -1,0 +1,202 @@
+<!--
+  FoundryTabPane - the Homebrew Builder's Foundry tab: the entry under the
+  cursor, the world it's about, and its cards (CardList), or one of them opened
+  over the list with Back. Image is IconPickerPane, in dev builds that found
+  Foundry's icons (`index`).
+  The state is lib/state/foundry-tab.svelte.ts, kept by OutlinePane so an open
+  card is still open after a look at another tab. While this is on screen it
+  tells that state where the cursor is and when the file was saved, and the
+  world's line reads what the world has, as on the Send to Foundry page.
+-->
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import WorldRow from '#lib/components/foundry-send/WorldRow.svelte';
+  import { INTAKE_CHANGED } from '#lib/intake-agent.ts';
+  import type { FoundryIconIndex } from '#lib/state/foundry-icons.svelte.ts';
+  import type { FoundryTab } from '#lib/state/foundry-tab.svelte.ts';
+  import type { ParserController } from '#lib/state/parser-controller.svelte.ts';
+  import Button from '#lib/ui/Button.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import IconPickerPane from '../IconPickerPane.svelte';
+  import CardList, { CARDS } from './CardList.svelte';
+
+  let {
+    ctl,
+    tab,
+    index,
+  }: {
+    ctl: ParserController;
+    tab: FoundryTab;
+    index: FoundryIconIndex | null;
+  } = $props();
+
+  const page = $derived(tab.page);
+  const cards = $derived(tab.cards.filter((c) => c.id !== 'image' || index));
+  const heading = $derived(tab.heading);
+  const open = $derived(tab.open === 'image' && !index ? null : tab.open);
+  /** An open Prepare or Send isn't about what is being typed. */
+  const held = $derived(!!open && open !== 'image');
+
+  // Before the effect that reads.
+  onMount(() => tab.retry());
+
+  $effect(() => {
+    const node = ctl.activeNode;
+    const at = node && {
+      prop: node.type,
+      entity: node.entity,
+      dirty: ctl.dirty,
+    };
+    untrack(() => tab.follow(at));
+  });
+
+  $effect(() => {
+    const saved = ctl.diskVersion;
+    // A save made while the page is busy is read when it's done.
+    void page?.busy;
+    untrack(() => void tab.read(saved));
+  });
+
+  onMount(() => {
+    // A coding agent ran a step on this file (lib/intake-agent.ts): read it again.
+    const changed = (e: Event) => {
+      if (
+        page &&
+        (e as CustomEvent<{ file: string }>).detail?.file === page.file
+      )
+        void page.refresh();
+    };
+    window.addEventListener(INTAKE_CHANGED, changed);
+    return () => window.removeEventListener(INTAKE_CHANGED, changed);
+  });
+</script>
+
+<div class="foundry-tab">
+  {#if page}
+    <header class="foundry-tab-heading">
+      {#if heading.name}
+        <div class="foundry-tab-entry">
+          <strong>{heading.name}</strong>
+          <small>{heading.about}</small>
+        </div>
+      {/if}
+      <!-- Stays while the cursor moves: drawing it again reads the world again. -->
+      <div
+        class={[
+          'foundry-tab-world',
+          page.worldOpen && 'foundry-tab-world-open',
+        ]}
+      >
+        <WorldRow {page} />
+      </div>
+    </header>
+    {#if page.checkProblem}
+      <StatusText as="p" variant="warning" class="foundry-tab-note">
+        Couldn't read what {page.worldName} has, so this is from the last send. {page.checkProblem}
+      </StatusText>
+    {/if}
+  {/if}
+
+  {#if page?.loadError}
+    <EmptyState variant="error">
+      Couldn't read {page.file}: {page.loadError}
+    </EmptyState>
+  {:else if ctl.parseError && !held}
+    <EmptyState variant="error">{ctl.parseError}</EmptyState>
+  {:else if page && !page.entries}
+    <EmptyState>Reading the file…</EmptyState>
+  {:else}
+    {#if tab.nothing}<EmptyState>{tab.nothing}</EmptyState>{/if}
+    {#if open && (held || cards.length)}
+      <div class="foundry-tab-open">
+        <Button
+          variant="text"
+          size="small"
+          data-action="foundry-back"
+          onclick={() => (tab.open = null)}
+        >
+          <i
+            class="fa-sharp-duotone fa-regular fa-chevron-left"
+            aria-hidden="true"
+          ></i>
+          Back
+        </Button>
+        <strong>{CARDS[open].name}</strong>
+      </div>
+      {#if tab.problem}<StatusText
+          as="p"
+          variant="error"
+          class="foundry-tab-note"
+        >
+          {tab.problem}
+        </StatusText>{/if}
+      {#if open === 'image' && index}
+        <div class="foundry-tab-image"><IconPickerPane {ctl} {index} /></div>
+      {/if}
+    {:else if cards.length}
+      <CardList {cards} onopen={(card) => (tab.open = card)} />
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .foundry-tab {
+    --foundry-tab-pad: var(--space-3);
+
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--hm-space-1-5) var(--foundry-tab-pad);
+  }
+
+  /* ── Foundry Tab - Heading ────────────────────────────────────────────── */
+  /* The world goes under the name when the two don't fit beside each other. */
+  .foundry-tab-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-2);
+  }
+
+  .foundry-tab-entry {
+    & strong,
+    & small {
+      display: block;
+    }
+  }
+
+  .foundry-tab-entry small,
+  .foundry-tab-world {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .foundry-tab-world :global(p) {
+    margin-block: var(--space-1) 0;
+  }
+
+  .foundry-tab-world-open::before {
+    content: '● ';
+    color: var(--ok);
+  }
+
+  /* ── Foundry Tab - Open Card ──────────────────────────────────────────── */
+  .foundry-tab-open {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    /* Back's arrow lines up with the text above it. */
+    margin-inline-start: calc(-1 * var(--space-2));
+  }
+
+  /* The picker has its own room at the sides. */
+  .foundry-tab-image {
+    margin-inline: calc(-1 * var(--foundry-tab-pad));
+  }
+
+  :global(.foundry-tab-note) {
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+</style>

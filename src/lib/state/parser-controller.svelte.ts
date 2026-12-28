@@ -218,6 +218,8 @@ export class ParserController implements BuilderFile {
   // --- file actions ---------------------------------------------------------
   canSave = $state(false);
   dirty = $state(false);
+  /** Goes up each time the saved file is loaded or written here, for what reads it from disk. */
+  diskVersion = $state(0);
   /** The file changed on disk while it has unsaved edits here. */
   diskChanged = $state(false);
   saving = $state(false);
@@ -442,6 +444,7 @@ export class ParserController implements BuilderFile {
       this.#applyingDisk = false;
     }
     this.#savedDoc = editor.doc;
+    this.diskVersion++;
     this.dirty = false;
     this.#diskText = null;
     this.#kept = null;
@@ -482,6 +485,7 @@ export class ParserController implements BuilderFile {
         editor.replaceAll(text);
         if (saveable) {
           this.#savedDoc = editor.doc;
+          this.diskVersion++;
           this.dirty = false;
           this.canSave = true;
           // Only a hint; a repo that can't be read just means no warning.
@@ -1001,6 +1005,7 @@ export class ParserController implements BuilderFile {
       if (this.isNew) warnings.push(...(await this.#create(doc.toString())));
       else await saveHomebrewFile(this.fileParam, doc.toString());
       this.#savedDoc = doc;
+      this.diskVersion++;
       this.#diskText = null;
       this.#kept = null;
       this.diskChanged = false;
@@ -1022,6 +1027,17 @@ export class ParserController implements BuilderFile {
     } finally {
       this.saving = false;
     }
+  };
+
+  /** Save unsaved edits for something that reads the file from disk. Returns why it couldn't, or ''. */
+  saveFirst = async (): Promise<string> => {
+    if (!this.dirty) return '';
+    // Save overwrites it, which nobody asked for here.
+    if (this.diskChanged)
+      return `${this.fileName} changed on disk. Reload it or keep your edits first.`;
+    if (this.saving) return 'The file is being saved. Try again in a moment.';
+    if (await this.save()) return '';
+    return this.note && !this.note.ok ? this.note.text : "The file couldn't be saved.";
   };
 
   /** Create the new source's file, then log the runs held for it. Returns warnings. */

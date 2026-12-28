@@ -18,7 +18,8 @@
  *
  * WHICH ROW AN OBJECT OF THE FILE IS IN
  *   `rowAt`, for what is under the editor's cursor: a feature or a side-data
- *   entry stands for the whole row.
+ *   entry stands for the whole row. It may be half written, so any field can
+ *   be missing or of another kind.
  *
  * REUSE NOTES
  *   - Pure. `packs` is a trial build: the whole book, no world, and a made-up
@@ -342,12 +343,16 @@ export function rowAt(rows: SendRow[], prop: string, entity: Obj): SendRow | und
   if (book) return byId(bookRow(book, entity.id));
   if (['condition', 'disease', 'status', 'variantrule'].includes(prop)) return byId(ruleRow(prop));
   // Tables nobody rolls on are one journal, those of a group too.
-  if (prop === 'table' || prop === 'tableGroup') return plainTables((p) => (p === prop ? [entity] : [])).length ? byId(ruleRow('table')) : undefined;
+  if (prop === 'table' || prop === 'tableGroup') {
+    const written = Array.isArray(entity.tables) ? { ...entity, tables: entity.tables.filter(isObj) } : entity;
+    return plainTables((p) => (p === prop ? [written] : [])).length ? byId(ruleRow('table')) : undefined;
+  }
   if (prop === 'subrace') {
     // The species it is merged into, else the one it is added to.
     const { name, source, raceName, raceSource } = entity as Record<string, string | undefined>;
     const merged = ownerOf({ prop: 'race', name: subraceName(String(raceName), name), source: source || raceSource });
-    return byId(merged!.id) ?? byId(ownerOf({ raceName, raceSource })!.id);
+    const base = ownerOf({ raceName, raceSource });
+    return byId(merged!.id) ?? (base ? byId(base.id) : undefined);
   }
   // A feature of something the file doesn't have.
   const owner = ownerOf(key as IntakeRecordKey);

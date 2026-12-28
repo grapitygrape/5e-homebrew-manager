@@ -276,6 +276,19 @@ describe('the row of an object that has no records or entity of its own', () => 
     expect(at('book', { ...first('book'), id: 'GONE' })).toBeUndefined();
   });
 
+  it('is none for an object still being written, whatever it lacks', () => {
+    const halfWritten: [string, Obj][] = [
+      ['subrace', { name: 'Beeswax', source: S }],
+      ['subrace', { name: null, source: 7, raceName: null }],
+      ['tableGroup', { name: 'Candle Prices', source: S, tables: [null] }],
+      ['tableGroup', { tables: null }],
+      ['table', { name: 3, rows: null, colLabels: null }],
+      ['subclassFeature', { level: null, className: null }],
+      ['spell', {}],
+    ];
+    expect(halfWritten.map(([prop, entity]) => at(prop, entity))).toEqual(halfWritten.map(() => undefined));
+  });
+
   it("is the journal's for a group of tables nobody rolls on", () => {
     const prices = { name: 'Candle Prices', source: S, tables: [{ colLabels: ['Candle', 'Price'], rows: [['Tallow', '1 cp']] }] };
     const brew = { ...copy(), table: [], tableGroup: [prices] };

@@ -1,5 +1,5 @@
 <!--
-  IconPickerPane — the Parser's Foundry images tab (dev runs only). Lists the
+  IconPickerPane — the Foundry tab's Image card (dev runs only). Lists the
   image slots of the object under the cursor (its `foundryImg`, then the `img`
   of each activity it already has) and a browser of Foundry's core icons,
   served by the dev server (scripts/lib/foundry-icons.ts). Picking an icon
@@ -93,7 +93,7 @@
   </section>
 
   {#if !index.configured}
-    <!-- The tab is hidden in this case; kept for completeness. -->
+    <!-- The card is hidden in this case; kept for completeness. -->
     <EmptyState>No Foundry install is configured in Settings.</EmptyState>
   {:else if index.root === null}
     <EmptyState variant="error">

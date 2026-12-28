@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import RecordPeek from '#lib/components/preview/RecordPeek.svelte';
-  import type { InWorld } from '#lib/engine/foundry/send-log.ts';
+  import { inWorldText, type InWorld } from '#lib/engine/foundry/send-log.ts';
   import { SEND_GROUPS, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
   import type { Prepared, SendPage } from '#lib/state/send-page.svelte.ts';
@@ -74,21 +74,6 @@
   /** Several are open and none is chosen: the last one sent to may be among them. */
   const choosing = $derived(foundry.status.clients.length > 0);
 
-  const YEAR = new Date().getFullYear();
-  function sentOn(at: string | undefined): string {
-    const d = new Date(at ?? '');
-    if (Number.isNaN(d.getTime())) return 'Sent';
-    const year = d.getFullYear() === YEAR ? {} : { year: 'numeric' as const };
-    return `Sent ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...year })}`;
-  }
-  function stands(w: InWorld): string {
-    if (w.is === 'sent') return sentOn(w.at);
-    if (w.is === 'changed') return 'Changed since sent';
-    if (w.is === 'removed') return 'Removed in Foundry';
-    if (w.is === 'links') return 'Send again to link';
-    return w.is === 'unknown-version' ? 'In Foundry, version unknown' : 'Not sent';
-  }
-
   /** The state of a box over several entries. */
   const box = (rows: SendRow[]) => {
     const on = rows.filter((r) => page.isTicked(r.id)).length;
@@ -113,7 +98,7 @@
       </span>
       <span class={['entry-picker-state', TODO.has(prepared) && 'entry-picker-state-todo']}>{PREPARED[prepared]}</span>
       <span class={['entry-picker-state', AGAIN.has(there.is) && 'entry-picker-state-todo']}
-        >{stands(there)}</span
+        >{inWorldText(there)}</span
       >
     </label>
   </li>

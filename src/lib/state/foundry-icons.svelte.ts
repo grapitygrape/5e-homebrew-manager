@@ -1,6 +1,6 @@
 /**
  * state/foundry-icons.svelte.ts — the dev server's index of Foundry's core
- * icons (scripts/lib/foundry-icons.ts), loaded once for the Parser's icon tab.
+ * icons (scripts/lib/foundry-icons.ts), loaded once for the Parser's Image card.
  * Only dev runs have it; a build has no such route.
  */
 import type { FoundryIconIndex } from '../../../scripts/lib/foundry-icons.ts';
@@ -20,7 +20,7 @@ export class FoundryIcons {
   /**
    * Load the index. A found icons folder is kept; anything else (no install,
    * Foundry off, folder missing, a failed fetch) is asked again next time, so
-   * fixing Settings shows the tab without a reload.
+   * fixing Settings shows the card without a reload.
    */
   load = (
     fetcher: () => Promise<FoundryIconIndex> = defaultFetch,
@@ -37,10 +37,3 @@ export class FoundryIcons {
 }
 
 export const foundryIcons = new FoundryIcons();
-
-/** The tab needs a dev run, Foundry on, and an install the index knows of. */
-export const showIconsTab = (
-  dev: boolean,
-  foundryOn: boolean,
-  index: FoundryIconIndex | null,
-): boolean => dev && foundryOn && index?.configured === true;

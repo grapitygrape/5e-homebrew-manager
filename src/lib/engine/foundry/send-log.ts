@@ -5,7 +5,8 @@
  * The log is `foundry-send.json` beside the book's run
  * (services/intake-service.ts), with the entries ticked on the page. It is a
  * file of its own: Undo puts the run's state back, and must not take back a
- * send. Pure.
+ * send. How it stands is worded here too (`inWorldText`), so every list says
+ * the same. Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
 import type { SendRow } from './send-rows.ts';
@@ -144,4 +145,20 @@ export function inWorld(row: SendRow, version: string, line: SentLine | undefine
   if (present && line.docs.some((d) => !present.uuids.has(d))) return { is: 'removed', at: line.at };
   if (line.hash !== version) return { is: 'changed', at: line.at };
   return { is: present && line.unlinked?.some((id) => present.ids.has(id)) ? 'links' : 'sent', at: line.at };
+}
+
+/** "Sent Dec 20", with the year when it isn't this one. */
+export function sentOn(at: string | undefined): string {
+  const d = new Date(at ?? '');
+  if (Number.isNaN(d.getTime())) return 'Sent';
+  const year = d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' as const };
+  return `Sent ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...year })}`;
+}
+
+export function inWorldText(w: InWorld): string {
+  if (w.is === 'sent') return sentOn(w.at);
+  if (w.is === 'changed') return 'Changed since sent';
+  if (w.is === 'removed') return 'Removed in Foundry';
+  if (w.is === 'links') return 'Send again to link';
+  return w.is === 'unknown-version' ? 'In Foundry, version unknown' : 'Not sent';
 }
