@@ -1,29 +1,27 @@
 /**
  * engine/foundry/doc-units.ts: which fields of a Foundry document are one
- * thing a person would name ("Damage", "Range"), and its value in the words
- * of intake/plain.ts. A field with no rule here is named by its path and shown
- * as it is, so nothing goes unsaid. Pure.
+ * thing a person would name ("Damage", "Speed"), what that is called, and
+ * what each part is. doc-words.ts says a unit's value. A field with no rule
+ * here is named by its path and shown as it is, so nothing goes unsaid.
+ *
+ * A key is one thing within its part: one pick writes every field under it.
+ * Long text has a single field to its key. Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
 import {
+  ABILITY,
   button,
   buttonName,
-  changesSaid,
-  damage,
   effect,
-  many,
-  obj,
-  objs,
-  reach,
-  recovery,
-  shown,
+  SKILL,
   str,
-  timing,
   upper,
   words,
 } from '../intake/plain.ts';
 import type { DocPart, PartKind } from './doc-parts.ts';
-import { decoded } from './html-tidy.ts';
+import { isProse, rolled, SAID, textOf } from './doc-words.ts';
+
+export { isProse };
 
 type Rule = [fields: RegExp, key: string, label: string];
 
@@ -31,10 +29,87 @@ const ANY: Rule[] = [
   [/^name$/, 'name', 'Name'],
   [/^img$/, 'img', 'Icon'],
 ];
+const ABILITIES: Rule[] = Object.entries(ABILITY).flatMap(
+  ([a, name]): Rule[] => [
+    [
+      new RegExp(`^system\\.abilities\\.${a}\\.(value|max)$`),
+      `ability-${a}`,
+      name,
+    ],
+    [
+      new RegExp(
+        `^system\\.abilities\\.${a}\\.(proficient$|bonuses\\.save$|save\\.)`,
+      ),
+      `save-${a}`,
+      `${name} save`,
+    ],
+    [
+      new RegExp(`^system\\.abilities\\.${a}\\.(bonuses\\.check$|check\\.)`),
+      `check-${a}`,
+      `${name} checks`,
+    ],
+  ],
+);
+const SKILLS: Rule[] = Object.entries(SKILL).map(([s, name]): Rule => [
+  new RegExp(`^system\\.skills\\.${s}\\b`),
+  `skill-${s}`,
+  name,
+]);
+/** An actor's. */
+const CREATURE: Rule[] = [
+  ...ABILITIES,
+  ...SKILLS,
+  [/^system\.attributes\.ac\b/, 'ac', 'Armor Class'],
+  [/^system\.attributes\.hp\b/, 'hp', 'Hit points'],
+  [/^system\.attributes\.init\b/, 'initiative', 'Initiative'],
+  [
+    /^system\.attributes\.spellcasting$/,
+    'spellAbility',
+    'Spellcasting ability',
+  ],
+  [/^system\.attributes\.spell\.level$/, 'casterLevel', 'Caster level'],
+  [/^system\.spells\b/, 'slots', 'Spell slots'],
+  [/^system\.details\.alignment$/, 'alignment', 'Alignment'],
+  [/^system\.details\.cr$/, 'cr', 'Challenge rating'],
+  [/^system\.details\.type\b/, 'creatureType', 'Creature type'],
+  [/^system\.details\.biography\.value$/, 'biography', 'Biography'],
+  [
+    /^system\.details\.biography\.public$/,
+    'publicBiography',
+    'Public biography',
+  ],
+  [/^system\.resources\.legact\b/, 'legendaryActions', 'Legendary actions'],
+  [
+    /^system\.resources\.legres\b/,
+    'legendaryResistance',
+    'Legendary Resistance',
+  ],
+  [/^system\.resources\.lair\b/, 'lair', 'Lair'],
+  [/^system\.traits\.dr\b/, 'dr', 'Damage resistances'],
+  [/^system\.traits\.di\b/, 'di', 'Damage immunities'],
+  [/^system\.traits\.dv\b/, 'dv', 'Damage vulnerabilities'],
+  [/^system\.traits\.ci\b/, 'ci', 'Condition immunities'],
+  [/^system\.traits\.languages\b/, 'languages', 'Languages'],
+  [/^system\.traits\.size$/, 'size', 'Size'],
+  [/^prototypeToken\.name$/, 'tokenName', 'Token name'],
+  [/^prototypeToken\.(width|height)$/, 'tokenSize', 'Token size'],
+  [/^prototypeToken\.texture\b/, 'tokenArt', 'Token art'],
+];
+/** A class's, a subclass's and a species'. */
+const CHARACTER: Rule[] = [
+  [/^system\.classIdentifier$/, 'class', 'Class'],
+  [/^system\.levels$/, 'classLevel', 'Class level'],
+  [/^system\.hd\b/, 'hitDie', 'Hit Die'],
+  [/^system\.primaryAbility\b/, 'primaryAbility', 'Primary ability'],
+  [/^system\.spellcasting\b/, 'spellcasting', 'Spellcasting'],
+  [/^system\.startingEquipment\b/, 'equipment', 'Starting equipment'],
+  [/^system\.wealth$/, 'wealth', 'Starting wealth'],
+];
 /** A document's own fields; an item on a creature is one. */
 const DOCUMENT: Rule[] = [
   ...ANY,
   [/^system\.description\.value$/, 'description', 'Description'],
+  [/^system\.description\.chat$/, 'chat', 'Chat description'],
   [/^system\.damage\b/, 'damage', 'Damage'],
   [/^system\.magicalBonus$/, 'bonus', 'Bonus'],
   [/^system\.armor\b/, 'armor', 'Armor Class'],
@@ -50,10 +125,32 @@ const DOCUMENT: Rule[] = [
   [/^system\.properties$/, 'properties', 'Properties'],
   [/^system\.(prerequisites|requirements)\b/, 'prerequisites', 'Prerequisites'],
   [/^system\.level$/, 'level', 'Level'],
+  [/^system\.type\b/, 'kind', 'Type'],
+  [/^system\.equipped$/, 'equipped', 'Equipped'],
+  [/^system\.proficient$/, 'proficient', 'Proficiency'],
+  [/^system\.quantity$/, 'quantity', 'Quantity'],
+  [/^system\.rarit(y|ies)$/, 'rarity', 'Rarity'],
+  [/^system\.school$/, 'school', 'School'],
+  [/^system\.method$/, 'method', 'Casting method'],
+  [/^system\.prepared$/, 'prepared', 'Prepared'],
+  [/^system\.materials\b/, 'materials', 'Material components'],
+  [/^system\.source\b/, 'source', 'Source'],
+  // A creature's are under `attributes`, a species' beside it.
+  [/^system\.(attributes\.)?movement\b/, 'speed', 'Speed'],
+  [/^system\.(attributes\.)?senses\b/, 'senses', 'Senses'],
+  ...CREATURE,
+  ...CHARACTER,
+  // A roll table's and a deck's, and a journal chapter's.
+  [/^description$/, 'description', 'Description'],
+  [/^formula$/, 'formula', 'Roll formula'],
+  [/^replacement$/, 'replacement', 'Drawing'],
+  [/^displayRoll$/, 'displayRoll', 'Roll in chat'],
+  [/^flags\.dnd5e\.title$/, 'chapterTitle', 'Chapter title'],
 ];
 const ACTIVITY: Rule[] = [
   ...ANY,
   [/^description\.value$/, 'description', 'Description'],
+  [/^description\.chatFlavor$/, 'chat', 'Chat note'],
   [/^damage\b/, 'damage', 'Damage'],
   [/^healing\b/, 'healing', 'Healing'],
   [/^attack\b/, 'attack', 'Attack'],
@@ -62,10 +159,14 @@ const ACTIVITY: Rule[] = [
   [/^range\b/, 'range', 'Range'],
   [/^target\.template\b/, 'area', 'Area'],
   [/^target\.affects\b/, 'targets', 'Targets'],
+  [/^target\.prompt$/, 'targetPrompt', 'Placing the area'],
+  [/^target\.override$/, 'targetOverride', 'Targeting'],
   [/^activation\b/, 'activation', 'Activation'],
   [/^duration\b/, 'duration', 'Duration'],
   [/^uses\b/, 'uses', 'Uses'],
   [/^consumption\b/, 'cost', 'Cost'],
+  [/^roll\b/, 'roll', 'Roll'],
+  [/^effects$/, 'applies', 'Effects applied'],
 ];
 const EFFECT: Rule[] = [
   ...ANY,
@@ -75,17 +176,49 @@ const EFFECT: Rule[] = [
   [/^duration\b/, 'duration', 'Duration'],
   [/^(transfer|disabled)$/, 'on', "When it's on"],
 ];
+const ADVANCEMENT: Rule[] = [
+  ...ANY,
+  [/^title$/, 'title', 'Title'],
+  [/^level$/, 'level', 'Level'],
+  [/^classRestriction$/, 'multiclass', 'Multiclassing'],
+  [/^hint$/, 'hint', 'Hint'],
+  [/^configuration\.(grants|mode)$/, 'proficiencies', 'Proficiencies'],
+  [/^configuration\.(choices|pool|restriction)\b/, 'choices', 'Choices'],
+  [/^configuration\.allowReplacements$/, 'replacements', 'Replacements'],
+  [/^configuration\.allowDrops$/, 'drops', 'Other picks'],
+  [/^configuration\.(items|optional)$/, 'granted', 'Granted'],
+  [
+    /^configuration\.(points|fixed|cap|max|locked|recommendation)\b/,
+    'abilityIncrease',
+    'Ability score increase',
+  ],
+  [/^configuration\.(scale|distance)\b/, 'scale', 'Table values'],
+  [/^configuration\.sizes$/, 'sizes', 'Size'],
+  [/^configuration\.spell\b/, 'spellSettings', 'Spell settings'],
+];
+const PAGE: Rule[] = [
+  ...ANY,
+  [/^text\.content$/, 'text', 'Text'],
+  [/^title\b/, 'pageTitle', 'Page title'],
+  [/^system\.tooltip$/, 'tooltip', 'Tooltip'],
+  [/^src$/, 'image', 'Image'],
+  [/^image\.caption$/, 'caption', 'Caption'],
+];
+const RESULT: Rule[] = [
+  ...ANY,
+  [/^description$/, 'description', 'Text'],
+  [/^(range|weight)$/, 'span', 'Roll'],
+  [/^documentUuid$/, 'link', 'Link'],
+  [/^drawn$/, 'drawn', 'Drawn'],
+];
 const RULES: Partial<Record<PartKind, Rule[]>> = {
   items: DOCUMENT,
   activities: ACTIVITY,
   effects: EFFECT,
-  advancement: ANY,
-  pages: ANY,
-  results: ANY,
+  advancement: ADVANCEMENT,
+  pages: PAGE,
+  results: RESULT,
 };
-
-/** A unit that's long text. */
-export const isProse = (key: string): boolean => key === 'description';
 
 /**
  * What a field belongs to. `docType` is the document's type, or that of the
@@ -103,128 +236,17 @@ export function unitOf(
     path,
     path,
   ];
-  // A feature has uses, a thing has charges.
-  const feature = docType === 'feat' && label === 'Charges';
-  return { key, label: feature ? 'Uses' : label };
+  // A feature has uses, a thing has charges; a species is a kind of creature.
+  if (docType === 'feat' && label === 'Charges') return { key, label: 'Uses' };
+  if (docType === 'race' && key === 'kind')
+    return { key: 'creatureType', label: 'Creature type' };
+  return { key, label };
 }
-
-const PROPERTY: Record<string, string> = {
-  ada: 'Adamantine',
-  amm: 'Ammunition',
-  fin: 'Finesse',
-  fir: 'Firearm',
-  foc: 'Focus',
-  hvy: 'Heavy',
-  lgt: 'Light',
-  lod: 'Loading',
-  mgc: 'Magical',
-  rch: 'Reach',
-  rel: 'Reload',
-  ret: 'Returning',
-  sil: 'Silvered',
-  spc: 'Special',
-  thr: 'Thrown',
-  two: 'Two-Handed',
-  ver: 'Versatile',
-  vocal: 'Verbal',
-};
-/** Ranges and durations that are no number. */
-const NO_NUMBER: Record<string, string> = {
-  self: 'Self',
-  touch: 'Touch',
-  any: 'Any distance',
-  inst: 'Instant',
-  perm: 'Permanent',
-};
-
-const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const joined = (said: unknown[], by = ', '): string =>
-  said.filter(Boolean).join(by);
-/** "10 gp". */
-const amount = (v: Obj, unit: unknown): string =>
-  str(v.value) && joined([str(v.value), str(unit)], ' ');
-
-function range(r: Obj): string {
-  const far = joined([str(r.value), str(r.long)], '/');
-  if (!far) return NO_NUMBER[str(r.units)] ?? '';
-  const feet = !r.units || r.units === 'ft';
-  return feet ? reach({ range: { value: far } }) : `${far} ${str(r.units)}`;
-}
-
-function targets(t: Obj): string {
-  const type = words(str(t.type));
-  const n = str(t.count);
-  if (!n || !type) return upper(n || type);
-  return n === '1' ? `1 ${type}` : many(n, type).replace(/ys$/, 'ies');
-}
-
-function damages(f: Obj): string {
-  const held = obj(f.damage);
-  if (!held.base && !held.versatile) return button({ damage: held });
-  const two = damage(obj(held.versatile));
-  return joined([damage(obj(held.base)), two && `${two} in two hands`]);
-}
-
-/** HTML as the text it reads as, a line for each block. */
-function textOf(html: string): string {
-  const text = html
-    .replace(/<br[^>]*>|<\/(?:p|li|tr|h\d|div|section|blockquote)>/gi, '\n')
-    .replace(/<\/t[dh]>/gi, ' ')
-    .replace(/<[^>]+>/g, '');
-  return decoded(text)
-    .replace(/[^\S\n]+/g, ' ')
-    .replace(/ ?\n\s*/g, '\n')
-    .trim();
-}
-
-/**
- * The words for each unit that has them, from the fields that hold it. An
- * activity's go through `button`, given that field alone.
- */
-const SAID: Record<string, (fields: Obj) => string> = {
-  description: ({ description: d }) => textOf(str(isObj(d) ? d.value : d)),
-  damage: damages,
-  healing: (f) =>
-    f.healing ? button({ type: 'heal', healing: f.healing }) : '',
-  attack: (f) => (f.attack ? button({ type: 'attack', attack: f.attack }) : ''),
-  save: (f) => (f.save ? button({ type: 'save', save: f.save }) : ''),
-  check: (f) => (f.check ? button({ type: 'check', check: f.check }) : ''),
-  range: (f) => range(obj(f.range)),
-  area: (f) => reach({ target: f.target }),
-  targets: (f) => targets(obj(obj(f.target).affects)),
-  activation: timing,
-  duration: (f) =>
-    button({ duration: f.duration }) ||
-    (NO_NUMBER[str(obj(f.duration).units)] ?? ''),
-  uses: (f) => {
-    const max = str(obj(f.uses).max);
-    return max && upper(joined([shown(max), recovery(obj(f.uses))]));
-  },
-  cost: (f) => button({ consumption: f.consumption }),
-  bonus: (f) => str(f.magicalBonus).replace(/^(?=\d)/, '+'),
-  armor: (f) => str(obj(f.armor).value),
-  attunement: (f) => upper(str(f.attunement)),
-  price: (f) => amount(obj(f.price), obj(f.price).denomination),
-  weight: (f) => amount(obj(f.weight), obj(f.weight).units),
-  properties: (f) =>
-    joined(
-      list(f.properties).map((p) => PROPERTY[str(p)] ?? upper(words(str(p)))),
-    ),
-  prerequisites: (f) => {
-    const level = str(obj(f.prerequisites).level);
-    return joined([str(f.requirements), level && `level ${level}`]);
-  },
-  changes: (f) => upper(changesSaid(objs(f.changes)).join(', ')),
-  statuses: (f) => joined(list(f.statuses).map((s) => upper(words(str(s))))),
-  on: (f) => {
-    if (!f.transfer) return 'When something applies it';
-    return f.disabled ? 'Switch it on when it applies' : 'Always on';
-  },
-};
 
 /** A unit in words; '' when it has none, or no value. */
 function wordsOf(at: Obj, key: string): string {
-  return hasWords(key) ? SAID[key]({ ...at, ...obj(at.system) }) : '';
+  const system = isObj(at.system) ? at.system : {};
+  return hasWords(key) ? SAID[key]({ ...at, ...system }) : '';
 }
 
 /** What's at a path; a step into a list is its place. */
@@ -235,6 +257,9 @@ export function valueAt(at: unknown, path: string): unknown {
       value && typeof value === 'object' ? (value as Obj)[key] : undefined;
   return value;
 }
+
+const joined = (said: string[], by = ', '): string =>
+  said.filter(Boolean).join(by);
 
 /** The fields themselves; '' when none has a value. `bare`: a lone one without its path. */
 export function fieldsOf(at: Obj, paths: string[], bare: boolean): string {
@@ -281,7 +306,7 @@ export function partNames(parts: DocPart[]): Map<DocPart, string> {
   );
 }
 
-/** A unit's value: in `plainParts`' words, else the fields in `paths` as they are. */
+/** A unit's value: in doc-words.ts's words, else the fields in `paths` as they are. */
 export function shownUnit(at: Obj, key: string, paths: string[]): string {
   return (
     wordsOf(at, key) || fieldsOf(at, paths, !hasWords(key) || isProse(key))
@@ -292,11 +317,41 @@ export function shownUnit(at: Obj, key: string, paths: string[]): string {
 export function shownPart(kind: PartKind | null, data: Obj): string {
   if (kind === 'activities') return button(data) || 'A button, no roll';
   if (kind === 'effects') return effect(data);
+  if (kind === 'advancement') return advancementName(data);
+  if (kind === 'results') {
+    const text = textOf(str(data.description)) || str(data.name);
+    return joined([rolled(data), text], ': ');
+  }
   return str(data.name) || str(data.title) || upper(words(str(data.type)));
 }
 
-/** What a part is called. */
-const partName = (p: DocPart): string =>
-  p.kind === 'activities'
-    ? buttonName(p.data)
-    : textOf(p.name) || upper(words(p.type));
+/** dnd5e's titles for an advancement that has none of its own. */
+const ADVANCEMENT_TYPE: Record<string, string> = {
+  HitPoints: 'Hit points',
+  ItemGrant: 'Features',
+  ItemChoice: 'Choice',
+  Trait: 'Proficiencies',
+  AbilityScoreImprovement: 'Ability Score Improvement',
+  ScaleValue: 'Table values',
+  Size: 'Size',
+  Subclass: 'Subclass',
+};
+
+/** Its title and level: several go by one title. */
+function advancementName(data: Obj): string {
+  const type = str(data.type);
+  const title =
+    str(data.title) ||
+    str(data.name) ||
+    (ADVANCEMENT_TYPE[type] ?? upper(words(type)));
+  const level = Number(data.level) ? `level ${str(data.level)}` : '';
+  return joined([title, level]);
+}
+
+/** What a part is called; a result with no name, by its roll. */
+function partName(p: DocPart): string {
+  if (p.kind === 'activities') return buttonName(p.data);
+  if (p.kind === 'advancement') return advancementName(p.data);
+  if (p.kind === 'results') return str(p.data.name) || `Roll ${rolled(p.data)}`;
+  return textOf(p.name) || upper(words(p.type));
+}

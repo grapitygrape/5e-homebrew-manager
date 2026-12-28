@@ -12,7 +12,7 @@ export interface PlainPart {
   value: string;
 }
 
-const ABILITY: Record<string, string> = {
+export const ABILITY: Record<string, string> = {
   str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma',
 };
 const TIMING: Record<string, string> = {
@@ -33,7 +33,7 @@ const UNTIL: Record<string, string> = {
   targetStart: 'the start of its next turn', targetEnd: 'the end of its next turn',
   turnEnd: 'the end of this turn', shortRest: 'a Short Rest', longRest: 'a Long Rest',
 };
-const SKILL: Record<string, string> = {
+export const SKILL: Record<string, string> = {
   acr: 'Acrobatics', ani: 'Animal Handling', arc: 'Arcana', ath: 'Athletics', dec: 'Deception', his: 'History', ins: 'Insight', itm: 'Intimidation', inv: 'Investigation',
   med: 'Medicine', nat: 'Nature', prc: 'Perception', prf: 'Performance', per: 'Persuasion', rel: 'Religion', slt: 'Sleight of Hand', ste: 'Stealth', sur: 'Survival',
 };
@@ -207,7 +207,7 @@ function change(c: Obj): Said {
 
   if (/roll\.mode$|\.mode$/.test(key)) {
     const what = rollOf(key);
-    if (what) return [Number(v) < 0 ? 'disadvantage on ' : 'advantage on ', what, ''];
+    if (what) return [Number(v) < 0 ? 'disadvantage on ' : Number(v) ? 'advantage on ' : 'neither advantage nor disadvantage on ', what, ''];
   }
   const trained = /^(skills|tools|abilities)\.(\w+)\.(?:value|proficient)$/.exec(key);
   if (trained && (trained[1] !== 'abilities' || key.endsWith('proficient'))) {

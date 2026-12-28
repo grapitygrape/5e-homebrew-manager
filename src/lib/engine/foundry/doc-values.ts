@@ -133,6 +133,22 @@ function withValue(at: Obj, path: string, value: unknown): Obj {
 }
 
 /**
+ * The scaling step a new damage starts with, its scaling off: it says nothing.
+ * On a damage both sides have it's listed like any other.
+ */
+function saysNothing(a: Obj, b: Obj, path: string): boolean {
+  const damage = /^(.*)\.scaling\.number$/.exec(path)?.[1];
+  if (!damage) return false;
+  const [x, y] = [a, b].map((at) => valueAt(at, damage));
+  const added = x ?? y;
+  return (
+    (x === undefined || y === undefined) &&
+    valueAt(added, 'scaling.number') === 1 &&
+    !valueAt(added, 'scaling.mode')
+  );
+}
+
+/**
  * The fields that differ at or under `path` and that a unit's words don't say.
  * One is said when the words of each side that has it would change with it.
  * What holds it is looked at first: an entry the words skip is skipped whole,
@@ -145,7 +161,9 @@ function unsaidIn(
   words: (at: Obj) => string,
   ids: ReadonlySet<string>,
 ): string[] {
-  const leaves = differing(foundry, file, path, ids);
+  const leaves = differing(foundry, file, path, ids).filter(
+    (leaf) => !saysNothing(foundry, file, leaf),
+  );
   if (!leaves.length) return [];
   const isNone = (v: unknown) => ['', '[]'].includes(plainValue(v, ids));
   const sides = [
@@ -198,9 +216,13 @@ export function valuesOf(
   key: string,
   paths: string[],
   ids: ReadonlySet<string>,
+  holdsParts: boolean,
 ): { foundry: string | null; file: string | null } {
   const words = (at: Obj) => shownUnit(at, key, []);
-  const [theirs, ours] = [foundry, file].map(withoutParts);
+  // An activity's `effects` are the ones it applies, not parts of its own.
+  const [theirs, ours] = holdsParts
+    ? [foundry, file].map(withoutParts)
+    : [foundry, file];
   const alike = words(theirs) === words(ours);
   let value: (at: Obj) => string;
   if (!hasWords(key) || (alike && isProse(key)))

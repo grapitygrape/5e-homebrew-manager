@@ -308,7 +308,7 @@ export function compareDoc(
         under: known ? under : 'unknown',
         pick: !known ? null : under === 'file' ? 'file' : 'foundry',
         paths,
-        ...valuesOf(theirs, ours, key, paths, ids),
+        ...valuesOf(theirs, ours, key, paths, ids, holdsParts(kind)),
         prose: isProse(key),
       });
     }

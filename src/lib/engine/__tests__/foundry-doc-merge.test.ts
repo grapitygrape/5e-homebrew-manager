@@ -288,7 +288,7 @@ describe('parts and whole documents', () => {
     const { differences, file: aligned } = compare(all(two, { file, foundry }));
     expect(differences.map((d) => [d.heading, d.what, d.under])).toEqual([
       ['Tide Lantern › Scald', 'Range', 'foundry'],
-      ['Tide Lantern › Shade', 'description.chatFlavor', 'file'],
+      ['Tide Lantern › Shade', 'Chat note', 'file'],
     ]);
     const out = takeUnits(
       foundry,
@@ -583,7 +583,7 @@ describe('what is shown', () => {
     const v = all(table(SHADE), { file: table(SCALD) });
     expect(only(v)).toMatchObject({
       heading: 'Tide Lantern › The Tide',
-      what: 'documentUuid',
+      what: 'Link',
       under: 'file',
     });
   });
@@ -1000,7 +1000,164 @@ describe('takeUnits', () => {
     };
   }
 
-  for (const [name, v] of Object.entries({ ...fixtures, wordy }))
+  // The other kinds: much changed, added and taken away at once.
+  const wight: Obj = {
+    _id: 'wightactor000001',
+    name: 'Candle Wight',
+    type: 'npc',
+    system: {
+      abilities: { str: { value: 10, proficient: 0 } },
+      skills: { ste: { value: 1 } },
+      attributes: {
+        ac: { calc: 'flat', flat: 12 },
+        hp: { value: 9, max: 9, formula: '2d8' },
+        movement: { walk: '30', units: 'ft', hover: false },
+        senses: { units: 'ft', ranges: { darkvision: 60 }, special: '' },
+      },
+      details: { cr: 0.25, type: { value: 'undead' }, alignment: 'Neutral' },
+      traits: {
+        size: 'med',
+        di: { value: ['poison'], bypasses: [], custom: '' },
+        ci: { value: [], custom: '' },
+        languages: { value: ['common'], custom: '', communication: {} },
+      },
+      resources: { legact: { max: 0, spent: 0 } },
+      source: { book: 'TTR', page: '', rules: '2024', revision: 1 },
+    },
+    items: [],
+    effects: [],
+  };
+  const chandler: Obj = {
+    _id: 'chandlerclass001',
+    name: 'Chandler',
+    type: 'class',
+    system: {
+      levels: 1,
+      hd: { denomination: 'd8', spent: 0 },
+      primaryAbility: { value: ['int'], all: true },
+      spellcasting: { progression: 'none', ability: '' },
+      advancement: {
+        wickgrant0000001: {
+          _id: 'wickgrant0000001',
+          type: 'ItemGrant',
+          level: 1,
+          title: '',
+          configuration: { items: [{ uuid: 'a.wick' }], optional: false },
+        },
+        wicktrait0000001: {
+          _id: 'wicktrait0000001',
+          type: 'Trait',
+          level: 1,
+          configuration: { mode: 'default', grants: ['saves:int'] },
+        },
+        wickscale0000001: {
+          _id: 'wickscale0000001',
+          type: 'ScaleValue',
+          configuration: { type: 'number', scale: { 1: { value: 2 } } },
+        },
+      },
+    },
+  };
+  const hazards: Obj = {
+    _id: 'hazardtable00001',
+    name: 'Road Hazards',
+    formula: '1d6',
+    replacement: true,
+    displayRoll: true,
+    description: '<p>Roll on the road.</p>',
+    results: [
+      {
+        _id: 'mudresult0000001',
+        type: 'text',
+        name: '',
+        range: [1, 3],
+        weight: 3,
+        description: 'Mud',
+      },
+    ],
+  };
+  const road: Obj = {
+    _id: 'roadjournal00001',
+    name: 'The Road',
+    pages: [
+      {
+        _id: 'roadpage00000001',
+        name: 'Ruts',
+        type: 'text',
+        title: { show: true, level: 1 },
+        text: { format: 1, content: '<p>It is long.</p>' },
+      },
+    ],
+  };
+  const CLASS = 'system.advancement';
+  const others: Record<string, Versions> = {
+    'a creature': all(wight, {
+      file: set(wight, {
+        'system.abilities.str': { value: 14, proficient: 1, max: 20 },
+        'system.skills.ste': { value: 2, bonuses: { check: '+1' } },
+        'system.attributes.ac': { calc: 'natural', flat: 15 },
+        'system.attributes.hp': { value: 20, max: 30, formula: '5d8' },
+        'system.attributes.movement': { walk: '0', fly: '30', hover: true },
+        'system.attributes.senses.ranges': { blindsight: 10 },
+        'system.details.cr': 3,
+        'system.details.type': { value: 'custom', custom: 'Wax', swarm: 'sm' },
+        'system.traits.di': { value: [], bypasses: ['mgc'], custom: 'ash' },
+        'system.traits.languages.communication': {
+          telepathy: { value: 60, units: 'ft' },
+        },
+        'system.resources.legact': { max: 3, spent: 1 },
+        'system.source.page': '4',
+      }),
+    }),
+    'a class': all(chandler, {
+      file: set(chandler, {
+        'system.levels': 2,
+        'system.hd': { denomination: 'd10', spent: 1, additional: '2' },
+        'system.primaryAbility': { value: ['int', 'wis'], all: false },
+        'system.spellcasting': {
+          progression: 'full',
+          ability: 'int',
+          preparation: { formula: '@abilities.int.mod' },
+        },
+        [`${CLASS}.wickgrant0000001.configuration`]: {
+          items: [{ uuid: 'a.flame' }],
+          optional: true,
+        },
+        [`${CLASS}.wickgrant0000001.level`]: 2,
+        [`${CLASS}.wicktrait0000001.configuration`]: {
+          mode: 'expertise',
+          grants: ['skills:prc'],
+          choices: [{ count: 2, pool: ['skills:*'] }],
+          allowReplacements: true,
+        },
+        [`${CLASS}.wickscale0000001.configuration.scale`]: {
+          1: { number: 2, faces: 6 },
+          5: { value: 4 },
+        },
+      }),
+    }),
+    'a table': all(hazards, {
+      file: set(hazards, {
+        formula: '1d8',
+        replacement: false,
+        displayRoll: false,
+        description: '<p>Roll at dusk.</p>',
+        'results.0.range': [1, 4],
+        'results.0.weight': 6,
+        'results.0.drawn': true,
+        'results.0.description': 'Deep mud',
+      }),
+    }),
+    'a journal': all(road, {
+      file: set(road, {
+        'pages.0.name': 'Bees',
+        'pages.0.title': { show: false, level: 2 },
+        'pages.0.text': { format: 2, content: '<p>It is short.</p>' },
+      }),
+    }),
+  };
+
+  for (const [name, v] of Object.entries({ ...fixtures, wordy, ...others }))
     it(`writes nothing it doesn't say, twice: ${name}`, () => {
       saysAll(v);
       const next = updated(v);
