@@ -69,6 +69,7 @@ function pageOf(ticked: string[], over: Partial<Record<keyof SendPage, unknown>>
     ran: false,
     canGoOn: false,
     busy: false,
+    sending: null,
     phase: '',
     problem: '',
     asking: {},
@@ -162,6 +163,20 @@ describe('TranslateStep', () => {
     expect(isDisabled(actionTag(none, 'start'))).toBe(true);
     const todo = [{ id: 'x', name: 'Hollow Step', kind: 'spell', is: 'new' }];
     expect(isDisabled(actionTag(step(pageOf(['Hollow Step'], { todo, total: 1 })), 'start'))).toBe(false);
+  });
+
+  it('takes no start and no pasted answer while the book is being sent from elsewhere', () => {
+    const meta = { id: 'c', kind: 'spell', label: 'Spells', families: [], records: [{ id: 'x', key: { prop: 'spell', name: 'Hollow Step', source: 'S' }, hash: '', reasons: [] }], tokens: 1, promptTokens: 1, createdAt: '' };
+    const todo = [{ id: 'x', name: 'Hollow Step', kind: 'spell', is: 'new' }];
+    // An entry's own send, and the ticked ones': the second is named ''.
+    for (const sending of ['Hollow Step', '']) {
+      const fresh = step(pageOf(['Hollow Step'], { sending, todo, total: 1, uncheckedInBook: 4 }));
+      expect(isDisabled(actionTag(fresh, 'start'))).toBe(true);
+      expect(isDisabled(actionTag(fresh, 'check-all'))).toBe(true);
+      const by = step(pageOf(['Hollow Step'], { sending, byHand: true, waiting: [meta], pasteError: {}, todo, total: 1 }));
+      // The box takes no drop, and its button saves nothing.
+      expect(actionTag(by, 'drop-reply')).toContain('aria-disabled="true"');
+    }
   });
 
   it('offers to check the whole book only while that is more than Start does', () => {

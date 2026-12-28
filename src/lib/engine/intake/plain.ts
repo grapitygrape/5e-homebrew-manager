@@ -190,8 +190,10 @@ function rollOf(key: string): string | undefined {
 function advantage(how: string, n: number): string {
   if (how === 'subtract') return n > 0 ? 'takes away advantage on ' : n < 0 ? 'takes away disadvantage on ' : 'no effect on ';
   if (how === 'multiply') return 'no effect on ';
-  if (n < 0) return how === 'upgrade' ? 'no effect on ' : 'disadvantage on ';
-  if (n > 0) return how === 'downgrade' ? 'no effect on ' : 'advantage on ';
+  if (how === 'override' && n) return n > 0 ? 'always advantage on ' : 'always disadvantage on ';
+  // Upgrading also shuts out disadvantage, and downgrading advantage.
+  if (n < 0) return how === 'upgrade' ? 'no effect on ' : how === 'downgrade' ? 'disadvantage and no advantage on ' : 'disadvantage on ';
+  if (n > 0) return how === 'downgrade' ? 'no effect on ' : how === 'upgrade' ? 'advantage and no disadvantage on ' : 'advantage on ';
   return ({ downgrade: 'no advantage on ', upgrade: 'no disadvantage on ', override: 'neither advantage nor disadvantage on ' })[how] ?? 'no effect on ';
 }
 

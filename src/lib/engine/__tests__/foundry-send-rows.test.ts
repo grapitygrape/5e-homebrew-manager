@@ -78,6 +78,15 @@ describe('rows of a send', () => {
     expect(goes(['Beeswax Waxborn'])).toEqual(['race: Beeswax Waxborn', 'race: Slow Melt', 'race: Sweet Smell']);
   });
 
+  it('takes the base traits to translate when its name has parentheses already', () => {
+    const brew = copy();
+    (brew.race as Obj[])[0].name = 'Waxborn (Old)';
+    (brew.subrace as Obj[])[0].raceName = 'Waxborn (Old)';
+    const species = rowsOf(brew).filter((r) => r.group === 'species');
+    expect(species.map((r) => r.name)).toEqual(['Beeswax Waxborn (Old)']);
+    expect(species[0].records.join()).toContain('slow melt');
+  });
+
   it("sends an item's table with the item", () => {
     const sent = goes(['Cinder Box']);
     expect(sent).toHaveLength(2);
