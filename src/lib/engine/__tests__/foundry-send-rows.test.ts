@@ -242,3 +242,46 @@ describe('the row that holds an object of the file', () => {
     expect(at('table', first('table'), rowsOf(brew))).toBeUndefined();
   });
 });
+
+describe('the row of an object that has no records or entity of its own', () => {
+  const rows = rowsOf(BREW);
+  const at = (prop: string, entity: Obj, among = rows) => rowAt(among, prop, entity)?.name;
+  const first = (prop: string) => (BREW[prop] as Obj[])[0];
+
+  it("is a subrace's merged species, else its species", () => {
+    expect(at('subrace', first('subrace'))).toBe('Beeswax Waxborn');
+    const plain = rowsOf({ ...copy(), subrace: [] });
+    expect(at('subrace', first('subrace'), plain)).toBe('Waxborn');
+    expect(at('subrace', { ...first('subrace'), raceName: 'Gone' })).toBeUndefined();
+  });
+
+  it("is the class's, subclass's, species' or background's that a feature names, when the file doesn't have that", () => {
+    const of = { source: S, classSource: 'OTH', className: 'Tanner', level: 1 };
+    const features: [string, string, Obj][] = [
+      ['class', 'classFeature', { ...of, name: 'Scrape' }],
+      ['class', 'subclassFeature', { ...of, name: 'Soak', subclassShortName: 'Bark', subclassSource: S }],
+      ['race', 'raceFeature', { name: 'Keen Ear', source: S, raceName: 'Mothkin', raceSource: 'OTH' }],
+      ['background', 'backgroundFeature', { name: 'Hearth', source: S, backgroundName: 'Drover', backgroundSource: 'OTH' }],
+    ];
+    // What the exporter would make of them, each with the record it names.
+    const made = features.map(([key, prop, f], i) => ({ key, label: key, documents: [{ name: String(f.name), data: { _id: `feature${i}` }, record: { prop, ...f } }] }));
+    const among = rowsOf(BREW, [...build(BREW), ...made]);
+    expect(features.map(([, prop, f]) => at(prop, f, among))).toEqual(['Tanner', 'Bark (Tanner)', 'Mothkin', 'Drover']);
+    // With no document there's no row.
+    expect(features.map(([, prop, f]) => at(prop, f))).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it("is the book's for its place in the index", () => {
+    expect(at('book', first('book'))).toBe('The Tallow Road');
+    expect(at('book', { ...first('book'), id: 'GONE' })).toBeUndefined();
+  });
+
+  it("is the journal's for a group of tables nobody rolls on", () => {
+    const prices = { name: 'Candle Prices', source: S, tables: [{ colLabels: ['Candle', 'Price'], rows: [['Tallow', '1 cp']] }] };
+    const brew = { ...copy(), table: [], tableGroup: [prices] };
+    const among = rowsOf(brew);
+    expect(at('tableGroup', prices, among)).toBe('Tables without dice');
+    const rolled = { name: 'Unwritten', source: S, tables: [(BREW.table as Obj[])[0]] };
+    expect(at('tableGroup', rolled, among)).toBeUndefined();
+  });
+});

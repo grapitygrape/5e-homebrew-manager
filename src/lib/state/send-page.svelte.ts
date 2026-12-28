@@ -11,8 +11,8 @@
  *
  * ONE ENTRY
  *   `prepareOnly` and `sendOnly` do the same for one entry, ticked or not,
- *   and leave the ticks and the step as they are. While it is prepared, only
- *   its records count (`#only`).
+ *   and leave the ticks and the step as they are. While it is prepared, or
+ *   asked again with `only`, only its records count (`#only`).
  *
  * FLOW
  *   `start` writes the requests and the picked agent answers them, a few at a
@@ -214,9 +214,9 @@ export class SendPage {
   #turn: Promise<unknown> = Promise.resolve();
   #runs = new Set<string>();
   #opened = false;
-  /** Entries the creator asked for again on this page: asked even when unticked since. */
+  /** Entries asked for again, prepared by themselves or answered by hand on this page: they count even when unticked. */
   #askedAgain = $state.raw<ReadonlySet<string>>(new Set());
-  /** The records of the one entry being prepared; null otherwise. */
+  /** The records of the one entry a run is about; null otherwise. */
   #only = $state.raw<ReadonlySet<string> | null>(null);
   #book = $state.raw<SendBook | null>(null);
   #ticked = $state.raw<ReadonlySet<string>>(new Set());
@@ -277,7 +277,7 @@ export class SendPage {
     );
   }
 
-  /** The requests to answer: those that hold something ticked, or asked again. */
+  /** The requests to answer: those that hold something ticked, or asked again; in a run for one entry, only its own. */
   waiting = $derived<IntakeCallMeta[]>(this.#requests(this.#counts));
 
   /** Every answered entry of the book. */
@@ -324,7 +324,8 @@ export class SendPage {
   /** The ticked entries by kind, and how far each is. */
   progress = $derived.by<GroupProgress[]>(() => {
     const done = this.busy ? this.#answered : this.#settled;
-    const wanted = (this.entries ?? []).filter((e) => this.#wanted.has(e.id));
+    const mine = this.#only ?? this.#wanted;
+    const wanted = (this.entries ?? []).filter((e) => mine.has(e.id));
     return SEND_GROUPS.flatMap(({ id, label }) => {
       const own = wanted.filter((e) => e.kind === id);
       return own.length ? [{ id, label, total: own.length, done: own.filter((e) => e.is === 'same' && done.has(e.id)).length }] : [];
@@ -583,20 +584,28 @@ export class SendPage {
   /** `start` for one entry; `again`: as if for the first time. */
   prepareOnly(row: SendRow, { again = false }: { again?: boolean } = {}): Promise<void> {
     return this.#run(async () => {
+      // Set before the file is read, for an ask again made meanwhile.
       this.#only = new Set(row.records);
+      this.phase = 'reading-file';
+      const ctx = await this.#context(true);
+      // As the file has it now: it may have more in it than `row`, or be gone.
+      const records = this.rows.find((r) => r.id === row.id)?.records ?? [];
+      this.#only = new Set([...records, ...[...this.#only].filter((id) => !row.records.includes(id))]);
+      if (!this.#only.size) return this.#look(ctx);
       // So a request answered by hand later still counts.
-      this.#askedAgain = new Set([...this.#askedAgain, ...row.records]);
+      this.#askedAgain = new Set([...this.#askedAgain, ...records]);
       if (again) {
-        await this.#alone(() => startOver(this.file, this.#only!));
+        await this.#alone(() => startOver(this.file, new Set(records)));
         this.#saved(false);
       }
-      await this.#translate(false, false);
+      await this.#translate(false, false, ctx);
     });
   }
 
-  async #translate(readAccepted = false, move = true): Promise<void> {
+  /** `read`: the file, when the caller has just read it. */
+  async #translate(readAccepted = false, move = true, read?: IntakeContext): Promise<void> {
     this.phase = 'reading-file';
-    const ctx = await this.#context(true);
+    const ctx = read ?? (await this.#context(true));
     await this.#alone(async () => {
       // Answers kept when the app closed before they were checked.
       await checkIntakeReplies(this.file, { ctx });
@@ -808,12 +817,12 @@ export class SendPage {
       const { [call]: _kept, ...rest } = this.pasteError;
       this.pasteError = rest;
       this.note = '';
-      // A request with nothing ticked in it is one entry's own, and leaves the step alone.
-      const ticked = this.files?.calls
-        .find((c) => c.id === call)
-        ?.records.some((r) => [r.id, ...(r.twins ?? []).map((t) => t.id)].some((id) => this.#wanted.has(id)));
+      const ids = this.files?.calls.find((c) => c.id === call)?.records.flatMap((r) => [r.id, ...(r.twins ?? []).map((t) => t.id)]) ?? [];
+      // So an answer that fails the check is asked again, also on a page opened since the request was made.
+      this.#askedAgain = new Set([...this.#askedAgain, ...ids]);
       await this.#check(ctx, call);
-      await this.#work(ctx, !!ticked);
+      // A request with nothing ticked in it is one entry's own, and leaves the step alone.
+      await this.#work(ctx, ids.some((id) => this.#wanted.has(id)));
     });
 
   // ---- looking over ----
@@ -847,8 +856,11 @@ export class SendPage {
   looksRight = (id: string): Promise<void> => this.#decide(id, { decision: 'accept' });
   asTextOnly = (id: string): Promise<void> => this.#decide(id, { decision: 'reject' });
 
-  /** Ask for one again with what to change; the agent starts on it while the creator goes on. */
-  async askAgain(id: string, note: string): Promise<void> {
+  /**
+   * Ask for one again with what to change; the agent starts on it while the creator goes on. `only`: its entry,
+   * to leave the other entries' requests and reads for later.
+   */
+  async askAgain(id: string, note: string, { only }: { only?: SendRow } = {}): Promise<void> {
     this.#askedAgain = new Set([...this.#askedAgain, id]);
     // Also into the run that is preparing another entry.
     if (this.#only) this.#only = new Set([...this.#only, id]);
@@ -856,6 +868,7 @@ export class SendPage {
     // A run under way picks it up when it gets there.
     if (this.busy) return;
     await this.#run(async () => {
+      if (only) this.#only = new Set([...only.records, id]);
       const ctx = await this.#context();
       await this.#alone(() => askFailedAgain(this.file, { ctx, wants: this.#counts }));
       await this.load();

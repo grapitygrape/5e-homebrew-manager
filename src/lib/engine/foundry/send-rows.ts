@@ -30,6 +30,7 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import { plainTables } from '../json-renderer/foundry/index.ts';
+import { subraceName } from '../json-renderer/race/resolve.ts';
 import { CREATURE_PARTS, SIDE_ARRAY, sourceOf, type IntakeFamily } from '../intake/families.ts';
 import { appliedHash, sameRecord, type IntakeOverlay } from '../intake/overlay.ts';
 import { recordKeyId, valueHash, type IntakeRecordKey } from '../intake/state.ts';
@@ -136,6 +137,11 @@ const linksOf = (d: { data: Obj }, live = false): Set<string> => {
   return new Set(found.map((m) => m[1]).filter((id) => id !== own));
 };
 
+/** The ids of the rows that aren't one record's. */
+const bookRow = (made: string, id: unknown): string => `${made}:${low(id)}`;
+const ruleRow = (kind: string): string => `rule:${kind}`;
+const deckRow = (name: unknown, source: unknown): string => `deck:${low(name)}|${low(source)}`;
+
 /** Where a document belongs, before the rows are made: the row's id and what a new one is made from. */
 interface Place {
   id: string;
@@ -239,7 +245,7 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
     if (made === 'book' || made === 'adventure') {
       const index = list(brew, made).filter((b) => low(b.id) === low(flags.book));
       return {
-        id: `${made}:${low(flags.book)}`,
+        id: bookRow(made, flags.book),
         group: 'book',
         name: String(index[0]?.name ?? flags.book),
         prop: made,
@@ -248,7 +254,7 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
     }
     if (made === 'rules') {
       const kind = String(flags.kind);
-      const id = `rule:${kind}`;
+      const id = ruleRow(kind);
       const name = RULE_NAMES[kind] ?? d.name;
       // The tables nobody rolls on are one journal beside the rules; the list also has the ones that are rolled on.
       if (kind === 'table') return { id, group: 'table', name, prop: kind, text: plainTables((prop) => list(brew, prop)).map((t) => [t.name, t.table]) };
@@ -257,7 +263,7 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
     if (made === 'deck') {
       const deck = entity('deck', flags.name, flags.source);
       return {
-        id: `deck:${low(flags.name)}|${low(flags.source)}`,
+        id: deckRow(flags.name, flags.source),
         group: 'deck',
         name: String(flags.name),
         prop: 'deck',
@@ -330,12 +336,22 @@ export function rowAt(rows: SendRow[], prop: string, entity: Obj): SendRow | und
   );
   if (own) return own;
   const byId = (rowId: string) => rows.find((r) => r.id === rowId);
-  if (prop === 'card') return byId(`deck:${low(entity.set)}|${low(entity.source)}`);
+  if (prop === 'card') return byId(deckRow(entity.set, entity.source));
   if (SIDE_OF[prop]) return rowAt(rows, SIDE_OF[prop], entity);
-  if (prop === 'bookData' || prop === 'adventureData') return byId(`${prop.slice(0, -'Data'.length)}:${low(entity.id)}`);
-  if (['condition', 'disease', 'status', 'variantrule'].includes(prop) || (prop === 'table' && plainTables(() => [entity]).length))
-    return byId(`rule:${prop}`);
-  return undefined;
+  const book = /^(book|adventure)(Data)?$/.exec(prop)?.[1];
+  if (book) return byId(bookRow(book, entity.id));
+  if (['condition', 'disease', 'status', 'variantrule'].includes(prop)) return byId(ruleRow(prop));
+  // Tables nobody rolls on are one journal, those of a group too.
+  if (prop === 'table' || prop === 'tableGroup') return plainTables((p) => (p === prop ? [entity] : [])).length ? byId(ruleRow('table')) : undefined;
+  if (prop === 'subrace') {
+    // The species it is merged into, else the one it is added to.
+    const { name, source, raceName, raceSource } = entity as Record<string, string | undefined>;
+    const merged = ownerOf({ prop: 'race', name: subraceName(String(raceName), name), source: source || raceSource });
+    return byId(merged!.id) ?? byId(ownerOf({ raceName, raceSource })!.id);
+  }
+  // A feature of something the file doesn't have.
+  const owner = ownerOf(key as IntakeRecordKey);
+  return owner ? byId(owner.id) : undefined;
 }
 
 /** A build's documents by `docKey`, and which go along with others: those in no row that they link to, and so on. */

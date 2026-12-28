@@ -148,10 +148,13 @@ let verdicts: Record<string, { verdict: string; why: string }>;
 let asked: string[];
 /** Names the agent refuses to answer about. */
 let refused: string[];
+/** Called while the agent is answering. */
+let during: (() => void) | null;
 
 const fenced = (v: unknown) => `\`\`\`json\n${JSON.stringify(v)}\n\`\`\``;
 
 async function ask({ prompt }: AgentAsk) {
+  during?.();
   if (prompt.includes('You check a finished translation')) {
     asked.push('read');
     const out: Record<string, unknown> = {};
@@ -237,6 +240,7 @@ beforeEach(() => {
   verdicts = {};
   asked = [];
   refused = [];
+  during = null;
 });
 
 const added = () => Object.values((disk.overlay as { records: Record<string, { key: { name: string } }> }).records).map((r) => r.key.name);
@@ -924,5 +928,93 @@ describe('one entry at a time', () => {
     page.tickAll(true);
     expect(page.linksOutOf(boots)).toHaveLength(1);
     expect(page.linksOutOf(rowOf(page, 'Cinderwax Candle'))).toEqual([]);
+  });
+});
+
+describe('one entry at a time, after review', () => {
+  const byHand = async () => {
+    const agent = new AgentPick({
+      agent: async () => null,
+      setAgent: async () => undefined,
+      options: async () => [],
+      ask: async () => ({ text: '', stopReason: 'end_turn' }),
+      stop: async () => undefined,
+      end: async () => undefined,
+    });
+    await agent.load();
+    const page = new SendPage('Tallow.json', { files: getIntakeFiles as () => Promise<IntakeFiles>, context: (f) => readIntakeContext(f) }, agent);
+    await page.open();
+    return page;
+  };
+  const trait = (name: string, text: string) => ({ type: 'entries', name, entries: [text] });
+  const waxborn = (...entries: object[]) => ({ name: 'Waxborn', source: 'TTR', size: ['M'], speed: 30, entries });
+  const records = () => Object.values((disk.state as IntakeState).records);
+
+  it('counts the progress of the entry being prepared, not of the ticked ones', async () => {
+    const page = await reopened();
+    const seen: number[][] = [];
+    during = () => seen.push([page.total, page.done]);
+    await page.prepareOnly(rowOf(page, 'Fenwalker Boots'));
+    expect(seen).toEqual([[1, 0], [1, 1]]);
+    expect(page.total).toBe(0);
+  });
+
+  it('asks again for a pasted answer that fails its check, also on a page opened since', async () => {
+    const before = await byHand();
+    await before.prepareOnly(rowOf(before, 'Fenwalker Boots'));
+    const page = await byHand();
+    const boots = rowOf(page, 'Fenwalker Boots');
+    const [call] = page.waitingOf(boots);
+    const effect = { foundryId: 'fenwalker', quote: 'words the book does not have', name: 'Fenwalker', transfer: true, changes: [{ key: 'system.traits.dr.value', mode: 'add', value: 'poison' }] };
+    await page.savePaste(call.id, fenced({ records: [{ key: { prop: 'item', name: 'Fenwalker Boots', source: 'TTR' }, verdict: 'change', why: 'Worn.', effects: [effect] }] }));
+    expect(records()).toMatchObject([{ status: 'sent', retried: true }]);
+    expect(page.waitingOf(boots)).toHaveLength(1);
+  });
+
+  it('keeps an ask again from the tab to its own entry', async () => {
+    disk.brew.spell = [SPARK];
+    const page = await reopened();
+    tick(page, ['Fenwalker Boots']);
+    await page.start();
+    refused = ['Tallow Spark'];
+    tick(page, ['Tallow Spark']);
+    await page.start();
+    refused = [];
+    const candle = rowOf(page, 'Cinderwax Candle');
+    await page.prepareOnly(candle);
+    // The boots have an answer the second read hasn't seen.
+    disk.overlay = emptyOverlay();
+    const boots = records().find((r) => r.key.name === 'Fenwalker Boots')!;
+    Object.assign(boots, { status: 'proposed', second: undefined });
+    await page.load();
+    page.step = 2;
+    asked = [];
+    await page.askAgain(candle.records[0], 'It lasts 8 hours', { only: candle });
+    expect(page.problem).toBe('');
+    expect(asked).toEqual(['Cinderwax Candle', 'read']);
+    expect(records().find((r) => r.key.name === 'Fenwalker Boots')!.second).toBeUndefined();
+    expect(status()['Tallow Spark']).toBe('sent');
+    expect(page.step).toBe(2);
+  });
+
+  it('prepares the entry as the file has it now', async () => {
+    disk.brew.race = [waxborn(trait('Slow Melt', 'You have resistance to cold damage.'))];
+    const page = await byHand();
+    const row = rowOf(page, 'Waxborn');
+    disk.brew.race = [waxborn(trait('Slow Melt', 'You have resistance to cold damage.'), trait('Bright Wick', 'You can light your hair.'))];
+    await page.prepareOnly(row);
+    const now = rowOf(page, 'Waxborn');
+    expect(page.waitingOf(now).flatMap((c) => c.records.map((r) => r.key.name))).toContain('Bright Wick');
+  });
+
+  it('asks nothing for an entry gone from the file since', async () => {
+    const page = await reopened();
+    await page.prepareOnly(rowOf(page, 'Fenwalker Boots'));
+    const boots = rowOf(page, 'Fenwalker Boots');
+    disk.brew.item = [CANDLE];
+    asked = [];
+    await page.prepareOnly(boots, { again: true });
+    expect([asked, page.problem]).toEqual([[], '']);
+    expect(records()[0].redo).toBeUndefined();
   });
 });
