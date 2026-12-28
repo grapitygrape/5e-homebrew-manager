@@ -5,6 +5,7 @@
  */
 import {
   GUIDES_FOR,
+  isAsked,
   outlineOf,
   type BuildCallState,
   type BuildConverted,
@@ -94,5 +95,9 @@ export const CONVERTED_PROPS = ['monster', 'monsterFluff', 'spell', 'background'
 /** The converter's own records, by brew list; a run from before requests wrote the magic items has those too. */
 export const convertedLists = (c: BuildConverted | undefined): [string, Obj[]][] =>
   [...CONVERTED_PROPS, 'item' as const, 'magicvariant' as const].map((p) => [p, c?.[p] ?? []]);
+
+/** Those no request writes: a request repeating one of these is told it is there already. */
+export const convertersOwn = (c: BuildConverted | undefined): [string, Obj[]][] =>
+  convertedLists(c).map(([prop, list]) => [prop, list.filter((r) => !isAsked(c, prop, r))]);
 
 export const normName = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');

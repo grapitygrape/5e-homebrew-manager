@@ -102,12 +102,16 @@ const DEFENSE_KEYS: [string, string][] = [
 /** `resist: ["poison"]`, or `[{ choose: { from: [...] } }]`, as trait keys. */
 function readDefenses(rec: Entity, notes: string[]): RaceReading['defenses'] {
   const out: RaceReading['defenses'] = { grants: [], choices: [] };
+  const key = (prefix: string, v: unknown) => {
+    const name = String(v).toLowerCase();
+    // dnd5e's key for a disease is "diseased".
+    return `${prefix}:${prefix === 'ci' && name === 'disease' ? 'diseased' : name}`;
+  };
   for (const [field, prefix] of DEFENSE_KEYS)
     for (const v of Array.isArray(rec[field])
       ? (rec[field] as unknown[])
       : []) {
-      if (typeof v === 'string')
-        out.grants.push(`${prefix}:${v.toLowerCase()}`);
+      if (typeof v === 'string') out.grants.push(key(prefix, v));
       else if (
         v &&
         typeof v === 'object' &&
@@ -116,9 +120,7 @@ function readDefenses(rec: Entity, notes: string[]): RaceReading['defenses'] {
         const c = (v as Raw).choose as Raw;
         out.choices.push({
           count: typeof c.count === 'number' ? c.count : 1,
-          pool: (c.from as unknown[]).map(
-            (x) => `${prefix}:${String(x).toLowerCase()}`,
-          ),
+          pool: (c.from as unknown[]).map((x) => key(prefix, x)),
         });
       } else notes.push(`${field}: an entry that isn't a name or a choice`);
     }

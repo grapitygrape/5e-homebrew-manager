@@ -69,6 +69,11 @@ describe('the second read: request and reply', () => {
     expect(text).not.toContain('"override":false');
   });
 
+  it('says which spells its subclass already gives, so a list of them is no fault', () => {
+    expect(secondReadPrompt([{ ...record(), spells: ['level 3: bane, shield'] }])).toContain('already puts on the sheet, prepared: no fault that this document lacks them\nlevel 3: bane, shield');
+    expect(secondReadPrompt([record()])).not.toContain('already puts on the sheet');
+  });
+
   it("says whether an attack adds the weapon's damage, which an empty field would hide", () => {
     const shown = documentToRead(doc) as { system: { activities: Record<string, { damage: { includeBase: boolean } }> } };
     expect(shown.system.activities.bbbbbbbbbbbbbbbb.damage.includeBase).toBe(true);

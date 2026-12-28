@@ -158,6 +158,12 @@ export interface BuildItemPassage {
   after?: string;
 }
 
+/** A record code found that a request writes. */
+export interface AskedRecord {
+  prop: 'spell' | 'background' | 'monster';
+  name: string;
+}
+
 /** The converter's records, kept in `source/converted.json`. Lists other than `monster` and `spell` are unset in a run started before they were kept. */
 export interface BuildConverted {
   monster: Obj[];
@@ -175,6 +181,13 @@ export interface BuildConverted {
   /** The book text the converter read, a section per chapter, and its contents. */
   book?: Obj[];
   contents?: Obj[];
+  /**
+   * Section id to the spells, backgrounds and creatures found in it that
+   * requests write (asked-records.ts). The converter's own reading of one
+   * lands only when no answer has it. Unset in a run from before: the
+   * converter's records are the file's.
+   */
+  asked?: Record<string, AskedRecord[]>;
   /** The converter's records that failed the schema check, taken out of the lists: set once they were checked. */
   rejected?: { prop: string; name: string; reason: string }[];
   /** Printed page = PDF page + pageOffset, drafted from the page numbers the PDF prints: the records' pages (unset: 0). */

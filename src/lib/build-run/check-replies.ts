@@ -7,16 +7,21 @@ import {
   checkSortReply,
   CONVERT_KIND,
   convertCalls,
+  apartNotes,
   headingOwners,
+  kindOf,
+  leftOut,
   missingSections,
   nameWords,
   outlineText,
   recordKey,
+  restSections,
   sectionItems,
   SORT_KIND,
   SORT_TEMPLATE,
   sortCalls,
   withItemRest,
+  withRest,
   type BuildCallState,
   type BuildFailure,
   type BuildState,
@@ -33,7 +38,7 @@ import {
   byFirstSection,
   callState,
   callTokensOf,
-  convertedLists,
+  convertersOwn,
   normName,
   nowIso,
   outlineFor,
@@ -61,6 +66,10 @@ function needRecord(call: BuildCallState, build: BuildState, outline: OutlineSec
       const s = byId.get(id);
       return !!s && tellTaleLines(lines, s.start, s.end).creature.length > 0;
     });
+  }
+  if (call.type === 'spell' || call.type === 'background') {
+    const rest = restSections(outline, lines, build.types);
+    return call.sections.filter((id) => !rest.has(id));
   }
   if (call.type !== 'item') return call.sections;
   const items = sectionItems(outline, lines, src.converted?.itemPassages, build.types);
@@ -104,17 +113,17 @@ export async function checkBuildReplies(
   const validate = (await io.validator?.().catch(() => null)) ?? undefined;
   const kept = await io.buildResults(file, Object.keys(build.calls));
 
-  // The records already converted, and their names: the converter's, and every request checked so far.
+  // The records already converted, and their names: the converter's own, and every request checked so far.
   const taken = new Set<string>();
   const have: Record<string, Obj[]> = {};
   const keep = (prop: string, list: Obj[]): void => {
     (have[prop] ??= []).push(...list);
     for (const r of list) taken.add(recordKey(prop, r));
   };
-  for (const [prop, list] of convertedLists(src.converted)) keep(prop, list);
+  for (const [prop, list] of convertersOwn(src.converted)) keep(prop, list);
   // A reply that repeats a record the converter made (a request names them) loses nothing: no failure.
   const converterMade = (f: BuildFailure): boolean =>
-    alreadyConverted(f) && !!f.name && convertedLists(src.converted).some(([prop, list]) => list.some((r) => recordKey(prop, r) === recordKey(prop, { name: f.name })));
+    alreadyConverted(f) && !!f.name && convertersOwn(src.converted).some(([prop, list]) => list.some((r) => recordKey(prop, r) === recordKey(prop, { name: f.name })));
   for (const c of Object.values(build.calls))
     if (c.status !== 'sent')
       for (const [prop, list] of Object.entries(kept[c.id]?.records ?? {})) keep(prop, list);
@@ -212,6 +221,10 @@ export async function checkBuildReplies(
           reason: sameName ? 'another record has this name, so this section’s record needs a name of its own' : 'the answer has no record of this section',
         });
       }
+      // A record found in one of its sections has to come back, by its name: the book's text embeds and links it so.
+      for (const { section, prop, name } of leftOut(src.converted, call.sections, type, got.records, have))
+        if (!failed.some((f) => f.section === section && (!f.name || normName(f.name) === normName(name))))
+          failed.push({ section, name, reason: `the answer has no ${kindOf(prop)} of this name` });
       for (const [prop, list] of Object.entries(got.records)) keep(prop, list);
       await io.saveBuildResult(file, call.id, { records: got.records, failed });
 
@@ -220,7 +233,8 @@ export async function checkBuildReplies(
         const redo = Object.fromEntries(bad.map((id) => [id, failureNote(failed.filter((f) => f.section === id))]));
         // An item is asked again with what the first request named for it, and its last sections.
         const items = type === 'item' ? sectionItems(outline, lines, src.converted?.itemPassages, build.types) : undefined;
-        const left = items ? withItemRest(bad, outline, build.types, items) : bad;
+        const rest = restSections(outline, lines, build.types);
+        const left = items ? withItemRest(bad, outline, build.types, items) : withRest(bad, outline, rest);
         const guides = await readGuides([type], io);
         again = convertCalls({
           sections: outline,
@@ -233,6 +247,8 @@ export async function checkBuildReplies(
           guides,
           callTokens,
           redo,
+          rest,
+          notes: apartNotes(src.converted, build.types, left, type),
           ...(items ? { items, baseItems: (await converterData(io, build.source)).baseItems } : {}),
           now,
         });

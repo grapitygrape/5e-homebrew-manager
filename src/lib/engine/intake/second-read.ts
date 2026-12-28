@@ -19,7 +19,7 @@
 import { isObj, type Obj } from '../../util.ts';
 import { overlayExport } from './dry-run.ts';
 import { currentOverlay, overlayRecord, withAccepted } from './overlay.ts';
-import { namedSpell } from './reading.ts';
+import { grantedSpells, namedSpell, type RecordDoc } from './reading.ts';
 import { parseJsonReply } from './reply.ts';
 import { buildReview, recordParagraphs, type IntakeFiles, type ReviewItem } from './review.ts';
 import type { IntakeContext } from './run.ts';
@@ -32,6 +32,8 @@ export interface SecondReadRecord {
   text: Obj;
   /** The document's data (reading.ts `RecordDoc`). */
   doc: Obj;
+  /** The spells its class's or subclass's own document gives. */
+  spells?: string[];
 }
 
 /** About this much of records in one request, and no more than this many. */
@@ -129,6 +131,7 @@ const entryText = (n: number, r: SecondReadRecord): string =>
     recordParagraphs(r.text).map((p) => (p.heading ? `**${p.text}**` : p.text)).join('\n'),
     '--- Its own fields',
     JSON.stringify(ownFields(r.text)),
+    ...(r.spells?.length ? ['--- Spells its class or subclass already puts on the sheet, prepared: no fault that this document lacks them', r.spells.join('; ')] : []),
     '--- The Foundry document',
     JSON.stringify(documentToRead(r.doc)),
   ].join('\n');
@@ -200,7 +203,11 @@ export function unreadDocuments(ctx: IntakeContext, files: RunFiles, accepted?: 
   return unreadItems(files, accepted).flatMap((i) => {
     const doc = docs.get(i.id);
     const text = ctx.record.get(i.id)?.text;
-    return doc && text ? [{ id: i.id, name: i.key.name, text, doc }] : [];
+    const fam = ctx.family.get(ctx.familyOfRecord.get(i.id) ?? '');
+    const parent = fam && /^(?:sub)?class:/.test(fam.id) ? fam.records.find((r) => r.parent) : undefined;
+    const holder = parent && parent.id !== i.id ? docs.get(parent.id) : undefined;
+    const spells = holder ? grantedSpells({ data: holder } as RecordDoc, ctx.reading.names) : [];
+    return doc && text ? [{ id: i.id, name: i.key.name, text, doc, ...(spells.length ? { spells } : {}) }] : [];
   });
 }
 

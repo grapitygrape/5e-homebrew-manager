@@ -828,6 +828,35 @@ function ownerFeatures(o: {
     place(f, choiceAdvancement(holder(f), c, replaceable, o.pools, ctx, notes));
   }
 
+  // Optional features a feature lists that nothing else gives: no count of
+  // its own, no progression. All of them may come with it, or some, and only
+  // its text says which, so each is the player's to take or leave.
+  const offered = new Set(
+    all.flatMap((f) => f.optionalOptions?.refs ?? []).map((r) => norm(r.name)),
+  );
+  for (const f of all) {
+    const uuids: { uuid: string; optional: boolean }[] = [];
+    for (const ref of optionRefsIn(f)) {
+      if (offered.has(norm(ref.name))) continue;
+      const r = optionalRecord(o.pools, ref);
+      if (!r || optionsChosenElsewhere(f, [ref], o.pools, progressions))
+        continue;
+      offered.add(norm(ref.name));
+      uuids.push({ uuid: optionUuid(r, o.pools, ctx), optional: true });
+    }
+    if (uuids.length)
+      place(
+        f,
+        itemGrant(
+          holder(f),
+          f.level,
+          uuids,
+          String(f.record.name),
+          `listed-options:${featureId(f)}`,
+        ),
+      );
+  }
+
   // Domain and oath spells: always prepared, by class level.
   const blocks = Array.isArray(o.rec.additionalSpells)
     ? o.rec.additionalSpells

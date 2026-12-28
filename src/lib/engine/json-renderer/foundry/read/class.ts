@@ -975,16 +975,18 @@ const wordsOf = (r: Entity): string =>
 /**
  * Whether a later listing of a feature ("Improved Brutal Strike" at 13 and
  * at 17) says something the first doesn't: its text differs, and the
- * first's text doesn't name that level ("at levels 9, 13, and 17"), which
- * makes the later one a restatement.
+ * first's text doesn't name that level ("at levels 9, 13, and 17", "at 13th
+ * level"), which makes the later one a restatement. The bare number is no
+ * level: a table's row 6 or 14 feet once lost the later text altogether.
  */
 function ownText(first: Entity, later: Entity, level: number): boolean {
   const a = wordsOf(first);
   const b = wordsOf(later);
   if (!b || b === '[]' || a === b) return false;
-  return !new RegExp(`\\b${level}(?:st|nd|rd|th)?\\b`).test(
-    untag(JSON.stringify(first.entries ?? [])),
-  );
+  return !new RegExp(
+    `\\b${level}(?:st|nd|rd|th)\\b|\\blevels? (?:\\d+(?: \\([^)]*\\))?(?:, and |, | and | or ))*${level}\\b`,
+    'i',
+  ).test(untag(JSON.stringify(first.entries ?? [])));
 }
 
 /**
