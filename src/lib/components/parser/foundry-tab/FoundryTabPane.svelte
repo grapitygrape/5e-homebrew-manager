@@ -5,15 +5,19 @@
   Foundry's icons (`index`).
   The state is lib/state/foundry-tab.svelte.ts, kept by OutlinePane so an open
   card is still open after a look at another tab. While this is on screen it
-  tells that state where the cursor is and when the file was saved, and the
+  tells that state where the cursor is, when the file was saved, and to look
+  again at what a coding agent did (also while another tab was shown), and the
   world's line reads what the world has, as on the Send to Foundry page.
 -->
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import WorldRow from '#lib/components/foundry-send/WorldRow.svelte';
   import { INTAKE_CHANGED } from '#lib/intake-agent.ts';
   import type { FoundryIconIndex } from '#lib/state/foundry-icons.svelte.ts';
-  import type { FoundryTab } from '#lib/state/foundry-tab.svelte.ts';
+  import type {
+    FoundryCard,
+    FoundryTab,
+  } from '#lib/state/foundry-tab.svelte.ts';
   import type { ParserController } from '#lib/state/parser-controller.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import EmptyState from '#lib/ui/EmptyState.svelte';
@@ -38,9 +42,6 @@
   /** An open Prepare or Send isn't about what is being typed. */
   const held = $derived(!!open && open !== 'image');
 
-  // Before the effect that reads.
-  onMount(() => tab.retry());
-
   $effect(() => {
     const node = ctl.activeNode;
     const at = node && {
@@ -58,21 +59,30 @@
     untrack(() => void tab.read(saved));
   });
 
+  // A coding agent ran a step on this file (lib/intake-agent.ts), now or while
+  // another tab was shown. After the effect that reads: on a first look the
+  // page is reading already, and this does nothing.
   onMount(() => {
-    // A coding agent ran a step on this file (lib/intake-agent.ts): read it again.
+    tab.refresh();
     const changed = (e: Event) => {
-      if (
-        page &&
-        (e as CustomEvent<{ file: string }>).detail?.file === page.file
-      )
-        void page.refresh();
+      if ((e as CustomEvent<{ file: string }>).detail?.file === page?.file)
+        tab.refresh();
     };
     window.addEventListener(INTAKE_CHANGED, changed);
     return () => window.removeEventListener(INTAKE_CHANGED, changed);
   });
+
+  let root: HTMLElement;
+  /** Open a card, or go back with null. The button pressed goes away, so focus moves to the one that undoes it. */
+  async function show(card: FoundryCard | null): Promise<void> {
+    const next = card ? 'foundry-back' : `foundry-card-${open}`;
+    tab.open = card;
+    await tick();
+    root?.querySelector<HTMLElement>(`[data-action="${next}"]`)?.focus();
+  }
 </script>
 
-<div class="foundry-tab">
+<div class="foundry-tab" bind:this={root}>
   {#if page}
     <header class="foundry-tab-heading">
       {#if heading.name}
@@ -98,23 +108,30 @@
     {/if}
   {/if}
 
-  {#if page?.loadError}
-    <EmptyState variant="error">
-      Couldn't read {page.file}: {page.loadError}
-    </EmptyState>
-  {:else if ctl.parseError && !held}
+  <!-- Above the list too: the reason can be what closed the card. An unreadable file is said below. -->
+  {#if tab.problem && !page?.loadError}
+    <StatusText as="p" variant="error" class="foundry-tab-note">
+      {tab.problem}
+    </StatusText>
+  {/if}
+
+  {#if ctl.parseError && !held}
     <EmptyState variant="error">{ctl.parseError}</EmptyState>
-  {:else if page && !page.entries}
+  {:else if page && !page.entries && !page.loadError}
     <EmptyState>Reading the file…</EmptyState>
   {:else}
-    {#if tab.nothing}<EmptyState>{tab.nothing}</EmptyState>{/if}
+    {#if tab.nothing}
+      <EmptyState variant={page?.loadError ? 'error' : 'default'}>
+        {tab.nothing}
+      </EmptyState>
+    {/if}
     {#if open && (held || cards.length)}
       <div class="foundry-tab-open">
         <Button
           variant="text"
           size="small"
           data-action="foundry-back"
-          onclick={() => (tab.open = null)}
+          onclick={() => void show(null)}
         >
           <i
             class="fa-sharp-duotone fa-regular fa-chevron-left"
@@ -124,18 +141,11 @@
         </Button>
         <strong>{CARDS[open].name}</strong>
       </div>
-      {#if tab.problem}<StatusText
-          as="p"
-          variant="error"
-          class="foundry-tab-note"
-        >
-          {tab.problem}
-        </StatusText>{/if}
       {#if open === 'image' && index}
         <div class="foundry-tab-image"><IconPickerPane {ctl} {index} /></div>
       {/if}
     {:else if cards.length}
-      <CardList {cards} onopen={(card) => (tab.open = card)} />
+      <CardList {cards} onopen={(card) => void show(card)} />
     {/if}
   {/if}
 </div>

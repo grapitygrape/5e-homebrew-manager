@@ -35,6 +35,7 @@
         class={['foundry-card', card.next && 'foundry-card-next']}
         data-action="foundry-card-{card.id}"
         disabled={card.off}
+        aria-current={card.next ? 'step' : undefined}
         onclick={() => onopen(card.id)}
       >
         <span class="foundry-card-icon">

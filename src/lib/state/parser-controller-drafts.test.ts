@@ -411,7 +411,6 @@ describe('The merge note in the header', () => {
   });
 });
 
-// The editor the controller last mounted, to type into.
 describe('Saving before something else reads the file', () => {
   beforeEach(() => useConfig({ homebrew: { path: './working' } }));
   const onDisk = () => readFile(path.join(working, BREW), 'utf8');
@@ -442,6 +441,7 @@ describe('Saving before something else reads the file', () => {
   });
 });
 
+// The editor the controller last mounted, to type into.
 async function typedEditor(): Promise<{ replaceAll(text: string): void }> {
   const mod =
     (await import('#lib/components/parser/codemirror-host.ts')) as unknown as {

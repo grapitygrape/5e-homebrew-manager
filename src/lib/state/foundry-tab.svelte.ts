@@ -14,8 +14,8 @@
  *   Everything here but Image's line is about the file as saved: the page
  *   (send-page.svelte.ts, the same one as the Send to Foundry page's) reads it
  *   from disk. `read` is called with the number of each save, and reads again
- *   once the page has nothing else to do. `act` saves unsaved edits and reads
- *   them before it does anything, or says why it can't.
+ *   once the page has nothing else to do. `act` saves unsaved edits and waits
+ *   for every read before it does anything, or `problem` says why it can't.
  *
  * REUSE NOTES
  *   - Getters, not $derived: a card asks for them a few times a draw, and the
@@ -93,6 +93,7 @@ const isWhole = (row: SendRow, part: RowPart): boolean =>
 
 const BUSY =
   "Send to Foundry is working on this book. Try again when it's done.";
+const GONE = "This entry isn't in the saved file any more.";
 /** Stands that leave Prepare something to do. */
 const TODO: ReadonlySet<Prepared> = new Set(['look', 'changed', 'new']);
 
@@ -101,8 +102,9 @@ export class FoundryTab {
   readonly page: SendPage | null;
   readonly #saveFirst: () => Promise<string>;
 
-  /** Why the last action stopped; '' when it didn't. */
-  problem = $state('');
+  #problem = $state('');
+  /** Where the cursor was when `#problem` was said. */
+  #problemAt: UnderCursor | null = null;
   #open = $state<FoundryCard | null>(null);
   /** The row the open card keeps; '' when it follows the cursor. */
   #held = $state('');
@@ -129,9 +131,19 @@ export class FoundryTab {
   /** The object under the cursor now. */
   follow(at: UnderCursor | null): void {
     this.#at = at;
+    if (!this.#problem || this.#held || !at) return;
+    // Said about the entry the cursor was in: gone once it's in another.
+    const was = this.#problemAt;
+    if (!was || this.#keyOf(was) !== this.#keyOf(at)) this.#say('');
   }
 
-  /** The open card; none once the entry it keeps is gone from the file. */
+  /** The entry an object belongs to; the object itself for one that has no row. */
+  #keyOf({ prop, entity }: UnderCursor): string {
+    const row = rowAt(this.page?.rows ?? [], prop, entity);
+    return row?.id ?? `${prop}|${String(entity.name)}`;
+  }
+
+  /** The open card; none while the entry it keeps can't be read or is gone. */
   get open(): FoundryCard | null {
     return this.#held && !this.#heldRow ? null : this.#open;
   }
@@ -139,13 +151,20 @@ export class FoundryTab {
   set open(card: FoundryCard | null) {
     this.#held = card && card !== 'image' ? (this.row?.id ?? '') : '';
     this.#open = card;
-    this.problem = '';
+    this.#say('');
   }
 
   get #heldRow(): SendRow | undefined {
-    return this.#held
+    return this.#held && !this.page?.loadError
       ? this.page?.rows.find((r) => r.id === this.#held)
       : undefined;
+  }
+
+  /** Close a card whose entry is gone, so it doesn't open by itself if the name comes back. */
+  #closeLost(): void {
+    if (!this.#held || this.#heldRow || this.page?.loadError) return;
+    this.#held = '';
+    this.#open = null;
   }
 
   get row(): SendRow | undefined {
@@ -181,6 +200,7 @@ export class FoundryTab {
   get nothing(): string {
     const { page } = this;
     if (!page) return 'Save it to your homebrew folder first.';
+    if (page.loadError) return this.#unread;
     if (this.row) return '';
     if (!this.#at) return 'Put the cursor in an entry.';
     if (this.#at.dirty) return 'Save the file to see this entry here.';
@@ -191,12 +211,25 @@ export class FoundryTab {
     return "This doesn't go to Foundry.";
   }
 
+  /** Why the file couldn't be read, or ''. */
+  get #unread(): string {
+    const { page } = this;
+    return page?.loadError
+      ? `Couldn't read ${page.file}: ${page.loadError}`
+      : '';
+  }
+
   // ---- the cards ----
 
   get cards(): CardLine[] {
     const { page, row } = this;
-    if (!page) return [this.#image()];
-    if (!row) return [];
+    // Image writes to the editor's text, so it needs no saved file.
+    if (!page || page.loadError) return [this.#image()];
+    if (!row) {
+      const unread =
+        page.phase === 'reading-file' || this.#saved !== this.#read;
+      return this.#at && (this.#at.dirty || unread) ? [this.#image()] : [];
+    }
     const parts = this.#parts(row);
     const ready = !TODO.has(page.prepared(row));
     return [
@@ -299,57 +332,95 @@ export class FoundryTab {
   /** Read the file for the save numbered `saved`, unless that's done; while the page is busy, call it again after. */
   async read(saved: number): Promise<void> {
     this.#saved = saved;
-    if (!this.page || saved === this.#read || this.#saving || this.page.busy)
-      return;
+    if (!this.page || this.#saving || this.page.busy) return;
+    this.#closeLost();
+    if (saved === this.#read) return;
     this.#read = saved;
-    await (this.#reading = this.page.open());
+    await this.#track(this.page.open());
   }
 
-  /** The tab is looked at again: a file that couldn't be read is tried once more. */
-  retry(): void {
-    if (this.page?.loadError) this.#read = -1;
+  /**
+   * The tab is looked at again, or a coding agent changed what is stored for
+   * this file. A file that couldn't be read is tried once more.
+   */
+  refresh(): void {
+    const { page } = this;
+    if (!page || page.busy) return;
+    if (page.loadError) {
+      this.#read = -1;
+      void this.read(this.#saved);
+    } else void this.#track(page.refresh());
+  }
+
+  /** Keep a read, for `act` to wait for. */
+  async #track(reading: Promise<void>): Promise<void> {
+    this.#reading = reading;
+    try {
+      await reading;
+    } finally {
+      if (this.#reading === reading) this.#reading = null;
+      this.#closeLost();
+    }
+  }
+
+  // ---- acting on the entry ----
+
+  /** Why the last action stopped; '' when it didn't. */
+  get problem(): string {
+    return this.#unread || this.#problem;
+  }
+
+  #say(problem: string): void {
+    this.#problem = problem;
+    this.#problemAt = this.#at;
   }
 
   /** Save unsaved edits, read the file again, then do `fn`, for the entry as saved. Else `problem` says why not. */
   async act<T>(fn: () => Promise<T>): Promise<T | undefined> {
     const { page } = this;
     if (!page || this.#acting) return undefined;
+    const id = this.#held || this.row?.id;
     this.#acting = true;
-    this.problem = '';
+    this.#say('');
     try {
-      const why = await this.#fresh(page);
-      if (!why) return await fn();
-      this.problem = why;
+      while (this.#behind) await this.#catchUp();
+      const unsaved = page.busy ? BUSY : await this.#save();
+      if (unsaved) return void this.#say(unsaved);
+      // Another save can land, and be read, while this waits. So look again
+      // after each read, and don't await anything between the last look and `fn`.
+      while (this.#behind) await this.#catchUp();
+      if (page.busy) return void this.#say(BUSY);
+      if (page.loadError) return undefined;
+      if (!id || this.row?.id !== id) return void this.#say(GONE);
+      return await fn();
     } catch (e) {
-      this.problem = errorText(e);
+      this.#say(errorText(e));
+      return undefined;
     } finally {
       this.#acting = false;
-    }
-    return undefined;
-  }
-
-  /** Save and read again. Returns why that didn't work, or ''. */
-  async #fresh(page: SendPage): Promise<string> {
-    const id = this.row?.id;
-    await this.#reading;
-    if (page.busy) return BUSY;
-    this.#saving = true;
-    try {
-      const why = await this.#saveFirst();
-      if (why) return why;
-      // A run started meanwhile: `open` would read nothing.
-      if (page.busy) return BUSY;
-      this.#read = this.#saved;
-      this.#reading = page.open();
-    } finally {
-      this.#saving = false;
       // A save this missed is read now.
       void this.read(this.#saved);
     }
-    await this.#reading;
-    if (page.loadError) return `Couldn't read the file: ${page.loadError}`;
-    return id !== undefined && this.row?.id === id
-      ? ''
-      : "This entry isn't in the saved file any more.";
+  }
+
+  /** The tab is reading the file, or can read a save it hasn't. Ends when reads fail: each counts as read. */
+  get #behind(): boolean {
+    return !!this.#reading || (this.#read !== this.#saved && !this.page?.busy);
+  }
+
+  #catchUp(): Promise<void> {
+    return this.#reading ?? this.read(this.#saved);
+  }
+
+  /** Save unsaved edits: '' when saved, and the file is to be read again; else why not. `read` waits meanwhile. */
+  async #save(): Promise<string> {
+    this.#saving = true;
+    try {
+      const why = await this.#saveFirst();
+      if (!why) this.#read = -1;
+      return why;
+    } finally {
+      this.#saving = false;
+    }
   }
 }

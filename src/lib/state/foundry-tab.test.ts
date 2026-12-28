@@ -133,9 +133,15 @@ function pageOf(): SendPage {
       if (state.busy) return;
       state.busy = true;
       log.push('read');
-      await Promise.resolve();
+      await new Promise((done) => setTimeout(done));
       onDisk();
       state.busy = false;
+    },
+    refresh: async () => {
+      if (state.busy) return;
+      log.push('refresh');
+      await Promise.resolve();
+      onDisk();
     },
   } as unknown as SendPage;
 }
@@ -201,10 +207,20 @@ describe('what the tab is about', () => {
     expect(tabOf().nothing).toBe('Put the cursor in an entry.');
   });
 
-  it('an unsaved new entry asks to be saved', async () => {
-    const tab = await at('spell', { name: 'Unwritten', source: S }, true);
+  it('an unsaved new entry asks to be saved, and can have its image picked before that', async () => {
+    const entity = { name: 'Unwritten', source: S };
+    const ids = () => tab.cards.map((c) => c.id);
+    const tab = await at('spell', entity, true);
     expect(tab.nothing).toBe('Save the file to see this entry here.');
-    expect(tab.cards).toEqual([]);
+    expect(ids()).toEqual(['image']);
+    // An open picker isn't taken away while the save is being read.
+    tab.follow({ prop: 'spell', entity, dirty: false });
+    state.busy = true;
+    await tab.read(2);
+    expect(ids()).toEqual(['image']);
+    state.busy = false;
+    await tab.read(2);
+    expect(ids()).toEqual([]);
   });
 
   it("a source entry says it doesn't go, whatever is wrong with it", async () => {
@@ -273,22 +289,45 @@ describe('an open card', () => {
     onDisk = () => (rows = [fury()]);
     await tab.read(3);
     expect(tab.open).toBeNull();
+    // The name comes back: the card was closed, and stays closed.
+    onDisk = () => (rows = [fury(), lash()]);
+    await tab.read(4);
+    expect(tab.open).toBeNull();
   });
 });
 
-describe('a file that could not be read', () => {
-  it('is read again at the next look at the tab, not over and over', async () => {
+describe('looking at the tab again', () => {
+  it('reads what a coding agent did, and nothing while the page is reading', async () => {
+    const tab = tabOf();
+    tab.refresh();
+    expect(log).toEqual(['read']);
+    await vi.waitFor(() => expect(state.busy).toBe(false));
+    tab.refresh();
+    expect(log).toEqual(['read', 'refresh']);
+  });
+
+  it("reads a file that couldn't be read once more, not over and over", async () => {
     onDisk = () => (state.loadError = 'Not there.');
     const tab = await at('spell', LASH);
     await tab.read(1);
     expect(log).toEqual([]);
-    tab.retry();
+    onDisk = () => (state.loadError = '');
+    tab.refresh();
     await tab.read(1);
     expect(log).toEqual(['read']);
+  });
+
+  it("has Image under the reason when the file can't be read, and the open card back after", async () => {
+    const tab = await at('spell', LASH);
+    tab.open = 'prepare';
+    state.loadError = 'Not there.';
+    expect(tab.nothing).toBe("Couldn't read Tallow.json: Not there.");
+    expect(tab.cards.map((c) => c.id)).toEqual(['image']);
+    expect(tab.open).toBeNull();
+    await tab.read(1);
     state.loadError = '';
-    tab.retry();
-    await tab.read(1);
-    expect(log).toEqual(['read']);
+    expect(tab.open).toBe('prepare');
+    expect(tab.problem).toBe('');
   });
 });
 
@@ -343,6 +382,90 @@ describe('acting on the entry', () => {
     await tab.act(fn);
     expect(tab.problem).toContain("isn't in the saved file");
     expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('act waits for saves that land while it reads, and works on the last one', async () => {
+    const tab = await at('spell', LASH);
+    tab.open = 'send';
+    let reads = 0;
+    onDisk = () => {
+      rows = [{ ...lash(), hash: `read ${++reads}` }];
+      if (reads > 2) return;
+      // A save now, and the pane asking again the moment the page is free.
+      void tab.read(2 + reads);
+      queueMicrotask(() => void tab.read(2 + reads));
+    };
+    const seen = await tab.act(async () => [tab.row?.hash, state.busy]);
+    expect(seen).toEqual(['read 3', false]);
+  });
+
+  it("act waits for the tab's own reads, one after another, before it saves", async () => {
+    const tab = await at('spell', LASH);
+    tab.open = 'send';
+    let more = true;
+    onDisk = () => {
+      if (more) queueMicrotask(() => void tab.read(3));
+      more = false;
+    };
+    void tab.read(2);
+    expect(await tab.act(async () => 'done')).toBe('done');
+    expect(tab.problem).toBe('');
+  });
+
+  it('act waits for a look at what a coding agent did', async () => {
+    const tab = await at('spell', LASH);
+    tab.open = 'send';
+    tab.refresh();
+    await tab.act(async () => log.push('do'));
+    expect(log).toEqual(['refresh', 'save', 'read', 'do']);
+  });
+
+  it('act ends when saves keep landing on a file that cannot be read', async () => {
+    const tab = await at('spell', LASH);
+    tab.open = 'send';
+    let reads = 0;
+    onDisk = () => {
+      state.loadError = 'Not there.';
+      if (++reads < 4) void tab.read(2 + reads);
+    };
+    const fn = vi.fn(async () => 1);
+    await tab.act(fn);
+    expect(fn).not.toHaveBeenCalled();
+    expect(tab.problem).toContain('Not there.');
+    expect(state.busy).toBe(false);
+    expect(reads).toBe(4);
+  });
+
+  it('the reason outlives the card it closed, until the cursor or another card moves on', async () => {
+    const renamed = { ...LASH, name: 'Cinder Lash' };
+    const cinder = () => row({ ...lash(), id: 'cinder', entity: renamed });
+    const follow = (entity: object, prop = 'spell') =>
+      tab.follow({
+        prop,
+        entity: entity as Record<string, unknown>,
+        dirty: false,
+      });
+    const tab = await at('spell', LASH);
+    const lose = async () => {
+      rows = [fury(), lash()];
+      follow(LASH);
+      tab.open = 'prepare';
+      follow(renamed);
+      onDisk = () => (rows = [fury(), cinder()]);
+      await tab.act(async () => 1);
+      expect(tab.open).toBeNull();
+      expect(tab.problem).toContain("isn't in the saved file");
+    };
+    await lose();
+    // Typing in the same entry, or a cursor between entries, isn't moving on.
+    follow({ ...renamed });
+    tab.follow(null);
+    expect(tab.problem).not.toBe('');
+    follow(FURY, 'subclass');
+    expect(tab.problem).toBe('');
+    await lose();
+    tab.open = 'prepare';
+    expect(tab.problem).toBe('');
   });
 
   it('a failure is said, and gone at the next try', async () => {

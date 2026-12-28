@@ -496,6 +496,26 @@ describe('Foundry tab', () => {
     const opened = draw('prepare');
     expect(hasAction(opened, 'foundry-back')).toBe(true);
     expect(hasAction(opened, 'foundry-card-send')).toBe(false);
+    // The next step isn't told by its colour alone.
+    expect(actionTag(list, 'foundry-card-prepare')).not.toContain('aria-current');
+    cards[0].next = true;
+    expect(actionTag(draw(null), 'foundry-card-prepare')).toContain('aria-current="step"');
+    // Why an action stopped, also when that closed its card.
+    tab.problem = 'Not in the file any more.';
+    expect(draw(null)).toContain(tab.problem);
+    expect(draw('prepare')).toContain(tab.problem);
+  });
+
+  it('has the Image card under the reason an unreadable file gives', () => {
+    const page = { entries: null, loadError: 'Not there.', world: new WorldPick(), checkWorld: async () => {} };
+    const image = { id: 'image', line: 'None picked', tone: 'plain', off: false, next: false };
+    const reason = "Couldn't read it: Not there.";
+    const tab = { page, cards: [image], nothing: reason, open: null, problem: reason, heading: { name: '', about: '' } };
+    const body = render(FoundryTabPane, {
+      props: { ctl: parsedController(), tab: tab as unknown as FoundryTab, index: found },
+    }).body;
+    expect(hasAction(body, 'foundry-card-image')).toBe(true);
+    expect(body.split('Not there.')).toHaveLength(2);
   });
 
   function withActivity(): ParserController {
