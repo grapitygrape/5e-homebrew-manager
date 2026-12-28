@@ -15,7 +15,7 @@ import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
 import { slugify } from '../json-renderer/foundry/read/class.ts';
 import type { IntakeFamily, IntakeRecord } from './families.ts';
 import { MODEL_GAP_KINDS, noteKind, type GateReason } from './gate.ts';
-import { readingOf, type ExportReading, type RecordDoc } from './reading.ts';
+import { grantedSpells, readingOf, type ExportReading, type RecordDoc } from './reading.ts';
 import { untag } from './reply.ts';
 import { ENCHANT, ENCHANT_KINDS, EXAMPLE_KIND, kindGuide, RULES, SHAPES } from './templates.ts';
 
@@ -254,6 +254,9 @@ export function familyContext(
         return `${r.key.name} (level ${String(r.key.level ?? '?')}${holder ? `, part of ${holder}` : ''}${idOf(reading.byRecord.get(r.within ?? r.id))})`;
       });
     lines.push(`its features: ${feats.join('; ')}`);
+    const spells = grantedSpells(parentDoc, reading.names);
+    if (spells.length)
+      lines.push(`spells its own document already puts on the sheet, prepared (a feature that only teaches them needs nothing for them, and a second way to cast one goes on the feature only when its text gives a use or a cost these lack): ${spells.join('; ')}`);
   } else if (family.kind === 'species') {
     const traits = family.records.filter((r) => !r.parent).map((r) => r.key.name);
     lines.push(`species: ${family.meta.raceName ?? '?'}; traits and lineages (each its own item): ${traits.join(', ')}`);
@@ -331,6 +334,89 @@ export function conditionContext(texts: Obj[], brew: Obj): string {
     // A reward has no document of its own in Foundry: what it does gets there with the record that gives it, or not at all.
     ...said("REWARDS this book defines, that the records give (Foundry gets no document of one: its effect goes on the record that gives it)", defs.filter((c) => rewards.has(c)), (c) => (str(c.type) ? ` (${str(c.type)})` : '')),
   ].join('\n\n');
+}
+
+/** A creature of the file, as a summon needs it. */
+export interface OwnCreature {
+  name: string;
+  /** What a summon's `uuid` takes. */
+  tag: string;
+  /** The spell and the class its record says it is summoned by, "name|source" in lower case. */
+  spell?: string;
+  cls?: string;
+  /** Armor Class and hit points its stat block gives in words ("12 + the level of the spell"). */
+  ac?: string;
+  hp?: string;
+  /** What its document has for them. */
+  acNow: number;
+  hpNow: number;
+}
+
+/** The file's creatures, by "name|source" in lower case. */
+export function ownCreatures(families: IntakeFamily[], reading: ExportReading): Map<string, OwnCreature> {
+  const out = new Map<string, OwnCreature>();
+  // Words only: "12" alone is a number the converter reads.
+  const words = (v: unknown) => (typeof v === 'string' && !/^\s*\d*\s*$/.test(v) ? v.trim() : undefined);
+  const by = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : undefined);
+  for (const f of families) {
+    if (f.kind !== 'creature') continue;
+    const parent = f.records.find((r) => r.parent);
+    if (!parent) continue;
+    const t = parent.text;
+    const doc = reading.byRecord.get(parent.id)?.data;
+    const at = doc && isObj(doc.system) && isObj(doc.system.attributes) ? doc.system.attributes : {};
+    const { name, source } = parent.key;
+    const ac = (Array.isArray(t.ac) ? t.ac : []).map((x) => (isObj(x) ? words(x.special) : undefined)).find(Boolean);
+    const hp = isObj(t.hp) ? words(t.hp.special) : undefined;
+    const dex = Number(t.dex);
+    out.set(`${name}|${source}`.toLowerCase(), {
+      name,
+      tag: `@creature[${name}|${source}]`,
+      ...(by(t.summonedBySpell) ? { spell: by(t.summonedBySpell) } : {}),
+      ...(by(t.summonedByClass) ? { cls: by(t.summonedByClass) } : {}),
+      ...(ac ? { ac } : {}),
+      ...(hp ? { hp } : {}),
+      acNow: (isObj(at.ac) && Number(at.ac.flat)) || 10 + Math.floor(((Number.isFinite(dex) ? dex : 10) - 10) / 2),
+      hpNow: (isObj(at.hp) && Number(at.hp.max)) || 0,
+    });
+  }
+  return out;
+}
+
+/** What a creature's document lacks of its stat block's own Armor Class and hit points. */
+export const lacksOf = (c: OwnCreature): string[] => [
+  ...(c.ac ? [`Armor Class ${c.acNow}, its stat block says "${c.ac}"`] : []),
+  ...(c.hp ? [`${c.hpNow} hit points, its stat block says "${c.hp}"`] : []),
+];
+
+/** The file's creatures a call's records place: tagged, named in the text, or
+ * said by their own record to be summoned by it. */
+export function creatureContext(records: IntakeRecord[], creatures: ReadonlyMap<string, OwnCreature>): string {
+  const lines = new Set<string>();
+  for (const r of records) {
+    if (r.key.monsterName) continue;
+    const raw = JSON.stringify([r.text.entries, r.text.entriesHigherLevel]).toLowerCase();
+    const said = plain([r.text.entries, r.text.entriesHigherLevel]).toLowerCase();
+    const cls = r.key.className ? `${r.key.className}|${String(r.key.classSource ?? '')}`.toLowerCase() : '';
+    for (const [id, c] of creatures) {
+      const low = c.name.toLowerCase();
+      const tagged = raw.includes(`{@creature ${id}`);
+      // One word ("guard") is a creature's name only where it is linked.
+      const named = low.includes(' ') && said.includes(low);
+      if (!tagged && !named && c.spell !== `${r.key.name}|${r.key.source}`.toLowerCase() && !(cls && c.cls === cls && said.includes(low))) continue;
+      const lacks = lacksOf(c);
+      lines.add(`${c.tag}${lacks.length ? `: its document has ${lacks.join('; and ')}` : ''}`);
+    }
+  }
+  if (!lines.size) return '';
+  const list = [...lines];
+  return [
+    'CREATURES of this file that the records name or place (a summon or transform takes the tag as its "uuid"):',
+    ...list,
+    ...(list.some((l) => l.includes('its document has'))
+      ? ['What such a document lacks, the summon that places it adds with "bonuses": "ac" and "hp" are the stat block\'s number less the document\'s, for the lowest level too, in the user\'s numbers ("@item.level" is the slot\'s level on a spell; "@prof", "@classes.<class>.levels"). One set of bonuses goes to every creature of the button: creatures that need different ones get a button each. Rolls in its own actions are done there, not here.']
+      : []),
+  ].join('\n');
 }
 
 /** A text that runs on something else: it burns, is filled or loaded, or names

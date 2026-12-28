@@ -267,6 +267,8 @@ export function lostParts(before: RecordDoc, after: RecordDoc, r: CheckedRecord)
   );
   const asked = isObj(system) ? { ...system } : {};
   delete asked.properties;
+  // The advancements are written from the record's fields, so a field the reply corrects changes them.
+  if (r.native?.length) asked.advancement = true;
   for (const f of lostFields(Object.fromEntries(kept), a, asked)) out.push(`it lost its ${f}`);
   return out;
 }
@@ -303,6 +305,9 @@ export function dryRun(
     .map((r) => overlayRecord(r, { hash: '', call: '', dnd5e: opts.dnd5e ?? '', at: '' }));
   const after = overlayExport(brew, withAccepted(base, proposals), families, exporter);
   const out = new Map<string, DryRunRecord>();
+  /** Records of this one's name without a document (a feature listed again at a later level): their failures aren't its. */
+  const twins = (r: CheckedRecord): number =>
+    families.flatMap((f) => f.records).filter((x) => x.id !== r.id && x.sideKey === r.side!.array && x.key.name.toLowerCase() === r.key.name.toLowerCase() && !after.reading.byRecord.get(x.id)).length;
   for (const r of records) {
     const b = before.byRecord.get(r.id);
     const a = after.reading.byRecord.get(r.id);
@@ -313,7 +318,7 @@ export function dryRun(
       const failed = after.exp.failed.filter(
         (f) => f.key === r.side!.array && String(f.name).toLowerCase() === r.key.name.toLowerCase(),
       );
-      for (const f of failed) errors.push(`dry run: ${f.error}`);
+      if (failed.length > (a ? twins(r) : 0)) for (const f of failed) errors.push(`dry run: ${f.error}`);
       for (const n of notes)
         if (/activities on a loot item|not applied|doesn't have$|left out, as Foundry drops/.test(n) && !b?.notes.includes(n)) errors.push(`dry run: ${n}`);
       // One asked again is compared with its first answer.

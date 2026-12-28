@@ -63,7 +63,7 @@
  * The brew file is only read, except by `apply-to-file`. Everything else is
  * written under --data.
  */
-import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setFs } from '#lib/fs/index.ts';
 import { nodeFsAdapter } from '#lib/server/node-fs.ts';
@@ -223,9 +223,11 @@ function context(brew: Obj): IntakeContext {
       { siteFiles: files, folders: false },
     ) as unknown as ReturnType<Parameters<typeof prepareIntake>[1]['exporter']>;
   // With the tables its text shows by name in the text, as lib/intake-run.ts.
-  const lib = resolveFile(showTables(brew, { siteFiles: files }), { siteFiles: files });
+  const shown = showTables(brew, { siteFiles: files });
+  const lib = resolveFile(shown, { siteFiles: files });
   return prepareIntake(brew, {
     resolved: (prop) => lib.records(prop) as Obj[],
+    shown,
     exporter,
     refs: intakeReference(opt('dnd5e')),
     ...(compendium ? { compendium } : {}),
@@ -446,13 +448,17 @@ async function secondCheck() {
   const batches = JSON.parse(readFileSync(batchList(), 'utf8')) as { id: string; name: string }[][];
   let { state } = await loadIntakeState(brewFile);
   let again = 0;
+  // An answer counts once: read again after a correction, it would judge the old document.
+  const done: string[] = [];
+  const readAlready = (file: string) => file.replace(/\.reply\.txt$/, '.read.txt');
   for (const [i, batch] of batches.entries()) {
     const file = path.join(secondDir(), `${i + 1}.reply.txt`);
     if (!existsSync(file)) {
-      console.log(`${i + 1}: no answer yet`);
+      if (!existsSync(readAlready(file))) console.log(`${i + 1}: no answer yet`);
       continue;
     }
     const reads = readSecondReply(batch, readFileSync(file, 'utf8'), now());
+    done.push(file);
     const before = state;
     state = markSecondRead(state, reads, secondReadNote);
     for (const { id, name } of batch) {
@@ -463,6 +469,7 @@ async function secondCheck() {
     }
   }
   await saveIntakeState(brewFile, state);
+  for (const file of done) renameSync(file, readAlready(file));
   if (again) console.log(`${again} to ask again: run plan, answer, check, then second.`);
 }
 
