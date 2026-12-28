@@ -439,6 +439,8 @@ export const readFoundryPack = async (
 ): Promise<{
   stored: Record<string, unknown>[];
   missing: string[];
+  /** The ids of those it has and can't read. */
+  unreadable: string[];
   forms: (Record<string, unknown> | null)[];
 }> => {
   await needsFeature(clientId, BRIDGE_FEATURES.packRead);
@@ -450,6 +452,7 @@ export const readFoundryPack = async (
   return {
     stored: result.stored ?? [],
     missing: result.missing ?? [],
+    unreadable: result.unreadable ?? [],
     forms: result.forms ?? [],
   };
 };

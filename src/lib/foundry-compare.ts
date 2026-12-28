@@ -12,6 +12,7 @@
  * or of another that shares it, isn't the creator's removal: it's named in
  * `lost`, and nothing of it is listed. While another entry's undo file that may
  * have it can't be read, nobody can tell: it's listed as removed, with no pick.
+ * One Foundry has but can't read isn't gone either: that stops the comparison.
  *
  * The file's side has the edits saved from Foundry on it. One that's set aside,
  * as the file has something else there now, isn't in it: its difference is under
@@ -70,7 +71,7 @@ import {
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import { apiIo, buildForWorld, type ExportIo } from '#lib/foundry-export.ts';
 import { packsIn, readPresent, sendBook } from '#lib/foundry-send.ts';
-import type { Obj } from '#lib/util.ts';
+import { plural, type Obj } from '#lib/util.ts';
 
 export interface EntryTarget {
   file: string;
@@ -150,6 +151,8 @@ const canRead = (io: ExportIo): NonNullable<ExportIo['readPack']> => {
 /**
  * Documents of a compendium by id, and `asked` in the form Foundry stores, in
  * the same order; null for one it won't take. As much at a time as a write sends.
+ * Throws when Foundry has one it can't read, and names it (`nameOf` its id):
+ * taken for gone, it would be written over.
  */
 export async function readPack(
   io: ExportIo,
@@ -157,6 +160,7 @@ export async function readPack(
   pack: string,
   ids: string[],
   asked: Obj[],
+  nameOf: (id: string) => unknown,
 ): Promise<{ has: Map<string, Obj>; forms: (Obj | null)[] }> {
   const read = canRead(io);
   const has = new Map<string, Obj>();
@@ -175,6 +179,13 @@ export async function readPack(
         ? [...left]
         : slice.map((d) => String(d._id)).filter((id) => left.has(id));
     const got = await read(clientId, pack, [...new Set(wanted)], slice);
+    if (got.unreadable.length) {
+      const names = got.unreadable.map((id) => String(nameOf(id) ?? id));
+      const it = plural(names.length, 'it', 'them');
+      throw new Error(
+        `Foundry has ${names.join(', ')}, but can't read ${it}. Open ${it} in Foundry or delete ${it} there, then try again.`,
+      );
+    }
     for (const id of wanted) left.delete(id);
     for (const doc of got.stored) has.set(String(doc._id), doc);
     forms.push(...slice.map((_, n) => got.forms[n] ?? null));
@@ -235,7 +246,16 @@ export async function findLost(
   for (const [pack, all] of byPack) {
     const ids = all.map(([key]) => split(key)[1]);
     const has = packs.has(pack)
-      ? (await readPack(io, clientId, pack, ids, [])).has
+      ? (
+          await readPack(
+            io,
+            clientId,
+            pack,
+            ids,
+            [],
+            (id) => all[ids.indexOf(id)][1].doc.name,
+          )
+        ).has
       : new Map<string, Obj>();
     const kept = await getSentCopies(file, world.key, pack);
     for (const [i, [key, one]] of all.entries()) {
@@ -359,6 +379,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
           pack,
           keys.map((k) => split(k)[1]),
           asked,
+          (id) => (raw.get(docKey(type, id)) ?? kept[id]?.sent)?.name,
         )
       : { has: new Map<string, Obj>(), forms: asked };
     for (const key of keys) {

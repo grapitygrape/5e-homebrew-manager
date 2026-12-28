@@ -1378,6 +1378,49 @@ describe("a picture that couldn't be copied", () => {
   });
 });
 
+describe("a document Foundry has but can't read", () => {
+  const SAID = "Foundry has Hot Wax, but can't read it.";
+
+  it("isn't taken for one that's gone, and nothing is written over it", async () => {
+    await send(FURY);
+    fileDice(3);
+    const c = await compare();
+    w.unreadable.add('Hot Wax');
+    const was = contents();
+    await expect(compare()).rejects.toThrow(SAID);
+    await expect(update(FURY, undefined, c)).rejects.toThrow(SAID);
+    // A send doesn't look first.
+    const out = await send(FURY);
+    expect(out.packs[0].failed).toEqual([
+      expect.objectContaining({
+        name: 'Hot Wax',
+        error: expect.stringContaining("can't read"),
+      }),
+    ]);
+    const id = String(doc('Hot Wax')._id);
+    expect(contents()[`world.class/${id}`]).toEqual(was[`world.class/${id}`]);
+    w.unreadable.clear();
+    expect(said((await compare()).differences)).toEqual(said(c.differences));
+  });
+
+  it('stops Undo, which can be tried again', async () => {
+    await send(FURY);
+    const was = contents();
+    fileDice(3);
+    await update();
+    const now = contents();
+    w.unreadable.add('Hot Wax');
+    for (const evenIfChanged of [false, true])
+      await expect(
+        undoUpdate(target(FURY), { evenIfChanged }, w.io),
+      ).rejects.toThrow(SAID);
+    expect(contents()).toEqual(now);
+    w.unreadable.clear();
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect(contents()).toEqual(was);
+  });
+});
+
 describe('undo', () => {
   /** A change of each kind: one written, one made, one removed. */
   async function bigUpdate() {

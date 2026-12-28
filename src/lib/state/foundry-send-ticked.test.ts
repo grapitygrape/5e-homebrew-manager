@@ -285,7 +285,7 @@ describe('the copies of what was sent', () => {
         // Nothing is kept yet: a read comes right after the write.
         expect(disk.saves.some((u) => u.pack === pack)).toBe(false);
         if (down(reads.length)) throw new Error('It took too long.');
-        return { stored: ids.map((id) => ({ ...w.docs.get(`${pack}/${id}`)!, filledIn: true })), missing: [], forms: [] };
+        return { stored: ids.map((id) => ({ ...w.docs.get(`${pack}/${id}`)!, filledIn: true })), missing: [], unreadable: [], forms: [] };
       },
     };
     return { io, reads };

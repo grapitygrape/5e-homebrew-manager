@@ -78,6 +78,8 @@ export function linkedItem(item, source) {
 
 const ID = /^[a-zA-Z0-9]{16}$/;
 
+const UNREADABLE = "Foundry can't read the one it has, so that was left alone. Open it in Foundry or delete it there, then try again";
+
 /**
  * Sort an export into what replaces a document already in the pack and what's new.
  * A document with no usable id is refused: ids are what make a second export
@@ -114,13 +116,43 @@ export function planWrite(existing, documents, types) {
 }
 
 /**
+ * A compendium's documents by id: what each holds, and which ids are on its
+ * list though Foundry can't read them, as can happen after an upgrade of the
+ * system. Foundry gives one that no longer validates all the same, marked
+ * `invalid`; it wouldn't take that back. One that throws while it's built takes
+ * the others with it, so then they're read one at a time.
+ * @param {string[]} ids
+ * @param {object} pack the compendium
+ * @param {{ has: (id: string) => boolean }} pack.index its live list
+ * @param {(ids: string[]) => Promise<{ id: string, invalid?: boolean, toObject: () => any }[]>} pack.load
+ * @returns {Promise<{ stored: Map<string, any>, unreadable: string[] }>}
+ */
+export async function readDocuments(ids, { index, load }) {
+  const stored = new Map();
+  const take = (docs) => {
+    for (const d of docs) if (!d.invalid) stored.set(d.id, d.toObject());
+  };
+  if (ids.length) {
+    try {
+      take(await load(ids));
+    } catch {
+      // Asking for none only fails when it's the world's trouble, not a document's.
+      await load([]);
+      for (const id of ids) take(await load([id]).catch(() => []));
+    }
+  }
+  return { stored, unreadable: ids.filter((id) => !stored.has(id) && index.has(id)) };
+}
+
+/**
  * Write a plan's documents. A replacement can only be made once the old
  * document is deleted, so the old ones are read first and put back where the
- * new one isn't accepted. Foundry skips an invalid document without an error,
- * so what was made is compared with what was asked for.
+ * new one isn't accepted. One whose old document can't be read isn't replaced,
+ * as nothing could be put back. Foundry skips an invalid document without an
+ * error, so what was made is compared with what was asked for.
  * @param {{ replace: any[], create: any[] }} plan from `planWrite`
  * @param {object} pack the compendium
- * @param {(ids: string[]) => Promise<any[]>} pack.load the documents' data
+ * @param {(ids: string[]) => Promise<any[]>} pack.load the data of those it can read
  * @param {(ids: string[]) => Promise<unknown>} pack.remove
  * @param {(docs: any[]) => Promise<string[]>} pack.create the ids it made
  * @param {(doc: any) => string | undefined} [pack.problem] why Foundry won't take a document
@@ -130,9 +162,9 @@ export async function writeDocuments(plan, { load, remove, create, problem }) {
   const before = new Map();
   if (ids.length) {
     for (const old of await load(ids)) before.set(old._id, old);
-    await remove(ids);
+    if (before.size) await remove([...before.keys()]);
   }
-  const all = [...plan.replace, ...plan.create];
+  const all = [...plan.replace.filter((d) => before.has(d._id)), ...plan.create];
   const made = new Set();
   const errors = new Map();
   const write = async (docs) => {
@@ -147,7 +179,9 @@ export async function writeDocuments(plan, { load, remove, create, problem }) {
         errors.set(doc._id, err?.message ?? String(err)),
       );
   }
-  const failed = [];
+  const failed = plan.replace
+    .filter((d) => !before.has(d._id))
+    .map((d) => ({ name: String(d.name ?? '?'), error: UNREADABLE }));
   for (const doc of all) {
     if (made.has(doc._id)) continue;
     let error =

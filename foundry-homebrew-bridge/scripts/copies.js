@@ -9,7 +9,8 @@
  *     A compendium whose matches can't all be opened is named in `unread`.
  *   - `packRead`: documents of one compendium by id, and documents it's handed
  *     in the form Foundry has them (`forms`), so the manager compares like
- *     with like: defaults filled in, the running dnd5e's data model.
+ *     with like: defaults filled in, the running dnd5e's data model. One it
+ *     has and can't read is in `unreadable`, so it isn't taken for gone.
  *
  * Neither writes anything. A locked compendium is read as it is.
  *
@@ -24,6 +25,7 @@
 import { packSource, WORLD_DIRECTORIES } from './catalog.js';
 import { readTogether } from './lib/catalog.js';
 import { copyMatches, describeCopy, folderPath } from './lib/copies.js';
+import { readDocuments } from './lib/write.js';
 import { resolveLinks } from './write.js';
 
 /** Compendia whose matches are opened at once. */
@@ -100,20 +102,24 @@ export async function findCopies({ wanted }) {
 
 /**
  * @param {{ pack: string, ids?: string[], documents?: object[] }} command
- * @returns {Promise<{ stored: object[], missing: string[], forms: (object|null)[] }>}
- *   `stored` in the order of `ids`; `forms` one for each of `documents`, null
+ * @returns {Promise<{ stored: object[], missing: string[], unreadable: string[], forms: (object|null)[] }>}
+ *   `stored` in the order of `ids`; `unreadable`: on the compendium's list, but
+ *   Foundry can't read them (lib/write.js `readDocuments`); `forms` one for each of `documents`, null
  *   for one Foundry won't take
  */
 export async function readPack({ pack: id, ids = [], documents = [] }) {
   const pack = game.packs.get(id);
   if (!pack) throw new Error(game.i18n.format('HM-BRIDGE.err-no-pack', { pack: id }));
   // Asked of the server each time, not taken from what this client has open.
-  const found = ids.length ? await pack.getDocuments({ _id__in: ids }) : [];
-  const stored = new Map(found.map((d) => [d.id, d.toObject()]));
+  const { stored, unreadable } = await readDocuments(ids, {
+    index: await pack.getIndex(),
+    load: (some) => pack.getDocuments({ _id__in: some }),
+  });
   const cls = pack.documentClass;
   return {
     stored: ids.flatMap((i) => stored.get(i) ?? []),
-    missing: ids.filter((i) => !stored.has(i)),
+    missing: ids.filter((i) => !stored.has(i) && !unreadable.includes(i)),
+    unreadable,
     // Built, not created: `new` leaves it out of every collection.
     forms: (await resolveLinks(documents)).map((doc) => attempt(() => new cls(doc, { pack: id }).toObject())),
   };

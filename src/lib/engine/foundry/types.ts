@@ -488,8 +488,9 @@ export interface PackWriteCommand {
 
 /**
  * Read a compendium's documents, writing nothing (module 1.20.0). Answers
- * `stored`, those of `ids` it has; `missing`, the others; and `forms`, one for
- * each of `documents`: as Foundry has it once it's in that compendium, or null
+ * `stored`, those of `ids` it has; `missing`, those it doesn't; `unreadable`,
+ * those it lists but can't load; and `forms`, one for each of `documents`: as
+ * Foundry has it once it's in that compendium, or null
  * when Foundry won't take it. What only happens on a write isn't in `forms`
  * (docs/FOUNDRY-BRIDGE.md).
  */
@@ -737,6 +738,7 @@ export interface BridgeResult {
   /** A packRead (module 1.20.0): see PackReadCommand. */
   stored?: Record<string, unknown>[];
   missing?: string[];
+  unreadable?: string[];
   forms?: (Record<string, unknown> | null)[];
   /** A findCopies (module 1.20.0). */
   copies?: FoundCopy[];

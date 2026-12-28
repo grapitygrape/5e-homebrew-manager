@@ -131,7 +131,10 @@ refuses, as an old `packWrite` would ignore `remove` without a word.
 - `packRead` returns documents of one compendium by id (`stored`, with the ones
   it lacks in `missing`), and the documents it's handed in the form Foundry has
   them (`forms`, null for one it won't take). It writes nothing, and a locked
-  compendium stays locked.
+  compendium stays locked. One the compendium lists but Foundry can't load is in
+  `unreadable`, not `missing`: a comparison or an undo stops there and names it.
+  `packWrite` won't replace such a document either, as it couldn't put the old
+  one back: it's in `failed`, and the old one stays.
 - `packWrite`'s `remove` deletes documents after the write: only ids the
   compendium has, and none that the same call also hands it. `removed` counts
   them, and `notRemoved` lists the ones still there, by id, name and reason.

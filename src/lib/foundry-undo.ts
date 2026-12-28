@@ -18,6 +18,7 @@
  *     is left to that one's undo, which has it as it was last. That's named too.
  *   - The undo is dropped once all it holds is back, or named so. It stays when
  *     the other undo file couldn't be read, as this may have the only copy.
+ *   - One Foundry has but can't read stops it before anything is written.
  *   - Compendia and folders the update made stay. So do the edits saved from
  *     Foundry in the app: they're of the book, not of what one world has.
  *
@@ -142,14 +143,23 @@ export async function undoUpdate(
     copiesIn.set(pack, await getSentCopies(file, world.key, pack));
   const copyNow = (pack: string, key: string): SentCopy | undefined =>
     copiesIn.get(pack)?.[split(key)[1]];
-  /** What Foundry has of some, by `docKey`. */
+  /** By id. */
+  const names = new Map<string, unknown>();
+  for (const copies of copiesIn.values())
+    for (const [id, { sent }] of Object.entries(copies)) names.set(id, sent.name);
+  for (const [key, doc] of Object.entries(undo.before))
+    if (doc) names.set(split(key)[1], doc.name);
+  /** What Foundry has of some, by id. */
+  const read = async (pack: string, ids: string[]): Promise<Map<string, Obj>> =>
+    (await readPack(io, clientId, pack, ids, [], (id) => names.get(id))).has;
+  /** The same by `docKey`; none when the compendium is gone. */
   const readAll = async (
     pack: string,
     keys: string[],
   ): Promise<Map<string, Obj>> => {
     const ids = keys.map((key) => split(key)[1]);
     const has = there.has(pack)
-      ? (await readPack(io, clientId, pack, ids, [])).has
+      ? await read(pack, ids)
       : new Map<string, Obj>();
     return new Map(
       keys.flatMap((key, i) =>
@@ -274,7 +284,7 @@ export async function undoUpdate(
     for (const [i, batch] of batches.entries()) {
       const removing = i === batches.length - 1 ? remove : [];
       const ids = [...batch.map((d) => String(d._id)), ...removing];
-      const { has } = await readPack(io, clientId, pack, ids, []);
+      const has = await read(pack, ids);
       if (
         !opts.evenIfChanged &&
         ids.some((id) => stampOf(has.get(id)) !== found.get(id))
@@ -291,12 +301,9 @@ export async function undoUpdate(
       refused.push(...notRemoved.map((n) => n.name));
     }
     // Told by what's there, as another by the same name may be the one refused.
-    const { has } = await readPack(
-      io,
-      clientId,
+    const has = await read(
       pack,
       back.map((d) => String(d._id)),
-      [],
     );
     const isBack = (d: Obj, now = has.get(String(d._id))) =>
       now && !(named.has(String(d.name)) && stampOf(now) !== stampOf(d));
