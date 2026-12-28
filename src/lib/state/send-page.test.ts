@@ -931,6 +931,44 @@ describe('one entry at a time', () => {
   });
 });
 
+describe('one send of a book at a time', () => {
+  const client = { clientId: 'c1', world: 'Greyhollow', worldId: 'greyhollow', origin: 'http://localhost:30000' } as BridgeClientInfo;
+
+  it('refuses a second send while one goes, and takes one again after it, also a failed one', async () => {
+    const calls: TickedSend[] = [];
+    let end!: (e?: Error) => void;
+    const page = new SendPage('Tallow.json', {
+      files: getIntakeFiles as () => Promise<IntakeFiles>,
+      context: (f) => readIntakeContext(f),
+      present: async () => {
+        throw new Error('No world.');
+      },
+      send: (req) => {
+        calls.push(req);
+        return new Promise((done, fail) => (end = (e) => (e ? fail(e) : done({ packs: [] } as unknown as ExportOutcome))));
+      },
+    });
+    await page.open();
+    const boots = rowOf(page, 'Fenwalker Boots');
+    expect(page.sending).toBeNull();
+    const first = page.sendOnly(boots, client);
+    // Said at once, before anything is awaited.
+    expect(page.sending).toBe(boots.id);
+    await expect(page.send(client)).rejects.toThrow('being sent');
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    end(new Error('Foundry closed.'));
+    await expect(first).rejects.toThrow('Foundry closed.');
+    expect(page.sending).toBeNull();
+    const second = page.send(client);
+    expect(page.sending).toBe('');
+    await expect(page.sendOnly(boots, client)).rejects.toThrow('being sent');
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    end();
+    await second;
+    expect(page.sending).toBeNull();
+  });
+});
+
 describe('whose run it is', () => {
   const byHand = async () => {
     const agent = new AgentPick({

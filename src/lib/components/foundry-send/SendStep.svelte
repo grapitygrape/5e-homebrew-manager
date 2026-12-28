@@ -39,6 +39,8 @@
   let folderName = $state('');
 
   const world = $derived(page.world.world(foundry.status.clients));
+  /** A send of this book is going, this step's or another's. */
+  const held = $derived(working || page.sending !== null);
   const tooOld = $derived(!!world && tooOldToSend(world));
 
   const total = $derived(page.tickedRows.length);
@@ -105,13 +107,16 @@
   <StepHead title={total ? `${formatNumber(total)} ${plural(total, 'entry is', 'entries are')} ready` : 'Nothing is picked'}>
     {#snippet actions()}
       <Button variant="text" disabled={working} onclick={() => (page.step = 1)}>Back</Button>
-      <Button variant="primary" data-action="send" disabled={!world || tooOld || !total || working || page.busy} onclick={send}
+      <Button variant="primary" data-action="send" disabled={!world || tooOld || !total || held || page.busy} onclick={send}
         >{working ? 'Sending…' : `Send ${formatNumber(total)} ${plural(total, 'entry', 'entries')}`}</Button
       >
     {/snippet}
   </StepHead>
 
   {#if error}<StatusText as="p" variant="error">{error}</StatusText>{/if}
+  {#if held && !working}
+    <StatusText as="p" variant="warning">This book is being sent. Send is off until that's done.</StatusText>
+  {/if}
   {#if there}
     <StatusText as="p" variant="warning" data-action="overwrites"
       >Changes you made in Foundry to {plural(there, 'this entry', `these ${formatNumber(there)} entries`)} will be overwritten.</StatusText
@@ -125,13 +130,13 @@
     <div class="send-row">
       <dt>World</dt>
       <dd>
-        <WorldRow {page} disabled={working} bind:installs />
+        <WorldRow {page} disabled={held} bind:installs />
         {#if tooOld}<OldModuleNote />{/if}
       </dd>
     </div>
     <div class="send-row">
       <dt>Compendium folder</dt>
-      <dd><FolderName file={page.file} title={book} client={world} disabled={working} bind:name={folderName} /></dd>
+      <dd><FolderName file={page.file} title={book} client={world} disabled={held} bind:name={folderName} /></dd>
     </div>
     {#if setUp.length}
       <div class="send-row">
@@ -166,7 +171,7 @@
           <p class="send-muted">
             What you picked links to {plural(linked.length, 'this', 'these')}, and {plural(linked.length, "it isn't", "they aren't")} in the
             world.
-            <Button variant="text" size="small" data-action="add-linked" disabled={working || page.busy} onclick={page.addLinked}
+            <Button variant="text" size="small" data-action="add-linked" disabled={held || page.busy} onclick={page.addLinked}
               >Add {plural(linked.length, 'it', 'them')}</Button
             >
           </p>
@@ -188,9 +193,9 @@
   </dl>
 
   <div class="send-more">
-    <Button variant="text" data-action="more-options" disabled={!total || working || page.busy} onclick={() => (options = true)}>More options</Button>
+    <Button variant="text" data-action="more-options" disabled={!total || held || page.busy} onclick={() => (options = true)}>More options</Button>
   </div>
-  <SourceFixesNote {page} disabled={working} />
+  <SourceFixesNote {page} disabled={held} />
 {/if}
 
 {#if options}

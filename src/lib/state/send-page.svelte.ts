@@ -16,6 +16,10 @@
  *   (`#only`). `running` and `problemOf` name the entry, so a view of one
  *   entry can tell its own run from the page's.
  *
+ * ONE SEND
+ *   The bridge takes commands as they come, so two sends of a book would write
+ *   over each other. `sending` says one is going, and a second is refused.
+ *
  * FLOW
  *   `start` writes the requests and the picked agent answers them, a few at a
  *   time. Then a fresh session reads each finished document against its text
@@ -207,6 +211,8 @@ export class SendPage {
   problemOf = $state('');
   /** The row of the entry the run is about, '' for the page's own; null when nothing runs. Reading the file isn't a run. */
   running = $state<string | null>(null);
+  /** What is being sent: an entry's row id, or '' for the ticked ones; null when nothing is. */
+  sending = $state<string | null>(null);
   /** The agent couldn't answer at all (not signed in, over its limit): the run ended there. */
   halted = $state(false);
   /** What the agent is on now, by request. */
@@ -465,6 +471,11 @@ export class SendPage {
   /** The compendia it goes to by itself. */
   compendiaOf(row: SendRow): { key: string; label: string }[] {
     return this.#compendiaFor(new Set([row.id]));
+  }
+
+  /** Of its text and translation: what a send of it now would send. */
+  versionOf(row: SendRow): string {
+    return this.#versions.get(row.id) ?? '';
   }
 
   // ---- picking ----
@@ -931,8 +942,13 @@ export class SendPage {
   }
 
   async #send(to: BridgeClientInfo, options: SendOptions, only?: string): Promise<ExportOutcome> {
-    await this.settle();
+    if (this.sending !== null) throw new Error("This book is being sent already. Try again when it's done.");
+    // Before anything is awaited, so a second press finds it.
+    this.sending = only ?? '';
+    let started = false;
     try {
+      await this.settle();
+      started = true;
       return await this.#io.send({
         clear: false,
         ...options,
@@ -944,7 +960,8 @@ export class SendPage {
         ...(!options.module && { manualSteps: this.manual }),
       });
     } finally {
-      void this.checkWorld(to);
+      this.sending = null;
+      if (started) void this.checkWorld(to);
     }
   }
 

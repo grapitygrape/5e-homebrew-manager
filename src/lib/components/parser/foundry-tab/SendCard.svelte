@@ -1,8 +1,10 @@
 <!--
-  SendCard - the Foundry tab's Send: where the entry goes and Send, or for one
-  that's there, Replace, which asks first. Then what the send did.
+  SendCard - the Foundry tab's Send: where the entry goes and Send. For one
+  that's there, or may be, as the world couldn't be read, it asks first. Then
+  what the send did.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import ConfirmRow from '#lib/components/foundry-send/ConfirmRow.svelte';
   import OldModuleNote from '#lib/components/foundry-send/OldModuleNote.svelte';
   import SendProblems from '#lib/components/foundry-send/SendProblems.svelte';
@@ -28,12 +30,9 @@
   const row = $derived(tab.row);
   const world = $derived(tab.world);
   const tooOld = $derived(!!world && tooOldToSend(world));
-  /** The world has it, or some of it. */
-  const there = $derived.by(() => {
-    if (!page || !row) return false;
-    const { is } = page.inWorld(row);
-    return is !== 'not-sent' && !(is === 'removed' && row.docs.length === 1);
-  });
+  const there = $derived(tab.there);
+  const presence = $derived(tab.presence);
+  const unread = $derived(presence === 'unread');
   const where = $derived(
     page && row
       ? [
@@ -53,6 +52,11 @@
   const wrote = $derived(
     tab.outcome?.packs.reduce((n, p) => n + p.written, 0) ?? 0,
   );
+
+  // A result on screen has been seen, so it goes when the card is left.
+  $effect(() => {
+    if (tab.outcome || tab.sendError) untrack(() => tab.seen());
+  });
 </script>
 
 {#if page && row}
@@ -83,10 +87,17 @@
     {:else if world}
       {#if tooOld}<OldModuleNote />{/if}
       <p>
-        {there ? "It's already in" : 'Goes to'}
+        {unread
+          ? "Can't tell whether it's already in"
+          : there
+            ? "It's already in"
+            : 'Goes to'}
         <strong>{where}</strong>
-        in {world.world}{there ? '' : tab.withParts}.
+        in {world.world}{unread || there ? '' : tab.withParts}.
       </p>
+      {#if presence === 'reading'}
+        <p class="send-card-muted" role="status">Reading what the world has…</p>
+      {/if}
       {#if tab.asText}<p class="send-card-muted">{tab.asText}</p>{/if}
       {#if page.prepared(row) === 'changed'}
         <p class="send-card-muted">
@@ -102,19 +113,22 @@
           )}, and {plural(linked.length, "it isn't", "they aren't")} in the world.
         </p>
       {/if}
-      {#if there}
+      {#if there || unread}
         <StatusText as="p" variant="warning">
-          Changes you made to it in Foundry will be lost.
+          {unread ? 'If it is, changes' : 'Changes'} you made to it in Foundry will
+          be lost.
         </StatusText>
         <ConfirmRow
           bind:sure={() => tab.replacing, (on) => (tab.replacing = on)}
-          label="Replace with a new copy…"
-          question="Replace it with a new copy?"
-          yes="Replace it"
+          label={unread ? 'Send anyway…' : 'Replace with a new copy…'}
+          question={unread
+            ? 'It may be there already. Send it anyway?'
+            : 'Replace it with a new copy?'}
+          yes={unread ? 'Send it' : 'Replace it'}
           action="replace"
           yesAction="confirm-replace"
           disabled={tab.blocked || tooOld}
-          onyes={() => void tab.send(installs)}
+          onyes={() => void tab.send(installs, { replace: true })}
         />
       {:else}
         <div>
@@ -122,7 +136,7 @@
             variant="primary"
             size="small"
             data-action="send"
-            disabled={tab.blocked || tooOld}
+            disabled={tab.blocked || tooOld || presence === 'reading'}
             onclick={() => void tab.send(installs)}
           >
             Send

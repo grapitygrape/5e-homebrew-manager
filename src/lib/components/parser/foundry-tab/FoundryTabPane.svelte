@@ -107,7 +107,7 @@
           page.worldOpen && 'foundry-tab-world-open',
         ]}
       >
-        <WorldRow {page} disabled={tab.runState === 'sending'} bind:installs />
+        <WorldRow {page} disabled={page.sending !== null} bind:installs />
       </div>
     </header>
     {#if page.checkProblem}

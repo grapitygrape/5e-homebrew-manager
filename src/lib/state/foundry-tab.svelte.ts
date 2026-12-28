@@ -19,8 +19,13 @@
  *
  * PREPARE AND SEND
  *   Both go through `act`. The page holds a run that asks the agent, so it goes
- *   on when the card closes (`runState` says whose it is). A send is the tab's
- *   own, kept by page (`Sends`), so a tab made later shows it too.
+ *   on when the card closes (`runState` says whose it is). The page also says
+ *   when the book is being sent (`page.sending`). Before the world is read, an
+ *   entry with no line in the log may be there (`presence`), so it isn't sent
+ *   without a yes.
+ *   A send's result is kept by page (`Sends`), so a tab made later shows it. It
+ *   goes once it has been seen and its card is left or opened again, or when the
+ *   entry has another version.
  *
  * REUSE NOTES
  *   - Getters, not $derived: a card asks for them a few times a draw, and the
@@ -102,14 +107,16 @@ const PARTS: Readonly<Record<string, [string, string]>> = {
 interface Sent {
   row: string;
   world: string;
+  /** `versionOf` as it went. */
+  version: string;
+  /** A card has shown it. */
+  seen: boolean;
   outcome: ExportOutcome | null;
   /** Why it stopped; '' when it didn't. */
   error: string;
 }
 
 class Sends {
-  /** The row being sent; '' when none is. */
-  row = $state('');
   progress = $state.raw<ExportProgress | null>(null);
   last = $state.raw<Sent | null>(null);
 }
@@ -126,6 +133,9 @@ function sendsOf(page: SendPage): Sends {
  * another's, or only a read of the file.
  */
 export type RunState = '' | 'preparing' | 'sending' | 'other' | 'reading';
+
+/** Whether it's known if an entry is in the world: the log or the world says, or neither does yet, or the world can't be read. */
+export type Presence = 'known' | 'reading' | 'unread';
 
 /** A part that is the entry itself: a creature's own record beside its traits. */
 const isWhole = (row: SendRow, part: RowPart): boolean =>
@@ -195,6 +205,7 @@ export class FoundryTab {
   }
 
   set open(card: FoundryCard | null) {
+    if (this.#sends?.last?.seen) this.#sends.last = null;
     this.#held = card && card !== 'image' ? (this.row?.id ?? '') : '';
     this.#open = card;
     this.#turns++;
@@ -384,6 +395,11 @@ export class FoundryTab {
           : 'No world is open',
         off: true,
       };
+    const { presence } = this;
+    if (presence === 'reading')
+      return { ...card, line: 'Reading what the world has…' };
+    if (presence === 'unread')
+      return { ...card, line: "Couldn't read what's there", tone: 'warning' };
     const there = page.inWorld(row);
     return {
       ...card,
@@ -405,8 +421,8 @@ export class FoundryTab {
   get runState(): RunState {
     const { page, row } = this;
     if (!page) return '';
-    const sending = this.#sends!.row;
-    if (sending) return sending === row?.id ? 'sending' : 'other';
+    if (page.sending !== null)
+      return page.sending === row?.id ? 'sending' : 'other';
     if (!page.busy) return '';
     if (row && page.running === row.id) return 'preparing';
     return page.phase === 'reading-file' ? 'reading' : 'other';
@@ -415,6 +431,20 @@ export class FoundryTab {
   /** A press can't be taken now. */
   get blocked(): boolean {
     return this.#acting || !!this.runState;
+  }
+
+  get presence(): Presence {
+    const { page, row } = this;
+    if (!page || !row || page.lineOf(row) || page.present) return 'known';
+    return page.checkProblem ? 'unread' : 'reading';
+  }
+
+  /** The world has it, or some of it. */
+  get there(): boolean {
+    const { page, row } = this;
+    if (!page || !row) return false;
+    const { is } = page.inWorld(row);
+    return is !== 'not-sent' && !(is === 'removed' && row.docs.length === 1);
   }
 
   /** `page.prepareOnly` for the entry as saved. */
@@ -463,18 +493,31 @@ export class FoundryTab {
     return row && world ? `${row.id}\n${worldKey(world)}` : '';
   }
 
-  /** Send the entry to the chosen world. `installs`: to name the world in the book's notes. */
-  async send(installs: FoundryInstall[] = []): Promise<void> {
+  /**
+   * Send the entry to the chosen world. `installs`: to name the world in the
+   * book's notes. `replace`: the creator said yes to writing over what may be
+   * there.
+   */
+  async send(
+    installs: FoundryInstall[] = [],
+    { replace = false }: { replace?: boolean } = {},
+  ): Promise<void> {
     const to = this.world;
     const sends = this.#sends;
     this.#replacing = '';
-    if (!to || !sends || sends.row || tooOldToSend(to)) return;
+    if (!to || !sends || this.page!.sending !== null || tooOldToSend(to)) return;
     await this.act(async () => {
       const page = this.page!;
       const row = this.row!;
-      const about = { row: row.id, world: worldKey(to) };
+      // Looked at here, on the entry as saved: the card shows the same.
+      const { presence } = this;
+      if (this.world?.clientId !== to.clientId || presence === 'reading') return;
+      if (!replace && (presence === 'unread' || this.there)) return;
+      // Another send can have started while this one saved.
+      if (page.sending !== null) throw new Error(BUSY);
+      const about = { row: row.id, world: worldKey(to), seen: false };
       let step = '';
-      sends.row = row.id;
+      let version = '';
       sends.progress = null;
       sends.last = null;
       try {
@@ -482,22 +525,36 @@ export class FoundryTab {
           onProgress: (p) => {
             sends.progress = p;
             step = p.step;
+            // The page has settled what goes by now.
+            version ||= page.versionOf(row);
           },
         });
-        sends.last = { ...about, outcome, error: '' };
+        version ||= page.versionOf(row);
+        sends.last = { ...about, version, outcome, error: '' };
         void page.sent(worldLabel(to, installs));
       } catch (e) {
         const error = [step, errorText(e)].filter(Boolean).join(': ');
-        sends.last = { ...about, outcome: null, error };
-      } finally {
-        sends.row = '';
+        version ||= page.versionOf(row);
+        sends.last = { ...about, version, outcome: null, error };
       }
     });
   }
 
   get #last(): Sent | null {
     const last = this.#sends?.last;
-    return last && `${last.row}\n${last.world}` === this.#target ? last : null;
+    const row = this.row;
+    return last &&
+      row &&
+      `${last.row}\n${last.world}` === this.#target &&
+      last.version === this.page!.versionOf(row)
+      ? last
+      : null;
+  }
+
+  /** The card is showing the result. */
+  seen(): void {
+    const last = this.#last;
+    if (last) last.seen = true;
   }
 
   /** What the last send of this entry to this world did; null for none. */

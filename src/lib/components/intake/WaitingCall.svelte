@@ -116,6 +116,7 @@
       class="waiting-call-drop"
       class:waiting-call-drop-over={over}
       data-action="drop-reply"
+      aria-disabled={disabled || undefined}
       role="group"
       ondragover={(e) => {
         e.preventDefault();

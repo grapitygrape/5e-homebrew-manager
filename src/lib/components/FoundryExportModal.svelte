@@ -95,6 +95,7 @@
       !tooOld &&
       page.tickedRows.length > 0 &&
       !running &&
+      page.sending === null &&
       !page.busy &&
       !modProblem,
   );
@@ -192,6 +193,11 @@
   {/snippet}
 
   <div class="export-body">
+    {#if page.sending !== null && !running}
+      <p class="export-warning">
+        This book is being sent. Send is off until that's done.
+      </p>
+    {/if}
     <!-- ── Where it goes ─────────────────────────────────────────── -->
     {#if gone}
       <p class="export-warning">

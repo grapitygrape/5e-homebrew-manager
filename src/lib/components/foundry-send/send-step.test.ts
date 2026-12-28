@@ -70,6 +70,7 @@ function pageOf(ticked: string[], over: Partial<Record<keyof SendPage, unknown>>
     fixes: FIXES,
     files: null,
     busy: false,
+    sending: null,
     ...over,
   } as unknown as SendPage;
 }
@@ -168,6 +169,18 @@ describe('SendStep', () => {
     expect(body).toContain('update the module from Settings');
     bridge.clients = [world('a', 'http://localhost:30000', [BRIDGE_FEATURES.packLayout, BRIDGE_FEATURES.bookFolder])];
     expect(html()).not.toContain('update the module from Settings');
+  });
+
+  it('is off while the book is being sent from elsewhere, and says why, also in More options', () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const page = pageOf(TWO, { sending: 'Tide Bell' });
+    const body = html(page);
+    expect(sendOff(body)).toBe(true);
+    expect(body).toContain('being sent');
+    const dialog = clean(render(FoundryExportModal, { props: { page, onclose: () => {} } }).body);
+    expect(isDisabled(actionTag(dialog, 'send-with-options'))).toBe(true);
+    expect(dialog).toContain('being sent');
+    expect(html()).not.toContain('being sent');
   });
 
   it('a module too old for the compendium folder keeps Send off', () => {

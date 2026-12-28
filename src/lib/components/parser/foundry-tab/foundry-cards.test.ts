@@ -112,6 +112,12 @@ function pageOf(): SendPage {
     agentLine: 'Claude, Opus',
     worldOpen: true,
     worldName: 'greyhollow',
+    present: {},
+    checkProblem: '',
+    sending: null as string | null,
+    lineOf: () => undefined,
+    versionOf: () => 'v1',
+    settle: async () => {},
     world: new WorldPick(),
     asking: {},
     secondRead: null,
@@ -126,7 +132,15 @@ function pageOf(): SendPage {
     checkWorld: async () => {},
     open: async () => {},
     refresh: async () => {},
-    sendOnly,
+    // As the page does: it says whose send is going.
+    sendOnly: async (...args: unknown[]) => {
+      page.sending = (args[0] as SendRow).id;
+      try {
+        return await sendOnly(...args);
+      } finally {
+        page.sending = null;
+      }
+    },
     sent,
   };
   Object.defineProperty(page, 'busy', { get: () => page.phase !== '' });
@@ -200,6 +214,11 @@ describe('Prepare', () => {
     expect(await label(['changed', 'changed'])).toEqual([
       'prepare',
       'Prepare the 2 changed',
+    ]);
+    // Not "the changed one" when it asks about the new ones too.
+    expect(await label(['changed', 'new', 'new'])).toEqual([
+      'prepare',
+      'Prepare',
     ]);
     expect(await label(['ready', 'text-only'])).toEqual([
       'prepare-again',
@@ -297,7 +316,7 @@ describe('Send', () => {
     expect(plain).not.toContain('as text');
   });
 
-  it("an entry that's there offers Replace, not Send, and sends nothing until the question is answered", async () => {
+  it("an entry that's there offers Replace, not Send, and isn't sent without a yes", async () => {
     there = { is: 'sent', at: '2026-12-20T10:00:00Z' };
     const tab = await tabOf('send');
     const body = sendCard(tab);
@@ -308,10 +327,128 @@ describe('Send', () => {
     tab.replacing = true;
     const asking = sendCard(tab);
     expect(hasAction(asking, 'confirm-replace')).toBe(true);
-    expect(sendOnly).not.toHaveBeenCalled();
     // The question was about this world.
     bridge.clients = [world('saltmarsh')];
     expect(tab.replacing).toBe(false);
+    bridge.clients = [world('greyhollow')];
+    tab.page!.world.choose(bridge.clients[0]);
+    await tab.send();
+    expect(sendOnly).not.toHaveBeenCalled();
+    await tab.send([], { replace: true });
+    expect(sendOnly).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits to know what the world has before it offers to send', async () => {
+    state = { present: null };
+    const tab = await tabOf('send');
+    const body = sendCard(tab);
+    expect(isDisabled(actionTag(body, 'send'))).toBe(true);
+    expect(body).toContain('Reading what the world has…');
+    await tab.send();
+    await tab.send([], { replace: true });
+    expect(sendOnly).not.toHaveBeenCalled();
+    // What the log has is known without the world.
+    state = { present: null, lineOf: () => ({ at: '', hash: '', docs: [] }) };
+    there = { is: 'sent' };
+    expect(sendCard(await tabOf('send'))).not.toContain('Reading what');
+  });
+
+  it('asks before sending when the world could not be read', async () => {
+    state = { present: null, checkProblem: 'Foundry went away.' };
+    const tab = await tabOf('send');
+    const body = sendCard(tab);
+    expect(hasAction(body, 'send')).toBe(false);
+    expect(hasAction(body, 'replace')).toBe(true);
+    expect(body).toContain("Can't tell whether it's already in");
+    expect(body).not.toContain("It's already in");
+    await tab.send();
+    expect(sendOnly).not.toHaveBeenCalled();
+    await tab.send([], { replace: true });
+    expect(sendOnly).toHaveBeenCalledTimes(1);
+  });
+
+  it('is off while the book is being sent from elsewhere, and says why', async () => {
+    // The ticked entries, from the Send to Foundry page.
+    state = { sending: '' };
+    parts = [part('Hot Wax', 'ready')];
+    const tab = await tabOf('send');
+    const body = sendCard(tab);
+    expect(isDisabled(actionTag(body, 'send'))).toBe(true);
+    expect(body).toContain('working on this book');
+    await tab.send();
+    expect(sendOnly).not.toHaveBeenCalled();
+  });
+
+  /** A tab whose send of Fury ends when `done` is called. */
+  async function goingSend() {
+    let done!: (v: unknown) => void;
+    sendOnly.mockImplementation(
+      () => new Promise((r) => (done = r as (v: unknown) => void)),
+    );
+    const tab = await tabOf('send');
+    const run = tab.send();
+    await vi.waitFor(() => expect(sendOnly).toHaveBeenCalled());
+    return {
+      tab,
+      finish: async () => {
+        done({ packs: [], failed: [], warnings: [] });
+        await run;
+      },
+    };
+  }
+  const reopen = (tab: FoundryTab) => {
+    tab.open = null;
+    tab.open = 'send';
+  };
+
+  it('drops a result once its card is left', async () => {
+    const { tab, finish } = await goingSend();
+    await finish();
+    expect(tab.outcome).not.toBeNull();
+    // The card shows it.
+    tab.seen();
+    reopen(tab);
+    expect(tab.outcome).toBeNull();
+  });
+
+  it('keeps a result that came while the card was closed until it was seen once', async () => {
+    const { tab, finish } = await goingSend();
+    tab.open = null;
+    await finish();
+    tab.open = 'send';
+    expect(tab.outcome).not.toBeNull();
+    tab.seen();
+    reopen(tab);
+    expect(tab.outcome).toBeNull();
+  });
+
+  it('drops a result, and why a send stopped, when the entry has another version', async () => {
+    let version = 'v1';
+    state = { versionOf: () => version };
+    const sentTab = await tabOf('send');
+    await sentTab.send();
+    expect(sentTab.outcome).not.toBeNull();
+    version = 'v2';
+    expect(sentTab.outcome).toBeNull();
+
+    sendOnly.mockRejectedValue(new Error('Foundry closed.'));
+    const tab = await tabOf('send');
+    await tab.send();
+    expect(tab.sendError).toBe('Foundry closed.');
+    version = 'v3';
+    expect(tab.sendError).toBe('');
+  });
+
+  it('takes no pasted answer while the entry is being sent, and says why', async () => {
+    const call = { id: 'c1', label: 'Fury', records: [] };
+    parts = [part('Hot Wax', 'new')];
+    state = { byHand: true, waitingOf: () => [call] };
+    const free = prepareCard(await tabOf('prepare'));
+    expect(actionTag(free, 'drop-reply')).not.toContain('aria-disabled');
+    state = { ...state, sending: 'fury' };
+    const busy = prepareCard(await tabOf('prepare'));
+    expect(actionTag(busy, 'drop-reply')).toContain('aria-disabled="true"');
+    expect(busy).toContain('being sent');
   });
 
   it('a module too old to send to keeps Send off', async () => {

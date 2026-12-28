@@ -9,10 +9,13 @@
   let {
     page,
     calls,
+    disabled = false,
     onsave,
   }: {
     page: SendPage;
     calls: IntakeCallMeta[];
+    /** No answer can be taken now, though the page isn't busy. */
+    disabled?: boolean;
     onsave: (call: string, reply: string) => void;
   } = $props();
 </script>
@@ -25,7 +28,7 @@
       noun="entry"
       nouns="entries"
       error={page.pasteError[call.id]}
-      disabled={page.busy}
+      disabled={disabled || page.busy}
       oncopy={() => page.copyPrompt(call.id)}
       onsend={(provider) => page.sendPrompt(call.id, provider)}
       onsave={(reply) => onsave(call.id, reply)}

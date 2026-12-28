@@ -81,6 +81,9 @@ const hazards = () =>
 let rows: SendRow[];
 let stands: Record<string, Prepared>;
 let there: InWorld;
+/** What the page knows of the world; null until it has read it. */
+let present: object | null;
+let checkProblem: string;
 let state: {
   busy: boolean;
   phase: string;
@@ -125,6 +128,14 @@ function pageOf(): SendPage {
     get entries() {
       return state.entries;
     },
+    get present() {
+      return present;
+    },
+    get checkProblem() {
+      return checkProblem;
+    },
+    sending: null,
+    lineOf: () => undefined,
     partsOf,
     prepared: (r: SendRow) =>
       STANDS.find((s) => partsOf(r).some((p) => p.stand === s)) ?? 'none',
@@ -181,6 +192,8 @@ beforeEach(() => {
   rows = [fury(), lash(), hazards()];
   stands = {};
   there = { is: 'not-sent' };
+  present = {};
+  checkProblem = '';
   state = {
     busy: false,
     phase: '',
@@ -565,6 +578,22 @@ describe('what the cards say', () => {
   ])('Send: %s', async (_name, is, expected) => {
     there = is;
     expect(lines(await at('spell', LASH), 'send')).toEqual(expected);
+  });
+
+  it("Send doesn't say Not sent before the world was read, or when it couldn't be", async () => {
+    present = null;
+    const tab = await at('spell', LASH);
+    expect(lines(tab, 'send')).toEqual([
+      'Reading what the world has…',
+      'plain',
+      false,
+    ]);
+    checkProblem = 'Foundry went away.';
+    expect(lines(tab, 'send')).toEqual([
+      "Couldn't read what's there",
+      'warning',
+      false,
+    ]);
   });
 
   it('Send waits for Prepare, and is off with no world', async () => {

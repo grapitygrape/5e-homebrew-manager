@@ -46,8 +46,9 @@
     );
     return calls.length > 0 && todo.every((p) => ids.has(p.id));
   });
+  // "Changed" only when that's all it asks about.
   const label = $derived(
-    !changed
+    !changed || parts.some((p) => p.stand === 'new')
       ? 'Prepare'
       : changed === 1
         ? 'Prepare the changed one'
@@ -101,11 +102,15 @@
     {/if}
 
     <RunNote {tab} />
+    {#if tab.runState === 'sending'}
+      <p role="status">This entry is being sent to Foundry.</p>
+    {/if}
 
     {#if calls.length}
       <WaitingCalls
         {page}
         {calls}
+        disabled={tab.blocked}
         onsave={(call, reply) => void tab.paste(call, reply)}
       />
     {/if}
