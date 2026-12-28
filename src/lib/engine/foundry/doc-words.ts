@@ -580,7 +580,9 @@ const TRAIT: Record<string, (steps: string[]) => string> = {
 const traitKey = (key: unknown): string => {
   const [kind, ...steps] = str(key).split(':');
   const said = steps.length ? TRAIT[kind] : undefined;
-  return upper(said ? said(steps) : words(str(key)));
+  const text = said ? said(steps) : words(str(key));
+  // "Choose 1 of any gaming set" reads as one phrase.
+  return text.startsWith('any ') ? text : upper(text);
 };
 
 const MODE: Record<string, string> = {
@@ -594,7 +596,7 @@ function proficiencies(c: Obj): string {
   const granted = joined(list(c.grants).map(traitKey));
   // Plain proficiency goes without saying.
   const mode = c.mode === 'default' ? '' : named(c.mode, MODE);
-  return joined([mode, granted], ': ') || (c.grants ? 'None' : '');
+  return upper(joined([mode, granted], ': ')) || (c.grants ? 'None' : '');
 }
 
 /** A Trait's picks are a list, an ItemChoice's are by level. */

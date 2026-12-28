@@ -649,13 +649,13 @@ describe('stored shapes', () => {
       ([what]) => what === 'Choices',
     )!;
     expect(said).toBe(
-      "Choose 1 of Any musical instrument, Any gaming set, Any tool, Disguise kit, Navigator's tools, Any weapon, Any skill, Any exotic language",
+      "Choose 1 of any musical instrument, any gaming set, any tool, Disguise kit, Navigator's tools, any weapon, any skill, any exotic language",
     );
     const [, , granted] = changed(storedClass(false), storedClass(true)).find(
       ([what]) => what === 'Proficiencies',
     )!;
     expect(granted).toBe(
-      "Expertise, proficient or not: Strength saves, All armor, Any language, Any artisan's tools, Thieves' tools, Any damage resistance",
+      "Expertise, proficient or not: Strength saves, All armor, any language, any artisan's tools, Thieves' tools, any damage resistance",
     );
   });
 
