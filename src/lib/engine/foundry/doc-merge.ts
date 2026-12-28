@@ -33,14 +33,13 @@ import {
   fieldsOf,
   hasWords,
   isProse,
-  partName,
+  partNames,
   shownPart,
   shownUnit,
-  sourcesIn,
   unitOf,
   valueAt,
 } from './doc-units.ts';
-import { tidyHtml } from './html-tidy.ts';
+import { sourcesIn, tidyHtml } from './html-tidy.ts';
 
 export type Pick = 'foundry' | 'file';
 
@@ -195,10 +194,13 @@ function takePath(into: Obj, from: Obj, path: string): void {
 
 // --- Comparing -----------------------------------------------------------------
 
-/** A part in each version; undefined: isn't there. */
-type At = { [K in keyof Versions]?: Obj };
+/**
+ * A part in each version; undefined: isn't there. `went`: in the last send,
+ * also on gear, where `sent` is what was stored.
+ */
+type At = { [K in keyof Versions | 'went']?: Obj };
 /** Foundry's first: a part goes by the name it has there. */
-const VERSIONS = ['foundry', 'file', 'sent', 'stored'] as const;
+const VERSIONS = ['foundry', 'file', 'sent', 'stored', 'went'] as const;
 
 const holdsParts = (kind: PartKind | null): boolean =>
   kind === null || kind === 'items';
@@ -213,7 +215,7 @@ function partsOf(at: At): Map<string, { part: DocPart; at: At }> {
   for (const version of VERSIONS) {
     const doc = at[version];
     for (const part of doc ? partsIn(doc) : []) {
-      const key = `${part.kind}:${part.id}`;
+      const key = partKey(part);
       const found = parts.get(key) ?? { part, at: {} };
       found.at[version] = part.data;
       parts.set(key, found);
@@ -301,15 +303,17 @@ function unsaidIn(
   const having = sides.filter(([at]) => !isNone(valueAt(at, path)));
   const said = ([at, other]: (typeof sides)[number]): boolean => {
     const own = valueAt(at, path);
-    // With nothing to swap it for, any value that changes the words will do.
-    // "all back" is said of a recovery that has no type too, so taking the
-    // type away isn't enough to tell.
+    // With nothing to swap it for, taking it away tells, or making a number
+    // another. Not so for a recovery's type: "all back" is said of one that has
+    // none too.
+    const recovery = /\brecovery\.\d+\.type$/.test(path);
     const others = !isNone(other)
       ? [other]
       : [
           undefined,
           ...(typeof own === 'boolean' ? [!own] : []),
-          ...(typeof own === 'string' ? ['loseAll'] : []),
+          ...(recovery ? ['loseAll'] : []),
+          ...(/^\d+$/.test(String(own)) ? [String(Number(own) + 1)] : []),
         ];
     return others.some((v) => words(withValue(at, path, v)) !== words(at));
   };
@@ -374,23 +378,33 @@ function valuesOf(
 const isFeature = (doc: Obj): boolean =>
   doc.type === 'feat' && valueAt(doc, 'system.type.value') !== 'feat';
 
-/** What holds a part: Foundry's version, and whether both sides added it. */
+/** What holds a part. */
 interface Holder {
   foundry?: Obj;
+  /** Both sides added it. */
   added: boolean;
+  /** What its parts are called, by kind and id. */
+  names: ReadonlyMap<string, string>;
 }
 
+const partKey = (p: { kind: PartKind; id: string }): string =>
+  `${p.kind}:${p.id}`;
+
 /** The names of what points at a part, in Foundry's version of its holder. */
-function linkedIn(holder: Obj, part: Difference['part'][number]): string[] {
+function linkedIn(
+  { foundry: holder, names }: Holder,
+  part: Difference['part'][number],
+): string[] {
+  if (!holder) return [];
   const pointing = partsIn(holder).filter(
     (p) =>
-      !(p.kind === part.kind && p.id === part.id) &&
+      partKey(p) !== partKey(part) &&
       dropLinks(structuredClone(p.data), part, [p.kind]),
   );
   const own = dropLinks(structuredClone(withoutParts(holder)), part);
   return [
     ...(own ? [String(holder.name)] : []),
-    ...new Set(pointing.map(partName)),
+    ...pointing.map((p) => names.get(partKey(p)) ?? p.name),
   ];
 }
 
@@ -428,8 +442,7 @@ export function compareDoc(
     names: Names,
     rest: Omit<Difference, 'id' | 'doc' | 'part' | 'heading'>,
   ): void {
-    const steps = part.map((p) => `${p.kind}:${p.id}`);
-    const id = [doc, ...steps, key].join('|');
+    const id = [doc, ...part.map(partKey), key].join('|');
     found.push({
       difference: { id, doc, part, heading: names.short, ...rest },
       full: names.full,
@@ -460,7 +473,8 @@ export function compareDoc(
       );
       if (same(f, w, ids)) continue;
       const byFile = added || !same(f, s, ids);
-      const byFoundry = added || !same(w, k, ids);
+      // One on gear that wasn't sent is a GM's own, though it was stored.
+      const byFoundry = !at.went || !same(w, k, ids);
       // Neither: it's only how Foundry stores it.
       if (known && !byFile && !byFoundry) continue;
       const { key, label } = unitOf(docType, kind, path);
@@ -497,8 +511,7 @@ export function compareDoc(
   ): void {
     const kind = part.at(-1)?.kind ?? null;
     const last = part.at(-1);
-    const linked =
-      !at.file && last && holder.foundry ? linkedIn(holder.foundry, last) : [];
+    const linked = !at.file && last ? linkedIn(holder, last) : [];
     const links = linked.length
       ? ` (if it goes, so does its link in ${linked.join(' and ')})`
       : '';
@@ -536,8 +549,8 @@ export function compareDoc(
       // Unchanged: it was sent, and Foundry didn't keep it.
       else if (changed)
         list(isFeature(at.file) ? 'New feature' : 'New', 'file', 'file');
-    } else if (at.foundry && at.sent) {
-      // Without a last-sent one it was added in Foundry, and stays.
+    } else if (at.foundry && at.went) {
+      // One that didn't go was added in Foundry, and stays.
       const edited = !alike(at.foundry, at.stored, kind, ids);
       list(
         'Not in this file any more',
@@ -564,34 +577,40 @@ export function compareDoc(
       ({ at: held }) => held.file || held.foundry,
     );
     const buttons = parts.filter(({ part: p }) => p.kind === 'activities');
-    const alike = new Map<string, DocPart[]>();
-    for (const { part: p } of parts)
-      alike.set(partName(p), [...(alike.get(partName(p)) ?? []), p]);
+    const called = new Map(
+      [...partNames(parts.map(({ part: p }) => p))].map(([p, by]) => [
+        partKey(p),
+        by,
+      ]),
+    );
     for (const { part: p, at: held } of parts) {
       // `packRead` looks gear up anew for `sent` and `file` alike, so what's
       // newer in its compendium shows only beside what was stored.
       const gear = p.kind === 'items' && isGear(held.file);
-      // Several by one name are numbered.
-      const twins = alike.get(partName(p))!;
-      const number = twins.length > 1 ? ` ${twins.indexOf(p) + 1}` : '';
-      const full = `${names.full} › ${partName(p)}${number}`;
+      const full = `${names.full} › ${called.get(partKey(p))}`;
       const lone = p.kind === 'activities' && buttons.length === 1;
       walk(
         gear ? { ...held, sent: held.stored } : held,
         [...part, { kind: p.kind, id: p.id }],
         { short: lone ? names.short : full, full },
         p.kind === 'items' ? p.type : docType,
-        { foundry: at.foundry, added },
+        { foundry: at.foundry, added, names: called },
       );
     }
   }
 
   walk(
-    { sent, stored, file: file ?? undefined, foundry: foundry ?? undefined },
+    {
+      sent,
+      went: sent,
+      stored,
+      file: file ?? undefined,
+      foundry: foundry ?? undefined,
+    },
     [],
     { short: name, full: name },
     String((foundry ?? file)?.type ?? ''),
-    { added: false },
+    { added: false, names: new Map() },
   );
 
   // Two that would read the same get the longer heading.

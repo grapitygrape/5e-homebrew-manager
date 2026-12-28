@@ -254,11 +254,32 @@ export function fieldsOf(at: Obj, paths: string[], bare: boolean): string {
 /** Whether a unit is said in words; one without is a single field, or a path. */
 export const hasWords = (key: string): boolean => Object.hasOwn(SAID, key);
 
-/** What its text leaves unsaid of some HTML: where its images and links go. */
-export const sourcesIn = (html: string): string[] =>
-  [...html.matchAll(/<[a-z][^>]*?\s(?:src|href)\s*=\s*["']?([^"'\s>]+)/gi)].map(
-    ([, to]) => decoded(to),
+/** What a part is, beside another kind by the same name. */
+const KIND: Record<PartKind, string> = {
+  activities: 'activity',
+  effects: 'effect',
+  items: 'item',
+  advancement: 'advancement',
+  pages: 'page',
+  results: 'result',
+};
+
+/**
+ * What each of these parts, all of one holder, is called in a heading: its
+ * name, with a number where others of its kind have it too, and what it is
+ * where one of another kind does.
+ */
+export function partNames(parts: DocPart[]): Map<DocPart, string> {
+  return new Map(
+    parts.map((p) => {
+      const named = parts.filter((o) => partName(o) === partName(p));
+      const twins = named.filter((o) => o.kind === p.kind);
+      const number = twins.length > 1 ? ` ${twins.indexOf(p) + 1}` : '';
+      const kind = named.length > twins.length ? ` (${KIND[p.kind]})` : '';
+      return [p, `${partName(p)}${number}${kind}`];
+    }),
   );
+}
 
 /** A unit's value: in `plainParts`' words, else the fields in `paths` as they are. */
 export function shownUnit(at: Obj, key: string, paths: string[]): string {
@@ -274,8 +295,8 @@ export function shownPart(kind: PartKind | null, data: Obj): string {
   return str(data.name) || str(data.title) || upper(words(str(data.type)));
 }
 
-/** What a part is called in a heading. */
-export const partName = (p: DocPart): string =>
+/** What a part is called. */
+const partName = (p: DocPart): string =>
   p.kind === 'activities'
     ? buttonName(p.data)
     : textOf(p.name) || upper(words(p.type));

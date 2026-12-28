@@ -3,7 +3,8 @@
  * tidies text when it stores a document (parse5, then sanitize-html), so what
  * was written and what's there differ without anyone's edit. Near enough to
  * tell the two apart, not a copy of it: a tag or attribute that Foundry would
- * drop still counts here, except scripts and `on…`. Pure.
+ * drop still counts here, except scripts and `on…`. `sourcesIn`: where its
+ * images and links go. Pure.
  */
 
 const ENTITY: Record<string, string> = {
@@ -50,6 +51,13 @@ const TAG =
   /<!--[^]*?-->|<(script|style)\b[^]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|[^<]+|</gi;
 const ATTRIBUTE = /([^\s=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+)))?/g;
 
+/** What a tag sets, as written: name and value. */
+const attributes = (rest: string): [string, string][] =>
+  [...rest.matchAll(ATTRIBUTE)].map(([, key, a, b, c]) => [
+    key,
+    a ?? b ?? c ?? '',
+  ]);
+
 const escaped = (text: string): string =>
   decoded(text)
     .replace(/&/g, '&amp;')
@@ -89,8 +97,7 @@ export function tidyHtml(html: string): string {
       if (at >= 0 && ends.test(open[at])) closeTo(at);
     }
     out += `<${name}`;
-    for (const [, key, a, b, c] of rest.matchAll(ATTRIBUTE)) {
-      const value = a ?? b ?? c ?? '';
+    for (const [key, value] of attributes(rest)) {
       if (/^on/i.test(key)) continue;
       const secret = key === 'id' && /^secret-\w{16}$/.test(value);
       out += ` ${key.toLowerCase()}="${secret ? 'secret' : escaped(value)}"`;
@@ -101,3 +108,11 @@ export function tidyHtml(html: string): string {
   closeTo(0);
   return out;
 }
+
+/** Where the images and links in some HTML go, which its text doesn't say. */
+export const sourcesIn = (html: string): string[] =>
+  [...html.matchAll(TAG)].flatMap(([, , , , rest]) =>
+    attributes(rest ?? '')
+      .filter(([key]) => /^(src|href)$/i.test(key))
+      .map(([, to]) => decoded(to)),
+  );

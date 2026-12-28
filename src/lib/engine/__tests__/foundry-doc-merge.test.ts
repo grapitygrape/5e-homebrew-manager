@@ -682,6 +682,16 @@ describe('what is shown', () => {
     ]);
   });
 
+  it('a field beside one that has words is still said', () => {
+    const lasts = (value: Obj) => set(lantern, { 'system.duration': value });
+    const was = lasts({ units: '', value: '', concentration: false });
+    const file = lasts({ units: 'perm', value: '1', concentration: true });
+    expect(said(only(all(was, { file })))[1]).toBe(
+      'Needs concentration; system.duration.units: perm; ' +
+        'system.duration.value: 1',
+    );
+  });
+
   it("a GM's setting that would go, and a change with no words, are said", () => {
     const ac = { key: 'system.attributes.ac.bonus', type: 'add', value: '1' };
     const with_ = (...changes: Obj[]) =>
@@ -734,6 +744,17 @@ describe('what is shown', () => {
       'Old.\nImages and links: none',
       'New. x\nImages and links: a.webp, https://x.y',
     ]);
+    for (const [was, is] of [
+      ["icons/Finn's lamp.webp", "icons/Finn's other.webp"],
+      ['icons/my lamp.webp', 'icons/my other.webp'],
+    ]) {
+      const from = text(`Old. <img src="${was}">`);
+      const to = text(`New. <img src="${is}">`);
+      expect(said(only(all(from, { file: to })))).toEqual([
+        `Old.\nImages and links: ${was}`,
+        `New.\nImages and links: ${is}`,
+      ]);
+    }
   });
 
   it('several by one name are numbered', () => {
@@ -748,6 +769,27 @@ describe('what is shown', () => {
       'Tide Lantern › Attack 1',
       'Tide Lantern › Attack 2',
     ]);
+    // Two kinds of part by one name are told apart by what they are.
+    const rage = (more: Obj) => [
+      { ...shade, name: 'Rage', effects: [{ _id: GLOW }], ...more },
+      { ...shade, _id: EXTRA, name: 'Rage' },
+    ];
+    const raging = (more: Obj, on: Obj) =>
+      set(acts(...rage(more)), {
+        effects: [{ ...glow, name: 'Rage', ...on }],
+      });
+    const before = raging({}, {});
+    const icon = { img: 'rage.webp' };
+    expect(
+      list(all(before, { file: raging(icon, icon) })).map(([h]) => h),
+    ).toEqual([
+      'Tide Lantern › Rage 1 (activity)',
+      'Tide Lantern › Rage (effect)',
+    ]);
+    const gone = set(raging({ effects: [] }, {}), { effects: [] });
+    expect(
+      compare(all(before, { file: gone })).differences.at(-1)!.foundry,
+    ).toContain('its link in Rage 1 (activity))');
   });
 
   it('two differences never read the same', () => {
@@ -817,6 +859,14 @@ describe('takeUnits', () => {
     'an item on a creature': all(crab, {
       file: gear(2, { [`items.0.system.activities.${EXTRA}.img`]: 'a.webp' }),
       foundry: gear(3),
+    }),
+    "a GM's own parts on gear": all(crab, {
+      file: gear(2),
+      foundry: gear(1, {
+        [`items.0.system.activities.${SHADE}`]: { ...shade, name: 'Trip' },
+        'items.0.effects': [glow],
+        'items.0.system.quantity': 3,
+      }),
     }),
   };
 
@@ -897,46 +947,115 @@ describe('takeUnits', () => {
     }),
   });
 
-  for (const [name, v] of Object.entries({ ...fixtures, wordy }))
-    it(`writes nothing it doesn't say: ${name}`, () => {
-      const leaves = (value: unknown, path = ''): string[] =>
-        value && typeof value === 'object'
-          ? Object.entries(value).flatMap(([k, x]) =>
-              leaves(x, path ? `${path}.${k}` : k),
-            )
-          : [path];
-      const { differences, file } = compare(v);
-      for (const d of differences.filter((d) => d.paths.length)) {
-        const partOf = (doc: Obj) =>
-          d.part.reduce(
-            (held, { kind, id }) =>
-              partsIn(held).find((p) => p.kind === kind && p.id === id)!.data,
-            doc,
-          );
-        const was = partOf(v.foundry!);
-        const now = partOf(takeUnits(v.foundry!, file!, [d]));
-        const key = d.id.slice(d.id.lastIndexOf('|') + 1);
-        const words = (doc: Obj) => shownUnit(doc, key, []);
-        // One with no words is shown as it is.
-        if (!words(was) && !words(now)) continue;
-        for (const path of new Set([...leaves(was), ...leaves(now)])) {
-          const [a, b] = [valueAt(was, path), valueAt(now, path)];
-          if ((a ?? '') === (b ?? '') || typeof (a ?? b) === 'object') continue;
-          if (d.foundry?.includes(`${path}: `)) continue;
-          if (d.file?.includes(`${path}: `)) continue;
-          // Then the words say it: they differ, and would with another value.
-          expect(words(was), path).not.toBe(words(now));
-          const held = b === undefined ? was : now;
-          const others = [b === undefined ? b : a, 'loseAll', b !== true].map(
-            (value) => words(set(held, { [path]: value })),
-          );
-          expect(
-            others.some((said) => said !== words(held)),
-            path,
-          ).toBe(true);
-        }
+  /** Each value a pick writes or takes away is in the words, or by its path. */
+  function saysAll(v: Versions): void {
+    const leaves = (value: unknown, path = ''): string[] =>
+      value && typeof value === 'object'
+        ? Object.entries(value).flatMap(([k, x]) =>
+            leaves(x, path ? `${path}.${k}` : k),
+          )
+        : [path];
+    const { differences, file } = compare(v);
+    for (const d of differences.filter((d) => d.paths.length)) {
+      const partOf = (doc: Obj) =>
+        d.part.reduce(
+          (held, { kind, id }) =>
+            partsIn(held).find((p) => p.kind === kind && p.id === id)!.data,
+          doc,
+        );
+      const was = partOf(v.foundry!);
+      const now = partOf(takeUnits(v.foundry!, file!, [d]));
+      const key = d.id.slice(d.id.lastIndexOf('|') + 1);
+      const words = (doc: Obj) => shownUnit(doc, key, []);
+      // One with no words is shown as it is.
+      if (!words(was) && !words(now)) continue;
+      for (const path of new Set([...leaves(was), ...leaves(now)])) {
+        const [a, b] = [valueAt(was, path), valueAt(now, path)];
+        if ((a ?? '') === (b ?? '') || typeof (a ?? b) === 'object') continue;
+        if (d.foundry?.includes(`${path}: `)) continue;
+        if (d.file?.includes(`${path}: `)) continue;
+        // Then the words say it: they differ, and would with another value.
+        expect(words(was), path).not.toBe(words(now));
+        const held = b === undefined ? was : now;
+        const others = [b === undefined ? b : a, '99', b !== true];
+        if (path.endsWith('.type') && path.includes('recovery'))
+          others.push('loseAll');
+        expect(
+          others.some(
+            (value) => words(set(held, { [path]: value })) !== words(held),
+          ),
+          path,
+        ).toBe(true);
       }
+    }
+  }
+  /** What there is to compare after an update that took what's picked at first. */
+  function updated(v: Versions): Versions {
+    const { differences, file } = compare(v);
+    const goes = (d: Difference) => d.pick === 'file';
+    const now = takeUnits(v.foundry!, file!, differences.filter(goes));
+    const kept = differences.filter((d) => !goes(d));
+    return {
+      sent: file,
+      stored: takeUnits(now, file!, kept),
+      file: v.file,
+      foundry: now,
+    };
+  }
+
+  for (const [name, v] of Object.entries({ ...fixtures, wordy }))
+    it(`writes nothing it doesn't say, twice: ${name}`, () => {
+      saysAll(v);
+      const next = updated(v);
+      saysAll(next);
+      const { differences } = compare(next);
+      expect(differences.filter((d) => d.under !== 'foundry')).toEqual([]);
+      // Nor does the next change to the file bring anything else along.
+      const later = { ...next, file: set(v.file!, { 'system.tide': 1 }) };
+      saysAll(later);
+      expect(
+        compare(later).differences.filter((d) => d.pick === 'file'),
+      ).toHaveLength(1);
     });
+
+  it("what a GM put on a creature's gear is theirs, update after update", () => {
+    const dagger = 'items.0.system';
+    const trip = { ...shade, _id: SHADE, name: 'Trip' };
+    const oil = { ...glow, name: 'Oiled' };
+    const foundry = set(crab, {
+      [`${dagger}.activities.${SHADE}`]: trip,
+      [`${dagger}.price`]: { value: 9, denomination: 'gp' },
+      'items.0.effects': [oil],
+    });
+    const PRICE = ['Tide Lantern › Dagger', 'Price', 'foundry', 'foundry'];
+    const file = (weight: number, more: Obj = {}) =>
+      set(crab, { [`${dagger}.weight.value`]: weight, ...more });
+    const WEIGHT = ['Tide Lantern › Dagger', 'Weight', 'file', 'file'];
+
+    const first = all(crab, { file: file(2), foundry });
+    expect(list(first)).toEqual([WEIGHT, PRICE]);
+    const second = updated(first);
+    expect(list(second)).toEqual([PRICE]);
+    const third = updated({ ...second, file: file(3) });
+    expect(list({ ...second, file: file(3) })).toEqual([WEIGHT, PRICE]);
+    expect(list(third)).toEqual([PRICE]);
+    expect(
+      partsIn((third.foundry!.items as Obj[])[0]).map((p) => p.name),
+    ).toEqual(['', 'Trip', 'Oiled']);
+    // Newer gear is looked up for the last send and for the file.
+    const newer = { [`${dagger}.damage.base.denomination`]: 6 };
+    expect(
+      list({ ...third, sent: file(3, newer), file: file(3, newer) }),
+    ).toEqual([['Tide Lantern › Dagger', 'Damage', 'file', 'file'], PRICE]);
+    // One of the file's own by that name is two people's work.
+    const theirs = file(3, {
+      [`${dagger}.activities.${SHADE}`]: { ...trip, img: 'trip.webp' },
+    });
+    expect(list({ ...third, file: theirs })).toEqual([
+      PRICE,
+      ['Tide Lantern › Dagger › Trip', 'Icon', 'both', 'foundry'],
+    ]);
+  });
 
   it('a part that goes takes what points at it along', () => {
     // The file dropped the effect and its link; the GM added another to both.
