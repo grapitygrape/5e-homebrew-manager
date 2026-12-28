@@ -44,6 +44,7 @@ import {
   getPreviewData,
   getPreviewSiteFiles,
   openFoundryPack,
+  readFoundryPack,
   readHomebrewFile,
   writeFoundryPack,
   type BookFolder,
@@ -253,7 +254,7 @@ export interface WrittenPack {
   /** It was emptied first. */
   emptied: boolean;
   /** `data`: as it was written, its picture set. */
-  documents: { id: string; name: string; data: Record<string, unknown> }[];
+  documents: { id: string; name: string; data: ExportedDocument['data'] }[];
   /** By name: the bridge doesn't say which of two documents of one name. */
   refused: string[];
 }
@@ -296,6 +297,9 @@ export interface ExportIo {
     documents: Record<string, unknown>[],
     folders?: Record<string, unknown>[],
   ) => Promise<PackWriteResult>;
+  /** Reads documents back from a compendium (bridge 1.20.0; fails with an
+   * older one). None: a send keeps no copy of what Foundry stored. */
+  readPack?: typeof readFoundryPack;
   /** Copies the items' pictures into Foundry. None: they keep the default
    * icon. */
   pictures?: PictureIo;
@@ -358,7 +362,8 @@ export const apiIo: ExportIo = {
   worldInfo: getFoundryWorldInfo,
   openPack: openFoundryPack,
   writePack: writeFoundryPack,
-  // Looked up when called, like `intake`.
+  // These two are looked up when called, like `intake`.
+  readPack: (...ask) => readFoundryPack(...ask),
   pictures: {
     bridgeFeatures: (clientId) => getFoundryBridgeFeatures(clientId),
     copyPictures: (clientId, pictures) =>

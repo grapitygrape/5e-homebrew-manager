@@ -612,7 +612,7 @@ pub async fn foundry_command(client_id: String, command: Value) -> Result<Value,
 fn command_timeout(action: Option<&str>) -> u64 {
   match action {
     Some("scan") => ASK_TIMEOUT_SECS,
-    Some("worldInfo" | "packOpen" | "modulePackOpen" | "packWrite" | "catalogPacks" | "catalogRows") => PACK_TIMEOUT_SECS,
+    Some("worldInfo" | "packOpen" | "modulePackOpen" | "packWrite" | "packRead" | "findCopies" | "catalogPacks" | "catalogRows") => PACK_TIMEOUT_SECS,
     Some("send") => SEND_TIMEOUT_SECS,
     Some("listSend") => LIST_SEND_TIMEOUT_SECS,
     Some("ping") => PING_TIMEOUT_SECS,
@@ -694,6 +694,8 @@ mod tests {
     assert_eq!(command_timeout(Some("open")), COMMAND_TIMEOUT_SECS);
     assert_eq!(command_timeout(Some("worldInfo")), PACK_TIMEOUT_SECS);
     assert_eq!(command_timeout(Some("packWrite")), PACK_TIMEOUT_SECS);
+    assert_eq!(command_timeout(Some("packRead")), PACK_TIMEOUT_SECS);
+    assert_eq!(command_timeout(Some("findCopies")), PACK_TIMEOUT_SECS);
     assert!(SEND_TIMEOUT_SECS > ASK_TIMEOUT_SECS);
     assert!(command_timeout(Some("listSend")) > SEND_TIMEOUT_SECS);
   }

@@ -4,8 +4,8 @@
  * The manager's exporters build complete Foundry documents (synced from
  * 5etools-rebuild into engine/json-renderer/foundry/);
  * the bridge only puts them in a pack. These are the pure parts: the pack's
- * name from its label, which documents replace ones already there, and a
- * check that a document is one the pack can hold.
+ * name from its label, which documents replace ones already there, a check
+ * that a document is one the pack can hold, and which ones go.
  *
  * Also the folders an export goes in: the Compendium sidebar folder its compendia sit in, and
  * the folders inside each compendium.
@@ -165,6 +165,37 @@ export async function writeDocuments(plan, { load, remove, create, problem }) {
     written: made.size,
     replaced: ids.filter((id) => made.has(id)).length,
     failed,
+  };
+}
+
+/**
+ * Delete the documents a write names, after it. Ones the compendium doesn't
+ * have are skipped, and so is one the write was also given: refused, its old
+ * version was put back to stay. What was written stands either way, so a
+ * delete that fails is reported, not thrown.
+ * @param {string[]|undefined} wanted ids
+ * @param {object} pack the compendium
+ * @param {Map<string, { name?: string }>} pack.index
+ * @param {{ _id?: string }[]} pack.given the documents the write was given
+ * @param {(ids: string[]) => Promise<string[]>} pack.remove the ids it deleted
+ */
+export async function removeDocuments(wanted, { index, given, remove }) {
+  const kept = new Set(given.map((d) => d?._id));
+  // Read before the delete, which takes them out of the index.
+  const names = new Map(
+    (wanted ?? []).filter((id) => index.has(id) && !kept.has(id)).map((id) => [id, String(index.get(id).name ?? '?')]),
+  );
+  if (!names.size) return { removed: 0, failed: [] };
+  let gone = new Set();
+  let error = "couldn't be deleted";
+  try {
+    gone = new Set(await remove([...names.keys()]));
+  } catch (err) {
+    error += `: ${err?.message ?? String(err)}`;
+  }
+  return {
+    removed: gone.size,
+    failed: [...names].filter(([id]) => !gone.has(id)).map(([, name]) => ({ name, error })),
   };
 }
 

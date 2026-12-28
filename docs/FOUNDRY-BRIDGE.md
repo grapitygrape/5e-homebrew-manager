@@ -115,6 +115,42 @@ picture files up to 15 MB, no SVG, and never over a file already there. It
 answers within the default command timeout, with what it had no time for as
 `left`, and the manager asks for those again.
 
+**Finding and comparing an entry** (module 1.20.0; features `findCopies` and
+`packRead`, code in `scripts/copies.js` and `scripts/lib/copies.js`). All three
+get the 180 seconds. The manager never asks an older bridge: `lib/api/foundry.ts`
+refuses, as an old `packWrite` would ignore `remove` without a word.
+
+- `findCopies` lists every document with a wanted name and type: in any
+  compendium, whatever **Exclude compendiums** says, and among the world's own
+  items and actors, except characters. Names come from the lists Foundry already
+  has loaded; only matches are opened, six compendia at a time. A compendium
+  that fails is left out.
+- `packRead` returns documents of one compendium by id (`stored`, with the ones
+  it lacks in `missing`), and the documents it's handed in the form Foundry has
+  them (`forms`, null for one it won't take). It writes nothing, and a locked
+  compendium stays locked.
+- `packWrite`'s `remove` deletes documents after the write: only ids the
+  compendium has, and none that the same call also hands it. `failed` names what
+  couldn't be deleted. A compendium `packWrite` finds locked is locked again
+  when it's done; an export's was unlocked by `packOpen` and stays unlocked.
+
+`forms` and `stored` compare field by field. Both are `toObject()` of a document
+built by the compendium's class for that compendium, which fills in defaults,
+migrates to the running dnd5e and puts compendium art on both. Building one
+puts it in no collection. A write also does what `forms` can't show (read in
+Foundry 14.371 and dnd5e 6.1.2):
+
+- `_preCreate`: an item or actor with no `identifier` gets one from its name; a
+  weapon or tool with no activity gets a default one; an item in a compendium
+  loses the "gear" property; a creature's or vehicle's token gets its size, and
+  an actor's token its picture.
+- Other modules' `preCreate` hooks.
+- The server's own cleaning of what it's sent, HTML included.
+
+So a send reads back what each compendium took and keeps it as `stored` beside
+what went (`engine/foundry/sent-copies.ts`). An edit in Foundry is a difference
+from that, not from `forms`. A document whose read failed has none.
+
 **Lists** (the Lists page's Send to Foundry and Import from Foundry) ride
 `foundry_command` too: `listTargets` (what the world offers for a list's
 kind), `listSend` (a dry run returns the plan; a real send runs it and says
@@ -150,6 +186,7 @@ unrelated HTTP connections.
 | `src/lib/services/bridge-deploy.ts`                                             | Copies the module into Foundry's `Data/modules` from Settings.                                                                     |
 | `src/lib/engine/json-renderer/foundry/` (synced), `src/lib/foundry-export.ts` | **Pure** exporters (homebrew → Foundry documents) and the Export to Foundry flow; see FOUNDRY-EXPORT.md.                          |
 | `foundry-homebrew-bridge/scripts/write.js`                                      | Writes exported documents into a world compendium (`worldInfo`, `packOpen`, `packWrite`).                                         |
+| `foundry-homebrew-bridge/scripts/copies.js`, `scripts/lib/copies.js`            | Finds an entry's copies and reads a compendium (`findCopies`, `packRead`); `lib/` is pure: which names match, and what a copy is. |
 | `foundry-homebrew-bridge/scripts/pictures.js`, `scripts/lib/pictures.js`        | Copies an export's pictures into Foundry's data folder (`pictureCopy`); `lib/` is pure: what is accepted, and the pacing.         |
 | `foundry-homebrew-bridge/scripts/catalog.js`, `scripts/lib/catalog.js`          | Lists the world's compendiums and their rows for Browse Foundry (`catalogPacks`, `catalogRows`), and what an export can link to (`linkTargets`, for `worldInfo`); `lib/` is pure and shared. |
 | `foundry-homebrew-bridge/scripts/spell-lists.js`, `scripts/lib/spell-list-register.js` | Registers the spell lists an export wrote (`spells` pages in its "Spell Lists" entry, found by the entry's `exporter` flag) with dnd5e on every client's `ready`, and again when an export writes them. |

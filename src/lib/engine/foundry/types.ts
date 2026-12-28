@@ -43,6 +43,8 @@
  *      the rows are foundry-homebrew-bridge/scripts/lib/catalog.js
  *  14. Export to Foundry → pictureCopy, again for what it answers as `left`
  *      the rules are foundry-homebrew-bridge/scripts/lib/pictures.js
+ *  15. The editor's Foundry tab → findCopies, packRead, and packWrite's `remove`
+ *      what a copy is: foundry-homebrew-bridge/scripts/lib/copies.js
  *
  *   A refused stream gets a readable 403 (CORS headers included), so the
  *   module can tell "not allowed" from "not running".
@@ -86,6 +88,10 @@ export const BRIDGE_FEATURES = {
   modulePacks: 'modulePacks',
   /** Copies an export's pictures into Foundry's data folder (pictureCopy; module 1.17.0). */
   pictureCopy: 'pictureCopy',
+  /** Finds every document in the world with an entry's name (findCopies; module 1.20.0). */
+  findCopies: 'findCopies',
+  /** Reads a compendium's documents back, and gives others in the form Foundry has them (packRead); packWrite's `remove` deletes (module 1.20.0). */
+  packRead: 'packRead',
   /** Lists every compendium and world item and actor for Browse Foundry (catalogPacks, catalogRows; module 1.14.0). */
   catalog: 'catalog',
   /** Reads a document back as list entries for Import from Foundry (module 1.9.0). */
@@ -210,6 +216,8 @@ export type FoundryCommand =
   | PackOpenCommand
   | BookFolderCommand
   | PackWriteCommand
+  | PackReadCommand
+  | FindCopiesCommand
   | CatalogPacksCommand
   | CatalogRowsCommand
   | ModulePackOpenCommand
@@ -474,6 +482,65 @@ export interface PackWriteCommand {
   documents: Record<string, unknown>[];
   /** Folders inside the pack to make first, parents first (module 1.15.0). */
   folders?: Record<string, unknown>[];
+  /** Ids to delete, last (module 1.20.0; an older one ignores them). Not one that's also in `documents`. */
+  remove?: string[];
+}
+
+/**
+ * Read a compendium's documents, writing nothing (module 1.20.0). Answers
+ * `stored`, those of `ids` it has; `missing`, the others; and `forms`, one for
+ * each of `documents`: as Foundry has it once it's in that compendium, or null
+ * when Foundry won't take it. What only happens on a write isn't in `forms`
+ * (docs/FOUNDRY-BRIDGE.md).
+ */
+export interface PackReadCommand {
+  requestId: string;
+  action: 'packRead';
+  pack: string;
+  ids: string[];
+  documents: Record<string, unknown>[];
+}
+
+export type PackDocument = 'Item' | 'Actor' | 'JournalEntry' | 'RollTable';
+
+/** A document to look for: its name, compared loosely, and its own type ("spell") when it has one. */
+export interface WantedCopy {
+  name: string;
+  documentName: PackDocument;
+  type?: string;
+}
+
+/** Every document with one of these names: in a compendium, or the world's own items and actors except characters (module 1.20.0). */
+export interface FindCopiesCommand {
+  requestId: string;
+  action: 'findCopies';
+  wanted: WantedCopy[];
+}
+
+/** One it found, and what says where it's from. */
+export interface FoundCopy {
+  uuid: string;
+  name: string;
+  /** The document's own type: "spell", "npc"; empty when it has none. */
+  type: string;
+  where: {
+    kind: 'compendium' | 'world';
+    /** The compendium's label, or "World items" or "World actors". */
+    label: string;
+    /** The folder it's in there. */
+    folder?: string;
+    /** A compendium's: whose it is. */
+    packageType?: 'world' | 'module' | 'system';
+    packageTitle?: string;
+  };
+  /** The source book it names. */
+  book?: string;
+  /** The uuid it was copied from. */
+  from?: string;
+  /** Has the bridge's flag. */
+  ours: boolean;
+  /** Has Neptunium's flag. */
+  neptunium: boolean;
 }
 
 /**
@@ -656,6 +723,14 @@ export interface BridgeResult {
   replaced?: number;
   /** A packWrite (module 1.15.0): folders inside the pack made and updated. */
   folders?: { created: number; updated: number };
+  /** A packWrite (module 1.20.0): documents deleted. */
+  removed?: number;
+  /** A packRead (module 1.20.0): see PackReadCommand. */
+  stored?: Record<string, unknown>[];
+  missing?: string[];
+  forms?: (Record<string, unknown> | null)[];
+  /** A findCopies (module 1.20.0). */
+  copies?: FoundCopy[];
   /** A pictureCopy: paths now in Foundry's data folder, paths that were there
    * already, and paths it had no time for. Failures are in `failed`. */
   copied?: string[];

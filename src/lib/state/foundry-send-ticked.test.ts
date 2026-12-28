@@ -36,6 +36,7 @@ vi.mock('#lib/api/index.ts', () => ({
   openFoundryPack: vi.fn(),
   readHomebrewFile: vi.fn(),
   writeFoundryPack: vi.fn(),
+  readFoundryPack: vi.fn(),
 }));
 
 const { runModuleExport } = await import('../foundry-module-export.ts');
@@ -347,6 +348,55 @@ describe('the copies of what was sent', () => {
     const [ring] = w.named('Moss Ring');
     expect(ring.img).toMatch(/^assets\/item-imports\/moss-/);
     expect(kept('world.item')[String(ring._id)]).toEqual({ at: log.worlds[WORLD.key].at, sent: ring });
+  });
+
+  /** A world that can be read back, and fills in a field when it takes a document. `down`: which reads fail. */
+  const readable = (w: ReturnType<typeof world>, down: (nth: number) => boolean = () => false) => {
+    const reads: string[][] = [];
+    const io: ExportIo = {
+      ...w.io,
+      readPack: async (_c, pack, ids) => {
+        reads.push(ids);
+        // Nothing is kept yet: a read comes right after the write.
+        expect(saves.some((u) => u.pack === pack)).toBe(false);
+        if (down(reads.length)) throw new Error('It took too long.');
+        return { stored: ids.map((id) => ({ ...w.docs.get(`${pack}/${id}`)!, filledIn: true })), missing: [], forms: [] };
+      },
+    };
+    return { io, reads };
+  };
+
+  it('keeps what Foundry stored, beside what went', async () => {
+    const w = world();
+    w.refuse.add('Gust');
+    const { io, reads } = readable(w);
+    await sendTicked(req([idOf('Spark'), idOf('Gust')]), io);
+    const [spark] = w.named('Spark');
+    expect(spark).not.toHaveProperty('filledIn');
+    expect(Object.values(kept('world.spell'))).toEqual([
+      { at: log.worlds[WORLD.key].at, sent: spark, stored: { ...spark, filledIn: true } },
+    ]);
+    // Not the one it refused.
+    expect(reads).toEqual([[spark._id]]);
+  });
+
+  it('without packRead there is no stored copy, and the send is as before', async () => {
+    const w = world();
+    const out = await sendTicked(req([idOf('Spark')]), w.io);
+    expect(out.warnings).toEqual([]);
+    expect(Object.values(kept('world.spell'))).toEqual([{ at: log.worlds[WORLD.key].at, sent: w.named('Spark')[0] }]);
+  });
+
+  it("a read that fails partway leaves out only what it didn't get, and says nothing", async () => {
+    const many = (): Obj => ({ ...book(), monster: [], spell: Array.from({ length: 30 }, (_, i) => spell(`Spark ${i + 1}`)) });
+    const w = world(many());
+    const { io, reads } = readable(w, (nth) => nth === 2);
+    const out = await sendTicked(req('all'), io);
+    // As many at a time as a write sends.
+    expect(reads.map((ids) => ids.length)).toEqual([25, 5]);
+    expect(out.warnings).toEqual([]);
+    expect(Object.values(kept('world.spell')).map((c) => !!c.stored)).toEqual([...Array(25).fill(true), ...Array(5).fill(false)]);
+    expect(Object.keys(lines())).toHaveLength(30);
   });
 
   it('a refused document keeps its old copy', async () => {

@@ -4,9 +4,10 @@
  * The manager's exporters (synced from 5etools-rebuild) turn homebrew into
  * finished Foundry documents. This module doesn't convert anything: it reports
  * what the world supports (`worldInfo`), opens or makes a compendium
- * (`packOpen`), and writes a batch of documents into it (`packWrite`). A
- * document keeps the id the exporter gave it, so exporting again replaces it
- * in place and links to it keep working.
+ * (`packOpen`), and writes a batch of documents into it (`packWrite`), which
+ * can also delete some (module 1.20.0). A document keeps the id the exporter
+ * gave it, so exporting again replaces it in place and links to it keep
+ * working.
  *
  * Folders: `packOpen` puts the compendium in the Compendium sidebar folder
  * the export asks for (made if missing, found again by a flag after the GM
@@ -48,6 +49,7 @@ import {
   placePack,
   planFolders,
   planWrite,
+  removeDocuments,
   writeDocuments,
 } from './lib/write.js';
 
@@ -375,14 +377,8 @@ export async function openPack({
   };
 }
 
-/**
- * Write a batch of documents into a pack `openPack` returned. A document whose
- * id is already there replaces it; one the world refuses is reported and the
- * rest still land.
- * @param {{ pack: string, documents: object[] }} command
- */
 /** Each document's items that name a compendium item, made that item. */
-async function resolveLinks(documents) {
+export async function resolveLinks(documents) {
   const cache = new Map();
   const source = async (uuid) => {
     if (!cache.has(uuid))
@@ -410,15 +406,33 @@ async function resolveLinks(documents) {
   return out;
 }
 
-export async function writePack({
-  pack: id,
-  documents: exported,
-  folders: wanted,
-}) {
+/**
+ * Write a batch of documents into a pack `openPack` returned. A document whose
+ * id is already there replaces it; one the world refuses is reported and the
+ * rest still land. Then the ones `remove` names are deleted. A compendium
+ * that was locked is locked again, whatever happens (an export's is unlocked
+ * from `openPack` on).
+ * @param {{ pack: string, documents?: object[], folders?: object[], remove?: string[] }} command
+ */
+export async function writePack(command) {
+  const { pack: id } = command;
   const pack = game.packs.get(id);
   if (!pack)
     throw new Error(game.i18n.format('HM-BRIDGE.err-no-pack', { pack: id }));
-  if (pack.locked) await pack.configure({ locked: false });
+  if (!pack.locked) return writeInto(pack, command);
+  try {
+    await pack.configure({ locked: false });
+    return await writeInto(pack, command);
+  } finally {
+    // What was written is still reported when only this fails.
+    await pack
+      .configure({ locked: true })
+      .catch((err) => console.warn(`${SCOPE} | could not lock ${id} again`, err));
+  }
+}
+
+async function writeInto(pack, { documents: exported, folders: wanted, remove }) {
+  const id = pack.collection;
   // The export's folders first, so its documents have somewhere to go.
   const made =
     Array.isArray(wanted) && wanted.length
@@ -448,10 +462,17 @@ export async function writePack({
       }
     },
   });
+  const removal = await removeDocuments(remove, {
+    index,
+    given: documents,
+    remove: async (ids) =>
+      (await cls.deleteDocuments(ids, { pack: id })).map((d) => d.id),
+  });
   return {
     written: result.written,
     replaced: result.replaced,
-    failed: [...made.failed, ...plan.refused, ...result.failed],
+    removed: removal.removed,
+    failed: [...made.failed, ...plan.refused, ...result.failed, ...removal.failed],
     folders: { created: made.created, updated: made.updated },
   };
 }

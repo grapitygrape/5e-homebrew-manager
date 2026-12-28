@@ -30,7 +30,7 @@ import { parseRules } from './lib/replacements.js';
 const PACKS_AT_ONCE = 6;
 
 /** The world's own directories the catalog lists, beside its compendiums. */
-const WORLD_DIRECTORIES = {
+export const WORLD_DIRECTORIES = {
   'world:Item': {
     documentName: 'Item',
     label: 'World items',
@@ -54,7 +54,7 @@ const packageTitle = (type, id) =>
       : game.modules.get(id)?.title) || id;
 
 /** @returns {import('./lib/catalog.js').CatalogSource & { count: number }} */
-function packSource(pack) {
+export function packSource(pack) {
   const { packageType, packageName } = pack.metadata;
   return {
     collection: pack.collection,

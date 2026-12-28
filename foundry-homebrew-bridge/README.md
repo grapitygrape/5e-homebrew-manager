@@ -88,6 +88,11 @@ module copies the picture into `Data/assets/item-imports` from your browser,
 and leaves the ones already there alone. A picture its site won't let the
 browser read is skipped, and the manager says which.
 
+Since 1.20.0 the module can find every copy of an entry in the world, read a
+compendium's documents back and delete the ones it's told to. After each send
+the manager keeps what Foundry stored, to tell your later edits apart. Reading
+never unlocks a compendium.
+
 ## Sending from the Site Browser
 
 The desktop manager's Site Browser makes the site's **Send to Foundry**

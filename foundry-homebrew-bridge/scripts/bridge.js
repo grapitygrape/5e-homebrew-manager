@@ -41,6 +41,7 @@ import { bookFolder, openPack, worldInfo, writePack } from './write.js';
 import { catalogPacks, catalogRows } from './catalog.js';
 import { openModulePack } from './module-pack.js';
 import { copyPictures } from './pictures.js';
+import { findCopies, readPack } from './copies.js';
 import { cleanName, renameImporter } from './lib/importer-name.js';
 import { parseRules } from './lib/replacements.js';
 import {
@@ -64,7 +65,7 @@ import {
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
-const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'listActivities', 'packWrite', 'packLayout', 'bookFolder', 'modulePacks', 'catalog', 'pictureCopy'];
+const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'listActivities', 'packWrite', 'packLayout', 'bookFolder', 'modulePacks', 'catalog', 'pictureCopy', 'findCopies', 'packRead'];
 
 /** Features that depend on the world: a new merchant needs a shop module to make it one. */
 function features() {
@@ -431,7 +432,7 @@ function setImporterName(value) {
 }
 
 /**
- * Run an action the manager asked for: open a sheet, scan for replacements, replace one, store the rules, take a send from the site browser, set Neptunium's blocklist or settings, rename Neptunium in this module's messages, say where a list could go, send it there, or read one back, write an export's documents into a compendium, copy its pictures, or list what the world has for Browse Foundry.
+ * Run an action the manager asked for: open a sheet, scan for replacements, replace one, store the rules, take a send from the site browser, set Neptunium's blocklist or settings, rename Neptunium in this module's messages, say where a list could go, send it there, or read one back, write an export's documents into a compendium, read one back, find an entry's copies, copy an export's pictures, or list what the world has for Browse Foundry.
  * @param {Connection} conn
  * @param {{ requestId: string, action: string, uuid?: string, rules?: object[], rule?: object, scope?: object, targetUuid?: string|null, packets?: object[] }} command
  */
@@ -480,6 +481,10 @@ async function handleCommand(conn, command) {
       payload = { requestId: command.requestId, ok: true, ...(await openModulePack(command)) };
     } else if (command.action === 'packWrite') {
       payload = { requestId: command.requestId, ok: true, ...(await writePack(command)) };
+    } else if (command.action === 'packRead') {
+      payload = { requestId: command.requestId, ok: true, ...(await readPack(command)) };
+    } else if (command.action === 'findCopies') {
+      payload = { requestId: command.requestId, ok: true, ...(await findCopies(command)) };
     } else if (command.action === 'pictureCopy') {
       payload = { requestId: command.requestId, ok: true, ...(await copyPictures(command)) };
     } else if (command.action === 'catalogPacks') {

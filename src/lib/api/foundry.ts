@@ -23,11 +23,13 @@ import {
 } from '#lib/services/foundry-check-service.ts';
 import { radioactive } from '#lib/state/radioactive.svelte.ts';
 import type { FoundryWorldInfo } from '#lib/engine/json-renderer/foundry/dnd5e/types.ts';
+import { BRIDGE_FEATURES } from '#lib/engine/foundry/types.ts';
 import type {
   BridgeClientInfo,
   BridgeResult,
   CatalogRow,
   CatalogSource,
+  FoundCopy,
   ListReadDoc,
   ListSendMode,
   ListSendPlan,
@@ -38,6 +40,7 @@ import type {
   ScanHit,
   ScanRule,
   ScanScope,
+  WantedCopy,
   WorldBlocklistRule,
 } from '#lib/engine/foundry/types.ts';
 import type { PictureCopyResult } from '#lib/foundry-pictures.ts';
@@ -370,18 +373,23 @@ export interface PackWriteResult {
   failed: { name: string; error: string }[];
   /** Folders inside the pack made and updated (module 1.15.0). */
   folders?: { created: number; updated: number };
+  /** Documents deleted (module 1.20.0). */
+  removed?: number;
 }
 
-/** Write a batch of exported documents into a pack `openFoundryPack` returned; `folders` inside it are made first. */
+/** Write a batch of exported documents into a pack `openFoundryPack` returned; `folders` inside it are made first, and
+ * the documents `remove` names are deleted last (module 1.20.0; with an older one nothing is written). */
 export const writeFoundryPack = async (
   clientId: string,
   pack: string,
   documents: Record<string, unknown>[],
   folders?: Record<string, unknown>[],
+  remove?: string[],
 ): Promise<PackWriteResult> => {
+  if (remove?.length) await needsFeature(clientId, BRIDGE_FEATURES.packRead);
   const result = await runBridgeCommand(
     clientId,
-    { action: 'packWrite', pack, documents, ...(folders?.length ? { folders } : {}) },
+    { action: 'packWrite', pack, documents, ...(folders?.length ? { folders } : {}), ...(remove?.length ? { remove } : {}) },
     'Foundry could not write the documents.',
   );
   return {
@@ -389,6 +397,7 @@ export const writeFoundryPack = async (
     replaced: result.replaced ?? 0,
     failed: result.failed ?? [],
     ...(result.folders ? { folders: result.folders } : {}),
+    ...(result.removed !== undefined && { removed: result.removed }),
   };
 };
 
@@ -400,6 +409,47 @@ export const getFoundryBridgeFeatures = async (
   const client = clients.find((c) => c.clientId === clientId);
   if (!client) throw new Error('That Foundry world is no longer connected.');
   return client.features ?? [];
+};
+
+/** Refuse what an older bridge can't do, or would do only part of. */
+async function needsFeature(clientId: string, feature: string): Promise<void> {
+  if (!(await getFoundryBridgeFeatures(clientId)).includes(feature))
+    throw new Error("This world's bridge module is older than 1.20.0. Deploy the bridge, then reload the world.");
+}
+
+/** Every document in the world with one of these names, and what each one is (module 1.20.0). */
+export const findFoundryCopies = async (clientId: string, wanted: WantedCopy[]): Promise<FoundCopy[]> => {
+  await needsFeature(clientId, BRIDGE_FEATURES.findCopies);
+  const result = await runBridgeCommand(
+    clientId,
+    { action: 'findCopies', wanted },
+    'Foundry could not look for copies.',
+  );
+  return result.copies ?? [];
+};
+
+/** Documents of a compendium by id, and `documents` as Foundry would have them there (`PackReadCommand`; module 1.20.0). */
+export const readFoundryPack = async (
+  clientId: string,
+  pack: string,
+  ids: string[],
+  documents: Record<string, unknown>[] = [],
+): Promise<{
+  stored: Record<string, unknown>[];
+  missing: string[];
+  forms: (Record<string, unknown> | null)[];
+}> => {
+  await needsFeature(clientId, BRIDGE_FEATURES.packRead);
+  const result = await runBridgeCommand(
+    clientId,
+    { action: 'packRead', pack, ids, documents },
+    'Foundry could not read that compendium.',
+  );
+  return {
+    stored: result.stored ?? [],
+    missing: result.missing ?? [],
+    forms: result.forms ?? [],
+  };
 };
 
 /** Copy pictures into Foundry's data folder (module 1.17.0). `left` are the

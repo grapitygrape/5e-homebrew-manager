@@ -5,8 +5,9 @@
  * FLOW
  *   read the file and its accepted translation, once → work out each entry's
  *   version from them → export (lib/foundry-export.ts) only the documents of
- *   the ticked entries → after each compendium, keep the documents it took
- *   (engine/foundry/sent-copies.ts) and log the entries it took whole
+ *   the ticked entries → after each compendium, read back the documents it
+ *   took (bridge 1.20.0), keep them as they went and as Foundry stored them
+ *   (engine/foundry/sent-copies.ts), and log the entries it took whole
  *   (engine/foundry/send-log.ts).
  *
  * LINKS TO WHAT DOESN'T GO
@@ -34,6 +35,7 @@ import {
   type WrittenPack,
 } from '#lib/foundry-export.ts';
 import type { Present, SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
+import type { SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { docKey, goingDocuments, missingLinks, reachOf, sendRows, versionHash, type Reach, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import { BRIDGE_FEATURES, type BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 import { brewFamilies } from '#lib/engine/intake/families.ts';
@@ -45,6 +47,7 @@ import {
   exportForFoundry,
   FOUNDRY_TYPES,
   showTables,
+  writeBatches,
   type ExportedPack,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import { errorText, type Obj } from '#lib/util.ts';
@@ -170,39 +173,61 @@ const UNCOPIED = "Couldn't keep a copy of what was sent, so Update will list eve
 /** A compendium's copies are one file, rewritten by each save, so the slices are large; still far under the web app's body limit. */
 const COPY_SLICE = 5_000_000;
 
-/** In slices of about `most` characters of JSON; a document larger than that is one of its own. */
-function bySize<T extends { data: Obj }>(documents: T[], most: number): T[][] {
-  const slices: T[][] = [];
+/** In slices of about `most` characters of JSON; a copy larger than that is one of its own. */
+function bySize(copies: [string, SentCopy][], most: number): [string, SentCopy][][] {
+  const slices: [string, SentCopy][][] = [];
   let size = 0;
-  for (const d of documents) {
-    const own = JSON.stringify(d.data).length;
+  for (const c of copies) {
+    const own = JSON.stringify(c).length;
     if (!slices.length || size + own > most) {
       slices.push([]);
       size = 0;
     }
-    slices[slices.length - 1].push(d);
+    slices[slices.length - 1].push(c);
     size += own;
   }
   return slices;
 }
 
+/** The documents a compendium took. */
+const takenBy = ({ documents, refused }: WrittenPack) => documents.filter((d) => !refused.includes(d.name));
+
 /**
- * Keep the documents a compendium took. When a save fails, the copies an earlier
- * send left of what wasn't saved are dropped, if that much can be written: they
- * aren't what Foundry has now.
+ * What a compendium's documents are in Foundry now, by id, as many at a time as
+ * a write sends. Only what it got before a read failed, and none from a bridge
+ * older than 1.20.0: Update copes without.
  */
-async function keepCopies(file: string, world: string, at: string, { pack, emptied, documents, refused }: WrittenPack, most: number): Promise<void> {
-  const slices = bySize(documents.filter((d) => !refused.includes(d.name)), most);
+async function readStored(clientId: string, w: WrittenPack, readPack: ExportIo['readPack']): Promise<Map<string, Obj>> {
+  const stored = new Map<string, Obj>();
+  if (!readPack) return stored;
+  try {
+    for (const batch of writeBatches(takenBy(w).map((d) => ({ ...d, notes: [] }))))
+      for (const doc of (await readPack(clientId, w.pack, batch.map((d) => d.data._id))).stored) stored.set(String(doc._id), doc);
+  } catch {
+    // The send went through; only the copy is less complete.
+  }
+  return stored;
+}
+
+/**
+ * Keep the documents a compendium took, as they went and as `stored`. When a
+ * save fails, the copies an earlier send left of what wasn't saved are dropped,
+ * if that much can be written: they aren't what Foundry has now.
+ */
+async function keepCopies(file: string, world: string, at: string, w: WrittenPack, stored: Map<string, Obj>, most: number): Promise<void> {
+  const { pack, emptied } = w;
+  const copyOf = (id: string, sent: Obj): SentCopy => ({ at, sent, ...(stored.has(id) && { stored: stored.get(id) }) });
+  const slices = bySize(takenBy(w).map((d) => [d.id, copyOf(d.id, d.data)]), most);
   // Emptied, its old copies go even when it took nothing.
   if (emptied && !slices.length) slices.push([]);
   for (const [i, slice] of slices.entries()) {
     // Until the first save is through, the old copies are all there.
     const update = { world, pack, ...(emptied && i === 0 && { emptied }) };
     try {
-      await saveSentCopies(file, { ...update, docs: Object.fromEntries(slice.map((d) => [d.id, { at, sent: d.data }])) });
+      await saveSentCopies(file, { ...update, docs: Object.fromEntries(slice) });
     } catch (e) {
       const unsaved = slices.slice(i).flat();
-      await saveSentCopies(file, { ...update, docs: Object.fromEntries(unsaved.map((d) => [d.id, null])) }).catch(() => undefined);
+      await saveSentCopies(file, { ...update, docs: Object.fromEntries(unsaved.map(([id]) => [id, null])) }).catch(() => undefined);
       throw e;
     }
   }
@@ -250,8 +275,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   let uncopied = false;
   const onWritten = async (w: WrittenPack): Promise<void> => {
     const type = FOUNDRY_TYPES.find((t) => t.key === w.key)?.documentName;
-    for (const d of w.documents)
-      if (!w.refused.includes(d.name)) taken.set(docKey(w.key, d.id), `Compendium.${w.pack}.${type}.${d.id}`);
+    for (const d of takenBy(w)) taken.set(docKey(w.key, d.id), `Compendium.${w.pack}.${type}.${d.id}`);
     const lines: Record<string, SentLine> = {};
     for (const [id, { docs, links }] of reach) {
       const hash = version.get(id);
@@ -260,8 +284,9 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       lines[id] = { at, hash, docs: docs.map((d) => taken.get(d)!), ...(unlinked.length && { unlinked }) };
       done.add(id);
     }
+    const stored = await readStored(req.clientId, w, io.readPack);
     // The line is logged whether or not the copies could be kept.
-    await keepCopies(req.file, world.key, at, w, copySlice).catch(() => (uncopied = true));
+    await keepCopies(req.file, world.key, at, w, stored, copySlice).catch(() => (uncopied = true));
     await recordSent(req.file, {
       world: world.key,
       name: world.name,
