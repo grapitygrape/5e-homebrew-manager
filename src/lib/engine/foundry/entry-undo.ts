@@ -4,7 +4,9 @@
  *
  * It's one file (services/intake-service.ts), saved before an update writes
  * anything, and added to at each compendium and batch, so one that stops
- * halfway can be undone too. An undo empties it.
+ * halfway can be undone too. An undo empties it. It can hold the only copy of a
+ * document, so one that can't be read isn't none: that throws, and nothing is
+ * written over it.
  *
  * LOST DOCUMENTS
  *   The bridge replaces a document by deleting it, then making the new one. When
@@ -72,6 +74,12 @@ export interface LostDoc {
 /** What each entry's last update in a world may have lost: by row id, then `docKey`. */
 export type LostByRow = Record<string, Record<string, LostDoc>>;
 
+export interface WorldLosses {
+  lost: LostByRow;
+  /** `textHash` of the row id of each undo file that couldn't be read. */
+  unread: string[];
+}
+
 export interface UndoUpdate {
   /** `worldKey`. */
   world: string;
@@ -107,20 +115,17 @@ export const looseStamp = (doc: Obj | null | undefined): string | null =>
 
 const PARTS = ['packs', 'before', 'wrote', 'after', 'copies', 'lost'] as const;
 
-/** The undo from its file; none when it can't be read. */
+/** The undo from its file; null once it's emptied. Throws when the file is damaged. */
 export function parseUndo(text: string): EntryUndo | null {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return null;
-  }
+  const raw: unknown = JSON.parse(text);
+  if (raw === null) return null;
   const whole =
     isObj(raw) &&
     typeof raw.row === 'string' &&
     typeof raw.at === 'string' &&
     PARTS.every((part) => isObj((raw as Obj)[part]));
-  return whole ? (raw as unknown as EntryUndo) : null;
+  if (!whole) throw new Error("It isn't whole.");
+  return raw as unknown as EntryUndo;
 }
 
 const without = <T>(
@@ -134,6 +139,9 @@ export function withUndo(
   u: UndoUpdate,
 ): EntryUndo | null {
   const next = u.undo === undefined ? file : u.undo;
+  // An undo made of a part would put back only that part.
+  if (next === null && u.undo === undefined)
+    throw new Error('The record of this update is gone.');
   if (!next) return null;
   const { was, ...rest } = next;
   return {
@@ -146,6 +154,14 @@ export function withUndo(
     ...(was && !u.after && { was }),
   };
 }
+
+/** The update before an undone one, once documents it had lost are back as they were: gone after that, someone deleted them. */
+export const withBack = (was: EntryUndo, back: string[]): EntryUndo => ({
+  ...was,
+  before: without(was.before, back),
+  wrote: without(was.wrote, back),
+  lost: without(was.lost, back),
+});
 
 /** The update an undo is of: the last that wrote anything. */
 export const inEffect = (file: EntryUndo | null): EntryUndo | null =>

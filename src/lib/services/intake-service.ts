@@ -42,10 +42,10 @@
  * either runtime. Runs in both runtimes through lib/fs; the desktop calls it
  * in the webview, the web app through /api/homebrew/files/[file]/intake.
  */
-import { fs, path } from '#lib/fs/index.ts';
+import { fs, isMissing, path, type DirEntry } from '#lib/fs/index.ts';
 import { emptySendLog, parseSendLog, sendLogText, withSent, type SendLog, type SentUpdate } from '#lib/engine/foundry/send-log.ts';
 import { parseCopies, withCopies, type CopiesUpdate, type PackCopies } from '#lib/engine/foundry/sent-copies.ts';
-import { lostByRow, parseUndo, withUndo, type EntryUndo, type LostByRow, type UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
+import { lostByRow, parseUndo, withUndo, type EntryUndo, type UndoUpdate, type WorldLosses } from '#lib/engine/foundry/entry-undo.ts';
 import { isBuildKind, lossWaiting, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
   callFileText,
@@ -69,7 +69,7 @@ import {
   type IntakeResultFile,
   type IntakeState,
 } from '#lib/engine/intake/index.ts';
-import { isObj } from '#lib/util.ts';
+import { errorText, isObj } from '#lib/util.ts';
 import { readAgentChoice, type AgentChoice } from '#lib/agent-answer.ts';
 import { configProvider } from './config.ts';
 
@@ -186,20 +186,42 @@ export async function saveSentCopies(brewFile: string, update: CopiesUpdate): Pr
 const undoDir = (brewFile: string, world: string): string => path.join(sentDir(brewFile, world), 'undo');
 const undoPath = (brewFile: string, world: string, row: string): string => path.join(undoDir(brewFile, world), `${textHash(row)}.json`);
 
-const readUndo = async (file: string): Promise<EntryUndo | null> => parseUndo((await readOr(file)) ?? '');
-
-/** What an entry's last update in a world can be undone with, or null. */
-export const getEntryUndo = async (brewFile: string, world: string, row: string): Promise<EntryUndo | null> => readUndo(undoPath(brewFile, world, row));
-
-/** The documents the last update of each entry in a world may have lost. */
-export async function getLostDocs(brewFile: string, world: string): Promise<LostByRow> {
-  const dir = undoDir(brewFile, world);
-  if (!(await fs().exists(dir))) return {};
-  const files = (await fs().readDir(dir)).filter((e) => e.isFile && e.name.endsWith('.json'));
-  return lostByRow(await Promise.all(files.map((e) => readUndo(path.join(dir, e.name)))));
+/** Null when there's no file. One that can't be read may hold the only copy of a document, so that throws. */
+async function readUndo(file: string): Promise<EntryUndo | null> {
+  try {
+    return parseUndo(await fs().readText(file));
+  } catch (e) {
+    if (isMissing(e)) return null;
+    throw new Error(`The record of this entry's last update in Foundry couldn't be read, so it can't be updated or undone now. ${file}: ${errorText(e)}`);
+  }
 }
 
-/** Keep it, or add to it. */
+/** What an entry's last update in a world can be undone with, or null. Throws when that can't be read. */
+export const getEntryUndo = async (brewFile: string, world: string, row: string): Promise<EntryUndo | null> => readUndo(undoPath(brewFile, world, row));
+
+/** The documents the last update of each entry in a world may have lost, and which of the undo files couldn't be read. */
+export async function getLostDocs(brewFile: string, world: string): Promise<WorldLosses> {
+  const dir = undoDir(brewFile, world);
+  const unread: string[] = [];
+  let entries: DirEntry[];
+  try {
+    entries = await fs().readDir(dir);
+  } catch (e) {
+    // With no name to go by, it can be anyone's.
+    return { lost: {}, unread: isMissing(e) ? [] : [''] };
+  }
+  const read = entries
+    .filter((e) => e.isFile && e.name.endsWith('.json'))
+    .map((e) =>
+      readUndo(path.join(dir, e.name)).catch(() => {
+        unread.push(e.name.slice(0, -'.json'.length));
+        return null;
+      }),
+    );
+  return { lost: lostByRow(await Promise.all(read)), unread };
+}
+
+/** Keep it, or add to it. Throws, and leaves the file alone, when what's there can't be read. */
 export async function saveEntryUndo(brewFile: string, update: UndoUpdate): Promise<void> {
   const file = undoPath(brewFile, update.world, update.row);
   await inTurn(file, async () => writeAtomic(file, JSON.stringify(withUndo(await readUndo(file), update))));

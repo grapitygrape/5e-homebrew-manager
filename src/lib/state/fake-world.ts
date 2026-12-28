@@ -37,6 +37,7 @@ import {
   removeDocuments,
   writeDocuments,
 } from '../../../foundry-homebrew-bridge/scripts/lib/write.js';
+import { textHash } from '../engine/intake/state.ts';
 import { isObj, type Obj } from '../util.ts';
 
 const empty = () => ({
@@ -51,6 +52,8 @@ const empty = () => ({
   /** By world and entry. */
   undo: {} as Record<string, EntryUndo | null>,
   noUndo: false,
+  /** Those of `undo` that can't be opened now. */
+  locked: new Set<string>(),
 });
 
 /** What the app has on disk; `resetDisk` before each test. */
@@ -58,6 +61,17 @@ export const disk = empty();
 export const resetDisk = (): void => void Object.assign(disk, empty());
 
 const FULL = 'The disk is full.';
+
+/** An undo as its file has it; a test damages one by putting something else there. */
+function undoAt(at: string): EntryUndo | null {
+  if (!disk.locked.has(at))
+    try {
+      return parseUndo(JSON.stringify(disk.undo[at] ?? null));
+    } catch {
+      // Told the same as one that's locked.
+    }
+  throw new Error("The record of this entry's last update couldn't be read.");
+}
 
 /** What the open world answers about its compendia; each `world()` puts itself here. */
 export const catalog = { packs: vi.fn(), rows: vi.fn() };
@@ -77,19 +91,25 @@ export const fakeApi = {
   getSentCopies: async (_file: string, w: string, pack: string) =>
     parseCopies(JSON.stringify(disk.copies[`${w} ${pack}`] ?? {})),
   getEntryUndo: async (_file: string, w: string, row: string) =>
-    parseUndo(JSON.stringify(disk.undo[`${w} ${row}`] ?? null)),
-  getLostDocs: async (_file: string, w: string) =>
-    structuredClone(
-      lostByRow(
-        Object.entries(disk.undo)
-          .filter(([at]) => at.startsWith(`${w} `))
-          .map(([, undo]) => parseUndo(JSON.stringify(undo))),
-      ),
-    ),
+    undoAt(`${w} ${row}`),
+  getLostDocs: async (_file: string, w: string) => {
+    const unread: string[] = [];
+    const read = Object.keys(disk.undo)
+      .filter((at) => at.startsWith(`${w} `))
+      .map((at) => {
+        try {
+          return undoAt(at);
+        } catch {
+          unread.push(textHash(at.slice(w.length + 1)));
+          return null;
+        }
+      });
+    return { lost: structuredClone(lostByRow(read)), unread };
+  },
   saveEntryUndo: async (_file: string, u: UndoUpdate) => {
     if (disk.noUndo) throw new Error(FULL);
     const at = `${u.world} ${u.row}`;
-    disk.undo[at] = structuredClone(withUndo(disk.undo[at] ?? null, u));
+    disk.undo[at] = structuredClone(withUndo(undoAt(at), u));
   },
   getFoundryCatalogPacks: catalog.packs,
   getFoundryCatalogRows: catalog.rows,

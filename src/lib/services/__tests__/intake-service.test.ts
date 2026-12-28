@@ -267,20 +267,20 @@ describe('what undoes an update', () => {
     await save('Undone.json', { undo: null });
     expect(await get('Undone.json')).toBeNull();
     // Nothing to add to: an undo made of a part would put back only that part.
-    await save('Undone.json', { packs: { spell: 'world.spells' } });
+    await expect(save('Undone.json', { packs: { spell: 'world.spells' } })).rejects.toThrow('is gone');
     expect(await get('Undone.json')).toBeNull();
   });
 
   it('tells which documents the last update of each entry in a world may have lost', async () => {
     const doc = { _id: 'one', name: 'Spark' };
     const lost = { ...undo, packs: { spell: 'world.spells' }, wrote: { 'spell|one': 'w', 'spell|two': 'w' } };
-    expect(await getLostDocs('Lost.json', 'a')).toEqual({});
+    expect(await getLostDocs('Lost.json', 'a')).toEqual({ lost: {}, unread: [] });
     await save('Lost.json', { undo: lost });
     await save('Lost.json', { undo: { ...lost, row: 'spell:y', after: { 'spell|one': 'h' } } }, 'spell:y');
     await save('Lost.json', { undo: { ...undo, row: 'spell:z', was: { ...lost, row: 'spell:z' } } }, 'spell:z');
     const one = { 'spell|one': { pack: 'world.spells', doc, copy: null, at: undo.at, since: undo.at } };
-    expect(await getLostDocs('Lost.json', 'a')).toEqual({ 'spell:x': one, 'spell:z': one });
-    expect(await getLostDocs('Lost.json', 'b')).toEqual({});
+    expect(await getLostDocs('Lost.json', 'a')).toEqual({ lost: { 'spell:x': one, 'spell:z': one }, unread: [] });
+    expect(await getLostDocs('Lost.json', 'b')).toEqual({ lost: {}, unread: [] });
   });
 
   it('a new one keeps the last until it has written', async () => {
@@ -292,13 +292,70 @@ describe('what undoes an update', () => {
     expect((await get('Replaced.json'))!.was).toBeUndefined();
   });
 
-  it('a damaged file reads as none', async () => {
-    const dir = join(intakeDir('Bad undo.json'), 'foundry-sent', textHash('a'), 'undo');
-    mkdirSync(dir, { recursive: true });
-    for (const text of ['{ "at": ', '{ "at": "x", "packs": {} }']) {
-      writeFileSync(join(dir, `${textHash('spell:x')}.json`), text);
-      expect(await get('Bad undo.json')).toBeNull();
+  /** The disk with one file that can't be opened; `why`: as the web app's server or the desktop app says it. */
+  const locked = (file: string, why: Error) =>
+    setFs({
+      ...nodeFsAdapter,
+      readText: async (f) => {
+        if (normalize(f) === normalize(file)) throw why;
+        return nodeFsAdapter.readText(f);
+      },
+    });
+  const fileOf = (book: string, row = 'spell:x') => join(intakeDir(book), 'foundry-sent', textHash('a'), 'undo', `${textHash(row)}.json`);
+  it.each<[string, (file: string) => void]>([
+    ['locked, in the web app', (f) => locked(f, Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }))],
+    ['locked, in the desktop app', (f) => locked(f, new Error(`Could not read ${f}: The process cannot access the file. (os error 32)`))],
+    ['cut off', (f) => writeFileSync(f, '{ "at": ')],
+    ['empty', (f) => writeFileSync(f, '')],
+    ['not whole', (f) => writeFileSync(f, '{ "at": "x", "packs": {} }')],
+  ])("one that can't be read (%s) isn't none, and is never written over", async (how, spoil) => {
+    const { GET, POST } = await import('../../../routes/api/homebrew/files/[file]/intake/+server.ts');
+    const book = `Unread ${how}.json`;
+    await save(book, { undo });
+    await save(book, { undo: { ...undo, row: 'spell:y', packs: { spell: 'world.spells' }, wrote: { 'spell|one': 'w' } } }, 'spell:y');
+    const file = fileOf(book);
+    try {
+      spoil(file);
+      const was = readFileSync(file, 'utf8');
+      const said = "last update in Foundry couldn't be read";
+      await expect(get(book)).rejects.toThrow(said);
+      const saves = [{ undo: { ...undo, at: 'new' } }, { undo: null }, { wrote: { 'spell|one': 'w' } }, { skipped: ['spell|one'] }];
+      for (const update of saves) await expect(save(book, update)).rejects.toThrow(said);
+      // The others can still be read.
+      const { lost, unread } = await getLostDocs(book, 'a');
+      expect([Object.keys(lost), unread]).toEqual([['spell:y'], [textHash('spell:x')]]);
+
+      // The web app is told the same.
+      const url = (query: string) => new URL(`http://localhost/intake?${query}`);
+      const params = { file: book };
+      const got = [
+        await GET({ params, url: url('undo=a&row=spell:x') } as never),
+        await POST({
+          params,
+          request: new Request(url(''), { method: 'POST', body: JSON.stringify({ op: 'entry-undo', update: { world: 'a', row: 'spell:x', undo: null } }) }),
+        } as never),
+      ];
+      for (const response of got) {
+        expect(response.ok).toBe(false);
+        expect((await response.json()).message).toContain(said);
+      }
+      expect((await (await GET({ params, url: url('lost=a') } as never)).json()).unread).toEqual(unread);
+      expect(readFileSync(file, 'utf8')).toBe(was);
+    } finally {
+      setFs(nodeFsAdapter);
     }
+  });
+
+  it('none in the desktop app is no file there, by the number its error ends with', async () => {
+    const file = fileOf('No file.json');
+    locked(file, new Error(`Could not read ${file}: Het bestand is er niet. (os error 2)`));
+    try {
+      expect(await get('No file.json')).toBeNull();
+      await save('No file.json', { undo });
+    } finally {
+      setFs(nodeFsAdapter);
+    }
+    expect(await get('No file.json')).toEqual(undo);
   });
 });
 

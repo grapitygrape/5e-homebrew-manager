@@ -10,7 +10,8 @@
  *
  * A document the last update lost (engine/foundry/entry-undo.ts), of this entry
  * or of another that shares it, isn't the creator's removal: it's named in
- * `lost`, and nothing of it is listed.
+ * `lost`, and nothing of it is listed. While another entry's undo file that may
+ * have it can't be read, nobody can tell: it's listed as removed, with no pick.
  *
  * REUSE NOTES
  *   `look` is `compareEntry` with what an update needs besides; `readPack` reads
@@ -35,14 +36,18 @@ import {
   lastWent,
   mayBeLost,
   type EntryUndo,
-  type LostByRow,
   type LostDoc,
+  type WorldLosses,
 } from '#lib/engine/foundry/entry-undo.ts';
 import type { SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
-import { docKey, goingDocuments } from '#lib/engine/foundry/send-rows.ts';
+import {
+  docKey,
+  goingDocuments,
+  type SendRow,
+} from '#lib/engine/foundry/send-rows.ts';
 import type { PackCopies, SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { emptyOverlay } from '#lib/engine/intake/overlay.ts';
-import { valueHash } from '#lib/engine/intake/state.ts';
+import { textHash, valueHash } from '#lib/engine/intake/state.ts';
 import {
   writeBatches,
   type ExportedDocument,
@@ -68,6 +73,8 @@ export interface EntryComparison {
   noCopy: boolean;
   /** Documents an update took out without meaning to, by `docKey`. Undo puts them back; so does sending the entry again, as the file has them. `row`: the other entry whose Undo it is. */
   lost: { key: string; name: string; row?: string }[];
+  /** Missing in Foundry, and an update of another entry may have lost them: its undo file can't be read now. Their removal has no pick. */
+  unsure: { key: string; name: string }[];
   /** Of Foundry's documents, to tell whether they changed since. */
   foundry: string;
   /** Each document's versions, by `docKey`. */
@@ -165,6 +172,32 @@ export function fileForm(
   return form ?? raw;
 }
 
+/**
+ * Whether a document may be in one of the undo files that couldn't be read
+ * (`unread`, `textHash` of row ids): only an entry that has it can have lost it.
+ */
+export function mayBeUnread(
+  unread: string[],
+  rows: SendRow[],
+  packs: ExportedPack[],
+  log: WorldLog | undefined,
+): (pack: string, key: string) => boolean {
+  const byHash = new Map(
+    [...rows.map((r) => r.id), ...Object.keys(log?.rows ?? {})].map((id) => [
+      textHash(id),
+      id,
+    ]),
+  );
+  // One of an entry that's in neither can have any.
+  if (unread.some((hash) => !byHash.has(hash))) return () => true;
+  const ids = new Set(unread.map((hash) => byHash.get(hash)!));
+  const going = goingDocuments(rows, ids, packs);
+  const lines = [...ids].flatMap((id) => log?.rows[id] ?? []);
+  return (pack, key) =>
+    going.has(key) ||
+    lines.some((l) => l.docs.some((d) => isUuidOf(d, pack, key)));
+}
+
 /** What the last update lost, or one before it, and Foundry still hasn't got. */
 export async function findLost(
   { file, clientId, world }: EntryTarget,
@@ -209,7 +242,9 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
   const present = await readPresent(clientId, log);
   const undo = inEffect(await getEntryUndo(file, world.key, row));
   const lost: Looked['lost'] = await findLost(target, io, undo, present.packs);
-  let others: LostByRow | undefined;
+  let others: WorldLosses | undefined;
+  let isUnread: ReturnType<typeof mayBeUnread> | undefined;
+  const unsure = new Set<string>();
   const known = packsIn(
     present,
     log?.packs ?? {},
@@ -308,9 +343,12 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
       // Sent, and gone: an update of another entry that has it too may have lost it.
       if (has || lost[key] || !(copies[key] || lines.length)) continue;
       others ??= await getLostDocs(file, world.key);
-      for (const [theirs, { [key]: one }] of Object.entries(others))
+      for (const [theirs, { [key]: one }] of Object.entries(others.lost))
         if (theirs !== row && one?.pack === pack && isLost(one, kept[id]))
           lost[key] = { ...one, row: theirs };
+      isUnread ??= mayBeUnread(others.unread, book.rowsOf(whole), whole, log);
+      if (!lost[key] && !declined.has(key) && isUnread(pack, key))
+        unsure.add(key);
     }
     let next = 0;
     const form = (d: Obj | undefined): Obj | null =>
@@ -346,7 +384,9 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
     .map((d) =>
       declined.has(d.doc) && !docs[d.doc].versions.foundry
         ? { ...d, pick: 'foundry' as const }
-        : d,
+        : unsure.has(d.doc)
+          ? { ...d, pick: null }
+          : d,
     );
   const versions = Object.fromEntries(
     Object.entries(docs).flatMap(([key, d]) =>
@@ -366,6 +406,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
         name: String(doc.name ?? ''),
         ...(theirs && { row: theirs }),
       })),
+      unsure: [...unsure].map((key) => ({ key, name: docs[key].name })),
       foundry,
       docs: versions,
     },

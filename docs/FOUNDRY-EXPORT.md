@@ -119,10 +119,18 @@ on a sheet, and refuses an entry that was last sent to a module.
   copy along until Undo puts it back or a send really writes it again. After such
   a send Undo asks first, and told to go on puts the lost one back. An entry that
   shares the document finds it in the other's undo file: its `lost` names it with
-  the `row` whose Undo has it.
+  the `row` whose Undo has it. Undo never puts an older one there: told to go on,
+  it leaves the document to that other Undo, and names it.
+- An undo file can hold the only copy of a document. When the entry's own can't
+  be read, nothing is compared, updated or undone, and it's never written over; an
+  update that comes to that partway stops there. When it's another entry's, the
+  rest goes on, but a missing document that entry has too may be lost: its removal
+  has no pick, and Undo leaves it out and stays, to try again.
 
 What it can't do:
 
+- Mend a damaged undo file. The message has its path; moved away, the entry can
+  be updated again, without what the file held.
 - Undo leaves the compendia and folders an update made, empty.
 - Undo can't put anything back into a compendium that was deleted since. Sending
   the entry again makes the compendium anew, with the file's version.

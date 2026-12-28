@@ -1347,6 +1347,20 @@ describe('a document an update lost', () => {
     },
   );
 
+  it("put back by the Undo of a later update that stopped, then deleted in Foundry, is the creator's removal", async () => {
+    await lose(losses[1][1]);
+    say('Snuff', 'You go very dark.');
+    const c = await compare();
+    // Written, and never read back: the update before it is still kept.
+    w.hooks.written = close;
+    await update(FURY, undefined, c).catch(() => undefined);
+    reopen();
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect(range(button())).toBe('60');
+    w.remove('Hot Wax');
+    expect((await compare()).lost).toEqual([]);
+  });
+
   describe('carried by a later update, and sent again since', () => {
     beforeEach(async () => {
       await lose(losses[1][1]);
@@ -1413,6 +1427,110 @@ describe('a document an update lost', () => {
   });
 });
 
+describe("an undo file that can't be read", () => {
+  const at = (name = FURY) => `${WORLD.key} ${idOf(name)}`;
+  const UNREAD = "couldn't be read";
+  /** Two ways, and how to have it back. */
+  const ways: [string, (key: string) => () => void][] = [
+    [
+      'locked',
+      (key) => {
+        disk.locked.add(key);
+        return () => void disk.locked.delete(key);
+      },
+    ],
+    [
+      'damaged',
+      (key) => {
+        const was = disk.undo[key];
+        disk.undo[key] = 'damaged' as never;
+        return () => void (disk.undo[key] = was);
+      },
+    ],
+  ];
+
+  it.each(ways)(
+    '%s: nothing is compared, written or undone, and what it holds is still there',
+    async (_, spoil) => {
+      await send(FURY);
+      gmRange('60');
+      fileDice(3);
+      const c = await compare();
+      w.hooks.deleted = close;
+      await update(FURY, undefined, c).catch(() => undefined);
+      reopen();
+      say('Snuff', 'You go very dark.');
+      const next = await compare();
+      expect(next.lost.map((l) => l.name)).toEqual(['Hot Wax']);
+      const mend = spoil(at());
+      const was = structuredClone([contents(), kept(), disk.undo]);
+      await expect(compare()).rejects.toThrow(UNREAD);
+      await expect(update(FURY, undefined, next)).rejects.toThrow(UNREAD);
+      await expect(undoOf(target(FURY))).rejects.toThrow(UNREAD);
+      await expect(undoUpdate(target(FURY), {}, w.io)).rejects.toThrow(UNREAD);
+      expect([contents(), kept(), disk.undo]).toEqual(was);
+      mend();
+      await update(FURY, undefined, next);
+      expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+      expect(range(button())).toBe('60');
+    },
+  );
+
+  it.each(
+    ways.flatMap(([how, spoil]) => [
+      [how, 'before the first write', 'read', false, spoil] as const,
+      [how, 'after a write', 'write', true, spoil] as const,
+    ]),
+  )(
+    '%s %s: the update stops there and says so, and Undo works once it can be read',
+    async (_how, _when, action, wrote, spoil) => {
+      await send(FURY);
+      gmRange('60');
+      fileDice(3);
+      const old = contents();
+      const c = await compare();
+      let mend: (() => void) | undefined;
+      w.hooks.before = (asked) => {
+        if (asked === action && disk.undo[at()]) mend ??= spoil(at());
+      };
+      await expect(update(FURY, undefined, c)).rejects.toThrow(
+        /stopped partway.*couldn't be read/,
+      );
+      reopen();
+      expect(dice(button())).toBe(wrote ? 3 : 1);
+      mend!();
+      if (wrote) expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+      expect(contents()).toEqual(old);
+    },
+  );
+
+  it.each(ways)(
+    "%s, of an entry that doesn't have the document: that stops nothing",
+    async (_, spoil) => {
+      await send(FURY, 'Spark');
+      list(brew, 'spell')[0].level = 2;
+      await update('Spark');
+      spoil(at('Spark'));
+      w.remove('Snuff');
+      gmRange('60');
+      fileDice(3);
+      const c = await compare();
+      expect(c.unsure).toEqual([]);
+      expect(said(c.differences)).toContainEqual([
+        'Snuff',
+        'Removed in Foundry',
+        'foundry',
+        'foundry',
+      ]);
+      w.hooks.deleted = close;
+      await update(FURY, undefined, c).catch(() => undefined);
+      reopen();
+      expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+      expect(range(button())).toBe('60');
+    },
+  );
+});
+
 describe('Undo after something was sent', () => {
   const tallow = (text = 'Yum.'): Obj => ({
     name: 'Tallow',
@@ -1433,6 +1551,24 @@ describe('Undo after something was sent', () => {
         }))
       : [];
   };
+
+  it("an item deleted in Foundry isn't new to another entry that was updated since, once this one is undone", async () => {
+    feats(tallow());
+    await send('Wick Eater', 'Wax Eater');
+    w.remove('Tallow');
+    list(brew, 'feat')[0].entries = ['Eat some.'];
+    await update('Wick Eater');
+    await update('Wax Eater');
+    await update('Wick Eater');
+    expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('done');
+    for (const name of ['Wick Eater', 'Wax Eater'])
+      expect(said((await compare(name)).differences)).toContainEqual([
+        'Tallow',
+        'Removed in Foundry',
+        'foundry',
+        'foundry',
+      ]);
+  });
 
   it('the entry itself: it says so, and told to go on it keeps that line and its copies', async () => {
     await send(FURY);
@@ -1480,7 +1616,8 @@ describe('Undo after something was sent', () => {
     expect(said((await compare('Wax Eater')).differences)).toEqual([]);
   });
 
-  it("an item another entry's update lost later: that one's undo has it as it was last, so this one says so", async () => {
+  /** Wax Eater's update loses Tallow with an edit made after Wick Eater's update wrote it. */
+  async function loseLater() {
     feats(tallow());
     await send('Wick Eater', 'Wax Eater');
     feats(tallow('Delicious.'));
@@ -1496,9 +1633,58 @@ describe('Undo after something was sent', () => {
     await update('Wax Eater', () => 'file', c).catch(() => undefined);
     reopen();
     expect(w.named('Tallow')).toEqual([]);
+  }
+  const price = () => (system(doc('Tallow')).price as Obj).value;
+  const goOn = (name: string) =>
+    undoUpdate(target(name), { evenIfChanged: true }, w.io);
+
+  it("an item another entry's update lost later: that one's undo has it as it was last, so this one says so", async () => {
+    await loseLater();
     expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('changed');
     expect(await undoUpdate(target('Wax Eater'), {}, w.io)).toBe('done');
-    expect((system(doc('Tallow')).price as Obj).value).toBe(7);
+    expect(price()).toBe(7);
+  });
+
+  it('told to go on it leaves that item out and names it, and the other Undo still puts it back', async () => {
+    await loseLater();
+    expect(await goOn('Wick Eater')).toEqual({ kept: ['Tallow'] });
+    expect(w.named('Tallow')).toEqual([]);
+    expect(await undoOf(target('Wick Eater'))).toBeNull();
+    list(brew, 'feat')[1].entries = ['Eat it all.'];
+    const c = await compare('Wax Eater');
+    expect(c.lost.map((l) => l.name)).toEqual(['Tallow']);
+    await update('Wax Eater', undefined, c);
+    expect(await undoUpdate(target('Wax Eater'), {}, w.io)).toBe('done');
+    expect(price()).toBe(7);
+  });
+
+  it("nor is an item written that an undo file which can't be read may have; this undo stays, in case it's the only one", async () => {
+    await loseLater();
+    const theirs = `${WORLD.key} ${idOf('Wax Eater')}`;
+    disk.locked.add(theirs);
+    expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('changed');
+    expect(await goOn('Wick Eater')).toEqual({ kept: ['Tallow'] });
+    expect(w.named('Tallow')).toEqual([]);
+    expect(await undoOf(target('Wick Eater'))).not.toBeNull();
+    disk.locked.clear();
+    expect(await goOn('Wick Eater')).toEqual({ kept: ['Tallow'] });
+    expect(await undoOf(target('Wick Eater'))).toBeNull();
+    expect(await undoUpdate(target('Wax Eater'), {}, w.io)).toBe('done');
+    expect(price()).toBe(7);
+  });
+
+  it("an item missing while an undo file that may have it can't be read isn't called removed: it has no pick", async () => {
+    await loseLater();
+    disk.undo[`${WORLD.key} ${idOf('Wax Eater')}`] = 'damaged' as never;
+    // Its own record lost nothing, as far as this entry goes.
+    disk.undo[`${WORLD.key} ${idOf('Wick Eater')}`] = null;
+    const c = await compare('Wick Eater');
+    expect(said(c.differences)).toEqual([
+      ['Tallow', 'Removed in Foundry', expect.anything(), null],
+    ]);
+    expect(c.unsure.map((u) => u.name)).toEqual(['Tallow']);
+    await update('Wick Eater', () => 'foundry', c);
+    expect(w.named('Tallow')).toEqual([]);
   });
 
   describe('an item another entry shares, lost with an edit made in Foundry', () => {

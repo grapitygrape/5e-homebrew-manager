@@ -14,7 +14,10 @@
  *     someone's edit.
  *   - Told to go on after a later send: that keeps its copies and its line, and
  *     what it or another entry was sent with isn't deleted, but named.
- *   - The undo is dropped once all it holds is back, or named so.
+ *   - A document that's missing because an update of another entry lost it later
+ *     is left to that one's undo, which has it as it was last. That's named too.
+ *   - The undo is dropped once all it holds is back, or named so. It stays when
+ *     the other undo file couldn't be read, as this may have the only copy.
  *   - Compendia and folders the update made stay.
  *
  * One at a time, as an update is.
@@ -38,26 +41,49 @@ import {
   lastWent,
   mayBeLost,
   stampOf,
-  type LostByRow,
+  withBack,
+  type WorldLosses,
 } from '#lib/engine/foundry/entry-undo.ts';
-import type { SentLine } from '#lib/engine/foundry/send-log.ts';
+import type { SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import {
   wentAt,
   type PackCopies,
   type SentCopy,
 } from '#lib/engine/foundry/sent-copies.ts';
+import { emptyOverlay } from '#lib/engine/intake/overlay.ts';
 import {
   writeBatches,
   type ExportedDocument,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import {
   byType,
+  mayBeUnread,
   readPack,
   split,
   type EntryTarget,
 } from '#lib/foundry-compare.ts';
 import { apiIo, type ExportIo } from '#lib/foundry-export.ts';
+import { sendBook } from '#lib/foundry-send.ts';
 import type { Obj } from '#lib/util.ts';
+
+/** `mayBeUnread` for the file as it is now; anything may be, when that can't be read either. */
+async function unreadIn(
+  { file }: EntryTarget,
+  io: ExportIo,
+  unread: string[],
+  log: WorldLog | undefined,
+): Promise<ReturnType<typeof mayBeUnread>> {
+  try {
+    const brew = await io.read(file);
+    const book = sendBook(brew, (await io.siteFiles?.(brew))?.files ?? []);
+    const { rows, packs } = book.translated(
+      (await io.intake?.(file)) ?? emptyOverlay(),
+    );
+    return mayBeUnread(unread, rows, packs, log);
+  } catch {
+    return () => true;
+  }
+}
 
 /** When the entry's last update there was, if it can be undone. */
 export async function undoOf(t: EntryTarget): Promise<{ at: string } | null> {
@@ -78,8 +104,10 @@ interface Todo {
  * Put back what the last update replaced or lost: Foundry's documents, the
  * copies and the log line. When one of the documents isn't as the update left
  * it, or it or the entry was sent again since, nothing is done, unless
- * `evenIfChanged`. `kept`: the names of documents the update made that stayed
- * then, as they went again since or another entry has them.
+ * `evenIfChanged`. `kept`: the names of documents that are as they were then:
+ * made by the update, but sent again since or with another entry; or lost by a
+ * later update of another entry, whose Undo puts them back. When that isn't sure,
+ * as its undo file can't be read, this one can be tried again.
  */
 export async function undoUpdate(
   t: EntryTarget,
@@ -125,21 +153,26 @@ export async function undoUpdate(
     );
   };
 
-  let elsewhere: LostByRow | undefined;
-  /** Whether an update of another entry lost a document after this entry's of `at` had it: that one's undo has it as it was last. */
-  const lostLater = async (
+  let losses: WorldLosses | undefined;
+  let isUnread: ReturnType<typeof mayBeUnread> | undefined;
+  /** Whether a missing document is another entry's to put back: its update lost it after this entry's of `at` had it. */
+  const isTheirs = async (
     pack: string,
     key: string,
     at: string,
-  ): Promise<boolean> => {
-    elsewhere ??= await getLostDocs(file, world.key);
-    return Object.entries(elsewhere).some(
+  ): Promise<'yes' | 'maybe' | undefined> => {
+    losses ??= await getLostDocs(file, world.key);
+    const later = Object.entries(losses.lost).some(
       ([id, { [key]: one }]) =>
         id !== row &&
         one?.pack === pack &&
         one.at > at &&
         isLost(one, copyNow(pack, key)),
     );
+    if (later) return 'yes';
+    if (!losses.unread.length) return undefined;
+    isUnread ??= await unreadIn(t, io, losses.unread, log);
+    return isUnread(pack, key) ? 'maybe' : undefined;
   };
 
   const todo = new Map<string, Todo>();
@@ -153,8 +186,14 @@ export async function undoUpdate(
     its.back.push(doc);
     its.found.set(split(key)[1], stampOf(now));
   };
-  /** Left in Foundry, as it was sent since, or with another entry: by `docKey`, its name. */
-  const shared = new Map<string, string>();
+  /** Not touched, though told to go on (see `kept`): by `docKey`, its name. */
+  const leave = new Map<string, string>();
+  /** One of those may be only here. */
+  let unsure = false;
+  function leaveOut(key: string, doc: Obj, other: 'yes' | 'maybe'): void {
+    leave.set(key, String(doc.name));
+    unsure ||= other === 'maybe';
+  }
   /** As the entry's line had those that go back. */
   const uuids = new Set<string>();
   let changed = isNewer(undo, lineNow);
@@ -167,20 +206,23 @@ export async function undoUpdate(
       const before = undo.before[key] ?? null;
       if (stampOf(now) === stampOf(before)) continue;
       const lines = theirs(pack, key);
+      const other =
+        before && !now ? await isTheirs(pack, key, undo.at) : undefined;
       const sentSince =
         lastWent(copyNow(pack, key), now ? lines : []) > undo.at;
       changed ||=
         sentSince ||
         isEdited(undo, key, now ?? null) ||
-        (!now && (await lostLater(pack, key, undo.at))) ||
+        !!other ||
         // It made this one, and another entry has counted on it since.
         (!before && lines.some((l) => l.at > undo.at));
       if (before) {
-        putBack(pack, key, before, now);
+        if (other) leaveOut(key, before, other);
+        else putBack(pack, key, before, now);
         for (const d of undo.line?.docs ?? [])
           if (isUuidOf(d, pack, key)) uuids.add(d);
       } else if (opts.evenIfChanged && (lines.length || sentSince))
-        shared.set(key, String(now?.name));
+        leave.set(key, String(now?.name));
       else {
         const its = inPack(pack);
         its.found.set(split(key)[1], stampOf(now));
@@ -194,11 +236,10 @@ export async function undoUpdate(
     const now = (await readAll(pack, [key])).get(key);
     if (uuid) uuids.add(uuid);
     if (stampOf(now) === stampOf(doc)) continue;
-    changed ||=
-      !!now ||
-      !isLost(maybe[key], copyNow(pack, key)) ||
-      (await lostLater(pack, key, at));
-    putBack(pack, key, doc, now);
+    const other = now ? undefined : await isTheirs(pack, key, at);
+    changed ||= !!now || !!other || !isLost(maybe[key], copyNow(pack, key));
+    if (other) leaveOut(key, doc, other);
+    else putBack(pack, key, doc, now);
   }
   if (changed && !opts.evenIfChanged) return 'changed';
 
@@ -273,10 +314,15 @@ export async function undoUpdate(
   ): void {
     // One sent since keeps that send's, and still tells what differs from it.
     if (isNewer(undo!, copyNow(pack, key))) return;
-    const newest = [...lines, ...(line ? [line] : [])]
+    // An update of another entry moved its line on since: the copy still counts there, unless it already didn't.
+    // A line doesn't name one that's missing in Foundry, so any that may have moved this copy on counts.
+    const { at: moved = '' } = copyNow(pack, key) ?? {};
+    const since = Object.entries(log?.rows ?? {}).flatMap(([id, l]) =>
+      id !== row && l.at > undo!.at && l.at <= moved ? [l] : [],
+    );
+    const newest = [...lines, ...since, ...(line ? [line] : [])]
       .map((l) => l.at)
       .reduce((a, b) => (b > a ? b : a), '');
-    // An update of another entry moved its line on since: the copy still counts there, unless it already didn't.
     const counted = copy && !lines.some((l) => l.at > copy.at && l.at < at);
     const kept =
       counted && newest > copy.at
@@ -287,13 +333,13 @@ export async function undoUpdate(
   for (const [key, copy] of Object.entries(undo.copies)) {
     const pack = undo.packs[split(key)[0]];
     // One it never got to has its copy.
-    if (!pack || shared.has(key) || undo.lost[key]) continue;
+    if (!pack || leave.has(key) || undo.lost[key]) continue;
     const lines = [...theirs(pack, key), ...(undo.line ? [undo.line] : [])];
     restore(pack, key, copy, lines, undo.at);
   }
   // Its own line has moved on since it was lost; its copy counted for that then, or it has none.
   for (const [key, { pack, copy, at }] of Object.entries(undo.lost))
-    restore(pack, key, copy, theirs(pack, key), at);
+    if (!leave.has(key)) restore(pack, key, copy, theirs(pack, key), at);
   for (const [pack, docs] of copies)
     await saveSentCopies(file, { world: world.key, pack, docs });
   if (log)
@@ -310,6 +356,7 @@ export async function undoUpdate(
         },
       },
     });
-  await saveUndo(undo.was ?? null);
-  return shared.size ? { kept: [...shared.values()] } : 'done';
+  const back = Object.keys(undo.lost).filter((key) => !leave.has(key));
+  if (!unsure) await saveUndo(undo.was ? withBack(undo.was, back) : null);
+  return leave.size ? { kept: [...leave.values()] } : 'done';
 }

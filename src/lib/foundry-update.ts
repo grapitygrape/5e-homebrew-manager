@@ -21,6 +21,8 @@
  *     in that one's.
  *   - The copies and the line of what it left as it was say when that last went
  *     (`written`), so it never passes for a send.
+ *   - What undoes it is noted at each step. When that can't be read or saved,
+ *     it stops there, and says so.
  *   - Only the world's own compendia are written. An update opens none, as that
  *     would name and place it again; it makes one when a new document or link needs it.
  *   - Stopped halfway, a finished compendium has its new copies and the rest its
@@ -44,6 +46,7 @@ import {
   looseStamp,
   stampOf,
   type EntryUndo,
+  type UndoUpdate,
 } from '#lib/engine/foundry/entry-undo.ts';
 import { docKey } from '#lib/engine/foundry/send-rows.ts';
 import {
@@ -63,7 +66,7 @@ import {
   type MergedPack,
 } from '#lib/foundry-export.ts';
 import { sendTicked } from '#lib/foundry-send.ts';
-import type { Obj } from '#lib/util.ts';
+import { errorText, type Obj } from '#lib/util.ts';
 
 /**
  * `io` that reads the file, the app and what the world supports once, so what's
@@ -179,6 +182,13 @@ export async function updateEntry(
     ...(last && { was: last }),
   };
   await saveEntryUndo(file, { world: world.key, row, undo });
+  /** Add to it. */
+  const note = (add: Omit<UndoUpdate, 'world' | 'row'>): Promise<void> =>
+    saveEntryUndo(file, { world: world.key, row, ...add }).catch((e) => {
+      throw new Error(
+        `The update stopped partway, as what undoes it couldn't be kept. ${errorText(e)}`,
+      );
+    });
 
   let canReadBack = true;
   /** The compendia made now, by type. */
@@ -270,9 +280,7 @@ export async function updateEntry(
         );
         for (const id of edited) skip(id);
         if (edited.length)
-          await saveEntryUndo(file, {
-            world: world.key,
-            row,
+          await note({
             skipped: edited.map((id) => docKey(type, id)),
           });
         return new Set(asked.filter((id) => !edited.includes(id)));
@@ -297,12 +305,10 @@ export async function updateEntry(
             skipped.push(docKey(type, id));
           else after[docKey(type, id)] = stamp;
         }
-        await saveEntryUndo(file, {
-          world: world.key,
-          row,
+        await note({
           skipped,
           ...(Object.keys(after).length && { after }),
-        }).catch(() => undefined);
+        });
       },
     };
     /** Left as it is, and asked again. */
@@ -356,9 +362,7 @@ export async function updateEntry(
       }
     }
     out.write.push(...fresh);
-    await saveEntryUndo(file, {
-      world: world.key,
-      row,
+    await note({
       packs: { [type]: pack },
       wrote: Object.fromEntries([
         ...out.write.map((d) => [docKey(type, String(d._id)), looseStamp(d)]),

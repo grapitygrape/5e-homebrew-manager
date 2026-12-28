@@ -56,6 +56,11 @@ export interface FsAdapter {
   realPath(target: string): Promise<string>;
 }
 
+/** Whether a read failed because there is no such file or folder: Node's code, or the number the desktop's Rust error ends with. */
+export const isMissing = (e: unknown): boolean =>
+  (e as { code?: unknown } | null)?.code === 'ENOENT' ||
+  /\(os error [23]\)$/.test(e instanceof Error ? e.message : '');
+
 let current: FsAdapter | null = null;
 
 export function setFs(adapter: FsAdapter): void {
