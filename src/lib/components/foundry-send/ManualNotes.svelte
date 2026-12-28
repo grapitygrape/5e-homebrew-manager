@@ -1,30 +1,41 @@
 <!--
-  ManualNotes - Send to Foundry, after a send: what a person still does by
-  hand, by entry, and the journal it's in when one was written.
+  ManualNotes - Send to Foundry, before and after a send: what a person still
+  does by hand, by entry, and the journal it's in when one was written. A note
+  can be wrong, so each entry opens in Look over, where the AI is asked again.
 -->
 <script lang="ts">
   import type { ManualSteps } from '#lib/foundry-export.ts';
+  import Button from '#lib/ui/Button.svelte';
 
   interface Props {
-    steps: ManualSteps[];
+    /** `id`: the entry it opens. */
+    steps: (ManualSteps & { id?: string })[];
     /** The Manual Steps journal went along. */
     journal?: boolean;
+    /** Go to an entry; no buttons without it. */
+    onopen?: (id: string) => void;
+    canOpen?: (id: string) => boolean;
   }
 
-  let { steps, journal = false }: Props = $props();
+  let { steps, journal = false, onopen, canOpen = () => true }: Props = $props();
 </script>
 
 <section class="manual-notes">
   <h3>Manual steps</h3>
   <p class="manual-notes-lead">
-    Foundry can't automate these.{journal
-      ? " They're also in the Manual Steps journal in the book's folder, which you can delete."
-      : ''}
+    The AI found no way for Foundry to do these by itself, or the text leaves them to you.{onopen
+      ? ' If one looks wrong, open the entry and ask again.'
+      : ''}{journal ? " They're also in the Manual Steps journal in the book's folder, which you can delete." : ''}
   </p>
   <dl class="manual-notes-list">
     {#each steps as s, i (i)}
       <div class="manual-notes-row">
-        <dt>{s.name}</dt>
+        <dt>
+          {s.name}
+          {#if onopen && s.id && canOpen(s.id)}
+            <Button variant="text" size="small" data-action="open-entry" aria-label="Open {s.name}" onclick={() => s.id && onopen(s.id)}>Open</Button>
+          {/if}
+        </dt>
         {#each s.notes as n, j (j)}<dd>{n}</dd>{/each}
       </div>
     {/each}

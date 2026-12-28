@@ -57,6 +57,7 @@ import {
   type StagedDecision,
 } from '#lib/engine/intake/index.ts';
 import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type WorldLog } from '#lib/engine/foundry/send-log.ts';
+import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
 import { SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 import type { ExportOutcome } from '#lib/foundry-export.ts';
@@ -77,6 +78,7 @@ import {
 } from '#lib/intake-run.ts';
 import { AgentPick } from '#lib/state/agent-pick.svelte.ts';
 import { runtime } from '#lib/state/runtime.svelte.ts';
+import { SourceFixes } from '#lib/state/source-fixes.svelte.ts';
 import { WorldPick, worldKey } from '#lib/state/world-pick.svelte.ts';
 import { errorText, type Obj } from '#lib/util.ts';
 
@@ -185,6 +187,8 @@ export class SendPage {
   picked = $state<string | null>(null);
   /** A decision was made in this visit, so Undo has something to put back. */
   decided = $state(false);
+  /** What a translation found to fix in the book file itself. */
+  readonly fixes: SourceFixes;
   pasteError = $state<Record<string, string>>({});
   note = $state('');
 
@@ -212,6 +216,19 @@ export class SendPage {
     this.#io = { ...appIo, ...io };
     this.pick = pick;
     this.untested = untested;
+    this.fixes = new SourceFixes({
+      file,
+      overlay: () => this.files?.overlay,
+      versions: () => this.#versions,
+      worlds: () => this.#log.worlds,
+      alone: this.#alone,
+      reread: async () => {
+        this.decided = false;
+        await this.load();
+        this.#log = await this.#io.log(this.file);
+        this.#look(await this.#context(true));
+      },
+    });
   }
 
   // ---- what the page shows ----
@@ -223,6 +240,8 @@ export class SendPage {
 
   /** The file's entries, to pick from. */
   rows = $derived<SendRow[]>(this.#book?.rows ?? []);
+  /** Its entries that become nothing in Foundry. */
+  leftOut = $derived(this.brew ? leftOutOf(this.brew) : []);
   /** What of the file has no row, and why. */
   notListed = $derived(this.#book?.failed ?? []);
   /** Site data its copies need couldn't be read, so some of that may only be missing now. */
@@ -274,6 +293,14 @@ export class SendPage {
   /** New or edited since, or never answered: what Start would ask about. */
   todo = $derived((this.entries ?? []).filter((e) => this.#counts(e.id) && (e.is !== 'same' || !this.#settled.has(e.id))));
   #settled = $derived(new Set(this.#answers.filter((e) => e.stand !== 'reading').map((e) => e.id)));
+  /** In use without a second read having seen it: accepted by hand, or before there was one. */
+  #unread = $derived.by(
+    () => new Set(this.byHand ? [] : this.#answers.filter((e) => e.item.status === 'accepted' && !this.files?.state.records[e.id]?.second).map((e) => e.id)),
+  );
+  /** What "Check the whole book" has to do: entries with no translation of their text as it is now, and translations nothing was held against. */
+  uncheckedInBook = $derived(
+    (this.entries ?? []).filter((e) => e.is !== 'same' || !this.#settled.has(e.id) || this.#unread.has(e.id)).length,
+  );
   /** With an answer, whether or not it has been checked against the book: what counts up while a run translates. */
   #answered = $derived(new Set(this.#answers.filter((e) => e.item.redo === undefined && e.item.status !== 'sent').map((e) => e.id)));
 
@@ -343,9 +370,11 @@ export class SendPage {
       const notes = e.item.result.leftOut
         .filter((l) => !l.assumed && typeof l.reason === 'string' && l.reason.trim())
         .map((l) => String(l.reason).trim());
-      return notes.length ? [{ name: e.name, notes }] : [];
+      return notes.length ? [{ id: e.id, name: e.name, notes }] : [];
     }),
   );
+  /** Whether an entry is in Look over: what is ticked, or asked again. */
+  canOpen = (id: string): boolean => this.list.some((e) => e.id === id);
 
   text(id: string): Paragraph[] {
     const t = this.#texts.get(id);
@@ -487,16 +516,23 @@ export class SendPage {
   /** Ask about every ticked entry not answered yet, or changed since, then go to the step that needs the creator. */
   start = (): Promise<void> => (this.tickedRows.length ? this.#run(() => this.#translate()) : Promise.resolve());
 
+  /** Tick the whole book, translate what isn't yet, and hold every translation against the book, also those in use already. */
+  checkAll = (): Promise<void> => {
+    if (this.busy) return Promise.resolve();
+    this.tickAll(true);
+    return this.#run(() => this.#translate(true));
+  };
+
   /** Translate the ticked entries that have an answer again, as if for the first time, along with the rest. */
   startOver = (): Promise<void> =>
     this.#run(async () => {
       await this.#alone(() => startOver(this.file, this.#wanted));
       // Undo would put back the run as it was before.
-      this.decided = false;
+      this.#saved(false);
       await this.#translate();
     });
 
-  async #translate(): Promise<void> {
+  async #translate(readAccepted = false): Promise<void> {
     this.phase = 'reading-file';
     const ctx = await this.#context(true);
     await this.#alone(async () => {
@@ -506,20 +542,21 @@ export class SendPage {
     });
     await this.load();
     this.#look(ctx);
-    await this.#work(ctx, true);
+    await this.#work(ctx, true, readAccepted);
   }
 
   /**
    * Answer, check, read again, until nothing is left to ask; then accept what nobody has to look at. A request
    * whose answer couldn't be kept doesn't hold up the others: it waits, and `problem` says why.
+   * `readAccepted`: read what is in use already too, once.
    */
-  async #work(ctx: IntakeContext, move: boolean): Promise<void> {
+  async #work(ctx: IntakeContext, move: boolean, readAccepted = false): Promise<void> {
     const gaveUp = new Set<string>();
     // Each record is asked at most three times (a failed check, a second read, the creator), so this ends.
     for (;;) {
       if (!this.byHand) await this.#answer(ctx, gaveUp);
       if (this.#stop || this.halted || (this.byHand && this.waiting.length)) break;
-      if (!this.byHand) await this.#readAgain(ctx);
+      if (!this.byHand) await this.#readAgain(ctx, readAccepted);
       if (this.#stop || this.halted) break;
       const calls = await this.#alone(() => askFailedAgain(this.file, { ctx, wants: this.#counts }));
       await this.load();
@@ -536,7 +573,7 @@ export class SendPage {
   async #settle(): Promise<void> {
     const changed = await this.#alone(() => acceptReady(this.file, { onlyRead: !this.byHand }));
     // Undo puts back the last save, which is this one now.
-    if (changed) this.decided = false;
+    if (changed) this.#saved(false);
     await this.load();
   }
 
@@ -593,11 +630,11 @@ export class SendPage {
       await askFailedAgain(this.file, { ctx, wants: this.#counts });
     });
     // Undo would put back the run as it was before this answer.
-    this.decided = false;
+    this.#saved(false);
     await this.load();
   }
 
-  async #readAgain(ctx: IntakeContext): Promise<void> {
+  async #readAgain(ctx: IntakeContext, readAccepted: boolean): Promise<void> {
     this.phase = 'checking';
     const out = await secondReadRun(
       this.file,
@@ -612,15 +649,21 @@ export class SendPage {
         alone: this.#alone,
         onProgress: (done, total) => (this.secondRead = total ? { done, total } : null),
       },
-      { ctx },
+      { ctx, ...(readAccepted && { accepted: this.#unread }) },
     );
     this.secondRead = null;
-    if (out.read) this.decided = false;
+    if (out.read) this.#saved(false);
     if (out.errors.length && !this.#stop) {
       this.problem ||= out.errors[0];
       this.halted = true;
     }
     await this.load();
+  }
+
+  /** Something was saved: Undo takes back a decision only while that was the last. */
+  #saved(decision: boolean): void {
+    this.decided = decision;
+    this.fixes.canUndo = false;
   }
 
   #alone = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -712,13 +755,20 @@ export class SendPage {
     this.picked = id;
   }
 
+  /** Go to one entry in Look over, from anywhere on the page: to see it beside its text, and ask again. */
+  openEntry(id: string): void {
+    this.tab = 'all';
+    this.choose(id);
+    this.step = 1;
+  }
+
   /** Save a decision at once and move to the next entry that needs a look. */
   async #decide(id: string, d: StagedDecision): Promise<void> {
     const after = this.look.filter((e) => e.id !== id);
     const at = this.look.findIndex((e) => e.id === id);
     try {
       await this.#alone(() => applyIntakeStaged(this.file, { [id]: d }));
-      this.decided = true;
+      this.#saved(true);
       this.problem = '';
     } catch (e) {
       this.problem = errorText(e);
@@ -747,7 +797,7 @@ export class SendPage {
   undo = (): Promise<void> =>
     this.#run(async () => {
       await undoIntakeApply(this.file);
-      this.decided = false;
+      this.#saved(false);
       await this.load();
       this.#look(await this.#context());
     });

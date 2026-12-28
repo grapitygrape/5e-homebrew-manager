@@ -42,6 +42,7 @@ import {
   brewSource,
   exportForFoundry,
   FOUNDRY_TYPES,
+  showTables,
   type ExportedPack,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import { errorText, type Obj } from '#lib/util.ts';
@@ -63,7 +64,7 @@ export interface SendBook {
 }
 
 export function sendBook(brew: Obj, siteFiles: unknown[], complete = true): SendBook {
-  const lib = resolveFile(brew, { siteFiles });
+  const lib = resolveFile(showTables(brew, { siteFiles }), { siteFiles });
   const families = brewFamilies(brew, (prop) => lib.records(prop) as Obj[]);
   const build = (b: Obj) =>
     exportForFoundry(

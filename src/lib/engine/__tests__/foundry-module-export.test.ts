@@ -165,6 +165,18 @@ describe('module.json for a book', () => {
     expect(defaultModuleVersion(b)).toBe('1.0.0');
   });
 
+  it.each([
+    ['1.0', '1.0.0'],
+    ['1.12', '1.12.0'],
+    ['2.02', '2.2.0'],
+    ['v.1.0 01/04/2023', '1.0.0'],
+    ['A website', '1.0.0'],
+  ])('takes the version %j of a homebrew file as %s', (written, version) => {
+    const b = brew();
+    (b._meta as { sources: { version?: string }[] }).sources[0].version = written;
+    expect(buildModuleJson(b).version).toBe(version);
+  });
+
   it('writes only the types asked for', () => {
     expect(moduleKeys(brew(), ['monster', 'spell'])).toEqual([
       'spell',

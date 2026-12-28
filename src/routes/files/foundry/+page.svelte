@@ -10,6 +10,7 @@
   import { onMount } from 'svelte';
   import { page as route } from '$app/state';
   import EmptyState from '#lib/ui/EmptyState.svelte';
+  import Link from '#lib/ui/Link.svelte';
   import Panel from '#lib/ui/Panel.svelte';
   import Steps from '#lib/ui/Steps.svelte';
   import View from '#lib/ui/View.svelte';
@@ -19,6 +20,7 @@
   import SendStep from '#lib/components/foundry-send/SendStep.svelte';
   import { INTAKE_CHANGED } from '#lib/intake-agent.ts';
   import { SEND_STEPS, sendPageFor } from '#lib/state/send-page.svelte.ts';
+  import { unreleased } from '#lib/state/unreleased.svelte.ts';
 
   const file = route.url.searchParams.get('file') ?? '';
   const page = sendPageFor(file);
@@ -39,7 +41,14 @@
 <View width="narrow" class="send-page">
   <ViewHeader>
     <h1>Send to Foundry</h1>
-    <p>{page.title || file}</p>
+    <p>
+      {page.title || file}
+      {#if page.entries && unreleased.shows('build')}
+        <Link size="small" variant="text" data-action="open-in-build" href="/build?file={encodeURIComponent(file)}"
+          >Change the file in Build New Source</Link
+        >
+      {/if}
+    </p>
   </ViewHeader>
 
   {#if !file}

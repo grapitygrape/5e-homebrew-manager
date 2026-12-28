@@ -570,7 +570,9 @@ export function requestFresh(state: IntakeState, ids: Iterable<string>, at: stri
 
 /**
  * The second read's verdicts recorded. A record called wrong for the first
- * time is asked again with why (`note` makes the redo note from it).
+ * time is asked again with why (`note` makes the redo note from it). One
+ * accepted before stays in use until a new answer passes; still wrong, it
+ * waits for the creator like any other.
  */
 export function markSecondRead(
   state: IntakeState,
@@ -580,10 +582,13 @@ export function markSecondRead(
   let out = state;
   for (const [id, second] of reads) {
     const rec = out.records[id];
-    if (!rec || (rec.status !== 'proposed' && rec.status !== 'kept')) continue;
-    const again = second.verdict === 'wrong' && !rec.secondFix;
+    if (!rec || (rec.status !== 'proposed' && rec.status !== 'kept' && rec.status !== 'accepted')) continue;
+    const wrong = second.verdict === 'wrong';
+    const again = wrong && !rec.secondFix;
+    const status = rec.status === 'accepted' ? ('proposed' as const) : rec.status;
     out = withRecord(out, id, {
       ...rec,
+      ...(wrong && !again ? { status } : {}),
       second,
       ...(again
         ? {
@@ -592,7 +597,7 @@ export function markSecondRead(
             secondFix: true as const,
             redo: note(second.why),
             ...answered(rec),
-            ...(rec.call ? { first: { call: rec.call, status: rec.status, second } } : {}),
+            ...(rec.call ? { first: { call: rec.call, status, second } } : {}),
           }
         : {}),
     });

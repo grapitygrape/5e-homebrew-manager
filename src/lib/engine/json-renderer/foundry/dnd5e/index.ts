@@ -41,13 +41,14 @@ import { featToFoundry } from './feat.ts';
 import { backgroundToFoundry } from './background.ts';
 import { racesToFoundry } from './race.ts';
 import { optionalFeatureToFoundry } from './optionalfeature.ts';
-import { rollTablesInside, tablesToFoundry } from './table.ts';
+import { plainTableCount, rollTableCount, tablesToFoundry } from './table.ts';
 import { readItem } from '../read/item.ts';
 import { linkDescriptions } from './journal-links.ts';
 import { rulesToFoundry } from './journal-rules.ts';
 import { deckJournalsToFoundry, decksToFoundry, linkedDecks } from './deck.ts';
 import { booksToFoundry } from './journal.ts';
 import { readSideData } from '../read/side-data.ts';
+import { showTables } from '../read/shown-tables.ts';
 import {
   addSubEntities,
   applySideDataToExport,
@@ -106,9 +107,12 @@ export interface FoundryTypeWriter {
   accepts?: (entity: Entity) => boolean;
   /** The keys the dialog counts (default: all of them); features ride along with their class. */
   counts?: string[];
-  /** What it writes from elsewhere in the file (roll tables inside items
-   * and books, items in side data): counted too, so a file without its own keys still exports. */
+  /** What it writes from elsewhere in the file (items in side data, tables
+   * that aren't rolled on): counted too, so a file without its own keys still exports. */
   inside?: (brew: Record<string, unknown>) => number;
+  /** What it writes, when that isn't an entry for each of its keys' (roll
+   * tables, which are also inside items and books). */
+  total?: (brew: Record<string, unknown>) => number;
   /** Another writer's key this one is part of: `types` naming that key
    * selects it too (a deck's card pages with the deck). */
   partOf?: string;
@@ -127,6 +131,7 @@ const writerCount = (
   t: FoundryTypeWriter,
   keys = [t.key, ...(t.covers ?? [])],
 ): number =>
+  t.total?.(brew) ??
   keys.reduce((n, k) => n + count(brew, k), 0) + (t.inside?.(brew) ?? 0);
 
 /** Every brew key some writer handles. */
@@ -220,16 +225,18 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     documentName: 'RollTable',
     writeAll: tablesToFoundry,
     covers: ['tableGroup'],
-    inside: rollTablesInside,
+    total: rollTableCount,
   },
   {
     // Conditions, diseases, statuses and variant rules: a journal entry for
-    // each kind, a rule page for each record (`journal-rules.ts`).
+    // each kind, a rule page for each record; and one for the tables that
+    // aren't rolled on (`journal-rules.ts`).
     key: 'variantrule',
     label: 'Rules',
     documentName: 'JournalEntry',
     writeAll: rulesToFoundry,
     covers: ['condition', 'disease', 'status'],
+    inside: plainTableCount,
   },
   {
     // A deck as a roll table, a result per card linking its page
@@ -332,7 +339,7 @@ export interface ExportOptions extends ExportFiles {
 }
 
 export function exportForFoundry(
-  brew: Record<string, unknown>,
+  file: Record<string, unknown>,
   context: FoundryExportContext,
   opts: ExportOptions = {},
 ): FoundryExport {
@@ -354,6 +361,8 @@ export function exportForFoundry(
       ]),
     }),
   };
+  // The tables the text shows by name, in the text.
+  const brew = showTables(file, files);
   let lib: ReturnType<typeof resolveFile> | undefined;
   // A creature's spells to copy: the file's (resolved), then the others'.
   let others: CopyFinder<Rec> | undefined;
@@ -445,7 +454,13 @@ export function exportForFoundry(
     if (!selected(writer) && !linked) continue;
     if (writer.writeAll) {
       if (!writerCount(brew, writer, writer.counts) && !linked) continue;
-      const out = writer.writeAll(brew, ctx, files);
+      // The roll tables are read from the file as written: one a text shows
+      // is written once, as the table it is.
+      const out = writer.writeAll(
+        writer.key === 'table' ? file : brew,
+        ctx,
+        files,
+      );
       failed.push(...out.failed);
       packs.push({
         key: writer.key,

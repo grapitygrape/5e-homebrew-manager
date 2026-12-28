@@ -297,3 +297,7 @@ export function intakeOverlayText(overlay: IntakeOverlay): string {
     .map((id) => overlay.records[id]);
   return `${JSON.stringify({ version: overlay.version, records }, null, 2)}\n`;
 }
+
+/** How many entries have a fix for the homebrew file that isn't in it yet. */
+export const fixesWaiting = (overlay: IntakeOverlay | undefined): number =>
+  Object.values(overlay?.records ?? {}).filter((r) => r.native?.some((n) => !n.written)).length;

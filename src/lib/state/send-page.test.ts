@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAsk } from '#lib/agent-answer.ts';
-import type { Present } from '#lib/engine/foundry/send-log.ts';
+import { emptySendLog, withSent, type Present, type SendLog, type SentUpdate } from '#lib/engine/foundry/send-log.ts';
 import type { ExportOutcome } from '#lib/foundry-export.ts';
 import type { TickedSend } from '#lib/foundry-send.ts';
 import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
@@ -22,6 +22,8 @@ const disk = vi.hoisted(() => ({
   results: {} as Record<string, unknown>,
   backups: [] as [unknown, unknown][],
   log: null as unknown,
+  /** Puts back the file, overlay and state as they were before fixes were written into the file. */
+  unwrite: null as null | (() => void),
 }));
 
 vi.mock('#lib/api/index.ts', () => {
@@ -31,6 +33,13 @@ vi.mock('#lib/api/index.ts', () => {
     getCapabilities: async () => null,
     TAURI_CAPABILITIES: {},
     readHomebrewFile: async () => copy(disk.brew),
+    readHomebrewText: async () => JSON.stringify(disk.brew, null, 2),
+    writeIntakeIntoFile: async (_f: string, w: { text: string; overlay: unknown; state: unknown }) => {
+      const was = copy([disk.brew, disk.overlay, disk.state]);
+      disk.unwrite = () => ([disk.brew, disk.overlay, disk.state] = was as [Record<string, unknown>, unknown, unknown]);
+      [disk.brew, disk.overlay, disk.state] = [JSON.parse(w.text), w.overlay, w.state];
+      return { backup: 'app-data/backups/1-to-file', path: 'Tallow.json' };
+    },
     getPreviewData: async () => ({ indexes: {} }),
     getPreviewSiteFiles: async () => ({}),
     getSchemaMap: async () => {
@@ -79,7 +88,15 @@ vi.mock('#lib/api/index.ts', () => {
       disk.state = state;
       return { backup: 'b' };
     },
+    recordSent: async (_f: string, update: SentUpdate) => {
+      disk.log = withSent(disk.log as SendLog, update);
+    },
     undoIntakeApply: async () => {
+      if (disk.unwrite) {
+        disk.unwrite();
+        disk.unwrite = null;
+        return { restored: 'b', file: { restored: true, edited: false, path: 'Tallow.json', backup: 'b' } };
+      }
       const last = disk.backups.pop();
       if (last) [disk.overlay, disk.state] = last;
       return { restored: last ? 'b' : null };
@@ -113,7 +130,7 @@ const { AgentPick } = await import('./agent-pick.svelte.ts');
 const { emptyIntakeState, emptyOverlay } = await import('#lib/engine/intake/index.ts');
 const { getIntakeFiles } = await import('#lib/api/index.ts');
 const { readIntakeContext } = await import('#lib/intake-run.ts');
-const { emptySendLog, withSent } = await import('#lib/engine/foundry/send-log.ts');
+const { previewApplyToFile } = await import('#lib/intake-run.ts');
 const { versionHash } = await import('#lib/engine/foundry/send-rows.ts');
 
 const item = (name: string, text: string) => ({ name, source: 'TTR', rarity: 'uncommon', wondrous: true, entries: [text] });
@@ -209,7 +226,7 @@ const tick = (page: Page, names: string[], on = true) => page.tick(names.map((n)
 
 
 beforeEach(() => {
-  Object.assign(disk, { brew: { _meta: { sources: [{ json: 'TTR', abbreviation: 'TTR', full: 'The Tallow Road' }] }, item: [BOOTS, CANDLE] }, state: emptyIntakeState(), overlay: emptyOverlay(), calls: [], prompts: {}, replies: {}, results: {}, backups: [], log: emptySendLog() });
+  Object.assign(disk, { brew: { _meta: { sources: [{ json: 'TTR', abbreviation: 'TTR', full: 'The Tallow Road' }] }, item: [BOOTS, CANDLE] }, state: emptyIntakeState(), overlay: emptyOverlay(), calls: [], prompts: {}, replies: {}, results: {}, backups: [], log: emptySendLog(), unwrite: null });
   present = null;
   sends = [];
   cutOff = false;
@@ -238,7 +255,12 @@ describe('Send to Foundry', () => {
     expect(asked.at(-1)).toBe('read');
     expect(status()).toEqual({ 'Fenwalker Boots': 'accepted', 'Cinderwax Candle': 'accepted' });
     expect(page.step).toBe(2);
-    expect(page.manual).toEqual([{ name: 'Cinderwax Candle', notes: ['Turn on its light by hand.'] }]);
+    expect(page.manual).toMatchObject([{ name: 'Cinderwax Candle', notes: ['Turn on its light by hand.'] }]);
+    // From its step to the entry, whichever list was open, to ask again.
+    page.step = 2;
+    page.openEntry(page.manual[0].id);
+    expect([page.step, page.current?.name]).toEqual([1, 'Cinderwax Candle']);
+    expect(page.shown.map((e) => e.name)).toContain('Cinderwax Candle');
     expect(page.parts(page.list.find((e) => e.name === 'Fenwalker Boots')!.id)).toContainEqual({ label: 'Fenwalker', value: 'Resistance to poison, always on' });
   });
 
@@ -398,6 +420,46 @@ describe('picking entries', () => {
   });
 });
 
+describe('checking the whole book', () => {
+  /** The boots were set up and accepted before results were checked; the candle never was. */
+  const bootsFromBefore = async () => {
+    const page = await reopened();
+    tick(page, ['Fenwalker Boots']);
+    await page.start();
+    for (const r of Object.values((disk.state as IntakeState).records)) delete r.second;
+    asked = [];
+    return reopened();
+  };
+
+  it('translates the rest, and holds what is in use against the book too', async () => {
+    const page = await bootsFromBefore();
+    expect(page.uncheckedInBook).toBe(2);
+    await page.checkAll();
+    expect(asked).toEqual(['Cinderwax Candle', 'read']);
+    expect(status()).toEqual({ 'Fenwalker Boots': 'accepted', 'Cinderwax Candle': 'accepted' });
+    expect(Object.values((disk.state as IntakeState).records).map((r) => r.second?.verdict)).toEqual(['fine', 'fine']);
+    expect([page.allTicked, page.uncheckedInBook, page.step]).toEqual([true, 0, 2]);
+  });
+
+  it('asks again for one in use that is wrong, keeps it in use until then, and shows it when it stays wrong', async () => {
+    const page = await bootsFromBefore();
+    verdicts['Fenwalker Boots'] = { verdict: 'wrong', why: 'It gives acid resistance.' };
+    await page.checkAll();
+    expect(asked.filter((a) => a === 'Fenwalker Boots')).toHaveLength(1);
+    expect(page.look.map((e) => [e.name, e.why])).toEqual([['Fenwalker Boots', 'It gives acid resistance.']]);
+    expect(added()).toContain('Fenwalker Boots');
+    expect(page.step).toBe(1);
+  });
+
+  it('is only done when asked for: Start leaves what is in use alone', async () => {
+    const page = await bootsFromBefore();
+    page.tickAll(true);
+    await page.start();
+    expect(asked).toEqual(['Cinderwax Candle', 'read']);
+    expect(page.uncheckedInBook).toBe(1);
+  });
+});
+
 describe('what a world has', () => {
   const client = { clientId: 'c1', world: 'Greyhollow', worldId: 'greyhollow', origin: 'http://localhost:30000' } as BridgeClientInfo;
   const uuid = (page: Page, name: string) => `Compendium.world.items.Item.${rowOf(page, name).docs[0].split('|')[1]}`;
@@ -505,6 +567,48 @@ describe('what a world has', () => {
     cutOff = true;
     await expect(page.send(client)).rejects.toThrow('Foundry closed.');
     await vi.waitFor(() => expect(page.inWorld(boots).is).toBe('sent'));
+  });
+});
+
+describe('fixes to the book file', () => {
+  const WAXBORN = { name: 'Waxborn', source: 'TTR', size: ['M'], speed: 30, entries: [{ type: 'entries', name: 'Slow Melt', entries: ['You have resistance to cold damage.'] }] };
+  const id = 'race|waxborn|ttr';
+  const key = { prop: 'race', name: 'Waxborn', source: 'TTR' };
+  const world = 'greyhollow|http://localhost:30000';
+
+  /** The species was translated and sent; its text gives a resistance the file has no field for. */
+  const sent = async () => {
+    disk.brew.race = [WAXBORN];
+    disk.overlay = { ...emptyOverlay(), records: { [id]: { id, key, hash: '', call: 'c', dnd5e: '', acceptedAt: 't', why: '', native: [{ field: 'resist', value: ['cold'], quote: 'resistance to cold damage' }] } } };
+    const page = await reopened();
+    const row = rowOf(page, 'Waxborn');
+    const line = { at: '2026-12-27T10:00:00Z', hash: versionHash(row, disk.overlay as IntakeOverlay), docs: ['Compendium.world.x.Item.aaaaaaaaaaaaaaaa'] };
+    disk.log = withSent(disk.log as SendLog, { world, name: 'Greyhollow', at: line.at, packs: {}, rows: { [row.id]: line } });
+    return reopened();
+  };
+
+  it('are all written at once, what was sent stays sent, and Undo puts the file back', async () => {
+    const page = await sent();
+    const stands = () => page.inWorld(rowOf(page, 'Waxborn')).is;
+    expect([page.fixes.waiting, stands()]).toEqual([1, 'sent']);
+    await page.fixes.write(await previewApplyToFile('Tallow.json'));
+    expect((disk.brew.race as object[])[0]).toMatchObject({ resist: ['cold'] });
+    expect(page.fixes.waiting).toBe(0);
+    expect(page.fixes.written).toEqual({ entries: 1, backup: 'app-data/backups/1-to-file' });
+    expect(stands()).toBe('sent');
+
+    expect(page.fixes.canUndo).toBe(true);
+    await page.fixes.undo();
+    expect((disk.brew.race as object[])[0]).not.toHaveProperty('resist');
+    expect([page.fixes.waiting, page.fixes.written, stands()]).toEqual([1, null, 'sent']);
+  });
+
+  it('are no longer undone once something else was saved', async () => {
+    const page = await sent();
+    await page.fixes.write(await previewApplyToFile('Tallow.json'));
+    tick(page, ['Fenwalker Boots']);
+    await page.start();
+    expect(page.fixes.canUndo).toBe(false);
   });
 });
 

@@ -1449,6 +1449,18 @@ describe('items beside side data, a world and the book\'s own rules', () => {
     expect(r.errs).toBe('');
   });
 
+  it("gives the text of the book's rewards the records name, which nothing else carries to Foundry", () => {
+    const egg = { name: 'Gilt Egg', source: 'TestBrew', rarity: 'rare', wondrous: true, entries: ['Whoever sells it suffers the {@reward Gilt Curse|TestBrew}.'] };
+    const reward = [
+      { name: 'Gilt Curse', source: 'TestBrew', type: 'Curse', entries: ['A cursed creature has disadvantage on Stealth checks.'] },
+      { name: 'Unnamed Boon', source: 'TestBrew', type: 'Boon', entries: ['No record names this one.'] },
+    ];
+    const own = prepareIntake({ ...items, item: [egg], reward }, { exporter, refs });
+    const text = promptForCall(own, callOf(own)).text;
+    expect(text).toContain('Gilt Curse (Curse): A cursed creature has disadvantage on Stealth checks.');
+    expect(text).not.toContain('No record names this one');
+  });
+
   it("knows the book's conditions by their bare name, not the word in another sense", () => {
     const names = (text: string) => namedConditions({ entries: [text] }, items).map((c) => c.name);
     expect(names('It has the Smoking condition while bound.')).toEqual(['Smoking']);

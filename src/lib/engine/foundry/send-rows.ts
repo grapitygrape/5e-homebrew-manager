@@ -12,7 +12,7 @@
  *   Its record's family (engine/intake/families.ts), else the class, subclass,
  *   species or background its record names, else a row of its own. The
  *   conditions of a book are one journal, so one row, and so are a book's
- *   chapters. A document that names no entry (a spell choice's helper, a
+ *   chapters, and so are the tables nobody rolls on. A document that names no entry (a spell choice's helper, a
  *   deck's cards, an item another entry brings) is in no row: it goes when
  *   something that goes links to it.
  *
@@ -25,6 +25,7 @@
  *     never of its documents: an app update builds those differently.
  */
 import { isObj, type Obj } from '../../util.ts';
+import { plainTables } from '../json-renderer/foundry/index.ts';
 import { SIDE_ARRAY, type IntakeFamily } from '../intake/families.ts';
 import { appliedHash, sameRecord, type IntakeOverlay } from '../intake/overlay.ts';
 import { recordKeyId, valueHash, type IntakeRecordKey } from '../intake/state.ts';
@@ -105,6 +106,7 @@ const RULE_NAMES: Readonly<Record<string, string>> = {
   disease: 'Diseases',
   status: 'Statuses',
   variantrule: 'Variant rules',
+  table: 'Tables without dice',
 };
 
 /** Groups whose entries can have a page in the book's one Spell Lists journal. */
@@ -242,7 +244,11 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
     }
     if (made === 'rules') {
       const kind = String(flags.kind);
-      return { id: `rule:${kind}`, group: 'rule', name: RULE_NAMES[kind] ?? d.name, prop: kind, text: list(brew, kind) };
+      const id = `rule:${kind}`;
+      const name = RULE_NAMES[kind] ?? d.name;
+      // The tables nobody rolls on are one journal beside the rules; the list also has the ones that are rolled on.
+      if (kind === 'table') return { id, group: 'table', name, prop: kind, text: plainTables((prop) => list(brew, prop)).map((t) => [t.name, t.table]) };
+      return { id, group: 'rule', name, prop: kind, text: list(brew, kind) };
     }
     if (made === 'deck') {
       const deck = entity('deck', flags.name, flags.source);

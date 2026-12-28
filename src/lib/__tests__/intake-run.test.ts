@@ -108,6 +108,16 @@ function fakeIo() {
   return { disk, io };
 }
 
+describe('what the model is shown', () => {
+  it('has the table a text shows by name', async () => {
+    const { io } = fakeIo();
+    const table = { name: 'Lash Colors', source: 'TestBrew', colLabels: ['Mood', 'Color'], rows: [['Angry', 'Crimson']] };
+    const spell = { ...brew.spell[0], entries: [...brew.spell[0].entries, { type: 'statblock', tag: 'table', name: 'Lash Colors', source: 'TestBrew' }] };
+    const ctx = await readIntakeContext('Test.json', { ...io, read: async () => ({ ...brew, spell: [spell], table: [table] }) });
+    expect(JSON.stringify(ctx.record.get('spell|ember lash|testbrew')!.text)).toContain('Crimson');
+  });
+});
+
 describe('intake run, through fake files', () => {
   it('plans, checks a pasted reply, applies an accept, and counts what is left', async () => {
     const { disk, io } = fakeIo();

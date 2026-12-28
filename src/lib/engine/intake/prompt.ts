@@ -299,15 +299,15 @@ function saysCondition(prose: string, name: string): boolean {
   );
 }
 
-/** The conditions a brew defines that a record's text tags or names, and the
- * ones their own definitions tag. */
+/** The conditions a brew defines that a record's text tags or names, the
+ * rewards (a curse, a boon) it tags, and the ones their own definitions tag. */
 export function namedConditions(text: Obj, brew: Obj): Obj[] {
   const out = new Set<Obj>();
   const prose = everyString(text.entries).map(untag).join(' \n');
   for (const c of Array.isArray(brew.condition) ? (brew.condition as unknown[]) : [])
     if (isObj(c) && str(c.name) && saysCondition(prose, str(c.name))) out.add(c);
   const read = (v: Obj) => {
-    for (const [, prop, name, source] of JSON.stringify(v).matchAll(/\{@(condition|status|disease) ([^|}]+)(?:\|([^|}]*))?/g))
+    for (const [, prop, name, source] of JSON.stringify(v).matchAll(/\{@(condition|status|disease|reward) ([^|}]+)(?:\|([^|}]*))?/g))
       for (const c of Array.isArray(brew[prop]) ? (brew[prop] as unknown[]) : []) {
         if (!isObj(c) || out.has(c) || str(c.name).toLowerCase() !== name.trim().toLowerCase()) continue;
         if (source && str(c.source).toLowerCase() !== source.trim().toLowerCase()) continue;
@@ -320,11 +320,17 @@ export function namedConditions(text: Obj, brew: Obj): Obj[] {
   return [...out];
 }
 
-/** What the book's own conditions do, for the ones a call's texts name. */
+/** What the book's own conditions and rewards do, for the ones a call's texts name. */
 export function conditionContext(texts: Obj[], brew: Obj): string {
-  const defs = new Set(texts.flatMap((t) => namedConditions(t, brew)));
-  if (!defs.size) return '';
-  return `CONDITIONS this book defines, that the records name:\n${[...defs].map((c) => `${str(c.name)}: ${plain(c.entries).slice(0, 900)}`).join('\n')}`;
+  const defs = [...new Set(texts.flatMap((t) => namedConditions(t, brew)))];
+  const rewards = new Set<unknown>(Array.isArray(brew.reward) ? brew.reward : []);
+  const said = (head: string, list: Obj[], kind: (c: Obj) => string = () => ''): string[] =>
+    list.length ? [`${head}:\n${list.map((c) => `${str(c.name)}${kind(c)}: ${plain(c.entries).slice(0, 900)}`).join('\n')}`] : [];
+  return [
+    ...said('CONDITIONS this book defines, that the records name', defs.filter((c) => !rewards.has(c))),
+    // A reward has no document of its own in Foundry: what it does gets there with the record that gives it, or not at all.
+    ...said("REWARDS this book defines, that the records give (Foundry gets no document of one: its effect goes on the record that gives it)", defs.filter((c) => rewards.has(c)), (c) => (str(c.type) ? ` (${str(c.type)})` : '')),
+  ].join('\n\n');
 }
 
 /** A text that runs on something else: it burns, is filled or loaded, or names

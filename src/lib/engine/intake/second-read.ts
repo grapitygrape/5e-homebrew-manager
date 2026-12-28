@@ -183,17 +183,21 @@ function withSpellNames(doc: Obj, names: ReadonlyMap<string, string>, spells: Re
   return { ...doc, system: { ...system, activities } };
 }
 
-/** Answered and passed by the checks, and not read against its text yet. */
-export const unreadItems = (files: RunFiles): ReviewItem[] =>
+/**
+ * Answered and passed by the checks, and not read against its text yet.
+ * `accepted`: also these, in use since before a second read could see them.
+ */
+export const unreadItems = (files: RunFiles, accepted?: ReadonlySet<string>): ReviewItem[] =>
   [...buildReview(files).items.values()].filter((i) => {
     const rec = files.state.records[i.id];
-    return (i.status === 'proposed' || i.status === 'kept') && !i.key.fix && !rec?.second && rec?.redo === undefined;
+    const open = i.status === 'proposed' || i.status === 'kept' || (i.status === 'accepted' && !!accepted?.has(i.id));
+    return open && !i.key.fix && !rec?.second && rec?.redo === undefined;
   });
 
 /** Those with their text and their document, as the reader gets them. */
-export function unreadDocuments(ctx: IntakeContext, files: RunFiles): SecondReadRecord[] {
+export function unreadDocuments(ctx: IntakeContext, files: RunFiles, accepted?: ReadonlySet<string>): SecondReadRecord[] {
   const docs = finishedDocuments(ctx, files);
-  return unreadItems(files).flatMap((i) => {
+  return unreadItems(files, accepted).flatMap((i) => {
     const doc = docs.get(i.id);
     const text = ctx.record.get(i.id)?.text;
     return doc && text ? [{ id: i.id, name: i.key.name, text, doc }] : [];

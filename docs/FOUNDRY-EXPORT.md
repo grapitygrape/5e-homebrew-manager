@@ -83,6 +83,36 @@ export with a `choose` that says which of the built documents go:
   whose documents the world no longer has, as "Removed in Foundry". It says
   what was sent, not what someone edited in Foundry since.
 
+## Tables
+
+A page or record can show a table by its name instead of printing it. The
+exporter puts the table's rows there (`foundry/read/shown-tables.ts`), so the
+text reads as the book does. A table with dice is a RollTable as well. One
+without dice can't be, so it becomes a page of the **Tables** journal in the
+rules compendium. In the list those are one row, "Tables without dice", whose
+hash is of the tables' text: a new exporter doesn't make it read "Changed since
+sent".
+
+## One way in, two pages
+
+Send to Foundry and Build New Source run the same translation
+(`lib/intake-run.ts`): requests, checks, second read, accepted answers in
+`overlay.json`. They share a homebrew file's answers, so moving between the two
+pages loses nothing.
+
+- **Send to Foundry** sends, and translates what is ticked. **Check the whole
+  book** is the same run over every entry, and its second read also takes
+  answers accepted before it.
+- **Build New Source** changes the file itself. A run from a homebrew file
+  (`lib/build-run/from-file.ts`, `build.fromFile`) starts at the Foundry stage.
+  It has no source text, so nothing measures what the conversion lost. Removing
+  it leaves the answers.
+
+Some answers are fixes to the homebrew file's own fields. The export uses them
+from `overlay.json`. They are written into the file only when the creator asks
+(`lib/state/source-fixes.svelte.ts`), after a copy in the run's `backups`. Only a
+run from a text, whose file it made itself, writes them unasked.
+
 ## Where the code lives
 
 | Path | Role |
@@ -94,6 +124,8 @@ export with a `choose` that says which of the built documents go:
 | `src/routes/reference/` | The Schema Reference page: a **Homebrew JSON** tab and a **Foundry (dnd5e)** tab. `?type=` carries the type across, so switching tabs shows a homebrew type as the document it exports to and back. |
 | `src/lib/foundry-send.ts` | Sending what is ticked, and the log of it ("Sending part of a book" above). `readPresent` reads what a world has. |
 | `src/lib/state/send-page.svelte.ts` | The Send to Foundry page: what is ticked, how far each entry is, and the run that translates them. |
+| `src/lib/state/source-fixes.svelte.ts` | Fixes to the homebrew file: how many wait, writing them all, and the undo. |
+| `src/lib/engine/foundry/left-out.ts` | **Pure.** The entries of kinds the exporter can't write, for the page to name. |
 | `src/lib/components/FoundryExportModal.svelte` | "More options": a compendium name for each type that gets something (types the exporter can't write yet are listed too), an empty-first option, exporting as a module, progress, and the result with what the exporter couldn't carry over. |
 | `src/lib/foundry-pictures.ts` | Copies the items' pictures through the bridge and sets their icons ("Item pictures" below). |
 | `foundry-homebrew-bridge/scripts/write.js`, `scripts/lib/write.js` | The writer in Foundry. `lib/write.js` is pure: pack names, and the replace/create/refuse plan. |

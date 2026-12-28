@@ -14,6 +14,7 @@
  */
 export { readItem } from './read/item.ts';
 export type { ItemReading } from './read/item.ts';
+export { showTables } from './read/shown-tables.ts';
 export { readSpell } from './read/spell.ts';
 export type { SpellReading } from './read/spell.ts';
 export {
@@ -29,6 +30,7 @@ export {
   usePictures,
   writeBatches,
 } from './dnd5e/index.ts';
+export { plainTables } from './dnd5e/table.ts';
 export { readClass, readSubclass } from './read/class.ts';
 export type { ClassReading, SubclassReading } from './read/class.ts';
 export { readProficiencies } from './read/proficiency.ts';

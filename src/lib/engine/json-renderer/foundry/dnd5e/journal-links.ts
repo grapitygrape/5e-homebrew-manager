@@ -16,7 +16,7 @@
  *   - `{@book}`, `{@adventure}`, `{@area}` to the file's own books: the
  *     page, and the heading's anchor when the target is a heading; a
  *     chapter or section with no pages, its entry (journal-layout.ts).
- *   - `{@table}` (a roll table: one with no dice column isn't written),
+ *   - `{@table}` (a roll table, or a page of the Tables journal),
  *     `{@deck}`, `{@variantrule}`, `{@condition}`,
  *     `{@disease}`, `{@status}` to the file's own records, in the export's
  *     compendia (`ctx.packs`, else `world.unlinked`, noted). Conditions
@@ -116,11 +116,15 @@ export type RuleKind = (typeof RULE_KINDS)[number];
 /** The brew key the rules compendium is keyed by in `ctx.packs`. */
 export const RULES_PACK_KEY = 'variantrule';
 
-export const rulesEntryId = (kind: RuleKind): string =>
+/** A kind of rule, or the tables that aren't rolled on, which have an entry
+ * of their own beside them. */
+export type RuleEntryKind = RuleKind | 'table';
+
+export const rulesEntryId = (kind: RuleEntryKind): string =>
   stableId(`rules:${kind}`);
 
 export const rulePageId = (
-  kind: RuleKind,
+  kind: RuleEntryKind,
   source: string,
   name: string,
 ): string => stableId(`${kind}:${lower(source)}:${lower(name)}`);
@@ -428,18 +432,16 @@ export function fileLinks(
       if (own) return { uuid: own, text };
       switch (tag) {
         case 'table': {
-          // A table with no dice column isn't written: no link.
           const t = records('table').get(`${lower(name)}|${lower(src)}`);
-          return t && isRollTable(readRollTable(t))
-            ? {
-                uuid: compendiumUuid(
-                  pack('table'),
-                  tableId(src, name),
-                  'RollTable',
-                ),
-                text,
-              }
-            : null;
+          if (!t) return null;
+          // One that isn't rolled on is a page beside the rules.
+          const uuid = isRollTable(readRollTable(t))
+            ? compendiumUuid(pack('table'), tableId(src, name), 'RollTable')
+            : pageUuid(pack(RULES_PACK_KEY), {
+                entryId: rulesEntryId('table'),
+                pageId: rulePageId('table', src, name),
+              });
+          return { uuid, text };
         }
         case 'deck':
           return has('deck', name, src)

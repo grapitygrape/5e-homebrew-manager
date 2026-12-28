@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
-import { actionTag, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
+import { actionTag, actionTags, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import { BRIDGE_FEATURES, type BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 import type { Prepared, SendPage } from '#lib/state/send-page.svelte.ts';
@@ -45,6 +45,7 @@ const BOOK: Record<string, Prepared> = {
   'Tide Bell': 'changed',
   'Road Hazards': 'none',
 };
+const FIXES = { waiting: 0, written: null, canUndo: false, problem: '', busy: false };
 const row = (name: string) => ({ id: name, name }) as SendRow;
 
 /** The page at Send with these ticked. */
@@ -64,6 +65,8 @@ function pageOf(ticked: string[], over: Partial<Record<keyof SendPage, unknown>>
     untranslated: 0,
     look: [],
     manual: [],
+    leftOut: [],
+    fixes: FIXES,
     files: null,
     busy: false,
     ...over,
@@ -99,6 +102,16 @@ describe('SendStep', () => {
     // The entry without a Foundry setup still goes, with its text.
     expect(body).toContain('Send 2 entries');
     expect(body).toContain('Cinderwax Candle');
+  });
+
+  it('offers every fix to the book file, then says where the copy is and takes it back', () => {
+    expect(hasAction(html(), 'add-fixes')).toBe(false);
+    expect(hasAction(html(pageOf(TWO, { fixes: { ...FIXES, waiting: 3 } })), 'add-fixes')).toBe(true);
+    const written = { entries: 3, backup: 'app-data/backups/1-to-file' };
+    const done = html(pageOf(TWO, { fixes: { ...FIXES, written, canUndo: true } }));
+    expect(done).toContain('app-data/backups/1-to-file');
+    expect(hasAction(done, 'undo-fixes')).toBe(true);
+    expect(hasAction(html(pageOf(TWO, { fixes: { ...FIXES, written } })), 'undo-fixes')).toBe(false);
   });
 
   it('with nothing ticked, Send is off', () => {
@@ -210,5 +223,16 @@ describe('ManualNotes', () => {
     expect(notes(true)).toContain('Tide Bell');
     expect(notes(true)).toContain('Manual Steps journal');
     expect(notes(false)).not.toContain('Manual Steps journal');
+  });
+
+  it('opens an entry to ask again before a send, where it is in Look over', () => {
+    const manual = [
+      { id: 'a', name: 'Tide Bell', notes: ['Ring it by hand.'] },
+      { id: 'b', name: 'Road Hazards', notes: ['Roll it.'] },
+    ];
+    const body = render(SendStep, { props: { page: pageOf(TWO, { manual, canOpen: (id: string) => id === 'a' }) } }).body;
+    expect(actionTags(body, 'open-entry')).toHaveLength(1);
+    expect(actionTag(body, 'open-entry')).toContain('Open Tide Bell');
+    expect(body).toContain('Roll it.');
   });
 });

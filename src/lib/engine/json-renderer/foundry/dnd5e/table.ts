@@ -17,8 +17,10 @@
  *
  * WHAT IT DOES
  *   - Rolls from the first column (read/table.ts): "01–04", "91–00",
- *     "13+". A table with no dice column isn't a roll table and is
- *     reported as not exported; one inside a record is passed over.
+ *     "13+". A table that isn't rolled on is a page of the rules
+ *     compendium's Tables journal (journal-rules.ts), and reported here
+ *     when that isn't part of the export; one inside a record is passed
+ *     over, as the record's text has it.
  *   - A row that is just a record the export or the world's compendia
  *     have (a spell, an item, a creature, a feat…) is a document result;
  *     other rows are text, with links to the file's own records, tables,
@@ -44,6 +46,7 @@ import {
   filePlans,
   fileLinks,
   linkedHtml,
+  RULES_PACK_KEY,
   tableId,
   unlinkedNotes,
   type FileLinks,
@@ -250,8 +253,73 @@ export function insideNames(
   });
 }
 
-/** The file's roll tables: its tables and groups, then those inside its
- * records and books. */
+/** A table of the file's own, or one of a group's, as it's named in
+ * Foundry ("Group: Caption"). */
+export interface NamedTable {
+  table: Obj;
+  name: string;
+  record: RecordKey;
+  page?: unknown;
+}
+
+/** The file's tables and the tables of its groups. A copy whose base isn't
+ * there is left out. */
+export function namedTables(records: (prop: string) => Entity[]): NamedTable[] {
+  const key = (prop: string, rec: Entity): RecordKey => ({
+    prop,
+    name: String(rec.name ?? ''),
+    source: String(rec.source ?? ''),
+  });
+  return [
+    ...records('table')
+      .filter((rec) => !rec._copy)
+      .map((rec) => ({
+        table: rec as Obj,
+        name: nameOf(rec),
+        record: key('table', rec),
+        page: rec.page,
+      })),
+    ...records('tableGroup').flatMap((group) => {
+      const tables = Array.isArray(group.tables) ? (group.tables as Obj[]) : [];
+      return tables.map((t, i) => {
+        const caption = untag(String(t.caption ?? t.name ?? '')).trim();
+        const own = caption && caption !== nameOf(group);
+        return {
+          table: t,
+          name:
+            own || tables.length > 1
+              ? `${nameOf(group)}: ${own ? caption : i + 1}`
+              : nameOf(group),
+          record: key('tableGroup', group),
+          page: group.page,
+        };
+      });
+    }),
+  ];
+}
+
+const listOf = (brew: Obj, prop: string): Entity[] =>
+  (Array.isArray(brew[prop]) ? brew[prop] : []) as Entity[];
+
+/** The file's own tables nobody rolls on. */
+export const plainTables = (
+  records: (prop: string) => Entity[],
+): NamedTable[] =>
+  namedTables(records).filter((t) => !isRollTable(readRollTable(t.table)));
+
+/** How many of a file's own tables aren't rolled on, as written. */
+export const plainTableCount = (brew: Obj): number =>
+  plainTables((prop) => listOf(brew, prop)).length;
+
+/** How many roll tables a file has: its own, and those inside its records
+ * and books. A copy counts: its base says what it is. */
+export const rollTableCount = (brew: Obj): number =>
+  namedTables((prop) => listOf(brew, prop)).filter((t) =>
+    isRollTable(readRollTable(t.table)),
+  ).length +
+  listOf(brew, 'table').filter((t) => t._copy).length +
+  rollTablesInside(brew);
+
 /**
  * How many roll tables sit inside a file's records and books (a magic
  * item's "d6 | Effect" table), so a file with no `table` array still gets
@@ -292,11 +360,11 @@ export function tablesToFoundry(
     try {
       const doc = rollTableDocument(t, name, source, links, ctx, page);
       if ('reason' in doc) {
-        if (!quiet)
+        if (!quiet && files.keys && !files.keys.includes(RULES_PACK_KEY))
           failed.push({
             key,
             name,
-            error: `isn't a roll table (${doc.reason}), so Foundry can't roll it`,
+            error: `isn't a roll table (${doc.reason}): it goes with the Rules, which aren't part of this export`,
           });
         return;
       }
@@ -311,43 +379,23 @@ export function tablesToFoundry(
       });
     }
   };
-  for (const rec of lib.records('table') as Entity[]) {
-    if (rec._copy) {
+  for (const rec of lib.records('table') as Entity[])
+    if (rec._copy)
       failed.push({
         key: 'table',
         name: String(rec.name),
         error: `copies ${String(rec._copy.name)}, which isn't in this file or the files loaded with it`,
       });
-      continue;
-    }
-    add(rec, nameOf(rec), String(rec.source ?? ''), 'table', rec.page, false, {
-      prop: 'table',
-      name: String(rec.name ?? ''),
-      source: String(rec.source ?? ''),
-    });
-  }
-  for (const group of lib.records('tableGroup') as Entity[]) {
-    const tables = Array.isArray(group.tables) ? (group.tables as Obj[]) : [];
-    tables.forEach((t, i) => {
-      const caption = untag(String(t.caption ?? t.name ?? '')).trim();
-      const own = caption && caption !== nameOf(group);
-      add(
-        t,
-        own || tables.length > 1
-          ? `${nameOf(group)}: ${own ? caption : i + 1}`
-          : nameOf(group),
-        String(group.source ?? ''),
-        'tableGroup',
-        group.page,
-        false,
-        {
-          prop: 'tableGroup',
-          name: String(group.name ?? ''),
-          source: String(group.source ?? ''),
-        },
-      );
-    });
-  }
+  for (const t of namedTables((prop) => lib.records(prop) as Entity[]))
+    add(
+      t.table,
+      t.name,
+      t.record.source,
+      t.record.prop,
+      t.page,
+      false,
+      t.record,
+    );
   // Roll tables inside records and books, quietly: a record's other
   // tables are only text. A copied record's tables that its base (or any
   // record before it) already has aren't written again.

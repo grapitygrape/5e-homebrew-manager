@@ -1,7 +1,8 @@
 <!--
   BuildView - the Build New Source page's body, over a BuildPage (lib/state/
   build-page.svelte.ts). Five steps, all on the page at once, the one in hand
-  open: add your book, name it (nothing starts until the name is confirmed),
+  open: add your book (a text, or a homebrew file there already), name it
+  (nothing starts until the name is confirmed),
   convert (what will happen, who answers, then the run), review the
   conversion (what is worth a look, and changes to make), send to Foundry
   (where the brew is now: the file and Foundry). The page opens on the runs kept in the app data, so a run is found
@@ -53,6 +54,10 @@
   let pdfPicker = $state<HTMLInputElement>();
   /** The name of the markdown file opened, for step 1's summary; pasted text has none. */
   let bookName = $state('');
+  /** The homebrew file chosen in the list, before Use this file. */
+  let chosenFile = $state('');
+  /** What the run is or will be made from is a homebrew file, not a text. */
+  const fromFile = $derived(!!page.picked || !!page.build?.fromFile);
   /** Step 1 opened again with Change after the details were confirmed. */
   let editingBook = $state(false);
   /** Another file name for a run whose own can't be written; the suggestion until something is typed. */
@@ -104,6 +109,16 @@
     const file = f ? { name: f.name, arrayBuffer: () => f.arrayBuffer() } : null;
     input.value = '';
     if (file) await page.readPdf(file);
+  }
+
+  async function useFile() {
+    await page.pickFile(chosenFile);
+    if (page.picked) editingBook = false;
+  }
+
+  function changeBook() {
+    if (page.picked) page.unpickFile();
+    else editingBook = true;
   }
 
   function confirm() {
@@ -368,12 +383,14 @@
       <h2 id="build-book-title">Add your book</h2>
       {#if !bookOpen}
         <span class="build-muted build-step-summary">
+          {#if fromFile}A homebrew file you had: <code>{page.file}</code>{:else}
           {bookName || (page.build ? 'Your text' : 'Pasted text')}{words ? ` · ${words.toLocaleString()} words` : ''}
           · {#if page.build}{page.build.pdf ? `PDF: ${page.build.pdf.name}` : 'This run has no PDF.'}{:else if page.pdf}PDF: {page.pdf.name} · {page.pdf.pages}
             {plural(page.pdf.pages, 'page')}{:else}No PDF{/if}
+          {/if}
         </span>
         {#if !page.build}
-          <Button size="small" variant="text" data-action="edit-book" disabled={!!page.busy} onclick={() => (editingBook = true)}
+          <Button size="small" variant="text" data-action="edit-book" disabled={!!page.busy} onclick={changeBook}
             >Change</Button
           >
         {/if}
@@ -430,6 +447,24 @@
         />
       </div>
       {#if page.pdfError}<StatusText as="p" variant="error" role="alert">{page.pdfError}</StatusText>{/if}
+      {#if page.startable.length}
+        <div class="build-from-file">
+          <div>
+            <strong>Or start from a homebrew file</strong>
+            <p class="build-muted">
+              Your agent fills in what Foundry needs and checks every entry against its text. The file stays as it is
+              until you ask for a change.
+            </p>
+          </div>
+          <div class="build-from-file-pick">
+            <SelectInput aria-label="Homebrew file to start from" data-action="choose-file" disabled={locked} bind:value={chosenFile}>
+              <option value="">Pick a file…</option>
+              {#each page.startable as f (f)}<option value={f}>{f}</option>{/each}
+            </SelectInput>
+            <Button data-action="use-file" disabled={locked || !chosenFile} onclick={useFile}>Use this file</Button>
+          </div>
+        </div>
+      {/if}
     {/if}
   </section>
 
@@ -448,7 +483,7 @@
         <span class="build-muted build-step-summary">
           {page.source.full} · {page.source.author} · {page.source.rules} rules · <code>{page.file}</code>
         </span>
-        {#if !page.build}
+        {#if !page.build && !fromFile}
           <Button size="small" variant="text" data-action="edit-details" disabled={!!page.busy} onclick={() => page.editDetails()}
             >Change</Button
           >
@@ -594,10 +629,16 @@
     {#if !page.build}
       <p class="build-muted">What will happen, once you press Start:</p>
       <ol class="build-plan">
+        {#if fromFile}
+        <li>Your agent fills in what Foundry needs: actions, saves, damage, uses. Answers the file already has are kept.</li>
+        <li>It reads every finished entry against its text, and does the wrong ones again.</li>
+        <li>Fixes it finds for the homebrew file are offered on Send to Foundry. Nothing is written until you add them.</li>
+        {:else}
         <li>The app reads stat blocks, spells, items and chapters by itself.</li>
         <li>Sections it couldn't read go to your AI agent as requests. You'll see each one.</li>
         <li>The homebrew file is written. From here it exists, even if you stop.</li>
         <li>Your agent fills in what Foundry needs: actions, saves, damage, uses.</li>
+        {/if}
       </ol>
       {#if desktop}
         {@render agentPicker()}
@@ -736,7 +777,9 @@
     <div class="build-step-head">
       {@render stepNumber(3)}
       <h2 id="build-review-title">Review conversion</h2>
-      {#if !landed}<span class="build-muted build-step-summary">Opens when the homebrew file is written</span>{/if}
+      {#if !landed}<span class="build-muted build-step-summary"
+          >{fromFile ? 'Opens when you press Start' : 'Opens when the homebrew file is written'}</span
+        >{/if}
     </div>
     {#if !landed}
       <p class="build-muted">See what was kept and what was left out, and ask for changes before it goes to Foundry.</p>
@@ -798,7 +841,12 @@
         <div class="build-where-row">
           <strong>Homebrew file</strong>
           <Badge variant="positive">Saved</Badge>
-          <span class="build-where-detail"><code>{page.file}</code> in your homebrew folder</span>
+          <span class="build-where-detail"
+            ><code>{page.file}</code> in your homebrew folder{#if page.fixesWaiting}<span data-slot="fixes-waiting"
+                >. {page.fixesWaiting} {plural(page.fixesWaiting, 'entry has a fix', 'entries have fixes')} it could take: add them
+                on Send to Foundry</span
+              >{/if}</span
+          >
           <Link size="small" variant="outlined" data-action="open-in-files" href="/files">Open in Manage Homebrew Files</Link>
         </div>
         <div class="build-where-row">
@@ -813,6 +861,10 @@
                 {plural(page.toLookAt, 'entry needs', 'entries need')} a look before you send.{:else}Everything is ready to
                 send.{/if}{#if page.snapshotDir}{' '}A copy is saved at <code>{page.snapshotDir}</code>.{/if}</span
             >
+          {:else if page.saveFailed}
+            <Badge variant="warning">Not saved</Badge>
+            <span class="build-where-detail">The Foundry details are filled in, but saving the Foundry version didn't work.</span>
+            <Button size="small" data-action="finish-save" onclick={page.finishSave}>Save the Foundry version</Button>
           {:else}
             <Badge>Not ready</Badge>
             <span class="build-where-detail">Send opens once the Foundry details are filled in.</span>
@@ -900,6 +952,23 @@
 
   .build-file-input {
     display: none;
+  }
+
+  /* ── Build - From A File ───────────────────────────────────────────────── */
+  .build-from-file {
+    display: grid;
+    gap: var(--space-2);
+
+    & p {
+      margin: 0;
+    }
+  }
+
+  .build-from-file-pick {
+    display: grid;
+    grid-template-columns: minmax(0, 28rem) auto;
+    justify-content: start;
+    gap: var(--space-2);
   }
 
   /* ── Build - Run List ──────────────────────────────────────────────────── */

@@ -72,6 +72,8 @@ function pageOf(ticked: string[], over: Partial<Record<keyof SendPage, unknown>>
     phase: '',
     problem: '',
     asking: {},
+    leftOut: [],
+    uncheckedInBook: 0,
     pick: { agent: 'claude-acp' },
     agentLine: 'Claude',
     ...over,
@@ -160,6 +162,20 @@ describe('TranslateStep', () => {
     expect(isDisabled(actionTag(none, 'start'))).toBe(true);
     const todo = [{ id: 'x', name: 'Hollow Step', kind: 'spell', is: 'new' }];
     expect(isDisabled(actionTag(step(pageOf(['Hollow Step'], { todo, total: 1 })), 'start'))).toBe(false);
+  });
+
+  it('offers to check the whole book only while that is more than Start does', () => {
+    const todo = [{ id: 'x', name: 'Hollow Step', kind: 'spell', is: 'new' }];
+    expect(hasAction(step(pageOf([], { uncheckedInBook: 4 })), 'check-all')).toBe(true);
+    expect(hasAction(step(pageOf(['Hollow Step'], { todo, uncheckedInBook: 1 })), 'check-all')).toBe(false);
+    // The second read needs an agent.
+    expect(hasAction(step(pageOf([], { uncheckedInBook: 4, byHand: true })), 'check-all')).toBe(false);
+  });
+
+  it('names what cannot go to Foundry', () => {
+    const body = step(pageOf([], { leftOut: [{ key: 'reward', label: 'Rewards', names: ['Curse of Wax'] }] }));
+    expect(body).toContain('rewards (1)');
+    expect(body).toContain('Curse of Wax');
   });
 
   it('goes on to Send with entries nothing has to translate', () => {

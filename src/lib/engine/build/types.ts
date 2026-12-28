@@ -61,6 +61,11 @@ export interface BuildFailure {
 
 export interface BuildState {
   stage: BuildStage;
+  /**
+   * The run started from a homebrew file that was there already: there is no
+   * text to measure it by, and only the creator changes it.
+   */
+  fromFile?: true;
   source: BuildSource;
   /** Fingerprint of the input, to tell a changed paste from the same one. */
   inputHash: string;
@@ -131,6 +136,8 @@ export interface BuildListing {
   sentToFoundry?: FoundrySend;
   /** The run waits for the creator to accept what the file lost. */
   lossWaiting?: true;
+  /** It started from a homebrew file that was there already. */
+  fromFile?: true;
 }
 
 /** Build requests share the intake's queue; the intake skips these kinds. */

@@ -11,6 +11,9 @@
  *   the file has (Conditions, Diseases, Statuses, Rules), a page for each
  *   record, in one "Rules" compendium. Links between them, and to the
  *   file's tables and books, are `@UUID` links (journal-links.ts).
+ *   The file's tables that aren't rolled on are an entry beside them
+ *   (Tables), a text page for each: Foundry has no document for one, and
+ *   `{@table}` links need somewhere to go.
  *
  * REUSE NOTES
  *   - Pure. Ids from the kind and the record's source and name
@@ -29,6 +32,7 @@ import {
   type RuleKind,
 } from './journal-links.ts';
 import { FLAG_SCOPE } from './spell.ts';
+import { plainTables, type NamedTable } from './table.ts';
 import type {
   ExportedDocument,
   FoundryExport,
@@ -68,6 +72,30 @@ export function rulePage(
         source,
         name,
         ...(rec.page != null && { page: String(rec.page) }),
+      },
+    },
+  };
+}
+
+/** One table that isn't rolled on as a page, which has its name for it. */
+function tablePage(
+  t: NamedTable,
+  html: string,
+  sort: number,
+): Record<string, unknown> {
+  const { source } = t.record;
+  return {
+    _id: rulePageId('table', source, t.name),
+    name: t.name,
+    type: 'text',
+    title: { show: true, level: 1 },
+    text: { format: 1, content: html },
+    sort,
+    flags: {
+      [FLAG_SCOPE]: {
+        source,
+        name: t.name,
+        ...(t.page != null && { page: String(t.page) }),
       },
     },
   };
@@ -121,6 +149,36 @@ export function rulesToFoundry(
         flags: { [FLAG_SCOPE]: { kind, exporter: 'rules@1' } },
       },
       notes,
+    });
+  }
+  const plain = plainTables((prop) => lib.records(prop) as Entity[]);
+  if (plain.length) {
+    links.unlinked.clear();
+    documents.push({
+      name: 'Tables',
+      data: {
+        _id: rulesEntryId('table'),
+        name: 'Tables',
+        pages: plain.map((t, i) =>
+          tablePage(
+            t,
+            linkedHtml(
+              [
+                {
+                  ...t.table,
+                  type: 'table',
+                  name: undefined,
+                  caption: undefined,
+                },
+              ],
+              links,
+            ),
+            (i + 1) * 100000,
+          ),
+        ),
+        flags: { [FLAG_SCOPE]: { kind: 'table', exporter: 'rules@1' } },
+      },
+      notes: unlinkedNotes(links),
     });
   }
   return { documents, failed };

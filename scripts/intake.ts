@@ -122,6 +122,7 @@ import {
   brewRules,
   brewSource,
   exportForFoundry,
+  showTables,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import type { CompendiumEntry } from '#lib/engine/json-renderer/foundry/dnd5e/types.ts';
 import { resolveFile } from '#lib/engine/json-renderer/api/index.ts';
@@ -221,7 +222,8 @@ function context(brew: Obj): IntakeContext {
       { source: brewSource(b), rules: brewRules(b), packs: {}, world: { everySpell: true, ...(compendium ? { compendium } : {}) } },
       { siteFiles: files, folders: false },
     ) as unknown as ReturnType<Parameters<typeof prepareIntake>[1]['exporter']>;
-  const lib = resolveFile(brew, { siteFiles: files });
+  // With the tables its text shows by name in the text, as lib/intake-run.ts.
+  const lib = resolveFile(showTables(brew, { siteFiles: files }), { siteFiles: files });
   return prepareIntake(brew, {
     resolved: (prop) => lib.records(prop) as Obj[],
     exporter,

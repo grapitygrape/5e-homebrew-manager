@@ -1,25 +1,19 @@
 <!--
   BookFileModal - "Update the book file": the 5etools fields the answers filled
-  in (a proficiency, a table's roll header), listed before they're written into
-  the homebrew file. The file is backed up in the app data first.
+  in (a proficiency, a table's roll header), listed before they're all written
+  into the homebrew file. The file is backed up in the app data first
+  (state/source-fixes.svelte.ts).
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { applyToFile, previewApplyToFile, type ToFilePreview } from '#lib/intake-run.ts';
+  import { previewApplyToFile, type ToFilePreview } from '#lib/intake-run.ts';
+  import type { SendPage } from '#lib/state/send-page.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import Modal from '#lib/ui/Modal.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
-  import { errorText, plural } from '#lib/util.ts';
+  import { errorText, formatNumber, plural } from '#lib/util.ts';
 
-  let {
-    file,
-    onclose,
-    onwritten,
-  }: {
-    file: string;
-    onclose: () => void;
-    onwritten: () => void;
-  } = $props();
+  let { page, onclose }: { page: SendPage; onclose: () => void } = $props();
 
   let preview = $state.raw<ToFilePreview | null>(null);
   let error = $state('');
@@ -29,7 +23,7 @@
 
   onMount(async () => {
     try {
-      preview = await previewApplyToFile(file);
+      preview = await previewApplyToFile(page.file);
     } catch (e) {
       error = errorText(e);
     }
@@ -39,8 +33,7 @@
     if (!preview) return;
     writing = true;
     try {
-      await applyToFile(file, preview);
-      onwritten();
+      await page.fixes.write(preview);
       onclose();
     } catch (e) {
       error = errorText(e);
@@ -57,7 +50,7 @@
 </script>
 
 <Modal size="small" title="Update the book file?" {onclose}>
-  {#snippet subtitle()}{file}{/snippet}
+  {#snippet subtitle()}{page.file}{/snippet}
   <div class="book-file">
     {#if error}<StatusText as="p" variant="error">{error}</StatusText>{/if}
     {#if !plan}
@@ -95,7 +88,9 @@
   </div>
   {#snippet footer()}
     <Button onclick={onclose}>Cancel</Button>
-    <Button variant="primary" disabled={!plan || writing || (!plan.changed && !plan.marked)} onclick={write}>Update</Button>
+    <Button variant="primary" data-action="write-fixes" disabled={!plan || writing || (!plan.changed && !plan.marked)} onclick={write}
+      >{!plan?.changed ? 'Update' : plan.records.length === 1 ? 'Add it' : `Add all ${formatNumber(plan.records.length)}`}</Button
+    >
   {/snippet}
 </Modal>
 

@@ -25,6 +25,12 @@ describe('listingState', () => {
     expect(s).toMatchObject({ line: 'Built on 2026-12-18', pill: 'Not in Foundry yet', action: 'Review and send' });
   });
 
+  it('a run from a homebrew file never says the run wrote it', () => {
+    const from = { fromFile: true as const, landedAt: '2026-12-18T00:48:00Z' };
+    expect(listingState(run({ ...from, stage: 'foundry' }), when).line).toBe('From your homebrew file · filling in Foundry details');
+    expect(listingState(run({ ...from, stage: 'done', savedAt: '2026-12-19T00:55:00Z' }), when).line).toBe('Checked on 2026-12-19');
+  });
+
   it('a sent run names the world', () => {
     const s = listingState(
       run({ stage: 'done', landedAt: 't', savedAt: 't', sentToFoundry: { at: '2026-12-19T01:00:00Z', world: 'Greyhollow' } }),

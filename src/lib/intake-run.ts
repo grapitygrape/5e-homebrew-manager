@@ -83,6 +83,7 @@ import {
   brewRules,
   brewSource,
   exportForFoundry,
+  showTables,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import { intakeReference } from '#lib/engine/json-renderer/foundry/intake/index.ts';
 import type { Obj } from '#lib/util.ts';
@@ -164,7 +165,8 @@ export async function readIntakeContext(file: string, io: IntakeIo = apiIntakeIo
   const siteFiles = (await io.siteFiles?.(brew).catch(() => [])) ?? [];
   const exporter = (b: Obj) =>
     exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {}, world: { everySpell: true } }, { siteFiles, folders: false }) as unknown as ExportLike;
-  const lib = resolveFile(brew, { siteFiles });
+  // With the tables its text shows by name in the text: the model has only what it's given.
+  const lib = resolveFile(showTables(brew, { siteFiles }), { siteFiles });
   return prepareIntake(brew, {
     resolved: (prop) => lib.records(prop) as Obj[],
     exporter,
@@ -386,17 +388,18 @@ export interface SecondReadOutcome {
  * The second read (engine/intake/second-read.ts): a fresh session compares each
  * new answer's finished document with its text. One called wrong is noted to be
  * asked again, once; the next plan asks. A record is read once per answer.
+ * `accepted`: also read these, accepted without a second read.
  */
 export async function secondReadRun(
   file: string,
   steps: SecondReadSteps,
-  opts: { ctx?: IntakeContext; io?: IntakeIo } = {},
+  opts: { ctx?: IntakeContext; io?: IntakeIo; accepted?: ReadonlySet<string> } = {},
 ): Promise<SecondReadOutcome> {
   const io = opts.io ?? apiIntakeIo;
   const out: SecondReadOutcome = { read: 0, again: 0, wrong: 0, errors: [] };
   const files = await io.files(file);
-  if (!unreadItems(files).length) return out;
-  const records = unreadDocuments(opts.ctx ?? (await readIntakeContext(file, io)), files);
+  if (!unreadItems(files, opts.accepted).length) return out;
+  const records = unreadDocuments(opts.ctx ?? (await readIntakeContext(file, io)), files, opts.accepted);
   const batches = secondReadBatches(records);
   let done = 0;
   // Each batch's verdicts are saved one after another: a save rewrites the state.

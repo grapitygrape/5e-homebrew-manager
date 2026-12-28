@@ -17,9 +17,10 @@
   import Link from '#lib/ui/Link.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import { errorText, formatNumber, plural } from '#lib/util.ts';
-  import BookFileModal from './BookFileModal.svelte';
   import FolderName from './FolderName.svelte';
+  import LeftOutNote from './LeftOutNote.svelte';
   import ManualNotes from './ManualNotes.svelte';
+  import SourceFixesNote from './SourceFixesNote.svelte';
   import StepHead from './StepHead.svelte';
   import WorldRow from './WorldRow.svelte';
 
@@ -35,7 +36,6 @@
   let sentTo = $state('');
   let error = $state('');
   let options = $state(false);
-  let bookFile = $state(false);
   let folderName = $state('');
 
   const world = $derived(page.world.world(foundry.status.clients));
@@ -50,9 +50,6 @@
   const wrote = $derived(outcome?.packs.reduce((n, p) => n + p.written, 0) ?? 0);
   const refused = $derived([...(outcome?.failed ?? []), ...(outcome?.packs.flatMap((p) => p.failed) ?? [])]);
   const reload = $derived(outcome?.packs.some((p) => p.reload));
-  const fields = $derived(
-    Object.values(page.files?.overlay.records ?? {}).filter((r) => r.native?.some((n) => !n.written)).length,
-  );
   const book = $derived(page.title || page.file);
 
   /** The first few by name. */
@@ -103,8 +100,11 @@
     </ul>
   {/if}
 
+  <SourceFixesNote {page} />
+  {#if page.allTicked}<LeftOutNote {page} />{/if}
+
   {#if page.manual.length}
-    <ManualNotes steps={page.manual} journal={!!outcome.manualSteps} />
+    <ManualNotes steps={page.manual} journal={!!outcome.manualSteps} onopen={(id) => page.openEntry(id)} canOpen={page.canOpen} />
   {/if}
 {:else}
   <!-- ── Ready to send ─────────────────────────────────────────────────── -->
@@ -184,26 +184,25 @@
     {#if page.manual.length}
       <div class="send-row">
         <dt>Manual steps</dt>
-        <dd>A journal with notes for {formatNumber(page.manual.length)} {plural(page.manual.length, 'entry', 'entries')}</dd>
+        <dd>
+          A journal with notes for {formatNumber(page.manual.length)} {plural(page.manual.length, 'entry', 'entries')}
+          <details class="send-manual">
+            <summary>Read them</summary>
+            <ManualNotes steps={page.manual} onopen={(id) => page.openEntry(id)} canOpen={page.canOpen} />
+          </details>
+        </dd>
       </div>
     {/if}
   </dl>
 
   <div class="send-more">
     <Button variant="text" data-action="more-options" disabled={!total || working || page.busy} onclick={() => (options = true)}>More options</Button>
-    {#if fields}
-      <Button variant="text" disabled={working || page.busy} onclick={() => (bookFile = true)}
-        >Update the book file ({formatNumber(fields)})</Button
-      >
-    {/if}
   </div>
+  <SourceFixesNote {page} disabled={working} />
 {/if}
 
 {#if options}
   <FoundryExportModal {page} onclose={() => (options = false)} />
-{/if}
-{#if bookFile}
-  <BookFileModal file={page.file} onclose={() => (bookFile = false)} onwritten={() => page.open()} />
 {/if}
 
 <style>
@@ -234,6 +233,19 @@
     margin: 0;
     color: var(--text-muted);
     font-size: var(--text-sm);
+  }
+
+  .send-manual {
+    margin-block-start: var(--space-2);
+    font-size: var(--text-sm);
+
+    & > summary {
+      cursor: pointer;
+    }
+
+    &[open] > summary {
+      margin-block-end: var(--space-2);
+    }
   }
 
   .send-more {

@@ -3,6 +3,7 @@
  * made-up records. */
 import { describe, it, expect } from 'vitest';
 import {
+  decide,
   documentToRead,
   emptyIntakeState,
   entryState,
@@ -119,6 +120,13 @@ describe('the second read: what happens to a record', () => {
     state = markSecondRead(state, wrong, secondReadNote);
     expect(state.records[id].redo).toBeUndefined();
     expect(state.records[id].second?.verdict).toBe('wrong');
+  });
+
+  it('puts one accepted before in front of the creator when it is wrong again', () => {
+    const accepted = decide(answered(), id, 'accepted', 't2');
+    expect(markSecondRead(accepted, wrong, secondReadNote).records[id]).toMatchObject({ status: 'accepted', first: { status: 'proposed' } });
+    const fixed = { ...accepted, records: { [id]: { ...accepted.records[id], secondFix: true as const } } };
+    expect(markSecondRead(fixed, wrong, secondReadNote).records[id]).toMatchObject({ status: 'proposed', second: { verdict: 'wrong' } });
   });
 
   const heals = new Map([[id, { verdict: 'wrong' as const, why: 'It heals 2d8, not 3d8.', at: 't2' }]]);

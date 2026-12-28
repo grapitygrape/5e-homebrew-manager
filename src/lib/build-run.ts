@@ -6,6 +6,8 @@
  * that came back (re-asking a failed section once); `advanceBuild` moves the
  * run along: sort, convert, land the brew file, then the Foundry pass.
  *
+ * `startFromFile` starts one from a homebrew file instead, at the Foundry pass.
+ *
  * Starting, the full check and the notes a run keeps are here; each stage is
  * a file in build-run/. Import from this file, not from those.
  *
@@ -51,6 +53,7 @@ export type { BuildResult } from '#lib/engine/build/index.ts';
 export { apiBuildIo, packPdf, unpackPdf, type BuildIo, type BuildSourceFiles, type PdfFacts } from './build-run/io.ts';
 export { checkBuildReplies } from './build-run/check-replies.ts';
 export { advanceBuild } from './build-run/advance.ts';
+export { discardRun, sourceOfFile, startFromFile } from './build-run/from-file.ts';
 export { ChangeStalledError, applyChange, applyPassageChange, type ChangeOutcome } from './build-run/change.ts';
 
 export interface StartInput {

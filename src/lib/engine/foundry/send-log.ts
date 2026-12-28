@@ -104,6 +104,18 @@ export function withSent(log: SendLog, u: SentUpdate): SendLog {
   };
 }
 
+/**
+ * The lines of entries whose version is another only because the book file was
+ * brought in line with what Foundry got: they stand as sent.
+ */
+export const restamped = (log: WorldLog, before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): Record<string, SentLine> =>
+  Object.fromEntries(
+    Object.entries(log.rows).flatMap(([id, line]) => {
+      const now = after.get(id);
+      return now !== undefined && line.hash === before.get(id) && line.hash !== now ? [[id, { ...line, hash: now }]] : [];
+    }),
+  );
+
 /** The world sent to last, by key. */
 export const lastWorld = (log: SendLog): string | undefined =>
   Object.entries(log.worlds).sort(([, a], [, b]) => b.at.localeCompare(a.at))[0]?.[0];

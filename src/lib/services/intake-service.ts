@@ -556,6 +556,7 @@ export async function listBuildRuns(): Promise<BuildListing[]> {
       ...(build.savedAt ? { savedAt: build.savedAt } : {}),
       ...(build.sentToFoundry ? { sentToFoundry: build.sentToFoundry } : {}),
       ...(lossWaiting(build) ? { lossWaiting: true as const } : {}),
+      ...(build.fromFile ? { fromFile: true as const } : {}),
     });
   });
   const done = (b: BuildListing): number => (b.stage === 'done' ? 1 : 0);

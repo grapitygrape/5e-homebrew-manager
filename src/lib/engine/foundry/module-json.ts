@@ -251,6 +251,14 @@ export const isSemver = (v: string): boolean =>
     v,
   );
 
+/** A file's own version in the form Foundry takes: "1.12" is 1.12.0, and one
+ * with no number in it is 1.0.0. Most homebrew files have only two parts. */
+const asSemver = (v: string): string => {
+  if (isSemver(v)) return v;
+  const parts = /\d+(?:\.\d+)*/.exec(v)?.[0].split('.').map(Number) ?? [1];
+  return [0, 1, 2].map((i) => parts[i] ?? 0).join('.');
+};
+
 /** The version the dialog starts from: module.json's, else the file's
  * `_meta.sources[0].version`, else 1.0.0. */
 export function defaultModuleVersion(
@@ -260,7 +268,7 @@ export function defaultModuleVersion(
   const old = isRecord(existing) && typeof existing.version === 'string'
     ? existing.version.trim()
     : '';
-  return old || strings(firstSource(brew).version)[0]?.trim() || '1.0.0';
+  return old || asSemver(strings(firstSource(brew).version)[0]?.trim() || '1.0.0');
 }
 
 /**

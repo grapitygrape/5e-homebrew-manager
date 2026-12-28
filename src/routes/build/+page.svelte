@@ -1,7 +1,7 @@
 <!--
   Build New Source - turns pasted text or a markdown book into a new homebrew
-  file and its Foundry version, through the same request queue as Prepare for
-  Foundry. `?file=<name>` reopens a run and resumes it from what is on disk;
+  file and its Foundry version, or starts from a homebrew file there already,
+  through the same request queue as Send to Foundry. `?file=<name>` reopens a run and resumes it from what is on disk;
   a started or adopted run puts its file there, and the empty page lists runs.
   Dev only for now (the nav entry and +page.ts).
   Logic: lib/state/build-page.svelte.ts → lib/build-run.ts, engine/build.

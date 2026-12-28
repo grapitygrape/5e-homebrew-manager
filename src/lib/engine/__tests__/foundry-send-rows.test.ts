@@ -102,6 +102,23 @@ describe('rows of a send', () => {
     expect(rows.filter((r) => r.group === 'table')).toHaveLength(2);
   });
 
+  it('gives the tables nobody rolls on one row, which an edit of another table leaves alone', () => {
+    const brew = copy();
+    const prices = { name: 'Candle Prices', source: S, colLabels: ['Candle', 'Price'], rows: [['Tallow', '1 cp']] };
+    (brew.table as Obj[]).push(prices);
+    const row = (b: Obj) => named(rowsOf(b), 'Tables without dice');
+    const was = row(brew);
+    expect([was.group, was.docs.length]).toEqual(['table', 1]);
+    ((brew.table as Obj[])[0].rows as string[][])[0][1] = 'Deep mud';
+    expect(row(brew).hash).toBe(was.hash);
+    // The exporter writing the same tables another way isn't a change to them.
+    const packs = build(brew);
+    for (const p of packs) for (const d of p.documents) if (d.name === 'Tables') d.data.sort = 5;
+    expect(named(rowsOf(brew, packs), 'Tables without dice').hash).toBe(was.hash);
+    prices.rows[0][1] = '2 cp';
+    expect(row(brew).hash).not.toBe(was.hash);
+  });
+
   it("lists a species that is only sent as its subraces under them, with the base's traits to translate", () => {
     const species = rowsOf(BREW).filter((r) => r.group === 'species');
     expect(species.map((r) => r.name)).toEqual(['Beeswax Waxborn']);

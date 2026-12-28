@@ -19,13 +19,16 @@ import {
   applyPassageChange,
   buildHeadings,
   checkBuild,
+  discardRun,
   leaveOut,
   recordAgentRun,
   addRecordNotes,
   recordAnsweredBy,
   renameRun,
   saveAgain,
+  sourceOfFile,
   startBuild,
+  startFromFile,
   type BuildIo,
   type ChangeOutcome,
   type StartInput,
@@ -70,6 +73,7 @@ import {
   buildReview,
   DEFAULT_CALL_TOKENS,
   entryState,
+  fixesWaiting,
   pastePrompt,
   promptFromCallFile,
   runSummary,
@@ -240,6 +244,8 @@ export class BuildPage {
   /** Why the chosen file couldn't be read; the run can still start without a PDF. */
   pdfError = $state('');
   source = $state<BuildSource | null>(null);
+  /** The homebrew file picked to start from, instead of a text; '' for a text. */
+  picked = $state('');
   /** Tokens of records per request; the run keeps it. */
   callTokens = $state(DEFAULT_CALL_TOKENS);
   /** The size field is on "Custom", with this text typed in. */
@@ -312,6 +318,8 @@ export class BuildPage {
   address = $derived(this.build ? this.file : '');
   openRuns = $derived(this.runs.filter((r) => r.stage !== 'done'));
   doneRuns = $derived(this.runs.filter((r) => r.stage === 'done'));
+  /** The homebrew files a run can start from: those with none. */
+  startable = $derived(this.existing.filter((f) => !this.runs.some((r) => r.file === f)));
   /** The brew's records by list, for picking. */
   pickable = $derived(this.brew ? pickableRecords(this.brew) : []);
   stage = $derived(this.build?.stage ?? null);
@@ -381,6 +389,8 @@ export class BuildPage {
   });
   /** The save step isn't through: it was stopped, or the app closed, while the agent read the documents again. */
   saveLeft = $derived(this.build?.stage === 'save' && !this.build.savedAt && this.build.agentRun !== undefined);
+  /** Everything is answered but the Foundry version wasn't saved, and no agent is to go on with it. */
+  saveFailed = $derived(this.build?.stage === 'save' && !this.build.savedAt && !this.saveLeft && !this.busy);
   /** The agent can be asked: on the desktop, one is picked with what it needs, and requests wait or its reading isn't done. */
   canAnswer = $derived(
     this.desktop && !this.busy && !!this.agent && !agentMissing(this.agent) && (this.waiting.length > 0 || this.saveLeft),
@@ -389,8 +399,8 @@ export class BuildPage {
   needsYou = $derived(this.waiting.filter((w) => this.pasteError[w.call.id]));
   /** Replies kept and not checked yet. */
   unchecked = $derived(this.status?.unchecked.length ?? 0);
-  /** What stops a run from starting; empty once it has started (the name is taken by then). */
-  problems = $derived(this.build || !this.source ? [] : sourceProblems({ ...this.source, file: this.file }, this.existing, this.usedIds));
+  /** What stops a run from starting; empty once it has started (the name is taken by then), and for a file there already. */
+  problems = $derived(this.build || this.picked || !this.source ? [] : sourceProblems({ ...this.source, file: this.file }, this.existing, this.usedIds));
   /** A short id nothing uses, when the form's is taken. */
   freeId = $derived(!this.build && this.source ? freeSourceId(this.source.json, this.usedIds) : '');
   /** Why the homebrew folder would refuse this run's file name, while it can still be changed. */
@@ -403,14 +413,14 @@ export class BuildPage {
     !this.busy &&
       !this.build &&
       this.detailsConfirmed &&
-      !!this.input.trim() &&
+      !!(this.picked || this.input.trim()) &&
       !!this.source &&
       this.problems.length === 0 &&
       !this.sizeProblem,
   );
   snapshotDir = $derived(snapshotDirOf(this.files?.dir));
   /** Why the title may not be the book's own, while it can still be changed. */
-  titleDoubt = $derived(this.source && !this.build ? titleDoubt(this.source.full) : '');
+  titleDoubt = $derived(this.source && !this.build && !this.picked ? titleDoubt(this.source.full) : '');
   /** A title and publisher read from the PDF's name, offered when they differ from the form's. */
   pdfDetails = $derived.by(() => {
     if (this.build || !this.pdf || !this.source) return null;
@@ -453,6 +463,8 @@ export class BuildPage {
       (i) => !i.key.fix && entryState(i, files.state.records[i.id]).stand === 'look',
     ).length;
   });
+  /** Entries with a fix for the homebrew file that isn't in it: a run from a file leaves them to the creator. */
+  fixesWaiting = $derived(this.build?.fromFile ? fixesWaiting(this.files?.overlay) : 0);
   /** Where the brew was last sent. */
   sent = $derived(this.build?.sentToFoundry ?? null);
   /** What answered the run's requests, by stage, for Review ("Sort the book…: Claude · Opus"). */
@@ -467,7 +479,9 @@ export class BuildPage {
   strip = $derived.by<StripStep[]>(() => {
     const build = this.build;
     if (!build) return [];
-    const at = build.stage === 'done' ? STEPS.length : STEPS.findIndex((s) => s.key === build.stage);
+    // A run from a homebrew file has nothing to sort, convert or write.
+    const steps = build.fromFile ? STEPS.filter((s) => s.key === 'foundry' || s.key === 'save') : STEPS;
+    const at = build.stage === 'done' ? steps.length : steps.findIndex((s) => s.key === build.stage);
     const requests = (kind: 'build-sort' | 'build-convert') => {
       const calls = Object.values(build.calls).filter((c) => c.kind === kind);
       return calls.length ? `${calls.filter((c) => c.status !== 'sent').length}/${calls.length}` : undefined;
@@ -486,7 +500,7 @@ export class BuildPage {
       convert: answeredLine(build, ids('build-convert')),
       foundry: answeredLine(build, foundryIds),
     };
-    return STEPS.map((s, i) => {
+    return steps.map((s, i) => {
       const state = i < at ? 'done' : i === at ? 'active' : 'todo';
       return {
         ...s,
@@ -524,6 +538,7 @@ export class BuildPage {
   /** Read the pasted text for the source's details (the raw text: the run handles its own repair). */
   guess(): void {
     if (!this.input.trim()) return;
+    this.picked = '';
     this.source = guessSource(this.input);
     this.file = this.source.file;
     this.#fileEdited = false;
@@ -554,6 +569,29 @@ export class BuildPage {
   loadText(text: string): void {
     this.input = text;
     this.guess();
+  }
+
+  /** Start from a homebrew file there already: its own details stand, so nothing is left to name. */
+  pickFile = (file: string): Promise<void> =>
+    this.#run('load', async () => {
+      if (this.build) return;
+      const [brew, { state, appCallTokens }] = await Promise.all([this.io.read(file), this.io.files(file)]);
+      this.source = sourceOfFile(file, brew);
+      this.callTokens = state.callTokens ?? appCallTokens ?? DEFAULT_CALL_TOKENS;
+      this.file = file;
+      this.input = '';
+      this.pdf = null;
+      this.picked = file;
+      this.detailsConfirmed = true;
+    });
+
+  /** Back to the empty form, before the run starts. */
+  unpickFile(): void {
+    if (this.build || this.busy) return;
+    this.picked = '';
+    this.file = '';
+    this.source = null;
+    this.detailsConfirmed = false;
   }
 
   setField(field: SourceField, value: string): void {
@@ -618,10 +656,10 @@ export class BuildPage {
       const build = files.state.build ?? null;
       // The outline is read only when something names a section. Headings are
       // cosmetic: if the kept input can't be read, sections show by id.
-      const named = !!build && (buildQueue(files).waiting.length > 0 || build.failed.length > 0);
+      const named = !!build && !build.fromFile && (buildQueue(files).waiting.length > 0 || build.failed.length > 0);
       this.headings = named ? await buildHeadings(this.file, this.io).catch((): Record<string, string> => ({})) : {};
       const brew = build?.landedAt ? await this.io.read(this.file).catch((): Obj | null => null) : null;
-      this.missingScores = build?.landedAt && !build.pdf ? missingAbilityScores(brew ?? {}) : null;
+      this.missingScores = build?.landedAt && !build.pdf && !build.fromFile ? missingAbilityScores(brew ?? {}) : null;
       this.brew = brew;
       this.files = files;
       if (build) {
@@ -642,6 +680,10 @@ export class BuildPage {
     this.#opened = true;
     await this.load();
     await this.refresh();
+    if (!this.build) {
+      if (!this.loadError && this.existing.includes(file)) await this.pickFile(file);
+      return;
+    }
     // A run from before the notes named their records: its input is read again for them, once. Not worth a failure.
     if (this.build?.landedAt && !this.build.recordNotes)
       await this.#run('notes', async () => {
@@ -660,7 +702,7 @@ export class BuildPage {
   async agentChanged(file: string, op: string): Promise<void> {
     if (this.busy) return;
     if (!this.#opened && !this.build) {
-      if (op !== 'build' || this.input.trim()) return;
+      if (op !== 'build' || this.input.trim() || this.picked) return;
       await this.open(file);
       return;
     }
@@ -707,20 +749,24 @@ export class BuildPage {
   start = (): Promise<void> =>
     this.#run('start', async () => {
       const source = this.source;
-      if (!source || !this.input.trim()) return;
+      const { picked } = this;
+      if (!source || !(picked || this.input.trim())) return;
       await this.load();
       const file = this.file.trim();
       // Before the run is on disk, so coming back to it in the meantime finds this page.
       const mine = !live.has(file);
       if (mine) live.set(file, this);
-      const started = await startBuild(
-        {
-          markdown: this.input,
-          source: { ...source, file },
-          ...(this.pdf ? { pdf: this.pdf } : {}),
-          callTokens: this.callTokens,
-        },
-        this.io,
+      const started = await (picked
+        ? startFromFile(file, { callTokens: this.callTokens, agent: this.canChange }, this.#stepIo)
+        : startBuild(
+            {
+              markdown: this.input,
+              source: { ...source, file },
+              ...(this.pdf ? { pdf: this.pdf } : {}),
+              callTokens: this.callTokens,
+            },
+            this.io,
+          )
       ).catch((e: unknown) => {
         if (mine) live.delete(file);
         throw e;
@@ -738,7 +784,7 @@ export class BuildPage {
 
   /**
    * Take a run off the list: its folder is set aside whole, its homebrew file
-   * stays. Refused while the run is at work, as its next save would bring part
+   * stays. One that started from a homebrew file leaves its answers in place. Refused while the run is at work, as its next save would bring part
    * of the folder back. Resolves true once it is gone.
    */
   removeRun = async (file: string): Promise<boolean> => {
@@ -749,14 +795,18 @@ export class BuildPage {
       this.banner = { tone: 'warn', text: 'This build is still working. Open it and press Stop, or wait for it to finish, then remove it.' };
       return false;
     }
-    const written = open?.build?.landedAt ?? this.runs.find((r) => r.file === file)?.landedAt;
-    const text = written
-      ? `Remove the build of “${file}”? The homebrew file stays, but Foundry details kept only in the build are no longer used when you send or publish it.`
-      : `Remove the build of “${file}”? It hasn't written a homebrew file yet.`;
-    if (!confirm(`${text} The build's folder is kept in the app data, renamed.`)) return false;
+    const listed = this.runs.find((r) => r.file === file);
+    const written = open?.build?.landedAt ?? listed?.landedAt;
+    const fromFile = open?.build?.fromFile ?? listed?.fromFile;
+    const text = fromFile
+      ? `Remove the build of “${file}”? The homebrew file and its Foundry details stay.`
+      : written
+        ? `Remove the build of “${file}”? The homebrew file stays, but Foundry details kept only in the build are no longer used when you send or publish it.`
+        : `Remove the build of “${file}”? It hasn't written a homebrew file yet.`;
+    if (!confirm(fromFile ? text : `${text} The build's folder is kept in the app data, renamed.`)) return false;
     let removed = false;
     await this.#run('remove', async () => {
-      const kept = await setAside(file);
+      const kept = await discardRun(file, this.io);
       removed = true;
       live.delete(file);
       // A page still showing the run lets go of it, so its address doesn't come back.
@@ -772,7 +822,11 @@ export class BuildPage {
   check = (call?: string): Promise<void> => this.#run('check', () => this.#check(call)).then(() => this.#readOn());
 
   async #check(call?: string): Promise<void> {
-    const out = await checkBuild(this.file, call ? { call } : {}, this.#stepIo);
+    const out = await checkBuild(this.file, call ? { call } : {}, this.#stepIo).catch(async (e: unknown) => {
+      // What it did before it failed is kept, so the page shows that.
+      await this.refresh().catch(() => undefined);
+      throw e;
+    });
     await this.refresh();
     const note = out.did.length ? ` ${out.did.join('; ')}.` : '';
     this.banner = out.checked
@@ -782,6 +836,13 @@ export class BuildPage {
         }
       : { tone: 'ok', text: `No new replies to check.${note}` };
   }
+
+  /** Try the last save of a run once more (`saveFailed`). */
+  finishSave = (): Promise<void> =>
+    this.#run('save-again', async () => {
+      await this.#check();
+      if (this.sendReady) this.banner = { tone: 'ok', text: 'Saved the Foundry version.' };
+    });
 
   saveAgain = (): Promise<void> =>
     this.#run('save-again', async () => {

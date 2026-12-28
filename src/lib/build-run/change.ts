@@ -49,7 +49,7 @@ export async function applyChange(
   io: BuildIo = apiBuildIo,
   notes: CreatorNote[] = [],
 ): Promise<ChangeOutcome> {
-  const { brewFile, raw } = await changeable(file, io);
+  const { brewFile, raw, fromFile } = await changeable(file, io);
   const parsed = parseModelReply(reply);
   const merged = mergeIntoBrew(raw, parsed);
   const label = (e: { prop: string; name: string }): string => `${e.prop}:${e.name}`;
@@ -57,7 +57,7 @@ export async function applyChange(
   const added = merged.added.map(label);
   const changed = [...replaced, ...added];
   if (!changed.length) throw new Error(`The reply changes no records.${merged.warnings.length ? ` ${merged.warnings.join(' ')}` : ''}`);
-  return writeChange(file, brewFile, raw, merged.text, { changed, replaced, added, warnings: merged.warnings }, io, notes);
+  return writeChange({ file, brewFile, raw, fromFile }, merged.text, { changed, replaced, added, warnings: merged.warnings }, io, notes);
 }
 
 /**
@@ -72,26 +72,24 @@ export async function applyPassageChange(
   io: BuildIo = apiBuildIo,
   notes: CreatorNote[] = [],
 ): Promise<ChangeOutcome> {
-  const { brewFile, raw } = await changeable(file, io);
+  const { brewFile, raw, fromFile } = await changeable(file, io);
   const spliced = spliceSection(raw, path, reply);
   const changed = [`${path[0]}:${spliced.name}`];
-  return writeChange(file, brewFile, raw, spliced.text, { changed, replaced: changed, added: [], warnings: spliced.warnings }, io, notes);
+  return writeChange({ file, brewFile, raw, fromFile }, spliced.text, { changed, replaced: changed, added: [], warnings: spliced.warnings }, io, notes);
 }
 
-/** The finished run's brew file and its text, or why it can't be changed. */
-async function changeable(file: string, io: BuildIo): Promise<{ brewFile: string; raw: string }> {
+/** The finished run's brew file and its text, or why it can't be changed. `fromFile`: the run has no text of its own. */
+async function changeable(file: string, io: BuildIo): Promise<{ brewFile: string; raw: string; fromFile: boolean }> {
   const build = (await io.state(file)).build;
   if (!build) throw new Error(`${file} has no build in progress.`);
   if (!build.landedAt) throw new Error(`${file} has no homebrew file yet to change.`);
   if (!io.readText || !io.saveText || !io.backupText) throw new Error('This run cannot change the file.');
-  return { brewFile: build.source.file, raw: await io.readText(build.source.file) };
+  return { brewFile: build.source.file, raw: await io.readText(build.source.file), fromFile: !!build.fromFile };
 }
 
 /** Keep the old text, write the new, and send the run back through the Foundry stage. */
 async function writeChange(
-  file: string,
-  brewFile: string,
-  raw: string,
+  { file, brewFile, raw, fromFile }: { file: string; brewFile: string; raw: string; fromFile: boolean },
   text: string,
   parts: Omit<ChangeOutcome, 'backup'>,
   io: BuildIo,
@@ -99,7 +97,7 @@ async function writeChange(
 ): Promise<ChangeOutcome> {
   const { changed } = parts;
   // measured before anything is written: a failure here leaves the file as it was
-  const coverage = measure(await io.loadSource(file), text);
+  const coverage = fromFile ? undefined : measure(await io.loadSource(file), text);
   const backup = await io.backupText!(brewFile, raw);
   await io.saveText!(brewFile, text);
 

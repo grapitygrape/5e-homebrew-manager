@@ -26,7 +26,7 @@ vi.mock('#lib/build-pdf.ts', () => pdfRead);
 // A request's prompt and keeping a reply, for the agent; the rest of the api is the real one.
 const api = vi.hoisted(() => ({ getIntakeCallPrompt: vi.fn(), savePastedIntakeReply: vi.fn() }));
 vi.mock('#lib/api/index.ts', async (orig) => ({ ...(await orig<typeof import('#lib/api/index.ts')>()), ...api }));
-const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn(), applyChange: vi.fn(), applyPassageChange: vi.fn(), leaveOut: vi.fn(), renameRun: vi.fn() }));
+const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn(), applyChange: vi.fn(), applyPassageChange: vi.fn(), leaveOut: vi.fn(), renameRun: vi.fn(), startFromFile: vi.fn() }));
 vi.mock('#lib/build-run.ts', async (orig) => {
   const actual = await orig<typeof import('#lib/build-run.ts')>();
   run.startBuild.mockImplementation(actual.startBuild);
@@ -35,6 +35,7 @@ vi.mock('#lib/build-run.ts', async (orig) => {
   run.applyPassageChange.mockImplementation(actual.applyPassageChange);
   run.leaveOut.mockImplementation(actual.leaveOut);
   run.renameRun.mockImplementation(actual.renameRun);
+  run.startFromFile.mockImplementation(actual.startFromFile);
   return { ...actual, ...run };
 });
 
@@ -1084,6 +1085,118 @@ describe('finding a run again', () => {
     fresh.setField('author', 'Tester');
     expect(fresh.shows('')).toBe(true);
     expect(fresh.shows(SOURCE.file)).toBe(false);
+  });
+});
+
+describe('starting from a homebrew file', () => {
+  const BREW = {
+    _meta: { edition: 'one', sources: [{ json: 'EmberRods', abbreviation: 'ER', full: 'Ember Rods', authors: ['Tester'] }] },
+    item: [{ name: 'Ember Rod', source: 'EmberRods', entries: ['A rod.'] }],
+  };
+  /** Two files in the folder, one with a run already. */
+  const folder = (over: Partial<BuildIo> = {}): BuildIo => ({
+    ...fakeIo({ existing: [SOURCE.file, 'Tester; Busy.json'], runs: [{ file: 'Tester; Busy.json', stage: 'foundry' }], brew: BREW }),
+    ...over,
+  });
+  beforeEach(() => {
+    run.startFromFile.mockClear();
+  });
+
+  it('offers the files that have no run, and one picked is ready to start: nothing to paste or name', async () => {
+    const page = new BuildPage(folder());
+    await page.load();
+    expect(page.startable).toEqual([SOURCE.file]);
+    await page.pickFile(SOURCE.file);
+    expect(page.source).toMatchObject({ full: 'Ember Rods', author: 'Tester', rules: '2024', file: SOURCE.file });
+    // The name is taken, by this very file.
+    expect(page.problems).toEqual([]);
+    expect(page.step).toBe(2);
+    const body = html(page);
+    expect(isDisabled(actionTag(body, 'start-build'))).toBe(false);
+    expect(hasAction(body, 'edit-details')).toBe(false);
+    expect(run.startFromFile).not.toHaveBeenCalled();
+  });
+
+  it('starts the run on that file, telling it whether an agent is there to read', async () => {
+    run.startFromFile.mockResolvedValue({ file: SOURCE.file, stage: 'foundry' });
+    for (const agent of [null, { id: 'claude-acp' as const }]) {
+      const page = new BuildPage(folder({ agent: async () => agent, askAgent: vi.fn() } as Partial<BuildIo>));
+      page.desktop = true;
+      await page.load();
+      await page.pickFile(SOURCE.file);
+      await page.start();
+      expect(run.startFromFile).toHaveBeenLastCalledWith(SOURCE.file, expect.objectContaining({ agent: !!agent }), expect.anything());
+    }
+    expect(run.startBuild).not.toHaveBeenCalled();
+  });
+
+  it('goes back to the empty form, and a text opened instead takes over', async () => {
+    const page = new BuildPage(folder());
+    await page.load();
+    await page.pickFile(SOURCE.file);
+    page.unpickFile();
+    expect([page.picked, page.file, page.source, page.step]).toEqual(['', '', null, 0]);
+    await page.pickFile(SOURCE.file);
+    page.loadText(MARKDOWN);
+    expect([page.picked, page.detailsConfirmed]).toEqual(['', false]);
+  });
+
+  it("an address naming a file with no run picks it, and says why one can't be read", async () => {
+    const page = new BuildPage(folder());
+    await page.open(SOURCE.file);
+    expect(page.picked).toBe(SOURCE.file);
+    const broken = new BuildPage(folder({ read: async () => Promise.reject(new Error('Unexpected token')) }));
+    await broken.open(SOURCE.file);
+    expect([broken.picked, broken.banner?.text]).toEqual(['', 'Unexpected token']);
+  });
+
+  it('a run from a file shows its two stages, and nothing about a text it never had', async () => {
+    const io = folder(fakeIo({ existing: [SOURCE.file], stage: 'foundry', build: { fromFile: true, landedAt: '2026-12-20T00:00:00Z', recordNotes: [] }, brew: BREW, noSource: true }));
+    const page = new BuildPage(io);
+    await page.open(SOURCE.file);
+    expect(page.strip.map((s) => s.key)).toEqual(['foundry', 'save']);
+    expect(page.missingScores).toBeNull();
+    expect(html(page)).not.toContain('No PDF was given');
+  });
+
+  it('a last save that failed shows what was done before it, and can be tried again', async () => {
+    const io = folder(fakeIo({ existing: [SOURCE.file], stage: 'foundry', build: { fromFile: true, landedAt: 't', recordNotes: [] }, brew: BREW }));
+    const move = async (to: Partial<BuildState>) => {
+      const state = await io.state(SOURCE.file);
+      await io.savePlan(SOURCE.file, [], { ...state, build: { ...state.build!, ...to } });
+    };
+    run.checkBuild.mockReset().mockImplementationOnce(async () => {
+      await move({ stage: 'save' });
+      throw new Error('The disk is full.');
+    });
+    const page = new BuildPage(io);
+    await page.open(SOURCE.file);
+    expect(html(page)).not.toContain('data-action="finish-save"');
+    await page.check();
+    expect([page.stage, page.banner?.text]).toEqual(['save', 'The disk is full.']);
+    expect(html(page)).toContain('data-action="finish-save"');
+
+    run.checkBuild.mockImplementationOnce(async () => {
+      await move({ stage: 'done', savedAt: 't' });
+      return { checked: 0, failed: 0, stage: 'done', did: ['save: saved the Foundry version'] };
+    });
+    await page.finishSave();
+    expect([page.sendReady, page.banner?.tone]).toEqual([true, 'ok']);
+    expect(html(page)).not.toContain('data-action="finish-save"');
+  });
+
+  it("says how many fixes the file could take, as the run doesn't write them", async () => {
+    const io = folder(fakeIo({ existing: [SOURCE.file], stage: 'done', build: { fromFile: true, landedAt: 't', savedAt: 't', recordNotes: [] }, brew: BREW }));
+    const files = io.files;
+    io.files = async (f) => {
+      const out = await files(f);
+      const native = [{ field: 'x', value: 1 }];
+      return { ...out, overlay: { ...out.overlay, records: { a: { native }, b: { native: [{ ...native[0], written: true }] } } } } as unknown as IntakeFiles;
+    };
+    const page = new BuildPage(io);
+    await page.open(SOURCE.file);
+    expect(page.fixesWaiting).toBe(1);
+    expect(html(page)).toContain('data-slot="fixes-waiting"');
   });
 });
 

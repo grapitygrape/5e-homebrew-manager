@@ -14,6 +14,7 @@
   import Link from '#lib/ui/Link.svelte';
   import { formatNumber, plural } from '#lib/util.ts';
   import EntryPicker from './EntryPicker.svelte';
+  import LeftOutNote from './LeftOutNote.svelte';
   import StepHead from './StepHead.svelte';
 
   let { page }: { page: SendPage } = $props();
@@ -33,6 +34,8 @@
     return page.todo.some((e) => !written.has(e.id));
   });
   const none = $derived(!page.tickedRows.length);
+  // Start does the same when what is ticked is all there is to do.
+  const wholeBook = $derived(!page.byHand && page.uncheckedInBook > left);
   const asking = $derived([...new Set(Object.values(page.asking))]);
 
   const title = $derived.by(() => {
@@ -128,7 +131,18 @@
   </ul>
 {:else}
   <!-- ── What to convert ───────────────────────────────────────────────── -->
+  {#if wholeBook}
+    <div class="translate-whole">
+      <p class="translate-note">
+        <strong>Check the whole book with AI.</strong>
+        It sets up every entry and holds each result against the book: {formatNumber(page.uncheckedInBook)} to go. Tables, rules, decks and
+        chapters go to Foundry as they are.
+      </p>
+      <Button data-action="check-all" disabled={page.busy} onclick={page.checkAll}>Check the whole book</Button>
+    </div>
+  {/if}
   <EntryPicker {page} disabled={page.busy} />
+  <LeftOutNote {page} />
   {#if page.untested.size}
     <p class="translate-note">Untested kinds come out wrong more often. Check those entries before you send.</p>
   {/if}
@@ -219,6 +233,20 @@
     align-items: center;
     gap: var(--space-2);
     margin-block-start: var(--space-3);
+  }
+
+  /* ── Translate - The whole book ───────────────────────────────────────── */
+  .translate-whole {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-4);
+    margin-block-end: var(--space-5);
+
+    & .translate-note {
+      margin: 0;
+      text-wrap: pretty;
+    }
   }
 
   /* ── Translate - Notes ────────────────────────────────────────────────── */
