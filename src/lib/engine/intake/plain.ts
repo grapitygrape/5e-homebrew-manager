@@ -2,7 +2,8 @@
  * engine/intake/plain.ts — a Foundry document in a creator's words, for the
  * Send to Foundry page's "In Foundry" column: its charges, each button, each
  * effect. dry-run.ts's lines say the same in the system's own terms, for the
- * report. Pure.
+ * report. foundry/doc-units.ts says one value at a time with the same
+ * helpers. Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
 
@@ -51,13 +52,13 @@ const VARIABLE: Record<string, string> = {
   '@item.uses.max': 'all its charges', '@item.uses.spent': 'charges spent', '@item.uses.value': 'charges left', '@scaling': 'charges this use spends',
 };
 
-const obj = (v: unknown): Obj => (isObj(v) ? v : {});
+export const obj = (v: unknown): Obj => (isObj(v) ? v : {});
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const objs = (v: unknown): Obj[] => list(v).filter(isObj);
-const str = (v: unknown): string => (v == null ? '' : String(v));
-const upper = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s);
-const words = (s: string): string => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' ').toLowerCase();
-const many = (n: string, unit: string): string => `${n} ${unit}${n === '1' ? '' : 's'}`;
+export const objs = (v: unknown): Obj[] => list(v).filter(isObj);
+export const str = (v: unknown): string => (v == null ? '' : String(v));
+export const upper = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s);
+export const words = (s: string): string => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' ').toLowerCase();
+export const many = (n: string, unit: string): string => `${n} ${unit}${n === '1' ? '' : 's'}`;
 
 function dice(p: Obj): string {
   const custom = obj(p.custom);
@@ -76,13 +77,13 @@ function variable(ref: string): string {
 }
 
 /** A formula in words; one that takes more than a line of them is "by formula". */
-function shown(v: string): string {
+export function shown(v: string): string {
   const whole = /^(floor|ceil)\(([^()]*)\)$/.exec(v.trim());
   const said = (whole ? whole[2] : v).replace(/@item\.uses\.max ?- ?@item\.uses\.spent/g, '@item.uses.value').replace(/@[\w.-]+/g, variable).replace(/ ?\* ?/g, ' × ').trim();
   if (said.includes('by formula') || said.length > 60 || /\b(?:floor|ceil|min|max|round|abs)\(/.test(said)) return 'by formula';
   return whole ? `${said}, rounded ${whole[1] === 'floor' ? 'down' : 'up'}` : said;
 }
-function damage(p: Obj): string {
+export function damage(p: Obj): string {
   const types = list(p.types).map((t) => (t === 'temphp' ? 'temporary hit points' : t === 'healing' ? 'hit points' : str(t))).join(' or ');
   const roll = shown(dice(p));
   if (!types || !/[,/×]|formula/.test(roll)) return [roll, types].filter(Boolean).join(' ');
@@ -90,7 +91,7 @@ function damage(p: Obj): string {
   return roll === 'by formula' ? `${what} ${roll}` : `${what} equal to ${roll}`;
 }
 
-function timing(a: Obj): string {
+export function timing(a: Obj): string {
   const act = obj(a.activation);
   const type = str(act.type);
   const n = str(act.value);
@@ -106,7 +107,7 @@ function duration(d: Obj): string {
   return `for ${many(n, units.replace(/s$/, ''))}`;
 }
 
-function reach(a: Obj): string {
+export function reach(a: Obj): string {
   const t = obj(obj(a.target).template);
   if (t.type && t.size) return `${str(t.size)}-foot ${words(str(t.type))}${t.width ? `, ${str(t.width)} feet wide` : ''}`;
   const r = obj(a.range);
@@ -130,7 +131,7 @@ const dcOf = (dc: Obj): string => {
   return f ? `DC ${shown(f)}` : 'no DC';
 };
 
-function button(a: Obj): string {
+export function button(a: Obj): string {
   const bits: string[] = [timing(a), cost(a)];
   const atk = obj(obj(a.attack).type);
   if (a.type === 'attack') bits.push(`${str(atk.value) || 'melee'} ${atk.classification === 'spell' ? 'spell ' : ''}attack`);
@@ -255,7 +256,7 @@ function plus(v: string, whose: string): string {
 }
 
 /** The changes in words; those that say the same of several things are said once. */
-function changesSaid(changes: Obj[]): string[] {
+export function changesSaid(changes: Obj[]): string[] {
   const groups = new Map<string, { said: Said; whats: string[] }>();
   for (const c of changes) {
     const said = change(c);
@@ -273,7 +274,7 @@ function changesSaid(changes: Obj[]): string[] {
   });
 }
 
-function effect(e: Obj): string {
+export function effect(e: Obj): string {
   const system = obj(e.system);
   // An enchantment rewrites the item it goes on; its bonus is the part a player looks for.
   if (e.type === 'enchantment') {
@@ -288,7 +289,7 @@ function effect(e: Obj): string {
   return upper([does.join(', ') || 'a marker, nothing changes on the sheet', when].filter(Boolean).join(', '));
 }
 
-function recovery(uses: Obj): string {
+export function recovery(uses: Obj): string {
   return objs(uses.recovery)
     .map((r) => {
       const when = PERIOD[str(r.period)] ?? `on ${words(str(r.period))}`;
@@ -298,6 +299,9 @@ function recovery(uses: Obj): string {
     })
     .join(', ');
 }
+
+/** A button's own name, or what its kind is called. */
+export const buttonName = (a: Obj): string => str(a.name) || BUTTON[str(a.type)] || upper(str(a.type));
 
 /** What the document gives a player: its charges and bonuses, each button, each effect. */
 export function plainParts(doc: Obj): PlainPart[] {
@@ -312,7 +316,7 @@ export function plainParts(doc: Obj): PlainPart[] {
   const uses = obj(s.uses);
   if (uses.max) out.push({ label: 'Charges', value: upper([shown(str(uses.max)), recovery(uses)].filter(Boolean).join(', ')) });
   const acts = isObj(s.activities) ? Object.values(s.activities).filter(isObj) : [];
-  for (const a of acts) out.push({ label: str(a.name) || BUTTON[str(a.type)] || upper(str(a.type)), value: button(a) || 'A button, no roll' });
+  for (const a of acts) out.push({ label: buttonName(a), value: button(a) || 'A button, no roll' });
   for (const e of objs(doc.effects)) out.push({ label: str(e.name), value: effect(e) });
   if (!acts.length) out.push({ label: 'Buttons', value: 'None' });
   return out;

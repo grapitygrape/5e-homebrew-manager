@@ -261,15 +261,23 @@ function contentsIn(doc: Obj): Map<Obj, string> {
   return contents;
 }
 
-/** Which of `theirs` each of `mine` is, both of one kind. */
+/**
+ * Which of `theirs` each of `mine` is, both of one kind. An id in `settled`
+ * matches only itself.
+ */
 function pairUp(
   mine: DocPart[],
   theirs: DocPart[],
   by: 'id' | 'name',
   contents: ReadonlyMap<Obj, string>,
+  settled: ReadonlySet<string>,
 ): Map<DocPart, DocPart> {
   const pairs = new Map<DocPart, DocPart>();
   const taken = new Set<DocPart>();
+  for (const p of mine) {
+    const o = settled.has(p.id) && theirs.find((o) => o.id === p.id);
+    if (o) pairs.set(p, o);
+  }
   const byContents: Key = (p) =>
     JSON.stringify([p.type, p.name, contents.get(p.data)]);
   const passes =
@@ -277,8 +285,8 @@ function pairUp(
       ? [byIdType, byTypeName, byType]
       : [byContents, byIdTypeName, byTypeName, byType];
   for (const key of passes) {
-    const left = mine.filter((p) => !pairs.has(p));
-    const open = theirs.filter((p) => !taken.has(p));
+    const left = mine.filter((p) => !pairs.has(p) && !settled.has(p.id));
+    const open = theirs.filter((p) => !taken.has(p) && !settled.has(p.id));
     for (const p of left) {
       const k = key(p);
       // One added or removed has shifted the ids made from position, so the
@@ -328,8 +336,15 @@ function newIds(
 /**
  * `doc` with the ids of the parts it shares with `other` made `other`'s, and
  * links to them inside following. `by` 'id': the two came from one write.
+ * `known`: a version `doc` was aligned to before, itself aligned to `other`.
+ * What has an id of its is matched already, and only the rest is looked at.
  */
-export function alignTo(doc: Obj, other: Obj, by: 'id' | 'name'): Obj {
+export function alignTo(
+  doc: Obj,
+  other: Obj,
+  by: 'id' | 'name',
+  known?: Obj,
+): Obj {
   const renamed = new Map<Obj, string>();
   const given = new Set<string>();
   // Items repeat each other's activity ids, so each has an index of its own,
@@ -340,15 +355,24 @@ export function alignTo(doc: Obj, other: Obj, by: 'id' | 'name'): Obj {
     by === 'name' ? [...contentsIn(other), ...contentsIn(doc)] : [],
   );
 
-  function plan(mine: Obj, theirs: Obj | undefined, outer: Index): Index {
+  function plan(
+    mine: Obj,
+    theirs: Obj | undefined,
+    matched: Obj | undefined,
+    outer: Index,
+  ): Index {
     const parts = partsIn(mine);
     const others = theirs ? partsIn(theirs) : [];
+    const before = matched ? partsIn(matched) : [];
     const entries: [DocPart, string][] = [];
     const items: [DocPart, DocPart | undefined][] = [];
     for (const kind of new Set(parts.map((p) => p.kind))) {
       const a = parts.filter((p) => p.kind === kind);
       const b = others.filter((p) => p.kind === kind);
-      const pairs = pairUp(a, b, by, contents);
+      const settled = new Set(
+        before.filter((p) => p.kind === kind).map((p) => p.id),
+      );
+      const pairs = pairUp(a, b, by, contents, settled);
       for (const [p, id] of newIds(a, b, pairs)) {
         renamed.set(p.data, id);
         given.add(id);
@@ -359,7 +383,8 @@ export function alignTo(doc: Obj, other: Obj, by: 'id' | 'name'): Obj {
     }
     const scope = layered(outer, entries);
     for (const [p, o] of items) {
-      const inner = plan(p.data, o?.data, scope);
+      const was = before.find((m) => m.kind === 'items' && m.id === p.id);
+      const inner = plan(p.data, o?.data, was?.data, scope);
       scopeOf.set(p.data, inner);
       scopeOfItem.set(p.id, inner);
     }
@@ -413,5 +438,5 @@ export function alignTo(doc: Obj, other: Obj, by: 'id' | 'name'): Obj {
     return out;
   }
 
-  return rewrite(doc, plan(doc, other, new Map()), [], doc) as Obj;
+  return rewrite(doc, plan(doc, other, known, new Map()), [], doc) as Obj;
 }
