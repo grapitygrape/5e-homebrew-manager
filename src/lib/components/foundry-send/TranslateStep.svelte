@@ -4,22 +4,22 @@
   with no agent it lists the requests to answer by hand, above the picker.
 -->
 <script lang="ts">
-  import AgentPicker from '#lib/components/AgentPicker.svelte';
-  import WaitingCall from '#lib/components/intake/WaitingCall.svelte';
-  import type { SendPage } from '#lib/state/send-page.svelte.ts';
+  import { runText, type SendPage } from '#lib/state/send-page.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import Banner from '#lib/ui/Banner.svelte';
   import Bar from '#lib/ui/Bar.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Link from '#lib/ui/Link.svelte';
   import { formatNumber, plural } from '#lib/util.ts';
+  import ConfirmRow from './ConfirmRow.svelte';
   import EntryPicker from './EntryPicker.svelte';
   import LeftOutNote from './LeftOutNote.svelte';
   import StepHead from './StepHead.svelte';
+  import WaitingCalls from './WaitingCalls.svelte';
+  import WhoDoesIt from './WhoDoesIt.svelte';
 
   let { page }: { page: SendPage } = $props();
 
-  let picking = $state(false);
   /** "Translate again" was pressed, and waits for a yes. */
   let sure = $state(false);
 
@@ -36,7 +36,6 @@
   const none = $derived(!page.tickedRows.length);
   // Start does the same when what is ticked is all there is to do.
   const wholeBook = $derived(!page.byHand && page.uncheckedInBook > left);
-  const asking = $derived([...new Set(Object.values(page.asking))]);
 
   const title = $derived.by(() => {
     if (none && !running) return 'Choose what to convert';
@@ -48,13 +47,7 @@
   });
 
   const text = $derived.by(() => {
-    if (page.stopping) return 'Stopping…';
-    if (page.phase === 'checking')
-      return page.secondRead
-        ? `Checking each result against the book, ${page.secondRead.done} of ${page.secondRead.total}`
-        : 'Checking each result against the book';
-    if (page.phase === 'saving') return 'Saving…';
-    if (running) return asking.length ? `Translating ${asking.join(', ')} and others` : 'Translating…';
+    if (running || page.stopping) return runText(page);
     if (none) return 'Each entry becomes a Foundry document with working rolls, then gets checked against the book.';
     if (answering) return 'Copy each request into an AI chat, then paste the whole answer back.';
     if (!left)
@@ -102,20 +95,8 @@
 
 {#if answering}
   <!-- ── Answering by hand ─────────────────────────────────────────────── -->
-  {#if page.note}<p class="translate-note" role="status">{page.note}</p>{/if}
   <div class="translate-calls">
-    {#each page.waiting as call (call.id)}
-      <WaitingCall
-        {call}
-        noun="entry"
-        nouns="entries"
-        error={page.pasteError[call.id]}
-        disabled={page.busy}
-        oncopy={() => page.copyPrompt(call.id)}
-        onsend={(provider) => page.sendPrompt(call.id, provider)}
-        onsave={(reply) => page.savePaste(call.id, reply)}
-      />
-    {/each}
+    <WaitingCalls {page} calls={page.waiting} onsave={(call, reply) => page.savePaste(call, reply)} />
   </div>
 {/if}
 
@@ -148,25 +129,16 @@
   {/if}
   {#if page.again}
     <div class="translate-again">
-      {#if sure}
-        <span
-          >Translate {formatNumber(page.again)} again? The new {plural(page.again, 'result replaces the one it has', 'results replace these')}.</span
-        >
-        <Button
-          size="small"
-          data-action="confirm-again"
-          disabled={page.busy}
-          onclick={() => {
-            sure = false;
-            void page.startOver();
-          }}>Yes, translate again</Button
-        >
-        <Button variant="text" size="small" onclick={() => (sure = false)}>Cancel</Button>
-      {:else}
-        <Button variant="text" size="small" data-action="translate-again" disabled={page.busy} onclick={() => (sure = true)}
-          >Translate again</Button
-        >
-      {/if}
+      <ConfirmRow
+        bind:sure
+        label="Translate again"
+        question="Translate {formatNumber(page.again)} again? The new {plural(page.again, 'result replaces the one it has', 'results replace these')}."
+        yes="Yes, translate again"
+        action="translate-again"
+        yesAction="confirm-again"
+        disabled={page.busy}
+        onyes={() => void page.startOver()}
+      />
     </div>
   {/if}
 {/if}
@@ -177,18 +149,8 @@
     {#if page.look.length}{formatNumber(page.look.length)} {plural(page.look.length, 'entry needs', 'entries need')} a look so far.{/if}
     You can leave this page. Progress is saved.
   </p>
-{:else if !runtime.tauri}
-  <p class="translate-note">In the browser you answer each request by hand. The desktop app does it for you.</p>
 {:else}
-  <div class="translate-agent">
-    <span class="translate-note"
-      >{page.pick.agent ? `Using ${page.agentLine}` : "No AI picked: you'll answer each request by hand"}</span
-    >
-    <Button variant="text" size="small" aria-expanded={picking} onclick={() => (picking = !picking)}
-      >{picking ? 'Done' : 'Change'}</Button
-    >
-  </div>
-  {#if picking}<AgentPicker pick={page.pick} disabled={page.busy} />{/if}
+  <WhoDoesIt {page} />
 {/if}
 
 <style>
@@ -222,16 +184,10 @@
   }
 
   .translate-calls {
-    display: grid;
-    gap: var(--space-2);
     margin-block-end: var(--space-6);
   }
 
   .translate-again {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
     margin-block-start: var(--space-3);
   }
 
@@ -254,16 +210,5 @@
     margin-block: var(--space-3) 0;
     color: var(--text-muted);
     font-size: var(--text-sm);
-  }
-
-  .translate-agent {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-    margin-block: var(--space-3) var(--space-2);
-
-    & .translate-note {
-      margin: 0;
-    }
   }
 </style>

@@ -35,6 +35,7 @@ import {
 } from '#lib/foundry-export.ts';
 import type { Present, SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import { docKey, goingDocuments, missingLinks, reachOf, sendRows, versionHash, type Reach, type SendRow } from '#lib/engine/foundry/send-rows.ts';
+import { BRIDGE_FEATURES, type BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 import { brewFamilies } from '#lib/engine/intake/families.ts';
 import { applyIntakeOverlay, emptyOverlay, type IntakeOverlay } from '#lib/engine/intake/overlay.ts';
 import { resolveFile } from '#lib/engine/json-renderer/api/index.ts';
@@ -113,6 +114,10 @@ export function compendiaFor(book: SendBook, overlay: IntakeOverlay, ticked: Rea
     .filter((p) => !FOUNDRY_TYPES.find((w) => w.key === p.key)?.partOf)
     .map(({ key, label }) => ({ key, label }));
 }
+
+/** Its module can't be sent to: it can't lay out the compendia. */
+export const tooOldToSend = (world: Pick<BridgeClientInfo, 'features'>): boolean =>
+  !(world.features ?? []).includes(BRIDGE_FEATURES.packLayout);
 
 /** The entries ticked ones link to that neither go nor are in the world. `there`: the ids of the documents it has. */
 export function linksLeftOut(

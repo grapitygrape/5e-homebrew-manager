@@ -12,7 +12,9 @@
  * ONE ENTRY
  *   `prepareOnly` and `sendOnly` do the same for one entry, ticked or not,
  *   and leave the ticks and the step as they are. While it is prepared, or
- *   asked again with `only`, only its records count (`#only`).
+ *   asked again or answered by hand with `only`, only its records count
+ *   (`#only`). `running` and `problemOf` name the entry, so a view of one
+ *   entry can tell its own run from the page's.
  *
  * FLOW
  *   `start` writes the requests and the picked agent answers them, a few at a
@@ -45,6 +47,7 @@ import {
 } from '#lib/api/index.ts';
 import { copyText } from '#lib/clipboard.ts';
 import {
+  allowedDecisions,
   buildReview,
   entryState,
   finishedDocuments,
@@ -115,6 +118,8 @@ export interface RowPart {
   stand: Prepared;
   why: string;
   parts: PlainPart[];
+  /** What the creator can decide about it now. */
+  can: StagedDecision['decision'][];
 }
 
 /** How far a kind's ticked entries are, while a run goes on. */
@@ -129,6 +134,19 @@ export interface GroupProgress {
 /** Where a row's translation stands, the most urgent of its parts first. */
 const STANDS = ['look', 'changed', 'new', 'text-only', 'ready', 'none'] as const;
 export type Prepared = (typeof STANDS)[number];
+
+/** What a run is on, in words. */
+export function runText(page: Pick<SendPage, 'phase' | 'stopping' | 'secondRead' | 'asking'>): string {
+  if (page.stopping) return 'Stopping…';
+  if (page.phase === 'reading-file') return 'Reading the file…';
+  if (page.phase === 'checking')
+    return page.secondRead
+      ? `Checking each result against the book, ${page.secondRead.done} of ${page.secondRead.total}`
+      : 'Checking each result against the book';
+  if (page.phase === 'saving') return 'Saving…';
+  const asking = [...new Set(Object.values(page.asking))];
+  return asking.length ? `Translating ${asking.join(', ')} and others` : 'Translating…';
+}
 
 /** Kinds that go as they are; any other row nothing asks about goes with its text. */
 const NOT_TRANSLATED: ReadonlySet<SendGroup> = new Set(['table', 'rule', 'deck', 'book']);
@@ -185,6 +203,10 @@ export class SendPage {
   stopping = $state(false);
   /** Why the run stopped short, or what it couldn't do; empty when neither. */
   problem = $state('');
+  /** The row of the entry `problem`'s run was about; '' for the page's own. */
+  problemOf = $state('');
+  /** The row of the entry the run is about, '' for the page's own; null when nothing runs. Reading the file isn't a run. */
+  running = $state<string | null>(null);
   /** The agent couldn't answer at all (not signed in, over its limit): the run ended there. */
   halted = $state(false);
   /** What the agent is on now, by request. */
@@ -361,7 +383,7 @@ export class SendPage {
   /** The entries ticked ones link to that neither go nor are in the world. */
   linksOut = $derived.by(() => this.#linksFrom(this.#tickedIds));
   /** The compendia the ticked entries go to. */
-  compendia = $derived.by(() => (this.#book && this.files ? compendiaFor(this.#book, this.files.overlay, this.#tickedIds) : []));
+  compendia = $derived.by(() => this.#compendiaFor(this.#tickedIds));
   #tickedIds = $derived(new Set(this.tickedRows.map((r) => r.id)));
   /** How far the run is, 0 to 100: answers first, then the second read. */
   percent = $derived.by(() => {
@@ -400,6 +422,10 @@ export class SendPage {
     return doc ? plainParts(doc) : [];
   }
 
+  #compendiaFor(ids: ReadonlySet<string>): { key: string; label: string }[] {
+    return this.#book && this.files ? compendiaFor(this.#book, this.files.overlay, ids) : [];
+  }
+
   #linksFrom(ids: ReadonlySet<string>): { row: SendRow; from: string[] }[] {
     if (!this.#book || !this.files) return [];
     const logged = Object.values(this.#worldLog?.rows ?? {}).flatMap((l) => l.docs.map((d) => d.slice(d.lastIndexOf('.') + 1)));
@@ -415,8 +441,9 @@ export class SendPage {
       const stand = this.#stands.get(id);
       if (!entry || !stand) return [];
       // An answer to another text says nothing about this one.
-      const why = entry.is === 'same' ? (this.#answers.find((e) => e.id === id)?.why ?? '') : '';
-      return [{ id, name: entry.name, stand, why, parts: this.parts(id) }];
+      const answer = entry.is === 'same' ? this.#answers.find((e) => e.id === id) : undefined;
+      const can = answer && !answer.item.redo ? allowedDecisions(answer.item) : [];
+      return [{ id, name: entry.name, stand, why: answer?.why ?? '', parts: this.parts(id), can }];
     });
   }
 
@@ -433,6 +460,11 @@ export class SendPage {
   /** What it links to that stays behind when it goes by itself. */
   linksOutOf(row: SendRow): { row: SendRow; from: string[] }[] {
     return this.#linksFrom(new Set([row.id]));
+  }
+
+  /** The compendia it goes to by itself. */
+  compendiaOf(row: SendRow): { key: string; label: string }[] {
+    return this.#compendiaFor(new Set([row.id]));
   }
 
   // ---- picking ----
@@ -458,6 +490,7 @@ export class SendPage {
     this.#saving = this.#saving
       .then(() => this.#io.saveTicked(this.file, now))
       .catch((e) => {
+        this.problemOf = '';
         this.problem = `What you ticked couldn't be saved: ${errorText(e)}`;
       });
   }
@@ -599,7 +632,7 @@ export class SendPage {
         this.#saved(false);
       }
       await this.#translate(false, false, ctx);
-    });
+    }, row.id);
   }
 
   /** `read`: the file, when the caller has just read it. */
@@ -744,8 +777,9 @@ export class SendPage {
   };
 
   /** One thing at a time; a second press while something runs does nothing. */
-  async #run(fn: () => Promise<void>): Promise<void> {
+  async #run(fn: () => Promise<void>, about = ''): Promise<void> {
     if (this.busy) return;
+    this.running = this.problemOf = about;
     this.#stop = false;
     this.halted = false;
     this.problem = '';
@@ -758,6 +792,7 @@ export class SendPage {
     } finally {
       this.#only = null;
       this.phase = '';
+      this.running = null;
       this.stopping = false;
       this.asking = {};
       this.secondRead = null;
@@ -804,7 +839,8 @@ export class SendPage {
     }
   }
 
-  savePaste = (call: string, text: string): Promise<void> =>
+  /** `only`: its entry, to leave the other entries' requests, and the step, as they are. */
+  savePaste = (call: string, text: string, { only }: { only?: SendRow } = {}): Promise<void> =>
     this.#run(async () => {
       this.phase = 'translating';
       const ctx = await this.#context();
@@ -820,10 +856,11 @@ export class SendPage {
       const ids = this.files?.calls.find((c) => c.id === call)?.records.flatMap((r) => [r.id, ...(r.twins ?? []).map((t) => t.id)]) ?? [];
       // So an answer that fails the check is asked again, also on a page opened since the request was made.
       this.#askedAgain = new Set([...this.#askedAgain, ...ids]);
+      if (only) this.#only = new Set([...only.records, ...ids]);
       await this.#check(ctx, call);
       // A request with nothing ticked in it is one entry's own, and leaves the step alone.
-      await this.#work(ctx, ids.some((id) => this.#wanted.has(id)));
-    });
+      await this.#work(ctx, !only && ids.some((id) => this.#wanted.has(id)));
+    }, only?.id);
 
   // ---- looking over ----
 
@@ -848,6 +885,7 @@ export class SendPage {
       this.problem = '';
     } catch (e) {
       this.problem = errorText(e);
+      if (this.running === null) this.problemOf = '';
     }
     await this.load();
     this.picked = after[Math.min(Math.max(at, 0), after.length - 1)]?.id ?? id;
@@ -873,7 +911,7 @@ export class SendPage {
       await this.#alone(() => askFailedAgain(this.file, { ctx, wants: this.#counts }));
       await this.load();
       await this.#work(ctx, false);
-    });
+    }, only?.id);
   }
 
   undo = (): Promise<void> =>

@@ -8,27 +8,26 @@
 <script lang="ts">
   import FoundryExportModal from '#lib/components/FoundryExportModal.svelte';
   import type { FoundryInstall } from '#lib/data/config.ts';
-  import { BRIDGE_FEATURES } from '#lib/engine/foundry/types.ts';
   import { worldLabel } from '#lib/engine/foundry/world-label.ts';
   import type { ExportOutcome, ExportProgress } from '#lib/foundry-export.ts';
+  import { tooOldToSend } from '#lib/foundry-send.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
   import type { Prepared, SendPage } from '#lib/state/send-page.svelte.ts';
-  import Bar from '#lib/ui/Bar.svelte';
   import Button from '#lib/ui/Button.svelte';
   import Link from '#lib/ui/Link.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
-  import { errorText, formatNumber, plural } from '#lib/util.ts';
+  import { errorText, formatNumber, listNames, plural } from '#lib/util.ts';
   import FolderName from './FolderName.svelte';
   import LeftOutNote from './LeftOutNote.svelte';
   import ManualNotes from './ManualNotes.svelte';
+  import OldModuleNote from './OldModuleNote.svelte';
+  import SendProblems from './SendProblems.svelte';
+  import SendProgress from './SendProgress.svelte';
   import SourceFixesNote from './SourceFixesNote.svelte';
   import StepHead from './StepHead.svelte';
   import WorldRow from './WorldRow.svelte';
 
   let { page }: { page: SendPage } = $props();
-
-  /** Names shown before "and N more". */
-  const LISTED = 3;
 
   let installs = $state<FoundryInstall[]>([]);
   let working = $state(false);
@@ -40,7 +39,7 @@
   let folderName = $state('');
 
   const world = $derived(page.world.world(foundry.status.clients));
-  const tooOld = $derived(!!world && !(world.features ?? []).includes(BRIDGE_FEATURES.packLayout));
+  const tooOld = $derived(!!world && tooOldToSend(world));
 
   const total = $derived(page.tickedRows.length);
   const stand = (...at: Prepared[]) => page.tickedRows.filter((r) => at.includes(page.prepared(r)));
@@ -56,13 +55,8 @@
     }).length,
   );
   const wrote = $derived(outcome?.packs.reduce((n, p) => n + p.written, 0) ?? 0);
-  const refused = $derived([...(outcome?.failed ?? []), ...(outcome?.packs.flatMap((p) => p.failed) ?? [])]);
   const reload = $derived(outcome?.packs.some((p) => p.reload));
   const book = $derived(page.title || page.file);
-
-  /** The first few by name. */
-  const names = (rows: { name: string }[]): string =>
-    rows.slice(0, LISTED).map((r) => r.name).join(', ') + (rows.length > LISTED ? ` and ${formatNumber(rows.length - LISTED)} more` : '');
 
   async function send() {
     const to = world;
@@ -98,15 +92,7 @@
     {/snippet}
   </StepHead>
 
-  {#each outcome.warnings as w (w)}<StatusText as="p" variant="warning">{w}</StatusText>{/each}
-  {#if refused.length}
-    <StatusText as="p" variant="error"
-      >{formatNumber(refused.length)} {plural(refused.length, "entry didn't", "entries didn't")} go:</StatusText
-    >
-    <ul class="send-refused">
-      {#each refused as f, i (i)}<li><b>{f.name}</b>: {f.error}</li>{/each}
-    </ul>
-  {/if}
+  <SendProblems {outcome} one="entry" many="entries" />
 
   <SourceFixesNote {page} />
   {#if page.allTicked}<LeftOutNote {page} />{/if}
@@ -132,10 +118,7 @@
     >
   {/if}
   {#if working}
-    <div class="send-progress" role="status">
-      <Bar variant="live" value={progress?.total ? (100 * progress.done) / progress.total : 0} />
-      <span class="send-muted">{progress?.step ?? 'Starting'}</span>
-    </div>
+    <div class="send-working"><SendProgress {progress} /></div>
   {/if}
 
   <dl class="send-rows">
@@ -143,11 +126,7 @@
       <dt>World</dt>
       <dd>
         <WorldRow {page} disabled={working} bind:installs />
-        {#if tooOld}
-          <StatusText as="p" variant="error"
-            >The module in this world is too old. Update it from Settings, then reload the world.</StatusText
-          >
-        {/if}
+        {#if tooOld}<OldModuleNote />{/if}
       </dd>
     </div>
     <div class="send-row">
@@ -163,14 +142,14 @@
     {#if earlier.length}
       <div class="send-row">
         <dt>Text changed</dt>
-        <dd>{names(earlier)}, with what was set up for the earlier text</dd>
+        <dd>{listNames(earlier)}, with what was set up for the earlier text</dd>
       </div>
     {/if}
     {#if plain.length}
       <div class="send-row">
         <dt>Text only</dt>
         <dd>
-          {names(plain)}
+          {listNames(plain)}
           {#if page.look.length}
             <p class="send-muted">
               {formatNumber(page.look.length)} still {plural(page.look.length, 'needs', 'need')} a look.
@@ -183,7 +162,7 @@
       <div class="send-row">
         <dt>Not going</dt>
         <dd>
-          {names(linked)}
+          {listNames(linked)}
           <p class="send-muted">
             What you picked links to {plural(linked.length, 'this', 'these')}, and {plural(linked.length, "it isn't", "they aren't")} in the
             world.
@@ -269,16 +248,7 @@
   }
 
   /* ── Send - Progress ──────────────────────────────────────────────────── */
-  .send-progress {
-    display: grid;
-    gap: var(--space-1);
+  .send-working {
     margin-block-end: var(--space-4);
-  }
-
-  /* ── Send - Refused ───────────────────────────────────────────────────── */
-  .send-refused {
-    margin-block: 0 var(--space-4);
-    padding-inline-start: var(--space-5);
-    font-size: var(--text-sm);
   }
 </style>

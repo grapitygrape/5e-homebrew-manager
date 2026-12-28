@@ -9,8 +9,8 @@
   import Button from '#lib/ui/Button.svelte';
   import SearchInput from '#lib/ui/SearchInput.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
-  import TextInput from '#lib/ui/TextInput.svelte';
   import { formatNumber, plural } from '#lib/util.ts';
+  import LookDecisions from './LookDecisions.svelte';
   import StepHead from './StepHead.svelte';
 
   let { page }: { page: SendPage } = $props();
@@ -19,8 +19,6 @@
   const SEARCH_FROM = 12;
 
   let search = $state('');
-  let asking = $state(false);
-  let note = $state('');
   let saving = $state(false);
 
   const left = $derived(page.look.length);
@@ -45,14 +43,10 @@
 
   function choose(e: SendEntry) {
     page.choose(e.id);
-    asking = false;
-    note = '';
   }
 
   async function decide(fn: () => Promise<void>) {
     saving = true;
-    asking = false;
-    note = '';
     try {
       await fn();
     } finally {
@@ -60,14 +54,6 @@
     }
   }
 
-  async function ask(id: string) {
-    const said = note.trim();
-    if (!said) return;
-    // The page takes the note and starts; the creator goes on with the next entry.
-    asking = false;
-    note = '';
-    void page.askAgain(id, said);
-  }
 </script>
 
 <StepHead {title} {text}>
@@ -142,45 +128,25 @@
         </section>
       </div>
 
-      {#if asking}
-        <form
-          class="look-over-ask"
-          onsubmit={(e) => {
-            e.preventDefault();
-            void ask(entry.id);
-          }}
-        >
-          <label for="look-over-note">What needs to change?</label>
-          <TextInput id="look-over-note" bind:value={note} placeholder="The bonus is +1, not +2" autofocus />
-          <div class="look-over-actions">
-            <Button type="submit" variant="primary" disabled={!note.trim()}>Ask again</Button>
-            <Button variant="text" onclick={() => (asking = false)}>Cancel</Button>
-          </div>
-        </form>
-      {:else if entry.stand === 'reading'}
+      {#if entry.stand === 'reading'}
         <p class="look-over-muted">{stand(entry)}{page.busy ? '.' : ': press Continue in step 1.'}</p>
       {:else}
-        <div class="look-over-actions">
-          {#if can.includes('accept')}
-            <Button variant="primary" disabled={saving} data-action="looks-right" onclick={() => decide(() => page.looksRight(entry.id))}
-              >Looks right</Button
-            >
-          {/if}
-          {#if can.includes('redo')}
-            <Button disabled={saving} onclick={() => (asking = true)}>Ask again</Button>
-          {/if}
-          {#if can.includes('reject')}
-            <Button
-              variant={can.includes('accept') ? 'text' : 'primary'}
-              disabled={saving}
-              title="It goes to Foundry with its fields and text, and no buttons"
-              onclick={() => decide(() => page.asTextOnly(entry.id))}>Send as text only</Button
-            >
-          {/if}
-          {#if page.decided}
-            <Button variant="text" class="look-over-undo" disabled={saving || page.busy} onclick={page.undo}>Undo</Button>
-          {/if}
-        </div>
+        {#key entry.id}
+          <!-- The page takes a note and starts; the creator goes on with the next entry. -->
+          <LookDecisions
+            id="look-over-note"
+            {can}
+            disabled={saving}
+            textOnly="Send as text only"
+            onaccept={() => decide(() => page.looksRight(entry.id))}
+            onask={(note) => void page.askAgain(entry.id, note)}
+            ontextonly={() => decide(() => page.asTextOnly(entry.id))}
+          >
+            {#if page.decided}
+              <Button variant="text" class="look-over-undo" disabled={saving || page.busy} onclick={page.undo}>Undo</Button>
+            {/if}
+          </LookDecisions>
+        {/key}
       {/if}
     </article>
   {/if}
@@ -348,20 +314,8 @@
   }
 
   /* ── Look Over - Decisions ────────────────────────────────────────────── */
-  .look-over-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-
-    & :global(.look-over-undo) {
-      margin-inline-start: auto;
-    }
-  }
-
-  .look-over-ask {
-    display: grid;
-    gap: var(--space-2);
+  .look-over-entry :global(.look-over-undo) {
+    margin-inline-start: auto;
   }
 
   /* ── Look Over - Narrow Windows ───────────────────────────────────────── */

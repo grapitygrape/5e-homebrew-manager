@@ -931,6 +931,69 @@ describe('one entry at a time', () => {
   });
 });
 
+describe('whose run it is', () => {
+  const byHand = async () => {
+    const agent = new AgentPick({
+      agent: async () => null,
+      setAgent: async () => undefined,
+      options: async () => [],
+      ask: async () => ({ text: '', stopReason: 'end_turn' }),
+      stop: async () => undefined,
+      end: async () => undefined,
+    });
+    await agent.load();
+    const page = new SendPage('Tallow.json', { files: getIntakeFiles as () => Promise<IntakeFiles>, context: (f) => readIntakeContext(f) }, agent);
+    await page.open();
+    return page;
+  };
+
+  it('keeps the entry a run was about, and none for a run of the page', async () => {
+    const page = await reopened();
+    const boots = rowOf(page, 'Fenwalker Boots');
+    const seen: (string | null)[] = [];
+    during = () => seen.push(page.running);
+    refused = ['Fenwalker Boots'];
+    await page.prepareOnly(boots);
+    expect(seen[0]).toBe(boots.id);
+    expect([page.running, page.problemOf]).toEqual([null, boots.id]);
+    expect(page.problem).not.toBe('');
+    // A read of the file says nothing about it.
+    await page.open();
+    expect(page.problemOf).toBe(boots.id);
+    tick(page, ['Cinderwax Candle']);
+    await page.start();
+    expect(page.problemOf).toBe('');
+  });
+
+  it("a pasted answer for one entry is its run, and leaves the page's step and other requests", async () => {
+    const page = await byHand();
+    tick(page, ['Cinderwax Candle']);
+    await page.start();
+    const boots = rowOf(page, 'Fenwalker Boots');
+    await page.prepareOnly(boots);
+    page.step = 2;
+    const [call] = page.waitingOf(boots);
+    await page.savePaste(call.id, fenced({ records: [{ key: { prop: 'item', name: 'Fenwalker Boots', source: 'TTR' }, verdict: 'keep', why: 'Right as it is.' }] }), { only: boots });
+    expect(page.problemOf).toBe(boots.id);
+    expect(page.waitingOf(boots)).toHaveLength(0);
+    expect(page.waiting).toHaveLength(1);
+    expect(page.step).toBe(2);
+  });
+
+  it('names the compendia one entry goes to, ticked or not', async () => {
+    const page = await reopened();
+    expect(page.compendiaOf(rowOf(page, 'Fenwalker Boots')).map((c) => c.key)).toEqual(['item']);
+  });
+
+  it('tells which decisions a part can take', async () => {
+    const page = await reopened();
+    const boots = rowOf(page, 'Fenwalker Boots');
+    expect(page.partsOf(boots)[0].can).toEqual([]);
+    await page.prepareOnly(boots);
+    expect(page.partsOf(boots)[0].can).toEqual(['redo']);
+  });
+});
+
 describe('one entry at a time, after review', () => {
   const byHand = async () => {
     const agent = new AgentPick({

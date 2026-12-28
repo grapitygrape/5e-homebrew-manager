@@ -17,6 +17,11 @@
  *   once the page has nothing else to do. `act` saves unsaved edits and waits
  *   for every read before it does anything, or `problem` says why it can't.
  *
+ * PREPARE AND SEND
+ *   Both go through `act`. The page holds a run that asks the agent, so it goes
+ *   on when the card closes (`runState` says whose it is). A send is the tab's
+ *   own, kept by page (`Sends`), so a tab made later shows it too.
+ *
  * REUSE NOTES
  *   - Getters, not $derived: a card asks for them a few times a draw, and the
  *     page's own values are already derived.
@@ -30,7 +35,13 @@ import {
   type SendGroup,
   type SendRow,
 } from '#lib/engine/foundry/send-rows.ts';
+import { worldLabel } from '#lib/engine/foundry/world-label.ts';
+import type { FoundryInstall } from '#lib/data/config.ts';
+import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
+import type { ExportOutcome, ExportProgress } from '#lib/foundry-export.ts';
+import { tooOldToSend } from '#lib/foundry-send.ts';
 import { foundry } from '#lib/state/foundry.svelte.ts';
+import { worldKey } from '#lib/state/world-pick.svelte.ts';
 import type {
   Prepared,
   RowPart,
@@ -87,6 +98,35 @@ const PARTS: Readonly<Record<string, [string, string]>> = {
   monster: ['trait or action', 'traits and actions'],
 };
 
+/** What a send from the tab left, for the entry and world it was for. */
+interface Sent {
+  row: string;
+  world: string;
+  outcome: ExportOutcome | null;
+  /** Why it stopped; '' when it didn't. */
+  error: string;
+}
+
+class Sends {
+  /** The row being sent; '' when none is. */
+  row = $state('');
+  progress = $state.raw<ExportProgress | null>(null);
+  last = $state.raw<Sent | null>(null);
+}
+
+const sends = new WeakMap<SendPage, Sends>();
+function sendsOf(page: SendPage): Sends {
+  let own = sends.get(page);
+  if (!own) sends.set(page, (own = new Sends()));
+  return own;
+}
+
+/**
+ * Whose work is going on, as an entry's card tells it: its own run or send,
+ * another's, or only a read of the file.
+ */
+export type RunState = '' | 'preparing' | 'sending' | 'other' | 'reading';
+
 /** A part that is the entry itself: a creature's own record beside its traits. */
 const isWhole = (row: SendRow, part: RowPart): boolean =>
   part.id.startsWith(`${row.prop.toLowerCase()}|`);
@@ -115,7 +155,12 @@ export class FoundryTab {
   #reading: Promise<void> | null = null;
   /** `act` is saving, and reads the file itself after. */
   #saving = false;
-  #acting = false;
+  #acting = $state(false);
+  /** Cards opened and closed, so `act` can tell its card was left. */
+  #turns = 0;
+  /** The entry and world Replace was asked about. */
+  #replacing = $state('');
+  readonly #sends: Sends | null;
 
   /** `saveFirst`: saves unsaved edits; '' when saved, else why not. */
   constructor(deps: {
@@ -123,6 +168,7 @@ export class FoundryTab {
     saveFirst: () => Promise<string>;
   }) {
     this.page = deps.page;
+    this.#sends = deps.page ? sendsOf(deps.page) : null;
     this.#saveFirst = deps.saveFirst;
   }
 
@@ -151,6 +197,8 @@ export class FoundryTab {
   set open(card: FoundryCard | null) {
     this.#held = card && card !== 'image' ? (this.row?.id ?? '') : '';
     this.#open = card;
+    this.#turns++;
+    this.#replacing = '';
     this.#say('');
   }
 
@@ -177,6 +225,18 @@ export class FoundryTab {
     );
   }
 
+  /** ", with its 4 features", or ''. */
+  get withParts(): string {
+    const { row } = this;
+    const names = row && PARTS[row.prop];
+    const parts = names
+      ? this.#parts(row).filter((p) => !isWhole(row, p)).length
+      : 0;
+    return names && parts
+      ? `, with its ${formatNumber(parts)} ${plural(parts, ...names)}`
+      : '';
+  }
+
   get heading(): { name: string; about: string } {
     const { row } = this;
     if (!row) return { name: '', about: '' };
@@ -184,16 +244,7 @@ export class FoundryTab {
     if (row.id.startsWith('rule:'))
       return { name: row.name, about: 'One journal' };
     const kind = KIND_OF_PROP[row.prop] ?? KIND[row.group];
-    const names = PARTS[row.prop];
-    const parts = names
-      ? this.#parts(row).filter((p) => !isWhole(row, p)).length
-      : 0;
-    return {
-      name: row.name,
-      about: parts
-        ? `${kind}, with its ${formatNumber(parts)} ${plural(parts, ...names)}`
-        : kind,
-    };
+    return { name: row.name, about: `${kind}${this.withParts}` };
   }
 
   /** Why there are no cards, or only Image; '' when there are. */
@@ -243,6 +294,26 @@ export class FoundryTab {
     return this.page?.partsOf(row) ?? [];
   }
 
+  /** What several of its parts are called together. */
+  #many(row: SendRow, parts: RowPart[]): string {
+    return PARTS[row.prop] && !parts.some((p) => isWhole(row, p))
+      ? PARTS[row.prop][1]
+      : 'parts';
+  }
+
+  /** What of the entry goes without what Prepare would give it; '' when nothing does. */
+  get asText(): string {
+    const { row } = this;
+    if (!row) return '';
+    const parts = this.#parts(row);
+    const n = parts.filter((p) =>
+      ['look', 'new', 'text-only'].includes(p.stand),
+    ).length;
+    if (!n) return '';
+    if (parts.length === 1) return 'It goes as text.';
+    return `${formatNumber(n)} of its ${this.#many(row, parts)} ${n === 1 ? 'goes' : 'go'} as text.`;
+  }
+
   /** The cursor's object, not the saved one: that is what Image writes to. */
   #image(): CardLine {
     const path = this.#at ? iconSlots(this.#at.entity)[0].value : '';
@@ -259,10 +330,7 @@ export class FoundryTab {
     const card = { id: 'prepare', tone: 'plain', off: false, next } as const;
     if (!parts.length)
       return { ...card, line: 'Nothing to prepare', off: true, next: false };
-    const many =
-      PARTS[row.prop] && !parts.some((p) => isWhole(row, p))
-        ? PARTS[row.prop][1]
-        : 'parts';
+    const many = this.#many(row, parts);
     const at = (stand: Prepared) =>
       parts.filter((p) => p.stand === stand).length;
     /** "1 of 4 features needs a look", or `alone` for an entry that is one part. */
@@ -327,6 +395,128 @@ export class FoundryTab {
     };
   }
 
+  // ---- prepare and send ----
+
+  /** The world the cards are about. */
+  get world(): BridgeClientInfo | undefined {
+    return this.page?.world.world(foundry.status.clients);
+  }
+
+  get runState(): RunState {
+    const { page, row } = this;
+    if (!page) return '';
+    const sending = this.#sends!.row;
+    if (sending) return sending === row?.id ? 'sending' : 'other';
+    if (!page.busy) return '';
+    if (row && page.running === row.id) return 'preparing';
+    return page.phase === 'reading-file' ? 'reading' : 'other';
+  }
+
+  /** A press can't be taken now. */
+  get blocked(): boolean {
+    return this.#acting || !!this.runState;
+  }
+
+  /** `page.prepareOnly` for the entry as saved. */
+  async prepare(again = false): Promise<void> {
+    await this.act(() => this.page!.prepareOnly(this.row!, { again }));
+  }
+
+  async askAgain(id: string, note: string): Promise<void> {
+    await this.act(() => this.page!.askAgain(id, note, { only: this.row! }));
+  }
+
+  looksRight(id: string): Promise<void> {
+    return this.#decide((page) => page.looksRight(id));
+  }
+
+  asTextOnly(id: string): Promise<void> {
+    return this.#decide((page) => page.asTextOnly(id));
+  }
+
+  /** A decision runs nothing, so what stopped it is this action's to say. */
+  async #decide(fn: (page: SendPage) => Promise<void>): Promise<void> {
+    await this.act(async () => {
+      await fn(this.page!);
+      if (this.page!.problem) throw new Error(this.page!.problem);
+    });
+  }
+
+  /** Keep a chat's answer, pasted for one of the entry's requests. */
+  async paste(call: string, text: string): Promise<void> {
+    await this.act(() =>
+      this.page!.savePaste(call, text, { only: this.row! }),
+    );
+  }
+
+  /** The question before an entry that's there is replaced. */
+  get replacing(): boolean {
+    return !!this.#replacing && this.#replacing === this.#target;
+  }
+
+  set replacing(on: boolean) {
+    this.#replacing = on ? this.#target : '';
+  }
+
+  get #target(): string {
+    const { row, world } = this;
+    return row && world ? `${row.id}\n${worldKey(world)}` : '';
+  }
+
+  /** Send the entry to the chosen world. `installs`: to name the world in the book's notes. */
+  async send(installs: FoundryInstall[] = []): Promise<void> {
+    const to = this.world;
+    const sends = this.#sends;
+    this.#replacing = '';
+    if (!to || !sends || sends.row || tooOldToSend(to)) return;
+    await this.act(async () => {
+      const page = this.page!;
+      const row = this.row!;
+      const about = { row: row.id, world: worldKey(to) };
+      let step = '';
+      sends.row = row.id;
+      sends.progress = null;
+      sends.last = null;
+      try {
+        const outcome = await page.sendOnly(row, to, {
+          onProgress: (p) => {
+            sends.progress = p;
+            step = p.step;
+          },
+        });
+        sends.last = { ...about, outcome, error: '' };
+        void page.sent(worldLabel(to, installs));
+      } catch (e) {
+        const error = [step, errorText(e)].filter(Boolean).join(': ');
+        sends.last = { ...about, outcome: null, error };
+      } finally {
+        sends.row = '';
+      }
+    });
+  }
+
+  get #last(): Sent | null {
+    const last = this.#sends?.last;
+    return last && `${last.row}\n${last.world}` === this.#target ? last : null;
+  }
+
+  /** What the last send of this entry to this world did; null for none. */
+  get outcome(): ExportOutcome | null {
+    return this.#last?.outcome ?? null;
+  }
+
+  get sendError(): string {
+    return this.#last?.error ?? '';
+  }
+
+  get progress(): ExportProgress | null {
+    return this.#sends?.progress ?? null;
+  }
+
+  clearOutcome(): void {
+    if (this.#sends) this.#sends.last = null;
+  }
+
   // ---- the saved file ----
 
   /** Read the file for the save numbered `saved`, unless that's done; while the page is busy, call it again after. */
@@ -380,6 +570,7 @@ export class FoundryTab {
     const { page } = this;
     if (!page || this.#acting) return undefined;
     const id = this.#held || this.row?.id;
+    const turns = this.#turns;
     this.#acting = true;
     this.#say('');
     try {
@@ -391,7 +582,11 @@ export class FoundryTab {
       while (this.#behind) await this.#catchUp();
       if (page.busy) return void this.#say(BUSY);
       if (page.loadError) return undefined;
-      if (!id || this.row?.id !== id) return void this.#say(GONE);
+      if (!id || this.row?.id !== id) {
+        // They went Back and on to something else: nothing to tell them.
+        if (this.#turns !== turns) return undefined;
+        return void this.#say(GONE);
+      }
       return await fn();
     } catch (e) {
       this.#say(errorText(e));

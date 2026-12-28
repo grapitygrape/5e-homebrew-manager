@@ -1,8 +1,8 @@
 <!--
   FoundryTabPane - the Homebrew Builder's Foundry tab: the entry under the
   cursor, the world it's about, and its cards (CardList), or one of them opened
-  over the list with Back. Image is IconPickerPane, in dev builds that found
-  Foundry's icons (`index`).
+  over the list with Back: Image (IconPickerPane, in dev builds that found
+  Foundry's icons, `index`), PrepareCard or SendCard.
   The state is lib/state/foundry-tab.svelte.ts, kept by OutlinePane so an open
   card is still open after a look at another tab. While this is on screen it
   tells that state where the cursor is, when the file was saved, and to look
@@ -12,6 +12,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import WorldRow from '#lib/components/foundry-send/WorldRow.svelte';
+  import type { FoundryInstall } from '#lib/data/config.ts';
   import { INTAKE_CHANGED } from '#lib/intake-agent.ts';
   import type { FoundryIconIndex } from '#lib/state/foundry-icons.svelte.ts';
   import type {
@@ -24,6 +25,8 @@
   import StatusText from '#lib/ui/StatusText.svelte';
   import IconPickerPane from '../IconPickerPane.svelte';
   import CardList, { CARDS } from './CardList.svelte';
+  import PrepareCard from './PrepareCard.svelte';
+  import SendCard from './SendCard.svelte';
 
   let {
     ctl,
@@ -72,13 +75,19 @@
     return () => window.removeEventListener(INTAKE_CHANGED, changed);
   });
 
+  let installs = $state<FoundryInstall[]>([]);
   let root: HTMLElement;
   /** Open a card, or go back with null. The button pressed goes away, so focus moves to the one that undoes it. */
   async function show(card: FoundryCard | null): Promise<void> {
     const next = card ? 'foundry-back' : `foundry-card-${open}`;
     tab.open = card;
     await tick();
-    root?.querySelector<HTMLElement>(`[data-action="${next}"]`)?.focus();
+    const find = (selector: string) => root?.querySelector<HTMLElement>(selector);
+    // That card may be off now, or not listed: then the first that isn't.
+    (
+      find(`[data-action="${next}"]:enabled`) ??
+      find('[data-action^="foundry-card-"]:enabled')
+    )?.focus();
   }
 </script>
 
@@ -98,7 +107,7 @@
           page.worldOpen && 'foundry-tab-world-open',
         ]}
       >
-        <WorldRow {page} />
+        <WorldRow {page} disabled={tab.runState === 'sending'} bind:installs />
       </div>
     </header>
     {#if page.checkProblem}
@@ -117,6 +126,9 @@
 
   {#if ctl.parseError && !held}
     <EmptyState variant="error">{ctl.parseError}</EmptyState>
+    {#if page?.loadError}
+      <EmptyState variant="error">{tab.nothing}</EmptyState>
+    {/if}
   {:else if page && !page.entries && !page.loadError}
     <EmptyState>Reading the file…</EmptyState>
   {:else}
@@ -143,6 +155,10 @@
       </div>
       {#if open === 'image' && index}
         <div class="foundry-tab-image"><IconPickerPane {ctl} {index} /></div>
+      {:else if open === 'prepare'}
+        <PrepareCard {tab} />
+      {:else if open === 'send'}
+        <SendCard {tab} {installs} />
       {/if}
     {:else if cards.length}
       <CardList {cards} onopen={(card) => void show(card)} />

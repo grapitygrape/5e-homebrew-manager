@@ -468,6 +468,20 @@ describe('acting on the entry', () => {
     expect(tab.problem).toBe('');
   });
 
+  it('act ends without a word when Back was pressed and the cursor is elsewhere', async () => {
+    let tab: FoundryTab;
+    tab = await at('spell', LASH, true, async () => {
+      tab.follow({ prop: 'subclass', entity: FURY, dirty: false });
+      tab.open = null;
+      return '';
+    });
+    tab.open = 'send';
+    const fn = vi.fn(async () => 1);
+    await tab.act(fn);
+    expect(fn).not.toHaveBeenCalled();
+    expect(tab.problem).toBe('');
+  });
+
   it('a failure is said, and gone at the next try', async () => {
     const tab = await at('spell', LASH);
     tab.open = 'send';

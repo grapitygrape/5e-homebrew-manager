@@ -74,6 +74,12 @@ export function formatNumber(n: number): string {
   return integerFormat.format(n);
 }
 
+/** The first few by name, then "and N more". */
+export function listNames(named: readonly { name: string }[], first = 3): string {
+  const shown = named.slice(0, first).map((n) => n.name).join(', ');
+  return named.length > first ? `${shown} and ${formatNumber(named.length - first)} more` : shown;
+}
+
 /** Pick singular or plural form by count (`many` defaults to `${one}s`). */
 export function plural(n: number, one: string, many = `${one}s`): string {
   return n === 1 ? one : many;
