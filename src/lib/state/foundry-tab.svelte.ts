@@ -17,6 +17,13 @@
  *   once the page has nothing else to do. `act` saves unsaved edits and waits
  *   for every read before it does anything, or `problem` says why it can't.
  *
+ * WHAT COMES NEXT
+ *   Each card says whether it's something to do now (`next`); `cards` leaves
+ *   that to the first of Prepare, Send and Update, and to none while something
+ *   runs for the entry. So one card, or none, has the gold border. Send is
+ *   next only while the world has nothing of the entry: from then on what's
+ *   new goes with Update, which keeps the edits made there.
+ *
  * PREPARE AND SEND
  *   Both go through `act`. The page holds a run that asks the agent, so it goes
  *   on when the card closes (`runState` says whose it is). The page also says
@@ -58,7 +65,13 @@ import {
   type LabelledCopy,
 } from '#lib/engine/foundry/found-copies.ts';
 import { iconSlots } from '#lib/engine/foundry/icon-edit.ts';
-import { inWorldText, isGone, sentOn } from '#lib/engine/foundry/send-log.ts';
+import {
+  inModule,
+  inWorldText,
+  isGone,
+  sentOn,
+  type InWorld,
+} from '#lib/engine/foundry/send-log.ts';
 import {
   rowAt,
   type SendGroup,
@@ -78,8 +91,10 @@ import { EntryUpdate } from '#lib/state/entry-update.svelte.ts';
 import { foundry } from '#lib/state/foundry.svelte.ts';
 import {
   BUSY,
+  OLD_MODULE,
   REST_MS,
   targetOf,
+  TODO,
   WorldQueue,
   writesOf,
   type Writes,
@@ -147,15 +162,21 @@ const PARTS: Readonly<Record<string, [string, string]>> = {
  */
 export type RunState = '' | 'preparing' | 'sending' | 'other' | 'reading';
 
+const DOING: Readonly<Record<Written['did'], string>> = {
+  send: 'Sending',
+  update: 'Updating',
+  undo: 'Undoing the last update of',
+};
+
 /** Whether it's known if an entry is in the world: the log or the world says, or neither does yet, or the world can't be read. */
 export type Presence = 'known' | 'reading' | 'unread';
 
 /**
  * What the chosen world has of an entry: `new`: it never had it; `there`: it, or
- * some of it; `gone`: nothing any more, and no update lost it. `reading`: not
- * known yet; `unknown`: it couldn't be told.
+ * some of it; `gone`: nothing any more, and no update lost it; `module`: only a
+ * module there has it. `reading`: not known yet; `unknown`: it couldn't be told.
  */
-export type Stand = 'reading' | 'unknown' | 'new' | 'gone' | 'there';
+export type Stand = 'reading' | 'unknown' | 'new' | 'gone' | 'module' | 'there';
 
 /** What the world is asked for View. */
 interface Question {
@@ -184,8 +205,8 @@ const isWhole = (row: SendRow, part: RowPart): boolean =>
   part.id.startsWith(`${row.prop.toLowerCase()}|`);
 
 const GONE = "This entry isn't in the saved file any more.";
-/** Stands that leave Prepare something to do. */
-const TODO: ReadonlySet<Prepared> = new Set(['look', 'changed', 'new']);
+/** The cards that can be the next step, the first to do first. */
+const STEPS: readonly FoundryCard[] = ['prepare', 'send', 'update'];
 
 export class FoundryTab {
   /** Send to Foundry for this file; null for one that isn't in the homebrew folder. */
@@ -218,8 +239,8 @@ export class FoundryTab {
   #looked = $state.raw<Record<string, Looked>>({});
   /** The `id` of the question left for the card to ask; '' for none. */
   #unasked = $state('');
-  /** Why the last press on a copy failed, and the question it was for. */
-  #openFailed = $state.raw<{ id: string; why: string } | null>(null);
+  /** The question the last press on a copy was for, and why it failed; '' when it opened. */
+  #opened = $state.raw<{ id: string; why: string } | null>(null);
 
   /** `saveFirst`: saves unsaved edits; '' when saved, else why not. */
   constructor(deps: {
@@ -259,7 +280,9 @@ export class FoundryTab {
     this.#open = card;
     this.#turns++;
     this.dropQuestions();
-    this.#openFailed = null;
+    this.#opened = null;
+    // Said of a request on the card that was open.
+    if (this.page) this.page.note = '';
     this.#say('');
     if (card === 'view') void this.look();
     if (card === 'update' || this.sendCompares)
@@ -351,15 +374,17 @@ export class FoundryTab {
         page.phase === 'reading-file' || this.#saved !== this.#read;
       return this.#at && (this.#at.dirty || unread) ? [this.#image()] : [];
     }
-    const parts = this.#parts(row);
-    const ready = !TODO.has(page.prepared(row));
-    return [
+    const cards = [
       this.#image(),
-      this.#prepare(row, parts, !ready),
-      this.#send(page, row, ready),
+      this.#prepare(row, this.#parts(row), TODO.has(page.prepared(row))),
+      this.#send(page, row),
       this.#view(),
       this.updating.line,
     ];
+    const next = this.doing
+      ? undefined
+      : STEPS.find((id) => cards.some((c) => c.id === id && c.next));
+    return cards.map((c) => ({ ...c, next: c.id === next }));
   }
 
   #parts(row: SendRow): RowPart[] {
@@ -373,16 +398,37 @@ export class FoundryTab {
       : 'parts';
   }
 
+  /** What the entries of a request to answer by hand are called, one and several. */
+  get asked(): readonly [string, string] {
+    const { row } = this;
+    const names = row && PARTS[row.prop];
+    if (!names) return ['entry', 'entries'];
+    return this.#parts(row).some((p) => isWhole(row, p))
+      ? ['part', 'parts']
+      : names;
+  }
+
+  /** Prepare has something to do, and nothing was prepared before. */
+  get isUnprepared(): boolean {
+    const { page, row } = this;
+    return (
+      !!page && !!row && TODO.has(page.prepared(row)) && !page.hasPrepared(row)
+    );
+  }
+
   /** What of the entry goes without what Prepare would give it; '' when nothing does. */
   get asText(): string {
-    const { row } = this;
-    if (!row) return '';
+    const { page, row } = this;
+    if (!page || !row) return '';
     const parts = this.#parts(row);
-    const n = parts.filter((p) =>
-      ['look', 'new', 'text-only'].includes(p.stand),
+    const n = parts.filter(
+      (p) =>
+        ['look', 'new', 'text-only'].includes(p.stand) ||
+        (p.stand === 'changed' && !page.hasPrepared(row)),
     ).length;
     if (!n) return '';
-    if (parts.length === 1) return 'It goes as text.';
+    if (parts.length === 1)
+      return `${parts[0].stand === 'text-only' ? 'It' : "It isn't prepared, so it"} goes as text, with nothing to press.`;
     return `${formatNumber(n)} of its ${this.#many(row, parts)} ${n === 1 ? 'goes' : 'go'} as text.`;
   }
 
@@ -402,6 +448,7 @@ export class FoundryTab {
     const card = { id: 'prepare', tone: 'plain', off: false, next } as const;
     if (!parts.length)
       return { ...card, line: 'Nothing to prepare', off: true, next: false };
+    if (this.doing === 'prepare') return { ...card, line: 'Preparing…' };
     const many = this.#many(row, parts);
     const at = (stand: Prepared) =>
       parts.filter((p) => p.stand === stand).length;
@@ -441,7 +488,7 @@ export class FoundryTab {
     return { ...card, line: 'Ready', tone: 'good' };
   }
 
-  #send(page: SendPage, row: SendRow, ready: boolean): CardLine {
+  #send(page: SendPage, row: SendRow): CardLine {
     const card = {
       id: 'send',
       tone: 'plain',
@@ -449,19 +496,55 @@ export class FoundryTab {
       next: false,
     } as const;
     if (!page.worldOpen) return { ...card, line: this.noWorld, off: true };
-    const { presence } = this;
+    if (this.doing === 'send') return { ...card, line: 'Sending…' };
+    const { presence, stand, world } = this;
     if (presence === 'reading')
       return { ...card, line: 'Reading what the world has…' };
     if (presence === 'unread')
       return { ...card, line: "Couldn't read what's there", tone: 'warning' };
+    const canSend = !world || !tooOldToSend(world);
+    if (stand === 'new')
+      return { ...card, line: inWorldText({ is: 'not-sent' }), next: canSend };
     const there = page.inWorld(row);
+    if (stand === 'there' || stand === 'module')
+      return { ...card, ...this.#sentLine(page, row, there) };
     return {
       ...card,
-      // That the file is ahead of Foundry is Prepare's and Update's to say.
-      line: there.is === 'changed' ? sentOn(there.at) : inWorldText(there),
-      tone:
-        there.is === 'removed' || there.is === 'links' ? 'warning' : 'plain',
-      next: ready && (there.is === 'not-sent' || there.is === 'removed'),
+      line: inWorldText({ is: 'removed' }),
+      tone: 'warning',
+      next: canSend && stand !== 'unknown',
+    };
+  }
+
+  /** What Send says of an entry that's in the world, or in a module there. */
+  #sentLine(
+    page: SendPage,
+    row: SendRow,
+    there: InWorld,
+  ): globalThis.Pick<CardLine, 'line' | 'tone'> {
+    const { updating } = this;
+    const sent = sentOn(there.at);
+    // No other card says these for a module, or an older one.
+    if (updating.inModule)
+      return {
+        line: `${sent} to a module${updating.isBehind ? ', changed since' : ''}`,
+        tone: 'plain',
+      };
+    if (updating.isCurrent && updating.comparison!.lost.length)
+      return {
+        line: `${sent}, ${this.isLost ? '' : 'some of it '}lost by an update`,
+        tone: 'warning',
+      };
+    if (there.is === 'removed')
+      return { line: `${sent}, some of it removed there`, tone: 'plain' };
+    if (updating.tooOld) return { line: inWorldText(there), tone: 'plain' };
+    // That the file is ahead of Foundry is Prepare's and Update's to say.
+    return {
+      line:
+        there.is === 'changed' || there.is === 'links'
+          ? sent
+          : inWorldText(there),
+      tone: 'plain',
     };
   }
 
@@ -481,12 +564,8 @@ export class FoundryTab {
     } as const;
     const { world, copies, unread } = this;
     if (!world) return { ...card, line: this.noWorld, off: true };
-    if (this.tooOldToView)
-      return {
-        ...card,
-        line: 'The module in this world needs updating',
-        off: true,
-      };
+    // Not off: the card says what to do.
+    if (this.tooOldToView) return { ...card, line: OLD_MODULE };
     if (this.lookProblem && !this.looking)
       return {
         ...card,
@@ -507,11 +586,13 @@ export class FoundryTab {
         line: `${copies.length ? formatNumber(copies.length) : 'None'} found in ${world.world}, ${formatNumber(unread.length)} ${plural(unread.length, 'compendium')} couldn't be read`,
         tone: 'warning',
       };
+    const n = copies.length;
+    if (!n) return { ...card, line: `Not in ${world.world}` };
+    const isOthers =
+      this.stand === 'new' && !copies.some((c) => c.ours || c.sentFromHere);
     return {
       ...card,
-      line: copies.length
-        ? `${formatNumber(copies.length)} found in ${world.world}`
-        : `Not in ${world.world}`,
+      line: `${formatNumber(n)} found${isOthers ? `, from ${plural(n, 'another source', 'other sources')}` : ` in ${world.world}`}`,
     };
   }
 
@@ -532,6 +613,26 @@ export class FoundryTab {
     return page.phase === 'reading-file' ? 'reading' : 'other';
   }
 
+  /** What runs for this entry now; '' for nothing. */
+  get doing(): 'prepare' | Written['did'] | '' {
+    const { runState } = this;
+    if (runState === 'preparing') return 'prepare';
+    return runState === 'sending' ? this.#writes!.doing || 'send' : '';
+  }
+
+  /** What else runs, so nothing can be started here: "Preparing Grave Bloom"; '' for nothing. */
+  get otherWork(): string {
+    const { page } = this;
+    if (!page || this.runState !== 'other') return '';
+    const id = page.sending ?? page.running;
+    const what =
+      page.sending === null
+        ? 'Preparing'
+        : DOING[this.#writes!.doing || 'send'];
+    const name = page.rows.find((r) => r.id === id)?.name;
+    return `${what} ${name ?? 'entries on the Send to Foundry page'}`;
+  }
+
   /** A press can't be taken now. */
   get blocked(): boolean {
     return this.#acting || !!this.runState;
@@ -539,7 +640,10 @@ export class FoundryTab {
 
   get presence(): Presence {
     const { page, row } = this;
-    if (!page || !row || page.lineOf(row) || page.present) return 'known';
+    if (!page || !row || page.present) return 'known';
+    const line = page.lineOf(row);
+    // The last send doesn't say whether the world has one from before that.
+    if (line && !inModule(line)) return 'known';
     return page.checkProblem ? 'unread' : 'reading';
   }
 
@@ -550,16 +654,41 @@ export class FoundryTab {
       return presence === 'reading' ? 'reading' : 'unknown';
     const { is } = page.inWorld(row);
     if (is === 'not-sent') return 'new';
-    if (updating.isGone) return 'gone';
     const line = page.lineOf(row);
     const { present } = page;
-    if (is !== 'removed' || !line || !present || !isGone(line, present))
-      return 'there';
+    const noneLeft =
+      is === 'removed' && !!line && !!present && isGone(line, present);
+    if (updating.inModule) {
+      const ids = new Set(line!.docs.map((d) => d.slice(d.lastIndexOf('.'))));
+      const own = [...present!.uuids].some(
+        (u) =>
+          u.startsWith('Compendium.world.') &&
+          ids.has(u.slice(u.lastIndexOf('.'))),
+      );
+      // From a send before the one to the module.
+      if (own) return 'there';
+      return noneLeft ? 'gone' : 'module';
+    }
+    if (updating.isGone) return 'gone';
+    if (!noneLeft) return 'there';
     // It came back since, or an update lost it: its Undo has the only copy.
     if (updating.isCurrent) return 'there';
     // No update from here ever went to such a world.
     if (updating.tooOld) return 'gone';
     return updating.problem ? 'unknown' : 'reading';
+  }
+
+  /** An update lost all of it: its Undo has the only copy. */
+  get isLost(): boolean {
+    const { page, row, updating } = this;
+    const line = row && page?.lineOf(row);
+    return (
+      updating.isCurrent &&
+      updating.comparison!.lost.length > 0 &&
+      !!line &&
+      !!page!.present &&
+      isGone(line, page!.present)
+    );
   }
 
   /** The open Send card needs to know what the world has: for a question, or to tell whether an update lost the entry. */
@@ -650,18 +779,23 @@ export class FoundryTab {
       const isFree =
         stand === 'new' ||
         stand === 'gone' ||
+        stand === 'module' ||
         // Unless the world was read again meanwhile, and has some of it.
         (wasGone && (stand === 'reading' || page.present === wasPresent));
       if (!replace && !isFree) return;
       // Another send can have started while this one saved.
       if (page.sending !== null) throw new Error(BUSY);
       const target = targetOf(row, to);
-      const about = { did: 'send', target, seen: false } as const;
+      const about = {
+        did: 'send',
+        target,
+        world: to.world,
+        seen: false,
+      } as const;
       let step = '';
       let version = '';
       let last: Written;
-      writes.progress = null;
-      writes.last = null;
+      writes.start('send');
       try {
         const outcome = await page.sendOnly(row, to, {
           onProgress: (p) => {
@@ -683,7 +817,7 @@ export class FoundryTab {
     });
   }
 
-  /** What the last send, update or undo of this entry in this world came to; null for none. */
+  /** What the last send, update or undo of this entry in this world came to, or in any with none open; null for none. */
   get lastWritten(): Written | null {
     return this.#writes?.lastOf(this.page!, this.row, this.world) ?? null;
   }
@@ -699,7 +833,7 @@ export class FoundryTab {
     if (last) last.seen = true;
   }
 
-  /** What the last send of this entry to this world did; null for none. */
+  /** What the last send of this entry did; null for none. */
   get outcome(): ExportOutcome | null {
     return this.#lastSend?.outcome ?? null;
   }
@@ -864,9 +998,10 @@ export class FoundryTab {
     const turns = this.#turns;
     // The card was left, or is about something else.
     const left = () => q.id !== this.toFind || turns !== this.#turns;
-    this.#openFailed = null;
+    this.#opened = null;
     try {
       await openInFoundry(q.world.clientId, copy.uuid);
+      if (!left()) this.#opened = { id: q.id, why: '' };
     } catch (e) {
       if (left()) return;
       await this.look({ again: true });
@@ -875,7 +1010,7 @@ export class FoundryTab {
         !this.lookProblem &&
         !this.unread.length &&
         !this.copies?.some((c) => c.uuid === copy.uuid);
-      this.#openFailed = {
+      this.#opened = {
         id: q.id,
         why: gone
           ? `The copy in ${copyPlace(copy)} isn't there any more.`
@@ -886,8 +1021,14 @@ export class FoundryTab {
 
   /** Why the last press on a copy opened nothing, or ''. */
   get openProblem(): string {
-    const failed = this.#openFailed;
-    return failed?.id === this.toFind ? failed.why : '';
+    const last = this.#opened;
+    return last?.id === this.toFind ? last.why : '';
+  }
+
+  /** The last press on a copy opened it. */
+  get hasOpened(): boolean {
+    const last = this.#opened;
+    return last?.id === this.toFind && !last.why;
   }
 
   // ---- the saved file ----

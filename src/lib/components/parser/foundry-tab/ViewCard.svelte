@@ -1,7 +1,8 @@
 <!--
   ViewCard - the Foundry tab's View: every copy of the entry in the chosen
   world, where it is and what it is. A press opens it in Foundry. It writes
-  nothing, so it works while a run or a send goes on.
+  nothing, so it works while a run or a send goes on. With no world open it
+  says so.
   What was found, and when it's asked for, is lib/state/foundry-tab.svelte.ts.
 -->
 <script lang="ts">
@@ -11,43 +12,67 @@
   import { radioactive } from '#lib/state/radioactive.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
+  import { press } from './press.ts';
 
   let { tab }: { tab: FoundryTab } = $props();
 
   const world = $derived(tab.world);
   const copies = $derived(tab.copies);
   const unread = $derived(tab.unread);
+
+  let root = $state<HTMLElement>();
 </script>
 
-{#if world}
-  <div class="view-card">
-    {#if tab.tooOldToView}
+{#snippet lookAgain()}
+  <div>
+    <Button
+      size="small"
+      data-action="look-again"
+      disabled={tab.looking}
+      onclick={() =>
+        void press(
+          () => root,
+          () => tab.look(),
+          '[data-action="look-again"], [data-action="open-copy"]',
+        )}
+    >
+      Try again
+    </Button>
+  </div>
+{/snippet}
+
+{#if tab.row}
+  <div
+    class="view-card"
+    role="group"
+    aria-label="View in Foundry"
+    tabindex="-1"
+    bind:this={root}
+  >
+    {#if !world}
+      <p>{tab.noWorld}.</p>
+    {:else if tab.tooOldToView}
       <OldModuleNote />
     {:else}
       {#if tab.openProblem}
         <StatusText as="p" variant="error" role="status">
           {tab.openProblem}
         </StatusText>
+      {:else if tab.hasOpened}
+        <p role="status">Opened in Foundry.</p>
       {/if}
       {#if tab.lookProblem}
         <StatusText as="p" variant="error" role="status">
           Couldn't look in {world.world}: {tab.lookProblem}
         </StatusText>
-        <div>
-          <Button
-            size="small"
-            data-action="look-again"
-            onclick={() => void tab.look()}
-          >
-            Try again
-          </Button>
-        </div>
+        {@render lookAgain()}
       {/if}
 
       {#if unread.length}
         <StatusText as="p" variant="warning" role="status">
           Couldn't look in {unread.join(', ')}. A copy there isn't listed.
         </StatusText>
+        {#if !tab.lookProblem}{@render lookAgain()}{/if}
       {:else if copies && !copies.length}
         <p>Not in {world.world}.</p>
       {/if}
@@ -59,7 +84,7 @@
         <p class="view-card-muted">Click one to open it in Foundry.</p>
       {/if}
       {#if copies?.length}
-        <ul class="view-copies">
+        <ul class="foundry-tab-list">
           {#each copies as copy (copy.uuid)}
             <li>
               <button
@@ -109,23 +134,6 @@
   }
 
   /* ── View Card - Copies ───────────────────────────────────────────────── */
-  .view-copies {
-    margin: 0;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    list-style: none;
-
-    & li {
-      padding-block: var(--space-2);
-      padding-inline: var(--space-3);
-    }
-
-    & li + li {
-      border-block-start: 1px solid var(--border);
-    }
-  }
-
   .view-copy {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

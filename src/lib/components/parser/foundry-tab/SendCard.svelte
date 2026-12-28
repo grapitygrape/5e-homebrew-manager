@@ -2,7 +2,8 @@
   SendCard - the Foundry tab's Send: where the entry goes and Send. One that's
   there goes to Update instead, or is replaced, once it has listed the edits
   that would lose. One that may be there, as the world couldn't be read, asks
-  first too. Then what the send did.
+  first too. Then what the send did, also once its world is closed.
+  Which of these it is, is the tab's `stand`. Focus after a press: press.ts.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -11,6 +12,7 @@
   import SendProblems from '#lib/components/foundry-send/SendProblems.svelte';
   import SendProgress from '#lib/components/foundry-send/SendProgress.svelte';
   import type { FoundryInstall } from '#lib/data/config.ts';
+  import { MANUAL_STEPS } from '#lib/foundry-export.ts';
   import { tooOldToSend } from '#lib/foundry-send.ts';
   import type {
     FoundryCard,
@@ -19,6 +21,7 @@
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import { formatNumber, listNames, plural } from '#lib/util.ts';
+  import { press } from './press.ts';
   import RunNote from './RunNote.svelte';
 
   let {
@@ -60,9 +63,19 @@
     tab.outcome?.packs.reduce((n, p) => n + p.written, 0) ?? 0,
   );
 
+  /** The send left some of this entry for a person. */
+  const byHand = $derived(
+    !!page &&
+      !!row &&
+      !!tab.outcome?.manualSteps &&
+      page.manual.some((m) => row.records.includes(m.id)),
+  );
+
   const updating = $derived(tab.updating);
   /** It's there, and what differs can be told. */
-  const canCompare = $derived(there && !unread && !updating.tooOld);
+  const canCompare = $derived(
+    there && !unread && !updating.tooOld && !updating.inModule,
+  );
   const differences = $derived(
     updating.isCurrent ? updating.comparison!.differences : null,
   );
@@ -81,31 +94,69 @@
   $effect(() => {
     if (tab.outcome || tab.sendError) untrack(() => tab.seen());
   });
+
+  let root = $state<HTMLElement>();
+  const send = (replace = false) =>
+    void press(
+      () => root,
+      () => tab.send(installs, { replace }),
+    );
 </script>
 
 {#if page && row}
-  <div class="send-card">
+  <div
+    class="send-card"
+    role="group"
+    aria-label="Send to Foundry"
+    tabindex="-1"
+    bind:this={root}
+  >
     <RunNote {tab} />
     {#if tab.sendError}
-      <StatusText as="p" variant="error">{tab.sendError}</StatusText>
+      <StatusText
+        as="p"
+        variant="error"
+        role="alert"
+        tabindex={-1}
+        data-outcome
+      >
+        {world
+          ? ''
+          : `Sending it to ${tab.lastWritten?.world} stopped. `}{tab.sendError}
+      </StatusText>
     {/if}
     {#if tab.runState === 'sending'}
       <SendProgress progress={tab.progress} />
     {/if}
 
     {#if tab.outcome}
-      <p role="status">
+      <p role="status" tabindex="-1" data-outcome>
         {formatNumber(wrote)}
-        {plural(wrote, 'document')} sent to {world?.world}.{tab.outcome.packs.some(
-          (p) => p.reload,
-        )
+        {plural(wrote, 'document')} sent to {tab.lastWritten
+          ?.world}.{tab.outcome.packs.some((p) => p.reload)
           ? ' Reload Foundry (F5) to see all of it.'
           : ''}
       </p>
+      {#if byHand}
+        <p>
+          Some of it is left for you to do by hand. The {MANUAL_STEPS} journal in
+          the book's folder says what.
+        </p>
+      {/if}
       <SendProblems outcome={tab.outcome} one="document" many="documents" />
       <div>
-        <Button variant="text" size="small" onclick={() => tab.clearOutcome()}>
-          Send again
+        <Button
+          variant="text"
+          size="small"
+          data-action="clear-outcome"
+          onclick={() =>
+            void press(
+              () => root,
+              () => tab.clearOutcome(),
+              '[data-action="go-to-update"], [data-action="send"]:enabled',
+            )}
+        >
+          Done
         </Button>
       </div>
     {:else if world}
@@ -113,9 +164,13 @@
       <p>
         {unread
           ? "Can't tell whether it's already in"
-          : there
-            ? "It's already in"
-            : 'Goes to'}
+          : tab.isLost
+            ? 'An update took it, without meaning to, out of'
+            : there
+              ? "It's already in"
+              : stand === 'module'
+                ? "It's in a module. This puts a copy in"
+                : 'Goes to'}
         <strong>{where}</strong>
         in {world.world}{unread || there ? '' : tab.withParts}.
       </p>
@@ -127,9 +182,9 @@
         </p>
       {/if}
       {#if tab.asText}<p class="send-card-muted">{tab.asText}</p>{/if}
-      {#if page.prepared(row) === 'changed'}
+      {#if page.prepared(row) === 'changed' && page.hasPrepared(row)}
         <p class="send-card-muted">
-          Its text changed: it goes with what was set up for the earlier text.
+          Its text changed: it goes with what was prepared for the earlier text.
         </p>
       {/if}
       {#if linked.length}
@@ -139,6 +194,7 @@
             'this',
             'these',
           )}, and {plural(linked.length, "it isn't", "they aren't")} in the world.
+          Send {plural(linked.length, 'it', 'them')} first, or update this one after.
         </p>
       {/if}
       {#if there || unread}
@@ -147,12 +203,20 @@
             {unread ? 'If it is, changes' : 'Changes'} you made to it in Foundry will
             be lost.
           </StatusText>
+          {#if updating.tooOld && !tooOld}
+            <p>
+              With this world's module updated, from Settings, Update would keep
+              them.
+            </p>
+          {/if}
           {#if unread && updating.problem}
             <p>Couldn't look for them: {updating.problem}</p>
           {/if}
         {:else if !tab.replacing}
           <p>
-            Update changes only what's different and keeps edits made there.
+            {tab.isLost
+              ? 'Update can put it back as it was.'
+              : "Update changes only what's different and keeps edits made there."}
           </p>
           <div>
             <Button
@@ -165,7 +229,7 @@
             </Button>
           </div>
         {:else}
-          <div class="send-card-lost" role="status">
+          <div class="foundry-tab-notice" role="status">
             {#if differences}
               {#if edits.length}
                 <p>Replacing it loses what was changed in Foundry:</p>
@@ -183,7 +247,8 @@
                 <p>
                   {formatNumber(untold)}
                   {plural(untold, 'thing differs', 'things differ')} from this file,
-                  and it can't tell which were changed in Foundry. Update lists them.
+                  and the app can't tell which were changed in Foundry. Update lists
+                  them.
                 </p>
               {/if}
               <p>
@@ -212,7 +277,7 @@
           action="replace"
           yesAction="confirm-replace"
           disabled={tab.blocked || tooOld || (tab.replacing && isLooking)}
-          onyes={() => void tab.send(installs, { replace: true })}
+          onyes={() => send(true)}
         />
       {:else}
         <div>
@@ -221,13 +286,14 @@
             size="small"
             data-action="send"
             disabled={tab.blocked || tooOld || stand === 'reading'}
-            onclick={() => void tab.send(installs)}
+            onclick={() => send()}
           >
             Send
           </Button>
         </div>
       {/if}
     {/if}
+    {#if !world}<p>{tab.noWorld}.</p>{/if}
   </div>
 {/if}
 
@@ -246,21 +312,5 @@
 
   .send-card-muted {
     color: var(--text-muted);
-  }
-
-  /* ── Send Card - What Replacing Loses ─────────────────────────────────── */
-  .send-card-lost {
-    display: grid;
-    gap: var(--space-2);
-    padding-block: var(--space-2);
-    padding-inline: var(--hm-space-2-5);
-    border-inline-start: 0.1875rem solid var(--warn);
-    border-radius: var(--radius-sm);
-    background: var(--bg-hover);
-
-    & ul {
-      margin: 0;
-      padding-inline-start: var(--space-4);
-    }
   }
 </style>

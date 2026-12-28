@@ -154,6 +154,9 @@ export function inWorld(row: SendRow, version: string, line: SentLine | undefine
 /** Nothing that went with that send is in the world any more, what went along included. */
 export const isGone = (line: SentLine, present: Present): boolean => !line.docs.some((d) => present.uuids.has(d));
 
+/** Some of it went to a module's compendium, not one of the world's own. */
+export const inModule = (line: SentLine): boolean => line.docs.some((d) => !d.startsWith('Compendium.world.'));
+
 /** "Dec 20", with the year when it isn't this one; '' for no date. */
 export function shortDay(at: string | undefined): string {
   const d = new Date(at ?? '');
