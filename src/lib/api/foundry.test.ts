@@ -44,7 +44,7 @@ describe('a bridge older than 1.20.0', () => {
       () => writeFoundryPack('c', 'world.spells', [], undefined, ['a']),
     ],
   ])("isn't asked to %s", async (_what, ask) => {
-    await expect(ask()).rejects.toThrow('older than 1.20.0');
+    await expect(ask()).rejects.toThrow('too old');
     expect(foundry.command).not.toHaveBeenCalled();
   });
 });

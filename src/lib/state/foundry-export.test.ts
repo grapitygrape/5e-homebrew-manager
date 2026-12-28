@@ -833,7 +833,7 @@ describe('Export to Foundry: only what was chosen', () => {
       io as never,
     );
     expect(notes).toEqual([['spell', 'world.spell', false, ['Spark 1', 'Spark 2', 'Spark 3'], ['Spark 1']], ['monster', 'world.monster', false, ['Ember Wisp'], []]]);
-    expect(out.warnings).toEqual(["What was sent couldn't be noted, so this page may still say it wasn't."]);
+    expect(out.warnings).toEqual(["What was sent couldn't be noted, so the app may still say it wasn't."]);
   });
 
   it('copies the pictures of chosen items only', async () => {

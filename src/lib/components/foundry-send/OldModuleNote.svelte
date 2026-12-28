@@ -1,6 +1,6 @@
 <!--
-  OldModuleNote - why Send, or the Foundry tab's View or Update, is off for a
-  world whose module is too old (`tooOldToSend`, lib/foundry-send.ts,
+  OldModuleNote - why Send, or the Foundry tab's View or Update, can't be used
+  in a world whose module is too old (`tooOldToSend`, lib/foundry-send.ts,
   `tooOldToView`, lib/state/foundry-tab.svelte.ts, and `tooOld`,
   lib/state/entry-update.svelte.ts).
 -->

@@ -16,10 +16,13 @@
   let {
     page,
     disabled = false,
+    off = 'Send stays',
     installs = $bindable([]),
   }: {
     page: SendPage;
     disabled?: boolean;
+    /** What can't be done while the chosen world is closed. */
+    off?: string;
     /** The Foundry installs in Settings, whose addresses make the names clearer. */
     installs?: FoundryInstall[];
   } = $props();
@@ -63,7 +66,7 @@
 {/if}
 {#if gone}
   <StatusText as="p" variant="warning"
-    >{worldLabel(gone, installs)} isn't open now. Send stays off until it's back{clients.length
+    >{worldLabel(gone, installs)} isn't open now. {off} off until it's back{clients.length
       ? ' or you choose another'
       : ''}.</StatusText
   >
