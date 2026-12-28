@@ -19,6 +19,16 @@ const SCOPE = 'foundry-homebrew-bridge';
 const nameKey = (name) => normalizeName(name) || String(name ?? '').trim();
 
 /**
+ * The letters and digits `normalizeName` drops, so that "Меч +1" and "Щит +1"
+ * aren't both "1". Accents are left out, as it ignores them; other marks stay,
+ * as they tell letters apart (が and か).
+ */
+const droppedLetters = (name) =>
+  (String(name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[\p{L}\p{M}\p{N}]/gu) ?? [])
+    .filter((c) => !/[a-z0-9]/.test(c))
+    .join('');
+
+/**
  * The entries with a wanted name, and its type when one is asked for.
  * @template {{ name?: string, type?: string }} T
  * @param {T[]} entries of one document type
@@ -26,10 +36,14 @@ const nameKey = (name) => normalizeName(name) || String(name ?? '').trim();
  * @returns {T[]}
  */
 export function copyMatches(entries, wanted) {
-  const asked = wanted.map((w) => ({ key: nameKey(w.name), type: w.type })).filter((w) => w.key);
+  const asked = wanted
+    .map((w) => ({ key: nameKey(w.name), dropped: droppedLetters(w.name), type: w.type }))
+    .filter((w) => w.key);
   return entries.filter((e) => {
     const key = nameKey(e.name);
-    return asked.some((w) => w.key === key && (!w.type || w.type === e.type));
+    return asked.some(
+      (w) => w.key === key && (!w.type || w.type === e.type) && w.dropped === droppedLetters(e.name),
+    );
   });
 }
 

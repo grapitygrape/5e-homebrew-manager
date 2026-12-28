@@ -409,7 +409,8 @@ export async function resolveLinks(documents) {
 /**
  * Write a batch of documents into a pack `openPack` returned. A document whose
  * id is already there replaces it; one the world refuses is reported and the
- * rest still land. Then the ones `remove` names are deleted. A compendium
+ * rest still land. Then the ones `remove` names are deleted; `notRemoved`
+ * lists those that couldn't be, `failed` only what was refused. A compendium
  * that was locked is locked again, whatever happens (an export's is unlocked
  * from `openPack` on).
  * @param {{ pack: string, documents?: object[], folders?: object[], remove?: string[] }} command
@@ -463,16 +464,15 @@ async function writeInto(pack, { documents: exported, folders: wanted, remove })
     },
   });
   const removal = await removeDocuments(remove, {
-    index,
+    index: pack.index,
     given: documents,
-    remove: async (ids) =>
-      (await cls.deleteDocuments(ids, { pack: id })).map((d) => d.id),
+    remove: (ids) => cls.deleteDocuments(ids, { pack: id }),
   });
   return {
     written: result.written,
     replaced: result.replaced,
-    removed: removal.removed,
-    failed: [...made.failed, ...plan.refused, ...result.failed, ...removal.failed],
+    ...removal,
+    failed: [...made.failed, ...plan.refused, ...result.failed],
     folders: { created: made.created, updated: made.updated },
   };
 }

@@ -5,10 +5,10 @@
  * FLOW
  *   read the file and its accepted translation, once → work out each entry's
  *   version from them → export (lib/foundry-export.ts) only the documents of
- *   the ticked entries → after each compendium, read back the documents it
- *   took (bridge 1.20.0), keep them as they went and as Foundry stored them
- *   (engine/foundry/sent-copies.ts), and log the entries it took whole
- *   (engine/foundry/send-log.ts).
+ *   the ticked entries → after each compendium, log the entries it took whole
+ *   (engine/foundry/send-log.ts), then read back the documents it took (bridge
+ *   1.20.0) and keep them as they went and as Foundry stored them
+ *   (engine/foundry/sent-copies.ts).
  *
  * LINKS TO WHAT DOESN'T GO
  *   A document is written with the compendium of each one it links to, or with
@@ -194,19 +194,23 @@ const takenBy = ({ documents, refused }: WrittenPack) => documents.filter((d) =>
 
 /**
  * What a compendium's documents are in Foundry now, by id, as many at a time as
- * a write sends. Only what it got before a read failed, and none from a bridge
- * older than 1.20.0: Update copes without.
+ * a write sends. `whole` is false when a read failed, as it does with a bridge
+ * older than 1.20.0; `stored` then has what came before it. Update copes without.
  */
-async function readStored(clientId: string, w: WrittenPack, readPack: ExportIo['readPack']): Promise<Map<string, Obj>> {
+async function readStored(
+  clientId: string,
+  w: WrittenPack,
+  readPack: NonNullable<ExportIo['readPack']>,
+): Promise<{ stored: Map<string, Obj>; whole: boolean }> {
   const stored = new Map<string, Obj>();
-  if (!readPack) return stored;
   try {
     for (const batch of writeBatches(takenBy(w).map((d) => ({ ...d, notes: [] }))))
       for (const doc of (await readPack(clientId, w.pack, batch.map((d) => d.data._id))).stored) stored.set(String(doc._id), doc);
+    return { stored, whole: true };
   } catch {
-    // The send went through; only the copy is less complete.
+    // The send went through; only the copies are less complete.
+    return { stored, whole: false };
   }
-  return stored;
 }
 
 /**
@@ -273,6 +277,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   const taken = new Map<string, string>();
   const done = new Set<string>();
   let uncopied = false;
+  let { readPack } = io;
   const onWritten = async (w: WrittenPack): Promise<void> => {
     const type = FOUNDRY_TYPES.find((t) => t.key === w.key)?.documentName;
     for (const d of takenBy(w)) taken.set(docKey(w.key, d.id), `Compendium.${w.pack}.${type}.${d.id}`);
@@ -284,10 +289,8 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       lines[id] = { at, hash, docs: docs.map((d) => taken.get(d)!), ...(unlinked.length && { unlinked }) };
       done.add(id);
     }
-    const stored = await readStored(req.clientId, w, io.readPack);
-    // The line is logged whether or not the copies could be kept.
-    await keepCopies(req.file, world.key, at, w, stored, copySlice).catch(() => (uncopied = true));
-    await recordSent(req.file, {
+    // Logged first: a world that hangs on the read, or an app closed meanwhile, loses no line.
+    const logging = recordSent(req.file, {
       world: world.key,
       name: world.name,
       at,
@@ -295,6 +298,14 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       rows: lines,
       ...(w.emptied && { emptied: w.pack }),
     });
+    await logging.catch(() => undefined);
+    const read = readPack && (await readStored(req.clientId, w, readPack));
+    // One that hung once would hold up every compendium after it.
+    if (!read?.whole) readPack = undefined;
+    // Kept unlogged too: an older copy isn't what Foundry has now.
+    await keepCopies(req.file, world.key, at, w, read?.stored ?? new Map(), copySlice).catch(() => (uncopied = true));
+    // A line that couldn't be saved is still the export's to report.
+    await logging;
   };
 
   const ran = await run(

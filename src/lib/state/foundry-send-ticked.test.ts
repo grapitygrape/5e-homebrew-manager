@@ -16,11 +16,13 @@ let copies: Record<string, PackCopies>;
 let saves: CopiesUpdate[];
 let failing: boolean[];
 let noCopies: boolean;
+let noLog: boolean;
 /** What the open world answers about its compendia; each `world()` puts itself here. */
 const catalog = vi.hoisted(() => ({ packs: vi.fn(), rows: vi.fn() }));
 vi.mock('#lib/api/index.ts', () => ({
   getSendLog: async () => log,
   recordSent: async (_file: string, u: SentUpdate) => {
+    if (noLog) throw new Error('The disk is full.');
     log = withSent(log, u);
   },
   saveSentCopies: async (_file: string, u: CopiesUpdate) => {
@@ -125,6 +127,7 @@ beforeEach(() => {
   saves = [];
   failing = [];
   noCopies = false;
+  noLog = false;
 });
 
 describe('sending the ticked entries', () => {
@@ -397,6 +400,37 @@ describe('the copies of what was sent', () => {
     expect(out.warnings).toEqual([]);
     expect(Object.values(kept('world.spell')).map((c) => !!c.stored)).toEqual([...Array(25).fill(true), ...Array(5).fill(false)]);
     expect(Object.keys(lines())).toHaveLength(30);
+  });
+
+  it('logs a compendium before it reads it back, so a world that hangs then loses no line', async () => {
+    const w = world();
+    const { io } = readable(w);
+    const read = io.readPack!;
+    const loggedFirst: boolean[] = [];
+    io.readPack = async (c, pack, ids) => {
+      loggedFirst.push(Object.values(lines()).some((l) => l.docs[0].includes(pack)));
+      return read(c, pack, ids);
+    };
+    await sendTicked(req([idOf('Spark'), idOf('Ember Wisp')]), io);
+    expect(loggedFirst).toEqual([true, true]);
+    // A copy older than its line would count as none.
+    const { at } = lines()[idOf('Spark')];
+    expect(Object.values(kept('world.spell')).every((c) => c.at >= at && c.stored)).toBe(true);
+    // Unlogged, what went is still kept: the older copy isn't what Foundry has now.
+    (w.file.brew.spell as Obj[])[0].entries = ['Another text.'];
+    noLog = true;
+    await sendTicked(req([idOf('Spark')]), w.io);
+    expect(JSON.stringify(sentAs('world.spell', 'Spark'))).toContain('Another text.');
+  });
+
+  it('after a read that fails, reads no other compendium in that send, and keeps the rest of the copies', async () => {
+    const w = world();
+    const { io, reads } = readable(w, () => true);
+    const out = await sendTicked(req('all'), io);
+    expect(reads).toHaveLength(1);
+    expect(out.warnings).toEqual([]);
+    expect(Object.keys(kept('world.spell'))).toHaveLength(4);
+    expect(Object.values(kept('world.monster')).map((c) => [c.sent.name, !!c.stored])).toEqual([['Ember Wisp', false]]);
   });
 
   it('a refused document keeps its old copy', async () => {

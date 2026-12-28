@@ -172,31 +172,31 @@ export async function writeDocuments(plan, { load, remove, create, problem }) {
  * Delete the documents a write names, after it. Ones the compendium doesn't
  * have are skipped, and so is one the write was also given: refused, its old
  * version was put back to stay. What was written stands either way, so a
- * delete that fails is reported, not thrown.
+ * delete that fails is reported, not thrown. What went is read off the
+ * compendium's list: Foundry leaves a document that no longer validates out of
+ * its answer, though it deletes it.
  * @param {string[]|undefined} wanted ids
  * @param {object} pack the compendium
- * @param {Map<string, { name?: string }>} pack.index
+ * @param {Map<string, { name?: string }>} pack.index its live list
  * @param {{ _id?: string }[]} pack.given the documents the write was given
- * @param {(ids: string[]) => Promise<string[]>} pack.remove the ids it deleted
+ * @param {(ids: string[]) => Promise<unknown>} pack.remove
+ * @returns {Promise<{ removed: number, notRemoved: { id: string, name: string, error: string }[] }>}
  */
 export async function removeDocuments(wanted, { index, given, remove }) {
   const kept = new Set(given.map((d) => d?._id));
-  // Read before the delete, which takes them out of the index.
+  // Read before the delete, which takes them off the list.
   const names = new Map(
     (wanted ?? []).filter((id) => index.has(id) && !kept.has(id)).map((id) => [id, String(index.get(id).name ?? '?')]),
   );
-  if (!names.size) return { removed: 0, failed: [] };
-  let gone = new Set();
-  let error = "couldn't be deleted";
+  if (!names.size) return { removed: 0, notRemoved: [] };
+  let error = "Foundry didn't delete it";
   try {
-    gone = new Set(await remove([...names.keys()]));
+    await remove([...names.keys()]);
   } catch (err) {
-    error += `: ${err?.message ?? String(err)}`;
+    error = err?.message ?? String(err);
   }
-  return {
-    removed: gone.size,
-    failed: [...names].filter(([id]) => !gone.has(id)).map(([, name]) => ({ name, error })),
-  };
+  const notRemoved = [...names].filter(([id]) => index.has(id)).map(([id, name]) => ({ id, name, error }));
+  return { removed: names.size - notRemoved.length, notRemoved };
 }
 
 // ── Folders ──────────────────────────────────────────────────────────────

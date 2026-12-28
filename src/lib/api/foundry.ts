@@ -373,8 +373,9 @@ export interface PackWriteResult {
   failed: { name: string; error: string }[];
   /** Folders inside the pack made and updated (module 1.15.0). */
   folders?: { created: number; updated: number };
-  /** Documents deleted (module 1.20.0). */
+  /** Documents deleted, and those of `remove` that couldn't be (module 1.20.0). `failed` never names one of these. */
   removed?: number;
+  notRemoved?: { id: string; name: string; error: string }[];
 }
 
 /** Write a batch of exported documents into a pack `openFoundryPack` returned; `folders` inside it are made first, and
@@ -398,6 +399,7 @@ export const writeFoundryPack = async (
     failed: result.failed ?? [],
     ...(result.folders ? { folders: result.folders } : {}),
     ...(result.removed !== undefined && { removed: result.removed }),
+    ...(result.notRemoved && { notRemoved: result.notRemoved }),
   };
 };
 

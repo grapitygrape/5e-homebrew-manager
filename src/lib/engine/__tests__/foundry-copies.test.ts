@@ -49,6 +49,21 @@ describe('copyMatches', () => {
       names([entry('火花'), entry('風')], [{ name: '風', type: 'spell' }]),
     ).toEqual(['風 spell']);
   });
+
+  it('tells names apart by letters outside a-z, also beside ones inside', () => {
+    const entries = ['Меч +1', 'Щит +1', 'がく 1', 'かく 1', 'Ægir', 'Gir'].map(
+      (name) => entry(name),
+    );
+    for (const { name } of entries)
+      expect(names(entries, [{ name }])).toEqual([`${name} spell`]);
+    // Accents, case and punctuation still don't matter.
+    expect(
+      names(
+        [entry('Épée du Façonneur'), entry('МЕЧ, (+1)')],
+        [{ name: 'epee du faconneur' }, { name: 'Меч +1' }],
+      ),
+    ).toHaveLength(2);
+  });
 });
 
 describe('describeCopy', () => {
@@ -183,13 +198,19 @@ function makePack(collection: string, docs: Obj[], extra: Obj = {}) {
       }
       static async deleteDocuments(ids: string[]) {
         if (pack.locked) throw new Error('locked');
+        const gone: { id: string }[] = [];
         for (const id of ids) {
-          if (store.get(id)?.stuck) throw new Error('in use');
-          did.push(`delete ${String(store.get(id)?.name)}`);
+          const doc = store.get(id);
+          if (doc?.stuck) throw new Error('in use');
+          // A hook can stop one.
+          if (doc?.held) continue;
+          did.push(`delete ${String(doc?.name)}`);
           store.delete(id);
           index.delete(id);
+          // Foundry deletes one that no longer validates, and leaves it out of its answer.
+          if (!doc?.invalid) gone.push({ id });
         }
-        return ids.map((id) => ({ id }));
+        return gone;
       }
     },
     ...extra,
@@ -291,15 +312,18 @@ describe('findCopies', () => {
     ]);
   });
 
-  it("never lists a player's character", async () => {
-    actors = [
-      new FakeDocument({ _id: ID('a'), name: 'Mira', type: 'character' }),
-      new FakeDocument({ _id: ID('b'), name: 'Mira', type: 'npc' }),
+  it("never lists a player's character, in the world or a compendium", async () => {
+    const people = [
+      { _id: ID('a'), name: 'Mira', type: 'character' },
+      { _id: ID('b'), name: 'Mira', type: 'npc' },
     ];
+    actors = people.map((d) => new FakeDocument(d));
+    const pack = makePack('world.people', people, { documentName: 'Actor' });
     const { copies } = await findCopies({
       wanted: [{ name: 'Mira', documentName: 'Actor' }],
     });
-    expect(copies.map((c: Obj) => c.type)).toEqual(['npc']);
+    expect(copies.map((c: Obj) => c.type)).toEqual(['npc', 'npc']);
+    expect(pack.opened).toEqual([ID('b')]);
   });
 });
 
@@ -404,18 +428,36 @@ describe('packWrite with documents to remove', () => {
     expect(out).toMatchObject({ written: 0, removed: 0 });
   });
 
-  it("names the ones that couldn't be deleted, and still says what was written", async () => {
-    makePack('world.spells', [spell('a', 'Old', { stuck: true })]);
-    const out = await writePack({
-      pack: 'world.spells',
-      documents: [spell('c', 'New')],
-      remove: [ID('a')],
-    });
-    expect(out).toMatchObject({
+  it("names the ones that couldn't be deleted, apart from what it refused to write", async () => {
+    const pack = makePack('world.spells', [
+      spell('a', 'Old', { stuck: true }),
+      spell('b', 'Held', { held: true }),
+    ]);
+    const write = (remove: string[]) =>
+      writePack({
+        pack: pack.collection,
+        documents: [spell('c', 'New'), spell('d', 'Odd', { bad: true })],
+        remove,
+      });
+    expect(await write([ID('a')])).toMatchObject({
       written: 1,
       removed: 0,
-      failed: [{ name: 'Old', error: "couldn't be deleted: in use" }],
+      failed: [{ name: 'Odd' }],
+      notRemoved: [{ id: ID('a'), name: 'Old', error: 'in use' }],
     });
+    expect((await write([ID('b')])).notRemoved).toEqual([
+      { id: ID('b'), name: 'Held', error: "Foundry didn't delete it" },
+    ]);
+  });
+
+  it("counts one that no longer validates, which Foundry deletes but doesn't mention", async () => {
+    makePack('world.spells', [spell('a', 'Old', { invalid: true })]);
+    const out = await writePack({
+      pack: 'world.spells',
+      documents: [],
+      remove: [ID('a')],
+    });
+    expect(out).toMatchObject({ removed: 1, notRemoved: [] });
   });
 
   it('locks a compendium it had to unlock again, also when it fails, and no other', async () => {

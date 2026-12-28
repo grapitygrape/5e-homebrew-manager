@@ -37,24 +37,30 @@ function attempt(read) {
   }
 }
 
-/** The world's own documents of the wanted names. A player's character is never one. */
+/** Those of a document type with a wanted name. A player's character is never one. */
+const matching = (entries, documentName, wanted) =>
+  copyMatches(
+    [...entries].filter((e) => documentName !== 'Actor' || e.type !== 'character'),
+    wanted.filter((w) => w.documentName === documentName),
+  );
+
+/** The world's own documents of the wanted names. */
 function worldCopies(wanted) {
-  return Object.values(WORLD_DIRECTORIES).flatMap(({ documentName, label, collection }) => {
-    const docs = [...(collection() ?? [])].filter((d) => documentName !== 'Actor' || d.type !== 'character');
-    return copyMatches(docs, wanted.filter((w) => w.documentName === documentName)).flatMap((doc) => {
+  return Object.values(WORLD_DIRECTORIES).flatMap(({ documentName, label, collection }) =>
+    matching(collection() ?? [], documentName, wanted).flatMap((doc) => {
       const copy = attempt(() => {
         const raw = doc.toObject();
         const folder = game.folders.get(raw.folder)?.name;
         return describeCopy(raw, { uuid: doc.uuid, where: { kind: 'world', label, ...(folder && { folder }) } });
       });
       return copy ?? [];
-    });
-  });
+    }),
+  );
 }
 
 /** The entries of a compendium's loaded list that match; none when it has no list. */
 const packMatches = (pack, wanted) =>
-  attempt(() => copyMatches([...pack.index], wanted.filter((w) => w.documentName === pack.documentName))) ?? [];
+  attempt(() => matching(pack.index, pack.documentName, wanted)) ?? [];
 
 async function openCopies({ pack, matches }) {
   const { label, packageType, packageTitle } = packSource(pack);

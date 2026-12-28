@@ -59,10 +59,11 @@ it('a newer one removes, and an older one is still written to', async () => {
     documents: [{ _id: 'a' }],
   });
   foundry.features = ['packWrite', 'packRead'];
-  foundry.command.mockResolvedValue({ ok: true, written: 0, removed: 1 });
+  const notRemoved = [{ id: 'b', name: 'Gust', error: 'in use' }];
+  foundry.command.mockResolvedValue({ ok: true, removed: 1, notRemoved });
   expect(
     await writeFoundryPack('c', 'world.spells', [], undefined, ['a']),
-  ).toMatchObject({ removed: 1 });
+  ).toMatchObject({ removed: 1, notRemoved, failed: [] });
   expect(foundry.command).toHaveBeenCalledWith(
     'c',
     expect.objectContaining({ remove: ['a'] }),

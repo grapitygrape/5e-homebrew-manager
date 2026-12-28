@@ -510,7 +510,7 @@ export interface WantedCopy {
   type?: string;
 }
 
-/** Every document with one of these names: in a compendium, or the world's own items and actors except characters (module 1.20.0). */
+/** Every document with one of these names: in a compendium, or among the world's own items and actors, but no `character` actor (module 1.20.0). */
 export interface FindCopiesCommand {
   requestId: string;
   action: 'findCopies';
@@ -723,8 +723,9 @@ export interface BridgeResult {
   replaced?: number;
   /** A packWrite (module 1.15.0): folders inside the pack made and updated. */
   folders?: { created: number; updated: number };
-  /** A packWrite (module 1.20.0): documents deleted. */
+  /** A packWrite (module 1.20.0): documents deleted, and those of `remove` that couldn't be. */
   removed?: number;
+  notRemoved?: { id: string; name: string; error: string }[];
   /** A packRead (module 1.20.0): see PackReadCommand. */
   stored?: Record<string, unknown>[];
   missing?: string[];
