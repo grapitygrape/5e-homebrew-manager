@@ -23,6 +23,7 @@ import {
   words,
 } from '../intake/plain.ts';
 import type { DocPart, PartKind } from './doc-parts.ts';
+import { decoded } from './html-tidy.ts';
 
 type Rule = [fields: RegExp, key: string, label: string];
 
@@ -164,34 +165,6 @@ function damages(f: Obj): string {
   return joined([damage(obj(held.base)), two && `${two} in two hands`]);
 }
 
-const ENTITY: Record<string, string> = {
-  nbsp: '\u00a0',
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  ndash: '\u2013',
-  mdash: '\u2014',
-  lsquo: '\u2018',
-  rsquo: '\u2019',
-  ldquo: '\u201c',
-  rdquo: '\u201d',
-  hellip: '\u2026',
-  bull: '\u2022',
-  middot: '\u00b7',
-  times: '\u00d7',
-  minus: '\u2212',
-  deg: '\u00b0',
-};
-/** Text from HTML with its character codes read. */
-export const decoded = (text: string): string =>
-  text.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (whole, dec, hex, name) => {
-    if (name) return ENTITY[name] ?? whole;
-    const code = dec ? Number(dec) : parseInt(hex, 16);
-    return code > 0 && code < 0x110000 ? String.fromCodePoint(code) : whole;
-  });
-
 /** HTML as the text it reads as, a line for each block. */
 function textOf(html: string): string {
   const text = html
@@ -280,6 +253,12 @@ export function fieldsOf(at: Obj, paths: string[], bare: boolean): string {
 
 /** Whether a unit is said in words; one without is a single field, or a path. */
 export const hasWords = (key: string): boolean => Object.hasOwn(SAID, key);
+
+/** What its text leaves unsaid of some HTML: where its images and links go. */
+export const sourcesIn = (html: string): string[] =>
+  [...html.matchAll(/<[a-z][^>]*?\s(?:src|href)\s*=\s*["']?([^"'\s>]+)/gi)].map(
+    ([, to]) => decoded(to),
+  );
 
 /** A unit's value: in `plainParts`' words, else the fields in `paths` as they are. */
 export function shownUnit(at: Obj, key: string, paths: string[]): string {

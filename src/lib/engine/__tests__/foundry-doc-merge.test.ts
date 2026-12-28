@@ -11,6 +11,8 @@ import {
   type Difference,
   type Versions,
 } from '../foundry/doc-merge.ts';
+import { partsIn } from '../foundry/doc-parts.ts';
+import { shownUnit, valueAt } from '../foundry/doc-units.ts';
 
 const SCALD = 'scaldactivity001';
 const SHADE = 'shadeactivity002';
@@ -313,6 +315,91 @@ describe('parts and whole documents', () => {
     ]);
   });
 
+  it("the file's new part and a GM's own aren't one, whatever they are", () => {
+    // Every effect is of one type, and so is nearly every trait.
+    const trait = (_id: string, name: string, system: Obj): Obj => ({
+      _id,
+      name,
+      type: 'feat',
+      system,
+    });
+    const snap = trait(SHADE, 'Snap', {
+      uses: { max: '1' },
+      activities: { [EXTRA]: bite },
+    });
+    const aura = trait(GLOW, 'House Rule Aura', { activities: {} });
+    const own = crab.items as Obj[];
+    const creature = all(crab, {
+      file: { ...crab, items: [...own, snap] },
+      foundry: { ...crab, items: [...own, aura] },
+    });
+    const effect = (_id: string, name: string): Obj => ({
+      _id,
+      name,
+      type: 'base',
+      transfer: true,
+    });
+    const effects = all(lantern, {
+      file: { ...lantern, effects: [glow, effect(SHADE, 'Tide Ward')] },
+      foundry: { ...lantern, effects: [glow, effect(EXTRA, 'Blessed')] },
+    });
+    const save = (_id: string, name: string) => ({ ...scald, _id, name });
+    const activities = all(lantern, {
+      file: acts(scald, save(SHADE, 'Fire Breath')),
+      foundry: acts(scald, save(EXTRA, 'Poison Cloud')),
+    });
+    for (const [v, name, id] of [
+      [creature, 'Snap', GLOW],
+      [effects, 'Tide Ward', EXTRA],
+      [activities, 'Fire Breath', EXTRA],
+    ] as const) {
+      const { differences, file } = compare(v);
+      expect(
+        differences.map((d) => [d.heading, d.under, d.pick, d.paths]),
+      ).toEqual([[`Tide Lantern › ${name}`, 'file', 'file', []]]);
+      const out = takeUnits(v.foundry!, file!, differences);
+      const find = (doc: Obj) => partsIn(doc).find((p) => p.id === id);
+      expect(find(out)).toEqual(find(v.foundry!));
+      expect(partsIn(out)).toHaveLength(partsIn(v.foundry!).length + 1);
+    }
+  });
+
+  it("one deleted in Foundry isn't taken for a GM's own of its type", () => {
+    const frost = { ...scald, _id: EXTRA, name: 'Frost' };
+    const foundry = acts(frost);
+    const file = set(lantern, { [RANGE]: '60' });
+    const { differences, file: from } = compare(
+      all(lantern, { file, foundry }),
+    );
+    expect(differences.map((d) => [d.heading, d.what, d.pick])).toEqual([
+      ['Tide Lantern › Scald', 'Removed in Foundry', 'foundry'],
+    ]);
+    const picked = differences.filter((d) => d.pick === 'file');
+    expect(takeUnits(foundry, from!, picked)).toEqual(foundry);
+  });
+
+  it('what both added is under both in full, a part of it too', () => {
+    const trait = (activities: Obj, more: Obj): Obj => ({
+      _id: SHADE,
+      name: 'Snap',
+      type: 'feat',
+      system: { activities, ...more },
+    });
+    const own = crab.items as Obj[];
+    const v = all(crab, {
+      file: {
+        ...crab,
+        items: [...own, trait({ [EXTRA]: bite }, { uses: { max: '1' } })],
+      },
+      foundry: { ...crab, items: [...own, trait({ [SCALD]: scald }, {})] },
+    });
+    expect(list(v)).toEqual([
+      ['Tide Lantern › Snap', 'Uses', 'both', 'foundry'],
+      ['Tide Lantern › Snap › Scald', 'Not in this file', 'both', 'foundry'],
+      ['Tide Lantern › Snap › Attack', 'Not in Foundry', 'both', 'foundry'],
+    ]);
+  });
+
   it('one added in both is compared, not doubled', () => {
     const theirs = { ...shade, _id: EXTRA, img: 'icons/gm.webp' };
     const { differences, file } = compare(
@@ -344,35 +431,10 @@ describe("what isn't anyone's edit", () => {
     expect(list({ sent, stored: foundry, file: sent, foundry })).toEqual([]);
     expect(list({ sent, stored: null, file: sent, foundry })).toEqual([]);
     expect(list({ sent: null, stored: null, file: sent, foundry })).toEqual([]);
-    const same = (file: string, foundry: string) =>
-      expect(
-        list({
-          sent: null,
-          stored: null,
-          file: set(lantern, { [TEXT]: file }),
-          foundry: set(lantern, { [TEXT]: foundry }),
-        }),
-      ).toEqual([]);
-    same(
-      '<ul><li>a<ul><li>b</ul><li>c</ul>',
-      '<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>',
-    );
-    same(
-      '<table><tr><td>1<td>2<tr><td>3</table>',
-      '<table><tbody><tr><td>1</td><td>2</td></tr><tr><td>3</td></tr></tbody></table>',
-    );
-    // This id is made from the document's.
-    same(
-      '<section id="secret-aaaaaaaaaaaaaaaa">x</section>',
-      '<section id="secret-bbbbbbbbbbbbbbbb">x</section>',
-    );
-    // Where a tag ends is an edit, and so is what a link points to.
-    const from = (html: string) => set(lantern, { [TEXT]: html });
-    const edit = (a: string, b: string) =>
-      list(all(from(a), { foundry: from(b) })).length;
-    expect(edit('<p><b>a b</b></p>', '<p><b>a</b> b</p>')).toBe(1);
-    expect(edit('<p>&lt;b&gt;a</p>', '<p><b>a</b></p>')).toBe(1);
-    expect(edit('<p>@UUID[Item.a]{x}</p>', '<p>@UUID[Item.b]{x}</p>')).toBe(1);
+    const file = set(lantern, { [TEXT]: `${wrote}!` });
+    expect(list({ sent, stored: foundry, file, foundry })).toEqual([
+      ['Tide Lantern', 'Description', 'file', 'file'],
+    ]);
   });
 
   it('stamps, order, permissions and folder, however deep', () => {
@@ -443,6 +505,21 @@ describe("what isn't anyone's edit", () => {
     const out = takeUnits(foundry, from!, differences);
     expect(out.flags).toEqual({ 'lamp-lights': { on: true }, dnd5e: {} });
     expect((out.system as Obj).uses).toEqual((file.system as Obj).uses);
+  });
+
+  it("our own flag's exporter version is neither listed nor written", () => {
+    const flag = (exporter: string, name: string) =>
+      set(lantern, {
+        'flags.foundry-homebrew-bridge': { exporter, name },
+      });
+    const foundry = flag('item@1', 'Lamp');
+    expect(list(all(foundry, { file: flag('item@2', 'Lamp') }))).toEqual([]);
+    const { differences, file } = compare(
+      all(foundry, { file: flag('item@2', 'Light') }),
+    );
+    expect(takeUnits(foundry, file!, differences)).toEqual(
+      flag('item@1', 'Light'),
+    );
   });
 
   it("an id made from its holder's", () => {
@@ -555,12 +632,12 @@ describe('what is shown', () => {
       ),
     ).toMatchObject({
       foundry: '2d6 fire',
-      file: '3d6 fire; damage.parts.0.scaling: {"number":1}',
+      file: '3d6 fire; damage.parts.0.scaling.number: 1',
     });
     const none = set(lantern, { [`${DAMAGE}.onSave`]: 'none' });
     expect(only(all(lantern, { file: none }))).toMatchObject({
-      foundry: 'damage.onSave: half',
-      file: 'damage.onSave: none',
+      foundry: '2d6 fire; damage.onSave: half',
+      file: '2d6 fire; damage.onSave: none',
     });
   });
 
@@ -578,6 +655,99 @@ describe('what is shown', () => {
     expect(only(all(lantern, { file: bold })).file).toBe(
       '<p>It smells of <b>the sea.</b></p>',
     );
+  });
+
+  const said = (d: Difference) => [d.foundry, d.file];
+  const damage = (...parts: Obj[]) =>
+    set(lantern, { [`${SCALDS}.damage.parts`]: parts });
+  const fire = { number: 2, denomination: 6, bonus: '', types: ['fire'] };
+  const cold = { number: 1, denomination: 4, types: ['cold'] };
+
+  it('a list that grew says what its words leave out', () => {
+    const file = damage({ ...fire, scaling: { number: 1 } }, cold);
+    expect(said(only(all(lantern, { file })))).toEqual([
+      '2d6 fire',
+      '2d6 fire + 1d4 cold; damage.parts.0.scaling.number: 1',
+    ]);
+    const cost = (...targets: Obj[]) =>
+      set(lantern, { [`${SCALDS}.consumption.targets`]: targets });
+    const spends = cost(
+      { type: 'itemUses', value: '1' },
+      { type: 'hitDice', value: '2' },
+    );
+    expect(said(only(all(cost(), { file: spends })))).toEqual([
+      null,
+      'Spends 1 charge; consumption.targets.1.type: hitDice; ' +
+        'consumption.targets.1.value: 2',
+    ]);
+  });
+
+  it("a GM's setting that would go, and a change with no words, are said", () => {
+    const ac = { key: 'system.attributes.ac.bonus', type: 'add', value: '1' };
+    const with_ = (...changes: Obj[]) =>
+      set(lantern, { 'effects.0.system.changes': changes });
+    const d = only(
+      all(lantern, {
+        foundry: with_({ ...ac, priority: 50 }),
+        file: with_(
+          ac,
+          {
+            key: 'system.attributes.ac.calc',
+            type: 'override',
+            value: 'custom',
+          },
+          { key: 'system.attributes.hp.max', type: 'add', value: '5' },
+        ),
+      }),
+    );
+    expect(d.foundry).toBe(
+      'AC +1; system.changes.0.priority: 50; system.changes.1.key: none; ' +
+        'system.changes.1.type: none; system.changes.1.value: none',
+    );
+    expect(d.file).toBe(
+      'AC +1, maximum hit points +5; system.changes.0.priority: none; ' +
+        'system.changes.1.key: system.attributes.ac.calc; ' +
+        'system.changes.1.type: override; system.changes.1.value: custom',
+    );
+  });
+
+  it('two values that read the same are told apart by their fields', () => {
+    const custom = { enabled: true, formula: '2d6' };
+    expect(
+      said(only(all(lantern, { file: damage({ ...fire, custom }) }))),
+    ).toEqual([
+      '2d6 fire',
+      '2d6 fire; damage.parts.0.custom.enabled: true; ' +
+        'damage.parts.0.custom.formula: 2d6',
+    ]);
+    // Also when another entry's words do change.
+    const file = damage({ ...fire, custom }, cold);
+    expect(only(all(lantern, { file })).file).toContain(
+      'damage.parts.0.custom.formula: 2d6',
+    );
+  });
+
+  it("where a description's images and links go", () => {
+    const text = (html: string) => set(lantern, { [TEXT]: `<p>${html}</p>` });
+    const file = text('New. <img src="a.webp"> <a href="https://x.y">x</a>');
+    expect(said(only(all(text('Old.'), { file })))).toEqual([
+      'Old.\nImages and links: none',
+      'New. x\nImages and links: a.webp, https://x.y',
+    ]);
+  });
+
+  it('several by one name are numbered', () => {
+    const attack = (_id: string, bonus: string) => ({
+      _id,
+      type: 'attack',
+      attack: { bonus },
+    });
+    const file = acts(attack(SCALD, '1'), attack(SHADE, '2'));
+    const was = acts(attack(SCALD, ''), attack(SHADE, ''));
+    expect(list(all(was, { file })).map(([heading]) => heading)).toEqual([
+      'Tide Lantern › Attack 1',
+      'Tide Lantern › Attack 2',
+    ]);
   });
 
   it('two differences never read the same', () => {
@@ -670,7 +840,11 @@ describe('takeUnits', () => {
             ...at.slice(0, -1),
             at.at(-1)!.split('.').slice(0, -1).join('.'),
           ];
-          for (const p of differs)
+          // What pointed at one that went goes with it, and that's said.
+          const link = d.part[0].id === GLOW ? `${SCALDS}.effects` : '';
+          if (differs.includes(link))
+            expect(d.foundry).toContain('its link in Scald)');
+          for (const p of differs.filter((p) => p !== link))
             expect(`${p}.`).toMatch(
               p === under.join('.') ? /./ : `${at.join('.')}.`,
             );
@@ -681,6 +855,157 @@ describe('takeUnits', () => {
       expect(compare({ ...v, foundry: done }).differences).toEqual([]);
       expect(v).toEqual(before);
     });
+
+  // Longer lists, formulas, and settings the words don't have.
+  const wordy: Versions = all(lantern, {
+    file: set(lantern, {
+      [`${SCALDS}.damage.parts`]: [
+        {
+          number: 2,
+          denomination: 6,
+          types: ['fire'],
+          custom: { enabled: true, formula: '2d6' },
+        },
+        {
+          number: 1,
+          denomination: 4,
+          types: ['cold'],
+          scaling: { mode: 'whole', number: 1 },
+        },
+      ],
+      [`${SCALDS}.consumption`]: {
+        spellSlot: true,
+        targets: [
+          { type: 'itemUses', value: '1' },
+          { type: 'hitDice', value: '2' },
+        ],
+      },
+      [`${SCALDS}.duration`]: { units: 'minute', value: '1' },
+      'system.uses.recovery': [
+        { period: 'dawn', type: 'formula', formula: 'max(1, 1d4 - 1)' },
+        { period: 'lr', type: 'recoverAll' },
+      ],
+      'effects.0.system.changes': [
+        { key: 'system.attributes.ac.calc', type: 'override', value: 'custom' },
+        { key: 'system.traits.dr.value', type: 'add', value: 'fire' },
+      ],
+    }),
+    foundry: set(lantern, {
+      [`${SCALDS}.damage.critical`]: { bonus: '1d6' },
+      [`${SCALDS}.duration`]: { units: 'inst', concentration: true },
+      'effects.0.system.changes.0.priority': 50,
+    }),
+  });
+
+  for (const [name, v] of Object.entries({ ...fixtures, wordy }))
+    it(`writes nothing it doesn't say: ${name}`, () => {
+      const leaves = (value: unknown, path = ''): string[] =>
+        value && typeof value === 'object'
+          ? Object.entries(value).flatMap(([k, x]) =>
+              leaves(x, path ? `${path}.${k}` : k),
+            )
+          : [path];
+      const { differences, file } = compare(v);
+      for (const d of differences.filter((d) => d.paths.length)) {
+        const partOf = (doc: Obj) =>
+          d.part.reduce(
+            (held, { kind, id }) =>
+              partsIn(held).find((p) => p.kind === kind && p.id === id)!.data,
+            doc,
+          );
+        const was = partOf(v.foundry!);
+        const now = partOf(takeUnits(v.foundry!, file!, [d]));
+        const key = d.id.slice(d.id.lastIndexOf('|') + 1);
+        const words = (doc: Obj) => shownUnit(doc, key, []);
+        // One with no words is shown as it is.
+        if (!words(was) && !words(now)) continue;
+        for (const path of new Set([...leaves(was), ...leaves(now)])) {
+          const [a, b] = [valueAt(was, path), valueAt(now, path)];
+          if ((a ?? '') === (b ?? '') || typeof (a ?? b) === 'object') continue;
+          if (d.foundry?.includes(`${path}: `)) continue;
+          if (d.file?.includes(`${path}: `)) continue;
+          // Then the words say it: they differ, and would with another value.
+          expect(words(was), path).not.toBe(words(now));
+          const held = b === undefined ? was : now;
+          const others = [b === undefined ? b : a, 'loseAll', b !== true].map(
+            (value) => words(set(held, { [path]: value })),
+          );
+          expect(
+            others.some((said) => said !== words(held)),
+            path,
+          ).toBe(true);
+        }
+      }
+    });
+
+  it('a part that goes takes what points at it along', () => {
+    // The file dropped the effect and its link; the GM added another to both.
+    const mist = { ...glow, _id: EXTRA, name: 'Mist' };
+    const relay = (more: Obj): Obj => ({
+      ...shade,
+      name: 'Relay',
+      forward: { activity: SCALD },
+      riders: { effect: [GLOW, EXTRA], activity: [] },
+      ...more,
+    });
+    const text = `<p>@UUID[.ActiveEffect.${GLOW}]{it}</p>`;
+    const sent = set(acts(scald, relay({ riders: { effect: [GLOW] } })), {
+      [TEXT]: text,
+    });
+    const file = set(
+      acts({ ...scald, effects: [] }, relay({ riders: { effect: [] } })),
+      { effects: [], [TEXT]: text },
+    );
+    const foundry = set(
+      acts({ ...scald, effects: [{ _id: GLOW }, { _id: EXTRA }] }, relay({})),
+      { effects: [glow, mist], [TEXT]: text },
+    );
+    const update = (v: Versions) => {
+      const { differences, file: from } = compare(v);
+      const picked = differences.filter((d) => d.pick === 'file');
+      return { picked, out: takeUnits(v.foundry!, from!, picked) };
+    };
+    const { picked, out } = update(all(sent, { file, foundry }));
+    expect(picked.map((d) => [d.heading, d.foundry])).toEqual([
+      [
+        'Tide Lantern › Glow',
+        'AC +1, always on (if it goes, so does its link in Scald and Relay)',
+      ],
+    ]);
+    expect(out).toEqual(
+      set(
+        acts(
+          { ...scald, effects: [{ _id: EXTRA }] },
+          relay({ riders: { effect: [EXTRA], activity: [] } }),
+        ),
+        { effects: [mist], [TEXT]: text },
+      ),
+    );
+    // An activity: what goes on to it, and what spends its uses.
+    const spends = {
+      consumption: {
+        targets: [
+          { type: 'activityUses', target: SCALD, value: '1' },
+          { type: 'itemUses', target: '', value: '1' },
+        ],
+      },
+    };
+    const two = acts(scald, relay(spends));
+    const gone = update(all(two, { file: acts(relay({})) }));
+    expect(partsIn(gone.out).find((p) => p.id === SHADE)!.data).toMatchObject({
+      forward: { activity: null },
+    });
+    const kept = takeUnits(
+      two,
+      compare(all(two, { file: acts(relay({})) })).file!,
+      gone.picked.filter((d) => !d.paths.length),
+    );
+    expect(partsIn(kept).find((p) => p.id === SHADE)!.data.consumption).toEqual(
+      {
+        targets: [{ type: 'itemUses', target: '', value: '1' }],
+      },
+    );
+  });
 
   it('a value the other side has none of goes, and leaves nothing half there', () => {
     const foundry = set(lantern, { 'system.crew': { max: 2 } });

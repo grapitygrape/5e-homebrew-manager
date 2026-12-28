@@ -6,7 +6,9 @@
  * same. A pair that can't be told apart is left unpaired: a wrong one would
  * have Update write over someone's work. By name, contents are matched before
  * ids: after one is added or removed, a position-made id points at its
- * neighbour. Pure.
+ * neighbour. By type alone, two are matched only in two builds of the file, or
+ * when nothing says what was sent: a GM's own effect is of the same type as
+ * any other. `dropLinks` takes away what points at a part that goes. Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
 import { textHash } from '../intake/state.ts';
@@ -263,7 +265,7 @@ function contentsIn(doc: Obj): Map<Obj, string> {
 
 /**
  * Which of `theirs` each of `mine` is, both of one kind. An id in `settled`
- * matches only itself.
+ * matches only itself. `loose`: the only two left of a type match too.
  */
 function pairUp(
   mine: DocPart[],
@@ -271,6 +273,7 @@ function pairUp(
   by: 'id' | 'name',
   contents: ReadonlyMap<Obj, string>,
   settled: ReadonlySet<string>,
+  loose: boolean,
 ): Map<DocPart, DocPart> {
   const pairs = new Map<DocPart, DocPart>();
   const taken = new Set<DocPart>();
@@ -280,14 +283,17 @@ function pairUp(
   }
   const byContents: Key = (p) =>
     JSON.stringify([p.type, p.name, contents.get(p.data)]);
-  const passes =
-    by === 'id'
-      ? [byIdType, byTypeName, byType]
-      : [byContents, byIdTypeName, byTypeName, byType];
+  const passes = [
+    ...(by === 'id' ? [byIdType] : [byContents, byIdTypeName]),
+    byTypeName,
+    ...(loose ? [byType] : []),
+  ];
   for (const key of passes) {
     const left = mine.filter((p) => !pairs.has(p) && !settled.has(p.id));
     const open = theirs.filter((p) => !taken.has(p) && !settled.has(p.id));
     for (const p of left) {
+      // With no name there's only the type.
+      if (key === byTypeName && !p.name && !loose) continue;
       const k = key(p);
       // One added or removed has shifted the ids made from position, so the
       // ids of those alike say nothing unless both sides hold the same ones.
@@ -337,7 +343,8 @@ function newIds(
  * `doc` with the ids of the parts it shares with `other` made `other`'s, and
  * links to them inside following. `by` 'id': the two came from one write.
  * `known`: a version `doc` was aligned to before, itself aligned to `other`.
- * What has an id of its is matched already, and only the rest is looked at.
+ * What has an id of its is matched already, and only the rest is looked at;
+ * that was added on each side, so a type alone doesn't make two of them one.
  */
 export function alignTo(
   doc: Obj,
@@ -345,6 +352,7 @@ export function alignTo(
   by: 'id' | 'name',
   known?: Obj,
 ): Obj {
+  const loose = by === 'name' && !known;
   const renamed = new Map<Obj, string>();
   const given = new Set<string>();
   // Items repeat each other's activity ids, so each has an index of its own,
@@ -372,7 +380,7 @@ export function alignTo(
       const settled = new Set(
         before.filter((p) => p.kind === kind).map((p) => p.id),
       );
-      const pairs = pairUp(a, b, by, contents, settled);
+      const pairs = pairUp(a, b, by, contents, settled, loose);
       for (const [p, id] of newIds(a, b, pairs)) {
         renamed.set(p.data, id);
         given.add(id);
@@ -440,3 +448,52 @@ export function alignTo(
 
   return rewrite(doc, plan(doc, other, known, new Map()), [], doc) as Obj;
 }
+
+/**
+ * Take away the fields of `value` that point at a part which is no longer
+ * there: an activity's entry for an effect, a rider, the use another activity
+ * spends, the activity one goes on to. `value` is what held the part, or a
+ * part of it, and `fields` the ones that lead there. An item with a part of
+ * its own by that id means that one. Text stays as it is, and so do other
+ * modules' flags. Whether there was any.
+ */
+export function dropLinks(
+  value: Obj | unknown[],
+  part: { kind: PartKind; id: string },
+  fields: string[] = [],
+  holder: Obj = {},
+): boolean {
+  const names = (v: unknown, at: string[], inside: Obj): boolean =>
+    v === part.id && kindAt(at, inside) === part.kind;
+  let found = false;
+  const inner = (v: unknown, at: string[], inside: Obj): void => {
+    if (!v || typeof v !== 'object') return;
+    if (dropLinks(v as Obj | unknown[], part, at, inside)) found = true;
+  };
+  if (Array.isArray(value)) {
+    const kept = value.filter((v) =>
+      isObj(v)
+        ? !['_id', 'id', 'target'].some((k) => names(v[k], [...fields, k], v))
+        : !names(v, fields, holder),
+    );
+    if (kept.length < value.length) {
+      found = true;
+      value.splice(0, value.length, ...kept);
+    }
+    for (const v of value) inner(v, fields, holder);
+    return found;
+  }
+  if (fields.at(-1) === 'items' && has(value, part)) return false;
+  for (const [k, v] of Object.entries(value)) {
+    if (fields.at(-1) === 'flags' && k !== 'dnd5e') continue;
+    const gone = k === part.id && keyKind(fields) === part.kind;
+    if (gone || names(v, [...fields, k], value)) {
+      found = true;
+      if (gone) delete value[k];
+      else value[k] = null;
+    } else inner(v, deeper(fields, k), value);
+  }
+  return found;
+}
+const has = (doc: Obj, part: { kind: PartKind; id: string }): boolean =>
+  partsIn(doc).some((p) => p.kind === part.kind && p.id === part.id);

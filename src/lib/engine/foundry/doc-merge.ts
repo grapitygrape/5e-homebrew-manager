@@ -7,27 +7,40 @@
  *
  * WHAT ISN'T COMPARED
  *   At any depth: a part's own id, sort order, permissions, folder, version
- *   stamps and other modules' flags. None of them is written over either. Text
- *   is compared as Foundry's server would tidy it, and an id in a list only
- *   when it's a part's (a summon profile's is made from its activity's).
+ *   stamps (the exporter's in our own flag too) and other modules' flags. None
+ *   of them is written over either. Text is compared as Foundry's server would
+ *   tidy it (html-tidy.ts), and an id in a list only when it's a part's (a
+ *   summon profile's is made from its activity's).
+ *
+ * WHAT BOTH ADDED
+ *   A part the file and Foundry have under one name, that the last send
+ *   hadn't, is two people's work: all that differs in it is under both, with
+ *   Foundry's picked.
  *
  * `compareDoc` sees one document. When a part's id changed, a link to it from
  * another document is a difference in that other one, listed like any other.
  * Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
-import { alignTo, partsIn, type DocPart, type PartKind } from './doc-parts.ts';
 import {
-  decoded,
+  alignTo,
+  dropLinks,
+  partsIn,
+  type DocPart,
+  type PartKind,
+} from './doc-parts.ts';
+import {
   fieldsOf,
   hasWords,
   isProse,
   partName,
   shownPart,
   shownUnit,
+  sourcesIn,
   unitOf,
   valueAt,
 } from './doc-units.ts';
+import { tidyHtml } from './html-tidy.ts';
 
 export type Pick = 'foundry' | 'file';
 
@@ -80,77 +93,8 @@ const HELD_PATHS = new Set(Object.values(HELD));
 
 const LEFT_OUT = new Set(['_stats', 'sort', 'ownership', 'folder']);
 /** Foundry's own flags, the game system's and the bridge's. */
-const OUR_FLAGS = new Set(['core', 'dnd5e', 'foundry-homebrew-bridge']);
-
-// --- Text ----------------------------------------------------------------------
-
-const VOID =
-  /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
-const BLOCK =
-  /^(address|article|aside|blockquote|details|div|dl|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|main|menu|nav|ol|p|pre|section|table|ul)$/;
-/** An open tag that the next one ends, and the tags it doesn't look past. */
-const ENDS: [next: RegExp, ends: RegExp, within: RegExp][] = [
-  [BLOCK, /^p$/, /^(table|t[dh]|button|caption|object)$/],
-  [/^li$/, /^li$/, /^[ou]l$/],
-  [/^d[dt]$/, /^d[dt]$/, /^dl$/],
-  [/^tr$/, /^tr$/, /^table$/],
-  [/^t[dh]$/, /^t[dh]$/, /^t(able|r)$/],
-];
-const TAG =
-  /<!--[^]*?-->|<(script|style)\b[^]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|[^<]+|</gi;
-const ATTRIBUTE = /([^\s=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+)))?/g;
-
-const escaped = (text: string): string =>
-  decoded(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-
-/**
- * HTML as Foundry's server would keep it, near enough to tell an edit from its
- * tidying: characters for their codes, tags closed, no scripts. The id of a
- * secret section is made from its holder's, so it says nothing.
- */
-function tidied(html: string): string {
-  let out = '';
-  const open: string[] = [];
-  const closeTo = (depth: number) => {
-    while (open.length > depth) out += `</${open.pop()}>`;
-  };
-  for (const [token, dropped, end, tag, rest] of html.matchAll(TAG)) {
-    if (dropped || token.startsWith('<!--')) continue;
-    if (!tag) {
-      out += escaped(token);
-      continue;
-    }
-    const name = tag.toLowerCase();
-    // A table's rows get one when they have none.
-    if (name === 'tbody') continue;
-    if (end) {
-      const at = open.lastIndexOf(name);
-      if (at >= 0) closeTo(at);
-      else if (name === 'p') out += '<p></p>';
-      continue;
-    }
-    for (const [next, ends, within] of ENDS) {
-      if (!next.test(name)) continue;
-      const at = open.findLastIndex((t) => ends.test(t) || within.test(t));
-      if (at >= 0 && ends.test(open[at])) closeTo(at);
-    }
-    out += `<${name}`;
-    for (const [, key, a, b, c] of rest.matchAll(ATTRIBUTE)) {
-      const value = a ?? b ?? c;
-      if (/^on/i.test(key) || !value) continue;
-      const secret = key === 'id' && /^secret-\w{16}$/.test(value);
-      out += ` ${key.toLowerCase()}="${secret ? 'secret' : escaped(value)}"`;
-    }
-    out += '>';
-    if (!VOID.test(name)) open.push(name);
-  }
-  closeTo(0);
-  return out;
-}
+const BRIDGE = 'foundry-homebrew-bridge';
+const OUR_FLAGS = new Set(['core', 'dnd5e', BRIDGE]);
 
 // --- Values --------------------------------------------------------------------
 
@@ -171,6 +115,8 @@ function partIds(docs: (Obj | null | undefined)[]): Set<string> {
 const compared = (value: Obj, field: string, ids: ReadonlySet<string>) =>
   Object.entries(value).filter(([k, v]) => {
     if (field === 'flags') return OUR_FLAGS.has(k);
+    // Which version of the exporter wrote it.
+    if (field === BRIDGE && k === 'exporter') return false;
     return k === '_id' ? ids.has(String(v)) : !LEFT_OUT.has(k);
   });
 
@@ -183,7 +129,7 @@ function plainValue(
   if (value === null || value === undefined || value === '') return '';
   if (typeof value === 'string')
     return JSON.stringify(
-      /<\/?[a-z][^>]*>/i.test(value) ? tidied(value) : value,
+      /<\/?[a-z][^>]*>/i.test(value) ? tidyHtml(value) : value,
     );
   if (Array.isArray(value))
     return `[${value.map((v) => plainValue(v, ids)).join()}]`;
@@ -294,7 +240,16 @@ function alike(
   );
 }
 
-/** Where two values differ, looking into lists that are as long as each other. */
+/** What's inside a value that has fields of its own, by the step to it. */
+const inside = (value: unknown, ids: ReadonlySet<string>): string[] => {
+  if (isObj(value)) return compared(value, '', ids).map(([k]) => k);
+  // A list of plain values is one value.
+  return Array.isArray(value) && value.some((v) => v && typeof v === 'object')
+    ? Object.keys(value)
+    : [];
+};
+
+/** Every field at or under `path` that differs, into lists too. */
 function differing(
   a: Obj,
   b: Obj,
@@ -303,19 +258,82 @@ function differing(
 ): string[] {
   const [x, y] = [valueAt(a, path), valueAt(b, path)];
   if (same(x, y, ids)) return [];
-  const lists = Array.isArray(x) && Array.isArray(y) && x.length === y.length;
-  if (!lists && !(isObj(x) && isObj(y))) return [path];
-  const keys = new Set(
-    [x, y].flatMap((v) =>
-      isObj(v) ? compared(v, '', ids).map(([k]) => k) : Object.keys(v),
-    ),
-  );
-  return [...keys].flatMap((k) => differing(a, b, `${path}.${k}`, ids));
+  const steps = new Set([...inside(x, ids), ...inside(y, ids)]);
+  const mixed = [x, y].some((v) => isPlain(v) && !inside(v, ids).length);
+  if (!steps.size || mixed) return [path];
+  return [...steps].flatMap((k) => differing(a, b, `${path}.${k}`, ids));
+}
+/** A value with nothing inside, rather than none. */
+const isPlain = (v: unknown): boolean =>
+  v !== null && v !== undefined && v !== '' && typeof v !== 'object';
+
+/** `at` with one field set, into lists too; undefined takes an entry out. */
+function withValue(at: Obj, path: string, value: unknown): Obj {
+  const out = structuredClone(at);
+  const cut = path.lastIndexOf('.');
+  const list = cut < 0 ? undefined : valueAt(out, path.slice(0, cut));
+  if (value === undefined && Array.isArray(list))
+    list.splice(Number(path.slice(cut + 1)), 1);
+  else putAt(out, path, value);
+  return out;
 }
 
 /**
- * A unit's two values. A field that its words read the same without is added
- * as it is: nothing may be taken that isn't said.
+ * The fields that differ at or under `path` and that a unit's words don't say.
+ * One is said when the words of each side that has it would change with it.
+ * What holds it is looked at first: an entry the words skip is skipped whole,
+ * whatever else they'd make of its fields one by one.
+ */
+function unsaidIn(
+  foundry: Obj,
+  file: Obj,
+  path: string,
+  words: (at: Obj) => string,
+  ids: ReadonlySet<string>,
+): string[] {
+  const leaves = differing(foundry, file, path, ids);
+  if (!leaves.length) return [];
+  const isNone = (v: unknown) => ['', '[]'].includes(plainValue(v, ids));
+  const sides = [
+    [foundry, valueAt(file, path)],
+    [file, valueAt(foundry, path)],
+  ] as const;
+  const having = sides.filter(([at]) => !isNone(valueAt(at, path)));
+  const said = ([at, other]: (typeof sides)[number]): boolean => {
+    const own = valueAt(at, path);
+    // With nothing to swap it for, any value that changes the words will do.
+    // "all back" is said of a recovery that has no type too, so taking the
+    // type away isn't enough to tell.
+    const others = !isNone(other)
+      ? [other]
+      : [
+          undefined,
+          ...(typeof own === 'boolean' ? [!own] : []),
+          ...(typeof own === 'string' ? ['loseAll'] : []),
+        ];
+    return others.some((v) => words(withValue(at, path, v)) !== words(at));
+  };
+  if (!having.length || !having.every(said)) return leaves;
+  if (leaves.length === 1 && leaves[0] === path) return [];
+  const steps = new Set(
+    sides.flatMap(([at]) => inside(valueAt(at, path), ids)),
+  );
+  return [...steps].flatMap((k) =>
+    unsaidIn(foundry, file, `${path}.${k}`, words, ids),
+  );
+}
+
+/** `data` without its parts, which no unit's words need. */
+function withoutParts(data: Obj): Obj {
+  const out = { ...data };
+  if (isObj(data.system)) out.system = { ...data.system };
+  for (const path of HELD_PATHS) putAt(out, path, undefined);
+  return out;
+}
+
+/**
+ * A unit's two values. A field its words don't say is added as it is, and so
+ * is every one when they'd read the same: nothing is taken that isn't said.
  */
 function valuesOf(
   foundry: Obj,
@@ -324,30 +342,57 @@ function valuesOf(
   paths: string[],
   ids: ReadonlySet<string>,
 ): { foundry: string | null; file: string | null } {
-  const fields = hasWords(key)
-    ? paths.flatMap((path) => differing(foundry, file, path, ids))
-    : paths;
   const words = (at: Obj) => shownUnit(at, key, []);
-  const changesWords = (at: Obj, other: Obj, path: string) => {
-    const swapped = structuredClone(at);
-    takePath(swapped, other, path);
-    return words(swapped) !== words(at);
-  };
-  const unsaid = fields.filter(
-    (p) =>
-      !hasWords(key) ||
-      (!changesWords(foundry, file, p) && !changesWords(file, foundry, p)),
-  );
-  const value = (at: Obj) =>
-    unsaid.length === fields.length
-      ? fieldsOf(at, unsaid, !hasWords(key) || isProse(key))
-      : [words(at), fieldsOf(at, unsaid, false)].filter(Boolean).join('; ');
+  const [theirs, ours] = [foundry, file].map(withoutParts);
+  const alike = words(theirs) === words(ours);
+  let value: (at: Obj) => string;
+  if (!hasWords(key) || (alike && isProse(key)))
+    value = (at) => fieldsOf(at, paths, true);
+  else if (isProse(key)) {
+    // Its text leaves out where an image or a link goes.
+    const [path] = paths;
+    const sources = (at: Obj) =>
+      sourcesIn(String(valueAt(at, path) ?? '')).join(', ');
+    const moved = sources(theirs) !== sources(ours);
+    value = (at) =>
+      moved
+        ? `${words(at)}\nImages and links: ${sources(at) || 'none'}`
+        : words(at);
+  } else {
+    const unsaid = paths.flatMap((path) =>
+      alike
+        ? differing(theirs, ours, path, ids)
+        : unsaidIn(theirs, ours, path, words, ids),
+    );
+    value = (at) =>
+      [words(at), fieldsOf(at, unsaid, false)].filter(Boolean).join('; ');
+  }
   return { foundry: value(foundry) || null, file: value(file) || null };
 }
 
 /** A new document that's a feature of something. */
 const isFeature = (doc: Obj): boolean =>
   doc.type === 'feat' && valueAt(doc, 'system.type.value') !== 'feat';
+
+/** What holds a part: Foundry's version, and whether both sides added it. */
+interface Holder {
+  foundry?: Obj;
+  added: boolean;
+}
+
+/** The names of what points at a part, in Foundry's version of its holder. */
+function linkedIn(holder: Obj, part: Difference['part'][number]): string[] {
+  const pointing = partsIn(holder).filter(
+    (p) =>
+      !(p.kind === part.kind && p.id === part.id) &&
+      dropLinks(structuredClone(p.data), part, [p.kind]),
+  );
+  const own = dropLinks(structuredClone(withoutParts(holder)), part);
+  return [
+    ...(own ? [String(holder.name)] : []),
+    ...new Set(pointing.map(partName)),
+  ];
+}
 
 /** What a part or a document is called: `full` with every step to it. */
 interface Names {
@@ -399,6 +444,7 @@ export function compareDoc(
     part: Difference['part'],
     names: Names,
     docType: string,
+    added: boolean,
   ): void {
     const kind = part.at(-1)?.kind ?? null;
     const byKey = new Map<
@@ -413,8 +459,8 @@ export function compareDoc(
         valueAt(d, path),
       );
       if (same(f, w, ids)) continue;
-      const byFile = !same(f, s, ids);
-      const byFoundry = !same(w, k, ids);
+      const byFile = added || !same(f, s, ids);
+      const byFoundry = added || !same(w, k, ids);
       // Neither: it's only how Foundry stores it.
       if (known && !byFile && !byFoundry) continue;
       const { key, label } = unitOf(docType, kind, path);
@@ -443,8 +489,19 @@ export function compareDoc(
   }
 
   /** What only one side has. */
-  function whole(at: At, part: Difference['part'], heading: string): void {
+  function whole(
+    at: At,
+    part: Difference['part'],
+    heading: string,
+    holder: Holder,
+  ): void {
     const kind = part.at(-1)?.kind ?? null;
+    const last = part.at(-1);
+    const linked =
+      !at.file && last && holder.foundry ? linkedIn(holder.foundry, last) : [];
+    const links = linked.length
+      ? ` (if it goes, so does its link in ${linked.join(' and ')})`
+      : '';
     const list = (
       what: string,
       under: Difference['under'],
@@ -459,16 +516,19 @@ export function compareDoc(
           under,
           pick,
           paths: [],
-          foundry: at.foundry ? shownPart(kind, at.foundry) : null,
+          foundry: at.foundry ? shownPart(kind, at.foundry) + links : null,
           file: at.file ? shownPart(kind, at.file) : null,
           prose: false,
         },
       );
 
     // A document that's only on one side needs no copy to tell.
-    if (!known && part.length) {
-      if (at.file) list('Not in Foundry', 'unknown', null);
-      else if (at.foundry) list('Not in this file', 'unknown', null);
+    if ((!known && part.length) || holder.added) {
+      const [under, pick] = known
+        ? (['both', 'foundry'] as const)
+        : (['unknown', null] as const);
+      if (at.file) list('Not in Foundry', under, pick);
+      else if (at.foundry) list('Not in this file', under, pick);
     } else if (at.file) {
       const changed = !alike(at.file, at.sent, kind, ids);
       if (at.stored)
@@ -494,26 +554,34 @@ export function compareDoc(
     part: Difference['part'],
     names: Names,
     docType: string,
+    holder: Holder,
   ): void {
-    if (!at.file || !at.foundry) return whole(at, part, names.full);
-    units(at, at.file, at.foundry, part, names, docType);
+    if (!at.file || !at.foundry) return whole(at, part, names.full, holder);
+    const added = known && !at.sent;
+    units(at, at.file, at.foundry, part, names, docType, added);
     if (!holdsParts(part.at(-1)?.kind ?? null)) return;
-    const parts = [...partsOf(at).values()];
-    const buttons = parts.filter(
-      ({ part: p, at: held }) =>
-        p.kind === 'activities' && (held.file || held.foundry),
+    const parts = [...partsOf(at).values()].filter(
+      ({ at: held }) => held.file || held.foundry,
     );
+    const buttons = parts.filter(({ part: p }) => p.kind === 'activities');
+    const alike = new Map<string, DocPart[]>();
+    for (const { part: p } of parts)
+      alike.set(partName(p), [...(alike.get(partName(p)) ?? []), p]);
     for (const { part: p, at: held } of parts) {
       // `packRead` looks gear up anew for `sent` and `file` alike, so what's
       // newer in its compendium shows only beside what was stored.
       const gear = p.kind === 'items' && isGear(held.file);
-      const full = `${names.full} › ${partName(p)}`;
+      // Several by one name are numbered.
+      const twins = alike.get(partName(p))!;
+      const number = twins.length > 1 ? ` ${twins.indexOf(p) + 1}` : '';
+      const full = `${names.full} › ${partName(p)}${number}`;
       const lone = p.kind === 'activities' && buttons.length === 1;
       walk(
         gear ? { ...held, sent: held.stored } : held,
         [...part, { kind: p.kind, id: p.id }],
         { short: lone ? names.short : full, full },
         p.kind === 'items' ? p.type : docType,
+        { foundry: at.foundry, added },
       );
     }
   }
@@ -523,6 +591,7 @@ export function compareDoc(
     [],
     { short: name, full: name },
     String((foundry ?? file)?.type ?? ''),
+    { added: false },
   );
 
   // Two that would read the same get the longer heading.
@@ -567,7 +636,9 @@ function takePart(
 /**
  * `into` with those differences as `from` has them. Both with the ids
  * `compareDoc` gives: Foundry's own document, and the `file` it returns. A
- * whole document that's new or gone is for whoever writes it.
+ * whole document that's new or gone is for whoever writes it. What points at a
+ * part that goes, goes with it (`dropLinks`), last, so also when the field it
+ * was in stays Foundry's; the difference says so.
  */
 export function takeUnits(
   into: Obj,
@@ -586,6 +657,11 @@ export function takeUnits(
     }
     const [mine, theirs] = [out, from].map((d) => partAt(d, part));
     if (mine && theirs) for (const path of paths) takePath(mine, theirs, path);
+  }
+  for (const { part, paths } of differences) {
+    const last = part.at(-1);
+    const holder = last && !paths.length && partAt(out, part.slice(0, -1));
+    if (holder && !partWith(holder, last)) dropLinks(holder, last);
   }
   return out;
 }

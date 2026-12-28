@@ -315,6 +315,25 @@ describe('alignTo', () => {
   const weapon = (_id: string, name: string, list: unknown, more: Obj = {}) =>
     item(list, { _id, name, type: 'weapon', ...more });
 
+  it('a type alone pairs nothing by id, or beside an earlier version', () => {
+    const theirs = item(byId(act(WARD, 'save', 'Frost')));
+    const mine = item(byId(act(HURT, 'save', 'Scald')));
+    expect(ids(alignTo(mine, theirs, 'id')).Scald).toBe(HURT);
+    expect(ids(alignTo(mine, theirs, 'name', item({}))).Scald).toBe(HURT);
+    // The same name still does.
+    const named = item(byId(act(WARD, 'save', 'Scald')));
+    expect(ids(alignTo(mine, named, 'id')).Scald).toBe(WARD);
+    expect(ids(alignTo(mine, named, 'name', item({}))).Scald).toBe(WARD);
+    // With no name there's only the type.
+    const bare = (id: string) => item(byId(act(id, 'save', '')));
+    const out = alignTo(
+      bare(HURT),
+      item(byId(act(WARD, 'save', '', { dc: 9 }))),
+      'id',
+    );
+    expect(Object.keys(acts(out))).toEqual([HURT]);
+  });
+
   it("works for a creature's item's activities, each item with its own", () => {
     // Both items use the same activity id, as dnd5e's defaults do.
     const theirs = creature(
