@@ -21,10 +21,11 @@ const nameKey = (name) => normalizeName(name) || String(name ?? '').trim();
 /**
  * The letters and digits `normalizeName` drops, so that "Меч +1" and "Щит +1"
  * aren't both "1". Accents are left out, as it ignores them; other marks stay,
- * as they tell letters apart (が and か).
+ * as they tell letters apart (が and か). Not an emoji's: the invisible character
+ * that picks its look, and a keycap's frame, are marks too.
  */
 const droppedLetters = (name) =>
-  (String(name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[\p{L}\p{M}\p{N}]/gu) ?? [])
+  (String(name ?? '').normalize('NFD').replace(/[\u0300-\u036f\p{Variation_Selector}\p{Me}]/gu, '').toLowerCase().match(/[\p{L}\p{M}\p{N}]/gu) ?? [])
     .filter((c) => !/[a-z0-9]/.test(c))
     .join('');
 

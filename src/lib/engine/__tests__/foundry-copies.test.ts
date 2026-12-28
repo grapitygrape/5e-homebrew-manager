@@ -64,6 +64,13 @@ describe('copyMatches', () => {
       ),
     ).toHaveLength(2);
   });
+
+  it("doesn't take the parts of an emoji for letters", () => {
+    const plain = [entry('Sword 1')];
+    // A variation selector; a skin tone and a joiner; a digit in a keycap.
+    for (const name of ['⚔\uFE0F Sword 1', '👩🏽\u200D🚒 Sword 1', 'Sword 1\uFE0F\u20E3'])
+      expect(names(plain, [{ name }])).toEqual(['Sword 1 spell']);
+  });
 });
 
 describe('describeCopy', () => {
