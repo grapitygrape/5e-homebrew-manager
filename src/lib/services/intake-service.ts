@@ -202,22 +202,23 @@ export const getEntryUndo = async (brewFile: string, world: string, row: string)
 /** The documents the last update of each entry in a world may have lost, and which of the undo files couldn't be read. */
 export async function getLostDocs(brewFile: string, world: string): Promise<WorldLosses> {
   const dir = undoDir(brewFile, world);
-  const unread: string[] = [];
+  const unread: Record<string, string> = {};
   let entries: DirEntry[];
   try {
     entries = await fs().readDir(dir);
   } catch (e) {
     // With no name to go by, it can be anyone's.
-    return { lost: {}, unread: isMissing(e) ? [] : [''] };
+    return { lost: {}, unread: isMissing(e) ? {} : { '': dir } };
   }
   const read = entries
     .filter((e) => e.isFile && e.name.endsWith('.json'))
-    .map((e) =>
-      readUndo(path.join(dir, e.name)).catch(() => {
-        unread.push(e.name.slice(0, -'.json'.length));
+    .map((e) => {
+      const file = path.join(dir, e.name);
+      return readUndo(file).catch(() => {
+        unread[e.name.slice(0, -'.json'.length)] = file;
         return null;
-      }),
-    );
+      });
+    });
   return { lost: lostByRow(await Promise.all(read)), unread };
 }
 

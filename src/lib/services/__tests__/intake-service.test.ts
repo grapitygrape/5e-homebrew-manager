@@ -274,13 +274,13 @@ describe('what undoes an update', () => {
   it('tells which documents the last update of each entry in a world may have lost', async () => {
     const doc = { _id: 'one', name: 'Spark' };
     const lost = { ...undo, packs: { spell: 'world.spells' }, wrote: { 'spell|one': 'w', 'spell|two': 'w' } };
-    expect(await getLostDocs('Lost.json', 'a')).toEqual({ lost: {}, unread: [] });
+    expect(await getLostDocs('Lost.json', 'a')).toEqual({ lost: {}, unread: {} });
     await save('Lost.json', { undo: lost });
     await save('Lost.json', { undo: { ...lost, row: 'spell:y', after: { 'spell|one': 'h' } } }, 'spell:y');
     await save('Lost.json', { undo: { ...undo, row: 'spell:z', was: { ...lost, row: 'spell:z' } } }, 'spell:z');
     const one = { 'spell|one': { pack: 'world.spells', doc, copy: null, at: undo.at, since: undo.at } };
-    expect(await getLostDocs('Lost.json', 'a')).toEqual({ lost: { 'spell:x': one, 'spell:z': one }, unread: [] });
-    expect(await getLostDocs('Lost.json', 'b')).toEqual({ lost: {}, unread: [] });
+    expect(await getLostDocs('Lost.json', 'a')).toEqual({ lost: { 'spell:x': one, 'spell:z': one }, unread: {} });
+    expect(await getLostDocs('Lost.json', 'b')).toEqual({ lost: {}, unread: {} });
   });
 
   it('a new one keeps the last until it has written', async () => {
@@ -323,7 +323,8 @@ describe('what undoes an update', () => {
       for (const update of saves) await expect(save(book, update)).rejects.toThrow(said);
       // The others can still be read.
       const { lost, unread } = await getLostDocs(book, 'a');
-      expect([Object.keys(lost), unread]).toEqual([['spell:y'], [textHash('spell:x')]]);
+      expect([Object.keys(lost), Object.keys(unread)]).toEqual([['spell:y'], [textHash('spell:x')]]);
+      expect(normalize(unread[textHash('spell:x')])).toBe(normalize(file));
 
       // The web app is told the same.
       const url = (query: string) => new URL(`http://localhost/intake?${query}`);

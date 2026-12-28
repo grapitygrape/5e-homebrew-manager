@@ -1682,7 +1682,9 @@ describe('Undo after something was sent', () => {
     expect(said(c.differences)).toEqual([
       ['Tallow', 'Removed in Foundry', expect.anything(), null],
     ]);
-    expect(c.unsure.map((u) => u.name)).toEqual(['Tallow']);
+    expect(c.unsure.map(({ name, files }) => [name, files])).toEqual([
+      ['Tallow', [`${WORLD.key} ${idOf('Wax Eater')}.json`]],
+    ]);
     await update('Wick Eater', () => 'foundry', c);
     expect(w.named('Tallow')).toEqual([]);
   });

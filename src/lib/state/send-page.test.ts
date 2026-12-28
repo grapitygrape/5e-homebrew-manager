@@ -967,6 +967,39 @@ describe('one send of a book at a time', () => {
     await second;
     expect(page.sending).toBeNull();
   });
+
+  it('an update holds the book as a send does, and has the world read again after, also a failed one', async () => {
+    const present = vi.fn(async () => ({ uuids: new Set<string>(), ids: new Set<string>(), packs: new Set<string>() }));
+    const send = vi.fn();
+    const page = new SendPage('Tallow.json', { files: getIntakeFiles as () => Promise<IntakeFiles>, context: (f) => readIntakeContext(f), present, send });
+    await page.open();
+    const boots = rowOf(page, 'Fenwalker Boots');
+    let fail!: (e: Error) => void;
+    const update = page.writing(client, boots.id, () => new Promise((_, no) => (fail = no)));
+    expect(page.sending).toBe(boots.id);
+    await expect(page.send(client)).rejects.toThrow('being sent');
+    expect(send).not.toHaveBeenCalled();
+    present.mockClear();
+    await vi.waitFor(() => expect(fail).toBeDefined());
+    const before = page.written;
+    fail(new Error('Foundry closed.'));
+    await expect(update).rejects.toThrow('Foundry closed.');
+    expect([page.sending, page.written]).toEqual([null, before + 1]);
+    expect(present).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when the book is slow to build, so a rest of the cursor doesn't", async () => {
+    const io = { files: getIntakeFiles as () => Promise<IntakeFiles>, context: (f: string) => readIntakeContext(f) };
+    const quick = new SendPage('Tallow.json', io);
+    await quick.open();
+    expect(quick.slowToBuild).toBe(false);
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 200));
+    const slow = new SendPage('Tallow.json', io);
+    await slow.open();
+    clock.mockRestore();
+    expect(slow.slowToBuild).toBe(true);
+  });
 });
 
 describe('whose run it is', () => {

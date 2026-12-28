@@ -34,7 +34,10 @@
   async function turn(on: boolean, focus: string): Promise<void> {
     sure = on;
     await tick();
-    root.querySelector<HTMLElement>(`[data-action="${focus}"]`)?.focus();
+    const find = (of: string) =>
+      root.querySelector<HTMLElement>(`[data-action="${of}"]:enabled`);
+    // The yes can be off for now.
+    (find(focus) ?? find(`cancel-${action}`))?.focus();
   }
 </script>
 

@@ -1,0 +1,878 @@
+/**
+ * The Foundry tab's Update (state/entry-update.svelte.ts, UpdateCard), over a
+ * stand-in for the Send to Foundry page and what a comparison, an update and an
+ * undo answer. Effects don't run here, so `rest` asks as the pane does.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'svelte/server';
+import {
+  actionTag,
+  actionTags,
+  hasAction,
+  isDisabled,
+} from '#lib/__tests__/actions.ts';
+import type { Difference } from '#lib/engine/foundry/doc-merge.ts';
+import type { InWorld } from '#lib/engine/foundry/send-log.ts';
+import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
+import {
+  BRIDGE_FEATURES,
+  type BridgeClientInfo,
+} from '#lib/engine/foundry/types.ts';
+import type { EntryComparison, EntryTarget } from '#lib/foundry-compare.ts';
+import { FoundryTab, type FoundryCard } from '#lib/state/foundry-tab.svelte.ts';
+import type {
+  Prepared,
+  RowPart,
+  SendPage,
+} from '#lib/state/send-page.svelte.ts';
+import { WorldPick } from '#lib/state/world-pick.svelte.ts';
+import SendCard from './SendCard.svelte';
+import UpdateCard from './UpdateCard.svelte';
+
+const bridge = vi.hoisted(() => ({ clients: [] as BridgeClientInfo[] }));
+vi.mock('#lib/state/foundry.svelte.ts', () => ({
+  foundry: {
+    get status() {
+      return {
+        connected: bridge.clients.length > 0,
+        clients: bridge.clients,
+        allowedOrigins: [],
+        refused: [],
+      };
+    },
+  },
+}));
+const lib = vi.hoisted(() => ({
+  compareEntry: vi.fn(),
+  updateEntry: vi.fn(),
+  undoOf: vi.fn(),
+  undoUpdate: vi.fn(),
+}));
+vi.mock('#lib/foundry-compare.ts', async (original) => ({
+  ...(await original<object>()),
+  compareEntry: lib.compareEntry,
+}));
+vi.mock('#lib/foundry-update.ts', () => ({ updateEntry: lib.updateEntry }));
+vi.mock('#lib/foundry-undo.ts', () => ({
+  undoOf: lib.undoOf,
+  undoUpdate: lib.undoUpdate,
+}));
+
+const world = (id: string, features?: string[]): BridgeClientInfo => ({
+  clientId: id,
+  world: id,
+  worldId: id,
+  system: 'dnd5e',
+  systemVersion: '5.0.0',
+  foundryVersion: '13',
+  user: 'GM',
+  connectedAt: 1,
+  origin: 'http://localhost:30000',
+  moduleVersion: '1.20.0',
+  features: features ?? Object.values(BRIDGE_FEATURES),
+});
+
+const FURY = { name: 'Guild of Fury', source: 'TTR' };
+const EMBER = { name: 'Guild of Embers', source: 'TTR' };
+const rowOf = (id: string, entity: { name: string }): SendRow => ({
+  id,
+  group: 'feature',
+  name: entity.name,
+  prop: 'subclass',
+  entity: entity as unknown as Record<string, unknown>,
+  records: [`${id}-1`],
+  docs: [`class|${id}`],
+  hash: '',
+});
+const ROWS = [rowOf('fury', FURY), rowOf('ember', EMBER)];
+
+const diff = (id: string, more: Partial<Difference> = {}): Difference => ({
+  id,
+  doc: 'class|fury',
+  part: [],
+  heading: `Heading ${id}`,
+  what: 'Damage',
+  under: 'file',
+  pick: 'file',
+  paths: ['x'],
+  foundry: '2d6 fire',
+  file: '3d6 fire',
+  prose: false,
+  ...more,
+});
+const inFoundry = (id: string, more: Partial<Difference> = {}) =>
+  diff(id, { under: 'foundry', pick: 'foundry', ...more });
+const inBoth = (id: string, more: Partial<Difference> = {}) =>
+  diff(id, { under: 'both', pick: 'foundry', ...more });
+const untold = (id: string, more: Partial<Difference> = {}) =>
+  diff(id, { under: 'unknown', pick: null, ...more });
+
+const compared = (
+  differences: Difference[],
+  more: Partial<EntryComparison> = {},
+): EntryComparison => ({
+  target: {} as EntryTarget,
+  differences,
+  noCopy: false,
+  lost: [],
+  unsure: [],
+  foundry: 'as it was',
+  docs: {},
+  ...more,
+});
+const wrote = (more: object = {}) => ({
+  outcome: {
+    packs: [{ written: 1, failed: [], ...more }],
+    failed: [],
+    warnings: [],
+  },
+});
+
+/** What the stand-in page says of every entry. */
+let there: InWorld;
+let stand: Prepared;
+let parts: RowPart[];
+let version: string;
+let extra: Record<string, unknown>;
+const checkWorld = vi.fn();
+const sendOnly = vi.fn();
+
+function pageOf(): SendPage {
+  const page = {
+    file: 'Tallow.json',
+    title: 'The Tallow Road',
+    rows: ROWS,
+    entries: [],
+    loadError: '',
+    phase: '',
+    running: null,
+    problem: '',
+    problemOf: '',
+    byHand: false,
+    agentLine: '',
+    worldOpen: true,
+    present: {},
+    checkProblem: '',
+    sending: null as string | null,
+    written: 0,
+    slowToBuild: false,
+    world: new WorldPick(),
+    partsOf: () => parts,
+    linksOutOf: () => [],
+    compendiaOf: () => [{ key: 'class', label: 'Classes' }],
+    documentOf: () => undefined,
+    copyNeedsBuild: () => false,
+    lineOf: () => undefined,
+    versionOf: () => version,
+    prepared: () => stand,
+    inWorld: () => there,
+    prepareOnly: vi.fn(async () => {}),
+    settle: async () => {},
+    open: async () => {},
+    refresh: async () => {},
+    checkWorld,
+    sent: async () => {},
+    sendOnly: (row: SendRow, to: BridgeClientInfo) =>
+      page.writing(to, row.id, () => sendOnly(row)),
+    // As the page does it: one at a time, and it says whose.
+    async writing(to: BridgeClientInfo, about: string, fn: () => unknown) {
+      if (page.sending !== null) throw new Error('being sent already');
+      page.sending = about;
+      try {
+        return await fn();
+      } finally {
+        page.sending = null;
+        page.written++;
+        checkWorld(to);
+      }
+    },
+  };
+  Object.defineProperty(page, 'busy', { get: () => page.phase !== '' });
+  return Object.assign(page, extra) as unknown as SendPage;
+}
+
+const REST = 500;
+const settle = () => vi.advanceTimersByTimeAsync(0);
+/** The pane is on screen, and the cursor rests. */
+async function rest(tab: FoundryTab, ms = REST) {
+  const callOff = tab.updating.compareSoon();
+  await vi.advanceTimersByTimeAsync(ms);
+  return callOff;
+}
+async function tabOf(open: FoundryCard | null = null) {
+  const tab = new FoundryTab({ page: pageOf(), saveFirst: async () => '' });
+  await tab.read(1);
+  goTo(tab, FURY);
+  tab.open = open;
+  await settle();
+  return tab;
+}
+const goTo = (tab: FoundryTab, entity: Record<string, unknown>) =>
+  tab.follow({ prop: 'subclass', entity, dirty: false });
+
+const cardLine = (tab: FoundryTab) => tab.cards.find((c) => c.id === 'update')!;
+const clean = (body: string) =>
+  body.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ');
+const card = (tab: FoundryTab) =>
+  clean(render(UpdateCard, { props: { tab, onopen: () => {} } }).body);
+const sendCard = (tab: FoundryTab) =>
+  clean(render(SendCard, { props: { tab, onopen: () => {} } }).body);
+/** What Update on the open card says; '' when it isn't there. */
+const button = (body: string, action = 'update-entry') =>
+  new RegExp(`data-action="${action}"[^>]*>([^<]*)<`).exec(body)?.[1].trim() ??
+  '';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  bridge.clients = [world('greyhollow')];
+  there = { is: 'sent', at: '2026-12-20T10:00:00Z' };
+  stand = 'ready';
+  parts = [];
+  version = 'v1';
+  extra = {};
+  checkWorld.mockReset();
+  sendOnly.mockReset().mockResolvedValue(wrote().outcome);
+  lib.compareEntry.mockReset().mockResolvedValue(compared([]));
+  lib.updateEntry.mockReset().mockResolvedValue(wrote());
+  lib.undoOf.mockReset().mockResolvedValue(null);
+  lib.undoUpdate.mockReset().mockResolvedValue('done');
+});
+afterEach(() => vi.useRealTimers());
+
+describe("Update's line", () => {
+  const after = async (c: EntryComparison) => {
+    lib.compareEntry.mockResolvedValue(c);
+    const tab = await tabOf();
+    await rest(tab);
+    return cardLine(tab);
+  };
+
+  it('"Send it first" for one that was never sent, and nothing is asked', async () => {
+    there = { is: 'not-sent' };
+    const tab = await tabOf();
+    await rest(tab);
+    expect(cardLine(tab)).toMatchObject({ line: 'Send it first', off: true });
+    expect(lib.compareEntry).not.toHaveBeenCalled();
+  });
+
+  it('"Send it first" for one that is gone from Foundry, unless an update lost it', async () => {
+    there = { is: 'removed', at: '' } as InWorld;
+    expect((await after(compared([inFoundry('a')]))).line).toBe(
+      'Send it first',
+    );
+    const lost = compared([], { lost: [{ key: 'class|fury', name: 'Fury' }] });
+    expect(await after(lost)).toMatchObject({
+      line: '1 document lost',
+      tone: 'warning',
+      off: false,
+      next: true,
+    });
+  });
+
+  it.each(['new', 'changed', 'look'] as const)(
+    '"Prepare the new text first" while a part is %s, with Update off',
+    async (at) => {
+      stand = at;
+      const tab = await tabOf('update');
+      await rest(tab);
+      expect(cardLine(tab).line).toBe('Prepare the new text first');
+      expect(tab.updating.canUpdate).toBe(false);
+      expect(hasAction(card(tab), 'update-entry')).toBe(false);
+      expect(lib.compareEntry).not.toHaveBeenCalled();
+    },
+  );
+
+  it('nor can an earlier list be updated from once a part needs a look', async () => {
+    lib.compareEntry.mockResolvedValue(compared([diff('a')]));
+    const tab = await tabOf('update');
+    expect(tab.updating.canUpdate).toBe(true);
+    stand = 'look';
+    expect(tab.updating.canUpdate).toBe(false);
+  });
+
+  it('"Checking…" until there is an answer', async () => {
+    lib.compareEntry.mockReturnValue(new Promise(() => {}));
+    const tab = await tabOf();
+    expect(cardLine(tab).line).toBe('Checking…');
+    await rest(tab);
+    expect(cardLine(tab).line).toBe('Checking…');
+  });
+
+  it('counts what there is to send, kept and to pick, without the zeros', async () => {
+    const all = [
+      diff('a'),
+      diff('b'),
+      inFoundry('c'),
+      inBoth('d'),
+      untold('e'),
+    ];
+    expect(await after(compared(all))).toMatchObject({
+      line: '2 changes to send, 1 edit kept, 2 to pick',
+      next: true,
+    });
+    expect((await after(compared([diff('a')]))).line).toBe('1 change to send');
+    expect((await after(compared([untold('a')]))).line).toBe('1 to pick');
+  });
+
+  it('"Up to date" when there is nothing to send or pick, edits made in Foundry or not', async () => {
+    const upToDate = { line: 'Up to date', tone: 'good', next: false };
+    expect(await after(compared([]))).toMatchObject(upToDate);
+    expect(await after(compared([inFoundry('a')]))).toMatchObject(upToDate);
+  });
+
+  it('is off with no world, and with a module that is too old, and asks nothing', async () => {
+    bridge.clients = [];
+    let tab = await tabOf();
+    await rest(tab);
+    expect(cardLine(tab)).toMatchObject({
+      line: 'No world is open',
+      off: true,
+    });
+    bridge.clients = [
+      world(
+        'greyhollow',
+        Object.values(BRIDGE_FEATURES).filter(
+          (f) => f !== BRIDGE_FEATURES.packRead,
+        ),
+      ),
+    ];
+    tab = await tabOf('update');
+    await rest(tab);
+    await tab.compare();
+    expect(cardLine(tab)).toMatchObject({
+      line: 'The module in this world needs updating',
+      off: true,
+    });
+    expect(card(tab)).toContain('too old');
+    expect(lib.compareEntry).not.toHaveBeenCalled();
+  });
+});
+
+describe('When it compares', () => {
+  /** Comparisons asked for, each to be answered. */
+  let asked: { row: string; answer: (c: EntryComparison) => Promise<void> }[];
+  beforeEach(() => {
+    asked = [];
+    lib.compareEntry.mockImplementation(
+      ({ row }: EntryTarget) =>
+        new Promise((resolve) => {
+          asked.push({ row, answer: (c) => (resolve(c), settle() as never) });
+        }),
+    );
+  });
+
+  it('once the cursor has rested, once for an entry in a world', async () => {
+    const tab = await tabOf();
+    (await rest(tab, REST - 1))();
+    await vi.advanceTimersByTimeAsync(REST);
+    expect(asked).toHaveLength(0);
+    await rest(tab);
+    await asked[0].answer(compared([diff('a')]));
+    goTo(tab, EMBER);
+    await rest(tab);
+    await asked[1].answer(compared([]));
+    goTo(tab, FURY);
+    expect(cardLine(tab).line).toBe('1 change to send');
+    await rest(tab);
+    expect(asked.map((a) => a.row)).toEqual(['fury', 'ember']);
+  });
+
+  it('again after a save, a send, an update and an undo', async () => {
+    lib.undoOf.mockResolvedValue({ at: '2026-12-27T10:00:00Z' });
+    const tab = await tabOf('update');
+    const answer = async (n: number) => {
+      expect(cardLine(tab).line).toBe('Checking…');
+      await rest(tab);
+      expect(asked).toHaveLength(n);
+      await asked[n - 1].answer(compared([diff('a')]));
+      expect(cardLine(tab).line).toBe('1 change to send');
+    };
+    await answer(1);
+    await tab.read(2);
+    await answer(2);
+    await tab.send([], { replace: true });
+    await answer(3);
+    await tab.update();
+    expect(lib.updateEntry).toHaveBeenCalledTimes(1);
+    await answer(4);
+    await tab.updating.readUndo();
+    await tab.undo();
+    expect(lib.undoUpdate).toHaveBeenCalledTimes(1);
+    await answer(5);
+  });
+
+  it('asks a slow world one at a time, and only about the entry it ends on', async () => {
+    const tab = await tabOf();
+    await rest(tab);
+    for (const at of [EMBER, FURY, EMBER]) {
+      goTo(tab, at);
+      await rest(tab);
+    }
+    expect(asked.map((a) => a.row)).toEqual(['fury']);
+    await asked[0].answer(compared([diff('a')]));
+    expect(asked.map((a) => a.row)).toEqual(['fury', 'ember']);
+    expect(cardLine(tab).line).toBe('Checking…');
+  });
+
+  it('drops an answer about the file as it was before a save', async () => {
+    const tab = await tabOf();
+    await rest(tab);
+    await tab.read(2);
+    await asked[0].answer(compared([]));
+    expect(cardLine(tab).line).toBe('Checking…');
+  });
+
+  it('drops what a world said before it was reloaded, when that comes last', async () => {
+    const tab = await tabOf();
+    await rest(tab);
+    bridge.clients = [{ ...world('greyhollow'), clientId: 'reloaded' }];
+    await rest(tab);
+    await asked[1].answer(compared([diff('a')]));
+    await asked[0].answer(compared([]));
+    expect(cardLine(tab).line).toBe('1 change to send');
+  });
+
+  it("leaves a book that's slow to build to the open card", async () => {
+    extra = { slowToBuild: true };
+    const tab = await tabOf();
+    await rest(tab);
+    expect(asked).toHaveLength(0);
+    expect(cardLine(tab)).toMatchObject({
+      line: 'Open to compare with greyhollow',
+      off: false,
+    });
+    tab.open = 'update';
+    expect(asked).toHaveLength(1);
+    expect(card(tab)).toContain('Checking…');
+  });
+
+  it('keeps the earlier list up while it looks again, with Update off', async () => {
+    const tab = await tabOf('update');
+    await asked[0].answer(compared([diff('a')]));
+    void tab.compare();
+    const body = card(tab);
+    expect(body).toContain('Checking again…');
+    expect(body).toContain('Heading a');
+    expect(isDisabled(actionTag(body, 'update-entry'))).toBe(true);
+  });
+});
+
+describe('The list', () => {
+  const listed = async (
+    differences: Difference[],
+    more: Partial<EntryComparison> = {},
+  ) => {
+    lib.compareEntry.mockResolvedValue(compared(differences, more));
+    return tabOf('update');
+  };
+
+  it('has the sections in order, and leaves out the empty ones', async () => {
+    const headings = (body: string) =>
+      [...body.matchAll(/<h3[^>]*>([^<]*)</g)].map((m) => m[1]);
+    const all = await listed([
+      inFoundry('d'),
+      diff('c'),
+      inBoth('b'),
+      untold('a'),
+    ]);
+    expect(headings(card(all))).toEqual([
+      'Pick one',
+      'Changed in both',
+      'Changed in this file',
+      'Edited in Foundry',
+    ]);
+    expect(headings(card(await listed([diff('c')])))).toEqual([
+      'Changed in this file',
+    ]);
+  });
+
+  it('a table for each says what differs, has both values, and the pick ticked', async () => {
+    const tab = await listed([
+      diff('a', { heading: 'Hot Wax', what: 'Range', foundry: null }),
+      inFoundry('b'),
+    ]);
+    const body = card(tab);
+    expect(body.match(/<table/g)).toHaveLength(2);
+    const [first, second] = body.split('</table>');
+    expect(first).toMatch(/<caption.*Hot Wax.*Range.*<\/caption>/);
+    expect(first).toContain('Not there');
+    expect(first).toContain('3d6 fire');
+    const radio = actionTag(first, 'pick-file');
+    expect(radio).toMatch(/name="[^"]*a"/);
+    expect(radio).toContain('checked');
+    expect(actionTag(first, 'pick-foundry')).not.toContain('checked');
+    expect(actionTag(second, 'pick-foundry')).toContain('checked');
+    // A radio is called by its difference and its side.
+    const [caption, side] = /aria-labelledby="([^"]*)"/
+      .exec(radio)![1]
+      .split(' ');
+    expect(first).toMatch(new RegExp(`<caption id="${caption}"`));
+    expect(first).toMatch(new RegExp(`<th[^>]* id="${side}"[^>]*>.*This file`));
+  });
+
+  it('shows the part of a long text that differs, with "Show all"', async () => {
+    const text = (n: number) =>
+      `When you light a candle, each creature you can see that isn't wearing a hat takes ${n}d6 fire damage and smells of tallow until the end of its next turn, or longer if it wants to.`;
+    const body = card(
+      await listed([
+        diff('a', { prose: true, foundry: text(2), file: text(3) }),
+        diff('b', { prose: true, foundry: 'You drip.', file: 'You drop.' }),
+      ]),
+    );
+    expect(body).toContain('2d6 fire damage');
+    expect(body).not.toContain('When you light');
+    expect(body).toContain('You drip.');
+    expect(actionTags(body, 'show-all')).toHaveLength(1);
+    expect(actionTag(body, 'show-all')).toContain('aria-expanded="false"');
+  });
+
+  it('Update is off until each one without a copy has a pick', async () => {
+    const tab = await listed([untold('a'), untold('b')], { noCopy: true });
+    expect(card(tab)).toContain('before the app kept copies');
+    expect(isDisabled(actionTag(card(tab), 'update-entry'))).toBe(true);
+    tab.updating.pick('a', 'file');
+    expect(card(tab)).toMatch(/1 still needs a pick/);
+    await tab.update();
+    expect(lib.updateEntry).not.toHaveBeenCalled();
+    tab.updating.pick('b', 'foundry');
+    expect(isDisabled(actionTag(card(tab), 'update-entry'))).toBe(false);
+    await tab.update();
+    expect(lib.updateEntry.mock.calls[0][1]).toEqual({
+      a: 'file',
+      b: 'foundry',
+    });
+  });
+
+  it('picks of one difference leave the others', async () => {
+    const tab = await listed([diff('a'), diff('b'), inFoundry('c')]);
+    tab.updating.pick('b', 'foundry');
+    expect(tab.picks).toEqual({ a: 'file', b: 'foundry', c: 'foundry' });
+  });
+
+  it('Update says how many it writes, or that it keeps what Foundry has', async () => {
+    const tab = await listed([diff('a'), diff('b')]);
+    expect(button(card(tab))).toBe('Update 2 changes');
+    tab.updating.pick('b', 'foundry');
+    expect(button(card(tab))).toBe('Update 1 change');
+    tab.updating.pick('a', 'foundry');
+    expect(button(card(tab))).toBe('Keep what Foundry has');
+  });
+
+  it('has no Update when only edits in Foundry differ, until one is to be written over', async () => {
+    const tab = await listed([inFoundry('a')]);
+    expect(card(tab)).toContain('Foundry has the latest version');
+    expect(button(card(tab))).toBe('');
+    tab.updating.pick('a', 'file');
+    expect(button(card(tab))).toBe('Update 1 change');
+  });
+
+  it('moving the cursor leaves the open list and its picks', async () => {
+    const tab = await listed([diff('a')]);
+    tab.updating.pick('a', 'foundry');
+    goTo(tab, EMBER);
+    await rest(tab);
+    expect(card(tab)).toContain('Heading a');
+    expect(tab.picks).toEqual({ a: 'foundry' });
+    expect(lib.compareEntry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('What nothing can say for sure', () => {
+  it('names what an update lost and whose Undo has it, as nobody removed it', async () => {
+    lib.undoOf.mockResolvedValue({ at: '2026-12-27T10:00:00Z' });
+    lib.compareEntry.mockResolvedValue(
+      compared([], {
+        lost: [
+          { key: 'class|hot', name: 'Hot Wax' },
+          { key: 'class|wick', name: 'Long Wick', row: 'ember' },
+          { key: 'class|drip', name: 'Drip', row: 'not-in-the-file' },
+        ],
+      }),
+    );
+    const tab = await tabOf('update');
+    await tab.updating.readUndo();
+    const body = card(tab);
+    expect(body).toMatch(/An update of Guild of Fury took Hot Wax out/);
+    expect(body).toMatch(/An update of Guild of Embers took Long Wick out/);
+    expect(body).toMatch(/Drip out .* Send this entry again/);
+    expect(body).not.toContain('latest version');
+    expect(actionTags(body, 'undo-update')).toHaveLength(1);
+    expect(cardLine(tab)).toMatchObject({
+      line: '3 documents lost',
+      tone: 'warning',
+    });
+  });
+
+  it('says why a missing one has no pick, with the file, and keeps Update off', async () => {
+    const files = ['C:/data/undo/greyhollow 12ab.json'];
+    lib.compareEntry.mockResolvedValue(
+      compared(
+        [
+          diff('a'),
+          inFoundry('b', { doc: 'class|hot', pick: null, foundry: null }),
+        ],
+        { unsure: [{ key: 'class|hot', name: 'Hot Wax', files }] },
+      ),
+    );
+    const tab = await tabOf('update');
+    expect(card(tab)).toContain("Hot Wax isn't in Foundry");
+    expect(card(tab)).toContain(files[0]);
+    expect(card(tab)).toContain('Pick one');
+    expect(tab.updating.canUpdate).toBe(false);
+    tab.updating.pick('b', 'foundry');
+    expect(tab.updating.canUpdate).toBe(true);
+  });
+
+  it("an undo file of its own that can't be read is a failure with its path, and can be tried again", async () => {
+    const why = "Couldn't read C:/data/undo/greyhollow fury.json";
+    lib.compareEntry.mockRejectedValue(new Error(why));
+    lib.undoOf.mockRejectedValue(new Error(why));
+    const tab = await tabOf('update');
+    await tab.updating.readUndo();
+    expect(cardLine(tab)).toMatchObject({
+      line: "Couldn't compare it with greyhollow",
+      tone: 'warning',
+      off: false,
+    });
+    expect(card(tab)).toContain(why);
+    expect(card(tab)).not.toContain('latest version');
+    lib.compareEntry.mockResolvedValue(compared([]));
+    lib.undoOf.mockResolvedValue(null);
+    // As "Try again" does.
+    expect(hasAction(card(tab), 'compare-again')).toBe(true);
+    await Promise.all([tab.updating.readUndo(), tab.compare()]);
+    expect(cardLine(tab).line).toBe('Up to date');
+  });
+
+  it('nor is it up to date when only the undo file fails to be read', async () => {
+    lib.undoOf.mockRejectedValue(new Error('locked: fury.json'));
+    const tab = await tabOf('update');
+    await tab.updating.readUndo();
+    expect(cardLine(tab).line).toBe("Couldn't compare it with greyhollow");
+    expect(card(tab)).toContain('locked: fury.json');
+  });
+});
+
+describe('Updating', () => {
+  const ready = async (...differences: Difference[]) => {
+    lib.compareEntry.mockResolvedValue(compared(differences));
+    return tabOf('update');
+  };
+
+  it('a list that changed underneath says so and keeps the picks that still apply', async () => {
+    const tab = await ready(diff('a'), diff('b'), diff('c'));
+    for (const id of ['a', 'b', 'c']) tab.updating.pick(id, 'foundry');
+    lib.updateEntry.mockResolvedValue({
+      changed: compared(
+        [diff('a'), diff('b', { foundry: '4d6 cold' }), diff('d')],
+        { foundry: 'edited since' },
+      ),
+    });
+    await tab.update();
+    expect(tab.picks).toEqual({ a: 'foundry', b: 'file', d: 'file' });
+    const body = card(tab);
+    expect(body).toMatch(/Foundry changed since .* nothing was updated/);
+    expect(body).toContain('4d6 cold');
+    expect(tab.updating.result).toBeNull();
+    // The new list is as good as any other.
+    expect(tab.updating.canUpdate).toBe(true);
+  });
+
+  it('holds the book while it writes, refuses a second press, and says what came of it', async () => {
+    let done!: (v: unknown) => void;
+    lib.updateEntry.mockReturnValue(new Promise((r) => (done = r)));
+    const tab = await ready(diff('a'));
+    const run = tab.update();
+    await settle();
+    expect(tab.page!.sending).toBe('fury');
+    const body = card(tab);
+    expect(body).toContain('Updating');
+    expect(isDisabled(actionTag(body, 'update-entry'))).toBe(true);
+    expect(isDisabled(actionTag(body, 'pick-file'))).toBe(true);
+    await tab.update();
+    await tab.send([], { replace: true });
+    expect(lib.updateEntry).toHaveBeenCalledTimes(1);
+    expect(sendOnly).not.toHaveBeenCalled();
+    done(wrote({ reload: true }));
+    await run;
+    expect(card(tab)).toMatch(/Updated in greyhollow\. Reload Foundry/);
+  });
+
+  it('is off while the book is being sent from elsewhere', async () => {
+    const tab = await ready(diff('a'));
+    (tab.page as { sending: string | null }).sending = '';
+    expect(isDisabled(actionTag(card(tab), 'update-entry'))).toBe(true);
+    await tab.update();
+    expect(lib.updateEntry).not.toHaveBeenCalled();
+  });
+
+  it('has Send and View look at the world again', async () => {
+    const tab = await ready(diff('a'));
+    const before = tab.toFind;
+    await tab.update();
+    expect(checkWorld).toHaveBeenCalledTimes(1);
+    expect(tab.toFind).not.toBe(before);
+    // Nor does Send show it as its own.
+    tab.open = 'send';
+    expect(tab.outcome).toBeNull();
+  });
+
+  it("writes nothing when saving changed the entry's text", async () => {
+    const tab = await ready(diff('a'));
+    (tab.page as { open: () => Promise<void> }).open = async () => {
+      stand = 'changed';
+    };
+    await tab.update();
+    expect(lib.updateEntry).not.toHaveBeenCalled();
+    expect(card(tab)).toMatch(/new or changed/);
+  });
+
+  it("says what wasn't written, and what stopped it, and keeps the picks then", async () => {
+    let tab = await ready(diff('a'));
+    lib.updateEntry.mockResolvedValue(
+      wrote({ failed: [{ name: 'Hot Wax', error: 'edited since' }] }),
+    );
+    await tab.update();
+    expect(card(tab)).toContain('Not all of it was updated');
+    expect(card(tab)).toMatch(/Hot Wax.*edited since/);
+
+    tab = await ready(diff('a'), diff('b'));
+    tab.updating.pick('b', 'foundry');
+    lib.updateEntry.mockRejectedValue(new Error('The world went away.'));
+    await tab.update();
+    expect(card(tab)).toContain('The world went away.');
+    await rest(tab);
+    expect(tab.picks).toEqual({ a: 'file', b: 'foundry' });
+  });
+
+  it('keeps what came of it for a card that was closed, until it was seen', async () => {
+    const tab = await ready(diff('a'));
+    const run = tab.update();
+    tab.open = null;
+    await run;
+    tab.open = 'update';
+    expect(card(tab)).toContain('Updated in greyhollow');
+    tab.seen();
+    tab.open = null;
+    tab.open = 'update';
+    expect(card(tab)).not.toContain('Updated in greyhollow');
+  });
+});
+
+describe('Undo', () => {
+  const AT = '2026-12-27T10:00:00Z';
+  const undoable = async () => {
+    lib.undoOf.mockResolvedValue({ at: AT });
+    const tab = await tabOf('update');
+    await tab.updating.readUndo();
+    return tab;
+  };
+
+  it('is there with when the update was made, also with nothing to update or to prepare first', async () => {
+    let tab = await undoable();
+    expect(card(tab)).toContain('latest version');
+    expect(hasAction(card(tab), 'undo-update')).toBe(true);
+    expect(card(tab)).toMatch(/Made Dec 27, \d/);
+    stand = 'changed';
+    tab = await undoable();
+    expect(hasAction(card(tab), 'undo-update')).toBe(true);
+    lib.undoOf.mockResolvedValue(null);
+    tab = await tabOf('update');
+    await tab.updating.readUndo();
+    expect(hasAction(card(tab), 'undo-update')).toBe(false);
+  });
+
+  it('asks before it goes over what changed since', async () => {
+    const tab = await undoable();
+    lib.undoUpdate.mockResolvedValue('changed');
+    await tab.undo();
+    expect(lib.undoUpdate.mock.calls[0][1]).toEqual({ evenIfChanged: false });
+    const body = card(tab);
+    expect(body).toMatch(
+      /Something the update added is removed, even if it was edited in Foundry since/,
+    );
+    expect(hasAction(body, 'confirm-undo')).toBe(true);
+    expect(hasAction(body, 'undo-update')).toBe(false);
+    tab.updating.dropQuestion();
+    expect(hasAction(card(tab), 'undo-update')).toBe(true);
+    await tab.undo();
+    lib.undoUpdate.mockResolvedValue('done');
+    await tab.updating.undo({ evenIfChanged: true });
+    expect(lib.undoUpdate.mock.calls[2][1]).toEqual({ evenIfChanged: true });
+    expect(card(tab)).toContain('The last update was undone');
+    expect(hasAction(card(tab), 'confirm-undo')).toBe(false);
+  });
+
+  it('drops the question when its card is left', async () => {
+    const tab = await undoable();
+    lib.undoUpdate.mockResolvedValue('changed');
+    await tab.undo();
+    tab.open = null;
+    tab.open = 'update';
+    expect(hasAction(card(tab), 'confirm-undo')).toBe(false);
+  });
+
+  it('names what it left alone, and says when it can be tried again', async () => {
+    const tab = await undoable();
+    lib.undoUpdate.mockResolvedValue({ kept: ['Hot Wax', 'Long Wick'] });
+    await tab.undo();
+    await tab.updating.readUndo();
+    expect(card(tab)).toContain('Left as they are: Hot Wax, Long Wick');
+    expect(card(tab)).toContain('This Undo can be tried again');
+    // An earlier update's is another matter.
+    lib.undoOf.mockResolvedValue({ at: '2026-12-20T10:00:00Z' });
+    await tab.updating.readUndo();
+    expect(card(tab)).not.toContain('This Undo can be tried again');
+  });
+});
+
+describe('Send, for one that is there', () => {
+  const EDITS = [
+    diff('a', { heading: 'Hot Wax', what: 'Uses' }),
+    inFoundry('b', { heading: 'Long Wick', what: 'Range', foundry: '60 ft' }),
+    inBoth('c', { heading: 'Drip', what: 'Description', prose: true }),
+  ];
+
+  it('goes to Update, and Replace names the edits that would be lost', async () => {
+    lib.compareEntry.mockResolvedValue(compared(EDITS));
+    const tab = await tabOf('send');
+    expect(hasAction(sendCard(tab), 'go-to-update')).toBe(true);
+    expect(sendCard(tab)).toContain('keeps edits made there');
+    tab.replacing = true;
+    await settle();
+    const body = sendCard(tab);
+    expect(body).toContain('Long Wick: Range, 60 ft');
+    expect(body).toMatch(/Drip: Description\s*</);
+    expect(body).not.toContain('Hot Wax');
+    expect(isDisabled(actionTag(body, 'confirm-replace'))).toBe(false);
+    await tab.send([], { replace: true });
+    expect(sendOnly).toHaveBeenCalledTimes(1);
+  });
+
+  it('names them before the new text is prepared too, and waits for them', async () => {
+    stand = 'changed';
+    let answer!: (c: EntryComparison) => void;
+    lib.compareEntry.mockReturnValue(new Promise((r) => (answer = r)));
+    const tab = await tabOf('send');
+    tab.replacing = true;
+    expect(isDisabled(actionTag(sendCard(tab), 'confirm-replace'))).toBe(true);
+    answer(compared(EDITS));
+    await settle();
+    expect(sendCard(tab)).toContain('Long Wick: Range, 60 ft');
+  });
+
+  it("says so when it can't tell, or couldn't look, and can still replace", async () => {
+    lib.compareEntry.mockResolvedValue(compared([untold('a'), untold('b')]));
+    let tab = await tabOf('send');
+    tab.replacing = true;
+    await settle();
+    expect(sendCard(tab)).toMatch(/2 things differ from this file/);
+    lib.compareEntry.mockRejectedValue(new Error('No answer from it.'));
+    tab = await tabOf('send');
+    tab.replacing = true;
+    await settle();
+    expect(sendCard(tab)).toContain('No answer from it.');
+    expect(sendCard(tab)).toContain('will be lost');
+    expect(isDisabled(actionTag(sendCard(tab), 'confirm-replace'))).toBe(false);
+  });
+});

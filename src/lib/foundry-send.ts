@@ -79,6 +79,8 @@ export interface SendBook {
   translated(overlay: IntakeOverlay): { rows: SendRow[]; packs: ExportedPack[] };
   /** `translated` has it ready. Otherwise it takes seconds for a large book, and nothing else runs meanwhile. */
   isBuilt(overlay: IntakeOverlay): boolean;
+  /** How long one build took, in milliseconds. */
+  buildMs: number;
 }
 
 export function sendBook(brew: Obj, siteFiles: unknown[], complete = true): SendBook {
@@ -92,7 +94,9 @@ export function sendBook(brew: Obj, siteFiles: unknown[], complete = true): Send
     );
   const rowsOf = (packs: ExportedPack[]) => sendRows(brew, families, packs);
   const listed = (packs: ExportedPack[]) => ({ rows: rowsOf(packs), packs });
+  const started = performance.now();
   const { packs, failed } = build(brew);
+  const buildMs = performance.now() - started;
   const plain = listed(packs);
   const recordName = new Map(families.flatMap((f) => f.records.map((r) => [r.id, r.key.name] as const)));
   let last: { of: IntakeOverlay; built: ReturnType<typeof listed> } | null = null;
@@ -113,6 +117,7 @@ export function sendBook(brew: Obj, siteFiles: unknown[], complete = true): Send
       return last.built;
     },
     isBuilt: (overlay) => !Object.keys(overlay.records).length || last?.of === overlay,
+    buildMs,
   };
 }
 

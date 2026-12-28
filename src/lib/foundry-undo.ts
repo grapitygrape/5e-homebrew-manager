@@ -170,8 +170,9 @@ export async function undoUpdate(
         isLost(one, copyNow(pack, key)),
     );
     if (later) return 'yes';
-    if (!losses.unread.length) return undefined;
-    isUnread ??= await unreadIn(t, io, losses.unread, log);
+    const unread = Object.keys(losses.unread);
+    if (!unread.length) return undefined;
+    isUnread ??= await unreadIn(t, io, unread, log);
     return isUnread(pack, key) ? 'maybe' : undefined;
   };
 

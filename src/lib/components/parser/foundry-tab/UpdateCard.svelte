@@ -1,0 +1,528 @@
+<!--
+  UpdateCard - the Foundry tab's Update: what differs between the file and the
+  chosen world for the entry, a side to pick of each difference
+  (DifferenceTable), Update, and Undo of the last one. Above the list it says
+  what the last update or undo came to, and what an update lost.
+  What is compared, picked and written is lib/state/entry-update.svelte.ts.
+
+  A pressed button can go away, or turn off while it works. So after each press
+  focus goes to what it came to, unless it has moved on by then.
+-->
+<script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import OldModuleNote from '#lib/components/foundry-send/OldModuleNote.svelte';
+  import SendProblems from '#lib/components/foundry-send/SendProblems.svelte';
+  import SendProgress from '#lib/components/foundry-send/SendProgress.svelte';
+  import type { Difference } from '#lib/engine/foundry/doc-merge.ts';
+  import { shortDay } from '#lib/engine/foundry/send-log.ts';
+  import { sectionOf, type Section } from '#lib/state/entry-update.svelte.ts';
+  import type {
+    FoundryCard,
+    FoundryTab,
+  } from '#lib/state/foundry-tab.svelte.ts';
+  import Button from '#lib/ui/Button.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
+  import { formatNumber, plural } from '#lib/util.ts';
+  import DifferenceTable from './DifferenceTable.svelte';
+  import RunNote from './RunNote.svelte';
+
+  let {
+    tab,
+    onopen,
+  }: {
+    tab: FoundryTab;
+    /** Open another card. */
+    onopen: (card: FoundryCard) => void;
+  } = $props();
+
+  const SECTIONS: readonly { id: Section; label: string }[] = [
+    { id: 'pick', label: 'Pick one' },
+    { id: 'both', label: 'Changed in both' },
+    { id: 'file', label: 'Changed in this file' },
+    { id: 'foundry', label: 'Edited in Foundry' },
+  ];
+
+  /** The button that compares, whatever that came to. */
+  const CHECK_AGAIN = '[data-action="compare-again"]';
+  /** The question an undo asks, or what it did. */
+  const UNDONE = '[data-action="confirm-undo"], .update-result';
+
+  const page = $derived(tab.page);
+  const row = $derived(tab.row);
+  const world = $derived(tab.world);
+  const updating = $derived(tab.updating);
+  const line = $derived(updating.line);
+  const result = $derived(updating.result);
+  const undoable = $derived(updating.undoable);
+  const sending = $derived(tab.runState === 'sending');
+
+  /** What there is to show a list of; null while something else is to be done or said first. */
+  const comparison = $derived(
+    line.off || updating.needsPreparing || updating.problem
+      ? null
+      : updating.comparison,
+  );
+  const picks = $derived(tab.picks);
+  const sections = $derived.by(() => {
+    const by = new Map<Section, Difference[]>();
+    for (const d of comparison?.differences ?? []) {
+      const id = sectionOf(d);
+      by.set(id, [...(by.get(id) ?? []), d]);
+    }
+    return SECTIONS.flatMap((s) =>
+      by.has(s.id) ? [{ ...s, differences: by.get(s.id)! }] : [],
+    );
+  });
+  const has = (id: Section) => sections.some((s) => s.id === id);
+
+  const parts = $derived(page && row ? page.partsOf(row) : []);
+  const toLookAt = $derived(parts.filter((p) => p.stand === 'look'));
+  const toPrepare = $derived(
+    parts.filter((p) => p.stand === 'new' || p.stand === 'changed'),
+  );
+
+  const isPartial = $derived(
+    !!result?.outcome &&
+      (result.outcome.failed.length > 0 ||
+        result.outcome.packs.some(
+          (p) => p.failed.length || p.notRemoved?.length,
+        )),
+  );
+
+  /** All of them: each is something to act on. */
+  const names = (of: readonly { name: string }[]) =>
+    of.map((n) => n.name).join(', ');
+  const lost = $derived(comparison?.lost ?? []);
+  const ownLost = $derived(lost.filter((l) => !l.row));
+  /** By the entry whose Undo has them; no name for one that's gone from the file. */
+  const lostElsewhere = $derived.by(() => {
+    const by = new Map<string, { name: string }[]>();
+    for (const l of lost)
+      if (l.row) by.set(l.row, [...(by.get(l.row) ?? []), l]);
+    return [...by].map(([id, docs]) => ({
+      id,
+      entry: page?.rows.find((r) => r.id === id)?.name,
+      docs,
+    }));
+  });
+  /** Those the list has with no pick. */
+  const unsure = $derived(
+    (comparison?.unsure ?? []).filter((u) =>
+      comparison!.differences.some((d) => d.doc === u.key && !d.pick),
+    ),
+  );
+  const unsureFiles = $derived([...new Set(unsure.flatMap((u) => u.files))]);
+
+  const timeOf = (at: string | number) =>
+    new Date(at).toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+
+  // A result on screen has been seen, so it goes when the card is left.
+  $effect(() => {
+    if (result) untrack(() => tab.seen());
+  });
+
+  // An update can be undone whatever else the card shows.
+  const toUndo = $derived(updating.toUndo);
+  $effect(() => {
+    if (toUndo) untrack(() => void updating.readUndo());
+  });
+
+  let root = $state<HTMLElement>();
+  /** Do what was pressed, then focus what it came to: `focus`, or the card. */
+  async function press(
+    fn: () => unknown,
+    focus = '[data-outcome]',
+  ): Promise<void> {
+    await fn();
+    await tick();
+    const now = document.activeElement;
+    if (!root || (now && now !== document.body && !root.contains(now))) return;
+    (root.querySelector<HTMLElement>(focus) ?? root).focus();
+  }
+</script>
+
+{#snippet undoControl()}
+  {#if updating.asksUndo}
+    <div class="update-notice">
+      <p>
+        Foundry changed since that update, or the entry was sent again. Undoing
+        it puts back what was there before the update, over any edits made
+        since. Something the update added is removed, even if it was edited in
+        Foundry since.
+      </p>
+      <div class="update-actions">
+        <Button
+          size="small"
+          data-action="confirm-undo"
+          disabled={tab.blocked}
+          onclick={() =>
+            void press(() => updating.undo({ evenIfChanged: true }), UNDONE)}
+        >
+          Undo anyway
+        </Button>
+        <Button
+          variant="text"
+          size="small"
+          data-action="cancel-undo"
+          onclick={() =>
+            void press(
+              () => updating.dropQuestion(),
+              '[data-action="undo-update"]',
+            )}
+        >
+          Cancel
+        </Button>
+      </div>
+    </div>
+  {:else if undoable}
+    <div class="update-actions update-undo">
+      <Button
+        variant="text"
+        size="small"
+        data-action="undo-update"
+        disabled={tab.blocked}
+        onclick={() => void press(() => tab.undo(), UNDONE)}
+      >
+        Undo last update
+      </Button>
+      <span class="update-muted">
+        Made {shortDay(undoable)}, {timeOf(undoable)}
+      </span>
+    </div>
+  {/if}
+{/snippet}
+
+{#if page && row && world}
+  <div
+    class="update-card"
+    role="group"
+    aria-label="Update in Foundry"
+    tabindex="-1"
+    bind:this={root}
+  >
+    <RunNote {tab} />
+    {#if sending}<SendProgress progress={tab.progress} />{/if}
+
+    {#if result}
+      <div class="update-result" role="status" tabindex="-1" data-outcome>
+        {#if result.error}
+          <StatusText as="p" variant="error">
+            {result.did === 'undo'
+              ? "Couldn't undo the last update"
+              : 'The update stopped'}: {result.error}
+          </StatusText>
+        {:else if result.did === 'undo'}
+          <p>The last update was undone.</p>
+          {#if result.kept?.length}
+            <StatusText as="p" variant="warning">
+              Left as they are: {result.kept.join(', ')}. Either they were sent
+              again since, or another entry goes with them, or another entry's
+              update lost them, and its Undo puts them back.{undoable &&
+              undoable === result.undid
+                ? ' This Undo can be tried again.'
+                : ''}
+            </StatusText>
+          {/if}
+        {:else if result.outcome}
+          <p>
+            {isPartial
+              ? `Not all of it was updated in ${world.world}.`
+              : result.picked
+                ? `Updated in ${world.world}.`
+                : "Nothing was sent: Foundry's versions are kept."}{result.outcome.packs.some(
+              (p) => p.reload,
+            )
+              ? ' Reload Foundry (F5) to see all of it.'
+              : ''}
+          </p>
+          <SendProblems
+            outcome={result.outcome}
+            one="document"
+            many="documents"
+          />
+        {/if}
+      </div>
+    {/if}
+
+    {#if updating.tooOld}
+      <OldModuleNote />
+    {:else if updating.problem}
+      <StatusText as="p" variant="error" role="status">
+        Couldn't compare it with {world.world}: {updating.problem}
+      </StatusText>
+      <div>
+        <Button
+          size="small"
+          data-action="compare-again"
+          disabled={tab.blocked}
+          onclick={() =>
+            void press(
+              () => Promise.all([updating.readUndo(), tab.compare()]),
+              CHECK_AGAIN,
+            )}
+        >
+          Try again
+        </Button>
+      </div>
+    {:else if line.off}
+      <p>{line.line}</p>
+    {:else if updating.needsPreparing}
+      <p>
+        {#if toLookAt.length}
+          {names(toLookAt)}
+          {plural(toLookAt.length, 'needs', 'need')} a look first. Then you see what
+          would change in Foundry.
+        {:else if page.byHand}
+          The text of {names(toPrepare)} is new or changed. Prepare it first, then
+          you see what would change in Foundry.
+        {:else}
+          The text of {names(toPrepare)} is new or changed. Your AI app reads it,
+          then you see what would change in Foundry.
+        {/if}
+      </p>
+      <div>
+        {#if toLookAt.length || page.byHand}
+          <Button
+            variant="primary"
+            size="small"
+            data-action="go-to-prepare"
+            onclick={() => onopen('prepare')}
+          >
+            Go to Prepare
+          </Button>
+        {:else}
+          <Button
+            variant="primary"
+            size="small"
+            data-action="prepare-and-compare"
+            disabled={tab.blocked}
+            onclick={() => void press(() => tab.prepare())}
+          >
+            Prepare and compare
+          </Button>
+        {/if}
+      </div>
+    {:else}
+      {#if updating.moved}
+        <p class="update-notice" role="status" tabindex="-1" data-outcome>
+          {updating.moved === 'foundry' ? 'Foundry' : 'The file'} changed since this
+          list was made, so nothing was updated. This is the new list. Your picks
+          are kept where both versions are still the same.
+        </p>
+      {/if}
+
+      {#if ownLost.length}
+        <div class="update-notice">
+          <p>
+            An update of {row.name} took {names(ownLost)} out of Foundry without meaning
+            to. Nobody removed {plural(ownLost.length, 'it', 'them')} there.
+            {undoable ? 'Undo' : 'Sending the entry again'} puts {plural(
+              ownLost.length,
+              'it',
+              'them',
+            )} back.
+          </p>
+          {@render undoControl()}
+        </div>
+      {/if}
+      {#each lostElsewhere as { id, entry, docs } (id)}
+        <p class="update-notice">
+          An update of {entry ?? "an entry that isn't in this file any more"} took
+          {names(docs)} out of Foundry without meaning to. Nobody removed {plural(
+            docs.length,
+            'it',
+            'them',
+          )} there.
+          {entry
+            ? `Put the cursor in ${entry} and press Undo last update there to get`
+            : 'Send this entry again to get'}
+          {plural(docs.length, 'it', 'them')} back.
+        </p>
+      {/each}
+      {#if unsure.length}
+        <div class="update-notice">
+          <p>
+            {names(unsure)}
+            {plural(unsure.length, "isn't", "aren't")} in Foundry. Someone removed
+            {plural(unsure.length, 'it', 'them')} there, or an update of another entry
+            took {plural(unsure.length, 'it', 'them')} out without meaning to. This
+            app can't tell, as it can't read what that update kept:
+          </p>
+          <ul class="update-files">
+            {#each unsureFiles as file (file)}<li>{file}</li>{/each}
+          </ul>
+          <p>
+            Check again once {plural(
+              unsureFiles.length,
+              'that file',
+              'those files',
+            )} can be read, or pick a version below.
+          </p>
+        </div>
+      {/if}
+
+      {#if comparison}
+        {#if !updating.hasWork && !lost.length}
+          <StatusText as="p" variant="ok">
+            Foundry has the latest version{has('foundry')
+              ? ', with the edits made there'
+              : ''}.
+          </StatusText>
+        {/if}
+        {#each sections as { id, label, differences } (id)}
+          <section class="update-section">
+            <h3>{label}</h3>
+            {#if id === 'pick' && comparison.noCopy}
+              <p class="update-notice">
+                This was sent before the app kept copies, so it can't tell who
+                changed what. Pick a version of each. Next time it will know.
+              </p>
+            {/if}
+            {#each differences as d (d.id)}
+              <DifferenceTable
+                difference={d}
+                pick={picks[d.id]}
+                disabled={sending}
+                onpick={(side) => updating.pick(d.id, side)}
+              />
+            {/each}
+          </section>
+        {/each}
+      {/if}
+
+      {#if !updating.isCurrent}
+        {#if !sending}
+          <p class="update-muted" role="status">
+            {comparison ? 'Checking again…' : 'Checking…'}
+          </p>
+        {/if}
+      {:else}
+        <p class="update-checked">
+          <span class="update-muted">
+            Compared with {world.world} at {timeOf(updating.comparedAt)}
+          </span>
+          <Button
+            variant="text"
+            size="small"
+            data-action="compare-again"
+            disabled={tab.blocked}
+            onclick={() => void press(() => tab.compare(), CHECK_AGAIN)}
+          >
+            Check again
+          </Button>
+        </p>
+      {/if}
+      {#if comparison && updating.hasWork}
+        <div class="update-actions update-bar">
+          <Button
+            variant="primary"
+            size="small"
+            data-action="update-entry"
+            disabled={!updating.canUpdate}
+            onclick={() => void press(() => tab.update())}
+          >
+            {updating.toWrite
+              ? `Update ${formatNumber(updating.toWrite)} ${plural(updating.toWrite, 'change')}`
+              : updating.unpicked
+                ? 'Update'
+                : 'Keep what Foundry has'}
+          </Button>
+          {#if updating.unpicked}
+            <span class="update-muted">
+              {formatNumber(updating.unpicked)} still
+              {plural(updating.unpicked, 'needs', 'need')} a pick
+            </span>
+          {/if}
+        </div>
+      {/if}
+    {/if}
+    {#if !ownLost.length}{@render undoControl()}{/if}
+  </div>
+{/if}
+
+<style>
+  /* ── Update Card - Base ───────────────────────────────────────────────── */
+  .update-card {
+    display: grid;
+    gap: var(--space-3);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+
+    /* StatusText's too. */
+    & :global(p) {
+      margin: 0;
+    }
+  }
+
+  .update-muted {
+    color: var(--text-muted);
+  }
+
+  /* ── Update Card - Notices ────────────────────────────────────────────── */
+  .update-result {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .update-notice {
+    display: grid;
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+    padding-inline: var(--hm-space-2-5);
+    border-inline-start: 0.1875rem solid var(--warn);
+    border-radius: var(--radius-sm);
+    background: var(--bg-hover);
+  }
+
+  .update-files {
+    margin: 0;
+    padding-inline-start: var(--space-4);
+  }
+
+  /* ── Update Card - Sections ───────────────────────────────────────────── */
+  .update-section {
+    display: grid;
+    gap: var(--space-2);
+
+    & h3 {
+      margin: 0;
+      color: var(--text-faint);
+      font-size: var(--text-xs);
+      font-weight: normal;
+      letter-spacing: var(--tracking-wide);
+      text-transform: uppercase;
+    }
+  }
+
+  /* ── Update Card - Actions ────────────────────────────────────────────── */
+  .update-actions,
+  .update-checked {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+  }
+
+  /* The button's text lines up with the rest. */
+  .update-undo {
+    margin-inline-start: calc(-1 * var(--hm-space-1-5));
+  }
+
+  /* In reach however long the list is: over the pane's own padding too. */
+  .update-bar {
+    position: sticky;
+    inset-block-end: calc(-1 * var(--hm-space-1-5));
+    padding-block: var(--space-2);
+    background: var(--bg-panel);
+  }
+
+  /* ── Update Card - States ─────────────────────────────────────────────── */
+  .update-card:focus-visible,
+  .update-card [data-outcome]:where(div, p):focus-visible {
+    outline: var(--hm-space-0-5) solid var(--gold);
+    outline-offset: var(--hm-space-0-5);
+  }
+</style>

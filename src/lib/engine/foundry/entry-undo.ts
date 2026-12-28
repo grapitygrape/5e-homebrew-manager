@@ -76,8 +76,8 @@ export type LostByRow = Record<string, Record<string, LostDoc>>;
 
 export interface WorldLosses {
   lost: LostByRow;
-  /** `textHash` of the row id of each undo file that couldn't be read. */
-  unread: string[];
+  /** The path of each undo file that couldn't be read, by `textHash` of its row id. */
+  unread: Record<string, string>;
 }
 
 export interface UndoUpdate {

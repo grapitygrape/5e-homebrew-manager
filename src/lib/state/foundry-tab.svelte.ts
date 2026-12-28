@@ -22,23 +22,26 @@
  *   on when the card closes (`runState` says whose it is). The page also says
  *   when the book is being sent (`page.sending`). Before the world is read, an
  *   entry with no line in the log may be there (`presence`), so it isn't sent
- *   without a yes.
- *   A send's result is kept by page (`Sends`), so a tab made later shows it. It
- *   goes once it has been seen and its card is left or opened again, or when the
- *   entry has another version.
+ *   without a yes. One that's there is replaced only after a question
+ *   (`replacing`), which lists the edits that would be lost.
+ *   What a send came to is in `Writes` (foundry-work.svelte.ts).
  *
  * VIEW
  *   The entry's copies in the chosen world are kept by entry and world, for as
  *   long as this tab is. The world is asked when the pane has shown an entry for
- *   a moment (`lookSoon`), again when `toFind` is another (the entry was renamed
- *   or sent, the world reloaded), and each time the card opens, as they come and
- *   go in Foundry. Meanwhile the earlier list stays, but an earlier "not there"
- *   doesn't outlive a failed look or a send. An answer to what isn't asked any
- *   more is dropped. Nothing here writes, so none of it goes through `act` or
+ *   a moment (`lookSoon`), again when `toFind` is another (the entry was renamed,
+ *   sent or updated, the world reloaded), and each time the card opens, as they
+ *   come and go in Foundry. Meanwhile the earlier list stays, but an earlier "not
+ *   there" doesn't outlive a failed look or a send. An answer to what isn't asked
+ *   any more is dropped. Nothing here writes, so none of it goes through `act` or
  *   waits for a run or a send.
- *   A world is asked one thing at a time, as a slow one can take minutes. What
- *   comes meanwhile waits, and then only the entry shown by then is asked about.
+ *   A world is asked one thing at a time (`WorldQueue`), and then only about the
+ *   entry shown by then.
  *   Resting on an entry never builds the book (`copyNeedsBuild`); its card does.
+ *
+ * UPDATE
+ *   entry-update.svelte.ts, as `updating`. Its questions to the world wait
+ *   their turn with View's.
  *
  * REUSE NOTES
  *   - Getters, not $derived: a card asks for them a few times a draw, and the
@@ -47,6 +50,7 @@
  *     `open` picks a step, whichever view calls it.
  */
 import { findFoundryCopies, openInFoundry } from '#lib/api/index.ts';
+import type { Pick } from '#lib/engine/foundry/doc-merge.ts';
 import {
   copyPlace,
   labelCopies,
@@ -66,10 +70,20 @@ import {
   type BridgeClientInfo,
   type FoundCopy,
 } from '#lib/engine/foundry/types.ts';
+import type { EntryComparison } from '#lib/foundry-compare.ts';
 import type { ExportOutcome, ExportProgress } from '#lib/foundry-export.ts';
 import { tooOldToSend } from '#lib/foundry-send.ts';
+import { EntryUpdate } from '#lib/state/entry-update.svelte.ts';
 import { foundry } from '#lib/state/foundry.svelte.ts';
-import { worldKey } from '#lib/state/world-pick.svelte.ts';
+import {
+  BUSY,
+  REST_MS,
+  targetOf,
+  WorldQueue,
+  writesOf,
+  type Writes,
+  type Written,
+} from '#lib/state/foundry-work.svelte.ts';
 import type {
   Prepared,
   RowPart,
@@ -126,33 +140,6 @@ const PARTS: Readonly<Record<string, [string, string]>> = {
   monster: ['trait or action', 'traits and actions'],
 };
 
-/** What a send from the tab left, for the entry and world it was for. */
-interface Sent {
-  row: string;
-  world: string;
-  /** `versionOf` as it went. */
-  version: string;
-  /** A card has shown it. */
-  seen: boolean;
-  outcome: ExportOutcome | null;
-  /** Why it stopped; '' when it didn't. */
-  error: string;
-}
-
-class Sends {
-  progress = $state.raw<ExportProgress | null>(null);
-  last = $state.raw<Sent | null>(null);
-  /** How many sends of an entry to a world have ended, well or not, by `targetOf`. */
-  ended = $state.raw<Record<string, number>>({});
-}
-
-const sends = new WeakMap<SendPage, Sends>();
-function sendsOf(page: SendPage): Sends {
-  let own = sends.get(page);
-  if (!own) sends.set(page, (own = new Sends()));
-  return own;
-}
-
 /**
  * Whose work is going on, as an entry's card tells it: its own run or send,
  * another's, or only a read of the file.
@@ -161,10 +148,6 @@ export type RunState = '' | 'preparing' | 'sending' | 'other' | 'reading';
 
 /** Whether it's known if an entry is in the world: the log or the world says, or neither does yet, or the world can't be read. */
 export type Presence = 'known' | 'reading' | 'unread';
-
-/** An entry in a world. */
-const targetOf = (row: SendRow, world: BridgeClientInfo): string =>
-  `${row.id}\n${worldKey(world)}`;
 
 /** What the world is asked for View. */
 interface Question {
@@ -192,11 +175,7 @@ interface Looked {
 const isWhole = (row: SendRow, part: RowPart): boolean =>
   part.id.startsWith(`${row.prop.toLowerCase()}|`);
 
-const BUSY =
-  "Send to Foundry is working on this book. Try again when it's done.";
 const GONE = "This entry isn't in the saved file any more.";
-/** How long the cursor rests in an entry before the world is asked about it. */
-const REST_MS = 500;
 /** Stands that leave Prepare something to do. */
 const TODO: ReadonlySet<Prepared> = new Set(['look', 'changed', 'new']);
 
@@ -223,13 +202,13 @@ export class FoundryTab {
   #turns = 0;
   /** The entry and world Replace was asked about. */
   #replacing = $state('');
-  readonly #sends: Sends | null;
+  readonly #writes: Writes | null;
+  readonly #queue = new WorldQueue();
+  /** Update: what differs, the picks, and undoing. */
+  readonly updating = new EntryUpdate(this, this.#queue);
   /** By `Question.about`. */
   #looked = $state.raw<Record<string, Looked>>({});
-  /** The `id` of the question each world is on, by its connection. `done` never rejects. */
-  #asking = $state.raw<Record<string, { id: string; done: Promise<void> }>>({});
-  /** The `id`s of the question that waits for that, and of the one left for the card to ask; '' for none. */
-  #waiting = $state('');
+  /** The `id` of the question left for the card to ask; '' for none. */
   #unasked = $state('');
   /** Why the last press on a copy failed, and the question it was for. */
   #openFailed = $state.raw<{ id: string; why: string } | null>(null);
@@ -240,7 +219,7 @@ export class FoundryTab {
     saveFirst: () => Promise<string>;
   }) {
     this.page = deps.page;
-    this.#sends = deps.page ? sendsOf(deps.page) : null;
+    this.#writes = deps.page ? writesOf(deps.page) : null;
     this.#saveFirst = deps.saveFirst;
   }
 
@@ -267,14 +246,16 @@ export class FoundryTab {
   }
 
   set open(card: FoundryCard | null) {
-    if (this.#sends?.last?.seen) this.#sends.last = null;
+    if (this.#writes?.last?.seen) this.#writes.last = null;
     this.#held = card && card !== 'image' ? (this.row?.id ?? '') : '';
     this.#open = card;
     this.#turns++;
     this.#replacing = '';
     this.#openFailed = null;
+    this.updating.dropQuestion();
     this.#say('');
     if (card === 'view') void this.look();
+    if (card === 'update') void this.updating.compareOnce();
   }
 
   get #heldRow(): SendRow | undefined {
@@ -363,6 +344,7 @@ export class FoundryTab {
       this.#prepare(row, parts, !ready),
       this.#send(page, row, ready),
       this.#view(),
+      this.updating.line,
     ];
   }
 
@@ -452,7 +434,7 @@ export class FoundryTab {
       off: false,
       next: false,
     } as const;
-    if (!page.worldOpen) return { ...card, line: this.#noWorld, off: true };
+    if (!page.worldOpen) return { ...card, line: this.noWorld, off: true };
     const { presence } = this;
     if (presence === 'reading')
       return { ...card, line: 'Reading what the world has…' };
@@ -469,7 +451,8 @@ export class FoundryTab {
     };
   }
 
-  get #noWorld(): string {
+  /** What a card says that needs a world, with none open or chosen. */
+  get noWorld(): string {
     return foundry.status.clients.length
       ? 'Choose a world first'
       : 'No world is open';
@@ -483,7 +466,7 @@ export class FoundryTab {
       next: false,
     } as const;
     const { world, copies, unread } = this;
-    if (!world) return { ...card, line: this.#noWorld, off: true };
+    if (!world) return { ...card, line: this.noWorld, off: true };
     if (this.tooOldToView)
       return {
         ...card,
@@ -593,6 +576,8 @@ export class FoundryTab {
 
   set replacing(on: boolean) {
     this.#replacing = on ? this.#target : '';
+    // For the edits it would lose.
+    if (on) void this.updating.compareOnce();
   }
 
   get #target(): string {
@@ -610,9 +595,9 @@ export class FoundryTab {
     { replace = false }: { replace?: boolean } = {},
   ): Promise<void> {
     const to = this.world;
-    const sends = this.#sends;
+    const writes = this.#writes;
     this.#replacing = '';
-    if (!to || !sends || this.page!.sending !== null || tooOldToSend(to)) return;
+    if (!to || !writes || this.page!.sending !== null || tooOldToSend(to)) return;
     await this.act(async () => {
       const page = this.page!;
       const row = this.row!;
@@ -622,68 +607,90 @@ export class FoundryTab {
       if (!replace && (presence === 'unread' || this.there)) return;
       // Another send can have started while this one saved.
       if (page.sending !== null) throw new Error(BUSY);
-      const about = { row: row.id, world: worldKey(to), seen: false };
+      const target = targetOf(row, to);
+      const about = { did: 'send', target, seen: false } as const;
       let step = '';
       let version = '';
-      sends.progress = null;
-      sends.last = null;
+      let last: Written;
+      writes.progress = null;
+      writes.last = null;
       try {
         const outcome = await page.sendOnly(row, to, {
           onProgress: (p) => {
-            sends.progress = p;
+            writes.progress = p;
             step = p.step;
             // The page has settled what goes by now.
             version ||= page.versionOf(row);
           },
         });
         version ||= page.versionOf(row);
-        sends.last = { ...about, version, outcome, error: '' };
+        last = { ...about, version, outcome, error: '' };
         void page.sent(worldLabel(to, installs));
       } catch (e) {
         const error = [step, errorText(e)].filter(Boolean).join(': ');
         version ||= page.versionOf(row);
-        sends.last = { ...about, version, outcome: null, error };
+        last = { ...about, version, outcome: null, error };
       }
-      const target = targetOf(row, to);
-      sends.ended = {
-        ...sends.ended,
-        [target]: (sends.ended[target] ?? 0) + 1,
-      };
+      writes.end(target, last);
     });
   }
 
-  get #last(): Sent | null {
-    const last = this.#sends?.last;
-    const row = this.row;
-    return last &&
-      row &&
-      `${last.row}\n${last.world}` === this.#target &&
-      last.version === this.page!.versionOf(row)
-      ? last
-      : null;
+  /** What the last send, update or undo of this entry in this world came to; null for none. */
+  get lastWritten(): Written | null {
+    return this.#writes?.lastOf(this.page!, this.row, this.world) ?? null;
+  }
+
+  get #lastSend(): Written | null {
+    const last = this.lastWritten;
+    return last?.did === 'send' ? last : null;
   }
 
   /** The card is showing the result. */
   seen(): void {
-    const last = this.#last;
+    const last = this.lastWritten;
     if (last) last.seen = true;
   }
 
   /** What the last send of this entry to this world did; null for none. */
   get outcome(): ExportOutcome | null {
-    return this.#last?.outcome ?? null;
+    return this.#lastSend?.outcome ?? null;
   }
 
   get sendError(): string {
-    return this.#last?.error ?? '';
+    return this.#lastSend?.error ?? '';
   }
 
+  /** How far a send, update or undo is. */
   get progress(): ExportProgress | null {
-    return this.#sends?.progress ?? null;
+    return this.#writes?.progress ?? null;
   }
 
   clearOutcome(): void {
-    if (this.#sends) this.#sends.last = null;
+    if (this.#writes) this.#writes.last = null;
+  }
+
+  // ---- update ----
+
+  /** What differs between the file and the world; null when nothing says yet. */
+  get comparison(): EntryComparison | null {
+    return this.updating.comparison;
+  }
+
+  /** The side picked for each difference that has one, by its id. */
+  get picks(): Record<string, Pick> {
+    return this.updating.picks;
+  }
+
+  compare(): Promise<void> {
+    return this.updating.compare();
+  }
+
+  update(): Promise<void> {
+    return this.updating.update();
+  }
+
+  undo(): Promise<void> {
+    return this.updating.undo();
   }
 
   // ---- view ----
@@ -702,7 +709,7 @@ export class FoundryTab {
     const target = targetOf(row, world);
     // A renamed entry can keep its row's id.
     const about = [target, row.name, row.docs[0]].join('\n');
-    const ended = this.#sends?.ended[target] ?? 0;
+    const ended = this.#writes?.ended[target] ?? 0;
     return {
       row,
       world,
@@ -743,24 +750,14 @@ export class FoundryTab {
   look({ again = false }: { again?: boolean } = {}): Promise<void> {
     const q = this.#question;
     if (!q) return Promise.resolve();
-    const { clientId } = q.world;
-    const now = this.#asking[clientId];
-    if (now?.id === q.id && !again) return now.done;
-    if (now) {
-      this.#waiting = q.id;
-      return now.done.then(() => {
-        if (this.#waiting === q.id) this.#waiting = '';
-        // The card may have been closed since.
-        if (q.id !== this.toFind || this.#leftToCard(q)) return undefined;
-        return this.look();
-      });
-    }
-    const done = this.#ask(q).finally(() => {
-      const { [clientId]: _, ...rest } = this.#asking;
-      this.#asking = rest;
-    });
-    this.#asking = { ...this.#asking, [clientId]: { id: q.id, done } };
-    return done;
+    return this.#queue.take(
+      q.world.clientId,
+      q.id,
+      () => this.#ask(q),
+      // The card may have been closed since.
+      () => q.id === this.toFind && !this.#leftToCard(q),
+      again,
+    );
   }
 
   async #ask(q: Question): Promise<void> {
@@ -785,11 +782,7 @@ export class FoundryTab {
   /** The world is being asked about this entry, or will be once it has answered. */
   get looking(): boolean {
     const { world, toFind } = this;
-    return (
-      !!world &&
-      !!toFind &&
-      (this.#asking[world.clientId]?.id === toFind || this.#waiting === toFind)
-    );
+    return !!world && !!toFind && this.#queue.isAsked(world.clientId, toFind);
   }
 
   get #lastLook(): Looked | undefined {
@@ -850,6 +843,11 @@ export class FoundryTab {
   }
 
   // ---- the saved file ----
+
+  /** The number of the last save. */
+  get saved(): number {
+    return this.#saved;
+  }
 
   /** Read the file for the save numbered `saved`, unless that's done; while the page is busy, call it again after. */
   async read(saved: number): Promise<void> {

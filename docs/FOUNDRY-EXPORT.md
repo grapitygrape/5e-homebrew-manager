@@ -125,7 +125,16 @@ on a sheet, and refuses an entry that was last sent to a module.
   be read, nothing is compared, updated or undone, and it's never written over; an
   update that comes to that partway stops there. When it's another entry's, the
   rest goes on, but a missing document that entry has too may be lost: its removal
-  has no pick, and Undo leaves it out and stays, to try again.
+  has no pick, `unsure` names it with the files that can't be read, and Undo
+  leaves it out and stays, to try again.
+
+The Homebrew Builder's Foundry tab has all of this on its Update card
+(`UpdateCard.svelte`, over `lib/state/entry-update.svelte.ts`). It compares the
+entry under the cursor once that rests there, and again after a save, a send, an
+update or an undo, or when asked. Each comparison builds the book a few times,
+so for a book that takes over a tenth of a second to build it waits until the
+card is open. An update or undo holds the book as a send does
+(`SendPage.writing`), so only one of them goes at a time.
 
 What it can't do:
 
@@ -185,6 +194,8 @@ run from a text, whose file it made itself, writes them unasked.
 | `src/lib/foundry-send.ts` | Sending what is ticked, and the log of it ("Sending part of a book" above). `readPresent` reads what a world has. |
 | `src/lib/foundry-compare.ts`, `foundry-update.ts`, `foundry-undo.ts` | Comparing one entry with a world, updating it there, and undoing that ("Updating an entry" above). |
 | `src/lib/engine/foundry/doc-merge.ts`, `entry-merge.ts`, `entry-undo.ts` | **Pure.** What differs between the file, the last send and Foundry, for a document and for an entry; and what an undo puts back. |
+| `src/lib/engine/foundry/differing-part.ts` | **Pure.** Two versions of a long text, cut to where they differ. |
+| `src/lib/state/foundry-tab.svelte.ts`, `entry-update.svelte.ts`, `foundry-work.svelte.ts` | The Homebrew Builder's Foundry tab: which entry it's about and its cards; Update; and what these share: results, and asking a world one thing at a time. |
 | `src/lib/state/send-page.svelte.ts` | The Send to Foundry page: what is ticked, how far each entry is, and the run that translates them. |
 | `src/lib/state/source-fixes.svelte.ts` | Fixes to the homebrew file: how many wait, writing them all, and the undo. |
 | `src/lib/engine/foundry/left-out.ts` | **Pure.** The entries of kinds the exporter can't write, for the page to name. |

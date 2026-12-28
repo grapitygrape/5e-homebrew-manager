@@ -93,14 +93,14 @@ export const fakeApi = {
   getEntryUndo: async (_file: string, w: string, row: string) =>
     undoAt(`${w} ${row}`),
   getLostDocs: async (_file: string, w: string) => {
-    const unread: string[] = [];
+    const unread: Record<string, string> = {};
     const read = Object.keys(disk.undo)
       .filter((at) => at.startsWith(`${w} `))
       .map((at) => {
         try {
           return undoAt(at);
         } catch {
-          unread.push(textHash(at.slice(w.length + 1)));
+          unread[textHash(at.slice(w.length + 1))] = `${at}.json`;
           return null;
         }
       });

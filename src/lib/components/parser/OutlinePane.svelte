@@ -10,8 +10,8 @@
     around the schema and link issues of every flagged object (click to jump
     to the spot in the editor).
   - Foundry (with Foundry on and Send to Foundry released): cards for the entry
-    under the cursor, to pick images, prepare it, send it and find its copies
-    in the world (FoundryTabPane). Its state is kept here, so an open card
+    under the cursor, to pick images, prepare it, send it, find its copies in
+    the world and update it there (FoundryTabPane). Its state is kept here, so an open card
     survives a look at another tab.
   All document state lives in the ParserController; the tab, filter and which
   rows have their issues expanded are this pane's own. Preview opens first.
@@ -237,7 +237,7 @@
         role="tab"
         aria-selected={tab === 'foundry'}
         data-action="foundry-tab"
-        title="Prepare the entry under the editor cursor for Foundry, and send it"
+        title="Prepare the entry under the editor cursor for Foundry, send it, and update it there"
         onclick={() => (picked = 'foundry')}>Foundry</button
       >
     {/if}

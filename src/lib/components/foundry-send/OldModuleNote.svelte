@@ -1,7 +1,8 @@
 <!--
-  OldModuleNote - why Send, or the Foundry tab's View, is off for a world whose
-  module is too old (`tooOldToSend`, lib/foundry-send.ts, and `tooOldToView`,
-  lib/state/foundry-tab.svelte.ts).
+  OldModuleNote - why Send, or the Foundry tab's View or Update, is off for a
+  world whose module is too old (`tooOldToSend`, lib/foundry-send.ts,
+  `tooOldToView`, lib/state/foundry-tab.svelte.ts, and `tooOld`,
+  lib/state/entry-update.svelte.ts).
 -->
 <script lang="ts">
   import StatusText from '#lib/ui/StatusText.svelte';

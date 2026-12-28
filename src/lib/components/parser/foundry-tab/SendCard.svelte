@@ -1,7 +1,8 @@
 <!--
-  SendCard - the Foundry tab's Send: where the entry goes and Send. For one
-  that's there, or may be, as the world couldn't be read, it asks first. Then
-  what the send did.
+  SendCard - the Foundry tab's Send: where the entry goes and Send. One that's
+  there goes to Update instead, or is replaced, once it has listed the edits
+  that would lose. One that may be there, as the world couldn't be read, asks
+  first too. Then what the send did.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -11,7 +12,10 @@
   import SendProgress from '#lib/components/foundry-send/SendProgress.svelte';
   import type { FoundryInstall } from '#lib/data/config.ts';
   import { tooOldToSend } from '#lib/foundry-send.ts';
-  import type { FoundryTab } from '#lib/state/foundry-tab.svelte.ts';
+  import type {
+    FoundryCard,
+    FoundryTab,
+  } from '#lib/state/foundry-tab.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
   import { formatNumber, listNames, plural } from '#lib/util.ts';
@@ -19,9 +23,12 @@
 
   let {
     tab,
+    onopen,
     installs = [],
   }: {
     tab: FoundryTab;
+    /** Open another card. */
+    onopen: (card: FoundryCard) => void;
     /** The Foundry installs in Settings, to name the world in the book's notes. */
     installs?: FoundryInstall[];
   } = $props();
@@ -51,6 +58,23 @@
   );
   const wrote = $derived(
     tab.outcome?.packs.reduce((n, p) => n + p.written, 0) ?? 0,
+  );
+
+  const updating = $derived(tab.updating);
+  /** It's there, and what differs can be told. */
+  const canCompare = $derived(there && !unread && !updating.tooOld);
+  const differences = $derived(
+    updating.isCurrent ? updating.comparison!.differences : null,
+  );
+  /** What a replacement loses isn't listed yet. */
+  const isLooking = $derived(canCompare && !differences && !updating.problem);
+  /** Replacing it loses these. */
+  const edits = $derived(
+    differences?.filter((d) => d.under === 'foundry' || d.under === 'both') ??
+      [],
+  );
+  const untold = $derived(
+    differences?.filter((d) => d.under === 'unknown').length ?? 0,
   );
 
   // A result on screen has been seen, so it goes when the card is left.
@@ -114,10 +138,63 @@
         </p>
       {/if}
       {#if there || unread}
-        <StatusText as="p" variant="warning">
-          {unread ? 'If it is, changes' : 'Changes'} you made to it in Foundry will
-          be lost.
-        </StatusText>
+        {#if !canCompare}
+          <StatusText as="p" variant="warning">
+            {unread ? 'If it is, changes' : 'Changes'} you made to it in Foundry will
+            be lost.
+          </StatusText>
+        {:else if !tab.replacing}
+          <p>
+            Update changes only what's different and keeps edits made there.
+          </p>
+          <div>
+            <Button
+              variant="primary"
+              size="small"
+              data-action="go-to-update"
+              onclick={() => onopen('update')}
+            >
+              Go to Update
+            </Button>
+          </div>
+        {:else}
+          <div class="send-card-lost" role="status">
+            {#if differences}
+              {#if edits.length}
+                <p>Replacing it loses what was changed in Foundry:</p>
+                <ul>
+                  {#each edits as d (d.id)}
+                    <li>
+                      {d.heading}: {d.what}{d.prose || d.foundry === null
+                        ? ''
+                        : `, ${d.foundry}`}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+              {#if untold}
+                <p>
+                  {formatNumber(untold)}
+                  {plural(untold, 'thing differs', 'things differ')} from this file,
+                  and it can't tell which were changed in Foundry. Update lists them.
+                </p>
+              {/if}
+              <p>
+                {edits.length || untold
+                  ? ''
+                  : 'Nothing that came from this file was changed in Foundry. '}Anything
+                added to it there is lost too.
+              </p>
+            {:else if updating.problem}
+              <p>
+                Couldn't look for changes made in Foundry: {updating.problem}
+              </p>
+              <p>Any there are will be lost.</p>
+            {:else}
+              <p>Looking for changes made in Foundry…</p>
+            {/if}
+          </div>
+        {/if}
         <ConfirmRow
           bind:sure={() => tab.replacing, (on) => (tab.replacing = on)}
           label={unread ? 'Send anyway…' : 'Replace with a new copy…'}
@@ -127,7 +204,7 @@
           yes={unread ? 'Send it' : 'Replace it'}
           action="replace"
           yesAction="confirm-replace"
-          disabled={tab.blocked || tooOld}
+          disabled={tab.blocked || tooOld || (tab.replacing && isLooking)}
           onyes={() => void tab.send(installs, { replace: true })}
         />
       {:else}
@@ -162,5 +239,21 @@
 
   .send-card-muted {
     color: var(--text-muted);
+  }
+
+  /* ── Send Card - What Replacing Loses ─────────────────────────────────── */
+  .send-card-lost {
+    display: grid;
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+    padding-inline: var(--hm-space-2-5);
+    border-inline-start: 0.1875rem solid var(--warn);
+    border-radius: var(--radius-sm);
+    background: var(--bg-hover);
+
+    & ul {
+      margin: 0;
+      padding-inline-start: var(--space-4);
+    }
   }
 </style>

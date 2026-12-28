@@ -73,8 +73,8 @@ export interface EntryComparison {
   noCopy: boolean;
   /** Documents an update took out without meaning to, by `docKey`. Undo puts them back; so does sending the entry again, as the file has them. `row`: the other entry whose Undo it is. */
   lost: { key: string; name: string; row?: string }[];
-  /** Missing in Foundry, and an update of another entry may have lost them: its undo file can't be read now. Their removal has no pick. */
-  unsure: { key: string; name: string }[];
+  /** Missing in Foundry, and an update of another entry may have lost them: its undo file can't be read now. Their removal has no pick. `files`: the paths of those that may have it. */
+  unsure: { key: string; name: string; files: string[] }[];
   /** Of Foundry's documents, to tell whether they changed since. */
   foundry: string;
   /** Each document's versions, by `docKey`. */
@@ -243,8 +243,8 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
   const undo = inEffect(await getEntryUndo(file, world.key, row));
   const lost: Looked['lost'] = await findLost(target, io, undo, present.packs);
   let others: WorldLosses | undefined;
-  let isUnread: ReturnType<typeof mayBeUnread> | undefined;
-  const unsure = new Set<string>();
+  let unread: [string, ReturnType<typeof mayBeUnread>][] | undefined;
+  const unsure = new Map<string, string[]>();
   const known = packsIn(
     present,
     log?.packs ?? {},
@@ -346,9 +346,15 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
       for (const [theirs, { [key]: one }] of Object.entries(others.lost))
         if (theirs !== row && one?.pack === pack && isLost(one, kept[id]))
           lost[key] = { ...one, row: theirs };
-      isUnread ??= mayBeUnread(others.unread, book.rowsOf(whole), whole, log);
-      if (!lost[key] && !declined.has(key) && isUnread(pack, key))
-        unsure.add(key);
+      if (lost[key] || declined.has(key)) continue;
+      unread ??= Object.entries(others.unread).map(([hash, path]) => [
+        path,
+        mayBeUnread([hash], book.rowsOf(whole), whole, log),
+      ]);
+      const files = unread.flatMap(([path, has]) =>
+        has(pack, key) ? path : [],
+      );
+      if (files.length) unsure.set(key, files);
     }
     let next = 0;
     const form = (d: Obj | undefined): Obj | null =>
@@ -406,7 +412,11 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
         name: String(doc.name ?? ''),
         ...(theirs && { row: theirs }),
       })),
-      unsure: [...unsure].map((key) => ({ key, name: docs[key].name })),
+      unsure: [...unsure].map(([key, files]) => ({
+        key,
+        name: docs[key].name,
+        files,
+      })),
       foundry,
       docs: versions,
     },

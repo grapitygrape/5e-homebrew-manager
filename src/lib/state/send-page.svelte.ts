@@ -18,7 +18,8 @@
  *
  * ONE SEND
  *   The bridge takes commands as they come, so two sends of a book would write
- *   over each other. `sending` says one is going, and a second is refused.
+ *   over each other. `sending` says one is going, and a second is refused. An
+ *   entry's update and its undo hold the book the same way (`writing`).
  *
  * FLOW
  *   `start` writes the requests and the picked agent answers them, a few at a
@@ -152,6 +153,9 @@ export function runText(page: Pick<SendPage, 'phase' | 'stopping' | 'secondRead'
   return asking.length ? `Translating ${asking.join(', ')} and others` : 'Translating…';
 }
 
+/** Longer than this and typing would stutter. */
+const SLOW_BUILD_MS = 100;
+
 /** Kinds that go as they are; any other row nothing asks about goes with its text. */
 const NOT_TRANSLATED: ReadonlySet<SendGroup> = new Set(['table', 'rule', 'deck', 'book']);
 
@@ -213,6 +217,8 @@ export class SendPage {
   running = $state<string | null>(null);
   /** What is being sent: an entry's row id, or '' for the ticked ones; null when nothing is. */
   sending = $state<string | null>(null);
+  /** How many times something held the book to write to a world, well or not: what was read of one before may not hold. */
+  written = $state(0);
   /** The agent couldn't answer at all (not signed in, over its limit): the run ended there. */
   halted = $state(false);
   /** What the agent is on now, by request. */
@@ -482,6 +488,9 @@ export class SendPage {
   copyNeedsBuild(row: SendRow): boolean {
     return !!this.#book && !!this.files && copyNeedsBuild(this.#book, this.files.overlay, row);
   }
+
+  /** Each comparison with a world builds the book a few times, which would hold the editor up. */
+  slowToBuild = $derived((this.#book?.buildMs ?? 0) > SLOW_BUILD_MS);
 
   /** Of its text and translation: what a send of it now would send. */
   versionOf(row: SendRow): string {
@@ -951,15 +960,9 @@ export class SendPage {
     return this.#send(to, options, row.id);
   }
 
-  async #send(to: BridgeClientInfo, options: SendOptions, only?: string): Promise<ExportOutcome> {
-    if (this.sending !== null) throw new Error("This book is being sent already. Try again when it's done.");
-    // Before anything is awaited, so a second press finds it.
-    this.sending = only ?? '';
-    let started = false;
-    try {
-      await this.settle();
-      started = true;
-      return await this.#io.send({
+  #send(to: BridgeClientInfo, options: SendOptions, only?: string): Promise<ExportOutcome> {
+    return this.writing(to, only ?? '', () =>
+      this.#io.send({
         clear: false,
         ...options,
         file: this.file,
@@ -968,9 +971,23 @@ export class SendPage {
         world: { key: worldKey(to), name: to.world },
         // A module holds the book; what a GM does by hand is this world's.
         ...(!options.module && { manualSteps: this.manual }),
-      });
+      }),
+    );
+  }
+
+  /** Hold the book while `fn` writes some of it to a world: an entry (its row id), or the ticked ones (''). How they stand there is read after. */
+  async writing<T>(to: BridgeClientInfo, about: string, fn: () => Promise<T>): Promise<T> {
+    if (this.sending !== null) throw new Error("This book is being sent already. Try again when it's done.");
+    // Before anything is awaited, so a second press finds it.
+    this.sending = about;
+    let started = false;
+    try {
+      await this.settle();
+      started = true;
+      return await fn();
     } finally {
       this.sending = null;
+      this.written++;
       if (started) void this.checkWorld(to);
     }
   }

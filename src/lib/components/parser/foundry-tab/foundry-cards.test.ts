@@ -177,7 +177,7 @@ const clean = (body: string): string =>
 const prepareCard = (tab: FoundryTab) =>
   clean(render(PrepareCard, { props: { tab } }).body);
 const sendCard = (tab: FoundryTab) =>
-  clean(render(SendCard, { props: { tab } }).body);
+  clean(render(SendCard, { props: { tab, onopen: () => {} } }).body);
 const viewCard = (tab: FoundryTab) =>
   clean(render(ViewCard, { props: { tab } }).body);
 
