@@ -23,7 +23,9 @@ import {
   readBuildSource,
   readCallPrompt,
   readReplies,
+  getSentCopies as readCopies,
   recordSent as writeSent,
+  saveSentCopies as writeCopies,
   saveDecision,
   undoLastDecision,
   retireCalls,
@@ -51,6 +53,7 @@ import type {
   IntakeState,
 } from '#lib/engine/intake/index.ts';
 import type { SendLog, SentUpdate } from '#lib/engine/foundry/send-log.ts';
+import type { CopiesUpdate, PackCopies } from '#lib/engine/foundry/sent-copies.ts';
 import type { BuildListing, BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
 
 export type { IntakeCallFile, IntakeFiles, IntakeOverlay, IntakeResultFile, IntakeState };
@@ -87,6 +90,23 @@ export const recordSent = (file: string, update: SentUpdate): Promise<void> =>
     () => writeSent(file, update),
     async () => {
       await postJson(intakeUrl(file), { op: 'send-log', update });
+    },
+  );
+
+/** One compendium's documents as they last went to a world, by id. */
+export const getSentCopies = (file: string, world: string, pack: string): Promise<PackCopies> =>
+  rpc(
+    () => readCopies(file, world, pack),
+    async () =>
+      (await getJson<{ copies: PackCopies }>(`${intakeUrl(file)}?copies=${encodeURIComponent(world)}&pack=${encodeURIComponent(pack)}`)).copies,
+  );
+
+/** Keep what a send put in a compendium. */
+export const saveSentCopies = (file: string, update: CopiesUpdate): Promise<void> =>
+  rpc(
+    () => writeCopies(file, update),
+    async () => {
+      await postJson(intakeUrl(file), { op: 'copies', update });
     },
   );
 

@@ -1,12 +1,13 @@
 /**
  * lib/foundry-send.ts — send the entries ticked on Send to Foundry, and keep
- * the log of what each world got.
+ * the log of what each world got, with a copy of each document.
  *
  * FLOW
  *   read the file and its accepted translation, once → work out each entry's
  *   version from them → export (lib/foundry-export.ts) only the documents of
- *   the ticked entries → after each compendium, log the entries Foundry took
- *   whole (engine/foundry/send-log.ts).
+ *   the ticked entries → after each compendium, keep the documents it took
+ *   (engine/foundry/sent-copies.ts) and log the entries it took whole
+ *   (engine/foundry/send-log.ts).
  *
  * LINKS TO WHAT DOESN'T GO
  *   A document is written with the compendium of each one it links to, or with
@@ -21,7 +22,7 @@
  *   - The export gets the copies read here, not the file again: an edit made
  *     while it runs then reads as changed since.
  */
-import { getFoundryCatalogPacks, getFoundryCatalogRows, getSendLog, recordSent } from '#lib/api/index.ts';
+import { getFoundryCatalogPacks, getFoundryCatalogRows, getSendLog, recordSent, saveSentCopies } from '#lib/api/index.ts';
 import {
   apiIo,
   loadSiteFilesChecked,
@@ -43,6 +44,8 @@ import {
   exportForFoundry,
   FOUNDRY_TYPES,
   showTables,
+  writeBatches,
+  type ExportedDocument,
   type ExportedPack,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import { errorText, type Obj } from '#lib/util.ts';
@@ -157,7 +160,25 @@ function packsIn(present: Present, logged: Record<string, string>, packs: Export
   return { ...Object.fromEntries(most), ...Object.fromEntries(Object.entries(logged).filter(([, id]) => present.packs.has(id))) };
 }
 
-/** Send the ticked entries, and log each one Foundry took whole. */
+const UNCOPIED = "Couldn't keep a copy of what was sent, so Update will list every difference for these entries.";
+
+/** Keep the documents a compendium took, in the slices they were written in, so no request is larger than theirs. */
+async function keepCopies(file: string, world: string, at: string, { pack, emptied, documents, refused }: WrittenPack): Promise<void> {
+  const taken = documents.filter((d) => !refused.includes(d.name));
+  // It reads only their data.
+  const slices = writeBatches(taken as unknown as ExportedDocument[]) as unknown as (typeof taken)[];
+  // Emptied, its old copies go even when it took nothing.
+  if (emptied && !slices.length) slices.push([]);
+  for (const [i, slice] of slices.entries())
+    await saveSentCopies(file, {
+      world,
+      pack,
+      ...(emptied && i === 0 && { emptied }),
+      docs: Object.fromEntries(slice.map((d) => [d.id, { at, sent: d.data }])),
+    });
+}
+
+/** Send the ticked entries, log each one Foundry took whole, and keep what went. */
 export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise<ExportOutcome> {
   const { ticked, world, run = runFoundryExport, module = false, packs, ...rest } = req;
   if (rest.clear && ticked !== 'all') throw new Error('Empty first needs the whole book ticked.');
@@ -196,6 +217,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   };
   const taken = new Map<string, string>();
   const done = new Set<string>();
+  let uncopied = false;
   const onWritten = async (w: WrittenPack): Promise<void> => {
     const type = FOUNDRY_TYPES.find((t) => t.key === w.key)?.documentName;
     for (const d of w.documents)
@@ -208,6 +230,8 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       lines[id] = { at, hash, docs: docs.map((d) => taken.get(d)!), ...(unlinked.length && { unlinked }) };
       done.add(id);
     }
+    // The line is logged whether or not the copies could be kept.
+    await keepCopies(req.file, world.key, at, w).catch(() => (uncopied = true));
     await recordSent(req.file, {
       world: world.key,
       name: world.name,
@@ -218,7 +242,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     });
   };
 
-  const outcome = await run(
+  const ran = await run(
     {
       ...rest,
       // A module declares the compendia it's asked for, so only those that get something.
@@ -229,6 +253,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     },
     { ...io, read: async () => brew, intake: async () => results },
   );
+  const outcome = uncopied ? { ...ran, warnings: [...ran.warnings, UNCOPIED] } : ran;
   if (ticked === 'all') return outcome;
   const names = new Set(book.rows.filter((r) => wanted.has(r.id)).flatMap(book.namesOf));
   return { ...outcome, failed: outcome.failed.filter((f) => names.has(f.name)), warnings: [...warnings, ...outcome.warnings] };

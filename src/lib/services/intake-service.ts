@@ -13,6 +13,9 @@
  *   foundry-send.json     what Send to Foundry has ticked, and what went to
  *                         which world (engine/foundry/send-log.ts). Undo
  *                         leaves it alone.
+ *   foundry-sent/<world>/<pack>.json  each document as it last went to a
+ *                         world (engine/foundry/sent-copies.ts). Undo leaves
+ *                         these alone too.
  *   calls/<id>.md         a call's prompt, for the agent and copy-paste
  *   calls/<id>.json       what the call asked about (records, hashes, kind)
  *   replies/<id>.json     the reply, as it came back (written before any check)
@@ -39,6 +42,7 @@
  */
 import { fs, path } from '#lib/fs/index.ts';
 import { emptySendLog, parseSendLog, sendLogText, withSent, type SendLog, type SentUpdate } from '#lib/engine/foundry/send-log.ts';
+import { parseCopies, withCopies, type CopiesUpdate, type PackCopies } from '#lib/engine/foundry/sent-copies.ts';
 import { isBuildKind, lossWaiting, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
   callFileText,
@@ -55,6 +59,7 @@ import {
   parseIntakeOverlay,
   parseIntakeState,
   parseJsonReply,
+  textHash,
   type IntakeCallMeta,
   type IntakeFiles,
   type IntakeOverlay,
@@ -134,16 +139,17 @@ export async function loadSendLog(brewFile: string): Promise<SendLog> {
   return text == null ? emptySendLog() : parseSendLog(text);
 }
 
-/** Saves of one brew's log wait their turn: each changes its part of what is there. */
-const sendLogTurns = new Map<string, Promise<unknown>>();
+/** Saves of one file wait their turn: each changes its part of what is there. */
+const turns = new Map<string, Promise<unknown>>();
 
-function changeSendLog(brewFile: string, change: (log: SendLog) => SendLog): Promise<void> {
-  const mine = (sendLogTurns.get(brewFile) ?? Promise.resolve())
-    .catch(() => undefined)
-    .then(async () => writeAtomic(sendLogPath(brewFile), sendLogText(change(await loadSendLog(brewFile)))));
-  sendLogTurns.set(brewFile, mine);
+function inTurn(file: string, save: () => Promise<void>): Promise<void> {
+  const mine = (turns.get(file) ?? Promise.resolve()).catch(() => undefined).then(save);
+  turns.set(file, mine);
   return mine;
 }
+
+const changeSendLog = (brewFile: string, change: (log: SendLog) => SendLog): Promise<void> =>
+  inTurn(sendLogPath(brewFile), async () => writeAtomic(sendLogPath(brewFile), sendLogText(change(await loadSendLog(brewFile)))));
 
 /** The entries ticked on Send to Foundry. */
 export const saveTicked = (brewFile: string, { all, ticked }: Pick<SendLog, 'all' | 'ticked'>): Promise<void> =>
@@ -152,6 +158,25 @@ export const saveTicked = (brewFile: string, { all, ticked }: Pick<SendLog, 'all
 /** What a send put in a world. */
 export const recordSent = (brewFile: string, update: SentUpdate): Promise<void> =>
   changeSendLog(brewFile, (log) => withSent(log, update));
+
+/** A compendium's collection id is `scope.name`: nothing that could leave the folder. */
+function copiesPath(brewFile: string, world: string, pack: string): string {
+  if (!/^[\w-]+\.[\w-]+$/.test(pack)) throw new Error(`Invalid compendium: ${pack}`);
+  // A world's key can hold any character, so its folder is named by its hash.
+  return path.join(intakeDir(brewFile), 'foundry-sent', textHash(world), `${pack}.json`);
+}
+
+const readCopies = async (file: string): Promise<PackCopies> => parseCopies((await readOr(file)) ?? '');
+
+/** One compendium's documents as they last went to a world, by id. */
+export const getSentCopies = async (brewFile: string, world: string, pack: string): Promise<PackCopies> =>
+  readCopies(copiesPath(brewFile, world, pack));
+
+/** Keep what a send put in a compendium. */
+export async function saveSentCopies(brewFile: string, update: CopiesUpdate): Promise<void> {
+  const file = copiesPath(brewFile, update.world, update.pack);
+  await inTurn(file, async () => writeAtomic(file, JSON.stringify(withCopies(await readCopies(file), update))));
+}
 
 /**
  * The overlay a Foundry export applies, or null when there is none.

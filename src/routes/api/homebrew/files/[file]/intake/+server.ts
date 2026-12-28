@@ -6,6 +6,7 @@
  *   GET ?run=1          → { state, calls }       the run state and the calls
  *   GET ?files=1        → IntakeFiles            what the Send to Foundry page reads
  *   GET ?sends=1        → { log }                what Send to Foundry has ticked and sent
+ *   GET ?copies=<world>&pack=<id> → { copies }   a compendium's documents as last sent there
  *   GET ?prompt=<call>  → { text }               a call's prompt file, or null
  *   PUT { call, text }  → { path }               keep a pasted reply for a call
  *   POST { op: 'replies', calls }                → { replies }   these calls' replies
@@ -21,6 +22,7 @@
  *                                                "apply to file": accepted native fields into the brew
  *   POST { op: 'send-ticked', all, ticked }      → { ok }        the entries ticked on Send to Foundry
  *   POST { op: 'send-log', update }              → { ok }        what a send put in a world
+ *   POST { op: 'copies', update }                → { ok }        the documents themselves, a slice of a compendium's
  *   GET ?source=1       → { source }             a build's kept input (source/)
  *   POST { op: 'build-source', source }          → { ok }        keep a build's input
  *   POST { op: 'build-result', call, result }    → { ok }        a build request's checked records
@@ -32,6 +34,7 @@ import { json } from '@sveltejs/kit';
 import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
 import {
   intakeOverlayFor,
+  getSentCopies,
   keepPastedReply,
   listCalls,
   loadIntakeFiles,
@@ -43,6 +46,7 @@ import {
   readReplies,
   recordSent,
   saveDecision,
+  saveSentCopies,
   undoLastDecision,
   retireCalls,
   setAsideReplies,
@@ -60,6 +64,7 @@ import {
 } from '#lib/services/intake-service.ts';
 import { workingBrewPath } from '#lib/services/homebrew-deploy.ts';
 import type { SentUpdate } from '#lib/engine/foundry/send-log.ts';
+import type { CopiesUpdate } from '#lib/engine/foundry/sent-copies.ts';
 import type { BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
 import type { IntakeOverlay, IntakeResultFile, IntakeState } from '#lib/engine/intake/index.ts';
 import type { IntakeCallFile } from '#lib/services/intake-service.ts';
@@ -69,6 +74,14 @@ export const GET = apiHandler(async ({ params, url }) => {
   const file = params.file ?? '';
   if (url.searchParams.get('files')) return json(await loadIntakeFiles(file));
   if (url.searchParams.get('sends')) return json({ log: await loadSendLog(file) });
+  const world = url.searchParams.get('copies');
+  if (world !== null) {
+    try {
+      return json({ copies: await getSentCopies(file, world, url.searchParams.get('pack') ?? '') });
+    } catch (e) {
+      throw badRequest(errorText(e));
+    }
+  }
   const prompt = url.searchParams.get('prompt');
   if (prompt) {
     try {
@@ -131,6 +144,17 @@ export const POST = apiHandler(async ({ params, request }) => {
       if (!isObj(u) || typeof u.world !== 'string' || typeof u.at !== 'string' || !isObj(u.packs) || !isObj(u.rows))
         throw badRequest('Expected { update: { world, name, at, packs, rows } }.');
       await recordSent(file, u as unknown as SentUpdate);
+      return json({ ok: true });
+    }
+    case 'copies': {
+      const u = body.update;
+      if (!isObj(u) || typeof u.world !== 'string' || typeof u.pack !== 'string' || !isObj(u.docs))
+        throw badRequest('Expected { update: { world, pack, docs } }.');
+      try {
+        await saveSentCopies(file, u as unknown as CopiesUpdate);
+      } catch (e) {
+        throw badRequest(errorText(e));
+      }
       return json({ ok: true });
     }
     case 'call-size': {

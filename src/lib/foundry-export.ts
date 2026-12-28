@@ -252,7 +252,8 @@ export interface WrittenPack {
   pack: string;
   /** It was emptied first. */
   emptied: boolean;
-  documents: { id: string; name: string }[];
+  /** `data`: as it was written, its picture set. */
+  documents: { id: string; name: string; data: Record<string, unknown> }[];
   /** By name: the bridge doesn't say which of two documents of one name. */
   refused: string[];
 }
@@ -606,7 +607,7 @@ export async function runFoundryExport(
         key: exported.key,
         pack: pack.pack,
         emptied: exported.documents.length > 0 && emptied.has(exported.key),
-        documents: exported.documents.map((d) => ({ id: d.data._id, name: d.name })),
+        documents: exported.documents.map((d) => ({ id: d.data._id, name: d.name, data: d.data })),
         refused: outcome.failed.map((f) => f.name),
       })
       .catch(() => (unnoted = true));

@@ -1,6 +1,7 @@
 <!--
   SendStep - Send to Foundry, step 3: which world, which of the ticked entries
   go with buttons and which with text, and afterwards what's left to do by hand.
+  A send replaces what's there, so it warns when some of them are in the world.
   "More options" opens the full dialog. What the answers left for a person goes
   along as a journal, Manual Steps, in the book's folder.
 -->
@@ -47,6 +48,13 @@
   const earlier = $derived(stand('changed'));
   const plain = $derived(stand('look', 'new', 'text-only'));
   const linked = $derived(page.linksOut.map((l) => l.row));
+  /** Ticked entries the world has, or some of: one of several documents may be left of a removed one. */
+  const there = $derived(
+    page.tickedRows.filter((r) => {
+      const { is } = page.inWorld(r);
+      return is !== 'not-sent' && !(is === 'removed' && r.docs.length === 1);
+    }).length,
+  );
   const wrote = $derived(outcome?.packs.reduce((n, p) => n + p.written, 0) ?? 0);
   const refused = $derived([...(outcome?.failed ?? []), ...(outcome?.packs.flatMap((p) => p.failed) ?? [])]);
   const reload = $derived(outcome?.packs.some((p) => p.reload));
@@ -118,6 +126,11 @@
   </StepHead>
 
   {#if error}<StatusText as="p" variant="error">{error}</StatusText>{/if}
+  {#if there}
+    <StatusText as="p" variant="warning" data-action="overwrites"
+      >Changes you made in Foundry to {plural(there, 'this entry', `these ${formatNumber(there)} entries`)} will be overwritten.</StatusText
+    >
+  {/if}
   {#if working}
     <div class="send-progress" role="status">
       <Bar variant="live" value={progress?.total ? (100 * progress.done) / progress.total : 0} />

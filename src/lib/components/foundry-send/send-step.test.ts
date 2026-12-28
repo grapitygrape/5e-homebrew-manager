@@ -61,6 +61,7 @@ function pageOf(ticked: string[], over: Partial<Record<keyof SendPage, unknown>>
     worldName: 'Ashveil',
     checkWorld: async () => {},
     linksOut: [],
+    inWorld: () => ({ is: 'not-sent' }),
     compendia: [],
     untranslated: 0,
     look: [],
@@ -135,6 +136,22 @@ describe('SendStep', () => {
     expect(sendOff(five)).toBe(false);
     expect(html(pageOf(TWO, linksOut(['Ash', 'Birch', 'Cedar'])))).not.toMatch(/Cedar and/);
     expect(hasAction(html(), 'add-linked')).toBe(false);
+  });
+
+  it('overwrites: warns when a ticked entry is in the world already, and not when none is', () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const at = (is: Record<string, string>, docs = ['a']) =>
+      html(pageOf(TWO, { inWorld: (r: SendRow) => ({ is: is[r.name] ?? 'not-sent' }), tickedRows: TWO.map((name) => ({ ...row(name), docs })) }));
+    expect(hasAction(at({}), 'overwrites')).toBe(false);
+    // One that isn't ticked doesn't count.
+    expect(hasAction(at({ 'Tide Bell': 'sent' }), 'overwrites')).toBe(false);
+    expect(at({ 'Fenwalker Boots': 'sent' })).toContain('Changes you made in Foundry to this entry will be overwritten.');
+    expect(at({ 'Fenwalker Boots': 'changed', 'Cinderwax Candle': 'unknown-version' })).toContain(
+      'Changes you made in Foundry to these 2 entries will be overwritten.',
+    );
+    // Removed whole, there's nothing to lose; of several documents, the rest is still there.
+    expect(hasAction(at({ 'Fenwalker Boots': 'removed' }), 'overwrites')).toBe(false);
+    expect(hasAction(at({ 'Fenwalker Boots': 'removed' }, ['a', 'b']), 'overwrites')).toBe(true);
   });
 
   it('with none, says to open a world and Send is off', () => {

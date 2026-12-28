@@ -1,0 +1,57 @@
+/**
+ * engine/foundry/sent-copies.ts: each document as it last went to a world, to
+ * tell what was edited in Foundry since.
+ *
+ * One file for each world and compendium, under `foundry-sent/` beside the
+ * book's run (services/intake-service.ts), so a page doesn't read them all.
+ * Undo leaves them alone. Pure.
+ */
+import { isObj, type Obj } from '../../util.ts';
+
+/** A document as it last went to a world. `stored`: as Foundry kept it (bridge 1.20.0). */
+export interface SentCopy {
+  at: string;
+  sent: Obj;
+  stored?: Obj;
+}
+
+/** One compendium's copies, by document id. */
+export type PackCopies = Record<string, SentCopy>;
+
+export interface CopiesUpdate {
+  /** `worldKey`. */
+  world: string;
+  /** The compendium's collection id. */
+  pack: string;
+  /** It was emptied before it was written: the copies it had are of nothing now. */
+  emptied?: boolean;
+  /** By document id; null drops it. */
+  docs: Record<string, SentCopy | null>;
+}
+
+/** The copies from their file; empty when it can't be read, as the next send writes them again. */
+export function parseCopies(text: string): PackCopies {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return {};
+  }
+  const copies: PackCopies = {};
+  for (const [id, c] of Object.entries(isObj(raw) ? raw : {}))
+    if (isObj(c) && typeof c.at === 'string' && isObj(c.sent))
+      copies[id] = {
+        at: c.at,
+        sent: c.sent,
+        ...(isObj(c.stored) && { stored: c.stored }),
+      };
+  return copies;
+}
+
+export function withCopies(was: PackCopies, u: CopiesUpdate): PackCopies {
+  const next: PackCopies = u.emptied ? {} : { ...was };
+  for (const [id, copy] of Object.entries(u.docs))
+    if (copy) next[id] = copy;
+    else delete next[id];
+  return next;
+}

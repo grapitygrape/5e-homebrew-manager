@@ -1,5 +1,5 @@
 /** Tests for services/intake-service.ts — the intake files in app data. */
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import type { BuildState } from '#lib/engine/build/index.ts';
 import {
   emptyIntakeState,
   emptyOverlay,
+  textHash,
   withAccepted,
   type OverlayRecord,
 } from '#lib/engine/intake/index.ts';
@@ -35,6 +36,8 @@ import {
   writeIntakePlan,
   writeIntakeToFile,
   writeReply,
+  getSentCopies,
+  saveSentCopies,
   type IntakeCallFile,
 } from '../intake-service.ts';
 
@@ -234,5 +237,58 @@ describe('the log of what was sent', () => {
     await recordSent('Undo log.json', sent);
     expect((await undoLastDecision('Undo log.json')).restored).toBeTruthy();
     expect(Object.keys((await loadSendLog('Undo log.json')).worlds.a.rows)).toEqual(['spell:x']);
+  });
+});
+
+describe('the copies of what was sent', () => {
+  const copy = (name: string) => ({ at: '2026-12-27T10:00:00Z', sent: { _id: 'aaaaaaaaaaaaaaaa', name } });
+  const save = (file: string, world: string, pack: string, docs: Record<string, ReturnType<typeof copy> | null>, emptied?: boolean) =>
+    saveSentCopies(file, { world, pack, docs, ...(emptied && { emptied }) });
+
+  it('keeps copies per world and compendium', async () => {
+    // Made together: each save adds to what the one before it left.
+    await Promise.all([
+      save('Copies.json', 'a', 'world.spells', { one: copy('Spark') }),
+      save('Copies.json', 'a', 'world.spells', { two: copy('Gust') }),
+      save('Copies.json', 'a', 'world.items', { one: copy('Boots') }),
+      save('Copies.json', 'b', 'world.spells', { one: copy('Echo') }),
+    ]);
+    expect(await getSentCopies('Copies.json', 'a', 'world.spells')).toEqual({ one: copy('Spark'), two: copy('Gust') });
+    expect(await getSentCopies('Copies.json', 'a', 'world.items')).toEqual({ one: copy('Boots') });
+    expect(await getSentCopies('Copies.json', 'b', 'world.spells')).toEqual({ one: copy('Echo') });
+    await save('Copies.json', 'a', 'world.spells', { one: null });
+    expect(await getSentCopies('Copies.json', 'a', 'world.spells')).toEqual({ two: copy('Gust') });
+  });
+
+  it("emptied drops that compendium's and no other's", async () => {
+    await save('Emptied.json', 'a', 'world.spells', { one: copy('Spark') });
+    await save('Emptied.json', 'a', 'world.items', { one: copy('Boots') });
+    await save('Emptied.json', 'a', 'world.spells', { two: copy('Gust') }, true);
+    expect(await getSentCopies('Emptied.json', 'a', 'world.spells')).toEqual({ two: copy('Gust') });
+    expect(await getSentCopies('Emptied.json', 'a', 'world.items')).toEqual({ one: copy('Boots') });
+  });
+
+  it('undoLastDecision leaves them as they were', async () => {
+    await saveIntakeState('Undo copies.json', emptyIntakeState());
+    await saveDecision('Undo copies.json', withAccepted(emptyOverlay(), [rec]), emptyIntakeState());
+    await save('Undo copies.json', 'a', 'world.spells', { one: copy('Spark') });
+    expect((await undoLastDecision('Undo copies.json')).restored).toBeTruthy();
+    expect(await getSentCopies('Undo copies.json', 'a', 'world.spells')).toEqual({ one: copy('Spark') });
+  });
+
+  it('a pack name with a slash is refused', async () => {
+    for (const pack of ['world/spells', '../x.y', 'world.a/../../b', 'spells']) {
+      await expect(save('Slash.json', 'a', pack, { one: copy('Spark') })).rejects.toThrow('Invalid compendium');
+      await expect(getSentCopies('Slash.json', 'a', pack)).rejects.toThrow('Invalid compendium');
+    }
+  });
+
+  it('a damaged file reads as empty', async () => {
+    const dir = join(intakeDir('Bad copies.json'), 'foundry-sent', textHash('a'));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'world.spells.json'), '{ "one": ');
+    expect(await getSentCopies('Bad copies.json', 'a', 'world.spells')).toEqual({});
+    await save('Bad copies.json', 'a', 'world.spells', { two: copy('Gust') });
+    expect(await getSentCopies('Bad copies.json', 'a', 'world.spells')).toEqual({ two: copy('Gust') });
   });
 });
