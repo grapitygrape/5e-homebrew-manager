@@ -46,6 +46,7 @@ import {
   withBack,
   type WorldLosses,
 } from '#lib/engine/foundry/entry-undo.ts';
+import type { RefusedDocument } from '#lib/engine/foundry/types.ts';
 import type { SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import {
   wentAt,
@@ -64,7 +65,7 @@ import {
   split,
   type EntryTarget,
 } from '#lib/foundry-compare.ts';
-import { apiIo, type ExportIo } from '#lib/foundry-export.ts';
+import { apiIo, isRefused, type ExportIo } from '#lib/foundry-export.ts';
 import { sendBook } from '#lib/foundry-send.ts';
 import type { Obj } from '#lib/util.ts';
 
@@ -280,7 +281,7 @@ export async function undoUpdate(
       ),
     ).map((b) => b.map((d) => d.data as Obj));
     if (!batches.length) batches.push([]);
-    const named = new Set<string>();
+    const named: RefusedDocument[] = [];
     for (const [i, batch] of batches.entries()) {
       const removing = i === batches.length - 1 ? remove : [];
       const ids = [...batch.map((d) => String(d._id)), ...removing];
@@ -297,16 +298,20 @@ export async function undoUpdate(
         undefined,
         removing.length ? removing : undefined,
       );
-      for (const f of failed) named.add(f.name);
+      named.push(...failed);
       refused.push(...notRemoved.map((n) => n.name));
     }
-    // Told by what's there, as another by the same name may be the one refused.
+    // Told by what's there too: an older bridge names no id, and another by the same name may be the one refused.
     const has = await read(
       pack,
       back.map((d) => String(d._id)),
     );
     const isBack = (d: Obj, now = has.get(String(d._id))) =>
-      now && !(named.has(String(d.name)) && stampOf(now) !== stampOf(d));
+      now &&
+      !(
+        isRefused(named, { id: String(d._id), name: String(d.name) }) &&
+        stampOf(now) !== stampOf(d)
+      );
     refused.push(...back.filter((d) => !isBack(d)).map((d) => String(d.name)));
   }
   if (refused.length)

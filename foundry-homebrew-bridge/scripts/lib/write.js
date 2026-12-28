@@ -83,7 +83,8 @@ const UNREADABLE = "Foundry can't read the one it has, so that was left alone. O
 /**
  * Sort an export into what replaces a document already in the pack and what's new.
  * A document with no usable id is refused: ids are what make a second export
- * overwrite the first instead of adding copies.
+ * overwrite the first instead of adding copies. `refused` has the document's
+ * id, but not one it shares: that would name the other, which goes.
  * @param {Set<string>} existing ids already in the pack
  * @param {{ _id?: string, name?: string, type?: string }[]} documents
  * @param {string[]} [types] subtypes the pack's document class allows
@@ -104,6 +105,7 @@ export function planWrite(existing, documents, types) {
       });
     } else if (types && doc.type && !types.includes(doc.type)) {
       refused.push({
+        id: doc._id,
         name,
         error: `is a "${doc.type}", which this world's system doesn't have`,
       });
@@ -150,12 +152,15 @@ export async function readDocuments(ids, { index, load }) {
  * new one isn't accepted. One whose old document can't be read isn't replaced,
  * as nothing could be put back. Foundry skips an invalid document without an
  * error, so what was made is compared with what was asked for.
+ * `failed` names each by id; `lost`: the old one was deleted, and couldn't be
+ * put back.
  * @param {{ replace: any[], create: any[] }} plan from `planWrite`
  * @param {object} pack the compendium
  * @param {(ids: string[]) => Promise<any[]>} pack.load the data of those it can read
  * @param {(ids: string[]) => Promise<unknown>} pack.remove
  * @param {(docs: any[]) => Promise<string[]>} pack.create the ids it made
  * @param {(doc: any) => string | undefined} [pack.problem] why Foundry won't take a document
+ * @returns {Promise<{ written: number, replaced: number, failed: { id: string, name: string, error: string, lost?: true }[] }>}
  */
 export async function writeDocuments(plan, { load, remove, create, problem }) {
   const ids = plan.replace.map((d) => d._id);
@@ -181,19 +186,22 @@ export async function writeDocuments(plan, { load, remove, create, problem }) {
   }
   const failed = plan.replace
     .filter((d) => !before.has(d._id))
-    .map((d) => ({ name: String(d.name ?? '?'), error: UNREADABLE }));
+    .map((d) => ({ id: d._id, name: String(d.name ?? '?'), error: UNREADABLE }));
   for (const doc of all) {
     if (made.has(doc._id)) continue;
     let error =
       errors.get(doc._id) ?? problem?.(doc) ?? "Foundry didn't accept it";
     const old = before.get(doc._id);
+    let lost = false;
     if (old) {
       const back = await create([old]).catch(() => []);
-      error += back.length
-        ? ' (the earlier one was kept)'
-        : " (the earlier one couldn't be put back)";
+      // A module can stop the delete: then the old one is there, and can't be made again.
+      lost = !back.length && !(await load([doc._id]).catch(() => [])).length;
+      error += lost
+        ? " (the earlier one couldn't be put back)"
+        : ' (the earlier one was kept)';
     }
-    failed.push({ name: String(doc.name ?? '?'), error });
+    failed.push({ id: doc._id, name: String(doc.name ?? '?'), error, ...(lost && { lost }) });
   }
   return {
     written: made.size,

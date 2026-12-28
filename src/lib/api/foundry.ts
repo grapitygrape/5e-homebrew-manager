@@ -36,6 +36,7 @@ import type {
   ListTarget,
   PackFolderPlacement,
   PictureCopy,
+  RefusedDocument,
   RefusedOrigin,
   ScanHit,
   ScanRule,
@@ -370,7 +371,7 @@ export const openFoundryPack = async (
 export interface PackWriteResult {
   written: number;
   replaced: number;
-  failed: { name: string; error: string }[];
+  failed: RefusedDocument[];
   /** Folders inside the pack made and updated (module 1.15.0). */
   folders?: { created: number; updated: number };
   /** Documents deleted, and those of `remove` that couldn't be (module 1.20.0). `failed` never names one of these. */

@@ -569,7 +569,11 @@ describe("packWrite over a document Foundry has but can't read", () => {
       expect(pack.store.get(ID('a'))?.name).toBe('Worn');
       expect(out).toMatchObject({ written: 2, replaced: 1 });
       expect(out.failed).toEqual([
-        { name: 'New a', error: expect.stringContaining("can't read") },
+        {
+          id: ID('a'),
+          name: 'New a',
+          error: expect.stringContaining("can't read"),
+        },
       ]);
     },
   );

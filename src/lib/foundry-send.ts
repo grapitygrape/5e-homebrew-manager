@@ -34,6 +34,7 @@
 import { getFoundryCatalogPacks, getFoundryCatalogRows, getSendLog, recordSent, saveSentCopies } from '#lib/api/index.ts';
 import {
   apiIo,
+  isRefused,
   loadSiteFilesChecked,
   runFoundryExport,
   TRIAL_PACKS,
@@ -268,7 +269,7 @@ function bySize(copies: CopyOf[], most: number): CopyOf[][] {
 }
 
 /** The documents a compendium took. */
-const takenBy = ({ documents, refused }: WrittenPack) => documents.filter((d) => !refused.includes(d.name));
+const takenBy = ({ documents, refused }: WrittenPack) => documents.filter((d) => !isRefused(refused, d));
 
 /**
  * What a compendium's documents are in Foundry now, by id, as many at a time as
@@ -318,11 +319,11 @@ async function keepCopies(file: string, world: string, { pack, emptied, merged }
 
 /**
  * What a compendium took of a merge, by id with what it has of each now. Refused
- * is one that's gone, or named and still as it was: another by the same name may
- * be the one that was refused. When it couldn't be read back, one that wasn't
+ * is one that's gone, or named and still as it was: an older bridge names no id,
+ * and another by the same name may be the one. When it couldn't be read back, one that wasn't
  * named is taken to be as it was written.
  */
-function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: string[]): Map<string, Obj | null> {
+function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: WrittenPack['refused']): Map<string, Obj | null> {
   const written = new Map(write.map((d) => [String(d._id), d]));
   const took = new Map<string, Obj | null>(absent.map((id) => [id, null]));
   for (const id of Object.keys(sent).filter((i) => !took.has(i))) {
@@ -331,7 +332,7 @@ function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: 
       took.set(id, before[id]);
       continue;
     }
-    const named = refused.includes(String(doc.name));
+    const named = isRefused(refused, { id, name: String(doc.name) });
     const has = now.has(id) ? now.get(id) : named ? undefined : doc;
     if (has && !(named && stampOf(has) === stampOf(before[id]))) took.set(id, has);
   }

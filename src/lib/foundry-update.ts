@@ -325,6 +325,7 @@ export async function updateEntry(
     /** Left as it is, and asked again. */
     const skip = (id: string): void => {
       out.skipped.push({
+        id,
         name: now.docs[docKey(type, id)].name,
         error: MEANWHILE,
       });

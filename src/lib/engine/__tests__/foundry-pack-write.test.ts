@@ -57,10 +57,12 @@ describe('planWrite', () => {
       ['spell'],
     );
     expect(plan.create.map((d: { name: string }) => d.name)).toEqual(['One']);
-    expect(plan.refused.map((r: { name: string }) => r.name)).toEqual([
-      'No id',
-      'Two',
-      'Odd',
+    const said = (r: { id?: string; name: string }) => [r.name, r.id];
+    // Two's id is One's, which goes.
+    expect(plan.refused.map(said)).toEqual([
+      ['No id', undefined],
+      ['Two', undefined],
+      ['Odd', 'DDDDDDDDDDDDDDDD'],
     ]);
   });
 });
@@ -102,10 +104,54 @@ describe('writeDocuments', () => {
       expect(pack.store.get(NEW)?.name).toBe('Fine');
       expect(out).toMatchObject({ written: 1, replaced: 0 });
       expect(out.failed).toEqual([
-        { name: 'Broken', error: expect.stringMatching(/earlier one was kept/) },
+        {
+          id: OLD,
+          name: 'Broken',
+          error: expect.stringMatching(/earlier one was kept/),
+        },
       ]);
     },
   );
+
+  it("says which old one is lost: deleted, and it couldn't be put back", async () => {
+    const old = { _id: OLD, name: 'Same name' };
+    const pack = compendium(old, { _id: NEW, name: 'Same name' });
+    const { create } = pack;
+    pack.create = (docs) =>
+      docs.includes(old) ? Promise.reject(new Error('no')) : create(docs);
+    const out = await write(pack, [
+      { _id: OLD, name: 'Same name', bad: 'throws' },
+      { _id: NEW, name: 'Same name', bad: 'throws' },
+    ]);
+    expect(out.failed).toEqual([
+      {
+        id: OLD,
+        name: 'Same name',
+        error: "too long (the earlier one couldn't be put back)",
+        lost: true,
+      },
+      {
+        id: NEW,
+        name: 'Same name',
+        error: 'too long (the earlier one was kept)',
+      },
+    ]);
+  });
+
+  it("one the world wouldn't delete is kept, not lost", async () => {
+    const pack = compendium({ _id: OLD, name: 'Held' });
+    // A module can stop a delete, and an id that's there can't be made again.
+    pack.remove = async () => undefined;
+    pack.create = () => Promise.reject(new Error('already there'));
+    const out = await write(pack, [{ _id: OLD, name: 'New' }]);
+    expect(out.failed).toEqual([
+      {
+        id: OLD,
+        name: 'New',
+        error: 'already there (the earlier one was kept)',
+      },
+    ]);
+  });
 
   it('reports a new document Foundry skips', async () => {
     const out = await write(compendium(), [

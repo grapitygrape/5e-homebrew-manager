@@ -502,6 +502,18 @@ export interface PackReadCommand {
   documents: Record<string, unknown>[];
 }
 
+/**
+ * What a packWrite didn't write. `id` is the document's; none from a module
+ * older than 1.20.0, for a folder, or for one with no id of its own. `lost`: the
+ * one it was to replace was deleted, and couldn't be put back.
+ */
+export interface RefusedDocument {
+  id?: string;
+  name: string;
+  error: string;
+  lost?: true;
+}
+
 export type PackDocument = 'Item' | 'Actor' | 'JournalEntry' | 'RollTable';
 
 /** A document to look for: its name, compared loosely, and its own type ("spell") when it has one. */
@@ -700,9 +712,9 @@ export interface BridgeResult {
   updated?: string[];
   /** A sendTargets: who could take the packets. */
   targets?: SendTarget[];
-  /** A send: how much landed, and what didn't. */
+  /** A send: how much landed, and what didn't. Only a packWrite says `id` and `lost`. */
   sent?: number;
-  failed?: { name: string; error: string }[];
+  failed?: RefusedDocument[];
   /** A listTargets: where the list could go. */
   listTargets?: ListTarget[];
   /** A listSend: what it would do (dry run) or did; `sent`/`failed` say how it went. */

@@ -102,6 +102,18 @@ describe('sending the ticked entries', () => {
     expect(Object.keys(lines())).toEqual([idOf('Spark')]);
   });
 
+  it('told by id which of the two was refused, it logs and keeps the other', async () => {
+    const w = world();
+    const write = w.io.writePack;
+    w.io.writePack = async (c, pack, documents) => {
+      const id = String(documents.findLast((d) => d.name === 'Echo')!._id);
+      return { ...(await write(c, pack, documents)), failed: [{ id, name: 'Echo', error: 'no' }] };
+    };
+    await sendTicked(req([idOf('Spark'), idOf('Echo'), idOf('Echo', 'OtherBook')]), w.io);
+    expect(Object.keys(lines()).sort()).toEqual([idOf('Echo'), idOf('Spark')].sort());
+    expect(Object.values(disk.copies[`${WORLD.key} world.spell`]).map((c) => c.sent.name).sort()).toEqual(['Echo', 'Spark']);
+  });
+
   it('logs what was read, not an edit made meanwhile', async () => {
     const w = world();
     const edited = book();

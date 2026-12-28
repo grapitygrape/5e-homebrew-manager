@@ -455,6 +455,7 @@ describe('an update', () => {
     w.hooks.before = () => undefined;
     expect(out.packs[0].failed).toEqual([
       {
+        id: doc('Hot Wax')._id,
         name: 'Hot Wax',
         error:
           'It was edited in Foundry while this ran, so it was left as it is.',
@@ -1053,10 +1054,10 @@ describe('what Foundry refuses', () => {
     texts('You drip on.', 'You go very dark.');
     w.refuse.add('Hot Wax');
     const out = await update();
-    expect(out.packs[0].failed).toEqual([
-      { name: 'Hot Wax', error: 'no (the earlier one was kept)' },
-    ]);
     const id = String(doc('Hot Wax')._id);
+    expect(out.packs[0].failed).toEqual([
+      { id, name: 'Hot Wax', error: 'no (the earlier one was kept)' },
+    ]);
     expect(contents()[`world.class/${id}`]).toEqual(old[`world.class/${id}`]);
     const pack = `${WORLD.key} world.class`;
     expect(disk.copies[pack][id]).toEqual(was.copies[pack][id]);
@@ -1103,11 +1104,14 @@ describe('what Foundry refuses', () => {
   it("one that couldn't be put back either is back after Undo", async () => {
     await send(FURY);
     const old = contents();
+    const id = String(doc('Hot Wax')._id);
     texts('You drip on.');
     w.refuse.add('Hot Wax');
     w.lost.add('Hot Wax');
     const out = await update();
-    expect(out.packs[0].failed[0].error).toContain("couldn't be put back");
+    expect(out.packs[0].failed).toEqual([
+      expect.objectContaining({ id, name: 'Hot Wax', lost: true }),
+    ]);
     expect(w.named('Hot Wax')).toEqual([]);
     w.refuse.clear();
     w.lost.clear();

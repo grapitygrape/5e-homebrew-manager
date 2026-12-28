@@ -138,7 +138,11 @@ refuses, as an old `packWrite` would ignore `remove` without a word.
 - `packWrite`'s `remove` deletes documents after the write: only ids the
   compendium has, and none that the same call also hands it. `removed` counts
   them, and `notRemoved` lists the ones still there, by id, name and reason.
-  `failed` is only for documents and folders it was refused. A compendium
+  `failed` is only for documents and folders it was refused. A document there
+  has its `id`, so of two by one name it's clear which, and `lost: true` when the
+  one it was to replace is gone: deleted, and Foundry wouldn't take it back. A
+  folder has no `id`, nor has a document without a usable one of its own, and an
+  older bridge gives none: then the manager goes by name. A compendium
   `packWrite` finds locked is locked again when it's done; an export's was
   unlocked by `packOpen` and stays unlocked.
 
