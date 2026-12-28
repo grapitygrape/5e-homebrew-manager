@@ -123,6 +123,62 @@ describe('alignTo', () => {
     expect(ids(out).Gust).not.toBe(HURT);
   });
 
+  // Position-made ids shift when one is added or removed.
+  const attack = (_id: string, dice: number, effect?: string) =>
+    act(_id, 'attack', '', {
+      damage: dice,
+      sort: dice,
+      ...(effect && { effects: [{ _id: effect }] }),
+    });
+  const glow = (_id: string) => ({ effects: [{ _id, name: 'Glow' }] });
+  const list = (doc: Obj) =>
+    partsIn(doc).filter((p) => p.kind === 'activities');
+
+  it('knows an unchanged one by its contents when one is put ahead of it', () => {
+    const theirs = item(byId(attack(HURT, 1, GLOW)), glow(GLOW));
+    // The effect it applies has a new id too, and `sort` says nothing.
+    const mine = item(
+      byId(attack(HURT, 5), Object.assign(attack(WARD, 1, NEW), { sort: 9 })),
+      glow(NEW),
+    );
+    const out = alignTo(mine, theirs, 'name');
+    const [added, old] = list(out);
+    expect([old.id, old.data.effects]).toEqual([HURT, [{ _id: GLOW }]]);
+    expect(ids(out).Glow).toBe(GLOW);
+    expect([HURT, WARD]).not.toContain(added.id);
+  });
+
+  it('leaves both unpaired when the old one changed as well', () => {
+    const theirs = item(byId(attack(HURT, 1)));
+    const out = alignTo(
+      item(byId(attack(HURT, 5), attack(WARD, 2))),
+      theirs,
+      'name',
+    );
+    expect(list(out).map((p) => p.id)).not.toContain(HURT);
+  });
+
+  it("doesn't trust the id when one of two alike was removed", () => {
+    const burn = (_id: string, dice: number) =>
+      act(_id, 'damage', 'Burn', { damage: dice });
+    const theirs = item(byId(burn(HURT, 1), burn(WARD, 2)));
+    // The second moved up into the first's id.
+    const moved = alignTo(item(byId(burn(HURT, 2))), theirs, 'name');
+    expect(ids(moved).Burn).toBe(WARD);
+    const edited = alignTo(item(byId(burn(HURT, 3))), theirs, 'name');
+    expect([HURT, WARD]).not.toContain(ids(edited).Burn);
+  });
+
+  it('still pairs by id when as many are alike on both sides', () => {
+    const mine = item(byId(attack(HURT, 3), attack(WARD, 4)));
+    const theirs = item(byId(attack(HURT, 1), attack(WARD, 2)));
+    expect(alignTo(mine, theirs, 'name')).toEqual(mine);
+    expect(list(alignTo(mine, theirs, 'name')).map((p) => p.id)).toEqual([
+      HURT,
+      WARD,
+    ]);
+  });
+
   it('pairs the only two of a type, whatever they are called', () => {
     const theirs = item(byId(act(HURT, 'heal', 'Salve')));
     const mine = item(byId(act(WARD, 'heal', 'Balm')));

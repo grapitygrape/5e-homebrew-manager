@@ -4,7 +4,9 @@
  * same ids before Update compares them. The exporter's ids follow position and
  * a creator's additions have their own, so ids alone don't say what's the
  * same. A pair that can't be told apart is left unpaired: a wrong one would
- * have Update write over someone's work. Pure.
+ * have Update write over someone's work. By name, contents are matched before
+ * ids: after one is added or removed, a position-made id points at its
+ * neighbour. Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
 import { textHash } from '../intake/state.ts';
@@ -55,23 +57,70 @@ export function partsIn(doc: Obj): DocPart[] {
 
 type Key = (p: DocPart) => string;
 const byIdType: Key = (p) => JSON.stringify([p.id, p.type]);
-const byAll: Key = (p) => JSON.stringify([p.id, p.type, p.name]);
+const byIdTypeName: Key = (p) => JSON.stringify([p.id, p.type, p.name]);
 const byTypeName: Key = (p) => JSON.stringify([p.type, p.name]);
 const byType: Key = (p) => p.type;
+
+/** Every part of `doc`, those of its items too. */
+const allParts = (doc: Obj): DocPart[] =>
+  partsIn(doc).flatMap((p) =>
+    p.kind === 'items' ? [p, ...allParts(p.data)] : [p],
+  );
+
+/**
+ * A part's data as text that's equal for equal contents: no id of its own, no
+ * sort or stamps, and every part id of its document reading the same.
+ */
+function contentsOf(data: Obj, ids: ReadonlySet<string>): string {
+  const blank = (s: string) =>
+    s.replace(/[A-Za-z0-9]+/g, (token) => (ids.has(token) ? '*' : token));
+  const write = (value: unknown, own = false): string => {
+    if (typeof value === 'string') return JSON.stringify(blank(value));
+    if (Array.isArray(value)) return `[${value.map((v) => write(v)).join()}]`;
+    if (!isObj(value)) return String(JSON.stringify(value));
+    const entries = Object.entries(value)
+      .filter(([k]) => k !== 'sort' && k !== '_stats' && !(own && k === '_id'))
+      .map(([k, v]) => `${JSON.stringify(blank(k))}:${write(v)}`);
+    // Sorted as written: keys that were ids all read the same.
+    return `{${entries.sort().join()}}`;
+  };
+  return write(data, true);
+}
+
+/** What each part of `doc` holds, for matching it by that. */
+function contentsIn(doc: Obj): [Obj, string][] {
+  const parts = allParts(doc);
+  const ids = new Set(parts.map((p) => p.id).filter((id) => id.length === 16));
+  return parts.map((p) => [p.data, contentsOf(p.data, ids)]);
+}
 
 /** Which of `theirs` each of `mine` is, both of one kind. */
 function pairUp(
   mine: DocPart[],
   theirs: DocPart[],
   by: 'id' | 'name',
+  contents: ReadonlyMap<Obj, string>,
 ): Map<DocPart, DocPart> {
   const pairs = new Map<DocPart, DocPart>();
   const taken = new Set<DocPart>();
-  for (const key of [by === 'id' ? byIdType : byAll, byTypeName, byType]) {
+  const byContents: Key = (p) =>
+    JSON.stringify([p.type, p.name, contents.get(p.data)]);
+  const passes =
+    by === 'id'
+      ? [byIdType, byTypeName, byType]
+      : [byContents, byIdTypeName, byTypeName, byType];
+  for (const key of passes) {
     const left = mine.filter((p) => !pairs.has(p));
     const open = theirs.filter((p) => !taken.has(p));
     for (const p of left) {
       const k = key(p);
+      // One added or removed has shifted the ids made from position.
+      if (
+        key === byIdTypeName &&
+        left.filter((m) => byTypeName(m) === byTypeName(p)).length !==
+          open.filter((o) => byTypeName(o) === byTypeName(p)).length
+      )
+        continue;
       const found = open.filter((o) => key(o) === k);
       // Only one of each: two alike on either side would be a guess.
       if (found.length !== 1 || left.filter((m) => key(m) === k).length !== 1)
@@ -116,6 +165,9 @@ export function alignTo(doc: Obj, other: Obj, by: 'id' | 'name'): Obj {
   // Items repeat each other's activity ids, so each has a scope of its own.
   const scopeOf = new Map<Obj, Scope>();
   const scopeOfItem = new Map<string, Scope>();
+  const contents = new Map(
+    by === 'name' ? [...contentsIn(other), ...contentsIn(doc)] : [],
+  );
 
   function plan(mine: Obj, theirs: Obj | undefined, outer: Scope): Scope {
     const parts = partsIn(mine);
@@ -125,7 +177,7 @@ export function alignTo(doc: Obj, other: Obj, by: 'id' | 'name'): Obj {
     for (const kind of new Set(parts.map((p) => p.kind))) {
       const a = parts.filter((p) => p.kind === kind);
       const b = others.filter((p) => p.kind === kind);
-      const pairs = pairUp(a, b, by);
+      const pairs = pairUp(a, b, by, contents);
       for (const [p, id] of newIds(a, b, pairs)) {
         renamed.set(p.data, id);
         // An unchanged one is set too, to hide the same id further out.
