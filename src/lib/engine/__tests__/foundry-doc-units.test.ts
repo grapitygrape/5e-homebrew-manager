@@ -220,16 +220,22 @@ describe('unitOf', () => {
     expect([...raw].sort()).toEqual(UNNAMED);
   });
 
-  // One pick writes every field under a key, and a rule has one label whatever
-  // it matches, so it's where the fields sit that shows two things in one.
+  // One pick writes every field under a key. Two rules with one key show by
+  // their labels; a rule that matches two things has one label, so that shows
+  // by where its fields sit.
   it('gives two different things two keys, as one pick writes a whole key', () => {
     const held = new Map<string, Set<string>>();
+    const labels = new Map<string, Set<string>>();
     for (const [docType, kind, path] of build(FULL).flatMap((p) =>
       p.documents.flatMap((d) =>
         fields(d.data as Obj, null, String((d.data as Obj).type ?? '')),
       ),
     )) {
-      const at = `${kind ?? 'document'} ${unitOf(docType, kind, path).key}`;
+      const { key, label } = unitOf(docType, kind, path);
+      const at = `${kind ?? 'document'} ${key}`;
+      // A label may go by the document's type, as "Uses" does.
+      const its = `${docType} ${at}`;
+      labels.set(its, (labels.get(its) ?? new Set()).add(label));
       // `system.range.value` sits in `range`, a creature's speed in `movement`.
       const [first, second] = path
         .replace(/^system\.(attributes\.)?/, '')
@@ -240,6 +246,7 @@ describe('unitOf', () => {
     const together = [...held]
       .filter(([, places]) => places.size > 1)
       .map(([at, places]) => `${at}: ${[...places].sort().join(' ')}`);
+    expect([...labels].filter(([, said]) => said.size > 1)).toEqual([]);
     // These are one thing each, over several places.
     expect(together.sort()).toEqual([
       'advancement abilityIncrease: configuration.cap configuration.fixed configuration.locked configuration.points configuration.recommendation',
