@@ -532,7 +532,7 @@ export class SendPage {
   }
 
   /** Some of it goes with what was prepared, for its text now or an earlier one. */
-  hasPrepared(row: SendRow): boolean {
+  hasPrepared(row: Pick<SendRow, 'records'>): boolean {
     return row.records.some((id) => !!this.files?.overlay.records[id]);
   }
 
@@ -866,6 +866,9 @@ export class SendPage {
     this.#stop = false;
     this.halted = false;
     this.problem = '';
+    // Said of a request as it was; the run may write it again.
+    this.note = '';
+    this.promptMissing = false;
     this.phase = 'saving';
     try {
       await fn();

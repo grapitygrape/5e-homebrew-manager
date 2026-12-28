@@ -166,11 +166,13 @@
           ? "Can't tell whether it's already in"
           : tab.isLost
             ? 'An update took it, without meaning to, out of'
-            : there
-              ? "It's already in"
-              : stand === 'module'
-                ? "It's in a module. This puts a copy in"
-                : 'Goes to'}
+            : tab.mayBeLost
+              ? 'None of it is left in'
+              : there
+                ? "It's already in"
+                : stand === 'module'
+                  ? "It's in a module. This puts a copy in"
+                  : 'Goes to'}
         <strong>{where}</strong>
         in {world.world}{unread || there ? '' : tab.withParts}.
       </p>
@@ -214,9 +216,10 @@
           {/if}
         {:else if !tab.replacing}
           <p>
-            {tab.isLost
-              ? 'Update can put it back as it was.'
-              : "Update changes only what's different and keeps edits made there."}
+            {tab.howBack ||
+              (tab.mayBeLost
+                ? "Someone removed it there, or an update of another entry took it out without meaning to. Update says what the app couldn't read."
+                : "Update changes only what's different and keeps edits made there.")}
           </p>
           <div>
             <Button

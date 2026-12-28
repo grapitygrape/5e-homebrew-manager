@@ -660,6 +660,41 @@ describe('What the cards say, and the one that is next', () => {
       'prepare',
     ],
     [
+      'its first send stopped, with two of its three documents there',
+      () => {
+        read('class|hot', 'class|wick');
+        lib.compareEntry.mockResolvedValue(
+          compared([diff({ under: 'unknown', pick: null })]),
+        );
+      },
+      {
+        prepare: READY,
+        send: 'In Foundry, version unknown',
+        view: 'Not in greyhollow',
+        update: '1 to pick',
+      },
+      'update',
+    ],
+    [
+      'all of it gone, and an undo file that may say why unreadable',
+      () => {
+        sent([]);
+        const name = FURY.name;
+        lib.compareEntry.mockResolvedValue(
+          compared([diff({ what: 'Removed in Foundry', pick: null })], [], {
+            unsure: [{ key: 'class|fury', name, files: ['a.json'] }],
+          }),
+        );
+      },
+      {
+        prepare: READY,
+        send: `${SENT}, not there any more`,
+        view: 'Not in greyhollow',
+        update: '1 to pick',
+      },
+      'update',
+    ],
+    [
       'last sent to a module',
       () => {
         sent();
@@ -834,6 +869,16 @@ describe('What the cards say, and the one that is next', () => {
     expect(tab.updating.toCompare).not.toBe(asked);
     await rest(tab);
     expect(lines(tab).update).toBe('Up to date');
+  });
+
+  it('Send asks first when part of a first send is there', async () => {
+    line = undefined;
+    read('class|hot', 'class|wick');
+    const tab = await furyTab();
+    tab.open = 'send';
+    await tab.send();
+    expect(sendOnly).not.toHaveBeenCalled();
+    expect(tab.stand).toBe('there');
   });
 
   it('a card can be opened whenever it says what to do about it', async () => {

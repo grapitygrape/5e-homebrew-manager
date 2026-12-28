@@ -312,18 +312,20 @@ describe('a request to answer by hand', () => {
     const body = prepareCard(await byHand());
     expect(body).toContain('2 features');
     expect(hasAction(body, 'prepare')).toBe(false);
-    expect(
-      hasAction(prepareCard(await byHand({ promptMissing: true })), 'prepare'),
-    ).toBe(true);
+    const tab = await byHand();
+    tab.page!.promptMissing = true;
+    expect(hasAction(prepareCard(tab), 'prepare')).toBe(true);
   });
 
   it('what a copy did stays with the card it was pressed on', async () => {
     const tab = await byHand();
     tab.page!.note = 'Copied. Paste it into a chat.';
+    tab.page!.promptMissing = true;
     expect(prepareCard(tab)).toContain('Copied.');
     tab.open = null;
     tab.open = 'prepare';
     expect(prepareCard(tab)).not.toContain('Copied.');
+    expect(hasAction(prepareCard(tab), 'prepare')).toBe(false);
   });
 });
 
@@ -357,6 +359,7 @@ describe('Send', () => {
   it("links that aren't in the world are listed, with where it goes and what goes as text", async () => {
     state = {
       linksOutOf: () => [{ row: { name: 'Cinder Lash' }, from: [] }],
+      hasPrepared: () => false,
     };
     parts = [part('Hot Wax', 'new'), part('Long Wick', 'ready')];
     const body = sendCard(await tabOf('send'));
@@ -420,6 +423,11 @@ describe('Send', () => {
       `It isn't prepared, so it ${text}`,
     );
     expect(await said('text-only', false)).toContain(`It ${text}`);
+    // One whose new answer failed was prepared.
+    expect(await said('look', false)).toContain(
+      'It needs a look, so for now it goes as text.',
+    );
+    expect(await said('look', true)).not.toContain('as text');
     expect(await said('changed', false)).toContain(text);
     // It goes with what was made of the earlier text.
     const earlier = await said('changed', true);

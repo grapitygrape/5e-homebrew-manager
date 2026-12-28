@@ -25,13 +25,20 @@ const el = (): El => {
 let button: El;
 let editor: El;
 let outcome: El | null;
-let card: El & { querySelector: () => El | null };
-const root = () => card as unknown as HTMLElement;
+let pane: El;
+let card: El & { querySelector: () => El | null; closest: () => El };
+let isOpen: boolean;
+const root = () => (isOpen ? (card as unknown as HTMLElement) : undefined);
 
 beforeEach(() => {
   vi.stubGlobal('document', page);
   [button, editor, outcome] = [el(), el(), el()];
-  card = Object.assign(el(), { querySelector: () => outcome });
+  pane = el();
+  isOpen = true;
+  card = Object.assign(el(), {
+    querySelector: () => outcome,
+    closest: () => pane,
+  });
   // `el` focuses itself, not the copy.
   card.focus = () => (page.activeElement = card);
   button.focus();
@@ -64,6 +71,21 @@ it('the card keeps it when there is nothing to show', async () => {
   finish();
   await done;
   expect(page.activeElement).toBe(card);
+});
+
+it('goes to the pane when the card closed meanwhile, unless something else has it', async () => {
+  for (const elsewhere of [false, true]) {
+    button = el();
+    button.focus();
+    const { done, finish } = long();
+    await vi.waitFor(() => expect(page.activeElement).toBe(card));
+    isOpen = false;
+    page.activeElement = elsewhere ? editor : page.body;
+    finish();
+    await done;
+    expect(page.activeElement).toBe(elsewhere ? editor : pane);
+    isOpen = true;
+  }
 });
 
 it('never takes it from something else, there before or gone to since', async () => {

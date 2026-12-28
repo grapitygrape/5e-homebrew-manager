@@ -394,9 +394,38 @@ describe("Update's line", () => {
     lib.compareEntry.mockResolvedValue(compared([diff('a')]));
     const tab = await tabOf('update');
     expect(card(tab)).toMatch(/isn't prepared, so .* text and fields only/);
+    stand = 'look';
+    expect(card(await tabOf('update'))).toMatch(
+      /needs a look, so for now .* text and fields only/,
+    );
     expect(isDisabled(actionTag(card(tab), 'update-entry'))).toBe(false);
     await tab.update();
     expect(lib.updateEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it('one of which nothing is left goes to what can bring it back', async () => {
+    there = { is: 'removed', at: '2026-12-20T10:00:00Z' };
+    const docs = ['Compendium.world.classes.Item.fury'];
+    extra = {
+      lineOf: () => ({ at: '', hash: 'v1', docs }),
+      present: { uuids: new Set() },
+    };
+    const key = 'class|fury';
+    const said = async (more: Partial<EntryComparison>) => {
+      const is = { docs: docsOf(['fury', false]), ...more };
+      lib.compareEntry.mockResolvedValue(compared([], is));
+      return sendCard(await tabOf('send'));
+    };
+    const lost = { key, name: 'Fury' };
+    expect(await said({ lost: [lost] })).toContain('Update can put it back');
+    const other = await said({ lost: [{ ...lost, row: 'ember' }] });
+    expect(other).toContain('Undo last update for Guild of Embers');
+    expect(other).not.toContain('Update can put it back');
+    const gone = await said({ lost: [{ ...lost, row: 'gone' }] });
+    expect(gone).toContain('Only sending it again');
+    const unsure = await said({ unsure: [{ ...lost, files: ['a.json'] }] });
+    expect(unsure).toContain('None of it is left in');
+    expect(unsure).not.toMatch(/already in|keeps edits/);
   });
 
   it('one last sent to a module goes to Send, and has nothing to try again', async () => {

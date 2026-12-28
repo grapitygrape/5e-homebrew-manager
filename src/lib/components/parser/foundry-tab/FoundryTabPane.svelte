@@ -283,14 +283,14 @@
 
   /* ── Foundry Tab - Focus ──────────────────────────────────────────────── */
   /* A card, or what a press came to (press.ts). */
-  .foundry-tab :global([tabindex='-1']:focus-visible) {
+  :where(.foundry-tab) :global([tabindex='-1']:focus-visible) {
     outline: var(--hm-space-0-5) solid var(--gold);
     outline-offset: var(--hm-space-0-5);
   }
 
   /* ── Foundry Tab - Notice ─────────────────────────────────────────────── */
   /* A box for what needs care before a press: SendCard, UpdateCard. */
-  :global(.foundry-tab-notice) {
+  :where(.foundry-tab) :global(.foundry-tab-notice) {
     display: grid;
     gap: var(--space-2);
     padding-block: var(--space-2);
@@ -299,7 +299,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg-hover);
 
-    & ul {
+    & :global(ul) {
       margin: 0;
       padding-inline-start: var(--space-4);
     }
@@ -307,20 +307,20 @@
 
   /* ── Foundry Tab - List ───────────────────────────────────────────────── */
   /* The entry's parts, or its copies: PrepareCard, ViewCard. */
-  :global(.foundry-tab-list) {
+  :where(.foundry-tab) :global(.foundry-tab-list) {
     margin: 0;
     padding: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     list-style: none;
 
-    & > li {
+    & > :global(li) {
       padding-block: var(--space-2);
       padding-inline: var(--space-3);
       overflow-wrap: anywhere;
     }
 
-    & > li + li {
+    & > :global(li + li) {
       border-block-start: 1px solid var(--border);
     }
   }

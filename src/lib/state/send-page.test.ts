@@ -841,6 +841,20 @@ describe('one entry at a time', () => {
     expect(again.hasPrepared(rowOf(again, 'Fenwalker Boots'))).toBe(false);
   });
 
+  it("offers Prepare for a request whose file is missing only until it's pressed", async () => {
+    spells();
+    refused = ['Wax Ward'];
+    const page = await reopened();
+    const ward = rowOf(page, 'Wax Ward');
+    await page.prepareOnly(ward);
+    disk.prompts = {};
+    await page.copyPrompt(page.waitingOf(ward)[0].id, 'Prepare');
+    expect(page.note).toContain('Press Prepare again.');
+    expect(page.promptMissing).toBe(true);
+    await page.prepareOnly(rowOf(page, 'Tallow Spark'));
+    expect([page.note, page.promptMissing]).toEqual(['', false]);
+  });
+
   it('leaves a waiting request of a ticked entry alone', async () => {
     spells();
     refused = ['Tallow Spark'];

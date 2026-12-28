@@ -2,7 +2,8 @@
  * foundry-tab/press.ts: where the keyboard goes when a Foundry card's button is
  * pressed. That button often goes away, or turns off while it works, and focus
  * would fall to the page. So the card has it meanwhile, then what the press
- * came to. Focus on anything else is left there: they moved on.
+ * came to, or the pane when the card closed. Focus on anything else is left
+ * there: they moved on.
  */
 import { tick } from 'svelte';
 
@@ -16,11 +17,11 @@ export async function press(
   focus = OUTCOME,
 ): Promise<void> {
   const button = document.activeElement;
+  const pane = root()?.closest<HTMLElement>('.foundry-tab');
+  const isNowhere = () =>
+    !document.activeElement || document.activeElement === document.body;
   /** Focus is nowhere, or still on what was pressed. */
-  const isFree = () => {
-    const now = document.activeElement;
-    return !now || now === document.body || now === button;
-  };
+  const isFree = () => isNowhere() || document.activeElement === button;
   const isUsable = () => !!button?.isConnected && !button.matches(':disabled');
   const doing = fn();
   await tick();
@@ -29,7 +30,10 @@ export async function press(
   await doing;
   await tick();
   const card = root();
-  if (!card || !(isFree() || (holds && document.activeElement === card)))
+  if (!card) {
+    if (isNowhere()) pane?.focus();
     return;
+  }
+  if (!isFree() && !(holds && document.activeElement === card)) return;
   (card.querySelector<HTMLElement>(focus) ?? card).focus();
 }

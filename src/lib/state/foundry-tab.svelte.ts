@@ -105,7 +105,13 @@ import type {
   RowPart,
   SendPage,
 } from '#lib/state/send-page.svelte.ts';
-import { errorText, formatNumber, plural, type Obj } from '#lib/util.ts';
+import {
+  errorText,
+  formatNumber,
+  listNames,
+  plural,
+  type Obj,
+} from '#lib/util.ts';
 
 export type FoundryCard = 'image' | 'prepare' | 'send' | 'view' | 'update';
 
@@ -282,7 +288,10 @@ export class FoundryTab {
     this.dropQuestions();
     this.#opened = null;
     // Said of a request on the card that was open.
-    if (this.page) this.page.note = '';
+    if (this.page) {
+      this.page.note = '';
+      this.page.promptMissing = false;
+    }
     this.#say('');
     if (card === 'view') void this.look();
     if (card === 'update' || this.sendCompares)
@@ -423,12 +432,17 @@ export class FoundryTab {
     const parts = this.#parts(row);
     const n = parts.filter(
       (p) =>
-        ['look', 'new', 'text-only'].includes(p.stand) ||
-        (p.stand === 'changed' && !page.hasPrepared(row)),
+        p.stand === 'text-only' ||
+        // What was prepared before stays in use until a new answer passes.
+        (TODO.has(p.stand) && !page.hasPrepared({ records: [p.id] })),
     ).length;
     if (!n) return '';
-    if (parts.length === 1)
-      return `${parts[0].stand === 'text-only' ? 'It' : "It isn't prepared, so it"} goes as text, with nothing to press.`;
+    if (parts.length === 1) {
+      const { stand } = parts[0];
+      if (stand === 'look')
+        return 'It needs a look, so for now it goes as text.';
+      return `${stand === 'text-only' ? 'It' : "It isn't prepared, so it"} goes as text, with nothing to press.`;
+    }
     return `${formatNumber(n)} of its ${this.#many(row, parts)} ${n === 1 ? 'goes' : 'go'} as text.`;
   }
 
@@ -535,6 +549,8 @@ export class FoundryTab {
         line: `${sent}, ${this.isLost ? '' : 'some of it '}lost by an update`,
         tone: 'warning',
       };
+    if (this.mayBeLost)
+      return { line: `${sent}, not there any more`, tone: 'warning' };
     if (there.is === 'removed')
       return { line: `${sent}, some of it removed there`, tone: 'plain' };
     if (updating.tooOld) return { line: inWorldText(there), tone: 'plain' };
@@ -678,17 +694,47 @@ export class FoundryTab {
     return updating.problem ? 'unknown' : 'reading';
   }
 
-  /** An update lost all of it: its Undo has the only copy. */
-  get isLost(): boolean {
+  /** The world has nothing of what was sent, and it was compared since. */
+  get #isNoneThere(): boolean {
     const { page, row, updating } = this;
     const line = row && page?.lineOf(row);
     return (
       updating.isCurrent &&
-      updating.comparison!.lost.length > 0 &&
       !!line &&
       !!page!.present &&
       isGone(line, page!.present)
     );
+  }
+
+  /** An update lost all of it: an Undo has the only copy. */
+  get isLost(): boolean {
+    return this.#isNoneThere && this.updating.comparison!.lost.length > 0;
+  }
+
+  /** Nothing of it is there, and an undo file that may say why can't be read. */
+  get mayBeLost(): boolean {
+    return (
+      this.#isNoneThere &&
+      !this.isLost &&
+      this.updating.comparison!.unsure.length > 0
+    );
+  }
+
+  /** What can bring back one that `isLost`: the Undo of each entry whose update took some of it. */
+  get howBack(): string {
+    if (!this.isLost) return '';
+    const { lost } = this.updating.comparison!;
+    const others = this.page!.rows.filter((r) =>
+      lost.some((l) => l.row === r.id),
+    );
+    const undo = `Undo last update for ${listNames(others, others.length)}`;
+    if (lost.some((l) => !l.row))
+      return others.length
+        ? `Update can put back part of it, and ${undo} the rest.`
+        : 'Update can put it back as it was.';
+    return others.length
+      ? `${undo}, on ${plural(others.length, 'its Update card', 'their Update cards')}, can put it back as it was.`
+      : "The entry whose update that was isn't in this file any more. Only sending it again puts it back.";
   }
 
   /** The open Send card needs to know what the world has: for a question, or to tell whether an update lost the entry. */

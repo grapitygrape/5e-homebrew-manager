@@ -345,7 +345,9 @@
     {:else}
       {#if comparison && tab.isUnprepared}
         <p class="update-muted">
-          It isn't prepared, so this is about its text and fields only.
+          {page.prepared(row) === 'look'
+            ? 'It needs a look, so for now'
+            : "It isn't prepared, so"} this is about its text and fields only.
         </p>
       {/if}
       {#if updating.moved}
