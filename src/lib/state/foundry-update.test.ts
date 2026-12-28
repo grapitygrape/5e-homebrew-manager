@@ -2192,6 +2192,29 @@ describe('Undo after something was sent', () => {
     });
   });
 
+  it("what it made stays for another try while the book can't be read to tell whose it is", async () => {
+    await send(FURY, 'Spark');
+    list(brew, 'subclassFeature')[1] = {
+      ...feature('Taper', 7),
+      entries: ['You taper.'],
+    };
+    (list(brew, 'subclass')[0].subclassFeatures as string[])[1] = featureRef(
+      'Taper',
+      7,
+    );
+    await update(FURY);
+    await update('Spark');
+    disk.noEdits = true;
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('changed');
+    expect(
+      await undoUpdate(target(FURY), { evenIfChanged: true }, w.io),
+    ).toEqual({ kept: ['Taper'] });
+    expect(w.named('Taper')).toHaveLength(1);
+    disk.noEdits = false;
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect(w.named('Taper')).toEqual([]);
+  });
+
   it("an entry updated since that hasn't the journal doesn't hold it", async () => {
     await send(FURY, 'Spark');
     list(brew, 'subclass')[0].additionalSpells = [
