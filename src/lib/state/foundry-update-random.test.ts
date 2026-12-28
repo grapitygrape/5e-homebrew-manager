@@ -1,22 +1,24 @@
 /**
  * lib/foundry-update.ts and lib/foundry-undo.ts through the fake world, over
- * made-up edits: a file and a GM both change a subclass between updates, some of
- * them of more than one write, with ordinary sends of it and of another that
- * hands out the same item in between.
+ * made-up edits: a file and a GM both change two subclasses that hand out the
+ * same item, between updates and ordinary sends of either, some of them of more
+ * than one write. Foundry goes away or refuses, and saves fail, anywhere.
  *   - An update that takes what's picked at first leaves everything the GM did,
  *     brings the rest up to the file, and leaves nothing to write.
  *   - Undo right after an update gives back the world, the copies and the log
  *     line, whatever was picked and wherever it stopped.
  *   - Whatever stops where, each document and each edit of the GM's is in
- *     Foundry or in the undo file until they take it out, pick the file's or
+ *     Foundry or in an undo file until they take it out, pick the file's or
  *     send the entry again.
+ *   - An Undo that went through, also one told to go on, has put back all its
+ *     file held.
  *
  * FUZZ_WORLDS sets how many worlds, FUZZ_SEED where it starts.
  */
 import { expect, it, vi } from 'vitest';
 import type { Pick } from '../engine/foundry/doc-merge.ts';
 import { unstamped } from '../engine/foundry/entry-merge.ts';
-import { inEffect } from '../engine/foundry/entry-undo.ts';
+import { inEffect, stampOf } from '../engine/foundry/entry-undo.ts';
 import type { Obj } from '../util.ts';
 import { disk, readableWorld, resetDisk } from './fake-world.ts';
 
@@ -30,7 +32,7 @@ const { compareEntry } = await import('../foundry-compare.ts');
 const { undoUpdate } = await import('../foundry-undo.ts');
 const { updateEntry } = await import('../foundry-update.ts');
 
-const WORLDS = Number(process.env.FUZZ_WORLDS ?? 12);
+const WORLDS = Number(process.env.FUZZ_WORLDS ?? 10);
 const SEED = Number(process.env.FUZZ_SEED ?? 1);
 const ROUNDS = 5;
 const S = 'TestBook';
@@ -68,12 +70,12 @@ interface Feature {
 /** Enough features for a second write, all of whose text changes at once. */
 const FILLERS = 26;
 
-const calm = (item: string): Obj[] => [
+const calm = (item: string, text: string): Obj[] => [
   {
     ...rowOf('Calm'),
     name: 'Trim',
     level: 3,
-    entries: ['You trim.'],
+    entries: [text],
     subEntities: gear(item),
   },
 ];
@@ -89,8 +91,8 @@ const rowOf = (subclass: string) => ({
   subclassShortName: subclass,
   subclassSource: S,
 });
-/** `item`: the text of an item both subclasses hand out. */
-const book = (features: Feature[], item: string): Obj => {
+/** `item`: the text of an item both subclasses hand out; `words`: of the other one's feature. */
+const book = (features: Feature[], item: string, words: string): Obj => {
   const subclass = (short: string, all: { name: string; level: number }[]) => ({
     name: `Guild of ${short}`,
     shortName: short,
@@ -101,7 +103,7 @@ const book = (features: Feature[], item: string): Obj => {
       (f) => `${f.name}|Chandler|${S}|${short}|${S}|${f.level}`,
     ),
   });
-  const trim = calm(item);
+  const trim = calm(item, words);
   return {
     _meta: { sources: [{ json: S, abbreviation: 'TB', full: 'Test Book' }] },
     subclass: [
@@ -157,6 +159,8 @@ interface Theirs {
 
 async function oneWorld(seed: number): Promise<void> {
   const random = randomFrom(seed);
+  /** Every other world is about the item both hand out: that changes most, and gets lost most. */
+  const sharing = seed % 2 === 0;
   let count = 0;
   const fresh = (what: string) => `${what} ${++count}`;
   const newButton = (): Button => ({
@@ -171,19 +175,27 @@ async function oneWorld(seed: number): Promise<void> {
     buttons: Array.from({ length: buttons }, newButton),
   });
 
-  const features = [newFeature(), newFeature(), newFeature()];
+  const features = Array.from({ length: sharing ? 1 : 3 }, () => newFeature());
   const fillers =
     seed % 10 === 3 ? Array.from({ length: FILLERS }, () => newFeature(0)) : [];
   let item = fresh('Item');
+  let trim = fresh('Text');
   const all = () => [...features, ...fillers];
   resetDisk();
-  const w = readableWorld(book(all(), item));
-  const saved = () => void (w.file.brew = book(all(), item));
+  const w = readableWorld(book(all(), item, trim));
+  const saved = () => void (w.file.brew = book(all(), item, trim));
   const { rows } = sendBook(w.file.brew, []);
   const [fury, calmly] = ['Fury', 'Calm'].map(
     (n) => rows.find((r) => r.name.startsWith(`Guild of ${n}`))!.id,
   );
-  const target = { file: 'f', clientId: 'c', world: WORLD, row: fury };
+  const either = () =>
+    random.pick(sharing ? [fury, calmly] : [fury, fury, calmly]);
+  const targetOf = (row: string) => ({
+    file: 'f',
+    clientId: 'c',
+    world: WORLD,
+    row,
+  });
 
   const gm: Theirs = {
     texts: new Map(),
@@ -201,7 +213,7 @@ async function oneWorld(seed: number): Promise<void> {
       if (key.split('|')[0] === name) gm.deleted.delete(key);
   };
   const isTheirs = (d: Obj) =>
-    d.name === 'Tallow' || /^Feature/.test(String(d.name));
+    d.name === 'Tallow' || /^(Feature|Trim)/.test(String(d.name));
   const there = () => [...w.docs.values()].filter(isTheirs);
   /**
    * Something of the file's reads as the GM's to keep, until the next send:
@@ -224,7 +236,7 @@ async function oneWorld(seed: number): Promise<void> {
     );
     // It writes the file's version over whatever is there.
     forget('Tallow');
-    if (row !== fury) return;
+    if (row !== fury) return forget('Trim');
     for (const f of all()) forget(f.name);
     unsure = false;
   }
@@ -240,7 +252,7 @@ async function oneWorld(seed: number): Promise<void> {
         .get(feature.name) === get;
     const edits = [
       () => (feature.text = fresh('Text')),
-      () => (item = fresh('Item')),
+      () => (trim = fresh('Text')),
       () => fillers.forEach((f) => (f.text = fresh('Text'))),
       () =>
         may(true) &&
@@ -258,13 +270,19 @@ async function oneWorld(seed: number): Promise<void> {
       () =>
         features.length > 1 && features.splice(features.indexOf(feature), 1),
     ];
-    random.pick(edits)();
+    if (random.chance(sharing ? 0.5 : 0.1)) item = fresh('Item');
+    else random.pick(sharing ? edits.slice(0, 2) : edits)();
     saved();
   }
 
   function editWorld(): void {
     if (!there().length) return;
-    const name = String(random.pick(there()).name);
+    const name = String(
+      (random.chance(sharing ? 0.9 : 0.1) && w.named('Tallow')[0]
+        ? w.named('Tallow')[0]
+        : random.pick(there())
+      ).name,
+    );
     const at = (w.named(name)[0].system as Obj).activities;
     const buttons = at ? Object.keys(buttonsOf(w.named(name)[0])) : [];
     const button = buttons.length ? random.pick(buttons) : undefined;
@@ -304,25 +322,38 @@ async function oneWorld(seed: number): Promise<void> {
         owed.delete(name);
       },
     ];
-    random.pick(edits)();
+    // A place of its own in the list leaves the rest of it to the file.
+    if (sharing && name === 'Tallow' && random.chance(0.95)) edits[1]();
+    else random.pick(edits)();
   }
 
   const state = () =>
     structuredClone({
       docs: Object.fromEntries([...w.docs].map(([k, d]) => [k, unstamped(d)])),
       copies: disk.copies,
-      row: disk.log.worlds[WORLD.key].rows[fury],
+      rows: disk.log.worlds[WORLD.key].rows,
       at: disk.log.worlds[WORLD.key].at,
     });
-  const undoNow = () => inEffect(Object.values(disk.undo)[0] ?? null);
+  const undoNow = (row: string) =>
+    inEffect(disk.undo[`${WORLD.key} ${row}`] ?? null);
 
-  /** Nothing of theirs is in neither Foundry nor the undo file. */
+  /** What an entry's undo is to put back, by `docKey`. */
+  const heldBy = (row: string): Map<string, Obj> => {
+    const undo = undoNow(row);
+    return new Map([
+      ...Object.keys(undo?.wrote ?? {}).flatMap((key): [string, Obj][] =>
+        undo?.before[key] ? [[key, undo.before[key]]] : [],
+      ),
+      ...Object.entries(undo?.lost ?? {}).map(([key, l]): [string, Obj] => [
+        key,
+        l.doc,
+      ]),
+    ]);
+  };
+
+  /** Nothing of theirs is in neither Foundry nor an undo file. */
   function nothingGone(): void {
-    const undo = undoNow();
-    const held = [
-      ...Object.values(undo?.before ?? {}),
-      ...Object.values(undo?.lost ?? {}).map((l) => l.doc),
-    ].filter((d) => d !== null);
+    const held = [fury, calmly].flatMap((row) => [...heldBy(row).values()]);
     const names = new Set(held.map((d) => d.name));
     for (const d of there()) owed.add(String(d.name));
     const text = JSON.stringify([[...w.docs.values()], held]);
@@ -373,7 +404,7 @@ async function oneWorld(seed: number): Promise<void> {
     }
   }
 
-  /** Foundry refuses a document, or goes away somewhere. */
+  /** Foundry refuses a document, or goes away somewhere, or the app can't save any more. */
   function goWrong(): void {
     if (random.chance(0.4) && there().length) {
       const name = String(random.pick(there()).name);
@@ -385,39 +416,56 @@ async function oneWorld(seed: number): Promise<void> {
       return () => void (left-- === 0 && (w.state.closed = true));
     };
     const where = random.pick(['before', 'deleted', 'written', '']);
-    if (where)
+    // In the middle of a write a document can go.
+    if (sharing && random.chance(0.6))
+      w.hooks.deleted = (pack) => {
+        if (pack === 'world.item') w.state.closed = true;
+      };
+    else if (where)
       Object.assign(w.hooks, {
         [where]: close(random.below(where === 'before' ? 9 : 3)),
       });
+    const full = random.pick(['noUndo', 'noCopies', 'noLog', '', ''] as const);
+    if (!full) return;
+    let left = random.below(9);
+    const { before } = w.hooks;
+    w.hooks.before = (...ask) => {
+      if (left-- === 0) disk[full] = true;
+      before(...ask);
+    };
   }
   function comeBack(): void {
     w.refuse.clear();
     w.lost.clear();
     w.state.closed = false;
+    Object.assign(disk, { noUndo: false, noCopies: false, noLog: false });
     const no = () => undefined;
     Object.assign(w.hooks, { before: no, deleted: no, written: no });
   }
 
   /** An update that goes wrong, with other picks at times. True when it wrote. */
-  async function tryUpdate(anyPick: boolean): Promise<boolean> {
-    const c = await compareEntry(target, w.io);
-    const was = undoNow()?.at;
-    const picks = Object.fromEntries(
-      c.differences.map((d) => [
-        d.id,
-        anyPick || !d.pick ? random.pick<Pick>(['file', 'foundry']) : d.pick,
-      ]),
-    );
+  async function tryUpdate(row: string, anyPick: boolean): Promise<boolean> {
+    const c = await compareEntry(targetOf(row), w.io);
+    const was = undoNow(row)?.at;
+    const picks = anyPick
+      ? Object.fromEntries(
+          c.differences.map((d) => [
+            d.id,
+            random.pick<Pick>(['file', 'foundry']),
+          ]),
+        )
+      : defaults(c);
     goWrong();
     await updateEntry(c, picks, w.io).catch(() => undefined);
     comeBack();
     // Picked away, so only this undo has them.
-    return undoNow()?.at !== was;
+    return undoNow(row)?.at !== was;
   }
 
-  /** Undo, after which the documents that update made may be gone. */
-  async function takeBack(): Promise<string> {
-    const { wrote, before } = undoNow()!;
+  /** Undo, after which the documents that update made may be gone. True when it went through. */
+  async function takeBack(row: string, evenIfChanged = false) {
+    const { wrote, before } = undoNow(row)!;
+    const held = heldBy(row);
     const made = Object.keys(wrote)
       .filter((key) => !before[key])
       .flatMap((key) =>
@@ -425,16 +473,29 @@ async function oneWorld(seed: number): Promise<void> {
           .filter(([k]) => k.endsWith(`/${key.split('|')[1]}`))
           .map(([, d]) => String(d.name)),
       );
-    const said = await undoUpdate(target, {}, w.io).catch((e: Error) =>
-      String(e),
+    const said = await undoUpdate(targetOf(row), { evenIfChanged }, w.io).catch(
+      (e: Error) => String(e),
     );
-    for (const name of made) if (!w.named(name).length) owed.delete(name);
+    for (const name of made) {
+      if (w.named(name).length) continue;
+      owed.delete(name);
+      // What the GM did to it went with it, as they were told.
+      if (evenIfChanged) forget(name);
+    }
+    if (said !== 'done' && typeof said === 'string') return said;
+    for (const [key, doc] of held) {
+      const id = key.split('|')[1];
+      const [, now] = [...w.docs].find(([k]) => k.endsWith(`/${id}`)) ?? [];
+      expect([doc.name, stampOf(now)]).toEqual([doc.name, stampOf(doc)]);
+      if (evenIfChanged) forget(String(doc.name));
+    }
+    if (evenIfChanged) unsure = true;
     return said;
   }
 
   /** The GM goes on while it runs, but for the moment between a write and the read after it. */
-  async function updateMeanwhile(): Promise<void> {
-    const c = await compareEntry(target, w.io);
+  async function updateMeanwhile(row: string): Promise<void> {
+    const c = await compareEntry(targetOf(row), w.io);
     let landing = false;
     w.hooks.written = () => void (landing = true);
     w.hooks.before = (action) => {
@@ -451,52 +512,78 @@ async function oneWorld(seed: number): Promise<void> {
 
   await sendAll(calmly);
   await sendAll(fury);
-  for (let round = 0; round < ROUNDS; round++) {
-    for (let n = random.below(4); n > 0; n--) editFile();
+  for (let round = 0; round < (sharing ? 2 * ROUNDS : ROUNDS); round++) {
+    for (let n = random.below(4) + (sharing ? 2 : 0); n > 0; n--) editFile();
     for (let n = random.below(4); n > 0; n--) editWorld();
     if (random.chance(0.2)) await sendAll(random.pick([fury, calmly]));
     nothingGone();
     if (random.chance(0.4)) {
+      const row = either();
       const before = state();
-      const { lost } = await compareEntry(target, w.io);
-      if (await tryUpdate(true)) {
-        expect(await takeBack()).toBe('done');
-        if (!lost.length) expect(state()).toEqual(before);
-        else for (const l of lost) expect(w.named(l.name)).toHaveLength(1);
+      const { lost } = await compareEntry(targetOf(row), w.io);
+      const own = lost.filter((l) => !l.row);
+      if (await tryUpdate(row, true)) {
+        expect(await takeBack(row)).toBe('done');
+        if (!own.length) expect(state()).toEqual(before);
+        else for (const l of own) expect(w.named(l.name)).toHaveLength(1);
       } else unsure = true;
       nothingGone();
     }
-    if (random.chance(0.4)) {
-      if (await tryUpdate(false)) unsure = true;
+    if (random.chance(sharing ? 0.8 : 0.4)) {
+      if (await tryUpdate(either(), false)) unsure = true;
       nothingGone();
     }
     if (random.chance(0.3)) {
-      await updateMeanwhile();
+      await updateMeanwhile(either());
       nothingGone();
     }
-    if (random.chance(0.3) && undoNow()) {
+    const undone = either();
+    if (random.chance(0.3) && undoNow(undone)) {
       // One that stops, and is tried again, or not.
+      const was = undoNow(undone)!.undoing;
       goWrong();
-      if ((await takeBack()) !== 'changed') unsure = true;
+      const said = await takeBack(undone);
+      if (said !== 'changed') unsure = true;
       comeBack();
       nothingGone();
+      // What it did itself is no reason to ask.
+      const begun =
+        /^Error/.test(String(said)) && undoNow(undone)!.undoing !== was;
+      if (begun || (said === 'changed' && random.chance(0.5)))
+        expect(await takeBack(undone, !begun)).not.toBe('changed');
+      nothingGone();
     }
-    const c = await compareEntry(target, w.io);
-    const lost = c.lost.map((l) => l.name);
-    const sure = !unsure && !c.differences.some((d) => !d.pick);
-    expect('changed' in (await updateEntry(c, defaults(c), w.io))).toBe(false);
-    if (sure) isMerged(lost);
-    nothingGone();
-    const left = await compareEntry(target, w.io);
-    expect(left.differences.filter((d) => d.pick !== 'foundry')).toEqual([]);
-    if (random.chance(0.3) && undoNow()) {
-      const said = await takeBack();
+    for (const row of random.chance(sharing ? 0.8 : 0.5)
+      ? [fury, calmly]
+      : [fury]) {
+      const target = targetOf(row);
+      const c = await compareEntry(target, w.io);
+      const other = row === fury ? calmly : fury;
+      const lost = [c, await compareEntry(targetOf(other), w.io)].flatMap(
+        (one) => one.lost.map((l) => l.name),
+      );
+      if (c.differences.some((d) => !d.pick)) unsure = true;
+      expect('changed' in (await updateEntry(c, defaults(c), w.io))).toBe(
+        false,
+      );
+      if (!unsure && row === fury) isMerged(lost);
+      nothingGone();
+      const left = await compareEntry(target, w.io);
+      expect(left.differences.filter((d) => d.pick !== 'foundry')).toEqual([]);
+    }
+    const last = either();
+    if (random.chance(sharing ? 0.2 : 0.4) && undoNow(last)) {
+      const said = await takeBack(last);
+      if (said === 'changed' && random.chance(0.5))
+        expect(await takeBack(last, true)).not.toBe('changed');
       // What the GM took out of what that update made is new again.
       if (said === 'done' && [...gm.deleted].some((d) => d.includes('|')))
         unsure = true;
       nothingGone();
     }
   }
+  for (const row of [calmly, fury])
+    if (undoNow(row)) expect(await takeBack(row, true)).not.toBe('changed');
 }
 
 it(

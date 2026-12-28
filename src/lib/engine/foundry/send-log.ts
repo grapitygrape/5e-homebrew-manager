@@ -16,6 +16,8 @@ const VERSION = 1;
 /** An entry as it last went to a world. */
 export interface SentLine {
   at: string;
+  /** When it last really went, if the update of `at` wrote nothing of it; '' if never. */
+  written?: string;
   /** `versionHash` of what went. */
   hash: string;
   /** The uuids of its documents, and of those that went along with them. */
@@ -74,7 +76,7 @@ const stringsBy = (v: unknown): Record<string, string> =>
 function readWorld(v: Obj): WorldLog {
   const rows: Record<string, SentLine> = {};
   for (const [id, r] of Object.entries(isObj(v.rows) ? v.rows : {}))
-    if (isObj(r) && typeof r.at === 'string' && typeof r.hash === 'string') rows[id] = { at: r.at, hash: r.hash, docs: strings(r.docs), ...(strings(r.unlinked).length && { unlinked: strings(r.unlinked) }) };
+    if (isObj(r) && typeof r.at === 'string' && typeof r.hash === 'string') rows[id] = { at: r.at, ...(typeof r.written === 'string' && { written: r.written }), hash: r.hash, docs: strings(r.docs), ...(strings(r.unlinked).length && { unlinked: strings(r.unlinked) }) };
   return { name: String(v.name ?? ''), at: String(v.at ?? ''), packs: stringsBy(v.packs), rows };
 }
 

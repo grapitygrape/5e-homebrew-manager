@@ -17,7 +17,10 @@
  *     between the write and the read after it, where an edit is taken for what
  *     Foundry made of the write.
  *   - A document an earlier update lost is left alone, and its only copy is
- *     carried along in the new undo.
+ *     carried along in the new undo. One an update of another entry lost stays
+ *     in that one's.
+ *   - The copies and the line of what it left as it was say when that last went
+ *     (`written`), so it never passes for a send.
  *   - Only the world's own compendia are written. An update opens none, as that
  *     would name and place it again; it makes one when a new document or link needs it.
  *   - Stopped halfway, a finished compendium has its new copies and the rest its
@@ -38,7 +41,6 @@ import {
   type Settled,
 } from '#lib/engine/foundry/entry-merge.ts';
 import {
-  isNewer,
   looseStamp,
   stampOf,
   type EntryUndo,
@@ -160,8 +162,8 @@ export async function updateEntry(
   const { file, world, row, clientId } = target;
   const { undo: last } = now;
   const undo: EntryUndo = {
+    row,
     at,
-    later: [],
     packs: {},
     before: Object.fromEntries(
       [...touched].map((key) => [key, versionsOf(key).foundry]),
@@ -171,20 +173,10 @@ export async function updateEntry(
     copies: now.copies,
     line: now.line ?? null,
     sentAt: now.log?.at ?? '',
-    lost: now.lost,
-    ...(last && {
-      was: {
-        ...last,
-        later: [...last.later, at],
-        // The line and the copies get this update's time, which would hide it.
-        sentSince:
-          last.sentSince ||
-          isNewer(last, now.line?.at, last.line?.at) ||
-          Object.keys(last.wrote).some((key) =>
-            isNewer(last, now.copies[key]?.at, last.copies[key]?.at),
-          ),
-      },
-    }),
+    lost: Object.fromEntries(
+      Object.entries(now.lost).filter(([, one]) => !one.row),
+    ),
+    ...(last && { was: last }),
   };
   await saveEntryUndo(file, { world: world.key, row, undo });
 
@@ -262,6 +254,7 @@ export async function updateEntry(
       remove: [],
       sent: {},
       stored: (id, has) => stored.get(id)!(id, has),
+      went: Object.fromEntries(keys.map((key, i) => [ids[i], now.went[key]])),
       absent: [],
       declined: [],
       left: [],

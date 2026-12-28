@@ -10,6 +10,8 @@
 import { vi } from 'vitest';
 import {
   emptySendLog,
+  parseSendLog,
+  sendLogText,
   withSent,
   type SendLog,
   type SentUpdate,
@@ -22,6 +24,7 @@ import {
 } from '../engine/foundry/sent-copies.ts';
 import type { ExportIo } from '../foundry-export.ts';
 import {
+  lostByRow,
   parseUndo,
   withUndo,
   type EntryUndo,
@@ -60,7 +63,7 @@ const FULL = 'The disk is full.';
 export const catalog = { packs: vi.fn(), rows: vi.fn() };
 
 export const fakeApi = {
-  getSendLog: async () => disk.log,
+  getSendLog: async () => parseSendLog(sendLogText(disk.log)),
   recordSent: async (_file: string, u: SentUpdate) => {
     if (disk.noLog) throw new Error(FULL);
     disk.log = withSent(disk.log, u);
@@ -75,6 +78,14 @@ export const fakeApi = {
     parseCopies(JSON.stringify(disk.copies[`${w} ${pack}`] ?? {})),
   getEntryUndo: async (_file: string, w: string, row: string) =>
     parseUndo(JSON.stringify(disk.undo[`${w} ${row}`] ?? null)),
+  getLostDocs: async (_file: string, w: string) =>
+    structuredClone(
+      lostByRow(
+        Object.entries(disk.undo)
+          .filter(([at]) => at.startsWith(`${w} `))
+          .map(([, undo]) => parseUndo(JSON.stringify(undo))),
+      ),
+    ),
   saveEntryUndo: async (_file: string, u: UndoUpdate) => {
     if (disk.noUndo) throw new Error(FULL);
     const at = `${u.world} ${u.row}`;

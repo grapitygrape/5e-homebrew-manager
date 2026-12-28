@@ -270,6 +270,8 @@ export interface MergedPack {
   sent: Record<string, Obj>;
   /** What to keep as `stored`; `now`: what Foundry has after writing, null for one it hasn't. */
   stored: (id: string, now: Obj | null) => Obj;
+  /** When each document last went before this (`lastWent`): its copy says so when this leaves it as it was. */
+  went: Record<string, string>;
   /** Kept out of the world by choice; `declined` are those it never had. */
   absent: string[];
   declined: string[];

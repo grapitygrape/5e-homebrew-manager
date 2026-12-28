@@ -8,14 +8,20 @@
  *   line and copies → have Foundry put all of them in the form it stores, and
  *   hand over what it has (`packRead`) → compare (engine/foundry/entry-merge.ts).
  *
- * A document the last update lost (engine/foundry/entry-undo.ts) isn't the
- * creator's removal: it's named in `lost`, and nothing of it is listed.
+ * A document the last update lost (engine/foundry/entry-undo.ts), of this entry
+ * or of another that shares it, isn't the creator's removal: it's named in
+ * `lost`, and nothing of it is listed.
  *
  * REUSE NOTES
  *   `look` is `compareEntry` with what an update needs besides; `readPack` reads
  *   any compendium in slices an answer can carry.
  */
-import { getEntryUndo, getSendLog, getSentCopies } from '#lib/api/index.ts';
+import {
+  getEntryUndo,
+  getLostDocs,
+  getSendLog,
+  getSentCopies,
+} from '#lib/api/index.ts';
 import type { Difference, Versions } from '#lib/engine/foundry/doc-merge.ts';
 import {
   compareDocs,
@@ -25,8 +31,11 @@ import {
 import {
   inEffect,
   isLost,
+  isUuidOf,
+  lastWent,
   mayBeLost,
   type EntryUndo,
+  type LostByRow,
   type LostDoc,
 } from '#lib/engine/foundry/entry-undo.ts';
 import type { SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
@@ -57,8 +66,8 @@ export interface EntryComparison {
   differences: Difference[];
   /** Foundry has a document of it that no copy was kept of, so nothing says who changed what. */
   noCopy: boolean;
-  /** Documents an update took out without meaning to, by `docKey`. Undo puts them back; so does sending the entry again, as the file has them. */
-  lost: { key: string; name: string }[];
+  /** Documents an update took out without meaning to, by `docKey`. Undo puts them back; so does sending the entry again, as the file has them. `row`: the other entry whose Undo it is. */
+  lost: { key: string; name: string; row?: string }[];
   /** Of Foundry's documents, to tell whether they changed since. */
   foundry: string;
   /** Each document's versions, by `docKey`. */
@@ -68,9 +77,9 @@ export interface EntryComparison {
 /** An entry as `compareEntry` finds it, with what an update of it needs. */
 export interface Looked {
   comparison: EntryComparison;
-  /** The last update that wrote anything, and the documents `lost` names. */
+  /** The last update that wrote anything, and the documents `lost` names; `row`: another entry's undo has it. */
   undo: EntryUndo | null;
-  lost: Record<string, LostDoc>;
+  lost: Record<string, LostDoc & { row?: string }>;
   docs: Record<string, EntryDoc>;
   files: Record<string, Obj | null>;
   /** Where each type's documents are, or would be (`standIn`). */
@@ -79,6 +88,8 @@ export interface Looked {
   there: Set<string>;
   /** The copies as they were kept, by `docKey`; null: none. */
   copies: Record<string, SentCopy | null>;
+  /** `lastWent` of each. */
+  went: Record<string, string>;
   log: WorldLog | undefined;
   line: SentLine | undefined;
 }
@@ -172,9 +183,7 @@ export async function findLost(
       : new Map<string, Obj>();
     const kept = await getSentCopies(file, world.key, pack);
     for (const [i, [key, one]] of all.entries()) {
-      const copyAt = (kept[ids[i]] as SentCopy | undefined)?.at;
-      if (has.has(ids[i]) || !isLost(undo!, one, copyAt)) continue;
-      lost[key] = { ...one, copyAt };
+      if (!has.has(ids[i]) && isLost(one, kept[ids[i]])) lost[key] = one;
     }
   }
   return lost;
@@ -199,7 +208,8 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
   // Where links go, the same as a send of this entry finds it.
   const present = await readPresent(clientId, log);
   const undo = inEffect(await getEntryUndo(file, world.key, row));
-  const lost = await findLost(target, io, undo, present.packs);
+  const lost: Looked['lost'] = await findLost(target, io, undo, present.packs);
+  let others: LostByRow | undefined;
   const known = packsIn(
     present,
     log?.packs ?? {},
@@ -256,6 +266,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
 
   const docs: Record<string, EntryDoc> = {};
   const copies: Record<string, SentCopy | null> = {};
+  const went: Record<string, string> = {};
   const declined = new Set<string>();
   let noCopy = false;
   for (const [type, keys] of byType([...new Set([...raw.keys(), ...logged])])) {
@@ -287,6 +298,20 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
           asked,
         )
       : { has: new Map<string, Obj>(), forms: asked };
+    for (const key of keys) {
+      const id = split(key)[1];
+      const has = read.has.has(id);
+      const lines = Object.values(log?.rows ?? {}).filter((l) =>
+        l.docs.some((d) => isUuidOf(d, pack, key)),
+      );
+      went[key] = lastWent(copies[key], has ? lines : []);
+      // Sent, and gone: an update of another entry that has it too may have lost it.
+      if (has || lost[key] || !(copies[key] || lines.length)) continue;
+      others ??= await getLostDocs(file, world.key);
+      for (const [theirs, { [key]: one }] of Object.entries(others))
+        if (theirs !== row && one?.pack === pack && isLost(one, kept[id]))
+          lost[key] = { ...one, row: theirs };
+    }
     let next = 0;
     const form = (d: Obj | undefined): Obj | null =>
       d ? read.forms[next++] : null;
@@ -336,9 +361,10 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
       target,
       differences,
       noCopy,
-      lost: Object.entries(lost).map(([key, { doc }]) => ({
+      lost: Object.entries(lost).map(([key, { doc, row: theirs }]) => ({
         key,
         name: String(doc.name ?? ''),
+        ...(theirs && { row: theirs }),
       })),
       foundry,
       docs: versions,
@@ -350,6 +376,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
     packs,
     there,
     copies,
+    went,
     log,
     line,
   };

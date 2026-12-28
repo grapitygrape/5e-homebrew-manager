@@ -37,6 +37,7 @@ import {
   writeIntakeToFile,
   writeReply,
   getEntryUndo,
+  getLostDocs,
   getSentCopies,
   saveEntryUndo,
   saveSentCopies,
@@ -249,7 +250,7 @@ describe('the log of what was sent', () => {
 });
 
 describe('what undoes an update', () => {
-  const undo = { at: '2026-12-27T10:00:00Z', later: [], packs: {}, before: { 'spell|one': { _id: 'one', name: 'Spark' }, 'spell|two': null }, wrote: {}, after: {}, copies: { 'spell|one': null }, line: null, sentAt: '', lost: {} };
+  const undo = { row: 'spell:x', at: '2026-12-27T10:00:00Z', packs: {}, before: { 'spell|one': { _id: 'one', name: 'Spark' }, 'spell|two': null }, wrote: {}, after: {}, copies: { 'spell|one': null }, line: null, sentAt: '', lost: {} };
   const save = (file: string, update: object, row = 'spell:x', world = 'a') => saveEntryUndo(file, { world, row, ...update });
   const get = (file: string, row = 'spell:x', world = 'a') => getEntryUndo(file, world, row);
 
@@ -268,6 +269,18 @@ describe('what undoes an update', () => {
     // Nothing to add to: an undo made of a part would put back only that part.
     await save('Undone.json', { packs: { spell: 'world.spells' } });
     expect(await get('Undone.json')).toBeNull();
+  });
+
+  it('tells which documents the last update of each entry in a world may have lost', async () => {
+    const doc = { _id: 'one', name: 'Spark' };
+    const lost = { ...undo, packs: { spell: 'world.spells' }, wrote: { 'spell|one': 'w', 'spell|two': 'w' } };
+    expect(await getLostDocs('Lost.json', 'a')).toEqual({});
+    await save('Lost.json', { undo: lost });
+    await save('Lost.json', { undo: { ...lost, row: 'spell:y', after: { 'spell|one': 'h' } } }, 'spell:y');
+    await save('Lost.json', { undo: { ...undo, row: 'spell:z', was: { ...lost, row: 'spell:z' } } }, 'spell:z');
+    const one = { 'spell|one': { pack: 'world.spells', doc, copy: null, at: undo.at, since: undo.at } };
+    expect(await getLostDocs('Lost.json', 'a')).toEqual({ 'spell:x': one, 'spell:z': one });
+    expect(await getLostDocs('Lost.json', 'b')).toEqual({});
   });
 
   it('a new one keeps the last until it has written', async () => {

@@ -8,6 +8,7 @@
  *   GET ?sends=1        → { log }                what Send to Foundry has ticked and sent
  *   GET ?copies=<world>&pack=<id> → { copies }   a compendium's documents as last sent there
  *   GET ?undo=<world>&row=<id> → { undo }     what an entry's last update there replaced, or null
+ *   GET ?lost=<world>   → { lost }               the documents updates there may have lost, by entry
  *   GET ?prompt=<call>  → { text }               a call's prompt file, or null
  *   PUT { call, text }  → { path }               keep a pasted reply for a call
  *   POST { op: 'replies', calls }                → { replies }   these calls' replies
@@ -37,6 +38,7 @@ import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
 import {
   intakeOverlayFor,
   getEntryUndo,
+  getLostDocs,
   getSentCopies,
   keepPastedReply,
   listCalls,
@@ -89,6 +91,8 @@ export const GET = apiHandler(async ({ params, url }) => {
   }
   const undoIn = url.searchParams.get('undo');
   if (undoIn !== null) return json({ undo: await getEntryUndo(file, undoIn, url.searchParams.get('row') ?? '') });
+  const lostIn = url.searchParams.get('lost');
+  if (lostIn !== null) return json({ lost: await getLostDocs(file, lostIn) });
   const prompt = url.searchParams.get('prompt');
   if (prompt) {
     try {

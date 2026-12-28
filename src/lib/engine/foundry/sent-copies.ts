@@ -16,11 +16,16 @@ import { isObj, type Obj } from '../../util.ts';
  */
 export interface SentCopy {
   at: string;
+  /** When the document itself last went, if the update of `at` only kept a copy of one it left as it was; '' if it's not known to have gone. */
+  written?: string;
   sent: Obj;
   stored?: Obj;
   /** New in an update and left out by choice: Foundry never had it. */
   declined?: true;
 }
+
+/** When a copy's document, or a line's entry, last went to the world. */
+export const wentAt = (one: { at: string; written?: string } | null | undefined): string => one?.written ?? one?.at ?? '';
 
 /** One compendium's copies, by document id. */
 export type PackCopies = Record<string, SentCopy>;
@@ -49,6 +54,7 @@ export function parseCopies(text: string): PackCopies {
     if (isObj(c) && typeof c.at === 'string' && isObj(c.sent))
       copies[id] = {
         at: c.at,
+        ...(typeof c.written === 'string' && { written: c.written }),
         sent: c.sent,
         ...(isObj(c.stored) && { stored: c.stored }),
         ...(c.declined === true && { declined: true as const }),

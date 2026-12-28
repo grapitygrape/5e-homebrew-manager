@@ -10,11 +10,15 @@
  *   The bridge replaces a document by deleting it, then making the new one. When
  *   the world closes in between, or Foundry takes neither the new one nor the
  *   old one back, `before` holds the only copy. The next update carries it along
- *   in `lost`, until an undo puts it back or the entry is sent again. One that
- *   was seen in Foundry after the update (`after`) was deleted there by someone.
+ *   in `lost`, until an undo puts it back or a send really writes it again. One
+ *   that was seen in Foundry after the update (`after`), or sent again since and
+ *   missing now, was deleted there by someone.
  *
  * AN UPDATE THAT WRITES NOTHING
- *   leaves nothing to undo, so the one before it stays the last (`was`).
+ *   leaves nothing to undo, so the one before it stays the last (`was`). It gives
+ *   the line and the copies its own time all the same, and so does an update of
+ *   another entry that shares a document; `written` on those says when the
+ *   document last went, and only that tells a later send (`wentAt`).
  *
  * Pure.
  */
@@ -23,13 +27,13 @@ import { valueHash } from '../intake/state.ts';
 import { unstamped } from './entry-merge.ts';
 import { tidyHtml } from './html-tidy.ts';
 import type { SentLine } from './send-log.ts';
-import type { SentCopy } from './sent-copies.ts';
+import { wentAt, type SentCopy } from './sent-copies.ts';
 
 export interface EntryUndo {
+  /** The entry's row id. */
+  row: string;
   /** The update's time, which its log line and copies have too. */
   at: string;
-  /** Those of later updates that wrote nothing: they gave the line and the copies theirs. */
-  later: string[];
   /** The compendia it got to, by type key; filled in just before each is written. */
   packs: Record<string, string>;
   /** Foundry's documents it changes as they were, by `docKey`; null: it makes that one. */
@@ -45,10 +49,8 @@ export interface EntryUndo {
   sentAt: string;
   /** Those an earlier update lost, by `docKey`. */
   lost: Record<string, LostDoc>;
-  /** The entry, or a document of it, was sent between this update and one that wrote nothing. */
-  sentSince?: boolean;
-  /** An undo of it began: a document that's missing now may be in the middle of that. */
-  undoing?: boolean;
+  /** When an undo of it last began: a document that's missing now may be in the middle of that. */
+  undoing?: string;
   /** The one before, until this one has written something. */
   was?: EntryUndo;
 }
@@ -61,9 +63,14 @@ export interface LostDoc {
   copy: SentCopy | null;
   /** As the entry's line had it. */
   uuid?: string;
-  /** The time of the copy kept when it was missed; another one since, and it was sent again. */
-  copyAt?: string;
+  /** The time of the update that lost it. */
+  at: string;
+  /** Since when it may be missing, as an undo can lose it too: sent after that, it's lost no more. */
+  since: string;
 }
+
+/** What each entry's last update in a world may have lost: by row id, then `docKey`. */
+export type LostByRow = Record<string, Record<string, LostDoc>>;
 
 export interface UndoUpdate {
   /** `worldKey`. */
@@ -110,8 +117,8 @@ export function parseUndo(text: string): EntryUndo | null {
   }
   const whole =
     isObj(raw) &&
+    typeof raw.row === 'string' &&
     typeof raw.at === 'string' &&
-    Array.isArray(raw.later) &&
     PARTS.every((part) => isObj((raw as Obj)[part]));
   return whole ? (raw as unknown as EntryUndo) : null;
 }
@@ -144,16 +151,20 @@ export function withUndo(
 export const inEffect = (file: EntryUndo | null): EntryUndo | null =>
   file && !Object.keys(file.wrote).length ? (file.was ?? null) : file;
 
-/** Whether a line or copy of `at` was made after the update, by something else. `before`: the time of the one it replaced. */
+/** Whether an entry or document went again after the update. */
 export const isNewer = (
   undo: EntryUndo,
-  at: string | undefined,
-  before: string | undefined,
-): boolean =>
-  at !== undefined &&
-  at !== before &&
-  at !== undo.at &&
-  !undo.later.includes(at);
+  now: SentCopy | SentLine | null | undefined,
+): boolean => wentAt(now) > undo.at;
+
+/** When a document Foundry has last went. One of the `lines` that name it, newer than its copy, is of a send that couldn't keep one. */
+export const lastWent = (
+  copy: SentCopy | null | undefined,
+  lines: SentLine[],
+): string =>
+  [copy, ...lines.filter((l) => l.at > (copy?.at ?? ''))]
+    .map(wentAt)
+    .reduce((a, b) => (b > a ? b : a));
 
 /** `docKey` as a document's uuid names it. */
 export const isUuidOf = (uuid: string, pack: string, key: string): boolean =>
@@ -193,20 +204,30 @@ export function mayBeLost(undo: EntryUndo): Record<string, LostDoc> {
           doc,
           copy: copy && copy.at >= (undo.line?.at ?? '') ? copy : null,
           ...(uuid && { uuid }),
-          ...(copy && { copyAt: copy.at }),
+          at: undo.at,
+          since: undo.undoing ?? undo.at,
         },
       ],
     ];
   });
-  return { ...undo.lost, ...Object.fromEntries(own) };
+  const { undoing } = undo;
+  const earlier = Object.entries(undo.lost).map(([key, one]) => [
+    key,
+    undoing ? { ...one, since: undoing } : one,
+  ]);
+  return { ...Object.fromEntries(earlier), ...Object.fromEntries(own) };
 }
 
-/** Of one that's missing: false when it was sent again since. `copyAt`: of the copy there is now. */
-export const isLost = (
-  undo: EntryUndo,
-  lost: LostDoc,
-  copyAt: string | undefined,
-): boolean =>
-  copyAt === undefined ||
-  copyAt === lost.copyAt ||
-  (!!undo.undoing && !isNewer(undo, copyAt, lost.copyAt));
+/** `mayBeLost` of a world's undo files. */
+export const lostByRow = (files: (EntryUndo | null)[]): LostByRow =>
+  Object.fromEntries(
+    files.flatMap((file) => {
+      const undo = inEffect(file);
+      const lost = undo ? mayBeLost(undo) : {};
+      return undo && Object.keys(lost).length ? [[undo.row, lost]] : [];
+    }),
+  );
+
+/** Of one that's missing: false when it was sent again, so it was deleted since. `copy`: the one there is now. */
+export const isLost = (lost: LostDoc, copy: SentCopy | undefined): boolean =>
+  wentAt(copy) <= lost.since;

@@ -13,7 +13,8 @@
  *     written twice, and what it had just deleted counts as lost, not as
  *     someone's edit.
  *   - Told to go on after a later send: that keeps its copies and its line, and
- *     what it or another entry was sent with isn't deleted.
+ *     what it or another entry was sent with isn't deleted, but named.
+ *   - The undo is dropped once all it holds is back, or named so.
  *   - Compendia and folders the update made stay.
  *
  * One at a time, as an update is.
@@ -21,6 +22,7 @@
 import {
   getEntryUndo,
   getFoundryCatalogPacks,
+  getLostDocs,
   getSendLog,
   getSentCopies,
   recordSent,
@@ -30,19 +32,26 @@ import {
 import {
   inEffect,
   isEdited,
+  isLost,
   isNewer,
   isUuidOf,
+  lastWent,
+  mayBeLost,
   stampOf,
-  type LostDoc,
+  type LostByRow,
 } from '#lib/engine/foundry/entry-undo.ts';
-import type { PackCopies, SentCopy } from '#lib/engine/foundry/sent-copies.ts';
+import type { SentLine } from '#lib/engine/foundry/send-log.ts';
+import {
+  wentAt,
+  type PackCopies,
+  type SentCopy,
+} from '#lib/engine/foundry/sent-copies.ts';
 import {
   writeBatches,
   type ExportedDocument,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import {
   byType,
-  findLost,
   readPack,
   split,
   type EntryTarget,
@@ -69,13 +78,14 @@ interface Todo {
  * Put back what the last update replaced or lost: Foundry's documents, the
  * copies and the log line. When one of the documents isn't as the update left
  * it, or it or the entry was sent again since, nothing is done, unless
- * `evenIfChanged`.
+ * `evenIfChanged`. `kept`: the names of documents the update made that stayed
+ * then, as they went again since or another entry has them.
  */
 export async function undoUpdate(
   t: EntryTarget,
   opts: { evenIfChanged?: boolean } = {},
   io: ExportIo = apiIo,
-): Promise<'done' | 'changed'> {
+): Promise<'done' | 'changed' | { kept: string[] }> {
   const { file, clientId, world, row } = t;
   const undo = inEffect(await getEntryUndo(file, world.key, row));
   if (!undo) throw new Error('There is no update to undo.');
@@ -86,14 +96,51 @@ export async function undoUpdate(
   );
   const log = (await getSendLog(file)).worlds[world.key];
   const lineNow = log?.rows[row];
-  const others = Object.entries(log?.rows ?? {}).flatMap(([id, l]) =>
-    id === row ? [] : [l],
-  );
+  /** Other entries' lines that name a document. */
+  const theirs = (pack: string, key: string): SentLine[] =>
+    Object.entries(log?.rows ?? {}).flatMap(([id, l]) =>
+      id !== row && l.docs.some((d) => isUuidOf(d, pack, key)) ? [l] : [],
+    );
   const copiesIn = new Map<string, PackCopies>();
-  for (const pack of new Set(Object.values(undo.packs)))
+  for (const pack of new Set([
+    ...Object.values(undo.packs),
+    ...Object.values(undo.lost).map((l) => l.pack),
+  ]))
     copiesIn.set(pack, await getSentCopies(file, world.key, pack));
   const copyNow = (pack: string, key: string): SentCopy | undefined =>
     copiesIn.get(pack)?.[split(key)[1]];
+  /** What Foundry has of some, by `docKey`. */
+  const readAll = async (
+    pack: string,
+    keys: string[],
+  ): Promise<Map<string, Obj>> => {
+    const ids = keys.map((key) => split(key)[1]);
+    const has = there.has(pack)
+      ? (await readPack(io, clientId, pack, ids, [])).has
+      : new Map<string, Obj>();
+    return new Map(
+      keys.flatMap((key, i) =>
+        has.has(ids[i]) ? [[key, has.get(ids[i])!]] : [],
+      ),
+    );
+  };
+
+  let elsewhere: LostByRow | undefined;
+  /** Whether an update of another entry lost a document after this entry's of `at` had it: that one's undo has it as it was last. */
+  const lostLater = async (
+    pack: string,
+    key: string,
+    at: string,
+  ): Promise<boolean> => {
+    elsewhere ??= await getLostDocs(file, world.key);
+    return Object.entries(elsewhere).some(
+      ([id, { [key]: one }]) =>
+        id !== row &&
+        one?.pack === pack &&
+        one.at > at &&
+        isLost(one, copyNow(pack, key)),
+    );
+  };
 
   const todo = new Map<string, Todo>();
   const inPack = (pack: string): Todo => {
@@ -101,72 +148,60 @@ export async function undoUpdate(
       todo.set(pack, { back: [], remove: [], found: new Map() });
     return todo.get(pack)!;
   };
-  /** Left in Foundry, as it was sent since, or with another entry. */
-  const shared = new Set<string>();
+  const putBack = (pack: string, key: string, doc: Obj, now?: Obj): void => {
+    const its = inPack(pack);
+    its.back.push(doc);
+    its.found.set(split(key)[1], stampOf(now));
+  };
+  /** Left in Foundry, as it was sent since, or with another entry: by `docKey`, its name. */
+  const shared = new Map<string, string>();
   /** As the entry's line had those that go back. */
   const uuids = new Set<string>();
-  let changed = !!undo.sentSince || isNewer(undo, lineNow?.at, undo.line?.at);
+  let changed = isNewer(undo, lineNow);
 
   for (const [type, keys] of byType(Object.keys(undo.wrote))) {
     const pack = undo.packs[type];
-    const ids = keys.map((key) => split(key)[1]);
-    const has = there.has(pack)
-      ? (await readPack(io, clientId, pack, ids, [])).has
-      : new Map<string, Obj>();
-    for (const [i, key] of keys.entries()) {
-      const now = has.get(ids[i]) ?? null;
+    const has = await readAll(pack, keys);
+    for (const key of keys) {
+      const now = has.get(key);
       const before = undo.before[key] ?? null;
       if (stampOf(now) === stampOf(before)) continue;
-      const theirs = others.filter((l) =>
-        l.docs.some((d) => isUuidOf(d, pack, key)),
-      );
-      // The journal of spell lists goes with many entries and is in no line, so the copy tells too.
-      const sentSince = isNewer(
-        undo,
-        copyNow(pack, key)?.at,
-        undo.copies[key]?.at,
-      );
+      const lines = theirs(pack, key);
+      const sentSince =
+        lastWent(copyNow(pack, key), now ? lines : []) > undo.at;
       changed ||=
         sentSince ||
-        isEdited(undo, key, now) ||
-        theirs.some((l) => l.at > (undo.later.at(-1) ?? undo.at));
-      // Unless told to go on, none of these is newer, and it wasn't there before the update either.
-      if (!before && opts.evenIfChanged && (theirs.length || sentSince)) {
-        shared.add(key);
-        continue;
-      }
-      const its = inPack(pack);
-      its.found.set(ids[i], stampOf(now));
-      if (!before) its.remove.push(ids[i]);
-      else {
-        its.back.push(before);
+        isEdited(undo, key, now ?? null) ||
+        (!now && (await lostLater(pack, key, undo.at))) ||
+        // It made this one, and another entry has counted on it since.
+        (!before && lines.some((l) => l.at > undo.at));
+      if (before) {
+        putBack(pack, key, before, now);
         for (const d of undo.line?.docs ?? [])
           if (isUuidOf(d, pack, key)) uuids.add(d);
+      } else if (opts.evenIfChanged && (lines.length || sentSince))
+        shared.set(key, String(now?.name));
+      else {
+        const its = inPack(pack);
+        its.found.set(split(key)[1], stampOf(now));
+        its.remove.push(split(key)[1]);
       }
     }
+  }
+  // Those an update before it lost. One that went again has another version there now.
+  const maybe = mayBeLost({ ...undo, wrote: {} });
+  for (const [key, { pack, doc, uuid, at }] of Object.entries(undo.lost)) {
+    const now = (await readAll(pack, [key])).get(key);
+    if (uuid) uuids.add(uuid);
+    if (stampOf(now) === stampOf(doc)) continue;
+    changed ||=
+      !!now ||
+      !isLost(maybe[key], copyNow(pack, key)) ||
+      (await lostLater(pack, key, at));
+    putBack(pack, key, doc, now);
   }
   if (changed && !opts.evenIfChanged) return 'changed';
 
-  // The update's own are above; these are of the ones before it.
-  const missing = await findLost(t, io, { ...undo, wrote: {} }, there);
-  const lost: [string, LostDoc][] = [];
-  for (const [key, one] of Object.entries(undo.lost)) {
-    const { pack, doc, uuid } = one;
-    const id = split(key)[1];
-    if (todo.get(pack)?.found.has(id)) continue;
-    if (missing[key]) {
-      const its = inPack(pack);
-      its.back.push(doc);
-      its.found.set(id, null);
-    } else {
-      // Put back by a try before this one, or it isn't lost any more.
-      const has = undo.undoing && there.has(pack);
-      const now = has && (await readPack(io, clientId, pack, [id], [])).has;
-      if (!now || stampOf(now.get(id)) !== stampOf(doc)) continue;
-    }
-    lost.push([key, one]);
-    if (uuid) uuids.add(uuid);
-  }
   const gone = [...todo.keys()].filter((pack) => !there.has(pack));
   if (gone.length)
     throw new Error(
@@ -174,7 +209,7 @@ export async function undoUpdate(
     );
 
   // Before anything is deleted: stopped there, what's missing isn't someone's edit.
-  if (todo.size) await saveUndo({ ...undo, undoing: true });
+  if (todo.size) await saveUndo({ ...undo, undoing: new Date().toISOString() });
   const refused: string[] = [];
   for (const [pack, { back, remove, found }] of todo) {
     const batches = writeBatches(
@@ -225,25 +260,40 @@ export async function undoUpdate(
       `Foundry didn't put these back: ${refused.join(', ')}. Undo can be tried again.`,
     );
 
-  const line = isNewer(undo, lineNow?.at, undo.line?.at) ? lineNow! : undo.line;
+  const line = isNewer(undo, lineNow) ? lineNow! : undo.line;
   // The line last: stopped between, the copies from before are older than it, so they count as none.
   const copies = new Map<string, Record<string, SentCopy | null>>();
-  const restore = (pack: string, key: string, copy: SentCopy | null) =>
-    copies.set(pack, { ...copies.get(pack), [split(key)[1]]: copy });
+  function restore(
+    pack: string,
+    key: string,
+    copy: SentCopy | null,
+    /** Lines the copy had to be as new as, before the update of `at`. */
+    lines: SentLine[],
+    at: string,
+  ): void {
+    // One sent since keeps that send's, and still tells what differs from it.
+    if (isNewer(undo!, copyNow(pack, key))) return;
+    const newest = [...lines, ...(line ? [line] : [])]
+      .map((l) => l.at)
+      .reduce((a, b) => (b > a ? b : a), '');
+    // An update of another entry moved its line on since: the copy still counts there, unless it already didn't.
+    const counted = copy && !lines.some((l) => l.at > copy.at && l.at < at);
+    const kept =
+      counted && newest > copy.at
+        ? { ...copy, at: newest, written: wentAt(copy) }
+        : copy;
+    copies.set(pack, { ...copies.get(pack), [split(key)[1]]: kept });
+  }
   for (const [key, copy] of Object.entries(undo.copies)) {
     const pack = undo.packs[split(key)[0]];
-    // One it never got to has its copy; one sent since keeps that send's.
-    if (!pack || shared.has(key)) continue;
-    if (!isNewer(undo, copyNow(pack, key)?.at, copy?.at))
-      restore(pack, key, copy);
+    // One it never got to has its copy.
+    if (!pack || shared.has(key) || undo.lost[key]) continue;
+    const lines = [...theirs(pack, key), ...(undo.line ? [undo.line] : [])];
+    restore(pack, key, copy, lines, undo.at);
   }
-  // Of what goes back now, so it counts whatever the line has been through since.
-  for (const [key, { pack, copy }] of lost)
-    restore(
-      pack,
-      key,
-      copy && line && copy.at < line.at ? { ...copy, at: line.at } : copy,
-    );
+  // Its own line has moved on since it was lost; its copy counted for that then, or it has none.
+  for (const [key, { pack, copy, at }] of Object.entries(undo.lost))
+    restore(pack, key, copy, theirs(pack, key), at);
   for (const [pack, docs] of copies)
     await saveSentCopies(file, { world: world.key, pack, docs });
   if (log)
@@ -251,7 +301,7 @@ export async function undoUpdate(
       world: world.key,
       name: log.name,
       // Another entry may have been sent since.
-      at: isNewer(undo, log.at, undo.sentAt) ? log.at : undo.sentAt,
+      at: log.at > undo.at ? log.at : undo.sentAt,
       packs: {},
       rows: {
         [row]: line && {
@@ -261,5 +311,5 @@ export async function undoUpdate(
       },
     });
   await saveUndo(undo.was ?? null);
-  return 'done';
+  return shared.size ? { kept: [...shared.values()] } : 'done';
 }

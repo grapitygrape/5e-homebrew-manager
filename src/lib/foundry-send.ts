@@ -21,7 +21,9 @@
  *   What was refused is told by what the compendium has afterwards, not by name
  *   alone, so it's read back first. The copies are kept before the line: stopped
  *   between, the ones from before still tell the GM's edits, where a line newer
- *   than its copies would count as having none.
+ *   than its copies would count as having none. So when the copies can't be
+ *   saved, the line isn't either. A copy or line of what the update left as it
+ *   was says when that last went (`written`), so it doesn't pass for a send.
  *
  * REUSE NOTES
  *   - `sendBook` lists a file's entries for the page and for a send alike, from
@@ -42,7 +44,7 @@ import {
   type WrittenPack,
 } from '#lib/foundry-export.ts';
 import type { Present, SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
-import type { SentCopy } from '#lib/engine/foundry/sent-copies.ts';
+import { wentAt, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
 import { docKey, goingDocuments, missingLinks, reachOf, sendRows, versionHash, type Reach, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import { BRIDGE_FEATURES, type BridgeClientInfo, type WantedCopy } from '#lib/engine/foundry/types.ts';
@@ -206,6 +208,7 @@ export function packsIn(present: Present, logged: Record<string, string>, packs:
 }
 
 const UNCOPIED = "Couldn't keep a copy of what was sent, so Update will list every difference for these entries.";
+const UNCOPIED_UPDATE = "Couldn't keep a copy of what was updated, so this entry still reads as changed since it was sent. Update it again.";
 
 /** A compendium's copies are one file, rewritten by each save, so the slices are large; still far under the web app's body limit. */
 const COPY_SLICE = 5_000_000;
@@ -257,9 +260,10 @@ async function readStored(
 /**
  * Keep the copies of a compendium's documents. When a save fails, the copies an
  * earlier send left of what wasn't saved are dropped, if that much can be
- * written: they aren't what Foundry has now.
+ * written: they aren't what Foundry has now. After an update they stay, as its
+ * entry's line does: both are of the last send that was kept whole.
  */
-async function keepCopies(file: string, world: string, { pack, emptied }: WrittenPack, copies: CopyOf[], most: number): Promise<void> {
+async function keepCopies(file: string, world: string, { pack, emptied, merged }: WrittenPack, copies: CopyOf[], most: number): Promise<void> {
   const slices = bySize(copies, most);
   // Emptied, its old copies go even when it took nothing.
   if (emptied && !slices.length) slices.push([]);
@@ -269,6 +273,7 @@ async function keepCopies(file: string, world: string, { pack, emptied }: Writte
     try {
       await saveSentCopies(file, { ...update, docs: Object.fromEntries(slice) });
     } catch (e) {
+      if (merged) throw e;
       const unsaved = slices.slice(i).flat();
       await saveSentCopies(file, { ...update, docs: Object.fromEntries(unsaved.map(([id]) => [id, null])) }).catch(() => undefined);
       throw e;
@@ -339,23 +344,28 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   /** Those that left the file and are still in Foundry against the pick: their entry's line keeps them, so it's asked again. */
   const stuck: string[] = [];
   const done = new Set<string>();
-  let uncopied = false;
+  /** What to say when a compendium's copies couldn't be kept. */
+  let uncopied: string | undefined;
+  /** An update may leave everything as it was: then the entry didn't go again. */
+  let wrote = !req.merge;
   let { readPack } = io;
   /** Log the entries that are whole now. `there`: the compendium has some of it. */
   const logTaken = (w: WrittenPack, there = true): Promise<void> => {
     const lines: Record<string, SentLine> = {};
-    for (const [id, { docs, links }] of reach) {
+    // Newer than a copy, a line would make what a GM deleted read as new.
+    const whole = uncopied === UNCOPIED_UPDATE ? [] : reach;
+    for (const [id, { docs, links }] of whole) {
       const hash = version.get(id);
       if (hash === undefined || done.has(id) || !docs.every((d) => taken.has(d))) continue;
       const unlinked = [...(all?.get(id)?.links ?? [])].filter((l) => !links.has(l));
       const uuids = [...docs.flatMap((d) => taken.get(d) ?? []), ...(logged?.rows[id]?.docs ?? []).filter((d) => stuck.includes(d))];
-      lines[id] = { at, hash, docs: uuids, ...(unlinked.length && { unlinked }) };
+      lines[id] = { at, ...(!wrote && { written: wentAt(logged?.rows[id]) }), hash, docs: uuids, ...(unlinked.length && { unlinked }) };
       done.add(id);
     }
     return recordSent(req.file, {
       world: world.key,
       name: world.name,
-      at,
+      at: wrote ? at : (logged?.at ?? at),
       packs: module || !there ? {} : { [w.key]: w.pack },
       rows: lines,
       ...(w.emptied && { emptied: w.pack }),
@@ -368,11 +378,22 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     if (merged) {
       const took = settleMerge(merged, w.refused);
       const { notRemoved = [] } = w;
+      const isSame = (id: string, now: Obj | null) => stampOf(now) === stampOf(merged.before[id]);
       const copies: CopyOf[] = [
-        ...[...took].map(([id, now]): CopyOf => [id, { at, sent: merged.sent[id], stored: merged.stored(id, now), ...(merged.declined.includes(id) && { declined: true }) }]),
+        ...[...took].map(([id, now]): CopyOf => [
+          id,
+          {
+            at,
+            ...(isSame(id, now) && { written: merged.went[id] }),
+            sent: merged.sent[id],
+            stored: merged.stored(id, now),
+            ...(merged.declined.includes(id) && { declined: true }),
+          },
+        ]),
         ...merged.left.filter((id) => !notRemoved.includes(id)).map((id): CopyOf => [id, null]),
       ];
-      await keepCopies(req.file, world.key, w, copies, copySlice).catch(() => (uncopied = true));
+      wrote ||= [...took].some(([id, now]) => !isSame(id, now)) || merged.remove.some((id) => !notRemoved.includes(id));
+      await keepCopies(req.file, world.key, w, copies, copySlice).catch(() => (uncopied = UNCOPIED_UPDATE));
       for (const [id, now] of took) taken.set(docKey(w.key, id), now && uuidOf(id));
       stuck.push(...[...notRemoved, ...merged.stays].map(uuidOf));
       return logTaken(w, took.size > merged.absent.length);
@@ -389,7 +410,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       const stored = read?.stored.get(d.id);
       return [d.id, { at, sent: d.data, ...(stored && { stored }) }];
     });
-    await keepCopies(req.file, world.key, w, copies, copySlice).catch(() => (uncopied = true));
+    await keepCopies(req.file, world.key, w, copies, copySlice).catch(() => (uncopied = UNCOPIED));
     // A line that couldn't be saved is still the export's to report.
     await logging;
   };
@@ -405,7 +426,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     },
     { ...io, read: async () => brew, intake: async () => results },
   );
-  const outcome = uncopied ? { ...ran, warnings: [...ran.warnings, UNCOPIED] } : ran;
+  const outcome = uncopied ? { ...ran, warnings: [...ran.warnings, uncopied] } : ran;
   if (ticked === 'all') return outcome;
   const names = new Set(book.rows.filter((r) => wanted.has(r.id)).flatMap(book.namesOf));
   return { ...outcome, failed: outcome.failed.filter((f) => names.has(f.name)), warnings: [...warnings, ...outcome.warnings] };

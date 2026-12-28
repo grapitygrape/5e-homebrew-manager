@@ -106,13 +106,20 @@ on a sheet, and refuses an entry that was last sent to a module.
   documents, the copies and the log line, also after an update that stopped
   halfway, and can be tried again itself. When a document was edited since, or it
   or the entry was sent again, it says so and does nothing unless told to. Told
-  to, it keeps what that send logged and deletes nothing an entry was sent with.
+  to, it keeps what that send logged, deletes nothing an entry was sent with, and
+  names what it left. The undo is dropped only then, or once everything is back.
 - An update that writes nothing isn't one to undo: Undo is still of the one
-  before it.
+  before it. The copies and the line of what an update left as it was say when
+  that last went (`written`), so it doesn't pass for a send.
+- When the copies can't be saved, the line isn't either: the entry reads as
+  changed since it was sent, and is compared with the copies of the last send.
 - The bridge replaces a document by deleting it first, so one can be lost: the
   world closes in between, or Foundry takes neither version. `compareEntry` names
   it in `lost`, later updates leave it alone, and their undo files carry its only
-  copy along until Undo puts it back or the entry is sent again.
+  copy along until Undo puts it back or a send really writes it again. After such
+  a send Undo asks first, and told to go on puts the lost one back. An entry that
+  shares the document finds it in the other's undo file: its `lost` names it with
+  the `row` whose Undo has it.
 
 What it can't do:
 

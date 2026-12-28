@@ -24,6 +24,7 @@ import {
   readCallPrompt,
   readReplies,
   getEntryUndo as readUndo,
+  getLostDocs as readLost,
   getSentCopies as readCopies,
   recordSent as writeSent,
   saveEntryUndo as writeUndo,
@@ -56,7 +57,7 @@ import type {
 } from '#lib/engine/intake/index.ts';
 import type { SendLog, SentUpdate } from '#lib/engine/foundry/send-log.ts';
 import type { CopiesUpdate, PackCopies } from '#lib/engine/foundry/sent-copies.ts';
-import type { EntryUndo, UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
+import type { EntryUndo, LostByRow, UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
 import type { BuildListing, BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
 
 export type { IntakeCallFile, IntakeFiles, IntakeOverlay, IntakeResultFile, IntakeState };
@@ -119,6 +120,13 @@ export const getEntryUndo = (file: string, world: string, row: string): Promise<
     () => readUndo(file, world, row),
     async () =>
       (await getJson<{ undo: EntryUndo | null }>(`${intakeUrl(file)}?undo=${encodeURIComponent(world)}&row=${encodeURIComponent(row)}`)).undo,
+  );
+
+/** The documents the last update of each entry in a world may have lost, by row id. */
+export const getLostDocs = (file: string, world: string): Promise<LostByRow> =>
+  rpc(
+    () => readLost(file, world),
+    async () => (await getJson<{ lost: LostByRow }>(`${intakeUrl(file)}?lost=${encodeURIComponent(world)}`)).lost,
   );
 
 /** Keep it, or add to it. */

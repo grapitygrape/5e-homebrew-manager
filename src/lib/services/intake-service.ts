@@ -45,7 +45,7 @@
 import { fs, path } from '#lib/fs/index.ts';
 import { emptySendLog, parseSendLog, sendLogText, withSent, type SendLog, type SentUpdate } from '#lib/engine/foundry/send-log.ts';
 import { parseCopies, withCopies, type CopiesUpdate, type PackCopies } from '#lib/engine/foundry/sent-copies.ts';
-import { parseUndo, withUndo, type EntryUndo, type UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
+import { lostByRow, parseUndo, withUndo, type EntryUndo, type LostByRow, type UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
 import { isBuildKind, lossWaiting, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
   callFileText,
@@ -183,12 +183,21 @@ export async function saveSentCopies(brewFile: string, update: CopiesUpdate): Pr
   await inTurn(file, async () => writeAtomic(file, JSON.stringify(withCopies(await readCopies(file), update))));
 }
 
-const undoPath = (brewFile: string, world: string, row: string): string => path.join(sentDir(brewFile, world), 'undo', `${textHash(row)}.json`);
+const undoDir = (brewFile: string, world: string): string => path.join(sentDir(brewFile, world), 'undo');
+const undoPath = (brewFile: string, world: string, row: string): string => path.join(undoDir(brewFile, world), `${textHash(row)}.json`);
 
 const readUndo = async (file: string): Promise<EntryUndo | null> => parseUndo((await readOr(file)) ?? '');
 
 /** What an entry's last update in a world can be undone with, or null. */
 export const getEntryUndo = async (brewFile: string, world: string, row: string): Promise<EntryUndo | null> => readUndo(undoPath(brewFile, world, row));
+
+/** The documents the last update of each entry in a world may have lost. */
+export async function getLostDocs(brewFile: string, world: string): Promise<LostByRow> {
+  const dir = undoDir(brewFile, world);
+  if (!(await fs().exists(dir))) return {};
+  const files = (await fs().readDir(dir)).filter((e) => e.isFile && e.name.endsWith('.json'));
+  return lostByRow(await Promise.all(files.map((e) => readUndo(path.join(dir, e.name)))));
+}
 
 /** Keep it, or add to it. */
 export async function saveEntryUndo(brewFile: string, update: UndoUpdate): Promise<void> {

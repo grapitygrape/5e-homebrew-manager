@@ -935,11 +935,29 @@ describe('an update that stops partway', () => {
     const out = await update();
     disk.noCopies = false;
     expect(out.warnings.join()).toContain(
-      "Couldn't keep a copy of what was sent",
+      "Couldn't keep a copy of what was updated",
     );
+    // Told by the last copies, which are of the send before.
     expect(said((await compare()).differences)).toEqual([
-      ['Hot Wax', 'Range', 'unknown', null],
+      ['Hot Wax', 'Range', 'foundry', 'foundry'],
     ]);
+    expect(await stands()).toBe('changed');
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect([dice(button()), range(button())]).toEqual([1, '60']);
+  });
+
+  it("copies that can't be saved don't make what was deleted in Foundry new", async () => {
+    await send(FURY);
+    w.remove('Snuff');
+    fileDice(3);
+    disk.noCopies = true;
+    await update();
+    disk.noCopies = false;
+    expect(said((await compare()).differences)).toEqual([
+      ['Snuff', 'Removed in Foundry', 'foundry', 'foundry'],
+    ]);
+    await update();
+    expect(w.named('Snuff')).toEqual([]);
   });
 });
 
@@ -1309,11 +1327,12 @@ describe('a document an update lost', () => {
   });
 
   it.each([
-    ['', false],
-    [', also when its copy could not be saved', true],
+    ['', false, 'foundry'],
+    // Its copy is of the send before, and the file has changed since.
+    [', also when its copy could not be saved', true, 'both'],
   ])(
     "one deleted in Foundry after the update went through is the creator's removal%s",
-    async (_, noCopies) => {
+    async (_, noCopies, under) => {
       await send(FURY);
       fileDice(3);
       disk.noCopies = noCopies;
@@ -1323,10 +1342,37 @@ describe('a document an update lost', () => {
       const c = await compare();
       expect(c.lost).toEqual([]);
       expect(said(c.differences)).toEqual([
-        ['Hot Wax', 'Removed in Foundry', 'foundry', 'foundry'],
+        ['Hot Wax', 'Removed in Foundry', under, 'foundry'],
       ]);
     },
   );
+
+  describe('carried by a later update, and sent again since', () => {
+    beforeEach(async () => {
+      await lose(losses[1][1]);
+      say('Snuff', 'You go very dark.');
+      await update();
+      await send(FURY);
+      expect([dice(button()), range(button())]).toEqual([3, '30']);
+    });
+    const goOn = () => undoUpdate(target(FURY), { evenIfChanged: true }, w.io);
+
+    it('Undo says so, and told to go on it puts back the old one', async () => {
+      expect(await undoUpdate(target(FURY), {}, w.io)).toBe('changed');
+      expect(await goOn()).toBe('done');
+      expect([dice(button()), range(button())]).toEqual([1, '60']);
+      expect(disk.undo[`${WORLD.key} ${idOf(FURY)}`]).toBeNull();
+    });
+
+    it('is lost once more when that Undo stops after deleting it, and goes back with the next', async () => {
+      w.hooks.deleted = close;
+      await expect(goOn()).rejects.toThrow('Foundry went away.');
+      reopen();
+      expect((await compare()).lost.map((l) => l.name)).toContain('Hot Wax');
+      expect(await goOn()).toBe('done');
+      expect([dice(button()), range(button())]).toEqual([1, '60']);
+    });
+  });
 
   it("isn't lost any more once the entry is sent again", async () => {
     await lose(losses[1][1]);
@@ -1429,9 +1475,110 @@ describe('Undo after something was sent', () => {
     expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('changed');
     expect(
       await undoUpdate(target('Wick Eater'), { evenIfChanged: true }, w.io),
-    ).toBe('done');
+    ).toEqual({ kept: ['Tallow'] });
     expect(w.named('Tallow')).toHaveLength(1);
     expect(said((await compare('Wax Eater')).differences)).toEqual([]);
+  });
+
+  it("an item another entry's update lost later: that one's undo has it as it was last, so this one says so", async () => {
+    feats(tallow());
+    await send('Wick Eater', 'Wax Eater');
+    feats(tallow('Delicious.'));
+    let c = await compare('Wick Eater');
+    // Written, and never read back.
+    w.hooks.written = close;
+    await update('Wick Eater', undefined, c).catch(() => undefined);
+    reopen();
+    w.edit('Tallow', (d) => void ((system(d).price as Obj).value = 7));
+    feats(tallow('Divine.'));
+    c = await compare('Wax Eater');
+    w.hooks.deleted = close;
+    await update('Wax Eater', () => 'file', c).catch(() => undefined);
+    reopen();
+    expect(w.named('Tallow')).toEqual([]);
+    expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('changed');
+    expect(await undoUpdate(target('Wax Eater'), {}, w.io)).toBe('done');
+    expect((system(doc('Tallow')).price as Obj).value).toBe(7);
+  });
+
+  describe('an item another entry shares, lost with an edit made in Foundry', () => {
+    const eats = (name: string, words: string) =>
+      void (list(brew, 'feat').find((f) => f.name === name)!.entries = [words]);
+    beforeEach(async () => {
+      feats(tallow());
+      await send('Wick Eater', 'Wax Eater');
+      w.edit('Tallow', (d) => setText(d, '<p>Theirs.</p>'));
+      w.edit('Tallow', (d) => void ((system(d).price as Obj).value = 7));
+      feats(tallow('Delicious.'));
+      const c = await compare('Wick Eater');
+      w.hooks.deleted = close;
+      await expect(update('Wick Eater', () => 'file', c)).rejects.toThrow(
+        'Foundry went away.',
+      );
+      reopen();
+      expect(w.named('Tallow')).toEqual([]);
+    });
+    const goesBack = async () => {
+      expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('done');
+      expect(text(doc('Tallow'))).toContain('Theirs');
+      for (const name of ['Wick Eater', 'Wax Eater']) {
+        const c = await compare(name);
+        expect([c.lost, c.noCopy]).toEqual([[], false]);
+        expect(
+          said(c.differences).filter(([heading]) => heading === 'Tallow'),
+        ).toContainEqual(['Tallow', 'Price', 'foundry', 'foundry']);
+      }
+    };
+
+    it("isn't that entry's removal, and goes back after that entry and its own were updated", async () => {
+      eats('Wax Eater', 'Eat it all.');
+      const c = await compare('Wax Eater');
+      expect(c.lost).toEqual([
+        {
+          key: expect.stringMatching(/^item\|/),
+          name: 'Tallow',
+          row: idOf('Wick Eater'),
+        },
+      ]);
+      expect(said(c.differences).map(([heading]) => heading)).toEqual([
+        'Wax Eater',
+      ]);
+      await update('Wax Eater', undefined, c);
+      eats('Wick Eater', 'Eat some.');
+      const own = await compare('Wick Eater');
+      expect(own.lost.map(({ name, row }) => [name, row])).toEqual([
+        ['Tallow', undefined],
+      ]);
+      await update('Wick Eater', undefined, own);
+      await goesBack();
+    });
+
+    it('goes back after its own entry was updated, and then that one', async () => {
+      eats('Wick Eater', 'Eat some.');
+      await update('Wick Eater');
+      eats('Wax Eater', 'Eat it all.');
+      await update('Wax Eater');
+      await goesBack();
+      // That one never had it in its own undo.
+      expect(await undoUpdate(target('Wax Eater'), {}, w.io)).toBe('done');
+      expect(text(doc('Tallow'))).toContain('Theirs');
+    });
+
+    it("sent again with that one, then deleted in Foundry, is the creator's removal, which Undo asks about", async () => {
+      eats('Wick Eater', 'Eat some.');
+      await update('Wick Eater');
+      await send('Wax Eater');
+      w.remove('Tallow');
+      for (const name of ['Wick Eater', 'Wax Eater']) {
+        const c = await compare(name);
+        expect([c.lost, said(c.differences)]).toEqual([
+          [],
+          [['Tallow', 'Removed in Foundry', 'foundry', 'foundry']],
+        ]);
+      }
+      expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('changed');
+      expect(w.named('Tallow')).toEqual([]);
+    });
   });
 
   it('another entry that shares a changed item: told to go on, the copy of that send stays', async () => {
@@ -1459,6 +1606,31 @@ describe('Undo after something was sent', () => {
     expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('changed');
   });
 
+  it("another entry's whose copies couldn't be kept, hidden by an update that wrote nothing", async () => {
+    feats(tallow());
+    await send('Wick Eater', 'Wax Eater');
+    feats(tallow('Delicious.'));
+    await update('Wick Eater');
+    disk.noCopies = true;
+    await send('Wax Eater');
+    disk.noCopies = false;
+    await update('Wick Eater');
+    expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('changed');
+  });
+
+  it('a new item an update of another entry found there: it says so, and leaves the item', async () => {
+    feats();
+    await send('Wick Eater', 'Wax Eater');
+    feats(tallow());
+    await update('Wick Eater');
+    await update('Wax Eater');
+    expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('changed');
+    expect(
+      await undoUpdate(target('Wick Eater'), { evenIfChanged: true }, w.io),
+    ).toEqual({ kept: ['Tallow'] });
+    expect(w.named('Tallow')).toHaveLength(1);
+  });
+
   it('one hidden by an update that wrote nothing', async () => {
     await send(FURY);
     fileDice(3);
@@ -1467,6 +1639,49 @@ describe('Undo after something was sent', () => {
     await send(FURY);
     await update();
     expect(await undoUpdate(target(FURY), {}, w.io)).toBe('changed');
+  });
+
+  it('what it made, sent again and hidden by an update that wrote nothing: told to go on, it stays, and so does the line', async () => {
+    await send(FURY);
+    list(brew, 'subclassFeature')[1] = {
+      ...feature('Taper', 7),
+      entries: ['You taper.'],
+    };
+    (list(brew, 'subclass')[0].subclassFeatures as string[])[1] = featureRef(
+      'Taper',
+      7,
+    );
+    await update();
+    await send(FURY);
+    await update();
+    const sent = line();
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('changed');
+    const got = await undoUpdate(target(FURY), { evenIfChanged: true }, w.io);
+    expect(w.named('Taper')).toHaveLength(1);
+    expect(got).toEqual({ kept: ['Taper'] });
+    expect(line()).toEqual(sent);
+  });
+
+  it('the journal of spell lists, which goes with every subclass and is in no line, stays too', async () => {
+    const spells = [{ expanded: { s1: [`spark|${S}`] } }];
+    list(brew, 'subclass').push({
+      ...of,
+      name: 'Guild of Calm',
+      shortName: 'Calm',
+      subclassFeatures: [],
+    });
+    const calm = 'Guild of Calm (Chandler)';
+    await send(FURY, calm);
+    for (const s of list(brew, 'subclass')) s.additionalSpells = spells;
+    await update();
+    expect(w.named('Spell Lists')).toHaveLength(1);
+    await send(calm);
+    await update();
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('changed');
+    const got = await undoUpdate(target(FURY), { evenIfChanged: true }, w.io);
+    expect(w.named('Spell Lists')).toHaveLength(1);
+    expect(got).toEqual({ kept: ['Spell Lists'] });
+    expect(said((await compare(calm)).differences)).toEqual([]);
   });
 });
 
