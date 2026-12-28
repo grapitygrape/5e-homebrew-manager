@@ -85,7 +85,8 @@ export with a `choose` that says which of the built documents go:
 
 ## Updating an entry
 
-`lib/foundry-update.ts` brings one entry in a world's compendia up to the file
+`lib/foundry-update.ts` brings one entry in a world's compendia up to the file,
+as `lib/foundry-compare.ts` finds it and `lib/foundry-undo.ts` takes it back,
 without losing what was edited there. It never touches a world item or an actor
 on a sheet, and refuses an entry that was last sent to a module.
 
@@ -149,7 +150,7 @@ run from a text, whose file it made itself, writes them unasked.
 | `src/lib/engine/json-renderer/foundry/dnd5e/reference.ts`, `reference-samples.ts` (synced) | **Pure.** The Foundry half of the Schema Reference: every document type the writers make (items, advancement, activities, damage parts, effects), each field with its type, what it holds and the homebrew field it comes from; examples are the made-up sample records exported. |
 | `src/routes/reference/` | The Schema Reference page: a **Homebrew JSON** tab and a **Foundry (dnd5e)** tab. `?type=` carries the type across, so switching tabs shows a homebrew type as the document it exports to and back. |
 | `src/lib/foundry-send.ts` | Sending what is ticked, and the log of it ("Sending part of a book" above). `readPresent` reads what a world has. |
-| `src/lib/foundry-update.ts` | Updating one entry in a world, and undoing it ("Updating an entry" above). |
+| `src/lib/foundry-compare.ts`, `foundry-update.ts`, `foundry-undo.ts` | Comparing one entry with a world, updating it there, and undoing that ("Updating an entry" above). |
 | `src/lib/engine/foundry/doc-merge.ts`, `entry-merge.ts`, `entry-undo.ts` | **Pure.** What differs between the file, the last send and Foundry, for a document and for an entry; and what an undo puts back. |
 | `src/lib/state/send-page.svelte.ts` | The Send to Foundry page: what is ticked, how far each entry is, and the run that translates them. |
 | `src/lib/state/source-fixes.svelte.ts` | Fixes to the homebrew file: how many wait, writing them all, and the undo. |

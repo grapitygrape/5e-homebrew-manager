@@ -9,7 +9,7 @@ import { unstamped } from '../engine/foundry/entry-merge.ts';
 import { inWorld } from '../engine/foundry/send-log.ts';
 import { versionHash } from '../engine/foundry/send-rows.ts';
 import { emptyOverlay } from '../engine/intake/overlay.ts';
-import type { EntryComparison } from '../foundry-update.ts';
+import type { EntryComparison } from '../foundry-compare.ts';
 import type { Obj } from '../util.ts';
 import { disk, readableWorld, resetDisk } from './fake-world.ts';
 
@@ -21,8 +21,9 @@ vi.mock(
 const { buildForWorld } = await import('../foundry-export.ts');
 const { readPresent, sendBook, sendTicked } =
   await import('../foundry-send.ts');
-const { compareEntry, undoOf, undoUpdate, updateEntry } =
-  await import('../foundry-update.ts');
+const { compareEntry } = await import('../foundry-compare.ts');
+const { undoOf, undoUpdate } = await import('../foundry-undo.ts');
+const { updateEntry } = await import('../foundry-update.ts');
 
 const S = 'TestBook';
 const WORLD = { key: 'greyhollow', name: 'Greyhollow' };

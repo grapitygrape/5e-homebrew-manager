@@ -20,8 +20,9 @@ vi.mock(
 );
 
 const { sendBook, sendTicked } = await import('../foundry-send.ts');
-const { compareEntry, undoUpdate, updateEntry } =
-  await import('../foundry-update.ts');
+const { compareEntry } = await import('../foundry-compare.ts');
+const { undoUpdate } = await import('../foundry-undo.ts');
+const { updateEntry } = await import('../foundry-update.ts');
 
 const WORLDS = Number(process.env.FUZZ_WORLDS ?? 25);
 const SEED = Number(process.env.FUZZ_SEED ?? 1);
