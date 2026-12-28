@@ -1,14 +1,16 @@
 /**
  * engine/foundry/doc-parts.ts: the parts of a Foundry document that have ids
- * of their own, and `alignTo`, which gives the parts two versions share the
- * same ids before Update compares them. The exporter's ids follow position and
- * a creator's additions have their own, so ids alone don't say what's the
- * same. A pair that can't be told apart is left unpaired: a wrong one would
- * have Update write over someone's work. By name, contents are matched before
- * ids: after one is added or removed, a position-made id points at its
- * neighbour. By type alone, two are matched only in two builds of the file, or
- * when nothing says what was sent: a GM's own effect is of the same type as
- * any other. `dropLinks` takes away what points at a part that goes. Pure.
+ * of their own, and `alignTo` and `alignSend`, which give the parts versions
+ * share the same ids before Update compares them. The exporter's ids follow
+ * position and a creator's additions have their own, so ids alone don't say
+ * what's the same. A pair that can't be told apart is left unpaired: a wrong
+ * one would have Update write over someone's work. By name, contents are
+ * matched before ids: after one is added or removed, a position-made id points
+ * at its neighbour. By type alone, two are matched only in two builds of the
+ * file, or when nothing says what was sent: a GM's own effect is of the same
+ * type as any other. Foundry never changes a part's id, so one it stored at the
+ * last send is itself for good and never matched by name (`alignSend`).
+ * `dropLinks` takes away what points at a part that goes. Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
 import { textHash } from '../intake/state.ts';
@@ -318,15 +320,25 @@ function pairUp(
   return pairs;
 }
 
-/** The id each of `mine` gets: its pair's, else its own unless that's taken. */
+/**
+ * The id each of `mine` gets: its pair's, else its own unless that's taken, by
+ * one of `theirs` or in `others`. One in `settled` keeps its own.
+ */
 function newIds(
   mine: DocPart[],
   theirs: DocPart[],
   pairs: Map<DocPart, DocPart>,
+  settled: ReadonlySet<string> = new Set(),
+  others: Iterable<string> = [],
 ): Map<DocPart, string> {
   const ids = new Map<DocPart, string>();
+  for (const p of mine) if (settled.has(p.id)) ids.set(p, p.id);
   for (const [p, o] of pairs) ids.set(p, o.id);
-  const used = new Set([...theirs.map((o) => o.id), ...ids.values()]);
+  const used = new Set([
+    ...theirs.map((o) => o.id),
+    ...ids.values(),
+    ...others,
+  ]);
   const own = new Set(mine.map((p) => p.id));
   for (const p of mine) {
     if (ids.has(p)) continue;
@@ -339,60 +351,130 @@ function newIds(
   return ids;
 }
 
+const ofKind = (doc: Obj | undefined, kind: PartKind): DocPart[] =>
+  doc ? partsIn(doc).filter((p) => p.kind === kind) : [];
+const idsOf = (parts: DocPart[]): Set<string> =>
+  new Set(parts.map((p) => p.id));
+const withId = (parts: DocPart[], id: string): DocPart | undefined =>
+  parts.find((p) => p.id === id);
+
+/** The last send: what went, and what Foundry stored of it. */
+export interface Send {
+  sent?: Obj;
+  stored?: Obj;
+}
+
 /**
  * `doc` with the ids of the parts it shares with `other` made `other`'s, and
  * links to them inside following. `by` 'id': the two came from one write.
- * `known`: a version `doc` was aligned to before, itself aligned to `other`.
- * What has an id of its is matched already, and only the rest is looked at;
- * that was added on each side, so a type alone doesn't make two of them one.
+ * `known`: the last send, with `other`'s ids, when `doc` has those of its
+ * `sent`. What was sent is matched already. A part of `other` that was only
+ * stored was someone's before this `doc` was made: nothing is matched with it
+ * but itself. The rest was added on each side, so a type alone doesn't make
+ * two of them one.
  */
 export function alignTo(
   doc: Obj,
   other: Obj,
   by: 'id' | 'name',
-  known?: Obj,
+  known?: Send,
 ): Obj {
   const loose = by === 'name' && !known;
+  const contents = new Map(
+    by === 'name' ? [...contentsIn(other), ...contentsIn(doc)] : [],
+  );
   const renamed = new Map<Obj, string>();
+  const plan = (mine: Obj, theirs: Obj | undefined, last: Send): void => {
+    for (const kind of new Set(partsIn(mine).map((p) => p.kind))) {
+      const [a, b] = [mine, theirs].map((d) => ofKind(d, kind));
+      const sent = ofKind(last.sent, kind);
+      const stored = ofKind(last.stored, kind);
+      const settled = idsOf(sent);
+      const before = new Set([...settled, ...idsOf(stored)]);
+      // Gear brings its compendium's parts, also ones that never went.
+      for (const p of a) {
+        const o = before.has(p.id) ? withId(b, p.id) : undefined;
+        if (o && byIdTypeName(o) === byIdTypeName(p)) settled.add(p.id);
+      }
+      const open = b.filter((o) => settled.has(o.id) || !before.has(o.id));
+      const pairs = pairUp(a, open, by, contents, settled, loose);
+      for (const [p, id] of newIds(a, b, pairs, settled, before)) {
+        renamed.set(p.data, id);
+        if (kind !== 'items') continue;
+        const was = (parts: DocPart[]) =>
+          settled.has(p.id) ? withId(parts, p.id)?.data : undefined;
+        plan(p.data, pairs.get(p)?.data, {
+          sent: was(sent),
+          stored: was(stored),
+        });
+      }
+    }
+  };
+  plan(doc, other, known ?? {});
+  return withIds(doc, renamed);
+}
+
+/**
+ * The last send with Foundry's ids. Which part is which is settled between the
+ * two of them first, whatever Foundry has now. A part Foundry has by a stored
+ * one's id is that one. Another is matched by type and name, and only with one
+ * that went and is gone from Foundry: a GM made it again. What was only stored
+ * is a GM's own, and is nothing but itself.
+ */
+export function alignSend(
+  sent: Obj,
+  stored: Obj,
+  foundry: Obj | null,
+): { sent: Obj; stored: Obj } {
+  const went = alignTo(sent, stored, 'id');
+  if (!foundry) return { sent: went, stored };
+  // One plan for both, as they have the same ids by now.
+  const renamed = new Map<Obj, string>();
+  const plan = (last: Send, now: Obj | undefined): void => {
+    const held = [last.stored, last.sent].flatMap((d) => (d ? partsIn(d) : []));
+    for (const kind of new Set(held.map((p) => p.kind))) {
+      const inSent = ofKind(last.sent, kind);
+      const inStored = ofKind(last.stored, kind);
+      const theirs = ofKind(now, kind);
+      const both = [
+        ...inStored,
+        ...inSent.filter((p) => !withId(inStored, p.id)),
+      ];
+      const settled = idsOf(
+        inStored.filter((p) => withId(theirs, p.id) || !withId(inSent, p.id)),
+      );
+      const pairs = pairUp(both, theirs, 'id', new Map(), settled, false);
+      for (const [p, id] of newIds(both, theirs, pairs, settled)) {
+        const [a, b] = [inSent, inStored].map((l) => withId(l, p.id)?.data);
+        for (const data of [a, b]) if (data) renamed.set(data, id);
+        if (kind === 'items') plan({ sent: a, stored: b }, pairs.get(p)?.data);
+      }
+    }
+  };
+  plan({ sent: went, stored }, foundry);
+  return { sent: withIds(went, renamed), stored: withIds(stored, renamed) };
+}
+
+/** `doc` with its parts' ids as `renamed` has them, and the links to them. */
+function withIds(doc: Obj, renamed: ReadonlyMap<Obj, string>): Obj {
   const given = new Set<string>();
   // Items repeat each other's activity ids, so each has an index of its own,
   // of old id to new.
   const scopeOf = new Map<Obj, Index>();
   const scopeOfItem = new Map<string, Index>();
-  const contents = new Map(
-    by === 'name' ? [...contentsIn(other), ...contentsIn(doc)] : [],
-  );
 
-  function plan(
-    mine: Obj,
-    theirs: Obj | undefined,
-    matched: Obj | undefined,
-    outer: Index,
-  ): Index {
-    const parts = partsIn(mine);
-    const others = theirs ? partsIn(theirs) : [];
-    const before = matched ? partsIn(matched) : [];
-    const entries: [DocPart, string][] = [];
-    const items: [DocPart, DocPart | undefined][] = [];
-    for (const kind of new Set(parts.map((p) => p.kind))) {
-      const a = parts.filter((p) => p.kind === kind);
-      const b = others.filter((p) => p.kind === kind);
-      const settled = new Set(
-        before.filter((p) => p.kind === kind).map((p) => p.id),
-      );
-      const pairs = pairUp(a, b, by, contents, settled, loose);
-      for (const [p, id] of newIds(a, b, pairs)) {
-        renamed.set(p.data, id);
-        given.add(id);
-        // An unchanged one is listed too, to hide the same id further out.
-        entries.push([p, id]);
-        if (kind === 'items') items.push([p, pairs.get(p)]);
-      }
-    }
+  function scopesIn(holder: Obj, outer: Index): Index {
+    const parts = partsIn(holder);
+    // An unchanged one is listed too, to hide the same id further out.
+    const entries = parts.map((p): [DocPart, string] => [
+      p,
+      renamed.get(p.data) ?? p.id,
+    ]);
+    for (const [, id] of entries) given.add(id);
     const scope = layered(outer, entries);
-    for (const [p, o] of items) {
-      const was = before.find((m) => m.kind === 'items' && m.id === p.id);
-      const inner = plan(p.data, o?.data, was?.data, scope);
+    for (const p of parts) {
+      if (p.kind !== 'items') continue;
+      const inner = scopesIn(p.data, scope);
       scopeOf.set(p.data, inner);
       scopeOfItem.set(p.id, inner);
     }
@@ -446,7 +528,7 @@ export function alignTo(
     return out;
   }
 
-  return rewrite(doc, plan(doc, other, known, new Map()), [], doc) as Obj;
+  return rewrite(doc, scopesIn(doc, new Map()), [], doc) as Obj;
 }
 
 /**

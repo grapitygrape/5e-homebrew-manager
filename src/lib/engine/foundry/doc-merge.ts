@@ -12,10 +12,18 @@
  *   tidy it (html-tidy.ts), and an id in a list only when it's a part's (a
  *   summon profile's is made from its activity's).
  *
- * WHAT BOTH ADDED
- *   A part the file and Foundry have under one name, that the last send
- *   hadn't, is two people's work: all that differs in it is under both, with
- *   Foundry's picked.
+ * WHOSE A PART IS
+ *   Foundry never changes a part's id, so a part it stored at the last send is
+ *   that one for good, whatever it's called. One that was stored and never
+ *   sent is a GM's own (on gear it may be its compendium's, treated alike):
+ *   nothing of the file's is taken for it, and it isn't listed.
+ *   A part Foundry didn't have then is matched by type and name. With one that
+ *   was sent, only when Foundry has lost that one: a GM made it again. With a
+ *   new one of the file's, both added it. Either way it's a GM's work, so
+ *   Foundry's is picked wherever the file has changed too.
+ *   Nothing is picked to be removed while it holds a GM's part or edit, however
+ *   deep. With nothing read back from the last send, what was sent stands in
+ *   for what was stored.
  *
  * `compareDoc` sees one document. When a part's id changed, a link to it from
  * another document is a difference in that other one, listed like any other.
@@ -23,11 +31,13 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import {
+  alignSend,
   alignTo,
   dropLinks,
   partsIn,
   type DocPart,
   type PartKind,
+  type Send,
 } from './doc-parts.ts';
 import {
   fieldsOf,
@@ -196,11 +206,12 @@ function takePath(into: Obj, from: Obj, path: string): void {
 
 /**
  * A part in each version; undefined: isn't there. `went`: in the last send,
- * also on gear, where `sent` is what was stored.
+ * also on gear, where `sent` is what was stored. `was`: stored then by the id
+ * it has in Foundry now, so one without it was made there since.
  */
-type At = { [K in keyof Versions | 'went']?: Obj };
+type At = { [K in keyof Versions | 'went' | 'was']?: Obj };
 /** Foundry's first: a part goes by the name it has there. */
-const VERSIONS = ['foundry', 'file', 'sent', 'stored', 'went'] as const;
+const VERSIONS = ['foundry', 'file', 'sent', 'stored', 'went', 'was'] as const;
 
 const holdsParts = (kind: PartKind | null): boolean =>
   kind === null || kind === 'items';
@@ -241,6 +252,14 @@ function alike(
     alike(at.sent, at.stored, part.kind, ids),
   );
 }
+
+/** Whether `doc` holds a part, at any depth, that `before` doesn't. */
+const holdsMore = (doc: Obj | undefined, before: Obj | undefined): boolean =>
+  !!doc &&
+  partsIn(doc).some((p) => {
+    const was = partWith(before, p);
+    return !was || (p.kind === 'items' && holdsMore(p.data, was));
+  });
 
 /** What's inside a value that has fields of its own, by the step to it. */
 const inside = (value: unknown, ids: ReadonlySet<string>): string[] => {
@@ -313,7 +332,8 @@ function unsaidIn(
           undefined,
           ...(typeof own === 'boolean' ? [!own] : []),
           ...(recovery ? ['loseAll'] : []),
-          ...(/^\d+$/.test(String(own)) ? [String(Number(own) + 1)] : []),
+          // The words may leave out a 0 and still say a 1.
+          ...(/^[1-9]\d*$/.test(String(own)) ? [String(Number(own) + 1)] : []),
         ];
     return others.some((v) => words(withValue(at, path, v)) !== words(at));
   };
@@ -424,14 +444,18 @@ export function compareDoc(
   v: Versions,
 ): { differences: Difference[]; file: Obj | null } {
   const { foundry } = v;
-  const byId = (d: Obj | null) =>
-    (d && foundry ? alignTo(d, foundry, 'id') : d) ?? undefined;
-  const sent = byId(v.sent);
+  let last: Send = {};
+  if (v.sent && v.stored) last = alignSend(v.sent, v.stored, foundry);
+  else if (v.sent) {
+    const sent = foundry ? alignTo(v.sent, foundry, 'id') : v.sent;
+    last = { sent, stored: sent };
+  }
+  const { sent, stored } = last;
   const known = sent !== undefined;
-  const stored = known ? (byId(v.stored) ?? sent) : undefined;
   let file = v.file;
   if (file && sent) file = alignTo(file, sent, 'name');
-  if (file && foundry) file = alignTo(file, foundry, 'name', sent);
+  if (file && foundry)
+    file = alignTo(file, foundry, 'name', known ? last : undefined);
 
   const ids = partIds([sent, stored, file, foundry]);
   const found: { difference: Difference; full: string }[] = [];
@@ -474,9 +498,10 @@ export function compareDoc(
       if (same(f, w, ids)) continue;
       const byFile = added || !same(f, s, ids);
       // One on gear that wasn't sent is a GM's own, though it was stored.
-      const byFoundry = !at.went || !same(w, k, ids);
+      const edited = !at.went || !same(w, k, ids);
       // Neither: it's only how Foundry stores it.
-      if (known && !byFile && !byFoundry) continue;
+      if (known && !byFile && !edited) continue;
+      const byFoundry = edited || !at.was;
       const { key, label } = unitOf(docType, kind, path);
       const unit = byKey.get(key) ?? {
         label,
@@ -551,7 +576,11 @@ export function compareDoc(
         list(isFeature(at.file) ? 'New feature' : 'New', 'file', 'file');
     } else if (at.foundry && at.went) {
       // One that didn't go was added in Foundry, and stays.
-      const edited = !alike(at.foundry, at.stored, kind, ids);
+      const edited =
+        !at.was ||
+        !alike(at.foundry, at.stored, kind, ids) ||
+        holdsMore(at.foundry, at.was) ||
+        holdsMore(at.stored, at.went);
       list(
         'Not in this file any more',
         edited ? 'both' : 'file',
@@ -604,6 +633,8 @@ export function compareDoc(
       sent,
       went: sent,
       stored,
+      // Its own ids, not those `alignSend` gives what was made again.
+      was: v.stored ?? stored,
       file: file ?? undefined,
       foundry: foundry ?? undefined,
     },

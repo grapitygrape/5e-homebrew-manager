@@ -682,6 +682,17 @@ describe('what is shown', () => {
     ]);
   });
 
+  it('a 0 its words leave out is said', () => {
+    const damage = (more: Obj) =>
+      set(lantern, {
+        'system.damage.base': { number: null, denomination: 6, ...more },
+      });
+    const d = only(
+      all(damage({ bonus: '1' }), { file: damage({ number: 0, bonus: '5' }) }),
+    );
+    expect(d.file).toContain('number: 0');
+  });
+
   it('a field beside one that has words is still said', () => {
     const lasts = (value: Obj) => set(lantern, { 'system.duration': value });
     const was = lasts({ units: '', value: '', concentration: false });
@@ -1047,7 +1058,15 @@ describe('takeUnits', () => {
     expect(
       list({ ...third, sent: file(3, newer), file: file(3, newer) }),
     ).toEqual([['Tide Lantern › Dagger', 'Damage', 'file', 'file'], PRICE]);
-    // One of the file's own by that name is two people's work.
+    // One of the file's own by that name goes beside it.
+    const own = file(3, {
+      [`${dagger}.activities.${SCALD}`]: { ...trip, _id: SCALD },
+    });
+    expect(list({ ...third, file: own }).map((d) => d.slice(1))).toEqual([
+      PRICE.slice(1),
+      ['New', 'file', 'file'],
+    ]);
+    // By its id too, it's the same one, and two people's work.
     const theirs = file(3, {
       [`${dagger}.activities.${SHADE}`]: { ...trip, img: 'trip.webp' },
     });
@@ -1056,6 +1075,70 @@ describe('takeUnits', () => {
       ['Tide Lantern › Dagger › Trip', 'Icon', 'both', 'foundry'],
     ]);
   });
+
+  // An item of the file's own, and one copied from a compendium's.
+  const plain = set(crab, { 'items.0._stats': {} });
+  const what = (v: Versions) => list(v).map((d) => d.slice(1));
+
+  for (const [where, creature] of [
+    ['an item', plain],
+    ['gear', crab],
+  ] as const) {
+    const held = (doc: Obj) => (doc.items as Obj[])[0];
+    const bites = (...a: Obj[]) =>
+      set(creature, { 'items.0.system.activities': parts(...a) });
+    const sent = { ...bite, name: 'Bite' };
+    const longer = set(sent, { 'range.value': '10' });
+    const theirs = set({ ...sent, _id: SHADE }, { 'range.value': '30' });
+    const after = (file: Obj) => ({
+      // Theirs has been through an update, and then the first one went.
+      ...updated(all(bites(sent), { foundry: bites(sent, theirs) })),
+      file,
+      foundry: bites(theirs),
+    });
+
+    for (const [name, file, listed] of [
+      ['unchanged', bites(sent), [['Removed in Foundry', 'foundry']]],
+      ['changed', bites(longer), [['Removed in Foundry', 'both']]],
+      ['dropped', bites(), []],
+    ] as const)
+      it(`a GM's copy isn't the one they deleted, ${name} in the file, on ${where}`, () => {
+        const v = after(file);
+        expect(what(v)).toEqual(listed.map((d) => [...d, 'foundry']));
+        expect(updated(v).foundry).toEqual(v.foundry);
+      });
+
+    it(`one a GM made again is theirs, on ${where}`, () => {
+      const again = { ...sent, _id: SHADE };
+      const made = all(bites(sent), { foundry: bites(again) });
+      expect(list(made)).toEqual([]);
+      expect(what({ ...made, file: bites(longer) })).toEqual([
+        ['Range', 'both', 'foundry'],
+      ]);
+      expect(what({ ...made, file: bites() })).toEqual([
+        ['Not in this file any more', 'both', 'foundry'],
+      ]);
+    });
+
+    it(`${where} stays while it holds a GM's part, update after update`, () => {
+      const foundry = bites(sent, { ...shade, name: 'Trip' });
+      let v = all(bites(sent), { foundry });
+      for (let n = 0; n < 2; n++) {
+        const dropped = { ...v, file: { ...creature, items: [] } };
+        expect(what(dropped)).toEqual([
+          ['Not in this file any more', 'both', 'foundry'],
+        ]);
+        expect(updated(dropped).foundry).toEqual(foundry);
+        // So does the document, and one that's only that item.
+        expect(what({ ...v, file: null })).toEqual(what(dropped));
+        const item = Object.fromEntries(
+          Object.entries(v).map(([k, doc]) => [k, held(doc!)]),
+        ) as unknown as Versions;
+        expect(what({ ...item, file: null })).toEqual(what(dropped));
+        v = updated(v);
+      }
+    });
+  }
 
   it('a part that goes takes what points at it along', () => {
     // The file dropped the effect and its link; the GM added another to both.
