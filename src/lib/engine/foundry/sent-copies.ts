@@ -8,7 +8,12 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 
-/** A document as it last went to a world. `stored`: as Foundry kept it (bridge 1.20.0). */
+/**
+ * A document as it last went to a world. `stored`: as Foundry kept it (bridge
+ * 1.20.0). After an update (entry-merge.ts) `sent` is the file's version with
+ * the ids Foundry's parts have, and `stored` leaves out what a GM's edits
+ * changed, so those still read as edits.
+ */
 export interface SentCopy {
   at: string;
   sent: Obj;

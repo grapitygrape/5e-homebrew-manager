@@ -1,15 +1,38 @@
 /**
  * lib/state/fake-world.ts: a Foundry world and the app's own files, for tests
  * of what lib/foundry-send.ts sends. The world keeps documents by id, as
- * Foundry does. A test file mocks lib/api with `fakeApi`:
+ * Foundry does; a `readableWorld` answers `packRead` and writes with the bridge
+ * module's own lib/write.js, so the two can't disagree. A test file mocks
+ * lib/api with `fakeApi`:
  *
  *   vi.mock('#lib/api/index.ts', async () => (await import('./fake-world.ts')).fakeApi);
  */
 import { vi } from 'vitest';
-import { emptySendLog, withSent, type SendLog, type SentUpdate } from '../engine/foundry/send-log.ts';
-import { withCopies, type CopiesUpdate, type PackCopies } from '../engine/foundry/sent-copies.ts';
+import {
+  emptySendLog,
+  withSent,
+  type SendLog,
+  type SentUpdate,
+} from '../engine/foundry/send-log.ts';
+import {
+  withCopies,
+  type CopiesUpdate,
+  type PackCopies,
+} from '../engine/foundry/sent-copies.ts';
 import type { ExportIo } from '../foundry-export.ts';
-import type { Obj } from '../util.ts';
+import {
+  withUndo,
+  type EntryUndo,
+  type UndoUpdate,
+} from '../engine/foundry/entry-undo.ts';
+import {
+  dropMissingFolders,
+  linkedItem,
+  planWrite,
+  removeDocuments,
+  writeDocuments,
+} from '../../../foundry-homebrew-bridge/scripts/lib/write.js';
+import { isObj, type Obj } from '../util.ts';
 
 const empty = () => ({
   log: emptySendLog() as SendLog,
@@ -20,6 +43,9 @@ const empty = () => ({
   failing: [] as boolean[],
   noCopies: false,
   noLog: false,
+  /** By world and entry. */
+  undo: {} as Record<string, EntryUndo | null>,
+  noUndo: false,
 });
 
 /** What the app has on disk; `resetDisk` before each test. */
@@ -43,6 +69,15 @@ export const fakeApi = {
     const at = `${u.world} ${u.pack}`;
     disk.copies[at] = withCopies(disk.copies[at] ?? {}, u);
   },
+  getSentCopies: async (_file: string, w: string, pack: string) =>
+    structuredClone(disk.copies[`${w} ${pack}`] ?? {}),
+  getEntryUndo: async (_file: string, w: string, row: string) =>
+    structuredClone(disk.undo[`${w} ${row}`] ?? null),
+  saveEntryUndo: async (_file: string, u: UndoUpdate) => {
+    if (disk.noUndo) throw new Error(FULL);
+    const at = `${u.world} ${u.row}`;
+    disk.undo[at] = structuredClone(withUndo(disk.undo[at] ?? null, u));
+  },
   getFoundryCatalogPacks: catalog.packs,
   getFoundryCatalogRows: catalog.rows,
   getFoundryWorldInfo: vi.fn(),
@@ -59,31 +94,60 @@ export function world(brew: Obj, prefix = 'world') {
   const refuse = new Set<string>();
   const kinds = new Map<string, string>();
   const file = { brew };
-  const inPack = (pack: string) => [...docs.keys()].filter((k) => k.startsWith(`${pack}/`)).map((k) => k.slice(pack.length + 1));
+  const inPack = (pack: string) =>
+    [...docs.keys()]
+      .filter((k) => k.startsWith(`${pack}/`))
+      .map((k) => k.slice(pack.length + 1));
   catalog.packs.mockImplementation(async () =>
-    [...kinds.keys()].map((collection) => ({ collection, packageType: prefix === 'world' ? 'world' : 'module', count: inPack(collection).length })),
+    [...kinds.keys()].map((collection) => ({
+      collection,
+      packageType: prefix === 'world' ? 'world' : 'module',
+      count: inPack(collection).length,
+    })),
   );
   catalog.rows.mockImplementation(async (_c: string, pack: string) => ({
-    rows: inPack(pack).map((id) => ({ uuid: `Compendium.${pack}.${kinds.get(pack)}.${id}` })),
+    rows: inPack(pack).map((id) => ({
+      uuid: `Compendium.${pack}.${kinds.get(pack)}.${id}`,
+    })),
   }));
   const io = {
     read: async () => structuredClone(file.brew),
     worldInfo: async () => ({ spellProperties: ['vocal'], statuses: [] }),
-    openPack: async (_c: string, label: string, kind: string, clear: boolean, _f: unknown, o: { key: string }) => {
+    openPack: async (
+      _c: string,
+      label: string,
+      kind: string,
+      clear: boolean,
+      _f: unknown,
+      o: { key: string },
+    ) => {
       const pack = `${prefix}.${o.key}`;
       kinds.set(pack, kind);
       const there = [...docs.keys()].filter((k) => k.startsWith(`${pack}/`));
       if (clear) for (const k of there) docs.delete(k);
-      return { pack, label, existed: there.length > 0, cleared: clear ? there.length : 0 };
+      return {
+        pack,
+        label,
+        existed: there.length > 0,
+        cleared: clear ? there.length : 0,
+      };
     },
     writePack: async (_c: string, pack: string, documents: Obj[]) => {
-      const failed = documents.filter((d) => refuse.has(String(d.name))).map((d) => ({ name: String(d.name), error: 'no' }));
-      for (const d of documents) if (!refuse.has(String(d.name))) docs.set(`${pack}/${String(d._id)}`, d);
+      const failed = documents
+        .filter((d) => refuse.has(String(d.name)))
+        .map((d) => ({ name: String(d.name), error: 'no' }));
+      for (const d of documents)
+        if (!refuse.has(String(d.name)))
+          docs.set(`${pack}/${String(d._id)}`, d);
       return { written: documents.length - failed.length, replaced: 0, failed };
     },
   } as unknown as ExportIo;
   return {
-    io, docs, refuse, file,
+    io,
+    docs,
+    refuse,
+    file,
+    kinds,
     named: (name: string) => [...docs.values()].filter((d) => d.name === name),
     /** A compendium deleted in Foundry. */
     drop(pack: string) {
@@ -93,7 +157,202 @@ export function world(brew: Obj, prefix = 'world') {
     /** One the GM duplicated, with some of the same documents. */
     duplicate(pack: string, as: string, some: number) {
       kinds.set(as, kinds.get(pack)!);
-      for (const id of inPack(pack).slice(0, some)) docs.set(`${as}/${id}`, docs.get(`${pack}/${id}`)!);
+      for (const id of inPack(pack).slice(0, some))
+        docs.set(`${as}/${id}`, docs.get(`${pack}/${id}`)!);
+    },
+  };
+}
+
+/** As it goes over the wire: no undefined fields, nothing shared. */
+const wired = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/** Every text in `value` as Foundry's server tidies it. */
+function tidied(value: unknown): unknown {
+  if (typeof value === 'string')
+    return value.replaceAll('&nbsp;', '\u00a0').replaceAll('<hr/>', '<hr>');
+  if (Array.isArray(value)) return value.map(tidied);
+  return isObj(value)
+    ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, tidied(v)]))
+    : value;
+}
+
+/**
+ * `world`, with a bridge of 1.20.0: `forms` fills in defaults and looks up a
+ * creature's gear, a write stamps what it stores and tidies its text, and a
+ * document that's refused is put back as it was.
+ */
+export function readableWorld(brew: Obj) {
+  const w = world(brew);
+  const { docs, refuse } = w;
+  /** What a creature's gear links to, by uuid. */
+  const gear = new Map<string, Obj>();
+  /** Names or ids it won't delete, and those it can't put back once refused. */
+  const undeletable = new Set<string>();
+  const lost = new Set<string>();
+  /** Folders inside the compendia, by `<pack>/<id>`. */
+  const folders = new Map<string, Obj>();
+  /** The commands that change or make something, in order. */
+  const log: {
+    action: 'open' | 'write';
+    pack: string;
+    documents: string[];
+    remove: string[];
+  }[] = [];
+  const state = { closed: false, tick: 0 };
+  /** Run before a command is answered; a test closes the world in it, or edits. */
+  const hooks = {
+    before: (_action: 'open' | 'read' | 'write', _pack: string): void =>
+      undefined,
+  };
+  const enter = (action: 'open' | 'read' | 'write', pack: string): void => {
+    hooks.before(action, pack);
+    if (state.closed) throw new Error('Foundry went away.');
+  };
+  const known = (pack: string): Map<string, Obj> =>
+    new Map(
+      [...docs]
+        .filter(([k]) => k.startsWith(`${pack}/`))
+        .map(([k, d]) => [k.slice(pack.length + 1), d]),
+    );
+  const isIn = (names: ReadonlySet<string>, d: Obj): boolean =>
+    names.has(String(d.name)) || names.has(String(d._id));
+
+  const form = (doc: Obj): Obj => {
+    const items = (doc.items as Obj[] | undefined)?.map((i) => {
+      const uuid = (
+        (i.flags as Obj | undefined)?.['foundry-homebrew-bridge'] as
+          Obj | undefined
+      )?.compendiumSource;
+      return uuid ? linkedItem(i, gear.get(String(uuid)) ?? null) : i;
+    });
+    return wired({
+      img: 'icons/svg/item-bag.svg',
+      effects: [],
+      flags: {},
+      folder: null,
+      sort: 0,
+      ownership: { default: 0 },
+      ...doc,
+      ...(items && { items }),
+      _stats: { ...(doc._stats as Obj), systemVersion: '6.1.2' },
+    });
+  };
+  const { openPack } = w.io;
+  const io: ExportIo = {
+    ...w.io,
+    openPack: async (...ask) => {
+      const pack = `world.${ask[5]?.key}`;
+      enter('open', pack);
+      log.push({ action: 'open', pack, documents: [], remove: [] });
+      return { ...(await openPack(...ask)), makesFolders: true };
+    },
+    readPack: async (_c, pack, ids, documents = []) => {
+      enter('read', pack);
+      if (!w.kinds.has(pack))
+        throw new Error(`There is no compendium ${pack}.`);
+      const has = known(pack);
+      return {
+        stored: wired(
+          ids.map((id) => has.get(id)).filter((d) => d !== undefined),
+        ),
+        missing: ids.filter((id) => !has.has(id)),
+        forms: wired(documents).map((d) =>
+          d.name === 'Unreadable' ? null : form(d),
+        ),
+      };
+    },
+    writePack: async (_c, pack, documents, wanted = [], remove = []) => {
+      enter('write', pack);
+      if (!w.kinds.has(pack))
+        throw new Error(`There is no compendium ${pack}.`);
+      for (const f of wanted) folders.set(`${pack}/${String(f._id)}`, wired(f));
+      const there = new Set(
+        [...folders.keys()].map((k) => k.slice(pack.length + 1)),
+      );
+      const given = dropMissingFolders(wired(documents), there) as Obj[];
+      log.push({
+        action: 'write',
+        pack,
+        documents: given.map((d) => String(d.name)),
+        remove: [...remove],
+      });
+      const plan = planWrite(new Set(known(pack).keys()), given, undefined);
+      const old = new Set<unknown>();
+      const drop = (ids: string[]) =>
+        ids.forEach((id) => docs.delete(`${pack}/${id}`));
+      const result = await writeDocuments(plan, {
+        load: async (ids) => {
+          const was = ids.map((id) => known(pack).get(id)!);
+          was.forEach((d) => old.add(d));
+          return was;
+        },
+        remove: async (ids) => drop(ids),
+        create: async (all) => {
+          const bad = all.find((d: Obj) =>
+            old.has(d) ? isIn(lost, d) : isIn(refuse, d),
+          );
+          if (bad) throw new Error('no');
+          for (const d of all as Obj[]) {
+            const made = tidied(form(d)) as Obj;
+            state.tick++;
+            docs.set(`${pack}/${String(d._id)}`, {
+              ...made,
+              _stats: {
+                ...(made._stats as Obj),
+                createdTime: state.tick,
+                modifiedTime: state.tick,
+              },
+            });
+          }
+          return all.map((d: Obj) => String(d._id));
+        },
+      });
+      const index = {
+        has: (id: string) => docs.has(`${pack}/${id}`),
+        get: (id: string) => docs.get(`${pack}/${id}`),
+      } as unknown as Map<string, { name?: string }>;
+      const removal = await removeDocuments(remove, {
+        index,
+        given,
+        remove: async (ids) => {
+          const kept = ids.filter((id) =>
+            isIn(undeletable, docs.get(`${pack}/${id}`)!),
+          );
+          drop(ids.filter((id) => !kept.includes(id)));
+          if (kept.length) throw new Error('It is locked.');
+        },
+      });
+      return {
+        written: result.written,
+        replaced: result.replaced,
+        failed: [...plan.refused, ...result.failed],
+        ...removal,
+      };
+    },
+  };
+  return {
+    ...w,
+    io,
+    gear,
+    undeletable,
+    lost,
+    folders,
+    log,
+    state,
+    hooks,
+    /** What a GM does to a document, by its name. */
+    edit(name: string, change: (doc: Obj) => void) {
+      const [key, doc] = [...docs].find(([, d]) => d.name === name)!;
+      const now = structuredClone(doc);
+      change(now);
+      docs.set(key, {
+        ...now,
+        _stats: { ...(now._stats as Obj), modifiedTime: ++state.tick },
+      });
+    },
+    /** One deleted in Foundry. */
+    remove(name: string) {
+      docs.delete([...docs].find(([, d]) => d.name === name)![0]);
     },
   };
 }

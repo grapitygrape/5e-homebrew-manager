@@ -1,5 +1,6 @@
 <!--
-  SendProblems - what a send went on without, and what Foundry didn't take.
+  SendProblems - what a send went on without, what Foundry didn't take, and
+  what an update couldn't delete there.
 -->
 <script lang="ts">
   import type { ExportOutcome } from '#lib/foundry-export.ts';
@@ -21,6 +22,7 @@
     ...outcome.failed,
     ...outcome.packs.flatMap((p) => p.failed),
   ]);
+  const notRemoved = $derived(outcome.packs.flatMap((p) => p.notRemoved ?? []));
 </script>
 
 {#each outcome.warnings as w (w)}<StatusText as="p" variant="warning">
@@ -33,6 +35,15 @@
   </StatusText>
   <ul class="send-refused">
     {#each refused as f, i (i)}<li><b>{f.name}</b>: {f.error}</li>{/each}
+  </ul>
+{/if}
+{#if notRemoved.length}
+  <StatusText as="p" variant="error">
+    {formatNumber(notRemoved.length)}
+    {plural(notRemoved.length, `${one} wasn't`, `${many} weren't`)} deleted:
+  </StatusText>
+  <ul class="send-refused">
+    {#each notRemoved as f, i (i)}<li><b>{f.name}</b>: {f.error}</li>{/each}
   </ul>
 {/if}
 

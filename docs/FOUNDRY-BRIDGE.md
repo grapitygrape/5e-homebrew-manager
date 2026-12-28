@@ -158,6 +158,12 @@ from that, not from `forms`. The send is logged before it's read back, so a
 world that stops answering costs no log line. After one read that fails, that
 send reads nothing more; a document it didn't get has no `stored`.
 
+An update (`lib/foundry-update.ts`, "Updating an entry" in FOUNDRY-EXPORT.md)
+does it the other way round: read back, then the copies, then the line. The
+copies it finds still tell the GM's edits if it stops in between; a line newer
+than its copies would make them count as none. A document it didn't get back is
+kept as it was written.
+
 **Lists** (the Lists page's Send to Foundry and Import from Foundry) ride
 `foundry_command` too: `listTargets` (what the world offers for a list's
 kind), `listSend` (a dry run returns the plan; a real send runs it and says

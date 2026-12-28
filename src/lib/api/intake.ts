@@ -23,8 +23,10 @@ import {
   readBuildSource,
   readCallPrompt,
   readReplies,
+  getEntryUndo as readUndo,
   getSentCopies as readCopies,
   recordSent as writeSent,
+  saveEntryUndo as writeUndo,
   saveSentCopies as writeCopies,
   saveDecision,
   undoLastDecision,
@@ -54,6 +56,7 @@ import type {
 } from '#lib/engine/intake/index.ts';
 import type { SendLog, SentUpdate } from '#lib/engine/foundry/send-log.ts';
 import type { CopiesUpdate, PackCopies } from '#lib/engine/foundry/sent-copies.ts';
+import type { EntryUndo, UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
 import type { BuildListing, BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
 
 export type { IntakeCallFile, IntakeFiles, IntakeOverlay, IntakeResultFile, IntakeState };
@@ -107,6 +110,23 @@ export const saveSentCopies = (file: string, update: CopiesUpdate): Promise<void
     () => writeCopies(file, update),
     async () => {
       await postJson(intakeUrl(file), { op: 'copies', update });
+    },
+  );
+
+/** What an entry's last update in a world can be undone with, or null. */
+export const getEntryUndo = (file: string, world: string, row: string): Promise<EntryUndo | null> =>
+  rpc(
+    () => readUndo(file, world, row),
+    async () =>
+      (await getJson<{ undo: EntryUndo | null }>(`${intakeUrl(file)}?undo=${encodeURIComponent(world)}&row=${encodeURIComponent(row)}`)).undo,
+  );
+
+/** Keep it, or add to it. */
+export const saveEntryUndo = (file: string, update: UndoUpdate): Promise<void> =>
+  rpc(
+    () => writeUndo(file, update),
+    async () => {
+      await postJson(intakeUrl(file), { op: 'entry-undo', update });
     },
   );
 

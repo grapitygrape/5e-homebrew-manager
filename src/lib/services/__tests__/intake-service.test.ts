@@ -36,7 +36,9 @@ import {
   writeIntakePlan,
   writeIntakeToFile,
   writeReply,
+  getEntryUndo,
   getSentCopies,
+  saveEntryUndo,
   saveSentCopies,
   type IntakeCallFile,
 } from '../intake-service.ts';
@@ -231,12 +233,53 @@ describe('the log of what was sent', () => {
     expect(Object.keys(log.worlds.a.rows)).toEqual(['spell:x']);
   });
 
+  it('a line can be taken out again', async () => {
+    await recordSent('Unsent.json', sent);
+    await recordSent('Unsent.json', { ...sent, packs: {}, rows: { 'spell:x': null } });
+    expect((await loadSendLog('Unsent.json')).worlds.a).toMatchObject({ packs: sent.packs, rows: {} });
+  });
+
   it('is not undone with a decision', async () => {
     await saveIntakeState('Undo log.json', emptyIntakeState());
     await saveDecision('Undo log.json', withAccepted(emptyOverlay(), [rec]), emptyIntakeState());
     await recordSent('Undo log.json', sent);
     expect((await undoLastDecision('Undo log.json')).restored).toBeTruthy();
     expect(Object.keys((await loadSendLog('Undo log.json')).worlds.a.rows)).toEqual(['spell:x']);
+  });
+});
+
+describe('what undoes an update', () => {
+  const undo = { at: '2026-12-27T10:00:00Z', packs: {}, before: { 'spell|one': { _id: 'one', name: 'Spark' } }, after: {}, copies: { 'spell|one': null }, line: null, sentAt: '' };
+  const save = (file: string, update: object, row = 'spell:x', world = 'a') => saveEntryUndo(file, { world, row, ...update });
+  const get = (file: string, row = 'spell:x', world = 'a') => getEntryUndo(file, world, row);
+
+  it('is kept per world and entry, added to as the update goes on, and dropped once done', async () => {
+    await save('Undone.json', { undo });
+    await save('Undone.json', { undo: { ...undo, at: 'other' } }, 'spell:y');
+    await Promise.all([save('Undone.json', { packs: { spell: 'world.spells' } }), save('Undone.json', { after: { 'spell|one': 'h' } })]);
+    expect(await get('Undone.json')).toEqual({ ...undo, packs: { spell: 'world.spells' }, after: { 'spell|one': 'h' } });
+    expect((await get('Undone.json', 'spell:y'))!.at).toBe('other');
+    expect(await get('Undone.json', 'spell:x', 'b')).toBeNull();
+    await save('Undone.json', { undo: null });
+    expect(await get('Undone.json')).toBeNull();
+    // Nothing to add to: an undo made of a part would put back only that part.
+    await save('Undone.json', { packs: { spell: 'world.spells' } });
+    expect(await get('Undone.json')).toBeNull();
+  });
+
+  it('a new one takes the place of the last', async () => {
+    await save('Replaced.json', { undo: { ...undo, packs: { spell: 'world.spells' }, after: { 'spell|one': 'h' } } });
+    await save('Replaced.json', { undo });
+    expect(await get('Replaced.json')).toEqual(undo);
+  });
+
+  it('a damaged file reads as none', async () => {
+    const dir = join(intakeDir('Bad undo.json'), 'foundry-sent', textHash('a'), 'undo');
+    mkdirSync(dir, { recursive: true });
+    for (const text of ['{ "at": ', '{ "at": "x", "packs": {} }']) {
+      writeFileSync(join(dir, `${textHash('spell:x')}.json`), text);
+      expect(await get('Bad undo.json')).toBeNull();
+    }
   });
 });
 

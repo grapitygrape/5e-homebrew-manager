@@ -1,0 +1,1205 @@
+/**
+ * lib/foundry-update.ts against a fake world that answers as bridge 1.20.0
+ * does: what an entry's update lists, writes and keeps, also when it stops
+ * halfway, and what undoing it puts back.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Difference, Pick } from '../engine/foundry/doc-merge.ts';
+import { unstamped } from '../engine/foundry/entry-merge.ts';
+import { inWorld } from '../engine/foundry/send-log.ts';
+import { versionHash } from '../engine/foundry/send-rows.ts';
+import { emptyOverlay } from '../engine/intake/overlay.ts';
+import type { EntryComparison } from '../foundry-update.ts';
+import type { Obj } from '../util.ts';
+import { disk, readableWorld, resetDisk } from './fake-world.ts';
+
+vi.mock(
+  '#lib/api/index.ts',
+  async () => (await import('./fake-world.ts')).fakeApi,
+);
+
+const { buildForWorld } = await import('../foundry-export.ts');
+const { readPresent, sendBook, sendTicked } =
+  await import('../foundry-send.ts');
+const { compareEntry, undoOf, undoUpdate, updateEntry } =
+  await import('../foundry-update.ts');
+
+const S = 'TestBook';
+const WORLD = { key: 'greyhollow', name: 'Greyhollow' };
+const list = (brew: Obj, prop: string) => brew[prop] as Obj[];
+
+const of = { source: S, className: 'Chandler', classSource: S };
+const flare = (name = 'Flare', dice = 1, range = '30'): Obj => ({
+  type: 'save',
+  name,
+  damage: { parts: [{ number: dice, denomination: 6, types: ['fire'] }] },
+  range: { value: range, units: 'ft' },
+});
+const feature = (name: string, level: number): Obj => ({
+  ...of,
+  name,
+  subclassShortName: 'Fury',
+  subclassSource: S,
+  level,
+});
+const featureRef = (name: string, level: number) =>
+  `${name}|Chandler|${S}|Fury|${S}|${level}`;
+
+/** A subclass with three features, one with a button; a deck; a spell; a creature with gear from a compendium. */
+const book = (): Obj => ({
+  _meta: { sources: [{ json: S, abbreviation: 'TB', full: 'Test Book' }] },
+  spell: [
+    {
+      name: 'Spark',
+      source: S,
+      level: 1,
+      school: 'V',
+      time: [{ number: 1, unit: 'action' }],
+      range: { type: 'point', distance: { type: 'feet', amount: 30 } },
+      components: { v: true },
+      duration: [{ type: 'instant' }],
+      entries: ['A creature takes {@damage 1d6} fire damage.'],
+    },
+  ],
+  subclass: [
+    {
+      ...of,
+      name: 'Guild of Fury',
+      shortName: 'Fury',
+      subclassFeatures: [
+        featureRef('Hot Wax', 3),
+        featureRef('Snuff', 7),
+        featureRef('Gutter', 11),
+      ],
+    },
+  ],
+  subclassFeature: [
+    { ...feature('Hot Wax', 3), entries: ['You drip.'] },
+    { ...feature('Snuff', 7), entries: ['You go dark.'] },
+    { ...feature('Gutter', 11), entries: ['You flicker.'] },
+  ],
+  foundrySubclassFeature: [{ ...feature('Hot Wax', 3), activities: [flare()] }],
+  deck: [
+    {
+      name: 'Soot Deck',
+      source: S,
+      cards: [`Ash|Soot Deck|${S}`, `Coal|Soot Deck|${S}`],
+      entries: ['Draw one.'],
+    },
+  ],
+  card: [
+    { name: 'Ash', source: S, set: 'Soot Deck', entries: ['You sneeze.'] },
+    { name: 'Coal', source: S, set: 'Soot Deck', entries: ['You are warm.'] },
+  ],
+});
+
+const wisp = (trait: string): Obj => ({
+  name: 'Ember Wisp',
+  source: S,
+  size: ['T'],
+  type: 'elemental',
+  alignment: ['N'],
+  ac: [12],
+  hp: { average: 3, formula: '1d6' },
+  speed: { walk: 30 },
+  str: 10,
+  dex: 10,
+  con: 10,
+  int: 10,
+  wis: 10,
+  cha: 10,
+  passive: 10,
+  cr: '0',
+  trait: [{ name: 'Lit', entries: [trait] }],
+});
+
+let w: ReturnType<typeof readableWorld>;
+/** The file as it is now. */
+let brew: Obj;
+beforeEach(() => {
+  resetDisk();
+  w = readableWorld(book());
+  brew = w.file.brew;
+});
+
+const idOf = (name: string): string =>
+  sendBook(brew, []).rows.find((r) => r.name === name)!.id;
+const target = (name: string) => ({
+  file: 'f',
+  clientId: 'c',
+  world: WORLD,
+  row: idOf(name),
+});
+const send = (...names: string[]) =>
+  sendTicked(
+    {
+      file: 'f',
+      clientId: 'c',
+      clear: false,
+      world: WORLD,
+      ticked: new Set(names.map(idOf)),
+    },
+    w.io,
+  );
+const FURY = 'Guild of Fury (Chandler)';
+const line = (name = FURY) => disk.log.worlds[WORLD.key]?.rows[idOf(name)];
+
+const compare = (name = FURY) => compareEntry(target(name), w.io);
+const said = (ds: Difference[]) =>
+  ds.map((d) => [d.heading, d.what, d.under, d.pick]).sort();
+/** Compare and update with the picks a list starts with, but for those given. */
+async function update(
+  name = FURY,
+  picks: (d: Difference) => Pick | null = (d) => d.pick,
+  c?: EntryComparison,
+) {
+  const from = c ?? (await compare(name));
+  const got = await updateEntry(
+    from,
+    Object.fromEntries(
+      from.differences.flatMap((d) => (picks(d) ? [[d.id, picks(d)!]] : [])),
+    ),
+    w.io,
+  );
+  if ('changed' in got) throw new Error('changed meanwhile');
+  return got.outcome;
+}
+const stands = async (name = FURY) => {
+  const row = sendBook(brew, []).rows.find((r) => r.name === name)!;
+  return inWorld(
+    row,
+    versionHash(row, emptyOverlay()),
+    line(name),
+    await readPresent('c', disk.log.worlds[WORLD.key]),
+  ).is;
+};
+
+const doc = (name: string): Obj => w.named(name)[0];
+const system = (d: Obj) => d.system as Obj;
+const buttons = (d: Obj) => Object.values(system(d).activities as Obj) as Obj[];
+const button = (name = 'Flare', d = doc('Hot Wax')) =>
+  buttons(d).find((a) => a.name === name)!;
+const dice = (a: Obj) => ((a.damage as Obj).parts as Obj[])[0].number;
+const range = (a: Obj) => (a.range as Obj).value;
+const text = (d: Obj) => String((system(d).description as Obj).value);
+const setText = (d: Obj, value: string) =>
+  void ((system(d).description as Obj).value = value);
+/** Every document, without version stamps. */
+const contents = () =>
+  Object.fromEntries([...w.docs].map(([k, d]) => [k, unstamped(d)]));
+const kept = () =>
+  structuredClone({
+    copies: disk.copies,
+    rows: disk.log.worlds[WORLD.key]?.rows,
+    at: disk.log.worlds[WORLD.key]?.at,
+  });
+
+/** The file's button does `n` dice; Foundry's reaches `r` ft. */
+const fileDice = (n: number) =>
+  void (list(brew, 'foundrySubclassFeature')[0].activities = [
+    flare('Flare', n),
+  ]);
+const gmRange = (r: string) =>
+  w.edit('Hot Wax', (d) => void ((button('Flare', d).range as Obj).value = r));
+
+describe('what differs', () => {
+  it('is nothing right after a send, though Foundry fills in and tidies what it stores', async () => {
+    list(brew, 'subclassFeature')[1].entries = [
+      'You go&nbsp;dark.',
+      { type: 'hr' },
+    ];
+    await send(FURY);
+    const c = await compare();
+    expect(said(c.differences)).toEqual([]);
+    expect(c.noCopy).toBe(false);
+    expect(Object.keys(c.docs)).toHaveLength(4);
+    expect(w.log.filter((l) => l.action === 'write')).toHaveLength(1);
+  });
+
+  it('buildForWorld opens no compendium', async () => {
+    const got = await buildForWorld(
+      {
+        file: 'f',
+        clientId: 'c',
+        packs: { class: 'world.class' },
+        choose: (packs) =>
+          new Set([
+            `class|${String(packs.find((p) => p.key === 'class')!.documents[0].data._id)}`,
+          ]),
+      },
+      w.io,
+    );
+    expect(got.packs.flatMap((p) => p.documents.map((d) => d.name))).toEqual([
+      'Guild of Fury',
+    ]);
+    expect(JSON.stringify(got.packs)).toContain('Compendium.world.class.Item.');
+    expect(w.log).toEqual([]);
+  });
+
+  it('is told in the form Foundry stores: a newer default is no change', async () => {
+    await send(FURY);
+    // As after a dnd5e upgrade: what's stored, and every form, has a field more.
+    const { readPack } = w.io;
+    const upgraded = (d: Obj | null) =>
+      d && { ...d, system: { ...system(d), attunedTo: 'none' } };
+    w.io.readPack = async (...ask) => {
+      const got = await readPack!(...ask);
+      return {
+        ...got,
+        stored: got.stored.map((d) => upgraded(d)!),
+        forms: got.forms.map(upgraded),
+      };
+    };
+    expect(said((await compare()).differences)).toEqual([]);
+  });
+
+  it("can't be told when the build isn't whole, or Foundry can't read the file's version", async () => {
+    await send(FURY);
+    w.io.prices = async () => {
+      throw new Error('no');
+    };
+    await expect(compare()).rejects.toThrow(
+      "This entry can't be compared now. Lists > Prices couldn't be read",
+    );
+    delete w.io.prices;
+    const { readPack } = w.io;
+    w.io.readPack = async (...ask) => ({
+      ...(await readPack!(...ask)),
+      forms: (ask[3] ?? []).map(() => null),
+    });
+    await expect(compare()).rejects.toThrow(
+      "Foundry can't read this file's version of",
+    );
+  });
+
+  it("an entry last sent to a module isn't compared with the world's own compendia", async () => {
+    await send(FURY);
+    line()!.docs = line()!.docs.map((d) =>
+      d.replace('Compendium.world.', 'Compendium.test-book.'),
+    );
+    await expect(compare()).rejects.toThrow('last sent to a module');
+  });
+});
+
+describe('an update', () => {
+  it("sends the file's change and keeps the edit made in Foundry", async () => {
+    await send(FURY, 'Spark');
+    fileDice(3);
+    gmRange('60');
+    w.edit('Hot Wax', (d) =>
+      Object.assign(d, {
+        folder: 'aFolderOfTheirs1',
+        sort: 7,
+        ownership: { default: 2 },
+        flags: { ...(d.flags as Obj), theirs: { note: 'hi' } },
+      }),
+    );
+    const before = contents();
+    const c = await compare();
+    expect(said(c.differences)).toEqual([
+      ['Hot Wax', 'Damage', 'file', 'file'],
+      ['Hot Wax', 'Range', 'foundry', 'foundry'],
+    ]);
+    w.folders.set('world.class/aFolderOfTheirs1', {});
+    w.log.length = 0;
+    await update();
+    expect([dice(button()), range(button())]).toEqual([3, '60']);
+    // Nothing else, in it or in another document.
+    const key = `world.class/${String(doc('Hot Wax')._id)}`;
+    const after = contents();
+    (
+      (button('Flare', after[key] as Obj).damage as Obj).parts as Obj[]
+    )[0].number = 1;
+    expect(after).toEqual(before);
+    expect(w.log).toEqual([
+      {
+        action: 'write',
+        pack: 'world.class',
+        documents: ['Hot Wax'],
+        remove: [],
+      },
+    ]);
+  });
+
+  it('after it the entry is up to date, and an edit that was kept stays listed as an edit', async () => {
+    await send(FURY);
+    fileDice(3);
+    gmRange('60');
+    await update();
+    expect(await stands()).toBe('sent');
+    expect(said((await compare()).differences)).toEqual([
+      ['Hot Wax', 'Range', 'foundry', 'foundry'],
+    ]);
+    // The next one still doesn't take it for a change in the file.
+    fileDice(4);
+    expect(said((await compare()).differences)).toEqual([
+      ['Hot Wax', 'Damage', 'file', 'file'],
+      ['Hot Wax', 'Range', 'foundry', 'foundry'],
+    ]);
+    await update();
+    expect([dice(button()), range(button())]).toEqual([4, '60']);
+  });
+
+  it('two in a row, with an activity put ahead of another in between: each keeps its id and its edits', async () => {
+    const activities = (...all: Obj[]) =>
+      void (list(brew, 'foundrySubclassFeature')[0].activities = all);
+    activities(flare('Flare'), flare('Drip'));
+    await send(FURY);
+    const ids = () =>
+      Object.fromEntries(buttons(doc('Hot Wax')).map((a) => [a.name, a._id]));
+    const { Flare, Drip } = ids();
+    gmRange('60');
+    // A build's ids follow position, so this one gets Flare's.
+    activities(flare('Melt'), flare('Flare', 2), flare('Drip'));
+    await update();
+    expect(ids()).toMatchObject({ Flare, Drip });
+    expect([dice(button()), range(button())]).toEqual([2, '60']);
+    const { Melt } = ids();
+    w.edit(
+      'Hot Wax',
+      (d) => void ((button('Melt', d).range as Obj).value = '90'),
+    );
+    activities(
+      flare('Singe'),
+      flare('Melt', 5),
+      flare('Flare', 3),
+      flare('Drip'),
+    );
+    const c = await compare();
+    expect(said(c.differences)).toEqual([
+      ['Hot Wax › Flare', 'Damage', 'file', 'file'],
+      ['Hot Wax › Flare', 'Range', 'foundry', 'foundry'],
+      ['Hot Wax › Melt', 'Damage', 'file', 'file'],
+      ['Hot Wax › Melt', 'Range', 'foundry', 'foundry'],
+      ['Hot Wax › Singe', 'New', 'file', 'file'],
+    ]);
+    await update();
+    expect(ids()).toMatchObject({ Flare, Drip, Melt });
+    expect(
+      ['Flare', 'Melt', 'Singe', 'Drip'].map((n) => [
+        dice(button(n)),
+        range(button(n)),
+      ]),
+    ).toEqual([
+      [3, '60'],
+      [5, '90'],
+      [1, '30'],
+      [1, '30'],
+    ]);
+    expect(said((await compare()).differences).map((d) => d[2])).toEqual([
+      'foundry',
+      'foundry',
+    ]);
+  });
+
+  it('an edit in Foundry after the list was made comes back as a new list, and nothing is written', async () => {
+    await send(FURY);
+    fileDice(3);
+    const c = await compare();
+    gmRange('60');
+    const before = [contents(), kept()];
+    w.log.length = 0;
+    const got = await updateEntry(c, {}, w.io);
+    expect('changed' in got && said(got.changed.differences)).toEqual([
+      ['Hot Wax', 'Damage', 'file', 'file'],
+      ['Hot Wax', 'Range', 'foundry', 'foundry'],
+    ]);
+    expect([contents(), kept()]).toEqual(before);
+    expect(w.log).toEqual([]);
+    expect(await undoOf(target(FURY))).toBeNull();
+  });
+
+  it('so does one that leaves nothing to write', async () => {
+    await send(FURY);
+    fileDice(3);
+    const c = await compare();
+    w.edit(
+      'Hot Wax',
+      (d) =>
+        void (((button('Flare', d).damage as Obj).parts as Obj[])[0].number =
+          3),
+    );
+    const got = await updateEntry(c, {}, w.io);
+    expect('changed' in got && got.changed.differences).toEqual([]);
+  });
+
+  it('so does a change in the file: only what was shown is written', async () => {
+    await send(FURY);
+    fileDice(3);
+    const c = await compare();
+    fileDice(9);
+    const got = await updateEntry(c, {}, w.io);
+    expect('changed' in got && got.changed.differences[0].file).toContain(
+      '9d6',
+    );
+    expect(dice(button())).toBe(1);
+  });
+
+  it('a document edited while it runs is left as it is, and named; the others are written', async () => {
+    await send(FURY);
+    fileDice(3);
+    list(brew, 'subclassFeature')[1].entries = ['You go very dark.'];
+    const c = await compare();
+    let reads = 0;
+    // The first read is the check, the second comes right before the write.
+    w.hooks.before = (action) => {
+      if (action === 'read' && ++reads === 2) gmRange('60');
+    };
+    const out = await update(FURY, undefined, c);
+    w.hooks.before = () => undefined;
+    expect(out.packs[0].failed).toEqual([
+      {
+        name: 'Hot Wax',
+        error:
+          'It was edited in Foundry while this ran, so it was left as it is.',
+      },
+    ]);
+    expect([dice(button()), range(button())]).toEqual([1, '60']);
+    expect(text(doc('Snuff'))).toContain('very dark');
+    // It's asked again, and Undo doesn't take the edit away.
+    expect(said((await compare()).differences)).toEqual([
+      ['Hot Wax', 'Damage', 'file', 'file'],
+      ['Hot Wax', 'Range', 'foundry', 'foundry'],
+    ]);
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect(range(button())).toBe('60');
+    expect(text(doc('Snuff'))).not.toContain('very dark');
+  });
+
+  it('needs a pick for each difference without a copy', async () => {
+    await send(FURY);
+    disk.copies = {};
+    fileDice(3);
+    gmRange('60');
+    const c = await compare();
+    expect(c.noCopy).toBe(true);
+    expect(said(c.differences)).toEqual([
+      ['Hot Wax', 'Damage', 'unknown', null],
+      ['Hot Wax', 'Range', 'unknown', null],
+    ]);
+    await expect(
+      updateEntry(
+        c,
+        { [c.differences.find((d) => d.what === 'Damage')!.id]: 'file' },
+        w.io,
+      ),
+    ).rejects.toThrow('Pick a version first: Hot Wax, Range.');
+    expect(dice(button())).toBe(1);
+    await update(FURY, (d) => (d.what === 'Damage' ? 'file' : 'foundry'), c);
+    expect([dice(button()), range(button())]).toEqual([3, '60']);
+    const next = await compare();
+    expect(next.noCopy).toBe(false);
+    expect(said(next.differences)).toEqual([
+      ['Hot Wax', 'Range', 'foundry', 'foundry'],
+    ]);
+  });
+
+  it('copies older than their line count as none: the send stopped before it kept them', async () => {
+    await send(FURY);
+    fileDice(3);
+    line()!.at = '2999-01-01T00:00:00.000Z';
+    expect((await compare()).noCopy).toBe(true);
+  });
+
+  it('opens no compendium the world has, and leaves its folders alone', async () => {
+    await send(FURY);
+    const [id] = [...w.folders].find(([, f]) => f.name === 'Guild of Fury')!;
+    w.folders.set(id, { ...w.folders.get(id), name: 'Renamed by the GM' });
+    list(brew, 'subclassFeature').push({
+      ...feature('Taper', 15),
+      entries: ['You taper.'],
+    });
+    (list(brew, 'subclass')[0].subclassFeatures as string[]).push(
+      featureRef('Taper', 15),
+    );
+    w.log.length = 0;
+    expect(said((await compare()).differences)).toContainEqual([
+      'Taper',
+      'New feature',
+      'file',
+      'file',
+    ]);
+    await update();
+    expect(doc('Taper').folder).toBe(doc('Hot Wax').folder);
+    expect(w.folders.get(id)!.name).toBe('Renamed by the GM');
+    expect(w.log.map((l) => l.action)).toEqual(['write']);
+    expect(await stands()).toBe('sent');
+    expect(line()!.docs).toHaveLength(5);
+  });
+
+  it('a creature keeps the gear it was sent with, and what changed in the gear since is listed', async () => {
+    const lantern = (weight: number): Obj => ({
+      _id: 'gearItem00000001',
+      name: 'Lantern',
+      type: 'loot',
+      system: { quantity: 1, weight: { value: weight } },
+      effects: [],
+      flags: {},
+    });
+    const uuid = 'Compendium.reef.gear.Item.gearItem00000001';
+    w.gear.set(uuid, lantern(2));
+    brew.monster = [wisp('It glows.')];
+    // The build's own link to its gear, as the exporter writes one the world has.
+    const { writePack, readPack } = w.io;
+    const linked = (d: Obj): Obj =>
+      d.type === 'npc' && !(d.items as Obj[]).some((i) => i.name === 'Lantern')
+        ? {
+            ...d,
+            items: [
+              ...(d.items as Obj[]),
+              {
+                _id: 'lanternOfWisp001',
+                name: 'Lantern',
+                type: 'loot',
+                system: {},
+                flags: {
+                  'foundry-homebrew-bridge': { compendiumSource: uuid },
+                },
+              },
+            ],
+          }
+        : d;
+    w.io.writePack = (c, pack, documents, ...rest) =>
+      writePack(c, pack, documents.map(linked), ...rest);
+    w.io.readPack = (c, pack, ids, documents = []) =>
+      readPack!(c, pack, ids, documents.map(linked));
+    await send('Ember Wisp');
+    expect(said((await compare('Ember Wisp')).differences)).toEqual([]);
+    w.gear.set(uuid, lantern(5));
+    const c = await compare('Ember Wisp');
+    expect(said(c.differences)).toEqual([
+      ['Ember Wisp › Lantern', 'Weight', 'file', 'file'],
+    ]);
+    await update('Ember Wisp');
+    expect(
+      (
+        (doc('Ember Wisp').items as Obj[]).find((i) => i.name === 'Lantern')!
+          .system as Obj
+      ).weight,
+    ).toEqual({ value: 5 });
+    expect(said((await compare('Ember Wisp')).differences)).toEqual([]);
+  });
+});
+
+describe('whole documents', () => {
+  const dropFeature = () => {
+    list(brew, 'subclassFeature').splice(1, 1);
+    (list(brew, 'subclass')[0].subclassFeatures as string[]).splice(1, 1);
+  };
+
+  it('a feature deleted in Foundry stays deleted, and the entry doesn\'t read "removed"', async () => {
+    await send(FURY);
+    w.remove('Snuff');
+    fileDice(2);
+    expect(await stands()).toBe('removed');
+    expect(said((await compare()).differences)).toContainEqual([
+      'Snuff',
+      'Removed in Foundry',
+      'foundry',
+      'foundry',
+    ]);
+    await update();
+    expect(w.named('Snuff')).toEqual([]);
+    expect(await stands()).toBe('sent');
+    // Also the next time, and when its text changes.
+    expect(said((await compare()).differences)).toEqual([
+      ['Snuff', 'Removed in Foundry', 'foundry', 'foundry'],
+    ]);
+    list(brew, 'subclassFeature')[1].entries = ['You go very dark.'];
+    expect(said((await compare()).differences)).toEqual([
+      ['Snuff', 'Removed in Foundry', 'both', 'foundry'],
+    ]);
+    await update();
+    expect(w.named('Snuff')).toEqual([]);
+    expect(said((await compare()).differences)).toEqual([
+      ['Snuff', 'Removed in Foundry', 'foundry', 'foundry'],
+    ]);
+    await update(FURY, () => 'file');
+    expect(text(doc('Snuff'))).toContain('very dark');
+    expect(await stands()).toBe('sent');
+    expect(said((await compare()).differences)).toEqual([]);
+  });
+
+  it("one deleted in Foundry isn't new when no copy was kept", async () => {
+    await send(FURY);
+    disk.copies = {};
+    w.remove('Snuff');
+    expect(said((await compare()).differences)).toEqual([
+      ['Snuff', 'Removed in Foundry', 'foundry', 'foundry'],
+    ]);
+  });
+
+  it('one that left the file stays unless picked, and is listed no more after an update', async () => {
+    await send(FURY);
+    dropFeature();
+    const c = await compare();
+    expect(said(c.differences)).toContainEqual([
+      'Snuff',
+      'Not in this file any more',
+      'file',
+      'foundry',
+    ]);
+    await update(FURY, undefined, c);
+    expect(w.named('Snuff')).toHaveLength(1);
+    expect(said((await compare()).differences)).toEqual([]);
+    expect(line()!.docs).toHaveLength(3);
+    expect(
+      Object.values(disk.copies[`${WORLD.key} world.class`]).map(
+        (k) => k.sent.name,
+      ),
+    ).not.toContain('Snuff');
+  });
+
+  it('one picked for removal goes; one Foundry keeps is named, and asked again', async () => {
+    await send(FURY);
+    dropFeature();
+    w.undeletable.add('Snuff');
+    const out = await update(FURY, () => 'file');
+    expect(out.packs[0].notRemoved).toEqual([
+      { name: 'Snuff', error: 'It is locked.' },
+    ]);
+    expect(out.packs[0].failed).toEqual([]);
+    const again = await compare();
+    expect(said(again.differences)).toEqual([
+      ['Snuff', 'Not in this file any more', 'file', 'foundry'],
+    ]);
+    w.undeletable.clear();
+    await update(FURY, () => 'file', again);
+    expect(w.named('Snuff')).toEqual([]);
+    expect(await stands()).toBe('sent');
+    expect(said((await compare()).differences)).toEqual([]);
+  });
+
+  it('one can go from a compendium nothing of the entry goes to any more', async () => {
+    brew.feat = [{ name: 'Wick Eater', source: S, entries: ['You eat it.'] }];
+    brew.foundryFeat = [
+      {
+        name: 'Wick Eater',
+        source: S,
+        subEntities: {
+          item: [
+            {
+              name: 'Tallow',
+              source: S,
+              type: 'G',
+              rarity: 'none',
+              entries: ['Yum.'],
+            },
+          ],
+        },
+      },
+    ];
+    await send('Wick Eater');
+    expect(line('Wick Eater')!.docs.map((d) => d.split('.')[2])).toEqual([
+      'feat',
+      'item',
+    ]);
+    delete brew.foundryFeat;
+    const c = await compare('Wick Eater');
+    expect(said(c.differences)).toContainEqual([
+      'Tallow',
+      'Not in this file any more',
+      'file',
+      'foundry',
+    ]);
+    await update('Wick Eater', () => 'file', c);
+    expect(w.named('Tallow')).toEqual([]);
+    expect(line('Wick Eater')!.docs).toHaveLength(1);
+    expect(said((await compare('Wick Eater')).differences)).toEqual([]);
+    expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('done');
+    expect(w.named('Tallow')).toHaveLength(1);
+  });
+
+  it('a new one goes into a compendium made for it, which Undo leaves empty', async () => {
+    brew.feat = [{ name: 'Wick Eater', source: S, entries: ['You eat it.'] }];
+    await send('Wick Eater');
+    const before = { docs: contents(), rows: kept().rows };
+    brew.foundryFeat = [
+      {
+        name: 'Wick Eater',
+        source: S,
+        subEntities: {
+          item: [
+            {
+              name: 'Tallow',
+              source: S,
+              type: 'G',
+              rarity: 'none',
+              entries: ['Yum.'],
+            },
+          ],
+        },
+      },
+    ];
+    const c = await compare('Wick Eater');
+    expect(said(c.differences)).toContainEqual([
+      'Tallow',
+      'New',
+      'file',
+      'file',
+    ]);
+    // Left out, no compendium is made for it.
+    w.log.length = 0;
+    await update('Wick Eater', () => 'foundry', c);
+    expect(w.log).toEqual([]);
+    // With only what links to it picked, the link has somewhere to go once it's there.
+    await update('Wick Eater', (d) =>
+      d.heading === 'Tallow' ? 'foundry' : 'file',
+    );
+    expect(JSON.stringify(doc('Wick Eater'))).toContain(
+      'Compendium.world.item.Item.',
+    );
+    expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('done');
+    w.drop('world.item');
+    await update('Wick Eater', () => 'file');
+    expect(line('Wick Eater')!.docs).toContain(
+      `Compendium.world.item.Item.${String(doc('Tallow')._id)}`,
+    );
+    expect(JSON.stringify([...w.docs.values()])).not.toContain(
+      'Compendium.new.',
+    );
+    expect(await stands('Wick Eater')).toBe('sent');
+    expect(said((await compare('Wick Eater')).differences)).toEqual([]);
+    expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('done');
+    expect(contents()).toEqual(before.docs);
+    expect(w.kinds.has('world.item')).toBe(true);
+  });
+
+  it("a feature another entry has now isn't offered for removal", async () => {
+    await send(FURY);
+    await send('Spark');
+    // As one it once brought along would be; the spell's row has it.
+    line()!.docs.push(line('Spark')!.docs[0]);
+    expect(said((await compare()).differences)).toEqual([]);
+  });
+});
+
+describe('what Foundry refuses', () => {
+  const texts = (...all: string[]) =>
+    all.forEach(
+      (e, i) => void (list(brew, 'subclassFeature')[i].entries = [e]),
+    );
+
+  it('keeps its old version and copy, and is named', async () => {
+    await send(FURY);
+    const was = kept();
+    const old = contents();
+    texts('You drip on.', 'You go very dark.');
+    w.refuse.add('Hot Wax');
+    const out = await update();
+    expect(out.packs[0].failed).toEqual([
+      { name: 'Hot Wax', error: 'no (the earlier one was kept)' },
+    ]);
+    const id = String(doc('Hot Wax')._id);
+    expect(contents()[`world.class/${id}`]).toEqual(old[`world.class/${id}`]);
+    const pack = `${WORLD.key} world.class`;
+    expect(disk.copies[pack][id]).toEqual(was.copies[pack][id]);
+    // The entry isn't whole, so its line is the old one; what went has its new copy.
+    expect(line()).toEqual(was.rows![idOf(FURY)]);
+    expect(said((await compare()).differences)).toEqual([
+      ['Hot Wax', 'Description', 'file', 'file'],
+    ]);
+    w.refuse.clear();
+    await update();
+    expect(text(doc('Hot Wax'))).toContain('drip on');
+    expect(await stands()).toBe('sent');
+  });
+
+  it('is told by what is there: of two by one name, the other has its new copy', async () => {
+    // The subclass and one of its features.
+    list(brew, 'subclassFeature')[1] = {
+      ...feature('Guild of Fury', 7),
+      entries: ['You rage.'],
+    };
+    const refs = list(brew, 'subclass')[0].subclassFeatures as string[];
+    refs[1] = featureRef('Guild of Fury', 7);
+    await send(FURY);
+    const [own, rage] = ['subclass', 'feat'].map((type) =>
+      w.named('Guild of Fury').find((d) => d.type === type)!,
+    );
+    const gutter = String(doc('Gutter')._id);
+    texts('You drip.', 'You rage on.');
+    refs.pop();
+    w.refuse.add(String(rage._id));
+    await update(FURY, () => 'file');
+    const sent = (d: Obj) =>
+      disk.copies[`${WORLD.key} world.class`][String(d._id)].sent;
+    expect(text(sent(rage))).toBe('<p>You rage.</p>');
+    expect([
+      JSON.stringify(own).includes(gutter),
+      JSON.stringify(sent(own)).includes(gutter),
+    ]).toEqual([true, false]);
+    expect(said((await compare()).differences)).toEqual([
+      ['Guild of Fury', 'Description', 'file', 'file'],
+    ]);
+  });
+
+  it("one that couldn't be put back either is back after Undo", async () => {
+    await send(FURY);
+    const old = contents();
+    texts('You drip on.');
+    w.refuse.add('Hot Wax');
+    w.lost.add('Hot Wax');
+    const out = await update();
+    expect(out.packs[0].failed[0].error).toContain("couldn't be put back");
+    expect(w.named('Hot Wax')).toEqual([]);
+    w.refuse.clear();
+    w.lost.clear();
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect(contents()).toEqual(old);
+  });
+});
+
+describe('an update that stops partway', () => {
+  /** The deck's table and its cards are in two compendia; both change. */
+  const changeDeck = () => {
+    list(brew, 'deck')[0].entries = ['Draw two.'];
+    list(brew, 'card')[0].entries = ['You sneeze twice.'];
+  };
+  /** Closes the world once the table is written and read back. */
+  const closesAfterTable = () => {
+    w.hooks.before = (action, pack) => {
+      if (action === 'write' && pack === 'world.card') w.state.closed = true;
+    };
+  };
+  const reopen = () => {
+    w.state.closed = false;
+    w.hooks.before = () => undefined;
+  };
+
+  it('the world closes after the first compendium: that one has its new copy, the other its old one, and Undo puts the first back', async () => {
+    await send('Soot Deck');
+    const old = contents();
+    const was = kept();
+    changeDeck();
+    closesAfterTable();
+    await expect(update('Soot Deck')).rejects.toThrow('Foundry went away.');
+    reopen();
+    const copyOf = (pack: string) =>
+      Object.values(disk.copies[`${WORLD.key} ${pack}`])[0];
+    expect(JSON.stringify(copyOf('world.deck').sent)).toContain('Draw two');
+    expect(copyOf('world.card')).toEqual(
+      Object.values(was.copies[`${WORLD.key} world.card`])[0],
+    );
+    expect(line('Soot Deck')).toEqual(was.rows![idOf('Soot Deck')]);
+    // What's left is what a new update would write.
+    expect(
+      said((await compare('Soot Deck')).differences).map((d) => d.slice(1)),
+    ).toEqual([['Text', 'file', 'file']]);
+    expect(await undoUpdate(target('Soot Deck'), {}, w.io)).toBe('done');
+    expect(contents()).toEqual(old);
+    expect(kept()).toEqual(was);
+  });
+
+  it("with the world away before what it wrote can be read back, the copies still tell the GM's edits from the file's changes", async () => {
+    await send(FURY);
+    fileDice(3);
+    gmRange('60');
+    const c = await compare();
+    let written = false;
+    w.hooks.before = (action) => {
+      if (action === 'read' && written) throw new Error('It took too long.');
+      written ||= action === 'write';
+    };
+    await update(FURY, undefined, c);
+    w.hooks.before = () => undefined;
+    expect(said((await compare()).differences)).toEqual([
+      ['Hot Wax', 'Range', 'foundry', 'foundry'],
+    ]);
+    expect(await stands()).toBe('sent');
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect([dice(button()), range(button())]).toEqual([1, '60']);
+  });
+
+  it("doesn't start when what undoes it can't be saved", async () => {
+    await send(FURY);
+    fileDice(3);
+    const before = [contents(), kept()];
+    const c = await compare();
+    disk.noUndo = true;
+    // Room again by the time a compendium is next read, right before it's written.
+    let reads = 0;
+    w.hooks.before = () => void (++reads === 2 && (disk.noUndo = false));
+    await expect(update(FURY, undefined, c)).rejects.toThrow(
+      'The disk is full.',
+    );
+    expect([contents(), kept()]).toEqual(before);
+  });
+
+  it("copies that can't be saved are a warning, and nothing is picked the next time", async () => {
+    await send(FURY);
+    fileDice(3);
+    gmRange('60');
+    disk.noCopies = true;
+    const out = await update();
+    disk.noCopies = false;
+    expect(out.warnings.join()).toContain(
+      "Couldn't keep a copy of what was sent",
+    );
+    expect(said((await compare()).differences)).toEqual([
+      ['Hot Wax', 'Range', 'unknown', null],
+    ]);
+  });
+});
+
+describe('links between the documents of an entry', () => {
+  it("follow a part whose id is Foundry's, and stay alive after the next update", async () => {
+    await send('Soot Deck');
+    // Its cards were sent with other page ids: an older build's, or another name for a card.
+    const renameIds = (value: Obj): Obj =>
+      JSON.parse(
+        JSON.stringify(value).replaceAll(ashId, 'pageOfAsh0000001'),
+      ) as Obj;
+    const cards = () =>
+      [...w.docs].find(([k]) => k.startsWith('world.card/'))![1];
+    const ashId = String((cards().pages as Obj[])[0]._id);
+    for (const [k, d] of w.docs) w.docs.set(k, renameIds(d));
+    disk.copies = renameIds(disk.copies) as typeof disk.copies;
+    expect(said((await compare('Soot Deck')).differences)).toEqual([]);
+    list(brew, 'deck')[0].entries = ['Draw two.'];
+    list(brew, 'card')[0].entries = ['You sneeze twice.'];
+    for (const count of ['twice', 'thrice']) {
+      list(brew, 'card')[0].entries = [`You sneeze ${count}.`];
+      list(brew, 'card')[1].entries = [
+        `You are ${count} as warm. {@card Ash|Soot Deck|${S}}`,
+      ];
+      await update('Soot Deck');
+      const table = [...w.docs].find(([k]) => k.startsWith('world.deck/'))![1];
+      expect(
+        (table.results as Obj[]).map((r) =>
+          String(r.documentUuid).split('.').at(-1),
+        ),
+      ).toEqual((cards().pages as Obj[]).map((p) => p._id));
+      expect((cards().pages as Obj[])[0]._id).toBe('pageOfAsh0000001');
+      expect(said((await compare('Soot Deck')).differences)).toEqual([]);
+    }
+  });
+
+  it('to an entry the world has not got are none, as in a send, and new once it has it', async () => {
+    brew.monster = [wisp(`It knows {@spell Spark|${S}}.`)];
+    await send('Ember Wisp');
+    expect(said((await compare('Ember Wisp')).differences)).toEqual([]);
+    brew.monster = [wisp(`It really knows {@spell Spark|${S}}.`)];
+    await update('Ember Wisp');
+    expect(JSON.stringify(doc('Ember Wisp'))).toContain('really knows');
+    expect(said((await compare('Ember Wisp')).differences)).toEqual([]);
+    await send('Spark');
+    expect(said((await compare('Ember Wisp')).differences)).toEqual([
+      ['Ember Wisp › Lit', 'Description', 'file', 'file'],
+    ]);
+    await update('Ember Wisp');
+    expect(JSON.stringify(doc('Ember Wisp'))).toContain(
+      'Compendium.world.spell.Item.',
+    );
+    expect(await stands('Ember Wisp')).toBe('sent');
+  });
+
+  it('go into a compendium the update makes', async () => {
+    await send('Soot Deck');
+    w.drop('world.card');
+    const c = await compare('Soot Deck');
+    expect(said(c.differences)).toEqual([
+      ['Soot Deck', 'Removed in Foundry', 'foundry', 'foundry'],
+    ]);
+    // Kept as they are, no compendium is made for the cards.
+    w.log.length = 0;
+    await update('Soot Deck', undefined, c);
+    expect(w.log).toEqual([]);
+    const again = await compare('Soot Deck');
+    expect(said(again.differences)).toEqual(said(c.differences));
+    await update('Soot Deck', () => 'file', again);
+    expect(w.log.map((l) => [l.action, l.pack])).toContainEqual([
+      'open',
+      'world.card',
+    ]);
+    const page = (w.named('Soot Deck').find((d) => d.pages)!.pages as Obj[])[0];
+    expect(
+      JSON.stringify(w.named('Soot Deck').find((d) => d.results)),
+    ).toContain(`Compendium.world.card.JournalEntry.`);
+    expect(
+      JSON.stringify(w.named('Soot Deck').find((d) => d.results)),
+    ).toContain(String(page._id));
+    expect(JSON.stringify([...w.docs.values()])).not.toContain(
+      'Compendium.new.',
+    );
+    expect(said((await compare('Soot Deck')).differences)).toEqual([]);
+    expect(await stands('Soot Deck')).toBe('sent');
+  });
+});
+
+describe("a picture that couldn't be copied", () => {
+  beforeEach(() => {
+    brew.item = [
+      {
+        name: 'Moss Ring',
+        source: S,
+        type: 'RG',
+        rarity: 'rare',
+        entries: ['A ring.'],
+      },
+    ];
+  });
+  /** The ring gets a picture, which Foundry can fetch or not. */
+  function addPicture(works: boolean): void {
+    list(brew, 'item')[0].hasFluffImages = true;
+    brew.itemFluff = [
+      {
+        name: 'Moss Ring',
+        source: S,
+        images: [
+          {
+            type: 'image',
+            href: { type: 'external', url: 'https://art.example.com/moss.png' },
+          },
+        ],
+      },
+    ];
+    w.io.pictures = {
+      bridgeFeatures: async () => ['pictureCopy'],
+      copyPictures: async (_c, all) => ({
+        copied: works ? all.map((p) => p.path) : [],
+        present: [],
+        failed: works ? [] : all.map((p) => ({ name: p.path, error: 'Gone' })),
+        left: [],
+      }),
+    };
+  }
+
+  it("leaves Foundry's, and is offered again", async () => {
+    await send('Moss Ring');
+    const icon = doc('Moss Ring').img;
+    addPicture(false);
+    const picture = [['Moss Ring', 'Icon', 'file', 'file']];
+    const c = await compare('Moss Ring');
+    expect(said(c.differences)).toEqual(picture);
+    const out = await update('Moss Ring', undefined, c);
+    expect(out.warnings.join()).toContain("couldn't be copied into Foundry");
+    expect(doc('Moss Ring').img).toBe(icon);
+    expect(said((await compare('Moss Ring')).differences)).toEqual(picture);
+    addPicture(true);
+    await update('Moss Ring');
+    expect(doc('Moss Ring').img).toMatch(/moss-/);
+    expect(said((await compare('Moss Ring')).differences)).toEqual([]);
+  });
+
+  it("isn't put over the GM's own the next time, once that was kept", async () => {
+    await send('Moss Ring');
+    addPicture(false);
+    w.edit('Moss Ring', (d) => Object.assign(d, { img: 'theirs.webp' }));
+    disk.copies = {};
+    await update('Moss Ring', () => 'foundry');
+    expect(said((await compare('Moss Ring')).differences)).toEqual([
+      ['Moss Ring', 'Icon', 'both', 'foundry'],
+    ]);
+  });
+});
+
+describe('undo', () => {
+  /** A change of each kind: one written, one made, one removed. */
+  async function bigUpdate() {
+    await send(FURY, 'Spark');
+    gmRange('60');
+    fileDice(3);
+    list(brew, 'subclassFeature')[1] = {
+      ...feature('Taper', 7),
+      entries: ['You taper.'],
+    };
+    (list(brew, 'subclass')[0].subclassFeatures as string[])[1] = featureRef(
+      'Taper',
+      7,
+    );
+    const before = { docs: contents(), ...kept() };
+    await update(FURY, (d) => (d.what === 'Range' ? 'foundry' : 'file'));
+    expect([
+      dice(button()),
+      w.named('Snuff').length,
+      w.named('Taper').length,
+    ]).toEqual([3, 0, 1]);
+    return before;
+  }
+
+  it('puts back the documents, the log line and the copies', async () => {
+    const before = await bigUpdate();
+    expect(await undoOf(target(FURY))).toEqual({ at: line()!.at });
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect({ docs: contents(), ...kept() }).toEqual(before);
+    expect(await undoOf(target(FURY))).toBeNull();
+    await expect(undoUpdate(target(FURY), {}, w.io)).rejects.toThrow(
+      'There is no update to undo.',
+    );
+  });
+
+  it("says so when Foundry changed since, and then does nothing unless it's told to", async () => {
+    const before = await bigUpdate();
+    gmRange('90');
+    const now = [contents(), kept()];
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('changed');
+    expect([contents(), kept()]).toEqual(now);
+    expect(await undoUpdate(target(FURY), { evenIfChanged: true }, w.io)).toBe(
+      'done',
+    );
+    expect({ docs: contents(), ...kept() }).toEqual(before);
+  });
+
+  it('leaves a document the update never wrote as it is now', async () => {
+    await bigUpdate();
+    w.edit('Gutter', (d) => setText(d, '<p>Theirs.</p>'));
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect(text(doc('Gutter'))).toBe('<p>Theirs.</p>');
+  });
+
+  it("says when the compendium is gone, unless there's nothing to put in it", async () => {
+    await bigUpdate();
+    w.drop('world.class');
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('changed');
+    await expect(
+      undoUpdate(target(FURY), { evenIfChanged: true }, w.io),
+    ).rejects.toThrow("hasn't got this compendium any more");
+
+    // One the update made for the entry's first documents there.
+    await update('Soot Deck');
+    expect(line('Soot Deck')).toBeTruthy();
+    w.drop('world.deck');
+    w.drop('world.card');
+    expect(await undoUpdate(target('Soot Deck'), {}, w.io)).toBe('done');
+    expect(line('Soot Deck')).toBeUndefined();
+  });
+
+  it('that stops partway can be tried again', async () => {
+    const before = await bigUpdate();
+    disk.noCopies = true;
+    await expect(undoUpdate(target(FURY), {}, w.io)).rejects.toThrow(
+      'The disk is full.',
+    );
+    expect(contents()).toEqual(before.docs);
+    disk.noCopies = false;
+    w.log.length = 0;
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    // The documents were back already.
+    expect(w.log).toEqual([]);
+    expect({ docs: contents(), ...kept() }).toEqual(before);
+  });
+
+  it("names what Foundry won't take back or delete, and keeps the undo", async () => {
+    const before = await bigUpdate();
+    w.undeletable.add('Taper');
+    w.refuse.add('Snuff');
+    await expect(undoUpdate(target(FURY), {}, w.io)).rejects.toThrow(
+      /didn't put these back: (Taper, Snuff|Snuff, Taper)\./,
+    );
+    w.undeletable.clear();
+    w.refuse.clear();
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect({ docs: contents(), ...kept() }).toEqual(before);
+  });
+
+  it('keeps the line of an entry sent since', async () => {
+    await bigUpdate();
+    await send('Spark');
+    const spark = line('Spark');
+    const { at } = disk.log.worlds[WORLD.key];
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect(line('Spark')).toEqual(spark);
+    expect(disk.log.worlds[WORLD.key].at).toBe(at);
+  });
+});

@@ -7,6 +7,7 @@
  *   GET ?files=1        → IntakeFiles            what the Send to Foundry page reads
  *   GET ?sends=1        → { log }                what Send to Foundry has ticked and sent
  *   GET ?copies=<world>&pack=<id> → { copies }   a compendium's documents as last sent there
+ *   GET ?undo=<world>&row=<id> → { undo }     what an entry's last update there replaced, or null
  *   GET ?prompt=<call>  → { text }               a call's prompt file, or null
  *   PUT { call, text }  → { path }               keep a pasted reply for a call
  *   POST { op: 'replies', calls }                → { replies }   these calls' replies
@@ -23,6 +24,7 @@
  *   POST { op: 'send-ticked', all, ticked }      → { ok }        the entries ticked on Send to Foundry
  *   POST { op: 'send-log', update }              → { ok }        what a send put in a world
  *   POST { op: 'copies', update }                → { ok }        the documents themselves, a slice of a compendium's
+ *   POST { op: 'entry-undo', update }            → { ok }        keep what an update replaces, or add to it
  *   GET ?source=1       → { source }             a build's kept input (source/)
  *   POST { op: 'build-source', source }          → { ok }        keep a build's input
  *   POST { op: 'build-result', call, result }    → { ok }        a build request's checked records
@@ -34,6 +36,7 @@ import { json } from '@sveltejs/kit';
 import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
 import {
   intakeOverlayFor,
+  getEntryUndo,
   getSentCopies,
   keepPastedReply,
   listCalls,
@@ -46,6 +49,7 @@ import {
   readReplies,
   recordSent,
   saveDecision,
+  saveEntryUndo,
   saveSentCopies,
   undoLastDecision,
   retireCalls,
@@ -65,6 +69,7 @@ import {
 import { workingBrewPath } from '#lib/services/homebrew-deploy.ts';
 import type { SentUpdate } from '#lib/engine/foundry/send-log.ts';
 import type { CopiesUpdate } from '#lib/engine/foundry/sent-copies.ts';
+import type { UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
 import type { BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
 import type { IntakeOverlay, IntakeResultFile, IntakeState } from '#lib/engine/intake/index.ts';
 import type { IntakeCallFile } from '#lib/services/intake-service.ts';
@@ -82,6 +87,8 @@ export const GET = apiHandler(async ({ params, url }) => {
       throw badRequest(errorText(e));
     }
   }
+  const undoIn = url.searchParams.get('undo');
+  if (undoIn !== null) return json({ undo: await getEntryUndo(file, undoIn, url.searchParams.get('row') ?? '') });
   const prompt = url.searchParams.get('prompt');
   if (prompt) {
     try {
@@ -155,6 +162,12 @@ export const POST = apiHandler(async ({ params, request }) => {
       } catch (e) {
         throw badRequest(errorText(e));
       }
+      return json({ ok: true });
+    }
+    case 'entry-undo': {
+      const u = body.update;
+      if (!isObj(u) || typeof u.world !== 'string' || typeof u.row !== 'string') throw badRequest('Expected { update: { world, row } }.');
+      await saveEntryUndo(file, u as unknown as UndoUpdate);
       return json({ ok: true });
     }
     case 'call-size': {

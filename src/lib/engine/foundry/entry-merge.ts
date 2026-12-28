@@ -1,0 +1,156 @@
+/**
+ * engine/foundry/entry-merge.ts: doc-merge.ts over all the documents of an
+ * entry, and what an update makes of each.
+ *
+ * LINKS TO A PART OF ANOTHER DOCUMENT
+ *   A deck's table links to its cards' pages. `compareDoc` gives the file's
+ *   parts Foundry's ids and mends the links inside the document; those in the
+ *   entry's other documents follow here, before they're compared, or each would
+ *   read as a change and be written as a dead link. A link from another entry
+ *   isn't seen.
+ *
+ * WHAT IS KEPT AFTER
+ *   `sent` is the file's version, with Foundry's ids. `stored` is what Foundry
+ *   has, with the file's value for each difference left as Foundry's, so that
+ *   reads as an edit the next time. A difference that couldn't be settled
+ *   (`later`) keeps what was kept before, so it's listed the same again.
+ *
+ * Pure.
+ */
+import { isObj, type Obj } from '../../util.ts';
+import {
+  compareDoc,
+  takeUnits,
+  type Difference,
+  type Versions,
+} from './doc-merge.ts';
+import { partsIn, STEP_KINDS } from './doc-parts.ts';
+
+/** One document of an entry; `versions` as `packRead` gives them. */
+export interface EntryDoc {
+  name: string;
+  versions: Versions;
+}
+
+/** New part ids, by the document's id and each step to the part. */
+type Moved = ReadonlyMap<string, string>;
+
+/** A link's document, and the steps to a part of it. */
+const PART_LINK =
+  /(Compendium\.[\w-]+\.[\w-]+\.[A-Za-z]+\.)([A-Za-z0-9]{16})((?:\.[A-Za-z]+\.[A-Za-z0-9]{16})+)/g;
+
+/** `doc` with its links to other documents' parts as `moved` has them. */
+function followParts(doc: Obj, moved: Moved): Obj {
+  const relink = (text: string): string =>
+    text.replace(PART_LINK, (link, start: string, id: string, rest: string) => {
+      // `compareDoc` mends the links inside a document.
+      if (id === doc._id) return link;
+      let at = id;
+      const steps = rest.slice(1).split('.');
+      for (let i = 1; i < steps.length; i += 2) {
+        at += `|${STEP_KINDS.get(steps[i - 1])}:${steps[i]}`;
+        steps[i] = moved.get(at) ?? steps[i];
+      }
+      return `${start}${id}.${steps.join('.')}`;
+    });
+  const walk = (value: unknown): unknown => {
+    if (typeof value === 'string') return relink(value);
+    if (Array.isArray(value)) return value.map(walk);
+    if (!isObj(value)) return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, walk(v)]),
+    );
+  };
+  return moved.size ? (walk(doc) as Obj) : doc;
+}
+
+/** The parts whose id is another in `after`, which has the same ones in the same order. */
+function movedIn(before: Obj, after: Obj): [string, string][] {
+  const walk = (a: Obj, b: Obj, at: string): [string, string][] => {
+    const theirs = partsIn(b);
+    return partsIn(a).flatMap((p, i) => {
+      const path = `${at}|${p.kind}:${p.id}`;
+      const own: [string, string][] =
+        p.id === theirs[i].id ? [] : [[path, theirs[i].id]];
+      return p.kind === 'items'
+        ? [...own, ...walk(p.data, theirs[i].data, path)]
+        : own;
+    });
+  };
+  return walk(before, after, String(before._id));
+}
+
+/** A part paired by what it links to can move once that has: rarely twice. */
+const PASSES = 4;
+
+/** What differs in an entry's documents, by `docKey`, and each one's `file` as `takeUnits` takes it. */
+export function compareDocs(docs: Readonly<Record<string, EntryDoc>>): {
+  differences: Difference[];
+  files: Record<string, Obj | null>;
+} {
+  let moved: Moved = new Map();
+  for (let pass = 1; ; pass++) {
+    const compared = Object.entries(docs).map(([key, d]) => {
+      const { file } = d.versions;
+      const versions = {
+        ...d.versions,
+        file: file && followParts(file, moved),
+      };
+      return { key, was: file, ...compareDoc(key, d.name, versions) };
+    });
+    const now = new Map(
+      compared.flatMap(({ was, file }) =>
+        was && file ? movedIn(was, file) : [],
+      ),
+    );
+    const settled =
+      now.size === moved.size &&
+      [...now].every(([part, id]) => moved.get(part) === id);
+    if (settled || pass === PASSES)
+      return {
+        differences: compared.flatMap((c) => c.differences),
+        files: Object.fromEntries(
+          compared.map(({ key, file }) => [
+            key,
+            file && !settled ? followParts(file, now) : file,
+          ]),
+        ),
+      };
+    moved = now;
+  }
+}
+
+/** A document's differences, by what becomes of each. */
+export interface Settled {
+  /** The file's goes to Foundry. */
+  take: Difference[];
+  /** Foundry's stays, by choice. */
+  keep: Difference[];
+  /** Foundry's stays, and it's asked again. */
+  later: Difference[];
+}
+
+/** What an update makes of a document both sides have; `file`: `compareDocs`' one. */
+export function mergeDoc(
+  { sent, stored, foundry }: Versions & { foundry: Obj },
+  file: Obj,
+  { take, keep, later }: Settled,
+): { write: Obj; sent: Obj; stored: (now: Obj) => Obj } {
+  return {
+    write: takeUnits(foundry, file, take),
+    sent: takeUnits(file, sent ?? foundry, later),
+    stored: (now) =>
+      takeUnits(takeUnits(now, file, keep), stored ?? sent ?? now, later),
+  };
+}
+
+/** `value` without version stamps, which each write sets anew. */
+export function unstamped(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(unstamped);
+  if (!isObj(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([k]) => k !== '_stats')
+      .map(([k, v]) => [k, unstamped(v)]),
+  );
+}

@@ -31,6 +31,11 @@
  *   on Send to Foundry). The whole book is built either way, so what goes is
  *   the same as in a whole send; a trial build before it says which compendia
  *   to open, as none is made for nothing.
+ *
+ * KEEPING WHAT'S THERE
+ *   `merge` says what is written in place of each compendium's documents, and
+ *   what is deleted (lib/foundry-update.ts). `buildForWorld` is the build alone,
+ *   to compare with what the world has.
  */
 import '#lib/engine/renderer-facts.ts';
 import {
@@ -72,6 +77,7 @@ import {
 import { docKey } from '#lib/engine/foundry/send-rows.ts';
 import { textHash } from '#lib/engine/intake/state.ts';
 import { bringPictures, type PictureIo } from '#lib/foundry-pictures.ts';
+import type { Obj } from '#lib/util.ts';
 import { siteDataPaths } from '#lib/engine/json-renderer/api/site.ts';
 import {
   brewRules,
@@ -79,6 +85,7 @@ import {
   exportableTypes,
   exportForFoundry,
   FOUNDRY_TYPES,
+  usePictures,
   writeBatches,
   type ExportedDocument,
   type ExportedPack,
@@ -183,6 +190,8 @@ export interface PackOutcome {
   written: number;
   replaced: number;
   failed: { name: string; error: string }[];
+  /** Documents `merge` took out that Foundry kept. */
+  notRemoved?: { name: string; error: string }[];
   /** What the exporter couldn't carry over, per document. */
   notes: { name: string; notes: string[] }[];
   /** Where the compendium sits in the Compendium sidebar (bridge 1.15.0). */
@@ -241,9 +250,38 @@ export interface ExportRequest {
   /** Compendia an earlier send made, by type key: where links to what isn't
    * opened now point. */
   knownPacks?: Record<string, string>;
+  /** What to write in place of a compendium's documents, their pictures set.
+   * Asked just before each is written. Not with `clear`. */
+  merge?: (p: { key: string; pack: string; documents: ExportedDocument[]; folders: PackFolder[] }) => Promise<MergedPack>;
+  /** Compendia nothing may go to that `merge` is asked about too: a document
+   * of theirs has left the file. Written first. */
+  leaving?: { key: string; pack: string }[];
   /** After each compendium is written. */
   onWritten?: (w: WrittenPack) => Promise<void>;
   onProgress?: (p: ExportProgress) => void;
+}
+
+/** What `merge` makes of a compendium's documents. */
+export interface MergedPack {
+  write: Obj[];
+  /** Ids of documents to delete. */
+  remove: string[];
+  /** The file's version of each document, with Foundry's part ids: what to keep as `sent`. */
+  sent: Record<string, Obj>;
+  /** What to keep as `stored`; `now`: what Foundry has after writing, null for one it hasn't. */
+  stored: (id: string, now: Obj | null) => Obj;
+  /** Kept out of the world by choice. */
+  absent: string[];
+  /** Ids of documents that left the file: their copies go. */
+  left: string[];
+  /** Not written, as they changed in Foundry meanwhile. */
+  skipped: { name: string; error: string }[];
+  /** Foundry's documents as they were just before, which tell a refused one from one it took. */
+  before: Record<string, Obj>;
+  /** The folders its new documents need. One of Foundry's isn't sent: that would undo a GM's name for it. */
+  folders: PackFolder[];
+  /** After writing: what Foundry has of each one written or deleted. */
+  onWritten?: (now: ReadonlyMap<string, Obj | null>) => Promise<void>;
 }
 
 /** What one compendium was asked to take, and what it refused. */
@@ -257,6 +295,10 @@ export interface WrittenPack {
   documents: { id: string; name: string; data: ExportedDocument['data'] }[];
   /** By name: the bridge doesn't say which of two documents of one name. */
   refused: string[];
+  /** What was written in place of `documents`. */
+  merged?: MergedPack;
+  /** Ids of those it was to delete and didn't. */
+  notRemoved?: string[];
 }
 
 /** What an export reads and writes through; lib/api by default, a fake in tests. */
@@ -296,6 +338,7 @@ export interface ExportIo {
     pack: string,
     documents: Record<string, unknown>[],
     folders?: Record<string, unknown>[],
+    remove?: string[],
   ) => Promise<PackWriteResult>;
   /** Reads documents back from a compendium (bridge 1.20.0; fails with an
    * older one). None: a send keeps no copy of what Foundry stored. */
@@ -409,25 +452,24 @@ export const TRIAL_PACKS: Readonly<Record<string, string>> = Object.fromEntries(
 
 const keyOf = (pack: ExportedPack, d: ExportedDocument): string => docKey(pack.key, d.data._id);
 
-type PackFolder = NonNullable<ExportedPack['folders']>[number];
+export type PackFolder = NonNullable<ExportedPack['folders']>[number];
 
-/** The folders these documents are in, and the folders those are in. */
-function foldersInUse(folders: PackFolder[], documents: ExportedDocument[]): PackFolder[] {
+/** The folders these documents are in, and the folders those are in, up to one that's `there`. */
+export function foldersInUse(folders: PackFolder[], documents: { data: Obj }[], there: ReadonlySet<unknown> = new Set()): PackFolder[] {
   const byId = new Map(folders.map((f) => [f._id, f]));
   const used = new Set<string>();
   for (const d of documents)
-    for (let f = byId.get(String(d.data.folder ?? '')); f && !used.has(f._id); f = byId.get(f.folder ?? ''))
+    for (let f = byId.get(String(d.data.folder ?? '')); f && !used.has(f._id) && !there.has(f._id); f = byId.get(f.folder ?? ''))
       used.add(f._id);
   return folders.filter((f) => used.has(f._id));
 }
 
-export async function runFoundryExport(
-  req: ExportRequest,
-  io: ExportIo = apiIo,
-): Promise<ExportOutcome> {
-  const started = performance.now();
-  const progress = (step: string, done = 0, total = 0) =>
-    req.onProgress?.({ step, done, total });
+/** What every build needs, read from the app and the world, and the build itself. */
+async function readyToBuild(
+  req: Pick<ExportRequest, 'file' | 'clientId' | 'references' | 'worldTargets'>,
+  io: ExportIo,
+  progress: (step: string) => void,
+) {
   progress('Reading the file');
   const { brew, intakeMissing, warnings } = await brewAsExported(req.file, io);
   progress('Loading the official records it copies');
@@ -452,18 +494,6 @@ export async function runFoundryExport(
     parentFolder: '',
     colors: false,
   };
-  const folder = sidebarFolder(
-    req.folder,
-    req.folderName?.trim() || source.full || source.json || req.file,
-    layout.parentFolder,
-  );
-  const renameFolder = req.folder === undefined && !!req.folderName?.trim();
-  // Open (or make) each compendium first: documents that link to each other
-  // need the compendium's id to build their links.
-  const opened = new Map<string, OpenedPack>();
-  // Opens a type's compendium again, emptied, when its documents are ready.
-  const emptied = new Map<string, () => Promise<OpenedPack>>();
-  const wanted = withParts(req.packs);
   const build = (packs: Record<string, string>, opts: Parameters<typeof exportForFoundry>[2]) =>
     exportForFoundry(
       brew,
@@ -477,6 +507,49 @@ export async function runFoundryExport(
       },
       { siteFiles, ...opts },
     );
+  return { brew, source, layout, intakeMissing, warnings, build };
+}
+
+/**
+ * The documents an export would write, with no compendium opened or made and no
+ * picture copied. `packs`: where the world has each type, or an id to stand in
+ * for one it hasn't.
+ */
+export async function buildForWorld(
+  req: Pick<ExportRequest, 'file' | 'clientId' | 'packs' | 'choose'>,
+  io: ExportIo = apiIo,
+): Promise<{ packs: ExportedPack[]; warnings: string[] }> {
+  const { warnings, build } = await readyToBuild(req, io, () => undefined);
+  const { packs: built } = build(req.packs, {});
+  const going = req.choose?.(built);
+  const packs = going ? built.map((p) => ({ ...p, documents: p.documents.filter((d) => going.has(keyOf(p, d))) })) : built;
+  if (io.pictures) {
+    const documents = packs.flatMap((p) => p.documents);
+    usePictures(documents, new Set(documents.flatMap((d) => d.picture?.path ?? [])));
+  }
+  return { packs, warnings };
+}
+
+export async function runFoundryExport(
+  req: ExportRequest,
+  io: ExportIo = apiIo,
+): Promise<ExportOutcome> {
+  const started = performance.now();
+  const progress = (step: string, done = 0, total = 0) =>
+    req.onProgress?.({ step, done, total });
+  const { brew, source, layout, intakeMissing, warnings, build } = await readyToBuild(req, io, progress);
+  const folder = sidebarFolder(
+    req.folder,
+    req.folderName?.trim() || source.full || source.json || req.file,
+    layout.parentFolder,
+  );
+  const renameFolder = req.folder === undefined && !!req.folderName?.trim();
+  // Open (or make) each compendium first: documents that link to each other
+  // need the compendium's id to build their links.
+  const opened = new Map<string, OpenedPack>();
+  // Opens a type's compendium again, emptied, when its documents are ready.
+  const emptied = new Map<string, () => Promise<OpenedPack>>();
+  const wanted = withParts(req.packs);
   const { choose } = req;
   let needed: Set<string> | null = null;
   if (choose) {
@@ -560,33 +633,46 @@ export async function runFoundryExport(
   let done = 0;
   const packs: PackOutcome[] = [];
   let unnoted = false;
-  for (const exported of sending) {
+  const leaving = (req.leaving ?? []).filter((l) => !opened.has(l.key)).map(({ key, pack }) => {
+    const { label, documentName } = FOUNDRY_TYPES.find((w) => w.key === key)!;
+    return { exported: { key, label, documentName, documents: [] } as ExportedPack, pack: { pack, label, existed: true, cleared: 0 } as OpenedPack };
+  });
+  const writing = sending.flatMap((exported) => {
     const pack = opened.get(exported.key);
-    if (!pack) continue;
+    return pack ? [{ exported, pack }] : [];
+  });
+  for (const { exported, pack } of [...leaving, ...writing]) {
     // Not when nothing could be built: that would only lose what's there.
     const cleared = exported.documents.length
       ? ((await emptied.get(exported.key)?.())?.cleared ?? 0)
       : 0;
+    // The compendium's folders go with its first batch, before any document in them.
+    let folders = exported.folders ?? [];
+    const merged = await req.merge?.({ key: exported.key, pack: pack.pack, documents: exported.documents, folders });
+    if (merged) ({ folders } = merged);
+    const documents = merged ? merged.write.map((data) => ({ name: String(data.name), data, notes: [] }) as unknown as ExportedDocument) : exported.documents;
     const outcome: PackOutcome = {
       key: exported.key,
       label: exported.label,
       packLabel: pack.label,
       existed: pack.existed,
       cleared,
-      documents: exported.documents.length,
+      documents: documents.length,
       written: 0,
       replaced: 0,
-      failed: [],
+      failed: [...(merged?.skipped ?? [])],
       notes: exported.documents
         .filter((d) => d.notes.length)
         .map((d) => ({ name: d.name, notes: d.notes })),
       ...(pack.folder ? { folder: pack.folder } : {}),
-      folders: exported.folders?.length ?? 0,
+      folders: folders.length,
       ...(pack.reload ? { reload: true } : {}),
     };
-    // The compendium's folders go with its first batch, before any document in them.
-    let folders = exported.folders ?? [];
-    for (const batch of writeBatches(exported.documents)) {
+    const remove = merged?.remove ?? [];
+    const batches = writeBatches(documents);
+    if (remove.length && !batches.length) batches.push([]);
+    const notRemoved: NonNullable<PackWriteResult['notRemoved']> = [];
+    for (const [i, batch] of batches.entries()) {
       progress(
         `Writing ${exported.label.toLowerCase()} into ${pack.label}`,
         done,
@@ -599,13 +685,17 @@ export async function runFoundryExport(
         folders.length
           ? (folders as unknown as Record<string, unknown>[])
           : undefined,
+        // Last, when what replaces them is there.
+        remove.length && i === batches.length - 1 ? remove : undefined,
       );
       folders = [];
       outcome.written += result.written;
       outcome.replaced += result.replaced;
       outcome.failed.push(...result.failed);
+      notRemoved.push(...(result.notRemoved ?? []));
       done += batch.length;
     }
+    if (notRemoved.length) outcome.notRemoved = notRemoved.map(({ name, error }) => ({ name, error }));
     packs.push(outcome);
     await req
       .onWritten?.({
@@ -614,6 +704,7 @@ export async function runFoundryExport(
         emptied: exported.documents.length > 0 && emptied.has(exported.key),
         documents: exported.documents.map((d) => ({ id: d.data._id, name: d.name, data: d.data })),
         refused: outcome.failed.map((f) => f.name),
+        ...(merged && { merged, notRemoved: notRemoved.map((n) => n.id) }),
       })
       .catch(() => (unnoted = true));
   }

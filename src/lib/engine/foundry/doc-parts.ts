@@ -91,7 +91,7 @@ function layered(outer: Index, entries: [DocPart, string][]): Index {
 }
 
 /** The kind an id in a link is, by the step before it. */
-const STEP_KINDS = new Map<string, PartKind>([
+export const STEP_KINDS = new Map<string, PartKind>([
   ['Activity', 'activities'],
   ['ActiveEffect', 'effects'],
   ['Item', 'items'],

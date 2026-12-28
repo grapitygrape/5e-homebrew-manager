@@ -51,7 +51,8 @@ export interface SentUpdate {
   name: string;
   at: string;
   packs: Record<string, string>;
-  rows: Record<string, SentLine>;
+  /** By row id; null drops the line. */
+  rows: Record<string, SentLine | null>;
   /** A compendium emptied before it was written: what the log had in it is gone. */
   emptied?: string;
 }
@@ -96,11 +97,12 @@ export function withSent(log: SendLog, u: SentUpdate): SendLog {
   const was = log.worlds[u.world];
   const inEmptied = (l: SentLine) => !!u.emptied && l.docs.some((d) => d.startsWith(`Compendium.${u.emptied}.`));
   const kept = Object.entries(was?.rows ?? {}).filter(([, l]) => !inEmptied(l));
+  const rows = Object.entries({ ...Object.fromEntries(kept), ...u.rows }).filter((r): r is [string, SentLine] => r[1] !== null);
   return {
     ...log,
     worlds: {
       ...log.worlds,
-      [u.world]: { name: u.name, at: u.at, packs: { ...was?.packs, ...u.packs }, rows: { ...Object.fromEntries(kept), ...u.rows } },
+      [u.world]: { name: u.name, at: u.at, packs: { ...was?.packs, ...u.packs }, rows: Object.fromEntries(rows) },
     },
   };
 }

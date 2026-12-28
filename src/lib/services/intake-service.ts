@@ -16,6 +16,8 @@
  *   foundry-sent/<world>/<pack>.json  each document as it last went to a
  *                         world (engine/foundry/sent-copies.ts). Undo leaves
  *                         these alone too.
+ *   foundry-sent/<world>/undo/<row>.json  what an entry's last update in
+ *                         Foundry replaced there (engine/foundry/entry-undo.ts)
  *   calls/<id>.md         a call's prompt, for the agent and copy-paste
  *   calls/<id>.json       what the call asked about (records, hashes, kind)
  *   replies/<id>.json     the reply, as it came back (written before any check)
@@ -43,6 +45,7 @@
 import { fs, path } from '#lib/fs/index.ts';
 import { emptySendLog, parseSendLog, sendLogText, withSent, type SendLog, type SentUpdate } from '#lib/engine/foundry/send-log.ts';
 import { parseCopies, withCopies, type CopiesUpdate, type PackCopies } from '#lib/engine/foundry/sent-copies.ts';
+import { parseUndo, withUndo, type EntryUndo, type UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
 import { isBuildKind, lossWaiting, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
   callFileText,
@@ -159,11 +162,13 @@ export const saveTicked = (brewFile: string, { all, ticked }: Pick<SendLog, 'all
 export const recordSent = (brewFile: string, update: SentUpdate): Promise<void> =>
   changeSendLog(brewFile, (log) => withSent(log, update));
 
+/** A world's key can hold any character, so its folder is named by its hash. */
+const sentDir = (brewFile: string, world: string): string => path.join(intakeDir(brewFile), 'foundry-sent', textHash(world));
+
 /** A compendium's collection id is `scope.name`: nothing that could leave the folder. */
 function copiesPath(brewFile: string, world: string, pack: string): string {
   if (!/^[\w-]+\.[\w-]+$/.test(pack)) throw new Error(`Invalid compendium: ${pack}`);
-  // A world's key can hold any character, so its folder is named by its hash.
-  return path.join(intakeDir(brewFile), 'foundry-sent', textHash(world), `${pack}.json`);
+  return path.join(sentDir(brewFile, world), `${pack}.json`);
 }
 
 const readCopies = async (file: string): Promise<PackCopies> => parseCopies((await readOr(file)) ?? '');
@@ -176,6 +181,19 @@ export const getSentCopies = async (brewFile: string, world: string, pack: strin
 export async function saveSentCopies(brewFile: string, update: CopiesUpdate): Promise<void> {
   const file = copiesPath(brewFile, update.world, update.pack);
   await inTurn(file, async () => writeAtomic(file, JSON.stringify(withCopies(await readCopies(file), update))));
+}
+
+const undoPath = (brewFile: string, world: string, row: string): string => path.join(sentDir(brewFile, world), 'undo', `${textHash(row)}.json`);
+
+const readUndo = async (file: string): Promise<EntryUndo | null> => parseUndo((await readOr(file)) ?? '');
+
+/** What an entry's last update in a world can be undone with, or null. */
+export const getEntryUndo = async (brewFile: string, world: string, row: string): Promise<EntryUndo | null> => readUndo(undoPath(brewFile, world, row));
+
+/** Keep it, or add to it. */
+export async function saveEntryUndo(brewFile: string, update: UndoUpdate): Promise<void> {
+  const file = undoPath(brewFile, update.world, update.row);
+  await inTurn(file, async () => writeAtomic(file, JSON.stringify(withUndo(await readUndo(file), update))));
 }
 
 /**

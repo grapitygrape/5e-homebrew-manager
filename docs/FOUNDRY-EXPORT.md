@@ -83,6 +83,32 @@ export with a `choose` that says which of the built documents go:
   whose documents the world no longer has, as "Removed in Foundry". It says
   what was sent, not what someone edited in Foundry since.
 
+## Updating an entry
+
+`lib/foundry-update.ts` brings one entry in a world's compendia up to the file
+without losing what was edited there. It never touches a world item or an actor
+on a sheet, and refuses an entry that was last sent to a module.
+
+- `compareEntry` builds the entry for this world and compares it with the last
+  copy sent and with what Foundry has, all in the form Foundry stores
+  (`packRead`). Each difference starts with the file's version picked where only
+  the file changed, and Foundry's where the GM edited. Without a copy each one
+  has to be picked.
+- `updateEntry` compares again. When anything differs from the list it was
+  given, it writes nothing and returns the new one. Else it writes Foundry's own
+  documents with only the picked differences changed, so their folder,
+  ownership and other modules' flags stay. A document edited while it runs is
+  left alone and named.
+- What it replaces is saved first, in `foundry-sent/<world>/undo/`; when that
+  can't be saved, the update doesn't start. `undoUpdate` puts back the
+  documents, the copies and the log line, also after an update that stopped
+  halfway, and can be tried again itself. When Foundry changed since, it says so
+  and does nothing unless told to. A compendium the update made stays, empty.
+
+A link into a part of another document, such as a deck's table to a card's
+page, follows Foundry's id for that part within the entry. One from another
+entry doesn't: send that entry again.
+
 ## Tables
 
 A page or record can show a table by its name instead of printing it. The
@@ -123,6 +149,8 @@ run from a text, whose file it made itself, writes them unasked.
 | `src/lib/engine/json-renderer/foundry/dnd5e/reference.ts`, `reference-samples.ts` (synced) | **Pure.** The Foundry half of the Schema Reference: every document type the writers make (items, advancement, activities, damage parts, effects), each field with its type, what it holds and the homebrew field it comes from; examples are the made-up sample records exported. |
 | `src/routes/reference/` | The Schema Reference page: a **Homebrew JSON** tab and a **Foundry (dnd5e)** tab. `?type=` carries the type across, so switching tabs shows a homebrew type as the document it exports to and back. |
 | `src/lib/foundry-send.ts` | Sending what is ticked, and the log of it ("Sending part of a book" above). `readPresent` reads what a world has. |
+| `src/lib/foundry-update.ts` | Updating one entry in a world, and undoing it ("Updating an entry" above). |
+| `src/lib/engine/foundry/doc-merge.ts`, `entry-merge.ts`, `entry-undo.ts` | **Pure.** What differs between the file, the last send and Foundry, for a document and for an entry; and what an undo puts back. |
 | `src/lib/state/send-page.svelte.ts` | The Send to Foundry page: what is ticked, how far each entry is, and the run that translates them. |
 | `src/lib/state/source-fixes.svelte.ts` | Fixes to the homebrew file: how many wait, writing them all, and the undo. |
 | `src/lib/engine/foundry/left-out.ts` | **Pure.** The entries of kinds the exporter can't write, for the page to name. |
