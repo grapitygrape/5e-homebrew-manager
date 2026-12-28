@@ -107,6 +107,14 @@ const inBoth = (id: string, more: Partial<Difference> = {}) =>
 const untold = (id: string, more: Partial<Difference> = {}) =>
   diff(id, { under: 'unknown', pick: null, ...more });
 
+/** An entry's documents, and which of them Foundry has. */
+const docsOf = (...has: [id: string, there: boolean][]) =>
+  Object.fromEntries(
+    has.map(([id, there]) => [
+      `class|${id}`,
+      { sent: {}, stored: {}, file: {}, foundry: there ? {} : null },
+    ]),
+  );
 const compared = (
   differences: Difference[],
   more: Partial<EntryComparison> = {},
@@ -117,7 +125,7 @@ const compared = (
   lost: [],
   unsure: [],
   foundry: 'as it was',
-  docs: {},
+  docs: docsOf(['fury', true]),
   ...more,
 });
 const wrote = (more: object = {}) => ({
@@ -257,16 +265,104 @@ describe("Update's line", () => {
 
   it('"Send it first" for one that is gone from Foundry, unless an update lost it', async () => {
     there = { is: 'removed', at: '' } as InWorld;
-    expect((await after(compared([inFoundry('a')]))).line).toBe(
+    const docs = docsOf(['fury', false]);
+    expect((await after(compared([inFoundry('a')], { docs }))).line).toBe(
       'Send it first',
     );
-    const lost = compared([], { lost: [{ key: 'class|fury', name: 'Fury' }] });
+    const lost = compared([], {
+      docs: {},
+      lost: [{ key: 'class|fury', name: 'Fury' }],
+    });
     expect(await after(lost)).toMatchObject({
       line: '1 document lost',
       tone: 'warning',
       off: false,
       next: true,
     });
+  });
+
+  /** The subclass and its features, as Send lists them. */
+  const several = () => {
+    extra = {
+      rows: [
+        { ...ROWS[0], docs: ['class|fury', 'class|hot', 'class|wick'] },
+        ROWS[1],
+      ],
+    };
+    there = { is: 'removed', at: '' } as InWorld;
+  };
+  const deleted = (id: string) =>
+    inFoundry(id, { doc: `class|${id}`, what: 'Removed', foundry: null });
+
+  it('also for one of several documents that are all gone; the card says so, and Send sends it', async () => {
+    several();
+    lib.compareEntry.mockResolvedValue(
+      compared([deleted('fury'), deleted('hot'), deleted('wick')], {
+        docs: docsOf(['fury', false], ['hot', false], ['wick', false]),
+      }),
+    );
+    const tab = await tabOf('update');
+    expect(cardLine(tab).line).toBe('Send it first');
+    const body = card(tab);
+    expect(body).toMatch(/gone from Foundry/);
+    expect(body).not.toContain('latest version');
+    expect(hasAction(body, 'update-entry')).toBe(false);
+    expect(hasAction(body, 'go-to-send')).toBe(true);
+    expect(hasAction(body, 'compare-again')).toBe(true);
+    tab.open = 'send';
+    // Nothing there to lose, so nothing to ask.
+    expect(hasAction(sendCard(tab), 'send')).toBe(true);
+    expect(hasAction(sendCard(tab), 'replace')).toBe(false);
+    await tab.send();
+    expect(sendOnly).toHaveBeenCalledTimes(1);
+    // What was found before says nothing now.
+    expect(cardLine(tab).line).toBe('Checking…');
+  });
+
+  it('Send sends one that is gone also when it had unsaved edits to save first', async () => {
+    several();
+    lib.compareEntry.mockResolvedValue(
+      compared([deleted('fury')], { docs: docsOf(['fury', false]) }),
+    );
+    const tab = await tabOf('send');
+    await rest(tab);
+    (tab.page as { open: () => Promise<void> }).open = async () => {
+      version = 'v2';
+    };
+    await tab.send();
+    expect(sendOnly).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['lost', 'unsure'] as const)(
+    'one that is all gone is not to be sent while some of it is %s',
+    async (why) => {
+      several();
+      const one = { key: 'class|hot', name: 'Hot Wax', files: ['a.json'] };
+      lib.compareEntry.mockResolvedValue(
+        compared([deleted('fury')], {
+          docs: docsOf(['fury', false]),
+          [why]: [one],
+        }),
+      );
+      const tab = await tabOf('update');
+      expect(cardLine(tab).line).not.toBe('Send it first');
+      expect(card(tab)).not.toMatch(/gone from Foundry/);
+    },
+  );
+
+  it('one with only some documents gone keeps its list', async () => {
+    several();
+    lib.compareEntry.mockResolvedValue(
+      compared([deleted('hot'), diff('a')], {
+        docs: docsOf(['fury', true], ['hot', false], ['wick', true]),
+      }),
+    );
+    const tab = await tabOf('update');
+    expect(cardLine(tab).line).toBe('1 change to send, 1 edit kept');
+    expect(card(tab)).toContain('Heading hot');
+    expect(button(card(tab))).toBe('Update 1 change');
+    tab.open = 'send';
+    expect(hasAction(sendCard(tab), 'replace')).toBe(true);
   });
 
   it.each(['new', 'changed', 'look'] as const)(
@@ -549,6 +645,42 @@ describe('The list', () => {
     expect(tab.picks).toEqual({ a: 'file', b: 'foundry', c: 'foundry' });
   });
 
+  it('one press picks a side for all of "Pick one", and only those', async () => {
+    const tab = await listed([
+      untold('a'),
+      untold('b'),
+      inBoth('c'),
+      diff('d'),
+    ]);
+    for (const action of ['pick-all-foundry', 'pick-all-file'])
+      expect(actionTags(card(tab), action)).toHaveLength(1);
+    tab.updating.pickAll('file');
+    expect(tab.picks).toEqual({
+      a: 'file',
+      b: 'file',
+      c: 'foundry',
+      d: 'file',
+    });
+    // Each can still be another.
+    tab.updating.pick('a', 'foundry');
+    expect(tab.picks).toMatchObject({ a: 'foundry', b: 'file' });
+    tab.updating.pick('c', 'file');
+    tab.updating.pickAll('foundry');
+    expect(tab.picks).toEqual({
+      a: 'foundry',
+      b: 'foundry',
+      c: 'file',
+      d: 'file',
+    });
+    expect(lib.updateEntry).not.toHaveBeenCalled();
+    expect(sendOnly).not.toHaveBeenCalled();
+  });
+
+  it('has no such buttons for a single row, or one that has a pick to start with', async () => {
+    const tab = await listed([untold('a'), diff('b'), diff('c')]);
+    expect(hasAction(card(tab), 'pick-all-file')).toBe(false);
+  });
+
   it('Update says how many it writes, or that it keeps what Foundry has', async () => {
     const tab = await listed([diff('a'), diff('b')]);
     expect(button(card(tab))).toBe('Update 2 changes');
@@ -593,8 +725,12 @@ describe('What nothing can say for sure', () => {
     await tab.updating.readUndo();
     const body = card(tab);
     expect(body).toMatch(/An update of Guild of Fury took Hot Wax out/);
+    // That Undo takes the rest of its update back too.
+    expect(body).toMatch(/Undo puts it back, .* rest of that update/);
     expect(body).toMatch(/An update of Guild of Embers took Long Wick out/);
-    expect(body).toMatch(/Drip out .* Send this entry again/);
+    // This card stays with its entry until Back.
+    expect(body).toMatch(/Go Back, put the cursor in Guild of Embers/);
+    expect(body).toMatch(/Drip out .* Sending this entry again/);
     expect(body).not.toContain('latest version');
     expect(actionTags(body, 'undo-update')).toHaveLength(1);
     expect(cardLine(tab)).toMatchObject({
@@ -696,6 +832,47 @@ describe('Updating', () => {
     done(wrote({ reload: true }));
     await run;
     expect(card(tab)).toMatch(/Updated in greyhollow\. Reload Foundry/);
+  });
+
+  /** An open list, and a press on Update that waits for the file to be saved. */
+  async function pressed(...differences: Difference[]) {
+    lib.compareEntry.mockResolvedValue(compared(differences));
+    let saved!: (why: string) => void;
+    const saving = new Promise<string>((r) => (saved = r));
+    const tab = new FoundryTab({ page: pageOf(), saveFirst: () => saving });
+    await tab.read(1);
+    goTo(tab, FURY);
+    tab.open = 'update';
+    await settle();
+    for (const d of differences) tab.updating.pick(d.id, 'file');
+    const run = tab.update();
+    expect(tab.page!.sending).toBeNull();
+    return { tab, finish: () => (saved(''), run) };
+  }
+
+  it('no pick changes from the press until the answer, also while the file is saved', async () => {
+    lib.undoOf.mockResolvedValue({ at: '2026-12-27T10:00:00Z' });
+    const { tab, finish } = await pressed(diff('a'), diff('b'));
+    // Nor by another press, which does nothing.
+    await tab.updating.readUndo();
+    await tab.undo();
+    tab.updating.pick('a', 'foundry');
+    expect(tab.picks).toEqual({ a: 'file', b: 'file' });
+    expect(isDisabled(actionTag(card(tab), 'pick-foundry'))).toBe(true);
+    await finish();
+    expect(lib.updateEntry.mock.calls[0][1]).toEqual({ a: 'file', b: 'file' });
+    await rest(tab);
+    tab.updating.pick('a', 'foundry');
+    expect(tab.picks.a).toBe('foundry');
+  });
+
+  it('nor by the buttons for a whole section', async () => {
+    const { tab, finish } = await pressed(untold('a'), untold('b'));
+    tab.updating.pickAll('foundry');
+    expect(tab.picks).toEqual({ a: 'file', b: 'file' });
+    expect(isDisabled(actionTag(card(tab), 'pick-all-foundry'))).toBe(true);
+    await finish();
+    expect(lib.updateEntry.mock.calls[0][1]).toEqual({ a: 'file', b: 'file' });
   });
 
   it('is off while the book is being sent from elsewhere', async () => {
@@ -847,6 +1024,50 @@ describe('Send, for one that is there', () => {
     expect(isDisabled(actionTag(body, 'confirm-replace'))).toBe(false);
     await tab.send([], { replace: true });
     expect(sendOnly).toHaveBeenCalledTimes(1);
+  });
+
+  it('looks again for what was edited since the last look, with Replace off until then', async () => {
+    lib.compareEntry.mockResolvedValue(compared([]));
+    const tab = await tabOf('send');
+    await rest(tab);
+    expect(lib.compareEntry).toHaveBeenCalledTimes(1);
+    let answer!: (c: EntryComparison) => void;
+    lib.compareEntry.mockReturnValue(new Promise((r) => (answer = r)));
+    tab.replacing = true;
+    await settle();
+    expect(isDisabled(actionTag(sendCard(tab), 'confirm-replace'))).toBe(true);
+    expect(sendCard(tab)).not.toContain('Nothing that came from this file');
+    answer(compared(EDITS));
+    await settle();
+    expect(sendCard(tab)).toContain('Long Wick: Range, 60 ft');
+    expect(isDisabled(actionTag(sendCard(tab), 'confirm-replace'))).toBe(false);
+  });
+
+  it('nor takes an answer that was on its way before the question', async () => {
+    const answers: ((c: EntryComparison) => void)[] = [];
+    lib.compareEntry.mockImplementation(
+      () => new Promise((r) => answers.push(r)),
+    );
+    const tab = await tabOf('send');
+    await rest(tab);
+    tab.replacing = true;
+    answers[0](compared([]));
+    await settle();
+    expect(isDisabled(actionTag(sendCard(tab), 'confirm-replace'))).toBe(true);
+    answers[1](compared(EDITS));
+    await settle();
+    expect(sendCard(tab)).toContain('Long Wick: Range, 60 ft');
+  });
+
+  it("says that look failed, and doesn't pass the earlier one for it", async () => {
+    lib.compareEntry.mockResolvedValue(compared([]));
+    const tab = await tabOf('send');
+    await rest(tab);
+    lib.compareEntry.mockRejectedValue(new Error('No answer from it.'));
+    tab.replacing = true;
+    await settle();
+    expect(sendCard(tab)).toContain('No answer from it.');
+    expect(sendCard(tab)).not.toContain('Nothing that came from this file');
   });
 
   it('names them before the new text is prepared too, and waits for them', async () => {

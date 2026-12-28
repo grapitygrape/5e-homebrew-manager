@@ -79,11 +79,15 @@ export interface SendBook {
   translated(overlay: IntakeOverlay): { rows: SendRow[]; packs: ExportedPack[] };
   /** `translated` has it ready. Otherwise it takes seconds for a large book, and nothing else runs meanwhile. */
   isBuilt(overlay: IntakeOverlay): boolean;
-  /** How long one build took, in milliseconds. */
-  buildMs: number;
+  /**
+   * About the longest that comparing an entry (lib/foundry-compare.ts) holds everything else up, in
+   * milliseconds: making this, or the build with the translation and three looks at whose its documents are.
+   */
+  holdMs: number;
 }
 
 export function sendBook(brew: Obj, siteFiles: unknown[], complete = true): SendBook {
+  const started = performance.now();
   const lib = resolveFile(showTables(brew, { siteFiles }), { siteFiles });
   const families = brewFamilies(brew, (prop) => lib.records(prop) as Obj[]);
   const build = (b: Obj) =>
@@ -94,10 +98,12 @@ export function sendBook(brew: Obj, siteFiles: unknown[], complete = true): Send
     );
   const rowsOf = (packs: ExportedPack[]) => sendRows(brew, families, packs);
   const listed = (packs: ExportedPack[]) => ({ rows: rowsOf(packs), packs });
-  const started = performance.now();
+  const building = performance.now();
   const { packs, failed } = build(brew);
-  const buildMs = performance.now() - started;
+  const built = performance.now();
   const plain = listed(packs);
+  const done = performance.now();
+  const holdMs = Math.max(done - started, built - building + 3 * (done - built));
   const recordName = new Map(families.flatMap((f) => f.records.map((r) => [r.id, r.key.name] as const)));
   let last: { of: IntakeOverlay; built: ReturnType<typeof listed> } | null = null;
   return {
@@ -117,7 +123,7 @@ export function sendBook(brew: Obj, siteFiles: unknown[], complete = true): Send
       return last.built;
     },
     isBuilt: (overlay) => !Object.keys(overlay.records).length || last?.of === overlay,
-    buildMs,
+    holdMs,
   };
 }
 

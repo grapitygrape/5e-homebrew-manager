@@ -131,8 +131,10 @@ on a sheet, and refuses an entry that was last sent to a module.
 The Homebrew Builder's Foundry tab has all of this on its Update card
 (`UpdateCard.svelte`, over `lib/state/entry-update.svelte.ts`). It compares the
 entry under the cursor once that rests there, and again after a save, a send, an
-update or an undo, or when asked. Each comparison builds the book a few times,
-so for a book that takes over a tenth of a second to build it waits until the
+update or an undo, or when asked. Before an entry is replaced with a new copy it
+always compares anew, to name the edits that would be lost. Each comparison
+builds the book a few times, so for a book where that would hold the editor up
+for over a tenth of a second at a time (`SendBook.holdMs`) it waits until the
 card is open. An update or undo holds the book as a send does
 (`SendPage.writing`), so only one of them goes at a time.
 

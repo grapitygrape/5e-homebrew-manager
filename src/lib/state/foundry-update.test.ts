@@ -630,6 +630,29 @@ describe('whole documents', () => {
     ]);
   });
 
+  it.each([
+    [
+      'every document',
+      () => [...w.docs.keys()].forEach((k) => w.docs.delete(k)),
+    ],
+    ['the whole compendium', () => w.drop('world.class')],
+  ])(
+    'an entry with %s deleted has none in Foundry, and a send puts it back',
+    async (_what, wipe) => {
+      await send(FURY);
+      const before = contents();
+      wipe();
+      const c = await compare();
+      expect(Object.keys(c.docs)).toHaveLength(4);
+      expect(Object.values(c.docs).filter((d) => d.foundry)).toEqual([]);
+      expect([c.lost, c.unsure]).toEqual([[], []]);
+      await send(FURY);
+      expect(contents()).toEqual(before);
+      expect(said((await compare()).differences)).toEqual([]);
+      expect(await stands()).toBe('sent');
+    },
+  );
+
   it('one that left the file stays unless picked, and is listed no more after an update', async () => {
     await send(FURY);
     dropFeature();

@@ -153,8 +153,8 @@ export function runText(page: Pick<SendPage, 'phase' | 'stopping' | 'secondRead'
   return asking.length ? `Translating ${asking.join(', ')} and others` : 'Translating…';
 }
 
-/** Longer than this and typing would stutter. */
-const SLOW_BUILD_MS = 100;
+/** Held up for longer than this, typing would stutter. */
+const SLOW_MS = 100;
 
 /** Kinds that go as they are; any other row nothing asks about goes with its text. */
 const NOT_TRANSLATED: ReadonlySet<SendGroup> = new Set(['table', 'rule', 'deck', 'book']);
@@ -489,8 +489,8 @@ export class SendPage {
     return !!this.#book && !!this.files && copyNeedsBuild(this.#book, this.files.overlay, row);
   }
 
-  /** Each comparison with a world builds the book a few times, which would hold the editor up. */
-  slowToBuild = $derived((this.#book?.buildMs ?? 0) > SLOW_BUILD_MS);
+  /** Each comparison with a world builds the book a few times, and one of those would hold the editor up. */
+  slowToBuild = $derived((this.#book?.holdMs ?? 0) > SLOW_MS);
 
   /** Of its text and translation: what a send of it now would send. */
   versionOf(row: SendRow): string {

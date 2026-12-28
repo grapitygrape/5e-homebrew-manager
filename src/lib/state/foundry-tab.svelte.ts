@@ -534,7 +534,11 @@ export class FoundryTab {
     const { page, row } = this;
     if (!page || !row) return false;
     const { is } = page.inWorld(row);
-    return is !== 'not-sent' && !(is === 'removed' && row.docs.length === 1);
+    return (
+      is !== 'not-sent' &&
+      !(is === 'removed' && row.docs.length === 1) &&
+      !this.updating.isGone
+    );
   }
 
   /** `page.prepareOnly` for the entry as saved. */
@@ -576,8 +580,8 @@ export class FoundryTab {
 
   set replacing(on: boolean) {
     this.#replacing = on ? this.#target : '';
-    // For the edits it would lose.
-    if (on) void this.updating.compareOnce();
+    // The edits it would lose, as they are now.
+    if (on) void this.updating.compareAnew();
   }
 
   get #target(): string {
@@ -596,6 +600,8 @@ export class FoundryTab {
   ): Promise<void> {
     const to = this.world;
     const writes = this.#writes;
+    // Saving can outdate what says so.
+    const { isGone } = this.updating;
     this.#replacing = '';
     if (!to || !writes || this.page!.sending !== null || tooOldToSend(to)) return;
     await this.act(async () => {
@@ -604,7 +610,8 @@ export class FoundryTab {
       // Looked at here, on the entry as saved: the card shows the same.
       const { presence } = this;
       if (this.world?.clientId !== to.clientId || presence === 'reading') return;
-      if (!replace && (presence === 'unread' || this.there)) return;
+      if (!replace && (presence === 'unread' || (this.there && !isGone)))
+        return;
       // Another send can have started while this one saved.
       if (page.sending !== null) throw new Error(BUSY);
       const target = targetOf(row, to);

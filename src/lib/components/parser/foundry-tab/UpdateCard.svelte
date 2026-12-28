@@ -195,6 +195,23 @@
   {/if}
 {/snippet}
 
+{#snippet checked()}
+  <p class="update-checked">
+    <span class="update-muted">
+      Compared with {world?.world} at {timeOf(updating.comparedAt)}
+    </span>
+    <Button
+      variant="text"
+      size="small"
+      data-action="compare-again"
+      disabled={tab.blocked}
+      onclick={() => void press(() => tab.compare(), CHECK_AGAIN)}
+    >
+      Check again
+    </Button>
+  </p>
+{/snippet}
+
 {#if page && row && world}
   <div
     class="update-card"
@@ -269,6 +286,22 @@
       </div>
     {:else if line.off}
       <p>{line.line}</p>
+    {:else if updating.isGone}
+      <p>
+        It's gone from Foundry: {world.world} has none of it any more. Send puts it
+        back.
+      </p>
+      <div>
+        <Button
+          variant="primary"
+          size="small"
+          data-action="go-to-send"
+          onclick={() => onopen('send')}
+        >
+          Go to Send
+        </Button>
+      </div>
+      {@render checked()}
     {:else if updating.needsPreparing}
       <p>
         {#if toLookAt.length}
@@ -323,7 +356,9 @@
               ownLost.length,
               'it',
               'them',
-            )} back.
+            )} back{undoable
+              ? ', and takes back the rest of that update too'
+              : ''}.
           </p>
           {@render undoControl()}
         </div>
@@ -337,8 +372,8 @@
             'them',
           )} there.
           {entry
-            ? `Put the cursor in ${entry} and press Undo last update there to get`
-            : 'Send this entry again to get'}
+            ? `Go Back, put the cursor in ${entry} and open Update there: Undo last update gets`
+            : 'Sending this entry again gets'}
           {plural(docs.length, 'it', 'them')} back.
         </p>
       {/each}
@@ -381,11 +416,31 @@
                 changed what. Pick a version of each. Next time it will know.
               </p>
             {/if}
+            {#if id === 'pick' && differences.length > 1}
+              <div class="update-actions">
+                <Button
+                  size="small"
+                  data-action="pick-all-foundry"
+                  disabled={updating.isLocked}
+                  onclick={() => updating.pickAll('foundry')}
+                >
+                  All from Foundry
+                </Button>
+                <Button
+                  size="small"
+                  data-action="pick-all-file"
+                  disabled={updating.isLocked}
+                  onclick={() => updating.pickAll('file')}
+                >
+                  All from this file
+                </Button>
+              </div>
+            {/if}
             {#each differences as d (d.id)}
               <DifferenceTable
                 difference={d}
                 pick={picks[d.id]}
-                disabled={sending}
+                disabled={updating.isLocked}
                 onpick={(side) => updating.pick(d.id, side)}
               />
             {/each}
@@ -400,20 +455,7 @@
           </p>
         {/if}
       {:else}
-        <p class="update-checked">
-          <span class="update-muted">
-            Compared with {world.world} at {timeOf(updating.comparedAt)}
-          </span>
-          <Button
-            variant="text"
-            size="small"
-            data-action="compare-again"
-            disabled={tab.blocked}
-            onclick={() => void press(() => tab.compare(), CHECK_AGAIN)}
-          >
-            Check again
-          </Button>
-        </p>
+        {@render checked()}
       {/if}
       {#if comparison && updating.hasWork}
         <div class="update-actions update-bar">

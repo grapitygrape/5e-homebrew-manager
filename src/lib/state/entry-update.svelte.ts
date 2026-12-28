@@ -13,13 +13,16 @@
  *   `updateEntry` looks again before it writes.
  *   Each one builds the book a few times. So for a book that's slow to build,
  *   resting on an entry asks nothing (`page.slowToBuild`), and its card does.
+ *   Before an entry is replaced it's always asked anew (`compareAnew`), so an
+ *   edit made in Foundry since is named before it's lost.
  *   An answer to a question that's no longer asked is dropped. Until the new
  *   one is there the earlier list stays, but can't be updated from.
  *
  * PICKS
  *   Only what the creator picked is kept; the rest is as the comparison picks
  *   it. In a new list a pick holds while the difference has the same id and
- *   the same two values.
+ *   the same two values. None changes from a press on Update until the answer
+ *   (`isLocked`), so what is shown is what is written.
  *
  * WRITING
  *   Update and Undo go through the tab's `act`, so on the saved file, and hold
@@ -99,6 +102,10 @@ export class EntryUpdate {
   #undos = $state.raw<Record<string, { at: string; problem: string }>>({});
   /** The entry and world whose Undo asks first, as something changed since. */
   #asked = $state('');
+  /** The entry and world an update or undo was pressed for, until it's done; '' for none. */
+  #pressed = $state('');
+  /** How many times an entry was asked for anew, by `targetOf`: what was found before that doesn't count. */
+  #anew = $state.raw<Record<string, number>>({});
 
   constructor(tab: FoundryTab, queue: WorldQueue) {
     this.#tab = tab;
@@ -147,6 +154,7 @@ export class EntryUpdate {
       saved,
       page!.versionOf(row),
       page!.written,
+      this.#anew[targetOf(row, world)] ?? 0,
     ].join('\n');
   }
 
@@ -190,6 +198,14 @@ export class EntryUpdate {
   /** `compare`, unless the answer is there. */
   async compareOnce(): Promise<void> {
     if (!this.#current || this.#current.problem) await this.compare();
+  }
+
+  /** Compare, whatever was found before: until then nothing says what differs. */
+  async compareAnew(): Promise<void> {
+    const target = this.#target;
+    if (!target) return;
+    this.#anew = { ...this.#anew, [target]: (this.#anew[target] ?? 0) + 1 };
+    await this.compare();
   }
 
   /** Compare again, once the world has answered what it's on. Doing that already is enough. */
@@ -284,6 +300,17 @@ export class EntryUpdate {
     return !!this.comparison && !!this.#current && !this.checking;
   }
 
+  /** Foundry has nothing of it any more, and no update lost it: a send puts it back. */
+  get isGone(): boolean {
+    if (!this.isCurrent) return false;
+    const { docs, lost, unsure } = this.comparison!;
+    return (
+      !lost.length &&
+      !unsure.length &&
+      Object.values(docs).every((d) => !d.foundry)
+    );
+  }
+
   /** Why the entry couldn't be compared, or its last update not read; '' when neither. */
   get problem(): string {
     if (this.checking) return '';
@@ -313,13 +340,36 @@ export class EntryUpdate {
     );
   }
 
+  /** An update or undo of it was pressed, and isn't done: no pick can change. */
+  get isLocked(): boolean {
+    return (
+      (!!this.#pressed && this.#pressed === this.#target) ||
+      this.#tab.runState === 'sending'
+    );
+  }
+
   pick(id: string, side: Pick): void {
+    this.#pickEach([id], side);
+  }
+
+  /** One side for everything nobody could pick for the creator ("Pick one"). */
+  pickAll(side: Pick): void {
+    const { differences = [] } = this.comparison ?? {};
+    const open = differences.filter((d) => sectionOf(d) === 'pick');
+    this.#pickEach(
+      open.map((d) => d.id),
+      side,
+    );
+  }
+
+  #pickEach(ids: string[], side: Pick): void {
     const last = this.#last;
-    if (!last) return;
-    this.#kept = {
-      ...this.#kept,
-      [this.#target]: { ...last, picks: { ...last.picks, [id]: side } },
+    if (!last || this.isLocked) return;
+    const picks = {
+      ...last.picks,
+      ...Object.fromEntries(ids.map((id) => [id, side])),
     };
+    this.#kept = { ...this.#kept, [this.#target]: { ...last, picks } };
   }
 
   // ---- the card's line ----
@@ -331,7 +381,7 @@ export class EntryUpdate {
       off: false,
       next: false,
     } as const;
-    const { page, world, there, presence, open } = this.#tab;
+    const { page, world, presence, open } = this.#tab;
     if (!page || !world) return { ...card, line: this.#tab.noWorld, off: true };
     if (this.tooOld)
       return {
@@ -349,13 +399,9 @@ export class EntryUpdate {
         off: true,
       };
     const { comparison } = this;
-    const isGone =
-      !there &&
-      this.isCurrent &&
-      !comparison!.lost.length &&
-      !comparison!.unsure.length;
-    if (!this.#question || isGone)
-      return { ...card, line: 'Send it first', off: true };
+    if (!this.#question) return { ...card, line: 'Send it first', off: true };
+    // Not off: the card says it's gone, and can look again.
+    if (this.isGone) return { ...card, line: 'Send it first' };
     if (this.needsPreparing)
       return { ...card, line: 'Prepare the new text first' };
     if (this.problem)
@@ -461,8 +507,11 @@ export class EntryUpdate {
     const tab = this.#tab;
     const to = tab.world;
     this.#asked = '';
-    if (!to || tab.page!.sending !== null) return Promise.resolve();
-    return tab.act(async () => {
+    if (!to || tab.page!.sending !== null || this.#pressed)
+      return Promise.resolve();
+    // Before it's saved and read again, which can take a while.
+    this.#pressed = this.#target;
+    const work = tab.act(async () => {
       const page = tab.page!;
       const row = tab.row!;
       if (tab.world?.clientId !== to.clientId) return;
@@ -500,6 +549,7 @@ export class EntryUpdate {
       );
       instead?.();
     }) as Promise<void>;
+    return work.finally(() => (this.#pressed = ''));
   }
 
   /** What the last update or undo of this entry in this world came to; null for none. */

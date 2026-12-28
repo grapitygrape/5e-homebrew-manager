@@ -993,8 +993,9 @@ describe('one send of a book at a time', () => {
     const quick = new SendPage('Tallow.json', io);
     await quick.open();
     expect(quick.slowToBuild).toBe(false);
+    // 40 ms for the build alone, and more before and after it.
     let now = 0;
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 200));
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 40));
     const slow = new SendPage('Tallow.json', io);
     await slow.open();
     clock.mockRestore();
