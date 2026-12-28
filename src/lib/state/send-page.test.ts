@@ -135,7 +135,7 @@ vi.mock('#lib/api/intake.ts', () => ({
   stopAgentRun: undefined,
 }));
 
-const { SendPage } = await import('./send-page.svelte.ts');
+const { SendPage, runText } = await import('./send-page.svelte.ts');
 const { AgentPick } = await import('./agent-pick.svelte.ts');
 const { emptyIntakeState, emptyOverlay } = await import('#lib/engine/intake/index.ts');
 const { getIntakeFiles } = await import('#lib/api/index.ts');
@@ -816,6 +816,43 @@ describe('one entry at a time', () => {
     await page.prepareOnly(ward, { again: true });
     expect(asked).toEqual(['Wax Ward', 'read']);
     expect(status()).toEqual({ 'Wax Ward': 'kept' });
+  });
+
+  it('names what it prepares, and others only when there are any', async () => {
+    spells();
+    const page = await reopened();
+    const said = new Set<string>();
+    during = () => said.add(runText(page));
+    await page.prepareOnly(rowOf(page, 'Wax Ward'));
+    expect([...said][0]).toBe('Preparing Wax Ward');
+    said.clear();
+    tick(page, ['Fenwalker Boots', 'Cinderwax Candle']);
+    await page.start();
+    expect([...said][0]).toMatch(/^Preparing .+ and others$/);
+  });
+
+  it('knows an entry whose text changed after it was prepared from one never prepared', async () => {
+    const page = await reopened();
+    await page.prepareOnly(rowOf(page, 'Cinderwax Candle'));
+    disk.brew.item = [BOOTS, { ...CANDLE, entries: [`${CANDLE.entries[0]} It smells of tallow.`] }];
+    const again = await reopened();
+    expect(again.prepared(rowOf(again, 'Cinderwax Candle'))).toBe('changed');
+    expect(again.hasPrepared(rowOf(again, 'Cinderwax Candle'))).toBe(true);
+    expect(again.hasPrepared(rowOf(again, 'Fenwalker Boots'))).toBe(false);
+  });
+
+  it("offers Prepare for a request whose file is missing only until it's pressed", async () => {
+    spells();
+    refused = ['Wax Ward'];
+    const page = await reopened();
+    const ward = rowOf(page, 'Wax Ward');
+    await page.prepareOnly(ward);
+    disk.prompts = {};
+    await page.copyPrompt(page.waitingOf(ward)[0].id, 'Prepare');
+    expect(page.note).toContain('Press Prepare again.');
+    expect(page.promptMissing).toBe(true);
+    await page.prepareOnly(rowOf(page, 'Tallow Spark'));
+    expect([page.note, page.promptMissing]).toEqual(['', false]);
   });
 
   it('leaves a waiting request of a ticked entry alone', async () => {

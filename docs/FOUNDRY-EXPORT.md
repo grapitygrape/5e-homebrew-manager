@@ -138,8 +138,13 @@ update or an undo, or when asked. Before an entry is replaced with a new copy it
 always compares anew, to name the edits that would be lost. Each comparison
 builds the book a few times, so for a book where that would hold the editor up
 for over a tenth of a second at a time (`SendBook.holdMs`) it waits until the
-card is open. An update or undo holds the book as a send does
-(`SendPage.writing`), so only one of them goes at a time.
+card is open. The Send card compares too when the world has none of the entry's
+documents left: an update may have lost one, and a send must not write over that
+without asking. An entry with nothing prepared is compared as text, and updated
+so unless that takes away an activity or effect it was sent with: then its text
+is to be prepared first. The rule for each card's line, and for the one that is
+the next step, is in `FoundryTab.cards`. An update or undo holds the book as a
+send does (`SendPage.writing`), so only one of them goes at a time.
 
 What it can't do:
 
@@ -243,7 +248,7 @@ run from a text, whose file it made itself, writes them unasked.
 | `src/lib/engine/foundry/doc-merge.ts`, `entry-merge.ts`, `entry-undo.ts` | **Pure.** What differs between the file, the last send and Foundry, for a document and for an entry; and what an undo puts back. |
 | `src/lib/engine/foundry/saved-edits.ts`, `make-edit.ts`, `apply-edits.ts` | **Pure.** The values kept from Foundry: the list and its file, making one of a difference, and putting them on a build ("Values kept from Foundry" above). |
 | `src/lib/engine/foundry/differing-part.ts` | **Pure.** Two versions of a long text, cut to where they differ. |
-| `src/lib/state/foundry-tab.svelte.ts`, `entry-update.svelte.ts`, `foundry-work.svelte.ts` | The Homebrew Builder's Foundry tab: which entry it's about and its cards; Update; and what these share: results, and asking a world one thing at a time. |
+| `src/lib/state/foundry-tab.svelte.ts`, `entry-update.svelte.ts`, `foundry-work.svelte.ts` | The Homebrew Builder's Foundry tab: which entry it's about, its cards and which is next; Update; and what these share: results, and asking a world one thing at a time. |
 | `src/lib/state/send-page.svelte.ts` | The Send to Foundry page: what is ticked, how far each entry is, and the run that translates them. |
 | `src/lib/state/source-fixes.svelte.ts` | Fixes to the homebrew file: how many wait, writing them all, and the undo. |
 | `src/lib/engine/foundry/left-out.ts` | **Pure.** The entries of kinds the exporter can't write, for the page to name. |

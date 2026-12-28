@@ -140,7 +140,11 @@
   }
 
   .foundry-card:disabled {
-    opacity: 0.55;
     cursor: default;
+
+    /* Not the line, which says why. */
+    & :is(.foundry-card-icon, .foundry-card-name) {
+      opacity: 0.55;
+    }
   }
 </style>

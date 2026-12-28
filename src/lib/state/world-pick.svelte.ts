@@ -14,6 +14,8 @@ export const worldKey = (c: Pick<BridgeClientInfo, 'worldId' | 'origin'>): strin
 
 export class WorldPick {
   #chosen = $state.raw<BridgeClientInfo | null>(null);
+  /** How many times one was chosen: what was asked about a world before another was isn't asked of it still. */
+  picks = $state(0);
   #seen = new Set<string>();
 
   /** The world a send goes to, of those connected now. */
@@ -33,5 +35,6 @@ export class WorldPick {
 
   choose(client: BridgeClientInfo | undefined): void {
     this.#chosen = client ?? null;
+    this.picks++;
   }
 }

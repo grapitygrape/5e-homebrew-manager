@@ -57,7 +57,11 @@ import {
 } from '#lib/engine/foundry/apply-edits.ts';
 import { editOf } from '#lib/engine/foundry/make-edit.ts';
 import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
-import type { SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
+import {
+  inModule,
+  type SentLine,
+  type WorldLog,
+} from '#lib/engine/foundry/send-log.ts';
 import {
   docKey,
   goingDocuments,
@@ -270,7 +274,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
     );
   const log = sendLog.worlds[world.key];
   const line = log?.rows[row];
-  if (line?.docs.some((d) => !d.startsWith('Compendium.world.')))
+  if (line && inModule(line))
     throw new Error(
       "This entry was last sent to a module, and only the world's own compendiums can be updated. Send it to the world first.",
     );

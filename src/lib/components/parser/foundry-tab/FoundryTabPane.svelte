@@ -9,6 +9,7 @@
   again at what a coding agent did (also while another tab was shown). It has
   it look for the entry's copies in the world and compare it with what's there,
   and the world's line reads what the world has, as on the Send to Foundry page.
+  The box and the list that several cards have are styled here.
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
@@ -29,6 +30,7 @@
   import PrepareCard from './PrepareCard.svelte';
   import SendCard from './SendCard.svelte';
   import UpdateCard from './UpdateCard.svelte';
+  import { press } from './press.ts';
   import ViewCard from './ViewCard.svelte';
 
   let {
@@ -87,17 +89,21 @@
         tab.refresh();
     };
     window.addEventListener(INTAKE_CHANGED, changed);
-    return () => window.removeEventListener(INTAKE_CHANGED, changed);
+    return () => {
+      window.removeEventListener(INTAKE_CHANGED, changed);
+      tab.dropQuestions();
+    };
   });
 
   let installs = $state<FoundryInstall[]>([]);
-  let root: HTMLElement;
+  let root = $state<HTMLElement>();
   /** Open a card, or go back with null. The button pressed goes away, so focus moves to the one that undoes it. */
   async function show(card: FoundryCard | null): Promise<void> {
     const next = card ? 'foundry-back' : `foundry-card-${open}`;
     tab.open = card;
     await tick();
-    const find = (selector: string) => root?.querySelector<HTMLElement>(selector);
+    const find = (selector: string) =>
+      root?.querySelector<HTMLElement>(selector);
     // That card may be off now, or not listed: then the first that isn't.
     (
       find(`[data-action="${next}"]:enabled`) ??
@@ -106,7 +112,7 @@
   }
 </script>
 
-<div class="foundry-tab" bind:this={root}>
+<div class="foundry-tab" tabindex="-1" bind:this={root}>
   {#if page}
     <header class="foundry-tab-heading">
       {#if heading.name}
@@ -122,19 +128,45 @@
           page.worldOpen && 'foundry-tab-world-open',
         ]}
       >
-        <WorldRow {page} disabled={page.sending !== null} bind:installs />
+        <WorldRow
+          {page}
+          disabled={page.sending !== null}
+          off="Send, View and Update stay"
+          bind:installs
+        />
       </div>
     </header>
+    {#if ctl.dirty && tab.row}
+      <p class="foundry-tab-note foundry-tab-unsaved">
+        You have unsaved edits. This is about the saved file; Prepare, Send and
+        Update save it first.
+      </p>
+    {/if}
     {#if page.checkProblem}
-      <StatusText as="p" variant="warning" class="foundry-tab-note">
-        Couldn't read what {page.worldName} has, so this is from the last send. {page.checkProblem}
-      </StatusText>
+      <div>
+        <StatusText as="p" variant="warning" class="foundry-tab-note">
+          Couldn't read what {page.worldName} has, so this may be out of date. {page.checkProblem}
+        </StatusText>
+        <Button
+          variant="text"
+          size="small"
+          data-action="check-world"
+          onclick={() =>
+            void press(
+              () => root,
+              () => page.checkWorld(tab.world),
+              '[data-action="check-world"], [data-action="foundry-back"], [data-action^="foundry-card-"]:enabled',
+            )}
+        >
+          Try again
+        </Button>
+      </div>
     {/if}
   {/if}
 
   <!-- Above the list too: the reason can be what closed the card. An unreadable file is said below. -->
   {#if tab.problem && !page?.loadError}
-    <StatusText as="p" variant="error" class="foundry-tab-note">
+    <StatusText as="p" variant="error" class="foundry-tab-note" role="alert">
       {tab.problem}
     </StatusText>
   {/if}
@@ -243,5 +275,53 @@
   :global(.foundry-tab-note) {
     margin: 0;
     font-size: var(--text-sm);
+  }
+
+  .foundry-tab-unsaved {
+    color: var(--text-muted);
+  }
+
+  /* ── Foundry Tab - Focus ──────────────────────────────────────────────── */
+  /* A card, or what a press came to (press.ts). */
+  :where(.foundry-tab) :global([tabindex='-1']:focus-visible) {
+    outline: var(--hm-space-0-5) solid var(--gold);
+    outline-offset: var(--hm-space-0-5);
+  }
+
+  /* ── Foundry Tab - Notice ─────────────────────────────────────────────── */
+  /* A box for what needs care before a press: SendCard, UpdateCard. */
+  :where(.foundry-tab) :global(.foundry-tab-notice) {
+    display: grid;
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+    padding-inline: var(--hm-space-2-5);
+    border-inline-start: 0.1875rem solid var(--warn);
+    border-radius: var(--radius-sm);
+    background: var(--bg-hover);
+
+    & :global(ul) {
+      margin: 0;
+      padding-inline-start: var(--space-4);
+    }
+  }
+
+  /* ── Foundry Tab - List ───────────────────────────────────────────────── */
+  /* The entry's parts, or its copies: PrepareCard, ViewCard. */
+  :where(.foundry-tab) :global(.foundry-tab-list) {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    list-style: none;
+
+    & > :global(li) {
+      padding-block: var(--space-2);
+      padding-inline: var(--space-3);
+      overflow-wrap: anywhere;
+    }
+
+    & > :global(li + li) {
+      border-block-start: 1px solid var(--border);
+    }
   }
 </style>

@@ -770,7 +770,7 @@ export async function runFoundryExport(
       })
       .catch(() => (unnoted = true));
   }
-  if (unnoted) warnings.push("What was sent couldn't be noted, so this page may still say it wasn't.");
+  if (unnoted) warnings.push("What was sent couldn't be noted, so the app may still say it wasn't.");
   let manualSteps = false;
   if (req.manualSteps?.length)
     try {
@@ -784,7 +784,7 @@ export async function runFoundryExport(
       await io.writePack(req.clientId, pack.pack, [manualStepsJournal(req.manualSteps, source.json, req.file)]);
       manualSteps = true;
     } catch {
-      warnings.push(`The ${MANUAL_STEPS} journal couldn't be written; the notes are on this page.`);
+      warnings.push(`The ${MANUAL_STEPS} journal couldn't be written; the notes are on the Send to Foundry page.`);
     }
   progress('Done', done, total);
   return {

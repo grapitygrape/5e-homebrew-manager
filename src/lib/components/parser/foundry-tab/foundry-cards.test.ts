@@ -132,6 +132,8 @@ function pageOf(): SendPage {
     secondRead: null,
     pasteError: {},
     note: '',
+    manual: [],
+    hasPrepared: () => true,
     partsOf: () => parts,
     waitingOf: () => [],
     linksOutOf: () => [],
@@ -249,7 +251,7 @@ describe('Prepare', () => {
     state = { phase: 'translating', running: '' };
     parts = [part('Hot Wax', 'look', { can: ['accept', 'reject', 'redo'] })];
     const body = prepareCard(await tabOf('prepare'));
-    expect(body).toContain('Send to Foundry is working on this book.');
+    expect(body).toContain('entries on the Send to Foundry page');
     for (const action of ['prepare-again', 'looks-right', 'text-only'])
       expect(isDisabled(actionTag(body, action))).toBe(true);
     expect(hasAction(body, 'stop')).toBe(false);
@@ -260,7 +262,7 @@ describe('Prepare', () => {
     const running = prepareCard(await tabOf('prepare'));
     expect(running).toContain('Saving…');
     expect(hasAction(running, 'stop')).toBe(true);
-    expect(running).not.toContain('working on this book');
+    expect(running).not.toContain('You can start this when');
 
     state = { problem: 'Not signed in.', problemOf: 'fury' };
     expect(prepareCard(await tabOf('prepare'))).toContain('Not signed in.');
@@ -288,6 +290,42 @@ describe('Prepare', () => {
     expect(hasAction(prepareCard(await tabOf('prepare')), 'drop-reply')).toBe(
       false,
     );
+  });
+});
+
+describe('a request to answer by hand', () => {
+  const call = {
+    id: 'c1',
+    label: 'Guild of Fury',
+    records: [
+      { id: 'Hot Wax', key: { name: 'Hot Wax' } },
+      { id: 'Long Wick', key: { name: 'Long Wick' } },
+    ],
+  };
+  const byHand = (more: object = {}) => {
+    parts = [part('Hot Wax', 'new'), part('Long Wick', 'new')];
+    state = { byHand: true, waitingOf: () => [call], ...more };
+    return tabOf('prepare');
+  };
+
+  it('counts features, and offers Prepare again once its file is missing', async () => {
+    const body = prepareCard(await byHand());
+    expect(body).toContain('2 features');
+    expect(hasAction(body, 'prepare')).toBe(false);
+    const tab = await byHand();
+    tab.page!.promptMissing = true;
+    expect(hasAction(prepareCard(tab), 'prepare')).toBe(true);
+  });
+
+  it('what a copy did stays with the card it was pressed on', async () => {
+    const tab = await byHand();
+    tab.page!.note = 'Copied. Paste it into a chat.';
+    tab.page!.promptMissing = true;
+    expect(prepareCard(tab)).toContain('Copied.');
+    tab.open = null;
+    tab.open = 'prepare';
+    expect(prepareCard(tab)).not.toContain('Copied.');
+    expect(hasAction(prepareCard(tab), 'prepare')).toBe(false);
   });
 });
 
@@ -321,10 +359,12 @@ describe('Send', () => {
   it("links that aren't in the world are listed, with where it goes and what goes as text", async () => {
     state = {
       linksOutOf: () => [{ row: { name: 'Cinder Lash' }, from: [] }],
+      hasPrepared: () => false,
     };
     parts = [part('Hot Wax', 'new'), part('Long Wick', 'ready')];
     const body = sendCard(await tabOf('send'));
     expect(body).toContain('Cinder Lash');
+    expect(body).toContain('Send it first, or update this one after.');
     expect(body).toContain('The Tallow Road › Classes');
     expect(body).toContain('1 of its features goes as text.');
     expect(isDisabled(actionTag(body, 'send'))).toBe(false);
@@ -372,6 +412,86 @@ describe('Send', () => {
     expect(sendCard(await tabOf('send'))).not.toContain('Reading what');
   });
 
+  it('one that goes as text says there is nothing to press, prepared before or not', async () => {
+    const said = async (stand: RowPart['stand'], hasPrepared: boolean) => {
+      parts = [part('Hot Wax', stand)];
+      state = { hasPrepared: () => hasPrepared, prepared: () => stand };
+      return sendCard(await tabOf('send'));
+    };
+    const text = 'goes as text, with nothing to press';
+    expect(await said('new', false)).toContain(
+      `It isn't prepared, so it ${text}`,
+    );
+    expect(await said('text-only', false)).toContain(`It ${text}`);
+    // One whose new answer failed was prepared.
+    expect(await said('look', false)).toContain(
+      'It needs a look, so for now it goes as text.',
+    );
+    expect(await said('look', true)).not.toContain('as text');
+    expect(await said('changed', false)).toContain(text);
+    // It goes with what was made of the earlier text.
+    const earlier = await said('changed', true);
+    expect(earlier).toContain('prepared for the earlier text');
+    expect(earlier).not.toContain(text);
+  });
+
+  it('one last sent to a module goes to the world, without a word of Update', async () => {
+    const docs = ['Compendium.tallow-road.classes.Item.a'];
+    there = { is: 'sent', at: '2026-12-20T10:00:00Z' };
+    state = {
+      lineOf: () => ({ at: '', hash: 'v1', docs }),
+      present: { uuids: new Set(docs) },
+    };
+    const body = sendCard(await tabOf('send'));
+    expect(body).toMatch(
+      /It's in a module\. This puts a copy in .* greyhollow/,
+    );
+    expect(hasAction(body, 'send')).toBe(true);
+    for (const action of ['go-to-update', 'replace'])
+      expect(hasAction(body, action)).toBe(false);
+  });
+
+  it('says beside Replace what a newer module would do', async () => {
+    there = { is: 'sent', at: '2026-12-20T10:00:00Z' };
+    const said = 'Update would keep them';
+    expect(sendCard(await tabOf('send'))).toContain(said);
+    bridge.clients = [world('greyhollow', Object.values(BRIDGE_FEATURES))];
+    expect(sendCard(await tabOf('send'))).not.toContain(said);
+  });
+
+  it('says where the notes are on what is left to do by hand, for this entry', async () => {
+    const send = async (entry: string, manualSteps: boolean) => {
+      state = { manual: [{ id: entry, name: 'Hot Wax', notes: ['Roll it.'] }] };
+      sendOnly.mockResolvedValue({
+        packs: [],
+        failed: [],
+        warnings: [],
+        ...(manualSteps && { manualSteps }),
+      });
+      const tab = await tabOf('send');
+      await tab.send();
+      return sendCard(tab);
+    };
+    expect(await send('fury-1', true)).toContain('Manual Steps journal');
+    expect(await send('ember-1', true)).not.toContain('Manual Steps');
+    // It couldn't be written: a warning says so.
+    expect(await send('fury-1', false)).not.toContain('Manual Steps journal');
+  });
+
+  it('still says what the send did once its world is closed, and that none is open', async () => {
+    const tab = await tabOf('send');
+    await tab.send();
+    bridge.clients = [];
+    const body = sendCard(tab);
+    expect(body).toContain('2 documents sent to greyhollow.');
+    expect(body).toContain('No world is open.');
+    expect(viewCard(tab)).toContain('No world is open.');
+    // In another world it's nothing to go by.
+    bridge.clients = [world('saltmarsh')];
+    tab.page!.world.choose(bridge.clients[0]);
+    expect(sendCard(tab)).not.toContain('documents sent');
+  });
+
   it('asks before sending when the world could not be read', async () => {
     state = { present: null, checkProblem: 'Foundry went away.' };
     const tab = await tabOf('send');
@@ -393,7 +513,7 @@ describe('Send', () => {
     const tab = await tabOf('send');
     const body = sendCard(tab);
     expect(isDisabled(actionTag(body, 'send'))).toBe(true);
-    expect(body).toContain('working on this book');
+    expect(body).toContain('entries on the Send to Foundry page');
     await tab.send();
     expect(sendOnly).not.toHaveBeenCalled();
   });
@@ -467,7 +587,7 @@ describe('Send', () => {
     state = { ...state, sending: 'fury' };
     const busy = prepareCard(await tabOf('prepare'));
     expect(actionTag(busy, 'drop-reply')).toContain('aria-disabled="true"');
-    expect(busy).toContain('being sent');
+    expect(busy).toContain('Prepare is off until');
   });
 
   it('a module too old to send to keeps Send off', async () => {
@@ -542,8 +662,8 @@ describe('Send', () => {
     expect(again).toContain('Writing Classes');
     expect(isDisabled(actionTag(again, 'send'))).toBe(true);
     const other = await make(EMBER);
-    expect(sendCard(other)).toContain('working on this book');
-    expect(prepareCard(other)).toContain('working on this book');
+    for (const body of [sendCard(other), prepareCard(other)])
+      expect(body).toContain('Sending Guild of Fury.');
     await other.send();
     expect(sendOnly).toHaveBeenCalledTimes(1);
     done({ packs: [], failed: [], warnings: [] });
@@ -691,14 +811,15 @@ describe('View', () => {
     await tab.openCopy(tab.copies![1]);
     expect(openInFoundry.mock.calls).toEqual([['greyhollow', 'Item.b']]);
     expect(tab.openProblem).toBe('');
+    expect(viewCard(tab)).toContain('Opened in Foundry.');
   });
 
   it('an older bridge says it needs updating', async () => {
     bridge.clients = [world('greyhollow', [BRIDGE_FEATURES.packLayout])];
     const tab = await tabOf(null);
     expect(line(tab)).toMatchObject({
-      line: 'The module in this world needs updating',
-      off: true,
+      line: "Update this world's module in Settings",
+      off: false,
     });
     await rest(tab);
     tab.open = 'view';
@@ -751,7 +872,7 @@ describe('View', () => {
       'Guild of Embers',
     ]);
     expect(tab.lookProblem).toBe('');
-    await looks[1].answer([LOOSE]);
+    await looks[1].answer([OWN]);
     expect(line(tab).line).toBe('1 found in greyhollow');
     expect(looks).toHaveLength(2);
     expect(tab.looking).toBe(false);
@@ -828,7 +949,7 @@ describe('View', () => {
     expect(line(tab).line).toBe('Looking in saltmarsh…');
     await rest(tab);
     expect(looks[1].client).toBe('saltmarsh');
-    await looks[1].answer([LOOSE]);
+    await looks[1].answer([OWN]);
     expect(line(tab).line).toBe('1 found in saltmarsh');
   });
 
@@ -845,7 +966,7 @@ describe('View', () => {
   });
 
   it('asks again after a send, also one that failed, showing the earlier list meanwhile', async () => {
-    const tab = await found(LOOSE);
+    const tab = await found(OWN);
     for (const outcome of ['sent', 'failed']) {
       if (outcome === 'failed') sendOnly.mockRejectedValue(new Error('no'));
       const was = tab.toFind;
@@ -967,6 +1088,7 @@ describe('View', () => {
     await looks[0].answer([], ['Gear', 'Loot']);
     const body = viewCard(tab);
     expect(body).toContain("Couldn't look in Gear, Loot.");
+    expect(actionTags(body, 'look-again')).toHaveLength(1);
     expect(body).not.toContain('Not in greyhollow');
     expect(line(tab)).toMatchObject({
       line: "None found in greyhollow, 2 compendiums couldn't be read",
@@ -1071,6 +1193,30 @@ describe('View', () => {
 });
 
 describe('the pane', () => {
+  const paneOf = (tab: FoundryTab, ctl: Partial<ParserController> = {}) =>
+    clean(
+      render(FoundryTabPane, {
+        props: { ctl: ctl as ParserController, tab, index: null },
+      }).body,
+    );
+
+  it('says while there are unsaved edits that the cards are about the saved file', async () => {
+    const tab = await tabOf(null);
+    const said = 'You have unsaved edits.';
+    expect(paneOf(tab, { dirty: true })).toContain(said);
+    expect(paneOf(tab, { dirty: false })).not.toContain(said);
+  });
+
+  it("offers to read a world again that couldn't be, and claims no send", async () => {
+    state = { checkProblem: 'Foundry went away.', present: null };
+    const body = paneOf(await tabOf(null));
+    expect(body).toContain('Foundry went away.');
+    expect(body).not.toContain('last send');
+    expect(hasAction(body, 'check-world')).toBe(true);
+    state = {};
+    expect(hasAction(paneOf(await tabOf(null)), 'check-world')).toBe(false);
+  });
+
   it("shows why the file can't be read beside the text's parse error", () => {
     const tab = {
       page: { entries: null, loadError: 'Not there.', world: new WorldPick() },

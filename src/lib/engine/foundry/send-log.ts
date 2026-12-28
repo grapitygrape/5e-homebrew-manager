@@ -135,21 +135,24 @@ export interface InWorld {
     | 'links'
     /** Sent, but some of it isn't in the world any more. */
     | 'removed'
-    /** There, but sent before the log was kept. */
+    /** There, or some of it, but not in the log: sent before that was kept, or by a send Foundry took only part of. */
     | 'unknown-version';
   at?: string;
 }
 
 /** Where an entry stands in a world. `version`: its `versionHash` now. `present`: null while the world isn't open. */
 export function inWorld(row: SendRow, version: string, line: SentLine | undefined, present: Present | null): InWorld {
-  if (!line) {
-    const main = row.docs[0]?.split('|')[1];
-    return { is: main && present?.ids.has(main) ? 'unknown-version' : 'not-sent' };
-  }
+  if (!line) return { is: row.docs.some((key) => present?.ids.has(key.slice(key.indexOf('|') + 1))) ? 'unknown-version' : 'not-sent' };
   if (present && line.docs.some((d) => !present.uuids.has(d))) return { is: 'removed', at: line.at };
   if (line.hash !== version) return { is: 'changed', at: line.at };
   return { is: present && line.unlinked?.some((id) => present.ids.has(id)) ? 'links' : 'sent', at: line.at };
 }
+
+/** Nothing that went with that send is in the world any more, what went along included. */
+export const isGone = (line: SentLine, present: Present): boolean => !line.docs.some((d) => present.uuids.has(d));
+
+/** Some of it went to a module's compendium, not one of the world's own. */
+export const inModule = (line: SentLine): boolean => line.docs.some((d) => !d.startsWith('Compendium.world.'));
 
 /** "Dec 20", with the year when it isn't this one; '' for no date. */
 export function shortDay(at: string | undefined): string {

@@ -177,6 +177,7 @@ function pageOf(): SendPage {
     documentOf: () => undefined,
     copyNeedsBuild: () => false,
     lineOf: () => undefined,
+    hasPrepared: () => true,
     versionOf: () => version,
     prepared: () => stand,
     inWorld: () => there,
@@ -269,11 +270,11 @@ describe("Update's line", () => {
     expect(lib.compareEntry).not.toHaveBeenCalled();
   });
 
-  it('"Send it first" for one that is gone from Foundry, unless an update lost it', async () => {
+  it('says one is gone from Foundry, unless an update lost it', async () => {
     there = { is: 'removed', at: '' } as InWorld;
     const docs = docsOf(['fury', false]);
     expect((await after(compared([inFoundry('a')], { docs }))).line).toBe(
-      'Send it first',
+      'Not in greyhollow any more',
     );
     const lost = compared([], {
       docs: {},
@@ -308,7 +309,7 @@ describe("Update's line", () => {
       }),
     );
     const tab = await tabOf('update');
-    expect(cardLine(tab).line).toBe('Send it first');
+    expect(cardLine(tab).line).toBe('Not in greyhollow any more');
     const body = card(tab);
     expect(body).toMatch(/gone from Foundry/);
     expect(body).not.toContain('latest version');
@@ -351,7 +352,7 @@ describe("Update's line", () => {
         }),
       );
       const tab = await tabOf('update');
-      expect(cardLine(tab).line).not.toBe('Send it first');
+      expect(cardLine(tab).line).not.toContain('any more');
       expect(card(tab)).not.toMatch(/gone from Foundry/);
     },
   );
@@ -371,18 +372,87 @@ describe("Update's line", () => {
     expect(hasAction(sendCard(tab), 'replace')).toBe(true);
   });
 
-  it.each(['new', 'changed', 'look'] as const)(
-    '"Prepare the new text first" while a part is %s, with Update off',
-    async (at) => {
+  it.each([
+    ['new', 'Prepare the new text first'],
+    ['changed', 'Prepare the new text first'],
+    ['look', 'Look over the new text first'],
+  ] as const)(
+    'asks for the new text first while a part is %s, with Update off',
+    async (at, line) => {
       stand = at;
       const tab = await tabOf('update');
       await rest(tab);
-      expect(cardLine(tab).line).toBe('Prepare the new text first');
+      expect(cardLine(tab).line).toBe(line);
       expect(tab.updating.canUpdate).toBe(false);
       expect(hasAction(card(tab), 'update-entry')).toBe(false);
       expect(lib.compareEntry).not.toHaveBeenCalled();
     },
   );
+
+  it('with nothing prepared before, it compares the text as it was sent, and says so', async () => {
+    stand = 'new';
+    extra = { hasPrepared: () => false };
+    lib.compareEntry.mockResolvedValue(compared([diff('a')]));
+    const tab = await tabOf('update');
+    expect(card(tab)).toMatch(/isn't prepared, so .* text and fields only/);
+    stand = 'look';
+    expect(card(await tabOf('update'))).toMatch(
+      /needs a look, so for now .* text and fields only/,
+    );
+    expect(isDisabled(actionTag(card(tab), 'update-entry'))).toBe(false);
+    await tab.update();
+    expect(lib.updateEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it('one of which nothing is left goes to what can bring it back', async () => {
+    there = { is: 'removed', at: '2026-12-20T10:00:00Z' };
+    const docs = ['Compendium.world.classes.Item.fury'];
+    extra = {
+      lineOf: () => ({ at: '', hash: 'v1', docs }),
+      present: { uuids: new Set() },
+    };
+    const key = 'class|fury';
+    const said = async (more: Partial<EntryComparison>) => {
+      const is = { docs: docsOf(['fury', false]), ...more };
+      lib.compareEntry.mockResolvedValue(compared([], is));
+      return sendCard(await tabOf('send'));
+    };
+    const lost = { key, name: 'Fury' };
+    expect(await said({ lost: [lost] })).toContain('Update can put it back');
+    const other = await said({ lost: [{ ...lost, row: 'ember' }] });
+    expect(other).toContain('Undo last update for Guild of Embers');
+    expect(other).not.toContain('Update can put it back');
+    const gone = await said({ lost: [{ ...lost, row: 'gone' }] });
+    expect(gone).toContain('Only sending it again');
+    const unsure = await said({ unsure: [{ ...lost, files: ['a.json'] }] });
+    expect(unsure).toContain('None of it is left in');
+    expect(unsure).not.toMatch(/already in|keeps edits/);
+  });
+
+  it('one last sent to a module goes to Send, and has nothing to try again', async () => {
+    const docs = ['Compendium.tallow-road.classes.Item.fury'];
+    extra = {
+      lineOf: () => ({ at: '', hash: 'v1', docs }),
+      present: { uuids: new Set(docs) },
+    };
+    const tab = await tabOf('update');
+    expect(hasAction(card(tab), 'go-to-send')).toBe(true);
+    expect(hasAction(card(tab), 'compare-again')).toBe(false);
+    expect(lib.compareEntry).not.toHaveBeenCalled();
+  });
+
+  it("isn't called the latest version while a gone one is checked again", async () => {
+    several();
+    lib.compareEntry.mockResolvedValue(
+      compared([], { docs: docsOf(['fury', false]) }),
+    );
+    const tab = await tabOf('update');
+    expect(card(tab)).toMatch(/gone from Foundry/);
+    lib.compareEntry.mockReturnValue(new Promise(() => {}));
+    void tab.compare();
+    expect(card(tab)).toContain('Checking again…');
+    expect(card(tab)).not.toContain('latest version');
+  });
 
   it('nor can an earlier list be updated from once a part needs a look', async () => {
     lib.compareEntry.mockResolvedValue(compared([diff('a')]));
@@ -422,7 +492,7 @@ describe("Update's line", () => {
     expect(await after(compared([inFoundry('a')]))).toMatchObject(upToDate);
   });
 
-  it('is off with no world, and with a module that is too old, and asks nothing', async () => {
+  it('is off with no world, says what to do about a module that is too old, and asks nothing', async () => {
     bridge.clients = [];
     let tab = await tabOf();
     await rest(tab);
@@ -442,8 +512,8 @@ describe("Update's line", () => {
     await rest(tab);
     await tab.compare();
     expect(cardLine(tab)).toMatchObject({
-      line: 'The module in this world needs updating',
-      off: true,
+      line: "Update this world's module in Settings",
+      off: false,
     });
     expect(card(tab)).toContain('too old');
     expect(lib.compareEntry).not.toHaveBeenCalled();
@@ -704,6 +774,17 @@ describe('The list', () => {
     expect(button(card(tab))).toBe('Update 1 change');
   });
 
+  it('something new that was left out has a section of its own, and Update once it is picked', async () => {
+    const tab = await listed([
+      diff('a', { what: 'New feature', pick: 'foundry', foundry: null }),
+    ]);
+    expect(card(tab)).toContain('Left out before');
+    expect(card(tab)).toContain('latest version, without what was left out');
+    expect(button(card(tab))).toBe('');
+    tab.updating.pick('a', 'file');
+    expect(button(card(tab))).toBe('Update 1 change');
+  });
+
   it('moving the cursor leaves the open list and its picks', async () => {
     const tab = await listed([diff('a')]);
     tab.updating.pick('a', 'foundry');
@@ -926,6 +1007,14 @@ describe('Updating', () => {
     expect(card(tab)).toContain('The world went away.');
     await rest(tab);
     expect(tab.picks).toEqual({ a: 'file', b: 'foundry' });
+  });
+
+  it('still says what came of it once the world is closed, and that none is open', async () => {
+    const tab = await ready(diff('a'));
+    await tab.update();
+    bridge.clients = [];
+    expect(card(tab)).toContain('Updated in greyhollow.');
+    expect(card(tab)).toContain('No world is open.');
   });
 
   it('keeps what came of it for a card that was closed, until it was seen', async () => {
