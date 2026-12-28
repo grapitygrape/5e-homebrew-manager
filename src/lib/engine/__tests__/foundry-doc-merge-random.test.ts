@@ -1,7 +1,8 @@
 /**
  * engine/foundry/doc-merge.ts over made-up documents: several updates in a
- * row, with anything a file and a GM may do in between. An update that takes
- * what's picked at first leaves everything the GM did.
+ * row, with anything a file, its gear's compendium and a GM may do in between.
+ * An update that takes what's picked at first leaves everything the GM did, and
+ * where they did nothing it makes Foundry's what the file has.
  *
  * FUZZ_DOCS sets how many documents, FUZZ_SEED where it starts.
  */
@@ -81,6 +82,18 @@ const everyValue = (doc: Obj): Map<string, string> =>
       ),
     ),
   );
+
+/** What a document holds, whatever ids its parts have and in whatever order. */
+const holds = (doc: Obj, whole = true): string =>
+  JSON.stringify([
+    values(doc, whole)
+      .filter(([, v]) => (v ?? '') !== '')
+      .map((entry) => JSON.stringify(entry))
+      .sort(),
+    partsIn(doc)
+      .map((p) => `${p.kind} ${holds(p.data, p.kind === 'items')}`)
+      .sort(),
+  ]);
 
 // --- Making documents ----------------------------------------------------------
 
@@ -262,6 +275,44 @@ function edit(doc: Obj, make: Maker, work: Work): void {
   }
 }
 
+/**
+ * Newer gear: the item one of the file's is copied from gained a part, mostly
+ * named like one a GM put on the copy, or weighs something else. `sent` is the
+ * last send when that's looked up again too.
+ */
+function renewGear(
+  file: Obj,
+  sent: Obj | null,
+  foundry: Obj,
+  gm: Work,
+  make: Maker,
+): void {
+  const { random } = make;
+  const itemsIn = (doc: Obj | null) =>
+    doc ? everyPart(doc).filter((f) => f.part[0].kind === 'items') : [];
+  const gear = itemsIn(file).filter(
+    ({ data }) => (data._stats as Obj | undefined)?.compendiumSource,
+  );
+  if (!gear.length) return;
+  const own = itemsIn(foundry).filter(
+    ({ part, holder }) =>
+      part.at(-1)!.kind === 'activities' &&
+      gm.parts.has(keyOf(part)) &&
+      gear.some(({ data }) => data._id === holder._id),
+  );
+  const like = own.length && random.chance(0.8) ? random.pick(own) : undefined;
+  const { _id } = like?.holder ?? random.pick(gear).data;
+  const added = make.activity();
+  if (like)
+    Object.assign(added, { type: like.data.type, name: like.data.name });
+  const weight = !like && random.chance(0.5) && { value: random.below(30) };
+  for (const { data } of [...itemsIn(file), ...itemsIn(sent)]) {
+    if (data._id !== _id) continue;
+    if (weight) (data.system as Obj).weight = { ...weight };
+    else addActivity(data, structuredClone(added));
+  }
+}
+
 /** A build gives ids by place, so one added or removed moves the others'. */
 function byPlace(file: Obj): Obj {
   const out = structuredClone(file);
@@ -285,8 +336,8 @@ function byPlace(file: Obj): Obj {
 
 // --- What has to hold ----------------------------------------------------------
 
-/** Throws with what an update did wrong. */
-function checkUpdate(v: Versions, gm: Work): Versions {
+/** Throws with what an update did wrong. `idle`: the GM never did anything. */
+function checkUpdate(v: Versions, gm: Work, idle: boolean): Versions {
   const { differences, file } = compareDoc('doc|1', 'Doc', v);
   const before = v.foundry!;
   const picked = differences.filter((d) => d.pick === 'file');
@@ -295,9 +346,17 @@ function checkUpdate(v: Versions, gm: Work): Versions {
     throw new Error(`${what}: ${JSON.stringify(about)}`);
   };
 
+  if (idle) {
+    if (picked.length < differences.length)
+      fail("didn't pick the file's change", differences);
+    if (holds(now) !== holds(v.file!))
+      fail("didn't bring all of the file", [holds(now), holds(v.file!)]);
+  }
+
   const had = everyValue(before);
   const has = everyValue(now);
   const went = v.sent ? everyValue(v.sent) : new Map<string, string>();
+  const kept = everyValue((v.stored ?? v.sent)!);
   const wentParts = new Set(
     v.sent ? everyPart(v.sent).map((f) => keyOf(f.part)) : [],
   );
@@ -316,7 +375,9 @@ function checkUpdate(v: Versions, gm: Work): Versions {
       const above = [...part.slice(0, n + 1), ''].join('|');
       return gm.parts.has(above) && !wentParts.has(above);
     });
-    const theirs = inTheirs || gm.values.get(key) === value;
+    // One they set to what the last update left there is no edit.
+    const edited = gm.values.get(key) === value && kept.get(key) !== value;
+    const theirs = inTheirs || edited;
     if (theirs && went.get(key) !== value && has.get(key) !== value)
       fail("changed a GM's value", { key, value, now: has.get(key) });
   }
@@ -337,10 +398,10 @@ function checkUpdate(v: Versions, gm: Work): Versions {
     if (new Set(keys).size < keys.length) fail('two parts share an id', keys);
   }
 
-  const kept = differences.filter((d) => d.pick !== 'file');
+  const left = differences.filter((d) => d.pick !== 'file');
   const next: Versions = {
     sent: file,
-    stored: takeUnits(now, file!, kept),
+    stored: takeUnits(now, file!, left),
     file: v.file,
     foundry: now,
   };
@@ -358,14 +419,22 @@ function live(seed: number): void {
   const first = byPlace(make.document());
   const gm = noWork();
   const numbered = random.chance(0.5);
+  const idle = random.chance(0.3);
   let v: Versions = { sent: first, stored: first, file: first, foundry: first };
   for (let round = 0; round < ROUNDS; round++) {
     const file = structuredClone(v.file!);
     const foundry = structuredClone(v.foundry!);
     for (let n = random.below(4); n > 0; n--) edit(file, make, noWork());
-    for (let n = random.below(4); n > 0; n--) edit(foundry, make, gm);
-    v = { ...v, file: numbered ? byPlace(file) : file, foundry };
-    v = checkUpdate(v, gm);
+    for (let n = random.below(4); n > 0 && !idle; n--) edit(foundry, make, gm);
+    const sent = structuredClone(v.sent);
+    // At times the first send couldn't be read back.
+    const stored = !round && random.chance(0.1) ? null : v.stored;
+    if (random.chance(0.6)) {
+      const again = stored && random.chance(0.5) ? sent : null;
+      renewGear(file, again, foundry, gm, make);
+    }
+    v = { sent, stored, file: numbered ? byPlace(file) : file, foundry };
+    v = checkUpdate(v, gm, idle);
   }
 }
 

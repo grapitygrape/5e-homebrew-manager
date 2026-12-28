@@ -10,7 +10,8 @@
  * at its neighbour. By type alone, two are matched only in two builds of the
  * file, or when nothing says what was sent: a GM's own effect is of the same
  * type as any other. Foundry never changes a part's id, so one it stored at the
- * last send is itself for good and never matched by name (`alignSend`).
+ * last send is itself for good, and what was sent is matched with it by id
+ * alone (`alignSend`).
  * `dropLinks` takes away what points at a part that goes. Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
@@ -268,12 +269,13 @@ function contentsIn(doc: Obj): Map<Obj, string> {
 
 /**
  * Which of `theirs` each of `mine` is, both of one kind. An id in `settled`
- * matches only itself. `loose`: the only two left of a type match too.
+ * matches only itself. 'again': by id, else one made again, by its name.
+ * `loose`: by 'name', the only two left of a type match too.
  */
 function pairUp(
   mine: DocPart[],
   theirs: DocPart[],
-  by: 'id' | 'name',
+  by: 'id' | 'again' | 'name',
   contents: ReadonlyMap<Obj, string>,
   settled: ReadonlySet<string>,
   loose: boolean,
@@ -286,11 +288,11 @@ function pairUp(
   }
   const byContents: Key = (p) =>
     JSON.stringify([p.type, p.name, contents.get(p.data)]);
-  const passes = [
-    ...(by === 'id' ? [byIdType] : [byContents, byIdTypeName]),
-    byTypeName,
-    ...(loose ? [byType] : []),
-  ];
+  const passes = {
+    id: [byIdType],
+    again: [byIdType, byTypeName],
+    name: [byContents, byIdTypeName, byTypeName, ...(loose ? [byType] : [])],
+  }[by];
   for (const key of passes) {
     const left = mine.filter((p) => !pairs.has(p) && !settled.has(p.id));
     const open = theirs.filter((p) => !taken.has(p) && !settled.has(p.id));
@@ -372,7 +374,8 @@ export interface Send {
 
 /**
  * `doc` with the ids of the parts it shares with `other` made `other`'s, and
- * links to them inside following. `by` 'id': the two came from one write.
+ * links to them inside following. `by` 'id': the two came from one write, so
+ * a part has one id in both and its name says nothing.
  * `known`: the last send, with `other`'s ids, when `doc` has those of its
  * `sent`. What was sent is matched already. A part of `other` that was only
  * stored was someone's before this `doc` was made: nothing is matched with it
@@ -422,7 +425,8 @@ export function alignTo(
 
 /**
  * The last send with Foundry's ids. Which part is which is settled between the
- * two of them first, whatever Foundry has now. A part Foundry has by a stored
+ * two of them first, by id alone, whatever Foundry has now: newer gear may bring
+ * one with the name of a GM's own. A part Foundry has by a stored
  * one's id is that one. Another is matched by type and name, and only with one
  * that went and is gone from Foundry: a GM made it again. What was only stored
  * is a GM's own, and is nothing but itself.
@@ -449,7 +453,7 @@ export function alignSend(
       const settled = idsOf(
         inStored.filter((p) => withId(theirs, p.id) || !withId(inSent, p.id)),
       );
-      const pairs = pairUp(both, theirs, 'id', new Map(), settled, false);
+      const pairs = pairUp(both, theirs, 'again', new Map(), settled, false);
       for (const [p, id] of newIds(both, theirs, pairs, settled)) {
         const [a, b] = [inSent, inStored].map((l) => withId(l, p.id)?.data);
         for (const data of [a, b]) if (data) renamed.set(data, id);

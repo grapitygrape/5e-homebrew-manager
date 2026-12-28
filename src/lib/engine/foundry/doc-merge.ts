@@ -60,6 +60,9 @@ export type Pick = 'foundry' | 'file';
  * what's passed here. That also looks up a creature's gear as it is now and
  * brings an older copy to the running dnd5e. `foundry` is `packRead`'s
  * `stored`. `stored` is null for a send that couldn't read it back.
+ * An update has to keep `compareDoc`'s `file` as the next `sent`. That has
+ * Foundry's ids, as `stored` does, and its gear no longer names a compendium
+ * item to look up, so it stays as it went.
  */
 export interface Versions {
   sent: Obj | null;
@@ -444,12 +447,8 @@ export function compareDoc(
   v: Versions,
 ): { differences: Difference[]; file: Obj | null } {
   const { foundry } = v;
-  let last: Send = {};
-  if (v.sent && v.stored) last = alignSend(v.sent, v.stored, foundry);
-  else if (v.sent) {
-    const sent = foundry ? alignTo(v.sent, foundry, 'id') : v.sent;
-    last = { sent, stored: sent };
-  }
+  const was = v.stored ?? v.sent ?? undefined;
+  const last: Send = v.sent && was ? alignSend(v.sent, was, foundry) : {};
   const { sent, stored } = last;
   const known = sent !== undefined;
   let file = v.file;
@@ -613,8 +612,8 @@ export function compareDoc(
       ]),
     );
     for (const { part: p, at: held } of parts) {
-      // `packRead` looks gear up anew for `sent` and `file` alike, so what's
-      // newer in its compendium shows only beside what was stored.
+      // `packRead` may have looked gear up anew for `sent` as for `file`, so
+      // what's newer in its compendium shows only beside what was stored.
       const gear = p.kind === 'items' && isGear(held.file);
       const full = `${names.full} › ${called.get(partKey(p))}`;
       const lone = p.kind === 'activities' && buttons.length === 1;
@@ -634,7 +633,7 @@ export function compareDoc(
       went: sent,
       stored,
       // Its own ids, not those `alignSend` gives what was made again.
-      was: v.stored ?? stored,
+      was,
       file: file ?? undefined,
       foundry: foundry ?? undefined,
     },

@@ -1142,6 +1142,18 @@ describe('takeUnits', () => {
       expect(what({ ...made, file: bites() })).toEqual([
         ['Not in this file any more', 'both', 'foundry'],
       ]);
+      // Nor what holds it, though all in it reads as it was sent.
+      expect(what({ ...made, file: { ...creature, items: [] } })).toEqual([
+        ['Not in this file any more', 'both', 'foundry'],
+      ]);
+      // Nor when the last send wasn't read back.
+      const unread = { ...made, stored: null, file: bites(longer) };
+      expect(what(unread)).toEqual([['Range', 'both', 'foundry']]);
+      // A copy of theirs, deleted too, isn't taken for the one made again.
+      const third = { ...sent, _id: GLOW };
+      expect(what({ ...after(bites(longer)), foundry: bites(third) })).toEqual([
+        ['Range', 'both', 'foundry'],
+      ]);
     });
 
     it(`${where} stays while it holds a GM's part, update after update`, () => {
@@ -1163,6 +1175,43 @@ describe('takeUnits', () => {
       }
     });
   }
+
+  it("newer gear's part by the name of a GM's own goes in beside it", () => {
+    const gear = (...a: Obj[]) =>
+      set(crab, { 'items.0.system.activities': parts(...a) });
+    const thrown = (_id: string, value: string): Obj => ({
+      ...bite,
+      _id,
+      name: 'Throw',
+      range: { value, units: 'ft' },
+    });
+    const theirs = thrown(SHADE, '60');
+    const v = updated(all(gear(bite), { foundry: gear(bite, theirs) }));
+    const file = gear(bite, thrown(SCALD, '20'));
+    // The last send's gear may be looked up again too, or be what went.
+    for (const sent of [file, v.sent]) {
+      const newer = { ...v, sent, file };
+      const d = only(newer);
+      expect([d.part.at(-1)!.id, d.what, d.under, d.pick]).toEqual([
+        SCALD,
+        'New',
+        'file',
+        'file',
+      ]);
+      const next = updated(newer);
+      expect(next.foundry).toEqual(gear(bite, theirs, thrown(SCALD, '20')));
+      expect(list(next)).toEqual([]);
+    }
+  });
+
+  it('newer gear that Foundry has already, by an update with no copy, is it', () => {
+    const now = set(crab, {
+      [`items.0.system.activities.${SCALD}`]: { ...bite, _id: SCALD },
+    });
+    expect(list({ sent: now, stored: crab, file: now, foundry: now })).toEqual(
+      [],
+    );
+  });
 
   it('a part that goes takes what points at it along', () => {
     // The file dropped the effect and its link; the GM added another to both.

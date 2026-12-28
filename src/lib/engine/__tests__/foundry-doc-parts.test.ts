@@ -335,9 +335,9 @@ describe('alignTo', () => {
     const mine = item(byId(act(HURT, 'save', 'Scald')));
     expect(ids(alignTo(mine, theirs, 'id')).Scald).toBe(HURT);
     expect(ids(alignTo(mine, theirs, 'name', item({}))).Scald).toBe(HURT);
-    // The same name still does.
+    // The same name does beside one, but not by id.
     const named = item(byId(act(WARD, 'save', 'Scald')));
-    expect(ids(alignTo(mine, named, 'id')).Scald).toBe(WARD);
+    expect(ids(alignTo(mine, named, 'id')).Scald).toBe(HURT);
     expect(ids(alignTo(mine, named, 'name', item({}))).Scald).toBe(WARD);
     // With no name there's only the type.
     const bare = (id: string) => item(byId(act(id, 'save', '')));
