@@ -220,18 +220,38 @@ describe('unitOf', () => {
     expect([...raw].sort()).toEqual(UNNAMED);
   });
 
+  // One pick writes every field under a key, and a rule has one label whatever
+  // it matches, so it's where the fields sit that shows two things in one.
   it('gives two different things two keys, as one pick writes a whole key', () => {
-    const labels = new Map<string, Set<string>>();
+    const held = new Map<string, Set<string>>();
     for (const [docType, kind, path] of build(FULL).flatMap((p) =>
       p.documents.flatMap((d) =>
         fields(d.data as Obj, null, String((d.data as Obj).type ?? '')),
       ),
     )) {
-      const { key, label } = unitOf(docType, kind, path);
-      const at = `${docType} ${kind} ${key}`;
-      labels.set(at, (labels.get(at) ?? new Set()).add(label));
+      const at = `${kind ?? 'document'} ${unitOf(docType, kind, path).key}`;
+      // `system.range.value` sits in `range`, a creature's speed in `movement`.
+      const [first, second] = path
+        .replace(/^system\.(attributes\.)?/, '')
+        .split('.');
+      const place = first === 'configuration' ? `${first}.${second}` : first;
+      held.set(at, (held.get(at) ?? new Set()).add(place));
     }
-    expect([...labels].filter(([, said]) => said.size > 1)).toEqual([]);
+    const together = [...held]
+      .filter(([, places]) => places.size > 1)
+      .map(([at, places]) => `${at}: ${[...places].sort().join(' ')}`);
+    // These are one thing each, over several places.
+    expect(together.sort()).toEqual([
+      'advancement abilityIncrease: configuration.cap configuration.fixed configuration.locked configuration.points configuration.recommendation',
+      'advancement choices: configuration.choices configuration.type',
+      'advancement granted: configuration.items configuration.optional',
+      'advancement proficiencies: configuration.grants configuration.mode',
+      'advancement scale: configuration.distance configuration.scale',
+      'document creatureType: details type',
+      'document prerequisites: prerequisites requirements',
+      'effects on: disabled transfer',
+      'results span: range weight',
+    ]);
     const key = (path: string) => unitOf('npc', null, path).key;
     expect(key('system.abilities.str.value')).not.toBe(
       key('system.abilities.str.proficient'),
@@ -566,17 +586,20 @@ function storedClass(filled: boolean): Obj {
   };
 }
 
-/** The values that read as a path or a wildcard, not as words. */
+/** The names and values that read as a path or a wildcard, not as words. */
 function unworded(was: Obj, now: Obj): string[] {
   const out = new Set<string>();
-  for (const [, ...values] of changed(was, now))
+  for (const [what, ...values] of changed(was, now)) {
+    // A field with no rule is named by its path.
+    if (/\w\.\w/.test(String(what))) out.add(String(what));
     for (const value of values) {
       for (const [, path] of String(value).matchAll(
-        /(?:^|; )((?:[A-Za-z_]+\.)+[A-Za-z0-9_]+): /g,
+        /(?:^|; )((?:[\w-]+\.)+[\w-]+): /g,
       ))
         out.add(path);
       if (String(value).includes('*')) out.add(String(value));
     }
+  }
   return [...out].sort();
 }
 
@@ -705,7 +728,7 @@ describe('stored shapes', () => {
     expect(changed(button(false, '9'), button(true, '12'))).toEqual([
       [
         'Area and targets',
-        '9 m cone, unless the item sets its own',
+        "9 m cone, doesn't replace the item's",
         "12 m cone, in place of the item's",
       ],
     ]);
@@ -739,6 +762,96 @@ describe('stored shapes', () => {
     expect(plainParts(effect('downgrade', 0))[0].value).toContain(
       'Advantage on Stealth checks',
     );
+  });
+
+  it('say how a change of advantage is applied when that changes the rolls', () => {
+    const said = (type: string, value: number) => {
+      const changes = [{ key: 'system.skills.ste.roll.mode', type, value }];
+      return changed(
+        { _id: 'x', type: 'weapon', effects: [] },
+        {
+          _id: 'x',
+          type: 'weapon',
+          effects: [{ _id: 'e', name: 'Sly', system: { changes } }],
+        },
+      )[0][2];
+    };
+    expect(
+      [
+        said('add', 1),
+        said('upgrade', 1),
+        said('downgrade', -1),
+        said('override', 1),
+        said('override', -1),
+      ].map((words) => String(words).replace(' on Stealth checks', '')),
+    ).toEqual([
+      'Advantage',
+      'Advantage and no disadvantage',
+      'Disadvantage and no advantage',
+      'Always advantage',
+      'Always disadvantage',
+    ]);
+  });
+
+  it("don't give a table column another kind's leftovers", () => {
+    const column = (type: string, at: Obj): Obj => ({
+      _id: 'x',
+      type: 'class',
+      system: {
+        advancement: {
+          a: {
+            _id: 'a',
+            type: 'ScaleValue',
+            configuration: {
+              type,
+              distance: { units: 'ft' },
+              scale: { '1': at },
+            },
+          },
+        },
+      },
+    });
+    const old = { number: 2, faces: 6, per: 'sr' };
+    const said = (type: string, value: number) =>
+      changed(
+        column(type, { ...old, value }),
+        column(type, { ...old, value: value + 1 }),
+      )[0][2];
+    expect(said('number', 2)).toBe('Level 1: 3 (number)');
+    expect(said('distance', 30)).toBe('Level 1: 31 feet (distance)');
+    expect(said('usage', 1)).toBe('Level 1: 2 per Short Rest (uses)');
+    // A dice column has no value to show for itself.
+    expect(
+      changed(
+        column('dice', { value: 9, faces: 6 }),
+        column('dice', { value: 9, faces: 8 }),
+      )[0][2],
+    ).toBe('Level 1: d8 (dice)');
+  });
+
+  it('name natural armor with no number beside the other methods', () => {
+    const ac = (calcs: string[]) =>
+      creature({ attributes: { ac: { calcs, flat: null } } });
+    expect(changed(ac([]), ac(['natural', 'mage']))[0][2]).toBe(
+      'Highest of: natural armor, Mage Armor',
+    );
+  });
+
+  it('offer any armor as a choice, and grant all of it', () => {
+    const trait = (configuration: Obj): Obj => ({
+      _id: 'x',
+      type: 'class',
+      system: {
+        advancement: { a: { _id: 'a', type: 'Trait', configuration } },
+      },
+    });
+    const choice = (pool: string[]) => ({ choices: [{ count: 1, pool }] });
+    expect(
+      changed(trait(choice([])), trait(choice(['armor:*'])))[0][2],
+    ).toBe('Choose 1 of any armor');
+    expect(
+      changed(trait({ grants: [] }), trait({ grants: ['armor:*'] }))[0][2],
+    ).toBe('All armor');
   });
 
   it("don't call an attack melee, or slots left the slots there are", () => {
