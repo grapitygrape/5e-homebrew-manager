@@ -151,6 +151,9 @@ export function inWorld(row: SendRow, version: string, line: SentLine | undefine
   return { is: present && line.unlinked?.some((id) => present.ids.has(id)) ? 'links' : 'sent', at: line.at };
 }
 
+/** Nothing that went with that send is in the world any more, what went along included. */
+export const isGone = (line: SentLine, present: Present): boolean => !line.docs.some((d) => present.uuids.has(d));
+
 /** "Dec 20", with the year when it isn't this one; '' for no date. */
 export function shortDay(at: string | undefined): string {
   const d = new Date(at ?? '');

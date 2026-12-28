@@ -87,7 +87,10 @@
         tab.refresh();
     };
     window.addEventListener(INTAKE_CHANGED, changed);
-    return () => window.removeEventListener(INTAKE_CHANGED, changed);
+    return () => {
+      window.removeEventListener(INTAKE_CHANGED, changed);
+      tab.dropQuestions();
+    };
   });
 
   let installs = $state<FoundryInstall[]>([]);
@@ -97,7 +100,8 @@
     const next = card ? 'foundry-back' : `foundry-card-${open}`;
     tab.open = card;
     await tick();
-    const find = (selector: string) => root?.querySelector<HTMLElement>(selector);
+    const find = (selector: string) =>
+      root?.querySelector<HTMLElement>(selector);
     // That card may be off now, or not listed: then the first that isn't.
     (
       find(`[data-action="${next}"]:enabled`) ??

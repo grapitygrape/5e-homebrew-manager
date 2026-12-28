@@ -20,10 +20,11 @@
  * PREPARE AND SEND
  *   Both go through `act`. The page holds a run that asks the agent, so it goes
  *   on when the card closes (`runState` says whose it is). The page also says
- *   when the book is being sent (`page.sending`). Before the world is read, an
- *   entry with no line in the log may be there (`presence`), so it isn't sent
- *   without a yes. One that's there is replaced only after a question
- *   (`replacing`), which lists the edits that would be lost.
+ *   when the book is being sent (`page.sending`). What the world has of the
+ *   entry is `stand`. Only one it has nothing of is sent without a yes; one
+ *   that's there, or may be, is replaced only after a question (`replacing`),
+ *   which lists the edits that would be lost. When none of it is left, an
+ *   update may have lost it, so the open card compares before it offers Send.
  *   What a send came to is in `Writes` (foundry-work.svelte.ts).
  *
  * VIEW
@@ -57,7 +58,7 @@ import {
   type LabelledCopy,
 } from '#lib/engine/foundry/found-copies.ts';
 import { iconSlots } from '#lib/engine/foundry/icon-edit.ts';
-import { inWorldText, sentOn } from '#lib/engine/foundry/send-log.ts';
+import { inWorldText, isGone, sentOn } from '#lib/engine/foundry/send-log.ts';
 import {
   rowAt,
   type SendGroup,
@@ -149,6 +150,13 @@ export type RunState = '' | 'preparing' | 'sending' | 'other' | 'reading';
 /** Whether it's known if an entry is in the world: the log or the world says, or neither does yet, or the world can't be read. */
 export type Presence = 'known' | 'reading' | 'unread';
 
+/**
+ * What the chosen world has of an entry: `new`: it never had it; `there`: it, or
+ * some of it; `gone`: nothing any more, and no update lost it. `reading`: not
+ * known yet; `unknown`: it couldn't be told.
+ */
+export type Stand = 'reading' | 'unknown' | 'new' | 'gone' | 'there';
+
 /** What the world is asked for View. */
 interface Question {
   row: SendRow;
@@ -200,7 +208,7 @@ export class FoundryTab {
   #acting = $state(false);
   /** Cards opened and closed, so `act` can tell its card was left. */
   #turns = 0;
-  /** The entry and world Replace was asked about. */
+  /** `asking` when Replace was pressed. */
   #replacing = $state('');
   readonly #writes: Writes | null;
   readonly #queue = new WorldQueue();
@@ -250,12 +258,18 @@ export class FoundryTab {
     this.#held = card && card !== 'image' ? (this.row?.id ?? '') : '';
     this.#open = card;
     this.#turns++;
-    this.#replacing = '';
+    this.dropQuestions();
     this.#openFailed = null;
-    this.updating.dropQuestion();
     this.#say('');
     if (card === 'view') void this.look();
-    if (card === 'update') void this.updating.compareOnce();
+    if (card === 'update' || this.sendCompares)
+      void this.updating.compareOnce();
+  }
+
+  /** Nobody is there to answer them any more: the card or the pane was left. */
+  dropQuestions(): void {
+    this.#replacing = '';
+    this.updating.dropQuestion();
   }
 
   get #heldRow(): SendRow | undefined {
@@ -529,15 +543,33 @@ export class FoundryTab {
     return page.checkProblem ? 'unread' : 'reading';
   }
 
-  /** The world has it, or some of it. */
-  get there(): boolean {
-    const { page, row } = this;
-    if (!page || !row) return false;
+  get stand(): Stand {
+    const { page, row, presence, updating } = this;
+    if (!page || !row) return 'new';
+    if (presence !== 'known')
+      return presence === 'reading' ? 'reading' : 'unknown';
     const { is } = page.inWorld(row);
+    if (is === 'not-sent') return 'new';
+    if (updating.isGone) return 'gone';
+    const line = page.lineOf(row);
+    const { present } = page;
+    if (is !== 'removed' || !line || !present || !isGone(line, present))
+      return 'there';
+    // It came back since, or an update lost it: its Undo has the only copy.
+    if (updating.isCurrent) return 'there';
+    // No update from here ever went to such a world.
+    if (updating.tooOld) return 'gone';
+    return updating.problem ? 'unknown' : 'reading';
+  }
+
+  /** The open Send card needs to know what the world has: for a question, or to tell whether an update lost the entry. */
+  get sendCompares(): boolean {
+    if (this.open !== 'send') return false;
+    const { stand } = this;
     return (
-      is !== 'not-sent' &&
-      !(is === 'removed' && row.docs.length === 1) &&
-      !this.updating.isGone
+      this.replacing ||
+      (this.presence === 'known' &&
+        (stand === 'reading' || stand === 'unknown'))
     );
   }
 
@@ -568,25 +600,26 @@ export class FoundryTab {
 
   /** Keep a chat's answer, pasted for one of the entry's requests. */
   async paste(call: string, text: string): Promise<void> {
-    await this.act(() =>
-      this.page!.savePaste(call, text, { only: this.row! }),
-    );
+    await this.act(() => this.page!.savePaste(call, text, { only: this.row! }));
   }
 
   /** The question before an entry that's there is replaced. */
   get replacing(): boolean {
-    return !!this.#replacing && this.#replacing === this.#target;
+    return !!this.#replacing && this.#replacing === this.asking;
   }
 
   set replacing(on: boolean) {
-    this.#replacing = on ? this.#target : '';
+    this.#replacing = on ? this.asking : '';
     // The edits it would lose, as they are now.
     if (on) void this.updating.compareAnew();
   }
 
-  get #target(): string {
-    const { row, world } = this;
-    return row && world ? targetOf(row, world) : '';
+  /** What a question on a card is about. Another once the world was changed, also when it's changed back: the list under it is old then. */
+  get asking(): string {
+    const { page, row, world } = this;
+    return row && world
+      ? [targetOf(row, world), world.clientId, page!.world.picks].join('\n')
+      : '';
   }
 
   /**
@@ -600,18 +633,26 @@ export class FoundryTab {
   ): Promise<void> {
     const to = this.world;
     const writes = this.#writes;
-    // Saving can outdate what says so.
-    const { isGone } = this.updating;
+    // Saving outdates the comparison that says so.
+    const wasGone = this.stand === 'gone';
+    const wasPresent = this.page?.present;
     this.#replacing = '';
-    if (!to || !writes || this.page!.sending !== null || tooOldToSend(to)) return;
+    if (!to || !writes || this.page!.sending !== null || tooOldToSend(to))
+      return;
     await this.act(async () => {
       const page = this.page!;
       const row = this.row!;
       // Looked at here, on the entry as saved: the card shows the same.
       const { presence } = this;
-      if (this.world?.clientId !== to.clientId || presence === 'reading') return;
-      if (!replace && (presence === 'unread' || (this.there && !isGone)))
+      if (this.world?.clientId !== to.clientId || presence === 'reading')
         return;
+      const { stand } = this;
+      const isFree =
+        stand === 'new' ||
+        stand === 'gone' ||
+        // Unless the world was read again meanwhile, and has some of it.
+        (wasGone && (stand === 'reading' || page.present === wasPresent));
+      if (!replace && !isFree) return;
       // Another send can have started while this one saved.
       if (page.sending !== null) throw new Error(BUSY);
       const target = targetOf(row, to);

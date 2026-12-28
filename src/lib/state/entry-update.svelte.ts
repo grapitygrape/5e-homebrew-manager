@@ -15,8 +15,9 @@
  *   resting on an entry asks nothing (`page.slowToBuild`), and its card does.
  *   Before an entry is replaced it's always asked anew (`compareAnew`), so an
  *   edit made in Foundry since is named before it's lost.
- *   An answer to a question that's no longer asked is dropped. Until the new
- *   one is there the earlier list stays, but can't be updated from.
+ *   An answer to a question that's no longer asked is dropped. So is one that a
+ *   later read of the world contradicts: what it said was gone may be back.
+ *   Until the new one is there the earlier list stays, but can't be updated from.
  *
  * PICKS
  *   Only what the creator picked is kept; the rest is as the comparison picks
@@ -31,6 +32,7 @@
  *   takes its place (`moved`).
  */
 import type { Difference, Pick } from '#lib/engine/foundry/doc-merge.ts';
+import type { Present } from '#lib/engine/foundry/send-log.ts';
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import {
   BRIDGE_FEATURES,
@@ -84,10 +86,15 @@ interface Kept {
   moved: '' | 'foundry' | 'file';
   /** When it was made, in milliseconds. */
   at: number;
+  /** `page.present` when it was asked. */
+  present: Present | null;
 }
 
 const same = (a: Difference, b: Difference): boolean =>
   a.id === b.id && a.foundry === b.foundry && a.file === b.file;
+
+/** The document's id, of a `docKey`. */
+const idIn = (key: string): string => key.slice(key.indexOf('|') + 1);
 
 /** `n` of something, or nothing for none. */
 const some = (n: number, one: string, many: string): string[] =>
@@ -100,7 +107,7 @@ export class EntryUpdate {
   #kept = $state.raw<Record<string, Kept>>({});
   /** What Undo has, by `targetOf`: the time of the last update, '' for none, and why that can't be read. */
   #undos = $state.raw<Record<string, { at: string; problem: string }>>({});
-  /** The entry and world whose Undo asks first, as something changed since. */
+  /** The tab's `asking` when Undo found something changed since, so it asks first. */
   #asked = $state('');
   /** The entry and world an update or undo was pressed for, until it's done; '' for none. */
   #pressed = $state('');
@@ -173,12 +180,13 @@ export class EntryUpdate {
 
   /** What there is to compare now; '' for nothing, or not yet. When it's another, call `compareSoon`. */
   get toCompare(): string {
-    const { page, replacing } = this.#tab;
+    const { page, sendCompares } = this.#tab;
     const q = this.#question;
     if (!q || page!.sending !== null || page!.phase === 'reading-file')
       return '';
-    // What a replacement loses is there to see before the new text is prepared.
-    return this.needsPreparing && !replacing ? '' : q.id;
+    // What a send loses is there to see before the new text is prepared.
+    if (this.needsPreparing && !sendCompares) return '';
+    return this.#isOutdated ? `${q.id}\nagain` : q.id;
   }
 
   /** Compare in a moment, unless that's done or under way by then. Returns what calls it off. */
@@ -191,8 +199,8 @@ export class EntryUpdate {
 
   /** Nobody pressed for this, and it would hold the editor up. */
   get #leftToCard(): boolean {
-    const { page, open, replacing } = this.#tab;
-    return !!page?.slowToBuild && open !== 'update' && !replacing;
+    const { page, open, sendCompares } = this.#tab;
+    return !!page?.slowToBuild && open !== 'update' && !sendCompares;
   }
 
   /** `compare`, unless the answer is there. */
@@ -211,17 +219,19 @@ export class EntryUpdate {
   /** Compare again, once the world has answered what it's on. Doing that already is enough. */
   compare(): Promise<void> {
     const q = this.#question;
-    if (!q || q.id !== this.toCompare) return Promise.resolve();
+    if (!q || !this.toCompare) return Promise.resolve();
     return this.#queue.take(
       q.world.clientId,
       q.id,
       () => this.#ask(q),
       // The card may have been closed since.
-      () => q.id === this.toCompare && !this.#leftToCard,
+      () =>
+        q.id === this.#question?.id && !!this.toCompare && !this.#leftToCard,
     );
   }
 
   async #ask(q: Question): Promise<void> {
+    const { present } = this.#tab.page!;
     let comparison: EntryComparison | null = null;
     let problem = '';
     try {
@@ -232,7 +242,7 @@ export class EntryUpdate {
     // A failure counts after the entry was left too: the answer it was to replace may not hold.
     const failedAgain = !!problem && this.#kept[q.target]?.id === q.id;
     if (q.id === this.#question?.id || failedAgain)
-      this.#keep(q.target, q.id, comparison, { problem });
+      this.#keep(q.target, q.id, comparison, { problem, present });
   }
 
   #keep(
@@ -242,7 +252,8 @@ export class EntryUpdate {
     {
       problem = '',
       moved = '',
-    }: Partial<globalThis.Pick<Kept, 'problem' | 'moved'>>,
+      present = this.#tab.page!.present,
+    }: Partial<globalThis.Pick<Kept, 'problem' | 'moved' | 'present'>>,
   ): void {
     const before = this.#kept[target];
     const was = before?.comparison?.differences ?? [];
@@ -264,6 +275,7 @@ export class EntryUpdate {
         problem,
         moved,
         at: Date.now(),
+        present,
       },
     };
   }
@@ -280,7 +292,28 @@ export class EntryUpdate {
   /** The answer to what there is to compare now. */
   get #current(): Kept | undefined {
     const last = this.#last;
-    return last && last.id === this.#question?.id ? last : undefined;
+    return last && last.id === this.#question?.id && !this.#isOutdated
+      ? last
+      : undefined;
+  }
+
+  /** The world was read after the last comparison, and has a document that one found gone, or the other way round. */
+  get #isOutdated(): boolean {
+    const { page, row } = this.#tab;
+    const last = this.#last;
+    const present = page?.present;
+    if (!last?.comparison || !present || present === last.present) return false;
+    const { docs, lost } = last.comparison;
+    const had = new Map([
+      ...Object.entries(docs).map(
+        ([key, d]) => [idIn(key), !!d.foundry] as const,
+      ),
+      ...lost.map((l) => [idIn(l.key), false] as const),
+    ]);
+    return (page.lineOf(row!)?.docs ?? []).some((uuid) => {
+      const was = had.get(uuid.slice(uuid.lastIndexOf('.') + 1));
+      return was !== undefined && was !== present.uuids.has(uuid);
+    });
   }
 
   /** The entry is being compared, or will be once the world has answered. */
@@ -592,10 +625,10 @@ export class EntryUpdate {
 
   /** Foundry isn't as the update left it: the creator is asked first. */
   get asksUndo(): boolean {
-    return !!this.#asked && this.#asked === this.#target;
+    return !!this.#asked && this.#asked === this.#tab.asking;
   }
 
-  /** The question was answered with no, or its card was left. */
+  /** The question was answered with no, or left. */
   dropQuestion(): void {
     this.#asked = '';
   }
@@ -605,11 +638,11 @@ export class EntryUpdate {
     evenIfChanged = false,
   }: { evenIfChanged?: boolean } = {}): Promise<void> {
     const { undoable } = this;
+    const { asking } = this.#tab;
     if (!undoable) return;
     await this.#write('undo', 'Undoing the last update', async (row, world) => {
       const got = await undoUpdate(this.#entry(row, world), { evenIfChanged });
-      if (got === 'changed')
-        return () => void (this.#asked = targetOf(row, world));
+      if (got === 'changed') return () => void (this.#asked = asking);
       return { undid: undoable, ...(got !== 'done' && { kept: got.kept }) };
     });
   }

@@ -37,9 +37,9 @@
   const row = $derived(tab.row);
   const world = $derived(tab.world);
   const tooOld = $derived(!!world && tooOldToSend(world));
-  const there = $derived(tab.there);
-  const presence = $derived(tab.presence);
-  const unread = $derived(presence === 'unread');
+  const stand = $derived(tab.stand);
+  const there = $derived(stand === 'there');
+  const unread = $derived(stand === 'unknown');
   const where = $derived(
     page && row
       ? [
@@ -119,8 +119,12 @@
         <strong>{where}</strong>
         in {world.world}{unread || there ? '' : tab.withParts}.
       </p>
-      {#if presence === 'reading'}
-        <p class="send-card-muted" role="status">Reading what the world has…</p>
+      {#if stand === 'reading'}
+        <p class="send-card-muted" role="status">
+          {tab.presence === 'reading'
+            ? 'Reading what the world has…'
+            : `Looking for what's left of it in ${world.world}…`}
+        </p>
       {/if}
       {#if tab.asText}<p class="send-card-muted">{tab.asText}</p>{/if}
       {#if page.prepared(row) === 'changed'}
@@ -143,6 +147,9 @@
             {unread ? 'If it is, changes' : 'Changes'} you made to it in Foundry will
             be lost.
           </StatusText>
+          {#if unread && updating.problem}
+            <p>Couldn't look for them: {updating.problem}</p>
+          {/if}
         {:else if !tab.replacing}
           <p>
             Update changes only what's different and keeps edits made there.
@@ -213,7 +220,7 @@
             variant="primary"
             size="small"
             data-action="send"
-            disabled={tab.blocked || tooOld || presence === 'reading'}
+            disabled={tab.blocked || tooOld || stand === 'reading'}
             onclick={() => void tab.send(installs)}
           >
             Send
