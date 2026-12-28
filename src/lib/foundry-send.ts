@@ -10,6 +10,14 @@
  *   1.20.0) and keep them as they went and as Foundry stored them
  *   (engine/foundry/sent-copies.ts).
  *
+ * WHAT'S THERE ALREADY
+ *   Before the first write it knows of every document that goes whether the
+ *   world has it, from a fresh look (lib/foundry-keep.ts). With `existing`
+ *   unset, one that's there is merged, so an edit made in Foundry stays; and when
+ *   nothing tells the edits, nothing is written and the outcome `asks`. Only an
+ *   explicit yes writes over what's there: `existing: 'replace'`, "Empty first",
+ *   or a module export, whose compendia are its own.
+ *
  * LINKS TO WHAT DOESN'T GO
  *   A document is written with the compendium of each one it links to, or with
  *   none, which is a dead link: a part of a book sent without knowing where the
@@ -17,13 +25,13 @@
  *   has now, not what the page read earlier. An entry sent before what it links
  *   to is logged with that, and says so once it's there.
  *
- * WITH `merge` (lib/foundry-update.ts)
+ * WITH `merge` (lib/foundry-merge.ts: an update, or a send that keeps edits)
  *   What was refused is told by what the compendium has afterwards, not by name
  *   alone, so it's read back first. The copies are kept before the line: stopped
  *   between, the ones from before still tell the GM's edits, where a line newer
  *   than its copies would count as having none. So when the copies can't be
- *   saved, the line isn't either. A copy or line of what the update left as it
- *   was says when that last went (`written`), so it doesn't pass for a send.
+ *   saved, the line isn't either. A copy or line of what it left as it was says
+ *   when that last went (`written`), so it doesn't pass for a send.
  *
  * REUSE NOTES
  *   - `sendBook` lists a file's entries for the page and for a send alike, from
@@ -35,14 +43,18 @@ import { getFoundryCatalogPacks, getFoundryCatalogRows, getSendLog, recordSent, 
 import {
   apiIo,
   loadSiteFilesChecked,
+  readOnce,
   runFoundryExport,
   TRIAL_PACKS,
   type ExportIo,
   type ExportOutcome,
   type ExportRequest,
   type MergedPack,
+  type SendAsks,
   type WrittenPack,
 } from '#lib/foundry-export.ts';
+import { compareEntry } from '#lib/foundry-compare.ts';
+import { keepEdits, thereIn, type Kept } from '#lib/foundry-keep.ts';
 import type { Present, SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import { wentAt, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
@@ -214,6 +226,17 @@ export interface TickedSend extends Omit<ExportRequest, 'choose' | 'knownPacks' 
   world: { key: string; name: string };
   /** How it's written; the module export passes its own, and `module`. */
   run?: (req: ExportRequest, io: ExportIo) => Promise<ExportOutcome>;
+  /**
+   * What becomes of documents the world has already. `keep-edits`, the default:
+   * what was edited there stays, and the rest is the file's; without a copy to
+   * tell by, the outcome `asks` and nothing is written. `replace`: they're
+   * written over. Says nothing with `clear`, `module` or `merge`.
+   */
+  existing?: 'keep-edits' | 'replace';
+  /** With `replace` for one entry: the `foundry` of the comparison the yes was given to. When that's no longer how it is, nothing is written. */
+  seen?: string;
+  /** With `keep-edits`: the answer for entries it `asks` about. */
+  withoutCopy?: 'replace' | 'leave';
   /** Into a module: other worlds have it too, so it links to nothing of this one's. */
   module?: boolean;
   /** The send's time, in the log and on the copies; default: now. */
@@ -244,6 +267,7 @@ export function packsIn(present: Present, logged: Record<string, string>, packs:
 
 const UNCOPIED = "Couldn't keep a copy of what was sent, so Update will list every difference for these entries.";
 const UNCOPIED_UPDATE = "Couldn't keep a copy of what was updated, so this entry still reads as changed since it was sent. Update it again.";
+const UNCOPIED_KEPT = "Couldn't keep a copy of some of what was sent, so those entries still read as changed since they were sent. Send them again.";
 
 /** A compendium's copies are one file, rewritten by each save, so the slices are large; still far under the web app's body limit. */
 const COPY_SLICE = 5_000_000;
@@ -340,28 +364,64 @@ function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: 
 
 /** Send the ticked entries, log each one Foundry took whole, and keep what went. */
 export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise<ExportOutcome> {
-  const { ticked, world, run = runFoundryExport, module = false, packs, copySlice = COPY_SLICE, at = new Date().toISOString(), ...rest } = req;
+  const {
+    ticked, world, run = runFoundryExport, module = false, packs, copySlice = COPY_SLICE, at = new Date().toISOString(),
+    existing = 'keep-edits', seen, withoutCopy, ...rest
+  } = req;
+  const { file, clientId } = req;
+  const started = performance.now();
   if (rest.clear && ticked !== 'all') throw new Error('Empty first needs the whole book ticked.');
+  const nothingSent = (asks: SendAsks): ExportOutcome => ({ file, packs: [], failed: [], asks, warnings: [], elapsedMs: Math.round(performance.now() - started) });
+  /** It has to know what's there, and may write over none of it. */
+  const guarded = !req.merge && !module && !rest.clear && existing !== 'replace';
+  if (seen !== undefined && !guarded && ticked !== 'all') {
+    const [row] = ticked;
+    const comparison = await compareEntry({ file, clientId, world, row }, io);
+    if (comparison.foundry !== seen) {
+      const documents = Object.values(comparison.docs).flatMap((d) => (d.foundry ? { name: String(d.foundry.name), row } : []));
+      return nothingSent({ why: 'changed', documents, comparison });
+    }
+  }
+  if (guarded) io = readOnce(io);
   const [brew, results, edits, log] = await Promise.all([io.read(req.file), io.intake?.(req.file) ?? null, io.edits?.(req.file) ?? [], getSendLog(req.file)]);
   const overlay = results ?? emptyOverlay();
   const book = sendBook(brew, (await io.siteFiles?.(brew))?.files ?? [], true, edits);
   const logged = log.worlds[world.key];
   const warnings: string[] = [];
   let known: Record<string, string> | undefined;
+  let present: Present | undefined;
+  let kept: Kept | null = null;
   // The whole book opens every compendium it links to, and a module's are in its module.json.
-  if (ticked !== 'all' && !module) {
+  if (guarded || (ticked !== 'all' && !module)) {
     req.onProgress?.({ step: 'Reading what the world has', done: 0, total: 0 });
     try {
-      known = packsIn(await readPresent(req.clientId, logged), logged?.packs ?? {}, book.translated(emptyOverlay()).packs);
+      present = await readPresent(req.clientId, logged);
+      known = packsIn(present, logged?.packs ?? {}, book.translated(emptyOverlay()).packs);
     } catch (e) {
+      if (guarded) throw new Error(`Couldn't read what ${world.name} has, so nothing was sent. ${errorText(e)}`);
       known = logged?.packs;
       warnings.push(
         `Couldn't read what ${world.name} has, so links to entries that weren't in this send may not open. Sending the whole book sets them right. (${errorText(e)})`,
       );
     }
   }
+  if (guarded) {
+    const found = await keepEdits(
+      { file, clientId, world, rows: ticked, withoutCopy },
+      { book, edits, overlay, log: logged, present: present! },
+      io,
+      {
+        references: rest.references,
+        worldTargets: rest.worldTargets,
+        onProgress: (done, total) => req.onProgress?.({ step: `Comparing with what ${world.name} has`, done, total }),
+      },
+    );
+    if (found && 'asks' in found) return nothingSent(found.asks);
+    kept = found;
+  }
+  const isThere = guarded ? thereIn(present!, known!) : () => false;
   const version = new Map(book.rows.map((r) => [r.id, versionHash(r, overlay, edits)]));
-  const wanted = ticked === 'all' ? new Set(version.keys()) : ticked;
+  const wanted = kept?.rows ?? (ticked === 'all' ? new Set(version.keys()) : ticked);
 
   // `choose` is asked of a trial build, which has every link, and last of the one that is written.
   let all: Map<string, Reach> | undefined;
@@ -370,9 +430,15 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     const rows = book.rowsOf(built);
     reach = reachOf(rows, wanted, built);
     all ??= reach;
-    return ticked === 'all'
-      ? new Set(built.flatMap((p) => p.documents.map((d) => docKey(p.key, d.data._id))))
-      : goingDocuments(rows, wanted, built);
+    const going =
+      ticked === 'all'
+        ? new Set(built.flatMap((p) => p.documents.map((d) => docKey(p.key, d.data._id))))
+        : goingDocuments(rows, wanted, built);
+    for (const key of kept?.leaveOut ?? []) going.delete(key);
+    // None is there that wasn't looked at. If a build ever has one more, nothing is written.
+    const unseen = [...going].filter((key) => isThere(key) && !kept?.compared.has(key));
+    if (unseen.length) throw new Error(`${world.name} has something of this already that couldn't be compared, so nothing was sent.`);
+    return going;
   };
   /** The uuids of the documents taken, by `docKey`; null: kept out by choice. */
   const taken = new Map<string, string | null>();
@@ -381,26 +447,31 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   const done = new Set<string>();
   /** What to say when a compendium's copies couldn't be kept. */
   let uncopied: string | undefined;
-  /** An update may leave everything as it was: then the entry didn't go again. */
-  let wrote = !req.merge;
+  const merge = req.merge ?? kept?.merge;
+  /** What a merge changed, by uuid. One can leave everything of an entry as it was: then that didn't go again. */
+  const changed = new Set<string>();
+  /** The documents of compendia whose copies a merge couldn't keep, by `docKey`. */
+  const unkept = new Set<string>();
   let { readPack } = io;
   /** Log the entries that are whole now. `there`: the compendium has some of it. */
   const logTaken = (w: WrittenPack, there = true): Promise<void> => {
     const lines: Record<string, SentLine> = {};
-    // Newer than a copy, a line would make what a GM deleted read as new.
-    const whole = uncopied === UNCOPIED_UPDATE ? [] : reach;
-    for (const [id, { docs, links }] of whole) {
+    for (const [id, { docs, links }] of reach) {
       const hash = version.get(id);
+      const before = logged?.rows[id];
       if (hash === undefined || done.has(id) || !docs.every((d) => taken.has(d))) continue;
+      // Newer than a copy, a line would make what a GM deleted read as new.
+      if (docs.some((d) => unkept.has(d))) continue;
       const unlinked = [...(all?.get(id)?.links ?? [])].filter((l) => !links.has(l));
-      const uuids = [...docs.flatMap((d) => taken.get(d) ?? []), ...(logged?.rows[id]?.docs ?? []).filter((d) => stuck.includes(d))];
-      lines[id] = { at, ...(!wrote && { written: wentAt(logged?.rows[id]) }), hash, docs: uuids, ...(unlinked.length && { unlinked }) };
+      const uuids = [...docs.flatMap((d) => taken.get(d) ?? []), ...(before?.docs ?? []).filter((d) => stuck.includes(d))];
+      const wrote = !merge || [...uuids, ...(before?.docs ?? [])].some((d) => changed.has(d));
+      lines[id] = { at, ...(!wrote && { written: wentAt(before) }), hash, docs: uuids, ...(unlinked.length && { unlinked }) };
       done.add(id);
     }
     return recordSent(req.file, {
       world: world.key,
       name: world.name,
-      at: wrote ? at : (logged?.at ?? at),
+      at: !merge || changed.size ? at : (logged?.at ?? at),
       packs: module || !there ? {} : { [w.key]: w.pack },
       rows: lines,
       ...(w.emptied && { emptied: w.pack }),
@@ -427,8 +498,12 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
         ]),
         ...merged.left.filter((id) => !notRemoved.includes(id)).map((id): CopyOf => [id, null]),
       ];
-      wrote ||= [...took].some(([id, now]) => !isSame(id, now)) || merged.remove.some((id) => !notRemoved.includes(id));
-      await keepCopies(req.file, world.key, w, copies, copySlice).catch(() => (uncopied = UNCOPIED_UPDATE));
+      for (const [id, now] of took) if (!isSame(id, now)) changed.add(uuidOf(id));
+      for (const id of merged.remove) if (!notRemoved.includes(id)) changed.add(uuidOf(id));
+      await keepCopies(req.file, world.key, w, copies, copySlice).catch(() => {
+        uncopied = req.merge ? UNCOPIED_UPDATE : UNCOPIED_KEPT;
+        for (const [id] of copies) unkept.add(docKey(w.key, id));
+      });
       for (const [id, now] of took) taken.set(docKey(w.key, id), now && uuidOf(id));
       stuck.push(...[...notRemoved, ...merged.stays].map(uuidOf));
       return logTaken(w, took.size > merged.absent.length);
@@ -458,10 +533,25 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       choose,
       onWritten,
       ...(known && { knownPacks: known }),
+      ...(kept && { merge: kept.merge, leaving: kept.leaving }),
     },
-    { ...io, read: async () => brew, intake: async () => results, edits: async () => edits },
+    {
+      ...io,
+      read: async () => brew,
+      intake: async () => results,
+      edits: async () => edits,
+      // The compendium that was looked in, also when the world has two for this book.
+      ...(guarded && {
+        openPack: kept?.openPack ?? ((...[client, label, kind, clear, folder, o]) => io.openPack(client, label, kind, clear, folder, { ...o, ...(known![o?.key ?? ''] && { id: known![o!.key!] }) })),
+      }),
+    },
   );
-  const outcome = uncopied ? { ...ran, warnings: [...ran.warnings, uncopied] } : ran;
+  const outcome: ExportOutcome = {
+    ...ran,
+    ...(kept?.both.length && { both: kept.both }),
+    ...(kept?.left.length && { left: kept.left }),
+    warnings: uncopied ? [...ran.warnings, uncopied] : ran.warnings,
+  };
   if (ticked === 'all') return outcome;
   const names = new Set(book.rows.filter((r) => wanted.has(r.id)).flatMap(book.namesOf));
   return { ...outcome, failed: outcome.failed.filter((f) => names.has(f.name)), warnings: [...warnings, ...outcome.warnings] };

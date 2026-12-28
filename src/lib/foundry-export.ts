@@ -83,6 +83,7 @@ import {
 } from '#lib/engine/intake/overlay.ts';
 import { applyEdits, type SavedEdit, type SavedParts } from '#lib/engine/foundry/saved-edits.ts';
 import { docKey } from '#lib/engine/foundry/send-rows.ts';
+import type { EntryComparison } from '#lib/foundry-compare.ts';
 import { textHash } from '#lib/engine/intake/state.ts';
 import { bringPictures, type PictureIo } from '#lib/foundry-pictures.ts';
 import type { Obj } from '#lib/util.ts';
@@ -210,6 +211,27 @@ export interface PackOutcome {
   reload?: boolean;
 }
 
+/** What a send would write over: it wrote nothing, and needs a yes first (lib/foundry-keep.ts). */
+export interface SendAsks {
+  /**
+   * `no-copy`: no copy was kept of what went there, so nothing says what was
+   * edited since. `old-module`: the world's module can't hand its documents
+   * over. `changed`: they aren't as they were when the question was asked.
+   */
+  why: 'no-copy' | 'old-module' | 'changed';
+  /** Each document; `row` and `entry`: whose it is, none for one that goes along with many. */
+  documents: { name: string; row?: string; entry?: string }[];
+  /** With `changed`: how it stands now. */
+  comparison?: EntryComparison;
+}
+
+/** An entry a send left as it is in Foundry. `row`: where to do something about it. */
+export interface LeftEntry {
+  row?: string;
+  name: string;
+  why: string;
+}
+
 export interface ExportOutcome {
   file: string;
   packs: PackOutcome[];
@@ -219,6 +241,12 @@ export interface ExportOutcome {
   intakeMissing?: string[];
   /** The Manual Steps journal was written. */
   manualSteps?: true;
+  /** Nothing was written: this has to be answered first. */
+  asks?: SendAsks;
+  /** Entries something was changed of in the file and in Foundry: Foundry's was kept. */
+  both?: { row: string; name: string }[];
+  /** What a send that keeps edits left alone, though it was to go. */
+  left?: LeftEntry[];
   /** What the export went on without (prices, site data, settings,
    * pictures), one line each. None on a normal export. */
   warnings: string[];
@@ -435,6 +463,37 @@ export const apiIo: ExportIo = {
   },
 };
 
+/**
+ * `io` that reads the file, the app and what the world supports once, so what's
+ * written is built from what was compared. Once for each thing asked: the site
+ * files of the prepared file aren't those of the file as it was read.
+ */
+export function readOnce(io: ExportIo): ExportIo {
+  const once = <A extends unknown[], R>(
+    read: ((...ask: A) => R) | undefined,
+  ) => {
+    const got = new Map<string, R>();
+    return (
+      read &&
+      ((...ask: A): R => {
+        const asked = JSON.stringify(ask);
+        if (!got.has(asked)) got.set(asked, read(...ask));
+        return got.get(asked)!;
+      })
+    );
+  };
+  return {
+    ...io,
+    read: once(io.read)!,
+    worldInfo: once(io.worldInfo)!,
+    siteFiles: once(io.siteFiles),
+    layout: once(io.layout),
+    prices: once(io.prices),
+    intake: once(io.intake),
+    edits: once(io.edits),
+  };
+}
+
 /** What the journal's name starts with, and its compendium's name. */
 export const MANUAL_STEPS = 'Manual Steps';
 
@@ -554,7 +613,7 @@ export interface WorldBuild {
  * for one it hasn't.
  */
 export async function buildForWorld(
-  req: Pick<ExportRequest, 'file' | 'clientId' | 'packs' | 'choose'>,
+  req: Pick<ExportRequest, 'file' | 'clientId' | 'packs' | 'choose' | 'references' | 'worldTargets'>,
   io: ExportIo = apiIo,
 ): Promise<WorldBuild> {
   const { warnings, build } = await readyToBuild(req, io, () => undefined);

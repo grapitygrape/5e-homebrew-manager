@@ -202,6 +202,8 @@ export class FoundryTab {
   #turns = 0;
   /** The entry and world Replace was asked about. */
   #replacing = $state('');
+  /** The entry and world a send wrote nothing to, as it found some of the entry there that nothing here knew of. */
+  #found = $state('');
   readonly #writes: Writes | null;
   readonly #queue = new WorldQueue();
   /** Update: what differs, the picks, and undoing. */
@@ -529,10 +531,16 @@ export class FoundryTab {
     return page.checkProblem ? 'unread' : 'reading';
   }
 
+  /** The last send of it found it there, whatever the log and the list say. */
+  get isFound(): boolean {
+    return !!this.#found && this.#found === this.#target;
+  }
+
   /** The world has it, or some of it. */
   get there(): boolean {
     const { page, row } = this;
     if (!page || !row) return false;
+    if (this.isFound) return true;
     const { is } = page.inWorld(row);
     return (
       is !== 'not-sent' &&
@@ -592,7 +600,9 @@ export class FoundryTab {
   /**
    * Send the entry to the chosen world. `installs`: to name the world in the
    * book's notes. `replace`: the creator said yes to writing over what may be
-   * there.
+   * there, for what was listed then. Without that, or when Foundry changed since,
+   * the send can find something there it would lose: it writes nothing, and the
+   * card asks.
    */
   async send(
     installs: FoundryInstall[] = [],
@@ -601,7 +611,8 @@ export class FoundryTab {
     const to = this.world;
     const writes = this.#writes;
     // Saving can outdate what says so.
-    const { isGone } = this.updating;
+    const { isGone, isCurrent } = this.updating;
+    const seen = replace && isCurrent ? this.comparison?.foundry : undefined;
     this.#replacing = '';
     if (!to || !writes || this.page!.sending !== null || tooOldToSend(to)) return;
     await this.act(async () => {
@@ -621,8 +632,10 @@ export class FoundryTab {
       let last: Written;
       writes.progress = null;
       writes.last = null;
+      this.#found = '';
       try {
         const outcome = await page.sendOnly(row, to, {
+          ...(replace && { existing: 'replace', seen }),
           onProgress: (p) => {
             writes.progress = p;
             step = p.step;
@@ -630,6 +643,16 @@ export class FoundryTab {
             version ||= page.versionOf(row);
           },
         });
+        if (outcome.asks) {
+          this.#found = target;
+          writes.end(target, null);
+          if (this.#target === target) this.replacing = true;
+          if (outcome.asks.why === 'changed')
+            this.#say(
+              'Foundry has another version of it now, so nothing was sent.',
+            );
+          return;
+        }
         version ||= page.versionOf(row);
         last = { ...about, version, outcome, error: '' };
         void page.sent(worldLabel(to, installs));

@@ -9,22 +9,14 @@
  *   differences.
  *
  * WHAT HOLDS
- *   - Nothing is written that wasn't listed: a difference is only taken when
- *     its two values are the ones that were shown.
- *   - Each batch's documents are read once more right before it's written. One
- *     edited since is left alone, and named. What's left is the moment between
- *     that read and the write, where an edit is written over, and the one
- *     between the write and the read after it, where an edit is taken for what
- *     Foundry made of the write.
- *   - A document an earlier update lost is left alone, and its only copy is
- *     carried along in the new undo. One an update of another entry lost stays
- *     in that one's.
- *   - The copies and the line of what it left as it was say when that last went
- *     (`written`), so it never passes for a send.
+ *   lib/foundry-merge.ts says it for the writing, which a send of many shares.
+ *   Besides that:
+ *   - The only copy of a document an earlier update lost is carried along in
+ *     the new undo. One an update of another entry lost stays in that one's.
  *   - What undoes it is noted at each step. When that can't be read or saved,
  *     it stops there, and says so.
- *   - Only the world's own compendia are written. An update opens none, as that
- *     would name and place it again; it makes one when a new document or link needs it.
+ *   - An update opens no compendium the world has, as that would name and place
+ *     it again.
  *   - Stopped halfway, a finished compendium has its new copies and the rest its
  *     old ones, so both a new comparison and Undo work.
  *
@@ -37,76 +29,20 @@ import type {
   Pick,
   Versions,
 } from '#lib/engine/foundry/doc-merge.ts';
-import {
-  compareDocs,
-  mergeDoc,
-  type Settled,
-} from '#lib/engine/foundry/entry-merge.ts';
-import {
-  looseStamp,
-  stampOf,
-  type EntryUndo,
-  type UndoUpdate,
-} from '#lib/engine/foundry/entry-undo.ts';
-import { docKey } from '#lib/engine/foundry/send-rows.ts';
-import {
-  byType,
-  fileForm,
-  look,
-  readPack,
-  split,
-  type EntryComparison,
-} from '#lib/foundry-compare.ts';
+import type { EntryUndo, UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
+import { look, type EntryComparison } from '#lib/foundry-compare.ts';
 import {
   apiIo,
-  foldersInUse,
+  readOnce,
   type ExportIo,
   type ExportOutcome,
-  type ExportRequest,
-  type MergedPack,
 } from '#lib/foundry-export.ts';
+import { mergeInto, touchedBy } from '#lib/foundry-merge.ts';
 import { sendTicked } from '#lib/foundry-send.ts';
-import { errorText, type Obj } from '#lib/util.ts';
-
-/**
- * `io` that reads the file, the app and what the world supports once, so what's
- * written is built from what was compared. Once for each thing asked: the site
- * files of the prepared file aren't those of the file as it was read.
- */
-function readOnce(io: ExportIo): ExportIo {
-  const once = <A extends unknown[], R>(
-    read: ((...ask: A) => R) | undefined,
-  ) => {
-    const got = new Map<string, R>();
-    return (
-      read &&
-      ((...ask: A): R => {
-        const asked = JSON.stringify(ask);
-        if (!got.has(asked)) got.set(asked, read(...ask));
-        return got.get(asked)!;
-      })
-    );
-  };
-  return {
-    ...io,
-    read: once(io.read)!,
-    worldInfo: once(io.worldInfo)!,
-    siteFiles: once(io.siteFiles),
-    layout: once(io.layout),
-    prices: once(io.prices),
-    intake: once(io.intake),
-    edits: once(io.edits),
-  };
-}
+import { errorText } from '#lib/util.ts';
 
 const reads = (d: Difference): string =>
   JSON.stringify([d.id, d.under, d.foundry, d.file, d.paths]);
-
-/** A whole document that's on one side only. */
-const isWhole = (d: Difference): boolean => !d.part.length && !d.paths.length;
-
-const MEANWHILE =
-  'It was edited in Foundry while this ran, so it was left as it is.';
 
 /**
  * Write the picked differences. `picks`: by the difference's id; one that isn't
@@ -135,32 +71,13 @@ export async function updateEntry(
   )
     return { changed: now.comparison };
 
-  const listed = new Map(now.comparison.differences.map((d) => [d.id, d]));
-  const isPicked = (d: Difference): boolean =>
-    (picks[d.id] ?? d.pick) === 'file';
-  const touched = new Set(
-    now.comparison.differences.filter(isPicked).map((d) => d.doc),
+  const picked = new Set(
+    now.comparison.differences
+      .filter((d) => (picks[d.id] ?? d.pick) === 'file')
+      .map((d) => d.id),
   );
+  const touched = touchedBy(now, picked);
   const versionsOf = (key: string): Versions => now.docs[key].versions;
-  /** The types to make a compendium for: something new goes in it, or what's written links there. */
-  const making = new Set<string>();
-  for (const key of touched) {
-    const { file: doc, foundry } = versionsOf(key);
-    if (!doc) continue;
-    if (!foundry) making.add(split(key)[0]);
-    const its = now.comparison.differences.filter((d) => d.doc === key);
-    const written = foundry
-      ? mergeDoc({ ...versionsOf(key), foundry }, now.files[key]!, {
-          take: its.filter(isPicked),
-          keep: [],
-          later: [],
-        }).write
-      : now.files[key];
-    for (const [, type] of JSON.stringify(written).matchAll(
-      /Compendium\.new\.([\w-]+)\./g,
-    ))
-      making.add(type);
-  }
 
   const at = new Date().toISOString();
   const { file, world, row, clientId } = target;
@@ -191,225 +108,12 @@ export async function updateEntry(
       );
     });
 
-  let canReadBack = true;
-  /** The compendia made now, by type. */
-  const made: Record<string, string> = {};
-  /** What was listed, with links into those as they are now. */
-  const mended = (text: string | null): string | null =>
-    Object.entries(made).reduce(
-      (s, [type, pack]) =>
-        s &&
-        s.replaceAll(`Compendium.${now.packs[type]}.`, `Compendium.${pack}.`),
-      text,
-    );
-
-  function settle(differences: Difference[]): Settled {
-    const by: Settled = { take: [], keep: [], later: [] };
-    for (const d of differences) {
-      const was = listed.get(d.id);
-      if (was && !isPicked(was)) {
-        by.keep.push(d);
-        continue;
-      }
-      // Not as it was shown: a picture that couldn't be copied, or a link that has somewhere to go now.
-      const asShown =
-        !!was &&
-        (isWhole(d) ||
-          (mended(was.foundry) === d.foundry && mended(was.file) === d.file));
-      by[asShown ? 'take' : 'later'].push(d);
-    }
-    return by;
-  }
-
-  const merge: NonNullable<ExportRequest['merge']> = async ({
-    key: type,
-    pack,
-    documents,
-    folders,
-  }) => {
-    const keys = Object.keys(now.docs).filter((key) => split(key)[0] === type);
-    const ids = keys.map((key) => split(key)[1]);
-    const read =
-      now.there.has(type) || made[type]
-        ? await readPack(
-            held,
-            clientId,
-            pack,
-            ids,
-            documents.map((d) => d.data),
-          )
-        : {
-            has: new Map<string, Obj>(),
-            forms: documents.map((d) => d.data as Obj),
-          };
-    const formed = new Map(
-      documents.map((d, i) => [
-        docKey(type, d.data._id),
-        fileForm(read.forms[i], d.data, read.has.get(d.data._id)),
-      ]),
-    );
-    const docs = Object.fromEntries(
-      Object.entries(now.docs).map(([key, d]) => [
-        key,
-        formed.has(key)
-          ? { ...d, versions: { ...d.versions, file: formed.get(key)! } }
-          : d,
-      ]),
-    );
-    const { differences, files } = compareDocs(docs);
-
-    const stored = new Map<string, MergedPack['stored']>();
-    const has = new Map<string, Obj | null>();
-    const out: MergedPack = {
-      write: [],
-      remove: [],
-      sent: {},
-      stored: (id, has) => stored.get(id)!(id, has),
-      went: Object.fromEntries(keys.map((key, i) => [ids[i], now.went[key]])),
-      absent: [],
-      declined: [],
-      left: [],
-      stays: [],
-      skipped: [],
-      before: Object.fromEntries(read.has),
-      folders: [],
-      now: has,
-      still: async (asked) => {
-        const there = (await readPack(held, clientId, pack, asked, [])).has;
-        const edited = asked.filter(
-          (id) => stampOf(there.get(id)) !== stampOf(read.has.get(id)),
-        );
-        for (const id of edited) skip(id);
-        if (edited.length)
-          await note({
-            skipped: edited.map((id) => docKey(type, id)),
-          });
-        return new Set(asked.filter((id) => !edited.includes(id)));
-      },
-      landed: async (written, removed) => {
-        for (const id of removed) has.set(id, null);
-        if (canReadBack && written.length)
-          try {
-            const got = await readPack(held, clientId, pack, written, []);
-            for (const id of written) has.set(id, got.has.get(id) ?? null);
-          } catch {
-            // One that hung once would hold up every batch after it.
-            canReadBack = false;
-          }
-        const after: EntryUndo['after'] = {};
-        /** Refused, and put back. */
-        const skipped: string[] = [];
-        for (const id of [...written, ...removed]) {
-          if (!has.has(id)) continue;
-          const stamp = stampOf(has.get(id));
-          if (stamp && stamp === stampOf(read.has.get(id)))
-            skipped.push(docKey(type, id));
-          else after[docKey(type, id)] = stamp;
-        }
-        await note({
-          skipped,
-          ...(Object.keys(after).length && { after }),
-        });
-      },
-    };
-    /** Left as it is, and asked again. */
-    const skip = (id: string): void => {
-      out.skipped.push({
-        name: now.docs[docKey(type, id)].name,
-        error: MEANWHILE,
-      });
-      delete out.sent[id];
-      out.write = out.write.filter((d) => d._id !== id);
-      out.remove = out.remove.filter((i) => i !== id);
-      out.left = out.left.filter((i) => i !== id);
-      if (!files[docKey(type, id)]) out.stays.push(id);
-    };
-    const fresh: Obj[] = [];
-    for (const [i, key] of keys.entries()) {
-      const id = ids[i];
-      if (now.lost[key]) {
-        out.stays.push(id);
-        continue;
-      }
-      const { foundry } = versionsOf(key);
-      if (stampOf(read.has.get(id)) !== stampOf(foundry)) {
-        skip(id);
-        continue;
-      }
-      const its = settle(differences.filter((d) => d.doc === key));
-      const doc = files[key];
-      if (!doc) {
-        out.left.push(id);
-        if (foundry && its.take.length) out.remove.push(id);
-      } else if (!foundry) {
-        out.sent[id] = doc;
-        stored.set(id, (_, has) => has ?? doc);
-        if (its.take.length) fresh.push(doc);
-        else {
-          out.absent.push(id);
-          if (!versionsOf(key).sent) out.declined.push(id);
-        }
-      } else {
-        // As it is now, not as it was compared: what isn't compared may have changed.
-        const merged = mergeDoc(
-          { ...docs[key].versions, foundry: read.has.get(id)! },
-          doc,
-          its,
-        );
-        out.sent[id] = merged.sent;
-        stored.set(id, (_, has) => merged.stored(has!));
-        if (stampOf(merged.write) !== stampOf(foundry))
-          out.write.push(merged.write);
-      }
-    }
-    out.write.push(...fresh);
-    await note({
-      packs: { [type]: pack },
-      wrote: Object.fromEntries([
-        ...out.write.map((d) => [docKey(type, String(d._id)), looseStamp(d)]),
-        ...out.remove.map((id) => [docKey(type, id), null]),
-      ]),
-    });
-    out.folders = foldersInUse(
-      folders,
-      fresh.map((data) => ({ data })),
-      new Set([...read.has.values()].map((d) => d.folder)),
-    );
-    return out;
-  };
-
-  const openPack: ExportIo['openPack'] = async (
-    client,
-    label,
-    kind,
-    clear,
-    folder,
-    options,
-  ) => {
-    const type = options?.key ?? '';
-    if (now.there.has(type) || !making.has(type))
-      return {
-        pack: now.packs[type],
-        label,
-        existed: true,
-        cleared: 0,
-        makesFolders: true,
-      };
-    const opened = await io.openPack(
-      client,
-      label,
-      kind,
-      clear,
-      folder,
-      options,
-    );
-    made[type] = opened.pack;
-    return opened;
-  };
-  const leaving = [...byType(Object.keys(now.docs)).keys()].map((key) => ({
-    key,
-    pack: now.packs[key],
-  }));
+  const { merge, leaving, openPack } = mergeInto(
+    now,
+    clientId,
+    { picked, note },
+    held,
+  );
   const outcome = await sendTicked(
     {
       file,

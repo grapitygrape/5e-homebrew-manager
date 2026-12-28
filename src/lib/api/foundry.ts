@@ -321,6 +321,8 @@ export const getFoundryBookFolder = async (clientId: string, source: string, fol
 /** What the bridge (1.16.0) needs to find, make and lay out an export's
  * compendium. */
 export interface PackOpenOptions {
+  /** Its collection id, when it's known to be there; else it's found by the two below. */
+  id?: string;
   /** The export it belongs to: the book's source and the type's key. */
   source?: string;
   key?: string;

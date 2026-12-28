@@ -44,6 +44,8 @@ const world = (brew: Obj = book(), prefix?: string) => fakeWorld(brew, prefix);
 const req = (ticked: string[] | 'all', extra: Obj = {}) => ({
   file: 'f', clientId: 'c', clear: false, world: WORLD, ...extra, ticked: ticked === 'all' ? ticked : new Set(ticked),
 });
+/** The creator said yes to writing over what is there: this world has no `packRead`, so without that nothing goes. */
+const REPLACE = { existing: 'replace' };
 /** How an entry stands in the open world now. */
 const stands = async (id: string, brew = book()): Promise<string> => {
   const row = sendBook(brew, []).rows.find((r) => r.id === id)!;
@@ -73,7 +75,7 @@ describe('sending the ticked entries', () => {
     const edited = book();
     (edited.spell as Obj[])[0].entries = ['A creature takes {@damage 9d6} fire damage.'];
     w.file.brew = edited;
-    await sendTicked(req([idOf('Spark')]), w.io);
+    await sendTicked(req([idOf('Spark')], REPLACE), w.io);
     const other = [...w.docs].filter(([key, d]) => before.docs.get(key) !== d);
     expect(other.map(([, d]) => d.name)).toEqual(['Spark']);
     expect(JSON.stringify(other[0][1])).toContain('9d6');
@@ -88,7 +90,7 @@ describe('sending the ticked entries', () => {
     const old = lines()[idOf('Spark')];
     (w.file.brew.spell as Obj[])[0].entries = ['Another text.'];
     w.refuse.add('Spark');
-    const out = await sendTicked(req([idOf('Spark')]), w.io);
+    const out = await sendTicked(req([idOf('Spark')], REPLACE), w.io);
     expect(out.packs[0].failed).toEqual([{ name: 'Spark', error: 'no' }]);
     expect(lines()[idOf('Spark')]).toEqual(old);
   });
@@ -121,10 +123,10 @@ describe('sending the ticked entries', () => {
   it("links into a compendium of an earlier send, and not into one deleted since", async () => {
     const w = world();
     await sendTicked(req([idOf('Spark')]), w.io);
-    await sendTicked(req([idOf('Ember Wisp')]), w.io);
+    await sendTicked(req([idOf('Ember Wisp')], REPLACE), w.io);
     expect(JSON.stringify(w.named('Ember Wisp'))).toContain('Compendium.world.spell.Item.');
     w.drop('world.spell');
-    await sendTicked(req([idOf('Ember Wisp')]), w.io);
+    await sendTicked(req([idOf('Ember Wisp')], REPLACE), w.io);
     expect(JSON.stringify(w.named('Ember Wisp'))).not.toContain('world.spell');
   });
 
@@ -143,7 +145,7 @@ describe('sending the ticked entries', () => {
     const w = world();
     await sendTicked(req([idOf('Spark')]), w.io);
     catalog.packs.mockRejectedValue(new Error('It took too long.'));
-    const out = await sendTicked(req([idOf('Ember Wisp')]), w.io);
+    const out = await sendTicked(req([idOf('Ember Wisp')], REPLACE), w.io);
     expect(JSON.stringify(w.named('Ember Wisp'))).toContain('Compendium.world.spell.Item.');
     expect(out.warnings.join()).toContain("Couldn't read what Greyhollow has");
     expect(out.warnings.join()).toContain('It took too long.');
@@ -154,9 +156,9 @@ describe('sending the ticked entries', () => {
     const wisp = idOf('Ember Wisp');
     await sendTicked(req([wisp]), w.io);
     expect(await stands(wisp)).toBe('sent');
-    await sendTicked(req([idOf('Spark')]), w.io);
+    await sendTicked(req([idOf('Spark')], REPLACE), w.io);
     expect(await stands(wisp)).toBe('links');
-    await sendTicked(req([wisp]), w.io);
+    await sendTicked(req([wisp], REPLACE), w.io);
     expect(await stands(wisp)).toBe('sent');
     expect(JSON.stringify(w.named('Ember Wisp'))).toContain('Compendium.world.spell.Item.');
   });
@@ -177,7 +179,7 @@ describe('sending the ticked entries', () => {
     await sendTicked(req([deck]), w.io);
     expect(lines()[deck]).toBeUndefined();
     w.io.writePack = write;
-    await sendTicked(req([deck]), w.io);
+    await sendTicked(req([deck], REPLACE), w.io);
     expect(await stands(deck, withDeck())).toBe('sent');
     w.drop('world.card');
     expect(await stands(deck, withDeck())).toBe('removed');
@@ -225,7 +227,7 @@ describe('sending the ticked entries', () => {
     const lost = { name: 'Lost', source: S, _copy: { name: 'Gone', source: 'Nowhere' } };
     const w = world({ ...book(), spell: [spell('Spark'), lost] });
     expect((await sendTicked(req([idOf('Spark')]), w.io)).failed).toEqual([]);
-    expect((await sendTicked(req('all'), w.io)).failed.map((f) => f.name)).toEqual(['Lost']);
+    expect((await sendTicked(req('all', REPLACE), w.io)).failed.map((f) => f.name)).toEqual(['Lost']);
     // It can't be ticked, so the page has to say why it isn't there.
     expect(sendBook(w.file.brew, []).failed).toEqual([expect.objectContaining({ name: 'Lost' })]);
     expect(sendBook(book(), []).failed).toEqual([]);
@@ -341,7 +343,7 @@ describe('the copies of what was sent', () => {
     // Unlogged, what went is still kept: the older copy isn't what Foundry has now.
     (w.file.brew.spell as Obj[])[0].entries = ['Another text.'];
     disk.noLog = true;
-    await sendTicked(req([idOf('Spark')]), w.io);
+    await sendTicked(req([idOf('Spark')], REPLACE), w.io);
     expect(JSON.stringify(sentAs('world.spell', 'Spark'))).toContain('Another text.');
   });
 
@@ -361,7 +363,7 @@ describe('the copies of what was sent', () => {
     const old = sentAs('world.spell', 'Spark');
     for (const s of w.file.brew.spell as Obj[]) s.entries = ['Another text.'];
     w.refuse.add('Spark');
-    await sendTicked(req([idOf('Spark'), idOf('Gust')]), w.io);
+    await sendTicked(req([idOf('Spark'), idOf('Gust')], REPLACE), w.io);
     expect(sentAs('world.spell', 'Spark')).toEqual(old);
     expect(JSON.stringify(sentAs('world.spell', 'Gust'))).toContain('Another text.');
   });
@@ -391,7 +393,7 @@ describe('the copies of what was sent', () => {
     await sendTicked(req([idOf('Spark')]), w.io);
     (w.file.brew.spell as Obj[])[0].entries = ['Another text.'];
     disk.failing = [true];
-    await sendTicked(req([idOf('Spark')]), w.io);
+    await sendTicked(req([idOf('Spark')], REPLACE), w.io);
     expect(kept('world.spell')).toEqual({});
   });
 
@@ -404,7 +406,7 @@ describe('the copies of what was sent', () => {
     for (const s of w.file.brew.spell as Obj[]) s.entries = ['Another text.'];
     // The second slice of three: the first is kept, the third is never tried.
     disk.failing = [false, true];
-    const out = await sendTicked(req(ticked, { copySlice: 1 }), w.io);
+    const out = await sendTicked(req(ticked, { ...REPLACE, copySlice: 1 }), w.io);
     expect(out.warnings).toEqual([UNKEPT]);
     expect(Object.values(kept('world.spell')).map((c) => c.sent.name)).toEqual(['Spark']);
     expect(JSON.stringify(sentAs('world.spell', 'Spark'))).toContain('Another text.');

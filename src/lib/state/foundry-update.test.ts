@@ -136,6 +136,7 @@ const target = (name: string) => ({
   world: WORLD,
   row: idOf(name),
 });
+/** Over whatever is there, as "Replace" does. */
 const send = (...names: string[]) =>
   sendTicked(
     {
@@ -143,6 +144,7 @@ const send = (...names: string[]) =>
       clientId: 'c',
       clear: false,
       world: WORLD,
+      existing: 'replace',
       ticked: new Set(names.map(idOf)),
     },
     w.io,

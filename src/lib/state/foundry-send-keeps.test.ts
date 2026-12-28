@@ -1,0 +1,627 @@
+/**
+ * What a send must never write over: an edit made in Foundry. Two ways in, both
+ * through the fake world: `sendTicked` (lib/foundry-send.ts), and a plain Send
+ * from the editor's tab, whose own idea of what the world has can be wrong.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  BRIDGE_FEATURES,
+  type BridgeClientInfo,
+} from '../engine/foundry/types.ts';
+import type { ExportIo, ExportOutcome } from '../foundry-export.ts';
+import type { TickedSend } from '../foundry-send.ts';
+import type { Obj } from '../util.ts';
+import { disk, readableWorld, resetDisk } from './fake-world.ts';
+
+const open = vi.hoisted(() => ({
+  io: null as unknown as ExportIo,
+  clients: [] as unknown[],
+}));
+vi.mock('#lib/state/foundry.svelte.ts', () => ({
+  foundry: {
+    get status() {
+      return {
+        connected: true,
+        clients: open.clients,
+        allowedOrigins: [],
+        refused: [],
+      };
+    },
+  },
+}));
+vi.mock('#lib/api/index.ts', async (original) => {
+  const { emptyIntakeState, emptyOverlay } =
+    await import('../engine/intake/index.ts');
+  return {
+    ...(await original<object>()),
+    ...(await import('./fake-world.ts')).fakeApi,
+    readHomebrewFile: (file: string) => open.io.read(file),
+    getFoundryWorldInfo: (c: string) => open.io.worldInfo(c),
+    openFoundryPack: (...ask: Parameters<ExportIo['openPack']>) =>
+      open.io.openPack(...ask),
+    writeFoundryPack: (...ask: Parameters<ExportIo['writePack']>) =>
+      open.io.writePack(...ask),
+    readFoundryPack: (...ask: Parameters<NonNullable<ExportIo['readPack']>>) =>
+      open.io.readPack!(...ask),
+    getFoundryBridgeFeatures: async () =>
+      (open.clients[0] as BridgeClientInfo).features,
+    getItemPrices: async () => null,
+    getIntakeOverlay: async () => null,
+    getSettings: async () => ({ app: {} }),
+    getPreviewData: async () => ({ indexes: {} }),
+    getPreviewSiteFiles: async () => ({}),
+    copyFoundryPictures: async () => ({}),
+    saveTicked: async () => undefined,
+    getIntakeFiles: async () => ({
+      state: emptyIntakeState(),
+      problems: [],
+      calls: [],
+      results: {},
+      replied: [],
+      overlay: emptyOverlay(),
+      canUndo: false,
+    }),
+    getIntakeRun: async () => ({ state: emptyIntakeState(), calls: [] }),
+    getIntakeReplies: async () => ({}),
+  };
+});
+
+const { SendPage } = await import('./send-page.svelte.ts');
+const { AgentPick } = await import('./agent-pick.svelte.ts');
+const { FoundryTab } = await import('./foundry-tab.svelte.ts');
+const { sendBook, sendTicked } = await import('../foundry-send.ts');
+const { compareEntry } = await import('../foundry-compare.ts');
+const { updateEntry } = await import('../foundry-update.ts');
+
+const S = 'TestBook';
+const client: BridgeClientInfo = {
+  clientId: 'c',
+  world: 'Greyhollow',
+  worldId: 'g',
+  system: 'dnd5e',
+  systemVersion: '6',
+  foundryVersion: '14',
+  user: 'GM',
+  connectedAt: 1,
+  origin: 'http://localhost:30000',
+  moduleVersion: '1.20.0',
+  features: Object.values(BRIDGE_FEATURES),
+};
+const WORLD = { key: 'g|http://localhost:30000', name: 'Greyhollow' };
+const spell = (name: string, text: string): Obj => ({
+  name,
+  source: S,
+  level: 1,
+  school: 'V',
+  time: [{ number: 1, unit: 'action' }],
+  range: { type: 'point', distance: { type: 'feet', amount: 30 } },
+  components: { v: true },
+  duration: [{ type: 'instant' }],
+  entries: [text],
+  classes: { fromClassList: [{ name: 'Chandler', source: S }] },
+});
+const of = { source: S, className: 'Chandler', classSource: S };
+/** A class with two features and a page of spells, two spells, a feat and a deck. */
+const book = (): Obj => ({
+  _meta: { sources: [{ json: S, abbreviation: 'TB', full: 'Test Book' }] },
+  class: [
+    {
+      name: 'Chandler',
+      source: S,
+      hd: { number: 1, faces: 8 },
+      proficiency: ['int', 'wis'],
+      spellcastingAbility: 'int',
+      casterProgression: 'full',
+      classFeatures: [`Wick|Chandler|${S}|1`, `Glow|Chandler|${S}|2`],
+    },
+  ],
+  classFeature: [
+    { ...of, name: 'Wick', level: 1, entries: ['You glow.'] },
+    { ...of, name: 'Glow', level: 2, entries: ['You glow more.'] },
+  ],
+  spell: [spell('Spark', 'It is hot.'), spell('Bloom', 'It grows.')],
+  feat: [{ name: 'Waxy', source: S, entries: ['You are waxy.'] }],
+  deck: [
+    {
+      name: 'Soot Deck',
+      source: S,
+      cards: [`Ash|Soot Deck|${S}`, `Coal|Soot Deck|${S}`],
+      entries: ['Draw one.'],
+    },
+  ],
+  card: [
+    { name: 'Ash', source: S, set: 'Soot Deck', entries: ['You sneeze.'] },
+    { name: 'Coal', source: S, set: 'Soot Deck', entries: ['You are warm.'] },
+  ],
+});
+
+let w: ReturnType<typeof readableWorld>;
+beforeEach(() => {
+  resetDisk();
+  w = readableWorld(book());
+  open.io = w.io;
+  open.clients = [client];
+});
+
+const inFile = (prop: string, name: string): Obj =>
+  (w.file.brew[prop] as Obj[]).find((e) => e.name === name)!;
+const idOf = (name: string): string =>
+  sendBook(w.file.brew, []).rows.find((r) => r.name === name)!.id;
+const text = (d: Obj): string =>
+  String(((d.system as Obj).description as Obj).value);
+const texts = (name: string): string[] => w.named(name).map(text);
+const EDIT = '<p>As the GM wrote it.</p>';
+const edit = (name: string, value = EDIT) =>
+  w.edit(
+    name,
+    (d) => void (((d.system as Obj).description as Obj).value = value),
+  );
+/** How far a spell reaches, in the file and in Foundry. */
+const reachTo = (name: string, amount: number) =>
+  void (inFile('spell', name).range = {
+    type: 'point',
+    distance: { type: 'feet', amount },
+  });
+const reach = (name: string) =>
+  String(((w.named(name)[0].system as Obj).range as Obj).value);
+const journal = () =>
+  [...w.docs.values()].find((d) => String(d.name).startsWith('Spell Lists'))!;
+const pages = () => (journal().pages as Obj[]).map((p) => p.name);
+const inPack = (pack: string): Obj[] =>
+  [...w.docs].filter(([k]) => k.startsWith(`${pack}/`)).map(([, d]) => d);
+const contents = () => JSON.stringify([...w.docs]);
+/** As another computer, or an app from before the copies, leaves it: nothing here says what went. */
+const forget = () => {
+  disk.log = { ...disk.log, worlds: {} };
+  disk.copies = {};
+};
+
+const send = (
+  names: string[] | 'all',
+  more: Partial<TickedSend> = {},
+): Promise<ExportOutcome> =>
+  sendTicked(
+    {
+      file: 'f',
+      clientId: 'c',
+      clear: false,
+      world: WORLD,
+      ticked: names === 'all' ? names : new Set(names.map(idOf)),
+      ...more,
+    },
+    w.io,
+  );
+
+describe('a plain Send from the editor', () => {
+  /** The tab over the page, as one window has them. */
+  async function appOf() {
+    const pick = new AgentPick({
+      agent: async () => null,
+      setAgent: async () => undefined,
+      options: async () => [],
+      ask: async () => ({ text: '', stopReason: 'end_turn' }),
+      stop: async () => undefined,
+      end: async () => undefined,
+    } as never);
+    const page = new SendPage('f', {}, pick);
+    const tab = new FoundryTab({ page, saveFirst: async () => '' });
+    await page.checkWorld(client);
+    await tab.read(1);
+    expect(page.loadError).toBe('');
+    const go = (prop: string, name: string) =>
+      tab.follow({ prop, entity: inFile(prop, name), dirty: false });
+    return { page, tab, go };
+  }
+
+  it("keeps the edits in the book's Spell Lists journal, which goes with every class and feat", async () => {
+    const { page, tab, go } = await appOf();
+    go('class', 'Chandler');
+    await tab.send();
+    w.edit(
+      String(journal().name),
+      (d) => void ((d.pages as Obj[])[0].name = 'Tricks of the trade'),
+    );
+    await page.checkWorld(client);
+    go('feat', 'Waxy');
+    await tab.send();
+    expect(w.named('Waxy')).toHaveLength(1);
+    expect(pages()).toEqual(['Tricks of the trade']);
+  });
+
+  it('keeps the edits in an entry another window sent since', async () => {
+    const [one, two] = [await appOf(), await appOf()];
+    one.go('spell', 'Bloom');
+    two.go('spell', 'Bloom');
+    await two.tab.send();
+    edit('Bloom');
+    await one.tab.send();
+    expect(texts('Bloom')).toEqual([EDIT]);
+  });
+
+  it("writes nothing over an entry another computer sent, and asks as for one that's there", async () => {
+    const { tab, go } = await appOf();
+    go('spell', 'Bloom');
+    await send(['Bloom']);
+    forget();
+    edit('Bloom');
+    await tab.send();
+    expect(texts('Bloom')).toEqual([EDIT]);
+    expect([tab.replacing, tab.outcome, tab.sendError]).toEqual([
+      true,
+      null,
+      '',
+    ]);
+    await tab.send([], { replace: true });
+    expect(texts('Bloom')[0]).toContain('It grows.');
+  });
+
+  it("keeps the edits in the world's own copy after an export as a module that's off now", async () => {
+    const { page, tab, go } = await appOf();
+    go('spell', 'Bloom');
+    await tab.send();
+    edit('Bloom');
+    const inModule = new Map<string, Record<string, unknown>>();
+    await sendTicked(
+      {
+        file: 'f',
+        clientId: 'c',
+        clear: false,
+        world: WORLD,
+        ticked: 'all',
+        module: true,
+        at: new Date(Date.now() + 5).toISOString(),
+      },
+      {
+        ...w.io,
+        openPack: async (_c, label, _kind, _clear, _folder, o) => ({
+          pack: `my-book.${o!.key}`,
+          label,
+          existed: true,
+          cleared: 0,
+          makesFolders: true,
+        }),
+        writePack: async (_c, pack, documents) => {
+          for (const d of documents)
+            inModule.set(`${pack}/${String(d._id)}`, d);
+          return { written: documents.length, replaced: 0, failed: [] };
+        },
+        readPack: async (_c, pack, ids) => ({
+          stored: ids
+            .map((id) => inModule.get(`${pack}/${id}`))
+            .filter((d) => d !== undefined),
+          missing: [],
+          forms: [],
+        }),
+      },
+    );
+    expect(texts('Bloom')).toEqual([EDIT]);
+    await page.checkWorld(client);
+    await tab.send();
+    expect(texts('Bloom')).toEqual([EDIT]);
+  });
+
+  it("writes nothing over a class's edited features when only the class itself was deleted, and asks", async () => {
+    const { page, tab, go } = await appOf();
+    go('class', 'Chandler');
+    await tab.send();
+    forget();
+    edit('Glow');
+    w.remove('Chandler');
+    await page.checkWorld(client);
+    await tab.send();
+    expect(texts('Glow')).toEqual([EDIT]);
+    expect(w.named('Chandler')).toEqual([]);
+    expect([tab.replacing, tab.outcome]).toEqual([true, null]);
+  });
+
+  it("Replace writes nothing when Foundry's version changed after the question, and asks again", async () => {
+    const { page, tab, go } = await appOf();
+    go('spell', 'Bloom');
+    await tab.send();
+    await page.checkWorld(client);
+    tab.replacing = true;
+    await tab.updating.compareAnew();
+    edit('Bloom');
+    await tab.send([], { replace: true });
+    expect(texts('Bloom')).toEqual([EDIT]);
+    expect(tab.replacing).toBe(true);
+    await vi.waitFor(() =>
+      expect(tab.comparison?.differences.map((d) => d.what)).toEqual([
+        'Description',
+      ]),
+    );
+    await tab.send([], { replace: true });
+    expect(texts('Bloom')[0]).toContain('It grows.');
+  });
+});
+
+describe('a send of the ticked entries', () => {
+  it("keeps an edit made in Foundry and brings the file's change", async () => {
+    await send(['Bloom', 'Spark']);
+    edit('Bloom');
+    reachTo('Bloom', 60);
+    reachTo('Spark', 90);
+    const out = await send(['Bloom', 'Spark']);
+    expect([texts('Bloom'), reach('Bloom'), reach('Spark')]).toEqual([
+      [EDIT],
+      '60',
+      '90',
+    ]);
+    expect([out.asks, out.both, out.left]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    // It stays the GM's: the next send of the same file leaves it too.
+    await send(['Bloom', 'Spark']);
+    expect(texts('Bloom')).toEqual([EDIT]);
+  });
+
+  it("changed in both keeps Foundry's and is listed with its entry", async () => {
+    await send(['Bloom', 'Spark']);
+    edit('Bloom');
+    inFile('spell', 'Bloom').entries = ['It grows fast.'];
+    inFile('spell', 'Spark').entries = ['It is very hot.'];
+    const out = await send(['Bloom', 'Spark']);
+    expect(texts('Bloom')).toEqual([EDIT]);
+    expect(texts('Spark')[0]).toContain('very hot');
+    expect(out.both).toEqual([{ row: idOf('Bloom'), name: 'Bloom' }]);
+  });
+
+  describe('without a copy', () => {
+    beforeEach(async () => {
+      await send(['Bloom', 'Waxy', 'Chandler']);
+      forget();
+      edit('Bloom');
+      edit('Waxy');
+    });
+
+    it('writes nothing and names what it would write over; what is the same as the file is no question', async () => {
+      w.log.length = 0;
+      const before = contents();
+      reachTo('Spark', 90);
+      const out = await send(['Bloom', 'Waxy', 'Spark', 'Chandler']);
+      expect(out.asks).toMatchObject({
+        why: 'no-copy',
+        documents: [
+          { name: 'Bloom', row: idOf('Bloom') },
+          { name: 'Waxy', row: idOf('Waxy') },
+        ],
+      });
+      expect(out.packs).toEqual([]);
+      expect([w.log, contents()]).toEqual([[], before]);
+      expect(disk.log.worlds).toEqual({});
+    });
+
+    it('Leave them writes none of them, and sends the rest', async () => {
+      const [bloom, waxy] = [w.named('Bloom')[0], w.named('Waxy')[0]];
+      await send(['Bloom', 'Waxy', 'Spark', 'Chandler'], {
+        withoutCopy: 'leave',
+      });
+      expect([w.named('Bloom'), w.named('Waxy')]).toEqual([[bloom], [waxy]]);
+      expect(w.named('Spark')).toHaveLength(1);
+      // Asked about again the next time: nothing says yet whose their differences are.
+      expect(
+        (await send(['Bloom', 'Spark'])).asks?.documents.map((d) => d.name),
+      ).toEqual(['Bloom']);
+    });
+
+    it("Replace these writes the file's version of them, and keeps the edits that can be told", async () => {
+      await send(['Spark']);
+      edit('Spark');
+      await send(['Bloom', 'Waxy', 'Spark'], { withoutCopy: 'replace' });
+      expect([texts('Bloom')[0], texts('Waxy')[0]]).toEqual([
+        expect.stringContaining('It grows.'),
+        expect.stringContaining('You are waxy.'),
+      ]);
+      expect(texts('Spark')).toEqual([EDIT]);
+    });
+  });
+
+  it("Replace everything writes the file's version, also of what was deleted in Foundry", async () => {
+    await send(['Bloom', 'Chandler']);
+    edit('Bloom');
+    w.remove('Glow');
+    const out = await send(['Bloom', 'Chandler'], { existing: 'replace' });
+    expect(texts('Bloom')[0]).toContain('It grows.');
+    expect(w.named('Glow')).toHaveLength(1);
+    expect(out.both).toBeUndefined();
+  });
+
+  it("an entry that isn't there yet is sent whole, beside one that is", async () => {
+    await send(['Bloom']);
+    edit('Bloom');
+    const out = await send(['Bloom', 'Soot Deck']);
+    expect([inPack('world.deck').length, inPack('world.card').length]).toEqual([
+      1, 1,
+    ]);
+    expect(texts('Bloom')).toEqual([EDIT]);
+    expect(Object.keys(disk.log.worlds[WORLD.key].rows).sort()).toEqual(
+      [idOf('Bloom'), idOf('Soot Deck')].sort(),
+    );
+    expect(out.packs.flatMap((p) => p.failed)).toEqual([]);
+  });
+
+  it('what was removed in Foundry stays removed, until nothing of the entry is left', async () => {
+    await send(['Chandler', 'Bloom']);
+    w.remove('Glow');
+    w.remove('Bloom');
+    inFile('classFeature', 'Wick').entries = ['You glow a bit.'];
+    await send(['Chandler', 'Bloom']);
+    expect([w.named('Glow'), w.named('Bloom').length]).toEqual([[], 1]);
+    expect(texts('Wick')[0]).toContain('a bit');
+  });
+
+  it("a deck whose cards were deleted there isn't gone: the edits in its own text stay", async () => {
+    await send(['Soot Deck']);
+    const [key, deck] = [...w.docs].find(([k]) => k.startsWith('world.deck/'))!;
+    w.docs.set(key, { ...deck, description: EDIT });
+    for (const k of w.docs.keys())
+      if (k.startsWith('world.card/')) w.docs.delete(k);
+    await send(['Soot Deck']);
+    expect(inPack('world.deck').map((d) => d.description)).toEqual([EDIT]);
+    expect(inPack('world.card')).toEqual([]);
+  });
+
+  it("the whole book keeps every entry's edits, and brings what is new", async () => {
+    await send('all');
+    edit('Bloom');
+    edit('Glow');
+    (w.file.brew.spell as Obj[]).push(spell('Drip', 'It drips.'));
+    reachTo('Bloom', 60);
+    await send('all');
+    expect([
+      texts('Bloom'),
+      texts('Glow'),
+      reach('Bloom'),
+      w.named('Drip').length,
+    ]).toEqual([[EDIT], [EDIT], '60', 1]);
+  });
+
+  it("one that can't be compared is left alone and named, and the others go", async () => {
+    const unread = () => ({
+      ...w.io,
+      readPack: (async (c, pack, ids, documents = []) => {
+        const got = await w.io.readPack!(c, pack, ids, documents);
+        return {
+          ...got,
+          forms: got.forms.map((f, i) =>
+            documents[i].name === 'Bloom' ? null : f,
+          ),
+        };
+      }) as ExportIo['readPack'],
+    });
+    await send(['Bloom', 'Spark']);
+    edit('Bloom');
+    reachTo('Bloom', 60);
+    reachTo('Spark', 90);
+    const out = await sendTicked(
+      {
+        file: 'f',
+        clientId: 'c',
+        clear: false,
+        world: WORLD,
+        ticked: new Set([idOf('Bloom'), idOf('Spark')]),
+      },
+      unread(),
+    );
+    expect([texts('Bloom'), reach('Bloom'), reach('Spark')]).toEqual([
+      [EDIT],
+      '30',
+      '90',
+    ]);
+    expect(out.left).toEqual([
+      {
+        row: idOf('Bloom'),
+        name: 'Bloom',
+        why: expect.stringContaining("Foundry can't read"),
+      },
+    ]);
+  });
+
+  it('one Foundry lists and cannot open is left alone and named', async () => {
+    await send(['Bloom', 'Spark']);
+    const id = w.named('Bloom')[0]._id;
+    const read = w.io.readPack!;
+    w.io.readPack = async (...ask) => {
+      const got = await read(...ask);
+      return { ...got, stored: got.stored.filter((d) => d._id !== id) };
+    };
+    w.log.length = 0;
+    const out = await send(['Bloom', 'Spark']);
+    expect(w.log.flatMap((l) => l.documents)).not.toContain('Bloom');
+    expect(out.left?.map((l) => l.name)).toEqual(['Bloom']);
+  });
+
+  it('an edit made after the comparison is left alone and named', async () => {
+    await send(['Bloom', 'Spark']);
+    reachTo('Bloom', 60);
+    reachTo('Spark', 90);
+    w.hooks.before = (action) => {
+      if (action !== 'open') return;
+      w.hooks.before = () => undefined;
+      edit('Bloom');
+    };
+    const out = await send(['Bloom', 'Spark']);
+    expect([texts('Bloom'), reach('Bloom'), reach('Spark')]).toEqual([
+      [EDIT],
+      '30',
+      '90',
+    ]);
+    expect(out.packs.flatMap((p) => p.failed).map((f) => f.name)).toEqual([
+      'Bloom',
+    ]);
+  });
+
+  describe('a document an update lost', () => {
+    beforeEach(async () => {
+      await send(['Bloom', 'Spark']);
+      edit('Bloom');
+      reachTo('Bloom', 60);
+      const c = await compareEntry(
+        { file: 'f', clientId: 'c', world: WORLD, row: idOf('Bloom') },
+        w.io,
+      );
+      w.hooks.deleted = () => void (w.state.closed = true);
+      await expect(updateEntry(c, {}, w.io)).rejects.toThrow();
+      w.hooks.deleted = () => undefined;
+      w.state.closed = false;
+      expect(w.named('Bloom')).toEqual([]);
+    });
+
+    it("isn't the creator's removal: it's left as it is, and named with the entry whose Undo has it", async () => {
+      reachTo('Spark', 90);
+      const out = await send(['Bloom', 'Spark']);
+      expect([w.named('Bloom'), reach('Spark')]).toEqual([[], '90']);
+      expect(out.left).toEqual([
+        {
+          row: idOf('Bloom'),
+          name: 'Bloom',
+          why: expect.stringContaining('Undo'),
+        },
+      ]);
+    });
+
+    it("is left and named with the file when what the update kept can't be read", async () => {
+      disk.locked.add(`${WORLD.key} ${idOf('Bloom')}`);
+      const out = await send(['Bloom']);
+      expect(w.named('Bloom')).toEqual([]);
+      expect(out.left?.[0].why).toContain(`${WORLD.key} ${idOf('Bloom')}.json`);
+    });
+
+    it('is written by Replace everything', async () => {
+      await send(['Bloom'], { existing: 'replace' });
+      expect(reach('Bloom')).toBe('60');
+    });
+  });
+
+  it("goes only on a yes when the module can't say what was edited there", async () => {
+    await send(['Bloom']);
+    edit('Bloom');
+    const older: ExportIo = { ...w.io, readPack: undefined };
+    const of = {
+      file: 'f',
+      clientId: 'c',
+      clear: false,
+      world: WORLD,
+      ticked: new Set([idOf('Bloom'), idOf('Spark')]),
+    };
+    const out = await sendTicked(of, older);
+    expect(out.asks).toMatchObject({
+      why: 'old-module',
+      documents: [{ name: 'Bloom' }],
+    });
+    expect([texts('Bloom'), w.named('Spark')]).toEqual([[EDIT], []]);
+    await sendTicked({ ...of, existing: 'replace' }, older);
+    expect(texts('Bloom')[0]).toContain('It grows.');
+  });
+
+  it("writes nothing when what the world has can't be read", async () => {
+    await send(['Bloom']);
+    edit('Bloom');
+    const { catalog } = await import('./fake-world.ts');
+    catalog.packs.mockRejectedValueOnce(new Error('It took too long.'));
+    await expect(send(['Bloom'])).rejects.toThrow('It took too long.');
+    expect(texts('Bloom')).toEqual([EDIT]);
+  });
+});

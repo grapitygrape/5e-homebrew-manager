@@ -163,7 +163,11 @@ export class EntryUpdate {
     const { page, row, world, presence } = this.#tab;
     if (!page || !row || !world || this.tooOld) return null;
     // Also one that's gone from Foundry: an update may have lost it.
-    if (presence !== 'known' || page.inWorld(row).is === 'not-sent')
+    const { isFound } = this.#tab;
+    if (
+      presence !== 'known' ||
+      (page.inWorld(row).is === 'not-sent' && !isFound)
+    )
       return null;
     const target = targetOf(row, world);
     return { row, world, target, id: this.#idOf(row, world) };

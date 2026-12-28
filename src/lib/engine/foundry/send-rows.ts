@@ -119,6 +119,9 @@ const RULE_NAMES: Readonly<Record<string, string>> = {
 /** Groups whose entries can have a page in the book's one Spell Lists journal. */
 const LISTS_SPELLS: ReadonlySet<SendGroup> = new Set(['feature', 'species', 'background', 'feat']);
 
+/** The Spell Lists journal goes along with it (`goingDocuments`), though it's in no row. */
+export const listsSpells = (row: SendRow): boolean => LISTS_SPELLS.has(row.group);
+
 const low = (v: unknown): string => String(v ?? '').toLowerCase();
 const list = (brew: Obj, prop: string): Obj[] => (Array.isArray(brew[prop]) ? (brew[prop] as unknown[]).filter(isObj) : []);
 const idOf = (d: { data: Obj }): string => String(d.data._id ?? '');
@@ -388,7 +391,7 @@ function carried(rows: SendRow[], packs: BuiltPack[]) {
 export function goingDocuments(rows: SendRow[], ticked: ReadonlySet<string>, packs: BuiltPack[]): Set<string> {
   const picked = rows.filter((r) => ticked.has(r.id));
   const { docs, withThose } = carried(rows, packs);
-  const lists = picked.some((r) => LISTS_SPELLS.has(r.group)) ? [...docs.keys()].filter((key) => key.startsWith('spellList|')) : [];
+  const lists = picked.some(listsSpells) ? [...docs.keys()].filter((key) => key.startsWith('spellList|')) : [];
   return withThose([...picked.flatMap((r) => r.docs), ...lists]);
 }
 

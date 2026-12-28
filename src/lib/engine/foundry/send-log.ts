@@ -140,6 +140,14 @@ export interface InWorld {
   at?: string;
 }
 
+/**
+ * Whether nothing of what a line says went is in the world any more. With only
+ * some of it missing the entry is still there, and may hold a GM's edits:
+ * `inWorld` says `removed` for both. One an update lost isn't the creator's
+ * removal, which the caller has to look at (entry-undo.ts).
+ */
+export const isGone = (line: SentLine, present: Present): boolean => !line.docs.some((d) => present.uuids.has(d));
+
 /** Where an entry stands in a world. `version`: its `versionHash` now. `present`: null while the world isn't open. */
 export function inWorld(row: SendRow, version: string, line: SentLine | undefined, present: Present | null): InWorld {
   if (!line) {

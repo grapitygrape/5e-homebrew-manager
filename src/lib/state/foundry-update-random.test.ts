@@ -231,6 +231,7 @@ async function oneWorld(seed: number): Promise<void> {
         clientId: 'c',
         clear: false,
         world: WORLD,
+        existing: 'replace',
         ticked: new Set([row]),
       },
       w.io,
