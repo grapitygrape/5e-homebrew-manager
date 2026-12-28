@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Obj } from '../../util.ts';
-import { alignTo, partsIn } from '../foundry/doc-parts.ts';
+import { alignTo, keepApart, partsIn } from '../foundry/doc-parts.ts';
 
 const HURT = 'hurtactivity0001';
 const WARD = 'wardactivity0002';
@@ -54,6 +54,45 @@ describe('partsIn', () => {
   });
 });
 
+describe('keepApart', () => {
+  const bite = (_id: string, more: Obj = {}) => act(_id, 'save', 'Bite', more);
+
+  it('one that was sent is itself, whatever Foundry calls it', () => {
+    const sent = item(byId(act(HURT, 'save', 'Scald')));
+    const theirs = item(
+      byId(act(HURT, 'save', 'Scald (GM)'), act(WARD, 'save', 'Scald')),
+    );
+    expect(keepApart(sent, sent, [sent, theirs])).toEqual(sent);
+  });
+
+  it('one that has the id of something else gets another', () => {
+    // The file dropped one that stayed in Foundry; the next build gives a new
+    // one its id, and as it has no name of its own, the same name.
+    const sent = item({});
+    const kept = item(byId(bite(HURT, { range: 60 })));
+    const relay = { forward: { activity: HURT } };
+    const file = item(byId(bite(HURT), act(WARD, 'forward', 'Relay', relay)));
+    const out = keepApart(file, sent, [kept]);
+    const { Bite, Relay } = ids(out);
+    expect(Bite).not.toBe(HURT);
+    expect(Relay).toBe(WARD);
+    expect((acts(out)[WARD] as Obj).forward).toEqual({ activity: Bite });
+    // Also when it's gone from Foundry since.
+    expect(ids(keepApart(file, sent, [kept, sent])).Bite).toBe(Bite);
+    // An update that kept no copy left the very same there.
+    expect(keepApart(file, sent, [sent, file])).toEqual(file);
+    // On gear the id is the compendium's.
+    const gear = { _stats: { compendiumSource: 'Compendium.a.b.Item.c' } };
+    const copied = { ...file, ...gear };
+    expect(keepApart(copied, sent, [kept])).toEqual(copied);
+    const other = item(byId(act(HURT, 'save', 'Sting')), gear);
+    expect(ids(keepApart(other, sent, [kept])).Sting).not.toBe(HURT);
+    // One of another type is something else, though it was sent.
+    const heal = item(byId(act(HURT, 'heal', 'Bite')));
+    expect(ids(keepApart(copied, copied, [heal])).Bite).not.toBe(HURT);
+  });
+});
+
 describe('alignTo', () => {
   it("two activities that swapped places get each other's ids back", () => {
     const effects = [{ _id: GLOW, name: 'Glow' }];
@@ -67,26 +106,11 @@ describe('alignTo', () => {
       { effects },
     );
     const before = structuredClone(mine);
-    const out = alignTo(mine, theirs, 'name');
+    const out = alignTo(mine, theirs);
     expect(ids(out)).toEqual({ Scald: HURT, Shade: WARD, Glow: GLOW });
     expect(acts(out)[HURT]).toEqual(act(HURT, 'save', 'Scald', applies));
     expect(acts(out)[WARD]).toEqual(act(WARD, 'utility', 'Shade'));
     expect(mine).toEqual(before);
-  });
-
-  it("one renamed in Foundry is still the same with 'id'", () => {
-    const mine = item(
-      byId(act(HURT, 'save', 'Scald'), act(WARD, 'save', 'Chill')),
-    );
-    const theirs = item(
-      byId(act(HURT, 'save', 'Chill'), act(WARD, 'save', 'Chill (GM)')),
-    );
-    expect(ids(alignTo(mine, theirs, 'id'))).toEqual({
-      Scald: HURT,
-      Chill: WARD,
-    });
-    // Built afresh, the same names say otherwise.
-    expect(ids(alignTo(mine, theirs, 'name')).Chill).toBe(HURT);
   });
 
   it('a new activity with a taken id gets another, and what uses it follows', () => {
@@ -98,7 +122,7 @@ describe('alignTo', () => {
       ),
       { flags: { bridge: { [HURT]: link(`.Activity.${HURT}`) } } },
     );
-    const out = alignTo(mine, theirs, 'name');
+    const out = alignTo(mine, theirs);
     const { Flare, Strike } = ids(out);
     expect(Strike).toBe(HURT);
     expect(Flare).toMatch(/^[A-Za-z0-9]{16}$/);
@@ -115,13 +139,13 @@ describe('alignTo', () => {
     );
     const burn = (id: string) => act(id, 'damage', 'Burn', { dice: 2 });
     const mine = item(byId(burn(MEND), burn(NEW)));
-    expect(alignTo(mine, theirs, 'name')).toEqual(mine);
+    expect(alignTo(mine, theirs)).toEqual(mine);
     // Nor when they hold the same, but there's one more of them.
     const three = item(byId(burn(HURT), burn(WARD), burn(GLOW)));
-    expect(alignTo(mine, three, 'name')).toEqual(mine);
+    expect(alignTo(mine, three)).toEqual(mine);
     // Nor does one keep the id of a different thing over there.
     const other = item(byId(act(HURT, 'heal', 'Salve')));
-    const out = alignTo(item(byId(act(HURT, 'save', 'Gust'))), other, 'name');
+    const out = alignTo(item(byId(act(HURT, 'save', 'Gust'))), other);
     expect(ids(out).Gust).not.toBe(HURT);
   });
 
@@ -131,11 +155,11 @@ describe('alignTo', () => {
     const burn = (id: string) => act(id, 'damage', 'Burn');
     const theirs = item(byId(burn(HURT), burn(WARD)));
     const mine = item(byId(burn(MEND), burn(NEW)));
-    expect(alignTo(mine, theirs, 'name')).toEqual(theirs);
+    expect(alignTo(mine, theirs)).toEqual(theirs);
     // With the same ids in another order, each is itself, and so is a link.
     const links = { description: link(`.Activity.${HURT}`) };
     const turned = item(byId(burn(WARD), burn(HURT)), links);
-    expect(alignTo(turned, theirs, 'name')).toEqual(turned);
+    expect(alignTo(turned, theirs)).toEqual(turned);
   });
 
   // Position-made ids shift when one is added or removed.
@@ -156,7 +180,7 @@ describe('alignTo', () => {
       byId(attack(HURT, 5), Object.assign(attack(WARD, 1, NEW), { sort: 9 })),
       glow(NEW),
     );
-    const out = alignTo(mine, theirs, 'name');
+    const out = alignTo(mine, theirs);
     const [added, old] = list(out);
     expect([old.id, old.data.effects]).toEqual([HURT, [{ _id: GLOW }]]);
     expect(ids(out).Glow).toBe(GLOW);
@@ -165,11 +189,7 @@ describe('alignTo', () => {
 
   it('leaves both unpaired when the old one changed as well', () => {
     const theirs = item(byId(attack(HURT, 1)));
-    const out = alignTo(
-      item(byId(attack(HURT, 5), attack(WARD, 2))),
-      theirs,
-      'name',
-    );
+    const out = alignTo(item(byId(attack(HURT, 5), attack(WARD, 2))), theirs);
     expect(list(out).map((p) => p.id)).not.toContain(HURT);
   });
 
@@ -178,20 +198,17 @@ describe('alignTo', () => {
       act(_id, 'damage', 'Burn', { damage: dice });
     const theirs = item(byId(burn(HURT, 1), burn(WARD, 2)));
     // The second moved up into the first's id.
-    const moved = alignTo(item(byId(burn(HURT, 2))), theirs, 'name');
+    const moved = alignTo(item(byId(burn(HURT, 2))), theirs);
     expect(ids(moved).Burn).toBe(WARD);
-    const edited = alignTo(item(byId(burn(HURT, 3))), theirs, 'name');
+    const edited = alignTo(item(byId(burn(HURT, 3))), theirs);
     expect([HURT, WARD]).not.toContain(ids(edited).Burn);
   });
 
   it('still pairs by id when as many are alike on both sides', () => {
     const mine = item(byId(attack(HURT, 3), attack(WARD, 4)));
     const theirs = item(byId(attack(HURT, 1), attack(WARD, 2)));
-    expect(alignTo(mine, theirs, 'name')).toEqual(mine);
-    expect(list(alignTo(mine, theirs, 'name')).map((p) => p.id)).toEqual([
-      HURT,
-      WARD,
-    ]);
+    expect(alignTo(mine, theirs)).toEqual(mine);
+    expect(list(alignTo(mine, theirs)).map((p) => p.id)).toEqual([HURT, WARD]);
   });
 
   // A journal page's `title` says how to show it, not what it's called.
@@ -210,16 +227,14 @@ describe('alignTo', () => {
     const swapped = {
       pages: [page(HURT, 'Gods', 'c'), page(WARD, 'Towns', 'd')],
     };
-    expect(ids(alignTo(swapped, theirs, 'name'))).toEqual({
+    expect(ids(alignTo(swapped, theirs))).toEqual({
       Gods: WARD,
       Towns: HURT,
     });
     const ahead = {
       pages: [page(HURT, 'Gods', 'c'), page(WARD, 'Towns', 'd')],
     };
-    const out = ids(
-      alignTo(ahead, { pages: [page(HURT, 'Towns', 'a')] }, 'name'),
-    );
+    const out = ids(alignTo(ahead, { pages: [page(HURT, 'Towns', 'a')] }));
     expect(out.Towns).toBe(HURT);
     expect(out.Gods).not.toBe(HURT);
   });
@@ -248,7 +263,7 @@ describe('alignTo', () => {
     const theirs = item(byId(act(WARD, 'forward', 'Relay')), {
       effects: [{ _id: GLOW, name: 'Glow' }],
     });
-    const out = alignTo(mine, theirs, 'name');
+    const out = alignTo(mine, theirs);
     expect(acts(out)[WARD]).toMatchObject({
       riders: { activity: [WARD], effect: [GLOW] },
       consumption: { targets: [{ type: 'activityUses', target: WARD }] },
@@ -261,18 +276,14 @@ describe('alignTo', () => {
       bare: WARD,
     });
     // While one does, an id that could be either stays.
-    const kept = alignTo(mine, { ...theirs, effects: mine.effects }, 'name');
+    const kept = alignTo(mine, { ...theirs, effects: mine.effects });
     expect((kept.flags as Obj).bare).toBe(HURT);
   });
 
   it("doesn't trust the id when those alike don't have the same ids", () => {
     // Foundry has the old one and one added ahead of it since.
     const theirs = item(byId(attack(HURT, 1), attack(NEW, 2)));
-    const out = alignTo(
-      item(byId(attack(HURT, 3), attack(WARD, 4))),
-      theirs,
-      'name',
-    );
+    const out = alignTo(item(byId(attack(HURT, 3), attack(WARD, 4))), theirs);
     for (const p of list(out)) expect([HURT, NEW]).not.toContain(p.id);
   });
 
@@ -289,7 +300,7 @@ describe('alignTo', () => {
     const mine = item(byId(applies(HURT, NEW), applies(WARD, GLOW)), {
       effects,
     });
-    expect(alignTo(mine, theirs, 'name')).toEqual({
+    expect(alignTo(mine, theirs)).toEqual({
       ...theirs,
       system: { activities: byId(applies(WARD, NEW), applies(HURT, GLOW)) },
     });
@@ -307,7 +318,7 @@ describe('alignTo', () => {
     const mine = item(
       byId(summon(HURT, one, 'Actor.eel'), summon(WARD, two, 'Actor.crab')),
     );
-    const out = alignTo(mine, theirs, 'name');
+    const out = alignTo(mine, theirs);
     expect((acts(out)[HURT] as Obj).profiles).toEqual([
       { _id: two, uuid: 'Actor.crab' },
     ]);
@@ -319,7 +330,7 @@ describe('alignTo', () => {
   it('pairs the only two of a type, whatever they are called', () => {
     const theirs = item(byId(act(HURT, 'heal', 'Salve')));
     const mine = item(byId(act(WARD, 'heal', 'Balm')));
-    expect(ids(alignTo(mine, theirs, 'name'))).toEqual({ Balm: HURT });
+    expect(ids(alignTo(mine, theirs))).toEqual({ Balm: HURT });
   });
 
   const creature = (...items: Obj[]): Obj => ({
@@ -329,25 +340,6 @@ describe('alignTo', () => {
   });
   const weapon = (_id: string, name: string, list: unknown, more: Obj = {}) =>
     item(list, { _id, name, type: 'weapon', ...more });
-
-  it('a type alone pairs nothing by id, or beside an earlier version', () => {
-    const theirs = item(byId(act(WARD, 'save', 'Frost')));
-    const mine = item(byId(act(HURT, 'save', 'Scald')));
-    expect(ids(alignTo(mine, theirs, 'id')).Scald).toBe(HURT);
-    expect(ids(alignTo(mine, theirs, 'name', item({}))).Scald).toBe(HURT);
-    // The same name does beside one, but not by id.
-    const named = item(byId(act(WARD, 'save', 'Scald')));
-    expect(ids(alignTo(mine, named, 'id')).Scald).toBe(HURT);
-    expect(ids(alignTo(mine, named, 'name', item({}))).Scald).toBe(WARD);
-    // With no name there's only the type.
-    const bare = (id: string) => item(byId(act(id, 'save', '')));
-    const out = alignTo(
-      bare(HURT),
-      item(byId(act(WARD, 'save', '', { dc: 9 }))),
-      'id',
-    );
-    expect(Object.keys(acts(out))).toEqual([HURT]);
-  });
 
   it("works for a creature's item's activities, each item with its own", () => {
     // Both items use the same activity id, as dnd5e's defaults do.
@@ -368,7 +360,7 @@ describe('alignTo', () => {
         },
       }),
     );
-    const out = alignTo(mine, theirs, 'name');
+    const out = alignTo(mine, theirs);
     const [fang, horn] = out.items as Obj[];
     expect([fang._id, ids(fang)]).toEqual([FANG, { Bite: HURT }]);
     expect([horn._id, ids(horn)]).toEqual([HORN, { Gore: WARD }]);
@@ -384,12 +376,11 @@ describe('alignTo', () => {
 
   it('for a list and for an object', () => {
     const theirs = item(byId(act(HURT, 'save', 'Scald')));
-    const listed = alignTo(item([act(WARD, 'save', 'Scald')]), theirs, 'name');
+    const listed = alignTo(item([act(WARD, 'save', 'Scald')]), theirs);
     expect(acts(listed)).toEqual([act(HURT, 'save', 'Scald')]);
     const mapped = alignTo(
       item(byId(act(WARD, 'save', 'Scald'))),
       item([act(HURT, 'save', 'Scald')]),
-      'name',
     );
     expect(acts(mapped)).toEqual(byId(act(HURT, 'save', 'Scald')));
   });
@@ -403,7 +394,6 @@ describe('alignTo', () => {
     const out = alignTo(
       item(byId(act(WARD, 'save', 'Scald')), { flags: { text: text(WARD) } }),
       item(byId(act(HURT, 'save', 'Scald'))),
-      'name',
     );
     expect(out.flags).toEqual({ text: text(HURT) });
   });

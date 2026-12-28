@@ -13,14 +13,13 @@
  *   summon profile's is made from its activity's).
  *
  * WHOSE A PART IS
- *   Foundry never changes a part's id, so a part it stored at the last send is
- *   that one for good, whatever it's called. One that was stored and never
- *   sent is a GM's own (on gear it may be its compendium's, treated alike):
- *   nothing of the file's is taken for it, and it isn't listed.
- *   A part Foundry didn't have then is matched by type and name. With one that
- *   was sent, only when Foundry has lost that one: a GM made it again. With a
- *   new one of the file's, both added it. Either way it's a GM's work, so
- *   Foundry's is picked wherever the file has changed too.
+ *   Foundry never changes a part's id, so once something was sent, only the id
+ *   says which of Foundry's parts is which, whatever it's called. One that
+ *   wasn't sent is a GM's own: it isn't listed, and nothing of the file's is
+ *   taken for it. The file's by the same name is new beside it. One a GM
+ *   deleted and made again is theirs, and the one that was sent is removed in
+ *   Foundry. On gear, one that wasn't sent may be its compendium's; when the
+ *   file has it by the same id, type and name, Foundry's is picked.
  *   Nothing is picked to be removed while it holds a GM's part or edit, however
  *   deep. With nothing read back from the last send, what was sent stands in
  *   for what was stored.
@@ -31,13 +30,13 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import {
-  alignSend,
   alignTo,
   dropLinks,
+  isGear,
+  keepApart,
   partsIn,
   type DocPart,
   type PartKind,
-  type Send,
 } from './doc-parts.ts';
 import {
   fieldsOf,
@@ -209,19 +208,14 @@ function takePath(into: Obj, from: Obj, path: string): void {
 
 /**
  * A part in each version; undefined: isn't there. `went`: in the last send,
- * also on gear, where `sent` is what was stored. `was`: stored then by the id
- * it has in Foundry now, so one without it was made there since.
+ * also on gear, where `sent` is what was stored.
  */
-type At = { [K in keyof Versions | 'went' | 'was']?: Obj };
+type At = { [K in keyof Versions | 'went']?: Obj };
 /** Foundry's first: a part goes by the name it has there. */
-const VERSIONS = ['foundry', 'file', 'sent', 'stored', 'went', 'was'] as const;
+const VERSIONS = ['foundry', 'file', 'sent', 'stored', 'went'] as const;
 
 const holdsParts = (kind: PartKind | null): boolean =>
   kind === null || kind === 'items';
-
-/** An item copied from a compendium's; `packRead` found that one. */
-const isGear = (item: Obj | undefined): boolean =>
-  !!valueAt(item, '_stats.compendiumSource');
 
 /** The parts in these versions of what holds them, by kind and id. */
 function partsOf(at: At): Map<string, { part: DocPart; at: At }> {
@@ -404,8 +398,6 @@ const isFeature = (doc: Obj): boolean =>
 /** What holds a part. */
 interface Holder {
   foundry?: Obj;
-  /** Both sides added it. */
-  added: boolean;
   /** What its parts are called, by kind and id. */
   names: ReadonlyMap<string, string>;
 }
@@ -447,14 +439,14 @@ export function compareDoc(
   v: Versions,
 ): { differences: Difference[]; file: Obj | null } {
   const { foundry } = v;
-  const was = v.stored ?? v.sent ?? undefined;
-  const last: Send = v.sent && was ? alignSend(v.sent, was, foundry) : {};
-  const { sent, stored } = last;
+  const sent = v.sent ?? undefined;
+  const stored = sent && (v.stored ?? sent);
   const known = sent !== undefined;
   let file = v.file;
-  if (file && sent) file = alignTo(file, sent, 'name');
-  if (file && foundry)
-    file = alignTo(file, foundry, 'name', known ? last : undefined);
+  if (file && sent) {
+    const held = [stored, foundry].filter((d) => !!d);
+    file = keepApart(alignTo(file, sent), sent, held);
+  } else if (file && foundry) file = alignTo(file, foundry);
 
   const ids = partIds([sent, stored, file, foundry]);
   const found: { difference: Difference; full: string }[] = [];
@@ -480,7 +472,6 @@ export function compareDoc(
     part: Difference['part'],
     names: Names,
     docType: string,
-    added: boolean,
   ): void {
     const kind = part.at(-1)?.kind ?? null;
     const byKey = new Map<
@@ -495,12 +486,11 @@ export function compareDoc(
         valueAt(d, path),
       );
       if (same(f, w, ids)) continue;
-      const byFile = added || !same(f, s, ids);
+      const byFile = !same(f, s, ids);
       // One on gear that wasn't sent is a GM's own, though it was stored.
-      const edited = !at.went || !same(w, k, ids);
+      const byFoundry = !at.went || !same(w, k, ids);
       // Neither: it's only how Foundry stores it.
-      if (known && !byFile && !edited) continue;
-      const byFoundry = edited || !at.was;
+      if (known && !byFile && !byFoundry) continue;
       const { key, label } = unitOf(docType, kind, path);
       const unit = byKey.get(key) ?? {
         label,
@@ -560,12 +550,9 @@ export function compareDoc(
       );
 
     // A document that's only on one side needs no copy to tell.
-    if ((!known && part.length) || holder.added) {
-      const [under, pick] = known
-        ? (['both', 'foundry'] as const)
-        : (['unknown', null] as const);
-      if (at.file) list('Not in Foundry', under, pick);
-      else if (at.foundry) list('Not in this file', under, pick);
+    if (!known && part.length) {
+      const what = at.file ? 'Not in Foundry' : 'Not in this file';
+      list(what, 'unknown', null);
     } else if (at.file) {
       const changed = !alike(at.file, at.sent, kind, ids);
       if (at.stored)
@@ -576,9 +563,7 @@ export function compareDoc(
     } else if (at.foundry && at.went) {
       // One that didn't go was added in Foundry, and stays.
       const edited =
-        !at.was ||
         !alike(at.foundry, at.stored, kind, ids) ||
-        holdsMore(at.foundry, at.was) ||
         holdsMore(at.stored, at.went);
       list(
         'Not in this file any more',
@@ -598,8 +583,7 @@ export function compareDoc(
     holder: Holder,
   ): void {
     if (!at.file || !at.foundry) return whole(at, part, names.full, holder);
-    const added = known && !at.sent;
-    units(at, at.file, at.foundry, part, names, docType, added);
+    units(at, at.file, at.foundry, part, names, docType);
     if (!holdsParts(part.at(-1)?.kind ?? null)) return;
     const parts = [...partsOf(at).values()].filter(
       ({ at: held }) => held.file || held.foundry,
@@ -622,7 +606,7 @@ export function compareDoc(
         [...part, { kind: p.kind, id: p.id }],
         { short: lone ? names.short : full, full },
         p.kind === 'items' ? p.type : docType,
-        { foundry: at.foundry, added, names: called },
+        { foundry: at.foundry, names: called },
       );
     }
   }
@@ -632,15 +616,13 @@ export function compareDoc(
       sent,
       went: sent,
       stored,
-      // Its own ids, not those `alignSend` gives what was made again.
-      was,
       file: file ?? undefined,
       foundry: foundry ?? undefined,
     },
     [],
     { short: name, full: name },
     String((foundry ?? file)?.type ?? ''),
-    { added: false, names: new Map() },
+    { names: new Map() },
   );
 
   // Two that would read the same get the longer heading.

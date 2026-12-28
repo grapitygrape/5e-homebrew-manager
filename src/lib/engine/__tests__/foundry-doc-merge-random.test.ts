@@ -313,6 +313,37 @@ function renewGear(
   }
 }
 
+/**
+ * A part of one name on both sides: each adds one, or a GM makes one again that
+ * they deleted, at times just as it was.
+ */
+function sameName(file: Obj, foundry: Obj, gm: Work, make: Maker): void {
+  const { random } = make;
+  const itemsIn = (doc: Obj) =>
+    [{ part: [] as Step[], data: doc }, ...everyPart(doc)].filter(
+      ({ data }) => isObj(data.system) && isObj(data.system.activities),
+    );
+  const shared = itemsIn(foundry).flatMap(({ part, data }) => {
+    const ours = itemsIn(file).find((i) => i.data._id === data._id);
+    return ours ? [{ part, theirs: data, ours: ours.data }] : [];
+  });
+  if (!shared.length) return;
+  const { part, theirs, ours } = random.pick(shared);
+  const made = make.activity();
+  const there = Object.values(activitiesOf(theirs)) as Obj[];
+  if (there.length && random.chance(0.5)) {
+    const old = random.pick(there);
+    delete activitiesOf(theirs)[String(old._id)];
+    Object.assign(made, { type: old.type, name: old.name });
+    if (random.chance(0.4)) Object.assign(made, { ...old, _id: made._id });
+  } else {
+    const { type, name } = made;
+    addActivity(ours, { ...make.activity(), type, name });
+  }
+  addActivity(theirs, made);
+  gm.parts.add(keyOf([...part, { kind: 'activities', id: String(made._id) }]));
+}
+
 /** A build gives ids by place, so one added or removed moves the others'. */
 function byPlace(file: Obj): Obj {
   const out = structuredClone(file);
@@ -357,28 +388,27 @@ function checkUpdate(v: Versions, gm: Work, idle: boolean): Versions {
   const has = everyValue(now);
   const went = v.sent ? everyValue(v.sent) : new Map<string, string>();
   const kept = everyValue((v.stored ?? v.sent)!);
-  const wentParts = new Set(
-    v.sent ? everyPart(v.sent).map((f) => keyOf(f.part)) : [],
-  );
   const nowParts = new Set(everyPart(now).map((f) => keyOf(f.part)));
 
   // The GM's parts are there, and the values that are only theirs.
   for (const { part } of everyPart(before)) {
     const key = keyOf(part);
-    if (!gm.parts.has(key) || wentParts.has(key) || nowParts.has(key)) continue;
+    if (!gm.parts.has(key) || nowParts.has(key)) continue;
     const alone = picked.some((d) => keyOf(d.part) === key);
     fail(`lost a GM's part${alone ? '' : ' with what held it'}`, key);
   }
   for (const [key, value] of had) {
     const part = key.split('|').slice(0, -1);
-    const inTheirs = part.some((_, n) => {
-      const above = [...part.slice(0, n + 1), ''].join('|');
-      return gm.parts.has(above) && !wentParts.has(above);
-    });
+    // In a part of theirs nothing changes, whatever the file has.
+    const inTheirs = part.some((_, n) =>
+      gm.parts.has([...part.slice(0, n + 1), ''].join('|')),
+    );
     // One they set to what the last update left there is no edit.
-    const edited = gm.values.get(key) === value && kept.get(key) !== value;
-    const theirs = inTheirs || edited;
-    if (theirs && went.get(key) !== value && has.get(key) !== value)
+    const edited =
+      gm.values.get(key) === value &&
+      kept.get(key) !== value &&
+      went.get(key) !== value;
+    if ((inTheirs || edited) && has.get(key) !== value)
       fail("changed a GM's value", { key, value, now: has.get(key) });
   }
 
@@ -426,6 +456,7 @@ function live(seed: number): void {
     const foundry = structuredClone(v.foundry!);
     for (let n = random.below(4); n > 0; n--) edit(file, make, noWork());
     for (let n = random.below(4); n > 0 && !idle; n--) edit(foundry, make, gm);
+    if (!idle && random.chance(0.4)) sameName(file, foundry, gm, make);
     const sent = structuredClone(v.sent);
     // At times the first send couldn't be read back.
     const stored = !round && random.chance(0.1) ? null : v.stored;

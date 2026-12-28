@@ -378,7 +378,7 @@ describe('parts and whole documents', () => {
     expect(takeUnits(foundry, from!, picked)).toEqual(foundry);
   });
 
-  it('what both added is under both in full, a part of it too', () => {
+  it('what both added stays two, an item with its parts too', () => {
     const trait = (activities: Obj, more: Obj): Obj => ({
       _id: SHADE,
       name: 'Snap',
@@ -386,35 +386,21 @@ describe('parts and whole documents', () => {
       system: { activities, ...more },
     });
     const own = crab.items as Obj[];
+    const theirs = trait({ [SCALD]: scald }, {});
     const v = all(crab, {
       file: {
         ...crab,
         items: [...own, trait({ [EXTRA]: bite }, { uses: { max: '1' } })],
       },
-      foundry: { ...crab, items: [...own, trait({ [SCALD]: scald }, {})] },
+      foundry: { ...crab, items: [...own, theirs] },
     });
-    expect(list(v)).toEqual([
-      ['Tide Lantern › Snap', 'Uses', 'both', 'foundry'],
-      ['Tide Lantern › Snap › Scald', 'Not in this file', 'both', 'foundry'],
-      ['Tide Lantern › Snap › Attack', 'Not in Foundry', 'both', 'foundry'],
+    const { differences, file } = compare(v);
+    expect(differences.map((d) => [d.what, d.under, d.pick])).toEqual([
+      ['New feature', 'file', 'file'],
     ]);
-  });
-
-  it('one added in both is compared, not doubled', () => {
-    const theirs = { ...shade, _id: EXTRA, img: 'icons/gm.webp' };
-    const { differences, file } = compare(
-      all(lantern, {
-        file: acts(scald, hidden),
-        foundry: acts(scald, theirs),
-      }),
-    );
-    expect(differences.map((d) => [d.part, d.what, d.under])).toEqual([
-      [[{ kind: 'activities', id: EXTRA }], 'Icon', 'both'],
-    ]);
-    expect(Object.keys((file!.system as Obj).activities as Obj)).toEqual([
-      SCALD,
-      EXTRA,
-    ]);
+    const items = takeUnits(v.foundry!, file!, differences).items as Obj[];
+    expect(items.slice(0, 2)).toEqual([...own, theirs]);
+    expect(items).toHaveLength(3);
   });
 });
 
@@ -1103,12 +1089,12 @@ describe('takeUnits', () => {
   // An item of the file's own, and one copied from a compendium's.
   const plain = set(crab, { 'items.0._stats': {} });
   const what = (v: Versions) => list(v).map((d) => d.slice(1));
+  const held = (doc: Obj) => (doc.items as Obj[])[0];
 
   for (const [where, creature] of [
     ['an item', plain],
     ['gear', crab],
   ] as const) {
-    const held = (doc: Obj) => (doc.items as Obj[])[0];
     const bites = (...a: Obj[]) =>
       set(creature, { 'items.0.system.activities': parts(...a) });
     const sent = { ...bite, name: 'Bite' };
@@ -1132,29 +1118,62 @@ describe('takeUnits', () => {
         expect(updated(v).foundry).toEqual(v.foundry);
       });
 
-    it(`one a GM made again is theirs, on ${where}`, () => {
-      const again = { ...sent, _id: SHADE };
-      const made = all(bites(sent), { foundry: bites(again) });
-      expect(list(made)).toEqual([]);
-      expect(what({ ...made, file: bites(longer) })).toEqual([
-        ['Range', 'both', 'foundry'],
-      ]);
-      expect(what({ ...made, file: bites() })).toEqual([
-        ['Not in this file any more', 'both', 'foundry'],
-      ]);
-      // Nor what holds it, though all in it reads as it was sent.
-      expect(what({ ...made, file: { ...creature, items: [] } })).toEqual([
-        ['Not in this file any more', 'both', 'foundry'],
-      ]);
-      // Nor when the last send wasn't read back.
-      const unread = { ...made, stored: null, file: bites(longer) };
-      expect(what(unread)).toEqual([['Range', 'both', 'foundry']]);
-      // A copy of theirs, deleted too, isn't taken for the one made again.
-      const third = { ...sent, _id: GLOW };
-      expect(what({ ...after(bites(longer)), foundry: bites(third) })).toEqual([
-        ['Range', 'both', 'foundry'],
-      ]);
+    const hurt = { damage: { parts: [{ number: 3, denomination: 6 }] } };
+    const later = bites({ ...longer, ...hurt });
+    const none = { ...creature, items: [] };
+    const GONE = 'Not in this file any more';
+
+    it(`one both added stays two, update after update, on ${where}`, () => {
+      const was = bites();
+      for (const stored of [was, null]) {
+        const foundry = bites(theirs);
+        const first = { sent: was, stored, file: bites(sent), foundry };
+        expect(what(first)).toEqual([['New', 'file', 'file']]);
+        const next = updated(first);
+        expect(next.foundry).toEqual(bites(theirs, sent));
+        expect(what(next)).toEqual([]);
+        // The file changes its own, and that one gets it.
+        expect(what({ ...next, file: later })).toEqual([
+          ['Range', 'file', 'file'],
+          ['Damage', 'file', 'file'],
+        ]);
+        expect(updated({ ...next, file: later }).foundry).toEqual(
+          bites(theirs, { ...longer, ...hurt }),
+        );
+        expect(what({ ...next, file: was })).toEqual([[GONE, 'file', 'file']]);
+        expect(what({ ...next, file: none })).toEqual([
+          [GONE, 'both', 'foundry'],
+        ]);
+      }
     });
+
+    // Changed since, or reading as it was sent.
+    for (const [name, again] of [
+      ['another', theirs],
+      ['the very same', { ...sent, _id: SHADE }],
+    ] as const)
+      it(`${name} a GM made again is theirs, on ${where}`, () => {
+        const was = bites(sent);
+        const foundry = bites(again);
+        const removed = (under: string) => [
+          ['Removed in Foundry', under, 'foundry'],
+        ];
+        for (const stored of [was, null]) {
+          let v: Versions = { sent: was, stored, file: was, foundry };
+          for (let n = 0; n < 2; n++) {
+            expect(what(v)).toEqual(removed('foundry'));
+            expect(what({ ...v, file: later })).toEqual(removed('both'));
+            const now = updated({ ...v, file: later }).foundry!;
+            expect(now).toEqual(foundry);
+            // Dropped by the file, there's nothing to remove but what holds it.
+            expect(what({ ...v, file: bites() })).toEqual([]);
+            expect(what({ ...v, file: none })).toEqual([
+              [GONE, 'both', 'foundry'],
+            ]);
+            v = updated(v);
+          }
+        }
+      });
 
     it(`${where} stays while it holds a GM's part, update after update`, () => {
       const foundry = bites(sent, { ...shade, name: 'Trip' });
@@ -1175,6 +1194,33 @@ describe('takeUnits', () => {
       }
     });
   }
+
+  it("a new part isn't one the file dropped, though it got that one's id", () => {
+    const bites = (...a: Obj[]) =>
+      set(plain, { 'items.0.system.activities': parts(...a) });
+    // Edited, so it stayed in Foundry when the file dropped it.
+    const theirs = set(bite, { 'range.value': '60' });
+    const dropped = updated(
+      all(bites(bite), { file: bites(), foundry: bites(theirs) }),
+    );
+    expect(dropped.foundry).toEqual(bites(theirs));
+    // The next build numbers another from the start again.
+    const hits = (bonus: string) => set(bite, { 'attack.bonus': bonus });
+    for (const v of [dropped, updated(dropped)]) {
+      const added = { ...v, file: bites(hits('1')) };
+      expect(what(added)).toEqual([['New', 'file', 'file']]);
+      const next = updated(added);
+      const later = { ...next, file: bites(hits('2')) };
+      expect(what(later)).toEqual([['Attack', 'file', 'file']]);
+      const [first, second] = partsIn(held(updated(later).foundry!));
+      expect(first.data).toEqual(theirs);
+      expect(second.data).toEqual({ ...hits('2'), _id: second.id });
+      // Also once the GM has deleted the old one.
+      expect(what({ ...added, foundry: bites() })).toEqual([
+        ['New', 'file', 'file'],
+      ]);
+    }
+  });
 
   it("newer gear's part by the name of a GM's own goes in beside it", () => {
     const gear = (...a: Obj[]) =>
