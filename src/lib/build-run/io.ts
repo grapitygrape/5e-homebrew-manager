@@ -13,6 +13,7 @@ import {
   getIntakeAgent,
   getIntakeCallPrompt,
   getPreviewSiteFiles,
+  getSavedEdits,
   getSchemaMap,
   getSettings,
   listBuilds,
@@ -183,14 +184,14 @@ export const apiBuildIo: BuildIo = {
     };
   },
   saveSnapshot: async (file) => {
-    // The brew as Send to Foundry builds from it: prices, then the intake overlay.
+    // The brew as Send to Foundry builds from it: prices, then the intake overlay, and the edits saved from Foundry on that.
     // Imported here, not at the top: foundry-export builds its default io from lib/api when loaded.
     const { apiIo, brewAsExported, loadSiteFilesChecked } = await import('../foundry-export.ts');
-    const { brew } = await brewAsExported(file, apiIo);
+    const [{ brew }, edits] = await Promise.all([brewAsExported(file, apiIo), getSavedEdits(file)]);
     const { files: siteFiles, complete } = await loadSiteFilesChecked(brew);
     await saveFoundrySnapshot(
       file,
-      snapshotFiles(brew, null, { siteFiles, siteDataMissing: !complete, at: nowIso(), exporter: exporterName() }),
+      snapshotFiles(brew, null, { siteFiles, siteDataMissing: !complete, at: nowIso(), exporter: exporterName(), edits }),
     );
   },
 };

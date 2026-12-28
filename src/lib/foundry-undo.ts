@@ -18,7 +18,8 @@
  *     is left to that one's undo, which has it as it was last. That's named too.
  *   - The undo is dropped once all it holds is back, or named so. It stays when
  *     the other undo file couldn't be read, as this may have the only copy.
- *   - Compendia and folders the update made stay.
+ *   - Compendia and folders the update made stay. So do the edits saved from
+ *     Foundry in the app: they're of the book, not of what one world has.
  *
  * One at a time, as an update is.
  */
@@ -74,8 +75,12 @@ async function unreadIn(
   log: WorldLog | undefined,
 ): Promise<ReturnType<typeof mayBeUnread>> {
   try {
-    const brew = await io.read(file);
-    const book = sendBook(brew, (await io.siteFiles?.(brew))?.files ?? []);
+    const [brew, edits] = await Promise.all([
+      io.read(file),
+      io.edits?.(file) ?? [],
+    ]);
+    const siteFiles = (await io.siteFiles?.(brew))?.files ?? [];
+    const book = sendBook(brew, siteFiles, true, edits);
     const { rows, packs } = book.translated(
       (await io.intake?.(file)) ?? emptyOverlay(),
     );

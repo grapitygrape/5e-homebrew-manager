@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptySendLog, inWorld, withSent } from '../engine/foundry/send-log.ts';
+import type { SavedEdit } from '../engine/foundry/saved-edits.ts';
 import { versionHash } from '../engine/foundry/send-rows.ts';
 import { emptyOverlay, type IntakeOverlay } from '../engine/intake/overlay.ts';
 import type { ExportIo } from '../foundry-export.ts';
@@ -459,6 +460,39 @@ describe('links to entries that stay behind', () => {
     expect(out([idOf('Ember Wisp')])).toEqual([['Spark', ['Ember Wisp']]]);
     expect(out([idOf('Ember Wisp'), spark.id])).toEqual([]);
     expect(out([idOf('Ember Wisp')], [spark.docs[0].split('|')[1]])).toEqual([]);
+  });
+});
+
+describe('edits saved from Foundry', () => {
+  const renamed = (now = 'Flash'): SavedEdit => ({
+    id: 'e', at: '', doc: sendBook(book(), []).rows.find((r) => r.name === 'Spark')!.docs[0], part: [], heading: 'Spark', what: 'Name', value: now, marks: [[]],
+    changes: [{ path: 'name', was: 'Spark', now }],
+  });
+
+  it("one of its name: it's looked for, and told to be refused, by the new one", async () => {
+    disk.edits = [renamed()];
+    const b = sendBook(book(), [], true, disk.edits);
+    expect(wantedCopy(b, emptyOverlay(), b.rows.find((r) => r.name === 'Spark')!)?.name).toBe('Flash');
+    const w = fakeWorld(book());
+    w.refuse.add('Flash');
+    const of = { file: 'f', clientId: 'c', clear: false, world: WORLD, ticked: new Set([idOf('Spark')]) };
+    await sendTicked(of, w.io);
+    expect(lines()[idOf('Spark')]).toBeUndefined();
+    w.refuse.clear();
+    await sendTicked(of, w.io);
+    expect(w.named('Flash')).toHaveLength(1);
+    expect(lines()[idOf('Spark')]).toBeDefined();
+  });
+
+  it('are in how long the book holds everything up', () => {
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    // As many of them take: half a second.
+    const many = Object.defineProperty(renamed(), 'doc', { get: () => ((now += 500), 'spell|none') });
+    const b = sendBook(book(), [], true, [many]);
+    clock.mockRestore();
+    expect(sendBook(book(), []).holdMs).toBeLessThan(500);
+    expect(b.holdMs).toBeGreaterThanOrEqual(500);
   });
 });
 

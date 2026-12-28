@@ -520,6 +520,31 @@ describe("what isn't anyone's edit", () => {
   });
 });
 
+it("a part only Foundry has is no difference, but told apart; not one a creature's gear got from its compendium", () => {
+  const theirs = { ...scald, _id: EXTRA, name: 'Blast' };
+  const has = (doc: Obj, path: string) =>
+    set(doc, { [`${path}system.activities.${EXTRA}`]: theirs });
+  const crab: Obj = {
+    _id: 'crabactor0000001',
+    type: 'npc',
+    system: {},
+    items: [
+      { ...lantern, _stats: { compendiumSource: 'Compendium.reef.gear.Item.x' } },
+    ],
+  };
+  const look = (sent: Obj, stored: Obj, foundry: Obj) => {
+    const got = compareDoc(DOC, 'It', { sent, stored, file: sent, foundry });
+    expect(got.differences).toEqual([]);
+    return got.added.map((a) => [a.id, a.heading]);
+  };
+  expect(look(lantern, lantern, has(lantern, ''))).toEqual([
+    [`${DOC}|activities:${EXTRA}|`, 'It › Blast'],
+  ]);
+  const gear = has(crab, 'items.0.');
+  expect(look(crab, crab, gear)).toHaveLength(1);
+  expect(look(crab, gear, gear)).toEqual([]);
+});
+
 describe('gear on a creature', () => {
   const DAMAGE = 'items.0.system.damage.base.denomination';
   const with6 = set(crab, { [DAMAGE]: 6 });

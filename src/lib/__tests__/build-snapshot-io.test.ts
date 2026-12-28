@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   readHomebrewFile: vi.fn(),
   getIntakeOverlay: vi.fn(),
   getItemPrices: vi.fn(),
+  getSavedEdits: vi.fn(async (): Promise<unknown[]> => []),
   getPreviewData: vi.fn(),
   getPreviewSiteFiles: vi.fn(),
   saveFoundrySnapshot: vi.fn(async () => ({ dir: 'd' })),
@@ -77,6 +78,31 @@ describe('the saved Foundry version', () => {
     api.getItemPrices.mockRejectedValue(new Error('no list'));
     await apiBuildIo.saveSnapshot!('Ada; Glimmer Guide.json');
     expect(rodPrice()).toEqual({ value: 1, denomination: 'gp' });
+  });
+
+  it('carries the edits saved from Foundry, and is not written while those cannot be read', async () => {
+    api.getItemPrices.mockResolvedValue(ROWS);
+    await apiBuildIo.saveSnapshot!('Ada; Glimmer Guide.json');
+    const { _id } = (JSON.parse(written().find((f) => f.name === 'item.json')!.text) as { documents: Obj[] }).documents[0];
+    const edit = (was: number) => ({
+      id: 'e', at: '', doc: `item|${String(_id)}`, part: [], heading: 'Glimmer Rod', what: 'Price', value: '650 gp', marks: [[]],
+      changes: [{ path: 'system.price.value', was, now: 650 }],
+    });
+    const priceWith = async (was: number) => {
+      api.saveFoundrySnapshot.mockClear();
+      api.getSavedEdits.mockResolvedValueOnce([edit(was)]);
+      await apiBuildIo.saveSnapshot!('Ada; Glimmer Guide.json');
+      const { notes } = JSON.parse(written().find((f) => f.name === 'manifest.json')!.text) as { notes: string[] };
+      return [rodPrice().value, notes.length];
+    };
+    expect(await priceWith(500)).toEqual([650, 0]);
+    // The price list says something else than when it was saved.
+    expect(await priceWith(400)).toEqual([500, 1]);
+
+    api.saveFoundrySnapshot.mockClear();
+    api.getSavedEdits.mockRejectedValueOnce(new Error('foundry-edits.json'));
+    await expect(apiBuildIo.saveSnapshot!('Ada; Glimmer Guide.json')).rejects.toThrow('foundry-edits.json');
+    expect(api.saveFoundrySnapshot).not.toHaveBeenCalled();
   });
 
   it('notes that the site data could not be read when a copy needs it, and only then', async () => {

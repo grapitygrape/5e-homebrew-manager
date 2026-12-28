@@ -150,7 +150,8 @@ export async function runModuleExport(
   moduleIo: ModuleIo = apiModuleIo,
 ): Promise<ModuleExportOutcome> {
   req.onProgress?.({ step: 'Writing the module.json', done: 0, total: 0 });
-  const brew = await io.read(req.file);
+  // The edits first: when they can't be read there is no export, so no module.json either.
+  const [brew, edits] = await Promise.all([io.read(req.file), io.edits?.(req.file) ?? []]);
   // A deck's cards go with it, as the ordinary export adds them.
   const keys = Object.keys(withParts(req.packs));
   const module = await planModule(brew, req.origin, keys, moduleIo, {
@@ -178,6 +179,7 @@ export async function runModuleExport(
       { ...req, packs, knownPacks: ids, folder: null, worldTargets: false },
       {
         ...io,
+        edits: async () => edits,
         worldInfo: async (...ask) => ({ ...(await io.worldInfo(...ask)), replacements: undefined }),
         openPack: (clientId, pack, documentName, clear) =>
           moduleIo.openPack(clientId, pack, documentName, clear),

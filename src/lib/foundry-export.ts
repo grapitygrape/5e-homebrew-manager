@@ -36,6 +36,12 @@
  *   `merge` says what is written in place of each compendium's documents, and
  *   what is deleted (lib/foundry-update.ts). `buildForWorld` is the build alone,
  *   to compare with what the world has.
+ *
+ * VALUES TAKEN FROM FOUNDRY
+ *   Every build has the edits saved from Foundry on it
+ *   (engine/foundry/saved-edits.ts), put on what the prepared data made and
+ *   before the pictures, which leave an icon that's set alone. When they can't be
+ *   read nothing is opened or written: that would undo them in Foundry.
  */
 import '#lib/engine/renderer-facts.ts';
 import {
@@ -47,6 +53,7 @@ import {
   getSettings,
   getItemPrices,
   getPreviewData,
+  getSavedEdits,
   getPreviewSiteFiles,
   openFoundryPack,
   readFoundryPack,
@@ -74,6 +81,7 @@ import {
   applyIntakeOverlay,
   type IntakeOverlay,
 } from '#lib/engine/intake/overlay.ts';
+import { applyEdits, type SavedEdit, type SavedParts } from '#lib/engine/foundry/saved-edits.ts';
 import { docKey } from '#lib/engine/foundry/send-rows.ts';
 import { textHash } from '#lib/engine/intake/state.ts';
 import { bringPictures, type PictureIo } from '#lib/foundry-pictures.ts';
@@ -334,6 +342,9 @@ export interface ExportIo {
    * `content/intake/<brew>/overlay.json`), applied to the copy after the
    * prices. None: the file as it is. */
   intake?: (file: string) => Promise<IntakeOverlay | null>;
+  /** The values taken from Foundry that go on what's built. Throws when they
+   * can't be read. None: there are none. */
+  edits?: (file: string) => Promise<SavedEdit[]>;
   openPack: (
     clientId: string,
     label: string,
@@ -411,10 +422,11 @@ export const apiIo: ExportIo = {
   prices: getItemPrices,
   // Looked up when called, so a test's partial mock of lib/api needn't name it.
   intake: (file) => getIntakeOverlay(file),
+  edits: (file) => getSavedEdits(file),
   worldInfo: getFoundryWorldInfo,
   openPack: openFoundryPack,
   writePack: writeFoundryPack,
-  // These two are looked up when called, like `intake`.
+  // Looked up when called, like `intake`; `bringPictures`' two as well.
   readPack: (...ask) => readFoundryPack(...ask),
   pictures: {
     bridgeFeatures: (clientId) => getFoundryBridgeFeatures(clientId),
@@ -480,7 +492,10 @@ async function readyToBuild(
   progress: (step: string) => void,
 ) {
   progress('Reading the file');
-  const { brew, intakeMissing, warnings } = await brewAsExported(req.file, io);
+  const [{ brew, intakeMissing, warnings }, edits] = await Promise.all([
+    brewAsExported(req.file, io),
+    io.edits?.(req.file) ?? [],
+  ]);
   progress('Loading the official records it copies');
   const site = await io.siteFiles?.(brew);
   const siteFiles = site?.files ?? [];
@@ -503,8 +518,8 @@ async function readyToBuild(
     parentFolder: '',
     colors: false,
   };
-  const build = (packs: Record<string, string>, opts: Parameters<typeof exportForFoundry>[2]) =>
-    exportForFoundry(
+  const build = (packs: Record<string, string>, opts: Parameters<typeof exportForFoundry>[2]) => {
+    const built = exportForFoundry(
       brew,
       {
         source,
@@ -516,7 +531,21 @@ async function readyToBuild(
       },
       { siteFiles, ...opts },
     );
+    return { ...built, ...applyEdits(built.packs, edits, packs), plain: built.packs };
+  };
   return { brew, source, layout, intakeMissing, warnings, build };
+}
+
+/** A build that isn't written. */
+export interface WorldBuild {
+  packs: ExportedPack[];
+  /** Each document as the exporter made it, with no edit or picture, by `docKey`. */
+  unedited: Map<string, Obj>;
+  /** The edits that changed nothing: what they were of isn't there any more. */
+  aside: SavedEdit[];
+  /** The parts the others are of, by `docKey`. */
+  saved: Record<string, SavedParts>;
+  warnings: string[];
 }
 
 /**
@@ -527,16 +556,20 @@ async function readyToBuild(
 export async function buildForWorld(
   req: Pick<ExportRequest, 'file' | 'clientId' | 'packs' | 'choose'>,
   io: ExportIo = apiIo,
-): Promise<{ packs: ExportedPack[]; warnings: string[] }> {
+): Promise<WorldBuild> {
   const { warnings, build } = await readyToBuild(req, io, () => undefined);
-  const { packs: built } = build(req.packs, {});
+  const { packs: built, plain, aside, saved } = build(req.packs, {});
   const going = req.choose?.(built);
-  const packs = going ? built.map((p) => ({ ...p, documents: p.documents.filter((d) => going.has(keyOf(p, d))) })) : built;
+  const only = (all: ExportedPack[]) =>
+    going ? all.map((p) => ({ ...p, documents: p.documents.filter((d) => going.has(keyOf(p, d))) })) : all;
+  const packs = only(built);
+  // The pictures are set on the documents themselves.
+  const unedited = new Map(only(plain).flatMap((p) => p.documents.map((d) => [keyOf(p, d), structuredClone(d.data) as Obj] as const)));
   if (io.pictures) {
     const documents = packs.flatMap((p) => p.documents);
     usePictures(documents, new Set(documents.flatMap((d) => d.picture?.path ?? [])));
   }
-  return { packs, warnings };
+  return { packs, unedited, aside, saved, warnings };
 }
 
 export async function runFoundryExport(
@@ -722,7 +755,8 @@ export async function runFoundryExport(
         key: exported.key,
         pack: pack.pack,
         emptied: exported.documents.length > 0 && emptied.has(exported.key),
-        documents: exported.documents.map((d) => ({ id: d.data._id, name: d.name, data: d.data })),
+        // An edit can be of its name, and Foundry tells of one it refused by that.
+        documents: exported.documents.map((d) => ({ id: d.data._id, name: String(d.data.name ?? d.name), data: d.data })),
         refused: outcome.failed.map((f) => f.name),
         ...(merged && { merged, notRemoved: notRemoved.map((n) => n.id) }),
       })

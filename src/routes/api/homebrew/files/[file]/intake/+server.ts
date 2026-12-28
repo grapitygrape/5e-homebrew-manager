@@ -10,6 +10,7 @@
  *   GET ?undo=<world>&row=<id> → { undo }     what an entry's last update there replaced, or null;
  *                                                an error when that can't be read
  *   GET ?lost=<world>   → { lost, unread }       the documents updates there may have lost, by entry
+ *   GET ?edits=1        → { edits }              the values taken from Foundry; an error when they can't be read
  *   GET ?prompt=<call>  → { text }               a call's prompt file, or null
  *   PUT { call, text }  → { path }               keep a pasted reply for a call
  *   POST { op: 'replies', calls }                → { replies }   these calls' replies
@@ -27,6 +28,7 @@
  *   POST { op: 'send-log', update }              → { ok }        what a send put in a world
  *   POST { op: 'copies', update }                → { ok }        the documents themselves, a slice of a compendium's
  *   POST { op: 'entry-undo', update }            → { ok }        keep what an update replaces, or add to it
+ *   POST { op: 'edits', add?, remove? }          → { ok }        save some of those, or take some out by id
  *   GET ?source=1       → { source }             a build's kept input (source/)
  *   POST { op: 'build-source', source }          → { ok }        keep a build's input
  *   POST { op: 'build-result', call, result }    → { ok }        a build request's checked records
@@ -38,8 +40,10 @@ import { json } from '@sveltejs/kit';
 import { apiHandler, badRequest, parseJsonObject } from '#lib/server/http.ts';
 import {
   intakeOverlayFor,
+  changeSavedEdits,
   getEntryUndo,
   getLostDocs,
+  getSavedEdits,
   getSentCopies,
   keepPastedReply,
   listCalls,
@@ -71,6 +75,7 @@ import {
 } from '#lib/services/intake-service.ts';
 import { workingBrewPath } from '#lib/services/homebrew-deploy.ts';
 import type { SentUpdate } from '#lib/engine/foundry/send-log.ts';
+import { isChange, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import type { CopiesUpdate } from '#lib/engine/foundry/sent-copies.ts';
 import type { UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
 import type { BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
@@ -90,6 +95,7 @@ export const GET = apiHandler(async ({ params, url }) => {
       throw badRequest(errorText(e));
     }
   }
+  if (url.searchParams.get('edits')) return json({ edits: await getSavedEdits(file) });
   const undoIn = url.searchParams.get('undo');
   if (undoIn !== null) return json({ undo: await getEntryUndo(file, undoIn, url.searchParams.get('row') ?? '') });
   const lostIn = url.searchParams.get('lost');
@@ -173,6 +179,11 @@ export const POST = apiHandler(async ({ params, request }) => {
       const u = body.update;
       if (!isObj(u) || typeof u.world !== 'string' || typeof u.row !== 'string') throw badRequest('Expected { update: { world, row } }.');
       await saveEntryUndo(file, u as unknown as UndoUpdate);
+      return json({ ok: true });
+    }
+    case 'edits': {
+      if (!isChange(body)) throw badRequest('Expected { add: SavedEdit[], remove: string[] }.');
+      await changeSavedEdits(file, { add: body.add as SavedEdit[] | undefined, remove: body.remove as string[] | undefined });
       return json({ ok: true });
     }
     case 'call-size': {

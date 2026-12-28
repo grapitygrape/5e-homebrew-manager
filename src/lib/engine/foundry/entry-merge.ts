@@ -21,10 +21,12 @@ import { isObj, type Obj } from '../../util.ts';
 import {
   compareDoc,
   takeUnits,
+  type Added,
   type Difference,
+  type PartPath,
   type Versions,
 } from './doc-merge.ts';
-import { partsIn, STEP_KINDS } from './doc-parts.ts';
+import { partKey, partsIn, STEP_KINDS } from './doc-parts.ts';
 
 /** One document of an entry; `versions` as `packRead` gives them. */
 export interface EntryDoc {
@@ -64,12 +66,15 @@ function followParts(doc: Obj, moved: Moved): Obj {
   return moved.size ? (walk(doc) as Obj) : doc;
 }
 
-/** The parts whose id is another in `after`, which has the same ones in the same order. */
+/**
+ * The parts whose id is another in `after`, which has the same ones in the same
+ * order: by `pathOf` in `before`, that id.
+ */
 function movedIn(before: Obj, after: Obj): [string, string][] {
   const walk = (a: Obj, b: Obj, at: string): [string, string][] => {
     const theirs = partsIn(b);
     return partsIn(a).flatMap((p, i) => {
-      const path = `${at}|${p.kind}:${p.id}`;
+      const path = `${at}|${partKey(p)}`;
       const own: [string, string][] =
         p.id === theirs[i].id ? [] : [[path, theirs[i].id]];
       return p.kind === 'items'
@@ -80,12 +85,18 @@ function movedIn(before: Obj, after: Obj): [string, string][] {
   return walk(before, after, String(before._id));
 }
 
+/** A part as `movedIn` names it. */
+export const pathOf = (docId: unknown, part: PartPath): string =>
+  [String(docId), ...part.map(partKey)].join('|');
+
 /** A part paired by what it links to can move once that has: rarely twice. */
 const PASSES = 4;
 
 /** What differs in an entry's documents, by `docKey`, and each one's `file` as `takeUnits` takes it. */
 export function compareDocs(docs: Readonly<Record<string, EntryDoc>>): {
   differences: Difference[];
+  /** What only Foundry has, put there by someone. */
+  added: Added[];
   files: Record<string, Obj | null>;
 } {
   let moved: Moved = new Map();
@@ -109,6 +120,7 @@ export function compareDocs(docs: Readonly<Record<string, EntryDoc>>): {
     if (settled || pass === PASSES)
       return {
         differences: compared.flatMap((c) => c.differences),
+        added: compared.flatMap((c) => c.added),
         files: Object.fromEntries(
           compared.map(({ key, file }) => [
             key,

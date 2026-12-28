@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAsk } from '#lib/agent-answer.ts';
 import { emptySendLog, withSent, type Present, type SendLog, type SentUpdate } from '#lib/engine/foundry/send-log.ts';
+import { changedEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import type { ExportOutcome } from '#lib/foundry-export.ts';
 import type { TickedSend } from '#lib/foundry-send.ts';
 import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
@@ -16,6 +17,8 @@ const disk = vi.hoisted(() => ({
   brew: {} as Record<string, unknown>,
   state: null as unknown,
   overlay: null as unknown,
+  edits: [] as SavedEdit[],
+  noEdits: false,
   calls: [] as { id: string }[],
   prompts: {} as Record<string, string>,
   replies: {} as Record<string, string>,
@@ -101,6 +104,13 @@ vi.mock('#lib/api/index.ts', () => {
       if (last) [disk.overlay, disk.state] = last;
       return { restored: last ? 'b' : null };
     },
+    getSavedEdits: async () => {
+      if (disk.noEdits) throw new Error("foundry-edits.json couldn't be read.");
+      return copy(disk.edits);
+    },
+    changeSavedEdits: async (_f: string, change: { add?: SavedEdit[]; remove?: string[] }) => {
+      disk.edits = changedEdits(disk.edits, change);
+    },
     getSendLog: async () => copy(disk.log),
     saveTicked: async (_f: string, ticked: object) => {
       disk.log = { ...(disk.log as object), ...copy(ticked) };
@@ -146,6 +156,8 @@ const SPARK = {
 let answers: Record<string, unknown>;
 let verdicts: Record<string, { verdict: string; why: string }>;
 let asked: string[];
+/** The second read's prompts. */
+let seen: string[];
 /** Names the agent refuses to answer about. */
 let refused: string[];
 /** Called while the agent is answering. */
@@ -157,6 +169,7 @@ async function ask({ prompt }: AgentAsk) {
   during?.();
   if (prompt.includes('You check a finished translation')) {
     asked.push('read');
+    seen.push(prompt);
     const out: Record<string, unknown> = {};
     for (const [, n, name] of prompt.matchAll(/===== ENTRY (\d+): (.+)/g)) out[n] = verdicts[name] ?? { verdict: 'fine', why: '' };
     return { text: fenced(out), stopReason: 'end_turn' };
@@ -229,7 +242,7 @@ const tick = (page: Page, names: string[], on = true) => page.tick(names.map((n)
 
 
 beforeEach(() => {
-  Object.assign(disk, { brew: { _meta: { sources: [{ json: 'TTR', abbreviation: 'TTR', full: 'The Tallow Road' }] }, item: [BOOTS, CANDLE] }, state: emptyIntakeState(), overlay: emptyOverlay(), calls: [], prompts: {}, replies: {}, results: {}, backups: [], log: emptySendLog(), unwrite: null });
+  Object.assign(disk, { brew: { _meta: { sources: [{ json: 'TTR', abbreviation: 'TTR', full: 'The Tallow Road' }] }, item: [BOOTS, CANDLE] }, state: emptyIntakeState(), overlay: emptyOverlay(), edits: [], noEdits: false, calls: [], prompts: {}, replies: {}, results: {}, backups: [], log: emptySendLog(), unwrite: null });
   present = null;
   sends = [];
   cutOff = false;
@@ -239,6 +252,7 @@ beforeEach(() => {
   };
   verdicts = {};
   asked = [];
+  seen = [];
   refused = [];
   during = null;
 });
@@ -1000,6 +1014,57 @@ describe('one send of a book at a time', () => {
     await slow.open();
     clock.mockRestore();
     expect(slow.slowToBuild).toBe(true);
+  });
+});
+
+describe('the edits saved from Foundry', () => {
+  const edit = (doc: string, was: string): SavedEdit => ({
+    id: `edit-${was}`, at: '', doc, part: [], heading: 'Fenwalker Boots', what: 'Attunement', value: 'Required', marks: [[]],
+    changes: [{ path: 'system.attunement', was, now: 'required' }],
+  });
+  const REQUIRED = { label: 'Attunement', value: 'Required' };
+
+  it('are not in what the second read sees', async () => {
+    const page = await opened();
+    await page.changeEdits({ add: [edit(rowOf(page, 'Fenwalker Boots').docs[0], '')] });
+    await page.start();
+    expect(seen.join()).toContain('Fenwalker Boots');
+    expect(seen.join()).not.toContain('Attunement');
+  });
+
+  it('are in what the page shows and counts', async () => {
+    const page = await opened();
+    await page.start();
+    const boots = rowOf(page, 'Fenwalker Boots');
+    const candle = rowOf(page, 'Cinderwax Candle');
+    const was = [page.versionOf(boots), page.versionOf(candle)];
+    const kept = edit(boots.docs[0], '');
+    await page.changeEdits({ add: [kept] });
+    expect(page.editsOf(boots)).toEqual([{ edit: kept, aside: false }]);
+    expect(page.editsOf(candle)).toEqual([]);
+    expect(page.parts(boots.records[0])).toContainEqual(REQUIRED);
+    expect(page.versionOf(boots)).not.toBe(was[0]);
+    expect(page.versionOf(candle)).toBe(was[1]);
+
+    // The same when it's opened, and gone once it's taken out.
+    const again = await reopened();
+    expect(again.versionOf(boots)).toBe(page.versionOf(boots));
+    expect(again.parts(boots.records[0])).toContainEqual(REQUIRED);
+    await again.changeEdits({ remove: [kept.id] });
+    expect(again.versionOf(boots)).toBe(was[0]);
+    expect(again.parts(boots.records[0])).not.toContainEqual(REQUIRED);
+  });
+
+  it('say when they no longer fit the file', async () => {
+    const page = await reopened();
+    const boots = rowOf(page, 'Fenwalker Boots');
+    await page.changeEdits({ add: [edit(boots.docs[0], 'optional')] });
+    expect(page.editsOf(boots)).toMatchObject([{ aside: true }]);
+  });
+
+  it("that can't be read are a problem the page tells, not none", async () => {
+    disk.noEdits = true;
+    expect((await reopened()).loadError).toContain('foundry-edits.json');
   });
 });
 

@@ -25,6 +25,8 @@ import {
   readReplies,
   getEntryUndo as readUndo,
   getLostDocs as readLost,
+  changeSavedEdits as writeEdits,
+  getSavedEdits as readEdits,
   getSentCopies as readCopies,
   recordSent as writeSent,
   saveEntryUndo as writeUndo,
@@ -56,6 +58,7 @@ import type {
   IntakeState,
 } from '#lib/engine/intake/index.ts';
 import type { SendLog, SentUpdate } from '#lib/engine/foundry/send-log.ts';
+import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import type { CopiesUpdate, PackCopies } from '#lib/engine/foundry/sent-copies.ts';
 import type { EntryUndo, UndoUpdate, WorldLosses } from '#lib/engine/foundry/entry-undo.ts';
 import type { BuildListing, BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
@@ -135,6 +138,22 @@ export const saveEntryUndo = (file: string, update: UndoUpdate): Promise<void> =
     () => writeUndo(file, update),
     async () => {
       await postJson(intakeUrl(file), { op: 'entry-undo', update });
+    },
+  );
+
+/** The values taken from Foundry that every build of the book has. Throws when they can't be read. */
+export const getSavedEdits = (file: string): Promise<SavedEdit[]> =>
+  rpc(
+    () => readEdits(file),
+    async () => (await getJson<{ edits: SavedEdit[] }>(`${intakeUrl(file)}?edits=1`)).edits,
+  );
+
+/** Save some, or take some out by id. One of the same values as an earlier one takes its place. */
+export const changeSavedEdits = (file: string, change: { add?: SavedEdit[]; remove?: string[] }): Promise<void> =>
+  rpc(
+    () => writeEdits(file, change),
+    async () => {
+      await postJson(intakeUrl(file), { op: 'edits', ...change });
     },
   );
 

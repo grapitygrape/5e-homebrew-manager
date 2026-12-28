@@ -121,11 +121,16 @@ const compared = (
 ): EntryComparison => ({
   target: {} as EntryTarget,
   differences,
+  added: [],
+  edits: [],
+  aside: [],
   noCopy: false,
   lost: [],
   unsure: [],
   foundry: 'as it was',
   docs: docsOf(['fury', true]),
+  unedited: {},
+  aligned: {},
   ...more,
 });
 const wrote = (more: object = {}) => ({

@@ -79,7 +79,8 @@ export with a `choose` that says which of the built documents go:
   reads "Send again to link" once it has arrived.
 - After each compendium, every entry Foundry took whole, with what goes along
   with it, is noted in `foundry-send.json` (`engine/foundry/send-log.ts`) with
-  the hash of its text, the creator's own Foundry data and its translation. Another hash later reads as "Changed since sent"; one
+  the hash of its text, the creator's own Foundry data, its translation and the
+  values it keeps from Foundry (below). Another hash later reads as "Changed since sent"; one
   whose documents the world no longer has, as "Removed in Foundry". It says
   what was sent, not what someone edited in Foundry since.
 
@@ -101,6 +102,8 @@ on a sheet, and refuses an entry that was last sent to a module.
   ownership and other modules' flags stay. Each batch is read once more just
   before it's written: a document edited while the update runs is left alone and
   named. A new document left out is offered again, not picked.
+- Parts someone added in Foundry, such as an activity, aren't differences:
+  nothing is picked for them and they stay. `compareEntry` names them in `added`.
 - What it replaces is saved first, in `foundry-sent/<world>/undo/`; when that
   can't be saved, the update doesn't start. `undoUpdate` puts back the
   documents, the copies and the log line, also after an update that stopped
@@ -154,6 +157,39 @@ What it can't do:
   as edited in Foundry once the file changes there again, so Foundry's version
   is picked.
 
+## Values kept from Foundry
+
+A creator who sets something right in Foundry can keep it in the app, so the next
+build has it, in every world. The brew file isn't changed. `editFrom`
+(`lib/foundry-compare.ts`) makes a `SavedEdit` of a difference or an added part,
+and `changeSavedEdits` keeps it in `foundry-edits.json`, beside the send log.
+
+- An edit holds the value the exporter wrote (`was`) and Foundry's (`now`).
+  `applyEdits` (`engine/foundry/saved-edits.ts`) puts them on the built documents,
+  after the prepared data and before the pictures: for a send, an update, a module
+  export, a saved Foundry version, and what the Send to Foundry page shows. The
+  second read doesn't see them, as it judges the translation.
+- Once the build has another value than `was`, the edit is set aside: it changes
+  nothing, and `compareEntry` names it in `aside`. In a world that got it, the
+  difference is then listed under both, with Foundry's picked. Saved again, it
+  stands on the file's new value.
+- The exporter's part ids follow position. So an edit has marks of the parts
+  beside its own, and is set aside when they don't say for sure which part it was.
+  A part added in Foundry keeps the id it has there, so an update sees it as the
+  same one.
+- Foundry may store a field under a newer name than the exporter writes
+  (`rarity`, `rarities`). Then the old field is taken out with the edit, or
+  dnd5e would read that one.
+- Not kept: long text, a removed document, a part or value that points into this
+  world, and what a creature's gear takes from a compendium's item.
+- An edit is part of the entry's hash, so the other worlds read "Changed since
+  sent". So does this one, until the next update, which has nothing to write.
+- When the file can't be read, nothing is sent, updated, compared, exported or
+  saved, and it's never written over. Without the edits a build would undo them.
+- Undo of an update leaves them alone, as it's about one world and they're the
+  book's. Taken out of the list, one that a world has is listed there as the
+  file's change.
+
 ## Tables
 
 A page or record can show a table by its name instead of printing it. The
@@ -196,6 +232,7 @@ run from a text, whose file it made itself, writes them unasked.
 | `src/lib/foundry-send.ts` | Sending what is ticked, and the log of it ("Sending part of a book" above). `readPresent` reads what a world has. |
 | `src/lib/foundry-compare.ts`, `foundry-update.ts`, `foundry-undo.ts` | Comparing one entry with a world, updating it there, and undoing that ("Updating an entry" above). |
 | `src/lib/engine/foundry/doc-merge.ts`, `entry-merge.ts`, `entry-undo.ts` | **Pure.** What differs between the file, the last send and Foundry, for a document and for an entry; and what an undo puts back. |
+| `src/lib/engine/foundry/saved-edits.ts` | **Pure.** The values kept from Foundry: making one of a difference, and putting them on a build ("Values kept from Foundry" above). |
 | `src/lib/engine/foundry/differing-part.ts` | **Pure.** Two versions of a long text, cut to where they differ. |
 | `src/lib/state/foundry-tab.svelte.ts`, `entry-update.svelte.ts`, `foundry-work.svelte.ts` | The Homebrew Builder's Foundry tab: which entry it's about and its cards; Update; and what these share: results, and asking a world one thing at a time. |
 | `src/lib/state/send-page.svelte.ts` | The Send to Foundry page: what is ticked, how far each entry is, and the run that translates them. |

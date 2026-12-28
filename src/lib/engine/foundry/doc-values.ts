@@ -35,10 +35,10 @@ export const HELD: Record<PartKind, string> = {
 };
 export const HELD_PATHS = new Set(Object.values(HELD));
 
-const LEFT_OUT = new Set(['_stats', 'sort', 'ownership', 'folder']);
+export const LEFT_OUT = new Set(['_stats', 'sort', 'ownership', 'folder']);
 /** Foundry's own flags, the game system's and the bridge's. */
-const BRIDGE = 'foundry-homebrew-bridge';
-const OUR_FLAGS = new Set(['core', 'dnd5e', BRIDGE]);
+export const BRIDGE = 'foundry-homebrew-bridge';
+export const OUR_FLAGS = new Set(['core', 'dnd5e', BRIDGE]);
 
 // --- Comparing two -------------------------------------------------------------
 

@@ -9,11 +9,14 @@
  * WHOSE A PART IS
  *   Foundry never changes a part's id, so once something was sent, only the id
  *   says which of Foundry's parts is which, whatever it's called. One that
- *   wasn't sent is a GM's own: it isn't listed, and nothing of the file's is
- *   taken for it. The file's by the same name is new beside it. One a GM
- *   deleted and made again is theirs, and the one that was sent is removed in
- *   Foundry. On gear, one that wasn't sent may be its compendium's; when the
- *   file has it by the same id, type and name, Foundry's is picked.
+ *   wasn't sent is a GM's own: there is nothing to pick, so it's in `added` and
+ *   not a difference, and nothing of the file's is taken for it. The file's by
+ *   the same name is new beside it. One a GM deleted and made again is theirs,
+ *   and the one that was sent is removed in Foundry. On gear, one that wasn't
+ *   sent may be its compendium's; when the file has it by the same id, type and
+ *   name, Foundry's is picked. One a saved edit put in the file
+ *   (saved-edits.ts) has the id Foundry gave it, so it's the same part from
+ *   then on.
  *   Nothing is picked to be removed while it holds a GM's part or edit, however
  *   deep. With nothing read back from the last send, what was sent stands in
  *   for what was stored.
@@ -28,9 +31,11 @@ import {
   dropLinks,
   isGear,
   keepApart,
+  partKey,
   partsIn,
   type DocPart,
   type PartKind,
+  type SavedPart,
 } from './doc-parts.ts';
 import { isProse, partNames, shownPart, unitOf, valueAt } from './doc-units.ts';
 import {
@@ -62,15 +67,19 @@ export interface Versions {
   stored: Obj | null;
   file: Obj | null;
   foundry: Obj | null;
+  /** The parts of `file` that saved edits are of; `part`: with its own ids. */
+  saved?: ({ part: PartPath } & SavedPart)[];
 }
+
+/** Outermost first; [] for a document itself. */
+export type PartPath = { kind: PartKind; id: string }[];
 
 export interface Difference {
   /** Document, part and unit: the same on a second comparison. */
   id: string;
   /** `docKey`. */
   doc: string;
-  /** Outermost first; [] for the document's own. */
-  part: { kind: PartKind; id: string }[];
+  part: PartPath;
   heading: string;
   what: string;
   under: 'file' | 'foundry' | 'both' | 'unknown';
@@ -85,10 +94,22 @@ export interface Difference {
   prose: boolean;
 }
 
+/** A part only Foundry has, and that no send took there. It stays. */
+export interface Added {
+  /** As a difference's. */
+  id: string;
+  /** `docKey`. */
+  doc: string;
+  part: PartPath;
+  heading: string;
+  /** What it is, in words. */
+  foundry: string;
+}
+
 // --- Parts and paths -----------------------------------------------------------
 
 /** The ids of every part of these documents, and of their items. */
-function partIds(docs: (Obj | null | undefined)[]): Set<string> {
+export function partIds(docs: (Obj | null | undefined)[]): Set<string> {
   const ids = new Set<string>();
   const add = (doc: Obj): void => {
     for (const p of partsIn(doc)) {
@@ -104,7 +125,7 @@ function partIds(docs: (Obj | null | undefined)[]): Set<string> {
  * The paths of the values in a part, lists whole and its own parts left out.
  * An object with a dot in a key is one value, as no path leads into it.
  */
-function pathsIn(
+export function pathsIn(
   data: Obj,
   holdsParts: boolean,
   ids: ReadonlySet<string>,
@@ -198,15 +219,14 @@ interface Holder {
   foundry?: Obj;
   /** What its parts are called, by kind and id. */
   names: ReadonlyMap<string, string>;
+  /** It's an item copied from a compendium's. */
+  gear: boolean;
 }
-
-const partKey = (p: { kind: PartKind; id: string }): string =>
-  `${p.kind}:${p.id}`;
 
 /** The names of what points at a part, in Foundry's version of its holder. */
 function linkedIn(
   { foundry: holder, names }: Holder,
-  part: Difference['part'][number],
+  part: PartPath[number],
 ): string[] {
   if (!holder) return [];
   const pointing = partsIn(holder).filter(
@@ -235,29 +255,42 @@ export function compareDoc(
   doc: string,
   name: string,
   v: Versions,
-): { differences: Difference[]; file: Obj | null } {
+): { differences: Difference[]; added: Added[]; file: Obj | null } {
   const { foundry } = v;
   const sent = v.sent ?? undefined;
   const stored = sent && (v.stored ?? sent);
   const known = sent !== undefined;
   let file = v.file;
+  const saved = new Map<Obj, SavedPart>();
+  for (const { part, ...known } of v.saved ?? []) {
+    const data = file && partAt(file, part);
+    if (data) saved.set(data, known);
+  }
   if (file && sent) {
     const held = [stored, foundry].filter((d) => !!d);
-    file = keepApart(alignTo(file, sent), sent, held);
-  } else if (file && foundry) file = alignTo(file, foundry);
+    file = keepApart(alignTo(file, sent, saved), sent, held, saved);
+  } else if (file && foundry) file = alignTo(file, foundry, saved);
 
   const ids = partIds([sent, stored, file, foundry]);
   const found: { difference: Difference; full: string }[] = [];
+  const added: Added[] = [];
+  const idOf = (part: PartPath, key: string): string =>
+    [doc, ...part.map(partKey), key].join('|');
 
   function add(
-    part: Difference['part'],
+    part: PartPath,
     key: string,
     names: Names,
     rest: Omit<Difference, 'id' | 'doc' | 'part' | 'heading'>,
   ): void {
-    const id = [doc, ...part.map(partKey), key].join('|');
     found.push({
-      difference: { id, doc, part, heading: names.short, ...rest },
+      difference: {
+        id: idOf(part, key),
+        doc,
+        part,
+        heading: names.short,
+        ...rest,
+      },
       full: names.full,
     });
   }
@@ -267,7 +300,7 @@ export function compareDoc(
     at: At,
     ours: Obj,
     theirs: Obj,
-    part: Difference['part'],
+    part: PartPath,
     names: Names,
     docType: string,
   ): void {
@@ -317,7 +350,7 @@ export function compareDoc(
   /** What only one side has. */
   function whole(
     at: At,
-    part: Difference['part'],
+    part: PartPath,
     heading: string,
     holder: Holder,
   ): void {
@@ -358,8 +391,17 @@ export function compareDoc(
       // Unchanged: it was sent, and Foundry didn't keep it.
       else if (changed)
         list(isFeature(at.file) ? 'New feature' : 'New', 'file', 'file');
-    } else if (at.foundry && at.went) {
-      // One that didn't go was added in Foundry, and stays.
+    } else if (at.foundry && !at.went) {
+      // On gear, one that was there after the send may be its compendium's.
+      if (known && !(holder.gear && at.stored))
+        added.push({
+          id: idOf(part, ''),
+          doc,
+          part,
+          heading,
+          foundry: shownPart(kind, at.foundry),
+        });
+    } else if (at.foundry) {
       const edited =
         !alike(at.foundry, at.stored, kind, ids) ||
         holdsMore(at.stored, at.went);
@@ -375,7 +417,7 @@ export function compareDoc(
   /** `docType`: that of the document, or of the item on a creature, it's in. */
   function walk(
     at: At,
-    part: Difference['part'],
+    part: PartPath,
     names: Names,
     docType: string,
     holder: Holder,
@@ -393,6 +435,7 @@ export function compareDoc(
         by,
       ]),
     );
+    const inGear = isGear(at.file) || isGear(at.foundry);
     for (const { part: p, at: held } of parts) {
       // `packRead` may have looked gear up anew for `sent` as for `file`, so
       // what's newer in its compendium shows only beside what was stored.
@@ -404,7 +447,7 @@ export function compareDoc(
         [...part, { kind: p.kind, id: p.id }],
         { short: lone ? names.short : full, full },
         p.kind === 'items' ? p.type : docType,
-        { foundry: at.foundry, names: called },
+        { foundry: at.foundry, names: called, gear: inGear },
       );
     }
   }
@@ -420,7 +463,7 @@ export function compareDoc(
     [],
     { short: name, full: name },
     String((foundry ?? file)?.type ?? ''),
-    { names: new Map() },
+    { names: new Map(), gear: false },
   );
 
   // Two that would read the same get the longer heading.
@@ -431,36 +474,47 @@ export function compareDoc(
   const differences = found.map(({ difference: d, full }) =>
     times.get(reads(d)) === 1 ? d : { ...d, heading: full },
   );
-  return { differences, file };
+  return { differences, added, file };
 }
 
 // --- Taking what's picked ------------------------------------------------------
 
-const partWith = (doc: Obj | undefined, at: Difference['part'][number]) =>
+const partWith = (doc: Obj | undefined, at: PartPath[number]) =>
   doc && partsIn(doc).find((p) => p.kind === at.kind && p.id === at.id)?.data;
 
-const partAt = (doc: Obj, part: Difference['part']): Obj | undefined =>
+export const partAt = (doc: Obj, part: PartPath): Obj | undefined =>
   part.reduce<Obj | undefined>(partWith, doc);
 
-/** The part in `into` made `from`'s, added or removed. Both are what holds it. */
-function takePart(
+/**
+ * A part of `into` made `data`, added, or with undefined removed. `none`: what
+ * these parts are kept in when `into` has none yet.
+ */
+export function putPart(
   into: Obj,
-  from: Obj,
-  part: Difference['part'][number],
+  part: PartPath[number],
+  data: Obj | undefined,
+  none: unknown[] | Obj,
 ): void {
   const path = HELD[part.kind];
   const mine = partWith(into, part);
-  const theirs = structuredClone(partWith(from, part));
-  const held =
-    valueAt(into, path) ?? (Array.isArray(valueAt(from, path)) ? [] : {});
+  const held = valueAt(into, path) ?? none;
   if (Array.isArray(held)) {
-    const kept = held.flatMap((p) => (p === mine ? (theirs ?? []) : [p]));
-    putAt(into, path, mine || !theirs ? kept : [...held, theirs]);
+    const kept = held.flatMap((p) => (p === mine ? (data ?? []) : [p]));
+    putAt(into, path, mine || !data ? kept : [...held, data]);
   } else if (isObj(held)) {
     const { [part.id]: _, ...others } = held;
-    putAt(into, path, theirs ? { ...held, [part.id]: theirs } : others);
+    putAt(into, path, data ? { ...held, [part.id]: data } : others);
   }
 }
+
+/** The part in `into` made `from`'s, added or removed. Both are what holds it. */
+const takePart = (into: Obj, from: Obj, part: PartPath[number]): void =>
+  putPart(
+    into,
+    part,
+    partWith(from, part),
+    Array.isArray(valueAt(from, HELD[part.kind])) ? [] : {},
+  );
 
 /**
  * `into` with those differences as `from` has them. Both with the ids

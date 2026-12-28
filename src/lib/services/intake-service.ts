@@ -18,6 +18,10 @@
  *                         these alone too.
  *   foundry-sent/<world>/undo/<row>.json  what an entry's last update in
  *                         Foundry replaced there (engine/foundry/entry-undo.ts)
+ *   foundry-edits.json    values taken from Foundry that every build of the
+ *                         book has (engine/foundry/saved-edits.ts). Undo
+ *                         leaves these alone too: neither an entry's in
+ *                         Foundry nor a decision's here changes them.
  *   calls/<id>.md         a call's prompt, for the agent and copy-paste
  *   calls/<id>.json       what the call asked about (records, hashes, kind)
  *   replies/<id>.json     the reply, as it came back (written before any check)
@@ -46,6 +50,7 @@ import { fs, isMissing, path, type DirEntry } from '#lib/fs/index.ts';
 import { emptySendLog, parseSendLog, sendLogText, withSent, type SendLog, type SentUpdate } from '#lib/engine/foundry/send-log.ts';
 import { parseCopies, withCopies, type CopiesUpdate, type PackCopies } from '#lib/engine/foundry/sent-copies.ts';
 import { lostByRow, parseUndo, withUndo, type EntryUndo, type UndoUpdate, type WorldLosses } from '#lib/engine/foundry/entry-undo.ts';
+import { changedEdits, editsText, parseEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { isBuildKind, lossWaiting, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
   callFileText,
@@ -227,6 +232,23 @@ export async function saveEntryUndo(brewFile: string, update: UndoUpdate): Promi
   const file = undoPath(brewFile, update.world, update.row);
   await inTurn(file, async () => writeAtomic(file, JSON.stringify(withUndo(await readUndo(file), update))));
 }
+
+const editsPath = (brewFile: string): string => path.join(intakeDir(brewFile), 'foundry-edits.json');
+
+/** The values taken from Foundry; none when there's no file. Throws when that can't be read: a build without them would undo them in Foundry. */
+export async function getSavedEdits(brewFile: string): Promise<SavedEdit[]> {
+  const file = editsPath(brewFile);
+  try {
+    return parseEdits((await fs().readText(file)).replace(/^\uFEFF/, ''));
+  } catch (e) {
+    if (isMissing(e)) return [];
+    throw new Error(`The edits saved from Foundry couldn't be read, so this book can't be built for Foundry now. ${file}: ${errorText(e)}`);
+  }
+}
+
+/** Save edits, or take some out by id. Throws, and leaves the file alone, when what's there can't be read. */
+export const changeSavedEdits = (brewFile: string, change: { add?: SavedEdit[]; remove?: string[] }): Promise<void> =>
+  inTurn(editsPath(brewFile), async () => writeAtomic(editsPath(brewFile), editsText(changedEdits(await getSavedEdits(brewFile), change))));
 
 /**
  * The overlay a Foundry export applies, or null when there is none.

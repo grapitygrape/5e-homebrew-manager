@@ -95,6 +95,7 @@ function readOnce(io: ExportIo): ExportIo {
     layout: once(io.layout),
     prices: once(io.prices),
     intake: once(io.intake),
+    edits: once(io.edits),
   };
 }
 

@@ -30,6 +30,7 @@
  *     never of its documents: an app update builds those differently.
  */
 import { isObj, type Obj } from '../../util.ts';
+import type { SavedEdit } from './saved-edits.ts';
 import { plainTables } from '../json-renderer/foundry/index.ts';
 import { subraceName } from '../json-renderer/race/resolve.ts';
 import { CREATURE_PARTS, SIDE_ARRAY, sourceOf, type IntakeFamily } from '../intake/families.ts';
@@ -435,6 +436,16 @@ export function missingLinks(
   return [...out.values()];
 }
 
-/** What a send of this row now would carry: its text and its accepted translation. */
-export const versionHash = (row: SendRow, overlay: IntakeOverlay): string =>
-  valueHash([row.hash, ...row.records.map((id) => (overlay.records[id] ? appliedHash(overlay.records[id]) : null))]);
+/** Whether an edit is of this row: of a document of its own, or of one in no row (what several share) that was saved from it. */
+export const isEditOf = (row: SendRow, e: SavedEdit): boolean => row.docs.includes(e.doc) || e.row === row.id;
+
+/** What a send of this row now would carry: its text, its accepted translation and the edits saved from Foundry. */
+export const versionHash = (row: SendRow, overlay: IntakeOverlay, edits: readonly SavedEdit[] = []): string =>
+  valueHash([
+    row.hash,
+    ...row.records.map((id) => (overlay.records[id] ? appliedHash(overlay.records[id]) : null)),
+    // Nothing at all without one: every book sent before there were any would read as changed.
+    ...edits
+      .filter((e) => isEditOf(row, e))
+      .map((e) => [e.doc, e.part.map((p) => [p.kind, p.id]), e.changes.map((c) => [c.path, c.now ?? null])]),
+  ]);

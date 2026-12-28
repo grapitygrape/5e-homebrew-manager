@@ -22,6 +22,12 @@ import {
   type CopiesUpdate,
   type PackCopies,
 } from '../engine/foundry/sent-copies.ts';
+import {
+  changedEdits,
+  editsText,
+  parseEdits,
+  type SavedEdit,
+} from '../engine/foundry/saved-edits.ts';
 import type { ExportIo } from '../foundry-export.ts';
 import {
   lostByRow,
@@ -52,6 +58,9 @@ const empty = () => ({
   /** By world and entry. */
   undo: {} as Record<string, EntryUndo | null>,
   noUndo: false,
+  /** The edits saved from Foundry; `noEdits`: their file can't be read. */
+  edits: [] as SavedEdit[],
+  noEdits: false,
   /** Those of `undo` that can't be opened now. */
   locked: new Set<string>(),
 });
@@ -75,6 +84,12 @@ function undoAt(at: string): EntryUndo | null {
 
 /** What the open world answers about its compendia; each `world()` puts itself here. */
 export const catalog = { packs: vi.fn(), rows: vi.fn() };
+
+/** The edits as their file has them. */
+function savedEdits(): SavedEdit[] {
+  if (disk.noEdits) throw new Error("foundry-edits.json couldn't be read.");
+  return parseEdits(editsText(disk.edits));
+}
 
 export const fakeApi = {
   getSendLog: async () => parseSendLog(sendLogText(disk.log)),
@@ -111,6 +126,13 @@ export const fakeApi = {
     const at = `${u.world} ${u.row}`;
     disk.undo[at] = structuredClone(withUndo(undoAt(at), u));
   },
+  getSavedEdits: async () => savedEdits(),
+  changeSavedEdits: async (
+    _file: string,
+    change: { add?: SavedEdit[]; remove?: string[] },
+  ) => {
+    disk.edits = changedEdits(savedEdits(), change);
+  },
   getFoundryCatalogPacks: catalog.packs,
   getFoundryCatalogRows: catalog.rows,
   getFoundryWorldInfo: vi.fn(),
@@ -145,6 +167,7 @@ export function world(brew: Obj, prefix = 'world') {
   }));
   const io = {
     read: async () => structuredClone(file.brew),
+    edits: fakeApi.getSavedEdits,
     worldInfo: async () => ({ spellProperties: ['vocal'], statuses: [] }),
     openPack: async (
       _c: string,

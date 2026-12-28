@@ -13,9 +13,15 @@
  * `lost`, and nothing of it is listed. While another entry's undo file that may
  * have it can't be read, nobody can tell: it's listed as removed, with no pick.
  *
+ * The file's side has the edits saved from Foundry on it. One that's set aside,
+ * as the file has something else there now, isn't in it: its difference is under
+ * both, with Foundry's picked. The last send had the edit, so it would read as
+ * only the file's change, and an update would take the creator's own value away.
+ *
  * REUSE NOTES
  *   `look` is `compareEntry` with what an update needs besides; `readPack` reads
- *   any compendium in slices an answer can carry.
+ *   any compendium in slices an answer can carry; `editFrom` makes an edit to
+ *   save of what a comparison lists, without building anything.
  */
 import {
   getEntryUndo,
@@ -23,7 +29,11 @@ import {
   getSendLog,
   getSentCopies,
 } from '#lib/api/index.ts';
-import type { Difference, Versions } from '#lib/engine/foundry/doc-merge.ts';
+import type {
+  Added,
+  Difference,
+  Versions,
+} from '#lib/engine/foundry/doc-merge.ts';
 import {
   compareDocs,
   unstamped,
@@ -39,6 +49,11 @@ import {
   type LostDoc,
   type WorldLosses,
 } from '#lib/engine/foundry/entry-undo.ts';
+import {
+  isAbout,
+  nextEdit,
+  type SavedEdit,
+} from '#lib/engine/foundry/saved-edits.ts';
 import type { SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import {
   docKey,
@@ -69,6 +84,11 @@ export interface EntryTarget {
 export interface EntryComparison {
   target: EntryTarget;
   differences: Difference[];
+  /** Parts someone added in Foundry. They stay; nothing is picked for them. */
+  added: Added[];
+  /** The edits saved from Foundry of its documents: those the file's side has on it, and those it hasn't, as what they were of isn't there any more. */
+  edits: SavedEdit[];
+  aside: SavedEdit[];
   /** Foundry has a document of it that no copy was kept of, so nothing says who changed what. */
   noCopy: boolean;
   /** Documents an update took out without meaning to, by `docKey`. Undo puts them back; so does sending the entry again, as the file has them. `row`: the other entry whose Undo it is. */
@@ -79,6 +99,9 @@ export interface EntryComparison {
   foundry: string;
   /** Each document's versions, by `docKey`. */
   docs: Record<string, Versions>;
+  /** For `editFrom`, by `docKey`: the file's documents as the exporter made them, and as they were compared. */
+  unedited: Record<string, Obj>;
+  aligned: Record<string, Obj | null>;
 }
 
 /** An entry as `compareEntry` finds it, with what an update of it needs. */
@@ -225,8 +248,13 @@ export async function findLost(
 /** Where the entry stands: see the header. */
 export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
   const { file, clientId, world, row } = target;
-  const [brew, sendLog] = await Promise.all([io.read(file), getSendLog(file)]);
-  const book = sendBook(brew, (await io.siteFiles?.(brew))?.files ?? []);
+  const [brew, sendLog, edits] = await Promise.all([
+    io.read(file),
+    getSendLog(file),
+    io.edits?.(file) ?? [],
+  ]);
+  const siteFiles = (await io.siteFiles?.(brew))?.files ?? [];
+  const book = sendBook(brew, siteFiles, true, edits);
   if (!book.rows.some((r) => r.id === row))
     throw new Error(
       "This entry isn't in the file any more, or it couldn't be built.",
@@ -379,11 +407,18 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
           : null);
       docs[v.key] = {
         name,
-        versions: { sent: stands, stored, file: now, foundry: foundry ?? null },
+        versions: {
+          sent: stands,
+          stored,
+          file: now,
+          foundry: foundry ?? null,
+          ...(built.saved[v.key] && { saved: built.saved[v.key] }),
+        },
       };
     }
   }
-  const { differences: all, files } = compareDocs(docs);
+  const { differences: all, added, files } = compareDocs(docs);
+  const aside = built.aside.filter((e) => docs[e.doc]);
   const differences = all
     .filter((d) => !lost[d.doc])
     // Still new, and still not wanted.
@@ -392,7 +427,10 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
         ? { ...d, pick: 'foundry' as const }
         : unsure.has(d.doc)
           ? { ...d, pick: null }
-          : d,
+          : d.under === 'file' &&
+              aside.some((e) => isAbout(e, d, docs[d.doc].versions.foundry))
+            ? { ...d, under: 'both' as const, pick: 'foundry' as const }
+            : d,
     );
   const versions = Object.fromEntries(
     Object.entries(docs).flatMap(([key, d]) =>
@@ -406,6 +444,9 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
     comparison: {
       target,
       differences,
+      added: added.filter((a) => !lost[a.doc]),
+      edits: edits.filter((e) => docs[e.doc] && !aside.includes(e)),
+      aside,
       noCopy,
       lost: Object.entries(lost).map(([key, { doc, row: theirs }]) => ({
         key,
@@ -419,6 +460,8 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
       })),
       foundry,
       docs: versions,
+      unedited: Object.fromEntries(built.unedited),
+      aligned: files,
     },
     undo,
     lost,
@@ -438,3 +481,23 @@ export const compareEntry = async (
   t: EntryTarget,
   io: ExportIo = apiIo,
 ): Promise<EntryComparison> => (await look(t, io)).comparison;
+
+/**
+ * What `compareEntry` listed as an edit to keep in the app (`changeSavedEdits`),
+ * or why it can't be. The file's side has it from the next comparison on, and so
+ * has every build of the book, for any world.
+ */
+export function editFrom(
+  c: EntryComparison,
+  d: Difference | Added,
+): SavedEdit | { no: string } {
+  const { file: form, foundry } = c.docs[d.doc];
+  const got = nextEdit(
+    d,
+    c.unedited[d.doc] ?? {},
+    foundry ?? {},
+    { form: form ?? {}, aligned: c.aligned[d.doc] ?? {} },
+    c.edits,
+  );
+  return 'no' in got ? got : { ...got, row: c.target.row };
+}

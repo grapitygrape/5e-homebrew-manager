@@ -13,7 +13,14 @@
  * never changes a part's id, so there only the id says what's the same,
  * whatever the names: anything else would write over a GM's own.
  *
- * `dropLinks` takes away what points at a part that goes. Pure.
+ * `saved` in both: the parts of `doc` that saved edits are of (saved-edits.ts),
+ * with the id Foundry has each by. One that an edit put in has that id itself. For
+ * one that's only changed it helps where its contents don't: after an edit of
+ * its name, say.
+ *
+ * `markParts` and `findMarked` find a part of one build in a later one, when only
+ * notes of the earlier one were kept. `dropLinks` takes away what points at a
+ * part that goes. Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
 import { textHash } from '../intake/state.ts';
@@ -27,6 +34,14 @@ export interface DocPart {
   type: string;
   name: string;
   data: Obj;
+}
+
+/** A part that a saved edit is of. */
+export interface SavedPart {
+  /** Foundry's. */
+  id: string;
+  /** What the exporter called it then; none for a part the edit put in. */
+  name?: string;
 }
 
 /** A document's own parts; an item on a creature has parts of its own. */
@@ -272,6 +287,7 @@ function pairUp(
   mine: DocPart[],
   theirs: DocPart[],
   contents: ReadonlyMap<Obj, string>,
+  saved: ReadonlyMap<Obj, SavedPart> = new Map(),
 ): Map<DocPart, DocPart> {
   const pairs = new Map<DocPart, DocPart>();
   const taken = new Set<DocPart>();
@@ -307,6 +323,16 @@ function pairUp(
       pairs.set(p, o);
       taken.add(o);
     }
+    if (key !== byContents) continue;
+    // Elsewhere the id may be another part's, so its name has to say it too.
+    for (const p of mine) {
+      const known = pairs.has(p) ? undefined : saved.get(p.data);
+      const o = known && withId(theirs, known.id);
+      if (!o || taken.has(o) || o.type !== p.type) continue;
+      if (o.name !== p.name && o.name !== known.name) continue;
+      pairs.set(p, o);
+      taken.add(o);
+    }
   }
   return pairs;
 }
@@ -332,6 +358,105 @@ function newIds(
   return ids;
 }
 
+// --- Finding one again ----------------------------------------------------------
+
+/** What tells a part from the others beside it: its place, and what it held. */
+export interface PartMark {
+  kind: PartKind;
+  id: string;
+  type: string;
+  name: string;
+  /** A hash of its contents. */
+  holds: string;
+}
+
+/** `text` with links that read the same whichever compendium they're into. */
+export const anyPack = (text: string): string =>
+  text.replace(
+    /\bCompendium\.[\w-]+\.[\w-]+\.(?=[A-Za-z]+\.[A-Za-z0-9]{16}\b)/g,
+    'Compendium.',
+  );
+
+/** Marks the parts of `doc`, or of an item in it. */
+export function markParts(doc: Obj): (holder: Obj) => PartMark[] {
+  const contents = contentsIn(doc);
+  return (holder) =>
+    partsIn(holder).map(({ data, ...p }) => ({
+      ...p,
+      holds: textHash(anyPack(contents.get(data)!)),
+    }));
+}
+
+/**
+ * Which parts of `holder` have these marks from an earlier build, by the mark's
+ * `partKey`; `now`: its own marks. Paired as two builds are, but for one that
+ * only its type speaks for: that would be a guess.
+ */
+export function findMarked(
+  holder: Obj,
+  now: PartMark[],
+  marks: PartMark[],
+): Map<string, DocPart> {
+  const mine = partsIn(holder);
+  const theirs = marks.map(({ holds, ...m }) => ({ ...m, data: {}, holds }));
+  const contents = new Map([
+    ...mine.map((p, i): [Obj, string] => [p.data, now[i].holds]),
+    ...theirs.map((m): [Obj, string] => [m.data, m.holds]),
+  ]);
+  const found = new Map<string, DocPart>();
+  for (const kind of kindsIn(holder)) {
+    const [a, b] = [mine, theirs].map((all) =>
+      all.filter((p) => p.kind === kind),
+    );
+    for (const [p, m] of pairUp(a, b, contents)) {
+      const isIt =
+        p.name === m.name &&
+        (!!p.name ||
+          p.id === m.id ||
+          contents.get(p.data) === contents.get(m.data));
+      if (isIt) found.set(partKey(m), p);
+    }
+  }
+  return found;
+}
+
+/**
+ * `value`, which is found at `fields`, with the ids of parts in it as `to` has
+ * them, by `partKey`.
+ */
+export function relinked(
+  value: unknown,
+  fields: string[],
+  to: ReadonlyMap<string, string>,
+  docId: unknown,
+): unknown {
+  const swap = (token: string, kind: PartKind | undefined): string => {
+    const kinds = kind ? [kind] : new Set(STEP_KINDS.values());
+    for (const k of kinds) {
+      const id = to.get(partKey({ kind: k, id: token }));
+      if (id) return id;
+    }
+    return token;
+  };
+  const walk = (v: unknown, at: string[], holder: Obj): unknown => {
+    const read = (text: string, field: PartKind | undefined) =>
+      eachId(text, docId, at, field, () => swap);
+    if (typeof v === 'string') return read(v, kindAt(at, holder));
+    if (Array.isArray(v)) return v.map((x) => walk(x, at, holder));
+    if (!isObj(v)) return v;
+    return Object.fromEntries(
+      Object.entries(v).map(([k, x]) => [
+        read(k, keyKind(at)),
+        walk(x, deeper(at, k), v),
+      ]),
+    );
+  };
+  return to.size ? walk(value, fields, {}) : value;
+}
+
+export const partKey = (p: { kind: PartKind; id: string }): string =>
+  `${p.kind}:${p.id}`;
+
 const ofKind = (doc: Obj | undefined, kind: PartKind): DocPart[] =>
   doc ? partsIn(doc).filter((p) => p.kind === kind) : [];
 const withId = (parts: DocPart[], id: string): DocPart | undefined =>
@@ -345,18 +470,40 @@ const kindsIn = (doc: Obj): Set<PartKind> =>
 export const isGear = (item: Obj | undefined): boolean =>
   isObj(item?._stats) && !!item._stats.compendiumSource;
 
+const isAdded = (saved: ReadonlyMap<Obj, SavedPart>, p: DocPart): boolean =>
+  saved.has(p.data) && saved.get(p.data)!.name === undefined;
+
 /**
  * `doc` with the ids of the parts it shares with `other` made `other`'s, and
  * links to them inside following. One it doesn't share has an id `other`
  * doesn't use.
  */
-export function alignTo(doc: Obj, other: Obj): Obj {
+export function alignTo(
+  doc: Obj,
+  other: Obj,
+  saved: Map<Obj, SavedPart> = new Map(),
+): Obj {
   const contents = new Map([...contentsIn(other), ...contentsIn(doc)]);
   const renamed = new Map<Obj, string>();
   const plan = (mine: Obj, theirs: Obj | undefined): void => {
     for (const kind of kindsIn(mine)) {
       const [a, b] = [mine, theirs].map((d) => ofKind(d, kind));
-      const pairs = pairUp(a, b, contents);
+      const known = new Map(
+        a.flatMap((p): [DocPart, DocPart][] => {
+          const o = isAdded(saved, p) ? withId(b, p.id) : undefined;
+          return o?.type === p.type ? [[p, o]] : [];
+        }),
+      );
+      const taken = new Set(known.values());
+      const pairs = new Map([
+        ...known,
+        ...pairUp(
+          a.filter((p) => !isAdded(saved, p)),
+          b.filter((o) => !taken.has(o)),
+          contents,
+          saved,
+        ),
+      ]);
       for (const [p, id] of newIds(a, b, pairs)) {
         renamed.set(p.data, id);
         if (kind === 'items') plan(p.data, pairs.get(p)?.data);
@@ -364,7 +511,7 @@ export function alignTo(doc: Obj, other: Obj): Obj {
     }
   };
   plan(doc, other);
-  return withIds(doc, renamed);
+  return withIds(doc, renamed, saved);
 }
 
 /**
@@ -376,7 +523,12 @@ export function alignTo(doc: Obj, other: Obj): Obj {
  * for something else: there it has to hold the very same, as it does after an
  * update that kept no copy.
  */
-export function keepApart(doc: Obj, sent: Obj, held: Obj[]): Obj {
+export function keepApart(
+  doc: Obj,
+  sent: Obj,
+  held: Obj[],
+  saved: Map<Obj, SavedPart> = new Map(),
+): Obj {
   let read: Map<Obj, string> | undefined;
   // Few need it, and it reads every part of each version.
   const contents = (p: DocPart) =>
@@ -394,7 +546,7 @@ export function keepApart(doc: Obj, sent: Obj, held: Obj[]): Obj {
         const known = withId(inSent, p.id);
         const isIt = theirs.some((o) => {
           if (o.id !== p.id || o.type !== p.type) return false;
-          if (known) return true;
+          if (known || isAdded(saved, p)) return true;
           return (
             o.name === p.name && (isGear(mine) || contents(o) === contents(p))
           );
@@ -410,11 +562,38 @@ export function keepApart(doc: Obj, sent: Obj, held: Obj[]): Obj {
     }
   };
   plan(doc, sent, held);
-  return withIds(doc, renamed);
+  return withIds(doc, renamed, saved);
 }
 
-/** `doc` with its parts' ids as `renamed` has them, and the links to them. */
-function withIds(doc: Obj, renamed: ReadonlyMap<Obj, string>): Obj {
+/**
+ * `doc` with another id for each part of `holder` that has one of `taking`, which are
+ * to be put in there. `holder` is `doc` or an item in it.
+ */
+export function makeRoom(
+  doc: Obj,
+  holder: Obj,
+  taking: { kind: PartKind; id: string }[],
+): Obj {
+  const renamed = new Map<Obj, string>();
+  for (const kind of kindsIn(holder)) {
+    const theirs = taking.flatMap((t) =>
+      t.kind === kind ? [{ ...t, type: '', name: '', data: {} }] : [],
+    );
+    for (const [p, id] of newIds(ofKind(holder, kind), theirs, new Map()))
+      if (id !== p.id) renamed.set(p.data, id);
+  }
+  return renamed.size ? withIds(doc, renamed) : doc;
+}
+
+/**
+ * `doc` with its parts' ids as `renamed` has them, and the links to them. The
+ * parts of it that are in `saved` are added to that as they are now.
+ */
+function withIds(
+  doc: Obj,
+  renamed: ReadonlyMap<Obj, string>,
+  saved?: Map<Obj, SavedPart>,
+): Obj {
   const given = new Set<string>();
   // Items repeat each other's activity ids, so each has an index of its own,
   // of old id to new.
@@ -483,6 +662,8 @@ function withIds(doc: Obj, renamed: ReadonlyMap<Obj, string>): Obj {
     );
     const id = renamed.get(value);
     if (id && '_id' in value) out._id = id;
+    const known = saved?.get(value);
+    if (known) saved!.set(out, known);
     return out;
   }
 

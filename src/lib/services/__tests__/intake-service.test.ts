@@ -7,6 +7,7 @@ import { setFs } from '#lib/fs/index.ts';
 import { nodeFsAdapter } from '#lib/server/node-fs.ts';
 import { configProvider, setConfigProvider, type ConfigProvider } from '#lib/services/config.ts';
 import type { BuildState } from '#lib/engine/build/index.ts';
+import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import {
   emptyIntakeState,
   emptyOverlay,
@@ -36,8 +37,10 @@ import {
   writeIntakePlan,
   writeIntakeToFile,
   writeReply,
+  changeSavedEdits,
   getEntryUndo,
   getLostDocs,
+  getSavedEdits,
   getSentCopies,
   saveEntryUndo,
   saveSentCopies,
@@ -357,6 +360,83 @@ describe('what undoes an update', () => {
       setFs(nodeFsAdapter);
     }
     expect(await get('No file.json')).toEqual(undo);
+  });
+});
+
+describe('the edits saved from Foundry', () => {
+  const edit = (range: string, now: string): SavedEdit => ({
+    id: `id-${range}`,
+    at: 'x',
+    doc: 'spell|one',
+    part: [],
+    heading: 'Spark',
+    what: 'Range',
+    value: now,
+    changes: [{ path: `system.range.${range}`, was: undefined, now }],
+    marks: [],
+  });
+  const wired = (e: SavedEdit) => JSON.parse(JSON.stringify(e)) as SavedEdit;
+
+  it('are kept per book, changed in turn, and stay when a decision is undone', async () => {
+    const book = 'Edits.json';
+    expect(await getSavedEdits(book)).toEqual([]);
+    const [value, units] = [edit('value', '60'), edit('units', 'mi')];
+    await Promise.all([changeSavedEdits(book, { add: [value] }), changeSavedEdits(book, { add: [units] })]);
+    expect(await getSavedEdits(book)).toEqual([value, units].map(wired));
+    await saveDecision(book, emptyOverlay(), emptyIntakeState());
+    await undoLastDecision(book);
+    await changeSavedEdits(book, { remove: [value.id] });
+    expect(await getSavedEdits(book)).toEqual([wired(units)]);
+    expect(await getSavedEdits('Another.json')).toEqual([]);
+  });
+
+  it.each<[string, (file: string) => void]>([
+    [
+      'locked',
+      (f) =>
+        setFs({
+          ...nodeFsAdapter,
+          readText: async (at) => {
+            if (normalize(at) === normalize(f)) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+            return nodeFsAdapter.readText(at);
+          },
+        }),
+    ],
+    ['cut off', (f) => writeFileSync(f, '{ "version": 1, "edits": [')],
+    ['of a newer app', (f) => writeFileSync(f, '{ "version": 2, "edits": [] }')],
+  ])("that can't be read (%s) aren't none, and are never written over; the web app is told the same", async (how, spoil) => {
+    const { GET, POST } = await import('../../../routes/api/homebrew/files/[file]/intake/+server.ts');
+    const book = `Unread edits ${how}.json`;
+    await changeSavedEdits(book, { add: [edit('value', '60')] });
+    const file = join(intakeDir(book), 'foundry-edits.json');
+    try {
+      spoil(file);
+      const was = readFileSync(file, 'utf8');
+      await expect(getSavedEdits(book)).rejects.toThrow('foundry-edits.json');
+      await expect(changeSavedEdits(book, { add: [edit('units', 'mi')] })).rejects.toThrow('foundry-edits.json');
+      const url = new URL('http://localhost/intake?edits=1');
+      const params = { file: book };
+      const request = new Request(url, { method: 'POST', body: JSON.stringify({ op: 'edits', remove: ['id-value'] }) });
+      for (const response of [await GET({ params, url } as never), await POST({ params, request } as never)]) {
+        expect(response.ok).toBe(false);
+        expect((await response.json()).message).toContain('foundry-edits.json');
+      }
+      expect(readFileSync(file, 'utf8')).toBe(was);
+    } finally {
+      setFs(nodeFsAdapter);
+    }
+  });
+
+  it('go through the web app too', async () => {
+    const { GET, POST } = await import('../../../routes/api/homebrew/files/[file]/intake/+server.ts');
+    const url = new URL('http://localhost/intake?edits=1');
+    const params = { file: 'Web edits.json' };
+    const post = (body: unknown) => POST({ params, request: new Request(url, { method: 'POST', body: JSON.stringify(body) }) } as never);
+    const [value, units] = [edit('value', '60'), edit('units', 'mi')];
+    expect((await post({ op: 'edits', add: [value, units], remove: [] })).ok).toBe(true);
+    expect((await post({ op: 'edits', remove: [value.id] })).ok).toBe(true);
+    expect((await post({ op: 'edits', add: [{ id: 'x' }] })).ok).toBe(false);
+    expect(await (await GET({ params, url } as never)).json()).toEqual({ edits: [wired(units)] });
   });
 });
 

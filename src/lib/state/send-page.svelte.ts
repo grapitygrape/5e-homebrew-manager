@@ -28,6 +28,12 @@
  *   nobody has to look at is accepted. The rest wait at Look over, where each
  *   decision is saved at once.
  *
+ * VALUES TAKEN FROM FOUNDRY
+ *   The edits saved in the app (engine/foundry/saved-edits.ts) are read with the
+ *   run's files, and are in every version, count and document shown here, as
+ *   they're in what is sent. The second read doesn't see them: it judges the
+ *   translation. `changeEdits` saves or removes some.
+ *
  * REUSE NOTES
  *   - Thin: the steps are lib/intake-run.ts and lib/agent-answer.ts; this keeps
  *     what the page shows.
@@ -41,8 +47,10 @@
 import { answerWaiting, atOnceFor, usedLabel, type AgentAnswer, type AgentAsk } from '#lib/agent-answer.ts';
 import {
   askAgent,
+  changeSavedEdits,
   getIntakeCallPrompt,
   getIntakeFiles,
+  getSavedEdits,
   getSendLog,
   openExternalTarget,
   savePastedIntakeReply,
@@ -71,9 +79,11 @@ import {
 } from '#lib/engine/intake/index.ts';
 import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog } from '#lib/engine/foundry/send-log.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
-import { SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
+import { applyEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import { isEditOf, SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo, WantedCopy } from '#lib/engine/foundry/types.ts';
 import type { ExportOutcome } from '#lib/foundry-export.ts';
+import type { ExportedPack } from '#lib/engine/json-renderer/foundry/index.ts';
 import { compendiaFor, copyNeedsBuild, linksLeftOut, readPresent, readSendBook, sendTicked, wantedCopy, type SendBook, type TickedSend } from '#lib/foundry-send.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import {
@@ -159,10 +169,16 @@ const SLOW_MS = 100;
 /** Kinds that go as they are; any other row nothing asks about goes with its text. */
 const NOT_TRANSLATED: ReadonlySet<SendGroup> = new Set(['table', 'rule', 'deck', 'book']);
 
+/** Edits to save, and ids of ones to take out. */
+export type EditChanges = Parameters<typeof changeSavedEdits>[1];
+
 /** What the page reads and does through; the app's own by default, a fake in tests. */
 export interface SendPageIo {
   files: (file: string) => Promise<IntakeFiles>;
   context: (file: string) => Promise<IntakeContext>;
+  /** The values taken from Foundry. Throws when they can't be read. */
+  edits: (file: string) => Promise<SavedEdit[]>;
+  changeEdits: (file: string, change: EditChanges) => Promise<void>;
   ask: (ask: AgentAsk) => Promise<AgentAnswer>;
   stop: (run: string) => Promise<void>;
   /** The file's entries, for the picker. */
@@ -181,6 +197,9 @@ export type SendOptions = Partial<Omit<TickedSend, 'file' | 'clientId' | 'ticked
 const appIo: SendPageIo = {
   files: getIntakeFiles,
   context: (file) => readIntakeContext(file),
+  // Looked up when called, so a test's partial mock of lib/api needn't name them.
+  edits: (file) => getSavedEdits(file),
+  changeEdits: (file, change) => changeSavedEdits(file, change),
   ask: (ask) => askAgent(ask),
   stop: stopAgentRun,
   book: readSendBook,
@@ -201,6 +220,8 @@ export class SendPage {
 
   step = $state(0);
   files = $state.raw<IntakeFiles | null>(null);
+  /** The values taken from Foundry, of the whole book. */
+  edits = $state.raw<SavedEdit[]>([]);
   loadError = $state('');
   entries = $state.raw<FileEntry[] | null>(null);
   /** The book's own name. */
@@ -252,7 +273,9 @@ export class SendPage {
   #askedAgain = $state.raw<ReadonlySet<string>>(new Set());
   /** The records of the one entry a run is about; null otherwise. */
   #only = $state.raw<ReadonlySet<string> | null>(null);
-  #book = $state.raw<SendBook | null>(null);
+  /** Without the edits. */
+  #plain = $state.raw<SendBook | null>(null);
+  #book = $derived(this.#plain && this.#plain.withEdits(this.edits));
   #ticked = $state.raw<ReadonlySet<string>>(new Set());
   #saving: Promise<void> = Promise.resolve();
   #log = $state.raw<SendLog>(emptySendLog());
@@ -382,7 +405,7 @@ export class SendPage {
 
   #versions = $derived.by(() => {
     const { files } = this;
-    return new Map(files ? this.rows.map((r) => [r.id, versionHash(r, files.overlay)]) : []);
+    return new Map(files ? this.rows.map((r) => [r.id, versionHash(r, files.overlay, this.edits)]) : []);
   });
   /** The world the page tells of: the one open and chosen, else the last sent to. */
   #worldKey = $derived(this.#client ? worldKey(this.#client) : lastWorld(this.#log));
@@ -489,6 +512,21 @@ export class SendPage {
     return !!this.#book && !!this.files && copyNeedsBuild(this.#book, this.files.overlay, row);
   }
 
+  /** The values taken from Foundry for it, and whether the file has something else there now, so it isn't used. Builds the book when `copyNeedsBuild` would. */
+  editsOf(row: SendRow): { edit: SavedEdit; aside: boolean }[] {
+    const its = this.edits.filter((e) => isEditOf(row, e));
+    if (!its.length || !this.#book || !this.files) return [];
+    const { aside } = this.#book.translated(this.files.overlay);
+    return its.map((edit) => ({ edit, aside: aside.includes(edit) }));
+  }
+
+  /** Save some (lib/foundry-compare.ts's `editFrom`), or take some out by id. */
+  async changeEdits(change: EditChanges): Promise<void> {
+    await this.#io.changeEdits(this.file, change);
+    this.edits = await this.#io.edits(this.file);
+    if (this.#ctx) this.#look(await this.#ctx);
+  }
+
   /** Each comparison with a world builds the book a few times, and one of those would hold the editor up. */
   slowToBuild = $derived((this.#book?.holdMs ?? 0) > SLOW_MS);
 
@@ -567,7 +605,9 @@ export class SendPage {
 
   async load(): Promise<void> {
     try {
-      this.files = await this.#io.files(this.file);
+      const [files, edits] = await Promise.all([this.#io.files(this.file), this.#io.edits(this.file)]);
+      this.files = files;
+      this.edits = edits;
       this.loadError = '';
     } catch (e) {
       this.loadError = errorText(e);
@@ -577,7 +617,7 @@ export class SendPage {
   #context(fresh = false): Promise<IntakeContext> {
     if (fresh || !this.#ctx) {
       this.#ctx = this.#io.context(this.file).then(async (ctx) => {
-        this.#book = await this.#io.book(ctx.brew);
+        this.#plain = await this.#io.book(ctx.brew);
         this.brew = ctx.brew;
         const sources = (ctx.brew._meta as { sources?: { full?: string }[] } | undefined)?.sources;
         this.title = sources?.[0]?.full ?? '';
@@ -593,7 +633,11 @@ export class SendPage {
   #look(ctx: IntakeContext): void {
     if (!this.files) return;
     this.entries = fileEntries(ctx, this.files.state);
-    this.#docs = finishedDocuments(ctx, this.files);
+    const exporter: IntakeContext['exporter'] = (brew) => {
+      const built = ctx.exporter(brew);
+      return { ...built, packs: applyEdits(built.packs as ExportedPack[], this.edits).packs };
+    };
+    this.#docs = finishedDocuments({ ...ctx, exporter }, this.files);
   }
 
   /** Open the page. A run that's going is left as it is; otherwise the file is read again and the page lands on the step that needs you. */

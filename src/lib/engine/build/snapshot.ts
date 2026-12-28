@@ -15,8 +15,13 @@
  *   links to another of the book's keeps a link that holds once the book is
  *   a module. Creatures' spells and gear are copied onto them: with no
  *   world there are no compendia to link to.
+ *
+ * EDITS
+ *   The values taken from Foundry (engine/foundry/saved-edits.ts) are in it, as
+ *   they are in what a send writes. One that no longer fits is in the notes.
  */
 import { buildModuleJson, modulePackIds, moduleId } from '../foundry/module-json.ts';
+import { applyEdits, type SavedEdit } from '../foundry/saved-edits.ts';
 import { applyIntakeOverlay, type IntakeOverlay } from '../intake/overlay.ts';
 import { brewRules, brewSource, DND5E_VERSION, exportForFoundry } from '../json-renderer/foundry/index.ts';
 import type { Obj } from '#lib/util.ts';
@@ -30,6 +35,8 @@ export interface SnapshotOptions {
   at: string;
   /** What made it: "5e Homebrew Manager 1.2.3". */
   exporter: string;
+  /** The edits saved from Foundry. */
+  edits?: readonly SavedEdit[];
 }
 
 export interface SnapshotFile {
@@ -62,10 +69,12 @@ export function snapshotFiles(brew: Obj, overlay: IntakeOverlay | null, opts: Sn
     { types: Object.keys(ids), siteFiles: opts.siteFiles ?? [], folders: true },
   );
 
+  const { packs: edited, aside } = applyEdits(built.packs, opts.edits ?? [], ids);
+
   const files: SnapshotFile[] = [];
   const packs: SnapshotManifest['packs'] = [];
   const notes: string[] = [];
-  for (const pack of built.packs) {
+  for (const pack of edited) {
     files.push({
       name: `${pack.key}.json`,
       text: jsonText({
@@ -80,6 +89,7 @@ export function snapshotFiles(brew: Obj, overlay: IntakeOverlay | null, opts: Sn
     packs.push({ key: pack.key, id: ids[pack.key] ?? '', count: pack.documents.length });
     for (const d of pack.documents) for (const n of d.notes) notes.push(`${d.name}: ${n}`);
   }
+  for (const e of aside) notes.push(`${e.heading}: the ${e.what} saved from Foundry isn't in it, as the file has changed there since`);
   if (opts.siteDataMissing) notes.push("The site data could not be read, so copies of official records may be missing or incomplete.");
   for (const f of built.failed) notes.push(`${f.name}: not exported (${f.error})`);
   for (const u of built.unsupported) notes.push(`${u.key}: ${u.count} entr${u.count === 1 ? 'y' : 'ies'} the exporter can't write yet`);

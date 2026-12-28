@@ -4,14 +4,18 @@
  * halfway, and what undoing it puts back.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Difference, Pick } from '../engine/foundry/doc-merge.ts';
+import type { Added, Difference, Pick } from '../engine/foundry/doc-merge.ts';
+import { snapshotFiles } from '../engine/build/snapshot.ts';
+import type { SavedEdit } from '../engine/foundry/saved-edits.ts';
 import { unstamped } from '../engine/foundry/entry-merge.ts';
 import { inWorld } from '../engine/foundry/send-log.ts';
 import { versionHash } from '../engine/foundry/send-rows.ts';
 import { emptyOverlay } from '../engine/intake/overlay.ts';
 import type { EntryComparison } from '../foundry-compare.ts';
+import type { ExportIo } from '../foundry-export.ts';
+import type { ModuleIo } from '../foundry-module-export.ts';
 import type { Obj } from '../util.ts';
-import { disk, readableWorld, resetDisk } from './fake-world.ts';
+import { disk, fakeApi, readableWorld, resetDisk, world } from './fake-world.ts';
 
 vi.mock(
   '#lib/api/index.ts',
@@ -21,8 +25,9 @@ vi.mock(
 const { buildForWorld } = await import('../foundry-export.ts');
 const { readPresent, sendBook, sendTicked } =
   await import('../foundry-send.ts');
-const { compareEntry } = await import('../foundry-compare.ts');
+const { compareEntry, editFrom } = await import('../foundry-compare.ts');
 const { undoOf, undoUpdate } = await import('../foundry-undo.ts');
+const { runModuleExport } = await import('../foundry-module-export.ts');
 const { updateEntry } = await import('../foundry-update.ts');
 
 const S = 'TestBook';
@@ -581,6 +586,243 @@ describe('an update', () => {
     expect(said((await compare('Ember Wisp')).differences)).toEqual([]);
   });
 });
+
+describe('an edit saved in the app', () => {
+  const ELSEWHERE = { key: 'other', name: 'Other' };
+  /** Save what `compare` lists or found added, by what it's called. */
+  async function save(what: string, name = FURY): Promise<SavedEdit> {
+    const c = await compare(name);
+    const of = [...c.differences, ...c.added] as (Difference | Added)[];
+    const d = of.find((x) => ('what' in x ? x.what : 'Added') === what)!;
+    const got = editFrom(c, d);
+    if ('no' in got) throw new Error(got.no);
+    await fakeApi.changeSavedEdits('f', { add: [got] });
+    return got;
+  }
+  /** Nothing is listed, before the next update and after it, and that writes nothing. */
+  async function listsNothing(name = FURY) {
+    for (const when of ['before', 'after']) {
+      const c = await compare(name);
+      expect([when, said(c.differences), c.added, c.aside]).toEqual([when, [], [], []]);
+      const was = contents();
+      await update(name);
+      expect(contents()).toEqual(was);
+    }
+    const row = sendBook(brew, []).rows.find((r) => r.name === name)!;
+    expect(line(name)!.hash).toBe(versionHash(row, emptyOverlay(), disk.edits));
+  }
+
+  it('is in the next build, and in another world', async () => {
+    await send(FURY);
+    disk.log.worlds[ELSEWHERE.key] = structuredClone(disk.log.worlds[WORLD.key]);
+    gmRange('60');
+    await save('Range');
+    await listsNothing();
+
+    // The other world has it as it was sent.
+    const other = readableWorld(book());
+    const row = sendBook(brew, []).rows.find((r) => r.name === FURY)!;
+    const now = () => inWorld(row, versionHash(row, emptyOverlay(), disk.edits), disk.log.worlds[ELSEWHERE.key].rows[row.id], null).is;
+    expect(now()).toBe('changed');
+    await sendTicked({ file: 'f', clientId: 'c', clear: false, world: ELSEWHERE, ticked: new Set([row.id]) }, other.io);
+    expect(now()).toBe('sent');
+    expect(range(button('Flare', other.named('Hot Wax')[0]))).toBe('60');
+  });
+
+  it("stops when the file's value moves, and is listed under both", async () => {
+    await send(FURY);
+    gmRange('60');
+    const edit = await save('Range');
+    await update();
+    const reach = (r: string) => void (list(brew, 'foundrySubclassFeature')[0].activities = [flare('Flare', 1, r)]);
+    reach('45');
+    const c = await compare();
+    expect(said(c.differences)).toEqual([['Hot Wax', 'Range', 'both', 'foundry']]);
+    expect(c.differences[0]).toMatchObject({ foundry: '60 feet away', file: '45 feet away' });
+    expect(c.aside).toEqual([edit]);
+    // Left as Foundry's, it stays there; and an update asks again.
+    await update();
+    expect(range(button())).toBe('60');
+    // Saved again it stands on the file's new value.
+    await save('Range');
+    expect(disk.edits).toHaveLength(1);
+    await listsNothing();
+    expect(range(button())).toBe('60');
+  });
+
+  it("one set aside in a world that never got it is only the file's change there", async () => {
+    await send(FURY);
+    gmRange('60');
+    await save('Range');
+    gmRange('30');
+    list(brew, 'foundrySubclassFeature')[0].activities = [flare('Flare', 1, '45')];
+    expect(said((await compare()).differences)).toEqual([['Hot Wax', 'Range', 'file', 'file']]);
+  });
+
+  it('follows an activity whose id changed after preparing again', async () => {
+    await send(FURY);
+    gmRange('60');
+    await save('Range');
+    list(brew, 'foundrySubclassFeature')[0].activities = [flare('Spit', 2, '10'), flare()];
+    const c = await compare();
+    expect(c.aside).toEqual([]);
+    expect(said(c.differences)).toEqual([['Hot Wax › Spit', 'New', 'file', 'file']]);
+    await update();
+    expect(buttons(doc('Hot Wax')).map((a) => [a.name, range(a)]).sort()).toEqual([['Flare', '60'], ['Spit', '10']]);
+    await listsNothing();
+  });
+
+  const BLAST = 'gmBlast000000000';
+  const addBlast = () =>
+    w.edit('Hot Wax', (d) => void ((system(d).activities as Obj)[BLAST] = { ...structuredClone(button('Flare', d)), _id: BLAST, name: 'Blast' }));
+
+  it('can be an activity added in Foundry, which is told apart from the differences until then', async () => {
+    await send(FURY);
+    addBlast();
+    const c = await compare();
+    expect(c.differences).toEqual([]);
+    expect(c.added).toMatchObject([{ heading: 'Hot Wax › Blast', part: [{ kind: 'activities', id: BLAST }] }]);
+    expect(c.added[0].foundry).toContain('30 feet');
+    await save('Added');
+    await listsNothing();
+    // Another change of the file leaves it, and its id.
+    fileDice(3);
+    await update();
+    expect((system(doc('Hot Wax')).activities as Obj)[BLAST]).toMatchObject({ name: 'Blast' });
+    expect(buttons(doc('Hot Wax'))).toHaveLength(2);
+    await listsNothing();
+  });
+
+  it('of a part that was saved and changed in Foundry before the next update is still that part', async () => {
+    await send(FURY);
+    addBlast();
+    await save('Added');
+    w.edit(
+      'Hot Wax',
+      (d) => void ((button('Blast', d).range as Obj).value = '90'),
+    );
+    const c = await compare();
+    expect(c.added).toEqual([]);
+    expect(said(c.differences)).toEqual([
+      ['Hot Wax › Blast', 'Range', 'both', 'foundry'],
+    ]);
+    await save('Range');
+    expect(disk.edits).toHaveLength(1);
+    await listsNothing();
+  });
+
+  it('of a part that a saved edit put there is one edit with it, and gone with it', async () => {
+    await send(FURY);
+    addBlast();
+    await save('Added');
+    await update();
+    w.edit('Hot Wax', (d) => void ((button('Blast', d).range as Obj).value = '90'));
+    expect(said((await compare()).differences)).toEqual([['Hot Wax › Blast', 'Range', 'foundry', 'foundry']]);
+    await save('Range');
+    expect(disk.edits).toHaveLength(1);
+    await listsNothing();
+    w.edit('Hot Wax', (d) => void delete (system(d).activities as Obj)[BLAST]);
+    await save('Removed in Foundry');
+    expect(disk.edits).toEqual([]);
+    await listsNothing();
+  });
+
+  it('can be a part removed in Foundry, and put back there', async () => {
+    await send(FURY);
+    const flares = structuredClone(system(doc('Hot Wax')).activities as Obj);
+    w.edit('Hot Wax', (d) => void (system(d).activities = {}));
+    await save('Removed in Foundry');
+    await listsNothing();
+    w.edit('Hot Wax', (d) => void (system(d).activities = flares));
+    await save('Added');
+    expect(disk.edits).toEqual([]);
+    await listsNothing();
+  });
+
+  it("taken out of the list again is the file's change", async () => {
+    await send(FURY);
+    gmRange('60');
+    const edit = await save('Range');
+    await update();
+    await fakeApi.changeSavedEdits('f', { remove: [edit.id] });
+    expect(said((await compare()).differences)).toEqual([['Hot Wax', 'Range', 'file', 'file']]);
+  });
+
+  it("can't be long text, or what only this world has", async () => {
+    await send(FURY);
+    w.edit('Hot Wax', (d) => {
+      setText(d, '<p>Theirs.</p>');
+      button('Flare', d).effects = [{ _id: 'x', uuid: 'Actor.aaaaaaaaaaaaaaaa.ActiveEffect.bbbbbbbbbbbbbbbb' }];
+    });
+    const c = await compare();
+    expect(Object.fromEntries(c.differences.map((d) => [d.what, editFrom(c, d)]))).toEqual({
+      Description: { no: "Description text can't be saved in the app." },
+      'Effects applied': { no: 'It points at something only this world has.' },
+    });
+    w.remove('Snuff');
+    const gone = await compare();
+    expect(editFrom(gone, gone.differences.find((d) => d.what === 'Removed in Foundry')!)).toEqual({ no: "A removed document can't be saved in the app." });
+  });
+
+  it('is left alone by Undo', async () => {
+    await send(FURY);
+    gmRange('60');
+    const edit = await save('Range');
+    fileDice(3);
+    await update();
+    await undoUpdate(target(FURY), {}, w.io);
+    expect(disk.edits).toEqual([edit]);
+    expect(said((await compare()).differences)).toEqual([['Hot Wax', 'Damage', 'file', 'file']]);
+  });
+
+  it('is in a module export and in a saved Foundry version', async () => {
+    await send(FURY);
+    gmRange('60');
+    await save('Range');
+    const module = world(brew, 'test-book');
+    await runModuleExport({ file: 'f', clientId: 'c', clear: false, origin: 'o', packs: { class: 'Classes' } }, module.io, moduleIo(module.io));
+    expect(range(button('Flare', module.named('Hot Wax')[0]))).toBe('60');
+    const files = snapshotFiles(brew, null, { at: '', exporter: '', edits: disk.edits });
+    const { documents } = JSON.parse(files.find((f) => f.name === 'class.json')!.text) as { documents: Obj[] };
+    expect(range(button('Flare', documents.find((d) => d.name === 'Hot Wax')))).toBe('60');
+    const { notes } = JSON.parse(files.at(-1)!.text) as { notes: string[] };
+    expect(notes.join()).not.toContain('saved from Foundry');
+  });
+
+  it("nothing is written while they can't be read: not by a send, an update or a module export", async () => {
+    await send(FURY);
+    const c = await compare();
+    const was = [contents(), kept()];
+    w.log.length = 0;
+    disk.noEdits = true;
+    const module = moduleIo(w.io);
+    const tries = [
+      () => send(FURY),
+      () => updateEntry(c, {}, w.io),
+      () => compare(),
+      () => runModuleExport({ file: 'f', clientId: 'c', clear: false, origin: 'o', packs: { class: 'Classes' } }, w.io, module),
+    ];
+    for (const run of tries) await expect(run()).rejects.toThrow('foundry-edits.json');
+    expect([contents(), kept()]).toEqual(was);
+    expect(w.log).toEqual([]);
+    expect(module.written).toEqual([]);
+  });
+});
+
+/** Where a module goes; `written`: the module.json files. */
+function moduleIo(io: ExportIo) {
+  const written: unknown[] = [];
+  return {
+    written,
+    lookup: async () => ({ own: null, taken: false }),
+    write: async (_o: string, m: { id: string }) => {
+      written.push(m);
+      return { target: m.id, file: 'module.json', changed: true };
+    },
+    openPack: (c: string, pack: string, kind: 'Item', clear: boolean) =>
+      io.openPack(c, pack, kind, clear, undefined, { key: 'class' } as never),
+  } as unknown as ModuleIo & { written: unknown[] };
+}
 
 describe('whole documents', () => {
   const dropFeature = () => {

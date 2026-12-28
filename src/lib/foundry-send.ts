@@ -3,7 +3,7 @@
  * the log of what each world got, with a copy of each document.
  *
  * FLOW
- *   read the file and its accepted translation, once → work out each entry's
+ *   read the file, its accepted translation and the edits saved from Foundry, once → work out each entry's
  *   version from them → export (lib/foundry-export.ts) only the documents of
  *   the ticked entries → after each compendium, log the entries it took whole
  *   (engine/foundry/send-log.ts), then read back the documents it took (bridge
@@ -46,6 +46,7 @@ import {
 import type { Present, SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import { wentAt, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
+import { applyEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { docKey, goingDocuments, missingLinks, reachOf, sendRows, versionHash, type Reach, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import { BRIDGE_FEATURES, type BridgeClientInfo, type WantedCopy } from '#lib/engine/foundry/types.ts';
 import { brewFamilies } from '#lib/engine/intake/families.ts';
@@ -75,18 +76,21 @@ export interface SendBook {
   namesOf(row: SendRow): string[];
   /** The rows a build's documents are in. */
   rowsOf(packs: ExportedPack[]): SendRow[];
-  /** The build with these results in it, and the rows its documents are in. */
-  translated(overlay: IntakeOverlay): { rows: SendRow[]; packs: ExportedPack[] };
+  /** The build with these results in it and its edits on it, and the rows its documents are in. `aside`: the edits that no longer fit. */
+  translated(overlay: IntakeOverlay): { rows: SendRow[]; packs: ExportedPack[]; aside: SavedEdit[] };
+  /** The same book with these edits saved from Foundry in place of its own, without building it again. */
+  withEdits(edits: readonly SavedEdit[]): SendBook;
   /** `translated` has it ready. Otherwise it takes seconds for a large book, and nothing else runs meanwhile. */
   isBuilt(overlay: IntakeOverlay): boolean;
   /**
    * About the longest that comparing an entry (lib/foundry-compare.ts) holds everything else up, in
-   * milliseconds: making this, or the build with the translation and three looks at whose its documents are.
+   * milliseconds: making this, or the build with the translation and three looks at whose its documents are,
+   * and putting its edits on either.
    */
   holdMs: number;
 }
 
-export function sendBook(brew: Obj, siteFiles: unknown[], complete = true): SendBook {
+export function sendBook(brew: Obj, siteFiles: unknown[], complete = true, edits: readonly SavedEdit[] = []): SendBook {
   const started = performance.now();
   const lib = resolveFile(showTables(brew, { siteFiles }), { siteFiles });
   const families = brewFamilies(brew, (prop) => lib.records(prop) as Obj[]);
@@ -106,25 +110,44 @@ export function sendBook(brew: Obj, siteFiles: unknown[], complete = true): Send
   const holdMs = Math.max(done - started, built - building + 3 * (done - built));
   const recordName = new Map(families.flatMap((f) => f.records.map((r) => [r.id, r.key.name] as const)));
   let last: { of: IntakeOverlay; built: ReturnType<typeof listed> } | null = null;
-  return {
+  const isPlain = (overlay: IntakeOverlay) => !Object.keys(overlay.records).length;
+  const unedited = (overlay: IntakeOverlay) => {
+    if (isPlain(overlay)) return plain;
+    if (last?.of !== overlay) last = { of: overlay, built: listed(build(applyIntakeOverlay(brew, overlay).brew).packs) };
+    return last.built;
+  };
+  // An edit brings no document and takes none away, so the rows stay.
+  const edited = (its: readonly SavedEdit[], of: ReturnType<typeof listed>) => ({ of, built: { rows: of.rows, ...applyEdits(of.packs, its, TRIAL_PACKS) } });
+  const withEdits = (its: readonly SavedEdit[]): SendBook => {
+    const editing = performance.now();
+    const onPlain = edited(its, plain);
+    const ms = performance.now() - editing;
+    let latest = onPlain;
+    return { ...book, translated, withEdits, isBuilt, holdMs: holdMs + ms };
+
+    function translated(overlay: IntakeOverlay) {
+      const of = unedited(overlay);
+      if (of === plain) return onPlain.built;
+      if (latest.of !== of) latest = edited(its, of);
+      return latest.built;
+    }
+    function isBuilt(overlay: IntakeOverlay): boolean {
+      return isPlain(overlay) || (last?.of === overlay && latest.of === last.built);
+    }
+  };
+  const book = {
     rows: plain.rows,
     failed: failed.map(({ name, error }) => ({ name, error })),
     complete,
-    namesOf: (row) => [
+    namesOf: (row: SendRow) => [
       row.name,
       ...row.records.flatMap((id) => recordName.get(id) ?? []),
       // The rules of a kind are one row.
       ...(row.group === 'rule' ? ((brew[row.prop] ?? []) as Obj[]).map((r) => String(r.name)) : []),
     ],
     rowsOf,
-    translated(overlay) {
-      if (!Object.keys(overlay.records).length) return plain;
-      if (last?.of !== overlay) last = { of: overlay, built: listed(build(applyIntakeOverlay(brew, overlay).brew).packs) };
-      return last.built;
-    },
-    isBuilt: (overlay) => !Object.keys(overlay.records).length || last?.of === overlay,
-    holdMs,
   };
+  return withEdits(edits);
 }
 
 /** `sendBook`, with the site files the file's copies need. */
@@ -159,7 +182,8 @@ export function wantedCopy(book: SendBook, overlay: IntakeOverlay, row: SendRow)
   const find = (o: IntakeOverlay): WantedCopy | undefined => {
     for (const { key, documentName, documents } of book.translated(o).packs) {
       const doc = documents.find((d) => docKey(key, d.data._id) === row.docs[0]);
-      if (doc) return { name: doc.name, documentName, ...(typeof doc.data.type === 'string' && { type: doc.data.type }) };
+      // An edit can be of its name.
+      if (doc) return { name: String(doc.data.name ?? doc.name), documentName, ...(typeof doc.data.type === 'string' && { type: doc.data.type }) };
     }
     return undefined;
   };
@@ -318,9 +342,9 @@ function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: 
 export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise<ExportOutcome> {
   const { ticked, world, run = runFoundryExport, module = false, packs, copySlice = COPY_SLICE, at = new Date().toISOString(), ...rest } = req;
   if (rest.clear && ticked !== 'all') throw new Error('Empty first needs the whole book ticked.');
-  const [brew, results, log] = await Promise.all([io.read(req.file), io.intake?.(req.file) ?? null, getSendLog(req.file)]);
+  const [brew, results, edits, log] = await Promise.all([io.read(req.file), io.intake?.(req.file) ?? null, io.edits?.(req.file) ?? [], getSendLog(req.file)]);
   const overlay = results ?? emptyOverlay();
-  const book = sendBook(brew, (await io.siteFiles?.(brew))?.files ?? []);
+  const book = sendBook(brew, (await io.siteFiles?.(brew))?.files ?? [], true, edits);
   const logged = log.worlds[world.key];
   const warnings: string[] = [];
   let known: Record<string, string> | undefined;
@@ -336,7 +360,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       );
     }
   }
-  const version = new Map(book.rows.map((r) => [r.id, versionHash(r, overlay)]));
+  const version = new Map(book.rows.map((r) => [r.id, versionHash(r, overlay, edits)]));
   const wanted = ticked === 'all' ? new Set(version.keys()) : ticked;
 
   // `choose` is asked of a trial build, which has every link, and last of the one that is written.
@@ -435,7 +459,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       onWritten,
       ...(known && { knownPacks: known }),
     },
-    { ...io, read: async () => brew, intake: async () => results },
+    { ...io, read: async () => brew, intake: async () => results, edits: async () => edits },
   );
   const outcome = uncopied ? { ...ran, warnings: [...ran.warnings, uncopied] } : ran;
   if (ticked === 'all') return outcome;
