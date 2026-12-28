@@ -217,9 +217,10 @@
       <label class="export-field">
         World
         <select
+          data-action="choose-world"
           bind:value={() => client?.clientId ?? '',
           (id) => page.world.choose(clients.find((c) => c.clientId === id))}
-          disabled={running}
+          disabled={running || page.sending !== null}
         >
           <option value="">Choose a world.</option>
           {#each clients as c (c.clientId)}

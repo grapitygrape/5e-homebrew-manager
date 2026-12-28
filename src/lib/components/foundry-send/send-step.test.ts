@@ -208,6 +208,12 @@ describe('More options', () => {
     expect(dialogWith([b])).toContain('Choose a world.');
   });
 
+  it('keeps the world it goes to while the book is being sent from elsewhere', () => {
+    bridge.clients = [world('a', 'http://localhost:30000'), world('b', 'http://localhost:30001')];
+    expect(isDisabled(actionTag(dialog(pageOf(TWO)), 'choose-world'))).toBe(false);
+    expect(isDisabled(actionTag(dialog(pageOf(TWO, { sending: 'Tide Bell' })), 'choose-world'))).toBe(true);
+  });
+
   it('names the compendia that get something, and no other kind', () => {
     bridge.clients = [world('a', 'http://localhost:30000')];
     const body = dialog(pageOf(TWO, { compendia: [{ key: 'item', label: 'Items' }] }));

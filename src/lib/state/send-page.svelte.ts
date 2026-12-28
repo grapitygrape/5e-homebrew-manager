@@ -269,6 +269,8 @@ export class SendPage {
   #turn: Promise<unknown> = Promise.resolve();
   #runs = new Set<string>();
   #opened = false;
+  /** Something changed the run's files while the page was busy. */
+  #missed = false;
   /** Entries asked for again, prepared by themselves or answered by hand on this page: they count even when unticked. */
   #askedAgain = $state.raw<ReadonlySet<string>>(new Set());
   /** The records of the one entry a run is about; null otherwise. */
@@ -663,6 +665,7 @@ export class SendPage {
     } catch (e) {
       this.loadError = errorText(e);
     } finally {
+      await this.#catchUp();
       this.phase = '';
     }
   }
@@ -864,6 +867,7 @@ export class SendPage {
       this.problem = errorText(e);
       await this.load();
     } finally {
+      await this.#catchUp();
       this.#only = null;
       this.phase = '';
       this.running = null;
@@ -1032,7 +1036,11 @@ export class SendPage {
     } finally {
       this.sending = null;
       this.written++;
-      if (started) void this.checkWorld(to);
+      if (started) {
+        // What it had before may not hold, also when this stopped partway.
+        this.#present = null;
+        void this.checkWorld(to);
+      }
     }
   }
 
@@ -1048,11 +1056,27 @@ export class SendPage {
     }
   }
 
-  /** A coding agent or another window changed the run's files. */
+  /** A coding agent or another window changed the run's files. While the page is busy, it's read once that's done. */
   async refresh(): Promise<void> {
-    if (this.busy) return;
+    if (this.busy) {
+      this.#missed = true;
+      return;
+    }
     await this.load();
     if (this.#ctx) this.#look(await this.#ctx);
+  }
+
+  /** Read what `refresh` was told of meanwhile. */
+  async #catchUp(): Promise<void> {
+    while (this.#missed) {
+      this.#missed = false;
+      try {
+        await this.load();
+        if (this.#ctx) this.#look(await this.#ctx);
+      } catch (e) {
+        this.problem ||= errorText(e);
+      }
+    }
   }
 }
 

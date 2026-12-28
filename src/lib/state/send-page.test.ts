@@ -478,6 +478,19 @@ describe('checking the whole book', () => {
   });
 });
 
+it("reads an agent's change that lands while the page is reading", async () => {
+  let done!: () => void;
+  const reading = new Promise<void>((go) => (done = go));
+  const page = new SendPage('Tallow.json', { files: getIntakeFiles as () => Promise<IntakeFiles>, context: async (f) => (await reading, readIntakeContext(f)) });
+  const open = page.open();
+  await vi.waitFor(() => expect(page.files).not.toBeNull());
+  disk.backups.push([emptyOverlay(), emptyIntakeState()]);
+  await page.refresh();
+  done();
+  await open;
+  expect([page.files!.canUndo, page.busy]).toEqual([true, false]);
+});
+
 describe('what a world has', () => {
   const client = { clientId: 'c1', world: 'Greyhollow', worldId: 'greyhollow', origin: 'http://localhost:30000' } as BridgeClientInfo;
   const uuid = (page: Page, name: string) => `Compendium.world.items.Item.${rowOf(page, name).docs[0].split('|')[1]}`;
@@ -1000,6 +1013,20 @@ describe('one send of a book at a time', () => {
     await expect(update).rejects.toThrow('Foundry closed.');
     expect([page.sending, page.written]).toEqual([null, before + 1]);
     expect(present).toHaveBeenCalledTimes(1);
+  });
+
+  it('knows nothing of the world after a write until it is read again, so a card offers no plain send meanwhile', async () => {
+    const none: Present = { uuids: new Set(), ids: new Set(), packs: new Set() };
+    let read!: () => void;
+    const reads = [Promise.resolve(none), new Promise<Present>((done) => (read = () => done(none)))];
+    const page = new SendPage('Tallow.json', { files: getIntakeFiles as () => Promise<IntakeFiles>, context: (f) => readIntakeContext(f), present: () => reads.shift()!, send: async () => { throw new Error('Foundry closed.'); } });
+    await page.open();
+    await page.checkWorld(client);
+    expect(page.present).toEqual(none);
+    await expect(page.sendOnly(rowOf(page, 'Fenwalker Boots'), client)).rejects.toThrow('Foundry closed.');
+    expect(page.present).toBeNull();
+    read();
+    await vi.waitFor(() => expect(page.present).toEqual(none));
   });
 
   it("says when the book is slow to build, so a rest of the cursor doesn't", async () => {
